@@ -439,7 +439,13 @@ impl CalcStore {
         if !save.exprs.is_empty()
             && let Some(schema) = method.schema()
         {
-            ses_calc::exprs::apply(&schema, &mut input, &save.exprs)
+            // The project's criteria values are names on every sheet.
+            let values: Vec<(String, String, f64, String)> = ses_codes::values_of(self.graph.as_ref(), &project)?
+                .into_iter()
+                .map(|v| (v.key, v.label, v.value, v.unit))
+                .collect();
+            let globals = ses_calc::exprs::criteria_names(&values, &ses_calc::exprs::names(&schema, &input));
+            ses_calc::exprs::apply_with(&schema, &mut input, &save.exprs, &globals)
                 .map_err(|p| SesError::Invalid(ses_calc::exprs::summary(&p)))?;
         }
         let links = self.links_of(id)?;

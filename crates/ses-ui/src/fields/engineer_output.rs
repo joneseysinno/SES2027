@@ -23,16 +23,18 @@ pub fn EngineerOutput(
         div { class: "eng",
             div { class: "eng-head",
                 span { class: "eng-label", "{label}" }
-                span { class: "eng-value", "{shown}" }
-                if !unit_shown.is_empty() {
-                    em { class: "eng-unit", "{unit_shown}" }
-                }
-                button {
-                    class: if open() { "eng-info on" } else { "eng-info" },
-                    r#type: "button",
-                    title: "About this value",
-                    onclick: move |_| open.toggle(),
-                    "i"
+                div { class: "eng-tail",
+                    span { class: "eng-value", "{shown}" }
+                    if !unit_shown.is_empty() {
+                        em { class: "eng-unit", "{unit_shown}" }
+                    }
+                    button {
+                        class: if open() { "eng-info on" } else { "eng-info" },
+                        r#type: "button",
+                        title: "About this value",
+                        onclick: move |_| open.toggle(),
+                        "i"
+                    }
                 }
             }
             if open() {

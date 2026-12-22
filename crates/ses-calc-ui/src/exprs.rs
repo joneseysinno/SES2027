@@ -10,7 +10,7 @@
 
 use dioxus::prelude::*;
 use serde_json::Value;
-use ses_calc::exprs::{Exprs, Problem};
+use ses_calc::exprs::{Exprs, Name, Problem};
 use ses_calc::schema::Schema;
 use ses_ui::NameValue;
 
@@ -20,6 +20,9 @@ use ses_ui::NameValue;
 pub struct ExprStore {
     pub exprs: Signal<Exprs>,
     pub problems: Signal<Vec<Problem>>,
+    /// Names every sheet may use: the project's design criteria values
+    /// (`ses_calc::exprs::criteria_names`).
+    pub globals: Signal<Vec<(String, String, f64, String)>>,
 }
 
 impl ExprStore {
@@ -37,6 +40,39 @@ impl ExprStore {
         self.exprs.set(all);
     }
 
+    /// A table row was removed: forget its expressions and move the ones
+    /// below it up (`/loads/3/w` becomes `/loads/2/w`).
+    pub fn remove_row(mut self, table: &str, row: usize) {
+        let prefix = format!("{table}/");
+        let mut changed = false;
+        let mut next = Exprs::new();
+        for (path, e) in self.exprs.peek().iter() {
+            let Some(rest) = path.strip_prefix(&prefix) else {
+                next.insert(path.clone(), e.clone());
+                continue;
+            };
+            let (ix, tail) = rest.split_once('/').unwrap_or((rest, ""));
+            match ix.parse::<usize>() {
+                Ok(i) if i == row => changed = true,
+                Ok(i) if i > row => {
+                    changed = true;
+                    next.insert(format!("{prefix}{}/{tail}", i - 1), e.clone());
+                }
+                _ => {
+                    next.insert(path.clone(), e.clone());
+                }
+            }
+        }
+        if changed {
+            self.exprs.set(next);
+        }
+    }
+
+    /// The criteria names for a sheet whose own names are `sheet`.
+    pub fn global_names(&self, sheet: &[Name]) -> Vec<Name> {
+        ses_calc::exprs::criteria_names(&self.globals.read(), sheet)
+    }
+
     /// The problem with `path`'s expression, if it has one.
     pub fn problem(&self, path: &str) -> Option<String> {
         self.problems.read().iter().find(|p| p.path == path).map(|p| p.why.clone())
@@ -48,17 +84,24 @@ impl ExprStore {
 pub fn use_expr_store() -> ExprStore {
     let exprs = use_signal(Exprs::new);
     let problems = use_signal(Vec::<Problem>::new);
-    use_context_provider(|| ExprStore { exprs, problems })
+    let globals = use_signal(Vec::new);
+    use_context_provider(|| ExprStore { exprs, problems, globals })
 }
 
-/// The sheet's numbers as names an expression may use.
-pub fn name_values(schema: &Schema, input: &Value) -> Vec<NameValue> {
-    ses_calc::exprs::names(schema, input)
-        .into_iter()
+/// The sheet's numbers as names an expression may use, then the
+/// project's criteria values (`store`).
+pub fn name_values(schema: &Schema, input: &Value, store: Option<&ExprStore>) -> Vec<NameValue> {
+    let mut all = ses_calc::exprs::names(schema, input);
+    if let Some(s) = store {
+        let g = s.global_names(&all);
+        all.extend(g);
+    }
+    all.into_iter()
         .filter_map(|n| {
+            let global = n.path.starts_with(ses_calc::exprs::CRITERIA);
             Some(NameValue {
                 name: n.name,
-                label: n.label,
+                label: if global { format!("{} (criteria)", n.label) } else { n.label },
                 value: n.value?,
                 unit: n.unit,
             })

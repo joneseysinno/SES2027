@@ -63,34 +63,114 @@ pub fn summary(problems: &[Problem]) -> String {
     )
 }
 
-/// The name an input goes by in expressions.
-fn name_of(path: &str, symbol: Option<&str>) -> Option<String> {
+/// Unit endings a stored path carries (`opening_ft`) that its name drops
+/// (`opening`).
+const UNIT_ENDINGS: &[&str] = &[
+    "_ft", "_in", "_mm", "_m", "_psf", "_plf", "_klf", "_pcf", "_psi", "_ksi", "_ksf", "_lb", "_lbs", "_kip", "_kips",
+    "_deg", "_pct", "_mph", "_g",
+];
+
+/// The name an input goes by in expressions (aj, 2026-12-22: every input
+/// has one): its symbol, else the last part of its path without a unit
+/// ending (`/opening_ft` is `opening`).
+pub fn name_of(path: &str, symbol: Option<&str>) -> Option<String> {
     if let Some(s) = symbol
         && ses_formula::is_name(s)
     {
         return Some(s.to_string());
     }
     let last = path.rsplit('/').next()?;
-    ses_formula::is_name(last).then(|| last.to_string())
+    let short = UNIT_ENDINGS
+        .iter()
+        .find_map(|e| last.strip_suffix(e))
+        .filter(|s| ses_formula::is_name(s))
+        .unwrap_or(last);
+    ses_formula::is_name(short).then(|| short.to_string())
 }
 
 /// The number inputs of `schema` that expressions may name, with their
-/// values in `input`. Table cells are not named.
+/// values in `input`. Every number input has a name; when two would share
+/// one, the later takes its full path (`roof_dead`). Table cells are not
+/// named.
 pub fn names(schema: &Schema, input: &Value) -> Vec<Name> {
-    schema
-        .inputs
-        .iter()
-        .filter_map(|s| {
-            let Kind::Number { unit, .. } = &s.kind else { return None };
-            Some(Name {
-                name: name_of(&s.path, s.symbol.as_deref())?,
-                path: s.path.clone(),
-                label: s.label.clone(),
-                unit: unit.clone(),
-                value: input.pointer(&s.path).and_then(Value::as_f64),
-            })
-        })
-        .collect()
+    let mut out: Vec<Name> = Vec::new();
+    for s in &schema.inputs {
+        let Kind::Number { unit, .. } = &s.kind else { continue };
+        let Some(mut name) = name_of(&s.path, s.symbol.as_deref()) else { continue };
+        if out.iter().any(|n| n.name == name) {
+            let full = s.path.trim_start_matches('/').replace('/', "_");
+            if !ses_formula::is_name(&full) || out.iter().any(|n| n.name == full) {
+                continue;
+            }
+            name = full;
+        }
+        out.push(Name {
+            name,
+            path: s.path.clone(),
+            label: s.label.clone(),
+            unit: unit.clone(),
+            value: input.pointer(&s.path).and_then(Value::as_f64),
+        });
+    }
+    out
+}
+
+/// Where a criteria value's name points: not an input path.
+pub const CRITERIA: &str = "criteria:";
+
+/// The project's design criteria values as names every sheet may use
+/// (aj, 2026-12-22: "global symbols for the design criteria values"):
+/// `(key, label, value, unit)`, keyed `snow/pg`, `seismic/sds`,
+/// `material/fc`. A value goes by the last part of its key (`pg`, `sds`,
+/// `fc`), or its whole key (`surface_roof_dead`) when that is taken.
+/// The sheet's own names win over these.
+pub fn criteria_names(values: &[(String, String, f64, String)], sheet: &[Name]) -> Vec<Name> {
+    let mut count: BTreeMap<String, usize> = BTreeMap::new();
+    for (key, ..) in values {
+        if let Some(last) = key.rsplit('/').next() {
+            *count.entry(last.to_string()).or_default() += 1;
+        }
+    }
+    let mut out: Vec<Name> = Vec::new();
+    for (key, label, value, unit) in values {
+        let last = key.rsplit('/').next().unwrap_or(key);
+        let full: String = key.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        let name = if count.get(last) == Some(&1) && ses_formula::is_name(last) { last.to_string() } else { full };
+        if !ses_formula::is_name(&name)
+            || sheet.iter().any(|n| n.name == name)
+            || out.iter().any(|n| n.name == name)
+        {
+            continue;
+        }
+        out.push(Name {
+            name,
+            path: format!("{CRITERIA}{key}"),
+            label: label.clone(),
+            unit: unit.clone(),
+            value: Some(*value),
+        });
+    }
+    out
+}
+
+/// The label and stored unit of the number at `path`: a number input, or
+/// a number cell of a table (`/loads/2/w_plf`).
+fn number_at(schema: &Schema, path: &str) -> Option<(String, String)> {
+    if let Some(s) = schema.input(path) {
+        let Kind::Number { unit, .. } = &s.kind else { return None };
+        return Some((s.label.clone(), unit.clone()));
+    }
+    for t in &schema.inputs {
+        let Kind::Table { columns, .. } = &t.kind else { continue };
+        let Some(rest) = path.strip_prefix(&t.path).and_then(|r| r.strip_prefix('/')) else { continue };
+        let (row, col) = rest.split_once('/')?;
+        let row: usize = row.parse().ok()?;
+        let col = format!("/{col}");
+        let c = columns.iter().find(|c| c.path == col)?;
+        let Kind::Number { unit, .. } = &c.kind else { return None };
+        return Some((format!("{} row {}, {}", t.label, row + 1, c.label), unit.clone()));
+    }
+    None
 }
 
 fn qty(value: f64, unit: &str) -> Qty {
@@ -116,16 +196,26 @@ pub fn read<V: units::QtyValues + ?Sized>(src: &str, unit: &str, vars: &V) -> Re
 /// Expressions are worked in the order their names need, so `b = L/2`
 /// follows `L = 2*a`.
 pub fn apply(schema: &Schema, input: &mut Value, exprs: &Exprs) -> Result<Vec<String>, Vec<Problem>> {
-    let all = names(schema, input);
+    apply_with(schema, input, exprs, &[])
+}
+
+/// [`apply`], with `globals` (the project's criteria values,
+/// [`criteria_names`]) as names too.
+pub fn apply_with(
+    schema: &Schema,
+    input: &mut Value,
+    exprs: &Exprs,
+    globals: &[Name],
+) -> Result<Vec<String>, Vec<Problem>> {
+    let mut all = names(schema, input);
+    all.extend(globals.iter().filter(|g| !all.iter().any(|n| n.name == g.name)).cloned().collect::<Vec<_>>());
     let by_name: BTreeMap<&str, &Name> = all.iter().map(|n| (n.name.as_str(), n)).collect();
-    let label = |path: &str| {
-        schema.input(path).map(|s| s.label.clone()).unwrap_or_else(|| path.to_string())
-    };
+    let label = |path: &str| number_at(schema, path).map(|(l, _)| l).unwrap_or_else(|| path.to_string());
     let mut problems = Vec::new();
     // What each expression names, as input paths.
     let mut needs: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (path, src) in exprs {
-        if schema.input(path).is_none_or(|s| !matches!(s.kind, Kind::Number { .. })) {
+        if number_at(schema, path).is_none() || input.pointer(path).is_none() {
             continue;
         }
         match units::parse_qty(src) {
@@ -184,12 +274,15 @@ pub fn apply(schema: &Schema, input: &mut Value, exprs: &Exprs) -> Result<Vec<St
         if looped.contains(path) {
             continue;
         }
-        let Some(spec) = schema.input(path) else { continue };
-        let Kind::Number { unit, .. } = &spec.kind else { continue };
+        let Some((_, unit)) = number_at(schema, path) else { continue };
+        let unit = &unit;
         let src = &exprs[path];
         let current = input.clone();
         let vars = |n: &str| {
             let x = by_name.get(n)?;
+            if x.path.starts_with(CRITERIA) {
+                return x.value.map(|v| qty(v, &x.unit));
+            }
             current.pointer(&x.path).and_then(Value::as_f64).map(|v| qty(v, &x.unit))
         };
         // A name that is not an input is still an error naming it.
@@ -317,7 +410,7 @@ mod tests {
         assert_eq!(input["opening_ft"], 8, "never written over");
         let p = apply(&s, &mut input, &exprs(&[("/snow_psf", "pg*L")])).unwrap_err();
         assert!(p[0].why.contains("pressure"), "{}", p[0].why);
-        let p = apply(&s, &mut input, &exprs(&[("/opening_ft", "bearing_in*2"), ("/bearing_in", "L/2")])).unwrap_err();
+        let p = apply(&s, &mut input, &exprs(&[("/opening_ft", "bearing*2"), ("/bearing_in", "L/2")])).unwrap_err();
         assert_eq!(p.len(), 2);
         assert!(summary(&p).starts_with("2 invalid inputs: "));
     }
@@ -331,5 +424,48 @@ mod tests {
         assert_eq!(w.numbers, "8.5 ft/20");
         assert_eq!(w.answer, "5.1 in");
         assert_eq!(w.uses, vec![("L".to_string(), "Opening".to_string(), "8.5 ft".to_string())]);
+    }
+
+    #[test]
+    fn every_number_input_has_a_name_without_its_unit_ending() {
+        let s = schema();
+        let input = serde_json::json!({"opening_ft": 8, "bearing_in": 3, "snow_psf": 20, "pg": 30});
+        let n: Vec<String> = names(&s, &input).into_iter().map(|n| n.name).collect();
+        assert_eq!(n, vec!["L", "bearing", "snow", "pg"]);
+        assert_eq!(name_of("/a/b_ft", None).as_deref(), Some("b"));
+        assert_eq!(name_of("/x_2", None).as_deref(), Some("x_2"));
+    }
+
+    #[test]
+    fn table_cells_keep_expressions_too() {
+        let mut s = schema();
+        let w = InputSpec::new("/w_plf", "Load", "g", Kind::number(Dim::LineLoad, "plf"));
+        s.inputs.push(InputSpec::new("/loads", "Loads", "g", Kind::Table { columns: vec![w], blank: serde_json::json!({"w_plf": 0}) }));
+        let mut input = serde_json::json!({"opening_ft": 8, "bearing_in": 3, "snow_psf": 20, "pg": 30, "loads": [{"w_plf": 0}, {"w_plf": 0}]});
+        let changed = apply(&s, &mut input, &exprs(&[("/loads/1/w_plf", "snow*12ft")])).unwrap();
+        assert_eq!(changed, vec!["/loads/1/w_plf".to_string()]);
+        assert!((input["loads"][1]["w_plf"].as_f64().unwrap() - 240.0).abs() < 1e-9);
+        let p = apply(&s, &mut input, &exprs(&[("/loads/0/w_plf", "nope")])).unwrap_err();
+        assert_eq!(p[0].label, "Loads row 1, Load");
+        // A row that is gone is not an error.
+        assert!(apply(&s, &mut input, &exprs(&[("/loads/5/w_plf", "nope")])).is_ok());
+    }
+
+    #[test]
+    fn criteria_values_are_names_on_every_sheet() {
+        let s = schema();
+        let values = vec![
+            ("snow/pg".to_string(), "Ground snow load".to_string(), 43.0, "psf".to_string()),
+            ("material/fc".to_string(), "f'c".to_string(), 2500.0, "psi".to_string()),
+            ("surface/roof/dead".to_string(), "Roof dead".to_string(), 15.0, "psf".to_string()),
+            ("surface/floor/dead".to_string(), "Floor dead".to_string(), 10.0, "psf".to_string()),
+        ];
+        let mut input = serde_json::json!({"opening_ft": 8, "bearing_in": 3, "snow_psf": 0, "pg": 30});
+        let g = criteria_names(&values, &names(&s, &input));
+        let n: Vec<&str> = g.iter().map(|n| n.name.as_str()).collect();
+        // The sheet's own pg wins; two "dead" take their whole key.
+        assert_eq!(n, vec!["fc", "surface_roof_dead", "surface_floor_dead"]);
+        apply_with(&s, &mut input, &exprs(&[("/snow_psf", "surface_roof_dead + 5 psf")]), &g).unwrap();
+        assert!((input["snow_psf"].as_f64().unwrap() - 20.0).abs() < 1e-9);
     }
 }

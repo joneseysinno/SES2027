@@ -32,3 +32,11 @@ aj's rules (2026-12-21):
 * **Drafting (`ses_units::parse`) still reads `3'-4"` as 3 ft 4 in.** Stored drafting text, the protos library and printed drawings use that spelling, and changing it needs a migration of stored values. It is a separate change.
 
 Code: `crates/ses-formula/src/units.rs`, `crates/ses-calc/src/exprs.rs`, `crates/ses-ui/src/fields/engineer_input.rs`, `crates/ses-ui/src/fields/entries.rs`, `crates/ses-calc-ui/src/exprs.rs`, `crates/ses-calc-store/src/store.rs`, `suites/analysis-ui/src/page_save.rs`, `suites/analysis-ui/src/result_views.rs`.
+
+## Update 2026-12-22 (aj, after testing)
+
+* **Enter commits and leaves the box** in number mode.
+* **Every number input has a name**, shown as a chip beside its label: its symbol, else the last part of its path without a unit ending (`/opening_ft` is `opening`). A clash takes the whole path (`roof_dead`).
+* **Criteria values are names on every sheet**: `ses_calc::exprs::criteria_names` gives each project value the last part of its key (`pg`, `sds`, `fc`), or its whole key when that is shared (`surface_roof_dead`). The sheet's own names win. The page loads them from `/criteria/values` into `ExprStore::globals`. The server reads `values_of(project)` and uses `apply_with`.
+* **Table cells keep expressions** (`/loads/2/w_plf`). Removing a row drops its expressions and moves the ones below it up (`ExprStore::remove_row`). This is why the wood beam page lost expressions: its loads are table cells.
+* **Layout**: label right-aligned in the left half of the row, box in the right half, so stacked inputs line up. A fixed spot for the ƒ or ! mark and a minimum unit width keep the buttons aligned too. A number box is never narrower than about 8 characters.
