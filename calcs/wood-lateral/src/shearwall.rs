@@ -95,6 +95,25 @@ impl Method for WoodShearwall {
             .unwrap_or(Value::Object(Default::default()))
     }
 
+    /// The form is still built by hand, so this has no groups: the load
+    /// list, and the wall's size as names for the expressions in it.
+    fn schema(&self) -> Option<ses_calc::Schema> {
+        use ses_calc::schema::{InputSpec, Kind};
+        let ft = |path: &str, label: &str, symbol: &str| {
+            let mut s = InputSpec::new(path, label, "", Kind::number(ses_calc::units::Dim::Length, "ft"));
+            s.symbol = Some(symbol.into());
+            s
+        };
+        Some(ses_calc::Schema {
+            inputs: vec![ft("/length_ft", "Wall length", "L"), ft("/height_ft", "Wall height", "h")],
+            loads: vec![
+                ses_calc::loads::LoadList::new("/loads", "Loads", "lb", &[("wind", "W"), ("seismic", "E"), ("dead", "D")])
+                    .unit("dead", "plf"),
+            ],
+            ..ses_calc::Schema::default()
+        })
+    }
+
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
         let mut parsed: WoodShearwallInput = inputs.parse()?;
         if let Some(loads) = parsed.loads.as_mut() {

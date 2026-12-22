@@ -24,7 +24,7 @@ use suite_analysis::dto::*;
 
 use super::criteria_save::use_criteria_doc;
 use super::history::HistoryRestore;
-use super::load_entry::{LoadColumn, LoadEntries, LoadPlaceOpt};
+use super::load_entry::{LoadEntries, LoadPlaceOpt, load_list};
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::retaining_wall_ratios;
@@ -274,7 +274,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         rsx! {
                             LoadEntries {
                                 loads: shown_retaining(&i.loads.lines),
-                                columns: retaining_columns(),
+                                list: load_list(&schema, "/loads/lines"),
                                 show_width: true,
                                 places: retaining_places(),
                                 on_change: move |loads: Vec<TypedLoad>| {
@@ -744,17 +744,6 @@ fn DesignCompare(
             }
         }
     }
-}
-
-fn retaining_columns() -> Vec<LoadColumn> {
-    vec![
-        LoadColumn { id: "dead", label: "D", unit: "" },
-        LoadColumn { id: "live", label: "L", unit: "" },
-        LoadColumn { id: "roof_live", label: "Lr", unit: "" },
-        LoadColumn { id: "snow", label: "S", unit: "" },
-        LoadColumn { id: "wind", label: "W", unit: "" },
-        LoadColumn { id: "seismic", label: "E", unit: "" },
-    ]
 }
 
 fn retaining_places() -> Vec<LoadPlaceOpt> {

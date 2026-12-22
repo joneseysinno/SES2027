@@ -4,6 +4,7 @@
 //! generated from this (see `ses_calc::schema`).
 
 use serde_json::{Value, json};
+use ses_calc::loads::{LoadList, RowRule};
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, Schema, SketchPlace, When};
 use ses_calc::sketch::{Anchor, Fill, Item, LoadKind as Load, Sketch, Stroke, Unit, View};
 use ses_calc::units::Dim;
@@ -551,6 +552,10 @@ pub fn schema() -> Schema {
     ];
 
     Schema {
+        loads: vec![
+            LoadList::new("/loads/lines", "Loads", "", &[("dead", "D"), ("live", "L"), ("roof_live", "Lr"), ("snow", "S"), ("wind", "W"), ("seismic", "E")])
+                .rows(RowRule::Place),
+        ],
         groups,
         inputs,
         sketch: true,

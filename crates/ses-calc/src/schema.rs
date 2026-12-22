@@ -14,6 +14,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::loads::LoadList;
+
 use crate::units::Dim;
 
 /// The full description of a method's inputs.
@@ -28,9 +30,17 @@ pub struct Schema {
     /// Optional hand-tuning. Without it, groups stack in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<Layout>,
+    /// The lists of loads in the input, which the load table edits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loads: Vec<LoadList>,
 }
 
 impl Schema {
+    /// The load list at `path`.
+    pub fn load_list(&self, path: &str) -> Option<&LoadList> {
+        self.loads.iter().find(|l| l.path == path)
+    }
+
     pub fn input(&self, path: &str) -> Option<&InputSpec> {
         self.inputs.iter().find(|i| i.path == path)
     }

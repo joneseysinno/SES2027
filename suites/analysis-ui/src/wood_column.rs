@@ -10,6 +10,7 @@ use calc_members::wood_column::{
 use dioxus::prelude::*;
 use ses_calc::Method;
 use ses_calc::loads::TypedLoad;
+use ses_calc::schema::Schema;
 use ses_calc_ui::{CalcForm, SketchView};
 use ses_report::svg::sketch_html;
 use ses_ui::{
@@ -19,7 +20,7 @@ use ses_ui::{
 use suite_analysis::dto::RunDto;
 
 use super::history::HistoryRestore;
-use super::load_entry::{LoadColumn, LoadEntries};
+use super::load_entry::{LoadEntries, load_list};
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::chips;
@@ -152,7 +153,7 @@ pub fn WoodColumnWorkbench(seed: Option<RunDto>) -> Element {
                 governing: gov,
                 views: views(&i),
                 steps: work.clone(),
-                extras: load_extras(inp, &i),
+                extras: load_extras(&schema, inp, &i),
                 on_edit: move |(path, val): (String, serde_json::Value)| {
                     let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                     WoodColumnCalc.edit(&mut v, &path, val);
@@ -380,35 +381,18 @@ fn report_body(rep: &mut ses_report::Report, i: &WoodColumnInput, r: &WoodColumn
     }
 }
 
-fn psf_columns() -> Vec<LoadColumn> {
-    vec![
-        LoadColumn { id: "dead", label: "D", unit: "psf" },
-        LoadColumn { id: "live", label: "L", unit: "psf" },
-        LoadColumn { id: "snow", label: "S", unit: "psf" },
-        LoadColumn { id: "roof_live", label: "Lr", unit: "psf" },
-    ]
-}
-
-fn lb_columns() -> Vec<LoadColumn> {
-    vec![
-        LoadColumn { id: "dead", label: "D", unit: "lb" },
-        LoadColumn { id: "live", label: "L", unit: "lb" },
-        LoadColumn { id: "snow", label: "S", unit: "lb" },
-        LoadColumn { id: "roof_live", label: "Lr", unit: "lb" },
-        LoadColumn { id: "wind", label: "W", unit: "lb" },
-        LoadColumn { id: "seismic", label: "E", unit: "lb" },
-    ]
-}
-
 /// The two load tables on the Axial loads pod, and the load that came
 /// along the flow, read-only.
 pub(crate) fn area_and_point_tables(
+    schema: &Schema,
     areas: Vec<TypedLoad>,
     points: Vec<TypedLoad>,
     flow: Option<String>,
     on_areas: EventHandler<Vec<TypedLoad>>,
     on_points: EventHandler<Vec<TypedLoad>>,
 ) -> Element {
+    let area_list = load_list(schema, "/areas");
+    let point_list = load_list(schema, "/axial");
     rsx! {
         if let Some(flow) = flow {
             p { class: "muted", "From the members above (force flow): {flow}" }
@@ -416,7 +400,7 @@ pub(crate) fn area_and_point_tables(
         p { "Tributary areas" }
         LoadEntries {
             loads: areas,
-            columns: psf_columns(),
+            list: area_list,
             show_width: true,
             show_height: true,
             height_label: Some("Length (ft)".to_string()),
@@ -425,7 +409,7 @@ pub(crate) fn area_and_point_tables(
         p { "Point loads" }
         LoadEntries {
             loads: points,
-            columns: lb_columns(),
+            list: point_list,
             on_change: move |l: Vec<TypedLoad>| on_points.call(l),
         }
     }
@@ -445,10 +429,11 @@ pub(crate) fn flow_text(loads: &ses_check::CaseLoads) -> Option<String> {
     )
 }
 
-fn load_extras(mut inp: Signal<WoodColumnInput>, i: &WoodColumnInput) -> Vec<(String, Element)> {
+fn load_extras(schema: &Schema, mut inp: Signal<WoodColumnInput>, i: &WoodColumnInput) -> Vec<(String, Element)> {
     vec![(
         "loads".into(),
         area_and_point_tables(
+            schema,
             i.areas.clone(),
             i.axial.clone(),
             flow_text(&i.loads),

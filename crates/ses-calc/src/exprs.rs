@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use ses_formula::units::{self, Qty};
 
+use crate::loads::{LoadList, TypedLoad};
 use crate::schema::{Kind, Schema};
 
 /// Expressions by input path.
@@ -153,24 +154,66 @@ pub fn criteria_names(values: &[(String, String, f64, String)], sheet: &[Name]) 
     out
 }
 
-/// The label and stored unit of the number at `path`: a number input, or
-/// a number cell of a table (`/loads/2/w_plf`).
-fn number_at(schema: &Schema, path: &str) -> Option<(String, String)> {
+/// The number an expression's path points at.
+struct Target<'a> {
+    label: String,
+    unit: String,
+    value: Option<f64>,
+    /// A cell of a load list: the list, its row and the column.
+    load: Option<(&'a LoadList, usize, String)>,
+}
+
+/// The number at `path`: a number input, a number cell of a table
+/// (`/openings/2/width_ft`), or a cell of a load list (`/loads/2/dead`).
+/// `None` when the sheet has no such number now, such as in a row that is
+/// gone.
+fn target<'a>(schema: &'a Schema, input: &Value, path: &str) -> Option<Target<'a>> {
     if let Some(s) = schema.input(path) {
         let Kind::Number { unit, .. } = &s.kind else { return None };
-        return Some((s.label.clone(), unit.clone()));
+        let value = input.pointer(path)?.as_f64();
+        return Some(Target { label: s.label.clone(), unit: unit.clone(), value, load: None });
     }
+    let cell = |table: &str| {
+        let (row, col) = path.strip_prefix(table)?.strip_prefix('/')?.split_once('/')?;
+        Some((row.parse::<usize>().ok()?, col.to_string()))
+    };
     for t in &schema.inputs {
         let Kind::Table { columns, .. } = &t.kind else { continue };
-        let Some(rest) = path.strip_prefix(&t.path).and_then(|r| r.strip_prefix('/')) else { continue };
-        let (row, col) = rest.split_once('/')?;
-        let row: usize = row.parse().ok()?;
+        let Some((row, col)) = cell(&t.path) else { continue };
         let col = format!("/{col}");
-        let c = columns.iter().find(|c| c.path == col)?;
+        // Two tables may show the same rows, each with its own columns.
+        let Some(c) = columns.iter().find(|c| c.path == col) else { continue };
         let Kind::Number { unit, .. } = &c.kind else { return None };
-        return Some((format!("{} row {}, {}", t.label, row + 1, c.label), unit.clone()));
+        let value = input.pointer(path)?.as_f64();
+        let label = format!("{} row {}, {}", t.label, row + 1, c.label);
+        return Some(Target { label, unit: unit.clone(), value, load: None });
+    }
+    for list in &schema.loads {
+        let Some((row, col)) = cell(&list.path) else { continue };
+        let c = list.cell(&load_at(input, list, row)?, &col)?;
+        let label = format!("{} row {}, {}", list.label, row + 1, list.column_label(&col));
+        return Some(Target { label, unit: c.unit, value: c.value, load: Some((list, row, col)) });
     }
     None
+}
+
+/// Row `row` of a load list. Methods keep a little more or less in a row;
+/// the parts of a load are the same in all of them.
+fn load_at(input: &Value, list: &LoadList, row: usize) -> Option<TypedLoad> {
+    serde_json::from_value(input.pointer(&list.path)?.get(row)?.clone()).ok()
+}
+
+/// Write `value` at `path` and answer the path in `input` that changed.
+fn write(input: &mut Value, path: &str, at: &Target<'_>, value: f64) -> Option<String> {
+    let (path, value) = match &at.load {
+        None => (path.to_string(), Value::from(value)),
+        Some((list, row, col)) => {
+            let mut load = load_at(input, list, *row)?;
+            let (field, value) = list.write(&mut load, col, value)?;
+            (format!("{}/{row}/{field}", list.path), value)
+        }
+    };
+    crate::schema::set(input, &path, value).then_some(path)
 }
 
 fn qty(value: f64, unit: &str) -> Qty {
@@ -192,7 +235,8 @@ pub fn read<V: units::QtyValues + ?Sized>(src: &str, unit: &str, vars: &V) -> Re
 }
 
 /// Work out every expression in `exprs` and write the numbers into
-/// `input`. Answers the paths whose number changed, or every problem.
+/// `input`. Answers the paths in `input` that changed (a load's magnitude
+/// changes the row's `cases`), or every problem.
 /// Expressions are worked in the order their names need, so `b = L/2`
 /// follows `L = 2*a`.
 pub fn apply(schema: &Schema, input: &mut Value, exprs: &Exprs) -> Result<Vec<String>, Vec<Problem>> {
@@ -210,12 +254,15 @@ pub fn apply_with(
     let mut all = names(schema, input);
     all.extend(globals.iter().filter(|g| !all.iter().any(|n| n.name == g.name)).cloned().collect::<Vec<_>>());
     let by_name: BTreeMap<&str, &Name> = all.iter().map(|n| (n.name.as_str(), n)).collect();
-    let label = |path: &str| number_at(schema, path).map(|(l, _)| l).unwrap_or_else(|| path.to_string());
+    // Rows and columns do not move while expressions are worked.
+    let targets: BTreeMap<&str, Target<'_>> =
+        exprs.keys().filter_map(|p| Some((p.as_str(), target(schema, input, p)?))).collect();
+    let label = |path: &str| targets.get(path).map(|t| t.label.clone()).unwrap_or_else(|| path.to_string());
     let mut problems = Vec::new();
     // What each expression names, as input paths.
     let mut needs: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (path, src) in exprs {
-        if number_at(schema, path).is_none() || input.pointer(path).is_none() {
+        if !targets.contains_key(path.as_str()) {
             continue;
         }
         match units::parse_qty(src) {
@@ -269,13 +316,12 @@ pub fn apply_with(
             why: "its expression names itself, through another input".into(),
         });
     }
-    let mut changed = Vec::new();
+    let mut changed: Vec<String> = Vec::new();
     for path in order {
         if looped.contains(path) {
             continue;
         }
-        let Some((_, unit)) = number_at(schema, path) else { continue };
-        let unit = &unit;
+        let Some(at) = targets.get(path) else { continue };
         let src = &exprs[path];
         let current = input.clone();
         let vars = |n: &str| {
@@ -286,12 +332,13 @@ pub fn apply_with(
             current.pointer(&x.path).and_then(Value::as_f64).map(|v| qty(v, &x.unit))
         };
         // A name that is not an input is still an error naming it.
-        match read(src, unit, &vars) {
+        match read(src, &at.unit, &vars) {
             Ok(v) => {
-                let before = input.pointer(&path).and_then(Value::as_f64);
-                if before != Some(v) {
-                    crate::schema::set(input, path, Value::from(v));
-                    changed.push(path.to_string());
+                if at.value != Some(v)
+                    && let Some(p) = write(input, path, at, v)
+                    && !changed.contains(&p)
+                {
+                    changed.push(p);
                 }
             }
             Err(why) => problems.push(Problem { path: path.to_string(), label: label(path), why: tidy(&why, src) }),
@@ -449,6 +496,46 @@ mod tests {
         assert_eq!(p[0].label, "Loads row 1, Load");
         // A row that is gone is not an error.
         assert!(apply(&s, &mut input, &exprs(&[("/loads/5/w_plf", "nope")])).is_ok());
+    }
+
+    #[test]
+    fn load_rows_keep_expressions_in_the_rows_own_unit() {
+        use crate::loads::RowRule;
+        let mut s = schema();
+        s.loads = vec![LoadList::new("/loads", "Loads", "", &[("dead", "D"), ("live", "L")]).rows(RowRule::Kind)];
+        let mut input = serde_json::json!({"opening_ft": 8, "bearing_in": 3, "snow_psf": 20, "pg": 30, "loads": [
+            {"label": "Roof", "place": "area"},
+            {"label": "Post", "x_ft": 0.0, "cases": [{"load": "dead", "value": 100.0, "unit": "lb"}]},
+            {"label": "Linked", "source": "building", "surface_id": "roof", "place": "area"},
+        ]});
+        let e = exprs(&[
+            ("/loads/0/width", "L/2 + 2'"),
+            ("/loads/0/dead", "pg/2"),
+            ("/loads/0/live", "0"),
+            ("/loads/1/x", "L/2"),
+            ("/loads/1/live", "snow*L*2ft"),
+        ]);
+        let changed = apply(&s, &mut input, &e).unwrap();
+        // The paths are places in the input, so a page can set them.
+        assert_eq!(changed, ["/loads/0/cases", "/loads/0/width_ft", "/loads/1/cases", "/loads/1/x_ft"]);
+        assert_eq!(input["loads"][0]["width_ft"], 6.0);
+        assert_eq!(input["loads"][0]["cases"], serde_json::json!([{"load": "dead", "value": 15.0, "unit": "psf"}]));
+        assert_eq!(input["loads"][1]["x_ft"], 4.0);
+        assert_eq!(input["loads"][1]["cases"][0]["value"], 100.0, "the typed number stays");
+        assert!((input["loads"][1]["cases"][1]["value"].as_f64().unwrap() - 320.0).abs() < 1e-9);
+        assert_eq!(input["loads"][1]["cases"][1]["unit"], "lb");
+        // Settled: nothing changes the second time.
+        assert_eq!(apply(&s, &mut input, &e).unwrap(), Vec::<String>::new());
+        // An area load has no x (it would become a point load), a linked
+        // row's magnitudes are its source's, and row 9 is gone.
+        let before = input.clone();
+        let e = exprs(&[("/loads/0/x", "3"), ("/loads/2/dead", "pg"), ("/loads/9/dead", "pg")]);
+        assert!(apply(&s, &mut input, &e).unwrap().is_empty());
+        assert_eq!(input, before);
+        // The wrong unit for the row stops the sheet, and says where.
+        let p = apply(&s, &mut input, &exprs(&[("/loads/1/dead", "15 psf")])).unwrap_err();
+        assert_eq!(p[0].label, "Loads row 2, D");
+        assert_eq!(p[0].path, "/loads/1/dead");
     }
 
     #[test]

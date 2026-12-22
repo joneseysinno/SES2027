@@ -2,6 +2,7 @@
 //! member fields show for the member kind picked.
 
 use serde_json::{Value, json};
+use ses_calc::loads::{LoadList, RowRule};
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
 use ses_calc::sketch::{Anchor, Fill, Item, LoadKind, Probe, Series, Sketch, Stroke, Unit, View};
 use ses_calc::units::Dim;
@@ -131,6 +132,10 @@ pub fn schema() -> Schema {
         .advanced(),
     ]);
     Schema {
+        loads: vec![
+            LoadList::new("/loads", "Loads", "", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")])
+                .rows(RowRule::Kind),
+        ],
         groups: vec![
             Group::new("span", "Opening and supports").view("supports").note(
                 "Enter the clear opening and what each end bears on. Jack studs left at 0 are Auto: as many as bearing needs. The beam is the opening plus the bearing at each end; it is checked over the span centre to centre of the bearing.",

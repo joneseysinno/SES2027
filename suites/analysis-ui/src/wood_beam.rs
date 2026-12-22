@@ -13,6 +13,7 @@ use ses_ui::{Doc, DocSpec, Stored, use_doc};
 use dioxus::prelude::*;
 use ses_calc::Method;
 use ses_calc::loads::TypedLoad;
+use ses_calc::schema::Schema;
 use ses_calc::work::WorkStep;
 use ses_calc_ui::{CalcForm, SketchView};
 use ses_report::svg::sketch_html;
@@ -23,7 +24,7 @@ use ses_ui::{
 use suite_analysis::dto::RunDto;
 
 use super::history::HistoryRestore;
-use super::load_entry::{LoadColumn, LoadEntries};
+use super::load_entry::{LoadEntries, load_list};
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::{RatioChip, chips};
@@ -201,7 +202,7 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 governing: gov,
                 views: views(&i),
                 steps: work.clone(),
-                extras: beam_extras(inp, &i, live_result.as_ref().map(|r| r.geometry.span_ft), tries.clone(), set_tries),
+                extras: beam_extras(&schema, inp, &i, live_result.as_ref().map(|r| r.geometry.span_ft), tries.clone(), set_tries),
                 on_edit: move |(path, val): (String, serde_json::Value)| {
                     let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                     WoodBeamCalc.edit(&mut v, &path, val);
@@ -573,19 +574,8 @@ fn report_body(rep: &mut ses_report::Report, i: &WoodBeamInput, r: &WoodBeamResu
     rep.table(&["Case", "Left, lb", "Right, lb"], &reaction_rows(r), None);
 }
 
-/// One list of loads: each column takes the row's unit (psf, plf or lb).
-fn load_columns() -> Vec<LoadColumn> {
-    vec![
-        LoadColumn { id: "dead", label: "D", unit: "" },
-        LoadColumn { id: "live", label: "L", unit: "" },
-        LoadColumn { id: "snow", label: "S", unit: "" },
-        LoadColumn { id: "roof_live", label: "Lr", unit: "" },
-        LoadColumn { id: "wind", label: "W", unit: "" },
-        LoadColumn { id: "seismic", label: "E", unit: "" },
-    ]
-}
-
 fn beam_extras(
+    schema: &Schema,
     mut inp: Signal<WoodBeamInput>,
     i: &WoodBeamInput,
     span_ft: Option<f64>,
@@ -593,15 +583,15 @@ fn beam_extras(
     set_tries: impl FnMut(Vec<SizeTry>) + Clone + 'static,
 ) -> Vec<(String, Element)> {
     let span = span_ft.unwrap_or(i.opening_ft);
+    let list = load_list(schema, "/loads");
     vec![
         (
             "loads".into(),
             rsx! {
                 LoadEntries {
                     loads: i.loads.clone(),
-                    columns: load_columns(),
+                    list,
                     span_ft: span,
-                    kinds: true,
                     on_change: move |loads: Vec<TypedLoad>| { inp.write().loads = loads; },
                 }
             },

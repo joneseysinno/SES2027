@@ -30,6 +30,6 @@ Two fixes to what the cells are built on came with it:
 
 ## Not yet
 
-* `LoadEntries` cells do not keep their expressions: a load's numbers have no input path in the method's schema for `ses_calc::exprs` to follow.
+* ~~`LoadEntries` cells do not keep their expressions.~~ They do since [ADR 0125](0125-expressions-in-load-lists.md).
 * Rows of a method's own tables have nothing to link to. That needs row identity, which JSON rows lack; it belongs with inputs becoming graph nodes.
 * The other typed tables (seismic stories, member sheets, drafting, plans, rates, contacts) still use their own markup. Move each when it is next touched.

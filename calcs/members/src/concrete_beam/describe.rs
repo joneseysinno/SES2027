@@ -2,6 +2,7 @@
 //! group is drawn only while the lintel switch is on.
 
 use serde_json::{Value, json};
+use ses_calc::loads::LoadList;
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
 use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Stroke, Unit, View};
 use ses_calc::units::Dim;
@@ -42,6 +43,7 @@ pub fn schema() -> Schema {
     let bar_opts = bars();
     let lintel = When::is("/lintel", &[json!(true)]);
     Schema {
+        loads: vec![LoadList::new("/uniform_loads", "Loads", "plf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")])],
         groups: vec![
             Group::new("span", "Span")
                 .view("elevation")
