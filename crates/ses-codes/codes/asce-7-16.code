@@ -274,6 +274,8 @@ tab 4.3-1 | Minimum uniformly distributed and concentrated live loads
   note balconies and decks: 1.5 times the occupancy served, not over 100 psf
 sec 4.3.2 | Provision for partitions ?
   note partition load where partition locations can change, at least 15 psf, not required where live load exceeds 80 psf
+sec 4.3.3 | Partial loading
+  note the full live load on only part of a member, where that is worse than the whole of it loaded
 sec 4.4 | Concentrated live loads
 sec 4.5 | Loads on handrail, guardrail, grab bar and vehicle barrier systems
 sec 4.7 | Reduction in uniformly distributed live loads
@@ -356,6 +358,7 @@ sec 7.4.5 | Ice dams and icicles along eaves ?
   golden Ct=1.1 Rroof=0 vent=0 -> icedam=0
   note warm roofs that drain over their eaves (unventilated with R under 30, ventilated with R under 20, ft2 h F/Btu) carry 2pf on all overhanging portions, pf being that of the heated roof upslope of the wall; no other load but dead with it
 sec 7.5 | Partial loading
+  note continuous beams: full balanced snow on one end span and half on the others; half on one end span and full on the others; full on two adjacent spans and half on the others; a cantilever counts as a span ?
 sec 7.6 | Unbalanced roof snow loads
 fig 7.6-1 | Ground snow loads for drift height ?
   expr hd = 0.43*max(lu, 20)^(1/3)*(pg + 10)^(1/4) - 1.5

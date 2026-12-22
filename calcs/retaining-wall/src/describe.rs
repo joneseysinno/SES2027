@@ -553,6 +553,7 @@ pub fn schema() -> Schema {
     ];
 
     Schema {
+        named_cells: Vec::new(),
         loads: vec![
             LoadList::new("/loads/lines", "Loads", "", &[("dead", "D"), ("live", "L"), ("roof_live", "Lr"), ("snow", "S"), ("wind", "W"), ("seismic", "E")])
                 .rows(RowRule::Place),

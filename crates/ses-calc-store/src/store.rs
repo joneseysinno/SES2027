@@ -550,6 +550,7 @@ impl CalcStore {
         let (input, ev) = self.upgraded(method.as_ref(), project, id, &rec)?;
         let mut ops: Vec<Op> = expect.op(id).into_iter().collect();
         self.snapshot(id, &rec, &mut ops)?;
+        rec.exprs = method.migrate_exprs(from, &rec.input, std::mem::take(&mut rec.exprs));
         rec.input = input;
         rec.updated_at = Some(now_ms());
         rec.apply(method.as_ref(), ev);
@@ -1421,7 +1422,9 @@ impl CalcStore {
                 });
             }
             if let Some(v) = got {
-                set_pointer(&mut input, field, v)?;
+                if !method.fill(&mut input, field, v) {
+                    return Err(SesError::Internal(format!("bad link path '{field}'")));
+                }
             }
         }
         let input = &input;

@@ -160,7 +160,7 @@ fn a_what_if_on_the_wood_beam_page_matches_running_the_method_again() {
     let whatifs: [(&str, &str, fn(f64) -> f64); 3] = [
         ("nL", "live_limit", |x| x * 2.0),
         ("nT", "total_limit", |x| x * 0.75),
-        ("opening", "opening_ft", |x| x + 1.5),
+        ("opening", "opening_ft", |x| x + 1.5), // through `fill`
     ];
     let mut tried = 0;
     let mut report = Vec::new();
@@ -172,7 +172,7 @@ fn a_what_if_on_the_wood_beam_page_matches_running_the_method_again() {
             let Some(old) = page.get(id).map(|v| v.value) else { continue };
             let new = change(old);
             let mut input = case.input.clone();
-            input[field] = serde_json::json!(new);
+            assert!(m.fill(&mut input, &format!("/{field}"), serde_json::json!(new)));
             let Ok(after) = m.run(&input, &[]) else { continue };
             let again = m.page(&input, &after).expect("page");
             // The layout must not settle differently (auto jack studs, the

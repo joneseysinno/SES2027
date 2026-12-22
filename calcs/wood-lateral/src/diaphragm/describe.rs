@@ -390,6 +390,7 @@ pub fn schema() -> Schema {
 
     Schema {
         loads: Vec::new(),
+        named_cells: Vec::new(),
         groups,
         inputs,
         sketch: true,

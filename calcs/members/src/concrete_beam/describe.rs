@@ -43,6 +43,7 @@ pub fn schema() -> Schema {
     let bar_opts = bars();
     let lintel = When::is("/lintel", &[json!(true)]);
     Schema {
+        named_cells: Vec::new(),
         loads: vec![LoadList::new("/uniform_loads", "Loads", "plf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")])],
         groups: vec![
             Group::new("span", "Span")

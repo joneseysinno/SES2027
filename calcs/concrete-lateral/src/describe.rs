@@ -416,6 +416,7 @@ pub fn schema() -> Schema {
         opening_columns(&bar_opts),
     ];
     Schema {
+        named_cells: Vec::new(),
         loads: vec![LoadList::new("/loads", "Loads", "kips", &[("wind", "W"), ("seismic", "E"), ("earth", "H")])],
         groups,
         inputs,

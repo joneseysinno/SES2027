@@ -3,10 +3,10 @@
 
 use serde_json::{Value, json};
 use ses_calc::loads::{LoadList, RowRule};
-use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
+use ses_calc::schema::{Choice, ClauseRef, Group, InputSpec, Kind, NamedCell, Schema, When};
 use ses_calc::sketch::{Anchor, Fill, Item, LoadKind, Probe, Series, Sketch, Stroke, Unit, View};
 use ses_calc::units::Dim;
-use ses_wood::beam::{BearsOn, ComboCheck, MemberKind, WoodBeamInput, WoodBeamResult, check_beam, entered_loads};
+use ses_wood::beam::{BearsOn, ComboCheck, MemberKind, Support, PositionsTo, letter, reactions_under, WoodBeamInput, WoodBeamResult, check_beam, entered_loads};
 
 pub const GOVERNING: &[&str] = &["Bending", "Shear", "Bearing", "Live deflection", "Total deflection"];
 
@@ -22,58 +22,72 @@ fn num(path: &str, label: &str, group: &str, unit: &str, dim: Dim) -> InputSpec 
     InputSpec::new(path, label, group, Kind::number(dim, unit)).drives(GOVERNING)
 }
 
-fn end_inputs(end: &str, label: &str, extra: Option<When>) -> Vec<InputSpec> {
-    let on_path = format!("/{end}/on");
-    let with = |w: When| match extra.clone() {
-        Some(e) => e.and(w),
-        None => w,
-    };
-    let on = |kinds: &[&str]| When::is(&on_path, &kinds.iter().map(|k| json!(k)).collect::<Vec<_>>());
-    let mut first = InputSpec::new(
-        &on_path,
-        &format!("{label} bears on"),
-        "span",
-        Kind::choice(&[
-            ("jack_studs", "Jack studs in a wood wall (1.5 in each)"),
-            ("post", "A post (its depth along the beam)"),
-            ("plate", "A wood plate or sill"),
-            ("hard", "Concrete, masonry or steel (beam Fc⊥ only)"),
-            ("hanger", "A face-mount hanger (beam ends at the face)"),
-        ]),
-    )
-    .help("The softer of the beam and studs or plate governs bearing. A hanger's own rating is the maker's.")
-    .code(nds("3.10", "Design for bearing"))
-    .drives(GOVERNING);
-    if let Some(e) = extra.clone() {
-        first = first.when(e);
-    }
-    vec![
-        first,
-        num(&format!("/{end}/studs"), &format!("{label} jack studs"), "span", "", Dim::Ratio)
-            .help("0 = Auto: as many 1.5 in studs as bearing needs. The bearing length is studs × 1.5 in.")
-            .when(with(on(&["jack_studs"]))),
-        InputSpec::new(&format!("/{end}/species"), &format!("{label} stud or plate species"), "span", Kind::choice(&ses_wood::lumber::species_choices()))
+/// The bearing support table: one row per support (ADR 0127).
+fn support_table() -> InputSpec {
+    let on = |kinds: &[&str]| When::is("/on", &kinds.iter().map(|k| json!(k)).collect::<Vec<_>>());
+    let choice = |v: &str, label: &str, about: &str| Choice { value: json!(v), label: label.into(), about: about.into() };
+    let columns = vec![
+        InputSpec::new("/label", "Support", "span", Kind::Text { multiline: false }).help("A name or grid line. Blank: A, B, C from left to right, as the picture shows."),
+        InputSpec::new("/x_ft", "Position", "span", Kind::number(Dim::Length, "ft"))
+            .help("Along the beam from the first support, measured as \"Positions to\" says. With two supports measured face to face, the second one's position is the opening."),
+        InputSpec::new(
+            "/on",
+            "Bears on",
+            "span",
+            Kind::Choice {
+                options: vec![
+                    choice("jack_studs", "Jack studs", "Studs of a wood wall under the beam, 1.5 in of bearing each."),
+                    choice("post", "Post", "Its depth along the beam is the bearing length. The beam's own Fc⊥ governs."),
+                    choice("plate", "Wood plate", "A plate or sill; its Fc⊥ is checked too."),
+                    choice("hard", "Concrete", "Concrete, masonry or steel: only the beam's own Fc⊥ is checked."),
+                    choice("hanger", "Hanger", "A face-mount hanger. The beam ends at the face, so only an end support can be one. The hanger's own rating is the maker's."),
+                ],
+            },
+        )
+        .help("The softer of the beam and the studs or plate governs bearing.")
+        .code(nds("3.10", "Design for bearing"))
+        .drives(GOVERNING),
+        num("/studs", "Studs", "span", "", Dim::Ratio).help("Jack studs under the beam. 0 = Auto: as many 1.5 in studs as bearing needs.").when(on(&["jack_studs"])),
+        num("/length_in", "Bearing", "span", "in", Dim::Length)
+            .help("Bearing length along the beam: the post's depth (3.5 in for a 4x, 5.5 in for a 6x), the plate or wall seat, or the hanger seat.")
+            .when(on(&["post", "plate", "hard", "hanger"])),
+        InputSpec::new("/species", "Stud or plate species", "span", Kind::choice(&ses_wood::lumber::species_choices()))
             .help("Fc⊥ of the studs or plate (No.2 and stud grades share it).")
-            .when(with(on(&["jack_studs", "plate"])))
+            .when(on(&["jack_studs", "plate"]))
             .drives(GOVERNING),
-        num(&format!("/{end}/length_in"), &format!("{label} bearing length"), "span", "in", Dim::Length)
-            .symbol("ℓb")
-            .help("Along the beam: the post's depth (3.5 in for a 4x, 5.5 in for a 6x), the plate or wall seat, or the hanger seat.")
-            .when(with(on(&["post", "plate", "hard", "hanger"]))),
-    ]
+    ];
+    InputSpec::new("/supports", "Supports", "span", Kind::Table { columns, blank: serde_json::to_value(Support::default()).unwrap_or_default() })
+        .help("One row per support. Two are a simple span; each one more adds a span.")
+        .code(nds("3.2.1", "Span of bending members"))
+}
+
+/// Positions an expression may name: `opening` (the second support, as a
+/// header's opening is) and `x1`, `x2`, ... by row.
+fn support_names() -> Vec<NamedCell> {
+    let mut out = vec![NamedCell::new("opening", "/supports/1/x_ft", "Opening (position of support 2)", "ft")];
+    out.extend((0..12).map(|k| NamedCell::new(&format!("x{}", k + 1), &format!("/supports/{k}/x_ft"), &format!("Position of support {}", k + 1), "ft")));
+    out
 }
 
 pub fn schema() -> Schema {
-    let not_same = When::is("/same_ends", &[json!(false)]);
     let mut inputs = vec![
-        num("/opening_ft", "Opening", "span", "ft", Dim::Length)
-            .symbol("opening")
-            .help("Clear, face to face of the supports (the rough opening for a header). The beam is longer by the bearing at each end; the span checked is centre to centre of the bearing.")
-            .sketch("opening"),
-        InputSpec::new("/same_ends", "Both ends the same", "span", Kind::Toggle).help("Off to give the right end (B) its own support."),
+        support_table(),
+        InputSpec::new(
+            "/positions_to",
+            "Positions to",
+            "span",
+            Kind::Choice {
+                options: vec![
+                    Choice { value: json!("near_face"), label: "Near face (clear opening)".into(), about: "From the inside face of the first support to the near face of each other one. With two supports this is the opening.".into() },
+                    Choice { value: json!("center"), label: "Centre to centre".into(), about: "From the centre of the first bearing to the centre of each other one, as a framing plan is dimensioned.".into() },
+                ],
+            },
+        )
+        .code(nds("3.2.1", "Span of bending members"))
+        .drives(GOVERNING),
+        num("/overhang_left_ft", "Overhang past the first support", "span", "ft", Dim::Length).help("From the first reaction to the left end of the beam. Zero: the beam stops at the support."),
+        num("/overhang_right_ft", "Overhang past the last support", "span", "ft", Dim::Length).help("From the last reaction to the right end of the beam. Zero: the beam stops at the support."),
     ];
-    inputs.extend(end_inputs("left", "End A", None));
-    inputs.extend(end_inputs("right", "End B", Some(not_same)));
     inputs.extend([
         num("/unbraced_ft", "Unbraced length of top edge", "span", "ft", Dim::Length)
             .symbol("ℓu")
@@ -81,15 +95,21 @@ pub fn schema() -> Schema {
             .code(nds("3.3.3", "Beam stability factor"))
             .code(nds("Table 3.3.3", "Effective length for bending members"))
             .advanced(),
+        InputSpec::new("/bottom_unbraced_ft", "Unbraced length of bottom edge", "span", Kind::Number { dim: Dim::Length, unit: "ft".into(), min: Some(0.0), max: None, optional: true })
+            .help("The bottom edge is in compression over a support the beam runs across, and along an overhang. Blank: the longest span or overhang. Zero: braced along its length. Not used on a simple span.")
+            .code(nds("3.3.3", "Beam stability factor"))
+            .drives(GOVERNING)
+            .advanced(),
         InputSpec::new(
             "/span_rule",
             "Span measured",
             "span",
             Kind::choice(&[
                 ("center_of_bearing", "Centre to centre of the bearing provided"),
-                ("half_required", "Opening + half the bearing required each end (NDS 3.2.1, shorter)"),
+                ("half_required", "Opening + half the bearing required at the two ends (NDS 3.2.1, shorter)"),
             ]),
         )
+        .when(When::is("/positions_to", &[json!("near_face")]))
         .code(nds("3.2.1", "Span of bending members"))
         .drives(GOVERNING)
         .advanced(),
@@ -136,12 +156,13 @@ pub fn schema() -> Schema {
             LoadList::new("/loads", "Loads", "", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")])
                 .rows(RowRule::Kind),
         ],
+        named_cells: support_names(),
         groups: vec![
-            Group::new("span", "Opening and supports").view("supports").note(
-                "Enter the clear opening and what each end bears on. Jack studs left at 0 are Auto: as many as bearing needs. The beam is the opening plus the bearing at each end; it is checked over the span centre to centre of the bearing.",
+            Group::new("span", "Bearing supports").view("supports").note(
+                "One row per support: where it is and what the beam bears on. Two supports are a simple span; fill the empty row to add a span. Jack studs left at 0 are Auto: as many as bearing needs. Each span is checked centre to centre of the bearing.",
             ),
             Group::new("loads", "Loads").view("loads").report("elevation").note(
-                "One list: an area load (psf × load width), a line load over the span or from–to (plf), or a point load at x (lb). x, from and to are measured from the left reaction. Add a building surface to follow the project's loads. Wind and seismic are drawn and not added to the gravity combinations.",
+                "One list: an area load (psf × load width), a line load over the whole beam or from–to (plf), or a point load at x (lb). x, from and to are measured from the first support; left of it is negative. Add a building surface to follow the project's loads. Wind and seismic are drawn and not added to the gravity combinations.",
             ),
             Group::new("size", "Size these").view("section").note(
                 "Tick the families to size. The table on the right checks every section of each and the sheet follows the lightest that passes (Suggested) until you click Use on one.",
@@ -159,7 +180,7 @@ pub fn schema() -> Schema {
 pub fn views(i: &WoodBeamInput) -> Vec<View> {
     let r = check_beam(i);
     vec![
-        View { id: "supports".into(), title: "Opening, bearing, beam length and span".into(), sketch: supports(i, r.as_ref().ok()) },
+        View { id: "supports".into(), title: "Supports, bearing, spans and beam length".into(), sketch: supports(i, r.as_ref().ok()) },
         View { id: "loads".into(), title: "Loads as entered (service)".into(), sketch: loads(i, r.as_ref().ok()) },
         View { id: "elevation".into(), title: "Loads as entered (service) and reactions".into(), sketch: elevation(i, r.as_ref().ok()) },
         View { id: "section".into(), title: "Section".into(), sketch: section(i, r.as_ref().ok()) },
@@ -188,22 +209,40 @@ fn deflected(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     let Some(r) = r else {
         return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the deflection.".into()], ..Default::default() };
     };
-    let l = r.geometry.span_ft.max(0.5);
+    let line_of = &r.geometry.line;
+    let (lo, hi) = (line_of.start, line_of.end);
+    let l = (hi - lo).max(0.5);
     let dfl = &r.deflection;
     let peak = dfl.shape.iter().map(|p| p.1.abs()).fold(0.0, f64::max).max(1e-9);
     let k = 0.12 * l / peak;
-    let mut items = vec![
-        line([0.0, 0.0], [l, 0.0], Stroke::Hidden),
-        Item::Region { id: "support-left".into(), points: vec![[0.0, 0.0], [-0.03 * l, -0.05 * l], [0.03 * l, -0.05 * l]], fill: Fill::Concrete },
-        Item::Region { id: "support-right".into(), points: vec![[l, 0.0], [l - 0.03 * l, -0.05 * l], [l + 0.03 * l, -0.05 * l]], fill: Fill::Concrete },
-    ];
+    let mut items = vec![line([lo, 0.0], [hi, 0.0], Stroke::Hidden)];
+    for (e, x) in line_of.supports.iter().enumerate() {
+        items.push(Item::Region { id: format!("support-{}", letter(e).to_lowercase()), points: vec![[*x, 0.0], [x - 0.03 * l, -0.05 * l], [x + 0.03 * l, -0.05 * l]], fill: Fill::Concrete });
+    }
     for w in dfl.shape.windows(2) {
-        items.push(line([w[0].0, -w[0].1.abs() * k], [w[1].0, -w[1].1.abs() * k], Stroke::Outline));
+        items.push(line([w[0].0, -w[0].1 * k], [w[1].0, -w[1].1 * k], Stroke::Outline));
     }
     let ts = 0.032 * l;
-    items.push(note("total".into(), [l / 2.0, -0.12 * l - 2.2 * ts], format!("Δ total {:.3} in ≤ L/{} = {:.3} in", dfl.total_in, trim(i.total_limit), dfl.total_limit_in), ts, Anchor::Middle));
-    items.push(note("live".into(), [l / 2.0, -0.12 * l - 3.6 * ts], format!("Δ transient {:.3} in ≤ L/{} = {:.3} in ({})", dfl.live_in, trim(i.live_limit), dfl.live_limit_in, dfl.live_combo), ts, Anchor::Middle));
+    let mid = (lo + hi) / 2.0;
+    // The span (or twice the overhang) each limit is taken over.
+    let over = |at: usize| match dfl.spans.get(at) {
+        Some(s) if r.geometry.is_continuous() => format!(" in {} (L = {:.2} ft)", s.name, s.limit_ft),
+        _ => String::new(),
+    };
+    items.push(note("total".into(), [mid, -0.12 * l - 2.2 * ts], format!("Δ total {:.3} in ≤ L/{} = {:.3} in{}", dfl.total_in, trim(i.total_limit), dfl.total_limit_in, over(dfl.total_at)), ts, Anchor::Middle));
+    items.push(note("live".into(), [mid, -0.12 * l - 3.6 * ts], format!("Δ transient {:.3} in ≤ L/{} = {:.3} in ({}){}", dfl.live_in, trim(i.live_limit), dfl.live_limit_in, dfl.live_combo, over(dfl.live_at)), ts, Anchor::Middle));
     Sketch { items, warnings: vec!["Shape exaggerated.".into()], ..Default::default() }
+}
+
+/// Opening, beam length and span in one line; every span when there are
+/// more.
+pub fn lengths_text(g: &ses_wood::beam::Geometry) -> String {
+    use ses_wood::beam::ft_in;
+    if !g.is_continuous() {
+        return format!("opening {} · beam {} · span {:.2} ft", ft_in(g.opening_ft), ft_in(g.beam_length_ft), g.span_ft);
+    }
+    let parts: Vec<String> = g.line.segments().iter().enumerate().map(|(k, s)| format!("{} {:.2} ft", g.segment_name(k), s.length())).collect();
+    format!("{} · beam {}", parts.join(" · "), ft_in(g.beam_length_ft))
 }
 
 fn trim(x: f64) -> String {
@@ -242,7 +281,7 @@ fn note(id: String, at: [f64; 2], text: String, size: f64, anchor: Anchor) -> It
     Item::Note { id, at, text, size, anchor }
 }
 
-/// The opening, the beam over it, and what each end bears on (studs drawn
+/// The supports, the beam over them, and what it bears on at each (studs drawn
 /// 1.5 in each, a post at its depth), with the beam length, the opening
 /// and the span. No loads: the Loads pod draws those.
 pub fn supports(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
@@ -260,18 +299,28 @@ pub fn loads(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
 /// labelled band per distributed load over its extent (name, load width,
 /// what was entered and the plf it makes), the beam's own weight at the
 /// bottom, point loads as arrows as long as their load, a ruler of the
-/// distance from the left reaction, and the reactions. Drawn from
+/// distance from the first support, and the reactions. Drawn from
 /// [`entered_loads`], so every edit moves it, even while the check cannot
 /// run.
 pub fn elevation(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     let gov = r.and_then(|r| r.combos.iter().find(|c| c.name == r.governing_combo));
-    picture(i, r, Show::Body, None, gov)
+    picture(i, r, Show::Body, None, gov.map(|c| (c, c.r.as_slice())))
 }
 
-/// The free body of one combination: each load factored and added, and the
-/// reactions that hold them up.
+/// The free body of one combination: each load factored and added, on the
+/// spans where it makes the largest moment, and the reactions that hold
+/// them up.
 pub fn free_body(i: &WoodBeamInput, r: &WoodBeamResult, c: &ComboCheck) -> Sketch {
-    picture(i, Some(r), Show::Body, Some(c.k), Some(c))
+    body_of(i, r, Placed { c, on: &c.on, r: c.r.clone() })
+}
+
+/// The same with the loads placed for the design shear.
+pub fn shear_body(i: &WoodBeamInput, r: &WoodBeamResult, c: &ComboCheck) -> Sketch {
+    body_of(i, r, Placed { c, on: &c.on_v, r: reactions_under(i, r, &c.k, &c.on_v).unwrap_or_else(|_| c.r.clone()) })
+}
+
+fn body_of(i: &WoodBeamInput, r: &WoodBeamResult, p: Placed) -> Sketch {
+    picture(i, Some(r), Show::Body, Some(&p), Some((p.c, &p.r)))
 }
 
 const CASE_NAMES: [&str; 4] = ["D", "L", "S", "Lr"];
@@ -330,13 +379,17 @@ enum Show {
     Body,
 }
 
-/// Where the beam and its supports sit, in feet from the left reaction.
+/// Where the beam and its supports sit, in feet on the axis the loads are
+/// measured on (zero at the first support, unless it was given a position).
 struct Frame {
     g: ses_wood::beam::Geometry,
-    /// The span.
-    l: f64,
-    /// Faces of the opening, and ends of the beam.
-    face: [f64; 2],
+    /// The loaded length: from the first reaction to the last, and past
+    /// them over an overhang.
+    lo: f64,
+    hi: f64,
+    /// Both edges of each support, left to right.
+    edge: Vec<[f64; 2]>,
+    /// Ends of the beam.
     x: [f64; 2],
     /// Beam length, the size everything drawn is a part of.
     s: f64,
@@ -349,147 +402,204 @@ struct Frame {
 impl Frame {
     fn of(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Frame {
         let g = geometry_of(i, r);
-        let l = g.span_ft.max(0.5);
-        let hanger = i.ends().map(|e| e.on == BearsOn::Hanger);
-        let face = [g.face_in[0] / 12.0, l - g.face_in[1] / 12.0];
-        let x0 = if hanger[0] { 0.0 } else { face[0] - g.bearing_in[0] / 12.0 };
-        let x1 = if hanger[1] { l } else { face[1] + g.bearing_in[1] / 12.0 };
-        let s = (x1 - x0).max(0.5);
+        let rows = i.in_order();
+        let n = g.line.supports.len();
+        let edge: Vec<[f64; 2]> = (0..n)
+            .map(|k| {
+                let (x, face, lb) = (g.line.supports[k], g.face_in[k] / 12.0, g.bearing_in[k] / 12.0);
+                match (rows[k].1.on == BearsOn::Hanger, k == 0) {
+                    // A hanger seat is inside the opening.
+                    (true, true) => [x, x + lb],
+                    (true, false) => [x - lb, x],
+                    (false, true) => [x + face - lb, x + face],
+                    (false, false) => [x - face, x - face + lb],
+                }
+            })
+            .collect();
+        let (lo, hi) = (g.line.start, g.line.end.max(g.line.start + 0.5));
+        // The beam covers a bearing it stops on.
+        let x = [edge.first().map_or(lo, |e| e[0].min(lo)), edge.last().map_or(hi, |e| e[1].max(hi))];
+        let s = (x[1] - x[0]).max(0.5);
         let depth_in = r.map(|r| r.section.d).unwrap_or(11.25);
-        Frame { g, l, face, x: [x0, x1], s, h: (depth_in / 12.0).clamp(0.035 * s, 0.07 * s), sh: 0.10 * s, ts: 0.028 * s }
+        Frame { g, lo, hi, edge, x, s, h: (depth_in / 12.0).clamp(0.035 * s, 0.07 * s), sh: 0.10 * s, ts: 0.028 * s }
+    }
+
+    fn mid(&self) -> f64 {
+        (self.lo + self.hi) / 2.0
+    }
+
+    /// "0 to 12 ft", the length a load can sit on.
+    fn extent(&self) -> String {
+        format!("{} to {} ft from the first support", trim(self.lo), trim(self.hi))
     }
 }
 
-fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, show: Show, k: Option<[f64; 4]>, react: Option<&ComboCheck>) -> Sketch {
+/// One combination with its loads placed: the factors on each length of
+/// beam (live load may be on some spans only), and what holds it up.
+struct Placed<'a> {
+    c: &'a ComboCheck,
+    on: &'a [[f64; 4]],
+    r: Vec<f64>,
+}
+
+impl Placed<'_> {
+    /// The factors on each length of the beam: `(from, to, factors)`.
+    fn factors(&self, f: &Frame) -> Vec<(f64, f64, [f64; 4])> {
+        let segs = f.g.line.segments();
+        segs.iter().enumerate().map(|(n, s)| (s.x0, s.x1, std::array::from_fn(|c| self.c.k[c] * self.on.get(n).map_or(1.0, |o| o[c])))).collect()
+    }
+}
+
+fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, show: Show, placed: Option<&Placed>, react: Option<(&ComboCheck, &[f64])>) -> Sketch {
     let f = Frame::of(i, r);
     let mut sk = Sketch { items: vec![rect("member".into(), f.x[0], 0.0, f.x[1], f.h, Fill::Structure)], ..Default::default() };
-    draw_supports(&mut sk, i, &f);
+    draw_supports(&mut sk, i, &f, show);
     if show == Show::Supports {
         // With loads on it the picture is a diagram, not a drawing to scale.
         sk.unit = Unit::Feet;
     }
     if show != Show::Supports {
-        draw_loads(&mut sk, i, r, &f, show, k);
+        draw_loads(&mut sk, i, r, &f, show, placed);
         draw_ruler(&mut sk, &f, show);
     }
-    if let Some(c) = react {
-        draw_reactions(&mut sk, &f, c);
+    if let Some((c, react)) = react {
+        draw_reactions(&mut sk, &f, c, react);
     }
     if show != Show::Loads {
-        draw_dims(&mut sk, &f, show);
+        draw_dims(&mut sk, i, &f, show);
     }
     sk
 }
 
-/// What the beam bears on at each end, at true width.
-fn draw_supports(sk: &mut Sketch, i: &WoodBeamInput, f: &Frame) {
-    let Frame { g, l, face: [face_a, face_b], x: [x0, x1], s, h, sh, ts } = f;
-    let (l, face_a, face_b, x0, x1, s, h, sh, ts) = (*l, *face_a, *face_b, *x0, *x1, *s, *h, *sh, *ts);
-    let ends = i.ends();
-    let hanger = [ends[0].on == BearsOn::Hanger, ends[1].on == BearsOn::Hanger];
-    // What each support is, inside the opening beside it.
-    let beside = |items: &mut Vec<Item>, id: String, e: usize, a: f64, b: f64, text: String| {
-        let (x, anchor) = if e == 0 { (b + 0.02 * s, Anchor::Start) } else { (a - 0.02 * s, Anchor::End) };
-        items.push(note(id, [x, -0.5 * sh], text, ts, anchor));
-    };
-    // Supports at true width.
-    for e in 0..2 {
-        let lb = g.bearing_in[e] / 12.0;
-        let (a, b) = if e == 0 { if hanger[0] { (0.0, lb) } else { (x0, face_a) } } else if hanger[1] { (l - lb, l) } else { (face_b, x1) };
-        let id = |n: &str| format!("support-{}-{n}", ["a", "b"][e]);
-        match ends[e].on {
+/// What the beam bears on at each support, at true width, under the name
+/// its row in the table shows.
+fn draw_supports(sk: &mut Sketch, i: &WoodBeamInput, f: &Frame, show: Show) {
+    let (g, s, h, sh, ts) = (&f.g, f.s, f.h, f.sh, f.ts);
+    let last = f.edge.len().saturating_sub(1);
+    for (e, (_, sup)) in i.in_order().into_iter().enumerate() {
+        let [a, b] = f.edge[e];
+        let name = &g.names[e];
+        let id = |n: &str| format!("support-{}-{n}", letter(e).to_lowercase());
+        let what = match sup.on {
             BearsOn::JackStuds => {
                 let n = g.studs[e].max(1) as usize;
                 let w = (b - a) / n as f64;
                 for k in 0..n {
                     sk.items.push(rect(id(&format!("stud-{k}")), a + k as f64 * w, -sh, a + (k + 1) as f64 * w, 0.0, Fill::Structure));
                 }
-                let auto = if ends[e].studs < 1.0 { " (Auto)" } else { "" };
-                beside(&mut sk.items, id("t"), e, a, b, format!("{n} jack{auto}"));
+                format!("{n} jack{}", if sup.studs < 1.0 { " (Auto)" } else { "" })
             }
             BearsOn::Post => {
                 sk.items.push(rect(id("post"), a, -sh, b, 0.0, Fill::Structure));
-                beside(&mut sk.items, id("t"), e, a, b, format!("post {}\"", trim(g.bearing_in[e])));
+                format!("post {}\"", (g.bearing_in[e] * 100.0).round() / 100.0)
             }
             BearsOn::Plate => {
                 sk.items.push(rect(id("plate"), a, -0.25 * sh, b, 0.0, Fill::Structure));
                 sk.items.push(rect(id("below"), a, -sh, b, -0.25 * sh, Fill::Concrete));
+                String::new()
             }
-            BearsOn::Hard => sk.items.push(rect(id("wall"), a, -sh, b, 0.0, Fill::Concrete)),
+            BearsOn::Hard => {
+                sk.items.push(rect(id("wall"), a, -sh, b, 0.0, Fill::Concrete));
+                String::new()
+            }
             BearsOn::Hanger => {
-                let face = if e == 0 { 0.0 } else { l };
-                let out = if e == 0 { -0.04 * s } else { 0.04 * s };
+                let (face, out) = if e == 0 { (a, -0.04 * s) } else { (b, 0.04 * s) };
                 sk.items.push(rect(id("girder"), face.min(face + out), -sh, face.max(face + out), h * 1.6, Fill::Structure));
                 sk.items.push(line([a, -0.01 * s], [b, -0.01 * s], Stroke::Outline));
-                beside(&mut sk.items, id("t"), e, a, b, "hanger".into());
+                "hanger".into()
             }
-        }
+        };
+        // Its name and what it is, inside the opening beside it.
+        // A crowded free body leaves the rest to the supports' own picture.
+        let text = if what.is_empty() || (show == Show::Body && last > 1) { name.clone() } else { format!("{name}: {what}") };
+        let (x, anchor) = if e == last && e > 0 { (a - 0.02 * s, Anchor::End) } else { (b + 0.02 * s, Anchor::Start) };
+        sk.items.push(note(id("t"), [x, -0.5 * sh], text, ts, anchor));
     }
 }
 
-/// Every load as entered, stacked on the beam; factored by `k` when given.
-fn draw_loads(sk: &mut Sketch, i: &WoodBeamInput, r: Option<&WoodBeamResult>, f: &Frame, show: Show, k: Option<[f64; 4]>) {
-    let (l, s, h, ts) = (f.l, f.s, f.h, f.ts);
+/// Every load as entered, stacked on the beam; factored, and on the lengths
+/// it is placed on, for a combination.
+fn draw_loads(sk: &mut Sketch, i: &WoodBeamInput, r: Option<&WoodBeamResult>, f: &Frame, show: Show, placed: Option<&Placed>) {
+    let (lo, hi, s, h, ts) = (f.lo, f.hi, f.s, f.h, f.ts);
+    let parts = placed.map(|p| p.factors(f));
     // Loads, stacked above the beam: the beam's own weight first.
     let mut kinds = std::collections::BTreeMap::new();
     let mut tint = |id: String, w: &[f64]| {
-        if let Some(kind) = if k.is_some() { Some(LoadKind::Combined) } else { LoadKind::of_cases(w) } {
+        if let Some(kind) = if placed.is_some() { Some(LoadKind::Combined) } else { LoadKind::of_cases(w) } {
             kinds.insert(id, kind);
         }
     };
-    let e = entered_loads(i, l);
+    let e = entered_loads(i, &f.g.line);
     let self_plf = if i.self_weight { r.map(|r| r.section.weight_plf).unwrap_or(0.0) } else { 0.0 };
     let bh = 0.08 * s;
     let gap = 0.012 * s;
     let mut y = h + gap;
     let own = show == Show::Loads && i.self_weight;
     if own || self_plf > 0.0 {
-        sk.items.push(rect("self".into(), 0.0, y, l, y + bh, Fill::Diagram));
+        sk.items.push(rect("self".into(), lo, y, hi, y + bh, Fill::Diagram));
         tint("self".into(), &[1.0]);
-        let text = match k {
+        let text = match placed.map(|p| p.c.k) {
             // How heavy it is belongs to the section's pod.
             _ if own => "Self-weight: D, from the section".to_string(),
             Some(k) => format!("Self-weight: {} × {:.1} = {} plf", trim(k[0]), self_plf, n0(k[0] * self_plf)),
             None => format!("Self-weight: D {:.1} plf", self_plf),
         };
-        sk.items.push(note("self-t".into(), [l / 2.0, y + bh / 2.0], text, ts, Anchor::Middle));
+        sk.items.push(note("self-t".into(), [f.mid(), y + bh / 2.0], text, ts, Anchor::Middle));
         y += bh + gap;
     }
     let mut bands: Vec<&ses_wood::beam::EnteredBand> = e.bands.iter().filter(|b| b.full).collect();
     bands.extend(e.bands.iter().filter(|b| !b.full));
     for b in bands {
-        let (a, z) = (b.from_ft.clamp(0.0, l), b.to_ft.clamp(0.0, l));
-        if !b.full && (b.from_ft < 0.0 || b.from_ft >= l || b.to_ft > l + 1e-9) {
-            sk.warnings.push(format!("{} runs past the span (0 to {} ft from the left reaction).", b.label, trim(l)));
+        let (a, z) = (b.from_ft.clamp(lo, hi), b.to_ft.clamp(lo, hi));
+        if !b.full && (b.from_ft < lo || b.from_ft >= hi || b.to_ft > hi + 1e-9) {
+            sk.warnings.push(format!("{} runs past the beam ({}).", b.label, f.extent()));
         }
         let width = if b.width_ft > 0.0 { format!("load width {} ft, ", trim(b.width_ft)) } else { String::new() };
         let at = if b.full { String::new() } else { format!(" [{} to {} ft]", trim(b.from_ft), trim(b.to_ft)) };
-        if k.is_some_and(|k| factored(k, b.w).0.abs() < 1e-9) {
+        let none = b.w.iter().all(|w| *w == 0.0);
+        // The band, or for a combination its parts of one intensity: a live
+        // load is left off the spans where it would help.
+        let mut runs: Vec<(f64, f64, String)> = Vec::new();
+        match &parts {
+            // What it makes on the beam; how it was entered is in its row.
+            None => runs.push((a, z, if none { amounts_text(&b.amounts) } else { plf_text(b.w) })),
+            Some(parts) => {
+                for (x0, x1, k) in parts {
+                    let (x0, x1) = (x0.max(a), x1.min(z));
+                    let (w, how) = factored(*k, b.w);
+                    if x1 <= x0 || w.abs() < 1e-9 {
+                        continue;
+                    }
+                    let text = format!("{how} = {} plf", n0(w));
+                    match runs.last_mut() {
+                        Some(last) if (last.1 - x0).abs() < 1e-9 && last.2 == text => last.1 = x1,
+                        _ => runs.push((x0, x1, text)),
+                    }
+                }
+            }
+        }
+        if runs.is_empty() {
             continue;
         }
-        let none = b.w.iter().all(|w| *w == 0.0);
         sk.tips.insert(format!("band-{}", b.row), format!("{}{at}: {width}{} = {}", b.label, amounts_text(&b.amounts), plf_text(b.w)));
-        // What it makes on the beam; how it was entered is in its row.
-        let text = match k {
-            None => format!("{}{at}: {}", b.label, if none { amounts_text(&b.amounts) } else { plf_text(b.w) }),
-            Some(k) => {
-                let (w, how) = factored(k, b.w);
-                format!("{}{at}: {how} = {} plf", b.label, n0(w))
+        for (n, (a, z, text)) in runs.into_iter().enumerate() {
+            if z <= a {
+                continue;
             }
-        };
-        if z > a {
-            sk.items.push(rect(format!("band-{}", b.row), a, y, z, y + bh, Fill::Diagram));
+            let id = if n == 0 { format!("band-{}", b.row) } else { format!("band-{}-{n}", b.row) };
+            sk.items.push(rect(id.clone(), a, y, z, y + bh, Fill::Diagram));
             // Wind and seismic are drawn in their colors, though no
             // gravity combination takes them.
             let other = |case: &str| if b.amounts.iter().any(|a| a.not_gravity && a.case == case && a.value != 0.0) { 1.0 } else { 0.0 };
-            tint(format!("band-{}", b.row), &[b.w[0], b.w[1], b.w[2], b.w[3], other("W"), other("E")]);
-            sk.items.push(Item::Label { id: format!("band-{}-t", b.row), at: [(a + z) / 2.0, y + bh / 2.0], text, input: Some(format!("/loads/{}", b.row)) });
+            tint(id.clone(), &[b.w[0], b.w[1], b.w[2], b.w[3], other("W"), other("E")]);
+            sk.items.push(Item::Label { id: format!("{id}-t"), at: [(a + z) / 2.0, y + bh / 2.0], text: format!("{}{at}: {text}", b.label), input: Some(format!("/loads/{}", b.row)) });
         }
         y += bh + gap;
     }
     // Point loads: arrows onto the top of the beam, through the bands,
     // longer for a larger load.
-    let total = |p: &ses_wood::beam::EnteredPoint| match k {
+    let factors_at = |x: f64| parts.as_ref().map(|p| p.iter().find(|(x0, x1, _)| x >= *x0 && x < *x1).or(p.last()).map_or([0.0; 4], |(_, _, k)| *k));
+    let total = |p: &ses_wood::beam::EnteredPoint| match factors_at(p.x_ft) {
         Some(k) => factored(k, p.p).0,
         None => p.p.iter().map(|x| x.max(0.0)).sum(),
     };
@@ -497,22 +607,22 @@ fn draw_loads(sk: &mut Sketch, i: &WoodBeamInput, r: Option<&WoodBeamResult>, f:
     let clear = y - h + 0.03 * s;
     for p in &e.points {
         let t = total(p);
-        if !(0.0..=l).contains(&p.x_ft) {
-            sk.warnings.push(format!("{} at {} ft is off the span (0 to {} ft from the left reaction).", p.label, trim(p.x_ft), trim(l)));
+        if !(lo..=hi).contains(&p.x_ft) {
+            sk.warnings.push(format!("{} at {} ft is off the beam ({}).", p.label, trim(p.x_ft), f.extent()));
             continue;
         }
         if t <= 0.0 {
             continue;
         }
         let len = clear + 0.16 * s * t / pmax;
-        let text = match k {
+        let text = match factors_at(p.x_ft) {
             None => format!("{} @ {} ft: {}", p.label, trim(p.x_ft), amounts_text(&p.amounts)),
             Some(k) => format!("{} = {} lb ({})", p.label, n0(t), factored(k, p.p).1),
         };
         tint(format!("p-{}", p.row), &p.p);
         sk.items.push(Item::Arrow { id: format!("p-{}", p.row), at: [p.x_ft, h], dir: [0.0, -len], text, input: Some(format!("/loads/{}/x_ft", p.row)) });
     }
-    if e.bands.is_empty() && e.points.is_empty() && k.is_none() {
+    if e.bands.is_empty() && e.points.is_empty() && placed.is_none() {
         sk.warnings.push("No loads yet: add an area, line or point load.".into());
     }
     sk.loads.append(&mut kinds);
@@ -524,42 +634,75 @@ fn ruler_y(f: &Frame, show: Show) -> f64 {
     -f.sh - if show == Show::Body { 0.17 } else { 0.03 } * f.s
 }
 
-/// Distance from the left reaction, where x, from and to are measured.
+/// Distance from the first support, where x, from and to are measured.
 fn draw_ruler(sk: &mut Sketch, f: &Frame, show: Show) {
-    let (l, ts, yr) = (f.l, f.ts, ruler_y(f, show));
-    let step = if l <= 12.0 { 1.0 } else if l <= 30.0 { 2.0 } else { 5.0 };
-    sk.items.push(line([0.0, yr], [l, yr], Stroke::Outline));
-    let mut x = 0.0;
-    while x <= l + 1e-9 {
+    let (lo, hi, ts, yr) = (f.lo, f.hi, f.ts, ruler_y(f, show));
+    let l = hi - lo;
+    let step = if l <= 12.0 { 1.0 } else if l <= 30.0 { 2.0 } else if l <= 75.0 { 5.0 } else { 10.0 };
+    sk.items.push(line([lo, yr], [hi, yr], Stroke::Outline));
+    // (+ 0.0: a tick at zero is not "-0".)
+    let first = (lo / step - 1e-9).ceil() * step + 0.0;
+    let mut x = first;
+    while x <= hi + 1e-9 {
         sk.items.push(line([x, yr], [x, yr - 0.6 * ts], Stroke::Outline));
-        sk.items.push(note(format!("tick-{}", (x * 10.0) as i64), [x, yr - 1.8 * ts], trim(x), 0.8 * ts, Anchor::Middle));
+        sk.items.push(note(format!("tick-{}", (x * 10.0).round() as i64), [x, yr - 1.8 * ts], trim(x), 0.8 * ts, Anchor::Middle));
         x += step;
     }
-    if (l - (x - step)).abs() > 0.2 * step {
-        sk.items.push(line([l, yr], [l, yr - 0.6 * ts], Stroke::Outline));
+    if (hi - (x - step)).abs() > 0.2 * step {
+        sk.items.push(line([hi, yr], [hi, yr - 0.6 * ts], Stroke::Outline));
     }
-    sk.items.push(note("ruler".into(), [l / 2.0, yr - 3.2 * ts], "Distance from the left reaction (ft)".into(), ts, Anchor::Middle));
+    if (first - lo).abs() > 0.2 * step {
+        sk.items.push(line([lo, yr], [lo, yr - 0.6 * ts], Stroke::Outline));
+    }
+    let from = if f.g.line.supports.first().is_none_or(|x| x.abs() < 1e-9) { "Distance from the first support (ft)" } else { "Position along the beam (ft)" };
+    sk.items.push(note("ruler".into(), [f.mid(), yr - 3.2 * ts], from.into(), ts, Anchor::Middle));
 }
 
-/// The forces that hold the beam up in one combination.
-fn draw_reactions(sk: &mut Sketch, f: &Frame, c: &ComboCheck) {
-    let (l, s, sh) = (f.l, f.s, f.sh);
-    for (id, x, v) in [("r-left", 0.0, c.r_left), ("r-right", l, c.r_right)] {
-        let name = if x == 0.0 { "R_A" } else { "R_B" };
-        sk.loads.insert(id.to_string(), LoadKind::Reaction);
-        sk.items.push(Item::Arrow { id: id.into(), at: [x, -sh], dir: [0.0, 0.13 * s], text: format!("{name} = {} lb", n0(v)), input: None });
+/// The forces that hold the beam up in one combination; a support that
+/// holds the beam down is drawn pulling.
+fn draw_reactions(sk: &mut Sketch, f: &Frame, c: &ComboCheck, r: &[f64]) {
+    let (s, sh) = (f.s, f.sh);
+    for (e, (x, v)) in f.g.line.supports.iter().zip(r).enumerate() {
+        let name = &f.g.names[e];
+        let id = format!("r-{}", letter(e).to_lowercase());
+        sk.loads.insert(id.clone(), LoadKind::Reaction);
+        let (at, dir) = if *v < -0.5 { ([*x, -sh - 0.13 * s], -0.13 * s) } else { ([*x, -sh], 0.13 * s) };
+        sk.items.push(Item::Arrow { id, at, dir: [0.0, dir], text: if f.edge.len() > 2 { format!("{} lb", n0(*v)) } else { format!("R_{name} = {} lb", n0(*v)) }, input: None });
     }
     sk.warnings.push(format!("Reactions for {}.", c.name));
 }
 
-/// Opening, span and beam length, under everything.
-fn draw_dims(sk: &mut Sketch, f: &Frame, show: Show) {
-    let (g, l, ts, sh) = (&f.g, f.l, f.ts, f.sh);
-    let ([face_a, face_b], [x0, x1]) = (f.face, f.x);
+/// Clear lengths, spans and beam length, under everything. The one the
+/// engineer typed goes to its row.
+fn draw_dims(sk: &mut Sketch, i: &WoodBeamInput, f: &Frame, show: Show) {
+    let (g, ts, sh) = (&f.g, f.ts, f.sh);
     let yd = if show == Show::Body { ruler_y(f, show) - 7.0 * ts } else { -sh - 3.0 * ts };
-    sk.items.push(Item::Dim { id: "opening".into(), a: [face_a, yd], b: [face_b, yd], offset: 0.0, text: format!("opening {}", ses_wood::beam::ft_in(g.opening_ft)), input: Some("/opening_ft".into()) });
-    sk.items.push(Item::Dim { id: "span".into(), a: [0.0, yd - 3.2 * ts], b: [l, yd - 3.2 * ts], offset: 0.0, text: format!("L = {:.2} ft (span)", l), input: None });
-    sk.items.push(Item::Dim { id: "length".into(), a: [x0, yd - 6.4 * ts], b: [x1, yd - 6.4 * ts], offset: 0.0, text: format!("beam {}", ses_wood::beam::ft_in(g.beam_length_ft)), input: None });
+    let rows = i.in_order();
+    let typed = |k: usize, rule: PositionsTo| (i.positions_to == rule).then(|| rows.get(k + 1).map(|(row, _)| format!("/supports/{row}/x_ft"))).flatten();
+    let mut dim = |id: String, a: f64, b: f64, row: f64, text: String, input: Option<String>| {
+        let y = yd - row * 3.2 * ts;
+        sk.items.push(Item::Dim { id, a: [a, y], b: [b, y], offset: 0.0, text, input });
+    };
+    let one = !g.is_continuous();
+    for (k, (e, clear)) in f.edge.windows(2).zip(g.clear_ft()).enumerate() {
+        // A hanger seat is inside the opening: the opening runs to its face.
+        let a = if rows[k].1.on == BearsOn::Hanger { e[0][0] } else { e[0][1] };
+        let b = if rows[k + 1].1.on == BearsOn::Hanger { e[1][1] } else { e[1][0] };
+        let (id, word) = if one { ("opening".to_string(), "opening") } else { (format!("clear-{k}"), "clear") };
+        dim(id, a, b, 0.0, format!("{word} {}", ses_wood::beam::ft_in(clear)), typed(k, PositionsTo::NearFace));
+    }
+    let mut span = 0;
+    for (k, seg) in g.line.segments().iter().enumerate() {
+        if seg.overhang {
+            let (id, path) = if k == 0 { ("overhang-left", "/overhang_left_ft") } else { ("overhang-right", "/overhang_right_ft") };
+            dim(id.into(), seg.x0, seg.x1, 1.0, format!("{} ft", trim(seg.length())), Some(path.into()));
+            continue;
+        }
+        let (id, text) = if one { ("span".to_string(), format!("L = {:.2} ft (span)", seg.length())) } else { (format!("span-{span}"), format!("L = {:.2} ft", seg.length())) };
+        dim(id, seg.x0, seg.x1, 1.0, text, typed(span, PositionsTo::Center));
+        span += 1;
+    }
+    dim("length".into(), f.x[0], f.x[1], 2.0, format!("beam {}", ses_wood::beam::ft_in(g.beam_length_ft)), None);
 }
 
 /// The cross-section: each ply drawn, with b and d.
@@ -598,11 +741,11 @@ pub fn diagrams(_i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
         return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the diagrams.".into()], ..Default::default() };
     };
     let st = &r.stations;
-    let Some(last) = st.last() else {
+    let (Some(first), Some(last)) = (st.first(), st.last()) else {
         return Sketch::default();
     };
-    let l = last.x.max(0.5);
-    let s = l;
+    let (lo, l) = (first.x, last.x);
+    let s = (l - lo).max(0.5);
     let dh = 0.12 * s;
     let ts = 0.045 * s;
     let gap = 0.14 * s;
@@ -616,7 +759,11 @@ pub fn diagrams(_i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
         ("Δ", -(4.0 * dh + 2.0 * gap), format!("Δ total = {:.3} in (limit {:.3} in)", r.deflection.total_in, r.deflection.total_limit_in)),
     ];
     for (k, (name, base, text)) in rows.iter().enumerate() {
-        items.push(line([0.0, *base], [l, *base], Stroke::Outline));
+        items.push(line([lo, *base], [l, *base], Stroke::Outline));
+        // The supports the beam runs over.
+        for x in r.geometry.line.supports.iter().filter(|x| **x > lo + 1e-9 && **x < l - 1e-9) {
+            items.push(line([*x, base - 0.25 * dh], [*x, base + 0.25 * dh], Stroke::Hidden));
+        }
         let pts: Vec<[f64; 2]> = match k {
             0 if vmax > 0.0 => st.iter().map(|p| [p.x, base + dh * p.v / vmax]).collect(),
             1 if mmax > 0.0 => st.iter().map(|p| [p.x, base + dh * p.m / mmax]).collect(),
@@ -629,7 +776,7 @@ pub fn diagrams(_i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
             poly.push([l, *base]);
             items.push(Item::Region { id: format!("{name}-diag"), points: poly, fill: Fill::Diagram });
         }
-        items.push(note(format!("{name}-name"), [-0.04 * s, *base], (*name).into(), ts * 1.2, Anchor::End));
+        items.push(note(format!("{name}-name"), [lo - 0.04 * s, *base], (*name).into(), ts * 1.2, Anchor::End));
         // The largest value stands at the point where it happens.
         let far = |x: &f64, y: f64| (y.abs(), *x, y);
         let peak = match k {
@@ -637,8 +784,18 @@ pub fn diagrams(_i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
             1 => st.iter().map(|p| far(&p.x, p.m / mmax.max(1e-12))).max_by(|a, b| a.0.total_cmp(&b.0)),
             _ => r.deflection.shape.iter().map(|p| far(&p.0, -p.1 / dmax.max(1e-12))).max_by(|a, b| a.0.total_cmp(&b.0)),
         };
-        let (_, x, y) = peak.unwrap_or((0.0, l / 2.0, 0.0));
+        let (_, x, y) = peak.unwrap_or((0.0, (lo + l) / 2.0, 0.0));
         items.push(note(format!("{name}-note"), [x, base + dh * y + 0.03 * s * if y < 0.0 { -1.0 } else { 1.0 }], text.clone(), ts, Anchor::Middle));
+        // The largest moment the other way, where the beam runs over a
+        // support.
+        if k == 1
+            && r.geometry.is_continuous()
+            && let Some(p) = st.iter().filter(|p| p.m * y < 0.0).max_by(|a, b| a.m.abs().total_cmp(&b.m.abs()))
+            && p.m.abs() > 0.02 * mmax
+        {
+            let up = if p.m < 0.0 { -1.0 } else { 1.0 };
+            items.push(note("M-other".into(), [p.x, base + dh * p.m / mmax + 0.03 * s * up], format!("{} ft·lb", n0(p.m)), ts, Anchor::Middle));
+        }
     }
     // Read V, M and the deflection anywhere along the beam.
     let bent = |x: f64| {
@@ -717,7 +874,7 @@ mod tests {
         let ids = |id: &str| v.iter().find(|v| v.id == id).unwrap().sketch.items.iter().filter_map(|i| i.id().map(String::from)).collect::<Vec<_>>();
         let (pod, body) = (ids("loads"), ids("elevation"));
         assert!(pod.iter().any(|i| i.starts_with("support-")) && pod.iter().any(|i| i.starts_with("band-")));
-        for only_in_report in ["r-left", "r-right", "opening", "span", "length"] {
+        for only_in_report in ["r-a", "r-b", "opening", "span", "length"] {
             assert!(!pod.iter().any(|i| i == only_in_report), "{only_in_report}");
             assert!(body.iter().any(|i| i == only_in_report), "{only_in_report}");
         }

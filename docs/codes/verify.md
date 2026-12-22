@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1199 provisions, 266 equations (each with golden cases), 1349 table rows.
+Library: 15 editions, 1201 provisions, 266 equations (each with golden cases), 1349 table rows.
 
 ## ASCE 7-16
 
@@ -20,6 +20,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **7.4.1** Warm roof slope factor: number or title
 - **7.4.2** Cold roof slope factor: number or title
 - **7.4.5** Ice dams and icicles along eaves: number or title
+- **7.5** Partial loading: note: continuous beams: full balanced snow on one end span and half on the others; half on one end span and full on the others; full on two adjacent spans and half on the others; a cantilever counts as a span
 - **Fig. 7.6-1** Ground snow loads for drift height: number or title
 - **7.6.1** Unbalanced snow loads for hip and gable roofs: number or title
 - **7.7.1** Lower roof of a structure: number or title
@@ -67,6 +68,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **Fig. 7.4-1** Roof slope factor Cs: number or title
 - **7.4.1** Roof slope factor: number or title
 - **7.4.5** Ice dams and icicles along eaves: number or title
+- **7.5** Partial loading: note: continuous beams: full balanced snow on one end span and half on the others; half on one end span and full on the others; full on two adjacent spans and half on the others; a cantilever counts as a span
 - **Eq. 7.6-1** Drift height: number or title
 - **7.6.1** Unbalanced snow loads for hip and gable roofs: number or title; change: drift height includes winter wind parameter W2; lu taken as W
 - **7.7.1** Lower roof of a structure: number or title; change: windward drift width 8 times its height (6hd), was 4 times
@@ -228,6 +230,7 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth.
 
 - **1.1.1.4** Lateral force-resisting systems designed per SDPWS: number or title
 - **2.3.7** Time effect factor (LRFD only): number or title; row `1.4D` → lambda = 0.6; row `1.2D+1.6L_storage` → lambda = 0.7; row `1.2D+1.6L_occupancy` → lambda = 0.8; row `1.2D+1.6L_impact` → lambda = 1.25; row `1.2D+1.6S` → lambda = 0.8; row `1.2D+1.6Lr` → lambda = 0.8; row `with_W_or_E` → lambda = 1
+- **3.2.1** Span of bending members: note: continuous beams: centre to centre of the bearings
 - **Table 4A** Reference design values for visually graded dimension lumber: row `HF Const` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 975, 600, 150, 405, 1550, 1300000, 470000
 - **Table 4C** Reference design values for mechanically graded dimension lumber: row `1800f-1.5E` → Fb, Ft, Fc, E, Emin = 1800, 1300, 1750, 1500000, 760000; row `1800f-1.6E` → Fb, Ft, Fc, E, Emin = 1800, 1175, 1750, 1600000, 810000
 - **Table 4D** Reference design values for visually graded timbers: row `SPF SS BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 1100, 650, 125, 425, 775, 1300000, 470000; row `SPF No1 BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 900, 450, 125, 425, 625, 1300000, 470000; row `SPF No2 BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 600, 300, 125, 425, 425, 1000000, 370000; row `SPF SS PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 1050, 700, 125, 425, 800, 1300000, 470000; row `SPF No1 PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 850, 550, 125, 425, 700, 1300000, 470000; row `SPF No2 PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 500, 325, 125, 425, 500, 1000000, 370000
@@ -240,6 +243,8 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; di
 - **Table 2.3.5** Format conversion factor KF: number or title
 - **Table 2.3.6** Resistance factor phi: number or title
 - **2.3.7** Time effect factor (LRFD only): number or title; row `1.4D` → lambda = 0.6; row `1.2D+1.6L_storage` → lambda = 0.7; row `1.2D+1.6L_occupancy` → lambda = 0.8; row `1.2D+1.6L_impact` → lambda = 1.25; row `1.2D+1.6S` → lambda = 0.8; row `1.2D+1.6Lr` → lambda = 0.8; row `with_W_or_E` → lambda = 1
+- **3.2.1** Span of bending members: note: continuous beams: centre to centre of the bearings
+- **3.4.3** Shear design at supports: note: uniform load within d of the support face may be left out of V; a point load there at x from the face may be taken as x/d of itself (3.4.3.1(a))
 - **3.5.2** Long-term loading: note: dry: seasoned lumber, glulam, SCL in dry service; wet: unseasoned lumber or wet service
 - **8.3.6** Volume factor: number or title
 - **8.3.7** Repetitive member factor: number or title
@@ -299,7 +304,7 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 
 - **Table 601** Fire-resistance rating requirements for building elements (hours): number or title; row `I-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 3, 3, 3, 0, 2, 1.5; row `I-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `II-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 1, 1, 0, 1, 1; row `II-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 0, 0, 0, 0, 0; row `III-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 2, 1, 0, 1, 1; row `III-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 2, 0, 0, 0, 0; row `IV-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 3, 3, 3, 0, 2, 1.5; row `IV-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `IV-C` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `IV-HT` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = -, 2, 1, -, -, -; row `V-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 1, 1, 0, 1, 1; row `V-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 0, 0, 0, 0, 0; note: footnotes (paraphrase, verify): a frame and bearing walls may drop 1 h where they carry a roof only; b roof framing in most groups (not F-1, H, M, S-1) need not be protected where every part is 20 ft or more above the floor below; c heavy timber may be used where 1 h or less is required; d interior nonbearing walls per 703 and the separation provisions of ch. 7; e and f exterior bearing walls also at least the rating from Table 705.5 for fire separation distance; g IV-HT interior bearing walls 1 h, or heavy timber per 2304.11
 - **Table 705.5** Fire-resistance rating requirements for exterior walls based on fire separation distance (hours): number or title; row `X_lt_5 all` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 I-A` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 others` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 I-A_I-B` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 II-B_V-B` → rH, rFMS, rOther = 1, 0, 0; row `10_le_X_lt_30 others` → rH, rFMS, rOther = 1, 1, 1; row `X_ge_30 all` → rH, rFMS, rOther = 0, 0, 0; note: load-bearing exterior walls also meet Table 601; group R-3 and U under 10 ft to 30 ft and some group B and R rows have footnote reductions; open-parking and fire-wall cases excluded
-- **Table 1604.3** Deflection limits: note: floors L/360 live, L/240 dead + live; roofs L/240 snow or roof live (L/360 plaster ceiling), L/180 total; note d: dry wood may use 0.5D in place of D
+- **Table 1604.3** Deflection limits: note: floors L/360 live, L/240 dead + live; roofs L/240 snow or roof live (L/360 plaster ceiling), L/180 total; note d: dry wood may use 0.5D in place of D; for a cantilever L is twice its length
 - **1605** Load combinations: change: refers to ASCE 7 combinations; IBC alternative allowable stress combinations dropped
 - **Table 1806.2** Presumptive load-bearing values: note: clay and silt sliding uses cohesion 130 psf instead of a friction coefficient
 - **2304.10** Connectors and fasteners: number or title

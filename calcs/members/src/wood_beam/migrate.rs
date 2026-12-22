@@ -20,6 +20,7 @@
 //! * the section is kept (`kept`), so it does not move to Suggested.
 
 use serde_json::{Map, Value, json};
+use ses_calc::exprs::Exprs;
 
 fn num(v: &Value, key: &str, or: f64) -> f64 {
     v.get(key).and_then(Value::as_f64).unwrap_or(or)
@@ -136,10 +137,79 @@ pub fn to_v5(mut v: Value) -> Value {
     v
 }
 
+/// 5.x → 6.0.0 (ADR 0127): the opening and the two ends become the first
+/// two rows of the support table. Positions run to the near faces, so the
+/// second support's position is the opening and every number stays.
+pub fn to_v6(mut v: Value) -> Value {
+    let Some(obj) = v.as_object_mut() else { return v };
+    let Some(opening) = obj.remove("opening_ft") else { return v };
+    let left = obj.remove("left").unwrap_or_else(|| json!({}));
+    let right = obj.remove("right").unwrap_or_else(|| json!({}));
+    let same = obj.remove("same_ends").and_then(|b| b.as_bool()).unwrap_or(true);
+    let row = |end: Value, x: Value| {
+        let mut end = if end.is_object() { end } else { json!({}) };
+        end["x_ft"] = x;
+        end
+    };
+    let b = if same { left.clone() } else { right };
+    obj.insert("supports".into(), json!([row(left, json!(0.0)), row(b, opening)]));
+    obj.insert("positions_to".into(), json!("near_face"));
+    v
+}
+
+/// The expressions of a 5.x sheet at the paths [`to_v6`] moves inputs to.
+/// Ones for a right end that copied the left are dropped: the left's apply.
+pub fn exprs_to_v6(input: &Value, exprs: Exprs) -> Exprs {
+    let same = input.get("same_ends").and_then(Value::as_bool).unwrap_or(true);
+    let mut out = Exprs::new();
+    for (path, src) in exprs {
+        if path == "/opening_ft" {
+            out.insert("/supports/1/x_ft".into(), src);
+        } else if let Some(f) = path.strip_prefix("/left/") {
+            if same {
+                out.insert(format!("/supports/1/{f}"), src.clone());
+            }
+            out.insert(format!("/supports/0/{f}"), src);
+        } else if let Some(f) = path.strip_prefix("/right/") {
+            if !same {
+                out.insert(format!("/supports/1/{f}"), src);
+            }
+        } else {
+            out.insert(path, src);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::wood_beam::{WoodBeamInput, check_beam};
+
+    #[test]
+    fn a_v5_sheet_keeps_its_ends_and_expressions() {
+        let old = json!({
+            "opening_ft": 8.5, "same_ends": false,
+            "left": { "on": "jack_studs", "studs": 2.0, "species": "Spf", "length_in": 3.5 },
+            "right": { "on": "hanger", "studs": 0.0, "species": "Spf", "length_in": 3.0 },
+        });
+        let exprs: Exprs = [("/opening_ft", "8' 6\""), ("/right/length_in", "2*1.5"), ("/loads/0/x", "opening/2")].map(|(a, b)| (a.to_string(), b.to_string())).into();
+        let e = exprs_to_v6(&old, exprs);
+        assert_eq!(e["/supports/1/x_ft"], "8' 6\"");
+        assert_eq!(e["/supports/1/length_in"], "2*1.5");
+        assert_eq!(e["/loads/0/x"], "opening/2");
+        let v = to_v6(old);
+        assert_eq!(v["supports"][0]["studs"], 2.0);
+        assert_eq!(v["supports"][1]["on"], "hanger");
+        assert_eq!(v["supports"][1]["x_ft"], 8.5);
+        assert!(v.get("opening_ft").is_none() && v.get("left").is_none());
+        // Already moved: left alone.
+        assert_eq!(to_v6(v.clone()), v);
+        // `opening` still names it.
+        let s = crate::wood_beam::schema();
+        let n = ses_calc::exprs::names(&s, &v);
+        assert_eq!(n.iter().find(|n| n.name == "opening").and_then(|n| n.value), Some(8.5));
+    }
 
     /// The 4.0.0 input of the `lvl_girder_with_post` golden.
     fn old_girder() -> Value {
@@ -159,9 +229,9 @@ mod tests {
 
     #[test]
     fn an_old_girder_checks_to_the_same_numbers() {
-        let i: WoodBeamInput = serde_json::from_value(to_v5(old_girder())).unwrap();
-        assert_eq!(i.left.on, crate::wood_beam::BearsOn::JackStuds);
-        assert_eq!(i.left.studs, 3.0);
+        let i: WoodBeamInput = serde_json::from_value(to_v6(to_v5(old_girder()))).unwrap();
+        assert_eq!(i.supports[0].on, crate::wood_beam::BearsOn::JackStuds);
+        assert_eq!(i.supports[0].studs, 3.0);
         assert!(i.kept);
         assert_eq!(i.loads.len(), 2, "{:?}", i.loads);
         let r = check_beam(&i).unwrap();

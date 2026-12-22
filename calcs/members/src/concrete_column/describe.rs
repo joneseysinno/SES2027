@@ -29,6 +29,7 @@ fn shape_is(s: &str) -> When {
 
 pub fn schema() -> Schema {
     Schema {
+        named_cells: Vec::new(),
         loads: vec![
             LoadList::new("/areas", "Tributary areas", "psf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")]),
             LoadList::new("/axial", "Point loads", "lb", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")]),

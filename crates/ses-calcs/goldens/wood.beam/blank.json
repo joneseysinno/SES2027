@@ -1,20 +1,15 @@
 {
   "method": "wood.beam",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "input": {
     "asce7": "asce-7-22",
+    "bottom_unbraced_ft": null,
     "depth_in": 11.875,
     "glulam": "24F-V4",
     "grade": "No2",
     "grading": "visual",
     "incised": false,
     "kept": false,
-    "left": {
-      "length_in": 3.5,
-      "on": "jack_studs",
-      "species": "Spf",
-      "studs": 0.0
-    },
     "live_limit": 360.0,
     "loads": [],
     "max_depth_in": 0.0,
@@ -22,21 +17,34 @@
     "member": "sawn",
     "msr": "2100f-1.8E",
     "nominal": "N2x12",
-    "opening_ft": 6.0,
+    "overhang_left_ft": 0.0,
+    "overhang_right_ft": 0.0,
     "plies": 2.0,
     "ply_width_in": 1.75,
+    "positions_to": "near_face",
     "repetitive": false,
-    "right": {
-      "length_in": 3.5,
-      "on": "jack_studs",
-      "species": "Spf",
-      "studs": 0.0
-    },
-    "same_ends": true,
     "scl": "wy-tj-9020-2024/Microllam-2.0E",
     "self_weight": true,
     "span_rule": "center_of_bearing",
     "species": "DougFirLarch",
+    "supports": [
+      {
+        "label": "",
+        "length_in": 3.5,
+        "on": "jack_studs",
+        "species": "Spf",
+        "studs": 0.0,
+        "x_ft": 0.0
+      },
+      {
+        "label": "",
+        "length_in": 3.5,
+        "on": "jack_studs",
+        "species": "Spf",
+        "studs": 0.0,
+        "x_ft": 6.0
+      }
+    ],
     "timber": "6x12",
     "total_basis": "dead_plus_live",
     "total_limit": 240.0,
@@ -167,6 +175,18 @@
       "combos": [
         {
           "bending_ratio": 0.009005808470507545,
+          "bends": [
+            {
+              "cl": 1.0,
+              "fb_actual": 7.294704861111111,
+              "fb_adj": 810.0,
+              "fb_star": 810.0,
+              "hogging": false,
+              "m": 38.468170166015625,
+              "ratio": 0.009005808470507545,
+              "x": 3.0625
+            }
+          ],
           "cd": 0.9,
           "cl": 1.0,
           "fb_actual": 7.294704861111111,
@@ -174,6 +194,7 @@
           "fb_star": 810.0,
           "fv_actual": 0.751953125,
           "fv_adj": 162.0,
+          "hogging": false,
           "k": [
             1.0,
             0.0,
@@ -182,23 +203,51 @@
           ],
           "m": 38.468170166015625,
           "name": "D",
-          "r_left": 25.1220703125,
-          "r_right": 25.1220703125,
+          "on": [
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "on_v": [
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "r": [
+            25.1220703125,
+            25.1220703125
+          ],
+          "r_max": [
+            25.1220703125,
+            25.1220703125
+          ],
+          "r_min": [
+            25.1220703125,
+            25.1220703125
+          ],
           "shear_ratio": 0.004641685956790123,
           "v_design": 16.9189453125,
-          "x_m": 3.0625
+          "x_m": 3.0625,
+          "x_v": 0.0
         }
       ],
       "deflection": {
         "dead_in": 0.00045610699294066953,
         "ei": 569531250.0,
+        "live_at": 0,
         "live_combo": "none",
         "live_in": 0.0,
         "live_limit_in": 0.20416666666666666,
         "shape": [
           [
             0.0,
-            -0.0
+            0.0
           ],
           [
             0.10208333333333333,
@@ -273,7 +322,7 @@
             0.00037086966361009284
           ],
           [
-            1.9395833333333332,
+            1.9395833333333334,
             0.0003841705391675746
           ],
           [
@@ -289,8 +338,8 @@
             0.00041764712356340814
           ],
           [
-            2.3479166666666664,
-            0.00042657838010802047
+            2.347916666666667,
+            0.0004265783801080205
           ],
           [
             2.45,
@@ -322,7 +371,7 @@
           ],
           [
             3.1645833333333333,
-            0.0004554989624524483
+            0.0004554989624524485
           ],
           [
             3.2666666666666666,
@@ -330,7 +379,7 @@
           ],
           [
             3.36875,
-            0.00045064282715148084
+            0.00045064282715148106
           ],
           [
             3.470833333333333,
@@ -338,7 +387,7 @@
           ],
           [
             3.5729166666666665,
-            0.0004409738024418212
+            0.00044097380244182137
           ],
           [
             3.675,
@@ -346,15 +395,15 @@
           ],
           [
             3.777083333333333,
-            0.00042657838010802025
+            0.00042657838010802047
           ],
           [
-            3.8791666666666664,
+            3.879166666666667,
             0.00041764712356340814
           ],
           [
-            3.9812499999999997,
-            0.00040758629782690424
+            3.98125,
+            0.00040758629782690445
           ],
           [
             4.083333333333333,
@@ -381,8 +430,8 @@
             0.0003249761564520568
           ],
           [
-            4.695833333333333,
-            0.00030780298964287224
+            4.695833333333334,
+            0.0003078029896428724
           ],
           [
             4.797916666666667,
@@ -438,9 +487,22 @@
           ],
           [
             6.125,
-            -0.0
+            0.0
           ]
         ],
+        "spans": [
+          {
+            "limit_ft": 6.125,
+            "live_combo": "none",
+            "live_in": 0.0,
+            "live_limit_in": 0.20416666666666666,
+            "name": "span A–B",
+            "total_combo": "D + L",
+            "total_in": 0.00045610699294066953,
+            "total_limit_in": 0.30625
+          }
+        ],
+        "total_at": 0,
         "total_in": 0.00045610699294066953,
         "total_limit_in": 0.30625
       },
@@ -498,6 +560,18 @@
           0.75,
           0.75
         ],
+        "line": {
+          "end": 6.125,
+          "start": 0.0,
+          "supports": [
+            0.0,
+            6.125
+          ]
+        },
+        "names": [
+          "A",
+          "B"
+        ],
         "opening_ft": 6.0,
         "span_ft": 6.125,
         "studs": [
@@ -541,7 +615,7 @@
         },
         {
           "capacity": 0.30625,
-          "combo": "D + none",
+          "combo": "D + L",
           "demand": 0.00045610699294066953,
           "name": "Total deflection",
           "ratio": 0.0014893289565409617,
@@ -558,26 +632,28 @@
           }
         ]
       },
-      "link_left": {
-        "loads": [
-          {
-            "axial": 25.1220703125,
-            "case": "dead",
-            "moment": 0.0,
-            "shear": 0.0
-          }
-        ]
-      },
-      "link_right": {
-        "loads": [
-          {
-            "axial": 25.1220703125,
-            "case": "dead",
-            "moment": 0.0,
-            "shear": 0.0
-          }
-        ]
-      },
+      "links": [
+        {
+          "loads": [
+            {
+              "axial": 25.1220703125,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        },
+        {
+          "loads": [
+            {
+              "axial": 25.1220703125,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        }
+      ],
       "notes": [
         "Plies must be fastened to act together (nailing per IBC 2304.10 or the NDS built-up rules). A point load or a hanger on one side ply needs its own fastening to the other plies.",
         "Temperature factor Ct = 1.0: sustained temperatures up to 100 °F."
@@ -586,24 +662,64 @@
       "ratio": 0.013135723039215686,
       "reactions": [
         {
+          "all": [
+            25.1220703125,
+            25.1220703125
+          ],
           "case": "Dead",
-          "left": 25.1220703125,
-          "right": 25.1220703125
+          "max": [
+            25.1220703125,
+            25.1220703125
+          ],
+          "min": [
+            25.1220703125,
+            25.1220703125
+          ]
         },
         {
+          "all": [
+            0.0,
+            -0.0
+          ],
           "case": "Live",
-          "left": 0.0,
-          "right": -0.0
+          "max": [
+            0.0,
+            -0.0
+          ],
+          "min": [
+            0.0,
+            -0.0
+          ]
         },
         {
+          "all": [
+            0.0,
+            -0.0
+          ],
           "case": "Snow",
-          "left": 0.0,
-          "right": -0.0
+          "max": [
+            0.0,
+            -0.0
+          ],
+          "min": [
+            0.0,
+            -0.0
+          ]
         },
         {
+          "all": [
+            0.0,
+            -0.0
+          ],
           "case": "Roof live",
-          "left": 0.0,
-          "right": -0.0
+          "max": [
+            0.0,
+            -0.0
+          ],
+          "min": [
+            0.0,
+            -0.0
+          ]
         }
       ],
       "section": {
@@ -1738,7 +1854,7 @@
           ],
           "formula": "fv = 3V/(2bd) ≤ Fv′ = Fv·CD·CM·Ct·Ci",
           "result": "fv = 1 psi ≤ Fv′ = 162 psi → 0%",
-          "subst": "V = 17 lb with loads within d = 11.25 in of the support face left out",
+          "subst": "V = 17 lb with uniform load within d = 11.25 in of a support face left out and point loads there at x/d",
           "title": "Shear, D"
         },
         {

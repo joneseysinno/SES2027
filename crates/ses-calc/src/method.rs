@@ -80,6 +80,21 @@ pub trait Method: Send + Sync {
         Ok(input)
     }
 
+    /// Bring the expressions kept beside the inputs (by input path) along
+    /// when [`Method::migrate`] moves an input to another path. `input` is
+    /// as it was saved, before `migrate`.
+    fn migrate_exprs(&self, _from: MethodVersion, _input: &Value, exprs: crate::exprs::Exprs) -> crate::exprs::Exprs {
+        exprs
+    }
+
+    /// Where a number read from the drawing goes (`feed /opening_ft span`
+    /// in a type or prototype). The default writes it at `path`; a method
+    /// whose inputs moved keeps the old address working here, because
+    /// addresses are stored on edges.
+    fn fill(&self, input: &mut Value, path: &str, value: Value) -> bool {
+        crate::schema::set(input, path, value)
+    }
+
     /// Evaluate with literal inputs and `(port, value)` bindings. A
     /// convenience for tests and live previews.
     fn run(&self, input: &Value, bound: &[(&str, Value)]) -> Result<Outcome, CalcError> {

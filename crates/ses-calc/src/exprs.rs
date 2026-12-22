@@ -91,8 +91,8 @@ pub fn name_of(path: &str, symbol: Option<&str>) -> Option<String> {
 
 /// The number inputs of `schema` that expressions may name, with their
 /// values in `input`. Every number input has a name; when two would share
-/// one, the later takes its full path (`roof_dead`). Table cells are not
-/// named.
+/// one, the later takes its full path (`roof_dead`). Of table cells, only
+/// the schema's `named_cells` have names, when their rows are there.
 pub fn names(schema: &Schema, input: &Value) -> Vec<Name> {
     let mut out: Vec<Name> = Vec::new();
     for s in &schema.inputs {
@@ -112,6 +112,13 @@ pub fn names(schema: &Schema, input: &Value) -> Vec<Name> {
             unit: unit.clone(),
             value: input.pointer(&s.path).and_then(Value::as_f64),
         });
+    }
+    for c in &schema.named_cells {
+        let Some(value) = input.pointer(&c.path).and_then(Value::as_f64) else { continue };
+        if out.iter().any(|n| n.name == c.name) {
+            continue;
+        }
+        out.push(Name { name: c.name.clone(), path: c.path.clone(), label: c.label.clone(), unit: c.unit.clone(), value: Some(value) });
     }
     out
 }

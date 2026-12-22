@@ -64,7 +64,7 @@ tab 705.5 | Fire-resistance rating requirements for exterior walls based on fire
 ch 16 | Structural design
 sec 1604.3 | Serviceability
 tab 1604.3 | Deflection limits
-  note floors L/360 live, L/240 dead + live; roofs L/240 snow or roof live (L/360 plaster ceiling), L/180 total; note d: dry wood may use 0.5D in place of D ?
+  note floors L/360 live, L/240 dead + live; roofs L/240 snow or roof live (L/360 plaster ceiling), L/180 total; note d: dry wood may use 0.5D in place of D; for a cantilever L is twice its length ?
 sec 1604.5 | Risk category
 sec 1605 | Load combinations
   change refers to ASCE 7 combinations; IBC alternative allowable stress combinations dropped ?
