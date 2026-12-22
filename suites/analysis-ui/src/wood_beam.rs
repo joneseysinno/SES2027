@@ -196,8 +196,8 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
             generation,
             CalcForm {
                 schema: schema.clone(),
-                locked: save.locked(),
-                uses: save.uses(),
+                locked: at_support(save.locked(), "/supports/1/x_ft"),
+                uses: at_support(save.uses(), "/supports"),
                 value: serde_json::to_value(&i).unwrap_or_default(),
                 governing: gov,
                 views: views(&i),
@@ -623,6 +623,12 @@ fn report_body(rep: &mut ses_report::Report, i: &WoodBeamInput, r: &WoodBeamResu
         let (head, rows) = deflection_rows(r);
         rep.table(&head.iter().map(String::as_str).collect::<Vec<_>>(), &rows, None);
     }
+}
+
+/// A drawn member feeds its span as `/opening_ft` (ADR 0127): on this form
+/// that is the second support's position, in the table of supports.
+fn at_support(paths: Vec<(String, String)>, to: &str) -> Vec<(String, String)> {
+    paths.into_iter().map(|(p, v)| (if p == "/opening_ft" { to.to_string() } else { p }, v)).collect()
 }
 
 /// What the picture calls each load, in row order.

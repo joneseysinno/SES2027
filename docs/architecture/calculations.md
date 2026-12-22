@@ -206,8 +206,9 @@ and gives the reason (ICF, low force, many openings), and the same step is
 shown under its sub-pod. Each load type is its own case; cases are never combined.
 
 `wood.beam` (`calc_members::WoodBeamCalc`, engineering in
-`ses_wood::beam`) is the NDS (ASD) check for a simple-span wood beam or
-header: plies of 2x, glulam, or SCL. Tributary loads, point loads, and
+`ses_wood::beam`) is the NDS (ASD) check for a wood beam or header on any
+number of supports (a `supports` table, one row each; two rows are a simple
+span, [ADR 0127](../decisions/0127-table-of-supports.md)): plies of 2x, glulam, or SCL. Tributary loads, point loads, and
 partial loads are each a named load with D, L, S, and Lr (ADR 0048). A
 building surface supplies the pressures; a width makes the line load. Wind
 and seismic may be entered or linked from a diaphragm and are not added to

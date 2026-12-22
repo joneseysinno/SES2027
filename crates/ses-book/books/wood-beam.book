@@ -1,5 +1,5 @@
 # Wood beam and header (method wood.beam, engine ses_wood::beam).
-# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0; reactions, free bodies and alternates for 4.0.0; opening, bearing per end, one load list and sizing first for 5.0.0. Every topic says what the code
+# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0; reactions, free bodies and alternates for 4.0.0; opening, bearing per end, one load list and sizing first for 5.0.0; a table of supports, several spans and overhangs, and x/d for point loads in shear for 6.0.0. Every topic says what the code
 # does today; where SES differs from the textbook way, the "why" says so.
 # Textbook locations are chapters, never pages, and all end in `?` until
 # aj has checked them against the office copy.
@@ -8,7 +8,7 @@ book wood.beam | Wood beam and header (NDS, ASD)
 intro
   This book explains every number on the wood beam sheet: where the loads come from, how the beam carries them, which stresses are checked and against what. Each topic gives the idea in words, the derivation from first principles, why SES does it the way it does, the assumptions and limits, and how to check it by hand. The printed copy puts the sheet's own numbers under each topic as a worked example.
 
-  The beam is one simple span. It is designed by allowable stress design (ASD): service loads are combined by ASCE 7 Section 2.4, and each stress is compared with an adjusted design value from the NDS, F′ = F × (the adjustment factors that apply). A check passes when the ratio of actual to allowable is 1.0 or less.
+  The beam sits on two supports or more. Two supports are a simple span; more make a continuous beam, and either end may run past its support as an overhang. It is designed by allowable stress design (ASD): service loads are combined by ASCE 7 Section 2.4, and each stress is compared with an adjusted design value from the NDS, F′ = F × (the adjustment factors that apply). A check passes when the ratio of actual to allowable is 1.0 or less.
 
   Tick a box only after reading the cited source yourself. A tick records who and when, and the text it was made against: if this book is rewritten, the tick shows as stale until it is checked again.
 
@@ -17,7 +17,7 @@ steps Span and bearing
 views supports
 eq L = opening + ℓb,A / 2 + ℓb,B / 2
 eq beam = opening + ℓb,A + ℓb,B
-cite nds-2024 @ 3.2.1 | Span of bending members: clear span plus half the required bearing length at each end.
+cite nds-2024 @ 3.2.1 | Span of bending members: clear span plus half the required bearing length at each end; centre to centre of the bearings for a continuous beam.
 cite breyer7 @ Ch. 6 ? | Span, bearing length and the support conditions of a header.
 idea
   The engineer knows the opening: the clear distance between the faces of the supports (the rough opening of a door or window). The beam is longer than that, because each end has to sit on something: jack studs, a post, a plate or a wall. The beam is checked over its span, the distance between the two reactions.
@@ -30,14 +30,16 @@ derivation
 
     beam length = opening + ℓb,A + ℓb,B
 
+  With more supports each span is worked the same way: its clear length plus half the bearing at each side. Positions in the table run either to near faces (from the inside face of the first support to the near face of each other one, so the second position is the opening) or centre to centre, as a framing plan is dimensioned. Measured to near faces, the clear length past an interior support is the distance between the two positions less that support's own width.
+
   For jack studs, ℓb = number of studs × 1.5 in. A face-mount hanger holds the beam at the face of the support: the beam ends there, so it adds nothing to the length and the span is the opening.
 why
-  SES asks for the opening and what each end bears on, because those are what the drawings show; the bearing, the beam length and the span follow. Studs left at 0 are Auto: the check finds the reactions, works out the studs bearing needs, and runs again with that bearing (more studs make a slightly longer span and a slightly larger reaction) until the count stops changing. Centre to centre of the bearing provided is the default. The NDS 3.2.1 rule (half the bearing required) is offered under More: it gives a shorter span, so it can only lower the numbers.
+  SES asks for one row per support, with its position and what the beam bears on there, because those are what the drawings show; the bearing, the beam length and the span follow. Studs left at 0 are Auto: the check finds the reactions, works out the studs bearing needs, and runs again with that bearing (more studs make a slightly longer span and a slightly larger reaction) until the count stops changing. Centre to centre of the bearing provided is the default. The NDS 3.2.1 rule (half the bearing required) is offered under More: it gives a shorter span, so it can only lower the numbers.
 assumes
   - Each end's reaction acts at the middle of the bearing provided.
-  - Both ends bear on the same thing unless "Both ends the same" is turned off.
+  - An interior support always takes the centre of its bearing; the NDS half-required rule is for the two ends.
 limits
-  - One simple span only: no cantilever past a support and no continuous beam over three supports.
+  - A hanger can only be at an end of the beam: a beam cannot run past the face it hangs from.
 hand
   Opening + half of each bearing length = L; opening + each bearing length = the beam to cut. For a 6 ft opening on two jack studs each end: L = 6 + 2 × 1.5 in / 12 = 6.25 ft and the beam is 6 ft 6 in.
 
@@ -72,9 +74,9 @@ assumes
 limits
   - Floor live load is not reduced. ASCE 7 Section 4.7 allows a reduction for large tributary areas; SES leaves it out, which is conservative.
   - Wind uplift and lateral loads are not part of this check.
-  Every load is one row of one list: an area load (psf by case times its load width LW), a line load (plf), either over the whole span or from one x to another, or a point load (lb at x). x, from and to are measured from the left reaction, the same zero the ruler under the picture uses. A new sheet starts with no loads.
+  Every load is one row of one list: an area load (psf by case times its load width LW), a line load (plf), either over the whole beam or from one x to another, or a point load (lb at x). x, from and to are measured from the first support (left of it, on an overhang, x is negative), the same zero the ruler under the picture uses. A new sheet starts with no loads.
 
-  The load picture draws the list as entered, the way beam programs do: one band of equal height per distributed load over its extent, labelled with its name, its load width, what was entered and the plf it makes; the beam's own weight as the bottom band; each point load as an arrow as long as its load (a bigger load, a longer arrow) with its name, x and amounts. Wind and seismic rows are drawn and marked "not in gravity combinations". The picture follows each edit, even while the check cannot run (a load placed off the span is listed and flagged instead of drawn).
+  The load picture draws the list as entered, the way beam programs do: one band of equal height per distributed load over its extent, labelled with its name, its load width, what was entered and the plf it makes; the beam's own weight as the bottom band; each point load as an arrow as long as its load (a bigger load, a longer arrow) with its name, x and amounts. Wind and seismic rows are drawn and marked "not in gravity combinations". The picture follows each edit, even while the check cannot run (a load placed off the beam is listed and flagged instead of drawn).
 hand
   Multiply each load width by the psf of each case and add the line loads and self-weight. The printed D, L, S and Lr plf should match within rounding. Then read each band and arrow against what you meant to enter: a load in the wrong case or at the wrong x shows there first.
 
@@ -148,9 +150,52 @@ assumes
   - Pinned supports at the centre of each bearing. Span L is centre to centre of bearing.
   - Loads act straight down through the beam's centroid (no twist).
 limits
-  - Continuous beams, cantilevers and overhangs are not covered by this method.
+  - More than two supports, and overhangs, are in the next topic.
 hand
   Check the reactions step first: R_A + R_B must equal the total factored load printed beside it. For a uniformly loaded beam, w L² / 8 (ft·lb) should match the printed M of the governing combination. With point loads, take moments about one support for the reactions, then the moment under the largest point load is R × a minus the moments of the loads to its left.
+
+topic continuous | Beams over several supports: moment over a support and patterned load
+steps Reactions; Loads, ASD load combinations; Bending; Deflection
+views elevation diagrams deflected
+eq M₋ L₁ + 2 M (L₁ + L₂) + M₊ L₂ = −w₁ L₁³ / 4 − w₂ L₂³ / 4  (three-moment equation, uniform load)
+eq M_B = −w L² / 8  (two equal spans, both loaded)
+eq M = −w a² / 2  (overhang of length a)
+cite asce-7-22 @ 4.3.3 | Live load on only part of a member, where that is worse.
+cite asce-7-22 @ 7.5 | Partial snow loading of continuous beams.
+cite asce-7-16 @ 7.5 | The same, under IBC 2021.
+cite nds-2024 @ 3.3.3 | Beam stability: the edge in compression changes over a support.
+cite roark8 @ Ch. 8 ? | Statically indeterminate beams and the three-moment equation.
+cite breyer7 @ Ch. 6 ? | Cantilever and continuous beam systems, and glulam with unequal positive and negative bending values.
+idea
+  A beam that runs over a middle support cannot tip freely there: each span holds the other one down. The beam bends the other way over that support, with the top edge stretched and the bottom edge squeezed. This moment is called negative (or hogging). It takes some moment out of the spans, but it can be the largest moment in the beam.
+
+  Load on one span lifts the next one a little. So a fully loaded beam is not the worst case for everything: live load on a single span bends that span the most, and live load on the two spans beside a support bends the beam the most over it. This is pattern loading.
+derivation
+  Equilibrium alone no longer gives the reactions: there is one unknown too many for each interior support. The missing equation is that the beam is smooth over the support, so the slope is the same on both sides. For a span L with end moments M₁ and M₂ and its own load, the slope at an end follows from integrating M/(EI). Setting the two slopes equal at an interior support (constant EI, level supports) gives Clapeyron's three-moment equation
+
+    M₋ L₁ + 2 M (L₁ + L₂) + M₊ L₂ = −w₁ L₁³ / 4 − w₂ L₂³ / 4
+
+  with one equation for each interior support. A point load P at a from the outer support of the span and b from this one adds −P a b (L + a) / L on the right. For two equal spans with the same w the outer moments are zero, so
+
+    4 M L = −w L³ / 2   and   M_B = −w L² / 8
+
+  the same size as the mid-span moment of a simple span. With the moments over the supports known, each span is a simple span again with a moment at each end, and statics gives the shear, the reactions and the moment anywhere.
+
+  An overhang needs no extra equation: its moment at the support is the load times its arm, −w a² / 2 for a uniform load.
+why
+  SES solves each load case on each span by itself. The effect of any pattern, at any point, is then a sum over the spans. To find the worst one it keeps the spans whose live load makes the number larger and leaves out the others. This finds the worst of every possible pattern without trying them one by one. Dead load is always on the whole beam. Live and roof live load are on or off span by span (ASCE 7 4.3.3). Snow follows ASCE 7 7.5: all spans full; one end span full and the others half; one end span half and the others full; and two neighbours full with the others half. An overhang counts as a span. The free body in the detailed results draws the pattern that governs.
+
+  Bending is checked twice, in the spans and over the supports, because more than the sign changes. The bottom edge is in compression over a support, with its own unbraced length (see the stability topic). A glulam such as 24F-V4 has its best laminations at the bottom only, so its Fb with the top edge in tension is lower (1,850 instead of 2,400 psi); the balanced 24F-V8 has the same Fb both ways.
+
+  If a support's smallest reaction is below zero the beam lifts there under some pattern. SES prints how much, as a note: the beam needs a tie-down, and the check assumes it has one.
+assumes
+  - The supports are level and do not settle. A post that shortens or a girder that sags under the beam moves moment from that support into the spans.
+  - The beam has the same section over its whole length and runs unbroken over every interior support.
+limits
+  - No splices, hinges (cantilever systems with drop-in spans) or butt joints in plies.
+  - Reactions passed down to a post by case are each the largest for that case, so adding them is a little on the safe side.
+hand
+  For two equal spans: M over the middle support = w L² / 8 with the total load, and the middle support carries 1.25 w L. For live load on one span only, M in that span ≈ 0.096 w L². With an overhang, start there: w a² / 2 is exact. Then check that the reactions add up to the whole factored load printed beside them.
 
 topic section | Section properties of a rectangle: A, S, I
 steps Section
@@ -245,6 +290,7 @@ why
 assumes
   - Glulam uses x = 10.
 limits
+  - On a continuous beam SES takes L as the longest span or overhang. The NDS measures it between points of zero moment, which is shorter, so CV is on the safe side.
   - SES uses x = 10 for every glulam combination. Southern Pine glulam would use x = 20 (a CV closer to 1.0): for Southern Pine glulam the sheet is conservative.
 hand
   With the sheet's L (ft), d and b (in.), compute CV and compare with the printed value; for sawn lumber, compare CF with the Supplement table for the size.
@@ -280,7 +326,7 @@ derivation
 
   This is the Ylinen form, (1 + α)/(2c) − √(((1 + α)/(2c))² − α/c) with c = 0.95. When the beam is stocky (α large) CL tends to 1.0; when it is slender (α small) CL tends to α, the elastic buckling limit.
 why
-  SES uses the "single span, any load" row of Table 3.3.3, which is right for any mix of loads the sheet allows. Because Fb* includes CD, CL is worked out again for every combination. RB over 50 is not allowed by the NDS; SES raises the ratio so the sheet fails and says to brace closer.
+  SES uses the "any load" row of Table 3.3.3, which holds for any mix of loads the sheet allows. Over a support that the beam runs past, the bottom edge is the one in compression, so SES works RB, FbE and CL a second time with the unbraced length of the bottom edge. Nothing usually holds that edge, so left blank it is taken as the longest span or overhang. Because Fb* includes CD, CL is worked out again for every combination. RB over 50 is not allowed by the NDS; SES raises the ratio so the sheet fails and says to brace closer.
 assumes
   - ℓu is the distance between points where the compression edge is held against sideways movement and the ends are held against rotation.
   - Emin′ = Emin × CM × Ct × Ci.
@@ -317,6 +363,8 @@ assumes
 limits
   - Wood in bending fails in tension at a defect on the tension edge, not by yielding; the reference values include that. There is no plastic reserve in ASD for wood.
 hand
+  On a continuous beam do it twice, for the largest moment in the spans and the largest over the supports.
+
   fb = 12 M / S with the printed M and S. Then Fb′ = Fb* × CL (or × the lesser of CL and CV for glulam and SCL), and the ratio fb / Fb′.
 
 topic shear | Shear stress: fv = 3V / (2bd), loads near the supports
@@ -326,7 +374,7 @@ eq τ = V Q / (I b)
 eq fv = 3V / (2 b d) ≤ Fv′
 cite nds-2024 @ 3.4.2 | Actual shear stress parallel to grain.
 cite nds-2024 @ Eq. 3.4-2 | fv = 3V/(2bd) for a rectangular beam.
-cite nds-2024 @ 3.4.3 | Loads within a distance d of the support face may be left out of V.
+cite nds-2024 @ 3.4.3 | Uniform load within d of the support face may be left out of V; a point load there counts at x/d.
 cite roark8 @ Ch. 8 ? | Shear stress distribution in a rectangular beam, VQ/(Ib).
 cite breyer7 @ Ch. 6 ? | Horizontal shear in wood beams and the reduced shear near supports.
 idea
@@ -342,11 +390,15 @@ derivation
 
   1.5 times the average shear V / A.
 
-  Near a support part of the load goes straight down into the bearing in compression and does not cause horizontal shear. The NDS therefore lets loads within a distance d of the face of the support be left out of V.
+  Near a support part of the load goes straight down into the bearing in compression and does not cause horizontal shear. The NDS therefore lets a uniform load within a distance d of the face of the support be left out of V. A point load there is not dropped whole: at a distance x from the face (x < d) it counts as
+
+    P × x / d
+
+  so it fades from nothing at the face to all of itself at d.
 why
-  SES removes every uniform and point load closer than (bearing length / 2 + d) to each support centreline, that is within d of the support face, then finds the largest shear of each combination with what is left. A point load close to the support therefore does not count in shear, as the NDS allows.
+  SES removes uniform load closer than (bearing length / 2 + d) to each support centreline, that is within d of the support face, takes each point load there at x/d of itself, then finds the largest shear of each combination with what is left. Up to 5.0.0 the sheet left such a point load out whole, which was less than the NDS asks for; 6.0.0 corrected it. On a continuous beam this is done at both sides of every support.
 assumes
-  - The support face is at half the bearing length from the centreline.
+  - The support face is at half the bearing length from the centreline. With different bearings the shortest one is used for all, which leaves less out.
 limits
   - A notched end has its own shear equation (NDS 3.4.3.2), not done here.
   - Concentrated loads near a support also need the bearing and the post below checked.
@@ -370,9 +422,9 @@ derivation
 
   The NDS reference Fc⊥ is a deformation limit (about 0.04 in. of crushing), not a crushing failure, which is why it has no load duration factor: deformation, not strength, is what is limited.
 why
-  SES checks each end on its own: the largest reaction of any combination at that end, the smaller of the beam's Fc⊥′ and the studs' or plate's Fc⊥′, and Cb = 1.0 at the member end. On jack studs the bearing provided is the number of studs × 1.5 in. With studs on Auto, SES uses as many as the reaction needs (see the span topic).
+  SES checks each support on its own: the largest reaction of any combination there (with the live and snow load on the spans that make it largest), the smaller of the beam's Fc⊥′ and the studs' or plate's Fc⊥′, and Cb = 1.0. On jack studs the bearing provided is the number of studs × 1.5 in. With studs on Auto, SES uses as many as the reaction needs (see the span topic).
 assumes
-  - Cb = 1.0 (bearing at the end of the member).
+  - Cb = 1.0, as at the end of a member. An interior bearing shorter than 6 in. may use more, so this is on the safe side there.
   - Jack studs and plates of the species chosen for that end, No. 2 grade (stud grade has the same Fc⊥).
 limits
   - Bearing on a post, steel, concrete or masonry uses the beam's Fc⊥′ only: the post's end grain and the hard materials are far stronger across the contact.
@@ -397,13 +449,13 @@ derivation
 
     E I y″ = −M(x)
 
-  Integrating twice with y = 0 at both supports gives the elastic curve. For a full uniform load, M = w x (L − x) / 2 and the mid-span deflection is
+  Integrating twice with y = 0 at the supports gives the elastic curve. For a full uniform load, M = w x (L − x) / 2 and the mid-span deflection is
 
     Δ = 5 w L⁴ / (384 E I)
 
   and for a point load P at mid-span, Δ = P L³ / (48 E I). With w in plf, L in ft and E in psi, convert to inches: w/12 lb/in. and L × 12 in.
 why
-  SES integrates y″ = −M/(EI) numerically (trapezoid rule, 600 steps) for each case's own moment diagram, so any mix of partial and point loads is handled, and adds the cases with each combination's factors. The live (transient) deflection is the largest of L, S, Lr and the two 0.75 combinations. Sawn lumber and glulam use the tabulated E, which is an apparent E that already includes a small allowance for shear deflection. SCL makers publish a true bending E and a shear modulus G, so for SCL SES adds the shear deflection M(x) / (κ G A) with κ = 5/6.
+  SES integrates y″ = −M/(EI) numerically (trapezoid rule, over a fine even grid on each span) for each case's own moment diagram, so any mix of partial and point loads is handled, and adds the cases with each combination's factors. The live (transient) deflection is the largest of L, S, Lr and the two 0.75 combinations. On a continuous beam every span and overhang gets its own largest deflection, with the load placed for it, against its own limit; an overhang starts with the slope the beam has at its support, so it can move up as well as down. Sawn lumber and glulam use the tabulated E, which is an apparent E that already includes a small allowance for shear deflection. SCL makers publish a true bending E and a shear modulus G, so for SCL SES adds the shear deflection M(x) / (κ G A) with κ = 5/6.
 assumes
   - E′ = E × CM × Ct × Ci (not Emin, which is for stability).
 limits
@@ -426,7 +478,7 @@ derivation
 
     Δ_T = Kcr × Δ_LT + Δ_ST
 
-  where Δ_LT is the deflection from the long-term load (dead load, and any live load that stays on) and Δ_ST from the short-term load. The limits compare Δ with the span over a number: L/360 means Δ ≤ L × 12 / 360 in.
+  where Δ_LT is the deflection from the long-term load (dead load, and any live load that stays on) and Δ_ST from the short-term load. The limits compare Δ with the span over a number: L/360 means Δ ≤ L × 12 / 360 in. For an overhang L is twice its length (IBC Table 1604.3), because a cantilever bends like half of a simple span.
 why
   The sheet lets the engineer choose how dead load enters the total: D (as IBC Table 1604.3 states it), 0.5D (IBC note d, allowed for seasoned dry wood), or Kcr × D (the NDS creep approach). The choice is printed in the step. The live limit is checked against the largest transient deflection.
 assumes
@@ -439,7 +491,7 @@ hand
 topic sizing | Sizing first: the families tried and the Suggested section
 cite breyer7 @ Ch. 5 ? | Choosing among sawn lumber, glulam and structural composite lumber.
 idea
-  The engineer enters the opening, the supports and the loads, and ticks the families to size (built-up 2x of a species and grade, a timber grade, a glulam combination, a maker's LVL, PSL or LSL). The sizing table checks every section of each family with this sheet's loads and conditions and lists the lightest that pass.
+  The engineer enters the supports and the loads, and ticks the families to size (built-up 2x of a species and grade, a timber grade, a glulam combination, a maker's LVL, PSL or LSL). The sizing table checks every section of each family with this sheet's loads and conditions and lists the lightest that pass.
 derivation
   Nothing new is derived: each row is the whole check of this book run for one section. A row passes when every ratio is 1.0 or less. Rows are sorted by weight per foot, the usual proxy for cost within a family.
 why

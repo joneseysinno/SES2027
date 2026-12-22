@@ -65,6 +65,19 @@ fn worst_bend(combos: &[ComboCheck], way: usize) -> Option<&ComboCheck> {
     combos.iter().filter(|c| c.bends.len() > way).reduce(|a, b| if ratio(b) > ratio(a) { b } else { a })
 }
 
+/// Names the library equation a formula is. The bottom edge uses the same
+/// equations on values with their own names, which the library cannot read
+/// by name, so there it is a citation; the top edge's is the checked one.
+trait Equation {
+    fn equation(self, named: bool, code: CodeRef) -> Self;
+}
+
+impl Equation for Compute {
+    fn equation(self, named: bool, code: CodeRef) -> Self {
+        if named { self.implements(code) } else { self.cite(code) }
+    }
+}
+
 /// The page of a stored run; `None` when the input or result does not read.
 pub fn page(input: &Value, outcome: &Outcome) -> Option<Page> {
     let i: WoodBeamInput = serde_json::from_value(input.clone()).ok()?;
@@ -148,7 +161,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     }
     for (id, side, l) in [("OL", "left", i.overhang_left_ft), ("OR", "right", i.overhang_right_ft)] {
         if lengths.contains(&id) {
-            p.input("span", id, &format!("overhang, {side}"), &format!("Overhang past the {} support", if id == "OL" { "first" } else { "last" }), l, "ft");
+            p.input("span", id, &format!("OH{side}"), &format!("Overhang past the {} support", if id == "OL" { "first" } else { "last" }), l, "ft");
         }
     }
 
@@ -300,10 +313,13 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         .uses("the entered loads")
         .uses("the adopted ASCE 7 edition")
         .uses("the member kind (CV for glulam and SCL)")
-        .cite(CodeRef::new(asce, "2.4.1"))
+        .cite(CodeRef::new(asce.clone(), "2.4.1"))
         .cite(nds("Table 2.3.2"))
         .cite(nds("3.4.3")),
     );
+    if continuous && let Some(c) = p.computes.last_mut() {
+        c.cites.extend([CodeRef::new(asce.clone(), "4.3.3"), CodeRef::new(asce, "7.5")]);
+    }
 
     // Material: reference values and adjustment factors.
     p.worked(
@@ -491,7 +507,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                     &[&id("le"), "d", "b"],
                     &format!("sqrt({}*d/b^2)", id("le")),
                 )
-                .implements(nds("Eq. 3.3-5")),
+                .equation(!hogging, nds("Eq. 3.3-5")),
             );
             p.worked(
                 "bending",
@@ -510,7 +526,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                     &["Eminp", &id("RB")],
                     &format!("1.20*Eminp/{}^2", id("RB")),
                 )
-                .implements(nds("Eq. 3.3-6")),
+                .equation(!hogging, nds("Eq. 3.3-6")),
             );
             p.compute(
                 Compute::formula(
@@ -521,7 +537,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                     &[&id("FbE"), &id("Fbs")],
                     &"(1 + FbE/Fbs)/1.9 - sqrt(((1 + FbE/Fbs)/1.9)^2 - (FbE/Fbs)/0.95)".replace("FbE", &id("FbE")).replace("Fbs", &id("Fbs")),
                 )
-                .implements(nds("Eq. 3.3-6")),
+                .equation(!hogging, nds("Eq. 3.3-6")),
             );
         }
         p.worked(
@@ -678,7 +694,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                 &lid,
                 &[&rid, &fid, "b"],
                 // A support that only ever holds the beam down bears nothing.
-                &if continuous { format!("max({rid}, 0)/({fid}*b)") } else { format!("{rid}/({fid}*b)") },
+                &if continuous { format!("max({rid}/({fid}*b), 0)") } else { format!("{rid}/({fid}*b)") },
             )
                 .cite(nds("3.10")),
         );

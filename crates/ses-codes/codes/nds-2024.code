@@ -102,6 +102,7 @@ sec 3.1 | General
 sec 3.2 | Bending members: general
 sec 3.2.1 | Span of bending members
   note simple beams: clear span plus 1/2 the required bearing length at each end
+  note continuous beams: centre to centre of the bearings ?
 sec 3.3 | Bending members: flexure
 sec 3.3.3 | Beam stability factor
 tab 3.3.3 | Effective length for bending members
@@ -120,7 +121,7 @@ eq 3.4-2 | Shear stress in a rectangular bending member
   expr fv = 3*V/(2*b*d)
   golden V=1000 b=1.5 d=9.25 -> fv=108.11
 sec 3.4.3 | Shear design at supports
-  note loads within d of the support face may be left out of V (3.4.3.1)
+  note uniform load within d of the support face may be left out of V; a point load there at x from the face may be taken as x/d of itself (3.4.3.1(a)) ?
 sec 3.5 | Bending members: deflection
 sec 3.5.2 | Long-term loading
   lookup condition -> Kcr

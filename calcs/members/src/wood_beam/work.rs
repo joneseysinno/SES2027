@@ -200,7 +200,7 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
         let text = format!("{} lb{}", list(|x| &x.max), if up { format!("; smallest {} lb", list(|x| &x.min)) } else { String::new() });
         key.push((format!("Reaction at {name} (service)"), text));
     }
-    key.insert(1, ("Opening, beam length, span".into(), describe::lengths_text(g)));
+    key.insert(1, (if continuous { "Spans and beam length" } else { "Opening, beam length, span" }.into(), describe::lengths_text(g)));
     for b in &r.bearings {
         key.push((format!("{} {} bears on", if continuous { "Support" } else { "End" }, b.end), b.on.clone()));
     }
@@ -226,7 +226,7 @@ fn stability(i: &WoodBeamInput, r: &WoodBeamResult) -> View {
     let mut items = Vec::new();
     edge_strip(&mut items, line, 0.0, "", i.unbraced_ft, "/unbraced_ft", (f.le_in, f.rb, f.fbe), "Plan of the compression edge", "top edge held along its length (joists, rafters or sheathing): CL = 1.0");
     if let Some(h) = f.hogging {
-        let y = -0.42 * (line.end - line.start).max(0.5);
+        let y = -0.36 * (line.end - line.start).max(0.5);
         edge_strip(&mut items, line, y, "-bottom", h.lu_ft, "/bottom_unbraced_ft", (h.le_in, h.rb, h.fbe), "Bottom edge, in compression over the supports", "bottom edge held along its length: CL = 1.0");
     }
     view("stability", "Beam stability: the compression edge and its bracing", Sketch { items, warnings: Vec::new(), ..Default::default() })

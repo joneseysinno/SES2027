@@ -471,15 +471,15 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, show: Show, placed: Op
     sk
 }
 
-/// What the beam bears on at each support, at true width, under the letter
+/// What the beam bears on at each support, at true width, under the name
 /// its row in the table shows.
 fn draw_supports(sk: &mut Sketch, i: &WoodBeamInput, f: &Frame) {
     let (g, s, h, sh, ts) = (&f.g, f.s, f.h, f.sh, f.ts);
     let last = f.edge.len().saturating_sub(1);
     for (e, (_, sup)) in i.in_order().into_iter().enumerate() {
         let [a, b] = f.edge[e];
-        let name = letter(e);
-        let id = |n: &str| format!("support-{}-{n}", name.to_lowercase());
+        let name = &g.names[e];
+        let id = |n: &str| format!("support-{}-{n}", letter(e).to_lowercase());
         let what = match sup.on {
             BearsOn::JackStuds => {
                 let n = g.studs[e].max(1) as usize;
@@ -509,7 +509,7 @@ fn draw_supports(sk: &mut Sketch, i: &WoodBeamInput, f: &Frame) {
                 "hanger".into()
             }
         };
-        // Its letter and what it is, inside the opening beside it.
+        // Its name and what it is, inside the opening beside it.
         let text = if what.is_empty() { name.clone() } else { format!("{name}: {what}") };
         let (x, anchor) = if e == last && e > 0 { (a - 0.02 * s, Anchor::End) } else { (b + 0.02 * s, Anchor::Start) };
         sk.items.push(note(id("t"), [x, -0.5 * sh], text, ts, anchor));
@@ -639,7 +639,8 @@ fn draw_ruler(sk: &mut Sketch, f: &Frame, show: Show) {
     let l = hi - lo;
     let step = if l <= 12.0 { 1.0 } else if l <= 30.0 { 2.0 } else if l <= 75.0 { 5.0 } else { 10.0 };
     sk.items.push(line([lo, yr], [hi, yr], Stroke::Outline));
-    let first = (lo / step - 1e-9).ceil() * step;
+    // (+ 0.0: a tick at zero is not "-0".)
+    let first = (lo / step - 1e-9).ceil() * step + 0.0;
     let mut x = first;
     while x <= hi + 1e-9 {
         sk.items.push(line([x, yr], [x, yr - 0.6 * ts], Stroke::Outline));
@@ -661,8 +662,8 @@ fn draw_ruler(sk: &mut Sketch, f: &Frame, show: Show) {
 fn draw_reactions(sk: &mut Sketch, f: &Frame, c: &ComboCheck, r: &[f64]) {
     let (s, sh) = (f.s, f.sh);
     for (e, (x, v)) in f.g.line.supports.iter().zip(r).enumerate() {
-        let name = letter(e);
-        let id = format!("r-{}", name.to_lowercase());
+        let name = &f.g.names[e];
+        let id = format!("r-{}", letter(e).to_lowercase());
         sk.loads.insert(id.clone(), LoadKind::Reaction);
         let (at, dir) = if *v < -0.5 { ([*x, -sh - 0.13 * s], -0.13 * s) } else { ([*x, -sh], 0.13 * s) };
         sk.items.push(Item::Arrow { id, at, dir: [0.0, dir], text: format!("R_{name} = {} lb", n0(*v)), input: None });
