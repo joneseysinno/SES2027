@@ -775,7 +775,9 @@ fn shown_retaining(lines: &[LoadLine]) -> Vec<TypedLoad> {
         t.diaphragm_id = l.diaphragm_id.clone();
         t.line = l.line.clone();
         t.width_ft = l.width_ft;
-        t.cases = if l.cases.is_empty() {
+        // A row with no types has a 0 in the older single-load fields: not a
+        // load to show.
+        t.cases = if l.cases.is_empty() && l.value != 0.0 {
             vec![CaseAmount::new(kind_id(l.kind), l.value, l.place.unit())]
         } else {
             l.cases.clone()
