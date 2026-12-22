@@ -42,28 +42,27 @@ impl ExprStore {
 
     /// A table row was removed: forget its expressions and move the ones
     /// below it up (`/loads/3/w` becomes `/loads/2/w`).
-    pub fn remove_row(mut self, table: &str, row: usize) {
-        let prefix = format!("{table}/");
-        let mut changed = false;
-        let mut next = Exprs::new();
-        for (path, e) in self.exprs.peek().iter() {
-            let Some(rest) = path.strip_prefix(&prefix) else {
-                next.insert(path.clone(), e.clone());
-                continue;
-            };
-            let (ix, tail) = rest.split_once('/').unwrap_or((rest, ""));
-            match ix.parse::<usize>() {
-                Ok(i) if i == row => changed = true,
-                Ok(i) if i > row => {
-                    changed = true;
-                    next.insert(format!("{prefix}{}/{tail}", i - 1), e.clone());
-                }
-                _ => {
-                    next.insert(path.clone(), e.clone());
-                }
-            }
-        }
-        if changed {
+    pub fn remove_row(self, table: &str, row: usize) {
+        self.move_rows(table, |i| match i {
+            i if i == row => vec![],
+            i if i > row => vec![i - 1],
+            i => vec![i],
+        });
+    }
+
+    /// A table row was copied to the place under it: copy its expressions
+    /// and move the ones below it down.
+    pub fn duplicate_row(self, table: &str, row: usize) {
+        self.move_rows(table, |i| match i {
+            i if i == row => vec![i, i + 1],
+            i if i > row => vec![i + 1],
+            i => vec![i],
+        });
+    }
+
+    fn move_rows(mut self, table: &str, to: impl Fn(usize) -> Vec<usize>) {
+        let next = moved(&self.exprs.peek(), table, to);
+        if *self.exprs.peek() != next {
             self.exprs.set(next);
         }
     }
@@ -77,6 +76,29 @@ impl ExprStore {
     pub fn problem(&self, path: &str) -> Option<String> {
         self.problems.read().iter().find(|p| p.path == path).map(|p| p.why.clone())
     }
+}
+
+/// `exprs` with each row of `table` moved to the rows `to` gives for it.
+fn moved(exprs: &Exprs, table: &str, to: impl Fn(usize) -> Vec<usize>) -> Exprs {
+    let prefix = format!("{table}/");
+    let mut next = Exprs::new();
+    for (path, e) in exprs {
+        let row = path
+            .strip_prefix(&prefix)
+            .and_then(|rest| rest.split_once('/'))
+            .and_then(|(ix, tail)| Some((ix.parse::<usize>().ok()?, tail)));
+        match row {
+            Some((ix, tail)) => {
+                for i in to(ix) {
+                    next.insert(format!("{prefix}{i}/{tail}"), e.clone());
+                }
+            }
+            None => {
+                next.insert(path.clone(), e.clone());
+            }
+        }
+    }
+    next
 }
 
 /// Make an [`ExprStore`] for this page and give it to the components
@@ -107,4 +129,22 @@ pub fn name_values(schema: &Schema, input: &Value, store: Option<&ExprStore>) ->
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expressions_follow_their_rows() {
+        let e: Exprs = [("/loads/0/x", "a"), ("/loads/1/x", "b"), ("/loads/2/x", "c"), ("/span", "d")]
+            .into_iter()
+            .map(|(p, e)| (p.to_string(), e.to_string()))
+            .collect();
+        let list = |e: Exprs| e.into_iter().map(|(p, e)| format!("{p}={e}")).collect::<Vec<_>>();
+        let copied = moved(&e, "/loads", |i| if i == 1 { vec![1, 2] } else if i > 1 { vec![i + 1] } else { vec![i] });
+        assert_eq!(list(copied), ["/loads/0/x=a", "/loads/1/x=b", "/loads/2/x=b", "/loads/3/x=c", "/span=d"]);
+        let gone = moved(&e, "/loads", |i| if i == 0 { vec![] } else { vec![i - 1] });
+        assert_eq!(list(gone), ["/loads/0/x=b", "/loads/1/x=c", "/span=d"]);
+    }
 }
