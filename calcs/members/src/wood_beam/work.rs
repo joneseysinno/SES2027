@@ -10,9 +10,9 @@ use serde_json::Value;
 use ses_calc::Outcome;
 use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
 use ses_calc::work::{StepFigure, Work, WorkStep};
-use ses_wood::beam::{ComboCheck, WoodBeamInput, WoodBeamResult, combo_stations};
+use ses_wood::beam::{BearsOn, ComboCheck, WoodBeamInput, WoodBeamResult, combo_stations, shear_face_ft};
 
-use super::describe::{self, diagrams, free_body, section};
+use super::describe::{self, diagrams, free_body, section, shear_body};
 
 fn n0(x: f64) -> String {
     let r = x.round() as i64;
@@ -132,6 +132,16 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
     };
     let fbd = |c: &ComboCheck| view(format!("fbd-{}", c.name), format!("Free body, {} (factored)", c.name), free_body(i, r, c));
 
+    let continuous = r.geometry.is_continuous();
+    // Patterned loads sit on other spans for the shear than for the moment.
+    let shear_fbd = |c: &ComboCheck| {
+        if continuous && c.on_v != c.on {
+            view(format!("fbd-v-{}", c.name), format!("Free body, {} (factored), loads placed for the shear", c.name), shear_body(i, r, c))
+        } else {
+            fbd(c)
+        }
+    };
+
     // Pictures by pod: every step of a pod shows the pictures it works
     // from (the place graph of the page is the sheet's layout).
     let cv = r.combos.iter().max_by(|a, b| a.shear_ratio.total_cmp(&b.shear_ratio));
@@ -158,7 +168,7 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
             }
             "Shear" => {
                 if let Some(c) = cv {
-                    add(&n, Some(fbd(c)));
+                    add(&n, Some(shear_fbd(c)));
                     add(&n, Some(shear_picture(i, r, c)));
                 }
             }
@@ -175,6 +185,7 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
         }
     }
 
+    let g = &r.geometry;
     let gov = combo(&r.governing_combo);
     let mut key = vec![("Section".to_string(), r.section.label.clone())];
     if let Some(c) = gov {
@@ -183,14 +194,15 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
     for it in &r.items {
         key.push((it.name.clone(), format!("{:.0}% ({})", it.ratio * 100.0, it.combo)));
     }
-    let left = r.reactions.iter().map(|x| format!("{} {}", short(&x.case), n0(x.left))).collect::<Vec<_>>().join(", ");
-    let right = r.reactions.iter().map(|x| format!("{} {}", short(&x.case), n0(x.right))).collect::<Vec<_>>().join(", ");
-    key.push(("Reactions left (service)".into(), format!("{left} lb")));
-    key.push(("Reactions right (service)".into(), format!("{right} lb")));
-    let g = &r.geometry;
-    key.insert(1, ("Opening, beam length, span".into(), format!("opening {} · beam {} · span {:.2} ft", ses_wood::beam::ft_in(g.opening_ft), ses_wood::beam::ft_in(g.beam_length_ft), g.span_ft)));
+    for (k, name) in g.names.iter().enumerate() {
+        let list = |v: fn(&ses_wood::beam::CaseReaction) -> &Vec<f64>| r.reactions.iter().map(|x| format!("{} {}", short(&x.case), n0(v(x)[k]))).collect::<Vec<_>>().join(", ");
+        let up = r.reactions.iter().any(|x| x.min[k] < -0.5);
+        let text = format!("{} lb{}", list(|x| &x.max), if up { format!("; smallest {} lb", list(|x| &x.min)) } else { String::new() });
+        key.push((format!("Reaction at {name} (service)"), text));
+    }
+    key.insert(1, ("Opening, beam length, span".into(), describe::lengths_text(g)));
     for b in &r.bearings {
-        key.push((format!("End {} bears on", b.end), b.on.clone()));
+        key.push((format!("{} {} bears on", if continuous { "Support" } else { "End" }, b.end), b.on.clone()));
     }
     Work { steps, figures: figs, key, ..Default::default() }
 }
@@ -205,68 +217,93 @@ fn short(case: &str) -> &str {
     }
 }
 
-/// The top (compression) edge in plan: braced along its length, or held
-/// only at the points ℓu apart, with ℓe and what it gives.
+/// The compression edge in plan: braced along its length, or held only at
+/// the points ℓu apart, with ℓe and what it gives. A beam that runs over a
+/// support has a second one: the bottom edge.
 fn stability(i: &WoodBeamInput, r: &WoodBeamResult) -> View {
-    let l = r.geometry.span_ft.max(0.5);
-    let s = l;
-    let ts = 0.04 * s;
-    let w = 0.04 * s;
-    let mut items = vec![rect("top-edge", 0.0, 0.0, l, w, Fill::Structure)];
+    let line = &r.geometry.line;
     let f = &r.factors;
-    if i.unbraced_ft <= 0.0 {
-        // Sheathing or joists along the length: a brace tick every foot or so.
-        let ticks = (l / (l / 16.0).max(1.0)).round().max(4.0) as usize;
-        for k in 0..=ticks {
-            let x = l * k as f64 / ticks as f64;
-            items.push(Item::Line { a: [x, w], b: [x, w + 0.05 * s], stroke: Stroke::Outline });
-        }
-        items.push(note("why", [l / 2.0, w + 0.10 * s], "top edge held along its length (joists, rafters or sheathing): CL = 1.0", ts, Anchor::Middle));
-    } else {
-        let lu = i.unbraced_ft.min(l);
-        let mut x = 0.0;
-        let mut k = 0;
-        while x <= l + 1e-9 {
-            items.push(Item::Region { id: format!("brace-{k}"), points: vec![[x, w], [x - 0.02 * s, w + 0.06 * s], [x + 0.02 * s, w + 0.06 * s]], fill: Fill::Concrete });
-            x += lu;
-            k += 1;
-        }
-        items.push(Item::Dim { id: "lu".into(), a: [0.0, w], b: [lu, w], offset: 0.12 * s, text: format!("ℓu = {:.2} ft", i.unbraced_ft), input: Some("/unbraced_ft".into()) });
-        items.push(note("le", [l / 2.0, -0.08 * s], format!("ℓe = {:.1} in, RB = {:.2}, FbE = {} psi", f.le_in, f.rb, n0(f.fbe)), ts, Anchor::Middle));
+    let mut items = Vec::new();
+    edge_strip(&mut items, line, 0.0, "", i.unbraced_ft, "/unbraced_ft", (f.le_in, f.rb, f.fbe), "Plan of the compression edge", "top edge held along its length (joists, rafters or sheathing): CL = 1.0");
+    if let Some(h) = f.hogging {
+        let y = -0.42 * (line.end - line.start).max(0.5);
+        edge_strip(&mut items, line, y, "-bottom", h.lu_ft, "/bottom_unbraced_ft", (h.le_in, h.rb, h.fbe), "Bottom edge, in compression over the supports", "bottom edge held along its length: CL = 1.0");
     }
-    items.push(note("plan", [0.0, -0.16 * s], "Plan of the compression edge", ts, Anchor::Start));
     view("stability", "Beam stability: the compression edge and its bracing", Sketch { items, warnings: Vec::new(), ..Default::default() })
 }
 
-/// The shear of the shear check's combination with the loads within d of
-/// each support face left out, and the zones they are left out of.
-fn shear_picture(i: &WoodBeamInput, r: &WoodBeamResult, c: &ComboCheck) -> View {
-    let l = r.geometry.span_ft.max(0.5);
+/// One edge of the beam in plan at height `y`; `tag` keeps item ids apart.
+#[allow(clippy::too_many_arguments)]
+fn edge_strip(items: &mut Vec<Item>, line: &ses_calc::continuous::Line, y: f64, tag: &str, lu_ft: f64, path: &str, (le, rb, fbe): (f64, f64, f64), title: &str, held: &str) {
+    let (lo, hi) = (line.start, line.end.max(line.start + 0.5));
+    let l = hi - lo;
     let s = l;
+    let ts = 0.04 * s;
+    let w = y + 0.04 * s;
+    items.push(rect(format!("top-edge{tag}"), lo, y, hi, w, Fill::Structure));
+    let mid = (lo + hi) / 2.0;
+    if lu_ft <= 0.0 {
+        // Sheathing or joists along the length: a brace tick every foot or so.
+        let ticks = (l / (l / 16.0).max(1.0)).round().max(4.0) as usize;
+        for k in 0..=ticks {
+            let x = lo + l * k as f64 / ticks as f64;
+            items.push(Item::Line { a: [x, w], b: [x, w + 0.05 * s], stroke: Stroke::Outline });
+        }
+        items.push(note(format!("why{tag}"), [mid, w + 0.10 * s], held, ts, Anchor::Middle));
+    } else {
+        let lu = lu_ft.min(l);
+        let mut x = lo;
+        let mut k = 0;
+        while x <= hi + 1e-9 {
+            items.push(Item::Region { id: format!("brace{tag}-{k}"), points: vec![[x, w], [x - 0.02 * s, w + 0.06 * s], [x + 0.02 * s, w + 0.06 * s]], fill: Fill::Concrete });
+            x += lu;
+            k += 1;
+        }
+        items.push(Item::Dim { id: format!("lu{tag}"), a: [lo, w], b: [lo + lu, w], offset: 0.12 * s, text: format!("ℓu = {lu_ft:.2} ft"), input: Some(path.into()) });
+        items.push(note(format!("le{tag}"), [mid, y - 0.08 * s], format!("ℓe = {le:.1} in, RB = {rb:.2}, FbE = {} psi", n0(fbe)), ts, Anchor::Middle));
+    }
+    items.push(note(format!("plan{tag}"), [lo, y - 0.16 * s], title, ts, Anchor::Start));
+}
+
+/// The shear of the shear check's combination as the check counts it, with
+/// uniform load within d of each support face left out and point loads
+/// there reduced, and the zones where that is done.
+fn shear_picture(i: &WoodBeamInput, r: &WoodBeamResult, c: &ComboCheck) -> View {
+    let line = &r.geometry.line;
+    let (lo, hi) = (line.start, line.end.max(line.start + 0.5));
+    let s = hi - lo;
     let ts = 0.05 * s;
     let dh = 0.16 * s;
-    let all = combo_stations(i, r, c.k, true).unwrap_or_default();
-    let cut = combo_stations(i, r, c.k, false).unwrap_or_default();
+    let all = combo_stations(i, r, &ComboCheck { on: c.on_v.clone(), ..c.clone() }, false).unwrap_or_default();
+    let cut = combo_stations(i, r, c, true).unwrap_or_default();
     let vmax = all.iter().chain(cut.iter()).map(|p| p.v.abs()).fold(0.0, f64::max).max(1.0);
-    let mut items = vec![Item::Line { a: [0.0, 0.0], b: [l, 0.0], stroke: Stroke::Outline }];
+    let mut items = vec![Item::Line { a: [lo, 0.0], b: [hi, 0.0], stroke: Stroke::Outline }];
     if !all.is_empty() {
-        let mut poly = vec![[0.0, 0.0]];
+        let mut poly = vec![[lo, 0.0]];
         poly.extend(all.iter().map(|p| [p.x, dh * p.v / vmax]));
-        poly.push([l, 0.0]);
+        poly.push([hi, 0.0]);
         items.push(Item::Region { id: "v-all".into(), points: poly, fill: Fill::Diagram });
     }
     for w in cut.windows(2) {
         items.push(Item::Line { a: [w[0].x, dh * w[0].v / vmax], b: [w[1].x, dh * w[1].v / vmax], stroke: Stroke::Outline });
     }
-    let a = (r.geometry.face_in[0].min(r.geometry.face_in[1]) + r.section.d) / 12.0;
-    for (id, x0, x1) in [("end-left", 0.0, a.min(l / 2.0)), ("end-right", (l - a).max(l / 2.0), l)] {
-        items.push(Item::Line { a: [x0, -1.15 * dh], b: [x0, 1.15 * dh], stroke: Stroke::Hidden });
-        items.push(Item::Line { a: [x1, -1.15 * dh], b: [x1, 1.15 * dh], stroke: Stroke::Hidden });
-        items.push(note(format!("{id}-t"), [(x0 + x1) / 2.0, -1.3 * dh], "≤ d", ts, Anchor::Middle));
+    let a = shear_face_ft(&r.geometry) + r.section.d / 12.0;
+    let held = |x: f64| line.supports.iter().any(|p| (p - x).abs() < 1e-9);
+    for (k, seg) in line.segments().iter().enumerate() {
+        let half = if held(seg.x0) && held(seg.x1) { seg.length() / 2.0 } else { seg.length() };
+        for (at, x0, x1) in [("left", seg.x0, seg.x0 + a.min(half)), ("right", seg.x1 - a.min(half), seg.x1)] {
+            if !held(if at == "left" { seg.x0 } else { seg.x1 }) {
+                continue;
+            }
+            items.push(Item::Line { a: [x0, -1.15 * dh], b: [x0, 1.15 * dh], stroke: Stroke::Hidden });
+            items.push(Item::Line { a: [x1, -1.15 * dh], b: [x1, 1.15 * dh], stroke: Stroke::Hidden });
+            items.push(note(format!("end-{k}-{at}-t"), [(x0 + x1) / 2.0, -1.3 * dh], "≤ d", ts, Anchor::Middle));
+        }
     }
-    items.push(Item::Dim { id: "a".into(), a: [0.0, -1.15 * dh], b: [a.min(l), -1.15 * dh], offset: -0.12 * s, text: format!("to the face + d = {:.2} ft", a), input: None });
-    items.push(note("v", [l / 2.0, 1.35 * dh], format!("V = {} lb with the ends left out ({}); outline: V with every load", n0(c.v_design), c.name), ts, Anchor::Middle));
-    view(format!("shear-{}", c.name), format!("Shear, {}: loads within d of the support face left out (NDS 3.4.3.1)", c.name), Sketch { items, warnings: Vec::new(), ..Default::default() })
+    let from = line.supports.first().copied().unwrap_or(lo);
+    items.push(Item::Dim { id: "a".into(), a: [from, -1.15 * dh], b: [from + a.min(s), -1.15 * dh], offset: -0.12 * s, text: format!("to the face + d = {a:.2} ft"), input: None });
+    items.push(note("v", [(lo + hi) / 2.0, 1.35 * dh], format!("V = {} lb as counted by the check ({}); shaded: V with every load", n0(c.v_design), c.name), ts, Anchor::Middle));
+    view(format!("shear-{}", c.name), format!("Shear, {}: uniform load within d of a support face left out, point loads there at x/d (NDS 3.4.3.1)", c.name), Sketch { items, warnings: Vec::new(), ..Default::default() })
 }
 
 /// One end of the beam on its support: the bearing provided, the length
@@ -278,9 +315,15 @@ fn bearing_picture(i: &WoodBeamInput, r: &WoodBeamResult, e: usize, b: &ses_wood
     let len = (lb * 3.0).max(b.required_in * 1.5).max(d * 1.2);
     let ts = 0.08 * d.max(lb);
     let sh = 1.2 * d; // height of the support drawn
-    let mut items = vec![rect("beam-end", 0.0, 0.0, len, d, Fill::Structure)];
+    // The beam stops at an end support, and runs on over any other.
+    let (last, over) = (r.geometry.names.len() - 1, |ft: f64| ft > 0.0);
+    let left = if e > 0 || over(i.overhang_left_ft) { lb - len } else { 0.0 };
+    let right = if e == last && e > 0 && !over(i.overhang_right_ft) && r.geometry.is_continuous() { lb } else { len };
+    let mut items = vec![rect("beam-end", if r.geometry.is_continuous() { left } else { 0.0 }, 0.0, right, d, Fill::Structure)];
     let studs = r.geometry.studs[e];
-    if i.ends()[e].on == ses_wood::beam::BearsOn::JackStuds && studs > 0 {
+    let rows = i.in_order();
+    let (row, on) = rows.get(e).map_or((0, BearsOn::Hard), |(row, s)| (*row, s.on));
+    if on == BearsOn::JackStuds && studs > 0 {
         // The provided bearing, as the 1.5 in studs it is made of.
         let w = lb / studs as f64;
         for k in 0..studs as usize {
@@ -293,8 +336,8 @@ fn bearing_picture(i: &WoodBeamInput, r: &WoodBeamResult, e: usize, b: &ses_wood
     // The length the reaction needs, from the end of the beam.
     items.push(Item::Line { a: [b.required_in, -0.3 * sh], b: [b.required_in, 1.15 * d], stroke: Stroke::Hidden });
     items.push(note("req", [b.required_in + 0.3 * ts, 1.2 * d], format!("ℓb needed = {:.2} in", b.required_in), ts, Anchor::Start));
-    let path = if e == 0 || i.same_ends { "/left" } else { "/right" };
-    items.push(Item::Dim { id: "provided".into(), a: [0.0, -sh], b: [lb, -sh], offset: -0.25 * d, text: format!("ℓb = {:.2} in provided", lb), input: Some(format!("{path}/studs")) });
+    let field = if on == BearsOn::JackStuds { "studs" } else { "length_in" };
+    items.push(Item::Dim { id: "provided".into(), a: [0.0, -sh], b: [lb, -sh], offset: -0.25 * d, text: format!("ℓb = {:.2} in provided", lb), input: Some(format!("/supports/{row}/{field}")) });
     items.push(Item::Arrow { id: "r".into(), at: [lb / 2.0, -sh - 0.55 * d], dir: [0.0, 0.5 * d], text: String::new(), input: None });
     items.push(note("r-t", [lb + 0.5 * ts, -sh - 0.6 * d], format!("R = {} lb ({})", n0(b.reaction), b.combo), ts, Anchor::Start));
     let what = if b.jacks > 0 { format!("{} ({} needed)", b.on, b.jacks) } else { b.on.clone() };
@@ -302,7 +345,7 @@ fn bearing_picture(i: &WoodBeamInput, r: &WoodBeamResult, e: usize, b: &ses_wood
     items.push(note("fc-beam", [(lb + len) / 2.0, 0.5 * d], format!("beam Fc⊥′ = {} psi", n0(b.fc_perp_beam)), ts, Anchor::Middle));
     items.push(note("fc-support", [lb + 0.5 * ts, -0.75 * sh], format!("support Fc⊥′ = {} psi", n0(b.fc_perp_support)), ts, Anchor::Start));
     let warnings = vec![format!("The softer governs: Fc⊥′ = {} psi.", n0(b.fc_perp))];
-    view(format!("bearing-{}", b.end), format!("Bearing at end {}: ℓb needed = R / (Fc⊥′ · b)", b.end), Sketch { items, warnings, ..Default::default() })
+    view(format!("bearing-{}", b.end), format!("Bearing at {}: ℓb needed = R / (Fc⊥′ · b)", b.end), Sketch { items, warnings, ..Default::default() })
 }
 
 #[cfg(test)]

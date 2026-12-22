@@ -1,12 +1,12 @@
 //! Wood beam and header workbench, sizing first (ADR 0080). Inputs: the
-//! opening and what each end bears on, one list of loads, and the families
+//! table of supports (ADR 0127), one list of loads, and the families
 //! to size. Results: the verdict, the sizing table (the sheet follows its
 //! Suggested section until one is kept with Use), contractor options, the
 //! diagrams, every combination, reactions by case and the worked steps.
 
 use calc_members::wood_beam::{
     ID, SizeOption, SizeTry, WoodBeamCalc, WoodBeamInput, WoodBeamResult, check_beam, choice_of, diagrams,
-    governing, page_steps, schema, size_options, suggested, views,
+    governing, lengths_text, page_steps, schema, size_options, suggested, views,
 };
 use ses_calc_store::dto::{AlternatesState, SetTries, TriesState};
 use ses_ui::{Doc, DocSpec, Stored, use_doc};
@@ -202,7 +202,8 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 governing: gov,
                 views: views(&i),
                 steps: work.clone(),
-                extras: beam_extras(&schema, inp, &i, live_result.as_ref().map(|r| r.geometry.span_ft), tries.clone(), set_tries),
+                extras: beam_extras(&schema, inp, &i, live_result.as_ref(), tries.clone(), set_tries),
+                row_tags: vec![("/supports".to_string(), i.support_tags())],
                 on_edit: move |(path, val): (String, serde_json::Value)| {
                     let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                     WoodBeamCalc.edit(&mut v, &path, val);
@@ -315,6 +316,11 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 Pod { collapsible: true, stack: true, title: "Reactions by case",
                     Wide { ReactionTable { result: result.clone() } }
                 }
+                if result.geometry.is_continuous() {
+                    Pod { collapsible: true, stack: true, title: "Deflection by span",
+                        Wide { DeflectionTable { result: result.clone() } }
+                    }
+                }
                 Pod { collapsible: true, stack: true, title: "How it is checked",
                     Wide { StepList { steps: work.clone() } }
                 }
@@ -363,7 +369,7 @@ fn combo_rows(r: &WoodBeamResult) -> (Vec<String>, Vec<Vec<String>>, Option<usiz
                 pct(c.bending_ratio),
                 n0(c.v_design),
                 pct(c.shear_ratio),
-                n0(c.r_left.max(c.r_right)),
+                n0(c.r_max.iter().copied().fold(f64::NEG_INFINITY, f64::max)),
             ]
         })
         .collect();
@@ -371,20 +377,55 @@ fn combo_rows(r: &WoodBeamResult) -> (Vec<String>, Vec<Vec<String>>, Option<usiz
     (head, rows, strong)
 }
 
-fn reaction_rows(r: &WoodBeamResult) -> Vec<Vec<String>> {
-    r.reactions.iter().map(|x| vec![x.case.clone(), n0(x.left), n0(x.right)]).collect()
+/// Reactions by case, a column per support. On a beam of several spans the
+/// largest, and the smallest where it differs (live load on other spans).
+fn reaction_rows(r: &WoodBeamResult) -> (Vec<String>, Vec<Vec<String>>) {
+    let head = std::iter::once("Case".to_string()).chain(r.geometry.names.iter().map(|n| format!("{n}, lb"))).collect();
+    let rows = r
+        .reactions
+        .iter()
+        .map(|x| {
+            let at = x.max.iter().zip(&x.min).map(|(hi, lo)| if (hi - lo).abs() < 0.5 { n0(*hi) } else { format!("{} ({})", n0(*hi), n0(*lo)) });
+            std::iter::once(x.case.clone()).chain(at).collect()
+        })
+        .collect();
+    (head, rows)
 }
 
 #[component]
 fn ReactionTable(result: WoodBeamResult) -> Element {
+    let (head, rows) = reaction_rows(&result);
     rsx! {
-        ResultTable {
-            head: vec!["Case".to_string(), "Left, lb".to_string(), "Right, lb".to_string()],
-            rows: reaction_rows(&result),
-        }
+        ResultTable { head, rows }
         p { class: "muted",
             "Unfactored, by case, for the post, king/trimmer, or footing below: each check below applies its own combinations."
+            if result.geometry.is_continuous() {
+                " Each is the largest, with the load on the spans that make it so; the smallest is in brackets where it differs, and a minus sign means the beam lifts there."
+            }
         }
+    }
+}
+
+/// Deflection of every span and overhang against its own limits.
+fn deflection_rows(r: &WoodBeamResult) -> (Vec<String>, Vec<Vec<String>>) {
+    let head = ["Length", "L for limit, ft", "Δ transient, in", "Limit, in", "Δ total, in", "Limit, in"].map(String::from).to_vec();
+    let rows = r
+        .deflection
+        .spans
+        .iter()
+        .map(|s| {
+            vec![s.name.clone(), format!("{:.2}", s.limit_ft), format!("{:.3}", s.live_in), format!("{:.3}", s.live_limit_in), format!("{:.3}", s.total_in), format!("{:.3}", s.total_limit_in)]
+        })
+        .collect();
+    (head, rows)
+}
+
+#[component]
+fn DeflectionTable(result: WoodBeamResult) -> Element {
+    let (head, rows) = deflection_rows(&result);
+    rsx! {
+        ResultTable { head, rows }
+        p { class: "muted", "Each with the live and snow load placed for that length. An overhang's limit is taken over twice its length (IBC Table 1604.3)." }
     }
 }
 
@@ -404,15 +445,15 @@ fn SizingTable(
         }
     }
     let studs = |o: &SizeOption| -> String {
-        match o.studs {
-            [0, 0] => "—".into(),
-            [a, b] if a == b => format!("{a}"),
-            [a, b] => format!("{a} / {b}"),
+        match o.studs.first() {
+            None | Some(0) if o.studs.iter().all(|s| *s == 0) => "—".into(),
+            Some(a) if o.studs.iter().all(|s| s == a) => format!("{a}"),
+            _ => o.studs.iter().map(u32::to_string).collect::<Vec<_>>().join(" / "),
         }
     };
     rsx! {
         p { class: "muted",
-            "Every section of each family ticked under Size these, checked with this sheet's opening, supports and loads, lightest first. Use puts a section on the sheet and keeps it; Offer gives a passing section to the contractor as an alternate (tick several)."
+            "Every section of each family ticked under Size these, checked with this sheet's supports and loads, lightest first. Use puts a section on the sheet and keeps it; Offer gives a passing section to the contractor as an alternate (tick several)."
         }
         if options.is_empty() {
             p { class: "muted", "Nothing to show: tick a family under Size these, or loosen the widest and deepest section that fit." }
@@ -512,10 +553,7 @@ fn summary_rows(r: &WoodBeamResult) -> Vec<(String, String)> {
     let g = &r.geometry;
     let mut rows = vec![
         ("Section".into(), r.section.label.clone()),
-        (
-            "Opening / beam / span".into(),
-            format!("{} / {} / {:.2} ft", ses_wood::beam::ft_in(g.opening_ft), ses_wood::beam::ft_in(g.beam_length_ft), g.span_ft),
-        ),
+        ("Lengths".into(), lengths_text(g)),
         ("b × d".into(), format!("{:.3} × {:.3} in", r.section.b, r.section.d)),
         ("S / I".into(), format!("{:.1} in³ / {:.1} in⁴", r.section.s, r.section.i)),
         ("Self-weight".into(), format!("{:.1} plf", r.section.weight_plf)),
@@ -526,7 +564,14 @@ fn summary_rows(r: &WoodBeamResult) -> Vec<(String, String)> {
     ];
     if let Some(c) = gov {
         rows.push(("Governing combination".into(), format!("{} (CD = {:.2})", c.name, c.cd)));
-        rows.push(("M max".into(), format!("{} ft·lb at {:.2} ft", n0(c.m), c.x_m)));
+        if g.is_continuous() {
+            for b in &c.bends {
+                let what = if b.hogging { "M over supports" } else { "M in spans" };
+                rows.push((what.into(), format!("{} ft·lb at {:.2} ft, {}", n0(b.m), b.x, pct(b.ratio))));
+            }
+        } else {
+            rows.push(("M max".into(), format!("{} ft·lb at {:.2} ft", n0(c.m), c.x_m)));
+        }
     }
     for it in &r.items {
         let (a, b) = match it.unit.as_str() {
@@ -545,7 +590,7 @@ fn summary_rows(r: &WoodBeamResult) -> Vec<(String, String)> {
     for b in &r.bearings {
         let need = if b.jacks > 0 { format!(", {} jack stud(s) needed", b.jacks) } else { String::new() };
         rows.push((
-            format!("End {} on {}", b.end, b.on),
+            format!("{} {} on {}", if g.is_continuous() { "Support" } else { "End" }, b.end, b.on),
             format!("R = {} lb; ℓb {:.2} of {:.2} in (Fc⊥′ {} psi){need}", n0(b.reaction), b.required_in, b.provided_in, n0(b.fc_perp)),
         ));
     }
@@ -571,12 +616,18 @@ fn report_body(rep: &mut ses_report::Report, i: &WoodBeamInput, r: &WoodBeamResu
     let head: Vec<&str> = head.iter().map(String::as_str).collect();
     rep.table(&head, &rows, strong);
     rep.h2("Reactions by case (unfactored)");
-    rep.table(&["Case", "Left, lb", "Right, lb"], &reaction_rows(r), None);
+    let (head, rows) = reaction_rows(r);
+    rep.table(&head.iter().map(String::as_str).collect::<Vec<_>>(), &rows, None);
+    if r.geometry.is_continuous() {
+        rep.h2("Deflection by span");
+        let (head, rows) = deflection_rows(r);
+        rep.table(&head.iter().map(String::as_str).collect::<Vec<_>>(), &rows, None);
+    }
 }
 
 /// What the picture calls each load, in row order.
-fn load_tags(i: &WoodBeamInput, span_ft: f64) -> Vec<String> {
-    let drawn = ses_wood::beam::entered_loads(i, span_ft);
+fn load_tags(i: &WoodBeamInput, line: &ses_calc::continuous::Line) -> Vec<String> {
+    let drawn = ses_wood::beam::entered_loads(i, line);
     let mut tags = vec![String::new(); i.loads.len()];
     let named = drawn.points.into_iter().map(|p| (p.row, p.label)).chain(drawn.bands.into_iter().map(|b| (b.row, b.label)));
     for (row, label) in named {
@@ -589,11 +640,11 @@ fn beam_extras(
     schema: &Schema,
     mut inp: Signal<WoodBeamInput>,
     i: &WoodBeamInput,
-    span_ft: Option<f64>,
+    result: Option<&WoodBeamResult>,
     tries: Vec<SizeTry>,
     set_tries: impl FnMut(Vec<SizeTry>) + Clone + 'static,
 ) -> Vec<(String, Element)> {
-    let span = span_ft.unwrap_or(i.opening_ft);
+    let line = result.map(|r| r.geometry.line.clone()).unwrap_or_else(|| ses_wood::beam::first_layout(i).line);
     let list = load_list(schema, "/loads");
     vec![
         (
@@ -602,8 +653,8 @@ fn beam_extras(
                 LoadEntries {
                     loads: i.loads.clone(),
                     list,
-                    tags: load_tags(i, span),
-                    span_ft: span,
+                    tags: load_tags(i, &line),
+                    span_ft: line.length(),
                     on_change: move |loads: Vec<TypedLoad>| { inp.write().loads = loads; },
                 }
             },

@@ -1284,6 +1284,13 @@ pub fn combo_stations(i: &WoodBeamInput, r: &WoodBeamResult, c: &ComboCheck, for
     Ok(b.stations(blocks, &c.k, on))
 }
 
+/// The reactions under the factors `k` with the loads placed as `on` says,
+/// lb, left to right.
+pub fn reactions_under(i: &WoodBeamInput, r: &WoodBeamResult, k: &[f64; 4], on: &[[f64; 4]]) -> Result<Vec<f64>, String> {
+    let b = Blocks::of(i, &r.section, &r.geometry)?;
+    Ok((0..b.supports()).map(|s| (0..4).map(|c| k[c] * b.all[c].iter().zip(on).map(|(p, o)| o[c] * p.reactions[s]).sum::<f64>()).sum()).collect())
+}
+
 /// From each reaction, the length of beam whose uniform load the shear
 /// check leaves out: to the support face plus d (3.4.3.1(a)), taking the
 /// nearest face of any support (so less is left out, conservatively).

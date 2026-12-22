@@ -16,8 +16,8 @@ use ses_calc::Outcome;
 use ses_calc::evaluate::{Kernels, Reads};
 use ses_calc::page::{CodeRef, Compute, Page};
 use ses_wood::beam::{
-    BearsOn, Cite, Factors, MemberKind, Section, SpanRule, WoodBeamInput, WoodBeamResult, combo_checks,
-    deflection_of, end_reactions, support_fc,
+    BearsOn, Cite, ComboCheck, Factors, Geometry, Hogging, MemberKind, PositionsTo, Section, SpanRule,
+    WoodBeamInput, WoodBeamResult, combo_checks, deflection_of, end_reactions, factor_lengths, letter, support_fc,
 };
 use ses_wood::beam::products::Product;
 use ses_wood::joist::NDS;
@@ -35,6 +35,34 @@ fn cite(c: &Cite) -> CodeRef {
         .map(|e| e.id.clone())
         .unwrap_or_else(|| c.code.clone());
     CodeRef::new(edition, c.loc.clone())
+}
+
+/// The page's name for span `k` of a beam on `supports` supports: `L` when
+/// there is one, else `L1`, `L2`, ...
+fn span_id(supports: usize, k: usize) -> String {
+    if supports <= 2 { "L".into() } else { format!("L{}", k + 1) }
+}
+
+/// The lengths of beam on the page: every span, then the overhangs there
+/// are. What a sealed node reads to know where the beam is held.
+fn length_ids(g: &Geometry) -> Vec<String> {
+    let n = g.line.supports.len();
+    let mut out: Vec<String> = (0..n.saturating_sub(1)).map(|k| span_id(n, k)).collect();
+    let segs = g.line.segments();
+    if segs.first().is_some_and(|s| s.overhang) {
+        out.push("OL".into());
+    }
+    if segs.last().is_some_and(|s| s.overhang) {
+        out.push("OR".into());
+    }
+    out
+}
+
+/// The combination whose bending governs one way (0 sagging, 1 over a
+/// support): the first with the largest ratio, as the check picks it.
+fn worst_bend(combos: &[ComboCheck], way: usize) -> Option<&ComboCheck> {
+    let ratio = |c: &ComboCheck| c.bends.get(way).map_or(f64::NEG_INFINITY, |b| b.ratio);
+    combos.iter().filter(|c| c.bends.len() > way).reduce(|a, b| if ratio(b) > ratio(a) { b } else { a })
 }
 
 /// The page of a stored run; `None` when the input or result does not read.
@@ -60,74 +88,69 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         .pod("result", "Result");
 
     // Span and bearing (NDS 3.2.1).
-    p.input(
-        "span",
-        "opening",
-        "opening",
-        "Clear opening",
-        g.opening_ft,
-        "ft",
-    );
-    p.input(
-        "span",
-        "lbA",
-        "ℓb,A",
-        "Bearing provided at A",
-        g.bearing_in[0],
-        "in",
-    );
-    p.input(
-        "span",
-        "lbB",
-        "ℓb,B",
-        "Bearing provided at B",
-        g.bearing_in[1],
-        "in",
-    );
-    p.worked(
-        "span",
-        "aA",
-        "aA",
-        "End of span to the reaction at A",
-        g.face_in[0],
-        "in",
-    );
-    p.worked(
-        "span",
-        "aB",
-        "aB",
-        "End of span to the reaction at B",
-        g.face_in[1],
-        "in",
-    );
+    let n = g.line.supports.len();
+    let tags: Vec<String> = (0..n).map(letter).collect();
+    let continuous = g.is_continuous();
+    let near = i.positions_to == PositionsTo::NearFace;
+    let lengths = length_ids(g);
+    let lengths: Vec<&str> = lengths.iter().map(String::as_str).collect();
+    // The length of beam that total and partial loads are spread over, and
+    // everything else that hangs on where it is held.
+    let with = |more: &[&'static str]| -> Vec<&str> { lengths.iter().copied().chain(more.iter().copied()).collect() };
+    if n == 2 && near {
+        p.input("span", "opening", "opening", "Clear opening", g.opening_ft, "ft");
+    } else {
+        let to = if near { "near face" } else { "centre" };
+        for (t, (_, sup)) in tags.iter().zip(i.in_order()) {
+            p.input("span", &format!("x{t}"), &format!("x{t}"), &format!("Position of support {t} ({to})"), sup.x_ft, "ft");
+        }
+    }
+    let ids = |pre: &str| -> Vec<String> { tags.iter().map(|t| format!("{pre}{t}")).collect() };
+    let (lb_ids, face_ids) = (ids("lb"), ids("a"));
+    let lb_refs: Vec<&str> = lb_ids.iter().map(String::as_str).collect();
+    let face_refs: Vec<&str> = face_ids.iter().map(String::as_str).collect();
+    for (e, t) in tags.iter().enumerate() {
+        p.input("span", &lb_ids[e], &format!("ℓb,{t}"), &format!("Bearing provided at {t}"), g.bearing_in[e], "in");
+    }
+    for (e, t) in tags.iter().enumerate() {
+        let what = if n == 2 { "End of span to the reaction at" } else { "Face of the support to the reaction at" };
+        p.worked("span", &face_ids[e], &format!("a{t}"), &format!("{what} {t}"), g.face_in[e], "in");
+    }
     let rule = match i.span_rule {
-        SpanRule::CenterOfBearing => "at the centre of the bearing",
-        SpanRule::HalfRequired => "at half the bearing required (NDS 3.2.1)",
+        SpanRule::HalfRequired if near => "at half the bearing required (NDS 3.2.1)",
+        _ => "at the centre of the bearing",
     };
+    let inner = if n > 2 && rule.starts_with("at half") { "; at a support the beam runs over, at its centre" } else { "" };
     p.compute(
-        Compute::sealed(
-            "reactions_at",
-            "Where each reaction acts",
-            "span",
-            &["aA", "aB"],
-            &["lbA", "lbB"],
-            &format!("Each reaction acts {rule}; a hanger end adds no length."),
-        )
-        .uses("the span rule and what each end bears on")
-        .cite(nds("3.2.1")),
+        Compute::sealed("reactions_at", "Where each reaction acts", "span", &face_refs, &lb_refs, &format!("Each reaction acts {rule}{inner}; a hanger end adds no length."))
+            .uses("the span rule and what each end bears on")
+            .cite(nds("3.2.1")),
     );
-    p.worked("span", "L", "L", "Design span", g.span_ft, "ft");
-    p.compute(
-        Compute::formula(
-            "span",
-            "Design span",
-            "span",
-            "L",
-            &["opening", "aA", "aB"],
-            "opening + (aA + aB)/12",
-        )
-        .cite(nds("3.2.1")),
-    );
+    let spans = g.line.supports.windows(2).map(|w| w[1] - w[0]);
+    for (k, l) in spans.enumerate() {
+        let (a, b) = (&tags[k], &tags[k + 1]);
+        let id = span_id(n, k);
+        let label = if n == 2 { "Design span".to_string() } else { format!("Design span {a}–{b}") };
+        p.worked("span", &id, if n == 2 { "L" } else { &id }, &label, l, "ft");
+        let (reads, expr): (Vec<String>, String) = if n == 2 && near {
+            (vec!["opening".into(), "aA".into(), "aB".into()], "opening + (aA + aB)/12".into())
+        } else if !near {
+            (vec![format!("x{a}"), format!("x{b}")], format!("x{b} - x{a}"))
+        } else if k == 0 {
+            (vec![format!("x{a}"), format!("x{b}"), format!("a{a}"), format!("a{b}")], format!("x{b} - x{a} + (a{a} + a{b})/12"))
+        } else {
+            // Positions run to near faces: past a support, its own width
+            // comes off the clear length.
+            (vec![format!("x{a}"), format!("x{b}"), format!("lb{a}"), format!("a{a}"), format!("a{b}")], format!("x{b} - x{a} - lb{a}/12 + (a{a} + a{b})/12"))
+        };
+        let reads: Vec<&str> = reads.iter().map(String::as_str).collect();
+        p.compute(Compute::formula(&if n == 2 { "span".to_string() } else { format!("span{}", k + 1) }, &label, "span", &id, &reads, &expr).cite(nds("3.2.1")));
+    }
+    for (id, side, l) in [("OL", "left", i.overhang_left_ft), ("OR", "right", i.overhang_right_ft)] {
+        if lengths.contains(&id) {
+            p.input("span", id, &format!("overhang, {side}"), &format!("Overhang past the {} support", if id == "OL" { "first" } else { "last" }), l, "ft");
+        }
+    }
 
     // Section.
     p.input(
@@ -181,7 +204,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
             "loads",
             id,
             &format!("w{case}"),
-            &format!("Full-span line load, {case}"),
+            &format!("{} line load, {case}", if continuous { "Whole-beam" } else { "Full-span" }),
             r.uniform[k],
             "plf",
         );
@@ -191,29 +214,37 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "Line loads by case",
         "loads",
         &["wD", "wL", "wS", "wLr"],
-        &["L", "b", "d"],
+        &with(&["b", "d"]),
         "Each entered load times its width, by case, plus the beam's own weight on dead. Partial and point loads are carried to the stations, not to these totals.",
     )
     .uses("the entered loads")
     .uses("the material's density"));
-    let combo = |name: &str| r.combos.iter().find(|c| c.name == name);
     let worst = |key: fn(&ses_wood::beam::ComboCheck) -> f64| {
         r.combos.iter().max_by(|a, b| key(a).total_cmp(&key(b)))
     };
-    let cb = combo(&r.governing_combo).or_else(|| worst(|c| c.bending_ratio));
+    // One way of bending on a simple span; two when the beam runs over a
+    // support, each under its own combination.
+    let bends: Vec<(&ComboCheck, &ses_wood::beam::Bend, bool)> = (0..if continuous { 2 } else { 1 })
+        .filter_map(|w| worst_bend(&r.combos, w).map(|c| (c, &c.bends[w], w == 1)))
+        .collect();
+    let hog = |id: &str, hogging: bool| if hogging { format!("{id}n") } else { id.to_string() };
     let cv = worst(|c| c.shear_ratio);
-    if let Some(cb) = cb {
-        p.worked("loads", "M", "M", "Largest moment", cb.m, "ft·lb")
-            .note(format!("{} governs bending", cb.name));
-        p.worked("loads", "CD", "CD", "Load duration factor", cb.cd, "")
-            .note(cb.name.clone());
+    for (cb, b, hogging) in &bends {
+        let label = match (continuous, hogging) {
+            (false, _) => "Largest moment",
+            (true, false) => "Largest moment in a span (bottom edge in tension)",
+            (true, true) => "Largest moment over a support or overhang (top edge in tension)",
+        };
+        p.worked("loads", &hog("M", *hogging), if *hogging { "M−" } else { "M" }, label, b.m, "ft·lb")
+            .note(format!("{} governs bending{}", cb.name, if *hogging { " there" } else { "" }));
+        p.worked("loads", &hog("CD", *hogging), "CD", "Load duration factor", cb.cd, "").note(cb.name.clone());
     }
     if let Some(cv) = cv {
         p.worked(
             "loads",
             "V",
             "V",
-            "Design shear, loads within d of a support left out",
+            "Design shear, loads within d of a support face reduced",
             cv.v_design,
             "lb",
         )
@@ -231,23 +262,40 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     let asce = ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone());
     let has_cv = !matches!(i.member, MemberKind::Sawn | MemberKind::Timber);
     let braced = f.le_in <= 0.0;
-    let mut combo_reads = vec![
-        "L", "b", "d", "aA", "aB", "Fb", "CMb", "Ct", "CF", "Cib", "Cr", "Fv", "CMv",
-    ];
+    // A continuous glulam with a weaker top tension zone has its own Fb.
+    let own_fb = continuous && i.member == MemberKind::Glulam;
+    let mut combo_reads = with(&["b", "d"]);
+    combo_reads.extend(face_refs.iter().copied());
+    combo_reads.extend(["Fb", "CMb", "Ct", "CF", "Cib", "Cr", "Fv", "CMv"]);
+    if own_fb {
+        combo_reads.push("Fbn");
+    }
     if has_cv {
         combo_reads.push("CV");
     }
     if !braced {
         combo_reads.extend(["le", "FbE"]);
     }
+    let bottom = f.hogging.filter(|_| continuous);
+    if bottom.is_some_and(|h| h.le_in > 0.0) {
+        combo_reads.extend(["len", "FbEn"]);
+    }
+    let combo_makes: &[&str] = if continuous { &["M", "CD", "Mn", "CDn", "V", "CDv"] } else { &["M", "CD", "V", "CDv"] };
     p.compute(
         Compute::sealed(
             "combos",
             "ASD load combinations",
             "loads",
-            &["M", "CD", "V", "CDv"],
+            combo_makes,
             &combo_reads,
-            "Runs every ASD gravity combination of the adopted ASCE 7 as beam stations, each with the load duration of its shortest load. The combination with the largest bending ratio gives M and CD; the one with the largest shear ratio gives V and its CD.",
+            &format!(
+                "Runs every ASD gravity combination of the adopted ASCE 7 as beam stations, each with the load duration of its shortest load. The combination with the largest bending ratio gives M and CD; the one with the largest shear ratio gives V and its CD.{}",
+                if continuous {
+                    " The moments over the supports come from the three-moment equation. Dead load is on the whole beam; live and roof live load are put on the spans that make each result largest (ASCE 7 4.3.3), and snow follows the partial loading cases of ASCE 7 7.5. Moments in the spans and over the supports are kept apart, because the edge in compression changes."
+                } else {
+                    ""
+                }
+            ),
         )
         .uses("the entered loads")
         .uses("the adopted ASCE 7 edition")
@@ -266,6 +314,9 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         f.fb,
         "psi",
     );
+    if let Some(h) = bottom.filter(|_| own_fb) {
+        p.worked("material", "Fbn", "Fb−", "Reference bending value, top edge in tension", h.fb, "psi");
+    }
     p.worked("material", "Fv", "Fv", "Reference shear value", f.fv, "psi");
     p.worked(
         "material",
@@ -330,7 +381,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "reference",
         "Reference design values",
         "material",
-        &["Fb", "Fv", "Fcp", "E", "Emin"],
+        if own_fb { &["Fb", "Fv", "Fcp", "E", "Emin", "Fbn"] } else { &["Fb", "Fv", "Fcp", "E", "Emin"] },
         &[],
         "Looks up the species, grade and size (or the product) in the NDS supplement tables or the maker's report.",
     )
@@ -345,7 +396,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "Adjustment factors",
         "material",
         &["CMb", "CMv", "CMc", "CMe", "Ct", "CF", "Cib", "Cie", "Cr", "Kcr"],
-        &["L", "b", "d"],
+        &with(&["b", "d"]),
         "Reads each factor for the service condition (wet or dry, temperature, incised, repetitive) and the size from the tables that apply.",
     )
     .uses("wet or dry, incised, repetitive")
@@ -377,151 +428,159 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     ));
 
     // Bending: beam stability, then Fb′ against fb.
-    if let Some(cb) = cb {
+    // Over a support the bottom edge is in compression, with its own
+    // unbraced length: the same formulas again on values ending in n.
+    for (_, bend, hogging) in &bends {
+        let hogging = *hogging;
+        let id = |x: &str| hog(x, hogging);
+        let edge = if !continuous { "" } else if hogging { ", bottom edge" } else { ", top edge" };
+        let (_, le_in, rb, fbe) = f.bent(hogging);
+        let braced = le_in <= 0.0;
+        let fb_id = if hogging && own_fb { "Fbn" } else { "Fb" };
         p.worked(
             "bending",
-            "Fbs",
+            &id("Fbs"),
             "Fb*",
-            "Fb with every factor but CL",
-            cb.fb_star,
+            &format!("Fb with every factor but CL{edge}"),
+            bend.fb_star,
             "psi",
         );
         p.compute(Compute::formula(
-            "fb_star",
-            "Fb* (all factors but CL)",
+            &id("fb_star"),
+            &format!("Fb* (all factors but CL){edge}"),
             "bending",
-            "Fbs",
-            &["Fb", "CD", "CMb", "Ct", "CF", "Cib", "Cr"],
-            "Fb*CD*CMb*Ct*CF*Cib*Cr",
+            &id("Fbs"),
+            &[fb_id, &id("CD"), "CMb", "Ct", "CF", "Cib", "Cr"],
+            &format!("{fb_id}*{}*CMb*Ct*CF*Cib*Cr", id("CD")),
         ));
-        p.worked("bending", "CL", "CL", "Beam stability factor", cb.cl, "");
+        p.worked("bending", &id("CL"), "CL", &format!("Beam stability factor{edge}"), bend.cl, "");
         if braced {
             // Braced along its length: CL = 1.0, a formula with no reads.
             p.compute(
-                Compute::formula("cl_braced", "Beam stability factor CL (braced)", "bending", "CL", &[], "1")
+                Compute::formula(&id("cl_braced"), &format!("Beam stability factor CL (braced){edge}"), "bending", &id("CL"), &[], "1")
                     .cite(nds("3.3.3")),
             );
         } else {
-            p.input(
-                "bending",
-                "lu",
-                "ℓu",
-                "Unbraced length of the compression edge",
-                i.unbraced_ft,
-                "ft",
-            );
-            p.worked("bending", "le", "ℓe", "Effective length", f.le_in, "in");
+            if hogging && i.bottom_unbraced_ft.is_none() {
+                // Nothing said to hold it: the longest length of beam.
+                p.worked("bending", "lun", "ℓu", "Unbraced length of the bottom edge", bottom.map_or(0.0, |h| h.lu_ft), "ft");
+                p.compute(Compute::formula("lun", "Unbraced length of the bottom edge", "bending", "lun", &lengths, &format!("max({})", lengths.join(", "))));
+            } else {
+                let (what, lu) = if hogging { ("bottom", i.bottom_unbraced_ft.unwrap_or(0.0)) } else { ("compression", i.unbraced_ft) };
+                p.input("bending", &id("lu"), "ℓu", &format!("Unbraced length of the {what} edge"), lu, "ft");
+            }
+            p.worked("bending", &id("le"), "ℓe", &format!("Effective length{edge}"), le_in, "in");
             p.compute(
                 Compute::formula(
-                    "le",
-                    "Effective length",
+                    &id("le"),
+                    &format!("Effective length{edge}"),
                     "bending",
-                    "le",
-                    &["lu", "d"],
-                    "if(lu*12/d < 7, 2.06*lu*12, if(lu*12/d <= 14.3, 1.63*lu*12 + 3*d, 1.84*lu*12))",
+                    &id("le"),
+                    &[&id("lu"), "d"],
+                    &"if(lu*12/d < 7, 2.06*lu*12, if(lu*12/d <= 14.3, 1.63*lu*12 + 3*d, 1.84*lu*12))".replace("lu", &id("lu")),
                 )
                 .cite(nds("Table 3.3.3")),
             );
-            p.worked("bending", "RB", "RB", "Slenderness ratio", f.rb, "");
+            p.worked("bending", &id("RB"), "RB", &format!("Slenderness ratio{edge}"), rb, "");
             p.compute(
                 Compute::formula(
-                    "rb",
-                    "Slenderness ratio RB",
+                    &id("rb"),
+                    &format!("Slenderness ratio RB{edge}"),
                     "bending",
-                    "RB",
-                    &["le", "d", "b"],
-                    "sqrt(le*d/b^2)",
+                    &id("RB"),
+                    &[&id("le"), "d", "b"],
+                    &format!("sqrt({}*d/b^2)", id("le")),
                 )
                 .implements(nds("Eq. 3.3-5")),
             );
             p.worked(
                 "bending",
+                &id("FbE"),
                 "FbE",
-                "FbE",
-                "Critical buckling value for bending",
-                f.fbe,
+                &format!("Critical buckling value for bending{edge}"),
+                fbe,
                 "psi",
             );
             p.compute(
                 Compute::formula(
-                    "fbe",
-                    "Critical buckling value FbE",
+                    &id("fbe"),
+                    &format!("Critical buckling value FbE{edge}"),
                     "bending",
-                    "FbE",
-                    &["Eminp", "RB"],
-                    "1.20*Eminp/RB^2",
+                    &id("FbE"),
+                    &["Eminp", &id("RB")],
+                    &format!("1.20*Eminp/{}^2", id("RB")),
                 )
                 .implements(nds("Eq. 3.3-6")),
             );
             p.compute(
                 Compute::formula(
-                    "cl",
-                    "Beam stability factor CL",
+                    &id("cl"),
+                    &format!("Beam stability factor CL{edge}"),
                     "bending",
-                    "CL",
-                    &["FbE", "Fbs"],
-                    "(1 + FbE/Fbs)/1.9 - sqrt(((1 + FbE/Fbs)/1.9)^2 - (FbE/Fbs)/0.95)",
+                    &id("CL"),
+                    &[&id("FbE"), &id("Fbs")],
+                    &"(1 + FbE/Fbs)/1.9 - sqrt(((1 + FbE/Fbs)/1.9)^2 - (FbE/Fbs)/0.95)".replace("FbE", &id("FbE")).replace("Fbs", &id("Fbs")),
                 )
                 .implements(nds("Eq. 3.3-6")),
             );
         }
         p.worked(
             "bending",
-            "Fbp",
+            &id("Fbp"),
             "Fb′",
-            "Adjusted bending value",
-            cb.fb_adj,
+            &format!("Adjusted bending value{edge}"),
+            bend.fb_adj,
             "psi",
         );
         if has_cv {
             p.compute(
                 Compute::formula(
-                    "fb_adj",
-                    "Adjusted bending value Fb′",
+                    &id("fb_adj"),
+                    &format!("Adjusted bending value Fb′{edge}"),
                     "bending",
-                    "Fbp",
-                    &["Fbs", "CL", "CV"],
-                    "Fbs*min(CL, CV)",
+                    &id("Fbp"),
+                    &[&id("Fbs"), &id("CL"), "CV"],
+                    &format!("{}*min({}, CV)", id("Fbs"), id("CL")),
                 )
                 .cite(nds("5.3.6")),
             );
         } else {
             p.compute(
                 Compute::formula(
-                    "fb_adj",
-                    "Adjusted bending value Fb′",
+                    &id("fb_adj"),
+                    &format!("Adjusted bending value Fb′{edge}"),
                     "bending",
-                    "Fbp",
-                    &["Fbs", "CL"],
-                    "Fbs*CL",
+                    &id("Fbp"),
+                    &[&id("Fbs"), &id("CL")],
+                    &format!("{}*{}", id("Fbs"), id("CL")),
                 )
                 .cite(nds("4.3.1")),
             );
         }
-        p.worked("bending", "fb", "fb", "Bending stress", cb.fb_actual, "psi");
+        p.worked("bending", &id("fb"), "fb", &format!("Bending stress{edge}"), bend.fb_actual, "psi");
         p.compute(Compute::formula(
-            "fb",
-            "Bending stress",
+            &id("fb"),
+            &format!("Bending stress{edge}"),
             "bending",
-            "fb",
-            &["M", "S"],
-            "M*12/S",
+            &id("fb"),
+            &[&id("M"), "S"],
+            &format!("{}*12/S", id("M")),
         ));
         p.result(
             "bending",
-            "bend_ratio",
+            &id("bend_ratio"),
             "fb/Fb′",
-            "Bending ratio",
-            cb.bending_ratio,
+            &format!("Bending ratio{edge}"),
+            bend.ratio,
             "",
         );
         p.compute(Compute::formula(
-            "bend_ratio",
-            "Bending check",
+            &id("bend_ratio"),
+            &format!("Bending check{edge}"),
             "bending",
-            "bend_ratio",
-            &["fb", "Fbp"],
-            "fb/Fbp",
+            &id("bend_ratio"),
+            &[&id("fb"), &id("Fbp")],
+            &format!("{}/{}", id("fb"), id("Fbp")),
         ));
     }
 
@@ -578,8 +637,8 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
 
     // Bearing at each end (NDS 3.10); the larger ratio governs.
     let mut ratios = Vec::new();
-    for (e, be) in r.bearings.iter().enumerate().take(2) {
-        let x = ["A", "B"][e];
+    for (e, be) in r.bearings.iter().enumerate() {
+        let x = &tags[e];
         let (rid, fid, lid, qid, lb) = (
             format!("Rx{x}"),
             format!("Fcpp{x}"),
@@ -612,7 +671,15 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
             .cite(nds("3.10")),
         );
         p.compute(
-            Compute::formula(&format!("lreq{x}"), &format!("Bearing length required at {x}"), "bearing", &lid, &[&rid, &fid, "b"], &format!("{rid}/({fid}*b)"))
+            Compute::formula(
+                &format!("lreq{x}"),
+                &format!("Bearing length required at {x}"),
+                "bearing",
+                &lid,
+                &[&rid, &fid, "b"],
+                // A support that only ever holds the beam down bears nothing.
+                &if continuous { format!("max({rid}, 0)/({fid}*b)") } else { format!("{rid}/({fid}*b)") },
+            )
                 .cite(nds("3.10")),
         );
         p.compute(Compute::formula(&format!("bear{x}"), &format!("Bearing check at {x}"), "bearing", &qid, &[&lid, &lb], &format!("{lid}/{lb}")));
@@ -621,17 +688,21 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     p.compute(
         Compute::sealed(
             "reactions",
-            "Largest reaction at each end",
+            if continuous { "Largest reaction at each support" } else { "Largest reaction at each end" },
             "bearing",
-            &["RxA", "RxB"],
-            &["L", "b", "d"],
-            "Each end's reaction under every ASD combination, by statics on the beam's loads; the largest at each end.",
+            &ids("Rx").iter().map(String::as_str).collect::<Vec<_>>(),
+            &with(&["b", "d"]),
+            if continuous {
+                "Each support's reaction under every ASD combination, with the live, roof live and snow load placed for it; the largest at each support."
+            } else {
+                "Each end's reaction under every ASD combination, by statics on the beam's loads; the largest at each end."
+            },
         )
         .uses("the entered loads")
         .uses("the adopted ASCE 7 edition"),
     );
     p.result("bearing", "bear_ratio", "ℓreq/ℓb", "Bearing ratio", r.bearing.ratio(), "")
-        .note(format!("end {} governs", r.bearing.end));
+        .note(format!("{} {} governs", if continuous { "support" } else { "end" }, r.bearing.end));
     let reads: Vec<&str> = ratios.iter().map(String::as_str).collect();
     p.compute(Compute::formula("bear_ratio", "Bearing check", "bearing", "bear_ratio", &reads, &format!("max({})", reads.join(", "))));
     // Deflection (NDS 3.5).
@@ -665,13 +736,27 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         d.total_in,
         "in",
     );
+    // The length each limit is taken over: the span, or the governing one.
+    let (len_l, len_t) = if continuous { ("LnL", "LnT") } else { ("L", "L") };
+    if continuous {
+        for (id, at, what) in [("LnL", d.live_at, "transient"), ("LnT", d.total_at, "total")] {
+            if let Some(s) = d.spans.get(at) {
+                p.worked("deflection", id, "L", &format!("Length for the {what} limit"), s.limit_ft, "ft").note(s.name.clone());
+            }
+        }
+    }
+    let shape_reads: Vec<&str> = std::iter::once("EI").chain(with(&["b", "d", "Kcr"])).collect();
     p.compute(Compute::sealed(
         "shape",
         "Deflected shape",
         "deflection",
-        &["dL", "dT"],
-        &["EI", "L", "b", "d", "Kcr"],
-        "Superposes each load case's deflected shape along the span (plus shear deflection for SCL with a published G), and takes the peak. The total uses the dead load factor of the chosen basis (1, 0.5 or Kcr).",
+        if continuous { &["dL", "dT", "LnL", "LnT"] } else { &["dL", "dT"] },
+        &shape_reads,
+        if continuous {
+            "Superposes each load case's deflected shape along the beam (plus shear deflection for SCL with a published G), with the live, roof live and snow load placed for the worst of each span and overhang. The span with the largest deflection for its own limit gives Δ and the length L of the limit; an overhang counts as twice its length (IBC Table 1604.3)."
+        } else {
+            "Superposes each load case's deflected shape along the span (plus shear deflection for SCL with a published G), and takes the peak. The total uses the dead load factor of the chosen basis (1, 0.5 or Kcr)."
+        },
     )
     .uses("the entered loads")
     .uses("the adopted ASCE 7 edition")
@@ -713,16 +798,16 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "Transient deflection limit",
         "deflection",
         "dLa",
-        &["L", "nL"],
-        "L*12/nL",
+        &[len_l, "nL"],
+        &format!("{len_l}*12/nL"),
     ));
     p.compute(Compute::formula(
         "total_limit",
         "Total deflection limit",
         "deflection",
         "dTa",
-        &["L", "nT"],
-        "L*12/nT",
+        &[len_t, "nT"],
+        &format!("{len_t}*12/nT"),
     ));
     p.result(
         "deflection",
@@ -774,13 +859,22 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                 .cite(nds("3.3.3.7")),
         );
     }
+    if let Some(h) = bottom.filter(|h| h.le_in > 0.0) {
+        p.result("bending", "stab_ration", "RB/50", "Slenderness of the bottom edge over the limit of 50", if h.rb > 50.0 { h.rb / 50.0 } else { 0.0 }, "");
+        p.compute(
+            Compute::formula("stab_ration", "Slenderness limit RB ≤ 50, bottom edge", "bending", "stab_ration", &["RBn"], "if(RBn > 50, RBn/50, 0)")
+                .cite(nds("3.3.3.7")),
+        );
+    }
     let reads: Vec<&str> = [
         "bend_ratio",
+        "bend_ration",
         "shear_ratio",
         "bear_ratio",
         "live_ratio",
         "total_ratio",
         "stab_ratio",
+        "stab_ration",
     ]
     .into_iter()
     .filter(|id| p.get(id).is_some())
@@ -834,8 +928,36 @@ fn factors_from(r: &Reads) -> Result<Factors, String> {
         e_min_adj: 0.0,
         fbe: r.maybe("FbE").unwrap_or(0.0),
         kcr: 0.0,
+        // Read only when the beam has more than one length; a simple span
+        // never looks at it.
+        hogging: Some(Hogging {
+            fb: r.maybe("Fbn").unwrap_or(r.get("Fb")?),
+            lu_ft: 0.0,
+            le_in: r.maybe("len").unwrap_or(0.0),
+            rb: 0.0,
+            fbe: r.maybe("FbEn").unwrap_or(0.0),
+        }),
         cites: Vec::new(),
     })
+}
+
+/// The beam's geometry from the page's numbers: the settled layout with the
+/// spans, overhangs and faces the node reads.
+fn geometry_from(settled: &Geometry, r: &Reads) -> Result<Geometry, String> {
+    let mut g = settled.clone();
+    let n = g.line.supports.len();
+    let mut x = g.line.supports.first().copied().unwrap_or(0.0);
+    g.line.start = x - r.maybe("OL").unwrap_or(0.0);
+    for k in 1..n {
+        x += r.get(&span_id(n, k - 1))?;
+        g.line.supports[k] = x;
+    }
+    g.line.end = x + r.maybe("OR").unwrap_or(0.0);
+    for (e, face) in g.face_in.iter_mut().enumerate() {
+        *face = r.maybe(&format!("a{}", letter(e))).unwrap_or(*face);
+    }
+    g.span_ft = g.line.supports.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
+    Ok(g)
 }
 
 /// The Rust inside the wood beam page's sealed nodes (ADR 0105). Each is
@@ -846,64 +968,75 @@ fn factors_from(r: &Reads) -> Result<Factors, String> {
 pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
     let mut k = Kernels::new();
     let i = std::sync::Arc::new(i.clone());
-    let settled = r.geometry.face_in;
+    let g = std::sync::Arc::new(r.geometry.clone());
     {
-        let i = i.clone();
+        let (i, g) = (i.clone(), g.clone());
         k.add("reactions_at", move |r| {
-            let ends = i.ends();
+            let rows = i.in_order();
+            let half_required = i.span_rule == SpanRule::HalfRequired && i.positions_to == PositionsTo::NearFace;
             let mut out = Vec::new();
-            for (e, lb) in [r.get("lbA")?, r.get("lbB")?].into_iter().enumerate() {
-                out.push(if ends[e].on == BearsOn::Hanger {
+            for (e, (_, sup)) in rows.iter().enumerate() {
+                let lb = r.get(&format!("lb{}", letter(e)))?;
+                out.push(if sup.on == BearsOn::Hanger {
                     0.0
+                } else if half_required && (e == 0 || e + 1 == rows.len()) {
+                    // Half the bearing *required*, which the method settles
+                    // by running the check again: the settled value, as the
+                    // method left it.
+                    g.face_in[e]
                 } else {
-                    match i.span_rule {
-                        SpanRule::CenterOfBearing => lb / 2.0,
-                        // Half the bearing *required*, which the method
-                        // settles by running the check again: the settled
-                        // value, as the method left it.
-                        SpanRule::HalfRequired => settled[e],
-                    }
+                    lb / 2.0
                 });
             }
             Ok(out)
         });
     }
     {
-        let i = i.clone();
+        let (i, g) = (i.clone(), g.clone());
         k.add("line_loads", move |r| {
             let (sec, _) = sized(&i, r.get("b")?, r.get("d")?)?;
-            let (_, uniform) = ses_wood::beam::case_loads(&i, &sec, r.get("L")?)?;
+            let (_, uniform) = ses_wood::beam::case_loads(&i, &sec, &geometry_from(&g, r)?.line)?;
             Ok(uniform.to_vec())
         });
     }
     {
-        let i = i.clone();
+        let (i, g) = (i.clone(), g.clone());
         k.add("combos", move |r| {
             let (sec, _) = sized(&i, r.get("b")?, r.get("d")?)?;
             let f = factors_from(r)?;
-            let (combos, gov) = combo_checks(&i, &sec, &f, [r.get("aA")?, r.get("aB")?], r.get("L")?)?;
-            let cb = &combos[gov];
+            let g = geometry_from(&g, r)?;
+            let (combos, _) = combo_checks(&i, &sec, &f, &g)?;
             let cv = combos
                 .iter()
                 .max_by(|a, b| a.shear_ratio.total_cmp(&b.shear_ratio))
                 .expect("not empty");
-            Ok(vec![cb.m, cb.cd, cv.v_design, cv.cd])
+            let mut out = Vec::new();
+            for way in 0..if g.is_continuous() { 2 } else { 1 } {
+                let c = worst_bend(&combos, way).ok_or("no moment")?;
+                out.extend([c.bends[way].m, c.cd]);
+            }
+            out.extend([cv.v_design, cv.cd]);
+            Ok(out)
         });
     }
     {
         let i = i.clone();
+        let own_fb = g.is_continuous() && i.member == MemberKind::Glulam;
         k.add("reference", move |_| {
             let (sec, p) = ses_wood::beam::section_of(&i)?;
-            let f = ses_wood::beam::factors(&i, &sec, p, 1.0)?;
-            Ok(vec![f.fb, f.fv, f.fc_perp, f.e, f.e_min])
+            let f = ses_wood::beam::factors(&i, &sec, p, 1.0, if own_fb { 1.0 } else { 0.0 })?;
+            let mut out = vec![f.fb, f.fv, f.fc_perp, f.e, f.e_min];
+            out.extend(f.hogging.filter(|_| own_fb).map(|h| h.fb));
+            Ok(out)
         });
     }
     {
         let i = i.clone();
         let has_cv = !matches!(i.member, MemberKind::Sawn | MemberKind::Timber);
+        let g = g.clone();
         k.add("factors", move |r| {
             let (sec, p) = sized(&i, r.get("b")?, r.get("d")?)?;
-            let f = ses_wood::beam::factors(&i, &sec, p, r.get("L")?)?;
+            let f = ses_wood::beam::factors(&i, &sec, p, factor_lengths(&geometry_from(&g, r)?.line).0, 0.0)?;
             let mut out = vec![f.cm_fb, f.cm_fv, f.cm_fc_perp, f.cm_e, f.ct, f.cf, f.ci_fb, f.ci_e, f.cr, f.kcr];
             if has_cv {
                 out.push(f.cv);
@@ -911,7 +1044,8 @@ pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
             Ok(out)
         });
     }
-    for (e, x) in ["A", "B"].into_iter().enumerate() {
+    for e in 0..g.names.len() {
+        let x = letter(e);
         let i = i.clone();
         k.add(&format!("fc_perp{x}"), move |r| {
             let ct = r.get("Ct")?;
@@ -921,19 +1055,22 @@ pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
         });
     }
     {
-        let i = i.clone();
+        let (i, g) = (i.clone(), g.clone());
         k.add("reactions", move |r| {
             let (sec, _) = sized(&i, r.get("b")?, r.get("d")?)?;
-            let [a, b] = end_reactions(&i, &sec, r.get("L")?)?;
-            Ok(vec![a.0, b.0])
+            Ok(end_reactions(&i, &sec, &geometry_from(&g, r)?)?.into_iter().map(|(r, _)| r).collect())
         });
     }
     {
-        let i = i.clone();
+        let (i, g) = (i.clone(), g.clone());
         k.add("shape", move |r| {
             let (sec, p) = sized(&i, r.get("b")?, r.get("d")?)?;
-            let (d, _, _) = deflection_of(&i, &sec, p, r.get("Kcr")?, r.get("EI")?, r.get("L")?)?;
-            Ok(vec![d.live_in, d.total_in])
+            let (d, _, _) = deflection_of(&i, &sec, p, r.get("Kcr")?, r.get("EI")?, &geometry_from(&g, r)?)?;
+            let mut out = vec![d.live_in, d.total_in];
+            if d.spans.len() > 1 {
+                out.extend([d.spans[d.live_at].limit_ft, d.spans[d.total_at].limit_ft]);
+            }
+            Ok(out)
         });
     }
     k

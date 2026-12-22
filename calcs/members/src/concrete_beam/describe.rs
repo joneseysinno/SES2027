@@ -43,6 +43,7 @@ pub fn schema() -> Schema {
     let bar_opts = bars();
     let lintel = When::is("/lintel", &[json!(true)]);
     Schema {
+        named_cells: Vec::new(),
         loads: vec![LoadList::new("/uniform_loads", "Loads", "plf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")])],
         groups: vec![
             Group::new("span", "Span")
@@ -54,7 +55,7 @@ pub fn schema() -> Schema {
             Group::new("bars", "Bars").view("bars").note(
                 "One layer of tension bars. Stirrup spacing 0 means no stirrups. One fy is used for the bars and the stirrups.",
             ),
-            Group::new("loads", "Loads").view("loads").note(
+            Group::new("loads", "Loads").view("loads").report("factored").note(
                 "Add a building surface or label a load and type D, L, S, and Lr, in plf. Factored by the governing strength row of the project's ASCE 7 edition (2.3.1), read from the code library. A lintel's own weight is added on the lintel group.",
             ),
             Group::new("lintel", "Lintel")
@@ -157,6 +158,11 @@ pub fn views(i: &ConcreteBeamInput) -> Vec<View> {
         },
         View {
             id: "loads".into(),
+            title: "Loads as entered (service)".into(),
+            sketch: loads_view(i).without(&["wu"]).tinted("dead", LoadKind::Dead).tinted("live", LoadKind::Live).tinted("snow", LoadKind::Snow).tinted("roof", LoadKind::RoofLive),
+        },
+        View {
+            id: "factored".into(),
             title: "Service loads and the factored load".into(),
             sketch: loads_view(i).tinted("dead", LoadKind::Dead).tinted("live", LoadKind::Live).tinted("snow", LoadKind::Snow).tinted("roof", LoadKind::RoofLive),
         },

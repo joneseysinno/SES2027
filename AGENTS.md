@@ -204,7 +204,10 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  every sheet, forces to scale with their values on them, N/V/M diagrams, every
  balanced body must close ([ADR 0087](docs/decisions/0087-free-bodies-as-data.md)).
  **Numbers go on the drawing**, a load's tag on its input row, and no table
- under a picture (aj, 2026-12-22). `ses-figure` lays every picture out; when
+ under a picture (aj, 2026-12-22). **A pod's picture shows only what that pod
+ is responsible for** (`Group::view`): the load pod shows supports and loads,
+ not reactions or sizes. The whole free body goes in the report
+ (`Group::report`). `ses-figure` lays every picture out; when
  `ses-report/tests/pictures.rs` fails, fix the picture, never raise its limit
  ([ADR 0124](docs/decisions/0124-pictures-laid-out-for-their-size.md)).
 

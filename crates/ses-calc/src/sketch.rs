@@ -327,6 +327,17 @@ impl Sketch {
         self
     }
 
+    /// The same picture without some items: `"p"` is the item with that id,
+    /// `"load*"` every id that starts so. A pod shows its own part of a
+    /// picture this way, drawn by the same code as the whole.
+    pub fn without(mut self, ids: &[&str]) -> Self {
+        let gone = |id: &str| ids.iter().any(|g| g.strip_suffix('*').map_or(id == *g, |start| id.starts_with(start)));
+        self.items.retain(|i| !i.id().is_some_and(gone));
+        self.loads.retain(|id, _| !gone(id));
+        self.tips.retain(|id, _| !gone(id));
+        self
+    }
+
     /// Say that this is a real thing drawn in `unit`, so it prints to scale.
     pub fn in_units(mut self, unit: Unit) -> Self {
         self.unit = unit;
@@ -341,6 +352,15 @@ impl Sketch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pod_can_leave_part_of_a_picture_out() {
+        let note = |id: &str| Item::Note { id: id.into(), at: [0.0, 0.0], text: id.into(), size: 1.0, anchor: Anchor::Middle };
+        let s = Sketch { items: vec![note("p"), note("pu"), note("load-0"), note("load-1")], ..Default::default() }.tinted("load", LoadKind::Snow);
+        let left = s.without(&["p", "load*"]);
+        assert_eq!(left.items.iter().filter_map(Item::id).collect::<Vec<_>>(), ["pu"]);
+        assert!(left.loads.is_empty());
+    }
 
     #[test]
     fn a_saved_picture_with_the_old_table_still_opens() {

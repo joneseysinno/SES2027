@@ -66,7 +66,8 @@ pub fn schema() -> Schema {
             .view("geometry")
             .note("Geometry only: height, length, thickness and openings. Openings are measured from the left end and from the base; openings that overlap are refused. Their reinforcement is under Construction."),
         Group::new("loading", "Loading")
-            .view("fbd")
+            .view("loads")
+            .report("fbd")
             .note("Add a load from the building, link a diaphragm wall line, or label one and type wind, seismic and earth. Each type is its own case. A diaphragm line is strength level. Cs comes from the design criteria. Point loads are gravity on the top of the wall (service D, L, Lr, S): they go into every case and get bearing and effective-length checks."),
         Group::new("construction", "Construction")
             .view("section")
@@ -415,6 +416,7 @@ pub fn schema() -> Schema {
         opening_columns(&bar_opts),
     ];
     Schema {
+        named_cells: Vec::new(),
         loads: vec![LoadList::new("/loads", "Loads", "kips", &[("wind", "W"), ("seismic", "E"), ("earth", "H")])],
         groups,
         inputs,
@@ -468,6 +470,11 @@ pub fn views(i: &SpecialWallInput) -> Vec<View> {
             id: "geometry".into(),
             title: "Wall".into(),
             sketch: geometry(i),
+        },
+        View {
+            id: "loads".into(),
+            title: "Loads on the wall".into(),
+            sketch: fbd(i).without(&["reactions"]),
         },
         View {
             id: "fbd".into(),

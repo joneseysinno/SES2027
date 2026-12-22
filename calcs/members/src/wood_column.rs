@@ -12,6 +12,7 @@ mod describe;
 pub mod page;
 pub mod work;
 
+pub(crate) use describe::axial_bars;
 pub use describe::{GOVERNING, capacity, elevation, schema, section, views};
 use serde_json::{Value, json};
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome, Pass, Port, PortKind};

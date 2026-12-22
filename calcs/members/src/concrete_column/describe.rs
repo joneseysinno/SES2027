@@ -29,22 +29,23 @@ fn shape_is(s: &str) -> When {
 
 pub fn schema() -> Schema {
     Schema {
+        named_cells: Vec::new(),
         loads: vec![
             LoadList::new("/areas", "Tributary areas", "psf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")]),
             LoadList::new("/axial", "Point loads", "lb", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")]),
             LoadList::new("/moments", "End moments", "ft·lb", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")]),
         ],
         groups: vec![
-            Group::new("length", "Length and frame").view("elevation").note(
+            Group::new("length", "Length and frame").view("length").note(
                 "ℓu is the clear height between floors or beams. Braced (nonsway) frames use k = 1.0 conservatively. From drafting, the height follows the column.",
             ),
             Group::new("section", "Section and reinforcement").view("section").note(
                 "For a rectangle, h is the side the entered moments bend (strong axis) and b the other. Bars are counted per face, corners included. f′c and fy link to the project; the office minimum is 2,500 psi.",
             ),
-            Group::new("loads", "Axial loads").view("interaction").note(
-                "Loads from the beam, floor or column above come along the force flow when it is linked in drafting. Add tributary areas (psf × width × length) or point loads in lb. Each dot on the diagram is one combination.",
+            Group::new("loads", "Axial loads").view("loads").report("interaction").note(
+                "Loads from the beam, floor or column above come along the force flow when it is linked in drafting. Add tributary areas (psf × width × length) or point loads in lb. The interaction diagram is with the results.",
             ),
-            Group::new("moments", "End moments").view("elevation").note(
+            Group::new("moments", "End moments").view("moments").report("elevation").note(
                 "Unfactored end moments by case, ft·lb: x = 0 is the bottom, any other x the top. Single curvature (moments bending the column one way) is the severe case.",
             ),
             Group::new("optimizer", "Optimizer").view("section").note(
@@ -93,6 +94,9 @@ pub fn views(i: &ConcreteColumnInput) -> Vec<View> {
     let r = check_column(i);
     vec![
         View { id: "section".into(), title: "Section, bars and ties".into(), sketch: section_view(i, r.as_ref().ok()) },
+        View { id: "length".into(), title: "Height and buckled shape".into(), sketch: elevation(i, r.as_ref().ok()).without(&["p", "mtop", "mbot"]) },
+        View { id: "moments".into(), title: "End moments and curvature".into(), sketch: elevation(i, r.as_ref().ok()).without(&["p", "height", "klur"]) },
+        View { id: "loads".into(), title: "Axial load by case".into(), sketch: crate::wood_column::axial_bars(r.as_ref().ok().map(|r| &r.axial)) },
         View { id: "elevation".into(), title: "Column, end moments and buckled shape".into(), sketch: elevation(i, r.as_ref().ok()) },
         View { id: "interaction".into(), title: "P–M interaction (strong axis) and every combination".into(), sketch: interaction_view(r.as_ref().ok()) },
     ]
