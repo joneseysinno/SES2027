@@ -423,6 +423,24 @@ pub fn use_page_save(
         move || run_spec(id)
     });
 
+    // The project's design criteria values are names on every sheet.
+    let project = seed.map(|r| r.project.to_string());
+    let values = ses_ui::use_get_when::<Vec<suite_analysis::dto::CriteriaValueDto>>(move || {
+        project.clone().map(client::project_criteria_values)
+    });
+    {
+        let mut globals = exprs.globals;
+        use_effect(move || {
+            let list: Vec<(String, String, f64, String)> = match &*values.read() {
+                Some(Ok(Some(v))) => v.iter().map(|v| (v.key.clone(), v.label.clone(), v.value, v.unit.clone())).collect(),
+                _ => Vec::new(),
+            };
+            if *globals.peek() != list {
+                globals.set(list);
+            }
+        });
+    }
+
     // An expression typed (or fixed) may not move any number: hand the
     // expressions over on their own.
     use_effect(use_reactive!(|doc| {

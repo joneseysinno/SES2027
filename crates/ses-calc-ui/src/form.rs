@@ -177,8 +177,9 @@ pub fn CalcForm(
         use_effect(use_reactive!(|value| {
             let Some(mut store) = store else { return };
             let exprs = (store.exprs)();
+            let globals = store.global_names(&ses_calc::exprs::names(&schema, &value));
             let mut worked = value.clone();
-            match ses_calc::exprs::apply(&schema, &mut worked, &exprs) {
+            match ses_calc::exprs::apply_with(&schema, &mut worked, &exprs, &globals) {
                 Ok(changed) => {
                     if !store.problems.peek().is_empty() {
                         store.problems.set(Vec::new());
@@ -197,7 +198,7 @@ pub fn CalcForm(
             }
         }));
     }
-    let names = if store.is_some() { name_values(&schema, &value) } else { Vec::new() };
+    let names = if store.is_some() { name_values(&schema, &value, store.as_ref()) } else { Vec::new() };
 
     let lit_path = hovered().or(focused());
     let lit_spec = lit_path.as_deref().and_then(|p| schema.input(p)).cloned();
@@ -431,9 +432,12 @@ fn InputRow(
     let path = spec.path.clone();
     let p_enter = path.clone();
     let p_focus = path.clone();
+    // Where the page keeps expressions every number shows the name it goes
+    // by (aj, 2026-12-22); elsewhere a symbol joins the label.
+    let named = store.is_some() && matches!(spec.kind, Kind::Number { .. });
     let label = match &spec.symbol {
-        Some(s) => format!("{}, {s}", spec.label),
-        None => spec.label.clone(),
+        Some(s) if !named => format!("{}, {s}", spec.label),
+        _ => spec.label.clone(),
     };
     let widget = match &spec.kind {
         Kind::Number {
@@ -468,7 +472,7 @@ fn InputRow(
             let keep = store.filter(|_| !metric && locked.is_none());
             let expr = keep.and_then(|s| s.exprs.read().get(&path).cloned());
             let invalid = keep.and_then(|s| s.problem(&path));
-            let me = expr_name(&spec);
+            let me = expr_name(&spec, &names);
             let own: Vec<ses_ui::NameValue> = names.iter().filter(|n| n.name != me).cloned().collect();
             let p_expr = path.clone();
             let on_expr = keep.map(|s| EventHandler::new(move |e: Option<String>| s.set(&p_expr, e)));
@@ -481,6 +485,7 @@ fn InputRow(
                     on_expr,
                     names: own,
                     invalid,
+                    name: keep.map(|_| me.clone()),
                     optional: *optional,
                     locked: locked.clone(),
                     placeholder: if *optional { "default".to_string() } else { String::new() },
@@ -593,6 +598,7 @@ fn InputRow(
                                         spec: c.clone(),
                                         value: row.pointer(&c.path).cloned().unwrap_or(Value::Null),
                                         path: format!("{path}/{ix}{}", c.path),
+                                        names: names.clone(),
                                         on_edit: move |e| on_edit.call(e),
                                     }
                                 }
@@ -610,6 +616,9 @@ fn InputRow(
                                             let mut r = rows.clone();
                                             if ix < r.len() {
                                                 r.remove(ix);
+                                            }
+                                            if let Some(s) = store {
+                                                s.remove_row(&p, ix);
                                             }
                                             on_edit.call((p.clone(), Value::Array(r)));
                                         }
@@ -677,8 +686,12 @@ fn TableCell(
     spec: InputSpec,
     value: Value,
     path: String,
+    /// The sheet's names a cell's expression may use.
+    #[props(default)]
+    names: Vec<ses_ui::NameValue>,
     on_edit: EventHandler<(String, Value)>,
 ) -> Element {
+    let store = try_use_context::<ExprStore>();
     match &spec.kind {
         Kind::Choice { options } => {
             let opts = options.clone();
@@ -709,12 +722,21 @@ fn TableCell(
         }
         Kind::Number { optional, unit, .. } => {
             let optional = *optional;
+            // A cell keeps its expression too, and may use the sheet's names.
+            let expr = store.and_then(|s| s.exprs.read().get(&path).cloned());
+            let invalid = store.and_then(|s| s.problem(&path));
+            let p_expr = path.clone();
+            let on_expr = store.map(|s| EventHandler::new(move |e: Option<String>| s.set(&p_expr, e)));
             rsx! {
                 EngineerInput {
                     compact: true,
                     value: value.as_f64(),
                     unit: unit.clone(),
                     optional,
+                    expr,
+                    on_expr,
+                    names: names.clone(),
+                    invalid,
                     placeholder: if optional { "—".to_string() } else { String::new() },
                     on_value: move |v: Option<f64>| {
                         let v = match v {
@@ -748,11 +770,15 @@ fn TableCell(
 }
 
 /// The name this input goes by in expressions (so it does not offer
-/// itself).
-fn expr_name(spec: &InputSpec) -> String {
-    match &spec.symbol {
-        Some(s) if ses_formula::is_name(s) => s.clone(),
-        _ => spec.path.rsplit('/').next().unwrap_or_default().to_string(),
+/// itself): the sheet's name for its path.
+fn expr_name(spec: &InputSpec, names: &[ses_ui::NameValue]) -> String {
+    let own = ses_calc::exprs::name_of(&spec.path, spec.symbol.as_deref()).unwrap_or_default();
+    // `names` lost the path; a renamed duplicate goes by its whole path.
+    let full = spec.path.trim_start_matches('/').replace('/', "_");
+    if names.iter().filter(|n| n.name == own).count() <= 1 && !names.iter().any(|n| n.name == full) {
+        own
+    } else {
+        full
     }
 }
 

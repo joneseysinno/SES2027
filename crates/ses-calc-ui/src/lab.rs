@@ -49,6 +49,19 @@ pub fn sample_schema() -> Schema {
                 .symbol("w")
                 .help("Try (D + Lr)*trib: pressure times width is plf."),
             InputSpec::new(
+                "/points",
+                "Point loads",
+                "loads",
+                Kind::Table {
+                    columns: vec![
+                        n("/x_ft", "x", "", Dim::Length, "ft"),
+                        n("/p_lb", "P", "", Dim::Force, "lb"),
+                    ],
+                    blank: json!({ "x_ft": 0.0, "p_lb": 0.0 }),
+                },
+            )
+            .help("Table cells keep expressions too. Try L/2 for x and pg*trib*2 ft for P (pg is a criteria value)."),
+            InputSpec::new(
                 "/species",
                 "Species",
                 "member",
@@ -72,6 +85,7 @@ pub fn sample_input() -> Value {
         "dead_psf": 15.0,
         "live_psf": 40.0,
         "w_plf": 385.0,
+        "points": [{ "x_ft": 6.0, "p_lb": 500.0 }],
         "species": "df",
         "plies": 2.0,
         "note": "",
@@ -85,6 +99,16 @@ fn num(v: &Value, path: &str) -> f64 {
 #[component]
 pub fn ComponentLab() -> Element {
     let store = use_expr_store();
+    // Stand-ins for the project's design criteria values: names on every
+    // sheet.
+    use_hook(move || {
+        let mut g = store.globals;
+        g.set(vec![
+            ("snow/pg".into(), "Ground snow load".into(), 43.0, "psf".into()),
+            ("material/fc".into(), "Concrete f'c".into(), 2500.0, "psi".into()),
+            ("seismic/sds".into(), "SDS".into(), 0.95, "g".into()),
+        ]);
+    });
     let schema = use_hook(sample_schema);
     let mut input = use_signal(sample_input);
 
@@ -111,6 +135,7 @@ pub fn ComponentLab() -> Element {
     let stored: Vec<(String, String)> = schema
         .inputs
         .iter()
+        .filter(|s| !matches!(s.kind, Kind::Table { .. }))
         .map(|s| {
             let v = now.pointer(&s.path).cloned().unwrap_or(Value::Null);
             let shown = match (&v, exprs.get(&s.path)) {
@@ -121,6 +146,10 @@ pub fn ComponentLab() -> Element {
             };
             (s.label.clone(), shown)
         })
+        .chain(exprs.iter().filter(|(p, _)| p.starts_with("/points/")).map(|(p, e)| {
+            let v = now.pointer(p).and_then(Value::as_f64).map(format_number).unwrap_or_default();
+            (format!("Point load cell {p}"), format!("{v}   = {e}"))
+        }))
         .collect();
 
     // The desktop's admin layout gives the stage; the two pages sit in it.
@@ -131,7 +160,7 @@ pub fn ComponentLab() -> Element {
                 notices: rsx! {
                     Banner {
                         tone: Tone::Info,
-                        message: "Type an expression and leave the box: it is kept (ƒ). Click back in to see it. Tab completes a name. Esc puts the stored value back.",
+                        message: "Type an expression and press Enter or leave the box: it is kept (ƒ). Click back in to see it. Every number's name is beside its label; Tab completes a name. Criteria values pg, fc and sds are names on every sheet. Esc puts the stored value back.",
                     }
                 },
                 CalcForm {
@@ -308,5 +337,9 @@ mod tests {
         assert!((num(&input, "/w_plf") - 385.0).abs() < 1e-9);
         let bad: ses_calc::exprs::Exprs = [("/live_psf".to_string(), "Lspan".to_string())].into_iter().collect();
         assert!(ses_calc::exprs::apply(&s, &mut input, &bad).is_err());
+        let cell: ses_calc::exprs::Exprs = [("/points/0/x_ft".to_string(), "L/2".to_string())].into_iter().collect();
+        let mut input = sample_input();
+        ses_calc::exprs::apply(&s, &mut input, &cell).unwrap();
+        assert!((num(&input, "/points/0/x_ft") - 6.0).abs() < 1e-9);
     }
 }

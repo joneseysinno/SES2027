@@ -497,17 +497,29 @@ table.mapping select { max-width: 320px; }
   border: 1px solid var(--line); border-radius: 6px; background: var(--card);
   padding: 8px 10px; margin-bottom: 8px;
 }
+/* Label right-aligned in the left half, box in the right half: they meet
+   in the middle of the row, so stacked inputs line up (aj, 2026-12-22). */
 .eng-head {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 28px;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center;
+  column-gap: 10px; min-height: 28px;
 }
+.eng-head.bare { display: flex; }
 .eng-label {
-  font-size: 12px; font-weight: 600; color: var(--muted); flex: 1 1 120px; min-width: 0;
+  font-size: 12px; font-weight: 600; color: var(--muted); min-width: 0; text-align: right;
+  display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap;
+}
+.eng-tail { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.eng-mark { width: 16px; display: inline-flex; justify-content: center; flex: 0 0 16px; }
+.eng-head:not(.bare) .eng-unit { min-width: 3em; }
+.eng-name {
+  font: 600 11px/1.4 ui-monospace, Consolas, monospace; color: var(--info-text);
+  background: var(--info-bg); border-radius: 4px; padding: 0 5px; cursor: help;
 }
 .eng-slot {
   position: relative; display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto;
 }
 .eng-box {
-  width: auto; min-width: 3ch; max-width: 28ch; field-sizing: content;
+  width: auto; min-width: 9ch; max-width: 28ch; field-sizing: content;
   padding: 5px 8px; font-variant-numeric: tabular-nums;
 }
 .eng-value {
@@ -561,9 +573,11 @@ table.mapping select { max-width: 320px; }
 .eng-table .on { background: var(--info-bg); color: var(--info-text); font-weight: 700; }
 .eng-table-note { margin-top: 4px !important; color: var(--muted) !important; font-size: 11.5px; }
 .eng-verify { font-style: normal; color: var(--warn, #a60); text-transform: none; }
-.eng-slot.text { flex: 1 1 60%; }
+.eng-slot.text { flex: 1 1 60%; min-width: 0; }
+.eng-cell .eng-box { min-width: 7ch; }
 .eng-slot.text .eng-box { width: 100%; max-width: none; field-sizing: fixed; }
 .eng.multiline .eng-head { align-items: flex-start; }
+.eng.multiline .eng-label { padding-top: 6px; }
 .eng.multiline .eng-slot.text { flex-basis: 100%; }
 .eng-box.text { font-variant-numeric: normal; }
 textarea.eng-box { min-height: 90px; width: 100%; max-width: none; }

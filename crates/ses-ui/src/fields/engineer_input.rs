@@ -382,6 +382,10 @@ pub fn EngineerInput(
     /// The sheet cannot work the stored expression, and says why.
     #[props(default)]
     invalid: Option<String>,
+    /// The name this number goes by in expressions on the sheet (`L`,
+    /// `opening`), shown beside the label.
+    #[props(default)]
+    name: Option<String>,
     /// Number mode: a non-engineering number (count, money, page): no
     /// units, no math, no solver bubble. Use [`super::NumberEntry`].
     #[props(default)]
@@ -586,6 +590,17 @@ pub fn EngineerInput(
                 if let Some(h) = on_enter {
                     h.call(());
                 }
+                // A number is done on Enter: leave the box, which commits
+                // it (the change event runs first) (aj, 2026-12-22).
+                if !text_mode {
+                    let js = format!(
+                        "const b = document.getElementById({}); if (b) b.blur();",
+                        serde_json::to_string(&id).unwrap_or_default()
+                    );
+                    spawn(async move {
+                        let _ = document::eval(&js).await;
+                    });
+                }
             }
             if e.key() == Key::Escape {
                 if let Some(h) = on_escape {
@@ -681,7 +696,8 @@ pub fn EngineerInput(
         .chars()
         .count()
         .max(placeholder.chars().count())
-        .clamp(3, 40) as i64
+        // Never a one-character box (aj, 2026-12-22).
+        .clamp(if plain || text_mode { 3 } else { 8 }, 40) as i64
         + 1;
     let mut box_class = String::from("eng-box");
     if text_mode {
@@ -838,7 +854,17 @@ pub fn EngineerInput(
             if is_locked {
                 em { class: "eng-link", title: "{title}", "linked" }
             }
-            if is_invalid {
+            // One fixed spot for the mark, so units and buttons line up
+            // down a stack of inputs whether or not a box has one.
+            if expr_mode && !compact {
+                span { class: "eng-mark",
+                    if is_invalid {
+                        em { class: "eng-invalid", title: "The sheet will not run until this is fixed", "!" }
+                    } else if let Some(e) = stored_expr.clone() {
+                        em { class: "eng-fx", title: "Worked from {e}", "ƒ" }
+                    }
+                }
+            } else if is_invalid {
                 em { class: "eng-invalid", title: "The sheet will not run until this is fixed", "!" }
             } else if let Some(e) = stored_expr.clone() {
                 em { class: "eng-fx", title: "Worked from {e}", "ƒ" }
@@ -896,22 +922,31 @@ pub fn EngineerInput(
         && tables.is_empty();
     rsx! {
         div { class: if multiline { "eng multiline" } else { "eng" },
-            div { class: "eng-head",
+            // Label and box meet in the middle of the row, so stacked
+            // inputs line up and each label sits beside its box.
+            div { class: if label.is_empty() { "eng-head bare" } else { "eng-head" },
                 if !label.is_empty() {
-                    span { class: "eng-label", "{label}" }
-                }
-                {slot}
-                if has_info || !text_mode {
-                    button {
-                        class: if open() { "eng-info on" } else { "eng-info" },
-                        r#type: "button",
-                        title: "About this input",
-                        onclick: move |_| open.toggle(),
-                        "i"
+                    span { class: "eng-label",
+                        "{label}"
+                        if let Some(n) = name.clone() {
+                            code { class: "eng-name", title: "Use {n} in other inputs' expressions", "{n}" }
+                        }
                     }
                 }
-                if has_graph {
-                    UsageButton { on: graph(), onclick: move |_| graph.toggle() }
+                div { class: "eng-tail",
+                    {slot}
+                    if has_info || !text_mode {
+                        button {
+                            class: if open() { "eng-info on" } else { "eng-info" },
+                            r#type: "button",
+                            title: "About this input",
+                            onclick: move |_| open.toggle(),
+                            "i"
+                        }
+                    }
+                    if has_graph {
+                        UsageButton { on: graph(), onclick: move |_| graph.toggle() }
+                    }
                 }
             }
             if let Some(b) = shown_bad.as_ref().filter(|_| !focused) {
