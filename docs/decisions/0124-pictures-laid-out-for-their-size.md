@@ -49,6 +49,14 @@ Decision:
   cut-off labels must be zero. Labels with a line through them have a limit
   that only goes down.
 
+Addendum 2026-12-22 (aj): "the pictures in each pod just need to show what
+that pod is responsible for." The wood beam's load pod shows the beam, its
+supports and its loads; the full picture (with reactions and dimensions) is
+the free body the report prints. `Group::view` is the pod's picture and
+`Group::report` the one printed in its place. `Sketch::without` leaves items
+out, so the part and the whole are drawn by the same code. The retaining
+wall, both columns, the concrete beam and the special wall follow the rule.
+
 Consequences:
 
 * Supersedes the key table and tags of ADR 0087; the rest of it stands.

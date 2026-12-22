@@ -33,7 +33,7 @@ fn every_golden_input_draws_its_pictures() {
             let views = m.views(input);
             if let Some(schema) = m.schema() {
                 for grp in schema.groups.iter().filter(|x| x.applies(input)) {
-                    if let Some(id) = &grp.view {
+                    for id in grp.view.iter().chain(&grp.report) {
                         if !views.iter().any(|v| &v.id == id) {
                             bad.push(format!("{}: pod {} names picture {id}, not drawn", f.display(), grp.id));
                         }

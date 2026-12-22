@@ -106,7 +106,7 @@ fn cover() -> Kind {
 pub fn schema() -> Schema {
     let groups = vec![
         Group::new("system", "Wall").view("supports"),
-        Group::new("geometry", "Geometry (your design)").view("section").note(
+        Group::new("geometry", "Geometry (your design)").view("geometry").note(
             "Click a dimension on the sketch to edit it. These are your sizes: the sheet checks them as entered and the designer never changes them. The optimized design beside them shows the designer's sizes; Use optimized sizes copies them here.",
         ),
         Group::new("soil", "Soil").view("pressure"),
@@ -115,7 +115,8 @@ pub fn schema() -> Schema {
             .note("IBC 1803.5.12 requires it for Seismic Design Category D, E and F."),
         Group::new("stability", "Stability (cantilever)").view("stability").when(cantilever()),
         Group::new("loads", "Loads")
-            .view("section")
+            .view("loads")
+            .report("section")
             .note("Add a building surface, link a diaphragm line, or label a load and type D, L, Lr, and S. Top of wall is plf; backfill is psf. Roof live and snow are never added together. Wind and seismic on a gravity line are shown and are not in the stability combinations."),
         Group::new("concrete", "Concrete and reinforcement").view("bars"),
         Group::new("design", "Designer limits"),
@@ -850,7 +851,9 @@ pub fn sketch(i: &Inputs) -> Sketch {
 /// forces of a cantilever, and the stem bars.
 pub fn views(i: &Inputs) -> Vec<View> {
     let mut v = vec![
-        View { id: "section".into(), title: "Section (click a dimension to edit it)".into(), sketch: sketch(i).in_units(Unit::Feet).tinted("wind", Load::Wind) },
+        View { id: "geometry".into(), title: "Section (click a dimension to edit it)".into(), sketch: sketch(i).in_units(Unit::Feet).without(&["loads", "surcharge*", "wind"]) },
+        View { id: "loads".into(), title: "Loads on the wall and the backfill".into(), sketch: sketch(i).in_units(Unit::Feet).tinted("wind", Load::Wind).without(&["H", "t", "hb", "B", "heel", "tf", "hs", "beta"]) },
+        View { id: "section".into(), title: "Section and loads".into(), sketch: sketch(i).in_units(Unit::Feet).tinted("wind", Load::Wind) },
         View { id: "supports".into(), title: "How the stem is held".into(), sketch: supports(i) },
         View { id: "pressure".into(), title: "Static earth pressure on the retained height".into(), sketch: pressure(i).tinted("triangle", Load::Earth) },
         View { id: "seismic".into(), title: "Seismic earth pressure added to the static".into(), sketch: seismic(i).tinted("triangle", Load::Earth).tinted("increment", Load::Seismic).tinted("kh", Load::Seismic) },

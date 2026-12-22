@@ -110,6 +110,11 @@ pub struct Group {
     /// Id of a picture (`Method::views`) drawn at the top of this group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
+    /// Id of the picture the printed report shows here instead. A pod's
+    /// picture shows only what that pod is responsible for; the report has
+    /// room for the whole free body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
     /// Id of the group this one is nested in. A screen draws it as a pod
     /// inside the parent's pod, so a long sheet gets sub-headings it can
     /// collapse and jump to. One level only.
@@ -125,6 +130,7 @@ impl Group {
             note: None,
             when: None,
             view: None,
+            report: None,
             parent: None,
         }
     }
@@ -136,6 +142,12 @@ impl Group {
 
     pub fn view(mut self, id: &str) -> Self {
         self.view = Some(id.into());
+        self
+    }
+
+    /// Print this picture in the report in place of the pod's own.
+    pub fn report(mut self, id: &str) -> Self {
+        self.report = Some(id.into());
         self
     }
 
