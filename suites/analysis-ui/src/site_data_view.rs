@@ -182,7 +182,7 @@ pub fn SiteDataPanel(
                     for v in sheet.views.iter() {
                         figure { key: "{v.id}",
                             figcaption { "{v.title}" }
-                            SketchView { sketch: v.sketch.clone(), on_pick: move |_: String| {} }
+                            SketchView { sketch: v.sketch.clone() }
                         }
                     }
                 }

@@ -217,14 +217,14 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
                 }
                 Pod { collapsible: true, stack: true, title: "Interaction diagram",
                     Wide {
-                        SketchView { sketch: interaction_view(Some(&result)), on_pick: move |_: String| {} }
+                        SketchView { sketch: interaction_view(Some(&result)) }
                         p { class: "muted",
                             "The outer curve is the nominal strength (Pn, Mn); the inner is the design strength φPn, φMn, flat on top at φPn,max. Each dot is one combination after slenderness: inside the curve passes. Above the balanced point the column fails by crushing, below it by the bars yielding, which is why φ rises from 0.65 to 0.90 down the curve."
                         }
                     }
                 }
                 Pod { collapsible: true, stack: true, title: "Section",
-                    Wide { SketchView { sketch: section_view(&i, Some(&result)), on_pick: move |_: String| {} } }
+                    Wide { SketchView { sketch: section_view(&i, Some(&result)) } }
                 }
                 Pod { collapsible: true, stack: true, title: "Load combinations (ACI 5.3.1) and slenderness",
                     Wide { ComboTable { result: result.clone() } }

@@ -214,15 +214,25 @@ pub fn CalcForm(
     let pick = move |path: String| {
         more.set(true);
         focused.set(Some(path.clone()));
-        let id = row_id(&path);
+        // The cell, else its row, else the whole list: the first that is there.
+        let mut ids = vec![row_id(&path)];
+        let mut rest = path.as_str();
+        while let Some(cut) = rest.rfind('/').filter(|c| *c > 0) {
+            rest = &rest[..cut];
+            ids.push(row_id(rest));
+        }
+        let ids = serde_json::to_string(&ids).unwrap_or_default();
         // Focus the first control in the row and bring it into view.
         let script = format!(
-            "const r = document.getElementById('{id}'); if (r) {{ r.scrollIntoView({{block: 'center', behavior: 'smooth'}}); const c = r.querySelector('input, select'); if (c) c.focus(); }}"
+            "const r = {ids}.map((i) => document.getElementById(i)).find((e) => e); if (r) {{ r.scrollIntoView({{block: 'center', behavior: 'smooth'}}); const c = r.querySelector('input, select'); if (c) c.focus(); }}"
         );
         spawn(async move {
             let _ = document::eval(&script).await;
         });
     };
+
+    // Pointing at an item lights its field, as pointing at a field lights its item.
+    let point = move |path: Option<String>| hovered.set(path);
 
     let sketch_el = sketch.clone().map(|s| {
         rsx! {
@@ -230,6 +240,7 @@ pub fn CalcForm(
                 sketch: s,
                 highlight: lit_path.clone(),
                 on_pick: pick,
+                on_point: point,
             }
         }
     });
@@ -293,7 +304,7 @@ pub fn CalcForm(
                 if let Some(v) = picture {
                     Wide {
                         figure { class: "cf-view",
-                            SketchView { sketch: v.sketch, highlight: lit_path.clone(), on_pick: pick }
+                            SketchView { sketch: v.sketch, highlight: lit_path.clone(), on_pick: pick, on_point: point }
                             figcaption { "{v.title}" }
                         }
                     }
@@ -311,7 +322,7 @@ pub fn CalcForm(
                         metric: metric_units(),
                         locked: locked.iter().find(|(p, _)| *p == spec.path).map(|(_, why)| why.clone()),
                         uses: uses.iter().find(|(p, _)| *p == spec.path).map(|(_, url)| url.clone()),
-                        lit: lit_path.as_deref() == Some(spec.path.as_str()),
+                        lit: lit_path.as_deref().is_some_and(|p| ses_figure::same_input(p, &spec.path)),
                         names: names.clone(),
                         usage: input_use(&schema, &spec, &steps, &governing, &views),
                         on_hover: move |p: Option<String>| hovered.set(p),
@@ -337,7 +348,7 @@ pub fn CalcForm(
                                 metric: metric_units(),
                                 locked: locked.iter().find(|(p, _)| *p == spec.path).map(|(_, why)| why.clone()),
                                 uses: uses.iter().find(|(p, _)| *p == spec.path).map(|(_, url)| url.clone()),
-                                lit: lit_path.as_deref() == Some(spec.path.as_str()),
+                                lit: lit_path.as_deref().is_some_and(|p| ses_figure::same_input(p, &spec.path)),
                                 names: names.clone(),
                                 usage: input_use(&schema, &spec, &steps, &governing, &views),
                                 on_hover: move |p: Option<String>| hovered.set(p),

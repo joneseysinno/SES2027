@@ -1051,7 +1051,7 @@ fn section_view(b: &Block, bs: &BlockSnow, gamma: f64) -> Option<View> {
     Some(View {
         id: format!("snow-{}", b.id),
         title: format!("{}: {title} snow, section across the ridge", b.name),
-        sketch: Sketch { items, warnings: vec![] },
+        sketch: Sketch { items, warnings: vec![], ..Default::default() },
     })
 }
 
@@ -1090,7 +1090,7 @@ fn drift_view(s: &Step, u: &Block, l: &Block, ss: &StepSnow, gamma: f64) -> Opti
     Some(View {
         id: format!("drift-{}", s.id),
         title: format!("Drift at {} over {}", u.name, l.name),
-        sketch: Sketch { items, warnings: vec!["Snow drawn at its depth; lower roof shown flat at its edge height.".into()] },
+        sketch: Sketch { items, warnings: vec!["Snow drawn at its depth; lower roof shown flat at its edge height.".into()], ..Default::default() },
     })
 }
 

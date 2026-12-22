@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
-use ses_calc::sketch::{Fill, Item, Sketch, Stroke, View};
+use ses_calc::sketch::{Fill, Item, LoadKind as LoadColor, Sketch, Stroke, Unit, View};
 use ses_calc::units::Dim;
 
 use crate::shearwall::{ExtentMode, LoadKind, LoadSource, SpecialWallInput, WebMode};
@@ -577,7 +577,7 @@ fn section(i: &SpecialWallInput) -> Sketch {
     });
     Sketch {
         items,
-        warnings: Vec::new(),
+        warnings: Vec::new(), ..Default::default()
     }
 }
 
@@ -602,7 +602,7 @@ fn wall_items(i: &SpecialWallInput, lw: f64, hw: f64) -> Vec<Item> {
         items.push(Item::Region {
             id: format!("opening-{n}"),
             points: rect(x0, y0, x1.max(x0 + 0.05), y1.max(y0 + 0.05)),
-            fill: Fill::Diagram,
+            fill: Fill::Opening,
         });
         let name = o.name.trim();
         items.push(Item::Label {
@@ -649,6 +649,8 @@ fn geometry(i: &SpecialWallInput) -> Sketch {
     Sketch {
         items,
         warnings: Vec::new(),
+        unit: Unit::Feet,
+        ..Default::default()
     }
 }
 
@@ -659,6 +661,7 @@ fn fbd(i: &SpecialWallInput) -> Sketch {
     let mut items = wall_items(i, lw, hw);
     let reach = lw.max(1.0) * 0.18;
     let mut at_height: Vec<f64> = Vec::new();
+    let mut kinds = std::collections::BTreeMap::new();
     let forces: Vec<(String, LoadKind, f64, f64)> = match i.load_source {
         LoadSource::Point => {
             let mut out = Vec::new();
@@ -697,6 +700,14 @@ fn fbd(i: &SpecialWallInput) -> Sketch {
         } else {
             (0.0, reach)
         };
+        kinds.insert(
+            format!("load-{n}"),
+            match kind {
+                LoadKind::Wind => LoadColor::Wind,
+                LoadKind::Seismic => LoadColor::Seismic,
+                LoadKind::Earth => LoadColor::Earth,
+            },
+        );
         items.push(Item::Arrow {
             id: format!("load-{n}"),
             at: [x, y],
@@ -722,11 +733,14 @@ fn fbd(i: &SpecialWallInput) -> Sketch {
         let rects = crate::shearwall::forces::rects_of(i);
         if let Ok(net) = ses_concrete::wall::net_wall(lw * 12.0, hw * 12.0, &rects) {
             let w = net.area * i.tw_in / 1728.0 * i.unit_weight_pcf.max(0.0) / 1000.0;
+            kinds.insert("cs-w".into(), LoadColor::Seismic);
             items.push(Item::Arrow {
                 id: "cs-w".into(),
-                at: [lw / 2.0, net.y_cg / 12.0],
-                dir: [0.0, -hw * 0.2],
-                text: format!("Cs·W = {:.3} × {:.1} = {:.2} kip", i.cs, w, i.cs * w),
+                at: [0.0, net.y_cg / 12.0],
+                // Lateral, like the other seismic forces: the wall's own
+                // weight times Cs, at its centroid.
+                dir: [reach, 0.0],
+                text: format!("E Cs·W = {:.3} × {:.1} = {:.2} kip", i.cs, w, i.cs * w),
                 input: Some("/cs".into()),
             });
         }
@@ -740,38 +754,19 @@ fn fbd(i: &SpecialWallInput) -> Sketch {
             input: Some("/pu_kips".into()),
         });
     }
-    // Point loads: a short tag on the arrow, the amounts in a key below.
-    let mut rows = Vec::new();
     for (n, p) in i.point_loads.iter().enumerate() {
-        let tag = format!("G{}", n + 1);
+        let name = if p.name.trim().is_empty() { format!("G{}", n + 1) } else { p.name.trim().to_string() };
+        let parts: Vec<String> = [("D", p.dead_kips), ("L", p.live_kips), ("Lr", p.roof_live_kips), ("S", p.snow_kips)]
+            .iter()
+            .filter(|(_, v)| v.abs() > 1e-9)
+            .map(|(k, v)| format!("{k} {v:.1}"))
+            .collect();
         items.push(Item::Arrow {
             id: format!("point-{n}"),
             at: [p.x_ft.clamp(0.0, lw), hw],
             dir: [0.0, -hw * 0.15],
-            text: tag.clone(),
+            text: if parts.is_empty() { name } else { format!("{name}: {} kip", parts.join(" + ")) },
             input: Some("/point_loads".into()),
-        });
-        rows.push(vec![
-            tag,
-            if p.name.trim().is_empty() {
-                format!("Point load {}", n + 1)
-            } else {
-                p.name.trim().to_string()
-            },
-            format!("{:.2}", p.x_ft),
-            format!("{:.2}", p.dead_kips),
-            format!("{:.2}", p.live_kips),
-            format!("{:.2}", p.roof_live_kips),
-            format!("{:.2}", p.snow_kips),
-        ]);
-    }
-    if !rows.is_empty() {
-        items.push(Item::Key {
-            id: "point-key".into(),
-            head: ["", "Point load", "x ft", "D k", "L k", "Lr k", "S k"]
-                .map(String::from)
-                .to_vec(),
-            rows,
         });
     }
     items.push(Item::Label {
@@ -783,6 +778,9 @@ fn fbd(i: &SpecialWallInput) -> Sketch {
     Sketch {
         items,
         warnings: Vec::new(),
+        loads: kinds,
+        unit: Unit::Feet,
+        ..Default::default()
     }
 }
 
@@ -823,7 +821,7 @@ fn boundary_elevation(i: &SpecialWallInput) -> Sketch {
     });
     Sketch {
         items,
-        warnings: Vec::new(),
+        warnings: Vec::new(), ..Default::default()
     }
 }
 
@@ -941,7 +939,7 @@ fn jamb(i: &SpecialWallInput) -> Sketch {
         Item::Region {
             id: "jamb-opening".into(),
             points: rect(1.5, 0.0, 2.4, tw),
-            fill: Fill::Diagram,
+            fill: Fill::Opening,
         },
         Item::Line {
             a: [0.2, cover],
@@ -990,7 +988,7 @@ fn jamb(i: &SpecialWallInput) -> Sketch {
         items,
         warnings: vec![
             "Clear lengths are on the schedule. Add hooks and laps when detailing.".into(),
-        ],
+        ], ..Default::default()
     }
 }
 
@@ -1011,7 +1009,7 @@ fn schedule_sketch(i: &SpecialWallInput) -> Sketch {
     }
     Sketch {
         items,
-        warnings: vec!["Mark, bar, count or spacing, clear length, where it goes.".into()],
+        warnings: vec!["Mark, bar, count or spacing, clear length, where it goes.".into()], ..Default::default()
     }
 }
 
@@ -1028,6 +1026,17 @@ fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<[f64; 2]> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_walls_own_seismic_force_is_lateral() {
+        let i = SpecialWallInput { include_self_weight: true, cs: 0.15, ..SpecialWallInput::starter() };
+        let sk = fbd(&i);
+        let own = sk.items.iter().find(|x| x.id() == Some("cs-w")).expect("drawn");
+        let Item::Arrow { at, dir, .. } = own else { panic!("{own:?}") };
+        assert!(dir[0] > 0.0 && dir[1] == 0.0, "pushes sideways, like the other seismic forces: {dir:?}");
+        assert!(at[1] > 0.0 && at[1] < i.hw_ft, "at the centroid: {at:?}");
+        assert_eq!(sk.loads.get("cs-w"), Some(&LoadColor::Seismic));
+    }
+
     use super::*;
     use crate::shearwall::{SpecialShearwall, SpecialWallInput};
     use ses_calc::Method;

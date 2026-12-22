@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
-use ses_calc::sketch::{Fill, Item, Sketch, Stroke, View};
+use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Stroke, Unit, View};
 use ses_calc::units::Dim;
 use ses_concrete::ConcreteBeamInput;
 
@@ -141,12 +141,12 @@ pub fn views(i: &ConcreteBeamInput) -> Vec<View> {
         View {
             id: "elevation".into(),
             title: "Elevation".into(),
-            sketch: elevation(i),
+            sketch: elevation(i).in_units(Unit::Feet),
         },
         View {
             id: "section".into(),
             title: "Section".into(),
-            sketch: section(i),
+            sketch: section(i).in_units(Unit::Feet),
         },
         View {
             id: "bars".into(),
@@ -156,7 +156,7 @@ pub fn views(i: &ConcreteBeamInput) -> Vec<View> {
         View {
             id: "loads".into(),
             title: "Service loads and the factored load".into(),
-            sketch: loads_view(i),
+            sketch: loads_view(i).tinted("dead", LoadKind::Dead).tinted("live", LoadKind::Live),
         },
         View {
             id: "lintel".into(),
@@ -226,7 +226,7 @@ fn bars_view(i: &ConcreteBeamInput) -> Sketch {
             input: Some("/stirrup_spacing_in".into()),
         });
     }
-    Sketch { items, warnings: Vec::new() }
+    Sketch { items, warnings: Vec::new(), ..Default::default() }
 }
 
 /// The two service loads as blocks on the span, and what they factor to.
@@ -261,7 +261,7 @@ fn loads_view(i: &ConcreteBeamInput) -> Sketch {
         size: 0.035 * span,
         anchor: ses_calc::sketch::Anchor::Middle,
     });
-    Sketch { items, warnings: Vec::new() }
+    Sketch { items, warnings: Vec::new(), ..Default::default() }
 }
 
 /// The opening, the lintel over it, the masonry above and the 45° triangle
@@ -320,7 +320,7 @@ fn lintel_view(i: &ConcreteBeamInput) -> Sketch {
     if i.wall_psf > 0.0 {
         warnings.push(format!("Wall weight {} psf.", fmt(i.wall_psf)));
     }
-    Sketch { items, warnings }
+    Sketch { items, warnings, ..Default::default() }
 }
 
 fn fmt(x: f64) -> String {
@@ -381,7 +381,7 @@ fn elevation(i: &ConcreteBeamInput) -> Sketch {
     }
     Sketch {
         items,
-        warnings: Vec::new(),
+        warnings: Vec::new(), ..Default::default()
     }
 }
 
@@ -420,7 +420,7 @@ fn section(i: &ConcreteBeamInput) -> Sketch {
                 input: Some("/bar".into()),
             },
         ],
-        warnings: Vec::new(),
+        warnings: Vec::new(), ..Default::default()
     }
 }
 

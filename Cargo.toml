@@ -15,6 +15,7 @@ members = [
     "crates/ses-graph",
     "crates/ses-check",
     "crates/ses-calc",
+    "crates/ses-figure",
     "crates/ses-codes",
     "crates/ses-formula",
     "crates/ses-book",
@@ -113,6 +114,7 @@ ses-wgpu = { path = "crates/ses-wgpu" }
 ses-graph = { path = "crates/ses-graph" }
 ses-check = { path = "crates/ses-check" }
 ses-calc = { path = "crates/ses-calc" }
+ses-figure = { path = "crates/ses-figure" }
 ses-codes = { path = "crates/ses-codes" }
 ses-formula = { path = "crates/ses-formula" }
 ses-book = { path = "crates/ses-book" }

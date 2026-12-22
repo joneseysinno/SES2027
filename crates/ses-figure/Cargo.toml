@@ -1,0 +1,11 @@
+[package]
+name = "ses-figure"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Lays a calculator's picture data out for one size: scale, page-sized text, label placement, style"
+
+[dependencies]
+ses-calc = { workspace = true }

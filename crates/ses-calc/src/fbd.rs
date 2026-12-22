@@ -26,9 +26,11 @@
 //! Nothing here knows a domain: a header, a post, a retaining wall, a
 //! diaphragm and a footing are all nodes, members and actions.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use crate::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
+use crate::sketch::{Anchor, Fill, Item, LoadKind, Probe, Series, Sketch, Stroke, View};
 
 /// A point of the body, in model units (ft), y up.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -472,7 +474,7 @@ impl FreeBody {
             .collect()
     }
 
-    /// The picture, with its key table, scale and equilibrium lines.
+    /// The picture, with its values, scale and equilibrium lines.
     pub fn view(&self) -> View {
         View { id: self.id.clone(), title: self.title.clone(), sketch: self.sketch() }
     }
@@ -503,7 +505,8 @@ impl FreeBody {
                 items.push(Item::Line { a, b, stroke: Stroke::Rebar });
             }
         }
-        let tags = self.tags();
+        let mut loads = BTreeMap::new();
+        let mut tips = BTreeMap::new();
         let fmax = self
             .actions
             .iter()
@@ -523,10 +526,10 @@ impl FreeBody {
         let longest = 0.30 * size;
         let shortest = 0.06 * size;
         let tallest = 0.14 * size;
-        let mut key_rows = Vec::new();
         let u = &self.units;
         for (k, a) in self.actions.iter().enumerate() {
-            let tag = &tags[k];
+            // The value goes on the drawing, with what it is.
+            let said = |value: &str| if a.what.trim().is_empty() { value.to_string() } else { format!("{} = {value}", a.what.trim()) };
             let value = match (&a.on, a.load) {
                 (On::Node { node }, Load::Force { f }) => {
                     let Some(p) = self.at(node) else { continue };
@@ -554,15 +557,10 @@ impl FreeBody {
                     };
                     let tail0 = [tip[0] - d[0], tip[1] - d[1]];
                     let mid0 = [tip[0] - 0.5 * d[0], tip[1] - 0.5 * d[1]];
-                    let mut far = tail0;
                     if hi[0] - lo[0] > 1e-9 && hi[1] - lo[1] > 1e-9 && inside(tail0) && inside(mid0) {
                         tip = [p[0] + f[0] / mag * gap + d[0] + across[0] * shift, p[1] + f[1] / mag * gap + d[1] + across[1] * shift];
-                        far = [tip[0] + 0.15 * d[0], tip[1] + 0.15 * d[1]];
                     }
-                    items.push(Item::Arrow { id: format!("act-{k}"), at: tip, dir: d, text: String::new(), input: None });
-                    let tail = far;
-                    let side = if d[0].abs() > d[1].abs() { [0.0, 0.9 * ts] } else { [0.6 * ts, 0.0] };
-                    items.push(Item::Note { id: format!("tag-{k}"), at: [tail[0] + side[0], tail[1] + side[1]], text: tag.clone(), size: ts, anchor: Anchor::Start });
+                    items.push(Item::Arrow { id: format!("act-{k}"), at: tip, dir: d, text: said(&format!("{} {}", num(mag), u.force)), input: None });
                     force_text(f, u)
                 }
                 (On::Node { node }, Load::Moment { m }) => {
@@ -578,8 +576,8 @@ impl FreeBody {
                     }
                     let end = if ccw { a1 } else { a0 };
                     let tan = if ccw { [-end.sin(), end.cos()] } else { [end.sin(), -end.cos()] };
-                    items.push(Item::Arrow { id: format!("act-{k}"), at: pt(end), dir: [tan[0] * 0.3 * r, tan[1] * 0.3 * r], text: String::new(), input: None });
-                    items.push(Item::Note { id: format!("tag-{k}"), at: [p[0] - 1.1 * r, p[1] + 1.1 * r], text: tag.clone(), size: ts, anchor: Anchor::End });
+                    let text = said(&format!("{} {}", num(m.abs()), u.moment()));
+                    items.push(Item::Arrow { id: format!("act-{k}"), at: pt(end), dir: [tan[0] * 0.3 * r, tan[1] * 0.3 * r], text, input: None });
                     format!("{} {} ({})", num(m.abs()), u.moment(), if ccw { "counter-clockwise" } else { "clockwise" })
                 }
                 (On::Member { member, from, to }, Load::Line { w0, w1, dir }) => {
@@ -606,16 +604,13 @@ impl FreeBody {
                             items.push(Item::Arrow { id: format!("act-{k}-{j}"), at: tip, dir: [dir[0] * h, dir[1] * h], text: String::new(), input: None });
                         }
                     }
+                    let amount = if (w0 - w1).abs() < 1e-9 { format!("{} {}", num(w0), u.line()) } else { format!("{} to {} {}", num(w0), num(w1), u.line()) };
                     // Just outside the block's own edge at mid-stretch, so a
                     // block stacked on this one keeps its tag apart.
                     let mid = at((from + to) / 2.0, (h0 + h1) / 2.0 + 0.6 * ts);
-                    items.push(Item::Note { id: format!("tag-{k}"), at: mid, text: tag.clone(), size: ts, anchor: Anchor::Middle });
+                    items.push(Item::Note { id: format!("tag-{k}"), at: mid, text: said(&amount), size: ts, anchor: Anchor::Middle });
                     let span = format!("{} to {} {}", num(*from), num(*to), u.length);
-                    if (w0 - w1).abs() < 1e-9 {
-                        format!("{} {} over {span}", num(w0), u.line())
-                    } else {
-                        format!("{} to {} {} over {span}", num(w0), num(w1), u.line())
-                    }
+                    format!("{amount} over {span}")
                 }
                 _ => continue,
             };
@@ -624,16 +619,18 @@ impl FreeBody {
                 Role::Reaction => "reaction",
                 Role::Cut => "cut",
             };
-            key_rows.push(vec![tag.clone(), a.what.clone(), role.into(), value]);
+            let ids: Vec<String> = items.iter().filter_map(|i| i.id()).filter(|id| *id == format!("act-{k}") || *id == format!("tag-{k}") || id.starts_with(&format!("act-{k}-"))).map(str::to_string).collect();
+            for id in ids {
+                tips.insert(id.clone(), format!("{} ({role}): {value}", a.what));
+                match a.role {
+                    Role::Applied => loads.insert(id, LoadKind::Combined),
+                    Role::Reaction | Role::Cut => loads.insert(id, LoadKind::Reaction),
+                };
+            }
         }
         if self.balanced {
             let (s, _) = self.residual();
-            key_rows.push(vec![
-                "Σ".into(),
-                "Equilibrium (moments about the first node)".into(),
-                String::new(),
-                format!("ΣFx = {}, ΣFy = {} {}; ΣM = {} {}", num(s[0]), num(s[1]), u.force, num(s[2]), u.moment()),
-            ]);
+            warnings.push(format!("Equilibrium: ΣFx = {}, ΣFy = {} {}; ΣM about the first node = {} {}.", num(s[0]), num(s[1]), u.force, num(s[2]), u.moment()));
         }
         if fmax > 0.0 {
             warnings.push(format!("Arrows to scale: the longest is {} {}.", num(fmax), u.force));
@@ -642,7 +639,7 @@ impl FreeBody {
             warnings.push(format!("Line loads on their own scale: the tallest is {} {}.", num(wmax), u.line()));
         }
         // Internal forces beside the member.
-        let mut diagram_rows: Vec<Vec<String>> = Vec::new();
+        let mut probe = None;
         if let Some((member, which)) = &self.diagrams
             && let Some((pa, pb)) = self.ends(member)
         {
@@ -677,27 +674,36 @@ impl FreeBody {
                     let (imax, xmax) = st.iter().enumerate().map(|(j, x)| (j, get(x))).max_by(|a, b| a.1.abs().total_cmp(&b.1.abs())).unwrap_or((0, 0.0));
                     let at = st[imax].s;
                     let b = base(at);
-                    // A tick at the peak; its value goes in the key.
-                    items.push(Item::Line { a: b, b: [b[0] - side[0] * xmax * k, b[1] - side[1] * xmax * k], stroke: Stroke::Hidden });
-                    let what = match d {
-                        Diagram::Axial => "Axial force along the member (tension +)",
-                        Diagram::Shear => "Shear along the member",
-                        Diagram::Moment => "Moment along the member (sagging +)",
-                    };
-                    diagram_rows.push(vec![name.to_string(), what.into(), "largest".into(), format!("{} {unit} at {} {} from the first end", num(xmax), num(at), u.length)]);
+                    let top = [b[0] - side[0] * xmax * k, b[1] - side[1] * xmax * k];
+                    items.push(Item::Line { a: b, b: top, stroke: Stroke::Hidden });
+                    let text = format!("{name} max = {} {unit}", num(xmax));
+                    items.push(Item::Note { id: format!("diagram-{name}-max"), at: top, text, size: ts, anchor: Anchor::Middle });
+                    tips.insert(format!("diagram-{name}-max"), format!("{} {unit} at {} {} from the first end", num(xmax), num(at), u.length));
                 }
                 let start = [b0[0] - ua[0] * 0.5 * ts, b0[1] - ua[1] * 0.5 * ts];
                 items.push(Item::Note { id: format!("diagram-{name}-t"), at: start, text: name.into(), size: ts, anchor: Anchor::End });
                 off += 2.0 * band + 0.06 * size;
             }
+            // Read the same numbers off anywhere along a level or upright member.
+            if ua[0] > 0.999 || ua[1] > 0.999 {
+                let up = ua[1] > 0.999;
+                let series = which
+                    .iter()
+                    .map(|d| {
+                        let (name, unit, values) = match d {
+                            Diagram::Axial => ("N", u.force.clone(), st.iter().map(|x| x.n).collect()),
+                            Diagram::Shear => ("V", u.force.clone(), st.iter().map(|x| x.v).collect()),
+                            Diagram::Moment => ("M", u.moment(), st.iter().map(|x| x.m).collect()),
+                        };
+                        Series { name: name.into(), unit, values }
+                    })
+                    .collect();
+                probe = Some(Probe { up, at: st.iter().map(|x| x.s + if up { pa[1] } else { pa[0] }).collect(), name: "x".into(), unit: u.length.clone(), series });
+            }
             warnings.push("Diagrams: axial tension +, shear and moment as seen with the member's first end on the left (sagging +).".into());
         }
-        key_rows.extend(diagram_rows);
-        if !key_rows.is_empty() {
-            items.push(Item::Key { id: format!("{}-key", self.id), head: vec!["".into(), "Action".into(), "".into(), "Value".into()], rows: key_rows });
-        }
         warnings.extend(self.notes.iter().cloned());
-        Sketch { items, warnings }
+        Sketch { items, warnings, loads, tips, probe, ..Default::default() }
     }
 
     /// How far the blocks of earlier line loads on the same member and side,
@@ -715,8 +721,18 @@ impl FreeBody {
             .sum()
     }
 
+    /// The depth of the deepest member at a node: one that ends there, or one
+    /// the node sits along (a load partway down a beam).
     fn depth_at(&self, node: &str) -> f64 {
-        self.members.iter().filter(|m| m.a == node || m.b == node).map(|m| m.depth).fold(0.0, f64::max)
+        let Some(p) = self.at(node) else { return 0.0 };
+        let along = |m: &Member| {
+            let Some((a, b)) = self.ends(&m.id) else { return false };
+            let (d, v) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+            let l = d[0].hypot(d[1]);
+            let s = (v[0] * d[0] + v[1] * d[1]) / l;
+            l > 0.0 && (v[0] * d[1] - v[1] * d[0]).abs() / l < 1e-6 * l && s >= 0.0 && s <= l
+        };
+        self.members.iter().filter(|m| m.a == node || m.b == node || along(m)).map(|m| m.depth).fold(0.0, f64::max)
     }
 
     fn extent(&self) -> ([f64; 2], [f64; 2]) {
@@ -882,13 +898,18 @@ mod tests {
         assert!((v0 - 500.0).abs() < 2.0, "{v0}");
         let sk = b.sketch();
         assert!(sk.bounds().is_some());
-        assert!(sk.items.iter().any(|i| matches!(i, Item::Key { .. })));
+        // Values are on the drawing, and can be read off along it.
+        assert!(sk.items.iter().any(|i| matches!(i, Item::Note { text, .. } if text == "w = 100 plf")), "{:?}", sk.items);
+        let (x, read) = sk.probe.unwrap().read(5.0).unwrap();
+        assert!((x - 5.0).abs() < 1e-9 && (read[1].1 - 1250.0).abs() < 1.0, "{read:?}");
     }
 
     #[test]
     fn point_loads_jump_the_shear_and_peak_the_moment() {
-        let b = simple_span("t", "t", 12.0, 0.0, &[(4.0, 1200.0, "P".into())], &[], false);
+        let b = simple_span("t", "t", 12.0, 1.0, &[(4.0, 1200.0, "P".into())], &[], false);
         assert!(b.closes(1e-9));
+        // The load's arrow stops on the beam's top face, not at its middle.
+        assert!(b.sketch().items.iter().any(|i| matches!(i, Item::Arrow { at, dir, .. } if *at == [4.0, 0.5] && dir[1] < 0.0)));
         let st = b.stations("m", 12);
         let mmax = st.iter().map(|s| s.m).fold(f64::MIN, f64::max);
         // P a b / L = 1200 × 4 × 8 / 12

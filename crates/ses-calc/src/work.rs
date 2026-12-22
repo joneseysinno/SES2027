@@ -307,6 +307,15 @@ impl StepFigure {
     }
 }
 
+/// A table that is part of a step's working.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepTable {
+    pub steps: Vec<String>,
+    pub title: String,
+    pub head: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+}
+
 /// What the three result levels print beyond the outcome itself
 /// (aj, 2026-12-15; ADR 0078, AGENTS.md rule 18):
 ///
@@ -320,6 +329,11 @@ pub struct Work {
     pub steps: Vec<WorkStep>,
     #[serde(default)]
     pub figures: Vec<StepFigure>,
+    /// Numbers a step works out many at a time (each bar's strain, stress
+    /// and force), printed with the step's equations. Never a second copy of
+    /// what a picture shows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<StepTable>,
     /// The few numbers an engineer copies onto the drawings (bar callouts,
     /// the governing force), for the one-page summary.
     #[serde(default)]

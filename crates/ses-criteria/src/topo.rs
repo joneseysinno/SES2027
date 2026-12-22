@@ -673,7 +673,7 @@ pub fn profile_view(d: &DirectionKzt) -> Option<View> {
             d.kzt,
             exag
         ),
-        sketch: Sketch { items, warnings: vec![d.note.clone()] },
+        sketch: Sketch { items, warnings: vec![d.note.clone()], ..Default::default() },
     })
 }
 

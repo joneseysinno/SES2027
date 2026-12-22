@@ -997,7 +997,7 @@ fn force_view(c: &DesignCriteria, levels: &[Level], v: Option<f64>) -> View {
     View {
         id: "seismic-forces".into(),
         title: "Seismic forces, south elevation".into(),
-        sketch: Sketch { items, warnings: vec!["Forces act in either direction; shown one way.".into()] },
+        sketch: Sketch { items, warnings: vec!["Forces act in either direction; shown one way.".into()], ..Default::default() },
     }
 }
 
@@ -1023,7 +1023,7 @@ fn story_view(levels: &[Level], v: Option<f64>) -> View {
     View {
         id: "seismic-forces".into(),
         title: "Seismic forces by level".into(),
-        sketch: Sketch { items, warnings: vec!["Forces act in either direction; shown one way.".into()] },
+        sketch: Sketch { items, warnings: vec!["Forces act in either direction; shown one way.".into()], ..Default::default() },
     }
 }
 

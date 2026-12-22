@@ -11,6 +11,7 @@ crates/ses-calc        the contract (Method, MethodVersion, Port, Outcome, Gover
                        fingerprint, golden runner)
 crates/ses-calcs       registry() of every method + golden cases (goldens/<id>/<case>.json)
 crates/ses-calc-store  calc nodes on the graph, /api/calc, PortSource
+crates/ses-figure      Sketch -> Drawing: scale, page-sized text, label spots, style, SVG for print
 crates/ses-calc-ui     CalcForm + SketchView: input screens generated from a description
 suites/<name>          feeds ports it owns (analysis: criteria), forwards its endpoints
 suites/<name>-ui       groups methods and picks the screen (analysis-ui: groups.rs)
@@ -353,8 +354,8 @@ belong to, key results for the summary); call `SheetDoc::work_from(&Method,
   `simple_span` and `standing` for the common shapes; `tag` names an
   action on the drawing) and add it with `Work::add_body(step, body)`. Add
   `with_diagrams(member, &[Axial, Shear, Moment])` for N/V/M along a member.
-  The renderer draws forces to scale with tags, puts every number in the
-  key table, and prints ΣF and ΣM; `levels.rs` fails a balanced body that
+  The renderer draws forces to scale with their values on them and prints
+  ΣF and ΣM; `levels.rs` fails a balanced body that
   does not close. Test that the body gives the sheet's governing number.
   Look at the pictures with `cargo run -p ses-report --example detailed --
   <method> out.html '<json patch>'`.
@@ -402,11 +403,18 @@ belong to, key results for the summary); call `SheetDoc::work_from(&Method,
   clauses and the pictures that draw it. `CalcForm` passes it to
   `EngineerInput` (`usage`), whose graph button shows it.
 * **Pictures**: give every group a `view` and draw it in `Method::views`.
-  Text and arrow sizes come from `Sketch::frame()`. Size a `Note` at about
-  0.035 of the picture, so it prints at the same size as a label. A
-  dimension's `offset` is to the *left* of a→b: going up, a positive offset
-  is on the left. `SES_PICTURES=out.html cargo test -p ses-report --test
-  pictures` writes every golden's pictures to one page.
+  Say what is there and put the **number in the item's own text**; there is
+  no table under a picture (ADR 0124). `ses-figure` picks the scale, the text
+  size and a clear spot for each label, so place a label at the thing it
+  names and do not work out gaps. A dimension's `offset` is to the *left* of
+  a→b: going up, a positive offset is on the left. Then say what the layout
+  cannot know: `.in_units(Unit::Feet)` for a real thing (it prints to a
+  standard scale), `.tinted("load", LoadKind::Snow)` for the items a load
+  colors (keep its letter in the text), `tips` for what an item says when
+  pointed at, `probe` for values to read along a member (`with_diagrams`
+  fills it in). `SES_PICTURES=out.html cargo test -p ses-report --test
+  pictures` writes every golden's pictures to one page, and `SES_FAULTS=1`
+  with `-- --nocapture` lists the labels a line runs through.
 
 Writing one: describe every input the method reads, give each a
 clause where a code governs it, name the checks it drives with the exact

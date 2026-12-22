@@ -9,6 +9,7 @@ description = "One look for every printed analysis document: report, audit textb
 
 [dependencies]
 ses-calc = { workspace = true }
+ses-figure = { workspace = true }
 ses-book = { workspace = true }
 serde_json = { workspace = true }
 
