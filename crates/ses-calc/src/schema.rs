@@ -218,6 +218,12 @@ pub struct InputSpec {
     /// (it shows other columns of one array). It offers no add or remove.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fixed_rows: bool,
+    /// A table's number column that is one type of a nested amount, such as
+    /// the dead load of a point load. The columns with the same heading here
+    /// are drawn as one cell holding a small table: a line for each type
+    /// that is not 0. How a row is stored does not change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nested: Option<String>,
 }
 
 impl InputSpec {
@@ -235,7 +241,14 @@ impl InputSpec {
             sketch: None,
             drives: Vec::new(),
             fixed_rows: false,
+            nested: None,
         }
+    }
+
+    /// Draw this column as a type in the cell headed `heading`.
+    pub fn nested(mut self, heading: &str) -> Self {
+        self.nested = Some(heading.into());
+        self
     }
 
     pub fn fixed_rows(mut self) -> Self {

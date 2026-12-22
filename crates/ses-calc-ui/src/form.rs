@@ -11,6 +11,8 @@
 use crate::SketchView;
 use crate::exprs::{ExprStore, name_values, use_exprs};
 
+use std::collections::BTreeMap;
+
 use dioxus::prelude::*;
 use serde_json::Value;
 use ses_calc::Governing;
@@ -21,7 +23,7 @@ use ses_calc::work::WorkStep;
 use ses_report::math::{MATH_CSS, equations_html};
 
 use ses_ui::{
-    CellKind, CellValue, ChoiceEntry, Citation, EngineerInput, InputTable, InputUse, Inputs, Pod, TableCell,
+    AmountLine, AmountType, CellKind, CellValue, ChoiceEntry, Citation, EngineerInput, InputTable, InputUse, Inputs, Pod, TableCell,
     TableColumn, TableEdit, TableRow, TextEntry, UsageButton, UsagePanel, UseCheck, UseStep, Wide, input_id,
 };
 
@@ -419,6 +421,7 @@ fn InputRow(
     on_edit: EventHandler<(String, Value)>,
 ) -> Element {
     let mut graph = use_signal(|| false);
+    let mut lines = use_signal(LineOrder::new);
     let store = try_use_context::<ExprStore>();
     let path = spec.path.clone();
     let p_enter = path.clone();
@@ -555,27 +558,48 @@ fn InputRow(
         Kind::Table { columns, blank } => {
             let rows = value.as_array().cloned().unwrap_or_default();
             let tag_column = columns.iter().find(|c| matches!(c.kind, Kind::Text { .. })).map(|c| c.path.clone());
+            let lines_of = {
+                let (path, columns) = (path.clone(), columns.clone());
+                move |rows: &[Value], ix: usize| {
+                    let has_expr = |col: &str| {
+                        store.is_some_and(|s| s.exprs.read().contains_key(&format!("{path}/{ix}{col}")))
+                    };
+                    line_order(&columns, rows.get(ix).unwrap_or(&Value::Null), lines.read().get(&ix), has_expr)
+                }
+            };
             let shown: Vec<TableRow> = rows
                 .iter()
                 .enumerate()
                 .map(|(ix, row)| TableRow {
-                    cells: columns
-                        .iter()
+                    cells: cells_of(columns)
+                        .into_iter()
                         .map(|c| {
-                            let at = format!("{path}/{ix}{}", c.path);
-                            if !c.applies(row) {
-                                return TableCell::new(CellValue::NotUsed);
+                            let cell = |c: &InputSpec| {
+                                let at = format!("{path}/{ix}{}", c.path);
+                                if !c.applies(row) {
+                                    return TableCell::new(CellValue::NotUsed);
+                                }
+                                let mut cell = TableCell::new(cell_value(&c.kind, row.pointer(&c.path)));
+                                cell.locked = cell_locks.iter().find(|(p, _)| *p == at).map(|(_, why)| why.clone());
+                                if Some(&c.path) == tag_column.as_ref() {
+                                    cell.placeholder = row_tags.get(ix).cloned().unwrap_or_default();
+                                }
+                                // A cell keeps its expression too, and may
+                                // use the sheet's names.
+                                cell.expr = store.and_then(|s| s.exprs.read().get(&at).cloned());
+                                cell.invalid = store.and_then(|s| s.problem(&at));
+                                cell
+                            };
+                            match c {
+                                Cell::One(c) => cell(c),
+                                Cell::Nested(_, types) => TableCell::new(CellValue::Amounts(
+                                    lines_of(&rows, ix)
+                                        .iter()
+                                        .filter_map(|id| types.iter().find(|c| c.path == *id))
+                                        .map(|c| AmountLine { id: c.path.clone(), cell: cell(c) })
+                                        .collect(),
+                                )),
                             }
-                            let mut cell = TableCell::new(cell_value(&c.kind, row.pointer(&c.path)));
-                            cell.locked = cell_locks.iter().find(|(p, _)| *p == at).map(|(_, why)| why.clone());
-                            if Some(&c.path) == tag_column.as_ref() {
-                                cell.placeholder = row_tags.get(ix).cloned().unwrap_or_default();
-                            }
-                            // A cell keeps its expression too, and may use
-                            // the sheet's names.
-                            cell.expr = store.and_then(|s| s.exprs.read().get(&at).cloned());
-                            cell.invalid = store.and_then(|s| s.problem(&at));
-                            cell
                         })
                         .collect(),
                     link: None,
@@ -588,12 +612,23 @@ fn InputRow(
                 InputTable {
                     path: (!spec.fixed_rows).then(|| path.clone()),
                     title: label.clone(),
-                    columns: columns.iter().map(|c| table_column(c, blank)).collect::<Vec<_>>(),
+                    columns: cells_of(columns)
+                        .into_iter()
+                        .map(|c| match c {
+                            Cell::One(c) => table_column(c, blank),
+                            Cell::Nested(heading, types) => nested_column(heading, &types),
+                        })
+                        .collect::<Vec<_>>(),
                     rows: shown,
                     expressions: store.is_some(),
                     names: names.clone(),
                     fixed: spec.fixed_rows,
                     on_edit: move |edit: TableEdit| {
+                        let mut next = lines.peek().clone();
+                        reorder(&mut next, &cols, rows.len(), &edit, |row| lines_of(&rows, row));
+                        if *lines.peek() != next {
+                            lines.set(next);
+                        }
                         table_edit(&table, &cols, &blank_row, &rows, edit, store, on_edit);
                     },
                 }
@@ -638,6 +673,104 @@ fn InputRow(
 /// The locks on cells of the table at `table`.
 fn cell_locks(locked: &[(String, String)], table: &str) -> Vec<(String, String)> {
     locked.iter().filter(|(p, _)| p.strip_prefix(table).is_some_and(|r| r.starts_with('/'))).cloned().collect()
+}
+
+/// A cell of a method's table: one column, or the columns nested under one
+/// heading ([`InputSpec::nested`]), drawn where the first of them stands.
+enum Cell<'a> {
+    One(&'a InputSpec),
+    Nested(&'a str, Vec<&'a InputSpec>),
+}
+
+fn cells_of(columns: &[InputSpec]) -> Vec<Cell<'_>> {
+    let mut out: Vec<Cell<'_>> = Vec::new();
+    for c in columns {
+        let Some(heading) = c.nested.as_deref() else {
+            out.push(Cell::One(c));
+            continue;
+        };
+        let there = out.iter_mut().find_map(|x| match x {
+            Cell::Nested(h, types) if *h == heading => Some(types),
+            _ => None,
+        });
+        match there {
+            Some(types) => types.push(c),
+            None => out.push(Cell::Nested(heading, vec![c])),
+        }
+    }
+    out
+}
+
+/// The order of the lines of nested cells edited on this page, by row. A row
+/// stores 0 for a type it does not have, so the row alone cannot tell a type
+/// picked before its amount, or one passing 0 on the way to `0.5`; and the
+/// box being typed in must not move.
+type LineOrder = BTreeMap<usize, Vec<String>>;
+
+/// The types row `row` shows in its nested cells: the lines this page has
+/// touched, then each other type that is not 0 or has an expression.
+fn line_order(columns: &[InputSpec], row: &Value, touched: Option<&Vec<String>>, has_expr: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut out = touched.cloned().unwrap_or_default();
+    for c in columns.iter().filter(|c| c.nested.is_some()) {
+        let amount = row.pointer(&c.path).and_then(Value::as_f64).unwrap_or(0.0);
+        if !out.contains(&c.path) && (amount != 0.0 || has_expr(&c.path)) {
+            out.push(c.path.clone());
+        }
+    }
+    out
+}
+
+/// Keep `order` in step with an edit. `shown` answers the lines of a row
+/// before it.
+fn reorder(order: &mut LineOrder, columns: &[InputSpec], count: usize, edit: &TableEdit, shown: impl Fn(usize) -> Vec<String>) {
+    let nested = |col: &str| columns.iter().any(|c| c.path == col && c.nested.is_some());
+    match edit {
+        TableEdit::Add { col, .. } if nested(col) => {
+            order.insert(count, vec![col.clone()]);
+        }
+        TableEdit::Set { row, col, .. } | TableEdit::Expr { row, col, .. } if nested(col) => {
+            let mut lines = shown(*row);
+            if !lines.contains(col) {
+                lines.push(col.clone());
+            }
+            order.insert(*row, lines);
+        }
+        TableEdit::Retype { row, from, to } => {
+            let lines = shown(*row).into_iter().map(|l| if l == *from { to.clone() } else { l }).collect();
+            order.insert(*row, lines);
+        }
+        TableEdit::Clear { row, col } => {
+            order.insert(*row, shown(*row).into_iter().filter(|l| l != col).collect());
+        }
+        TableEdit::Duplicate { row } => {
+            let copy = order.get(row).cloned();
+            *order = std::mem::take(order).into_iter().map(|(r, l)| (if r > *row { r + 1 } else { r }, l)).collect();
+            if let Some(l) = copy {
+                order.insert(row + 1, l);
+            }
+        }
+        TableEdit::Delete { row } => {
+            order.remove(row);
+            *order = std::mem::take(order).into_iter().map(|(r, l)| (if r > *row { r - 1 } else { r }, l)).collect();
+        }
+        _ => {}
+    }
+}
+
+/// The column of a nested cell.
+fn nested_column(heading: &str, types: &[&InputSpec]) -> TableColumn {
+    let unit = |c: &InputSpec| match &c.kind {
+        Kind::Number { unit, .. } => unit.clone(),
+        _ => String::new(),
+    };
+    let kinds = types
+        .iter()
+        .map(|c| AmountType {
+            choice: ses_ui::Choice::new(c.path.clone(), c.label.clone()).about(c.help.clone().unwrap_or_default()),
+            unit: unit(c),
+        })
+        .collect();
+    TableColumn::new(heading, heading, CellKind::Amounts(kinds)).about("A line for each type the row has.")
 }
 
 /// A column of a method's table as the shared table draws it. What a new
@@ -763,9 +896,27 @@ fn table_edit(
             next.remove(row);
             send(next);
         }
-        // A method's own table has no amounts cell, and nothing to link to
-        // yet.
-        TableEdit::Retype { .. } | TableEdit::Clear { .. } | TableEdit::Link { .. } | TableEdit::Unlink { .. } => {}
+        TableEdit::Retype { row, from, to } => {
+            let Some(mut next) = rows.get(row).cloned() else { return };
+            let value = next.pointer(&from).cloned().unwrap_or(Value::Null);
+            ses_calc::schema::set(&mut next, &to, value);
+            ses_calc::schema::set(&mut next, &from, serde_json::json!(0.0));
+            if let Some(s) = store {
+                let (old, new) = (format!("{table}/{row}{from}"), format!("{table}/{row}{to}"));
+                let expr = s.exprs.peek().get(&old).cloned();
+                s.set(&old, None);
+                s.set(&new, expr);
+            }
+            on_edit.call((format!("{table}/{row}"), next));
+        }
+        TableEdit::Clear { row, col } => {
+            if let Some(s) = store {
+                s.set(&format!("{table}/{row}{col}"), None);
+            }
+            on_edit.call((format!("{table}/{row}{col}"), serde_json::json!(0.0)));
+        }
+        // A method's own table has nothing to link to yet.
+        TableEdit::Link { .. } | TableEdit::Unlink { .. } => {}
     }
 }
 
@@ -800,6 +951,34 @@ fn nice(v: f64) -> String {
 mod tests {
     use super::*;
     use ses_calc::units::Dim;
+
+    #[test]
+    fn nested_columns_are_lines_that_hold_their_place() {
+        let col = |p: &str| InputSpec::new(p, p, "", Kind::number(Dim::Force, "kips")).nested("Load types");
+        let columns = vec![InputSpec::new("/x", "x", "", Kind::number(Dim::Length, "ft")), col("/d"), col("/l"), col("/s")];
+        assert_eq!(cells_of(&columns).len(), 2);
+        let row = serde_json::json!({ "x": 1.0, "d": 5.0, "l": 0.0, "s": 2.0 });
+        let mut order = LineOrder::new();
+        let shown = |o: &LineOrder, row: &Value| line_order(&columns, row, o.get(&0), |_| false);
+        assert_eq!(shown(&order, &row), ["/d", "/s"], "a type at 0 is not a line");
+        // `0.5` typed over D passes 0, and D stays first.
+        let set = |col: &str| TableEdit::Set { row: 0, col: col.into(), value: CellValue::Number(Some(0.0)) };
+        let before = shown(&order, &row);
+        reorder(&mut order, &columns, 1, &set("/d"), |_| before.clone());
+        let row = serde_json::json!({ "x": 1.0, "d": 0.0, "l": 0.0, "s": 2.0 });
+        assert_eq!(shown(&order, &row), ["/d", "/s"]);
+        // L is picked before its amount, then becomes the first line's type.
+        let before = shown(&order, &row);
+        reorder(&mut order, &columns, 1, &set("/l"), |_| before.clone());
+        assert_eq!(shown(&order, &row), ["/d", "/s", "/l"]);
+        let before = shown(&order, &row);
+        reorder(&mut order, &columns, 1, &TableEdit::Clear { row: 0, col: "/d".into() }, |_| before.clone());
+        assert_eq!(shown(&order, &row), ["/s", "/l"]);
+        reorder(&mut order, &columns, 1, &TableEdit::Duplicate { row: 0 }, |_| Vec::new());
+        assert_eq!(order[&1], ["/s", "/l"]);
+        reorder(&mut order, &columns, 2, &TableEdit::Delete { row: 0 }, |_| Vec::new());
+        assert_eq!((order.len(), &order[&0]), (1, &vec!["/s".to_string(), "/l".to_string()]));
+    }
 
     #[test]
     fn a_new_row_shows_what_it_starts_with() {

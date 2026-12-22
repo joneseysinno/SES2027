@@ -7,6 +7,11 @@
 //! [S v] [   ]            <- always an empty line
 //! ```
 //!
+//! While nobody is in it the cell is one line, written like a load's label in
+//! the pictures: `D 150, L 400 plf` (aj, 2026-12-22). A click or Tab opens
+//! the lines; leaving the cell folds them again, unless one holds an entry
+//! that cannot be read, which has to stay in sight.
+//!
 //! A type appears once, so a line goes by its type's id. The page hears of
 //! an amount as an edit of the column with that id ([`TableEdit::Set`],
 //! [`TableEdit::Expr`]), as if each type had a column of its own: how a row
@@ -18,7 +23,9 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 
+use super::engineer_input::next_id;
 use super::input_table::RowKeys;
+use crate::expr::format_number;
 use super::{CellValue, Choice, ChoiceEntry, EngineerInput, NameValue, TableCell, TableEdit};
 
 /// A type a line may have.
@@ -53,6 +60,52 @@ fn types_label(types: &[Choice], id: &str) -> String {
     types.iter().find(|c| c.id == id).map_or_else(|| id.to_string(), |c| c.label.clone())
 }
 
+/// The unit the amounts of type `id` are typed in.
+fn unit_of(types: &[AmountType], id: &str, row_unit: &str) -> String {
+    types
+        .iter()
+        .find(|t| t.choice.id == id && !t.unit.is_empty())
+        .map_or_else(|| row_unit.to_string(), |t| t.unit.clone())
+}
+
+/// `1200` as `1,200`, the way the pictures write it.
+fn with_commas(v: f64) -> String {
+    let s = format_number(v);
+    let (sign, s) = s.strip_prefix('-').map_or(("", s.as_str()), |r| ("-", r));
+    let (whole, rest) = s.find('.').map_or((s, ""), |i| s.split_at(i));
+    let mut out = String::from(sign);
+    for (i, c) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out + rest
+}
+
+/// The folded cell: `D 150, L 400 plf`. The unit is said once for the
+/// amounts that share it: `W 900, E 700 lb, D 40 plf`.
+fn one_line(types: &[AmountType], lines: &[AmountLine], row_unit: &str) -> String {
+    let units: Vec<String> = lines.iter().map(|l| unit_of(types, &l.id, row_unit)).collect();
+    let mut out = String::new();
+    for (i, l) in lines.iter().enumerate() {
+        let label = types.iter().find(|t| t.choice.id == l.id).map_or(l.id.as_str(), |t| t.choice.label.as_str());
+        let value = match l.cell.value {
+            CellValue::Number(Some(v)) => with_commas(v),
+            _ => "—".into(),
+        };
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&format!("{label} {value}"));
+        if units.get(i + 1) != Some(&units[i]) && !units[i].is_empty() {
+            out.push(' ');
+            out.push_str(&units[i]);
+        }
+    }
+    out
+}
+
 /// The lines of one cell. `row` is `None` in the table's empty row, where
 /// the first entry adds the row.
 #[component]
@@ -73,12 +126,96 @@ pub(super) fn AmountLines(
     // Tab left the empty line: the cursor belongs in the next empty line,
     // which is not drawn yet.
     let tabbed = use_hook(|| Rc::new(Cell::new(false)));
+    let id = use_hook(|| format!("itc-{}", next_id()));
+    // Somebody is in the cell.
+    let mut open = use_signal(|| false);
     let count = lines.len();
+
+    // Focus moves between the boxes of the cell too, and a line just added
+    // takes it a moment later: look where it ended up. An entry that cannot
+    // be read keeps the cell open.
+    let on_leave = {
+        let id = id.clone();
+        move |_| {
+            let js = format!(
+                "await new Promise((r) => setTimeout(r, 150)); const c = document.getElementById('{id}'); \
+                 return !!c && !c.contains(document.activeElement) && !c.querySelector('.eng-box.bad');"
+            );
+            spawn(async move {
+                if let Ok(left) = document::eval(&js).await
+                    && left.as_bool() == Some(true)
+                {
+                    open.set(false);
+                }
+            });
+        }
+    };
+    let broken = lines.iter().any(|l| l.cell.invalid.is_some());
+    if count > 0 && !open() && !broken {
+        let text = one_line(&types, &lines, &unit);
+        let worked: Vec<String> = lines
+            .iter()
+            .filter_map(|l| Some(format!("{} = {}", one_line(&types, std::slice::from_ref(l), &unit), l.cell.expr.as_ref()?)))
+            .collect();
+        let read_only = locked.is_some() || disabled;
+        let title = locked.clone().unwrap_or_else(|| worked.join("; "));
+        let class = [
+            "it-fold",
+            if locked.is_some() { "locked" } else { "" },
+            if worked.is_empty() { "" } else { "worked" },
+            if text.chars().count() > 34 { "long" } else { "" },
+        ]
+        .join(" ");
+        // Into the first amount, once the lines are drawn.
+        let go = format!(
+            "for (let i = 0; i < 40; i++) {{ const b = document.querySelector('#{id} .it-line input'); \
+             if (b) {{ b.focus(); b.select(); break; }} await new Promise((r) => setTimeout(r, 15)); }}"
+        );
+        let enter = EventHandler::new(move |()| {
+            if read_only || *open.peek() {
+                return;
+            }
+            open.set(true);
+            let go = go.clone();
+            spawn(async move {
+                let _ = document::eval(&go).await;
+            });
+        });
+        return rsx! {
+            button {
+                id: "{id}",
+                class: "{class}",
+                r#type: "button",
+                title: "{title}",
+                aria_label: if read_only { "{text}" } else { "{text}. Edit the load types" },
+                aria_expanded: "false",
+                disabled,
+                tabindex: if read_only { "-1" } else { "0" },
+                onfocus: move |_| enter(()),
+                // A click does not give a button the cursor on every system.
+                onclick: move |_| enter(()),
+                "{text}"
+                if !worked.is_empty() {
+                    em { class: "eng-fx", "ƒ" }
+                }
+            }
+        };
+    }
     let grows = locked.is_none() && !disabled && count < types.len();
     let line_keys = keys.borrow_mut().fit(count + usize::from(grows));
 
     rsx! {
-        div { class: "it-lines",
+        div {
+            id: "{id}",
+            class: "it-lines",
+            // Holds the cursor when a line that had it is removed.
+            tabindex: "-1",
+            onfocusin: move |_| {
+                if !*open.peek() {
+                    open.set(true);
+                }
+            },
+            onfocusout: on_leave,
             if line_keys.is_empty() {
                 div { class: "it-na", title: locked.clone().unwrap_or_default(), "—" }
             }
@@ -90,11 +227,7 @@ pub(super) fn AmountLines(
                         let id = lines.get(ix).map(|l| l.id.clone()).or_else(|| {
                             open_types(&types, &lines, None).first().map(|c| c.id.clone())
                         });
-                        types
-                            .iter()
-                            .find(|t| Some(&t.choice.id) == id.as_ref())
-                            .filter(|t| !t.unit.is_empty())
-                            .map_or_else(|| unit.clone(), |t| t.unit.clone())
+                        unit_of(&types, id.as_deref().unwrap_or_default(), &unit)
                     },
                     line: lines.get(ix).cloned(),
                     row,
@@ -105,7 +238,14 @@ pub(super) fn AmountLines(
                     tabbed: Tabbed(tabbed.clone()),
                     on_remove: {
                         let keys = keys.clone();
-                        move |_| keys.borrow_mut().deleted(ix)
+                        let js = format!("document.getElementById('{id}')?.focus();");
+                        move |_| {
+                            keys.borrow_mut().deleted(ix);
+                            let js = js.clone();
+                            spawn(async move {
+                                let _ = document::eval(&js).await;
+                            });
+                        }
                     },
                     on_edit,
                 }
@@ -143,7 +283,7 @@ fn AmountRow(
     on_remove: EventHandler<()>,
     on_edit: EventHandler<TableEdit>,
 ) -> Element {
-    let id = use_hook(|| format!("itl-{}", super::engineer_input::next_id()));
+    let id = use_hook(|| format!("itl-{}", next_id()));
     // In the table's empty row an expression waits for its number, so both
     // arrive in one `Add`.
     let held = use_hook(|| Rc::new(RefCell::new(None::<String>)));
@@ -260,6 +400,9 @@ fn AmountRow(
                     tabindex: "-1",
                     title: "Remove this type",
                     aria_label: "Remove this type",
+                    // Leave the cursor where it is: the cell must not fold
+                    // under the click.
+                    onmousedown: move |e: MouseEvent| e.prevent_default(),
                     onclick: move |_| {
                         on_remove.call(());
                         on_edit.call(TableEdit::Clear { row, col: gone.clone() });
@@ -276,6 +419,18 @@ fn AmountRow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folded_cell_reads_like_the_pictures_label() {
+        let of = |id: &str, label: &str, unit: &str| AmountType { choice: Choice::new(id, label), unit: unit.into() };
+        let line = |id: &str, v: f64| AmountLine { id: id.into(), cell: TableCell::number(v) };
+        let types = [of("dead", "D", ""), of("live", "L", ""), of("snow", "S", "")];
+        assert_eq!(one_line(&types, &[line("dead", 15.0), line("live", 40.5)], "psf"), "D 15, L 40.5 psf");
+        assert_eq!(one_line(&types, &[line("snow", 1200.0)], "lb"), "S 1,200 lb");
+        let mixed = [of("wind", "W", "lb"), of("seismic", "E", "lb"), of("dead", "D", "plf")];
+        let lines = [line("wind", -900.0), line("seismic", 1234567.0), line("dead", 40.0)];
+        assert_eq!(one_line(&mixed, &lines, ""), "W -900, E 1,234,567 lb, D 40 plf");
+    }
 
     #[test]
     fn a_type_is_offered_until_a_line_has_it() {

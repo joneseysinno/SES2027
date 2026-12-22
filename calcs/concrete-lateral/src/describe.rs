@@ -184,13 +184,17 @@ pub fn schema() -> Schema {
                     InputSpec::new("/bearing_in", "Bearing", "", Kind::number(Dim::Length, "in"))
                         .help("Length of the bearing along the wall."),
                     InputSpec::new("/dead_kips", "D", "", Kind::number(Dim::Force, "kips"))
-                        .help("Dead load, service level."),
+                        .help("Dead load, service level.")
+                        .nested("Load types"),
                     InputSpec::new("/live_kips", "L", "", Kind::number(Dim::Force, "kips"))
-                        .help("Live load, service level."),
+                        .help("Live load, service level.")
+                        .nested("Load types"),
                     InputSpec::new("/roof_live_kips", "Lr", "", Kind::number(Dim::Force, "kips"))
-                        .help("Roof live load, service level."),
+                        .help("Roof live load, service level.")
+                        .nested("Load types"),
                     InputSpec::new("/snow_kips", "S", "", Kind::number(Dim::Force, "kips"))
-                        .help("Snow load, service level."),
+                        .help("Snow load, service level.")
+                        .nested("Load types"),
                 ],
                 blank: json!({
                     "name": "",
