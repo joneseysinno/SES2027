@@ -25,7 +25,7 @@ struct Inst {
 };
 
 struct Piece {
-    // kind (0 box, 1 cylinder, 2 sphere, 3 extrusion), cut, first vertex, vertex count
+    // kind (0 box, 1 cylinder, 2 sphere, 3 extrusion, 4 section), cut, first vertex, vertex count
     info: vec4u,
     // first hole, hole count
     info2: vec4u,
@@ -34,13 +34,14 @@ struct Piece {
     c1: vec4f,
     c2: vec4f,
     pos: vec4f,
-    // box: half x, y, z; cylinder: r, h; sphere: r; extrusion: depth. w = round.
+    // box: half x, y, z; cylinder: r, h; sphere: r; extrusion, section: depth. w = round.
     p: vec4f,
 };
 
 @group(1) @binding(0) var<storage, read> insts: array<Inst>;
 @group(1) @binding(1) var<storage, read> pieces: array<Piece>;
-// Extrusion vertices (x, y) and holes (cx, cy, r), mm.
+// Extrusion vertices (x, y) and holes (cx, cy, r); sections: half size,
+// corner radius, mirror; pocket centre and half size; pocket radius. mm.
 @group(1) @binding(2) var<storage, read> data: array<vec4f>;
 
 const CORNERS = array<vec3f, 8>(
@@ -95,6 +96,23 @@ fn sd_polygon(q: vec2f, start: u32, count: u32) -> f32 {
     return s * sqrt(d);
 }
 
+fn sd_round_box(q: vec2f, half: vec2f, r: f32) -> f32 {
+    let w = abs(q) - half + r;
+    return length(max(w, vec2f(0.0))) + min(max(w.x, w.y), 0.0) - r;
+}
+
+// One rounded box less one rounded pocket (`Section2` in ses-view).
+fn sd_section(q: vec2f, start: u32, count: u32) -> f32 {
+    let o = data[start];
+    var d = sd_round_box(q, o.xy, o.z);
+    if (count > 1u) {
+        let pk = data[start + 1u];
+        let at = vec2f(select(q.x, abs(q.x), o.w > 0.5), q.y);
+        d = max(d, -sd_round_box(at - pk.xy, pk.zw, data[start + 2u].x));
+    }
+    return d;
+}
+
 // A 2D distance extruded from z = 0 to h.
 fn extrude(d2: f32, z: f32, h: f32) -> f32 {
     let w = vec2f(d2, abs(z - h * 0.5) - h * 0.5);
@@ -115,6 +133,9 @@ fn sd_piece(pc: Piece, p: vec3f) -> f32 {
         }
         case 2u: {
             d = length(q) - pc.p.x;
+        }
+        case 4u: {
+            d = extrude(sd_section(q.xy, pc.info.z, pc.info.w), q.z, pc.p.x);
         }
         default: {
             var d2 = sd_polygon(q.xy, pc.info.z, pc.info.w);

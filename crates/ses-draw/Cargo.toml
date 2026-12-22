@@ -1,0 +1,19 @@
+[package]
+name = "ses-draw"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Drawing in the 3D window: points pulled into lines, faces and solids, AISC profiles, kept as a graph of distance fields"
+
+[dependencies]
+ses-bigraph = { workspace = true }
+ses-shapes = { workspace = true }
+ses-units = { workspace = true }
+ses-view = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

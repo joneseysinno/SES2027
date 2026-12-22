@@ -109,6 +109,18 @@ impl ScenePack {
                             .map(|(c, r)| [q(c[0]), q(c[1]), q(*r), 0.0])
                             .collect::<Vec<_>>(),
                     ),
+                    // Outer box, then the pocket and its box (parts.wgsl).
+                    Prim::Section { section, depth } => {
+                        let v = |a: [ses_units::Length; 2]| [q(a[0]), q(a[1])];
+                        let [hx, hy] = v(section.half);
+                        let mut data = vec![[hx, hy, q(section.round), f32::from(u8::from(section.mirror))]];
+                        if let Some(p) = &section.pocket {
+                            let ([cx, cy], [px, py]) = (v(p.at), v(p.half));
+                            data.push([cx, cy, px, py]);
+                            data.push([q(p.round), 0.0, 0.0, 0.0]);
+                        }
+                        (4, [q(*depth), 0.0, 0.0, round], data, vec![])
+                    }
                 };
                 let vstart = pack.data.len() as u32;
                 pack.data.extend(&verts);

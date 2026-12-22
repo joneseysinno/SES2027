@@ -5634,6 +5634,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-draw"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "serde",
+ "serde_json",
+ "ses-bigraph",
+ "ses-shapes",
+ "ses-units",
+ "ses-view",
+]
+
+[[package]]
 name = "ses-figure"
 version = "0.1.0"
 dependencies = [
@@ -5892,6 +5905,7 @@ dependencies = [
  "glam",
  "pollster",
  "serde_json",
+ "ses-draw",
  "ses-graph3d",
  "ses-graphview",
  "ses-ports",
@@ -5907,6 +5921,7 @@ dependencies = [
  "glam",
  "js-sys",
  "serde_json",
+ "ses-draw",
  "ses-graph3d",
  "ses-graphview",
  "ses-units",
@@ -6325,6 +6340,7 @@ dependencies = [
  "ses-building",
  "ses-calc",
  "ses-criteria",
+ "ses-draw",
  "ses-framing",
  "ses-graph",
  "ses-learn",
@@ -6351,6 +6367,7 @@ dependencies = [
  "serde_json",
  "ses-bigraph",
  "ses-criteria",
+ "ses-draw",
  "ses-framing",
  "ses-graph-ui",
  "ses-ports",

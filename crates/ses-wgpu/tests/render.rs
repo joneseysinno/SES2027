@@ -450,3 +450,62 @@ fn graph_nodes_and_links_draw_lit_and_hide_each_other() {
     let p = shot.px(wx, wy);
     assert!(p[0].abs_diff(p[1]) < 30, "wall hides the link: {p:?}");
 }
+
+/// A drawing's W10x22, standing: the shader's field is the one ses-draw
+/// integrates. Looking down its axis, web and flanges are steel and the
+/// pockets beside the web show the floor.
+#[test]
+fn a_library_profile_draws_its_flanges_web_and_pockets() {
+    use ses_draw::{Drawing, Piece, Shape};
+    use ses_wgpu::ScenePack;
+    let Some(mut gpu) = gpu() else { return };
+    let mut d = Drawing::default();
+    let o = Length::ZERO;
+    d.add(Piece {
+        id: 0,
+        on: None,
+        at: [o, o],
+        lay: None,
+        shape: Shape::Named("W10x22".into()),
+        pull: Length::feet(1),
+    });
+    d.add(Piece {
+        id: 0,
+        on: None,
+        at: [Length::feet(1), o],
+        lay: Some([o, Length::feet(1)]),
+        shape: Shape::Named("L8x6x1".into()),
+        pull: Length::feet(2),
+    });
+    let s = d.scene();
+    let grid = floor(LVec3::ZERO, System::Imperial);
+    let pack = ScenePack::new(&s);
+    let mut shot = |name: &str, cam: &Camera| {
+        gpu.renderer.set_scene(&pack);
+        gpu.renderer
+            .set_instances(&pack.instances(&s, cam, &s.visible(cam), None));
+        draw(&mut gpu, name, inputs(cam, &grid, LVec3::ZERO))
+    };
+    let cam = plan(LVec3::ZERO, 2);
+    let top = shot("profile-plan", &cam);
+    let at = |x: f64, y: f64| {
+        let i = Length::from_in_f64;
+        let (px, py) = cam.project(LVec3::new(i(x), i(y), o)).unwrap();
+        top.px(px, py)
+    };
+    let (web, flange, tip) = (at(0.0, 0.0), at(2.0, 4.92), at(-2.6, -4.92));
+    assert_eq!(web, flange);
+    assert_eq!(web, tip);
+    for (x, y) in [(1.0, 0.0), (-1.0, 3.0), (2.6, 4.5), (3.2, 4.92), (0.0, 5.4)] {
+        assert_ne!(at(x, y), web, "air at {x}, {y}");
+    }
+    let eye = LVec3::new(Length::feet(3), Length::feet(-3), Length::feet(3));
+    let iso = Camera::looking_at(
+        eye,
+        LVec3::new(Length::inches(6), Length::inches(4), Length::inches(4)),
+        DVec3::Z,
+        Projection::Perspective { fov_y: 0.7 },
+        (SIZE.0 as f64, SIZE.1 as f64),
+    );
+    shot("profile-iso", &iso);
+}

@@ -7,7 +7,7 @@
 use dioxus::prelude::*;
 use ses_ui::{TreeEmpty, TreeGroup, TreeLeaf, project_path, use_get};
 use suite_draft::client;
-use suite_draft::dto::{AssemblySummary, DesignSummary, TreeDto};
+use suite_draft::dto::{AssemblySummary, DesignSummary, DrawingSummary, TreeDto};
 use suite_draft::scan::ScanSummary;
 
 use crate::view::{DraftView, view_path};
@@ -25,6 +25,10 @@ pub fn DraftTree(project: ReadSignal<String>, current: ReadSignal<String>) -> El
     let designs = use_get::<Vec<DesignSummary>>(move || {
         let _ = current();
         client::designs(project())
+    });
+    let drawings = use_get::<Vec<DrawingSummary>>(move || {
+        let _ = current();
+        client::drawings(project())
     });
     let sets = use_get::<Vec<ScanSummary>>(move || {
         let _ = current();
@@ -74,6 +78,25 @@ pub fn DraftTree(project: ReadSignal<String>, current: ReadSignal<String>) -> El
                 }
             },
             Some(Err(_)) => rsx! { TreeEmpty { message: "Could not load designs" } },
+            None => rsx! {},
+        }
+
+        // Drawn by pulling (ADR 0128); "+ New drawing" is in the 3D window.
+        TreeGroup { label: "Drawings (3D)" }
+        match &*drawings.read() {
+            Some(Ok(l)) if l.is_empty() => rsx! { TreeEmpty { message: "None yet: + New drawing in a 3D view" } },
+            Some(Ok(l)) => rsx! {
+                for d in l.iter() {
+                    TreeLeaf {
+                        key: "{d.id}",
+                        to: to(DraftView::Drawing(d.id)),
+                        label: d.name.clone(),
+                        depth: 1,
+                        current: here.clone(),
+                    }
+                }
+            },
+            Some(Err(_)) => rsx! { TreeEmpty { message: "Could not load drawings" } },
             None => rsx! {},
         }
 

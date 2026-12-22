@@ -83,6 +83,14 @@ pub fn router(service: Arc<DraftService>) -> Router {
             "/designs/{id}",
             get(get_design).put(save_design).delete(delete_design),
         )
+        .route(
+            "/projects/{id}/drawings",
+            get(list_drawings).post(create_drawing),
+        )
+        .route(
+            "/drawings/{id}",
+            get(get_drawing).put(save_drawing).delete(delete_drawing),
+        )
         .route("/scan-kinds", get(scan_kinds))
         .route(
             "/projects/{id}/scans",
@@ -801,6 +809,51 @@ async fn delete_design(
     Path(id): Path<NodeRef>,
 ) -> Result<StatusCode, SesError> {
     blocking_raw(s, move |svc| svc.delete_design(&p, id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// --- drawings made by pulling (ADR 0128) --------------------------------------
+
+async fn list_drawings(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<Json<Vec<DrawingSummary>>, SesError> {
+    blocking(s, move |svc| svc.list_drawings(&p, project)).await
+}
+
+async fn create_drawing(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<NewDrawing>,
+) -> Result<Json<DrawingDto>, SesError> {
+    blocking(s, move |svc| svc.create_drawing(&p, project, body)).await
+}
+
+async fn get_drawing(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<DrawingDto>, SesError> {
+    blocking(s, move |svc| svc.get_drawing(&p, id)).await
+}
+
+async fn save_drawing(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<SaveDrawing>,
+) -> Result<Json<DrawingDto>, SesError> {
+    blocking(s, move |svc| svc.save_drawing(&p, id, body)).await
+}
+
+async fn delete_drawing(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<StatusCode, SesError> {
+    blocking_raw(s, move |svc| svc.delete_drawing(&p, id)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -1,0 +1,259 @@
+use super::*;
+use ses_units::System;
+
+struct Hand {
+    c: Controls,
+    s: Session,
+}
+
+fn ft(x: f64) -> Length {
+    Length::from_ft_f64(x)
+}
+
+impl Hand {
+    fn new() -> Hand {
+        let mut c = Controls::new((1200.0, 800.0), System::Imperial);
+        let mut s = Session::new();
+        s.load(&mut c, Drawing::default(), true);
+        Hand { c, s }
+    }
+    /// The pixel of a point in the model, feet.
+    fn px(&self, x: f64, y: f64, z: f64) -> (f64, f64) {
+        self.c.camera.project(LVec3::new(ft(x), ft(y), ft(z))).unwrap()
+    }
+    fn pull(&mut self, from: (f64, f64), to: (f64, f64)) {
+        let c = &mut self.c;
+        self.s.pointer_move(c, from);
+        self.s.pointer_down(c, from, Button::Left, Mods::default());
+        self.s.pointer_move(c, ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0));
+        self.s.pointer_move(c, to);
+        self.s.pointer_up(c, to);
+    }
+    fn click(&mut self, at: (f64, f64)) {
+        self.s.pointer_move(&mut self.c, at);
+        self.s.pointer_down(&mut self.c, at, Button::Left, Mods::default());
+        self.s.pointer_up(&mut self.c, at);
+    }
+    fn types(&mut self, text: &str) {
+        for ch in text.chars() {
+            assert!(self.s.key(&mut self.c, &ch.to_string()), "{ch}");
+        }
+        assert!(self.s.key(&mut self.c, "Enter"));
+    }
+    fn only(&self) -> &Piece {
+        assert_eq!(self.s.drawing().pieces.len(), 1, "{:?}", self.s.drawing());
+        &self.s.drawing().pieces[0]
+    }
+    fn pts(&self) -> (Vec<[Length; 2]>, bool) {
+        match &self.only().shape {
+            Shape::Drawn { pts, closed } => (pts.clone(), *closed),
+            s => panic!("{s:?}"),
+        }
+    }
+}
+
+/// aj's order: a point, pulled into a line, pulled into a face, pulled into
+/// a solid, with exact lengths typed after each pull.
+#[test]
+fn a_point_pulls_into_a_line_a_face_and_a_solid() {
+    let mut h = Hand::new();
+    h.s.key(&mut h.c, "p");
+    h.click(h.px(0.0, 0.0, 0.0));
+    assert_eq!(h.only().name(), "Point");
+
+    h.pull(h.px(0.0, 0.0, 0.0), h.px(4.1, 0.0, 0.0));
+    h.types("4'");
+    assert_eq!(h.pts(), (vec![[ft(0.0); 2], [ft(4.0), ft(0.0)]], false));
+
+    h.pull(h.px(2.0, 0.0, 0.0), h.px(2.0, 1.9, 0.0));
+    h.types("2'");
+    let (pts, closed) = h.pts();
+    assert!(closed);
+    assert_eq!(pts[2], [ft(4.0), ft(2.0)]);
+    assert_eq!(h.only().name(), "Face");
+
+    h.pull(h.px(2.0, 1.0, 0.0), h.px(2.0, 1.0, 2.6));
+    h.types("3'");
+    assert_eq!(h.only().pull, ft(3.0));
+    assert!((h.only().volume() / 1728.0 - 24.0).abs() < 1e-9);
+
+    // One step back per pull; typing a length is not a step of its own.
+    for name in ["Face", "Line", "Point"] {
+        h.s.undo(&mut h.c, false);
+        assert_eq!(h.only().name(), name);
+    }
+    for _ in 0..3 {
+        h.s.undo(&mut h.c, true);
+    }
+    assert_eq!(h.only().pull, ft(3.0));
+}
+
+#[test]
+fn a_chain_of_lines_closes_on_its_first_point() {
+    let mut h = Hand::new();
+    h.s.key(&mut h.c, "p");
+    let at = [(0.0, 0.0), (4.0, 0.0), (4.0, 2.0), (2.0, 3.0), (0.0, 2.0), (0.0, 0.0)];
+    for w in at.windows(2) {
+        h.pull(h.px(w[0].0, w[0].1, 0.0), h.px(w[1].0, w[1].1, 0.0));
+    }
+    let (pts, closed) = h.pts();
+    assert!(closed, "{pts:?}");
+    assert_eq!(pts.len(), 5);
+    assert_eq!(pts[4], [ft(0.0), ft(2.0)]);
+}
+
+#[test]
+fn an_outline_never_crosses_itself() {
+    let mut h = Hand::new();
+    h.s.key(&mut h.c, "p");
+    for w in [(0.0, 0.0), (4.0, 0.0), (0.0, 3.0), (4.0, 3.0), (0.0, 0.0)].windows(2) {
+        h.pull(h.px(w[0].0, w[0].1, 0.0), h.px(w[1].0, w[1].1, 0.0));
+    }
+    let (pts, closed) = h.pts();
+    assert!(!closed && pts.len() == 4, "{pts:?}");
+    assert!(h.s.chip(&h.c).unwrap().contains("cross itself"));
+}
+
+#[test]
+fn a_library_profile_stands_on_a_click_and_lies_along_a_pull() {
+    let mut h = Hand::new();
+    h.s.key(&mut h.c, "s");
+    assert!(h.s.set_profile("w10X22"));
+    assert!(!h.s.set_profile("W10x23"));
+    h.click(h.px(0.0, 0.0, 0.0));
+    assert!(h.only().lay.is_none() && h.only().pull.is_zero());
+    // It is a face already: pull it up, still with the tool out, from the
+    // empty space beside its web.
+    let middle = h.px(0.12, 0.1, 0.0);
+    h.pull(middle, h.px(0.12, 0.1, 3.0));
+    h.types("9'");
+    assert_eq!(h.only().pull, ft(9.0));
+    assert!(h.s.status(&h.c).starts_with("W10x22 · 9'-0\" · area 6.49"), "{}", h.s.status(&h.c));
+
+    h.pull(h.px(4.0, -2.0, 0.0), h.px(4.0, 3.0, 0.0));
+    h.types("5'");
+    let beam = h.s.drawing().pieces[1].clone();
+    assert_eq!(beam.pull, ft(5.0));
+    let f = h.s.drawing().frames()[&beam.id];
+    assert!((f.rot * DVec3::Z - DVec3::Y).length() < 1e-6, "along y");
+    assert_eq!(f.pos.z, Length::from_in_f64(5.1), "resting on the ground");
+}
+
+#[test]
+fn what_is_drawn_on_a_face_follows_it() {
+    let mut h = Hand::new();
+    let col = Piece {
+        shape: Shape::Named("W10x22".into()),
+        pull: ft(4.0),
+        ..point(None, [Length::ZERO; 2])
+    };
+    h.s.load(&mut h.c, Drawing { pieces: vec![Piece { id: 1, ..col }] }, true);
+    h.s.key(&mut h.c, "s");
+    h.pull(h.px(0.0, 0.0, 4.0), h.px(3.0, 0.0, 4.0));
+    let beam = h.s.drawing().pieces[1].clone();
+    assert_eq!(beam.on, Some(On { piece: 1, face: FaceId::End }));
+    let z = h.s.drawing().frames()[&beam.id].pos.z;
+
+    // The column cannot be grabbed by its library-sized side...
+    h.s.key(&mut h.c, "Escape");
+    let side = h.px(0.0, -5.1 / 12.0, 2.0);
+    h.pull(side, (side.0 + 60.0, side.1));
+    assert_eq!(h.s.drawing().pieces[0].pull, ft(4.0));
+    // ...but a longer one lifts the beam.
+    let mut d = h.s.drawing().clone();
+    d.pieces[0].pull = ft(6.0);
+    h.s.load(&mut h.c, d, false);
+    assert_eq!(h.s.drawing().frames()[&beam.id].pos.z, z + ft(2.0));
+}
+
+#[test]
+fn escape_puts_back_what_was_there_and_only_finished_pulls_are_saved() {
+    let mut h = Hand::new();
+    h.s.key(&mut h.c, "p");
+    h.click(h.px(0.0, 0.0, 0.0));
+    let first = h.s.take_changed().unwrap();
+    assert!(h.s.take_changed().is_none());
+    let (a, b) = (h.px(0.0, 0.0, 0.0), h.px(3.0, 0.0, 0.0));
+    h.s.pointer_down(&mut h.c, a, Button::Left, Mods::default());
+    h.s.pointer_move(&mut h.c, b);
+    assert_eq!(h.only().name(), "Line");
+    assert!(h.s.take_changed().is_none(), "not while pulling");
+    h.s.key(&mut h.c, "Escape");
+    assert_eq!(*h.s.drawing(), first);
+    h.s.pointer_up(&mut h.c, b);
+    assert!(h.s.take_changed().is_none());
+}
+
+#[test]
+fn a_drawn_solids_sides_pull_too() {
+    for ccw in [true, false] {
+        let o = Length::ZERO;
+        let mut pts = vec![[o, o], [ft(4.0), o], [ft(4.0), ft(2.0)], [o, ft(2.0)]];
+        if !ccw {
+            pts.reverse();
+        }
+        let mut h = Hand::new();
+        let piece = Piece {
+            id: 1,
+            shape: Shape::Drawn { pts, closed: true },
+            pull: ft(3.0),
+            ..point(None, [o; 2])
+        };
+        h.s.load(&mut h.c, Drawing { pieces: vec![piece] }, true);
+        // The near side (y = 0), pulled toward us.
+        h.pull(h.px(2.0, 0.0, 1.5), h.px(2.0, -0.9, 1.5));
+        h.types("1'");
+        assert!((h.only().volume() / 1728.0 - 36.0).abs() < 1e-9, "{ccw} {:?}", h.only());
+    }
+}
+
+/// Saves come back one behind while the hand is quick: none of them may
+/// take the drawing back or lose undo.
+#[test]
+fn a_late_echo_of_a_save_changes_nothing() {
+    let mut h = Hand::new();
+    h.s.key(&mut h.c, "p");
+    h.click(h.px(0.0, 0.0, 0.0));
+    let one = h.s.take_changed().unwrap();
+    h.pull(h.px(0.0, 0.0, 0.0), h.px(3.0, 0.0, 0.0));
+    let two = h.s.take_changed().unwrap();
+    h.s.load(&mut h.c, one.clone(), false);
+    assert_eq!(*h.s.drawing(), two);
+    h.s.load(&mut h.c, two, false);
+    h.s.undo(&mut h.c, false);
+    assert_eq!(*h.s.drawing(), one);
+}
+
+#[test]
+fn someone_elses_change_during_a_pull_is_kept() {
+    let mut h = Hand::new();
+    h.s.key(&mut h.c, "p");
+    h.click(h.px(0.0, 0.0, 0.0));
+    let mut theirs = h.s.take_changed().unwrap();
+    h.s.load(&mut h.c, theirs.clone(), false);
+    let (a, b) = (h.px(0.0, 0.0, 0.0), h.px(3.0, 0.0, 0.0));
+    h.s.pointer_down(&mut h.c, a, Button::Left, Mods::default());
+    h.s.pointer_move(&mut h.c, b);
+    theirs.add(point(None, [ft(5.0), ft(5.0)]));
+    h.s.load(&mut h.c, theirs, false);
+    h.s.pointer_up(&mut h.c, b);
+    let d = h.s.take_changed().unwrap();
+    let names: Vec<_> = d.pieces.iter().map(Piece::name).collect();
+    assert_eq!(names, ["Line", "Point"]);
+}
+
+#[test]
+fn rebasing_gives_a_new_id_to_a_piece_both_added() {
+    let base = Drawing::default();
+    let (mut mine, mut theirs) = (base.clone(), base.clone());
+    mine.add(point(None, [ft(1.0), ft(0.0)]));
+    theirs.add(point(None, [ft(2.0), ft(0.0)]));
+    let d = Drawing::rebase(&base, &mine, &theirs);
+    assert_eq!(d.pieces.iter().map(|p| (p.id, p.at[0])).collect::<Vec<_>>(), [(1, ft(2.0)), (2, ft(1.0))]);
+    // Mine sits on what they took out: it goes too.
+    let mut on = d.clone();
+    on.add(point(Some(On { piece: 1, face: FaceId::End }), [ft(0.0); 2]));
+    let mut less = d.clone();
+    less.remove(1);
+    assert_eq!(Drawing::rebase(&d, &on, &less), less);
+}

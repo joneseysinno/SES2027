@@ -26,6 +26,8 @@ pub enum DraftView {
     Set(NodeRef),
     /// A design made from scratch, in the 3D window.
     Design(NodeRef),
+    /// A drawing made by pulling, in the 3D window (ADR 0128).
+    Drawing(NodeRef),
     /// The field assemblies screen (start one when there are none).
     Assemblies,
     /// One field assembly: field view, ledger and sections.
@@ -41,7 +43,7 @@ impl DraftView {
     pub fn in_window(self) -> bool {
         matches!(
             self,
-            Self::Building | Self::Model | Self::Set(_) | Self::Design(_) | Self::AssemblyIn3d(_)
+            Self::Building | Self::Model | Self::Set(_) | Self::Design(_) | Self::Drawing(_) | Self::AssemblyIn3d(_)
         )
     }
 }
@@ -55,6 +57,7 @@ impl fmt::Display for DraftView {
             Self::Model => write!(f, "model"),
             Self::Set(id) => write!(f, "set-{id}"),
             Self::Design(id) => write!(f, "design-{id}"),
+            Self::Drawing(id) => write!(f, "drawing-{id}"),
             Self::Assemblies => write!(f, "assemblies"),
             Self::Assembly(id) => write!(f, "assembly-{id}"),
             Self::AssemblyIn3d(id) => write!(f, "assembly3d-{id}"),
@@ -78,6 +81,8 @@ impl FromStr for DraftView {
                     Self::Set(node(r)?)
                 } else if let Some(r) = s.strip_prefix("design-") {
                     Self::Design(node(r)?)
+                } else if let Some(r) = s.strip_prefix("drawing-") {
+                    Self::Drawing(node(r)?)
                 } else if let Some(r) = s.strip_prefix("assembly3d-") {
                     Self::AssemblyIn3d(node(r)?)
                 } else if let Some(r) = s.strip_prefix("assembly-") {
@@ -110,6 +115,7 @@ mod tests {
             DraftView::Assemblies,
             DraftView::Set(n),
             DraftView::Design(n),
+            DraftView::Drawing(n),
             DraftView::Assembly(n),
             DraftView::AssemblyIn3d(n),
         ] {

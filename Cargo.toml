@@ -10,6 +10,7 @@ members = [
     "crates/ses-units",
     "crates/ses-shapes",
     "crates/ses-view",
+    "crates/ses-draw",
     "crates/ses-wgpu",
     "crates/ses-wgpu-web",
     "crates/ses-graph",
@@ -95,6 +96,8 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.ses-wood]
 opt-level = 3
+[profile.dev.package.ses-draw]
+opt-level = 3
 [profile.dev.package.ses-ports]
 opt-level = 3
 [profile.dev.package.ses-framing]
@@ -110,6 +113,7 @@ ses-graphview = { path = "crates/ses-graphview" }
 ses-graph3d = { path = "crates/ses-graph3d" }
 ses-units = { path = "crates/ses-units" }
 ses-view = { path = "crates/ses-view" }
+ses-draw = { path = "crates/ses-draw" }
 ses-wgpu = { path = "crates/ses-wgpu" }
 ses-graph = { path = "crates/ses-graph" }
 ses-check = { path = "crates/ses-check" }

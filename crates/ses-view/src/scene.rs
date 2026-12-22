@@ -101,6 +101,60 @@ pub enum Prim {
         holes: Vec<([Length; 2], Length)>,
         depth: Length,
     },
+    /// A rolled or built shape (ADR 0128): one rounded box about the
+    /// piece's node less one rounded pocket, from z = 0 to `depth`. Every
+    /// AISC shape is one of these, fillets included.
+    Section {
+        section: Section2,
+        depth: Length,
+    },
+}
+
+/// A cross-section as two distance fields: inside the rounded box, outside
+/// the pocket. `mirror` folds x, so an I-shape's two pockets are one.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Section2 {
+    /// Half the width (x) and half the depth (y).
+    pub half: [Length; 2],
+    /// Radius of the box's corners.
+    #[serde(default)]
+    pub round: Length,
+    #[serde(default)]
+    pub pocket: Option<Pocket>,
+    #[serde(default)]
+    pub mirror: bool,
+}
+
+/// What is taken out of a [`Section2`]: a rounded box. Where it runs past
+/// the outside it is open on that side.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pocket {
+    pub at: [Length; 2],
+    pub half: [Length; 2],
+    /// Radius of its corners: the fillet.
+    #[serde(default)]
+    pub round: Length,
+}
+
+/// Signed distance to a rounded box about the origin.
+fn rounded_box(x: f64, y: f64, half: (f64, f64), r: f64) -> f64 {
+    let (qx, qy) = (x.abs() - half.0 + r, y.abs() - half.1 + r);
+    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
+}
+
+impl Section2 {
+    /// Signed distance in the section's plane, quanta. Inside the material
+    /// it is the true distance to the surface; outside it may read short,
+    /// never long.
+    pub fn distance(&self, x: f64, y: f64) -> f64 {
+        let mut d = rounded_box(x, y, v2(self.half), self.round.quanta() as f64);
+        if let Some(p) = &self.pocket {
+            let x = if self.mirror { x.abs() } else { x };
+            let (cx, cy) = v2(p.at);
+            d = d.max(-rounded_box(x - cx, y - cy, v2(p.half), p.round.quanta() as f64));
+        }
+        d
+    }
 }
 
 /// One primitive placed in its node, added or cut, optionally grown.
@@ -295,6 +349,12 @@ fn prim_distance(prim: &Prim, q: DVec3) -> f64 {
             let dz = (q.z - h / 2.0).abs() - h / 2.0;
             d2.max(dz).min(0.0) + (d2.max(0.0).powi(2) + dz.max(0.0).powi(2)).sqrt()
         }
+        Prim::Section { section, depth } => {
+            let d2 = section.distance(q.x, q.y);
+            let h = depth.quanta() as f64;
+            let dz = (q.z - h / 2.0).abs() - h / 2.0;
+            d2.max(dz).min(0.0) + (d2.max(0.0).powi(2) + dz.max(0.0).powi(2)).sqrt()
+        }
     }
 }
 
@@ -320,6 +380,10 @@ fn prim_bounds(prim: &Prim) -> (DVec3, DVec3) {
                 hi.y = hi.y.max(y);
             }
             (lo, hi)
+        }
+        Prim::Section { section, depth } => {
+            let (x, y) = v2(section.half);
+            (DVec3::new(-x, -y, 0.0), DVec3::new(x, y, depth.quanta() as f64))
         }
     }
 }

@@ -3,8 +3,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use ses_draw::{Drawing, Session};
 use ses_units::System;
-use ses_view::{Button, Controls, Mods, SixDof, Tool};
+use ses_view::{Button, Controls, Mods, SixDof};
 use ses_wgpu::{FrameGpu, FrameInputs, LineGpu, Loupe, ScenePack, Theme, Window};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
@@ -17,6 +18,10 @@ struct State {
     chip: Option<HtmlElement>,
     status: Option<HtmlElement>,
     theme: Theme,
+    /// Drawing by pulling (ses-draw, ADR 0128), while a drawing is open.
+    session: Option<Session>,
+    /// Called with the whole drawing (JSON) after each finished change.
+    on_drawing: Option<js_sys::Function>,
     pack: Option<ScenePack>,
     /// Called with each proposal (JSON) a tool makes.
     on_made: Option<js_sys::Function>,
@@ -30,6 +35,36 @@ struct State {
     dpr: f64,
     queued: bool,
     alive: bool,
+}
+
+impl State {
+    /// Give an input to the open drawing, or to the window's own controls.
+    fn input(
+        &mut self,
+        drawing: impl FnOnce(&mut Session, &mut Controls) -> bool,
+        own: impl FnOnce(&mut Controls) -> bool,
+    ) -> bool {
+        match &mut self.session {
+            Some(s) => {
+                let redraw = drawing(s, &mut self.controls);
+                self.repack();
+                redraw
+            }
+            None => own(&mut self.controls),
+        }
+    }
+
+    /// Send the scene to the GPU if the drawing changed it.
+    fn repack(&mut self) {
+        if !self.session.as_mut().is_some_and(Session::take_redraw) {
+            return;
+        }
+        if let Some(scene) = &self.controls.scene {
+            let pack = ScenePack::new(scene);
+            self.window.renderer.set_scene(&pack);
+            self.pack = Some(pack);
+        }
+    }
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -113,6 +148,8 @@ pub async fn start(
             .then(|| element(&status_id))
             .flatten(),
         theme: Theme::DARK,
+        session: None,
+        on_drawing: None,
         pack: None,
         on_made: None,
         on_context: None,
@@ -195,7 +232,11 @@ impl DraftWindow {
             let _ = st.canvas.set_pointer_capture(e.pointer_id());
             let _ = st.canvas.focus();
             drop(st);
-            let redraw = s.borrow_mut().controls.pointer_down(pos(&e), b, mods(&e));
+            let (px, m) = (pos(&e), mods(&e));
+            let redraw = s.borrow_mut().input(
+                |d, c| d.pointer_down(c, px, b, m),
+                |c| c.pointer_down(px, b, m),
+            );
             if redraw {
                 queue(&s);
             }
@@ -203,16 +244,25 @@ impl DraftWindow {
         let s = self.state.clone();
         self.on(t, "pointermove", move |e| {
             let e: PointerEvent = e.unchecked_into();
-            if s.borrow_mut().controls.pointer_move(pos(&e)) {
+            let px = pos(&e);
+            let redraw = s
+                .borrow_mut()
+                .input(|d, c| d.pointer_move(c, px), |c| c.pointer_move(px));
+            if redraw {
                 queue(&s);
             }
         })?;
         let s = self.state.clone();
         self.on(t, "pointerup", move |e| {
             let e: PointerEvent = e.unchecked_into();
-            if s.borrow_mut().controls.pointer_up(pos(&e)) {
+            let px = pos(&e);
+            let redraw = s
+                .borrow_mut()
+                .input(|d, c| d.pointer_up(c, px), |c| c.pointer_up(px));
+            if redraw {
                 queue(&s);
             }
+            send_drawing(&s);
             send_made(&s);
             send_context(&s);
         })?;
@@ -255,6 +305,9 @@ impl DraftWindow {
                 let redo = k == "y" || (k == "z" && e.shift_key());
                 if k == "z" || k == "y" {
                     e.prevent_default();
+                    if undo(&s, redo) {
+                        return;
+                    }
                     s.borrow_mut().controls.ask_undo(redo);
                     send_made(&s);
                 }
@@ -271,10 +324,8 @@ impl DraftWindow {
                     .is_some_and(|a| a == **st.canvas);
                 st.controls.cursor.is_some() || focused
             };
-            if ours && s.borrow_mut().controls.key(&e.key()) {
+            if ours && press(&s, &e.key()) {
                 e.prevent_default();
-                queue(&s);
-                send_made(&s);
             }
         })?;
         Ok(())
@@ -313,6 +364,7 @@ impl DraftWindow {
             serde_json::from_str(json).map_err(|e| err(format!("scene did not read: {e}")))?;
         {
             let mut st = self.state.borrow_mut();
+            st.session = None;
             let pack = ScenePack::new(&scene);
             st.window.renderer.set_scene(&pack);
             st.pack = Some(pack);
@@ -329,6 +381,7 @@ impl DraftWindow {
             serde_json::from_str(json).map_err(|e| err(format!("scene did not read: {e}")))?;
         {
             let mut st = self.state.borrow_mut();
+            st.session = None;
             let pack = ScenePack::new(&scene);
             st.window.renderer.set_scene(&pack);
             st.pack = Some(pack);
@@ -489,12 +542,73 @@ impl DraftWindow {
 
     /// Press a key from outside the canvas (toolbar buttons).
     pub fn key(&self, key: &str) -> bool {
-        let used = self.state.borrow_mut().controls.key(key);
-        if used {
-            queue(&self.state);
-            send_made(&self.state);
+        press(&self.state, key)
+    }
+
+    /// Open a drawing (ses-draw's `Drawing` as JSON) to draw in by pulling.
+    /// `fresh` looks at all of it; otherwise the camera, and anything being
+    /// pulled, stay. The next `set_scene` closes it.
+    pub fn set_drawing(&self, json: &str, fresh: bool) -> Result<(), JsValue> {
+        let d: Drawing =
+            serde_json::from_str(json).map_err(|e| err(format!("drawing did not read: {e}")))?;
+        {
+            let mut st = self.state.borrow_mut();
+            let st = &mut *st;
+            let fresh = fresh || st.session.is_none();
+            if fresh {
+                // No tool, handle or underlay of what was open before.
+                st.controls.set_tool_named("look");
+                st.controls.set_handles(Vec::new());
+                st.controls.set_underlay(&[]);
+                st.session = Some(Session::new());
+            }
+            if let Some(s) = &mut st.session {
+                s.load(&mut st.controls, d, fresh);
+            }
+            st.repack();
         }
-        used
+        queue(&self.state);
+        Ok(())
+    }
+
+    /// `f(json)` is called with the whole drawing after each finished
+    /// change: a pull let go, a length typed, a piece taken out, an undo.
+    pub fn on_drawing(&self, f: js_sys::Function) {
+        self.state.borrow_mut().on_drawing = Some(f);
+    }
+
+    /// The open drawing's tool: "pull", "point" or "profile".
+    pub fn set_draw_tool(&self, name: &str) -> bool {
+        let Some(t) = ses_draw::Tool::from_name(name) else {
+            return false;
+        };
+        if let Some(s) = &mut self.state.borrow_mut().session {
+            s.set_tool(t);
+        }
+        queue(&self.state);
+        true
+    }
+
+    /// The open drawing's tool now, "" when none is open.
+    pub fn draw_tool(&self) -> String {
+        let st = self.state.borrow();
+        st.session.as_ref().map(|s| s.tool().name()).unwrap_or_default().to_string()
+    }
+
+    /// The Profile tool's library shape (`W10x22`). False when the library
+    /// has none by that name.
+    pub fn set_profile(&self, name: &str) -> bool {
+        let known = match &mut self.state.borrow_mut().session {
+            Some(s) => s.set_profile(name),
+            None => false,
+        };
+        queue(&self.state);
+        known
+    }
+
+    /// Undo (or redo) in the open drawing.
+    pub fn undo_drawing(&self, redo: bool) -> bool {
+        undo(&self.state, redo)
     }
 
     /// Stop listening and drawing. The canvas can then be removed.
@@ -506,6 +620,49 @@ impl DraftWindow {
         for (target, name, c) in self.listeners.drain(..) {
             let _ = target.remove_event_listener_with_callback(name, c.as_ref().unchecked_ref());
         }
+    }
+}
+
+/// A key over the window. True when it was used.
+fn press(s: &Shared, key: &str) -> bool {
+    let used = s.borrow_mut().input(|d, c| d.key(c, key), |c| c.key(key));
+    if used {
+        queue(s);
+        send_made(s);
+        send_drawing(s);
+    }
+    used
+}
+
+/// Undo or redo in the open drawing; false when none is open.
+fn undo(s: &Shared, redo: bool) -> bool {
+    let open = {
+        let mut st = s.borrow_mut();
+        let st = &mut *st;
+        if let Some(d) = &mut st.session {
+            d.undo(&mut st.controls, redo);
+        }
+        st.repack();
+        st.session.is_some()
+    };
+    if open {
+        queue(s);
+        send_drawing(s);
+    }
+    open
+}
+
+/// Hand the host the open drawing, if it changed since last time.
+fn send_drawing(s: &Shared) {
+    let (drawing, f) = {
+        let mut st = s.borrow_mut();
+        let d = st.session.as_mut().and_then(Session::take_changed);
+        (d, st.on_drawing.clone())
+    };
+    if let (Some(d), Some(f)) = (drawing, f)
+        && let Ok(json) = serde_json::to_string(&d)
+    {
+        let _ = f.call1(&JsValue::NULL, &JsValue::from_str(&json));
     }
 }
 
@@ -634,6 +791,9 @@ fn draw(s: &Shared) {
         v.extend(c.underlay.iter().map(|l| LineGpu::of(l, &c.camera)));
         v.extend(c.overlay().iter().map(|l| LineGpu::of(l, &c.camera)));
         v.extend(c.handle_overlay().iter().map(|l| LineGpu::wide(l, &c.camera, 2.0)));
+        if let Some(d) = &st.session {
+            v.extend(d.overlay().iter().map(|(l, px)| LineGpu::wide(l, &c.camera, *px)));
+        }
         v
     };
     let labels: Option<String> = st.labels.as_ref().map(|_| {
@@ -670,8 +830,13 @@ fn draw(s: &Shared) {
         reach: c.grid_reach(),
         theme: st.theme,
     });
-    let chip = match c.handle_said().or_else(|| c.tool_chip()) {
+    let drawing = st.session.as_ref();
+    let own = || c.handle_said().or_else(|| c.tool_chip());
+    let chip = match drawing.map_or_else(own, |d| d.chip(c)) {
         Some(t) => Some((t, c.cursor)),
+        // A drawing has no grid to read a place from: a place there is
+        // what it sits on.
+        None if drawing.is_some() => None,
         None => c.readout().map(|r| (crate::chip_text(&r), c.cursor)),
     };
     // Beside the cursor, or beside the loupe's rim when it is out.
@@ -680,7 +845,7 @@ fn draw(s: &Shared) {
     } else {
         18.0
     };
-    let status = c.status();
+    let status = drawing.map_or_else(|| c.status(), |d| d.status(c));
     let bg = st.theme.background;
     if let Err(e) = st.window.render(&frame, bg) {
         web_sys::console::error_1(&e.to_string().into());

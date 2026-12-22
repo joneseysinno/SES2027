@@ -383,8 +383,18 @@ pub mod spaces {
     // One item inside a calculation page (ADR 0100): a pod, a value or a
     // compute node. NEVER STORED: a page is derived from its calc on read,
     // and these ids (a hash of the calc and the item) only name its items
-    // in the node editor's scene. Next free id: 78.
+    // in the node editor's scene.
     pub const PAGE_ITEM: SpaceDecl = SpaceDecl::new(77, "page_item");
+
+    // A drawing made by pulling (ses-draw, ADR 0128): its name and
+    // revision. `draft.pulled_for` (drawing, project). Allocated.
+    pub const PULL_DRAWING: SpaceDecl = SpaceDecl::new(78, "pull_drawing");
+
+    // One piece of such a drawing: its shape, its pull and where on its
+    // face it starts. `draft.piece_of` (piece, drawing); `draft.on_face`
+    // (piece, on), attr `face`: the piece it sits on (none: the ground).
+    // Never where it is in space. Allocated. Next free id: 80.
+    pub const PULL_PIECE: SpaceDecl = SpaceDecl::new(79, "pull_piece");
 }
 
 #[cfg(test)]
