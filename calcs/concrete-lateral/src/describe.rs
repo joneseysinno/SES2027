@@ -107,11 +107,16 @@ pub fn schema() -> Schema {
             "wall",
             Kind::Table {
                 columns: vec![
-                    InputSpec::new("/name", "Name", "", Kind::Text { multiline: false }),
-                    InputSpec::new("/x_ft", "From left", "", Kind::number(Dim::Length, "ft")),
-                    InputSpec::new("/sill_ft", "Sill", "", Kind::number(Dim::Length, "ft")),
-                    InputSpec::new("/width_ft", "Width", "", Kind::number(Dim::Length, "ft")),
-                    InputSpec::new("/height_ft", "Height", "", Kind::number(Dim::Length, "ft")),
+                    InputSpec::new("/name", "Name", "", Kind::Text { multiline: false })
+                        .help("The mark on the plan (W1, D2)."),
+                    InputSpec::new("/x_ft", "From left", "", Kind::number(Dim::Length, "ft"))
+                        .help("From the left end of the wall to the opening."),
+                    InputSpec::new("/sill_ft", "Sill", "", Kind::number(Dim::Length, "ft"))
+                        .help("From the base of the wall to the bottom of the opening. 0 for a door."),
+                    InputSpec::new("/width_ft", "Width", "", Kind::number(Dim::Length, "ft"))
+                        .help("Rough opening width."),
+                    InputSpec::new("/height_ft", "Height", "", Kind::number(Dim::Length, "ft"))
+                        .help("Rough opening height, sill to head."),
                 ],
                 blank: json!({
                     "name": "",
@@ -170,13 +175,20 @@ pub fn schema() -> Schema {
             "loading",
             Kind::Table {
                 columns: vec![
-                    InputSpec::new("/name", "Name", "", Kind::Text { multiline: false }),
-                    InputSpec::new("/x_ft", "From left", "", Kind::number(Dim::Length, "ft")),
-                    InputSpec::new("/bearing_in", "Bearing", "", Kind::number(Dim::Length, "in")),
-                    InputSpec::new("/dead_kips", "D", "", Kind::number(Dim::Force, "kips")),
-                    InputSpec::new("/live_kips", "L", "", Kind::number(Dim::Force, "kips")),
-                    InputSpec::new("/roof_live_kips", "Lr", "", Kind::number(Dim::Force, "kips")),
-                    InputSpec::new("/snow_kips", "S", "", Kind::number(Dim::Force, "kips")),
+                    InputSpec::new("/name", "Name", "", Kind::Text { multiline: false })
+                        .help("What bears here (girder, post)."),
+                    InputSpec::new("/x_ft", "From left", "", Kind::number(Dim::Length, "ft"))
+                        .help("From the left end of the wall to the centre of the load."),
+                    InputSpec::new("/bearing_in", "Bearing", "", Kind::number(Dim::Length, "in"))
+                        .help("Length of the bearing along the wall."),
+                    InputSpec::new("/dead_kips", "D", "", Kind::number(Dim::Force, "kips"))
+                        .help("Dead load, service level."),
+                    InputSpec::new("/live_kips", "L", "", Kind::number(Dim::Force, "kips"))
+                        .help("Live load, service level."),
+                    InputSpec::new("/roof_live_kips", "Lr", "", Kind::number(Dim::Force, "kips"))
+                        .help("Roof live load, service level."),
+                    InputSpec::new("/snow_kips", "S", "", Kind::number(Dim::Force, "kips"))
+                        .help("Snow load, service level."),
                 ],
                 blank: json!({
                     "name": "",

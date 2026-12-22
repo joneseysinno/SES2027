@@ -597,6 +597,61 @@ textarea.eng-box { min-height: 90px; width: 100%; max-width: none; }
 .eng-cell .eng-box { width: 100%; max-width: none; field-sizing: fixed; min-width: 7ch; }
 .eng-cell .eng-box.page-header-title { max-width: 320px; }
 .eng-cell .eng-box.mono { font-family: Consolas, "Cascadia Mono", monospace; }
+
+/* The input table (InputTable): centred headers, rounded cells, an empty
+   row at the bottom, and the row's buttons at its end. */
+.it { margin: 4px 0 10px; }
+.it-title { margin: 0 0 4px; font-size: 13px; text-align: center; }
+.it-table { width: 100%; border-collapse: separate; border-spacing: 3px 4px; font-size: 13px; }
+.it table.it-table th { padding: 2px 0; border: 0; text-align: center; vertical-align: bottom; white-space: normal; line-height: 1.35; }
+.it table.it-table td { padding: 0; border: 0; vertical-align: middle; }
+.it-keep { white-space: nowrap; }
+.it-unit { font-weight: 400; }
+.it table.it-table .eng-info { width: 16px; height: 16px; font-size: 10px; margin-left: 2px; vertical-align: middle; }
+.it-cell .eng-box, .it-cell select.eng-box.choice { border-radius: 9px; }
+.it .it-cell .eng-cell .eng-box { min-width: 36px; padding-left: 4px; padding-right: 4px; }
+/* Room to type an expression: a narrow box widens over its neighbour.
+   The margin takes the width back, so the column itself does not move. */
+.it .it-cell .eng-cell .eng-slot:not(.text) .eng-box:focus { min-width: 14ch; margin-right: -14ch; position: relative; z-index: 3; }
+.it .it-cell .eng-cell .eng-slot.text .eng-box { min-width: 10ch; padding-left: 6px; padding-right: 2px; }
+.it-cell .eng-slot:not(.text) .eng-box { text-align: center; }
+/* A dropdown looks like the boxes beside it. */
+.it .it-cell .eng-cell .eng-slot select.eng-box.choice {
+  appearance: none; -webkit-appearance: none; min-width: 11.5ch; padding-right: 17px; padding-left: 6px; font: inherit;
+  background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667085' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 8px center / 9px;
+}
+.stage.dense .it-na { padding: 2px 6px; }
+/* The header says the unit; the row's link button says the link. */
+.it-cell:not(.own-unit) .eng-unit, .it-cell .eng-link { display: none; }
+/* The expression mark sits in the box, so rows with and without one line up. */
+.it-cell .eng-fx { position: absolute; right: 5px; font-size: 11px; z-index: 1; }
+.it-check { text-align: center; }
+.it-na {
+  text-align: center; color: var(--muted); background: var(--line-soft);
+  border: 1px solid transparent; border-radius: 9px; padding: 5px 8px;
+}
+.it-row.empty .eng-box { border-style: dashed; background-color: transparent; }
+.it-row.empty select.eng-box { color: var(--muted); }
+.it-row.empty .eng-box:focus { border-style: solid; background-color: var(--card); }
+.it-row.linked .eng-box.locked { background-color: var(--info-tint); border-color: var(--info-line); color: var(--info-text); }
+.it-table .it-tools { width: 1%; white-space: nowrap; }
+.it-buttons { display: flex; gap: 0; }
+.it-btn {
+  width: 24px; height: 24px; padding: 3px; flex: 0 0 auto; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--muted); cursor: pointer; display: inline-flex;
+}
+.it-btn svg { width: 16px; height: 16px; }
+.it-btn:hover:not(:disabled) { background: var(--btn-hover); color: var(--text); }
+.it-btn.on { background: var(--info-bg); border-color: var(--info-line); color: var(--info-text); }
+.it-btn.danger:hover:not(:disabled) { background: var(--bad-bg); color: var(--bad); }
+.it-btn:disabled { opacity: .35; cursor: default; }
+.it-panel {
+  border: 1px solid var(--info-line); background: var(--info-tint); border-radius: 9px;
+  padding: 8px 12px; font-size: 12.5px; font-weight: 400; text-align: left; color: var(--text);
+}
+.it-panel > strong { display: block; margin-bottom: 4px; }
+.it-link { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.it-link .eng { flex: 1 1 320px; margin: 0; padding: 0; border: 0; background: none; }
 .eng-strip { display: flex; flex-direction: column; gap: 0; margin-bottom: 12px; }
 
 /* --- planning suite ------------------------------------------------------ */

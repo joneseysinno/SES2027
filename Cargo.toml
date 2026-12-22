@@ -157,7 +157,7 @@ suite-library-ui = { path = "suites/library-ui" }
 # Storage: infinite-db 0.6 (claim ledger). ses-graph is the only crate that
 # calls it. Pinned exactly: SES is the test bed for infinite-db, and every
 # bump is a deliberate step recorded in docs/infinite-db/feedback.md.
-infinite-db = { version = "=0.6.0", default-features = false, features = ["embedded"] }
+infinite-db = { version = "=0.6.1", default-features = false, features = ["embedded"] }
 # Lenses over the ledger (higraph, place forest). Only ses-graph uses it.
 infinite-db-reader = { version = "=0.2.0", features = ["higraph"] }
 

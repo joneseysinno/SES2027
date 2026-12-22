@@ -43,7 +43,7 @@
 
 use dioxus::prelude::*;
 
-use super::cite::{Citation, EngineerInfoBody, InfoTable, InfoTables};
+use super::cite::{Citation, EngineerInfoBody, InfoChoices, InfoTable, InfoTables};
 use super::usage::{InputUse, UsageButton, UsagePanel, UsedByPanel};
 use crate::expr::{evaluate_with, explain, format_number};
 
@@ -407,6 +407,10 @@ pub fn EngineerInput(
     // Enter added the item): put that into the box.
     let mut sent = use_signal(|| None::<String>);
 
+    // Escape was pressed: the change event that leaving the box fires is
+    // not an entry.
+    let mut dropped = use_signal(|| false);
+
     let choice_mode = choice.is_some();
     let text_mode = text.is_some() || choice_mode;
     let focused = typing().is_some();
@@ -456,6 +460,11 @@ pub fn EngineerInput(
     // render, so a render made from an older keystroke would overwrite
     // characters typed after it (4000 stored as 400).
     let box_value = idle.clone();
+    // And that first text never changes: a box nobody has typed in shows
+    // its initial value, so a new one would appear in it even while it has
+    // the cursor (a table row filling in its other cells as you Tab on),
+    // and the next key would be typed after it.
+    let first_text = use_hook(|| idle.clone());
 
     // Number mode: hand a readable entry over. Answers the error, if any.
     let unit_c = unit.clone();
@@ -513,6 +522,10 @@ pub fn EngineerInput(
     };
     let take_key = take_number.clone();
     let on_change = move |e: FormEvent| {
+        if *dropped.peek() {
+            dropped.set(false);
+            return;
+        }
         let t = e.value();
         if text_mode {
             if !live {
@@ -546,6 +559,7 @@ pub fn EngineerInput(
         let stored_expr = stored_expr.clone();
         let bad_typed = shown_bad.as_ref().map(|b| b.typed.clone());
         move |_| {
+            dropped.set(false);
             // Focus brings the stored expression back to edit.
             let start = match (&stored_expr, &bad_typed) {
                 (_, Some(t)) => t.clone(),
@@ -608,6 +622,9 @@ pub fn EngineerInput(
                 }
                 // Put the stored value back and leave the box.
                 bad.set(None);
+                // A box that hands over on leaving must not hand over what
+                // Escape threw away.
+                dropped.set(!live);
                 let js = format!(
                     "const b = document.getElementById({}); if (b) b.blur();",
                     serde_json::to_string(&id).unwrap_or_default()
@@ -799,7 +816,7 @@ pub fn EngineerInput(
             textarea {
                 id: "{id}",
                 class: "{box_class}",
-                initial_value: "{box_value}",
+                initial_value: "{first_text}",
                 placeholder: "{placeholder}",
                 disabled,
                 readonly: is_locked,
@@ -819,7 +836,7 @@ pub fn EngineerInput(
                 r#type: "{input_type}",
                 inputmode,
                 size: if text_mode { None } else { Some(size) },
-                initial_value: "{box_value}",
+                initial_value: "{first_text}",
                 placeholder: "{placeholder}",
                 autocomplete,
                 list,
@@ -989,20 +1006,7 @@ pub fn EngineerInput(
                         InfoTables { tables }
                     }
                     if !about_list.is_empty() {
-                        div { class: "eng-block",
-                            h5 { "Choices" }
-                            dl { class: "eng-choices",
-                                for c in about_list {
-                                    div { key: "{c.id}", class: if c.id == chosen { "on" } else { "" },
-                                        dt {
-                                            "{c.label}"
-                                            if c.id == chosen { em { " (chosen)" } }
-                                        }
-                                        dd { if c.about.is_empty() { "—" } else { "{c.about}" } }
-                                    }
-                                }
-                            }
-                        }
+                        InfoChoices { choices: about_list, chosen }
                     }
                 }
             }

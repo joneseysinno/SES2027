@@ -21,8 +21,8 @@ use ses_calc::work::WorkStep;
 use ses_report::math::{MATH_CSS, equations_html};
 
 use ses_ui::{
-    ChoiceEntry, Citation, EngineerInput, TextEntry, InputUse, Inputs, Pod, UsageButton, UsagePanel, UseCheck, UseStep,
-    Wide,
+    CellKind, CellValue, ChoiceEntry, Citation, EngineerInput, InputTable, InputUse, Inputs, Pod, TableCell,
+    TableColumn, TableEdit, TableRow, TextEntry, UsageButton, UsagePanel, UseCheck, UseStep, Wide,
 };
 
 const CSS: &str = r#"
@@ -43,12 +43,6 @@ const CSS: &str = r#"
 .cf-row .cf-bad { font-size: 12px; color: #c0392b; margin: 0 0 4px; }
 .cf-row .cf-cites { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 4px; }
 .cf-row .cf-cites span { font-size: 11px; color: var(--muted); border-bottom: 1px dotted var(--muted); cursor: help; }
-.cf-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.cf-table th { text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); padding: 2px 4px; }
-.cf-table td { padding: 2px 4px; }
-.cf-table td input, .cf-table td select { width: 100%; box-sizing: border-box; }
-.cf-table td input.cf-cell-bad { border-color: #c0392b; background: rgba(192,57,43,.06); }
-.cf-table td .cf-cell-why { font-size: 11px; color: #c0392b; }
 .cf-more { align-self: flex-start; }
 .cf-view { margin: 0 0 8px; }
 .pod .pod { box-shadow: none; border: 1px solid var(--line, #ddd); background: var(--bg-soft, transparent); }
@@ -465,16 +459,7 @@ fn InputRow(
             };
             let to_shown = |v: f64| convert(v, unit, &shown_unit).unwrap_or(v);
             let shown = value.as_f64().map(to_shown);
-            let limits = match (min, max) {
-                (Some(a), Some(b)) => format!(
-                    "Between {} and {} {shown_unit}.",
-                    nice(to_shown(*a)),
-                    nice(to_shown(*b))
-                ),
-                (Some(a), None) => format!("At least {} {shown_unit}.", nice(to_shown(*a))),
-                (None, Some(b)) => format!("At most {} {shown_unit}.", nice(to_shown(*b))),
-                (None, None) => String::new(),
-            };
+            let limits = limits(*min, *max, &shown_unit, to_shown);
             let stored_unit = unit.clone();
             let back_unit = shown_unit.clone();
             let p = path.clone();
@@ -526,11 +511,7 @@ fn InputRow(
                 .position(|o| o.value == value)
                 .map(|i| i.to_string())
                 .unwrap_or_default();
-            let choices: Vec<ses_ui::Choice> = options
-                .iter()
-                .enumerate()
-                .map(|(i, o)| ses_ui::Choice::new(i.to_string(), o.label.clone()).about(o.about.clone()))
-                .collect();
+            let choices = choices_of(options);
             rsx! {
                 ChoiceEntry {
                     label: label.clone(),
@@ -587,71 +568,39 @@ fn InputRow(
         }
         Kind::Table { columns, blank } => {
             let rows = value.as_array().cloned().unwrap_or_default();
-            let p_add = path.clone();
-            let rows_add = rows.clone();
-            let blank = blank.clone();
-            let fixed = spec.fixed_rows;
+            let shown: Vec<TableRow> = rows
+                .iter()
+                .enumerate()
+                .map(|(ix, row)| TableRow {
+                    cells: columns
+                        .iter()
+                        .map(|c| {
+                            let at = format!("{path}/{ix}{}", c.path);
+                            let mut cell = TableCell::new(cell_value(&c.kind, row.pointer(&c.path)));
+                            // A cell keeps its expression too, and may use
+                            // the sheet's names.
+                            cell.expr = store.and_then(|s| s.exprs.read().get(&at).cloned());
+                            cell.invalid = store.and_then(|s| s.problem(&at));
+                            cell
+                        })
+                        .collect(),
+                    link: None,
+                })
+                .collect();
+            let table = path.clone();
+            let cols = columns.clone();
+            let blank_row = blank.clone();
             rsx! {
-                table { class: "cf-table",
-                    tr {
-                        for c in columns.iter() {
-                            th { "{c.label}" }
-                        }
-                        if !fixed {
-                            th {}
-                        }
-                    }
-                    for (ix , row) in rows.iter().enumerate() {
-                        tr { key: "{ix}",
-                            for c in columns.iter() {
-                                td {
-                                    TableCell {
-                                        spec: c.clone(),
-                                        value: row.pointer(&c.path).cloned().unwrap_or(Value::Null),
-                                        path: format!("{path}/{ix}{}", c.path),
-                                        names: names.clone(),
-                                        on_edit: move |e| on_edit.call(e),
-                                    }
-                                }
-                            }
-                            if !fixed {
-                              td {
-                                button {
-                                    class: "btn small",
-                                    r#type: "button",
-                                    title: "Remove this row",
-                                    onclick: {
-                                        let p = path.clone();
-                                        let rows = rows.clone();
-                                        move |_| {
-                                            let mut r = rows.clone();
-                                            if ix < r.len() {
-                                                r.remove(ix);
-                                            }
-                                            if let Some(s) = store {
-                                                s.remove_row(&p, ix);
-                                            }
-                                            on_edit.call((p.clone(), Value::Array(r)));
-                                        }
-                                    },
-                                    "×"
-                                }
-                              }
-                            }
-                        }
-                    }
-                }
-                if !fixed {
-                    button {
-                        class: "btn small",
-                        r#type: "button",
-                        onclick: move |_| {
-                            let mut r = rows_add.clone();
-                            r.push(blank.clone());
-                            on_edit.call((p_add.clone(), Value::Array(r)));
-                        },
-                        "Add {spec.label.to_lowercase()}"
-                    }
+                InputTable {
+                    title: label.clone(),
+                    columns: columns.iter().map(|c| table_column(c, blank)).collect::<Vec<_>>(),
+                    rows: shown,
+                    expressions: store.is_some(),
+                    names: names.clone(),
+                    fixed: spec.fixed_rows,
+                    on_edit: move |edit: TableEdit| {
+                        table_edit(&table, &cols, &blank_row, &rows, edit, store, on_edit);
+                    },
                 }
             }
         }
@@ -691,92 +640,141 @@ fn InputRow(
     }
 }
 
-/// One cell of a table row: a compact control without the info body.
-#[component]
-fn TableCell(
-    spec: InputSpec,
-    value: Value,
-    path: String,
-    /// The sheet's names a cell's expression may use.
-    #[props(default)]
-    names: Vec<ses_ui::NameValue>,
+/// A column of a method's table as the shared table draws it. What a new
+/// row starts with shows grey in the empty row.
+fn table_column(spec: &InputSpec, blank: &Value) -> TableColumn {
+    let start = blank.pointer(&spec.path);
+    let (kind, unit, start) = match &spec.kind {
+        Kind::Number { unit, optional, .. } => (
+            CellKind::Number { optional: *optional, integer: false, plain: false },
+            unit.clone(),
+            start.and_then(Value::as_f64).map(nice).unwrap_or_default(),
+        ),
+        Kind::Choice { options } => (
+            CellKind::Choice(choices_of(options)),
+            String::new(),
+            options.iter().find(|o| Some(&o.value) == start).map(|o| o.label.clone()).unwrap_or_default(),
+        ),
+        Kind::Toggle => (CellKind::Toggle, String::new(), String::new()),
+        _ => (
+            CellKind::Text,
+            String::new(),
+            start.and_then(Value::as_str).unwrap_or_default().to_string(),
+        ),
+    };
+    let mut c = TableColumn::new(spec.path.clone(), spec.label.clone(), kind)
+        .unit(unit)
+        .start(start)
+        .about(spec.help.clone().unwrap_or_default());
+    c.restrictions = match &spec.kind {
+        Kind::Number { unit, min, max, .. } => limits(*min, *max, unit, |v| v),
+        _ => String::new(),
+    };
+    c.refs = citations(&spec.code);
+    c
+}
+
+/// Options named by position: their values may be any JSON.
+fn choices_of(options: &[ses_calc::schema::Choice]) -> Vec<ses_ui::Choice> {
+    options
+        .iter()
+        .enumerate()
+        .map(|(i, o)| ses_ui::Choice::new(i.to_string(), o.label.clone()).about(o.about.clone()))
+        .collect()
+}
+
+fn cell_value(kind: &Kind, v: Option<&Value>) -> CellValue {
+    let v = v.unwrap_or(&Value::Null);
+    match kind {
+        Kind::Number { .. } => CellValue::Number(v.as_f64()),
+        Kind::Choice { options } => CellValue::Choice(
+            options.iter().position(|o| o.value == *v).map(|i| i.to_string()).unwrap_or_default(),
+        ),
+        Kind::Toggle => CellValue::Toggle(v.as_bool().unwrap_or(false)),
+        _ => CellValue::Text(v.as_str().unwrap_or_default().to_string()),
+    }
+}
+
+/// A cell's entry as the method stores it. `None`: nothing to store.
+fn stored_value(kind: &Kind, value: CellValue) -> Option<Value> {
+    Some(match value {
+        CellValue::Number(Some(x)) => serde_json::json!(x),
+        CellValue::Number(None) => Value::Null,
+        CellValue::Text(t) => Value::String(t),
+        CellValue::Toggle(b) => Value::Bool(b),
+        CellValue::Choice(ix) => {
+            let Kind::Choice { options } = kind else { return None };
+            options.get(ix.parse::<usize>().ok()?)?.value.clone()
+        }
+        CellValue::NotUsed => return None,
+    })
+}
+
+/// Apply what the person did in the table at `table` (its input path) to
+/// the sheet: `rows` as they were drawn, and the expressions beside them.
+fn table_edit(
+    table: &str,
+    columns: &[InputSpec],
+    blank: &Value,
+    rows: &[Value],
+    edit: TableEdit,
+    store: Option<ExprStore>,
     on_edit: EventHandler<(String, Value)>,
-) -> Element {
-    let store = try_use_context::<ExprStore>();
-    match &spec.kind {
-        Kind::Choice { options } => {
-            let opts = options.clone();
-            let now = options
-                .iter()
-                .position(|o| o.value == value)
-                .map(|i| i.to_string())
-                .unwrap_or_default();
-            let choices: Vec<ses_ui::Choice> = options
-                .iter()
-                .enumerate()
-                .map(|(i, o)| ses_ui::Choice::new(i.to_string(), o.label.clone()).about(o.about.clone()))
-                .collect();
-            rsx! {
-                ChoiceEntry {
-                    compact: true,
-                    choice: now,
-                    choices,
-                    on_choice: move |ix: String| {
-                        if let Ok(ix) = ix.parse::<usize>()
-                            && let Some(o) = opts.get(ix)
-                        {
-                            on_edit.call((path.clone(), o.value.clone()));
-                        }
-                    },
-                }
+) {
+    let kind = |col: &str| columns.iter().find(|c| c.path == col).map(|c| &c.kind);
+    let send = |rows: Vec<Value>| on_edit.call((table.to_string(), Value::Array(rows)));
+    match edit {
+        TableEdit::Add { col, value, expr } => {
+            let Some(v) = kind(&col).and_then(|k| stored_value(k, value)) else { return };
+            let mut row = blank.clone();
+            ses_calc::schema::set(&mut row, &col, v);
+            if let Some(s) = store {
+                s.set(&format!("{table}/{}{col}", rows.len()), expr);
+            }
+            send(rows.iter().cloned().chain([row]).collect());
+        }
+        TableEdit::Set { row, col, value } => {
+            if let Some(v) = kind(&col).and_then(|k| stored_value(k, value)) {
+                on_edit.call((format!("{table}/{row}{col}"), v));
             }
         }
-        Kind::Number { optional, unit, .. } => {
-            let optional = *optional;
-            // A cell keeps its expression too, and may use the sheet's names.
-            let expr = store.and_then(|s| s.exprs.read().get(&path).cloned());
-            let invalid = store.and_then(|s| s.problem(&path));
-            let p_expr = path.clone();
-            let on_expr = store.map(|s| EventHandler::new(move |e: Option<String>| s.set(&p_expr, e)));
-            rsx! {
-                EngineerInput {
-                    compact: true,
-                    value: value.as_f64(),
-                    unit: unit.clone(),
-                    optional,
-                    expr,
-                    on_expr,
-                    names: names.clone(),
-                    invalid,
-                    placeholder: if optional { "—".to_string() } else { String::new() },
-                    on_value: move |v: Option<f64>| {
-                        let v = match v {
-                            Some(x) => serde_json::json!(x),
-                            None => Value::Null,
-                        };
-                        on_edit.call((path.clone(), v));
-                    },
-                }
+        TableEdit::Expr { row, col, expr } => {
+            if let Some(s) = store {
+                s.set(&format!("{table}/{row}{col}"), expr);
             }
         }
-        Kind::Toggle => rsx! {
-            input {
-                r#type: "checkbox",
-                checked: value.as_bool().unwrap_or(false),
-                onchange: move |e| on_edit.call((path.clone(), Value::Bool(e.checked()))),
+        TableEdit::Duplicate { row } => {
+            let Some(copy) = rows.get(row).cloned() else { return };
+            if let Some(s) = store {
+                s.duplicate_row(table, row);
             }
-        },
-        _ => {
-            let text = value.as_str().unwrap_or_default().to_string();
-            rsx! {
-                TextEntry {
-                    compact: true,
-                    text,
-                    live: false,
-                    on_text: move |t: String| on_edit.call((path.clone(), Value::String(t))),
-                }
-            }
+            let mut next = rows.to_vec();
+            next.insert(row + 1, copy);
+            send(next);
         }
+        TableEdit::Delete { row } => {
+            if row >= rows.len() {
+                return;
+            }
+            if let Some(s) = store {
+                s.remove_row(table, row);
+            }
+            let mut next = rows.to_vec();
+            next.remove(row);
+            send(next);
+        }
+        // A method's own table has nothing to link to yet.
+        TableEdit::Link { .. } | TableEdit::Unlink { .. } => {}
+    }
+}
+
+/// "Between 1 and 4 ft.", with each limit put through `shown`.
+fn limits(min: Option<f64>, max: Option<f64>, unit: &str, shown: impl Fn(f64) -> f64) -> String {
+    match (min, max) {
+        (Some(a), Some(b)) => format!("Between {} and {} {unit}.", nice(shown(a)), nice(shown(b))),
+        (Some(a), None) => format!("At least {} {unit}.", nice(shown(a))),
+        (None, Some(b)) => format!("At most {} {unit}.", nice(shown(b))),
+        (None, None) => String::new(),
     }
 }
 
@@ -795,4 +793,25 @@ fn expr_name(spec: &InputSpec, names: &[ses_ui::NameValue]) -> String {
 
 fn nice(v: f64) -> String {
     ses_ui::format_number(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ses_calc::units::Dim;
+
+    #[test]
+    fn a_new_row_shows_what_it_starts_with() {
+        let blank = serde_json::json!({ "w_ft": 4.0, "bar": "N5", "name": "", "q": null });
+        let w = InputSpec::new("/w_ft", "Width", "", Kind::range(Dim::Length, "ft", Some(1.0), None)).help("Clear width.");
+        let c = table_column(&w, &blank);
+        assert_eq!((c.start.as_str(), c.unit.as_str(), c.summary.as_str()), ("4", "ft", "Clear width."));
+        assert_eq!(c.restrictions, "At least 1 ft.");
+        let bar = InputSpec::new("/bar", "Bar", "", Kind::choice(&[("N4", "#4"), ("N5", "#5")]));
+        assert_eq!(table_column(&bar, &blank).start, "#5");
+        assert_eq!(cell_value(&bar.kind, blank.pointer("/bar")), CellValue::Choice("1".into()));
+        assert_eq!(stored_value(&bar.kind, CellValue::Choice("0".into())), Some(serde_json::json!("N4")));
+        assert_eq!(stored_value(&bar.kind, CellValue::Choice("".into())), None);
+        assert_eq!(stored_value(&w.kind, CellValue::Number(None)), Some(Value::Null));
+    }
 }

@@ -3,6 +3,8 @@
 
 use dioxus::prelude::*;
 
+use super::Choice;
+
 /// One printed-source citation for the info body.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Citation {
@@ -137,6 +139,27 @@ pub(crate) fn EngineerInfoBody(
                             span { class: "loc", "{c.loc}" if c.confirm { "†" } }
                             span { class: "title", "{c.title}" }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What each option of a dropdown means, the chosen one marked.
+#[component]
+pub(crate) fn InfoChoices(choices: Vec<Choice>, #[props(default)] chosen: String) -> Element {
+    rsx! {
+        div { class: "eng-block",
+            h5 { "Choices" }
+            dl { class: "eng-choices",
+                for c in choices {
+                    div { key: "{c.id}", class: if c.id == chosen { "on" } else { "" },
+                        dt {
+                            "{c.label}"
+                            if c.id == chosen { em { " (chosen)" } }
+                        }
+                        dd { if c.about.is_empty() { "—" } else { "{c.about}" } }
                     }
                 }
             }

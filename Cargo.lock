@@ -2891,9 +2891,9 @@ dependencies = [
 
 [[package]]
 name = "infinite-db"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e9deded662a6d3830911febe61c540028827b7506146d7f24111c889cdc3302"
+checksum = "d22c67c9ff8805640a0b1e3dc5e4ef5986d0db89e685af177e76f09b591d5204"
 dependencies = [
  "arc-swap",
  "blake3",

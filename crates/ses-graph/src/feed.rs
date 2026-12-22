@@ -16,8 +16,8 @@ use ses_ports::{Commits, GraphResult, NodeRef};
 
 use crate::{claims, GraphDb};
 
-/// More claims than this since a cursor: tell the follower to reload
-/// everything instead of naming every node.
+/// At most this many claims per answer; the follower asks again from the
+/// cursor for the rest.
 const MOST_CLAIMS: usize = 20_000;
 
 pub(crate) fn encode(vector: &VersionVector) -> String {
@@ -40,8 +40,7 @@ pub(crate) fn decode(text: &str) -> Option<VersionVector> {
 impl GraphDb {
     pub(crate) fn commits_after_cursor(&self, cursor: Option<&str>) -> GraphResult<Commits> {
         // The committed position now. No seal: the feed reads committed
-        // claims, and a seal checkpoints (0.6.0), which every poll would
-        // pay for (feedback F-16).
+        // claims and needs no index caught up.
         let read = self.db.read();
         let now = read.version_vector();
         let Some(text) = cursor else {
@@ -54,6 +53,7 @@ impl GraphDb {
             cursor: encode(vector),
             touched: Vec::new(),
             at_ms: 0,
+            more: false,
             reset: true,
         };
         let Some(from) = decode(text) else {
@@ -70,25 +70,22 @@ impl GraphDb {
             Ok(stream) => stream,
             Err(_) => return Ok(reset(now)),
         };
-        let chunk = stream.next_chunk(MOST_CLAIMS + 1);
-        if chunk.len() > MOST_CLAIMS {
-            return Ok(reset(now));
-        }
-        // The cursor moves to the newest revision seen per session (the
-        // stream keeps its own but does not show it: feedback F-15). A
-        // folded session is already admitted in full and stays folded.
-        let mut cursor = from;
+        // At most MOST_CLAIMS per answer; the stream says where it stopped
+        // (0.6.1, feedback F-15), so a long catch-up comes in pages instead
+        // of a reset.
+        let chunk = stream.next_chunk(MOST_CLAIMS);
+        let cursor = stream.cursor();
         let mut touched = BTreeSet::new();
         let mut at_ms = 0;
         for claim in &chunk {
             at_ms = at_ms.max(claim.revision().stamp().physical_ms);
-            cursor.raise(claim.session(), claim.revision());
             self.nodes_of(claim, &mut touched);
         }
         Ok(Commits {
             cursor: encode(&cursor),
             touched: touched.into_iter().collect(),
             at_ms,
+            more: stream.remaining() > 0,
             reset: false,
         })
     }
