@@ -54,8 +54,12 @@ impl Problem {
 
 /// Every problem as one message: "1 invalid input: Opening (…)".
 pub fn summary(problems: &[Problem]) -> String {
-    let n = problems.len();
-    let list: Vec<String> = problems.iter().map(|p| format!("{} ({})", p.label, p.why)).collect();
+    stop_line(&problems.iter().map(|p| format!("{} ({})", p.label, p.why)).collect::<Vec<_>>())
+}
+
+/// The message of a sheet stopped by the inputs `list` names.
+pub fn stop_line(list: &[String]) -> String {
+    let n = list.len();
     format!(
         "{n} invalid input{}: {}. Fix {} to run the sheet.",
         if n == 1 { "" } else { "s" },

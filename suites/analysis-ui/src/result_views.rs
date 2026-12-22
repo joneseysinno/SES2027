@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use ses_calc::work::WorkStep;
 use ses_report::math::{MATH_CSS, equations_html, text_html};
 use ses_report::verify::recheck;
-use ses_ui::{Button, Commands, ConfirmButton, ProjectSelect};
+use ses_ui::{Button, Commands, ConfirmButton, ProjectSelect, UnreadInputs};
 
 use super::page_save::PageSave;
 use super::ratios::RatioChip;
@@ -46,6 +46,11 @@ pub fn AnalysisTitle(save: PageSave) -> Element {
 /// Ratio chips for the analysis header center.
 #[component]
 pub fn RatioChips(chips: Vec<RatioChip>) -> Element {
+    // Ratios of a sheet that is stopped are from an old value.
+    let unread = use_hook(try_consume_context::<UnreadInputs>);
+    if stopped(unread).is_some() {
+        return rsx! { div { class: "ratio-chip bad", span { class: "value", "Not run" } } };
+    }
     if chips.is_empty() {
         return rsx! { span { class: "muted", "—" } };
     }
@@ -119,14 +124,10 @@ pub fn ResultsPage(
     children: Element,
 ) -> Element {
     let mut book = use_signal(|| false);
-    let exprs = try_use_context::<ses_calc_ui::ExprStore>();
-    let (invalid, first) = match exprs {
-        Some(x) if !(x.problems)().is_empty() => {
-            let all = (x.problems)();
-            (Some(ses_calc::exprs::summary(&all)), all.first().map(|p| p.path.clone()))
-        }
-        _ => (None, None),
-    };
+    let unread = ses_ui::use_unread_above();
+    let stop = stopped(unread);
+    // Nothing to print from a stopped sheet either.
+    let commands = commands.filter(|_| stop.is_none());
     let switch = rsx! {
         div { class: "view-tabs",
             button { class: if !book() { "on" } else { "" }, onclick: move |_| book.set(false), "Results" }
@@ -150,19 +151,17 @@ pub fn ResultsPage(
             status,
             commands,
             notices,
-            if let Some(why) = invalid {
-                // An input's expression cannot be worked: the sheet stops
-                // instead of showing results from an old value (aj,
-                // 2026-12-21).
+            if let Some(stop) = stop {
+                // An entry cannot be read or its expression worked: the
+                // sheet stops instead of showing results from an old value
+                // (aj, 2026-12-21).
                 div { class: "banner bad sheet-invalid",
                     strong { "The sheet is not run. " }
-                    "{why}"
-                    if let Some(path) = first {
-                        button {
-                            class: "link",
-                            onclick: move |_| jump_to_input(&path),
-                            "Show the input"
-                        }
+                    "{stop.why}"
+                    button {
+                        class: "link",
+                        onclick: move |_| jump_to(&stop.first),
+                        "Show the input"
                     }
                 }
             } else if book() {
@@ -174,15 +173,34 @@ pub fn ResultsPage(
     }
 }
 
-/// Scroll to and focus the input at `path` (`CalcForm` gives each input
-/// row an id from its path).
-/// Bring the input at `path` into view. A table cell has no place of its
-/// own on the page, so its table is shown.
-fn jump_to_input(path: &str) {
-    let id = ses_ui::input_id(path);
+/// Why a sheet is stopped, and the element of the first input to fix.
+struct Stop {
+    why: String,
+    first: String,
+}
+
+/// The sheet's inputs that cannot be read or worked, if any.
+fn stopped(unread: Option<UnreadInputs>) -> Option<Stop> {
+    let problems = try_consume_context::<ses_calc_ui::ExprStore>().map(|x| (x.problems)()).unwrap_or_default();
+    let entries = unread.map(|u| u.list()).unwrap_or_default();
+    let first = entries
+        .first()
+        .map(|(id, _)| id.clone())
+        .or_else(|| problems.first().map(|p| ses_ui::input_id(&p.path)))?;
+    let lines = ses_ui::unread_lines(&entries)
+        .into_iter()
+        .chain(problems.iter().map(|p| format!("{} ({})", p.label, p.why)))
+        .collect::<Vec<_>>();
+    Some(Stop { why: ses_calc::exprs::stop_line(&lines), first })
+}
+
+/// Bring the element `id` into view and put the cursor in its box. An
+/// input's row goes by its path ([`ses_ui::input_id`]); a table cell has no
+/// place of its own there, so its table is shown.
+fn jump_to(id: &str) {
     let js = format!(
-        "let id = {0}; let r = document.getElementById(id); while (!r && id.includes('-')) {{ id = id.slice(0, id.lastIndexOf('-')); r = document.getElementById(id); }} if (r) {{ r.scrollIntoView({{block: 'center'}}); const b = r.querySelector('input'); if (b) b.focus(); }}",
-        serde_json::to_string(&id).unwrap_or_default()
+        "let id = {0}; let r = document.getElementById(id); while (!r && id.includes('-')) {{ id = id.slice(0, id.lastIndexOf('-')); r = document.getElementById(id); }} if (r) {{ r.scrollIntoView({{block: 'center'}}); const b = r.matches('input') ? r : r.querySelector('input'); if (b) b.focus(); }}",
+        serde_json::to_string(id).unwrap_or_default()
     );
     spawn(async move {
         let _ = document::eval(&js).await;

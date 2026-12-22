@@ -19,7 +19,7 @@ use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Unit, View};
 use ses_calc::units::Dim;
 use ses_ui::{
     AmountLine, AmountType, Banner, CellKind, CellValue, Choice, ChoiceEntry, EngineerInput, EngineerOutput, InputTable, KeyValue, NameValue,
-    NumberEntry, Page, Pod, Row, TableCell, TableColumn, TableEdit, TableRow, TextEntry, Tone, format_number,
+    NumberEntry, Page, Pod, Row, TableCell, TableColumn, TableEdit, TableRow, TextEntry, Tone, format_number, unread_lines, use_unread_inputs,
 };
 
 use crate::{CalcForm, SketchView, use_expr_store};
@@ -178,6 +178,9 @@ pub fn ComponentLab() -> Element {
     let now = input();
     let exprs = (store.exprs)();
     let problems = (store.problems)();
+    // The same rule as a real sheet: an entry that cannot be read stops it.
+    let unread = unread_lines(&use_unread_inputs().list());
+    let stop: Vec<String> = unread.into_iter().chain(problems.iter().map(|p| format!("{} ({})", p.label, p.why))).collect();
     let w = num(&now, "/w_plf");
     let l = num(&now, "/span_ft");
     let stored: Vec<(String, String)> = schema
@@ -332,10 +335,10 @@ pub fn ComponentLab() -> Element {
             Page {
                 title: "Results",
                 subtitle: "From the sample sheet",
-                if !problems.is_empty() {
+                if !stop.is_empty() {
                     div { class: "banner bad sheet-invalid",
                         strong { "The sheet is not run. " }
-                        "{ses_calc::exprs::summary(&problems)}"
+                        "{ses_calc::exprs::stop_line(&stop)}"
                     }
                 } else {
                     Pod { title: "Simple span",
@@ -351,7 +354,7 @@ pub fn ComponentLab() -> Element {
                         }
                     }
                 }
-                if problems.is_empty() {
+                if stop.is_empty() {
                     Pod { title: "Picture", note: "Point along the beam to read V and M. Open gives it the whole window. Change the span a little: the scale holds; a lot: it fits again.",
                         SketchView { sketch: sample_body(&now) }
                     }

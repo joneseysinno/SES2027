@@ -586,7 +586,11 @@ fn CellInput(
         // had the cursor shows it grey until it is left or typed in.
         (_, _) => column.start.clone(),
     };
-    let title = column.label.clone();
+    // Also what a message calls the cell.
+    let title = match row {
+        Some(row) => format!("{}, row {}", column.label, row + 1),
+        None => format!("{}, new row", column.label),
+    };
     match (&column.kind, cell.value) {
         (_, CellValue::NotUsed) => rsx! {
             div { class: "it-na", title: "Not used by this row", "—" }

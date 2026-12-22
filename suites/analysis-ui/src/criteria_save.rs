@@ -163,6 +163,8 @@ impl ProjectCriteriaSave {
 
 /// Open the project's criteria for a criteria page.
 pub fn use_project_criteria() -> ProjectCriteriaSave {
+    // An entry that cannot be read stops the sheet (see `ResultsPage`).
+    ses_ui::use_unread_inputs();
     let scope = use_project_scope();
     let picked = use_signal(String::new);
     let project = match scope {

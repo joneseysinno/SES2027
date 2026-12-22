@@ -165,6 +165,10 @@ pub fn CalcForm(
     let store = try_use_context::<ExprStore>();
     use_exprs(&schema, value.clone(), on_edit);
     let names = if store.is_some() { name_values(&schema, &value, store.as_ref()) } else { Vec::new() };
+    // A stopped sheet has no ratios: these are from an old value.
+    let unread = use_hook(try_consume_context::<ses_ui::UnreadInputs>);
+    let stopped = store.is_some_and(|s| !s.problems.read().is_empty()) || unread.is_some_and(|u| !u.list().is_empty());
+    let governing = if stopped { Vec::new() } else { governing };
 
     let lit_path = hovered().or(focused());
     let lit_spec = lit_path.as_deref().and_then(|p| schema.input(p)).cloned();
