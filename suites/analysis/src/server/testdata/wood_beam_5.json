@@ -1,0 +1,122 @@
+{
+ "version": "5.0.0",
+ "input": {
+  "asce7": "asce-7-22",
+  "depth_in": 11.875,
+  "glulam": "24F-V4",
+  "grade": "No2",
+  "grading": "visual",
+  "incised": false,
+  "kept": true,
+  "left": {
+   "length_in": 3.5,
+   "on": "jack_studs",
+   "species": "Spf",
+   "studs": 0.0
+  },
+  "live_limit": 360.0,
+  "loads": [
+   {
+    "cases": [
+     {
+      "load": "dead",
+      "unit": "psf",
+      "value": 15.0
+     },
+     {
+      "load": "live",
+      "unit": "psf",
+      "value": 40.0
+     }
+    ],
+    "label": "Floor",
+    "width_ft": 7.0
+   },
+   {
+    "cases": [
+     {
+      "load": "dead",
+      "unit": "psf",
+      "value": 15.0
+     },
+     {
+      "load": "snow",
+      "unit": "psf",
+      "value": 30.0
+     },
+     {
+      "load": "roof_live",
+      "unit": "psf",
+      "value": 20.0
+     }
+    ],
+    "label": "Roof",
+    "width_ft": 14.0
+   },
+   {
+    "cases": [
+     {
+      "load": "dead",
+      "unit": "plf",
+      "value": 100.0
+     }
+    ],
+    "label": "Wall"
+   },
+   {
+    "cases": [
+     {
+      "load": "dead",
+      "unit": "plf",
+      "value": 60.0
+     },
+     {
+      "load": "live",
+      "unit": "plf",
+      "value": 160.0
+     }
+    ],
+    "from_ft": 1.0,
+    "label": "Deck ledger",
+    "to_ft": 3.0
+   },
+   {
+    "cases": [
+     {
+      "load": "wind",
+      "unit": "plf",
+      "value": 80.0
+     }
+    ],
+    "label": "Wind"
+   }
+  ],
+  "max_depth_in": 0.0,
+  "max_width_in": 0.0,
+  "member": "sawn",
+  "msr": "2100f-1.8E",
+  "nominal": "N2x12",
+  "opening_ft": 6.0,
+  "plies": 2.0,
+  "ply_width_in": 1.75,
+  "repetitive": false,
+  "right": {
+   "length_in": 3.0,
+   "on": "hanger",
+   "species": "Spf",
+   "studs": 0.0
+  },
+  "same_ends": false,
+  "scl": "wy-tj-9020-2024/Microllam-2.0E",
+  "self_weight": true,
+  "span_rule": "center_of_bearing",
+  "species": "DougFirLarch",
+  "timber": "6x12",
+  "total_basis": "dead_plus_live",
+  "total_limit": 240.0,
+  "unbraced_ft": 0.0,
+  "wet": false,
+  "width_in": 3.5
+ },
+ "ratio": 0.8008547250670963
+}

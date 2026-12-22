@@ -1,12 +1,29 @@
 use std::sync::Arc;
 
 use ses_calc_store::CalcStore;
-use ses_calc_store::dto::{NewNode, SaveNode};
+use ses_calc::Registry;
+use ses_calc_store::dto::{CalcNodeDto, NewNode, SaveNode};
 use ses_ports::{ActivityLog, Graph, NodeRef, Principal, SesError, SesResult};
 
 use crate::dto::*;
 
 use super::seismic::{self, HttpGet, ReqwestGet};
+
+/// A calc as its sheet opens it. A page only knows the inputs of today's
+/// method, so a calc waiting on an upgrade is sent with its inputs migrated;
+/// sent as stored, the page could not read them and showed a blank sheet
+/// with a passing result. The node itself keeps what was saved until the
+/// upgrade is accepted.
+pub(crate) fn opened(registry: &Registry, mut node: CalcNodeDto) -> RunDto {
+    if node.needs_upgrade
+        && let Some(m) = registry.get(&node.method)
+        && let Ok(input) = m.migrate(node.method_version, node.input.clone())
+    {
+        node.exprs = m.migrate_exprs(node.method_version, &node.input, std::mem::take(&mut node.exprs));
+        node.input = input;
+    }
+    node.into()
+}
 
 /// The analysis suite's server side. Runs are calc nodes: every run
 /// endpoint forwards to the shared [`CalcStore`], so another suite can show
@@ -61,7 +78,7 @@ impl AnalysisService {
             input: new.input,
             links: None,
         };
-        self.calcs.create(p, project, node).map(RunDto::from)
+        self.calcs.create(p, project, node).map(|n| self.run_dto(n))
     }
 
     /// Re-run the method and overwrite the same node.
@@ -83,7 +100,7 @@ impl AnalysisService {
             input: save.input,
             exprs: save.exprs,
         };
-        self.calcs.save(p, run, body, expect).map(RunDto::from)
+        self.calcs.save(p, run, body, expect).map(|n| self.run_dto(n))
     }
 
     pub fn delete_run(&self, p: &Principal, run: NodeRef) -> SesResult<()> {
@@ -92,11 +109,20 @@ impl AnalysisService {
 
     /// Prior saves of a run, newest first.
     pub fn list_run_history(&self, p: &Principal, run: NodeRef) -> SesResult<Vec<HistoryEntryDto>> {
+        let method = self.calcs.get(p, run)?.method;
         Ok(self
             .calcs
             .history(p, run)?
             .into_iter()
-            .map(Into::into)
+            .map(|mut h| {
+                if let (Some(m), Some(from)) = (self.calcs.registry().get(&method), h.method_version)
+                    && from.major < m.version().major
+                    && let Ok(input) = m.migrate(from, h.input.clone())
+                {
+                    h.input = input;
+                }
+                h.into()
+            })
             .collect())
     }
 
@@ -105,12 +131,16 @@ impl AnalysisService {
             .calcs
             .list(p, project)?
             .into_iter()
-            .map(RunDto::from)
+            .map(|n| self.run_dto(n))
             .collect())
     }
 
     pub fn get_run(&self, p: &Principal, run: NodeRef) -> SesResult<RunDto> {
-        self.calcs.get(p, run).map(RunDto::from)
+        self.calcs.get(p, run).map(|n| self.run_dto(n))
+    }
+
+    fn run_dto(&self, node: CalcNodeDto) -> RunDto {
+        opened(self.calcs.registry(), node)
     }
 
     pub fn seismic_lookup(

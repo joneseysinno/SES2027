@@ -1701,3 +1701,33 @@ fn typed_roofs_are_nodes_that_follow_their_drawn_part() {
     assert_eq!(read.roofs[0].part.as_deref(), Some("b1"));
     assert_eq!(w.graph.list(ses_ports::spaces::SNOW_ROOF).unwrap().len(), 1);
 }
+
+/// A wood beam saved before the table of supports opened as a blank 6 ft
+/// beam that passed (2026-12-22): its page could not read `opening_ft`.
+#[test]
+fn a_sheet_saved_by_an_older_method_opens_with_its_own_inputs() {
+    let old: serde_json::Value = serde_json::from_str(include_str!("testdata/wood_beam_5.json")).unwrap();
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let run = w.svc.create_run(&eng, project, NewRun { calculator: "wood.beam".into(), title: "B1".into(), input: None }).unwrap();
+
+    let mut node = w.svc.calcs.get(&eng, run.id).unwrap();
+    node.method_version = old["version"].as_str().unwrap().parse().unwrap();
+    node.needs_upgrade = true;
+    node.input = old["input"].clone();
+    node.exprs = [("/opening_ft".to_string(), "5'+5'".to_string())].into();
+    let shown = super::service::opened(w.svc.calcs.registry(), node.clone());
+
+    assert!(shown.needs_upgrade, "still waiting on the engineer");
+    assert_eq!(shown.input["supports"][1]["x_ft"], old["input"]["opening_ft"]);
+    assert_eq!(shown.input["loads"].as_array().map(Vec::len), old["input"]["loads"].as_array().map(Vec::len));
+    assert!(shown.exprs.contains_key("/supports/1/x_ft"), "{:?}", shown.exprs);
+    let again = w.svc.calcs.registry().evaluate("wood.beam", &shown.input, &Default::default()).unwrap();
+    let ratio = again.governing.iter().map(|g| g.ratio).fold(0.0, f64::max);
+    assert!((ratio - old["ratio"].as_f64().unwrap()).abs() < 1e-9, "{ratio}");
+
+    // One that is current is sent as it was saved.
+    node.needs_upgrade = false;
+    assert_eq!(super::service::opened(w.svc.calcs.registry(), node.clone()).input, old["input"]);
+}
