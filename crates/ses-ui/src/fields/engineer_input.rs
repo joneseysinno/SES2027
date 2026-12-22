@@ -44,6 +44,7 @@
 use dioxus::prelude::*;
 
 use super::cite::{Citation, EngineerInfoBody, InfoChoices, InfoTable, InfoTables};
+use super::unread::{Unread, UnreadInputs};
 use super::usage::{InputUse, UsageButton, UsagePanel, UsedByPanel};
 use crate::expr::{evaluate_with, explain, format_number};
 
@@ -705,6 +706,30 @@ pub fn EngineerInput(
         None
     };
     let is_invalid = expr_mode && invalid.is_some();
+
+    // An entry that cannot be read stops the sheet it is on.
+    let unread = use_hook(try_consume_context::<UnreadInputs>);
+    let entry = shown_bad.as_ref().map(|b| Unread {
+        label: if label.is_empty() { title.clone() } else { label.clone() },
+        typed: b.typed.trim().to_string(),
+        why: b.why.clone(),
+    });
+    {
+        let id = id.clone();
+        use_effect(use_reactive!(|entry| {
+            if let Some(u) = unread {
+                u.put(&id, entry);
+            }
+        }));
+    }
+    {
+        let id = id.clone();
+        use_drop(move || {
+            if let Some(u) = unread {
+                u.put(&id, None);
+            }
+        });
+    }
 
     // Width follows what is in the box (the typed text while typing); the
     // size attribute never touches the value, so it may change freely.

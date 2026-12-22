@@ -407,6 +407,9 @@ pub fn use_page_save(
     let uses = use_signal(Vec::<(String, String)>::new);
     let mut seeded_key = use_signal(|| None::<Option<String>>);
     let mut exprs = ses_calc_ui::use_expr_store();
+    // An entry that cannot be read stops the sheet (see `ResultsPage`). It
+    // never reached the input, so the other inputs are still saved.
+    ses_ui::use_unread_inputs();
 
     let seed_id = seed.map(|r| r.id.to_string());
     if *seeded_key.peek() != Some(seed_id.clone()) {

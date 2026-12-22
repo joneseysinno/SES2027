@@ -49,6 +49,10 @@ fn open_types(types: &[AmountType], lines: &[AmountLine], own: Option<&str>) -> 
         .collect()
 }
 
+fn types_label(types: &[Choice], id: &str) -> String {
+    types.iter().find(|c| c.id == id).map_or_else(|| id.to_string(), |c| c.label.clone())
+}
+
 /// The lines of one cell. `row` is `None` in the table's empty row, where
 /// the first entry adds the row.
 #[component]
@@ -181,6 +185,12 @@ fn AmountRow(
     };
     let (on_mount, on_tab, on_enter) = (tabbed.0.clone(), tabbed.0.clone(), tabbed.0);
     let (gone, amount_col) = (col.clone(), col.clone());
+    // Also what a message calls the amount.
+    let name = types_label(&choices, &col);
+    let title = match row {
+        Some(row) => format!("{name}, row {}", row + 1),
+        None => format!("{name}, new row"),
+    };
     let removable = !empty && !disabled && locked.is_none();
     let shown_unit = unit.clone();
     let shown = if empty { String::new() } else { col };
@@ -232,7 +242,7 @@ fn AmountRow(
                     invalid: cell.invalid,
                     locked,
                     disabled,
-                    title: "Amount",
+                    title,
                     placeholder: "0",
                     on_value: move |v: Option<f64>| {
                         if let Some(v) = v {

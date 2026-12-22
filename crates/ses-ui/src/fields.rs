@@ -13,6 +13,7 @@ mod number_field;
 mod project_select;
 mod text_area;
 mod text_input;
+mod unread;
 mod usage;
 
 pub use checkbox::Checkbox;
@@ -27,4 +28,5 @@ pub use number_field::NumberField;
 pub use project_select::ProjectSelect;
 pub use text_area::TextArea;
 pub use text_input::TextInput;
+pub use unread::{Unread, UnreadInputs, unread_lines, use_unread_above, use_unread_inputs};
 pub use usage::{InputUse, UsageButton, UsagePanel, UseCheck, UseNode, UseStep, UsedByPanel};

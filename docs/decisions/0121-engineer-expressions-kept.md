@@ -40,3 +40,11 @@ Code: `crates/ses-formula/src/units.rs`, `crates/ses-calc/src/exprs.rs`, `crates
 * **Criteria values are names on every sheet**: `ses_calc::exprs::criteria_names` gives each project value the last part of its key (`pg`, `sds`, `fc`), or its whole key when that is shared (`surface_roof_dead`). The sheet's own names win. The page loads them from `/criteria/values` into `ExprStore::globals`. The server reads `values_of(project)` and uses `apply_with`.
 * **Table cells keep expressions** (`/loads/2/w_plf`). Removing a row drops its expressions and moves the ones below it up (`ExprStore::remove_row`). This is why the wood beam page lost expressions: its loads are table cells.
 * **Layout**: label right-aligned in the left half of the row, box in the right half, so stacked inputs line up. A fixed spot for the ƒ or ! mark and a minimum unit width keep the buttons aligned too. A number box is never narrower than about 8 characters.
+
+## Update 2026-12-22: an entry that cannot be read stops the sheet too
+
+An unknown name or a misspelt unit typed into a box was marked "Not saved", but it never reached `ExprStore::problems`, so the results of the old number stayed up. Only a stored expression that broke later stopped the sheet.
+
+* `ses_ui::UnreadInputs` is a page's list of committed entries that cannot be read. Every number box below it puts itself on the list and takes itself off when it is fixed, put back with Escape, or gone. So table cells and hand-built pages stop as well, not only inputs that keep expressions. Text still being typed does not count.
+* `use_page_save` and `use_project_criteria` keep the list, which covers every analysis and criteria sheet. `ResultsPage` shows "The sheet is not run", names each input with what was typed, and has "Show the input". The header and the pods show no ratios, and there is nothing to print.
+* The entry never reached the input, so other inputs keep saving, and the stored run is the last valid one.
