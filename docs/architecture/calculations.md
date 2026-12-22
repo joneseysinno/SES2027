@@ -402,7 +402,7 @@ belong to, key results for the summary); call `SheetDoc::work_from(&Method,
   finds the steps that name an input's symbol, the checks it drives, its
   clauses and the pictures that draw it. `CalcForm` passes it to
   `EngineerInput` (`usage`), whose graph button shows it.
-* **Pictures**: give every group a `view` and draw it in `Method::views`. It
+* **Pictures**: give a group a `view` when it has something of its own to show, and draw it in `Method::views`. It
   shows only what that pod is responsible for. `Group::report(id)` prints a
   fuller picture there in the report, such as the free body with reactions.
   Say what is there and put the **number in the item's own text**; there is
