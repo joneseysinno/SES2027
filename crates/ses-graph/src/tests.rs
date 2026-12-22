@@ -1190,3 +1190,25 @@ fn the_commit_feed_names_touched_nodes_and_survives_a_reopen() {
     assert!(g.commits_after(Some("nonsense")).unwrap().reset);
     assert!(g.commits_after(Some("ffff.ffffffffffffffffffff")).unwrap().reset);
 }
+
+#[test]
+fn a_long_catch_up_comes_in_pages_not_a_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let cursor = g.commits_after(None).unwrap().cursor;
+    let mut ops = Vec::new();
+    for _ in 0..20_005 {
+        let node = g.alloc_node(THING).unwrap();
+        ops.push(Op::Put { node, payload: b"x".to_vec(), tags: Vec::new() });
+    }
+    g.apply(ops).unwrap();
+    // The first page stops at the limit and says more are waiting ...
+    let first = g.commits_after(Some(&cursor)).unwrap();
+    assert!(!first.reset && first.more);
+    assert_eq!(first.touched.len(), 20_000);
+    // ... and the next page, from where the stream stopped, has the rest.
+    let rest = g.commits_after(Some(&first.cursor)).unwrap();
+    assert!(!rest.reset && !rest.more);
+    assert_eq!(rest.touched.len(), 5);
+    assert!(rest.touched.iter().all(|n| !first.touched.contains(n)));
+}

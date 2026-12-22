@@ -204,6 +204,11 @@ mod feed {
         /// What `p` may hear of changes after `after`, without waiting.
         /// `None` answers only the current position.
         pub fn since(&self, p: &Principal, after: Option<&str>) -> ChangesDto {
+            self.page(p, after).0
+        }
+
+        /// One page of [`LedgerFeed::since`], and whether more commits wait.
+        fn page(&self, p: &Principal, after: Option<&str>) -> (ChangesDto, bool) {
             let commits = match self.graph.commits_after(after) {
                 Ok(c) => c,
                 Err(e) => {
@@ -215,11 +220,14 @@ mod feed {
                 }
             };
             if after.is_none() || commits.reset {
-                return ChangesDto {
-                    cursor: commits.cursor,
-                    changes: Vec::new(),
-                    reset: after.is_some(),
-                };
+                return (
+                    ChangesDto {
+                        cursor: commits.cursor,
+                        changes: Vec::new(),
+                        reset: after.is_some(),
+                    },
+                    false,
+                );
             }
             let mut asked: HashMap<NodeRef, bool> = HashMap::new();
             let changes = self
@@ -238,11 +246,14 @@ mod feed {
                     revision: d.revision,
                 })
                 .collect();
-            ChangesDto {
-                changes,
-                cursor: commits.cursor,
-                reset: false,
-            }
+            (
+                ChangesDto {
+                    changes,
+                    cursor: commits.cursor,
+                    reset: false,
+                },
+                commits.more,
+            )
         }
 
         /// Like [`LedgerFeed::since`], but waits up to `wait` for a change
@@ -253,12 +264,16 @@ mod feed {
             loop {
                 // Register before reading, so a commit in between still wakes us.
                 let ledger = self.notify.notified();
-                let now = self.since(p, after.as_deref());
+                let (now, more) = self.page(p, after.as_deref());
                 if after.is_none() || now.reset || !now.changes.is_empty() {
                     return now;
                 }
-                // Commits that touched no open document move the cursor on.
+                // Commits that touched no open document move the cursor on;
+                // a long catch-up reads its next page at once.
                 after = Some(now.cursor.clone());
+                if more {
+                    continue;
+                }
                 tokio::select! {
                     _ = ledger => {}
                     _ = tokio::time::sleep_until(deadline) => return now,

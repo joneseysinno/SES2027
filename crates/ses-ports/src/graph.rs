@@ -354,6 +354,8 @@ pub struct Commits {
     pub touched: Vec<NodeRef>,
     /// The newest commit time (Unix ms) among them, 0 when none.
     pub at_ms: u64,
+    /// More commits wait after `cursor`: ask again at once.
+    pub more: bool,
     pub reset: bool,
 }
 
