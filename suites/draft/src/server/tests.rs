@@ -3294,3 +3294,124 @@ fn time_drafting() {
         eprintln!("#{k:2} {proto:18} things {:3} draw {:>6.0} ms  scene {:>6.0} ms  props {:>6.0} ms", d.things.len(), t_draw.as_secs_f64() * 1e3, t_scene.as_secs_f64() * 1e3, t_props.as_secs_f64() * 1e3);
     }
 }
+
+// --- drawings made by pulling (ADR 0128) --------------------------------------
+
+mod pulled {
+    use super::*;
+    use ses_draw::{Drawing, FaceId, On, Piece, Shape};
+    use ses_units::Length;
+
+    fn piece(shape: &str, pull_ft: i64, on: Option<On>) -> Piece {
+        Piece {
+            id: 0,
+            on,
+            at: [Length::ZERO; 2],
+            lay: on.map(|_| [Length::feet(1), Length::ZERO]),
+            shape: Shape::Named(shape.into()),
+            pull: Length::feet(pull_ft),
+        }
+    }
+
+    /// A column with a beam on its end.
+    fn frame() -> Drawing {
+        let mut d = Drawing::default();
+        let c = d.add(piece("W10x22", 9, None));
+        d.add(piece("W12x26", 20, Some(On { piece: c, face: FaceId::End })));
+        d
+    }
+
+    fn save(w: &World, p: &Principal, d: &DrawingDto, drawing: Drawing) -> Result<DrawingDto, SesError> {
+        w.draft.save_drawing(
+            p,
+            d.id,
+            SaveDrawing { revision: d.revision, name: d.name.clone(), drawing },
+        )
+    }
+
+    #[test]
+    fn a_drawing_is_stored_a_piece_at_a_time_and_reads_back_the_same() {
+        let w = world();
+        let (_, dft, project) = job(&w);
+        let d = w.draft.create_drawing(&dft, project, NewDrawing::default()).unwrap();
+        assert_eq!((d.name.as_str(), d.revision, d.can_edit), ("New drawing", 1, true));
+        let d = save(&w, &dft, &d, frame()).unwrap();
+        assert_eq!(d.drawing, frame());
+        let l = w.draft.list_drawings(&dft, project).unwrap();
+        assert_eq!((l.len(), l[0].pieces, l[0].revision), (1, 2, 2));
+
+        // What the beam is on is a relationship, not a field.
+        let nodes = w.graph.list(spaces::PULL_PIECE).unwrap();
+        for (n, bytes) in &nodes {
+            assert!(crate::server::store::raw(bytes).unwrap().get("on").is_none());
+            assert_eq!(w.graph.version(n).unwrap(), 1);
+        }
+        let on = |n| w.graph.edges_at(n, Some(crate::kinds::ON_FACE)).unwrap();
+        assert_eq!(on(&nodes[0].0), on(&nodes[1].0));
+        assert_eq!(on(&nodes[0].0)[0].attr("face"), Some("end"));
+
+        // A longer column writes the column alone.
+        let mut longer = d.drawing.clone();
+        longer.pieces[0].pull = Length::feet(12);
+        let d = save(&w, &dft, &d, longer.clone()).unwrap();
+        assert_eq!(d.drawing, longer);
+        let mut v: Vec<u64> = nodes.iter().map(|(n, _)| w.graph.version(n).unwrap()).collect();
+        v.sort();
+        assert_eq!(v, [1, 2]);
+        // Saving the same again is not a change.
+        assert_eq!(save(&w, &dft, &d, longer).unwrap().revision, d.revision);
+    }
+
+    #[test]
+    fn pieces_move_to_other_faces_and_leave_nothing_behind() {
+        let w = world();
+        let (_, dft, project) = job(&w);
+        let d = w.draft.create_drawing(&dft, project, NewDrawing::default()).unwrap();
+        let mut three = frame();
+        three.add(piece("L4x4x1/4", 1, Some(On { piece: 2, face: FaceId::Side(3) })));
+        let d = save(&w, &dft, &d, three.clone()).unwrap();
+        assert_eq!(d.drawing, three);
+        // The angle moves to the column as the beam goes.
+        three.pieces.remove(1);
+        three.pieces[1].on = Some(On { piece: 1, face: FaceId::Side(0) });
+        let d = save(&w, &dft, &d, three.clone()).unwrap();
+        assert_eq!(d.drawing, three);
+        // Both go at once.
+        let d = save(&w, &dft, &d, Drawing::default()).unwrap();
+        assert!(d.drawing.pieces.is_empty());
+        assert!(w.graph.list(spaces::PULL_PIECE).unwrap().is_empty());
+
+        let d = save(&w, &dft, &d, frame()).unwrap();
+        w.draft.delete_drawing(&dft, d.id).unwrap();
+        assert!(w.graph.list(spaces::PULL_PIECE).unwrap().is_empty());
+        assert!(w.draft.list_drawings(&dft, project).unwrap().is_empty());
+        assert!(matches!(w.draft.get_drawing(&dft, d.id), Err(SesError::NotFound(_))));
+    }
+
+    #[test]
+    fn stale_saves_strangers_and_nonsense_are_refused() {
+        let w = world();
+        let (_, dft, project) = job(&w);
+        let d = w.draft.create_drawing(&dft, project, NewDrawing { name: " Canopy ".into() }).unwrap();
+        assert_eq!(d.name, "Canopy");
+        save(&w, &dft, &d, frame()).unwrap();
+        assert!(matches!(save(&w, &dft, &d, Drawing::default()), Err(SesError::Conflict(_))));
+        let other = person(&w, "Olga", &[Role::Drafter]);
+        assert!(matches!(w.draft.get_drawing(&other, d.id), Err(SesError::Forbidden(_))));
+        let d = w.draft.get_drawing(&dft, d.id).unwrap();
+        let mut bad = d.drawing.clone();
+        bad.pieces.remove(0);
+        assert!(matches!(save(&w, &dft, &d, bad), Err(SesError::Invalid(_))));
+    }
+
+    /// The save path merges JSON field by field, so pieces go by id.
+    #[test]
+    fn a_drawing_goes_over_the_wire_by_piece() {
+        let body = SaveDrawing { revision: 1, name: "a".into(), drawing: frame() };
+        let mut v = serde_json::to_value(&body).unwrap();
+        assert!(v["drawing"]["1"].is_object());
+        assert_eq!(serde_json::from_value::<SaveDrawing>(v.clone()).unwrap(), body);
+        v["drawing"]["2"] = serde_json::Value::Null;
+        assert_eq!(serde_json::from_value::<SaveDrawing>(v).unwrap().drawing.pieces.len(), 1);
+    }
+}

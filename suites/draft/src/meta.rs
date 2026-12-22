@@ -27,6 +27,9 @@ const SPACES: &[SpaceDecl] = &[
     // Reading profiles and measured styles (ADR 0058).
     spaces::READ_PROFILE,
     spaces::READ_STYLE,
+    // Drawings made by pulling (ses-draw, ADR 0128).
+    spaces::PULL_DRAWING,
+    spaces::PULL_PIECE,
 ];
 
 /// The people who draft: they get the Drafting department on a project.

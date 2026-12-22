@@ -218,6 +218,32 @@ pub async fn delete_design(api: &ApiClient, id: NodeRef) -> Result<(), ApiError>
     api.delete(&design(id)).await
 }
 
+// --- drawings made by pulling (ADR 0128) --------------------------------------
+
+pub fn drawings(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/drawings")
+}
+
+pub fn drawing(id: impl Display) -> String {
+    format!("{BASE}/drawings/{id}")
+}
+
+pub async fn create_drawing(api: &ApiClient, project: NodeRef, body: &NewDrawing) -> Result<DrawingDto, ApiError> {
+    api.post(&drawings(project), body).await
+}
+
+pub async fn get_drawing(api: &ApiClient, id: NodeRef) -> Result<DrawingDto, ApiError> {
+    api.get(&drawing(id)).await
+}
+
+pub async fn save_drawing(api: &ApiClient, id: NodeRef, body: &SaveDrawing) -> Result<DrawingDto, ApiError> {
+    api.put(&drawing(id), body).await
+}
+
+pub async fn delete_drawing(api: &ApiClient, id: NodeRef) -> Result<(), ApiError> {
+    api.delete(&drawing(id)).await
+}
+
 // --- drawings read from a PDF (ADR 0051) --------------------------------------
 
 pub fn scans(project: impl Display) -> String {

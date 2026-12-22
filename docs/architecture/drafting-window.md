@@ -32,6 +32,21 @@ Rules:
 | Draw to memory | `ses_wgpu::Offscreen::render(size, &frame, bg)` returns RGBA8 |
 | In the desktop app | `suite_draft_ui::DraftWindow { project }` ("Drafting window (preview)" tab; Building or one field assembly) |
 
+## Drawing by pulling (ADR 0128)
+
+| Need | Use |
+| --- | --- |
+| The drawing | `ses_draw::Drawing`: `Piece`s, each with the face it sits on (`On { piece, face }`), where along it, a `Shape` and a `pull` |
+| Where a piece is | `Drawing::frames()`, worked out from what it sits on; never stored |
+| What a piece measures | `Piece::measure()` (area, centroid, inertia), `volume()` |
+| Its distance fields | `Profile::edges()`; `Drawing::graph()` for the pieces as a bigraph |
+| Mouse and keys | `ses_draw::Session` over `Controls`: left button and typing are the session's, the camera stays `Controls`' |
+| In the browser | `win.set_drawing(json, fresh)`, `on_drawing(f)`, `set_draw_tool("pull" / "point" / "profile")`, `set_profile("W10x22")`, `undo_drawing(redo)`; `set_scene` closes the drawing |
+| Store it | `Doc<DrawingDto>` under `keys::drawing(id)`; routes `/api/draft/projects/{id}/drawings`, `/api/draft/drawings/{id}`; `server/drawing.rs` |
+
+Rules: a pull never waits for the server. Library shapes keep their sizes, so
+only their ends pull. Add a kind of pull in `session.rs`, not in the page.
+
 ## Scenes (ADR 0026)
 
 | Need | Use |

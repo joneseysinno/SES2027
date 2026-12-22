@@ -2,6 +2,7 @@
 
 mod building;
 mod design;
+mod drawing;
 mod drawn;
 mod learn;
 mod propose;
@@ -18,11 +19,12 @@ pub use routes::router;
 pub use service::DraftService;
 
 /// Drafting's documents (ADR 0120): an assembly, a project's building tree, a
-/// design, a scanned set, and the office drafting library.
+/// design, a drawing made by pulling, a scanned set, and the office drafting library.
 pub fn register_documents(docs: &ses_ports::Documents) {
     service::register_documents(docs);
     building::register_documents(docs);
     design::register_documents(docs);
+    drawing::register_documents(docs);
     // A scanned set is heard by those who may read its project (`scan.of`).
     docs.register(ses_ports::spaces::SCAN, |g, scan, _| {
         use ses_ports::GraphExt;

@@ -299,6 +299,63 @@ pub struct SaveDesign {
     pub design: crate::design::Design,
 }
 
+// --- drawings made by pulling (ses-draw, ADR 0128) --------------------------
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DrawingSummary {
+    pub id: NodeRef,
+    pub name: String,
+    pub pieces: usize,
+    pub revision: u32,
+    pub updated_at: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DrawingDto {
+    pub id: NodeRef,
+    pub project: NodeRef,
+    pub name: String,
+    #[serde(with = "by_id")]
+    pub drawing: ses_draw::Drawing,
+    pub revision: u32,
+    pub updated_at: i64,
+    pub can_edit: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct NewDrawing {
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SaveDrawing {
+    pub revision: u32,
+    pub name: String,
+    #[serde(with = "by_id")]
+    pub drawing: ses_draw::Drawing,
+}
+
+/// A drawing on the wire: its pieces by id, not a list, so the save path
+/// merges two people's changes piece by piece.
+mod by_id {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use ses_draw::{Drawing, Piece};
+
+    pub fn serialize<S: Serializer>(d: &Drawing, s: S) -> Result<S::Ok, S::Error> {
+        d.pieces.iter().map(|p| (p.id, p)).collect::<BTreeMap<_, _>>().serialize(s)
+    }
+
+    /// A piece a merge took out arrives as null.
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Drawing, D::Error> {
+        let pieces = BTreeMap::<u32, Option<Piece>>::deserialize(d)?;
+        Ok(Drawing {
+            pieces: pieces.into_values().flatten().collect(),
+        })
+    }
+}
+
 // --- a model drawn from prototypes (ADR 0086) -------------------------------
 
 /// A prototype in the library, as a drawing tool offers it.

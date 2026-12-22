@@ -11,6 +11,8 @@
 //! * `view`: clouds and sections packed for the screens.
 //! * `design`: parts and elements made from scratch in the drafting
 //!   window, placed by relationships (ADR 0027).
+//! * `server::drawing`: drawings made by pulling (`ses_draw`, ADR 0128),
+//!   one node per piece.
 //! * `scan`: drawings read from a PDF (CAD or scanned), checked by a
 //!   person, built as things placed by dimensions (ADR 0051).
 //! * `learn`: what the learner (`ses_learn`) sees of a find, the rules
@@ -62,6 +64,10 @@ pub mod keys {
     /// A design made from scratch in the drafting window (ADR 0027).
     pub fn design(id: impl std::fmt::Display) -> String {
         format!("draft/design/{id}")
+    }
+    /// A drawing made by pulling (ADR 0128).
+    pub fn drawing(id: impl std::fmt::Display) -> String {
+        format!("draft/drawing/{id}")
     }
     /// The review of one scanned drawing set (ADR 0051).
     pub fn scan(id: impl std::fmt::Display) -> String {
@@ -116,6 +122,13 @@ pub mod kinds {
     /// up_to, centred), `own` and `face` (face names), `offset`, `order`,
     /// `locked`, `source`.
     pub const RELATES: &str = "draft.relates";
+    /// drawing made by pulling (tail, role `drawing`) - project (ADR 0128).
+    pub const PULLED_FOR: &str = "draft.pulled_for";
+    /// A drawing's piece (tail, role `piece`) - its drawing.
+    pub const PIECE_OF: &str = "draft.piece_of";
+    /// A piece (tail, role `piece`) - the piece it sits on (role `on`).
+    /// Attr `face`: `start`, `end` or `side-3`.
+    pub const ON_FACE: &str = "draft.on_face";
 }
 
 #[cfg(test)]
