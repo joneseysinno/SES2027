@@ -389,7 +389,12 @@ fn height_at(b: &ses_wood::beam::EnteredBand, x: f64) -> f64 {
     }
     let t = if b.to_ft > b.from_ft { (x - b.from_ft) / (b.to_ft - b.from_ft) } else { 0.0 };
     let at = |a: f64, z: f64| a + (z - a) * t;
-    b.amounts.iter().map(|m| at(m.value, m.to.unwrap_or(m.value))).sum::<f64>() * if b.width_ft != b.width_to_ft { at(b.width_ft, b.width_to_ft) } else { 1.0 }
+    let width = if b.width_ft != b.width_to_ft { at(b.width_ft, b.width_to_ft) } else { 1.0 };
+    if b.amounts.iter().all(|m| m.value == 0.0 && m.to.unwrap_or(0.0) == 0.0) {
+        // Nothing typed yet: the load width alone gives the shape.
+        return width;
+    }
+    b.amounts.iter().map(|m| at(m.value, m.to.unwrap_or(m.value))).sum::<f64>() * width
 }
 
 /// Whether tapered band `b` starts where `a` ends, or the other way round: a
@@ -672,7 +677,7 @@ fn draw_loads(sk: &mut Sketch, i: &WoodBeamInput, r: Option<&WoodBeamResult>, f:
             let other = |case: &str| if b.amounts.iter().any(|a| a.not_gravity && a.case == case) { 1.0 } else { 0.0 };
             let case = |k: usize| b.w[k].abs().max(b.w_to[k].abs());
             tint(id.clone(), &[case(0), case(1), case(2), case(3), other("W"), other("E")]);
-            sk.items.push(Item::Label { id: format!("{id}-t"), at: [(a + z) / 2.0, if tapered { y + bh + strip / 2.0 } else { y + bh / 2.0 }], text: format!("{}{at}: {text}", b.label), input: Some(format!("/loads/{}", b.row)) });
+            sk.items.push(Item::Label { id: format!("{id}-t"), at: [(a + z) / 2.0, if tapered { y + bh + strip / 2.0 } else { y + bh / 2.0 }], text: if text.is_empty() { format!("{}{at}", b.label) } else { format!("{}{at}: {text}", b.label) }, input: Some(format!("/loads/{}", b.row)) });
         }
         y += bh + gap + if tapered { strip } else { 0.0 };
     }
