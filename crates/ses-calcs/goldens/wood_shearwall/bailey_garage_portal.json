@@ -1,0 +1,545 @@
+{
+  "method": "wood_shearwall",
+  "version": "3.0.0",
+  "input": {
+    "allowable_drift_in": 2.7,
+    "bolt_allowable_lb": null,
+    "bolt_spacing_in": null,
+    "cd": 4.0,
+    "cracked": true,
+    "dead_plf": 120.0,
+    "delta_a_in": null,
+    "end_post_hole_area_in2": 0.0,
+    "end_post_nominal": "N2x6",
+    "end_post_plies": 2,
+    "end_post_unbraced_ft": null,
+    "framing_grade": "No2",
+    "framing_species": "DougFirLarch",
+    "g_override": null,
+    "height_ft": 9.0,
+    "holdown_kind": "cast_strap",
+    "holdown_model": null,
+    "holdown_place": "end_of_wall",
+    "ie": 1.0,
+    "length_ft": 25.666666666666668,
+    "method": "portal_frame",
+    "openings": [
+      {
+        "height_ft": 8.0,
+        "sill_ft": 0.0,
+        "width_ft": 18.0,
+        "x_ft": 4.166666666666667
+      }
+    ],
+    "portal_height_ft": null,
+    "sds": 0.52,
+    "seismic_lb": 1500.0,
+    "side_a": {
+      "blocked": true,
+      "face": "two_inch",
+      "grade": "rated_sheathing",
+      "inside_face_holdown": false,
+      "kind": "wood_structural_panel",
+      "material": "osb",
+      "nail": "n8d",
+      "spacing": "s6",
+      "thickness": "t7_16"
+    },
+    "side_b": null,
+    "sill_bolt_dia_in": 0.5,
+    "sill_in": 1.5,
+    "stem_in": 6.0,
+    "strap_model": null,
+    "studs_16": true,
+    "uplift_plf": 0.0,
+    "wind_lb": 3900.0
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "anchorage_ratio": 0.8597688227033577,
+      "aspect_ratio": 1.0,
+      "assumptions": [
+        "ASD: 0.6W and 0.7E with allowables vn/2.0 (wind) and vn/2.8 (seismic), SDPWS 2021 4.1.4. The factors are the same in ASCE 7-16 and 7-22.",
+        "Table vn and Ga values, and the SDPWS section numbers marked ? in the code library, are to be checked against the printed SDPWS.",
+        "Connector values are Simpson's published loads typed into the library. No engineer has checked them against the printed pages yet.",
+        "One storey: tension from walls stacked above is not added here.",
+        "Design aid only. A licensed engineer must review before relying on these values."
+      ],
+      "bolts": {
+        "allowable_lb": 1036.823559879348,
+        "dia_in": 0.5,
+        "per_pier": [
+          3,
+          3
+        ],
+        "ratio": 0.8597688227033577,
+        "sill_in": 1.5,
+        "spacing_in": 32.0
+      },
+      "co": null,
+      "compression_ratio": 0.23473793257056874,
+      "deflection_seismic_in": 0.23839285714285713,
+      "deflection_wind_in": 0.37189285714285714,
+      "demand_capacity_ratio": 1.303538175046555,
+      "drift_ratio": 0.35317460317460314,
+      "end_off_in": 3.0,
+      "ga_kip_in": 15.0,
+      "governing_compression_lb": 4036.4,
+      "governing_tension_lb": 3500.0,
+      "holdown": {
+        "device": {
+          "allow_seismic_lb": 2685.0,
+          "allow_wind_lb": 3065.0,
+          "cast": true,
+          "fasteners": "(30) 0.148 x 3 1/4 nails for wind, (22) 0.148 x 3 1/4 nails for seismic",
+          "from_end_in": 1.5,
+          "model": "STHD14",
+          "old": false,
+          "stretch_in": 0.164
+        },
+        "ratio": 1.303538175046555,
+        "typed": false
+      },
+      "holdown_ratio": 1.303538175046555,
+      "method": "portal_frame",
+      "offers": [
+        {
+          "device": {
+            "allow_seismic_lb": 1220.0,
+            "allow_wind_lb": 1395.0,
+            "cast": true,
+            "fasteners": "(20) 0.148 x 3 1/4 nails for wind, (16) 0.148 x 3 1/4 nails for seismic",
+            "from_end_in": 1.5,
+            "model": "LSTHD8",
+            "old": false,
+            "stretch_in": 0.114
+          },
+          "ratio": 2.8688524590163933,
+          "typed": false
+        },
+        {
+          "device": {
+            "allow_seismic_lb": 1435.0,
+            "allow_wind_lb": 1635.0,
+            "cast": true,
+            "fasteners": "(24) 0.148 x 3 1/4 nails for wind, (18) 0.148 x 3 1/4 nails for seismic",
+            "from_end_in": 1.5,
+            "model": "STHD10",
+            "old": false,
+            "stretch_in": 0.146
+          },
+          "ratio": 2.4390243902439024,
+          "typed": false
+        },
+        {
+          "device": {
+            "allow_seismic_lb": 2685.0,
+            "allow_wind_lb": 3065.0,
+            "cast": true,
+            "fasteners": "(30) 0.148 x 3 1/4 nails for wind, (22) 0.148 x 3 1/4 nails for seismic",
+            "from_end_in": 1.5,
+            "model": "STHD14",
+            "old": false,
+            "stretch_in": 0.164
+          },
+          "ratio": 1.303538175046555,
+          "typed": false
+        }
+      ],
+      "passes": false,
+      "piers": [
+        {
+          "arm_ft": 4.166666666666667,
+          "aspect": 2.1599999999999997,
+          "compression_lb": 4036.4,
+          "compression_seismic_lb": 4036.4,
+          "compression_wind_lb": 4000.0,
+          "factor": 1.0,
+          "index": 0,
+          "tension_lb": 3500.0,
+          "tension_seismic_lb": 3500.0,
+          "tension_wind_lb": 3500.0,
+          "unit_shear_seismic_plf": 125.99999999999999,
+          "unit_shear_wind_plf": 280.79999999999995,
+          "width_ft": 4.166666666666667
+        },
+        {
+          "arm_ft": 3.5,
+          "aspect": 2.5714285714285716,
+          "compression_lb": 3950.576,
+          "compression_seismic_lb": 3950.576,
+          "compression_wind_lb": 3920.0,
+          "factor": 1.0,
+          "index": 1,
+          "tension_lb": 3500.0,
+          "tension_seismic_lb": 3500.0,
+          "tension_wind_lb": 3500.0,
+          "unit_shear_seismic_plf": 150.0,
+          "unit_shear_wind_plf": 334.2857142857143,
+          "width_ft": 3.5
+        }
+      ],
+      "plate_ratio": 0.39140848484848484,
+      "portal": {
+        "allow_seismic_lb": 2800.0,
+        "allow_wind_lb": 3919.9999999999995,
+        "height_ft": 9.0,
+        "legs": [
+          [
+            4.166666666666667,
+            1400.0
+          ],
+          [
+            3.5,
+            1400.0
+          ]
+        ]
+      },
+      "shear_ratio": 0.5969387755102041,
+      "steps": [
+        {
+          "check": null,
+          "formula": "V_ASD,wind = 0.6 W; V_ASD,seis = 0.7 E",
+          "n": "1.1",
+          "note": "2 piers: 4.17 ft, 3.50 ft.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 1.1.1.4",
+              "source": "Awc",
+              "title": "Shear wall design per SDPWS"
+            },
+            {
+              "confirm": false,
+              "loc": "ASCE 7-22 2.4.1",
+              "source": "Asce",
+              "title": "ASD combinations with 0.6W"
+            },
+            {
+              "confirm": false,
+              "loc": "ASCE 7-22 2.4.5",
+              "source": "Asce",
+              "title": "ASD combinations with 0.7E"
+            }
+          ],
+          "result": "V_wind = 2340 lb; V_seis = 1050 lb",
+          "subst": "Method = Portal frame with hold-downs; L = 25.67 ft; h = 9.00 ft; W = 3900 lb; E = 1500 lb; Σb = 7.67 ft",
+          "title": "Wall geometry and ASD story shear"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 1.0,
+            "text": "closest limit at 1.00"
+          },
+          "formula": "leg ≥ 16 in; portal height ≤ 10 ft; wall with pony wall ≤ 12 ft; 2 ft ≤ opening ≤ 18 ft",
+          "n": "2.1",
+          "note": "APA Technical Topic TT-100, a tested assembly: outside these limits it has no value.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.3.5",
+              "source": "Awc",
+              "title": "Shear wall types"
+            }
+          ],
+          "result": "Inside the tested range",
+          "subst": "narrowest leg = 42.0 in; portal height = 9.00 ft; wall = 9.00 ft; opening = 18.00 ft",
+          "title": "Portal frame limits"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.5969387755102041,
+            "text": "wind 0.60; seismic 0.38"
+          },
+          "formula": "V_allow = Σ leg value × species factor (seismic); × 1.4 for wind",
+          "n": "3.1",
+          "note": "APA TT-100 Table 1, straight lines between 16 and 24 in. legs and 8 and 10 ft heights. A leg wider than 24 in. counts as 24 in.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.3.5",
+              "source": "Awc",
+              "title": "Shear wall types"
+            },
+            {
+              "confirm": false,
+              "loc": "ASCE 7-22 2.4.1",
+              "source": "Asce",
+              "title": "Basic combinations"
+            }
+          ],
+          "result": "V_allow = 3920 lb wind, 2800 lb seismic",
+          "subst": "4.17 ft leg 1400 lb, 3.50 ft leg 1400 lb; species factor = 1; V = 2340 lb wind, 1050 lb seismic",
+          "title": "Portal frame capacity"
+        },
+        {
+          "check": null,
+          "formula": "Build it as it was tested",
+          "n": "3.2",
+          "note": "APA TT-100 Figure 1. No steel header. The sheathing cards on this sheet do not apply.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.3.6",
+              "source": "Awc",
+              "title": "Construction requirements"
+            }
+          ],
+          "result": "Sheathing ≥ 3/8 in., 8d common at 3 in. on all framing and in a 3 in. grid into the header; double 2x4 posts; a 5/8 in. sill bolt in each leg; #4 top and bottom in the footing",
+          "subst": "header ≥ 3 × 11-1/4 in. net, over the legs' full width; 1000 lb strap, header to jack stud, each side; 3500 lb strap hold-down at each edge of each leg",
+          "title": "Portal frame details"
+        },
+        {
+          "check": null,
+          "formula": "T = the strap the tested frame needs; C = T + f D b",
+          "n": "4.1",
+          "note": "The header holds the top of each leg against turning, so the pull is not V h / b. APA TT-100 asks for a strap rather than giving a force. Dead load factors: 0.6 and 0.5272 resisting (wind, seismic), 1 and 1.0728 adding.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.3.6.1.2",
+              "source": "Awc",
+              "title": "Tension and compression chords"
+            }
+          ],
+          "result": "T = 3500 lb wind, 3500 lb seismic; C = 4000 lb wind, 4036 lb seismic",
+          "subst": "T = 3500 lb each edge of each leg; D = 120 plf; widest leg = 4.17 ft",
+          "title": "Portal frame hold-downs and posts"
+        },
+        {
+          "check": {
+            "ok": false,
+            "ratio": 1.303538175046555,
+            "text": "T / allowable = 1.30"
+          },
+          "formula": "T_wind ≤ allowable for wind; T_seis ≤ allowable for seismic",
+          "n": "4.2",
+          "note": "Simpson's table, at the 160% column (no further increase). The lightest in the table that holds. The maker's table covers the strap in the concrete; the footing's weight against uplift is the footing sheet's.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.3.6.4.2",
+              "source": "Awc",
+              "title": "Uplift anchorage at shear wall ends"
+            },
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.3.5",
+              "source": "Awc",
+              "title": "Shear wall types"
+            }
+          ],
+          "result": "STHD14 with (30) 0.148 x 3 1/4 nails for wind, (22) 0.148 x 3 1/4 nails for seismic",
+          "subst": "STHD14; end post 3 in. thick; 6 in. stem, end of the concrete, cracked concrete; T = 3500 lb wind, 3500 lb seismic; allowable = 3065 lb wind, 2685 lb seismic",
+          "title": "Hold-down device"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.1773588730110469,
+            "text": "T / T' = 0.18"
+          },
+          "formula": "Ft' = Ft CD CM Ct CF; T' = Ft' A_net",
+          "n": "6.1",
+          "note": "A screwed hold-down's holes are left out of the net area unless typed.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 3.8",
+              "source": "Awc",
+              "title": "Tension members"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 4A",
+              "source": "Awc",
+              "title": "Reference design values and size factor"
+            }
+          ],
+          "result": "T' = 19734 lb",
+          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; plies = 2; A_net = 16.50 in²; T = 3500 lb",
+          "title": "End-post tension"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.23473793257056874,
+            "text": "C / C' = 0.23"
+          },
+          "formula": "Fc' = Fc CD CM Ct Cp; C' = Fc' A_gross",
+          "n": "6.2",
+          "note": "Buckling is out of the wall, over its height and the post's depth. Along the wall the sheathing nailed to the post holds it, unless a free length is typed; then each ply bends on its own thickness.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 3.7.1",
+              "source": "Awc",
+              "title": "Column stability factor Cp"
+            }
+          ],
+          "result": "C' = 17195 lb",
+          "subst": "Fc = 1350 psi; le/d = 19.6; Cp = 0.482; plies = 2; C = 4036 lb",
+          "title": "End-post compression"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.39140848484848484,
+            "text": "C / (Fc⊥ A) = 0.39"
+          },
+          "formula": "C ≤ Fc⊥ A (CD does not apply; Cb = 1.0 at a plate's end)",
+          "n": "6.3",
+          "note": "The plate is taken as the post's species. Another ply on the post is the usual cure.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 3.10.2",
+              "source": "Awc",
+              "title": "Bearing perpendicular to grain"
+            }
+          ],
+          "result": "Fc⊥ A = 10312 lb",
+          "subst": "Fc⊥ = 625 psi; A = 16.50 in²; C = 4036 lb",
+          "title": "Sill plate bearing under the end post"
+        },
+        {
+          "check": null,
+          "formula": "Z′ = Z CD, Z the least of the yield modes; Fes = 11200 G",
+          "n": "6.4",
+          "note": "Along the grain. The concrete itself is not checked: the building code lets the NDS value stand for bolts in a wood sill with its stated edge distance and embedment.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 12.3.1A",
+              "source": "Awc",
+              "title": "Yield limit equations"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 12.3.3",
+              "source": "Awc",
+              "title": "Dowel bearing strengths"
+            }
+          ],
+          "result": "Z = 648 lb (mode IIIs); Z′ = 1037 lb",
+          "subst": "D = 0.5 in; plate = 1.5 in; embedment = 7 in; Fes = 5600 psi; Fem = 7500 psi; Fyb = 45000 psi; Z by mode, lb: Im 6562, Is 1050, II 2366, IIIm 2632, IIIs 648, IV 766; CD = 1.6",
+          "title": "Sill bolt lateral value"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.8597688227033577,
+            "text": "334.3 / 388.8 = 0.86"
+          },
+          "formula": "v ≤ Z′ × 12 / s",
+          "n": "6.5",
+          "note": "The widest usual spacing that holds. At least two bolts in each length of plate, and the 5/8 in. bolt of the portal detail. Plate washers 3 × 3 × 0.229 in., reaching within 1/2 in. of the sheathed edge of the plate (SDPWS 4.3.6.4.3).",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.3.6.4.1",
+              "source": "Awc",
+              "title": "Anchorage for in-plane shear"
+            }
+          ],
+          "result": "Z′ × 12 / s = 389 plf",
+          "subst": "v = 334.3 plf; Z′ = 1037 lb; s = 32 in",
+          "title": "Sill anchorage"
+        },
+        {
+          "check": null,
+          "formula": "δ = δ_table × V / V_table",
+          "n": "7.1",
+          "note": "APA TT-100 Table 1 gives the deflection at its allowable load; it is taken in proportion.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.3.2",
+              "source": "Awc",
+              "title": "Shear wall deflection"
+            }
+          ],
+          "result": "δ_wind = 0.3719 in; δ_seis = 0.2384 in",
+          "subst": "V = 2340 lb wind (ASD), 1500 lb seismic (strength); V_table = 2800 lb",
+          "title": "Portal frame deflection"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.35317460317460314,
+            "text": "0.9536 / 2.700 = 0.35"
+          },
+          "formula": "Δ = Cd · δ / Ie",
+          "n": "7.2",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "ASCE 7-22 12.12.1",
+              "source": "Asce",
+              "title": "Allowable story drift"
+            }
+          ],
+          "result": "Δ = 0.9536 in",
+          "subst": "Cd = 4; Ie = 1; δ = 0.2384 in; limit = 2.700 in",
+          "title": "Seismic story drift"
+        }
+      ],
+      "strap": null,
+      "straps": [],
+      "tension_ratio": 0.1773588730110469,
+      "transfer": null,
+      "v_allow_seismic_plf": 400.0,
+      "v_allow_wind_plf": 560.0,
+      "v_seismic_plf": 150.0,
+      "v_wind_plf": 334.2857142857143,
+      "vn_plf": 730.0
+    },
+    "governing": [
+      {
+        "label": "Aspect ratio",
+        "ratio": 1.0,
+        "ok": true
+      },
+      {
+        "label": "Shear",
+        "ratio": 0.5969387755102041,
+        "ok": true
+      },
+      {
+        "label": "Tension",
+        "ratio": 0.1773588730110469,
+        "ok": true
+      },
+      {
+        "label": "Compression",
+        "ratio": 0.23473793257056874,
+        "ok": true
+      },
+      {
+        "label": "Plate bearing",
+        "ratio": 0.39140848484848484,
+        "ok": true
+      },
+      {
+        "label": "Hold-down",
+        "ratio": 1.303538175046555,
+        "ok": false
+      },
+      {
+        "label": "Anchorage",
+        "ratio": 0.8597688227033577,
+        "ok": true
+      },
+      {
+        "label": "Drift",
+        "ratio": 0.35317460317460314,
+        "ok": true
+      }
+    ],
+    "passes": false
+  }
+}
