@@ -5,6 +5,8 @@
 //! the model they fit and join all of those places at once.
 
 use dioxus::prelude::*;
+use crate::detail_art::{ART, ART_CSS, art};
+use ses_draw::{Detail, Drawing, Edit};
 use ses_ports::NodeRef;
 use ses_shapes::{Family, Outline, Section};
 use ses_ui::{use_action, use_api};
@@ -29,6 +31,9 @@ pub(crate) const LIBRARY_CSS: &str = r#"
 .lib-card .side { fill: #b9c7d8; stroke: #4a5f7a; stroke-width: 1.5; stroke-linejoin: round; }
 .lib-card .top { fill: #e6ecf3; stroke: #4a5f7a; stroke-width: 1.5; stroke-linejoin: round; }
 .lib-card small { display: block; color: var(--muted, #7a8494); font-size: 10px; }
+.lib-detail { display: flex; gap: 8px; align-items: center; }
+.lib-detail > div { flex: 1; min-width: 0; }
+.lib-wrong { color: #b3541e; font-size: 12px; }
 .lib-fit { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
 "#;
 
@@ -49,19 +54,32 @@ const SHELVES: [(Shelf, &str); 4] = [
     (Shelf::Model, "In the model"),
 ];
 
+/// Which sections are on a shelf.
+type Shelved = fn(&Section) -> bool;
+
 /// Families as an engineer asks for them.
-const FAMILIES: [(&str, &[Family]); 10] = [
-    ("W", &[Family::W]),
-    ("HSS", &[Family::Hss, Family::HssRound]),
-    ("L", &[Family::L]),
-    ("C", &[Family::C]),
-    ("MC", &[Family::MC]),
-    ("Pipe", &[Family::Pipe]),
-    ("HP", &[Family::HP]),
-    ("S", &[Family::S]),
-    ("M", &[Family::M]),
-    ("Lumber", &[Family::Lumber]),
+const FAMILIES: [(&str, Shelved); 12] = [
+    ("W", |s| s.family == Family::W),
+    ("HSS square", |s| tube(s) == Some(true)),
+    ("HSS rectangular", |s| tube(s) == Some(false)),
+    ("HSS round", |s| s.family == Family::HssRound),
+    ("L", |s| s.family == Family::L),
+    ("C", |s| s.family == Family::C),
+    ("MC", |s| s.family == Family::MC),
+    ("Pipe", |s| s.family == Family::Pipe),
+    ("HP", |s| s.family == Family::HP),
+    ("S", |s| s.family == Family::S),
+    ("M", |s| s.family == Family::M),
+    ("Lumber", |s| s.family == Family::Lumber),
 ];
+
+/// Whether a flat-sided HSS is square; None for anything else.
+fn tube(s: &Section) -> Option<bool> {
+    match s.outline {
+        Outline::Tube { ht, b, .. } if s.family == Family::Hss => Some(ht == b),
+        _ => None,
+    }
+}
 
 /// The generic systems (ADR 0110): each a see-through box at the office's
 /// default size, drawn by its own gesture: prototype, label, the window's
@@ -112,12 +130,12 @@ fn taken(p: &ProtoDto) -> Option<Taken> {
     })
 }
 
-/// Every section of some families, grouped by series, in list order.
-fn shelved(fams: &[Family]) -> Vec<(String, Vec<Section>)> {
+/// Every section of a family, grouped by series, in list order.
+fn shelved(on: Shelved) -> Vec<(String, Vec<Section>)> {
     let mut out: Vec<(String, Vec<Section>)> = Vec::new();
     let lumber = ses_shapes::lumber_names().into_iter().filter_map(|n| ses_shapes::find(&n));
     for s in ses_shapes::steel().iter().cloned().chain(lumber) {
-        if !fams.contains(&s.family) {
+        if !on(&s) {
             continue;
         }
         let series = s.series().to_string();
@@ -312,33 +330,151 @@ fn Details(project: String, drawn: Option<DrawnDto>, protos: Vec<ProtoDto>, on_c
         p { class: "dw3-note", "A detail joins two faces that meet: a floor on a wall's top, a beam on a wall. The model is searched for places each one fits." }
         {action.error()}
         for (p, open, joined) in rows {
-            div { key: "{p.id}", class: "dw3-part",
-                div { class: "dw3-head", strong { "{p.name}" } span { class: "dw3-note", if p.checked { "checked" } else { "unchecked" } } }
-                div { class: "lib-fit",
-                    if open > 0 {
-                        button { class: "dw-chip", disabled: action.busy(),
-                            title: "Join every place it fits that is not joined yet. Each one can be undone.",
-                            onclick: {
-                                let (api, project, detail) = (api.clone(), project.clone(), p.id.clone());
-                                move |_| {
-                                    let Ok(pid) = project.parse::<NodeRef>() else { return };
-                                    let (api, detail) = (api.clone(), detail.clone());
-                                    action.run(async move {
-                                        let done = join_all(&api, pid, &detail).await;
-                                        // Some may be joined even when one was refused.
-                                        on_changed.call(());
-                                        done
-                                    });
-                                }
-                            },
-                            if open == 1 { "Join the 1 place it fits" } else { "Join all {open} places it fits" }
+            div { key: "{p.id}", class: "dw3-part lib-detail",
+                Picture { ids: [Some(p.id.clone()), p.came_from.clone(), p.from.clone()].into_iter().flatten().collect::<Vec<_>>() }
+                div {
+                    div { class: "dw3-head", strong { "{p.name}" } span { class: "dw3-note", if p.checked { "checked" } else { "unchecked" } } }
+                    div { class: "lib-fit",
+                        if open > 0 {
+                            button { class: "dw-chip", disabled: action.busy(),
+                                title: "Join every place it fits that is not joined yet. Each one can be undone.",
+                                onclick: {
+                                    let (api, project, detail) = (api.clone(), project.clone(), p.id.clone());
+                                    move |_| {
+                                        let Ok(pid) = project.parse::<NodeRef>() else { return };
+                                        let (api, detail) = (api.clone(), detail.clone());
+                                        action.run(async move {
+                                            let done = join_all(&api, pid, &detail).await;
+                                            // Some may be joined even when one was refused.
+                                            on_changed.call(());
+                                            done
+                                        });
+                                    }
+                                },
+                                if open == 1 { "Join the 1 place it fits" } else { "Join all {open} places it fits" }
+                            }
+                        } else if joined == 0 {
+                            span { class: "dw3-note", "Fits nowhere in the model yet" }
                         }
-                    } else if joined == 0 {
-                        span { class: "dw3-note", "Fits nowhere in the model yet" }
+                        if joined > 0 { span { class: "dw3-note", "Joins {joined} now" } }
                     }
-                    if joined > 0 { span { class: "dw3-note", "Joins {joined} now" } }
                 }
             }
+        }
+    }
+}
+
+/// What a detail looks like.
+#[component]
+fn Picture(ids: Vec<String>) -> Element {
+    rsx! { svg { class: "lib-art", view_box: ART, dangerous_inner_html: art(ids.iter().map(String::as_str)) } }
+}
+
+fn size(l: ses_units::Length) -> String {
+    ses_units::Format::default_for(ses_units::System::Imperial).format(l)
+}
+
+/// One detail for pulled pieces: where it is and could be, and its sizes.
+#[component]
+fn PulledDetail(detail: Detail, pulled: Drawing, disabled: bool, on_edit: EventHandler<Edit>, on_focus: EventHandler<String>) -> Element {
+    let mut thick = use_signal(|| size(detail.thick));
+    let mut bolt = use_signal(|| size(detail.bolt));
+    let mut said = use_signal(|| None::<String>);
+    let sizes = (detail.id, detail.thick, detail.bolt);
+    use_effect(use_reactive!(|sizes| {
+        thick.set(size(sizes.1));
+        bolt.set(size(sizes.2));
+    }));
+    let id = detail.id;
+    let open = pulled.places(&detail).len();
+    let joints = pulled.joints();
+    // Every place on this detail or on one it replaces.
+    let mine: Vec<_> = joints.into_iter().filter(|j| pulled.latest(j.detail) == id).collect();
+    let joined = mine.len();
+    let old = mine.iter().filter(|j| j.old).count();
+    let own = mine.iter().filter(|j| j.own).count();
+    let typed = move || {
+        let read = |t: String| ses_units::parse(t.trim(), ses_units::System::Imperial).map_err(|e| format!("\"{t}\": {e}"));
+        Ok::<_, String>((read(thick())?, read(bolt())?))
+    };
+    let differs = typed().map_or(true, |t| t != (detail.thick, detail.bolt));
+    let change = move |_| match typed() {
+        Ok((thick, bolt)) => {
+            let new = Detail { thick, bolt, ..detail.clone() };
+            match new.check() {
+                Ok(()) => {
+                    said.set(None);
+                    on_edit.call(Edit::Change(new));
+                }
+                Err(e) => said.set(Some(e)),
+            }
+        }
+        Err(e) => said.set(Some(e)),
+    };
+    rsx! {
+        div { class: "dw3-part",
+            div { class: "dw3-head", strong { "Cap plate" } span { class: "dw3-note", "sizes not checked" } }
+            div { class: "lib-detail",
+                Picture { ids: vec!["cap-plate".to_string()] }
+                p { class: "dw3-note", "A steel column's end to the bottom of an I-beam. The plate and bolts size themselves from the two shapes." }
+            }
+            div { class: "lib-fit",
+                if open > 0 {
+                    button { class: "dw-chip", disabled,
+                        title: "Put it everywhere a beam meets a column's end. One Ctrl+Z takes them all back.",
+                        onclick: move |_| on_edit.call(Edit::Join(id)),
+                        if open == 1 { "Join the 1 place it fits" } else { "Join all {open} places it fits" }
+                    }
+                } else if joined == 0 {
+                    span { class: "dw3-note", "Fits nowhere yet. Lay an I-beam on a steel column's end." }
+                }
+                if joined > 0 { span { class: "dw3-note", "Joins {joined} now" } }
+            }
+            div { class: "dw3-row",
+                span { "Plate" }
+                ses_ui::EngineerInput { compact: true, text: thick(), on_text: move |t: String| thick.set(t) }
+            }
+            div { class: "dw3-row",
+                span { "Bolt" }
+                ses_ui::EngineerInput { compact: true, text: bolt(), on_text: move |t: String| bolt.set(t) }
+            }
+            if differs {
+                button { class: "dw-chip", disabled, onclick: change, "Change the detail" }
+            }
+            if let Some(s) = said() { p { class: "dw3-note", "{s}" } }
+            if old > 0 {
+                div { class: "lib-fit",
+                    span { class: "dw3-note", if old == 1 { "1 place still has the old sizes" } else { "{old} places still have the old sizes" } }
+                    button { class: "dw-chip", disabled, onclick: move |_| on_edit.call(Edit::Renew(id)), "Update them" }
+                }
+            }
+            if own > 0 {
+                p { class: "dw3-note", if own == 1 { "1 place has a plate thickness of its own" } else { "{own} places have a plate thickness of their own" } }
+            }
+            for j in mine.iter().filter(|j| j.wrong.is_some()) {
+                {
+                    let key = ses_draw::drawing::key(j.piece);
+                    rsx! {
+                        div { key: "{key}", class: "lib-fit",
+                            span { class: "lib-wrong", "{j.wrong.clone().unwrap_or_default()}" }
+                            button { class: "dw-chip", onclick: move |_| on_focus.call(key.clone()), "Show" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Details that join the faces of pulled pieces (ADR 0134).
+#[component]
+fn PulledDetails(pulled: Drawing, disabled: bool, on_edit: EventHandler<Edit>, on_focus: EventHandler<String>) -> Element {
+    let mut fitted = pulled;
+    fitted.fit();
+    rsx! {
+        h4 { "Shapes you pulled" }
+        for d in fitted.offered() {
+            PulledDetail { key: "{d.name}{d.was.unwrap_or(d.id)}", detail: d, pulled: fitted.clone(), disabled, on_edit, on_focus }
         }
     }
 }
@@ -363,8 +499,8 @@ async fn join_all(api: &ses_ui::ApiClient, project: NodeRef, detail: &str) -> Re
     Ok(())
 }
 
-/// The shelves, and the one open. `model` is the last tab's content; a
-/// drawing outside the model has only profiles.
+/// The shelves, and the one open. The children are the last tab's content; a
+/// drawing outside the model has only profiles and details.
 #[component]
 pub fn Library(
     project: String,
@@ -376,19 +512,26 @@ pub fn Library(
     profile: Option<String>,
     /// Profiles the drawing already has.
     used: Vec<String>,
+    /// The drawing pulled in the window.
+    pulled: Option<Drawing>,
     /// The system in hand, when that is what is out.
     system: Option<String>,
     drawn: Option<DrawnDto>,
     protos: Vec<ProtoDto>,
     on_profile: EventHandler<String>,
     on_system: EventHandler<Taken>,
+    /// Join pulled pieces, or change how they are joined.
+    on_edit: EventHandler<Edit>,
+    /// Look at a piece.
+    on_focus: EventHandler<String>,
     on_changed: EventHandler<()>,
     /// Something was picked in the window: show what it is.
     show: Signal<Shelf>,
     children: Element,
 ) -> Element {
     let mut show = show;
-    let open = if in_model { show() } else { Shelf::Profiles };
+    let shelved_here = move |s: Shelf| in_model || matches!(s, Shelf::Profiles | Shelf::Details);
+    let open = if shelved_here(show()) { show() } else { Shelf::Profiles };
     let own: Vec<(usize, Taken, String)> = protos
         .iter()
         .filter(|p| !p.connection && !p.id.starts_with("generic/"))
@@ -399,9 +542,10 @@ pub fn Library(
         .collect();
     rsx! {
         style { {LIBRARY_CSS} }
+        style { {ART_CSS} }
         div { class: "dw3-side",
             div { class: "lib-tabs",
-                for (s, label) in SHELVES.into_iter().filter(|(s, _)| in_model || *s == Shelf::Profiles) {
+                for (s, label) in SHELVES.into_iter().filter(|(s, _)| shelved_here(*s)) {
                     button { key: "{label}", class: if open == s { "on" } else { "" }, onclick: move |_| show.set(s), "{label}" }
                 }
             }
@@ -434,7 +578,13 @@ pub fn Library(
                     }
                 },
                 Shelf::Details => rsx! {
-                    Details { project: project.clone(), drawn: drawn.clone(), protos: protos.clone(), on_changed }
+                    if let Some(p) = pulled.clone() {
+                        PulledDetails { pulled: p, disabled: !ready, on_edit, on_focus }
+                    }
+                    if in_model {
+                        h4 { "Systems" }
+                        Details { project: project.clone(), drawn: drawn.clone(), protos: protos.clone(), on_changed }
+                    }
                 },
                 Shelf::Model => children,
             }
@@ -450,7 +600,7 @@ mod tests {
     fn every_profile_is_on_a_shelf_once() {
         let on: Vec<String> = FAMILIES
             .iter()
-            .flat_map(|(_, f)| shelved(f))
+            .flat_map(|(_, f)| shelved(*f))
             .flat_map(|(_, l)| l)
             .map(|s| s.name)
             .collect();
@@ -459,7 +609,11 @@ mod tests {
         one.dedup();
         assert_eq!(on.len(), one.len());
         assert_eq!(on.len(), ses_shapes::steel().len() + ses_shapes::lumber_names().len());
-        let w = shelved(&[Family::W]);
+        let w = shelved(FAMILIES[0].1);
+        // Square tubes are a shelf of their own.
+        let names = |i: usize| shelved(FAMILIES[i].1).into_iter().flat_map(|(_, l)| l).map(|s| s.name).collect::<Vec<_>>();
+        assert!(names(1).iter().any(|n| n == "HSS6x6x1/4") && !names(1).iter().any(|n| n == "HSS6x4x1/4"));
+        assert!(names(2).iter().any(|n| n == "HSS6x4x1/4") && !names(2).iter().any(|n| n == "HSS6x6x1/4"));
         assert!(w.iter().find(|(n, _)| n == "W10").unwrap().1.iter().any(|s| s.name == "W10x22"));
     }
 

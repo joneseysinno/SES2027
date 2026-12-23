@@ -890,6 +890,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     in_model,
                     profile: (tool() == "profile").then(|| profile()),
                     used,
+                    pulled: pulled.and_then(|d| d.get()).map(|d| d.drawing),
                     system: (in_model && !pulling).then(|| drawing()).flatten(),
                     drawn: match &*drawn.read() { Some(Ok(d)) => Some(d.clone()), _ => None },
                     protos: match &*protos.read() { Some(Ok(p)) => p.clone(), _ => Vec::new() },
@@ -909,6 +910,19 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         said.set(format!("{}: {}. Esc ends.", t.label, t.hint));
                         drawing.set(Some(t.proto));
                     },
+                    on_edit: move |e: ses_draw::Edit| {
+                        let Ok(json) = serde_json::to_string(&e) else { return };
+                        let lit = serde_json::to_string(&json).unwrap_or_default();
+                        let mut ask = document::eval(&format!(
+                            "const w = window.sesWgpu && window.sesWgpu['{CANVAS}']; let done = ''; try {{ done = w ? w.edit_drawing({lit}) : ''; }} catch (e) {{ done = String(e && e.message || e); }} dioxus.send(done);"
+                        ));
+                        spawn(async move {
+                            if let Ok(done) = ask.recv::<String>().await {
+                                said.set(done);
+                            }
+                        });
+                    },
+                    on_focus: focus,
                     on_changed: move |_| {
                         drawn.restart();
                         protos.restart();

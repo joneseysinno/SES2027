@@ -335,24 +335,46 @@ pub struct SaveDrawing {
     pub drawing: ses_draw::Drawing,
 }
 
-/// A drawing on the wire: its pieces by id, not a list, so the save path
-/// merges two people's changes piece by piece.
+/// A drawing on the wire: its pieces by id (`7`) and its details by theirs
+/// (`d1`), not lists, so the save path merges two people's changes piece by
+/// piece.
 mod by_id {
     use std::collections::BTreeMap;
 
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use ses_draw::{Drawing, Piece};
+    use serde::de::Error;
+    use serde_json::Value;
+    use ses_draw::Drawing;
 
-    pub fn serialize<S: Serializer>(d: &Drawing, s: S) -> Result<S::Ok, S::Error> {
-        d.pieces.iter().map(|p| (p.id, p)).collect::<BTreeMap<_, _>>().serialize(s)
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Part<'a> {
+        Piece(&'a ses_draw::Piece),
+        Detail(&'a ses_draw::Detail),
     }
 
-    /// A piece a merge took out arrives as null.
+    pub fn serialize<S: Serializer>(d: &Drawing, s: S) -> Result<S::Ok, S::Error> {
+        let pieces = d.pieces.iter().map(|p| (p.id.to_string(), Part::Piece(p)));
+        let details = d.details.iter().map(|x| (format!("d{}", x.id), Part::Detail(x)));
+        pieces.chain(details).collect::<BTreeMap<_, _>>().serialize(s)
+    }
+
+    /// One a merge took out arrives as null.
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Drawing, D::Error> {
-        let pieces = BTreeMap::<u32, Option<Piece>>::deserialize(d)?;
-        Ok(Drawing {
-            pieces: pieces.into_values().flatten().collect(),
-        })
+        let mut out = Drawing::default();
+        for (k, v) in BTreeMap::<String, Value>::deserialize(d)? {
+            if v.is_null() {
+                continue;
+            }
+            if k.starts_with('d') {
+                out.details.push(serde_json::from_value(v).map_err(D::Error::custom)?);
+            } else {
+                out.pieces.push(serde_json::from_value(v).map_err(D::Error::custom)?);
+            }
+        }
+        out.pieces.sort_by_key(|p| p.id);
+        out.details.sort_by_key(|d| d.id);
+        Ok(out)
     }
 }
 

@@ -30,6 +30,7 @@ const SPACES: &[SpaceDecl] = &[
     // Drawings made by pulling (ses-draw, ADR 0128).
     spaces::PULL_DRAWING,
     spaces::PULL_PIECE,
+    spaces::PULL_DETAIL,
 ];
 
 /// The people who draft: they get the Drafting department on a project.

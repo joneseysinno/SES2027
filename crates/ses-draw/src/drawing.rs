@@ -13,6 +13,7 @@ use ses_bigraph::{Bigraph, Link, Node as GraphNode};
 use ses_units::{Format, Length, System};
 use ses_view::{Frame, LVec3, Level, Node, Piece as ScenePiece, Scene, Tone};
 
+use crate::detail::{Detail, Made, unfitted, wrong};
 use crate::field::Field;
 use crate::profile::{Measure, Profile};
 
@@ -60,6 +61,14 @@ pub enum Shape {
         #[serde(default, skip_serializing_if = "none")]
         up: Length,
     },
+    /// A detail used here (ADR 0134): it sits on one of the faces it joins,
+    /// [`Piece::over`] is the other. The pull is its plate's thickness.
+    /// `made` is worked out from the faces ([`Drawing::fit`]), never stored.
+    Joint {
+        detail: u32,
+        #[serde(skip, default = "unfitted")]
+        made: Result<Made, &'static str>,
+    },
 }
 
 /// One node of the drawing, and one stored record.
@@ -69,6 +78,9 @@ pub struct Piece {
     /// None: on the ground.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<On>,
+    /// The other face a joint joins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<On>,
     /// Along that face from its zero: the middle of an end, or where a
     /// side's middle meets the start.
     pub at: [Length; 2],
@@ -86,6 +98,9 @@ pub struct Piece {
 pub struct Drawing {
     #[serde(default)]
     pub pieces: Vec<Piece>,
+    /// The details its joints are made to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub details: Vec<Detail>,
 }
 
 /// A face's own axes: `z` out of it.
@@ -140,6 +155,7 @@ impl Piece {
         Piece {
             id: 0,
             on: None,
+            over: None,
             at: [lo.x, lo.y],
             lay: None,
             shape: Shape::Thing {
@@ -159,6 +175,7 @@ impl Piece {
                 (*closed && pts.len() >= 3).then(|| Profile::Polygon(pts.clone()))
             }
             Shape::Thing { .. } => Some(Profile::Polygon(self.corners())),
+            Shape::Joint { made, .. } => made.as_ref().ok().map(|m| Profile::Polygon(m.plate.clone())),
         }
     }
 
@@ -171,6 +188,7 @@ impl Piece {
     pub fn corners(&self) -> Vec<[Length; 2]> {
         match &self.shape {
             Shape::Drawn { pts, .. } => pts.clone(),
+            Shape::Joint { made, .. } => made.as_ref().map(|m| m.plate.clone()).unwrap_or_default(),
             Shape::Thing { size: [x, y], .. } => {
                 let o = Length::ZERO;
                 vec![[o, o], [*x, o], [*x, *y], [o, *y]]
@@ -203,6 +221,14 @@ impl Piece {
         }
     }
 
+    /// The detail it is a use of.
+    pub fn detail(&self) -> Option<u32> {
+        match &self.shape {
+            Shape::Joint { detail, .. } => Some(*detail),
+            _ => None,
+        }
+    }
+
     /// What to call it: `W10x22`, or what a drawn one has become.
     pub fn name(&self) -> String {
         match &self.shape {
@@ -215,6 +241,7 @@ impl Piece {
             }
             .into(),
             Shape::Thing { .. } => "Part of the model".into(),
+            Shape::Joint { .. } => "Cap plate".into(),
         }
     }
 
@@ -299,7 +326,12 @@ impl Piece {
             out.push(format.format(self.pull.abs()));
         }
         let m = self.measure();
-        if m.area > 0.0 {
+        if let Shape::Joint { made, .. } = &self.shape {
+            if let Ok(m) = made {
+                out.push(format!("{} bolts, {}", m.bolts.len(), format.format(m.bolt)));
+            }
+            out.extend(wrong(made, self.pull));
+        } else if m.area > 0.0 {
             let imperial = format.system() == System::Imperial;
             out.push(if imperial {
                 format!("area {:.4} in²", Sig(m.area))
@@ -377,7 +409,9 @@ impl Drawing {
     /// `mine` made from `base`, on top of `theirs` made from it meanwhile:
     /// each piece is as whoever changed it left it (mine when both did).
     pub fn rebase(base: &Drawing, mine: &Drawing, theirs: &Drawing) -> Drawing {
-        let mut out = theirs.clone();
+        // What is worked out is nobody's change.
+        let (base, mine, mut out) = (&base.bare(), &mine.bare(), theirs.bare());
+        let details = out.rebase_details(base, mine);
         let mut renamed = BTreeMap::new();
         for b in &base.pieces {
             if mine.get(b.id).is_none() {
@@ -401,11 +435,14 @@ impl Drawing {
         // What mine put on a piece that got a new id goes with it.
         for p in mine.pieces.iter().filter(|p| base.get(p.id) != Some(p)) {
             let id = renamed.get(&p.id).copied().unwrap_or(p.id);
-            if let Some(on) = p.on
-                && let Some(&to) = renamed.get(&on.piece)
-                && let Some(o) = out.get_mut(id)
-            {
-                o.on = Some(On { piece: to, ..on });
+            let to = |on: Option<On>| Some(On { piece: *renamed.get(&on?.piece)?, ..on? });
+            let (on, over) = (to(p.on), to(p.over));
+            if let Some(o) = out.get_mut(id) {
+                o.on = on.or(o.on);
+                o.over = over.or(o.over);
+                if let Shape::Joint { detail, .. } = &mut o.shape {
+                    *detail = details.get(detail).copied().unwrap_or(*detail);
+                }
             }
         }
         out.pieces.sort_by_key(|p| p.id);
@@ -413,10 +450,51 @@ impl Drawing {
         while let Some(id) = out
             .pieces
             .iter()
-            .find(|p| p.on.is_some_and(|o| out.get(o.piece).is_none()))
+            .find(|p| [p.on, p.over].iter().flatten().any(|o| out.get(o.piece).is_none()))
             .map(|p| p.id)
         {
             out.remove(id);
+        }
+        // A joint whose detail someone took out: as it was.
+        for p in out.pieces.clone() {
+            if let Some(id) = p.detail().filter(|&id| out.detail(id).is_none())
+                && let Some(d) = mine.detail(id).or(base.detail(id))
+            {
+                out.details.push(d.clone());
+            }
+        }
+        out
+    }
+
+    /// The details of `mine` put into this one. Answers the new ids of
+    /// those whose id was taken.
+    fn rebase_details(&mut self, base: &Drawing, mine: &Drawing) -> BTreeMap<u32, u32> {
+        let mut renamed = BTreeMap::new();
+        for b in base.details.iter().filter(|b| mine.detail(b.id).is_none()) {
+            self.details.retain(|d| d.id != b.id);
+        }
+        for d in mine.details.iter().filter(|d| base.detail(d.id) != Some(d)) {
+            match self.details.iter_mut().find(|o| o.id == d.id) {
+                Some(o) if o == d => {}
+                Some(_) if base.detail(d.id).is_none() => {
+                    let id = self.details.iter().map(|d| d.id).max().unwrap_or(0) + 1;
+                    renamed.insert(d.id, id);
+                    self.details.push(Detail { id, ..d.clone() });
+                }
+                Some(o) => *o = d.clone(),
+                None => self.details.push(d.clone()),
+            }
+        }
+        renamed
+    }
+
+    /// Without what is worked out from the rest.
+    fn bare(&self) -> Drawing {
+        let mut out = self.clone();
+        for p in &mut out.pieces {
+            if let Shape::Joint { made, .. } = &mut p.shape {
+                *made = unfitted();
+            }
         }
         out
     }
@@ -425,19 +503,28 @@ impl Drawing {
     pub fn append(&mut self, other: &Drawing) {
         let next = self.pieces.iter().map(|p| p.id).max().unwrap_or(0);
         let ids: BTreeMap<u32, u32> = other.pieces.iter().zip(next + 1..).map(|(p, id)| (p.id, id)).collect();
+        let last = self.details.iter().map(|d| d.id).max().unwrap_or(0);
+        self.details.extend(other.details.iter().map(|d| Detail {
+            id: d.id + last,
+            was: d.was.map(|w| w + last),
+            ..d.clone()
+        }));
+        let to = |on: Option<On>| on.and_then(|on| Some(On { piece: *ids.get(&on.piece)?, ..on }));
         for p in &other.pieces {
-            self.pieces.push(Piece {
-                id: ids[&p.id],
-                on: p.on.and_then(|on| Some(On { piece: *ids.get(&on.piece)?, ..on })),
-                ..p.clone()
-            });
+            let mut p = Piece { id: ids[&p.id], on: to(p.on), over: to(p.over), ..p.clone() };
+            if let Shape::Joint { detail, .. } = &mut p.shape {
+                *detail += last;
+            }
+            self.pieces.push(p);
         }
     }
 
-    /// Without the things of the model that nothing sits on.
+    /// As it is stored: without the things of the model that nothing sits
+    /// on, old details nothing uses, and what is worked out.
     pub fn tidy(&self) -> Drawing {
-        let mut out = self.clone();
+        let mut out = self.bare();
         out.keep_things(None);
+        out.keep_details();
         out
     }
 
@@ -479,13 +566,36 @@ impl Drawing {
         out
     }
 
-    /// Take out a piece and what sits on it. Answers how many went.
+    /// Take out a piece, what sits on it, and the joints it was part of.
+    /// Without its joint, a beam sits on the column again. Answers how many
+    /// went.
     pub fn remove(&mut self, id: u32) -> usize {
+        let before = self.pieces.len();
+        self.let_down(id);
         let mut gone = self.above(id);
         gone.push(id);
-        let before = self.pieces.len();
         self.pieces.retain(|p| !gone.contains(&p.id));
+        while let Some(j) = self
+            .pieces
+            .iter()
+            .find(|p| p.over.is_some_and(|o| self.get(o.piece).is_none()))
+            .map(|p| p.id)
+        {
+            self.let_down(j);
+            self.pieces.retain(|p| p.id != j);
+        }
         before - self.pieces.len()
+    }
+
+    /// Put what sits on the plate of joint `id` on what the joint sits on.
+    fn let_down(&mut self, id: u32) {
+        let Some(j) = self.get(id).filter(|p| p.detail().is_some()) else { return };
+        let on = j.on;
+        for p in &mut self.pieces {
+            if p.on == Some(On { piece: id, face: FaceId::End }) {
+                p.on = on;
+            }
+        }
     }
 
     /// Every piece's place, worked out from what it sits on. A piece whose
@@ -575,6 +685,21 @@ impl Drawing {
                     return Err(format!("{name} sits on itself"));
                 }
             }
+            match (p.detail(), p.on, p.over) {
+                (None, _, None) => {}
+                (Some(d), Some(_), Some(over)) => {
+                    if self.detail(d).is_none() {
+                        return Err(format!("{name} is made to detail {d}, which is not there"));
+                    }
+                    if over.piece == p.id || self.get(over.piece).is_none() {
+                        return Err(format!("{name} joins piece {}, which is not there", over.piece));
+                    }
+                    if p.pull <= Length::ZERO {
+                        return Err(format!("{name} has no thickness"));
+                    }
+                }
+                _ => return Err(format!("{name} does not join two faces")),
+            }
             match &p.shape {
                 Shape::Named(n) if ses_shapes::find(n).is_none() => {
                     return Err(format!("{name}: {n} is not in the library"));
@@ -584,6 +709,12 @@ impl Drawing {
                 }
                 _ => {}
             }
+        }
+        for (i, d) in self.details.iter().enumerate() {
+            if self.details[..i].iter().any(|o| o.id == d.id) {
+                return Err(format!("Detail {} is there twice", d.id));
+            }
+            d.check()?;
         }
         Ok(())
     }
@@ -609,14 +740,18 @@ impl Drawing {
                             Some(ses_shapes::Family::Lumber) => Tone::Wood,
                             _ => Tone::Steel,
                         },
+                        Shape::Joint { .. } => Tone::Steel,
                         Shape::Drawn { .. } | Shape::Thing { .. } => Tone::Other,
                     },
                     parent: None,
                     frame: frames[&p.id],
-                    pieces: vec![ScenePiece::add(
-                        profile.prim(depth),
-                        Frame::new(DQuat::IDENTITY, from),
-                    )],
+                    pieces: match &p.shape {
+                        Shape::Joint { made: Ok(m), .. } => m.parts(depth),
+                        _ => vec![ScenePiece::add(
+                            profile.prim(depth),
+                            Frame::new(DQuat::IDENTITY, from),
+                        )],
+                    },
                 })
             })
             .collect();
@@ -648,6 +783,18 @@ impl Drawing {
             {
                 g.link(Link::new("sits_on").at(a, "start").at(b, face_name(on.face)));
             }
+            if let Some(over) = p.over
+                && let (Some(&a), Some(&b)) = (at.get(&p.id), at.get(&over.piece))
+            {
+                g.link(Link::new("joins").at(a, "end").at(b, face_name(over.face)));
+            }
+        }
+        // One detail, and every place it is used.
+        for d in &self.details {
+            let uses: Vec<usize> = self.pieces.iter().filter(|p| p.detail() == Some(d.id)).map(|p| at[&p.id]).collect();
+            let i = g.add(GraphNode::new(format!("detail-{}", d.id), "detail", d.name.clone()), None);
+            let link = Link::new("made_to").at(i, "detail");
+            g.link(uses.into_iter().fold(link, |l, n| l.at(n, "joint")));
         }
         let mut named: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for p in &self.pieces {
@@ -686,6 +833,7 @@ mod tests {
         let col = d.add(Piece {
             id: 0,
             on: None,
+            over: None,
             at: O,
             lay: None,
             shape: Shape::Named("W10x22".into()),
@@ -694,6 +842,7 @@ mod tests {
         let beam = d.add(Piece {
             id: 0,
             on: Some(On { piece: col, face: FaceId::End }),
+            over: None,
             at: [ft(-2), Length::ZERO],
             lay: Some([ft(1), Length::ZERO]),
             shape: Shape::Named("W12x26".into()),
@@ -726,6 +875,7 @@ mod tests {
                 let p = Piece {
                     id: 1,
                     on: None,
+                    over: None,
                     at: O,
                     lay: None,
                     shape: Shape::Drawn { pts: pts.clone(), closed: true },

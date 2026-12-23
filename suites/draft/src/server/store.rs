@@ -19,6 +19,7 @@
 //! | design part, group | design      | `draft.in_design` (node, design)        |
 //! | drawing           | project      | `draft.pulled_for` (drawing, project)   |
 //! | drawing's piece   | drawing      | `draft.piece_of` (piece, drawing)       |
+//! | drawing's detail  | drawing      | `draft.detail_of` (detail, drawing)     |
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;

@@ -405,8 +405,15 @@ pub mod spaces {
     // An audit record (ses-book, ADR 0132): a calculator marked proven
     // (`audit.proves`: record, book, by), or a sheet picked at random that
     // an engineer checked (`audit.checks`: record, sheet, book, by).
-    // Allocated. Next free id: 82.
+    // Allocated.
     pub const AUDIT_RECORD: SpaceDecl = SpaceDecl::new(81, "audit_record");
+
+    // How two faces join, used wherever they meet (ADR 0134): a plate's
+    // and bolts' sizes. `draft.detail_of` (detail, drawing);
+    // `draft.made_to` (piece, detail), and `draft.joins_face` (piece,
+    // over), attr `face`: what a joint joins besides what it sits on.
+    // Allocated. Next free id: 83.
+    pub const PULL_DETAIL: SpaceDecl = SpaceDecl::new(82, "pull_detail");
 }
 
 #[cfg(test)]
