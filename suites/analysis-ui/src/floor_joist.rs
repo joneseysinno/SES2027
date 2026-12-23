@@ -1,4 +1,4 @@
-//! Floor joist workbench, sizing first (ADR 0080, 0150): the floor load and
+//! Floor joist workbench, sizing first (ADR 0080, 0152): the floor load and
 //! spacing, the supports, the families to size and the sizing table they
 //! give. The sheet follows its Suggested joist until one is kept with Use.
 //! Results: the verdict, every ticked option in full, the load on what holds

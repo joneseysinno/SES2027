@@ -225,7 +225,7 @@ on `wood.beam`'s engine, page and pictures with the floor load over one
 spacing as the first load; a TJI I-joist is checked against its maker's
 values from the code library. It adds least bearing, the line load on each
 support by case, the longest span at each spacing and the natural frequency
-([ADR 0150](../decisions/0150-the-joist-sheet-runs-on-the-beam-engine.md)).
+([ADR 0152](../decisions/0152-the-joist-sheet-runs-on-the-beam-engine.md)).
 
 A method whose result names a member choice declares
 `Method::choice_fields` (the inputs that together are the choice: for

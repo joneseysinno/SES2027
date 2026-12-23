@@ -5,7 +5,7 @@
 //! Math is [`ses_wood::floor_joist::check_floor_joist`].
 //!
 //! Drafting frames a floor with the plain check in `ses_wood::joist`; this
-//! is the engineer's sheet (ADR 0150).
+//! is the engineer's sheet (ADR 0152).
 
 mod inputs;
 mod migrate;
