@@ -9,9 +9,9 @@ use ses_calc::Outcome;
 use ses_calc::fbd::{Diagram, FreeBody, num, standing};
 use ses_calc::sketch::View;
 use ses_calc::work::Work;
-use ses_wood::column::{ColumnCombo, WoodColumnInput, WoodColumnResult};
+use ses_wood::column::{ColumnCombo, WoodColumnInput, WoodColumnResult, worst_axial};
 
-use super::describe::{capacity, elevation, loads, section};
+use super::describe::{capacity, elevation, fastening, loads, section};
 
 pub fn work(input: &Value, outcome: &Outcome) -> Work {
     let (Ok(i), Ok(r)) = (
@@ -56,19 +56,22 @@ pub fn body(i: &WoodColumnInput, r: &WoodColumnResult, c: &ColumnCombo) -> FreeB
             num(c.m)
         ));
     }
+    if c.m_weak > 0.0 {
+        b.note(format!("The load is also {} in off centre the weak way: {} in·lb about the other axis.", num(i.ecc_weak_in), num(c.m_weak)));
+    }
     b.with_diagrams("m", &which)
 }
 
 /// Net uplift: the post pulled up at the cap, held down at the base.
 fn uplift_body(i: &WoodColumnInput, r: &WoodColumnResult, combo: &str, t: f64) -> FreeBody {
     let h = i.height_ft.max(0.5);
-    standing(&format!("uplift-{combo}"), &format!("Free body, net uplift ({combo})"), h, r.section.d / 12.0, &[(-t, format!("Net uplift, {combo}"))], 0.0, &[], true)
+    standing(&format!("uplift-{combo}"), &format!("Free body, net uplift ({combo})"), h, r.section.d / 12.0, &[(-t, format!("Net uplift, {}", combo.split(" (").next().unwrap_or(combo)))], 0.0, &[], true)
         .with_diagrams("m", &[Diagram::Axial])
 }
 
 pub fn work_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Work {
     let mut w = Work::of_steps(&r.steps);
-    let gov = r.combos.iter().filter(|c| c.m <= 0.0).max_by(|a, b| a.ratio.total_cmp(&b.ratio)).or_else(|| r.combos.iter().max_by(|a, b| a.ratio.total_cmp(&b.ratio)));
+    let gov = worst_axial(&r.combos);
     let view = |id: &str, title: &str, sketch| View { id: id.into(), title: title.into(), sketch };
     for (n, t) in w.titles() {
         let after = |p: &str| t.strip_prefix(p).map(str::trim).map(str::to_string);
@@ -84,7 +87,7 @@ pub fn work_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Work {
         } else if t.starts_with("Euler") {
             w.add_view(&n, view("elevation", "Column, bracing and loads", elevation(i, Some(r))));
             w.add_view(&n, view("capacity", "Allowable load against height", capacity(i, Some(r))));
-        } else if let Some(name) = after("Column stability factor,").or_else(|| after("Compression and bending,")).or_else(|| after("Compression,")) {
+        } else if let Some(name) = after("Column stability factor,").or_else(|| after("Compression and bending,")).or_else(|| after("Compression,")).or_else(|| after("Bearing at the base,")) {
             if let Some(c) = r.combos.iter().find(|c| c.name == name) {
                 w.add_body(&n, body(i, r, c));
             }
@@ -93,18 +96,49 @@ pub fn work_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Work {
             }
         } else if t.starts_with("Allowable axial load") {
             w.add_view(&n, view("capacity", "Allowable load against height", capacity(i, Some(r))));
+        } else if t.starts_with("Plies joined") {
+            w.add_view(&n, view("fastening", "How the plies are joined", fastening(r).in_units(ses_calc::sketch::Unit::Inches)));
+        } else if t.starts_with("Post base") {
+            // The way that uses the base most.
+            match (&r.post_base, r.combos.iter().max_by(|a, b| a.p.total_cmp(&b.p))) {
+                (Some(b), _) if b.up / b.up_allow > b.down / b.down_allow => w.add_body(&n, uplift_body(i, r, "the largest pull", b.up)),
+                (_, Some(c)) => w.add_body(&n, body(i, r, c)),
+                _ => {}
+            }
         } else if let Some(name) = after("Uplift,") {
             let t = r.items.iter().find(|x| x.name == "Uplift tension").map(|x| x.demand * r.section.area).unwrap_or(r.uplift_lb);
             w.add_body(&n, uplift_body(i, r, &name, t));
         }
     }
-    let mut key = vec![("Section".to_string(), r.section.label.clone()), ("P′ (D + L, CD = 1.0)".to_string(), format!("{} lb", num(r.p_allow_lb)))];
-    for it in &r.items {
-        key.push((it.name.clone(), format!("{:.0}% ({})", it.ratio * 100.0, it.combo)));
-    }
-    key.push(("Base load (service)".into(), format!("D {} · L {} · S {} · Lr {} lb", num(r.by_case[0]), num(r.by_case[1]), num(r.by_case[2]), num(r.by_case[3]))));
+    // The checks have their own table on every view: these are what a plan
+    // checker and the framer need beside it.
+    let mut key = vec![
+        ("Post".to_string(), r.section.label.clone()),
+        (
+            "Height and bracing".to_string(),
+            format!(
+                "{} ft, Ke {}, weak axis {}",
+                num(i.height_ft),
+                num(r.factors.ke),
+                if i.sheathed { "braced by sheathing".to_string() } else if i.weak_unbraced_ft > 0.0 && i.weak_unbraced_ft < i.height_ft { format!("braced every {} ft", num(i.weak_unbraced_ft)) } else { "free over the height".to_string() }
+            ),
+        ),
+        ("Load on the footing (service)".to_string(), {
+            let names = ["D", "L", "S", "Lr", "W", "E"];
+            let cases: Vec<String> = names.iter().zip(&r.by_case).filter(|(_, v)| **v != 0.0).map(|(n, v)| format!("{n} {}", num(v.round()))).collect();
+            format!("{} lb", cases.join(" · "))
+        }),
+        ("Allowable load P′ (D + L)".to_string(), format!("{} lb", num(r.p_allow_lb.round()))),
+        ("Tallest that passes".to_string(), format!("{:.2} ft", r.max_height_ft)),
+    ];
     if r.uplift_lb > 0.0 {
-        key.push(("Net uplift".into(), format!("{} lb", num(r.uplift_lb))));
+        key.push(("Net uplift, ASD".into(), format!("{} lb", num(r.uplift_lb.round()))));
+    }
+    if let Some(b) = &r.post_base {
+        key.push(("Post base".into(), format!("Simpson {}, {}, {}", b.model, b.fasteners, b.anchor)));
+    }
+    if let Some(j) = &r.joined {
+        key.push(("Plies".into(), j.text.clone()));
     }
     key.truncate(ses_calc::work::SUMMARY_KEY_ROWS);
     w.key = key;

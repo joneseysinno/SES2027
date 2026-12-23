@@ -1,6 +1,6 @@
 {
   "method": "wood.column",
-  "version": "3.1.0",
+  "version": "4.0.0",
   "input": {
     "areas": [
       {
@@ -33,6 +33,7 @@
     "depth_in": 3.5,
     "ecc_in": 0.0,
     "ecc_share": 1.0,
+    "ecc_weak_in": 0.0,
     "ends": "pinned",
     "fastening": "nailed",
     "glulam": "24F-V4",
@@ -50,6 +51,7 @@
     "plies": 3.0,
     "ply": "P2x6",
     "post": "P6x6",
+    "post_base": "auto",
     "scl": "wy-tj-9020-2024/Parallam-1.8E",
     "self_weight": true,
     "sheathed": false,
@@ -74,66 +76,91 @@
       ],
       "combos": [
         {
+          "axis": "strong",
           "cd": 0.9,
           "cp": 0.8659870736193239,
           "fb": 0.0,
           "fb_adj": 765.0,
+          "fb_weak_adj": 765.0,
           "fc": 42.16942148760331,
           "fc_adj": 409.17889228513053,
           "fc_star": 472.5,
+          "fe": 0.0,
+          "fe_weak": 0.0,
           "m": 0.0,
+          "m_weak": 0.0,
           "name": "D",
           "p": 1275.625,
           "ratio": 0.10305864325527853
         },
         {
+          "axis": "strong",
           "cd": 1.25,
           "cp": 0.7981459688204725,
           "fb": 0.0,
           "fb_adj": 1062.5,
+          "fb_weak_adj": 1062.5,
           "fc": 95.06198347107438,
           "fc_adj": 523.7832920384351,
           "fc_star": 656.25,
+          "fe": 0.0,
+          "fe_weak": 0.0,
           "m": 0.0,
+          "m_weak": 0.0,
           "name": "D + Lr",
           "p": 2875.625,
           "ratio": 0.1814910573056209
         },
         {
+          "axis": "strong",
           "cd": 1.15,
           "cp": 0.8180468435940781,
           "fb": 0.0,
           "fb_adj": 977.4999999999999,
+          "fb_weak_adj": 977.4999999999999,
           "fc": 97.70661157024793,
           "fc_adj": 493.89578181992465,
           "fc_star": 603.75,
+          "fe": 0.0,
+          "fe_weak": 0.0,
           "m": 0.0,
+          "m_weak": 0.0,
           "name": "D + 0.7S",
           "p": 2955.625,
           "ratio": 0.19782839855447873
         },
         {
+          "axis": "strong",
           "cd": 1.25,
           "cp": 0.7981459688204725,
           "fb": 0.0,
           "fb_adj": 1062.5,
+          "fb_weak_adj": 1062.5,
           "fc": 81.83884297520662,
           "fc_adj": 523.7832920384351,
           "fc_star": 656.25,
+          "fe": 0.0,
+          "fe_weak": 0.0,
           "m": 0.0,
+          "m_weak": 0.0,
           "name": "D + 0.75L + 0.75Lr",
           "p": 2475.625,
           "ratio": 0.15624561573300683
         },
         {
+          "axis": "strong",
           "cd": 1.15,
           "cp": 0.8180468435940781,
           "fb": 0.0,
           "fb_adj": 977.4999999999999,
+          "fb_weak_adj": 977.4999999999999,
           "fc": 83.82231404958678,
           "fc_adj": 493.89578181992465,
           "fc_star": 603.75,
+          "fe": 0.0,
+          "fe_weak": 0.0,
           "m": 0.0,
+          "m_weak": 0.0,
           "name": "D + 0.75L + 0.525S",
           "p": 2535.625,
           "ratio": 0.16971660243931494
@@ -152,13 +179,16 @@
         "e_min": 440000.0,
         "e_min_adj": 440000.0,
         "fb": 850.0,
+        "fb_weak": 850.0,
         "fc": 525.0,
         "fc_perp_base": 0.0,
         "fce": 937.9989711934156,
         "fce_strong": 937.9989711934156,
+        "fce_weak": 937.9989711934156,
         "ft": 550.0,
         "ke": 1.0,
         "kf": 1.0,
+        "kf_weak": 1.0,
         "le_strong_in": 108.0,
         "le_weak_in": 108.0,
         "slender_strong": 19.636363636363637,
@@ -168,7 +198,7 @@
       "items": [
         {
           "capacity": 50.0,
-          "combo": "strong axis",
+          "combo": "weak axis",
           "demand": 19.636363636363637,
           "name": "Slenderness ℓe/d",
           "ratio": 0.39272727272727276,
@@ -197,6 +227,14 @@
           "name": "Bearing",
           "ratio": 0.16183289701076262,
           "unit": "psi"
+        },
+        {
+          "capacity": 10245.0,
+          "combo": "ABA66Z down, D + 0.7S",
+          "demand": 2955.625,
+          "name": "Post base",
+          "ratio": 0.2884943875061005,
+          "unit": "lb"
         }
       ],
       "link": {
@@ -249,6 +287,16 @@
       },
       "p_allow_lb": 13454.602093519396,
       "passes": true,
+      "post_base": {
+        "anchor": "5/8 in anchor bolt",
+        "down": 2955.625,
+        "down_allow": 10245.0,
+        "fasteners": "(8) 0.162 x 3 1/2 in nails",
+        "model": "ABA66Z",
+        "ratio": 0.2884943875061005,
+        "up": 0.0,
+        "up_allow": 850.0
+      },
       "ratio": 0.39272727272727276,
       "section": {
         "area": 30.25,
@@ -256,6 +304,7 @@
         "d": 5.5,
         "label": "6x6 SP No.2",
         "s": 27.729166666666668,
+        "s_weak": 27.729166666666668,
         "weight_plf": 8.402777777777779
       },
       "steps": [
@@ -275,7 +324,7 @@
           "n": "2",
           "note": "Each combination below adds these by its own factors.",
           "refs": [],
-          "result": "D 1,276 lb, L 0 lb, S 2,400 lb, Lr 1,600 lb",
+          "result": "D 1,276 lb, L 0 lb, S 2,400 lb, Lr 1,600 lb, W 0 lb, E 0 lb",
           "subst": "Dead 1,276 lb;  Snow 2,400 lb;  Roof live 1,600 lb",
           "title": "Axial load by case (service)"
         },
@@ -287,7 +336,7 @@
           },
           "formula": "ℓe = Ke·ℓu;  slenderness = ℓe/d about each axis, ≤ 50",
           "n": "3",
-          "note": "A column buckles about the axis with the larger ℓe/d, which is not always the weak axis: sheathing or blocking can brace it.",
+          "note": "1 is the strong axis (depth d) and 2 the weak axis (width b). A column buckles about the axis with the larger ℓe/d, which is not always the weak axis: sheathing or blocking can brace it. Plies nailed together are also softer across the plies (Kf), so both axes are checked.",
           "refs": [
             {
               "confirm": false,
@@ -308,8 +357,8 @@
               "title": "Slenderness limit"
             }
           ],
-          "result": "ℓe/d strong = 19.6, weak = 19.6; the strong axis buckles first",
-          "subst": "Ke = 1.00;  strong: ℓe = 108.0 in, ℓe/d = 108.0 in / 5.500 in;  weak: ℓe = 108.0 in, ℓe/b = 108.0 in / 5.500 in",
+          "result": "ℓe1/d = 19.6, ℓe2/b = 19.6",
+          "subst": "Ke = 1.00;  ℓe1 = 108.0 in;  ℓe1/d = 108.0 in / 5.500 in;  ℓe2 = 108.0 in;  ℓe2/b = 108.0 in / 5.500 in",
           "title": "Effective length and slenderness"
         },
         {
@@ -325,15 +374,15 @@
               "title": "Column stability factor"
             }
           ],
-          "result": "FcE = 938 psi",
-          "subst": "Emin′ = 440,000 psi;  FcE = 0.822 × 440,000 psi / 19.64²",
+          "result": "FcE1 = 938 psi, FcE2 = 938 psi",
+          "subst": "Emin′ = 440,000 psi;  FcE1 = 0.822 × 440,000 psi / 19.64²;  FcE2 = 0.822 × 440,000 psi / 19.64²",
           "title": "Euler buckling stress"
         },
         {
           "check": null,
           "formula": "Fc* = Fc·CD·CM·Ct·CF·Ci;  CP = Kf·[(1 + FcE/Fc*)/2c − √(((1 + FcE/Fc*)/2c)² − (FcE/Fc*)/c)]",
           "n": "5",
-          "note": "CP falls from 1 (a short column crushes) toward 0 (a long one buckles elastically).",
+          "note": "CP falls from 1 (a short column crushes) toward 0 (a long one buckles elastically). Kf is 1 about the strong axis, and the lower CP of the two axes is used.",
           "refs": [
             {
               "confirm": false,
@@ -354,8 +403,8 @@
               "title": "Column stability factor"
             }
           ],
-          "result": "Fc* = 604 psi, CP = 0.818, Fc′ = Fc*·CP = 494 psi",
-          "subst": "Fc* = 525 psi × 1.15 × 1.00 × 1.00 × 1.00 × 1.00;  FcE/Fc* = 1.554;  c = 0.8;  Kf = 1",
+          "result": "Fc* = 604 psi, CP1 = 0.818, CP2 = 0.818, CP = 0.818, Fc′ = Fc*·CP = 494 psi",
+          "subst": "Fc* = 525 psi × 1.15 × 1.00 × 1.00 × 1.00 × 1.00;  c = 0.8;  FcE1/Fc* = 1.554;  FcE2/Fc* = 1.554;  Kf = 1",
           "title": "Column stability factor, D + 0.7S"
         },
         {
@@ -386,10 +435,31 @@
           "title": "Compression, D + 0.7S"
         },
         {
-          "check": null,
-          "formula": "P′ = Fc′·A at CD = 1.0",
+          "check": {
+            "ok": true,
+            "ratio": 0.16183289701076262,
+            "text": "demand/capacity = 0.16"
+          },
+          "formula": "fc = P/A ≤ Fc* = Fc·CD·CM·Ct·CF·Ci",
           "n": "7",
-          "note": "For comparison with post tables. The combinations above use their own CD.",
+          "note": "End grain on concrete or steel. CP does not apply: the end cannot buckle.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.10.1",
+              "source": "Awc",
+              "title": "Bearing parallel to grain"
+            }
+          ],
+          "result": "fc = 98 psi ≤ 604 psi → 16%",
+          "subst": "P = 2,956 lb;  fc = 2,956 lb / 30.25 in²",
+          "title": "Bearing at the base, D + 0.7S"
+        },
+        {
+          "check": null,
+          "formula": "P′ = Fc′·A",
+          "n": "8",
+          "note": "CD = 1.0, for comparison with post tables. The combinations above use their own CD.",
           "refs": [
             {
               "confirm": false,
@@ -401,6 +471,20 @@
           "result": "P′ = 13,455 lb",
           "subst": "Fc′ = 445 psi;  P′ = 445 psi × 30.25 in²",
           "title": "Allowable axial load, D + L"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.2884943875061005,
+            "text": "post base = 0.29"
+          },
+          "formula": "P/P_allow ≤ 1.0 down;  T/T_allow ≤ 1.0 up",
+          "n": "9",
+          "note": "Simpson C-C-2026 p. 77 and ICC-ES ESR-1622 (January 2026), the lower of the two. DF-L or Southern Pine post. Load duration does not raise the load down; the uplift already has the 1.6 of wind and earthquake.",
+          "refs": [],
+          "result": "ABA66Z: (8) 0.162 x 3 1/2 in nails, 5/8 in anchor bolt → 29%",
+          "subst": "P = 2,956 lb;  P_allow = 10,245 lb;  T = 0 lb;  T_allow = 850 lb",
+          "title": "Post base, ABA66Z"
         }
       ],
       "uplift_lb": 0.0
@@ -424,6 +508,11 @@
       {
         "label": "Bearing",
         "ratio": 0.16183289701076262,
+        "ok": true
+      },
+      {
+        "label": "Post base",
+        "ratio": 0.2884943875061005,
         "ok": true
       },
       {

@@ -179,6 +179,12 @@ fn bending() -> Vec<InputSpec> {
             .example("d/6 for a beam that bears across the whole cap but rotates; d/2 plus half the ledger for a beam on one side.")
             .code(nds("3.9.2", "Bending and axial compression"))
             .picks(&[("Centred", "0"), ("d/6", "d/6"), ("d/2", "d/2")]),
+        num("/ecc_weak_in", "Load eccentricity, weak way", g, "in", Dim::Length)
+            .symbol("e2")
+            .help("How far off centre the load sits the other way. The post then bends about both axes.")
+            .example("1 for a corner porch post where two beams meet on part of the cap.")
+            .code(nds("15.4.1", "General equations, eccentric load with side loads"))
+            .picks(&[("Centred", "0"), ("b/6", "b/6"), ("b/2", "b/2")]),
         num("/ecc_share", "Part of P·e taken", g, "", Dim::Ratio)
             .help("The moment at the cap falls toward a pinned base. 1 takes all of it at the section checked, which is the safe side.")
             .example("0.5 for the moment at mid height of a post pinned at both ends.")
@@ -197,6 +203,11 @@ fn bending() -> Vec<InputSpec> {
 
 fn service() -> Vec<InputSpec> {
     let g = "service";
+    let bases: Vec<(&str, String)> = [("auto", "Least that holds the loads".to_string()), ("none", "None".to_string())]
+        .into_iter()
+        .chain(ses_hardware::bases::post_bases().iter().map(|b| (b.model.as_str(), format!("{} ({}, {} lb up, {} lb down)", b.model, b.nominal, b.uplift, b.down))))
+        .collect();
+    let bases: Vec<(&str, &str)> = bases.iter().map(|(k, l)| (*k, l.as_str())).collect();
     vec![
         toggle("/wet", "Wet service", g)
             .help("Over 19% moisture in service. Sets every CM.")
@@ -223,6 +234,11 @@ fn service() -> Vec<InputSpec> {
         .example("SPF plate for a trimmer in a stud wall.")
         .code(nds("3.10.1", "Bearing parallel to grain"))
         .code(nds("3.10.2", "Bearing perpendicular to grain")),
+        choice("/post_base", "Post base", g, &bases)
+            .help("The connector that holds the post off the concrete and holds it down. Its loads are the maker's for DF-L and Southern Pine.")
+            .example("ABU66Z for a 6x6 porch post in the wind.")
+            .basis("Simpson C-C-2026 p. 77 and ICC-ES ESR-1622, the lower of the two.")
+            .when(kind_is(&["sawn"]).and(When::is("/base", &[json!("concrete")]))),
         toggle("/self_weight", "Add column weight", g)
             .help("Adds the column's own weight to the dead load.")
             .example("A 9 ft 6x6 weighs about 66 lb.")
@@ -339,6 +355,7 @@ fn values() -> Vec<InputSpec> {
     vec![
         v("fc", "Fc", "Compression Fc").help("Along the grain, before any factor. Blank: from the supplement table or the maker's report.").example("1,350 for DF-L No.2 dimension lumber; 700 for a DF-L No.2 post."),
         v("fb", "Fb", "Bending Fb").help("Before any factor.").example("900 for DF-L No.2 dimension lumber."),
+        v("fb_weak", "Fbw", "Bending Fb, weak axis").help("For a load off centre the weak way. Blank on sawn lumber: Fb, with no flat use increase. Glulam and SCL need one.").example("1,450 for a 24F-V4 glulam bent about y-y."),
         v("ft", "Ft", "Tension Ft").help("Along the grain, for uplift.").example("575 for DF-L No.2 dimension lumber."),
         v("e_min", "Emin", "Modulus Emin, strong axis").help("For buckling and the P-Δ term. On sawn lumber it is used for both axes.").example("580,000 for DF-L No.2."),
         v("e_min_weak", "Eminw", "Modulus Emin, weak axis").help("For buckling the weak way. Blank: the maker's or glulam's weak axis value.").example("850,000 for a 24F-V4 glulam."),
@@ -356,12 +373,13 @@ fn moves(path: &str, group: &str) -> Option<&'static [&'static str]> {
     Some(match path.rsplit('/').next().unwrap_or_default() {
         "cb" | "fc_perp_base" => &["Bearing"],
         "ft" | "cm_ft" => &["Uplift tension"],
-        "fb" | "cm_fb" | "cf_fb" | "cl" | "other_fb" => &["Compression and bending"],
+        "fb" | "fb_weak" | "cm_fb" | "cf_fb" | "cl" | "other_fb" => &["Compression and bending", "Uplift tension"],
         "fc" | "cm_fc" | "cf_fc" | "other_fc" => &["Compression", "Compression and bending", "Bearing"],
         "cp" | "c" | "kf" | "e_min" | "e_min_weak" | "cm_e" | "ci_e" | "ct_e" => &["Compression", "Compression and bending"],
-        "ci" | "ct" | "density_pcf" => &["Compression", "Compression and bending", "Bearing", "Uplift tension"],
+        "ci" | "ct" | "density_pcf" => &["Compression", "Compression and bending", "Bearing", "Post base", "Uplift tension"],
+        "post_base" => &["Post base"],
         _ => match group {
-            "bending" => &["Compression and bending"],
+            "bending" => &["Compression and bending", "Uplift tension"],
             "duration" => &["Compression", "Compression and bending", "Bearing", "Uplift tension"],
             _ => return None,
         },
@@ -379,14 +397,14 @@ pub fn schema() -> Schema {
         }
     }
     Schema {
-        one_picture: None,
+        one_picture: Some("elevation".into()),
         named_cells: vec![
             // The names these went by before they had symbols.
             NamedCell::new("height", "/height_ft", "Height", "ft"),
             NamedCell::new("weak_unbraced", "/weak_unbraced_ft", "Weak axis unbraced length", "ft"),
         ],
         loads: vec![
-            LoadList::new("/areas", "Tributary areas", "psf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")]),
+            LoadList::new("/areas", "Tributary areas", "psf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W")]).runs(),
             LoadList::new("/axial", "Point loads", "lb", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")]),
         ],
         groups: vec![
@@ -397,7 +415,7 @@ pub fn schema() -> Schema {
                 "A solid post, a built-up column of 2x plies, glulam, or a maker's PSL, LVL or LSL (Weyerhaeuser, Boise Cascade). 6x6 and larger are posts and timbers (Table 4D); 4x posts and plies are dimension lumber (Table 4A, Southern Pine 4B, MSR 4C). The table below lists the smallest that pass of every kind; Use puts one on the sheet, and Option adds one to the results and the print.",
             ),
             Group::new("loads", "Axial loads").view("loads").note(
-                "Loads from the beam or header above come along the force flow when the column is linked in drafting. Add tributary areas (psf × width × length) or point loads in lb. The column's weight is added to dead.",
+                "Loads from the beam or header above come along the force flow when the column is linked in drafting. Add tributary areas (psf × width × length) or point loads in lb. The column's weight is added to dead. Wind that lifts a roof is typed as a minus.",
             ),
             Group::new("bending", "Bending").view("bending").report("elevation").note(
                 "A beam bearing on one side of a cap puts the load off centre. Wind on an exterior post bends it about the strong axis; ASD uses 0.6W.",

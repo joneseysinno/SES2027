@@ -1,6 +1,6 @@
 {
   "method": "wood.column",
-  "version": "3.1.0",
+  "version": "4.0.0",
   "input": {
     "areas": [
       {
@@ -33,6 +33,7 @@
     "depth_in": 5.25,
     "ecc_in": 0.0,
     "ecc_share": 1.0,
+    "ecc_weak_in": 0.0,
     "ends": "pinned",
     "fastening": "nailed",
     "glulam": "24F-V4",
@@ -50,6 +51,7 @@
     "plies": 3.0,
     "ply": "P2x6",
     "post": "P4x4",
+    "post_base": "auto",
     "scl": "wy-tj-9020-2024/Parallam-1.8E",
     "self_weight": true,
     "sheathed": false,
@@ -74,66 +76,91 @@
       ],
       "combos": [
         {
+          "axis": "strong",
           "cd": 0.9,
           "cp": 0.3122282509388267,
           "fb": 0.0,
           "fb_adj": 2367.5828574190227,
+          "fb_weak_adj": 0.0,
           "fc": 47.91241496598639,
           "fc_adj": 702.5135646123601,
           "fc_star": 2250.0,
+          "fe": 0.0,
+          "fe_weak": 0.0,
           "m": 0.0,
+          "m_weak": 0.0,
           "name": "D",
           "p": 1320.5859375,
           "ratio": 0.0682014090253531
         },
         {
+          "axis": "strong",
           "cd": 1.25,
           "cp": 0.22825857778578929,
           "fb": 0.0,
           "fb_adj": 3288.309524193087,
+          "fb_weak_adj": 0.0,
           "fc": 105.96230158730158,
           "fc_adj": 713.3080555805915,
           "fc_star": 3125.0,
+          "fe": 0.0,
+          "fe_weak": 0.0,
           "m": 0.0,
+          "m_weak": 0.0,
           "name": "D + Lr",
           "p": 2920.5859375,
           "ratio": 0.14855054665134043
         },
         {
+          "axis": "strong",
           "cd": 1.15,
           "cp": 0.24731893123600507,
           "fb": 0.0,
           "fb_adj": 3025.24476225764,
+          "fb_weak_adj": 0.0,
           "fc": 108.86479591836735,
           "fc_adj": 711.0419273035146,
           "fc_star": 2875.0,
+          "fe": 0.0,
+          "fe_weak": 0.0,
           "m": 0.0,
+          "m_weak": 0.0,
           "name": "D + 0.7S",
           "p": 3000.5859375,
           "ratio": 0.1531060149029685
         },
         {
+          "axis": "strong",
           "cd": 1.25,
           "cp": 0.22825857778578929,
           "fb": 0.0,
           "fb_adj": 3288.309524193087,
+          "fb_weak_adj": 0.0,
           "fc": 91.44982993197279,
           "fc_adj": 713.3080555805915,
           "fc_star": 3125.0,
+          "fe": 0.0,
+          "fe_weak": 0.0,
           "m": 0.0,
+          "m_weak": 0.0,
           "name": "D + 0.75L + 0.75Lr",
           "p": 2520.5859375,
           "ratio": 0.1282052392602491
         },
         {
+          "axis": "strong",
           "cd": 1.15,
           "cp": 0.24731893123600507,
           "fb": 0.0,
           "fb_adj": 3025.24476225764,
+          "fb_weak_adj": 0.0,
           "fc": 93.62670068027211,
           "fc_adj": 711.0419273035146,
           "fc_star": 2875.0,
+          "fe": 0.0,
+          "fe_weak": 0.0,
           "m": 0.0,
+          "m_weak": 0.0,
           "name": "D + 0.75L + 0.525S",
           "p": 2580.5859375,
           "ratio": 0.13167535849163323
@@ -152,13 +179,16 @@
         "e_min": 914880.0,
         "e_min_adj": 914880.0,
         "fb": 2400.0,
+        "fb_weak": 0.0,
         "fc": 2500.0,
         "fc_perp_base": 0.0,
         "fce": 734.405625,
         "fce_strong": 734.405625,
+        "fce_weak": 734.405625,
         "ft": 1995.0,
         "ke": 1.0,
         "kf": 1.0,
+        "kf_weak": 1.0,
         "le_strong_in": 168.0,
         "le_weak_in": 168.0,
         "slender_strong": 32.0,
@@ -168,7 +198,7 @@
       "items": [
         {
           "capacity": 50.0,
-          "combo": "strong axis",
+          "combo": "weak axis",
           "demand": 32.0,
           "name": "Slenderness ℓe/d",
           "ratio": 0.64,
@@ -197,6 +227,14 @@
           "name": "Bearing",
           "ratio": 0.037866015971606035,
           "unit": "psi"
+        },
+        {
+          "capacity": 1.0,
+          "combo": "none",
+          "demand": 0.0,
+          "name": "Post base",
+          "ratio": 0.0,
+          "unit": "lb"
         }
       ],
       "link": {
@@ -257,6 +295,7 @@
         "d": 5.25,
         "label": "5 1/4 x 5 1/4 Parallam 1.8E PSL (Weyerhaeuser)",
         "s": 24.1171875,
+        "s_weak": 24.1171875,
         "weight_plf": 8.61328125
       },
       "steps": [
@@ -276,7 +315,7 @@
           "n": "2",
           "note": "Each combination below adds these by its own factors.",
           "refs": [],
-          "result": "D 1,321 lb, L 0 lb, S 2,400 lb, Lr 1,600 lb",
+          "result": "D 1,321 lb, L 0 lb, S 2,400 lb, Lr 1,600 lb, W 0 lb, E 0 lb",
           "subst": "Dead 1,321 lb;  Snow 2,400 lb;  Roof live 1,600 lb",
           "title": "Axial load by case (service)"
         },
@@ -288,7 +327,7 @@
           },
           "formula": "ℓe = Ke·ℓu;  slenderness = ℓe/d about each axis, ≤ 50",
           "n": "3",
-          "note": "A column buckles about the axis with the larger ℓe/d, which is not always the weak axis: sheathing or blocking can brace it.",
+          "note": "1 is the strong axis (depth d) and 2 the weak axis (width b). A column buckles about the axis with the larger ℓe/d, which is not always the weak axis: sheathing or blocking can brace it. Plies nailed together are also softer across the plies (Kf), so both axes are checked.",
           "refs": [
             {
               "confirm": false,
@@ -309,8 +348,8 @@
               "title": "Slenderness limit"
             }
           ],
-          "result": "ℓe/d strong = 32.0, weak = 32.0; the strong axis buckles first",
-          "subst": "Ke = 1.00;  strong: ℓe = 168.0 in, ℓe/d = 168.0 in / 5.250 in;  weak: ℓe = 168.0 in, ℓe/b = 168.0 in / 5.250 in",
+          "result": "ℓe1/d = 32.0, ℓe2/b = 32.0",
+          "subst": "Ke = 1.00;  ℓe1 = 168.0 in;  ℓe1/d = 168.0 in / 5.250 in;  ℓe2 = 168.0 in;  ℓe2/b = 168.0 in / 5.250 in",
           "title": "Effective length and slenderness"
         },
         {
@@ -326,15 +365,15 @@
               "title": "Column stability factor"
             }
           ],
-          "result": "FcE = 734 psi",
-          "subst": "Emin′ = 914,880 psi;  FcE = 0.822 × 914,880 psi / 32.00²",
+          "result": "FcE1 = 734 psi, FcE2 = 734 psi",
+          "subst": "Emin′ = 914,880 psi;  FcE1 = 0.822 × 914,880 psi / 32.00²;  FcE2 = 0.822 × 914,880 psi / 32.00²",
           "title": "Euler buckling stress"
         },
         {
           "check": null,
           "formula": "Fc* = Fc·CD·CM·Ct·CF·Ci;  CP = Kf·[(1 + FcE/Fc*)/2c − √(((1 + FcE/Fc*)/2c)² − (FcE/Fc*)/c)]",
           "n": "5",
-          "note": "CP falls from 1 (a short column crushes) toward 0 (a long one buckles elastically).",
+          "note": "CP falls from 1 (a short column crushes) toward 0 (a long one buckles elastically). Kf is 1 about the strong axis, and the lower CP of the two axes is used.",
           "refs": [
             {
               "confirm": false,
@@ -355,8 +394,8 @@
               "title": "Column stability factor"
             }
           ],
-          "result": "Fc* = 2,875 psi, CP = 0.247, Fc′ = Fc*·CP = 711 psi",
-          "subst": "Fc* = 2,500 psi × 1.15 × 1.00 × 1.00 × 1.00 × 1.00;  FcE/Fc* = 0.255;  c = 0.9;  Kf = 1",
+          "result": "Fc* = 2,875 psi, CP1 = 0.247, CP2 = 0.247, CP = 0.247, Fc′ = Fc*·CP = 711 psi",
+          "subst": "Fc* = 2,500 psi × 1.15 × 1.00 × 1.00 × 1.00 × 1.00;  c = 0.9;  FcE1/Fc* = 0.255;  FcE2/Fc* = 0.255;  Kf = 1",
           "title": "Column stability factor, D + 0.7S"
         },
         {
@@ -387,10 +426,31 @@
           "title": "Compression, D + 0.7S"
         },
         {
-          "check": null,
-          "formula": "P′ = Fc′·A at CD = 1.0",
+          "check": {
+            "ok": true,
+            "ratio": 0.037866015971606035,
+            "text": "demand/capacity = 0.04"
+          },
+          "formula": "fc = P/A ≤ Fc* = Fc·CD·CM·Ct·CF·Ci",
           "n": "7",
-          "note": "For comparison with post tables. The combinations above use their own CD.",
+          "note": "End grain on concrete or steel. CP does not apply: the end cannot buckle.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.10.1",
+              "source": "Awc",
+              "title": "Bearing parallel to grain"
+            }
+          ],
+          "result": "fc = 109 psi ≤ 2,875 psi → 4%",
+          "subst": "P = 3,001 lb;  fc = 3,001 lb / 27.56 in²",
+          "title": "Bearing at the base, D + 0.7S"
+        },
+        {
+          "check": null,
+          "formula": "P′ = Fc′·A",
+          "n": "8",
+          "note": "CD = 1.0, for comparison with post tables. The combinations above use their own CD.",
           "refs": [
             {
               "confirm": false,
@@ -425,6 +485,11 @@
       {
         "label": "Bearing",
         "ratio": 0.037866015971606035,
+        "ok": true
+      },
+      {
+        "label": "Post base",
+        "ratio": 0.0,
         "ok": true
       },
       {
