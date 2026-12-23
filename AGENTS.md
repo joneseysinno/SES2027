@@ -206,7 +206,11 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  works from* (a free body, a strain diagram, a model). A method supplies
  these through `Method::work` (`ses_calc::work::Work`: steps,
  `StepFigure`s naming their steps, key results); `SheetDoc::work_from`
- hands them to the views. `ses-calcs/src/levels.rs` checks every
+ hands them to the views. `Work` also carries the code basis, the checks
+ with demand and capacity, the loads passed on and a second look by another
+ method, which the electronic audit compares
+ ([ADR 0148](docs/decisions/0148-every-result-has-an-electronic-audit.md));
+ `calcs/members/src/wood_beam/` is the pattern. `ses-calcs/src/levels.rs` checks every
  golden case. A new calculator ships with all of it; the `NOT_YET` list of
  older ones may only shrink. See
  [ADR 0078](docs/decisions/0078-three-result-levels.md).
