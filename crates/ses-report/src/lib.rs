@@ -1,5 +1,7 @@
 //! Printed analysis documents, one look for all of them.
 //!
+//! * [`audit`]: the electronic audit: what a computer can check of a sheet
+//!   (ADR 0148).
 //! * [`doc`]: the calculation report builder every sheet prints through.
 //! * [`slice`]: a sheet's result graph and the slices of it people read:
 //!   one page, detailed, audit, and views they make (ADR 0132).
@@ -15,6 +17,7 @@
 //!
 //! Pure strings, no UI: a desktop, web or server build prints the same page.
 
+pub mod audit;
 pub mod criteria;
 pub mod doc;
 pub mod math;
