@@ -205,6 +205,7 @@ pub fn problems(body: &TemplateBody) -> Vec<String> {
                 out.push(format!("\"{}\" waits on a task that is not in the template.", t.name));
             }
         }
+        out.extend(t.rule.problems(&t.name, &|k| task_keys.contains(k)));
     }
     if out.is_empty()
         && let Err(e) = schedule_template(body, reference_monday())

@@ -144,11 +144,11 @@ fn duplicates_are_independent() {
     let w = world();
     let eng = person(&w, "Erin", &[Role::Engineer]);
     let wood = starter(&w, &eng, "residential-wood");
-    let copy = w.plan.duplicate_template(&eng, wood.id, None).unwrap();
+    let copy = w.plan.duplicate_template(&eng, wood.id, None, Owner::Company).unwrap();
     assert_eq!(copy.body.name, "Copy of Residential Wood");
     assert_eq!(copy.starter, None);
     assert_eq!(copy.body.tasks.len(), wood.body.tasks.len());
-    let again = w.plan.duplicate_template(&eng, wood.id, None).unwrap();
+    let again = w.plan.duplicate_template(&eng, wood.id, None, Owner::Company).unwrap();
     assert_eq!(again.body.name, "Copy of Residential Wood (2)");
 
     let mut body = copy.body.clone();
@@ -181,7 +181,7 @@ fn only_project_starters_edit_templates() {
     let wood = starter(&w, &drafter, "residential-wood");
     assert!(!wood.can_edit);
     assert!(matches!(
-        w.plan.duplicate_template(&drafter, wood.id, None),
+        w.plan.duplicate_template(&drafter, wood.id, None, Owner::Company),
         Err(SesError::Forbidden(_))
     ));
 }

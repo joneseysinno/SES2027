@@ -1,7 +1,10 @@
 //! Wire types for the planning suite. The server and the desktop UI share them.
 
 use serde::{Deserialize, Deserializer, Serialize};
+use ses_ports::cbor::Later;
 use ses_ports::{NodeRef, ProjectAccess, ProjectBasics, ProjectSummary, TaskTime, TimerDto};
+
+use crate::flow::StepRule;
 
 /// Departments offered for a task. A template may use others (typed in);
 /// these are the ones the pickers suggest, in this order. "Construction
@@ -29,7 +32,7 @@ impl Phase {
 }
 
 /// A task inside a template.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 pub struct TemplateTask {
     /// Stable within the template; dependencies name it.
     #[n(0)]
@@ -72,6 +75,14 @@ pub struct TemplateTask {
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     #[n(11)]
     pub billable: bool,
+    /// Conditions, proof, approval and reactions. Plain steps have none.
+    #[serde(default, skip_serializing_if = "plain")]
+    #[n(12)]
+    pub rule: Later<StepRule>,
+}
+
+fn plain(r: &Later<StepRule>) -> bool {
+    r.0 == StepRule::default()
 }
 
 fn one() -> u32 {
@@ -146,6 +157,17 @@ pub struct TemplateDto {
     pub starter: Option<String>,
     #[serde(default)]
     pub archived: bool,
+    /// Counts up each time its content is saved. Jobs stay on the version
+    /// they started with until someone moves them.
+    #[serde(default)]
+    pub version: u32,
+    /// Jobs on an older version than this are asked to move.
+    #[serde(default)]
+    pub required: u32,
+    #[serde(default)]
+    pub owner: Owner,
+    #[serde(default)]
+    pub came_from: Option<CameFrom>,
     /// How many plans were started from it.
     #[serde(default)]
     pub used: u32,
@@ -165,6 +187,9 @@ pub struct DuplicateTemplate {
     /// Defaults to "Copy of <name>".
     #[serde(default)]
     pub name: Option<String>,
+    /// Whose copy it is.
+    #[serde(default)]
+    pub owner: Owner,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -254,6 +279,219 @@ pub struct AboutLink {
     pub node: Option<NodeRef>,
 }
 
+/// Whether an approval stop has been passed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
+#[serde(rename_all = "snake_case")]
+#[cbor(index_only)]
+pub enum Passed {
+    #[default]
+    #[n(0)]
+    No,
+    #[n(1)]
+    Approved,
+    /// Someone let the work go on without the approval, and said why.
+    #[n(2)]
+    Overridden,
+}
+
+/// One of a step's "done when" facts, as it stands now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NeedDto {
+    /// "every calculation is issued (wall)".
+    pub label: String,
+    pub met: bool,
+    /// "3 of 5 calculations issued".
+    pub says: String,
+}
+
+/// Something that happened to a card, kept for good.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardEvent {
+    /// `approved`, `overridden`, `sent_back`, `reassigned`, `reopened`,
+    /// `accepted`, `finished`, `reminder`, `asked`, `refused`.
+    pub kind: String,
+    pub by: Option<NodeRef>,
+    /// Who it was given to, for `reassigned`.
+    #[serde(default)]
+    pub whom: Option<NodeRef>,
+    /// Milliseconds since the Unix epoch.
+    pub at: i64,
+    pub says: String,
+    pub round: u32,
+}
+
+/// A card as a step of a workflow. Everything but `rule` and the log is
+/// worked out when read; only a person's decisions are stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StepFlow {
+    pub rule: StepRule,
+    /// Which of the plan's runs it belongs to, and its step there. A card
+    /// added by hand has neither.
+    pub run: Option<u32>,
+    pub step: String,
+    /// Its conditions hold on this project. A step that is not needed holds
+    /// nothing up.
+    pub needed: bool,
+    /// A newer version of the workflow dropped it, but work was started.
+    pub retired: bool,
+    /// Unpassed approvals it must wait for.
+    pub held_by: Vec<NodeRef>,
+    /// Nothing before it is open.
+    pub ready: bool,
+    pub needs: Vec<NeedDto>,
+    /// It has a "done when", and all of it is true.
+    pub proven: bool,
+    /// Finished, but these no longer stand as they did then.
+    pub changed: Vec<String>,
+    pub passed: Passed,
+    /// How often it was sent back.
+    pub round: u32,
+    /// Newest first.
+    pub log: Vec<CardEvent>,
+}
+
+impl Default for StepFlow {
+    fn default() -> Self {
+        Self {
+            rule: StepRule::default(),
+            run: None,
+            step: String::new(),
+            needed: true,
+            retired: false,
+            held_by: Vec::new(),
+            ready: true,
+            needs: Vec::new(),
+            proven: false,
+            changed: Vec::new(),
+            passed: Passed::No,
+            round: 0,
+            log: Vec::new(),
+        }
+    }
+}
+
+/// One workflow laid out on a job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunDto {
+    pub run: u32,
+    pub name: String,
+    /// Gone when the template was deleted.
+    pub template: Option<NodeRef>,
+    /// The version the job is on; 0 on jobs laid out before versions.
+    pub version: u32,
+    /// The newest version, when it is newer than the job's.
+    #[serde(default)]
+    pub newer: Option<u32>,
+    /// The company asks jobs to move to at least this version.
+    #[serde(default)]
+    pub required: bool,
+}
+
+/// A step that can be added to the plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Offer {
+    pub run: u32,
+    pub step: String,
+    pub name: String,
+    /// The item a repeated step is for; `None` for an optional step.
+    pub each: Option<NodeRef>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TakeOffer {
+    pub run: u32,
+    pub step: String,
+    #[serde(default)]
+    pub each: Option<NodeRef>,
+}
+
+/// What a person does with a step that is not an ordinary edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    Approve,
+    /// Back to the step the approval names, one round later. Needs a reason.
+    SendBack,
+    /// Go on without the approval. Needs a reason; never a stamp.
+    Override,
+    /// What the step relied on changed, and it makes no difference. Needs a
+    /// reason.
+    Accept,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Decide {
+    pub decision: Decision,
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// One difference between the version a job is on and a newer one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepChange {
+    pub step: String,
+    pub name: String,
+    pub what: ChangeKind,
+    /// In words: "estimate 4 h to 6 h", "yours is kept: assigned department".
+    pub says: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeKind {
+    Added,
+    /// New, but the job is already past where it goes. Added only if asked.
+    AddedPast,
+    Changed,
+    /// Taken off the plan: nobody started it.
+    Removed,
+    /// Kept because work was done on it.
+    Retired,
+    /// Finished steps keep their record.
+    Finished,
+}
+
+/// What moving a run to the newest version would do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunUpdate {
+    pub run: u32,
+    pub name: String,
+    pub from: u32,
+    pub to: u32,
+    pub changes: Vec<StepChange>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TakeRunUpdate {
+    /// The version the comparison showed.
+    pub to: u32,
+    /// Steps to add although the job is past them.
+    pub add_past: Vec<String>,
+}
+
+/// Who owns a workflow.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind", content = "id")]
+pub enum Owner {
+    #[default]
+    Company,
+    Project(NodeRef),
+    Person(NodeRef),
+}
+
+/// Where a workflow was copied from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CameFrom {
+    pub template: NodeRef,
+    pub name: String,
+    /// The source's version when it was copied or last taken.
+    pub version: u32,
+    /// The source's version now.
+    pub now: u32,
+}
+
 /// Time recorded on one step of a card (or on the card as a whole, `key`
 /// empty).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -338,6 +576,9 @@ pub struct PlanTaskDto {
     /// What the task is about, by name; deleted ones stay listed.
     #[serde(default)]
     pub about: Vec<AboutLink>,
+    /// The step of the workflow it came from, and how that stands.
+    #[serde(default)]
+    pub flow: StepFlow,
     /// The card's graph version. Send it back when replacing a whole list
     /// (checklist, dependencies), so a list someone else changed is not
     /// overwritten. 0 when the card is not on the plan yet.
@@ -386,6 +627,16 @@ pub struct PlanDto {
     pub access: ProjectAccess,
     /// The server's date, `YYYY-MM-DD`, so "late" agrees everywhere.
     pub today: String,
+    /// The workflows laid out on this job, in order.
+    #[serde(default)]
+    pub runs: Vec<RunDto>,
+    /// Steps that could be added now: optional ones, and one per new item a
+    /// repeated step has no card for.
+    #[serde(default)]
+    pub offers: Vec<Offer>,
+    /// Who leads each department on this job.
+    #[serde(default)]
+    pub leads: Vec<Lead>,
     /// The plan's graph version; send it back when changing its shape.
     #[serde(default)]
     pub revision: u64,
@@ -516,6 +767,7 @@ pub struct SaveAsTemplate {
     pub name: String,
     pub description: String,
     pub category: String,
+    pub owner: Owner,
 }
 
 /// One of my tasks, with the project it belongs to.
@@ -551,4 +803,132 @@ mod tests {
         d.sort_by_key(|x| department_rank(x));
         assert_eq!(d, ["Office", "Engineering", "Drafting", "Zoning"]);
     }
+}
+
+// --- stages 2 to 6 of ADR 0131: what the workflow screens ask for -----------
+
+/// What workflows may name: every suite's signals and requests.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Catalog {
+    pub signals: Vec<ses_ports::SignalDecl>,
+    pub requests: Vec<ses_ports::RequestDecl>,
+}
+
+/// Taking a source's newer version into a copy: what would change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TemplateUpdate {
+    pub from: u32,
+    pub to: u32,
+    pub changes: Vec<StepChange>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetOwner {
+    pub owner: Owner,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetRequired {
+    /// Jobs on an older version are asked to move; 0 asks nothing.
+    pub version: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TakeUpdate {
+    /// The version the comparison showed.
+    pub to: u32,
+}
+
+/// Who leads a department on a job from now on; `None` clears it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetLead {
+    pub department: String,
+    #[serde(default)]
+    pub person: Option<NodeRef>,
+}
+
+/// A workflow to try, saved or not.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TryWorkflow {
+    pub body: TemplateBody,
+    /// The template it is a version of: its jobs match by step, others by
+    /// the step's name.
+    #[serde(default)]
+    pub template: Option<NodeRef>,
+}
+
+/// How a workflow would have fitted one past job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplayJob {
+    pub project: ProjectSummary,
+    /// Every task of the job is done.
+    pub finished: bool,
+    /// Steps the job also did.
+    pub matched: u32,
+    /// Work the job did that the workflow has no step for.
+    pub extra: Vec<String>,
+    /// Steps the job never had.
+    pub unused: Vec<String>,
+    /// Steps its conditions leave out on this job.
+    pub not_needed: Vec<String>,
+    /// Matched steps that were finished although their proof is not true.
+    pub unproven: Vec<String>,
+    /// Estimate of the matched steps, and the time recorded on them.
+    pub planned_minutes: u32,
+    pub actual_minutes: u32,
+}
+
+/// What a step took on past jobs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Estimate {
+    pub step: String,
+    /// Finished jobs with time on this step.
+    pub jobs: u32,
+    pub low: u32,
+    /// The middle job, in minutes like the rest.
+    pub typical: u32,
+    pub high: u32,
+    /// The latest job of the same type, if any: its code and minutes.
+    #[serde(default)]
+    pub closest: Option<(String, u32)>,
+}
+
+/// A workflow as a file another company can bring in. It holds steps and
+/// words only: no owner, people, jobs, times or history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkflowPackage {
+    /// [`WorkflowPackage::FORMAT`].
+    pub format: String,
+    pub body: TemplateBody,
+    /// What the workflow needs from other suites, described so a reader
+    /// without one of them still knows what was meant.
+    #[serde(default)]
+    pub signals: Vec<ses_ports::SignalDecl>,
+    #[serde(default)]
+    pub requests: Vec<ses_ports::RequestDecl>,
+}
+
+impl WorkflowPackage {
+    pub const FORMAT: &str = "ses-workflow/1";
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportDto {
+    pub package: WorkflowPackage,
+    /// Projects its words mention, to clear before it leaves the company.
+    pub mentions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImportPackage {
+    pub package: WorkflowPackage,
+    #[serde(default)]
+    pub owner: Owner,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Imported {
+    pub template: TemplateDto,
+    /// What it asks of suites this installation does not have.
+    pub missing: Vec<String>,
 }

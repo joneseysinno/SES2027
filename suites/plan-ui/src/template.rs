@@ -276,16 +276,12 @@ fn PhaseTasks(
             let task = TemplateTask {
                 key: make_key(&name, &taken),
                 name,
-                description: String::new(),
                 phase: pk.clone(),
                 department,
-                offset: 0,
                 days: 1,
-                hours: 0,
                 depends_on: after,
-                checklist: Vec::new(),
-                rate_class: String::new(),
                 billable: true,
+                ..Default::default()
             };
             // Keep phase order in storage too: after the phase's last task.
             let at = b

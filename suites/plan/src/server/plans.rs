@@ -12,6 +12,7 @@ use crate::schedule::{self, Item, fmt_date, make_key, parse_date, workdays_betwe
 use super::service::{
     ItemRec, PlanRec, PlanService, TemplateRec, can_edit_templates, clean_date, clean_text, today,
 };
+use super::flow::{Signals, card_for, lead_of, stamps_held};
 use super::store::{self, Persist};
 use super::templates::normalize;
 
@@ -109,7 +110,7 @@ impl PlanService {
         self.save(p, Some(node), rec, Prepared::default(), Vec::new(), expect.op(node))
     }
 
-    fn read_access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
+    pub(super) fn read_access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
         let a = self.work.access(p, project)?;
         if a.read {
             Ok(a)
@@ -129,7 +130,7 @@ impl PlanService {
         }
     }
 
-    fn manage_access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
+    pub(super) fn manage_access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
         let a = self.work.access(p, project)?;
         if a.manage {
             Ok(a)
@@ -145,7 +146,7 @@ impl PlanService {
     /// The plan's items joined with the project's tasks. Tasks someone added
     /// on the project's Tasks list (not through the plan) show up under
     /// "Other" so nothing goes missing.
-    fn joined(&self, rec: &PlanRec, tasks: &[WorkTask]) -> Vec<(ItemRec, WorkTask)> {
+    pub(super) fn joined(&self, rec: &PlanRec, tasks: &[WorkTask]) -> Vec<(ItemRec, WorkTask)> {
         let by_id: BTreeMap<NodeRef, &WorkTask> = tasks.iter().map(|t| (t.id, t)).collect();
         let mut out: Vec<(ItemRec, WorkTask)> = rec
             .items
@@ -170,7 +171,8 @@ impl PlanService {
     fn task_dto(
         item: &ItemRec,
         task: &WorkTask,
-        done: &BTreeSet<NodeRef>,
+        open: &BTreeSet<NodeRef>,
+        flow: StepFlow,
         today: &str,
         time: &[&TaskTime],
         timers: &[&TimerDto],
@@ -179,12 +181,15 @@ impl PlanService {
         let checklist = keyed(item.checklist.clone());
         // The project suite's done flag wins: someone may have ticked the task
         // off (or reopened it) on the Tasks list.
-        let stage = match (task.done, item.stage) {
+        // (An approval counts once it is given, whoever ticks its task.)
+        let given = flow.rule.gate.is_none() || !flow.needed || flow.passed != Passed::No;
+        let stage = match (task.done && given, item.stage) {
             (true, _) => Stage::Done,
             (false, Stage::Done) => Stage::Todo,
             (false, s) => s,
         };
         let late = stage != Stage::Done
+            && flow.needed
             && item.due.as_deref().is_some_and(|d| d < today);
         PlanTaskDto {
             id: task.id,
@@ -201,7 +206,7 @@ impl PlanService {
             waiting_on: item
                 .depends_on
                 .iter()
-                .filter(|d| !done.contains(d))
+                .filter(|d| open.contains(d))
                 .copied()
                 .collect(),
             time: card_time(&checklist, time),
@@ -218,6 +223,7 @@ impl PlanService {
             done_at: if stage == Stage::Done { item.done_at } else { None },
             timers: timers.iter().map(|t| (*t).clone()).collect(),
             about: seen.about,
+            flow,
             revision: seen.revision,
         }
     }
@@ -271,11 +277,9 @@ impl PlanService {
             timers_of.entry(t.task).or_default().push(t);
         }
         let joined = self.joined(rec, &tasks);
-        let done: BTreeSet<NodeRef> = joined
-            .iter()
-            .filter(|(_, t)| t.done)
-            .map(|(_, t)| t.id)
-            .collect();
+        let mut signals = Signals::default();
+        let mut board = self.board(project, plan, &joined, &mut signals)?;
+        let open = super::flow::open_steps(&board);
         let phase_rank = |key: &str| {
             rec.phases
                 .iter()
@@ -292,7 +296,8 @@ impl PlanService {
                     Self::task_dto(
                         item,
                         task,
-                        &done,
+                        &open,
+                        board.remove(&task.id).map(|s| s.flow).unwrap_or_default(),
                         &today,
                         time_of.get(&task.id).map(Vec::as_slice).unwrap_or(&[]),
                         timers_of.get(&task.id).map(Vec::as_slice).unwrap_or(&[]),
@@ -314,6 +319,12 @@ impl PlanService {
             tasks: out.into_iter().map(|(_, _, t)| t).collect(),
             access,
             today,
+            runs: self.run_dtos(rec)?,
+            offers: match plan {
+                Some(n) => self.offers(project, n, rec, &mut signals)?,
+                None => Vec::new(),
+            },
+            leads: rec.leads.clone(),
             revision: match plan {
                 Some(n) => self.graph.version(&n)?,
                 None => 0,
@@ -333,7 +344,9 @@ impl PlanService {
     pub fn my_work(&self, p: &Principal) -> SesResult<Vec<MyWorkItem>> {
         let mine = self.work.tasks_assigned_to(p.person)?;
         let mut by_project: BTreeMap<NodeRef, Vec<WorkTask>> = BTreeMap::new();
-        for t in mine.into_iter().filter(|t| !t.done) {
+        // Ticked tasks stay in: an approval ticked on the Tasks list has not
+        // been given. The done ones go below.
+        for t in mine {
             by_project.entry(t.project).or_default().push(t);
         }
         let today = today();
@@ -345,7 +358,9 @@ impl PlanService {
             }
             let (node, rec) = self.plan_or_new(project)?;
             let all = self.work.tasks(project)?;
-            let done: BTreeSet<NodeRef> = all.iter().filter(|t| t.done).map(|t| t.id).collect();
+            let mut board =
+                self.board(project, node, &self.joined(&rec, &all), &mut Signals::default())?;
+            let open = super::flow::open_steps(&board);
             let items: BTreeMap<NodeRef, &ItemRec> =
                 rec.items.iter().map(|i| (i.id(), i)).collect();
             for t in mine {
@@ -354,16 +369,24 @@ impl PlanService {
                     ..Default::default()
                 };
                 let item = items.get(&t.id).copied().unwrap_or(&blank);
+                let flow = board.remove(&t.id).map(|s| s.flow).unwrap_or_default();
+                if !flow.needed {
+                    continue;
+                }
                 let phase = rec
                     .phases
                     .iter()
                     .find(|ph| ph.key == item.phase)
                     .map(|ph| ph.name.clone())
                     .unwrap_or_else(|| "Other".into());
+                let task = Self::task_dto(item, &t, &open, flow, &today, &[], &[], self.card_links(node, item)?);
+                if task.done() {
+                    continue;
+                }
                 out.push(MyWorkItem {
                     project: summary.clone(),
                     phase,
-                    task: Self::task_dto(item, &t, &done, &today, &[], &[], self.card_links(node, item)?),
+                    task,
                 });
             }
         }
@@ -392,8 +415,8 @@ impl PlanService {
         project: NodeRef,
         req: ApplyTemplate,
     ) -> SesResult<PlanDto> {
-        let _lock = self.graph.command();
-        let access = self.manage_access(p, project)?;
+        let lock = self.graph.command();
+        self.manage_access(p, project)?;
         let trec: TemplateRec = self.load(req.template, spaces::PLAN_TEMPLATE, "template")?;
         let body = normalize(trec.body.clone());
         let (node, mut rec) = self.plan_or_new(project)?;
@@ -408,99 +431,60 @@ impl PlanService {
         // Leads join the team first so tasks can be assigned to them.
         let mut changes: Vec<TaskChange> =
             req.leads.iter().map(|l| TaskChange::Join(l.person)).collect();
-        let mut leads: BTreeMap<String, NodeRef> = BTreeMap::new();
-        for lead in &req.leads {
-            leads.insert(
-                current_work_name(&lead.department).to_ascii_lowercase(),
-                lead.person,
-            );
-        }
+        let mut leads = req.leads.clone();
+        leads.extend(rec.leads.iter().cloned());
 
         // Phases: reuse one with the same name, else add it.
-        let mut phase_map: BTreeMap<String, String> = BTreeMap::new();
-        for ph in &body.phases {
-            let existing = rec
-                .phases
-                .iter()
-                .find(|x| x.name.eq_ignore_ascii_case(&ph.name))
-                .map(|x| x.key.clone());
-            let key = match existing {
-                Some(k) => k,
-                None => {
-                    let taken: BTreeSet<String> = rec.phases.iter().map(|x| x.key.clone()).collect();
-                    let k = if taken.contains(&ph.key) {
-                        make_key(&ph.name, &taken)
-                    } else {
-                        ph.key.clone()
-                    };
-                    rec.phases.push(Phase::new(k.clone(), ph.name.clone()));
-                    k
-                }
-            };
-            phase_map.insert(ph.key.clone(), key);
-        }
+        let phase_map: BTreeMap<String, String> = body
+            .phases
+            .iter()
+            .map(|ph| (ph.key.clone(), self.phase_for(&mut rec, &body, &ph.key)))
+            .collect();
 
-        changes.extend(body.tasks.iter().map(|t| {
+        // Optional and repeated steps wait to be added; the rest are laid out.
+        let steps: Vec<&TemplateTask> = body.tasks.iter().filter(|t| t.rule.laid_out()).collect();
+        changes.extend(steps.iter().map(|t| {
             TaskChange::Add(NewWorkTask {
                 name: t.name.clone(),
                 description: t.description.clone(),
-                assignee: leads
-                    .get(&current_work_name(&t.department).to_ascii_lowercase())
-                    .copied(),
+                assignee: lead_of(&leads, &t.department),
             })
         }));
         let prepared = self.work.prepare(p, project, changes)?;
         let made = prepared.made.clone();
-        let ids: BTreeMap<&str, NodeRef> = body
-            .tasks
-            .iter()
-            .zip(made.iter())
-            .map(|(t, w)| (t.key.as_str(), w.id))
-            .collect();
-        for (t, w) in body.tasks.iter().zip(made.iter()) {
-            let (s, d) = dates[&t.key];
-            rec.items.push(ItemRec {
-                task: Some(w.id),
-                phase: phase_map[&t.phase].clone(),
-                department: t.department.clone(),
-                stage: Stage::Todo,
-                start: Some(fmt_date(s)),
-                due: Some(fmt_date(d)),
-                hours: t.hours,
-                depends_on: t.depends_on.iter().filter_map(|k| ids.get(k.as_str()).copied()).collect(),
-                checklist: keyed(t.checklist.iter().map(CheckItem::new).collect()),
-                rate_class: t.rate_class.trim().to_string(),
-                billable: t.billable,
-                ..Default::default()
-            });
+        let ids: BTreeMap<&str, NodeRef> =
+            steps.iter().zip(&made).map(|(t, w)| (t.key.as_str(), w.id)).collect();
+        let run = rec.templates.len() as u32;
+        let on_board = |k: &str| ids.contains_key(k);
+        for (t, w) in steps.iter().zip(&made) {
+            let waits = crate::merge::waits_on(&body, t, &on_board);
+            rec.items.push(card_for(
+                t,
+                run,
+                w.id,
+                phase_map[&t.phase].clone(),
+                dates[&t.key].0,
+                waits.iter().map(|k| ids[k.as_str()]).collect(),
+            ));
         }
         if rec.start.is_none() {
             rec.start = Some(start.clone());
         }
         rec.templates.push(body.name.clone());
 
-        let mut extra = Vec::new();
-        let linked = match node {
-            Some(n) => self
-                .graph
-                .edges_at(&n, Some(kinds::FROM_TEMPLATE))?
-                .iter()
-                .any(|e| e.role("template") == Some(req.template)),
-            None => false,
-        };
         let node = match node {
             Some(n) => n,
             None => self.graph.alloc_node(spaces::PLAN)?,
         };
-        if !linked {
-            extra.push(Op::Link(NewEdge::new(
+        let mut extra = self.lead_ops(node, &req.leads)?;
+        extra.push(Op::Link(
+            store::edge(
                 kinds::FROM_TEMPLATE,
-                vec![
-                    Endpoint::new("plan", node),
-                    Endpoint::new("template", req.template),
-                ],
-            )));
-        }
+                &[("plan", node), ("template", req.template), ("by", p.person)],
+            )
+            .attr("run", run.to_string())
+            .attr("version", trec.version.to_string()),
+        ));
         // Tasks, cards and team are one command: a crash
         // leaves the whole layout or none of it.
         self.save(p, Some(node), &mut rec, prepared, extra, None)?;
@@ -513,7 +497,8 @@ impl PlanService {
                 made.len()
             ),
         );
-        self.dto(project, Some(node), &rec, access)
+        drop(lock);
+        self.after(p, project)
     }
 
     /// Open a project and, if a template is picked, lay out its plan.
@@ -598,11 +583,13 @@ impl PlanService {
         edit: EditPlanTask,
         expect: ExpectVersion,
     ) -> SesResult<PlanDto> {
-        let _lock = self.graph.command();
+        let lock = self.graph.command();
         let current = self.work.task(task)?;
         let project = current.project;
-        let access = self.work_access(p, project)?;
+        self.work_access(p, project)?;
         let (node, mut rec) = self.plan_or_new(project)?;
+        let tasks = self.work.tasks(project)?;
+        let board = self.board(project, node, &self.joined(&rec, &tasks), &mut Signals::default())?;
         let at = match rec.items.iter().position(|i| i.id() == task) {
             Some(i) => i,
             None => {
@@ -633,7 +620,7 @@ impl PlanService {
         };
         check_order(&start, &due)?;
         if let Some(deps) = &edit.depends_on {
-            let in_plan: BTreeSet<NodeRef> = self.work.tasks(project)?.iter().map(|t| t.id).collect();
+            let in_plan: BTreeSet<NodeRef> = tasks.iter().map(|t| t.id).collect();
             for d in deps {
                 if *d == task {
                     return Err(SesError::Invalid("A task cannot wait on itself".into()));
@@ -659,6 +646,19 @@ impl PlanService {
             if schedule::dependency_order(&items).is_err() {
                 return Err(SesError::Invalid(
                     "That would make tasks wait on each other in a circle".into(),
+                ));
+            }
+            // Work that waits for a stamp keeps waiting for it.
+            let basics = self.work.basics(project)?;
+            let mut with = rec.items.clone();
+            with[at].depends_on = deps.clone();
+            let after = stamps_held(&with, &basics);
+            if stamps_held(&rec.items, &basics)
+                .iter()
+                .any(|(id, by)| by.iter().any(|s| !after[id].contains(s)))
+            {
+                return Err(SesError::Conflict(
+                    "That would let work go on without its stamp. The stamp can be given to someone else.".into(),
                 ));
             }
         }
@@ -731,32 +731,53 @@ impl PlanService {
         }
         item.start = start;
         item.due = due;
-        rec.items[at] = item;
-        let prepared = self.work.prepare(p, project, changes)?;
         let node = match node {
             Some(n) => n,
             None => self.graph.alloc_node(spaces::PLAN)?,
         };
-        let expect = expect.op(store::item_node(node, task));
-        self.save(p, Some(node), &mut rec, prepared, Vec::new(), expect)?;
-        self.dto(project, Some(node), &rec, access)
+        let new_assignee = edit.assignee.filter(|a| *a != current.assignee);
+        let extra = match board.get(&task) {
+            Some(was) if edit.stage.is_some() || new_assignee.is_some() => {
+                self.moved(p, project, store::item_node(node, task), was, &mut item, new_assignee)?
+            }
+            _ => Vec::new(),
+        };
+        rec.items[at] = item;
+        let prepared = self.work.prepare(p, project, changes)?;
+        let card = store::item_node(node, task);
+        self.save(p, Some(node), &mut rec, prepared, extra, expect.op(card))?;
+        drop(lock);
+        self.after(p, project)
     }
 
     /// Remove a task from the plan and the project. Refused once time is
     /// logged against it.
     pub fn remove_task(&self, p: &Principal, task: NodeRef) -> SesResult<PlanDto> {
-        let _lock = self.graph.command();
+        let lock = self.graph.command();
         let current = self.work.task(task)?;
         let project = current.project;
-        let access = self.work_access(p, project)?;
-        let prepared = self.work.prepare(p, project, vec![TaskChange::Remove(task)])?;
+        self.work_access(p, project)?;
         let (node, mut rec) = self.plan_or_new(project)?;
+        if rec.items.iter().any(|i| i.id() == task && i.more.rule.gate.as_ref().is_some_and(|g| g.stamp)) {
+            return Err(SesError::Conflict(format!(
+                "\"{}\" is a stamp. It can be given to someone else, not removed",
+                current.name
+            )));
+        }
+        let prepared = self.work.prepare(p, project, vec![TaskChange::Remove(task)])?;
+        // What waited on it now waits on what it waited on, so taking a step
+        // out never lets work past an approval before it.
+        let before = rec.items.iter().find(|i| i.id() == task).map(|i| i.depends_on.clone()).unwrap_or_default();
         rec.items.retain(|i| i.id() != task);
         for i in rec.items.iter_mut() {
-            i.depends_on.retain(|d| *d != task);
+            if let Some(at) = i.depends_on.iter().position(|d| *d == task) {
+                let own = i.depends_on.clone();
+                i.depends_on.splice(at..=at, before.iter().copied().filter(|d| !own.contains(d)));
+            }
         }
-        let node = self.save(p, node, &mut rec, prepared, Vec::new(), None)?;
-        self.dto(project, Some(node), &rec, access)
+        self.save(p, node, &mut rec, prepared, Vec::new(), None)?;
+        drop(lock);
+        self.after(p, project)
     }
 
     /// Replace the phase list: rename, reorder, add, or drop empty phases.
@@ -952,6 +973,7 @@ impl PlanService {
                         checklist: i.checklist.iter().map(|c| c.text.clone()).collect(),
                         rate_class: i.rate_class.clone(),
                         billable: i.billable,
+                        rule: rule_with_keys(i, &joined, &key_of).into(),
                     }
                 })
                 .collect(),
@@ -961,8 +983,27 @@ impl PlanService {
         if !wrong.is_empty() {
             return Err(SesError::Invalid(wrong.join(" ")));
         }
-        self.store_new_template(p, body)
+        self.store_new_template(p, body, req.owner, None)
     }
+}
+
+/// A card's rule for a new template, where its steps have new keys.
+fn rule_with_keys(
+    item: &ItemRec,
+    all: &[(ItemRec, WorkTask)],
+    key_of: &BTreeMap<NodeRef, String>,
+) -> crate::flow::StepRule {
+    let mut rule = item.more.rule.clone();
+    // The card is one of the repeats; the template gets it as a plain step.
+    rule.repeat = None;
+    if let Some(g) = &mut rule.gate {
+        g.back_to = all
+            .iter()
+            .find(|(i, _)| i.more.run == item.more.run && i.more.step == g.back_to)
+            .and_then(|(_, t)| key_of.get(&t.id).cloned())
+            .unwrap_or_default();
+    }
+    rule
 }
 
 fn check_order(start: &Option<String>, due: &Option<String>) -> SesResult<()> {

@@ -80,6 +80,7 @@ impl Builder {
             // Opening and closing the job is office overhead, not work the
             // client pays for by the hour.
             billable: !NON_BILLABLE.contains(&key),
+            rule: Default::default(),
         });
         self
     }

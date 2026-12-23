@@ -25,8 +25,8 @@ use ses_ports::{
     Tag, current_work_name, spaces,
 };
 
-use super::service::{AboutNote, ItemRec, PlanRec, TemplateRec};
-use crate::dto::{CheckItem, Phase, Stage, TemplateBody};
+use super::service::{AboutNote, CardMore, ItemRec, PlanRec, RunRec, TemplateRec};
+use crate::dto::{CheckItem, Lead, Owner, Phase, Stage, TemplateBody};
 use crate::kinds;
 
 /// Edge kinds that replace reference fields.
@@ -52,6 +52,8 @@ pub(super) mod tag {
     pub const ARCHIVED: u32 = Tag::FIRST_KEY + 1;
     /// Card: stage.
     pub const STAGE: u32 = Tag::FIRST_KEY;
+    /// Card: something happens by itself around it (it has reactions).
+    pub const REACTS: u32 = Tag::FIRST_KEY + 1;
 }
 
 /// `plan.depends` from `item` to `on`, the `n`th the card waits for (the
@@ -105,6 +107,11 @@ pub(super) struct TemplateNode {
     pub(super) created_at: i64,
     #[n(5)]
     pub(super) updated_at: i64,
+    /// 0 on templates saved before 2026-12-22, which are version 1.
+    #[n(6)]
+    pub(super) version: Later<u32>,
+    #[n(7)]
+    pub(super) required: Later<u32>,
 }
 
 impl Record for TemplateNode {
@@ -161,11 +168,17 @@ pub(super) struct ItemNode {
     /// Absent on cards saved before 2026-12-22, like every field after it.
     #[n(12)]
     pub(super) about: Later<Vec<AboutNote>>,
+    #[n(13)]
+    pub(super) more: Later<CardMore>,
 }
 
 impl Record for ItemNode {
     fn tags(&self) -> Vec<Tag> {
-        vec![Tag::number(tag::STAGE, self.stage as u64)]
+        let mut out = vec![Tag::number(tag::STAGE, self.stage as u64)];
+        if !self.more.rule.then.is_empty() {
+            out.push(Tag::flag(tag::REACTS, true));
+        }
+        out
     }
 }
 
@@ -185,6 +198,7 @@ impl ItemNode {
             started_at: i.started_at,
             done_at: i.done_at,
             about: i.about.clone().into(),
+            more: i.more.clone().into(),
         }
     }
 
@@ -206,6 +220,7 @@ impl ItemNode {
             started_at: self.started_at,
             done_at: self.done_at,
             about: self.about.0,
+            more: self.more.0,
         }
     }
 }
@@ -219,6 +234,9 @@ impl TemplateNode {
             used: r.used,
             created_at: r.created_at,
             updated_at: r.updated_at,
+            // Version 1 is left out, so older templates keep their bytes.
+            version: if r.version <= 1 { 0 } else { r.version }.into(),
+            required: r.required.into(),
         }
     }
 }
@@ -268,19 +286,22 @@ pub(super) trait Persist: Sized {
 impl Persist for TemplateRec {
     const SPACE: SpaceDecl = spaces::PLAN_TEMPLATE;
     fn from_body(graph: &dyn Graph, id: NodeRef, body: &[u8]) -> SesResult<Self> {
-        let mut b: TemplateNode = decode(id, body)?;
-        for t in &mut b.body.tasks {
-            t.department = current_work_name(&t.department);
-            t.rate_class = current_work_name(&t.rate_class);
-        }
+        let b: TemplateNode = decode(id, body)?;
         Ok(TemplateRec {
-            body: b.body,
+            body: renamed(b.body),
             starter: b.starter,
             archived: b.archived,
             used: b.used,
             created_by: graph.follow(&id, refs::TEMPLATE_BY, "person")?,
             created_at: b.created_at,
             updated_at: b.updated_at,
+            version: b.version.max(1),
+            required: *b.required,
+            owner: match graph.follow(&id, kinds::OWNED_BY, "owner")? {
+                Some(n) if n.space == spaces::PROJECT.id => Owner::Project(n),
+                Some(n) => Owner::Person(n),
+                None => Owner::Company,
+            },
         })
     }
 }
@@ -290,7 +311,6 @@ struct StoredItem {
     node: NodeRef,
     task: NodeRef,
     body: ItemNode,
-    item_edge: Edge,
     depends: Vec<Edge>,
 }
 
@@ -310,7 +330,6 @@ fn stored_items(graph: &dyn Graph, plan: NodeRef) -> SesResult<Vec<StoredItem>> 
             node,
             task,
             body: decode(node, &bytes)?,
-            item_edge: e,
             depends: graph
                 .edges_at(&node, Some(refs::DEPENDS))?
                 .into_iter()
@@ -320,6 +339,49 @@ fn stored_items(graph: &dyn Graph, plan: NodeRef) -> SesResult<Vec<StoredItem>> 
     }
     out.sort_by_key(|s| (s.body.pos, s.node));
     Ok(out)
+}
+
+fn runs_of(graph: &dyn Graph, plan: NodeRef) -> SesResult<Vec<RunRec>> {
+    let number = |e: &Edge, k| e.attr(k).and_then(|v| v.parse::<u32>().ok());
+    let mut out: Vec<RunRec> = graph
+        .edges_at(&plan, Some(kinds::FROM_TEMPLATE))?
+        .into_iter()
+        .filter_map(|edge| {
+            Some(RunRec {
+                run: number(&edge, "run")?,
+                template: edge.role("template")?,
+                version: number(&edge, "version").unwrap_or(0),
+                by: edge.role("by"),
+                edge,
+            })
+        })
+        .collect();
+    out.sort_by_key(|r| r.run);
+    Ok(out)
+}
+
+/// The body `template` had at `version`, from the ledger's history of it.
+pub(super) fn body_at(
+    graph: &dyn Graph,
+    template: NodeRef,
+    version: u32,
+) -> SesResult<Option<TemplateBody>> {
+    for bytes in graph.history(&template)?.iter().rev() {
+        let node: TemplateNode = decode(template, bytes)?;
+        if node.version.max(1) == version {
+            return Ok(Some(renamed(node.body)));
+        }
+    }
+    Ok(None)
+}
+
+/// Old department and rate names read as the new ones (ADR 0063).
+fn renamed(mut body: TemplateBody) -> TemplateBody {
+    for t in &mut body.tasks {
+        t.department = current_work_name(&t.department);
+        t.rate_class = current_work_name(&t.rate_class);
+    }
+    body
 }
 
 impl Persist for PlanRec {
@@ -339,6 +401,14 @@ impl Persist for PlanRec {
             start: b.start,
             phases: b.phases,
             items,
+            runs: runs_of(graph, id)?,
+            leads: graph
+                .edges_at(&id, Some(kinds::LEAD))?
+                .into_iter()
+                .filter_map(|e| {
+                    Some(Lead { department: e.attr("department")?.into(), person: e.role("person")? })
+                })
+                .collect(),
             updated_at: b.updated_at,
         })
     }
@@ -403,9 +473,8 @@ pub(super) fn plan_ops(graph: &dyn Graph, plan: NodeRef, rec: &PlanRec) -> SesRe
     }
     // Cards no longer on the plan.
     for (_, gone) in before {
-        ops.push(Op::Unlink(gone.item_edge.id));
-        for d in gone.depends {
-            ops.push(Op::Unlink(d.id));
+        for e in graph.edges_at(&gone.node, None)? {
+            ops.push(Op::Unlink(e.id));
         }
         ops.push(Op::Delete { node: gone.node });
     }

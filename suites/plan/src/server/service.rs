@@ -12,12 +12,13 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use ses_ports::{
-    ActivityLog, Graph, NodeRef, Principal, ProjectWork, SesError, SesResult, SignalSource,
+    ActivityLog, Edge, Graph, NodeRef, Principal, ProjectWork, RequestTarget, SesError, SesResult, SignalSource,
     SpaceDecl,
 };
 
 use super::store::Persist;
 use crate::dto::*;
+use crate::flow::StepRule;
 use crate::schedule;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -37,6 +38,17 @@ pub(super) struct TemplateRec {
     pub(super) created_at: i64,
     #[serde(default)]
     pub(super) updated_at: i64,
+    /// Never 0: a template saved before versions is version 1.
+    #[serde(default = "first")]
+    pub(super) version: u32,
+    #[serde(default)]
+    pub(super) required: u32,
+    #[serde(default)]
+    pub(super) owner: Owner,
+}
+
+fn first() -> u32 {
+    1
 }
 
 /// A project's plan, read and changed as one value (stored as a plan node
@@ -55,6 +67,12 @@ pub(super) struct PlanRec {
     pub(super) phases: Vec<Phase>,
     #[serde(default)]
     pub(super) items: Vec<ItemRec>,
+    /// Where each of `templates` came from (`run` = its place there). Read
+    /// from the edges; written by whoever lays out or updates a run.
+    #[serde(skip)]
+    pub(super) runs: Vec<RunRec>,
+    #[serde(skip)]
+    pub(super) leads: Vec<Lead>,
     #[serde(default)]
     pub(super) updated_at: i64,
 }
@@ -90,6 +108,45 @@ pub(super) struct ItemRec {
     /// Name of each `work.about` link, by link id.
     #[serde(default)]
     pub(super) about: Vec<AboutNote>,
+    #[serde(default)]
+    pub(super) more: CardMore,
+}
+
+/// One `plan.from_template` edge.
+#[derive(Clone, Debug)]
+pub(super) struct RunRec {
+    pub(super) run: u32,
+    pub(super) template: NodeRef,
+    /// 0 on plans laid out before versions.
+    pub(super) version: u32,
+    /// Who laid it out; reactions nobody is present for act as them.
+    pub(super) by: Option<NodeRef>,
+    pub(super) edge: Edge,
+}
+
+/// The workflow side of a card, as stored.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
+#[serde(default)]
+pub(super) struct CardMore {
+    #[n(0)]
+    pub(super) rule: StepRule,
+    #[n(1)]
+    pub(super) run: Option<u32>,
+    /// The step's key in the template.
+    #[n(2)]
+    pub(super) step: String,
+    #[n(3)]
+    pub(super) retired: bool,
+    #[n(4)]
+    pub(super) passed: Passed,
+    #[n(5)]
+    pub(super) round: u32,
+    /// Shortfalls a person accepted, as they read then.
+    #[n(6)]
+    pub(super) accepted: Vec<String>,
+    /// How many records the finish rested on, so a deleted one is noticed.
+    #[n(7)]
+    pub(super) proofs: u32,
 }
 
 /// What a card's link was called when it was drawn. The link itself is an
@@ -123,6 +180,7 @@ impl Default for ItemRec {
             started_at: None,
             done_at: None,
             about: Vec::new(),
+            more: CardMore::default(),
         }
     }
 }
@@ -139,6 +197,8 @@ pub struct PlanService {
     pub(super) activity: Arc<dyn ActivityLog>,
     /// Other suites' facts, in the order they were added.
     pub(super) sources: Vec<Arc<dyn SignalSource>>,
+    /// Suites a workflow may ask to do something.
+    pub(super) targets: Vec<Arc<dyn RequestTarget>>,
 }
 
 impl PlanService {
@@ -152,12 +212,19 @@ impl PlanService {
             work,
             activity,
             sources: Vec::new(),
+            targets: Vec::new(),
         }
     }
 
     /// Let workflows wait for `source`'s signals, and name its records.
     pub fn with_source(mut self, source: Arc<dyn SignalSource>) -> Self {
         self.sources.push(source);
+        self
+    }
+
+    /// Let workflows ask `target`.
+    pub fn with_target(mut self, target: Arc<dyn RequestTarget>) -> Self {
+        self.targets.push(target);
         self
     }
 

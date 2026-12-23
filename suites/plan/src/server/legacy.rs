@@ -35,6 +35,9 @@ fn template(node: NodeRef, bytes: &[u8]) -> Result<Converted, String> {
             created_by: old.created_by,
             created_at: b.created_at,
             updated_at: b.updated_at,
+            version: 1,
+            required: 0,
+            owner: old.owner,
         },
     )?;
     Ok(match old.created_by {
@@ -84,6 +87,8 @@ fn plan(node: NodeRef, bytes: &[u8]) -> Result<Converted, String> {
             start: b.start.clone(),
             phases: b.phases.clone(),
             items: back_items.clone(),
+            runs: Vec::new(),
+            leads: Vec::new(),
             updated_at: b.updated_at,
         },
     )?;

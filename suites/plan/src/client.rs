@@ -46,8 +46,9 @@ pub async fn duplicate_template(
     api: &ApiClient,
     id: NodeRef,
     name: Option<String>,
+    owner: Owner,
 ) -> Result<TemplateDto, ApiError> {
-    api.post(&format!("{}/duplicate", template(id)), &DuplicateTemplate { name })
+    api.post(&format!("{}/duplicate", template(id)), &DuplicateTemplate { name, owner })
         .await
 }
 
@@ -162,4 +163,78 @@ pub async fn remove_time(api: &ApiClient, entry: NodeRef) -> Result<PlanDto, Api
 
 pub fn time_history(entry: impl Display) -> String {
     format!("{BASE}/time/{entry}/history")
+}
+
+pub fn catalog() -> String {
+    format!("{BASE}/catalog")
+}
+
+/// GET what a copy's source would change; POST [`TakeUpdate`] takes it.
+pub fn template_update(id: impl Display) -> String {
+    format!("{BASE}/templates/{id}/update")
+}
+
+pub fn template_package(id: impl Display) -> String {
+    format!("{BASE}/templates/{id}/package")
+}
+
+/// GET what a run's newest version would change; POST [`TakeRunUpdate`].
+pub fn run_update(project: impl Display, run: u32) -> String {
+    format!("{BASE}/projects/{project}/runs/{run}/update")
+}
+
+pub async fn set_owner(api: &ApiClient, id: NodeRef, owner: Owner) -> Result<TemplateDto, ApiError> {
+    api.put(&format!("{}/owner", template(id)), &SetOwner { owner }).await
+}
+
+pub async fn set_required(api: &ApiClient, id: NodeRef, version: u32) -> Result<TemplateDto, ApiError> {
+    api.put(&format!("{}/required", template(id)), &SetRequired { version }).await
+}
+
+pub async fn take_template_update(
+    api: &ApiClient,
+    id: NodeRef,
+    revision: u64,
+    to: u32,
+) -> Result<TemplateDto, ApiError> {
+    let url = format!("{}?{}", template_update(id), ExpectVersion::query(revision));
+    api.post(&url, &TakeUpdate { to }).await
+}
+
+pub async fn import_package(api: &ApiClient, body: &ImportPackage) -> Result<Imported, ApiError> {
+    api.post(&format!("{BASE}/packages"), body).await
+}
+
+pub async fn replay(api: &ApiClient, body: &TryWorkflow) -> Result<Vec<ReplayJob>, ApiError> {
+    api.post(&format!("{BASE}/replay"), body).await
+}
+
+pub async fn estimates(api: &ApiClient, body: &TryWorkflow) -> Result<Vec<Estimate>, ApiError> {
+    api.post(&format!("{BASE}/estimates"), body).await
+}
+
+/// `revision` is the plan's.
+pub async fn take_run_update(
+    api: &ApiClient,
+    project: NodeRef,
+    revision: u64,
+    run: u32,
+    body: &TakeRunUpdate,
+) -> Result<PlanDto, ApiError> {
+    let url = format!("{}?{}", run_update(project, run), ExpectVersion::query(revision));
+    api.post(&url, body).await
+}
+
+pub async fn take_offer(api: &ApiClient, project: NodeRef, body: &TakeOffer) -> Result<PlanDto, ApiError> {
+    api.post(&format!("{}/offers", plan(project)), body).await
+}
+
+pub async fn set_lead(api: &ApiClient, project: NodeRef, body: &SetLead) -> Result<PlanDto, ApiError> {
+    api.put(&format!("{}/leads", plan(project)), body).await
+}
+
+/// `revision` is the card's.
+pub async fn decide(api: &ApiClient, task: NodeRef, revision: u64, body: &Decide) -> Result<PlanDto, ApiError> {
+    let url = format!("{BASE}/tasks/{task}/decide?{}", ExpectVersion::query(revision));
+    api.post(&url, body).await
 }
