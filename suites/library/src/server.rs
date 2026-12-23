@@ -2,6 +2,7 @@
 
 mod routes;
 mod service;
+mod signals;
 mod store;
 
 pub use routes::router;

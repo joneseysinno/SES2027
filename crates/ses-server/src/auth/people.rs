@@ -5,6 +5,12 @@ use super::password::{check_password, clean_email, clean_name, clean_roles, hash
 use super::{Auth, PersonRecord};
 
 impl Auth {
+    /// A person as they are now, for work done on their behalf; `None` once
+    /// they are switched off.
+    pub fn principal(&self, person: NodeRef) -> Option<Principal> {
+        self.people.read().get(&person).filter(|p| p.active).map(|p| principal_of(person, p))
+    }
+
     pub fn list_people(&self, actor: &Principal) -> Vec<PersonDto> {
         let mut out: Vec<PersonDto> = self
             .people

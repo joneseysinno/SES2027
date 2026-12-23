@@ -79,7 +79,7 @@ fn job(w: &World) -> (Principal, Principal, NodeRef) {
     )
     .unwrap()
     .id;
-    w.project.ensure_member(&eng, project, dft.person).unwrap();
+    w.project.add_member(&eng, project, suite_project::dto::NewMember { person: dft.person, manager: false }).unwrap();
     (eng, dft, project)
 }
 
@@ -2984,7 +2984,7 @@ fn each_project_owns_its_library_and_never_sees_anothers() {
     )
     .unwrap()
     .id;
-    w.project.ensure_member(&eng, b, dft.person).unwrap();
+    w.project.add_member(&eng, b, suite_project::dto::NewMember { person: dft.person, manager: false }).unwrap();
     let flat = ses_view::DrawPlane {
         zero: ses_view::lvec::LVec3::from_q(glam::DVec3::new(0.0, 0.0, ses_units::length::Q_PER_IN as f64 / 16.0)),
         u: [1.0, 0.0, 0.0],

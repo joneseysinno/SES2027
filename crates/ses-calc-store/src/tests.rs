@@ -2125,3 +2125,27 @@ fn a_saved_expression_is_worked_kept_and_an_invalid_one_refused() {
     }
     assert_eq!(store.get(&eng, calc.id).unwrap().exprs, exprs);
 }
+
+#[test]
+fn a_workflow_waits_for_issued_calcs_that_are_still_current() {
+    use ses_ports::SignalSource;
+    let w = World::new();
+    let store = w.store(1);
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    w.set_criteria(project, 10.0, 1);
+    let read = |signal: &str, detail: &str| store.read(project, signal, detail).unwrap();
+    // No calc proves nothing.
+    assert!(!read("analysis.issued", "").met);
+    let node = store.create(&eng, project, new(json!({ "a": 5.0 }))).unwrap();
+    assert_eq!(read("analysis.issued", "").says, "0 of 1 issued");
+    store.issue(&eng, node.id, IssueBody { issued: true }).unwrap();
+    let s = read("analysis.issued", "");
+    assert!(s.met && s.proof[0].node == node.id);
+    assert!(!read("analysis.issued", "no such name").met);
+    // The criteria move on: issued, but not on today's numbers.
+    w.set_criteria(project, 20.0, 2);
+    assert!(!read("analysis.issued", "").met);
+    assert_eq!(store.title(node.id).unwrap(), Some(node.title));
+    assert_eq!(store.title(project).unwrap(), None);
+}

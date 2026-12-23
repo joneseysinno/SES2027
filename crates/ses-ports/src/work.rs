@@ -47,6 +47,32 @@ pub struct NewWorkTask {
     pub assignee: Option<NodeRef>,
 }
 
+/// One change to a project's tasks or team, for [`ProjectWork::prepare`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaskChange {
+    /// Put a person on the team (not as a manager). Nothing changes, and no
+    /// permission is needed, if they are already on it.
+    Join(NodeRef),
+    /// The assignee must be a member, or join earlier in the same list.
+    Add(NewWorkTask),
+    Rename { task: NodeRef, name: String, description: String },
+    Assign { task: NodeRef, person: Option<NodeRef> },
+    Done { task: NodeRef, done: bool },
+    /// Refused once time is logged or a timer is on it.
+    Remove(NodeRef),
+}
+
+/// Checked changes, ready to be written. The ops belong to the project
+/// suite: pass them on unread, in the same `apply` as your own.
+#[derive(Debug, Default)]
+pub struct Prepared {
+    /// The tasks made by [`TaskChange::Add`], in order.
+    pub made: Vec<WorkTask>,
+    pub ops: Vec<crate::graph::Op>,
+    /// What to say on the project's activity feed once it is written.
+    pub notes: Vec<String>,
+}
+
 /// What the caller may do on one project.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectAccess {
@@ -65,34 +91,23 @@ pub trait ProjectWork: Send + Sync {
     fn create_project(&self, p: &Principal, new: ProjectBasics) -> SesResult<ProjectSummary>;
     fn access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess>;
     fn summary(&self, project: NodeRef) -> SesResult<ProjectSummary>;
-    /// Put `person` on the team (not as a manager). Nothing changes, and no
-    /// permission is needed, if they are already on it.
-    fn ensure_member(&self, p: &Principal, project: NodeRef, person: NodeRef) -> SesResult<()>;
-    /// Create many tasks as one step. Assignees must already be members.
-    fn create_tasks(
+    /// Check `changes` against the project suite's rules and answer the
+    /// steps that write them. Nothing is stored here: the caller adds its own
+    /// records and applies everything as one command, so a crash cannot leave
+    /// tasks without their plan. Hold the command lock from before this call
+    /// until after the `apply`.
+    fn prepare(
         &self,
         p: &Principal,
         project: NodeRef,
-        tasks: Vec<NewWorkTask>,
-    ) -> SesResult<Vec<WorkTask>>;
+        changes: Vec<TaskChange>,
+    ) -> SesResult<Prepared>;
+    /// A project's type, place and status, for a workflow's conditions.
+    fn basics(&self, project: NodeRef) -> SesResult<ProjectBasics>;
+    /// Every project, open and closed.
+    fn projects(&self) -> SesResult<Vec<ProjectSummary>>;
     fn tasks(&self, project: NodeRef) -> SesResult<Vec<WorkTask>>;
     fn task(&self, task: NodeRef) -> SesResult<WorkTask>;
-    fn assign_task(
-        &self,
-        p: &Principal,
-        task: NodeRef,
-        assignee: Option<NodeRef>,
-    ) -> SesResult<WorkTask>;
-    fn set_task_done(&self, p: &Principal, task: NodeRef, done: bool) -> SesResult<WorkTask>;
-    fn rename_task(
-        &self,
-        p: &Principal,
-        task: NodeRef,
-        name: &str,
-        description: &str,
-    ) -> SesResult<WorkTask>;
-    /// Remove a task nobody has logged time against.
-    fn delete_task(&self, p: &Principal, task: NodeRef) -> SesResult<()>;
     /// Open and done tasks assigned to `person`, on every project.
     fn tasks_assigned_to(&self, person: NodeRef) -> SesResult<Vec<WorkTask>>;
     /// Every time entry on the project's tasks.

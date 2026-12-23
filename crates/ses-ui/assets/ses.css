@@ -973,3 +973,37 @@ select.eng-box.choice:disabled { cursor: not-allowed; }
 .use-node button.title.open { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; text-decoration: underline; }
 .use-node .kind { font-size: 10.5px; color: var(--info-text); background: var(--info-bg); border-radius: 999px; padding: 0 6px; }
 .use-node .detail { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Workflows (ADR 0133): the step's sentence, the flow picture, a step's panel. */
+.card-about { justify-content: flex-start; }
+.card.aside { opacity: .55; border-style: dashed; }
+.rule-editor { border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 10px 12px; margin: 8px 0 12px; display: flex; flex-direction: column; gap: 8px; }
+.rule-sentence { margin: 0; font-weight: 600; }
+.rule-line { display: flex; gap: 10px; align-items: baseline; }
+.rule-word { flex: 0 0 80px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.rule-parts { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.rule-parts select, .rule-parts input { width: auto; max-width: 320px; }
+.rule-item { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.flow-scroll { overflow: auto; max-height: 460px; }
+.flow-canvas { position: relative; }
+.flow-canvas svg { position: absolute; inset: 0; }
+.flow-line { fill: none; stroke: var(--muted); stroke-width: 1.4; opacity: .55; }
+.flow-line.near { stroke: var(--accent); stroke-width: 2.2; opacity: 1; }
+.flow-head { fill: var(--muted); }
+.flow-step { position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 2px; text-align: left; padding: 4px 10px; background: var(--card); color: var(--text); border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12px; overflow: hidden; }
+.flow-step:hover, .flow-step.picked { border-color: var(--accent); }
+.flow-step.picked { outline: 2px solid var(--focus-ring); }
+.flow-step.maybe { border-style: dashed; }
+.flow-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flow-marks { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flow-notice { display: flex; gap: 10px; align-items: center; }
+.flow-notice > :first-child { flex: 1; }
+.flow-notice > .banner { margin-bottom: 0; }
+.flow-offers { margin-bottom: 12px; align-items: center; }
+.flow-fact { margin: 6px 0; }
+.step-panel { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.step-needs { display: flex; gap: 10px; }
+.step-needs ul, .step-log ul { margin: 0; padding: 0; list-style: none; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.step-needs li.met { color: var(--ok); }
+.step-log summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.step-log ul { margin-top: 6px; }

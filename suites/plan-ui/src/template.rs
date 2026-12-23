@@ -9,7 +9,7 @@ use ses_ui::{
     Pod, Tone, show, today, use_action, use_api, use_get,
 };
 use suite_plan::client;
-use suite_plan::dto::{Phase, TemplateBody, TemplateDto, TemplateTask};
+use suite_plan::dto::{Catalog, Owner, Phase, TemplateBody, TemplateDto, TemplateTask};
 use suite_plan::schedule::{
     self, make_key, parse_date, problems, schedule_template, template_span,
 };
@@ -34,7 +34,14 @@ fn TemplateEditor(template: TemplateDto) -> Element {
     let can_edit = template.can_edit;
     let mut body = use_signal(|| template.body.clone());
     let mut saved = use_signal(|| template.body.clone());
+    let mut revision = use_signal(|| template.revision);
     let open = use_signal(|| None::<String>);
+    let mut stored = use_signal(|| template.clone());
+    let loaded = use_get::<Catalog>(client::catalog);
+    let catalog = match &*loaded.read() {
+        Some(Ok(c)) => c.clone(),
+        _ => Catalog::default(),
+    };
     let preview_start = use_signal(today);
     let mut new_phase = use_signal(String::new);
     let mut notice = use_signal(|| None::<String>);
@@ -52,17 +59,23 @@ fn TemplateEditor(template: TemplateDto) -> Element {
         .map(|t| (t.key.clone(), t.name.clone()))
         .collect();
 
+    // What the server answered becomes the page.
+    let keep = use_callback(move |t: TemplateDto| {
+        body.set(t.body.clone());
+        saved.set(t.body.clone());
+        revision.set(t.revision);
+        stored.set(t);
+    });
     let save = {
         let api = api.clone();
         move |_| {
             let api = api.clone();
             let b = body();
             action.run(async move {
-                let stored = client::update_template(&api, id, &b).await?;
-                body.set(stored.body.clone());
-                saved.set(stored.body);
+                let stored = client::update_template(&api, id, revision(), &b).await?;
+                keep.call(stored);
                 notice.set(Some(
-                    "Saved. New projects use this version; existing plans keep theirs.".into(),
+                    "Saved. New projects use this version; jobs already laid out keep theirs until someone moves them.".into(),
                 ));
                 Ok(())
             });
@@ -73,7 +86,7 @@ fn TemplateEditor(template: TemplateDto) -> Element {
         move |_| {
             let api = api.clone();
             action.run(async move {
-                let copy = client::duplicate_template(&api, id, None).await?;
+                let copy = client::duplicate_template(&api, id, None, Owner::Company).await?;
                 nav.push(format!("/planning/templates/{}", copy.id));
                 Ok(())
             });
@@ -209,6 +222,17 @@ fn TemplateEditor(template: TemplateDto) -> Element {
                     }
                 }
             }
+            crate::workflow::VersionsPod { template: stored(), dirty, action, on_saved: move |t: TemplateDto| {
+                // Changing the owner answers with the stored body; keep what
+                // is being typed.
+                if t.body == saved() { revision.set(t.revision); stored.set(t); } else { keep.call(t); }
+            } }
+            crate::flow::FlowPicture { body: current.clone(), can_edit, open,
+                on_wait: move |(from, to): (String, String)| body.with_mut(|b| {
+                    if let Some(t) = b.tasks.iter_mut().find(|t| t.key == to) {
+                        if t.depends_on.contains(&from) { t.depends_on.retain(|d| *d != from) } else { t.depends_on.push(from) }
+                    }
+                }) }
             for ph in current.phases.iter() {
                 PhaseTasks {
                     key: "{ph.key}",
@@ -221,8 +245,10 @@ fn TemplateEditor(template: TemplateDto) -> Element {
                         .map(|(k, (s, d))| (k.clone(), (schedule::fmt_date(*s), schedule::fmt_date(*d))))
                         .collect::<Vec<_>>(),
                     task_names: task_names.clone(),
+                    catalog: catalog.clone(),
                 }
             }
+            crate::workflow::PastJobsPod { template: stored(), body, can_edit, action }
         }
     }
 }
@@ -236,6 +262,7 @@ fn PhaseTasks(
     can_edit: bool,
     dates: Vec<(String, (String, String))>,
     task_names: Vec<(String, String)>,
+    catalog: Catalog,
 ) -> Element {
     let mut body = body;
     let mut new_task = use_signal(String::new);
@@ -274,16 +301,12 @@ fn PhaseTasks(
             let task = TemplateTask {
                 key: make_key(&name, &taken),
                 name,
-                description: String::new(),
                 phase: pk.clone(),
                 department,
-                offset: 0,
                 days: 1,
-                hours: 0,
                 depends_on: after,
-                checklist: Vec::new(),
-                rate_class: String::new(),
                 billable: true,
+                ..Default::default()
             };
             // Keep phase order in storage too: after the phase's last task.
             let at = b
@@ -326,6 +349,7 @@ fn PhaseTasks(
                                     can_edit,
                                     dates: dates.iter().find(|(k, _)| *k == t.key).map(|(_, d)| d.clone()),
                                     task_names: task_names.clone(),
+                                    catalog: catalog.clone(),
                                 }
                             }
                         }
@@ -352,6 +376,7 @@ fn TaskRow(
     can_edit: bool,
     dates: Option<(String, String)>,
     task_names: Vec<(String, String)>,
+    catalog: Catalog,
 ) -> Element {
     let mut body = body;
     let mut open = open;
@@ -393,6 +418,7 @@ fn TaskRow(
     let e8 = edit.clone();
     let e9 = edit.clone();
     let e10 = edit.clone();
+    let e11 = edit.clone();
     let k_up = key.clone();
     let k_del = key.clone();
     let k_open = key.clone();
@@ -499,6 +525,8 @@ fn TaskRow(
                             }
                         }
                     }
+                    crate::flow::RuleEditor { body: body(), task: task.clone(), catalog, can_edit,
+                        on_rule: move |r: suite_plan::flow::StepRule| e11(Box::new(move |t| t.rule = r.into())) }
                     Field { label: "Description",
                         EngineerInput { compact: true, multiline: true, text: task.description.clone(), disabled: !can_edit,
                             on_text: move |v: String| e9(Box::new(move |t| t.description = v)) }

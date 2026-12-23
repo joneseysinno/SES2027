@@ -19,7 +19,7 @@ use crate::filter::{query_matches, tags_match};
 use crate::kinds;
 
 pub struct LibraryService {
-    graph: Arc<dyn Graph>,
+    pub(super) graph: Arc<dyn Graph>,
     work: Arc<dyn ProjectWork>,
 }
 

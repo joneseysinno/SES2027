@@ -25,7 +25,7 @@ pub fn PlanTree(project: ReadSignal<String>, current: ReadSignal<String>) -> Ele
                     if p.phases.is_empty() { TreeEmpty { message: "No plan yet" } }
                     for ph in p.phases.iter() {
                         {
-                            let in_phase: Vec<_> = p.tasks.iter().filter(|t| t.phase == ph.key).collect();
+                            let in_phase: Vec<_> = p.tasks.iter().filter(|t| t.phase == ph.key && t.flow.needed).collect();
                             let finished = in_phase.iter().filter(|t| t.done()).count();
                             rsx! {
                                 TreeLeaf {

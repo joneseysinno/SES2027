@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::describe::{AxisDecl, AxisValue, GraphPart, GraphSource, LinkDecl, NodeInfo, Tone};
 use ses_ports::migrate::content_id;
-use ses_ports::{Edge, EdgeId, Endpoint, NodeRef, Op, Principal, SesError, SesResult};
+use ses_ports::{Edge, EdgeId, Endpoint, NodeRef, Principal, SesError, SesResult};
 
 use super::PlanService;
 use crate::dto::{EditPlanTask, PlanTaskDto, Stage};
@@ -115,8 +115,7 @@ impl GraphSource for PlanService {
             kinds::ABOUT => {
                 self.work_access(p, project)?;
                 self.task_of(p, project, from)?;
-                self.graph.apply(vec![Op::LinkAs(about(from, to))])?;
-                Ok(())
+                self.link_about(p, project, from, about(from, to), to)
             }
             kinds::DEPENDS => {
                 self.task_of(p, project, from)?;
@@ -149,8 +148,7 @@ impl GraphSource for PlanService {
                 let task = edge
                     .role("task")
                     .ok_or_else(|| SesError::Invalid("That link names no task".into()))?;
-                self.task_of(p, project, task)?;
-                self.graph.apply(vec![Op::Unlink(edge.id)])?;
+                self.unlink_about(p, task, &super::store::link_key(edge.id))?;
                 Ok(())
             }
             kinds::DEPENDS => {

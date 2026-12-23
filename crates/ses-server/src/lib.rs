@@ -144,16 +144,6 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         ),
     );
 
-    // Planning drives projects and tasks through the project suite's rules
-    // (ProjectWork) and reports to the project feed (ActivityLog).
-    let plan = Arc::new(
-        suite_plan::server::PlanService::new(graph.clone(), project.clone(), project.clone()),
-    );
-    let seeded = plan.seed_starters()?;
-    if seeded > 0 {
-        tracing::info!("added {seeded} starter project templates");
-    }
-
     // The design-code library lives in the database, which is its master
     // copy (ADR 0007). The release built into this binary is imported once;
     // the stamp skips it after that. Then read the library back as a
@@ -209,6 +199,26 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
     let library = Arc::new(
         suite_library::server::LibraryService::new(graph.clone(), project.clone()),
     );
+
+    // Planning drives projects and tasks through the project suite's rules
+    // (ProjectWork) and reports to the project feed (ActivityLog). What its
+    // workflows may wait for and ask is whatever the suites here answer.
+    let plan = Arc::new(
+        suite_plan::server::PlanService::new(graph.clone(), project.clone(), project.clone())
+            .with_source(calcs.clone())
+            .with_source(Arc::new(ses_system_store::SystemGraph::new(graph.clone(), "drafting")))
+            .with_source(library.clone())
+            .with_source(project.clone())
+            .with_source(invoice.clone())
+            .with_target(invoice.clone()),
+    );
+    let seeded = plan.seed_starters()?;
+    if seeded > 0 {
+        tracing::info!("added {seeded} starter project templates");
+    }
+    // Weak, so the watcher never keeps a closed database open.
+    let people = Arc::downgrade(&auth);
+    plan.watch(move |person| people.upgrade()?.principal(person));
 
     // Drafting keeps each assembly's fields; relations, clouds and the
     // similarity index are derived on demand. Access follows the project.

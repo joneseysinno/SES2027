@@ -963,6 +963,19 @@ pub fn thing_props(graph: &dyn Graph, node: NodeRef) -> SesResult<Option<BTreeMa
     Ok(Some(rec.into_thing(thing_id(node)).map_err(invalid)?.props))
 }
 
+/// What people call a thing, without reading its project: its name, or its
+/// kind when it has none. `None` for a node with no thing.
+pub fn thing_title(graph: &dyn Graph, node: NodeRef) -> SesResult<Option<String>> {
+    if node.space != spaces::SYSTEM_THING.id {
+        return Ok(None);
+    }
+    let Some(rec) = graph.get_cbor::<ThingRec>(&node)? else {
+        return Ok(None);
+    };
+    let thing = rec.into_thing(thing_id(node)).map_err(invalid)?;
+    Ok(Some(if thing.name.is_empty() { thing.kind.to_string() } else { thing.name }))
+}
+
 /// A project's system is one document, at its head's version (ADR 0120). A
 /// thing names its project; a removed thing's last `has` edge touches the
 /// project itself.

@@ -18,6 +18,7 @@ mod alternates;
 mod tries;
 mod legacy;
 mod record;
+mod signals;
 mod sheets;
 mod used_by;
 
