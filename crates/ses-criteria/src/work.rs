@@ -41,6 +41,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
     // Wind: a picture for each pod's steps, and its own short list.
     let mut pictures: Vec<(String, View)> = Vec::new();
     let mut key = None;
+    let mut settled = Work::default();
     let sheet = match method {
         crate::SITE_ID => crate::evaluate_site_sheet_in(c, &frame).map(|s| {
             out.pods = s.pods;
@@ -96,7 +97,15 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
             let s = crate::wind_building(c, &frame);
             pictures = crate::wind_views::building_pictures(c, &s, &c.frame());
             key = Some(crate::wind_views::building_key(c, &s));
-            out.tables.extend(crate::wind_views::building_table(c, &s));
+            let plain = c.frame();
+            settled = Work {
+                basis: crate::wind_audit::basis(&plain, "Ch. 26 to 28"),
+                checks: crate::wind_audit::building_checks(c, &s, &plain),
+                passes_on: crate::wind_views::building_table(c, &s),
+                diagram: own_items(s.views.clone()).into_iter().next(),
+                second: crate::wind_audit::building_second(c, &s, &plain),
+                ..Default::default()
+            };
             (out.pods, out.views, out.notes) = (s.pods, own_items(s.views), s.notes);
             Ok(())
         }
@@ -105,6 +114,15 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
             pictures = crate::wind_views::cc_pictures(c, &s, &c.frame());
             key = Some(crate::wind_views::cc_key(c, &s));
             out.tables.extend(crate::wind_views::cc_table(c, &s));
+            let plain = c.frame();
+            settled = Work {
+                basis: crate::wind_audit::basis(&plain, "Ch. 26 and 30"),
+                checks: crate::wind_audit::cc_checks(c, &s, &plain),
+                passes_on: crate::wind_audit::cc_passes_on(c, &s),
+                diagram: s.views.first().cloned(),
+                second: crate::wind_audit::cc_second(c, &s, &plain),
+                ..Default::default()
+            };
             (out.pods, out.views, out.notes) = (s.pods, own_items(s.views), s.notes);
             Ok(())
         }
@@ -140,6 +158,8 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
     Some(sheet.map(|()| {
         out.work = steps(&out.pods, frame.worked());
         out.work.key = key.unwrap_or_else(|| key_lines(&out.pods));
+        (out.work.basis, out.work.checks, out.work.passes_on) = (settled.basis, settled.checks, settled.passes_on);
+        (out.work.diagram, out.work.second) = (settled.diagram, settled.second);
         let of: Vec<(String, String)> = out.work.steps.iter().map(|s| (s.n.clone(), s.group.clone())).collect();
         for (n, group) in of {
             for v in own_items(pictures.iter().filter(|(t, _)| *t == group).map(|(_, v)| v.clone()).collect()) {

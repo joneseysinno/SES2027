@@ -22,8 +22,12 @@ always has.
 * **C&C on gables and hips over 7° to 45°**, on overhangs (roof zone plus
   wall, 7-22 section 30.7) and on open porch roofs, each net uplift with
   concept `wind.overhang_uplift`. Not less than 16 psf either way (30.2.2).
-* **Three result views.** One picture for each pod's steps, a short list of
-  worst values, tables by block. Both methods leave `NOT_YET`.
+* **The three results of ADR 0148.** Checks are the limits the low-rise
+  procedures rest on (h, least width, roof slope). Loads by block go on the
+  one page. The second looks take another route: velocity pressure from the
+  weight of air, shear by strips of each face, uplift from the roof's two
+  sides, coefficients read on the figure's log scale. Both methods leave
+  `NOT_YET` and join `SETTLED`.
 
 ## Where the new coefficients come from
 

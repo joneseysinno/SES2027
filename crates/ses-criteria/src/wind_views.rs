@@ -227,7 +227,7 @@ pub(crate) fn building_table(c: &DesignCriteria, s: &WindBuildingSheet) -> Optio
     let cell = |id: &str, k: &str| value(&s.pods, &format!("wind_building/{id}/{k}")).map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into());
     Some(StepTable {
         steps: Vec::new(),
-        title: "Wind by block".into(),
+        title: "Wind by block, W at strength level".into(),
         head: ["Block", "h, ft", "qh, psf", "V N-S, kips", "V E-W, kips", "w N-S, plf", "w E-W, plf", "Uplift, psf", "End zones, psf"].map(String::from).to_vec(),
         rows: s
             .blocks

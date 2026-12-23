@@ -493,6 +493,8 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
             // Along the diaphragm: the same pressures on what reaches it.
             let line = (p_wall * top_area + p_roof * roof_area).max(pminw * top_area + pminr * roof_area) / wall_b;
             if envelope {
+                // A face narrower than 2a is all end zone.
+                let b_end = (2.0 * a).min(*wall_b);
                 let (mz, ez) = if case == "A" { ("1−4", "1E−4E") } else { ("5−6", "5E−6E") };
                 let pick = |k: &str| z(case, if case == "A" { th_a } else { 0.0 }, k);
                 let (w1, w2) = if case == "A" { ("z1", "z4") } else { ("z5", "z6") };
@@ -501,10 +503,10 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                 crate::work::hand_titled(
                     frame,
                     from,
-                    &format!("Wind {dname}: average push on the walls, zones {mz} with {ez} at the end"),
+                    &format!("Wind {dname}: average push on the walls, zones {mz} with {ez} on the end strip, B[end] = 2a or the whole face"),
                     "p[wall]",
-                    "p[wall] = (p[mid]*(B - 2*a) + p[end]*2*a)/B",
-                    format!("p[wall] = ({}*({} - 2*{}) + {}*2*{})/{}", n(m), n(*wall_b), n(a), n(e), n(a), n(*wall_b)),
+                    "p[wall] = (p[mid]*(B - B[end]) + p[end]*B[end])/B",
+                    format!("p[wall] = ({}*({} - {}) + {}*{})/{}", n(m), n(*wall_b), n(b_end), n(e), n(b_end), n(*wall_b)),
                     p_wall,
                 );
                 if p_roof > 0.0 {
@@ -512,10 +514,10 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                     crate::work::hand_titled(
                         frame,
                         from,
-                        &format!("Wind {dname}: average push on the roof, zones 2−3 with 2E−3E at the end"),
+                        &format!("Wind {dname}: average push on the roof, zones 2−3 with 2E−3E on the end strip"),
                         "p[roof]",
-                        "p[roof] = (p[mid]*(B - 2*a) + p[end]*2*a)/B",
-                        format!("p[roof] = ({}*({} - 2*{}) + {}*2*{})/{}", n(m), n(*wall_b), n(a), n(e), n(a), n(*wall_b)),
+                        "p[roof] = (p[mid]*(B - B[end]) + p[end]*B[end])/B",
+                        format!("p[roof] = ({}*({} - {}) + {}*{})/{}", n(m), n(*wall_b), n(b_end), n(e), n(b_end), n(*wall_b)),
                         p_roof,
                     );
                 }
