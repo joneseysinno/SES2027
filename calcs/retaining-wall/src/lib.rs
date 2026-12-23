@@ -483,50 +483,37 @@ mod calculator_tests {
             .len();
         assert!(n < 16 * 1024, "{n} bytes");
     }
+
+    /// A wall can fail on bar development alone; the report must name it.
+    #[test]
+    fn every_failing_check_is_named() {
+        let golden: Value = serde_json::from_str(include_str!("../../../crates/ses-calcs/goldens/retaining_wall/cantilever_sdc_d.json")).unwrap();
+        let wall: Inputs = serde_json::from_value(golden["input"].clone()).unwrap();
+        let mut sheet = evaluate_retaining_wall(&wall, &DesignCriteria::default()).sheet;
+        for s in &mut sheet.steps {
+            if let Some(c) = &mut s.check {
+                c.ok = !s.title.starts_with("Development");
+            }
+        }
+        let failing = sheet.steps.iter().filter(|s| s.check.as_ref().is_some_and(|c| !c.ok)).count();
+        assert!(failing > 0);
+        assert!(governing(&sheet).iter().all(|g| g.ok), "the chips alone would say it passes");
+        assert_eq!(other_failures(&sheet).len(), failing);
+    }
 }
 
 /// Worst moment, shear, bearing, overturning and sliding on a sheet: the
 /// ratios the page header shows and QC reads.
 pub fn governing(sheet: &Results) -> Vec<Governing> {
-    // 0 Moment, 1 Shear, 2 Bearing, 3 Overturning, 4 Sliding
     const LABELS: [&str; 5] = ["Moment", "Shear", "Bearing", "Overturning", "Sliding"];
     let mut slots: [Option<(f64, bool)>; 5] = [None; 5];
-    let mut keep = |idx: usize, ratio: f64, ok: bool| match slots[idx] {
-        None => slots[idx] = Some((ratio, ok)),
-        Some((prev, prev_ok)) if ratio > prev || (!ok && prev_ok) => slots[idx] = Some((ratio, ok)),
-        _ => {}
-    };
-
-    for step in sheet.steps.iter() {
-        let Some(c) = step.check.as_ref() else {
+    for (step, c) in sheet.steps.iter().filter_map(|s| Some((s, s.check.as_ref()?))) {
+        let (Some(idx), Some(ratio)) = (slot(step, c), c.ratio) else {
             continue;
         };
-        let Some(ratio) = c.ratio.filter(|x| x.is_finite()) else {
-            continue;
-        };
-        let blob = format!("{} {}", step.title, c.text).to_ascii_lowercase();
-        match step.group {
-            Group::WallFlexure => keep(0, ratio, c.ok),
-            Group::WallShear => keep(1, ratio, c.ok),
-            Group::Stability => {
-                if blob.contains("overturn") {
-                    keep(3, ratio, c.ok);
-                } else if blob.contains("slid") {
-                    keep(4, ratio, c.ok);
-                } else if blob.contains("q_max") || blob.contains("bearing") || blob.contains("q_a")
-                {
-                    keep(2, ratio, c.ok);
-                }
-            }
-            Group::Footing => {
-                if blob.contains("v_u") || blob.contains("shear") || blob.contains("φv") {
-                    keep(1, ratio, c.ok);
-                } else if blob.contains("m_u") || blob.contains("moment") || blob.contains("φm") {
-                    keep(0, ratio, c.ok);
-                } else if blob.contains("q_max") || blob.contains("bearing") {
-                    keep(2, ratio, c.ok);
-                }
-            }
+        match slots[idx] {
+            None => slots[idx] = Some((ratio, c.ok)),
+            Some((prev, prev_ok)) if ratio > prev || (!c.ok && prev_ok) => slots[idx] = Some((ratio, c.ok)),
             _ => {}
         }
     }
@@ -536,4 +523,36 @@ pub fn governing(sheet: &Results) -> Vec<Governing> {
         .zip(LABELS)
         .filter_map(|(slot, label)| slot.map(|(r, ok)| Governing::new(label, r, ok)))
         .collect()
+}
+
+/// The failing checks no chip of [`governing`] stands for (bar development,
+/// bar spacing), each under its step's title. A report that lists only the
+/// chips would leave them out.
+pub fn other_failures(sheet: &Results) -> Vec<Governing> {
+    sheet
+        .steps
+        .iter()
+        .filter_map(|s| Some((s, s.check.as_ref().filter(|c| !c.ok)?)))
+        .filter(|(s, c)| slot(s, c).is_none())
+        .map(|(s, c)| Governing::new(s.title.clone(), c.ratio.unwrap_or(f64::INFINITY), false))
+        .collect()
+}
+
+/// The chip a check belongs to: 0 moment, 1 shear, 2 bearing, 3 overturning,
+/// 4 sliding.
+fn slot(step: &calc::Step, c: &calc::Check) -> Option<usize> {
+    c.ratio.filter(|x| x.is_finite())?;
+    let blob = format!("{} {}", step.title, c.text).to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| blob.contains(w));
+    match step.group {
+        Group::WallFlexure => Some(0),
+        Group::WallShear => Some(1),
+        Group::Stability if has(&["overturn"]) => Some(3),
+        Group::Stability if has(&["slid"]) => Some(4),
+        Group::Stability if has(&["q_max", "bearing", "q_a"]) => Some(2),
+        Group::Footing if has(&["v_u", "shear", "φv"]) => Some(1),
+        Group::Footing if has(&["m_u", "moment", "φm"]) => Some(0),
+        Group::Footing if has(&["q_max", "bearing"]) => Some(2),
+        _ => None,
+    }
 }

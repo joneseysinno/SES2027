@@ -35,6 +35,9 @@ pub struct Meta {
 /// One printable document under construction.
 pub struct Report {
     h: String,
+    /// Where each `h2` starts and what it says, to take the parts apart.
+    heads: Vec<(usize, String)>,
+    after: String,
 }
 
 impl Report {
@@ -73,7 +76,36 @@ impl Report {
             cell("Checked by", ""),
             cell("Date checked", ""),
         );
-        Report { h }
+        Report { h, heads: Vec::new(), after: String::new() }
+    }
+
+    /// What `build` adds, taken apart at its headings: (title, HTML). A
+    /// sheet's own tables become nodes of its result graph this way
+    /// (ADR 0132). Text before the first heading has an empty title.
+    pub fn parts(build: impl FnOnce(&mut Report)) -> Vec<(String, String)> {
+        let mut r = Report { h: String::new(), heads: Vec::new(), after: String::new() };
+        build(&mut r);
+        let mut out = Vec::new();
+        let first = r.heads.first().map_or(r.h.len(), |h| h.0);
+        if first > 0 {
+            out.push((String::new(), r.h[..first].to_string()));
+        }
+        for (k, (at, title)) in r.heads.iter().enumerate() {
+            let end = r.heads.get(k + 1).map_or(r.h.len(), |n| n.0);
+            let head = format!("<h2>{}</h2>", esc(title));
+            out.push((title.clone(), r.h[at + head.len()..end].to_string()));
+        }
+        out
+    }
+
+    /// Adds a class to the page box.
+    pub(crate) fn page_class(&mut self, class: &str) {
+        self.h = self.h.replacen(r#"<div class="page">"#, &format!(r#"<div class="page {class}">"#), 1);
+    }
+
+    /// HTML after the page box (a script).
+    pub(crate) fn after(&mut self, html: &str) {
+        self.after.push_str(html);
     }
 
     /// Pass, fail, or nothing to say.
@@ -93,6 +125,7 @@ impl Report {
     }
 
     pub fn h2(&mut self, title: &str) -> &mut Self {
+        self.heads.push((self.h.len(), title.to_string()));
         let _ = write!(self.h, "<h2>{}</h2>", esc(title));
         self
     }
@@ -161,6 +194,24 @@ impl Report {
         self
     }
 
+    /// A table of words: what, value, and where it comes from.
+    pub fn texts<const N: usize>(&mut self, head: &[&str; N], rows: &[[String; N]]) -> &mut Self {
+        self.h.push_str(r#"<table class="kv"><thead><tr>"#);
+        for c in head {
+            let _ = write!(self.h, "<th>{}</th>", esc(c));
+        }
+        self.h.push_str("</tr></thead><tbody>");
+        for r in rows {
+            self.h.push_str("<tr>");
+            for c in r {
+                let _ = write!(self.h, "<td>{}</td>", text_html(c));
+            }
+            self.h.push_str("</tr>");
+        }
+        self.h.push_str("</tbody></table>");
+        self
+    }
+
     pub fn figure(&mut self, view: &View) -> &mut Self {
         self.h.push_str(&view_html(view));
         self
@@ -184,8 +235,11 @@ impl Report {
         self.h2("Inputs");
         if schema.groups.is_empty() {
             // A method whose form is hand-built: list the stored input as it is.
-            let rows = flat_inputs(value);
-            return self.kv(&rows);
+            // Its loads read better as the table they were typed in.
+            let loads: Vec<String> = schema.loads.iter().map(|l| l.path.trim_start_matches('/').replace('/', ".")).collect();
+            let rows: Vec<_> = flat_inputs(value).into_iter().filter(|(k, _)| !loads.iter().any(|l| k.starts_with(&format!("{l}[")))).collect();
+            self.kv(&rows);
+            return self.loads(schema, value);
         }
         for g in schema.groups.iter().filter(|g| g.applies(value)) {
             let rows: Vec<&InputSpec> = schema.in_group(&g.id).filter(|i| i.applies(value)).collect();
@@ -222,6 +276,14 @@ impl Report {
                 self.h.push_str(&table_input_html(spec, value.pointer(&spec.path)));
             }
         }
+        self.loads(schema, value)
+    }
+
+    /// The load tables of the input, as they were typed.
+    fn loads(&mut self, schema: &Schema, value: &Value) -> &mut Self {
+        for list in &schema.loads {
+            self.h.push_str(&load_list_html(list, value));
+        }
         self
     }
 
@@ -250,7 +312,7 @@ impl Report {
             return self;
         }
         self.h2("Calculation, step by step");
-        let mut printed: Vec<(String, usize)> = Vec::new();
+        let mut pictures = Pictures::default();
         let mut group = String::new();
         for (k, s) in work.steps.iter().enumerate() {
             if !s.group.is_empty() && s.group != group {
@@ -259,27 +321,7 @@ impl Report {
             }
             self.h.push_str(r#"<div class="detail">"#);
             self.h.push_str(&step_html(k, s));
-            let n = s.number(k);
-            for t in work.tables.iter().filter(|t| t.steps.contains(&n)) {
-                let _ = write!(self.h, r#"<p class="figcap">{}</p>"#, esc(&t.title));
-                let head: Vec<&str> = t.head.iter().map(String::as_str).collect();
-                self.table(&head, &t.rows, None);
-            }
-            let mut seen = Vec::new();
-            for v in work.figures_for(&n) {
-                let key = format!("{}\u{1}{}", v.id, v.title);
-                if let Some((_, fig)) = printed.iter().find(|(id, _)| *id == key) {
-                    seen.push(format!("Figure {fig} ({})", v.title));
-                    continue;
-                }
-                let fig = printed.len() + 1;
-                printed.push((key, fig));
-                let _ = write!(self.h, r#"<p class="figcap">Figure {fig}</p>"#);
-                self.h.push_str(&view_html(v));
-            }
-            if !seen.is_empty() {
-                let _ = write!(self.h, r#"<p class="figcap">See {}.</p>"#, esc(&seen.join(", ")));
-            }
+            self.h.push_str(&pictures.of_step(work, &s.number(k)));
             self.h.push_str("</div>");
         }
         self
@@ -314,8 +356,43 @@ impl Report {
     }
 
     pub fn finish(mut self) -> String {
-        self.h.push_str("</div></body></html>");
+        let _ = write!(self.h, "</div>{}</body></html>", self.after);
         self.h
+    }
+}
+
+/// The tables and pictures that belong to steps, each printed once: a
+/// picture shared by several steps prints at the first and is pointed to by
+/// number after that.
+#[derive(Default)]
+pub(crate) struct Pictures {
+    printed: Vec<(String, usize)>,
+}
+
+impl Pictures {
+    pub(crate) fn of_step(&mut self, work: &Work, n: &str) -> String {
+        let mut r = Report { h: String::new(), heads: Vec::new(), after: String::new() };
+        for t in work.tables.iter().filter(|t| t.steps.iter().any(|s| s == n)) {
+            let _ = write!(r.h, r#"<p class="figcap">{}</p>"#, esc(&t.title));
+            let head: Vec<&str> = t.head.iter().map(String::as_str).collect();
+            r.table(&head, &t.rows, None);
+        }
+        let mut seen = Vec::new();
+        for v in work.figures_for(n) {
+            let key = format!("{}\u{1}{}", v.id, v.title);
+            if let Some((_, fig)) = self.printed.iter().find(|(id, _)| *id == key) {
+                seen.push(format!("Figure {fig} ({})", v.title));
+                continue;
+            }
+            let fig = self.printed.len() + 1;
+            self.printed.push((key, fig));
+            let _ = write!(r.h, r#"<p class="figcap">Figure {fig}</p>"#);
+            r.h.push_str(&view_html(v));
+        }
+        if !seen.is_empty() {
+            let _ = write!(r.h, r#"<p class="figcap">See {}.</p>"#, esc(&seen.join(", ")));
+        }
+        r.h
     }
 }
 
@@ -422,6 +499,69 @@ pub fn table_input_html(spec: &InputSpec, v: Option<&Value>) -> String {
     h
 }
 
+/// A load table as it was typed: each load, its magnitudes by type, its
+/// width and where it acts. Empty when there are no loads.
+pub fn load_list_html(list: &ses_calc::loads::LoadList, value: &Value) -> String {
+    use ses_calc::loads::TypedLoad;
+    let rows: Vec<TypedLoad> = value.pointer(&list.path).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    if rows.is_empty() {
+        return String::new();
+    }
+    let short = |id: &str| list.columns.iter().find(|c| c.id == id).map(|c| c.label.clone()).unwrap_or_else(|| id.replace('_', " "));
+    let unit_of = |id: &str| list.columns.iter().find(|c| c.id == id).map(|c| c.unit.clone()).unwrap_or_default();
+    let mut h = format!(
+        r#"<p class="muted">{}</p><table><thead><tr><th class="n">#</th><th>Load</th><th>Magnitude</th><th>Width, ft</th><th>Acts</th></tr></thead><tbody>"#,
+        esc(&list.label)
+    );
+    for (k, l) in rows.iter().enumerate() {
+        let amounts: Vec<String> = l
+            .cases
+            .iter()
+            .filter(|c| c.value != 0.0 || c.to.is_some_and(|t| t != 0.0))
+            .map(|c| {
+                let unit = if c.unit.is_empty() { unit_of(&c.load) } else { c.unit.clone() };
+                let to = c.to.map(|t| format!(" to {}", num(t))).unwrap_or_default();
+                format!("{} {}{to} {unit}", short(&c.load), num(c.value))
+            })
+            .collect();
+        let width = match (l.width_ft, l.width_to_ft) {
+            (_, Some(t)) => format!("{} to {}", num(l.width_ft), num(t)),
+            (w, None) if w == 0.0 => "—".into(),
+            (w, None) => num(w),
+        };
+        let mut acts: Vec<String> = Vec::new();
+        match l.place.as_str() {
+            "" => {}
+            "WallTop" => acts.push("on the wall top".into()),
+            "Backfill" => acts.push("on the backfill".into()),
+            other => acts.push(other.into()),
+        }
+        if let Some(x) = l.x_ft {
+            acts.push(format!("at {} ft", num(x)));
+        }
+        match (l.from_ft, l.to_ft) {
+            (Some(a), Some(b)) => acts.push(format!("{} to {} ft", num(a), num(b))),
+            (Some(a), None) => acts.push(format!("from {} ft", num(a))),
+            (None, Some(b)) => acts.push(format!("to {} ft", num(b))),
+            (None, None) => {}
+        }
+        if let Some(z) = l.height_ft {
+            acts.push(format!("{} ft up", num(z)));
+        }
+        let _ = write!(
+            h,
+            r#"<tr><td class="n">{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>"#,
+            k + 1,
+            esc(if l.label.trim().is_empty() { "—" } else { &l.label }),
+            esc(&if amounts.is_empty() { "none".to_string() } else { amounts.join(", ") }),
+            esc(&width),
+            esc(&if acts.is_empty() { "everywhere".to_string() } else { acts.join(", ") }),
+        );
+    }
+    h.push_str("</tbody></table>");
+    h
+}
+
 /// A number as engineers print it: thousands separated, at most three
 /// decimals, trailing zeros dropped, never "-0".
 pub fn num(v: f64) -> String {
@@ -491,6 +631,21 @@ mod tests {
         assert_eq!(num(18050.0), "18,050");
         assert_eq!(num(0.3636), "0.364");
         assert_eq!(num(-12.5), "−12.5");
+    }
+
+    #[test]
+    fn the_typed_loads_print_with_the_inputs() {
+        use ses_calc::loads::LoadList;
+        let schema = Schema { loads: vec![LoadList::new("/loads", "Loads", "", &[("dead", "D"), ("live", "L")])], ..Schema::default() };
+        let value = serde_json::json!({"b": 3, "loads": [
+            {"label": "Floor", "width_ft": 7.0, "cases": [{"load": "dead", "value": 15.0, "unit": "psf"}, {"load": "live", "value": 40.0, "unit": "psf"}]},
+            {"label": "Post", "x_ft": 2.5, "cases": [{"load": "dead", "value": 900.0, "unit": "lb"}]},
+        ]});
+        let mut r = Report::new("Calculation", &Meta::default());
+        r.inputs(&schema, &value, &[]);
+        let html = r.finish();
+        assert!(html.contains("D 15 psf, L 40 psf") && html.contains("at 2.5 ft"), "{html}");
+        assert!(!html.contains("loads[0]"), "once, as a table");
     }
 
     #[test]

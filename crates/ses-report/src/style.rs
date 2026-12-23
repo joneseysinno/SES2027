@@ -45,6 +45,14 @@ table.kv .fx{font-size:90%;color:#555;font-style:italic}
 .check.ok{color:#1d6b35}
 .check.bad{color:#a11818}
 .note{font-size:10px;color:#333;margin-top:4px}
+.in3{display:grid;grid-template-columns:repeat(3,1fr);gap:1px 14px;font-size:10.5px}
+.in2{columns:2;column-gap:18px;font-size:10px}
+.in2 div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #ddd;padding:1px 0;break-inside:avoid}
+.in2 b{white-space:nowrap}
+.tb2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.tb2 .wide{grid-column:1/-1}
+.in3 b{font-weight:400;color:#444}
+span.ok{color:#1d6b35;font-weight:700}span.ng{color:#a11818;font-weight:700}
 .fig{break-inside:avoid;margin:6px 0}
 .fig svg{max-width:100%;height:auto;display:block;margin:0 auto;border:1px solid #bbb}
 .fig figcaption,.fig .cap{font-size:9.5px;color:#444;text-align:center;margin-top:2px}
@@ -74,6 +82,7 @@ pub const BOOK_CSS: &str = r#"
 .book .bx{display:inline-block;width:12px;height:12px;border:1px solid #333;text-align:center;line-height:11px;font-size:10px;font-weight:700;vertical-align:-2px}
 .book .bx.ok{color:#1d6b35;border-color:#1d6b35}
 .book .bx.bad{color:#a11818;border-color:#a11818}
+.book .bx.half{color:#1a4f8a;border-color:#1a4f8a}
 .book .bx.stale{color:#9a6700;border-color:#9a6700}
 .book table.vt{break-inside:avoid}
 .book table.vt td.bxc,.book table.vt th.bxc{width:22px;text-align:center}

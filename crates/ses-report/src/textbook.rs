@@ -18,13 +18,13 @@
 use std::fmt::Write;
 
 use serde_json::Value;
-use ses_book::{BookView, CheckView, Part, TopicView};
+use ses_book::{BookView, CheckState, CheckView, Part, TopicView};
 use ses_calc::Governing;
 use ses_calc::schema::Schema;
 use ses_calc::sketch::View;
-use ses_calc::work::WorkStep;
+use ses_calc::work::{Work, WorkStep};
 
-use crate::doc::{Meta, Report, num, step_html};
+use crate::doc::{Meta, Pictures, Report, num, step_html};
 use crate::math::{expr_html, text_html};
 use crate::svg::view_html;
 use crate::verify::{Recheck, recheck};
@@ -39,6 +39,8 @@ pub struct Textbook<'a> {
     pub value: &'a Value,
     pub views: &'a [View],
     pub steps: &'a [WorkStep],
+    /// The pictures and tables of `steps`, by step number.
+    pub work: Option<&'a Work>,
     pub governing: &'a [Governing],
     pub passes: Option<bool>,
     pub warnings: &'a [String],
@@ -52,36 +54,40 @@ pub fn step_matches(s: &WorkStep, prefixes: &[String]) -> bool {
 /// The textbook as one printable HTML document.
 pub fn textbook_html(t: &Textbook) -> String {
     let mut r = Report::new("Audit textbook", t.meta);
-    let mut h = String::from(r#"<div class="book">"#);
-    let rechecks: Vec<Vec<Recheck>> = t.steps.iter().map(|s| recheck(&s.subst, &s.result)).collect();
+    if !t.governing.is_empty() {
+        r.h2("Results this commentary explains");
+        r.verdict(t.passes, "");
+        r.ratios(t.governing);
+    }
+    r.raw(&format!(r#"<div class="book">{}</div>"#, commentary(t)));
+    if let Some(schema) = t.schema {
+        r.page_break();
+        r.inputs(schema, t.value, t.views);
+    }
+    r.raw(&format!(r#"<div class="book">{}</div>"#, sources_html(t)));
+    r.notes("Notes on the sheet", t.warnings);
+    r.finish()
+}
 
-    h.push_str(r#"<p>This is the full commentary behind the calculation: the theory, the derivation of each equation, why SES does it this way, and where the science comes from. Under each topic the calculation's own numbers are worked through as an example. Each source and derivation has a box: tick it on Analysis › Textbook once you have read the source and agree. The boxes below show what was ticked when this copy was printed.</p>"#);
+/// How much of the book is checked, then every topic with the steps it
+/// explains worked under it, then the steps no topic explains.
+pub fn commentary(t: &Textbook) -> String {
+    let mut h = String::new();
+    let rechecks: Vec<Vec<Recheck>> = t.steps.iter().map(|s| recheck(&s.subst, &s.result)).collect();
+    h.push_str(r#"<h2>Audit of the calculator</h2><p>This is the full commentary behind the calculation: the theory, the derivation of each equation, why SES does it this way, and where the science comes from. Under each topic the calculation's own numbers are worked through as an example. Each source, derivation and example is checked by two different engineers, who tick it in SES once they have read the source and agree. The boxes below show who had ticked what when this copy was made.</p>"#);
     match t.book {
         Some(b) => {
             let _ = write!(
                 h,
-                r#"<div class="banner {}">{} of {} points verified{}{}.</div>"#,
-                if b.verified == b.points && b.points > 0 { "ok" } else { "warn" },
-                b.verified,
-                b.points,
-                if b.disputed > 0 { format!(", {} disputed", b.disputed) } else { String::new() },
-                if b.stale > 0 { format!(", {} stale (the text changed after the tick)", b.stale) } else { String::new() },
+                r#"<div class="banner {}">{}</div>"#,
+                if b.audited() { "ok" } else { "warn" },
+                esc(&b.progress()),
             );
         }
         None => h.push_str(r#"<div class="banner warn">The commentary for this calculator is not written yet. Every worked step is listed below with its references and boxes to tick on paper.</div>"#),
     }
     h.push_str(&legend());
-
-    // What the calculation found.
-    if !t.governing.is_empty() {
-        h.push_str("</div>");
-        r.raw(&h);
-        r.h2("Results this commentary explains");
-        r.verdict(t.passes, "");
-        r.ratios(t.governing);
-        h = String::from(r#"<div class="book">"#);
-    }
-
+    let mut pictures = Pictures::default();
     let mut used = vec![false; t.steps.len()];
     if let Some(b) = t.book {
         if !b.intro.is_empty() {
@@ -94,72 +100,57 @@ pub fn textbook_html(t: &Textbook) -> String {
         }
         h.push_str("</ol>");
         for (n, tp) in b.topics.iter().enumerate() {
-            h.push_str(&topic_html(n + 1, tp, t, &rechecks, &mut used));
+            h.push_str(&topic_html(n + 1, tp, t, &rechecks, &mut used, &mut pictures));
         }
     }
-
-    // Steps no topic explains.
     let rest: Vec<usize> = (0..t.steps.len()).filter(|k| !used[*k]).collect();
     if !rest.is_empty() {
         h.push_str(r#"<div class="pb"></div><h2>Worked steps without commentary yet</h2><p>Each step with the code references it prints. Check that the equation is the one the reference gives, and that the arithmetic follows.</p>"#);
         for k in rest {
-            h.push_str(&step_html(k, &t.steps[k]));
-            h.push_str(&recheck_html(&rechecks[k]));
+            h.push_str(&step_block(t, k, &rechecks[k], &mut pictures));
             h.push_str(&paper_boxes(&["Equation agrees with the cited reference", "Arithmetic and units"]));
         }
     }
+    h
+}
 
-    // Inputs and sources.
-    if let Some(schema) = t.schema {
-        h.push_str("</div>");
-        r.raw(&h);
-        r.page_break();
-        r.inputs(schema, t.value, t.views);
-        h = String::from(r#"<div class="book">"#);
-    }
-    if let Some(b) = t.book {
-        h.push_str("<h2>Sources</h2>");
-        if !b.sources.is_empty() {
-            h.push_str("<h3>Textbooks</h3><ul class=\"src\">");
-            for s in &b.sources {
-                let _ = write!(h, "<li><b>{}</b>, {}. {}</li>", esc(&s.title), esc(&s.by), esc(&s.note));
-            }
-            h.push_str("</ul><p class=\"muted\">Textbook locations are chapters or named tables only. A location marked <i>verify</i> has not been checked against the office copy yet.</p>");
+/// The textbooks and code provisions the book rests on.
+pub fn sources_html(t: &Textbook) -> String {
+    let Some(b) = t.book else { return String::new() };
+    let mut h = String::from("<h2>Sources</h2>");
+    if !b.sources.is_empty() {
+        h.push_str("<h3>Textbooks</h3><ul class=\"src\">");
+        for s in &b.sources {
+            let _ = write!(h, "<li><b>{}</b>, {}. {}</li>", esc(&s.title), esc(&s.by), esc(&s.note));
         }
-        let mut codes: Vec<&str> = b
-            .topics
-            .iter()
-            .flat_map(|t| &t.checks)
-            .filter(|c| c.kind == "code")
-            .map(|c| c.label.as_str())
-            .collect();
-        codes.sort();
-        codes.dedup();
-        if !codes.is_empty() {
-            h.push_str("<h3>Code provisions</h3><ul class=\"src\">");
-            for c in codes {
-                let _ = write!(h, "<li>{}</li>", esc(c));
-            }
-            h.push_str("</ul><p class=\"muted\">Titles are paraphrased in the code library. Open each on Analysis › Codes to compare with the printed standard.</p>");
-        }
+        h.push_str("</ul><p class=\"muted\">Textbook locations are chapters or named tables only. A location marked <i>verify</i> has not been checked against the office copy yet.</p>");
     }
-    if !t.warnings.is_empty() {
-        h.push_str("<h2>Notes on the sheet</h2><ul class=\"warn\">");
-        for w in t.warnings {
-            let _ = write!(h, "<li>{}</li>", text_html(w));
+    let mut codes: Vec<&str> =
+        b.topics.iter().flat_map(|t| &t.checks).filter(|c| c.kind == "code").map(|c| c.label.as_str()).collect();
+    codes.sort();
+    codes.dedup();
+    if !codes.is_empty() {
+        h.push_str("<h3>Code provisions</h3><ul class=\"src\">");
+        for c in codes {
+            let _ = write!(h, "<li>{}</li>", esc(c));
         }
-        h.push_str("</ul>");
+        h.push_str("</ul><p class=\"muted\">Titles are paraphrased in the code library. Open each on Analysis › Codes to compare with the printed standard.</p>");
     }
-    h.push_str("</div>");
-    r.raw(&h);
-    r.finish()
+    h
+}
+
+/// Step `k` with its re-check and the pictures and tables it works from.
+fn step_block(t: &Textbook, k: usize, rc: &[Recheck], pictures: &mut Pictures) -> String {
+    let s = &t.steps[k];
+    let own = t.work.map(|w| pictures.of_step(w, &s.number(k))).unwrap_or_default();
+    format!("{}{}{own}", step_html(k, s), recheck_html(rc))
 }
 
 fn legend() -> String {
-    r#"<p class="legend"><span class="bx ok">✓</span> verified (who, when) &nbsp; <span class="bx bad">✗</span> does not agree (see note) &nbsp; <span class="bx stale">!</span> ticked against older text: check again &nbsp; <span class="bx"></span> not yet checked</p>"#.into()
+    r#"<p class="legend"><span class="bx ok">✓</span> two engineers agree &nbsp; <span class="bx half">1</span> one engineer agrees, a second is needed &nbsp; <span class="bx bad">✗</span> does not agree (see note) &nbsp; <span class="bx stale">!</span> ticked against older text: check again &nbsp; <span class="bx"></span> not yet checked</p>"#.into()
 }
 
-fn topic_html(n: usize, tp: &TopicView, t: &Textbook, rechecks: &[Vec<Recheck>], used: &mut [bool]) -> String {
+fn topic_html(n: usize, tp: &TopicView, t: &Textbook, rechecks: &[Vec<Recheck>], used: &mut [bool], pictures: &mut Pictures) -> String {
     let mut h = String::new();
     let _ = write!(h, r#"<div class="topic"><h2>{n}. {}</h2>"#, esc(&tp.title));
     if !tp.eqs.is_empty() {
@@ -182,8 +173,7 @@ fn topic_html(n: usize, tp: &TopicView, t: &Textbook, rechecks: &[Vec<Recheck>],
         h.push_str(r#"<h3>Worked example: this calculation's numbers</h3>"#);
         for k in mine {
             used[k] = true;
-            h.push_str(&step_html(k, &t.steps[k]));
-            h.push_str(&recheck_html(&rechecks[k]));
+            h.push_str(&step_block(t, k, &rechecks[k], pictures));
         }
     }
     h.push_str(&checks_html(&tp.checks));
@@ -344,13 +334,27 @@ pub fn checks_html(checks: &[CheckView]) -> String {
     }
     let mut h = String::from(r#"<table class="vt"><thead><tr><th class="bxc"></th><th>Verify</th><th>It should support</th><th>Marked</th></tr></thead><tbody>"#);
     for c in checks {
-        let (cls, mark, who) = match &c.last {
-            Some(m) if m.state == "cleared" => ("", "", String::new()),
-            Some(m) if m.stale => ("stale", "!", format!("{} {} (text changed since)", esc(&m.by), when(m.at))),
-            Some(m) if m.state == "agrees" => ("ok", "✓", format!("{} {}", esc(&m.by), when(m.at))),
-            Some(m) => ("bad", "✗", format!("{} {}: {}", esc(&m.by), when(m.at), esc(&m.note))),
-            None => ("", "", String::new()),
+        let (cls, mark) = match c.state() {
+            CheckState::Open => ("", ""),
+            CheckState::Once => ("half", "1"),
+            CheckState::Verified => ("ok", "✓"),
+            CheckState::Disputed => ("bad", "✗"),
+            CheckState::Stale => ("stale", "!"),
         };
+        let who = c
+            .marks
+            .iter()
+            .map(|m| {
+                let what = match (m.state.as_str(), m.stale) {
+                    (_, true) => " (text changed since)".to_string(),
+                    ("agrees", _) if m.note.is_empty() => String::new(),
+                    ("agrees", _) => format!(": {}", esc(&m.note)),
+                    _ => format!(" does not agree: {}", esc(&m.note)),
+                };
+                format!("{} {}{what}", esc(&m.by), when(m.at))
+            })
+            .collect::<Vec<_>>()
+            .join("<br>");
         let _ = write!(
             h,
             r#"<tr><td class="bxc"><span class="bx {cls}">{mark}</span></td><td>{}{}</td><td>{}</td><td>{who}</td></tr>"#,
@@ -390,8 +394,8 @@ mod tests {
             eqs: vec!["fb = M / S".into()],
             parts: vec![Part { kind: "derivation".into(), text: "Sections stay plane:\n    σ = M y / I\n- one\n- two".into() }],
             checks: vec![
-                CheckView { point: "cite:1".into(), kind: "code".into(), label: "NDS 2024 3.3, Flexure".into(), claim: "fb = M/S".into(), last: Some(MarkView { by: "aj".into(), at: 1_765_800_000, state: "agrees".into(), stale: false, note: String::new() }), ..Default::default() },
-                CheckView { point: "cite:2".into(), kind: "book".into(), label: "Breyer, Ch. 6".into(), verify_loc: true, last: Some(MarkView { by: "aj".into(), at: 1, state: "agrees".into(), stale: true, note: String::new() }), ..Default::default() },
+                CheckView { point: "cite:1".into(), kind: "code".into(), label: "NDS 2024 3.3, Flexure".into(), claim: "fb = M/S".into(), marks: vec!(MarkView { person: None, by: "aj".into(), at: 1_765_800_000, state: "agrees".into(), stale: false, note: String::new() }), ..Default::default() },
+                CheckView { point: "cite:2".into(), kind: "book".into(), label: "Breyer, Ch. 6".into(), verify_loc: true, marks: vec!(MarkView { person: None, by: "aj".into(), at: 1, state: "agrees".into(), stale: true, note: String::new() }), ..Default::default() },
                 CheckView { point: "example".into(), kind: "example".into(), label: "Worked example".into(), ..Default::default() },
             ],
             ..Default::default()
@@ -405,12 +409,13 @@ mod tests {
             value: &Value::Null,
             views: &[],
             steps: &steps,
+            work: None,
             governing: &[Governing::ratio("Bending", 0.8)],
             passes: Some(true),
             warnings: &[],
         });
         assert!(html.contains("Audit textbook") && html.contains("1. Bending stress"));
-        assert!(html.contains("1 of 3 points verified") && html.contains("1 stale"));
+        assert!(html.contains("1 of 3 points checked by two engineers") && html.contains("1 to check again"));
         assert!(html.contains("aj 2025-12-15"), "mark date");
         assert!(html.contains("verify location"));
         assert!(html.contains("Worked example: this calculation"));
@@ -435,6 +440,7 @@ mod tests {
             value: &Value::Null,
             views: &[],
             steps: &steps,
+            work: None,
             governing: &[],
             passes: None,
             warnings: &[],

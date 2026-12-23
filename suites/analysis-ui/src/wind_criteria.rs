@@ -40,6 +40,8 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
     let wb = c.wind_building.clone();
     let on_commit = move |_| save.save_now();
 
+    let doc = super::report::SheetDoc::criteria(ses_criteria::WIND_BUILDING_ID, &save.criteria(), &ses_ui::use_principal().name);
+
     rsx! {
         style { {SHEET_CSS} }
         Page {
@@ -87,7 +89,10 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
                 }
             }
         }
-        super::result_views::ResultsPage { method: ses_criteria::WIND_BUILDING_ID.to_string(), title: "Sheet",
+        super::result_views::ResultsPage {
+            doc,
+            sheet: Some(save.project_id()).filter(|p| !p.is_empty()),
+            title: "Sheet",
             match sheet {
                 None => rsx! { EmptyState { message: "Enter the building to see wind pressures." } },
                 Some(s) => rsx! {
@@ -134,6 +139,8 @@ pub fn WindCcCriteriaWorkbench() -> Element {
     let wb = c.wind_building.clone();
     let on_commit = move |_| save.save_now();
     let area_refs = || vec![Citation::new("ASCE 7", "26.2", "Effective wind area")];
+
+    let doc = super::report::SheetDoc::criteria(ses_criteria::WIND_CC_ID, &save.criteria(), &ses_ui::use_principal().name);
 
     rsx! {
         style { {SHEET_CSS} }
@@ -198,7 +205,10 @@ pub fn WindCcCriteriaWorkbench() -> Element {
                 }
             }
         }
-        super::result_views::ResultsPage { method: ses_criteria::WIND_CC_ID.to_string(), title: "Sheet",
+        super::result_views::ResultsPage {
+            doc,
+            sheet: Some(save.project_id()).filter(|p| !p.is_empty()),
+            title: "Sheet",
             match sheet {
                 None => rsx! { EmptyState { message: "Enter the building to see C&C pressures." } },
                 Some(s) => rsx! {

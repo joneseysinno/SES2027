@@ -1,32 +1,29 @@
 //! Shared results-page chrome and result blocks, so every analysis sheet
-//! reads the same: header slots, view switcher, print and audit commands,
-//! the verdict, result tables and the worked steps.
+//! reads the same: header slots, the view picker, print, the verdict,
+//! result tables and the worked steps.
+//!
+//! Every view but the working one is a slice of the sheet's result graph
+//! (ADR 0132): one page, detailed, audit, and the views engineers make.
 
 use dioxus::prelude::*;
 use ses_calc::work::WorkStep;
 use ses_report::math::{MATH_CSS, equations_html, text_html};
 use ses_report::verify::recheck;
-use ses_ui::{Button, Commands, ConfirmButton, ProjectSelect, UnreadInputs};
+use ses_calc_ui::{SliceEditor, SliceFrame};
+use ses_ports::NodeRef;
+use ses_ports::client::ApiClient;
+use ses_report::Slice;
+use ses_report::slice::Kind;
+use ses_ui::{
+    Button, Commands, ConfirmButton, DocSpec, Pod, ProjectSelect, Stored, UnreadInputs, reload, use_action, use_api, use_doc,
+    use_doc_store, use_get, use_principal, use_project_scope, use_projects,
+};
+use suite_analysis::client;
+use suite_analysis::dto::{BookView, ResultViewDto};
 
 use super::page_save::PageSave;
 use super::ratios::RatioChip;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ResultView {
-    OnePage,
-    DetailSummary,
-    DetailResults,
-}
-
-impl ResultView {
-    pub fn label(self) -> &'static str {
-        match self {
-            ResultView::OnePage => "One-page summary",
-            ResultView::DetailSummary => "Detail summary",
-            ResultView::DetailResults => "Detail results",
-        }
-    }
-}
+use super::report::SheetDoc;
 
 /// Title field on the left of the analysis header.
 #[component]
@@ -103,18 +100,52 @@ pub fn AnalysisCommands(
     }
 }
 
-/// The results page of a sheet, with a switch in its header between the
-/// sheet's results and its audit textbook (ADR 0075). The textbook shows
-/// each topic with this sheet's own steps worked under it, so the code and
-/// the math behind a number are one click away while working. It is the
-/// same page, not a third page beside inputs and results (rule 12).
+/// Which view of the results is open.
+#[derive(Clone, Copy, PartialEq)]
+enum Open {
+    /// The sheet's own working results.
+    Working,
+    OnePage,
+    Detailed,
+    Audit,
+    /// A view an engineer made.
+    Made(NodeRef),
+}
+
+impl Open {
+    /// The slice of a view that ships with SES.
+    fn built_in(self) -> Option<Slice> {
+        match self {
+            // Printing the working results prints the calc package's page.
+            Open::Working | Open::OnePage => Some(Slice::one_page()),
+            Open::Detailed => Some(Slice::detailed()),
+            Open::Audit => Some(Slice::audit()),
+            Open::Made(_) => None,
+        }
+    }
+}
+
+/// How a made view loads and saves (rule 1).
+fn view_spec(id: NodeRef) -> DocSpec<Slice> {
+    fn stored(v: ResultViewDto) -> Stored<Slice> {
+        Stored { doc: v.slice, revision: v.version }
+    }
+    DocSpec::new(
+        move |api| async move { api.get::<ResultViewDto>(&client::result_view(id)).await.map(stored) },
+        move |api, draft: Slice, version| async move { client::save_result_view(&api, id, version, &draft).await.map(stored) },
+    )
+}
+
+/// The results page of a sheet: the picker of views, the view that is open,
+/// and one Print button that prints what is open.
 #[component]
 pub fn ResultsPage(
-    /// The method's id: the textbook's key.
-    method: String,
-    /// The sheet's worked steps, shown under the topic that explains each.
+    /// The sheet's result graph; every view is cut from it.
+    doc: SheetDoc,
+    /// The saved sheet the audit is about: the run, or the project for a
+    /// criteria sheet. `None` until it is saved.
     #[props(default)]
-    steps: Vec<WorkStep>,
+    sheet: Option<String>,
     #[props(default)] title: Option<String>,
     #[props(default)] subtitle: Option<String>,
     #[props(default)] center: Option<Element>,
@@ -123,34 +154,104 @@ pub fn ResultsPage(
     #[props(default)] notices: Option<Element>,
     children: Element,
 ) -> Element {
-    let mut book = use_signal(|| false);
+    let mut open = use_signal(|| Open::Working);
+    let api = use_api();
+    let me = use_principal();
+    let action = use_action();
+    let store = use_doc_store();
+    let views = {
+        let store = store.clone();
+        use_get::<Vec<ResultViewDto>>(move || {
+            let _ = store.changes();
+            client::result_views()
+        })
+    };
+    let made: Vec<(NodeRef, String)> = match &*views.read() {
+        Some(Ok(v)) => v.iter().map(|v| (v.id, v.slice.name.clone())).collect(),
+        _ => Vec::new(),
+    };
+    let projects = use_projects();
+    let scope = use_project_scope();
+    let mut doc = doc;
+    if let (Some(id), Some(Ok(list))) = (scope.map(|s| s()), &*projects.read())
+        && let Some(p) = list.iter().find(|p| p.id.to_string() == id)
+    {
+        doc.project = format!("{} {}", p.code, p.name).trim().to_string();
+    }
     let unread = ses_ui::use_unread_above();
     let stop = stopped(unread);
-    // Nothing to print from a stopped sheet either.
-    let commands = commands.filter(|_| stop.is_none());
-    let switch = rsx! {
-        div { class: "view-tabs",
-            button { class: if !book() { "on" } else { "" }, onclick: move |_| book.set(false), "Results" }
+
+    let slice_now = {
+        let store = store.clone();
+        move || match open() {
+            Open::Made(id) => store.open(&suite_analysis::keys::result_view(id), || view_spec(id)).get(),
+            o => o.built_in(),
+        }
+    };
+    let slice = slice_now();
+    let print = {
+        let (doc, api, slice) = (doc.clone(), api.clone(), slice.clone());
+        move |_| {
+            let Some(slice) = slice.clone() else { return };
+            let (doc, api) = (doc.clone(), api.clone());
+            action.run(async move {
+                let book = if needs_book(&slice) { fetch_book(&api, &doc.method).await } else { None };
+                super::print::print_html(&doc.page(&slice, book.as_ref()));
+                Ok(())
+            });
+        }
+    };
+    let make = {
+        let (api, slice) = (api.clone(), slice.clone());
+        move |_| {
+            let Some(mut copy) = slice.clone() else { return };
+            copy.name = "My view".into();
+            let api = api.clone();
+            action.run(async move {
+                let v = client::create_result_view(&api, &copy).await?;
+                reload(views);
+                open.set(Open::Made(v.id));
+                Ok(())
+            });
+        }
+    };
+    let print_label = match (open(), &slice) {
+        (Open::Working, _) => "Print one page".to_string(),
+        (_, Some(s)) => format!("Print {}", s.name.to_lowercase()),
+        _ => "Print".to_string(),
+    };
+    let can_edit = me.can_run_analysis();
+    let tab = move |to: Open, label: String, about: &'static str| {
+        rsx! {
             button {
-                class: if book() { "on" } else { "" },
-                title: "The code, theory and math behind this sheet, with this sheet's numbers",
-                onclick: move |_| book.set(true),
-                "Textbook"
+                class: if open() == to { "on" } else { "" },
+                title: about,
+                onclick: move |_| open.set(to),
+                "{label}"
             }
         }
     };
-    let center = match center {
-        Some(c) => rsx! { {switch} {c} },
-        None => switch,
-    };
+
     rsx! {
         ses_ui::Page {
             title: Some(title.unwrap_or_else(|| "Results".to_string())),
             subtitle,
             center,
             status,
-            commands,
-            notices,
+            // Nothing to print from a stopped sheet.
+            commands: stop.is_none().then(|| rsx! {
+                {commands}
+                Commands {
+                    Button { primary: true, small: true, busy: action.busy(), disabled: slice.is_none(), onclick: print, "{print_label}" }
+                }
+            }),
+            notices: rsx! {
+                {notices}
+                {action.error()}
+                if let Some(sheet) = sheet.clone() {
+                    super::audit::AuditAsk { key: "{sheet}", method: doc.method.clone(), sheet }
+                }
+            },
             if let Some(stop) = stop {
                 // An entry cannot be read or its expression worked: the
                 // sheet stops instead of showing results from an old value
@@ -164,12 +265,116 @@ pub fn ResultsPage(
                         "Show the input"
                     }
                 }
-            } else if book() {
-                super::textbook::SheetTextbook { method, steps }
             } else {
-                {children}
+                div { class: "view-tabs", style: "margin-bottom:12px",
+                    {tab(Open::Working, "Results".into(), "The working results, beside the inputs")}
+                    {tab(Open::OnePage, "One page".into(), "The page for the calc package")}
+                    {tab(Open::Detailed, "Detailed".into(), "All the work, for a reviewer who asks for it")}
+                    {tab(Open::Audit, "Audit".into(), "The theory, sources and examples behind this sheet, for two engineers to check")}
+                    for (id , name) in made {
+                        {tab(Open::Made(id), name, "A view an engineer made, shared with the office")}
+                    }
+                    if can_edit {
+                        button {
+                            title: "Start your own view from the one that is open",
+                            disabled: action.busy() || slice.is_none(),
+                            onclick: make,
+                            "+ New view"
+                        }
+                    }
+                }
+                match open() {
+                    Open::Working => children,
+                    Open::Audit => rsx! { super::textbook::SheetTextbook { doc: doc.clone() } },
+                    Open::Made(id) => rsx! {
+                        MadeView { key: "{id}", id, doc: doc.clone(), can_edit, on_gone: move |_| { open.set(Open::OnePage); reload(views); } }
+                    },
+                    o => rsx! {
+                        if let Some(slice) = o.built_in() {
+                            SliceView { doc: doc.clone(), slice }
+                        }
+                    },
+                }
             }
         }
+    }
+}
+
+/// Theory and sources come from the method's textbook.
+fn needs_book(s: &Slice) -> bool {
+    s.shows(Kind::Theory) || s.shows(Kind::Sources)
+}
+
+/// The method's book from the graph, with everyone's marks. Offline, the
+/// built-in text without marks. `None`: no book.
+pub(crate) async fn fetch_book(api: &ApiClient, method: &str) -> Option<BookView> {
+    match api.get(&client::book(method)).await {
+        Ok(b) => Some(b),
+        Err(_) => ses_book::preview(method),
+    }
+}
+
+/// A slice of the sheet, as it prints.
+#[component]
+pub(crate) fn SliceView(doc: SheetDoc, slice: Slice) -> Element {
+    let api = use_api();
+    let method = doc.method.clone();
+    let wants = needs_book(&slice);
+    let book = use_resource(use_reactive!(|(method, wants)| {
+        let api = api.clone();
+        async move { if wants { fetch_book(&api, &method).await } else { None } }
+    }));
+    let html = match &*book.read() {
+        None if wants => return rsx! { p { class: "muted", "Loading the sources…" } },
+        b => doc.page(&slice, b.as_ref().and_then(|b| b.as_ref())),
+    };
+    rsx! { SliceFrame { html, title: slice.name.clone() } }
+}
+
+/// A view an engineer made: what it shows, and the page.
+#[component]
+fn MadeView(id: NodeRef, doc: SheetDoc, can_edit: bool, on_gone: EventHandler<()>) -> Element {
+    let api = use_api();
+    let action = use_action();
+    let Some(view) = use_doc(Some(suite_analysis::keys::result_view(id)), || view_spec(id)) else {
+        return rsx! {};
+    };
+    let Some(slice) = view.get() else {
+        return rsx! { p { class: "muted", "Loading the view…" } };
+    };
+    let remove = move |_| {
+        let api = api.clone();
+        action.run(async move {
+            api.delete(&client::result_view(id)).await?;
+            on_gone.call(());
+            Ok(())
+        });
+    };
+    rsx! {
+        if can_edit {
+            Pod { collapsible: true, stack: true, title: "What this view shows",
+                note: "The office shares this view, and it works on every sheet. Changes save on their own.".to_string(),
+                commands: rsx! {
+                    ConfirmButton {
+                        label: "Delete view".to_string(),
+                        confirm_label: "Delete view".to_string(),
+                        prompt: Some("Delete this view for everyone?".to_string()),
+                        danger: true,
+                        small: true,
+                        busy: action.busy(),
+                        on_confirm: remove,
+                    }
+                    {view.status_bar()}
+                },
+                {action.error()}
+                SliceEditor {
+                    slice: slice.clone(),
+                    parts: doc.parts(),
+                    on_change: move |next: Slice| view.edit(|s| *s = next),
+                }
+            }
+        }
+        SliceView { doc, slice }
     }
 }
 
@@ -205,83 +410,6 @@ fn jump_to(id: &str) {
     spawn(async move {
         let _ = document::eval(&js).await;
     });
-}
-
-/// Three view buttons for the results header center.
-#[component]
-pub fn ResultViewTabs(view: Signal<ResultView>) -> Element {
-    let mut view = view;
-    rsx! {
-        div { class: "view-tabs",
-            for v in [ResultView::OnePage, ResultView::DetailSummary, ResultView::DetailResults] {
-                button {
-                    key: "{v.label()}",
-                    class: if view() == v { "on" } else { "" },
-                    onclick: move |_| view.set(v),
-                    "{v.label()}"
-                }
-            }
-        }
-    }
-}
-
-/// Print commands for the results header, one per result level (ADR 0078):
-/// "Summary" (one page), "Report" (the intermediate summary, the sheet's
-/// own tables) and "Detailed" (every step with its pictures). "Audit
-/// textbook" fetches the
-/// method's book (with everyone's verification marks) and prints it around
-/// this sheet's own steps (ADR 0069).
-#[component]
-pub fn PrintCommand(
-    on_print: EventHandler<()>,
-    /// The sheet's document. Omit on a sheet with nothing to audit.
-    #[props(default)]
-    audit: Option<super::report::SheetDoc>,
-) -> Element {
-    let api = ses_ui::use_api();
-    let mut busy = use_signal(|| false);
-    rsx! {
-        Commands {
-            if let Some(doc) = audit.clone() {
-                Button {
-                    small: true,
-                    onclick: move |_| super::print::print_html(&doc.summary()),
-                    "Summary"
-                }
-            }
-            Button { primary: true, small: true, onclick: move |_| on_print.call(()), "Report" }
-            if let Some(doc) = audit.clone() {
-                Button {
-                    small: true,
-                    onclick: move |_| super::print::print_html(&doc.detailed()),
-                    "Detailed"
-                }
-            }
-            if let Some(doc) = audit {
-                Button {
-                    small: true,
-                    busy: busy(),
-                    onclick: move |_| {
-                        let doc = doc.clone();
-                        let api = api.clone();
-                        busy.set(true);
-                        spawn(async move {
-                            // From the graph, with everyone's marks. Offline: the
-                            // built-in text without marks. No book: steps only.
-                            let book: Option<suite_analysis::dto::BookView> =
-                                match api.get(&suite_analysis::client::book(&doc.method)).await {
-                                    Ok(b) => Some(b),
-                                    Err(_) => ses_book::preview(&doc.method),
-                                };
-                            super::print::print_html(&doc.textbook(book.as_ref()));
-                            busy.set(false);
-                        });
-                    },
-                    "Audit textbook"
-                }
-            }
-        }
-    }
 }
 
 /// PASSES / FAILS and what it is about.

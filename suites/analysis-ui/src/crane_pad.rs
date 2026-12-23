@@ -13,11 +13,10 @@ use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
 use super::page_save::use_page_save;
-use super::print::print_html;
 use super::ratios::crane_pad_ratios;
 use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, StepList, Verdict,
+    ResultsPage, AnalysisCommands, AnalysisTitle, RatioChips, StepList, Verdict,
 };
 
 /// The crane pad inputs as typed: each blank until entered. Same field
@@ -125,9 +124,16 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
     let engineer = use_principal().name;
     let doc = SheetDoc::new(&CranePad, &(save.title)(), draft_value.clone())
         .governing(live_result.as_ref().map(calc_crane_pad::governing).unwrap_or_default(), live_result.as_ref().map(|r| r.passes))
-        .steps(work.clone())
+        .work_from(&CranePad, live_result.as_ref())
+        .own(|rep| {
+            if let Some(result) = live_result.as_ref() {
+                {
+                                    rep.h2("Summary");
+                                    rep.kv(&summary_rows(result));
+                                };
+            }
+        })
         .warnings(live_result.as_ref().map(|r| r.assumptions.clone()).unwrap_or_default())
-        .linked(save.locked())
         .engineer(&engineer);
 
     let on_commit = {
@@ -178,26 +184,9 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
             }
         }
         ResultsPage {
-            method: doc.method.clone(),
-            steps: doc.steps.clone(),
+            doc: doc.clone(),
+            sheet: (save.run_id)(),
             title: "Results",
-            commands: rsx! {
-                PrintCommand {
-                    on_print: {
-                        let live = live_result.clone();
-                        let doc = doc.clone();
-                        move |_| {
-                            if let Some(result) = live.clone() {
-                                print_html(&doc.report(|rep| {
-                                    rep.h2("Summary");
-                                    rep.kv(&summary_rows(&result));
-                                }));
-                            }
-                        }
-                    },
-                    audit: Some(doc.clone()),
-                }
-            },
             match &live_result {
                 None => rsx! {
                     Pod { collapsible: true, stack: true, title: "Result",

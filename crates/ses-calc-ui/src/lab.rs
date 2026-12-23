@@ -22,7 +22,11 @@ use ses_ui::{
     NumberEntry, Page, Pod, Row, TableCell, TableColumn, TableEdit, TableRow, TextEntry, Tone, format_number, unread_lines, use_unread_inputs,
 };
 
-use crate::{CalcForm, SketchView, use_expr_store};
+use ses_calc::work::{Work, WorkStep};
+use ses_report::slice::Kind as SliceKind;
+use ses_report::{Meta, Report, ResultGraph, Sheet, Slice};
+
+use crate::{CalcForm, Parts, SketchView, SliceEditor, SliceFrame, use_expr_store};
 
 /// The sample sheet: a simple beam with named numbers.
 pub fn sample_schema() -> Schema {
@@ -355,6 +359,11 @@ pub fn ComponentLab() -> Element {
                     }
                 }
                 if stop.is_empty() {
+                    Pod { title: "Result views", note: "SliceEditor and SliceFrame: tick what a view of this sheet shows, and see the page it prints.",
+                        SliceSample { input: now.clone() }
+                    }
+                }
+                if stop.is_empty() {
                     Pod { title: "Picture", note: "Point along the beam to read V and M. Open gives it the whole window. Change the span a little: the scale holds; a lot: it fits again.",
                         SketchView { sketch: sample_body(&now) }
                     }
@@ -363,6 +372,52 @@ pub fn ComponentLab() -> Element {
                     KeyValue { rows: stored }
                 }
             }
+    }
+}
+
+/// A made view of the sample sheet, kept in the lab only.
+#[component]
+fn SliceSample(input: Value) -> Element {
+    let mut slice = use_signal(Slice::one_page);
+    let (l, w) = (num(&input, "/span_ft"), num(&input, "/w_plf"));
+    let step = WorkStep {
+        title: "Maximum moment".into(),
+        group: "Bending".into(),
+        formula: "M = w L^2 / 8".into(),
+        subst: format!("{} × {}^2 / 8", format_number(w), format_number(l)),
+        result: format!("{} lb-ft", format_number((w * l * l / 8.0).round())),
+        refs: vec!["AWC Beam Formulas, simple span, uniform load".into()],
+        ..Default::default()
+    };
+    let work = Work { key: vec![("Maximum moment".into(), step.result.clone())], steps: vec![step], ..Default::default() };
+    let own = Report::parts(|r| {
+        r.h2("Loads");
+        r.kv(&[("Line load".into(), format!("{} plf", format_number(w)))]);
+    });
+    let meta = Meta { title: "Sample sheet".into(), ..Default::default() };
+    let schema = sample_schema();
+    let views = [sample_view(&input)];
+    let exprs = Default::default();
+    let sheet = Sheet {
+        meta: &meta,
+        governing: &[],
+        passes: None,
+        own: &own,
+        schedules: &[],
+        options: None,
+        schema: Some(&schema),
+        input: &input,
+        exprs: &exprs,
+        views: &views,
+        work: &work,
+        warnings: &[],
+        book: None,
+    };
+    let graph = ResultGraph::of(&sheet);
+    let parts: Parts = SliceKind::ALL.into_iter().map(|k| (k, graph.parts(k))).filter(|p| !p.1.is_empty()).collect();
+    rsx! {
+        SliceEditor { slice: slice(), parts, on_change: move |s| slice.set(s) }
+        SliceFrame { html: ses_report::slice::page(&sheet, &slice()), title: "Sample view" }
     }
 }
 
