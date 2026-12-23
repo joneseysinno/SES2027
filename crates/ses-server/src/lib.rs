@@ -130,7 +130,8 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
     );
 
     let analysis = Arc::new(
-        suite_analysis::server::AnalysisService::new(graph.clone(), project.clone(), calcs.clone()),
+        suite_analysis::server::AnalysisService::new(graph.clone(), project.clone(), calcs.clone())
+            .with_systems(Arc::new(suite_draft::server::DrawnSystems::new(graph.clone()))),
     );
 
     let invoice = Arc::new(

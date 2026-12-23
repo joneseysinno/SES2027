@@ -29,6 +29,16 @@ pub const MODEL: &str = "model";
 /// The kind of a level: a datum whose top face is at its elevation.
 pub const LEVEL: &str = "level";
 
+/// Whether a drawn thing can be in a bearing or lateral system (ADR 0144):
+/// an assembly or a member can. The connections between them, openings and
+/// what fills or covers them cannot.
+pub fn may_join_system(kind: &str) -> bool {
+    !matches!(
+        kind.split('/').next().unwrap_or(kind),
+        "" | MODEL | LEVEL | "connection" | "void" | "filler" | "covering" | "takeoff"
+    )
+}
+
 /// A level is a plate this thin; its top face is the datum. One quantum
 /// would do, but a sixteenth reads in a list of sizes.
 pub fn level_thickness() -> Length {

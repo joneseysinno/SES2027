@@ -9,6 +9,7 @@ use ses_concrete::wall::{
 };
 
 use super::forces::Facts;
+use super::own::short;
 use super::{
     CoverCondition, Curtains, ExtentMode, SpecialWallInput, Step, WebMode, aci, chk, step,
 };
@@ -86,7 +87,7 @@ pub fn effective(input: &SpecialWallInput, facts: &Facts) -> Effective {
     } else {
         1
     };
-    let minimum = minimum_web(tw, curtains, input.fy_psi, facts.low_shear, squat);
+    let minimum = minimum_web(tw, curtains, input.fy_psi, facts.low_shear, squat, &input.factors());
     if input.web_mode == WebMode::Minimum {
         eff.curtains = if curtains >= 2 {
             Curtains::Two
@@ -182,7 +183,7 @@ pub fn view(
     } else {
         f64::MAX
     };
-    let curtain_ratio = if tw > 10.0 + 1e-9 && curtains < 2 {
+    let curtain_ratio = if tw > input.factors().t_two + 1e-9 && curtains < 2 {
         2.0
     } else {
         0.0
@@ -363,6 +364,8 @@ impl DesignView {
 }
 
 fn web_step(input: &SpecialWallInput, d: &DesignView, facts: &Facts, answer: &WallAnswer) -> Step {
+    let f = input.factors();
+    let typed = f.rho_l.is_some() || f.rho_t.is_some();
     let tw = input.tw_in;
     let acv = answer.acv;
     let sq = input.lambda * input.fc_psi.max(0.0).sqrt();
@@ -378,12 +381,16 @@ fn web_step(input: &SpecialWallInput, d: &DesignView, facts: &Facts, answer: &Wa
         }
     } else {
         format!(
-            "one curtain: tw = {} in. is at most {} in. and neither 18.10.2.2 (hw/ℓw ≥ 2, or Vu or a wall segment's V over 2 Acv λ√f′c) nor 11.7.2.3 (tw over 10 in.) asks for two",
+            "one curtain: tw = {} in. is at most {} in. and neither 18.10.2.2 (hw/ℓw ≥ 2, or Vu or a wall segment's V over {} Acv λ√f′c) nor 11.7.2.3 (tw over {} in.) asks for two",
             trim(tw),
-            trim(ses_concrete::wall::SINGLE_CURTAIN_MAX_IN)
+            trim(ses_concrete::wall::SINGLE_CURTAIN_MAX_IN),
+            short(f.v_two),
+            short(f.t_two)
         )
     };
-    let basis = if facts.low_shear {
+    let basis = if typed {
+        format!("minimum ratios with the engineer's values: ρℓ ≥ {:.4}, ρt ≥ {:.4}", d.rho_l_min, d.rho_t_min)
+    } else if facts.low_shear {
         format!(
             "Vu = {:.1} kip ≤ Acv λ√f′c = {:.1} kip at the wall and every pier, so Table 11.6.1 replaces 0.0025: ρℓ ≥ {:.4}, ρt ≥ {:.4} (18.10.2.1)",
             facts.vu_wall_lb / 1000.0,
@@ -414,12 +421,16 @@ fn web_step(input: &SpecialWallInput, d: &DesignView, facts: &Facts, answer: &Wa
     let (title, formula) = if d.web_minimum {
         (
             "Web reinforcement: code minimum",
-            "ρ = (curtains × Ab)/(tw × s) ≥ 0.0025, or Table 11.6.1 when Vu ≤ Acv λ√f′c; s ≤ min(3h, 18 in.)",
+            if typed {
+                format!("ρ = (curtains × Ab)/(tw × s) ≥ ρ,min; s ≤ min(3h, {} in.)", short(f.s_max))
+            } else {
+                format!("ρ = (curtains × Ab)/(tw × s) ≥ 0.0025, or Table 11.6.1 when Vu ≤ Acv λ√f′c; s ≤ min(3h, {} in.)", short(f.s_max))
+            },
         )
     } else {
         (
             "Web reinforcement entered",
-            "ρ = (curtains × Ab)/(tw × s); checked against 18.10.2 in each load case",
+            "ρ = (curtains × Ab)/(tw × s); checked against 18.10.2 in each load case".into(),
         )
     };
     step(
@@ -433,12 +444,12 @@ fn web_step(input: &SpecialWallInput, d: &DesignView, facts: &Facts, answer: &Wa
             aci("11.7.2.3", "Two layers for walls thicker than 10 in."),
             aci("18.10.4.3", "ρℓ at least ρt when hw/ℓw ≤ 2"),
         ],
-        formula,
+        &formula,
         &format!("{curtain_why}. {basis}.{squat}"),
         &d.web_text,
         Some(chk(
             d.curtain_ratio <= 1.0,
-            "Two layers over 10 in. (11.7.2.3)",
+            &format!("Two layers over {} in. (11.7.2.3)", short(f.t_two)),
             d.curtain_ratio,
         )),
         &format!(
@@ -460,7 +471,8 @@ fn extent_step(input: &SpecialWallInput, d: &DesignView, facts: &Facts, answer: 
         .iter()
         .map(|c| c.boundary.c_max)
         .fold(0.0_f64, f64::max);
-    let lbe = (worst_c - 0.1 * lw).max(worst_c / 2.0);
+    let lbe = input.own.be_in.unwrap_or((worst_c - 0.1 * lw).max(worst_c / 2.0));
+    let long = if input.own.be_in.is_some() { "the length set by the engineer" } else { "max(c − 0.1ℓw, c/2)" };
     let needs: Vec<&str> = answer
         .combos
         .iter()
@@ -488,9 +500,9 @@ fn extent_step(input: &SpecialWallInput, d: &DesignView, facts: &Facts, answer: 
             aci("18.10.6.3", "Stress check, applied to a pier edge"),
             aci("18.10.8", "Wall piers"),
         ],
-        "default zone = cover + s/2; where 18.10.6 asks for an element or ties, ℓbe ≥ max(c − 0.1ℓw, c/2)",
+        &format!("default zone = cover + s/2; where 18.10.6 asks for an element or ties, ℓbe ≥ {long}"),
         &format!(
-            "cover = {} in., s (vertical) = {} in., so cover + s/2 = {} in. Deepest neutral axis c = {:.2} in., so max(c − 0.1ℓw, c/2) = {:.2} in. Result of the edge decision, by case: {}",
+            "cover = {} in., s (vertical) = {} in., so cover + s/2 = {} in. Deepest neutral axis c = {:.2} in., so {long} = {:.2} in. Result of the edge decision, by case: {}",
             trim(d.cover_in),
             trim(d.vertical_spacing_in),
             trim(d.default_extent_in),
@@ -505,12 +517,13 @@ fn extent_step(input: &SpecialWallInput, d: &DesignView, facts: &Facts, answer: 
         &format!("end zones: {}", d.extent_text),
         None,
         &format!(
-            "Why: the end zone is the width over which the end bars sit. With bars at the cover line and the next vertical bar s away, the end bar owns half the spacing, so the zone is cover + s/2 unless the code asks for more. The code asks for more only where an end needs a special element or ties (18.10.6.4(a), 18.10.6.5(a)): the length is then max(c − 0.1ℓw, c/2), measured from the compression face. A lightly stressed ICF wall has a shallow neutral axis, so that length is small and the default governs; a wall that triggers 18.10.6.2 or 18.10.6.3 grows to the code length automatically{}. Walls with many openings are piers between openings: each pier edge is held to 0.2 f′c at 18.10.6.3 on the pier steps, and a wall pier (18.10.8) is column-like and not detailed here. A typed zone is used as entered and checked against the same length.",
+            "Why: the end zone is the width over which the end bars sit. With bars at the cover line and the next vertical bar s away, the end bar owns half the spacing, so the zone is cover + s/2 unless the code asks for more. The code asks for more only where an end needs a special element or ties (18.10.6.4(a), 18.10.6.5(a)): the length is then max(c − 0.1ℓw, c/2), measured from the compression face. A lightly stressed ICF wall has a shallow neutral axis, so that length is small and the default governs; a wall that triggers 18.10.6.2 or 18.10.6.3 grows to the code length automatically{}. Walls with many openings are piers between openings: each pier edge is held to {} f′c at 18.10.6.3 on the pier steps, and a wall pier (18.10.8) is column-like and not detailed here. A typed zone is used as entered and checked against the same length.",
             if any_special {
                 " (a special element applies here, so ℓbe, width and confinement are checked in the edge step)"
             } else {
                 ""
-            }
+            },
+            short(input.factors().sigma)
         ),
     )
 }

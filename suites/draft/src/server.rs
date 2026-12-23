@@ -11,6 +11,7 @@ mod routes;
 mod scan;
 mod service;
 mod store;
+mod systems;
 mod undo;
 mod uplift;
 
@@ -19,6 +20,7 @@ mod legacy;
 
 pub use routes::router;
 pub use service::DraftService;
+pub use systems::DrawnSystems;
 
 /// Drafting's documents (ADR 0120): an assembly, a project's building tree, a
 /// design, a drawing made by pulling, a scanned set, and the office drafting library.

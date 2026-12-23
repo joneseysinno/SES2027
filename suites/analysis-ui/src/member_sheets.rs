@@ -9,6 +9,7 @@ use dioxus::prelude::*;
 use ses_calc_store::client as calc;
 use ses_calc_store::dto::*;
 use ses_ports::NodeRef;
+use suite_analysis::dto::{SystemCheckDto, SystemDto};
 use ses_ui::{
     Badge, Banner, Button, Commands, Doc, DocForm, DocSpec, EmptyState, EngineerInput, Inputs,
     Page, Pod, Stored, Tone, Wide, show, use_action, use_api, use_doc, use_doc_form, use_get,
@@ -143,6 +144,7 @@ fn MemberSheets(project: String) -> Element {
                     _ => rsx! { EmptyState { message: "Loading the rule…" } },
                 }
             }
+            Systems { project: project.clone() }
             {show(plan, move |plan| {
                 let members: usize = plan.sheets.iter().map(|s| s.members.len()).sum();
                 let new = plan.sheets.iter().filter(|s| s.change == SheetChange::New).count();
@@ -226,6 +228,73 @@ fn MemberSheets(project: String) -> Element {
             })}
         }
     }
+}
+
+/// What the drawn model puts in the bearing and lateral systems (ADR 0144),
+/// each with the checks of it that are about that system.
+#[component]
+fn Systems(project: String) -> Element {
+    let scope = use_project_scope();
+    let store = try_use_context::<ses_ui::DocStore>();
+    let systems = use_get::<Vec<SystemDto>>(move || {
+        if let Some(s) = &store {
+            let _ = s.changes();
+        }
+        suite_analysis::client::project_systems(&project)
+    });
+    show(systems, move |systems| rsx! {
+        for s in systems.iter() {
+            Pod { key: "{s.function.id()}", title: "{s.function.word()} system", collapsible: true, stack: true,
+                note: system_note(s),
+                if s.things.is_empty() {
+                    EmptyState { message: "Nothing is in it yet. Pick a wall in the 3D model in Drafting and press {s.function.word()} under Systems." }
+                } else {
+                    Wide {
+                        table { class: "compact",
+                            thead { tr { th { "Name" } th { "Checks" } } }
+                            tbody {
+                                for t in s.things.iter() {
+                                    tr { key: "{t.thing}",
+                                        td { "{t.name}" }
+                                        td {
+                                            if t.checks.is_empty() { span { class: "muted", "not checked yet" } }
+                                            for c in t.checks.iter() {
+                                                div { key: "{c.id}",
+                                                    Link { to: run_path(scope, &c.id.to_string()), if c.title.is_empty() { "{c.method_name}" } else { "{c.title}" } }
+                                                    " "
+                                                    {check_badge(c)}
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    })
+}
+
+fn system_note(s: &SystemDto) -> String {
+    let n = s.things.len();
+    if n == 0 {
+        return s.function.about().to_string();
+    }
+    let open = s.things.iter().filter(|t| t.checks.is_empty()).count();
+    let checked = if open == 0 { "all with a check".to_string() } else { format!("{open} not checked yet") };
+    format!("{}. {n} in it, {checked}.", s.function.about())
+}
+
+fn check_badge(c: &SystemCheckDto) -> Element {
+    let (text, tone) = match (c.stale, c.passes) {
+        (true, _) => ("out of date", Tone::Warn),
+        (false, Some(true)) => ("passes", Tone::Ok),
+        (false, Some(false)) => ("fails", Tone::Bad),
+        (false, None) => ("no result", Tone::Neutral),
+    };
+    rsx! { Badge { text: text.to_string(), tone } }
 }
 
 #[component]

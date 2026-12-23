@@ -38,6 +38,15 @@ pub fn review(task: impl Display) -> String {
     format!("{BASE}/reviews/{task}")
 }
 
+/// Where the caller left off on a card.
+pub fn left_off(task: impl Display) -> String {
+    format!("{BASE}/tasks/{task}/left-off")
+}
+
+pub async fn set_left_off(api: &ApiClient, task: NodeRef, note: String) -> Result<LeftOff, ApiError> {
+    api.put(&left_off(task), &LeftOff { note, at: None }).await
+}
+
 /// Leave an approval undecided: what was seen, and a note to oneself.
 pub async fn leave_review(api: &ApiClient, task: NodeRef, body: &LeaveReview) -> Result<(), ApiError> {
     api.post_unit(&review(task), body).await

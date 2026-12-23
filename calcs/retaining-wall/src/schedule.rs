@@ -6,6 +6,7 @@
 use std::fmt::Write;
 
 use crate::calc::commas;
+use crate::own::Vals;
 use crate::cantilever::{hook, hook_for, lap};
 use crate::inputs::{BaseFixity, Inputs, LayerOverride, WallType};
 use crate::math::text_html;
@@ -87,17 +88,12 @@ fn spaced(l: Layer, length_in: f64) -> f64 {
 /// Tension development length ℓ_d, ACI 318-19 Eq. (25.4.2.4a), with ψ_t = ψ_e
 /// = ψ_g = 1, K_tr = 0, in.
 fn dev_length(inp: &Inputs, l: Layer, cover: f64) -> f64 {
-    let w = &inp.wall;
-    let db = l.bar.dia();
-    let psi_s = if l.bar.number() <= 6 { 0.8 } else { 1.0 };
-    let cb = (cover + db / 2.0).min(l.spacing / 2.0);
-    let conf = (cb / db).min(2.5);
-    (3.0 / 40.0 * w.fy / w.fc.sqrt() * psi_s / conf * db).max(12.0)
+    crate::own::straight(inp, l, cover + l.bar.dia() / 2.0).0
 }
 
 /// Class B tension lap splice, 1.3 ℓ_d (ACI 318-19 25.5.2.1), in.
 pub fn lap_length(inp: &Inputs, l: Layer, cover: f64) -> f64 {
-    1.3 * dev_length(inp, l, cover)
+    Vals::of(inp).lap * dev_length(inp, l, cover)
 }
 
 fn fixed(o: &LayerOverride) -> bool {
@@ -185,7 +181,7 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
         let db = l.bar.dia();
         let embed = (ft.thickness - ft.cover - ft.bars.bar.dia()).max(0.0);
         let tail = 12.0 * db;
-        let lap_b = 1.3 * dev_length(inp, l, w.cover_inside);
+        let lap_b = Vals::of(inp).lap * dev_length(inp, l, w.cover_inside);
         let dowel = embed + lap_b + tail;
         rows.push(ScheduleRow {
             mark: "D1",
@@ -342,7 +338,7 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
         length: None,
         shape: "Continuous along the wall, Class B laps".into(),
         cover: ft.cover,
-        note: "Temperature and shrinkage, 0.0018 A_g.".into(),
+        note: format!("Temperature and shrinkage, {} A_g.", crate::own::num(Vals::of(inp).rho_long)),
         overridden: ov.long_bar.is_some() || ov.long_count.is_some(),
         weight: ft.long_count as f64 * bar_weight(ft.long_bar),
     });

@@ -1,6 +1,6 @@
 {
   "method": "retaining_wall",
-  "version": "10.0.0",
+  "version": "10.1.0",
   "input": {
     "asce7": "",
     "cant": {

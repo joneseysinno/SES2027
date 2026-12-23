@@ -1,6 +1,6 @@
 {
   "method": "concrete.special_shearwall",
-  "version": "9.0.0",
+  "version": "9.1.0",
   "input": {
     "asce7": "",
     "confinement_ft": 20.0,

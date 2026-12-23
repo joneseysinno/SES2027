@@ -6,7 +6,7 @@
 //! the WebGL view, which decodes them into typed arrays.
 
 use serde::{Deserialize, Serialize};
-use ses_ports::NodeRef;
+use ses_ports::{NodeRef, SystemFunction};
 
 use crate::geom::V3;
 use crate::model::Assembly;
@@ -853,6 +853,20 @@ pub struct DrawnThingDto {
     /// both what it says about others and what others say about it.
     #[serde(default)]
     pub links: Vec<LinkDto>,
+    /// The systems it is in (ADR 0144), and whether it can be in one.
+    #[serde(default)]
+    pub systems: Vec<SystemFunction>,
+    #[serde(default)]
+    pub can_join: bool,
+}
+
+/// Put drawn things in a system, or take them out (ADR 0144).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SetSystemRequest {
+    pub revision: u64,
+    pub things: Vec<String>,
+    pub function: SystemFunction,
+    pub on: bool,
 }
 
 /// One link of a drawn thing (ADR 0110), read from its side: `Bears on

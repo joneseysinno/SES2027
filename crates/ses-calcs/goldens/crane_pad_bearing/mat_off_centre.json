@@ -1,0 +1,110 @@
+{
+  "method": "crane_pad_bearing",
+  "version": "1.2.0",
+  "input": {
+    "allowable_pressure_psf": 3000.0,
+    "outrigger_reaction_kips": 80.0,
+    "own": {
+      "contact": 0.8,
+      "e_l_ft": 1.0,
+      "e_w_ft": 0.25,
+      "impact": 1.1,
+      "why": "lift plan rev 2"
+    },
+    "pad_length_ft": 12.0,
+    "pad_self_weight_kips": 3.6,
+    "pad_width_ft": 6.0
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "applied_pressure_psf": 2782.986111111111,
+      "area_sf": 72.0,
+      "assumptions": [
+        "The load is off the centre of a rigid pad, so the pressure is largest at the near edge and that edge is checked.",
+        "The reaction is multiplied by an impact factor of 1.1. The pad's own weight is not.",
+        "The allowable pressure is taken as given and compared directly; it is not adjusted for pad size, depth, or soil conditions.",
+        "Pad bending, punching, and settlement are not checked.",
+        "Set by the engineer in place of the calculator's value: I (Impact factor on the reaction) = 1.1; η (Part of the pad that bears) = 0.8; eL (Load off centre, along L) = 1 ft; eW (Load off centre, along W) = 0.25 ft. Reason: lift plan rev 2"
+      ],
+      "demand_capacity_ratio": 0.927662037037037,
+      "min_square_pad_side_ft": 8.480580818415799,
+      "passes": true,
+      "steps": [
+        {
+          "check": null,
+          "formula": "A = L × W",
+          "n": "1",
+          "note": "",
+          "refs": [],
+          "result": "A = 72.00 ft²",
+          "subst": "A = 12.00 × 6.00",
+          "title": "Contact area"
+        },
+        {
+          "check": null,
+          "formula": "each replaces the value the calculator would use",
+          "n": "1.1",
+          "note": "",
+          "refs": [],
+          "result": "Impact factor on the reaction: I = 1.1;  Part of the pad that bears: η = 0.8;  Load off centre, along L: eL = 1 ft;  Load off centre, along W: eW = 0.25 ft;  reason: lift plan rev 2",
+          "subst": "Impact factor on the reaction: 1 (the reaction is used as entered);  Part of the pad that bears: 1 (a rigid pad bears over its whole area);  Load off centre, along L: 0 ft (the outrigger is at the centre of the pad);  Load off centre, along W: 0 ft (the outrigger is at the centre of the pad)",
+          "title": "Values set by the engineer"
+        },
+        {
+          "check": null,
+          "formula": "P = I R + W_pad",
+          "n": "2",
+          "note": "",
+          "refs": [],
+          "result": "P = 91.60 kip",
+          "subst": "P = 1.1 × 80.00 + 3.60",
+          "title": "Load on the ground"
+        },
+        {
+          "check": null,
+          "formula": "k = 1 + 6 e_L / L + 6 e_W / W",
+          "n": "2.1",
+          "note": "The whole pad stays in contact. k is the pressure at the near edge over the average. The pad's own weight is at the middle, so counting all of P off centre is on the safe side.",
+          "refs": [],
+          "result": "k = 1.750",
+          "subst": "k = 1 + 6 × 1.00 / 12.00 + 6 × 0.25 / 6.00",
+          "title": "Load off the centre of the pad"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.927662037037037,
+            "text": "q = 2783 psf ≤ q_a = 3000 psf"
+          },
+          "formula": "q = k P / (η A) ≤ q_a",
+          "n": "3",
+          "note": "",
+          "refs": [],
+          "result": "q = 2783 psf ;  ratio = 0.928",
+          "subst": "q = 1.750 × 91.60 × 1,000 / 72.00 / 0.8 ;  ratio = 2783 / 3000",
+          "title": "Bearing pressure against the allowable"
+        },
+        {
+          "check": null,
+          "formula": "k P / (η B²) = q_a",
+          "n": "4",
+          "note": "With the pad's own weight and the distance off centre held at the entered values. Found by trial, because k depends on B.",
+          "refs": [],
+          "result": "B = 8.48 ft",
+          "subst": "1.884 × 91.60 × 1,000 / 8.48² / 0.8 = 3000 psf",
+          "title": "Smallest square pad"
+        }
+      ],
+      "total_load_kips": 91.6
+    },
+    "governing": [
+      {
+        "label": "Bearing",
+        "ratio": 0.927662037037037,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

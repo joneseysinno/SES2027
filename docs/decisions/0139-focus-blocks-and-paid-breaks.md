@@ -6,7 +6,7 @@ Context: a timer counted up and paused to zero cost. It gave no reason to start,
 
 ## Decision
 
-* **One click starts the right thing.** With no timer on, the sidebar offers the person's next step on every screen. `suite_plan::next` picks the card: past due, then begun, then soonest due, never one that waits on another or on an approval. Starting from the sidebar, the board or My work times the first step not ticked, at that step's rate. The timer sits above the menu, which scrolls by itself, so it is always in view.
+* **One click starts the right thing.** With no timer on, the sidebar offers the person's next step on every screen. `suite_plan::next` picks the card: past due, then begun, then soonest due, never one that waits on another or on an approval. Starting from the sidebar, the board or My work times the first step not ticked, at that step's rate. The timer sits at the bottom of the sidebar, above the person's name (aj, 2026-12-23: "i like the timer better in the lower left"). The menu above it scrolls by itself, so the timer is always in view.
 * **The stretch comes from the task** (`ses_ports::focus::suggest_block`): 10 minutes on something with no time on it yet, what is left when the estimate is nearly used, 50 when hours are left, else 25. A step's estimate is an even share of its card's. The length can be changed, or dropped.
 * **The clock never stops itself.** When the stretch is up there is a sound and "Still going?". Unanswered, it keeps counting. A finished stretch starts over after a break; an interrupted one goes on where it was. Breaks do not use a stretch up.
 * **Pause is a break.** The rule, in one place (`ses_ports::focus::paid_breaks`), applied by the project suite when it saves:
