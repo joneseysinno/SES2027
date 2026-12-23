@@ -1475,7 +1475,7 @@
                 }
               ],
               "result": "ℓ_dh = 9.00 in. (set by the engineer) ;  available = 9.25 in.",
-              "subst": "s = 8.00 in. ≥ 6d_b = 6.00 in. → ψ_r = 1.0 ;  ℓ_dh = 60,000 × 1.0 × 1.0 × 1.0 × 0.867 × 1.000^1.5 / (55 × √4,000) ;  available = 13.00 − 3.00 − 0.750",
+              "subst": "ℓ_dh set by the engineer ;  available = 13.00 − 3.00 − 0.750",
               "title": "Development of the stem bars into the footing (standard hook)"
             },
             {
@@ -3150,7 +3150,7 @@
               }
             ],
             "result": "ℓ_dh = 9.00 in. (set by the engineer) ;  available = 7.25 in.",
-            "subst": "s = 6.00 in. ≥ 6d_b = 4.50 in. → ψ_r = 1.0 ;  ℓ_dh = 60,000 × 1.0 × 1.0 × 1.0 × 0.867 × 0.750^1.5 / (55 × √4,000) ;  available = 11.00 − 3.00 − 0.750",
+            "subst": "ℓ_dh set by the engineer ;  available = 11.00 − 3.00 − 0.750",
             "title": "Development of the stem bars into the footing (standard hook)"
           },
           {

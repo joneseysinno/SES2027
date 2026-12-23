@@ -3013,7 +3013,11 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         "Development of the stem bars into the footing (standard hook)",
         vec![aci("13.3.7.3", "Stem flexural reinforcement developed into the footing"), aci("25.4.3.1", "ℓ_dh = (f_y ψ_e ψ_r ψ_o ψ_c / (55 λ √f′c)) d_b^1.5 ≥ 8d_b, 6 in."), aci("Table 25.4.3.2", "Modification factors for hooked bars")],
         "ℓ_dh = f_y ψ_e ψ_r ψ_o ψ_c d_b^1.5 / (55 √f′c) ;  available = h_f − bottom cover − d_b,footing",
-        format!("s = {} in. {} 6d_b = {} in. → ψ_r = {} ;  ℓ_dh = {} × 1.0 × {} × 1.0 × {} × {}^1.5 / (55 × √{}{}) ;  available = {} − {} − {}", f2(hk.s), if hk.psi_r < 1.5 { "≥" } else { "<" }, f2(6.0 * hk.db), f1(hk.psi_r), f0(w.fy), f1(hk.psi_r), f3(hk.psi_c), f3(hk.db), f0(w.fc), vl.lam(), f2(ft.thickness), f2(ft.cover), f3(ft.bars.bar.dia())),
+        if inp.own.ldh.is_some() {
+            format!("ℓ_dh set by the engineer ;  available = {} − {} − {}", f2(ft.thickness), f2(ft.cover), f3(ft.bars.bar.dia()))
+        } else {
+            format!("s = {} in. {} 6d_b = {} in. → ψ_r = {} ;  ℓ_dh = {} × 1.0 × {} × 1.0 × {} × {}^1.5 / (55 × √{}{}) ;  available = {} − {} − {}", f2(hk.s), if hk.psi_r < 1.5 { "≥" } else { "<" }, f2(6.0 * hk.db), f1(hk.psi_r), f0(w.fy), f1(hk.psi_r), f3(hk.psi_c), f3(hk.db), f0(w.fc), vl.lam(), f2(ft.thickness), f2(ft.cover), f3(ft.bars.bar.dia()))
+        },
         if inp.own.ldh.is_some() { format!("ℓ_dh = {} in. (set by the engineer) ;  available = {} in.", f2(hk.ldh), f2(hk.avail)) } else { format!("ℓ_dh = {} in. (≥ 8d_b = {} in., 6 in.) ;  available = {} in.", f2(hk.ldh), f2(8.0 * hk.db), f2(hk.avail)) },
         check_le(hk.ldh, hk.avail, format!("ℓ_dh = {} ≤ {} in. available", f2(hk.ldh), f2(hk.avail))),
         "ℓ_dh is the straight embedment from the top of the footing to the outside of the bend; the 12d_b tail is not part of it. No confining ties are assumed, so ψ_r = 1.0 needs the hooked bars at least 6d_b apart, else 1.6. ψ_o = 1.0 because the side cover along the wall is large. Hooks rest on the bottom mat and turn toward the toe. If this fails, thicken the footing or use smaller bars at closer spacing (ℓ_dh grows with d_b^1.5).",

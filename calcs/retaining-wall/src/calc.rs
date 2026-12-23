@@ -2003,7 +2003,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             vec![aci("25.4.3.1", "ℓ_dh = (f_y ψ_e ψ_r ψ_o ψ_c / (55 λ √f′c)) d_b^1.5 ≥ 8d_b, 6 in."), aci("Table 25.4.3.2", "Modification factors for hooked bars")],
             "ℓ_dh = f_y ψ_e ψ_r ψ_o ψ_c d_b^1.5 / (55 √f′c) ;  available = h_f − bottom cover − d_b,footing",
             format!("{} : s = {} in. → ψ_r = {} ;  ψ_c = {} ;  available = {} − {} − {}", hooked.label(), f2(hk.s), f1(hk.psi_r), f3(hk.psi_c), f2(ft.thickness), f2(ft.cover), f3(ft.bars.bar.dia())),
-            format!("ℓ_dh = {} in. ;  available = {} in.", f2(hk.ldh), f2(hk.avail)),
+            format!("ℓ_dh = {} in.{} ;  available = {} in.", f2(hk.ldh), if inp.own.ldh.is_some() { " (set by the engineer)" } else { "" }, f2(hk.avail)),
             check_le(hk.ldh, hk.avail, format!("ℓ_dh = {} ≤ {} in. available", f2(hk.ldh), f2(hk.avail))),
             "The fixing moment is real only if the bars in tension at the base are anchored in the footing. Hooks rest on the bottom mat and turn toward the interior.",
         );

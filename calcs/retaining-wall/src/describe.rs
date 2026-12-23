@@ -524,18 +524,22 @@ pub fn schema() -> Schema {
         InputSpec::new("/design/overrides/stem_front/bar", "Stem bars, exposed (interior) face", "whatif", bars_or_designer())
             .drives(&[MOMENT]),
         InputSpec::new("/design/overrides/stem_front/spacing", "spacing", "whatif", spacing_or_designer())
+            .symbol("s_front")
             .drives(&[MOMENT]),
         InputSpec::new("/design/overrides/horiz/bar", "Horizontal bars, each face", "whatif", bars_or_designer()),
         InputSpec::new("/design/overrides/horiz/spacing", "spacing", "whatif", spacing_or_designer())
+            .symbol("s_horiz")
             .code(aci("11.6.1", "Minimum wall reinforcement")),
         InputSpec::new("/design/overrides/footing_bottom/bar", "Footing bottom bars", "whatif", bars_or_designer())
             .drives(&[MOMENT]),
         InputSpec::new("/design/overrides/footing_bottom/spacing", "spacing", "whatif", spacing_or_designer())
+            .symbol("s_bottom")
             .drives(&[MOMENT]),
         InputSpec::new("/design/overrides/footing_top/bar", "Heel top bars", "whatif", bars_or_designer())
             .when(cantilever())
             .drives(&[MOMENT]),
         InputSpec::new("/design/overrides/footing_top/spacing", "spacing", "whatif", spacing_or_designer())
+            .symbol("s_top")
             .when(cantilever())
             .drives(&[MOMENT]),
         InputSpec::new("/design/overrides/long_bar", "Footing longitudinal bars", "whatif", bars_or_designer()),
