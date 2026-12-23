@@ -1,27 +1,27 @@
 use super::*;
 use ses_units::System;
 
-struct Hand {
-    c: Controls,
-    s: Session,
+pub(super) struct Hand {
+    pub c: Controls,
+    pub s: Session,
 }
 
-fn ft(x: f64) -> Length {
+pub(super) fn ft(x: f64) -> Length {
     Length::from_ft_f64(x)
 }
 
 impl Hand {
-    fn new() -> Hand {
+    pub fn new() -> Hand {
         let mut c = Controls::new((1200.0, 800.0), System::Imperial);
         let mut s = Session::new();
         s.load(&mut c, Drawing::default(), true);
         Hand { c, s }
     }
     /// The pixel of a point in the model, feet.
-    fn px(&self, x: f64, y: f64, z: f64) -> (f64, f64) {
+    pub fn px(&self, x: f64, y: f64, z: f64) -> (f64, f64) {
         self.c.camera.project(LVec3::new(ft(x), ft(y), ft(z))).unwrap()
     }
-    fn pull(&mut self, from: (f64, f64), to: (f64, f64)) {
+    pub fn pull(&mut self, from: (f64, f64), to: (f64, f64)) {
         let c = &mut self.c;
         self.s.pointer_move(c, from);
         self.s.pointer_down(c, from, Button::Left, Mods::default());
@@ -29,16 +29,16 @@ impl Hand {
         self.s.pointer_move(c, to);
         self.s.pointer_up(c, to);
     }
-    fn over(&mut self, x: f64, y: f64, z: f64) {
+    pub fn over(&mut self, x: f64, y: f64, z: f64) {
         let px = self.px(x, y, z);
         self.s.pointer_move(&mut self.c, px);
     }
-    fn click(&mut self, at: (f64, f64)) {
+    pub fn click(&mut self, at: (f64, f64)) {
         self.s.pointer_move(&mut self.c, at);
         self.s.pointer_down(&mut self.c, at, Button::Left, Mods::default());
         self.s.pointer_up(&mut self.c, at);
     }
-    fn types(&mut self, text: &str) {
+    pub fn types(&mut self, text: &str) {
         for ch in text.chars() {
             assert!(self.s.key(&mut self.c, &ch.to_string()), "{ch}");
         }
@@ -467,6 +467,8 @@ fn a_joint_is_a_piece_like_any_other() {
         on: Some(On { piece: 1, face: FaceId::End }),
         at: [ft(-1.0), ft(0.0)],
         kept: [None; 2],
+            upto: None,
+            pins: [false; 3],
         lay: Some([ft(1.0), ft(0.0)]),
         pull: ft(6.0),
         ..point(None, [ft(0.0); 2])
@@ -555,4 +557,42 @@ fn a_beams_start_is_kept_where_it_is_pulled_to() {
     let p = &h.s.drawing().pieces[1];
     assert_eq!((p.at, p.pull), ([ft(-1.0), ft(1.0)], ft(11.0)));
     assert_eq!(p.kept, [Some(Keep::Offset { high: false, by: ft(-1.0) }), Some(Keep::Share { n: 1, of: 2 })]);
+}
+
+/// A second column pulled up near the beam's underside catches it, says so,
+/// and grows with it (ADR 0140).
+#[test]
+fn a_pulled_end_catches_the_piece_it_meets() {
+    let mut h = Hand::new();
+    let named = |n: &str| Shape::Named(n.into());
+    let mut d = Drawing::default();
+    d.add(Piece { shape: named("W10x22"), pull: ft(5.0), ..point(None, [ft(0.0); 2]) });
+    d.add(Piece {
+        shape: named("W12x26"),
+        lay: Some([ft(1.0), ft(0.0)]),
+        pull: ft(8.0),
+        ..point(Some(On { piece: 1, face: FaceId::End }), [ft(-1.0), ft(0.0)])
+    });
+    d.add(Piece { shape: named("W10x22"), pull: ft(3.0), ..point(None, [ft(6.0), ft(0.0)]) });
+    h.s.load(&mut h.c, d.clone(), true);
+    let from = h.px(6.0, -0.35, 3.0);
+    let near = h.px(6.0, -0.35, 4.95);
+    h.pull(from, near);
+    let p = h.s.drawing().get(3).unwrap();
+    assert_eq!((p.pull, p.upto), (ft(5.0), Some(On { piece: 2, face: FaceId::Side(0) })));
+    assert!(h.s.status(&h.c).ends_with("up to W12x26"), "{}", h.s.status(&h.c));
+    // Pulled well away it lets go; typed, it is that length.
+    h.types("4'");
+    let p = h.s.drawing().get(3).unwrap();
+    assert_eq!((p.pull, p.upto), (ft(4.0), None));
+
+    // Laying a beam to a taller column runs it up to that column.
+    d.pieces.truncate(1);
+    d.add(Piece { shape: named("W10x22"), pull: ft(9.0), ..point(None, [ft(8.0), ft(0.0)]) });
+    h.s.load(&mut h.c, d, true);
+    h.s.set_profile("W12x26");
+    h.s.key(&mut h.c, "s");
+    h.pull(h.px(0.0, 0.0, 5.0), h.px(7.9, 0.0, 5.0));
+    let beam = h.s.drawing().get(3).unwrap();
+    assert_eq!(beam.upto.map(|o| o.piece), Some(2), "{beam:?}");
 }

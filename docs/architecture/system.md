@@ -337,6 +337,7 @@ finds each covers (`scan::notes`).
 | The library beside the 3D window: profiles, systems, details | `library.rs` (draft-ui), `ses_shapes::Section::series`, `Session::set_model` (ses-draw), `DraftService::model_drawing` (ADR 0130) |
 | Details that join pulled pieces, and the pictures of details | `ses_draw::detail`, `detail_art.rs` (draft-ui) (ADR 0134) |
 | Why a pulled piece is where it is on its face | `ses_draw::Keep`, `Drawing::settle` (ADR 0137) |
+| What a pulled piece runs up to, lines up with, or is spaced with | `ses_draw::{Piece::upto, Keep::With, Set}` (ADR 0140) |
 | Draw on a level in the 3D window | Model source + `DrawnPanel` (draft-ui); `Tool::Path` / `Tool::Outline`, `Controls::hook` (ses-view); `drawn::on_level` (ADR 0088) |
 | Find where drawn things meet and join them with a detail | `drawn::port_faces` / `touching`, `DraftService::junctions_of` / `connect`, `POST /drawn/connect`, Junctions in `DrawnPanel` (ADR 0089) |
 | Draw a detail's section at a junction | `drawn::section` (`Plane::across`, `slice`, `stand_on`, `svg`), `DraftService::section`, `GET /drawn/section` (ADR 0090) |

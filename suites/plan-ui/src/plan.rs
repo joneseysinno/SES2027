@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use ses_ports::{NodeRef, WorkTag};
+use ses_ports::NodeRef;
 use ses_ui::{
     Action, Banner, Button, Commands, EmptyState, EngineerInput, Field, Fields, InputButton, Page,
     Pod, Stat, Stats, Tone, hours_minutes, person_name, show, today, use_action, use_api,
@@ -480,11 +480,8 @@ fn Board(
                                 Stage::Review => Some(Stage::Done),
                                 Stage::Done => None,
                             };
-                            let tag = WorkTag {
-                                item: String::new(),
-                                item_label: String::new(),
-                                rate_class: t.rate_class.clone(),
-                            };
+                            let tag = suite_plan::next::tag(&t);
+                            let facts = suite_plan::next::facts(&t, &tag.item);
                             let billable = t.billable;
                             let me_id = me.person;
                             rsx! {
@@ -494,15 +491,15 @@ fn Board(
                                     if work {
                                         match &mine {
                                             Some(m) if m.running => rsx! {
-                                                button { onclick: move |_| { c1.pause(); menu.set(None); }, "Pause timer" }
+                                                button { onclick: move |_| { c1.pause(); menu.set(None); }, "Take a break" }
                                                 button { onclick: move |_| { c2.stop(None); menu.set(None); }, "Stop timer and save" }
                                             },
                                             Some(_) => rsx! {
-                                                button { onclick: move |_| { c1.resume(); menu.set(None); }, "Resume timer" }
+                                                button { onclick: move |_| { c1.resume(); menu.set(None); }, "Back to work" }
                                                 button { onclick: move |_| { c2.stop(None); menu.set(None); }, "Stop timer and save" }
                                             },
                                             None => rsx! {
-                                                button { onclick: move |_| { c3.start(id, tag.clone(), billable); menu.set(None); }, "Start timer" }
+                                                button { onclick: move |_| { c3.start(id, tag.clone(), billable, facts); menu.set(None); }, "Start timer" }
                                             },
                                         }
                                         div { class: "ctx-sep" }
@@ -612,7 +609,9 @@ fn Board(
                                     if mine { class.push_str(" timing"); }
                                     let others: Vec<String> = t.timers.iter().filter(|x| x.person != me.person).map(|x| person_name(&directory, &x.person)).collect();
                                     let ticks = t.checklist.iter().filter(|c| c.done).count();
-                                    let tag = WorkTag { item: String::new(), item_label: String::new(), rate_class: t.rate_class.clone() };
+                                    // Starting from the board times the next open step.
+                                    let tag = suite_plan::next::tag(t);
+                                    let facts = suite_plan::next::facts(t, &tag.item);
                                     let over = t.hours > 0 && t.time.minutes > t.hours * 60;
                                     rsx! {
                                         div { key: "{id}", class: "{class}", onclick: move |_| on_pick.call(id),
@@ -662,7 +661,7 @@ fn Board(
                                                 }
                                                 if !others.is_empty() { span { class: "live-dot", title: "Timing this card now", "● {others.join(\", \")}" } }
                                                 if work && !t.done() {
-                                                    TimerButtons { task: id, tag, billable: t.billable, compact: true, any_step: true }
+                                                    TimerButtons { task: id, tag, billable: t.billable, compact: true, any_step: true, facts }
                                                 }
                                             }
                                         }

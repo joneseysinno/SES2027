@@ -85,7 +85,9 @@ pub fn MyTimePage() -> Element {
                                                         }
                                                     }
                                                 }
-                                                td { class: "num", "{hours_minutes(e.minutes)}" }
+                                                td { class: "num", "{hours_minutes(e.minutes)}"
+                                                    if e.breaks > 0 { div { class: "muted small", "{e.breaks}m of it breaks" } }
+                                                }
                                                 td { "{e.note}"
                                                     if let Some(reason) = &e.reject_reason {
                                                         div { class: "muted", "Rejected: {reason}" }
