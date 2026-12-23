@@ -298,10 +298,13 @@ pub fn ThingPanel(
                     let reset = send.clone();
                     let mine: Vec<(String, Option<String>)> = p.values.iter().filter(|v| v.from == "here" && crate::hardware_panel::is_picked(table, &v.name)).map(|v| (v.name.clone(), None)).collect();
                     rsx! {
+                        if let Some(h) = h.as_ref() {
+                            crate::hardware_panel::UpliftFrom { project: project.clone(), uplift: h.uplift.clone(), on_changed }
+                        }
                         for w in h.iter().flat_map(|h| h.wrong.iter()) { p { key: "{w}", class: "lib-wrong", "{w}" } }
                         p { class: "dw3-note", "A pick here is for this place only. The Details tab changes all of them." }
                         crate::hardware_panel::HardwarePicker {
-                            table, values: pairs.clone(), clear: h.as_ref().and_then(|h| h.clear_in), depth: h.as_ref().map(|h| h.depth_in),
+                            table, values: pairs.clone(), clear: h.as_ref().and_then(|h| h.clear_in), depth: h.as_ref().map(|h| h.depth_in), checked: h.as_ref().and_then(|h| h.uplift.checked_lb),
                             disabled: action.busy(),
                             on_set: move |(name, text)| picked(vec![(name, Some(text))]),
                         }

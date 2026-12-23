@@ -13,6 +13,7 @@ mod service;
 mod store;
 mod systems;
 mod undo;
+mod uplift;
 
 pub use legacy::converters;
 mod legacy;
