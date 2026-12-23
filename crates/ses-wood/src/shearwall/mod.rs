@@ -740,7 +740,7 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
                     s.opening_index + 1
                 ),
                 refs: vec![awc_confirm(
-                    "SDPWS 2021 4.3.2.2",
+                    "SDPWS 2021 4.3.5.2",
                     "Force transfer around openings",
                 )],
                 formula: format!("Fv = v · h_zone; Fh = v · opening width; zone L/h ≤ {zone}"),
@@ -765,7 +765,7 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
                 n: "5.1".into(),
                 title: "Force-transfer openings".into(),
                 refs: vec![awc_confirm(
-                    "SDPWS 2021 4.3.2.2",
+                    "SDPWS 2021 4.3.5.2",
                     "Force transfer around openings",
                 )],
                 formula: String::new(),

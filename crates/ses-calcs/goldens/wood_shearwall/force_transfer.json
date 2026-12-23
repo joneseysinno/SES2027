@@ -238,7 +238,7 @@
           "refs": [
             {
               "confirm": true,
-              "loc": "SDPWS 2021 4.3.2.2",
+              "loc": "SDPWS 2021 4.3.5.2",
               "source": "Awc",
               "title": "Force transfer around openings"
             }
@@ -259,7 +259,7 @@
           "refs": [
             {
               "confirm": true,
-              "loc": "SDPWS 2021 4.3.2.2",
+              "loc": "SDPWS 2021 4.3.5.2",
               "source": "Awc",
               "title": "Force transfer around openings"
             }
