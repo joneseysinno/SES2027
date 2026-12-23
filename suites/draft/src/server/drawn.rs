@@ -204,6 +204,7 @@ impl DraftService {
         levels.sort_by(|a, b| a.elevation_in.total_cmp(&b.elevation_in));
         let members = self.members_of(project, &sub)?;
         let solved = ses_system::solve(&sub, &self.kind_library());
+        let in_systems = super::systems::by_thing(self.graph.as_ref(), project)?;
         let mut things = Vec::new();
         for (i, t) in sub.things.iter().enumerate() {
             if t.id == model || t.kind.as_str() == LEVEL {
@@ -229,6 +230,8 @@ impl DraftService {
                 proposed: t.props.get(super::propose::PROPOSED).cloned(),
                 proposed_from: t.props.get(super::propose::FROM).cloned(),
                 links: Self::links_of(&sub, i),
+                systems: t.id.as_str().parse::<NodeRef>().ok().and_then(|n| in_systems.get(&n).cloned()).unwrap_or_default(),
+                can_join: drawn::may_join_system(t.kind.as_str()),
             });
         }
         let junctions = self.junctions_of(project, &sub)?;

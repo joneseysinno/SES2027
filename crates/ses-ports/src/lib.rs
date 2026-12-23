@@ -24,6 +24,7 @@ pub mod node;
 pub mod roles;
 pub mod shared;
 pub mod suite;
+pub mod systems;
 pub mod things;
 pub mod work;
 
@@ -50,6 +51,7 @@ pub use node::{NodeRef, SpaceDecl, spaces};
 pub use roles::{Principal, Role};
 pub use shared::{ExpectVersion, ProjectSummary};
 pub use suite::{NavItem, ProjectSection, SuiteMeta};
+pub use systems::{BuildingSystem, NoSystems, SystemFunction, SystemSource, SystemThing};
 pub use things::{FlowEdge, Slot, SlotFeed, ThingAbout, ThingRead, ThingReader};
 pub use work::{
     CorrectTime, EditTimer, LogTime, NewWorkTask, Prepared, ProjectAccess, ProjectBasics, ProjectWork,

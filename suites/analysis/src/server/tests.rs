@@ -1827,3 +1827,43 @@ fn a_criteria_sheets_check_is_for_its_own_values() {
     assert_ne!(at(ses_criteria::SITE_ID), wind);
     assert!(w.svc.sheet_audit(&kim, "crane_pad", project).is_err());
 }
+
+/// One wall in both systems, as drafting would say it.
+struct OneWall(NodeRef);
+
+impl ses_ports::SystemSource for OneWall {
+    fn systems(&self, _: NodeRef) -> SesResult<Vec<ses_ports::BuildingSystem>> {
+        Ok(ses_ports::SystemFunction::ALL
+            .into_iter()
+            .map(|function| ses_ports::BuildingSystem {
+                function,
+                things: vec![ses_ports::SystemThing { thing: self.0, name: "Wall 1".into(), kind: "wall".into() }],
+            })
+            .collect())
+    }
+}
+
+#[test]
+fn a_shear_wall_check_counts_for_lateral_and_not_for_bearing() {
+    let mut w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let outsider = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    assert!(w.svc.systems(&eng, project).unwrap().is_empty(), "no drawn model, no systems");
+    w.graph.declare(&[spaces::SYSTEM_THING]).unwrap();
+    let wall = w.graph.alloc_node(spaces::SYSTEM_THING).unwrap();
+    w.graph.apply(vec![Op::Put { node: wall, payload: vec![0], tags: vec![] }]).unwrap();
+    w.svc.systems = Arc::new(OneWall(wall));
+
+    let run = w.svc.create_run(&eng, project, NewRun { calculator: "wood_shearwall".into(), title: "SW1".into(), input: None }).unwrap();
+    let found = w.svc.systems(&eng, project).unwrap();
+    assert!(found.iter().all(|s| s.things[0].checks.is_empty()), "the check does not cover the wall yet");
+
+    let of = ses_ports::NewEdge::new(ses_calc_store::kinds::CHECK_OF, vec![ses_ports::Endpoint::new("check", run.id), ses_ports::Endpoint::new("thing", wall)]).attr("role", "wall");
+    w.graph.apply(vec![Op::Link(of)]).unwrap();
+    let found = w.svc.systems(&eng, project).unwrap();
+    let checks = |f| found.iter().find(|s| s.function == f).unwrap().things[0].checks.iter().map(|c| c.title.clone()).collect::<Vec<_>>();
+    assert_eq!(checks(ses_ports::SystemFunction::Lateral), ["SW1"]);
+    assert!(checks(ses_ports::SystemFunction::Bearing).is_empty());
+    assert!(matches!(w.svc.systems(&outsider, project), Err(SesError::Forbidden(_))));
+}

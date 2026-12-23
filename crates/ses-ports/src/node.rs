@@ -419,8 +419,13 @@ pub mod spaces {
     // What a reviewer had seen of an approval when they last left it, and
     // their own note (ADR 0141). Content-addressed by (card, person);
     // `plan.look` (look, item, person). Read by that person only. Do not
-    // `alloc_node`. Next free id: 84.
+    // `alloc_node`.
     pub const PLAN_LOOK: SpaceDecl = SpaceDecl::new(83, "plan_look");
+    // Drafting: one of the systems a project's drawn assemblies are in,
+    // bearing or lateral (ADR 0144). Content-addressed by (project,
+    // function). `draft.system_of` (system, project), `draft.in_system`
+    // (thing, system). Do not `alloc_node`. Next free id: 85.
+    pub const BUILDING_SYSTEM: SpaceDecl = SpaceDecl::new(84, "building_system");
 }
 
 #[cfg(test)]

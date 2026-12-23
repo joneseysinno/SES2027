@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ses_criteria::{DesignCriteria, DesignCriteriaResult, SeismicSnapshot};
-use ses_ports::NodeRef;
+use ses_ports::{NodeRef, SystemFunction};
 
 /// A method the server can run. Grouping and which screen opens it are
 /// decided by the analysis UI, not sent from here.
@@ -19,6 +19,32 @@ pub struct NewRun {
     /// When omitted, the server fills the calculator's blank sheet.
     #[serde(default)]
     pub input: Option<Value>,
+}
+
+/// One of the project's systems, with each thing in it and the checks of
+/// that thing that are about this system (ADR 0144).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemDto {
+    pub function: SystemFunction,
+    pub things: Vec<SystemThingDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemThingDto {
+    pub thing: NodeRef,
+    pub name: String,
+    pub kind: String,
+    /// Empty when nothing checks it for this system yet.
+    pub checks: Vec<SystemCheckDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemCheckDto {
+    pub id: NodeRef,
+    pub title: String,
+    pub method_name: String,
+    pub passes: Option<bool>,
+    pub stale: bool,
 }
 
 /// Title and inputs for an in-place update of an existing run.

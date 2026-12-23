@@ -28,6 +28,11 @@ pub fn project_criteria(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/criteria")
 }
 
+/// The project's bearing and lateral systems (ADR 0144).
+pub fn project_systems(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/systems")
+}
+
 /// The code library (verify screen).
 pub fn code_library() -> String {
     format!("{BASE}/codes")
