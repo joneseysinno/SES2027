@@ -29,7 +29,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 
 use super::amounts::{AmountLine, AmountLines, AmountType};
-use super::cite::{EngineerInfoBody, InfoChoices};
+use super::cite::{EngineerInfoBody, InfoChoices, InfoMore};
 use super::{Choice, ChoiceEntry, Citation, EngineerInput, NameValue, TextEntry};
 use crate::Icon;
 
@@ -82,6 +82,8 @@ pub struct TableColumn {
     pub summary: String,
     pub restrictions: String,
     pub refs: Vec<Citation>,
+    /// Example, notes and basis.
+    pub more: InfoMore,
 }
 
 impl TableColumn {
@@ -97,6 +99,7 @@ impl TableColumn {
             summary: String::new(),
             restrictions: String::new(),
             refs: Vec::new(),
+            more: InfoMore::default(),
         }
     }
 
@@ -388,7 +391,7 @@ pub fn InputTable(
                             td { colspan: "{span}",
                                 div { class: "it-panel",
                                     strong { "{c.label}" }
-                                    EngineerInfoBody { summary: c.summary.clone(), restrictions: c.reads(), refs: c.refs.clone() }
+                                    EngineerInfoBody { summary: c.summary.clone(), restrictions: c.reads(), refs: c.refs.clone(), more: c.more.clone() }
                                     if let CellKind::Choice(list) = &c.kind {
                                         InfoChoices { choices: list.clone() }
                                     }

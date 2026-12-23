@@ -19,9 +19,18 @@ pub fn Pod(
     /// Start collapsed (a "More" pod of rarely changed inputs).
     #[props(default)]
     closed: bool,
+    /// Each new number here opens a closed pod: something in it is to be
+    /// shown.
+    #[props(default)]
+    reveal: usize,
     children: Element,
 ) -> Element {
     let mut open = use_signal(|| !closed);
+    use_effect(use_reactive!(|reveal| {
+        if reveal > 0 {
+            open.set(true);
+        }
+    }));
     let show_header = collapsible || title.is_some() || commands.is_some();
     let collapsed = collapsible && !open();
     let class = if collapsed { "pod is-collapsed" } else { "pod" };

@@ -1,5 +1,5 @@
 # Wood beam and header (method wood.beam, engine ses_wood::beam).
-# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0; reactions, free bodies and alternates for 4.0.0; opening, bearing per end, one load list and sizing first for 5.0.0; a table of supports, several spans and overhangs, and x/d for point loads in shear for 6.0.0; tapered loads for 6.1.0. Every topic says what the code
+# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0; reactions, free bodies and alternates for 4.0.0; opening, bearing per end, one load list and sizing first for 5.0.0; a table of supports, several spans and overhangs, and x/d for point loads in shear for 6.0.0; tapered loads for 6.1.0; the engineer's own values, temperature and the analysis choices for 6.2.0. Every topic says what the code
 # does today; where SES differs from the textbook way, the "why" says so.
 # Textbook locations are chapters, never pages, and all end in `?` until
 # aj has checked them against the office copy.
@@ -209,6 +209,8 @@ why
   Bending is checked twice, in the spans and over the supports, because more than the sign changes. The bottom edge is in compression over a support, with its own unbraced length (see the stability topic). A glulam such as 24F-V4 has its best laminations at the bottom only, so its Fb with the top edge in tension is lower (1,850 instead of 2,400 psi); the balanced 24F-V8 has the same Fb both ways.
 
   If a support's smallest reaction is below zero the beam lifts there under some pattern. SES prints how much, as a note: the beam needs a tie-down, and the check assumes it has one.
+
+  The engineer may turn the live load placing or the partial snow cases off; the loads are then on every span at once, and a note on the sheet says so.
 assumes
   - The supports are level and do not settle. A post that shortens or a girder that sags under the beam moves moment from that support into the spans.
   - The beam has the same section over its whole length and runs unbroken over every interior support.
@@ -248,10 +250,10 @@ hand
   b × d, b d² / 6 and b d³ / 12 with the net sizes printed on the sheet.
 
 topic factors | Adjusted design values: what each factor does
-steps Adjustment factors; Material
+steps Adjustment factors; Values set by the engineer; Material
 views factors
 eq Fb′ = Fb × CD × CM × Ct × CL × CF × CV × Ci × Cr
-eq Fv′ = Fv × CD × CM × Ct × Ci
+eq Fv′ = Fv × CD × CM × Ct × Ci  (and any other factor the engineer sets)
 eq Fc⊥′ = Fc⊥ × CM × Ct × Ci × Cb
 eq E′ = E × CM × Ct × Ci
 cite nds-2024 @ 4.3 | Adjustment of reference design values for sawn lumber.
@@ -267,7 +269,7 @@ derivation
 
   - CD, load duration: wood is stronger for short loads (see the combinations topic).
   - CM, wet service: wet wood (moisture content over 19% in service) is weaker and more flexible. For Fb, CM = 1.0 when Fb × CF ≤ 1,150 psi, because small, lower-grade pieces lose little.
-  - Ct, temperature: sustained heat above 100 °F weakens wood. SES uses Ct = 1.0.
+  - Ct, temperature: sustained heat above 100 °F weakens wood. SES reads Ct from NDS Table 2.3.3 for the temperature range picked: 1.0 up to 100 °F, then 0.8 and 0.7 on strength when dry, and 0.9 on E and Emin.
   - CL, beam stability: a slender beam can buckle sideways before it reaches its bending strength (own topic).
   - CF and CV, size and volume: bigger pieces are weaker per square inch (own topic).
   - Ci, incising: the cuts that let preservative into treated lumber reduce strength and stiffness.
@@ -275,13 +277,15 @@ derivation
   - Cb, bearing area: a short bearing away from the end of the member spreads into the wood beside it. At a member end Cb = 1.0.
 why
   SES reads every reference value and factor from the code library (NDS Supplement Tables 4A to 4D, glulam Table 5A, the makers' SCL reports), so the values the sheet uses can be traced and checked on Analysis › Codes. Rows still marked ? there are not yet checked against the printed table.
+
+  Every one of these values has a blank box on the sheet, which shows the value in use and where it comes from. The engineer may type another. The check then uses the typed value everywhere the calculator's would have been, and the step "Values set by the engineer" prints each one beside the value it replaced, with the reason given. A value that belongs to one material (Fb, CM, Ci) or one section (CF, CV, CL, b, d) stays with the material or section it was typed for: another section in the sizing table keeps the calculator's value.
 assumes
-  - Ct = 1.0 (sustained temperature 100 °F or less).
+  - Ct = 1.0 unless a hotter range is picked.
   - Cr only with three or more plies and only when asked.
 limits
   - Fc⊥ takes no load duration factor, and neither Fv nor Fc⊥ takes a size factor.
 hand
-  Look up Fb, Fv, Fc⊥ and E for the species and grade in the printed Supplement table and multiply out the factors printed on the sheet.
+  Look up Fb, Fv, Fc⊥ and E for the species and grade in the printed Supplement table and multiply out the factors printed on the sheet. Where the sheet lists values set by the engineer, check each against its reason first: the calculator does not judge them.
 
 topic size | Size and volume effect: CF, CV and the maker's depth factor
 steps Adjustment factors
@@ -417,7 +421,7 @@ derivation
 
   so it fades from nothing at the face to all of itself at d.
 why
-  SES removes uniform load closer than (bearing length / 2 + d) to each support centreline, that is within d of the support face, takes each point load there at x/d of itself, then finds the largest shear of each combination with what is left. Up to 5.0.0 the sheet left such a point load out whole, which was less than the NDS asks for; 6.0.0 corrected it. On a continuous beam this is done at both sides of every support.
+  SES removes uniform load closer than (bearing length / 2 + d) to each support centreline, that is within d of the support face, takes each point load there at x/d of itself, then finds the largest shear of each combination with what is left. Up to 5.0.0 the sheet left such a point load out whole, which was less than the NDS asks for; 6.0.0 corrected it. On a continuous beam this is done at both sides of every support. The engineer may turn the reduction off, for a notched or hung beam: the design shear is then the shear at the support.
 assumes
   - The support face is at half the bearing length from the centreline. With different bearings the shortest one is used for all, which leaves less out.
 limits

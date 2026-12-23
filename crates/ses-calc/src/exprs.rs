@@ -165,6 +165,102 @@ pub fn criteria_names(values: &[(String, String, f64, String)], sheet: &[Name]) 
     out
 }
 
+/// Where a worked-out number's name points: not an input path.
+pub const DERIVED: &str = "derived:";
+
+/// A number the method works out that expressions may name
+/// ([`crate::Method::derived`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Derived {
+    pub name: String,
+    pub label: String,
+    pub unit: String,
+    pub value: f64,
+    /// Input paths it is worked from. An expression at one of them (or
+    /// under it) cannot name it: that would go round in a circle.
+    pub from: Vec<String>,
+}
+
+impl Derived {
+    pub fn new(name: &str, label: &str, unit: &str, value: f64, from: &[&str]) -> Self {
+        Derived { name: name.into(), label: label.into(), unit: unit.into(), value, from: from.iter().map(|s| s.to_string()).collect() }
+    }
+
+    fn is_from(&self, path: &str) -> bool {
+        self.from.iter().any(|f| path.strip_prefix(f.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/')))
+    }
+}
+
+/// [`names`], with what `method` works out ([`crate::Method::derived`]) and
+/// the value in use for an input left blank ([`crate::Method::in_use`]).
+/// The sheet's inputs win over derived names.
+pub fn names_of(method: &dyn crate::Method, schema: &Schema, input: &Value) -> Vec<Name> {
+    let blank = method.in_use(input);
+    names_from(schema, input, &blank, &method.derived(input))
+}
+
+fn names_from(schema: &Schema, input: &Value, blank: &[crate::schema::InUse], derived: &[Derived]) -> Vec<Name> {
+    let mut out = names(schema, input);
+    for n in out.iter_mut().filter(|n| n.value.is_none()) {
+        n.value = blank.iter().find(|u| u.path == n.path).map(|u| u.value);
+    }
+    for d in derived {
+        if ses_formula::is_name(&d.name) && !out.iter().any(|n| n.name == d.name) {
+            out.push(Name { name: d.name.clone(), path: format!("{DERIVED}{}", d.name), label: d.label.clone(), unit: d.unit.clone(), value: Some(d.value) });
+        }
+    }
+    out
+}
+
+/// How many times [`settle`] works the sheet before it gives up.
+const ROUNDS: usize = 8;
+
+/// [`apply_with`], where expressions may also name what the method works out
+/// from the inputs (`L`). Those numbers move when the inputs do, so the
+/// expressions are worked again until nothing changes. `globals` answers the
+/// project's names given the sheet's own.
+pub fn settle(
+    method: &dyn crate::Method,
+    schema: &Schema,
+    input: &mut Value,
+    exprs: &Exprs,
+    globals: impl Fn(&[Name]) -> Vec<Name>,
+) -> Result<Vec<String>, Vec<Problem>> {
+    let mut changed: Vec<String> = Vec::new();
+    for _ in 0..ROUNDS {
+        let derived = method.derived(input);
+        let sheet = names_from(schema, input, &method.in_use(input), &derived);
+        let global = globals(&sheet);
+        let now = work(schema, input, exprs, sheet, &global, &derived)?;
+        if now.is_empty() {
+            return Ok(changed);
+        }
+        for p in now {
+            if !changed.contains(&p) {
+                changed.push(p);
+            }
+        }
+        if derived.is_empty() {
+            return Ok(changed);
+        }
+    }
+    let derived = method.derived(input);
+    let names_one = |src: &str| {
+        units::parse_qty(src).ok().and_then(|e| e.names().into_iter().find(|n| derived.iter().any(|d| d.name == *n)))
+    };
+    let mut problems: Vec<Problem> = Vec::new();
+    for (path, src) in exprs {
+        if let (Some(n), Some(t)) = (names_one(src), target(schema, input, path)) {
+            problems.push(Problem {
+                path: path.clone(),
+                label: t.label,
+                why: format!("it does not settle: `{n}` moves each time this does. Type a number here, or fix what `{n}` is worked from"),
+            });
+        }
+    }
+    Err(problems)
+}
+
 /// The number an expression's path points at.
 struct Target<'a> {
     label: String,
@@ -180,8 +276,13 @@ struct Target<'a> {
 /// gone.
 fn target<'a>(schema: &'a Schema, input: &Value, path: &str) -> Option<Target<'a>> {
     if let Some(s) = schema.input(path) {
-        let Kind::Number { unit, .. } = &s.kind else { return None };
-        let value = input.pointer(path)?.as_f64();
+        let Kind::Number { unit, optional, .. } = &s.kind else { return None };
+        // A blank optional number may not be stored at all.
+        let value = match input.pointer(path) {
+            Some(v) => v.as_f64(),
+            None if *optional => None,
+            None => return None,
+        };
         return Some(Target { label: s.label.clone(), unit: unit.clone(), value, load: None });
     }
     let cell = |table: &str| {
@@ -262,7 +363,18 @@ pub fn apply_with(
     exprs: &Exprs,
     globals: &[Name],
 ) -> Result<Vec<String>, Vec<Problem>> {
-    let mut all = names(schema, input);
+    work(schema, input, exprs, names(schema, input), globals, &[])
+}
+
+/// One round: every expression in order, with `all` as the sheet's names.
+fn work(
+    schema: &Schema,
+    input: &mut Value,
+    exprs: &Exprs,
+    mut all: Vec<Name>,
+    globals: &[Name],
+    derived: &[Derived],
+) -> Result<Vec<String>, Vec<Problem>> {
     all.extend(globals.iter().filter(|g| !all.iter().any(|n| n.name == g.name)).cloned().collect::<Vec<_>>());
     let by_name: BTreeMap<&str, &Name> = all.iter().map(|n| (n.name.as_str(), n)).collect();
     // Rows and columns do not move while expressions are worked.
@@ -278,11 +390,15 @@ pub fn apply_with(
         }
         match units::parse_qty(src) {
             Ok(e) => {
-                let paths = e
-                    .names()
-                    .into_iter()
-                    .filter_map(|n| by_name.get(n.as_str()).map(|x| x.path.clone()))
-                    .collect();
+                let mut paths = Vec::new();
+                for n in e.names() {
+                    let Some(x) = by_name.get(n.as_str()) else { continue };
+                    match x.path.strip_prefix(DERIVED).and_then(|n| derived.iter().find(|d| d.name == n)) {
+                        // A worked-out number needs every expression it is worked from.
+                        Some(d) => paths.extend(exprs.keys().filter(|p| d.is_from(p)).cloned()),
+                        None => paths.push(x.path.clone()),
+                    }
+                }
                 needs.insert(path.as_str(), paths);
             }
             Err(why) => problems.push(Problem { path: path.clone(), label: label(path), why: tidy(&why, src) }),
@@ -337,10 +453,13 @@ pub fn apply_with(
         let current = input.clone();
         let vars = |n: &str| {
             let x = by_name.get(n)?;
-            if x.path.starts_with(CRITERIA) {
-                return x.value.map(|v| qty(v, &x.unit));
-            }
-            current.pointer(&x.path).and_then(Value::as_f64).map(|v| qty(v, &x.unit))
+            let v = if x.path.starts_with(CRITERIA) || x.path.starts_with(DERIVED) {
+                x.value
+            } else {
+                // A blank input goes by the value in use for it.
+                current.pointer(&x.path).and_then(Value::as_f64).or(x.value)
+            };
+            v.map(|v| qty(v, &x.unit))
         };
         // A name that is not an input is still an error naming it.
         match read(src, &at.unit, &vars) {
@@ -379,10 +498,14 @@ pub struct Worked {
 /// [`Worked`] for one input, or `None` when it has no expression that can
 /// be worked.
 pub fn worked(schema: &Schema, input: &Value, path: &str, src: &str) -> Option<Worked> {
+    worked_with(schema, &names(schema, input), path, src)
+}
+
+/// [`worked`] with the names to use ([`names_of`]).
+pub fn worked_with(schema: &Schema, all: &[Name], path: &str, src: &str) -> Option<Worked> {
     let spec = schema.input(path)?;
     let Kind::Number { unit, .. } = &spec.kind else { return None };
     let e = units::parse_qty(src).ok()?;
-    let all = names(schema, input);
     let fmt = |v: f64| {
         let s = format!("{v:.3}");
         s.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -547,6 +670,77 @@ mod tests {
         let p = apply(&s, &mut input, &exprs(&[("/loads/1/dead", "15 psf")])).unwrap_err();
         assert_eq!(p[0].label, "Loads row 2, D");
         assert_eq!(p[0].path, "/loads/1/dead");
+    }
+
+    /// A sheet whose span is the opening plus its bearing, and which braces
+    /// at the opening when nothing is typed.
+    struct Spans;
+
+    impl crate::Method for Spans {
+        fn id(&self) -> &'static str {
+            "spans"
+        }
+        fn version(&self) -> crate::MethodVersion {
+            crate::MethodVersion::new(1, 0, 0)
+        }
+        fn name(&self) -> &'static str {
+            "Spans"
+        }
+        fn description(&self) -> &'static str {
+            ""
+        }
+        fn blank(&self) -> Value {
+            serde_json::json!({"clear_ft": 8, "bearing_in": 6, "lu_ft": null, "w": 1})
+        }
+        fn evaluate(&self, _: crate::Inputs<'_>) -> Result<crate::Outcome, ses_check::CalcError> {
+            Err(ses_check::CalcError::Invalid(String::new()))
+        }
+        fn in_use(&self, input: &Value) -> Vec<crate::schema::InUse> {
+            vec![crate::schema::InUse::new("/lu_ft", input["clear_ft"].as_f64().unwrap_or(0.0), "the opening")]
+        }
+        fn derived(&self, input: &Value) -> Vec<Derived> {
+            let n = |k: &str| input[k].as_f64().unwrap_or(0.0);
+            // A heavy load needs more bearing, which `from` does not say.
+            let l = n("clear_ft") + n("bearing_in") / 12.0 + if n("w") > 100.0 { 1.0 } else { 0.0 };
+            vec![Derived::new("L", "Span", "ft", l, &["/clear_ft", "/bearing_in"])]
+        }
+    }
+
+    fn spans() -> Schema {
+        let n = |path: &str, unit: &str, dim: Dim| InputSpec::new(path, path, "g", Kind::number(dim, unit));
+        Schema {
+            inputs: vec![
+                n("/clear_ft", "ft", Dim::Length),
+                n("/bearing_in", "in", Dim::Length),
+                InputSpec::new("/lu_ft", "Unbraced", "g", Kind::optional(Dim::Length, "ft")),
+                n("/w", "", Dim::Ratio),
+            ],
+            ..Schema::default()
+        }
+    }
+
+    #[test]
+    fn an_expression_may_name_what_the_sheet_works_out() {
+        use crate::Method;
+        let s = spans();
+        let run = |input: &mut Value, e: &[(&str, &str)]| settle(&Spans, &s, input, &exprs(e), |_| Vec::new());
+        let mut input = Spans.blank();
+        // L follows an opening that is itself an expression.
+        run(&mut input, &[("/lu_ft", "L/2"), ("/clear_ft", "9'6\"")]).unwrap();
+        assert_eq!(input["lu_ft"], 5.0);
+        // Settled: nothing moves again.
+        assert!(run(&mut input, &[("/lu_ft", "L/2"), ("/clear_ft", "9'6\"")]).unwrap().is_empty());
+        // The opening cannot follow the span it makes.
+        let p = run(&mut Spans.blank(), &[("/clear_ft", "L/2")]).unwrap_err();
+        assert!(p[0].why.contains("names itself"), "{p:?}");
+        // A blank input goes by the value in use.
+        let mut input = Spans.blank();
+        run(&mut input, &[("/w", "lu/1ft")]).unwrap();
+        assert_eq!(input["w"], 8.0);
+        // One that never settles says so and stops.
+        let p = run(&mut Spans.blank(), &[("/w", "if(L > 9 ft, 1, 200)")]);
+        let p = p.unwrap_err();
+        assert!(p[0].why.contains("does not settle"), "{p:?}");
     }
 
     #[test]

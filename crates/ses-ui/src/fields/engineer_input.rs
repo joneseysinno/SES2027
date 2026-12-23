@@ -43,7 +43,7 @@
 
 use dioxus::prelude::*;
 
-use super::cite::{Citation, EngineerInfoBody, InfoChoices, InfoTable, InfoTables};
+use super::cite::{Citation, EngineerInfoBody, InfoChoices, InfoMore, InfoTable, InfoTables};
 use super::unread::{Unread, UnreadInputs};
 use super::usage::{InputUse, UsageButton, UsagePanel, UsedByPanel};
 use crate::expr::{evaluate_with, explain, format_number};
@@ -58,6 +58,20 @@ pub struct NameValue {
     pub value: f64,
     /// The unit `value` is in.
     pub unit: String,
+}
+
+/// A usual entry offered as a button under a number box: what the button
+/// says, and what it types (empty: clear the box).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct QuickEntry {
+    pub label: String,
+    pub expr: String,
+}
+
+/// The names that are a quantity the box `unit` takes: a length for a box in
+/// feet, whatever unit the length itself is in.
+fn fitting<'a>(names: &'a [NameValue], unit: &str) -> Vec<&'a NameValue> {
+    names.iter().filter(|n| read_with(&n.name, unit, false, names).is_ok()).collect()
 }
 
 /// Read `text` as a number in `unit`: units and arithmetic allowed.
@@ -358,6 +372,12 @@ pub fn EngineerInput(
     #[props(default)] summary: String,
     #[props(default)] restrictions: String,
     #[props(default)] refs: Vec<Citation>,
+    /// Example, notes, basis and what a blank box means, for the info part.
+    #[props(default)]
+    more: InfoMore,
+    /// Number mode: usual entries, one click each.
+    #[props(default)]
+    picks: Vec<QuickEntry>,
     /// Code tables printed in the info part, after the citations.
     #[props(default)]
     tables: Vec<InfoTable>,
@@ -522,6 +542,7 @@ pub fn EngineerInput(
         }
     };
     let take_key = take_number.clone();
+    let take_entry = take_number.clone();
     let on_change = move |e: FormEvent| {
         if *dropped.peek() {
             dropped.set(false);
@@ -572,6 +593,18 @@ pub fn EngineerInput(
             };
             typing.set(Some(start.clone()));
             sent.set(Some(start));
+        }
+    };
+    // A usual entry or a name picked: typed for the engineer, and kept.
+    let enter = {
+        let mut take_number = take_entry;
+        move |t: String| {
+            if take_number(&t, true).is_ok() {
+                bad.set(None);
+                if let Some(h) = on_commit {
+                    h.call(());
+                }
+            }
         }
     };
     let on_blur = {
@@ -942,6 +975,7 @@ pub fn EngineerInput(
         (explain(&e).unwrap_or(e), nums, answer, used)
     });
     let has_info = worked.is_some()
+        || !more.is_empty()
         || !summary.is_empty()
         || !restrictions.is_empty()
         || !refs.is_empty()
@@ -961,7 +995,13 @@ pub fn EngineerInput(
         && summary.is_empty()
         && restrictions.is_empty()
         && refs.is_empty()
+        && more.is_empty()
         && tables.is_empty();
+    // The sheet's names this box can take, to pick from (aj, 2026-12-23:
+    // "I can't easily put L in beam bracing length").
+    let offered: Vec<NameValue> = if expr_mode && !read_only { fitting(&names, &unit).into_iter().cloned().collect() } else { Vec::new() };
+    let now_typed = stored_expr.clone().unwrap_or_else(|| idle_number(value));
+    let picks: Vec<QuickEntry> = if read_only || text_mode { Vec::new() } else { picks };
     rsx! {
         div { class: if multiline { "eng multiline" } else { "eng" },
             // Label and box meet in the middle of the row, so stacked
@@ -986,8 +1026,57 @@ pub fn EngineerInput(
                             "i"
                         }
                     }
+                    if !offered.is_empty() {
+                        {
+                            let mut enter = enter.clone();
+                            let names_id = format!("{id}-names");
+                            rsx! {
+                                select {
+                                    id: "{names_id}",
+                                    class: "eng-names",
+                                    title: "Use another value of this sheet: L, a support position, a criteria value",
+                                    aria_label: "Use another value in {label}",
+                                    onchange: move |e: FormEvent| {
+                                        let v = e.value();
+                                        if !v.is_empty() {
+                                            enter(v);
+                                        }
+                                        // Back to its mark, ready for the next.
+                                        let js = format!("const s = document.getElementById({}); if (s) s.value = '';", serde_json::to_string(&names_id).unwrap_or_default());
+                                        spawn(async move {
+                                            let _ = document::eval(&js).await;
+                                        });
+                                    },
+                                    option { value: "", initial_selected: true, "x =" }
+                                    for n in offered {
+                                        option { key: "{n.name}", value: "{n.name}", "{n.name} = {format_number(n.value)} {n.unit}  ·  {n.label}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if has_graph {
                         UsageButton { on: graph(), onclick: move |_| graph.toggle() }
+                    }
+                }
+            }
+            if !picks.is_empty() {
+                div { class: "eng-picks",
+                    for p in picks {
+                        {
+                            let mut enter = enter.clone();
+                            let t = p.expr.clone();
+                            rsx! {
+                                button {
+                                    key: "{p.label}",
+                                    r#type: "button",
+                                    class: if now_typed == p.expr { "on" } else { "" },
+                                    title: if p.expr.is_empty() { "Clear the box and use the calculator's value".to_string() } else { format!("Enter {}", p.expr) },
+                                    onclick: move |_| enter(t.clone()),
+                                    "{p.label}"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1025,7 +1114,7 @@ pub fn EngineerInput(
                         }
                     }
                     if !only_choices {
-                        EngineerInfoBody { summary, restrictions, refs }
+                        EngineerInfoBody { summary, restrictions, refs, more }
                     }
                     if !tables.is_empty() {
                         InfoTables { tables }
@@ -1061,6 +1150,16 @@ mod tests {
         assert_eq!(read_number("300 in", "ft", false).unwrap(), 25.0);
         assert_eq!(read_number("12.5", "psf", false).unwrap(), 12.5);
         assert_eq!(read_number("12 psf", "psf", false).unwrap(), 12.0);
+    }
+
+    #[test]
+    fn a_box_offers_the_names_it_can_take() {
+        let n = |name: &str, unit: &str| NameValue { name: name.into(), label: name.into(), value: 8.0, unit: unit.into() };
+        let all = [n("L", "ft"), n("d", "in"), n("pg", "psf"), n("CF", "")];
+        let names = |unit: &str| fitting(&all, unit).into_iter().map(|n| n.name.as_str()).collect::<Vec<_>>();
+        assert!(names("ft").starts_with(&["L", "d"]), "{:?}", names("ft"));
+        assert!(!names("ft").contains(&"pg"));
+        assert!(names("psf").contains(&"pg") && !names("psf").contains(&"L"));
     }
 
     #[test]

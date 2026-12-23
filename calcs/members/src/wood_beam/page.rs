@@ -257,7 +257,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
             "loads",
             "V",
             "V",
-            "Design shear, loads within d of a support face reduced",
+            if i.shear_at_d { "Design shear, loads within d of a support face reduced" } else { "Design shear at the support" },
             cv.v_design,
             "lb",
         )
@@ -275,8 +275,20 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     let asce = ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone());
     let has_cv = !matches!(i.member, MemberKind::Sawn | MemberKind::Timber);
     let braced = f.le_in <= 0.0;
-    // A continuous glulam with a weaker top tension zone has its own Fb.
-    let own_fb = continuous && i.member == MemberKind::Glulam;
+    let own = i.own_now();
+    let own_fb = has_top_fb(i, continuous);
+    // Factors only the engineer brings: on the page when they are set.
+    let set: Vec<(&str, &str, &str, f64)> = [
+        ("CtE", "Ct", "Temperature factor, E", f.ct_e),
+        ("Cb", "Cb", "Bearing area factor", f.cb),
+        ("Cob", "C", "Other factor on Fb", f.other_fb),
+        ("Cov", "C", "Other factor on Fv", f.other_fv),
+    ]
+    .into_iter()
+    .filter_map(|(id, sym, label, v)| v.map(|v| (id, sym, label, v)))
+    .collect();
+    let has = |id: &str| set.iter().any(|s| s.0 == id);
+    let ct_e = if has("CtE") { "CtE" } else { "Ct" };
     let mut combo_reads = with(&["b", "d"]);
     combo_reads.extend(face_refs.iter().copied());
     combo_reads.extend(["Fb", "CMb", "Ct", "CF", "Cib", "Cr", "Fv", "CMv"]);
@@ -292,6 +304,13 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     let bottom = f.hogging.filter(|_| continuous);
     if bottom.is_some_and(|h| h.le_in > 0.0) {
         combo_reads.extend(["len", "FbEn"]);
+    }
+    combo_reads.extend(["Cob", "Cov"].into_iter().filter(|id| has(id)));
+    if f.cl_set.is_some() {
+        combo_reads.push("CL");
+    }
+    if bottom.is_some_and(|h| h.cl_set.is_some()) {
+        combo_reads.push("CLn");
     }
     let combo_makes: &[&str] = if continuous { &["M", "CD", "Mn", "CDn", "V", "CDv"] } else { &["M", "CD", "V", "CDv"] };
     p.compute(
@@ -377,6 +396,9 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     for (id, sym, label, v) in factors {
         p.worked("material", id, sym, label, v, "");
     }
+    for (id, sym, label, v) in &set {
+        p.worked("material", id, sym, label, *v, "");
+    }
     let wet = if i.wet { "wet" } else { "dry" };
     let inc = if i.incised { "incised" } else { "not incised" };
     let rep = if i.repetitive {
@@ -420,6 +442,11 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     if has_cv {
         adjust.makes.push("CV".into());
     }
+    adjust.makes.extend(set.iter().map(|s| s.0.to_string()));
+    if i.own != Default::default() {
+        lookup = lookup.uses("the engineer's own values");
+        adjust = adjust.uses("the engineer's own values");
+    }
     for c in &table_cites {
         lookup = lookup.cite(c.clone());
         adjust = adjust.cite(c.clone());
@@ -439,8 +466,8 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "Adjusted Emin",
         "material",
         "Eminp",
-        &["Emin", "CMe", "Ct", "Cie"],
-        "Emin*CMe*Ct*Cie",
+        &["Emin", "CMe", ct_e, "Cie"],
+        &format!("Emin*CMe*{ct_e}*Cie"),
     ));
 
     // Bending: beam stability, then Fb′ against fb.
@@ -461,23 +488,36 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
             bend.fb_star,
             "psi",
         );
+        let other = if has("Cob") { &["Cob"][..] } else { &[] };
+        let star_cd = id("CD");
+        let star_reads: Vec<&str> = [fb_id, &star_cd, "CMb", "Ct", "CF", "Cib", "Cr"].into_iter().chain(other.iter().copied()).collect();
         p.compute(Compute::formula(
             &id("fb_star"),
             &format!("Fb* (all factors but CL){edge}"),
             "bending",
             &id("Fbs"),
-            &[fb_id, &id("CD"), "CMb", "Ct", "CF", "Cib", "Cr"],
-            &format!("{fb_id}*{}*CMb*Ct*CF*Cib*Cr", id("CD")),
+            &star_reads,
+            &star_reads.join("*"),
         ));
-        p.worked("bending", &id("CL"), "CL", &format!("Beam stability factor{edge}"), bend.cl, "");
-        if braced {
+        let cl_set = if hogging { f.hogging.and_then(|h| h.cl_set) } else { f.cl_set }.is_some();
+        let le_set = if hogging { own.le_bottom_ft } else { own.le_ft }.is_some();
+        if cl_set {
+            p.input("bending", &id("CL"), "CL", &format!("Beam stability factor{edge}, set by the engineer"), bend.cl, "");
+        } else {
+            p.worked("bending", &id("CL"), "CL", &format!("Beam stability factor{edge}"), bend.cl, "");
+        }
+        if braced && cl_set {
+            // Nothing to work out.
+        } else if braced {
             // Braced along its length: CL = 1.0, a formula with no reads.
             p.compute(
                 Compute::formula(&id("cl_braced"), &format!("Beam stability factor CL (braced){edge}"), "bending", &id("CL"), &[], "1")
                     .cite(nds("3.3.3")),
             );
         } else {
-            if hogging && i.bottom_unbraced_ft.is_none() {
+            if le_set {
+                p.input("bending", &id("le"), "ℓe", &format!("Effective length{edge}, set by the engineer"), le_in, "in");
+            } else if hogging && i.bottom_unbraced_ft.is_none() {
                 // Nothing said to hold it: the longest length of beam.
                 p.worked("bending", "lun", "ℓu", "Unbraced length of the bottom edge", bottom.map_or(0.0, |h| h.lu_ft), "ft");
                 p.compute(Compute::formula("lun", "Unbraced length of the bottom edge", "bending", "lun", &lengths, &format!("max({})", lengths.join(", "))));
@@ -485,8 +525,9 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                 let (what, lu) = if hogging { ("bottom", i.bottom_unbraced_ft.unwrap_or(0.0)) } else { ("compression", i.unbraced_ft) };
                 p.input("bending", &id("lu"), "ℓu", &format!("Unbraced length of the {what} edge"), lu, "ft");
             }
-            p.worked("bending", &id("le"), "ℓe", &format!("Effective length{edge}"), le_in, "in");
-            p.compute(
+            if !le_set {
+                p.worked("bending", &id("le"), "ℓe", &format!("Effective length{edge}"), le_in, "in");
+                p.compute(
                 Compute::formula(
                     &id("le"),
                     &format!("Effective length{edge}"),
@@ -496,7 +537,8 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                     &"if(lu*12/d < 7, 2.06*lu*12, if(lu*12/d <= 14.3, 1.63*lu*12 + 3*d, 1.84*lu*12))".replace("lu", &id("lu")),
                 )
                 .cite(nds("Table 3.3.3")),
-            );
+                );
+            }
             p.worked("bending", &id("RB"), "RB", &format!("Slenderness ratio{edge}"), rb, "");
             p.compute(
                 Compute::formula(
@@ -528,7 +570,8 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                 )
                 .equation(!hogging, nds("Eq. 3.3-6")),
             );
-            p.compute(
+            if !cl_set {
+                p.compute(
                 Compute::formula(
                     &id("cl"),
                     &format!("Beam stability factor CL{edge}"),
@@ -538,7 +581,8 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                     &"(1 + FbE/Fbs)/1.9 - sqrt(((1 + FbE/Fbs)/1.9)^2 - (FbE/Fbs)/0.95)".replace("FbE", &id("FbE")).replace("Fbs", &id("Fbs")),
                 )
                 .equation(!hogging, nds("Eq. 3.3-6")),
-            );
+                );
+            }
         }
         p.worked(
             "bending",
@@ -616,8 +660,8 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                 "Adjusted shear value Fv′",
                 "shear",
                 "Fvp",
-                &["Fv", "CDv", "CMv", "Ct", "Cib"],
-                "Fv*CDv*CMv*Ct*Cib",
+                if has("Cov") { &["Fv", "CDv", "CMv", "Ct", "Cib", "Cov"] } else { &["Fv", "CDv", "CMv", "Ct", "Cib"] },
+                if has("Cov") { "Fv*CDv*CMv*Ct*Cib*Cov" } else { "Fv*CDv*CMv*Ct*Cib" },
             )
             .cite(nds("4.3.1")),
         );
@@ -680,7 +724,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                 &format!("Allowed bearing stress at {x}"),
                 "bearing",
                 &[&fid],
-                &["Fcp", "CMc", "Ct"],
+                if has("Cb") { &["Fcp", "CMc", "Ct", "Cb"] } else { &["Fcp", "CMc", "Ct"] },
                 "The smaller of the beam's Fc⊥·CM·Ct and what the end bears on (jack studs or a plate, wet service and Ct applied). CD does not apply.",
             )
             .uses(&format!("what end {x} bears on"))
@@ -730,8 +774,8 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
             "Stiffness EI",
             "deflection",
             "EI",
-            &["E", "CMe", "Ct", "Cie", "I"],
-            "E*CMe*Ct*Cie*I",
+            &["E", "CMe", ct_e, "Cie", "I"],
+            &format!("E*CMe*{ct_e}*Cie*I"),
         )
         .cite(nds("3.5")),
     );
@@ -921,6 +965,13 @@ fn sized(i: &WoodBeamInput, b: f64, d: f64) -> Result<(Section, Option<&'static 
     Ok((s, p))
 }
 
+/// Whether Fb with the top edge in tension has its own value on the page: a
+/// continuous glulam (its top tension zone may be weaker), or one the
+/// engineer set.
+fn has_top_fb(i: &WoodBeamInput, continuous: bool) -> bool {
+    continuous && (i.member == MemberKind::Glulam || i.own_now().fb_neg.is_some())
+}
+
 /// Factors from the page's numbers (what `combo_checks` reads of them).
 fn factors_from(r: &Reads) -> Result<Factors, String> {
     Ok(Factors {
@@ -952,7 +1003,14 @@ fn factors_from(r: &Reads) -> Result<Factors, String> {
             le_in: r.maybe("len").unwrap_or(0.0),
             rb: 0.0,
             fbe: r.maybe("FbEn").unwrap_or(0.0),
+            cl_set: r.maybe("CLn"),
         }),
+        ct_e: None,
+        // On the node only when the engineer set them.
+        cl_set: r.maybe("CL"),
+        cb: None,
+        other_fb: r.maybe("Cob"),
+        other_fv: r.maybe("Cov"),
         cites: Vec::new(),
     })
 }
@@ -1037,7 +1095,7 @@ pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
     }
     {
         let i = i.clone();
-        let own_fb = g.is_continuous() && i.member == MemberKind::Glulam;
+        let own_fb = has_top_fb(&i, g.is_continuous());
         k.add("reference", move |_| {
             let (sec, p) = ses_wood::beam::section_of(&i)?;
             let f = ses_wood::beam::factors(&i, &sec, p, 1.0, if own_fb { 1.0 } else { 0.0 })?;
@@ -1057,6 +1115,7 @@ pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
             if has_cv {
                 out.push(f.cv);
             }
+            out.extend([f.ct_e, f.cb, f.other_fb, f.other_fv].into_iter().flatten());
             Ok(out)
         });
     }
@@ -1065,7 +1124,7 @@ pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
         let i = i.clone();
         k.add(&format!("fc_perp{x}"), move |r| {
             let ct = r.get("Ct")?;
-            let beam = r.get("Fcp")? * r.get("CMc")? * ct;
+            let beam = r.get("Fcp")? * r.get("CMc")? * ct * r.maybe("Cb").unwrap_or(1.0);
             let support = support_fc(&i, e, ct)?.unwrap_or(beam);
             Ok(vec![beam.min(support)])
         });

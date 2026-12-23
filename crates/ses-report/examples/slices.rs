@@ -34,6 +34,7 @@ fn main() {
                 schema: criteria.is_none().then_some(&schema),
                 input: &input,
                 exprs: &Default::default(),
+                in_use: &m.in_use(&input),
                 views: &views,
                 work: &work,
                 warnings: criteria.as_ref().map(|c| c.notes.as_slice()).unwrap_or(&o.warnings),

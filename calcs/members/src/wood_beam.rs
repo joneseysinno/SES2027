@@ -8,18 +8,23 @@
 //! role is `checked-by wood.beam`).
 
 mod describe;
+mod inputs;
 pub mod page;
 mod work;
 
-pub use describe::{GOVERNING, diagrams, elevation, free_body, lengths_text, schema, section, views};
+pub use describe::{GOVERNING, diagrams, elevation, free_body, lengths_text, section, views};
+pub use inputs::schema;
 pub use work::{page_steps, work_of, work_steps};
 use serde_json::{Value, json};
+use ses_calc::exprs::Derived;
+use ses_calc::schema::InUse;
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome, Port, PortKind};
 use ses_check::CalcError;
 pub use ses_wood::beam::{
     BearsOn, MemberKind, PositionsTo, SectionPick, Support, SizeOption, SizeTry, SpanRule, WoodBeamInput,
     WoodBeamResult, check_beam, size_options, suggested,
 };
+use ses_wood::beam::{first_layout, own::assumed, section_of};
 
 mod migrate;
 
@@ -114,7 +119,11 @@ impl Method for WoodBeamCalc {
         // 6.1.0 (2026-12-22): a distributed load may taper: its width or its
         // amounts have a second value at the To end (ADR 0129). Nothing
         // else changes.
-        MethodVersion::new(6, 1, 0)
+        // 6.2.0 (2026-12-23): every reference value and adjustment factor
+        // may be replaced by the engineer's own (`own`), and the sustained
+        // temperature, shear near supports, patterned loads and the overhang
+        // limit are inputs. Left alone, no number changes (ADR 0138).
+        MethodVersion::new(6, 2, 0)
     }
 
     /// The largest reaction by case, unfactored, for the post, trimmer or
@@ -175,7 +184,7 @@ impl Method for WoodBeamCalc {
     }
 
     fn schema(&self) -> Option<ses_calc::Schema> {
-        Some(describe::schema())
+        Some(inputs::schema())
     }
 
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
@@ -211,8 +220,20 @@ impl Method for WoodBeamCalc {
         Some(page::kernels(&i, &r))
     }
 
+    /// The calculator's own value for every box of the engineer's.
+    fn in_use(&self, input: &Value) -> Vec<InUse> {
+        facts(input).in_use
+    }
+
+    /// `L`, `b` and `d` of the check, for expressions.
+    fn derived(&self, input: &Value) -> Vec<Derived> {
+        facts(input).derived
+    }
+
     /// Picking an SCL product sets its usual ply: PSL is one 3.5 in ply,
-    /// LVL and LSL 1.75 in plies.
+    /// LVL and LSL 1.75 in plies. A section field edited by hand keeps the
+    /// section, and a value of the engineer's goes with the member it was
+    /// typed for.
     fn edit(&self, input: &mut Value, path: &str, value: Value) {
         ses_calc::schema::set(input, path, value.clone());
         if path == "/scl"
@@ -225,7 +246,75 @@ impl Method for WoodBeamCalc {
                 ses_calc::schema::set(input, "/ply_width_in", json!(1.75));
             }
         }
+        if CHOICE.contains(&path) {
+            ses_calc::schema::set(input, "/kept", json!(true));
+        }
+        if let Some(field) = path.strip_prefix("/own/")
+            && let Ok(mut i) = serde_json::from_value::<WoodBeamInput>(input.clone())
+        {
+            i.claim(field);
+            // A value typed for this member keeps it, as Use does. Following
+            // Suggested, the "0" of "0.9" would fail every size of the
+            // family and move the sheet to another before the 9 is typed.
+            let member = |f: &(&str, ses_wood::own::Scope, &str, &str, &str)| f.0 == field && f.1 != ses_wood::own::Scope::Any;
+            if !value.is_null() && ses_wood::beam::own::OwnValues::FIELDS.iter().any(member) {
+                i.kept = true;
+            }
+            if let Ok(v) = serde_json::to_value(&i) {
+                *input = v;
+            }
+        }
     }
+}
+
+/// What the sheet works out that its inputs do not say.
+#[derive(Clone, Default)]
+struct Facts {
+    in_use: Vec<InUse>,
+    derived: Vec<Derived>,
+}
+
+fn facts(input: &Value) -> Facts {
+    thread_local!(static LAST: crate::assumed::Recent<Facts> = const { crate::assumed::Recent::new() });
+    LAST.with(|l| {
+        l.get(input, || match serde_json::from_value::<WoodBeamInput>(input.clone()) {
+            Ok(i) => Facts { in_use: in_use(&i), derived: derived(&i) },
+            Err(_) => Facts::default(),
+        })
+    })
+}
+
+fn in_use(i: &WoodBeamInput) -> Vec<InUse> {
+    let mut out = crate::own_inputs::in_use(assumed(i), &i.left_out());
+    let line = first_layout(i).line;
+    if line.supports.len() > 2 || line.segments().iter().any(|s| s.overhang) {
+        let longest = line.segments().iter().map(|s| s.length()).fold(0.0, f64::max);
+        out.push(InUse::new("/bottom_unbraced_ft", longest, "the longest span or overhang, with nothing holding the bottom edge between supports"));
+    }
+    out
+}
+
+fn derived(i: &WoodBeamInput) -> Vec<Derived> {
+    const AT: &[&str] = &["/supports", "/positions_to", "/span_rule"];
+    const BEAM: &[&str] = &["/supports", "/positions_to", "/span_rule", "/overhang_left_ft", "/overhang_right_ft"];
+    const SECTION: &[&str] = &["/plies", "/width_in", "/ply_width_in", "/depth_in", "/own/b_in", "/own/d_in"];
+    let r = check_beam(i).ok();
+    let g = r.as_ref().map(|r| r.geometry.clone()).unwrap_or_else(|| first_layout(i));
+    let spans: Vec<f64> = g.line.supports.windows(2).map(|w| w[1] - w[0]).collect();
+    let mut out = Vec::new();
+    if !spans.is_empty() {
+        let longest = spans.iter().copied().fold(0.0, f64::max);
+        out.push(Derived::new("L", if spans.len() == 1 { "Design span" } else { "Longest design span" }, "ft", longest, AT));
+    }
+    if spans.len() > 1 {
+        out.extend(spans.iter().enumerate().map(|(k, l)| Derived::new(&format!("L{}", k + 1), &format!("Design span {}", k + 1), "ft", *l, AT)));
+    }
+    out.push(Derived::new("Lbeam", "Length of the beam", "ft", g.beam_length_ft, BEAM));
+    if let Some(s) = r.map(|r| r.section).or_else(|| section_of(i).ok().map(|(s, _)| s)) {
+        out.push(Derived::new("b", "Width of the section", "in", s.b, SECTION));
+        out.push(Derived::new("d", "Depth of the section", "in", s.d, SECTION));
+    }
+    out
 }
 
 pub fn governing(r: &WoodBeamResult) -> Vec<Governing> {

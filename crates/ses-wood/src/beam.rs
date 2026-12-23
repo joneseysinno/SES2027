@@ -22,6 +22,7 @@
 //! factor CL (3.3.3) and the glulam volume factor CV (5.3.6) are our own
 //! encoding of the NDS equations, which the library pins with goldens.
 
+pub mod own;
 pub mod products;
 
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,9 @@ use ses_check::{CaseLoad, CaseLoads, LoadCase};
 
 use crate::lumber::{Grade, Grading, Species, Stock, TimberUse, lumber, size_factors, timber, timber_cm, timber_size_factor, values};
 use crate::section::{Nominal, SawnSection};
+pub use crate::own::Temperature;
+use crate::own::{own_note, own_step};
+use own::{OwnValues, is_blank};
 use products::Product;
 use ses_calc::continuous::{Line, Piece, Point, Segment, Solved, SpanLoads, Station, shape_grid, spots};
 
@@ -278,6 +282,27 @@ pub struct WoodBeamInput {
     #[serde(default)]
     pub max_depth_in: f64,
 
+    /// The engineer's own reference values and factors (ADR 0138).
+    #[serde(default, skip_serializing_if = "is_blank")]
+    pub own: OwnValues,
+
+    #[serde(default)]
+    pub temperature: Temperature,
+    /// Leave out of the design shear the uniform load within d of a support
+    /// face, and count a point load there at x/d (3.4.3.1(a)).
+    #[serde(default = "yes")]
+    pub shear_at_d: bool,
+    /// Put live and roof live load on the spans that make each result worst.
+    #[serde(default = "yes")]
+    pub pattern_live: bool,
+    /// Run snow through the partial loading cases of ASCE 7 7.5.
+    #[serde(default = "yes")]
+    pub pattern_snow: bool,
+    /// An overhang's deflection limit is taken over this many times its
+    /// length (IBC Table 1604.3: 2).
+    #[serde(default = "two")]
+    pub overhang_limit: f64,
+
     /// Moisture content over 19% in service (16% for glulam).
     #[serde(default)]
     pub wet: bool,
@@ -327,6 +352,10 @@ fn yes() -> bool {
     true
 }
 
+fn two() -> f64 {
+    2.0
+}
+
 fn default_msr() -> String {
     "2100f-1.8E".into()
 }
@@ -371,6 +400,12 @@ impl Default for WoodBeamInput {
             depth_in: 11.875,
             max_width_in: 0.0,
             max_depth_in: 0.0,
+            own: OwnValues::default(),
+            temperature: Temperature::To100,
+            shear_at_d: true,
+            pattern_live: true,
+            pattern_snow: true,
+            overhang_limit: 2.0,
             wet: false,
             incised: false,
             repetitive: false,
@@ -535,9 +570,10 @@ impl Geometry {
     }
 
     /// The length a deflection limit L/n is taken over: the span, or twice
-    /// an overhang (IBC Table 1604.3, cantilevers).
-    pub fn limit_length_ft(&self, k: usize) -> f64 {
-        self.line.segments().get(k).map(|s| if s.overhang { 2.0 * s.length() } else { s.length() }).unwrap_or(0.0)
+    /// an overhang (IBC Table 1604.3, cantilevers), or as the engineer set
+    /// it (`overhang`).
+    pub fn limit_length_ft(&self, k: usize, overhang: f64) -> f64 {
+        self.line.segments().get(k).map(|s| if s.overhang { overhang * s.length() } else { s.length() }).unwrap_or(0.0)
     }
 }
 
@@ -662,6 +698,19 @@ pub struct Factors {
     pub e_min_adj: f64,
     pub fbe: f64,
     pub kcr: f64,
+    /// Ct on E and Emin where it is not `ct`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ct_e: Option<f64>,
+    /// Set by the engineer: CL for the top edge, Cb, and any other factor on
+    /// Fb or Fv.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl_set: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cb: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_fb: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_fv: Option<f64>,
     /// What changes when the beam bends the other way (over an interior
     /// support, along an overhang). None on a simple span.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -680,9 +729,17 @@ pub struct Hogging {
     pub le_in: f64,
     pub rb: f64,
     pub fbe: f64,
+    /// CL for the bottom edge, set by the engineer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl_set: Option<f64>,
 }
 
 impl Factors {
+    /// Ct on E and Emin.
+    pub fn ct_for_e(&self) -> f64 {
+        self.ct_e.unwrap_or(self.ct)
+    }
+
     /// Fb, ℓe, RB and FbE for one way of bending.
     pub fn bent(&self, hogging: bool) -> (f64, f64, f64, f64) {
         match (hogging, &self.hogging) {
@@ -905,8 +962,30 @@ fn look(loc: &str, keys: &[&str], out: &str) -> Result<f64, String> {
         .ok_or_else(|| format!("{NDS} {loc} has no {out} for {}", keys.join(" ")))
 }
 
-/// The section the input names (with the product, for glulam and SCL).
+/// The section the check works with: the one the input names, at the
+/// engineer's own width, depth and density where they gave them.
 pub fn section_of(i: &WoodBeamInput) -> Result<(Section, Option<&'static Product>), String> {
+    let (mut s, p) = named_section(i)?;
+    let own = i.own_now();
+    if own.b_in.is_none() && own.d_in.is_none() && own.density_pcf.is_none() {
+        return Ok((s, p));
+    }
+    let density = own.density_pcf.unwrap_or(s.weight_plf * 144.0 / s.area);
+    s.b = own.b_in.unwrap_or(s.b);
+    s.d = own.d_in.unwrap_or(s.d);
+    if !(s.b > 0.0 && s.d > 0.0) {
+        return Err("Your own width and depth must be greater than zero".into());
+    }
+    s.area = s.b * s.d;
+    s.s = s.b * s.d * s.d / 6.0;
+    s.i = s.b * s.d.powi(3) / 12.0;
+    s.weight_plf = s.area / 144.0 * density;
+    Ok((s, p))
+}
+
+/// The section the input names, at its dressed or listed size (with the
+/// product, for glulam and SCL).
+fn named_section(i: &WoodBeamInput) -> Result<(Section, Option<&'static Product>), String> {
     let n = i.plies_n();
     let (label, b, d, product, density) = match i.member {
         MemberKind::Sawn => {
@@ -971,7 +1050,12 @@ fn fmt_in(x: f64) -> String {
 /// checked too; zero for a simple span.
 pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span_ft: f64, longest_ft: f64) -> Result<Factors, String> {
     let mut cites = vec![nds("4.3", "Adjustment of reference design values")];
-    let ct = 1.0;
+    let own = i.own_now();
+    let (ct, ct_e) = i.temperature.ct(i.wet)?;
+    let ct_e = (ct_e != ct).then_some(ct_e);
+    if i.temperature != Temperature::To100 {
+        cites.push(nds("Table 2.3.3", "Temperature factor"));
+    }
     let kcr = look("3.5.2", &[if i.wet { "wet" } else { "dry" }], "Kcr")?;
     cites.push(nds("3.5.2", "Long-term loading"));
     let mut f = match i.member {
@@ -1005,7 +1089,7 @@ pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span
             Factors {
                 fb: v.fb, fv: v.fv, fc_perp: v.fc_perp, e: v.e, e_min: v.e_min,
                 cm_fb, cm_fv, cm_fc_perp: cm_fc, cm_e, ct, ci_fb, ci_e, cf, cv: 1.0, cr,
-                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, hogging: None, cites,
+                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, ct_e, cl_set: None, cb: None, other_fb: None, other_fv: None, hogging: None, cites,
             }
         }
         MemberKind::Timber => {
@@ -1030,7 +1114,7 @@ pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span
             Factors {
                 fb: v.fb, fv: v.fv, fc_perp: v.fc_perp, e: v.e, e_min: v.e_min,
                 cm_fb, cm_fv, cm_fc_perp: cm_fc, cm_e, ct, ci_fb, ci_e, cf, cv: 1.0, cr: 1.0,
-                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, hogging: None, cites,
+                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, ct_e, cl_set: None, cb: None, other_fb: None, other_fv: None, hogging: None, cites,
             }
         }
         MemberKind::Glulam => {
@@ -1051,13 +1135,13 @@ pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span
             Factors {
                 fb: p.fb, fv: p.fv, fc_perp: p.fc_perp, e: p.e, e_min: p.e_min,
                 cm_fb, cm_fv, cm_fc_perp: cm_fc, cm_e, ct, ci_fb: 1.0, ci_e: 1.0, cf: 1.0, cv, cr: 1.0,
-                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, hogging: None, cites,
+                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, ct_e, cl_set: None, cb: None, other_fb: None, other_fv: None, hogging: None, cites,
             }
         }
         MemberKind::Scl => {
             let p = product.ok_or("no SCL product")?;
-            if i.wet {
-                return Err("SCL makers publish no wet service values. Use treated sawn lumber or glulam, or keep the member dry.".into());
+            if i.wet && [own.cm_fb, own.cm_fv, own.cm_fc_perp, own.cm_e].contains(&None) {
+                return Err("SCL makers publish no wet service values. Use treated sawn lumber or glulam, keep the member dry, or enter all four CM factors yourself.".into());
             }
             let cv = (12.0 / sec.d).powf(p.depth_exp);
             let cr = if i.repetitive && i.plies_n() >= 3.0 { look("8.3.7", &["repetitive"], "Cr")? } else { 1.0 };
@@ -1069,29 +1153,60 @@ pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span
             Factors {
                 fb: p.fb, fv: p.fv, fc_perp: p.fc_perp, e: p.e, e_min: p.e_min,
                 cm_fb: 1.0, cm_fv: 1.0, cm_fc_perp: 1.0, cm_e: 1.0, ct, ci_fb: 1.0, ci_e: 1.0, cf: 1.0, cv, cr,
-                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, hogging: None, cites,
+                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, ct_e, cl_set: None, cb: None, other_fb: None, other_fv: None, hogging: None, cites,
             }
         }
     };
+    // The engineer's own values, where they gave them.
+    for (v, own) in [
+        (&mut f.fb, own.fb), (&mut f.fv, own.fv), (&mut f.fc_perp, own.fc_perp), (&mut f.e, own.e), (&mut f.e_min, own.e_min),
+        (&mut f.cf, own.cf), (&mut f.cv, own.cv), (&mut f.cr, own.cr), (&mut f.kcr, own.kcr),
+        (&mut f.ci_fb, own.ci), (&mut f.ci_e, own.ci_e),
+        (&mut f.cm_fv, own.cm_fv), (&mut f.cm_fc_perp, own.cm_fc_perp), (&mut f.cm_e, own.cm_e),
+    ] {
+        if let Some(x) = own {
+            if !(x.is_finite() && x > 0.0) {
+                return Err("A design value or factor of your own must be greater than zero".into());
+            }
+            *v = x;
+        }
+    }
+    if i.wet && i.member == MemberKind::Sawn {
+        // The table's 1150 psi rule, on the values in use.
+        f.cm_fb = if f.fb * f.cf <= 1150.0 { 1.0 } else { look("Table 4A", &["Fb"], "CM")? };
+    }
+    f.cm_fb = own.cm_fb.unwrap_or(f.cm_fb);
+    if own.ct.is_some() || own.ct_e.is_some() {
+        let e = own.ct_e.unwrap_or(f.ct_for_e());
+        f.ct = own.ct.unwrap_or(f.ct);
+        f.ct_e = (e != f.ct).then_some(e);
+    }
+    (f.cl_set, f.cb, f.other_fb, f.other_fv) = (own.cl, own.cb, own.other_fb, own.other_fv);
     // Beam stability (3.3.3): le from Table 3.3.3, single span or
     // cantilever, any load.
-    f.e_min_adj = f.e_min * f.cm_e * f.ct * f.ci_e;
-    let slender = |lu_ft: f64, e_min_adj: f64| -> (f64, f64, f64) {
+    f.e_min_adj = f.e_min * f.cm_e * f.ct_for_e() * f.ci_e;
+    let slender = |lu_ft: f64, le_ft: Option<f64>, e_min_adj: f64| -> (f64, f64, f64) {
         let lu = lu_ft.max(0.0) * 12.0;
-        if lu <= 0.0 {
+        let r = lu / sec.d;
+        let le = match le_ft {
+            Some(le) => le.max(0.0) * 12.0,
+            None if r < 7.0 => 2.06 * lu,
+            None if r <= 14.3 => 1.63 * lu + 3.0 * sec.d,
+            None => 1.84 * lu,
+        };
+        if le <= 0.0 {
             return (0.0, 0.0, 0.0);
         }
-        let r = lu / sec.d;
-        let le = if r < 7.0 { 2.06 * lu } else if r <= 14.3 { 1.63 * lu + 3.0 * sec.d } else { 1.84 * lu };
         let rb = (le * sec.d / (sec.b * sec.b)).sqrt();
         (le, rb, 1.20 * e_min_adj / (rb * rb))
     };
-    (f.le_in, f.rb, f.fbe) = slender(i.unbraced_ft, f.e_min_adj);
+    (f.le_in, f.rb, f.fbe) = slender(i.unbraced_ft, own.le_ft, f.e_min_adj);
     if longest_ft > 0.0 {
         let lu_ft = i.bottom_unbraced_ft.unwrap_or(longest_ft).max(0.0);
-        let (le_in, rb, fbe) = slender(lu_ft, f.e_min_adj);
+        let (le_in, rb, fbe) = slender(lu_ft, own.le_bottom_ft, f.e_min_adj);
         let fb = product.map(|p| p.fb_neg).filter(|_| i.member == MemberKind::Glulam).unwrap_or(f.fb);
-        f.hogging = Some(Hogging { fb, lu_ft, le_in, rb, fbe });
+        let fb = own.fb_neg.unwrap_or(fb);
+        f.hogging = Some(Hogging { fb, lu_ft, le_in, rb, fbe, cl_set: own.cl_bottom });
     }
     if f.le_in > 0.0 || f.hogging.is_some_and(|h| h.le_in > 0.0) {
         f.cites.push(nds("3.3.3", "Beam stability factor"));
@@ -1366,6 +1481,8 @@ struct Blocks {
     near: [Vec<Solved>; 4],
     totals: [f64; 4],
     uniform: [f64; 4],
+    /// Loads are placed for the worst effect: live, and snow.
+    pattern: [bool; 2],
 }
 
 impl Blocks {
@@ -1383,8 +1500,8 @@ impl Blocks {
         let face = shear_face_ft(g);
         let totals = [0, 1, 2, 3].map(|k: usize| cases[k].total().abs());
         let all = [0, 1, 2, 3].map(|k: usize| split(&cases[k]));
-        let near = [0, 1, 2, 3].map(|k: usize| split(&cases[k].for_shear(&line, face, sec.d / 12.0)));
-        Ok(Blocks { line, segs, all, near, totals, uniform })
+        let near = if i.shear_at_d { [0, 1, 2, 3].map(|k: usize| split(&cases[k].for_shear(&line, face, sec.d / 12.0))) } else { all.clone() };
+        Ok(Blocks { line, segs, all, near, totals, uniform, pattern: [i.pattern_live, i.pattern_snow] })
     }
 
     /// The parts of each length's snow that ASCE 7 7.5 has a continuous
@@ -1394,7 +1511,7 @@ impl Blocks {
     fn snow(&self) -> Vec<Vec<f64>> {
         let n = self.segs.len();
         let mut out = vec![vec![1.0; n]];
-        if n < 2 {
+        if n < 2 || !self.pattern[1] {
             return out;
         }
         for end in [0, n - 1] {
@@ -1422,7 +1539,7 @@ impl Blocks {
             let helps = |x: f64| if up { x > 0.0 } else { x < 0.0 };
             for (s, row) in on.iter_mut().enumerate() {
                 for case in [1, 3] {
-                    if k[case] != 0.0 && !helps(effect(case, s)) {
+                    if self.pattern[0] && k[case] != 0.0 && !helps(effect(case, s)) {
                         row[case] = 0.0;
                     }
                 }
@@ -1596,12 +1713,12 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
     let bearings = bearings_at(i, &sec, &f, &combos, g)?;
     let bearing = bearings.iter().max_by(|a, b| a.ratio().total_cmp(&b.ratio())).expect("two supports").clone();
 
-    let ei = f.e * f.cm_e * f.ct * f.ci_e * sec.i;
+    let ei = f.e * f.cm_e * f.ct_for_e() * f.ci_e * sec.i;
     let (deflection, dead_factor, total_combo) = deflection_of(i, &sec, product, f.kcr, ei, g)?;
     let live_in = deflection.live_in;
     let total_in = deflection.total_in;
     let live_combo = deflection.live_combo.clone();
-    let shear_g = product.filter(|p| i.member == MemberKind::Scl && p.g_shear > 0.0).map(|p| p.g_shear);
+    let own = own::replaced(i);
     let item = |name: &str, demand: f64, capacity: f64, unit: &str, combo: &str| {
         let ratio = if capacity > 0.0 { demand / capacity } else { f64::INFINITY };
         BeamItem { name: name.into(), demand, capacity, unit: unit.into(), ratio, combo: combo.into() }
@@ -1653,8 +1770,25 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
             ));
         }
     }
-    if continuous {
+    notes.extend(crate::own::left_out_notes(&i.left_out(), &sec.label));
+    if !own.is_empty() {
+        notes.push(own_note(&own, &i.own.why));
+    }
+    if !i.shear_at_d {
+        notes.push("Design shear counts every load, at the support: the reduction of NDS 3.4.3.1(a) is turned off.".into());
+    }
+    if continuous && !(i.pattern_live && i.pattern_snow) {
+        let what = match (i.pattern_live, i.pattern_snow) {
+            (false, false) => "Live, roof live and snow load are",
+            (false, true) => "Live and roof live load are",
+            _ => "Snow load is",
+        };
+        notes.push(format!("{what} on every span at once: loads are not placed for the worst effect (ASCE 7 4.3.3 and 7.5 ask for it)."));
+    }
+    if continuous && i.pattern_live && i.pattern_snow {
         notes.push("Live and roof live load are put on the spans that make each result worst (ASCE 7 4.3.3), and snow is run through the partial loading cases of ASCE 7 7.5. Supports are taken as level and unyielding.".into());
+    }
+    if continuous {
         if i.bottom_unbraced_ft.is_none() {
             notes.push(format!("The bottom edge is in compression where the beam bends over a support. It is taken as unbraced for the longest span or overhang, {} ft; enter its real unbraced length if something holds it.", trim2(longest)));
         }
@@ -1671,7 +1805,9 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
     {
         notes.push(format!("{}: some numbers are still marked ? in the code library ({}); check them against the maker's current literature.", p.label, p.source));
     }
-    if shear_g.is_some() {
+    if i.own_now().g_shear.is_some() {
+        notes.push("Deflection adds shear deflection, M/(κGA) with κ = 5/6 and the G you entered. Enter the true (shear-free) E with it.".into());
+    } else if shear_modulus(i, product).is_some() {
         notes.push("Deflection uses the maker's true E and adds shear deflection, M/(κGA) with κ = 5/6 and the maker's G.".into());
     }
     if i.member == MemberKind::Sawn && i.plies_n() > 1.0 {
@@ -1687,7 +1823,9 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
     if entered.bands.iter().chain([]).any(|b| b.amounts.iter().any(|a| a.not_gravity)) || entered.points.iter().any(|p| p.amounts.iter().any(|a| a.not_gravity)) {
         notes.push("Wind, seismic and other non-gravity loads are shown on the picture but are not in the gravity combinations checked here.".into());
     }
-    notes.push("Temperature factor Ct = 1.0: sustained temperatures up to 100 °F.".into());
+    if i.temperature == Temperature::To100 && i.own.ct.is_none() {
+        notes.push("Temperature factor Ct = 1.0: sustained temperatures up to 100 °F.".into());
+    }
     if !entered.points.is_empty() {
         notes.push("Point loads need a post or blocking below the beam's support to carry them; check the post and its bearing too.".into());
     }
@@ -1699,6 +1837,11 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
     // After the loads: the uniform ones, and the tapered ones when there are any.
     let at = steps.iter().rposition(|s| s.title.ends_with("loads by case") || s.title == TAPERED_STEP).map_or(3, |k| k + 1);
     steps.insert(at, reaction_step(g, &blocks, &cb));
+    if !own.is_empty() {
+        let at = steps.iter().position(|s| s.title == "Adjustment factors").unwrap_or(0);
+        let (title, formula, subst, result) = own_step(&own, &i.own.why);
+        steps.insert(at, Step { title, formula, subst, result, cites: vec![] });
+    }
 
     Ok(WoodBeamResult {
         geometry: g.clone(),
@@ -1769,6 +1912,23 @@ pub fn combo_checks(i: &WoodBeamInput, sec: &Section, f: &Factors, g: &Geometry)
     combos_of(i, sec, f, &Blocks::of(i, sec, g)?)
 }
 
+/// CD of the shortest load in a combination: the engineer's, or NDS Table
+/// 2.3.2.
+fn cd_of(i: &WoodBeamInput, duration: &str) -> Result<f64, String> {
+    let own = match duration {
+        "permanent" => i.own.cd_dead,
+        "ten_years" => i.own.cd_live,
+        "two_months" => i.own.cd_snow,
+        "seven_days" => i.own.cd_roof_live,
+        _ => None,
+    };
+    match own {
+        Some(cd) if cd > 0.0 => Ok(cd),
+        Some(_) => Err("A load duration factor must be greater than zero".into()),
+        None => look("Table 2.3.2", &[duration], "CD"),
+    }
+}
+
 /// The gravity combinations that have load in them (D alone always).
 fn combos_used(i: &WoodBeamInput, totals: &[f64; 4]) -> Result<Vec<(String, [f64; 4], &'static str)>, String> {
     Ok(crate::combos::asd(&i.asce7, false)?
@@ -1793,14 +1953,14 @@ fn combos_of(i: &WoodBeamInput, sec: &Section, f: &Factors, b: &Blocks) -> Resul
     let snow = b.snow();
     let ways: &[bool] = if b.segs.len() > 1 { &[false, true] } else { &[false] };
 
-    let fv_base = f.fv * f.cm_fv * f.ct * f.ci_fb;
+    let fv_base = f.fv * f.cm_fv * f.ct * f.ci_fb * f.other_fv.unwrap_or(1.0);
     let mut combos = Vec::new();
     let mut gov_bend = -1.0;
     let mut gov = 0;
     // ASCE 7 2.4.1 in the project's edition, gravity rows only, each with
     // the load duration of its shortest load (NDS 2.3.2).
     for (name, k, dur) in combos_used(i, &b.totals)? {
-        let cd = look("Table 2.3.2", &[dur], "CD")?;
+        let cd = cd_of(i, dur)?;
         let mut bends: Vec<(Bend, Vec<[f64; 4]>)> = Vec::new();
         for &hogging in ways {
             let mut best = (0.0f64, 0.0f64, vec![[1.0; 4]; b.segs.len()]);
@@ -1815,8 +1975,9 @@ fn combos_of(i: &WoodBeamInput, sec: &Section, f: &Factors, b: &Blocks) -> Resul
             }
             let (m, x, on) = best;
             let (fb, le, _, fbe) = f.bent(hogging);
-            let fb_star = fb * cd * f.cm_fb * f.ct * f.cf * f.ci_fb * f.cr;
-            let cl = beam_stability(le, fbe, fb_star);
+            let fb_star = fb * cd * f.cm_fb * f.ct * f.cf * f.ci_fb * f.cr * f.other_fb.unwrap_or(1.0);
+            let set = if hogging { f.hogging.and_then(|h| h.cl_set) } else { f.cl_set };
+            let cl = set.unwrap_or_else(|| beam_stability(le, fbe, fb_star));
             // Sawn: CL applies with CF. Glulam and SCL: the lesser of CL and CV.
             let fb_adj = match i.member {
                 MemberKind::Sawn | MemberKind::Timber => fb_star * cl,
@@ -1904,14 +2065,14 @@ pub fn bearings_at(i: &WoodBeamInput, sec: &Section, f: &Factors, combos: &[Comb
     // Bearing (3.10) at each support: Cb = 1, as at the end of a member (an
     // interior support shorter than 6 in could take more, so this is safe);
     // CD does not apply.
-    let fc_beam = f.fc_perp * f.cm_fc_perp * f.ct;
+    let fc_beam = f.fc_perp * f.cm_fc_perp * f.ct * f.cb.unwrap_or(1.0);
     let cm_support = if i.wet { look("Table 4A", &["Fc_perp"], "CM")? } else { 1.0 };
     let mut bearings = Vec::new();
     for (e, (_, end)) in i.in_order().into_iter().enumerate() {
         let at = |c: &ComboCheck| c.r_max[e];
         let c = combos.iter().max_by(|a, b| at(a).total_cmp(&at(b))).expect("D is always checked");
         let support = support_fc_perp(end);
-        let fc_support = support.map(|(v, _)| v * cm_support * f.ct).unwrap_or(fc_beam);
+        let fc_support = support.map(|(v, _)| i.own.fc_perp_support.unwrap_or(v) * cm_support * f.ct).unwrap_or(fc_beam);
         let fc_min = fc_beam.min(fc_support);
         let reaction = at(c);
         // A support that only ever lifts needs no bearing.
@@ -1938,6 +2099,13 @@ pub fn bearings_at(i: &WoodBeamInput, sec: &Section, f: &Factors, combos: &[Comb
     Ok(bearings)
 }
 
+/// G for shear deflection: the engineer's, or the maker's for SCL. None: E
+/// is apparent and no shear term is added.
+fn shear_modulus(i: &WoodBeamInput, product: Option<&Product>) -> Option<f64> {
+    let maker = product.filter(|_| i.member == MemberKind::Scl).map(|p| p.g_shear);
+    i.own_now().g_shear.or(maker).filter(|g| *g > 0.0)
+}
+
 /// Deflection (NDS 3.5): each part of each case's shape superposed along
 /// the beam with the loads placed for the worst of every span and overhang,
 /// for the transient load alone and for the total on the chosen basis.
@@ -1950,7 +2118,7 @@ pub fn deflection_of(i: &WoodBeamInput, sec: &Section, product: Option<&Product>
     // SCL with a published shear modulus: E is the bending E, so add shear
     // deflection, which follows the moment: M(x) / (κ G A) from the chord
     // between supports, κ = 5/6 for a rectangle.
-    let kga = product.filter(|p| i.member == MemberKind::Scl && p.g_shear > 0.0).map(|p| 5.0 / 6.0 * p.g_shear * sec.area);
+    let kga = shear_modulus(i, product).map(|g| 5.0 / 6.0 * g * sec.area);
     let shapes = table(&b.all, |s| {
         let mut d = s.unit_deflection(&b.line);
         if let Some(kga) = kga {
@@ -1995,7 +2163,7 @@ pub fn deflection_of(i: &WoodBeamInput, sec: &Section, product: Option<&Product>
     let dead_word = if dead_factor == 1.0 { "D".to_string() } else { format!("{dead_factor}D") };
     let spans: Vec<SpanDeflection> = (0..n)
         .map(|k| {
-            let limit_ft = g.limit_length_ft(k);
+            let limit_ft = g.limit_length_ft(k, i.overhang_limit);
             SpanDeflection {
                 name: g.segment_name(k),
                 limit_ft,
@@ -2080,7 +2248,7 @@ pub fn end_reactions(i: &WoodBeamInput, sec: &Section, g: &Geometry) -> Result<V
 /// temperature, when it is softer wood (jack studs or a plate).
 pub fn support_fc(i: &WoodBeamInput, e: usize, ct: f64) -> Result<Option<f64>, String> {
     let cm = if i.wet { look("Table 4A", &["Fc_perp"], "CM")? } else { 1.0 };
-    Ok(i.in_order().get(e).and_then(|(_, s)| support_fc_perp(s)).map(|(v, _)| v * cm * ct))
+    Ok(i.in_order().get(e).and_then(|(_, s)| support_fc_perp(s)).map(|(v, _)| i.own.fc_perp_support.unwrap_or(v) * cm * ct))
 }
 
 /// Reactions of the combination that governs bending, from the reactions
@@ -2259,15 +2427,25 @@ fn steps(
         MemberKind::Scl => format!("CV = (12/d)^n = {:.3} (maker's depth factor)", f.cv),
         MemberKind::Timber => format!("CF = {:.3} (beams and stringers over 12 in.: (12/d)^(1/9))", f.cf),
     };
+    let cds = [("permanent", "D"), ("ten_years", "D+L"), ("two_months", "snow"), ("seven_days", "roof live")]
+        .map(|(dur, what)| {
+            let cd = cd_of(i, dur).unwrap_or(1.0);
+            format!("{} {what}", if (cd * 10.0).fract().abs() < 1e-9 { format!("{cd:.1}") } else { format!("{cd:.2}") })
+        })
+        .join(", ");
+    let others: String = [("on E, Ct", f.ct_e), ("other factor on Fb", f.other_fb), ("other factor on Fv", f.other_fv), ("Cb", f.cb)]
+        .into_iter()
+        .filter_map(|(n, v)| v.map(|v| format!("{n} = {v:.2};  ")))
+        .collect();
     out.push(step(
         "Adjustment factors",
         "Fb′ = Fb·CD·CM·Ct·CL·CF·CV·Ci·Cr  (CL and CV: lesser governs)",
-        format!(
+        others + &format!(
             "Fb = {} psi, Fv = {} psi, Fc⊥ = {} psi, E = {} psi;  CM = {:.2}/{:.2}/{:.2}/{:.2} (Fb/Fv/Fc⊥/E), Ct = {:.2}, Ci = {:.2}, Cr = {:.2}, {size}",
             n0(f.fb), n0(f.fv), n0(f.fc_perp), n0(f.e), f.cm_fb, f.cm_fv, f.cm_fc_perp, f.cm_e, f.ct, f.ci_fb, f.cr
         ),
         format!(
-            "CD is per combination: 0.9 D, 1.0 D+L, 1.15 snow, 1.25 roof live; combinations from {} 2.4.1",
+            "CD is per combination: {cds}; combinations from {} 2.4.1",
             ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone())
         ),
         fac,

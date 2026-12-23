@@ -9,18 +9,23 @@
 //! `$trimmer`, `$post` are `checked-by wood.column`).
 
 mod describe;
+mod inputs;
 pub mod page;
 pub mod work;
 
 pub(crate) use describe::axial_bars;
-pub use describe::{GOVERNING, capacity, elevation, schema, section, views};
+pub use describe::{GOVERNING, capacity, elevation, section, views};
+pub use inputs::schema;
 use serde_json::{Value, json};
+use ses_calc::exprs::Derived;
+use ses_calc::schema::InUse;
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome, Pass, Port, PortKind};
 use ses_check::CalcError;
 pub use ses_wood::column::{
     ColumnKind, ColumnOption, ColumnPick, WoodColumnInput, WoodColumnResult, check_and_optimize,
     check_column, optimize, size_options,
 };
+use ses_wood::column::{own::assumed, section_and_factors};
 
 pub const ID: &str = "wood.column";
 
@@ -69,7 +74,11 @@ impl Method for WoodColumnCalc {
         // whose Fc and Ft are the maker's, and the default product changed.
         // 3.0.0 (2026-12-15): load combinations from the code library in the
         // project's ASCE 7 edition (7-22 snow: 0.7S, 0.525S).
-        MethodVersion::new(3, 0, 0)
+        // 3.1.0 (2026-12-23): every reference value and adjustment factor
+        // may be replaced by the engineer's own (`own`); the sustained
+        // temperature and the part of P·e taken are inputs. Left alone, no
+        // number changes (ADR 0138).
+        MethodVersion::new(3, 1, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -100,7 +109,7 @@ impl Method for WoodColumnCalc {
     }
 
     fn schema(&self) -> Option<ses_calc::Schema> {
-        Some(describe::schema())
+        Some(inputs::schema())
     }
 
     fn page(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::page::Page> {
@@ -134,7 +143,18 @@ impl Method for WoodColumnCalc {
         work::work(input, outcome)
     }
 
-    /// Picking a kind sets sizes that make sense for it.
+    /// The calculator's own value for every box of the engineer's.
+    fn in_use(&self, input: &Value) -> Vec<InUse> {
+        facts(input).0
+    }
+
+    /// `b` and `d` of the check, for expressions.
+    fn derived(&self, input: &Value) -> Vec<Derived> {
+        facts(input).1
+    }
+
+    /// Picking a kind sets sizes that make sense for it. A value of the
+    /// engineer's goes with the member it was typed for.
     fn edit(&self, input: &mut Value, path: &str, value: Value) {
         ses_calc::schema::set(input, path, value.clone());
         if path == "/kind" {
@@ -150,7 +170,38 @@ impl Method for WoodColumnCalc {
                 _ => {}
             }
         }
+        if let Some(field) = path.strip_prefix("/own/")
+            && let Ok(mut i) = serde_json::from_value::<WoodColumnInput>(input.clone())
+        {
+            i.claim(field);
+            if let Ok(v) = serde_json::to_value(&i) {
+                *input = v;
+            }
+        }
     }
+}
+
+type Facts = (Vec<InUse>, Vec<Derived>);
+
+/// What the sheet works out that its inputs do not say.
+fn facts(input: &Value) -> Facts {
+    thread_local!(static LAST: crate::assumed::Recent<Facts> = const { crate::assumed::Recent::new() });
+    LAST.with(|l| {
+        l.get(input, || {
+            let Ok(i) = serde_json::from_value::<WoodColumnInput>(input.clone()) else { return Facts::default() };
+            let in_use = crate::own_inputs::in_use(assumed(&i), &i.left_out());
+            let derived = section_and_factors(&i)
+                .map(|(s, ..)| {
+                    const SECTION: &[&str] = &["/plies", "/width_in", "/depth_in", "/own/b_in", "/own/d_in"];
+                    vec![
+                        Derived::new("b", "Narrow side of the section", "in", s.b, SECTION),
+                        Derived::new("d", "Wide side of the section", "in", s.d, SECTION),
+                    ]
+                })
+                .unwrap_or_default();
+            (in_use, derived)
+        })
+    })
 }
 
 pub fn governing(r: &WoodColumnResult) -> Vec<Governing> {

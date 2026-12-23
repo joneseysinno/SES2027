@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ses_book::BookView;
 use ses_calc::Governing;
-use ses_calc::schema::{Kind as InputKind, Schema};
+use ses_calc::schema::{InUse, Kind as InputKind, Schema};
 use ses_calc::sketch::View;
 use ses_calc::work::{SUMMARY_KEY_ROWS, Work, WorkStep};
 
@@ -209,6 +209,8 @@ pub struct Sheet<'a> {
     pub schema: Option<&'a Schema>,
     pub input: &'a Value,
     pub exprs: &'a BTreeMap<String, String>,
+    /// The value in use for each input left blank.
+    pub in_use: &'a [InUse],
     pub views: &'a [View],
     pub work: &'a Work,
     pub warnings: &'a [String],
@@ -503,7 +505,7 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
         if slice.short_inputs {
             r.raw(&short_inputs(&keep, s.input));
         } else if schema.groups.is_empty() || !keep.groups.is_empty() {
-            r.inputs_with(&keep, s.input, s.views, s.exprs);
+            r.inputs_with(&keep, s.input, s.views, s.exprs, s.in_use);
         }
     }
     parts(&mut r, s.own.iter().filter(|(t, _)| has(Kind::Tables, t)));
@@ -718,7 +720,7 @@ mod tests {
     }
 
     fn sheet<'a>(f: &'a Fixture, meta: &'a Meta, exprs: &'a BTreeMap<String, String>) -> Sheet<'a> {
-        Sheet { meta, governing: &f.governing, passes: Some(true), own: &f.own, schedules: &[], options: None, schema: None, input: &Value::Null, exprs, views: &f.views, work: &f.work, warnings: &f.warnings, book: None }
+        Sheet { meta, governing: &f.governing, passes: Some(true), own: &f.own, schedules: &[], options: None, schema: None, input: &Value::Null, exprs, in_use: &[], views: &f.views, work: &f.work, warnings: &f.warnings, book: None }
     }
 
     #[test]

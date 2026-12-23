@@ -121,6 +121,21 @@ pub trait Method: Send + Sync {
         None
     }
 
+    /// The value the method works with for each optional input left blank,
+    /// and where it comes from (a table value, a span). The form shows it
+    /// grey in the empty box, so an assumption is seen before it is
+    /// changed. Called on every edit: cheap, and never fails.
+    fn in_use(&self, _input: &Value) -> Vec<crate::schema::InUse> {
+        Vec::new()
+    }
+
+    /// Numbers the method works out that expressions may name: the design
+    /// span `L`, the section's `b` and `d`. Called on every edit: cheap,
+    /// and leaves out what cannot be worked yet.
+    fn derived(&self, _input: &Value) -> Vec<crate::exprs::Derived> {
+        Vec::new()
+    }
+
     /// A drawing of `input`, for methods whose schema says `sketch: true`.
     /// Called on every edit, so keep it cheap and never fail: draw what can
     /// be drawn and add a warning for the rest.

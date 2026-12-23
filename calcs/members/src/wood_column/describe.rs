@@ -1,163 +1,10 @@
-//! Inputs and pictures for the wood column. One field per row; member
-//! fields show for the kind picked.
+//! Pictures for the wood column. Its inputs are in `inputs`.
 
-use serde_json::{Value, json};
-use ses_calc::loads::LoadList;
-use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
+use serde_json::Value;
 use ses_calc::sketch::{Anchor, Fill, Item, LoadKind, Sketch, Stroke, Unit, View};
-use ses_calc::units::Dim;
-use ses_wood::beam::products;
 use ses_wood::column::{ColumnKind, Ends, WoodColumnInput, WoodColumnResult, check_column};
 
 pub const GOVERNING: &[&str] = &["Slenderness ℓe/d", "Compression", "Compression and bending", "Bearing", "Uplift tension"];
-
-fn nds(loc: &str, title: &str) -> ClauseRef {
-    ClauseRef::new("nds-2024", loc, title)
-}
-
-fn num(path: &str, label: &str, group: &str, unit: &str, dim: Dim) -> InputSpec {
-    InputSpec::new(path, label, group, Kind::number(dim, unit)).drives(GOVERNING)
-}
-
-fn kind_is(kinds: &[&str]) -> When {
-    let v: Vec<Value> = kinds.iter().map(|k| json!(k)).collect();
-    When::is("/kind", &v)
-}
-
-pub fn schema() -> Schema {
-    let glulam_opts: Vec<(&str, &str)> = products::glulams().iter().map(|p| (p.key.as_str(), p.label.as_str())).collect();
-    let scl_opts: Vec<(&str, &str)> = products::column_scl().map(|p| (p.key.as_str(), p.label.as_str())).collect();
-    let species_opts = ses_wood::lumber::species_choices();
-    let grade_opts = ses_wood::lumber::grade_choices();
-    let msr_opts = ses_wood::lumber::msr_choices();
-    Schema {
-        one_picture: None,
-        named_cells: Vec::new(),
-        loads: vec![
-            LoadList::new("/areas", "Tributary areas", "psf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")]),
-            LoadList::new("/axial", "Point loads", "lb", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")]),
-        ],
-        groups: vec![
-            Group::new("length", "Height and bracing").view("height").note(
-                "The height is the unbraced length about the strong axis: top of footing to the underside of the beam. A post in a sheathed wall is braced about its weak axis by the sheathing. From drafting the height follows the column.",
-            ),
-            Group::new("member", "Member").view("section").note(
-                "A solid post, a built-up column of 2x plies, glulam, or a maker's PSL, LVL or LSL (Weyerhaeuser, Boise Cascade). 6x6 and larger are posts and timbers (Table 4D); 4x posts and plies are dimension lumber (Table 4A, Southern Pine 4B, MSR 4C). The table below lists the smallest that pass of every kind; Use puts one on the sheet, and Option adds one to the results and the print.",
-            ),
-            Group::new("service", "Service conditions and base"),
-            Group::new("loads", "Axial loads").view("loads").note(
-                "Loads from the beam or header above come along the force flow when the column is linked in drafting. Add tributary areas (psf × width × length) or point loads in lb. The column's weight is added to dead.",
-            ),
-            Group::new("bending", "Bending").view("bending").report("elevation").note(
-                "A beam bearing on one side of a cap puts the load off centre. Wind on an exterior post bends it about the strong axis; ASD uses 0.6W.",
-            ),
-        ],
-        inputs: vec![
-            num("/height_ft", "Height (unbraced, strong axis)", "length", "ft", Dim::Length).symbol("ℓu").sketch("height").code(nds("3.7.1", "Column stability factor")),
-            InputSpec::new(
-                "/ends",
-                "End conditions",
-                "length",
-                Kind::choice(&[
-                    ("pinned", "Pinned both ends, braced (Ke 1.0)"),
-                    ("fixed_pinned", "Fixed base, pinned top (Ke 0.80)"),
-                    ("fixed", "Fixed both ends (Ke 0.65)"),
-                    ("fixed_free", "Fixed base, free top (Ke 2.10)"),
-                    ("custom", "Typed Ke"),
-                ]),
-            )
-            .help("Almost every wood post is pinned at both ends: a post base and a cap are not moment connections.")
-            .code(nds("Table G1", "Buckling length coefficients"))
-            .drives(GOVERNING),
-            num("/ke", "Ke", "length", "", Dim::Ratio).when(When::is("/ends", &[json!("custom")])),
-            num("/weak_unbraced_ft", "Weak axis unbraced length", "length", "ft", Dim::Length)
-                .help("Blocking or a girt part way up. Zero: the full height.")
-                .when(When::is("/sheathed", &[json!(false)])),
-            InputSpec::new("/sheathed", "Braced by wall sheathing (weak axis)", "length", Kind::Toggle)
-                .help("A king, trimmer or post pack inside a sheathed wall.")
-                .drives(GOVERNING),
-            InputSpec::new(
-                "/kind",
-                "Kind",
-                "member",
-                Kind::choice(&[("sawn", "Solid sawn post"), ("built_up", "Built-up 2x plies"), ("glulam", "Glulam"), ("scl", "PSL, LVL, or LSL (maker library)")]),
-            )
-            .drives(GOVERNING),
-            InputSpec::new(
-                "/post",
-                "Size",
-                "member",
-                Kind::choice(&[("P4x4", "4x4"), ("P4x6", "4x6"), ("P4x8", "4x8"), ("P6x6", "6x6"), ("P6x8", "6x8"), ("P8x8", "8x8")]),
-            )
-            .when(kind_is(&["sawn"]))
-            .code(nds("Table 4A", "Dimension lumber"))
-            .code(nds("Table 4D", "Timbers"))
-            .drives(GOVERNING),
-            num("/plies", "Plies", "member", "", Dim::Ratio).when(kind_is(&["built_up"])).code(nds("15.3", "Built-up columns")),
-            InputSpec::new("/ply", "Ply", "member", Kind::choice(&[("P2x4", "2x4"), ("P2x6", "2x6"), ("P2x8", "2x8")]))
-                .when(kind_is(&["built_up"]))
-                .drives(GOVERNING),
-            InputSpec::new("/fastening", "Plies joined by", "member", Kind::choice(&[("nailed", "Nails (Kf 0.6)"), ("bolted", "Bolts (Kf 0.75)")]))
-                .when(kind_is(&["built_up"]))
-                .code(nds("15.3.2", "Column stability factor for built-up columns"))
-                .drives(GOVERNING),
-            InputSpec::new("/species", "Species", "member", Kind::choice(&species_opts))
-                .when(kind_is(&["sawn", "built_up"]))
-                .drives(GOVERNING),
-            InputSpec::new("/grading", "Grading", "member", Kind::choice(&[("visual", "Visually graded"), ("msr", "Machine stress rated (MSR)")]))
-                .when(kind_is(&["sawn", "built_up"]))
-                .help("MSR is for 4x posts and 2x plies; timbers (6x6 and larger) are visually graded.")
-                .code(nds("Table 4C", "Mechanically graded lumber"))
-                .drives(GOVERNING),
-            InputSpec::new("/grade", "Grade", "member", Kind::choice(&grade_opts))
-                .when(kind_is(&["sawn", "built_up"]).and(When::is_not("/grading", &[json!("msr")])))
-                .help("Dense grades are Southern Pine only; Construction, Standard and Utility are 4 in. wide only; timbers take Select Structural, No.1, No.2 (Dense for DF-L and Southern Pine).")
-                .drives(GOVERNING),
-            InputSpec::new("/msr", "MSR grade", "member", Kind::choice(&msr_opts))
-                .when(kind_is(&["sawn", "built_up"]).and(When::is("/grading", &[json!("msr")])))
-                .help("Fv, Fc⊥ and G come from the species (Table 4C footnote).")
-                .code(nds("Table 4C", "Mechanically graded lumber"))
-                .drives(GOVERNING),
-            InputSpec::new("/glulam", "Combination", "member", Kind::choice(&glulam_opts))
-                .when(kind_is(&["glulam"]))
-                .code(nds("Table 5A", "Glulam reference values"))
-                .drives(GOVERNING),
-            InputSpec::new("/scl", "Product", "member", Kind::choice(&scl_opts)).when(kind_is(&["scl"])).drives(GOVERNING),
-            num("/width_in", "Width b", "member", "in", Dim::Length).symbol("b").when(kind_is(&["glulam", "scl"])).sketch("b"),
-            num("/depth_in", "Depth d", "member", "in", Dim::Length).symbol("d").when(kind_is(&["glulam", "scl"])).sketch("d"),
-            InputSpec::new("/max_width_in", "Widest the optimizer may use", "member", Kind::number(Dim::Length, "in"))
-                .help("3.5 in inside a 2x4 wall, 5.5 in inside a 2x6 wall. Zero: any width."),
-            InputSpec::new("/wet", "Wet service", "service", Kind::Toggle)
-                .help("Over 19% moisture in service: exposed, or on concrete without a barrier.")
-                .code(nds("Table 4A", "Wet service factor"))
-                .drives(GOVERNING),
-            InputSpec::new("/incised", "Incised (treated)", "service", Kind::Toggle)
-                .when(kind_is(&["sawn", "built_up"]))
-                .code(nds("4.3.8", "Incising factor"))
-                .drives(GOVERNING),
-            InputSpec::new(
-                "/base",
-                "Bears on",
-                "service",
-                Kind::choice(&[
-                    ("concrete", "Concrete or a steel post base (end grain)"),
-                    ("spf_plate", "SPF plate or beam"),
-                    ("hem_fir_plate", "Hem-Fir plate or beam"),
-                    ("df_plate", "DF-L plate or beam"),
-                ]),
-            )
-            .code(nds("3.10.1", "Bearing parallel to grain"))
-            .code(nds("3.10.2", "Bearing perpendicular to grain"))
-            .drives(GOVERNING),
-            InputSpec::new("/self_weight", "Add column weight", "loads", Kind::Toggle).drives(GOVERNING),
-            num("/ecc_in", "Load eccentricity", "bending", "in", Dim::Length).symbol("e").sketch("ecc").code(nds("3.9.2", "Bending and axial compression")),
-            num("/wind_psf", "Wind on the face (C&C)", "bending", "psf", Dim::Pressure),
-            num("/wind_width_ft", "Width of wall on the post", "bending", "ft", Dim::Length),
-        ],
-        sketch: false,
-        layout: None,
-    }
-}
 
 pub fn views(i: &WoodColumnInput) -> Vec<View> {
     let r = check_column(i);
@@ -298,14 +145,14 @@ pub fn section(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
     // The axis it buckles about, dashed through the centre.
     let weak = r.factors.buckles == "weak";
     if weak {
-        items.push(line([b / 2.0, -0.1 * s], [b / 2.0, d + 0.1 * s], Stroke::Hidden));
+        items.push(line([b / 2.0, -0.04 * s], [b / 2.0, d + 0.04 * s], Stroke::Hidden));
     } else {
-        items.push(line([-0.1 * s, d / 2.0], [b + 0.1 * s, d / 2.0], Stroke::Hidden));
+        items.push(line([-0.04 * s, d / 2.0], [b + 0.04 * s, d / 2.0], Stroke::Hidden));
     }
-    items.push(note("label", [b / 2.0, d + 0.28 * s], r.section.label.clone(), ts, Anchor::Middle));
+    items.push(note("label", [b / 2.0, d + 0.36 * s], r.section.label.clone(), ts, Anchor::Middle));
     items.push(note(
         "axis",
-        [b / 2.0, d + 0.16 * s],
+        [b / 2.0, d + 0.22 * s],
         format!(
             "buckles about the {} axis: ℓe/d = {:.1}{}",
             r.factors.buckles,
@@ -411,6 +258,8 @@ fn trim(x: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wood_column::schema;
+    use serde_json::json;
     use crate::wood_column::WoodColumnCalc;
     use ses_calc::Method;
 
@@ -427,7 +276,7 @@ mod tests {
         }
         for spec in &s.inputs {
             assert!(s.groups.iter().any(|g| g.id == spec.group), "{}", spec.group);
-            assert!(blank.pointer(&spec.path).is_some(), "missing {}", spec.path);
+            assert!(spec.path.starts_with("/own/") || blank.pointer(&spec.path).is_some(), "missing {}", spec.path);
             if let Some(id) = &spec.sketch {
                 let drawn = pictures.iter().any(|v| v.sketch.items.iter().any(|item| item.id() == Some(id.as_str())));
                 assert!(drawn, "sketch {id} is not drawn");
@@ -450,5 +299,47 @@ mod tests {
         WoodColumnCalc.edit(&mut v, "/kind", json!("glulam"));
         let i: WoodColumnInput = serde_json::from_value(v).unwrap();
         assert_eq!((i.width_in, i.depth_in), (5.125, 6.0));
+    }
+
+    /// Every value the engineer may replace has a box, and every box
+    /// reaches the check.
+    #[test]
+    fn every_own_value_has_a_box_that_works() {
+        use crate::WoodColumnCalc;
+        use ses_calc::Method;
+        use ses_wood::column::own::OwnValues;
+        let s = schema();
+        for (name, ..) in OwnValues::FIELDS {
+            assert!(s.input(&format!("/own/{name}")).is_some(), "no box for {name}");
+        }
+        for spec in s.inputs.iter().filter(|i| i.path.starts_with("/own/") && i.path != "/own/why") {
+            let mut v = WoodColumnCalc.blank();
+            WoodColumnCalc.edit(&mut v, &spec.path, json!(0.5));
+            let i: WoodColumnInput = serde_json::from_value(v.clone()).unwrap();
+            assert_eq!(v.pointer(&spec.path), Some(&json!(0.5)), "{}", spec.path);
+            assert_eq!(i.own_now(), i.own, "{} goes with the member it was typed for", spec.path);
+        }
+    }
+
+    /// Typing in a box lights the checks it moves, and no check moves that
+    /// the box does not name.
+    #[test]
+    fn a_box_names_every_check_it_moves() {
+        use ses_wood::column::own::OwnValues;
+        let schema = super::super::schema();
+        let loaded = WoodColumnInput { wet: true, ecc_in: 1.0, wind_psf: 25.0, wind_width_ft: 3.0, ..WoodColumnInput::default() };
+        let ratios = |i: &WoodColumnInput| super::super::governing(&check_column(i).expect("a column"));
+        let base = ratios(&loaded);
+        for (name, ..) in OwnValues::FIELDS {
+            let spec = schema.input(&format!("/own/{name}")).unwrap_or_else(|| panic!("{name} has no box"));
+            let Some(a) = ses_wood::column::own::assumed(&loaded).into_iter().find(|a| a.name == *name) else { continue };
+            let mut typed = serde_json::to_value(&loaded).expect("json");
+            typed["own"] = serde_json::json!({ *name: a.value * 0.9 });
+            let mut i: WoodColumnInput = serde_json::from_value(typed).expect("an input");
+            i.claim(name);
+            for (g, b) in ratios(&i).iter().zip(&base) {
+                assert!((g.ratio - b.ratio).abs() < 1e-9 || spec.drives.contains(&g.label), "{name} moves {}", g.label);
+            }
+        }
     }
 }

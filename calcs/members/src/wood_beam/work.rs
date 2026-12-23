@@ -72,7 +72,7 @@ fn inside_of(node: &str) -> &'static [&'static str] {
         "reactions_at" => &["Span and bearing"],
         "line_loads" => &["Uniform loads by case", "Tapered loads"],
         "combos" => &["Reactions,"],
-        "factors" => &["Adjustment factors"],
+        "factors" => &["Values set by the engineer", "Adjustment factors"],
         "shape" => &["Deflection"],
         _ => &[],
     }

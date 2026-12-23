@@ -167,6 +167,7 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
             on_commit,
             generation,
             CalcForm {
+                method: Some(ses_calc_ui::MethodRef(&CranePad)),
                 schema: schema.clone(),
                 locked: save.locked(),
                 uses: save.uses(),

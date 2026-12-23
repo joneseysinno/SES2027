@@ -1,5 +1,5 @@
 # Wood column and post (method wood.column, engine ses_wood::column).
-# Written 2026-12-15 against wood.column 3.0.0. Every topic says what the
+# Written 2026-12-15 against wood.column 3.0.0; the engineer's own values, temperature and the part of P·e taken for 3.1.0. Every topic says what the
 # code does today; where SES differs from the textbook way, "why" says so.
 # Textbook locations are chapters, never pages, and end in `?` until aj
 # has checked them against the office copy.
@@ -80,6 +80,30 @@ limits
   - Vertical seismic (Ev) is not added.
 hand
   For each row, add the factored cases and divide by CD; the largest P/CD is the row that governs a post with no bending.
+
+topic factors | Reference values, adjustment factors, and values the engineer sets
+steps Values set by the engineer; Column stability factor
+views section
+eq Fc* = Fc × CD × CM × Ct × CF × Ci
+eq Fb′ = Fb × CD × CM × Ct × CL × CF × Ci
+eq Emin′ = Emin × CM × Ct × Ci
+cite nds-2024 @ 4.3 | Adjustment of reference design values for sawn lumber.
+cite nds-2024 @ Table 4A | Reference design values, wet service and size factors for dimension lumber.
+cite nds-2024 @ Table 2.3.3 | Temperature factor Ct.
+cite nds-2024 @ 4.3.8 | Incising factor Ci.
+cite breyer7 @ Ch. 4 ? | The adjustment factors and their physical reasons.
+idea
+  The supplement tabulates each value for a standard piece: dry, at normal temperature, under a normal load duration. Each factor corrects for one way the real post differs. A factor that does not apply is 1.0.
+derivation
+  The factors come from tests of the same grade with one condition changed, so they multiply: wet wood is weaker (CM), sustained heat over 100 °F weakens it (Ct: 0.8 and 0.7 on strength when dry, 0.9 on Emin), incisions cut fibres (Ci), and smaller pieces are stronger per square inch (CF).
+why
+  SES reads each one from the code library and shows it, with its source, in a blank box on the sheet. The engineer may type another. The check then uses the typed value everywhere the calculator's would have been, and the step "Values set by the engineer" prints each beside the value it replaced, with the reason given. A value that belongs to one material (Fc, CM, c, Kf) or one section (CF, CP, CL, b, d) stays with the material or section it was typed for: another post in the sizing table keeps the calculator's value.
+assumes
+  - A typed value is right for the post. The calculator does not judge it.
+limits
+  - LVL, PSL and LSL makers give no wet values, so a wet one is checked only with the engineer's own CM.
+hand
+  Look up Fc, Fb and Emin in the printed table and multiply out the factors on the sheet. Check each value set by the engineer against its reason.
 
 topic slenderness | Effective length and slenderness
 steps Effective length and slenderness
@@ -193,7 +217,7 @@ topic bending | Compression and bending together
 steps Compression and bending
 views elevation
 eq (fc / Fc′)² + fb / (Fb′ (1 − fc / FcE1)) ≤ 1.0
-eq M = P e  (eccentric load);  M = w ℓ² / 8  (wind on the face)
+eq M = P e  (eccentric load, times the part of P·e the engineer takes; 1 unless changed);  M = w ℓ² / 8  (wind on the face)
 cite nds-2024 @ 3.9.2 | Bending and axial compression.
 cite nds-2024 @ Eq. 3.9-3 | The interaction equation with the amplification term.
 cite breyer7 @ Ch. 7 ? | Beam-columns and the P-Δ amplification.
