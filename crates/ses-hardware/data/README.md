@@ -13,8 +13,19 @@ against the printed pages yet.** Never add a row from memory.
 | `straps.csv` | Catalog C-C-2026 pp. 291-292 | ICC-ES ESR-2105 (January 2026) |
 | `strap_spans.csv` | Catalog C-C-2026 p. 292, Floor to Floor Span Table | C-C-2019: the MSTC and MST rows agree |
 | `coils.csv` | Catalog C-C-2026 p. 296 | ESR-2105 loads and nails; end lengths are the catalog's alone |
+| `ties.csv` | Catalog C-C-2026 p. 300 (H/TSP table) | none yet: ICC-ES ESR-2613 was not reachable |
+| `girder_ties.csv` | Catalog C-C-2026 p. 307 (LGT, HGT) | none yet |
+| `rafter_hangers.csv` | Catalog C-C-2026 p. 126 (LRUZ) | none yet |
 
 Things to look at when checking:
+
+* `ties.csv` F1 is along the wall plate, F2 across it (p. 289, Unity Equation).
+  The plans' H1 is no longer listed; H1A is what the 2026 catalog has.
+* H2.5A on a 2x4 truss bottom chord with 1 1/2" nails holds 260 lb only
+  (p. 300 note 12).
+* `rafter_hangers.csv` `carried_by` ledger is the row for a single 2x carrying
+  member. Over 45 degrees the download is 0.85 of the table (p. 126).
+
 
 * HDUE5's height reads 11 15/16 in the catalog and 11 5/16 in the flier. The
   catalog's is used. It changes the drawing only.

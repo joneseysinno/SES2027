@@ -954,7 +954,7 @@ pub struct WoodBeamResult {
 pub const CASES: [&str; 4] = ["Dead", "Live", "Snow", "Roof live"];
 
 /// A value from the code library: the first lookup of `loc` with output `out`.
-fn look(loc: &str, keys: &[&str], out: &str) -> Result<f64, String> {
+pub(crate) fn look(loc: &str, keys: &[&str], out: &str) -> Result<f64, String> {
     ses_codes::catalog()
         .edition(NDS)
         .and_then(|e| e.provision(loc))
@@ -1216,7 +1216,7 @@ pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span
 }
 
 /// CL from Eq. 3.3-6 for Fb* (1 when braced).
-fn beam_stability(le_in: f64, fbe: f64, fb_star: f64) -> f64 {
+pub(crate) fn beam_stability(le_in: f64, fbe: f64, fb_star: f64) -> f64 {
     if le_in <= 0.0 || fb_star <= 0.0 {
         return 1.0;
     }

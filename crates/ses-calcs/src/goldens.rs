@@ -587,6 +587,49 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 to(TransferInput { length_ft: 16.0, wind_lb: 3000.0, seismic_lb: 6500.0, clip: "LTP4".into(), clip_spacing_in: 24.0, ..Default::default() }),
             ));
         }
+        "wood.roof_framing" => {
+            use calc_members::roof_framing::{RoofInput as In, RoofKind};
+            use ses_wood::roof::StepAt;
+            use ses_wood::{Nominal, Species};
+            // The Bailey house (S-2). Snow is provisional: pg = 64 psf and
+            // W2 = 0.55 stand in for the ASCE Hazard Tool values. Balanced
+            // 0.7 × 1.2 × 64 = 53.76 psf; the surcharge is hd γ / √S.
+            let bailey = In { snow_psf: 53.76, dead_psf: 15.0, roof_live_psf: 20.0, plate_species: Species::DougFirLarch, seat_in: 5.5, ..In::default() };
+            let great = In { span_ft: 38.0, slope_in12: 6.0, wind_up_psf: 24.6, wind_up_overhang_psf: Some(40.0), surcharge_psf: 39.8, surcharge_ft: 8.1, ..bailey.clone() };
+            out.push(Case::new("bailey_great_room_truss", to(great.clone())));
+            // The same truss on the plans' own basis: Pf 30.8 psf at service level.
+            out.push(Case::new("bailey_great_room_truss_2021", to(In { snow_psf: 30.8, surcharge_psf: 26.0, surcharge_ft: 8.0, asce7: "asce-7-16".into(), ..great.clone() })));
+            out.push(Case::new(
+                "bailey_garage_attic_truss",
+                to(In { span_ft: 27.0, slope_in12: 10.0, attic_dead_psf: 10.0, attic_live_psf: Some(40.0), attic_from_ft: 7.0, attic_to_ft: Some(20.0), wind_up_psf: 27.0, ..bailey.clone() }),
+            ));
+            out.push(Case::new(
+                "bailey_wing_girder",
+                to(In { kind: RoofKind::Girder, span_ft: 12.7, carried_ft: 34.0, plies: 2.0, surcharge_psf: 37.0, surcharge_ft: 7.6, wind_up_psf: 27.0, ..bailey.clone() }),
+            ));
+            out.push(Case::new(
+                "bailey_porch_jack_with_drift",
+                to(In {
+                    kind: RoofKind::Jack,
+                    span_ft: 7.0,
+                    slope_in12: 4.0,
+                    by_maker: true,
+                    step_at: StepAt::High,
+                    drift_psf: 60.0,
+                    drift_ft: 11.0,
+                    wind_up_psf: 40.0,
+                    ..bailey.clone()
+                }),
+            ));
+            // What a stick-framed roof needs: rafter, hanger, ridge beam.
+            let rafter = In { kind: RoofKind::Rafter, span_ft: 12.0, slope_in12: 6.0, spacing_in: 16.0, ridge_span_ft: 14.0, surcharge_psf: 25.0, surcharge_ft: 6.0, snow_psf: 40.0, ..In::default() };
+            out.push(Case::new("rafter_and_ridge", to(rafter.clone())));
+            out.push(Case::new("rafter_kept_too_small", to(In { kept: true, nominal: Nominal::N2x6, wind_up_psf: 60.0, ridge_both_sides: false, ..rafter.clone() })));
+            let mut own = In { kind: RoofKind::Jack, span_ft: 10.0, slope_in12: 3.0, lateral_along_lb: 60.0, lateral_across_lb: 40.0, overbuild_psf: 7.0, overbuild_from_ft: 4.0, step_at: StepAt::High, sliding_psf: 25.0, sliding_ft: 15.0, wind_up_psf: 45.0, ..In::default() };
+            own.nails_per_stud = Some(2.0);
+            own.own = ses_wood::roof::OwnValues { nail_z_lb: Some(405.0), lu_up_ft: Some(0.0), why: "5 in structural screws; gypsum on the soffit".into(), ..Default::default() };
+            out.push(Case::new("porch_2x_jack_with_own_screws", to(own)));
+        }
         "wood_shearwall" => {
             use calc_wood_lateral::WoodShearwallInput as In;
             out.push(Case::new("simple", to(In::simple_example())));
