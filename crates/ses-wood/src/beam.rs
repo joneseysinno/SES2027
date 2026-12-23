@@ -2101,7 +2101,9 @@ pub fn bearings_at(i: &WoodBeamInput, sec: &Section, f: &Factors, combos: &[Comb
 
 /// G for shear deflection: the engineer's, or the maker's for SCL. None: E
 /// is apparent and no shear term is added.
-fn shear_modulus(i: &WoodBeamInput, product: Option<&Product>) -> Option<f64> {
+/// The shear modulus deflection counts, psi: the maker's for SCL, or the
+/// engineer's own. `None`: no shear deflection is added.
+pub fn shear_modulus(i: &WoodBeamInput, product: Option<&Product>) -> Option<f64> {
     let maker = product.filter(|_| i.member == MemberKind::Scl).map(|p| p.g_shear);
     i.own_now().g_shear.or(maker).filter(|g| *g > 0.0)
 }

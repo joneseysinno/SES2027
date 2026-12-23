@@ -24,7 +24,7 @@ use ses_calc::schema::Schema;
 use ses_calc::sketch::View;
 use ses_calc::work::{Work, WorkStep};
 
-use crate::doc::{Meta, Pictures, Report, num, step_html};
+use crate::doc::{Meta, Pictures, Report, beside, num, step_html};
 use crate::math::{expr_html, text_html};
 use crate::svg::view_html;
 use crate::verify::{Recheck, recheck};
@@ -143,7 +143,8 @@ pub fn sources_html(t: &Textbook) -> String {
 fn step_block(t: &Textbook, k: usize, rc: &[Recheck], pictures: &mut Pictures) -> String {
     let s = &t.steps[k];
     let own = t.work.map(|w| pictures.of_step(w, &s.number(k))).unwrap_or_default();
-    format!("{}{}{own}", step_html(k, s), recheck_html(rc))
+    let step = format!("{}{}{}", step_html(k, s), recheck_html(rc), own.pointer);
+    format!("{}{}", beside(&step, &own.figures, 1), own.tables)
 }
 
 fn legend() -> String {

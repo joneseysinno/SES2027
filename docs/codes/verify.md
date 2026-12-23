@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1227 provisions, 272 equations (each with golden cases), 1433 table rows.
+Library: 15 editions, 1229 provisions, 272 equations (each with golden cases), 1433 table rows.
 
 ## ASCE 7-16
 
@@ -240,6 +240,7 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth.
 - **Table 2.3.3** Temperature factor Ct: number or title
 - **2.3.7** Time effect factor (LRFD only): number or title; row `1.4D` → lambda = 0.6; row `1.2D+1.6L_storage` → lambda = 0.7; row `1.2D+1.6L_occupancy` → lambda = 0.8; row `1.2D+1.6L_impact` → lambda = 1.25; row `1.2D+1.6S` → lambda = 0.8; row `1.2D+1.6Lr` → lambda = 0.8; row `with_W_or_E` → lambda = 1
 - **3.2.1** Span of bending members: note: continuous beams: centre to centre of the bearings
+- **3.3.3.7** Limit on the slenderness ratio: number or title
 - **Table 4A** Reference design values for visually graded dimension lumber: row `HF Const` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 975, 600, 150, 405, 1550, 1300000, 470000
 - **Table 4C** Reference design values for mechanically graded dimension lumber: row `1800f-1.5E` → Fb, Ft, Fc, E, Emin = 1800, 1300, 1750, 1500000, 760000; row `1800f-1.6E` → Fb, Ft, Fc, E, Emin = 1800, 1175, 1750, 1600000, 810000
 - **Table 4D** Reference design values for visually graded timbers: row `SPF SS BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 1100, 650, 125, 425, 775, 1300000, 470000; row `SPF No1 BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 900, 450, 125, 425, 625, 1300000, 470000; row `SPF No2 BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 600, 300, 125, 425, 425, 1000000, 370000; row `SPF SS PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 1050, 700, 125, 425, 800, 1300000, 470000; row `SPF No1 PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 850, 550, 125, 425, 700, 1300000, 470000; row `SPF No2 PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 500, 325, 125, 425, 500, 1000000, 370000
@@ -254,6 +255,7 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; di
 - **Table 2.3.6** Resistance factor phi: number or title
 - **2.3.7** Time effect factor (LRFD only): number or title; row `1.4D` → lambda = 0.6; row `1.2D+1.6L_storage` → lambda = 0.7; row `1.2D+1.6L_occupancy` → lambda = 0.8; row `1.2D+1.6L_impact` → lambda = 1.25; row `1.2D+1.6S` → lambda = 0.8; row `1.2D+1.6Lr` → lambda = 0.8; row `with_W_or_E` → lambda = 1
 - **3.2.1** Span of bending members: note: continuous beams: centre to centre of the bearings
+- **3.3.3.7** Limit on the slenderness ratio: number or title
 - **3.4.3** Shear design at supports: note: uniform load within d of the support face may be left out of V; a point load there at x from the face may be taken as x/d of itself (3.4.3.1(a))
 - **3.5.2** Long-term loading: note: dry: seasoned lumber, glulam, SCL in dry service; wet: unseasoned lumber or wet service
 - **5.3.10** Shear reduction factor (glulam): number or title

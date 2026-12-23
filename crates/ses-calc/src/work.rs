@@ -316,6 +316,46 @@ pub struct StepTable {
     pub rows: Vec<Vec<String>>,
 }
 
+/// One check as the calc package prints it: what is there, what is allowed,
+/// the combination that governs and the clause it comes from (ADR 0148).
+/// Numbers, not text, so the electronic audit can divide them again.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct CheckRow {
+    pub label: String,
+    /// Symbols, printed with the numbers: "fb" against "Fb′".
+    pub demand_sym: String,
+    pub demand: f64,
+    pub capacity_sym: String,
+    pub capacity: f64,
+    pub unit: String,
+    pub ratio: f64,
+    /// The load combination or place that governs.
+    pub at: String,
+    /// Where the check comes from ("NDS 2024 3.3").
+    pub code: String,
+}
+
+/// One number of the sheet worked out a second time by another method.
+/// The electronic audit compares the two (ADR 0148).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct SecondLook {
+    pub what: String,
+    /// How the second number was found, in a few words.
+    pub by: String,
+    pub sheet: f64,
+    pub again: f64,
+    pub unit: String,
+    /// The difference allowed, as a part of the larger of the two.
+    pub within: f64,
+}
+
+impl SecondLook {
+    pub fn agrees(&self) -> bool {
+        let size = self.sheet.abs().max(self.again.abs());
+        self.sheet.is_finite() && self.again.is_finite() && (self.sheet - self.again).abs() <= self.within * size + 1e-9
+    }
+}
+
 /// What the three result levels print beyond the outcome itself
 /// (aj, 2026-12-15; ADR 0078, AGENTS.md rule 18):
 ///
@@ -338,6 +378,23 @@ pub struct Work {
     /// the governing force), for the one-page summary.
     #[serde(default)]
     pub key: Vec<(String, String)>,
+    /// The codes the sheet is worked to ("IBC 2024", "ASCE 7-22 2.4.1, ASD").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub basis: Vec<String>,
+    /// Each check with its demand and capacity. Empty: the views print the
+    /// outcome's ratios alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckRow>,
+    /// What this member hands to the one below, unfactored and by case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passes_on: Option<StepTable>,
+    /// The result picture that goes beside the sheet's own on the one page
+    /// (shear, moment and deflection).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagram: Option<View>,
+    /// Numbers worked out again another way, for the electronic audit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub second: Vec<SecondLook>,
 }
 
 /// A one-page summary keeps at most this many key results.
