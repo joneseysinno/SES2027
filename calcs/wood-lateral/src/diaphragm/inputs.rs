@@ -8,15 +8,16 @@ use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, NamedCell, Sch
 use ses_calc::units::Dim;
 use ses_wood::lumber::{grade_choices, species_choices};
 
-const GOV: &[&str] = &["Diaphragm", "Sheathing", "Zone A", "Chord", "Collector", "Open front"];
+const GOV: &[&str] = &["Diaphragm", "Sheathing", "Zone A", "Chord", "Collector", "Splice", "Drag connection", "Open front"];
 
 /// The ratios each card's inputs drive (see `governing`): a card's header
 /// says what changing it does.
 fn pod_ratios(group: &str) -> &'static [&'static str] {
     match group {
         "geometry" => &["Diaphragm", "Aspect", "Open front"],
-        "sheathing" => &["Sheathing", "Zone A"],
-        "framing" => &["Chord", "Collector"],
+        "sheathing" => &["Sheathing", "Zone A", "Drag connection"],
+        "framing" => &["Chord", "Collector", "Splice", "Drag connection"],
+        "joints" => &["Splice", "Drag connection"],
         "openfront" => &["Open front"],
         _ => &["Diaphragm", "Sheathing"],
     }
@@ -124,8 +125,12 @@ fn wall_lines() -> Vec<InputSpec> {
                     .help("Rigid only. Blank: the line's shear wall length.")
                     .example("2 for a line twice as stiff as one of 1.")
                     .code(asce("12.8.4", "Horizontal distribution of forces")),
+                opt_col("/depth_ft", "Length", "ft", Dim::Length)
+                    .help("Length of the roof or floor edge on this line. Blank: the whole depth W.")
+                    .example("41.7 where an L-shaped plan is shorter there.")
+                    .basis(DRAWINGS),
             ],
-            json!({ "label": "", "x_ft": 0.0, "rigidity": null }),
+            json!({ "label": "", "x_ft": 0.0, "rigidity": null, "depth_ft": null }),
         )
         .help("Where shear walls hold the diaphragm.")
         .example("0 and L for a simple box; add one at L/2 for a wall in the middle.")
@@ -318,7 +323,7 @@ fn sheathing() -> Vec<InputSpec> {
             .code(t())
             .when(two_zones()),
         toggle("/high_load", "High-load (two or three lines of nails)", g)
-            .help("Several lines of nails at each panel edge, with special inspection.")
+            .help("Several lines of nails at each panel edge, with special inspection. Type vn and Ga from Table 4.2B under Sheathing capacity factors.")
             .example("No for a house.")
             .code(sdpws("Table 4.2B", "High-load blocked diaphragms")),
     ]
@@ -343,6 +348,11 @@ fn framing() -> Vec<InputSpec> {
             .help("On the seismic part of the collector force.")
             .example("1.0 where the light-frame exception applies, otherwise 2.5 or 3.")
             .code(asce("12.10.2.1", "Collector elements requiring load combinations with overstrength")),
+        toggle("/irregular", "Irregular, SDC D to F", g)
+            .help("Adds 25% to the seismic force in collectors and their connections. A re-entrant corner (an L, T or U plan) is one of the irregularities.")
+            .example("Yes for an L-shaped house in SDC D.")
+            .code(asce("12.3.3.4", "Increase in forces caused by irregularities"))
+            .note("Not added where Ω0 is more than 1."),
         num("/chord_hole_area_in2", "Bolt hole area in chord", g, "in²", Dim::Area)
             .symbol("Ahole")
             .help("Taken off the chord's area.")
@@ -372,6 +382,57 @@ fn framing() -> Vec<InputSpec> {
         .help("Slip at each chord splice adds to the deflection. None: no slip.")
         .example("One row for each splice of the tension chord.")
         .code(sdpws("Eq. 4.2-1", "Deflection of a simple-span blocked diaphragm")),
+    ]
+}
+
+fn joints() -> Vec<InputSpec> {
+    let g = "joints";
+    let lap = || When::is("/splice", &[json!("lap")]);
+    let strap = || When::is("/splice", &[json!("strap")]);
+    let yields = || nds("Table 12.3.1A", "Yield limit equations");
+    const MAKER: &str = "Simpson Strong-Tie's allowable loads, 160 column.";
+    vec![
+        choice("/splice", "Plates cross a joint by", g, &[("lap", "Nailed lap of the double top plate"), ("strap", "Steel strap")])
+            .help("Takes the larger of the chord force and the drag force.")
+            .example("Strap where a beam cuts the plates or the plate height steps.")
+            .code(sdpws("4.2", "Wood-frame diaphragms")),
+        choice("/splice_nail", "Plate nail", g, &[("16d common", "16d common, 0.162 × 3-1/2 in"), ("16d box", "16d box, 0.135 × 3-1/2 in"), ("10d common", "10d common, 0.148 × 3 in")])
+            .when(lap())
+            .help("Nails through one plate into the other.")
+            .example("16d box is what many general notes call 16d.")
+            .code(yields()),
+        opt("/splice_nails", "Nails each side of the joint", g, "", Dim::Ratio)
+            .when(lap())
+            .help("Blank: as many as the force needs.")
+            .example("12.")
+            .code(yields()),
+        num("/splice_lap_ft", "Lap past the joint", g, "ft", Dim::Length)
+            .when(lap())
+            .help("Sets how close the nails are, in two rows.")
+            .example("4.")
+            .basis(DRAWINGS),
+        choice(
+            "/splice_strap",
+            "Strap",
+            g,
+            &[("", "Lightest that works"), ("CS22", "CS22"), ("CS20", "CS20"), ("CS18", "CS18"), ("CS16", "CS16"), ("CS14", "CS14"), ("MSTC28", "MSTC28"), ("CMSTC16", "CMSTC16"), ("MSTC40", "MSTC40"), ("CMST14", "CMST14"), ("CMST12", "CMST12")],
+        )
+        .when(strap())
+        .help("Every nail its catalog lists.")
+        .example("MSTC40 for a 4 kip drag.")
+        .basis(MAKER),
+        choice("/drag_clip", "Clip, drag to top plate", g, &[("a34_f1", "A34, load F1"), ("a34_f2", "A34, load F2"), ("a35_f1", "A35, load F1"), ("a35_f2", "A35, load F2")])
+            .help("Clips hold a drag truss, beam or strut to the plate of the wall it drags into. F1 and F2 are the catalog's two directions in the plane of the plate.")
+            .example("A34, F2, the lower, until the detail shows the direction.")
+            .basis(MAKER),
+        opt("/drag_clips", "Clips on the most loaded drag", g, "", Dim::Ratio)
+            .help("Blank: as many as the force needs.")
+            .example("8.")
+            .basis(MAKER),
+        num("/drag_rows", "Rows of sheathing nails into the drag", g, "", Dim::Ratio)
+            .help("Sheathing that runs over the drag has one row, loaded from both sides. Where panels meet on it, each has its own.")
+            .example("2 where panels meet over a doubled truss.")
+            .code(yields()),
     ]
 }
 
@@ -435,6 +496,11 @@ fn load_factors() -> Vec<InputSpec> {
             .help("Where the soil pushes against wind or seismic.")
             .example("0 where the soil may be dug away.")
             .code(asce("2.4.1", "Basic combinations")),
+        own("irregular", "Kirr", "Irregular building, on collectors", g, "", Dim::Ratio)
+            .when(When::is("/irregular", &[json!(true)]))
+            .help("On the seismic part of the drag force.")
+            .example("1.25.")
+            .code(asce("12.3.3.4", "Increase in forces caused by irregularities")),
         own("cd_short", "CD", "CD, wind and seismic", g, "", Dim::Ratio)
             .help("Load duration on the chord and collector, and the base of the earth allowable.")
             .example("1.6 for ten minutes.")
@@ -511,14 +577,15 @@ fn chord_factors() -> Vec<InputSpec> {
 /// The checks a value of the engineer's moves.
 fn moves(field: &str) -> &'static [&'static str] {
     match field {
+        "irregular" => &["Collector", "Splice", "Drag connection"],
         "vn" | "omega_w" | "omega_e" | "omega_h" | "species" => &["Sheathing", "Zone A"],
         "vn_b" => &["Zone A"],
         "ga" => &["Open front"],
         "ft" | "cm" | "ct" | "cf" => &["Chord", "Collector"],
         "aspect" => &["Aspect"],
         "cantilever_ft" | "cantilever_aspect" => &["Open front"],
-        "torsion" | "f_w" | "f_e" | "f_h" | "f_h_resist" => &["Sheathing", "Zone A", "Chord", "Collector", "Open front"],
-        "cd_short" | "cd_perm" => &["Sheathing", "Zone A", "Chord", "Collector"],
+        "torsion" | "f_w" | "f_e" | "f_h" | "f_h_resist" => &["Sheathing", "Zone A", "Chord", "Collector", "Splice", "Drag connection", "Open front"],
+        "cd_short" | "cd_perm" => &["Sheathing", "Zone A", "Chord", "Collector", "Splice", "Drag connection"],
         _ => GOV,
     }
 }
@@ -533,12 +600,13 @@ pub fn schema() -> Schema {
         ),
         Group::new("sheathing", "Sheathing and nailing").view("nailing"),
         Group::new("framing", "Chords, collectors and framing").view("chords"),
+        Group::new("joints", "Plate splices and drag connections").view("joints"),
         Group::new("capacity", "Sheathing capacity factors").folded().note("A blank box shows the value in use and where it comes from. Type in it to use your own; clear it to go back."),
         Group::new("chordfactors", "Chord factors and limits").folded().note("Ft′ = Ft CD CM Ct CF."),
         Group::new("fbd", "Free body diagram and load sharing").view("fbd").note(
             "The governing combination: loads below, wall-line reactions above, then the shear V and moment M along the length (v = V/W, chord force T = M/W).",
         ),
-        Group::new("wind", "Wind").view("wind").note("Strength-level wind on the walls this diaphragm props: w = p × h. The sheet applies 0.6W."),
+        Group::new("wind", "Wind").view("wind").note("Strength-level wind on the walls this diaphragm props: w = p × h. The sheet applies the ASD factor."),
         Group::new("seismic", "Seismic").view("seismic").note(
             "Strength-level diaphragm force: w = Cp × (dead psf × W + wall plf). Cp is Fpx/wpx from the seismic sheet (between 0.2 and 0.4 SDS·Ie). The sheet applies 0.7E.",
         ),
@@ -552,7 +620,7 @@ pub fn schema() -> Schema {
         ),
     ];
     let mut inputs = Vec::new();
-    for card in [geometry(), wall_lines(), sharing(), loads(), sheathing(), framing(), open_front(), load_factors(), capacity(), chord_factors()] {
+    for card in [geometry(), wall_lines(), sharing(), loads(), sheathing(), framing(), joints(), open_front(), load_factors(), capacity(), chord_factors()] {
         inputs.extend(card);
     }
     for i in &mut inputs {
@@ -561,7 +629,7 @@ pub fn schema() -> Schema {
         }
         let labels = match i.path.as_str() {
             "/earth_basis" => &["Sheathing", "Zone A"][..],
-            "/g_override" => &["Sheathing", "Zone A"][..],
+            "/g_override" => &["Sheathing", "Zone A", "Splice", "Drag connection"][..],
             "/chord_e_psi" | "/chord_splices" => &["Open front"][..],
             p => p.strip_prefix("/own/").map_or_else(|| pod_ratios(&i.group), moves),
         };
@@ -577,7 +645,7 @@ pub fn schema() -> Schema {
         sketch: true,
         layout: Some(Layout {
             columns: vec![
-                ids(&["geometry", "lines", "sheathing", "framing", "capacity", "chordfactors"]),
+                ids(&["geometry", "lines", "sheathing", "framing", "joints", "capacity", "chordfactors"]),
                 ids(&["fbd", "wind", "seismic", "earth", "points", "loadfactors", "openfront"]),
             ],
             sketch: SketchPlace::Top,

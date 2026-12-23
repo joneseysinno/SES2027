@@ -8,7 +8,9 @@
 //! ([`lines`]).
 
 mod checks;
+pub mod joints;
 pub mod lines;
+pub mod options;
 pub mod own;
 mod statics;
 mod tables;
@@ -18,10 +20,12 @@ pub use checks::{
     deflection_cantilever_point, deflection_cantilever_uniform, deflection_simple, earth_allowable,
     load_duration_factors,
 };
+pub use joints::{DragClip, Joints, SpliceKind};
 pub use lines::{Distribution, Loads, Piece, Point, Station};
+pub use options::{Schedule, ScheduleOption, size_options};
 pub use statics::{
     ChordSplice, Geometry, LoadCaseForce, MultiBayResult, Opening, StaticsResult, analyze,
-    analyze_multi_bay, bay_geometries, collector_force, net_depth, reactions,
+    analyze_multi_bay, bay_geometries, collector_along, collector_force, net_depth, reactions,
     zone_a_length_simple,
 };
 pub use tables::{
@@ -202,6 +206,11 @@ pub struct WallLine {
     /// length on the line (the full depth when the line has no segments).
     #[serde(default)]
     pub rigidity: Option<f64>,
+    /// Length of the diaphragm edge along this line, where it is shorter
+    /// than the depth (an L-shaped plan). Shear walls on the line measure
+    /// from its own start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth_ft: Option<f64>,
 }
 
 /// A shear wall on a wall line, named by the line's label (a link, not nesting).
@@ -291,6 +300,39 @@ pub struct WoodDiaphragmInput {
     #[serde(default = "one")]
     pub omega0: f64,
 
+    /// SDC D to F with an irregularity 12.3.3.4 names (a re-entrant corner
+    /// is one): 25% more seismic force in collectors and their connections,
+    /// unless Ω0 is already in them.
+    #[serde(default)]
+    pub irregular: bool,
+
+    /// How the top plate crosses a joint, and with what.
+    #[serde(default)]
+    pub splice: SpliceKind,
+    #[serde(default = "plate_nail")]
+    pub splice_nail: String,
+    /// Nails each side of the joint. Blank: as many as the force needs.
+    #[serde(default)]
+    pub splice_nails: Option<f64>,
+    #[serde(default = "lap")]
+    pub splice_lap_ft: f64,
+    /// Blank: the lightest strap that works.
+    #[serde(default)]
+    pub splice_strap: String,
+    /// Clip from the drag to the wall's top plate.
+    #[serde(default)]
+    pub drag_clip: DragClip,
+    /// Clips on the most loaded drag. Blank: as many as it needs.
+    #[serde(default)]
+    pub drag_clips: Option<f64>,
+    /// Rows of sheathing nails into the drag: 2 where panels meet on it.
+    #[serde(default = "one")]
+    pub drag_rows: f64,
+
+    /// ASCE 7 edition of the load factors: the project's.
+    #[serde(default = "asce7")]
+    pub asce7: String,
+
     #[serde(default)]
     pub torsionally_irregular: bool,
     #[serde(default)]
@@ -314,6 +356,18 @@ fn one() -> f64 {
     1.0
 }
 
+fn plate_nail() -> String {
+    "16d common".into()
+}
+
+fn lap() -> f64 {
+    4.0
+}
+
+fn asce7() -> String {
+    crate::combos::DEFAULT_ASCE7.into()
+}
+
 /// A, B, ... Z, then 27, 28...
 pub fn default_label(i: usize) -> String {
     if i < 26 {
@@ -324,7 +378,7 @@ pub fn default_label(i: usize) -> String {
 }
 
 fn line(x: f64) -> WallLine {
-    WallLine { label: String::new(), x_ft: x, rigidity: None }
+    WallLine { label: String::new(), x_ft: x, rigidity: None, depth_ft: None }
 }
 
 impl Default for WoodDiaphragmInput {
@@ -364,6 +418,16 @@ impl Default for WoodDiaphragmInput {
             chord_splices: Vec::new(),
             earth_basis: EarthBasis::Wind,
             omega0: 1.0,
+            irregular: false,
+            splice: SpliceKind::Lap,
+            splice_nail: plate_nail(),
+            splice_nails: None,
+            splice_lap_ft: lap(),
+            splice_strap: String::new(),
+            drag_clip: DragClip::default(),
+            drag_clips: None,
+            drag_rows: 1.0,
+            asce7: asce7(),
             torsionally_irregular: false,
             multi_story: false,
             cd: None,
@@ -421,6 +485,54 @@ impl WoodDiaphragmInput {
                 from_ft: Some(0.0),
                 to_ft: Some(30.0),
             }],
+            ..Self::default()
+        }
+    }
+
+    /// The Bailey residence roof (sheets A-1 and S-2), wind and seismic
+    /// north-south. Four lines: garage west wall, west drag truss, east drag
+    /// truss, east wall. Lengths along each line are scaled off the plans.
+    ///
+    /// Wind is ASCE 7-22 MWFRS by hand, sheet 2's job in a project: 115 mph,
+    /// Exposure C, mean roof height 19 ft, Kh 0.89, Kd 0.85, Ke 1.0, G 0.85:
+    /// 28.3 psf on walls (0.8 + 0.5) and 19.6 psf on the roof's height
+    /// (0.3 + 0.6). Seismic is Cp = SDS / R = 0.667 / 6.5, under the 0.2
+    /// SDS floor of 12.10.1.1, so 0.2 × 0.667 = 0.133.
+    pub fn bailey_example() -> Self {
+        let on = |label: &str, x_ft: f64, depth: f64| WallLine { label: label.into(), x_ft, rigidity: None, depth_ft: Some(depth) };
+        let wall = |line: &str, y_ft: f64, length_ft: f64| WallSegment { line: line.into(), y_ft, length_ft };
+        let wind = |h_ft: f64, add_plf: f64, a: f64, b: f64| WindLoad { p_psf: 28.3, h_ft, add_plf, from_ft: Some(a), to_ft: Some(b) };
+        Self {
+            depth_ft: 54.5,
+            length_ft: 83.5,
+            wall_lines: vec![on("1", 0.0, 54.5), on("2", 30.5, 47.2), on("3", 71.0, 41.7), on("4", 83.5, 41.7)],
+            // y from the south end of each line. Line 1 has the 18 ft garage
+            // door from 3.5 ft; line 2's wall is Bedroom 1's east wall; line
+            // 3's is Bedroom 3's west wall; line 4's has windows left out.
+            wall_segments: vec![
+                wall("1", 21.5, 26.0),
+                wall("2", 27.3, 19.9),
+                wall("3", 21.3, 20.4),
+                wall("4", 0.0, 24.0),
+            ],
+            wind: vec![
+                // Garage and bedroom wing: a gable end, half of the 12.6 ft rise.
+                wind(5.35 + 6.3, 0.0, 0.0, 30.5),
+                // Great room: 14 ft plate, 10 ft of roof.
+                wind(7.0, 196.0, 30.5, 71.0),
+                // East wing: 9 ft plate, 9.3 ft of roof.
+                wind(4.6, 182.0, 71.0, 83.5),
+            ],
+            // Two 10 psf exterior walls, half of 11 ft.
+            seismic: vec![SeismicLoad { coef: 0.133, dead_psf: 15.0, wall_plf: 110.0, from_ft: None, to_ft: None }],
+            thickness: PanelThickness::T7_16,
+            nail: CommonNail::N8d,
+            blocked: false,
+            panel_case: PanelCase::Case1,
+            irregular: true,
+            // S-2 calls out (8) A34 at each drag truss.
+            drag_clip: DragClip::A34F1,
+            drag_clips: Some(8.0),
             ..Self::default()
         }
     }
@@ -494,6 +606,15 @@ pub struct LineResult {
     /// Combination and basis that gave it.
     pub governing: String,
     pub collector_lb: f64,
+    /// Where along the line that is, ft from its start.
+    #[serde(default)]
+    pub collector_at_ft: f64,
+    /// Length of the diaphragm edge on the line, ft.
+    #[serde(default)]
+    pub depth_ft: f64,
+    /// Clips from the drag to the wall that this force needs.
+    #[serde(default)]
+    pub clips: f64,
     /// Reaction / wall length, plf: the unit shear the shear walls see.
     #[serde(default)]
     pub wall_shear_plf: Option<f64>,
@@ -538,6 +659,17 @@ pub struct FreeBody {
     pub x_load: Option<f64>,
 }
 
+/// The most loaded drag line, drawn as a member along the line: the
+/// diaphragm's shear pushes on it, the walls hold it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DragBody {
+    pub label: String,
+    pub combo: String,
+    pub reaction_lb: f64,
+    pub length_ft: f64,
+    pub walls: Vec<(f64, f64)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WoodDiaphragmResult {
     pub passes: bool,
@@ -557,6 +689,12 @@ pub struct WoodDiaphragmResult {
     pub governing_combination: String,
     #[serde(default)]
     pub distribution: Distribution,
+    /// The sheathing and nailing in words, for a schedule.
+    #[serde(default)]
+    pub schedule: String,
+    /// The plate splice, the drag's clips and its nails.
+    #[serde(default)]
+    pub joints: Joints,
     pub chord_force_lb: f64,
     /// Collector force at each wall line (same order as input wall_lines), lb.
     #[serde(default)]
@@ -576,6 +714,8 @@ pub struct WoodDiaphragmResult {
     /// Drawn on the page; not stored (rebuilt from the inputs).
     #[serde(skip)]
     pub free_body: FreeBody,
+    #[serde(skip)]
+    pub drag_body: DragBody,
     pub steps: Vec<Step>,
     pub assumptions: Vec<String>,
 }
@@ -650,7 +790,7 @@ fn table_key(input: &WoodDiaphragmInput) -> Key {
 fn entry_of(key: Key, vn: Option<f64>, ga: Option<f64>) -> Result<TableEntry, CalcError> {
     match (lookup(key), vn, ga) {
         (Ok(e), ..) => Ok(TableEntry { vn: vn.unwrap_or(e.vn), ga: ga.unwrap_or(e.ga), ..e }),
-        (Err(_), Some(vn), Some(ga)) => Ok(TableEntry { vn, ga, table: "SDPWS 2021 Table 4.2A" }),
+        (Err(_), Some(vn), Some(ga)) => Ok(TableEntry { vn, ga, table: if key.high_load { "SDPWS 2021 Table 4.2B" } else if key.blocked { "SDPWS 2021 Table 4.2A" } else { "SDPWS 2021 Table 4.2C" } }),
         (Err(e), ..) => Err(e),
     }
 }
@@ -683,6 +823,15 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     let xs: Vec<f64> = order.iter().map(|o| o.1).collect();
     let sorted_labels: Vec<String> = order.iter().map(|o| labels[o.0].clone()).collect();
 
+    let mut line_depth = Vec::with_capacity(n);
+    for (w, label) in input.wall_lines.iter().zip(&labels) {
+        let d = w.depth_ft.filter(|d| *d > 0.0).unwrap_or(depth);
+        if d > depth + 1e-9 {
+            return Err(CalcError::Invalid(format!("Line {label} is longer than the diaphragm depth")));
+        }
+        line_depth.push(d);
+    }
+
     // Shear walls by line (each segment links to its line by label).
     let mut segs: Vec<Vec<statics::WallSegment>> = vec![Vec::new(); n];
     for s in &input.wall_segments {
@@ -700,7 +849,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         .wall_lines
         .iter()
         .enumerate()
-        .map(|(i, w)| w.rigidity.unwrap_or(if wall_len[i] > 0.0 { wall_len[i] } else { depth }))
+        .map(|(i, w)| w.rigidity.unwrap_or(if wall_len[i] > 0.0 { wall_len[i] } else { line_depth[i] }))
         .collect();
     let k_sorted: Vec<f64> = order.iter().map(|o| k_input[o.0]).collect();
 
@@ -770,7 +919,9 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         ComboSpec { name: format!("{e}E + {h}H"), f_w: 0.0, f_e, f_h, allow: AllowKind::Seismic, cd: cd_short, omega_on_seis: true },
         ComboSpec { name: format!("{hr}H − {e}E"), f_w: 0.0, f_e: -f_e, f_h: f_h_resist, allow: AllowKind::Seismic, cd: cd_short, omega_on_seis: true },
     ];
-    let omega = if input.omega0.is_finite() && input.omega0 > 0.0 { input.omega0 } else { 1.0 };
+    let omega0 = if input.omega0.is_finite() && input.omega0 > 0.0 { input.omega0 } else { 1.0 };
+    // 12.3.3.4: forces that already hold Ω0 do not take the 25% too.
+    let omega = if omega0 > 1.0 { omega0 } else if input.irregular { omega0.max(factors.irregular) } else { omega0 };
     let acc_t = factors.torsion * length * seis.total().abs();
 
     // Reactions (sorted order) for a load set under one basis; `e_frac` is the
@@ -810,7 +961,13 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     let mut governing_combination = String::from("—");
     let mut free_body = FreeBody::default();
     let mut chord_force = 0.0_f64;
+    let mut opening_chord_max = 0.0_f64;
     let mut collector_forces = vec![0.0_f64; n];
+    let mut collector_at = vec![0.0_f64; n];
+    let mut splice_best: (f64, f64, String) = (0.0, cd_short, String::new());
+    let mut drag_best: (f64, f64, usize) = (0.0, cd_short, 0);
+    let mut edge_best: (f64, f64, usize) = (0.0, cd_short, 0);
+    let mut drag_body = DragBody::default();
     let mut line_best: Vec<(f64, String)> = vec![(0.0, String::new()); n];
     let mut zone_a_req = 0.0_f64;
     let mut combo_rows = Vec::new();
@@ -845,12 +1002,27 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
                 v_max = v_max.max(vu);
                 m_max = m_max.max(s.m.abs());
             }
-            let mut drag = 0.0_f64;
-            for o in &input.openings {
-                let xm = o.x_ft + o.length_ft / 2.0;
-                let vb = lines::shear_at(&xs, &r, &load, xm, false).abs();
-                drag = drag.max(vb / depth * o.width_ft * (o.length_ft / 2.0));
+            // Where a line's own edge is shorter than the depth, the shear
+            // each side of it crosses that length.
+            for (j, x) in xs.iter().enumerate() {
+                let b = (line_depth[order[j].0] - (depth - net(*x))).max(1e-9);
+                for left in [true, false] {
+                    v_max = v_max.max(lines::shear_at(&xs, &r, &load, *x, left).abs() / b);
+                }
             }
+            // Beside an opening each strip bends on its own between the
+            // opening's edges, with no moment at mid-opening: a strip h deep
+            // takes V h / Σh, so its edges carry V (a/2) / Σh on top of the
+            // chord force there.
+            let mut opening_chord = 0.0_f64;
+            for o in &input.openings {
+                let (x0, x1) = (o.x_ft, o.x_ft + o.length_ft);
+                let xm = (x0 + x1) / 2.0;
+                let own = lines::shear_at(&xs, &r, &load, xm, false).abs() * (o.length_ft / 2.0) / net(xm).max(1e-9);
+                let whole = stations.iter().filter(|s| s.x >= x0 - 1e-9 && s.x <= x1 + 1e-9).map(|s| s.m.abs()).fold(0.0, f64::max) / depth;
+                opening_chord = opening_chord.max(whole + own);
+            }
+            opening_chord_max = opening_chord_max.max(opening_chord);
             if let Some((w_b, e_b, h_b)) = zone_b {
                 let allow_b = match combo.allow {
                     AllowKind::Wind => w_b,
@@ -871,7 +1043,10 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
             let label = format!("{} ({})", combo.name, basis.name(factors.torsion));
             let mut combo_worst = sheath_r;
 
-            let force_chord = (m_max / depth).max(drag);
+            let force_chord = (m_max / depth).max(opening_chord);
+            if force_chord / combo.cd > splice_best.0 / splice_best.1 {
+                splice_best = (force_chord, combo.cd, format!("chord, {}", combo.name));
+            }
             chord_force = chord_force.max(force_chord);
             let chord = check_chord_or_collector("Chord", "4.2", &ChordCheckInput {
                 species: input.framing_species,
@@ -901,8 +1076,27 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
                 if r_in[i].abs() > line_best[i].0.abs() + 1e-9 {
                     line_best[i] = (r_in[i], label.clone());
                 }
-                let f = collector_force(depth, r_line, &segs[i])?;
-                collector_forces[i] = collector_forces[i].max(f);
+                let (at, f) = collector_along(line_depth[i], r_line, &segs[i])?;
+                if f > collector_forces[i] {
+                    collector_forces[i] = f;
+                    collector_at[i] = at;
+                }
+                if f / combo.cd > drag_best.0 / drag_best.1 {
+                    drag_best = (f, combo.cd, i);
+                    drag_body = DragBody {
+                        label: labels[i].clone(),
+                        combo: combo.name.clone(),
+                        reaction_lb: r_line.abs(),
+                        length_ft: line_depth[i],
+                        walls: segs[i].iter().map(|s| (s.y_ft, s.length_ft)).collect(),
+                    };
+                }
+                if f / combo.cd > splice_best.0 / splice_best.1 {
+                    splice_best = (f, combo.cd, format!("drag on line {}, {}", labels[i], combo.name));
+                }
+                if r_line.abs() / line_depth[i] / combo.cd > edge_best.0 / line_depth[edge_best.2] / edge_best.1 {
+                    edge_best = (r_line.abs(), combo.cd, i);
+                }
                 let coll = check_chord_or_collector("Collector", "4.3", &ChordCheckInput {
                     species: input.framing_species,
                     grade: input.framing_grade,
@@ -991,7 +1185,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         ),
         result: format!(
             "Totals: W = {:.0} lb; E = {:.0} lb; H = {:.0} lb",
-            wind.total(), seis.total(), earth.total()
+            wind.total() + 0.0, seis.total() + 0.0, earth.total() + 0.0
         ),
         check: None,
         note: format!("Combinations: {w}W, {e}E, {h}H, {w}W + {h}H, {e}E + {h}H, and {hr}H − {w}W / {hr}H − {e}E where wind or seismic acts against the soil. CD = {} for earth alone, {} otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.", short(cd_perm), short(cd_short)),
@@ -1045,7 +1239,11 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         ),
         result: format!("Chord force T = {chord_force:.0} lb (largest over combinations)"),
         check: None,
-        note: "Openings reduce the net depth b_net where they sit and add drag at their edges.".into(),
+        note: if input.openings.is_empty() {
+            "No openings: b_net is the whole depth.".into()
+        } else {
+            format!("Openings reduce b_net where they sit. Beside one, each strip bends between the opening's edges: T = M/W + V (a/2) / b_net = {opening_chord_max:.0} lb at most, with V at mid-opening and a its length.")
+        },
     });
     if !set.is_empty() {
         let (title, formula, subst, result) = crate::own::own_step(&set, &input.own.why);
@@ -1155,15 +1353,19 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     steps.push(Step {
         n: "4.1".into(),
         title: "Collector forces".into(),
-        refs: vec![awc_confirm("ASCE 7-22 12.10.2.1", "Collector elements and connections")],
-        formula: "F(y) = (R/W)·y − Σ wall share; seismic share × Ω0".into(),
+        refs: vec![
+            awc_confirm("ASCE 7-22 12.10.2.1", "Collector elements and connections"),
+            awc_confirm("ASCE 7-22 12.3.3.4", "25% more force for irregularities in SDC D to F"),
+        ],
+        formula: format!("F(y) = (R/W)·y − Σ wall share; seismic share × {}", if omega0 > 1.0 { "Ω0" } else if omega > 1.0 { "1.25 (irregular)" } else { "Ω0" }),
         subst: format!(
-            "Wall-line collectors: {}; Ω0 = {omega}",
-            labels.iter().zip(&collector_forces).map(|(l, f)| format!("{l} {f:.0} lb")).collect::<Vec<_>>().join(", ")
+            "Wall-line collectors: {}; seismic × {}",
+            (0..n).map(|i| format!("{} {:.0} lb at y = {:.1} of {:.1} ft", labels[i], collector_forces[i], collector_at[i], line_depth[i])).collect::<Vec<_>>().join(", "),
+            short(omega)
         ),
         result: format!("Governing collector force {collector_force_lb:.0} lb"),
         check: None,
-        note: "ASCE 7-22 §12.10.2.1 light-frame exception is noted but not applied automatically. Enter Ω0 = 1 when the exception applies.".into(),
+        note: "Buildings braced entirely by light-frame shear walls need no Ω0 on collectors (12.10.2.1, exception): enter 1. In SDC D to F a re-entrant corner or another irregularity named in 12.3.3.4 adds 25% to the seismic force in collectors and their connections, unless Ω0 is already there.".into(),
     });
 
     let report_cd = if has_w || has_e { cd_short } else { cd_perm };
@@ -1179,6 +1381,51 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     };
     steps.push(check_chord_or_collector("Chord", "4.2", &chord_input(chord_force)).step);
     steps.push(check_chord_or_collector("Collector", "4.3", &chord_input(collector_force_lb)).step);
+
+    let mut joints = Joints::default();
+    let splice = joints::splice(
+        &joints::Splice {
+            kind: input.splice,
+            force_lb: splice_best.0,
+            from: &splice_best.2,
+            cd: splice_best.1,
+            cd_short,
+            g,
+            nail: &input.splice_nail,
+            nails: input.splice_nails,
+            lap_ft: input.splice_lap_ft,
+            strap: Some(&input.splice_strap),
+        },
+        &mut joints,
+    )
+    .map_err(CalcError::Invalid)?;
+    let drag = joints::drag(
+        &joints::Drag { line: &labels[drag_best.2], force_lb: drag_best.0, clip: input.drag_clip, clips: input.drag_clips, g, cd_ratio: drag_best.1 / cd_short },
+        &mut joints,
+    );
+    let edge = joints::edge(
+        &joints::Edge {
+            line: &labels[edge_best.2],
+            reaction_lb: edge_best.0,
+            length_ft: line_depth[edge_best.2],
+            panel_in: input.thickness.inches(),
+            panel_g: if input.panel_material == PanelMaterial::Osb || input.panel_grade == PanelGrade::StructuralI { 0.50 } else { 0.42 },
+            nail: input.nail.label(),
+            spacing_in: input.boundary_spacing.inches(),
+            rows: input.drag_rows.max(1.0),
+            g,
+            cd: edge_best.1,
+        },
+        &mut joints,
+    )
+    .map_err(CalcError::Invalid)?;
+    for s in [splice, drag, edge] {
+        if let Some(c) = &s.check {
+            passes &= c.ok;
+            gov = gov.max(c.ratio.unwrap_or(0.0));
+        }
+        steps.push(s);
+    }
 
     // ---- deflection (flexible beam per bay; SDPWS 4.2-1 to 4.2-3) -----------
     let e_mod = input.chord_e_psi.unwrap_or(v.e);
@@ -1301,6 +1548,12 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
             reaction_lb: line_best[i].0,
             governing: line_best[i].1.clone(),
             collector_lb: collector_forces[i],
+            collector_at_ft: collector_at[i],
+            depth_ft: line_depth[i],
+            clips: joints::count(collector_forces[i], {
+                let (df, spf) = input.drag_clip.loads();
+                if joints::dense(g) { df } else { spf }
+            }),
             wall_shear_plf: (wall_len[i] > 0.0).then(|| line_best[i].0.abs() / wall_len[i]),
             wind_lb: strength(&combo_rows, &format!("{w}W"), f_w, i),
             seismic_lb: strength(&combo_rows, &format!("{e}E"), f_e, i),
@@ -1315,7 +1568,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         "Earth is the top reaction of a wall spanning from a pinned base to this diaphragm (triangular soil plus uniform surcharge pressure).".into(),
         format!("Earth pressure uses permanent load duration CD = {cd_perm} (NDS Table 2.3.2); wind and seismic use CD = {cd_short}. The shortest duration in a combination governs lumber checks."),
         "Table vn and Ga values are transcribed aids and carry confirm flags until checked against the printed SDPWS.".into(),
-        "Connections, net section at bolts, CLT, and lumber sheathing are not designed.".into(),
+        "Net section at bolts, CLT and lumber sheathing are not designed.".into(),
         "Design aid only. A licensed engineer must review before relying on these values.".into(),
     ];
     if !set.is_empty() {
@@ -1323,6 +1576,18 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     }
     for (_, label, typed_for) in &left_out {
         assumptions.push(format!("{label}: the value you entered is for {typed_for}, so it is not used here."));
+    }
+
+    // The words name the edition the factors came from.
+    if input.asce7 == "asce-7-16" {
+        let old = |t: &mut String| *t = t.replace("ASCE 7-22", "ASCE 7-16");
+        for s in &mut steps {
+            for r in &mut s.refs {
+                old(&mut r.loc);
+            }
+            old(&mut s.note);
+        }
+        assumptions.iter_mut().for_each(old);
     }
 
     Ok(WoodDiaphragmResult {
@@ -1338,6 +1603,8 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         v_allow_earth_plf: v_allow_h,
         governing_combination,
         distribution: input.distribution,
+        schedule: input.nailing(),
+        joints,
         chord_force_lb: chord_force,
         collector_left_lb: collector_forces.first().copied().unwrap_or(0.0),
         collector_right_lb: collector_forces.last().copied().unwrap_or(0.0),
@@ -1348,6 +1615,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         lines: lines_out,
         combos: combo_rows,
         free_body,
+        drag_body,
         steps,
         assumptions,
     })
@@ -1454,6 +1722,45 @@ mod tests {
         let mut inp = WoodDiaphragmInput::open_front_example();
         inp.wall_segments[0].line = "Q".into();
         assert!(evaluate(&inp).is_err());
+    }
+
+    /// Bailey S-2 by hand. Wind w = 329.7, 394.1, 312.2 plf. Line 2 takes
+    /// 329.7 × 30.5/2 + 394.1 × 40.5/2 = 13,008 lb, 0.6W = 7,805 lb. Its wall
+    /// starts 27.3 ft up a 47.2 ft line, so the drag is 7,805 × 27.3/47.2 =
+    /// 4,514 lb. Line 3: 394.1 × 40.5/2 + 312.2 × 12.5/2 = 9,932 lb, 0.6W =
+    /// 5,959 lb, × 21.3/41.7 = 3,044 lb. The plans give 3.9 k and 3.2 k.
+    #[test]
+    fn bailey_drags_by_hand() {
+        let r = evaluate(&WoodDiaphragmInput::bailey_example()).unwrap();
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 3.0, "{a} against {b}");
+        near(r.lines[1].reaction_lb, 7805.0);
+        near(r.lines[1].collector_lb, 4514.0);
+        near(r.lines[2].reaction_lb, 5959.0);
+        near(r.lines[2].collector_lb, 3044.0);
+        assert!((r.lines[1].collector_at_ft - 27.3).abs() < 1e-9);
+    }
+
+    /// 8 ft of a 30 ft deep, 40 ft span is cut away beside mid-span, 10 ft
+    /// long: by hand at 0.6W = 72 plf, x = 5 to 15: V(10) = 720 lb, net 22 ft,
+    /// strip chord 720 × 5 / 22 = 163.6 lb; M(15) = 1440 × 15 − 72 × 15²/2 =
+    /// 13,500 lb-ft, /30 = 450 lb; 613.6 lb in all, over the 480 at mid-span.
+    #[test]
+    fn an_opening_bends_the_strips_beside_it() {
+        let mut i = WoodDiaphragmInput::simple_example();
+        i.openings = vec![Opening { x_ft: 5.0, length_ft: 10.0, width_ft: 8.0, y_ft: 10.0 }];
+        let r = evaluate(&i).unwrap();
+        assert!((r.chord_force_lb - 613.6).abs() < 0.2, "{}", r.chord_force_lb);
+    }
+
+    /// 12.3.3.4 raises the drag and not the chord, and not on top of Ω0.
+    #[test]
+    fn an_irregular_building_raises_seismic_collectors_only() {
+        let base = WoodDiaphragmInput { wind: Vec::new(), ..WoodDiaphragmInput::open_front_example() };
+        let run = |irregular, omega0| evaluate(&WoodDiaphragmInput { irregular, omega0, ..base.clone() }).unwrap();
+        let (a, b, c) = (run(false, 1.0), run(true, 1.0), run(true, 2.5));
+        assert!((b.collector_forces_lb[1] / a.collector_forces_lb[1] - 1.25).abs() < 1e-9);
+        assert!((c.collector_forces_lb[1] / a.collector_forces_lb[1] - 2.5).abs() < 1e-9);
+        assert_eq!(a.chord_force_lb, b.chord_force_lb);
     }
 
     #[test]

@@ -1,9 +1,10 @@
 {
   "method": "wood_diaphragm",
-  "version": "6.1.0",
+  "version": "7.0.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
+    "asce7": "asce-7-22",
     "blocked": true,
     "boundary_spacing": "s6",
     "cd": null,
@@ -13,6 +14,9 @@
     "chord_splices": [],
     "depth_ft": 30.0,
     "distribution": "flexible",
+    "drag_clip": "a34_f2",
+    "drag_clips": null,
+    "drag_rows": 1.0,
     "earth": [],
     "earth_basis": "wind",
     "framing_face": "two_inch",
@@ -21,6 +25,7 @@
     "g_override": null,
     "high_load": false,
     "ie": null,
+    "irregular": false,
     "length_ft": 40.0,
     "multi_story": false,
     "nail": "n10d",
@@ -39,6 +44,11 @@
         "wall_plf": 100.0
       }
     ],
+    "splice": "lap",
+    "splice_lap_ft": 4.0,
+    "splice_nail": "16d common",
+    "splice_nails": null,
+    "splice_strap": "",
     "thickness": "t15_32",
     "torsionally_irregular": false,
     "wall_deflection_in": null,
@@ -158,7 +168,7 @@
         "Earth is the top reaction of a wall spanning from a pinned base to this diaphragm (triangular soil plus uniform surcharge pressure).",
         "Earth pressure uses permanent load duration CD = 0.9 (NDS Table 2.3.2); wind and seismic use CD = 1.6. The shortest duration in a combination governs lumber checks.",
         "Table vn and Ga values are transcribed aids and carry confirm flags until checked against the printed SDPWS.",
-        "Connections, net section at bolts, CLT, and lumber sheathing are not designed.",
+        "Net section at bolts, CLT and lumber sheathing are not designed.",
         "Design aid only. A licensed engineer must review before relying on these values."
       ],
       "chord_force_lb": 480.0,
@@ -194,13 +204,29 @@
       ],
       "deflection_cantilever_in": 0.0,
       "deflection_simple_in": 0.026720538720538724,
-      "demand_capacity_ratio": 0.3333333333333333,
+      "demand_capacity_ratio": 0.8372093023255814,
       "distribution": "flexible",
       "ga_kip_in": 25.0,
       "governing_combination": "0.7E",
+      "joints": {
+        "drag": "(2) A34, load F2",
+        "drag_lb": 720.0,
+        "drag_line": "A",
+        "drag_ratio": 0.8372093023255814,
+        "edge": "10d common at 6 in. into the drag",
+        "edge_plf": 48.0,
+        "edge_ratio": 0.17047527937202384,
+        "splice": "(4) 16d common each side of the joint",
+        "splice_from": "drag on line A, 0.6W",
+        "splice_lb": 720.0,
+        "splice_ratio": 0.7996097827539128
+      },
       "lines": [
         {
+          "clips": 2.0,
+          "collector_at_ft": 0.0,
           "collector_lb": 720.0,
+          "depth_ft": 30.0,
           "governing": "0.6W (flexible)",
           "label": "A",
           "reaction_lb": 1440.0,
@@ -212,7 +238,10 @@
           "x_ft": 0.0
         },
         {
+          "clips": 2.0,
+          "collector_at_ft": 0.0,
           "collector_lb": 720.0,
+          "depth_ft": 30.0,
           "governing": "0.6W (flexible)",
           "label": "B",
           "reaction_lb": 1440.0,
@@ -225,6 +254,7 @@
         }
       ],
       "passes": true,
+      "schedule": "15/32 in OSB Rated Sheathing, blocked, 10d common at 6/6/12 in",
       "steps": [
         {
           "check": null,
@@ -263,7 +293,7 @@
               "title": "Load duration factor"
             }
           ],
-          "result": "Totals: W = 4800 lb; E = 3200 lb; H = -0 lb",
+          "result": "Totals: W = 4800 lb; E = 3200 lb; H = 0 lb",
           "subst": "L = 40.0 ft; W = 30.0 ft; wall lines A at 0.0, B at 40.0; W: 20.0 psf × 6.0 ft + 0 = 120.0 plf; E: 0.200 × (10.0 psf × 30.0 ft + 100 plf) = 80.0 plf",
           "title": "Diaphragm geometry and loads"
         },
@@ -300,7 +330,7 @@
           "check": null,
           "formula": "V(x) = ΣR left of x − load left of x; v = V / b_net; M(x) likewise; T = M / W",
           "n": "1.3",
-          "note": "Openings reduce the net depth b_net where they sit and add drag at their edges.",
+          "note": "No openings: b_net is the whole depth.",
           "refs": [
             {
               "confirm": true,
@@ -397,17 +427,23 @@
           "check": null,
           "formula": "F(y) = (R/W)·y − Σ wall share; seismic share × Ω0",
           "n": "4.1",
-          "note": "ASCE 7-22 §12.10.2.1 light-frame exception is noted but not applied automatically. Enter Ω0 = 1 when the exception applies.",
+          "note": "Buildings braced entirely by light-frame shear walls need no Ω0 on collectors (12.10.2.1, exception): enter 1. In SDC D to F a re-entrant corner or another irregularity named in 12.3.3.4 adds 25% to the seismic force in collectors and their connections, unless Ω0 is already there.",
           "refs": [
             {
               "confirm": true,
               "loc": "ASCE 7-22 12.10.2.1",
               "source": "Awc",
               "title": "Collector elements and connections"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-22 12.3.3.4",
+              "source": "Awc",
+              "title": "25% more force for irregularities in SDC D to F"
             }
           ],
           "result": "Governing collector force 720 lb",
-          "subst": "Wall-line collectors: A 720 lb, B 720 lb; Ω0 = 1",
+          "subst": "Wall-line collectors: A 720 lb at y = 0.0 of 30.0 ft, B 720 lb at y = 0.0 of 30.0 ft; seismic × 1",
           "title": "Collector forces"
         },
         {
@@ -418,7 +454,7 @@
           },
           "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
           "n": "4.2",
-          "note": "Cp = 1 assumed (sheathing braces the chord). Connections and net section at bolts are not designed.",
+          "note": "Cp = 1 assumed (sheathing braces the chord). Splices and clips are checked below; net section at bolts is not.",
           "refs": [
             {
               "confirm": true,
@@ -451,7 +487,7 @@
           },
           "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
           "n": "4.3",
-          "note": "Cp = 1 assumed (sheathing braces the chord). Connections and net section at bolts are not designed.",
+          "note": "Cp = 1 assumed (sheathing braces the chord). Splices and clips are checked below; net section at bolts is not.",
           "refs": [
             {
               "confirm": true,
@@ -475,6 +511,93 @@
           "result": "P' = 9867 lb",
           "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; A = 8.25 in²; force = 720 lb",
           "title": "Collector gross-section tension / compression"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.7996097827539128,
+            "text": "720 / (4 × 225.1) = 0.80"
+          },
+          "formula": "Z = smallest yield mode; Z′ = Z CD; n = F / Z′, rounded up",
+          "n": "4.4",
+          "note": "Counted on each side of the joint, one plate lapping 4 ft past it: two rows at 24.0 in. SDPWS 4.1 does not let the sheathing splice a chord.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 12.3.1A",
+              "source": "Awc",
+              "title": "Yield limit equations"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 12.3.3",
+              "source": "Awc",
+              "title": "Dowel bearing strength"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            }
+          ],
+          "result": "(4) 16d common each side of the joint",
+          "subst": "F = 720 lb (drag on line A, 0.6W); 16d common: Z = 140.7 lb (mode IV); Z′ = 140.7 × 1.6 = 225.1 lb; needs 4",
+          "title": "Top plate splice"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.8372093023255814,
+            "text": "720 / (2 × 430) = 0.84"
+          },
+          "formula": "n = F / clip allowable, rounded up",
+          "n": "4.5",
+          "note": "F is also the force to give the truss maker for a drag truss (ASD, either direction). Clip loads are Simpson Strong-Tie C-C-2026, 160 column; pick the direction your detail pushes the clip.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "ASCE 7-22 12.10.2.1",
+              "source": "Awc",
+              "title": "Collector elements and connections"
+            }
+          ],
+          "result": "(2) A34, load F2",
+          "subst": "Line A: F = 720 lb; A34, load F2 = 430 lb each; needs 2",
+          "title": "Drag to wall top plate"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.17047527937202384,
+            "text": "48.0 / 281.6 = 0.17"
+          },
+          "formula": "v = R / line length; capacity = Z CD × rows × 12 / s",
+          "n": "4.6",
+          "note": "Sheathing that runs over the drag loads its one row of nails from both sides. Where panels meet on it, each panel has its own row. Nail at the boundary spacing for the drag's whole length, over the wall and past it.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 12.3.1A",
+              "source": "Awc",
+              "title": "Yield limit equations"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 12.3.3",
+              "source": "Awc",
+              "title": "Dowel bearing strength"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            }
+          ],
+          "result": "48.0 plf on 281.6 plf",
+          "subst": "Line A: v = 1440 / 30.0 = 48.0 plf; Z = 88.0 lb (mode IIIs); capacity = 88.0 × 1.6 × 1 × 12 / 6 = 281.6 plf",
+          "title": "Sheathing nails into the drag line"
         },
         {
           "check": null,
@@ -546,7 +669,7 @@
     "governing": [
       {
         "label": "Diaphragm",
-        "ratio": 0.3333333333333333,
+        "ratio": 0.8372093023255814,
         "ok": true
       },
       {
@@ -567,6 +690,16 @@
       {
         "label": "Collector",
         "ratio": 0.07297050775311645,
+        "ok": true
+      },
+      {
+        "label": "Splice",
+        "ratio": 0.7996097827539128,
+        "ok": true
+      },
+      {
+        "label": "Drag connection",
+        "ratio": 0.8372093023255814,
         "ok": true
       }
     ],

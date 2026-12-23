@@ -3,7 +3,7 @@
 //! wall propped by the diaphragm.
 
 use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Stroke, Unit, View};
-use ses_wood::diaphragm::{Distribution, WoodDiaphragmInput, evaluate};
+use ses_wood::diaphragm::{Distribution, SpliceKind, WoodDiaphragmInput, evaluate};
 
 // ---- pictures -------------------------------------------------------------
 
@@ -62,7 +62,7 @@ pub fn plan(i: &WoodDiaphragmInput) -> Sketch {
     let t = 0.012 * s;
     for (k, wl) in i.wall_lines.iter().enumerate() {
         let x = wl.x_ft;
-        items.push(line([x, 0.0], [x, w], Stroke::Hidden));
+        items.push(line([x, 0.0], [x, wl.depth_ft.unwrap_or(w)], Stroke::Hidden));
         items.push(label(&format!("line{k}"), [x, w + 0.06 * s], labels[k].clone(), Some(format!("/wall_lines/{k}/x_ft"))));
     }
     for (k, seg) in i.wall_segments.iter().enumerate() {
@@ -301,6 +301,7 @@ pub fn views(i: &WoodDiaphragmInput) -> Vec<View> {
         View { id: "points".into(), title: "Point loads along the length".into(), sketch: point_loads(i) },
         View { id: "nailing".into(), title: "Nailing zones (plan)".into(), sketch: nailing(i) },
         View { id: "chords".into(), title: "Chords and collectors (plan)".into(), sketch: chords(i) },
+        View { id: "joints".into(), title: "Top plate splice".into(), sketch: joint(i) },
         View { id: "openfront".into(), title: "Overhang past the last wall line".into(), sketch: open_front(i) },
     ]
 }
@@ -475,16 +476,49 @@ fn chords(i: &WoodDiaphragmInput) -> Sketch {
             .filter(|g| g.line.trim() == labels[k])
             .map(|g| g.length_ft)
             .sum();
-        let stroke = if walls + 1e-6 < w { Stroke::Rebar } else { Stroke::Hidden };
-        items.push(line([wl.x_ft, 0.0], [wl.x_ft, w], stroke));
+        let own = wl.depth_ft.unwrap_or(w);
+        let stroke = if walls + 1e-6 < own { Stroke::Rebar } else { Stroke::Hidden };
+        items.push(line([wl.x_ft, 0.0], [wl.x_ft, own], stroke));
         for (j, g) in i.wall_segments.iter().enumerate().filter(|(_, g)| g.line.trim() == labels[k]) {
             items.push(rect(format!("seg{j}"), wl.x_ft - t, g.y_ft, wl.x_ft + t, g.y_ft + g.length_ft, Fill::Structure));
         }
-        if walls + 1e-6 < w {
+        if walls + 1e-6 < own {
             items.push(label(&format!("collector{k}"), [wl.x_ft, w / 2.0], format!("collector {}", labels[k]), Some("/omega0".into())));
         }
     }
-    Sketch { items, warnings: vec![format!("Collectors are checked with Ω0 = {}.", i.omega0)], ..Default::default() }
+    Sketch { items, warnings: vec![if i.irregular && i.omega0 <= 1.0 { "Seismic collector forces take 25% more (irregular building).".into() } else { format!("Collectors are checked with Ω0 = {}.", i.omega0) }], ..Default::default() }
+}
+
+/// The double top plate at a joint, from the side: the upper plate runs
+/// through, the lower one is cut, and nails or a strap carry the force past.
+fn joint(i: &WoodDiaphragmInput) -> Sketch {
+    let lap = i.splice_lap_ft.max(1.0);
+    let half = 1.3 * lap;
+    let t = 0.09 * lap;
+    let strap = i.splice == SpliceKind::Strap;
+    let mut items = vec![
+        rect("lower-a".into(), -half, 0.0, -0.01 * lap, t, Fill::Structure),
+        rect("lower-b".into(), 0.01 * lap, 0.0, half, t, Fill::Structure),
+        Item::Arrow { id: "fa".into(), at: [-half - 0.05 * lap, t / 2.0], dir: [-0.35 * lap, 0.0], text: "F".into(), input: None },
+        Item::Arrow { id: "fb".into(), at: [half + 0.05 * lap, t / 2.0], dir: [0.35 * lap, 0.0], text: "F".into(), input: None },
+    ];
+    if strap {
+        items.push(line([-0.8 * lap, 1.3 * t], [0.8 * lap, 1.3 * t], Stroke::Rebar));
+        let model = if i.splice_strap.is_empty() { "strap".to_string() } else { format!("{} strap", i.splice_strap) };
+        items.push(label("strap", [0.0, 3.0 * t], model, Some("/splice_strap".into())));
+    } else {
+        items.push(rect("upper".into(), -half, t, half, 2.0 * t, Fill::Structure));
+        for k in 0..6 {
+            for side in [-1.0, 1.0] {
+                let x = side * lap * (0.12 + 0.15 * k as f64);
+                items.push(line([x, 0.4 * t], [x, 2.0 * t], Stroke::Rebar));
+            }
+        }
+        let n = i.splice_nails.map(|n| format!("({}) ", n0(n))).unwrap_or_default();
+        items.push(label("nails", [-lap / 2.0, 3.6 * t], format!("{n}{} each side", i.splice_nail), Some("/splice_nail".into())));
+        items.push(Item::Dim { id: "lap".into(), a: [0.0, 0.0], b: [lap, 0.0], offset: -0.25 * lap, text: format!("lap {}", ft(lap)), input: Some("/splice_lap_ft".into()) });
+    }
+    Sketch { items, warnings: vec![], ..Default::default() }
 }
 
 /// The part of the diaphragm past the outermost wall line, which cantilevers.

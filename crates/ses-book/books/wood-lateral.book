@@ -116,6 +116,29 @@ limits
 hand
   V h / L for each pier end, less 0.6 of its dead load share.
 
+topic joints | Plate splices and drag connections
+steps Top plate splice; Drag to wall top plate; Sheathing nails into the drag line
+eq Z′ = Z C_D;  n = F / Z′
+eq v = R / L_line ≤ Z′ × 12 / s
+cite nds-2024 @ Table 12.3.1A | Yield limit equations for one nail.
+cite nds-2024 @ Table 12.3.3 | Dowel bearing strength.
+cite nds-2024 @ Table 2.3.2 | Load duration.
+cite asce-7-22 @ 12.10.2.1 | Collectors and their connections.
+cite breyer7 @ Ch. 9 ? | Chord splices and drag struts.
+idea
+  A chord or drag is only as strong as its weakest joint. Plates come in lengths, beams cut them, and plate heights step, so the force must cross each gap in nails or steel and then get into the wall.
+derivation
+  In a lapped double plate the force leaves the cut plate through nails on one side of the joint, runs in the other plate, and returns through as many nails on the other side. One nail between two 2x plates has the least of six yield modes; for 16d common in Douglas fir it is mode IV, two hinges in the nail.
+why
+  The splice takes the larger of the chord and drag forces, since the joint may fall anywhere. The drag's clips take the largest drag force. The nails along the drag take the shear from both sides of it at once, which is why its nailing is closer than the field's.
+assumes
+  - One plate is continuous at each joint.
+  - Straps and clips have every nail their maker lists.
+limits
+  - The drag's clips are checked in the direction picked on the sheet.
+hand
+  Force ÷ (Z × 1.6), rounded up; force ÷ one clip's allowable, rounded up.
+
 topic deflection | Shear wall deflection
 steps Shear wall deflection
 eq δ = 8 v h³ / (E A b) + v h / (1000 G_a) + h Δa / b
@@ -231,7 +254,8 @@ why
 assumes
   - Load per foot as entered for each source.
 limits
-  - Openings in the diaphragm are not modelled.
+  - Beside an opening each strip is taken to bend with no moment at mid-opening, so its edges carry V (a/2) / (net depth) more, a being the opening's length. The struts across the opening's ends are the engineer's detail.
+  - A plan of several depths uses one depth W for the chord force and each line's own length for shear and drag there.
 hand
   w L/2 ÷ W and w L²/8 ÷ W for the printed bay.
 
@@ -262,7 +286,8 @@ topic capacity | Aspect ratio and unit shear capacity
 steps Diaphragm aspect ratio; Nominal unit shear capacity; Wind unit shear; Seismic unit shear; Earth unit shear; Nailing Zone A length
 eq v_allow,wind = v_w / 2.0;  v_allow,seis = v_s / 2.8
 cite sdpws-2021 @ Table 4.2.2 | Maximum diaphragm aspect ratios.
-cite sdpws-2021 @ Table 4.2A | Nominal unit shear capacities for blocked and unblocked diaphragms.
+cite sdpws-2021 @ Table 4.2A | Nominal unit shear capacities, blocked.
+cite sdpws-2021 @ Table 4.2C | Nominal unit shear capacities, unblocked.
 cite sdpws-2021 @ 4.1.4 | ASD reduction factors.
 cite breyer7 @ Ch. 9 ? | Diaphragm nailing and zones.
 idea
@@ -274,7 +299,7 @@ why
 assumes
   - Blocked wood structural panels unless entered otherwise.
 limits
-  - High-load diaphragms (Table 4.2B) need multiple rows of fasteners.
+  - High-load diaphragms (Table 4.2B) need several lines of fasteners: type vn and Ga from the table.
 hand
   Table value ÷ 2.0 or 2.8 against v at each zone edge.
 
@@ -282,6 +307,8 @@ topic chords | Chords and collectors
 steps Collector forces; Chord gross-section; Collector gross-section
 eq T = M / W;  collector force = v × (length without wall below)
 cite sdpws-2021 @ 4.2 | Diaphragm chords and collectors.
+cite asce-7-22 @ 12.10.2.1 | Collectors and overstrength.
+cite asce-7-22 @ 12.3.3.4 | 25% more in irregular buildings, SDC D to F.
 cite nds-2024 @ 3.8 | Tension members.
 cite breyer7 @ Ch. 9 ? | Chords and drag struts.
 idea
@@ -289,11 +316,11 @@ idea
 derivation
   The collector force grows along the gap by v per foot and is largest where it meets the wall.
 why
-  Checked on the gross section; splices are the engineer's detail.
+  Checked on the gross section, less any bolt hole typed. Buildings braced entirely by light-frame walls need no Ω0 on collectors; an irregular one in SDC D to F still takes 25% more seismic force there.
 assumes
-  - Chords continuous or spliced for the force.
+  - The walls on a line share its force by length.
 limits
-  - Splice nailing is not designed.
+  - A drag truss is designed by its maker for the force printed here.
 hand
   M/W for the chord; v × gap length for the collector.
 

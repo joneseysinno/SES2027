@@ -90,6 +90,32 @@ pub fn body(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult, which: &[Diagram]) 
     b.with_diagrams("m", which)
 }
 
+/// The most loaded drag line along its own length: the diaphragm pushes at
+/// R/L, the walls hold it, and the axial force between is the drag.
+pub fn drag_line(r: &WoodDiaphragmResult) -> Option<FreeBody> {
+    let d = &r.drag_body;
+    let walls: f64 = d.walls.iter().map(|w| w.1).sum();
+    if walls <= 0.0 || d.length_ft <= 0.0 || d.reaction_lb <= 0.0 {
+        return None;
+    }
+    let mut b = FreeBody::new("fbd-drag", format!("Free body along line {}, {}: drag force", d.label, d.combo));
+    b.node("A", [0.0, 0.0]);
+    b.node("B", [d.length_ft, 0.0]);
+    b.member("m", "A", "B", 0.03 * d.length_ft, Fill::Structure);
+    let v = d.reaction_lb / d.length_ft;
+    if b.line("m", 0.0, d.length_ft, v, v, [1.0, 0.0], "Diaphragm shear into the line, R / L", Role::Applied) {
+        b.tag("v");
+    }
+    let w = d.reaction_lb / walls;
+    for (y, l) in &d.walls {
+        if b.line("m", *y, y + l, w, w, [-1.0, 0.0], format!("Shear wall {} to {} ft", num(*y), num(y + l)), Role::Reaction) {
+            b.tag("wall");
+        }
+    }
+    b.balanced = true;
+    Some(b.with_diagrams("m", &[Diagram::Axial]))
+}
+
 pub fn work(input: &Value, outcome: &Outcome) -> Work {
     let Ok(i) = serde_json::from_value::<WoodDiaphragmInput>(input.clone()) else {
         return Work::from_result(&outcome.result);
@@ -138,7 +164,16 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         } else if t.starts_with("Nominal unit shear") {
             add_view(&mut w, "nailing");
             continue;
-        } else if t.starts_with("Collector") || t.starts_with("Chord") {
+        } else if t.starts_with("Collector") || t.starts_with("Drag to wall") || t.starts_with("Sheathing nails into") {
+            add_view(&mut w, "chords");
+            if let Some(b) = drag_line(&r) {
+                w.add_body(&n, b);
+            }
+            continue;
+        } else if t.starts_with("Top plate splice") {
+            add_view(&mut w, "joints");
+            continue;
+        } else if t.starts_with("Chord") {
             add_view(&mut w, "chords");
         } else if t.starts_with("Open-front") {
             add_view(&mut w, "openfront");
@@ -158,6 +193,9 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         w.add_body(&n, body(&i, &r, which));
     }
     w.key = vec![
+        ("Sheathing".into(), r.schedule.clone()),
+        ("Plate splice".into(), format!("{} ({} lb, {})", r.joints.splice, num(r.joints.splice_lb), r.joints.splice_from)),
+        ("Drag to wall".into(), if r.joints.drag_lb > 0.0 { format!("{} on line {} ({} lb)", r.joints.drag, r.joints.drag_line, num(r.joints.drag_lb)) } else { r.joints.drag.clone() }),
         ("Governing combination".into(), r.governing_combination.clone()),
         ("Unit shear".into(), format!("wind {} · seismic {} plf", num(r.v_wind_plf), num(r.v_seismic_plf))),
         ("Allowable unit shear".into(), format!("wind {} · seismic {} plf", num(r.v_allow_wind_plf), num(r.v_allow_seismic_plf))),
@@ -168,7 +206,7 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         if w.key.len() >= ses_calc::work::SUMMARY_KEY_ROWS {
             break;
         }
-        w.key.push((format!("Wall line {}", l.label), format!("{} lb ({})", num(l.reaction_lb), l.governing)));
+        w.key.push((format!("Wall line {}", l.label), format!("R {} lb, drag ±{} lb", num(l.reaction_lb), num(l.collector_lb))));
     }
     w
 }

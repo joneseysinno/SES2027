@@ -116,7 +116,7 @@ pub struct StaticsResult {
     pub v_left_plf: f64,
     /// Unit shear at the right support, plf.
     pub v_right_plf: f64,
-    /// Opening edge drag force (max), lb.
+    /// Chord force added beside an opening (max), lb.
     pub opening_drag_lb: f64,
 }
 
@@ -254,14 +254,13 @@ pub fn analyze(
     let v_left = v_left_span.max(v_left_cant);
     let v_right = v_right_span.max(v_right_cant);
 
-    // Opening drag: shear that the missing width would have carried, from each
-    // end of the opening to mid-opening.
+    // The chord force each strip beside an opening adds, bending between the
+    // opening's edges with no moment at mid-opening: V (a/2) / net depth.
     let mut opening_drag = 0.0_f64;
     for o in openings {
         let x_mid = o.x_ft + o.length_ft / 2.0;
         let v_beam = shear_interior(geom, load, r_left, r_right, x_mid).abs();
-        let unit_full = v_beam / w;
-        let drag = unit_full * o.width_ft * (o.length_ft / 2.0);
+        let drag = v_beam * (o.length_ft / 2.0) / net_depth(geom, openings, x_mid).max(1e-9);
         opening_drag = opening_drag.max(drag);
     }
 
@@ -344,18 +343,23 @@ fn moment_at(
     -m
 }
 
+/// The largest collector force on one wall line, lb.
+pub fn collector_force(depth_ft: f64, reaction_lb: f64, walls: &[WallSegment]) -> Result<f64, CalcError> {
+    collector_along(depth_ft, reaction_lb, walls).map(|(_, f)| f)
+}
+
 /// Collector force along one wall line. Walls share the reaction in proportion
-/// to length. Returns the maximum absolute collector force, lb.
-pub fn collector_force(
+/// to length. Returns where the largest absolute force is, ft, and the force, lb.
+pub fn collector_along(
     depth_ft: f64,
     reaction_lb: f64,
     walls: &[WallSegment],
-) -> Result<f64, CalcError> {
+) -> Result<(f64, f64), CalcError> {
     if walls.is_empty() {
         // Full reaction must be collected into a continuous chord/collector —
         // without walls the collector force is not defined; treat as full reaction
         // delivered at the ends (drag into the chords).
-        return Ok(reaction_lb.abs() / 2.0);
+        return Ok((0.0, reaction_lb.abs() / 2.0));
     }
     let total_wall: f64 = walls.iter().map(|w| w.length_ft).sum();
     if total_wall <= 0.0 {
@@ -390,7 +394,7 @@ pub fn collector_force(
     ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     ys.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
 
-    let mut f_max = 0.0_f64;
+    let mut worst = (0.0_f64, 0.0_f64);
     for &y in &ys {
         // Accumulated diaphragm shear into the line from 0 to y: v * y
         // Accumulated wall resistance from 0 to y:
@@ -407,9 +411,11 @@ pub fn collector_force(
             }
         }
         let f = (v * y - wall_taken).abs();
-        f_max = f_max.max(f);
+        if f > worst.1 + 1e-9 {
+            worst = (y, f);
+        }
     }
-    Ok(f_max)
+    Ok(worst)
 }
 
 /// Required Zone A length from a support on a triangular shear diagram

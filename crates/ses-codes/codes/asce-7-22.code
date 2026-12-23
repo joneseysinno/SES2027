@@ -624,6 +624,8 @@ sec 12.3.1.2 | Rigid diaphragm condition ?
   note concrete slab or concrete-filled metal deck diaphragms with span-to-depth of 3 or less and no horizontal irregularities
 sec 12.3.1.3 | Calculated flexible diaphragm condition ?
   note flexible where the maximum in-plane diaphragm deflection is more than two times the average story drift of the adjoining vertical elements under the same lateral load
+sec 12.3.3.4 | Increase in forces caused by irregularities for SDC D through F ?
+  note 25% more for diaphragm connections and collectors where a horizontal irregularity 1a, 1b, 2, 3 or 4 or vertical irregularity 4 exists; not on top of overstrength
 sec 12.3.4 | Redundancy
 sec 12.4 | Seismic load effects and combinations
 sec 12.4.2 | Seismic load effect

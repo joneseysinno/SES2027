@@ -1,0 +1,751 @@
+{
+  "method": "wood_diaphragm",
+  "version": "7.0.0",
+  "input": {
+    "accidental_torsion": true,
+    "allowable_drift_in": null,
+    "asce7": "asce-7-16",
+    "blocked": false,
+    "boundary_spacing": "s6",
+    "cd": null,
+    "chord_e_psi": null,
+    "chord_hole_area_in2": 0.0,
+    "chord_nominal": "N2x6",
+    "chord_splices": [],
+    "depth_ft": 54.5,
+    "distribution": "flexible",
+    "drag_clip": "a34_f1",
+    "drag_clips": null,
+    "drag_rows": 1.0,
+    "earth": [],
+    "earth_basis": "wind",
+    "framing_face": "two_inch",
+    "framing_grade": "No2",
+    "framing_species": "DougFirLarch",
+    "g_override": null,
+    "high_load": false,
+    "ie": null,
+    "irregular": true,
+    "length_ft": 83.5,
+    "multi_story": false,
+    "nail": "n8d",
+    "omega0": 1.0,
+    "openings": [
+      {
+        "length_ft": 10.0,
+        "width_ft": 12.0,
+        "x_ft": 34.0,
+        "y_ft": 20.0
+      }
+    ],
+    "panel_case": "case1",
+    "panel_grade": "rated_sheathing",
+    "panel_material": "osb",
+    "point_loads": [],
+    "seismic": [
+      {
+        "coef": 0.133,
+        "dead_psf": 15.0,
+        "from_ft": null,
+        "to_ft": null,
+        "wall_plf": 110.0
+      }
+    ],
+    "splice": "strap",
+    "splice_lap_ft": 4.0,
+    "splice_nail": "16d common",
+    "splice_nails": null,
+    "splice_strap": "",
+    "thickness": "t7_16",
+    "torsionally_irregular": false,
+    "wall_deflection_in": null,
+    "wall_lines": [
+      {
+        "depth_ft": 54.5,
+        "label": "1",
+        "rigidity": null,
+        "x_ft": 0.0
+      },
+      {
+        "depth_ft": 47.2,
+        "label": "2",
+        "rigidity": null,
+        "x_ft": 30.5
+      },
+      {
+        "depth_ft": 41.7,
+        "label": "3",
+        "rigidity": null,
+        "x_ft": 71.0
+      },
+      {
+        "depth_ft": 41.7,
+        "label": "4",
+        "rigidity": null,
+        "x_ft": 83.5
+      }
+    ],
+    "wall_segments": [
+      {
+        "length_ft": 26.0,
+        "line": "1",
+        "y_ft": 21.5
+      },
+      {
+        "length_ft": 19.9,
+        "line": "2",
+        "y_ft": 27.3
+      },
+      {
+        "length_ft": 20.4,
+        "line": "3",
+        "y_ft": 21.3
+      },
+      {
+        "length_ft": 24.0,
+        "line": "4",
+        "y_ft": 0.0
+      }
+    ],
+    "wind": [
+      {
+        "add_plf": 0.0,
+        "from_ft": 0.0,
+        "h_ft": 11.649999999999999,
+        "p_psf": 28.3,
+        "to_ft": 30.5
+      },
+      {
+        "add_plf": 196.0,
+        "from_ft": 30.5,
+        "h_ft": 7.0,
+        "p_psf": 28.3,
+        "to_ft": 71.0
+      },
+      {
+        "add_plf": 182.0,
+        "from_ft": 71.0,
+        "h_ft": 4.6,
+        "p_psf": 28.3,
+        "to_ft": 83.5
+      }
+    ],
+    "zone_a_length_ft": 0.0,
+    "zone_b_spacing": null,
+    "zone_mode": "uniform"
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "assumptions": [
+        "Distribution: Flexible (tributary).",
+        "Beam analogy (SDPWS 4.2): shear and moment come from equilibrium with the wall-line reactions; unit shear v = V/b_net, chord T = M/W.",
+        "One load direction per run; swap length and depth for the orthogonal direction.",
+        "ASD combinations per ASCE 7-16 §2.4 with H at 1.0 where it adds and 0.6 where it resists. Sheathing allowables vn/2.0 (wind), vn/2.8 (seismic), (vn/2.0)×(0.9/1.6) (earth).",
+        "Earth is the top reaction of a wall spanning from a pinned base to this diaphragm (triangular soil plus uniform surcharge pressure).",
+        "Earth pressure uses permanent load duration CD = 0.9 (NDS Table 2.3.2); wind and seismic use CD = 1.6. The shortest duration in a combination governs lumber checks.",
+        "Table vn and Ga values are transcribed aids and carry confirm flags until checked against the printed SDPWS.",
+        "Net section at bolts, CLT and lumber sheathing are not designed.",
+        "Design aid only. A licensed engineer must review before relying on these values."
+      ],
+      "chord_force_lb": 1117.602093901782,
+      "collector_forces_lb": [
+        1190.0779610091745,
+        4514.346653072034,
+        3043.8006474820145,
+        496.9052158273382
+      ],
+      "collector_left_lb": 1190.0779610091745,
+      "collector_right_lb": 496.9052158273382,
+      "combos": [
+        {
+          "basis": "flexible",
+          "chord_lb": 1117.602093901782,
+          "name": "0.6W",
+          "ratio": 0.35605487702860966,
+          "reactions_lb": [
+            3016.7092500000003,
+            7805.02425,
+            5958.990000000001,
+            1170.675
+          ],
+          "v_max_plf": 114.82769784172662
+        },
+        {
+          "basis": "flexible",
+          "chord_lb": 408.12492687533705,
+          "name": "0.7E",
+          "ratio": 0.1820333193909989,
+          "reactions_lb": [
+            1316.8413125,
+            3065.4338749999997,
+            2288.281625,
+            539.6890625
+          ],
+          "v_max_plf": 41.93267535971225
+        }
+      ],
+      "deflection_cantilever_in": 0.0,
+      "deflection_simple_in": 0.10972618025385296,
+      "demand_capacity_ratio": 0.9625472607829497,
+      "distribution": "flexible",
+      "ga_kip_in": 8.5,
+      "governing_combination": "0.6W",
+      "joints": {
+        "drag": "(9) A34, load F1",
+        "drag_lb": 4514.346653072034,
+        "drag_line": "2",
+        "drag_ratio": 0.920356096446898,
+        "edge": "8d common at 6 in. into the drag",
+        "edge_plf": 165.36068326271186,
+        "edge_ratio": 0.7110816863838018,
+        "splice": "CMSTC16 strap across the joint",
+        "splice_from": "drag on line 2, 0.6W",
+        "splice_lb": 4514.346653072034,
+        "splice_ratio": 0.9625472607829497
+      },
+      "lines": [
+        {
+          "clips": 3.0,
+          "collector_at_ft": 21.5,
+          "collector_lb": 1190.0779610091745,
+          "depth_ft": 54.5,
+          "governing": "0.6W (flexible)",
+          "label": "1",
+          "reaction_lb": 3016.7092500000003,
+          "rigidity": 26.0,
+          "seismic_lb": 1881.201875,
+          "wall_length_ft": 26.0,
+          "wall_shear_plf": 116.02727884615386,
+          "wind_lb": 5027.848750000001,
+          "x_ft": 0.0
+        },
+        {
+          "clips": 9.0,
+          "collector_at_ft": 27.3,
+          "collector_lb": 4514.346653072034,
+          "depth_ft": 47.2,
+          "governing": "0.6W (flexible)",
+          "label": "2",
+          "reaction_lb": 7805.02425,
+          "rigidity": 19.9,
+          "seismic_lb": 4379.19125,
+          "wall_length_ft": 19.9,
+          "wall_shear_plf": 392.2122738693468,
+          "wind_lb": 13008.37375,
+          "x_ft": 30.5
+        },
+        {
+          "clips": 6.0,
+          "collector_at_ft": 21.3,
+          "collector_lb": 3043.8006474820145,
+          "depth_ft": 41.7,
+          "governing": "0.6W (flexible)",
+          "label": "3",
+          "reaction_lb": 5958.990000000001,
+          "rigidity": 20.4,
+          "seismic_lb": 3268.97375,
+          "wall_length_ft": 20.4,
+          "wall_shear_plf": 292.10735294117654,
+          "wind_lb": 9931.650000000001,
+          "x_ft": 71.0
+        },
+        {
+          "clips": 1.0,
+          "collector_at_ft": 24.0,
+          "collector_lb": 496.9052158273382,
+          "depth_ft": 41.7,
+          "governing": "0.6W (flexible)",
+          "label": "4",
+          "reaction_lb": 1170.675,
+          "rigidity": 24.0,
+          "seismic_lb": 770.984375,
+          "wall_length_ft": 24.0,
+          "wall_shear_plf": 48.778124999999996,
+          "wind_lb": 1951.125,
+          "x_ft": 83.5
+        }
+      ],
+      "passes": true,
+      "schedule": "7/16 in OSB Rated Sheathing, unblocked, 8d common at 6/6/12 in",
+      "steps": [
+        {
+          "check": null,
+          "formula": "W = p·h; E = Cp·(q_D·W + w_walls); H = γh³/(6L) + qh²/(2L) (top reaction of a wall spanning from its base to the diaphragm)",
+          "n": "1.1",
+          "note": "Combinations: 0.6W, 0.7E, 1.0H, 0.6W + 1.0H, 0.7E + 1.0H, and 0.6H − 0.6W / 0.6H − 0.7E where wind or seismic acts against the soil. CD = 0.9 for earth alone, 1.6 otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 1.1.1.4",
+              "source": "Awc",
+              "title": "Diaphragm design per SDPWS"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 2.4.1",
+              "source": "Awc",
+              "title": "ASD combinations including wind and earth pressure H"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 2.4.5",
+              "source": "Awc",
+              "title": "ASD combinations with seismic load effects"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 12.10.1.1",
+              "source": "Awc",
+              "title": "Diaphragm design forces"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            }
+          ],
+          "result": "Totals: W = 29919 lb; E = 10300 lb; H = 0 lb",
+          "subst": "L = 83.5 ft; W = 54.5 ft; wall lines 1 at 0.0, 2 at 30.5, 3 at 71.0, 4 at 83.5; W: 28.3 psf × 11.6 ft + 0 = 329.7 plf; W: 28.3 psf × 7.0 ft + 196 = 394.1 plf; W: 28.3 psf × 4.6 ft + 182 = 312.2 plf; E: 0.133 × (15.0 psf × 54.5 ft + 110 plf) = 123.4 plf",
+          "title": "Diaphragm geometry and loads"
+        },
+        {
+          "check": null,
+          "formula": "Flexible (tributary)",
+          "n": "1.2",
+          "note": "Flexible: each load goes to the wall lines either side of it (simple spans; overhangs as cantilevers). Typical for wood structural panels (ASCE 7-16 12.3.1.1).",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 12.3.1",
+              "source": "Awc",
+              "title": "Diaphragm flexibility"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 12.8.4.1",
+              "source": "Awc",
+              "title": "Inherent torsion"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 12.8.4.2",
+              "source": "Awc",
+              "title": "Accidental torsion"
+            }
+          ],
+          "result": "Governing 0.6W (flexible): R = 1 3017, 2 7805, 3 5959, 4 1171 lb",
+          "subst": "Rigidity k = 1 26.0, 2 19.9, 3 20.4, 4 24.0; x_R = —",
+          "title": "Load to the wall lines"
+        },
+        {
+          "check": null,
+          "formula": "V(x) = ΣR left of x − load left of x; v = V / b_net; M(x) likewise; T = M / W",
+          "n": "1.3",
+          "note": "Openings reduce b_net where they sit. Beside one, each strip bends between the opening's edges: T = M/W + V (a/2) / b_net = 1118 lb at most, with V at mid-opening and a its length.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.2",
+              "source": "Awc",
+              "title": "Sheathed wood-frame diaphragms — beam analogy"
+            }
+          ],
+          "result": "Chord force T = 1118 lb (largest over combinations)",
+          "subst": "Wind 0.6W v = 114.8 plf; seismic 0.7E v = 41.9 plf; earth 1.0H v = 0.0 plf",
+          "title": "Unit shear and chord force"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.18654434250764526,
+            "text": "L/W = 0.56 ≤ 3"
+          },
+          "formula": "L/W ≤ 4 (blocked) or 3 (unblocked)",
+          "n": "2.1",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.2.2",
+              "source": "Awc",
+              "title": "Maximum diaphragm aspect ratio"
+            }
+          ],
+          "result": "L/W = 0.56 (limit 3)",
+          "subst": "L = 30.50 ft; W = 54.50 ft; blocked = false",
+          "title": "Diaphragm aspect ratio — bay 1–2 (0.0 to 30.5 ft)"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.2477064220183486,
+            "text": "L/W = 0.74 ≤ 3"
+          },
+          "formula": "L/W ≤ 4 (blocked) or 3 (unblocked)",
+          "n": "2.2",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.2.2",
+              "source": "Awc",
+              "title": "Maximum diaphragm aspect ratio"
+            }
+          ],
+          "result": "L/W = 0.74 (limit 3)",
+          "subst": "L = 40.50 ft; W = 54.50 ft; blocked = false",
+          "title": "Diaphragm aspect ratio — bay 2–3 (30.5 to 71.0 ft)"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.07645259938837921,
+            "text": "L/W = 0.23 ≤ 3"
+          },
+          "formula": "L/W ≤ 4 (blocked) or 3 (unblocked)",
+          "n": "2.3",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.2.2",
+              "source": "Awc",
+              "title": "Maximum diaphragm aspect ratio"
+            }
+          ],
+          "result": "L/W = 0.23 (limit 3)",
+          "subst": "L = 12.50 ft; W = 54.50 ft; blocked = false",
+          "title": "Diaphragm aspect ratio — bay 3–4 (71.0 to 83.5 ft)"
+        },
+        {
+          "check": null,
+          "formula": "vn,adj = vn × (1 − (0.5 − G)) for G < 0.50",
+          "n": "3.1",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.2C",
+              "source": "Awc",
+              "title": "Nominal unit shear capacity vn and apparent stiffness Ga"
+            }
+          ],
+          "result": "vn,adj = 645 plf",
+          "subst": "vn = 645 plf; G = 0.50; factor = 1.00; Ga = 8.5 kip/in",
+          "title": "Nominal unit shear capacity"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.35605487702860966,
+            "text": "114.8 / 322.5 = 0.36"
+          },
+          "formula": "v_allow,wind = vn,adj / 2.0; demand from 0.6W",
+          "n": "3.2",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.1.4",
+              "source": "Awc",
+              "title": "ASD reduction factor 2.0 for wind"
+            }
+          ],
+          "result": "D/C = 0.36",
+          "subst": "v_demand = 114.8 plf; v_allow = 322.5 plf",
+          "title": "Wind unit shear (ASD)"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.1820333193909989,
+            "text": "41.9 / 230.4 = 0.18"
+          },
+          "formula": "v_allow,seis = vn,adj / 2.8; demand from 0.7E",
+          "n": "3.3",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.1.4",
+              "source": "Awc",
+              "title": "ASD reduction factor 2.8 for seismic"
+            }
+          ],
+          "result": "D/C = 0.18",
+          "subst": "v_demand = 41.9 plf; v_allow = 230.4 plf",
+          "title": "Seismic unit shear (ASD)"
+        },
+        {
+          "check": null,
+          "formula": "F(y) = (R/W)·y − Σ wall share; seismic share × 1.25 (irregular)",
+          "n": "4.1",
+          "note": "Buildings braced entirely by light-frame shear walls need no Ω0 on collectors (12.10.2.1, exception): enter 1. In SDC D to F a re-entrant corner or another irregularity named in 12.3.3.4 adds 25% to the seismic force in collectors and their connections, unless Ω0 is already there.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 12.10.2.1",
+              "source": "Awc",
+              "title": "Collector elements and connections"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 12.3.3.4",
+              "source": "Awc",
+              "title": "25% more force for irregularities in SDC D to F"
+            }
+          ],
+          "result": "Governing collector force 4514 lb",
+          "subst": "Wall-line collectors: 1 1190 lb at y = 21.5 of 54.5 ft, 2 4514 lb at y = 27.3 of 47.2 ft, 3 3044 lb at y = 21.3 of 41.7 ft, 4 497 lb at y = 24.0 of 41.7 ft; seismic × 1.25",
+          "title": "Collector forces"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.11326665591383216,
+            "text": "P / P' = 0.11"
+          },
+          "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
+          "n": "4.2",
+          "note": "Cp = 1 assumed (sheathing braces the chord). Splices and clips are checked below; net section at bolts is not.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 3.8",
+              "source": "Awc",
+              "title": "Tension members"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 4A",
+              "source": "Awc",
+              "title": "Reference design values and size factor"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            }
+          ],
+          "result": "P' = 9867 lb",
+          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; A = 8.25 in²; force = 1118 lb",
+          "title": "Chord gross-section tension / compression"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.4575196770114558,
+            "text": "P / P' = 0.46"
+          },
+          "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
+          "n": "4.3",
+          "note": "Cp = 1 assumed (sheathing braces the chord). Splices and clips are checked below; net section at bolts is not.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 3.8",
+              "source": "Awc",
+              "title": "Tension members"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 4A",
+              "source": "Awc",
+              "title": "Reference design values and size factor"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            }
+          ],
+          "result": "P' = 9867 lb",
+          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; A = 8.25 in²; force = 4514 lb",
+          "title": "Collector gross-section tension / compression"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.9625472607829497,
+            "text": "4514 / 4690 = 0.96"
+          },
+          "formula": "F ≤ strap allowable (maker, 160 column) × CD / 1.6",
+          "n": "4.4",
+          "note": "Simpson Strong-Tie's allowable load, with every nail its catalog lists. Use a strap where a beam cuts the plates or the plate height steps.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            }
+          ],
+          "result": "CMSTC16 strap across the joint",
+          "subst": "F = 4514 lb (drag on line 2, 0.6W); CMSTC16: 4690 lb",
+          "title": "Top plate splice"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.920356096446898,
+            "text": "4514 / (9 × 545) = 0.92"
+          },
+          "formula": "n = F / clip allowable, rounded up",
+          "n": "4.5",
+          "note": "F is also the force to give the truss maker for a drag truss (ASD, either direction). Clip loads are Simpson Strong-Tie C-C-2026, 160 column; pick the direction your detail pushes the clip.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 12.10.2.1",
+              "source": "Awc",
+              "title": "Collector elements and connections"
+            }
+          ],
+          "result": "(9) A34, load F1",
+          "subst": "Line 2: F = 4514 lb; A34, load F1 = 545 lb each; needs 9",
+          "title": "Drag to wall top plate"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.7110816863838018,
+            "text": "165.4 / 232.5 = 0.71"
+          },
+          "formula": "v = R / line length; capacity = Z CD × rows × 12 / s",
+          "n": "4.6",
+          "note": "Sheathing that runs over the drag loads its one row of nails from both sides. Where panels meet on it, each panel has its own row. Nail at the boundary spacing for the drag's whole length, over the wall and past it.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 12.3.1A",
+              "source": "Awc",
+              "title": "Yield limit equations"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 12.3.3",
+              "source": "Awc",
+              "title": "Dowel bearing strength"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            }
+          ],
+          "result": "165.4 plf on 232.5 plf",
+          "subst": "Line 2: v = 7805 / 47.2 = 165.4 plf; Z = 72.7 lb (mode IIIs); capacity = 72.7 × 1.6 × 1 × 12 / 6 = 232.5 plf",
+          "title": "Sheathing nails into the drag line"
+        },
+        {
+          "check": null,
+          "formula": "Δ = 5vL³/(8EAW) + 0.25vL/(1000Ga) + Σ(xΔc)/(2W)  [Eq. 4.2-1]; cantilevers Eq. 4.2-2 / 4.2-3",
+          "n": "5.1",
+          "note": "Each bay as a simple span with the flexible (tributary) shear. Wind uses 0.6W; seismic uses strength-level E, as drift is checked at strength.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.2.3",
+              "source": "Awc",
+              "title": "Diaphragm deflection equations"
+            }
+          ],
+          "result": "Bays: Δ_wind = 0.1097 in, Δ_seismic = 0.0572 in; overhangs: Δ_wind = 0.0000 in, Δ_seismic = 0.0000 in",
+          "subst": "E = 1600000 psi; A = 8.25 in²; Ga = 8.5 kip/in",
+          "title": "Diaphragm deflection (three-term)"
+        },
+        {
+          "check": null,
+          "formula": "Flexible when δ_MDD > 2 × ADVE",
+          "n": "5.2",
+          "note": "Light-frame wood panel diaphragms may be idealized flexible when topping is at most 1-1/2 in of nonstructural concrete and each wall line meets the allowable story drift (12.3.1.1). Otherwise compare δ_MDD with 2 × ADVE (12.3.1.3).",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 12.3.1.1",
+              "source": "Awc",
+              "title": "Flexible diaphragm condition"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 12.3.1.3",
+              "source": "Awc",
+              "title": "Calculated flexible diaphragm condition"
+            }
+          ],
+          "result": "This run uses: Flexible (tributary)",
+          "subst": "δ_MDD = 0.057 in; enter the walls' average drift to compare",
+          "title": "Flexible or rigid?"
+        },
+        {
+          "check": null,
+          "formula": "—",
+          "n": "6.1",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.2.6.1",
+              "source": "Awc",
+              "title": "Open-front structures"
+            }
+          ],
+          "result": "No seismic cantilever; open-front limits do not apply.",
+          "subst": "",
+          "title": "Open-front / cantilever"
+        }
+      ],
+      "v_allow_earth_plf": 181.40625,
+      "v_allow_seismic_plf": 230.35714285714286,
+      "v_allow_wind_plf": 322.5,
+      "v_earth_plf": 0.0,
+      "v_seismic_plf": 41.93267535971225,
+      "v_wind_plf": 114.82769784172662,
+      "vn_plf": 645.0,
+      "zone_a_required_ft": 0.0
+    },
+    "governing": [
+      {
+        "label": "Diaphragm",
+        "ratio": 0.9625472607829497,
+        "ok": true
+      },
+      {
+        "label": "Sheathing",
+        "ratio": 0.35605487702860966,
+        "ok": true
+      },
+      {
+        "label": "Aspect",
+        "ratio": 0.2477064220183486,
+        "ok": true
+      },
+      {
+        "label": "Chord",
+        "ratio": 0.11326665591383216,
+        "ok": true
+      },
+      {
+        "label": "Collector",
+        "ratio": 0.4575196770114558,
+        "ok": true
+      },
+      {
+        "label": "Splice",
+        "ratio": 0.9625472607829497,
+        "ok": true
+      },
+      {
+        "label": "Drag connection",
+        "ratio": 0.920356096446898,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}
