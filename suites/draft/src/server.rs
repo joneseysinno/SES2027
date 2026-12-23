@@ -12,6 +12,7 @@ mod scan;
 mod service;
 mod store;
 mod undo;
+mod uplift;
 
 pub use legacy::converters;
 mod legacy;

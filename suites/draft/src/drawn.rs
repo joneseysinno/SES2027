@@ -10,6 +10,7 @@
 
 pub mod handles;
 pub mod hardware;
+pub mod uplift;
 pub mod loads;
 #[cfg(feature = "server")]
 pub mod pdf;

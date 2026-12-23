@@ -25,6 +25,7 @@ pub mod roles;
 pub mod shared;
 pub mod suite;
 pub mod things;
+pub mod walls;
 pub mod work;
 
 #[cfg(feature = "client")]
@@ -51,6 +52,7 @@ pub use roles::{Principal, Role};
 pub use shared::{ExpectVersion, ProjectSummary};
 pub use suite::{NavItem, ProjectSection, SuiteMeta};
 pub use things::{FlowEdge, Slot, SlotFeed, ThingAbout, ThingRead, ThingReader};
+pub use walls::{NoWallChecks, WallCheck, WallChecks};
 pub use work::{
     CorrectTime, EditTimer, LogTime, NewWorkTask, Prepared, ProjectAccess, ProjectBasics, ProjectWork,
     RENAMED_WORK, SavedTime, Segment, StartTimer, StopTimer, TaskChange, TaskTime, TimeRevision, TimeSource,

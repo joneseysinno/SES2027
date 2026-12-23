@@ -511,6 +511,15 @@ pub async fn set_thing_values(api: &ApiClient, project: NodeRef, thing: &str, bo
     api.post(&format!("{}/values", drawn_thing(project, thing)), body).await
 }
 
+/// The project's shear wall sheets.
+pub fn wall_sheets(project: impl std::fmt::Display) -> String {
+    format!("{BASE}/projects/{project}/drawn/wall-sheets")
+}
+
+pub async fn set_wall_check(api: &ApiClient, project: NodeRef, wall: &str, body: &WallCheckRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/wall-check", drawn_thing(project, wall)), body).await
+}
+
 pub async fn change_thing_proto(api: &ApiClient, project: NodeRef, thing: &str, body: &ChangeProtoRequest) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{}/proto", drawn_thing(project, thing)), body).await
 }

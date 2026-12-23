@@ -7,6 +7,7 @@ mod routes;
 mod seismic;
 mod service;
 mod site_data;
+mod walls;
 
 pub use criteria::{CriteriaSource, converters, move_buildings};
 

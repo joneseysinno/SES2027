@@ -232,7 +232,7 @@ impl DraftService {
             });
         }
         let junctions = self.junctions_of(project, &sub)?;
-        let hardware = self.hardware_of(project, &sub, &solved)?.into_iter().map(|h| h.said).collect();
+        let hardware = self.hardware_of(project, &sub, &solved, true)?.into_iter().map(|h| h.said).collect();
         let tops = drawn::tops(&sub, &solved, &model)
             .into_iter()
             .map(|t| TopDto {
@@ -1713,7 +1713,7 @@ impl DraftService {
         // A joined detail is where its things meet; it is not lost.
         let details: Vec<&str> = sub.things.iter().filter(|t| t.kind.as_str().starts_with("connection")).map(|t| t.id.as_str()).collect();
         scene.notes.retain(|n| !(n.contains("is not related to any thing yet") && details.iter().any(|d| n.starts_with(d))));
-        for h in self.hardware_of(project, &sub, &solved)? {
+        for h in self.hardware_of(project, &sub, &solved, false)? {
             crate::scene::add_hardware(&mut scene, &h.wall, &h.said.connection, &h.laid);
         }
         Ok(scene)

@@ -54,6 +54,8 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/section", get(section))
         .route("/projects/{id}/drawn/things/{thing}", get(thing_props))
         .route("/projects/{id}/drawn/things/{thing}/values", post(set_thing_values))
+        .route("/projects/{id}/drawn/wall-sheets", get(wall_sheets))
+        .route("/projects/{id}/drawn/things/{thing}/wall-check", post(set_wall_check))
         .route("/projects/{id}/drawn/things/{thing}/proto", post(change_thing_proto))
         .route("/projects/{id}/drawn/things/{thing}/update", post(update_thing))
         .route("/projects/{id}/drawn/things/{thing}/variation", post(save_variation))
@@ -466,6 +468,23 @@ async fn set_thing_values(
     Json(body): Json<SetValuesRequest>,
 ) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.set_thing_values(&p, project, &thing, body)).await
+}
+
+async fn wall_sheets(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<Json<Vec<WallSheetDto>>, SesError> {
+    blocking(s, move |svc| svc.wall_sheets(&p, project)).await
+}
+
+async fn set_wall_check(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<WallCheckRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.set_wall_check(&p, project, &thing, body)).await
 }
 
 async fn change_thing_proto(
