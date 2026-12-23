@@ -350,3 +350,105 @@ fn a_line_pulled_on_a_face_settles_on_its_edges() {
     assert_eq!(p.at[0] + pts[1][0], ft(4.0));
     assert_eq!(pts[1][1], ft(0.0), "square");
 }
+
+/// A model with one wall in it: 10 ft long, 6 in thick, `high` ft high.
+fn walled(high: f64) -> Scene {
+    let node = |name: &str, parent| ses_view::Node {
+        key: name.into(),
+        label: name.into(),
+        level: ses_view::Level::Element,
+        tone: Default::default(),
+        parent,
+        frame: Frame::IDENTITY,
+        pieces: Vec::new(),
+    };
+    let o = Length::ZERO;
+    let pts = vec![[o, o], [ft(10.0), o], [ft(10.0), ft(0.5)], [o, ft(0.5)]];
+    let mut wall = node("wall", Some(0));
+    wall.pieces = vec![ses_view::Piece::add(Profile::Polygon(pts).prim(ft(high)), Frame::IDENTITY)];
+    Scene {
+        up: [0.0, 0.0, 1.0],
+        nodes: vec![node("model", None), wall],
+        ..Default::default()
+    }
+}
+
+fn in_model() -> Hand {
+    let mut h = Hand::new();
+    h.s.set_model(&mut h.c, walled(8.0), true);
+    h
+}
+
+/// A column stood on a wall of the model rises with the wall.
+#[test]
+fn a_piece_on_a_wall_of_the_model_follows_the_wall() {
+    let mut h = in_model();
+    h.s.key(&mut h.c, "s");
+    h.over(5.0, 0.25, 8.0);
+    assert!(!h.s.tags(&h.c).is_empty(), "ties to the wall's edges");
+    h.click(h.px(5.0, 0.25, 8.0));
+    let d = h.s.take_changed().unwrap();
+    assert_eq!(d.pieces.len(), 2, "{d:?}");
+    assert_eq!(d.pieces[0].thing(), Some("wall"));
+    assert_eq!(d.pieces[1].on, Some(On { piece: d.pieces[0].id, face: FaceId::End }));
+    d.check().unwrap();
+    let top = |h: &Hand| h.s.frame(h.s.selected().unwrap()).pos.z;
+    assert_eq!(top(&h), ft(8.0));
+    h.s.set_model(&mut h.c, walled(9.0), false);
+    assert_eq!(top(&h), ft(9.0));
+    // The wall is taken out: what stood on it stays where it was.
+    h.s.set_model(&mut h.c, Scene::default(), false);
+    assert_eq!(top(&h), ft(9.0));
+}
+
+/// Pointing at the model writes nothing, and a click on it picks it there.
+#[test]
+fn the_model_is_picked_not_pulled() {
+    let mut h = in_model();
+    h.s.key(&mut h.c, "p");
+    h.over(5.0, 0.25, 8.0);
+    h.s.key(&mut h.c, "Escape");
+    h.pull(h.px(5.0, 0.25, 8.0), h.px(5.0, 0.25, 9.0));
+    assert!(h.s.take_changed().is_none());
+    h.click(h.px(5.0, 0.25, 8.0));
+    assert_eq!(h.c.picked, Some(1));
+    assert!(h.s.take_changed().is_none());
+    assert!(h.s.drawing().pieces.is_empty());
+}
+
+/// Ctrl+Z takes back the drawing's and the model's changes in one order.
+#[test]
+fn undo_keeps_one_order_with_the_host() {
+    let mut h = in_model();
+    h.s.set_host_steps(1, 0);
+    h.s.key(&mut h.c, "p");
+    h.click(h.px(-3.0, -3.0, 0.0));
+    h.s.set_host_steps(2, 0);
+    assert!(h.s.undo(&mut h.c, false), "the host's last edit first");
+    h.s.set_host_steps(1, 1);
+    assert!(!h.s.undo(&mut h.c, false));
+    assert!(h.s.drawing().tidy().pieces.is_empty());
+    assert!(h.s.undo(&mut h.c, false));
+}
+
+/// Two people each add something on a new piece at once.
+#[test]
+fn what_sits_on_a_renumbered_piece_goes_with_it() {
+    let base = Drawing::default();
+    let two = |x: f64| {
+        let mut d = Drawing::default();
+        let a = d.add(point(None, [ft(x), ft(0.0)]));
+        d.add(point(Some(On { piece: a, face: FaceId::End }), [ft(0.0); 2]));
+        d
+    };
+    let d = Drawing::rebase(&base, &two(1.0), &two(5.0));
+    assert_eq!(d.pieces.len(), 4);
+    for p in &d.pieces {
+        if let Some(on) = p.on {
+            assert_eq!(on.piece, p.id - 1);
+        }
+    }
+    let mut all = two(5.0);
+    all.append(&two(1.0));
+    assert_eq!(all, d);
+}

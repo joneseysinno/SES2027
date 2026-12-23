@@ -25,11 +25,12 @@ use suite_draft::client;
 use suite_draft::design::Design;
 use suite_draft::dto::{
     AssemblySummary, DesignDto, DesignSummary, DrawRequest, DrawingDto, DrawingSummary, DrawnDto,
-    NewDesign, NewDrawing, ProtoDto, SaveDesign, SaveDrawing,
+    NewDesign, ProtoDto, SaveDesign, SaveDrawing,
 };
 
 use crate::design_panel::DesignPanel;
 use crate::drawn_panel::DrawnPanel;
+use crate::library::{Library, Shelf, Taken};
 use crate::node_card::{CARD_CSS, Context, NodeCard};
 use crate::view::{DraftView, view_path};
 
@@ -133,18 +134,6 @@ const PULLS: [(&str, &str); 3] = [
     ("profile", "Profile (S)"),
 ];
 
-/// The Draft toolbar (ADR 0110): each draws a generic element, a box at
-/// the office's default size with no system yet, by its own gesture:
-/// prototype, label, the window's tool, and the hint shown while drawing.
-const DRAFT: [(&str, &str, &str, &str); 6] = [
-    ("generic/wall", "Wall", "path", "Click the corners along the wall; click the last again or Enter to finish"),
-    ("generic/beam", "Beam", "line", "Click where the beam starts and where it ends: on wall tops, column tops, anywhere"),
-    ("generic/column", "Column", "point", "Click where the column stands; it reaches up to what is above it"),
-    ("generic/floor", "Floor", "outline", "Click the floor's corners; back to the first closes it"),
-    ("generic/roof", "Roof", "outline", "Click the roof's corners; back to the first closes it (pitch comes later)"),
-    ("generic/footing", "Footing", "path", "Click along the footing; click the last again or Enter to finish"),
-];
-
 pub(crate) fn design_spec(id: NodeRef) -> DocSpec<DesignDto> {
     DocSpec::new(
         move |api| async move {
@@ -223,13 +212,36 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let action = use_action();
     let assemblies = use_get::<Vec<AssemblySummary>>(move || client::assemblies(project()));
     let mut designs = use_get::<Vec<DesignSummary>>(move || client::designs(project()));
-    let mut drawings = use_get::<Vec<DrawingSummary>>(move || client::drawings(project()));
-    let mut scene = use_get::<serde_json::Value>(move || match source() {
-        Source::Building | Source::Design(_) | Source::Drawing(_) => client::building_scene(project()),
+    let drawings = use_get::<Vec<DrawingSummary>>(move || client::drawings(project()));
+    let scene = use_get::<serde_json::Value>(move || match source() {
+        Source::Building | Source::Design(_) | Source::Drawing(_) | Source::Drawn => client::building_scene(project()),
         Source::Assembly(id) => client::assembly_scene(id),
         Source::Takeoff(id) => client::scan_scene(id),
-        Source::Drawn => client::drawn_scene(project()),
     });
+    // The project's model: its systems as a scene, and the one drawing
+    // pulled in among them (ADR 0130). Asked for only while it is open, so
+    // neither is ever another view's.
+    let mut model_scene = ses_ui::use_get_when::<serde_json::Value>(move || {
+        (source() == Source::Drawn).then(|| client::drawn_scene(project()))
+    });
+    let model_api = api.clone();
+    let model_drawing = use_resource(move || {
+        let api = model_api.clone();
+        let pid = (source() == Source::Drawn).then(|| project().parse::<NodeRef>().ok()).flatten();
+        async move {
+            match pid {
+                Some(pid) => client::model_drawing(&api, pid).await.map(|d| Some(d.id)),
+                None => Ok(None),
+            }
+        }
+    });
+    let model_text = use_memo(move || match &*model_scene.read() {
+        Some(Ok(Some(v))) => Some(v.to_string()),
+        // Nothing drawn yet.
+        Some(Err(e)) if e.status == 404 => serde_json::to_string(&ses_view::Scene::default()).ok(),
+        _ => None,
+    });
+    let mut shelf = use_signal(|| Shelf::Profiles);
     let mut drawn = use_get::<DrawnDto>(move || client::drawn(project()));
     // The drawing sets hung in the model (ADR 0103): plans under the
     // levels they were proposed on, elevations hinged on the plan edge
@@ -266,6 +278,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     });
     let drawing_id = match source() {
         Source::Drawing(id) if belongs(Source::Drawing(id)) == Some(true) => Some(id),
+        Source::Drawn => match &*model_drawing.read() {
+            Some(Ok(id)) => *id,
+            _ => None,
+        },
         _ => None,
     };
     let pulled = use_doc(drawing_id.map(suite_draft::keys::drawing), move || {
@@ -278,7 +294,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     use_effect(move || {
         let running = status() == Status::Running;
         let src = source();
-        if matches!(src, Source::Design(_) | Source::Drawing(_)) {
+        if matches!(src, Source::Design(_) | Source::Drawing(_) | Source::Drawn) {
             return;
         }
         if belongs(src) != Some(true) {
@@ -294,16 +310,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         if let (true, Some(Ok(v))) = (running, &*scene.read()) {
             let text = serde_json::to_string(v).unwrap_or_default();
             let lit = serde_json::to_string(&text).unwrap_or_else(|_| "\"{}\"".into());
-            // The drawn model keeps its camera and its level while it grows.
-            let again = src == Source::Drawn && *sent.peek() == Some(Source::Drawn);
-            let call = if again { "update_scene" } else { "set_scene" };
-            document::eval(&win_js(&format!("{call}({lit})")));
-            if src == Source::Drawn
-                && let Some(l) = active_level.peek().clone()
-            {
-                let lit = serde_json::to_string(&l).unwrap_or_default();
-                document::eval(&win_js(&format!("hook({lit})")));
-            }
+            document::eval(&win_js(&format!("set_scene({lit})")));
             if matches!(src, Source::Takeoff(_)) && *sent.peek() != Some(src) {
                 // A drawing set reads as its nesting: storeys hold walls,
                 // walls their openings.
@@ -377,7 +384,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let pulled_json: Option<(NodeRef, String)> = pulled
         .and_then(|d| d.get())
         .map(|d| (d.id, serde_json::to_string(&d.drawing).unwrap_or_default()));
-    let pull = (pulled_json, running);
+    let pull = (pulled_json.filter(|_| source() != Source::Drawn), running);
     use_effect(use_reactive!(|pull| {
         let (Some((id, json)), true) = pull else {
             return;
@@ -392,6 +399,59 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             said.set(String::new());
         }
         sent.set(Some(Source::Drawing(id)));
+    }));
+
+    // The model: the drawing first, then the systems round it. Both keep the
+    // camera while it is the same model. Someone who may only look, at a
+    // model nothing was pulled in, gets an empty drawing.
+    let no_drawing = matches!(&*model_drawing.read(), Some(Err(_)));
+    let model = (
+        source() == Source::Drawn && running,
+        pulled
+            .and_then(|d| d.get())
+            .map(|d| serde_json::to_string(&d.drawing).unwrap_or_default())
+            .or_else(|| no_drawing.then(|| "{}".to_string())),
+        model_text(),
+    );
+    let mut shown_model = use_signal(|| (String::new(), String::new()));
+    use_effect(use_reactive!(|model| {
+        let (true, Some(json), Some(scene)) = model else { return };
+        let fresh = *sent.peek() != Some(Source::Drawn);
+        let was = shown_model.peek().clone();
+        if fresh || was.0 != json {
+            let lit = serde_json::to_string(&json).unwrap_or_else(|_| "\"{}\"".into());
+            document::eval(&win_js(&format!("set_drawing({lit}, {fresh})")));
+        }
+        if fresh || was.1 != scene {
+            let lit = serde_json::to_string(&scene).unwrap_or_else(|_| "\"{}\"".into());
+            document::eval(&win_js(&format!("set_model({lit}, {fresh})")));
+            if let Some(l) = active_level.peek().clone() {
+                let lit = serde_json::to_string(&l).unwrap_or_default();
+                document::eval(&win_js(&format!("hook({lit})")));
+            }
+        }
+        if fresh {
+            let p = serde_json::to_string(&*profile.peek()).unwrap_or_default();
+            document::eval(&win_js(&format!("set_profile({p})")));
+            tool.set("pull".to_string());
+            said.set(String::new());
+        }
+        shown_model.set((json, scene));
+        sent.set(Some(Source::Drawn));
+    }));
+
+    // Ctrl+Z in the window takes back pulls and system edits in one order.
+    let steps = (
+        match &*drawn.read() {
+            Some(Ok(d)) if source() == Source::Drawn => Some((d.undo, d.redo)),
+            _ => None,
+        },
+        sent() == Some(Source::Drawn),
+    );
+    use_effect(use_reactive!(|steps| {
+        if let (Some((undo, redo)), true) = steps {
+            document::eval(&win_js(&format!("set_host_steps({undo}, {redo})")));
+        }
     }));
 
     // The 3D mouse: pass its readings to the window while it runs.
@@ -434,6 +494,15 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
 
     let notes: Vec<String> = match (source(), &*scene.read()) {
         (Source::Design(_) | Source::Drawing(_), _) => Vec::new(),
+        (Source::Drawn, _) => match &*model_scene.read() {
+            Some(Ok(Some(v))) => v["notes"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|n| n.as_str().map(String::from)).collect())
+                .unwrap_or_default(),
+            Some(Err(e)) if e.status != 404 => vec![e.to_string()],
+            Some(_) => Vec::new(),
+            None => vec!["Loading…".into()],
+        },
         (_, Some(Ok(v))) => v["notes"]
             .as_array()
             .map(|a| {
@@ -452,18 +521,32 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         ));
     });
 
-    let draw_api = api.clone();
-    let start_drawing = move |_: ()| {
-        let name = new_name.peek().trim().to_string();
+    // A drawing made outside the model goes into it; the drawing itself stays.
+    let into_api = api.clone();
+    let into_store = store.clone();
+    let into_model = move |_: ()| {
         let Ok(pid) = project.peek().parse::<NodeRef>() else {
             return;
         };
-        let api = draw_api.clone();
+        let Some(from) = pulled.and_then(|d| d.peek()).map(|d| d.drawing) else {
+            return;
+        };
+        let (api, store) = (into_api.clone(), into_store.clone());
         action.run(async move {
-            let d = client::create_drawing(&api, pid, &NewDrawing { name }).await?;
-            new_name.set(String::new());
-            drawings.restart();
-            navigator().push(view_path(&project.peek(), DraftView::Drawing(d.id)));
+            let id = client::model_drawing(&api, pid).await?.id;
+            let d = store.open(&suite_draft::keys::drawing(id), move || drawing_spec(id));
+            for _ in 0..100 {
+                if d.peek().is_some() {
+                    break;
+                }
+                ses_ui::sleep(Duration::from_millis(50)).await;
+            }
+            if !d.peek().is_some_and(|d| d.can_edit) {
+                return Err(ses_ui::ApiError { status: 0, message: "The model did not open for changes, so nothing was put in it. Try again".into() });
+            }
+            d.edit(|d| d.drawing.append(&from));
+            d.flush();
+            navigator().push(view_path(&project.peek(), DraftView::Model));
             Ok(())
         });
     };
@@ -493,7 +576,26 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     };
 
     let is_design = matches!(source(), Source::Design(_));
-    let is_drawing = matches!(source(), Source::Drawing(_));
+    let in_model = source() == Source::Drawn;
+    let is_loose = matches!(source(), Source::Drawing(_));
+    let is_drawing = is_loose || in_model;
+    // A pull tool is out, or one of the systems is in hand.
+    let pulling = PULLS.iter().any(|(n, _)| *n == tool());
+    let used: Vec<String> = pulled
+        .and_then(|d| d.get())
+        .map(|d| {
+            let mut l: Vec<String> = d
+                .drawing
+                .pieces
+                .iter()
+                .filter(|p| matches!(p.shape, ses_draw::Shape::Named(_)))
+                .map(|p| p.name())
+                .collect();
+            l.sort();
+            l.dedup();
+            l
+        })
+        .unwrap_or_default();
 
     let focus = move |key: String| {
         let lit = serde_json::to_string(&key).unwrap_or_default();
@@ -504,26 +606,11 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         style { {WINDOW_CSS} }
         style { {CARD_CSS} }
         Ribbon {
+            if !is_drawing {
             RibbonGroup { label: "New",
                 ses_ui::EngineerInput { compact: true, placeholder: "Name", text: format!("{}", new_name), style: "width: 150px; font-size: 12px;", on_text: move |__t: String| new_name.set(__t.clone()) }
-                RibbonButton { label: "+ New drawing".to_string(), disabled: action.busy(), onclick: start_drawing }
                 RibbonButton { label: "+ New design".to_string(), disabled: action.busy(), onclick: start_design }
             }
-            RibbonGroup { label: "Draft",
-                for (proto, label, t, hint) in DRAFT {
-                    RibbonButton {
-                        key: "{proto}",
-                        label: label.to_string(),
-                        active: drawing().as_deref() == Some(proto) && tool() != "look",
-                        disabled: !running || source() != Source::Drawn,
-                        onclick: move |_| {
-                            document::eval(&win_js(&format!("set_tool('{t}')")));
-                            tool.set(if t == "line" || t == "point" { "path".to_string() } else { t.to_string() });
-                            drawing.set(Some(proto.to_string()));
-                            said.set(format!("{label}: {hint}. Esc ends."));
-                        },
-                    }
-                }
             }
             if is_drawing {
                 RibbonGroup { label: "Draw",
@@ -539,24 +626,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                             },
                         }
                     }
-                    {
-                        let known = ses_shapes::find(&profile()).is_some();
-                        let hints = ses_shapes::suggest(&profile(), 40);
-                        rsx! {
-                            ses_ui::EngineerInput { compact: true, class: "dw3-shape", list: ("dw3-profiles").to_string(), text: format!("{}", profile), title: if known { "The profile to place: W, HP, S, M, C, MC, L, HSS, Pipe (AISC) or lumber (2x10, 6x6)" } else { "Not a shape SES knows" }, style: if known { "" } else { "border-color: #e0605a;" }, on_text: move |v: String| {
-                                    // Picking a shape is asking to place it.
-                                    if ses_shapes::find(&v).is_some() {
-                                        let lit = serde_json::to_string(&v).unwrap_or_default();
-                                        document::eval(&win_js(&format!("set_profile({lit})")));
-                                        document::eval(&win_js("set_draw_tool('profile')"));
-                                        tool.set("profile".to_string());
-                                    }
-                                    profile.set(v);
-                                } }
-                            datalist { id: "dw3-profiles",
-                                for h in hints { option { value: "{h}" } }
-                            }
-                        }
+                    if is_loose {
+                        RibbonButton { label: "Put in the model".to_string(), disabled: action.busy() || pulled.is_none(), onclick: into_model }
                     }
                     if let Some(d) = pulled {
                         ses_ui::SaveStatus {
@@ -683,9 +754,23 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                 } else if let Some(on) = m.strip_prefix("nodes:") {
                                     nodes_on.set(on == "true");
                                 } else if let Some(key) = m.strip_prefix("pick:") {
+                                    // Something of the model was picked: show what it is.
+                                    if *source.peek() == Source::Drawn && !key.is_empty() && !key.starts_with("piece-") && *picked.peek() != key {
+                                        shelf.set(Shelf::Model);
+                                    }
                                     picked.set(key.to_string());
                                 } else if let Some(json) = m.strip_prefix("drawing:") {
-                                    let Source::Drawing(id) = *source.peek() else { continue };
+                                    let id = match *source.peek() {
+                                        Source::Drawing(id) => id,
+                                        Source::Drawn => match &*model_drawing.peek() {
+                                            Some(Ok(Some(id))) => *id,
+                                            _ => {
+                                                said.set("You can look at this model but not change it, so this is not saved".into());
+                                                continue;
+                                            }
+                                        },
+                                        _ => continue,
+                                    };
                                     let Ok(new) = serde_json::from_str::<ses_draw::Drawing>(json) else { continue };
                                     let d = store.open(&suite_draft::keys::drawing(id), move || drawing_spec(id));
                                     if d.peek().is_some_and(|d| !d.can_edit) {
@@ -713,7 +798,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                             Err(e) => said.set(e.message),
                                         }
                                         drawn.restart();
-                                        scene.restart();
+                                        model_scene.restart();
                                         underlay.restart();
                                         continue;
                                     }
@@ -723,9 +808,9 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                             match client::draw(&draw_api, pid, &body).await {
                                                 Ok(d) => {
                                                     let n = d.things.len();
-                                                    said.set(format!("Drawn: {n} things in the model"));
+                                                    said.set(if n == 1 { "Drawn: 1 thing in the model".into() } else { format!("Drawn: {n} things in the model") });
                                                     drawn.restart();
-                                                    scene.restart();
+                                                    model_scene.restart();
                                                 }
                                                 Err(e) => said.set(e.message),
                                             }
@@ -756,15 +841,15 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 }
                 if is_drawing {
                 div { class: "dw3-keys",
-                    "Pull anything: a point into a line, a line into a face, a face into a solid"
+                    "Pull a point into a line, a line into a face, a face into a solid · type a length, Enter"
                     br {}
-                    "back on the first point closes an outline · type a length and Enter to make a pull exact"
+                    if in_model {
+                        "On a face, type 6 or 6, 1'-6 to place from its nearest edges"
+                    } else {
+                        "back on the first point closes an outline"
+                    }
                     br {}
-                    "Profile (S): click to stand it, pull to lay it, on the ground or on any face"
-                    br {}
-                    "Delete takes out what is picked · Ctrl+Z undo · Ctrl+Y redo"
-                    br {}
-                    "middle-drag orbit · shift+middle or right-drag pan · wheel zoom · F fit · T top · G grid"
+                    "Delete · Ctrl+Z · middle-drag orbit · right-drag pan · wheel zoom · F fit"
                 }
                 } else {
                 div { class: "dw3-keys",
@@ -798,47 +883,70 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             if let Some(doc) = doc {
                 DesignPanel { doc, picked: picked() }
             }
-            if source() == Source::Drawn {
-                DrawnPanel {
+            if is_drawing {
+                Library {
                     project: project(),
+                    ready: running,
+                    in_model,
+                    profile: (tool() == "profile").then(|| profile()),
+                    used,
+                    system: (in_model && !pulling).then(|| drawing()).flatten(),
                     drawn: match &*drawn.read() { Some(Ok(d)) => Some(d.clone()), _ => None },
                     protos: match &*protos.read() { Some(Ok(p)) => p.clone(), _ => Vec::new() },
-                    drawing: drawing(),
-                    active: active_level(),
-                    on_level: move |id: String| {
-                        let lit = serde_json::to_string(&id).unwrap_or_default();
-                        document::eval(&win_js(&format!("hook({lit})")));
-                        active_level.set(Some(id));
+                    show: shelf,
+                    on_profile: move |name: String| {
+                        let lit = serde_json::to_string(&name).unwrap_or_default();
+                        document::eval(&win_js(&format!("set_profile({lit})")));
+                        document::eval(&win_js("set_draw_tool('profile')"));
+                        tool.set("profile".to_string());
+                        said.set(String::new());
+                        profile.set(name);
                     },
-                    on_tool: move |(id, outline): (String, bool)| {
-                        // Nothing to pick first: draw on any face or on the
-                        // grid wherever it is (ADR 0099).
-                        let t = if outline { "outline" } else { "path" };
-                        document::eval(&win_js(&format!("set_tool('{t}')")));
-                        tool.set(t.to_string());
-                        drawing.set(Some(id));
+                    on_system: move |t: Taken| {
+                        document::eval(&win_js(&format!("set_tool('{}')", t.tool)));
+                        // `line` and `point` are the path tool's modes.
+                        tool.set(if t.tool == "outline" { "outline" } else { "path" }.to_string());
+                        said.set(format!("{}: {}. Esc ends.", t.label, t.hint));
+                        drawing.set(Some(t.proto));
                     },
                     on_changed: move |_| {
                         drawn.restart();
                         protos.restart();
-                        scene.restart();
+                        model_scene.restart();
                         underlay.restart();
                         takeoffs.restart();
                     },
-                    picked: picked(),
-                    sheets: match &*underlay.read() { Some(Ok(v)) => v.clone(), _ => Vec::new() },
-                    on_look: move |sh: suite_draft::dto::SheetDto| {
-                        let [c, u, v, z] = [sh.corner_in, sh.u, sh.v, [sh.size_in[0], sh.size_in[1], 0.0]];
-                        document::eval(&win_js(&format!(
-                            "look_square({},{},{},{},{},{},{},{},{},{},{})",
-                            c[0], c[1], c[2], u[0], u[1], u[2], v[0], v[1], v[2], z[0], z[1]
-                        )));
-                        active_level.set(None);
-                    },
-                    sets: match &*takeoffs.read() {
-                        Some(Ok(v)) => v.iter().map(|s| (s.id, s.name.clone())).collect(),
-                        _ => Vec::new(),
-                    },
+                    DrawnPanel {
+                        project: project(),
+                        drawn: match &*drawn.read() { Some(Ok(d)) => Some(d.clone()), _ => None },
+                        active: active_level(),
+                        on_level: move |id: String| {
+                            let lit = serde_json::to_string(&id).unwrap_or_default();
+                            document::eval(&win_js(&format!("hook({lit})")));
+                            active_level.set(Some(id));
+                        },
+                        on_changed: move |_| {
+                            drawn.restart();
+                            protos.restart();
+                            model_scene.restart();
+                            underlay.restart();
+                            takeoffs.restart();
+                        },
+                        picked: picked(),
+                        sheets: match &*underlay.read() { Some(Ok(v)) => v.clone(), _ => Vec::new() },
+                        on_look: move |sh: suite_draft::dto::SheetDto| {
+                            let [c, u, v, z] = [sh.corner_in, sh.u, sh.v, [sh.size_in[0], sh.size_in[1], 0.0]];
+                            document::eval(&win_js(&format!(
+                                "look_square({},{},{},{},{},{},{},{},{},{},{})",
+                                c[0], c[1], c[2], u[0], u[1], u[2], v[0], v[1], v[2], z[0], z[1]
+                            )));
+                            active_level.set(None);
+                        },
+                        sets: match &*takeoffs.read() {
+                            Some(Ok(v)) => v.iter().map(|s| (s.id, s.name.clone())).collect(),
+                            _ => Vec::new(),
+                        },
+                    }
                 }
             }
         }
@@ -871,11 +979,13 @@ fn draw_request(json: &str, proto: Option<String>, revision: u64) -> Result<Draw
     let (on, plane, pts, outline) = match made {
         Made::Path { on, plane, pts } => (on, plane, pts, false),
         Made::Outline { on, plane, pts } => (on, plane, pts, true),
-        _ => return Err("In the model, pick Wall, Beam, Column, Floor, Roof or Footing in the Draft toolbar, then draw it".into()),
+        _ => return Err("Take a wall, floor or roof from Systems on the right, then draw it".into()),
     };
-    let proto = proto.ok_or("Pick Wall, Beam, Column, Floor, Roof or Footing in the Draft toolbar first")?;
+    let proto = proto.ok_or("Take a wall, floor or roof from Systems on the right first")?;
     // On the face it was started on, or free on the work plane (ADR 0099).
-    let on = on.unwrap_or_default();
+    // A pulled piece is not one of the model's things: what is drawn on it
+    // is placed there, free.
+    let on = on.filter(|k| !k.starts_with("piece-")).unwrap_or_default();
     Ok(DrawRequest {
         revision,
         proto,

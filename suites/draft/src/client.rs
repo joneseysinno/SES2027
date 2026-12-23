@@ -232,6 +232,15 @@ pub async fn create_drawing(api: &ApiClient, project: NodeRef, body: &NewDrawing
     api.post(&drawings(project), body).await
 }
 
+/// What is pulled in the project's model (started on first use).
+pub fn model_drawing_path(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/model-drawing")
+}
+
+pub async fn model_drawing(api: &ApiClient, project: NodeRef) -> Result<DrawingDto, ApiError> {
+    api.post(&model_drawing_path(project), &serde_json::json!({})).await
+}
+
 pub async fn get_drawing(api: &ApiClient, id: NodeRef) -> Result<DrawingDto, ApiError> {
     api.get(&drawing(id)).await
 }

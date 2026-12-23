@@ -87,6 +87,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
             "/projects/{id}/drawings",
             get(list_drawings).post(create_drawing),
         )
+        .route("/projects/{id}/model-drawing", post(model_drawing))
         .route(
             "/drawings/{id}",
             get(get_drawing).put(save_drawing).delete(delete_drawing),
@@ -829,6 +830,14 @@ async fn create_drawing(
     Json(body): Json<NewDrawing>,
 ) -> Result<Json<DrawingDto>, SesError> {
     blocking(s, move |svc| svc.create_drawing(&p, project, body)).await
+}
+
+async fn model_drawing(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<Json<DrawingDto>, SesError> {
+    blocking(s, move |svc| svc.model_drawing(&p, project)).await
 }
 
 async fn get_drawing(

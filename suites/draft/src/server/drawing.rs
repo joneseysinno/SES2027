@@ -6,7 +6,7 @@
 //! same pieces. Nothing stores where a piece is in space. A save writes
 //! only the pieces that changed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use ses_draw::{Drawing, FaceId, On, Piece};
@@ -22,6 +22,9 @@ struct DrawingRec {
     project: NodeRef,
     name: String,
     revision: u32,
+    /// The one drawn in the project's model, with its walls and floors.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    model: bool,
     #[serde(default)]
     updated_by: Option<NodeRef>,
     updated_at: i64,
@@ -122,6 +125,10 @@ impl DraftService {
         self.access(p, project)?;
         let mut out = Vec::new();
         for (id, r) in store::under::<DrawingRec>(self.graph.as_ref(), project, &PULLED_FOR)? {
+            // It is the model's own, and opens with the model.
+            if r.model {
+                continue;
+            }
             out.push(DrawingSummary {
                 id,
                 name: r.name,
@@ -140,11 +147,32 @@ impl DraftService {
             "" => "New drawing",
             n => n,
         };
+        let id = self.start_drawing(p, project, name, false)?;
+        self.note(project, p, &format!("Started drawing {name}"));
+        self.drawing_dto(p, id)
+    }
+
+    /// What is pulled in the project's model: one drawing, started the first
+    /// time someone who may edit opens the model.
+    pub fn model_drawing(&self, p: &Principal, project: NodeRef) -> SesResult<DrawingDto> {
+        let a = self.access(p, project)?;
+        let _guard = self.graph.command();
+        let held = store::under::<DrawingRec>(self.graph.as_ref(), project, &PULLED_FOR)?;
+        let id = match held.into_iter().find(|(_, r)| r.model) {
+            Some((id, _)) => id,
+            None if Self::can_edit(p, a) => self.start_drawing(p, project, "Model", true)?,
+            None => return Err(SesError::NotFound("Nothing is drawn in this model yet".into())),
+        };
+        self.drawing_dto(p, id)
+    }
+
+    fn start_drawing(&self, p: &Principal, project: NodeRef, name: &str, model: bool) -> SesResult<NodeRef> {
         let id = self.graph.alloc_node(spaces::PULL_DRAWING)?;
         let rec = DrawingRec {
             project,
             name: name.into(),
             revision: 1,
+            model,
             updated_by: Some(p.person),
             updated_at: now_ms(),
         };
@@ -154,8 +182,7 @@ impl DraftService {
             Op::Link(store::edge(&PULLED_FOR, id, project)),
             Op::Link(store::edge(&store::UPDATED_BY, id, p.person)),
         ])?;
-        self.note(project, p, &format!("Started drawing {name}"));
-        self.drawing_dto(p, id)
+        Ok(id)
     }
 
     pub fn get_drawing(&self, p: &Principal, id: NodeRef) -> SesResult<DrawingDto> {
@@ -180,6 +207,13 @@ impl DraftService {
                 nodes.insert(piece.id, self.graph.alloc_node(spaces::PULL_PIECE)?);
             }
         }
+        // The model's things a new piece may stand for.
+        let known: BTreeSet<String> = if body.drawing.pieces.iter().any(|x| x.thing().is_some() && !held.contains_key(&x.id)) {
+            let m = self.system().load(p, rec.project)?.model;
+            m.things.iter().map(|t| t.id.to_string()).collect()
+        } else {
+            BTreeSet::new()
+        };
         let mut ops = Vec::new();
         for (i, h) in &held {
             if body.drawing.get(*i).is_none() {
@@ -206,6 +240,13 @@ impl DraftService {
             }
             if old.is_none() {
                 ops.push(Op::Link(store::edge(&PIECE_OF, node, id)));
+                // The wall it stands for, when that is still there.
+                if let Some(thing) = piece.thing().filter(|k| known.contains(*k)).and_then(|k| k.parse::<NodeRef>().ok()) {
+                    ops.push(Op::Link(NewEdge::new(
+                        kinds::STANDS_FOR,
+                        vec![Endpoint::new("piece", node), Endpoint::new("thing", thing)],
+                    )));
+                }
             }
             if old.and_then(|h| h.piece.on) != piece.on {
                 if let Some(e) = old.and_then(|h| h.on.as_ref()) {

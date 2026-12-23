@@ -397,8 +397,15 @@ impl DraftWindow {
     /// "hole", "place", "relate" or "member".
     pub fn set_tool(&self, name: &str) -> bool {
         // `line` and `point` are the path tool's Draft modes (ADR 0110).
-        if !self.state.borrow_mut().controls.set_tool_named(name) {
-            return false;
+        {
+            let mut st = self.state.borrow_mut();
+            if !st.controls.set_tool_named(name) {
+                return false;
+            }
+            // One tool is out at a time.
+            if let Some(d) = &mut st.session {
+                d.set_tool(ses_draw::Tool::Pull);
+            }
         }
         queue(&self.state);
         true
@@ -561,10 +568,9 @@ impl DraftWindow {
             let st = &mut *st;
             let fresh = fresh || st.session.is_none();
             if fresh {
-                // No tool, handle or underlay of what was open before.
+                // No tool of what was open before. (Its handles and underlay
+                // are the host's to take away: they may be this one's already.)
                 st.controls.set_tool_named("look");
-                st.controls.set_handles(Vec::new());
-                st.controls.set_underlay(&[]);
                 st.session = Some(Session::new());
             }
             if let Some(s) = &mut st.session {
@@ -574,6 +580,32 @@ impl DraftWindow {
         }
         queue(&self.state);
         Ok(())
+    }
+
+    /// Show the project's model (a `/scene` answer) round the open drawing:
+    /// it can be picked, drawn on, and drawn in with the system tools.
+    /// `fit` looks at all of it.
+    pub fn set_model(&self, json: &str, fit: bool) -> Result<(), JsValue> {
+        let scene: ses_view::Scene =
+            serde_json::from_str(json).map_err(|e| err(format!("scene did not read: {e}")))?;
+        {
+            let mut st = self.state.borrow_mut();
+            let st = &mut *st;
+            if let Some(d) = &mut st.session {
+                d.set_model(&mut st.controls, scene, fit);
+            }
+            st.repack();
+        }
+        queue(&self.state);
+        Ok(())
+    }
+
+    /// How many edits the host can undo and redo in the model, so Ctrl+Z
+    /// takes them back in order with the drawing's own.
+    pub fn set_host_steps(&self, undo: u32, redo: u32) {
+        if let Some(d) = &mut self.state.borrow_mut().session {
+            d.set_host_steps(undo as usize, redo as usize);
+        }
     }
 
     /// `f(json)` is called with the whole drawing after each finished
@@ -587,16 +619,25 @@ impl DraftWindow {
         let Some(t) = ses_draw::Tool::from_name(name) else {
             return false;
         };
-        if let Some(s) = &mut self.state.borrow_mut().session {
-            s.set_tool(t);
+        {
+            let mut st = self.state.borrow_mut();
+            let st = &mut *st;
+            if let Some(s) = &mut st.session {
+                st.controls.set_tool_named("look");
+                s.set_tool(t);
+            }
         }
         queue(&self.state);
         true
     }
 
-    /// The open drawing's tool now, "" when none is open.
+    /// The open drawing's tool now, "" when none is open or one of the
+    /// window's own tools is out.
     pub fn draw_tool(&self) -> String {
         let st = self.state.borrow();
+        if st.controls.maker.tool != ses_view::make::Tool::Look {
+            return String::new();
+        }
         st.session.as_ref().map(|s| s.tool().name()).unwrap_or_default().to_string()
     }
 
@@ -611,7 +652,8 @@ impl DraftWindow {
         known
     }
 
-    /// Undo (or redo) in the open drawing.
+    /// Undo (or redo) in the open drawing. False when the step is the
+    /// host's to take.
     pub fn undo_drawing(&self, redo: bool) -> bool {
         undo(&self.state, redo)
     }
@@ -644,11 +686,9 @@ fn undo(s: &Shared, redo: bool) -> bool {
     let open = {
         let mut st = s.borrow_mut();
         let st = &mut *st;
-        if let Some(d) = &mut st.session {
-            d.undo(&mut st.controls, redo);
-        }
+        let host = st.session.as_mut().is_some_and(|d| d.undo(&mut st.controls, redo));
         st.repack();
-        st.session.is_some()
+        st.session.is_some() && !host
     };
     if open {
         queue(s);
@@ -823,10 +863,8 @@ fn draw(s: &Shared) {
     };
     let labels: Option<String> = st.labels.as_ref().map(|_| {
         let c = &st.controls;
-        if let Some(d) = &st.session {
-            return ties(d, c);
-        }
-        match &c.scene {
+        let ties = st.session.as_ref().map(|d| ties(d, c)).unwrap_or_default();
+        let names: String = match &c.scene {
             Some(scene) if !shown.is_empty() => scene
                 .node_labels(&c.camera, &shown, 60)
                 .iter()
@@ -841,7 +879,8 @@ fn draw(s: &Shared) {
                 })
                 .collect(),
             _ => String::new(),
-        }
+        };
+        ties + &names
     });
     if let (Some(el), Some(html)) = (&st.labels, labels) {
         // Left alone while it says the same, so a tag that just caught
@@ -865,7 +904,9 @@ fn draw(s: &Shared) {
     });
     let drawing = st.session.as_ref();
     let own = || c.handle_said().or_else(|| c.tool_chip());
-    let chip = match drawing.map_or_else(own, |d| d.chip(c)) {
+    // With one of the window's own tools out, or a handle in hand, it speaks.
+    let hosted = c.maker.tool != ses_view::make::Tool::Look || c.handle_said().is_some();
+    let chip = match drawing.filter(|_| !hosted).map_or_else(own, |d| d.chip(c)) {
         Some(t) => Some((t, c.cursor)),
         // A drawing has no grid to read a place from: a place there is
         // what it sits on.

@@ -558,5 +558,21 @@ fn the_grid_draws_on_the_face_it_is_hooked_to() {
             .collect();
         let (lo, hi) = (lums.iter().min().unwrap(), lums.iter().max().unwrap());
         assert!(hi - lo > 40, "{name}: {lo}..{hi}");
+        // A see-through part stays in sight under the grid too.
+        let mut g = s.clone();
+        g.nodes[0].tone = ses_view::Tone::GenericWall;
+        let pack = ScenePack::new(&g);
+        gpu.renderer.set_scene(&pack);
+        gpu.renderer.set_instances(&[]);
+        let mut mean = |glass: bool| {
+            gpu.renderer.set_hulls(&if glass { pack.glass_instances(&g, &cam, &g.visible(&cam), None) } else { Vec::new() });
+            let mut i = inputs(&cam, &grid, over);
+            i.reach = Some(ft(12));
+            let shot = draw(&mut gpu, &format!("{name}-glass-{glass}"), i);
+            let (px, py) = cam.project(over).unwrap();
+            (0..400).map(|k| shot.lum(px + (k % 20) as f64, py + (k / 20) as f64)).sum::<u32>() / 400
+        };
+        let (with, without) = (mean(true), mean(false));
+        assert!(with > without + 10, "{name}: glass {with}, bare {without}");
     }
 }

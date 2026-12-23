@@ -21,10 +21,12 @@
 //! profile down, or picks. After (or during) a pull, typing a length and
 //! Enter makes it exact.
 
+use std::collections::BTreeMap;
+
 use glam::{DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use ses_units::Length;
-use ses_view::{Button, Controls, FaceRef, Frame, LVec3, Mods, Seg, WorkPlane};
+use ses_view::{Button, Controls, FaceRef, Frame, LVec3, Mods, Scene, ScenePick, Seg, WorkPlane};
 
 use crate::drawing::{Drawing, FaceId, On, Piece, Plane, Shape, clockwise, key};
 use crate::field::{Field, Span};
@@ -131,11 +133,21 @@ const CAUGHT: [f32; 4] = [1.0, 0.82, 0.28, 1.0];
 /// Moving on this far leaves the last pull be, so typing is for the next.
 const ON_PX: f64 = 40.0;
 
+/// One step back: this drawing, or the host's own last edit of the model.
+#[derive(Clone, Debug, PartialEq)]
+enum Step {
+    Mine(Drawing),
+    Host,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Session {
     drawing: Drawing,
-    undo: Vec<Drawing>,
-    redo: Vec<Drawing>,
+    /// The project's model round the drawing, when it is drawn in: seen,
+    /// picked and drawn on, but changed by the host.
+    model: Option<Scene>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
     tool: Tool,
     /// The Profile tool's library shape.
     profile: String,
@@ -248,21 +260,21 @@ impl Session {
                 self.waiting = Some(d);
                 return;
             }
-            if d == self.drawing {
+            if d == self.drawing.tidy() {
                 return;
             }
         }
         self.sent.clear();
         self.waiting = None;
         self.drawing = d;
-        self.undo.clear();
-        self.redo.clear();
+        self.follow();
+        self.forget();
         self.held = None;
         self.last = None;
         self.typed.clear();
         self.selected = self.selected.filter(|&s| self.drawing.get(s).is_some());
         if fit {
-            c.set_scene(self.drawing.scene());
+            c.set_scene(self.scene());
             c.grid.set_zero(ground());
         }
         self.show(c);
@@ -274,8 +286,9 @@ impl Session {
             if self.sent.len() == 32 {
                 self.sent.remove(0);
             }
-            self.sent.push(self.drawing.clone());
-            self.drawing.clone()
+            let d = self.drawing.tidy();
+            self.sent.push(d.clone());
+            d
         })
     }
 
@@ -305,17 +318,121 @@ impl Session {
 
     fn show(&mut self, c: &mut Controls) {
         let hooked = c.grid.plane.reference.is_some();
-        c.update_scene(self.drawing.scene());
+        c.update_scene(self.scene());
         if hooked && c.grid.plane.reference.is_none() {
             // The piece it lay on is gone.
             c.grid.set_zero(ground());
         }
-        let name = self.selected.map(key);
-        c.picked = c
-            .scene
-            .as_ref()
-            .and_then(|s| s.nodes.iter().position(|n| Some(&n.key) == name.as_ref()));
+        let at = |name: &str| c.scene.as_ref()?.nodes.iter().position(|n| n.key == name);
+        c.picked = match self.selected {
+            Some(id) => at(&key(id)),
+            // A thing of the model stays picked; a piece let go does not.
+            None => c.picked.filter(|&i| {
+                self.model.as_ref().is_some_and(|m| i < m.nodes.len())
+            }),
+        };
         self.redraw = true;
+    }
+
+    /// The model with the drawing in it.
+    fn scene(&self) -> Scene {
+        let own = self.drawing.scene();
+        match &self.model {
+            Some(m) => {
+                let mut s = m.clone();
+                s.nodes.extend(own.nodes);
+                s
+            }
+            None => own,
+        }
+    }
+
+    /// Draw in the project's model: its things show round the drawing and
+    /// can be drawn on, and what sits on one moves with it.
+    pub fn set_model(&mut self, c: &mut Controls, model: Scene, fit: bool) {
+        self.model = Some(model);
+        self.follow();
+        if fit {
+            c.set_scene(self.scene());
+        }
+        self.show(c);
+    }
+
+    fn follow(&mut self) {
+        let Some(m) = &self.model else { return };
+        let keys: BTreeMap<&str, usize> = m.nodes.iter().enumerate().map(|(i, n)| (n.key.as_str(), i)).collect();
+        self.drawing.follow(|k| box_of(m, *keys.get(k)?));
+    }
+
+    /// How many edits the host can undo and redo in the model, so Ctrl+Z
+    /// takes the drawing's and the model's back in the order they were made.
+    pub fn set_host_steps(&mut self, undo: usize, redo: usize) {
+        for (list, want) in [(&mut self.undo, undo), (&mut self.redo, redo)] {
+            let have = list.iter().filter(|s| **s == Step::Host).count();
+            list.extend((have..want).map(|_| Step::Host));
+            for _ in want..have {
+                if let Some(i) = list.iter().rposition(|s| *s == Step::Host) {
+                    list.remove(i);
+                }
+            }
+        }
+    }
+
+    /// Someone else changed the drawing: its own steps back are gone.
+    fn forget(&mut self) {
+        self.undo.retain(|s| *s == Step::Host);
+        self.redo.retain(|s| *s == Step::Host);
+    }
+
+    /// The thing of the model a hit is on, and its box: the biggest one the
+    /// hit is on the outside of (a wall, not the stud in it). None on a
+    /// slope, which no box has.
+    fn thing_hit(&self, hit: &ScenePick) -> Option<(String, LVec3, LVec3)> {
+        let m = self.model.as_ref()?;
+        let n = hit.normal;
+        let k = (0..3).find(|&k| n[k].abs() > 0.999)?;
+        let mut i = Some(hit.node).filter(|&i| i < m.nodes.len());
+        let mut found = None;
+        while let Some(j) = i {
+            let node = &m.nodes[j];
+            // The top holds everything, whatever was hit.
+            if node.parent.is_none() && found.is_some() {
+                break;
+            }
+            if let Some((lo, hi)) = box_of(m, j) {
+                let face = if n[k] > 0.0 { hi } else { lo };
+                if (face - hit.at).q()[k].abs() < q(Length::inch_fraction(1, 8)) {
+                    found = Some((node.key.clone(), lo, hi));
+                }
+            }
+            i = node.parent.map(|p| p as usize);
+        }
+        found
+    }
+
+    /// Have the thing under the cursor in the drawing while a tool is over
+    /// it; the ones nothing sits on go again.
+    fn meet(&mut self, c: &Controls, px: (f64, f64)) {
+        if self.model.is_none() || self.held.is_some() {
+            return;
+        }
+        let over = (self.tool != Tool::Pull)
+            .then(|| c.pick(px).and_then(|h| self.thing_hit(&h)))
+            .flatten();
+        self.drawing.keep_things(over.as_ref().map(|o| o.0.as_str()));
+        if let Some((name, lo, hi)) = over
+            && self.drawing.thing(&name).is_none()
+        {
+            self.drawing.add(Piece::of_thing(&name, lo, hi));
+        }
+    }
+
+    /// The key of piece `id` in the scene.
+    fn scene_key(&self, id: u32) -> String {
+        self.drawing
+            .get(id)
+            .and_then(|p| p.thing())
+            .map_or_else(|| key(id), String::from)
     }
 
     fn frame(&self, id: u32) -> Frame {
@@ -397,9 +514,13 @@ impl Session {
     fn hit_at(&self, c: &Controls, px: (f64, f64)) -> Option<(On, LVec3)> {
         let hit = c.pick(px)?;
         let node = c.scene.as_ref()?.nodes.get(hit.node)?;
-        let p = self.drawing.pieces.iter().find(|p| key(p.id) == node.key)?;
-        let turn = node.frame.rot.inverse();
-        let local = turn * (hit.at - node.frame.pos).q();
+        let p = match self.drawing.pieces.iter().find(|p| key(p.id) == node.key) {
+            Some(p) => p,
+            None => self.drawing.thing(&self.thing_hit(&hit)?.0)?,
+        };
+        let frame = self.frame(p.id);
+        let turn = frame.rot.inverse();
+        let local = turn * (hit.at - frame.pos).q();
         let face = p.face_at(local, turn * hit.normal);
         Some((On { piece: p.id, face }, hit.at))
     }
@@ -409,7 +530,8 @@ impl Session {
             return Some(g);
         }
         let face = self.face_at(c, px).map(|(on, _)| on);
-        if let Some(on) = face {
+        let thing = face.is_some_and(|on| self.drawing.get(on.piece).is_some_and(|p| p.thing().is_some()));
+        if let Some(on) = face.filter(|_| !thing) {
             let flat = self.drawing.get(on.piece).is_some_and(|p| p.pull.is_zero());
             if self.tool == Tool::Pull || flat {
                 return Some(Grab::Face { piece: on.piece, face: on.face });
@@ -667,12 +789,12 @@ impl Session {
         if let Some(theirs) = self.waiting.take() {
             self.changed |= self.drawing != base;
             self.drawing = Drawing::rebase(&base, &self.drawing, &theirs);
-            self.undo.clear();
-            self.redo.clear();
+            self.follow();
+            self.forget();
             return;
         }
-        if self.drawing != base {
-            self.undo.push(base);
+        if self.drawing.tidy() != base.tidy() {
+            self.undo.push(Step::Mine(base));
             self.redo.clear();
             self.changed = true;
         }
@@ -685,15 +807,25 @@ impl Session {
         if b != Button::Left || mods.alt {
             return c.pointer_down(px, b, mods);
         }
+        // A system tool is out, or one of the model's handles is there.
+        if self.model.is_some() && (hosted(c) || self.tool == Tool::Pull && c.over_handle(px)) {
+            return c.pointer_down(px, b, mods);
+        }
         c.cursor = Some(px);
         self.said = None;
         self.typed.clear();
+        self.meet(c, px);
         let Some(grab) = self.grab_at(c, px) else {
             self.selected = None;
             self.last = None;
             self.hover = None;
             self.show(c);
-            self.lay_grid(c, None);
+            if self.model.is_some() {
+                // The model's own things are picked the window's way.
+                c.pointer_down(px, b, mods);
+            } else {
+                self.lay_grid(c, None);
+            }
             return true;
         };
         let at = match grab {
@@ -775,6 +907,13 @@ impl Session {
 
     /// Find again what is under the cursor.
     fn look(&mut self, c: &mut Controls) {
+        if self.model.is_some() && hosted(c) {
+            self.hover = None;
+            return;
+        }
+        if let Some(px) = c.cursor {
+            self.meet(c, px);
+        }
         self.hover = c.cursor.and_then(|px| self.grab_at(c, px));
         if self.tool != Tool::Pull {
             self.lay_grid(c, None);
@@ -849,7 +988,7 @@ impl Session {
 
     fn grid_on(&self, c: &Controls, on: On, at: [f64; 2]) -> Option<WorkPlane> {
         let f = self.drawing.field(on)?;
-        let name = key(on.piece);
+        let name = self.scene_key(on.piece);
         let part = c.scene.as_ref()?.nodes.iter().position(|n| n.key == name)?;
         let face = match on.face {
             FaceId::Start => 0,
@@ -960,6 +1099,12 @@ impl Session {
     }
 
     fn press(&mut self, c: &mut Controls, k: &str) -> bool {
+        if self.model.is_some() && hosted(c) {
+            if !matches!(k, "p" | "P" | "s" | "S") {
+                return c.key(k);
+            }
+            c.set_tool_named("look");
+        }
         let typing = !self.typed.is_empty();
         match k {
             "Escape" => {
@@ -1005,6 +1150,7 @@ impl Session {
             "g" | "G" | "z" | "Z" | "u" | "U" | "o" | "O" | "t" | "T" | "l" | "L" | "f" | "F" | "Home" => {
                 return c.key(k);
             }
+            "n" | "N" | "Tab" | "PageUp" | "PageDown" if self.model.is_some() => return c.key(k),
             _ => return false,
         }
         true
@@ -1101,23 +1247,35 @@ impl Session {
         self.show(c);
     }
 
-    pub fn undo(&mut self, c: &mut Controls, redo: bool) {
+    /// Take the last change back (or put it back). True when that change
+    /// was the host's, in the model: the host must do it.
+    pub fn undo(&mut self, c: &mut Controls, redo: bool) -> bool {
         if self.held.is_some() {
-            return;
+            return false;
         }
         let (from, to) = if redo {
             (&mut self.redo, &mut self.undo)
         } else {
             (&mut self.undo, &mut self.redo)
         };
-        let Some(d) = from.pop() else { return };
-        to.push(std::mem::replace(&mut self.drawing, d));
+        let d = match from.pop() {
+            Some(Step::Mine(d)) => d,
+            Some(Step::Host) => {
+                // Moved over once the host says it has done it.
+                from.push(Step::Host);
+                return true;
+            }
+            None => return false,
+        };
+        to.push(Step::Mine(std::mem::replace(&mut self.drawing, d)));
+        self.follow();
         self.last = None;
         self.hover = None;
         self.typed.clear();
         self.selected = self.selected.filter(|&s| self.drawing.get(s).is_some());
         self.changed = true;
         self.show(c);
+        false
     }
 
     // --- what is shown ------------------------------------------------------
@@ -1279,12 +1437,25 @@ impl Session {
             return p.about(c.format);
         }
         match self.tool {
+            Tool::Pull if self.model.is_some() && c.picked.is_some() => c.picked_label().unwrap_or_default(),
+            Tool::Pull if self.model.is_some() => "Pull a face, pick a thing, or take something from the library".into(),
             Tool::Pull if self.drawing.pieces.is_empty() => "P puts down a point, S a library profile".into(),
             Tool::Pull => "Pull a point, a line or a face".into(),
             Tool::Point => "Point: click anywhere, then pull it into a line".into(),
             Tool::Profile => format!("{}: click to stand it, pull to lay it", self.profile),
         }
     }
+}
+
+/// Whether one of the window's own tools is out (a wall, a floor).
+fn hosted(c: &Controls) -> bool {
+    c.maker.tool != ses_view::make::Tool::Look
+}
+
+/// The box node `i` of the model fills, with all that is in it.
+fn box_of(m: &Scene, i: usize) -> Option<(LVec3, LVec3)> {
+    let (lo, hi) = m.subtree_extent(i)?;
+    Some((LVec3::from_q(lo), LVec3::from_q(hi)))
 }
 
 fn ground() -> WorkPlane {

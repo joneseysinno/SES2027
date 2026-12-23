@@ -3404,6 +3404,61 @@ mod pulled {
         assert!(matches!(save(&w, &dft, &d, bad), Err(SesError::Invalid(_))));
     }
 
+    /// The model has one drawing of its own, and a piece on a wall is tied
+    /// to that wall in the graph.
+    #[test]
+    fn the_model_is_drawn_in_and_pieces_stand_on_its_walls() {
+        use ses_view::lvec::LVec3;
+        let w = world();
+        let (_, dft, project) = job(&w);
+        ses_system::import_seeds(&*w.graph).unwrap();
+        ses_system_store::protos::seed(&*w.graph).unwrap();
+        let d = w.draft.model_drawing(&dft, project).unwrap();
+        assert_eq!(w.draft.model_drawing(&dft, project).unwrap().id, d.id);
+        assert!(w.draft.list_drawings(&dft, project).unwrap().is_empty());
+
+        let m = w.draft.drawn_model(&dft, project).unwrap();
+        let m = w
+            .draft
+            .draw(
+                &dft,
+                project,
+                DrawRequest {
+                    revision: m.revision,
+                    proto: "generic/wall".into(),
+                    on: String::new(),
+                    outline: false,
+                    points: vec![[0.0, 0.0], [240.0, 0.0]],
+                    plane: Some(ses_view::DrawPlane { zero: LVec3::ZERO, u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] }),
+                },
+            )
+            .unwrap();
+        let wall = m.things[0].id.clone();
+        let scene = w.draft.drawn_scene(&dft, project).unwrap();
+        assert!(scene.nodes.iter().any(|n| n.key == wall), "the window names it as the model does");
+
+        let mut on = Drawing::default();
+        let box_ = |k: &str| Piece::of_thing(k, LVec3::ZERO, LVec3::new(Length::feet(20), Length::inches(6), Length::feet(9)));
+        let t = on.add(box_(&wall));
+        on.add(piece("W10x22", 9, Some(On { piece: t, face: FaceId::End })));
+        // One the model does not have is kept, but tied to nothing.
+        let far = on.add(box_("20.31e47f0a4c8cb0dc49757e39c772e4d4"));
+        on.add(piece("W10x22", 9, Some(On { piece: far, face: FaceId::End })));
+        let d = save(&w, &dft, &d, on.clone()).unwrap();
+        assert_eq!(d.drawing, on);
+        let node: NodeRef = wall.parse().unwrap();
+        let ties = || w.graph.edges_at(&node, Some(crate::kinds::STANDS_FOR)).unwrap().len();
+        assert_eq!(ties(), 1);
+
+        // The wall goes; the piece stays where it was, and undo ties it again.
+        let m = w.draft.drawn_model(&dft, project).unwrap();
+        w.draft.delete_thing(&dft, project, &wall, m.revision).unwrap();
+        assert_eq!(ties(), 0);
+        assert_eq!(w.draft.get_drawing(&dft, d.id).unwrap().drawing, on);
+        w.draft.undo(&dft, project).unwrap();
+        assert_eq!(ties(), 1);
+    }
+
     /// The save path merges JSON field by field, so pieces go by id.
     #[test]
     fn a_drawing_goes_over_the_wire_by_piece() {
