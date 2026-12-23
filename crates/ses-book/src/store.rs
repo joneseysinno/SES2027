@@ -14,8 +14,10 @@
 //! hash of the topic text it was made against, an optional note), tied to
 //! the topic and the person by one `book.verifies` edge whose `point`
 //! attribute says what was verified: a cite (`cite:<edge id>`), the
-//! derivation, or the worked example. The newest mark on a point is its
-//! state; older ones are its history.
+//! derivation, or the worked example. Each engineer's newest mark on a point
+//! is what they say of it; older ones are its history. A point is verified
+//! once [`AUDITORS`] different engineers agree and none disagrees
+//! (ADR 0132).
 
 use std::collections::BTreeMap;
 
@@ -23,6 +25,7 @@ use minicbor::{Decode, Encode};
 use serde::{Deserialize, Serialize};
 use ses_ports::{Edge, EdgeId, Endpoint, Graph, GraphError, GraphExt, GraphResult, NewEdge, NodeRef, Op};
 
+use crate::audit::ProvenView;
 use crate::parse::{Library, Part, Source, release};
 use crate::{BOOK_ITEM, BOOK_MARK, ids, kinds};
 
@@ -102,6 +105,9 @@ pub struct MarkRec {
     #[n(4)]
     pub note: String,
 }
+
+/// How many different engineers must agree on a point.
+pub const AUDITORS: usize = 2;
 
 /// The points of a topic that are not cites.
 pub const DERIVATION: &str = "derivation";
@@ -228,7 +234,14 @@ pub struct BookSummary {
     pub topics: usize,
     pub points: usize,
     pub verified: usize,
+    /// One engineer agrees; a second is needed.
+    #[serde(default)]
+    pub once: usize,
+    #[serde(default)]
+    pub disputed: usize,
     pub stale: usize,
+    #[serde(default)]
+    pub proven: Option<ProvenView>,
 }
 
 /// A book as a page and a printed copy read it.
@@ -241,9 +254,50 @@ pub struct BookView {
     /// The textbooks the topics cite.
     pub sources: Vec<Source>,
     pub points: usize,
+    /// Points two engineers agree on.
     pub verified: usize,
+    /// Points one engineer agrees on.
+    #[serde(default)]
+    pub once: usize,
     pub disputed: usize,
     pub stale: usize,
+    /// Hash of every topic's text: what a "proven" was given for.
+    #[serde(default)]
+    pub hash: String,
+    /// The calculator is marked proven. From the store this may be for an
+    /// older version or text; [`BookView::settle`] moves such a one to
+    /// `was_proven`.
+    #[serde(default)]
+    pub proven: Option<ProvenView>,
+    /// It was proven until it changed.
+    #[serde(default)]
+    pub was_proven: Option<ProvenView>,
+}
+
+impl BookView {
+    /// Two engineers agree on every point.
+    pub fn audited(&self) -> bool {
+        self.points > 0 && self.verified == self.points
+    }
+
+    /// Keep "proven" only when it is for this major version and text.
+    pub fn settle(mut self, major: u32) -> Self {
+        if !self.is_proven(major) {
+            self.was_proven = self.proven.take();
+        }
+        self
+    }
+
+    /// "3 of 24 points checked by two engineers, 5 by one, 1 disputed".
+    pub fn progress(&self) -> String {
+        let mut out = format!("{} of {} points checked by two engineers", self.verified, self.points);
+        for (n, what) in [(self.once, "by one"), (self.disputed, "disputed"), (self.stale, "to check again because the text changed")] {
+            if n > 0 {
+                out.push_str(&format!(", {n} {what}"));
+            }
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -273,11 +327,50 @@ pub struct CheckView {
     pub verify_loc: bool,
     /// The code provision, to open in the code library.
     pub provision: Option<NodeRef>,
-    pub last: Option<MarkView>,
+    /// Each engineer's newest mark, oldest first. Withdrawn marks are left
+    /// out.
+    pub marks: Vec<MarkView>,
+}
+
+/// Where a point stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckState {
+    Open,
+    /// One engineer agrees.
+    Once,
+    /// [`AUDITORS`] engineers agree.
+    Verified,
+    /// Someone does not agree.
+    Disputed,
+    /// Marked only against older text.
+    Stale,
+}
+
+impl CheckView {
+    /// Different engineers who agree with the text as it stands.
+    pub fn agreed(&self) -> usize {
+        self.marks.iter().filter(|m| m.agrees()).count()
+    }
+
+    pub fn state(&self) -> CheckState {
+        if self.marks.iter().any(|m| m.state == "disagrees" && !m.stale) {
+            CheckState::Disputed
+        } else if self.agreed() >= AUDITORS {
+            CheckState::Verified
+        } else if self.agreed() > 0 {
+            CheckState::Once
+        } else if self.marks.is_empty() {
+            CheckState::Open
+        } else {
+            CheckState::Stale
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct MarkView {
+    #[serde(default)]
+    pub person: Option<NodeRef>,
     pub by: String,
     pub at: u64,
     /// `agrees`, `disagrees`, `cleared`.
@@ -304,22 +397,30 @@ pub struct MarkInput {
     pub note: String,
 }
 
-/// Every book on the graph, with its counts.
-pub fn books(graph: &dyn Graph) -> GraphResult<Vec<BookSummary>> {
+impl From<BookView> for BookSummary {
+    fn from(v: BookView) -> Self {
+        BookSummary {
+            method: v.method,
+            title: v.title,
+            topics: v.topics.len(),
+            points: v.points,
+            verified: v.verified,
+            once: v.once,
+            disputed: v.disputed,
+            stale: v.stale,
+            proven: v.proven,
+        }
+    }
+}
+
+/// Every book on the graph, by title.
+pub fn books(graph: &dyn Graph) -> GraphResult<Vec<BookView>> {
     let mut out = Vec::new();
-    for (node, bytes) in graph.list(BOOK_ITEM)? {
+    for (_, bytes) in graph.list(BOOK_ITEM)? {
         if let Ok(BookRec::Book { method, .. }) = ses_ports::cbor::decode::<BookRec>(&bytes)
             && let Some(v) = book_view(graph, &method)?
         {
-            let _ = node;
-            out.push(BookSummary {
-                method: v.method,
-                title: v.title,
-                topics: v.topics.len(),
-                points: v.points,
-                verified: v.verified,
-                stale: v.stale,
-            });
+            out.push(v);
         }
     }
     out.sort_by(|a, b| a.title.cmp(&b.title));
@@ -341,11 +442,13 @@ pub fn book_view(graph: &dyn Graph, method: &str) -> GraphResult<Option<BookView
     has.sort();
     let mut v = BookView { method: method.into(), title, intro, ..Default::default() };
     let mut sources: BTreeMap<String, Source> = BTreeMap::new();
+    let mut hashes: Vec<String> = Vec::new();
     for (_, node) in has {
         let Some(BookRec::Topic { key, title, steps, views, eqs, parts, hash, .. }) = graph.get_cbor::<BookRec>(&node)? else {
             continue;
         };
-        let marks = newest_marks(graph, node, hash)?;
+        let marks = marks_by_person(graph, node, hash)?;
+        hashes.push(hash.to_string());
         let mut checks = Vec::new();
         let mut cites: Vec<Edge> = graph
             .edges_at(&node, Some(kinds::CITES))?
@@ -372,7 +475,7 @@ pub fn book_view(graph: &dyn Graph, method: &str) -> GraphResult<Option<BookView
             };
             let point = format!("cite:{:032x}", e.id.0);
             checks.push(CheckView {
-                last: marks.get(&point).cloned(),
+                marks: marks.get(&point).cloned().unwrap_or_default(),
                 point,
                 kind: kind.into(),
                 label,
@@ -387,7 +490,7 @@ pub fn book_view(graph: &dyn Graph, method: &str) -> GraphResult<Option<BookView
                 kind: DERIVATION.into(),
                 label: "Derivation".into(),
                 claim: "Each line of the derivation follows from the one before, and its assumptions are stated.".into(),
-                last: marks.get(DERIVATION).cloned(),
+                marks: marks.get(DERIVATION).cloned().unwrap_or_default(),
                 ..Default::default()
             });
         }
@@ -397,17 +500,18 @@ pub fn book_view(graph: &dyn Graph, method: &str) -> GraphResult<Option<BookView
                 kind: EXAMPLE.into(),
                 label: "Worked example".into(),
                 claim: "Done again by hand from this topic's equations, the example gives the same numbers as SES.".into(),
-                last: marks.get(EXAMPLE).cloned(),
+                marks: marks.get(EXAMPLE).cloned().unwrap_or_default(),
                 ..Default::default()
             });
         }
         for c in &checks {
             v.points += 1;
-            match &c.last {
-                Some(m) if m.stale && m.state != "cleared" => v.stale += 1,
-                Some(m) if m.state == "agrees" => v.verified += 1,
-                Some(m) if m.state == "disagrees" => v.disputed += 1,
-                _ => {}
+            match c.state() {
+                CheckState::Verified => v.verified += 1,
+                CheckState::Once => v.once += 1,
+                CheckState::Disputed => v.disputed += 1,
+                CheckState::Stale => v.stale += 1,
+                CheckState::Open => {}
             }
         }
         v.topics.push(TopicView {
@@ -422,6 +526,8 @@ pub fn book_view(graph: &dyn Graph, method: &str) -> GraphResult<Option<BookView
         });
     }
     v.sources = sources.into_values().collect();
+    v.hash = format!("{:016x}", ids::hash64(&hashes.iter().map(String::as_str).collect::<Vec<_>>()));
+    v.proven = crate::audit::proven(graph, book)?;
     Ok(Some(v))
 }
 
@@ -488,18 +594,19 @@ fn state_name(s: u8) -> &'static str {
     }
 }
 
-/// point → newest mark on `topic`.
-fn newest_marks(graph: &dyn Graph, topic: NodeRef, hash: u64) -> GraphResult<BTreeMap<String, MarkView>> {
-    let mut best: BTreeMap<String, (u64, u64, MarkView)> = BTreeMap::new();
+/// point → each person's newest mark on `topic`, withdrawn ones left out.
+fn marks_by_person(graph: &dyn Graph, topic: NodeRef, hash: u64) -> GraphResult<BTreeMap<String, Vec<MarkView>>> {
+    let mut best: BTreeMap<(String, NodeRef), (u64, u64, MarkView)> = BTreeMap::new();
     for e in graph.edges_at(&topic, Some(kinds::VERIFIES))? {
         if e.role("topic") != Some(topic) {
             continue;
         }
-        let (Some(point), Some(mark)) = (e.attr("point"), e.role("mark")) else { continue };
+        let (Some(point), Some(mark), Some(person)) = (e.attr("point"), e.role("mark"), e.role("by")) else { continue };
         let Some(rec) = graph.get_cbor::<MarkRec>(&mark)? else { continue };
         // Same second: the later-written mark (its ledger version) wins.
         let order = graph.version(&mark).unwrap_or(0);
         let view = MarkView {
+            person: Some(person),
             by: rec.by,
             at: rec.at,
             state: state_name(rec.state).into(),
@@ -507,15 +614,23 @@ fn newest_marks(graph: &dyn Graph, topic: NodeRef, hash: u64) -> GraphResult<BTr
             note: rec.note,
         };
         let key = (rec.at, mark.id as u64 ^ order);
-        match best.get(point) {
-            Some((at, _, _)) if *at > key.0 => {}
-            Some((at, tie, _)) if *at == key.0 && *tie >= key.1 => {}
+        match best.get(&(point.to_string(), person)) {
+            Some((at, tie, _)) if (*at, *tie) >= key => {}
             _ => {
-                best.insert(point.to_string(), (key.0, key.1, view));
+                best.insert((point.to_string(), person), (key.0, key.1, view));
             }
         }
     }
-    Ok(best.into_iter().map(|(k, (_, _, v))| (k, v)).collect())
+    let mut out: BTreeMap<String, Vec<MarkView>> = BTreeMap::new();
+    for ((point, _), (_, _, v)) in best {
+        if v.state != "cleared" {
+            out.entry(point).or_default().push(v);
+        }
+    }
+    for v in out.values_mut() {
+        v.sort_by_key(|m| m.at);
+    }
+    Ok(out)
 }
 
 /// Record a mark by `person` (named `name`) at unix time `at`.
@@ -560,7 +675,7 @@ pub fn record_mark(graph: &dyn Graph, input: &MarkInput, person: NodeRef, name: 
             .attr("point", input.point.clone()),
         ),
     ])?;
-    Ok(MarkView { by: rec.by, at, state: state_name(state).into(), stale: false, note: rec.note })
+    Ok(MarkView { person: Some(person), by: rec.by, at, state: state_name(state).into(), stale: false, note: rec.note })
 }
 
 #[cfg(test)]
@@ -572,7 +687,7 @@ mod tests {
     fn graph() -> (tempfile::TempDir, ses_graph::GraphDb) {
         let dir = tempfile::tempdir().unwrap();
         let g = ses_graph::GraphDb::open(dir.path()).unwrap();
-        g.declare(&[ses_codes::CODE_LIBRARY, BOOK_ITEM, BOOK_MARK, spaces::PERSON]).unwrap();
+        g.declare(&[ses_codes::CODE_LIBRARY, BOOK_ITEM, BOOK_MARK, spaces::AUDIT_RECORD, spaces::PERSON]).unwrap();
         ses_codes::seed_document(&g).unwrap();
         (dir, g)
     }
@@ -602,7 +717,7 @@ mod tests {
     }
 
     #[test]
-    fn marks_count_go_stale_on_new_text_and_the_newest_wins() {
+    fn a_point_needs_two_engineers_and_goes_stale_on_new_text() {
         let (_d, g) = graph();
         let aj = g.alloc_node(spaces::PERSON).unwrap();
         let text = |claim: &str| {
@@ -617,24 +732,35 @@ mod tests {
         assert_eq!(t.checks.len(), 3, "a cite, the derivation, the example");
         let cite = t.checks[0].point.clone();
         let topic = t.node.unwrap();
-        let m = |point: &str, state: &str, note: &str, at| {
-            record_mark(&g, &MarkInput { topic, point: point.into(), state: state.into(), note: note.into() }, aj, "aj", at)
+        let kim = g.alloc_node(spaces::PERSON).unwrap();
+        let by = |who, name: &str, point: &str, state: &str, note: &str, at| {
+            record_mark(&g, &MarkInput { topic, point: point.into(), state: state.into(), note: note.into() }, who, name, at)
         };
+        let m = |point: &str, state: &str, note: &str, at| by(aj, "aj", point, state, note, at);
         m(&cite, "agrees", "", 10).unwrap();
         m(DERIVATION, "agrees", "", 10).unwrap();
         assert!(m("example", "disagrees", "", 11).is_err(), "a disagreement needs a note");
         m("example", "disagrees", "M is off by 2%", 11).unwrap();
         assert!(m("cite:00", "agrees", "", 12).is_err());
         let v = book_view(&g, "m.t").unwrap().unwrap();
-        assert_eq!((v.points, v.verified, v.disputed, v.stale), (3, 2, 1, 0));
+        assert_eq!((v.points, v.verified, v.once, v.disputed, v.stale), (3, 0, 2, 1, 0), "one engineer is not enough");
+        m(&cite, "agrees", "again", 12).unwrap();
+        assert_eq!(book_view(&g, "m.t").unwrap().unwrap().verified, 0, "the same engineer twice is still one");
+        by(kim, "Kim", &cite, "agrees", "", 12).unwrap();
+        by(kim, "Kim", DERIVATION, "agrees", "", 12).unwrap();
+        by(kim, "Kim", "example", "agrees", "", 12).unwrap();
+        let v = book_view(&g, "m.t").unwrap().unwrap();
+        assert_eq!((v.verified, v.once, v.disputed), (2, 0, 1), "a second tick does not hide the first engineer's objection");
+        assert_eq!(v.topics[0].checks[0].marks.len(), 2, "both names show");
         // Untick the derivation.
         m(DERIVATION, "cleared", "", 13).unwrap();
-        assert_eq!(book_view(&g, "m.t").unwrap().unwrap().verified, 1);
+        let v = book_view(&g, "m.t").unwrap().unwrap();
+        assert_eq!((v.verified, v.once), (1, 1));
         // New text: the old ticks show as stale.
         let lib = parse_all(&[("t", &text("flexure, rewritten"))]).unwrap();
         assert!(seed_library(&g, &lib, 2).unwrap() > 0);
         let v = book_view(&g, "m.t").unwrap().unwrap();
         assert_eq!(v.topics[0].checks[0].point, cite, "same cite, same point");
-        assert_eq!((v.verified, v.stale), (0, 2));
+        assert_eq!((v.verified, v.stale), (0, 3));
     }
 }

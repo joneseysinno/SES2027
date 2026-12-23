@@ -48,7 +48,9 @@ fn named(v: &View, body: String) -> String {
     if body.is_empty() {
         return String::new();
     }
-    format!(r#"<figure class="fig">{body}<figcaption>{}</figcaption></figure>"#, esc(&v.title))
+    // "Plan (click a line to edit it)": paper cannot be clicked.
+    let title = v.title.split(" (click ").next().unwrap_or_default();
+    format!(r#"<figure class="fig">{body}<figcaption>{}</figcaption></figure>"#, esc(title))
 }
 
 #[cfg(test)]

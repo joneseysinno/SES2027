@@ -22,6 +22,7 @@ ses-system-store = { workspace = true, optional = true }
 ses-framing = { workspace = true }
 ses-codes = { workspace = true }
 ses-book = { workspace = true }
+ses-report = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 minicbor = { workspace = true }

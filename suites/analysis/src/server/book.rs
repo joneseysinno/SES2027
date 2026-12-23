@@ -8,11 +8,18 @@ use crate::dto::*;
 
 impl AnalysisService {
     pub fn books(&self) -> SesResult<Vec<BookSummary>> {
-        Ok(ses_book::books(self.graph.as_ref())?)
+        Ok(ses_book::books(self.graph.as_ref())?
+            .into_iter()
+            .map(|b| {
+                let major = self.major(&b.method);
+                b.settle(major).into()
+            })
+            .collect())
     }
 
     pub fn book(&self, method: &str) -> SesResult<BookView> {
         ses_book::book_view(self.graph.as_ref(), method)?
+            .map(|b| b.settle(self.major(method)))
             .ok_or_else(|| SesError::NotFound(format!("no textbook for {method} yet")))
     }
 
@@ -22,10 +29,7 @@ impl AnalysisService {
         if !p.can_run_analysis() {
             return Err(SesError::Forbidden("Only engineers can verify the textbook.".into()));
         }
-        let at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+        let at = super::audit::now();
         ses_book::record_mark(self.graph.as_ref(), &input, p.person, &p.name, at)?;
         self.book(method)
     }

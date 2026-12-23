@@ -19,11 +19,10 @@ use suite_analysis::dto::*;
 use super::history::HistoryRestore;
 use super::load_entry::{LoadEntries, load_list};
 use super::page_save::use_page_save;
-use super::print::print_html;
 use super::ratios::wood_shearwall_ratios;
 use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
+    ResultsPage, AnalysisCommands, AnalysisTitle, RatioChips, ResultTable, StepList, Verdict,
 };
 
 const CSS: &str = r#"
@@ -119,9 +118,13 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
     let engineer = use_principal().name;
     let doc = SheetDoc::new(&WoodShearwall, &(save.title)(), serde_json::to_value(&i).unwrap_or_default())
         .governing(gov, live_result.as_ref().map(|r| r.passes))
-        .steps(work.clone())
-        .warnings(live_result.as_ref().map(|r| r.assumptions.clone()).unwrap_or_default())
-        .linked(save.locked())
+        .work_from(&WoodShearwall, live_result.as_ref())
+        .own(|rep| {
+            if let Some(result) = live_result.as_ref() {
+                report_body(rep, result);
+            }
+        })
+        .warnings(live_result.as_ref().map(|r| r.assumptions.clone()).unwrap_or_default().into_iter().chain([REVIEW_NOTICE.to_string()]).collect())
         .engineer(&engineer);
 
     let on_commit = {
@@ -401,23 +404,9 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
             }
         }
         ResultsPage {
-            method: doc.method.clone(),
-            steps: doc.steps.clone(),
+            doc: doc.clone(),
+            sheet: (save.run_id)(),
             title: "Results",
-            commands: rsx! {
-                PrintCommand {
-                    on_print: {
-                        let live = live_result.clone();
-                        let doc = doc.clone();
-                        move |_| {
-                            if let Some(result) = live.clone() {
-                                print_html(&doc.report(|rep| report_body(rep, &result)));
-                            }
-                        }
-                    },
-                    audit: Some(doc.clone()),
-                }
-            },
             Pod { collapsible: true, stack: true, title: "Result",
                 Wide {
                     if let Some(e) = preview_error.clone() {
@@ -979,7 +968,6 @@ fn strings(head: &[&str]) -> Vec<String> {
 
 /// The sheet's own part of the printed report.
 fn report_body(rep: &mut ses_report::Report, r: &WoodShearwallResult) {
-    rep.banner("warn", REVIEW_NOTICE);
     rep.h2("Summary");
     rep.kv(&summary_rows(r));
     if !r.piers.is_empty() {

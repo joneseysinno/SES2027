@@ -293,7 +293,7 @@ pub fn OptionsPod(doc: SheetDoc) -> Element {
     let (head, rows) = options_table(&own, &options);
     rsx! {
         Pod { collapsible: true, stack: true, title: "Options",
-            note: "The sections ticked as options in the sizing table on the input page. Each is checked in full with this sheet's supports, loads and conditions, and prints with the Summary, the Report and the Detailed results.".to_string(),
+            note: "The sections ticked as options in the sizing table on the input page. Each is checked in full with this sheet's supports, loads and conditions, and prints with the one page, the detailed results and the audit.".to_string(),
             Wide { ResultTable { head, rows, strong: Some(0) } }
             for (k , o) in options.iter().enumerate() {
                 Pod { key: "{o.label}", collapsible: true, stack: true, closed: true, title: format!("Option {}: {}", k + 1, o.label),

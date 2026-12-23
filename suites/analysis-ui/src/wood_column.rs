@@ -24,11 +24,10 @@ use super::history::HistoryRestore;
 use super::load_entry::{LoadEntries, load_list};
 use super::options::{OptionsPod, Ran, SizePicker, SizeRow, trade, use_picked};
 use super::page_save::use_page_save;
-use super::print::print_html;
 use super::ratios::chips;
 use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
+    ResultsPage, AnalysisCommands, AnalysisTitle, RatioChips, ResultTable, StepList, Verdict,
 };
 
 const REVIEW_NOTICE: &str = "Lumber, timber and SCL values come from the code library (NDS Supplement Tables 4A to 4D, Weyerhaeuser TJ-9020 and Boise Cascade ESR-1040). Rows still marked ? there are listed on Analysis › Codes; check those against your printed copy and the maker's current literature.";
@@ -112,9 +111,13 @@ pub fn WoodColumnWorkbench(seed: Option<RunDto>) -> Element {
         let (own, options) = picked();
         SheetDoc::new(&WoodColumnCalc, &(save.title)(), input)
             .governing(gov.clone(), live.as_ref().map(|r| r.passes))
-            .steps(work.clone())
+            .work_from(&WoodColumnCalc, live.as_ref())
+        .own(|r| {
+            if let Some(result) = live.as_ref() {
+                report_body(r, &i, result);
+            }
+        })
             .warnings(live.as_ref().map(|r| r.notes.clone()).unwrap_or_default())
-            .linked(save.locked())
             .engineer(&engineer)
             .options(own, options)
     };
@@ -238,24 +241,9 @@ pub fn WoodColumnWorkbench(seed: Option<RunDto>) -> Element {
             }
         }
         ResultsPage {
-            method: doc.method.clone(),
-            steps: doc.steps.clone(),
+            doc: doc.clone(),
+            sheet: (save.run_id)(),
             title: "Results",
-            commands: rsx! {
-                PrintCommand {
-                    on_print: {
-                        let live = live.clone();
-                        let doc = doc.clone();
-                        let i = i.clone();
-                        move |_| {
-                            if let Some(result) = live.clone() {
-                                print_html(&doc.report(|r| report_body(r, &i, &result)));
-                            }
-                        }
-                    },
-                    audit: Some(doc.clone()),
-                }
-            },
             if let Some(e) = preview_error.clone() {
                 Banner { tone: Tone::Bad, message: e }
             }

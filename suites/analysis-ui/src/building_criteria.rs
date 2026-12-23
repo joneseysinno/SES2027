@@ -197,6 +197,8 @@ pub fn BuildingCriteriaWorkbench() -> Element {
     let parts = project_path(&project, "drafting/parts");
     let risk = c.site.risk_category;
 
+    let doc = super::report::SheetDoc::criteria(ses_criteria::BUILDING_CRITERIA_ID, &save.criteria(), &ses_ui::use_principal().name);
+
     rsx! {
         style { {SHEET_CSS} }
         style { {CSS} }
@@ -250,7 +252,10 @@ pub fn BuildingCriteriaWorkbench() -> Element {
                 }
             }
         }
-        super::result_views::ResultsPage { method: ses_criteria::BUILDING_CRITERIA_ID.to_string(), title: "Sheet",
+        super::result_views::ResultsPage {
+            doc,
+            sheet: Some(save.project_id()).filter(|p| !p.is_empty()),
+            title: "Sheet",
             if let Some(s) = sheet {
                 if !s.problems.is_empty() {
                     Banner { tone: Tone::Bad, message: s.problems.join(" ") }

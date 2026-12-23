@@ -276,6 +276,8 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
     for b in &c.building.blocks {
         let k = |f: &str| format!("wind_building/{}/{f}", b.id);
         let h = wind_height(b);
+        let title = if b.porch { format!("{}: wind on the porch roof", b.name) } else { format!("{}: main wind force resisting system", b.name) };
+        frame.at(&title);
         let Some((qh, kz, qc)) = cx.qz(h, cx.kd) else { continue };
         let roof = vec![b.id.clone()];
         let roof_label = format!("roof ({})", b.name);
@@ -334,6 +336,7 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
         let dirs = [("ns", "north-south", b.length, b.width, Axis::Y), ("ew", "east-west", b.width, b.length, Axis::X)];
         let mut shears = [0.0, 0.0];
         for (di, (dk, dname, wall_b, along, wind_axis)) in dirs.iter().enumerate() {
+            frame.at(&title);
             let normal = faces.facing(*wind_axis);
             let normal_label = walls_label(*wind_axis, &normal);
             let side = faces.facing(across(*wind_axis));
@@ -385,6 +388,12 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                 lines.push(SheetLine::num(&k(&format!("env_{dk}")), "", &format!("Wind {dname}, envelope"), f_env, "kips", format!("{env_desc}; a = {} ft", fmt(a))).cite(cite("Fig. 28.3-1")));
             }
             let f = if envelope { f_env } else { f_dir };
+            let n = ses_calc::page_sheet::fmt_num;
+            if envelope {
+                crate::work::hand(frame, "Fig. 28.3-1", "V", "V = max(p[net]*A, p[min,w]*A)/1000", format!("V = max({}*{}, {}*{})/1000", n(f_env * 1000.0 / area), n(area), n(pminw), n(area)), f);
+            } else {
+                crate::work::hand(frame, "Fig. 27.3-1", "V", "V = max((p[ww] - p[lw])*A, p[min,w]*A)/1000", format!("V = max(({} - {})*{}, {}*{})/1000", n(p_ww), n(p_lw), n(area), n(pminw), n(area)), f);
+            }
             shears[di] = f;
             // The shear goes through the roof diaphragm to the walls that
             // run with the wind.
@@ -397,6 +406,7 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                     .on(carriers, format!("{roof_label} to the {side_label}")),
             );
 
+            frame.at(&format!("{}: pressures on each face, wind {dname}", b.name));
             // Pressure on each face, external only (add the internal pressure).
             if envelope {
                 let th = if case == "A" { th_a } else { 0.0 };

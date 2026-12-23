@@ -803,6 +803,7 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
             .value_of("snow.density"),
     );
     for (r, b) in &roofs {
+        frame.at(&format!("{} roof", r.name));
         let rf = cx.factors(r);
         notes.extend(rf.notes.iter().cloned());
         let (bs, cs_cite, hd_cite) = cx.block(b, &rf, r);
@@ -925,6 +926,7 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
     let blocks = |id: &str| g.blocks.iter().find(|b| b.id == id);
     for s in steps(g) {
         let (Some(u), Some(l), Some(lower)) = (blocks(&s.upper), blocks(&s.lower), by_block.get(&s.lower)) else { continue };
+        frame.at(&format!("{} over {}", u.name, l.name));
         let ss = cx.step(&s, u, by_block.get(&s.upper), lower);
         let k = |f: &str| format!("step/{}/{f}", s.id);
         let mut lines = vec![

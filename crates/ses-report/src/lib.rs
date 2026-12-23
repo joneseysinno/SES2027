@@ -1,6 +1,8 @@
 //! Printed analysis documents, one look for all of them.
 //!
 //! * [`doc`]: the calculation report builder every sheet prints through.
+//! * [`slice`]: a sheet's result graph and the slices of it people read:
+//!   one page, detailed, audit, and views they make (ADR 0132).
 //! * [`textbook`]: the audit textbook: the commentary, derivations and
 //!   sources behind the method, the sheet's numbers as worked examples,
 //!   and a box for each point a reader verifies (ADR 0069).
@@ -13,14 +15,17 @@
 //!
 //! Pure strings, no UI: a desktop, web or server build prints the same page.
 
+pub mod criteria;
 pub mod doc;
 pub mod math;
 pub mod options;
+pub mod slice;
 pub mod style;
 pub mod svg;
 pub mod textbook;
 pub mod verify;
 
+pub use slice::{ResultGraph, Sheet, Slice};
 pub use textbook::{Textbook, textbook_html};
 pub use options::{OptionSheet, options_table};
 pub use doc::{Meta, Report, num, worst_each};

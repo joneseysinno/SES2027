@@ -16,11 +16,10 @@ use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
 use super::page_save::use_page_save;
-use super::print::print_html;
 use super::ratios::wood_diaphragm_ratios;
 use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
+    ResultsPage, AnalysisCommands, AnalysisTitle, RatioChips, ResultTable, StepList, Verdict,
 };
 
 
@@ -102,9 +101,13 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
     let engineer = use_principal().name;
     let doc = SheetDoc::new(&WoodDiaphragm, &(save.title)(), serde_json::to_value(&i).unwrap_or_default())
         .governing(gov.clone(), live_result.as_ref().map(|r| r.passes))
-        .steps(work.clone())
-        .warnings(live_result.as_ref().map(|r| r.assumptions.clone()).unwrap_or_default())
-        .linked(save.locked())
+        .work_from(&WoodDiaphragm, live_result.as_ref())
+        .own(|rep| {
+            if let Some(result) = live_result.as_ref() {
+                report_body(rep, result);
+            }
+        })
+        .warnings(live_result.as_ref().map(|r| r.assumptions.clone()).unwrap_or_default().into_iter().chain([REVIEW_NOTICE.to_string()]).collect())
         .engineer(&engineer);
 
     let on_commit = {
@@ -165,23 +168,9 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
             }
         }
         ResultsPage {
-            method: doc.method.clone(),
-            steps: doc.steps.clone(),
+            doc: doc.clone(),
+            sheet: (save.run_id)(),
             title: "Results",
-            commands: rsx! {
-                PrintCommand {
-                    on_print: {
-                        let live = live_result.clone();
-                        let doc = doc.clone();
-                        move |_| {
-                            if let Some(result) = live.clone() {
-                                print_html(&doc.report(|rep| report_body(rep, &result)));
-                            }
-                        }
-                    },
-                    audit: Some(doc.clone()),
-                }
-            },
             Pod { collapsible: true, stack: true, title: "Result",
                 Wide {
                     if let Some(e) = preview_error.clone() {
@@ -272,7 +261,6 @@ fn combo_rows(result: &WoodDiaphragmResult) -> (Vec<String>, Vec<Vec<String>>, O
 
 /// The sheet's own part of the printed report.
 fn report_body(rep: &mut ses_report::Report, r: &WoodDiaphragmResult) {
-    rep.banner("warn", REVIEW_NOTICE);
     rep.h2("Summary");
     rep.kv(&summary_rows(r));
     rep.h2("Wall lines");

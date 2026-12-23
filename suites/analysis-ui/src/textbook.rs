@@ -3,10 +3,11 @@
 //!
 //! Everything shown is read from the graph: the book's topics, what each
 //! cites (code provisions and the office's textbooks), and the newest mark
-//! on every point. A tick records an "agrees" mark with who and when;
-//! unticking records "cleared"; "Does not agree" needs a note. Marks are
-//! never edited or deleted, so the history stays in the ledger. A sheet's
-//! "Audit textbook" button prints the same book around its own numbers.
+//! from each engineer on every point; two must agree (ADR 0132). A tick
+//! records an "agrees" mark with who and when; unticking records "cleared";
+//! "Does not agree" needs a note. Marks are never edited or deleted, so the
+//! history stays in the ledger. A sheet's Audit view shows the same book
+//! around its own numbers.
 
 use dioxus::prelude::*;
 use ses_report::math::{MATH_CSS, expr_html};
@@ -18,9 +19,12 @@ use ses_ui::{
 };
 use suite_analysis::client;
 use ses_calc::work::WorkStep;
+use ses_report::Slice;
+use ses_report::slice::Kind;
 use ses_report::textbook::step_matches;
-use suite_analysis::dto::{BookCheck, BookSummary, BookView, MarkInput, TopicView};
+use suite_analysis::dto::{AUDITORS, BookCheck, BookSummary, CheckState, BookView, MarkInput, TopicView};
 
+use super::report::SheetDoc;
 use super::result_views::StepCard;
 
 const BASE: &str = "/analysis/textbook";
@@ -53,12 +57,13 @@ pub fn TextbookListPage() -> Element {
             Page {
                 title: "Audit textbook",
                 subtitle: "The theory, derivations and sources behind each calculator. Open one to verify it point by point.".to_string(),
+                super::audit::PickedSheets {}
                 {show(list, |list| rsx! {
                     if list.is_empty() {
                         EmptyState { message: "No textbook is written yet." }
                     } else {
                         Table {
-                            head: rsx! { tr { th { "Calculator" } th { "Method" } th { class: "num", "Topics" } th { class: "num", "Verified" } th { class: "num", "Stale" } } },
+                            head: rsx! { tr { th { "Calculator" } th { "Method" } th { class: "num", "Topics" } th { class: "num", "Two engineers" } th { class: "num", "One engineer" } th { class: "num", "Disputed" } th { class: "num", "Check again" } th { "" } } },
                             body: rsx! {
                                 for b in list.iter() {
                                     ClickableRow { key: "{b.method}", to: format!("{BASE}/{}", b.method),
@@ -66,8 +71,15 @@ pub fn TextbookListPage() -> Element {
                                         td { "{b.method}" }
                                         td { class: "num", "{b.topics}" }
                                         td { class: "num", "{b.verified} of {b.points}" }
+                                        td { class: "num", "{b.once}" }
+                                        td { class: "num",
+                                            if b.disputed > 0 { Badge { text: b.disputed.to_string(), tone: Tone::Bad } } else { "0" }
+                                        }
                                         td { class: "num",
                                             if b.stale > 0 { Badge { text: b.stale.to_string(), tone: Tone::Warn } } else { "0" }
+                                        }
+                                        td {
+                                            if b.proven.is_some() { Badge { text: "proven".to_string(), tone: Tone::Ok } }
                                         }
                                     }
                                 }
@@ -115,18 +127,14 @@ pub fn TextbookPage(method: String) -> Element {
                 let Some(b) = maybe.clone() else {
                     return rsx! { Page { title: "Audit textbook", EmptyState { message: "No textbook for this calculator yet." } } };
                 };
-                let progress = format!(
-                    "{} of {} points verified{}{}",
-                    b.verified, b.points,
-                    if b.disputed > 0 { format!(", {} disputed", b.disputed) } else { String::new() },
-                    if b.stale > 0 { format!(", {} stale", b.stale) } else { String::new() },
-                );
+                let progress = b.progress();
                 rsx! {
                     Page {
                         title: b.title.clone(),
                         subtitle: format!("{} · {progress}", b.method),
                         status: rsx! {
-                            if b.points > 0 && b.verified == b.points { Badge { text: "verified".to_string(), tone: Tone::Ok } }
+                            if b.proven.is_some() { Badge { text: "proven".to_string(), tone: Tone::Ok } }
+                            else if b.audited() { Badge { text: "audited".to_string(), tone: Tone::Ok } }
                             else { Badge { text: format!("{} to check", b.points - b.verified), tone: Tone::Warn } }
                         },
                         {action.error()}
@@ -135,11 +143,12 @@ pub fn TextbookPage(method: String) -> Element {
                         }
                         Pod { collapsible: true, stack: true, title: "About this book",
                             div { class: "bookp", dangerous_inner_html: prose_html(&b.intro) }
-                            p { class: "muted", "Tick a point only after reading the cited source yourself. Each tick keeps who and when, and the text it was made against: if the topic is rewritten, the tick shows as stale. A sheet's \"Audit textbook\" button prints this book with that sheet's own numbers as worked examples." }
+                            p { class: "muted", "Tick a point only after reading the cited source yourself. A point is checked when two engineers agree. Each tick keeps who and when, and the text it was made against: if the topic is rewritten, the point asks to be checked again. A sheet's Audit view shows this book with that sheet's own numbers as worked examples." }
                             if can_mark {
                                 TextInput { label: "Note (needed for \"Does not agree\"; kept with any mark)", value: note, placeholder: "e.g. Breyer 7th, p. 6.12; checked against NDS 2024 printed".to_string() }
                             }
                         }
+                        super::audit::ProvenPod { book: b.clone(), can_mark, on_done: move |_| reload(view) }
                         for (n, t) in b.topics.iter().enumerate() {
                             TopicPod { key: "{t.key}", n: n + 1, topic: t.clone(), can_mark, busy: action.busy(), on_mark: send.clone() }
                         }
@@ -169,17 +178,17 @@ fn TopicPod(
     /// The open sheet's own steps this topic explains, with their place in
     /// the sheet's step list. Empty on the textbook page.
     #[props(default)]
-    on_sheet: Vec<(usize, WorkStep)>,
+    on_sheet: Vec<SheetStep>,
     /// Beside a sheet: tick and untick only ("Does not agree" needs a note,
     /// made on the textbook page).
     #[props(default)]
     beside: bool,
 ) -> Element {
-    let done = topic.checks.iter().filter(|c| c.last.as_ref().is_some_and(|m| m.agrees())).count();
+    let done = topic.checks.iter().filter(|c| c.state() == CheckState::Verified).count();
     let title = format!("{n}. {} ({done}/{})", topic.title, topic.checks.len());
     let eqs: String = topic.eqs.iter().map(|e| format!("<div>{}</div>", expr_html(e))).collect();
     let example = format!(
-        "Worked example: the sheet's steps \u{201c}{}\u{201d} print under this topic in the audit textbook, with that sheet's numbers.",
+        "Worked example: the sheet's steps \u{201c}{}\u{201d} show under this topic in a sheet's Audit view, with that sheet's numbers.",
         topic.steps.join("\u{201d}, \u{201c}")
     );
     rsx! {
@@ -194,8 +203,8 @@ fn TopicPod(
             if !on_sheet.is_empty() {
                 h4 { class: "bookh", "On this sheet" }
                 div { class: "rs-steps",
-                    for (k , st) in on_sheet.iter() {
-                        StepCard { key: "{k}", index: *k, step: st.clone(), head: None }
+                    for st in on_sheet.iter() {
+                        SheetStepCard { key: "{st.index}", step: st.clone() }
                     }
                 }
             } else if !topic.steps.is_empty() {
@@ -218,19 +227,30 @@ fn CheckRow(
     on_mark: EventHandler<(TopicView, String, &'static str)>,
     #[props(default)] beside: bool,
 ) -> Element {
-    let agrees = check.last.as_ref().is_some_and(|m| m.agrees());
-    let status = match &check.last {
-        Some(m) if m.state == "cleared" => String::new(),
-        Some(m) if m.stale => format!("ticked by {} on {} against older text: check again", m.by, ses_ui::stamp((m.at as i64) * 1000)),
-        Some(m) if m.state == "agrees" => format!("{} · {}{}", m.by, ses_ui::stamp((m.at as i64) * 1000), if m.note.is_empty() { String::new() } else { format!(" · {}", m.note) }),
-        Some(m) => format!("does not agree ({}, {}): {}", m.by, ses_ui::stamp((m.at as i64) * 1000), m.note),
-        None => String::new(),
+    let me = use_principal().person;
+    let agrees = check.marks.iter().any(|m| m.person == Some(me) && m.agrees());
+    let state = check.state();
+    let (tone, standing) = match state {
+        CheckState::Verified => ("", format!("{} engineers agree", check.agreed())),
+        CheckState::Once => ("stale", format!("1 of {AUDITORS} engineers")),
+        CheckState::Disputed => ("bad", "disputed".to_string()),
+        CheckState::Stale => ("stale", "the text changed: check again".to_string()),
+        CheckState::Open => ("", String::new()),
     };
-    let tone = match &check.last {
-        Some(m) if m.stale && m.state != "cleared" => "stale",
-        Some(m) if m.state == "disagrees" => "bad",
-        _ => "",
-    };
+    let marks: Vec<String> = check
+        .marks
+        .iter()
+        .map(|m| {
+            let when = ses_ui::stamp((m.at as i64) * 1000);
+            let what = match (m.stale, m.state.as_str()) {
+                (true, _) => "checked older text",
+                (_, "disagrees") => "does not agree",
+                _ => "agrees",
+            };
+            let note = if m.note.is_empty() { String::new() } else { format!(": {}", m.note) };
+            format!("{} {what} · {when}{note}", m.by)
+        })
+        .collect();
     let point = check.point.clone();
     let point2 = check.point.clone();
     let topic2 = topic.clone();
@@ -239,6 +259,7 @@ fn CheckRow(
         div { class: "vrow {tone}",
             input {
                 r#type: "checkbox",
+                title: "I read this and agree",
                 checked: agrees,
                 disabled: !can_mark || busy,
                 onchange: move |e| on_mark.call((topic.clone(), point.clone(), if e.checked() { "agrees" } else { "cleared" })),
@@ -253,7 +274,8 @@ fn CheckRow(
                     }
                 }
                 div { class: "muted", "{check.claim}" }
-                if !status.is_empty() { div { class: "vstat", "{status}" } }
+                if !standing.is_empty() { div { class: "vstat", b { "{standing}" } } }
+                for m in marks { div { key: "{m}", class: "vstat", "{m}" } }
             }
             if can_mark && !beside {
                 Button { small: true, busy, onclick: move |_| on_mark.call((topic2.clone(), point2.clone(), "disagrees")), "Does not agree" }
@@ -262,32 +284,44 @@ fn CheckRow(
     }
 }
 
-/// The textbook beside a sheet's results: the same book as Analysis ›
-/// Textbook, with the sheet's own steps worked under the topic that
-/// explains them, and the same boxes to tick. Offline it shows the built-in
-/// text without marks.
+/// One of the open sheet's own steps, with the pictures it is worked from.
+#[derive(Clone, PartialEq)]
+struct SheetStep {
+    index: usize,
+    step: WorkStep,
+    pictures: Vec<String>,
+}
+
 #[component]
-pub fn SheetTextbook(method: String, #[props(default)] steps: Vec<WorkStep>) -> Element {
+fn SheetStepCard(step: SheetStep) -> Element {
+    rsx! {
+        StepCard { index: step.index, step: step.step.clone(), head: None }
+        for (k , p) in step.pictures.iter().enumerate() {
+            div { key: "{k}", class: "bookfig", dangerous_inner_html: p.clone() }
+        }
+    }
+}
+
+/// The audit on screen: the same book as Analysis › Textbook, with the
+/// open sheet's own steps and pictures worked under the topic that explains
+/// them, what the sheet read and answered, and the same boxes to tick.
+/// Offline it shows the built-in text without marks.
+#[component]
+pub fn SheetTextbook(doc: SheetDoc) -> Element {
     let me = use_principal();
     let api = use_api();
     let action = use_action();
+    let method = doc.method.clone();
     // A sheet keeps its method, but follow it anyway (rule 15).
     let mut current = use_signal(|| method.clone());
     if *current.peek() != method {
         current.set(method.clone());
     }
-    let mut book = use_signal(|| None::<BookView>);
+    let mut book = use_signal(|| None::<Option<BookView>>);
     let fetch_api = api.clone();
     use_effect(use_reactive!(|method| {
         let api = fetch_api.clone();
-        spawn(async move {
-            // From the graph, with everyone's marks; offline, the built-in text.
-            let b = match api.get::<BookView>(&client::book(&method)).await {
-                Ok(b) => Some(b),
-                Err(_) => ses_book::preview(&method),
-            };
-            book.set(b);
-        });
+        spawn(async move { book.set(Some(super::result_views::fetch_book(&api, &method).await)) });
     }));
     let can_mark = me.can_run_analysis();
     let send = move |(topic, point, state): (TopicView, String, &'static str)| {
@@ -297,26 +331,49 @@ pub fn SheetTextbook(method: String, #[props(default)] steps: Vec<WorkStep>) -> 
         action.run(async move {
             let body = MarkInput { topic: node, point, state: state.into(), note: String::new() };
             let b = client::mark_book(&api, &method, &body).await?;
-            book.set(Some(b));
+            book.set(Some(Some(b)));
             Ok(())
         });
     };
     let Some(b) = book() else {
         return rsx! { p { class: "muted", "Loading the textbook…" } };
     };
-    let progress = format!("{} of {} points verified", b.verified, b.points);
+    let steps: Vec<SheetStep> = doc
+        .work
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(index, step)| SheetStep {
+            index,
+            step: step.clone(),
+            pictures: doc.work.figures_for(&step.number(index)).into_iter().map(ses_report::svg::view_html).collect(),
+        })
+        .collect();
+    let topics = b.as_ref().map(|b| b.topics.clone()).unwrap_or_default();
+    // A step no topic explains still has to be checked by hand.
+    let alone: Vec<SheetStep> = steps.iter().filter(|s| !topics.iter().any(|t| step_matches(&s.step, &t.steps))).cloned().collect();
+    let read = Slice {
+        name: "Inputs and results".into(),
+        show: [Kind::Verdict, Kind::Checks, Kind::Key, Kind::Schedules, Kind::Inputs].into(),
+        ..Slice::audit()
+    };
     rsx! {
         style { {MATH_CSS} {BOOK_PAGE_CSS} }
         {action.error()}
-        Pod { collapsible: true, stack: true, title: format!("About this book ({progress})"),
-            div { class: "bookp", dangerous_inner_html: prose_html(&b.intro) }
-            p { class: "muted",
-                "Each topic below explains part of this sheet. Under \u{201c}On this sheet\u{201d} are the sheet's own steps with the numbers you have now. Tick a source only after reading it yourself; a \u{201c}Does not agree\u{201d} with a note is made on "
-                Link { to: format!("{BASE}/{}", b.method), "the full textbook page" }
-                "."
+        if let Some(b) = &b {
+            Pod { collapsible: true, stack: true, title: format!("About this audit ({})", b.progress()),
+                div { class: "bookp", dangerous_inner_html: prose_html(&b.intro) }
+                p { class: "muted",
+                    "Two engineers check this calculator once, for every sheet that uses it. Each topic below explains part of the sheet; under \u{201c}On this sheet\u{201d} are its own steps with the numbers you have now, as worked examples. Tick a source only after reading it yourself; a \u{201c}Does not agree\u{201d} with a note, and marking the calculator proven, are on "
+                    Link { to: format!("{BASE}/{}", b.method), "the full textbook page" }
+                    "."
+                }
             }
         }
-        for (n , t) in b.topics.iter().enumerate() {
+        Pod { collapsible: true, stack: true, closed: true, title: "This sheet's inputs and results",
+            super::result_views::SliceView { doc: doc.clone(), slice: read }
+        }
+        for (n , t) in topics.iter().enumerate() {
             TopicPod {
                 key: "{t.key}",
                 n: n + 1,
@@ -325,7 +382,17 @@ pub fn SheetTextbook(method: String, #[props(default)] steps: Vec<WorkStep>) -> 
                 busy: action.busy(),
                 on_mark: send.clone(),
                 beside: true,
-                on_sheet: steps.iter().enumerate().filter(|(_, s)| step_matches(s, &t.steps)).map(|(k, s)| (k, s.clone())).collect::<Vec<_>>(),
+                on_sheet: steps.iter().filter(|s| step_matches(&s.step, &t.steps)).cloned().collect::<Vec<_>>(),
+            }
+        }
+        if !alone.is_empty() {
+            Pod { collapsible: true, stack: true, title: format!("Steps no topic explains yet ({})", alone.len()),
+                p { class: "muted", "Check these by hand against the source each one names." }
+                div { class: "rs-steps",
+                    for st in alone {
+                        SheetStepCard { key: "{st.index}", step: st }
+                    }
+                }
             }
         }
     }
@@ -344,6 +411,9 @@ const BOOK_PAGE_CSS: &str = r#"
 .bookp ul{margin:4px 0;padding-left:18px}
 .bookp .deq{margin:4px 0 4px 18px}
 .bookp .deq .gap{display:inline-block;width:1.6em}
+.bookfig figure{margin:6px 0}
+.bookfig svg{max-width:100%;height:auto}
+.bookfig figcaption{font-size:12px;color:var(--muted,#666)}
 .keyeq{border:1px solid var(--line,#ccc);padding:6px 10px;margin:4px 0;border-radius:4px}
 .keyeq div{margin:2px 0}
 h4.bookh{margin:10px 0 2px;font-size:12px}

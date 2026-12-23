@@ -18,11 +18,10 @@ use suite_analysis::dto::RunDto;
 use super::history::HistoryRestore;
 use super::load_entry::{LoadEntries, load_list};
 use super::page_save::use_page_save;
-use super::print::print_html;
 use super::ratios::{RatioChip, chips};
 use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, StepList, Verdict,
+    ResultsPage, AnalysisCommands, AnalysisTitle, RatioChips, StepList, Verdict,
 };
 
 const REVIEW_NOTICE: &str = "Chapter 9 provisions on this sheet are flagged until they are checked against a printed ACI 318-19. The equations are our own; they are not the code text.";
@@ -100,9 +99,16 @@ pub fn ConcreteBeamWorkbench(seed: Option<RunDto>) -> Element {
     let engineer = use_principal().name;
     let doc = SheetDoc::new(&ConcreteBeamCalc, &(save.title)(), serde_json::to_value(&i).unwrap_or_default())
         .governing(gov.clone(), None)
-        .steps(work.clone())
+        .work_from(&ConcreteBeamCalc, live_result.as_ref())
+        .own(|rep| {
+            if let Some(result) = live_result.as_ref() {
+                {
+                                    rep.h2("Summary");
+                                    rep.kv(&summary_rows(result));
+                                };
+            }
+        })
         .warnings(live_result.as_ref().map(|r| r.notes.clone()).unwrap_or_default())
-        .linked(save.locked())
         .engineer(&engineer);
 
     let on_commit = {
@@ -168,26 +174,9 @@ pub fn ConcreteBeamWorkbench(seed: Option<RunDto>) -> Element {
             }
         }
         ResultsPage {
-            method: doc.method.clone(),
-            steps: doc.steps.clone(),
+            doc: doc.clone(),
+            sheet: (save.run_id)(),
             title: "Results",
-            commands: rsx! {
-                PrintCommand {
-                    on_print: {
-                        let live = live_result.clone();
-                        let doc = doc.clone();
-                        move |_| {
-                            if let Some(result) = live.clone() {
-                                print_html(&doc.report(|rep| {
-                                    rep.h2("Summary");
-                                    rep.kv(&summary_rows(&result));
-                                }));
-                            }
-                        }
-                    },
-                    audit: Some(doc.clone()),
-                }
-            },
             Pod { collapsible: true, stack: true, title: "Result",
                 Wide {
                     if let Some(e) = preview_error.clone() {

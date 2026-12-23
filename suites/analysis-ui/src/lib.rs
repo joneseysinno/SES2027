@@ -2,6 +2,7 @@
 //! asks `ses_ui::use_project_scope` whether it is shown inside a project.
 
 mod alternates;
+mod audit;
 mod calc_status;
 mod codes;
 mod concrete_beam;
