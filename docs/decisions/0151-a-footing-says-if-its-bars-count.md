@@ -1,4 +1,4 @@
-# 0148 A footing says if its bars count
+# 0151 A footing says if its bars count
 
 Status: Accepted 2026-12-23 (aj: analyze every system of a house; "SES
 already has a base, perfect it"; follows ADR 0131 and 0138).

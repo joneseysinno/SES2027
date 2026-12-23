@@ -574,7 +574,7 @@
           "check": {
             "ok": true,
             "ratio": 0.650141975308642,
-            "text": "1,950 ≤ 3,000 psf, 65% used"
+            "text": "1,950 ≤ 3,000 psf"
           },
           "formula": "e = M/N ≤ B/6;  q = N/(B·L)·(1 + 6e/B);  qnet = q − γs·D",
           "n": "5",
@@ -607,7 +607,7 @@
           "check": {
             "ok": true,
             "ratio": 0.10238628702859182,
-            "text": "17,213 ≤ 168,113 ft·lb, 10% used"
+            "text": "17,213 ≤ 168,113 ft·lb"
           },
           "formula": "Mo = M + T·B/2;  Mr = (N + T)·B/2",
           "n": "6",
@@ -661,7 +661,7 @@
             },
             {
               "confirm": false,
-              "loc": "25.4.2.5",
+              "loc": "Table 25.4.2.5",
               "source": "Aci",
               "title": "Modification factors for development"
             }
@@ -674,9 +674,9 @@
           "check": {
             "ok": true,
             "ratio": 0.3118866011725072,
-            "text": "Mu = 35,270 ≤ 113,086 ft·lb, 31% used"
+            "text": "Mu = 35,270 ≤ 113,086 ft·lb"
           },
-          "formula": "a = As·fs/(0.85f′c·b);  φMn = φ·As·fs·(d − a/2)",
+          "formula": "Mu = L·ℓ²·(qe/3 + qs/6 − w/2);  a = As·fs/(0.85f′c·b);  φMn = φ·As·fs·(d − a/2)",
           "n": "9",
           "note": "1.2D + 1.6L + 0.3S. Mu is the net pressure on the 2.833 ft past the critical section, times its arm. Reinforced concrete.",
           "refs": [
@@ -699,17 +699,17 @@
               "title": "Strength reduction factor"
             }
           ],
-          "result": "a = 0.8510 in;  φMn = 113,086 ft·lb",
-          "subst": "a = 2.170 in² × 60000 psi / (0.85 × 3,000 psi × 60 in);  φMn = 0.850 × 2.170 in² × 60000 psi × (12.688 in − 0.8510 in / 2) / 12",
+          "result": "Mu = 35270.1 ft·lb;  a = 0.8510 in;  φMn = 113,086 ft·lb",
+          "subst": "Mu = 5 ft × (2.8333 ft)² × (1996.01 psf / 3 + 2496.72 psf / 6 − 405.51 psf / 2);  a = 2.170 in² × 60000 psi / (0.85 × 3,000 psi × 60 in);  φMn = 0.850 × 2.170 in² × 60000 psi × (12.688 in − 0.8510 in / 2)",
           "title": "Bending across B"
         },
         {
           "check": {
             "ok": true,
             "ratio": 0.22473653332911325,
-            "text": "Mu = 27,613 ≤ 122,868 ft·lb, 22% used"
+            "text": "Mu = 27,613 ≤ 122,868 ft·lb"
           },
-          "formula": "a = As·fs/(0.85f′c·b);  φMn = φ·As·fs·(d − a/2)",
+          "formula": "Mu = qnet·B·ℓ²/2;  a = As·fs/(0.85f′c·b);  φMn = φ·As·fs·(d − a/2)",
           "n": "10",
           "note": "1.2D + 1.6L + 0.3S. Mu is the net pressure on the 2.083 ft past the critical section, times its arm. Reinforced concrete.",
           "refs": [
@@ -732,15 +732,15 @@
               "title": "Strength reduction factor"
             }
           ],
-          "result": "a = 0.8105 in;  φMn = 122,868 ft·lb",
-          "subst": "a = 2.480 in² × 60000 psi / (0.85 × 3,000 psi × 72 in);  φMn = 0.850 × 2.480 in² × 60000 psi × (12.062 in − 0.8105 in / 2) / 12",
+          "result": "Mu = 27612.8 ft·lb;  a = 0.8105 in;  φMn = 122,868 ft·lb",
+          "subst": "Mu = 2120.67 psf × 6 ft × (2.0833 ft)² / 2;  a = 2.480 in² × 60000 psi / (0.85 × 3,000 psi × 72 in);  φMn = 0.850 × 2.480 in² × 60000 psi × (12.062 in − 0.8105 in / 2)",
           "title": "Bending along L"
         },
         {
           "check": {
             "ok": true,
             "ratio": 0.6393796043068424,
-            "text": "Vu = 16,193 ≤ 25,327 lb, 64% used"
+            "text": "Vu = 16,193 ≤ 25,327 lb"
           },
           "formula": "φVc = φ·8λs·λ·ρw^(1/3)·√f′c·b·d,  8λs·ρw^(1/3) ≤ 5",
           "n": "11",
@@ -773,9 +773,9 @@
           "check": {
             "ok": true,
             "ratio": 0.4328646351034736,
-            "text": "50.8 ≤ 117.3 psi, 43% used"
+            "text": "50.8 ≤ 117.3 psi"
           },
-          "formula": "bo = 2(c1 + c2);  φvc = φ·min(4, 2 + 4/β, 2 + αs·d/bo)·λs·λ√f′c;  vu = Vu/(bo·d) + γv·M·(c1/2)/Jc",
+          "formula": "Vu = qnet·(B·L − c1·c2);  bo = 2(c1 + c2);  φvc = φ·min(4, 2 + 4/β, 2 + αs·d/bo)·λs·λ√f′c;  vu = Vu/(bo·d) + γv·M·(c1/2)/Jc",
           "n": "12",
           "note": "1.2D + 1.6L + 0.3S. The support pushes a pyramid through the footing; soil under the pyramid does not count in Vu.",
           "refs": [
@@ -792,15 +792,15 @@
               "title": "Moment transferred by eccentric shear"
             }
           ],
-          "result": "bo = 89.500 in;  φv = 117.3 psi;  vu = 50.78 psi",
-          "subst": "bo = 2 × (22.375 in + 22.375 in);  φv = 0.63 × 4.0000 × 46.556 psi;  vu = 56247.1 lb / (89.500 in × 12.375 in) + 0.4000 × 0.0 in·lb × 11.1875 in / 99482.3 in⁴",
+          "result": "Vu = 56247.1 lb;  bo = 89.500 in;  φv = 117.3 psi;  vu = 50.78 psi",
+          "subst": "Vu = 2120.67 psf × (30.000 ft² − 3.4767 ft²);  bo = 2 × (22.375 in + 22.375 in);  φv = 0.63 × 4.0000 × 46.556 psi;  vu = 56247.1 lb / (89.500 in × 12.375 in) + 0.4000 × 0.0 in·lb × 11.1875 in / 99482.3 in⁴",
           "title": "Two-way shear"
         },
         {
           "check": {
             "ok": true,
             "ratio": 0.13327467739232446,
-            "text": "Pu = 63,620 ≤ 477,360 lb, 13% used"
+            "text": "Pu = 63,620 ≤ 477,360 lb"
           },
           "formula": "φBn = φ·0.85f′c·A1·(√(A2/A1) ≤ 2)",
           "n": "13",
@@ -1112,6 +1112,9 @@
         "ok": true
       }
     ],
-    "passes": true
+    "passes": true,
+    "warnings": [
+      "Set by the engineer in place of the calculator's value: γs (Unit weight of the soil over the footing) = 120 pcf; FS (Extra factor on uplift, overturning and sliding) = 1.5; μ (Friction, footing on soil) = 0.35; φf (Strength reduction factor, bending with bars) = 0.85; φv (Strength reduction factor, shear with bars) = 0.7; λ (Lightweight concrete factor) = 0.85; λs (Size effect factor in shear) = 0.9; ld (Development length of the bottom bars) = 18 in. Reason: Soils report of 12/1; sand-lightweight concrete."
+    ]
   }
 }

@@ -5,11 +5,13 @@
 
 mod describe;
 mod inputs;
+mod opened;
 pub mod page;
 pub mod work;
 
 pub use describe::{plan_view, pressure_view, section_view, views};
 pub use inputs::schema;
+pub use opened::{service as service_table, strength as strength_table};
 use serde_json::{Value, json};
 use ses_calc::exprs::Derived;
 use ses_calc::schema::InUse;
@@ -130,7 +132,9 @@ impl Method for FoundationCalc {
         }
         let result = check_and_optimize(&input).map_err(CalcError::Invalid)?;
         let gov = governing(&result);
-        Ok(Outcome::of(&result)?.governing(gov).passes(result.passes))
+        let mut out = Outcome::of(&result)?.governing(gov).passes(result.passes);
+        out.warnings = result.notes;
+        Ok(out)
     }
 
     fn schema(&self) -> Option<ses_calc::Schema> {

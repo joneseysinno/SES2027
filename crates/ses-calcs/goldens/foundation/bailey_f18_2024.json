@@ -1614,7 +1614,7 @@
           "check": {
             "ok": true,
             "ratio": 0.6704903703703703,
-            "text": "1,006 ≤ 1,500 psf, 67% used"
+            "text": "1,006 ≤ 1,500 psf"
           },
           "formula": "e = M/N ≤ B/6;  q = N/(B·L)·(1 + 6e/B)",
           "n": "4",
@@ -1670,9 +1670,9 @@
           "check": {
             "ok": true,
             "ratio": 0.07156052268238068,
-            "text": "Mu = 125 ≤ 1,753 ft·lb, 7% used"
+            "text": "Mu = 125 ≤ 1,753 ft·lb"
           },
-          "formula": "φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
+          "formula": "Mu = qnet·L·ℓ²/2;  φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
           "n": "6",
           "note": "1.2D + S, per ft of wall. Mu is the net pressure on the 0.500 ft past the critical section, times its arm. Plain concrete: no bars run this way.",
           "refs": [
@@ -1695,15 +1695,15 @@
               "title": "Thickness where cast against soil"
             }
           ],
-          "result": "φMn = 1,753 ft·lb",
-          "subst": "φMn = 0.6 × 5 × 54.772 psi × 12 in × (8 in)² / 6 / 12",
+          "result": "Mu = 125.4 ft·lb;  φMn = 1,753 ft·lb",
+          "subst": "Mu = 1003.40 psf × 1 ft × (0.5000 ft)² / 2;  φMn = 0.6 × 5 × 54.772 psi × 12 in × (8 in)² / 6",
           "title": "Bending across the footing"
         },
         {
           "check": {
             "ok": true,
             "ratio": 0.0,
-            "text": "Vu = 0 ≤ 4,207 lb, 0% used"
+            "text": "Vu = 0 ≤ 4,207 lb"
           },
           "formula": "φVn = φ·(4/3)·λ√f′c·b·(t − 2 in)",
           "n": "7",
@@ -1730,7 +1730,7 @@
           "check": {
             "ok": true,
             "ratio": 0.007281463802223108,
-            "text": "Pu = 1,505 ≤ 206,703 lb, 1% used"
+            "text": "Pu = 1,505 ≤ 206,703 lb"
           },
           "formula": "φBn = φ·0.85f′c·A1·(√(A2/A1) ≤ 2)",
           "n": "8",
@@ -1974,6 +1974,9 @@
         "ok": true
       }
     ],
-    "passes": true
+    "passes": true,
+    "warnings": [
+      "Plain concrete footings are limited in Seismic Design Category D to F (ACI 14.1.4): they are allowed under detached one- and two-family dwellings of three stories or less with stud bearing walls."
+    ]
   }
 }

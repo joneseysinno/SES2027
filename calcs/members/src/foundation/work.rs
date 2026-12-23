@@ -8,19 +8,21 @@ use ses_calc::Outcome;
 use ses_calc::fbd::{Diagram, FreeBody, Role, num};
 use ses_calc::sketch::{Fill, View};
 use ses_calc::work::Work;
+use ses_concrete::footing::own::Basis;
 use ses_concrete::footing::{FootingInput, FootingResult, NO_CAPACITY, StrengthRow, critical_support};
 
+use super::opened;
 use super::describe::{plan_view, pressure_view, punch_of, section_view, spot, trim};
 
 pub fn work(input: &Value, outcome: &Outcome) -> Work {
-    let (Ok(i), Ok(r)) = (
-        serde_json::from_value::<FootingInput>(input.clone()),
-        serde_json::from_value::<FootingResult>(outcome.result.clone()),
-    ) else {
-        return Work::from_result(&outcome.result);
-    };
-    work_of(&i, &r)
+    match super::page::run(input, outcome) {
+        Some((i, r)) => work_of(&i, &r),
+        None => Work::from_result(&outcome.result),
+    }
 }
+
+/// Free bodies are drawn thinner than they are, so the loads on them read.
+const DEEP: f64 = 0.25;
 
 /// The footing on its soil: the load at the support, the weight of the
 /// footing and its soil (`w`, psf), and the pressure that holds them.
@@ -36,7 +38,7 @@ fn on_soil(id: &str, title: String, i: &FootingInput, n: f64, m: f64, w: f64, wh
     f.node("A", [0.0, 0.0]);
     f.node("B", [b, 0.0]);
     f.node("S", [b / 2.0 + off, 0.0]);
-    f.member("m", "A", "B", i.thickness_in / 12.0, Fill::Concrete);
+    f.member("m", "A", "B", DEEP * i.thickness_in / 12.0, Fill::Concrete);
     let p = n - w * b * l;
     let (what, dir) = if p >= 0.0 { ("Load from above and the stem", -p) } else { ("Net pull from above", -p) };
     if f.force("S", [0.0, dir], what, Role::Applied) {
@@ -44,10 +46,20 @@ fn on_soil(id: &str, title: String, i: &FootingInput, n: f64, m: f64, w: f64, wh
     }
     // Positive M tips to the right: clockwise.
     let couple = -(m - p * off);
-    if couple.abs() > 1e-6 * n * b && f.moment("S", couple, "Moment at the underside", Role::Applied) {
+    // A couple turns the body the same from anywhere on it. Where no diagram
+    // follows, draw it at the lighter end, clear of the load's own arrow.
+    let at = match (which.is_empty(), e > 0.0) {
+        (false, _) => "S",
+        (true, true) => "A",
+        (true, false) => "B",
+    };
+    if couple.abs() > 1e-6 * n * b && f.moment(at, couple, "Moment", Role::Applied) {
         f.tag("M");
+        if at != "S" {
+            f.note("The moment is a couple: it turns the footing the same wherever it is drawn, so it is drawn at the lighter end.");
+        }
     }
-    if f.line("m", 0.0, b, w * l, w * l, [0.0, -1.0], "Footing and the soil on it", Role::Applied) {
+    if f.line("m", 0.0, b, w * l, w * l, [0.0, -1.0], "Footing and soil", Role::Applied) {
         f.tag("w");
     }
     let a = e.abs();
@@ -59,7 +71,7 @@ fn on_soil(id: &str, title: String, i: &FootingInput, n: f64, m: f64, w: f64, wh
         let q = 2.0 * n / x;
         if e > 0.0 { (b - x, b, 0.0, q) } else { (0.0, x, q, 0.0) }
     };
-    if f.line("m", from, to, q0, q1, [0.0, 1.0], "Soil pressure × L", Role::Reaction) {
+    if f.line("m", from, to, q0, q1, [0.0, 1.0], "q × L", Role::Reaction) {
         f.tag("q");
     }
     f.balanced = true;
@@ -85,14 +97,23 @@ fn past_support(id: &str, title: String, i: &FootingInput, g: &StrengthRow, whic
     let mut f = FreeBody::new(id, title);
     f.node("F", [0.0, 0.0]);
     f.node("E", [ell, 0.0]);
-    f.member("m", "F", "E", i.thickness_in / 12.0, Fill::Concrete);
+    f.member("m", "F", "E", DEEP * i.thickness_in / 12.0, Fill::Concrete);
     // Where the soil lets go, the pressure starts later.
     let (from, q0) = if q0 < 0.0 && q1 > 0.0 { (ell * -q0 / (q1 - q0), 0.0) } else { (0.0, q0.max(0.0)) };
-    if f.line("m", from, ell, q0 * l, q1.max(0.0) * l, [0.0, 1.0], "Soil pressure × L", Role::Applied) {
-        f.tag("q");
-    }
-    if f.line("m", 0.0, ell, g.w_psf * l, g.w_psf * l, [0.0, -1.0], "Footing and the soil on it", Role::Applied) {
-        f.tag("w");
+    let q1 = q1.max(0.0);
+    if from == 0.0 && q0 >= g.w_psf && q1 >= g.w_psf {
+        // The weight goes straight into the soil under it: draw what is left.
+        if f.line("m", 0.0, ell, (q0 - g.w_psf) * l, (q1 - g.w_psf) * l, [0.0, 1.0], "qnet", Role::Applied) {
+            f.tag("qnet");
+            f.note("qnet is the soil pressure less the footing and the soil on it, over the length L.");
+        }
+    } else {
+        if f.line("m", from, ell, q0 * l, q1 * l, [0.0, 1.0], "q × L", Role::Applied) {
+            f.tag("q");
+        }
+        if f.line("m", 0.0, ell, g.w_psf * l, g.w_psf * l, [0.0, -1.0], "Footing and soil", Role::Applied) {
+            f.tag("w");
+        }
     }
     f.cut("F");
     Some(f.with_diagrams("m", which))
@@ -107,9 +128,10 @@ fn past_support_l(i: &FootingInput, g: &StrengthRow, ell: f64) -> Option<FreeBod
     let mut f = FreeBody::new("fbd-along", format!("Free body past the support along L, {} (factored)", g.name));
     f.node("F", [0.0, 0.0]);
     f.node("E", [ell, 0.0]);
-    f.member("m", "F", "E", i.thickness_in / 12.0, Fill::Concrete);
-    if f.line("m", 0.0, ell, q, q, [0.0, 1.0], "Net soil pressure × B", Role::Applied) {
+    f.member("m", "F", "E", DEEP * i.thickness_in / 12.0, Fill::Concrete);
+    if f.line("m", 0.0, ell, q, q, [0.0, 1.0], "qnet", Role::Applied) {
         f.tag("qnet");
+        f.note("qnet is the soil pressure less the footing and the soil on it, over the width B.");
     }
     f.cut("F");
     Some(f.with_diagrams("m", &[Diagram::Shear, Diagram::Moment]))
@@ -118,7 +140,7 @@ fn past_support_l(i: &FootingInput, g: &StrengthRow, ell: f64) -> Option<FreeBod
 /// The wall and footing as a beam in the ground: a load `p` down spread over
 /// `spread` ft of soil, or pulled up against `w` plf of wall.
 fn in_ground(id: &str, title: String, i: &FootingInput, p: f64, w: f64, spread: f64) -> Option<FreeBody> {
-    let depth = i.thickness_in / 12.0 + i.stem_ft.max(0.0);
+    let depth = DEEP * (i.thickness_in / 12.0 + i.stem_ft.max(0.0));
     let mut f = FreeBody::new(id, title);
     let beam = |f: &mut FreeBody, at: f64, len: f64| {
         f.node("A", [0.0, 0.0]);
@@ -151,19 +173,19 @@ fn in_ground(id: &str, title: String, i: &FootingInput, p: f64, w: f64, spread: 
             let r = (k + (k * k - near * near).max(0.0).sqrt()).min(far);
             beam(&mut f, near, near + r);
         }
-        f.force("P", [0.0, t], "Hold-down", Role::Applied);
+        f.force("P", [0.0, t], "T", Role::Applied);
         f.tag("T");
         let len = f.nodes.last()?.at[0];
         if f.line("m", 0.0, len, w, w, [0.0, -1.0], "Weight of the wall it lifts", Role::Applied) {
             f.tag("w");
         }
         let left = w * len - t;
-        if left > 1e-6 * t && f.force("B", [0.0, left], "Soil at the end it turns about", Role::Reaction) {
+        if left > 1e-6 * t && f.force("B", [0.0, left], "Soil at the end", Role::Reaction) {
             f.tag("R");
         }
         f.balanced = true;
     }
-    Some(f.with_diagrams("m", &[Diagram::Shear, Diagram::Moment]))
+    Some(f.with_diagrams("m", &[Diagram::Moment, Diagram::Shear]))
 }
 
 pub fn work_of(i: &FootingInput, r: &FootingResult) -> Work {
@@ -245,23 +267,33 @@ pub fn work_of(i: &FootingInput, r: &FootingResult) -> Work {
         let per = if spot(i) { "" } else { " per ft" };
         key.push(("Load on the soil".into(), format!("{} lb{per} ({})", num(s.n), s.name)));
     }
+    let b = Basis::of(i);
+    key.push(("Allowable bearing".into(), format!("{} psf{}", num(i.allowable_pressure_psf), if i.net { ", net" } else { "" })));
+    key.push(("Bottom below grade".into(), format!("{} in", trim(i.depth_in))));
+    key.push(("Concrete and bars".into(), format!("f′c {} psi, fy {} psi, {} in of cover", num(i.fc), num(i.fy), trim(b.cover))));
     let how = |d: bool| if d { "with bars" } else { "as plain concrete" };
-    key.push(("Concrete".into(), match &r.along {
+    key.push(("Bending is checked".into(), match &r.along {
         Some(a) if a.reinforced != r.across.reinforced => format!("{} along B, {} along L", how(r.across.reinforced), how(a.reinforced)),
-        _ => format!("checked {}", how(r.across.reinforced)),
+        _ => how(r.across.reinforced).to_string(),
     }));
-    // Every check that something acts on.
-    for it in r.items.iter().filter(|it| it.demand > 0.0) {
-        let used = if it.ratio >= NO_CAPACITY { "no capacity".into() } else { format!("{:.0}%", it.ratio * 100.0) };
-        let text = if it.ratio >= NO_CAPACITY { used } else { format!("{} of {} {}, {used}", whole(it.demand), whole(it.capacity), it.unit) };
-        key.push((it.name.clone(), text));
-    }
     key.truncate(ses_calc::work::SUMMARY_KEY_ROWS);
     w.key = key;
+    for (n, t) in w.titles() {
+        match t.as_str() {
+            "Loads by case" => w.tables.extend(opened::loads(i, r, &n)),
+            "Soil bearing" => w.tables.push(opened::service(r, &n)),
+            "Factored load and net soil pressure" => w.tables.push(opened::strength(i, r, &n)),
+            _ => {}
+        }
+    }
+    w.basis = opened::basis(i);
+    w.checks = opened::checks(i, r);
+    w.diagram = Some(view("pressure", "Soil pressure, governing combination", pressure_view(i, service("Bearing"))));
+    w.second = opened::second(i, r);
     w
 }
 
 /// Thousands whole, small numbers to two places.
-fn whole(x: f64) -> String {
+pub(super) fn whole(x: f64) -> String {
     if x.abs() >= 100.0 { num(x.round()) } else { trim(x) }
 }

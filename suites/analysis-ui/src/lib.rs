@@ -9,6 +9,7 @@ mod concrete_beam;
 mod crane_pad;
 mod criteria_save;
 mod design_criteria;
+mod foundation;
 mod framing_panel;
 mod building_criteria;
 mod geometry_criteria;

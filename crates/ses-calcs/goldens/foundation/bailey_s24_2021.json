@@ -1616,7 +1616,7 @@
           "check": {
             "ok": false,
             "ratio": 1.0221293827160494,
-            "text": "1,533 ≤ 1,500 psf, 102% used"
+            "text": "1,533 ≤ 1,500 psf"
           },
           "formula": "e = M/N ≤ B/6;  q = N/(B·L)·(1 + 6e/B)",
           "n": "4",
@@ -1682,22 +1682,22 @@
             },
             {
               "confirm": false,
-              "loc": "25.4.2.5",
+              "loc": "Table 25.4.2.5",
               "source": "Aci",
               "title": "Modification factors for development"
             }
           ],
-          "result": "room = 5.000 in;  needed 13.1 in for #4",
-          "subst": "room = 8.000 in − 3 in",
+          "result": "ℓd = 13.15 in for #4;  room = 5.000 in",
+          "subst": "ℓd = 3 / 40 × 60000 / 54.772 × 0.8 / 2.5 × 0.5 in;  room = 8.000 in − 3 in",
           "title": "Development of the bars"
         },
         {
           "check": {
             "ok": true,
             "ratio": 0.23069330301360494,
-            "text": "Mu = 809 ≤ 3,505 ft·lb, 23% used"
+            "text": "Mu = 809 ≤ 3,505 ft·lb"
           },
-          "formula": "φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
+          "formula": "Mu = qnet·L·ℓ²/2;  φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
           "n": "7",
           "note": "1.2D + 1.6S. Mu is the net pressure on the 0.667 ft past the critical section, times its arm. Plain concrete: 5 in past the critical section is too short to develop them (13.1 in needed).",
           "refs": [
@@ -1720,17 +1720,17 @@
               "title": "Thickness where cast against soil"
             }
           ],
-          "result": "φMn = 3,505 ft·lb",
-          "subst": "φMn = 0.6 × 5 × 54.772 psi × 24 in × (8 in)² / 6 / 12",
+          "result": "Mu = 808.7 ft·lb;  φMn = 3,505 ft·lb",
+          "subst": "Mu = 1819.53 psf × 2 ft × (0.6667 ft)² / 2;  φMn = 0.6 × 5 × 54.772 psi × 24 in × (8 in)² / 6",
           "title": "Bending across B"
         },
         {
           "check": {
             "ok": true,
             "ratio": 0.230693303013605,
-            "text": "Mu = 809 ≤ 3,505 ft·lb, 23% used"
+            "text": "Mu = 809 ≤ 3,505 ft·lb"
           },
-          "formula": "φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
+          "formula": "Mu = qnet·B·ℓ²/2;  φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
           "n": "8",
           "note": "1.2D + 1.6S. Mu is the net pressure on the 0.667 ft past the critical section, times its arm. Plain concrete: 5 in past the critical section is too short to develop them (13.1 in needed).",
           "refs": [
@@ -1753,15 +1753,15 @@
               "title": "Thickness where cast against soil"
             }
           ],
-          "result": "φMn = 3,505 ft·lb",
-          "subst": "φMn = 0.6 × 5 × 54.772 psi × 24 in × (8 in)² / 6 / 12",
+          "result": "Mu = 808.7 ft·lb;  φMn = 3,505 ft·lb",
+          "subst": "Mu = 1819.53 psf × 2 ft × (0.6667 ft)² / 2;  φMn = 0.6 × 5 × 54.772 psi × 24 in × (8 in)² / 6",
           "title": "Bending along L"
         },
         {
           "check": {
             "ok": true,
             "ratio": 0.0,
-            "text": "Vu = 0 ≤ 8,413 lb, 0% used"
+            "text": "Vu = 0 ≤ 8,413 lb"
           },
           "formula": "φVn = φ·(4/3)·λ√f′c·b·(t − 2 in)",
           "n": "9",
@@ -1788,9 +1788,9 @@
           "check": {
             "ok": true,
             "ratio": 0.09011457148968945,
-            "text": "7.9 ≤ 87.6 psi, 9% used"
+            "text": "7.9 ≤ 87.6 psi"
           },
-          "formula": "bo = 2(c1 + c2);  φvn = φ·(4/3 + 8/3β ≤ 8/3)·λ√f′c;  vu = Vu/(bo·h) + γv·M·(c1/2)/Jc",
+          "formula": "Vu = qnet·(B·L − c1·c2);  bo = 2(c1 + c2);  φvn = φ·(4/3 + 8/3β ≤ 8/3)·λ√f′c;  vu = Vu/(bo·h) + γv·M·(c1/2)/Jc",
           "n": "10",
           "note": "1.2D + 1.6S. The support pushes a pyramid through the footing; soil under the pyramid does not count in Vu.",
           "refs": [
@@ -1807,15 +1807,15 @@
               "title": "Moment transferred by eccentric shear"
             }
           ],
-          "result": "bo = 64.000 in;  φv = 87.6 psi;  vu = 7.90 psi",
-          "subst": "bo = 2 × (16.000 in + 16.000 in);  φv = 0.6 × 2.6667 × 54.772 psi;  vu = 4043.4 lb / (64.000 in × 8.000 in) + 0.4000 × 0.0 in·lb × 8.0000 in / 23210.7 in⁴",
+          "result": "Vu = 4043.4 lb;  bo = 64.000 in;  φv = 87.6 psi;  vu = 7.90 psi",
+          "subst": "Vu = 1819.53 psf × (4.000 ft² − 1.7778 ft²);  bo = 2 × (16.000 in + 16.000 in);  φv = 0.6 × 2.6667 × 54.772 psi;  vu = 4043.4 lb / (64.000 in × 8.000 in) + 0.4000 × 0.0 in·lb × 8.0000 in / 23210.7 in⁴",
           "title": "Two-way shear"
         },
         {
           "check": {
             "ok": true,
             "ratio": 0.034304776269482154,
-            "text": "Pu = 7,278 ≤ 212,160 lb, 3% used"
+            "text": "Pu = 7,278 ≤ 212,160 lb"
           },
           "formula": "φBn = φ·0.85f′c·A1·(√(A2/A1) ≤ 2)",
           "n": "11",
@@ -2059,6 +2059,11 @@
         "ok": true
       }
     ],
-    "passes": false
+    "passes": false,
+    "warnings": [
+      "The bars along B are not counted in bending: 5 in past the critical section is too short to develop them (13.1 in needed). That direction is checked as plain concrete (ACI Chapter 14).",
+      "The bars along L are not counted in bending: 5 in past the critical section is too short to develop them (13.1 in needed). That direction is checked as plain concrete (ACI Chapter 14).",
+      "Plain concrete footings are limited in Seismic Design Category D to F (ACI 14.1.4): they are allowed under detached one- and two-family dwellings of three stories or less with stud bearing walls."
+    ]
   }
 }

@@ -131,7 +131,7 @@ fn bearing(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
         &formula,
         subst,
         result,
-        chk(it, format!("{} ≤ {} psf, {}", if it.ratio >= NO_CAPACITY { "off the footing".to_string() } else { n0(it.demand) }, n0(it.capacity), pct(it))),
+        chk(it, format!("{} ≤ {} psf", if it.ratio >= NO_CAPACITY { "off the footing".to_string() } else { n0(it.demand) }, n0(it.capacity))),
         &format!("{}. N is every load on the soil, the footing's own weight and the soil on it too.", s.name),
     );
 }
@@ -146,7 +146,7 @@ fn stability(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
             "T ≤ (dead load factor) × ΣD",
             format!("T = {} lb;  dead load held = {} lb", n0(it.demand), n0(it.capacity)),
             format!("net on the soil {} lb", n0(s.n)),
-            chk(it, format!("{} ≤ {} lb, {}", n0(it.demand), n0(it.capacity), pct(it))),
+            chk(it, format!("{} ≤ {} lb", n0(it.demand), n0(it.capacity))),
             &format!("{}{fs}. The 0.6 on dead load is the safety margin; the post, its base and the anchor bolt must carry T down to the footing.", s.name),
         );
     }
@@ -164,7 +164,7 @@ fn stability(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
                 s.m.abs(), up, half, s.n + up, half
             ),
             format!("Mo = {:.1} ft·lb;  Mr = {:.1} ft·lb", s.over, s.resist),
-            chk(it, format!("{} ≤ {} ft·lb, {}", n0(s.over), n0(s.resist), pct(it))),
+            chk(it, format!("{} ≤ {} ft·lb", n0(s.over), n0(s.resist))),
             &format!("{}, about the edge the load tips toward. M is at the underside of the footing: moment + shear × its height + load × its offset.", s.name),
         );
     }
@@ -177,7 +177,7 @@ fn stability(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
             "V ≤ μ·N + qlat·(D² − (D − t)²)/2·L",
             format!("R = {} × {:.1} lb + {:.1} lb", trim(b.mu), s.n.max(0.0), passive),
             format!("R = {:.1} lb", s.slide_hold),
-            chk(it, format!("{} ≤ {} lb, {}", n0(s.slide), n0(s.slide_hold), pct(it))),
+            chk(it, format!("{} ≤ {} lb", n0(s.slide), n0(s.slide_hold))),
             &format!("{}. Side soil counts on the footing's face only, not on the stem.", s.name),
         );
     }
@@ -212,11 +212,21 @@ fn strength(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
             if i.hooked {
                 vec![aci("25.4.3.1", "Development length of a standard hook")]
             } else {
-                vec![aci("25.4.2.4", "Development length"), aci("25.4.2.5", "Modification factors for development")]
+                vec![aci("25.4.2.4", "Development length"), aci("Table 25.4.2.5", "Modification factors for development")]
             },
             if i.hooked { "ℓdh = fy·ψr·ψo·ψc/(55λ√f′c)·db^1.5 ≥ 8db, 6 in;  room = ℓ − cover" } else { "ℓd = (3/40)(fy/λ√f′c)·ψs/((cb/db) ≤ 2.5)·db ≥ 12 in;  room = ℓ − cover" },
-            format!("room = {:.3} in − {} in", d.short_ft * 12.0, trim(b.cover)),
-            format!("room = {:.3} in;  needed {:.1} in for {}", d.short_ft * 12.0 - b.cover, d.ld_in, i.bar.label()),
+            match (bar_terms(i), i.own.ld_in) {
+                (Some((psi_s, k)), None) => format!(
+                    "ℓd = 3 / 40 × {} / {:.3} × {} / {} × {} in;  room = {:.3} in − {} in",
+                    trim(i.fy), b.lambda * i.fc.sqrt(), trim(psi_s), trim(k), trim(i.bar.dia()), d.short_ft * 12.0, trim(b.cover)
+                ),
+                _ => format!("room = {:.3} in − {} in", d.short_ft * 12.0, trim(b.cover)),
+            },
+            if i.hooked || i.own.ld_in.is_some() || d.ld_in <= 12.0 + 1e-9 {
+                format!("room = {:.3} in;  needed {:.1} in for {}", d.short_ft * 12.0 - b.cover, d.ld_in, i.bar.label())
+            } else {
+                format!("ℓd = {:.2} in for {};  room = {:.3} in", d.ld_in, i.bar.label(), d.short_ft * 12.0 - b.cover)
+            },
             None,
             if d.room_in >= d.ld_in {
                 "The bars reach yield at the critical section."
@@ -228,12 +238,13 @@ fn strength(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
         );
     }
     for (d, title, side) in &dirs {
-        let (mu, combo) = if *side == "B" {
+        let (mu, combo, how) = if *side == "B" {
             let g = worst_by(&r.strength, |x| x.mu_b);
-            (g.mu_b, &g.name)
+            (g.mu_b, &g.name, across(i, g))
         } else {
             let g = worst_by(&r.strength, |x| x.mu_l);
-            (g.mu_l, &g.name)
+            let net = g.n / area - g.w_psf;
+            (g.mu_l, &g.name, (net > 0.0).then(|| ("Mu = qnet·B·ℓ²/2", format!("Mu = {:.2} psf × {} ft × ({:.4} ft)² / 2", net, trim(w), d.ell_ft))))
         };
         let ratio = ratio_of(mu, d.phi_mn);
         let hp = (i.thickness_in - b.h_loss).max(0.0);
@@ -243,7 +254,7 @@ fn strength(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
             (
                 "a = As·fs/(0.85f′c·b);  φMn = φ·As·fs·(d − a/2)",
                 format!(
-                    "a = {:.3} in² × {:.0} psi / (0.85 × {} psi × {} in);  φMn = {:.3} × {:.3} in² × {:.0} psi × ({:.3} in − {:.4} in / 2) / 12",
+                    "a = {:.3} in² × {:.0} psi / (0.85 × {} psi × {} in);  φMn = {:.3} × {:.3} in² × {:.0} psi × ({:.3} in − {:.4} in / 2)",
                     d.as_in2, d.fs, n0(i.fc), trim(d.b_in), d.phi, d.as_in2, d.fs, d.d_in, a
                 ),
                 format!("a = {:.4} in;  φMn = {} ft·lb", a, n0(d.phi_mn)),
@@ -252,7 +263,7 @@ fn strength(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
         } else {
             (
                 "φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
-                format!("φMn = {} × 5 × {:.3} psi × {} in × ({} in)² / 6 / 12", trim(b.phi_p), root, trim(d.b_in), trim(hp)),
+                format!("φMn = {} × 5 × {:.3} psi × {} in × ({} in)² / 6", trim(b.phi_p), root, trim(d.b_in), trim(hp)),
                 format!("φMn = {} ft·lb", n0(d.phi_mn)),
                 vec![aci("Table 13.2.7.1", "Location of the critical section"), aci("14.5.2.1", "Flexural strength of plain concrete"), aci("14.5.1.7", "Thickness where cast against soil")],
             )
@@ -264,13 +275,17 @@ fn strength(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
         } else {
             format!("Plain concrete: {}.", d.why)
         };
+        let (formula, subst, result) = match how {
+            Some((f, x)) => (format!("{f};  {formula}"), format!("{x};  {subst}"), format!("Mu = {mu:.1} ft·lb;  {result}")),
+            None => (formula.to_string(), subst, result),
+        };
         out.add(
             title,
             refs,
-            formula,
+            &formula,
             subst,
             result,
-            Some(Check { ok: ratio <= 1.0, text: format!("Mu = {} ≤ {} ft·lb, {:.0}% used", n0(mu), n0(d.phi_mn), ratio * 100.0), ratio: Some(ratio) }),
+            Some(Check { ok: ratio <= 1.0, text: format!("Mu = {} ≤ {} ft·lb", n0(mu), n0(d.phi_mn)), ratio: Some(ratio) }),
             &format!("{combo}{per}. Mu is the net pressure on the {:.3} ft past the critical section, times its arm. {why}", d.ell_ft),
         );
     }
@@ -282,11 +297,48 @@ fn strength(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
             "Mu = (w − q)·b·ℓ²/2 where the soil lets go;  φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
             format!("Mu = {} ft·lb;  φMn = {} ft·lb", n0(it.demand), n0(it.capacity)),
             pct(it),
-            chk(it, format!("{} ≤ {} ft·lb, {}", n0(it.demand), n0(it.capacity), pct(it))),
+            chk(it, format!("{} ≤ {} ft·lb", n0(it.demand), n0(it.capacity))),
             &format!("{}. The footing and its soil hang from the support. There are no top bars, so plain concrete carries it.", it.combo),
         );
     }
     shear(out, i, r, b);
+}
+
+/// ψs, and cb/db as the straight bar's length uses it.
+fn bar_terms(i: &FootingInput) -> Option<(f64, f64)> {
+    if i.hooked {
+        return None;
+    }
+    let psi_s = if i.bar.number() <= 6 { 0.8 } else { 1.0 };
+    let db = i.bar.dia();
+    // The length is (3/40)(fy/λ√f′c) ψs/k db: read k back from it.
+    let ld = development(i);
+    let k = 3.0 / 40.0 * i.fy / (Basis::of(i).lambda * i.fc.sqrt()) * psi_s / ld * db;
+    (ld > 12.0 + 1e-9).then_some((psi_s, (k * 1000.0).round() / 1000.0))
+}
+
+/// The moment across B in one line, where the soil holds the whole
+/// cantilever: straight pressure, `qe` at the edge and `qs` at the section.
+fn across(i: &FootingInput, g: &StrengthRow) -> Option<(&'static str, String)> {
+    let (b, l) = (i.width_ft, i.strip_ft());
+    let half = critical_support(i).0 / 24.0;
+    let side = |s: f64, edge: f64, far: f64| {
+        let ell = b / 2.0 - s * i.offset_in / 12.0 - half;
+        let at = edge + (far - edge) / b * ell;
+        (l * ell * ell * (edge / 3.0 + at / 6.0 - g.w_psf / 2.0), ell, edge, at)
+    };
+    let (x, y) = (side(1.0, g.q_right, g.q_left), side(-1.0, g.q_left, g.q_right));
+    let (mu, ell, edge, at) = if x.0 >= y.0 { x } else { y };
+    if edge < 0.0 || at < 0.0 || (mu - g.mu_b).abs() > 1e-6 * g.mu_b.max(1.0) {
+        return None;
+    }
+    if (edge - at).abs() < 1e-6 {
+        return Some(("Mu = qnet·L·ℓ²/2", format!("Mu = {:.2} psf × {} ft × ({:.4} ft)² / 2", edge - g.w_psf, trim(l), ell)));
+    }
+    Some((
+        "Mu = L·ℓ²·(qe/3 + qs/6 − w/2)",
+        format!("Mu = {} ft × ({:.4} ft)² × ({:.2} psf / 3 + {:.2} psf / 6 − {:.2} psf / 2)", trim(l), ell, edge, at, g.w_psf),
+    ))
 }
 
 fn worst_by(rows: &[StrengthRow], f: impl Fn(&StrengthRow) -> f64) -> &StrengthRow {
@@ -323,7 +375,7 @@ fn shear(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
         formula,
         subst,
         format!("{name} = {} lb", n0(d.phi_vn)),
-        chk(it, format!("Vu = {} ≤ {} lb, {}", n0(it.demand), n0(it.capacity), pct(it))),
+        chk(it, format!("Vu = {} ≤ {} lb", n0(it.demand), n0(it.capacity))),
         &format!(
             "{}. Cut {:.2} in from the critical section for bending; the cantilever is {:.2} in{}.",
             it.combo,
@@ -343,16 +395,16 @@ fn shear(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
                 aci("8.4.4.2", "Moment transferred by eccentric shear"),
             ],
             if p.reinforced {
-                "bo = 2(c1 + c2);  φvc = φ·min(4, 2 + 4/β, 2 + αs·d/bo)·λs·λ√f′c;  vu = Vu/(bo·d) + γv·M·(c1/2)/Jc"
+                "Vu = qnet·(B·L − c1·c2);  bo = 2(c1 + c2);  φvc = φ·min(4, 2 + 4/β, 2 + αs·d/bo)·λs·λ√f′c;  vu = Vu/(bo·d) + γv·M·(c1/2)/Jc"
             } else {
-                "bo = 2(c1 + c2);  φvn = φ·(4/3 + 8/3β ≤ 8/3)·λ√f′c;  vu = Vu/(bo·h) + γv·M·(c1/2)/Jc"
+                "Vu = qnet·(B·L − c1·c2);  bo = 2(c1 + c2);  φvn = φ·(4/3 + 8/3β ≤ 8/3)·λ√f′c;  vu = Vu/(bo·h) + γv·M·(c1/2)/Jc"
             },
             format!(
-                "bo = 2 × ({:.3} in + {:.3} in);  φv = {} × {:.4} × {:.3} psi;  vu = {:.1} lb / ({:.3} in × {:.3} in) + {:.4} × {:.1} in·lb × {:.4} in / {:.1} in⁴",
-                p.c1, p.c2, trim(if p.reinforced { b.phi_v * b.lambda_s } else { b.phi_p }), k, root, g.vu_2, p.bo, p.d_in, p.gamma_v, g.m_2 * 12.0, p.c1 / 2.0, p.jc
+                "Vu = {:.2} psf × ({:.3} ft² − {:.4} ft²);  bo = 2 × ({:.3} in + {:.3} in);  φv = {} × {:.4} × {:.3} psi;  vu = {:.1} lb / ({:.3} in × {:.3} in) + {:.4} × {:.1} in·lb × {:.4} in / {:.1} in⁴",
+                g.n / (i.width_ft * i.strip_ft()) - g.w_psf, i.width_ft * i.strip_ft(), p.c1 * p.c2 / 144.0, p.c1, p.c2, trim(if p.reinforced { b.phi_v * b.lambda_s } else { b.phi_p }), k, root, g.vu_2, p.bo, p.d_in, p.gamma_v, g.m_2 * 12.0, p.c1 / 2.0, p.jc
             ),
-            format!("bo = {:.3} in;  φv = {:.1} psi;  vu = {:.2} psi", p.bo, p.phi_vc_psi, g.vu_2_psi),
-            chk(it, format!("{:.1} ≤ {:.1} psi, {}", it.demand, it.capacity, pct(it))),
+            format!("Vu = {:.1} lb;  bo = {:.3} in;  φv = {:.1} psi;  vu = {:.2} psi", g.vu_2, p.bo, p.phi_vc_psi, g.vu_2_psi),
+            chk(it, format!("{:.1} ≤ {:.1} psi", it.demand, it.capacity)),
             &format!("{}. The support pushes a pyramid through the footing; soil under the pyramid does not count in Vu.", g.name),
         );
     }
@@ -367,7 +419,7 @@ fn detail(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
         "φBn = φ·0.85f′c·A1·(√(A2/A1) ≤ 2)",
         format!("φBn = {} × 0.85 × {} psi × {:.2} in² × {:.4}", trim(b.phi_b), n0(i.fc), a1, (a2 / a1).sqrt().min(2.0)),
         format!("φBn = {} lb", n0(it.capacity)),
-        chk(it, format!("Pu = {} ≤ {} lb, {}", n0(it.demand), n0(it.capacity), pct(it))),
+        chk(it, format!("Pu = {} ≤ {} lb", n0(it.demand), n0(it.capacity))),
         &format!("{}. A2 = {} in²: the load spreads 2 to 1 through the footing until it meets an edge.", it.combo, n0(a2)),
     );
     let it = r.item("Thickness and steel").expect("an item");
@@ -414,7 +466,7 @@ fn grade(out: &mut Steps, i: &FootingInput, r: &FootingResult, g: &GradeBeam) {
             "spare = qa·B − w;  s = P/spare ≤ 2 × the wall to the nearer end",
             format!("s = {:.1} lb / {:.1} plf", g.down, g.spare_plf),
             if g.spread_ft >= NO_CAPACITY { "no soil is left for it".into() } else { format!("s = {:.3} ft", g.spread_ft) },
-            chk(it, format!("{} ≤ {} ft, {}", trim((g.spread_ft * 100.0).round() / 100.0), trim(g.spread_have_ft), pct(it))),
+            chk(it, format!("{} ≤ {} ft", trim((g.spread_ft * 100.0).round() / 100.0), trim(g.spread_have_ft))),
             &format!("{}. The wall already uses part of the soil; the point load takes what is left, over the length it needs.", g.down_combo),
         );
     }
@@ -427,7 +479,7 @@ fn grade(out: &mut Steps, i: &FootingInput, r: &FootingResult, g: &GradeBeam) {
             "T ≤ w(a + b)²/2b",
             format!("Tmax = {:.1} plf × ({} ft + {} ft)² / (2 × {} ft)", g.weight_plf, trim(near), trim(far), trim(far)),
             format!("Tmax = {} lb", n0(g.up_hold)),
-            chk(it, format!("T = {} ≤ {} lb, {}", n0(g.up), n0(g.up_hold), pct(it))),
+            chk(it, format!("T = {} ≤ {} lb", n0(g.up), n0(g.up_hold))),
             &format!("{}. The wall turns about its far end as the hold-down lifts it, so at the very end of a wall only half its weight counts. Count the wall round a corner.", g.up_combo),
         );
     }
@@ -436,12 +488,12 @@ fn grade(out: &mut Steps, i: &FootingInput, r: &FootingResult, g: &GradeBeam) {
         "Stem and footing as a grade beam",
         vec![aci("13.3.2.1", "Design per one-way slab and beam chapters"), aci("22.2", "Flexural strength"), aci("Table 22.5.5.1", "Vc for nonprestressed members")],
         "down: Mu = Pu·s/8;  up: Mu = Tu²/8w, or by statics near an end;  h = stem + t",
-        format!("h = {} ft × 12 + {} in", trim(i.stem_ft), trim(i.thickness_in)),
+        format!("h = {:.2} in + {} in", i.stem_ft * 12.0, trim(i.thickness_in)),
         format!(
             "h = {:.2} in;  bottom {} of {} ft·lb;  top {} of {} ft·lb;  shear {} of {} lb",
             g.h_in, n0(g.mu_bottom), n0(g.phi_mn_bottom), n0(g.mu_top), n0(g.phi_mn_top), n0(g.vu), n0(g.phi_vn)
         ),
-        chk(it, format!("{} ≤ {} {}, {}", n0(it.demand), n0(it.capacity), it.unit, pct(it))),
+        chk(it, format!("{} ≤ {} {}", n0(it.demand), n0(it.capacity), it.unit)),
         &format!("{}. Bottom bars: ({}) {} in the footing. Top bars: ({}) in the stem.", g.mu_combo, trim(i.bars_l), i.bar.label(), trim(i.top_bars)),
     );
 }
