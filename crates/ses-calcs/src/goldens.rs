@@ -17,6 +17,11 @@ fn to<T: serde::Serialize>(v: T) -> Value {
 }
 
 /// A project in Seismic Design Category D.
+fn bailey(out: &mut Vec<Case>) {
+    out.push(Case::new("bailey", to(ses_criteria::examples::bailey())));
+    out.push(Case::new("bailey_7_16", to(ses_criteria::examples::bailey_2021())));
+}
+
 fn sdc_d() -> Value {
     let mut c = DesignCriteria::default();
     c.seismic = Some(SeismicSnapshot {
@@ -715,7 +720,10 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             }
             out.push(Case::new("three_lines_with_own_factors", to(own)));
         }
+        // The Bailey house, on the office's code and on its plans' code.
+        "site_criteria" | "building_loads" => bailey(&mut out),
         "snow_criteria" => {
+            bailey(&mut out);
             // A two-story block with a gable roof sliding onto a flat
             // one-story wing, in each adopted edition.
             for (name, adoption) in [("step_7_16", ses_criteria::Adoption::Ibc2021), ("step_7_22", ses_criteria::Adoption::Ibc2024)] {
@@ -918,6 +926,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             out.push(Case::new("storage_floor_with_own_factors", to(storage)));
         }
         "building_criteria" => {
+            bailey(&mut out);
             // SDC D, light-frame wood with flexible diaphragms: footnote g.
             out.push(Case::new("sdc_d_wood_flexible", sdc_d()));
             let mut c: DesignCriteria = serde_json::from_value(sdc_d()).unwrap();

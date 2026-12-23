@@ -1,6 +1,6 @@
 {
   "method": "snow_criteria",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -168,7 +168,8 @@
         "Roofs are typed on this sheet or drawn in Drafting; a typed roof that follows a drawn part reads the numbers it leaves blank from the drawing.",
         "Drifts on lower roofs and at parapets, unbalanced snow on hip and gable roofs, and sliding snow onto lower roofs follow the building geometry. Adjacent separate structures, roof projections other than parapets, and intersecting roofs are not covered.",
         "Add a roof (or draw the building in Drafting) to get the sloped roof snow ps.",
-        "ASCE 7-22: no snow importance factor; ground snow is risk-targeted."
+        "ASCE 7-22: no snow importance factor; ground snow is risk-targeted.",
+        "ASCE 7-22: every snow load here is strength level. It enters strength combinations at 1.0S and allowable stress combinations at 0.7S."
       ],
       "flat_roof_psf": 0.0,
       "flat_roof_source": "ASCE 7-22 Eq. 7.3-1",
