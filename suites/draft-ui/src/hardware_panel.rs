@@ -3,12 +3,20 @@
 //! typed, and every product says what it holds here or why it does not fit.
 
 use dioxus::prelude::*;
+use ses_ports::NodeRef;
+use suite_draft::client;
+use suite_draft::dto::{UpliftDto, UpliftFromDto, WallCheckRequest, WallSheetDto};
+use ses_ui::{use_action, use_api, use_get};
+
 use ses_hardware::{Make, NOT_GIVEN, Offer, Site, Table, choices, offers, pounds};
 
 pub(crate) const HARDWARE_CSS: &str = r#"
 .hw-ask { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin: 4px 0; font-size: 12px; }
 .hw-ask > span { width: 62px; color: var(--muted, #5a6672); }
 .hw-ask .dw-chip { padding: 1px 7px; font-size: 11px; }
+.hw-from { border: 1px solid var(--line, #d9dde3); border-radius: 6px; padding: 6px 8px; margin: 6px 0; font-size: 12px; }
+.hw-part { border-top: 1px solid var(--line, #d9dde3); margin-top: 4px; padding-top: 4px; }
+.hw-sum { display: flex; justify-content: space-between; gap: 8px; }
 .hw-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
 .hw-table th { text-align: left; font-weight: 500; font-size: 11px; color: var(--muted, #5a6672); padding: 2px 4px; }
 .hw-table td { padding: 4px; border-top: 1px solid var(--line, #d9dde3); vertical-align: top; }
@@ -73,6 +81,8 @@ pub fn HardwarePicker(
     clear: Option<f64>,
     /// The end posts' depth measured in the model, inches.
     depth: Option<f64>,
+    /// What the shear wall checks ask, pounds; used while none is typed.
+    checked: Option<f64>,
     disabled: bool,
     on_set: EventHandler<(String, String)>,
 ) -> Element {
@@ -85,6 +95,8 @@ pub fn HardwarePicker(
     if let Some(d) = depth {
         site.depth = d;
     }
+    let typed = site.uplift.is_some();
+    site.uplift = site.uplift.or(checked);
     let now = ses_hardware::find(&value(table.param())).map(|p| p.model.clone());
     let uplift = Some(value("uplift")).filter(|t| t != NOT_GIVEN).unwrap_or_default();
     let mut asks: Vec<&'static str> = table.asks().to_vec();
@@ -94,7 +106,7 @@ pub fn HardwarePicker(
     rsx! {
         div { class: "hw-ask",
             span { title: "The tension to hold, allowable stress level (ASD)", "Uplift" }
-            ses_ui::EngineerInput { compact: true, live: false, placeholder: "lb, ASD", text: uplift,
+            ses_ui::EngineerInput { compact: true, live: false, placeholder: match checked { Some(c) => lb(c), None => "lb, ASD".into() }, text: uplift,
                 on_text: move |t: String| {
                     let t = t.trim().to_string();
                     if t.is_empty() {
@@ -108,6 +120,7 @@ pub fn HardwarePicker(
                     }
                 }
             }
+            if !typed && checked.is_some() { small { "from the shear wall check" } }
         }
         for name in asks {
             div { key: "{name}", class: "hw-ask",
@@ -166,6 +179,91 @@ pub fn HardwarePicker(
         }
         p { class: "dw3-note", "Allowable tension for wind or earthquake. From {table.source()}. Not checked by an engineer yet." }
         if table == Table::Holdown { p { class: "dw3-note", "The anchor bolt's grade and embedment are not sized here." } }
+    }
+}
+
+/// Where the uplift at a detail comes from: the wall's shear wall check and
+/// those of the walls above it, each opened, started or picked here.
+#[component]
+pub fn UpliftFrom(project: String, uplift: UpliftDto, on_changed: EventHandler<()>) -> Element {
+    let api = use_api();
+    let action = use_action();
+    let pid = project.clone();
+    let sheets = use_get::<Vec<WallSheetDto>>(move || client::wall_sheets(&pid));
+    let sheets = match &*sheets.read() {
+        Some(Ok(v)) => v.clone(),
+        _ => Vec::new(),
+    };
+    if uplift.from.is_empty() {
+        return rsx! {};
+    }
+    let set = {
+        let project = project.clone();
+        move |wall: String, body: WallCheckRequest| {
+            let Ok(pid) = project.parse::<NodeRef>() else { return };
+            let api = api.clone();
+            action.run(async move {
+                client::set_wall_check(&api, pid, &wall, &body).await?;
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
+    let several = uplift.from.len() > 1;
+    rsx! {
+        div { class: "hw-from",
+            div { class: "hw-sum",
+                span { if several { "Uplift, with the walls above" } else { "Uplift from the shear wall check" } }
+                strong { match uplift.checked_lb { Some(v) => lb(v), None => "not known yet".to_string() } }
+            }
+            if let Some(t) = uplift.typed_lb { p { class: "dw3-note", "{lb(t)} is typed below, and that is what is used. Clear it to use the checks." } }
+            for f in uplift.from.iter().cloned() {
+                Part { key: "{f.wall}", project: project.clone(), part: f, sheets: sheets.clone(), busy: action.busy(), on_set: { let set = set.clone(); move |(wall, body)| set(wall, body) } }
+            }
+            {action.error()}
+        }
+    }
+}
+
+fn sentence(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).chain(['.']).collect()).unwrap_or_default()
+}
+
+/// One wall's share of an uplift.
+#[component]
+fn Part(project: String, part: UpliftFromDto, sheets: Vec<WallSheetDto>, busy: bool, on_set: EventHandler<(String, WallCheckRequest)>) -> Element {
+    let wall = part.wall.clone();
+    let send = move |sheet: Option<NodeRef>, off: bool| on_set.call((wall.clone(), WallCheckRequest { sheet, off }));
+    let choices: Vec<ses_ui::Choice> = sheets
+        .iter()
+        .map(|s| ses_ui::Choice { id: s.id.to_string(), label: s.title.clone(), about: "Use this sheet for the wall".into(), group: "Shear wall sheets".into() })
+        .collect();
+    rsx! {
+        div { class: "hw-part",
+            div { class: "hw-sum",
+                span { "{part.name}" }
+                if let Some(v) = part.lb { span { "{lb(v)}" } }
+            }
+            for s in part.says.iter() { p { key: "{s}", class: if part.lb.is_none() { "lib-wrong" } else { "dw3-note" }, "{sentence(s)}" } }
+            if let Some(sheet) = part.sheet {
+                div { class: "hw-ask",
+                    button { class: "dw-chip", title: "Open the sheet {part.title}",
+                        onclick: move |_| { navigator().push(format!("/projects/{project}/engineering/runs/{sheet}")); }, "Open its check" }
+                    button { class: "dw-chip", disabled: busy, title: "This sheet does not check this wall. The sheet itself is kept.",
+                        onclick: { let send = send.clone(); move |_| send(Some(sheet), true) }, "Not this one" }
+                }
+            } else if !part.past {
+                div { class: "hw-ask",
+                    button { class: "dw-chip", disabled: busy, title: "A new sheet with this wall's length and height; type its loads there",
+                        onclick: { let send = send.clone(); move |_| send(None, false) }, "Start its check" }
+                    if !choices.is_empty() {
+                        ses_ui::EngineerInput { compact: true, choice: String::new(), placeholder: "or pick a sheet", choices,
+                            on_choice: { let send = send.clone(); move |id: String| if let Ok(s) = id.parse::<NodeRef>() { send(Some(s), false) } } }
+                    }
+                }
+            }
+        }
     }
 }
 

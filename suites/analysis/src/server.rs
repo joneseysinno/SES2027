@@ -8,6 +8,7 @@ mod seismic;
 mod service;
 mod site_data;
 mod systems;
+mod walls;
 
 pub use criteria::{CriteriaSource, converters, move_buildings};
 

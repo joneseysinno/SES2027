@@ -1318,3 +1318,120 @@ async fn a_workflow_reaches_from_approved_time_to_a_draft_invoice() {
     }
     panic!("no draft was prepared");
 }
+
+/// ADR 0143: a holdown's uplift is its wall's shear wall check's, with the
+/// walls stacked above; it is known only when every part is.
+#[tokio::test]
+async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let send = async |method: Method, path: String, body: Option<Value>| {
+        let (status, v) = call(&h, method, &path, Some(&token), body).await;
+        assert!(status.is_success(), "{path}: {status} {v}");
+        v
+    };
+    let client = send(Method::POST, "/api/project/clients".into(), Some(json!({ "name": "Homes", "code": "HM" }))).await;
+    let new = |code: &str| json!({ "code": code, "name": "House", "description": "", "client": client["id"] });
+    let project = send(Method::POST, "/api/project/projects".into(), Some(new("2027-101"))).await;
+    let other = send(Method::POST, "/api/project/projects".into(), Some(new("2027-102"))).await;
+    let base = format!("/api/draft/projects/{}/drawn", project["id"].as_str().unwrap());
+
+    // Two stories on a stem wall, strapped at each wall's foot.
+    let mut d = send(Method::GET, base.clone(), None).await;
+    for (name, el) in [("Base", -24.0), ("One", 0.0), ("Top", 109.125), ("Two", 121.71875)] {
+        d = send(Method::POST, format!("{base}/levels"), Some(json!({ "revision": d["revision"], "name": name, "elevation_in": el }))).await;
+    }
+    let line = json!([[0.0, 0.0], [144.0, 0.0]]);
+    let area = json!([[0.0, 0.0], [144.0, 0.0], [144.0, 96.0], [0.0, 96.0]]);
+    let mut walls = Vec::new();
+    for (proto, level, points) in [
+        ("footing/stem-8", "Base", &line),
+        ("wall/wood-2x6-16", "One", &line),
+        ("floor/wood-diaphragm", "Top", &area),
+        ("wall/wood-2x6-16", "Two", &line),
+    ] {
+        let on = d["levels"].as_array().unwrap().iter().find(|l| l["name"] == level).unwrap()["id"].clone();
+        let body = json!({ "revision": d["revision"], "proto": proto, "on": on, "outline": points == &area, "points": points });
+        d = send(Method::POST, format!("{base}/draw"), Some(body)).await;
+        if proto.starts_with("wall/") {
+            walls.push(d["things"].as_array().unwrap().iter().find(|t| t["on"] == on).unwrap()["id"].as_str().unwrap().to_string());
+        }
+    }
+    for detail in ["connection/wall-on-footing-straps", "connection/wall-on-floor-straps"] {
+        let fits = |j: &&Value| j["connected"].is_null() && j["details"].as_array().unwrap().iter().any(|o| o["proto"] == detail);
+        let j = d["junctions"].as_array().unwrap().iter().find(fits).unwrap().clone();
+        let body = json!({ "revision": d["revision"], "detail": detail, "a": j["a"], "a_port": j["a_port"], "b": j["b"], "b_port": j["b_port"] });
+        d = send(Method::POST, format!("{base}/connect"), Some(body)).await;
+    }
+    let at = |d: &Value, param: &str| d["hardware"].as_array().unwrap().iter().find(|h| h["param"] == param).unwrap().clone();
+    let near = |v: &Value, want: f64| assert!((v.as_f64().unwrap_or(f64::NAN) - want).abs() < 0.5, "{v} is not {want}");
+    let low = at(&d, "cast_strap");
+    assert!(low["uplift"]["checked_lb"].is_null());
+    assert_eq!(low["uplift"]["from"].as_array().unwrap().len(), 2, "{low}");
+
+    // A started sheet reads the wall's size and has no loads to go by.
+    d = send(Method::POST, format!("{base}/things/{}/wall-check", walls[0]), Some(json!({ "sheet": null }))).await;
+    let part = at(&d, "cast_strap")["uplift"]["from"][0].clone();
+    assert!(part["lb"].is_null() && part["says"][0].as_str().unwrap().contains("no wind or seismic load"), "{part}");
+    let load = async |sheet: &Value, wind: f64| {
+        let path = format!("/api/calc/nodes/{}", sheet.as_str().unwrap());
+        let mut c = send(Method::GET, path.clone(), None).await;
+        assert_eq!(c["input"]["length_ft"], 12.0);
+        near(&c["input"]["height_ft"], 9.09375);
+        c["input"]["wind_lb"] = json!(wind);
+        send(Method::PUT, format!("{path}?version={}", c["revision"]), Some(json!({ "title": c["title"], "input": c["input"] }))).await;
+    };
+    load(&part["sheet"], 5000.0).await;
+    // The wall above is still unknown, so the total is.
+    d = send(Method::GET, base.clone(), None).await;
+    let low = at(&d, "cast_strap");
+    near(&low["uplift"]["from"][0]["lb"], 0.6 * 5000.0 / 12.0 * 9.09375);
+    assert!(low["uplift"]["checked_lb"].is_null(), "{low}");
+
+    d = send(Method::POST, format!("{base}/things/{}/wall-check", walls[1]), Some(json!({ "sheet": null }))).await;
+    let upper = at(&d, "floor_strap")["uplift"]["from"][0]["sheet"].clone();
+    load(&upper, 2000.0).await;
+    d = send(Method::GET, base.clone(), None).await;
+    near(&at(&d, "floor_strap")["uplift"]["checked_lb"], 909.4);
+    // Both stories, and the upper one's shear over the depth of the floor.
+    let low = at(&d, "cast_strap");
+    near(&low["uplift"]["checked_lb"], 2273.4 + 909.4 + 100.0 * (121.71875 / 12.0 - 9.09375));
+    assert_eq!(low["wrong"], json!([]), "{low}");
+
+    // More than the strap holds is said.
+    load(&upper, 6000.0).await;
+    d = send(Method::GET, base.clone(), None).await;
+    assert!(at(&d, "cast_strap")["wrong"][0].as_str().unwrap().contains("is asked of it"));
+
+    // A typed number is the one used, and a low one is said.
+    let conn = at(&d, "cast_strap")["connection"].as_str().unwrap().to_string();
+    let set = json!({ "revision": d["revision"], "set": [["uplift", "3000 lb"]] });
+    d = send(Method::POST, format!("{base}/things/{conn}/values"), Some(set)).await;
+    let low = at(&d, "cast_strap");
+    assert_eq!((low["uplift"]["typed_lb"].as_f64(), low["wrong"].as_array().unwrap().len()), (Some(3000.0), 1), "{low}");
+    assert!(low["wrong"][0].as_str().unwrap().contains("is typed"), "{low}");
+
+    // The sheet is taken off the wall and given back; the sheet is kept.
+    let of_upper = |off: bool| Some(json!({ "sheet": upper, "off": off }));
+    let wall = format!("{base}/things/{}/wall-check", walls[1]);
+    d = send(Method::POST, wall.clone(), of_upper(true)).await;
+    assert!(at(&d, "floor_strap")["uplift"]["from"][0]["sheet"].is_null());
+    let sheets = send(Method::GET, format!("{base}/wall-sheets"), None).await;
+    let titles: std::collections::BTreeSet<_> = sheets.as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap()).collect();
+    assert_eq!(titles.len(), 2, "each sheet has a title of its own: {sheets}");
+    d = send(Method::POST, wall.clone(), of_upper(false)).await;
+    near(&at(&d, "floor_strap")["uplift"]["checked_lb"], 3.0 * 909.4);
+
+    // Not a sheet still on the example loads, nor another project's.
+    let runs = format!("/api/calc/projects/{}/nodes", other["id"].as_str().unwrap());
+    let theirs = send(Method::POST, runs, Some(json!({ "method": "wood_shearwall", "title": "W9" }))).await;
+    let (status, _) = call(&h, Method::POST, &wall, Some(&token), Some(json!({ "sheet": theirs["id"] }))).await;
+    assert!(status.is_client_error());
+    let runs = format!("/api/calc/projects/{}/nodes", project["id"].as_str().unwrap());
+    let blank = send(Method::POST, runs, Some(json!({ "method": "wood_shearwall", "title": "W3" }))).await;
+    send(Method::POST, wall.clone(), of_upper(true)).await;
+    d = send(Method::POST, wall, Some(json!({ "sheet": blank["id"] }))).await;
+    let part = at(&d, "floor_strap")["uplift"]["from"][0].clone();
+    assert!(part["lb"].is_null() && part["says"][0].as_str().unwrap().contains("example loads"), "{part}");
+}
