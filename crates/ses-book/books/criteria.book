@@ -236,7 +236,7 @@ cite asce-7-22 @ 7.6 | Unbalanced roof snow; the leeward surcharge uses the drif
 idea
   Wind across a ridge strips snow from the windward side and drops it on the leeward side. Code covers slopes from ½ on 12 to 7 on 12.
 derivation
-  Narrow roofs (eave to ridge 20 ft or less) are loaded with a uniform leeward load on the leeward side and nothing windward. Wider roofs get 0.3 ps windward, and ps plus a rectangular surcharge of hd γ / √S over 8 hd √S / 3 leeward, where hd is the drift height for the windward roof length.
+  Narrow roofs (eave to ridge 20 ft or less) framed with simply supported rafters from ridge to eave are loaded with a uniform load on the leeward side and nothing windward. Every other roof, wider ones and trusses of any width, gets 0.3 ps windward, and ps plus a rectangular surcharge of hd γ / √S over 8 hd √S / 3 leeward, where hd is the drift height for the windward roof length. A truss is not a ridge-to-eave span, so say on the roof what it is framed with. Until you do, a narrow roof shows both cases.
 why
   The 7-16 narrow-roof leeward load is Is pg; in 7-22 it is pg. The library formula carries the right one.
 limits
@@ -276,7 +276,7 @@ cite asce-7-16 @ 7.4.5 | Ice dams (7-16: warm roofs by R-value and ventilation).
 idea
   Snow sliding off a steep upper roof lands on the roof below. Meltwater refreezing at a cold eave forms an ice dam.
 derivation
-  The sliding load is 40% of the upper roof's flat roof snow pf (its own Ce and Ct) on its horizontal width W, spread over 15 ft of the lower roof (or its width, if less).
+  The sliding load is 40% of the upper roof's flat roof snow pf (its own Ce and Ct) on its horizontal width W, spread over 15 ft of the lower roof. A lower roof narrower than 15 ft keeps the same psf over its own width: the load is reduced in proportion, width / 15, and the rest falls past the edge. Sliding snow is added to ps, not to the drift.
 
   Ice dam: 2 pf on the eave overhang. ASCE 7-16 applies it to warm roofs that drain over the eave: unventilated with R under 30, ventilated with R under 20. ASCE 7-22 states the trigger by Ct: roofs with Ct under 1.1.
 why
