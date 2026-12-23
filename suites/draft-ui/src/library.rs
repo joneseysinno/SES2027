@@ -466,7 +466,7 @@ fn PulledDetail(detail: Detail, pulled: Drawing, disabled: bool, on_edit: EventH
     }
 }
 
-/// Details that join the faces of pulled pieces (ADR 0133).
+/// Details that join the faces of pulled pieces (ADR 0134).
 #[component]
 fn PulledDetails(pulled: Drawing, disabled: bool, on_edit: EventHandler<Edit>, on_focus: EventHandler<String>) -> Element {
     let mut fitted = pulled;

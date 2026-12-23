@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use ses_graph::GraphDb;
 use ses_ports::{
-    BillableTime, Draw, Graph, NodeRef, Op, Principal, Role, SesError, SuiteMeta, spaces,
+    BillableTime, Draw, Graph, NodeRef, Op, Principal, Role, SesError, SesResult, SuiteMeta, spaces,
 };
 
 use super::ProjectService;
@@ -863,7 +863,7 @@ fn a_timer_switches_pauses_and_saves_tagged_time() {
     assert!(first.timer.as_ref().unwrap().running);
     // A task with a timer on it cannot be deleted.
     assert!(matches!(
-        w.svc.delete_task(&boss, task.id),
+        remove_task(&w, &boss, task.id),
         Err(SesError::Conflict(_))
     ));
 
@@ -935,7 +935,7 @@ fn a_timer_switches_pauses_and_saves_tagged_time() {
     w.svc.discard_timer(&boss).unwrap();
     assert!(w.svc.my_timer(&boss).unwrap().is_none());
     // With the timer gone (and no time on it) the task can go.
-    w.svc.delete_task(&boss, task.id).unwrap();
+    remove_task(&w, &boss, task.id).unwrap();
 }
 
 #[test]
@@ -988,4 +988,13 @@ fn contact_saves_are_versioned_and_announced() {
     assert_eq!((after.version, after.info.city.as_str()), (3, "Ogden"));
     // The refused save committed nothing, so only the third save is heard.
     assert_eq!(heard_since(&after_first), vec![(crate::keys::contact(jim.id), 3)]);
+}
+
+/// Remove a task the way the planning suite does.
+fn remove_task(w: &World, p: &Principal, task: NodeRef) -> SesResult<()> {
+    use ses_ports::{ProjectWork, TaskChange};
+    let project = ProjectWork::task(&w.svc, task)?.project;
+    let done = w.svc.prepare(p, project, vec![TaskChange::Remove(task)])?;
+    w.graph.apply(done.ops)?;
+    Ok(())
 }

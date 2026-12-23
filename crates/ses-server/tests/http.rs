@@ -1257,3 +1257,64 @@ async fn people_hear_only_of_documents_they_may_open() {
     assert!(heard.contains(&contact), "an office contact is everyone's: {feed}");
     assert!(heard.iter().all(|k| !k.contains(&pid)), "nothing of a project Rae is not on: {feed}");
 }
+
+/// Time approved in the project suite proves a step, which finishes itself
+/// and has billing prepare a draft: three suites, none naming another.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_reaches_from_approved_time_to_a_draft_invoice() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let t = Some(token.as_str());
+
+    let (_, catalog) = call(&h, Method::GET, "/api/plan/catalog", t, None).await;
+    let signals: Vec<&str> = catalog["signals"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
+    assert_eq!(signals, [
+        "analysis.issued", "analysis.passes", "library.filed", "time.approved", "invoice.issued", "invoice.paid",
+    ]);
+
+    let (status, template) = call(&h, Method::POST, "/api/plan/templates", t, Some(json!({
+        "name": "Close out", "phases": [{ "key": "p", "name": "Close" }],
+        "tasks": [{
+            "key": "close", "name": "Close the job", "phase": "p", "department": "Office",
+            "rule": {
+                "done_when": [{ "signal": "time.approved" }],
+                "then": [{ "at": "proven", "ask": "plan.finish" }, { "at": "done", "ask": "invoice.draft" }]
+            }
+        }]
+    }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{template}");
+    let (_, client) = call(&h, Method::POST, "/api/project/clients", t, Some(json!({ "name": "Peak", "code": "PK" }))).await;
+    let (status, plan) = call(&h, Method::POST, "/api/plan/projects", t, Some(json!({
+        "project": { "code": "PK1", "name": "Beam", "client": client["id"] }, "template": template["id"]
+    }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{plan}");
+    let pid = plan["project"]["id"].as_str().unwrap().to_string();
+    assert_eq!(plan["tasks"][0]["flow"]["needs"][0]["says"], "no time recorded yet");
+    let (status, _) = call(&h, Method::PUT, &format!("/api/invoice/projects/{pid}/rate"), t, Some(json!({ "hourly_rate": "100.00" }))).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (_, entry) = call(&h, Method::POST, "/api/project/time", t, Some(json!({
+        "task": plan["tasks"][0]["id"], "date": "2026-01-05", "minutes": 60, "billable": true
+    }))).await;
+    let eid = entry["id"].as_str().unwrap();
+    call(&h, Method::POST, &format!("/api/project/time/{eid}/submit"), t, Some(json!({}))).await;
+    call(&h, Method::POST, &format!("/api/project/time/{eid}/approve"), t, Some(json!({}))).await;
+
+    for _ in 0..100 {
+        let (_, invoices) = call(&h, Method::GET, &format!("/api/invoice/invoices?project={pid}"), t, None).await;
+        if let Some(draft) = invoices.as_array().and_then(|a| a.first()) {
+            assert_eq!(draft["status"], "draft");
+            assert_eq!(draft["total"], "100.00");
+            // The answer is written on the card just after the draft is.
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let (_, plan) = call(&h, Method::GET, &format!("/api/plan/projects/{pid}"), t, None).await;
+            assert_eq!(plan["tasks"][0]["stage"], "done");
+            let log = plan["tasks"][0]["flow"]["log"].to_string();
+            assert!(log.contains("Draft invoice prepared") && !log.contains("100"), "{log}");
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("no draft was prepared");
+}

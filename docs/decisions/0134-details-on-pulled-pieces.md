@@ -1,4 +1,4 @@
-# 0133 Details that join pulled pieces
+# 0134 Details that join pulled pieces
 
 Status: Accepted 2026-12-23 (aj: "we can add a detail easily between the column end face to the beam bottom face to show how the beam and column are connected. the project could then easily add details to all the columns and beams with the same connection").
 

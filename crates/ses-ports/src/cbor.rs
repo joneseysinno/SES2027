@@ -4,8 +4,8 @@
 //! stored as numbered-field CBOR, not JSON. Field names are not written,
 //! so a value node is a few bytes instead of a JSON object, and renaming a
 //! Rust field never touches stored data. Numbers (`#[n(0)]`) are forever:
-//! add new fields with new numbers and `#[cbor(default)]`-style optional
-//! types, never reuse one.
+//! add new fields with new numbers, as an `Option` or a
+//! [`Later`], never reuse one.
 //!
 //! Every payload starts with [`MARK`], a byte JSON never starts with, then
 //! a codec version, so a reader can tell the two encodings apart while
@@ -14,7 +14,9 @@
 use crate::graph::{GraphError, GraphResult};
 
 pub mod keyed;
+pub mod later;
 pub use keyed::Keyed;
+pub use later::Later;
 
 /// First byte of every CBOR payload (JSON starts with `{`, `[`, `"`, a
 /// digit, `t`, `f` or `n`).

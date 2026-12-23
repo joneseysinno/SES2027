@@ -408,7 +408,7 @@ pub mod spaces {
     // Allocated.
     pub const AUDIT_RECORD: SpaceDecl = SpaceDecl::new(81, "audit_record");
 
-    // How two faces join, used wherever they meet (ADR 0133): a plate's
+    // How two faces join, used wherever they meet (ADR 0134): a plate's
     // and bolts' sizes. `draft.detail_of` (detail, drawing);
     // `draft.made_to` (piece, detail), and `draft.joins_face` (piece,
     // over), attr `face`: what a joint joins besides what it sits on.

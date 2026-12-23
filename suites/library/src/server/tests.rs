@@ -444,3 +444,19 @@ fn another_suite_keeps_a_file_through_the_port() {
     assert_eq!(list.files[0].tags, tags);
     assert_eq!(list.files[0].doc.filename, "plans.pdf");
 }
+
+#[test]
+fn a_workflow_can_wait_for_a_tagged_document() {
+    use ses_ports::SignalSource;
+    let w = world();
+    let p = person(&w, "Erin", &[Role::Engineer]);
+    let job = project(&w, &p, "J1");
+    let read = |tag: &str| w.library.read(job, "library.filed", tag).unwrap();
+    assert!(!read("soils report").met);
+    let f = upload(&w, &p, job, "geo.pdf", b"%PDF-geo", false, "", "Soils Report");
+    let s = read("soils report");
+    assert!(s.met && !read("truss").met);
+    assert_eq!((s.proof[0].node, s.says.as_str()), (f.filing, "1 filed"));
+    assert_eq!(w.library.title(f.filing).unwrap(), Some(f.doc.title));
+    assert!(w.library.read(job, "library.other", "").is_err());
+}

@@ -5,6 +5,7 @@ mod pdf;
 mod rates;
 mod routes;
 mod service;
+mod signals;
 mod store;
 mod legacy;
 

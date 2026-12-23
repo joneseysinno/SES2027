@@ -81,11 +81,16 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
     let mut add_phase = use_signal(|| None::<String>);
     let mut applying = use_signal(|| false);
     let mut phases_open = use_signal(|| false);
+    let mut leads_open = use_signal(|| false);
+    let mut updating = use_signal(|| None::<u32>);
 
     let manage = plan.access.manage;
     let work = plan.access.work;
     let (done, total) = plan.progress();
     let late = plan.tasks.iter().filter(|t| t.late).count();
+    let early = plan.tasks.iter().filter(|t| t.done_early().is_some()).count();
+    let lost: usize = plan.tasks.iter().map(|t| t.lost_links().count()).sum();
+    let changed = plan.tasks.iter().filter(|t| !t.flow.changed.is_empty()).count();
     let finish = plan.tasks.iter().filter_map(|t| t.due.clone()).max();
     let open_hours: u32 = plan
         .tasks
@@ -113,13 +118,14 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
     let picked = selected().and_then(|id| plan.task(id).cloned());
     let empty_plan = plan.tasks.is_empty() && plan.phases.is_empty();
     let pid = plan.project.id;
+    let revision = plan.revision;
 
     let reschedule = {
         let api = api.clone();
         move |date: String| {
             let api = api.clone();
             action.run(async move {
-                let p = client::reschedule(&api, pid, date).await?;
+                let p = client::reschedule(&api, pid, revision, date).await?;
                 on_plan.call(p);
                 Ok(())
             });
@@ -139,6 +145,7 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
                         name,
                         description: String::new(),
                         category,
+                        ..Default::default()
                     },
                 )
                 .await?;
@@ -164,6 +171,7 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
                     if manage {
                         Button { onclick: move |_| applying.toggle(), if empty_plan { "Use a template" } else { "Add a template" } }
                         Button { onclick: move |_| phases_open.toggle(), "Phases" }
+                        if !empty_plan { Button { onclick: move |_| leads_open.toggle(), "Leads" } }
                         InputButton { label: "Reschedule", confirm_label: "Move plan", input_type: "date",
                             placeholder: "New start".to_string(), busy: action.busy(), on_submit: reschedule }
                     }
@@ -175,6 +183,32 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
             },
             notices: rsx! {
                 {action.error()}
+                for r in plan.runs.iter().filter(|r| r.newer.is_some()) {
+                    {
+                        let run = r.run;
+                        let newer = r.newer.unwrap_or_default();
+                        rsx! {
+                            div { key: "{run}", class: "flow-notice",
+                                Banner { tone: if r.required { Tone::Warn } else { Tone::Info },
+                                    message: if r.required {
+                                        format!("The company asks jobs to move to the newest \"{}\" (version {newer}; this job is on {}).", r.name, r.version)
+                                    } else {
+                                        format!("\"{}\" has a newer version ({newer}; this job is on {}).", r.name, r.version)
+                                    } }
+                                if manage { Button { small: true, onclick: move |_| updating.set(Some(run)), "See what changes" } }
+                            }
+                        }
+                    }
+                }
+                if changed > 0 {
+                    Banner { tone: Tone::Warn, message: format!("{} finished on something that has changed since. Look for “changed since” on the board.", plural(changed, "step was", "steps were")) }
+                }
+                if early > 0 {
+                    Banner { tone: Tone::Warn, message: format!("{} marked done before the work it waits on. Look for “early” on the board.", plural(early, "task was", "tasks were")) }
+                }
+                if lost > 0 {
+                    Banner { tone: Tone::Warn, message: format!("{} deleted in another suite. Open the marked cards to see which.", plural(lost, "linked item was", "linked items were")) }
+                }
                 if late > 0 {
                     Banner { tone: Tone::Warn, message: format!("{} past due.", plural(late, "task is", "tasks are")) }
                 }
@@ -193,6 +227,12 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
             }
             if empty_plan && !manage {
                 Pod { EmptyState { message: "No plan yet. A project manager can lay one out from a template." } }
+            }
+            if let Some(run) = updating() {
+                crate::flow::RunUpdatePod { key: "{run}", plan: plan.clone(), run, action, on_plan, on_close: move |_| updating.set(None) }
+            }
+            if leads_open() {
+                crate::flow::LeadsPod { plan: plan.clone(), action, on_plan, on_close: move |_| leads_open.set(false) }
             }
             if phases_open() {
                 PhasesPod { plan: plan.clone(), action, on_plan, on_close: move |_| phases_open.set(false) }
@@ -229,6 +269,7 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
                         }
                     }
                 }
+                crate::flow::Offers { plan: plan.clone(), action, on_plan }
                 match view() {
                     View::Board => rsx! { Board { plan: plan.clone(), tasks: shown.clone(), selected: selected(), action, on_plan,
                         on_pick: move |id| selected.set(Some(id)),
@@ -348,13 +389,14 @@ fn Board(
         }
     };
     let phases_now = plan.phases.clone();
+    let revision = plan.revision;
     let save_phases = {
         let api = api.clone();
         move |list: Vec<Phase>, then_rename_new: bool| {
             let api = api.clone();
             let before: Vec<String> = phases_now.iter().map(|p| p.key.clone()).collect();
             action.run(async move {
-                let p = client::set_phases(&api, pid, list).await?;
+                let p = client::set_phases(&api, pid, revision, list).await?;
                 if then_rename_new
                     && let Some(fresh) = p.phases.iter().find(|ph| !before.contains(&ph.key))
                 {
@@ -492,7 +534,8 @@ fn Board(
             for (key, name) in cols.iter() {
                 {
                     let here: Vec<&PlanTaskDto> = tasks.iter().filter(|t| in_column(&plan, t, key)).collect();
-                    let finished = here.iter().filter(|t| t.done()).count();
+                    let needed = here.iter().filter(|t| t.flow.needed).count();
+                    let finished = here.iter().filter(|t| t.flow.needed && t.done()).count();
                     let logged: u32 = here.iter().map(|t| t.time.minutes).sum();
                     let dept = usual_department(&here);
                     let (k_menu, n_menu) = (key.clone(), name.clone());
@@ -528,7 +571,7 @@ fn Board(
                                 }
                                 span { class: "board-col-tools",
                                     if logged > 0 { span { class: "muted", title: "Time logged in this phase", "{hours_minutes(logged)}" } }
-                                    span { class: "muted", "{finished}/{here.len()}" }
+                                    span { class: "muted", "{finished}/{needed}" }
                                     if work {
                                         button { class: "tbtn plus", title: "Add a card to {name}",
                                             onclick: move |_| {
@@ -563,6 +606,7 @@ fn Board(
                                     let mut class = String::from("card");
                                     if t.done() { class.push_str(" done"); }
                                     if t.late { class.push_str(" late"); }
+                                    if !t.flow.needed || t.flow.retired { class.push_str(" aside"); }
                                     if selected == Some(id) { class.push_str(" picked"); }
                                     let mine = timer().on(id, None).is_some();
                                     if mine { class.push_str(" timing"); }
@@ -586,6 +630,18 @@ fn Board(
                                             div { class: "card-meta muted",
                                                 span { match t.assignee { Some(a) => person_name(&directory, &a), None => "Unassigned".into() } }
                                                 if let Some(d) = &t.due { span { class: if t.late { "late-text" } else { "" }, "due {short_date(d)}" } }
+                                            }
+                                            if !t.about.is_empty() {
+                                                div { class: "card-meta muted card-about", title: "What this task is about",
+                                                    for a in t.about.iter() {
+                                                        span { key: "{a.key}", class: if a.node.is_none() { "late-text" } else { "" },
+                                                            if a.node.is_none() { "✕ {a.name} (deleted)" } else { "↗ {a.name}" } }
+                                                    }
+                                                }
+                                            }
+                                            crate::flow::FlowFace { task: (*t).clone() }
+                                            if let Some(why) = t.done_early() {
+                                                div { class: "card-meta late-text", title: "{why}", "early: {why}" }
                                             }
                                             if !t.checklist.is_empty() || !t.waiting_on.is_empty() {
                                                 div { class: "card-meta muted",
@@ -942,11 +998,14 @@ fn PhasesPod(
     let initial = plan.phases.clone();
     let mut phases = use_signal(move || initial.clone());
     let pid = plan.project.id;
+    // The version these names were read at, not whatever the plan is at now.
+    let read_at = plan.revision;
+    let revision = use_signal(move || read_at);
     let save = move |_| {
         let api = api.clone();
         let list = phases();
         action.run(async move {
-            let p = client::set_phases(&api, pid, list).await?;
+            let p = client::set_phases(&api, pid, revision(), list).await?;
             on_plan.call(p);
             on_close.call(());
             Ok(())

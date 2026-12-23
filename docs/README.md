@@ -13,6 +13,7 @@ crates fit together. Then:
 | [architecture/graph.md](architecture/graph.md) | You add a node kind, an edge, or link one suite's data to another's. |
 | [architecture/files.md](architecture/files.md) | You store an outside document, tag it, or size an element from a manufacturer catalog. |
 | [architecture/storage.md](architecture/storage.md) | You touch `ses-graph`, or need to know how SES data sits in the infinite-db ledger. |
+| [architecture/workflows.md](architecture/workflows.md) | You work on plan templates and workflows, or want a workflow to wait for or ask your suite. |
 | [infinite-db/feedback.md](infinite-db/feedback.md) | SES works around infinite-db or its reader, or you bump either. What to change there, and why SES gains. |
 | [architecture/units.md](architecture/units.md) | You store, print, type or compare a length, or draw a grid. |
 | [architecture/drafting-window.md](architecture/drafting-window.md) | You work on the drafting window: camera, grid, picking, snapping, the WebGPU renderer and its wasm build. |

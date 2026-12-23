@@ -333,7 +333,7 @@ finds each covers (`scan::notes`).
 | Draw things from a prototype | `protos::draw` with `Gesture::Path` (one thing per run) or `Gesture::Outline` (a prism), on a face of a level (ADR 0084) |
 | A drawn model and its levels | `suite_draft::drawn` (`model`, `level` kinds; `/api/draft/projects/{id}/drawn/*` routes; members drawn in the scene) (ADR 0086) |
 | The library beside the 3D window: profiles, systems, details | `library.rs` (draft-ui), `ses_shapes::Section::series`, `Session::set_model` (ses-draw), `DraftService::model_drawing` (ADR 0130) |
-| Details that join pulled pieces, and the pictures of details | `ses_draw::detail`, `detail_art.rs` (draft-ui) (ADR 0133) |
+| Details that join pulled pieces, and the pictures of details | `ses_draw::detail`, `detail_art.rs` (draft-ui) (ADR 0134) |
 | Draw on a level in the 3D window | Model source + `DrawnPanel` (draft-ui); `Tool::Path` / `Tool::Outline`, `Controls::hook` (ses-view); `drawn::on_level` (ADR 0088) |
 | Find where drawn things meet and join them with a detail | `drawn::port_faces` / `touching`, `DraftService::junctions_of` / `connect`, `POST /drawn/connect`, Junctions in `DrawnPanel` (ADR 0089) |
 | Draw a detail's section at a junction | `drawn::section` (`Plane::across`, `slice`, `stand_on`, `svg`), `DraftService::section`, `GET /drawn/section` (ADR 0090) |

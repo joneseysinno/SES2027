@@ -1,5 +1,5 @@
 //! [`Detail`]: how two faces join, said once and used wherever they meet
-//! (ADR 0133).
+//! (ADR 0134).
 //!
 //! The first detail is a **cap plate**: it joins the end of a steel shape
 //! that stands to the bottom of an I-shape laid over it, with a plate and

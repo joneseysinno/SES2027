@@ -17,5 +17,5 @@ Context: walls and floors were drawn in one view with one set of tools, pulled p
 ## Not yet
 
 * A system drawn on a pulled piece is placed there but not tied to it.
-* Details join systems. Joining the faces of pulled pieces: ADR 0133.
+* Details join systems. Joining the faces of pulled pieces: ADR 0134.
 * A piece on the side of a wall is measured from the middle of that side at the wall's foot, so lengthening the wall one way moves it half as far.

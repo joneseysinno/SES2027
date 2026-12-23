@@ -4,7 +4,7 @@
 //! sits on is a relationship (`draft.on_face`), not a field, so the graph
 //! can answer "what sits on this column" and another suite can read the
 //! same pieces. A joint's other face and the detail it is made to are
-//! relationships too (ADR 0133). Nothing stores where a piece is in space. A save writes
+//! relationships too (ADR 0134). Nothing stores where a piece is in space. A save writes
 //! only the pieces that changed.
 
 use std::collections::{BTreeMap, BTreeSet};

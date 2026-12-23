@@ -6,7 +6,7 @@ use ses_ui::{
     use_get, use_principal,
 };
 use suite_plan::client;
-use suite_plan::dto::{TemplateBody, TemplateDto};
+use suite_plan::dto::{Owner, TemplateBody, TemplateDto};
 use suite_plan::schedule::template_span;
 
 use crate::widgets::{DeptPill, plural};
@@ -18,6 +18,7 @@ pub fn TemplatesPage() -> Element {
     let action = use_action();
     let nav = navigator();
     let mut archived = use_signal(|| false);
+    let mut importing = use_signal(|| false);
     let templates = use_get::<Vec<TemplateDto>>(move || client::templates(archived()));
 
     let new_blank = {
@@ -48,10 +49,12 @@ pub fn TemplatesPage() -> Element {
                     }
                     if me.can_create_projects() {
                         Button { busy: action.busy(), onclick: new_blank, "New blank template" }
+                        Button { onclick: move |_| importing.toggle(), "Bring in a file" }
                     }
                 }
             },
             notices: rsx! { {action.error()} },
+            if importing() { crate::workflow::ImportPod { action, on_done: move |_| reload(templates) } }
             {show(templates, |list| {
                 if list.is_empty() {
                     return rsx! { Pod { EmptyState { message: "No templates yet." } } };
@@ -83,10 +86,10 @@ fn TemplateCard(template: TemplateDto, on_change: EventHandler<()>) -> Element {
 
     let duplicate = {
         let api = api.clone();
-        move |_| {
+        move |owner: Owner| {
             let api = api.clone();
             action.run(async move {
-                let copy = client::duplicate_template(&api, id, None).await?;
+                let copy = client::duplicate_template(&api, id, None, owner).await?;
                 nav.push(format!("/planning/templates/{}", copy.id));
                 Ok(())
             });
@@ -110,6 +113,8 @@ fn TemplateCard(template: TemplateDto, on_change: EventHandler<()>) -> Element {
             div { class: "template-card-head",
                 h2 { "{t.body.name}" }
                 div { class: "chips",
+                    crate::workflow::OwnerBadge { owner: t.owner }
+                    if t.came_from.as_ref().is_some_and(|c| c.now > c.version) { Badge { text: "Original changed", tone: Tone::Info } }
                     if t.starter.is_some() { Badge { text: "Starter", tone: Tone::Info } }
                     if t.archived { Badge { text: "Archived", tone: Tone::Warn } }
                     if !t.body.category.is_empty() { Badge { text: t.body.category.clone() } }
@@ -145,7 +150,9 @@ fn TemplateCard(template: TemplateDto, on_change: EventHandler<()>) -> Element {
                     if t.can_edit { "Edit" } else { "View" }
                 }
                 if t.can_edit {
-                    Button { small: true, busy: action.busy(), onclick: duplicate, "Duplicate" }
+                    Button { small: true, busy: action.busy(), onclick: { let d = duplicate.clone(); move |_| d(Owner::Company) }, "Duplicate" }
+                    Button { small: true, busy: action.busy(),
+                        onclick: move |_| duplicate(Owner::Person(me.person)), "Copy for me" }
                     Button { small: true, busy: action.busy(), onclick: toggle_archive,
                         if t.archived { "Restore" } else { "Archive" }
                     }
