@@ -123,6 +123,8 @@ proto wall/wood-2x6-16
   role $sheathing plate/sheathing
   role $wall wall
     checked-by wood_shearwall
+    feed /length_ft size.x low
+    feed /height_ft size.z
   note Studs, plates and blocking: DF-L No. 2 or better unless noted.
   note Wall sheathing: 7/16" OSB, 8d common @ 6" o.c. at panel edges, 12" o.c. in the field.
 

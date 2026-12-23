@@ -17,7 +17,7 @@ Context: a detail named its holdown in free text (`HDU5-SDS2.5 with SSTB anchor`
 ## Not yet
 
 * **No engineer has checked the values against the printed pages.**
-* The uplift is typed. It should come from the shear wall's own check.
+* ~~The uplift is typed.~~ It comes from the shear wall checks (ADR 0143).
 * The anchor bolt's grade, embedment and the concrete around it are not checked, nor the end post itself, nor a strap's deflection. The bolt is drawn 8" into the concrete whatever it will need.
 * Both ends of a wall get the same product; openings in the wall and holdowns at them are not looked at.
 * The printed section (ADR 0090) does not show them yet.

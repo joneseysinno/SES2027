@@ -6304,6 +6304,7 @@ dependencies = [
  "ses-report",
  "ses-system",
  "ses-system-store",
+ "ses-wood",
  "tempfile",
  "tracing",
 ]
