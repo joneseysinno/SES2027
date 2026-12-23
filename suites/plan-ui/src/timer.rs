@@ -11,15 +11,16 @@ use std::time::Duration;
 
 use dioxus::prelude::*;
 use rust_decimal::Decimal;
+use ses_ports::auth::PayRate;
 use ses_ports::client::{ApiClient, ApiError};
 use ses_ports::fmt::{clock, local_date};
 use ses_ports::focus::{
-    BREAK_NUDGE_MS, LONGEST_PAID_BREAK_MS, MINUTE_MS, RateAsk, WorkFacts, suggest_block,
+    BREAK_NUDGE_MS, LONGEST_PAID_BREAK_MS, MINUTE_MS, WorkFacts, suggest_block,
 };
 use ses_ports::{
     EditTimer, NodeRef, StartTimer, StopTimer, TimerDto, TimerOutcome, WorkTag, line_amount, now_ms,
 };
-use ses_ui::{Button, EngineerInput, fmt_money, hours_minutes, parse_duration, use_api};
+use ses_ui::{Button, EngineerInput, fmt_money, hours_minutes, parse_duration, parse_money, use_api};
 use suite_plan::dto::MyWorkItem;
 use suite_plan::{client, next};
 
@@ -28,9 +29,8 @@ const TIMER: &str = "/api/project/timer";
 /// The invoice suite owns the list of types of work (names only).
 pub(crate) const RATE_CLASSES: &str = "/api/invoice/rate-classes";
 
-/// What hours of work are billed at. Refused to people who may not see
-/// rates, and then no amounts are shown.
-const RATES_FOR: &str = "/api/invoice/rates-for";
+/// What the caller is paid an hour. Theirs alone (ADR 0142).
+const PAY_RATE: &str = "/api/me/pay-rate";
 /// The person's own time, from the project suite.
 const MY_TIME: &str = "/api/project/time/mine";
 
@@ -321,12 +321,9 @@ fn break_line(t: &TimerDto, since: i64) -> String {
 /// A day's own time entry, as much of it as an amount needs.
 #[derive(serde::Deserialize, Clone, PartialEq)]
 struct Mine {
-    project: NodeRef,
     date: String,
     minutes: u32,
     billable: bool,
-    #[serde(flatten)]
-    tag: WorkTag,
 }
 
 /// The person's time saved today, reloaded when a timer saves some.
@@ -345,36 +342,63 @@ fn use_today() -> Resource<Vec<Mine>> {
     })
 }
 
-/// Hourly rates for everything today's time and the timer are on. None when
-/// the person may not see rates.
-fn use_rates(today: Resource<Vec<Mine>>) -> Resource<Option<Vec<(RateAsk, Option<Decimal>)>>> {
+/// The person's own pay rate: what it is, and a line to set or change it.
+/// Zero or an empty box takes it away.
+#[component]
+fn PayRateLine(mut pay: Signal<Option<Decimal>>, shown: bool) -> Element {
     let api = use_api();
-    let state = use_timer();
-    let asks = use_memo(move || {
-        let mut out: Vec<RateAsk> = today
-            .read()
-            .iter()
-            .flatten()
-            .map(|e| RateAsk { project: e.project, class: e.tag.rate_class.clone() })
-            .collect();
-        if let Some(t) = &state.read().timer {
-            out.push(RateAsk { project: t.project, class: t.tag.rate_class.clone() });
+    let mut open = use_signal(|| false);
+    let mut text = use_signal(String::new);
+    let mut busy = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let save = move |_| {
+        let typed = text.peek().trim().to_string();
+        let hourly = parse_money(&typed);
+        if hourly.is_none() && !typed.is_empty() {
+            error.set(Some("Enter an amount such as 85 or 85.50.".into()));
+            return;
         }
-        out.sort();
-        out.dedup();
-        out
-    });
-    use_resource(move || {
         let api = api.clone();
-        let asks = asks();
-        async move {
-            if asks.is_empty() {
-                return Some(Vec::new());
+        busy.set(true);
+        spawn(async move {
+            match api.put::<_, PayRate>(PAY_RATE, &PayRate { hourly }).await {
+                Ok(saved) => {
+                    pay.set(saved.hourly);
+                    error.set(None);
+                    open.set(false);
+                }
+                Err(e) => error.set(Some(e.to_string())),
             }
-            let got: Vec<Option<Decimal>> = api.post(RATES_FOR, &asks).await.ok()?;
-            Some(asks.into_iter().zip(got).collect())
+            busy.set(false);
+        });
+    };
+    let label = match pay() {
+        None => "Set my pay rate".to_string(),
+        Some(r) if shown => format!("At {} an hour", fmt_money(r)),
+        Some(_) => "Change my pay rate".to_string(),
+    };
+    rsx! {
+        button { class: "timer-len", title: "Your own pay rate. Other people's screens never show it.",
+            onclick: move |_| {
+                let v = *open.peek();
+                let current: Option<Decimal> = pay();
+                text.set(current.map(|r| r.to_string()).unwrap_or_default());
+                error.set(None);
+                open.set(!v);
+            },
+            "{label}" }
+        if open() {
+            div { class: "timer-sub", "What you are paid an hour. Only you see it." }
+            div { class: "timer-row",
+                EngineerInput { compact: true, placeholder: "e.g. 85", text: text(),
+                    on_text: move |t: String| text.set(t) }
+                Button { small: true, primary: true, busy: busy(), onclick: save, "Save" }
+            }
+            if let Some(e) = error() {
+                div { class: "timer-sub bad-text", "{e}" }
+            }
         }
-    })
+    }
 }
 
 /// The person's next card, when no timer is on. Looked up again now and then
@@ -409,7 +433,7 @@ fn use_next() -> Resource<Option<MyWorkItem>> {
 
 /// The timer in the sidebar, on every screen. With nothing running it offers
 /// the person's next step, one click to start. Running, it shows the clock,
-/// what it bills, and the time left in the stretch; when that is up it asks,
+/// what it earns them, and the time left in the stretch; when that is up it asks,
 /// and keeps counting until answered. On a break it says whether the break
 /// is still on the bill.
 #[component]
@@ -423,7 +447,16 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
     let mut rang = use_signal(|| None::<(NodeRef, usize, i64)>);
     let mut tick = use_signal(|| 0u64);
     let today = use_today();
-    let rates = use_rates(today);
+    let mut pay = use_signal(|| None::<Decimal>);
+    let api = use_api();
+    use_future(move || {
+        let api = api.clone();
+        async move {
+            if let Ok(p) = api.get::<PayRate>(PAY_RATE).await {
+                pay.set(p.hourly);
+            }
+        }
+    });
     let next = use_next();
     use_future(move || async move {
         loop {
@@ -442,45 +475,32 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
     let _ = tick();
     let s = state();
 
-    // Time and money today: what is saved, plus what is on the clock.
-    let rate_of = |project: NodeRef, class: &str| -> Option<Decimal> {
-        rates
-            .read()
-            .iter()
-            .flatten()
-            .flatten()
-            .find(|(a, _)| a.project == project && a.class == class)
-            .and_then(|(_, r)| *r)
-    };
+    // Time today: what is saved, plus what is on the clock. Money is the
+    // person's own rate on the billable part.
     let on_clock = (s.elapsed_now() / MINUTE_MS) as u32;
-    let mut day_minutes = 0;
-    let mut day_money = Decimal::ZERO;
+    let clock_pays = s.timer.as_ref().is_some_and(|t| t.billable);
+    let mut day_minutes = if s.timer.is_some() { on_clock } else { 0 };
+    let mut day_billable = if clock_pays { on_clock } else { 0 };
     for e in today.read().iter().flatten() {
         day_minutes += e.minutes;
-        if e.billable && let Some(r) = rate_of(e.project, &e.tag.rate_class) {
-            day_money += line_amount(e.minutes, r);
+        if e.billable {
+            day_billable += e.minutes;
         }
     }
-    let mut amount = None;
-    if let Some(t) = &s.timer {
-        day_minutes += on_clock;
-        if t.billable && let Some(r) = rate_of(t.project, &t.tag.rate_class) {
-            let a = line_amount(on_clock, r);
-            day_money += a;
-            amount = Some((a, r));
-        }
-    }
+    let day_money = pay().map(|r| line_amount(day_billable, r));
+    let amount = pay().filter(|_| clock_pays).map(|r| line_amount(on_clock, r));
     let day = rsx! {
-        if day_minutes > 0 {
+        if day_minutes > 0 || s.timer.is_some() {
             div { class: "timer-day",
                 span { "Today {hours_minutes(day_minutes)}" }
-                if !day_money.is_zero() {
-                    button { class: "timer-money", title: if money() { "Billed today, before approval. Click to hide amounts." } else { "Show amounts" },
+                if let Some(m) = day_money {
+                    button { class: "timer-money", title: if money() { "What today's billable time pays you, before approval. Click to hide amounts." } else { "Show amounts" },
                         onclick: move |_| { let v = *money.peek(); money.set(!v); },
-                        if money() { "{fmt_money(day_money)}" } else { "$ ···" }
+                        if money() { "{fmt_money(m)}" } else { "$ ···" }
                     }
                 }
             }
+            PayRateLine { pay, shown: money() }
         }
     };
 
@@ -553,10 +573,8 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
             }
             div { class: "timer-row",
                 TimerClock {}
-                if let Some((a, r)) = amount {
-                    if money() {
-                        span { class: "timer-amount", title: "Billed so far at {fmt_money(r)} an hour, before approval", "{fmt_money(a)}" }
-                    }
+                if let Some(a) = amount.filter(|_| money()) {
+                    span { class: "timer-amount", title: "What this pays you so far, before approval", "{fmt_money(a)}" }
                 }
             }
             if t.running {

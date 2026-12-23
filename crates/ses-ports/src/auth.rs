@@ -75,6 +75,16 @@ pub struct Prefs {
     pub version: u64,
 }
 
+/// What the caller is paid an hour (`GET/PUT /api/me/pay-rate`), so their
+/// timer can show what they are making. They set it themselves, and no route
+/// gives it to anyone else, administrators included.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PayRate {
+    /// None when they have not set one, or to stop showing an amount.
+    #[serde(default)]
+    pub hourly: Option<rust_decimal::Decimal>,
+}
+
 /// Change-feed key for one person's prefs.
 pub fn prefs_key(person: NodeRef) -> String {
     format!("me/prefs/{person}")
