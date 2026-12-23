@@ -51,10 +51,11 @@ fn step_name(task: &PlanTaskDto, e: &TaskTime) -> String {
 }
 
 fn how(e: &TaskTime) -> String {
-    match (e.source, e.changes) {
+    let how = match (e.source, e.changes) {
         (TimeSource::Corrected, n) if n > 1 => format!("corrected ×{n}"),
         (s, _) => s.label().to_string(),
-    }
+    };
+    if e.breaks > 0 { format!("{how}, {}m break", e.breaks) } else { how }
 }
 
 #[component]

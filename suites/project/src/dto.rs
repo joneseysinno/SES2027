@@ -248,6 +248,9 @@ pub struct TimeEntryDto {
     /// The step inside the task and the rate that bills it.
     #[serde(flatten, default)]
     pub tag: WorkTag,
+    /// Breaks counted in `minutes`.
+    #[serde(default)]
+    pub breaks: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

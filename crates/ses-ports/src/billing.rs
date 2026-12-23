@@ -1,3 +1,4 @@
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 
 use crate::error::SesResult;
@@ -20,6 +21,14 @@ pub struct BillableLine {
     /// The step inside the task, if the time was recorded against one.
     #[serde(default)]
     pub item_label: String,
+}
+
+/// Dollars for `minutes` of work at `rate` dollars an hour, rounded half up
+/// to the cent from exact minutes, never from rounded hours. Invoices and
+/// the amount beside a running timer both use it, so they agree.
+pub fn line_amount(minutes: u32, rate: Decimal) -> Decimal {
+    (Decimal::from(minutes) * rate / Decimal::from(60))
+        .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
 }
 
 /// Links a time entry to the invoice line that bills it.

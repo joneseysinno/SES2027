@@ -24,6 +24,7 @@
 //! the reference is set (creating a task links it to its project, approving
 //! time links the approver, and so on).
 
+use ses_ports::focus::FocusBlock;
 use ses_ports::{
     Graph, GraphExt, NodeRef, Op, Record, Segment, SesError, SesResult, SpaceDecl, Tag,
     TimeRevision, TimeSource, WorkTag, spaces,
@@ -96,6 +97,8 @@ pub(super) struct TimeRec {
     /// earlier figure is still in the graph's history of the entry's node.
     pub(super) source: TimeSource,
     pub(super) why: String,
+    /// Breaks counted in `minutes`.
+    pub(super) breaks: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -117,6 +120,9 @@ pub(super) struct TimerRec {
     pub(super) note: String,
     pub(super) segments: Vec<Segment>,
     pub(super) updated_at: i64,
+    pub(super) block: Option<FocusBlock>,
+    /// Where its person's days split, as they said when starting it.
+    pub(super) offset_minutes: i32,
 }
 
 // --- stored bodies ------------------------------------------------------------
@@ -222,6 +228,9 @@ pub(super) struct TimeBody {
     pub(super) source: Option<TimeSource>,
     #[n(9)]
     pub(super) why: Option<String>,
+    /// Absent when it holds no breaks.
+    #[n(10)]
+    pub(super) breaks: Option<u32>,
 }
 
 impl Record for TimeBody {
@@ -256,6 +265,10 @@ pub(super) struct TimerBody {
     pub(super) segments: Vec<Segment>,
     #[n(4)]
     pub(super) updated_at: i64,
+    #[n(5)]
+    pub(super) block: Option<FocusBlock>,
+    #[n(6)]
+    pub(super) offset_minutes: Option<i32>,
 }
 
 impl Record for TimerBody {}
@@ -401,6 +414,7 @@ impl Stored for TimeRec {
                 tag: self.tag.clone(),
                 source: Some(self.source),
                 why: (!self.why.is_empty()).then(|| self.why.clone()),
+                breaks: (self.breaks > 0).then_some(self.breaks),
             },
         )?)
     }
@@ -432,6 +446,7 @@ impl Stored for TimeRec {
             tag: b.tag,
             source: b.source.unwrap_or_default(),
             why: b.why.unwrap_or_default(),
+            breaks: b.breaks.unwrap_or_default(),
         })
     }
 }
@@ -483,6 +498,8 @@ impl Stored for TimerRec {
                 note: self.note.clone(),
                 segments: self.segments.clone(),
                 updated_at: self.updated_at,
+                block: self.block,
+                offset_minutes: Some(self.offset_minutes),
             },
         )?)
     }
@@ -508,6 +525,8 @@ impl Stored for TimerRec {
             note: b.note,
             segments: b.segments,
             updated_at: b.updated_at,
+            block: b.block,
+            offset_minutes: b.offset_minutes.unwrap_or_default(),
         })
     }
 }

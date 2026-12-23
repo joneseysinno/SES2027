@@ -1,7 +1,6 @@
 //! Money rules. Everything stored is whole cents; everything computed goes
 //! through `Decimal`, never a float.
 
-use rust_decimal::RoundingStrategy;
 use rust_decimal::prelude::*;
 use ses_ports::{SesError, SesResult};
 
@@ -32,9 +31,7 @@ pub fn from_cents(cents: i64) -> Decimal {
 /// Amount for `minutes` of work at `rate_cents` per hour, rounded half up to
 /// the cent. Computed from exact minutes, never from rounded hours.
 pub fn line_cents(minutes: u32, rate_cents: i64) -> i64 {
-    let amount = Decimal::from(minutes) * Decimal::new(rate_cents, 2) / Decimal::from(60);
-    (amount.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
-        * Decimal::ONE_HUNDRED)
+    (ses_ports::line_amount(minutes, from_cents(rate_cents)) * Decimal::ONE_HUNDRED)
         .to_i64()
         .unwrap_or(0)
 }

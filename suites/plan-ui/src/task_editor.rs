@@ -269,7 +269,7 @@ pub(crate) fn TaskEditor(
                                         span { class: if item.done { "muted struck" } else { "" }, "{item.text}" }
                                     }
                                     if can_work {
-                                        TimerButtons { task: id, tag, billable: task.billable, compact: true }
+                                        TimerButtons { task: id, tag, billable: task.billable, compact: true, facts: suite_plan::next::facts(&task, &item.key) }
                                     }
                                     span { class: "check-time muted", title: "Logged on this step", if spent > 0 { "{hours_minutes(spent)}" } }
                                     span { class: "check-lead" }
@@ -452,7 +452,7 @@ fn CardTimePanel(
             div { class: "card-time-head",
                 div { class: "card-time-clock",
                     if can_work {
-                        TimerButtons { task: id, tag: whole, billable: task.billable, any_step: true }
+                        TimerButtons { task: id, tag: whole, billable: task.billable, any_step: true, facts: suite_plan::next::facts(&task, "") }
                     }
                     if let Some(m) = &mine {
                         select { class: "rate-pick small", value: "{m.tag.item}", title: "Which step this time is for",

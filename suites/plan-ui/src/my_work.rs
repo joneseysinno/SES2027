@@ -9,6 +9,7 @@ use suite_plan::client;
 use suite_plan::dto::{EditPlanTask, MyWorkItem, Stage};
 use suite_plan::schedule::{add_workdays, fmt_date, parse_date};
 
+use crate::timer::TimerButtons;
 use crate::widgets::{DeptPill, short_date};
 
 #[component]
@@ -55,7 +56,7 @@ fn MyWork(items: Vec<MyWorkItem>, on_change: EventHandler<()>) -> Element {
                 if !list.is_empty() {
                     Pod { key: "{label}", title: label.to_string(),
                         table { class: "work-table",
-                            colgroup { col { style: "width: 90px" } col {} col { style: "width: 190px" } col { style: "width: 110px" } col { style: "width: 100px" } col { style: "width: 190px" } }
+                            colgroup { col { style: "width: 90px" } col {} col { style: "width: 190px" } col { style: "width: 110px" } col { style: "width: 100px" } col { style: "width: 250px" } }
                             tbody {
                             for m in list.iter() {
                                 WorkRow { key: "{m.task.id}", item: (*m).clone(), on_change }
@@ -118,6 +119,13 @@ fn WorkRow(item: MyWorkItem, on_change: EventHandler<()>) -> Element {
             td { class: "nowrap", if let Some(d) = &item.task.due { span { class: if item.task.late { "late-text" } else { "" }, "{short_date(d)}" } } }
             td { class: "right nowrap",
                 {action.error()}
+                if suite_plan::next::can_start(&item.task) {
+                    {
+                        let tag = suite_plan::next::tag(&item.task);
+                        let facts = suite_plan::next::facts(&item.task, &tag.item);
+                        rsx! { TimerButtons { task: id, tag, billable: item.task.billable, compact: true, any_step: true, facts } " " }
+                    }
+                }
                 if !item.task.waiting_on.is_empty() { span { class: "muted", title: "Waiting on unfinished tasks", "⏳ " } }
                 if let Some((stage, label)) = next {
                     Button { small: true, busy: action.busy(), onclick: move |_| advance(stage), "{label}" }

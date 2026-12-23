@@ -361,6 +361,7 @@ impl PlanService {
             let mut board =
                 self.board(project, node, &self.joined(&rec, &all), &mut Signals::default())?;
             let open = super::flow::open_steps(&board);
+            let time = self.work.time_on_tasks(project)?;
             let items: BTreeMap<NodeRef, &ItemRec> =
                 rec.items.iter().map(|i| (i.id(), i)).collect();
             for t in mine {
@@ -379,7 +380,11 @@ impl PlanService {
                     .find(|ph| ph.key == item.phase)
                     .map(|ph| ph.name.clone())
                     .unwrap_or_else(|| "Other".into());
-                let task = Self::task_dto(item, &t, &open, flow, &today, &[], &[], self.card_links(node, item)?);
+                let entries: Vec<&TaskTime> = time.iter().filter(|e| e.task == t.id).collect();
+                let mut task = Self::task_dto(item, &t, &open, flow, &today, &entries, &[], self.card_links(node, item)?);
+                // Totals say what is begun and what is left; each entry is
+                // the card's to show.
+                task.time.log.clear();
                 if task.done() {
                     continue;
                 }

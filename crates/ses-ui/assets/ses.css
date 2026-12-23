@@ -69,6 +69,9 @@ body {
 }
 .nav a:hover { background: var(--navy-2); color: #fff; }
 .nav a.active { background: var(--navy-2); color: #fff; border-left-color: var(--accent); }
+/* The menu scrolls by itself, so the timer and the name stay in view. */
+.sidebar > .nav { min-height: 0; overflow-y: auto; }
+.sidebar > .brand, .sidebar > .timer-bar, .sidebar > .userbox { flex: none; }
 .sidebar .spacer { flex: 1; }
 .sidebar.wide { width: 272px; }
 .sidebar-tree-wrap {
@@ -796,6 +799,17 @@ tr.phase-row td { font-weight: 700; font-size: 12px; text-transform: uppercase; 
 .timer-bar .timer-clock { color: #fff; font-size: 16px; flex: 1; }
 .timer-bar .timer-clock.running { color: #7ee2b0; }
 .timer-bar .inline-input { width: 110px; }
+.timer-bar.up { box-shadow: inset 3px 0 0 #7cc4ff; }
+.timer-amount { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 14px; }
+.timer-left { height: 4px; border-radius: 2px; background: var(--side-line); overflow: hidden; }
+.timer-left div { height: 100%; background: #7ee2b0; }
+.timer-len { border: none; background: none; padding: 0; color: var(--side-muted); font-size: 12px; text-align: left; cursor: pointer; }
+.timer-len:hover { color: #fff; text-decoration: underline; }
+.timer-ask { font-weight: 600; font-variant-numeric: tabular-nums; }
+.timer-day { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--side-line); padding-top: 6px; color: var(--side-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.timer-money { border: none; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.timer-money:hover { color: #fff; }
+.tbtn.on { border-color: var(--accent); font-weight: 700; }
 .timer-fix { border-top: 1px solid var(--side-line); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
 .bad-text { color: #ffb4a9; }
 .card-time { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 4px 0 12px; background: var(--info-tint); display: flex; flex-direction: column; gap: 8px; }

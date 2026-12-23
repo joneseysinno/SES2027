@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use rust_decimal::Decimal;
+use ses_ports::focus::RateAsk;
 use ses_ports::{NodeRef, Op, Principal, SesError, SesResult, current_work_name, now_ms, spaces};
 
 use super::money::{from_cents, to_cents};
@@ -328,6 +330,28 @@ impl InvoiceService {
         Self::require_view(p)?;
         self.projects.project_info(project)?;
         self.rates_of(project)
+    }
+
+    /// What an hour of each `(project, type of work)` is billed at, in the
+    /// order asked; empty where nobody set a rate. For the amount beside a
+    /// timer (ADR 0135). Rates are money, so this needs the same right as
+    /// reading any other rate.
+    pub fn rates_for(
+        &self,
+        p: &Principal,
+        asks: &[RateAsk],
+    ) -> SesResult<Vec<Option<Decimal>>> {
+        Self::require_view(p)?;
+        let mut known: HashMap<NodeRef, ProjectRates> = HashMap::new();
+        asks.iter()
+            .take(200)
+            .map(|a| {
+                if !known.contains_key(&a.project) {
+                    known.insert(a.project, self.rates_of(a.project)?);
+                }
+                Ok(resolve_rate(&known[&a.project], &a.class))
+            })
+            .collect()
     }
 
     /// Stop overriding the office rate for one type of work on a project.

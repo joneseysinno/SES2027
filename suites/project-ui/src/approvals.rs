@@ -49,7 +49,9 @@ pub fn ApprovalsPage() -> Element {
                                                         }
                                                     }
                                                 }
-                                            td { class: "num", "{hours_minutes(e.minutes)}" }
+                                            td { class: "num", "{hours_minutes(e.minutes)}"
+                                                if e.breaks > 0 { div { class: "muted small", "{e.breaks}m of it breaks" } }
+                                            }
                                             td { "{e.note}" }
                                             td { class: "right",
                                                 Commands {
