@@ -17,36 +17,68 @@ pub const NDS: &str = "NDS 2024";
 pub(crate) const NDS_KEY: &str = "nds-2024";
 
 /// A prefabricated wood I-joist and the maker's allowable values (100%
-/// load duration, dry service).
+/// load duration, dry service, no web stiffeners), one ply.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct IJoist {
     pub key: &'static str,
     pub label: &'static str,
     pub depth_in: f64,
+    pub flange_in: f64,
     /// Bending stiffness EI, lb·in².
     pub ei: f64,
     /// Allowable moment, ft·lb.
     pub moment_ft_lb: f64,
     /// Allowable shear, lb.
     pub shear_lb: f64,
+    /// Allowable end reaction at 1 3/4 in and at 3 1/2 in of bearing, lb.
+    pub r175_lb: f64,
+    pub r350_lb: f64,
+    /// The maker's shear deflection coefficient: Δv = 12 w L² / (K d 10⁵).
+    pub k: f64,
     pub weight_plf: f64,
-    /// Values typed from maker literature that an engineer has not yet
-    /// checked against the current evaluation report.
+    /// Some value is still marked `?` in the code library.
     pub verify: bool,
 }
 
-/// I-joists the office uses. Values are the maker's published allowables
-/// for 11 7/8 in depths; each is marked `verify` until an engineer checks
-/// it against the current report (ESR-1153 for TJI).
-pub const IJOISTS: &[IJoist] = &[
-    IJoist { key: "tji110-1178", label: "11 7/8\" TJI 110", depth_in: 11.875, ei: 280e6, moment_ft_lb: 3160.0, shear_lb: 1560.0, weight_plf: 2.5, verify: true },
-    IJoist { key: "tji210-1178", label: "11 7/8\" TJI 210", depth_in: 11.875, ei: 330e6, moment_ft_lb: 3795.0, shear_lb: 1655.0, weight_plf: 2.6, verify: true },
-    IJoist { key: "tji230-1178", label: "11 7/8\" TJI 230", depth_in: 11.875, ei: 395e6, moment_ft_lb: 4215.0, shear_lb: 1655.0, weight_plf: 2.7, verify: true },
-    IJoist { key: "tji360-1178", label: "11 7/8\" TJI 360", depth_in: 11.875, ei: 501e6, moment_ft_lb: 6180.0, shear_lb: 1705.0, weight_plf: 3.0, verify: true },
-];
+/// The code library edition the I-joists are read from.
+pub const IJOIST_KEY: &str = "wy-esr-1153-2025";
+
+/// Every I-joist in the code library (TJI, ESR-1153), lightest series
+/// first. Before 2026-12-23 these were typed here, with EI 5 to 20% over
+/// the report's.
+pub fn ijoists() -> &'static [IJoist] {
+    static J: std::sync::OnceLock<Vec<IJoist>> = std::sync::OnceLock::new();
+    J.get_or_init(|| {
+        let Some(l) = ses_codes::catalog().edition_by_key(IJOIST_KEY).and_then(|e| e.provision("Table IJoist")).and_then(|p| p.lookups.first()) else { return Vec::new() };
+        l.rows
+            .iter()
+            .filter_map(|r| {
+                let get = |name: &str| l.outputs.iter().position(|o| o == name).and_then(|k| r.values.get(k).copied().flatten());
+                let key: &'static str = r.keys.first()?;
+                let series = key.strip_prefix("tji")?.split('-').next()?;
+                let depth_in = get("d")?;
+                let label = format!("{}\" TJI {series}", if depth_in == 9.5 { "9 1/2".into() } else if depth_in == 11.875 { "11 7/8".into() } else { format!("{depth_in}") });
+                Some(IJoist {
+                    key,
+                    label: Box::leak(label.into_boxed_str()),
+                    depth_in,
+                    flange_in: get("bf")?,
+                    ei: get("EI")?,
+                    moment_ft_lb: get("M")?,
+                    shear_lb: get("V")?,
+                    r175_lb: get("R175")?,
+                    r350_lb: get("R350")?,
+                    k: get("K")?,
+                    weight_plf: get("wt")?,
+                    verify: r.verify,
+                })
+            })
+            .collect()
+    })
+}
 
 pub fn ijoist(key: &str) -> Option<&'static IJoist> {
-    IJOISTS.iter().find(|j| j.key == key)
+    ijoists().iter().find(|j| j.key == key)
 }
 
 /// What a joist is made of. Lumber is nominal (2x10); actual sizes come

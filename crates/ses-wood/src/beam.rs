@@ -312,6 +312,11 @@ pub struct WoodBeamInput {
     /// Three or more plies in contact, nailed, sharing the load (4.3.9).
     #[serde(default)]
     pub repetitive: bool,
+    /// Set when the member is one of a row, in on center (a floor joist).
+    /// Three or more at 24 in or less, joined by sheathing, share load and
+    /// take Cr (4.3.9) whatever the plies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing_in: Option<f64>,
     /// Unbraced length of the compression edge, ft. Zero: braced along
     /// its length (joists or sheathing on top).
     #[serde(default)]
@@ -409,6 +414,7 @@ impl Default for WoodBeamInput {
             wet: false,
             incised: false,
             repetitive: false,
+            spacing_in: None,
             unbraced_ft: 0.0,
             bottom_unbraced_ft: None,
             loads: Vec::new(),
@@ -467,6 +473,12 @@ impl WoodBeamInput {
 
     fn plies_n(&self) -> f64 {
         self.plies.round().max(1.0)
+    }
+
+    /// Cr applies: three plies that share the load, or one of a row of
+    /// members 24 in or less apart.
+    pub fn shares_load(&self) -> bool {
+        (self.repetitive && self.plies_n() >= 3.0) || self.spacing_in.is_some_and(|s| s <= 24.0)
     }
 
     /// The lumber the plies are cut from.
@@ -1084,7 +1096,7 @@ pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span
             } else {
                 (1.0, 1.0)
             };
-            let cr = look("4.3.9", &[if i.repetitive && i.plies_n() >= 3.0 { "repetitive" } else { "other" }], "Cr")?;
+            let cr = look("4.3.9", &[if i.shares_load() { "repetitive" } else { "other" }], "Cr")?;
             cites.push(nds("4.3.9", "Repetitive member factor"));
             Factors {
                 fb: v.fb, fv: v.fv, fc_perp: v.fc_perp, e: v.e, e_min: v.e_min,
@@ -1144,7 +1156,7 @@ pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span
                 return Err("SCL makers publish no wet service values. Use treated sawn lumber or glulam, keep the member dry, or enter all four CM factors yourself.".into());
             }
             let cv = (12.0 / sec.d).powf(p.depth_exp);
-            let cr = if i.repetitive && i.plies_n() >= 3.0 { look("8.3.7", &["repetitive"], "Cr")? } else { 1.0 };
+            let cr = if i.shares_load() { look("8.3.7", &["repetitive"], "Cr")? } else { 1.0 };
             cites.push(nds("8.3.6", "Volume factor (maker's depth factor)"));
             if !p.legacy {
                 cites.push(Cite { code: p.key.split('/').next().unwrap_or("").into(), loc: format!("Table {}", p.family), title: format!("{} design stresses", p.family) });
@@ -2036,6 +2048,11 @@ fn combos_of(i: &WoodBeamInput, sec: &Section, f: &Factors, b: &Blocks) -> Resul
         return Err("no load combination to check".into());
     }
     Ok((combos, gov))
+}
+
+/// Unfactored reactions by case at each support, for a beam laid out as `g`.
+pub fn service_reactions(i: &WoodBeamInput, sec: &Section, g: &Geometry) -> Result<Vec<CaseReaction>, String> {
+    Ok(case_reactions(&Blocks::of(i, sec, g)?))
 }
 
 /// Each case's reactions: on the whole beam, and placed for each support.

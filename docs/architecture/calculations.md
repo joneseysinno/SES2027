@@ -219,6 +219,14 @@ beam and on the studs below, and live and total deflection are checked.
 sizing table. Wood headers, ridges and beams in the building types point at
 it ([ADR 0044](../decisions/0044-wood-beam-and-header.md)).
 
+`floor_joist` (`calc_members::FloorJoistCalc`, engineering in
+`ses_wood::floor_joist`) is one of a row of joists. Lumber, LVL and LSL run
+on `wood.beam`'s engine, page and pictures with the floor load over one
+spacing as the first load; a TJI I-joist is checked against its maker's
+values from the code library. It adds least bearing, the line load on each
+support by case, the longest span at each spacing and the natural frequency
+([ADR 0148](../decisions/0148-the-joist-sheet-runs-on-the-beam-engine.md)).
+
 A method whose result names a member choice declares
 `Method::choice_fields` (the inputs that together are the choice: for
 `wood.beam` the member kind, size, product and stock) and

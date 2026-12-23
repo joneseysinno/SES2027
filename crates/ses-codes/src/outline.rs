@@ -253,6 +253,10 @@ pub const SOURCES: &[(&str, &str)] = &[
         "weyerhaeuser-tj-9020.code",
         include_str!("../codes/weyerhaeuser-tj-9020.code"),
     ),
+    (
+        "weyerhaeuser-esr-1153.code",
+        include_str!("../codes/weyerhaeuser-esr-1153.code"),
+    ),
     ("boise-esr-1040.code", include_str!("../codes/boise-esr-1040.code")),
     ("adoptions.code", include_str!("../codes/adoptions.code")),
 ];

@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1219 provisions, 266 equations (each with golden cases), 1433 table rows.
+Library: 16 editions, 1225 provisions, 266 equations (each with golden cases), 1453 table rows.
 
 ## ASCE 7-16
 
@@ -308,6 +308,7 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 - **Table 601** Fire-resistance rating requirements for building elements (hours): number or title; row `I-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 3, 3, 3, 0, 2, 1.5; row `I-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `II-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 1, 1, 0, 1, 1; row `II-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 0, 0, 0, 0, 0; row `III-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 2, 1, 0, 1, 1; row `III-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 2, 0, 0, 0, 0; row `IV-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 3, 3, 3, 0, 2, 1.5; row `IV-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `IV-C` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `IV-HT` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = -, 2, 1, -, -, -; row `V-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 1, 1, 0, 1, 1; row `V-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 0, 0, 0, 0, 0; note: footnotes (paraphrase, verify): a frame and bearing walls may drop 1 h where they carry a roof only; b roof framing in most groups (not F-1, H, M, S-1) need not be protected where every part is 20 ft or more above the floor below; c heavy timber may be used where 1 h or less is required; d interior nonbearing walls per 703 and the separation provisions of ch. 7; e and f exterior bearing walls also at least the rating from Table 602 for fire separation distance; g IV-HT interior bearing walls 1 h, or heavy timber per 2304.11
 - **Table 602** Fire-resistance rating requirements for exterior walls based on fire separation distance (hours): number or title; row `X_lt_5 all` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 I-A` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 others` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 I-A_I-B` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 II-B_V-B` → rH, rFMS, rOther = 1, 0, 0; row `10_le_X_lt_30 others` → rH, rFMS, rOther = 1, 1, 1; row `X_ge_30 all` → rH, rFMS, rOther = 0, 0, 0; note: load-bearing exterior walls also meet Table 601; group R-3 and U under 10 ft to 30 ft and some group B and R rows have footnote reductions; open-parking and fire-wall cases excluded
 - **Table 1806.2** Presumptive load-bearing values: note: clay and silt sliding uses cohesion 130 psf instead of a friction coefficient
+- **2308.8.1** Floor joists: bearing: number or title; note: ends of joists bear at least 1 1/2 in. on wood or metal, 3 in. on masonry
 
 ## IBC 2024
 
@@ -319,6 +320,7 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 - **1605** Load combinations: change: refers to ASCE 7 combinations; IBC alternative allowable stress combinations dropped
 - **Table 1806.2** Presumptive load-bearing values: note: clay and silt sliding uses cohesion 130 psf instead of a friction coefficient
 - **2304.10** Connectors and fasteners: number or title
+- **2308.8.1** Floor joists: bearing: number or title; note: ends of joists bear at least 1 1/2 in. on wood or metal, 3 in. on masonry
 
 Computed differences from IBC 2021:
 
@@ -358,6 +360,12 @@ Scope: design stresses of Microllam LVL, Parallam PSL and TimberStrand LSL; make
 - **Table LVL** Microllam LVL design stresses, 100% load duration, dry service: row `Microllam-2.0E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 2600, 1895, 2510, 750, 285, 2000000, 1016535, 125000, 0.5, 0.136, 42, 1, 1
 - **Table PSL** Parallam PSL design stresses, 100% load duration, dry service: row `Parallam-2.2E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 2900, 2300, 2900, 625, 290, 2200000, 1118190, 137500, 0.5, 0.111, 45, 1, 1; row `Parallam-1.8E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 2400, 1995, 2500, 545, 190, 1800000, 914880, 112500, 0.5, 0.111, 45, 0, 1
 - **Table LSL** TimberStrand LSL design stresses, 100% load duration, dry service: row `TimberStrand-1.3E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 1700, 1300, 1835, 710, 425, 1300000, 660750, 81250, 0.5, 0.092, 42, 1, 1; row `TimberStrand-1.55E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 2325, 1290, 2170, 900, 310, 1550000, 787815, 96875, 0.5, 0.092, 42, 1, 0
+
+## Weyerhaeuser ESR-1153 2025
+
+Scope: reference design values of TJI 110, 210, 230, 360 and 560 joists, 9 1/2 to 16 in. deep; maker values, not a code.
+
+- **Table IJoist** TJI joist reference design values, normal load duration, dry service, no web stiffeners: row `tji110-0950` → d, bf, wt, M, EI, V, R175, R350, K = 9.5, 1.75, 2.3, 2500, 157000000, 1220, 910, 1220, 4.5; row `tji110-1178` → d, bf, wt, M, EI, V, R175, R350, K = 11.875, 1.75, 2.5, 3160, 267000000, 1560, 910, 1375, 4.5; row `tji110-1400` → d, bf, wt, M, EI, V, R175, R350, K = 14, 1.75, 2.8, 3740, 392000000, 1860, 910, 1375, 4.5; row `tji110-1600` → d, bf, wt, M, EI, V, R175, R350, K = 16, 1.75, 3, 4280, 535000000, 2145, 910, 1375, 4.5; row `tji210-0950` → d, bf, wt, M, EI, V, R175, R350, K = 9.5, 2.08, 2.6, 3000, 186000000, 1330, 1005, 1330, 4.5; row `tji210-1178` → d, bf, wt, M, EI, V, R175, R350, K = 11.875, 2.08, 2.8, 3795, 315000000, 1655, 1005, 1460, 4.5; row `tji210-1400` → d, bf, wt, M, EI, V, R175, R350, K = 14, 2.08, 3.1, 4490, 462000000, 1945, 1005, 1460, 4.5; row `tji210-1600` → d, bf, wt, M, EI, V, R175, R350, K = 16, 2.08, 3.3, 5140, 629000000, 2190, 1005, 1460, 4.5; row `tji230-0950` → d, bf, wt, M, EI, V, R175, R350, K = 9.5, 2.3, 2.7, 3330, 206000000, 1330, 1060, 1330, 4.5; row `tji230-1178` → d, bf, wt, M, EI, V, R175, R350, K = 11.875, 2.3, 3, 4215, 347000000, 1655, 1060, 1485, 4.5; row `tji230-1400` → d, bf, wt, M, EI, V, R175, R350, K = 14, 2.3, 3.3, 4990, 509000000, 1945, 1060, 1485, 4.5; row `tji230-1600` → d, bf, wt, M, EI, V, R175, R350, K = 16, 2.3, 3.5, 5710, 691000000, 2190, 1060, 1485, 4.5; row `tji360-0950` → d, bf, wt, M, EI, V, R175, R350, K = 9.5, 2.3, 2.7, 4790, 249000000, 1425, 1080, 1425, 4.5; row `tji360-1178` → d, bf, wt, M, EI, V, R175, R350, K = 11.875, 2.3, 3, 6180, 419000000, 1705, 1080, 1505, 4.5; row `tji360-1400` → d, bf, wt, M, EI, V, R175, R350, K = 14, 2.3, 3.3, 7335, 612000000, 1955, 1080, 1505, 4.5; row `tji360-1600` → d, bf, wt, M, EI, V, R175, R350, K = 16, 2.3, 3.5, 8405, 830000000, 2190, 1080, 1505, 4.5; row `tji560-0950` → d, bf, wt, M, EI, V, R175, R350, K = 9.5, 3.5, 3.6, 7355, 378000000, 1670, 1265, 1670, 5.3; row `tji560-1178` → d, bf, wt, M, EI, V, R175, R350, K = 11.875, 3.5, 4, 9500, 636000000, 2050, 1265, 1725, 5.3; row `tji560-1400` → d, bf, wt, M, EI, V, R175, R350, K = 14, 3.5, 4.2, 11275, 926000000, 2390, 1265, 1725, 5.3; row `tji560-1600` → d, bf, wt, M, EI, V, R175, R350, K = 16, 3.5, 4.5, 12925, 1252000000, 2710, 1265, 1725, 5.3
 
 ## Boise ESR-1040 2023
 

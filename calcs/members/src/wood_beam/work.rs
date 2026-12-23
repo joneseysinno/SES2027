@@ -83,7 +83,12 @@ fn inside_of(node: &str) -> &'static [&'static str] {
 /// sealed node's step is followed by the method's own steps that show its
 /// inside.
 pub fn page_steps(i: &WoodBeamInput, r: &WoodBeamResult) -> Vec<WorkStep> {
-    let page = super::page::page_of(i, r);
+    steps_from(&super::page::page_of(i, r), r)
+}
+
+/// The steps of a page made from this check: the beam's own, or one a sheet
+/// that runs on the beam's engine (the floor joist) adds its nodes to.
+pub fn steps_from(page: &ses_calc::page::Page, r: &WoodBeamResult) -> Vec<WorkStep> {
     let rust = work_steps(r);
     let mut out = Vec::new();
     let ids: Vec<(String, bool)> = {
@@ -115,7 +120,11 @@ pub fn page_steps(i: &WoodBeamInput, r: &WoodBeamResult) -> Vec<WorkStep> {
 }
 
 pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
-    let steps = page_steps(i, r);
+    work_with(i, r, page_steps(i, r))
+}
+
+/// `steps` with the picture each works from, and the beam's key results.
+pub fn work_with(i: &WoodBeamInput, r: &WoodBeamResult, steps: Vec<WorkStep>) -> Work {
     let inputs = describe::views(i);
     let find = |id: &str| inputs.iter().find(|v| v.id == id).cloned();
     let combo = |name: &str| r.combos.iter().find(|c| c.name == name);
