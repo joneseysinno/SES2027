@@ -151,6 +151,11 @@ pub mod kinds {
     pub const MADE_TO: &str = "draft.made_to";
     /// A detail (tail, role `detail`) - its drawing (ADR 0134).
     pub const DETAIL_OF: &str = "draft.detail_of";
+    /// A kept view (tail, role `view`) - its drawing (ADR 0145).
+    pub const VIEW_OF: &str = "draft.view_of";
+    /// A kept view (tail, role `view`) - what it is held to (role `at`): a
+    /// piece, with attr `face`, or a detail, for every place it is used.
+    pub const LOOKS_AT: &str = "draft.looks_at";
     /// A drawing's piece that is a thing of the project's model (a wall
     /// something was drawn on): `piece` stands for `thing`.
     pub const STANDS_FOR: &str = "draft.stands_for";

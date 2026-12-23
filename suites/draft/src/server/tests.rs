@@ -3299,7 +3299,7 @@ fn time_drafting() {
 
 mod pulled {
     use super::*;
-    use ses_draw::{Drawing, FaceId, On, Piece, Shape};
+    use ses_draw::{Holds, Lens, View, Drawing, FaceId, On, Piece, Shape};
     use ses_units::Length;
 
     fn piece(shape: &str, pull_ft: i64, on: Option<On>) -> Piece {
@@ -3618,6 +3618,57 @@ mod pulled {
         let v = serde_json::to_value(&body).unwrap();
         assert!(v["drawing"]["d1"].is_object() && v["drawing"]["3"].is_object());
         assert_eq!(serde_json::from_value::<SaveDrawing>(v).unwrap(), body);
+        // Rows and kept views go along, each under its own name.
+        for x in [20, 23, 26] {
+            d.add(Piece { at: [Length::feet(x), Length::ZERO], ..piece("W10x22", 9, None) });
+        }
+        assert!(d.space_evenly(vec![4, 5, 6]) && d.same_length(5, 4));
+        d.add_view(view(Holds::Detail(1)));
+        let body = SaveDrawing { revision: 1, name: "a".into(), drawing: d.tidy() };
+        let v = serde_json::to_value(&body).unwrap();
+        assert!(v["drawing"]["even4"].is_object() && v["drawing"]["same4"].is_object() && v["drawing"]["v1"].is_object());
+        assert_eq!(serde_json::from_value::<SaveDrawing>(v).unwrap(), body);
+    }
+
+    fn view(to: Holds) -> View {
+        let ft = |x: [i64; 3]| x.map(Length::feet);
+        View { id: 0, name: "Joint".into(), to, eye: ft([3, -5, -1]), aim: ft([0, 0, 0]), head: ft([3, -5, 5]), lens: Lens::Angle(30_000_000) }
+    }
+
+    /// ADR 0145: a camera is a node, and an edge says what it is held to.
+    #[test]
+    fn a_kept_view_is_a_node_held_by_an_edge() {
+        let w = world();
+        let (_, dft, project) = job(&w);
+        let d = w.draft.create_drawing(&dft, project, NewDrawing::default()).unwrap();
+        let mut two = frame();
+        assert_eq!(two.join(0), 1);
+        two.add_view(view(Holds::Face(On { piece: 3, face: FaceId::End })));
+        two.add_view(view(Holds::Ground));
+        let two = two.tidy();
+        let d = save(&w, &dft, &d, two.clone()).unwrap();
+        assert_eq!(d.drawing.tidy(), two);
+        assert_eq!(save(&w, &dft, &d, two.clone()).unwrap().revision, d.revision, "the same again is no change");
+        let ends = || -> Vec<(u16, Option<String>)> {
+            let nodes = w.graph.list(spaces::PULL_VIEW).unwrap();
+            let at = nodes.iter().flat_map(|(n, _)| w.graph.edges_at(n, Some(crate::kinds::LOOKS_AT)).unwrap());
+            at.map(|e| (e.role("at").unwrap().space, e.attr("face").map(String::from))).collect()
+        };
+        assert_eq!(ends(), [(spaces::PULL_PIECE.id, Some("end".into()))]);
+        // Now of every place of the detail.
+        let mut all = two.clone();
+        all.view_everywhere(1).unwrap();
+        let d = save(&w, &dft, &d, all.clone()).unwrap();
+        assert_eq!(d.drawing.tidy(), all);
+        assert_eq!(ends(), [(spaces::PULL_DETAIL.id, None)]);
+        // One goes, and one held to nothing there is refused.
+        all.drop_view(2).unwrap();
+        let d = save(&w, &dft, &d, all.clone()).unwrap();
+        assert_eq!((d.drawing.views.len(), w.graph.list(spaces::PULL_VIEW).unwrap().len()), (1, 1));
+        all.views[0].to = Holds::Detail(7);
+        assert!(matches!(save(&w, &dft, &d, all), Err(SesError::Invalid(_))));
+        w.draft.delete_drawing(&dft, d.id).unwrap();
+        assert!(w.graph.list(spaces::PULL_VIEW).unwrap().is_empty());
     }
 }
 

@@ -419,8 +419,15 @@ pub mod spaces {
     // What a reviewer had seen of an approval when they last left it, and
     // their own note (ADR 0141). Content-addressed by (card, person);
     // `plan.look` (look, item, person). Read by that person only. Do not
-    // `alloc_node`. Next free id: 84.
+    // `alloc_node`. (84 is asked for by a branch not merged yet.)
     pub const PLAN_LOOK: SpaceDecl = SpaceDecl::new(83, "plan_look");
+
+    // A camera kept in a pulled drawing (ADR 0145): the eye, what it looks
+    // at and its lens, in the axes of what it is held to.
+    // `draft.view_of` (view, drawing); `draft.looks_at` (view, at), attr
+    // `face`: the piece or detail it is held to (none: the ground).
+    // Allocated. Next free id: 86.
+    pub const PULL_VIEW: SpaceDecl = SpaceDecl::new(85, "pull_view");
 }
 
 #[cfg(test)]

@@ -30,7 +30,7 @@ use suite_draft::dto::{
 
 use crate::design_panel::DesignPanel;
 use crate::drawn_panel::DrawnPanel;
-use crate::library::{Library, Shelf, Taken};
+use crate::library::{Library, Shelf, Taken, ViewAsk};
 use crate::node_card::{CARD_CSS, Context, NodeCard};
 use crate::view::{DraftView, view_path};
 
@@ -94,13 +94,16 @@ impl Source {
 }
 
 /// Keys the window already knows, offered as view commands.
-const VIEW_KEYS: [(&str, &str); 5] = [
+const VIEW_KEYS: [(&str, &str); 6] = [
     ("f", "Fit all (F)"),
     ("t", "Top (T)"),
     ("g", "Grid (G)"),
     ("o", "Ortho (O)"),
     ("u", "Units (U)"),
+    ("l", "Second camera (L)"),
 ];
+/// These only where pieces are pulled.
+const EYE_KEYS: [(&str, &str); 2] = [("b", "Best angle (B)"), ("v", "Keep view (V)")];
 
 /// What the window shows.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -684,7 +687,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         nodes_on.set(on);
                     },
                 }
-                for (k, label) in VIEW_KEYS {
+                for (k, label) in VIEW_KEYS.into_iter().chain(EYE_KEYS.into_iter().filter(|_| is_drawing)) {
                     RibbonButton {
                         key: "{k}",
                         label: label.to_string(),
@@ -850,6 +853,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     }
                     br {}
                     "Delete · Ctrl+Z · middle-drag orbit · right-drag pan · wheel zoom · F fit"
+                    br {}
+                    "B best angle on the picked joint, again for the next · V keep this view · L second camera: closer, see through, best angle"
                 }
                 } else {
                 div { class: "dw3-keys",
@@ -857,7 +862,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     br {}
                     "tools: click a face (or the grid), type sizes like 4'-6 or 300mm, Enter"
                     br {}
-                    "G grid · Z zero follows/pinned · U units · O ortho · T top · L loupe · F home"
+                    "G grid · Z zero follows/pinned · U units · O ortho · T top · L second camera: closer, see through, square on · F home"
                     br {}
                     "Tab picks the element, assembly, system a part is in · C copies what is picked · Place moves it"
                     br {}
@@ -915,6 +920,20 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         let lit = serde_json::to_string(&json).unwrap_or_default();
                         let mut ask = document::eval(&format!(
                             "const w = window.sesWgpu && window.sesWgpu['{CANVAS}']; let done = ''; try {{ done = w ? w.edit_drawing({lit}) : ''; }} catch (e) {{ done = String(e && e.message || e); }} dioxus.send(done);"
+                        ));
+                        spawn(async move {
+                            if let Ok(done) = ask.recv::<String>().await {
+                                said.set(done);
+                            }
+                        });
+                    },
+                    on_view: move |ask: ViewAsk| {
+                        let call = match ask {
+                            ViewAsk::Look(id) => format!("look_at_view({id})"),
+                            ViewAsk::Keep(id) => format!("keep_view({})", id.unwrap_or(0)),
+                        };
+                        let mut ask = document::eval(&format!(
+                            "const w = window.sesWgpu && window.sesWgpu['{CANVAS}']; let done = ''; try {{ done = (w && w.{call}) || ''; }} catch (e) {{ done = String(e && e.message || e); }} dioxus.send(done);"
                         ));
                         spawn(async move {
                             if let Ok(done) = ask.recv::<String>().await {

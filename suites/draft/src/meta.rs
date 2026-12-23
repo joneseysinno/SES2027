@@ -31,6 +31,7 @@ const SPACES: &[SpaceDecl] = &[
     spaces::PULL_DRAWING,
     spaces::PULL_PIECE,
     spaces::PULL_DETAIL,
+    spaces::PULL_VIEW,
 ];
 
 /// The people who draft: they get the Drafting department on a project.

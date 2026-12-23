@@ -7,7 +7,7 @@
 
 use dioxus::prelude::*;
 use crate::detail_art::{ART, ART_CSS, art};
-use ses_draw::{Detail, Drawing, Edit};
+use ses_draw::{Detail, Drawing, Edit, Holds, View};
 use ses_ports::NodeRef;
 use ses_shapes::{Family, Outline, Section};
 use ses_ui::{use_action, use_api};
@@ -48,15 +48,18 @@ pub enum Shelf {
     /// Pieces that act together: a wall, a floor, a roof.
     Assemblies,
     Details,
+    /// Kept cameras.
+    Views,
     /// What is in the model so far.
     Model,
 }
 
-const SHELVES: [(Shelf, &str); 5] = [
+const SHELVES: [(Shelf, &str); 6] = [
     (Shelf::Profiles, "Profiles"),
     (Shelf::Members, "Members"),
     (Shelf::Assemblies, "Assemblies"),
     (Shelf::Details, "Details"),
+    (Shelf::Views, "Views"),
     (Shelf::Model, "Model"),
 ];
 
@@ -545,6 +548,81 @@ fn PulledDetail(detail: Detail, pulled: Drawing, disabled: bool, on_edit: EventH
     }
 }
 
+/// What the Views tab asks of the window.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum ViewAsk {
+    /// Look through this one, or at its next place.
+    Look(u32),
+    /// Keep what the window shows: a new view, or in place of this one.
+    Keep(Option<u32>),
+}
+
+/// What a kept view goes along with, in words.
+fn held_to(d: &Drawing, v: &View) -> String {
+    match v.to {
+        Holds::Ground => "Stays where it is".into(),
+        Holds::Face(on) => {
+            let name = d.get(on.piece).map(|p| p.name()).unwrap_or_default();
+            format!("Goes along with this {name}")
+        }
+        Holds::Detail(id) => {
+            let name = d.detail(id).map(|d| d.name.clone()).unwrap_or_default();
+            match d.spots(v).len() {
+                1 => format!("Every {name}: 1 place"),
+                n => format!("Every {name}: {n} places"),
+            }
+        }
+    }
+}
+
+/// One kept view (ADR 0145).
+#[component]
+fn KeptView(view: View, pulled: Drawing, disabled: bool, on_edit: EventHandler<Edit>, on_view: EventHandler<ViewAsk>) -> Element {
+    let id = view.id;
+    let mut name = use_signal(|| view.name.clone());
+    let was = view.name.clone();
+    use_effect(use_reactive!(|was| name.set(was)));
+    let held = held_to(&pulled, &view);
+    let detail = match view.to {
+        Holds::Face(on) => pulled.get(on.piece).and_then(|p| p.detail()).and_then(|d| pulled.detail(d)).map(|d| d.name.clone()),
+        _ => None,
+    };
+    let renamed = name().trim() != view.name && !name().trim().is_empty();
+    rsx! {
+        div { class: "dw3-part",
+            div { class: "dw3-row",
+                input { value: "{name}", disabled, maxlength: 80, "aria-label": "Name of the view", oninput: move |e| name.set(e.value()) }
+                if renamed {
+                    button { class: "dw-chip", disabled, onclick: move |_| on_edit.call(Edit::NameView(id, name())), "Rename" }
+                }
+            }
+            span { class: "dw3-note", "{held}" }
+            div { class: "lib-fit",
+                button { class: "dw-chip", disabled, title: "Again for the next place", onclick: move |_| on_view.call(ViewAsk::Look(id)), "Look" }
+                button { class: "dw-chip", disabled, title: "Change this view to what the window shows", onclick: move |_| on_view.call(ViewAsk::Keep(Some(id))), "Set to this" }
+                if let Some(d) = detail {
+                    button { class: "dw-chip", disabled, title: "The detail carries this view wherever it is used, and B goes to it", onclick: move |_| on_edit.call(Edit::ViewEverywhere(id)), "Use at every {d}" }
+                }
+                button { class: "dw-chip", disabled, onclick: move |_| on_edit.call(Edit::DropView(id)), "Take out" }
+            }
+        }
+    }
+}
+
+/// Kept views: cameras that go along with what they look at (ADR 0145).
+#[component]
+fn Views(pulled: Drawing, disabled: bool, on_edit: EventHandler<Edit>, on_view: EventHandler<ViewAsk>) -> Element {
+    let mut fitted = pulled;
+    fitted.fit();
+    rsx! {
+        button { class: "dw-chip", disabled, onclick: move |_| on_view.call(ViewAsk::Keep(None)), "Keep this view (V)" }
+        p { class: "dw3-note", "A view is held to what is in the middle of the picture. When that moves, the view goes along." }
+        for v in fitted.views.clone() {
+            KeptView { key: "{v.id}", view: v, pulled: fitted.clone(), disabled, on_edit, on_view }
+        }
+    }
+}
+
 /// Details that join the faces of pulled pieces (ADR 0134).
 #[component]
 fn PulledDetails(pulled: Drawing, disabled: bool, on_edit: EventHandler<Edit>, on_focus: EventHandler<String>) -> Element {
@@ -601,6 +679,8 @@ pub fn Library(
     on_system: EventHandler<Taken>,
     /// Join pulled pieces, or change how they are joined.
     on_edit: EventHandler<Edit>,
+    /// Look through a kept view, or keep one.
+    on_view: EventHandler<ViewAsk>,
     /// Look at a piece.
     on_focus: EventHandler<String>,
     on_changed: EventHandler<()>,
@@ -609,7 +689,7 @@ pub fn Library(
     children: Element,
 ) -> Element {
     let mut show = show;
-    let shelved_here = move |s: Shelf| in_model || matches!(s, Shelf::Profiles | Shelf::Details);
+    let shelved_here = move |s: Shelf| in_model || matches!(s, Shelf::Profiles | Shelf::Details | Shelf::Views);
     let open = if shelved_here(show()) { show() } else { Shelf::Profiles };
     let own: Vec<(usize, Taken, String)> = protos
         .iter()
@@ -665,6 +745,9 @@ pub fn Library(
                         h4 { "Members and assemblies" }
                         Details { project: project.clone(), drawn: drawn.clone(), protos: protos.clone(), on_changed, on_focus }
                     }
+                },
+                Shelf::Views => rsx! {
+                    Views { pulled: pulled.clone().unwrap_or_default(), disabled: !ready, on_edit, on_view }
                 },
                 Shelf::Model => children,
             }
