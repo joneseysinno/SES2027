@@ -9,12 +9,17 @@ use suite_plan::client;
 use suite_plan::dto::{EditPlanTask, MyWorkItem, Stage};
 use suite_plan::schedule::{add_workdays, fmt_date, parse_date};
 
-use crate::timer::TimerButtons;
+use crate::timer::{TimerButtons, use_timer_version};
 use crate::widgets::{DeptPill, short_date};
 
 #[component]
 pub fn MyWorkPage() -> Element {
-    let items = use_get::<Vec<MyWorkItem>>(client::my_work);
+    // Read again when a timer saves time or a note.
+    let version = use_timer_version();
+    let items = use_get::<Vec<MyWorkItem>>(move || {
+        let _ = version();
+        client::my_work()
+    });
     rsx! {
         {show(items, |list| rsx! { MyWork { items: list.clone(), on_change: move |_| reload(items) } })}
     }
@@ -104,6 +109,9 @@ fn WorkRow(item: MyWorkItem, on_change: EventHandler<()>) -> Element {
             td { class: "clickable-cell", onclick: move |_| { nav.push(to.clone()); },
                 div { "{item.task.name}" }
                 div { class: "muted", "{item.project.name} · {item.phase}" }
+                if !item.left_off.note.is_empty() {
+                    div { title: "Your note from last time. Only you see it.", "Left off: {item.left_off.note}" }
+                }
                 crate::flow::FlowFace { task: item.task.clone() }
                 // The newest reminder, or a request a suite turned down.
                 if let Some(e) = item.task.flow.log.first().filter(|e| e.kind == "reminder" || e.kind == "refused") {

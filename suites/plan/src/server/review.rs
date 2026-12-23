@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ses_ports::{GraphExt, NodeRef, Op, Piece, Principal, SesError, SesResult, WorkTask, now_ms};
+use ses_ports::{GraphExt, NodeRef, Op, Piece, Prepared, Principal, SesError, SesResult, WorkTask, now_ms};
 
 use super::flow::{Board, Signals, event_edge, open_steps};
 use super::service::{ItemRec, PlanRec, PlanService, clean_text, today};
@@ -18,6 +18,17 @@ use crate::kinds;
 
 /// Most things one look remembers.
 const MOST_SEEN: usize = 1000;
+
+/// The longest note on where someone left off: a line or two.
+const LONGEST_NOTE: usize = 300;
+
+impl LookNode {
+    /// The same look with this note, written now.
+    fn with_note(self, note: String) -> Self {
+        let noted = (!note.is_empty()).then(now_ms);
+        LookNode { note, noted, ..self }
+    }
+}
 
 /// One project's plan, read once for all its approvals.
 struct Job {
@@ -162,7 +173,9 @@ impl PlanService {
                 .get_record::<LookNode>(&store::look_node(store::item_node(plan, task), p.person))?,
             None => None,
         };
-        let since = match &look {
+        // A note alone is not a look: there is nothing to compare with yet.
+        let looked = look.as_ref().filter(|l| l.at > 0);
+        let since = match looked {
             Some(l) => self.since(&l.seen.iter().filter_map(Saw::view).collect::<Vec<_>>(), &pieces)?,
             None => Vec::new(),
         };
@@ -180,7 +193,7 @@ impl PlanService {
             basics: self.work.basics(project)?,
             pieces,
             since,
-            looked_at: look.as_ref().map(|l| l.at),
+            looked_at: looked.map(|l| l.at),
             note: look.map(|l| l.note).unwrap_or_default(),
             said,
             before,
@@ -260,7 +273,9 @@ impl PlanService {
     /// Store what `p` had seen of `card`, in place of their last look.
     pub(super) fn look_ops(&self, p: &Principal, card: NodeRef, note: String, seen: Vec<Seen>) -> SesResult<Vec<Op>> {
         let seen = seen.into_iter().take(MOST_SEEN).map(Saw::of).collect();
-        self.put_look(p, card, LookNode { at: now_ms(), note, seen })
+        let now = now_ms();
+        let noted = (!note.is_empty()).then_some(now);
+        self.put_look(p, card, LookNode { at: now, note, seen, noted })
     }
 
     fn put_look(&self, p: &Principal, card: NodeRef, look: LookNode) -> SesResult<Vec<Op>> {
@@ -287,14 +302,49 @@ impl PlanService {
         let plan = plan
             .filter(|_| rec.items.iter().any(|i| i.id() == task && i.more.rule.gate.is_some()))
             .ok_or_else(|| SesError::NotFound("That step is not an approval on this job".into()))?;
-        let note = req.note.trim().chars().take(2000).collect();
+        let note: String = req.note.trim().chars().take(2000).collect();
         let card = store::item_node(plan, task);
         let ops = match self.graph.get_record::<LookNode>(&store::look_node(card, p.person))? {
-            Some(last) => self.put_look(p, card, LookNode { note, ..last })?,
-            None => self.look_ops(p, card, note, req.seen)?,
+            Some(last) if last.at > 0 => self.put_look(p, card, last.with_note(note))?,
+            _ => self.look_ops(p, card, note, req.seen)?,
         };
         self.graph.apply(ops)?;
         Ok(())
+    }
+
+    /// The caller's own note on a card, for when they come back to it.
+    pub fn left_off(&self, p: &Principal, task: NodeRef) -> SesResult<LeftOff> {
+        let project = self.work.task(task)?.project;
+        self.read_access(p, project)?;
+        self.left_off_on(p, self.plan_or_new(project)?.0, task)
+    }
+
+    pub(super) fn left_off_on(&self, p: &Principal, plan: Option<NodeRef>, task: NodeRef) -> SesResult<LeftOff> {
+        let Some(plan) = plan else { return Ok(LeftOff::default()) };
+        let look: Option<LookNode> = self.graph.get_record(&store::look_node(store::item_node(plan, task), p.person))?;
+        Ok(look.map(|l| LeftOff { note: l.note, at: l.noted }).unwrap_or_default())
+    }
+
+    /// Replace it. Empty takes it away. What a reviewer had seen stays.
+    pub fn set_left_off(&self, p: &Principal, task: NodeRef, note: &str) -> SesResult<LeftOff> {
+        let note: String = note.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(LONGEST_NOTE).collect();
+        let _lock = self.graph.command();
+        let project = self.work.task(task)?.project;
+        self.work_access(p, project)?;
+        let (mut plan, mut rec) = self.plan_or_new(project)?;
+        // A task added on the Tasks list has no card until something is
+        // said about it.
+        if !rec.items.iter().any(|i| i.id() == task) {
+            rec.items.push(ItemRec { task: Some(task), ..Default::default() });
+            plan = Some(self.save(p, plan, &mut rec, Prepared::default(), Vec::new(), None)?);
+        }
+        let plan = plan.ok_or_else(|| SesError::Internal("a plan with a card has a node".into()))?;
+        let card = store::item_node(plan, task);
+        let last: LookNode = self.graph.get_record(&store::look_node(card, p.person))?.unwrap_or_default();
+        let look = last.with_note(note);
+        let out = LeftOff { note: look.note.clone(), at: look.noted };
+        self.graph.apply(self.put_look(p, card, look)?)?;
+        Ok(out)
     }
 
     /// Tell whoever reviews next what to look at. From an approval, or from a
