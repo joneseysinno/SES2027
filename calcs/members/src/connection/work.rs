@@ -9,6 +9,7 @@ use ses_calc::work::Work;
 use ses_wood::connection::{ConnCombo, ConnectionInput, ConnectionResult, Kind};
 
 use super::describe::{joint, modes, used};
+use super::opened;
 
 pub fn work(input: &Value, outcome: &Outcome) -> Work {
     let (Ok(i), Ok(r)) = (
@@ -82,11 +83,32 @@ pub fn work_of(i: &ConnectionInput, r: &ConnectionResult) -> Work {
         key.push(("Fasteners".into(), h.fasteners.clone()));
         key.push(("Loads from".into(), h.source.clone()));
     }
-    for x in &r.items {
-        let text = if x.unit == "lb" { format!("{} / {} lb = {:.0}% ({})", num(x.demand.round()), num(x.capacity.round()), 100.0 * x.ratio, x.combo) } else { format!("{:.0}% ({})", 100.0 * x.ratio, x.combo) };
-        key.push((x.name.clone(), text));
+    for (k, name) in i.kind.slots().iter().enumerate() {
+        if let Some(c) = r.combos.iter().filter(|c| c.demand[k] > 0.0).max_by(|a, b| a.demand[k].total_cmp(&b.demand[k])) {
+            key.push((format!("Largest {}", name.to_lowercase()), format!("{} lb ({})", num(c.demand[k].round()), c.name)));
+        }
     }
     key.truncate(ses_calc::work::SUMMARY_KEY_ROWS);
     w.key = key;
+    if let Some(h) = &r.hardware {
+        // The maker's page is what these steps rest on.
+        for s in &mut w.steps {
+            if s.title == "Connector" || i.kind.slots().iter().any(|n| s.title.starts_with(&format!("{n}, "))) {
+                s.refs.push(h.source.clone());
+            }
+        }
+    }
+    let titles = w.titles();
+    for (starts, mut t) in opened::tables(i, r) {
+        t.steps = titles.iter().filter(|(_, s)| s.starts_with(starts)).map(|(n, _)| n.clone()).collect();
+        if !t.steps.is_empty() {
+            w.tables.push(t);
+        }
+    }
+    w.basis = opened::basis(i);
+    w.checks = opened::checks(i, r);
+    w.passes_on = Some(opened::passes_on(i, r)).filter(|t| !t.rows.is_empty());
+    w.diagram = Some(r.fastener.as_ref().map_or_else(|| used(r), modes));
+    w.second = opened::second(i, r);
     w
 }

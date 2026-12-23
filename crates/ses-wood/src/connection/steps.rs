@@ -222,19 +222,19 @@ fn dowel(out: &mut List, i: &ConnectionInput, r: &ConnectionResult, f: &Fastener
         "Adjusted lateral value",
         vec![awc("Table 11.3.1", "Adjustment factors for connections"), awc_confirm("Table 11.3.3", "Wet service factors"), awc_confirm("Table 11.3.4", "Temperature factors"), awc_confirm("12.5.2", "End grain factor"), awc_confirm("12.5.4", "Toe-nail factor")],
         "Z·CM·Ct·Cg·CΔ·Ceg·Ctn·C;  CD comes with each combination",
-        format!("{:.1} × {} × {} × {} × {} × {} × {} × {}", f.z, n3(f.cm), n3(f.ct), n3(f.cg), n3(f.c_delta), n3(f.ceg), n3(f.ctn), n3(f.other)),
-        format!("{:.1} lb each before CD", f.z_all),
+        format!("Z′ = {:.1} × {} × {} × {} × {} × {} × {} × {}", f.z, n3(f.cm), n3(f.ct), n3(f.cg), n3(f.c_delta), n3(f.ceg), n3(f.ctn), n3(f.other)),
+        format!("Z′ = {:.1} lb each, before CD", f.z_all),
         None,
         "The diaphragm factor Cdi is not taken, which is the safe side.",
     );
-    let many = if i.layout == Layout::Line { format!("n = {} ft × 12 / {} in × {} = {}", n3(i.run_ft), n3(i.spacing_in), f.rows, n3(f.n)) } else { format!("n = {} × {} = {}", f.rows, f.per_row, f.n) };
+    let many = if i.layout == Layout::Line { format!("n = {} × 12 / {} × {} = {}", n3(i.run_ft), n3(i.spacing_in), f.rows, n3(f.n)) } else { format!("n = {} × {} = {}", f.rows, f.per_row, f.n) };
     if let Some(x) = item(r, "Lateral load") {
         let cd = cd_of(r, &x.combo);
         out.add(
             &format!("Lateral load, {}", x.combo),
             vec![awc("12.3", "Lateral design values"), awc("Table 2.3.2", "Load duration factors")],
             "capacity = n·CD·Z′;  V/capacity ≤ 1",
-            format!("{many};  {} × {} × {:.1} lb", n3(f.n), n3(cd), f.z_all),
+            format!("{many};  {} × {} × {:.1} lb = {} lb", n3(f.n), n3(cd), f.z_all, n0(x.capacity)),
             format!("V = {} lb against {} lb", n0(x.demand), n0(x.capacity)),
             ok(x),
             "",
@@ -251,7 +251,7 @@ fn dowel(out: &mut List, i: &ConnectionInput, r: &ConnectionResult, f: &Fastener
             &format!("Withdrawal, {}", x.combo),
             vec![awc_confirm(loc, "Withdrawal design values")],
             formula,
-            format!("G = {}, D = {} in: W = {:.1} lb/in;  {} × {} × {:.1} × {} in × {} × {} × {} × {}", n3(f.g_main), n3(f.d), f.w, n3(f.n), n3(cd), f.w, n3(f.pt), n3(f.cm_w), n3(f.ct), n3(f.ceg_w), n3(f.ctn_w)),
+            format!("G = {}, D = {} in: W = {:.1} lb/in;  {} × {} × {:.1} × {} × {} × {} × {} × {} = {} lb", n3(f.g_main), n3(f.d), f.w, n3(f.n), n3(cd), f.w, n3(f.pt), n3(f.cm_w), n3(f.ct), n3(f.ceg_w), n3(f.ctn_w), n0(x.capacity)),
             format!("T = {} lb against {} lb", n0(x.demand), n0(x.capacity)),
             ok(x),
             if nail { "A smooth nail holds only by friction, so its value in withdrawal is small and drops to a quarter when wood dries around it." } else { "Only the thread in the main member counts." },
@@ -263,7 +263,7 @@ fn dowel(out: &mut List, i: &ConnectionInput, r: &ConnectionResult, f: &Fastener
             &format!("Head pull-through, {}", x.combo),
             vec![awc_confirm("12.2.5", "Head pull-through")],
             "WH = 690π DH G² t, with t no more than 2.5 DH;  capacity = n·CD·WH·CM·Ct",
-            format!("DH = {} in, G = {}, t = {} in: WH = {:.1} lb;  {} × {} × {:.1} × {} × {}", n3(f.head_d), n3(f.g_side), n3(f.ls.min(2.5 * f.head_d)), f.head, n3(f.n), n3(cd), f.head, n3(f.cm), n3(f.ct)),
+            format!("DH = {} in, G = {}, t = {} in: WH = {:.1} lb;  {} × {} × {:.1} × {} × {} = {} lb", n3(f.head_d), n3(f.g_side), n3(f.ls.min(2.5 * f.head_d)), f.head, n3(f.n), n3(cd), f.head, n3(f.cm), n3(f.ct), n0(x.capacity)),
             format!("T = {} lb against {} lb", n0(x.demand), n0(x.capacity)),
             ok(x),
             "A thin side member lets the head through before the shank pulls out.",
@@ -324,7 +324,7 @@ fn connector(out: &mut List, i: &ConnectionInput, r: &ConnectionResult, h: &Hard
             &format!("{name}, {}", x.combo),
             vec![],
             "capacity = number × maker's load at this duration;  force/capacity ≤ 1",
-            format!("{} × {} lb ({}; {}{})", n3(h.n), n0(one), named.to_lowercase(), h.source, if h.kept < 1.0 { format!("; {} kept on a single 2x", n3(h.kept)) } else { String::new() }),
+            format!("{} × {} lb = {} lb  ({}; {}{})", n3(h.n), n0(one), n0(x.capacity), named.to_lowercase(), h.source, if h.kept < 1.0 { format!("; {} kept on a single 2x", n3(h.kept)) } else { String::new() }),
             format!("{} lb against {} lb", n0(x.demand), n0(x.capacity)),
             ok(x),
             note,

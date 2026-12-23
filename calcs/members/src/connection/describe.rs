@@ -196,17 +196,21 @@ fn bars(rows: &[(String, f64, String)], strong: usize) -> Vec<Item> {
     out
 }
 
+/// What gives in a yield mode.
+pub fn mode_text(mode: &str) -> &'static str {
+    match mode {
+        "Im" => "main crushes",
+        "Is" => "side crushes",
+        "II" => "dowel turns",
+        "IIIm" => "bends in main",
+        "IIIs" => "bends in side",
+        _ => "bends twice",
+    }
+}
+
 /// What each way of yielding would hold: the shortest bar is Z.
 pub fn modes(f: &FastenerCalc) -> View {
-    let what = |m: &str| match m {
-        "Im" => "Im, main crushes",
-        "Is" => "Is, side crushes",
-        "II" => "II, dowel turns",
-        "IIIm" => "IIIm, bends in main",
-        "IIIs" => "IIIs, bends in side",
-        _ => "IV, bends twice",
-    };
-    let rows: Vec<_> = f.modes.iter().map(|(n, z)| (what(n).to_string(), *z, format!("{} lb", num(z.round())))).collect();
+    let rows: Vec<_> = f.modes.iter().map(|(n, z)| (format!("{n}, {}", mode_text(n)), *z, format!("{} lb", num(z.round())))).collect();
     let strong = f.modes.iter().position(|m| m.0 == f.governs).unwrap_or(0);
     view("modes", "Yield modes of one fastener: the shortest is Z", Sketch { items: bars(&rows, strong), ..Default::default() })
 }

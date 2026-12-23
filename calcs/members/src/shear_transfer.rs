@@ -236,7 +236,7 @@ pub fn work(i: &TransferInput, r: &TransferCheck) -> Work {
             (
                 "Z′ = Z CD;  capacity = Z′ × 12 / s",
                 format!(
-                    "Z′ = {} × {} = {} lb;  {} lb × 12 / {} in. = {} plf",
+                    "Z′ = {} × {} = {} lb;  {} × 12 / {} = {} plf",
                     num(y.z),
                     num(r.cd),
                     num(r.z_adj),
@@ -249,9 +249,9 @@ pub fn work(i: &TransferInput, r: &TransferCheck) -> Work {
             (
                 "capacity = F_allow × 12 / s",
                 format!(
-                    "{} lb ({}) × 12 / {} in. = {} plf",
-                    num(r.clip_lb),
+                    "{}: {} × 12 / {} = {} plf",
                     r.clip_what,
+                    num(r.clip_lb),
                     num(i.clip_spacing_in),
                     num(it.capacity)
                 ),
