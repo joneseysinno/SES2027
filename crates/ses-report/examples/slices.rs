@@ -30,6 +30,7 @@ fn main() {
                 passes: o.passes,
                 own: &own,
                 schedules: &[],
+                options: None,
                 schema: criteria.is_none().then_some(&schema),
                 input: &input,
                 exprs: &Default::default(),

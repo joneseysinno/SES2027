@@ -41,6 +41,9 @@ Rules:
 | What a piece measures | `Piece::measure()` (area, centroid, inertia), `volume()` |
 | Its distance fields | `Profile::edges()`; `Drawing::graph()` for the pieces as a bigraph |
 | Mouse and keys | `ses_draw::Session` over `Controls`: left button and typing are the session's, the camera stays `Controls`' |
+| The face being drawn on | `Drawing::field(on)`: a `Field` with its outline, `span` (to the edges each way), `settle` (edges, middles, thirds, quarters, whole steps from the near edge) |
+| Its distances | `Session::tags` (words) and `overlay` (ties); a typed `6, 1'-6` places from the nearest edges |
+| The grid | laid by the session on the face under the cursor, zero at its nearest corner; Z pins it. An aid to the hand, never where a piece is stored |
 | In the browser | `win.set_drawing(json, fresh)`, `on_drawing(f)`, `set_draw_tool("pull" / "point" / "profile")`, `set_profile("W10x22")`, `undo_drawing(redo)`; `set_scene` closes the drawing |
 | Store it | `Doc<DrawingDto>` under `keys::drawing(id)`; routes `/api/draft/projects/{id}/drawings`, `/api/draft/drawings/{id}`; `server/drawing.rs` |
 

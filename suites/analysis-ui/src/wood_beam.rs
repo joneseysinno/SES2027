@@ -1,16 +1,17 @@
 //! Wood beam and header workbench, sizing first (ADR 0080). Inputs: the
-//! table of supports (ADR 0127), one list of loads, and the families
-//! to size. Results: the verdict, the sizing table (the sheet follows its
-//! Suggested section until one is kept with Use), contractor options, the
-//! diagrams, every combination, reactions by case and the worked steps.
+//! table of supports (ADR 0127), one list of loads, the families
+//! to size and the sizing table they give (ADR 0131): the sheet follows its
+//! Suggested section until one is kept with Use, and more can be ticked as
+//! options. Results: the verdict, every ticked option in full, the diagrams, every combination, reactions by case and the worked steps.
 
 use calc_members::wood_beam::{
     ID, SizeOption, SizeTry, WoodBeamCalc, WoodBeamInput, WoodBeamResult, check_beam, choice_of, diagrams,
     governing, lengths_text, page_steps, schema, size_options, suggested, views,
 };
-use ses_calc_store::dto::{AlternatesState, SetTries, TriesState};
+use ses_calc_store::dto::{SetTries, TriesState};
 use ses_ui::{Doc, DocSpec, Stored, use_doc};
 use dioxus::prelude::*;
+use serde_json::Value;
 use ses_calc::Method;
 use ses_calc::loads::TypedLoad;
 use ses_calc::schema::Schema;
@@ -25,6 +26,7 @@ use suite_analysis::dto::RunDto;
 
 use super::history::HistoryRestore;
 use super::load_entry::{LoadEntries, load_list};
+use super::options::{OptionsPod, Ran, SizePicker, SizeRow, trade, use_picked};
 use super::page_save::use_page_save;
 use super::ratios::{RatioChip, chips};
 use super::report::SheetDoc;
@@ -142,30 +144,75 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
     let work: Vec<WorkStep> = live_result.as_ref().map(|r| page_steps(&i, r)).unwrap_or_default();
     let engineer = use_principal().name;
     let alts = super::alternates::use_alternates((save.run_id)());
-    let own_choice = choice_of(&i, &i.pick());
-    let offer: Vec<(String, bool, f64)> = alts
-        .as_ref()
-        .and_then(|d| d.get())
-        .map(|s| s.alternates.iter().filter(|a| a.choice != own_choice).map(|a| (a.label.clone(), a.passes, a.ratio)).collect())
-        .unwrap_or_default();
+    let own_choice = choice_of(&i);
+    let picked = use_picked(
+        &WoodBeamCalc,
+        alts.as_ref(),
+        move || serde_json::to_value(WoodBeamInput { asce7: asce7(), ..inp() }).unwrap_or_default(),
+        run_beam,
+    );
     let doc = {
         let input = serde_json::to_value(&i).unwrap_or_default();
         let g = live_result.as_ref().map(governing).unwrap_or_default();
-        let mut d = SheetDoc::new(&WoodBeamCalc, &(save.title)(), input)
+        let (own, options) = picked();
+        SheetDoc::new(&WoodBeamCalc, &(save.title)(), input)
             .governing(g, live_result.as_ref().map(|r| r.passes))
             .work_from(&WoodBeamCalc, live_result.as_ref())
         .own(|r| {
             if let Some(result) = live_result.as_ref() {
-                report_body(r, &i, result, &offer);
+                report_body(r, &i, result);
             }
         })
             .warnings(live_result.as_ref().map(|r| r.notes.clone()).unwrap_or_default())
-            .engineer(&engineer);
-        for (k, (label, passes, ratio)) in offer.iter().enumerate() {
-            let flag = if *passes { String::new() } else { ", no longer works".into() };
-            d.work.key.insert((k + 1).min(d.work.key.len()), (format!("or (alternate {})", k + 1), format!("{label} ({}{flag})", pct(*ratio))));
+            .engineer(&engineer)
+            .options(own, options)
+    };
+    // The sizing table, under the families and the room there is (ADR 0131).
+    let sizing = {
+        let on_sheet = suggestion.as_ref().is_some_and(|o| i.is_on_sheet(o));
+        let rows: Vec<SizeRow> = options().iter().map(|o| size_row(&i, o, suggestion.as_ref() == Some(o))).collect();
+        let alts = alts.clone();
+        rsx! {
+            Wide {
+                if i.kept {
+                    div { class: "muted",
+                        "Section kept with Use. "
+                        if suggestion.is_some() && !on_sheet {
+                            Button {
+                                small: true,
+                                onclick: move |_| {
+                                    inp.write().kept = false;
+                                    bump_generation(generation);
+                                },
+                                "Follow Suggested again"
+                            }
+                        }
+                    }
+                } else if suggestion.is_some() {
+                    p { class: "muted", "The sheet follows Suggested, the lightest section that passes in the first family ticked, until you click Use on a row." }
+                } else {
+                    Banner { tone: Tone::Bad, message: "No section in the families ticked passes. Add a family, raise the fit limits, or add jack studs.".to_string() }
+                }
+            }
+            SizePicker {
+                head: vec!["Weight, plf".to_string(), "Jack studs".to_string()],
+                rows,
+                own: own_choice.clone(),
+                alts: alts.clone(),
+                own_note: if i.kept { "On sheet (kept)" } else if on_sheet { "Suggested, on sheet" } else { "On sheet" },
+                few: Some(3),
+                empty: "Nothing to show: tick a family above, or loosen the widest and deepest section that fit.",
+                on_use: move |choice: Value| {
+                    let before = inp.peek().clone();
+                    let Some(mut next) = options.peek().iter().map(|o| before.with_option(o)).find(|n| choice_of(n) == choice)
+                        .or_else(|| with_choice(&before, &choice)) else { return };
+                    next.kept = true;
+                    trade(alts.as_ref(), choice_of(&before), choice);
+                    inp.set(next);
+                    bump_generation(generation);
+                },
+            }
         }
-        d
     };
 
     let on_commit = {
@@ -205,6 +252,7 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 views: views(&i),
                 steps: work.clone(),
                 extras: beam_extras(&schema, inp, &i, live_result.as_ref(), tries.clone(), set_tries),
+                after: vec![("size".to_string(), sizing)],
                 row_tags: vec![("/supports".to_string(), i.support_tags())],
                 on_edit: move |(path, val): (String, serde_json::Value)| {
                     let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
@@ -229,68 +277,9 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 Pod { collapsible: true, stack: true, title: "Result",
                     Wide {
                         BeamVerdict { result: result.clone(), chips: ratio_chips.clone() }
-                        if i.kept {
-                            div { class: "muted",
-                                "Section kept with Use. "
-                                if suggestion.as_ref().is_some_and(|o| !i.is_on_sheet(o)) {
-                                    Button {
-                                        small: true,
-                                        onclick: move |_| {
-                                            inp.write().kept = false;
-                                            bump_generation(generation);
-                                        },
-                                        "Follow Suggested again"
-                                    }
-                                }
-                            }
-                        } else if suggestion.is_some() {
-                            p { class: "muted", "Suggested: the lightest section that passes in the first family tried. It follows the loads until you click Use on a row." }
-                        } else {
-                            Banner { tone: Tone::Bad, message: "No section in the families tried passes. Add a family under Size these, raise the fit limits, or add jack studs.".to_string() }
-                        }
                     }
                 }
-            }
-            Pod { collapsible: true, stack: true, title: "Sizing table",
-                Wide {
-                    SizingTable {
-                        options: options(),
-                        input: i.clone(),
-                        suggested: suggestion.clone(),
-                        alts: alts.clone(),
-                        on_use: {
-                            let alts = alts.clone();
-                            move |o: SizeOption| {
-                                let before = inp.peek().clone();
-                                let mut next = before.with_option(&o);
-                                next.kept = true;
-                                // Using an offered section swaps it with the sheet's own,
-                                // so the contractor keeps the same set of options.
-                                if let Some(d) = &alts {
-                                    let chosen = choice_of(&next, &o.pick);
-                                    if super::alternates::offered(Some(d), &chosen) {
-                                        super::alternates::toggle(d, chosen, String::new(), false);
-                                        let old = choice_of(&before, &before.pick());
-                                        super::alternates::toggle(d, old, String::new(), true);
-                                    }
-                                }
-                                inp.set(next);
-                                bump_generation(generation);
-                            }
-                        },
-                    }
-                }
-            }
-            if let Some(result) = live_result.clone() {
-                Pod { collapsible: true, stack: true, title: "Contractor options",
-                    note: "Other sections the contractor may use instead of this one. Each is checked again with this sheet's loads whenever it is read, and all of them show on the project's Schedules page under this mark.".to_string(),
-                    Wide {
-                        match alts.clone() {
-                            Some(d) => rsx! { super::alternates::AlternatesList { doc: d, own: own_choice.clone() } },
-                            None => rsx! { p { class: "muted", "Save the sheet in a project to offer alternates." } },
-                        }
-                    }
-                }
+                OptionsPod { doc: doc.clone() }
                 Pod { collapsible: true, stack: true, title: "Shear, moment, and deflection",
                     Wide {
                         SketchView { sketch: diagrams(&i, Some(&result)) }
@@ -415,106 +404,36 @@ fn DeflectionTable(result: WoodBeamResult) -> Element {
     }
 }
 
-#[component]
-fn SizingTable(
-    options: Vec<SizeOption>,
-    input: WoodBeamInput,
-    suggested: Option<SizeOption>,
-    alts: Option<Doc<AlternatesState>>,
-    on_use: EventHandler<SizeOption>,
-) -> Element {
-    let mut show_all = use_signal(|| false);
-    let mut families: Vec<(usize, String)> = Vec::new();
-    for o in &options {
-        if !families.iter().any(|(k, _)| *k == o.try_index) {
-            families.push((o.try_index, o.family.clone()));
-        }
-    }
-    let studs = |o: &SizeOption| -> String {
-        match o.studs.first() {
-            None | Some(0) if o.studs.iter().all(|s| *s == 0) => "—".into(),
-            Some(a) if o.studs.iter().all(|s| s == a) => format!("{a}"),
-            _ => o.studs.iter().map(|n| if *n == 0 { "—".to_string() } else { n.to_string() }).collect::<Vec<_>>().join(" / "),
-        }
+/// A row of the sizing table: weight and the jack studs each support needs.
+fn size_row(i: &WoodBeamInput, o: &SizeOption, suggested: bool) -> SizeRow {
+    let studs = match o.studs.first() {
+        None => "—".into(),
+        Some(0) if o.studs.iter().all(|s| *s == 0) => "—".into(),
+        Some(a) if o.studs.iter().all(|s| s == a) => format!("{a}"),
+        _ => o.studs.iter().map(|n| if *n == 0 { "—".to_string() } else { n.to_string() }).collect::<Vec<_>>().join(" / "),
     };
-    rsx! {
-        p { class: "muted",
-            "Every section of each family ticked under Size these, checked with this sheet's supports and loads, lightest first. Use puts a section on the sheet and keeps it; Offer gives a passing section to the contractor as an alternate (tick several)."
-        }
-        if options.is_empty() {
-            p { class: "muted", "Nothing to show: tick a family under Size these, or loosen the widest and deepest section that fit." }
-        }
-        table { class: "rs-table",
-            thead { tr { th { class: "l", "Section" } th { "Weight, plf" } th { "Worst" } th { "Governs" } th { "Jack studs" } th { "" } th { "Offer" } } }
-            tbody {
-                for (k, family) in families.iter() {
-                    tr { key: "fam-{k}", td { class: "l", colspan: "7", strong { "{family}" } } }
-                    for (n, o) in options.iter().filter(|o| o.try_index == *k).enumerate().filter(|(n, o)| show_all() || (*n < 3 && o.passes) || (*n == 0)) {
-                        {
-                            let on_sheet = input.is_on_sheet(o);
-                            let is_suggested = suggested.as_ref() == Some(o);
-                            let choice = choice_of(&input.with_option(o), &o.pick);
-                            let on = super::alternates::offered(alts.as_ref(), &choice);
-                            let usable = alts.is_some() && (o.passes || on) && !on_sheet;
-                            let why = if alts.is_none() {
-                                "Save the sheet in a project to offer alternates"
-                            } else if !o.passes {
-                                "Only a passing section can be offered"
-                            } else {
-                                "Offer this section to the contractor as an alternate"
-                            };
-                            let alts = alts.clone();
-                            let label = o.label.clone();
-                            let row_class = if on_sheet && !o.passes { "bad" } else if on_sheet { "strong" } else { "" };
-                            rsx! {
-                                tr { key: "{k}-{n}", class: row_class,
-                                    td { class: "l", "{o.label}" }
-                                    td { "{o.weight_plf:.1}" }
-                                    td { class: if o.ratio > 1.0 { "bad" } else { "ok" }, {pct(o.ratio)} }
-                                    td { "{o.governs}" }
-                                    td { {studs(o)} }
-                                    td {
-                                        if on_sheet && !input.kept && is_suggested {
-                                            span { class: "ok", "Suggested, on sheet" }
-                                        } else if on_sheet {
-                                            span { class: if o.passes { "muted" } else { "bad" }, "On sheet (kept)" }
-                                        } else {
-                                            if is_suggested {
-                                                span { class: "muted", "Suggested " }
-                                            }
-                                            button {
-                                                class: "btn small",
-                                                r#type: "button",
-                                                onclick: {
-                                                    let o = o.clone();
-                                                    move |_| on_use.call(o.clone())
-                                                },
-                                                "Use"
-                                            }
-                                        }
-                                    }
-                                    td {
-                                        input {
-                                            r#type: "checkbox",
-                                            title: why,
-                                            checked: on,
-                                            disabled: !usable,
-                                            onchange: move |e: Event<FormData>| {
-                                                if let Some(d) = &alts {
-                                                    super::alternates::toggle(d, choice.clone(), label.clone(), e.checked());
-                                                }
-                                            },
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Button { small: true, onclick: move |_| show_all.toggle(), if show_all() { "Show the three lightest" } else { "Show all sizes" } }
+    SizeRow {
+        group: o.family.clone(),
+        label: o.label.clone(),
+        cells: vec![format!("{:.1}", o.weight_plf), studs],
+        ratio: o.ratio,
+        governs: o.governs.clone(),
+        passes: o.passes,
+        suggested,
+        choice: choice_of(&i.with_option(o)),
     }
+}
+
+/// The sheet with a ticked option the table does not list on it.
+fn with_choice(i: &WoodBeamInput, choice: &Value) -> Option<WoodBeamInput> {
+    serde_json::from_value(WoodBeamCalc.with_choice(&serde_json::to_value(i).ok()?, choice)).ok()
+}
+
+/// The sheet's whole check for one ticked option.
+fn run_beam(input: &Value) -> Result<Ran, String> {
+    let i: WoodBeamInput = serde_json::from_value(input.clone()).map_err(|e| e.to_string())?;
+    let r = check_beam(&i)?;
+    Ok(Ran { governing: governing(&r), passes: r.passes, rows: summary_rows(&r), result: serde_json::to_value(&r).map_err(|e| e.to_string())? })
 }
 
 fn n0(x: f64) -> String {
@@ -585,16 +504,9 @@ fn summary_rows(r: &WoodBeamResult) -> Vec<(String, String)> {
 
 /// The sheet's own part of the report: the summary, the diagrams, every
 /// combination and the reactions. Inputs and steps are added by `SheetDoc`.
-fn report_body(rep: &mut ses_report::Report, i: &WoodBeamInput, r: &WoodBeamResult, offer: &[(String, bool, f64)]) {
+fn report_body(rep: &mut ses_report::Report, i: &WoodBeamInput, r: &WoodBeamResult) {
     rep.h2("Summary");
     rep.kv(&summary_rows(r));
-    if !offer.is_empty() {
-        rep.h2("Contractor options (alternates)");
-        let rows: Vec<Vec<String>> = std::iter::once(vec![r.section.label.clone(), pct(r.ratio), "on sheet".into()])
-            .chain(offer.iter().map(|(l, ok, ratio)| vec![format!("or {l}"), pct(*ratio), if *ok { "works".into() } else { "no longer works".into() }]))
-            .collect();
-        rep.table(&["Section", "Ratio", ""], &rows, Some(0));
-    }
     rep.h2("Shear, moment, and deflection");
     rep.raw(&format!(r#"<div class="fig">{}</div>"#, sketch_html(&diagrams(i, Some(r)))));
     rep.h2("Load combinations (ASD)");

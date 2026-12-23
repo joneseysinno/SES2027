@@ -26,7 +26,7 @@ use ses_calc::work::{SUMMARY_KEY_ROWS, Work, WorkStep};
 
 use crate::doc::{Meta, Report, label_of, shown_value, load_list_html, table_input_html, worst_each};
 use crate::textbook::{Textbook, commentary, sources_html, step_matches};
-use crate::{esc, math};
+use crate::{OptionSheet, esc, math};
 
 /// What a node of the result graph is. In reading order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -37,6 +37,8 @@ pub enum Kind {
     Key,
     /// What gets built or ordered: a bar schedule, the options offered.
     Schedules,
+    /// Members ticked for the contractor, beside the sheet's own (ADR 0131).
+    Options,
     Inputs,
     Tables,
     Figures,
@@ -47,11 +49,12 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Verdict,
         Kind::Checks,
         Kind::Key,
         Kind::Schedules,
+        Kind::Options,
         Kind::Inputs,
         Kind::Tables,
         Kind::Figures,
@@ -68,6 +71,7 @@ impl Kind {
             Kind::Checks => "checks",
             Kind::Key => "key",
             Kind::Schedules => "schedules",
+            Kind::Options => "options",
             Kind::Inputs => "inputs",
             Kind::Tables => "tables",
             Kind::Figures => "figures",
@@ -88,6 +92,7 @@ impl Kind {
             Kind::Checks => "Governing checks",
             Kind::Key => "Key results",
             Kind::Schedules => "Schedules",
+            Kind::Options => "Options for the contractor",
             Kind::Inputs => "Inputs",
             Kind::Tables => "Result tables",
             Kind::Figures => "Pictures",
@@ -147,7 +152,7 @@ impl Slice {
             one_picture: true,
             short_inputs: true,
             one_page: true,
-            ..Slice::of("One page", &[Kind::Verdict, Kind::Checks, Kind::Key, Kind::Schedules, Kind::Inputs, Kind::Figures])
+            ..Slice::of("One page", &[Kind::Verdict, Kind::Checks, Kind::Key, Kind::Schedules, Kind::Options, Kind::Inputs, Kind::Figures])
         }
     }
 
@@ -160,6 +165,7 @@ impl Slice {
                 Kind::Checks,
                 Kind::Key,
                 Kind::Schedules,
+                Kind::Options,
                 Kind::Inputs,
                 Kind::Tables,
                 Kind::Figures,
@@ -196,6 +202,8 @@ pub struct Sheet<'a> {
     pub own: &'a [(String, String)],
     /// What gets built, in the same form. On the one page too.
     pub schedules: &'a [(String, String)],
+    /// The sheet's own member, then every other one ticked.
+    pub options: Option<(&'a OptionSheet, &'a [OptionSheet])>,
     /// `None`: the sheet has no inputs of its own to list (its values name
     /// their sources instead).
     pub schema: Option<&'a Schema>,
@@ -280,6 +288,9 @@ impl ResultGraph {
         }
         for (t, _) in s.schedules {
             g.add(Kind::Schedules, t, t, t);
+        }
+        for o in s.options.into_iter().flat_map(|o| o.1) {
+            g.add(Kind::Options, &o.label, &o.label, "");
         }
         for (t, _) in s.own {
             g.add(Kind::Tables, t, t, t);
@@ -445,6 +456,14 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
         r.raw("</div></div>");
     }
     parts(&mut r, s.schedules.iter().filter(|(t, _)| has(Kind::Schedules, t)));
+    if let Some((own, options)) = s.options.filter(|_| slice.shows(Kind::Options)) {
+        // Each option's numbers, unless its steps follow below.
+        if slice.shows(Kind::Tables) && (slice.answers_only || !slice.shows(Kind::Steps)) {
+            r.options_report(own, options);
+        } else {
+            r.options_summary(own, options);
+        }
+    }
     let figures: Vec<&View> = {
         let used = input_views(s.schema, s.input);
         let own = s.views.iter().filter(|v| !used.contains(&v.id));
@@ -501,6 +520,9 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
         r.raw(&format!(r#"<div class="book">{}</div>"#, commentary(&text)));
     } else if !slice.answers_only {
         r.detailed_steps(&kept);
+    }
+    if let Some((_, options)) = s.options.filter(|_| slice.shows(Kind::Options) && slice.shows(Kind::Steps) && !slice.answers_only) {
+        r.options_detailed(options);
     }
     if slice.shows(Kind::Sources) {
         if book.is_some() {
@@ -676,7 +698,7 @@ mod tests {
     }
 
     fn sheet<'a>(f: &'a Fixture, meta: &'a Meta, exprs: &'a BTreeMap<String, String>) -> Sheet<'a> {
-        Sheet { meta, governing: &f.governing, passes: Some(true), own: &f.own, schedules: &[], schema: None, input: &Value::Null, exprs, views: &f.views, work: &f.work, warnings: &f.warnings, book: None }
+        Sheet { meta, governing: &f.governing, passes: Some(true), own: &f.own, schedules: &[], options: None, schema: None, input: &Value::Null, exprs, views: &f.views, work: &f.work, warnings: &f.warnings, book: None }
     }
 
     #[test]
@@ -727,5 +749,24 @@ mod tests {
         assert!(h.contains("Results of each step") && !h.contains(r#"class="step""#));
         let h = html(&f, &Slice { checks_only: true, ..Slice::detailed() });
         assert!(h.contains("Bending stress") && !h.contains("Shear stress") && !h.contains("shear picture"));
+    }
+
+    #[test]
+    fn every_ticked_option_is_in_every_view_that_ships() {
+        let f = fixture();
+        let (meta, exprs) = (Meta::default(), BTreeMap::new());
+        let own = OptionSheet { label: "(3) 2x10".into(), passes: true, ..Default::default() };
+        let step = WorkStep { title: "Bending of the LVL".into(), ..Default::default() };
+        let lvl = OptionSheet { label: "LVL".into(), passes: true, work: Work { steps: vec![step], ..Default::default() }, ..Default::default() };
+        let all = [lvl];
+        let s = Sheet { options: Some((&own, &all)), ..sheet(&f, &meta, &exprs) };
+        for v in Slice::built_in() {
+            assert!(page(&s, &v).contains("or LVL"), "{}", v.name);
+        }
+        assert!(!page(&s, &Slice::one_page()).contains("Bending of the LVL"));
+        assert!(page(&s, &Slice::detailed()).contains("Bending of the LVL"));
+        let mut without = Slice::detailed();
+        without.show.remove(&Kind::Options);
+        assert!(!page(&s, &without).contains("LVL"));
     }
 }

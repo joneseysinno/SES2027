@@ -365,6 +365,11 @@ impl Controls {
     }
 
     /// Returns true when the frame must be redrawn.
+    /// Whether a press here would take hold of a handle.
+    pub fn over_handle(&self, px: (f64, f64)) -> bool {
+        self.maker.tool == Tool::Look && self.handle_at(px).is_some()
+    }
+
     pub fn pointer_down(&mut self, px: (f64, f64), button: Button, mods: Mods) -> bool {
         self.cursor = Some(px);
         if button == Button::Left
@@ -608,14 +613,14 @@ impl Controls {
     }
 
     /// How far the grid reaches when it is hooked to a part's face: the
-    /// part's size and half again, at least a few coarse lines.
+    /// whole part and a little past it (the zero is at a corner).
     pub fn grid_reach(&self) -> Option<Length> {
         let face = self.grid.plane.reference?;
         let s = self.scene.as_ref()?;
         let n = s.nodes.get(face.part as usize)?;
-        let (lo, hi) = n.bounds()?;
+        let (lo, hi) = n.bounds().or_else(|| s.subtree_extent(face.part as usize))?;
         let coarse = self.grid.levels(&self.camera, self.pivot())[2];
-        let size = (hi - lo).length() * 0.6 + coarse.quanta() as f64;
+        let size = (hi - lo).length() * 1.15 + coarse.quanta() as f64;
         Some(Length::from_quanta(size.round() as i64))
     }
 

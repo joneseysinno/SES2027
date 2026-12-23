@@ -13,7 +13,7 @@ use ses_calc::work::{Work, WorkStep};
 use ses_criteria::DesignCriteria;
 use ses_calc::{Governing, Method, Outcome, fingerprint};
 use ses_report::slice::Kind;
-use ses_report::{Meta, Report, ResultGraph, Sheet, Slice};
+use ses_report::{Meta, OptionSheet, Report, ResultGraph, Sheet, Slice};
 use suite_analysis::dto::BookView;
 
 #[derive(Clone, PartialEq, Default)]
@@ -43,6 +43,9 @@ pub struct SheetDoc {
     /// Expressions the numbers were worked from, by path (printed under
     /// each input).
     pub exprs: std::collections::BTreeMap<String, String>,
+    /// The sheet's own member and the ones ticked beside it on the sizing
+    /// table, each worked in full (ADR 0131). None on a sheet with no choice.
+    pub options: Option<(OptionSheet, Vec<OptionSheet>)>,
 }
 
 impl SheetDoc {
@@ -79,6 +82,7 @@ impl SheetDoc {
             own: Vec::new(),
             schedules: Vec::new(),
             warnings: Vec::new(),
+            options: None,
         }
     }
 
@@ -143,6 +147,12 @@ impl SheetDoc {
         self
     }
 
+    /// The options ticked on the sizing table, printed at every level.
+    pub fn options(mut self, own: OptionSheet, options: Vec<OptionSheet>) -> Self {
+        self.options = Some((own, options));
+        self
+    }
+
     fn meta(&self) -> Meta {
         Meta {
             title: self.title.clone(),
@@ -177,6 +187,7 @@ impl SheetDoc {
             passes: self.passes,
             own: &self.own,
             schedules: &self.schedules,
+            options: self.options.as_ref().map(|(own, o)| (own, o.as_slice())),
             schema: self.schema.as_ref(),
             input: &self.input,
             exprs: &self.exprs,

@@ -188,3 +188,18 @@ limits
   - Seismic hoops (Chapter 18) are not checked.
 hand
   16 d_b, 48 d_tie and the least side; for a spiral, 4 A_sp / (D_c s) against the formula.
+
+topic options | Options: other sections the contractor may build
+cite aci-318-19 @ 10.5.1.1 | Each option meets the design strength requirement on its own.
+idea
+  A column can often be built more than one way. The sizing table on the input page lists sections that pass; Use puts one on the sheet, and Option ticks others the contractor may build instead.
+derivation
+  Nothing new is derived. An option is this sheet with only the section, bars and ties changed. Every check in this book runs again for it with the same height, bracing, loads and conditions, and its results print after the sheet's own.
+why
+  Each option is checked again whenever the sheet is read, so one that stops working after a load change is marked instead of staying in the package unnoticed.
+assumes
+  - The option stands in the same place with the same end conditions.
+limits
+  - Splices, dowels and the footing below are not changed by an option; check them for the column actually built.
+hand
+  Put the option on the sheet with Use: the whole check prints for it, and its ratios should match the ones printed for the option.

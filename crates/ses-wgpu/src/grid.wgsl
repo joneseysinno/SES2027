@@ -127,7 +127,10 @@ fn fs(in: VsOut) -> FsOut {
     out.color = vec4f(color, a);
     // Depth of the plane so parts (step 4) hide the grid behind them.
     // Reversed depth: 1 at the eye, 0 at infinity.
-    let clip = f.view_proj * vec4f(p, 1.0);
+    // Hooked to a face, the plane and the face are one surface: a hair
+    // toward the eye, so the lines lie on the part and not in it.
+    let lift = select(0.0, t * 0.0008 + 0.5, f.flags.y > 0.0);
+    let clip = f.view_proj * vec4f(p - dir * lift, 1.0);
     out.depth = select(0.0, clamp(clip.z / clip.w, 0.0, 1.0), hit && !inside);
     return out;
 }

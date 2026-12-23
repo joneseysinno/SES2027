@@ -43,6 +43,11 @@ pub struct Context {
 pub(crate) const CARD_CSS: &str = r#"
 .dw3-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .dw3-labels span { position: absolute; white-space: nowrap; font-size: 11px; line-height: 1; padding: 2px 5px; border-radius: 4px; background: rgba(10,12,16,0.62); color: #dce6f5; }
+.dw3-labels span.tie { transform: translate(-50%, -50%); font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 4px 7px; border-radius: 999px; }
+.dw3-labels span.tie.near { background: #73d9ff; color: #0c1a22; }
+.dw3-labels span.tie.far { background: rgba(10,12,16,0.7); color: #9fdcf5; font-weight: 400; font-size: 11px; }
+.dw3-labels span.tie.caught { background: #ffd147; color: #2a2003; animation: dw3-pop 180ms ease-out; box-shadow: 0 0 0 3px rgba(255,209,71,0.28); }
+@keyframes dw3-pop { from { transform: translate(-50%, -50%) scale(1.45); } to { transform: translate(-50%, -50%) scale(1); } }
 .dw3-labels span.lv-System { color: #c9d6ff; font-weight: 600; }
 .dw3-labels span.lv-Assembly { color: #8fd6ff; }
 .dw3-labels span.lv-Element { color: #f6c86a; }

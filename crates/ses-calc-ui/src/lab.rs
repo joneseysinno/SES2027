@@ -404,6 +404,7 @@ fn SliceSample(input: Value) -> Element {
         passes: None,
         own: &own,
         schedules: &[],
+        options: None,
         schema: Some(&schema),
         input: &input,
         exprs: &exprs,

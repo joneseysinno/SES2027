@@ -1,0 +1,496 @@
+//! The library beside the 3D window (ADR 0130): everything that can be
+//! drawn with, seen before it is picked. Profiles show their true shape and
+//! browse by size without typing; systems (a wall, a floor, a roof) are the
+//! generic ones and the office's and project's own; details say where in
+//! the model they fit and join all of those places at once.
+
+use dioxus::prelude::*;
+use ses_ports::NodeRef;
+use ses_shapes::{Family, Outline, Section};
+use ses_ui::{use_action, use_api};
+use suite_draft::client;
+use suite_draft::dto::{ConnectRequest, DrawnDto, JunctionDto, ProtoDto};
+
+pub(crate) const LIBRARY_CSS: &str = r#"
+.lib-tabs { display: flex; gap: 2px; margin-bottom: 8px; border-bottom: 1px solid var(--line, #d9dde3); position: sticky; top: 0; background: var(--panel, #fff); z-index: 1; }
+.lib-tabs button { flex: 1; border: none; background: none; padding: 6px 4px; font-size: 12px; cursor: pointer; color: var(--muted, #5a6672); border-bottom: 2px solid transparent; }
+.lib-tabs button.on { color: inherit; font-weight: 600; border-bottom-color: #f0b545; }
+.lib-fams { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.lib-fams .dw-chip { padding: 2px 8px; }
+.lib-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+.lib-card { border: 1px solid var(--line, #d9dde3); border-radius: 6px; background: var(--panel, #fff); padding: 6px 4px; cursor: pointer; text-align: center; font-size: 11px; line-height: 1.3; color: inherit; min-width: 0; overflow-wrap: anywhere; }
+.lib-card:hover { border-color: #f0b545; }
+.lib-card:disabled { opacity: 0.5; cursor: default; }
+.lib-card.on { border-color: #f0b545; box-shadow: 0 0 0 1px #f0b545; }
+.lib-card svg { display: block; width: 100%; height: 52px; margin-bottom: 4px; }
+.lib-card .steel { fill: #6f86a3; }
+.lib-card .wood { fill: #c69a63; }
+.lib-card .line { fill: none; stroke: #4a5f7a; stroke-width: 1.5; stroke-linejoin: round; }
+.lib-card .side { fill: #b9c7d8; stroke: #4a5f7a; stroke-width: 1.5; stroke-linejoin: round; }
+.lib-card .top { fill: #e6ecf3; stroke: #4a5f7a; stroke-width: 1.5; stroke-linejoin: round; }
+.lib-card small { display: block; color: var(--muted, #7a8494); font-size: 10px; }
+.lib-fit { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+"#;
+
+/// The panel's tabs.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Shelf {
+    Profiles,
+    Systems,
+    Details,
+    /// What is in the model so far.
+    Model,
+}
+
+const SHELVES: [(Shelf, &str); 4] = [
+    (Shelf::Profiles, "Profiles"),
+    (Shelf::Systems, "Systems"),
+    (Shelf::Details, "Details"),
+    (Shelf::Model, "In the model"),
+];
+
+/// Families as an engineer asks for them.
+const FAMILIES: [(&str, &[Family]); 10] = [
+    ("W", &[Family::W]),
+    ("HSS", &[Family::Hss, Family::HssRound]),
+    ("L", &[Family::L]),
+    ("C", &[Family::C]),
+    ("MC", &[Family::MC]),
+    ("Pipe", &[Family::Pipe]),
+    ("HP", &[Family::HP]),
+    ("S", &[Family::S]),
+    ("M", &[Family::M]),
+    ("Lumber", &[Family::Lumber]),
+];
+
+/// The generic systems (ADR 0110): each a see-through box at the office's
+/// default size, drawn by its own gesture: prototype, label, the window's
+/// tool, and the hint shown while drawing.
+pub(crate) const GENERIC: [(&str, &str, &str, &str); 6] = [
+    ("generic/wall", "Wall", "path", "Click the corners along the wall; click the last again or Enter to finish"),
+    ("generic/beam", "Beam", "line", "Click where the beam starts and where it ends: on wall tops, column tops, anywhere"),
+    ("generic/column", "Column", "point", "Click where the column stands; it reaches up to what is above it"),
+    ("generic/floor", "Floor", "outline", "Click the floor's corners; back to the first closes it"),
+    ("generic/roof", "Roof", "outline", "Click the roof's corners; back to the first closes it (pitch comes later)"),
+    ("generic/footing", "Footing", "path", "Click along the footing; click the last again or Enter to finish"),
+];
+
+/// A system taken off the shelf, and how it is drawn.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Taken {
+    pub proto: String,
+    pub label: String,
+    /// The window's tool.
+    pub tool: &'static str,
+    pub hint: &'static str,
+}
+
+/// Which generic system a prototype is one of, by its kind.
+fn generic_of(kind: &str) -> usize {
+    GENERIC
+        .iter()
+        .position(|(id, ..)| kind.contains(id.trim_start_matches("generic/")))
+        .unwrap_or(0)
+}
+
+/// The tool a prototype is drawn with; None when it is not drawn by hand.
+fn taken(p: &ProtoDto) -> Option<Taken> {
+    let g = GENERIC[generic_of(&p.kind)];
+    let tool = match p.draw_by.as_str() {
+        "point" => "point",
+        "polygon" => "outline",
+        // A beam runs from one place to another, once.
+        "path" if g.2 == "line" => "line",
+        "path" => "path",
+        _ => return None,
+    };
+    Some(Taken {
+        proto: p.id.clone(),
+        label: p.name.clone(),
+        tool,
+        hint: if tool == g.2 { g.3 } else { "Click its corners; Enter finishes" },
+    })
+}
+
+/// Every section of some families, grouped by series, in list order.
+fn shelved(fams: &[Family]) -> Vec<(String, Vec<Section>)> {
+    let mut out: Vec<(String, Vec<Section>)> = Vec::new();
+    let lumber = ses_shapes::lumber_names().into_iter().filter_map(|n| ses_shapes::find(&n));
+    for s in ses_shapes::steel().iter().cloned().chain(lumber) {
+        if !fams.contains(&s.family) {
+            continue;
+        }
+        let series = s.series().to_string();
+        match out.iter_mut().find(|(n, _)| *n == series) {
+            Some((_, l)) => l.push(s),
+            None => out.push((series, vec![s])),
+        }
+    }
+    out
+}
+
+/// Sections for what was typed: `10x22` finds `W10x22` too.
+fn search(typed: &str) -> Vec<Section> {
+    let typed = typed.trim();
+    let mut names = ses_shapes::suggest(typed, 60);
+    if typed.starts_with(|c: char| c.is_ascii_digit()) {
+        for f in ["W", "HSS", "L", "C", "MC", "HP", "S", "M", "Pipe"] {
+            names.extend(ses_shapes::suggest(&format!("{f}{typed}"), 12));
+        }
+    }
+    names.iter().filter_map(|n| ses_shapes::find(n)).collect()
+}
+
+/// The section's true outline as SVG shapes, `across` inches filling the
+/// picture, so sizes beside each other compare.
+fn picture(o: &Outline, across: f64) -> String {
+    let (w, d) = o.size();
+    let (x0, y0) = ((across - w) / 2.0, (across - d) / 2.0);
+    let ring = |pts: &[[f64; 2]]| {
+        let p: Vec<String> = pts
+            .iter()
+            .map(|p| format!("{:.3} {:.3}", x0 + p[0], y0 + d - p[1]))
+            .collect();
+        format!("M{}Z", p.join("L"))
+    };
+    let path = match (o.corners(), *o) {
+        (Some((out, hole)), _) => ring(&out) + &hole.map(|h| ring(&h)).unwrap_or_default(),
+        (None, Outline::Round { od, t }) => {
+            let circle = |r: f64| {
+                let (c, l) = (across / 2.0, across / 2.0 - r);
+                format!("M{l:.3} {c:.3}a{r:.3} {r:.3} 0 1 0 {0:.3} 0a{r:.3} {r:.3} 0 1 0 -{0:.3} 0Z", 2.0 * r)
+            };
+            circle(od / 2.0) + &circle(od / 2.0 - t)
+        }
+        _ => String::new(),
+    };
+    format!(r#"<path fill-rule="evenodd" d="{path}"/>"#)
+}
+
+fn biggest(l: &[Section]) -> f64 {
+    l.iter()
+        .map(|s| s.outline.size())
+        .map(|(w, d)| w.max(d))
+        .fold(1.0, f64::max)
+        * 1.04
+}
+
+/// A small picture of a generic system.
+fn pictogram(i: usize) -> &'static str {
+    match i {
+        0 => r#"<path class="side" d="M8 22L50 38V54L8 38Z"/><path class="top" d="M8 22L14 19L56 35L50 38Z"/><path class="side" d="M50 38L56 35V51L50 54Z"/>"#,
+        1 => r#"<path class="top" d="M6 34L50 16L58 19L14 37Z"/><path class="side" d="M14 37L58 19V27L14 45Z"/><path class="side" d="M6 34L14 37V45L6 42Z"/>"#,
+        2 => r#"<path class="top" d="M26 12L32 9L38 12L32 15Z"/><path class="side" d="M26 12L32 15V55L26 52Z"/><path class="side" d="M32 15L38 12V52L32 55Z"/>"#,
+        3 => r#"<path class="top" d="M4 32L32 20L60 32L32 44Z"/><path class="side" d="M4 32L32 44V49L4 37Z"/><path class="side" d="M32 44L60 32V37L32 49Z"/>"#,
+        4 => r#"<path class="top" d="M4 40L24 20L60 28L40 48Z"/><path class="side" d="M4 40L40 48V52L4 44Z"/><path class="side" d="M40 48L60 28V32L40 52Z"/>"#,
+        _ => r#"<path class="side" d="M4 34L44 50V58L4 42Z"/><path class="top" d="M4 34L18 28L58 44L44 50Z"/><path class="side" d="M44 50L58 44V52L44 58Z"/><path class="line" d="M11 31V20L51 36V47"/>"#,
+    }
+}
+
+#[component]
+fn ProfileCard(section: Section, across: f64, on: bool, disabled: bool, on_pick: EventHandler<String>) -> Element {
+    let name = section.name.clone();
+    let tone = if section.family == Family::Lumber { "wood" } else { "steel" };
+    let (w, d) = section.outline.size();
+    let about = match section.props.weight {
+        Some(plf) => format!("{plf} lb/ft"),
+        None => format!("{w} × {d}"),
+    };
+    rsx! {
+        button { class: if on { "lib-card on" } else { "lib-card" }, disabled,
+            title: "{section.name}: {w:.2} in wide, {d:.2} in deep, area {section.props.area:.2} in². Click in the window to stand it, pull to lay it",
+            onclick: move |_| on_pick.call(name.clone()),
+            svg { view_box: "0 0 {across} {across}", class: "{tone}", dangerous_inner_html: picture(&section.outline, across) }
+            "{section.name}"
+            small { "{about}" }
+        }
+    }
+}
+
+/// Profiles by family and size, each drawn as it is.
+#[component]
+fn Profiles(picked: Option<String>, used: Vec<String>, disabled: bool, on_pick: EventHandler<String>) -> Element {
+    let mut typed = use_signal(String::new);
+    let mut family = use_signal(|| 0usize);
+    let mut series = use_signal(|| None::<String>);
+    let shelf = use_memo(move || shelved(FAMILIES[family()].1));
+    let found = use_memo(move || if typed().trim().is_empty() { Vec::new() } else { search(&typed()) });
+    let is = move |s: &Section| picked.as_deref() == Some(s.name.as_str());
+    let used: Vec<Section> = used.iter().filter_map(|n| ses_shapes::find(n)).collect();
+    rsx! {
+        ses_ui::EngineerInput { compact: true, placeholder: "Find one: W10x22, 10x22, HSS6", text: typed(), on_text: move |t: String| typed.set(t) }
+        if !typed.read().trim().is_empty() {
+            if found.read().is_empty() {
+                p { class: "dw3-note", "No profile is called that." }
+            }
+            div { class: "lib-grid", style: "margin-top: 8px",
+                for s in found.read().iter() {
+                    ProfileCard { key: "{s.name}", section: s.clone(), across: biggest(std::slice::from_ref(s)), on: is(s), disabled, on_pick }
+                }
+            }
+        } else {
+            if !used.is_empty() {
+                h4 { "In this drawing" }
+                div { class: "lib-grid",
+                    for s in used.iter() {
+                        ProfileCard { key: "{s.name}", section: s.clone(), across: biggest(&used), on: is(s), disabled, on_pick }
+                    }
+                }
+            }
+            div { class: "lib-fams",
+                for (i, (name, _)) in FAMILIES.iter().enumerate() {
+                    button { key: "{name}", class: if family() == i { "dw-chip on" } else { "dw-chip" },
+                        onclick: move |_| { series.set(None); family.set(i); }, "{name}" }
+                }
+            }
+            div { class: "lib-fams",
+                for (name, _) in shelf.read().iter() {
+                    {
+                        let on = series.read().as_deref() == Some(name);
+                        let n = name.clone();
+                        rsx! {
+                            button { key: "{name}", class: if on { "dw-chip on" } else { "dw-chip" },
+                                onclick: move |_| series.set(if on { None } else { Some(n.clone()) }), "{name}" }
+                        }
+                    }
+                }
+            }
+            for (name, l) in shelf.read().iter().filter(|(n, _)| series.read().as_ref().is_none_or(|s| s == n)) {
+                h4 { key: "{name}", "{name}" }
+                div { class: "lib-grid",
+                    for s in l.iter() {
+                        ProfileCard { key: "{s.name}", section: s.clone(), across: biggest(l), on: is(s), disabled, on_pick }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn SystemCard(take: Taken, picture: usize, note: String, on: bool, disabled: bool, on_take: EventHandler<Taken>) -> Element {
+    let t = take.clone();
+    rsx! {
+        button { class: if on { "lib-card on" } else { "lib-card" }, disabled, title: "{take.hint}",
+            onclick: move |_| on_take.call(t.clone()),
+            svg { view_box: "0 0 64 64", dangerous_inner_html: pictogram(picture) }
+            "{take.label}"
+            small { "{note}" }
+        }
+    }
+}
+
+/// Where `detail` fits and nothing joins yet.
+fn open_places<'a>(d: &'a DrawnDto, detail: &'a str) -> impl Iterator<Item = &'a JunctionDto> {
+    d.junctions
+        .iter()
+        .filter(move |j| j.connected.is_none() && j.details.iter().any(|o| o.proto == detail))
+}
+
+/// Details, and the places in the model each could join.
+#[component]
+fn Details(project: String, drawn: Option<DrawnDto>, protos: Vec<ProtoDto>, on_changed: EventHandler<()>) -> Element {
+    let api = use_api();
+    let action = use_action();
+    let drawn = drawn.unwrap_or_default();
+    let mut rows: Vec<(ProtoDto, usize, usize)> = protos
+        .into_iter()
+        .filter(|p| p.connection)
+        .map(|p| {
+            let open = open_places(&drawn, &p.id).count();
+            let joined = drawn
+                .junctions
+                .iter()
+                .filter(|j| j.connected.as_ref().and_then(|c| c.proto.as_deref()) == Some(p.id.as_str()))
+                .count();
+            (p, open, joined)
+        })
+        .collect();
+    // What can be used now comes first.
+    rows.sort_by_key(|(p, open, joined)| (*open == 0, *joined == 0, p.name.clone()));
+    rsx! {
+        p { class: "dw3-note", "A detail joins two faces that meet: a floor on a wall's top, a beam on a wall. The model is searched for places each one fits." }
+        {action.error()}
+        for (p, open, joined) in rows {
+            div { key: "{p.id}", class: "dw3-part",
+                div { class: "dw3-head", strong { "{p.name}" } span { class: "dw3-note", if p.checked { "checked" } else { "unchecked" } } }
+                div { class: "lib-fit",
+                    if open > 0 {
+                        button { class: "dw-chip", disabled: action.busy(),
+                            title: "Join every place it fits that is not joined yet. Each one can be undone.",
+                            onclick: {
+                                let (api, project, detail) = (api.clone(), project.clone(), p.id.clone());
+                                move |_| {
+                                    let Ok(pid) = project.parse::<NodeRef>() else { return };
+                                    let (api, detail) = (api.clone(), detail.clone());
+                                    action.run(async move {
+                                        let done = join_all(&api, pid, &detail).await;
+                                        // Some may be joined even when one was refused.
+                                        on_changed.call(());
+                                        done
+                                    });
+                                }
+                            },
+                            if open == 1 { "Join the 1 place it fits" } else { "Join all {open} places it fits" }
+                        }
+                    } else if joined == 0 {
+                        span { class: "dw3-note", "Fits nowhere in the model yet" }
+                    }
+                    if joined > 0 { span { class: "dw3-note", "Joins {joined} now" } }
+                }
+            }
+        }
+    }
+}
+
+/// Join every open place `detail` fits, one after another: joining one can
+/// change the others, so each is read from the model as it then is.
+async fn join_all(api: &ses_ui::ApiClient, project: NodeRef, detail: &str) -> Result<(), ses_ui::ApiError> {
+    let mut d = client::drawn_model(api, project).await?;
+    let most = open_places(&d, detail).count();
+    for _ in 0..most {
+        let Some(j) = open_places(&d, detail).next().cloned() else { break };
+        let body = ConnectRequest {
+            revision: d.revision,
+            detail: detail.to_string(),
+            a: j.a,
+            a_port: j.a_port,
+            b: j.b,
+            b_port: j.b_port,
+        };
+        d = client::connect(api, project, &body).await?;
+    }
+    Ok(())
+}
+
+/// The shelves, and the one open. `model` is the last tab's content; a
+/// drawing outside the model has only profiles.
+#[component]
+pub fn Library(
+    project: String,
+    /// Whether the window can take something now.
+    ready: bool,
+    /// The window shows the project's model (else a loose drawing).
+    in_model: bool,
+    /// The profile in hand, when that is what is out.
+    profile: Option<String>,
+    /// Profiles the drawing already has.
+    used: Vec<String>,
+    /// The system in hand, when that is what is out.
+    system: Option<String>,
+    drawn: Option<DrawnDto>,
+    protos: Vec<ProtoDto>,
+    on_profile: EventHandler<String>,
+    on_system: EventHandler<Taken>,
+    on_changed: EventHandler<()>,
+    /// Something was picked in the window: show what it is.
+    show: Signal<Shelf>,
+    children: Element,
+) -> Element {
+    let mut show = show;
+    let open = if in_model { show() } else { Shelf::Profiles };
+    let own: Vec<(usize, Taken, String)> = protos
+        .iter()
+        .filter(|p| !p.connection && !p.id.starts_with("generic/"))
+        .filter_map(|p| {
+            let note = if p.own { "this project" } else { "office" };
+            Some((generic_of(&p.kind), taken(p)?, note.to_string()))
+        })
+        .collect();
+    rsx! {
+        style { {LIBRARY_CSS} }
+        div { class: "dw3-side",
+            div { class: "lib-tabs",
+                for (s, label) in SHELVES.into_iter().filter(|(s, _)| in_model || *s == Shelf::Profiles) {
+                    button { key: "{label}", class: if open == s { "on" } else { "" }, onclick: move |_| show.set(s), "{label}" }
+                }
+            }
+            match open {
+                Shelf::Profiles => rsx! {
+                    Profiles { picked: profile.clone(), used: used.clone(), disabled: !ready, on_pick: on_profile }
+                },
+                Shelf::Systems => rsx! {
+                    h4 { "Generic" }
+                    p { class: "dw3-note", "A see-through box at the office's usual size. Say what it is made of later." }
+                    div { class: "lib-grid",
+                        for (i, (id, label, tool, hint)) in GENERIC.into_iter().enumerate() {
+                            SystemCard { key: "{id}", picture: i, note: "", on: system.as_deref() == Some(id), disabled: !ready, on_take: on_system,
+                                take: Taken { proto: id.to_string(), label: label.to_string(), tool, hint } }
+                        }
+                    }
+                    for (i, (_, label, ..)) in GENERIC.into_iter().enumerate() {
+                        if own.iter().any(|o| o.0 == i) {
+                            h4 { key: "{label}", "{label}s" }
+                            div { class: "lib-grid",
+                                for (_, t, note) in own.iter().filter(|o| o.0 == i) {
+                                    SystemCard { key: "{t.proto}", picture: i, note: note.clone(), on: system.as_deref() == Some(t.proto.as_str()), disabled: !ready, on_take: on_system, take: t.clone() }
+                                }
+                            }
+                        }
+                    }
+                    details {
+                        summary { "Make and change systems" }
+                        crate::library_panel::LibraryPanel { project: project.clone(), protos: protos.clone(), on_changed }
+                    }
+                },
+                Shelf::Details => rsx! {
+                    Details { project: project.clone(), drawn: drawn.clone(), protos: protos.clone(), on_changed }
+                },
+                Shelf::Model => children,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_profile_is_on_a_shelf_once() {
+        let on: Vec<String> = FAMILIES
+            .iter()
+            .flat_map(|(_, f)| shelved(f))
+            .flat_map(|(_, l)| l)
+            .map(|s| s.name)
+            .collect();
+        let mut one = on.clone();
+        one.sort();
+        one.dedup();
+        assert_eq!(on.len(), one.len());
+        assert_eq!(on.len(), ses_shapes::steel().len() + ses_shapes::lumber_names().len());
+        let w = shelved(&[Family::W]);
+        assert!(w.iter().find(|(n, _)| n == "W10").unwrap().1.iter().any(|s| s.name == "W10x22"));
+    }
+
+    #[test]
+    fn a_size_alone_finds_the_shape() {
+        assert!(search("10x22").iter().any(|s| s.name == "W10x22"));
+        assert!(search("2x10").iter().any(|s| s.name == "2x10"));
+        assert!(search("nonsense").is_empty());
+    }
+
+    #[test]
+    fn systems_are_drawn_by_their_own_gesture() {
+        let p = |kind: &str, by: &str| ProtoDto {
+            own: false,
+            came_from: None,
+            office_changed: false,
+            id: "x".into(),
+            name: "X".into(),
+            kind: kind.into(),
+            draw_by: by.into(),
+            from: None,
+            connection: false,
+            checked: true,
+            values: Vec::new(),
+            ports: Vec::new(),
+        };
+        let tool = |kind, by| taken(&p(kind, by)).map(|t| t.tool);
+        assert_eq!(tool("wall", "path"), Some("path"));
+        assert_eq!(tool("system/beam", "path"), Some("line"));
+        assert_eq!(tool("system/column", "point"), Some("point"));
+        assert_eq!(tool("floor/deck", "polygon"), Some("outline"));
+        assert_eq!(tool("connection", "ports"), None);
+    }
+}

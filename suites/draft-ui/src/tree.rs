@@ -63,8 +63,9 @@ pub fn DraftTree(project: ReadSignal<String>, current: ReadSignal<String>) -> El
         }
 
         TreeGroup { label: "Models (3D)" }
-        TreeLeaf { to: to(DraftView::Building), label: "Building".to_string(), depth: 1, current: here.clone() }
-        TreeLeaf { to: to(DraftView::Model), label: "Drawn model (systems)".to_string(), depth: 1, current: here.clone() }
+        // Where everything is drawn: systems and pulled pieces (ADR 0130).
+        TreeLeaf { to: to(DraftView::Model), label: "3D model".to_string(), depth: 1, current: here.clone() }
+        TreeLeaf { to: to(DraftView::Building), label: "Building (from the sheets)".to_string(), depth: 1, current: here.clone() }
         match &*designs.read() {
             Some(Ok(l)) => rsx! {
                 for d in l.iter() {
@@ -81,11 +82,11 @@ pub fn DraftTree(project: ReadSignal<String>, current: ReadSignal<String>) -> El
             None => rsx! {},
         }
 
-        // Drawn by pulling (ADR 0128); "+ New drawing" is in the 3D window.
-        TreeGroup { label: "Drawings (3D)" }
+        // Drawings made before the model held them; each can be put in it.
         match &*drawings.read() {
-            Some(Ok(l)) if l.is_empty() => rsx! { TreeEmpty { message: "None yet: + New drawing in a 3D view" } },
+            Some(Ok(l)) if l.is_empty() => rsx! {},
             Some(Ok(l)) => rsx! {
+                TreeGroup { label: "Loose drawings (3D)" }
                 for d in l.iter() {
                     TreeLeaf {
                         key: "{d.id}",

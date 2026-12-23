@@ -49,7 +49,7 @@ pub fn schema() -> Schema {
                 "Unfactored end moments by case, ft·lb: x = 0 is the bottom, any other x the top. Single curvature (moments bending the column one way) is the severe case.",
             ),
             Group::new("optimizer", "Optimizer").view("section").note(
-                "The optimizer tries square (or round) sections from the smallest side up, each with the least steel that passes, and stops at the first that works.",
+                "The optimizer tries square (or round) sections from the smallest side up, each with the least steel that passes, and stops at the first that works. Use puts a row of the table on the sheet; Option adds one to the results and the print.",
             ),
         ],
         inputs: vec![
