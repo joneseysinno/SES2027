@@ -3308,6 +3308,7 @@ mod pulled {
             on,
             over: None,
             at: [Length::ZERO; 2],
+            kept: [None; 2],
             lay: on.map(|_| [Length::feet(1), Length::ZERO]),
             shape: Shape::Named(shape.into()),
             pull: Length::feet(pull_ft),
@@ -3387,6 +3388,34 @@ mod pulled {
         assert!(w.graph.list(spaces::PULL_PIECE).unwrap().is_empty());
         assert!(w.draft.list_drawings(&dft, project).unwrap().is_empty());
         assert!(matches!(w.draft.get_drawing(&dft, d.id), Err(SesError::NotFound(_))));
+    }
+
+    /// ADR 0136: why a piece is where it is belongs to the edge to its face.
+    #[test]
+    fn what_keeps_a_piece_is_on_the_edge_to_its_face() {
+        use ses_draw::Keep;
+        let w = world();
+        let (_, dft, project) = job(&w);
+        let d = w.draft.create_drawing(&dft, project, NewDrawing::default()).unwrap();
+        let mut kept = frame();
+        kept.pieces[1].kept = [Some(Keep::Share { n: 1, of: 2 }), Some(Keep::Offset { high: true, by: Length::inches(1) })];
+        let d = save(&w, &dft, &d, kept.clone()).unwrap();
+        assert_eq!(d.drawing, kept);
+        let nodes = w.graph.list(spaces::PULL_PIECE).unwrap();
+        for (_, bytes) in &nodes {
+            assert!(crate::server::store::raw(bytes).unwrap().get("kept").is_none());
+        }
+        let edge = || w.graph.edges_at(&nodes[0].0, Some(crate::kinds::ON_FACE)).unwrap();
+        assert_eq!(edge().len(), 1);
+        assert_eq!((edge()[0].attr("across"), edge()[0].attr("along")), (Some("1/2"), Some("high 16256")));
+        // Let go one way: the edge says so, and there is still one.
+        kept.pieces[1].kept[1] = None;
+        let d = save(&w, &dft, &d, kept.clone()).unwrap();
+        assert_eq!(d.drawing, kept);
+        assert_eq!((edge().len(), edge()[0].attr("along")), (1, None));
+        // A share there is no snap for is refused.
+        kept.pieces[1].kept[0] = Some(Keep::Share { n: 1, of: 0 });
+        assert!(matches!(save(&w, &dft, &d, kept), Err(SesError::Invalid(_))));
     }
 
     /// ADR 0134: one detail and a small node for each place, and the graph

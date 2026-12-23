@@ -3,14 +3,15 @@
 //! A drawing is one node; each piece is its own small node. What a piece
 //! sits on is a relationship (`draft.on_face`), not a field, so the graph
 //! can answer "what sits on this column" and another suite can read the
-//! same pieces. A joint's other face and the detail it is made to are
+//! same pieces. The same edge says what keeps the piece there, each way
+//! along that face (ADR 0136). A joint's other face and the detail it is made to are
 //! relationships too (ADR 0134). Nothing stores where a piece is in space. A save writes
 //! only the pieces that changed.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use ses_draw::{Detail, Drawing, FaceId, On, Piece};
+use ses_draw::{Detail, Drawing, FaceId, Kept, On, Piece};
 use ses_ports::{EdgeId, Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
 
 use super::DraftService;
@@ -89,7 +90,12 @@ struct Tie {
     role: &'static str,
     to: NodeRef,
     face: Option<String>,
+    /// What keeps the piece there, each way along the face ([`WAYS`]).
+    kept: Kept,
 }
+
+/// The attributes that hold it.
+const WAYS: [&str; 2] = ["across", "along"];
 
 impl Tie {
     fn edge(&self, piece: NodeRef) -> NewEdge {
@@ -97,10 +103,14 @@ impl Tie {
             self.kind,
             vec![Endpoint::new("piece", piece), Endpoint::new(self.role, self.to)],
         );
-        match &self.face {
+        let e = match &self.face {
             Some(f) => e.attr("face", f.clone()),
             None => e,
-        }
+        };
+        WAYS.into_iter().zip(self.kept).fold(e, |e, (way, keep)| match keep {
+            Some(k) => e.attr(way, k.to_string()),
+            None => e,
+        })
     }
 }
 
@@ -116,7 +126,7 @@ struct Held {
 
 /// A piece as its own record holds it.
 fn bare(p: &Piece) -> Piece {
-    Piece { on: None, over: None, ..p.clone() }
+    Piece { on: None, over: None, kept: [None; 2], ..p.clone() }
 }
 
 impl DraftService {
@@ -141,7 +151,8 @@ impl DraftService {
                     && let Some((kind, role)) = TIES.into_iter().find(|t| t.0 == e.kind)
                     && let Some(to) = e.role(role)
                 {
-                    ties.push((e.id, Tie { kind, role, to, face: e.attr("face").map(String::from) }));
+                    let kept = WAYS.map(|w| e.attr(w)?.parse().ok());
+                    ties.push((e.id, Tie { kind, role, to, face: e.attr("face").map(String::from), kept }));
                 }
             }
             let face = |role: &str| {
@@ -150,6 +161,7 @@ impl DraftService {
             };
             piece.on = face("on");
             piece.over = face("over");
+            piece.kept = ties.iter().find(|(_, t)| t.role == "on").map(|(_, t)| t.kept).unwrap_or_default();
             out.insert(piece.id, Held { node, piece, ties });
         }
         Ok(out)
@@ -319,11 +331,11 @@ impl DraftService {
                     )));
                 }
             }
-            let at = |role: &'static str, kind: &'static str, on: Option<On>| {
-                on.map(|on| Tie { kind, role, to: nodes[&on.piece], face: Some(face_name(on.face)) })
+            let at = |role: &'static str, kind: &'static str, on: Option<On>, kept: Kept| {
+                on.map(|on| Tie { kind, role, to: nodes[&on.piece], face: Some(face_name(on.face)), kept })
             };
-            let made_to = piece.detail().map(|d| Tie { kind: kinds::MADE_TO, role: "detail", to: details[&d], face: None });
-            let want: Vec<Tie> = [at("on", kinds::ON_FACE, piece.on), at("over", kinds::JOINS_FACE, piece.over), made_to]
+            let made_to = piece.detail().map(|d| Tie { kind: kinds::MADE_TO, role: "detail", to: details[&d], face: None, kept: [None; 2] });
+            let want: Vec<Tie> = [at("on", kinds::ON_FACE, piece.on, piece.kept), at("over", kinds::JOINS_FACE, piece.over, [None; 2]), made_to]
                 .into_iter()
                 .flatten()
                 .collect();
