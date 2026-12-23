@@ -416,7 +416,7 @@ pub mod spaces {
     // Allocated.
     pub const PULL_DETAIL: SpaceDecl = SpaceDecl::new(82, "pull_detail");
 
-    // Where a person left off on a card: their own note (ADR 0145) and, on an
+    // Where a person left off on a card: their own note (ADR 0146) and, on an
     // approval, what they had seen of it (ADR 0141). Content-addressed by (card, person);
     // `plan.look` (look, item, person). Read by that person only. Do not
     // `alloc_node`. Next free id: 84.

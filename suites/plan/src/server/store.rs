@@ -157,7 +157,7 @@ pub(super) struct LookNode {
     pub(super) note: String,
     #[n(2)]
     pub(super) seen: Vec<Saw>,
-    /// When the note was written. Notes from before ADR 0145 have none.
+    /// When the note was written. Notes from before ADR 0146 have none.
     #[n(3)]
     pub(super) noted: Option<i64>,
 }
