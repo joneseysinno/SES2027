@@ -4,7 +4,6 @@
 /// Calculators whose inputs do not all have their info yet. Take one off
 /// when it does; a new calculator may not be added.
 const NOT_YET: &[&str] = &[
-    "crane_pad_bearing",
     "retaining_wall",
 ];
 

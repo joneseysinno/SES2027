@@ -33,6 +33,9 @@ pub(crate) struct CranePadDraft {
     allowable_pressure_psf: Option<f64>,
     #[serde(default)]
     pad_self_weight_kips: Option<f64>,
+    /// The engineer's own values.
+    #[serde(default)]
+    own: calc_crane_pad::OwnValues,
 }
 
 impl CranePadDraft {
@@ -44,6 +47,7 @@ impl CranePadDraft {
             pad_width_ft: self.pad_width_ft?,
             allowable_pressure_psf: self.allowable_pressure_psf?,
             pad_self_weight_kips: self.pad_self_weight_kips.unwrap_or(0.0),
+            own: self.own.clone(),
         })
     }
 }
@@ -113,6 +117,8 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
             .and_then(|r| r.ok())
     });
     let live_result = preview();
+    // Why a filled-in sheet has no result.
+    let refused = if live_result.is_none() { inp().complete().and_then(|i| evaluate_crane_pad(&i).err()).map(|e| e.to_string()) } else { None };
     let ratio_chips = live_result
         .as_ref()
         .map(crane_pad_ratios)
@@ -161,6 +167,9 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
             },
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
+                if let Some(message) = refused {
+                    Banner { tone: Tone::Bad, message }
+                }
                 {save.calc_status()}
                 {action.error()}
             },

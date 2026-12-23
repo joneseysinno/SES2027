@@ -1,6 +1,6 @@
 # The quick design aids: member options by material (beam, column), the
 # spread footing and the crane pad bearing check. Written 2026-12-15
-# against beam 2, column 2, foundation 2 and crane_pad_bearing 1.1.
+# against beam 2, column 2, foundation 2 and crane_pad_bearing 1.2.
 # Textbook locations are chapters, never pages, and end in `?` until aj has
 # checked them.
 
@@ -213,8 +213,9 @@ intro
   This aid checks the ground under a crane outrigger pad: the outrigger load plus the pad's weight spread over the pad's area, against the allowable bearing pressure, and the smallest square pad that would do.
 
 topic bearing | Bearing under a crane pad
-steps Contact area; Load on the ground; Bearing pressure against the allowable; Smallest square pad
-eq q = (P + W_pad) / A ≤ q_allow
+steps Contact area; Load on the ground; Load off the centre of the pad; Bearing pressure against the allowable; Smallest square pad; Values set by the engineer
+eq q = k (I R + W_pad) / (η A) ≤ q_allow
+eq k = 1 + 6e / L   (e ≤ L/6) ;  k = 2 / [3 (1/2 − e/L)]   (e > L/6)
 eq B_min = √((P + W_pad) / q_allow)
 cite ibc-2024 @ 1806.2 | Presumptive load-bearing values where no report is given.
 cite wight7 @ Ch. 15 ? | Bearing pressure under a uniformly loaded footing.
@@ -225,7 +226,8 @@ derivation
 why
   The pad is assumed rigid enough to spread the load evenly; a flexible mat concentrates it under the outrigger.
 assumes
-  - Load at the centre of the pad.
+  - The load is at the centre of the pad, the whole pad bears and no impact is added, unless the engineer sets another value.
+  - A load off centre both ways, with part of the pad lifting, uses the product of the two edge factors. That is never less than the exact corner pressure.
 limits
   - Pad bending and punching are not checked; mat stiffness is the supplier's.
 hand

@@ -1,0 +1,109 @@
+{
+  "method": "crane_pad_bearing",
+  "version": "1.2.0",
+  "input": {
+    "allowable_pressure_psf": 3000.0,
+    "outrigger_reaction_kips": 80.0,
+    "own": {
+      "contact": 0.8,
+      "e_l_ft": 3.0,
+      "impact": 1.1,
+      "why": "lift plan rev 2"
+    },
+    "pad_length_ft": 12.0,
+    "pad_self_weight_kips": 3.6,
+    "pad_width_ft": 6.0
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "applied_pressure_psf": 4240.74074074074,
+      "area_sf": 72.0,
+      "assumptions": [
+        "The load is off the centre of a rigid pad, so the pressure is largest at the near edge and that edge is checked.",
+        "The reaction is multiplied by an impact factor of 1.1. The pad's own weight is not.",
+        "The allowable pressure is taken as given and compared directly; it is not adjusted for pad size, depth, or soil conditions.",
+        "Pad bending, punching, and settlement are not checked.",
+        "Set by the engineer in place of the calculator's value: I (Impact factor on the reaction) = 1.1; η (Part of the pad that bears) = 0.8; eL (Load off centre, along L) = 3 ft. Reason: lift plan rev 2"
+      ],
+      "demand_capacity_ratio": 1.41358024691358,
+      "min_square_pad_side_ft": 10.738791177495933,
+      "passes": false,
+      "steps": [
+        {
+          "check": null,
+          "formula": "A = L × W",
+          "n": "1",
+          "note": "",
+          "refs": [],
+          "result": "A = 72.00 ft²",
+          "subst": "A = 12.00 × 6.00",
+          "title": "Contact area"
+        },
+        {
+          "check": null,
+          "formula": "each replaces the value the calculator would use",
+          "n": "1.1",
+          "note": "",
+          "refs": [],
+          "result": "Impact factor on the reaction: I = 1.1;  Part of the pad that bears: η = 0.8;  Load off centre, along L: eL = 3 ft;  reason: lift plan rev 2",
+          "subst": "Impact factor on the reaction: 1 (the reaction is used as entered);  Part of the pad that bears: 1 (a rigid pad bears over its whole area);  Load off centre, along L: 0 ft (the outrigger is at the centre of the pad)",
+          "title": "Values set by the engineer"
+        },
+        {
+          "check": null,
+          "formula": "P = I R + W_pad",
+          "n": "2",
+          "note": "",
+          "refs": [],
+          "result": "P = 91.60 kip",
+          "subst": "P = 1.1 × 80.00 + 3.60",
+          "title": "Load on the ground"
+        },
+        {
+          "check": null,
+          "formula": "k = 2 / [3 (1/2 − e_L / L)]",
+          "n": "2.1",
+          "note": "Part of the pad lifts, so the pressure is a triangle with its middle under the load. The pad's own weight is at the middle, so counting all of P off centre is on the safe side.",
+          "refs": [],
+          "result": "k = 2.667",
+          "subst": "k = 2 / [3 (1/2 − 3.00 / 12.00)]",
+          "title": "Load off the centre of the pad"
+        },
+        {
+          "check": {
+            "ok": false,
+            "ratio": 1.41358024691358,
+            "text": "q = 4241 psf > q_a = 3000 psf"
+          },
+          "formula": "q = k P / (η A) ≤ q_a",
+          "n": "3",
+          "note": "",
+          "refs": [],
+          "result": "q = 4241 psf ;  ratio = 1.414",
+          "subst": "q = 2.667 × 91.60 × 1,000 / 72.00 / 0.8 ;  ratio = 4241 / 3000",
+          "title": "Bearing pressure against the allowable"
+        },
+        {
+          "check": null,
+          "formula": "k P / (η B²) = q_a",
+          "n": "4",
+          "note": "With the pad's own weight and the distance off centre held at the entered values. Found by trial, because k depends on B.",
+          "refs": [],
+          "result": "B = 10.74 ft",
+          "subst": "3.022 × 91.60 × 1,000 / 10.74² / 0.8 = 3000 psf",
+          "title": "Smallest square pad"
+        }
+      ],
+      "total_load_kips": 91.6
+    },
+    "governing": [
+      {
+        "label": "Bearing",
+        "ratio": 1.41358024691358,
+        "ok": false
+      }
+    ],
+    "passes": false
+  }
+}

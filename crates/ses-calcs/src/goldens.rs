@@ -776,6 +776,15 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 out.push(Case::new("story_table", to(c)));
             }
         }
+        "crane_pad_bearing" => {
+            use calc_crane_pad::{CranePadInput, OwnValues};
+            // A flexible mat with the outrigger off its middle and an impact
+            // factor: first with the whole mat down, then with an end lifting.
+            let mat = CranePadInput { outrigger_reaction_kips: 80.0, pad_length_ft: 12.0, pad_width_ft: 6.0, allowable_pressure_psf: 3000.0, pad_self_weight_kips: 3.6, ..CranePadInput::default() };
+            let own = OwnValues { impact: Some(1.1), contact: Some(0.8), e_l_ft: Some(1.0), e_w_ft: Some(0.25), why: "lift plan rev 2".into(), ..Default::default() };
+            out.push(Case::new("mat_off_centre", to(CranePadInput { own: own.clone(), ..mat.clone() })));
+            out.push(Case::new("mat_with_an_end_lifting", to(CranePadInput { own: OwnValues { e_l_ft: Some(3.0), e_w_ft: None, ..own }, ..mat })));
+        }
         "concrete.special_shearwall" => {
             use calc_concrete_lateral::{CoverCondition, LoadKind, SpecialWallInput, WallLoad};
             // The pre-v5 reference wall: 20 ft by 12 in, every design choice typed.

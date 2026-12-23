@@ -90,7 +90,7 @@ fn all_pictures() -> Vec<(String, View)> {
 #[test]
 fn pictures_read_at_every_width() {
     const LIMITS: [(&str, Page, Faults); 3] = [
-        ("narrow", screen(360.0), Faults { smallest: 11.0, overlaps: 0, crossed: 60, cut_off: 0 }),
+        ("narrow", screen(360.0), Faults { smallest: 11.0, overlaps: 0, crossed: 45, cut_off: 0 }),
         ("pod", screen(560.0), Faults { smallest: 11.0, overlaps: 0, crossed: 35, cut_off: 0 }),
         ("print", PRINT, Faults { smallest: 11.0, overlaps: 0, crossed: 38, cut_off: 0 }),
     ];
