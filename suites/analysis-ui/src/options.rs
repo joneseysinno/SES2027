@@ -1,4 +1,4 @@
-//! Sizing options (ADR 0130): the engineer picks on the input page, the
+//! Sizing options (ADR 0131): the engineer picks on the input page, the
 //! results page and every print show what was picked.
 //!
 //! [`SizePicker`] is the one sizing table. Use puts a row on the sheet;

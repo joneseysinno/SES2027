@@ -217,7 +217,7 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  and is in the results and in every print: declare `Method::choice_fields`,
  `choice` and `chosen_label`, call `use_picked`, hand it to
  `SheetDoc::options`, and show `OptionsPod`. See
- [ADR 0130](docs/decisions/0130-sizing-options-on-the-input-page.md).
+ [ADR 0131](docs/decisions/0131-sizing-options-on-the-input-page.md).
 
 ## Before you finish
 

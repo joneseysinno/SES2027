@@ -1,5 +1,5 @@
 //! A sheet that lets the engineer pick a member prints every option picked,
-//! with that member's own steps (ADR 0130). `SES_OPTIONS=dir` keeps the
+//! with that member's own steps (ADR 0131). `SES_OPTIONS=dir` keeps the
 //! printed pages.
 
 use std::path::Path;

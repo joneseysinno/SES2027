@@ -233,7 +233,7 @@ with its choice and alternates (Engineering › Schedules). See
 [ADR 0079](../decisions/0079-alternates-and-schedules.md). They are ticked
 in the sizing table on the input page, and each is worked in full in the
 results and in print
-([ADR 0130](../decisions/0130-sizing-options-on-the-input-page.md));
+([ADR 0131](../decisions/0131-sizing-options-on-the-input-page.md));
 `wood.column` and `concrete.column` take them too. `Method::choice` leaves
 out the fields a member does not use, so one member is always one option.
 

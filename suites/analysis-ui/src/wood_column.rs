@@ -1,6 +1,6 @@
 //! Wood column / post workbench. Inputs come from the method's schema. The
 //! Member pod ends with the sizing table and your column beside the
-//! optimizer's (ADR 0130). The results page shows the verdict, every ticked
+//! optimizer's (ADR 0131). The results page shows the verdict, every ticked
 //! option in full, the capacity curve, every combination and the steps.
 
 use calc_members::wood_column::{
@@ -128,7 +128,7 @@ pub fn WoodColumnWorkbench(seed: Option<RunDto>) -> Element {
         move |_| save.commit()
     };
     // The sizing table and the optimizer's column: picked on the input page
-    // (ADR 0130).
+    // (ADR 0131).
     let sizing = {
         let mut use_choice = {
             let alts = alts.clone();

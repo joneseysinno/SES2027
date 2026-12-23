@@ -1,5 +1,5 @@
 //! The options an engineer ticked on a sheet's sizing table, in print
-//! (ADR 0130). Each is the sheet's whole check run for another member, so a
+//! (ADR 0131). Each is the sheet's whole check run for another member, so a
 //! calculation package holds the numbers for every member the contractor may
 //! build, not only the one on the sheet.
 

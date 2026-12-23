@@ -38,7 +38,7 @@ pub struct SheetDoc {
     /// each input).
     pub exprs: std::collections::BTreeMap<String, String>,
     /// The sheet's own member and the ones ticked beside it on the sizing
-    /// table, each worked in full (ADR 0130). None on a sheet with no choice.
+    /// table, each worked in full (ADR 0131). None on a sheet with no choice.
     pub options: Option<(OptionSheet, Vec<OptionSheet>)>,
 }
 

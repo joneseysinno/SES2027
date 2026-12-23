@@ -1,4 +1,4 @@
-# 0130 Sizing options are picked on the input page and printed with the results
+# 0131 Sizing options are picked on the input page and printed with the results
 
 Status: Accepted 2026-12-23 (aj: "whenever we give the user sizing options,
 it needs to be on the input page--user selects. each option the user gives

@@ -117,7 +117,7 @@ impl Method for WoodColumnCalc {
         describe::views_value(input)
     }
 
-    /// A section is a choice, so a sheet can offer others (ADR 0079, 0130).
+    /// A section is a choice, so a sheet can offer others (ADR 0079, 0131).
     fn choice_fields(&self) -> &'static [&'static str] {
         CHOICE
     }

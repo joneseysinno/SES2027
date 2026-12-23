@@ -1,6 +1,6 @@
 //! Wood beam and header workbench, sizing first (ADR 0080). Inputs: the
 //! table of supports (ADR 0127), one list of loads, the families
-//! to size and the sizing table they give (ADR 0130): the sheet follows its
+//! to size and the sizing table they give (ADR 0131): the sheet follows its
 //! Suggested section until one is kept with Use, and more can be ticked as
 //! options. Results: the verdict, every ticked option in full, the diagrams, every combination, reactions by case and the worked steps.
 
@@ -165,7 +165,7 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
             .engineer(&engineer)
             .options(own, options)
     };
-    // The sizing table, under the families and the room there is (ADR 0130).
+    // The sizing table, under the families and the room there is (ADR 0131).
     let sizing = {
         let on_sheet = suggestion.as_ref().is_some_and(|o| i.is_on_sheet(o));
         let rows: Vec<SizeRow> = options().iter().map(|o| size_row(&i, o, suggestion.as_ref() == Some(o))).collect();

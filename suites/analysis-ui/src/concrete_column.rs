@@ -1,7 +1,7 @@
 //! Concrete column workbench (ACI 318-19). Inputs come from the method's
 //! schema; the axial and end-moment tables sit on their pods, and
 //! the Optimizer pod ends with the sizing table and your column beside the
-//! optimizer's (ADR 0130). The results page shows the verdict, every ticked
+//! optimizer's (ADR 0131). The results page shows the verdict, every ticked
 //! option in full, the interaction diagram, every combination and the steps.
 
 use calc_members::concrete_column::{
@@ -129,7 +129,7 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
         move |_| save.commit()
     };
     // The sizing table and the optimizer's column: picked on the input page
-    // (ADR 0130).
+    // (ADR 0131).
     let sizing = {
         let mut use_choice = {
             let alts = alts.clone();

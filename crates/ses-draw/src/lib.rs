@@ -17,9 +17,11 @@
 //! * [`session`]: mouse and keys to pulls. No GPU, no DOM.
 
 pub mod drawing;
+pub mod field;
 pub mod profile;
 pub mod session;
 
 pub use drawing::{Drawing, FaceId, On, Piece, Shape};
 pub use profile::{Measure, Profile, SdfEdge};
-pub use session::{Session, Tool};
+pub use field::Field;
+pub use session::{Session, Tag, TagKind, Tool};

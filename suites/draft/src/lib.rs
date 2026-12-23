@@ -129,6 +129,9 @@ pub mod kinds {
     /// A piece (tail, role `piece`) - the piece it sits on (role `on`).
     /// Attr `face`: `start`, `end` or `side-3`.
     pub const ON_FACE: &str = "draft.on_face";
+    /// A drawing's piece that is a thing of the project's model (a wall
+    /// something was drawn on): `piece` stands for `thing`.
+    pub const STANDS_FOR: &str = "draft.stands_for";
 }
 
 #[cfg(test)]
