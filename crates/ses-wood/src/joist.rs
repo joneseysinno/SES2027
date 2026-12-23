@@ -49,7 +49,7 @@ pub const IJOIST_KEY: &str = "wy-esr-1153-2025";
 pub fn ijoists() -> &'static [IJoist] {
     static J: std::sync::OnceLock<Vec<IJoist>> = std::sync::OnceLock::new();
     J.get_or_init(|| {
-        let Some(l) = ses_codes::catalog().edition_by_key(IJOIST_KEY).and_then(|e| e.provision("Table IJoist")).and_then(|p| p.lookups.first()) else { return Vec::new() };
+        let Some(l) = ses_codes::catalog().edition_by_key(IJOIST_KEY).and_then(|e| e.provision("Table 3")).and_then(|p| p.lookups.first()) else { return Vec::new() };
         l.rows
             .iter()
             .filter_map(|r| {

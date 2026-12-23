@@ -14,7 +14,7 @@ use ses_wood::beam::{BearsOn, ComboCheck, WoodBeamInput, WoodBeamResult, combo_s
 
 use super::describe::{self, diagrams, free_body, section, shear_body};
 
-fn n0(x: f64) -> String {
+pub fn n0(x: f64) -> String {
     let r = x.round() as i64;
     let s = r.abs().to_string();
     let mut out = String::new();
@@ -39,6 +39,13 @@ fn rect(id: impl Into<String>, x0: f64, y0: f64, x1: f64, y1: f64, fill: Fill) -
     Item::Region { id: id.into(), points: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], fill }
 }
 
+/// A citation as printed: the edition the value came from, which for LVL is
+/// the maker's, and the place in it.
+fn cited(c: &ses_wood::beam::Cite) -> String {
+    let edition = ses_codes::combos::edition_id(&c.code).unwrap_or_else(|| c.code.clone());
+    format!("{edition} {}", c.loc)
+}
+
 /// The method's steps in the shape every sheet shows.
 pub fn work_steps(r: &WoodBeamResult) -> Vec<WorkStep> {
     r.steps
@@ -48,7 +55,7 @@ pub fn work_steps(r: &WoodBeamResult) -> Vec<WorkStep> {
             formula: s.formula.clone(),
             subst: s.subst.clone(),
             result: s.result.clone(),
-            refs: s.cites.iter().map(|c| format!("NDS 2024 {} — {}", c.loc, c.title)).collect(),
+            refs: s.cites.iter().map(|c| format!("{} — {}", cited(c), c.title)).collect(),
             ..Default::default()
         })
         .collect()
@@ -71,7 +78,7 @@ fn inside_of(node: &str) -> &'static [&'static str] {
     match node {
         "reactions_at" => &["Span and bearing"],
         "line_loads" => &["Uniform loads by case", "Tapered loads"],
-        "combos" => &["Reactions,"],
+        "combos" => &["Every load combination", "Reactions,", "Moment, ", "Design shear, "],
         "factors" => &["Values set by the engineer", "Adjustment factors"],
         "shape" => &["Deflection"],
         _ => &[],
@@ -83,13 +90,15 @@ fn inside_of(node: &str) -> &'static [&'static str] {
 /// sealed node's step is followed by the method's own steps that show its
 /// inside.
 pub fn page_steps(i: &WoodBeamInput, r: &WoodBeamResult) -> Vec<WorkStep> {
-    steps_from(&super::page::page_of(i, r), r)
+    let mut rust = work_steps(r);
+    rust.extend(super::opened::opened(i, r).steps);
+    steps_from(&super::page::page_of(i, r), rust)
 }
 
 /// The steps of a page made from this check: the beam's own, or one a sheet
 /// that runs on the beam's engine (the floor joist) adds its nodes to.
-pub fn steps_from(page: &ses_calc::page::Page, r: &WoodBeamResult) -> Vec<WorkStep> {
-    let rust = work_steps(r);
+/// `rust` holds the steps that open the sealed ones.
+pub fn steps_from(page: &ses_calc::page::Page, rust: Vec<WorkStep>) -> Vec<WorkStep> {
     let mut out = Vec::new();
     let ids: Vec<(String, bool)> = {
         // The page's steps come pod by pod in run order; recover which node
@@ -111,7 +120,8 @@ pub fn steps_from(page: &ses_calc::page::Page, r: &WoodBeamResult) -> Vec<WorkSt
             continue;
         }
         let mut j = 0;
-        for s in rust.iter().filter(|s| inside_of(&id).iter().any(|p| s.title.starts_with(p))) {
+        // In the order `inside_of` names them.
+        for s in inside_of(&id).iter().flat_map(|p| rust.iter().filter(move |s| s.title.starts_with(p))) {
             j += 1;
             out.push(WorkStep { n: format!("{n}.{j}"), group: group.clone(), ..s.clone() });
         }
@@ -162,6 +172,17 @@ pub fn work_with(i: &WoodBeamInput, r: &WoodBeamResult, steps: Vec<WorkStep>) ->
             add(&n, combo(name).map(fbd));
             continue;
         }
+        if let Some(name) = after("Moment,") {
+            add(&n, combo(name).map(fbd));
+            add(&n, Some(view("diagrams", "Shear, moment, and deflection", diagrams(i, Some(r)))));
+            continue;
+        }
+        if t.starts_with("Design shear,") {
+            if let Some(c) = cv {
+                add(&n, Some(shear_picture(i, r, c)));
+            }
+            continue;
+        }
         match s.group.as_str() {
             "Span and bearing" => add(&n, find("supports")),
             "Section" => add(&n, Some(view("section", "Section", section(i, Some(r))))),
@@ -195,28 +216,43 @@ pub fn work_with(i: &WoodBeamInput, r: &WoodBeamResult, steps: Vec<WorkStep>) ->
     }
 
     let g = &r.geometry;
-    let gov = combo(&r.governing_combo);
-    let mut key = vec![("Section".to_string(), r.section.label.clone())];
-    if let Some(c) = gov {
-        key.push(("M max".into(), format!("{} ft·lb ({})", n0(c.m), c.name)));
+    let mut key = vec![
+        ("Section".to_string(), r.section.label.clone()),
+        (if continuous { "Spans and beam length" } else { "Opening, beam length, span" }.into(), describe::lengths_text(g)),
+    ];
+    if let Some(c) = combo(&r.governing_combo) {
+        key.push(("Design moment".into(), format!("{} ft·lb at {:.2} ft ({})", n0(c.m), c.x_m, c.name)));
     }
-    for it in &r.items {
-        key.push((it.name.clone(), format!("{:.0}% ({})", it.ratio * 100.0, it.combo)));
+    if let Some(c) = cv {
+        key.push(("Design shear".into(), format!("{} lb ({})", n0(c.v_design), c.name)));
     }
-    for (k, name) in g.names.iter().enumerate() {
-        let list = |v: fn(&ses_wood::beam::CaseReaction) -> &Vec<f64>| r.reactions.iter().map(|x| format!("{} {}", short(&x.case), n0(v(x)[k]))).collect::<Vec<_>>().join(", ");
-        let up = r.reactions.iter().any(|x| x.min[k] < -0.5);
-        let text = format!("{} lb{}", list(|x| &x.max), if up { format!("; smallest {} lb", list(|x| &x.min)) } else { String::new() });
-        key.push((format!("Reaction at {name} (service)"), text));
-    }
-    key.insert(1, (if continuous { "Spans and beam length" } else { "Opening, beam length, span" }.into(), describe::lengths_text(g)));
+    key.push(("S, I, weight".into(), format!("{:.1} in³, {:.1} in⁴, {:.1} plf", r.section.s, r.section.i, r.section.weight_plf)));
     for b in &r.bearings {
-        key.push((format!("{} {} bears on", if continuous { "Support" } else { "End" }, b.end), b.on.clone()));
+        let jacks = if b.jacks > 0 { format!(", {} jack stud(s) needed", b.jacks) } else { String::new() };
+        key.push((
+            format!("{} {} bears on", if continuous { "Support" } else { "End" }, b.end),
+            format!("{}: {:.2} in needed of {:.2} in{jacks}", b.on, b.required_in, b.provided_in),
+        ));
     }
-    Work { steps, figures: figs, key, ..Default::default() }
+    // The tables go with the steps they open.
+    let mut tables = super::opened::opened(i, r).tables;
+    for (starts, t) in &mut tables {
+        t.steps = steps.iter().enumerate().filter(|(_, s)| s.title.starts_with(starts.as_str())).map(|(k, s)| s.number(k)).collect();
+    }
+    Work {
+        steps,
+        figures: figs,
+        key,
+        tables: tables.into_iter().map(|t| t.1).filter(|t| !t.steps.is_empty()).collect(),
+        basis: super::opened::basis(i),
+        checks: super::opened::checks(i, r),
+        passes_on: Some(super::opened::passes_on(r)),
+        diagram: Some(view("diagrams", "Shear, moment, and deflection", diagrams(i, Some(r)))),
+        second: super::opened::second(i, r),
+    }
 }
 
-fn short(case: &str) -> &str {
+pub(super) fn short(case: &str) -> &str {
     match case {
         "Dead" => "D",
         "Live" => "L",

@@ -9,6 +9,7 @@ use ses_calc::work::{StepFigure, Work, WorkStep};
 use ses_wood::floor_joist::{FloorJoistInput, FloorJoistResult, JoistKind};
 use ses_wood::joist::IJoist;
 
+use super::opened;
 use crate::wood_beam::{self, describe};
 
 /// The beam's picture on this sheet. Its load rows are one further down
@@ -22,6 +23,14 @@ fn here(view: View) -> View {
                     let to = input.as_str().and_then(moved);
                     if input.is_string() {
                         *input = to.map_or(Value::Null, Value::String);
+                    }
+                }
+                // The beam's words for a joist's lengths.
+                if let Some(Value::String(t)) = o.get_mut("text") {
+                    for (beam, joist) in [("opening ", "clear "), ("beam ", "joist ")] {
+                        if let Some(rest) = t.strip_prefix(beam) {
+                            *t = format!("{joist}{rest}");
+                        }
                     }
                 }
                 o.values_mut().for_each(walk);
@@ -66,7 +75,7 @@ fn i_section(j: &IJoist, plies: f64) -> Sketch {
         rect(format!("top-{k}"), x, d - t, x + b, d);
     }
     let w = b * n as f64;
-    items.push(Item::Dim { id: "b".into(), a: [0.0, 0.0], b: [w, 0.0], offset: -0.12 * d, text: format!("flange {w:.3} in"), input: Some("/ijoist".into()) });
+    items.push(Item::Dim { id: "b".into(), a: [0.0, 0.0], b: [w, 0.0], offset: -0.12 * d, text: format!("{w:.2} in"), input: Some("/ijoist".into()) });
     items.push(Item::Dim { id: "d".into(), a: [w, 0.0], b: [w, d], offset: -0.15 * d, text: format!("d = {d:.3} in"), input: Some("/ijoist".into()) });
     items.push(Item::Note { id: "label".into(), at: [w / 2.0, 1.12 * d], text: j.label.into(), size: 0.06 * d, anchor: Anchor::Middle });
     Sketch { items, warnings: vec!["Flange and web thickness are drawn, not checked: the maker's values cover the whole joist.".into()], unit: Unit::Inches, ..Default::default() }
@@ -89,15 +98,31 @@ pub fn views(i: &FloorJoistInput) -> Vec<View> {
     out
 }
 
-/// The steps of a run, each with its pictures, and the key results.
+/// The steps of a run, each with its pictures, tables and key results.
 pub fn work_of(i: &FloorJoistInput, r: &FloorJoistResult) -> Work {
     let (Ok(b), Some(page)) = (i.to_beam(), super::page::page_of(i, r)) else { return Work::default() };
-    let steps = wood_beam::steps_from(&page, &r.beam);
-    let mut w = if i.kind == JoistKind::IJoist { maker_work(i, r, &b, steps) } else { wood_beam::work_with(&b, &r.beam, steps) };
+    let mut w = if i.kind == JoistKind::IJoist {
+        maker_work(i, r, &b, wood_beam::steps_from(&page, Vec::new()))
+    } else {
+        let mut inside = wood_beam::work_steps(&r.beam);
+        inside.extend(wood_beam::opened::opened(&b, &r.beam).steps);
+        wood_beam::work_with(&b, &r.beam, wood_beam::steps_from(&page, inside))
+    };
     for f in &mut w.figures {
         f.view = here(f.view.clone());
     }
+    for (starts, mut t) in opened::tables(i, r) {
+        t.steps = w.steps.iter().enumerate().filter(|(_, s)| s.title.starts_with(starts)).map(|(k, s)| s.number(k)).collect();
+        if !t.steps.is_empty() {
+            w.tables.push(t);
+        }
+    }
     w.key = key(i, r);
+    w.basis = opened::basis(i, &b);
+    w.checks = opened::checks(i, r, &b);
+    w.passes_on = Some(opened::passes_on(r));
+    w.diagram = Some(View { id: "diagrams".into(), title: "Shear, moment, and deflection".into(), sketch: describe::diagrams(&b, Some(&r.beam)) });
+    w.second = opened::second(i, r, &b);
     w
 }
 
@@ -127,7 +152,7 @@ fn maker_work(i: &FloorJoistInput, r: &FloorJoistResult, b: &ses_wood::beam::Woo
     Work { steps, figures, ..Default::default() }
 }
 
-/// The rows of the one-page result.
+/// What goes on the drawings and what the row of joists needs.
 pub fn key(i: &FloorJoistInput, r: &FloorJoistResult) -> Vec<(String, String)> {
     let g = &r.beam.geometry;
     let mut key = vec![
@@ -135,18 +160,20 @@ pub fn key(i: &FloorJoistInput, r: &FloorJoistResult) -> Vec<(String, String)> {
         (if g.is_continuous() { "Spans" } else { "Clear span" }.into(), describe::lengths_text(g).replace("opening", "clear").replace("beam", "joist")),
         ("Floor load".into(), format!("{} psf dead, {} psf live", num(i.dead_psf), num(i.live_psf))),
     ];
-    for it in &r.items {
-        key.push((it.name.clone(), format!("{:.0}% ({} of {} {}, {})", it.ratio * 100.0, num(it.demand), num(it.capacity), it.unit, it.combo)));
+    if let Some(c) = r.beam.combos.iter().find(|c| c.name == r.beam.governing_combo) {
+        key.push(("Design moment, one joist".into(), format!("{} ft·lb at {:.2} ft ({})", wood_beam::n0(c.m), c.x_m, c.name)));
     }
-    for l in &r.line_loads {
-        let cases: Vec<String> = [("D", l.dead_plf), ("L", l.live_plf), ("S", l.snow_plf), ("Lr", l.roof_live_plf)].iter().filter(|(_, w)| w.abs() > 0.05).map(|(c, w)| format!("{c} {w:.0}")).collect();
-        key.push((format!("Load on the support at {}", l.end), format!("{} plf (unfactored)", cases.join(", "))));
+    let largest = r.beam.combos.iter().flat_map(|c| c.r_max.iter().map(move |v| (*v, &c.name))).max_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((v, name)) = largest {
+        key.push(("Largest reaction, one joist".into(), format!("{} lb ({name})", wood_beam::n0(v))));
     }
+    let on: Vec<String> = i.beam.in_order().iter().zip(&g.names).map(|((_, s), n)| format!("{n}: {:.2} in on {}", s.length_in, s.on.label().to_lowercase())).collect();
+    key.push(("Bearing provided".into(), on.join("; ")));
     if let Some(s) = r.spans.iter().find(|s| (s.spacing_in - r.spacing_in).abs() < 1e-6) {
-        key.push(("Longest clear span at this spacing".into(), format!("{} ({})", ses_wood::beam::ft_in(s.clear_ft), s.governs)));
+        key.push(("Longest clear span at this spacing".into(), format!("{} ({} stops it)", ses_wood::beam::ft_in(s.clear_ft), s.governs.to_lowercase())));
     }
     if let Some(f) = r.frequency_hz {
-        key.push(("Natural frequency (advice)".into(), format!("{f:.1} Hz; 8 Hz or more feels solid")));
+        key.push(("Natural frequency (advice, no code limit)".into(), format!("{f:.1} Hz; 8 Hz or more feels solid")));
     }
     key
 }

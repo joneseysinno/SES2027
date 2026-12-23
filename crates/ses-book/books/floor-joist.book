@@ -12,7 +12,7 @@ intro
   Tick a box only after reading the cited source yourself. A tick records who and when, and the text it was made against.
 
 topic floor | Load on one joist
-steps Load on one joist
+steps Load on one joist; Loads; Uniform loads by case
 views loads
 eq w = q × s / 12   (plf from psf, s in inches)
 cite asce-7-22 @ 2.4.1 | D and D + L.
@@ -56,7 +56,7 @@ eq M = w L² / 8 ≤ n Mr CD
 eq V = w L / 2 ≤ n Vr CD
 eq R = w L / 2 ≤ n Rr CD
 eq Δ = 22.5 w L⁴ / EI + 12 w L² / (K d 10⁵)
-cite wy-esr-1153-2025 @ Table IJoist ? | Moment, shear, end reaction, EI and K of each TJI.
+cite wy-esr-1153-2025 @ Table 3 ? | Moment, shear, end reaction, EI and K of each TJI.
 cite nds-2024 @ Table 2.3.2 | CD: 0.9 for dead load alone, 1.0 with floor live load.
 idea
   An I-joist puts its wood where it works: flanges far apart to carry the moment, a thin web between to carry the shear. It is glued from different materials, so no table of wood stresses covers it. The maker tests whole joists and publishes what one can carry.

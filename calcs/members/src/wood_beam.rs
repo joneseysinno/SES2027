@@ -9,12 +9,13 @@
 
 pub(crate) mod describe;
 mod inputs;
+pub(crate) mod opened;
 pub mod page;
 mod work;
 
 pub use describe::{GOVERNING, diagrams, elevation, free_body, lengths_text, section, views};
 pub use inputs::schema;
-pub use work::{page_steps, steps_from, work_of, work_steps, work_with};
+pub use work::{n0, page_steps, steps_from, work_of, work_steps, work_with};
 use serde_json::{Value, json};
 use ses_calc::exprs::Derived;
 use ses_calc::schema::InUse;

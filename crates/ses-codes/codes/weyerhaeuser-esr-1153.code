@@ -18,7 +18,7 @@ sym R175 R(1.75) wood.joist_reaction
 sym R350 R(3.5) wood.joist_reaction
 sym K K wood.joist_shear_coefficient
 
-tab IJoist | TJI joist reference design values, normal load duration, dry service, no web stiffeners
+tab 3 | TJI joist reference design values, normal load duration, dry service, no web stiffeners
   # d and bf in.; wt plf; M ft-lb; EI lb-in²; V, R lb; R at 1 3/4 and 3 1/2 in. of end bearing.
   lookup product -> d bf wt M EI V R175 R350 K
   row tji110-0950 | 9.5 1.75 2.3 2500 157000000 1220 910 1220? 4.5

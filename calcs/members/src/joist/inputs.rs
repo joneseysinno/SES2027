@@ -56,7 +56,7 @@ fn kinds() -> Vec<InputSpec> {
         InputSpec::new("/ijoist", "I-joist", g, Kind::choice(&products))
             .help("Depth and series. A wider flange and a deeper web cost more and are stiffer.")
             .example("11 7/8\" TJI 210 at 16 in is a common house floor.")
-            .code(esr("Table IJoist", "TJI joist reference design values"))
+            .code(esr("Table 3", "TJI joist reference design values"))
             .when(When::is("/kind", &[json!("i_joist")]))
             .drives(GOVERNING),
     ]
@@ -66,7 +66,7 @@ fn kinds() -> Vec<InputSpec> {
 fn maker() -> Vec<InputSpec> {
     let g = "maker";
     let v = |field: &str, symbol: &str, label: &str, unit: &str, dim: Dim| {
-        InputSpec::new(&format!("/ij/{field}"), label, g, Kind::optional(dim, unit)).symbol(symbol).code(esr("Table IJoist", "TJI joist reference design values"))
+        InputSpec::new(&format!("/ij/{field}"), label, g, Kind::optional(dim, unit)).symbol(symbol).code(esr("Table 3", "TJI joist reference design values"))
     };
     let defl = &["Live deflection", "Total deflection"];
     vec![

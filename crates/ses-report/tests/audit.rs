@@ -1,0 +1,47 @@
+//! The electronic audit of the sheets that are in the settled form
+//! (ADR 0148): every recorded case of theirs has its checks, a second look
+//! and nothing that disagrees. A sheet joins the list when it is ready.
+
+use ses_report::audit::{Finding, record};
+use ses_report::{Meta, Sheet};
+
+const SETTLED: [&str; 2] = ["wood.beam", "floor_joist"];
+
+#[test]
+fn every_recorded_case_of_a_settled_sheet_agrees() {
+    let reg = ses_calcs::registry();
+    let mut wrong = Vec::new();
+    for id in SETTLED {
+        let m = reg.get(id).expect("a method");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ses-calcs/goldens").join(id);
+        for f in std::fs::read_dir(dir).expect("goldens").flatten() {
+            let g: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(f.path()).unwrap()).unwrap();
+            let (input, bound) = (g["input"].clone(), serde_json::from_value(g["bound"].clone()).unwrap_or_default());
+            let Ok(o) = m.evaluate(ses_calc::Inputs::new(&input, &bound)) else { continue };
+            let (work, schema) = (m.work(&input, &o), m.schema().unwrap_or_default());
+            let (meta, exprs) = (Meta::default(), Default::default());
+            let r = record(&Sheet {
+                meta: &meta,
+                governing: &o.governing,
+                passes: o.passes,
+                own: &[],
+                schedules: &[],
+                options: None,
+                schema: Some(&schema),
+                input: &input,
+                exprs: &exprs,
+                in_use: &m.in_use(&input),
+                views: &[],
+                work: &work,
+                warnings: &[],
+                book: None,
+            });
+            let case = f.path().display().to_string();
+            if work.checks.is_empty() || work.second.is_empty() || work.basis.is_empty() {
+                wrong.push(format!("{case}: no checks, second look or code basis"));
+            }
+            wrong.extend(r.lines.iter().filter(|l| l.finding == Finding::Differs).map(|l| format!("{case}: {}: {}", l.what, l.detail)));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

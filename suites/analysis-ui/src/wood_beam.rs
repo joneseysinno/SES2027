@@ -17,7 +17,6 @@ use ses_calc::loads::TypedLoad;
 use ses_calc::schema::Schema;
 use ses_calc::work::WorkStep;
 use ses_calc_ui::{CalcForm, SketchView};
-use ses_report::svg::sketch_html;
 use ses_ui::{
     Banner, Button, EngineerInput, KeyValue, Page, Pod, Tone, Wide, bump_generation, use_page_generation,
     use_principal, use_sheet,
@@ -158,11 +157,6 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
         SheetDoc::new(&WoodBeamCalc, &(save.title)(), input)
             .governing(g, live_result.as_ref().map(|r| r.passes))
             .work_from(&WoodBeamCalc, live_result.as_ref())
-        .own(|r| {
-            if let Some(result) = live_result.as_ref() {
-                report_body(r, &i, result);
-            }
-        })
             .warnings(live_result.as_ref().map(|r| r.notes.clone()).unwrap_or_default())
             .engineer(&engineer)
             .options(own, options)
@@ -501,27 +495,6 @@ fn summary_rows(r: &WoodBeamResult) -> Vec<(String, String)> {
         ));
     }
     rows
-}
-
-/// The sheet's own part of the report: the summary, the diagrams, every
-/// combination and the reactions. Inputs and steps are added by `SheetDoc`.
-fn report_body(rep: &mut ses_report::Report, i: &WoodBeamInput, r: &WoodBeamResult) {
-    rep.h2("Summary");
-    rep.kv(&summary_rows(r));
-    rep.h2("Shear, moment, and deflection");
-    rep.raw(&format!(r#"<div class="fig">{}</div>"#, sketch_html(&diagrams(i, Some(r)))));
-    rep.h2("Load combinations (ASD)");
-    let (head, rows, strong) = combo_rows(r);
-    let head: Vec<&str> = head.iter().map(String::as_str).collect();
-    rep.table(&head, &rows, strong);
-    rep.h2("Reactions by case (unfactored)");
-    let (head, rows) = reaction_rows(r);
-    rep.table(&head.iter().map(String::as_str).collect::<Vec<_>>(), &rows, None);
-    if r.geometry.is_continuous() {
-        rep.h2("Deflection by span");
-        let (head, rows) = deflection_rows(r);
-        rep.table(&head.iter().map(String::as_str).collect::<Vec<_>>(), &rows, None);
-    }
 }
 
 /// A drawn member feeds its span as `/opening_ft` (ADR 0127): on this form

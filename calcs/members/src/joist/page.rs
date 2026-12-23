@@ -53,7 +53,7 @@ pub fn page_of(i: &FloorJoistInput, r: &FloorJoistResult) -> Option<Page> {
     supports(&mut p, i, r);
     longest(&mut p, r);
     if let Some(f) = r.frequency_hz {
-        p.result("deflection", "fn", "f₁", "Natural frequency under dead load (advice, not a code check)", f, "Hz");
+        p.worked("deflection", "fn", "f₁", "Natural frequency under dead load (advice, not a code check)", f, "Hz");
         p.compute(Compute::formula("fn", "Natural frequency of the floor", "deflection", "fn", &["L", "EI", "wD"], "pi/(2*(L*12)^2)*sqrt(EI*386.4/(wD/12))"));
     }
     Some(p)
@@ -66,7 +66,7 @@ fn floor(p: &mut Page, i: &FloorJoistInput, r: &FloorJoistResult) {
     p.input("floor", "qD", "qD", "Floor dead load", i.dead_psf, "psf");
     p.input("floor", "qL", "qL", "Floor live load", i.live_psf, "psf");
     for (id, q, case, v) in [("wDj", "qD", "dead", i.dead_psf), ("wLj", "qL", "live", i.live_psf)] {
-        p.worked("floor", id, if case == "dead" { "wD" } else { "wL" }, &format!("Floor {case} load on one joist"), v * s / 12.0, "plf");
+        p.worked("floor", id, if case == "dead" { "wDf" } else { "wLf" }, &format!("Floor {case} load on one joist"), v * s / 12.0, "plf");
         p.compute(Compute::formula(id, &format!("Floor {case} load on one joist"), "floor", id, &[q, "s"], &format!("{q}*s/12")));
     }
 }
@@ -98,7 +98,7 @@ fn maker(p: &mut Page, i: &FloorJoistInput, r: &FloorJoistResult) -> Option<()> 
         Compute::sealed("maker", "Maker's values of the I-joist", "section", &["Mr", "Vr", "EIr", "K", "d", "wt"], &[], "Looks up the product in the maker's evaluation report; a value the engineer typed for it is used in its place. The report gives them for normal load duration, with no repetitive member increase.")
             .uses("the I-joist product")
             .uses("the engineer's own values")
-            .cite(esr("Table IJoist"))
+            .cite(esr("Table 3"))
             .cite(esr("4.9")),
     );
 
@@ -113,22 +113,22 @@ fn maker(p: &mut Page, i: &FloorJoistInput, r: &FloorJoistResult) -> Option<()> 
     let asce = ses_codes::combos::edition_id(&i.beam.asce7).unwrap_or_else(|| i.beam.asce7.clone());
     let combo = |name: &str| ij.combos.iter().find(|c| c.name == name);
     let (cd_d, cd_l) = (combo("D")?.cd, combo("D + L").map_or(1.0, |c| c.cd));
-    p.worked("loads", "CDd", "CD", "Load duration factor, D", cd_d, "");
-    p.worked("loads", "CDl", "CD", "Load duration factor, D + L", cd_l, "");
+    p.worked("loads", "CDd", "CD,D", "Load duration factor, D", cd_d, "");
+    p.worked("loads", "CDl", "CD,DL", "Load duration factor, D + L", cd_l, "");
     p.compute(
         Compute::sealed("durations", "Load duration factors", "loads", &["CDd", "CDl"], &[], "Reads CD of the shortest load in each combination: dead load alone is permanent, floor live load is ten years.")
             .uses("the engineer's own values")
             .cite(nds("Table 2.3.2"))
             .cite(esr("4.9")),
     );
-    for (tag, name, w, expr, reads) in [
-        ("d", "D", wd, "wD", &["wD", "L"][..]),
-        ("t", "D + L", wd + wl, "(wD + wLj)", &["wD", "wLj", "L"][..]),
+    for (tag, sub, name, w, expr, reads) in [
+        ("d", "D", "D", wd, "wD", &["wD", "L"][..]),
+        ("t", "DL", "D + L", wd + wl, "(wD + wLj)", &["wD", "wLj", "L"][..]),
     ] {
         let (m, v) = (format!("M{tag}"), format!("V{tag}"));
-        p.worked("loads", &m, "M", &format!("Moment at midspan, {name}"), w * l * l / 8.0, "ft·lb");
+        p.worked("loads", &m, &format!("M{sub}"), &format!("Moment at midspan, {name}"), w * l * l / 8.0, "ft·lb");
         p.compute(Compute::formula(&m, &format!("Moment, {name}"), "loads", &m, reads, &format!("{expr}*L^2/8")).cite(CodeRef::new(asce.clone(), "2.4.1")));
-        p.worked("loads", &v, "V = R", &format!("End shear and reaction, {name}"), w * l / 2.0, "lb");
+        p.worked("loads", &v, &format!("V{sub}"), &format!("End shear and reaction, {name}"), w * l / 2.0, "lb");
         p.compute(Compute::formula(&v, &format!("End shear and reaction, {name}"), "loads", &v, reads, &format!("{expr}*L/2")).cite(CodeRef::new(asce.clone(), "2.4.1")));
     }
 
@@ -140,7 +140,7 @@ fn maker(p: &mut Page, i: &FloorJoistInput, r: &FloorJoistResult) -> Option<()> 
         Compute::sealed("end_reaction", "Maker's end reaction", "bearing", &["Rr"], &lbs.iter().map(String::as_str).collect::<Vec<_>>(), "Straight between the maker's values at 1 3/4 in and 3 1/2 in of bearing, for the shorter of the two ends; nothing under 1 3/4 in, no more over 3 1/2 in. No web stiffeners.")
             .uses("the I-joist product")
             .uses("the engineer's own values")
-            .cite(esr("Table IJoist")),
+            .cite(esr("Table 3")),
     );
     let checks = [
         ("bending", "bend", "M", "Mr", "M", "Moment", "ft·lb", j.moment_ft_lb, [wd * l * l / 8.0, (wd + wl) * l * l / 8.0]),
@@ -148,16 +148,16 @@ fn maker(p: &mut Page, i: &FloorJoistInput, r: &FloorJoistResult) -> Option<()> 
         ("bearing", "bear", "V", "Rr", "R", "End reaction", "lb", rr, [wd * l / 2.0, (wd + wl) * l / 2.0]),
     ];
     for (pod, id, load, value, sym, what, unit, one, demand) in checks {
-        let ratios: Vec<f64> = [("d", "D", "CDd", cd_d, demand[0]), ("t", "D + L", "CDl", cd_l, demand[1])]
+        let ratios: Vec<f64> = [("d", "D", "D", "CDd", cd_d, demand[0]), ("t", "DL", "D + L", "CDl", cd_l, demand[1])]
             .into_iter()
-            .map(|(tag, name, cd_id, cd, dem)| {
+            .map(|(tag, sub, name, cd_id, cd, dem)| {
                 let allow = format!("{sym}a{tag}");
                 let q = format!("{id}_{tag}");
                 let cap = one * n * cd;
-                p.worked(pod, &allow, &format!("{sym}′"), &format!("{what} allowed, {name}"), cap, unit);
+                p.worked(pod, &allow, &format!("{sym}′{sub}"), &format!("{what} allowed, {name}"), cap, unit);
                 p.compute(Compute::formula(&allow, &format!("{what} allowed, {name}"), pod, &allow, &[value, "n", cd_id], &format!("{value}*n*{cd_id}")).cite(esr("4.9")));
                 let ratio = if cap > 0.0 { dem / cap } else { f64::INFINITY };
-                p.worked(pod, &q, &format!("{sym}/{sym}′"), &format!("{what} ratio, {name}"), ratio, "");
+                p.worked(pod, &q, &format!("ratio{sub}"), &format!("{what} ratio, {name}"), ratio, "");
                 let load = format!("{load}{tag}");
                 p.compute(Compute::formula(&q, &format!("{what} check, {name}"), pod, &q, &[&load, &allow], &format!("{load}/{allow}")));
                 ratio
@@ -180,11 +180,16 @@ fn maker(p: &mut Page, i: &FloorJoistInput, r: &FloorJoistResult) -> Option<()> 
         ses_wood::beam::TotalBasis::Creep => "Kcr D + L, creep",
     });
     for (id, w, sym, what, v) in [("dD", "wD", "ΔD", "dead load", wd), ("dL", "wLj", "ΔL", "live load", wl)] {
-        p.worked("deflection", id, sym, &format!("Deflection under {what}"), delta(v), "in");
+        let (m, q) = (format!("{id}b"), format!("{id}v"));
+        p.worked("deflection", &m, &format!("{sym},bend"), &format!("Deflection under {what}, bending"), 22.5 * v * l.powi(4) / ij.ei, "in");
+        p.compute(Compute::formula(&m, &format!("Deflection under {what}, bending part (5wL⁴/384EI in these units)"), "deflection", &m, &[w, "L", "EI"], &format!("(22.5*{w}*L^4)/EI")).cite(esr("Table 3")));
+        p.worked("deflection", &q, &format!("{sym},shear"), &format!("Deflection under {what}, shear"), 12.0 * v * l * l / (j.k * j.depth_in * 1e5 * n), "in");
         p.compute(
-            Compute::formula(id, &format!("Deflection under {what}, bending and shear"), "deflection", id, &[w, "L", "EI", "K", "d", "n"], &format!("22.5*{w}*L^4/EI + 12*{w}*L^2/(K*d*100000*n)"))
-                .cite(esr("Table IJoist")),
+            Compute::formula(&q, &format!("Deflection under {what}, shear part (the maker's)"), "deflection", &q, &[w, "L", "K", "d", "n"], &format!("(12*{w}*L^2)/(K*d*100000*n)"))
+                .cite(esr("Table 3")),
         );
+        p.worked("deflection", id, sym, &format!("Deflection under {what}"), delta(v), "in");
+        p.compute(Compute::formula(id, &format!("Deflection under {what}"), "deflection", id, &[&m, &q], &format!("{m} + {q}")));
     }
     p.worked("deflection", "dT", "ΔT", "Total deflection", d.total_in, "in");
     p.compute(Compute::formula("dT", "Total deflection", "deflection", "dT", &["kD", "dD", "dL"], "kD*dD + dL"));
@@ -194,9 +199,9 @@ fn maker(p: &mut Page, i: &FloorJoistInput, r: &FloorJoistResult) -> Option<()> 
     ] {
         let (a, q) = (format!("{v}a"), format!("{id}_ratio"));
         p.input("deflection", n_id, "n", &format!("{what} limit L/n"), limit, "");
-        p.worked("deflection", &a, "Δallow", &format!("{what} deflection limit"), dl, "in");
+        p.worked("deflection", &a, if id == "live" { "ΔL,allow" } else { "ΔT,allow" }, &format!("{what} deflection limit"), dl, "in");
         p.compute(Compute::formula(&a, &format!("{what} deflection limit"), "deflection", &a, &["L", n_id], &format!("L*12/{n_id}")).cite(CodeRef::new("IBC 2024", "Table 1604.3")));
-        p.result("deflection", &q, "Δ/allow", &format!("{what} deflection ratio"), if dl > 0.0 { made / dl } else { 0.0 }, "");
+        p.result("deflection", &q, if id == "live" { "ΔL/allow" } else { "ΔT/allow" }, &format!("{what} deflection ratio"), if dl > 0.0 { made / dl } else { 0.0 }, "");
         p.compute(Compute::formula(&q, &format!("{what} deflection check"), "deflection", &q, &[v, &a], &format!("{v}/{a}")));
     }
     p.result("result", "ratio", "ratio", "Governing ratio", r.ratio, "");
@@ -217,8 +222,8 @@ fn least(p: &mut Page, r: &FloorJoistResult) {
         let k = r.beam.geometry.names.iter().position(|n| *n == e.end).unwrap_or(0);
         let x = letter(k);
         let (m, q, lb) = (format!("lmin{x}"), format!("least{x}"), format!("lb{x}"));
-        p.worked("bearing", &m, "ℓmin", &format!("Least bearing length at {}", e.end), e.least_in, "in").note(e.on.clone());
-        p.worked("bearing", &q, "ℓmin/ℓb", &format!("Least bearing ratio at {}", e.end), e.least_in / e.provided_in, "");
+        p.worked("bearing", &m, &format!("ℓmin,{x}"), &format!("Least bearing length at {}", e.end), e.least_in, "in").note(e.on.clone());
+        p.worked("bearing", &q, &format!("ratio{x}"), &format!("Least bearing ratio at {}", e.end), e.least_in / e.provided_in, "");
         p.compute(Compute::formula(&q, &format!("Least bearing check at {}", e.end), "bearing", &q, &[&m, &lb], &format!("{m}/{lb}")));
         worst = worst.max(e.least_in / e.provided_in);
         makes.push(m);
@@ -228,7 +233,7 @@ fn least(p: &mut Page, r: &FloorJoistResult) {
         .uses("what each end bears on")
         .cite(CodeRef::new("IBC 2024", "2308.8.1"));
     if r.ijoist.is_some() {
-        c = c.cite(esr("Table IJoist"));
+        c = c.cite(esr("Table 3"));
     }
     p.compute(c);
     p.result("bearing", "least_ratio", "ℓmin/ℓb", "Least bearing ratio", worst, "");
@@ -263,7 +268,7 @@ fn supports(p: &mut Page, i: &FloorJoistInput, r: &FloorJoistResult) {
             let (rid, wid) = (format!("R{case}{}", letter(k)), format!("w{case}{}", letter(k)));
             let v = r.beam.reactions[*c].max[k];
             p.worked("supports", &rid, &format!("R{case},{}", letter(k)), &format!("{case} reaction of one joist at {name}, unfactored"), v, "lb");
-            p.result("supports", &wid, &format!("w{case},{}", letter(k)), &format!("{case} line load on the support at {name}, unfactored"), v * 12.0 / r.spacing_in, "plf");
+            p.worked("supports", &wid, &format!("w{case},{}", letter(k)), &format!("{case} line load on the support at {name}, unfactored"), v * 12.0 / r.spacing_in, "plf");
             p.compute(Compute::formula(&wid, &format!("{case} line load on the support at {name}"), "supports", &wid, &[&rid, "s"], &format!("{rid}*12/s")));
             reactions.push(rid);
         }
@@ -285,7 +290,7 @@ fn longest(p: &mut Page, r: &FloorJoistResult) {
     p.pod("spans", "Longest clear span of this joist");
     let ids: Vec<String> = r.spans.iter().map(|x| span_at(x.spacing_in)).collect();
     for (id, x) in ids.iter().zip(&r.spans) {
-        p.result("spans", id, "ℓmax", &format!("Longest clear span at {} in", ses_calc::fbd::num(x.spacing_in)), x.clear_ft, "ft").note(format!("{} governs", x.governs));
+        p.worked("spans", id, "ℓmax", &format!("Longest clear span at {} in", ses_calc::fbd::num(x.spacing_in)), x.clear_ft, "ft").note(format!("{} governs", x.governs));
     }
     let mut c = Compute::sealed(
         "longest",

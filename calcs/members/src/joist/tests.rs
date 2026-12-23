@@ -71,6 +71,8 @@ fn every_step_has_a_picture_and_every_picture_shows() {
 fn a_click_on_a_picture_opens_a_box_on_this_sheet() {
     let s = schema();
     let known = |p: &str| {
+        // The list of loads is a card of its own, not an input row.
+        p.starts_with("/loads/0/") ||
         s.inputs.iter().any(|i| p == i.path || p.starts_with(&format!("{}/", i.path)))
     };
     for mut i in cases() {
