@@ -1,5 +1,5 @@
 # Diaphragm to wall shear transfer (method wood.shear_transfer, engine
-# ses_wood::shear_transfer). Written 2026-12-16 against 1.0.0. Textbook
+# ses_wood::shear_transfer). Written 2026-12-16 against 1.0.0; nail Fyb and the clip table for 2.0.0. Textbook
 # locations are chapters, never pages, and end in `?` until aj has
 # checked them.
 
@@ -45,7 +45,7 @@ cite breyer7 @ Ch. 12 ? | Yield limit theory for nails, worked examples.
 idea
   A nail joint fails either by crushing the wood under the nail (modes I), by the nail rotating in the wood (II), or by the nail bending into one or two plastic hinges (III and IV). The equations find the load for each, and the smallest is the nail's reference value Z.
 derivation
-  The panel is the side member, ls thick; the blocking is the main member, the nail penetrating lm = length − ls. Each member's bearing strength comes from its specific gravity; the nail's bending yield strength Fyb from its diameter. Rd turns the yield load into a design value.
+  The panel is the side member, ls thick; the blocking is the main member, the nail penetrating lm = length − ls. Each member's bearing strength comes from its specific gravity; the nail's bending yield strength Fyb from its diameter: 100,000 psi to 0.142 in, 90,000 to 0.177, 80,000 to 0.236. Rd turns the yield load into a design value.
 why
   Thin sheathing over thick blocking usually yields in mode IIIs or IV: one hinge in the nail near the shear plane, crushing in the panel.
 assumes
@@ -90,6 +90,6 @@ why
 assumes
   - All nails in every hole, of the size the catalog names.
 limits
-  - Only A35 and LTP4 are in the table so far; other clips are refused, not guessed.
+  - Only A34, A35, LTP4 and LTP5 are in the table so far; other clips are refused, not guessed.
 hand
   Catalog value × 12 / spacing.

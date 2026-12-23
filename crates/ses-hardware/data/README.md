@@ -13,6 +13,11 @@ against the printed pages yet.** Never add a row from memory.
 | `straps.csv` | Catalog C-C-2026 pp. 291-292 | ICC-ES ESR-2105 (January 2026) |
 | `strap_spans.csv` | Catalog C-C-2026 p. 292, Floor to Floor Span Table | C-C-2019: the MSTC and MST rows agree |
 | `coils.csv` | Catalog C-C-2026 p. 296 | ESR-2105 loads and nails; end lengths are the catalog's alone |
+| `hangers.csv` | Catalog C-C-2026 pp. 114-123 (solid) and 158-164 (I-joist, SCL) | none yet |
+| `strap_ties.csv` | Catalog C-C-2026 pp. 291-292 | gauge and length agree with `straps.csv` for the ten straps in both; loads agree where the span table gives the full load (MSTA49, MSTC66, MSTC78, MST72) |
+| `framing_angles.csv` | Catalog C-C-2026 pp. 309-310 | none yet |
+| `post_bases.csv` | Catalog C-C-2026 pp. 76-77 | none yet |
+| `column_caps.csv` (CCQ, ECCQ), `post_caps.csv` (PC, EPC) | Catalog C-C-2026 pp. 97-99 | none yet |
 
 Things to look at when checking:
 
@@ -33,3 +38,13 @@ Things to look at when checking:
   nail counts (about 3/4" a nail) and not the embedments, and STHD14's 30
   nails would not fit in the 12 1/8" left if L were the whole strap. It
   changes the drawing only.
+* `hangers.csv` was read from the catalog's text by a script. Where the
+  catalog prints a model twice with different loads the lower is kept. Left
+  out: hangers that need web stiffeners, HHUS7.25/10, MIU5.12/14 and
+  HGU5.62-SDS (the text did not read cleanly), and HGUS210-3 and -4 (no
+  SPF/HF row).
+* A hanger's wind download has no column. SES uses the roof column for it.
+* The catalog gives ABU, ABA and ABW no lateral load, and CCQ and ECCQ none
+  either. SES says so rather than guess.
+* HU28-4 (max) prints an SPF/HF uplift of 1,160 lb over a DF/SP uplift of
+  1,135. The lower is used for both.

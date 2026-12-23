@@ -6,6 +6,8 @@
 //!
 //! The numbers and where each came from are in `data/README.md`.
 
+pub mod connectors;
+
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 

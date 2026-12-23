@@ -35,7 +35,10 @@ impl Method for ShearTransferCalc {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 0, 0)
+        // 2.0.0 (2026-12-23): nail Fyb was one step low for its diameter
+        // (0.148 in takes 90,000 psi, not 80,000), so nails gain up to 6%;
+        // the clips come from the maker's table, with A34 and LTP5 added.
+        MethodVersion::new(2, 0, 0)
     }
 
     fn blank(&self) -> Value {
