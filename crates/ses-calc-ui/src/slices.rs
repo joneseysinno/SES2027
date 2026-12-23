@@ -6,6 +6,10 @@ use ses_report::Slice;
 use ses_report::slice::Kind;
 use ses_ui::TextEntry;
 
+/// Shrinks the paper to the room there is. On screen only: the printed
+/// document is made without it.
+const TO_WIDTH: &str = "<script>(function(){function f(){document.body.style.zoom=Math.min(1,window.innerWidth/(8.5*96+24));}f();window.addEventListener('resize',f);})();</script>";
+
 /// A result page as it will print, inside the results page.
 #[component]
 pub fn SliceFrame(html: String, #[props(default)] title: String) -> Element {
@@ -14,7 +18,7 @@ pub fn SliceFrame(html: String, #[props(default)] title: String) -> Element {
             class: "slice-frame",
             style: "width:100%;height:78vh;border:1px solid var(--line);border-radius:6px;background:#e9e9e9",
             title,
-            srcdoc: html,
+            srcdoc: "{html}{TO_WIDTH}",
         }
     }
 }

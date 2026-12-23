@@ -194,7 +194,10 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
 
     let engineer = use_principal().name;
     let doc = SheetDoc::new(&RetainingWall, &(save.title)(), serde_json::to_value(&shown.wall).unwrap_or_default())
-        .governing(calc_retaining_wall::governing(&shown.sheet), None)
+        .governing(
+            [calc_retaining_wall::governing(&shown.sheet), calc_retaining_wall::other_failures(&shown.sheet)].concat(),
+            Some(shown.designed),
+        )
         .work_from(&RetainingWall, Some(&shown))
         .own(|r| {
             if !shown.sheet.steps.is_empty() {
