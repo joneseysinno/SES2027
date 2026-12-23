@@ -5953,6 +5953,7 @@ dependencies = [
  "ses-calc",
  "ses-check",
  "ses-codes",
+ "ses-hardware",
 ]
 
 [[package]]

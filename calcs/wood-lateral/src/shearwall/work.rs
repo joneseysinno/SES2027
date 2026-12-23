@@ -1,128 +1,162 @@
 //! The wood shear wall's detailed results (ADR 0078, 0087): every step
-//! beside a free body of the pier it works from, drawn by `ses_calc::fbd`:
-//! the story shear at the top, the dead load on the wall, and the holdown
-//! tension, chord compression and base shear that hold it.
+//! beside a picture of what it works from. Overturning is a free body of the
+//! pier (the whole wall for force transfer), drawn by `ses_calc::fbd`, with
+//! the hold-down and the far post where the check puts them.
 
 use serde_json::Value;
 use ses_calc::Outcome;
-use ses_calc::fbd::{FreeBody, Role, num};
+use ses_calc::fbd::{FreeBody, Load, On, Role, num};
+use ses_calc::sketch::Fill;
 use ses_calc::work::Work;
-use ses_wood::shearwall::{DesignMethod, PierForces, WoodShearwallInput, WoodShearwallResult};
+use ses_wood::shearwall::own::Factors;
+use ses_wood::shearwall::{DesignMethod, PierForces, WoodShearwallInput, WoodShearwallResult, applied_story};
 
-/// One pier (or the whole wall) under the governing lateral load, `full`
-/// dead load (compression case) or 0.6 of it (uplift case).
-pub fn pier_body(i: &WoodShearwallInput, p: &PierForces, full: bool) -> FreeBody {
+use super::describe::{built, transfer_view};
+
+/// The pier with the most tension under its governing load: the uplift case
+/// (`full` false) or the compression case.
+pub fn pier_body(i: &WoodShearwallInput, r: &WoodShearwallResult, p: &PierForces, full: bool) -> FreeBody {
     let h = i.height_ft.max(1.0);
-    let b = p.width_ft.max(0.5);
-    let (v, lateral) = if p.unit_shear_wind_plf >= p.unit_shear_seismic_plf { (p.unit_shear_wind_plf, "0.6W") } else { (p.unit_shear_seismic_plf, "0.7E") };
-    // Dead on the pier, back from C = v h + wd b / 2.
-    let wd = (2.0 * (p.compression_lb - v * h) / b).max(0.0);
-    let (k, case) = if full { (1.0, format!("D + {lateral}")) } else { (0.6, format!("0.6D + {lateral}")) };
-    let (id, what) = if full { (format!("pier-{}-c", p.index), "chord compression") } else { (format!("pier-{}-t", p.index), "holdown tension") };
-    let mut fb = FreeBody::new(id, format!("Free body, pier {} ({} ft), {case}: {what}", p.index + 1, num(b)));
-    fb.node("BL", [0.0, 0.0]);
-    fb.node("BR", [b, 0.0]);
-    fb.node("TL", [0.0, h]);
-    fb.node("TR", [b, h]);
-    fb.member("base", "BL", "BR", 0.0, ses_calc::sketch::Fill::Structure);
-    fb.member("top", "TL", "TR", 0.0, ses_calc::sketch::Fill::Structure);
-    fb.member("left", "BL", "TL", 0.0, ses_calc::sketch::Fill::Structure);
-    fb.member("right", "BR", "TR", 0.0, ses_calc::sketch::Fill::Structure);
-    if fb.force("TL", [v * b, 0.0], format!("Story shear on the pier, v b = {} plf × {} ft ({lateral}, ASD)", num(v), num(b)), Role::Applied) {
+    let g = i.g_override.unwrap_or_else(|| ses_wood::lumber::values(i.framing_species, i.framing_grade).g);
+    let f = Factors::of(&i.own, g, i.sds.unwrap_or(0.0));
+    let (wind, seismic, dead) = applied_story(i);
+    let whole = i.method == DesignMethod::ForceTransfer;
+    let (tw, te) = if full { (p.compression_wind_lb, p.compression_seismic_lb) } else { (p.tension_wind_lb, p.tension_seismic_lb) };
+    let by_wind = if tw == te { p.unit_shear_wind_plf >= p.unit_shear_seismic_plf } else { tw > te };
+    let b = if whole { i.length_ft } else { p.width_ft }.max(0.5);
+    let v = match (whole, by_wind) {
+        (true, true) => f.f_w * wind / b,
+        (true, false) => f.f_e * seismic / b,
+        (false, true) => p.unit_shear_wind_plf,
+        (false, false) => p.unit_shear_seismic_plf,
+    };
+    let (k, lateral) = match (full, by_wind) {
+        (false, true) => (f.f_d, format!("{}W", num(f.f_w))),
+        (false, false) => (f.f_de, format!("{}E", num(f.f_e))),
+        (true, true) => (f.f_dc, format!("{}W", num(f.f_w))),
+        (true, false) => (f.f_dce, format!("{}E", num(f.f_e))),
+    };
+    // Statics on the arm of the check; the tables' methods on the full width.
+    let armed = matches!(i.method, DesignMethod::Segmented | DesignMethod::ForceTransfer);
+    let (e_rod, e_post) = if armed {
+        let post = r.end_off_in / 12.0;
+        let rod_in = r.holdown.as_ref().map_or(1.0, |h| h.device.from_end_in);
+        let half = ses_wood::section::SawnSection::from_nominal(i.end_post_nominal).b * i.end_post_plies.max(1) as f64 / 2.0;
+        (post * rod_in / (rod_in + half), post * half / (rod_in + half))
+    } else {
+        (0.0, 0.0)
+    };
+    let (id, what) = if full { (format!("pier-{}-c", p.index), "chord compression") } else { (format!("pier-{}-t", p.index), "hold-down tension") };
+    let name = if whole { "the whole wall".to_string() } else { format!("pier {}", p.index + 1) };
+    let mut fb = FreeBody::new(id, format!("Free body, {name} ({} ft), {} D + {lateral}: {what}", num(b), num(k)));
+    for (id, at) in [("BL", [0.0, 0.0]), ("BR", [b, 0.0]), ("TL", [0.0, h]), ("TR", [b, h]), ("T", [e_rod, 0.0]), ("C", [b - e_post, 0.0])] {
+        fb.node(id, at);
+    }
+    for (id, a, z) in [("base", "BL", "BR"), ("top", "TL", "TR"), ("left", "BL", "TL"), ("right", "BR", "TR")] {
+        fb.member(id, a, z, 0.0, Fill::Structure);
+    }
+    if fb.force("TL", [v * b, 0.0], format!("Shear on {name}, v b = {} plf × {} ft ({lateral}, ASD)", num(v), num(b)), Role::Applied) {
         fb.tag("V");
     }
-    if fb.line("top", 0.0, b, k * wd, k * wd, [0.0, -1.0], format!("Dead load × {}", num(k)), Role::Applied) {
+    if fb.line("top", 0.0, b, k * dead, k * dead, [0.0, -1.0], format!("Dead load × {}", num(k)), Role::Applied) {
         fb.tag("wD");
     }
-    fb.hold("BL", "BR", [0.0, 1.0]);
+    let uplift = if by_wind && !full { f.f_w * i.uplift_plf } else { 0.0 };
+    if fb.line("top", 0.0, b, uplift, uplift, [0.0, 1.0], format!("Roof uplift × {}", num(f.f_w)), Role::Applied) {
+        fb.tag("wup");
+    }
+    fb.hold("T", "C", [0.0, 1.0]);
     // Name the reactions as a designer reads them.
     for a in fb.actions.iter_mut().filter(|a| a.role == Role::Reaction) {
-        if let ses_calc::fbd::Load::Force { f } = a.load {
-            let at_left = matches!(&a.on, ses_calc::fbd::On::Node { node } if node == "BL");
+        if let Load::Force { f } = a.load {
+            let near = matches!(&a.on, On::Node { node } if node == "T");
             if f[0].abs() > f[1].abs() {
                 a.tag = "Vb".into();
-                a.what = "Base shear (sill anchorage)".into();
-            } else if at_left && f[1] < 0.0 {
+                a.what = "Base shear (sill bolts)".into();
+            } else if near && f[1] < 0.0 {
                 a.tag = "T".into();
-                a.what = "Holdown tension, left end".into();
+                a.what = "Hold-down tension, left end".into();
             } else if f[1] > 0.0 {
-                a.tag = if at_left { "C'".into() } else { "C".into() };
-                a.what = format!("Chord compression, {} end", if at_left { "left" } else { "right" });
+                a.tag = if near { "C'".into() } else { "C".into() };
+                a.what = format!("Post compression, {} end", if near { "left" } else { "right" });
             }
         }
     }
-    if i.method == DesignMethod::Perforated {
-        fb.note("Perforated wall: drawn as one pier by statics; the sheet's holdowns use vmax h (SDPWS 4.3.6.4.2).");
+    match i.method {
+        DesignMethod::PortalFrame => fb.note("Drawn as if the leg stood alone. The header holds its top against turning, so the tested frame pulls less; APA TT-100 sets the strap."),
+        _ => fb.note(format!("The sheet: T = {} lb; C = {} lb.", num(p.tension_lb), num(p.compression_lb))),
     }
-    fb.note(format!("The sheet: T = v h − 0.6 wD b/2 = {} lb; C = v h + wD b/2 = {} lb.", num(p.tension_lb), num(p.compression_lb)));
     fb
 }
 
 pub fn work(input: &Value, outcome: &Outcome) -> Work {
-    let (Ok(i), Ok(r)) = (
+    let (Ok(typed), Ok(r)) = (
         serde_json::from_value::<WoodShearwallInput>(input.clone()),
         serde_json::from_value::<WoodShearwallResult>(outcome.result.clone()),
     ) else {
         return Work::from_result(&outcome.result);
     };
+    let i = typed.live();
     let mut w = Work::of_steps(&r.steps);
-    // The pier the governing tension comes from (the narrowest, as a rule).
-    let pier = r.piers.iter().max_by(|a, b| a.tension_lb.total_cmp(&b.tension_lb)).cloned().unwrap_or(PierForces {
-        index: 0,
-        width_ft: i.length_ft,
-        unit_shear_wind_plf: r.v_wind_plf,
-        unit_shear_seismic_plf: r.v_seismic_plf,
-        tension_lb: r.governing_tension_lb,
-        compression_lb: r.governing_compression_lb,
-        aspect: i.height_ft / i.length_ft.max(0.5),
-    });
+    let most = |of: fn(&PierForces) -> f64| r.piers.iter().max_by(|a, b| of(a).total_cmp(&of(b))).cloned().unwrap_or_default();
+    let (pulled, pressed) = (most(|p| p.tension_lb), most(|p| p.compression_lb));
     for (n, t) in w.titles() {
-        if t == ses_calc::own::OWN_STEP {
-            if let Some(v) = super::views(&i).into_iter().find(|v| v.id == "elevation") {
-                w.add_view(&n, v);
-            }
-        } else if t.contains("compression") && !t.contains("tension") {
-            w.add_body(&n, pier_body(&i, &pier, true));
-        } else if t.contains("tension") && t.contains("compression") {
-            w.add_body(&n, pier_body(&i, &pier, false));
-            w.add_body(&n, pier_body(&i, &pier, true));
+        let has = |list: &[&str]| list.iter().any(|x| t.contains(x));
+        if let (true, Some(tr)) = (has(&["Force-transfer"]), &r.transfer) {
+            w.add_view(&n, transfer_view(&i, tr));
+        } else if has(&["Holdown tension", "overturning", "hold-downs and posts"]) {
+            w.add_body(&n, pier_body(&i, &r, &pulled, false));
+            w.add_body(&n, pier_body(&i, &r, &pressed, true));
+        } else if has(&["End-post compression", "Sill plate bearing"]) {
+            w.add_body(&n, pier_body(&i, &r, &pressed, true));
+        } else if has(&["Hold-down device", "End-post tension", "Sill anchorage", "unit shear (ASD)"]) {
+            w.add_body(&n, pier_body(&i, &r, &pulled, false));
         } else {
-            w.add_body(&n, pier_body(&i, &pier, false));
+            w.add_view(&n, built(&i));
         }
     }
+    let ends = |h: Option<&ses_wood::shearwall::HoldownPick>| h.map_or("none needed".to_string(), |h| format!("{} ({:.0}%)", h.device.model, h.ratio * 100.0));
     w.key = vec![
-        ("Unit shear".into(), format!("wind {} · seismic {} plf", num(r.v_wind_plf), num(r.v_seismic_plf))),
-        ("Allowable unit shear".into(), format!("wind {} · seismic {} plf", num(r.v_allow_wind_plf), num(r.v_allow_seismic_plf))),
-        ("Holdown tension T".into(), format!("{} lb", num(r.governing_tension_lb))),
-        ("Chord compression C".into(), format!("{} lb", num(r.governing_compression_lb))),
-        ("Demand / capacity".into(), format!("{:.0}%", r.demand_capacity_ratio * 100.0)),
+        ("Wall".into(), if i.method == DesignMethod::PortalFrame { i.method.label().into() } else { format!("{}; {}", super::sizing::type_label(&i), i.method.label()) }),
+        ("Unit shear".into(), format!("wind {} of {} · seismic {} of {} plf", num(r.v_wind_plf), num(r.v_allow_wind_plf), num(r.v_seismic_plf), num(r.v_allow_seismic_plf))),
+        ("Hold-down tension T".into(), format!("{} lb", num(r.governing_tension_lb))),
+        ("Hold-down".into(), ends(r.holdown.as_ref())),
+        ("Post compression C".into(), format!("{} lb", num(r.governing_compression_lb))),
+        ("Sill bolts".into(), r.bolts.as_ref().map_or("not checked".into(), |b| format!("{} in at {} in", num(b.dia_in), num(b.spacing_in)))),
     ];
+    if let Some(s) = &r.strap {
+        w.key.push(("Corner straps".into(), format!("{} for {} lb", s.model, num(s.force_lb))));
+    }
+    w.key.push(("Demand / capacity".into(), format!("{:.0}%", r.demand_capacity_ratio * 100.0)));
     w
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ses_calc::Method;
+    use crate::shearwall::evaluate_wood_shearwall;
 
+    /// The picture and the check are the same statics.
     #[test]
-    fn the_pier_free_body_gives_the_sheets_t_and_c() {
-        let p = PierForces { index: 0, width_ft: 16.0, unit_shear_wind_plf: 187.5, unit_shear_seismic_plf: 175.0, tension_lb: 1395.0, compression_lb: 2675.0, aspect: 0.625 };
-        let mut i: WoodShearwallInput = serde_json::from_value(crate::shearwall::WoodShearwall.blank()).unwrap();
-        i.height_ft = 10.0;
-        for full in [false, true] {
-            let b = pier_body(&i, &p, full);
-            assert!(b.closes(1e-9), "{:?}", b.residual());
-            let get = |tag: &str| {
-                b.actions.iter().find(|a| a.tag == tag).map(|a| match a.load {
-                    ses_calc::fbd::Load::Force { f } => f[1].abs(),
+    fn the_free_body_gives_the_sheets_t_and_c() {
+        let bracket = WoodShearwallInput { holdown_kind: ses_wood::shearwall::HoldownKind::Screwed, uplift_plf: 80.0, ..WoodShearwallInput::bailey_garage_example() };
+        for i in [
+            WoodShearwallInput::simple_example(),
+            WoodShearwallInput::bailey_garage_example(),
+            bracket,
+            WoodShearwallInput::perforated_example(),
+            WoodShearwallInput::force_transfer_example(),
+        ] {
+            let r = evaluate_wood_shearwall(&i).unwrap();
+            let p = r.piers.iter().max_by(|a, b| a.tension_lb.total_cmp(&b.tension_lb)).unwrap();
+            for (full, tag, want) in [(false, "T", p.tension_lb), (true, "C", p.compression_lb)] {
+                let b = pier_body(&i, &r, p, full);
+                assert!(b.closes(1e-6), "{:?}", b.residual());
+                let got = b.actions.iter().find(|a| a.tag == tag).map_or(0.0, |a| match a.load {
+                    Load::Force { f } => f[1].abs(),
                     _ => 0.0,
-                })
-            };
-            if full {
-                assert!((get("C").unwrap() - 2675.0).abs() < 1e-6);
-            } else {
-                assert!((get("T").unwrap() - 1395.0).abs() < 1e-6, "{:?}", b.actions);
+                });
+                assert!((got - want).abs() < 1.0, "{} {tag}: {got} against {want}", i.method.label());
             }
         }
     }

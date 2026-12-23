@@ -718,9 +718,9 @@ pub fn combine_faces(
     a: &FaceCapacity,
     b: Option<&FaceCapacity>,
     pier_aspect: f64,
-) -> (f64, f64, String) {
+) -> (f64, f64, f64, String) {
     let Some(b) = b else {
-        return (a.vn, a.ga, "One face".into());
+        return (a.vn, a.vn, a.ga, "One face".into());
     };
 
     let identical = (a.vn - b.vn).abs() < 1e-6
@@ -729,6 +729,7 @@ pub fn combine_faces(
 
     if identical {
         return (
+            a.vn + b.vn,
             a.vn + b.vn,
             a.ga + b.ga,
             "Identical both faces: vn and Ga summed".into(),
@@ -744,6 +745,7 @@ pub fn combine_faces(
         let finish_limit = 2.0;
         let mut vn = 0.0;
         let mut ga = 0.0;
+        let mut kept: Vec<f64> = Vec::new();
         let mut note = String::new();
         for (side, cap) in [("A", a), ("B", b)] {
             let is_finish = matches!(
@@ -759,32 +761,25 @@ pub fn combine_faces(
             }
             vn += cap.vn;
             ga += cap.ga;
+            kept.push(cap.vn);
         }
         if note.is_empty() {
-            note = "WSP + gypsum/plaster: nominal capacities summed".into();
+            note = "Wood panel + gypsum or plaster: summed for wind; for seismic the larger of the stronger face and twice the weaker (SDPWS 4.3.5.4)".into();
         }
-        return (vn, ga, note);
+        return (vn, unlike(&kept), ga, note);
     }
 
-    if a.vn >= b.vn {
-        (
-            a.vn,
-            a.ga,
-            format!(
-                "Dissimilar faces: designing stronger side A ({:.0} plf)",
-                a.vn
-            ),
-        )
-    } else {
-        (
-            b.vn,
-            b.ga,
-            format!(
-                "Dissimilar faces: designing stronger side B ({:.0} plf)",
-                b.vn
-            ),
-        )
-    }
+    let (strong, side) = if a.vn >= b.vn { (a, "A") } else { (b, "B") };
+    let vn = unlike(&[a.vn, b.vn]);
+    let how = if vn > strong.vn { "twice the weaker face".to_string() } else { format!("stronger side {side}") };
+    (vn, vn, strong.ga, format!("Unlike faces: {how} ({vn:.0} plf)"))
+}
+
+/// Unlike faces: the larger of the stronger one and twice the weaker
+/// (SDPWS 4.3.5.4 ?).
+fn unlike(faces: &[f64]) -> f64 {
+    let most = faces.iter().copied().fold(0.0, f64::max);
+    if faces.len() < 2 { most } else { most.max(2.0 * faces.iter().copied().fold(f64::INFINITY, f64::min)) }
 }
 
 /// Table 4.3.5.6 / former Table 4.3.3.5 Co values.
@@ -937,6 +932,20 @@ mod tests {
         assert!((e.vn - 340.0).abs() < 1e-9);
     }
 
+    /// Gypsum adds to wood panels for wind, not for seismic.
+    #[test]
+    fn gypsum_adds_for_wind_only() {
+        let face = |vn, material_kind| FaceCapacity { vn, ga: 10.0, table: "t", wind_only: false, material_kind, blocked: true };
+        let (panel, gyp) = (face(670.0, MaterialKind::WoodStructuralPanel), face(200.0, MaterialKind::Gypsum));
+        let (w, e, ..) = combine_faces(&panel, Some(&gyp), 1.0);
+        assert_eq!((w, e), (870.0, 670.0));
+        // Over 2:1 the gypsum is left out.
+        let (w, e, ..) = combine_faces(&panel, Some(&gyp), 3.0);
+        assert_eq!((w, e), (670.0, 670.0));
+        let (w, e, ..) = combine_faces(&panel, Some(&face(400.0, MaterialKind::Fiberboard)), 1.0);
+        assert_eq!((w, e), (800.0, 800.0));
+    }
+
     #[test]
     fn identical_both_sides_doubles() {
         let a = FaceCapacity {
@@ -947,7 +956,7 @@ mod tests {
             material_kind: MaterialKind::WoodStructuralPanel,
             blocked: true,
         };
-        let (vn, ga, _) = combine_faces(&a, Some(&a), 1.0);
+        let (vn, _, ga, _) = combine_faces(&a, Some(&a), 1.0);
         assert!((vn - 1340.0).abs() < 1e-9);
         assert!((ga - 30.0).abs() < 1e-9);
     }

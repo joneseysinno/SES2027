@@ -11,14 +11,18 @@ pub enum DesignMethod {
     Segmented,
     Perforated,
     ForceTransfer,
+    PortalFrame,
 }
 
 impl DesignMethod {
+    pub const ALL: [DesignMethod; 4] = [Self::Segmented, Self::Perforated, Self::ForceTransfer, Self::PortalFrame];
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Segmented => "Segmented",
             Self::Perforated => "Perforated",
             Self::ForceTransfer => "Force transfer around openings",
+            Self::PortalFrame => "Portal frame with hold-downs",
         }
     }
 }
@@ -44,18 +48,6 @@ impl Opening {
     pub fn head_ft(&self, wall_height: f64) -> f64 {
         (self.sill_ft + self.height_ft).min(wall_height)
     }
-
-    pub fn is_full_height(&self, wall_height: f64) -> bool {
-        self.sill_ft <= 1e-6 && (wall_height - self.height_ft).abs() <= 1e-3
-    }
-
-    pub fn has_header_zone(&self, wall_height: f64) -> bool {
-        self.head_ft(wall_height) + 1e-6 < wall_height
-    }
-
-    pub fn has_sill_zone(&self) -> bool {
-        self.sill_ft > 1e-6
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -72,30 +64,32 @@ pub struct Pier {
     pub index: usize,
 }
 
+/// One opening of a force-transfer wall: the strap force on each side.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TransferStrap {
     pub opening_index: usize,
-    pub zone: TransferZone,
-    pub zone_height_ft: f64,
-    pub zone_length_ft: f64,
-    pub vertical_lb: f64,
-    pub horizontal_lb: f64,
+    /// Force across the opening above and below it, lb.
+    pub force_lb: f64,
+    /// Its share at the left and the right corners, lb.
+    pub left_lb: f64,
+    pub right_lb: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TransferZone {
-    Header,
-    Sill,
-}
-
-impl TransferZone {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Header => "Header",
-            Self::Sill => "Sill",
-        }
-    }
+/// Force transfer around openings, the Diekmann method as APA Technical Note
+/// T555 lays it out for one or more openings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Transfer {
+    /// Overturning force at the wall's ends, V h / L, lb.
+    pub end_lb: f64,
+    /// Sheathing above and below the tallest opening, ft.
+    pub band_ft: f64,
+    /// Unit shear in it, plf.
+    pub band_plf: f64,
+    pub straps: Vec<TransferStrap>,
+    /// Unit shear beside the openings, and in the corners above and below
+    /// each pier, plf.
+    pub pier_plf: Vec<f64>,
+    pub corner_plf: Vec<f64>,
 }
 
 impl Geometry {
@@ -169,8 +163,16 @@ impl Geometry {
         Ok(piers)
     }
 
-    pub fn sum_pier_width(&self) -> Result<f64, CalcError> {
-        Ok(self.piers()?.iter().map(|p| p.width_ft).sum())
+    /// The height a pier's aspect ratio is taken on: the wall's, or beside
+    /// the openings of a force-transfer wall the taller opening's.
+    pub fn aspect_height(&self, pier: &Pier, method: DesignMethod) -> f64 {
+        if method != DesignMethod::ForceTransfer {
+            return self.height_ft;
+        }
+        let (a, b) = (pier.x_ft, pier.x_ft + pier.width_ft);
+        let beside = |o: &&Opening| (o.right_ft() - a).abs() < 1e-6 || (o.x_ft - b).abs() < 1e-6;
+        let tallest = self.openings.iter().filter(beside).map(|o| o.height_ft).fold(0.0, f64::max);
+        if tallest > 0.0 { tallest } else { self.height_ft }
     }
 
     pub fn max_opening_height_ratio(&self) -> f64 {
@@ -179,47 +181,40 @@ impl Geometry {
             .map(|o| o.height_ft / self.height_ft)
             .fold(0.0_f64, f64::max)
     }
+}
 
-    pub fn require_segmented_full_height(&self) -> Result<(), CalcError> {
-        for o in &self.openings {
-            if !o.is_full_height(self.height_ft) {
-                return Err(CalcError::Invalid(
-                    "Segmented design requires full-height openings (doors). Use perforated or force-transfer for windows / partial-height openings."
-                        .into(),
-                ));
-            }
-        }
-        Ok(())
+/// Aspect ratio factor on strength, wind and seismic alike (SDPWS 4.3.3.2 ?).
+pub fn strength_factor(kind: super::MaterialKind, blocked: bool, aspect: f64) -> f64 {
+    match kind {
+        super::MaterialKind::WoodStructuralPanel if blocked && aspect > 2.0 + 1e-9 => (1.25 - 0.125 * aspect).max(0.0),
+        super::MaterialKind::Fiberboard if aspect > 1.0 + 1e-9 => (1.09 - 0.09 * aspect).max(0.0),
+        _ => 1.0,
     }
 }
 
-/// Aspect ratio limit from SDPWS Table 4.3.4 / 4.3.3.
-pub fn aspect_limit(kind_blocked_wsp_or_fiberboard: bool) -> f64 {
-    if kind_blocked_wsp_or_fiberboard {
-        3.5
-    } else {
-        2.0
-    }
+/// The factor each pier's capacity takes, and whether it is the 2b/h that
+/// lets piers of different widths share the shear by their strength.
+///
+/// Piers alike deflect alike, so each takes the strength factor. Where they
+/// differ and one is over 2:1, SDPWS 4.3.5.5.1 asks for equal deflection, or
+/// allows sharing by strength once every such pier is cut by 2b/h; that cut
+/// is the larger, so the strength factor is not taken as well.
+pub fn pier_factors(geom: &Geometry, piers: &[Pier], method: DesignMethod, kind: super::MaterialKind, blocked: bool) -> (Vec<f64>, bool) {
+    let aspects: Vec<f64> = piers.iter().map(|p| geom.aspect_height(p, method) / p.width_ft).collect();
+    let alike = piers.windows(2).all(|w| (w[0].width_ft - w[1].width_ft).abs() < 1e-3);
+    let panel = kind.is_wsp() && blocked;
+    let share = panel && !alike && method != DesignMethod::ForceTransfer && aspects.iter().any(|a| *a > 2.0 + 1e-9);
+    let out = aspects.iter().map(|a| if share && *a > 2.0 + 1e-9 { 2.0 / a } else { strength_factor(kind, blocked, *a) }).collect();
+    (out, share)
 }
 
-/// Seismic capacity reduction for blocked WSP piers with h/b > 2 (and ≤ 3.5): 2b/h.
-pub fn seismic_aspect_factor(height_ft: f64, pier_width_ft: f64, is_blocked_wsp: bool) -> f64 {
-    if !is_blocked_wsp || pier_width_ft <= 0.0 {
-        return 1.0;
-    }
-    let ratio = height_ft / pier_width_ft;
-    if ratio > 2.0 + 1e-9 && ratio <= 3.5 + 1e-9 {
-        2.0 * pier_width_ft / height_ft
-    } else {
-        1.0
-    }
-}
-
+/// Co, the full-height share and the tallest opening's share. `widths` are
+/// the piers' widths after the 2b/h cut on narrow ones.
 pub fn perforated_adjustment(
     geom: &Geometry,
+    widths: &[f64],
 ) -> Result<(f64 /*Co*/, f64 /*percent*/, f64 /*max ho/h*/), CalcError> {
-    let sum_b = geom.sum_pier_width()?;
-    let percent = sum_b / geom.length_ft;
+    let percent = widths.iter().sum::<f64>() / geom.length_ft;
     let max_ratio = geom.max_opening_height_ratio().max(0.0);
     // When there are no openings, Co = 1.
     let co = if geom.openings.is_empty() {
@@ -230,42 +225,43 @@ pub fn perforated_adjustment(
     Ok((co, percent, max_ratio))
 }
 
-/// Force-transfer corner demands for each sheathed header/sill zone.
-pub fn force_transfer_straps(
-    geom: &Geometry,
-    unit_shear_plf: f64,
-) -> Result<Vec<TransferStrap>, CalcError> {
-    geom.validate()?;
-    let mut straps = Vec::new();
-    for (i, o) in geom.openings.iter().enumerate() {
-        if o.is_full_height(geom.height_ft) {
-            // Full-height openings behave as segmented gaps: no transfer zone.
-            continue;
-        }
-        if o.has_header_zone(geom.height_ft) {
-            let h_zone = geom.height_ft - o.head_ft(geom.height_ft);
-            straps.push(TransferStrap {
-                opening_index: i,
-                zone: TransferZone::Header,
-                zone_height_ft: h_zone,
-                zone_length_ft: o.width_ft,
-                vertical_lb: unit_shear_plf * h_zone,
-                horizontal_lb: unit_shear_plf * o.width_ft,
-            });
-        }
-        if o.has_sill_zone() {
-            let h_zone = o.sill_ft;
-            straps.push(TransferStrap {
-                opening_index: i,
-                zone: TransferZone::Sill,
-                zone_height_ft: h_zone,
-                zone_length_ft: o.width_ft,
-                vertical_lb: unit_shear_plf * h_zone,
-                horizontal_lb: unit_shear_plf * o.width_ft,
-            });
-        }
+/// Shear in every part of a force-transfer wall under `v_lb` at its top.
+pub fn force_transfer(geom: &Geometry, v_lb: f64) -> Result<Transfer, CalcError> {
+    let piers = geom.piers()?;
+    let (l, h) = (geom.length_ft, geom.height_ft);
+    let mut openings: Vec<(usize, &Opening)> = geom.openings.iter().enumerate().collect();
+    openings.sort_by(|a, b| a.1.x_ft.total_cmp(&b.1.x_ft));
+    if openings.is_empty() {
+        return Err(CalcError::Invalid("Force transfer needs an opening. A wall with none is segmented.".into()));
     }
-    Ok(straps)
+    if piers.len() != openings.len() + 1 {
+        return Err(CalcError::Invalid("Force transfer needs a full-height pier on each side of every opening.".into()));
+    }
+    let band_ft = openings.iter().map(|(_, o)| h - o.height_ft).fold(f64::INFINITY, f64::min);
+    if band_ft <= 1e-6 {
+        return Err(CalcError::Invalid("Force transfer needs sheathing above or below every opening. For an opening as tall as the wall use segmented.".into()));
+    }
+    let end_lb = v_lb * h / l;
+    let band_plf = end_lb / band_ft;
+    let mut straps = Vec::new();
+    // Each pier takes the shear of its own width and its share of the
+    // openings beside it; the strap forces divide in the same shares.
+    let mut takes: Vec<f64> = piers.iter().map(|p| p.width_ft).collect();
+    let mut pulls = vec![0.0; piers.len()];
+    for (k, (index, o)) in openings.iter().enumerate() {
+        let (a, b) = (piers[k].width_ft, piers[k + 1].width_ft);
+        let left = a / (a + b);
+        let force = band_plf * o.width_ft;
+        takes[k] += left * o.width_ft;
+        takes[k + 1] += (1.0 - left) * o.width_ft;
+        pulls[k] += left * force;
+        pulls[k + 1] += (1.0 - left) * force;
+        straps.push(TransferStrap { opening_index: *index, force_lb: force, left_lb: left * force, right_lb: (1.0 - left) * force });
+    }
+    let v = v_lb / l;
+    let pier_plf: Vec<f64> = piers.iter().zip(&takes).map(|(p, t)| v * t / p.width_ft).collect();
+    let corner_plf = piers.iter().zip(&pier_plf).zip(&pulls).map(|((p, vi), pull)| vi - pull / p.width_ft).collect();
+    Ok(Transfer { end_lb, band_ft, band_plf, straps, pier_plf, corner_plf })
 }
 
 #[cfg(test)]
@@ -297,36 +293,52 @@ mod tests {
         assert!((piers[0].width_ft - 4.0).abs() < 1e-9);
         assert!((piers[1].width_ft - 5.0).abs() < 1e-9);
         assert!((piers[2].width_ft - 4.0).abs() < 1e-9);
-        assert!((g.sum_pier_width().unwrap() - 13.0).abs() < 1e-9);
+    }
+
+    fn doors(widths: &[f64], h: f64) -> Geometry {
+        let mut x = 0.0;
+        let mut openings = Vec::new();
+        for w in &widths[..widths.len() - 1] {
+            openings.push(Opening { x_ft: x + w, width_ft: 3.0, sill_ft: 0.0, height_ft: h });
+            x += w + 3.0;
+        }
+        Geometry { length_ft: x + widths[widths.len() - 1], height_ft: h, openings }
     }
 
     #[test]
-    fn seismic_aspect_3_to_1() {
-        let f = seismic_aspect_factor(9.0, 3.0, true);
-        assert!((f - 2.0 / 3.0).abs() < 1e-9);
-        assert!((seismic_aspect_factor(9.0, 3.0, false) - 1.0).abs() < 1e-9);
-        assert!((seismic_aspect_factor(9.0, 5.0, true) - 1.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn ftao_strap_forces() {
-        let g = Geometry {
-            length_ft: 16.0,
-            height_ft: 10.0,
-            openings: vec![Opening {
-                x_ft: 4.0,
-                width_ft: 4.0,
-                sill_ft: 3.0,
-                height_ft: 4.0,
-            }],
+    fn a_narrow_pier_is_cut_for_strength_and_more_when_it_shares_with_a_wide_one() {
+        let of = |w: &[f64]| {
+            let g = doors(w, 9.0);
+            pier_factors(&g, &g.piers().unwrap(), DesignMethod::Segmented, super::super::MaterialKind::WoodStructuralPanel, true)
         };
-        let straps = force_transfer_straps(&g, 100.0).unwrap();
-        assert_eq!(straps.len(), 2);
-        let header = straps.iter().find(|s| s.zone == TransferZone::Header).unwrap();
-        assert!((header.zone_height_ft - 3.0).abs() < 1e-9);
-        assert!((header.vertical_lb - 300.0).abs() < 1e-9);
-        assert!((header.horizontal_lb - 400.0).abs() < 1e-9);
-        let sill = straps.iter().find(|s| s.zone == TransferZone::Sill).unwrap();
-        assert!((sill.vertical_lb - 300.0).abs() < 1e-9);
+        // 3:1 alone, and beside its twin: 1.25 - 0.125 x 3.
+        assert_eq!(of(&[3.0]), (vec![0.875], false));
+        assert_eq!(of(&[3.0, 3.0]), (vec![0.875, 0.875], false));
+        // Beside a wide one: 2b/h.
+        let (f, share) = of(&[3.0, 6.0]);
+        assert!(share && (f[0] - 2.0 / 3.0).abs() < 1e-9 && f[1] == 1.0);
+    }
+
+    /// APA T555 by hand: V = 4000 lb, 16 x 10 ft wall, 4 ft of window 4 ft
+    /// tall between piers of 4 and 8 ft.
+    #[test]
+    fn force_transfer_by_hand() {
+        let g = Geometry { length_ft: 16.0, height_ft: 10.0, openings: vec![Opening { x_ft: 4.0, width_ft: 4.0, sill_ft: 3.0, height_ft: 4.0 }] };
+        let t = force_transfer(&g, 4000.0).unwrap();
+        // H = 2500 lb over 6 ft of band; 4 ft of opening.
+        assert!((t.band_plf - 416.667).abs() < 1e-3);
+        assert!((t.straps[0].force_lb - 1666.667).abs() < 1e-3);
+        assert!((t.straps[0].left_lb - 555.556).abs() < 1e-3);
+        // Pier 1: 250 plf x (4 + 1.333) / 4.
+        assert!((t.pier_plf[0] - 333.333).abs() < 1e-3);
+        // The piers carry the whole shear, and every line down the wall
+        // through a pier carries V h / L.
+        let sum: f64 = t.pier_plf[0] * 4.0 + t.pier_plf[1] * 8.0;
+        assert!((sum - 4000.0).abs() < 1e-6);
+        for k in 0..2 {
+            let down = t.corner_plf[k] * t.band_ft + t.pier_plf[k] * 4.0;
+            assert!((down - t.end_lb).abs() < 1e-6, "{down} against {}", t.end_lb);
+        }
+        assert!(force_transfer(&doors(&[4.0, 4.0], 9.0), 1000.0).is_err());
     }
 }
