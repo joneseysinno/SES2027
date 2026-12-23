@@ -32,6 +32,7 @@ mod textbook;
 mod tree;
 mod wind_criteria;
 mod special_shearwall;
+mod wall_stud;
 mod wood_beam;
 mod wood_column;
 mod concrete_column;

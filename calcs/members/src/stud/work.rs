@@ -20,13 +20,13 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
 
 /// A piece between two points that hold it, under one combination.
 fn body(r: &StudCheck, c: &StudCombo, piece: &str, height_ft: f64, which: &[Diagram]) -> FreeBody {
-    let side: Vec<_> = if c.w_plf > 1e-6 { vec![(0.0, height_ft, c.w_plf, c.w_plf, "Side load".to_string())] } else { Vec::new() };
+    let side: Vec<_> = if c.w_plf > 1e-6 { vec![(0.0, height_ft, c.w_plf, c.w_plf, "w".to_string())] } else { Vec::new() };
     standing(
         &format!("fbd-{piece}-{}", c.name),
         &format!("Free body, {piece}, {} (ASD)", c.name),
         height_ft,
         r.section.d / 12.0,
-        &[(c.p_lb, format!("P on {piece}"))],
+        &[(c.p_lb, "P".to_string())],
         0.0,
         &side,
         true,
@@ -62,7 +62,7 @@ pub fn work_of(i: &StudInput, r: &StudCheck) -> Work {
             if t.starts_with("King stud loads") {
                 w.add_view(&n, View { id: "wall".into(), title: "Kings, trimmers and headers".into(), sketch: elevation(i, Some(r)) });
             }
-            let which: &[Diagram] = if o.king.m_in_lb > 0.0 { &[Diagram::Axial, Diagram::Moment] } else { &[Diagram::Axial] };
+            let which: &[Diagram] = if o.king.m_in_lb > 0.0 { &[Diagram::Moment] } else { &[Diagram::Axial] };
             w.add_body(&n, body(r, &o.king, &format!("one king, {}", o.label), i.height_ft, which));
         } else if let Some(o) = opening {
             w.add_body(&n, body(r, &o.trimmer, &format!("one trimmer, {}", o.label), o.head_ft, &[Diagram::Axial]));
@@ -83,7 +83,7 @@ pub fn work_of(i: &StudInput, r: &StudCheck) -> Work {
     ];
     // What gets built at each opening, then the checks, the worst first.
     for o in &r.openings {
-        key.push((format!("{}, each side", capital(&o.label)), format!("({}) kings {:.0}%, ({}) trimmers {:.0}%", o.kings, o.king_ratio * 100.0, o.trimmers, o.trimmer_ratio * 100.0)));
+        key.push((format!("{}, each side", capital(&o.label)), format!("({}) king{} {:.0}%, ({}) trimmer{} {:.0}%", o.kings, s(o.kings), o.king_ratio * 100.0, o.trimmers, s(o.trimmers), o.trimmer_ratio * 100.0)));
     }
     let mut items: Vec<_> = r.items.iter().filter(|x| x.ratio > 0.0 && !x.name.ends_with("studs")).collect();
     items.sort_by(|a, b| b.ratio.total_cmp(&a.ratio));
@@ -94,6 +94,10 @@ pub fn work_of(i: &StudInput, r: &StudCheck) -> Work {
     }
     w.key = key;
     w
+}
+
+fn s(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
 }
 
 fn capital(s: &str) -> String {

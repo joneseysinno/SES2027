@@ -561,21 +561,104 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             ));
         }
         "wall_stud" => {
+            use ses_calc::loads::{CaseAmount, TypedLoad};
+            use ses_wood::stud::own::OwnValues;
+            use ses_wood::stud::{Opening, StudInput};
+            use ses_wood::{Nominal, Species};
+            let load = |label: &str, width: f64, unit: &str, cases: &[(&str, f64)]| TypedLoad {
+                label: label.into(),
+                width_ft: width,
+                cases: cases.iter().map(|(c, v)| CaseAmount::new(c, *v, unit)).collect(),
+                ..TypedLoad::entered(label)
+            };
             // A 2x4 SPF stud in a 10 ft wall under a floor and a roof.
-            use ses_wood::{Nominal, Species, stud::StudInput};
             out.push(Case::new(
                 "spf_2x4_floor_and_roof",
                 to(StudInput {
                     height_ft: 10.0,
                     nominal: Nominal::N2x4,
                     species: Species::Spf,
-                    dead_plf: 250.0,
-                    live_plf: 400.0,
-                    snow_plf: 300.0,
+                    areas: vec![],
+                    lines: vec![load("Floor and roof", 0.0, "plf", &[("dead", 250.0), ("live", 400.0), ("snow", 300.0)])],
+                    wall_psf: 0.0,
                     wind_psf: 20.0,
                     ..Default::default()
                 }),
             ));
+            // Bailey house, garage side wall: 2x6 DF-L No.2 at 16 in, 13 ft,
+            // with the 18 ft door. Attic trusses span the 27.2 ft, and the
+            // 13 ft loft hangs in the middle of them. The wind is by hand
+            // from ASCE 7-22 30.3: qh 25.8 psf at 19.5 ft (Ke = 1), zone 5,
+            // 56 sf for a stud and 126 sf for the kings. The snow is the
+            // example's, so it is provisional on IBC 2024.
+            let bailey = |c: &ses_criteria::DesignCriteria, block: &str, roof_ft: f64, floor_ft: f64| {
+                let w = ses_criteria::criteria_work(ses_criteria::SNOW_ID, c).expect("a criteria sheet").expect("the sheet works");
+                let key = format!("roof/{block}/ps");
+                let ps = w.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value).expect("a roof snow");
+                let mut areas = vec![load(if c.adoption == ses_criteria::Adoption::Ibc2024 { "Roof trusses (snow provisional)" } else { "Roof trusses" }, roof_ft, "psf", &[("dead", 15.0), ("snow", ps), ("roof_live", 20.0)])];
+                if floor_ft > 0.0 {
+                    areas.push(load("Attic loft", floor_ft, "psf", &[("dead", 12.0), ("live", 40.0)]));
+                }
+                StudInput {
+                    areas,
+                    wall_psf: 12.0,
+                    sds: c.seismic.as_ref().map_or(0.0, |s| s.sds),
+                    asce7: c.asce7_key(),
+                    ..Default::default()
+                }
+            };
+            let garage = |c: &ses_criteria::DesignCriteria| StudInput {
+                height_ft: 13.0,
+                wind_psf: 34.0,
+                openings: vec![Opening { label: "garage door".into(), width_ft: 18.0, head_ft: 8.0, wind_psf: Some(30.8), ..Default::default() }],
+                ..bailey(c, "garage", 15.1, 6.5)
+            };
+            let (new, old) = (ses_criteria::examples::bailey(), ses_criteria::examples::bailey_2021());
+            out.push(Case::new("bailey_garage_wall", to(garage(&new))));
+            out.push(Case::new("bailey_garage_wall_2021", to(garage(&old))));
+            // The same wall with the plans' largest pack, (2) kings and (2)
+            // trimmers: what the schedule would give if it reached this far.
+            let mut plans = garage(&new);
+            (plans.openings[0].kings, plans.openings[0].trimmers) = (2.0, 2.0);
+            out.push(Case::new("bailey_garage_door_with_two_kings", to(plans)));
+            // Great room: a 14 ft plate, half of the 37.6 ft trusses, the
+            // entry and the big slider. Header heights are scaled from the
+            // elevations.
+            out.push(Case::new(
+                "bailey_great_room_wall",
+                to(StudInput {
+                    height_ft: 13.63,
+                    wind_psf: 33.8,
+                    openings: vec![
+                        Opening { label: "entry".into(), width_ft: 6.0, head_ft: 8.0, ..Default::default() },
+                        Opening { label: "slider".into(), width_ft: 14.0, head_ft: 10.0, wind_psf: Some(31.5), ..Default::default() },
+                    ],
+                    ..bailey(&new, "great", 19.8, 0.0)
+                }),
+            ));
+            // No sheathing: blocks at 4 ft, a wet treated wall with heavy
+            // veneer, so the earthquake governs over a light wind.
+            out.push(Case::new(
+                "blocked_wet_veneer",
+                to(StudInput {
+                    height_ft: 8.0,
+                    sheathed: false,
+                    weak_unbraced_ft: 4.0,
+                    wet: true,
+                    incised: true,
+                    wall_psf: 45.0,
+                    wind_psf: 10.0,
+                    sds: 1.0,
+                    ..Default::default()
+                }),
+            ));
+            // The engineer's own values, CP and CL among them.
+            let own = StudInput {
+                openings: vec![Opening { label: "window".into(), width_ft: 5.0, kings: 2.0, trimmers: 1.0, dead_lb: 300.0, snow_lb: 600.0, ..Default::default() }],
+                own: OwnValues { fc: Some(1300.0), cp: Some(0.7), cl: Some(0.9), cb: Some(1.25), cd_wind: Some(1.33), why: "Site-graded studs.".into(), ..Default::default() },
+                ..Default::default()
+            };
+            out.push(Case::new("engineers_own_values", to(own)));
         }
         "wood.shear_transfer" => {
             // A 24 ft wall under a floor edge, A35 @ 16" and 10d @ 6", and

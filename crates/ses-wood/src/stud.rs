@@ -953,7 +953,7 @@ fn steps(x: &Shown<'_>, openings: &[OpeningCheck]) -> Vec<Step> {
         "Load on one stud".into(),
         vec![asce("2.4.1", "Load combinations, allowable stress design")],
         "P = (w_top + wall psf × height for D) × s, each case unfactored",
-        format!("s = {} in / 12 = {:.3} ft;  top plate: {};  wall {} psf × {} ft", trim(i.spacing_in), s12, by_case(top, "plf"), trim(i.wall_psf), trim(i.height_ft)),
+        format!("s = {} in = {:.3} ft;  top plate: {};  wall {} psf × {} ft", trim(i.spacing_in), s12, by_case(top, "plf"), trim(i.wall_psf), trim(i.height_ft)),
         by_case(&loads.axial, "lb"),
         None,
         "The wall's weight is taken whole at the section checked, which is a little heavy at midheight.",
@@ -976,12 +976,12 @@ fn steps(x: &Shown<'_>, openings: &[OpeningCheck]) -> Vec<Step> {
             "ASD combinations take 0.6W or 0.45W, and 0.7E or 0.525E.",
         );
     }
-    let weak = if st.slender_weak > 0.0 { format!("weak: ℓe/b = {:.1}", st.slender_weak) } else { "weak: braced by sheathing".to_string() };
+    let weak = if st.slender_weak > 0.0 { format!("weak: ℓe2/b = {:.1}", st.slender_weak) } else { "weak: braced by sheathing".to_string() };
     step(
         "Slenderness".into(),
         vec![awc("3.7.1", "Column stability factor"), awc("3.7.1.4", "Slenderness limit"), awc("Table G1", "Buckling length coefficients")],
         "ℓe = Ke·ℓu;  slenderness = ℓe/d ≤ 50",
-        format!("ℓe = {:.2} × {} ft × 12 = {:.1} in;  strong: ℓe/d = {:.1} in / {:.3} in;  {weak}", f.ke, trim(i.height_ft), f.ke * i.height_ft * 12.0, f.ke * i.height_ft * 12.0, sec.d),
+        format!("ℓe = {:.2} × {} ft = {:.1} in;  strong: ℓe1/d = {:.1} in / {:.3} in = {:.1};  {weak}", f.ke, trim(i.height_ft), f.ke * i.height_ft * 12.0, f.ke * i.height_ft * 12.0, sec.d, st.slender_strong),
         format!("ℓe/d = {:.1}", st.slender()),
         chk(st.slender() / 50.0, format!("{:.1} ≤ 50", st.slender())),
         "The sheathing holds the narrow face, so the stud can only buckle through the thickness of the wall.",
@@ -1040,7 +1040,7 @@ fn steps(x: &Shown<'_>, openings: &[OpeningCheck]) -> Vec<Step> {
             vec![awc("4.3", "Adjustment of reference design values"), awc("4.3.9", "Repetitive member factor"), awc("3.3.3", "Beam stability factor")],
             "M = w·h²/8;  fb = M/S;  Fb′ = Fb·CD·CM·Ct·CF·Ci·Cr·CL",
             format!(
-                "M = {:.2} plf × {}² ft² / 8 × 12;  fb = {} in·lb / {:.3} in³;  Fb′ = {} psi × {:.2} × {:.2} × {:.2} × {:.2} × {:.2}{} × {:.2} × {:.3}",
+                "M = {:.2} plf × {}² ft² / 8;  fb = {} in·lb / {:.3} in³;  Fb′ = {} psi × {:.2} × {:.2} × {:.2} × {:.2} × {:.2}{} × {:.2} × {:.3}",
                 c.w_plf, trim(i.height_ft), n0(c.m_in_lb), sec.s, n0(f.fb), c.cd, f.cm_fb, f.ct, f.cf_fb, f.ci, other(f.other_fb), f.cr, c.cl
             ),
             format!("M = {} in·lb, fb = {} psi, Fb′ = {} psi", n0(c.m_in_lb), n0(c.fb), n0(c.fb_adj)),
@@ -1099,7 +1099,7 @@ fn steps(x: &Shown<'_>, openings: &[OpeningCheck]) -> Vec<Step> {
             vec![asce("2.4.1", "Load combinations, allowable stress design")],
             "B = header/2 + kings + s/2;  one king: w = p·B/n;  P = top load on (kings + s/2)/n",
             format!(
-                "B = {:.3} ft / 2 + {n} × {:.3} in / 12 + {:.3} ft / 2;  w_W = {} psf × {:.3} ft / {n};  M = {:.2} plf × {}² ft² / 8 × 12",
+                "B = {:.3} ft / 2 + {n} × {:.3} in + {:.3} ft / 2;  w_W = {} psf × {:.3} ft / {n};  M = {:.2} plf × {}² ft² / 8",
                 o.header_ft, sec.b, s12, trim(o.wind_psf), o.king_wind_ft, c.w_plf, trim(i.height_ft)
             ),
             format!("B = {:.3} ft, w_W = {:.1} plf, P = {} lb, M = {} in·lb ({})", o.king_wind_ft, o.king_loads.wind_plf, n0(c.p_lb), n0(c.m_in_lb), c.name),
@@ -1114,7 +1114,7 @@ fn steps(x: &Shown<'_>, openings: &[OpeningCheck]) -> Vec<Step> {
                 "Cr = {:.2};  fc = {} lb / {:.2} in² = {:.1} psi;  fb = {} in·lb / {:.3} in³ = {} psi;  Fb′ = {} psi;  Δ = {:.3} in, limit {:.3} in;  shear {:.0}%, bearing {:.0}%",
                 o.king_cr, n0(c.p_lb), sec.area, c.fc, n0(c.m_in_lb), sec.s, n0(c.fb), n0(c.fb_adj), o.king_defl_in, o.king_defl_limit_in, o.king_shear * 100.0, o.king_bearing / f.fc_perp_adj() * 100.0
             ),
-            format!("({n}) kings each side: interaction {:.2}, deflection {:.2}", c.ratio, o.king_defl_in / o.king_defl_limit_in),
+            format!("({n}) king{} each side: interaction {:.2}, deflection {:.2}", if n == 1 { "" } else { "s" }, c.ratio, o.king_defl_in / o.king_defl_limit_in),
             chk(o.king_ratio, format!("{} governs at {:.2}", o.king_governs, o.king_ratio)),
             if o.kings_auto { "The fewest that pass." } else { "The number typed." },
         );
@@ -1125,10 +1125,10 @@ fn steps(x: &Shown<'_>, openings: &[OpeningCheck]) -> Vec<Step> {
             vec![awc("3.7.1", "Column stability factor"), awc("3.10.2", "Bearing perpendicular to grain")],
             "R = (top load + wall over the header) × header/2 + loads typed;  one trimmer: fc = R/(m·A) ≤ Fc′ and ≤ Fc⊥′ on the plate",
             format!(
-                "header = {} ft + 2 × {m} × {:.3} in / 12 = {:.3} ft;  R: {};  fc = {} lb / {:.2} in²;  ℓe/d = {:.1};  CP = {:.3};  Fc′ = {} psi;  Fc⊥′ = {} psi",
+                "header = {} ft + 2 × {m} × {:.3} in = {:.3} ft;  R: {};  fc = {} lb / {:.2} in²;  ℓe/d = {:.1};  CP = {:.3};  Fc′ = {} psi;  Fc⊥′ = {} psi",
                 trim(o.width_ft), sec.b, o.header_ft, by_case(&o.reaction, "lb"), n0(t.p_lb), sec.area, o.trimmer_slender, t.cp, n0(t.fc_adj), n0(f.fc_perp_adj())
             ),
-            format!("({m}) trimmers each side: fc = {:.0} psi, compression {:.2}, bearing {:.2} ({})", t.fc, t.ratio, o.trimmer_bearing / f.fc_perp_adj(), t.name),
+            format!("({m}) trimmer{} each side: fc = {:.0} psi, compression {:.2}, bearing {:.2} ({})", if m == 1 { "" } else { "s" }, t.fc, t.ratio, o.trimmer_bearing / f.fc_perp_adj(), t.name),
             chk(o.trimmer_ratio, format!("{} governs at {:.2}", o.trimmer_governs, o.trimmer_ratio)),
             if o.trimmers_auto { "The fewest that pass. The header must bear on all of them." } else { "The number typed. The header must bear on all of them." },
         );

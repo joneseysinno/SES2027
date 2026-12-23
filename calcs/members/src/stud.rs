@@ -52,7 +52,7 @@ impl Method for WallStudCalc {
         // in; without sheathing CL is worked out and Cr is 1. Lumber values
         // are those of the stud's own width. Every value and factor may be
         // the engineer's. A migrated sheathed wall keeps its old numbers and
-        // gains the shear line (ADR 0147).
+        // gains the shear line (ADR 0148).
         MethodVersion::new(3, 0, 0)
     }
 

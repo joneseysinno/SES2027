@@ -363,7 +363,7 @@ pub fn schema() -> Schema {
     }
     let cases = &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")];
     Schema {
-        one_picture: None,
+        one_picture: Some("wall".into()),
         named_cells: vec![],
         loads: vec![LoadList::new("/areas", "Floors and roofs", "psf", cases), LoadList::new("/lines", "Line loads", "plf", cases)],
         groups: vec![

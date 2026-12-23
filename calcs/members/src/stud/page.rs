@@ -248,7 +248,7 @@ pub fn page_of(i: &StudInput, r: &StudCheck) -> Option<Page> {
             Compute::formula("cpb", "Column stability factor CP, set by the engineer", "combined", "CPb", &["CPo"], "CPo")
         } else {
             Compute::formula("cpb", "Column stability factor CP", "combined", "CPb", &["FcE", "Fcsb", "c"], "(1 + FcE/Fcsb)/(2*c) - sqrt(((1 + FcE/Fcsb)/(2*c))^2 - (FcE/Fcsb)/c)")
-                .implements(nds("Eq. 3.7-1"))
+                .cite(nds("Eq. 3.7-1"))
         });
         p.worked("combined", "Fcpb", "Fc′", "Adjusted compression value", c.fc_adj, "psi");
         p.compute(Compute::formula("fcpb", "Adjusted compression value Fc′", "combined", "Fcpb", &["Fcsb", "CPb"], "Fcsb*CPb"));

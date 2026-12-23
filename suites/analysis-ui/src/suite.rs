@@ -28,6 +28,7 @@ use super::seismic_criteria::SeismicBuildingWorkbench;
 use super::special_shearwall::SpecialShearwallWorkbench;
 use super::wind_criteria::{WindBuildingCriteriaWorkbench, WindCcCriteriaWorkbench};
 use super::wood_beam::WoodBeamWorkbench;
+use super::wall_stud::WallStudWorkbench;
 use super::wood_column::WoodColumnWorkbench;
 use super::wood_diaphragm::WoodDiaphragmWorkbench;
 use super::wood_shearwall::WoodShearwallWorkbench;
@@ -420,6 +421,12 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { WoodColumnWorkbench { key: "{key}", seed } }
+        }
+        calc_members::stud::ID if !opens::<calc_members::stud::StudInput>(seeded) => unreadable(seeded),
+        calc_members::stud::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { WallStudWorkbench { key: "{key}", seed } }
         }
         calc_members::concrete_column::ID if !opens::<calc_members::concrete_column::ConcreteColumnInput>(seeded) => unreadable(seeded),
         calc_members::concrete_column::ID => {

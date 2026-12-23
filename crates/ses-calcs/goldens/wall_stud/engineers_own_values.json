@@ -1,0 +1,845 @@
+{
+  "method": "wall_stud",
+  "version": "3.0.0",
+  "input": {
+    "areas": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "psf",
+            "value": 15.0
+          },
+          {
+            "load": "snow",
+            "unit": "psf",
+            "value": 30.0
+          },
+          {
+            "load": "roof_live",
+            "unit": "psf",
+            "value": 20.0
+          }
+        ],
+        "label": "Roof",
+        "source": "entered",
+        "width_ft": 20.0
+      }
+    ],
+    "asce7": "asce-7-22",
+    "defl_limit": 240.0,
+    "grade": "No2",
+    "grading": "visual",
+    "height_ft": 9.0,
+    "ie": 1.0,
+    "incised": false,
+    "lines": [],
+    "msr": "2100f-1.8E",
+    "nominal": "N2x6",
+    "openings": [
+      {
+        "dead_lb": 300.0,
+        "head_ft": 6.83,
+        "kings": 2.0,
+        "label": "window",
+        "live_lb": 0.0,
+        "roof_live_lb": 0.0,
+        "snow_lb": 600.0,
+        "trimmers": 1.0,
+        "width_ft": 5.0,
+        "wind_psf": null
+      }
+    ],
+    "own": {
+      "cb": 1.25,
+      "cd_wind": 1.33,
+      "cl": 0.9,
+      "cp": 0.7,
+      "fc": 1300.0,
+      "why": "Site-graded studs."
+    },
+    "plate": "same",
+    "sds": 0.0,
+    "sheathed": true,
+    "spacing_in": 16.0,
+    "species": "DougFirLarch",
+    "temperature": "to100",
+    "wall_psf": 12.0,
+    "weak_unbraced_ft": 0.0,
+    "wet": false,
+    "wind_psf": 25.0
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "combos": [
+        {
+          "cd": 0.9,
+          "cl": 0.9,
+          "cp": 0.7,
+          "fb": 0.0,
+          "fb_adj": 1089.8549999999998,
+          "fc": 65.93939393939394,
+          "fc_adj": 900.9,
+          "fc_star": 1287.0,
+          "fv": 0.0,
+          "fv_adj": 162.0,
+          "m_in_lb": 0.0,
+          "name": "D",
+          "p_lb": 544.0,
+          "ratio": 0.07319280046552774,
+          "w_plf": 0.0
+        },
+        {
+          "cd": 1.25,
+          "cl": 0.9,
+          "cp": 0.7,
+          "fb": 0.0,
+          "fb_adj": 1513.6874999999998,
+          "fc": 130.58585858585857,
+          "fc_adj": 1251.25,
+          "fc_star": 1787.5000000000002,
+          "fv": 0.0,
+          "fv_adj": 225.0,
+          "m_in_lb": 0.0,
+          "name": "D + Lr",
+          "p_lb": 1077.3333333333333,
+          "ratio": 0.10436432254614073,
+          "w_plf": 0.0
+        },
+        {
+          "cd": 1.15,
+          "cl": 0.9,
+          "cp": 0.7,
+          "fb": 0.0,
+          "fb_adj": 1392.5925,
+          "fc": 133.8181818181818,
+          "fc_adj": 1151.1499999999999,
+          "fc_star": 1644.4999999999998,
+          "fv": 0.0,
+          "fv_adj": 206.99999999999997,
+          "m_in_lb": 0.0,
+          "name": "D + 0.7S",
+          "p_lb": 1104.0,
+          "ratio": 0.1162473889746617,
+          "w_plf": 0.0
+        },
+        {
+          "cd": 1.33,
+          "cl": 0.9,
+          "cp": 0.7,
+          "fb": 321.32231404958674,
+          "fb_adj": 1610.5635000000002,
+          "fc": 65.93939393939394,
+          "fc_adj": 1331.33,
+          "fc_star": 1901.9,
+          "fv": 16.36363636363636,
+          "fv_adj": 239.4,
+          "m_in_lb": 2429.9999999999995,
+          "name": "D + 0.6W",
+          "p_lb": 544.0,
+          "ratio": 0.21320146470049237,
+          "w_plf": 19.999999999999996
+        },
+        {
+          "cd": 1.33,
+          "cl": 0.9,
+          "cp": 0.7,
+          "fb": 321.32231404958674,
+          "fb_adj": 1610.5635000000002,
+          "fc": 39.56363636363636,
+          "fc_adj": 1331.33,
+          "fc_star": 1901.9,
+          "fv": 16.36363636363636,
+          "fv_adj": 239.4,
+          "m_in_lb": 2429.9999999999995,
+          "name": "0.6D + 0.6W",
+          "p_lb": 326.4,
+          "ratio": 0.20698722494086771,
+          "w_plf": 19.999999999999996
+        }
+      ],
+      "factors": {
+        "c": 0.8,
+        "cb": 1.25,
+        "cf_fb": 1.3,
+        "cf_fc": 1.1,
+        "ci": 1.0,
+        "ci_e": 1.0,
+        "cl": 0.9,
+        "cm_e": 1.0,
+        "cm_fb": 1.0,
+        "cm_fc": 1.0,
+        "cm_fv": 1.0,
+        "cm_perp": 1.0,
+        "cp": 0.7,
+        "cr": 1.15,
+        "ct": 1.0,
+        "ct_e": 1.0,
+        "defl_share": 0.42,
+        "e": 1600000.0,
+        "e_min": 580000.0,
+        "fb": 900.0,
+        "fc": 1300.0,
+        "fc_perp": 625.0,
+        "fv": 180.0,
+        "ke": 1.0,
+        "other_fb": 1.0,
+        "other_fc": 1.0,
+        "source": "Supplement Table 4A"
+      },
+      "items": [
+        {
+          "capacity": 50.0,
+          "combo": "strong axis",
+          "demand": 19.636363636363637,
+          "name": "Slenderness ℓe/d",
+          "ratio": 0.39272727272727276,
+          "unit": ""
+        },
+        {
+          "capacity": 1151.1499999999999,
+          "combo": "D + 0.7S",
+          "demand": 133.8181818181818,
+          "name": "Compression",
+          "ratio": 0.1162473889746617,
+          "unit": "psi"
+        },
+        {
+          "capacity": 1.0,
+          "combo": "D + 0.6W",
+          "demand": 0.21320146470049237,
+          "name": "Compression and bending",
+          "ratio": 0.21320146470049237,
+          "unit": ""
+        },
+        {
+          "capacity": 239.4,
+          "combo": "0.6D + 0.6W",
+          "demand": 16.36363636363636,
+          "name": "Shear",
+          "ratio": 0.06835269993164728,
+          "unit": "psi"
+        },
+        {
+          "capacity": 781.25,
+          "combo": "D + 0.7S",
+          "demand": 133.8181818181818,
+          "name": "Bearing on the plate",
+          "ratio": 0.17128727272727273,
+          "unit": "psi"
+        },
+        {
+          "capacity": 0.45,
+          "combo": "L/240",
+          "demand": 0.062110142749812164,
+          "name": "Wind deflection",
+          "ratio": 0.13802253944402704,
+          "unit": "in"
+        },
+        {
+          "capacity": 1.0,
+          "combo": "(2) each side of window, slenderness",
+          "demand": 0.39272727272727276,
+          "name": "King studs",
+          "ratio": 0.39272727272727276,
+          "unit": ""
+        },
+        {
+          "capacity": 1.0,
+          "combo": "(1) each side of window, bearing on the plate",
+          "demand": 0.4155508363636363,
+          "name": "Trimmer studs",
+          "ratio": 0.4155508363636363,
+          "unit": ""
+        }
+      ],
+      "loads": {
+        "axial": [
+          544.0,
+          0.0,
+          800.0,
+          533.3333333333333
+        ],
+        "seismic_plf": 0.0,
+        "wind_plf": 33.33333333333333
+      },
+      "max_height_ft": 17.40625,
+      "notes": [
+        "Sheathing braces the weak axis and the compression edge (CL = 1). Until it is nailed on, the wall does not have this strength.",
+        "SDS is zero, so the wall's own earthquake force out of plane is not checked. It can govern a wall with heavy veneer.",
+        "Kings carry all the wind an opening gathers, as a uniform load over their height; trimmers carry none. Their nailing to each other, the header's side reaction and any uplift strap are connection checks.",
+        "Ct = 1.0: sustained temperatures up to 100 °F.",
+        "Set by the engineer in place of the calculator's value: CD (Load duration factor, wind or seismic) = 1.33; Cb (Bearing area factor on the plate) = 1.25; Fc (Compression value) = 1,300 psi; CL (Beam stability factor on Fb) = 0.9; CP (Column stability factor) = 0.7. Reason: Site-graded studs."
+      ],
+      "openings": [
+        {
+          "head_ft": 6.83,
+          "header_ft": 5.25,
+          "king": {
+            "cd": 1.33,
+            "cl": 0.9,
+            "cp": 0.7,
+            "fb": 426.75619834710733,
+            "fb_adj": 1400.4900000000002,
+            "fc": 22.666666666666668,
+            "fc_adj": 1331.33,
+            "fc_star": 1901.9,
+            "fv": 21.732954545454543,
+            "fv_adj": 239.4,
+            "m_in_lb": 3227.343749999999,
+            "name": "D + 0.6W",
+            "p_lb": 187.0,
+            "ratio": 0.3106995057900105,
+            "w_plf": 26.562499999999996
+          },
+          "king_bearing": 46.0,
+          "king_cr": 1.0,
+          "king_defl_in": 0.08249003333959427,
+          "king_defl_limit_in": 0.45,
+          "king_governs": "slenderness",
+          "king_loads": {
+            "axial": [
+              187.0,
+              0.0,
+              275.0,
+              183.33333333333331
+            ],
+            "seismic_plf": 0.0,
+            "wind_plf": 44.27083333333333
+          },
+          "king_ratio": 0.39272727272727276,
+          "king_shear": 0.09078092959671906,
+          "king_top_ft": 0.9166666666666666,
+          "king_wind_ft": 3.5416666666666665,
+          "kings": 2,
+          "kings_auto": false,
+          "label": "window",
+          "reaction": [
+            1155.855,
+            0.0,
+            2175.0,
+            1050.0
+          ],
+          "trimmer": {
+            "cd": 1.15,
+            "cl": 0.9,
+            "cp": 0.7,
+            "fb": 0.0,
+            "fb_adj": 1210.95,
+            "fc": 324.6490909090909,
+            "fc_adj": 1151.1499999999999,
+            "fc_star": 1644.4999999999998,
+            "fv": 0.0,
+            "fv_adj": 206.99999999999997,
+            "m_in_lb": 0.0,
+            "name": "D + 0.7S",
+            "p_lb": 2678.355,
+            "ratio": 0.2820215357764765,
+            "w_plf": 0.0
+          },
+          "trimmer_bearing": 324.6490909090909,
+          "trimmer_governs": "bearing on the plate",
+          "trimmer_ratio": 0.4155508363636363,
+          "trimmer_slender": 14.901818181818184,
+          "trimmers": 1,
+          "trimmers_auto": false,
+          "width_ft": 5.0,
+          "wind_psf": 25.0
+        }
+      ],
+      "passes": true,
+      "ratio": 0.4155508363636363,
+      "section": {
+        "area": 8.25,
+        "b": 1.5,
+        "d": 5.5,
+        "i": 20.796875,
+        "label": "2x6 @ 16 in DF-L No.2",
+        "s": 7.5625
+      },
+      "seismic_psf": 0.0,
+      "stance": {
+        "fce": 1236.4531893004114,
+        "fce1": 1236.4531893004114,
+        "height_ft": 9.0,
+        "rb": 0.0,
+        "slender_strong": 19.636363636363637,
+        "slender_weak": 0.0
+      },
+      "steps": [
+        {
+          "check": null,
+          "formula": "A = b·d;  S = b·d²/6;  I = b·d³/12",
+          "n": "1",
+          "note": "2x6 @ 16 in DF-L No.2. Supplement Table 4A: Fc 1,300, Fb 900, Fv 180, E 1,600,000, Emin 580,000 psi.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 1B",
+              "source": "Awc",
+              "title": "Section properties of standard dressed lumber"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 4A",
+              "source": "Awc",
+              "title": "Reference design values"
+            }
+          ],
+          "result": "A = 8.25 in², S = 7.562 in³, I = 20.80 in⁴",
+          "subst": "b = 1.500 in, d = 5.500 in",
+          "title": "Section"
+        },
+        {
+          "check": null,
+          "formula": "each replaces the value the calculator would use",
+          "n": "2",
+          "note": "",
+          "refs": [],
+          "result": "Load duration factor, wind or seismic: CD = 1.33;  Bearing area factor on the plate: Cb = 1.25;  Compression value: Fc = 1,300 psi;  Beam stability factor on Fb: CL = 0.9;  Column stability factor: CP = 0.7;  reason: Site-graded studs.",
+          "subst": "Load duration factor, wind or seismic: 1.6 (NDS Table 2.3.2, ten minutes: wind and earthquake);  Bearing area factor on the plate: 1 (NDS 3.10.4, a stud at the end of its plate; safe elsewhere);  Compression value: 1,350 psi (Supplement Table 4A);  Beam stability factor on Fb: 1 (NDS 4.4.1, the sheathing holds the compression edge);  Column stability factor: 0.6247 (NDS Eq. 3.7-1 at CD = 1.0; each combination has its own)",
+          "title": "Values set by the engineer"
+        },
+        {
+          "check": null,
+          "formula": "P = (w_top + wall psf × height for D) × s, each case unfactored",
+          "n": "3",
+          "note": "The wall's weight is taken whole at the section checked, which is a little heavy at midheight.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Load combinations, allowable stress design"
+            }
+          ],
+          "result": "D 544 lb, S 800 lb, Lr 533 lb",
+          "subst": "s = 16 in = 1.333 ft;  top plate: D 300 plf, S 600 plf, Lr 400 plf;  wall 12 psf × 9 ft",
+          "title": "Load on one stud"
+        },
+        {
+          "check": null,
+          "formula": "w = p·s, strength level;  Fp = 0.4·SDS·Ie·wp ≥ 0.1·wp",
+          "n": "4",
+          "note": "ASD combinations take 0.6W or 0.45W, and 0.7E or 0.525E.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "30",
+              "source": "Asce",
+              "title": "Wind loads: components and cladding"
+            },
+            {
+              "confirm": false,
+              "loc": "12.11.1",
+              "source": "Asce",
+              "title": "Design for out-of-plane forces"
+            }
+          ],
+          "result": "w_W = 33.3 plf",
+          "subst": "w_W = 25 psf × 1.333 ft",
+          "title": "Wind and earthquake on one stud"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.39272727272727276,
+            "text": "19.6 ≤ 50"
+          },
+          "formula": "ℓe = Ke·ℓu;  slenderness = ℓe/d ≤ 50",
+          "n": "5",
+          "note": "The sheathing holds the narrow face, so the stud can only buckle through the thickness of the wall.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.7.1",
+              "source": "Awc",
+              "title": "Column stability factor"
+            },
+            {
+              "confirm": false,
+              "loc": "3.7.1.4",
+              "source": "Awc",
+              "title": "Slenderness limit"
+            },
+            {
+              "confirm": false,
+              "loc": "Table G1",
+              "source": "Awc",
+              "title": "Buckling length coefficients"
+            }
+          ],
+          "result": "ℓe/d = 19.6",
+          "subst": "ℓe = 1.00 × 9 ft = 108.0 in;  strong: ℓe1/d = 108.0 in / 5.500 in = 19.6;  weak: braced by sheathing",
+          "title": "Slenderness"
+        },
+        {
+          "check": null,
+          "formula": "Emin′ = Emin·CM·Ct·Ci;  FcE = 0.822·Emin′/(ℓe/d)²",
+          "n": "6",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Eq. 3.7-1",
+              "source": "Awc",
+              "title": "Column stability factor"
+            }
+          ],
+          "result": "Emin′ = 580,000 psi, FcE = 1,236 psi",
+          "subst": "Emin′ = 580,000 psi × 1.00 × 1.00 × 1.00;  FcE = 0.822 × 580,000 psi / 19.64²",
+          "title": "Euler buckling stress"
+        },
+        {
+          "check": null,
+          "formula": "Fc* = Fc·CD·CM·Ct·CF·Ci;  CP = (1 + FcE/Fc*)/2c − √(((1 + FcE/Fc*)/2c)² − (FcE/Fc*)/c)",
+          "n": "7",
+          "note": "CP falls from 1 (a short stud crushes) toward 0 (a long one buckles).",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            },
+            {
+              "confirm": false,
+              "loc": "4.3",
+              "source": "Awc",
+              "title": "Adjustment of reference design values"
+            },
+            {
+              "confirm": false,
+              "loc": "Eq. 3.7-1",
+              "source": "Awc",
+              "title": "Column stability factor"
+            }
+          ],
+          "result": "Fc* = 1,644 psi, CP = 0.700, Fc′ = Fc*·CP = 1,151 psi",
+          "subst": "Fc* = 1,300 psi × 1.15 × 1.00 × 1.00 × 1.10 × 1.00;  FcE/Fc* = 0.752;  c = 0.8;  CP = 0.7 set by the engineer",
+          "title": "Column stability factor, D + 0.7S"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.1162473889746617,
+            "text": "fc/Fc′ = 0.12"
+          },
+          "formula": "fc = P/A ≤ Fc′",
+          "n": "8",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.6",
+              "source": "Awc",
+              "title": "Compression members: general"
+            },
+            {
+              "confirm": false,
+              "loc": "3.7.1",
+              "source": "Awc",
+              "title": "Column stability factor"
+            }
+          ],
+          "result": "fc = 134 psi ≤ Fc′ = 1,151 psi",
+          "subst": "fc = 1,104 lb / 8.25 in²",
+          "title": "Compression, D + 0.7S"
+        },
+        {
+          "check": null,
+          "formula": "Fc* = Fc·CD·CM·Ct·CF·Ci;  CP = (1 + FcE/Fc*)/2c − √(((1 + FcE/Fc*)/2c)² − (FcE/Fc*)/c)",
+          "n": "9",
+          "note": "A gust lasts minutes, so CD is higher than with snow or floor load alone.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            },
+            {
+              "confirm": false,
+              "loc": "4.3",
+              "source": "Awc",
+              "title": "Adjustment of reference design values"
+            },
+            {
+              "confirm": false,
+              "loc": "Eq. 3.7-1",
+              "source": "Awc",
+              "title": "Column stability factor"
+            }
+          ],
+          "result": "Fc* = 1,902 psi, CP = 0.700, Fc′ = Fc*·CP = 1,331 psi",
+          "subst": "Fc* = 1,300 psi × 1.33 × 1.00 × 1.00 × 1.10 × 1.00;  FcE/Fc* = 0.650;  c = 0.8;  CP = 0.7 set by the engineer",
+          "title": "Column stability factor with side load, D + 0.6W"
+        },
+        {
+          "check": null,
+          "formula": "M = w·h²/8;  fb = M/S;  Fb′ = Fb·CD·CM·Ct·CF·Ci·Cr·CL",
+          "n": "10",
+          "note": "w is the ASD part of the wind or earthquake on one stud.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "4.3",
+              "source": "Awc",
+              "title": "Adjustment of reference design values"
+            },
+            {
+              "confirm": false,
+              "loc": "4.3.9",
+              "source": "Awc",
+              "title": "Repetitive member factor"
+            },
+            {
+              "confirm": false,
+              "loc": "3.3.3",
+              "source": "Awc",
+              "title": "Beam stability factor"
+            }
+          ],
+          "result": "M = 2,430 in·lb, fb = 321 psi, Fb′ = 1,611 psi",
+          "subst": "M = 20.00 plf × 9² ft² / 8;  fb = 2,430 in·lb / 7.562 in³;  Fb′ = 900 psi × 1.33 × 1.00 × 1.00 × 1.30 × 1.00 × 1.15 × 0.900",
+          "title": "Moment and bending stress, D + 0.6W"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.21320146470049237,
+            "text": "interaction = 0.21"
+          },
+          "formula": "(fc/Fc′)² + fb/[Fb′·(1 − fc/FcE1)] ≤ 1.0",
+          "n": "11",
+          "note": "The axial load magnifies the bending: as fc nears FcE1 the bracket goes to zero.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.9.2",
+              "source": "Awc",
+              "title": "Bending and axial compression"
+            },
+            {
+              "confirm": false,
+              "loc": "Eq. 3.9-3",
+              "source": "Awc",
+              "title": "Bending and axial compression"
+            }
+          ],
+          "result": "(65.9/1331)² + 321/[1611 × (1 − 65.9/1236)] = 0.213",
+          "subst": "fc = 544 lb / 8.25 in² = 65.9 psi;  FcE1 = 1,236 psi",
+          "title": "Compression and bending, D + 0.6W"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.06835269993164728,
+            "text": "fv/Fv′ = 0.07"
+          },
+          "formula": "V = w·h/2;  fv = 3V/(2A) ≤ Fv′ = Fv·CD·CM·Ct·Ci",
+          "n": "12",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.4.2",
+              "source": "Awc",
+              "title": "Shear design"
+            },
+            {
+              "confirm": false,
+              "loc": "Eq. 3.4-2",
+              "source": "Awc",
+              "title": "Shear stress in a rectangular member"
+            }
+          ],
+          "result": "V = 90 lb, fv = 16.4 psi ≤ Fv′ = 239 psi",
+          "subst": "V = 20.00 plf × 9 ft / 2;  Fv′ = 180 psi × 1.33 × 1.00 × 1.00 × 1.00",
+          "title": "Shear, 0.6D + 0.6W"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.17128727272727273,
+            "text": "fc⊥/Fc⊥′ = 0.17"
+          },
+          "formula": "fc⊥ = P/A ≤ Fc⊥′ = Fc⊥·CM·Ct·Cb",
+          "n": "13",
+          "note": "The plate is loaded across its grain, where wood is weakest. CD does not apply.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.10.2",
+              "source": "Awc",
+              "title": "Bearing perpendicular to grain"
+            },
+            {
+              "confirm": false,
+              "loc": "3.10.4",
+              "source": "Awc",
+              "title": "Bearing area factor"
+            }
+          ],
+          "result": "fc⊥ = 134 psi ≤ Fc⊥′ = 781 psi",
+          "subst": "fc⊥ = 1,104 lb / 8.25 in²;  Fc⊥′ = 625 psi × 1.00 × 1.00 × 1.250",
+          "title": "Bearing on the plate, D + 0.7S"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.13802253944402704,
+            "text": "Δ = 0.062 in ≤ 0.450 in"
+          },
+          "formula": "Δ = 5·w·h⁴/(384·E′·I) ≤ h/n;  w = 0.42·w_W",
+          "n": "14",
+          "note": "IBC Table 1604.3 lets deflection take 0.42 of the components and cladding wind.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 1604.3",
+              "source": "Ibc",
+              "title": "Deflection limits"
+            },
+            {
+              "confirm": false,
+              "loc": "3.5",
+              "source": "Awc",
+              "title": "Bending members: deflection"
+            }
+          ],
+          "result": "w = 14.0 plf, Δ = 0.062 in, h/n = 0.450 in",
+          "subst": "w = 0.42 × 33.3 plf;  h = 9 ft;  E′ = 1,600,000 psi;  h/n = 108.0 in / 240",
+          "title": "Wind deflection"
+        },
+        {
+          "check": null,
+          "formula": "B = header/2 + kings + s/2;  one king: w = p·B/n;  P = top load on (kings + s/2)/n",
+          "n": "15",
+          "note": "The kings hold half the opening's wind and half a stud space. Taken uniform over the height, it gives the same moment below the header as the header's own side reaction does.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Load combinations, allowable stress design"
+            }
+          ],
+          "result": "B = 3.542 ft, w_W = 44.3 plf, P = 187 lb, M = 3,227 in·lb (D + 0.6W)",
+          "subst": "B = 5.250 ft / 2 + 2 × 1.500 in + 1.333 ft / 2;  w_W = 25 psf × 3.542 ft / 2;  M = 26.56 plf × 9² ft² / 8",
+          "title": "King stud loads, window"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.39272727272727276,
+            "text": "slenderness governs at 0.39"
+          },
+          "formula": "(fc/Fc′)² + fb/[Fb′·(1 − fc/FcE1)] ≤ 1.0;  Δ ≤ h/n",
+          "n": "16",
+          "note": "The number typed.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Eq. 3.9-3",
+              "source": "Awc",
+              "title": "Bending and axial compression"
+            },
+            {
+              "confirm": false,
+              "loc": "4.3.9",
+              "source": "Awc",
+              "title": "Repetitive member factor"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 1604.3",
+              "source": "Ibc",
+              "title": "Deflection limits"
+            }
+          ],
+          "result": "(2) kings each side: interaction 0.31, deflection 0.18",
+          "subst": "Cr = 1.00;  fc = 187 lb / 8.25 in² = 22.7 psi;  fb = 3,227 in·lb / 7.562 in³ = 427 psi;  Fb′ = 1,400 psi;  Δ = 0.082 in, limit 0.450 in;  shear 9%, bearing 6%",
+          "title": "King studs, window"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.4155508363636363,
+            "text": "bearing on the plate governs at 0.42"
+          },
+          "formula": "R = (top load + wall over the header) × header/2 + loads typed;  one trimmer: fc = R/(m·A) ≤ Fc′ and ≤ Fc⊥′ on the plate",
+          "n": "17",
+          "note": "The number typed. The header must bear on all of them.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.7.1",
+              "source": "Awc",
+              "title": "Column stability factor"
+            },
+            {
+              "confirm": false,
+              "loc": "3.10.2",
+              "source": "Awc",
+              "title": "Bearing perpendicular to grain"
+            }
+          ],
+          "result": "(1) trimmer each side: fc = 325 psi, compression 0.28, bearing 0.42 (D + 0.7S)",
+          "subst": "header = 5 ft + 2 × 1 × 1.500 in = 5.250 ft;  R: D 1,156 lb, S 2,175 lb, Lr 1,050 lb;  fc = 2,678 lb / 8.25 in²;  ℓe/d = 14.9;  CP = 0.700;  Fc′ = 1,151 psi;  Fc⊥′ = 781 psi",
+          "title": "Trimmer studs, window"
+        }
+      ],
+      "top_plf": [
+        300.0,
+        0.0,
+        600.0,
+        400.0
+      ]
+    },
+    "governing": [
+      {
+        "label": "Slenderness ℓe/d",
+        "ratio": 0.39272727272727276,
+        "ok": true
+      },
+      {
+        "label": "Compression",
+        "ratio": 0.1162473889746617,
+        "ok": true
+      },
+      {
+        "label": "Compression and bending",
+        "ratio": 0.21320146470049237,
+        "ok": true
+      },
+      {
+        "label": "Shear",
+        "ratio": 0.06835269993164728,
+        "ok": true
+      },
+      {
+        "label": "Bearing on the plate",
+        "ratio": 0.17128727272727273,
+        "ok": true
+      },
+      {
+        "label": "Wind deflection",
+        "ratio": 0.13802253944402704,
+        "ok": true
+      },
+      {
+        "label": "King studs",
+        "ratio": 0.39272727272727276,
+        "ok": true
+      },
+      {
+        "label": "Trimmer studs",
+        "ratio": 0.4155508363636363,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

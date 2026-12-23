@@ -179,8 +179,9 @@ number without anyone typing it. The first method written for this is
 NDS with ASCE 7 ASD combinations. Besides the ratios it reports
 `max_height_ft`, the tallest stud of that size, spacing and load that
 passes, which drafting can show beside a wall. Its assumptions (pinned
-ends, sheathing bracing the weak axis, same-species plates) are in its
-notes.
+ends, sheathing bracing the weak axis) are in its notes. The openings of
+the wall are rows on the same sheet, with their king and trimmer studs
+counted from the wall's loads and wind.
 
 `concrete.beam` (`calc_members::ConcreteBeamCalc`, engineering in
 `ses_concrete::beam`) is the ACI 318-19 check for a rectangular, singly

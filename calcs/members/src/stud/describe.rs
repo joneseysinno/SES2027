@@ -117,7 +117,7 @@ fn wind(i: &StudInput, r: Option<&StudCheck>) -> Sketch {
     if let Some(x) = r.and_then(|r| r.items.iter().find(|x| x.name == "Wind deflection")).filter(|x| x.demand > 0.0) {
         items.push(note("bow", [w / 2.0 + 0.15 * h, 0.5 * h], format!("Δ = {:.2} in", x.demand), ts, Anchor::Start));
     }
-    items.push(note("weight", [0.0, -0.12 * h], format!("wall {} psf", trim(i.wall_psf)), ts, Anchor::Middle));
+    items.push(note("own-weight", [0.0, -0.12 * h], format!("wall {} psf", trim(i.wall_psf)), ts, Anchor::Middle));
     Sketch { items, ..Default::default() }
 }
 
@@ -205,7 +205,8 @@ pub fn elevation(i: &StudInput, r: Option<&StudCheck>) -> Sketch {
 }
 
 fn captions(o: &OpeningCheck) -> Vec<String> {
-    vec![o.label.clone(), format!("({}) kings", o.kings), format!("({}) trimmers", o.trimmers)]
+    let of = |n: usize, what: &str| format!("({n}) {what}{}", if n == 1 { "" } else { "s" });
+    vec![o.label.clone(), of(o.kings, "king"), of(o.trimmers, "trimmer")]
 }
 
 #[cfg(test)]
