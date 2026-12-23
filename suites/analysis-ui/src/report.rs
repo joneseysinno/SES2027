@@ -8,7 +8,7 @@ use ses_calc::schema::Schema;
 use ses_calc::sketch::View;
 use ses_calc::work::{Work, WorkStep};
 use ses_calc::{Governing, Method, Outcome, fingerprint};
-use ses_report::{Meta, Report, Textbook, textbook_html};
+use ses_report::{Meta, OptionSheet, Report, Textbook, textbook_html};
 use suite_analysis::dto::BookView;
 
 /// What a sheet hands to its report and audit sheet.
@@ -37,6 +37,9 @@ pub struct SheetDoc {
     /// Expressions the numbers were worked from, by path (printed under
     /// each input).
     pub exprs: std::collections::BTreeMap<String, String>,
+    /// The sheet's own member and the ones ticked beside it on the sizing
+    /// table, each worked in full (ADR 0131). None on a sheet with no choice.
+    pub options: Option<(OptionSheet, Vec<OptionSheet>)>,
 }
 
 impl SheetDoc {
@@ -72,6 +75,7 @@ impl SheetDoc {
             work: Work::default(),
             warnings: Vec::new(),
             linked: Vec::new(),
+            options: None,
         }
     }
 
@@ -117,6 +121,12 @@ impl SheetDoc {
         self
     }
 
+    /// The options ticked on the sizing table, printed at every level.
+    pub fn options(mut self, own: OptionSheet, options: Vec<OptionSheet>) -> Self {
+        self.options = Some((own, options));
+        self
+    }
+
     fn meta(&self) -> Meta {
         Meta {
             title: self.title.clone(),
@@ -144,6 +154,9 @@ impl SheetDoc {
         r.verdict(self.passes, &if verdict.is_empty() { String::new() } else { format!("not satisfied: {verdict}") });
         r.ratios(&self.governing);
         body(&mut r);
+        if let Some((own, options)) = &self.options {
+            r.options_report(own, options);
+        }
         if let Some(schema) = &self.schema {
             r.inputs_with(schema, &self.input, &self.views, &self.exprs);
         } else {
@@ -166,6 +179,9 @@ impl SheetDoc {
         let key: Vec<(String, String)> =
             self.work.key.iter().take(ses_calc::work::SUMMARY_KEY_ROWS).cloned().collect();
         r.key_results(&key);
+        if let Some((own, options)) = &self.options {
+            r.options_summary(own, options);
+        }
         let pic = self.work.figures.first().map(|f| &f.view).or_else(|| self.views.first());
         if let Some(v) = pic {
             r.figure(v);
@@ -186,10 +202,16 @@ impl SheetDoc {
         let mut r = Report::new("Detailed results", &self.meta());
         r.verdict(self.passes, &self.failing());
         r.ratios(&self.governing);
+        if let Some((own, options)) = &self.options {
+            r.options_summary(own, options);
+        }
         if let Some(schema) = &self.schema {
             r.inputs_with(schema, &self.input, &self.views, &self.exprs);
         }
         r.detailed_steps(&self.detail_work());
+        if let Some((_, options)) = &self.options {
+            r.options_detailed(options);
+        }
         r.notes("Notes", &self.warnings);
         r.finish()
     }

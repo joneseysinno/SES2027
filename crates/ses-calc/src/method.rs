@@ -39,6 +39,18 @@ impl<'a> Inputs<'a> {
     }
 }
 
+/// The values of `input` at `paths`, keyed by name (the path without its
+/// slash); a path that is not there is left out.
+pub fn pick_fields(input: &Value, paths: &[&str]) -> Value {
+    let mut out = serde_json::Map::new();
+    for path in paths {
+        if let Some(x) = input.pointer(path) {
+            out.insert(path.trim_start_matches('/').to_string(), x.clone());
+        }
+    }
+    Value::Object(out)
+}
+
 /// A calculator: a pure, versioned function from inputs to an [`Outcome`].
 ///
 /// Ids are permanent: stored calculations name them. Existing ids keep
@@ -130,6 +142,26 @@ pub trait Method: Send + Sync {
     /// has no schedule.
     fn choice_fields(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    /// The choice `input` makes: the values of [`Self::choice_fields`] that
+    /// matter for it, by name. A method whose fields depend on each other
+    /// leaves out the ones its choice does not use (a glulam has no plies),
+    /// so one member is always one value: two choices are the same exactly
+    /// when these are equal.
+    fn choice(&self, input: &Value) -> Value {
+        pick_fields(input, self.choice_fields())
+    }
+
+    /// `input` with `choice` (from [`Self::choice`]) written over it.
+    fn with_choice(&self, input: &Value, choice: &Value) -> Value {
+        let mut v = input.clone();
+        for path in self.choice_fields() {
+            if let Some(x) = choice.pointer(path) {
+                crate::schema::set(&mut v, path, x.clone());
+            }
+        }
+        v
     }
 
     /// How a schedule names what `outcome` chose ("3-1/2 x 11-7/8 LVL").

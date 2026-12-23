@@ -88,24 +88,7 @@ fn choice_of(method: &dyn Method, alt: &Value) -> SesResult<Value> {
     if let Some(k) = obj.keys().find(|k| !names.contains(&k.as_str())) {
         return Err(SesError::Invalid(format!("'{k}' is not a choice of {}.", method.name())));
     }
-    let mut out = serde_json::Map::new();
-    for (path, name) in fields.iter().zip(&names) {
-        if let Some(v) = alt.pointer(path) {
-            out.insert(name.to_string(), v.clone());
-        }
-    }
-    Ok(Value::Object(out))
-}
-
-/// `input` with the alternate's choice written over it.
-fn with_choice(method: &dyn Method, input: &Value, choice: &Value) -> Value {
-    let mut v = input.clone();
-    for path in method.choice_fields() {
-        if let Some(x) = choice.pointer(path) {
-            ses_calc::schema::set(&mut v, path, x.clone());
-        }
-    }
-    v
+    Ok(method.choice(alt))
 }
 
 impl CalcStore {
@@ -114,7 +97,7 @@ impl CalcStore {
         let (project, rec) = self.load(id)?;
         check_project_access(self.graph.as_ref(), p, project, false)?;
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
-        let choices = self.offered(id)?;
+        let choices = self.offered(method.as_ref(), id)?;
         let alternates = choices
             .into_iter()
             .map(|(option, choice)| self.check_alternate(method.as_ref(), project, id, &rec, option, choice))
@@ -137,7 +120,7 @@ impl CalcStore {
         check_project_access(self.graph.as_ref(), p, project, true)?;
         not_issued(&rec)?;
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
-        let own = choice_of(method.as_ref(), &rec.input)?;
+        let own = method.choice(&rec.input);
         let mut wanted: Vec<Value> = Vec::new();
         for alt in &body.alternates {
             let c = choice_of(method.as_ref(), alt)?;
@@ -216,7 +199,7 @@ impl CalcStore {
             marks.dedup();
             let outcome = Outcome::new(rec.result.clone());
             let alternates = self
-                .offered(node.id)?
+                .offered(method.as_ref(), node.id)?
                 .into_iter()
                 .map(|(option, choice)| self.check_alternate(method.as_ref(), project, node.id, &rec, option, choice))
                 .collect::<SesResult<Vec<_>>>()?;
@@ -243,8 +226,10 @@ impl CalcStore {
         Ok(ScheduleDto { groups })
     }
 
-    /// The sheet's options, ranked: (option node, choice values).
-    fn offered(&self, id: NodeRef) -> SesResult<Vec<(NodeRef, Value)>> {
+    /// The sheet's options, ranked: (option node, choice values). An option
+    /// kept before a method left out the fields its choice does not use
+    /// reads as the same member.
+    fn offered(&self, method: &dyn Method, id: NodeRef) -> SesResult<Vec<(NodeRef, Value)>> {
         let offer = offer_node(id);
         let mut out: Vec<(u32, NodeRef, Value)> = Vec::new();
         for e in self.graph.edges_at(&offer, Some(kinds::OFFER_IS))? {
@@ -257,7 +242,7 @@ impl CalcStore {
             out.push((rank, option, rec.fields.0));
         }
         out.sort_by_key(|(rank, ..)| *rank);
-        Ok(out.into_iter().map(|(_, n, v)| (n, v)).collect())
+        Ok(out.into_iter().map(|(_, n, v)| (n, method.choice(&v))).collect())
     }
 
     fn evaluate_choice(
@@ -268,7 +253,7 @@ impl CalcStore {
         rec: &Rec,
         choice: &Value,
     ) -> SesResult<Result<(Value, Outcome), String>> {
-        let input = with_choice(method, &rec.input, choice);
+        let input = method.with_choice(&rec.input, choice);
         let links = self.links_of(id)?;
         let reads = self.reads_of(id)?;
         Ok(match self.evaluate(method, project, &input, &links, &reads) {
@@ -316,9 +301,6 @@ impl CalcStore {
         })
     }
 }
-
-/// A sheet offers at most this many alternates.
-pub const MAX_ALTERNATES: usize = 6;
 
 fn worst(g: &[ses_calc::Governing]) -> f64 {
     g.iter().map(|x| x.ratio).filter(|r| r.is_finite()).fold(0.0, f64::max)
