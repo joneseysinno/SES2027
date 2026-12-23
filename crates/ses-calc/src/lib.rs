@@ -52,7 +52,7 @@ mod version;
 pub mod work;
 
 pub use fingerprint::{canonical, fingerprint};
-pub use method::{Inputs, Method, MethodInfo};
+pub use method::{Inputs, Method, MethodInfo, pick_fields};
 pub use outcome::{Governing, Outcome, finite};
 pub use port::{LinkField, LinkFieldInfo, Pass, Port, PortInfo, PortKind};
 pub use registry::Registry;

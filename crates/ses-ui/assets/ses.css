@@ -974,7 +974,7 @@ select.eng-box.choice:disabled { cursor: not-allowed; }
 .use-node .kind { font-size: 10.5px; color: var(--info-text); background: var(--info-bg); border-radius: 999px; padding: 0 6px; }
 .use-node .detail { color: var(--muted); font-variant-numeric: tabular-nums; }
 
-/* Workflows (ADR 0131): the step's sentence, the flow picture, a step's panel. */
+/* Workflows (ADR 0133): the step's sentence, the flow picture, a step's panel. */
 .card-about { justify-content: flex-start; }
 .card.aside { opacity: .55; border-style: dashed; }
 .rule-editor { border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 10px 12px; margin: 8px 0 12px; display: flex; flex-direction: column; gap: 8px; }

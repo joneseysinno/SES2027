@@ -12,7 +12,7 @@
 //!   to approvals and invoices.
 //!
 //! * A **workflow** is a template whose steps also say when they apply, what
-//!   proves them, who approves and what follows ([`flow`], ADR 0131). A job
+//!   proves them, who approves and what follows ([`flow`], ADR 0133). A job
 //!   stays on the version it was laid out from until someone moves it.
 //!
 //! Pure rules (scheduling, validation, starters, merging versions) live outside `server` so the

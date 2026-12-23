@@ -1,4 +1,4 @@
-//! What a workflow may wait for from billing, and ask of it (ADR 0131).
+//! What a workflow may wait for from billing, and ask of it (ADR 0133).
 //!
 //! Everyone on a project reads these lines, also people who never see
 //! billing: how many invoices, never an amount, a rate or a number.

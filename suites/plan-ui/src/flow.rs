@@ -1,5 +1,5 @@
 //! What a workflow step says, as sentences to pick from and as a picture;
-//! and how a step stands on a job (ADR 0131).
+//! and how a step stands on a job (ADR 0133).
 
 use std::collections::BTreeMap;
 

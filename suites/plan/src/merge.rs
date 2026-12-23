@@ -1,5 +1,5 @@
 //! Taking a newer version of a workflow into a copy that has gone its own
-//! way: a job in progress, or a person's own version (ADR 0131).
+//! way: a job in progress, or a person's own version (ADR 0133).
 //!
 //! Three texts meet: the version both started from (`base`), the newer one
 //! (`theirs`) and the copy (`mine`). What only they changed is taken; what I

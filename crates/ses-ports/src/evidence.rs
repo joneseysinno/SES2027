@@ -1,5 +1,5 @@
 //! What a workflow step can wait for, and what it can ask for, without the
-//! planning suite naming another suite's types (ADR 0131).
+//! planning suite naming another suite's types (ADR 0133).
 //!
 //! * A **signal** is a fact a suite can answer again at any time ("every
 //!   calculation is issued"). It is a state, not a message: nothing is lost

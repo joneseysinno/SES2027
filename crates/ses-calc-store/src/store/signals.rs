@@ -1,4 +1,4 @@
-//! What a workflow may wait for from calculations (ADR 0131).
+//! What a workflow may wait for from calculations (ADR 0133).
 
 use ses_ports::{GraphExt, NodeRef, Proof, SesError, SesResult, SignalDecl, SignalSource, SignalState, spaces};
 

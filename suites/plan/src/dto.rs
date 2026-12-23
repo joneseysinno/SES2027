@@ -805,7 +805,7 @@ mod tests {
     }
 }
 
-// --- stages 2 to 6 of ADR 0131: what the workflow screens ask for -----------
+// --- stages 2 to 6 of ADR 0133: what the workflow screens ask for -----------
 
 /// What workflows may name: every suite's signals and requests.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

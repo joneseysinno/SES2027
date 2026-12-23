@@ -1,4 +1,4 @@
-//! What a workflow may wait for from the project's time (ADR 0131).
+//! What a workflow may wait for from the project's time (ADR 0133).
 
 use ses_ports::{NodeRef, SesError, SesResult, SignalDecl, SignalSource, SignalState};
 

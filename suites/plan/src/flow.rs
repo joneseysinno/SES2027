@@ -1,6 +1,6 @@
 //! What a workflow step can say beyond "a person does this": when it
 //! applies, what proves it done, who must approve it, what repeats, and what
-//! happens next (ADR 0131). Pure: the editor previews with the same code the
+//! happens next (ADR 0133). Pure: the editor previews with the same code the
 //! server runs.
 //!
 //! These are plain values inside a template or a card. They name signals and

@@ -1,5 +1,5 @@
 //! What stands around a workflow: whose it is, its versions, the file it
-//! travels in, and what past jobs say about it (ADR 0131).
+//! travels in, and what past jobs say about it (ADR 0133).
 
 use dioxus::prelude::*;
 use ses_ui::{

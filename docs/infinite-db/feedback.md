@@ -55,12 +55,12 @@ never published and ship inside these.
 | F-17 | core | Keep every `commits.bin` record after the WAL that wrote it is retired | `as_of` / criteria history keep working; SES can drop the stamp-ceiling fallback | P1 | open |
 | F-18 | core | `merge_branch` applies only what the branch changed, and a delete on main is a conflict | A what-if can be merged without re-stamping the whole ledger or bringing back deleted records | P1 | open |
 | F-19 | core | Read and write a branch like the main ledger (`ReadView::Branch`) | "What if" plans and workflow edits run through the normal `Graph` reads | P2 | open |
-| F-20 | core | A commit carries a small note: who, which command, which commit caused it | Workflow steps, activity and audit read "who did this and why" from the ledger | P2 | open, SES needs it since ADR 0131 |
-| F-21 | core | Subscribe to the feed by scope and kind | A workflow watcher wakes for the few kinds it waits on, not for every drafting save | P3 | open, SES needs it since ADR 0131 |
+| F-20 | core | A commit carries a small note: who, which command, which commit caused it | Workflow steps, activity and audit read "who did this and why" from the ledger | P2 | open, SES needs it since ADR 0133 |
+| F-21 | core | Subscribe to the feed by scope and kind | A workflow watcher wakes for the few kinds it waits on, not for every drafting save | P3 | open, SES needs it since ADR 0133 |
 | F-22 | core | Several open databases share one I/O pool and one memory budget | One server can host one ledger per company | P2 | open |
 | F-23 | core | Find the revision of an id that carried a tag, without reading them all | A job opens the workflow version it was laid out from in one read | P3 | open |
 | R-12 | reader | Close a set of claims from its roots, and list what it points to outside | A workflow (or a prototype) travels between companies as one checked package | P2 | open |
-| R-13 | reader | A standing rule over the feed that says what started and stopped matching | "Every beam has an issued calc" is kept current instead of recomputed on each save | P2 | open, SES needs it since ADR 0131 |
+| R-13 | reader | A standing rule over the feed that says what started and stopped matching | "Every beam has an issued calc" is kept current instead of recomputed on each save | P2 | open, SES needs it since ADR 0133 |
 
 ## Core (infinite-db)
 
@@ -444,7 +444,7 @@ SES works better because: activity, audit and workflow history become one
 read of the ledger, written in the same commit as the change itself, and a
 reaction can be traced back to its cause.
 
-Built since (ADR 0131): SES now needs the cause for real. When a workflow
+Built since (ADR 0133): SES now needs the cause for real. When a workflow
 asks another suite for something ("prepare a draft invoice"), the plan writes
 the asking in one commit, the other suite commits the draft in its own, and a
 third commit writes the answer beside the asking. After a crash between them
@@ -468,7 +468,7 @@ what was skipped, so it stays a normal cursor.
 SES works better because: waiting for a fact costs that fact's traffic, and a
 catch-up after a restart does not read a day of drafting to find one filing.
 
-Built since (ADR 0131): the workflow watcher (`PlanService::watch`) is that
+Built since (ADR 0133): the workflow watcher (`PlanService::watch`) is that
 reader. Any commit from any suite wakes it, and since it cannot tell which
 job moved it looks at every open job with a reaction (numbers in
 Measurements). It is safe, because it reads how things stand and not what
@@ -736,7 +736,7 @@ SES works better because: a step finishes or reopens when its proof changes,
 at a cost that follows the change and not the size of the project, and the
 rules are tested in one place instead of once per suite.
 
-Built since (ADR 0131): the first signals are written by hand, one reader
+Built since (ADR 0133): the first signals are written by hand, one reader
 each: `analysis.issued`, `analysis.passes`, `library.filed`, `time.approved`,
 `invoice.issued`, `invoice.paid`. All six have the same shape, "every" or
 "some" member of the project of a kind has a tag, state or edge, plus the

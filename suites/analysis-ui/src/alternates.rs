@@ -11,7 +11,7 @@ use serde_json::Value;
 use ses_calc_store::client as calc;
 use ses_calc_store::dto::*;
 use ses_ui::{
-    Badge, Banner, Button, Doc, DocSpec, EmptyState, Page, Pod, Stored, Tone, Wide, show, use_doc,
+    Banner, Doc, DocSpec, EmptyState, Page, Pod, Stored, Tone, Wide, show, use_doc,
     use_get, use_project_scope,
 };
 
@@ -75,52 +75,6 @@ pub fn offered(doc: Option<&Doc<AlternatesState>>, choice: &Value) -> bool {
 
 fn pct(r: f64) -> String {
     if r.is_finite() { format!("{:.0}%", r * 100.0) } else { "—".into() }
-}
-
-/// What the sheet offers, each checked now, with a button to take it off.
-#[component]
-pub fn AlternatesList(doc: Doc<AlternatesState>, own: Value) -> Element {
-    let Some(state) = doc.get() else {
-        return rsx! { EmptyState { message: "Loading the options…" } };
-    };
-    let shown: Vec<AlternateDto> = state.alternates.iter().filter(|a| a.choice != own).cloned().collect();
-    rsx! {
-        {doc.status_bar()}
-        if shown.is_empty() {
-            p { class: "muted", "No alternates yet. Tick Offer on any passing row of the sizing table to give the contractor that section too." }
-        } else {
-            table { class: "rs-table",
-                thead { tr { th { "" } th { class: "l", "Alternate" } th { "Ratio" } th { "" } th { "" } } }
-                tbody {
-                    for (k, a) in shown.iter().enumerate() {
-                        tr { key: "{k}",
-                            td { "or" }
-                            td { class: "l", "{a.label}" }
-                            td { class: if a.passes { "ok" } else { "bad" }, {pct(a.ratio)} }
-                            td {
-                                if let Some(e) = &a.error {
-                                    Badge { tone: Tone::Bad, text: e.clone() }
-                                } else if !a.passes {
-                                    Badge { tone: Tone::Bad, text: "no longer works".to_string() }
-                                }
-                            }
-                            td {
-                                Button {
-                                    small: true,
-                                    onclick: {
-                                        let doc = doc.clone();
-                                        let choice = a.choice.clone();
-                                        move |_| toggle(&doc, choice.clone(), String::new(), false)
-                                    },
-                                    "Remove"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 /// The project's schedules: every sheet that names a member choice, by

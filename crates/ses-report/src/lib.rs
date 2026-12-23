@@ -8,18 +8,21 @@
 //!   arithmetic, shown in the audit textbook.
 //! * [`math`]: worked steps typeset like a hand calculation.
 //! * [`svg`]: a method's sketch as SVG for paper.
+//! * [`options`]: the members ticked on a sizing table, each in full.
 //! * [`style`]: the stylesheet.
 //!
 //! Pure strings, no UI: a desktop, web or server build prints the same page.
 
 pub mod doc;
 pub mod math;
+pub mod options;
 pub mod style;
 pub mod svg;
 pub mod textbook;
 pub mod verify;
 
 pub use textbook::{Textbook, textbook_html};
+pub use options::{OptionSheet, options_table};
 pub use doc::{Meta, Report, num, worst_each};
 
 /// HTML-escape text.
