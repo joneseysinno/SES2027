@@ -1,4 +1,4 @@
-# 0149 Wind on a house: steep roofs, overhangs, porches
+# 0151 Wind on a house: steep roofs, overhangs, porches
 
 Status: Proposed 2026-12-23
 Context: aj asked for analysis sheets that cover every residential wood
@@ -49,7 +49,7 @@ the directional procedure at 10° or more, overhang curves at 7° or less,
 
 ## Consequences
 
-* Shear on roofs over about 25° goes up. Both methods are version 7.
+* Shear on roofs over about 25° goes up. Both methods go up a version.
 * Keys: `wind_cc/{block}/roof_framing/{rp,1,2,3}`, `roof_cladding/..`,
   `overhang_framing/{1,2,3}`, `overhang_cladding/..`. On a porch block
   `roof_framing` and `roof_cladding` are already net uplift.
