@@ -574,10 +574,33 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 to(TransferInput { length_ft: 16.0, wind_lb: 3000.0, seismic_lb: 6500.0, clip: "LTP4".into(), clip_spacing_in: 24.0, ..Default::default() }),
             ));
         }
-        "wood_shearwall" => out.push(Case::new(
-            "simple",
-            to(calc_wood_lateral::WoodShearwallInput::simple_example()),
-        )),
+        "wood_shearwall" => {
+            use calc_wood_lateral::WoodShearwallInput as In;
+            out.push(Case::new("simple", to(In::simple_example())));
+            out.push(Case::new("perforated", to(In::perforated_example())));
+            out.push(Case::new("force_transfer", to(In::force_transfer_example())));
+            // The engineer's own values (2026-12-23) on a wall of narrow
+            // piers, sheathed both sides, with a wet post.
+            let mut own = In { length_ft: 8.0, height_ft: 9.0, wind_lb: 1500.0, seismic_lb: 2000.0, end_post_plies: 2, ..In::simple_example() };
+            own.openings = vec![calc_wood_lateral::shearwall::Opening { x_ft: 2.7, width_ft: 2.6, sill_ft: 0.0, height_ft: 9.0 }];
+            own.side_b = Some(own.side_a.clone());
+            (own.cd, own.ie, own.allowable_drift_in, own.delta_a_in) = (Some(4.0), Some(1.0), Some(2.7), 0.125);
+            (own.bolt_allowable_lb, own.bolt_spacing_in) = (Some(1376.0), Some(32.0));
+            own.own = ses_wood::shearwall::own::OwnValues {
+                f_e: Some(0.91),
+                f_d: Some(0.46),
+                vn_a: Some(700.0),
+                vn_b: Some(700.0),
+                slim_e: Some(0.6),
+                cm_c: Some(0.8),
+                cp: Some(0.9),
+                section: own.sheathing(),
+                stock: own.post(),
+                why: "tested panel; SDS 1.0".into(),
+                ..Default::default()
+            };
+            out.push(Case::new("two_sides_with_own_factors", to(own)));
+        }
         "wood_diaphragm" => {
             use calc_wood_lateral::diaphragm::{Distribution, EarthLoad, WindLoad, WoodDiaphragmInput as In};
             out.push(Case::new("simple", to(In::simple_example())));

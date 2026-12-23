@@ -196,7 +196,7 @@ fn lintel_view(i: &ConcreteBeamInput) -> Sketch {
     items.push(Item::Note {
         id: "arch".into(),
         at: [apex[0], -0.5 * open_h],
-        text: if arching { "Arching: the wall load is the triangle".into() } else { "No arching: the full wall height loads the lintel".to_string() },
+        text: if arching { "Arching: triangle load".into() } else { "No arching: full wall load".to_string() },
         size: 0.035 * span,
         anchor: ses_calc::sketch::Anchor::Middle,
     });
