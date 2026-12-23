@@ -1,8 +1,8 @@
 //! Concrete column workbench (ACI 318-19). Inputs come from the method's
-//! schema; the axial and end-moment tables sit on their pods. The results
-//! page puts your column and the optimizer's side by side (with "Use
-//! optimized"), then the interaction diagram, every combination, the worked
-//! steps and the sizing table.
+//! schema; the axial and end-moment tables sit on their pods, and
+//! the Optimizer pod ends with the sizing table and your column beside the
+//! optimizer's (ADR 0131). The results page shows the verdict, every ticked
+//! option in full, the interaction diagram, every combination and the steps.
 
 use calc_members::concrete_column::{
     ConcreteColumnCalc, ConcreteColumnInput, ConcreteColumnOption, ConcreteColumnPick,
@@ -10,6 +10,7 @@ use calc_members::concrete_column::{
     section_view, size_options, views,
 };
 use dioxus::prelude::*;
+use serde_json::Value;
 use ses_calc::Method;
 use ses_calc::loads::TypedLoad;
 use ses_calc::schema::Schema;
@@ -23,6 +24,7 @@ use suite_analysis::dto::RunDto;
 
 use super::history::HistoryRestore;
 use super::load_entry::{LoadEntries, load_list};
+use super::options::{OptionsPod, Ran, SizePicker, SizeRow, trade, use_picked};
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::chips;
@@ -96,17 +98,26 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
     let preview_error = preview().err();
     let gov = live.as_ref().map(governing).unwrap_or_default();
     let ratio_chips = chips(gov.clone());
-    let options = use_memo(move || size_options(&inp(), 6));
+    let options = use_memo(move || size_options(&ConcreteColumnInput { asce7: asce7(), ..inp() }, 6));
     let work = live.as_ref().map(|r| work_steps(&r.steps)).unwrap_or_default();
     let engineer = use_principal().name;
+    let alts = super::alternates::use_alternates((save.run_id)());
+    let picked = use_picked(
+        &ConcreteColumnCalc,
+        alts.as_ref(),
+        move || serde_json::to_value(ConcreteColumnInput { asce7: asce7(), ..inp() }).unwrap_or_default(),
+        run_column,
+    );
     let doc = {
         let input = serde_json::to_value(&i).unwrap_or_default();
+        let (own, options) = picked();
         SheetDoc::new(&ConcreteColumnCalc, &(save.title)(), input)
             .governing(gov.clone(), live.as_ref().map(|r| r.passes))
             .steps(work.clone())
             .warnings(live.as_ref().map(|r| r.notes.clone()).unwrap_or_default())
             .linked(save.locked())
             .engineer(&engineer)
+            .options(own, options)
     };
     let optimized: Option<(ConcreteColumnOption, ConcreteColumnResult)> = live
         .as_ref()
@@ -117,10 +128,69 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
         let save = save.clone();
         move |_| save.commit()
     };
-    let mut use_pick = move |p: ConcreteColumnPick| {
-        let next = inp.peek().with_pick(&p);
-        inp.set(next);
-        bump_generation(generation);
+    // The sizing table and the optimizer's column: picked on the input page
+    // (ADR 0131).
+    let sizing = {
+        let mut use_choice = {
+            let alts = alts.clone();
+            move |choice: Value| {
+                let before = serde_json::to_value(&*inp.peek()).unwrap_or_default();
+                let Ok(next) = serde_json::from_value::<ConcreteColumnInput>(ConcreteColumnCalc.with_choice(&before, &choice)) else { return };
+                trade(alts.as_ref(), ConcreteColumnCalc.choice(&before), choice);
+                inp.set(next);
+                bump_generation(generation);
+            }
+        };
+        let best = live.as_ref().and_then(|r| r.optimized.as_ref()).map(|o| choice_of(&i, &o.pick));
+        let own = choice_of(&i, &i.pick());
+        let rows: Vec<SizeRow> = options()
+            .iter()
+            .map(|o| {
+                let choice = choice_of(&i, &o.pick);
+                SizeRow {
+                    group: String::new(),
+                    label: o.label.clone(),
+                    cells: vec![format!("{:.0}", o.ag), format!("{:.2}", o.ast)],
+                    ratio: o.ratio,
+                    governs: o.governs.clone(),
+                    passes: o.passes,
+                    suggested: best.as_ref() == Some(&choice),
+                    choice,
+                }
+            })
+            .collect();
+        rsx! {
+            SizePicker {
+                head: ["Ag, in²", "Ast, in²"].map(String::from).to_vec(),
+                rows,
+                own: own.clone(),
+                alts: alts.clone(),
+                empty: "No size in the range could be checked.",
+                on_use: {
+                    let mut use_choice = use_choice.clone();
+                    move |c: Value| use_choice(c)
+                },
+            }
+            if let Some(yours) = live.clone() {
+                Pod { collapsible: true, stack: true, closed: true, title: "Your design and the optimized design",
+                    Wide {
+                        Compare { yours, optimized: optimized.clone() }
+                        if let Some(best) = best {
+                            if best != own {
+                                button {
+                                    class: "btn",
+                                    r#type: "button",
+                                    onclick: move |_| use_choice(best.clone()),
+                                    "Use optimized"
+                                }
+                            } else {
+                                p { class: "muted", "Your column is already the smallest that passes." }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     };
 
     rsx! {
@@ -154,6 +224,7 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
                 views: views(&i),
                 steps: work.clone(),
                 extras: extras(&schema, inp, &i),
+                after: vec![("optimizer".to_string(), sizing)],
                 on_edit: move |(path, val): (String, serde_json::Value)| {
                     let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                     ConcreteColumnCalc.edit(&mut v, &path, val);
@@ -199,23 +270,7 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
                         }
                     }
                 }
-                Pod { collapsible: true, stack: true, title: "Your design and the optimized design",
-                    Wide {
-                        Compare { yours: result.clone(), optimized: optimized.clone() }
-                        if let Some((o, _)) = optimized.clone() {
-                            if o.pick != i.pick() {
-                                button {
-                                    class: "btn",
-                                    r#type: "button",
-                                    onclick: move |_| use_pick(o.pick.clone()),
-                                    "Use optimized: {o.label}"
-                                }
-                            } else {
-                                p { class: "muted", "Your column is already the smallest that passes." }
-                            }
-                        }
-                    }
-                }
+                OptionsPod { doc: doc.clone() }
                 Pod { collapsible: true, stack: true, title: "Interaction diagram",
                     Wide {
                         SketchView { sketch: interaction_view(Some(&result)) }
@@ -232,14 +287,6 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
                 }
                 Pod { collapsible: true, stack: true, title: "How it is checked",
                     Wide { StepList { steps: work.clone() } }
-                }
-            }
-            Pod { collapsible: true, stack: true, title: "Sizing table",
-                Wide {
-                    p { class: "muted",
-                        "Square (or round) sections from the smallest side up, each with the least steel that passes. Keep b on the Optimizer pod holds a wall's thickness. Use puts the section, bars and ties on the sheet."
-                    }
-                    SizingTable { options: options(), current: i.pick(), on_use: move |o: ConcreteColumnOption| use_pick(o.pick) }
                 }
             }
         }
@@ -347,39 +394,16 @@ fn ComboTable(result: ConcreteColumnResult) -> Element {
     }
 }
 
-#[component]
-fn SizingTable(options: Vec<ConcreteColumnOption>, current: ConcreteColumnPick, on_use: EventHandler<ConcreteColumnOption>) -> Element {
-    rsx! {
-        table { class: "rs-table",
-            thead { tr { th { class: "l", "Section" } th { "Ratio" } th { "Governs" } th { "Ag, in²" } th { "Ast, in²" } th { "" } } }
-            tbody {
-                for (k, o) in options.iter().enumerate() {
-                    tr { key: "{k}",
-                        td { class: "l", "{o.label}" }
-                        td { class: if o.ratio > 1.0 { "bad" } else { "ok" }, {pct(o.ratio)} }
-                        td { "{o.governs}" }
-                        td { "{o.ag:.0}" }
-                        td { "{o.ast:.2}" }
-                        td {
-                            if o.pick == current {
-                                span { class: "muted", "on sheet" }
-                            } else {
-                                button {
-                                    class: "btn small",
-                                    r#type: "button",
-                                    onclick: {
-                                        let o = o.clone();
-                                        move |_| on_use.call(o.clone())
-                                    },
-                                    "Use"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+/// What `pick` on this sheet is, as an option.
+fn choice_of(i: &ConcreteColumnInput, pick: &ConcreteColumnPick) -> Value {
+    ConcreteColumnCalc.choice(&serde_json::to_value(i.with_pick(pick)).unwrap_or_default())
+}
+
+/// The sheet's whole check for one ticked option.
+fn run_column(input: &Value) -> Result<Ran, String> {
+    let i: ConcreteColumnInput = serde_json::from_value(input.clone()).map_err(|e| e.to_string())?;
+    let r = check_column(&i)?;
+    Ok(Ran { governing: governing(&r), passes: r.passes, rows: summary_rows(&r), result: serde_json::to_value(&r).map_err(|e| e.to_string())? })
 }
 
 fn report_body(rep: &mut ses_report::Report, i: &ConcreteColumnInput, r: &ConcreteColumnResult) {

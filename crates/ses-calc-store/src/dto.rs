@@ -460,6 +460,9 @@ pub struct AlternatesState {
     pub revision: u64,
 }
 
+/// A sheet offers at most this many alternates.
+pub const MAX_ALTERNATES: usize = 6;
+
 /// The whole offer, in order: each an object of the method's choice fields.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct SetAlternates {

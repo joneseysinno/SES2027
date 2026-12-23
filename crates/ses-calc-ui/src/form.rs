@@ -153,6 +153,10 @@ pub fn CalcForm(
     /// readout of what the method decided, such as a design basis).
     #[props(default)]
     extras: Vec<(String, Element)>,
+    /// Extra content drawn below a group's inputs, keyed by group id: what
+    /// those inputs decide and the engineer picks from (a sizing table).
+    #[props(default)]
+    after: Vec<(String, Element)>,
     /// What the picture calls each row of a table, by the table's path:
     /// shown grey in the row's first text cell while it is blank.
     #[props(default)]
@@ -246,7 +250,8 @@ pub fn CalcForm(
             .cloned();
         let mut extra_els: Vec<Element> = extra.into_iter().collect();
         extra_els.extend(extras.iter().filter(|(id, _)| *id == g.id).map(|(_, e)| e.clone()));
-        if rows.is_empty() && advanced.is_empty() && picture.is_none() && nested.is_empty() && extra_els.is_empty() {
+        let after_els: Vec<Element> = after.iter().filter(|(id, _)| *id == g.id).map(|(_, e)| e.clone()).collect();
+        if rows.is_empty() && advanced.is_empty() && picture.is_none() && nested.is_empty() && extra_els.is_empty() && after_els.is_empty() {
             return rsx! {};
         }
         let chips: Vec<(Governing, bool)> = schema
@@ -310,6 +315,9 @@ pub fn CalcForm(
                         on_edit: move |e| on_edit.call(e),
                     }
                 }
+                }
+                for el in after_els {
+                    {el}
                 }
                 if !advanced.is_empty() {
                     Pod {

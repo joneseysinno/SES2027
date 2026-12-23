@@ -166,7 +166,7 @@ pub fn schema() -> Schema {
                 "One list: an area load (psf × load width), a line load over the whole beam or from–to (plf), or a point load at x (lb). The tapered kinds take a second value, at To: the load runs straight from one to the other. x, from and to are measured from the first support; left of it is negative. Add a building surface to follow the project's loads. Wind and seismic are drawn and not added to the gravity combinations.",
             ),
             Group::new("size", "Size these").view("section").note(
-                "Tick the families to size. The table on the right checks every section of each and the sheet follows the lightest that passes (Suggested) until you click Use on one.",
+                "Tick the families to size. The table below checks every section of each and the sheet follows the lightest that passes (Suggested) until you click Use on one. Tick Option on others the contractor may build: each prints with the results.",
             ),
             Group::new("deflection", "Deflection").view("deflected").note(
                 "Transient is live, snow, or roof live (the largest of the combinations). IBC Table 1604.3: floors L/360 and L/240; roofs with no ceiling L/240 and L/180. Headers under brittle finishes often use L/600.",

@@ -529,7 +529,7 @@ cite breyer7 @ Ch. 5 ? | Sawn lumber, glulam and structural composite lumber as 
 idea
   A beam can often be built more than one way: built-up 2x plies, a glulam, or an LVL, PSL or LSL. The office may give the contractor that choice. Each choice is a separate member with its own section, values and weight, so each must be checked on its own with the same loads.
 
-  On the sizing table, Offer marks a passing section as an alternate. The beam schedule then lists the sheet's own section and every alternate for that mark ("or 5-1/2 x 12 24F-V4 glulam").
+  On the sizing table, on the input page, Option marks a passing section as an alternate. Its whole check is shown with the results and printed with them. The beam schedule then lists the sheet's own section and every alternate for that mark ("or 5-1/2 x 12 24F-V4 glulam").
 derivation
   Nothing new is derived. An alternate is the same sheet with only the member changed (kind, plies, size, product, species and grade). Every check in this book is run again for it with the sheet's loads, spans, bearing and conditions, and its worst ratio is printed beside it.
 why
@@ -538,7 +538,7 @@ assumes
   - The alternate bears on the same supports with the same bearing length; a wider member changes the jack studs and the wall it must fit in (use the sizing table's widest-section filter).
 limits
   - Connections, hangers and the post below are not changed by an alternate; check them for the alternate actually built.
-  - Only sections the sizing table lists can be offered.
+  - Only sections the sizing table lists can be ticked, at most six.
 hand
   Treat each alternate as its own sheet: put it on the sheet with Use, and the whole check prints for it. The ratio on the schedule should match that sheet's worst ratio.
 
