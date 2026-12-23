@@ -844,7 +844,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     "Pull a point into a line, a line into a face, a face into a solid · type a length, Enter"
                     br {}
                     if in_model {
-                        "On a face, type 6 or 6, 1'-6 to place from its nearest edges"
+                        "On a face, a snap is kept (Shift: just put it there) · type 6 or 6, 1'-6 to place from its nearest edges"
                     } else {
                         "back on the first point closes an outline"
                     }

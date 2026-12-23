@@ -22,13 +22,25 @@ pub struct Field {
 pub type Share = &'static str;
 
 /// The shares worth catching: a middle, thirds and quarters.
-const SHARES: [(f64, Share); 5] = [
-    (0.5, "½"),
-    (1.0 / 3.0, "⅓"),
-    (2.0 / 3.0, "⅓"),
-    (0.25, "¼"),
-    (0.75, "¼"),
+pub(crate) const SHARES: [Caught; 5] = [
+    Caught { share: (1, 2), name: "½" },
+    Caught { share: (1, 3), name: "⅓" },
+    Caught { share: (2, 3), name: "⅓" },
+    Caught { share: (1, 4), name: "¼" },
+    Caught { share: (3, 4), name: "¼" },
 ];
+
+/// One of them: so many parts of so many, and its name from the nearer edge.
+pub(crate) struct Caught {
+    pub share: (u8, u8),
+    name: Share,
+}
+
+impl Caught {
+    fn way(&self) -> f64 {
+        self.share.0 as f64 / self.share.1 as f64
+    }
+}
 
 /// Across a face one way through a spot: from the edge behind it to the
 /// edge ahead.
@@ -49,11 +61,15 @@ impl Span {
     }
     /// The share this spot is at, to the quantum.
     pub fn share(&self) -> Option<Share> {
+        self.near_share().map(|c| c.name)
+    }
+    /// The same as parts of the way across.
+    pub fn caught(&self) -> Option<(u8, u8)> {
+        self.near_share().map(|c| c.share)
+    }
+    fn near_share(&self) -> Option<&'static Caught> {
         let size = self.ahead - self.behind;
-        SHARES
-            .iter()
-            .find(|(f, _)| (self.to_behind() - size * f).abs() <= 1.0)
-            .map(|(_, s)| *s)
+        SHARES.iter().find(|c| (self.to_behind() - size * c.way()).abs() <= 1.0)
     }
     pub fn middle(&self) -> bool {
         self.share() == Some("½")
@@ -76,6 +92,11 @@ impl Field {
 
     /// The edges either side of `p` along axis `k`: None off the face.
     pub fn span(&self, p: [f64; 2], k: usize) -> Option<Span> {
+        self.run(p, k).filter(|s| s.at >= s.behind - 1.0 && s.at <= s.ahead + 1.0)
+    }
+
+    /// The same, or the nearest run of the face when `p` is off it.
+    pub fn run(&self, p: [f64; 2], k: usize) -> Option<Span> {
         let (o, n) = (1 - k, self.outline.len());
         let cross = |level: f64| -> Vec<f64> {
             (0..n)
@@ -95,7 +116,10 @@ impl Field {
         met.sort_by(f64::total_cmp);
         // Crossings pair up into the runs of the face.
         met.chunks_exact(2)
-            .find(|r| at >= r[0] - 1.0 && at <= r[1] + 1.0)
+            .min_by(|a, b| {
+                let off = |r: &[f64]| (r[0] - at).max(at - r[1]).max(0.0);
+                off(a).total_cmp(&off(b))
+            })
             .map(|r| Span { behind: r[0], ahead: r[1], at })
     }
 
@@ -111,7 +135,7 @@ impl Field {
                 return edge;
             }
         }
-        for (f, _) in SHARES {
+        for f in SHARES.iter().map(Caught::way) {
             // Shares too close together on screen would catch everything.
             let crowded = f != 0.5 && size / 12.0 < near * 1.5;
             if !crowded && (s.to_behind() - size * f).abs() < near {

@@ -301,7 +301,11 @@ impl Drawing {
     }
 
     /// Size every joint from the two faces it joins.
+    /// Bring kept pieces to where their faces are now first, since a joint is
+    /// sized from where the beam is, and again after, for what sits on a
+    /// plate that changed.
     pub fn fit(&mut self) {
+        self.settle();
         if !self.pieces.iter().any(|p| p.detail().is_some()) {
             return;
         }
@@ -324,6 +328,7 @@ impl Drawing {
                 *made = m;
             }
         }
+        self.settle();
     }
 
     /// Everywhere detail `d` fits and nothing joins yet: where a beam sits
@@ -378,6 +383,7 @@ impl Drawing {
                 on: Some(p.under),
                 over: Some(p.over),
                 at: [Length::ZERO; 2],
+                kept: [None; 2],
                 lay: None,
                 shape: Shape::Joint { detail, made: unfitted() },
                 pull: d.thick,
