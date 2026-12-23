@@ -6,7 +6,7 @@ use ses_wood::shearwall::{DesignMethod, WoodShearwallInput, WoodShearwallResult}
 
 use super::AnalysisService;
 
-const METHOD: &str = "wood_shearwall";
+pub(super) const METHOD: &str = "wood_shearwall";
 /// The role a wall plays for its shear wall check.
 const ROLE: &str = "wall";
 

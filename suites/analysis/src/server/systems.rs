@@ -2,12 +2,12 @@
 //! checks each thing has for that system (ADR 0144). The drafting suite
 //! owns the systems; a check covers a thing by its `check.of` edge.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use ses_ports::{NodeRef, Principal, SesResult, SystemFunction};
+use ses_ports::{NodeRef, Principal, SesResult, SystemFunction, WallChecks};
 
-use super::AnalysisService;
-use crate::dto::{SystemCheckDto, SystemDto, SystemThingDto};
+use super::{AnalysisService, walls};
+use crate::dto::{StartedChecksDto, SystemCheckDto, SystemDto, SystemThingDto};
 
 /// The system a method's check is about: a shear wall check says nothing
 /// about the wall's gravity load, so it never counts for bearing. `None`
@@ -26,9 +26,12 @@ impl AnalysisService {
         // Listing the runs also checks that this person may see the project.
         let mut checks: BTreeMap<NodeRef, (Option<SystemFunction>, SystemCheckDto)> = BTreeMap::new();
         for c in self.calcs.list(p, project)? {
-            let said = SystemCheckDto { id: c.id, title: c.title, method_name: c.method_name, passes: c.passes, stale: c.stale };
+            let said = SystemCheckDto { id: c.id, title: c.title, method_name: c.method_name, passes: c.passes, stale: c.stale, not_ready: None };
             checks.insert(c.id, (about(&c.method), said));
         }
+        // What a wall is made of says which method checks it, so a concrete
+        // wall is never offered a wood sheet.
+        let wood: BTreeSet<NodeRef> = self.calcs.slots(p, project)?.into_iter().filter(|s| s.method == walls::METHOD).map(|s| s.thing).collect();
         let mut out = Vec::new();
         for s in self.systems.systems(project)? {
             let mut things = Vec::new();
@@ -44,11 +47,32 @@ impl AnalysisService {
                     }
                 }
                 mine.sort_by_key(|c| c.id);
-                things.push(SystemThingDto { thing: t.thing, name: t.name, kind: t.kind, checks: mine });
+                if s.function == SystemFunction::Lateral && !mine.is_empty() {
+                    for w in self.checks(t.thing)? {
+                        if let Some(c) = mine.iter_mut().find(|c| c.id == w.sheet) {
+                            c.not_ready = w.not_ready;
+                        }
+                    }
+                }
+                let can_start = s.function == SystemFunction::Lateral && mine.is_empty() && wood.contains(&t.thing);
+                things.push(SystemThingDto { thing: t.thing, name: t.name, kind: t.kind, checks: mine, can_start });
             }
             out.push(SystemDto { function: s.function, things });
         }
         Ok(out)
+    }
+
+    /// A shear wall sheet of its own for every wood wall in the lateral
+    /// system that has no lateral check (ADR 0147). Pressing it again only
+    /// starts what is still missing.
+    pub fn start_lateral_checks(&self, p: &Principal, project: NodeRef) -> SesResult<StartedChecksDto> {
+        let mut sheets = Vec::new();
+        for s in self.systems(p, project)? {
+            for t in s.things.iter().filter(|t| t.can_start) {
+                sheets.push(self.start(p, project, t.thing, &t.name)?);
+            }
+        }
+        Ok(StartedChecksDto { sheets })
     }
 }
 
