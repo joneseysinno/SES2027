@@ -1,7 +1,8 @@
 //! The library beside the 3D window (ADR 0130): everything that can be
 //! drawn with, seen before it is picked. Profiles show their true shape and
-//! browse by size without typing; systems (a wall, a floor, a roof) are the
-//! generic ones and the office's and project's own; details say where in
+//! browse by size without typing; members (a beam, a column, a footing) and
+//! assemblies (a wall, a floor, a roof) are the generic ones and the
+//! office's and project's own (ADR 0136); details say where in
 //! the model they fit and join all of those places at once.
 
 use dioxus::prelude::*;
@@ -41,17 +42,21 @@ pub(crate) const LIBRARY_CSS: &str = r#"
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Shelf {
     Profiles,
-    Systems,
+    /// One piece: a beam, a column, a footing.
+    Members,
+    /// Pieces that act together: a wall, a floor, a roof.
+    Assemblies,
     Details,
     /// What is in the model so far.
     Model,
 }
 
-const SHELVES: [(Shelf, &str); 4] = [
+const SHELVES: [(Shelf, &str); 5] = [
     (Shelf::Profiles, "Profiles"),
-    (Shelf::Systems, "Systems"),
+    (Shelf::Members, "Members"),
+    (Shelf::Assemblies, "Assemblies"),
     (Shelf::Details, "Details"),
-    (Shelf::Model, "In the model"),
+    (Shelf::Model, "Model"),
 ];
 
 /// Which sections are on a shelf.
@@ -81,7 +86,7 @@ fn tube(s: &Section) -> Option<bool> {
     }
 }
 
-/// The generic systems (ADR 0110): each a see-through box at the office's
+/// The generic members and assemblies (ADR 0110): each a see-through box at the office's
 /// default size, drawn by its own gesture: prototype, label, the window's
 /// tool, and the hint shown while drawing.
 pub(crate) const GENERIC: [(&str, &str, &str, &str); 6] = [
@@ -93,7 +98,7 @@ pub(crate) const GENERIC: [(&str, &str, &str, &str); 6] = [
     ("generic/footing", "Footing", "path", "Click along the footing; click the last again or Enter to finish"),
 ];
 
-/// A system taken off the shelf, and how it is drawn.
+/// A member or assembly taken off the shelf, and how it is drawn.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Taken {
     pub proto: String,
@@ -103,12 +108,21 @@ pub struct Taken {
     pub hint: &'static str,
 }
 
-/// Which generic system a prototype is one of, by its kind.
+/// Which generic one a prototype is, by its kind.
 fn generic_of(kind: &str) -> usize {
     GENERIC
         .iter()
         .position(|(id, ..)| kind.contains(id.trim_start_matches("generic/")))
         .unwrap_or(0)
+}
+
+/// Which shelf a generic one is on: one piece is a member, pieces that act
+/// together are an assembly.
+fn shelf_of(generic: usize) -> Shelf {
+    match GENERIC[generic].0 {
+        "generic/beam" | "generic/column" | "generic/footing" => Shelf::Members,
+        _ => Shelf::Assemblies,
+    }
 }
 
 /// The tool a prototype is drawn with; None when it is not drawn by hand.
@@ -193,7 +207,7 @@ fn biggest(l: &[Section]) -> f64 {
         * 1.04
 }
 
-/// A small picture of a generic system.
+/// A small picture of a generic member or assembly.
 fn pictogram(i: usize) -> &'static str {
     match i {
         0 => r#"<path class="side" d="M8 22L50 38V54L8 38Z"/><path class="top" d="M8 22L14 19L56 35L50 38Z"/><path class="side" d="M50 38L56 35V51L50 54Z"/>"#,
@@ -286,7 +300,7 @@ fn Profiles(picked: Option<String>, used: Vec<String>, disabled: bool, on_pick: 
 }
 
 #[component]
-fn SystemCard(take: Taken, picture: usize, note: String, on: bool, disabled: bool, on_take: EventHandler<Taken>) -> Element {
+fn LibraryCard(take: Taken, picture: usize, note: String, on: bool, disabled: bool, on_take: EventHandler<Taken>) -> Element {
     let t = take.clone();
     rsx! {
         button { class: if on { "lib-card on" } else { "lib-card" }, disabled, title: "{take.hint}",
@@ -514,7 +528,7 @@ pub fn Library(
     used: Vec<String>,
     /// The drawing pulled in the window.
     pulled: Option<Drawing>,
-    /// The system in hand, when that is what is out.
+    /// The member or assembly in hand, when that is what is out.
     system: Option<String>,
     drawn: Option<DrawnDto>,
     protos: Vec<ProtoDto>,
@@ -553,27 +567,27 @@ pub fn Library(
                 Shelf::Profiles => rsx! {
                     Profiles { picked: profile.clone(), used: used.clone(), disabled: !ready, on_pick: on_profile }
                 },
-                Shelf::Systems => rsx! {
+                shelf @ (Shelf::Members | Shelf::Assemblies) => rsx! {
                     h4 { "Generic" }
                     p { class: "dw3-note", "A see-through box at the office's usual size. Say what it is made of later." }
                     div { class: "lib-grid",
-                        for (i, (id, label, tool, hint)) in GENERIC.into_iter().enumerate() {
-                            SystemCard { key: "{id}", picture: i, note: "", on: system.as_deref() == Some(id), disabled: !ready, on_take: on_system,
+                        for (i, (id, label, tool, hint)) in GENERIC.into_iter().enumerate().filter(|(i, _)| shelf_of(*i) == shelf) {
+                            LibraryCard { key: "{id}", picture: i, note: "", on: system.as_deref() == Some(id), disabled: !ready, on_take: on_system,
                                 take: Taken { proto: id.to_string(), label: label.to_string(), tool, hint } }
                         }
                     }
-                    for (i, (_, label, ..)) in GENERIC.into_iter().enumerate() {
+                    for (i, (_, label, ..)) in GENERIC.into_iter().enumerate().filter(|(i, _)| shelf_of(*i) == shelf) {
                         if own.iter().any(|o| o.0 == i) {
                             h4 { key: "{label}", "{label}s" }
                             div { class: "lib-grid",
                                 for (_, t, note) in own.iter().filter(|o| o.0 == i) {
-                                    SystemCard { key: "{t.proto}", picture: i, note: note.clone(), on: system.as_deref() == Some(t.proto.as_str()), disabled: !ready, on_take: on_system, take: t.clone() }
+                                    LibraryCard { key: "{t.proto}", picture: i, note: note.clone(), on: system.as_deref() == Some(t.proto.as_str()), disabled: !ready, on_take: on_system, take: t.clone() }
                                 }
                             }
                         }
                     }
                     details {
-                        summary { "Make and change systems" }
+                        summary { "Make and change them" }
                         crate::library_panel::LibraryPanel { project: project.clone(), protos: protos.clone(), on_changed }
                     }
                 },
@@ -582,7 +596,7 @@ pub fn Library(
                         PulledDetails { pulled: p, disabled: !ready, on_edit, on_focus }
                     }
                     if in_model {
-                        h4 { "Systems" }
+                        h4 { "Members and assemblies" }
                         Details { project: project.clone(), drawn: drawn.clone(), protos: protos.clone(), on_changed }
                     }
                 },
@@ -625,7 +639,14 @@ mod tests {
     }
 
     #[test]
-    fn systems_are_drawn_by_their_own_gesture() {
+    fn members_and_assemblies_have_their_own_shelves() {
+        let on = |s: Shelf| (0..GENERIC.len()).filter(|i| shelf_of(*i) == s).map(|i| GENERIC[i].1).collect::<Vec<_>>();
+        assert_eq!(on(Shelf::Members), ["Beam", "Column", "Footing"]);
+        assert_eq!(on(Shelf::Assemblies), ["Wall", "Floor", "Roof"]);
+    }
+
+    #[test]
+    fn each_is_drawn_by_its_own_gesture() {
         let p = |kind: &str, by: &str| ProtoDto {
             own: false,
             came_from: None,

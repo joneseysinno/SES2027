@@ -77,6 +77,11 @@ pub fn kind_of(kind: &PartKind) -> &'static str {
     }
 }
 
+/// A part's rank, as the catalog has it.
+fn level_of(kind: &PartKind) -> Level {
+    Level::from_name(kind.thing().rank().name()).unwrap_or(Level::Assembly)
+}
+
 fn zero_box() -> Body {
     Body::new_box(Length::ZERO, Length::ZERO, Length::ZERO)
 }
@@ -241,7 +246,7 @@ pub fn to_things(
     let mut out = vec![top];
     let mut at: BTreeMap<&str, usize> = BTreeMap::new();
     for (k, p) in structure.parts.iter().enumerate() {
-        let mut t = Thing::new(id(&p.id), kind_of(&p.kind), Level::System);
+        let mut t = Thing::new(id(&p.id), kind_of(&p.kind), level_of(&p.kind));
         t.name = p.name.clone();
         t.parent = Some(root.clone());
         t.body = zero_box();

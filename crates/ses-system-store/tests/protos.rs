@@ -50,6 +50,21 @@ fn world() -> World {
     }
 }
 
+/// Prototypes saved while a beam and a wall were still called systems
+/// (before ADR 0136) read as what their kind is now; nothing is rewritten.
+#[test]
+fn a_prototype_saved_as_a_system_reads_as_its_kind() {
+    let w = world();
+    seed(&w.graph).unwrap();
+    for (id, now) in [("generic/beam", Level::Element), ("generic/wall", Level::Assembly)] {
+        let (mut old, _) = load_proto(&w.graph, &p(id)).unwrap().unwrap();
+        old.level = Some(Level::System);
+        let version = save_proto(&w.graph, &old).unwrap();
+        let (read, at) = load_proto(&w.graph, &p(id)).unwrap().unwrap();
+        assert_eq!((read.level, at), (Some(now), version), "{id}");
+    }
+}
+
 #[test]
 fn shipped_prototypes_seed_once_and_read_back_the_same() {
     let w = world();

@@ -14,16 +14,16 @@ as this page says, and add the same path to the kind file.
 | Word | What it is |
 | --- | --- |
 | Criteria | The site and the building specifics that determine the forces: location, ground snow, wind speed, exposure, seismic hazard, site class, risk category, enclosure, the seismic force-resisting choice, materials, and the dead and live load of a surface. |
-| System | A wall, a floor, a roof, a foundation, a footing, a load-path beam, a post line. The forces act on a system. |
-| Assembly | One way a system is built. A template fills an assembly. |
-| Element | One member: a header, a trimmer, a king, a joist, a window, a door, a stud. |
+| System | A function shared across assemblies, as IFC uses the word: gravity (bearing), lateral. An assembly is in a system when it is linked to that analysis (not built yet, ADR 0136). The building as a whole also has this rank. |
+| Assembly | Elements that act together: a wall, a floor, a roof, a foundation, a post line. A template fills an assembly. |
+| Element | One member: a beam, a column, a footing, a header, a trimmer, a king, a joist, a window, a door, a stud. |
 | Part | One piece of an element: a ply. |
 
-A wall is a system. A header is an element of that wall. Criteria determines the force on the wall. The header is sized from that force. The header is stored once.
+A wall is an assembly. A header is an element of that wall. Criteria determines the force on the wall. The header is sized from that force. The header is stored once.
 
 The seismic force-resisting system is a building specific (a row of ASCE 7 Table 12.2-1). It is a pick on Building criteria (ADR 0047), with the diaphragms, stories, occupancy and framing. It is not the wall. Building criteria holds decisions, never geometry: the building's shape is drawn in Drafting (Building parts) and read back.
 
-A surface's `Wall` load is the exterior-wall dead and live load. It is not the wall system.
+A surface's `Wall` load is the exterior-wall dead and live load. It is not the wall itself.
 
 ## What already exists
 
@@ -40,7 +40,7 @@ The catalog is the name. Older stores still use their own enums, and each one ma
 
 A block on the snow, wind, and seismic sheets is a projection of the roof systems (`Structure::blocks`). Those sheets do not declare a roof. A diaphragm opening and a shear-wall opening are check geometry for a method. An opening in the building is `Thing::Opening`.
 
-A doubled joist and a tail joist are both `Thing::Joist`. The doubling and the cut are roles of that joist, not new kinds. `MemberKind::Beam` is the beam system (`system/beam`), shown on the framing plan. A header is `member/beam/header`. It is a beam element, and it is not the beam system.
+A doubled joist and a tail joist are both `Thing::Joist`. The doubling and the cut are roles of that joist, not new kinds. `MemberKind::Beam` is a beam on its own (`system/beam`), shown on the framing plan. A header is `member/beam/header`, a beam inside a wall.
 
 `Thing::Plate` is `member/plate`, the wall plate. Sheathing and a ply are `plate/sheathing` and `plate/ply`. Those share the geometric kind `plate`, which is also the parent of a crane mat. The library calls the wall plate "Wall plate" so the two are not one kind. A lintel is `member/beam/lintel` in the kind file. It is not a catalog entry until a store has one to map.
 

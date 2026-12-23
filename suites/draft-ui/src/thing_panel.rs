@@ -201,10 +201,10 @@ pub fn ThingPanel(
     };
     let at = p.at_in;
     let changed = p.values.iter().filter(|v| v.from == "here").count();
-    // The System slot (ADR 0110): Generic first, then the systems of its
+    // The Made from slot (ADR 0110): Generic first, then the library's of its
     // kind that are drawn the same way. Linking keeps where it is drawn
     // and its links; only its members and details change.
-    let group = |id: &str| if id.starts_with("generic/") { "Generic (no system)".to_string() } else { "Systems".to_string() };
+    let group = |id: &str| if id.starts_with("generic/") { "Generic (a plain box)".to_string() } else { "From the library".to_string() };
     let mut choices: Vec<ses_ui::Choice> = vec![ses_ui::Choice {
         id: p.proto.clone(),
         label: p.proto_name.clone(),
@@ -231,7 +231,7 @@ pub fn ThingPanel(
                 span { class: "dw3-note", if p.checked { "checked" } else { "unchecked" } }
             }
             div { class: "dw3-row",
-                span { title: "The system linked to it: Generic is a box at the office's default size; a system brings its members, details and checks", "System" }
+                span { title: "What it is made from: Generic is a box at the office's default size; one from the library brings its members, details and checks", "Made from" }
                 ses_ui::EngineerInput {
                     compact: true,
                     choice: p.proto.clone(),
