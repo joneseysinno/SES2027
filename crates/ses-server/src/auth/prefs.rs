@@ -5,7 +5,9 @@
 //! (`prefs` → `person`). Nothing in the payload names the person: that is
 //! the edge's job. The JSON form ([`Prefs`]) exists only on the wire.
 
-use ses_ports::auth::{Prefs, prefs_key};
+use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
+use ses_ports::auth::{PayRate, Prefs, prefs_key};
 use ses_ports::{
     Endpoint, ExpectVersion, GraphExt, NewEdge, NodeRef, Op, SesError, SesResult, spaces,
 };
@@ -19,7 +21,13 @@ pub const PREFS_OF: &str = "prefs.of";
 struct PrefsRec {
     #[n(0)]
     hidden_home_dashboards: Vec<String>,
+    /// What the person is paid an hour, in cents (ADR 0142).
+    #[n(1)]
+    pay_cents: Option<i64>,
 }
+
+/// Nobody is paid more than this an hour; a figure over it is a typing slip.
+const HIGHEST_PAY: i64 = 10_000;
 
 impl Auth {
     fn prefs_node(&self, person: NodeRef) -> SesResult<Option<NodeRef>> {
@@ -47,9 +55,6 @@ impl Auth {
     ) -> SesResult<Prefs> {
         let _w = self.write.lock();
         let _lock = self.graph.command();
-        let rec = PrefsRec {
-            hidden_home_dashboards: prefs.hidden_home_dashboards,
-        };
         let existing = self.prefs_node(person)?;
         let current = match existing {
             Some(node) => self.graph.version(&node)?,
@@ -60,15 +65,67 @@ impl Auth {
                 "Your preferences were changed elsewhere; reloaded.".into(),
             ));
         }
-        let node = match existing {
+        let rec = PrefsRec {
+            hidden_home_dashboards: prefs.hidden_home_dashboards,
+            ..self.prefs_rec(existing)?
+        };
+        let node = self.put_prefs(person, existing, &rec)?;
+        let version = self.graph.version(&node)?;
+        Ok(Prefs {
+            hidden_home_dashboards: rec.hidden_home_dashboards,
+            version,
+        })
+    }
+
+    /// The person's own pay rate. Only ever called for the caller.
+    pub fn pay_rate(&self, person: NodeRef) -> SesResult<PayRate> {
+        let _lock = self.graph.command();
+        let rec = self.prefs_rec(self.prefs_node(person)?)?;
+        Ok(PayRate { hourly: rec.pay_cents.map(|c| Decimal::new(c, 2)) })
+    }
+
+    /// Set the person's own pay rate; none, or zero, takes it away.
+    pub fn set_pay_rate(&self, person: NodeRef, pay: PayRate) -> SesResult<PayRate> {
+        let hourly = pay.hourly.map(|r| r.round_dp(2)).filter(|r| !r.is_zero());
+        if hourly.is_some_and(|r| r.is_sign_negative() || r > Decimal::from(HIGHEST_PAY)) {
+            return Err(SesError::Invalid(
+                "Enter what you are paid for one hour, such as 85 or 85.50.".into(),
+            ));
+        }
+        let _w = self.write.lock();
+        let _lock = self.graph.command();
+        let existing = self.prefs_node(person)?;
+        let rec = PrefsRec {
+            pay_cents: hourly.and_then(|r| (r * Decimal::ONE_HUNDRED).to_i64()),
+            ..self.prefs_rec(existing)?
+        };
+        self.put_prefs(person, existing, &rec)?;
+        Ok(PayRate { hourly })
+    }
+
+    fn prefs_rec(&self, node: Option<NodeRef>) -> SesResult<PrefsRec> {
+        Ok(match node {
+            Some(node) => self.graph.get_cbor(&node)?.unwrap_or_default(),
+            None => PrefsRec::default(),
+        })
+    }
+
+    /// Write the record, on a new node tied to its person the first time.
+    fn put_prefs(
+        &self,
+        person: NodeRef,
+        existing: Option<NodeRef>,
+        rec: &PrefsRec,
+    ) -> SesResult<NodeRef> {
+        Ok(match existing {
             Some(node) => {
-                self.graph.apply(vec![Op::put_cbor(node, &rec)?])?;
+                self.graph.apply(vec![Op::put_cbor(node, rec)?])?;
                 node
             }
             None => {
                 let node = self.graph.alloc_node(spaces::PERSON_PREFS)?;
                 self.graph.apply(vec![
-                    Op::put_cbor(node, &rec)?,
+                    Op::put_cbor(node, rec)?,
                     Op::Link(NewEdge::new(
                         PREFS_OF,
                         vec![Endpoint::new("prefs", node), Endpoint::new("person", person)],
@@ -76,11 +133,6 @@ impl Auth {
                 ])?;
                 node
             }
-        };
-        let version = self.graph.version(&node)?;
-        Ok(Prefs {
-            hidden_home_dashboards: rec.hidden_home_dashboards,
-            version,
         })
     }
 }

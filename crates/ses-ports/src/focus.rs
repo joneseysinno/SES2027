@@ -10,7 +10,6 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Segment;
-use crate::node::NodeRef;
 
 pub const MINUTE_MS: i64 = 60_000;
 
@@ -130,14 +129,6 @@ pub fn suggest_block(f: WorkFacts) -> Suggestion {
         minutes: 25,
         why: "A usual stretch",
     }
-}
-
-/// Asks what an hour of one type of work is billed at on a project.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct RateAsk {
-    pub project: NodeRef,
-    #[serde(default)]
-    pub class: String,
 }
 
 #[cfg(test)]

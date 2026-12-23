@@ -1103,31 +1103,3 @@ fn a_renamed_type_of_work_keeps_its_rate() {
     assert_eq!(inv.lines[0].rate, dec!(120));
     assert_eq!(inv.lines[0].description, "Construction Support: RFI 3");
 }
-
-#[test]
-fn the_amount_beside_a_timer_uses_invoice_rates_and_the_billing_right() {
-    use ses_ports::focus::RateAsk;
-    let w = world();
-    let billing = who(&w, &[Role::Billing]);
-    rate(&w, &billing, w.project, dec!(140));
-    w.svc
-        .set_rate(
-            &billing,
-            w.project,
-            SetRate { hourly_rate: dec!(95), class: "Drafting".into() },
-        )
-        .unwrap();
-    let asks = [
-        RateAsk { project: w.project, class: "Drafting".into() },
-        RateAsk { project: w.project, class: String::new() },
-        RateAsk { project: w.other_project, class: "Drafting".into() },
-    ];
-    assert_eq!(
-        w.svc.rates_for(&billing, &asks).unwrap(),
-        [Some(dec!(95)), Some(dec!(140)), None]
-    );
-    assert!(matches!(
-        w.svc.rates_for(&who(&w, &[Role::Drafter]), &asks),
-        Err(SesError::Forbidden(_))
-    ));
-}
