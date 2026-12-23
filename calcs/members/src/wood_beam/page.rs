@@ -99,6 +99,9 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         .pod("bearing", "Bearing")
         .pod("deflection", "Deflection")
         .pod("result", "Result");
+    if r.wind.is_some() {
+        p.pod("wind", "Wind");
+    }
 
     // Span and bearing (NDS 3.2.1).
     let n = g.line.supports.len();
@@ -916,6 +919,28 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "dT/dTa",
     ));
 
+    // Wind (ASCE 7 2.4.1), on a beam that has any.
+    if let Some(w) = &r.wind {
+        p.worked("wind", "wind_bend", "fb/Fb′,W", "Bending ratio with wind", w.bending().bending_ratio, "").note(w.bending().name.clone());
+        p.worked("wind", "wind_shear", "fv/Fv′,W", "Shear ratio with wind", w.shear().shear_ratio, "").note(w.shear().name.clone());
+        p.worked("wind", "wind_bear", "ℓreq/ℓb,W", "Bearing ratio with wind", w.bearing.ratio(), "").note(w.bearing.combo.clone());
+        p.compute(
+            Compute::sealed(
+                "wind",
+                "Wind combinations",
+                "wind",
+                &["wind_bend", "wind_shear", "wind_bear"],
+                &combo_reads,
+                "Runs every ASD combination that has wind in it, up or down, with every load on the whole beam. Upward bending puts the bottom edge in compression, so it has its own unbraced length and CL.",
+            )
+            .uses("the entered loads")
+            .uses("the unbraced length of the bottom edge")
+            .cite(CodeRef::new(ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone()), "2.4.1"))
+            .cite(nds("Table 2.3.2"))
+            .cite(nds("3.3.3")),
+        );
+    }
+
     // The answer.
     p.result("result", "ratio", "ratio", "Governing ratio", r.ratio, "");
     if !braced {
@@ -941,6 +966,9 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "total_ratio",
         "stab_ratio",
         "stab_ration",
+        "wind_bend",
+        "wind_shear",
+        "wind_bear",
     ]
     .into_iter()
     .filter(|id| p.get(id).is_some())
@@ -1140,6 +1168,21 @@ pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
         k.add("reactions", move |r| {
             let (sec, _) = sized(&i, r.get("b")?, r.get("d")?)?;
             Ok(end_reactions(&i, &sec, &geometry_from(&g, r)?)?.into_iter().map(|(r, _)| r).collect())
+        });
+    }
+    if r.wind.is_some() {
+        let (i, g, bearings) = (i.clone(), g.clone(), r.bearings.clone());
+        k.add("wind", move |r| {
+            let (sec, p) = sized(&i, r.get("b")?, r.get("d")?)?;
+            let g = geometry_from(&g, r)?;
+            let mut f = factors_from(r)?;
+            if !g.is_continuous() {
+                // The page has no bottom edge on a simple span: the check
+                // finds it.
+                f.hogging = None;
+            }
+            let w = ses_wood::beam::wind::wind_check(&i, &sec, p, &f, &g, &bearings)?.ok_or("no wind")?;
+            Ok(vec![w.bending().bending_ratio, w.shear().shear_ratio, w.bearing.ratio()])
         });
     }
     {
