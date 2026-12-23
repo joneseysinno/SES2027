@@ -185,7 +185,7 @@ fn maker(p: &mut Page, i: &FloorJoistInput, r: &FloorJoistResult) -> Option<()> 
         p.compute(Compute::formula(&m, &format!("Deflection under {what}, bending part (5wL⁴/384EI in these units)"), "deflection", &m, &[w, "L", "EI"], &format!("(22.5*{w}*L^4)/EI")).cite(esr("Table 3")));
         p.worked("deflection", &q, &format!("{sym},shear"), &format!("Deflection under {what}, shear"), 12.0 * v * l * l / (j.k * j.depth_in * 1e5 * n), "in");
         p.compute(
-            Compute::formula(&q, &format!("Deflection under {what}, shear part (the maker's)"), "deflection", &q, &[w, "L", "K", "d", "n"], &format!("(12*{w}*L^2)/(K*d*100000*n)"))
+            Compute::formula(&q, &format!("Deflection under {what}, shear part (the maker's)"), "deflection", &q, &[w, "L", "K", "d", "n"], &format!("12*{w}/(K*d*100000*n)*L^2"))
                 .cite(esr("Table 3")),
         );
         p.worked("deflection", id, sym, &format!("Deflection under {what}"), delta(v), "in");
