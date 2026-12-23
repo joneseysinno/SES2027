@@ -185,7 +185,7 @@ type Facts = (Vec<InUse>, Vec<Derived>);
 
 /// What the sheet works out that its inputs do not say.
 fn facts(input: &Value) -> Facts {
-    thread_local!(static LAST: crate::assumed::Recent<Facts> = const { crate::assumed::Recent::new() });
+    thread_local!(static LAST: ses_calc::recent::Recent<Facts> = const { ses_calc::recent::Recent::new() });
     LAST.with(|l| {
         l.get(input, || {
             let Ok(i) = serde_json::from_value::<WoodColumnInput>(input.clone()) else { return Facts::default() };

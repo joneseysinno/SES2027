@@ -1,5 +1,5 @@
 # Concrete column (method concrete.column, engine ses_concrete::column).
-# Written 2026-12-15 against concrete.column 2.0.0. Textbook locations are
+# Written 2026-12-15 against concrete.column 2.0.0; the engineer's own values for 2.1.0. Textbook locations are
 # chapters, never pages, and end in `?` until aj has checked them.
 
 book concrete.column | Reinforced concrete column (ACI 318-19)
@@ -28,6 +28,31 @@ limits
   - Bundled bars and irregular sections are not modelled.
 hand
   Count bars × area, divide by Ag.
+
+topic factors | Assumptions, and values the engineer sets
+steps Values set by the engineer
+views section
+eq φP_n ;  φM_n ;  φV_n ;  EI_eff = 0.4 E_c I_g / (1 + β_dns)
+cite aci-318-19 @ Table 21.2.1 | Strength reduction factors.
+cite aci-318-19 @ Table 21.2.2 | φ from the strain in the extreme tension bar.
+cite aci-318-19 @ Table 22.4.2.1 | The axial cap.
+cite aci-318-19 @ 19.2.2.1 | Modulus of elasticity, normalweight and lightweight.
+cite aci-318-19 @ 19.2.4 | Lightweight concrete.
+cite aci-318-19 @ 6.6.4.4.4 | Effective stiffness.
+cite wight7 @ Ch. 12 ? | Slender columns: effective length and stiffness.
+idea
+  A check rests on numbers nobody typed: the strength factors, the cracked stiffness, how much of the load stays, how the weak side is held, and the detailing limits. The code gives a safe value for each; the engineer may know the real column better.
+derivation
+  Each comes from its own provision, given in the info part of its box. The weak axis takes the k and ℓu of the bending axis until its own are typed.
+why
+  SES shows each in a blank box. The engineer may type another. The check then uses it everywhere the calculator's would have been, and the step prints it beside the value it replaced, with the reason given.
+assumes
+  - A typed value is right for the column. The calculator does not judge it.
+  - βdns, Cm and the slenderness limit are worked for each combination while blank. A typed one is used for all of them.
+limits
+  - The rectangular stress of 0.85 f′c and the crushing strain of 0.003 are ACI's model of bending itself, not factors, and stay fixed.
+hand
+  Look up each value set by the engineer against its reason, and the value it replaced against the provision named beside it.
 
 topic loads | Service loads and the factored rows
 steps Service loads by case
@@ -114,7 +139,7 @@ derivation
 why
   The user states whether the story is braced (nonsway) or not.
 assumes
-  - k as entered.
+  - k as entered. The weak axis has the same k and length unless its own are typed.
 limits
   - kℓu/r over 100 needs a second-order analysis and is not given a strength here.
 hand
@@ -161,7 +186,7 @@ derivation
 why
   Wind on the face, when entered, adds its own shear.
 assumes
-  - Two tie legs in the direction of shear.
+  - Two tie legs in the direction of shear, unless the engineer types another number.
 limits
   - Seismic shear demands (capacity design) are not covered.
 hand

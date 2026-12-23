@@ -62,7 +62,7 @@ new in the code library, typed from memory and marked `?`.
 
 ## Left
 
-* The concrete, lateral, retaining wall and crane pad sheets, and the older
-  sheets built by hand.
+* The special concrete shear wall, retaining wall and crane pad sheets, and the
+  older sheets built by hand.
 * The bearing area factor Cb is one number for all supports.
 * A typed CL is one number for every load combination.

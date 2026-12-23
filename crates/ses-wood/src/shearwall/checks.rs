@@ -2,18 +2,17 @@
 
 use ses_check::{Check, Step, awc_confirm};
 
-use crate::diaphragm::species_factor;
-use crate::lumber::{Grade, Species, tension_size_factor, values};
+use crate::diaphragm::own::short;
 use crate::section::{Nominal, SawnSection};
 
+use super::own::{Factors, OwnValues, Post};
 use super::tables::FaceCapacity;
 
 /// ASD wind / seismic allowables after species factor; seismic zero when wind-only.
-pub fn asd_face_allowables(face: &FaceCapacity, g: f64) -> (f64, f64, f64) {
-    let factor = species_factor(g);
-    let vn_adj = face.vn * factor;
-    let v_wind = vn_adj / 2.0;
-    let v_seis = if face.wind_only { 0.0 } else { vn_adj / 2.8 };
+pub fn asd_face_allowables(face: &FaceCapacity, f: &Factors) -> (f64, f64, f64) {
+    let vn_adj = face.vn * f.species;
+    let v_wind = vn_adj / f.omega_w;
+    let v_seis = if face.wind_only { 0.0 } else { vn_adj / f.omega_e };
     (vn_adj, v_wind, v_seis)
 }
 
@@ -41,13 +40,13 @@ pub fn deflection_eq_4_3_1(
     bending + shear + anchorage
 }
 
-pub struct EndPostInput {
-    pub species: Species,
-    pub grade: Grade,
+pub struct EndPostInput<'a> {
+    pub basis: Post,
+    /// The engineer's own values, so a step names the factor it was given.
+    pub given: &'a OwnValues,
     pub nominal: Nominal,
     pub plies: u32,
     pub hole_area_in2: f64,
-    pub unbraced_ft: f64,
     pub tension_lb: f64,
     pub compression_lb: f64,
 }
@@ -63,14 +62,13 @@ pub struct EndPostResult {
     pub steps: Vec<Step>,
 }
 
-pub fn check_end_post(input: &EndPostInput) -> EndPostResult {
-    let v = values(input.species, input.grade);
+pub fn check_end_post(input: &EndPostInput<'_>) -> EndPostResult {
+    let v = input.basis;
     let sec = SawnSection::from_nominal(input.nominal);
     let plies = input.plies.max(1) as f64;
     let area = (plies * sec.area - input.hole_area_in2).max(0.0);
-    let cf = tension_size_factor(input.nominal);
-    let cd = 1.6;
-    let ft_prime = v.ft * cd * v.cm * v.ct * cf;
+    let (cd, cf) = (v.cd, v.cf_t);
+    let ft_prime = v.ft * cd * v.cm_t * v.ct * cf;
     let t_cap = ft_prime * area;
     let t_ratio = if t_cap > 0.0 {
         input.tension_lb.abs() / t_cap
@@ -80,17 +78,21 @@ pub fn check_end_post(input: &EndPostInput) -> EndPostResult {
     let t_ok = t_ratio <= 1.0;
 
     // Compression: Cp on one ply's lesser dimension (plies not a composite section).
-    let fc_star = v.fc * cd * v.cm * v.ct;
-    let d = sec.b.min(sec.d);
-    let le = input.unbraced_ft * 12.0;
-    let le_d = if d > 0.0 { le / d } else { 999.0 };
-    let fc_e = 0.822 * v.e_min / (le_d * le_d);
-    let c = 0.8;
-    let ratio_c = if fc_star > 0.0 { fc_e / fc_star } else { 0.0 };
-    let cp = ((1.0 + ratio_c) / (2.0 * c)
-        - (((1.0 + ratio_c) / (2.0 * c)).powi(2) - ratio_c / c).sqrt())
-    .clamp(0.0, 1.0);
-    let fc_prime = fc_star * cp;
+    let (le_d, cp) = (v.le_d, v.cp);
+    let fc_prime = v.fc_star * cp;
+    let o = input.given;
+    // CM, Ct and CF at their usual 1.0 stay out of the line.
+    let more = |list: &[(&str, bool, f64)]| -> String {
+        list.iter().filter(|(_, set, _)| *set).map(|(name, _, x)| format!("{name} = {}; ", short(*x))).collect()
+    };
+    let more_t = more(&[("CM", o.cm_t.is_some(), v.cm_t), ("Ct", o.ct.is_some(), v.ct)]);
+    let more_c = more(&[
+        ("CD", o.cd.is_some(), v.cd),
+        ("CM", o.cm_c.is_some(), v.cm_c),
+        ("Ct", o.ct.is_some(), v.ct),
+        ("CF", o.cf_c.is_some(), v.cf_c),
+        ("c", o.c.is_some(), o.c.unwrap_or(super::own::SAWN_C)),
+    ]);
     // Gross area of all plies for compression (no hole deduction for Cp check).
     let c_cap = fc_prime * plies * sec.area;
     let c_ratio = if c_cap > 0.0 {
@@ -110,7 +112,7 @@ pub fn check_end_post(input: &EndPostInput) -> EndPostResult {
         ],
         formula: "Ft' = Ft CD CM Ct CF; T' = Ft' A_net".into(),
         subst: format!(
-            "Ft = {:.0} psi; CD = {cd}; CF = {cf:.2}; plies = {plies:.0}; A_net = {area:.2} in²; T = {:.0} lb",
+            "Ft = {:.0} psi; CD = {cd}; CF = {cf:.2}; {more_t}plies = {plies:.0}; A_net = {area:.2} in²; T = {:.0} lb",
             v.ft,
             input.tension_lb.abs()
         ),
@@ -126,9 +128,9 @@ pub fn check_end_post(input: &EndPostInput) -> EndPostResult {
         n: "6.2".into(),
         title: "End-post compression".into(),
         refs: vec![awc_confirm("NDS 2024 3.7.1", "Column stability factor Cp")],
-        formula: "Fc' = Fc CD CM Ct Cp; C' = Fc' A_gross".into(),
+        formula: if o.cf_c.is_some() { "Fc' = Fc CD CM Ct CF Cp; C' = Fc' A_gross".into() } else { "Fc' = Fc CD CM Ct Cp; C' = Fc' A_gross".into() },
         subst: format!(
-            "Fc = {:.0} psi; le/d = {le_d:.1}; Cp = {cp:.3}; plies = {plies:.0}; C = {:.0} lb",
+            "Fc = {:.0} psi; le/d = {le_d:.1}; Cp = {cp:.3}; {more_c}plies = {plies:.0}; C = {:.0} lb",
             v.fc,
             input.compression_lb.abs()
         ),
@@ -213,7 +215,7 @@ mod tests {
             material_kind: super::super::tables::MaterialKind::Fiberboard,
             blocked: true,
         };
-        let (vn, vw, ve) = asd_face_allowables(&face, 0.50);
+        let (vn, vw, ve) = asd_face_allowables(&face, &Factors::of(&OwnValues::default(), 0.50));
         assert!((vn - 340.0).abs() < 1e-9);
         assert!((vw - 170.0).abs() < 1e-9);
         assert!(ve.abs() < 1e-12);
@@ -229,7 +231,7 @@ mod tests {
             material_kind: super::super::tables::MaterialKind::WoodStructuralPanel,
             blocked: true,
         };
-        let (vn, _, _) = asd_face_allowables(&face, 0.42);
+        let (vn, _, _) = asd_face_allowables(&face, &Factors::of(&OwnValues::default(), 0.42));
         assert!((vn - 980.0 * 0.92).abs() < 1e-9);
     }
 }

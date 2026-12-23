@@ -1,0 +1,339 @@
+{
+  "method": "wood_shearwall",
+  "version": "2.1.0",
+  "input": {
+    "allowable_drift_in": null,
+    "bolt_allowable_lb": null,
+    "bolt_spacing_in": null,
+    "cd": null,
+    "dead_plf": 100.0,
+    "delta_a_in": 0.0,
+    "end_post_hole_area_in2": 0.0,
+    "end_post_nominal": "N4x4",
+    "end_post_plies": 1,
+    "end_post_unbraced_ft": null,
+    "framing_grade": "No2",
+    "framing_species": "DougFirLarch",
+    "g_override": null,
+    "height_ft": 10.0,
+    "ie": null,
+    "length_ft": 20.0,
+    "method": "perforated",
+    "openings": [
+      {
+        "height_ft": 4.0,
+        "sill_ft": 3.0,
+        "width_ft": 4.0,
+        "x_ft": 6.0
+      }
+    ],
+    "seismic_lb": 3500.0,
+    "side_a": {
+      "blocked": true,
+      "face": "two_inch",
+      "grade": "rated_sheathing",
+      "inside_face_holdown": false,
+      "kind": "wood_structural_panel",
+      "material": "osb",
+      "nail": "n10d",
+      "spacing": "s6",
+      "thickness": "t15_32"
+    },
+    "side_b": null,
+    "wind_lb": 4000.0
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "anchorage_ratio": null,
+      "assumptions": [
+        "ASD sheathing checks use ASCE 7-22 §2.4 factors 0.6W and 0.7E with SDPWS §4.1.4 allowables vn/2.0 (wind) and vn/2.8 (seismic).",
+        "Table vn and Ga values are transcribed aids and carry confirm flags until checked against the printed SDPWS.",
+        "Perforated and force-transfer methods are limited to blocked wood structural panels.",
+        "Hold-down devices, sill bolts (beyond entered allowables), and FTAO straps are demands only — connections are not designed.",
+        "Design aid only. A licensed engineer must review before relying on these values."
+      ],
+      "co": 0.91,
+      "compression_ratio": 0.4674823083179037,
+      "deflection_seismic_in": 0.11539799486228057,
+      "deflection_wind_in": 0.07913005361984952,
+      "demand_capacity_ratio": 0.5415561450044208,
+      "drift_ratio": null,
+      "ga_kip_in": 22.0,
+      "governing_compression_lb": 2225.0,
+      "governing_tension_lb": 625.0,
+      "method": "perforated",
+      "passes": true,
+      "piers": [
+        {
+          "aspect": 1.6666666666666667,
+          "compression_lb": 1982.6923076923076,
+          "index": 0,
+          "tension_lb": 0.0,
+          "unit_shear_seismic_plf": 168.26923076923077,
+          "unit_shear_wind_plf": 164.83516483516482,
+          "width_ft": 6.0
+        },
+        {
+          "aspect": 1.0,
+          "compression_lb": 2182.6923076923076,
+          "index": 1,
+          "tension_lb": 0.0,
+          "unit_shear_seismic_plf": 168.26923076923077,
+          "unit_shear_wind_plf": 164.83516483516482,
+          "width_ft": 10.0
+        }
+      ],
+      "steps": [
+        {
+          "check": null,
+          "formula": "V_ASD,wind = 0.6 W; V_ASD,seis = 0.7 E",
+          "n": "1.1",
+          "note": "2 piers. One face",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 1.1.1.4",
+              "source": "Awc",
+              "title": "Shear wall design per SDPWS"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-22 2.4.1",
+              "source": "Awc",
+              "title": "ASD combinations 0.6W and 0.7E"
+            }
+          ],
+          "result": "V_wind = 2400 lb; V_seis = 2450 lb",
+          "subst": "Method = Perforated; L = 20.0 ft; h = 10.0 ft; W = 4000 lb; E = 3500 lb; Σb = 16.00 ft",
+          "title": "Wall geometry and ASD story shear"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.4761904761904762,
+            "text": "h/b = 1.67 ≤ 3.5"
+          },
+          "formula": "h/b ≤ 3.5",
+          "n": "2.1",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.3.4",
+              "source": "Awc",
+              "title": "Maximum shear wall aspect ratio"
+            }
+          ],
+          "result": "h/b = 1.67",
+          "subst": "h = 10.00 ft; b = 6.00 ft; material = Wood structural panel",
+          "title": "Pier 1 aspect ratio"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.2857142857142857,
+            "text": "h/b = 1.00 ≤ 3.5"
+          },
+          "formula": "h/b ≤ 3.5",
+          "n": "2.2",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.3.4",
+              "source": "Awc",
+              "title": "Maximum shear wall aspect ratio"
+            }
+          ],
+          "result": "h/b = 1.00",
+          "subst": "h = 10.00 ft; b = 10.00 ft; material = Wood structural panel",
+          "title": "Pier 2 aspect ratio"
+        },
+        {
+          "check": null,
+          "formula": "vn,adj = vn × (1 − (0.5 − G)) for G < 0.50",
+          "n": "3.1",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.3A",
+              "source": "Awc",
+              "title": "Nominal unit shear capacity vn and apparent stiffness Ga"
+            }
+          ],
+          "result": "vn,adj = 870 plf",
+          "subst": "vn = 870 plf; G = 0.50; Ga = 22.0 kip/in; One face",
+          "title": "Nominal unit shear capacity"
+        },
+        {
+          "check": null,
+          "formula": "Co from percent full-height sheathing and max ho/h (step-up column, interpolate rows)",
+          "n": "3.2",
+          "note": "Sheathing capacity = Co · Σ(v_allow · b). Unit shear demand = V / (Co · Σb).",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.3.5.6",
+              "source": "Awc",
+              "title": "Shear capacity adjustment factor Co"
+            }
+          ],
+          "result": "Co = 0.910",
+          "subst": "Σb/L = 80.0%; max ho/h = 0.40; Co = 0.910",
+          "title": "Perforated shear capacity adjustment Co"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.37893141341417197,
+            "text": "164.8 / 435.0 = 0.38"
+          },
+          "formula": "v_allow,wind = vn,adj / 2.0; demand from 0.6W",
+          "n": "3.3",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.1.4",
+              "source": "Awc",
+              "title": "ASD reduction factor 2.0 for wind"
+            }
+          ],
+          "result": "D/C = 0.38",
+          "subst": "v_demand = 164.8 plf; v_allow = 435.0 plf",
+          "title": "Wind unit shear (ASD)"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.5415561450044208,
+            "text": "168.3 / 310.7 = 0.54"
+          },
+          "formula": "v_allow,seis = vn,adj / 2.8 × (2b/h when 2 < h/b ≤ 3.5, blocked WSP)",
+          "n": "3.4",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.1.4",
+              "source": "Awc",
+              "title": "ASD reduction factor 2.8 for seismic"
+            }
+          ],
+          "result": "D/C = 0.54",
+          "subst": "v_demand = 168.3 plf; v_allow = 310.7 plf; governing 2b/h = 1.000",
+          "title": "Seismic unit shear (ASD)"
+        },
+        {
+          "check": null,
+          "formula": "T = V·h/L − 0.6 wd L/2; C = V·h/L + wd L/2 (ends); segment C = v·h + wd b/2",
+          "n": "4.1",
+          "note": "Holdowns at the two wall ends only. Uniform uplift at full-height sheathing equals vmax.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.3.6.1.3",
+              "source": "Awc",
+              "title": "Tension and compression chords of perforated shear walls"
+            }
+          ],
+          "result": "Governing T = 625 lb; C = 2225 lb",
+          "subst": "T_wind = 600 lb; T_seis = 625 lb; C_wind = 2200 lb; C_seis = 2225 lb",
+          "title": "Perforated overturning (wall-end holdowns)"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.03697131026323573,
+            "text": "T / T' = 0.04"
+          },
+          "formula": "Ft' = Ft CD CM Ct CF; T' = Ft' A_net",
+          "n": "6.1",
+          "note": "Hold-down device and connection to the post are not designed.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 3.8",
+              "source": "Awc",
+              "title": "Tension members"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 4A",
+              "source": "Awc",
+              "title": "Reference design values and size factor"
+            }
+          ],
+          "result": "T' = 16905 lb",
+          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.50; plies = 1; A_net = 12.25 in²; T = 625 lb",
+          "title": "End-post tension"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.4674823083179037,
+            "text": "C / C' = 0.47"
+          },
+          "formula": "Fc' = Fc CD CM Ct Cp; C' = Fc' A_gross",
+          "n": "6.2",
+          "note": "Cp uses one ply's lesser dimension; plies are not treated as a composite section.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 3.7.1",
+              "source": "Awc",
+              "title": "Column stability factor Cp"
+            }
+          ],
+          "result": "C' = 4760 lb",
+          "subst": "Fc = 1350 psi; le/d = 34.3; Cp = 0.180; plies = 1; C = 2225 lb",
+          "title": "End-post compression"
+        },
+        {
+          "check": null,
+          "formula": "δ = 8vh³/(EAb) + vh/(1000 Ga) + h·Δa/b",
+          "n": "7.1",
+          "note": "Δa = 0: anchorage slip is ignored. Wind uses ASD shear; seismic uses strength-level shear.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.3.2 / Eq. 4.3-1",
+              "source": "Awc",
+              "title": "Shear wall deflection"
+            }
+          ],
+          "result": "δ_wind = 0.0791 in; δ_seis = 0.1154 in",
+          "subst": "E = 1600000 psi; A = 12.25 in²; Ga = 22.0; Δa = 0.000 in",
+          "title": "Shear wall deflection (Eq. 4.3-1)"
+        }
+      ],
+      "straps": [],
+      "tension_ratio": 0.03697131026323573,
+      "v_allow_seismic_plf": 310.7142857142857,
+      "v_allow_wind_plf": 435.0,
+      "v_seismic_plf": 168.26923076923077,
+      "v_wind_plf": 164.83516483516482,
+      "vn_plf": 870.0
+    },
+    "governing": [
+      {
+        "label": "Shear",
+        "ratio": 0.5415561450044208,
+        "ok": true
+      },
+      {
+        "label": "Tension",
+        "ratio": 0.03697131026323573,
+        "ok": true
+      },
+      {
+        "label": "Compression",
+        "ratio": 0.4674823083179037,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

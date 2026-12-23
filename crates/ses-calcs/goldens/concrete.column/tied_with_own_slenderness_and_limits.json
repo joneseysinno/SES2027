@@ -1,0 +1,2043 @@
+{
+  "method": "concrete.column",
+  "version": "2.1.0",
+  "input": {
+    "areas": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "psf",
+            "value": 130.0
+          },
+          {
+            "load": "live",
+            "unit": "psf",
+            "value": 80.0
+          }
+        ],
+        "height_ft": 20.0,
+        "label": "Floors",
+        "source": "entered",
+        "width_ft": 20.0
+      }
+    ],
+    "asce7": "",
+    "axial": [],
+    "b_in": 12.0,
+    "bar": "N6",
+    "bars_b": 2.0,
+    "bars_h": 3.0,
+    "bars_round": 6.0,
+    "cover_in": 1.5,
+    "dia_in": 16.0,
+    "double_curvature": false,
+    "fc": 2500.0,
+    "fy": 60000.0,
+    "h_in": 18.0,
+    "height_ft": 18.0,
+    "k": 1.0,
+    "loads": {
+      "loads": []
+    },
+    "max_width_in": 0.0,
+    "min_size_in": 10.0,
+    "moments": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "ft·lb",
+            "value": 4000.0
+          },
+          {
+            "load": "live",
+            "unit": "ft·lb",
+            "value": 3000.0
+          }
+        ],
+        "label": "Top",
+        "source": "entered",
+        "x_ft": 10.0
+      },
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "ft·lb",
+            "value": 2000.0
+          },
+          {
+            "load": "live",
+            "unit": "ft·lb",
+            "value": 1500.0
+          }
+        ],
+        "label": "Bottom",
+        "source": "entered",
+        "x_ft": 0.0
+      }
+    ],
+    "own": {
+      "beta_dns": 0.6,
+      "clear_in": 2.0,
+      "cm": 1.0,
+      "d_h": 0.8,
+      "e_min_in": 1.5,
+      "e_min_weak_in": 1.2,
+      "ec": 3000000.0,
+      "ei": 0.35,
+      "k_weak": 0.9,
+      "legs": 3.0,
+      "limit": 20.0,
+      "limit_weak": 25.0,
+      "lu_weak_ft": 9.0,
+      "phi_k": 0.7,
+      "r_h": 0.289,
+      "rho_max": 0.04,
+      "s_max_in": 8.0,
+      "why": "Girt at mid-height, S-201"
+    },
+    "self_weight": true,
+    "shape": "rect",
+    "sway": false,
+    "tie": "N3",
+    "tie_spacing_in": 12.0,
+    "transverse": "ties",
+    "transverse_load": false
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "axial": [
+        56050.0,
+        32000.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "beta1": 0.85,
+      "combos": [
+        {
+          "cm": 1.0,
+          "delta": 1.160713162487552,
+          "klu_r": 41.52249134948097,
+          "limit": 20.0,
+          "m1": 2.8,
+          "m2": 5.6,
+          "m2_min": 9.80875,
+          "mc": 11.385145232549775,
+          "mc_weak": 8.375369914781881,
+          "name": "1.4D",
+          "pc": 809.6159860268614,
+          "pu": 78.47,
+          "ratio": 0.2527326872022917,
+          "ratio_weak": 0.2552414965757097,
+          "slender": true,
+          "vu": 0.15555555555555556
+        },
+        {
+          "cm": 1.0,
+          "delta": 1.264259677143604,
+          "klu_r": 41.52249134948097,
+          "limit": 20.0,
+          "m1": 4.8,
+          "m2": 9.6,
+          "m2_min": 14.8075,
+          "mc": 18.720525169303915,
+          "mc_weak": 13.092920261942101,
+          "name": "1.2D + 1.6L",
+          "pc": 809.6159860268614,
+          "pu": 118.46,
+          "ratio": 0.387004255665323,
+          "ratio_weak": 0.38765637912009904,
+          "slender": true,
+          "vu": 0.26666666666666666
+        },
+        {
+          "cm": 1.0,
+          "delta": 1.2123339407366276,
+          "klu_r": 41.52249134948097,
+          "limit": 20.0,
+          "m1": 3.9,
+          "m2": 7.8,
+          "m2_min": 12.4075,
+          "mc": 15.042033369689708,
+          "mc_weak": 10.786789380760894,
+          "name": "1.2D + 1.0L",
+          "pc": 809.6159860268614,
+          "pu": 99.26,
+          "ratio": 0.32197864138535537,
+          "ratio_weak": 0.32386722262444134,
+          "slender": true,
+          "vu": 0.21666666666666667
+        }
+      ],
+      "ec": 3000000.0,
+      "governing": "1.2D + 1.6L",
+      "items": [
+        {
+          "capacity": 48.37291811460911,
+          "combo": "1.2D + 1.6L",
+          "demand": 18.720525169303915,
+          "name": "Axial and bending",
+          "ratio": 0.387004255665323,
+          "unit": "kip·ft"
+        },
+        {
+          "capacity": 305.579906279061,
+          "combo": "1.2D + 1.6L",
+          "demand": 118.46,
+          "name": "Axial, weak axis",
+          "ratio": 0.38765637912009904,
+          "unit": "kips"
+        },
+        {
+          "capacity": 100.0,
+          "combo": "nonsway",
+          "demand": 41.52249134948097,
+          "name": "Slenderness kℓu/r",
+          "ratio": 0.4152249134948097,
+          "unit": ""
+        },
+        {
+          "capacity": 42.626,
+          "combo": "1.2D + 1.6L",
+          "demand": 0.26666666666666666,
+          "name": "Shear",
+          "ratio": 0.006255962714462222,
+          "unit": "kips"
+        },
+        {
+          "capacity": 0.04,
+          "combo": "1% to 4%",
+          "demand": 0.012222222222222223,
+          "name": "Steel ratio",
+          "ratio": 0.8181818181818181,
+          "unit": ""
+        },
+        {
+          "capacity": 2.0,
+          "combo": "6 bars, 4 needed",
+          "demand": 6.0,
+          "name": "Bars",
+          "ratio": 0.6666666666666666,
+          "unit": "in"
+        },
+        {
+          "capacity": 8.0,
+          "combo": "s ≤ 8 in, #3 or larger",
+          "demand": 12.0,
+          "name": "Ties or spiral",
+          "ratio": 1.5,
+          "unit": "in"
+        }
+      ],
+      "link": {
+        "loads": [
+          {
+            "axial": 56050.0,
+            "case": "dead",
+            "moment": 2000.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 32000.0,
+            "case": "live",
+            "moment": 1500.0,
+            "shear": 0.0
+          }
+        ]
+      },
+      "m_bot": [
+        2000.0,
+        1500.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "m_top": [
+        4000.0,
+        3000.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "notes": [
+        "Bending is checked about each axis on its own; biaxial bending (entered moments about both axes) is not combined.",
+        "Every corner bar and alternate bar needs a tie corner, and no bar may sit more than 6 in clear from a supported one (25.7.2.3): add cross-ties for more than 3 bars a face.",
+        "Set by the engineer in place of the calculator's value: Ec (Modulus of elasticity of the concrete) = 3,000,000 psi; k,w (Effective length factor, weak axis) = 0.9; ℓu,w (Unsupported length, weak axis) = 9 ft; r/h (Radius of gyration over the depth) = 0.289; limit (kℓu/r below which slenderness is neglected) = 20; limit,w (The same, weak axis) = 25; EI/EcIg (Effective stiffness over Ec Ig) = 0.35; βdns (Sustained part of the factored axial load) = 0.6; Cm (Equivalent moment factor) = 1; φK (Stiffness reduction factor on Pc) = 0.7; e,min (Eccentricity of the minimum moment) = 1.5 in; e,min,w (The same, weak axis) = 1.2 in; d/h (Shear depth over h) = 0.8; legs (Tie legs that cross a shear crack) = 3; ρ,max (Most steel ratio) = 0.04; clear (Least clear space between bars) = 2 in; s,max (Largest tie spacing) = 8 in. Reason: Girt at mid-height, S-201"
+      ],
+      "optimized": {
+        "ag": 144.0,
+        "ast": 3.16,
+        "governs": "Ties or spiral",
+        "label": "12 x 12 with 4 #8",
+        "passes": true,
+        "pick": {
+          "b_in": 12.0,
+          "bar": "N8",
+          "bars_b": 2.0,
+          "bars_h": 2.0,
+          "bars_round": 6.0,
+          "dia_in": 16.0,
+          "h_in": 12.0,
+          "shape": "rect",
+          "tie": "N3",
+          "tie_spacing_in": 8.0
+        },
+        "ratio": 1.0
+      },
+      "passes": false,
+      "phi_vn_kip": 38.627,
+      "r_strong": 5.202,
+      "r_weak": 3.468,
+      "ratio": 1.5,
+      "section": {
+        "ag": 216.0,
+        "ast": 2.64,
+        "b": 12.0,
+        "bars": [
+          {
+            "x": -3.75,
+            "y": 6.75
+          },
+          {
+            "x": -3.75,
+            "y": -6.75
+          },
+          {
+            "x": 3.75,
+            "y": 6.75
+          },
+          {
+            "x": 3.75,
+            "y": -6.75
+          },
+          {
+            "x": 3.75,
+            "y": 0.0
+          },
+          {
+            "x": -3.75,
+            "y": 0.0
+          }
+        ],
+        "h": 18.0,
+        "ig": 5832.0,
+        "label": "12 x 18 with 6 #6",
+        "rho": 0.012222222222222223,
+        "to_bar": 2.25,
+        "weight_plf": 225.0
+      },
+      "shear": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "steps": [
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.8181818181818181,
+            "text": "0.01 ≤ ρg = 0.0122 ≤ 0.04"
+          },
+          "formula": "Ag = b·h;  Ast = n·Ab;  ρg = Ast/Ag",
+          "n": "1",
+          "note": "12 x 18 with 6 #6",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "10.6.1.1",
+              "source": "Aci",
+              "title": "Minimum and maximum longitudinal reinforcement"
+            },
+            {
+              "confirm": false,
+              "loc": "10.7.3.1",
+              "source": "Aci",
+              "title": "Minimum number of longitudinal bars"
+            }
+          ],
+          "result": "Ag = 216.0 in², Ast = 2.64 in², ρg = 0.0122",
+          "subst": "Ast = 6 × 0.44 in²",
+          "title": "Section and steel"
+        },
+        {
+          "check": null,
+          "formula": "each replaces the value the calculator would use",
+          "n": "2",
+          "note": "The steps below work with these.",
+          "refs": [],
+          "result": "Modulus of elasticity of the concrete: Ec = 3,000,000 psi;  Effective length factor, weak axis: k,w = 0.9;  Unsupported length, weak axis: ℓu,w = 9 ft;  Radius of gyration over the depth: r/h = 0.289;  kℓu/r below which slenderness is neglected: limit = 20;  The same, weak axis: limit,w = 25;  Effective stiffness over Ec Ig: EI/EcIg = 0.35;  Sustained part of the factored axial load: βdns = 0.6;  Equivalent moment factor: Cm = 1;  Stiffness reduction factor on Pc: φK = 0.7;  Eccentricity of the minimum moment: e,min = 1.5 in;  The same, weak axis: e,min,w = 1.2 in;  Shear depth over h: d/h = 0.8;  Tie legs that cross a shear crack: legs = 3;  Most steel ratio: ρ,max = 0.04;  Least clear space between bars: clear = 2 in;  Largest tie spacing: s,max = 8 in;  reason: Girt at mid-height, S-201",
+          "subst": "Modulus of elasticity of the concrete: 2,850,000 psi (ACI Eq. 19.2.2.1.b, from f′c);  Effective length factor, weak axis: 1 (the same as the bending axis);  Unsupported length, weak axis: 18 ft (the same as the bending axis);  Radius of gyration over the depth: 0.3 (ACI 6.2.5.2);  kℓu/r below which slenderness is neglected: 28 (ACI 6.2.5.1, 1.2D + 1.6L);  The same, weak axis: 22 (ACI 6.2.5.1, as single curvature);  Effective stiffness over Ec Ig: 0.4 (ACI Eq. 6.6.4.4.4a);  Sustained part of the factored axial load: 0.5678 (1.2 PD / Pu, 1.2D + 1.6L);  Equivalent moment factor: 1 (ACI 6.6.4.5.3, 1.2D + 1.6L);  Stiffness reduction factor on Pc: 0.75 (ACI 6.6.4.5.2);  Eccentricity of the minimum moment: 1.14 in (ACI 6.6.4.5.4, from h);  The same, weak axis: 0.96 in (ACI 6.6.4.5.4, from b);  Shear depth over h: 0.875 (h less cover, tie and half a bar);  Tie legs that cross a shear crack: 2 (one closed tie or turn);  Most steel ratio: 0.08 (ACI 10.6.1.1);  Least clear space between bars: 1.5 in (ACI 25.2.3, from the bar);  Largest tie spacing: 12 in (ACI 25.7.2.1, from the bar, the tie and the least side)",
+          "title": "Values set by the engineer"
+        },
+        {
+          "check": null,
+          "formula": "P = flow from above + tributary area × psf + typed loads (+ own weight)",
+          "n": "3",
+          "note": "Factored by each strength row of the project's ASCE 7 (2.3.1, 2.3.6), which ACI 5.3.1 defers to under IBC 1605.1; W and E both ways.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.3.1",
+              "source": "Asce",
+              "title": "Strength load combinations of the adopted edition"
+            },
+            {
+              "confirm": false,
+              "loc": "2.3.6",
+              "source": "Asce",
+              "title": "Strength combinations with seismic load effects"
+            }
+          ],
+          "result": "top M: D 4,000 L 3,000 ft·lb;  bottom M: D 2,000 L 1,500 ft·lb",
+          "subst": "Dead 56,050 lb;  Live 32,000 lb",
+          "title": "Service loads by case"
+        },
+        {
+          "check": null,
+          "formula": "Po = 0.85·f′c·(Ag − Ast) + fy·Ast;  φPn,max = φ·(0.80 or 0.85)·Po",
+          "n": "4",
+          "note": "The cap stands in for the accidental eccentricity every real column has.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Eq. 22.4.2.2",
+              "source": "Aci",
+              "title": "Nominal axial strength at zero eccentricity"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 22.4.2.1",
+              "source": "Aci",
+              "title": "Maximum axial strength"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 21.2.2",
+              "source": "Aci",
+              "title": "Strength reduction factor"
+            }
+          ],
+          "result": "Po = 611.8 kips, φPn,max = 318.1 kips",
+          "subst": "Po = 0.85 × 2,500 psi × (216.0 − 2.64) in² + 60,000 psi × 2.64 in²",
+          "title": "Pure compression and the axial cap"
+        },
+        {
+          "check": null,
+          "formula": "εs = 0.003(c − di)/c;  fs = Es·εs ≤ fy;  a = β1·c;  Pn = 0.85f′c·A(a) + ΣAs·fs;  Mn = Σ about the centroid",
+          "n": "5",
+          "note": "Each point is one neutral-axis depth c. Above the balanced point the column fails by crushing, below it the steel yields first.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "22.2.1",
+              "source": "Aci",
+              "title": "Equilibrium and strain compatibility"
+            },
+            {
+              "confirm": false,
+              "loc": "22.2.2.1",
+              "source": "Aci",
+              "title": "Maximum concrete strain"
+            },
+            {
+              "confirm": false,
+              "loc": "22.2.2.4.1",
+              "source": "Aci",
+              "title": "Equivalent rectangular stress distribution"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 22.2.2.4.3",
+              "source": "Aci",
+              "title": "β1"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 21.2.2",
+              "source": "Aci",
+              "title": "Strength reduction factor"
+            }
+          ],
+          "result": "balanced point: φPn = 131.8 kips, φMn = 93.1 kip·ft",
+          "subst": "β1 = 0.850;  εty = fy/Es = 0.00207;  dt = 15.75 in",
+          "title": "Interaction diagram"
+        },
+        {
+          "check": null,
+          "formula": "r = 0.289h;  kℓu/r ≤ 20",
+          "n": "6",
+          "note": "M1/M2 is negative in single curvature, which lowers the limit.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "6.2.5.1",
+              "source": "Aci",
+              "title": "Slenderness effects may be neglected"
+            },
+            {
+              "confirm": false,
+              "loc": "6.2.5.2",
+              "source": "Aci",
+              "title": "Radius of gyration"
+            },
+            {
+              "confirm": false,
+              "loc": "6.6.4.4.4",
+              "source": "Aci",
+              "title": "Effective flexural stiffness"
+            },
+            {
+              "confirm": false,
+              "loc": "6.6.4.4.2",
+              "source": "Aci",
+              "title": "Critical buckling load"
+            },
+            {
+              "confirm": false,
+              "loc": "6.6.4.5.2",
+              "source": "Aci",
+              "title": "Magnified moment"
+            },
+            {
+              "confirm": false,
+              "loc": "6.6.4.5.3",
+              "source": "Aci",
+              "title": "Factor Cm"
+            },
+            {
+              "confirm": false,
+              "loc": "6.6.4.5.4",
+              "source": "Aci",
+              "title": "Minimum factored moment"
+            }
+          ],
+          "result": "kℓu/r = 41.5 vs limit 20.0 → slender: magnify",
+          "subst": "r = 5.20 in;  kℓu/r = 1 × 216 in / 5.20 in",
+          "title": "Slenderness, 1.2D + 1.6L"
+        },
+        {
+          "check": null,
+          "formula": "EIeff = 0.35EcIg/(1 + βdns);  Pc = π²EIeff/(kℓu)²;  δ = Cm/(1 − Pu/0.7Pc) ≥ 1",
+          "n": "7",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "6.6.4.4.4",
+              "source": "Aci",
+              "title": "Effective flexural stiffness"
+            },
+            {
+              "confirm": false,
+              "loc": "6.6.4.5.2",
+              "source": "Aci",
+              "title": "Magnified moment"
+            },
+            {
+              "confirm": false,
+              "loc": "19.2.2.1",
+              "source": "Aci",
+              "title": "Modulus of elasticity"
+            }
+          ],
+          "result": "δ = 1.264;  M2,min = 14.81 kip·ft;  Mc = 18.72 kip·ft",
+          "subst": "Ec = 3,000,000 psi;  Ig = 5832 in⁴;  Cm = 1.000;  Pu = 118.5 kips;  Pc = 809.6 kips",
+          "title": "Moment magnification, 1.2D + 1.6L"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.38765637912009904,
+            "text": "0.39 ≤ 1.0"
+          },
+          "formula": "(Mu, Pu) inside the φ curve; ratio along the ray from the origin",
+          "n": "8",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "22.4",
+              "source": "Aci",
+              "title": "Axial and combined flexural and axial strength"
+            },
+            {
+              "confirm": false,
+              "loc": "10.5.1.1",
+              "source": "Aci",
+              "title": "Design strength of columns"
+            }
+          ],
+          "result": "demand / capacity = 0.39",
+          "subst": "Pu = 118.5 kips;  Mc = 18.72 kip·ft",
+          "title": "Axial and bending, 1.2D + 1.6L"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.006255962714462222,
+            "text": "Vu/φVn = 0.01"
+          },
+          "formula": "Vc = (2√f′c + Nu/6Ag)·bw·d;  Vs = Av·fyt·d/s;  φVn = 0.75(Vc + Vs)",
+          "n": "9",
+          "note": "End moments alone give V = (M1 ± M2)/ℓu.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 22.5.5.1",
+              "source": "Aci",
+              "title": "Vc for nonprestressed members"
+            },
+            {
+              "confirm": false,
+              "loc": "22.5.8.5.3",
+              "source": "Aci",
+              "title": "Shear strength from perpendicular stirrups"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 21.2.1",
+              "source": "Aci",
+              "title": "Strength reduction factors"
+            }
+          ],
+          "result": "φVn = 42.6 kips",
+          "subst": "Vs = 23.8 kips;  Vu = 0.27 kips",
+          "title": "Shear"
+        },
+        {
+          "check": {
+            "ok": false,
+            "ratio": 1.5,
+            "text": "1.50 ≤ 1.0"
+          },
+          "formula": "s ≤ 8 in",
+          "n": "10",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "25.7.2.1",
+              "source": "Aci",
+              "title": "Tie spacing"
+            },
+            {
+              "confirm": false,
+              "loc": "25.7.2.2",
+              "source": "Aci",
+              "title": "Tie bar size"
+            },
+            {
+              "confirm": false,
+              "loc": "25.7.2.3",
+              "source": "Aci",
+              "title": "Lateral support of longitudinal bars"
+            }
+          ],
+          "result": "s ≤ 8 in, #3 or larger",
+          "subst": "#3 @ 12 in",
+          "title": "Ties"
+        }
+      ],
+      "strong": {
+        "axis": "strong",
+        "balanced": [
+          131.82777678571426,
+          93.06614902543049
+        ],
+        "phi_pn_max_kip": 318.13079999999997,
+        "phi_pnt_kip": 142.56,
+        "po_kip": 611.79,
+        "points": [
+          {
+            "c": 1000000000.0,
+            "mn": 0.0,
+            "phi": 0.65,
+            "phi_mn": 0.0,
+            "phi_pn": 318.13079999999997,
+            "pn": 611.79
+          },
+          {
+            "c": 36.0,
+            "mn": 5.4759375,
+            "phi": 0.65,
+            "phi_mn": 3.559359375,
+            "phi_pn": 318.13079999999997,
+            "pn": 602.055
+          },
+          {
+            "c": 33.692995644346155,
+            "mn": 6.766001622998088,
+            "phi": 0.65,
+            "phi_mn": 4.397901054948757,
+            "phi_pn": 318.13079999999997,
+            "pn": 599.7615526702255
+          },
+          {
+            "c": 31.533832096942472,
+            "mn": 8.144398157344966,
+            "phi": 0.65,
+            "phi_mn": 5.293858802274228,
+            "phi_pn": 318.13079999999997,
+            "pn": 597.3110699424979
+          },
+          {
+            "c": 29.513035208106274,
+            "mn": 9.617175341074379,
+            "phi": 0.65,
+            "phi_mn": 6.251163971698347,
+            "phi_pn": 318.13079999999997,
+            "pn": 594.6927993936455
+          },
+          {
+            "c": 27.62173796439332,
+            "mn": 11.190795543146141,
+            "phi": 0.65,
+            "phi_mn": 7.274017103044992,
+            "phi_pn": 318.13079999999997,
+            "pn": 590.709682292163
+          },
+          {
+            "c": 25.851641581210412,
+            "mn": 12.872163619543038,
+            "phi": 0.65,
+            "phi_mn": 8.366906352702975,
+            "phi_pn": 318.13079999999997,
+            "pn": 586.0125270311178
+          },
+          {
+            "c": 24.194979088747793,
+            "mn": 14.668657210947558,
+            "phi": 0.65,
+            "phi_mn": 9.534627187115913,
+            "phi_pn": 318.13079999999997,
+            "pn": 580.993751283702
+          },
+          {
+            "c": 22.644481251450713,
+            "mn": 16.588159114940936,
+            "phi": 0.65,
+            "phi_mn": 10.782303424711609,
+            "phi_pn": 318.13079999999997,
+            "pn": 575.6313332661966
+          },
+          {
+            "c": 21.193344671489086,
+            "mn": 18.63909187476981,
+            "phi": 0.65,
+            "phi_mn": 12.115409718600379,
+            "phi_pn": 318.13079999999997,
+            "pn": 569.9017433339764
+          },
+          {
+            "c": 19.835201936266905,
+            "mn": 41.253438440505626,
+            "phi": 0.65,
+            "phi_mn": 26.814734986328656,
+            "phi_pn": 318.13079999999997,
+            "pn": 534.7078427048463
+          },
+          {
+            "c": 18.564093678982424,
+            "mn": 60.40043512072387,
+            "phi": 0.65,
+            "phi_mn": 39.260282828470515,
+            "phi_pn": 318.13079999999997,
+            "pn": 500.6154937934733
+          },
+          {
+            "c": 17.374442429644134,
+            "mn": 75.33164408061923,
+            "phi": 0.65,
+            "phi_mn": 48.965568652402496,
+            "phi_pn": 305.31205200085185,
+            "pn": 469.7108492320797
+          },
+          {
+            "c": 16.261028141803973,
+            "mn": 88.6536179235317,
+            "phi": 0.65,
+            "phi_mn": 57.624851650295604,
+            "phi_pn": 284.7715635871587,
+            "pn": 438.1100978263979
+          },
+          {
+            "c": 15.218965287621984,
+            "mn": 99.75193039312099,
+            "phi": 0.65,
+            "phi_mn": 64.83875475552864,
+            "phi_pn": 264.9039765345939,
+            "pn": 407.54457928399063
+          },
+          {
+            "c": 14.243681420758415,
+            "mn": 109.00725505458358,
+            "phi": 0.65,
+            "phi_mn": 70.85471578547933,
+            "phi_pn": 245.6221142632288,
+            "pn": 377.8801757895828
+          },
+          {
+            "c": 13.330897113029653,
+            "mn": 116.75099371031763,
+            "phi": 0.65,
+            "phi_mn": 75.88814591170646,
+            "phi_pn": 226.84137028295308,
+            "pn": 348.9867235122355
+          },
+          {
+            "c": 12.476607176792633,
+            "mn": 123.27183996558954,
+            "phi": 0.65,
+            "phi_mn": 80.1266959776332,
+            "phi_pn": 208.4793369503831,
+            "pn": 320.73744146212783
+          },
+          {
+            "c": 11.677063090663674,
+            "mn": 128.82152152069398,
+            "phi": 0.65,
+            "phi_mn": 83.73398898845109,
+            "phi_pn": 190.45544387404493,
+            "pn": 293.00837519083836
+          },
+          {
+            "c": 10.928756551457957,
+            "mn": 133.61982502477596,
+            "phi": 0.65,
+            "phi_mn": 86.85288626610438,
+            "phi_pn": 172.69060438119647,
+            "pn": 265.6778528941484
+          },
+          {
+            "c": 10.228404080177569,
+            "mn": 137.85899442251778,
+            "phi": 0.65,
+            "phi_mn": 89.60834637463655,
+            "phi_pn": 156.32236849503005,
+            "pn": 240.49595153081543
+          },
+          {
+            "c": 9.57293261450098,
+            "mn": 141.70758243024645,
+            "phi": 0.65,
+            "phi_mn": 92.10992857966019,
+            "phi_pn": 138.84258089955915,
+            "pn": 213.6039706147064
+          },
+          {
+            "c": 8.959466024555576,
+            "mn": 142.37411792260363,
+            "phi": 0.6670655228745723,
+            "phi_mn": 94.97286541584761,
+            "phi_pn": 128.06327716854403,
+            "pn": 191.98005709646554
+          },
+          {
+            "c": 8.385312492806067,
+            "mn": 140.68528988263603,
+            "phi": 0.6971572578714632,
+            "phi_mn": 98.07977091743044,
+            "phi_pn": 121.49317537853652,
+            "pn": 174.2693976241104
+          },
+          {
+            "c": 7.84795270268323,
+            "mn": 138.64618008291365,
+            "phi": 0.7293094141036698,
+            "phi_mn": 101.11596436398165,
+            "phi_pn": 114.49842780541431,
+            "pn": 156.9956805591688
+          },
+          {
+            "c": 7.34502878412613,
+            "mn": 136.33611835380074,
+            "phi": 0.7636630713616188,
+            "phi_mn": 104.11485887958465,
+            "phi_pn": 106.97629872412006,
+            "pn": 140.08311091091554
+          },
+          {
+            "c": 6.874333967532191,
+            "mn": 133.0919284095064,
+            "phi": 0.8003689693571772,
+            "phi_mn": 106.52264957087586,
+            "phi_pn": 97.77231355718922,
+            "pn": 122.15905076344458
+          },
+          {
+            "c": 6.4338029007178585,
+            "mn": 129.4659149480264,
+            "phi": 0.839588169151359,
+            "phi_mn": 108.69805049871906,
+            "phi_pn": 87.34371743044285,
+            "pn": 104.03162007240806
+          },
+          {
+            "c": 6.021502586401902,
+            "mn": 125.67441123112368,
+            "phi": 0.8814927598708684,
+            "phi_mn": 110.78108360126967,
+            "phi_pn": 75.74551004177731,
+            "pn": 85.92868085822215
+          },
+          {
+            "c": 5.635623900446068,
+            "mn": 121.75274973859011,
+            "phi": 0.9,
+            "phi_mn": 109.57747476473111,
+            "phi_pn": 60.99371964288827,
+            "pn": 67.77079960320918
+          },
+          {
+            "c": 5.274473653636179,
+            "mn": 117.7292445304528,
+            "phi": 0.9,
+            "phi_mn": 105.95632007740753,
+            "phi_pn": 45.679530146559856,
+            "pn": 50.75503349617761
+          },
+          {
+            "c": 4.9364671621717315,
+            "mn": 113.62611533950067,
+            "phi": 0.9,
+            "phi_mn": 102.26350380555061,
+            "phi_pn": 37.073272475239584,
+            "pn": 41.19252497248842
+          },
+          {
+            "c": 4.620121294264166,
+            "mn": 109.46028569259343,
+            "phi": 0.9,
+            "phi_mn": 98.5142571233341,
+            "phi_pn": 28.751754282509985,
+            "pn": 31.946393647233315
+          },
+          {
+            "c": 4.324047962333152,
+            "mn": 105.24407087331494,
+            "phi": 0.9,
+            "phi_mn": 94.71966378598346,
+            "phi_pn": 20.678461748452296,
+            "pn": 22.97606860939144
+          },
+          {
+            "c": 4.046948032245411,
+            "mn": 100.98576952792503,
+            "phi": 0.9,
+            "phi_mn": 90.88719257513253,
+            "phi_pn": 12.817970237451647,
+            "pn": 14.242189152724052
+          },
+          {
+            "c": 3.7876056228705526,
+            "mn": 96.69017095599013,
+            "phi": 0.9,
+            "phi_mn": 87.02115386039112,
+            "phi_pn": 5.135788859161032,
+            "pn": 5.70643206573448
+          },
+          {
+            "c": 3.54488277094107,
+            "mn": 92.35898858529802,
+            "phi": 0.9,
+            "phi_mn": 83.12308972676823,
+            "phi_pn": -2.401790873372725,
+            "pn": -2.6686565259696944
+          },
+          {
+            "c": 3.3177144378065333,
+            "mn": 87.99122878033369,
+            "phi": 0.9,
+            "phi_mn": 79.19210590230033,
+            "phi_pn": -9.827842952491212,
+            "pn": -10.919825502768013
+          },
+          {
+            "c": 3.1051038361722187,
+            "mn": 83.5835029507509,
+            "phi": 0.9,
+            "phi_mn": 75.2251526556758,
+            "phi_pn": -17.174952000620852,
+            "pn": -19.083280000689832
+          },
+          {
+            "c": 2.906118056316476,
+            "mn": 79.13028988992782,
+            "phi": 0.9,
+            "phi_mn": 71.21726090093505,
+            "phi_pn": -24.475356247672725,
+            "pn": -27.194840275191915
+          },
+          {
+            "c": 2.719883972595187,
+            "mn": 74.62415436546317,
+            "phi": 0.9,
+            "phi_mn": 67.16173892891685,
+            "phi_pn": -31.761088988514196,
+            "pn": -35.29009887612688
+          },
+          {
+            "c": 2.545584412271571,
+            "mn": 71.10780218724139,
+            "phi": 0.9,
+            "phi_mn": 63.997021968517245,
+            "phi_pn": -37.381119141209666,
+            "pn": -41.5345768235663
+          },
+          {
+            "c": 2.3824545698605983,
+            "mn": 66.46672628036363,
+            "phi": 0.9,
+            "phi_mn": 59.820053652327275,
+            "phi_pn": -44.73349152278421,
+            "pn": -49.70387946976024
+          },
+          {
+            "c": 2.2297786512546027,
+            "mn": 61.74057267743915,
+            "phi": 0.9,
+            "phi_mn": 55.566515409695235,
+            "phi_pn": -52.16746745802253,
+            "pn": -57.96385273113614
+          },
+          {
+            "c": 2.0868867329049277,
+            "mn": 56.915729806625635,
+            "phi": 0.9,
+            "phi_mn": 51.22415682596307,
+            "phi_pn": -59.71566633827747,
+            "pn": -66.35074037586385
+          },
+          {
+            "c": 1.9531518222780415,
+            "mn": 51.97726897889648,
+            "phi": 0.9,
+            "phi_mn": 46.77954208100683,
+            "phi_pn": -67.41120875143243,
+            "pn": -74.90134305714714
+          },
+          {
+            "c": 1.8279871066878008,
+            "mn": 46.90898856197924,
+            "phi": 0.9,
+            "phi_mn": 42.21808970578132,
+            "phi_pn": -75.28786181105282,
+            "pn": -83.65317979005869
+          },
+          {
+            "c": 1.710843378432028,
+            "mn": 41.69343896194274,
+            "phi": 0.9,
+            "phi_mn": 37.52409506574846,
+            "phi_pn": -83.38018732241517,
+            "pn": -92.64465258046128
+          },
+          {
+            "c": 1.6012066249352435,
+            "mn": 36.31193021011615,
+            "phi": 0.9,
+            "phi_mn": 32.68073718910454,
+            "phi_pn": -91.7236934355472,
+            "pn": -101.9152149283858
+          },
+          {
+            "c": 1.498595773323372,
+            "mn": 30.7445236672744,
+            "phi": 0.9,
+            "phi_mn": 27.670071300546965,
+            "phi_pn": -100.35499045071498,
+            "pn": -111.50554494523885
+          },
+          {
+            "c": 1.4025605795338865,
+            "mn": 24.970009103891943,
+            "phi": 0.9,
+            "phi_mn": 22.47300819350275,
+            "phi_pn": -109.3119514600129,
+            "pn": -121.45772384445878
+          },
+          {
+            "c": 1.3126796526990798,
+            "mn": 20.016478724766323,
+            "phi": 0.9,
+            "phi_mn": 18.014830852289688,
+            "phi_pn": -116.95290167497271,
+            "pn": -129.94766852774745
+          },
+          {
+            "c": 1.2285586061336646,
+            "mn": 18.813089083165366,
+            "phi": 0.9,
+            "phi_mn": 16.93178017484883,
+            "phi_pn": -118.59389299084752,
+            "pn": -131.77099221205282
+          },
+          {
+            "c": 1.149828326813487,
+            "mn": 17.676974432300167,
+            "phi": 0.9,
+            "phi_mn": 15.90927698907015,
+            "phi_pn": -120.12972391468591,
+            "pn": -133.47747101631765
+          },
+          {
+            "c": 1.0761433557520184,
+            "mn": 16.605044605502993,
+            "phi": 0.9,
+            "phi_mn": 14.944540144952693,
+            "phi_pn": -121.5671334876675,
+            "pn": -135.074592764075
+          },
+          {
+            "c": 1.0071803721679111,
+            "mn": 15.594255981285777,
+            "phi": 0.9,
+            "phi_mn": 14.0348303831572,
+            "phi_pn": -122.91242888993449,
+            "pn": -136.56936543326054
+          },
+          {
+            "c": 0.9426367747923436,
+            "mn": 14.641627293625078,
+            "phi": 0.9,
+            "phi_mn": 13.17746456426257,
+            "phi_pn": -124.17151311573836,
+            "pn": -137.96834790637595
+          },
+          {
+            "c": 0.882229354091082,
+            "mn": 13.744252097597887,
+            "phi": 0.9,
+            "phi_mn": 12.369826887838098,
+            "phi_pn": -125.34991087506823,
+            "pn": -139.2776787500758
+          },
+          {
+            "c": 0.8256930495751428,
+            "mn": 12.899308393948205,
+            "phi": 0.9,
+            "phi_mn": 11.609377554553383,
+            "phi_pn": -126.4527928354129,
+            "pn": -140.50310315045877
+          },
+          {
+            "c": 0.772779786747283,
+            "mn": 12.104065848008979,
+            "phi": 0.9,
+            "phi_mn": 10.893659263208082,
+            "phi_pn": -127.48499831002738,
+            "pn": -141.64999812225264
+          },
+          {
+            "c": 0.7232573885809708,
+            "mn": 11.35589097906895,
+            "phi": 0.9,
+            "phi_mn": 10.220301881162056,
+            "phi_pn": -128.45105649225673,
+            "pn": -142.72339610250745
+          },
+          {
+            "c": 0.6769085567555508,
+            "mn": 10.65225064464051,
+            "phi": 0.9,
+            "phi_mn": 9.587025580176459,
+            "phi_pn": -129.35520632909112,
+            "pn": -143.72800703232346
+          },
+          {
+            "c": 0.6335299181773729,
+            "mn": 9.990714099175529,
+            "phi": 0.9,
+            "phi_mn": 8.991642689257976,
+            "phi_pn": -130.2014151211549,
+            "pn": -144.66823902350544
+          },
+          {
+            "c": 0.5929311326031443,
+            "mn": 9.36895386773715,
+            "phi": 0.9,
+            "phi_mn": 8.432058480963438,
+            "phi_pn": -130.99339593074416,
+            "pn": -145.54821770082685
+          },
+          {
+            "c": 0.5549340574498606,
+            "mn": 8.784745641218892,
+            "phi": 0.9,
+            "phi_mn": 7.906271077097003,
+            "phi_pn": -131.73462387429683,
+            "pn": -146.37180430477426
+          },
+          {
+            "c": 0.5193719661265968,
+            "mn": 8.23596737025474,
+            "phi": 0.9,
+            "phi_mn": 7.412370633229266,
+            "phi_pn": -132.4283513707854,
+            "pn": -147.14261263420602
+          },
+          {
+            "c": 0.48608881645830354,
+            "mn": 7.720597709414686,
+            "phi": 0.9,
+            "phi_mn": 6.948537938473217,
+            "phi_pn": -133.07762241293966,
+            "pn": -147.86402490326628
+          },
+          {
+            "c": 0.4549385659915279,
+            "mn": 7.236713941128798,
+            "phi": 0.9,
+            "phi_mn": 6.513042547015918,
+            "phi_pn": -133.68528592392028,
+            "pn": -148.53920658213363
+          },
+          {
+            "c": 0.425784531177712,
+            "mn": 6.782489489594717,
+            "phi": 0.9,
+            "phi_mn": 6.104240540635246,
+            "phi_pn": -134.25400825805076,
+            "pn": -149.17112028672307
+          },
+          {
+            "c": 0.39849878762223956,
+            "mn": 6.356191118315764,
+            "phi": 0.9,
+            "phi_mn": 5.720572006484188,
+            "phi_pn": -134.78628490045915,
+            "pn": -149.76253877828793
+          },
+          {
+            "c": 0.37296160876759266,
+            "mn": 5.956175890557538,
+            "phi": 0.9,
+            "phi_mn": 5.360558301501785,
+            "phi_pn": -135.2844514169662,
+            "pn": -150.31605712996242
+          },
+          {
+            "c": 0.34906094054763437,
+            "mn": 5.580887959608543,
+            "phi": 0.9,
+            "phi_mn": 5.022799163647688,
+            "phi_pn": -135.75069370226703,
+            "pn": -150.83410411363002
+          },
+          {
+            "c": 0.32669190970785617,
+            "mn": 5.2288552450311085,
+            "phi": 0.9,
+            "phi_mn": 4.705969720527998,
+            "phi_pn": -136.187057571374,
+            "pn": -151.31895285708222
+          },
+          {
+            "c": 0.3057563636341645,
+            "mn": 4.898686041870949,
+            "phi": 0.9,
+            "phi_mn": 4.4088174376838545,
+            "phi_pn": -136.59545773640656,
+            "pn": -151.7727308182295
+          },
+          {
+            "c": 0.2861624396710285,
+            "mn": 4.589065601863259,
+            "phi": 0.9,
+            "phi_mn": 4.130159041676934,
+            "phi_pn": -136.9776862081174,
+            "pn": -152.19742912013047
+          },
+          {
+            "c": 0.2678241620392064,
+            "mn": 4.298752718861435,
+            "phi": 0.9,
+            "phi_mn": 3.868877446975291,
+            "phi_pn": -137.3354201590202,
+            "pn": -152.59491128780022
+          },
+          {
+            "c": 0.2506610645843789,
+            "mn": 4.026576344874202,
+            "phi": 0.9,
+            "phi_mn": 3.623918710386781,
+            "phi_pn": -137.67022928262026,
+            "pn": -152.9669214251336
+          },
+          {
+            "c": 0.23459783770135145,
+            "mn": 3.7714322580988084,
+            "phi": 0.9,
+            "phi_mn": 3.3942890322889276,
+            "phi_pn": -137.9835826810409,
+            "pn": -153.3150918678232
+          },
+          {
+            "c": 0.21956399788457387,
+            "mn": 3.5322798000708304,
+            "phi": 0.9,
+            "phi_mn": 3.179051820063748,
+            "phi_pn": -138.27685531126667,
+            "pn": -153.64095034585185
+          },
+          {
+            "c": 0.2054935784550049,
+            "mn": 3.3081386954165453,
+            "phi": 0.9,
+            "phi_mn": 2.9773248258748906,
+            "phi_pn": -138.551334018289,
+            "pn": -153.94592668698778
+          },
+          {
+            "c": 0.19232484010626621,
+            "mn": 3.0980859646070384,
+            "phi": 0.9,
+            "phi_mn": 2.788277368146335,
+            "phi_pn": -138.80822318162703,
+            "pn": -154.23135909069669
+          },
+          {
+            "c": 0.18,
+            "mn": 2.901252937500001,
+            "phi": 0.9,
+            "phi_mn": 2.611127643750001,
+            "phi_pn": -139.04864999999998,
+            "pn": -154.4985
+          },
+          {
+            "c": 0.0,
+            "mn": 0.0,
+            "phi": 0.9,
+            "phi_mn": 0.0,
+            "phi_pn": -142.56,
+            "pn": -158.4
+          }
+        ]
+      },
+      "weak": {
+        "axis": "weak",
+        "balanced": [
+          114.1835070153061,
+          65.80027213931452
+        ],
+        "phi_pn_max_kip": 318.13079999999997,
+        "phi_pnt_kip": 142.56,
+        "po_kip": 611.79,
+        "points": [
+          {
+            "c": 1000000000.0,
+            "mn": 0.0,
+            "phi": 0.65,
+            "phi_mn": 0.0,
+            "phi_pn": 318.13079999999997,
+            "pn": 611.79
+          },
+          {
+            "c": 24.0,
+            "mn": 3.441796875,
+            "phi": 0.65,
+            "phi_mn": 2.23716796875,
+            "phi_pn": 318.13079999999997,
+            "pn": 600.77625
+          },
+          {
+            "c": 22.46199709623077,
+            "mn": 4.440060779700904,
+            "phi": 0.65,
+            "phi_mn": 2.886039506805587,
+            "phi_pn": 318.13079999999997,
+            "pn": 597.5818055049571
+          },
+          {
+            "c": 21.02255473129498,
+            "mn": 5.506677145564558,
+            "phi": 0.65,
+            "phi_mn": 3.5793401446169626,
+            "phi_pn": 318.13079999999997,
+            "pn": 594.1686331341933
+          },
+          {
+            "c": 19.675356805404185,
+            "mn": 6.646326156783747,
+            "phi": 0.65,
+            "phi_mn": 4.320112001909436,
+            "phi_pn": 318.13079999999997,
+            "pn": 590.5217562982921
+          },
+          {
+            "c": 18.414491976262212,
+            "mn": 7.864008456005941,
+            "phi": 0.65,
+            "phi_mn": 5.111605496403861,
+            "phi_pn": 318.13079999999997,
+            "pn": 586.625172940781
+          },
+          {
+            "c": 17.23442772080694,
+            "mn": 9.165067086551163,
+            "phi": 0.65,
+            "phi_mn": 5.957293606258257,
+            "phi_pn": 318.13079999999997,
+            "pn": 582.4617853230362
+          },
+          {
+            "c": 16.129986059165194,
+            "mn": 10.555210937042757,
+            "phi": 0.65,
+            "phi_mn": 6.860887109077793,
+            "phi_pn": 318.13079999999997,
+            "pn": 578.0133250014632
+          },
+          {
+            "c": 15.096320834300476,
+            "mn": 12.040539791323338,
+            "phi": 0.65,
+            "phi_mn": 7.826350864360171,
+            "phi_pn": 318.13079999999997,
+            "pn": 573.2602726677654
+          },
+          {
+            "c": 14.12889644765939,
+            "mn": 13.627571093571882,
+            "phi": 0.65,
+            "phi_mn": 8.857921210821722,
+            "phi_pn": 318.13079999999997,
+            "pn": 568.1817725005701
+          },
+          {
+            "c": 13.223467957511271,
+            "mn": 28.9385910154331,
+            "phi": 0.65,
+            "phi_mn": 18.81008416003152,
+            "phi_pn": 318.13079999999997,
+            "pn": 533.6835426211804
+          },
+          {
+            "c": 12.37606245265495,
+            "mn": 41.95412065461901,
+            "phi": 0.65,
+            "phi_mn": 27.27017842550236,
+            "phi_pn": 318.13079999999997,
+            "pn": 500.334497963754
+          },
+          {
+            "c": 11.582961619762756,
+            "mn": 52.87755222082332,
+            "phi": 0.65,
+            "phi_mn": 34.37040894353516,
+            "phi_pn": 304.43013424855593,
+            "pn": 468.35405269008606
+          },
+          {
+            "c": 10.840685427869314,
+            "mn": 61.16870108676899,
+            "phi": 0.65,
+            "phi_mn": 39.75965570639984,
+            "phi_pn": 286.26447229689524,
+            "pn": 440.4068804567619
+          },
+          {
+            "c": 10.145976858414656,
+            "mn": 68.87358141707239,
+            "phi": 0.65,
+            "phi_mn": 44.76782792109705,
+            "phi_pn": 266.9862288824791,
+            "pn": 410.7480444345833
+          },
+          {
+            "c": 9.495787613838942,
+            "mn": 75.37075580316645,
+            "phi": 0.65,
+            "phi_mn": 48.990991272058196,
+            "phi_pn": 248.33406339430616,
+            "pn": 382.05240522200944
+          },
+          {
+            "c": 8.887264742019768,
+            "mn": 80.88259343208074,
+            "phi": 0.65,
+            "phi_mn": 52.573685730852475,
+            "phi_pn": 230.22613237593524,
+            "pn": 354.1940498091311
+          },
+          {
+            "c": 8.317738117861756,
+            "mn": 85.60308959196644,
+            "phi": 0.65,
+            "phi_mn": 55.64200823477819,
+            "phi_pn": 212.58298040625294,
+            "pn": 327.050739086543
+          },
+          {
+            "c": 7.784708727109116,
+            "mn": 89.70170059298302,
+            "phi": 0.65,
+            "phi_mn": 58.306105385438954,
+            "phi_pn": 195.32719145865212,
+            "pn": 300.5033714748494
+          },
+          {
+            "c": 7.285837700971971,
+            "mn": 93.32670085650545,
+            "phi": 0.65,
+            "phi_mn": 60.66235555672854,
+            "phi_pn": 178.38304920882794,
+            "pn": 274.4354603212737
+          },
+          {
+            "c": 6.818936053451713,
+            "mn": 95.90405775280549,
+            "phi": 0.65,
+            "phi_mn": 62.33763753932357,
+            "phi_pn": 160.21174945052357,
+            "pn": 246.47961453926703
+          },
+          {
+            "c": 6.381955076333987,
+            "mn": 98.14545998879662,
+            "phi": 0.65,
+            "phi_mn": 63.7945489927178,
+            "phi_pn": 141.98241512928726,
+            "pn": 218.43448481428806
+          },
+          {
+            "c": 5.972977349703718,
+            "mn": 100.20309169267254,
+            "phi": 0.65,
+            "phi_mn": 65.13200960023715,
+            "phi_pn": 123.72900743119304,
+            "pn": 190.35231912491236
+          },
+          {
+            "c": 5.590208328537377,
+            "mn": 100.20803981920885,
+            "phi": 0.6636164685161126,
+            "phi_mn": 66.49970550174535,
+            "phi_pn": 111.7296256532052,
+            "pn": 168.3647572867496
+          },
+          {
+            "c": 5.231968468455486,
+            "mn": 97.85960999453204,
+            "phi": 0.6934720421603042,
+            "phi_mn": 67.86290358791905,
+            "phi_pn": 106.48444155235714,
+            "pn": 153.5526093029458
+          },
+          {
+            "c": 4.896685856084087,
+            "mn": 95.26282580620897,
+            "phi": 0.7253718667569712,
+            "phi_mn": 69.10097378759397,
+            "phi_pn": 101.02265279053783,
+            "pn": 139.27015565436108
+          },
+          {
+            "c": 4.5828893116881275,
+            "mn": 92.45784321788197,
+            "phi": 0.759455914895704,
+            "phi_mn": 70.21765591032012,
+            "phi_pn": 95.27733420899887,
+            "pn": 125.45472665399322
+          },
+          {
+            "c": 4.289201933811906,
+            "mn": 89.4775092971832,
+            "phi": 0.7958737432760155,
+            "phi_mn": 71.21280026336368,
+            "phi_pn": 89.17423215950829,
+            "pn": 112.04570186276638
+          },
+          {
+            "c": 4.014335057601269,
+            "mn": 86.34829975280282,
+            "phi": 0.8347851489441314,
+            "phi_mn": 72.082278270216,
+            "phi_pn": 82.63057694941891,
+            "pn": 98.98424409434365
+          },
+          {
+            "c": 3.7570826002973785,
+            "mn": 83.09113008442003,
+            "phi": 0.8763608704631894,
+            "phi_mn": 72.81781508855244,
+            "phi_pn": 75.5537358704288,
+            "pn": 86.21304124463683
+          },
+          {
+            "c": 3.5163157690907862,
+            "mn": 79.72205611601879,
+            "phi": 0.9,
+            "phi_mn": 71.74985050441691,
+            "phi_pn": 66.30844933187495,
+            "pn": 73.6760548131944
+          },
+          {
+            "c": 3.2909781081144875,
+            "mn": 76.25287768280367,
+            "phi": 0.9,
+            "phi_mn": 68.6275899145233,
+            "phi_pn": 55.18644661170773,
+            "pn": 61.31827401300859
+          },
+          {
+            "c": 3.0800808628427774,
+            "mn": 72.69165748998739,
+            "phi": 0.9,
+            "phi_mn": 65.42249174098866,
+            "phi_pn": 44.17692695082468,
+            "pn": 49.0854743898052
+          },
+          {
+            "c": 2.882698641555435,
+            "mn": 69.04316562714058,
+            "phi": 0.9,
+            "phi_mn": 62.13884906442652,
+            "phi_pn": 33.231581902500224,
+            "pn": 36.92397989166692
+          },
+          {
+            "c": 2.697965354830274,
+            "mn": 65.30925887741722,
+            "phi": 0.9,
+            "phi_mn": 58.7783329896755,
+            "phi_pn": 22.30238461048203,
+            "pn": 24.78042734498003
+          },
+          {
+            "c": 2.525070415247035,
+            "mn": 62.36576528300884,
+            "phi": 0.9,
+            "phi_mn": 56.12918875470796,
+            "phi_pn": 13.865879072928218,
+            "pn": 15.406532303253574
+          },
+          {
+            "c": 2.36325518062738,
+            "mn": 58.45650589579558,
+            "phi": 0.9,
+            "phi_mn": 52.610855306216024,
+            "phi_pn": 2.8249697172452244,
+            "pn": 3.1388552413835824
+          },
+          {
+            "c": 2.2118096252043555,
+            "mn": 54.45289723709669,
+            "phi": 0.9,
+            "phi_mn": 49.007607513387015,
+            "phi_pn": -8.344289637493898,
+            "pn": -9.271432930548773
+          },
+          {
+            "c": 2.0700692241148126,
+            "mn": 50.34788969668536,
+            "phi": 0.9,
+            "phi_mn": 45.313100727016824,
+            "phi_pn": -19.69090835655884,
+            "pn": -21.878787062843156
+          },
+          {
+            "c": 1.9374120375443176,
+            "mn": 46.1326839048027,
+            "phi": 0.9,
+            "phi_mn": 41.51941551432243,
+            "phi_pn": -31.264674036755668,
+            "pn": -34.738526707506296
+          },
+          {
+            "c": 1.8132559817301246,
+            "mn": 41.7968539995065,
+            "phi": 0.9,
+            "phi_mn": 37.61716859955585,
+            "phi_pn": -43.11637096840769,
+            "pn": -47.907078853786324
+          },
+          {
+            "c": 1.697056274847714,
+            "mn": 37.328443674557725,
+            "phi": 0.9,
+            "phi_mn": 33.59559930710195,
+            "phi_pn": -55.29800297070634,
+            "pn": -61.44222552300705
+          },
+          {
+            "c": 1.5883030465737322,
+            "mn": 32.71403792074352,
+            "phi": 0.9,
+            "phi_mn": 29.44263412866917,
+            "phi_pn": -67.863021578209,
+            "pn": -75.4033573091211
+          },
+          {
+            "c": 1.4865191008364018,
+            "mn": 27.93881295779267,
+            "phi": 0.9,
+            "phi_mn": 25.144931662013406,
+            "phi_pn": -80.86656057973715,
+            "pn": -89.85173397748572
+          },
+          {
+            "c": 1.3912578219366185,
+            "mn": 22.98656648759718,
+            "phi": 0.9,
+            "phi_mn": 20.687909838837463,
+            "phi_pn": -94.36567793880288,
+            "pn": -104.85075326533654
+          },
+          {
+            "c": 1.3021012148520277,
+            "mn": 19.21497845448154,
+            "phi": 0.9,
+            "phi_mn": 17.293480609033384,
+            "phi_pn": -104.45889082691112,
+            "pn": -116.06543425212345
+          },
+          {
+            "c": 1.2186580711252004,
+            "mn": 18.100709164138284,
+            "phi": 0.9,
+            "phi_mn": 16.290638247724456,
+            "phi_pn": -106.90054151628773,
+            "pn": -118.77837946254192
+          },
+          {
+            "c": 1.1405622522880188,
+            "mn": 17.0433195276193,
+            "phi": 0.9,
+            "phi_mn": 15.338987574857372,
+            "phi_pn": -109.18572279523721,
+            "pn": -121.31746977248578
+          },
+          {
+            "c": 1.0674710832901624,
+            "mn": 16.040966669857212,
+            "phi": 0.9,
+            "phi_mn": 14.43687000287149,
+            "phi_pn": -111.32446176407574,
+            "pn": -123.6938464045286
+          },
+          {
+            "c": 0.9990638488822479,
+            "mn": 15.091702236024876,
+            "phi": 0.9,
+            "phi_mn": 13.582532012422389,
+            "phi_pn": -113.32614295189434,
+            "pn": -125.91793661321591
+          },
+          {
+            "c": 0.9350403863559242,
+            "mn": 14.193506888123874,
+            "phi": 0.9,
+            "phi_mn": 12.774156199311488,
+            "phi_pn": -115.19954949474273,
+            "pn": -127.99949943860301
+          },
+          {
+            "c": 0.8751197684660532,
+            "mn": 13.344319149844212,
+            "phi": 0.9,
+            "phi_mn": 12.009887234859791,
+            "phi_pn": -116.95290167497271,
+            "pn": -129.94766852774745
+          },
+          {
+            "c": 0.8190390707557764,
+            "mn": 12.542059388776911,
+            "phi": 0.9,
+            "phi_mn": 11.28785344989922,
+            "phi_pn": -118.59389299084752,
+            "pn": -131.77099221205282
+          },
+          {
+            "c": 0.766552217875658,
+            "mn": 11.784649621533449,
+            "phi": 0.9,
+            "phi_mn": 10.606184659380103,
+            "phi_pn": -120.12972391468591,
+            "pn": -133.47747101631765
+          },
+          {
+            "c": 0.7174289038346788,
+            "mn": 11.070029737001994,
+            "phi": 0.9,
+            "phi_mn": 9.963026763301794,
+            "phi_pn": -121.5671334876675,
+            "pn": -135.074592764075
+          },
+          {
+            "c": 0.671453581445274,
+            "mn": 10.39617065419052,
+            "phi": 0.9,
+            "phi_mn": 9.356553588771469,
+            "phi_pn": -122.91242888993449,
+            "pn": -136.56936543326054
+          },
+          {
+            "c": 0.6284245165282292,
+            "mn": 9.761084862416716,
+            "phi": 0.9,
+            "phi_mn": 8.784976376175045,
+            "phi_pn": -124.17151311573836,
+            "pn": -137.96834790637595
+          },
+          {
+            "c": 0.5881529027273881,
+            "mn": 9.162834731731923,
+            "phi": 0.9,
+            "phi_mn": 8.246551258558732,
+            "phi_pn": -125.34991087506823,
+            "pn": -139.2776787500758
+          },
+          {
+            "c": 0.5504620330500951,
+            "mn": 8.599538929298802,
+            "phi": 0.9,
+            "phi_mn": 7.739585036368922,
+            "phi_pn": -126.4527928354129,
+            "pn": -140.50310315045877
+          },
+          {
+            "c": 0.5151865244981886,
+            "mn": 8.069377232005989,
+            "phi": 0.9,
+            "phi_mn": 7.262439508805391,
+            "phi_pn": -127.48499831002738,
+            "pn": -141.64999812225264
+          },
+          {
+            "c": 0.48217159238731383,
+            "mn": 7.570593986045967,
+            "phi": 0.9,
+            "phi_mn": 6.81353458744137,
+            "phi_pn": -128.45105649225673,
+            "pn": -142.72339610250745
+          },
+          {
+            "c": 0.4512723711703672,
+            "mn": 7.10150042976034,
+            "phi": 0.9,
+            "phi_mn": 6.391350386784307,
+            "phi_pn": -129.35520632909112,
+            "pn": -143.72800703232346
+          },
+          {
+            "c": 0.42235327878491524,
+            "mn": 6.6604760661170195,
+            "phi": 0.9,
+            "phi_mn": 5.994428459505317,
+            "phi_pn": -130.2014151211549,
+            "pn": -144.66823902350544
+          },
+          {
+            "c": 0.3952874217354295,
+            "mn": 6.245969245158102,
+            "phi": 0.9,
+            "phi_mn": 5.621372320642292,
+            "phi_pn": -130.99339593074416,
+            "pn": -145.54821770082685
+          },
+          {
+            "c": 0.36995603829990703,
+            "mn": 5.856497094145928,
+            "phi": 0.9,
+            "phi_mn": 5.270847384731335,
+            "phi_pn": -131.73462387429683,
+            "pn": -146.37180430477426
+          },
+          {
+            "c": 0.34624797741773117,
+            "mn": 5.4906449135031625,
+            "phi": 0.9,
+            "phi_mn": 4.941580422152847,
+            "phi_pn": -132.4283513707854,
+            "pn": -147.14261263420602
+          },
+          {
+            "c": 0.32405921097220236,
+            "mn": 5.147065139609792,
+            "phi": 0.9,
+            "phi_mn": 4.632358625648813,
+            "phi_pn": -133.07762241293966,
+            "pn": -147.86402490326628
+          },
+          {
+            "c": 0.30329237732768527,
+            "mn": 4.824475960752534,
+            "phi": 0.9,
+            "phi_mn": 4.34202836467728,
+            "phi_pn": -133.68528592392028,
+            "pn": -148.53920658213363
+          },
+          {
+            "c": 0.28385635411847465,
+            "mn": 4.52165965972981,
+            "phi": 0.9,
+            "phi_mn": 4.069493693756829,
+            "phi_pn": -134.25400825805076,
+            "pn": -149.17112028672307
+          },
+          {
+            "c": 0.2656658584148264,
+            "mn": 4.237460745543843,
+            "phi": 0.9,
+            "phi_mn": 3.8137146709894587,
+            "phi_pn": -134.78628490045915,
+            "pn": -149.76253877828793
+          },
+          {
+            "c": 0.24864107251172846,
+            "mn": 3.9707839270383603,
+            "phi": 0.9,
+            "phi_mn": 3.573705534334524,
+            "phi_pn": -135.2844514169662,
+            "pn": -150.31605712996242
+          },
+          {
+            "c": 0.2327072936984229,
+            "mn": 3.7205919730723616,
+            "phi": 0.9,
+            "phi_mn": 3.3485327757651255,
+            "phi_pn": -135.75069370226703,
+            "pn": -150.83410411363002
+          },
+          {
+            "c": 0.2177946064719041,
+            "mn": 3.485903496687405,
+            "phi": 0.9,
+            "phi_mn": 3.137313147018664,
+            "phi_pn": -136.187057571374,
+            "pn": -151.31895285708222
+          },
+          {
+            "c": 0.20383757575610967,
+            "mn": 3.2657906945806316,
+            "phi": 0.9,
+            "phi_mn": 2.939211625122569,
+            "phi_pn": -136.59545773640656,
+            "pn": -151.7727308182295
+          },
+          {
+            "c": 0.19077495978068568,
+            "mn": 3.0593770679088386,
+            "phi": 0.9,
+            "phi_mn": 2.753439361117955,
+            "phi_pn": -136.9776862081174,
+            "pn": -152.19742912013047
+          },
+          {
+            "c": 0.17854944135947093,
+            "mn": 2.865835145907622,
+            "phi": 0.9,
+            "phi_mn": 2.57925163131686,
+            "phi_pn": -137.3354201590202,
+            "pn": -152.59491128780022
+          },
+          {
+            "c": 0.16710737638958595,
+            "mn": 2.6843842299161333,
+            "phi": 0.9,
+            "phi_mn": 2.4159458069245203,
+            "phi_pn": -137.67022928262026,
+            "pn": -152.9669214251336
+          },
+          {
+            "c": 0.15639855846756762,
+            "mn": 2.5142881720658723,
+            "phi": 0.9,
+            "phi_mn": 2.262859354859285,
+            "phi_pn": -137.9835826810409,
+            "pn": -153.3150918678232
+          },
+          {
+            "c": 0.1463759985897159,
+            "mn": 2.3548532000472187,
+            "phi": 0.9,
+            "phi_mn": 2.1193678800424967,
+            "phi_pn": -138.27685531126667,
+            "pn": -153.64095034585185
+          },
+          {
+            "c": 0.1369957189700033,
+            "mn": 2.2054257969443642,
+            "phi": 0.9,
+            "phi_mn": 1.9848832172499278,
+            "phi_pn": -138.551334018289,
+            "pn": -153.94592668698778
+          },
+          {
+            "c": 0.12821656007084414,
+            "mn": 2.065390643071359,
+            "phi": 0.9,
+            "phi_mn": 1.858851578764223,
+            "phi_pn": -138.80822318162703,
+            "pn": -154.23135909069669
+          },
+          {
+            "c": 0.12,
+            "mn": 1.9341686250000008,
+            "phi": 0.9,
+            "phi_mn": 1.7407517625000009,
+            "phi_pn": -139.04864999999998,
+            "pn": -154.4985
+          },
+          {
+            "c": 0.0,
+            "mn": 0.0,
+            "phi": 0.9,
+            "phi_mn": 0.0,
+            "phi_pn": -142.56,
+            "pn": -158.4
+          }
+        ]
+      }
+    },
+    "governing": [
+      {
+        "label": "Axial and bending",
+        "ratio": 0.387004255665323,
+        "ok": true
+      },
+      {
+        "label": "Axial, weak axis",
+        "ratio": 0.38765637912009904,
+        "ok": true
+      },
+      {
+        "label": "Slenderness kℓu/r",
+        "ratio": 0.4152249134948097,
+        "ok": true
+      },
+      {
+        "label": "Shear",
+        "ratio": 0.006255962714462222,
+        "ok": true
+      },
+      {
+        "label": "Steel ratio",
+        "ratio": 0.8181818181818181,
+        "ok": true
+      },
+      {
+        "label": "Bars",
+        "ratio": 0.6666666666666666,
+        "ok": true
+      },
+      {
+        "label": "Ties or spiral",
+        "ratio": 1.5,
+        "ok": false
+      }
+    ],
+    "passes": false
+  }
+}

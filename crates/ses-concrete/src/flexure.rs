@@ -44,7 +44,7 @@ pub fn as_min(bw: f64, d: f64, fc: f64, fy: f64) -> f64 {
     from_root.max(from_200)
 }
 
-fn beta1(fc: f64) -> f64 {
+pub fn beta1(fc: f64) -> f64 {
     if fc <= 4000.0 {
         0.85
     } else if fc >= 8000.0 {
@@ -64,11 +64,25 @@ fn phi_flexure(et: f64, ety: f64) -> f64 {
     }
 }
 
+/// The engineer's own values in place of the code's (`None`: the code's).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FlexureOwn {
+    pub phi: Option<f64>,
+    pub beta1: Option<f64>,
+    /// Least net tensile strain; 0.004 (9.3.3.1).
+    pub et_min: Option<f64>,
+}
+
 /// Single-layer rectangular section. When `pu > 0`, steel is increased by
 /// `pu/fy × (h/2)/d` per ACI R11.8.3.1 style wall strip (caller passes d≈h/2
 /// geometry through `d` and uses `as_` as provided; `pu` only affects φMn via
 /// the A_se adjustment used by walls).
 pub fn phi_mn_rect(sec: RectSection) -> WhitneyResult {
+    phi_mn_with(sec, FlexureOwn::default())
+}
+
+/// [`phi_mn_rect`] with the engineer's own φ, β1 and strain limit.
+pub fn phi_mn_with(sec: RectSection, own: FlexureOwn) -> WhitneyResult {
     if sec.b <= 0.0 || sec.d <= 0.0 || sec.as_ <= 0.0 || sec.fc <= 0.0 || sec.fy <= 0.0 {
         return WhitneyResult {
             a: 0.0,
@@ -87,14 +101,14 @@ pub fn phi_mn_rect(sec: RectSection) -> WhitneyResult {
         sec.as_
     };
     let a = (ase * sec.fy) / (0.85 * sec.fc * sec.b);
-    let c = a / beta1(sec.fc);
+    let c = a / own.beta1.unwrap_or_else(|| beta1(sec.fc));
     let et = if c > 0.0 {
         0.003 * (sec.d - c) / c
     } else {
         1.0
     };
     let ety = sec.fy / ES;
-    let phi = phi_flexure(et, ety);
+    let phi = own.phi.unwrap_or_else(|| phi_flexure(et, ety));
     let mn_in_lb = ase * sec.fy * (sec.d - a / 2.0);
     let mn = mn_in_lb / 12.0;
     let phi_mn = phi * mn;
@@ -105,7 +119,7 @@ pub fn phi_mn_rect(sec: RectSection) -> WhitneyResult {
         mn,
         phi_mn,
         et,
-        strain_ok: et >= 0.004,
+        strain_ok: et >= own.et_min.unwrap_or(0.004),
         ok: a > 0.0 && a < sec.d && phi_mn > 0.0,
     }
 }

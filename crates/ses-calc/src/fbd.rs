@@ -682,7 +682,9 @@ impl FreeBody {
                 }
                 let start = [b0[0] - ua[0] * 0.5 * ts, b0[1] - ua[1] * 0.5 * ts];
                 items.push(Item::Note { id: format!("diagram-{name}-t"), at: start, text: name.into(), size: ts, anchor: Anchor::End });
-                off += 2.0 * band + 0.06 * size;
+                // Beside an upright member the diagrams stand side by side, so
+                // each needs room for the value written over it.
+                off += 2.0 * band + if ua[1].abs() > ua[0].abs() { 0.18 } else { 0.06 } * size;
             }
             // Read the same numbers off anywhere along a level or upright member.
             if ua[0] > 0.999 || ua[1] > 0.999 {

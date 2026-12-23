@@ -137,6 +137,52 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     ..ConcreteBeamInput::default()
                 }),
             ));
+            // The engineer's own values (2026-12-23): a wide shallow beam of
+            // sand-lightweight concrete with no stirrups, then one with
+            // stirrups of another steel and every worked property typed.
+            use ses_concrete::beam::own::OwnValues;
+            out.push(Case::new(
+                "lightweight_with_own_factors",
+                to(ConcreteBeamInput {
+                    b_in: 36.0,
+                    stirrup_spacing_in: 0.0,
+                    dead_plf: 200.0,
+                    live_plf: 200.0,
+                    own_weight: true,
+                    own: OwnValues {
+                        lambda: Some(0.85),
+                        lambda_s: Some(0.8),
+                        wc_pcf: Some(115.0),
+                        phi_v: Some(0.6),
+                        phi_m: Some(0.85),
+                        beta1: Some(0.8),
+                        xi: Some(1.4),
+                        rho_prime: Some(0.004),
+                        sustained: Some(0.25),
+                        deflection: Some(480.0),
+                        why: "Sand-lightweight mix 4L".into(),
+                        ..OwnValues::default()
+                    },
+                    ..ConcreteBeamInput::default()
+                }),
+            ));
+            out.push(Case::new(
+                "beam_with_own_section_and_limits",
+                to(ConcreteBeamInput {
+                    own: OwnValues {
+                        d_in: Some(19.5),
+                        fyt: Some(40_000.0),
+                        x_in: Some(0.0),
+                        ec: Some(3_200_000.0),
+                        fr: Some(320.0),
+                        as_min: Some(0.6),
+                        et_min: Some(0.005),
+                        deep: Some(5.0),
+                        ..OwnValues::default()
+                    },
+                    ..ConcreteBeamInput::default()
+                }),
+            ));
         }
         "wood.beam" => {
             use ses_calc::loads::{CaseAmount, TypedLoad};
@@ -437,6 +483,69 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     ..ConcreteColumnInput::default()
                 }),
             ));
+            // The engineer's own values (2026-12-23): a tall tied column with
+            // a girt on its weak side, then a lightweight spiral one.
+            use ses_concrete::column::own::OwnValues;
+            out.push(Case::new(
+                "tied_with_own_slenderness_and_limits",
+                to(ConcreteColumnInput {
+                    height_ft: 18.0,
+                    b_in: 12.0,
+                    h_in: 18.0,
+                    bars_h: 3.0,
+                    own: OwnValues {
+                        k_weak: Some(0.9),
+                        lu_weak_ft: Some(9.0),
+                        r_h: Some(0.289),
+                        limit: Some(20.0),
+                        limit_weak: Some(25.0),
+                        ei: Some(0.35),
+                        beta_dns: Some(0.6),
+                        cm: Some(1.0),
+                        phi_k: Some(0.7),
+                        e_min_in: Some(1.5),
+                        e_min_weak_in: Some(1.2),
+                        ec: Some(3_000_000.0),
+                        legs: Some(3.0),
+                        d_h: Some(0.8),
+                        rho_max: Some(0.04),
+                        clear_in: Some(2.0),
+                        s_max_in: Some(8.0),
+                        why: "Girt at mid-height, S-201".into(),
+                        ..OwnValues::default()
+                    },
+                    ..ConcreteColumnInput::default()
+                }),
+            ));
+            out.push(Case::new(
+                "lightweight_spiral_with_own_factors",
+                to(ConcreteColumnInput {
+                    height_ft: 14.0,
+                    shape: Shape::Round,
+                    dia_in: 18.0,
+                    fc: 4_000.0,
+                    bars_round: 8.0,
+                    transverse: Transverse::Spiral,
+                    tie_spacing_in: 2.0,
+                    own: OwnValues {
+                        phi_c: Some(0.7),
+                        phi_t: Some(0.85),
+                        cap: Some(0.8),
+                        beta1: Some(0.8),
+                        phi_v: Some(0.6),
+                        lambda: Some(0.75),
+                        wc_pcf: Some(115.0),
+                        fyt: Some(40_000.0),
+                        klu_max: Some(80.0),
+                        rho_min: Some(0.005),
+                        bars_min: Some(8.0),
+                        pitch_min_in: Some(1.25),
+                        pitch_max_in: Some(2.5),
+                        ..OwnValues::default()
+                    },
+                    ..ConcreteColumnInput::default()
+                }),
+            ));
         }
         "wall_stud" => {
             // A 2x4 SPF stud in a 10 ft wall under a floor and a roof.
@@ -465,10 +574,33 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 to(TransferInput { length_ft: 16.0, wind_lb: 3000.0, seismic_lb: 6500.0, clip: "LTP4".into(), clip_spacing_in: 24.0, ..Default::default() }),
             ));
         }
-        "wood_shearwall" => out.push(Case::new(
-            "simple",
-            to(calc_wood_lateral::WoodShearwallInput::simple_example()),
-        )),
+        "wood_shearwall" => {
+            use calc_wood_lateral::WoodShearwallInput as In;
+            out.push(Case::new("simple", to(In::simple_example())));
+            out.push(Case::new("perforated", to(In::perforated_example())));
+            out.push(Case::new("force_transfer", to(In::force_transfer_example())));
+            // The engineer's own values (2026-12-23) on a wall of narrow
+            // piers, sheathed both sides, with a wet post.
+            let mut own = In { length_ft: 8.0, height_ft: 9.0, wind_lb: 1500.0, seismic_lb: 2000.0, end_post_plies: 2, ..In::simple_example() };
+            own.openings = vec![calc_wood_lateral::shearwall::Opening { x_ft: 2.7, width_ft: 2.6, sill_ft: 0.0, height_ft: 9.0 }];
+            own.side_b = Some(own.side_a.clone());
+            (own.cd, own.ie, own.allowable_drift_in, own.delta_a_in) = (Some(4.0), Some(1.0), Some(2.7), 0.125);
+            (own.bolt_allowable_lb, own.bolt_spacing_in) = (Some(1376.0), Some(32.0));
+            own.own = ses_wood::shearwall::own::OwnValues {
+                f_e: Some(0.91),
+                f_d: Some(0.46),
+                vn_a: Some(700.0),
+                vn_b: Some(700.0),
+                slim_e: Some(0.6),
+                cm_c: Some(0.8),
+                cp: Some(0.9),
+                section: own.sheathing(),
+                stock: own.post(),
+                why: "tested panel; SDS 1.0".into(),
+                ..Default::default()
+            };
+            out.push(Case::new("two_sides_with_own_factors", to(own)));
+        }
         "wood_diaphragm" => {
             use calc_wood_lateral::diaphragm::{Distribution, EarthLoad, WindLoad, WoodDiaphragmInput as In};
             out.push(Case::new("simple", to(In::simple_example())));
@@ -507,6 +639,25 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 "earth_seismic_basis",
                 to(In { earth_basis: calc_wood_lateral::diaphragm::EarthBasis::Seismic, ..In::three_lines_earth_example() }),
             ));
+            // The engineer's own values (2026-12-23), on a tested sheathing
+            // schedule and a wet chord, both ways of sharing the load.
+            let mut own = In { distribution: Distribution::Envelope, ..In::three_lines_earth_example() };
+            own.own = ses_wood::diaphragm::own::OwnValues {
+                f_e: Some(0.91),
+                f_h_resist: Some(0.0),
+                torsion: Some(0.075),
+                omega_h: Some(2.4),
+                cf: Some(1.0),
+                ct: Some(0.9),
+                aspect: Some(3.0),
+                why: "Redundancy 1.3; soil may be dug away".into(),
+                ..Default::default()
+            };
+            for (field, v) in [("vn", 760.0), ("ga", 20.0), ("ft", 500.0), ("cm", 0.95)] {
+                *own.own.slot(field).expect("a field") = Some(v);
+                own.claim(field);
+            }
+            out.push(Case::new("three_lines_with_own_factors", to(own)));
         }
         "snow_criteria" => {
             // A two-story block with a gable roof sliding onto a flat
