@@ -15,6 +15,8 @@ mod work;
 
 pub use describe::{GOVERNING, diagrams, elevation, free_body, lengths_text, section, views};
 pub use inputs::schema;
+pub(crate) use opened::basis_of;
+pub(crate) use work::n0;
 pub use work::{page_steps, work_of, work_steps};
 use serde_json::{Value, json};
 use ses_calc::exprs::Derived;

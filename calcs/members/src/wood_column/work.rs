@@ -11,6 +11,7 @@ use ses_calc::sketch::View;
 use ses_calc::work::Work;
 use ses_wood::column::{ColumnCombo, WoodColumnInput, WoodColumnResult, worst_axial};
 
+use super::opened;
 use super::describe::{capacity, elevation, fastening, loads, section};
 
 pub fn work(input: &Value, outcome: &Outcome) -> Work {
@@ -71,12 +72,31 @@ fn uplift_body(i: &WoodColumnInput, r: &WoodColumnResult, combo: &str, t: f64) -
 
 pub fn work_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Work {
     let mut w = Work::of_steps(&r.steps);
+    // Every combination, right after the loads it adds up.
+    let at = w.steps.iter().position(|s| s.title.starts_with("Axial load by case")).map_or(0, |k| k + 1);
+    w.steps.insert(at, opened::combos_step(i, r));
+    for (k, s) in w.steps.iter_mut().enumerate() {
+        s.n = (k + 1).to_string();
+        // With the edition, so the audit can look each clause up.
+        for r in &mut s.refs {
+            if let Some(rest) = r.strip_prefix("AWC NDS ") {
+                *r = format!("NDS 2024 {rest}");
+            }
+        }
+        if s.title.starts_with("Post base") {
+            s.refs.push("Simpson Strong-Tie ABA, ABU and ABW product data; ICC-ES ESR-1622".into());
+        }
+    }
     let gov = worst_axial(&r.combos);
     let view = |id: &str, title: &str, sketch| View { id: id.into(), title: title.into(), sketch };
     for (n, t) in w.titles() {
         let after = |p: &str| t.strip_prefix(p).map(str::trim).map(str::to_string);
         if t == "Section" || t == ses_wood::own::OWN_STEP {
             w.add_view(&n, view("section", "Section and the axis that buckles", section(i, Some(r))));
+        } else if t == opened::COMBOS {
+            if let Some(c) = gov {
+                w.add_body(&n, body(i, r, c));
+            }
         } else if t.starts_with("Axial load by case") {
             w.add_view(&n, view("loads", "Axial load by case", loads(i, Some(r))));
             if let Some(c) = gov {
@@ -123,17 +143,9 @@ pub fn work_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Work {
                 if i.sheathed { "braced by sheathing".to_string() } else if i.weak_unbraced_ft > 0.0 && i.weak_unbraced_ft < i.height_ft { format!("braced every {} ft", num(i.weak_unbraced_ft)) } else { "free over the height".to_string() }
             ),
         ),
-        ("Load on the footing (service)".to_string(), {
-            let names = ["D", "L", "S", "Lr", "W", "E"];
-            let cases: Vec<String> = names.iter().zip(&r.by_case).filter(|(_, v)| **v != 0.0).map(|(n, v)| format!("{n} {}", num(v.round()))).collect();
-            format!("{} lb", cases.join(" · "))
-        }),
         ("Allowable load P′ (D + L)".to_string(), format!("{} lb", num(r.p_allow_lb.round()))),
         ("Tallest that passes".to_string(), format!("{:.2} ft", r.max_height_ft)),
     ];
-    if r.uplift_lb > 0.0 {
-        key.push(("Net uplift, ASD".into(), format!("{} lb", num(r.uplift_lb.round()))));
-    }
     if let Some(b) = &r.post_base {
         key.push(("Post base".into(), format!("Simpson {}, {}, {}", b.model, b.fasteners, b.anchor)));
     }
@@ -142,5 +154,16 @@ pub fn work_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Work {
     }
     key.truncate(ses_calc::work::SUMMARY_KEY_ROWS);
     w.key = key;
+    for (starts, mut t) in opened::tables(i, r) {
+        t.steps = w.titles().into_iter().filter(|(_, title)| title.starts_with(starts)).map(|(n, _)| n).collect();
+        if !t.steps.is_empty() {
+            w.tables.push(t);
+        }
+    }
+    w.basis = opened::basis(i);
+    w.checks = opened::checks(i, r);
+    w.passes_on = Some(opened::passes_on(r));
+    w.diagram = Some(view("capacity", "Allowable load against height", capacity(i, Some(r))));
+    w.second = opened::second(i, r);
     w
 }

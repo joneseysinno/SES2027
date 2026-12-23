@@ -1684,7 +1684,7 @@
         },
         {
           "check": null,
-          "formula": "Fc* = Fc·CD·CM·Ct·CF·Ci;  CP = Kf·[(1 + FcE/Fc*)/2c − √(((1 + FcE/Fc*)/2c)² − (FcE/Fc*)/c)]",
+          "formula": "Fc* = Fc·CD·CM·Ct·CF·Ci;  α = (1 + FcE/Fc*)/2c;  CP = Kf·[α − √(α² − (FcE/Fc*)/c)]",
           "n": "5",
           "note": "CP falls from 1 (a short column crushes) toward 0 (a long one buckles elastically). Kf is 1 about the strong axis, and the lower CP of the two axes is used.",
           "refs": [
@@ -1734,7 +1734,7 @@
               "title": "Column stability factor"
             }
           ],
-          "result": "fc = 83 psi ≤ Fc′ = 612 psi → 14%",
+          "result": "fc = 83 psi, Fc′ = 612 psi → 14%",
           "subst": "P = 2,517 lb;  fc = 2,517 lb / 30.25 in²",
           "title": "Compression, D + 0.7S"
         },
@@ -1768,7 +1768,7 @@
             }
           ],
           "result": "a1 = 85 psi, ratio = 0.234",
-          "subst": "fb1 = 0 psi (wind 0 psf × 0 ft);  fe1 = 83 psi (e1 = 0.92 in);  Fb1′ = 862 psi;  FcE1 = 1,002 psi;  fe2 = 83 psi (e2 = 0.92 in);  Fb2′ = 862 psi;  FcE2 = 1,002 psi;  cannot roll over",
+          "subst": "fb1 = 0 psi (wind 0 psf × 0 ft);  fe1 = 83 psi;  e1 = 0.92 in;  Fb1′ = 862 psi;  FcE1 = 1,002 psi;  fe2 = 83 psi;  e2 = 0.92 in;  Fb2′ = 862 psi;  FcE2 = 1,002 psi;  cannot roll over",
           "title": "Compression and bending, D + 0.7S"
         },
         {

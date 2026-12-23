@@ -10,6 +10,7 @@
 
 mod describe;
 mod inputs;
+mod opened;
 pub mod page;
 pub mod work;
 
@@ -85,7 +86,7 @@ impl Method for WoodColumnCalc {
         // every combination, bent or not; end grain bearing takes the worst
         // combination for its duration, not the heaviest; uplift adds the
         // wind's bending; the post base and the nailing are chosen
-        // (ADR 0147).
+        // (ADR 0150).
         MethodVersion::new(4, 0, 0)
     }
 

@@ -1,4 +1,4 @@
-# 0147 A post is checked about both axes, off centre both ways, down to its base
+# 0150 A post is checked about both axes, off centre both ways, down to its base
 
 Status: Proposed 2026-12-23 (aj: "analyze each member and every system ... a complete analysis"; sheet 7 of the residential wood sheets).
 
@@ -16,7 +16,7 @@ Context: `wood.column` 3.1.0 was run against the Bailey house's 6x6 posts and ND
 * **Uplift adds the wind's bending** in the same combination (3.9.1).
 * **The post base is chosen** (`ses_hardware::bases`): Simpson ABA, ABW and ABU, the least that holds the loads, or the engineer's own pick. Where the catalog and ESR-1622 differ the lower load is used. None is offered for a species or a size the tables do not list.
 * **The nails or bolts of a built-up post are scheduled** (15.3.3, 15.3.4). Kf depends on them.
-* **The one page's key results are what the checks table does not say**: the post, its height and bracing, the load on the footing by case, the allowable load, the base and the plies. They used to repeat the checks.
+* **The three results follow ADR 0148**: checks with demand and capacity, load to the footing by case, every load and combination in a table, and a second look: the buckling stress from the column's own bent shape, CP as the root of its equation, and the exact M·sec(u) of a bent column.
 
 King and trimmer studs at wall openings are sized on the stud wall sheet. This sheet has posts under beams and girder trusses.
 

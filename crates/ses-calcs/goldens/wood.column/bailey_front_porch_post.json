@@ -1683,7 +1683,7 @@
         },
         {
           "check": null,
-          "formula": "Fc* = Fc·CD·CM·Ct·CF·Ci;  CP = Kf·[(1 + FcE/Fc*)/2c − √(((1 + FcE/Fc*)/2c)² − (FcE/Fc*)/c)]",
+          "formula": "Fc* = Fc·CD·CM·Ct·CF·Ci;  α = (1 + FcE/Fc*)/2c;  CP = Kf·[α − √(α² − (FcE/Fc*)/c)]",
           "n": "5",
           "note": "CP falls from 1 (a short column crushes) toward 0 (a long one buckles elastically). Kf is 1 about the strong axis, and the lower CP of the two axes is used.",
           "refs": [
@@ -1733,7 +1733,7 @@
               "title": "Column stability factor"
             }
           ],
-          "result": "fc = 124 psi ≤ Fc′ = 612 psi → 20%",
+          "result": "fc = 124 psi, Fc′ = 612 psi → 20%",
           "subst": "P = 3,745 lb;  fc = 3,745 lb / 30.25 in²",
           "title": "Compression, D + 0.7S"
         },

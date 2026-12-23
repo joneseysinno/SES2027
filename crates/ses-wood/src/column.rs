@@ -1204,6 +1204,11 @@ pub fn combos_of(i: &WoodColumnInput, sec: &ColumnSection, f: &ColumnFactors, ca
     run(i, &b, cases)
 }
 
+/// Ft′ of the pulls, which are all wind or earthquake, psi.
+pub fn ft_adj(i: &WoodColumnInput) -> Result<f64, String> {
+    Ok(build(i)?.ft_base * cd_of(i, "ten_minutes")?)
+}
+
 /// The post base for a sawn post on concrete under these loads, lb.
 pub fn base_pick(i: &WoodColumnInput, down: f64, up: f64) -> Option<BasePick> {
     if !base_wanted(i) || !matches!(i.species, Species::DougFirLarch | Species::SouthernPine) {
@@ -1508,7 +1513,7 @@ fn steps(i: &WoodColumnInput, b: &Built, shown: &Shown<'_>) -> Vec<Step> {
         step(
             &format!("Column stability factor, {}", c.name),
             refs,
-            "Fc* = Fc·CD·CM·Ct·CF·Ci;  CP = Kf·[(1 + FcE/Fc*)/2c − √(((1 + FcE/Fc*)/2c)² − (FcE/Fc*)/c)]",
+            "Fc* = Fc·CD·CM·Ct·CF·Ci;  α = (1 + FcE/Fc*)/2c;  CP = Kf·[α − √(α² − (FcE/Fc*)/c)]",
             format!(
                 "Fc* = {} psi × {:.2} × {:.2} × {:.2} × {:.2} × {:.2}{};  c = {};  FcE1/Fc* = {:.3}{}{}",
                 n0(f.fc), c.cd, f.cm_fc, f.ct, f.cf_fc, f.ci_fc,
@@ -1530,7 +1535,7 @@ fn steps(i: &WoodColumnInput, b: &Built, shown: &Shown<'_>) -> Vec<Step> {
             vec![awc("3.6", "Compression members: general"), awc("3.7.1", "Column stability factor")],
             "fc = P/A ≤ Fc′",
             format!("P = {} lb;  fc = {} lb / {:.2} in²", n0(c.p), n0(c.p), sec.area),
-            format!("fc = {} psi ≤ Fc′ = {} psi → {:.0}%", n0(c.fc), n0(c.fc_adj), c.axial_ratio() * 100.0),
+            format!("fc = {} psi, Fc′ = {} psi → {:.0}%", n0(c.fc), n0(c.fc_adj), c.axial_ratio() * 100.0),
             chk(c.axial_ratio(), format!("fc/Fc′ = {:.2}", c.axial_ratio())),
             "",
         );
@@ -1551,11 +1556,11 @@ fn steps(i: &WoodColumnInput, b: &Built, shown: &Shown<'_>) -> Vec<Step> {
                 "(fc/Fc′)² + a1/[Fb1′(1 − fc/FcE1)] ≤ 1.0;  a1 = fb1 + fe1(1 + 0.234 fc/FcE1)"
             },
             format!(
-                "fb1 = {} psi (wind {} psf × {} ft);  fe1 = {} psi (e1 = {} in);  Fb1′ = {} psi;  FcE1 = {} psi{}",
+                "fb1 = {} psi (wind {} psf × {} ft);  fe1 = {} psi;  e1 = {} in;  Fb1′ = {} psi;  FcE1 = {} psi{}",
                 n0(c.fb - c.fe), i.wind_psf, i.wind_width_ft, n0(c.fe), i.ecc_in, n0(c.fb_adj), n0(f.fce_strong),
                 if both {
                     format!(
-                        ";  fe2 = {} psi (e2 = {} in);  Fb2′ = {} psi;  {};  {}",
+                        ";  fe2 = {} psi;  e2 = {} in;  Fb2′ = {} psi;  {};  {}",
                         n0(c.fe_weak), i.ecc_weak_in, n0(c.fb_weak_adj),
                         f.fce_weak.map_or("weak axis braced".into(), |x| format!("FcE2 = {} psi", n0(x))),
                         f.fbe.map_or("cannot roll over".into(), |x| format!("FbE = {} psi", n0(x)))

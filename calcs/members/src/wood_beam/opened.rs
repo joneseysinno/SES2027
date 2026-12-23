@@ -451,8 +451,13 @@ pub fn passes_on(r: &WoodBeamResult) -> StepTable {
 
 /// The codes this run is worked to.
 pub fn basis(i: &WoodBeamInput) -> Vec<String> {
-    let edition = ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone());
-    let ibc = match i.asce7.as_str() {
+    basis_of(&i.asce7)
+}
+
+/// The same for any wood member checked by ASD.
+pub fn basis_of(asce7: &str) -> Vec<String> {
+    let edition = ses_codes::combos::edition_id(asce7).unwrap_or_else(|| asce7.to_string());
+    let ibc = match asce7 {
         "asce-7-22" => "IBC 2024",
         "asce-7-16" => "IBC 2021",
         _ => "",
