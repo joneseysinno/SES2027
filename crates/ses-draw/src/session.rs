@@ -9,6 +9,7 @@
 //! | a face                        | a solid                                 |
 //! | a solid's end                 | a longer or shorter solid               |
 //! | a side of a drawn solid       | a wider or narrower solid               |
+//! | a side of a library shape, or a picked solid's dot | nothing: it moves  |
 //! | the ground or a face, Profile | a library shape laid along the pull     |
 //!
 //! On a face the grid lies on that face from its nearest corner, and ties
@@ -18,6 +19,9 @@
 //! edge; two, with a comma, are from the nearest edge each way. What caught
 //! the spot is kept with the piece ([`crate::keep`]) and named beside the
 //! cursor; Shift puts it there without keeping why.
+//!
+//! An end pulled near another piece's face catches it, and runs up to it
+//! from then on ([`crate::upto`]).
 //!
 //! A press that does not move is a click: it puts a point or a standing
 //! profile down, or picks. After (or during) a pull, typing a length and
@@ -34,7 +38,17 @@ use crate::detail::{Edit, thinnest};
 use crate::drawing::{Drawing, FaceId, On, Piece, Plane, Shape, clockwise, key};
 use crate::field::{Field, Span};
 use crate::keep::{self, Keep, Kept};
+use crate::line::Part;
 use crate::profile::Profile;
+use crate::sets::Common;
+
+mod finish;
+mod hold;
+mod snap;
+
+use finish::Offer;
+pub use hold::{Blank, Choice, Phrase};
+use snap::Row;
 
 /// What a press on nothing in particular does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,8 +84,11 @@ enum Grab {
     Point { piece: u32, i: usize },
     Line { piece: u32, i: usize },
     Face { piece: u32, face: FaceId },
-    /// A place to start something: on a face or the ground.
-    Place { on: Option<On>, at: [Length; 2] },
+    /// A placed piece, to move it.
+    Move { piece: u32 },
+    /// A place to start something: on a face or the ground, what caught it
+    /// there, and how many other answers Tab has.
+    Place { on: Option<On>, at: [Length; 2], kept: Kept, row: Option<Row>, others: usize },
 }
 
 /// A press, what it was on, and the drawing before it.
@@ -128,6 +145,8 @@ const POINT_PX: f64 = 11.0;
 const LINE_PX: f64 = 7.0;
 /// Within this of square, of the middle or of the first point: on it.
 const SNAP_PX: f64 = 8.0;
+/// Touching another piece goes before a whole step.
+const MEET_PX: f64 = 12.0;
 const CLICK_PX: f64 = 4.0;
 
 const DRAW: [f32; 4] = [1.0, 0.72, 0.25, 1.0];
@@ -136,6 +155,7 @@ const MARK: [f32; 4] = [0.45, 0.85, 1.0, 1.0];
 const NEAR: [f32; 4] = [0.45, 0.85, 1.0, 1.0];
 const FAR: [f32; 4] = [0.45, 0.85, 1.0, 0.4];
 const CAUGHT: [f32; 4] = [1.0, 0.82, 0.28, 1.0];
+const WRONG: [f32; 4] = [1.0, 0.35, 0.3, 1.0];
 /// Moving on this far leaves the last pull be, so typing is for the next.
 const ON_PX: f64 = 40.0;
 
@@ -170,6 +190,16 @@ pub struct Session {
     sent: Vec<Drawing>,
     /// Someone else's change that came in during a pull.
     waiting: Option<Drawing>,
+    /// The last pieces pointed at or put down, the latest last: what lines
+    /// up with a spot is looked for among these.
+    awake: Vec<u32>,
+    /// How often Tab was pressed for this spot, and where.
+    turn: usize,
+    turned_at: (f64, f64),
+    /// The rest of what was done twice.
+    offer: Option<Offer>,
+    /// What the next number typed is for.
+    asking: Option<Blank>,
 }
 
 fn q(l: Length) -> f64 {
@@ -279,7 +309,10 @@ impl Session {
         self.last = None;
         self.typed.clear();
         self.selected = self.selected.filter(|&s| self.drawing.get(s).is_some());
+        self.offer = None;
+        self.asking = None;
         if fit {
+            self.awake.clear();
             c.set_scene(self.scene());
             c.grid.set_zero(ground());
         }
@@ -308,6 +341,9 @@ impl Session {
         self.hover = None;
         self.typed.clear();
         self.said = None;
+        self.turn = 0;
+        self.offer = None;
+        self.asking = None;
     }
 
     /// The Profile tool's shape. False when the library has none by that
@@ -428,7 +464,13 @@ impl Session {
         let over = (self.tool != Tool::Pull)
             .then(|| c.pick(px).and_then(|h| self.thing_hit(&h)))
             .flatten();
-        self.drawing.keep_things(over.as_ref().map(|o| o.0.as_str()));
+        // Those that are awake stay as long as a tool is out.
+        let awake: Vec<String> = match self.tool {
+            Tool::Pull => Vec::new(),
+            _ => self.awake.iter().filter_map(|a| self.drawing.get(*a)?.thing().map(String::from)).collect(),
+        };
+        let but: Vec<&str> = awake.iter().map(String::as_str).chain(over.as_ref().map(|o| o.0.as_str())).collect();
+        self.drawing.keep_things(&but);
         if let Some((name, lo, hi)) = over
             && self.drawing.thing(&name).is_none()
         {
@@ -535,13 +577,18 @@ impl Session {
     }
 
     fn grab_at(&self, c: &Controls, px: (f64, f64)) -> Option<Grab> {
-        if let Some(g) = self.wire_at(c, px) {
+        if let Some(g) = self.handle_at(c, px).or_else(|| self.wire_at(c, px)) {
             return Some(g);
         }
         let face = self.face_at(c, px).map(|(on, _)| on);
         let thing = face.is_some_and(|on| self.drawing.get(on.piece).is_some_and(|p| p.thing().is_some()));
         if let Some(on) = face.filter(|_| !thing) {
             let flat = self.drawing.get(on.piece).is_some_and(|p| p.pull.is_zero());
+            // A library shape keeps its sides, so they move it.
+            let named = self.drawing.get(on.piece).is_some_and(|p| matches!(p.shape, Shape::Named(_)));
+            if self.tool == Tool::Pull && !flat && named && matches!(on.face, FaceId::Side(_)) {
+                return Some(Grab::Move { piece: on.piece });
+            }
             if self.tool == Tool::Pull || flat {
                 return Some(Grab::Face { piece: on.piece, face: on.face });
             }
@@ -551,13 +598,8 @@ impl Session {
         }
         let plane = self.drawing.plane(face)?;
         let [u, v] = meets(c, &plane, px)?;
-        let near = self.per_px(c, plane.point([l(u), l(v)])) * SNAP_PX;
-        let step = q(c.snap_step()).max(1.0);
-        let at = match face.and_then(|on| self.drawing.field(on)) {
-            Some(f) => f.settle([u, v], [false; 2], near, step),
-            None => [u, v].map(|x| if x.abs() < near { 0.0 } else { (x / step).round() * step }),
-        };
-        Some(Grab::Place { on: face, at: at.map(l) })
+        let s = self.place_at(c, face, [u, v]);
+        Some(Grab::Place { on: face, at: s.at.map(l), kept: s.kept, row: s.row, others: s.others })
     }
 
     fn per_px(&self, c: &Controls, at: LVec3) -> f64 {
@@ -582,10 +624,11 @@ impl Session {
             Grab::Point { piece, i } => self.pull_point(c, &mut d, piece, i, held, by)?,
             Grab::Line { piece, i } => self.pull_line(c, &mut d, piece, i, held, by)?,
             Grab::Face { piece, face } => self.pull_face(c, &mut d, piece, face, held, by)?,
-            Grab::Place { on, at } => match held.tool {
+            Grab::Move { piece } => self.move_piece(c, &mut d, piece, held, by)?,
+            Grab::Place { on, at, kept, row, .. } => match held.tool {
                 Tool::Pull => return Ok(()),
                 Tool::Point => {
-                    let kept = self.kept(on, at, held.free);
+                    let kept = if held.free { [None; 2] } else { kept };
                     let id = d.add(Piece { kept, ..point(on, at) });
                     self.selected = Some(id);
                     self.pull_point(c, &mut d, id, 0, held, by)?;
@@ -601,15 +644,26 @@ impl Session {
                             on,
                             over: None,
                             at,
-                            kept: self.kept(on, at, held.free),
+                            kept: if held.free { [None; 2] } else { kept },
                             lay: Some([l(to[0]), l(to[1])]),
                             shape: Shape::Named(self.profile.clone()),
                             pull: match by {
                                 By::Exactly(n) => n.abs(),
                                 By::Cursor(_) => l(to[0].hypot(to[1])),
                             },
+                            upto: None,
+                            pins: [false, false, matches!(by, By::Exactly(_))],
                         });
+                        if let Some(row) = row.filter(|_| !held.free) {
+                            d.join_row(row, id);
+                        }
                         self.selected = Some(id);
+                        if let By::Cursor(px) = by
+                            && let Some(m) = meets(c, &plane, px)
+                        {
+                            let raw = (m[0] - q(at[0])) * u[0] + (m[1] - q(at[1])) * u[1];
+                            self.run_to(c, &mut d, id, raw, held.free);
+                        }
                     }
                 }
             },
@@ -736,8 +790,13 @@ impl Session {
     fn pull_face(&self, c: &Controls, d: &mut Drawing, id: u32, face: FaceId, held: &mut Held, by: By) -> Result<(), String> {
         let step = q(c.snap_step()).max(1.0);
         let plane = d.plane(Some(On { piece: id, face })).ok_or("That face is gone")?;
+        let mut raw = None;
         let p = d.get_mut(id).ok_or("That piece is gone")?;
-        let (named, was, joint) = (p.name(), q(p.pull), p.detail().is_some());
+        let (named, was, joint, upto) = (p.name(), q(p.pull), p.detail().is_some(), p.upto);
+        if Session::length_pinned(d, id) && matches!(by, By::Cursor(_)) && !matches!(face, FaceId::Side(_)) {
+            return Err(format!("{named} is pinned at {}. Type a length, or click it below to unpin it", c.format.format(l(was.abs()))));
+        }
+        let p = d.get_mut(id).ok_or("That piece is gone")?;
         // A plate is thickened by the eighth, however far away it is.
         let step = if joint { step.min(q(thinnest())) } else { step };
         let far = |px| along(c, held.at, plane.normal(), px).ok_or("Turn the view a little to pull this way");
@@ -746,18 +805,31 @@ impl Session {
                 let out = if was < 0.0 { -1.0 } else { 1.0 };
                 let to = match by {
                     By::Exactly(n) => q(n) * if held.dir[0] < 0.0 { -1.0 } else { 1.0 },
-                    By::Cursor(px) => ((was + far(px)? * out) / step).round() * step,
+                    By::Cursor(px) => {
+                        let to = was + far(px)? * out;
+                        raw = Some(to).filter(|to| !joint && was * to >= 0.0);
+                        (to / step).round() * step
+                    }
                 };
                 let to = if joint { to.max(q(thinnest())) } else { to };
                 // Pulling a solid shut leaves it a face, never inside out.
                 let to = if was != 0.0 && to * was < 0.0 { 0.0 } else { to };
                 held.dir = [if to == 0.0 { out } else { to.signum() }, 0.0];
-                p.pull = l(to);
+                if let Some(raw) = raw.filter(|_| upto.is_some() && self.turn % 2 == 1) {
+                    // Tab: what it runs up to comes along.
+                    let to = (raw / step).round() * step;
+                    return self.bring(d, id, if to * was > 0.0 { to } else { was });
+                }
+                // Pulled off what it ran up to, unless it catches again.
+                p.upto = None;
+                p.pins[2] = !joint && matches!(by, By::Exactly(_));
+                d.lengthen(id, l(to));
             }
             FaceId::Start => {
                 let Some(lay) = p.lay else {
                     return Err(format!("This end of {named} is where it starts. Pull the other end"));
                 };
+                let exact = matches!(by, By::Exactly(_));
                 let by = match by {
                     By::Exactly(n) => q(n) - was,
                     By::Cursor(px) => ((was + far(px)?) / step).round() * step - was,
@@ -767,8 +839,10 @@ impl Session {
                 let old = p.at;
                 p.at = moved(p.at, [-u[0] * by, -u[1] * by]);
                 p.pull = l(was + by);
+                p.pins[2] = exact;
                 // It is held by how far it was pulled to, the way it moved.
                 let p = p.clone();
+                d.lengthen(id, p.pull);
                 let field = d.measured_on(&p).and_then(|on| d.field(on));
                 if let (Some(f), Some(o)) = (field, d.get_mut(id)) {
                     let now = f.kept(p.at.map(q), [true; 2]);
@@ -799,20 +873,49 @@ impl Session {
                 shift_side(pts, closed, i, [u[1] * s, -u[0] * s]);
             }
         }
+        if let Some(raw) = raw {
+            self.run_to(c, d, id, raw, held.free);
+        }
         Ok(())
     }
 
-    /// What caught the spot `at`, to be kept: nothing on the ground, or when
-    /// `free`.
-    fn kept(&self, on: Option<On>, at: [Length; 2], free: bool) -> Kept {
-        on.filter(|_| !free)
-            .and_then(|on| self.drawing.field(on))
-            .map(|f| f.kept(at.map(q), [false; 2]))
-            .unwrap_or_default()
+    /// Have the end of `id`, pulled as far as `raw`, catch the first piece
+    /// it comes near, and keep it unless `free`.
+    fn run_to(&self, c: &Controls, d: &mut Drawing, id: u32, raw: f64, free: bool) {
+        let Some(frame) = d.frames().get(&id).copied() else { return };
+        let end = frame.pos + LVec3::from_q(frame.rot * DVec3::Z * raw);
+        let near = self.per_px(c, end) * MEET_PX;
+        let stop = d.stops(id, raw.signum()).into_iter().find(|(_, long)| (q(*long) - raw).abs() < near);
+        if let Some((on, long)) = stop {
+            if !free {
+                d.part(Common::Same, id);
+            }
+            d.lengthen(id, long);
+            if let Some(p) = d.get_mut(id).filter(|_| !free) {
+                p.upto = Some(on);
+            }
+            return;
+        }
+        // As long as an alike piece that is awake.
+        if d.set_of(Common::Same, id).is_some() {
+            return;
+        }
+        let name = d.get(id).map(Piece::name);
+        let like = self.awake_in(d).into_iter().rev().find(|&a| {
+            let alike = |p: &Piece| p.id != id && Some(p.name()) == name && matches!(p.shape, Shape::Named(_)) && p.solid();
+            d.get(a).is_some_and(|p| alike(p) && (q(p.pull) - raw).abs() < near)
+        });
+        if let Some(long) = like.and_then(|a| d.get(a)).map(|p| p.pull) {
+            d.lengthen(id, long);
+            if let Some(a) = like.filter(|_| !free) {
+                d.same_length(id, a);
+            }
+        }
     }
 
-    /// Put down what a click with the tool out makes.
-    fn put(&mut self, tool: Tool, on: Option<On>, at: [Length; 2], kept: Kept) {
+    /// Put down what a click with the tool out makes. `typed` ways are
+    /// pinned.
+    fn put(&mut self, tool: Tool, on: Option<On>, at: [Length; 2], kept: Kept, typed: [bool; 2]) {
         let piece = match tool {
             Tool::Pull => return,
             Tool::Point => Piece { kept, ..point(on, at) },
@@ -822,7 +925,17 @@ impl Session {
                 ..point(on, at)
             },
         };
-        self.selected = Some(self.drawing.add(piece));
+        let pins = [typed[0], typed[1], false];
+        self.selected = Some(self.drawing.add(Piece { pins, ..piece }));
+    }
+
+    /// After something was put down, moved or pulled: it is awake, and what
+    /// was done twice is offered for the rest.
+    fn done(&mut self) {
+        if let Some(id) = self.selected.filter(|id| self.drawing.get(*id).is_some()) {
+            self.wake(id);
+            self.offer = self.offer_for(id);
+        }
     }
 
     /// Keep what a pull or a click made.
@@ -855,6 +968,8 @@ impl Session {
         c.cursor = Some(px);
         self.said = None;
         self.typed.clear();
+        self.offer = None;
+        self.asking = None;
         self.meet(c, px);
         let Some(grab) = self.grab_at(c, px) else {
             self.selected = None;
@@ -871,11 +986,12 @@ impl Session {
         };
         let at = match grab {
             Grab::Face { .. } => self.face_at(c, px).map(|(_, at)| at),
+            Grab::Move { piece } => self.grabbed_at(c, piece, px),
             Grab::Point { piece, .. } | Grab::Line { piece, .. } => {
                 let plane = Plane { frame: self.frame(piece) };
                 meets(c, &plane, px).map(|[u, v]| plane.point([l(u), l(v)]))
             }
-            Grab::Place { on, at } => self.drawing.plane(on).map(|p| p.point(at)),
+            Grab::Place { on, at, .. } => self.drawing.plane(on).map(|p| p.point(at)),
         };
         let held = Held {
             grab,
@@ -891,11 +1007,25 @@ impl Session {
         if !matches!(grab, Grab::Place { .. }) {
             self.lay_grid(c, Some(&held));
         }
+        // Tab picked the spot; what is pulled from it starts fresh.
+        self.turn = 0;
         self.held = Some(held);
         true
     }
 
+    /// Where a piece was grabbed to move it: its side, or its dot.
+    fn grabbed_at(&self, c: &Controls, piece: u32, px: (f64, f64)) -> Option<LVec3> {
+        match self.handle_at(c, px) {
+            Some(_) => self.handle().map(|(_, at)| at),
+            None => self.face_at(c, px).filter(|(on, _)| on.piece == piece).map(|(_, at)| at),
+        }
+    }
+
     pub fn pointer_move(&mut self, c: &mut Controls, px: (f64, f64)) -> bool {
+        // Tab was for the spot it was pressed at. In the hand it holds on.
+        if self.held.is_none() && (px.0 - self.turned_at.0).hypot(px.1 - self.turned_at.1) > SNAP_PX {
+            self.turn = 0;
+        }
         let Some(mut held) = self.held.take() else {
             let redraw = c.pointer_move(px);
             let was = self.hover;
@@ -911,7 +1041,8 @@ impl Session {
         held.moved |= (px.0 - held.px.0).hypot(px.1 - held.px.1) > CLICK_PX;
         if held.moved {
             self.said = self.pull(c, &mut held, By::Cursor(px)).err();
-            if let Grab::Point { piece, .. } | Grab::Line { piece, .. } | Grab::Face { piece, .. } = held.grab {
+            self.wake_under(c, px, &mut held);
+            if let Grab::Point { piece, .. } | Grab::Line { piece, .. } | Grab::Face { piece, .. } | Grab::Move { piece } = held.grab {
                 self.selected = Some(piece);
             }
             self.show(c);
@@ -929,23 +1060,50 @@ impl Session {
             let stale = self.waiting.is_some();
             self.keep(held.base.clone());
             // Where it was let go: typing is for this until the hand moves on.
-            self.last = (!stale).then_some(Held { px, ..held });
+            // A piece that was moved has no length to type.
+            self.last = (!stale && !matches!(held.grab, Grab::Move { .. })).then_some(Held { px, ..held });
+            self.done();
         } else {
             match held.grab {
-                Grab::Place { on, at } => {
-                    let kept = self.kept(on, at, held.free);
-                    self.put(held.tool, on, at, kept);
+                Grab::Place { on, at, kept, row, .. } => {
+                    let kept = if held.free { [None; 2] } else { kept };
+                    self.put(held.tool, on, at, kept, [false; 2]);
+                    if let (Some(row), Some(id)) = (row.filter(|_| !held.free), self.selected) {
+                        self.drawing.join_row(row, id);
+                        self.drawing.fit();
+                    }
                     self.keep(held.base);
+                    self.done();
                 }
-                Grab::Point { piece, .. } | Grab::Line { piece, .. } | Grab::Face { piece, .. } => {
+                Grab::Point { piece, .. } | Grab::Line { piece, .. } | Grab::Face { piece, .. } | Grab::Move { piece } => {
                     self.selected = Some(piece);
                 }
             }
             self.last = None;
         }
+        self.turn = 0;
         self.show(c);
         self.look(c);
         true
+    }
+
+    /// Pointing at a piece while another is in the hand wakes it, and a
+    /// thing of the model comes into the drawing to be caught.
+    fn wake_under(&mut self, c: &Controls, px: (f64, f64), held: &mut Held) {
+        let own = match held.grab {
+            Grab::Face { piece, .. } | Grab::Move { piece } => piece,
+            _ => return,
+        };
+        if let Some((name, lo, hi)) = c.pick(px).filter(|_| self.model.is_some()).and_then(|h| self.thing_hit(&h)) {
+            if held.base.thing(&name).is_none() {
+                held.base.add(Piece::of_thing(&name, lo, hi));
+            }
+            if let Some(id) = held.base.thing(&name).map(|p| p.id) {
+                self.wake(id);
+            }
+        } else if let Some((on, _)) = self.face_at(c, px).filter(|(on, _)| on.piece != own) {
+            self.wake(on.piece);
+        }
     }
 
     /// Find again what is under the cursor.
@@ -958,6 +1116,11 @@ impl Session {
             self.meet(c, px);
         }
         self.hover = c.cursor.and_then(|px| self.grab_at(c, px));
+        match self.hover {
+            Some(Grab::Place { on: Some(on), .. }) => self.wake(on.piece),
+            Some(Grab::Point { piece, .. } | Grab::Line { piece, .. } | Grab::Face { piece, .. } | Grab::Move { piece }) => self.wake(piece),
+            _ => {}
+        }
         if self.tool != Tool::Pull {
             self.lay_grid(c, None);
         }
@@ -974,7 +1137,8 @@ impl Session {
         };
         let Some(h) = held else {
             return match self.hover? {
-                Grab::Place { on, at } => Some((on?, at.map(q))),
+                Grab::Place { on, at, .. } => Some((on?, at.map(q))),
+                Grab::Move { .. } => None,
                 Grab::Point { piece, i } => of_piece(piece, i),
                 Grab::Line { piece, i } => of_piece(piece, i),
                 Grab::Face { piece, .. } => {
@@ -985,7 +1149,11 @@ impl Session {
             };
         };
         match h.grab {
-            Grab::Place { on, at } if h.tool == Tool::Profile => {
+            Grab::Move { piece } => {
+                let p = self.drawing.get(piece)?;
+                Some((self.drawing.measured_on(p)?, p.at.map(q)))
+            }
+            Grab::Place { on, at, .. } if h.tool == Tool::Profile => {
                 let lay = self.drawing.pieces.last().and_then(|p| p.lay).unwrap_or_default();
                 Some((on?, [q(at[0] + lay[0]), q(at[1] + lay[1])]))
             }
@@ -1054,12 +1222,13 @@ impl Session {
         let at = p.at.map(q);
         let mut out = Vec::new();
         for k in 0..2 {
-            let (Some(keep), Some(s)) = (p.kept[k], f.run(at, k)) else { continue };
+            let (Some(keep), Some(s)) = (p.kept[k].filter(|k| k.with().is_none()), f.run(at, k)) else { continue };
             let near_low = s.to_behind() <= s.to_ahead() + 1.0;
             let near_high = s.to_ahead() <= s.to_behind() + 1.0;
             let (kind, share, ends) = match keep {
                 Keep::Share { .. } => (TagKind::Caught, s.share(), [near_low, near_high]),
                 Keep::Offset { high, .. } => (TagKind::Near, None, [!high, high]),
+                Keep::With { .. } => continue,
             };
             for (edge, _) in [s.behind, s.ahead].into_iter().zip(ends).filter(|(_, on)| *on) {
                 let len = (edge - at[k]).abs();
@@ -1181,6 +1350,8 @@ impl Session {
             "Escape" => {
                 if typing {
                     self.typed.clear();
+                } else if self.asking.take().is_some() || self.offer.take().is_some() {
+                    self.said = None;
                 } else if let Some(h) = self.held.take() {
                     self.drawing = self.waiting.take().unwrap_or(h.base);
                     self.said = None;
@@ -1195,6 +1366,7 @@ impl Session {
                 return true;
             }
             "Enter" => return self.enter(c),
+            "Tab" if self.next_answer(c) => return true,
             "Backspace" if typing => {
                 self.typed.pop();
                 return true;
@@ -1209,8 +1381,12 @@ impl Session {
         if let (Some(ch), None) = (chars.next(), chars.next()) {
             let pulled = self.held.as_ref().is_some_and(|h| h.moved) || self.last.is_some();
             // On a face a number places the next spot from its edges.
-            let placing = matches!(self.hover, Some(Grab::Place { on: Some(_), .. }));
-            if typing || (pulled || placing) && (ch.is_ascii_digit() || matches!(ch, '.' | '\'' | '"')) {
+            // On open ground, from the last piece pointed at.
+            let placing = match self.hover {
+                Some(Grab::Place { on, .. }) => on.is_some() || self.measured_from().is_some(),
+                _ => false,
+            };
+            if typing || (pulled || self.asking.is_some() || placing) && (ch.is_ascii_digit() || matches!(ch, '.' | '\'' | '"')) {
                 self.typed.push(ch);
                 return true;
             }
@@ -1231,17 +1407,35 @@ impl Session {
     /// the last one.
     fn enter(&mut self, c: &mut Controls) -> bool {
         if self.typed.is_empty() {
-            return false;
+            return self.held.is_none() && self.finish(c);
+        }
+        if let Some(blank) = self.asking {
+            match self.answer(c, blank) {
+                Ok(()) => {
+                    self.asking = None;
+                    self.said = None;
+                }
+                Err(e) => self.said = Some(e),
+            }
+            self.typed.clear();
+            self.show(c);
+            return true;
         }
         if self.held.is_none()
             && self.last.is_none()
-            && let Some(Grab::Place { on: Some(on), at }) = self.hover
+            && let Some(Grab::Place { on, at, kept, .. }) = self.hover
         {
-            match self.typed_spot(c, on, at.map(q)) {
-                Ok((at, kept)) => {
+            let spot = match on {
+                Some(on) => self.typed_spot(c, on, at.map(q), kept),
+                None => self.typed_ground(c, at.map(q), kept),
+            };
+            match spot {
+                Ok((at, kept, typed)) => {
                     let base = self.drawing.clone();
-                    self.put(self.tool, Some(on), at.map(l), kept);
+                    self.put(self.tool, on, at.map(l), kept, typed);
+                    self.drawing.fit();
                     self.keep(base);
+                    self.done();
                     self.typed.clear();
                     self.said = None;
                     self.show(c);
@@ -1274,14 +1468,37 @@ impl Session {
             self.changed = true;
         }
         self.last = (!stale).then_some(held);
+        self.done();
         self.show(c);
         true
     }
 
+    /// Tab: the next answer for the spot under the cursor or the piece in
+    /// the hand. False when there is no other.
+    fn next_answer(&mut self, c: &mut Controls) -> bool {
+        let Some(px) = c.cursor else { return false };
+        if let Some(mut held) = self.held.take() {
+            let more = held.moved && matches!(held.grab, Grab::Move { .. } | Grab::Face { face: FaceId::End, .. });
+            if more {
+                self.turn += 1;
+                self.said = self.pull(c, &mut held, By::Cursor(px)).err();
+                self.show(c);
+            }
+            self.held = Some(held);
+            return more;
+        }
+        let more = matches!(self.hover, Some(Grab::Place { others, .. }) if others > 0);
+        if more {
+            self.turn += 1;
+            self.turned_at = px;
+        }
+        more
+    }
+
     /// The spot the typed distances name: one from the nearest edge, two
     /// (`6, 1'-6`) from the nearest edge across and up the face.
-    /// A typed way is kept as the distance typed.
-    fn typed_spot(&self, c: &Controls, on: On, at: [f64; 2]) -> Result<([f64; 2], Kept), String> {
+    /// A typed way is kept as the distance typed; the other as it was caught.
+    fn typed_spot(&self, c: &Controls, on: On, at: [f64; 2], caught: Kept) -> Result<([f64; 2], Kept, [bool; 2]), String> {
         let f = self.drawing.field(on).ok_or("That face is gone")?;
         let mut lens = Vec::new();
         for t in self.typed.split(',') {
@@ -1301,7 +1518,43 @@ impl Session {
                 .ok_or_else(|| format!("{} is past the other edge", c.format.format(l(*n))))?;
             typed[first + i] = true;
         }
-        Ok((out, f.kept(out, typed)))
+        let edges = f.kept(out, typed);
+        Ok((out, [0, 1].map(|k| if typed[k] { edges[k] } else { caught[k].or(edges[k]) }), typed))
+    }
+
+    /// On open ground the typed distances are from the middle of another
+    /// piece: one along the line they share, two each way.
+    fn typed_ground(&self, c: &Controls, at: [f64; 2], caught: Kept) -> Result<([f64; 2], Kept, [bool; 2]), String> {
+        let from = self.measured_from().ok_or("Point at a piece to measure from first")?;
+        let mut lens = Vec::new();
+        for t in self.typed.split(',') {
+            lens.push(ses_units::parse(t.trim(), c.grid.system).map_err(|e| format!("\"{}\": {e}", t.trim()))?);
+        }
+        let mut ghost = point(None, at.map(l));
+        if self.tool == Tool::Profile {
+            ghost.shape = Shape::Named(self.profile.clone());
+        }
+        let frames = self.drawing.frames();
+        let far = |k: usize| {
+            let keep = self.away_from(&self.drawing, &ghost, from, k, at[k], Length::ZERO);
+            self.drawing.lined_up(&ghost, k, keep, &frames).map_or(0.0, |z| (at[k] - q(z)).abs())
+        };
+        let in_line = |k: usize| caught[k].is_some_and(|x| x.with() == Some(from));
+        // One number is along the line, else the way it is farther off.
+        let first = match (in_line(0), in_line(1)) {
+            (true, false) => 1,
+            (false, true) => 0,
+            _ => (far(1) > far(0)) as usize,
+        };
+        let first = if lens.len() > 1 { 0 } else { first };
+        let (mut out, mut kept, mut typed) = (at, caught, [false; 2]);
+        for (i, n) in lens.into_iter().take(2).enumerate() {
+            let k = first + i;
+            let keep = self.away_from(&self.drawing, &ghost, from, k, at[k], n);
+            out[k] = self.drawing.lined_up(&ghost, k, keep, &frames).map_or(at[k], q);
+            (kept[k], typed[k]) = (Some(keep), true);
+        }
+        Ok((out, kept, typed))
     }
 
     /// Take out the selected piece and what sits on it.
@@ -1372,6 +1625,8 @@ impl Session {
         self.follow();
         self.last = None;
         self.hover = None;
+        self.offer = None;
+        self.asking = None;
         self.typed.clear();
         self.selected = self.selected.filter(|&s| self.drawing.get(s).is_some());
         self.changed = true;
@@ -1386,6 +1641,26 @@ impl Session {
         let frames = self.drawing.frames();
         let mut out = Vec::new();
         self.tie_lines(c, &mut out);
+        self.ghosts(&mut out);
+        let moving = matches!(&self.held, Some(h) if matches!(h.grab, Grab::Move { .. }));
+        if self.tool != Tool::Pull || moving {
+            self.awake_lines(&mut out);
+        }
+        if let Some((_, at)) = self.handle() {
+            out.push((Seg { a: at, b: at, color: MARK }, 9.0));
+        }
+        match self.hover.filter(|_| self.held.is_none()) {
+            Some(Grab::Place { on, at, kept, row, .. }) => {
+                self.line_up_lines(c, on, at.map(q), kept, &mut out);
+                self.row_line(on, row, at, &mut out);
+            }
+            _ => {
+                if let Some(p) = self.selected.and_then(|s| self.drawing.get(s)) {
+                    self.line_up_lines(c, p.on, p.at.map(q), p.kept, &mut out);
+                    self.set_lines(c, p, &mut out);
+                }
+            }
+        }
         for p in &self.drawing.pieces {
             let Shape::Drawn { pts, closed } = &p.shape else {
                 continue;
@@ -1403,6 +1678,14 @@ impl Session {
         {
             for face in [FaceId::Start, FaceId::End] {
                 loop_of(&around(p, frames[&p.id], face), true, MARK, 1.5, &mut out);
+            }
+            // Where it runs up to, and the end that meets it.
+            if let Some(to) = p.upto
+                && let Some(o) = self.drawing.get(to.piece)
+            {
+                let color = if self.drawing.unmet(p.id).is_some() { WRONG } else { CAUGHT };
+                loop_of(&around(o, frames[&o.id], to.face), true, color, 1.5, &mut out);
+                loop_of(&around(p, frames[&p.id], FaceId::End), true, color, 4.0, &mut out);
             }
         }
         if self.held.as_ref().is_some_and(|h| h.moved) {
@@ -1431,7 +1714,12 @@ impl Session {
                     loop_of(&around(p, frames[&piece], face), true, MARK, 3.0, &mut out);
                 }
             }
-            Some(Grab::Place { on, at }) => {
+            Some(Grab::Move { piece }) => {
+                if let Some(p) = self.drawing.get(piece) {
+                    loop_of(&around(p, frames[&piece], FaceId::Start), true, MARK, 3.0, &mut out);
+                }
+            }
+            Some(Grab::Place { on, at, .. }) => {
                 if let Some(plane) = self.drawing.plane(on) {
                     let a = plane.point(at);
                     out.push((Seg { a, b: a, color: GHOST }, 9.0));
@@ -1458,13 +1746,26 @@ impl Session {
             (_, Some(g)) => self.hint(c, g),
             _ => String::new(),
         };
-        if !self.typed.is_empty() {
+        if let Some(blank) = self.asking {
+            let what = if blank == Blank::Long { "length" } else { "distance" };
+            out = format!("▸ {}  type a {what} (Enter)", self.typed);
+        } else if !self.typed.is_empty() {
             let placing = self.held.is_none() && self.last.is_none();
             out = if placing {
-                format!("▸ {}  from the nearest edge (Enter)", self.typed)
+                let from = match self.hover {
+                    Some(Grab::Place { on: None, .. }) => {
+                        let name = self.measured_from().and_then(|id| self.name_of(id));
+                        format!("the middle of {}", name.unwrap_or_default())
+                    }
+                    _ => "the nearest edge".into(),
+                };
+                format!("▸ {}  from {from} (Enter)", self.typed)
             } else {
                 format!("{}\n▸ {}  (Enter)", self.last.as_ref().or(self.held.as_ref()).and_then(|h| self.size_of(c, h)).unwrap_or_default(), self.typed)
             };
+        }
+        if let Some(s) = self.offered_words().filter(|_| self.typed.is_empty()) {
+            out = if out.is_empty() { s } else { format!("{out}\n{s}") };
         }
         if let Some(s) = &self.said {
             out = if out.is_empty() { s.clone() } else { format!("{out}\n{s}") };
@@ -1474,12 +1775,35 @@ impl Session {
 
     /// Why a piece is where it is: `centered both ways on W10x22`.
     fn held_by(&self, c: &Controls, on: Option<On>, kept: Kept) -> Option<String> {
-        let base = self.drawing.get(on?.piece)?;
-        let name = match (base.thing(), &self.model) {
-            (Some(key), Some(m)) => m.nodes.iter().find(|n| n.key == key).map(|n| n.label.clone()),
-            _ => None,
-        };
-        Some(format!("{} on {}", keep::say(kept, c.format)?, name.unwrap_or_else(|| base.name())))
+        let words = keep::say(kept, c.format, &|id| self.name_of(id).unwrap_or_default())?;
+        Some(match on {
+            Some(on) => format!("{words} on {}", self.name_of(on.piece)?),
+            None => words,
+        })
+    }
+
+    /// What a person calls piece `id`: a thing of the model by its name there.
+    fn name_of(&self, id: u32) -> Option<String> {
+        let p = self.drawing.get(id)?;
+        let named = p.thing().zip(self.model.as_ref()).and_then(|(key, m)| m.nodes.iter().find(|n| n.key == key));
+        Some(named.map_or_else(|| p.name(), |n| n.label.clone()))
+    }
+
+    /// What the end of `p` runs up to, and whether it still does.
+    fn ends_at(&self, p: &Piece) -> Option<String> {
+        let name = self.name_of(p.upto?.piece)?;
+        Some(match self.drawing.unmet(p.id) {
+            None => format!("up to {name}"),
+            Some(why) => format!("ran up to {name}, which now {why}"),
+        })
+    }
+
+    fn row_words(&self, c: &Controls, row: Row) -> String {
+        let (Row::Past { a, b } | Row::Between { a, b }) = row;
+        let at = |id: u32| self.drawing.get(id).map(|p| p.at).unwrap_or_default();
+        let d = sub(at(b), at(a));
+        let gap = d[0].hypot(d[1]) / if matches!(row, Row::Between { .. }) { 2.0 } else { 1.0 };
+        format!("evenly spaced at {}", c.format.format(l(gap)))
     }
 
     fn hint(&self, c: &Controls, g: Grab) -> String {
@@ -1501,15 +1825,16 @@ impl Session {
                 (Some(p), _) => format!("{}: pull this face", p.name()),
                 _ => String::new(),
             },
-            Grab::Place { on, at } => {
+            Grab::Move { piece: id } => piece(id).map(|p| format!("{}: drag to move it", p.name())).unwrap_or_default(),
+            Grab::Place { on, kept, row, others, .. } => {
                 let does = match self.tool {
                     Tool::Profile => format!("{}: click to stand it here, or pull to lay it", self.profile),
                     _ => "Click for a point, or pull a line".into(),
                 };
-                match self.held_by(c, on, self.kept(on, at, false)) {
-                    Some(s) => format!("{s}\n{does}"),
-                    None => does,
-                }
+                let does = if others > 0 && self.turn > 0 { format!("{does}\nTab: the next answer") } else { does };
+                let even = row.map(|r| self.row_words(c, r));
+                let words = even.into_iter().chain(self.held_by(c, on, kept)).collect::<Vec<_>>();
+                if words.is_empty() { does } else { format!("{}\n{does}", words.join(", ")) }
             }
         }
     }
@@ -1518,13 +1843,32 @@ impl Session {
     fn size_of(&self, c: &Controls, h: &Held) -> Option<String> {
         let f = |x: f64| c.format.format(l(x.abs()));
         let id = match h.grab {
-            Grab::Point { piece, .. } | Grab::Line { piece, .. } | Grab::Face { piece, .. } => piece,
+            Grab::Point { piece, .. } | Grab::Line { piece, .. } | Grab::Face { piece, .. } | Grab::Move { piece } => piece,
             Grab::Place { .. } => self.selected?,
         };
         let p = self.drawing.get(id)?;
         let was = h.base.get(id);
+        if let (Grab::Move { .. }, Some(w)) = (h.grab, was) {
+            let by = sub(p.at, w.at);
+            let mut out = vec![format!("{} moved {}", p.name(), f(by[0].hypot(by[1])))];
+            if self.drawing.set_of(Common::Even, id).is_some() {
+                out.push("evenly spaced".into());
+            }
+            out.extend(self.held_by(c, self.drawing.measured_on(p), p.kept));
+            return Some(out.join("\n"));
+        }
+        if was.is_some_and(|w| w.upto.is_some() && w.upto == p.upto) && self.turn % 2 == 1 {
+            let name = self.name_of(p.upto?.piece)?;
+            return Some(format!("{} {}\n{name} comes along", p.name(), f(q(p.pull))));
+        }
         if p.pull != was.map(|w| w.pull).unwrap_or_default() {
-            return Some(format!("{} {}", p.name(), f(q(p.pull))));
+            let size = format!("{} {}", p.name(), f(q(p.pull)));
+            let same = self.drawing.set_of(Common::Same, id).and_then(|s| s.members.iter().find(|m| **m != id));
+            let to = self.ends_at(p).or_else(|| Some(format!("same as {}", self.name_of(*same?)?)));
+            return Some(match to {
+                Some(to) => format!("{size}\n{to}"),
+                None => size,
+            });
         }
         let Shape::Drawn { pts, closed } = &p.shape else {
             return Some(p.name());
@@ -1553,7 +1897,7 @@ impl Session {
     pub fn status(&self, c: &Controls) -> String {
         if let Some(p) = self.selected.and_then(|s| self.drawing.get(s)) {
             let held = self.held_by(c, self.drawing.measured_on(p), p.kept);
-            return [Some(p.about(c.format)), held].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+            return [Some(p.about(c.format)), held, self.ends_at(p)].into_iter().flatten().collect::<Vec<_>>().join(" · ");
         }
         match self.tool {
             Tool::Pull if self.model.is_some() && c.picked.is_some() => c.picked_label().unwrap_or_default(),
@@ -1596,6 +1940,8 @@ fn point(on: Option<On>, at: [Length; 2]) -> Piece {
             closed: false,
         },
         pull: Length::ZERO,
+        upto: None,
+                pins: [false; 3],
     }
 }
 
@@ -1652,3 +1998,5 @@ fn loop_of(on: &[LVec3], closed: bool, color: [f32; 4], px: f32, out: &mut Vec<(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod relate_tests;

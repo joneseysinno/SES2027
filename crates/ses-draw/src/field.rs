@@ -142,6 +142,15 @@ impl Field {
                 return s.behind + size * f;
             }
         }
+        self.stepped(p, k, step)
+    }
+
+    /// Whole `step`s from the nearer edge along `k`, or from the zero when
+    /// `p` is off the face.
+    pub fn stepped(&self, p: [f64; 2], k: usize, step: f64) -> f64 {
+        let Some(s) = self.span(p, k) else {
+            return (p[k] / step).round() * step;
+        };
         if s.to_behind() <= s.to_ahead() {
             (s.behind + (s.to_behind() / step).round() * step).min(s.ahead)
         } else {
