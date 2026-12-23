@@ -37,6 +37,8 @@ Rules:
 | Need | Use |
 | --- | --- |
 | The drawing | `ses_draw::Drawing`: `Piece`s, each with the face it sits on (`On { piece, face }`), what keeps it there (`Keep`, ADR 0137), a `Shape` and a `pull` |
+| What relates pieces | `Piece::upto` (its end runs up to a face), `Keep::With` (in line, flush), `Set` (a row, one length), `Piece::pins`; ADR 0140 |
+| Which snap wins | `session/snap.rs`; dragging and the sentence are in `session/hold.rs`, finishing and rocking in `session/finish.rs` |
 | Where a piece is | `Drawing::frames()`, worked out from what it sits on; never stored |
 | What a piece measures | `Piece::measure()` (area, centroid, inertia), `volume()` |
 | Its distance fields | `Profile::edges()`; `Drawing::graph()` for the pieces as a bigraph |

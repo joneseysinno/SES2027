@@ -390,6 +390,7 @@ impl Drawing {
                 shape: Shape::Joint { detail, made: unfitted() },
                 pull: d.thick,
                 upto: None,
+                pins: [false; 3],
             });
             if p.seat && let Some(b) = self.get_mut(p.over.piece) {
                 b.on = Some(On { piece: j, face: FaceId::End });

@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ses_draw::{Drawing, Session};
+use ses_draw::{Blank, Choice, Drawing, Session};
 use ses_units::System;
 use ses_view::{Button, Controls, Mods, SixDof};
 use ses_wgpu::{FrameGpu, FrameInputs, LineGpu, Loupe, ScenePack, Theme, Window};
@@ -25,6 +25,12 @@ struct State {
     edited: bool,
     /// Called with the whole drawing (JSON) after each finished change.
     on_drawing: Option<js_sys::Function>,
+    /// The phrase of the picked piece's sentence whose other answers are
+    /// listed (ADR 0140).
+    open: Option<Blank>,
+    shown_status: String,
+    /// The phrase pointed at rocks the model, since when (ms).
+    rocking: Option<(Blank, f64)>,
     pack: Option<ScenePack>,
     /// Called with each proposal (JSON) a tool makes.
     on_made: Option<js_sys::Function>,
@@ -155,6 +161,9 @@ pub async fn start(
         session: None,
         edited: false,
         on_drawing: None,
+        open: None,
+        shown_status: String::new(),
+        rocking: None,
         pack: None,
         on_made: None,
         on_context: None,
@@ -174,6 +183,7 @@ pub async fn start(
     };
     handle.listen(&canvas)?;
     handle.observe(&canvas)?;
+    handle.listen_to_sentence()?;
     draw(&state);
     Ok(handle)
 }
@@ -337,6 +347,58 @@ impl DraftWindow {
             }
         })?;
         Ok(())
+    }
+
+    /// The picked piece's sentence: click a phrase to list its other
+    /// answers, click one to have it, point at a phrase to see what it does.
+    fn listen_to_sentence(&mut self) -> Result<(), JsValue> {
+        let Some(el) = self.state.borrow().status.clone() else { return Ok(()) };
+        let t: web_sys::EventTarget = el.into();
+        let s = self.state.clone();
+        self.on(&t, "click", move |e| {
+            let Some(blank) = said_on(&e, "data-blank").and_then(|b| Blank::from_name(&b)) else { return };
+            let choice = said_on(&e, "data-choice").and_then(|c| Choice::from_name(&c));
+            stop_rocking(&s);
+            {
+                let mut st = s.borrow_mut();
+                let st = &mut *st;
+                match choice {
+                    Some(choice) => {
+                        st.open = None;
+                        st.edited = true;
+                        if let Some(d) = &mut st.session {
+                            d.choose(&mut st.controls, blank, choice);
+                        }
+                        st.repack();
+                    }
+                    None => st.open = (st.open != Some(blank)).then_some(blank),
+                }
+            }
+            // A number typed next is for the drawing.
+            let canvas = s.borrow().canvas.clone();
+            let _ = canvas.focus();
+            queue(&s);
+            send_drawing(&s);
+        })?;
+        let s = self.state.clone();
+        self.on(&t, "pointerover", move |e| {
+            let over = said_on(&e, "data-blank").and_then(|b| Blank::from_name(&b));
+            let was = s.borrow().rocking.map(|r| r.0);
+            if over == was {
+                return;
+            }
+            stop_rocking(&s);
+            // Someone who asked for less motion gets none.
+            let still = web_sys::window()
+                .and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten())
+                .is_some_and(|m| m.matches());
+            if let Some(blank) = over.filter(|_| !still) {
+                s.borrow_mut().rocking = Some((blank, js_sys::Date::now()));
+                rock(&s);
+            }
+        })?;
+        let s = self.state.clone();
+        self.on(&t, "pointerleave", move |_| stop_rocking(&s))
     }
 
     fn observe(&mut self, canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
@@ -697,6 +759,76 @@ impl DraftWindow {
     }
 }
 
+/// What the element clicked, or one it is in, says under `name`.
+fn said_on(e: &web_sys::Event, name: &str) -> Option<String> {
+    let el = e.target()?.dyn_into::<web_sys::Element>().ok()?;
+    el.closest(&format!("[{name}]")).ok()??.get_attribute(name)
+}
+
+/// One swing a second and a half, a frame at a time, while a phrase is
+/// pointed at.
+fn rock(s: &Shared) {
+    {
+        let mut st = s.borrow_mut();
+        let st = &mut *st;
+        let (Some((blank, since)), true) = (st.rocking, st.alive) else { return };
+        let swing = ((js_sys::Date::now() - since) / 1500.0 * std::f64::consts::TAU).sin();
+        let moved = st.session.as_mut().is_some_and(|d| d.rock(&mut st.controls, blank, Some(swing)));
+        st.repack();
+        if !moved {
+            st.rocking = None;
+        }
+    }
+    draw(s);
+    let next = s.clone();
+    let cb = Closure::once_into_js(move || rock(&next));
+    if s.borrow().rocking.is_some()
+        && let Some(w) = web_sys::window()
+    {
+        let _ = w.request_animation_frame(cb.unchecked_ref());
+    }
+}
+
+fn stop_rocking(s: &Shared) {
+    {
+        let mut st = s.borrow_mut();
+        let st = &mut *st;
+        let Some((blank, _)) = st.rocking.take() else { return };
+        if let Some(d) = &mut st.session {
+            d.rock(&mut st.controls, blank, None);
+        }
+        st.repack();
+    }
+    queue(s);
+}
+
+/// The picked piece's sentence as HTML, with the list of the open phrase.
+fn sentence(d: &Session, c: &Controls, open: Option<Blank>) -> Option<String> {
+    const PART: &str = "pointer-events:auto;cursor:pointer;font:inherit;color:#eef2f8;background:none;border:0;border-bottom:1px dotted #9aa3b2;padding:0";
+    const LIST: &str = "position:absolute;left:0;bottom:calc(100% + 6px);display:flex;flex-direction:column;min-width:110px;background:#0a0c10f0;border:1px solid #ffffff30;border-radius:6px;padding:4px;z-index:5";
+    const ITEM: &str = "pointer-events:auto;cursor:pointer;font:inherit;text-align:left;white-space:nowrap;color:#eef2f8;background:none;border:0;padding:4px 8px";
+    let part = |p: &ses_draw::Phrase| {
+        let text = escape(&p.text);
+        let Some(b) = p.blank else { return text };
+        let pin = if p.pinned { "\u{1F4CC} " } else { "" };
+        let list = if open == Some(b) {
+            let items: String = d
+                .choices(b)
+                .iter()
+                .map(|x| format!(r#"<button style="{ITEM}" data-choice="{}">{}</button>"#, x.name(), x.label()))
+                .collect();
+            format!(r#"<span style="{LIST}">{items}</span>"#)
+        } else {
+            String::new()
+        };
+        format!(
+            r#"<span style="position:relative" data-blank="{}">{list}<button style="{PART}">{pin}{text}</button></span>"#,
+            b.name()
+        )
+    };
+    Some(d.sentence(c)?.iter().map(part).collect::<Vec<_>>().join(" \u{00B7} "))
+}
+
 /// A key over the window. True when it was used.
 fn press(s: &Shared, key: &str) -> bool {
     let used = s.borrow_mut().input(|d, c| d.key(c, key), |c| c.key(key));
@@ -946,7 +1078,10 @@ fn draw(s: &Shared) {
     } else {
         18.0
     };
-    let status = drawing.map_or_else(|| c.status(), |d| d.status(c));
+    let status = match drawing.filter(|_| !hosted) {
+        Some(d) => sentence(d, c, st.open).unwrap_or_else(|| escape(&d.status(c))),
+        None => escape(&drawing.map_or_else(|| c.status(), |d| d.status(c))),
+    };
     let bg = st.theme.background;
     if let Err(e) = st.window.render(&frame, bg) {
         web_sys::console::error_1(&e.to_string().into());
@@ -966,6 +1101,10 @@ fn draw(s: &Shared) {
         }
     }
     if let Some(el) = &st.status {
-        el.set_inner_text(&status);
+        // Left alone while it says the same, so a phrase can be clicked.
+        if status != st.shown_status {
+            el.set_inner_html(&status);
+            st.shown_status = status;
+        }
     }
 }

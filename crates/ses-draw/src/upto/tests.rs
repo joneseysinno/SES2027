@@ -21,6 +21,7 @@ fn steel(name: &str, at: [f64; 2], pull: f64, on: Option<On>) -> Piece {
         shape: Shape::Named(name.into()),
         pull: ft(pull),
         upto: None,
+            pins: [false; 3],
     }
 }
 

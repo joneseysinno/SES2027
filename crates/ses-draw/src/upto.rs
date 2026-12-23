@@ -1,4 +1,4 @@
-//! **Up to**: an end that runs up to another piece (ADR 0139).
+//! **Up to**: an end that runs up to another piece (ADR 0140).
 //!
 //! A pulled end that stops at another piece's face is kept as that face
 //! ([`Piece::upto`]), not as the length it came to. [`Drawing::settle`]
@@ -62,7 +62,7 @@ fn overlap(outline: &[[f64; 2]], lo: [f64; 2], hi: [f64; 2]) -> f64 {
 }
 
 /// The box round a piece's cross-section, in its own axes.
-fn section(p: &Piece) -> Option<([f64; 2], [f64; 2])> {
+pub(crate) fn section(p: &Piece) -> Option<([f64; 2], [f64; 2])> {
     match p.profile()? {
         Profile::Section(s) => Some((s.half.map(|h| -q(h)), s.half.map(q))),
         Profile::Polygon(pts) => {
@@ -92,12 +92,12 @@ impl Drawing {
         let mut i = 0;
         while i < seen.len() {
             if let Some(p) = self.get(seen[i]) {
-                for o in [p.on, p.upto].into_iter().flatten() {
-                    if o.piece == other {
+                for o in self.leans(p) {
+                    if o == other {
                         return true;
                     }
-                    if !seen.contains(&o.piece) {
-                        seen.push(o.piece);
+                    if !seen.contains(&o) {
+                        seen.push(o);
                     }
                 }
             }
@@ -196,8 +196,8 @@ impl Drawing {
         (!self.faces(p, &frames[&id], to, &plane)).then_some(ASTRAY)
     }
 
-    /// Ends whose piece is gone, or that would go round in a circle, keep
-    /// the length they have. Answers how many.
+    /// What is held by a piece that is gone, or would go round in a circle,
+    /// stays as it is now. Answers how many ends and places that was.
     pub(crate) fn let_ends_go(&mut self) -> usize {
         let mut n = 0;
         for i in 0..self.pieces.len() {
@@ -205,6 +205,17 @@ impl Drawing {
             if p.upto.is_some_and(|to| self.get(to.piece).is_none() || self.leans_on(p.id, p.id)) {
                 self.pieces[i].upto = None;
                 n += 1;
+            }
+            for k in 0..2 {
+                let p = &self.pieces[i];
+                let lost = p.kept[k].and_then(|k| k.with()).is_some_and(|o| self.get(o).is_none() || self.leans_on(p.id, p.id));
+                if lost {
+                    // On a face it is as far from the edge as it was.
+                    let field = self.measured_on(p).and_then(|on| self.flat(on));
+                    let far = field.and_then(|f| f.kept(p.at.map(q), [true; 2])[k]);
+                    self.pieces[i].kept[k] = far;
+                    n += 1;
+                }
             }
         }
         n

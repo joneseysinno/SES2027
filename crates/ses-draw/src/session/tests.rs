@@ -1,27 +1,27 @@
 use super::*;
 use ses_units::System;
 
-struct Hand {
-    c: Controls,
-    s: Session,
+pub(super) struct Hand {
+    pub c: Controls,
+    pub s: Session,
 }
 
-fn ft(x: f64) -> Length {
+pub(super) fn ft(x: f64) -> Length {
     Length::from_ft_f64(x)
 }
 
 impl Hand {
-    fn new() -> Hand {
+    pub fn new() -> Hand {
         let mut c = Controls::new((1200.0, 800.0), System::Imperial);
         let mut s = Session::new();
         s.load(&mut c, Drawing::default(), true);
         Hand { c, s }
     }
     /// The pixel of a point in the model, feet.
-    fn px(&self, x: f64, y: f64, z: f64) -> (f64, f64) {
+    pub fn px(&self, x: f64, y: f64, z: f64) -> (f64, f64) {
         self.c.camera.project(LVec3::new(ft(x), ft(y), ft(z))).unwrap()
     }
-    fn pull(&mut self, from: (f64, f64), to: (f64, f64)) {
+    pub fn pull(&mut self, from: (f64, f64), to: (f64, f64)) {
         let c = &mut self.c;
         self.s.pointer_move(c, from);
         self.s.pointer_down(c, from, Button::Left, Mods::default());
@@ -29,16 +29,16 @@ impl Hand {
         self.s.pointer_move(c, to);
         self.s.pointer_up(c, to);
     }
-    fn over(&mut self, x: f64, y: f64, z: f64) {
+    pub fn over(&mut self, x: f64, y: f64, z: f64) {
         let px = self.px(x, y, z);
         self.s.pointer_move(&mut self.c, px);
     }
-    fn click(&mut self, at: (f64, f64)) {
+    pub fn click(&mut self, at: (f64, f64)) {
         self.s.pointer_move(&mut self.c, at);
         self.s.pointer_down(&mut self.c, at, Button::Left, Mods::default());
         self.s.pointer_up(&mut self.c, at);
     }
-    fn types(&mut self, text: &str) {
+    pub fn types(&mut self, text: &str) {
         for ch in text.chars() {
             assert!(self.s.key(&mut self.c, &ch.to_string()), "{ch}");
         }
@@ -468,6 +468,7 @@ fn a_joint_is_a_piece_like_any_other() {
         at: [ft(-1.0), ft(0.0)],
         kept: [None; 2],
             upto: None,
+            pins: [false; 3],
         lay: Some([ft(1.0), ft(0.0)]),
         pull: ft(6.0),
         ..point(None, [ft(0.0); 2])
@@ -559,7 +560,7 @@ fn a_beams_start_is_kept_where_it_is_pulled_to() {
 }
 
 /// A second column pulled up near the beam's underside catches it, says so,
-/// and grows with it (ADR 0139).
+/// and grows with it (ADR 0140).
 #[test]
 fn a_pulled_end_catches_the_piece_it_meets() {
     let mut h = Hand::new();

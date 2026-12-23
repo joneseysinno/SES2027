@@ -4,14 +4,16 @@
 //! sits on is a relationship (`draft.on_face`), not a field, so the graph
 //! can answer "what sits on this column" and another suite can read the
 //! same pieces. The same edge says what keeps the piece there, each way
-//! along that face (ADR 0137). What its end runs up to (ADR 0139), a joint's
-//! other face and the detail it is made to (ADR 0134) are relationships too. Nothing stores where a piece is in space. A save writes
+//! along that face (ADR 0137). What its end runs up to (ADR 0140), a joint's
+//! other face and the detail it is made to (ADR 0134) are relationships too, and so is what it
+//! lines up with. A row, or pieces of one length, is one edge with them all. Nothing stores where a piece is in space. A save writes
 //! only the pieces that changed.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use ses_draw::{Detail, Drawing, FaceId, Kept, On, Piece};
+use ses_draw::{Common, Detail, Drawing, FaceId, Keep, Kept, On, Part, Piece, Set};
+use ses_units::Length;
 use ses_ports::{EdgeId, Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
 
 use super::DraftService;
@@ -92,6 +94,8 @@ struct Tie {
     face: Option<String>,
     /// What keeps the piece there, each way along the face ([`WAYS`]).
     kept: Kept,
+    /// Which way it lines up with another piece, and by what.
+    line: Option<(usize, Part, Part, Length)>,
 }
 
 /// The attributes that hold it.
@@ -107,15 +111,33 @@ impl Tie {
             Some(f) => e.attr("face", f.clone()),
             None => e,
         };
+        let e = match self.line {
+            Some((k, its, mine, by)) => e
+                .attr("way", WAYS[k])
+                .attr("its", its.name())
+                .attr("mine", mine.name())
+                .attr("by", by.quanta().to_string()),
+            None => e,
+        };
         WAYS.into_iter().zip(self.kept).fold(e, |e, (way, keep)| match keep {
             Some(k) => e.attr(way, k.to_string()),
             None => e,
         })
     }
+
+    /// The other way: what an edge says about lining up.
+    fn line_of(e: &ses_ports::Edge) -> Option<(usize, Part, Part, Length)> {
+        let k = WAYS.iter().position(|w| e.attr("way") == Some(w))?;
+        let by = Length::from_quanta(e.attr("by")?.parse().ok()?);
+        Some((k, Part::from_name(e.attr("its")?)?, Part::from_name(e.attr("mine")?)?, by))
+    }
 }
 
 /// The relationships a piece can have to other pieces and details.
-const TIES: [(&str, &str); 4] = [(kinds::ON_FACE, "on"), (kinds::JOINS_FACE, "over"), (kinds::UP_TO, "to"), (kinds::MADE_TO, "detail")];
+const TIES: [(&str, &str); 5] = [(kinds::LINES_UP, "with"), (kinds::ON_FACE, "on"), (kinds::JOINS_FACE, "over"), (kinds::UP_TO, "to"), (kinds::MADE_TO, "detail")];
+
+/// The edges several pieces are in together.
+const SETS: [(Common, &str); 2] = [(Common::Even, kinds::EVENLY_SPACED), (Common::Same, kinds::SAME_LENGTH)];
 
 /// The pieces as stored, each with its node and its ties.
 struct Held {
@@ -152,7 +174,7 @@ impl DraftService {
                     && let Some(to) = e.role(role)
                 {
                     let kept = WAYS.map(|w| e.attr(w)?.parse().ok());
-                    ties.push((e.id, Tie { kind, role, to, face: e.attr("face").map(String::from), kept }));
+                    ties.push((e.id, Tie { kind, role, to, face: e.attr("face").map(String::from), kept, line: Tie::line_of(&e) }));
                 }
             }
             let face = |role: &str| {
@@ -163,8 +185,30 @@ impl DraftService {
             piece.over = face("over");
             piece.upto = face("to");
             piece.kept = ties.iter().find(|(_, t)| t.role == "on").map(|(_, t)| t.kept).unwrap_or_default();
+            for (_, t) in &ties {
+                if let (Some((k, its, mine, by)), Some(&piece_id)) = (t.line, ids.get(&t.to)) {
+                    piece.kept[k] = Some(Keep::With { piece: piece_id, its, mine, by });
+                }
+            }
             out.insert(piece.id, Held { node, piece, ties });
         }
+        Ok(out)
+    }
+
+    /// The rows and pieces of one length, each with its edge.
+    fn drawing_sets(&self, held: &BTreeMap<u32, Held>) -> SesResult<Vec<(EdgeId, Set)>> {
+        let mut out: Vec<(EdgeId, Set)> = Vec::new();
+        for h in held.values() {
+            for (kind, name) in SETS {
+                for e in self.graph.edges_at(&h.node, Some(name))? {
+                    let members = e.attr("order").unwrap_or_default().split(' ').filter_map(|m| m.parse().ok()).collect();
+                    if !out.iter().any(|(id, _)| *id == e.id) {
+                        out.push((e.id, Set { kind, members }));
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| a.1.cmp(&b.1));
         Ok(out)
     }
 
@@ -177,12 +221,14 @@ impl DraftService {
     fn drawing_dto(&self, p: &Principal, id: NodeRef) -> SesResult<DrawingDto> {
         let rec = self.load_drawing(id)?;
         let a = self.access(p, rec.project)?;
+        let held = self.drawing_pieces(id)?;
         Ok(DrawingDto {
             id,
             project: rec.project,
             name: rec.name,
             drawing: Drawing {
-                pieces: self.drawing_pieces(id)?.into_values().map(|h| h.piece).collect(),
+                sets: self.drawing_sets(&held)?.into_iter().map(|(_, s)| s).collect(),
+                pieces: held.into_values().map(|h| h.piece).collect(),
                 details: self.drawing_details(id)?.into_values().map(|(_, d)| d).collect(),
             },
             revision: rec.revision,
@@ -333,16 +379,35 @@ impl DraftService {
                 }
             }
             let at = |role: &'static str, kind: &'static str, on: Option<On>, kept: Kept| {
-                on.map(|on| Tie { kind, role, to: nodes[&on.piece], face: Some(face_name(on.face)), kept })
+                on.map(|on| Tie { kind, role, to: nodes[&on.piece], face: Some(face_name(on.face)), kept, line: None })
             };
-            let made_to = piece.detail().map(|d| Tie { kind: kinds::MADE_TO, role: "detail", to: details[&d], face: None, kept: [None; 2] });
-            let want: Vec<Tie> = [at("on", kinds::ON_FACE, piece.on, piece.kept), at("over", kinds::JOINS_FACE, piece.over, [None; 2]), at("to", kinds::UP_TO, piece.upto, [None; 2]), made_to]
+            let made_to = piece.detail().map(|d| Tie { kind: kinds::MADE_TO, role: "detail", to: details[&d], face: None, kept: [None; 2], line: None });
+            let want: Vec<Tie> = [at("on", kinds::ON_FACE, piece.on, piece.kept.map(|k| k.filter(|k| k.with().is_none()))), at("over", kinds::JOINS_FACE, piece.over, [None; 2]), at("to", kinds::UP_TO, piece.upto, [None; 2]), made_to]
                 .into_iter()
                 .flatten()
+                .chain(piece.kept.iter().enumerate().filter_map(|(k, keep)| match keep {
+                    Some(Keep::With { piece, its, mine, by }) => Some(Tie {
+                        kind: kinds::LINES_UP,
+                        role: "with",
+                        to: nodes[piece],
+                        face: None,
+                        kept: [None; 2],
+                        line: Some((k, *its, *mine, *by)),
+                    }),
+                    _ => None,
+                }))
                 .collect();
             let have: &[(EdgeId, Tie)] = old.map(|h| h.ties.as_slice()).unwrap_or_default();
             cut.extend(have.iter().filter(|(_, t)| !want.contains(t)).map(|(e, _)| *e));
             ops.extend(want.iter().filter(|t| !have.iter().any(|(_, h)| h == *t)).map(|t| Op::Link(t.edge(node))));
+        }
+        let had = self.drawing_sets(&held)?;
+        cut.extend(had.iter().filter(|(_, s)| !body.drawing.sets.contains(s)).map(|(e, _)| *e));
+        for s in body.drawing.sets.iter().filter(|s| !had.iter().any(|(e, h)| h == *s && !cut.contains(e))) {
+            let kind = SETS.iter().find(|k| k.0 == s.kind).map(|k| k.1).unwrap_or_default();
+            let order: Vec<String> = s.members.iter().map(u32::to_string).collect();
+            let ends = s.members.iter().map(|m| Endpoint::new("member", nodes[m])).collect();
+            ops.push(Op::Link(NewEdge::new(kind, ends).attr("order", order.join(" "))));
         }
         // Old ties first, then the nodes that held them.
         let mut ops: Vec<Op> = cut

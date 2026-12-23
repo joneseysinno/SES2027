@@ -3310,6 +3310,7 @@ mod pulled {
             at: [Length::ZERO; 2],
             kept: [None; 2],
             upto: None,
+            pins: [false; 3],
             lay: on.map(|_| [Length::feet(1), Length::ZERO]),
             shape: Shape::Named(shape.into()),
             pull: Length::feet(pull_ft),
@@ -3419,7 +3420,7 @@ mod pulled {
         assert!(matches!(save(&w, &dft, &d, kept), Err(SesError::Invalid(_))));
     }
 
-    /// ADR 0139: what an end runs up to is an edge to that face.
+    /// ADR 0140: what an end runs up to is an edge to that face.
     #[test]
     fn an_end_that_runs_up_to_a_piece_is_an_edge() {
         let w = world();
@@ -3442,6 +3443,44 @@ mod pulled {
         // Nothing is placed by itself.
         two.pieces[0].upto = Some(On { piece: 1, face: FaceId::End });
         assert!(matches!(save(&w, &dft, &d, two), Err(SesError::Invalid(_))));
+    }
+
+    /// ADR 0140: lining up is an edge to the other piece, and a row is one
+    /// edge with all of its pieces.
+    #[test]
+    fn lines_and_rows_are_edges_of_the_graph() {
+        use ses_draw::{Common, Keep, Part, Set};
+        let w = world();
+        let (_, dft, project) = job(&w);
+        let d = w.draft.create_drawing(&dft, project, NewDrawing::default()).unwrap();
+        let mut row = Drawing::default();
+        for x in 0..5 {
+            row.add(Piece { at: [Length::feet(x * 3), Length::ZERO], ..piece("W10x22", 9, None) });
+        }
+        let line = |piece| Some(Keep::With { piece, its: Part::Mid, mine: Part::Mid, by: Length::ZERO });
+        row.pieces[4].kept = [None, line(1)];
+        row.pieces[4].pins[0] = true;
+        assert!(row.space_evenly(vec![1, 2, 3, 4, 5]));
+        assert!(row.same_length(2, 1));
+        row.sets.sort();
+        let d = save(&w, &dft, &d, row.clone()).unwrap();
+        assert_eq!(d.drawing, row);
+        assert_eq!(save(&w, &dft, &d, row.clone()).unwrap().revision, d.revision, "the same again is no change");
+        let count = |kind| -> usize {
+            let nodes = w.graph.list(spaces::PULL_PIECE).unwrap();
+            nodes.iter().map(|(n, _)| w.graph.edges_at(n, Some(kind)).unwrap().len()).sum()
+        };
+        assert_eq!((count(crate::kinds::EVENLY_SPACED), count(crate::kinds::LINES_UP), count(crate::kinds::SAME_LENGTH)), (5, 2, 2));
+        // The last is taken out: the row is one shorter.
+        row.remove(5);
+        let d = save(&w, &dft, &d, row.clone()).unwrap();
+        assert_eq!(d.drawing, row);
+        assert_eq!(d.drawing.sets[0], Set { kind: Common::Even, members: vec![1, 2, 3, 4] });
+        assert_eq!((count(crate::kinds::EVENLY_SPACED), count(crate::kinds::LINES_UP)), (4, 0));
+        // A row of a piece that is not there is refused.
+        row.sets[0].members.push(9);
+        assert!(matches!(save(&w, &dft, &d, row), Err(SesError::Invalid(_))));
+        w.draft.delete_drawing(&dft, d.id).unwrap();
     }
 
     /// ADR 0134: one detail and a small node for each place, and the graph

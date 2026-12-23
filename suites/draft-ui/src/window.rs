@@ -841,10 +841,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 }
                 if is_drawing {
                 div { class: "dw3-keys",
-                    "Pull a point into a line, a line into a face, a face into a solid · type a length, Enter"
+                    "Pull a point into a line, a line into a face, a face into a solid · type a length, Enter · drag a shape's side to move it"
                     br {}
                     if in_model {
-                        "On a face, a snap is kept (Shift: just put it there) · type 6 or 6, 1'-6 to place from its nearest edges"
+                        "What lights up is kept (Shift: just put it there) · Tab: the next answer · point at a piece to line up with it · type 6 or 6, 1'-6 to place from the edges"
                     } else {
                         "back on the first point closes an outline"
                     }

@@ -14,7 +14,7 @@ fn plate(w: f64, d: f64) -> Shape {
 }
 
 fn piece(shape: Shape, pull: f64, on: Option<On>) -> Piece {
-    Piece { id: 0, on, over: None, at: [O; 2], kept: [None; 2], lay: None, shape, pull: ft(pull), upto: None }
+    Piece { id: 0, on, over: None, at: [O; 2], kept: [None; 2], lay: None, shape, pull: ft(pull), upto: None, pins: [false; 3] }
 }
 
 /// A 4' x 2' plate with a post at `at` on its top, kept by what caught it.
@@ -105,12 +105,12 @@ fn words_and_what_is_stored() {
     let half = Some(Keep::Share { n: 1, of: 2 });
     let six = Some(Keep::Offset { high: true, by: Length::inches(6) });
     let edge = Some(Keep::Offset { high: false, by: O });
-    assert_eq!(say([half; 2], f).unwrap(), "centered both ways");
-    assert_eq!(say([half, six], f).unwrap(), "centered, 6\" from the edge");
+    assert_eq!(say([half; 2], f, &|n| format!("piece {n}")).unwrap(), "centered both ways");
+    assert_eq!(say([half, six], f, &|n| format!("piece {n}")).unwrap(), "centered, 6\" from the edge");
     let foot = Some(Keep::Offset { high: false, by: ft(1.0) });
-    assert_eq!(say([six, foot], f).unwrap(), "6\" and 1'-0\" from the edges");
-    assert_eq!(say([None, edge], f).unwrap(), "on the edge");
-    assert_eq!(say([None; 2], f), None);
+    assert_eq!(say([six, foot], f, &|n| format!("piece {n}")).unwrap(), "6\" and 1'-0\" from the edges");
+    assert_eq!(say([None, edge], f, &|n| format!("piece {n}")).unwrap(), "on the edge");
+    assert_eq!(say([None; 2], f, &|n| format!("piece {n}")), None);
     for k in [half, six, edge].into_iter().flatten() {
         assert_eq!(k.to_string().parse(), Ok(k));
     }

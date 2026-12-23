@@ -132,8 +132,18 @@ pub mod kinds {
     /// share (`1/2`), or quanta from an edge (`low 97536`, `high 0`).
     pub const ON_FACE: &str = "draft.on_face";
     /// A piece (tail, role `piece`) - the piece its end runs up to (role
-    /// `to`), which says how long it is (ADR 0139). Attr `face`.
+    /// `to`), which says how long it is (ADR 0140). Attr `face`.
     pub const UP_TO: &str = "draft.up_to";
+    /// A piece (tail, role `piece`) - the one it lines up with (role `with`),
+    /// ADR 0140. Attr `way`: `across` or `along`. Attrs `its` and `mine`:
+    /// the part of each that meets (`low`, `mid`, `high`). Attr `by`: quanta
+    /// past that.
+    pub const LINES_UP: &str = "draft.lines_up";
+    /// Pieces with something in common (each a `member`), ADR 0140: a row
+    /// with equal gaps, or all of one length. Attr `order`: the members' own
+    /// numbers in the drawing, in order.
+    pub const EVENLY_SPACED: &str = "draft.evenly_spaced";
+    pub const SAME_LENGTH: &str = "draft.same_length";
     /// A joint (tail, role `piece`) - the piece whose face it joins to what
     /// it sits on (role `over`). Attr `face`, as on `draft.on_face`.
     pub const JOINS_FACE: &str = "draft.joins_face";

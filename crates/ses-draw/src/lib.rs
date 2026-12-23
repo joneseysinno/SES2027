@@ -15,6 +15,8 @@
 //!   their area, centroid and inertia.
 //! * [`drawing`]: the pieces, their faces, what sits on what.
 //! * [`keep`]: why a piece is where it is on its face.
+//! * [`line`]: lining up with another piece.
+//! * [`sets`]: rows, and pieces of one length.
 //! * [`upto`]: ends that run up to another piece.
 //! * [`detail`]: how two faces join, used wherever they meet.
 //! * [`session`]: mouse and keys to pulls. No GPU, no DOM.
@@ -23,8 +25,10 @@ pub mod detail;
 pub mod drawing;
 pub mod field;
 pub mod keep;
+pub mod line;
 pub mod profile;
 pub mod session;
+pub mod sets;
 pub mod upto;
 
 pub use detail::{Detail, Edit};
@@ -32,4 +36,6 @@ pub use drawing::{Drawing, FaceId, On, Piece, Shape};
 pub use profile::{Measure, Profile, SdfEdge};
 pub use field::Field;
 pub use keep::{Keep, Kept};
-pub use session::{Session, Tag, TagKind, Tool};
+pub use line::Part;
+pub use sets::{Common, Set};
+pub use session::{Blank, Choice, Phrase, Session, Tag, TagKind, Tool};
