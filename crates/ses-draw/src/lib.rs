@@ -15,6 +15,7 @@
 //!   their area, centroid and inertia.
 //! * [`drawing`]: the pieces, their faces, what sits on what.
 //! * [`keep`]: why a piece is where it is on its face.
+//! * [`upto`]: ends that run up to another piece.
 //! * [`detail`]: how two faces join, used wherever they meet.
 //! * [`session`]: mouse and keys to pulls. No GPU, no DOM.
 
@@ -24,6 +25,7 @@ pub mod field;
 pub mod keep;
 pub mod profile;
 pub mod session;
+pub mod upto;
 
 pub use detail::{Detail, Edit};
 pub use drawing::{Drawing, FaceId, On, Piece, Shape};

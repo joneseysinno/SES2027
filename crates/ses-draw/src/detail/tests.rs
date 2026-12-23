@@ -15,6 +15,7 @@ fn column(shape: &str, x: f64, high: f64) -> Piece {
         over: None,
         at: [ft(x), O],
         kept: [None; 2],
+            upto: None,
         lay: None,
         shape: Shape::Named(shape.into()),
         pull: ft(high),
@@ -32,6 +33,7 @@ fn row(n: usize) -> Drawing {
         on: Some(On { piece: 1, face: FaceId::End }),
         at: [ft(-1.5), O],
         kept: [None; 2],
+            upto: None,
         lay: Some([ft(1.0), O]),
         pull: ft(10.0 * (n - 1) as f64 + 3.0),
         ..column("W12x26", 0.0, 0.0)

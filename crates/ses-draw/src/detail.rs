@@ -357,7 +357,9 @@ impl Drawing {
                         || self.pieces.iter().any(|j| j.on == Some(under) && j.over == Some(over));
                     if !taken
                         && let Some(m) = fits(under, beam)
-                        && (m.gap + lift - d.thick).abs() <= touch()
+                        // One that runs up to the beam makes room for the plate.
+                        && (col.upto == Some(over) && face == FaceId::End
+                            || (m.gap + lift - d.thick).abs() <= touch())
                     {
                         out.push(Place { under, over, seat: false });
                     }
@@ -387,6 +389,7 @@ impl Drawing {
                 lay: None,
                 shape: Shape::Joint { detail, made: unfitted() },
                 pull: d.thick,
+                upto: None,
             });
             if p.seat && let Some(b) = self.get_mut(p.over.piece) {
                 b.on = Some(On { piece: j, face: FaceId::End });

@@ -3309,6 +3309,7 @@ mod pulled {
             over: None,
             at: [Length::ZERO; 2],
             kept: [None; 2],
+            upto: None,
             lay: on.map(|_| [Length::feet(1), Length::ZERO]),
             shape: Shape::Named(shape.into()),
             pull: Length::feet(pull_ft),
@@ -3416,6 +3417,31 @@ mod pulled {
         // A share there is no snap for is refused.
         kept.pieces[1].kept[0] = Some(Keep::Share { n: 1, of: 0 });
         assert!(matches!(save(&w, &dft, &d, kept), Err(SesError::Invalid(_))));
+    }
+
+    /// ADR 0139: what an end runs up to is an edge to that face.
+    #[test]
+    fn an_end_that_runs_up_to_a_piece_is_an_edge() {
+        let w = world();
+        let (_, dft, project) = job(&w);
+        let d = w.draft.create_drawing(&dft, project, NewDrawing::default()).unwrap();
+        let mut two = frame();
+        let col = two.add(Piece { at: [Length::feet(10), Length::ZERO], ..piece("W10x22", 9, None) });
+        two.pieces[2].upto = Some(On { piece: 2, face: FaceId::Side(0) });
+        let d = save(&w, &dft, &d, two.clone()).unwrap();
+        assert_eq!(d.drawing, two);
+        let ends = || -> usize {
+            let nodes = w.graph.list(spaces::PULL_PIECE).unwrap();
+            nodes.iter().map(|(n, _)| w.graph.edges_at(n, Some(crate::kinds::UP_TO)).unwrap().len()).sum()
+        };
+        assert_eq!(ends(), 2, "one edge, seen from both of its ends");
+        // The beam goes and the column stays.
+        two.remove(2);
+        let d = save(&w, &dft, &d, two.clone()).unwrap();
+        assert_eq!((d.drawing.get(col).unwrap().upto, ends()), (None, 0));
+        // Nothing is placed by itself.
+        two.pieces[0].upto = Some(On { piece: 1, face: FaceId::End });
+        assert!(matches!(save(&w, &dft, &d, two), Err(SesError::Invalid(_))));
     }
 
     /// ADR 0134: one detail and a small node for each place, and the graph

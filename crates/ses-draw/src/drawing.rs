@@ -98,6 +98,10 @@ pub struct Piece {
     /// How far the face is pulled; zero until it is a solid.
     #[serde(default, skip_serializing_if = "none")]
     pub pull: Length,
+    /// The face its end runs up to (ADR 0139). The pull is worked out from
+    /// it again when either piece moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upto: Option<On>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +179,7 @@ impl Piece {
                 up: lo.z,
             },
             pull: hi.z - lo.z,
+            upto: None,
         }
     }
 
@@ -257,7 +262,7 @@ impl Piece {
     }
 
     /// A face's plane in the piece's own axes.
-    fn face(&self, id: FaceId) -> Option<Plane> {
+    pub(crate) fn face(&self, id: FaceId) -> Option<Plane> {
         let out = if self.pull < Length::ZERO { -1.0 } else { 1.0 };
         // A cap facing z times `s`, seen from outside.
         let cap = |z: Length, s: f64| {
@@ -447,10 +452,11 @@ impl Drawing {
         for p in mine.pieces.iter().filter(|p| !base.get(p.id).is_some_and(|w| w.same(p))) {
             let id = renamed.get(&p.id).copied().unwrap_or(p.id);
             let to = |on: Option<On>| Some(On { piece: *renamed.get(&on?.piece)?, ..on? });
-            let (on, over) = (to(p.on), to(p.over));
+            let (on, over, upto) = (to(p.on), to(p.over), to(p.upto));
             if let Some(o) = out.get_mut(id) {
                 o.on = on.or(o.on);
                 o.over = over.or(o.over);
+                o.upto = upto.or(o.upto);
                 if let Shape::Joint { detail, .. } = &mut o.shape {
                     *detail = details.get(detail).copied().unwrap_or(*detail);
                 }
@@ -466,6 +472,8 @@ impl Drawing {
         {
             out.remove(id);
         }
+        // An end that ran up to one stays as long as it was.
+        out.let_ends_go();
         // A joint whose detail someone took out: as it was.
         for p in out.pieces.clone() {
             if let Some(id) = p.detail().filter(|&id| out.detail(id).is_none())
@@ -526,7 +534,7 @@ impl Drawing {
         }));
         let to = |on: Option<On>| on.and_then(|on| Some(On { piece: *ids.get(&on.piece)?, ..on }));
         for p in &other.pieces {
-            let mut p = Piece { id: ids[&p.id], on: to(p.on), over: to(p.over), ..p.clone() };
+            let mut p = Piece { id: ids[&p.id], on: to(p.on), over: to(p.over), upto: to(p.upto), ..p.clone() };
             if let Shape::Joint { detail, .. } = &mut p.shape {
                 *detail += last;
             }
@@ -543,9 +551,9 @@ impl Drawing {
         out
     }
 
-    /// Forget things of the model nothing sits on, except `but`.
+    /// Forget things of the model nothing sits on or runs up to, except `but`.
     pub fn keep_things(&mut self, but: Option<&str>) {
-        let used: Vec<u32> = self.pieces.iter().filter_map(|p| p.on.map(|o| o.piece)).collect();
+        let used: Vec<u32> = self.pieces.iter().flat_map(|p| [p.on, p.upto]).flatten().map(|o| o.piece).collect();
         self.pieces
             .retain(|p| p.thing().is_none_or(|k| used.contains(&p.id) || Some(k) == but));
     }
@@ -599,6 +607,7 @@ impl Drawing {
             self.let_down(j);
             self.pieces.retain(|p| p.id != j);
         }
+        self.let_ends_go();
         before - self.pieces.len()
     }
 
@@ -623,7 +632,7 @@ impl Drawing {
         out
     }
 
-    fn place(&self, p: &Piece, out: &mut BTreeMap<u32, Frame>, deep: usize) -> Frame {
+    pub(crate) fn place(&self, p: &Piece, out: &mut BTreeMap<u32, Frame>, deep: usize) -> Frame {
         if let Some(f) = out.get(&p.id) {
             return *f;
         }
@@ -702,6 +711,14 @@ impl Drawing {
                 }
                 if on.piece == p.id || self.above(p.id).contains(&on.piece) {
                     return Err(format!("{name} sits on itself"));
+                }
+            }
+            if let Some(to) = p.upto {
+                if self.get(to.piece).is_none() || p.detail().is_some() {
+                    return Err(format!("{name} runs up to piece {}, which is not there", to.piece));
+                }
+                if self.leans_on(p.id, p.id) {
+                    return Err(format!("{name} runs up to a piece that is placed by it"));
                 }
             }
             Drawing::check_kept(p)?;
@@ -808,6 +825,11 @@ impl Drawing {
             {
                 g.link(Link::new("joins").at(a, "end").at(b, face_name(over.face)));
             }
+            if let Some(to) = p.upto
+                && let (Some(&a), Some(&b)) = (at.get(&p.id), at.get(&to.piece))
+            {
+                g.link(Link::new("up_to").at(a, "end").at(b, face_name(to.face)));
+            }
         }
         // One detail, and every place it is used.
         for d in &self.details {
@@ -859,6 +881,7 @@ mod tests {
             lay: None,
             shape: Shape::Named("W10x22".into()),
             pull: ft(9),
+            upto: None,
         });
         let beam = d.add(Piece {
             id: 0,
@@ -869,6 +892,7 @@ mod tests {
             lay: Some([ft(1), Length::ZERO]),
             shape: Shape::Named("W12x26".into()),
             pull: ft(20),
+            upto: None,
         });
         (d, col, beam)
     }
@@ -903,6 +927,7 @@ mod tests {
                     lay: None,
                     shape: Shape::Drawn { pts: pts.clone(), closed: true },
                     pull,
+                    upto: None,
                 };
                 let mid = DVec3::new(q(ft(2)), q(ft(1)), q(pull) / 2.0);
                 for id in [FaceId::Start, FaceId::End, FaceId::Side(0), FaceId::Side(1), FaceId::Side(3)] {

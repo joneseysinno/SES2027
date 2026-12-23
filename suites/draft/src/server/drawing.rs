@@ -4,8 +4,8 @@
 //! sits on is a relationship (`draft.on_face`), not a field, so the graph
 //! can answer "what sits on this column" and another suite can read the
 //! same pieces. The same edge says what keeps the piece there, each way
-//! along that face (ADR 0137). A joint's other face and the detail it is made to are
-//! relationships too (ADR 0134). Nothing stores where a piece is in space. A save writes
+//! along that face (ADR 0137). What its end runs up to (ADR 0139), a joint's
+//! other face and the detail it is made to (ADR 0134) are relationships too. Nothing stores where a piece is in space. A save writes
 //! only the pieces that changed.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -115,7 +115,7 @@ impl Tie {
 }
 
 /// The relationships a piece can have to other pieces and details.
-const TIES: [(&str, &str); 3] = [(kinds::ON_FACE, "on"), (kinds::JOINS_FACE, "over"), (kinds::MADE_TO, "detail")];
+const TIES: [(&str, &str); 4] = [(kinds::ON_FACE, "on"), (kinds::JOINS_FACE, "over"), (kinds::UP_TO, "to"), (kinds::MADE_TO, "detail")];
 
 /// The pieces as stored, each with its node and its ties.
 struct Held {
@@ -126,7 +126,7 @@ struct Held {
 
 /// A piece as its own record holds it.
 fn bare(p: &Piece) -> Piece {
-    Piece { on: None, over: None, kept: [None; 2], ..p.clone() }
+    Piece { on: None, over: None, upto: None, kept: [None; 2], ..p.clone() }
 }
 
 impl DraftService {
@@ -161,6 +161,7 @@ impl DraftService {
             };
             piece.on = face("on");
             piece.over = face("over");
+            piece.upto = face("to");
             piece.kept = ties.iter().find(|(_, t)| t.role == "on").map(|(_, t)| t.kept).unwrap_or_default();
             out.insert(piece.id, Held { node, piece, ties });
         }
@@ -335,7 +336,7 @@ impl DraftService {
                 on.map(|on| Tie { kind, role, to: nodes[&on.piece], face: Some(face_name(on.face)), kept })
             };
             let made_to = piece.detail().map(|d| Tie { kind: kinds::MADE_TO, role: "detail", to: details[&d], face: None, kept: [None; 2] });
-            let want: Vec<Tie> = [at("on", kinds::ON_FACE, piece.on, piece.kept), at("over", kinds::JOINS_FACE, piece.over, [None; 2]), made_to]
+            let want: Vec<Tie> = [at("on", kinds::ON_FACE, piece.on, piece.kept), at("over", kinds::JOINS_FACE, piece.over, [None; 2]), at("to", kinds::UP_TO, piece.upto, [None; 2]), made_to]
                 .into_iter()
                 .flatten()
                 .collect();

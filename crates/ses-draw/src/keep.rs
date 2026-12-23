@@ -5,6 +5,7 @@
 //! old and two can never disagree. [`Drawing::settle`] works the place out
 //! again from the answers whenever the face changes.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -170,15 +171,42 @@ impl Drawing {
     /// Bring every piece to where what it is kept by says it is now. One
     /// whose face cannot be found stays as last seen.
     pub(crate) fn settle(&mut self) {
-        for i in 0..self.pieces.len() {
+        if self.pieces.iter().all(|p| p.kept == [None; 2] && p.upto.is_none()) {
+            return;
+        }
+        // Each piece after those it is placed by and runs up to.
+        let mut frames = BTreeMap::new();
+        for i in self.in_turn() {
             let p = &self.pieces[i];
-            if p.kept == [None; 2] {
-                continue;
-            }
-            if let Some(f) = self.measured_on(p).and_then(|on| self.flat(on)) {
+            if p.kept != [None; 2]
+                && let Some(f) = self.measured_on(p).and_then(|on| self.flat(on))
+            {
                 self.pieces[i].at = f.place(p.at, p.kept);
             }
+            self.place(&self.pieces[i], &mut frames, 0);
+            self.run_up(i, &frames);
         }
+    }
+
+    /// The pieces in an order where none comes before what it leans on.
+    fn in_turn(&self) -> Vec<usize> {
+        let index: BTreeMap<u32, usize> = self.pieces.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
+        let mut out = Vec::with_capacity(self.pieces.len());
+        let mut seen = vec![false; self.pieces.len()];
+        for start in 0..self.pieces.len() {
+            let mut todo = vec![(start, false)];
+            while let Some((i, ready)) = todo.pop() {
+                if ready {
+                    out.push(i);
+                } else if !std::mem::replace(&mut seen[i], true) {
+                    todo.push((i, true));
+                    let p = &self.pieces[i];
+                    let on = [p.on, p.upto].into_iter().flatten();
+                    todo.extend(on.filter_map(|o| index.get(&o.piece)).map(|&j| (j, false)));
+                }
+            }
+        }
+        out
     }
 
     pub(crate) fn check_kept(p: &Piece) -> Result<(), String> {
@@ -191,7 +219,7 @@ impl Drawing {
 
 impl Piece {
     /// The same but for what is worked out: a kept place moves with its
-    /// face, and that is nobody's change to the piece.
+    /// face and an end with what it runs up to, and that is nobody's change to the piece.
     pub(crate) fn same(&self, o: &Piece) -> bool {
         let mut o = o.clone();
         if self.on == o.on && self.kept == o.kept && !matches!(self.shape, Shape::Joint { .. }) {
@@ -200,6 +228,9 @@ impl Piece {
                     o.at[k] = self.at[k];
                 }
             }
+        }
+        if self.upto.is_some() && self.upto == o.upto {
+            o.pull = self.pull;
         }
         *self == o
     }

@@ -14,7 +14,7 @@ fn plate(w: f64, d: f64) -> Shape {
 }
 
 fn piece(shape: Shape, pull: f64, on: Option<On>) -> Piece {
-    Piece { id: 0, on, over: None, at: [O; 2], kept: [None; 2], lay: None, shape, pull: ft(pull) }
+    Piece { id: 0, on, over: None, at: [O; 2], kept: [None; 2], lay: None, shape, pull: ft(pull), upto: None }
 }
 
 /// A 4' x 2' plate with a post at `at` on its top, kept by what caught it.

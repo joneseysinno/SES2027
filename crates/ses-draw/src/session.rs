@@ -19,6 +19,9 @@
 //! the spot is kept with the piece ([`crate::keep`]) and named beside the
 //! cursor; Shift puts it there without keeping why.
 //!
+//! An end pulled near another piece's face catches it, and runs up to it
+//! from then on ([`crate::upto`]).
+//!
 //! A press that does not move is a click: it puts a point or a standing
 //! profile down, or picks. After (or during) a pull, typing a length and
 //! Enter makes it exact.
@@ -128,6 +131,8 @@ const POINT_PX: f64 = 11.0;
 const LINE_PX: f64 = 7.0;
 /// Within this of square, of the middle or of the first point: on it.
 const SNAP_PX: f64 = 8.0;
+/// Touching another piece goes before a whole step.
+const MEET_PX: f64 = 12.0;
 const CLICK_PX: f64 = 4.0;
 
 const DRAW: [f32; 4] = [1.0, 0.72, 0.25, 1.0];
@@ -136,6 +141,7 @@ const MARK: [f32; 4] = [0.45, 0.85, 1.0, 1.0];
 const NEAR: [f32; 4] = [0.45, 0.85, 1.0, 1.0];
 const FAR: [f32; 4] = [0.45, 0.85, 1.0, 0.4];
 const CAUGHT: [f32; 4] = [1.0, 0.82, 0.28, 1.0];
+const WRONG: [f32; 4] = [1.0, 0.35, 0.3, 1.0];
 /// Moving on this far leaves the last pull be, so typing is for the next.
 const ON_PX: f64 = 40.0;
 
@@ -608,8 +614,15 @@ impl Session {
                                 By::Exactly(n) => n.abs(),
                                 By::Cursor(_) => l(to[0].hypot(to[1])),
                             },
+                            upto: None,
                         });
                         self.selected = Some(id);
+                        if let By::Cursor(px) = by
+                            && let Some(m) = meets(c, &plane, px)
+                        {
+                            let raw = (m[0] - q(at[0])) * u[0] + (m[1] - q(at[1])) * u[1];
+                            self.run_to(c, &mut d, id, raw, held.free);
+                        }
                     }
                 }
             },
@@ -736,6 +749,7 @@ impl Session {
     fn pull_face(&self, c: &Controls, d: &mut Drawing, id: u32, face: FaceId, held: &mut Held, by: By) -> Result<(), String> {
         let step = q(c.snap_step()).max(1.0);
         let plane = d.plane(Some(On { piece: id, face })).ok_or("That face is gone")?;
+        let mut raw = None;
         let p = d.get_mut(id).ok_or("That piece is gone")?;
         let (named, was, joint) = (p.name(), q(p.pull), p.detail().is_some());
         // A plate is thickened by the eighth, however far away it is.
@@ -746,13 +760,19 @@ impl Session {
                 let out = if was < 0.0 { -1.0 } else { 1.0 };
                 let to = match by {
                     By::Exactly(n) => q(n) * if held.dir[0] < 0.0 { -1.0 } else { 1.0 },
-                    By::Cursor(px) => ((was + far(px)? * out) / step).round() * step,
+                    By::Cursor(px) => {
+                        let to = was + far(px)? * out;
+                        raw = Some(to).filter(|to| !joint && was * to >= 0.0);
+                        (to / step).round() * step
+                    }
                 };
                 let to = if joint { to.max(q(thinnest())) } else { to };
                 // Pulling a solid shut leaves it a face, never inside out.
                 let to = if was != 0.0 && to * was < 0.0 { 0.0 } else { to };
                 held.dir = [if to == 0.0 { out } else { to.signum() }, 0.0];
                 p.pull = l(to);
+                // Pulled off what it ran up to, unless it catches again.
+                p.upto = None;
             }
             FaceId::Start => {
                 let Some(lay) = p.lay else {
@@ -799,7 +819,23 @@ impl Session {
                 shift_side(pts, closed, i, [u[1] * s, -u[0] * s]);
             }
         }
+        if let Some(raw) = raw {
+            self.run_to(c, d, id, raw, held.free);
+        }
         Ok(())
+    }
+
+    /// Have the end of `id`, pulled as far as `raw`, catch the first piece
+    /// it comes near, and keep it unless `free`.
+    fn run_to(&self, c: &Controls, d: &mut Drawing, id: u32, raw: f64, free: bool) {
+        let Some(frame) = d.frames().get(&id).copied() else { return };
+        let end = frame.pos + LVec3::from_q(frame.rot * DVec3::Z * raw);
+        let near = self.per_px(c, end) * MEET_PX;
+        let stop = d.stops(id, raw.signum()).into_iter().find(|(_, long)| (q(*long) - raw).abs() < near);
+        if let (Some((on, long)), Some(p)) = (stop, d.get_mut(id)) {
+            p.pull = long;
+            p.upto = (!free).then_some(on);
+        }
     }
 
     /// What caught the spot `at`, to be kept: nothing on the ground, or when
@@ -1404,6 +1440,14 @@ impl Session {
             for face in [FaceId::Start, FaceId::End] {
                 loop_of(&around(p, frames[&p.id], face), true, MARK, 1.5, &mut out);
             }
+            // Where it runs up to, and the end that meets it.
+            if let Some(to) = p.upto
+                && let Some(o) = self.drawing.get(to.piece)
+            {
+                let color = if self.drawing.unmet(p.id).is_some() { WRONG } else { CAUGHT };
+                loop_of(&around(o, frames[&o.id], to.face), true, color, 1.5, &mut out);
+                loop_of(&around(p, frames[&p.id], FaceId::End), true, color, 4.0, &mut out);
+            }
         }
         if self.held.as_ref().is_some_and(|h| h.moved) {
             return out;
@@ -1474,12 +1518,23 @@ impl Session {
 
     /// Why a piece is where it is: `centered both ways on W10x22`.
     fn held_by(&self, c: &Controls, on: Option<On>, kept: Kept) -> Option<String> {
-        let base = self.drawing.get(on?.piece)?;
-        let name = match (base.thing(), &self.model) {
-            (Some(key), Some(m)) => m.nodes.iter().find(|n| n.key == key).map(|n| n.label.clone()),
-            _ => None,
-        };
-        Some(format!("{} on {}", keep::say(kept, c.format)?, name.unwrap_or_else(|| base.name())))
+        Some(format!("{} on {}", keep::say(kept, c.format)?, self.name_of(on?.piece)?))
+    }
+
+    /// What a person calls piece `id`: a thing of the model by its name there.
+    fn name_of(&self, id: u32) -> Option<String> {
+        let p = self.drawing.get(id)?;
+        let named = p.thing().zip(self.model.as_ref()).and_then(|(key, m)| m.nodes.iter().find(|n| n.key == key));
+        Some(named.map_or_else(|| p.name(), |n| n.label.clone()))
+    }
+
+    /// What the end of `p` runs up to, and whether it still does.
+    fn ends_at(&self, p: &Piece) -> Option<String> {
+        let name = self.name_of(p.upto?.piece)?;
+        Some(match self.drawing.unmet(p.id) {
+            None => format!("up to {name}"),
+            Some(why) => format!("ran up to {name}, which now {why}"),
+        })
     }
 
     fn hint(&self, c: &Controls, g: Grab) -> String {
@@ -1524,7 +1579,11 @@ impl Session {
         let p = self.drawing.get(id)?;
         let was = h.base.get(id);
         if p.pull != was.map(|w| w.pull).unwrap_or_default() {
-            return Some(format!("{} {}", p.name(), f(q(p.pull))));
+            let size = format!("{} {}", p.name(), f(q(p.pull)));
+            return Some(match self.ends_at(p) {
+                Some(to) => format!("{size}\n{to}"),
+                None => size,
+            });
         }
         let Shape::Drawn { pts, closed } = &p.shape else {
             return Some(p.name());
@@ -1553,7 +1612,7 @@ impl Session {
     pub fn status(&self, c: &Controls) -> String {
         if let Some(p) = self.selected.and_then(|s| self.drawing.get(s)) {
             let held = self.held_by(c, self.drawing.measured_on(p), p.kept);
-            return [Some(p.about(c.format)), held].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+            return [Some(p.about(c.format)), held, self.ends_at(p)].into_iter().flatten().collect::<Vec<_>>().join(" · ");
         }
         match self.tool {
             Tool::Pull if self.model.is_some() && c.picked.is_some() => c.picked_label().unwrap_or_default(),
@@ -1596,6 +1655,7 @@ fn point(on: Option<On>, at: [Length; 2]) -> Piece {
             closed: false,
         },
         pull: Length::ZERO,
+        upto: None,
     }
 }
 

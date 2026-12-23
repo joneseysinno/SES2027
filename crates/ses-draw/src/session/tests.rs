@@ -467,6 +467,7 @@ fn a_joint_is_a_piece_like_any_other() {
         on: Some(On { piece: 1, face: FaceId::End }),
         at: [ft(-1.0), ft(0.0)],
         kept: [None; 2],
+            upto: None,
         lay: Some([ft(1.0), ft(0.0)]),
         pull: ft(6.0),
         ..point(None, [ft(0.0); 2])
@@ -555,4 +556,42 @@ fn a_beams_start_is_kept_where_it_is_pulled_to() {
     let p = &h.s.drawing().pieces[1];
     assert_eq!((p.at, p.pull), ([ft(-1.0), ft(1.0)], ft(11.0)));
     assert_eq!(p.kept, [Some(Keep::Offset { high: false, by: ft(-1.0) }), Some(Keep::Share { n: 1, of: 2 })]);
+}
+
+/// A second column pulled up near the beam's underside catches it, says so,
+/// and grows with it (ADR 0139).
+#[test]
+fn a_pulled_end_catches_the_piece_it_meets() {
+    let mut h = Hand::new();
+    let named = |n: &str| Shape::Named(n.into());
+    let mut d = Drawing::default();
+    d.add(Piece { shape: named("W10x22"), pull: ft(5.0), ..point(None, [ft(0.0); 2]) });
+    d.add(Piece {
+        shape: named("W12x26"),
+        lay: Some([ft(1.0), ft(0.0)]),
+        pull: ft(8.0),
+        ..point(Some(On { piece: 1, face: FaceId::End }), [ft(-1.0), ft(0.0)])
+    });
+    d.add(Piece { shape: named("W10x22"), pull: ft(3.0), ..point(None, [ft(6.0), ft(0.0)]) });
+    h.s.load(&mut h.c, d.clone(), true);
+    let from = h.px(6.0, -0.35, 3.0);
+    let near = h.px(6.0, -0.35, 4.95);
+    h.pull(from, near);
+    let p = h.s.drawing().get(3).unwrap();
+    assert_eq!((p.pull, p.upto), (ft(5.0), Some(On { piece: 2, face: FaceId::Side(0) })));
+    assert!(h.s.status(&h.c).ends_with("up to W12x26"), "{}", h.s.status(&h.c));
+    // Pulled well away it lets go; typed, it is that length.
+    h.types("4'");
+    let p = h.s.drawing().get(3).unwrap();
+    assert_eq!((p.pull, p.upto), (ft(4.0), None));
+
+    // Laying a beam to a taller column runs it up to that column.
+    d.pieces.truncate(1);
+    d.add(Piece { shape: named("W10x22"), pull: ft(9.0), ..point(None, [ft(8.0), ft(0.0)]) });
+    h.s.load(&mut h.c, d, true);
+    h.s.set_profile("W12x26");
+    h.s.key(&mut h.c, "s");
+    h.pull(h.px(0.0, 0.0, 5.0), h.px(7.9, 0.0, 5.0));
+    let beam = h.s.drawing().get(3).unwrap();
+    assert_eq!(beam.upto.map(|o| o.piece), Some(2), "{beam:?}");
 }

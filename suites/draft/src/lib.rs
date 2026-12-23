@@ -131,6 +131,9 @@ pub mod kinds {
     /// what keeps it there each way along the face (`ses_draw::Keep`): a
     /// share (`1/2`), or quanta from an edge (`low 97536`, `high 0`).
     pub const ON_FACE: &str = "draft.on_face";
+    /// A piece (tail, role `piece`) - the piece its end runs up to (role
+    /// `to`), which says how long it is (ADR 0139). Attr `face`.
+    pub const UP_TO: &str = "draft.up_to";
     /// A joint (tail, role `piece`) - the piece whose face it joins to what
     /// it sits on (role `over`). Attr `face`, as on `draft.on_face`.
     pub const JOINS_FACE: &str = "draft.joins_face";
