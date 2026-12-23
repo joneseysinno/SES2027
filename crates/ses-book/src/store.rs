@@ -264,15 +264,28 @@ pub struct BookView {
     /// Hash of every topic's text: what a "proven" was given for.
     #[serde(default)]
     pub hash: String,
-    /// The calculator is marked proven, now or before it changed.
+    /// The calculator is marked proven. From the store this may be for an
+    /// older version or text; [`BookView::settle`] moves such a one to
+    /// `was_proven`.
     #[serde(default)]
     pub proven: Option<ProvenView>,
+    /// It was proven until it changed.
+    #[serde(default)]
+    pub was_proven: Option<ProvenView>,
 }
 
 impl BookView {
     /// Two engineers agree on every point.
     pub fn audited(&self) -> bool {
         self.points > 0 && self.verified == self.points
+    }
+
+    /// Keep "proven" only when it is for this major version and text.
+    pub fn settle(mut self, major: u32) -> Self {
+        if !self.is_proven(major) {
+            self.was_proven = self.proven.take();
+        }
+        self
     }
 
     /// "3 of 24 points checked by two engineers, 5 by one, 1 disputed".
@@ -384,25 +397,30 @@ pub struct MarkInput {
     pub note: String,
 }
 
-/// Every book on the graph, with its counts.
-pub fn books(graph: &dyn Graph) -> GraphResult<Vec<BookSummary>> {
+impl From<BookView> for BookSummary {
+    fn from(v: BookView) -> Self {
+        BookSummary {
+            method: v.method,
+            title: v.title,
+            topics: v.topics.len(),
+            points: v.points,
+            verified: v.verified,
+            once: v.once,
+            disputed: v.disputed,
+            stale: v.stale,
+            proven: v.proven,
+        }
+    }
+}
+
+/// Every book on the graph, by title.
+pub fn books(graph: &dyn Graph) -> GraphResult<Vec<BookView>> {
     let mut out = Vec::new();
-    for (node, bytes) in graph.list(BOOK_ITEM)? {
+    for (_, bytes) in graph.list(BOOK_ITEM)? {
         if let Ok(BookRec::Book { method, .. }) = ses_ports::cbor::decode::<BookRec>(&bytes)
             && let Some(v) = book_view(graph, &method)?
         {
-            let _ = node;
-            out.push(BookSummary {
-                method: v.method,
-                title: v.title,
-                topics: v.topics.len(),
-                points: v.points,
-                verified: v.verified,
-                once: v.once,
-                disputed: v.disputed,
-                stale: v.stale,
-                proven: v.proven,
-            });
+            out.push(v);
         }
     }
     out.sort_by(|a, b| a.title.cmp(&b.title));

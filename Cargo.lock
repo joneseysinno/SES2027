@@ -6291,6 +6291,7 @@ dependencies = [
  "ses-framing",
  "ses-graph",
  "ses-ports",
+ "ses-report",
  "ses-system",
  "ses-system-store",
  "tempfile",

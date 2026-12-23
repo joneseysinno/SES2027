@@ -37,6 +37,11 @@ pub mod keys {
         format!("analysis/site-data/{project}")
     }
 
+    /// An engineer's own view of results: one document each (ADR 0131).
+    pub fn result_view(id: impl Display) -> String {
+        format!("analysis/result-view/{id}")
+    }
+
     /// A run is a calc node; its key belongs to the calc store.
     pub fn run(id: impl Display) -> String {
         ses_calc_store::keys::node(id)
@@ -104,6 +109,8 @@ pub mod kinds {
     /// story item (role `item`) - surface (role `surface`): the Building
     /// loads component whose loads make the row's psf.
     pub const STORY_USES: &str = "story.uses";
+    /// saved result view (role `view`) - who made it (role `person`).
+    pub const VIEW_MADE_BY: &str = "result_view.made_by";
     /// Runs (calc nodes) and what they read: see `ses_calc_store::kinds`.
     pub use ses_calc_store::kinds::{ABOUT, HISTORY, INPUT, LEGACY_USED as USED};
 }

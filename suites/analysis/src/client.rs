@@ -61,6 +61,52 @@ pub async fn mark_book(api: &ApiClient, method: &str, body: &MarkInput) -> Resul
     api.post(&format!("{}/marks", book(method)), body).await
 }
 
+pub async fn set_proven(api: &ApiClient, method: &str, body: &ProvenInput) -> Result<BookView, ApiError> {
+    api.post(&format!("{}/proven", book(method)), body).await
+}
+
+/// Where a sheet stands in the audit. `sheet` is the run, or the project
+/// for a criteria sheet.
+pub fn sheet_audit(method: &str, sheet: impl Display) -> String {
+    format!("{}/sheets/{sheet}", book(method))
+}
+
+pub async fn check_sheet(
+    api: &ApiClient,
+    method: &str,
+    sheet: impl Display,
+    body: &SheetCheckInput,
+) -> Result<SheetAudit, ApiError> {
+    api.post(&sheet_audit(method, sheet), body).await
+}
+
+/// Sheets picked for a check, in every project the reader can open.
+pub fn picked_sheets() -> String {
+    format!("{BASE}/picked-sheets")
+}
+
+/// Engineers' own views of results.
+pub fn result_views() -> String {
+    format!("{BASE}/result-views")
+}
+
+pub fn result_view(id: impl Display) -> String {
+    format!("{BASE}/result-views/{id}")
+}
+
+pub async fn create_result_view(api: &ApiClient, slice: &ses_report::Slice) -> Result<ResultViewDto, ApiError> {
+    api.post(&result_views(), slice).await
+}
+
+pub async fn save_result_view(
+    api: &ApiClient,
+    id: impl Display,
+    version: u64,
+    slice: &ses_report::Slice,
+) -> Result<ResultViewDto, ApiError> {
+    api.put(&format!("{}?{}", result_view(id), ses_ports::ExpectVersion::query(version)), slice).await
+}
+
 /// Escape a query value (edition ids have spaces, JSON pointers slashes).
 fn encode(s: &str) -> String {
     s.replace('%', "%25")
