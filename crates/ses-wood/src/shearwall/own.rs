@@ -169,7 +169,7 @@ fn table_cf_c(i: &WoodShearwallInput) -> Option<f64> {
 }
 
 /// Pier aspect ratio limit (Table 4.3.4).
-pub(super) fn aspect_of(kind: MaterialKind, blocked: bool) -> f64 {
+pub fn aspect_of(kind: MaterialKind, blocked: bool) -> f64 {
     match kind {
         MaterialKind::WoodStructuralPanel if blocked => 3.5,
         MaterialKind::Fiberboard => 3.5,

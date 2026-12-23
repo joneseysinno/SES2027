@@ -223,6 +223,8 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
                 unit_shear_seismic_plf: v.e,
                 aspect,
                 factor: wall.factors[k],
+                allow_wind_plf: wall.allow[k].w,
+                allow_seismic_plf: wall.allow[k].e,
                 ..Default::default()
             };
             let net = |tip: &Tip, v: Both| {
@@ -327,14 +329,17 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
             [
                 "T_wind ≤ allowable for wind; T_seis ≤ allowable for seismic".into(),
                 format!(
-                    "{}; end post {} in. thick{place}; T = {:.0} lb wind, {:.0} lb seismic; allowable = {:.0} lb wind, {:.0} lb seismic",
-                    d.model, short(post_in), t.w, t.e, d.allow_wind_lb, d.allow_seismic_lb
+                    "T_wind = {:.0} lb; T_seis = {:.0} lb; allowable_wind = {:.0} lb; allowable_seis = {:.0} lb",
+                    t.w, t.e, d.allow_wind_lb, d.allow_seismic_lb
                 ),
-                format!("{} with {}", d.model, d.fasteners),
+                format!("{} {}", d.model, if p.ratio <= 1.0 + 1e-9 { "holds" } else { "does not hold" }),
             ],
             check(p.ratio, format!("T / allowable = {:.2}", p.ratio)),
             &format!(
-                "Simpson's table, at the 160% column (no further increase). {}{}",
+                "{} with {}, on an end post {} in. thick{place}. Simpson's table, at the 160% column (no further increase). {}{}",
+                d.model,
+                d.fasteners,
+                short(post_in),
                 if p.typed { "Picked by the engineer. " } else { "The lightest in the table that holds. " },
                 if d.cast { "The maker's table covers the strap in the concrete; the footing's weight against uplift is the footing sheet's." } else { "The anchor bolt and its embedment in the concrete are not checked here." }
             ),
@@ -389,12 +394,12 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
         "Sill plate bearing under the end post".into(),
         vec![nds("3.10.2", "Bearing perpendicular to grain")],
         [
-            "C ≤ Fc⊥ A (CD does not apply; Cb = 1.0 at a plate's end)".into(),
+            "C ≤ Fc⊥ A".into(),
             format!("Fc⊥ = {:.0} psi; A = {seat:.2} in²; C = {:.0} lb", basis.fcp, c.max()),
             format!("Fc⊥ A = {seat_lb:.0} lb"),
         ],
         check(r_seat, format!("C / (Fc⊥ A) = {r_seat:.2}")),
-        "The plate is taken as the post's species. Another ply on the post is the usual cure.",
+        "CD does not apply, and Cb is 1.0 at a plate's end. The plate is taken as the post's species. Another ply on the post is the usual cure.",
     );
     sh.ratio("Plate bearing", r_seat);
 
@@ -681,8 +686,8 @@ fn panel_shear(
                     "Narrow-pier factor and shear on each pier".into(),
                     vec![sdpws("4.3.3.2", "Aspect ratio factor"), sdpws("4.3.5.5.1", "Shear distribution to walls in a line")],
                     [
-                        if share { "factor = 2b/h where h/b > 2; v = V × factor / Σ(b × factor)".into() } else { "factor = 1.25 − 0.125 h/b where h/b > 2; v = V / Σb".into() },
-                        format!("Σ(b × factor) = {:.2} ft; {}", sum(&factors), widths(piers)),
+                        if share { "factor = 2b/h where h/b > 2; S = Σ b × factor; v = V × factor / S".into() } else { "factor = 1.25 − 0.125 h/b where h/b > 2; v = V / Σb".into() },
+                        format!("S = {:.2} ft for piers of {}", sum(&factors), widths(piers)),
                         list.join("; "),
                     ],
                     None,
@@ -766,18 +771,18 @@ fn portal_shear(sh: &mut Sheet, wall: &mut Wall, input: &WoodShearwallInput, geo
     let allow_e: f64 = legs.iter().map(|l| l.1).sum();
     let allow_w = allow_e * input.own.portal_w.unwrap_or(portal::WIND);
     let (rw, re) = (over(v_asd.w, allow_w), over(v_asd.e, allow_e));
-    let each = legs.iter().map(|(b, v)| format!("{b:.2} ft leg {v:.0} lb")).collect::<Vec<_>>().join(", ");
+    let each = legs.iter().map(|(b, v)| format!("V_leg = {v:.0} lb for {b:.2} ft")).collect::<Vec<_>>().join("; ");
     sh.step(
         "3.1".into(),
         "Portal frame capacity".into(),
         vec![sdpws("4.3.5", "Shear wall types"), asce("2.4.1", "Basic combinations")],
         [
-            format!("V_allow = Σ leg value × species factor (seismic); × {} for wind", short(input.own.portal_w.unwrap_or(portal::WIND))),
-            format!("{each}; species factor = {}; V = {:.0} lb wind, {:.0} lb seismic", short(species), v_asd.w, v_asd.e),
-            format!("V_allow = {allow_w:.0} lb wind, {allow_e:.0} lb seismic"),
+            format!("V_seis = Σ V_leg × SG; V_wind = {} × V_seis", short(input.own.portal_w.unwrap_or(portal::WIND))),
+            format!("{each}; SG = {}; demand_wind = {:.0} lb; demand_seis = {:.0} lb", short(species), v_asd.w, v_asd.e),
+            format!("V_seis = {allow_e:.0} lb; V_wind = {allow_w:.0} lb"),
         ],
         check(rw.max(re), format!("wind {rw:.2}; seismic {re:.2}")),
-        "APA TT-100 Table 1, straight lines between 16 and 24 in. legs and 8 and 10 ft heights. A leg wider than 24 in. counts as 24 in.",
+        "SG is the species factor. Leg values are APA TT-100 Table 1, straight lines between 16 and 24 in. legs and 8 and 10 ft heights. A leg wider than 24 in. counts as 24 in.",
     );
     sh.ratio("Shear", rw.max(re));
     sh.step(
@@ -823,7 +828,7 @@ fn overturning_step(sh: &mut Sheet, input: &WoodShearwallInput, forces: &[PierFo
             vec![sdpws("4.3.6.1.2", "Tension and compression chords")],
             "T = the strap the tested frame needs; C = T + f D b".to_string(),
             format!("T = {:.0} lb each edge of each leg; {dead_says}; widest leg = {:.2} ft", t.max(), forces.iter().map(|p| p.width_ft).fold(0.0, f64::max)),
-            "The header holds the top of each leg against turning, so the pull is not V h / b. APA TT-100 asks for a strap rather than giving a force.".to_string(),
+            "The header holds the top of each leg against turning, so the pull is less than for a pier alone. APA TT-100 asks for a strap rather than giving a force.".to_string(),
         ),
         m => (
             "Holdown tension and chord compression (each pier end)",
@@ -884,7 +889,6 @@ fn bolt_steps(sh: &mut Sheet, input: &WoodShearwallInput, wall: &Wall, piers: &[
     let allow = match input.bolt_allowable_lb.filter(|a| *a > 0.0) {
         Some(a) => a,
         None => {
-            let modes: Vec<String> = bolt.modes().iter().map(|(n, z)| format!("{n} {z:.0}")).collect();
             sh.step(
                 "6.4".into(),
                 "Sill bolt lateral value".into(),
@@ -892,8 +896,8 @@ fn bolt_steps(sh: &mut Sheet, input: &WoodShearwallInput, wall: &Wall, piers: &[
                 [
                     "Z′ = Z CD, Z the least of the yield modes; Fes = 11200 G".into(),
                     format!(
-                        "D = {} in; plate = {} in; embedment = {} in; Fes = {:.0} psi; Fem = {:.0} psi; Fyb = {:.0} psi; Z by mode, lb: {}; CD = {cd}",
-                        short(bolt.dia_in), short(bolt.sill_in), short(bolt.embed_in), bolt.fes(), bolt.fem, bolt.fyb, modes.join(", ")
+                        "D = {} in; plate = {} in; embedment = {} in; Fes = {:.0} psi; Fem = {:.0} psi; Fyb = {:.0} psi; CD = {cd}",
+                        short(bolt.dia_in), short(bolt.sill_in), short(bolt.embed_in), bolt.fes(), bolt.fem, bolt.fyb
                     ),
                     format!("Z = {z:.0} lb (mode {mode}); Z′ = {:.0} lb", z * cd),
                 ],
@@ -949,6 +953,9 @@ fn notes(input: &WoodShearwallInput, f: &Factors, vn: f64) -> Vec<String> {
     ];
     if input.sds.is_none() && applied_story(input).1 > 0.0 {
         out.push("SDS is blank, so the vertical seismic part 0.7 (0.2 SDS D) is left out and the hold-down tension is low. Type SDS or link it to the seismic criteria.".into());
+    }
+    if applied_story(input).1 > 0.0 {
+        out.push("E is used as entered: multiply it by the redundancy factor ρ first (ASCE 7 12.3.4, 1.3 in SDC D to F unless shown to be 1.0).".into());
     }
     if input.method != DesignMethod::PortalFrame && vn > 980.0 {
         out.push("Over 350 plf of seismic allowable on a face, SDC D to F walls need 3x framing, or two 2x nailed together, where panels meet, with staggered nails (SDPWS 4.3.7.1).".into());

@@ -98,6 +98,14 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
     };
     let i = typed.live();
     let mut w = Work::of_steps(&r.steps);
+    // "AWC NDS SDPWS 2021 4.3.4": the edition alone, as the library has it,
+    // so the electronic audit can look each one up.
+    for cite in w.steps.iter_mut().flat_map(|s| &mut s.refs) {
+        if let Some(at) = ["SDPWS 2021", "NDS 2024", "ASCE 7-22"].iter().find_map(|e| cite.find(e)) {
+            cite.drain(..at);
+        }
+    }
+    let (wind, seismic, dead) = applied_story(&i);
     let most = |of: fn(&PierForces) -> f64| r.piers.iter().max_by(|a, b| of(a).total_cmp(&of(b))).cloned().unwrap_or_default();
     let (pulled, pressed) = (most(|p| p.tension_lb), most(|p| p.compression_lb));
     for (n, t) in w.titles() {
@@ -115,10 +123,11 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
             w.add_view(&n, built(&i));
         }
     }
-    let ends = |h: Option<&ses_wood::shearwall::HoldownPick>| h.map_or("none needed".to_string(), |h| format!("{} ({:.0}%)", h.device.model, h.ratio * 100.0));
+    let ends = |h: Option<&ses_wood::shearwall::HoldownPick>| h.map_or("none needed".to_string(), |h| format!("{}, {}", h.device.model, h.device.fasteners));
     w.key = vec![
         ("Wall".into(), if i.method == DesignMethod::PortalFrame { i.method.label().into() } else { format!("{}; {}", super::sizing::type_label(&i), i.method.label()) }),
-        ("Unit shear".into(), format!("wind {} of {} · seismic {} of {} plf", num(r.v_wind_plf), num(r.v_allow_wind_plf), num(r.v_seismic_plf), num(r.v_allow_seismic_plf))),
+        ("Loads, strength level".into(), format!("W {} lb, E {} lb, D {} plf", num(wind), num(seismic), num(dead))),
+        ("End posts".into(), format!("({}) {}", i.end_post_plies.max(1), i.post())),
         ("Hold-down tension T".into(), format!("{} lb", num(r.governing_tension_lb))),
         ("Hold-down".into(), ends(r.holdown.as_ref())),
         ("Post compression C".into(), format!("{} lb", num(r.governing_compression_lb))),
@@ -127,7 +136,20 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
     if let Some(s) = &r.strap {
         w.key.push(("Corner straps".into(), format!("{} for {} lb", s.model, num(s.force_lb))));
     }
-    w.key.push(("Demand / capacity".into(), format!("{:.0}%", r.demand_capacity_ratio * 100.0)));
+    for (starts, mut t) in super::opened::tables(&i, &r) {
+        t.steps = w.titles().into_iter().filter(|(_, title)| title.contains(starts)).map(|(n, _)| n).collect();
+        if !t.steps.is_empty() {
+            w.tables.push(t);
+        }
+    }
+    w.basis = super::opened::basis();
+    w.checks = super::opened::checks(&i, &r);
+    w.passes_on = super::opened::passes_on(&i, &r);
+    w.diagram = Some(match &r.transfer {
+        Some(tr) => transfer_view(&i, tr),
+        None => pier_body(&i, &r, &pulled, false).view(),
+    });
+    w.second = super::opened::second(&i, &r);
     w
 }
 

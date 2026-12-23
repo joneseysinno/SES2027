@@ -614,14 +614,14 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             };
             out.push(Case::new("two_sides_with_own_factors", to(own)));
             // The Bailey garage door wall (sheets S-1, S-2, SD2): as piers
-            // with the plans' STHD14, as a portal frame with SDS linked at
-            // the 2024 IBC's value, and with screwed hold-downs. Checked by
+            // with the plans' STHD14, as a portal frame, and with screwed
+            // hold-downs. Checked by
             // hand 2026-12-23; the wall forces are estimates.
             use calc_wood_lateral::shearwall::{DesignMethod, HoldownKind};
             let bailey = In::bailey_garage_example();
             out.push(Case::new("bailey_garage_piers", to(bailey.clone())));
-            out.push(Case::new("bailey_garage_portal", to(In { method: DesignMethod::PortalFrame, sds: Some(0.52), ..bailey.clone() })));
-            out.push(Case::new("bailey_garage_screwed_holdown", to(In { holdown_kind: HoldownKind::Screwed, sds: Some(0.52), ..bailey })));
+            out.push(Case::new("bailey_garage_portal", to(In { method: DesignMethod::PortalFrame, ..bailey.clone() })));
+            out.push(Case::new("bailey_garage_screwed_holdown", to(In { holdown_kind: HoldownKind::Screwed, ..bailey })));
         }
         "wood_diaphragm" => {
             use calc_wood_lateral::diaphragm::{Distribution, EarthLoad, WindLoad, WoodDiaphragmInput as In};

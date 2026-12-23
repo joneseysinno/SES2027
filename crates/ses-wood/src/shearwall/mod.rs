@@ -268,18 +268,19 @@ impl WoodShearwallInput {
     /// The garage door wall of the Bailey house (Sanpete County, Utah;
     /// sheets S-1, S-2 and SD2): 25'-8" long, 9'-0" plate, an 18 x 8 ft door
     /// between piers of 4'-2" and 3'-6", SW6 sheathing, STHD14 straps in a
-    /// 6 in. stem. The plans give no wall forces: wind, seismic and dead
-    /// here are estimates until the wind, seismic and diaphragm sheets give
-    /// this line's own.
+    /// 6 in. stem. The plans give no wall forces. Seismic is half of the
+    /// garage and loft's Fx (2,707 lb, seismic sheet, provisional) times rho
+    /// 1.3; wind and dead are estimates until the wind, seismic and diaphragm sheets give
+    /// this line's own. SDS is the 2024 IBC's; the plans print 0.667.
     pub fn bailey_garage_example() -> Self {
         Self {
             length_ft: 25.0 + 8.0 / 12.0,
             height_ft: 9.0,
             openings: vec![Opening { x_ft: 4.0 + 2.0 / 12.0, width_ft: 18.0, sill_ft: 0.0, height_ft: 8.0 }],
             wind_lb: 3900.0,
-            seismic_lb: 1500.0,
+            seismic_lb: 1760.0,
             dead_plf: 120.0,
-            sds: Some(0.667),
+            sds: Some(0.52),
             studs_16: true,
             end_post_nominal: Nominal::N2x6,
             end_post_plies: 2,
@@ -331,6 +332,9 @@ pub struct PierForces {
     pub aspect: f64,
     /// The narrow-pier factor its capacity took.
     pub factor: f64,
+    /// What its shear may be, ASD.
+    pub allow_wind_plf: f64,
+    pub allow_seismic_plf: f64,
     /// Between the hold-down and the far end post's centre.
     pub arm_ft: f64,
     pub tension_wind_lb: f64,
@@ -543,8 +547,8 @@ mod tests {
         // Moments about the far post: (329.27 x 4.167 x 9 - 72 x 4.167 x 1.958) / 3.917.
         assert!((p[0].tension_wind_lb - 3003.0).abs() < 2.0, "{}", p[0].tension_wind_lb);
         assert!((p[1].tension_wind_lb - 2555.0).abs() < 2.0, "{}", p[1].tension_wind_lb);
-        // Seismic with 0.6 - 0.14 x 0.667 of the dead load.
-        assert!((p[0].tension_seismic_lb - 1288.0).abs() < 2.0, "{}", p[0].tension_seismic_lb);
+        // Seismic with 0.6 - 0.14 x 0.52 of the dead load.
+        assert!((p[0].tension_seismic_lb - 1528.0).abs() < 2.0, "{}", p[0].tension_seismic_lb);
         // The strap the plans call for.
         let h = r.holdown.as_ref().unwrap();
         assert_eq!(h.device.model, "STHD14");

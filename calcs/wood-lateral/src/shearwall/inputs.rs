@@ -128,7 +128,13 @@ fn geometry() -> Vec<InputSpec> {
         .help("The full-height pieces between openings are the piers.")
         .example("One row for each door and window.")
         .code(sdpws("4.3.5", "Shear wall types"))
-        .note("Segmented needs openings as tall as the wall. For a door under a header, use a height equal to the wall's, or another method."),
+        .note("The pieces above and below an opening count only in a perforated or force-transfer wall."),
+        opt("/portal_height_ft", "Portal frame height", g, "ft", Dim::Length)
+            .when(portal())
+            .symbol("hp")
+            .help("From the sill plate to the top of the header, where a short wall stands on the header. Blank: the wall's height.")
+            .example("9.")
+            .basis("APA Technical Topic TT-100, Table 1: 10 ft at most."),
     ]
 }
 

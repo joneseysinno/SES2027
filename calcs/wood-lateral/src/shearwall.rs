@@ -9,6 +9,7 @@ use ses_wood::shearwall::own::assumed;
 
 mod describe;
 mod inputs;
+mod opened;
 pub mod sizing;
 pub mod work;
 pub use describe::views;
@@ -105,7 +106,7 @@ impl Method for WoodShearwall {
         // New: the hold-down, sill bolts and corner straps are picked, the
         // plate under the post is checked, the post buckles out of the wall
         // only unless a free length is typed, and a portal frame is a fourth
-        // way (ADR 0147).
+        // way (ADR 0150).
         MethodVersion::new(3, 0, 0)
     }
 
@@ -186,7 +187,7 @@ impl Method for WoodShearwall {
                     let slip = r.holdown.as_ref().map_or(0.0, |h| h.device.stretch_in * h.ratio.min(1.0));
                     out.push(InUse::new("/delta_a_in", slip, "about: the hold-down's own stretch at its load, from the maker's table".to_string()));
                 }
-                out.push(InUse::new("/sds", 0.0, "nothing: the vertical seismic part is left out until SDS is typed or linked".to_string()));
+                out.push(InUse::new("/sds", 0.0, "no vertical seismic part, until SDS is typed or linked".to_string()));
                 out.push(InUse::new("/portal_height_ft", i.height_ft, "the wall's height".to_string()));
                 out
             })
