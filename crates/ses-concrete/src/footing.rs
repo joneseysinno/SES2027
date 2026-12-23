@@ -345,6 +345,9 @@ pub struct Direction {
     pub b_in: f64,
     /// Cantilever from the critical section to the edge, ft (the longer).
     pub ell_ft: f64,
+    /// The shorter side's, where the support is off centre: the room bars
+    /// have.
+    pub short_ft: f64,
     pub as_in2: f64,
     pub d_in: f64,
     /// Room for the bar past the critical section, and the length it needs, in.
@@ -400,6 +403,10 @@ pub struct GradeBeam {
     pub mu_top: f64,
     pub vu: f64,
     pub mu_combo: String,
+    /// That row's load at the point (up is negative), lb, and what is on
+    /// the wall, plf.
+    pub mu_p: f64,
+    pub mu_w: f64,
     /// Depth of the footing and stem, in, and their strengths.
     pub h_in: f64,
     pub phi_mn_bottom: f64,
@@ -466,7 +473,7 @@ impl FootingResult {
 }
 
 /// Every check, in the order the sheet lists them.
-pub const CHECKS: [&str; 14] = [
+pub const CHECKS: &[&str] = &[
     "Bearing",
     "Uplift",
     "Overturning",
@@ -500,7 +507,7 @@ pub(crate) fn ratio_of(demand: f64, capacity: f64) -> f64 {
 }
 
 /// The support's sides as the critical section sees them, in: B, L.
-fn critical_support(i: &FootingInput) -> (f64, f64) {
+pub fn critical_support(i: &FootingInput) -> (f64, f64) {
     match i.support {
         Support::Concrete => (i.support_b_in, i.support_l_in),
         Support::Masonry => (i.support_b_in / 2.0, i.support_l_in / 2.0),
@@ -509,7 +516,7 @@ fn critical_support(i: &FootingInput) -> (f64, f64) {
 }
 
 /// The area that presses on the footing, in: B, L.
-fn pressing(i: &FootingInput) -> (f64, f64) {
+pub fn pressing(i: &FootingInput) -> (f64, f64) {
     match i.support {
         Support::BasePlate => (i.plate_b_in, i.plate_l_in),
         _ => (i.support_b_in, i.support_l_in),
@@ -549,11 +556,11 @@ pub fn development(i: &FootingInput) -> f64 {
 
 /// One direction's strength: `b_in` wide, bars `n` or at a spacing, `layer`
 /// bar diameters from the cover to the bar's centre.
-fn direction(i: &FootingInput, b_in: f64, ell_ft: f64, as_in2: f64, s_in: f64, layer: f64) -> Direction {
+fn direction(i: &FootingInput, b_in: f64, (ell_ft, short_ft): (f64, f64), as_in2: f64, s_in: f64, layer: f64) -> Direction {
     let b = Basis::of(i);
     let t = i.thickness_in;
     let d = t - b.cover - layer * i.bar.dia();
-    let room = ell_ft * 12.0 - b.cover;
+    let room = short_ft * 12.0 - b.cover;
     let ld = development(i);
     let stress = if i.hooked {
         if room >= ld { 1.0 } else { 0.0 }
@@ -601,6 +608,7 @@ fn direction(i: &FootingInput, b_in: f64, ell_ft: f64, as_in2: f64, s_in: f64, l
         why,
         b_in,
         ell_ft,
+        short_ft,
         as_in2,
         d_in: d,
         room_in: room.max(0.0),
@@ -872,12 +880,12 @@ pub fn check_footing(i: &FootingInput) -> Result<FootingResult, String> {
     let ell_l = if spot { ((l - sl / 12.0) / 2.0).max(0.0) } else { 0.0 };
     let ab = i.bar.area();
     let across = if spot {
-        direction(i, l * 12.0, right.max(left), i.bars_b.round() * ab, spacing(i.bars_b.round(), l * 12.0, i.bar, basis.cover), 0.5)
+        direction(i, l * 12.0, (right.max(left), right.min(left)), i.bars_b.round() * ab, spacing(i.bars_b.round(), l * 12.0, i.bar, basis.cover), 0.5)
     } else {
         let s = i.cross_spacing_in;
-        direction(i, 12.0, right.max(left), if s > 0.0 { ab * 12.0 / s } else { 0.0 }, s, 0.5)
+        direction(i, 12.0, (right.max(left), right.min(left)), if s > 0.0 { ab * 12.0 / s } else { 0.0 }, s, 0.5)
     };
-    let along = spot.then(|| direction(i, b * 12.0, ell_l, i.bars_l.round() * ab, spacing(i.bars_l.round(), b * 12.0, i.bar, basis.cover), 1.5));
+    let along = spot.then(|| direction(i, b * 12.0, (ell_l, ell_l), i.bars_l.round() * ab, spacing(i.bars_l.round(), b * 12.0, i.bar, basis.cover), 1.5));
     let punch = along.as_ref().map(|a| punching(i, &across, a));
 
     let mut strength = Vec::new();
@@ -1143,7 +1151,7 @@ fn grade_beam(i: &FootingInput, ld: &FootingLoads, acts: &[bool; 6]) -> Result<G
         let r = ratio_of(bottom, g.phi_mn_bottom).max(ratio_of(top, g.phi_mn_top)).max(ratio_of(v, g.phi_vn));
         if r > worst {
             worst = r;
-            g.mu_combo = name;
+            (g.mu_combo, g.mu_p, g.mu_w) = (name, p, w);
         }
     }
     Ok(g)

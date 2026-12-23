@@ -215,8 +215,8 @@ fn strength(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
                 vec![aci("25.4.2.4", "Development length"), aci("25.4.2.5", "Modification factors for development")]
             },
             if i.hooked { "ℓdh = fy·ψr·ψo·ψc/(55λ√f′c)·db^1.5 ≥ 8db, 6 in;  room = ℓ − cover" } else { "ℓd = (3/40)(fy/λ√f′c)·ψs/((cb/db) ≤ 2.5)·db ≥ 12 in;  room = ℓ − cover" },
-            format!("room = {:.3} in − {} in", d.ell_ft * 12.0, trim(b.cover)),
-            format!("room = {:.3} in;  needed {:.1} in for {}", d.ell_ft * 12.0 - b.cover, d.ld_in, i.bar.label()),
+            format!("room = {:.3} in − {} in", d.short_ft * 12.0, trim(b.cover)),
+            format!("room = {:.3} in;  needed {:.1} in for {}", d.short_ft * 12.0 - b.cover, d.ld_in, i.bar.label()),
             None,
             if d.room_in >= d.ld_in {
                 "The bars reach yield at the critical section."
