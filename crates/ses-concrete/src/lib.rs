@@ -5,6 +5,7 @@ pub mod beam;
 pub mod column;
 pub mod detailing;
 pub mod flexure;
+pub mod footing;
 pub mod rebar;
 pub mod shear;
 pub mod wall;
