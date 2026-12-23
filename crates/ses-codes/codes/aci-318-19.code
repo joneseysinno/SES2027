@@ -190,6 +190,8 @@ sec 6.2.5.1 | Slenderness effects may be neglected
   note sway: k lu/r <= 22; nonsway: k lu/r <= 34 + 12(M1/M2) and <= 40, M1/M2 negative in single curvature
 sec 6.2.5.2 | Radius of gyration
   note r = 0.30 h for rectangular and 0.25 D for circular sections, or from the gross section
+sec 6.2.5.3 | Second-order effects
+  note Mu with second-order effects is at most 1.4 times the first-order Mu
 sec 6.2.6 | Second-order analysis required for very slender columns ?
   note k lu/r over 100: nonlinear second-order analysis
 sec 6.6 | Linear elastic first-order analysis
@@ -286,6 +288,8 @@ tab 11.3.1.1 | Minimum wall thickness
 sec 11.4 | Required strength
 sec 11.4.1 | General
 sec 11.4.1.1 | Required strength by analysis
+sec 11.4.1.3 | Slenderness effects in walls
+  note 6.6.4, 6.7 or 6.8; out of plane, 11.8 may be used where the wall meets it
 sec 11.5 | Design strength
 sec 11.5.1 | General
 sec 11.5.1.1 | Design strength at least required strength
@@ -701,6 +705,8 @@ sec 24.2.4.1.3 | Time-dependent factor at five years or more ?
   note multiplies the immediate deflection from sustained load; divide by 1+50 rho-prime. rho-prime is zero on the beam sheet
 sec 24.3 | Distribution of flexural reinforcement in one-way slabs and beams
 sec 24.3.2 | Maximum spacing for crack control
+sec 24.3.2.1 | Stress in the reinforcement at service loads
+  note from the unfactored moment, or 2/3 fy
 tab 24.3.2 | Maximum spacing of bonded reinforcement
   expr s = min(15*(40000/fs) - 2.5*cc, 12*(40000/fs)) !ip
   golden fs=40000 cc=2 -> s=10

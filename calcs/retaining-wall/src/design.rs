@@ -309,6 +309,9 @@ pub fn apply_overrides(d: &mut Inputs, ov: &BarOverrides) {
     }
     put(&mut d.wall.vert_outside, &ov.stem_soil);
     put(&mut d.wall.vert_inside, &ov.stem_front);
+    if cantilever::single(d) {
+        d.wall.vert_inside = d.wall.vert_outside;
+    }
     put(&mut d.wall.horiz, &ov.horiz);
     put(&mut d.footing.bars, &ov.footing_bottom);
     put(&mut d.footing.top_bars, &ov.footing_top);
@@ -488,7 +491,7 @@ fn gross_note(inp: &Inputs, wall_found: bool) -> Option<String> {
         return None;
     }
     let p = inp.soil.gamma * inp.wall.backfill.clamp(0.0, inp.wall.height)
-        + inp.loads.service(LoadPlace::Backfill);
+        + inp.service(LoadPlace::Backfill);
     let mut net = inp.clone();
     net.footing.gross_bearing = false;
     net.design.overrides = BarOverrides::default();
@@ -532,16 +535,18 @@ pub fn design_summary(d: &Inputs) -> String {
         format!("{} plf", top.join(", "))
     };
     format!(
-        "Designed a {} in. wall, {} base: interior face {}, soil face {}, horizontal {} each face. Footing {} ft wide × {} in. thick, {} in. past the soil face, bottom bars {} {} longitudinal {}. Criteria: qₐ = {} psf, f′c = {} psi, f_y = {} psi; surcharge {} psf; on top of wall {}; {} bars or lighter; {} bearing{}.",
+        "Designed a {} in. wall, {} base: {}. Footing {} ft wide × {} in. thick, {} in. past the soil face, bottom bars {} {} longitudinal {}. Criteria: qₐ = {} psf, f′c = {} psi, f_y = {} psi; surcharge {} psf; on top of wall {}; {} bars or lighter; {} bearing{}.",
         trim(w.thickness),
         if w.base == BaseFixity::Fixed {
             "fixed"
         } else {
             "pinned"
         },
-        w.vert_inside.label(),
-        w.vert_outside.label(),
-        w.horiz.label(),
+        if cantilever::single(d) {
+            format!("one centered curtain {}, horizontal {}", w.vert_outside.label(), w.horiz.label())
+        } else {
+            format!("interior face {}, soil face {}, horizontal {} each face", w.vert_inside.label(), w.vert_outside.label(), w.horiz.label())
+        },
         trim(f.width),
         trim(f.thickness),
         trim(f.heel),
@@ -551,7 +556,7 @@ pub fn design_summary(d: &Inputs) -> String {
         commas(d.soil.q_allow, 0),
         commas(w.fc, 0),
         commas(w.fy, 0),
-        commas(ld.service(LoadPlace::Backfill), 0),
+        commas(d.service(LoadPlace::Backfill), 0),
         top,
         d.design.max_bar.label(),
         if f.gross_bearing { "gross" } else { "net" },
@@ -643,7 +648,12 @@ fn check_criteria(inp: &Inputs) -> Result<(), String> {
 fn with_assumptions(inp: &Inputs) -> Inputs {
     let mut d = inp.clone();
     d.wall.base_bars = None;
-    d.wall.curtain = Curtain::Double;
+    // A propped wall has two curtains unless the engineer asks for one in the
+    // middle; the cantilever search sets its own.
+    d.wall.curtain = match (inp.kind, inp.design.curtain) {
+        (WallType::Propped, Some(Curtain::Center)) => Curtain::Center,
+        _ => Curtain::Double,
+    };
     d.footing = Footing {
         width: 3.0,
         thickness: 12.0,
@@ -780,6 +790,21 @@ fn size_wall(d: &mut Inputs, max_bar: Bar) -> Result<(), String> {
     d.wall.horiz =
         horizontal(d, max_bar).ok_or_else(|| "minimum horizontal reinforcement".to_string())?;
     let ov = d.design.overrides.clone();
+    let groups = [Group::WallFlexure, Group::WallShear, Group::WallDetailing];
+    if cantilever::single(d) {
+        let mut why = Vec::new();
+        d.wall.base_bars = None;
+        for l in vertical_layers(s_max, max_bar, &ov.stem_soil) {
+            d.wall.vert_outside = l;
+            d.wall.vert_inside = l;
+            let r = analyze(d);
+            if passes(&r, &groups) {
+                return Ok(());
+            }
+            why = failing(&r, &groups);
+        }
+        return Err(why.join(", "));
+    }
     let cands = vertical_layers(s_max, max_bar, &ov.stem_front);
     let soil = vertical_layers(s_max, max_bar, &ov.stem_soil);
     // The heaviest allowed soil-face layer, so that span and shear failures can
@@ -796,7 +821,6 @@ fn size_wall(d: &mut Inputs, max_bar: Bar) -> Result<(), String> {
     } else {
         vec![]
     };
-    let groups = [Group::WallFlexure, Group::WallShear, Group::WallDetailing];
     for inside in &cands {
         d.wall.vert_inside = *inside;
         d.wall.vert_outside = heaviest;
@@ -1245,7 +1269,7 @@ mod tests {
             plain.footing.width
         );
         let fs = footing_service(&snow, analyze(&snow).m_base);
-        assert_eq!(fs.service_name, "D + L + S");
+        assert_eq!(fs.service_name, "D + L + 0.7S");
         assert!(fs.brg.q_max() <= 1500.0 + 1e-6);
     }
 
@@ -1280,11 +1304,11 @@ mod tests {
                 d: 1.0,
                 l: 1.0,
                 lr: 0.0,
-                s: 1.0,
+                s: 0.7,
             },
             1.0,
         );
-        assert!((v_s - v_lr - 300.0).abs() < 1e-9);
+        assert!((v_s - v_lr - 30.0).abs() < 1e-9);
         // The service resultant carries the snow but not the roof live load as well.
         assert!((fs.vs - v_s).abs() < 1e-9, "{} vs {}", fs.vs, v_s);
         let names = |key: &str| -> Vec<String> {
@@ -1564,7 +1588,7 @@ fn validate_cantilever(inp: &Inputs) -> Result<Vec<f64>, String> {
     if !(c.slope.is_finite() && c.slope >= 0.0) {
         return Err("Enter a backfill slope of zero degrees or more.".into());
     }
-    if s.lateral != LateralMode::EquivalentFluid && c.slope > 0.0 && c.slope >= s.phi {
+    if !matches!(s.lateral, LateralMode::EquivalentFluid | LateralMode::IbcTable) && c.slope > 0.0 && c.slope >= s.phi {
         return Err(format!(
             "The backfill slope ({}°) must be flatter than the friction angle φ = {}°.",
             trim(c.slope),
@@ -2005,10 +2029,10 @@ fn cantilever_summary(d: &Inputs) -> String {
         ),
         commas(d.soil.q_allow, 0),
         trim(c.slope),
-        if d.loads.service(LoadPlace::WallTop) > 0.0 {
+        if d.service(LoadPlace::WallTop) > 0.0 {
             format!(
                 "{} plf service",
-                commas(d.loads.service(LoadPlace::WallTop), 0)
+                commas(d.service(LoadPlace::WallTop), 0)
             )
         } else {
             "no load".into()

@@ -89,6 +89,51 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             b.own.phi_v = Some(0.7);
             b.own.why = "tile finish; sand-lightweight mix".into();
             out.push(Case::new("basement_own_values", to(b)).bind("criteria", criteria.clone()));
+            // Bailey residence, foundation wall table on SD1 with the F18
+            // footing (18 x 10 in.). The table gives no bar size (#4 taken)
+            // and the notes no soil class (SM taken). Grade is 6 in. below the
+            // top of the wall. The roof of the garage bears on it: 14.8 ft of
+            // tributary width; the snow is the provisional 2024 value.
+            use calc_retaining_wall::{Curtain, WallType, rebar::Bar};
+            let bailey = |kind: WallType, height: f64, thickness: f64, spacing: f64| {
+                let mut i = Inputs::default();
+                i.set_kind(kind);
+                i.meta.project = "Bailey residence".into();
+                i.wall.height = height;
+                i.wall.backfill = height - 0.5;
+                i.wall.thickness = thickness;
+                i.wall.fc = 3000.0;
+                i.wall.cover_inside = 1.5;
+                i.wall.cover_outside = 1.5;
+                i.soil.lateral = LateralMode::IbcTable;
+                i.soil.q_allow = 1500.0;
+                i.loads = Loads {
+                    lines: vec![
+                        LoadLine::new("Roof", LoadKind::Dead, LoadPlace::WallTop, 222.0),
+                        LoadLine::new("Wall above", LoadKind::Dead, LoadPlace::WallTop, 120.0),
+                        LoadLine::new("Roof live", LoadKind::RoofLive, LoadPlace::WallTop, 296.0),
+                        LoadLine::new("Snow", LoadKind::Snow, LoadPlace::WallTop, 796.0),
+                    ],
+                };
+                i.footing.width = 1.5;
+                i.footing.thickness = 10.0;
+                i.footing.heel = (18.0 - thickness) / 2.0;
+                i.footing.gross_bearing = false;
+                i.design.curtain = Some(Curtain::Center);
+                i.design.utah_table = true;
+                i.design.overrides.stem_soil.bar = Some(Bar::N4);
+                i.design.overrides.stem_soil.spacing = Some(spacing);
+                i.design.overrides.horiz.bar = Some(Bar::N4);
+                i.design.overrides.horiz.spacing = Some(12.0);
+                i.own.b_min = Some(18.0);
+                i.own.proj_min = Some(5.0);
+                i.own.why = "18 in. footing as drawn".into();
+                i
+            };
+            let mut short = bailey(WallType::Cantilever, 4.0, 6.0, 24.0);
+            short.own.h_min = Some(6.0);
+            out.push(Case::new("bailey_4ft_free", to(short)).bind("criteria", sdc_d()));
+            out.push(Case::new("bailey_6ft_held", to(bailey(WallType::Propped, 6.0, 8.0, 18.0))).bind("criteria", sdc_d()));
         }
         "floor_joist" => {
             // Rickert main floor: 11 7/8" TJI at 16 in over the 17'-1 1/4" bay.

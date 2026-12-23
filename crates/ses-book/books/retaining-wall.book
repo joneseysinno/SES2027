@@ -32,13 +32,15 @@ hand
   Read γ, φ, μ and q_allow from the printed soil table.
 
 topic pressure | Lateral earth pressure: active, at rest and surcharge
-steps Rankine active pressure coefficient; At-rest pressure coefficient; Height of the virtual back; Earth thrust on the virtual back; Soil pressure at base of wall; Lateral pressure from uniform surcharge
+steps Rankine active pressure coefficient; Lateral soil load from the IBC table; At-rest pressure coefficient; Height of the virtual back; Earth thrust on the virtual back; Soil pressure at base of wall; Lateral pressure from uniform surcharge
 views pressure
 eq Kₐ = tan²(45° − φ/2)
 eq Kₐ = cos β (cos β − √(cos²β − cos²φ)) / (cos β + √(cos²β − cos²φ))   (sloped backfill)
 eq K₀ = 1 − sin φ
+eq p = γ_eq z, γ_eq from IBC Table 1610.1 for the soil class
 eq Pₐ = ½ K γ H′²  at H′/3;  P_q = K q H′  at H′/2
 cite ibc-2024 @ 1807.2 | Retaining walls: lateral soil loads per Section 1610, where walls restrained at the top take at-rest pressure (verify in the printed IBC).
+cite ibc-2024 @ 1610.1 | At rest where the top is held, active where it is free; the least load where there is no geotechnical investigation.
 cite mccormac @ Retaining walls chapter ? | Rankine pressure and the virtual back.
 cite wight7 @ Ch. 15 ? | Footings and walls (verify the chapter on retaining walls).
 idea
@@ -51,8 +53,10 @@ why
   The virtual back is the textbook (Rankine) way to treat the heel soil as part of the wall. On sloped backfill the thrust is parallel to the slope, so it has a vertical part that helps stability.
 assumes
   - Cohesionless backfill; no wall friction on the virtual back beyond the slope angle.
+  - Table 1610.1 is used only with drained, level backfill.
 limits
   - Compaction pressures and water are not included.
+  - Active pressure on a wall held at the top is allowed only where a flexible diaphragm holds it and it is no more than 8 ft below grade (IBC 1610.1).
 hand
   tan²(45° − φ/2), then ½ K γ H′² and K q H′ with the printed heights.
 
@@ -61,7 +65,7 @@ steps Seismic Design Category requires earthquake
 views seismic
 eq K_AE by Mononobe–Okabe;  ΔP_AE = ½ γ H² (K_AE − Kₐ) at 0.6H
 eq ΔP_AE ≈ ⅜ k_h γ H²   (Seed & Whitman)
-cite ibc-2024 @ 1803.5.12 | Seismic Design Categories D to F: dynamic lateral earth pressure on walls.
+cite ibc-2024 @ 1803.5.12 | Seismic Design Categories D to F: dynamic lateral earth pressure on walls that support more than 6 ft of backfill.
 cite asce-7-22 @ 2.3.6 | Strength combinations with E.
 cite asce-7-22 @ 2.4.5 | Allowable stress combinations with E (0.7E).
 idea
@@ -172,6 +176,9 @@ cite aci-318-19 @ 11.8.3.1 | Factored moment with P-Δ by the slender-wall metho
 cite aci-318-19 @ 11.8.4.3 | Service deflection with cracked and uncracked stiffness.
 cite aci-318-19 @ 6.6.4.4.2 | Critical buckling load P_c.
 cite aci-318-19 @ 6.6.4.6.2 | Sway magnifier for the cantilever stem.
+cite aci-318-19 @ 11.4.1.3 | Chapter 6 slenderness, or section 11.8 where a wall meets it.
+cite aci-318-19 @ 6.6.4.5.2 | Nonsway magnifier for a propped wall outside section 11.8.
+cite aci-318-19 @ 6.6.4.5.4 | Least moment P_u(0.6 + 0.03h).
 cite wight7 @ Ch. 12 ? | Slender members and P-Δ.
 idea
   A tall thin wall carrying load from above bows out under the soil, and the axial load then bends it further. For a propped wall ACI's slender-wall method gives the amplified moment directly from the cracked stiffness; a cantilever stem is a sway column and uses the sway magnifier.
@@ -182,7 +189,7 @@ why
 assumes
   - P_u at midheight ≤ 0.06 f′c A_g and the section tension-controlled (11.8.1.1).
 limits
-  - Outside those conditions the wall is checked as a column (Chapter 6).
+  - Outside those conditions (a thick, lightly reinforced wall often has φM_n below M_cr) the wall is checked with the nonsway magnifier of Chapter 6 instead: k = 1.0, C_m = 1.0. That is a change of method, not a failure.
 hand
   I_cr from the printed c; then the magnifier and Δ_s.
 
@@ -210,6 +217,7 @@ steps Minimum flexural reinforcement; Horizontal reinforcement; Maximum bar spac
 cite aci-318-19 @ 11.6.1 | Minimum wall reinforcement.
 cite aci-318-19 @ Table 11.6.1 | Minimum horizontal and vertical ratios.
 cite aci-318-19 @ 11.7.2.1 | Maximum spacing of longitudinal reinforcement.
+cite aci-318-19 @ 24.3.2.1 | Bar stress for crack control: from the unfactored moment, or ⅔f_y.
 cite aci-318-19 @ 11.7.2.3 | Two layers for walls over 10 in., except basement and cantilever retaining walls.
 cite aci-318-19 @ 11.3.1.1 | Minimum wall thickness.
 cite aci-318-19 @ Table 20.5.1.3.1 | Cover: 3 in. cast against earth, 1½ to 2 in. formed and exposed to earth.
@@ -225,7 +233,7 @@ assumes
 limits
   - Waterproofing and drainage are not designed.
 hand
-  ρ × 12 × h against the printed area per foot; spacing against 3h and 18 in.
+  ρ × 12 × h against the printed area per foot; spacing against 3h and 18 in.; fₛ = M / (A_s × 0.93d) from the service moment, then 600,000/fₛ − 2.5c_c.
 
 topic development | Development and splices of the stem bars
 steps Development of the stem bars into the footing; Lap splice of the dowels with the stem bars
@@ -295,3 +303,23 @@ limits
   - A typed value does not change which rules apply. A value with no part in the wall, such as a deflection limit on a cantilever, is named in a warning and not used.
 hand
   Look up each value set by the engineer against its reason, and the value it replaced against the provision named beside it.
+
+topic utah | Utah's empirical foundation wall table
+steps Utah empirical foundation wall table
+views bars
+cite utah-ibc-2024 @ 1807.1.6.4 | Empirical foundation walls, added to the IBC by Utah Code 15A-3-108.
+cite aci-318-19 @ 11.7.2.1 | The spacing limit an engineered wall must meet and the table does not.
+idea
+  Utah lets small wood-framed buildings pick a foundation wall from a table by its height. An engineered wall and a table wall are two separate ways to comply, so the sheet prints both and never mixes them.
+derivation
+  The row is the lowest height that covers the wall. Walls to 4 ft may stand free; taller rows need a floor or roof diaphragm at the top. The wall's thickness, vertical steel, count of horizontal bars and footing are then set beside the row.
+why
+  Seeing the table beside the design shows how much of a common house wall rests on experience rather than on a calculation. Bars at 24 in. meet the 6 ft row, for example, but not the 18 in. limit of ACI 318.
+assumes
+  - Group R-3 up to three stories, or Group U, with repetitive wood or cold-formed framing.
+  - #4 dowels from the footing match the vertical bars.
+limits
+  - Steel at openings and lintel lengths are in the printed table and are not compared here.
+  - Over 9 ft the table asks for engineering.
+hand
+  Read the row for the wall height and compare each printed value.

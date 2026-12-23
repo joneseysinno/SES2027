@@ -1,6 +1,6 @@
 {
   "method": "retaining_wall",
-  "version": "10.1.0",
+  "version": "11.0.0",
   "input": {
     "asce7": "",
     "cant": {
@@ -17,7 +17,8 @@
     },
     "design": {
       "max_bar": "N9",
-      "thickness": null
+      "thickness": null,
+      "utah_table": false
     },
     "footing": {
       "bars": {
@@ -59,7 +60,9 @@
       "cohesion": 0.0,
       "description": "Silty sand (SM)",
       "efp": 60.0,
+      "flexible_top": false,
       "gamma": 120.0,
+      "ibc_class": "SM",
       "inertia": false,
       "kh": 0.0,
       "lateral": "Active",
@@ -1366,12 +1369,12 @@
               "check": {
                 "ok": true,
                 "ratio": null,
-                "text": "curtain 6.00 ≤ 10.00 in., horizontal 8.00 ≤ 18.00 in."
+                "text": "curtain 6.00 ≤ 14.75 in., horizontal 8.00 ≤ 18.00 in."
               },
-              "formula": "s ≤ min(3h, 18 in.) ;  s ≤ 15(40,000/fₛ) − 2.5c_c, c_c = clear cover from the tension face to the curtain",
+              "formula": "s ≤ min(3h, 18 in.) ;  s ≤ min[15(40,000/fₛ) − 2.5c_c, 12(40,000/fₛ)] ;  fₛ = M_service / (A_s j d) ≤ ⅔f_y ;  c_c = clear cover from the tension face to the curtain",
               "group": "WallDetailing",
               "n": "7.3",
-              "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces.",
+              "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces. The soil-face bar stress is worked out from the service moment on the cracked section, without the relief from the load above; the code lets ⅔f_y stand in for it, and that is used for an exposed face in tension. The calculated stress lets a lightly loaded wall keep a normal spacing.",
               "refs": [
                 {
                   "confirm": false,
@@ -1389,11 +1392,17 @@
                   "confirm": false,
                   "loc": "Table 24.3.2",
                   "source": "Aci",
-                  "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ), fₛ = ⅔f_y"
+                  "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ)"
+                },
+                {
+                  "confirm": false,
+                  "loc": "24.3.2.1",
+                  "source": "Aci",
+                  "title": "fₛ from the unfactored moment, or ⅔f_y"
                 }
               ],
-              "result": "curtain s_max = 10.00 in. ;  horizontal s_max = 18.00 in.",
-              "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  soil face in tension: c_c = 2.00 in., s = 10.00 in. ;  curtain 6.00 in., horizontal 8.00 in.",
+              "result": "curtain s_max = 14.75 in. ;  horizontal s_max = 18.00 in.",
+              "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  fₛ = 13,920 × 12 / (0.620 × 0.916 × 9.69) = 30,374 psi ≤ ⅔f_y = 40,000 ;  soil face in tension: c_c = 2.00 in., s = 14.75 in. ;  curtain 6.00 in., horizontal 8.00 in.",
               "title": "Maximum bar spacing and crack control"
             },
             {
@@ -1794,7 +1803,8 @@
           },
           "design": {
             "max_bar": "N9",
-            "thickness": null
+            "thickness": null,
+            "utah_table": false
           },
           "footing": {
             "bars": {
@@ -1836,7 +1846,9 @@
             "cohesion": 0.0,
             "description": "Silty sand (SM)",
             "efp": 60.0,
+            "flexible_top": false,
             "gamma": 120.0,
+            "ibc_class": "SM",
             "inertia": false,
             "kh": 0.0,
             "lateral": "Active",
@@ -3043,12 +3055,12 @@
             "check": {
               "ok": true,
               "ratio": null,
-              "text": "curtain 6.00 ≤ 10.00 in., horizontal 8.00 ≤ 18.00 in."
+              "text": "curtain 6.00 ≤ 14.75 in., horizontal 8.00 ≤ 18.00 in."
             },
-            "formula": "s ≤ min(3h, 18 in.) ;  s ≤ 15(40,000/fₛ) − 2.5c_c, c_c = clear cover from the tension face to the curtain",
+            "formula": "s ≤ min(3h, 18 in.) ;  s ≤ min[15(40,000/fₛ) − 2.5c_c, 12(40,000/fₛ)] ;  fₛ = M_service / (A_s j d) ≤ ⅔f_y ;  c_c = clear cover from the tension face to the curtain",
             "group": "WallDetailing",
             "n": "7.3",
-            "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces.",
+            "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces. The soil-face bar stress is worked out from the service moment on the cracked section, without the relief from the load above; the code lets ⅔f_y stand in for it, and that is used for an exposed face in tension. The calculated stress lets a lightly loaded wall keep a normal spacing.",
             "refs": [
               {
                 "confirm": false,
@@ -3066,11 +3078,17 @@
                 "confirm": false,
                 "loc": "Table 24.3.2",
                 "source": "Aci",
-                "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ), fₛ = ⅔f_y"
+                "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ)"
+              },
+              {
+                "confirm": false,
+                "loc": "24.3.2.1",
+                "source": "Aci",
+                "title": "fₛ from the unfactored moment, or ⅔f_y"
               }
             ],
-            "result": "curtain s_max = 10.00 in. ;  horizontal s_max = 18.00 in.",
-            "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  soil face in tension: c_c = 2.00 in., s = 10.00 in. ;  curtain 6.00 in., horizontal 8.00 in.",
+            "result": "curtain s_max = 14.75 in. ;  horizontal s_max = 18.00 in.",
+            "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  fₛ = 13,920 × 12 / (0.620 × 0.916 × 9.69) = 30,374 psi ≤ ⅔f_y = 40,000 ;  soil face in tension: c_c = 2.00 in., s = 14.75 in. ;  curtain 6.00 in., horizontal 8.00 in.",
             "title": "Maximum bar spacing and crack control"
           },
           {
@@ -3471,7 +3489,8 @@
         },
         "design": {
           "max_bar": "N9",
-          "thickness": null
+          "thickness": null,
+          "utah_table": false
         },
         "footing": {
           "bars": {
@@ -3513,7 +3532,9 @@
           "cohesion": 0.0,
           "description": "Silty sand (SM)",
           "efp": 60.0,
+          "flexible_top": false,
           "gamma": 120.0,
+          "ibc_class": "SM",
           "inertia": false,
           "kh": 0.0,
           "lateral": "Active",

@@ -1,6 +1,6 @@
 {
   "method": "retaining_wall",
-  "version": "10.1.0",
+  "version": "11.0.0",
   "input": {
     "asce7": "",
     "cant": {
@@ -17,7 +17,8 @@
     },
     "design": {
       "max_bar": "N9",
-      "thickness": null
+      "thickness": null,
+      "utah_table": false
     },
     "footing": {
       "bars": {
@@ -66,7 +67,9 @@
       "cohesion": 0.0,
       "description": "Silty sand (SM)",
       "efp": 60.0,
+      "flexible_top": false,
       "gamma": 120.0,
+      "ibc_class": "SM",
       "inertia": false,
       "kh": 0.0,
       "lateral": "Active",
@@ -189,12 +192,12 @@
       "message": "Your design does not pass. Failing: sliding on the base, resultant location and bearing pressure, development of the stem bars into the footing (standard hook). Sliding often governs tall walls: count passive resistance if the toe soil is permanent, use a report value for base friction, or add a shear key.",
       "optimized": {
         "designed": true,
-        "message": "Designed a 10 in. cantilever stem: single curtain at the soil face, vertical #8 @ 8 in. o.c., horizontal #4 @ 4 in. o.c. in one layer. Footing 13 ft wide × 13 in. thick, toe 18 in., heel 128 in.; bottom #6 @ 18 in. o.c., top #8 @ 12 in. o.c., 12 #5 longitudinal. Overturning FS 6.31, sliding FS 1.52, service q_max 1,964 psf (qₐ = 2,000 psf). Backfill slope 0°, no load on top of wall at e = 0 in.; #9 bars or lighter.",
+        "message": "Designed a 10 in. cantilever stem: single curtain at the soil face, vertical #9 @ 12 in. o.c., horizontal #4 @ 4 in. o.c. in one layer. Footing 13 ft wide × 13 in. thick, toe 18 in., heel 128 in.; bottom #6 @ 18 in. o.c., top #8 @ 12 in. o.c., 12 #5 longitudinal. Overturning FS 6.31, sliding FS 1.52, service q_max 1,964 psf (qₐ = 2,000 psf). Backfill slope 0°, no load on top of wall at e = 0 in.; #9 bars or lighter.",
         "sheet": {
           "all_ok": true,
           "base_bar_top": 0.0,
           "cant": {
-            "defl_top": 0.750102821248284,
+            "defl_top": 0.8622431761701267,
             "delta_arm": 7.85,
             "delta_pah": 0.0,
             "e_top": 0.0,
@@ -221,7 +224,7 @@
             "v_stem": 3936.0,
             "w_top": 0.0
           },
-          "d_wall": 7.5,
+          "d_wall": 7.436,
           "delta_arm": 7.85,
           "delta_pah": 0.0,
           "diagram": [
@@ -853,7 +856,7 @@
               "note": "",
               "refs": [],
               "result": "Lateral earth pressure coefficient: K = 0.4;  Factor on earth pressure that adds: γH = 1.7;  Least horizontal steel ratio: ρh,min = 0.004;  Hook development length: ℓdh = 9 in;  reason: report letter of 3 March; watertight wall",
-              "subst": "Lateral earth pressure coefficient: 0.3333 (Rankine active, from φ and the slope (Bowles §11-5));  Factor on earth pressure that adds: 1.6 (ACI 318-19 5.3.8(a));  Least horizontal steel ratio: 0.002 (ACI 318-19 Table 11.6.1);  Hook development length: 14.9489 in (ACI 318-19 25.4.3.1)",
+              "subst": "Lateral earth pressure coefficient: 0.3333 (Rankine active, from φ and the slope (Bowles §11-5));  Factor on earth pressure that adds: 1.6 (ACI 318-19 5.3.8(a));  Least horizontal steel ratio: 0.002 (ACI 318-19 Table 11.6.1);  Hook development length: 17.9091 in (ACI 318-19 25.4.3.1)",
               "title": "Values set by the engineer"
             },
             {
@@ -1144,8 +1147,8 @@
                   "title": "Flexural reinforcement at the base of the stem developed into the footing"
                 }
               ],
-              "result": "d = 7.50 in. ;  A_s = 1.185 in²/ft  (#8 @ 8 in. o.c.)",
-              "subst": "d = 10.00 − 2.00 − 1.000/2 ;  A_s = 0.79 × 12 / 8.00",
+              "result": "d = 7.44 in. ;  A_s = 1.000 in²/ft  (#9 @ 12 in. o.c.)",
+              "subst": "d = 10.00 − 2.00 − 1.128/2 ;  A_s = 1.00 × 12 / 12.00",
               "title": "Effective depth and steel, soil face"
             },
             {
@@ -1153,7 +1156,7 @@
               "formula": "P_u = γ_D (P_D + stem weight) + Σ γ_i P_i ;  M_ua = 1.7 M_H + Σ γ_i P_i e",
               "group": "WallFlexure",
               "n": "5.2",
-              "note": "Every combination was run; M_u/φM_n: 1.4D + 1.7H gives 0.82, 1.2D + 1.6L + 1.7H gives 0.82, 0.9D + 1.7H gives 0.81.",
+              "note": "Every combination was run; M_u/φM_n: 1.4D + 1.7H gives 0.96, 1.2D + 1.6L + 1.7H gives 0.95, 0.9D + 1.7H gives 0.95.",
               "refs": [
                 {
                   "confirm": false,
@@ -1215,8 +1218,8 @@
             {
               "check": {
                 "ok": true,
-                "ratio": 0.8193769891879652,
-                "text": "M_u = 29.46 ≤ φM_n = 35.95 kip-ft/ft"
+                "ratio": 0.9569118365683839,
+                "text": "M_u = 29.46 ≤ φM_n = 30.78 kip-ft/ft"
               },
               "formula": "A_se = A_s + (P_u/f_y)(h/2)/d ;  a = A_se f_y/(0.85 f′c b) ;  M_n = A_se f_y (d − a/2) ;  φM_n ≥ M_u",
               "group": "WallFlexure",
@@ -1242,8 +1245,8 @@
                   "title": "φ for moment and axial force"
                 }
               ],
-              "result": "M_n = 39.94 kip-ft/ft ;  φ = 0.90 ;  φM_n = 35.95 kip-ft/ft",
-              "subst": "A_se = 1.185 + (2,100/60,000)(5.00/7.50) = 1.208 ;  a = 1.777 in. ;  c = 2.091 in. ;  ε_t = 0.0078",
+              "result": "M_n = 34.20 kip-ft/ft ;  φ = 0.90 ;  φM_n = 30.78 kip-ft/ft",
+              "subst": "A_se = 1.000 + (2,100/60,000)(5.00/7.44) = 1.024 ;  a = 1.505 in. ;  c = 1.771 in. ;  ε_t = 0.0096",
               "title": "Design flexural strength at the base"
             },
             {
@@ -1266,15 +1269,15 @@
                   "title": "E_c = 57,000 √f′c"
                 }
               ],
-              "result": "Δ_top = 0.750 in. = ℓ/192",
-              "subst": "M_a = 16.70 kip-ft/ft ;  M_cr = 7.91 kip-ft/ft ;  I_cr = 298.3 in⁴/ft ;  I_e = 320.7 in⁴/ft",
+              "result": "Δ_top = 0.862 in. = ℓ/167",
+              "subst": "M_a = 16.70 kip-ft/ft ;  M_cr = 7.91 kip-ft/ft ;  I_cr = 258.4 in⁴/ft ;  I_e = 279.0 in⁴/ft",
               "title": "Service deflection at the top of the stem"
             },
             {
               "check": {
                 "ok": true,
-                "ratio": 0.7505200436107349,
-                "text": "V_u = 6,053 ≤ φV_c = 8,065 lb/ft"
+                "ratio": 0.7994613590584377,
+                "text": "V_u = 6,058 ≤ φV_c = 7,578 lb/ft"
               },
               "formula": "V_u = 1.7 V(y = d) ;  λ_s = √(2/(1 + d/10)) ≤ 1 ;  V_c = 8 λ_s ρ_w^(1/3) √f′c b d ≤ 5 √f′c b d",
               "group": "WallShear",
@@ -1306,15 +1309,15 @@
                   "title": "φ = 0.75 for shear"
                 }
               ],
-              "result": "V_u = 6,053 lb/ft ;  φV_c = 8,065 lb/ft",
-              "subst": "V_u = 1.7 × 3,560 at y = 0.62 ft  [1.4D + 1.7H] ;  λ_s = 1.000 ;  ρ_w = 0.0132 ;  V_c = 8 × 1.000 × 0.0132^(1/3) × √4,000 × 12 × 7.50",
+              "result": "V_u = 6,058 lb/ft ;  φV_c = 7,578 lb/ft",
+              "subst": "V_u = 1.7 × 3,564 at y = 0.62 ft  [1.4D + 1.7H] ;  λ_s = 1.000 ;  ρ_w = 0.0112 ;  V_c = 8 × 1.000 × 0.0112^(1/3) × √4,000 × 12 × 7.44",
               "title": "Stem shear at d above the footing"
             },
             {
               "check": {
                 "ok": true,
-                "ratio": 0.18227848101265823,
-                "text": "A_s = 1.185 ≥ 0.216 in²/ft"
+                "ratio": 0.21600000000000003,
+                "text": "A_s = 1.000 ≥ 0.216 in²/ft"
               },
               "formula": "A_s,min = ρ_min × 12 h ;  ρ_min = 0.0018 × 60,000/f_y ≥ 0.0014 (f_y ≥ 60 ksi)",
               "group": "WallDetailing",
@@ -1334,7 +1337,7 @@
                   "title": "A_s,min for one-way slabs (Table 7.6.1.1)"
                 }
               ],
-              "result": "A_s,min = 0.216 in²/ft ;  A_s = 1.185 in²/ft",
+              "result": "A_s,min = 0.216 in²/ft ;  A_s = 1.000 in²/ft",
               "subst": "A_s,min = 0.0018 × 12 × 10.00",
               "title": "Minimum flexural reinforcement, soil face"
             },
@@ -1370,12 +1373,12 @@
               "check": {
                 "ok": true,
                 "ratio": null,
-                "text": "curtain 8.00 ≤ 10.00 in., horizontal 4.00 ≤ 18.00 in."
+                "text": "curtain 12.00 ≤ 14.71 in., horizontal 4.00 ≤ 18.00 in."
               },
-              "formula": "s ≤ min(3h, 18 in.) ;  s ≤ 15(40,000/fₛ) − 2.5c_c, c_c = clear cover from the tension face to the curtain",
+              "formula": "s ≤ min(3h, 18 in.) ;  s ≤ min[15(40,000/fₛ) − 2.5c_c, 12(40,000/fₛ)] ;  fₛ = M_service / (A_s j d) ≤ ⅔f_y ;  c_c = clear cover from the tension face to the curtain",
               "group": "WallDetailing",
               "n": "7.3",
-              "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces.",
+              "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces. The soil-face bar stress is worked out from the service moment on the cracked section, without the relief from the load above; the code lets ⅔f_y stand in for it, and that is used for an exposed face in tension. The calculated stress lets a lightly loaded wall keep a normal spacing.",
               "refs": [
                 {
                   "confirm": false,
@@ -1393,18 +1396,24 @@
                   "confirm": false,
                   "loc": "Table 24.3.2",
                   "source": "Aci",
-                  "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ), fₛ = ⅔f_y"
+                  "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ)"
+                },
+                {
+                  "confirm": false,
+                  "loc": "24.3.2.1",
+                  "source": "Aci",
+                  "title": "fₛ from the unfactored moment, or ⅔f_y"
                 }
               ],
-              "result": "curtain s_max = 10.00 in. ;  horizontal s_max = 18.00 in.",
-              "subst": "s_max = min(3 × 10.00, 18) = 18.00 in. ;  soil face in tension: c_c = 2.00 in., s = 10.00 in. ;  curtain 8.00 in., horizontal 4.00 in.",
+              "result": "curtain s_max = 14.71 in. ;  horizontal s_max = 18.00 in.",
+              "subst": "s_max = min(3 × 10.00, 18) = 18.00 in. ;  fₛ = 16,704 × 12 / (1.000 × 0.885 × 7.44) = 30,447 psi ≤ ⅔f_y = 40,000 ;  soil face in tension: c_c = 2.00 in., s = 14.71 in. ;  curtain 12.00 in., horizontal 4.00 in.",
               "title": "Maximum bar spacing and crack control"
             },
             {
               "check": {
                 "ok": true,
                 "ratio": null,
-                "text": "soil face 2.00 ≥ 2.00 in. ;  exposed face 7.00 ≥ 2.00 in."
+                "text": "soil face 2.00 ≥ 2.00 in. ;  exposed face 6.87 ≥ 2.00 in."
               },
               "formula": "cover ≥ 2 in. for No. 6 and larger, 1½ in. for No. 5 and smaller (formed surfaces)",
               "group": "WallDetailing",
@@ -1419,7 +1428,7 @@
                 }
               ],
               "result": "",
-              "subst": "single curtain #8 @ 8 in. o.c. at 2.50 in. from the soil face ;  clear cover: soil face 2.00 in., exposed face 7.00 in.",
+              "subst": "single curtain #9 @ 12 in. o.c. at 2.56 in. from the soil face ;  clear cover: soil face 2.00 in., exposed face 6.87 in.",
               "title": "Concrete cover, both faces"
             },
             {
@@ -1441,7 +1450,7 @@
                 }
               ],
               "result": "",
-              "subst": "h = 10.00 in. ;  single curtain, soil face: #8 @ 8 in. o.c. at d = 7.50 in.",
+              "subst": "h = 10.00 in. ;  single curtain, soil face: #9 @ 12 in. o.c. at d = 7.44 in.",
               "title": "Stem thickness and curtains"
             },
             {
@@ -1498,8 +1507,8 @@
                   "title": "Class B tension lap = 1.3 ℓ_d"
                 }
               ],
-              "result": "ℓ_d = 28.5 in. ;  Class B lap = 37.0 in.",
-              "subst": "(c_b + K_tr)/d_b = 2.50 (K_tr = 0, ≤ 2.5) ;  ψ_t = ψ_e = ψ_g = 1.0, ψ_s = 1.0",
+              "result": "ℓ_d = 35.3 in. ;  Class B lap = 45.9 in.",
+              "subst": "(c_b + K_tr)/d_b = 2.27 (K_tr = 0, ≤ 2.5) ;  ψ_t = ψ_e = ψ_g = 1.0, ψ_s = 1.0",
               "title": "Lap splice of the dowels with the stem bars"
             },
             {
@@ -1778,7 +1787,8 @@
           },
           "design": {
             "max_bar": "N9",
-            "thickness": null
+            "thickness": null,
+            "utah_table": false
           },
           "footing": {
             "bars": {
@@ -1827,7 +1837,9 @@
             "cohesion": 0.0,
             "description": "Silty sand (SM)",
             "efp": 60.0,
+            "flexible_top": false,
             "gamma": 120.0,
+            "ibc_class": "SM",
             "inertia": false,
             "kh": 0.0,
             "lateral": "Active",
@@ -1855,12 +1867,12 @@
             },
             "thickness": 10.0,
             "vert_inside": {
-              "bar": "N8",
-              "spacing": 8.0
+              "bar": "N9",
+              "spacing": 12.0
             },
             "vert_outside": {
-              "bar": "N8",
-              "spacing": 8.0
+              "bar": "N9",
+              "spacing": 12.0
             }
           }
         }
@@ -1869,7 +1881,7 @@
         "all_ok": false,
         "base_bar_top": 0.0,
         "cant": {
-          "defl_top": 0.48591569105703636,
+          "defl_top": 0.5410499651517425,
           "delta_arm": 7.749999999999999,
           "delta_pah": 0.0,
           "e_top": 0.0,
@@ -1896,7 +1908,7 @@
           "v_stem": 3936.0,
           "w_top": 0.0
         },
-        "d_wall": 9.625,
+        "d_wall": 9.5,
         "delta_arm": 7.749999999999999,
         "delta_pah": 0.0,
         "diagram": [
@@ -2528,7 +2540,7 @@
             "note": "",
             "refs": [],
             "result": "Lateral earth pressure coefficient: K = 0.4;  Factor on earth pressure that adds: γH = 1.7;  Least horizontal steel ratio: ρh,min = 0.004;  Hook development length: ℓdh = 9 in;  reason: report letter of 3 March; watertight wall",
-            "subst": "Lateral earth pressure coefficient: 0.3333 (Rankine active, from φ and the slope (Bowles §11-5));  Factor on earth pressure that adds: 1.6 (ACI 318-19 5.3.8(a));  Least horizontal steel ratio: 0.002 (ACI 318-19 Table 11.6.1);  Hook development length: 9.7096 in (ACI 318-19 25.4.3.1)",
+            "subst": "Lateral earth pressure coefficient: 0.3333 (Rankine active, from φ and the slope (Bowles §11-5));  Factor on earth pressure that adds: 1.6 (ACI 318-19 5.3.8(a));  Least horizontal steel ratio: 0.002 (ACI 318-19 Table 11.6.1);  Hook development length: 14.9489 in (ACI 318-19 25.4.3.1)",
             "title": "Values set by the engineer"
           },
           {
@@ -2819,8 +2831,8 @@
                 "title": "Flexural reinforcement at the base of the stem developed into the footing"
               }
             ],
-            "result": "d = 9.62 in. ;  A_s = 0.880 in²/ft  (#6 @ 6 in. o.c.)",
-            "subst": "d = 12.00 − 2.00 − 0.750/2 ;  A_s = 0.44 × 12 / 6.00",
+            "result": "d = 9.50 in. ;  A_s = 0.790 in²/ft  (#8 @ 12 in. o.c.)",
+            "subst": "d = 12.00 − 2.00 − 1.000/2 ;  A_s = 0.79 × 12 / 12.00",
             "title": "Effective depth and steel, soil face"
           },
           {
@@ -2828,7 +2840,7 @@
             "formula": "P_u = γ_D (P_D + stem weight) + Σ γ_i P_i ;  M_ua = 1.7 M_H + Σ γ_i P_i e",
             "group": "WallFlexure",
             "n": "5.2",
-            "note": "Every combination was run; M_u/φM_n: 1.4D + 1.7H gives 0.80, 1.2D + 1.6L + 1.7H gives 0.80, 0.9D + 1.7H gives 0.80.",
+            "note": "Every combination was run; M_u/φM_n: 1.4D + 1.7H gives 0.89, 1.2D + 1.6L + 1.7H gives 0.89, 0.9D + 1.7H gives 0.89.",
             "refs": [
               {
                 "confirm": false,
@@ -2890,8 +2902,8 @@
           {
             "check": {
               "ok": true,
-              "ratio": 0.7976299004214759,
-              "text": "M_u = 28.86 ≤ φM_n = 36.18 kip-ft/ft"
+              "ratio": 0.8922304041285789,
+              "text": "M_u = 28.86 ≤ φM_n = 32.35 kip-ft/ft"
             },
             "formula": "A_se = A_s + (P_u/f_y)(h/2)/d ;  a = A_se f_y/(0.85 f′c b) ;  M_n = A_se f_y (d − a/2) ;  φM_n ≥ M_u",
             "group": "WallFlexure",
@@ -2917,8 +2929,8 @@
                 "title": "φ for moment and axial force"
               }
             ],
-            "result": "M_n = 40.20 kip-ft/ft ;  φ = 0.90 ;  φM_n = 36.18 kip-ft/ft",
-            "subst": "A_se = 0.880 + (1,620/60,000)(6.00/9.62) = 0.897 ;  a = 1.319 in. ;  c = 1.552 in. ;  ε_t = 0.0156",
+            "result": "M_n = 35.94 kip-ft/ft ;  φ = 0.90 ;  φM_n = 32.35 kip-ft/ft",
+            "subst": "A_se = 0.790 + (1,620/60,000)(6.00/9.50) = 0.807 ;  a = 1.187 in. ;  c = 1.396 in. ;  ε_t = 0.0174",
             "title": "Design flexural strength at the base"
           },
           {
@@ -2941,15 +2953,15 @@
                 "title": "E_c = 57,000 √f′c"
               }
             ],
-            "result": "Δ_top = 0.486 in. = ℓ/296",
-            "subst": "M_a = 16.70 kip-ft/ft ;  M_cr = 11.38 kip-ft/ft ;  I_cr = 417.5 in⁴/ft ;  I_e = 495.0 in⁴/ft",
+            "result": "Δ_top = 0.541 in. = ℓ/266",
+            "subst": "M_a = 16.70 kip-ft/ft ;  M_cr = 11.38 kip-ft/ft ;  I_cr = 372.6 in⁴/ft ;  I_e = 444.6 in⁴/ft",
             "title": "Service deflection at the top of the stem"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.6814955002022222,
-              "text": "V_u = 5,878 ≤ φV_c = 8,624 lb/ft"
+              "ratio": 0.7138740497206033,
+              "text": "V_u = 5,888 ≤ φV_c = 8,248 lb/ft"
             },
             "formula": "V_u = 1.7 V(y = d) ;  λ_s = √(2/(1 + d/10)) ≤ 1 ;  V_c = 8 λ_s ρ_w^(1/3) √f′c b d ≤ 5 √f′c b d",
             "group": "WallShear",
@@ -2981,15 +2993,15 @@
                 "title": "φ = 0.75 for shear"
               }
             ],
-            "result": "V_u = 5,878 lb/ft ;  φV_c = 8,624 lb/ft",
-            "subst": "V_u = 1.7 × 3,457 at y = 0.80 ft  [1.4D + 1.7H] ;  λ_s = 1.000 ;  ρ_w = 0.0076 ;  V_c = 8 × 1.000 × 0.0076^(1/3) × √4,000 × 12 × 9.62",
+            "result": "V_u = 5,888 lb/ft ;  φV_c = 8,248 lb/ft",
+            "subst": "V_u = 1.7 × 3,463 at y = 0.79 ft  [1.4D + 1.7H] ;  λ_s = 1.000 ;  ρ_w = 0.0069 ;  V_c = 8 × 1.000 × 0.0069^(1/3) × √4,000 × 12 × 9.50",
             "title": "Stem shear at d above the footing"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.29454545454545455,
-              "text": "A_s = 0.880 ≥ 0.259 in²/ft"
+              "ratio": 0.32810126582278476,
+              "text": "A_s = 0.790 ≥ 0.259 in²/ft"
             },
             "formula": "A_s,min = ρ_min × 12 h ;  ρ_min = 0.0018 × 60,000/f_y ≥ 0.0014 (f_y ≥ 60 ksi)",
             "group": "WallDetailing",
@@ -3009,7 +3021,7 @@
                 "title": "A_s,min for one-way slabs (Table 7.6.1.1)"
               }
             ],
-            "result": "A_s,min = 0.259 in²/ft ;  A_s = 0.880 in²/ft",
+            "result": "A_s,min = 0.259 in²/ft ;  A_s = 0.790 in²/ft",
             "subst": "A_s,min = 0.0018 × 12 × 12.00",
             "title": "Minimum flexural reinforcement, soil face"
           },
@@ -3045,12 +3057,12 @@
             "check": {
               "ok": true,
               "ratio": null,
-              "text": "curtain 6.00 ≤ 10.00 in., horizontal 4.00 ≤ 18.00 in."
+              "text": "curtain 12.00 ≤ 15.35 in., horizontal 4.00 ≤ 18.00 in."
             },
-            "formula": "s ≤ min(3h, 18 in.) ;  s ≤ 15(40,000/fₛ) − 2.5c_c, c_c = clear cover from the tension face to the curtain",
+            "formula": "s ≤ min(3h, 18 in.) ;  s ≤ min[15(40,000/fₛ) − 2.5c_c, 12(40,000/fₛ)] ;  fₛ = M_service / (A_s j d) ≤ ⅔f_y ;  c_c = clear cover from the tension face to the curtain",
             "group": "WallDetailing",
             "n": "7.3",
-            "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces.",
+            "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces. The soil-face bar stress is worked out from the service moment on the cracked section, without the relief from the load above; the code lets ⅔f_y stand in for it, and that is used for an exposed face in tension. The calculated stress lets a lightly loaded wall keep a normal spacing.",
             "refs": [
               {
                 "confirm": false,
@@ -3068,18 +3080,24 @@
                 "confirm": false,
                 "loc": "Table 24.3.2",
                 "source": "Aci",
-                "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ), fₛ = ⅔f_y"
+                "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ)"
+              },
+              {
+                "confirm": false,
+                "loc": "24.3.2.1",
+                "source": "Aci",
+                "title": "fₛ from the unfactored moment, or ⅔f_y"
               }
             ],
-            "result": "curtain s_max = 10.00 in. ;  horizontal s_max = 18.00 in.",
-            "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  soil face in tension: c_c = 2.00 in., s = 10.00 in. ;  curtain 6.00 in., horizontal 4.00 in.",
+            "result": "curtain s_max = 15.35 in. ;  horizontal s_max = 18.00 in.",
+            "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  fₛ = 16,704 × 12 / (0.790 × 0.906 × 9.50) = 29,488 psi ≤ ⅔f_y = 40,000 ;  soil face in tension: c_c = 2.00 in., s = 15.35 in. ;  curtain 12.00 in., horizontal 4.00 in.",
             "title": "Maximum bar spacing and crack control"
           },
           {
             "check": {
               "ok": true,
               "ratio": null,
-              "text": "soil face 2.00 ≥ 2.00 in. ;  exposed face 9.25 ≥ 2.00 in."
+              "text": "soil face 2.00 ≥ 2.00 in. ;  exposed face 9.00 ≥ 2.00 in."
             },
             "formula": "cover ≥ 2 in. for No. 6 and larger, 1½ in. for No. 5 and smaller (formed surfaces)",
             "group": "WallDetailing",
@@ -3094,7 +3112,7 @@
               }
             ],
             "result": "",
-            "subst": "single curtain #6 @ 6 in. o.c. at 2.38 in. from the soil face ;  clear cover: soil face 2.00 in., exposed face 9.25 in.",
+            "subst": "single curtain #8 @ 12 in. o.c. at 2.50 in. from the soil face ;  clear cover: soil face 2.00 in., exposed face 9.00 in.",
             "title": "Concrete cover, both faces"
           },
           {
@@ -3116,7 +3134,7 @@
               }
             ],
             "result": "",
-            "subst": "h = 12.00 in. ;  single curtain, soil face: #6 @ 6 in. o.c. at d = 9.62 in.",
+            "subst": "h = 12.00 in. ;  single curtain, soil face: #8 @ 12 in. o.c. at d = 9.50 in.",
             "title": "Stem thickness and curtains"
           },
           {
@@ -3173,8 +3191,8 @@
                 "title": "Class B tension lap = 1.3 ℓ_d"
               }
             ],
-            "result": "ℓ_d = 17.1 in. ;  Class B lap = 22.2 in.",
-            "subst": "(c_b + K_tr)/d_b = 2.50 (K_tr = 0, ≤ 2.5) ;  ψ_t = ψ_e = ψ_g = 1.0, ψ_s = 0.8",
+            "result": "ℓ_d = 28.5 in. ;  Class B lap = 37.0 in.",
+            "subst": "(c_b + K_tr)/d_b = 2.50 (K_tr = 0, ≤ 2.5) ;  ψ_t = ψ_e = ψ_g = 1.0, ψ_s = 1.0",
             "title": "Lap splice of the dowels with the stem bars"
           },
           {
@@ -3455,7 +3473,8 @@
         },
         "design": {
           "max_bar": "N9",
-          "thickness": null
+          "thickness": null,
+          "utah_table": false
         },
         "footing": {
           "bars": {
@@ -3504,7 +3523,9 @@
           "cohesion": 0.0,
           "description": "Silty sand (SM)",
           "efp": 60.0,
+          "flexible_top": false,
           "gamma": 120.0,
+          "ibc_class": "SM",
           "inertia": false,
           "kh": 0.0,
           "lateral": "Active",
@@ -3532,12 +3553,12 @@
           },
           "thickness": 12.0,
           "vert_inside": {
-            "bar": "N6",
-            "spacing": 6.0
+            "bar": "N8",
+            "spacing": 12.0
           },
           "vert_outside": {
-            "bar": "N6",
-            "spacing": 6.0
+            "bar": "N8",
+            "spacing": 12.0
           }
         }
       }
@@ -3550,7 +3571,7 @@
       },
       {
         "label": "Shear",
-        "ratio": 0.6814955002022222,
+        "ratio": 0.7138740497206033,
         "ok": true
       },
       {

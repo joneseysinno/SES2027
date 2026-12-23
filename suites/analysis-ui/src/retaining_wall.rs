@@ -587,7 +587,7 @@ fn compare_rows(y: &Inputs, o: &Inputs, ys: &calc_retaining_wall::Results, os: &
         rows.push((what.to_string(), f(y), f(o)));
     };
     row("Stem thickness", &|d| format!("{} in.", num(d.wall.thickness)));
-    if cant {
+    if cant || y.wall.curtain.single() || o.wall.curtain.single() {
         row("Stem curtains", &|d| d.wall.curtain.name().to_string());
     }
     row("Footing width", &|d| ft_in(d.footing.width));
@@ -596,10 +596,10 @@ fn compare_rows(y: &Inputs, o: &Inputs, ys: &calc_retaining_wall::Results, os: &
     row(if cant { "Toe" } else { "Past the interior face" }, &|d| {
         format!("{} in.", num(d.footing.width * 12.0 - d.footing.heel - d.wall.thickness))
     });
-    row("Vertical bars, soil face", &|d| d.wall.vert_outside.label());
-    if !cant || y.wall.curtain.is_double() || o.wall.curtain.is_double() {
+    row(if y.wall.curtain.is_double() { "Vertical bars, soil face" } else { "Vertical bars, main curtain" }, &|d| d.wall.vert_outside.label());
+    if y.wall.curtain.is_double() || o.wall.curtain.is_double() {
         row(if cant { "Vertical bars, exposed face" } else { "Vertical bars, interior face" }, &|d| {
-            if cant && d.wall.curtain.single() { "—".into() } else { d.wall.vert_inside.label() }
+            if d.wall.curtain.single() { "—".into() } else { d.wall.vert_inside.label() }
         });
     }
     if y.wall.base_bars.is_some() || o.wall.base_bars.is_some() {

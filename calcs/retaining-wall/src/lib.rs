@@ -15,6 +15,7 @@ pub mod cantilever;
 pub mod describe;
 pub mod design;
 pub mod detail;
+mod empirical;
 mod explain;
 pub mod fbd;
 pub mod inputs;
@@ -228,7 +229,14 @@ impl Method for RetainingWall {
         // to the engineer (`Inputs::own`, ADR 0138). A seismic pressure from
         // the report no longer needs a k_h as well, and is in the strength
         // combinations of the cantilever wall without one.
-        MethodVersion::new(10, 1, 0)
+        // 11.0.0 (2026-12-23): in SDC D, E and F the earthquake earth pressure
+        // is asked for only above 6 ft of backfill (IBC 1803.5.12 item 1); snow
+        // takes the edition's service factor (0.7S in ASCE 7-22) in bearing,
+        // stability and deflection; a
+        // propped wall may have one centered curtain; IBC Table 1610.1 soil
+        // loads with the flexible diaphragm exception; comparison with
+        // Utah's empirical wall table.
+        MethodVersion::new(11, 0, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -259,6 +267,14 @@ impl Method for RetainingWall {
     fn migrate(&self, from: MethodVersion, mut input: Value) -> Result<Value, CalcError> {
         if from < MethodVersion::legacy(9) {
             migrate_held_thickness(&mut input);
+        }
+        // Before v11 a propped wall ignored the curtain choice, so one left
+        // over from a cantilever must not start to count.
+        if from < MethodVersion::legacy(11)
+            && input.pointer("/kind").and_then(Value::as_str) != Some("Cantilever")
+            && let Some(d) = input.get_mut("design").and_then(Value::as_object_mut)
+        {
+            d.remove("curtain");
         }
         Ok(input)
     }

@@ -1,6 +1,6 @@
 {
   "method": "retaining_wall",
-  "version": "10.1.0",
+  "version": "11.0.0",
   "input": {
     "asce7": "",
     "cant": {
@@ -17,7 +17,8 @@
     },
     "design": {
       "max_bar": "N9",
-      "thickness": null
+      "thickness": null,
+      "utah_table": false
     },
     "footing": {
       "bars": {
@@ -71,7 +72,9 @@
       "cohesion": 0.0,
       "description": "Silty sand (SM)",
       "efp": 40.0,
+      "flexible_top": false,
       "gamma": 110.0,
+      "ibc_class": "SM",
       "inertia": false,
       "kh": 0.0,
       "lateral": "EquivalentFluid",
@@ -1786,7 +1789,8 @@
           },
           "design": {
             "max_bar": "N9",
-            "thickness": null
+            "thickness": null,
+            "utah_table": false
           },
           "footing": {
             "bars": {
@@ -1840,7 +1844,9 @@
             "cohesion": 0.0,
             "description": "Silty sand (SM)",
             "efp": 40.0,
+            "flexible_top": false,
             "gamma": 110.0,
+            "ibc_class": "SM",
             "inertia": false,
             "kh": 0.0,
             "lateral": "EquivalentFluid",
@@ -3469,7 +3475,8 @@
         },
         "design": {
           "max_bar": "N9",
-          "thickness": null
+          "thickness": null,
+          "utah_table": false
         },
         "footing": {
           "bars": {
@@ -3523,7 +3530,9 @@
           "cohesion": 0.0,
           "description": "Silty sand (SM)",
           "efp": 40.0,
+          "flexible_top": false,
           "gamma": 110.0,
+          "ibc_class": "SM",
           "inertia": false,
           "kh": 0.0,
           "lateral": "EquivalentFluid",

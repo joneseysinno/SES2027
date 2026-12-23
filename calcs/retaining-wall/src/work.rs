@@ -175,7 +175,7 @@ fn key(inp: &Inputs, r: &Results) -> Vec<(String, String)> {
     let (wl, ft) = (&inp.wall, &inp.footing);
     let mut k = vec![
         ("Wall".to_string(), format!("{} ft high, {} in. stem", num(wl.height), num(wl.thickness))),
-        ("Stem bars, soil face".to_string(), wl.vert_outside.label()),
+        (if crate::cantilever::single(inp) && wl.curtain == crate::inputs::Curtain::Center { "Stem bars, centered" } else { "Stem bars, soil face" }.to_string(), wl.vert_outside.label()),
         ("Footing".to_string(), format!("{} ft wide × {} in.", num(ft.width), num(ft.thickness))),
         ("Footing bars".to_string(), ft.bars.label()),
     ];
@@ -327,7 +327,7 @@ impl CantStem {
         }
         let st = cantilever::stem(inp, &m);
         let service = {
-            let p = inp.loads.service(LoadPlace::WallTop);
+            let p = inp.service(LoadPlace::WallTop);
             let mut b = stem_body(inp, &m, "stem-service", "Stem fixed in the footing (service)", Lat::soil(1.0), m.p_top_service(), p, 0.0);
             b.note("Service loads: the earth pressure and surcharge as the sheet's step 4 takes them.");
             b
