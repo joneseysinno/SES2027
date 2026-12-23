@@ -392,7 +392,8 @@ pub mod spaces {
 
     // One piece of such a drawing: its shape, its pull and where on its
     // face it starts. `draft.piece_of` (piece, drawing); `draft.on_face`
-    // (piece, on), attr `face`: the piece it sits on (none: the ground).
+    // (piece, on), attr `face`: the piece it sits on (none: the ground),
+    // and attrs `across`, `along`: what keeps it there on that face.
     // Never where it is in space. Allocated.
     pub const PULL_PIECE: SpaceDecl = SpaceDecl::new(79, "pull_piece");
 

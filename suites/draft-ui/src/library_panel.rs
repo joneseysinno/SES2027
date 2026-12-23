@@ -86,7 +86,7 @@ pub fn LibraryPanel(
         h4 { "This project's library" }
         p { class: "dw3-note", "The project owns everything here; changes stay in this job. Each sits under the one it varies and shows only what it changes. Open one to make a variation." }
         if protos.is_empty() {
-            p { class: "dw3-note", "Nothing yet: a system is copied in from the office library the first time you draw with it." }
+            p { class: "dw3-note", "Nothing yet: a member or an assembly is copied in from the office library the first time you draw with it." }
         }
         for (depth, p) in rows {
             {

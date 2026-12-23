@@ -1,4 +1,4 @@
-# 0135 Focus blocks, paid breaks, and the amount beside the clock
+# 0139 Focus blocks, paid breaks, and the amount beside the clock
 
 Status: Proposed 2026-12-23 (aj: "i like the focus block idea. it has to be super easy though--smart from the tasks. if it is a short 5 min break, then billing stays ... 15 min every 2 hours would still be billed. anything over 20 min would be not billed ... maybe put amount billed with the timer").
 

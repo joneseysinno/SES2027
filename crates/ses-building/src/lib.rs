@@ -4,7 +4,7 @@
 //! forces (wind speed, exposure, seismic hazard, risk category, enclosure,
 //! materials, the dead and live load of a surface). This crate is the
 //! structure those forces act on. A wall is a [`Thing::Wall`] at
-//! [`Rank::System`]. A header is a [`Thing::Header`] at [`Rank::Element`],
+//! [`Rank::Assembly`] (ADR 0136). A header is a [`Thing::Header`] at [`Rank::Element`],
 //! a member of that wall. A ply is a [`Thing::Ply`] at [`Rank::Part`].
 //!
 //! A sheet, a template, or a calculator names a [`Thing`] from here. It
@@ -20,11 +20,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Rank {
-    /// A wall, a floor, a roof, a foundation. The forces act on a system.
+    /// The building, or a function its assemblies share: gravity, lateral.
     System,
-    /// One way a system is built. A template fills an assembly.
+    /// Elements that act together: a wall, a floor, a roof, a foundation.
     Assembly,
-    /// One member: a header, a window, a joist, a stud.
+    /// One member: a beam, a column, a footing, a header, a joist, a stud.
     Element,
     /// One piece of an element: a ply, a single body.
     Part,
@@ -111,13 +111,13 @@ impl Thing {
     pub fn rank(self) -> Rank {
         match self {
             Thing::Foundation
-            | Thing::Footing
             | Thing::Floor
             | Thing::Wall
             | Thing::Roof
-            | Thing::Beam
-            | Thing::PostLine => Rank::System,
-            Thing::Header
+            | Thing::PostLine => Rank::Assembly,
+            Thing::Beam
+            | Thing::Footing
+            | Thing::Header
             | Thing::Trimmer
             | Thing::King
             | Thing::Joist
@@ -206,9 +206,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_thing_has_one_rank_and_the_wall_is_a_system() {
+    fn every_thing_has_one_rank_and_the_wall_is_an_assembly() {
         assert_eq!(Thing::ALL.len(), 25);
-        assert_eq!(Thing::Wall.rank(), Rank::System);
+        assert_eq!(Thing::Wall.rank(), Rank::Assembly);
+        assert_eq!(Thing::Beam.rank(), Rank::Element);
         assert_eq!(Thing::Header.rank(), Rank::Element);
         assert_eq!(Thing::King.rank(), Rank::Element);
         assert_eq!(Thing::Trimmer.rank(), Rank::Element);

@@ -844,7 +844,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     "Pull a point into a line, a line into a face, a face into a solid · type a length, Enter"
                     br {}
                     if in_model {
-                        "On a face, type 6 or 6, 1'-6 to place from its nearest edges"
+                        "On a face, a snap is kept (Shift: just put it there) · type 6 or 6, 1'-6 to place from its nearest edges"
                     } else {
                         "back on the first point closes an outline"
                     }
@@ -993,9 +993,9 @@ fn draw_request(json: &str, proto: Option<String>, revision: u64) -> Result<Draw
     let (on, plane, pts, outline) = match made {
         Made::Path { on, plane, pts } => (on, plane, pts, false),
         Made::Outline { on, plane, pts } => (on, plane, pts, true),
-        _ => return Err("Take a wall, floor or roof from Systems on the right, then draw it".into()),
+        _ => return Err("Take a wall, floor or roof from Assemblies on the right, then draw it".into()),
     };
-    let proto = proto.ok_or("Take a wall, floor or roof from Systems on the right first")?;
+    let proto = proto.ok_or("Take a wall, floor or roof from Assemblies on the right first")?;
     // On the face it was started on, or free on the work plane (ADR 0099).
     // A pulled piece is not one of the model's things: what is drawn on it
     // is placed there, free.

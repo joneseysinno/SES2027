@@ -127,7 +127,9 @@ pub mod kinds {
     /// A drawing's piece (tail, role `piece`) - its drawing.
     pub const PIECE_OF: &str = "draft.piece_of";
     /// A piece (tail, role `piece`) - the piece it sits on (role `on`).
-    /// Attr `face`: `start`, `end` or `side-3`.
+    /// Attr `face`: `start`, `end` or `side-3`. Attrs `across` and `along`:
+    /// what keeps it there each way along the face (`ses_draw::Keep`): a
+    /// share (`1/2`), or quanta from an edge (`low 97536`, `high 0`).
     pub const ON_FACE: &str = "draft.on_face";
     /// A joint (tail, role `piece`) - the piece whose face it joins to what
     /// it sits on (role `over`). Attr `face`, as on `draft.on_face`.

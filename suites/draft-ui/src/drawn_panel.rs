@@ -409,7 +409,7 @@ pub fn DrawnPanel(
                         if n > 0 {
                             div { class: "dw3-row",
                                 button { class: "dw-chip",
-                                    title: "Link this system to every generic one of the same kind; where each is drawn and its links stay",
+                                    title: "Make every generic one of the same kind from this too; where each is drawn and its links stay",
                                     disabled: action.busy(),
                                     onclick: move |_| {
                                         let Ok(pid) = project.parse::<NodeRef>() else { return };
@@ -425,7 +425,7 @@ pub fn DrawnPanel(
                                             Ok(())
                                         });
                                     },
-                                    "Same system for the other {n} generic"
+                                    "Make the other {n} generic the same"
                                 }
                             }
                         }
@@ -433,7 +433,7 @@ pub fn DrawnPanel(
                 }
             }
             if let Some(c) = chosen().filter(|c| things.iter().any(|t| &t.id == c && t.proto.is_some())) {
-                crate::thing_panel::ThingPanel { project: project_id.clone(), thing: c, revision, on_changed: move |_| on_changed.call(()) }
+                crate::thing_panel::ThingPanel { project: project_id.clone(), hardware: drawn.as_ref().and_then(|d| d.hardware.iter().find(|h| h.connection == c).cloned()), thing: c, revision, on_changed: move |_| on_changed.call(()) }
             }
             for t in things.iter().cloned() {
                 div { key: "{t.id}", class: "dw3-part",

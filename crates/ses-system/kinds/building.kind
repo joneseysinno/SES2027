@@ -1,7 +1,10 @@
 # Building kinds. A catalog entry's path is Thing::kind_path.
 # Containment is not is-a: a floor is not a building.
 # member/beam is the element a beam method checks.
-# system/beam is the beam that is its own system.
+# system/beam and system/column are a beam or column drawn on its own. They
+# are elements (ADR 0136); the ids keep the old word because saved projects
+# name them.
+# A system is what a building is, or a function shared across assemblies.
 # plate is the geometric parent of sheathing, ply and a crane mat.
 # member/plate is a wall plate.
 
@@ -148,7 +151,7 @@ kind plate/crane-mat
 
 kind support
   name Support
-  level system
+  level element
   is thing
   face top
   face bottom
@@ -159,7 +162,7 @@ kind support
 
 kind support/footing
   name Footing
-  level system
+  level element
   is support
   prop form continuous|spread
 
@@ -220,7 +223,7 @@ kind covering/ceiling
 
 kind foundation
   name Foundation
-  level system
+  level assembly
   is thing
   face top
   face bottom
@@ -231,7 +234,7 @@ kind foundation
 
 kind floor
   name Floor
-  level system
+  level assembly
   is thing
   face top
   face bottom
@@ -244,7 +247,7 @@ kind floor
 # It carries its elevation and framing; ledger and lateral come later.
 kind floor/deck
   name Deck
-  level system
+  level assembly
   is floor
   prop framing joists|trusses
   face top
@@ -252,7 +255,7 @@ kind floor/deck
 
 kind wall
   name Wall
-  level system
+  level assembly
   is thing
   face interior
   face exterior
@@ -268,7 +271,7 @@ kind wall
 
 kind roof
   name Roof
-  level system
+  level assembly
   is thing
   face top
   face bottom
@@ -311,8 +314,8 @@ kind takeoff
   is thing
 
 kind system/beam
-  name Beam system
-  level system
+  name Beam
+  level element
   is thing
   face top
   face bottom
@@ -323,7 +326,7 @@ kind system/beam
 
 kind system/column
   name Column
-  level system
+  level element
   is thing
   face top
   face bottom
@@ -334,5 +337,5 @@ kind system/column
 
 kind system/post-line
   name Post line
-  level system
+  level assembly
   is thing

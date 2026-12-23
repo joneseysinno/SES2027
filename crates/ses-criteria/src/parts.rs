@@ -932,7 +932,9 @@ mod tests {
             PartKind::posts(2),
         ];
         for kind in &kinds {
-            assert_eq!(kind.thing().rank(), Rank::System, "{}", kind.label());
+            let one = matches!(kind, PartKind::Beam { .. } | PartKind::Footing { .. });
+            let rank = if one { Rank::Element } else { Rank::Assembly };
+            assert_eq!(kind.thing().rank(), rank, "{}", kind.label());
         }
         assert_eq!(kinds[3].thing(), Thing::Wall);
         assert_eq!(kinds[5].thing(), Thing::Beam);

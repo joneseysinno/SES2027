@@ -291,7 +291,7 @@ pub struct TaskTime {
     /// How many times it was changed after it was first saved.
     #[serde(default)]
     pub changes: u32,
-    /// Breaks counted in `minutes` (ADR 0135).
+    /// Breaks counted in `minutes` (ADR 0139).
     #[serde(default)]
     pub breaks: u32,
     /// Still a draft (or sent back) and not billed: its owner may change it.

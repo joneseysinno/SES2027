@@ -3308,6 +3308,7 @@ mod pulled {
             on,
             over: None,
             at: [Length::ZERO; 2],
+            kept: [None; 2],
             lay: on.map(|_| [Length::feet(1), Length::ZERO]),
             shape: Shape::Named(shape.into()),
             pull: Length::feet(pull_ft),
@@ -3387,6 +3388,34 @@ mod pulled {
         assert!(w.graph.list(spaces::PULL_PIECE).unwrap().is_empty());
         assert!(w.draft.list_drawings(&dft, project).unwrap().is_empty());
         assert!(matches!(w.draft.get_drawing(&dft, d.id), Err(SesError::NotFound(_))));
+    }
+
+    /// ADR 0137: why a piece is where it is belongs to the edge to its face.
+    #[test]
+    fn what_keeps_a_piece_is_on_the_edge_to_its_face() {
+        use ses_draw::Keep;
+        let w = world();
+        let (_, dft, project) = job(&w);
+        let d = w.draft.create_drawing(&dft, project, NewDrawing::default()).unwrap();
+        let mut kept = frame();
+        kept.pieces[1].kept = [Some(Keep::Share { n: 1, of: 2 }), Some(Keep::Offset { high: true, by: Length::inches(1) })];
+        let d = save(&w, &dft, &d, kept.clone()).unwrap();
+        assert_eq!(d.drawing, kept);
+        let nodes = w.graph.list(spaces::PULL_PIECE).unwrap();
+        for (_, bytes) in &nodes {
+            assert!(crate::server::store::raw(bytes).unwrap().get("kept").is_none());
+        }
+        let edge = || w.graph.edges_at(&nodes[0].0, Some(crate::kinds::ON_FACE)).unwrap();
+        assert_eq!(edge().len(), 1);
+        assert_eq!((edge()[0].attr("across"), edge()[0].attr("along")), (Some("1/2"), Some("high 16256")));
+        // Let go one way: the edge says so, and there is still one.
+        kept.pieces[1].kept[1] = None;
+        let d = save(&w, &dft, &d, kept.clone()).unwrap();
+        assert_eq!(d.drawing, kept);
+        assert_eq!((edge().len(), edge()[0].attr("along")), (1, None));
+        // A share there is no snap for is refused.
+        kept.pieces[1].kept[0] = Some(Keep::Share { n: 1, of: 0 });
+        assert!(matches!(save(&w, &dft, &d, kept), Err(SesError::Invalid(_))));
     }
 
     /// ADR 0134: one detail and a small node for each place, and the graph
@@ -3525,4 +3554,105 @@ mod pulled {
         assert!(v["drawing"]["d1"].is_object() && v["drawing"]["3"].is_object());
         assert_eq!(serde_json::from_value::<SaveDrawing>(v).unwrap(), body);
     }
+}
+
+/// ADR 0135: holdowns and straps picked from the maker's table: joined,
+/// rated where they are, drawn on the wall, changed for one place and for
+/// all, and said to be wrong where they do not fit.
+#[test]
+fn holdowns_and_straps_come_from_the_makers_table() {
+    use crate::dto::{HardwareDto, ProtoEditRequest};
+    use ses_system::bigraph::Edit;
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let mut d = w.draft.drawn_model(&dft, project).unwrap();
+    for (name, el) in [("Base", -24.0), ("One", 0.0), ("Floor low", 12.59375), ("Top", 109.125), ("Two", 121.71875)] {
+        d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: name.into(), elevation_in: el }).unwrap();
+    }
+    let levels = d.levels.clone();
+    let mut draw = |proto: &str, level: &str, points: Vec<[f64; 2]>| {
+        let on = levels.iter().find(|l| l.name == level).unwrap().id.clone();
+        d = w
+            .draft
+            .draw(&dft, project, DrawRequest { revision: d.revision, proto: proto.into(), on, outline: points.len() > 2, points, plane: None })
+            .unwrap_or_else(|e| panic!("{proto}: {e:?}"));
+    };
+    // Two stories on a stem wall whose outside face lines up with theirs.
+    draw("footing/stem-8", "Base", vec![[0.0, 0.0], [144.0, 0.0]]);
+    draw("wall/wood-2x6-16", "One", vec![[0.0, 0.0], [144.0, 0.0]]);
+    draw("floor/wood-diaphragm", "Top", vec![[0.0, 0.0], [144.0, 0.0], [144.0, 96.0], [0.0, 96.0]]);
+    draw("wall/wood-2x6-16", "Two", vec![[0.0, 0.0], [144.0, 0.0]]);
+    // A wall on a floor on a stem wall.
+    draw("footing/stem-8", "Base", vec![[400.0, 0.0], [544.0, 0.0]]);
+    draw("floor/wood-diaphragm", "One", vec![[400.0, 0.0], [544.0, 0.0], [544.0, 96.0], [400.0, 96.0]]);
+    draw("wall/wood-2x6-16", "Floor low", vec![[400.0, 0.0], [544.0, 0.0]]);
+    assert!(d.hardware.is_empty());
+
+    let mut join = |detail: &str, right: bool| -> HardwareDto {
+        let j = d
+            .junctions
+            .iter()
+            .find(|j| j.connected.is_none() && (j.at_in[0] > 300.0) == right && j.details.iter().any(|o| o.proto == detail))
+            .unwrap_or_else(|| panic!("{detail} fits nowhere"))
+            .clone();
+        let had: Vec<String> = d.hardware.iter().map(|h| h.connection.clone()).collect();
+        d = w
+            .draft
+            .connect(&dft, project, ConnectRequest { revision: d.revision, detail: detail.into(), a: j.a, a_port: j.a_port, b: j.b, b_port: j.b_port })
+            .unwrap();
+        d.hardware.iter().find(|h| !had.contains(&h.connection)).unwrap().clone()
+    };
+    let cast = join("connection/wall-on-footing-straps", false);
+    assert_eq!((cast.wrong.len(), cast.holds_lb, cast.product.as_str()), (0, Some(3500.0), "STHD14"), "{cast:?}");
+    let floor = join("connection/wall-on-floor-straps", false);
+    assert_eq!((floor.wrong.len(), floor.holds_lb), (0, Some(4225.0)), "{floor:?}");
+    assert!((floor.clear_in.unwrap() - 17.09375).abs() < 0.01);
+    let rim = join("connection/wall-on-floor-rim-straps", true);
+    assert_eq!((rim.wrong.len(), rim.holds_lb), (0, Some(3500.0)), "{rim:?}");
+
+    // Drawn on the wall, as the detail's own steel.
+    let scene = w.draft.drawn_scene(&dft, project).unwrap();
+    let node = |k: &str| scene.nodes.iter().find(|n| n.key == k).unwrap();
+    assert_eq!((node(&floor.connection).pieces.len(), node(&floor.connection).tone), (2, ses_view::scene::Tone::Steel));
+    assert!(scene.nodes.iter().any(|n| n.key == format!("{}/posts", floor.connection)));
+
+    // The floor runs back from the walls, so the straps are on their fronts.
+    assert!(node(&floor.connection).pieces.iter().all(|p| p.at.pos.y.quanta() < 0));
+
+    // This place takes its own strap; the uplift asked of it is too much.
+    let set = |id: &str, name: &str, text: &str| {
+        let now = w.draft.drawn_model(&dft, project).unwrap().revision;
+        w.draft
+            .set_thing_values(&dft, project, id, SetValuesRequest { revision: now, set: vec![(name.into(), Some(text.into()))] })
+            .unwrap()
+    };
+    let of = |d: &DrawnDto, id: &str| d.hardware.iter().find(|h| h.connection == id).unwrap().clone();
+    let d2 = set(&floor.connection, "floor_strap", "CS16");
+    let h = of(&d2, &floor.connection);
+    assert_eq!((h.own, h.holds_lb), (true, Some(1705.0)));
+    let d2 = set(&floor.connection, "uplift", "2000 lb");
+    let h = of(&d2, &floor.connection);
+    assert!(h.wrong[0].contains("2000 lb is asked"), "{h:?}");
+    let d2 = set(&floor.connection, "floor_strap", "MSTC28");
+    assert_eq!(of(&d2, &floor.connection).holds_lb, Some(1150.0));
+    let d2 = set(&floor.connection, "floor_strap", "XYZ99");
+    assert!(of(&d2, &floor.connection).wrong[0].contains("not in the maker's table"));
+
+    // The detail changed: every place that has not its own follows.
+    w.draft
+        .edit_proto(
+            &dft,
+            project,
+            ProtoEditRequest {
+                proto: "connection/wall-on-footing-straps".into(),
+                edit: Edit::SetValue { name: "cast_strap".into(), text: "STHD10".into() },
+            },
+        )
+        .unwrap();
+    let d3 = w.draft.drawn_model(&dft, project).unwrap();
+    assert_eq!((of(&d3, &cast.connection).holds_lb, of(&d3, &cast.connection).own), (Some(2175.0), false));
+    // No engine flags the maker's product as a member it cannot draw.
+    assert!(d3.things.iter().filter(|t| t.kind.starts_with("connection")).all(|t| t.flags.iter().all(|f| !f.contains("HDU"))));
 }

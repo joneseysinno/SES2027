@@ -334,7 +334,7 @@ impl InvoiceService {
 
     /// What an hour of each `(project, type of work)` is billed at, in the
     /// order asked; empty where nobody set a rate. For the amount beside a
-    /// timer (ADR 0135). Rates are money, so this needs the same right as
+    /// timer (ADR 0139). Rates are money, so this needs the same right as
     /// reading any other rate.
     pub fn rates_for(
         &self,

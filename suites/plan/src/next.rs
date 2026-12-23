@@ -1,4 +1,4 @@
-//! What a person works on next, from the tasks alone (ADR 0135): which step
+//! What a person works on next, from the tasks alone (ADR 0139): which step
 //! of a card its timer is for, how long a stretch suits it, and which card
 //! to offer first. Pure, so the sidebar, the board and My work all agree.
 

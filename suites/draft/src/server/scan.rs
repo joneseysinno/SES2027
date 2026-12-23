@@ -1195,6 +1195,7 @@ impl DraftService {
             // Each thing built as an accepted assembly plays its role.
             let mut plays: Vec<(ThingId, String, String)> = Vec::new();
             let mut things = built.things.clone();
+            saved.model.keep_ranks(&mut things);
             for (find, thing) in &built.made {
                 let Some((tid, scope, _)) = built_as.get(find).and_then(|n| types.get(n)) else { continue };
                 if let Some(t) = things.iter_mut().find(|t| &t.id == thing)

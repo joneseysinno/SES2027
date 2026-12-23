@@ -13,7 +13,7 @@
 //! * Time is saved only when it is at least half a minute.
 //! * Breaks of up to 20 minutes stay on the clock once work goes on, up to
 //!   15 minutes for every two hours of the day's work begun
-//!   ([`ses_ports::focus`], ADR 0135). The entry says how much of it was break.
+//!   ([`ses_ports::focus`], ADR 0139). The entry says how much of it was break.
 //! * Going from a break straight to another task bills the break to the task
 //!   it followed. Stopping ends the day's work there: that break is not billed.
 //! * Each day is checked against the 24-hour limit before anything is saved;

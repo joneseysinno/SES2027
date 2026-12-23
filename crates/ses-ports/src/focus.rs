@@ -5,7 +5,7 @@
 //! stops by itself. Short breaks stay on the bill up to an allowance
 //! ([`paid_breaks`]). The server applies these when it saves time; the
 //! screens use the same functions, so the clock and the saved entry agree.
-//! ADR 0135.
+//! ADR 0139.
 
 use serde::{Deserialize, Serialize};
 
