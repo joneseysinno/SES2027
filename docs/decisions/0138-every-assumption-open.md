@@ -62,7 +62,7 @@ new in the code library, typed from memory and marked `?`.
 
 ## Left
 
-* The special concrete shear wall, retaining wall and crane pad sheets, and the
-  older sheets built by hand.
+* The older sheets built by hand, which have no form of their own to open.
+* On the special concrete shear wall a typed φ for shear is used for every pier.
 * The bearing area factor Cb is one number for all supports.
 * A typed CL is one number for every load combination.

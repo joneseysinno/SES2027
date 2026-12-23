@@ -62,10 +62,6 @@ pub fn Shell() -> Element {
                 Link { to: Route::Home {}, class: "brand",
                     "SES Suite" small { "Structural Engineering Services" }
                 }
-                // Above the menu, so it is in view however long the menu is.
-                suite_plan_ui::TimerBar {
-                    on_open: move |project: ses_ports::NodeRef| { navigator().push(format!("/projects/{project}/plan")); }
-                }
                 if let Some((project, section)) = in_project.clone() {
                     div { class: "sidebar-tree-wrap",
                         ProjectTree { key: "{project}", project, section, path: current.clone() }
@@ -88,6 +84,10 @@ pub fn Shell() -> Element {
                     }
                 }
                 div { class: "spacer" }
+                // Below the menu, which scrolls by itself so this is never cut off.
+                suite_plan_ui::TimerBar {
+                    on_open: move |project: ses_ports::NodeRef| { navigator().push(format!("/projects/{project}/plan")); }
+                }
                 div { class: "userbox",
                     div { class: "name", "{me.name}" }
                     div { class: "roles", "{roles}" }

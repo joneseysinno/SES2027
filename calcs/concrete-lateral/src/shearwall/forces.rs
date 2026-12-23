@@ -9,6 +9,7 @@ use ses_concrete::wall::{
     opening_forces_with, section_at, shear_report, solid_elevation,
 };
 
+use super::own::{ASD_E, ASD_W, OwnValues, short};
 use super::{LoadKind, LoadSource, SpecialWallInput, count};
 
 /// One lateral force of a case, as the free body diagram draws it.
@@ -110,12 +111,13 @@ impl CheckedSegment {
     }
 }
 
-/// 0.6 wind, 0.7 seismic, 1.0 earth. Anything else is not converted.
-fn kind_and_factor(governing: &str) -> Option<(LoadKind, f64)> {
+/// 0.6 wind, 0.7 seismic, 1.0 earth, or the engineer's. Anything else is
+/// not converted.
+fn kind_and_factor(governing: &str, o: &OwnValues) -> Option<(LoadKind, f64)> {
     if governing.contains("0.7E") {
-        Some((LoadKind::Seismic, 0.7))
+        Some((LoadKind::Seismic, o.asd_e.unwrap_or(ASD_E)))
     } else if governing.contains("0.6W") {
-        Some((LoadKind::Wind, 0.6))
+        Some((LoadKind::Wind, o.asd_w.unwrap_or(ASD_W)))
     } else if governing.contains("1.0H") {
         Some((LoadKind::Earth, 1.0))
     } else {
@@ -173,6 +175,7 @@ pub fn loads(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Load
     if kinds.is_empty() {
         kinds.push(LoadKind::Seismic);
     }
+    let q = super::gravity::LoadFactors::of(input);
     let mut cases = Vec::new();
     for kind in kinds {
         let forces: Vec<AppliedForce> = applied
@@ -204,7 +207,7 @@ pub fn loads(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Load
         let factored: Vec<(f64, super::gravity::Factored)> = input
             .point_loads
             .iter()
-            .map(|p| (p.x_ft * 12.0, super::gravity::with_lateral(p, kind, &super::snow(input))))
+            .map(|p| (p.x_ft * 12.0, super::gravity::with_lateral(p, kind, &q)))
             .collect();
         cases.push(LoadCase {
             name,
@@ -261,6 +264,7 @@ impl Loads {
         let sq = input.lambda * input.fc_psi.max(0.0).sqrt();
         let acv = lw * tw;
         let vu_wall = self.cases.iter().map(|c| c.vu_lb).fold(0.0_f64, f64::max);
+        let ses_concrete::wall::Factors { v_two: two, t_two, .. } = input.factors();
         let mut low = true;
         let mut reasons: Vec<String> = Vec::new();
         if vu_wall > acv * sq {
@@ -269,11 +273,12 @@ impl Loads {
         if self.full_section {
             if hw / lw >= 2.0 - 1e-9 {
                 reasons.push(format!("hw/ℓw = {:.2} ≥ 2 (18.10.2.2)", hw / lw));
-            } else if vu_wall > 2.0 * acv * sq {
+            } else if vu_wall > two * acv * sq {
                 reasons.push(format!(
-                    "Vu = {:.1} kip > 2 Acv λ√f′c = {:.1} kip (18.10.2.2)",
+                    "Vu = {:.1} kip > {} Acv λ√f′c = {:.1} kip (18.10.2.2)",
                     vu_wall / 1000.0,
-                    2.0 * acv * sq / 1000.0
+                    short(two),
+                    two * acv * sq / 1000.0
                 ));
             }
         }
@@ -293,21 +298,22 @@ impl Loads {
                             "pier {} is a wall segment with h/ℓ = {hl:.2} ≥ 2 (18.10.2.2)",
                             n + 1
                         ));
-                    } else if p.v > 2.0 * length * tw * sq {
+                    } else if p.v > two * length * tw * sq {
                         reasons.push(format!(
-                            "pier {} has V = {:.1} kip > 2 Acv λ√f′c = {:.1} kip (18.10.2.2)",
+                            "pier {} has V = {:.1} kip > {} Acv λ√f′c = {:.1} kip (18.10.2.2)",
                             n + 1,
                             p.v / 1000.0,
-                            2.0 * length * tw * sq / 1000.0
+                            short(two),
+                            two * length * tw * sq / 1000.0
                         ));
                     }
                 }
             }
         }
-        if tw > 10.0 + 1e-9 {
+        if tw > t_two + 1e-9 {
             reasons.insert(
                 0,
-                format!("tw = {tw:.1} in is more than 10 in (11.7.2.3)"),
+                format!("tw = {tw:.1} in is more than {} in (11.7.2.3)", short(t_two)),
             );
         }
         reasons.dedup();
@@ -352,6 +358,8 @@ pub fn segments(input: &SpecialWallInput, loads: &Loads) -> Vec<CheckedSegment> 
 }
 
 fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegment> {
+    let factors = input.factors();
+    let q = super::gravity::LoadFactors::of(input);
     let tw = input.tw_in;
     let sq = input.lambda * input.fc_psi.max(0.0).sqrt();
     let two = input.curtains.count() >= 2;
@@ -373,12 +381,12 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
         let edge_ratio = if wall_pier {
             0.0
         } else {
-            finite(sigma_edge / (0.2 * input.fc_psi.max(1.0)))
+            finite(sigma_edge / (factors.sigma * input.fc_psi.max(1.0)))
         };
         let curtain_ratio = if wall_pier || two {
             0.0
         } else {
-            finite((hl / 2.0).max(p.v / (2.0 * length * tw * sq.max(1e-9))))
+            finite((hl / 2.0).max(p.v / (factors.v_two * length * tw * sq.max(1e-9))))
         };
         let mut note = if wall_pier {
             format!(
@@ -397,8 +405,9 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
         };
         if !wall_pier {
             note.push_str(&format!(
-                " Edge stress {sigma_edge:.0} psi against 0.2 f′c = {:.0} psi (18.10.6.3).",
-                0.2 * input.fc_psi
+                " Edge stress {sigma_edge:.0} psi against {} f′c = {:.0} psi (18.10.6.3).",
+                short(factors.sigma),
+                factors.sigma * input.fc_psi
             ));
             if edge_ratio > 1.0 {
                 note.push_str(
@@ -414,7 +423,7 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
                 " Gravity on this pier: {:.1} kip most, {:.1} kip least ({}); checked with the couple both ways.",
                 gmax / 1000.0,
                 gmin / 1000.0,
-                super::gravity::label_with(case.kind, &super::snow(input))
+                super::gravity::label_with(case.kind, &q)
             ));
         }
         segments.push(CheckedSegment {
@@ -457,7 +466,7 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
         let alone: Vec<(f64, f64)> = input
             .point_loads
             .iter()
-            .map(|p| (p.x_ft * 12.0, super::gravity::alone(p, &super::snow(input)).0))
+            .map(|p| (p.x_ft * 12.0, super::gravity::alone(p, &q).0))
             .collect();
         let (vg, mg) = super::gravity::on_lintel(lintel, &rects, &case.points_max);
         let (vg_alone, mg_alone) = super::gravity::on_lintel(lintel, &rects, &alone);
@@ -495,9 +504,10 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
             }),
             vu: vu_lintel,
             seismic: lintel.coupling,
+            factors,
         });
         let mut note = if lintel.coupling {
-            lintel_note(&stm)
+            lintel_note(&stm, factors.v_diag)
         } else {
             "Not counted in the lateral system (input): a lintel for gravity only, so 18.10.7 does not apply and the strut-and-tie model uses the ordinary 0.85 f′c strut and fy ties. It still rides along as the wall drifts (18.14): it will crack at its ends in a large earthquake, which is the point of leaving it out. The piers beside it take the whole overturning.".to_string()
         };
@@ -552,10 +562,11 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
     segments
 }
 
-fn lintel_note(s: &LintelStm) -> String {
+fn lintel_note(s: &LintelStm, four: f64) -> String {
+    let four = short(four);
     let class = if s.diagonal_required {
         format!(
-            "ℓn/h = {:.2} < 2 and Vu > 4λ√f′c Acw = {:.1} kip: 18.10.7.2 requires diagonal bars unless loss of this beam's stiffness and strength will not impair vertical load carrying, egress, or nonstructural components. The concrete strut below does not replace them.",
+            "ℓn/h = {:.2} < 2 and Vu > {four}λ√f′c Acw = {:.1} kip: 18.10.7.2 requires diagonal bars unless loss of this beam's stiffness and strength will not impair vertical load carrying, egress, or nonstructural components. The concrete strut below does not replace them.",
             s.span_over_depth,
             s.v_diagonal / 1000.0
         )
@@ -566,7 +577,7 @@ fn lintel_note(s: &LintelStm) -> String {
         )
     } else {
         format!(
-            "ℓn/h = {:.2}, Vu ≤ 4λ√f′c Acw = {:.1} kip or ℓn/h ≥ 2: 18.10.7.3 lets this beam be reinforced without diagonals.",
+            "ℓn/h = {:.2}, Vu ≤ {four}λ√f′c Acw = {:.1} kip or ℓn/h ≥ 2: 18.10.7.3 lets this beam be reinforced without diagonals.",
             s.span_over_depth,
             s.v_diagonal / 1000.0
         )
@@ -765,7 +776,7 @@ fn diaphragm_force(
         .unwrap_or(0.0)
         .abs();
     let governing = line.get("governing").and_then(Value::as_str).unwrap_or("");
-    let Some((kind, factor)) = kind_and_factor(governing) else {
+    let Some((kind, factor)) = kind_and_factor(governing, &input.own) else {
         return (
             None,
             format!("Combination \"{governing}\" is not 0.6W, 0.7E or 1.0H."),
@@ -863,7 +874,7 @@ fn segment_ratios(
         x1: length,
         t: input.tw_in,
     }];
-    let section = section_at(length, input.fc_psi, &slices, &bars, pu);
+    let section = section_at(length, input.fc_psi, &slices, &bars, pu, &input.factors());
     let hw_over = if length > 1e-9 { height / length } else { 0.0 };
     let rho_t = rho(
         input.curtains.count(),
@@ -881,6 +892,7 @@ fn segment_ratios(
         vu,
         mn: weaker_mn(&section),
         mu,
+        factors: input.factors(),
     });
     (
         flexure_ratio(mu, &section),

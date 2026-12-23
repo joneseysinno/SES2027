@@ -21,6 +21,7 @@ pub fn router(service: Arc<AnalysisService>) -> Router {
             "/projects/{id}/criteria",
             get(get_criteria).put(save_criteria),
         )
+        .route("/projects/{id}/systems", get(systems))
         .route("/projects/{id}/criteria/values", get(criteria_values))
         .route("/projects/{id}/criteria/used-by", get(criteria_used_by))
         .route("/projects/{id}/site-data", get(site_data).post(fill_site_data))
@@ -58,6 +59,14 @@ async fn list_runs(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<Vec<RunDto>>, SesError> {
     blocking(s, move |svc| svc.list_runs(&p, id)).await
+}
+
+async fn systems(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<Vec<SystemDto>>, SesError> {
+    blocking(s, move |svc| svc.systems(&p, id)).await
 }
 
 async fn create_run(

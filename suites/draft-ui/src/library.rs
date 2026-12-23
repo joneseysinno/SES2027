@@ -590,7 +590,7 @@ fn KeptView(view: View, pulled: Drawing, disabled: bool, on_edit: EventHandler<E
     let renamed = name().trim() != view.name && !name().trim().is_empty();
     rsx! {
         div { class: "dw3-part",
-            div { class: "dw3-row",
+            div { class: "dw3-row", style: "display: flex",
                 input { value: "{name}", disabled, maxlength: 80, "aria-label": "Name of the view", oninput: move |e| name.set(e.value()) }
                 if renamed {
                     button { class: "dw-chip", disabled, onclick: move |_| on_edit.call(Edit::NameView(id, name())), "Rename" }

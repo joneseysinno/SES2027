@@ -416,9 +416,10 @@ pub mod spaces {
     // Allocated.
     pub const PULL_DETAIL: SpaceDecl = SpaceDecl::new(82, "pull_detail");
 
-    // What a reviewer had seen of an approval when they last left it, and
-    // their own note (ADR 0141). Content-addressed by (card, person);
+    // Where a person left off on a card: their own note (ADR 0146) and, on an
+    // approval, what they had seen of it (ADR 0141). Content-addressed by (card, person);
     // `plan.look` (look, item, person). Read by that person only. Do not
+<<<<<<< HEAD
     // `alloc_node`. (84 is asked for by a branch not merged yet.)
     pub const PLAN_LOOK: SpaceDecl = SpaceDecl::new(83, "plan_look");
 
@@ -428,6 +429,15 @@ pub mod spaces {
     // `face`: the piece or detail it is held to (none: the ground).
     // Allocated. Next free id: 86.
     pub const PULL_VIEW: SpaceDecl = SpaceDecl::new(85, "pull_view");
+=======
+    // `alloc_node`.
+    pub const PLAN_LOOK: SpaceDecl = SpaceDecl::new(83, "plan_look");
+    // Drafting: one of the systems a project's drawn assemblies are in,
+    // bearing or lateral (ADR 0144). Content-addressed by (project,
+    // function). `draft.system_of` (system, project), `draft.in_system`
+    // (thing, system). Do not `alloc_node`. Next free id: 85.
+    pub const BUILDING_SYSTEM: SpaceDecl = SpaceDecl::new(84, "building_system");
+>>>>>>> origin/main
 }
 
 #[cfg(test)]

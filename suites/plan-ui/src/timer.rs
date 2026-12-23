@@ -20,9 +20,11 @@ use ses_ports::focus::{
 use ses_ports::{
     EditTimer, NodeRef, StartTimer, StopTimer, TimerDto, TimerOutcome, WorkTag, line_amount, now_ms,
 };
-use ses_ui::{Button, EngineerInput, fmt_money, hours_minutes, parse_duration, parse_money, use_api};
-use suite_plan::dto::MyWorkItem;
+use ses_ui::{Button, EngineerInput, fmt_money, hours_minutes, parse_duration, parse_money, use_api, use_get};
+use suite_plan::dto::{LeftOff, MyWorkItem};
 use suite_plan::{client, next};
+
+use crate::widgets::short_date;
 
 /// The project suite owns timers; these are its routes.
 const TIMER: &str = "/api/project/timer";
@@ -46,6 +48,8 @@ pub struct TimerState {
     pub version: u32,
     /// A short note about the last save ("Saved 1h 25m ...").
     pub notice: Option<String>,
+    /// The task just stopped, while its "where did you leave off" is unanswered.
+    pub leaving: Option<(NodeRef, String)>,
     pub error: Option<String>,
     pub busy: bool,
 }
@@ -166,7 +170,7 @@ impl TimerControls {
         if state.peek().busy {
             return;
         }
-        let old_task = state.peek().timer.as_ref().map(|t| t.task_name.clone());
+        let old = state.peek().timer.as_ref().map(|t| (t.task, t.task_name.clone()));
         state.write().busy = true;
         spawn(async move {
             let result = work.await;
@@ -177,7 +181,11 @@ impl TimerControls {
                     let total: u32 = out.saved.iter().map(|x| x.minutes).sum();
                     if total > 0 {
                         s.version += 1;
-                        s.notice = Some(describe(total, old_task.as_deref().unwrap_or("the task")));
+                        s.notice = Some(describe(total, old.as_ref().map(|o| o.1.as_str()).unwrap_or("the task")));
+                        // Stopped, or gone to other work: a good time to
+                        // say where this stands.
+                        let now_on = out.timer.as_ref().map(|t| t.task);
+                        s.leaving = old.filter(|o| Some(o.0) != now_on);
                     } else if s.timer.is_some() && out.timer.is_none() {
                         s.notice = None;
                     }
@@ -342,6 +350,100 @@ fn use_today() -> Resource<Vec<Mine>> {
     })
 }
 
+/// Change where the person left off on `task`, then reload what shows it.
+fn save_left_off(api: ApiClient, mut state: Signal<TimerState>, task: NodeRef, note: String, mut busy: Signal<bool>, mut error: Signal<Option<String>>, done: EventHandler<()>) {
+    if *busy.peek() {
+        return;
+    }
+    busy.set(true);
+    spawn(async move {
+        let saved = client::set_left_off(&api, task, note).await;
+        busy.set(false);
+        match saved {
+            Ok(_) => {
+                error.set(None);
+                done.call(());
+                state.write().version += 1;
+            }
+            Err(e) => error.set(Some(e.to_string())),
+        }
+    });
+}
+
+/// One line on where the person left off. Enter saves it.
+#[component]
+fn LeftOffBox(task: NodeRef, was: String, on_done: EventHandler<()>, #[props(default = "Cancel".to_string())] cancel: String) -> Element {
+    let api = use_api();
+    let mut text = use_signal(|| was);
+    let busy = use_signal(|| false);
+    let error = use_signal(|| None::<String>);
+    let state = use_timer();
+    let save = use_callback(move |_: ()| save_left_off(api.clone(), state, task, text.peek().clone(), busy, error, on_done));
+    rsx! {
+        div { class: "timer-note", onkeyup: move |e| if e.key() == Key::Enter { save.call(()) },
+            EngineerInput { compact: true, placeholder: "Next: check the bearing", text: text(),
+                on_text: move |t: String| text.set(t) }
+            div { class: "timer-row",
+                Button { small: true, primary: true, busy: busy(), onclick: move |_| save.call(()), "Save" }
+                Button { small: true, busy: busy(), onclick: move |_| on_done.call(()), "{cancel}" }
+                span { class: "timer-sub", "Only you see it" }
+            }
+            if let Some(e) = error() {
+                div { class: "timer-sub bad-text", "{e}" }
+            }
+        }
+    }
+}
+
+/// The question after a stop. It opens on the last note, so a line that
+/// still holds needs no typing.
+#[component]
+fn LeftOffAsk(task: NodeRef, on_done: EventHandler<()>) -> Element {
+    let was = use_get::<LeftOff>(move || client::left_off(task));
+    match &*was.read() {
+        None => rsx! {},
+        Some(was) => rsx! {
+            LeftOffBox { task, was: was.as_ref().map(|l| l.note.clone()).unwrap_or_default(), cancel: "Skip", on_done }
+        },
+    }
+}
+
+/// What the person wrote when they last left this task; a click changes it.
+/// With nothing written it offers a line only when `offer` says so.
+#[component]
+fn LeftOffLine(task: NodeRef, #[props(default)] offer: bool) -> Element {
+    let api = use_api();
+    let version = use_timer_version();
+    let mut open = use_signal(|| false);
+    let left = use_resource(use_reactive!(|task| {
+        let api = api.clone();
+        let _ = version();
+        async move { api.get::<LeftOff>(&client::left_off(task)).await.unwrap_or_default() }
+    }));
+    use_effect(use_reactive!(|task| {
+        let _ = task;
+        open.set(false);
+    }));
+    let now = left.read().clone().unwrap_or_default();
+    if open() {
+        return rsx! { LeftOffBox { task, was: now.note, on_done: move |_| open.set(false) } };
+    }
+    if now.note.is_empty() {
+        return rsx! {
+            if offer {
+                button { class: "timer-len", onclick: move |_| open.set(true), "Note where I am" }
+            }
+        };
+    }
+    rsx! {
+        button { class: "timer-left-off", title: "Your note from last time. Only you see it. Click to change it.",
+            onclick: move |_| open.set(true),
+            b { "Left off" if let Some(at) = now.at { " {short_date(&local_date(at, local_offset_minutes()))}" } ": " }
+            "{now.note}"
+        }
+    }
+}
+
 /// The person's own pay rate: what it is, and a line to set or change it.
 /// Zero or an empty box takes it away.
 #[component]
@@ -504,15 +606,34 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
         }
     };
 
+    // Asked once, after the time is safely saved, so it can be ignored.
+    let mut asking = state;
+    let leaving = rsx! {
+        for (task, name) in s.leaving.clone() {
+            div { key: "{task}", class: "timer-bar",
+                div { class: "timer-ask", "Where did you leave off?" }
+                div { class: "timer-sub", if let Some(n) = s.notice.clone() { "✓ {n}" } else { "{name}" } }
+                LeftOffAsk { task, on_done: move |_| {
+                    let mut s = asking.write();
+                    s.leaving = None;
+                    s.notice = None;
+                } }
+            }
+        }
+    };
+
     let Some(t) = s.timer.clone() else {
-        let offer = next.read().clone().flatten();
+        // One thing at a time: while it asks, the next step waits.
+        let asks = s.leaving.is_some();
+        let offer = next.read().clone().flatten().filter(|_| !asks);
         return rsx! {
             if let Some(e) = s.error.clone() {
                 div { class: "timer-bar bad", "{e}" }
             }
-            if let Some(n) = s.notice.clone() {
+            if let Some(n) = s.notice.clone().filter(|_| !asks) {
                 div { class: "timer-bar quiet", "✓ {n}" }
             }
+            {leaving.clone()}
             if offer.is_some() || day_minutes > 0 {
                 div { class: "timer-bar",
                     if let Some(m) = offer {
@@ -529,6 +650,7 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
                                     div { class: "timer-task", if label.is_empty() { "{m.task.name}" } else { "{label}" } }
                                     if !label.is_empty() { div { class: "timer-sub", "{m.task.name}" } }
                                 }
+                                LeftOffLine { task }
                                 div { class: "timer-row",
                                     Button { small: true, primary: true, busy: s.busy,
                                         onclick: move |_| c.start(task, tag.clone(), billable, facts),
@@ -562,6 +684,7 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
         _ => "timer-bar paused",
     };
     rsx! {
+        {leaving}
         div { class: "{class}",
             div { class: "timer-what", onclick: move |_| on_open.call(project), title: "Open the project's plan",
                 div { class: "timer-task", if t.tag.item_label.is_empty() { "{t.task_name}" } else { "{t.tag.item_label}" } }
@@ -571,6 +694,7 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
                     if !t.billable { " · non-billable" }
                 }
             }
+            LeftOffLine { task: t.task, offer: !t.running }
             div { class: "timer-row",
                 TimerClock {}
                 if let Some(a) = amount.filter(|_| money()) {

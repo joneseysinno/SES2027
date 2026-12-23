@@ -10,6 +10,7 @@ mod boundary;
 mod checks;
 mod loads;
 mod minimum;
+pub mod own;
 mod point;
 mod section;
 mod shear;
@@ -32,6 +33,7 @@ pub use checks::{ReinforcementReport, development_length, reinforcement_report, 
 pub use point::{
     Bearing, PHI_BEARING, PHI_WALL_AXIAL, WallAxial, bearing, effective_length, simplified_axial,
 };
+pub use own::Factors;
 pub use section::{
     BarAt, BarState, ConcreteSlice, DirectionStrength, SectionStrength, bar_states, beta1, gross,
     interaction,
@@ -97,6 +99,7 @@ pub struct WallProblem {
     pub confinement_in: f64,
     /// δu/hw. Absent: the stress check is used even when hw/ℓw ≥ 2.
     pub drift: Option<f64>,
+    pub factors: Factors,
     pub demands: Vec<Demand>,
 }
 
@@ -199,7 +202,7 @@ pub fn evaluate(p: &WallProblem) -> Result<WallAnswer, String> {
         let pu = d.pu_lb;
         let mu = d.mu_lb_in.abs();
         let vu = d.vu_lb.abs();
-        let section = section_at(p.lw_in, p.fc_psi, &slices, &bars, pu);
+        let section = section_at(p.lw_in, p.fc_psi, &slices, &bars, pu, &p.factors);
         let mn = weaker_mn(&section);
         let shear = shear_report(shear::ShearInput {
             hw_over_lw,
@@ -211,6 +214,7 @@ pub fn evaluate(p: &WallProblem) -> Result<WallAnswer, String> {
             vu,
             mn,
             mu,
+            factors: p.factors,
         });
         let reinforcement = reinforcement_report(checks::ReinfInput {
             vu,
@@ -226,6 +230,7 @@ pub fn evaluate(p: &WallProblem) -> Result<WallAnswer, String> {
             vertical_spacing: p.vertical_spacing_in,
             horizontal_spacing: p.horizontal_spacing_in,
             hw_over_lw,
+            factors: p.factors,
         });
         let boundary = boundary_report(boundary::BoundaryInput {
             lw: p.lw_in,
@@ -253,6 +258,7 @@ pub fn evaluate(p: &WallProblem) -> Result<WallAnswer, String> {
             horizontal_spacing: p.horizontal_spacing_in,
             lambda: p.lambda,
             acv,
+            factors: p.factors,
         });
         let phi_mn = weaker_phi_mn(&section);
         let flexure_ratio = if mu <= 1e-6 {
@@ -496,7 +502,7 @@ mod tests {
             area: as_,
             fy,
         }];
-        let s = section_at(lw, fc, &slices, &bars, 0.0);
+        let s = section_at(lw, fc, &slices, &bars, 0.0, &Factors::default());
         let w = phi_mn_rect(RectSection {
             b: 12.0,
             d,
@@ -524,7 +530,7 @@ mod tests {
             area: 1.0,
             fy: 60_000.0,
         }];
-        let s = section_at(12.0, 4000.0, &slices, &bars, 1.0e9);
+        let s = section_at(12.0, 4000.0, &slices, &bars, 1.0e9, &Factors::default());
         assert!(!s.from_start.equilibrated);
     }
 
@@ -544,6 +550,7 @@ mod tests {
             vu: 100_000.0,
             mn: 1.0e6,
             mu: 2.0e6,
+            factors: Factors::default(),
         });
         // fy counted in Vn stops at 60 ksi.
         assert_eq!(r.fy_used, 60_000.0);
@@ -567,6 +574,7 @@ mod tests {
             vu: 20_000.0,
             mn: 5_000.0,
             mu: 1_000.0,
+            factors: Factors::default(),
         });
         // V at Mn = 20_000 * 5 = 100_000 > Vn, so φ = 0.60.
         assert!(r.vn < r.v_at_mn);
@@ -582,7 +590,7 @@ mod tests {
 
     #[test]
     fn confinement_ash_matches_the_two_limits() {
-        let a = ash_over_s(5000.0, 60_000.0, 288.0, 236.25, 10.5);
+        let a = ash_over_s(5000.0, 60_000.0, 288.0, 236.25, 10.5, &Factors::default());
         let first = 0.3 * (5000.0_f64 / 60_000.0) * (288.0 / 236.25 - 1.0) * 10.5;
         let second = 0.09 * (5000.0_f64 / 60_000.0) * 10.5;
         close(a, first.max(second), 1e-9);
@@ -627,6 +635,7 @@ mod tests {
             hx_in: 6.0,
             confinement_in: 120.0,
             drift: Some(0.01),
+            factors: Factors::default(),
             demands: vec![Demand {
                 name: "E".into(),
                 pu_lb: 200_000.0,
@@ -649,7 +658,7 @@ mod tests {
             1e-4,
         );
         // The drawn interaction diagram passes through that point.
-        let curve = interaction(p.fc_psi, &a.slices, &a.bars);
+        let curve = interaction(p.fc_psi, &a.slices, &a.bars, &Factors::default());
         let m_at = curve
             .windows(2)
             .find(|w| (w[0].1 - 200_000.0) * (w[1].1 - 200_000.0) <= 0.0 && w[0].1 != w[1].1)
@@ -663,11 +672,11 @@ mod tests {
     #[test]
     fn displacement_limit_carries_the_1_5_factor_and_the_floor() {
         // ℓw / (600 · 1.5 · 0.01) for a 20 ft wall.
-        close(displacement_c_limit(240.0, 0.01), 240.0 / 9.0, 1e-12);
+        close(displacement_c_limit(240.0, 0.01, &Factors::default()), 240.0 / 9.0, 1e-12);
         // δu/hw below 0.005 is raised to 0.005.
         close(
-            displacement_c_limit(240.0, 0.001),
-            displacement_c_limit(240.0, 0.005),
+            displacement_c_limit(240.0, 0.001, &Factors::default()),
+            displacement_c_limit(240.0, 0.005, &Factors::default()),
             1e-12,
         );
         close(drift_width(24.0, 240.0), 12.0, 1e-12);

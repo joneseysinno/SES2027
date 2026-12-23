@@ -57,6 +57,7 @@ pub fn router(service: Arc<PlanService>) -> Router {
         )
         .route("/time/{id}/history", get(time_history))
         .route("/my-work", get(my_work))
+        .route("/tasks/{id}/left-off", get(left_off).put(set_left_off))
         .route("/reviews", get(reviews))
         .route("/reviews/{task}", get(review).post(leave_review))
         .route("/reviews/{task}/said", post(tell_reviewer))
@@ -242,6 +243,23 @@ async fn review(
     Path(task): Path<NodeRef>,
 ) -> Result<Json<ReviewDto>, SesError> {
     blocking(s, move |svc| svc.review(&p, task)).await
+}
+
+async fn left_off(
+    State(s): S,
+    Extension(p): Who,
+    Path(task): Path<NodeRef>,
+) -> Result<Json<LeftOff>, SesError> {
+    blocking(s, move |svc| svc.left_off(&p, task)).await
+}
+
+async fn set_left_off(
+    State(s): S,
+    Extension(p): Who,
+    Path(task): Path<NodeRef>,
+    Json(body): Json<LeftOff>,
+) -> Result<Json<LeftOff>, SesError> {
+    blocking(s, move |svc| svc.set_left_off(&p, task, &body.note)).await
 }
 
 async fn leave_review(

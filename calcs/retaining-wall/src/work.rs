@@ -288,10 +288,10 @@ pub fn propped_stem(inp: &Inputs, r: &Results) -> FreeBody {
     b.node("B", [0.0, 0.0]);
     b.node("T", [0.0, l]);
     b.member("m", "B", "T", t, Fill::Concrete);
-    if b.line("m", 0.0, hs, r.p_soil, 0.0, [-1.0, 0.0], format!("Earth pressure, K = {}", num(r.k)), Role::Applied) {
+    if b.line("m", 0.0, hs, r.p_soil, 0.0, [-1.0, 0.0], format!("Earth, K = {}", num(r.k)), Role::Applied) {
         b.tag("p");
     }
-    if b.line("m", 0.0, hs, r.p_sur, r.p_sur, [-1.0, 0.0], "Surcharge pressure", Role::Applied) {
+    if b.line("m", 0.0, hs, r.p_sur, r.p_sur, [-1.0, 0.0], "Surcharge", Role::Applied) {
         b.tag("q");
     }
     if r.fixed && r.m_base.abs() > 1e-9 {
@@ -305,7 +305,7 @@ pub fn propped_stem(inp: &Inputs, r: &Results) -> FreeBody {
         retag(&mut b, "B", &["Rbase"]);
     }
     retag(&mut b, "T", &["Rtop"]);
-    b.note("Service loads. The strength steps multiply the earth pressure and the surcharge by 1.6 (ACI 318-19 5.3.8); the shape of V and M is the same.");
+    b.note(format!("Service loads. The strength steps multiply the earth pressure and the surcharge by {} (ACI 318-19 5.3.8); the shape of V and M is the same.", crate::own::num(crate::own::Vals::of(inp).h)));
     b.with_diagrams("m", &[Diagram::Shear, Diagram::Moment])
 }
 
@@ -361,21 +361,21 @@ fn stem_body(inp: &Inputs, m: &Model, id: &str, title: &str, lat: Lat, p_side: f
     b.node("T", [0.0, m.l]);
     b.member("m", "B", "T", m.t, Fill::Concrete);
     let left = [-1.0, 0.0];
-    if b.line("m", 0.0, m.hs, lat.fh * m.kh_g * m.hs, 0.0, left, format!("Earth pressure, Kₕ γ = {} psf per ft", num(m.kh_g)), Role::Applied) {
+    if b.line("m", 0.0, m.hs, lat.fh * m.kh_g * m.hs, 0.0, left, format!("Earth, {} pcf", num(m.kh_g)), Role::Applied) {
         b.tag("p");
     }
-    if b.line("m", 0.0, m.hs, lat.fq * m.kh_q * m.q, lat.fq * m.kh_q * m.q, left, format!("Surcharge, Kₕ q = {} psf", num(m.kh_q * m.q)), Role::Applied) {
+    if b.line("m", 0.0, m.hs, lat.fq * m.kh_q * m.q, lat.fq * m.kh_q * m.q, left, format!("Surcharge, {} psf", num(m.kh_q * m.q)), Role::Applied) {
         b.tag("q");
     }
     let fe = if m.delta_pah > 0.0 { lat.pe / m.delta_pah } else { 0.0 };
-    if b.line("m", 0.0, m.hs, fe * m.se_bot, fe * m.se_top, left, "Seismic earth pressure increment ΔP_AE", Role::Applied) {
+    if b.line("m", 0.0, m.hs, fe * m.se_bot, fe * m.se_top, left, "Seismic increment ΔP_AE", Role::Applied) {
         b.tag("ΔpAE");
     }
     let fi = if m.pir > 0.0 { lat.pi / m.pir } else { 0.0 };
     if b.line("m", 0.0, m.l, fi * m.se_w, fi * m.se_w, left, "Stem inertia kₕ γc t", Role::Applied) {
         b.tag("pIR");
     }
-    if b.force("T", [-p_side, 0.0], if p_side >= 0.0 { "Load at the top, toward the toe" } else { "Load at the top, toward the backfill" }, Role::Applied) {
+    if b.force("T", [-p_side, 0.0], if p_side >= 0.0 { "Top load, to toe" } else { "Top load, to soil" }, Role::Applied) {
         b.tag("Pt");
     }
     if b.force("T", [0.0, -p_top], "Load on top of the wall", Role::Applied) {
@@ -383,7 +383,7 @@ fn stem_body(inp: &Inputs, m: &Model, id: &str, title: &str, lat: Lat, p_side: f
     }
     // The top load bears e toward the toe (−x): its moment about the
     // centreline is +P e (counter-clockwise), the same sense as the soil.
-    if b.moment("T", p_top * m.ecc, format!("P × e, e = {} in. toward the toe", num(m.ecc * 12.0)), Role::Applied) {
+    if b.moment("T", p_top * m.ecc, format!("P × {} in.", num(m.ecc * 12.0)), Role::Applied) {
         b.tag("Pe");
     }
     if weight > 0.0 {
@@ -392,9 +392,14 @@ fn stem_body(inp: &Inputs, m: &Model, id: &str, title: &str, lat: Lat, p_side: f
             b.tag("W");
         }
     }
+    b.note("The earth label gives Kₕ γ, the surcharge label Kₕ q, both before the load factor.");
     let _ = inp;
     b.fix("B");
     retag(&mut b, "B", &["V", "N", "M"]);
+    // No axial force, no axial diagram.
+    if p_top == 0.0 && weight == 0.0 {
+        return b.with_diagrams("m", &[Diagram::Shear, Diagram::Moment]);
+    }
     b.with_diagrams("m", &[Diagram::Axial, Diagram::Shear, Diagram::Moment])
 }
 

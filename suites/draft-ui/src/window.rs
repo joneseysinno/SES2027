@@ -60,6 +60,7 @@ pub(crate) const WINDOW_CSS: &str = r#"
 .dw3-undo { display: flex; gap: 6px; margin-bottom: 6px; }
 .dw3-side:focus { outline: none; }
 .dw3-side h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #7a8494); }
+.dw3-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
 .dw3-part { border: 1px solid var(--line, #d9dde3); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; }
 .dw3-part.picked { border-color: #f0b545; box-shadow: 0 0 0 1px #f0b545; }
 .dw3-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 6px; align-items: center; margin: 2px 0; }

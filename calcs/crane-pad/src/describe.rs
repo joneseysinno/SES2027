@@ -2,7 +2,8 @@
 //! pad and the ground, each with a picture of what its inputs mean.
 
 use serde_json::Value;
-use ses_calc::schema::{Group, InputSpec, Kind, Schema};
+use ses_calc::own_form;
+use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema};
 use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
 use ses_calc::units::Dim;
 
@@ -21,25 +22,80 @@ fn num(path: &str, label: &str, group: &str, unit: &str, dim: Dim) -> InputSpec 
 }
 
 pub fn schema() -> Schema {
+    let ibc = |loc: &str, title: &str| ClauseRef::new("ibc-2024", loc, title);
+    let own = |field, symbol, label, unit, dim| own_form::own(field, symbol, label, "own", unit, dim).drives(GOVERNING);
     Schema {
         one_picture: None,
         loads: Vec::new(),
         named_cells: Vec::new(),
         groups: vec![
             Group::new("load", "Outrigger load").view("load").note(
-                "The vertical outrigger reaction from the crane's chart for the lift, as entered: no impact or dynamic factor is added here.",
+                "The vertical outrigger reaction from the crane's chart for the lift. It is used as entered unless you set an impact factor below.",
             ),
-            Group::new("pad", "Pad").view("pad").note("Rigid pad, load at its centroid: the pressure is uniform over the whole pad."),
+            Group::new("pad", "Pad").view("pad").note("Rigid pad, load at its centroid unless you set a distance off centre below."),
             Group::new("ground", "Ground").view("pressure").note(
                 "Allowable bearing from the geotechnical report or the mat supplier. It is used as given, not adjusted for pad size or depth.",
             ),
+            Group::new("own", "Impact, placement and stiffness").note(
+                "A blank box shows the value in use and where it comes from. Type in it to use your own; clear it to go back.",
+            ),
         ],
         inputs: vec![
-            num("/outrigger_reaction_kips", "Outrigger reaction", "load", "kips", Dim::Force).symbol("R").sketch("r"),
-            num("/pad_self_weight_kips", "Pad self weight", "load", "kips", Dim::Force).symbol("W_pad").sketch("w"),
-            num("/pad_length_ft", "Pad length", "pad", "ft", Dim::Length).symbol("L").sketch("len"),
-            num("/pad_width_ft", "Pad width", "pad", "ft", Dim::Length).symbol("W").sketch("wid"),
-            num("/allowable_pressure_psf", "Allowable pressure", "ground", "psf", Dim::Pressure).symbol("q_a").sketch("qa"),
+            num("/outrigger_reaction_kips", "Outrigger reaction", "load", "kips", Dim::Force)
+                .symbol("R")
+                .sketch("r")
+                .help("The largest vertical force one outrigger puts on its pad during the lift.")
+                .example("60 kips, from the outrigger load table or the lift plan at the working radius.")
+                .basis("The crane maker's outrigger load chart, or the lift plan.")
+                .note("With the boom over a corner, one outrigger can carry most of the crane and the load."),
+            num("/pad_self_weight_kips", "Pad self weight", "load", "kips", Dim::Force)
+                .symbol("W_pad")
+                .sketch("w")
+                .help("The weight of the pad or mat. It presses on the ground with the reaction. Blank is zero.")
+                .example("4 ft × 4 ft of 12 in timber at 50 pcf: 0.8 kips.")
+                .basis("The supplier's data, or volume times unit weight."),
+            num("/pad_length_ft", "Pad length", "pad", "ft", Dim::Length)
+                .symbol("L")
+                .sketch("len")
+                .help("The pad's longer side on the ground.")
+                .example("4 ft.")
+                .basis("The pad on site."),
+            num("/pad_width_ft", "Pad width", "pad", "ft", Dim::Length)
+                .symbol("W")
+                .sketch("wid")
+                .help("The pad's other side on the ground. For several timbers side by side, the total width.")
+                .example("4 ft. Type L for a square pad.")
+                .basis("The pad on site.")
+                .picks(&[("L", "L")]),
+            num("/allowable_pressure_psf", "Allowable pressure", "ground", "psf", Dim::Pressure)
+                .symbol("q_a")
+                .sketch("qa")
+                .help("The pressure the ground may carry, with its factor of safety already in it.")
+                .example("4,000 psf for dense gravel from a geotechnical report.")
+                .code(ibc("1806.2", "Presumptive load-bearing values"))
+                .note("Look for buried utilities, trenches and basement walls near the pad. A pressure value does not cover them."),
+            own("impact", "I", "Impact factor on the reaction", "", Dim::Ratio)
+                .help("Multiplies the outrigger reaction, not the pad's weight.")
+                .example("1.25 where the lift plan asks for an allowance for hoisting and swinging.")
+                .basis("The lift plan or the crane maker. No factor is added by itself, because many charts already have it.")
+                .picks(&[("1.0", "1"), ("1.1", "1.1"), ("1.25", "1.25")]),
+            own("contact", "eta", "Part of the pad that bears", "", Dim::Ratio)
+                .help("The part of the pad's area that presses on the ground. A flexible mat bends, and its far ends carry little.")
+                .example("0.7 where the supplier says a long mat works over 70% of its length.")
+                .basis("The mat supplier's effective bearing length, or your own mat bending check.")
+                .note("1 is a rigid pad. A long timber mat is not rigid, so 1 is not on the safe side for it."),
+            own("e_l_ft", "eL", "Load off centre, along L", "ft", Dim::Length)
+                .help("How far the outrigger float sits from the middle of the pad, along its length.")
+                .example("0.5 ft, or L/12.")
+                .basis("Statics: P/A × (1 + 6e/L) while the whole pad bears, a triangle past L/6.")
+                .note("The near edge is checked against the full allowable pressure.")
+                .picks(&[("L/12", "L/12"), ("L/6", "L/6")]),
+            own("e_w_ft", "eW", "Load off centre, along W", "ft", Dim::Length)
+                .help("How far the outrigger float sits from the middle of the pad, across its width.")
+                .example("0.25 ft, or W/12.")
+                .basis("Statics, as for the distance along L.")
+                .picks(&[("W/12", "W/12"), ("W/6", "W/6")]),
+            own_form::why("own"),
         ],
         sketch: false,
         layout: None,
@@ -68,17 +124,20 @@ pub fn views(input: &Value) -> Vec<View> {
     let kips = |v: Option<f64>| v.map(|x| format!("{x:.1} kips")).unwrap_or_else(|| "—".into());
 
     // Elevation: outrigger float on the pad on the ground.
+    let own = |k: &str| input.pointer(&format!("/own/{k}")).and_then(Value::as_f64).filter(|x| x.is_finite()).unwrap_or(0.0);
+    // The float, where it sits on the pad.
+    let (cx, cy) = (l / 2.0 + own("e_l_ft").clamp(0.0, l / 2.0), w / 2.0 + own("e_w_ft").clamp(0.0, w / 2.0));
     let mut load = Sketch::default();
     let g = -t;
     load.items.push(rect("soil", -0.4 * l, g - 0.35 * l, 1.4 * l, g, Fill::Soil));
     load.items.push(Item::Line { a: [-0.4 * l, g], b: [1.4 * l, g], stroke: Stroke::Ground });
     load.items.push(rect("padel", 0.0, g, l, 0.0, Fill::Concrete));
     let fw = l * 0.22;
-    load.items.push(rect("float", l / 2.0 - fw / 2.0, 0.0, l / 2.0 + fw / 2.0, t * 0.6, Fill::Structure));
-    load.items.push(rect("jack", l / 2.0 - fw * 0.15, t * 0.6, l / 2.0 + fw * 0.15, 0.45 * l, Fill::Structure));
+    load.items.push(rect("float", cx - fw / 2.0, 0.0, cx + fw / 2.0, t * 0.6, Fill::Structure));
+    load.items.push(rect("jack", cx - fw * 0.15, t * 0.6, cx + fw * 0.15, 0.45 * l, Fill::Structure));
     load.items.push(Item::Arrow {
         id: "r".into(),
-        at: [l / 2.0, 0.47 * l],
+        at: [cx, 0.47 * l],
         dir: [0.0, -0.3 * l],
         text: format!("R = {}", kips(r)),
         input: Some("/outrigger_reaction_kips".into()),
@@ -94,7 +153,7 @@ pub fn views(input: &Value) -> Vec<View> {
     // Plan: the pad with its dimensions and the float at the centroid.
     let mut pad = Sketch::default();
     pad.items.push(rect("padpl", 0.0, 0.0, l, w, Fill::Concrete));
-    pad.items.push(rect("floatpl", l / 2.0 - fw / 2.0, w / 2.0 - fw / 2.0, l / 2.0 + fw / 2.0, w / 2.0 + fw / 2.0, Fill::Structure));
+    pad.items.push(rect("floatpl", cx - fw / 2.0, cy - fw / 2.0, cx + fw / 2.0, cy + fw / 2.0, Fill::Structure));
     pad.items.push(Item::Dim { id: "len".into(), a: [0.0, 0.0], b: [l, 0.0], offset: -0.12 * l.max(w), text: format!("L = {l:.2} ft"), input: Some("/pad_length_ft".into()) });
     pad.items.push(Item::Dim { id: "wid".into(), a: [l, 0.0], b: [l, w], offset: -0.12 * l.max(w), text: format!("W = {w:.2} ft"), input: Some("/pad_width_ft".into()) });
     pad.items.push(Item::Note {

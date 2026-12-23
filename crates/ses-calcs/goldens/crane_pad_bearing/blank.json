@@ -1,6 +1,6 @@
 {
   "method": "crane_pad_bearing",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "input": {
     "allowable_pressure_psf": 4000.0,
     "outrigger_reaction_kips": 60.0,

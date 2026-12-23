@@ -3772,3 +3772,74 @@ fn holdowns_and_straps_come_from_the_makers_table() {
     // No engine flags the maker's product as a member it cannot draw.
     assert!(d3.things.iter().filter(|t| t.kind.starts_with("connection")).all(|t| t.flags.iter().all(|f| !f.contains("HDU"))));
 }
+
+#[test]
+fn a_wall_is_in_the_bearing_and_the_lateral_system_and_its_record_does_not_change() {
+    use ses_ports::{SystemFunction::{self, Bearing, Lateral}, SystemSource};
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    let outsider = person(&w, "Olga", &[Role::Drafter]);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let systems = super::DrawnSystems::new(w.graph.clone());
+    let inside = |f: SystemFunction| -> Vec<String> {
+        systems.systems(project).unwrap().into_iter().find(|s| s.function == f).unwrap().things.into_iter().map(|t| t.thing.to_string()).collect()
+    };
+    assert!(inside(Bearing).is_empty() && inside(Lateral).is_empty(), "both are there before anything is drawn");
+
+    let mut d = w.draft.drawn_model(&dft, project).unwrap();
+    for (name, el) in [("Level 1", 0.0), ("Level 2", 109.125)] {
+        d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: name.into(), elevation_in: el }).unwrap();
+    }
+    let (l1, l2) = (d.levels[0].id.clone(), d.levels[1].id.clone());
+    for y in [0.0, 192.0] {
+        d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), on: l1.clone(), outline: false, points: vec![[0.0, y], [288.0, y]], plane: None }).unwrap();
+    }
+    d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "floor/wood-diaphragm".into(), on: l2, outline: true, points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]], plane: None }).unwrap();
+    let j = d.junctions.iter().find(|j| j.details.iter().any(|x| x.proto == "connection/floor-to-wall-top")).unwrap().clone();
+    d = w.draft.connect(&dft, project, ConnectRequest { revision: d.revision, detail: "connection/floor-to-wall-top".into(), a: j.a.clone(), a_port: j.a_port.clone(), b: j.b.clone(), b_port: j.b_port.clone() }).unwrap();
+    let conn = d.junctions.iter().find_map(|x| x.connected.clone()).unwrap().id;
+    let walls: Vec<String> = d.things.iter().filter(|t| t.kind == "wall").map(|t| t.id.clone()).collect();
+    let floor = d.things.iter().find(|t| t.kind.starts_with("floor")).unwrap().id.clone();
+    let node: NodeRef = walls[0].parse().unwrap();
+    let said = |d: &DrawnDto, id: &str| d.things.iter().find(|t| t.id == id).unwrap().systems.clone();
+    let set = |revision, things: &[&String], function, on| {
+        w.draft.set_system(&dft, project, SetSystemRequest { revision, things: things.iter().map(|s| s.to_string()).collect(), function, on })
+    };
+
+    // Two walls and the floor at once, one step to undo; then one wall in both.
+    let (version, undo, before) = (w.graph.version(&node).unwrap(), d.undo, d.revision);
+    d = set(d.revision, &[&walls[0], &walls[1], &floor], Lateral, true).unwrap();
+    assert_eq!(d.undo, undo + 1);
+    d = set(d.revision, &[&walls[0]], Bearing, true).unwrap();
+    assert_eq!(said(&d, &walls[0]), [Bearing, Lateral]);
+    assert_eq!(said(&d, &walls[1]), [Lateral]);
+    assert_eq!((inside(Bearing).len(), inside(Lateral).len()), (1, 3));
+    assert_eq!(w.graph.version(&node).unwrap(), version, "the wall's record is untouched, so its checks stay good");
+
+    // Again is not a second link, and not a new revision.
+    let again = set(d.revision, &[&walls[0]], Bearing, true).unwrap();
+    assert_eq!((again.revision, inside(Bearing).len()), (d.revision, 1));
+
+    // Refused: an old revision, a connection, someone not on the project.
+    assert!(matches!(set(before, &[&walls[1]], Bearing, true), Err(SesError::Conflict(_))));
+    assert!(matches!(set(d.revision, &[&conn], Lateral, true), Err(SesError::Invalid(_))));
+    assert!(w.draft.set_system(&outsider, project, SetSystemRequest { revision: d.revision, things: vec![walls[0].clone()], function: Lateral, on: false }).is_err());
+
+    // Changing what it is made of keeps its systems.
+    d = w.draft.change_thing_proto(&dft, project, &walls[0], ChangeProtoRequest { revision: d.revision, proto: "wall/wood-2x6-24".into() }).unwrap();
+    assert_eq!(said(&d, &walls[0]), [Bearing, Lateral]);
+
+    // Out of one leaves the other; undo puts it back.
+    d = set(d.revision, &[&walls[0]], Lateral, false).unwrap();
+    assert_eq!(said(&d, &walls[0]), [Bearing]);
+    d = w.draft.undo(&dft, project).unwrap();
+    assert_eq!(said(&d, &walls[0]), [Bearing, Lateral]);
+
+    // A deleted wall is in nothing, and comes back in both.
+    d = w.draft.delete_thing(&dft, project, &walls[0], d.revision).unwrap();
+    assert_eq!((inside(Bearing).len(), inside(Lateral).len()), (0, 2));
+    assert!(d.things.iter().all(|t| t.id != walls[0]));
+    d = w.draft.undo(&dft, project).unwrap();
+    assert_eq!(said(&d, &walls[0]), [Bearing, Lateral]);
+}
