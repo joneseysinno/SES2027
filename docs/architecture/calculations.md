@@ -430,6 +430,9 @@ three views of every golden case.
 * **Pictures**: give a group a `view` when it has something of its own to show, and draw it in `Method::views`. It
   shows only what that pod is responsible for. `Group::report(id)` prints a
   fuller picture there in the report, such as the free body with reactions.
+  `Schema::one_picture` names the view the one-page result shows: the member
+  with its loads and reactions. Without it, that page takes the first step's
+  picture.
   Say what is there and put the **number in the item's own text**; there is
   no table under a picture (ADR 0124). `ses-figure` picks the scale, the text
   size and a clear spot for each label, so place a label at the thing it

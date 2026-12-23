@@ -30,6 +30,10 @@ pub struct Schema {
     /// Optional hand-tuning. Without it, groups stack in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<Layout>,
+    /// The view that stands for the whole sheet where a result page has room
+    /// for one picture: the member with its loads and reactions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_picture: Option<String>,
     /// The lists of loads in the input, which the load table edits.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub loads: Vec<LoadList>,

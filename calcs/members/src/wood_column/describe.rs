@@ -31,6 +31,7 @@ pub fn schema() -> Schema {
     let grade_opts = ses_wood::lumber::grade_choices();
     let msr_opts = ses_wood::lumber::msr_choices();
     Schema {
+        one_picture: None,
         named_cells: Vec::new(),
         loads: vec![
             LoadList::new("/areas", "Tributary areas", "psf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")]),
