@@ -573,8 +573,9 @@ fn len(ft: f64) -> Length {
 
 fn level_of(kind: &str) -> Level {
     match kind.split('/').next().unwrap_or("") {
-        "floor" | "roof" | "foundation" | "wall" | "takeoff" | "system" => Level::System,
-        "support" if kind == "support/footing" => Level::System,
+        "takeoff" => Level::System,
+        "floor" | "roof" | "foundation" | "wall" => Level::Assembly,
+        "system" if kind == "system/post-line" => Level::Assembly,
         _ => Level::Element,
     }
 }

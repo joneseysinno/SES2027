@@ -437,25 +437,25 @@ pub fn load_proto(graph: &dyn Graph, id: &ProtoRef) -> SesResult<Option<(Prototy
 
 /// The kind library's kinds by their nodes, for reading many prototypes
 /// with one read of the library.
-fn kind_nodes(graph: &dyn Graph) -> SesResult<BTreeMap<NodeRef, KindRef>> {
+fn kind_nodes(graph: &dyn Graph) -> SesResult<BTreeMap<NodeRef, (KindRef, Option<Level>)>> {
     let library = ses_system::load(graph)?;
     Ok(library
         .kinds
         .iter()
-        .map(|k| (kind_node(k.id.as_str()), k.id.clone()))
+        .map(|k| (kind_node(k.id.as_str()), (k.id.clone(), k.level)))
         .collect())
 }
 
 fn load_proto_with(
     graph: &dyn Graph,
     id: &ProtoRef,
-    kinds: &BTreeMap<NodeRef, KindRef>,
+    kinds: &BTreeMap<NodeRef, (KindRef, Option<Level>)>,
 ) -> SesResult<Option<(Prototype, u64)>> {
     let node = proto_node(id);
     let Some(rec) = graph.get_cbor::<ProtoRec>(&node)? else {
         return Ok(None);
     };
-    let path_of = |n: NodeRef| -> Option<KindRef> { kinds.get(&n).cloned() };
+    let path_of = |n: NodeRef| -> Option<KindRef> { kinds.get(&n).map(|k| k.0.clone()) };
     let mut p = Prototype::new(id.clone());
     p.name = rec.name;
     p.level = Level::from_name(&rec.level);
@@ -468,7 +468,17 @@ fn load_proto_with(
             continue;
         }
         match e.kind.as_str() {
-            kinds::IS => p.kind = e.role("kind").and_then(path_of),
+            kinds::IS => {
+                let kind = e.role("kind").and_then(|n| kinds.get(&n));
+                p.kind = kind.map(|k| k.0.clone());
+                // Prototypes saved before ADR 0136 may call one piece
+                // a system; what its kind is now says better.
+                if p.level == Some(Level::System)
+                    && let Some(level) = kind.and_then(|k| k.1)
+                {
+                    p.level = Some(level);
+                }
+            }
             kinds::DERIVES => {
                 if let Some(from) = e.role("from") {
                     let r: Option<ProtoRec> = graph.get_cbor(&from)?;

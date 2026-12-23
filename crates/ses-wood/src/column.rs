@@ -250,7 +250,7 @@ pub struct WoodColumnInput {
     pub incised: bool,
     pub temperature: Temperature,
     pub base: Base,
-    /// The engineer's own reference values and factors (ADR 0135).
+    /// The engineer's own reference values and factors (ADR 0138).
     #[serde(skip_serializing_if = "OwnValues::is_blank")]
     pub own: OwnValues,
 

@@ -122,7 +122,7 @@ impl Method for WoodBeamCalc {
         // 6.2.0 (2026-12-23): every reference value and adjustment factor
         // may be replaced by the engineer's own (`own`), and the sustained
         // temperature, shear near supports, patterned loads and the overhang
-        // limit are inputs. Left alone, no number changes (ADR 0135).
+        // limit are inputs. Left alone, no number changes (ADR 0138).
         MethodVersion::new(6, 2, 0)
     }
 

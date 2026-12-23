@@ -1,7 +1,8 @@
 //! The library beside the 3D window (ADR 0130): everything that can be
 //! drawn with, seen before it is picked. Profiles show their true shape and
-//! browse by size without typing; systems (a wall, a floor, a roof) are the
-//! generic ones and the office's and project's own; details say where in
+//! browse by size without typing; members (a beam, a column, a footing) and
+//! assemblies (a wall, a floor, a roof) are the generic ones and the
+//! office's and project's own (ADR 0136); details say where in
 //! the model they fit and join all of those places at once.
 
 use dioxus::prelude::*;
@@ -11,7 +12,8 @@ use ses_ports::NodeRef;
 use ses_shapes::{Family, Outline, Section};
 use ses_ui::{use_action, use_api};
 use suite_draft::client;
-use suite_draft::dto::{ConnectRequest, DrawnDto, JunctionDto, ProtoDto};
+use suite_draft::dto::{ConnectRequest, DrawnDto, HardwareDto, JunctionDto, ProtoDto, ProtoEditRequest};
+use crate::hardware_panel::{HardwarePicker, lb, table_of};
 
 pub(crate) const LIBRARY_CSS: &str = r#"
 .lib-tabs { display: flex; gap: 2px; margin-bottom: 8px; border-bottom: 1px solid var(--line, #d9dde3); position: sticky; top: 0; background: var(--panel, #fff); z-index: 1; }
@@ -41,17 +43,21 @@ pub(crate) const LIBRARY_CSS: &str = r#"
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Shelf {
     Profiles,
-    Systems,
+    /// One piece: a beam, a column, a footing.
+    Members,
+    /// Pieces that act together: a wall, a floor, a roof.
+    Assemblies,
     Details,
     /// What is in the model so far.
     Model,
 }
 
-const SHELVES: [(Shelf, &str); 4] = [
+const SHELVES: [(Shelf, &str); 5] = [
     (Shelf::Profiles, "Profiles"),
-    (Shelf::Systems, "Systems"),
+    (Shelf::Members, "Members"),
+    (Shelf::Assemblies, "Assemblies"),
     (Shelf::Details, "Details"),
-    (Shelf::Model, "In the model"),
+    (Shelf::Model, "Model"),
 ];
 
 /// Which sections are on a shelf.
@@ -81,7 +87,7 @@ fn tube(s: &Section) -> Option<bool> {
     }
 }
 
-/// The generic systems (ADR 0110): each a see-through box at the office's
+/// The generic members and assemblies (ADR 0110): each a see-through box at the office's
 /// default size, drawn by its own gesture: prototype, label, the window's
 /// tool, and the hint shown while drawing.
 pub(crate) const GENERIC: [(&str, &str, &str, &str); 6] = [
@@ -93,7 +99,7 @@ pub(crate) const GENERIC: [(&str, &str, &str, &str); 6] = [
     ("generic/footing", "Footing", "path", "Click along the footing; click the last again or Enter to finish"),
 ];
 
-/// A system taken off the shelf, and how it is drawn.
+/// A member or assembly taken off the shelf, and how it is drawn.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Taken {
     pub proto: String,
@@ -103,12 +109,21 @@ pub struct Taken {
     pub hint: &'static str,
 }
 
-/// Which generic system a prototype is one of, by its kind.
+/// Which generic one a prototype is, by its kind.
 fn generic_of(kind: &str) -> usize {
     GENERIC
         .iter()
         .position(|(id, ..)| kind.contains(id.trim_start_matches("generic/")))
         .unwrap_or(0)
+}
+
+/// Which shelf a generic one is on: one piece is a member, pieces that act
+/// together are an assembly.
+fn shelf_of(generic: usize) -> Shelf {
+    match GENERIC[generic].0 {
+        "generic/beam" | "generic/column" | "generic/footing" => Shelf::Members,
+        _ => Shelf::Assemblies,
+    }
 }
 
 /// The tool a prototype is drawn with; None when it is not drawn by hand.
@@ -193,7 +208,7 @@ fn biggest(l: &[Section]) -> f64 {
         * 1.04
 }
 
-/// A small picture of a generic system.
+/// A small picture of a generic member or assembly.
 fn pictogram(i: usize) -> &'static str {
     match i {
         0 => r#"<path class="side" d="M8 22L50 38V54L8 38Z"/><path class="top" d="M8 22L14 19L56 35L50 38Z"/><path class="side" d="M50 38L56 35V51L50 54Z"/>"#,
@@ -286,7 +301,7 @@ fn Profiles(picked: Option<String>, used: Vec<String>, disabled: bool, on_pick: 
 }
 
 #[component]
-fn SystemCard(take: Taken, picture: usize, note: String, on: bool, disabled: bool, on_take: EventHandler<Taken>) -> Element {
+fn LibraryCard(take: Taken, picture: usize, note: String, on: bool, disabled: bool, on_take: EventHandler<Taken>) -> Element {
     let t = take.clone();
     rsx! {
         button { class: if on { "lib-card on" } else { "lib-card" }, disabled, title: "{take.hint}",
@@ -307,7 +322,7 @@ fn open_places<'a>(d: &'a DrawnDto, detail: &'a str) -> impl Iterator<Item = &'a
 
 /// Details, and the places in the model each could join.
 #[component]
-fn Details(project: String, drawn: Option<DrawnDto>, protos: Vec<ProtoDto>, on_changed: EventHandler<()>) -> Element {
+fn Details(project: String, drawn: Option<DrawnDto>, protos: Vec<ProtoDto>, on_changed: EventHandler<()>, on_focus: EventHandler<String>) -> Element {
     let api = use_api();
     let action = use_action();
     let drawn = drawn.unwrap_or_default();
@@ -357,6 +372,70 @@ fn Details(project: String, drawn: Option<DrawnDto>, protos: Vec<ProtoDto>, on_c
                             span { class: "dw3-note", "Fits nowhere in the model yet" }
                         }
                         if joined > 0 { span { class: "dw3-note", "Joins {joined} now" } }
+                    }
+                }
+            }
+            if p.values.iter().any(|v| ses_hardware::Table::of_param(&v.name).is_some()) {
+                Connector { key: "{p.id}-table", project: project.clone(), places: drawn.hardware.iter().filter(|h| h.proto == p.id).cloned().collect::<Vec<_>>(), detail: p, on_changed, on_focus }
+            }
+        }
+    }
+}
+
+/// The holdown or strap a detail uses: its maker's table, opened on the
+/// detail so a pick changes every place it joins, and what is wrong where.
+#[component]
+fn Connector(project: String, detail: ProtoDto, places: Vec<HardwareDto>, on_changed: EventHandler<()>, on_focus: EventHandler<String>) -> Element {
+    let api = use_api();
+    let action = use_action();
+    let mut open = use_signal(|| false);
+    let values: Vec<(String, String)> = detail.values.iter().map(|v| (v.name.clone(), v.text.clone())).collect();
+    let Some(table) = table_of(&values) else { return rsx! {} };
+    let product = values.iter().find(|(n, _)| n == table.param()).map(|(_, t)| t.clone()).unwrap_or_default();
+    let own = places.iter().filter(|p| p.own).count();
+    // The worst of the places it joins: the widest floor, the thinnest wall.
+    let shared = || places.iter().filter(|p| !p.own);
+    let clear = shared().filter_map(|p| p.clear_in).reduce(f64::max);
+    let depth = shared().map(|p| p.depth_in).reduce(f64::min);
+    let least = shared().filter_map(|p| p.holds_lb).reduce(f64::min);
+    let set = {
+        let (id, have) = (detail.id.clone(), values.clone());
+        move |(name, text): (String, String)| {
+            use ses_system::bigraph::Edit;
+            let Ok(pid) = project.parse::<NodeRef>() else { return };
+            let edit = if have.iter().any(|(n, _)| *n == name) { Edit::SetValue { name, text } } else { Edit::AddValue { name, text } };
+            let (api, body) = (api.clone(), ProtoEditRequest { proto: id.clone(), edit });
+            action.run(async move {
+                client::edit_proto(&api, pid, &body).await?;
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
+    rsx! {
+        div { class: "dw3-part lib-connector",
+            div { class: "lib-fit",
+                strong { "{product}" }
+                if let Some(l) = least { span { class: "dw3-note", "holds {lb(l)}" } }
+                button { class: if open() { "dw-chip on" } else { "dw-chip" }, onclick: move |_| open.toggle(),
+                    if open() { "Close the table" } else { "Pick from the table" } }
+            }
+            {action.error()}
+            if open() {
+                p { class: "dw3-note", "A pick here changes the detail everywhere it is used in this project." }
+                HardwarePicker { table, values, clear, depth, disabled: action.busy(), on_set: set }
+            }
+            if own > 0 {
+                p { class: "dw3-note", if own == 1 { "1 place has a product of its own" } else { "{own} places have a product of their own" } }
+            }
+            for h in places.iter().filter(|h| !h.wrong.is_empty()) {
+                {
+                    let key = h.connection.clone();
+                    rsx! {
+                        div { key: "{key}", class: "lib-fit",
+                            span { class: "lib-wrong", "{h.on}: {h.wrong.join(\". \")}" }
+                            button { class: "dw-chip", onclick: move |_| on_focus.call(key.clone()), "Show" }
+                        }
                     }
                 }
             }
@@ -514,7 +593,7 @@ pub fn Library(
     used: Vec<String>,
     /// The drawing pulled in the window.
     pulled: Option<Drawing>,
-    /// The system in hand, when that is what is out.
+    /// The member or assembly in hand, when that is what is out.
     system: Option<String>,
     drawn: Option<DrawnDto>,
     protos: Vec<ProtoDto>,
@@ -543,6 +622,7 @@ pub fn Library(
     rsx! {
         style { {LIBRARY_CSS} }
         style { {ART_CSS} }
+        style { {crate::hardware_panel::HARDWARE_CSS} }
         div { class: "dw3-side",
             div { class: "lib-tabs",
                 for (s, label) in SHELVES.into_iter().filter(|(s, _)| shelved_here(*s)) {
@@ -553,27 +633,27 @@ pub fn Library(
                 Shelf::Profiles => rsx! {
                     Profiles { picked: profile.clone(), used: used.clone(), disabled: !ready, on_pick: on_profile }
                 },
-                Shelf::Systems => rsx! {
+                shelf @ (Shelf::Members | Shelf::Assemblies) => rsx! {
                     h4 { "Generic" }
                     p { class: "dw3-note", "A see-through box at the office's usual size. Say what it is made of later." }
                     div { class: "lib-grid",
-                        for (i, (id, label, tool, hint)) in GENERIC.into_iter().enumerate() {
-                            SystemCard { key: "{id}", picture: i, note: "", on: system.as_deref() == Some(id), disabled: !ready, on_take: on_system,
+                        for (i, (id, label, tool, hint)) in GENERIC.into_iter().enumerate().filter(|(i, _)| shelf_of(*i) == shelf) {
+                            LibraryCard { key: "{id}", picture: i, note: "", on: system.as_deref() == Some(id), disabled: !ready, on_take: on_system,
                                 take: Taken { proto: id.to_string(), label: label.to_string(), tool, hint } }
                         }
                     }
-                    for (i, (_, label, ..)) in GENERIC.into_iter().enumerate() {
+                    for (i, (_, label, ..)) in GENERIC.into_iter().enumerate().filter(|(i, _)| shelf_of(*i) == shelf) {
                         if own.iter().any(|o| o.0 == i) {
                             h4 { key: "{label}", "{label}s" }
                             div { class: "lib-grid",
                                 for (_, t, note) in own.iter().filter(|o| o.0 == i) {
-                                    SystemCard { key: "{t.proto}", picture: i, note: note.clone(), on: system.as_deref() == Some(t.proto.as_str()), disabled: !ready, on_take: on_system, take: t.clone() }
+                                    LibraryCard { key: "{t.proto}", picture: i, note: note.clone(), on: system.as_deref() == Some(t.proto.as_str()), disabled: !ready, on_take: on_system, take: t.clone() }
                                 }
                             }
                         }
                     }
                     details {
-                        summary { "Make and change systems" }
+                        summary { "Make and change them" }
                         crate::library_panel::LibraryPanel { project: project.clone(), protos: protos.clone(), on_changed }
                     }
                 },
@@ -582,8 +662,8 @@ pub fn Library(
                         PulledDetails { pulled: p, disabled: !ready, on_edit, on_focus }
                     }
                     if in_model {
-                        h4 { "Systems" }
-                        Details { project: project.clone(), drawn: drawn.clone(), protos: protos.clone(), on_changed }
+                        h4 { "Members and assemblies" }
+                        Details { project: project.clone(), drawn: drawn.clone(), protos: protos.clone(), on_changed, on_focus }
                     }
                 },
                 Shelf::Model => children,
@@ -625,7 +705,14 @@ mod tests {
     }
 
     #[test]
-    fn systems_are_drawn_by_their_own_gesture() {
+    fn members_and_assemblies_have_their_own_shelves() {
+        let on = |s: Shelf| (0..GENERIC.len()).filter(|i| shelf_of(*i) == s).map(|i| GENERIC[i].1).collect::<Vec<_>>();
+        assert_eq!(on(Shelf::Members), ["Beam", "Column", "Footing"]);
+        assert_eq!(on(Shelf::Assemblies), ["Wall", "Floor", "Roof"]);
+    }
+
+    #[test]
+    fn each_is_drawn_by_its_own_gesture() {
         let p = |kind: &str, by: &str| ProtoDto {
             own: false,
             came_from: None,

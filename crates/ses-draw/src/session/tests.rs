@@ -466,6 +466,7 @@ fn a_joint_is_a_piece_like_any_other() {
     d.add(Piece {
         on: Some(On { piece: 1, face: FaceId::End }),
         at: [ft(-1.0), ft(0.0)],
+        kept: [None; 2],
         lay: Some([ft(1.0), ft(0.0)]),
         pull: ft(6.0),
         ..point(None, [ft(0.0); 2])
@@ -492,4 +493,66 @@ fn a_joint_is_a_piece_like_any_other() {
     h.s.undo(&mut h.c, false);
     h.s.undo(&mut h.c, false);
     assert_eq!(h.s.drawing().tidy(), d);
+}
+
+/// What is lit when it is clicked is what is kept, and it is shown again
+/// when the piece is picked (ADR 0137).
+#[test]
+fn a_snap_is_kept_when_the_face_is_pulled() {
+    let place = |shift: bool| {
+        let mut h = block();
+        h.s.key(&mut h.c, "s");
+        let at = h.px(2.01, 1.01, 3.0);
+        h.s.pointer_move(&mut h.c, at);
+        assert!(h.s.chip(&h.c).unwrap().starts_with("centered both ways on Solid\n"), "{:?}", h.s.chip(&h.c));
+        h.s.pointer_down(&mut h.c, at, Button::Left, Mods { shift, ..Default::default() });
+        h.s.pointer_up(&mut h.c, at);
+        h.s.key(&mut h.c, "Escape");
+        // The block's right side, 2' further out.
+        h.pull(h.px(4.0, 1.0, 1.5), h.px(6.0, 1.0, 1.5));
+        h.types("2'");
+        h
+    };
+    let h = place(false);
+    assert_eq!(h.s.drawing().pieces[1].at, [ft(3.0), ft(1.0)]);
+    let h = place(true);
+    assert_eq!(h.s.drawing().pieces[1].at, [ft(2.0), ft(1.0)], "Shift keeps no reason");
+
+    let mut h = block();
+    h.s.key(&mut h.c, "s");
+    h.over(3.2, 0.4, 3.0);
+    h.types("6\", 3\"");
+    h.s.key(&mut h.c, "Escape");
+    h.over(-3.0, -3.0, 0.0);
+    assert!(h.s.status(&h.c).ends_with("6\" and 3\" from the edges on Solid"), "{}", h.s.status(&h.c));
+    let (_, _, ties) = h.s.ties().unwrap();
+    assert_eq!(ties.iter().map(|t| (t.kind, l(t.len))).collect::<Vec<_>>(), [(TagKind::Near, ft(0.5)), (TagKind::Near, ft(0.25))]);
+}
+
+/// Pulling a beam's start back along the column keeps how far it hangs over.
+#[test]
+fn a_beams_start_is_kept_where_it_is_pulled_to() {
+    let mut h = block();
+    let on = Some(On { piece: 1, face: FaceId::End });
+    let mut d = h.s.drawing().clone();
+    let at = [ft(2.0), ft(1.0)];
+    let kept = d.field(on.unwrap()).unwrap().kept(at.map(q), [false; 2]);
+    let shape = Shape::Named("W10x22".into());
+    d.add(Piece { shape, kept, lay: Some([ft(1.0), ft(0.0)]), pull: ft(8.0), ..point(on, at) });
+    h.s.load(&mut h.c, d, false);
+    let held = Held {
+        grab: Grab::Face { piece: 2, face: FaceId::Start },
+        tool: Tool::Pull,
+        px: (0.0, 0.0),
+        at: LVec3::ZERO,
+        base: h.s.drawing().clone(),
+        moved: true,
+        dir: [1.0, 0.0],
+        free: false,
+    };
+    // 11' long: its start goes 3' back, 1' past the block.
+    h.s.pull(&h.c, &mut held.clone(), By::Exactly(ft(11.0))).unwrap();
+    let p = &h.s.drawing().pieces[1];
+    assert_eq!((p.at, p.pull), ([ft(-1.0), ft(1.0)], ft(11.0)));
+    assert_eq!(p.kept, [Some(Keep::Offset { high: false, by: ft(-1.0) }), Some(Keep::Share { n: 1, of: 2 })]);
 }

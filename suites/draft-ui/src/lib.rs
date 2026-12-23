@@ -13,6 +13,7 @@ mod design_panel;
 mod drafting;
 mod drawn_panel;
 mod detail_art;
+mod hardware_panel;
 mod draw_view;
 mod learn;
 mod library;

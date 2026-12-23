@@ -131,7 +131,7 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     category its own card (`Group`; `.folded()` when seldom changed), each
     worked-out length or size a name (`Method::derived`), and each input
     `help`, `example`, and `code` or `basis` (`Schema::unexplained` is
-    tested). See [ADR 0135](docs/decisions/0135-every-assumption-open.md).
+    tested). See [ADR 0138](docs/decisions/0138-every-assumption-open.md).
 
 14. **The building has one catalog.** A wall, floor, roof, or foundation is a
     system. A header, window, joist, trimmer, or king is an element. A ply
@@ -240,3 +240,7 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
   chasing it.
 * If you changed how something works, update the matching file in `docs/`
   in the same change, and add a `docs/decisions/` entry for a real decision.
+  Take its number from `sh scripts/decisions.sh next`, and run
+  `sh scripts/decisions.sh check` before you push. **Never add a list of
+  decisions** to `docs/decisions/README.md` or anywhere else: the files are
+  the list, and a shared list conflicts in every open pull request.

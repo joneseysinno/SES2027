@@ -15,7 +15,9 @@
 //! run from the cursor to the face's edges with their lengths on them
 //! ([`Session::tags`]). A middle, a third or a quarter of the way across
 //! catches, and the ties say so. Typing a distance there is from the nearest
-//! edge; two, with a comma, are from the nearest edge each way.
+//! edge; two, with a comma, are from the nearest edge each way. What caught
+//! the spot is kept with the piece ([`crate::keep`]) and named beside the
+//! cursor; Shift puts it there without keeping why.
 //!
 //! A press that does not move is a click: it puts a point or a standing
 //! profile down, or picks. After (or during) a pull, typing a length and
@@ -31,6 +33,7 @@ use ses_view::{Button, Controls, FaceRef, Frame, LVec3, Mods, Scene, ScenePick, 
 use crate::detail::{Edit, thinnest};
 use crate::drawing::{Drawing, FaceId, On, Piece, Plane, Shape, clockwise, key};
 use crate::field::{Field, Span};
+use crate::keep::{self, Keep, Kept};
 use crate::profile::Profile;
 
 /// What a press on nothing in particular does.
@@ -83,6 +86,8 @@ struct Held {
     moved: bool,
     /// The way it was last pulled, for a typed length.
     dir: [f64; 2],
+    /// Shift was down: put it there, but keep no reason.
+    free: bool,
 }
 
 /// Words beside a place in the window.
@@ -580,7 +585,8 @@ impl Session {
             Grab::Place { on, at } => match held.tool {
                 Tool::Pull => return Ok(()),
                 Tool::Point => {
-                    let id = d.add(point(on, at));
+                    let kept = self.kept(on, at, held.free);
+                    let id = d.add(Piece { kept, ..point(on, at) });
                     self.selected = Some(id);
                     self.pull_point(c, &mut d, id, 0, held, by)?;
                 }
@@ -595,6 +601,7 @@ impl Session {
                             on,
                             over: None,
                             at,
+                            kept: self.kept(on, at, held.free),
                             lay: Some([l(to[0]), l(to[1])]),
                             shape: Shape::Named(self.profile.clone()),
                             pull: match by {
@@ -757,8 +764,20 @@ impl Session {
                 };
                 let by = by.max(-was);
                 let u = unit([q(lay[0]), q(lay[1])]).unwrap_or([1.0, 0.0]);
+                let old = p.at;
                 p.at = moved(p.at, [-u[0] * by, -u[1] * by]);
                 p.pull = l(was + by);
+                // It is held by how far it was pulled to, the way it moved.
+                let p = p.clone();
+                let field = d.measured_on(&p).and_then(|on| d.field(on));
+                if let (Some(f), Some(o)) = (field, d.get_mut(id)) {
+                    let now = f.kept(p.at.map(q), [true; 2]);
+                    for k in 0..2 {
+                        if p.kept[k].is_some() && p.at[k] != old[k] {
+                            o.kept[k] = now[k];
+                        }
+                    }
+                }
             }
             FaceId::Side(i) => {
                 if joint {
@@ -783,12 +802,22 @@ impl Session {
         Ok(())
     }
 
+    /// What caught the spot `at`, to be kept: nothing on the ground, or when
+    /// `free`.
+    fn kept(&self, on: Option<On>, at: [Length; 2], free: bool) -> Kept {
+        on.filter(|_| !free)
+            .and_then(|on| self.drawing.field(on))
+            .map(|f| f.kept(at.map(q), [false; 2]))
+            .unwrap_or_default()
+    }
+
     /// Put down what a click with the tool out makes.
-    fn put(&mut self, tool: Tool, on: Option<On>, at: [Length; 2]) {
+    fn put(&mut self, tool: Tool, on: Option<On>, at: [Length; 2], kept: Kept) {
         let piece = match tool {
             Tool::Pull => return,
-            Tool::Point => point(on, at),
+            Tool::Point => Piece { kept, ..point(on, at) },
             Tool::Profile => Piece {
+                kept,
                 shape: Shape::Named(self.profile.clone()),
                 ..point(on, at)
             },
@@ -856,6 +885,7 @@ impl Session {
             base: self.drawing.clone(),
             moved: false,
             dir: [1.0, 0.0],
+            free: mods.shift,
         };
         // The grid comes to the face that was picked.
         if !matches!(grab, Grab::Place { .. }) {
@@ -903,7 +933,8 @@ impl Session {
         } else {
             match held.grab {
                 Grab::Place { on, at } => {
-                    self.put(held.tool, on, at);
+                    let kept = self.kept(on, at, held.free);
+                    self.put(held.tool, on, at, kept);
                     self.keep(held.base);
                 }
                 Grab::Point { piece, .. } | Grab::Line { piece, .. } | Grab::Face { piece, .. } => {
@@ -1015,11 +1046,39 @@ impl Session {
         ))
     }
 
-    /// The ties from the spot being drawn at to the edges of its face.
+    /// What holds the selected piece on its face, as ties: gold for a share,
+    /// one blue one to the edge it keeps its distance from.
+    fn kept_ties(&self) -> Option<(Field, [f64; 2], Vec<Tie>)> {
+        let p = self.drawing.get(self.selected?)?;
+        let f = self.drawing.field(self.drawing.measured_on(p)?)?;
+        let at = p.at.map(q);
+        let mut out = Vec::new();
+        for k in 0..2 {
+            let (Some(keep), Some(s)) = (p.kept[k], f.run(at, k)) else { continue };
+            let near_low = s.to_behind() <= s.to_ahead() + 1.0;
+            let near_high = s.to_ahead() <= s.to_behind() + 1.0;
+            let (kind, share, ends) = match keep {
+                Keep::Share { .. } => (TagKind::Caught, s.share(), [near_low, near_high]),
+                Keep::Offset { high, .. } => (TagKind::Near, None, [!high, high]),
+            };
+            for (edge, _) in [s.behind, s.ahead].into_iter().zip(ends).filter(|(_, on)| *on) {
+                let len = (edge - at[k]).abs();
+                if len >= 1.0 {
+                    let mut to = at;
+                    to[k] = edge;
+                    out.push(Tie { to, len, kind, share });
+                }
+            }
+        }
+        Some((f, at, out))
+    }
+
+    /// The ties from the spot being drawn at to the edges of its face, or
+    /// else those that hold the selected piece.
     fn ties(&self) -> Option<(Field, [f64; 2], Vec<Tie>)> {
         let moving = self.held.as_ref().filter(|h| h.moved);
         if moving.is_none() && !matches!(self.hover, Some(Grab::Place { .. })) {
-            return None;
+            return self.kept_ties();
         }
         let (on, at) = self.spot(moving)?;
         let f = self.drawing.field(on)?;
@@ -1179,9 +1238,9 @@ impl Session {
             && let Some(Grab::Place { on: Some(on), at }) = self.hover
         {
             match self.typed_spot(c, on, at.map(q)) {
-                Ok(at) => {
+                Ok((at, kept)) => {
                     let base = self.drawing.clone();
-                    self.put(self.tool, Some(on), at.map(l));
+                    self.put(self.tool, Some(on), at.map(l), kept);
                     self.keep(base);
                     self.typed.clear();
                     self.said = None;
@@ -1221,7 +1280,8 @@ impl Session {
 
     /// The spot the typed distances name: one from the nearest edge, two
     /// (`6, 1'-6`) from the nearest edge across and up the face.
-    fn typed_spot(&self, c: &Controls, on: On, at: [f64; 2]) -> Result<[f64; 2], String> {
+    /// A typed way is kept as the distance typed.
+    fn typed_spot(&self, c: &Controls, on: On, at: [f64; 2]) -> Result<([f64; 2], Kept), String> {
         let f = self.drawing.field(on).ok_or("That face is gone")?;
         let mut lens = Vec::new();
         for t in self.typed.split(',') {
@@ -1234,12 +1294,14 @@ impl Session {
         let far = |k: usize| f.span(at, k).map_or(f64::INFINITY, |s| s.to_behind().min(s.to_ahead()));
         let first = if lens.len() == 1 && far(1) < far(0) { 1 } else { 0 };
         let mut out = at;
+        let mut typed = [false; 2];
         for (i, n) in lens.iter().take(2).enumerate() {
             out = f
                 .from_edge(out, first + i, *n)
                 .ok_or_else(|| format!("{} is past the other edge", c.format.format(l(*n))))?;
+            typed[first + i] = true;
         }
-        Ok(out)
+        Ok((out, f.kept(out, typed)))
     }
 
     /// Take out the selected piece and what sits on it.
@@ -1393,7 +1455,7 @@ impl Session {
     pub fn chip(&self, c: &Controls) -> Option<String> {
         let mut out = match (&self.held, self.hover) {
             (Some(h), _) if h.moved => self.size_of(c, h).unwrap_or_default(),
-            (_, Some(g)) => self.hint(g),
+            (_, Some(g)) => self.hint(c, g),
             _ => String::new(),
         };
         if !self.typed.is_empty() {
@@ -1410,7 +1472,17 @@ impl Session {
         (!out.is_empty()).then_some(out)
     }
 
-    fn hint(&self, g: Grab) -> String {
+    /// Why a piece is where it is: `centered both ways on W10x22`.
+    fn held_by(&self, c: &Controls, on: Option<On>, kept: Kept) -> Option<String> {
+        let base = self.drawing.get(on?.piece)?;
+        let name = match (base.thing(), &self.model) {
+            (Some(key), Some(m)) => m.nodes.iter().find(|n| n.key == key).map(|n| n.label.clone()),
+            _ => None,
+        };
+        Some(format!("{} on {}", keep::say(kept, c.format)?, name.unwrap_or_else(|| base.name())))
+    }
+
+    fn hint(&self, c: &Controls, g: Grab) -> String {
         let piece = |id| self.drawing.get(id);
         match g {
             Grab::Point { piece: id, i } => match piece(id).map(|p| &p.shape) {
@@ -1429,10 +1501,16 @@ impl Session {
                 (Some(p), _) => format!("{}: pull this face", p.name()),
                 _ => String::new(),
             },
-            Grab::Place { .. } => match self.tool {
-                Tool::Profile => format!("{}: click to stand it here, or pull to lay it", self.profile),
-                _ => "Click for a point, or pull a line".into(),
-            },
+            Grab::Place { on, at } => {
+                let does = match self.tool {
+                    Tool::Profile => format!("{}: click to stand it here, or pull to lay it", self.profile),
+                    _ => "Click for a point, or pull a line".into(),
+                };
+                match self.held_by(c, on, self.kept(on, at, false)) {
+                    Some(s) => format!("{s}\n{does}"),
+                    None => does,
+                }
+            }
         }
     }
 
@@ -1474,7 +1552,8 @@ impl Session {
     /// The line under the window.
     pub fn status(&self, c: &Controls) -> String {
         if let Some(p) = self.selected.and_then(|s| self.drawing.get(s)) {
-            return p.about(c.format);
+            let held = self.held_by(c, self.drawing.measured_on(p), p.kept);
+            return [Some(p.about(c.format)), held].into_iter().flatten().collect::<Vec<_>>().join(" · ");
         }
         match self.tool {
             Tool::Pull if self.model.is_some() && c.picked.is_some() => c.picked_label().unwrap_or_default(),
@@ -1510,6 +1589,7 @@ fn point(on: Option<On>, at: [Length; 2]) -> Piece {
         on,
         over: None,
         at,
+        kept: [None; 2],
         lay: None,
         shape: Shape::Drawn {
             pts: vec![[Length::ZERO; 2]],

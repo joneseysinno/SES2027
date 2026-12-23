@@ -282,7 +282,7 @@ pub struct WoodBeamInput {
     #[serde(default)]
     pub max_depth_in: f64,
 
-    /// The engineer's own reference values and factors (ADR 0135).
+    /// The engineer's own reference values and factors (ADR 0138).
     #[serde(default, skip_serializing_if = "is_blank")]
     pub own: OwnValues,
 

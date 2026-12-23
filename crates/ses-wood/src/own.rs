@@ -1,6 +1,6 @@
 //! Values the engineer sets in place of a wood calculator's own (aj,
 //! 2026-12-23: "the calculator has it in the calc but the engineer has no
-//! way to modify the assumption"; ADR 0135).
+//! way to modify the assumption"; ADR 0138).
 //!
 //! Each calculator lists every reference value and adjustment factor it
 //! uses with [`own_values!`]. `None` (a blank box) means the calculator's

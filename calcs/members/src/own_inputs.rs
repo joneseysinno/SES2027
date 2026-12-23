@@ -1,5 +1,5 @@
 //! Form inputs the wood sheets share for the engineer's own values
-//! (`ses_wood::own`, ADR 0135): a blank box shows the calculator's value,
+//! (`ses_wood::own`, ADR 0138): a blank box shows the calculator's value,
 //! and typing in it replaces that value.
 
 use ses_calc::schema::{ClauseRef, InUse, InputSpec, Kind};

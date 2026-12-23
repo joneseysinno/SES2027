@@ -7,7 +7,7 @@ fn every_tree_kind_names_one_catalog_thing() {
     assert_eq!(Kind::Header.thing(), Thing::Header);
     assert_eq!(Kind::Header.thing().rank(), Rank::Element);
     assert_eq!(Kind::Beam.thing(), Thing::Beam);
-    assert_eq!(Kind::Beam.thing().rank(), Rank::System);
+    assert_eq!(Kind::Beam.thing().rank(), Rank::Element);
     assert_eq!(Kind::Opening.thing(), Thing::Opening);
     assert_eq!(Kind::Ply.thing(), Thing::Ply);
     assert_eq!(Kind::Ply.thing().rank(), Rank::Part);

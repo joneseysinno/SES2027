@@ -14,7 +14,7 @@ test reads the source and fails if one appears.
 | Word | What it is |
 | --- | --- |
 | Thing | One record: a kind, a level, a body, a stable id. `parent` is containment. `props` holds material and form. |
-| Level | Part, element, assembly, system. A system may hold a system. |
+| Level | Part, element, assembly, system. Each may hold its own rank or a lower one. A wall is an assembly and a beam is an element (ADR 0136). |
 | Kind | A library row: a path, a level, the faces and ports it offers, properties, and the kinds it is (`is-a`). A child inherits its parents' faces. |
 | Relationship | One stored id (`rel.flush`), a word for the screen, and synonyms for search. See [relationship-vocabulary.md](../plans/relationship-vocabulary.md). |
 | Place | The relationship that sets a pose: which face it meets, where along it, the gap, the quarter turns, the flip. |
@@ -42,7 +42,7 @@ kind member/beam/header
 
 kind support/footing
   name Footing
-  level system
+  level element
   is support
   prop form continuous|spread
 ```
@@ -50,7 +50,9 @@ kind support/footing
 `ses_building::Thing::kind_path` is the typed name for a catalog entry.
 A lintel is `member/beam/lintel` in the file and is not a `Thing`: a
 method for `member/beam` accepts a header and a lintel because both are
-that kind. `system/beam` is the beam system. It is not `member/beam`.
+that kind. `system/beam` is a beam drawn on its own, an element. It is not
+`member/beam`, the beam a method checks; its id keeps the old word because
+saved projects name it.
 `member/plate` is a wall plate. `plate` is the geometric parent of
 sheathing, a ply and a crane mat. Form is a property of footing, not a
 kind of its own. The building file and the lifting file ship in
@@ -334,6 +336,7 @@ finds each covers (`scan::notes`).
 | A drawn model and its levels | `suite_draft::drawn` (`model`, `level` kinds; `/api/draft/projects/{id}/drawn/*` routes; members drawn in the scene) (ADR 0086) |
 | The library beside the 3D window: profiles, systems, details | `library.rs` (draft-ui), `ses_shapes::Section::series`, `Session::set_model` (ses-draw), `DraftService::model_drawing` (ADR 0130) |
 | Details that join pulled pieces, and the pictures of details | `ses_draw::detail`, `detail_art.rs` (draft-ui) (ADR 0134) |
+| Why a pulled piece is where it is on its face | `ses_draw::Keep`, `Drawing::settle` (ADR 0137) |
 | Draw on a level in the 3D window | Model source + `DrawnPanel` (draft-ui); `Tool::Path` / `Tool::Outline`, `Controls::hook` (ses-view); `drawn::on_level` (ADR 0088) |
 | Find where drawn things meet and join them with a detail | `drawn::port_faces` / `touching`, `DraftService::junctions_of` / `connect`, `POST /drawn/connect`, Junctions in `DrawnPanel` (ADR 0089) |
 | Draw a detail's section at a junction | `drawn::section` (`Plane::across`, `slice`, `stand_on`, `svg`), `DraftService::section`, `GET /drawn/section` (ADR 0090) |

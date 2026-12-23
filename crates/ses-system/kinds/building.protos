@@ -55,7 +55,7 @@ proto connection/clip
 proto wall/wood-2x6-16
   name Wall, 2x6 @ 16
   kind wall
-  level system
+  level assembly
   draw-by path
   source Office default (ADR 0081)
   param height 9'-1 1/8"
@@ -142,7 +142,7 @@ proto wall/wood-2x4-16
 proto floor/wood-diaphragm
   name Floor, wood diaphragm
   kind floor
-  level system
+  level assembly
   draw-by polygon
   source Office default
   param sheathing 23/32" plywood
@@ -177,7 +177,7 @@ proto floor/wood-diaphragm
 proto wall/icf-6
   name Wall, 6" ICF (special reinforced concrete)
   kind wall
-  level system
+  level assembly
   draw-by path
   source Office default: 6" ICF core, f'c 2500 psi, #4 @ 16" each way (ADR 0041)
   param height 9'-1 1/8"
@@ -244,7 +244,7 @@ proto wall/icf-6
 proto footing/strip-20x10
   name Footing, continuous 20" x 10"
   kind support/footing
-  level system
+  level element
   draw-by path
   source Office default
   param height 10"
@@ -270,6 +270,37 @@ proto footing/strip-20x10
     feed /loads flow.force
   note Footings bear on undisturbed soil or engineered fill, below frost depth.
 
+proto footing/stem-8
+  name Stem wall, 8" concrete
+  kind support/footing
+  level element
+  draw-by path
+  source Office default
+  param height 24"
+  param thickness 8"
+  param fc 2500 psi
+  param bar #4
+  param cover 3"
+  port top port/foundation-top at top
+    carries force shear uplift
+  gen stem $stem plate/core
+    makes run along path
+    size concrete stem
+    section thickness by height
+  gen bar_a $bar member/bar
+    makes run along path
+    size bar
+    at across thickness / 2 - 0.25
+    at up cover
+  gen bar_b $bar member/bar
+    makes run along path
+    size bar
+    at across thickness / 2 - 0.25
+    at up height - cover - 0.5
+  role $stem plate/core
+  role $bar member/bar
+  note Stem wall on a footing; reinforcing and height per the engineer.
+
 proto footing/strip-24x12
   name Footing, continuous 24" x 12"
   from footing/strip-20x10
@@ -280,7 +311,7 @@ proto footing/strip-24x12
 proto beam/lvl-2-1.75x11.875
   name Beam, (2) 1 3/4" x 11 7/8" LVL
   kind system/beam
-  level system
+  level element
   draw-by path
   source Office default (Weyerhaeuser 2.0E LVL in the wood library)
   param member (2) 1 3/4" x 11 7/8" 2.0E LVL
@@ -325,7 +356,7 @@ proto beam/sawn-4x12
 proto floor/concrete-slab-6
   name Floor, 6" concrete slab (diaphragm)
   kind floor
-  level system
+  level assembly
   draw-by polygon
   source Office default: f'c 2500 psi, #4 @ 12" each way at mid-depth
   param depth 6"
@@ -375,7 +406,7 @@ proto floor/concrete-slab-6
 proto deck/wood-2x10-16
   name Deck, 2x10 @ 16" on a dropped beam and 6x6 posts
   kind floor/deck
-  level system
+  level assembly
   draw-by polygon
   source Office default (IRC R507 shapes; sizes checked by the engineer)
   param joist 2x10 DF-L No. 2 (treated)
@@ -637,7 +668,11 @@ proto connection/wall-on-footing-holdowns
   name Wood shear wall on footing, sill anchorage + hold-downs
   from connection/wall-on-footing
   source Office variation
-  param holdown HDU5-SDS2.5 with SSTB anchor
+  param holdown HDU5-SDS2.5
+  param holdown_anchor SSTB, size and embedment by the engineer
+  param post 3"
+  param species DF/SP
+  param uplift not given
   gen holdown_a $holdown hardware/hold-down
     makes once
     size holdown
@@ -648,6 +683,42 @@ proto connection/wall-on-footing-holdowns
     at along host_length - 6
   role $holdown hardware/hold-down
   note Hold-downs at each end of the shear wall, sized from its check.
+
+proto connection/wall-on-footing-straps
+  name Wood shear wall on a stem wall, cast-in strap holdowns (STHD)
+  from connection/wall-on-footing
+  source Simpson Strong-Tie C-C-2026 pp. 67-68, ICC-ES ESR-2920 (values to be confirmed by an engineer)
+  param cast_strap STHD14
+  param post 3"
+  param stem 8"
+  param place end of wall
+  param loads SDC C-F
+  param concrete cracked
+  param uplift not given
+  note Strap holdowns at each end of the shear wall, cast in with the concrete's face flush with the wall's. One #4 bar in the shear cone per the maker.
+
+proto connection/wall-on-floor-rim-straps
+  name Wood shear wall over a floor to concrete, rim joist strap holdowns (STHDRJ)
+  from connection/wall-on-floor
+  source Simpson Strong-Tie C-C-2026 pp. 67-68, ICC-ES ESR-2920 (values to be confirmed by an engineer)
+  param rim_strap STHD14RJ
+  param post 3"
+  param stem 8"
+  param place end of wall
+  param loads SDC C-F
+  param concrete cracked
+  param uplift not given
+  note Rim joist strap holdowns at each end of the shear wall, cast into the concrete below and run up past the rim.
+
+proto connection/wall-on-floor-straps
+  name Wood shear wall over a wood wall, floor-to-floor straps
+  from connection/wall-on-floor
+  source Simpson Strong-Tie C-C-2026 pp. 291-296 and ICC-ES ESR-2105 (values to be confirmed by an engineer)
+  param floor_strap MSTC52
+  param post 3"
+  param species DF/SP
+  param uplift not given
+  note Straps at each end of the shear wall, centred on the floor, half the nails in the post above and half in the post below.
 
 proto connection/post-cap
   name Beam on post, post cap
@@ -803,7 +874,7 @@ proto connection/icf-on-footing
 proto column/wood-6x6
   name Column, 6x6 DF-L No. 1
   kind system/column
-  level system
+  level element
   draw-by point
   source Office default
   param member 6x6 DF-L No. 1
@@ -832,7 +903,7 @@ proto column/wood-4x4
 proto column/steel-hss4x4
   name Column, HSS4x4x1/4
   kind system/column
-  level system
+  level element
   draw-by point
   source Office default (no steel calculator yet: check by hand)
   param member HSS4x4x1/4
@@ -852,7 +923,7 @@ proto column/steel-hss4x4
 proto beam/steel-w8x18
   name Beam, W8x18
   kind system/beam
-  level system
+  level element
   draw-by path
   source Office default (no steel calculator yet: check by hand)
   param member W8x18

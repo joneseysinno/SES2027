@@ -77,7 +77,7 @@ impl Method for WoodColumnCalc {
         // 3.1.0 (2026-12-23): every reference value and adjustment factor
         // may be replaced by the engineer's own (`own`); the sustained
         // temperature and the part of P·e taken are inputs. Left alone, no
-        // number changes (ADR 0135).
+        // number changes (ADR 0138).
         MethodVersion::new(3, 1, 0)
     }
 

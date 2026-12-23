@@ -1,5 +1,5 @@
 //! Every input of the wood column, one card for each category, the ones
-//! changed most at the top (aj, 2026-12-23; ADR 0135). A value the check
+//! changed most at the top (aj, 2026-12-23; ADR 0138). A value the check
 //! works with and does not take from the drawing is a blank box here that
 //! shows what the calculator uses; typing in it replaces that value.
 

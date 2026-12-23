@@ -309,6 +309,20 @@ impl Model {
         false
     }
 
+    /// Give each of `fresh` the rank it already has here, when it is still
+    /// the same kind. A library may rank a kind anew; a thing saved before
+    /// that keeps its rank, so its record (and every check that reads it)
+    /// does not change for a word.
+    pub fn keep_ranks(&self, fresh: &mut [Thing]) {
+        for thing in fresh {
+            if let Some(was) = self.get(&thing.id)
+                && was.kind == thing.kind
+            {
+                thing.level = was.level;
+            }
+        }
+    }
+
     /// Parents exist, and each parent's rank may contain the child.
     pub fn containment(&self) -> Vec<Flag> {
         let mut flags = Vec::new();
@@ -360,6 +374,16 @@ mod tests {
         model.things[1].parent = Some(ThingId::new("outer"));
         model.things[2].parent = Some(ThingId::new("inner"));
         assert!(model.containment().is_empty());
+        // A thing already here keeps its rank; a new one, or one that became
+        // another kind, takes the rank it came with.
+        let mut fresh = vec![thing("inner", Level::Element), thing("other", Level::Element)];
+        model.keep_ranks(&mut fresh);
+        assert_eq!(fresh[0].level, Level::System);
+        assert_eq!(fresh[1].level, Level::Element);
+        fresh[0].kind = "elsewhere".into();
+        fresh[0].level = Level::Element;
+        model.keep_ranks(&mut fresh);
+        assert_eq!(fresh[0].level, Level::Element);
         assert!(model.within(&ThingId::new("piece"), &ThingId::new("outer")));
         assert!(model.within(&ThingId::new("outer"), &ThingId::new("outer")));
 

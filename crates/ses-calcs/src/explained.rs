@@ -1,5 +1,5 @@
 //! Every input explains itself (aj, 2026-12-23: "need info button for every
-//! input with code, example and other notes"; ADR 0135).
+//! input with code, example and other notes"; ADR 0138).
 
 /// Calculators whose inputs do not all have their info yet. Take one off
 /// when it does; a new calculator may not be added.

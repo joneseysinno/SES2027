@@ -18,6 +18,7 @@ ses-criteria = { workspace = true }
 ses-framing = { workspace = true }
 suite-draft = { workspace = true, features = ["client"] }
 ses-shapes = { workspace = true }
+ses-hardware = { workspace = true }
 ses-draw = { workspace = true }
 ses-view = { workspace = true }
 serde = { workspace = true }

@@ -15,6 +15,7 @@ use ses_view::{Frame, LVec3, Level, Node, Piece as ScenePiece, Scene, Tone};
 
 use crate::detail::{Detail, Made, unfitted, wrong};
 use crate::field::Field;
+use crate::keep::Kept;
 use crate::profile::{Measure, Profile};
 
 /// A face of a piece. A face keeps its name when sizes change.
@@ -84,6 +85,11 @@ pub struct Piece {
     /// Along that face from its zero: the middle of an end, or where a
     /// side's middle meets the start.
     pub at: [Length; 2],
+    /// What holds it there, each way along the face (ADR 0137). `at` is
+    /// worked out from it again when the face changes; a way with none is
+    /// just that far.
+    #[serde(default, skip_serializing_if = "unkept")]
+    pub kept: Kept,
     /// Laid along the face in this direction instead of standing on it (a
     /// beam).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -132,6 +138,10 @@ impl Plane {
     }
 }
 
+fn unkept(k: &Kept) -> bool {
+    *k == [None; 2]
+}
+
 fn none(l: &Length) -> bool {
     l.is_zero()
 }
@@ -157,6 +167,7 @@ impl Piece {
             on: None,
             over: None,
             at: [lo.x, lo.y],
+            kept: [None; 2],
             lay: None,
             shape: Shape::Thing {
                 key: key.to_string(),
@@ -420,7 +431,7 @@ impl Drawing {
         }
         for p in &mine.pieces {
             let was = base.get(p.id);
-            if was == Some(p) {
+            if was.is_some_and(|w| w.same(p)) {
                 continue;
             }
             match (was, out.get_mut(p.id)) {
@@ -433,7 +444,7 @@ impl Drawing {
             }
         }
         // What mine put on a piece that got a new id goes with it.
-        for p in mine.pieces.iter().filter(|p| base.get(p.id) != Some(p)) {
+        for p in mine.pieces.iter().filter(|p| !base.get(p.id).is_some_and(|w| w.same(p))) {
             let id = renamed.get(&p.id).copied().unwrap_or(p.id);
             let to = |on: Option<On>| Some(On { piece: *renamed.get(&on?.piece)?, ..on? });
             let (on, over) = (to(p.on), to(p.over));
@@ -494,6 +505,10 @@ impl Drawing {
         for p in &mut out.pieces {
             if let Shape::Joint { made, .. } = &mut p.shape {
                 *made = unfitted();
+            }
+            // The ground has nothing to keep to.
+            if p.on.is_none() {
+                p.kept = [None; 2];
             }
         }
         out
@@ -642,7 +657,11 @@ impl Drawing {
 
     /// The face `on` as a place to draw on. The ground has no edges.
     pub fn field(&self, on: On) -> Option<Field> {
-        let plane = self.plane(Some(on))?;
+        Some(Field { plane: self.plane(Some(on))?, ..self.flat(on)? })
+    }
+
+    /// The same in its own axes only, wherever the face is.
+    pub(crate) fn flat(&self, on: On) -> Option<Field> {
         let p = self.get(on.piece)?;
         let out = if p.pull < Length::ZERO { -1.0 } else { 1.0 };
         let outline = match on.face {
@@ -665,7 +684,7 @@ impl Drawing {
                 }
             }
         };
-        Some(Field { plane, outline })
+        Some(Field { plane: Plane::GROUND, outline })
     }
 
     /// Refuses what could not be drawn: two pieces with one id, a piece on
@@ -685,6 +704,7 @@ impl Drawing {
                     return Err(format!("{name} sits on itself"));
                 }
             }
+            Drawing::check_kept(p)?;
             match (p.detail(), p.on, p.over) {
                 (None, _, None) => {}
                 (Some(d), Some(_), Some(over)) => {
@@ -835,6 +855,7 @@ mod tests {
             on: None,
             over: None,
             at: O,
+            kept: [None; 2],
             lay: None,
             shape: Shape::Named("W10x22".into()),
             pull: ft(9),
@@ -844,6 +865,7 @@ mod tests {
             on: Some(On { piece: col, face: FaceId::End }),
             over: None,
             at: [ft(-2), Length::ZERO],
+            kept: [None; 2],
             lay: Some([ft(1), Length::ZERO]),
             shape: Shape::Named("W12x26".into()),
             pull: ft(20),
@@ -877,6 +899,7 @@ mod tests {
                     on: None,
                     over: None,
                     at: O,
+                    kept: [None; 2],
                     lay: None,
                     shape: Shape::Drawn { pts: pts.clone(), closed: true },
                     pull,
