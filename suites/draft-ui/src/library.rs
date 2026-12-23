@@ -397,6 +397,8 @@ fn Connector(project: String, detail: ProtoDto, places: Vec<HardwareDto>, on_cha
     let shared = || places.iter().filter(|p| !p.own);
     let clear = shared().filter_map(|p| p.clear_in).reduce(f64::max);
     let depth = shared().map(|p| p.depth_in).reduce(f64::min);
+    // The most any of them is asked to hold, by the walls' checks.
+    let checked = shared().filter_map(|p| p.uplift.checked_lb).reduce(f64::max);
     let least = shared().filter_map(|p| p.holds_lb).reduce(f64::min);
     let set = {
         let (id, have) = (detail.id.clone(), values.clone());
@@ -423,10 +425,22 @@ fn Connector(project: String, detail: ProtoDto, places: Vec<HardwareDto>, on_cha
             {action.error()}
             if open() {
                 p { class: "dw3-note", "A pick here changes the detail everywhere it is used in this project." }
-                HardwarePicker { table, values, clear, depth, disabled: action.busy(), on_set: set }
+                HardwarePicker { table, values, clear, depth, checked, disabled: action.busy(), on_set: set }
             }
             if own > 0 {
                 p { class: "dw3-note", if own == 1 { "1 place has a product of its own" } else { "{own} places have a product of their own" } }
+            }
+            for h in places.iter().filter(|h| h.uplift.typed_lb.is_none() && h.uplift.checked_lb.is_none()) {
+                {
+                    let key = h.connection.clone();
+                    let why = h.uplift.from.iter().find(|f| f.lb.is_none()).map(|f| format!("{}: {}", f.name.to_lowercase(), f.says.join(", "))).unwrap_or_default();
+                    rsx! {
+                        div { key: "{key}-uplift", class: "lib-fit",
+                            span { class: "dw3-note", "No uplift for {h.on}: {why}" }
+                            button { class: "dw-chip", onclick: move |_| on_focus.call(key.clone()), "Show" }
+                        }
+                    }
+                }
             }
             for h in places.iter().filter(|h| !h.wrong.is_empty()) {
                 {

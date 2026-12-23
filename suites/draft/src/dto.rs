@@ -506,6 +506,52 @@ pub struct HardwareDto {
     pub depth_in: f64,
     /// What does not fit or does not hold.
     pub wrong: Vec<String>,
+    /// What the shear wall checks ask of it.
+    #[serde(default)]
+    pub uplift: UpliftDto,
+}
+
+/// The uplift at the bottom of a wall, from the shear wall checks of it and
+/// of the walls standing on it (ADR 0143).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct UpliftDto {
+    /// Pounds, allowable stress; `None` while any part is missing.
+    pub checked_lb: Option<f64>,
+    /// The detail or the place says its own, which is the one used.
+    pub typed_lb: Option<f64>,
+    /// The wall itself, then those above it.
+    pub from: Vec<UpliftFromDto>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct UpliftFromDto {
+    /// The wall, and which it is: "This wall", "The wall above".
+    pub wall: String,
+    pub name: String,
+    /// The sheet that gives its number, when it has one.
+    pub sheet: Option<NodeRef>,
+    pub title: String,
+    pub lb: Option<f64>,
+    /// Why there is no number, or what to know about it.
+    pub says: Vec<String>,
+    /// A check would not settle it: it reaches past the wall below.
+    pub past: bool,
+}
+
+/// One of the project's shear wall sheets.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct WallSheetDto {
+    pub id: NodeRef,
+    pub title: String,
+}
+
+/// Which sheet checks a wall: one of the project's, or a new one.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct WallCheckRequest {
+    pub sheet: Option<NodeRef>,
+    /// Take the sheet off the wall instead.
+    #[serde(default)]
+    pub off: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

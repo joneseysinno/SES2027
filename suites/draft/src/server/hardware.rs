@@ -27,7 +27,7 @@ fn number(values: &[ValueOf], name: &str) -> Option<f64> {
 
 /// A box in the model's frame (quanta) in a thing's own, in inches. Poses
 /// turn by quarter turns, so it stays a box.
-fn seen_from(pose: &Pose, (lo, hi): ([f64; 3], [f64; 3])) -> ([f64; 3], [f64; 3]) {
+pub(super) fn seen_from(pose: &Pose, (lo, hi): ([f64; 3], [f64; 3])) -> ([f64; 3], [f64; 3]) {
     let own = |p: [f64; 3]| -> [f64; 3] {
         let d = [0, 1, 2].map(|i| p[i] - pose.pos[i] as f64);
         [0, 1, 2].map(|k| (0..3).map(|i| pose.rot[k][i] as f64 * d[i]).sum::<f64>() / Q)
@@ -62,7 +62,8 @@ impl DraftService {
         Ok(())
     }
 
-    pub(super) fn hardware_of(&self, project: NodeRef, sub: &ses_system::Model, solved: &ses_system::Solved) -> SesResult<Vec<Placed>> {
+    /// `checked`: also ask the walls' shear wall checks what each must hold.
+    pub(super) fn hardware_of(&self, project: NodeRef, sub: &ses_system::Model, solved: &ses_system::Solved, checked: bool) -> SesResult<Vec<Placed>> {
         let all = self.protos_of(project)?;
         // The details that name a connector, first: most models have none.
         let mut details = Vec::new();
@@ -79,11 +80,17 @@ impl DraftService {
         let kinds = self.kind_library();
         let mut stands: Vec<Stands> = Vec::new();
         let mut walls: BTreeMap<String, (usize, Vec<ValueOf>)> = BTreeMap::new();
+        // Walls of any make: one above may still be a generic box.
+        let mut every = Vec::new();
+        let wall_kind = ses_system::KindRef::new("wall");
         for (i, t) in sub.things.iter().enumerate() {
             let Ok(node) = t.id.as_str().parse::<NodeRef>() else { continue };
             let Some(made) = self.made_from(node)? else { continue };
             let Ok(r) = all.resolve(&made.proto) else { continue };
             let (Some(pose), false) = (solved.poses.get(i), r.is_connection()) else { continue };
+            if kinds.is_a(&t.kind, &wall_kind) {
+                every.push(i);
+            }
             let has = |kind: &str| r.ports.iter().any(|p| kinds.is_a(&p.item.kind, &ses_system::KindRef::new(kind)));
             let values = self.values_in(&r, node)?;
             let made = if has("port/wood-top") {
@@ -103,6 +110,7 @@ impl DraftService {
                 walls.insert(t.id.as_str().to_string(), (i, values));
             }
         }
+        let mut checks = checked.then(|| super::uplift::Checks::new(self, sub, solved, every));
         let mut out = Vec::new();
         for (node, proto, table, values) in details {
             let joined = protos::connections_at(self.graph.as_ref(), node)?;
@@ -136,8 +144,9 @@ impl DraftService {
                 clear_in: None,
                 depth_in: stud,
                 wrong: Vec::new(),
+                uplift: checks.as_mut().map(|c| c.under(*i)).unwrap_or_default(),
             };
-            let site = match Site::of(values.iter().map(|v| (v.name.as_str(), v.text.as_str()))) {
+            let mut site = match Site::of(values.iter().map(|v| (v.name.as_str(), v.text.as_str()))) {
                 Ok(s) => Site { depth: stud, ..s },
                 Err(why) => {
                     said.wrong.push(why);
@@ -145,6 +154,14 @@ impl DraftService {
                     continue;
                 }
             };
+            said.uplift.typed_lb = site.uplift;
+            match (site.uplift, said.uplift.checked_lb) {
+                (Some(t), Some(c)) if t + 0.5 < c => {
+                    said.wrong.push(format!("{t:.0} lb of uplift is typed and the shear wall checks ask {c:.0} lb"));
+                }
+                (None, c) => site.uplift = c,
+                _ => {}
+            }
             let product = ses_hardware::find(&said.product).filter(|p| p.table == table);
             let Some(product) = product else {
                 said.wrong.push(format!("\"{}\" is not in the maker's table; pick one from it", said.product));
