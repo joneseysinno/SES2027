@@ -1,5 +1,5 @@
 //! Everything in the project's bearing and lateral systems, with the
-//! checks each thing has for that system (ADR 0142). The drafting suite
+//! checks each thing has for that system (ADR 0144). The drafting suite
 //! owns the systems; a check covers a thing by its `check.of` edge.
 
 use std::collections::BTreeMap;

@@ -1,4 +1,4 @@
-//! The systems a drawn thing is in (ADR 0142): bearing, lateral, or both.
+//! The systems a drawn thing is in (ADR 0144): bearing, lateral, or both.
 //!
 //! A system is one node per project and function. A thing is in it by a
 //! `draft.in_system` edge, so an assembly stays an assembly, keeps its one

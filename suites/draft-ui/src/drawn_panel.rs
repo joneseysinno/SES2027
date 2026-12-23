@@ -432,7 +432,7 @@ pub fn DrawnPanel(
                     }
                 }
             }
-            // The systems it is in: bearing, lateral or both (ADR 0142).
+            // The systems it is in: bearing, lateral or both (ADR 0144).
             if let Some(t) = chosen().and_then(|c| things.iter().find(|t| t.id == c && t.can_join).cloned()) {
                 crate::systems_panel::SystemsPanel { key: "sys-{t.id}", project: project_id.clone(), thing: t, things: things.clone(), revision, on_changed: move |_| on_changed.call(()) }
             }

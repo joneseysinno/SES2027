@@ -502,7 +502,7 @@ fn drawn_thing(project: NodeRef, thing: &str) -> String {
     format!("{}/things/{thing}", drawn(project))
 }
 
-/// Put drawn things in a system, or take them out (ADR 0142).
+/// Put drawn things in a system, or take them out (ADR 0144).
 pub async fn set_system(api: &ApiClient, project: NodeRef, body: &SetSystemRequest) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{}/systems", drawn(project)), body).await
 }

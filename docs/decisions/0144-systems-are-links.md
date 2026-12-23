@@ -1,4 +1,4 @@
-# 0142 A system is a link, and a wall can have several
+# 0144 A system is a link, and a wall can have several
 
 Status: Accepted 2026-12-23 (aj: "wall assembly becomes a system when linked to analysis for bearing and lateral for example", then "start on that").
 

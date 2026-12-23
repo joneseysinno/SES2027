@@ -807,14 +807,14 @@ pub struct DrawnThingDto {
     /// both what it says about others and what others say about it.
     #[serde(default)]
     pub links: Vec<LinkDto>,
-    /// The systems it is in (ADR 0142), and whether it can be in one.
+    /// The systems it is in (ADR 0144), and whether it can be in one.
     #[serde(default)]
     pub systems: Vec<SystemFunction>,
     #[serde(default)]
     pub can_join: bool,
 }
 
-/// Put drawn things in a system, or take them out (ADR 0142).
+/// Put drawn things in a system, or take them out (ADR 0144).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SetSystemRequest {
     pub revision: u64,

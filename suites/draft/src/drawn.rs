@@ -28,7 +28,7 @@ pub const MODEL: &str = "model";
 /// The kind of a level: a datum whose top face is at its elevation.
 pub const LEVEL: &str = "level";
 
-/// Whether a drawn thing can be in a bearing or lateral system (ADR 0142):
+/// Whether a drawn thing can be in a bearing or lateral system (ADR 0144):
 /// an assembly or a member can. The connections between them, openings and
 /// what fills or covers them cannot.
 pub fn may_join_system(kind: &str) -> bool {

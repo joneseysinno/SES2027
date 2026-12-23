@@ -1,4 +1,4 @@
-//! The systems the picked thing is in (ADR 0142): a wall is an assembly,
+//! The systems the picked thing is in (ADR 0144): a wall is an assembly,
 //! and it is in the bearing system, the lateral one, or both. Each chip is
 //! one link, on or off. The same answer can be given to every other thing
 //! made from the same design in one step.

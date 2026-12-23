@@ -31,7 +31,7 @@ const SPACES: &[SpaceDecl] = &[
     spaces::PULL_DRAWING,
     spaces::PULL_PIECE,
     spaces::PULL_DETAIL,
-    // What the drawn assemblies do together (ADR 0142).
+    // What the drawn assemblies do together (ADR 0144).
     spaces::BUILDING_SYSTEM,
 ];
 

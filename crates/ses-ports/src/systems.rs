@@ -1,5 +1,5 @@
 //! What the building's assemblies do together, and how another suite asks
-//! for it (ADR 0142).
+//! for it (ADR 0144).
 //!
 //! A wall is an assembly. It is in a system when it is linked to one: a
 //! bearing wall is in the bearing system, a shear wall in the lateral one,

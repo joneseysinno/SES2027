@@ -155,7 +155,7 @@ pub mod kinds {
     /// something was drawn on): `piece` stands for `thing`.
     pub const STANDS_FOR: &str = "draft.stands_for";
     /// One of a project's systems, bearing or lateral (tail, role
-    /// `system`) - its project (ADR 0142).
+    /// `system`) - its project (ADR 0144).
     pub const SYSTEM_OF: &str = "draft.system_of";
     /// A drawn thing (tail, role `thing`) - a system it is in (`system`).
     /// One per system, so a wall may be in several.
