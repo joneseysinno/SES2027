@@ -617,6 +617,23 @@ idea
 hand
   0.4 × SDS × Ie, at least 0.1, times the wall psf.
 
+topic totals | What a surface carries in all, by the governing combination
+eq wa = D + L, D + 0.7S, D + 0.75L + 0.525S, ...   the largest row of 2.4.1
+eq wu = 1.2D + 1.6L + 0.3S, 1.2D + S + L, ...   the largest row of 2.3.1
+cite asce-7-22 @ 2.3.1 | Strength combinations.
+cite asce-7-22 @ 2.4.1 | Allowable stress combinations.
+idea
+  Loads do not all reach their maximum on the same day, so the code gives rows of factors, and the row that gives the most governs. The row is read from the adopted edition, never typed.
+why
+  Roof snow and roof live load can not be compared as they stand. ASCE 7-22 maps snow at strength level, already near what a roof must survive, while the 20 psf roof live load is a service load. A roof with S 30 and Lr 20 psf carries 0.7 × 30 = 21 against 20 in allowable stress, and 30 against 1.6 × 20 = 32 at strength: snow governs one and roof live load the other.
+assumes
+  - Gravity loads only. Wind, seismic and ice join on the member sheets.
+  - Dead load is given on the horizontal projection of a sloped roof.
+limits
+  - Snow is the uniform flat roof value. Drift, unbalanced and sliding snow are on the Roof snow sheet and act where that sheet puts them.
+hand
+  Work each row of 2.4.1 and 2.3.1 that has D and take the largest.
+
 book design_criteria | Design criteria (legacy)
 intro
   This entry is kept so older bookmarks resolve; it opens Site criteria. Its values are explained in the Site criteria book.

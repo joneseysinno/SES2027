@@ -747,6 +747,10 @@ impl Ctx<'_> {
                 crate::work::hand(self.frame, "7.9", "psl", "psl = 0.4 pf W × width / 15", format!("psl = {} × {} / 15", fmt2(all), fmt2(width)), share);
                 share
             });
+        let sliding_psf = sliding_plf.map(|p| if width > 0.0 { p / width } else { 0.0 });
+        if let (Some(plf), Some(psf)) = (sliding_plf, sliding_psf) {
+            crate::work::hand(self.frame, "7.9", "psf", "psf = plf / width", format!("psf = {} / {}", fmt2(plf), fmt2(width)), psf);
+        }
         StepSnow {
             step: s.clone(),
             hb,
@@ -754,7 +758,7 @@ impl Ctx<'_> {
             leeward,
             windward,
             sliding_plf,
-            sliding_psf: sliding_plf.map(|p| if width > 0.0 { p / width } else { 0.0 }),
+            sliding_psf,
             sliding_width: width,
         }
     }
