@@ -14,6 +14,8 @@ Context: it was difficult to draw anything. The window had many tools, each maki
 * **The pull happens in the window.** The page's `Session` holds the drawing, draws every step itself and hands the host the whole drawing once per finished change. The host puts it in its `Doc`, the one save path. A save writes only the pieces that changed.
 * **Stored as** `PULL_DRAWING` (78) and one `PULL_PIECE` (79) per piece, with `draft.pulled_for`, `draft.piece_of` and `draft.on_face` (attr `face`). On the wire pieces go by id, so two people's changes to different pieces merge.
 
+* **The grid comes to the face** (aj, 2026-12-22: "the grid would align with that surface"): pointing a tool at a face lays the grid on it from the nearest corner, drawn on the part itself. Ties run from the cursor to the edges with their lengths; caught at a middle, a third or a quarter they turn gold and say which. The grid only helps the hand: what is stored is still the face and the distance along it.
+
 ## Checked
 
 Every AISC shape in the library measures as published: area within 0.75% (pipe 3.5%), strong axis inertia within 3% (pipe 4.5%). W10x22: 6.492 in², 119.0 in⁴, 11.4 in⁴ against 6.49, 118, 11.4. The library lists no fillet radius, so the fillet is fitted to the published area.

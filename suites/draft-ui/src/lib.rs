@@ -14,6 +14,7 @@ mod drafting;
 mod drawn_panel;
 mod draw_view;
 mod learn;
+mod library;
 mod library_panel;
 mod ledger;
 mod node_card;

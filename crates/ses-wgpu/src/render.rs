@@ -151,7 +151,9 @@ impl GridPass {
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
+                // Glass drawn after it is behind or before its lines, never
+                // cut away by the empty plane between them.
+                depth_write_enabled: Some(false),
                 // Reversed depth: nearer is greater. Parts drawn first
                 // (step 4) hide the grid behind them.
                 depth_compare: Some(wgpu::CompareFunction::GreaterEqual),

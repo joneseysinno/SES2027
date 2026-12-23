@@ -509,3 +509,70 @@ fn a_library_profile_draws_its_flanges_web_and_pockets() {
     );
     shot("profile-iso", &iso);
 }
+
+/// The grid hooked to a part's top shows on the part, not only round it.
+#[test]
+fn the_grid_draws_on_the_face_it_is_hooked_to() {
+    use ses_draw::{Drawing, Piece, Shape};
+    use ses_wgpu::ScenePack;
+    let Some(mut gpu) = gpu() else { return };
+    let (o, ft) = (Length::ZERO, Length::feet);
+    let mut d = Drawing::default();
+    d.add(Piece {
+        id: 0,
+        on: None,
+        at: [o, o],
+        lay: None,
+        shape: Shape::Drawn { pts: vec![[o, o], [ft(4), o], [ft(4), ft(4)], [o, ft(4)]], closed: true },
+        pull: ft(1),
+    });
+    let s = d.scene();
+    let pack = ScenePack::new(&s);
+    let over = LVec3::new(ft(2), ft(2), ft(1));
+    for (name, cam) in [
+        ("grid-on-face", plan(over, 6)),
+        (
+            "grid-on-face-persp",
+            Camera::looking_at(
+                LVec3::new(ft(9), ft(-8), ft(9)),
+                over,
+                DVec3::Z,
+                Projection::Perspective { fov_y: 0.6 },
+                (SIZE.0 as f64, SIZE.1 as f64),
+            ),
+        ),
+    ] {
+        let grid = floor(LVec3::new(o, o, ft(1)), System::Imperial);
+        gpu.renderer.set_scene(&pack);
+        gpu.renderer.set_instances(&pack.instances(&s, &cam, &s.visible(&cam), None));
+        let mut i = inputs(&cam, &grid, over);
+        i.reach = Some(ft(12));
+        let shot = draw(&mut gpu, name, i);
+        // Along a line across the top, some of it is grid and some is face.
+        let lums: Vec<u32> = (0..200)
+            .map(|k| {
+                let x = Length::from_in_f64(6.0 + 36.0 * k as f64 / 200.0);
+                let (px, py) = cam.project(LVec3::new(x, Length::inches(20), ft(1))).unwrap();
+                shot.lum(px, py)
+            })
+            .collect();
+        let (lo, hi) = (lums.iter().min().unwrap(), lums.iter().max().unwrap());
+        assert!(hi - lo > 40, "{name}: {lo}..{hi}");
+        // A see-through part stays in sight under the grid too.
+        let mut g = s.clone();
+        g.nodes[0].tone = ses_view::Tone::GenericWall;
+        let pack = ScenePack::new(&g);
+        gpu.renderer.set_scene(&pack);
+        gpu.renderer.set_instances(&[]);
+        let mut mean = |glass: bool| {
+            gpu.renderer.set_hulls(&if glass { pack.glass_instances(&g, &cam, &g.visible(&cam), None) } else { Vec::new() });
+            let mut i = inputs(&cam, &grid, over);
+            i.reach = Some(ft(12));
+            let shot = draw(&mut gpu, &format!("{name}-glass-{glass}"), i);
+            let (px, py) = cam.project(over).unwrap();
+            (0..400).map(|k| shot.lum(px + (k % 20) as f64, py + (k / 20) as f64)).sum::<u32>() / 400
+        };
+        let (with, without) = (mean(true), mean(false));
+        assert!(with > without + 10, "{name}: glass {with}, bare {without}");
+    }
+}

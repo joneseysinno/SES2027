@@ -1,10 +1,7 @@
-//! The side panel of the drawn model (ADR 0086, 0088): its levels, the
-//! library's systems to draw with, and what is drawn so far.
-//!
-//! Picking a system sets the window's Path or Outline tool (from the
-//! prototype's `draw-by`); what the tool draws on a level comes back to the
-//! window, which sends it to the server. Members are never edited here:
-//! they come from the prototype's values.
+//! What is in the drawn model (ADR 0086, 0088), the library's last tab: its
+//! levels, the drawing sets it can read, what is drawn so far and what the
+//! picked thing is. Members are never edited here: they come from the
+//! prototype's values.
 //!
 //! Junctions (ADR 0089) are where two drawn things' ports touch; each
 //! lists the library's details that fit, and one click joins them.
@@ -13,7 +10,7 @@ use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{use_action, use_api};
 use suite_draft::client;
-use suite_draft::dto::{CheckProposedRequest, ConnectRequest, DrawnDto, JunctionQuery, MoveSheetRequest, NewLevel, ProposeRequest, ProtoDto, SectionDto, SheetDto};
+use suite_draft::dto::{CheckProposedRequest, ConnectRequest, DrawnDto, JunctionQuery, MoveSheetRequest, NewLevel, ProposeRequest, SectionDto, SheetDto};
 
 /// A length as the office writes it (9'-1 1/8").
 fn feet(inches: f64) -> String {
@@ -25,15 +22,10 @@ fn feet(inches: f64) -> String {
 pub fn DrawnPanel(
     project: String,
     drawn: Option<DrawnDto>,
-    protos: Vec<ProtoDto>,
-    /// The prototype the window is drawing with, if any.
-    drawing: Option<String>,
     /// The level the window draws on.
     active: Option<String>,
     /// A level picked to draw on.
     on_level: EventHandler<String>,
-    /// A system picked: its id and whether it is drawn by an outline.
-    on_tool: EventHandler<(String, bool)>,
     /// A level was added: reload the model and the scene.
     on_changed: EventHandler<()>,
     /// What is picked in the window (a thing's id when a drawn thing).
@@ -64,7 +56,6 @@ pub fn DrawnPanel(
     let levels = drawn.as_ref().map(|d| d.levels.clone()).unwrap_or_default();
     let tops = drawn.as_ref().map(|d| d.tops.clone()).unwrap_or_default();
     let things = drawn.as_ref().map(|d| d.things.clone()).unwrap_or_default();
-    let details: Vec<ProtoDto> = protos.iter().filter(|p| p.connection).cloned().collect();
     let next_name = format!("Level {}", levels.len() + 1);
     let junctions = drawn
         .as_ref()
@@ -83,7 +74,6 @@ pub fn DrawnPanel(
     };
     let joined = junctions.iter().filter(|j| j.connected.is_some()).count();
     let project_id = project.clone();
-    let lib_project = project.clone();
     let join_api = api.clone();
     let cut_api = api.clone();
     let sheet_api = api.clone();
@@ -195,7 +185,7 @@ pub fn DrawnPanel(
     };
 
     rsx! {
-        div { class: "dw3-side", tabindex: "0",
+        div { tabindex: "0",
             onkeydown: move |e: KeyboardEvent| {
                 let m = e.modifiers();
                 if !(m.ctrl() || m.meta()) || action.busy() {
@@ -275,13 +265,8 @@ pub fn DrawnPanel(
             button { class: "dw-chip", disabled: action.busy(), onclick: add, "+ Add reference plane" }
             {action.error()}
 
-            h4 { "Draw" }
-            p { class: "dw3-note",
-                "Draft from the toolbar at the top: Wall, Beam, Column, Floor, Roof, Footing. Each starts as a see-through box at the office's default size, with no system yet. Click on the top of anything drawn, or on the grid anywhere (Page Up / Page Down raise or lower it). Where it lands, it is linked: a beam on two walls bears on both, and its end follows the far wall."
-            }
-
             h4 { "From drawing sets" }
-            div { class: "dw3-row",
+            div { class: "dw3-undo",
                 label { class: "dw-chip sc-add",
                     title: "Read a PDF set (or several PDFs of one set: plans, elevations, a structural set) and propose its walls and floors into this model. Its sheets hang in the model where they belong.",
                     "Read a PDF set here"
@@ -611,15 +596,6 @@ pub fn DrawnPanel(
                     if let Some(n) = sheet_note() {
                         div { class: "dw3-note", "{n}" }
                     }
-                }
-            }
-
-            crate::library_panel::LibraryPanel { project: lib_project.clone(), protos: protos.clone(), on_changed: move |_| on_changed.call(()) }
-
-            if !details.is_empty() {
-                h4 { "Details in the library" }
-                for d in details {
-                    div { key: "{d.id}", class: "dw3-note", "{d.name} ({d.id})" }
                 }
             }
         }

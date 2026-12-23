@@ -145,6 +145,20 @@ pub struct Section {
     pub props: Props,
 }
 
+impl Section {
+    /// The sizes it is listed with: `W10`, `L4x4`, `HSS6x6`, `2x`.
+    pub fn series(&self) -> &str {
+        let n = self.name.as_str();
+        let cut = match self.family {
+            Family::L | Family::Hss | Family::HssRound => n.rfind(['x', 'X']),
+            Family::Pipe => Some(4),
+            Family::Lumber => return n.split_inclusive('x').next().unwrap_or(n),
+            _ => n.find(['x', 'X']),
+        };
+        cut.and_then(|i| n.get(..i)).unwrap_or(n)
+    }
+}
+
 const FILES: [(Family, &str); 10] = [
     (Family::W, include_str!("../data/w.csv")),
     (Family::HP, include_str!("../data/hp.csv")),
@@ -289,6 +303,19 @@ pub fn find(name: &str) -> Option<Section> {
     lumber(name)
 }
 
+/// The sawn sizes a yard stocks, as [`find`] knows them.
+pub fn lumber_names() -> Vec<String> {
+    let mut out = Vec::new();
+    for t in [1, 2, 3, 4, 6, 8] {
+        for w in [2, 3, 4, 6, 8, 10, 12, 14, 16] {
+            if w >= t {
+                out.push(format!("{t}x{w}"));
+            }
+        }
+    }
+    out
+}
+
 /// Names starting with what was typed, for suggestions (steel then
 /// lumber, at most `limit`).
 pub fn suggest(typed: &str, limit: usize) -> Vec<String> {
@@ -300,14 +327,8 @@ pub fn suggest(typed: &str, limit: usize) -> Vec<String> {
         .take(limit)
         .collect();
     if out.len() < limit {
-        for t in [1, 2, 3, 4, 6, 8] {
-            for w in [2, 3, 4, 6, 8, 10, 12, 14, 16] {
-                let n = format!("{t}x{w}");
-                if w >= t && fold(&n).starts_with(&key) && out.len() < limit {
-                    out.push(n);
-                }
-            }
-        }
+        let more = lumber_names().into_iter().filter(|n| fold(n).starts_with(&key));
+        out.extend(more.take(limit - out.len()));
     }
     out
 }
@@ -365,6 +386,21 @@ pub fn lumber(name: &str) -> Option<Section> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_are_listed_by_series() {
+        for (name, series) in [
+            ("W10x22", "W10"),
+            ("L4x4x1/2", "L4x4"),
+            ("HSS6x6x1/4", "HSS6x6"),
+            ("C10x15.3", "C10"),
+            ("Pipe4STD", "Pipe"),
+            ("2x10", "2x"),
+        ] {
+            assert_eq!(find(name).unwrap().series(), series);
+        }
+        assert!(lumber_names().iter().all(|n| lumber(n).is_some()));
+    }
 
     #[test]
     fn steel_matches_the_aisc_database() {

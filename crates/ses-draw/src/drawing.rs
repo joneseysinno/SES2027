@@ -13,6 +13,7 @@ use ses_bigraph::{Bigraph, Link, Node as GraphNode};
 use ses_units::{Format, Length, System};
 use ses_view::{Frame, LVec3, Level, Node, Piece as ScenePiece, Scene, Tone};
 
+use crate::field::Field;
 use crate::profile::{Measure, Profile};
 
 /// A face of a piece. A face keeps its name when sizes change.
@@ -47,6 +48,17 @@ pub enum Shape {
         pts: Vec<[Length; 2]>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         closed: bool,
+    },
+    /// Something of the project's model that pieces sit on: a wall, a
+    /// floor. It is drawn by the model, not here. `key` names it; the box is
+    /// as it was last seen, and follows it when it changes
+    /// ([`Drawing::follow`]). The pull is its height.
+    Thing {
+        key: String,
+        size: [Length; 2],
+        /// Its bottom, above the ground.
+        #[serde(default, skip_serializing_if = "none")]
+        up: Length,
     },
 }
 
@@ -123,6 +135,22 @@ fn sheet() -> Length {
 }
 
 impl Piece {
+    /// Thing `key` of the model, as the box it fills.
+    pub fn of_thing(key: &str, lo: LVec3, hi: LVec3) -> Piece {
+        Piece {
+            id: 0,
+            on: None,
+            at: [lo.x, lo.y],
+            lay: None,
+            shape: Shape::Thing {
+                key: key.to_string(),
+                size: [hi.x - lo.x, hi.y - lo.y],
+                up: lo.z,
+            },
+            pull: hi.z - lo.z,
+        }
+    }
+
     /// Its cross-section, once it is a face.
     pub fn profile(&self) -> Option<Profile> {
         match &self.shape {
@@ -130,6 +158,7 @@ impl Piece {
             Shape::Drawn { pts, closed } => {
                 (*closed && pts.len() >= 3).then(|| Profile::Polygon(pts.clone()))
             }
+            Shape::Thing { .. } => Some(Profile::Polygon(self.corners())),
         }
     }
 
@@ -142,6 +171,10 @@ impl Piece {
     pub fn corners(&self) -> Vec<[Length; 2]> {
         match &self.shape {
             Shape::Drawn { pts, .. } => pts.clone(),
+            Shape::Thing { size: [x, y], .. } => {
+                let o = Length::ZERO;
+                vec![[o, o], [*x, o], [*x, *y], [o, *y]]
+            }
             Shape::Named(n) => ses_shapes::find(n)
                 .and_then(|s| {
                     let (w, d) = s.outline.size();
@@ -162,6 +195,14 @@ impl Piece {
         }
     }
 
+    /// What it stands for in the model, when it is not drawn here.
+    pub fn thing(&self) -> Option<&str> {
+        match &self.shape {
+            Shape::Thing { key, .. } => Some(key),
+            _ => None,
+        }
+    }
+
     /// What to call it: `W10x22`, or what a drawn one has become.
     pub fn name(&self) -> String {
         match &self.shape {
@@ -173,6 +214,7 @@ impl Piece {
                 (_, true, false) => "Solid",
             }
             .into(),
+            Shape::Thing { .. } => "Part of the model".into(),
         }
     }
 
@@ -224,7 +266,10 @@ impl Piece {
 
     /// Where the piece's own axes are on the face it sits on.
     fn frame_on(&self, base: Plane) -> Frame {
-        let at = base.point(self.at);
+        let mut at = base.point(self.at);
+        if let Shape::Thing { up, .. } = &self.shape {
+            at = at + LVec3::from_q(base.normal() * q(*up));
+        }
         let Some([du, dv]) = self.lay else {
             return Frame::new(base.frame.rot, at);
         };
@@ -333,6 +378,7 @@ impl Drawing {
     /// each piece is as whoever changed it left it (mine when both did).
     pub fn rebase(base: &Drawing, mine: &Drawing, theirs: &Drawing) -> Drawing {
         let mut out = theirs.clone();
+        let mut renamed = BTreeMap::new();
         for b in &base.pieces {
             if mine.get(b.id).is_none() {
                 out.remove(b.id);
@@ -346,10 +392,20 @@ impl Drawing {
             match (was, out.get_mut(p.id)) {
                 // Both added one: theirs has the id already.
                 (None, Some(_)) => {
-                    out.add(p.clone());
+                    renamed.insert(p.id, out.add(p.clone()));
                 }
                 (_, Some(o)) => *o = p.clone(),
                 (_, None) => out.pieces.push(p.clone()),
+            }
+        }
+        // What mine put on a piece that got a new id goes with it.
+        for p in mine.pieces.iter().filter(|p| base.get(p.id) != Some(p)) {
+            let id = renamed.get(&p.id).copied().unwrap_or(p.id);
+            if let Some(on) = p.on
+                && let Some(&to) = renamed.get(&on.piece)
+                && let Some(o) = out.get_mut(id)
+            {
+                o.on = Some(On { piece: to, ..on });
             }
         }
         out.pieces.sort_by_key(|p| p.id);
@@ -363,6 +419,48 @@ impl Drawing {
             out.remove(id);
         }
         out
+    }
+
+    /// Put everything of `other` in too, each piece on what it sat on.
+    pub fn append(&mut self, other: &Drawing) {
+        let next = self.pieces.iter().map(|p| p.id).max().unwrap_or(0);
+        let ids: BTreeMap<u32, u32> = other.pieces.iter().zip(next + 1..).map(|(p, id)| (p.id, id)).collect();
+        for p in &other.pieces {
+            self.pieces.push(Piece {
+                id: ids[&p.id],
+                on: p.on.and_then(|on| Some(On { piece: *ids.get(&on.piece)?, ..on })),
+                ..p.clone()
+            });
+        }
+    }
+
+    /// Without the things of the model that nothing sits on.
+    pub fn tidy(&self) -> Drawing {
+        let mut out = self.clone();
+        out.keep_things(None);
+        out
+    }
+
+    /// Forget things of the model nothing sits on, except `but`.
+    pub fn keep_things(&mut self, but: Option<&str>) {
+        let used: Vec<u32> = self.pieces.iter().filter_map(|p| p.on.map(|o| o.piece)).collect();
+        self.pieces
+            .retain(|p| p.thing().is_none_or(|k| used.contains(&p.id) || Some(k) == but));
+    }
+
+    /// The piece standing for thing `key` of the model.
+    pub fn thing(&self, key: &str) -> Option<&Piece> {
+        self.pieces.iter().find(|p| p.thing() == Some(key))
+    }
+
+    /// Bring each thing of the model to where it is now: `now` answers its
+    /// box. One that is gone stays as last seen, so nothing falls.
+    pub fn follow(&mut self, now: impl Fn(&str) -> Option<(LVec3, LVec3)>) {
+        for p in &mut self.pieces {
+            if let Some((lo, hi)) = p.thing().and_then(&now) {
+                *p = Piece { id: p.id, ..Piece::of_thing(p.thing().unwrap_or_default(), lo, hi) };
+            }
+        }
     }
 
     /// Everything that sits on `id`, directly or through others.
@@ -432,6 +530,34 @@ impl Drawing {
         })
     }
 
+    /// The face `on` as a place to draw on. The ground has no edges.
+    pub fn field(&self, on: On) -> Option<Field> {
+        let plane = self.plane(Some(on))?;
+        let p = self.get(on.piece)?;
+        let out = if p.pull < Length::ZERO { -1.0 } else { 1.0 };
+        let outline = match on.face {
+            FaceId::Side(i) => {
+                let c = p.corners();
+                let (a, b) = (*c.get(i as usize)?, c[(i as usize + 1) % c.len()]);
+                let half = q(b[0] - a[0]).hypot(q(b[1] - a[1])) / 2.0;
+                let end = q(p.pull);
+                Field::rect([-half, end.min(0.0)], [half, end.max(0.0)])
+            }
+            cap => {
+                let flip = if cap == FaceId::End { out } else { -out };
+                match p.profile()? {
+                    // A beam sits on the box of a column, not on its web.
+                    Profile::Section(s) => {
+                        let h = s.half.map(q);
+                        Field::rect([-h[0], -h[1]], h)
+                    }
+                    Profile::Polygon(pts) => Field::drawn(&pts, flip),
+                }
+            }
+        };
+        Some(Field { plane, outline })
+    }
+
     /// Refuses what could not be drawn: two pieces with one id, a piece on
     /// one that is not there or on itself, an outline of no points, a
     /// profile the library does not have.
@@ -469,6 +595,7 @@ impl Drawing {
         let nodes = self
             .pieces
             .iter()
+            .filter(|p| p.thing().is_none())
             .filter_map(|p| {
                 let profile = p.profile()?;
                 let depth = if p.pull.is_zero() { sheet() } else { p.pull.abs() };
@@ -482,7 +609,7 @@ impl Drawing {
                             Some(ses_shapes::Family::Lumber) => Tone::Wood,
                             _ => Tone::Steel,
                         },
-                        Shape::Drawn { .. } => Tone::Other,
+                        Shape::Drawn { .. } | Shape::Thing { .. } => Tone::Other,
                     },
                     parent: None,
                     frame: frames[&p.id],
