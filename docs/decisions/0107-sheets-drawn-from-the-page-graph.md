@@ -12,7 +12,7 @@ Context: Each method printed its detailed steps from strings it wrote beside its
   * **Result:** the value it makes, with its unit.
   * **Check:** a result ratio ends its step in a check (≤ 1.0).
   * **Refs:** its cites.
-  * A sealed node prints what it makes, `← name (Rust inside)`, what it does, and what else it uses.
+  * A sealed node prints its name and what it makes (`name: a, b`, ADR 0148), what it does, and what else it uses.
 * **A sealed node's inside is printed under it.** For the wood beam, the method's own detailed steps follow the sealed node that holds that Rust, numbered under it (`3.2.1`):
   * "Reactions, D + L" under the load combinations;
   * "Uniform loads by case" under line loads;
