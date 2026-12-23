@@ -1349,6 +1349,20 @@ fn ses_reads_answer_on_a_branch_and_leave_main_alone() {
     assert_eq!(g.edges_at_view(&a, Some("has"), view).unwrap(), vec![link.clone()]);
     assert_eq!(g.list_at(THING, view).unwrap().len(), 1);
     assert_eq!(g.history_claims_at(&a, view).len(), 2);
+    let spec = ses_ports::lens::HigraphSpec {
+        spaces: vec![THING.id, OTHER.id],
+        ..Default::default()
+    }
+    .nest("has", "whole", "part");
+    let loaded = infinite_db_reader::EndScopeSource::load_branch(
+        &g.db,
+        &what_if,
+        &lens::node_scopes(&spec),
+    )
+    .unwrap();
+    let nested = lens::build(&spec, &loaded).unwrap();
+    assert_eq!(nested.children.get(&a), Some(&vec![b]));
+    assert_eq!(g.higraph(&spec).unwrap().children.get(&a), None);
     // Main has not moved, and the feed has nothing to say.
     assert_eq!(g.version(&a).unwrap(), 1);
     assert!(g.edges_at(&a, None).unwrap().is_empty());

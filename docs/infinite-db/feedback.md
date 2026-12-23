@@ -66,7 +66,7 @@ builds unchanged and its tests give the same results. A ledger written by
 | F-23 | core | Find the revision of an id that carried a tag, without reading them all | A job opens the workflow version it was laid out from in one read | P3 | open |
 | R-12 | reader | Close a set of claims from its roots, and list what it points to outside | A workflow (or a prototype) travels between companies as one checked package | P2 | open |
 | R-13 | reader | A standing rule over the feed that says what started and stopped matching | "Every beam has an issued calc" is kept current instead of recomputed on each save | P2 | open, SES needs it since ADR 0133 |
-| R-14 | reader | `EndScopeSource` reads a branch, not only a sealed cut | `Graph::higraph` answers "what if?" like every other read | P3 | open, found in the 0.7.0 trial |
+| R-14 | reader | `EndScopeSource` reads a branch, not only a sealed cut | `Graph::higraph` answers "what if?" like every other read | P3 | in 0.3.0, on trial |
 
 ## Core (infinite-db)
 

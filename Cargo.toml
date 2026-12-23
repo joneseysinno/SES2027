@@ -212,8 +212,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 fax = "0.2"
 
 # Trial of the unpublished infinite-db 0.7.0 and reader 0.3.0: the merge of
-# infinitedb PR 32. Remove once they are on crates.io.
+# infinitedb PR 32, plus R-14. Remove once they are on crates.io.
 [patch.crates-io]
-infinite-db = { git = "https://github.com/joneseysinno/infinitedb", rev = "72b47efb7dfd23ae749a1f5464902cf4efb82001" }
-infinite-db-reader = { git = "https://github.com/joneseysinno/infinitedb", rev = "72b47efb7dfd23ae749a1f5464902cf4efb82001" }
-infinite-db-vkey = { git = "https://github.com/joneseysinno/infinitedb", rev = "72b47efb7dfd23ae749a1f5464902cf4efb82001" }
+infinite-db = { git = "https://github.com/joneseysinno/infinitedb", rev = "d52f4364d232c782d403da63e474ad2e2115c40a" }
+infinite-db-reader = { git = "https://github.com/joneseysinno/infinitedb", rev = "d52f4364d232c782d403da63e474ad2e2115c40a" }
+infinite-db-vkey = { git = "https://github.com/joneseysinno/infinitedb", rev = "d52f4364d232c782d403da63e474ad2e2115c40a" }

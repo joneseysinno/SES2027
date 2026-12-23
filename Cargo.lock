@@ -2892,7 +2892,7 @@ dependencies = [
 [[package]]
 name = "infinite-db"
 version = "0.7.0"
-source = "git+https://github.com/joneseysinno/infinitedb?rev=72b47efb7dfd23ae749a1f5464902cf4efb82001#72b47efb7dfd23ae749a1f5464902cf4efb82001"
+source = "git+https://github.com/joneseysinno/infinitedb?rev=d52f4364d232c782d403da63e474ad2e2115c40a#d52f4364d232c782d403da63e474ad2e2115c40a"
 dependencies = [
  "arc-swap",
  "blake3",
@@ -2907,7 +2907,7 @@ dependencies = [
 [[package]]
 name = "infinite-db-reader"
 version = "0.3.0"
-source = "git+https://github.com/joneseysinno/infinitedb?rev=72b47efb7dfd23ae749a1f5464902cf4efb82001#72b47efb7dfd23ae749a1f5464902cf4efb82001"
+source = "git+https://github.com/joneseysinno/infinitedb?rev=d52f4364d232c782d403da63e474ad2e2115c40a#d52f4364d232c782d403da63e474ad2e2115c40a"
 dependencies = [
  "infinite-db",
 ]
@@ -2915,7 +2915,7 @@ dependencies = [
 [[package]]
 name = "infinite-db-vkey"
 version = "0.6.0"
-source = "git+https://github.com/joneseysinno/infinitedb?rev=72b47efb7dfd23ae749a1f5464902cf4efb82001#72b47efb7dfd23ae749a1f5464902cf4efb82001"
+source = "git+https://github.com/joneseysinno/infinitedb?rev=d52f4364d232c782d403da63e474ad2e2115c40a#d52f4364d232c782d403da63e474ad2e2115c40a"
 
 [[package]]
 name = "interpolate_name"
