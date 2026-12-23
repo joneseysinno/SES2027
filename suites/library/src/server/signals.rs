@@ -1,6 +1,6 @@
 //! What a workflow may wait for from the library (ADR 0133).
 
-use ses_ports::{GraphExt, NodeRef, Proof, SesError, SesResult, SignalDecl, SignalSource, SignalState, spaces};
+use ses_ports::{GraphExt, NodeRef, Piece, Proof, SesError, SesResult, SignalDecl, SignalSource, SignalState, spaces};
 
 use super::service::LibraryService;
 use super::store::{self, DocNode, FilingNode};
@@ -53,5 +53,26 @@ impl SignalSource for LibraryService {
         }
         let Some(doc) = self.graph.follow(&node, kinds::FILED, "doc")? else { return Ok(None) };
         Ok(self.graph.get_record::<DocNode>(&doc)?.map(|d| d.title))
+    }
+
+    /// Every file on the project, drawing sets among them. A document's bytes
+    /// never change, so a new revision of a drawing is a new file here.
+    fn pieces(&self, project: NodeRef) -> SesResult<Vec<Piece>> {
+        let filed = self.read(project, FILED, "")?;
+        let mut out = Vec::new();
+        for p in filed.proof {
+            let Some(f) = self.graph.get_record::<FilingNode>(&p.node)? else { continue };
+            out.push(Piece {
+                node: p.node,
+                version: p.version,
+                group: "Files".into(),
+                title: p.title,
+                says: f.tags.join(", "),
+                worry: false,
+                ratio: None,
+                open: "files".into(),
+            });
+        }
+        Ok(out)
     }
 }

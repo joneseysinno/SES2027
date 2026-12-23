@@ -34,6 +34,10 @@ pub struct SignalDecl {
     /// per filed shop drawing).
     #[serde(default)]
     pub items: bool,
+    /// An engineer's stamp rests on this signal's records even when the
+    /// workflow does not say so: a change to one after the stamp is shown.
+    #[serde(default)]
+    pub stamped: bool,
 }
 
 impl SignalDecl {
@@ -44,6 +48,7 @@ impl SignalDecl {
             label: label.into(),
             detail: String::new(),
             items: false,
+            stamped: false,
         }
     }
     pub fn detail(mut self, hint: &str) -> Self {
@@ -52,6 +57,10 @@ impl SignalDecl {
     }
     pub fn items(mut self) -> Self {
         self.items = true;
+        self
+    }
+    pub fn stamped(mut self) -> Self {
+        self.stamped = true;
         self
     }
 }
@@ -73,6 +82,30 @@ pub struct SignalState {
     pub proof: Vec<Proof>,
 }
 
+/// One thing a reviewer looks at before deciding: a calculation, a filed
+/// document. Read afresh every time, for people on the project only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Piece {
+    pub node: NodeRef,
+    /// Moves whenever the record does.
+    pub version: u64,
+    /// The heading it is listed under: "Calculations".
+    pub group: String,
+    pub title: String,
+    /// How it stands: "issued, soil bearing at 94%". A change of these words
+    /// counts as a change, also when the record itself did not move.
+    pub says: String,
+    /// Needs a closer look: it fails, or its inputs moved on.
+    #[serde(default)]
+    pub worry: bool,
+    /// How close it is to its limit (1.0 is at it), where that means
+    /// something. The closest are listed first.
+    #[serde(default)]
+    pub ratio: Option<f64>,
+    /// Where it opens, inside the project: `engineering/runs/9.12`.
+    pub open: String,
+}
+
 /// Implemented by each suite that has facts a workflow can wait for.
 pub trait SignalSource: Send + Sync {
     fn signals(&self) -> Vec<SignalDecl> {
@@ -87,6 +120,18 @@ pub trait SignalSource: Send + Sync {
     /// not this suite's, or is gone.
     fn title(&self, node: NodeRef) -> SesResult<Option<String>> {
         let _ = node;
+        Ok(None)
+    }
+    /// What a reviewer of `project` should look at from this suite.
+    fn pieces(&self, project: NodeRef) -> SesResult<Vec<Piece>> {
+        let _ = project;
+        Ok(Vec::new())
+    }
+    /// What changed on one of this suite's records since `version`, a line
+    /// each ("Footing width: 24 in, now 30 in"). `None` when the node is not
+    /// this suite's; empty when it cannot tell.
+    fn changes(&self, node: NodeRef, version: u64) -> SesResult<Option<Vec<String>>> {
+        let _ = (node, version);
         Ok(None)
     }
 }

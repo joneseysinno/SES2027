@@ -23,7 +23,7 @@ use suite_invoice_ui::{
 use suite_library_ui::{FilesTree, LibraryPage, ProjectFilesPage};
 use suite_plan_ui::{
     MyWorkPage, NewFromTemplatePage, NewPlannedProjectPage, PlanTree, PlanningFrame,
-    ProjectPlanPage, TemplatePage, TemplatesPage,
+    ProjectPlanPage, ReviewDeskPage, ReviewPage, TemplatePage, TemplatesPage,
 };
 use suite_project_ui::{
     ApprovalsPage, ContactPage, ContactsPage, ImportContactsPage, MyTimePage, OverviewFrame,
@@ -111,6 +111,10 @@ pub enum Route {
             TemplatesPage {},
             #[route("/planning/my-work")]
             MyWorkPage {},
+            #[route("/planning/review")]
+            ReviewDeskPage {},
+            #[route("/planning/review/:task")]
+            ReviewPage { task: String },
             #[route("/planning/new")]
             NewPlannedProjectPage {},
             #[route("/planning/new/:template")]
@@ -389,6 +393,14 @@ mod tests {
         assert!(matches!(
             Route::from_str("/planning/my-work"),
             Ok(Route::MyWorkPage {})
+        ));
+        assert!(matches!(
+            Route::from_str("/planning/review"),
+            Ok(Route::ReviewDeskPage {})
+        ));
+        assert!(matches!(
+            Route::from_str("/planning/review/5.00000000000001"),
+            Ok(Route::ReviewPage { task }) if task == "5.00000000000001"
         ));
         assert!(matches!(
             Route::from_str("/planning/new"),

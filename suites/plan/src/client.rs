@@ -29,6 +29,25 @@ pub fn my_work() -> String {
     format!("{BASE}/my-work")
 }
 
+/// The caller's approvals on every project.
+pub fn reviews() -> String {
+    format!("{BASE}/reviews")
+}
+
+pub fn review(task: impl Display) -> String {
+    format!("{BASE}/reviews/{task}")
+}
+
+/// Leave an approval undecided: what was seen, and a note to oneself.
+pub async fn leave_review(api: &ApiClient, task: NodeRef, body: &LeaveReview) -> Result<(), ApiError> {
+    api.post_unit(&review(task), body).await
+}
+
+/// `task` is the approval, or a step just before one.
+pub async fn tell_reviewer(api: &ApiClient, task: NodeRef, says: String) -> Result<PlanDto, ApiError> {
+    api.post(&format!("{}/said", review(task)), &TellReviewer { says }).await
+}
+
 pub async fn create_template(api: &ApiClient, body: &TemplateBody) -> Result<TemplateDto, ApiError> {
     api.post(&templates(false), body).await
 }

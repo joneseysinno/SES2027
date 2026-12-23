@@ -14,7 +14,7 @@ use std::time::Duration;
 use ses_ports::migrate::content_id;
 use ses_ports::{
     Edge, EdgeId, Endpoint, ExpectVersion, GraphExt, NewEdge, NodeRef, Op, Principal,
-    ProjectBasics, RequestDecl, SesError, SesResult, SignalState, Tag, TaskChange, WorkTask,
+    ProjectBasics, RequestDecl, SesError, SesResult, SignalDecl, SignalState, Tag, TaskChange, WorkTask,
     now_ms, same_work, spaces,
 };
 
@@ -55,7 +55,7 @@ fn is_stamp(item: &ItemRec) -> bool {
     item.more.rule.gate.as_ref().is_some_and(|g| g.stamp)
 }
 
-fn event_edge(card: NodeRef, by: NodeRef, kind: &str, says: &str, round: u32) -> NewEdge {
+pub(super) fn event_edge(card: NodeRef, by: NodeRef, kind: &str, says: &str, round: u32) -> NewEdge {
     NewEdge::new(kinds::EVENT, vec![Endpoint::new("item", card), Endpoint::new("person", by)])
         .attr("kind", kind)
         .attr("at", now_ms().to_string())
@@ -73,6 +73,19 @@ fn event_of(e: &Edge) -> CardEvent {
         says: e.attr("says").unwrap_or_default().into(),
         round: number("round") as u32,
     }
+}
+
+/// What a finish is tied to: the step's "done when", and for a stamp also
+/// the signals every stamp rests on. The second list is only shown: it does
+/// not hold the stamp up.
+fn rests_on(item: &ItemRec, decls: &[SignalDecl]) -> (Vec<Need>, Vec<Need>) {
+    let said = item.more.rule.done_when.clone();
+    let also = decls
+        .iter()
+        .filter(|d| d.stamped && is_stamp(item) && !said.iter().any(|n| n.signal == d.id && n.detail.trim().is_empty()))
+        .map(|d| Need::new(d.id.clone(), ""))
+        .collect();
+    (said, also)
 }
 
 /// The unpassed approvals each card has to wait for, however far before it.
@@ -193,17 +206,26 @@ impl PlanService {
                 && flow.held_by.is_empty()
                 && !item.depends_on.iter().any(|d| open.contains(d));
 
-            let states: Vec<(String, SignalState)> = more
-                .rule
-                .done_when
-                .iter()
-                .map(|n| (need_words(n, &decls), signals.get(self, project, n)))
-                .collect();
-            flow.needs = states
-                .iter()
-                .map(|(label, s)| NeedDto { label: label.clone(), met: s.met, says: s.says.clone() })
-                .collect();
+            let (said, also) = rests_on(item, &decls);
+            let mut read = |list: &[Need]| -> Vec<(String, SignalState)> {
+                list.iter().map(|n| (need_words(n, &decls), signals.get(self, project, n))).collect()
+            };
+            let shown = |states: &[(String, SignalState)]| -> Vec<NeedDto> {
+                states
+                    .iter()
+                    .map(|(label, s)| NeedDto { label: label.clone(), met: s.met, says: s.says.clone() })
+                    .collect()
+            };
+            let mut states = read(&said);
+            flow.needs = shown(&states);
             flow.proven = !states.is_empty() && states.iter().all(|(_, s)| s.met);
+            if flow.needed {
+                let also = read(&also);
+                flow.rests = shown(&also);
+                if *more.watched {
+                    states.extend(also);
+                }
+            }
 
             // Only a card of a workflow has anything more to read.
             let mut events = BTreeSet::new();
@@ -253,6 +275,15 @@ impl PlanService {
                 Some(_) => {}
             }
         }
+        // Work added after a stamp is not covered by it.
+        if *item.more.watched && then.len() < MOST_PROOF {
+            let mut had: BTreeSet<NodeRef> = then.iter().filter_map(|e| e.role("proof")).collect();
+            for p in states.iter().flat_map(|(_, s)| &s.proof) {
+                if had.insert(p.node) {
+                    out.push(format!("{} was added since", p.title));
+                }
+            }
+        }
         let lost = (item.more.proofs as usize).saturating_sub(then.len());
         if lost > 0 {
             out.push(format!("{lost} record{} it rested on {} deleted",
@@ -273,11 +304,11 @@ impl PlanService {
     ) -> SesResult<Vec<String>> {
         self.unsettle(card, item, ops)?;
         let decls = self.catalog().signals;
-        let states: Vec<(String, SignalState)> = item
-            .more
-            .rule
-            .done_when
+        let (said, also) = rests_on(item, &decls);
+        item.more.watched = is_stamp(item).into();
+        let states: Vec<(String, SignalState)> = said
             .iter()
+            .chain(&also)
             .map(|n| (need_words(n, &decls), signals.get(self, project, n)))
             .collect();
         let mut seen = BTreeSet::new();
@@ -300,6 +331,7 @@ impl PlanService {
             ops.push(Op::Unlink(e.id));
         }
         item.more.proofs = 0;
+        item.more.watched = false.into();
         item.more.accepted.clear();
         Ok(())
     }
@@ -398,6 +430,12 @@ impl PlanService {
             return Err(SesError::Invalid("That step is not an approval stop".into()));
         }
         let gate = gate.unwrap_or_default();
+        // Both vouch for the work as it was on the page.
+        if matches!(req.decision, Decision::Approve | Decision::Accept)
+            && let Some(seen) = &req.seen
+        {
+            self.still_as_seen(project, seen)?;
+        }
         let mut changes = Vec::new();
         let mut extra = Vec::new();
         let kind = match req.decision {
@@ -446,6 +484,11 @@ impl PlanService {
                 "sent_back"
             }
             Decision::Accept => {
+                if gate.stamp && tasks.iter().find(|t| t.id == task).and_then(|t| t.assignee) != Some(p.person) {
+                    return Err(SesError::Forbidden(
+                        "Only the engineer this stamp is assigned to can say a change makes no difference to it.".into(),
+                    ));
+                }
                 if was.flow.changed.is_empty() {
                     return Err(SesError::Conflict("Nothing it relied on has changed".into()));
                 }
@@ -455,6 +498,9 @@ impl PlanService {
             }
         };
         extra.push(Op::Link(event_edge(card, p.person, kind, &reason, item.more.round)));
+        if let Some(seen) = req.seen {
+            extra.extend(self.look_ops(p, card, String::new(), seen)?);
+        }
         rec.items[at] = item;
         let mut prepared = self.work.prepare(p, project, changes)?;
         let name = tasks.iter().find(|t| t.id == task).map(|t| t.name.clone()).unwrap_or_default();
