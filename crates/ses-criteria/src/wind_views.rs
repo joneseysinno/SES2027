@@ -1,0 +1,302 @@
+//! Pictures for the wind sheets' worked steps and the short lists the
+//! one-page result prints (ADR 0132). They read the sheet's own lines, so a
+//! picture cannot show a number the sheet does not have.
+
+use ses_calc::sketch::{Fill, Item, Sketch, Stroke, View};
+use ses_calc::work::StepTable;
+
+use crate::frame::Frame;
+use crate::geometry::{Block, RoofForm};
+use crate::sheet::{SheetLine, SheetPod};
+use crate::site::DesignCriteria;
+use crate::wind_building::{WindBuildingSheet, fmt, setup};
+use crate::wind_cc::WindCcSheet;
+
+fn value(pods: &[SheetPod], key: &str) -> Option<f64> {
+    pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value)
+}
+
+fn label(id: &str, at: [f64; 2], text: String) -> Item {
+    Item::Label { id: id.into(), at, text, input: None }
+}
+
+/// Velocity pressure against height at the site: why a taller roof is
+/// loaded more, and why nothing changes below 15 ft.
+pub(crate) fn profile(c: &DesignCriteria, frame: &Frame) -> Option<View> {
+    let (cx, _) = setup(c, frame).ok()?;
+    let at = |z: f64| cx.qz(z, cx.kd).map(|q| q.0);
+    let top = c.building.blocks.iter().map(|b| b.ridge_ft()).fold(30.0, f64::max).min(60.0).ceil();
+    // One foot across is one psf at the widest, scaled to a readable shape.
+    let q_top = at(top)?;
+    let s = top * 0.9 / q_top;
+    let mut points = vec![[0.0, 0.0]];
+    let n = 24;
+    for i in 0..=n {
+        let z = top * f64::from(i) / f64::from(n);
+        points.push([at(z)? * s, z]);
+    }
+    points.push([0.0, top]);
+    let (q15, qt) = (at(15.0)?, q_top);
+    let items = vec![
+        Item::Line { a: [-top * 0.15, 0.0], b: [top * 1.2, 0.0], stroke: Stroke::Ground },
+        Item::Region { id: "q-profile".into(), points, fill: Fill::Diagram },
+        Item::Dim { id: "q-15".into(), a: [0.0, 0.0], b: [0.0, 15.0], offset: top * 0.08, text: "15 ft: constant below".into(), input: None },
+        label("q-low", [q15 * s * 0.5, 7.5], format!("{} psf", fmt(q15))),
+        label("q-top", [qt * s * 0.5, top + top * 0.07], format!("{} psf at {} ft", fmt(qt), fmt(top))),
+    ];
+    Some(View { id: "wind-profile".into(), title: "Velocity pressure with height at this site".into(), sketch: Sketch { items, ..Default::default() } })
+}
+
+/// One face pressure: the arrow points at the surface when it pushes and
+/// away from it when it pulls. `n` is the way out of the surface.
+fn push(id: &str, at: [f64; 2], n: [f64; 2], p: f64, reach: f64, name: &str) -> Item {
+    let text = format!("{name}: {} psf", fmt(p));
+    let far = [at[0] + n[0] * reach, at[1] + n[1] * reach];
+    if p >= 0.0 {
+        Item::Arrow { id: id.into(), at, dir: [-n[0] * reach, -n[1] * reach], text, input: None }
+    } else {
+        Item::Arrow { id: id.into(), at: far, dir: [n[0] * reach, n[1] * reach], text, input: None }
+    }
+}
+
+/// A block cut along the wind, with the pressure on each face.
+fn faces(b: &Block, pods: &[SheetPod], dir: &str) -> Option<View> {
+    let p = |zone: &str| value(pods, &format!("wind_building/{}/{dir}/{zone}", b.id));
+    let along = if dir == "ns" { b.width } else { b.length };
+    let (e, r) = (b.eave_ft, b.ridge_ft());
+    let across_ridge = (dir == "ns") == (b.ridge == crate::geometry::Axis::X);
+    let gable = across_ridge && matches!(b.roof, RoofForm::Gable | RoofForm::Hip) && r > e;
+    let mid = along / 2.0;
+    let outline = if gable { vec![[0.0, 0.0], [along, 0.0], [along, e], [mid, r], [0.0, e]] } else { vec![[0.0, 0.0], [along, 0.0], [along, r], [0.0, r]] };
+    let reach = (along * 0.12).max(4.0);
+    let mut items = vec![Item::Line { a: [-reach * 1.5, 0.0], b: [along + reach * 1.5, 0.0], stroke: Stroke::Ground }, Item::Region { id: format!("w-{}", b.id), points: outline, fill: Fill::Structure }];
+    let slope = if gable { ((r - e) / mid).atan() } else { 0.0 };
+    let (nx, ny) = (slope.sin(), slope.cos());
+    let roof_y = if gable { (e + r) / 2.0 } else { r };
+    let pick = |a: &str, b: &str| p(a).map(|v| (v, a.to_string())).or_else(|| p(b).map(|v| (v, b.to_string())));
+    let word = |k: &str| match k {
+        "ww" | "lw" => "wall".to_string(),
+        "r0" => "roof, to h/2".to_string(),
+        "r1" => "roof, h/2 to h".to_string(),
+        z => format!("zone {}", z.trim_start_matches('z')),
+    };
+    let (ww, lw) = if p("z5").is_some() { (pick("z5", "z5"), pick("z6", "z6")) } else { (pick("z1", "ww"), pick("z4", "lw")) };
+    for (id, at, n, v) in [
+        ("ww", [0.0, e * 0.5], [-1.0, 0.0], ww),
+        ("lw", [along, e * 0.5], [1.0, 0.0], lw),
+        ("rw", [along * 0.25, roof_y], [-nx, ny], pick("z2", "r0")),
+        ("rl", [along * 0.75, roof_y], [nx, ny], pick("z3", "r1")),
+    ] {
+        if let Some((v, k)) = v {
+            items.push(push(&format!("{id}-{}-{dir}", b.id), at, n, v, reach, &word(&k)));
+        }
+    }
+    let name = if dir == "ns" { "north-south" } else { "east-west" };
+    Some(View {
+        id: format!("wind-faces-{}-{dir}", b.id),
+        title: format!("{}: outside pressure, wind {name} (from the left)", b.name),
+        sketch: Sketch { items, ..Default::default() },
+    })
+}
+
+/// An open porch roof: suction above, the wall's push below.
+fn porch(b: &Block, net: Option<f64>) -> View {
+    let (e, r) = (b.eave_ft, b.ridge_ft());
+    let run = b.run_ft().max(1.0);
+    let h = r + run * 0.35;
+    let mut items = vec![
+        Item::Line { a: [-run * 0.4, 0.0], b: [run * 1.4, 0.0], stroke: Stroke::Ground },
+        Item::Region { id: format!("house-{}", b.id), points: vec![[run, 0.0], [run * 1.35, 0.0], [run * 1.35, h], [run, h]], fill: Fill::Structure },
+        Item::Line { a: [0.0, e], b: [run, r], stroke: Stroke::Outline },
+        Item::Line { a: [0.0, 0.0], b: [0.0, e], stroke: Stroke::Outline },
+    ];
+    let (y, reach) = ((e + r) / 2.0, (run * 0.3).max(2.0));
+    let text = net.map(|p| format!("net up {} psf", fmt(p))).unwrap_or_else(|| "suction".into());
+    items.push(Item::Arrow { id: format!("top-{}", b.id), at: [run * 0.5, y + reach], dir: [0.0, reach], text, input: None });
+    items.push(Item::Arrow { id: format!("under-{}", b.id), at: [run * 0.5, y], dir: [0.0, reach], text: "wall push".into(), input: None });
+    View { id: format!("wind-porch-{}", b.id), title: format!("{}: open porch roof", b.name), sketch: Sketch { items, ..Default::default() } }
+}
+
+/// The picture of each pod of the MWFRS sheet, by pod title.
+pub(crate) fn building_pictures(c: &DesignCriteria, s: &WindBuildingSheet, frame: &Frame) -> Vec<(String, View)> {
+    let mut out = Vec::new();
+    for pod in &s.pods {
+        if pod.id == "common" {
+            out.extend(profile(c, frame).map(|v| (pod.title.clone(), v)));
+        } else if pod.id == "totals" {
+            out.extend(s.views.first().map(|v| (pod.title.clone(), v.clone())));
+        }
+    }
+    for b in &c.building.blocks {
+        let title = |id: String| s.pods.iter().find(|p| p.id == id).map(|p| p.title.clone());
+        if let Some(t) = title(format!("porch-{}", b.id)) {
+            out.push((t, porch(b, value(&s.pods, &format!("wind_building/{}/up", b.id)))));
+        }
+        for dir in ["ns", "ew"] {
+            let Some(v) = faces(b, &s.pods, dir) else { continue };
+            if let Some(t) = title(format!("faces-{}-{dir}", b.id)) {
+                out.push((t, v.clone()));
+            }
+            // The block's own steps add up both directions.
+            if let Some(t) = title(format!("mwfrs-{}", b.id)) {
+                out.push((t, v));
+            }
+        }
+    }
+    out
+}
+
+/// The picture of each pod of the C&C sheet, by pod title.
+pub(crate) fn cc_pictures(c: &DesignCriteria, s: &WindCcSheet, frame: &Frame) -> Vec<(String, View)> {
+    let mut out = Vec::new();
+    for pod in &s.pods {
+        if pod.id == "common" {
+            out.extend(profile(c, frame).map(|v| (pod.title.clone(), v)));
+            continue;
+        }
+        let Some(b) = c.building.blocks.iter().find(|b| pod.id == format!("cc-{}", b.id)) else { continue };
+        if b.porch {
+            out.push((pod.title.clone(), porch(b, value(&s.pods, &format!("wind_cc/{}/roof_framing/1", b.id)))));
+            continue;
+        }
+        out.extend(s.views.iter().filter(|v| v.id == "cc-zones" || v.id == format!("cc-roof-{}", b.id)).map(|v| (pod.title.clone(), v.clone())));
+    }
+    out
+}
+
+/// The line furthest from zero whose key passes `is`, with its block.
+fn worst<'a>(c: &'a DesignCriteria, pods: &'a [SheetPod], sheet: &str, is: impl Fn(&str) -> bool) -> Option<(&'a SheetLine, &'a str)> {
+    pods.iter()
+        .flat_map(|p| &p.lines)
+        .filter_map(|l| {
+            let (id, rest) = l.key.strip_prefix(sheet)?.strip_prefix('/')?.split_once('/')?;
+            let b = c.building.blocks.iter().find(|b| b.id == id)?;
+            (is(rest) && l.value.is_some()).then_some((l, b.name.as_str()))
+        })
+        .max_by(|a, b| a.0.value.unwrap_or(0.0).abs().total_cmp(&b.0.value.unwrap_or(0.0).abs()))
+}
+
+fn site_key(pods: &[SheetPod], sheet: &str) -> Vec<(String, String)> {
+    ["v", "exposure", "gcpi"]
+        .iter()
+        .filter_map(|k| pods.iter().flat_map(|p| &p.lines).find(|l| l.key == format!("{sheet}/{k}")))
+        .map(|l| (l.label.clone(), l.display()))
+        .collect()
+}
+
+/// The MWFRS numbers a calc package needs: building shear and the worst of
+/// each kind, naming its block. The rest is in the tables.
+pub(crate) fn building_key(c: &DesignCriteria, s: &WindBuildingSheet) -> Vec<(String, String)> {
+    const S: &str = "wind_building";
+    let mut out = site_key(&s.pods, S);
+    for k in ["v_ns", "v_ew"] {
+        if let Some(l) = s.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == format!("{S}/{k}")) {
+            out.push((format!("Wind shear V, {}", if k == "v_ns" { "north-south" } else { "east-west" }), l.display()));
+        }
+    }
+    for (name, keys) in [
+        ("Highest velocity pressure qh", &["qh"][..]),
+        ("Largest diaphragm load, north-south", &["w_ns"]),
+        ("Largest diaphragm load, east-west", &["w_ew"]),
+        ("Largest eave overhang uplift", &["oh", "ohE"]),
+    ] {
+        if let Some((l, b)) = worst(c, &s.pods, S, |r| keys.contains(&r)) {
+            out.push((format!("{name} ({b})"), l.display()));
+        }
+    }
+    for (name, open) in [("Largest net roof uplift", false), ("Largest porch roof uplift", true)] {
+        let hit = s
+            .blocks
+            .iter()
+            .filter_map(|w| c.building.blocks.iter().find(|b| b.id == w.id && b.porch == open))
+            .flat_map(|b| ["up", "upE"].map(|k| (value(&s.pods, &format!("{S}/{}/{k}", b.id)), b.name.as_str())))
+            .filter_map(|(v, n)| Some((v?, n)))
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((v, n)) = hit {
+            out.push((format!("{name} ({n})"), format!("{v:.1} psf")));
+        }
+    }
+    out
+}
+
+/// Shear, diaphragm load and uplift by block.
+pub(crate) fn building_table(c: &DesignCriteria, s: &WindBuildingSheet) -> Option<StepTable> {
+    if s.blocks.is_empty() {
+        return None;
+    }
+    let cell = |id: &str, k: &str| value(&s.pods, &format!("wind_building/{id}/{k}")).map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into());
+    Some(StepTable {
+        steps: Vec::new(),
+        title: "Wind by block".into(),
+        head: ["Block", "h, ft", "qh, psf", "V N-S, kips", "V E-W, kips", "w N-S, plf", "w E-W, plf", "Uplift, psf", "End zones, psf"].map(String::from).to_vec(),
+        rows: s
+            .blocks
+            .iter()
+            .filter_map(|w| c.building.blocks.iter().find(|b| b.id == w.id))
+            .map(|b| {
+                let mut row = vec![b.name.clone()];
+                row.extend(["h", "qh", "v_ns", "v_ew", "w_ns", "w_ew", "up", "upE"].map(|k| cell(&b.id, k)));
+                row
+            })
+            .collect(),
+    })
+}
+
+/// The C&C numbers a calc package needs: the worst of each element group.
+pub(crate) fn cc_key(c: &DesignCriteria, s: &WindCcSheet) -> Vec<(String, String)> {
+    let mut out = site_key(&s.pods, "wind_cc");
+    let open = |id: &str| c.building.blocks.iter().any(|b| b.porch && b.id == id);
+    let enclosed: Vec<SheetPod> = s.pods.iter().filter(|p| !open(p.id.trim_start_matches("cc-"))).cloned().collect();
+    let porches: Vec<SheetPod> = s.pods.iter().filter(|p| open(p.id.trim_start_matches("cc-"))).cloned().collect();
+    for (name, pods, keys) in [
+        ("Studs, inward", &enclosed, &["wall_framing/4p"][..]),
+        ("Studs at corners, outward", &enclosed, &["wall_framing/5n"]),
+        ("Wall sheathing at corners", &enclosed, &["wall_cladding/5n"]),
+        ("Roof framing, field", &enclosed, &["roof_framing/1"]),
+        ("Roof framing, zone 2", &enclosed, &["roof_framing/2"]),
+        ("Roof framing, zone 3", &enclosed, &["roof_framing/3"]),
+        ("Roof sheathing, zone 3", &enclosed, &["roof_cladding/3"]),
+        ("Overhang framing, net uplift", &enclosed, &["overhang_framing/1", "overhang_framing/2", "overhang_framing/3"]),
+        ("Porch framing, field, net uplift", &porches, &["roof_framing/1"]),
+        ("Porch framing, zone 3, net uplift", &porches, &["roof_framing/3"]),
+    ] {
+        if let Some((l, b)) = worst(c, pods, "wind_cc", |r| keys.contains(&r)) {
+            out.push((format!("{name} ({b})"), l.display()));
+        }
+    }
+    out
+}
+
+/// Pressures by block and element group, zones across.
+pub(crate) fn cc_table(c: &DesignCriteria, s: &WindCcSheet) -> Vec<StepTable> {
+    let cell = |id: &str, k: &str| value(&s.pods, &format!("wind_cc/{id}/{k}")).map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into());
+    let mut walls = Vec::new();
+    let mut roofs = Vec::new();
+    for b in &c.building.blocks {
+        for (g, name) in [("wall_framing", "studs"), ("wall_cladding", "sheathing")] {
+            if value(&s.pods, &format!("wind_cc/{}/{g}/ae", b.id)).is_some() {
+                let mut row = vec![format!("{}, {name}", b.name)];
+                row.extend(["ae", "4p", "4n", "5n"].map(|z| cell(&b.id, &format!("{g}/{z}"))));
+                walls.push(row);
+            }
+        }
+        for (g, name) in [("roof_framing", "framing"), ("roof_cladding", "sheathing"), ("overhang_framing", "overhang framing, up"), ("overhang_cladding", "overhang sheathing, up")] {
+            if value(&s.pods, &format!("wind_cc/{}/{g}/1", b.id)).is_some() {
+                let up = if b.porch { ", up" } else { "" };
+                let mut row = vec![format!("{}, {name}{up}", b.name)];
+                row.extend(["ae", "rp", "1", "2", "3"].map(|z| cell(&b.id, &format!("{g}/{z}"))));
+                roofs.push(row);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (title, head, rows) in [
+        ("Wall pressures, psf", &["Block and element", "Ae, ft²", "Zones 4, 5 in", "Zone 4 out", "Zone 5 out"][..], walls),
+        ("Roof pressures, psf", &["Block and element", "Ae, ft²", "Inward", "Zone 1", "Zone 2", "Zone 3"], roofs),
+    ] {
+        if !rows.is_empty() {
+            out.push(StepTable { steps: Vec::new(), title: title.into(), head: head.iter().map(|h| h.to_string()).collect(), rows });
+        }
+    }
+    out
+}

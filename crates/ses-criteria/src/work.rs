@@ -38,6 +38,9 @@ fn table(title: &str, head: &[&str], rows: Vec<Vec<String>>) -> StepTable {
 pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<CriteriaWork, CalcError>> {
     let frame = c.frame().traced();
     let mut out = CriteriaWork::default();
+    // Wind: a picture for each pod's steps, and its own short list.
+    let mut pictures: Vec<(String, View)> = Vec::new();
+    let mut key = None;
     let sheet = match method {
         crate::SITE_ID => crate::evaluate_site_sheet_in(c, &frame).map(|s| {
             out.pods = s.pods;
@@ -91,11 +94,17 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
         }
         crate::WIND_BUILDING_ID => {
             let s = crate::wind_building(c, &frame);
+            pictures = crate::wind_views::building_pictures(c, &s, &c.frame());
+            key = Some(crate::wind_views::building_key(c, &s));
+            out.tables.extend(crate::wind_views::building_table(c, &s));
             (out.pods, out.views, out.notes) = (s.pods, own_items(s.views), s.notes);
             Ok(())
         }
         crate::WIND_CC_ID => {
             let s = crate::wind_cc(c, &frame);
+            pictures = crate::wind_views::cc_pictures(c, &s, &c.frame());
+            key = Some(crate::wind_views::cc_key(c, &s));
+            out.tables.extend(crate::wind_views::cc_table(c, &s));
             (out.pods, out.views, out.notes) = (s.pods, own_items(s.views), s.notes);
             Ok(())
         }
@@ -130,7 +139,13 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
     };
     Some(sheet.map(|()| {
         out.work = steps(&out.pods, frame.worked());
-        out.work.key = key_lines(&out.pods);
+        out.work.key = key.unwrap_or_else(|| key_lines(&out.pods));
+        let of: Vec<(String, String)> = out.work.steps.iter().map(|s| (s.n.clone(), s.group.clone())).collect();
+        for (n, group) in of {
+            for v in own_items(pictures.iter().filter(|(t, _)| *t == group).map(|(_, v)| v.clone()).collect()) {
+                out.work.add_view(&n, v);
+            }
+        }
         out
     }))
 }
@@ -262,11 +277,16 @@ fn steps(pods: &[SheetPod], worked: Vec<Worked>) -> Work {
 /// A sheet shows arithmetic of its own beside the library's formulas (a
 /// level's share of V, 0.7E): kept with the rest, in the same order.
 pub(crate) fn hand(frame: &Frame, loc: &str, symbol: &str, formula: &str, subst: String, value: f64) {
+    hand_titled(frame, loc, "", symbol, formula, subst, value);
+}
+
+/// [`hand`] with the step's own title, for a number that is not a line.
+pub(crate) fn hand_titled(frame: &Frame, loc: &str, title: &str, symbol: &str, formula: &str, subst: String, value: f64) {
     if value.is_finite()
         && !subst.contains("NaN")
         && let Some(cite) = frame.cite("ASCE 7", loc)
     {
-        frame.note(|| Worked { cite, title: String::new(), symbol: symbol.into(), formula: formula.into(), subst, value, pod: String::new() });
+        frame.note(|| Worked { cite, title: title.into(), symbol: symbol.into(), formula: formula.into(), subst, value, pod: String::new() });
     }
 }
 

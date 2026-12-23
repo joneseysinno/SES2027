@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1219 provisions, 266 equations (each with golden cases), 1433 table rows.
+Library: 15 editions, 1234 provisions, 281 equations (each with golden cases), 1477 table rows.
 
 ## ASCE 7-16
 
@@ -48,8 +48,15 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **28.1** Scope (low-rise buildings): number or title
 - **Fig. 28.3-1** External pressure coefficients GCpf, low-rise: number or title
 - **28.3.3** Roof overhangs: number or title
+- **30.2.2** Minimum design wind pressures, components and cladding: number or title
 - **Fig. 30.3-1** External pressure coefficients GCp, walls, h up to 60 ft: number or title
 - **Fig. 30.3-2A** External pressure coefficients GCp, roofs up to 7 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2B** External pressure coefficients GCp, gable roofs over 7 to 20 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2C** External pressure coefficients GCp, gable roofs over 20 to 27 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2D** External pressure coefficients GCp, gable roofs over 27 to 45 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2E** External pressure coefficients GCp, hip roofs over 7 to 20 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2F** External pressure coefficients GCp, hip roofs over 20 to 27 deg, h up to 60 ft: number or title
+- **30.10** Roof overhangs, components and cladding: number or title
 
 ## ASCE 7-22
 
@@ -109,9 +116,17 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **Eq. 28.3-1** Design wind pressure, envelope procedure: number or title
 - **Fig. 28.3-1** External pressure coefficients GCpf, low-rise: number or title
 - **28.3.3** Roof overhangs: number or title
+- **30.2.2** Minimum design wind pressures, components and cladding: number or title
 - **Eq. 30.3-1** Design wind pressure, components and cladding, low-rise: number or title
 - **Fig. 30.3-1** External pressure coefficients GCp, walls, h up to 60 ft: number or title
 - **Fig. 30.3-2A** External pressure coefficients GCp, roofs up to 7 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2B** External pressure coefficients GCp, gable roofs over 7 to 20 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2C** External pressure coefficients GCp, gable roofs over 20 to 27 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2D** External pressure coefficients GCp, gable roofs over 27 to 45 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2E** External pressure coefficients GCp, hip roofs over 7 to 20 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2F** External pressure coefficients GCp, hip roofs over 20 to 27 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2G** External pressure coefficients GCp, hip roofs at 45 deg, h up to 60 ft: number or title
+- **30.7** Roof overhangs, components and cladding: number or title
 - **32.6** Tornado directionality: number or title
 - **Table 32.6-1** Tornado directionality factor KdT: number or title
 - withdrawn **7.4.2**: warm and cold roof split withdrawn: the Cs curve is chosen by Ct (Fig. 7.4-1 a, b, c)
