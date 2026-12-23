@@ -176,7 +176,7 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
             Wide {
                 if i.kept {
                     div { class: "muted",
-                        "Section kept with Use. "
+                        "Section kept, by Use or by a value typed for it. "
                         if suggestion.is_some() && !on_sheet {
                             Button {
                                 small: true,

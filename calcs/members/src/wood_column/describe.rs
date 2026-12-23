@@ -320,4 +320,26 @@ mod tests {
             assert_eq!(i.own_now(), i.own, "{} goes with the member it was typed for", spec.path);
         }
     }
+
+    /// Typing in a box lights the checks it moves, and no check moves that
+    /// the box does not name.
+    #[test]
+    fn a_box_names_every_check_it_moves() {
+        use ses_wood::column::own::OwnValues;
+        let schema = super::super::schema();
+        let loaded = WoodColumnInput { wet: true, ecc_in: 1.0, wind_psf: 25.0, wind_width_ft: 3.0, ..WoodColumnInput::default() };
+        let ratios = |i: &WoodColumnInput| super::super::governing(&check_column(i).expect("a column"));
+        let base = ratios(&loaded);
+        for (name, ..) in OwnValues::FIELDS {
+            let spec = schema.input(&format!("/own/{name}")).unwrap_or_else(|| panic!("{name} has no box"));
+            let Some(a) = ses_wood::column::own::assumed(&loaded).into_iter().find(|a| a.name == *name) else { continue };
+            let mut typed = serde_json::to_value(&loaded).expect("json");
+            typed["own"] = serde_json::json!({ *name: a.value * 0.9 });
+            let mut i: WoodColumnInput = serde_json::from_value(typed).expect("an input");
+            i.claim(name);
+            for (g, b) in ratios(&i).iter().zip(&base) {
+                assert!((g.ratio - b.ratio).abs() < 1e-9 || spec.drives.contains(&g.label), "{name} moves {}", g.label);
+            }
+        }
+    }
 }

@@ -902,4 +902,45 @@ mod tests {
         let loads = s.groups.iter().find(|g| g.id == "loads").unwrap();
         assert_eq!((loads.view.as_deref(), loads.report.as_deref()), (Some("loads"), Some("elevation")));
     }
+
+    /// Typing in a box lights the checks it moves, and no check moves that
+    /// the box does not name.
+    #[test]
+    fn a_box_names_every_check_it_moves() {
+        use ses_wood::beam::own::OwnValues;
+        let schema = super::super::schema();
+        let mut loaded = WoodBeamInput { kept: true, wet: true, unbraced_ft: 6.0, ..WoodBeamInput::default() };
+        loaded.loads = vec![ses_calc::loads::TypedLoad { cases: vec![ses_calc::loads::CaseAmount::new("dead", 200.0, "plf"), ses_calc::loads::CaseAmount::new("live", 300.0, "plf")], ..Default::default() }];
+        let ratios = |i: &WoodBeamInput| super::super::governing(&check_beam(i).expect("a beam"));
+        let base = ratios(&loaded);
+        for (name, ..) in OwnValues::FIELDS {
+            let spec = schema.input(&format!("/own/{name}")).unwrap_or_else(|| panic!("{name} has no box"));
+            let Some(a) = ses_wood::beam::own::assumed(&loaded).into_iter().find(|a| a.name == *name) else { continue };
+            let mut typed = serde_json::to_value(&loaded).expect("json");
+            typed["own"] = serde_json::json!({ *name: a.value * 0.9 });
+            let mut i: WoodBeamInput = serde_json::from_value(typed).expect("an input");
+            i.claim(name);
+            for (g, b) in ratios(&i).iter().zip(&base) {
+                assert!((g.ratio - b.ratio).abs() < 1e-9 || spec.drives.contains(&g.label), "{name} moves {}", g.label);
+            }
+        }
+    }
+
+    /// Typed key by key while the sheet follows Suggested, a value for the
+    /// member stays with it: the sheet no longer moves to another section.
+    #[test]
+    fn a_value_for_the_member_keeps_the_member() {
+        use ses_calc::Method;
+        let mut v = serde_json::to_value(WoodBeamInput::default()).expect("json");
+        let was = WoodBeamInput::default().section_key();
+        for typed in [0.0, 0.9] {
+            super::super::WoodBeamCalc.edit(&mut v, "/own/cl", serde_json::json!(typed));
+        }
+        let i: WoodBeamInput = serde_json::from_value(v.clone()).expect("an input");
+        assert!(i.kept && i.own.section == was && i.own_now().cl == Some(0.9));
+        // A factor of the job (Ct) goes with every size, so it does not.
+        let mut v = serde_json::to_value(WoodBeamInput::default()).expect("json");
+        super::super::WoodBeamCalc.edit(&mut v, "/own/ct", serde_json::json!(0.8));
+        assert_eq!(v["kept"], serde_json::json!(false));
+    }
 }

@@ -476,6 +476,28 @@ fn method() -> Vec<InputSpec> {
     ]
 }
 
+/// The checks an input moves, where that is not all of them.
+fn moves(path: &str, group: &str) -> Option<&'static [&'static str]> {
+    let defl: &[&str] = &["Live deflection", "Total deflection"];
+    Some(match path.rsplit('/').next().unwrap_or_default() {
+        "live_limit" => &["Live deflection"],
+        "total_limit" | "kcr" => &["Total deflection"],
+        "cb" | "fc_perp_support" | "fc_perp" | "cm_fc_perp" => &["Bearing"],
+        "fv" | "cm_fv" | "other_fv" | "shear_at_d" => &["Shear"],
+        "fb" | "fb_neg" | "cm_fb" | "other_fb" | "cr" | "repetitive" | "cf" | "cv" | "e_min" => &["Bending"],
+        "e" | "g_shear" => defl,
+        "ci" => &["Bending", "Shear"],
+        "ct" => &["Bending", "Shear", "Bearing"],
+        "ct_e" | "cm_e" | "ci_e" => &["Bending", "Live deflection", "Total deflection"],
+        _ => match group {
+            "bracing" => &["Bending"],
+            "deflection" => defl,
+            "duration" => &["Bending", "Shear"],
+            _ => return None,
+        },
+    })
+}
+
 pub fn schema() -> Schema {
     let mut inputs = span();
     inputs.extend([
@@ -492,6 +514,11 @@ pub fn schema() -> Schema {
     ]);
     for more in [section(), bracing(), deflection(), service(), own_inputs::duration("duration").into_iter().map(|c| c.drives(GOVERNING)).collect(), factors(), values(), method()] {
         inputs.extend(more);
+    }
+    for i in &mut inputs {
+        if let Some(labels) = moves(&i.path, &i.group) {
+            *i = i.clone().drives(labels);
+        }
     }
     Schema {
         loads: vec![

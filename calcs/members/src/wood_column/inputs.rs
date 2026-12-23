@@ -350,10 +350,33 @@ fn values() -> Vec<InputSpec> {
     ]
 }
 
+/// The checks an input moves, where that is not all of them. End grain
+/// bearing is held to Fc*, so what moves Fc* moves Bearing.
+fn moves(path: &str, group: &str) -> Option<&'static [&'static str]> {
+    Some(match path.rsplit('/').next().unwrap_or_default() {
+        "cb" | "fc_perp_base" => &["Bearing"],
+        "ft" | "cm_ft" => &["Uplift tension"],
+        "fb" | "cm_fb" | "cf_fb" | "cl" | "other_fb" => &["Compression and bending"],
+        "fc" | "cm_fc" | "cf_fc" | "other_fc" => &["Compression", "Compression and bending", "Bearing"],
+        "cp" | "c" | "kf" | "e_min" | "e_min_weak" | "cm_e" | "ci_e" | "ct_e" => &["Compression", "Compression and bending"],
+        "ci" | "ct" | "density_pcf" => &["Compression", "Compression and bending", "Bearing", "Uplift tension"],
+        _ => match group {
+            "bending" => &["Compression and bending"],
+            "duration" => &["Compression", "Compression and bending", "Bearing", "Uplift tension"],
+            _ => return None,
+        },
+    })
+}
+
 pub fn schema() -> Schema {
     let mut inputs = length();
     for more in [member(), bending(), service(), duration(), factors(), values()] {
         inputs.extend(more);
+    }
+    for i in &mut inputs {
+        if let Some(labels) = moves(&i.path, &i.group) {
+            *i = i.clone().drives(labels);
+        }
     }
     Schema {
         named_cells: vec![

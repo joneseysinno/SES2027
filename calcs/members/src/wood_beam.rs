@@ -253,6 +253,13 @@ impl Method for WoodBeamCalc {
             && let Ok(mut i) = serde_json::from_value::<WoodBeamInput>(input.clone())
         {
             i.claim(field);
+            // A value typed for this member keeps it, as Use does. Following
+            // Suggested, the "0" of "0.9" would fail every size of the
+            // family and move the sheet to another before the 9 is typed.
+            let member = |f: &(&str, ses_wood::own::Scope, &str, &str, &str)| f.0 == field && f.1 != ses_wood::own::Scope::Any;
+            if !value.is_null() && ses_wood::beam::own::OwnValues::FIELDS.iter().any(member) {
+                i.kept = true;
+            }
             if let Ok(v) = serde_json::to_value(&i) {
                 *input = v;
             }

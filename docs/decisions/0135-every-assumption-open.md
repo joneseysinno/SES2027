@@ -32,7 +32,10 @@ no help, or no code reference.
   species and grade or product, CF, CV, CL, b and d with the section. For
   another member, in the sizing table or after a change, they are set aside
   and the box says so in red. Otherwise an Fb typed for one lumber would
-  size every glulam.
+  size every glulam. Typing one keeps the member on the sheet, as Use does:
+  the sheet stops following Suggested until told to again.
+* **A box names only the checks it moves** (`InputSpec::drives`, tested by
+  typing in every box), and a card shows its worst ratio, not all of them.
 * **What was changed is on the record.** The step "Values set by the
   engineer" prints each value beside the one it replaced, with the reason
   typed; a note on the result says the same; and the printed inputs show the

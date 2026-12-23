@@ -277,11 +277,11 @@ pub fn CalcForm(
                 (g, lit)
             })
             .collect();
-        // A card that moves many checks shows the worst, any that fail and
-        // any lit: the page header already shows them all.
+        // A card that moves many checks shows the worst and any that fail, and
+        // never more on hover (the card would jump): the page header has all.
         if chips.len() > 2 {
             let worst = chips.iter().max_by(|a, b| a.0.ratio.total_cmp(&b.0.ratio)).map(|c| c.0.label.clone());
-            chips.retain(|(g, lit)| Some(&g.label) == worst.as_ref() || !g.ok || *lit);
+            chips.retain(|(g, _)| Some(&g.label) == worst.as_ref() || !g.ok);
         }
         let yours = schema.in_group(&g.id).filter(|i| i.applies(&value) && is_yours(i, &value)).count();
         let chips_el = rsx! {
