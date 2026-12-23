@@ -232,6 +232,7 @@ impl DraftService {
             });
         }
         let junctions = self.junctions_of(project, &sub)?;
+        let hardware = self.hardware_of(project, &sub, &solved)?.into_iter().map(|h| h.said).collect();
         let tops = drawn::tops(&sub, &solved, &model)
             .into_iter()
             .map(|t| TopDto {
@@ -247,6 +248,7 @@ impl DraftService {
             tops,
             things,
             junctions,
+            hardware,
             ..DrawnDto::default()
         })
     }
@@ -1337,6 +1339,7 @@ impl DraftService {
                 .into_iter()
                 .map(|(n, t)| (n, t.map(|x| x.trim().to_string()).filter(|x| !x.is_empty())))
                 .collect();
+            self.give_connector_values(project, thing, &set)?;
             protos::set_values_and_fit(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &set)?;
             let saved = self.system().load(p, project)?;
             self.drawn_of(project, &saved)
@@ -1699,13 +1702,21 @@ impl DraftService {
             .summary(project)
             .map(|x| x.name)
             .unwrap_or_default();
-        Ok(crate::scene::from_things_with(
+        let mut scene = crate::scene::from_things_with(
             &name,
             &sub,
             &model,
             &self.kind_library(),
             &members,
-        ))
+        );
+        let solved = ses_system::solve(&sub, &self.kind_library());
+        // A joined detail is where its things meet; it is not lost.
+        let details: Vec<&str> = sub.things.iter().filter(|t| t.kind.as_str().starts_with("connection")).map(|t| t.id.as_str()).collect();
+        scene.notes.retain(|n| !(n.contains("is not related to any thing yet") && details.iter().any(|d| n.starts_with(d))));
+        for h in self.hardware_of(project, &sub, &solved)? {
+            crate::scene::add_hardware(&mut scene, &h.wall, &h.said.connection, &h.laid);
+        }
+        Ok(scene)
     }
 }
 

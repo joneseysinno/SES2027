@@ -18,6 +18,9 @@ pub fn ThingPanel(
     project: String,
     thing: String,
     revision: u64,
+    /// The maker's connector this is, when it is a detail that has one.
+    #[props(default)]
+    hardware: Option<suite_draft::dto::HardwareDto>,
     on_changed: EventHandler<()>,
 ) -> Element {
     let api = use_api();
@@ -224,6 +227,12 @@ pub fn ThingPanel(
         group: group(&a.proto),
     }));
 
+    // A joined detail is where its two things meet: it has no corner,
+    // length or turn of its own.
+    let detail = p.kind.starts_with("connection");
+    let pairs: Vec<(String, String)> = p.values.iter().map(|v| (v.name.clone(), v.text.clone())).collect();
+    let table = crate::hardware_panel::table_of(&pairs);
+
     rsx! {
         div { class: "dw3-part picked",
             div { class: "dw3-head",
@@ -231,7 +240,7 @@ pub fn ThingPanel(
                 span { class: "dw3-note", if p.checked { "checked" } else { "unchecked" } }
             }
             div { class: "dw3-row",
-                span { title: "The system linked to it: Generic is a box at the office's default size; a system brings its members, details and checks", "System" }
+                span { title: "The system linked to it: Generic is a box at the office's default size; a system brings its members, details and checks", if detail { "Detail" } else { "System" } }
                 ses_ui::EngineerInput {
                     compact: true,
                     choice: p.proto.clone(),
@@ -243,7 +252,7 @@ pub fn ThingPanel(
                     },
                 }
             }
-            div { class: "dw3-row",
+            if !detail { div { class: "dw3-row",
                 span { "Corner at" }
                 ses_ui::EngineerInput { compact: true, live: false, text: fmt(at[0]), on_text: {
                     let place = place.clone();
@@ -253,8 +262,8 @@ pub fn ThingPanel(
                     let place = place.clone();
                     move |t: String| if let Some(v) = read(&t) { place(PlaceRequest { at_in: Some([at[0], v]), ..Default::default() }) }
                 } }
-            }
-            if let Some(len) = p.length_in {
+            } }
+            if let Some(len) = p.length_in.filter(|_| !detail) {
                 div { class: "dw3-row",
                     span { "Length" }
                     ses_ui::EngineerInput { compact: true, live: false, text: fmt(len), on_text: {
@@ -264,13 +273,15 @@ pub fn ThingPanel(
                 }
             }
             div { class: "dw3-row",
-                button { class: "dw-chip", title: "Turn a quarter turn about its corner", disabled: action.busy(),
-                    onclick: {
-                        let place = place.clone();
-                        let turn = p.turn;
-                        move |_| place(PlaceRequest { turn: Some((turn + 1) % 4), ..Default::default() })
-                    },
-                    "⟳ Turn"
+                if !detail {
+                    button { class: "dw-chip", title: "Turn a quarter turn about its corner", disabled: action.busy(),
+                        onclick: {
+                            let place = place.clone();
+                            let turn = p.turn;
+                            move |_| place(PlaceRequest { turn: Some((turn + 1) % 4), ..Default::default() })
+                        },
+                        "⟳ Turn"
+                    }
                 }
                 button { class: "dw-chip", title: "Take it out of the model, with the connections that join it", disabled: action.busy(), onclick: delete, "Delete" }
             }
@@ -280,7 +291,27 @@ pub fn ThingPanel(
                     button { class: "dw-chip", disabled: action.busy(), onclick: update, "Update" }
                 }
             }
-            for v in p.values.iter() {
+            if let Some(table) = table {
+                {
+                    let h = hardware.clone();
+                    let picked = send.clone();
+                    let reset = send.clone();
+                    let mine: Vec<(String, Option<String>)> = p.values.iter().filter(|v| v.from == "here" && crate::hardware_panel::is_picked(table, &v.name)).map(|v| (v.name.clone(), None)).collect();
+                    rsx! {
+                        for w in h.iter().flat_map(|h| h.wrong.iter()) { p { key: "{w}", class: "lib-wrong", "{w}" } }
+                        p { class: "dw3-note", "A pick here is for this place only. The Details tab changes all of them." }
+                        crate::hardware_panel::HardwarePicker {
+                            table, values: pairs.clone(), clear: h.as_ref().and_then(|h| h.clear_in), depth: h.as_ref().map(|h| h.depth_in),
+                            disabled: action.busy(),
+                            on_set: move |(name, text)| picked(vec![(name, Some(text))]),
+                        }
+                        if !mine.is_empty() {
+                            button { class: "dw-chip", disabled: action.busy(), onclick: move |_| reset(mine.clone()), "Use the detail's again" }
+                        }
+                    }
+                }
+            }
+            for v in p.values.iter().filter(|v| table.is_none_or(|t| !crate::hardware_panel::is_picked(t, &v.name))) {
                 {
                     let name = v.name.clone();
                     let here = v.from == "here";

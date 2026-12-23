@@ -270,6 +270,37 @@ proto footing/strip-20x10
     feed /loads flow.force
   note Footings bear on undisturbed soil or engineered fill, below frost depth.
 
+proto footing/stem-8
+  name Stem wall, 8" concrete
+  kind support/footing
+  level system
+  draw-by path
+  source Office default
+  param height 24"
+  param thickness 8"
+  param fc 2500 psi
+  param bar #4
+  param cover 3"
+  port top port/foundation-top at top
+    carries force shear uplift
+  gen stem $stem plate/core
+    makes run along path
+    size concrete stem
+    section thickness by height
+  gen bar_a $bar member/bar
+    makes run along path
+    size bar
+    at across thickness / 2 - 0.25
+    at up cover
+  gen bar_b $bar member/bar
+    makes run along path
+    size bar
+    at across thickness / 2 - 0.25
+    at up height - cover - 0.5
+  role $stem plate/core
+  role $bar member/bar
+  note Stem wall on a footing; reinforcing and height per the engineer.
+
 proto footing/strip-24x12
   name Footing, continuous 24" x 12"
   from footing/strip-20x10
@@ -637,7 +668,11 @@ proto connection/wall-on-footing-holdowns
   name Wood shear wall on footing, sill anchorage + hold-downs
   from connection/wall-on-footing
   source Office variation
-  param holdown HDU5-SDS2.5 with SSTB anchor
+  param holdown HDU5-SDS2.5
+  param holdown_anchor SSTB, size and embedment by the engineer
+  param post 3"
+  param species DF/SP
+  param uplift not given
   gen holdown_a $holdown hardware/hold-down
     makes once
     size holdown
@@ -648,6 +683,42 @@ proto connection/wall-on-footing-holdowns
     at along host_length - 6
   role $holdown hardware/hold-down
   note Hold-downs at each end of the shear wall, sized from its check.
+
+proto connection/wall-on-footing-straps
+  name Wood shear wall on a stem wall, cast-in strap holdowns (STHD)
+  from connection/wall-on-footing
+  source Simpson Strong-Tie C-C-2026 pp. 67-68, ICC-ES ESR-2920 (values to be confirmed by an engineer)
+  param cast_strap STHD14
+  param post 3"
+  param stem 8"
+  param place end of wall
+  param loads SDC C-F
+  param concrete cracked
+  param uplift not given
+  note Strap holdowns at each end of the shear wall, cast in with the concrete's face flush with the wall's. One #4 bar in the shear cone per the maker.
+
+proto connection/wall-on-floor-rim-straps
+  name Wood shear wall over a floor to concrete, rim joist strap holdowns (STHDRJ)
+  from connection/wall-on-floor
+  source Simpson Strong-Tie C-C-2026 pp. 67-68, ICC-ES ESR-2920 (values to be confirmed by an engineer)
+  param rim_strap STHD14RJ
+  param post 3"
+  param stem 8"
+  param place end of wall
+  param loads SDC C-F
+  param concrete cracked
+  param uplift not given
+  note Rim joist strap holdowns at each end of the shear wall, cast into the concrete below and run up past the rim.
+
+proto connection/wall-on-floor-straps
+  name Wood shear wall over a wood wall, floor-to-floor straps
+  from connection/wall-on-floor
+  source Simpson Strong-Tie C-C-2026 pp. 291-296 and ICC-ES ESR-2105 (values to be confirmed by an engineer)
+  param floor_strap MSTC52
+  param post 3"
+  param species DF/SP
+  param uplift not given
+  note Straps at each end of the shear wall, centred on the floor, half the nails in the post above and half in the post below.
 
 proto connection/post-cap
   name Beam on post, post cap
