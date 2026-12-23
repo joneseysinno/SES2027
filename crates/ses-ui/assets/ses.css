@@ -823,6 +823,10 @@ tr.phase-row td { font-weight: 700; font-size: 12px; text-transform: uppercase; 
 .timer-left div { height: 100%; background: #7ee2b0; }
 .timer-len { border: none; background: none; padding: 0; color: var(--side-muted); font-size: 12px; text-align: left; cursor: pointer; }
 .timer-len:hover { color: #fff; text-decoration: underline; }
+.timer-note { display: flex; flex-direction: column; gap: 6px; }
+.timer-bar .timer-note .inline-input { width: 100%; box-sizing: border-box; }
+.timer-left-off { border: none; background: none; padding: 0; color: #fff; font: inherit; font-size: 12px; text-align: left; cursor: pointer; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.timer-left-off:hover { text-decoration: underline; }
 .timer-ask { font-weight: 600; font-variant-numeric: tabular-nums; }
 .timer-day { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--side-line); padding-top: 6px; color: var(--side-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .timer-money { border: none; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }

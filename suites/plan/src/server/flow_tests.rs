@@ -700,6 +700,45 @@ fn a_second_look_starts_with_what_changed() {
 }
 
 #[test]
+fn where_i_left_off_is_mine_and_is_the_reviewers_note_too() {
+    let w = world();
+    w.issue("Beam B1", 1, true);
+    let (_, plan) = w.start(vec![step("design", &[], StepRule::default()), step("stamp", &["design"], stop(true, ""))]);
+    let (design, stamp) = (card(&plan, "design").id, card(&plan, "stamp").id);
+    w.assign(design, &w.eng);
+    w.assign(stamp, &w.boss);
+    let on_my_work = || w.plan.my_work(&w.eng).unwrap()[0].left_off.note.clone();
+
+    let saved = w.plan.set_left_off(&w.eng, design, "  Checked B1.\nNext: B2 bearing ").unwrap();
+    assert_eq!(saved.note, "Checked B1. Next: B2 bearing", "one line");
+    assert!(saved.at.is_some());
+    assert_eq!(w.plan.left_off(&w.eng, design).unwrap(), saved);
+    assert_eq!(on_my_work(), saved.note);
+    // Nobody else is given it.
+    assert_eq!(w.plan.left_off(&w.boss, design).unwrap(), LeftOff::default());
+    // The next one takes its place, and an empty one takes it away.
+    w.plan.set_left_off(&w.eng, design, "Bearing done").unwrap();
+    assert_eq!(on_my_work(), "Bearing done");
+    assert_eq!(w.plan.set_left_off(&w.eng, design, " ").unwrap(), LeftOff::default());
+    assert_eq!(on_my_work(), "");
+
+    // On an approval it is the review page's note, and it is not a look.
+    w.plan.set_left_off(&w.boss, stamp, "Start with the footings").unwrap();
+    let first = w.plan.review(&w.boss, stamp).unwrap();
+    assert_eq!((first.note.as_str(), first.looked_at, first.since.len()), ("Start with the footings", None, 0));
+    let seen: Vec<Seen> = first.pieces.iter().map(Seen::of).collect();
+    w.plan.leave_review(&w.boss, stamp, LeaveReview { note: "Next: frost wall".into(), seen }).unwrap();
+    assert_eq!(w.plan.left_off(&w.boss, stamp).unwrap().note, "Next: frost wall");
+    // Nor does a later one touch what they had seen.
+    let looked = w.plan.review(&w.boss, stamp).unwrap().looked_at;
+    w.issue("Beam B2", 1, true);
+    w.plan.set_left_off(&w.boss, stamp, "Wall steel").unwrap();
+    let again = w.plan.review(&w.boss, stamp).unwrap();
+    assert!(looked.is_some());
+    assert_eq!((again.note.as_str(), again.looked_at, again.since.len()), ("Wall steel", looked, 1));
+}
+
+#[test]
 fn a_look_goes_with_its_card() {
     let w = world();
     let (_, plan) = w.start(vec![step("design", &[], StepRule::default()), step("check", &["design"], stop(false, ""))]);

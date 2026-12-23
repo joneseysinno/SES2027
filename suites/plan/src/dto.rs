@@ -535,6 +535,17 @@ pub struct LeaveReview {
     pub seen: Vec<Seen>,
 }
 
+/// Where the caller left off on a card, in their own words. Nobody else is
+/// given it. On an approval this is the same note as the review page's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftOff {
+    #[serde(default)]
+    pub note: String,
+    /// When it was written (ms since epoch); not read from a caller.
+    #[serde(default)]
+    pub at: Option<i64>,
+}
+
 /// Tell the reviewer something about the work that led to an approval.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TellReviewer {
@@ -890,6 +901,9 @@ pub struct MyWorkItem {
     pub project: ProjectSummary,
     pub phase: String,
     pub task: PlanTaskDto,
+    /// The caller's note from when they last stopped.
+    #[serde(default)]
+    pub left_off: LeftOff,
 }
 
 #[cfg(test)]

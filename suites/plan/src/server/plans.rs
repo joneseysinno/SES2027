@@ -392,6 +392,7 @@ impl PlanService {
                 out.push(MyWorkItem {
                     project: summary.clone(),
                     phase,
+                    left_off: self.left_off_on(p, node, t.id)?,
                     task,
                 });
             }

@@ -146,15 +146,20 @@ pub(super) struct PlanNode {
 
 impl Record for PlanNode {}
 
-/// What a reviewer had seen when they last left an approval, and their note.
+/// Where a person left off on a card: their note and, on an approval, what
+/// they had seen of it.
 #[derive(Clone, Debug, Default, PartialEq, minicbor::Encode, minicbor::Decode)]
 pub(super) struct LookNode {
+    /// When they looked at it as a reviewer; 0 when they never have.
     #[n(0)]
     pub(super) at: i64,
     #[n(1)]
     pub(super) note: String,
     #[n(2)]
     pub(super) seen: Vec<Saw>,
+    /// When the note was written. Notes from before ADR 0145 have none.
+    #[n(3)]
+    pub(super) noted: Option<i64>,
 }
 
 /// A record as it was seen. Its id is text here, not an edge: this says what
@@ -525,7 +530,7 @@ pub(super) fn plan_ops(graph: &dyn Graph, plan: NodeRef, rec: &PlanRec) -> SesRe
     // Cards no longer on the plan.
     for (_, gone) in before {
         for e in graph.edges_at(&gone.node, None)? {
-            // What reviewers noted about the card goes with it.
+            // What people noted about the card goes with it.
             if let Some(look) = e.role("look").filter(|_| e.kind == kinds::LOOK) {
                 ops.push(Op::Delete { node: look });
             }
