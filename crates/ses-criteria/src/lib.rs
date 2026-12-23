@@ -4,6 +4,7 @@ pub mod work;
 pub mod building_criteria;
 pub mod combinations;
 pub mod definitions;
+pub mod examples;
 pub mod frame;
 pub mod geometry;
 pub mod parts;
@@ -52,7 +53,7 @@ pub use sheet::{
     SheetLine, SheetPod, SiteCriteriaSheet, apply_presumptive_soil, evaluate_site_sheet,
     evaluate_site_sheet_in, flat_roof,
 };
-pub use roof_snow::{RoofExposure, RoofPs, RoofSurface, SnowRoof, Thermal, roofs_of};
+pub use roof_snow::{RoofExposure, RoofMembers, RoofPs, RoofSurface, SnowRoof, Thermal, roofs_of};
 pub use soil::{RainIceCriteria, SoilCriteria, SoilSource, soil_class_label};
 pub use parts::{Connection, FloorFraming, PlanProposal, FoundationForm, Link, Overhangs, Part, PartKind, Porch, Relation, Structure, SystemOn};
 pub use geometry::{

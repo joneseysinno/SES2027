@@ -1667,7 +1667,7 @@ fn wind_pressures_act_on_the_walls_and_roof_they_load() {
 
 #[test]
 fn typed_roofs_are_nodes_that_follow_their_drawn_part() {
-    use ses_criteria::{Block, RoofForm, RoofSurface, SnowRoof, Thermal};
+    use ses_criteria::{Block, RoofForm, RoofMembers, RoofSurface, SnowRoof, Thermal};
     let w = world();
     ses_codes::seed_document(w.graph.as_ref()).unwrap();
     let eng = person(&w, &[Role::Engineer]);
@@ -1677,7 +1677,7 @@ fn typed_roofs_are_nodes_that_follow_their_drawn_part() {
         c.snow.ground_snow_psf = 40.0;
         c.building.blocks = vec![main.clone()];
         c.roofs = vec![
-            SnowRoof { id: "r1".into(), thermal: Thermal::ColdVentilated, surface: RoofSurface::Slippery, ..SnowRoof::following(&main) },
+            SnowRoof { id: "r1".into(), thermal: Thermal::ColdVentilated, surface: RoofSurface::Slippery, members: RoofMembers::Trusses, ..SnowRoof::following(&main) },
             SnowRoof { pitch: Some(3.0), r_value: Some(38.0), ventilated: true, ..SnowRoof::new("r2", "Porch") },
         ];
     });
@@ -1685,6 +1685,8 @@ fn typed_roofs_are_nodes_that_follow_their_drawn_part() {
     assert_eq!(read.roofs.len(), 2);
     assert_eq!(read.roofs[0].part.as_deref(), Some("b1"), "the part is an edge, read back as its mark");
     assert_eq!(read.roofs[0].thermal, Thermal::ColdVentilated);
+    assert_eq!(read.roofs[0].members, RoofMembers::Trusses);
+    assert_eq!(read.roofs[1].members, RoofMembers::NotSaid);
     assert_eq!(read.roofs[0].pitch, None, "blank stays blank: read from the drawing");
     assert_eq!(read.roofs[1].name, "Porch");
     assert_eq!(read.roofs[1].r_value, Some(38.0));
