@@ -189,6 +189,7 @@ fn time(node: NodeRef, bytes: &[u8]) -> Result<Converted, String> {
             tag: j.tag,
             source: None,
             why: None,
+            breaks: None,
         },
         |b| TimeJson {
             project: old.project,
@@ -241,6 +242,8 @@ fn timer(_: NodeRef, bytes: &[u8]) -> Result<Converted, String> {
             note: j.note,
             segments: j.segments,
             updated_at: j.updated_at,
+            block: None,
+            offset_minutes: None,
         },
         |b| TimerJson {
             person: old.person,

@@ -856,6 +856,7 @@ fn a_timer_switches_pauses_and_saves_tagged_time() {
         billable: true,
         note: String::new(),
         offset_minutes: -420,
+                block_minutes: None,
     };
 
     assert!(w.svc.my_timer(&boss).unwrap().is_none());
@@ -892,6 +893,7 @@ fn a_timer_switches_pauses_and_saves_tagged_time() {
                 }),
                 billable: Some(false),
                 note: None,
+                block_minutes: None,
             },
         )
         .unwrap();
@@ -997,4 +999,106 @@ fn remove_task(w: &World, p: &Principal, task: NodeRef) -> SesResult<()> {
     let done = w.svc.prepare(p, project, vec![TaskChange::Remove(task)])?;
     w.graph.apply(done.ops)?;
     Ok(())
+}
+
+/// Rewrite the running timer's instants: `(start, end)` in minutes before now.
+fn rewind(w: &World, who: &Principal, runs: &[(i64, Option<i64>)]) {
+    use super::store::{Stored, TimerRec};
+    let id = w.svc.my_timer(who).unwrap().unwrap().id;
+    let mut rec = TimerRec::read(w.svc.graph.as_ref(), id).unwrap().unwrap();
+    let now = ses_ports::now_ms();
+    rec.segments = runs
+        .iter()
+        .map(|(a, b)| ses_ports::Segment {
+            start: now - a * 60_000,
+            end: b.map(|b| now - b * 60_000),
+        })
+        .collect();
+    w.svc.graph.apply(vec![rec.body_op(id).unwrap()]).unwrap();
+}
+
+/// An offset that puts now in the middle of the day, so no test here runs
+/// across midnight.
+fn midday() -> i32 {
+    let minute = (ses_ports::now_ms() / 60_000 % 1440) as i32;
+    12 * 60 - minute
+}
+
+#[test]
+fn short_breaks_are_billed_and_blocks_begin_again() {
+    use ses_ports::{EditTimer, StartTimer, StopTimer, WorkTag};
+    let w = world();
+    let boss = person(&w, "boss", &[Role::Engineer]);
+    let (project, task) = start_project(&w, &boss);
+    let start = |task: NodeRef| StartTimer {
+        task,
+        tag: WorkTag::default(),
+        billable: true,
+        note: String::new(),
+        offset_minutes: midday(),
+        block_minutes: Some(25),
+    };
+    let stop = StopTimer { offset_minutes: midday(), ..Default::default() };
+
+    // 25 minutes, 5 off, 10 more: the break is on the clock and the entry
+    // says so.
+    let t = w.svc.start_timer(&boss, start(task.id)).unwrap().timer.unwrap();
+    assert_eq!(t.block.unwrap().minutes, 25);
+    rewind(&w, &boss, &[(40, Some(15)), (10, None)]);
+    let t = w.svc.my_timer(&boss).unwrap().unwrap();
+    assert_eq!((t.elapsed_ms / 60_000, t.break_ms / 60_000), (40, 5));
+    assert_eq!(t.break_left_ms / 60_000, 10);
+    let done = w.svc.stop_timer(&boss, stop.clone()).unwrap();
+    assert_eq!(done.saved[0].minutes, 40);
+    let mine = w.svc.my_time(&boss).unwrap();
+    assert_eq!((mine[0].minutes, mine[0].breaks), (40, 5));
+
+    // The day remembers: 10 of the 15 minutes are left, so 12 off bills 10.
+    // The break the timer is stopped on is not billed.
+    w.svc.start_timer(&boss, start(task.id)).unwrap();
+    rewind(&w, &boss, &[(60, Some(40)), (28, Some(8))]);
+    let t = w.svc.my_timer(&boss).unwrap().unwrap();
+    assert_eq!((t.elapsed_ms / 60_000, t.break_ms / 60_000), (50, 10));
+    assert!(!t.break_is_paid(0));
+    // Coming back begins the finished block again.
+    let t = w.svc.resume_timer(&boss).unwrap().timer.unwrap();
+    assert_eq!(t.block_left(0).unwrap() / 60_000, 25);
+    w.svc.pause_timer(&boss).unwrap();
+    let done = w.svc.stop_timer(&boss, stop.clone()).unwrap();
+    assert_eq!(done.saved[0].minutes, 50);
+
+    // Lunch is not a break, and a block can be dropped.
+    w.svc.start_timer(&boss, start(task.id)).unwrap();
+    rewind(&w, &boss, &[(90, Some(60)), (30, None)]);
+    let t = w.svc
+        .edit_timer(&boss, EditTimer { block_minutes: Some(0), ..Default::default() })
+        .unwrap()
+        .timer
+        .unwrap();
+    assert_eq!((t.elapsed_ms / 60_000, t.break_ms, t.block), (60, 0, None));
+    w.svc.discard_timer(&boss).unwrap();
+
+    // From a break straight to another task: the first task keeps its break.
+    let eng = person(&w, "eng", &[Role::Admin]);
+    let other = w
+        .svc
+        .create_task(
+            &boss,
+            project.id,
+            NewTask { name: "Drawings".into(), description: String::new(), assignee: None },
+        )
+        .unwrap();
+    w.svc.start_timer(&eng, start(task.id)).unwrap();
+    rewind(&w, &eng, &[(30, Some(5))]);
+    let next = w.svc.start_timer(&eng, start(other.id)).unwrap();
+    assert_eq!(next.saved[0].minutes, 30);
+    assert_eq!(next.timer.unwrap().task, other.id);
+    w.svc.discard_timer(&eng).unwrap();
+
+    // Work that is not billed has no billed breaks.
+    w.svc
+        .start_timer(&eng, StartTimer { billable: false, ..start(task.id) })
+        .unwrap();
+    rewind(&w, &eng, &[(30, Some(20)), (15, None)]);
+    assert_eq!(w.svc.my_timer(&eng).unwrap().unwrap().elapsed_ms / 60_000, 25);
 }

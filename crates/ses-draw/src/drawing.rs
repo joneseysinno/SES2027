@@ -17,6 +17,7 @@ use crate::detail::{Detail, Made, unfitted, wrong};
 use crate::field::Field;
 use crate::keep::Kept;
 use crate::profile::{Measure, Profile};
+use crate::sets::{Common, Set};
 
 /// A face of a piece. A face keeps its name when sizes change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -98,6 +99,14 @@ pub struct Piece {
     /// How far the face is pulled; zero until it is a solid.
     #[serde(default, skip_serializing_if = "none")]
     pub pull: Length,
+    /// The face its end runs up to (ADR 0140). The pull is worked out from
+    /// it again when either piece moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upto: Option<On>,
+    /// What was typed, or pinned since, and does not move under the hand:
+    /// its place each way along the face, and its length.
+    #[serde(default, skip_serializing_if = "unpinned")]
+    pub pins: [bool; 3],
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,6 +116,9 @@ pub struct Drawing {
     /// The details its joints are made to.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<Detail>,
+    /// Rows and pieces of one length.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sets: Vec<Set>,
 }
 
 /// A face's own axes: `z` out of it.
@@ -142,6 +154,10 @@ fn unkept(k: &Kept) -> bool {
     *k == [None; 2]
 }
 
+fn unpinned(p: &[bool; 3]) -> bool {
+    *p == [false; 3]
+}
+
 fn none(l: &Length) -> bool {
     l.is_zero()
 }
@@ -175,6 +191,8 @@ impl Piece {
                 up: lo.z,
             },
             pull: hi.z - lo.z,
+            upto: None,
+            pins: [false; 3],
         }
     }
 
@@ -257,7 +275,7 @@ impl Piece {
     }
 
     /// A face's plane in the piece's own axes.
-    fn face(&self, id: FaceId) -> Option<Plane> {
+    pub(crate) fn face(&self, id: FaceId) -> Option<Plane> {
         let out = if self.pull < Length::ZERO { -1.0 } else { 1.0 };
         // A cap facing z times `s`, seen from outside.
         let cap = |z: Length, s: f64| {
@@ -303,7 +321,7 @@ impl Piece {
     }
 
     /// Where the piece's own axes are on the face it sits on.
-    fn frame_on(&self, base: Plane) -> Frame {
+    pub(crate) fn frame_on(&self, base: Plane) -> Frame {
         let mut at = base.point(self.at);
         if let Shape::Thing { up, .. } = &self.shape {
             at = at + LVec3::from_q(base.normal() * q(*up));
@@ -447,10 +465,12 @@ impl Drawing {
         for p in mine.pieces.iter().filter(|p| !base.get(p.id).is_some_and(|w| w.same(p))) {
             let id = renamed.get(&p.id).copied().unwrap_or(p.id);
             let to = |on: Option<On>| Some(On { piece: *renamed.get(&on?.piece)?, ..on? });
-            let (on, over) = (to(p.on), to(p.over));
+            let (on, over, upto) = (to(p.on), to(p.over), to(p.upto));
             if let Some(o) = out.get_mut(id) {
                 o.on = on.or(o.on);
                 o.over = over.or(o.over);
+                o.upto = upto.or(o.upto);
+                o.kept = o.kept.map(|k| k.map(|k| k.renamed(&renamed)));
                 if let Shape::Joint { detail, .. } = &mut o.shape {
                     *detail = details.get(detail).copied().unwrap_or(*detail);
                 }
@@ -466,6 +486,9 @@ impl Drawing {
         {
             out.remove(id);
         }
+        out.rebase_sets(base, mine, &renamed);
+        // What ran up to one or was in line with it stays as it was.
+        out.let_ends_go();
         // A joint whose detail someone took out: as it was.
         for p in out.pieces.clone() {
             if let Some(id) = p.detail().filter(|&id| out.detail(id).is_none())
@@ -508,7 +531,7 @@ impl Drawing {
             }
             // The ground has nothing to keep to.
             if p.on.is_none() {
-                p.kept = [None; 2];
+                p.kept = p.kept.map(|k| k.filter(|k| k.with().is_some()));
             }
         }
         out
@@ -526,28 +549,36 @@ impl Drawing {
         }));
         let to = |on: Option<On>| on.and_then(|on| Some(On { piece: *ids.get(&on.piece)?, ..on }));
         for p in &other.pieces {
-            let mut p = Piece { id: ids[&p.id], on: to(p.on), over: to(p.over), ..p.clone() };
+            let mut p = Piece { id: ids[&p.id], on: to(p.on), over: to(p.over), upto: to(p.upto), ..p.clone() };
+            p.kept = p.kept.map(|k| k.map(|k| k.renamed(&ids)));
             if let Shape::Joint { detail, .. } = &mut p.shape {
                 *detail += last;
             }
             self.pieces.push(p);
         }
+        self.sets.extend(other.sets.iter().map(|s| Set {
+            kind: s.kind,
+            members: s.members.iter().filter_map(|m| ids.get(m).copied()).collect(),
+        }));
     }
 
     /// As it is stored: without the things of the model that nothing sits
     /// on, old details nothing uses, and what is worked out.
     pub fn tidy(&self) -> Drawing {
         let mut out = self.bare();
-        out.keep_things(None);
+        // In the order the store answers them, so a save's echo is the same.
+        out.sets.sort();
+        out.keep_things(&[]);
         out.keep_details();
         out
     }
 
-    /// Forget things of the model nothing sits on, except `but`.
-    pub fn keep_things(&mut self, but: Option<&str>) {
-        let used: Vec<u32> = self.pieces.iter().filter_map(|p| p.on.map(|o| o.piece)).collect();
+    /// Forget things of the model that nothing has its place or length from,
+    /// except those in `but`.
+    pub fn keep_things(&mut self, but: &[&str]) {
+        let used: Vec<u32> = self.pieces.iter().flat_map(|p| self.leans(p)).collect();
         self.pieces
-            .retain(|p| p.thing().is_none_or(|k| used.contains(&p.id) || Some(k) == but));
+            .retain(|p| p.thing().is_none_or(|k| used.contains(&p.id) || but.contains(&k)));
     }
 
     /// The piece standing for thing `key` of the model.
@@ -599,6 +630,8 @@ impl Drawing {
             self.let_down(j);
             self.pieces.retain(|p| p.id != j);
         }
+        self.mend_sets();
+        self.let_ends_go();
         before - self.pieces.len()
     }
 
@@ -623,7 +656,7 @@ impl Drawing {
         out
     }
 
-    fn place(&self, p: &Piece, out: &mut BTreeMap<u32, Frame>, deep: usize) -> Frame {
+    pub(crate) fn place(&self, p: &Piece, out: &mut BTreeMap<u32, Frame>, deep: usize) -> Frame {
         if let Some(f) = out.get(&p.id) {
             return *f;
         }
@@ -704,7 +737,15 @@ impl Drawing {
                     return Err(format!("{name} sits on itself"));
                 }
             }
-            Drawing::check_kept(p)?;
+            if self.leans_on(p.id, p.id) {
+                return Err(format!("{name} is placed by a piece that is placed by it"));
+            }
+            if let Some(to) = p.upto {
+                if self.get(to.piece).is_none() || p.detail().is_some() {
+                    return Err(format!("{name} runs up to piece {}, which is not there", to.piece));
+                }
+            }
+            self.check_kept(p)?;
             match (p.detail(), p.on, p.over) {
                 (None, _, None) => {}
                 (Some(d), Some(_), Some(over)) => {
@@ -736,7 +777,7 @@ impl Drawing {
             }
             d.check()?;
         }
-        Ok(())
+        self.check_sets()
     }
 
     /// What the window draws. Points and open lines have no surface; the
@@ -808,6 +849,26 @@ impl Drawing {
             {
                 g.link(Link::new("joins").at(a, "end").at(b, face_name(over.face)));
             }
+            if let Some(to) = p.upto
+                && let (Some(&a), Some(&b)) = (at.get(&p.id), at.get(&to.piece))
+            {
+                g.link(Link::new("up_to").at(a, "end").at(b, face_name(to.face)));
+            }
+        }
+        for p in &self.pieces {
+            for (way, keep) in ["across", "along"].into_iter().zip(p.kept) {
+                if let Some(&b) = keep.and_then(|k| k.with()).and_then(|o| at.get(&o)) {
+                    g.link(Link::new("lines_up").at(at[&p.id], way).at(b, "with"));
+                }
+            }
+        }
+        for s in &self.sets {
+            let kind = match s.kind {
+                Common::Even => "evenly_spaced",
+                Common::Same => "same_length",
+            };
+            let members = s.members.iter().filter_map(|m| at.get(m));
+            g.link(members.fold(Link::new(kind), |l, &n| l.at(n, "member")));
         }
         // One detail, and every place it is used.
         for d in &self.details {
@@ -859,6 +920,8 @@ mod tests {
             lay: None,
             shape: Shape::Named("W10x22".into()),
             pull: ft(9),
+            upto: None,
+            pins: [false; 3],
         });
         let beam = d.add(Piece {
             id: 0,
@@ -869,6 +932,8 @@ mod tests {
             lay: Some([ft(1), Length::ZERO]),
             shape: Shape::Named("W12x26".into()),
             pull: ft(20),
+            upto: None,
+            pins: [false; 3],
         });
         (d, col, beam)
     }
@@ -903,6 +968,8 @@ mod tests {
                     lay: None,
                     shape: Shape::Drawn { pts: pts.clone(), closed: true },
                     pull,
+                    upto: None,
+            pins: [false; 3],
                 };
                 let mid = DVec3::new(q(ft(2)), q(ft(1)), q(pull) / 2.0);
                 for id in [FaceId::Start, FaceId::End, FaceId::Side(0), FaceId::Side(1), FaceId::Side(3)] {

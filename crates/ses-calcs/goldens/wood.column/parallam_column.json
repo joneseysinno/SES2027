@@ -1,6 +1,6 @@
 {
   "method": "wood.column",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "input": {
     "areas": [
       {
@@ -32,6 +32,7 @@
     "base": "concrete",
     "depth_in": 5.25,
     "ecc_in": 0.0,
+    "ecc_share": 1.0,
     "ends": "pinned",
     "fastening": "nailed",
     "glulam": "24F-V4",
@@ -53,6 +54,7 @@
     "self_weight": true,
     "sheathed": false,
     "species": "DougFirLarch",
+    "temperature": "to100",
     "weak_unbraced_ft": 0.0,
     "wet": false,
     "width_in": 5.25,

@@ -20,6 +20,7 @@ serde_json = { workspace = true }
 ses-criteria = { workspace = true }
 
 [dev-dependencies]
+ses-formula = { workspace = true }
 ses-book = { workspace = true }
 ses-codes = { workspace = true }
 ses-graph = { workspace = true }

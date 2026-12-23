@@ -15,6 +15,7 @@ pub mod directory;
 pub mod error;
 pub mod evidence;
 pub mod files;
+pub mod focus;
 pub mod fmt;
 pub mod graph;
 pub mod lens;
@@ -31,7 +32,7 @@ pub mod client;
 #[cfg(feature = "server")]
 pub mod http;
 
-pub use billing::{ActivityLog, BillableLine, BillableTime, Draw};
+pub use billing::{ActivityLog, BillableLine, BillableTime, Draw, line_amount};
 pub use building::{BuildingSource, NoBuilding, SurfaceLoads};
 pub use catalog::{CatalogProduct, CatalogQuantity, CatalogRead};
 #[cfg(feature = "server")]

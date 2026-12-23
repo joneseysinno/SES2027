@@ -11,13 +11,20 @@
 //! Rules:
 //! * One timer per person. Starting another stops and saves the first.
 //! * Time is saved only when it is at least half a minute.
+//! * Breaks of up to 20 minutes stay on the clock once work goes on, up to
+//!   15 minutes for every two hours of the day's work begun
+//!   ([`ses_ports::focus`], ADR 0139). The entry says how much of it was break.
+//! * Going from a break straight to another task bills the break to the task
+//!   it followed. Stopping ends the day's work there: that break is not billed.
 //! * Each day is checked against the 24-hour limit before anything is saved;
 //!   if a day would go over (a timer left running overnight), nothing is
 //!   saved and the person enters the real time instead.
 
 use super::store::Stored;
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
+use ses_ports::focus::{DaySoFar, FocusBlock, MINUTE_MS, break_left, paid_breaks};
 use ses_ports::fmt::{local_date, next_local_midnight};
 use ses_ports::{
     EditTimer, Endpoint, NewEdge, NodeRef, Op, Principal, SavedTime, Segment, SesError,
@@ -32,12 +39,22 @@ use super::service::{ProjectRec, ProjectService, TaskRec, TimeRec};
 
 /// Offsets beyond these are not real time zones.
 const MAX_OFFSET: i32 = 14 * 60;
+/// Nobody works in a block longer than this.
+const LONGEST_BLOCK: u32 = 4 * 60;
 
 pub(super) use super::store::TimerRec;
 
 impl TimerRec {
     fn running(&self) -> bool {
         self.segments.last().is_some_and(|s| s.end.is_none())
+    }
+
+    /// Begin a block of `minutes` from now; 0 leaves just the clock.
+    fn begin_block(&mut self, minutes: u32, now: i64) {
+        self.block = (minutes > 0).then(|| FocusBlock {
+            minutes: minutes.min(LONGEST_BLOCK),
+            from_ms: segments_elapsed(&self.segments, now),
+        });
     }
 }
 
@@ -98,7 +115,45 @@ impl ProjectService {
         Ok(None)
     }
 
+    /// The breaks of `rec` that are billed, and how much more break time its
+    /// person's day can bill.
+    fn breaks_of(&self, rec: &TimerRec, now: i64, offset: i32) -> SesResult<(Vec<Segment>, i64)> {
+        // One unbroken run has no breaks, and most timers are one: their
+        // person's entries need not be read.
+        if !rec.billable || (rec.running() && rec.segments.len() < 2) {
+            return Ok((Vec::new(), 0));
+        }
+        let entries = self.entries_of_person(rec.person)?;
+        let so_far = |date: &str| {
+            entries
+                .iter()
+                .filter(|(_, e)| e.date == date)
+                .fold(DaySoFar::default(), |mut d, (_, e)| {
+                    d.break_ms += i64::from(e.breaks) * MINUTE_MS;
+                    d.work_ms += i64::from(e.minutes.saturating_sub(e.breaks)) * MINUTE_MS;
+                    d
+                })
+        };
+        let breaks = paid_breaks(&rec.segments, now, |at| {
+            let date = local_date(at, offset);
+            let day = so_far(&date);
+            (date, day)
+        });
+        // The day of the last run is the one a break now would be on.
+        let last = rec.segments.last().map(|s| s.end.unwrap_or(now)).unwrap_or(now);
+        let today = local_date(last, offset);
+        let on_today = |runs: &[Segment]| {
+            split_by_day(runs, now, offset).get(&today).copied().unwrap_or(0)
+        };
+        let mut day = so_far(&today);
+        day.work_ms += on_today(&rec.segments);
+        day.break_ms += on_today(&breaks);
+        Ok((breaks, break_left(day)))
+    }
+
     fn timer_dto(&self, id: NodeRef, rec: &TimerRec, now: i64) -> SesResult<TimerDto> {
+        let (breaks, break_left_ms) = self.breaks_of(rec, now, rec.offset_minutes)?;
+        let break_ms = segments_elapsed(&breaks, now);
         let task_name = TaskRec::read(self.graph.as_ref(), rec.task)?
             .map(|t| t.name)
             .unwrap_or_default();
@@ -118,7 +173,10 @@ impl ProjectService {
             note: rec.note.clone(),
             segments: rec.segments.clone(),
             running: rec.running(),
-            elapsed_ms: segments_elapsed(&rec.segments, now),
+            elapsed_ms: segments_elapsed(&rec.segments, now) + break_ms,
+            break_ms,
+            break_left_ms,
+            block: rec.block,
             as_of: now,
         })
     }
@@ -159,13 +217,26 @@ impl ProjectService {
         offset: i32,
         minutes: Option<u32>,
     ) -> SesResult<(Vec<SavedTime>, Vec<Op>)> {
+        // Rounded breaks per day; asked for only when the clock decides.
+        let breaks: OnceCell<BTreeMap<String, u32>> = OnceCell::new();
         let days: Vec<(String, u32)> = match minutes {
             Some(0) => Vec::new(),
             Some(m) => {
                 let first = rec.segments.first().map(|s| s.start).unwrap_or(now);
                 vec![(local_date(first, offset), m)]
             }
-            None => minutes_by_day(&split_by_day(&rec.segments, now, offset)),
+            None => {
+                let (paid, _) = self.breaks_of(rec, now, offset)?;
+                let by_day = split_by_day(&paid, now, offset);
+                let _ = breaks.set(
+                    by_day
+                        .into_iter()
+                        .map(|(d, ms)| (d, ((ms + 30_000) / MINUTE_MS) as u32))
+                        .collect(),
+                );
+                let all: Vec<Segment> = rec.segments.iter().copied().chain(paid).collect();
+                minutes_by_day(&split_by_day(&all, now, offset))
+            }
         };
         let project: ProjectRec = self.load(rec.project, spaces::PROJECT, "project")?;
         if !days.is_empty() && project.status == ProjectStatus::Closed {
@@ -202,6 +273,7 @@ impl ProjectService {
                 tag: rec.tag.clone(),
                 source: TimeSource::Timer,
                 why: String::new(),
+                breaks: breaks.get().and_then(|b| b.get(&date)).copied().unwrap_or(0).min(m),
             };
             let id = self.graph.alloc_node(spaces::TIME_ENTRY)?;
             ops.push(entry.body_op(id)?);
@@ -239,7 +311,12 @@ impl ProjectService {
         let now = now_ms();
         let mut saved = Vec::new();
         let mut ops = Vec::new();
-        if let Some((old, rec)) = self.find_timer(p.person)? {
+        if let Some((old, mut rec)) = self.find_timer(p.person)? {
+            // Back from a break onto something else: work goes on now, so
+            // the break belongs to the task it followed.
+            if !rec.running() {
+                rec.segments.push(Segment { start: now, end: Some(now) });
+            }
             let (s, o) = self
                 .closing_ops(old, &rec, now, start.offset_minutes, None)
                 .map_err(|e| {
@@ -248,7 +325,7 @@ impl ProjectService {
             saved = s;
             ops = o;
         }
-        let rec = TimerRec {
+        let mut rec = TimerRec {
             person: p.person,
             project: task.project,
             task: start.task,
@@ -260,7 +337,10 @@ impl ProjectService {
                 end: None,
             }],
             updated_at: now,
+            block: None,
+            offset_minutes: start.offset_minutes,
         };
+        rec.begin_block(start.block_minutes.unwrap_or(0), now);
         let node = self.graph.alloc_node(spaces::TIMER)?;
         ops.push(rec.body_op(node)?);
         ops.push(Op::Link(NewEdge::new(
@@ -305,6 +385,13 @@ impl ProjectService {
         let (node, mut rec) = self.my_timer_or_err(p)?;
         let now = now_ms();
         if !rec.running() {
+            // A finished block starts over after its break; one that was
+            // interrupted goes on where it was.
+            if let Some(b) = rec.block
+                && b.left(segments_elapsed(&rec.segments, now)) <= 0
+            {
+                rec.begin_block(b.minutes, now);
+            }
             rec.segments.push(Segment {
                 start: now,
                 end: None,
@@ -332,6 +419,9 @@ impl ProjectService {
         }
         if let Some(n) = edit.note {
             rec.note = clip(&n);
+        }
+        if let Some(m) = edit.block_minutes {
+            rec.begin_block(m, now);
         }
         rec.updated_at = now;
         self.graph.apply(vec![rec.body_op(node)?])?;

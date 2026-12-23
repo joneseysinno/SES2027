@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1201 provisions, 266 equations (each with golden cases), 1349 table rows.
+Library: 15 editions, 1211 provisions, 266 equations (each with golden cases), 1433 table rows.
 
 ## ASCE 7-16
 
@@ -229,6 +229,7 @@ Scope: every chapter outlined; B, D, E, F2, G2, H1, J2, J3 in depth.
 Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth.
 
 - **1.1.1.4** Lateral force-resisting systems designed per SDPWS: number or title
+- **Table 2.3.3** Temperature factor Ct: number or title
 - **2.3.7** Time effect factor (LRFD only): number or title; row `1.4D` → lambda = 0.6; row `1.2D+1.6L_storage` → lambda = 0.7; row `1.2D+1.6L_occupancy` → lambda = 0.8; row `1.2D+1.6L_impact` → lambda = 1.25; row `1.2D+1.6S` → lambda = 0.8; row `1.2D+1.6Lr` → lambda = 0.8; row `with_W_or_E` → lambda = 1
 - **3.2.1** Span of bending members: note: continuous beams: centre to centre of the bearings
 - **Table 4A** Reference design values for visually graded dimension lumber: row `HF Const` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 975, 600, 150, 405, 1550, 1300000, 470000
@@ -240,12 +241,14 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth.
 Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; diffs to 2018 not yet authored.
 
 - **1.1.1.4** Lateral force-resisting systems designed per SDPWS: number or title
+- **Table 2.3.3** Temperature factor Ct: number or title
 - **Table 2.3.5** Format conversion factor KF: number or title
 - **Table 2.3.6** Resistance factor phi: number or title
 - **2.3.7** Time effect factor (LRFD only): number or title; row `1.4D` → lambda = 0.6; row `1.2D+1.6L_storage` → lambda = 0.7; row `1.2D+1.6L_occupancy` → lambda = 0.8; row `1.2D+1.6L_impact` → lambda = 1.25; row `1.2D+1.6S` → lambda = 0.8; row `1.2D+1.6Lr` → lambda = 0.8; row `with_W_or_E` → lambda = 1
 - **3.2.1** Span of bending members: note: continuous beams: centre to centre of the bearings
 - **3.4.3** Shear design at supports: note: uniform load within d of the support face may be left out of V; a point load there at x from the face may be taken as x/d of itself (3.4.3.1(a))
 - **3.5.2** Long-term loading: note: dry: seasoned lumber, glulam, SCL in dry service; wet: unseasoned lumber or wet service
+- **5.3.10** Shear reduction factor (glulam): number or title
 - **8.3.6** Volume factor: number or title
 - **8.3.7** Repetitive member factor: number or title
 - **Table 12.3.1B** Reduction term, Rd: number or title

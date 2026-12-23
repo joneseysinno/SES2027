@@ -37,6 +37,7 @@ impl ProjectService {
             reject_reason: rec.reject_reason.clone(),
             billed: rec.drawn.is_some(),
             tag: rec.tag.clone(),
+            breaks: rec.breaks,
         })
     }
 
@@ -101,6 +102,7 @@ impl ProjectService {
             tag: new.tag.cleaned(),
             source: TimeSource::Typed,
             why: String::new(),
+            breaks: 0,
         };
         let id = self.graph.alloc_node(spaces::TIME_ENTRY)?;
         self.graph.apply(vec![
@@ -175,6 +177,7 @@ impl ProjectService {
         self.check_day_total(rec.person, &upd.date, upd.minutes, Some(entry))?;
         rec.date = upd.date;
         rec.minutes = upd.minutes;
+        rec.breaks = rec.breaks.min(upd.minutes);
         rec.note = upd.note.trim().to_string();
         rec.billable = upd.billable;
         if let Some(class) = &upd.rate_class {
@@ -314,6 +317,7 @@ impl ProjectService {
         if let Some(m) = fix.minutes {
             validate_minutes(m)?;
             rec.minutes = m;
+            rec.breaks = rec.breaks.min(m);
         }
         if let Some(tag) = fix.tag {
             rec.tag = tag.cleaned();
@@ -375,6 +379,7 @@ impl ProjectService {
             tag: r.tag,
             note: r.note,
             source: r.source,
+            breaks: r.breaks,
             changes,
         }
     }

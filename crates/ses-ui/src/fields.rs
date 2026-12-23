@@ -2,6 +2,7 @@
 //! list of fields plus one submit handler.
 
 mod amounts;
+mod check_entry;
 mod checkbox;
 mod cite;
 mod engineer_input;
@@ -17,8 +18,9 @@ mod unread;
 mod usage;
 
 pub use checkbox::Checkbox;
-pub use cite::{Citation, InfoTable};
-pub use engineer_input::{Choice, EngineerInput, NameValue, read_number, read_plain, read_with};
+pub use check_entry::CheckEntry;
+pub use cite::{Citation, InfoMore, InfoTable};
+pub use engineer_input::{Choice, EngineerInput, NameValue, QuickEntry, read_number, read_plain, read_with};
 pub use entries::{ChoiceEntry, NumberEntry, TextEntry};
 pub use engineer_output::EngineerOutput;
 pub use field::Field;

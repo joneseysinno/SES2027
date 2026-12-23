@@ -10,17 +10,29 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
+use rust_decimal::Decimal;
 use ses_ports::client::{ApiClient, ApiError};
-use ses_ports::fmt::clock;
-use ses_ports::{
-    EditTimer, NodeRef, StartTimer, StopTimer, TimerDto, TimerOutcome, WorkTag, now_ms,
+use ses_ports::fmt::{clock, local_date};
+use ses_ports::focus::{
+    BREAK_NUDGE_MS, LONGEST_PAID_BREAK_MS, MINUTE_MS, RateAsk, WorkFacts, suggest_block,
 };
-use ses_ui::{Button, EngineerInput, hours_minutes, parse_duration, use_api};
+use ses_ports::{
+    EditTimer, NodeRef, StartTimer, StopTimer, TimerDto, TimerOutcome, WorkTag, line_amount, now_ms,
+};
+use ses_ui::{Button, EngineerInput, fmt_money, hours_minutes, parse_duration, use_api};
+use suite_plan::dto::MyWorkItem;
+use suite_plan::{client, next};
 
 /// The project suite owns timers; these are its routes.
 const TIMER: &str = "/api/project/timer";
 /// The invoice suite owns the list of types of work (names only).
 pub(crate) const RATE_CLASSES: &str = "/api/invoice/rate-classes";
+
+/// What hours of work are billed at. Refused to people who may not see
+/// rates, and then no amounts are shown.
+const RATES_FOR: &str = "/api/invoice/rates-for";
+/// The person's own time, from the project suite.
+const MY_TIME: &str = "/api/project/time/mine";
 
 /// A timer left running longer than this asks for the real time on stop.
 const LONG_MS: i64 = 10 * 3_600_000;
@@ -39,6 +51,11 @@ pub struct TimerState {
 }
 
 impl TimerState {
+    /// Milliseconds since the server's answer, on this computer's clock.
+    fn since(&self) -> i64 {
+        now_ms() - self.fetched_at
+    }
+
     pub fn elapsed_now(&self) -> i64 {
         self.timer
             .as_ref()
@@ -91,6 +108,7 @@ fn same_timer(a: Option<&TimerDto>, b: Option<&TimerDto>) -> bool {
                 && a.tag == b.tag
                 && a.billable == b.billable
                 && a.note == b.note
+                && a.block == b.block
         }
         _ => false,
     }
@@ -174,7 +192,9 @@ impl TimerControls {
 
     /// Start on a card (whole card when `tag.item` is empty). Any other
     /// timer is stopped and saved first.
-    pub fn start(&self, task: NodeRef, tag: WorkTag, billable: bool) {
+    ///
+    /// `facts` choose how long a stretch to go for, so starting is one click.
+    pub fn start(&self, task: NodeRef, tag: WorkTag, billable: bool, facts: WorkFacts) {
         let api = self.api.clone();
         let body = StartTimer {
             task,
@@ -182,6 +202,7 @@ impl TimerControls {
             billable,
             note: String::new(),
             offset_minutes: local_offset_minutes(),
+            block_minutes: Some(suggest_block(facts).minutes),
         };
         self.run(async move { api.post(&format!("{TIMER}/start"), &body).await });
     }
@@ -194,6 +215,11 @@ impl TimerControls {
     pub fn resume(&self) {
         let api = self.api.clone();
         self.run(async move { api.post_empty(&format!("{TIMER}/resume")).await });
+    }
+
+    /// Begin a new stretch from now; 0 leaves just the clock.
+    pub fn block(&self, minutes: u32) {
+        self.edit(EditTimer { block_minutes: Some(minutes), ..Default::default() });
     }
 
     pub fn edit(&self, edit: EditTimer) {
@@ -240,55 +266,347 @@ pub fn TimerClock(#[props(default)] class: String) -> Element {
     }
 }
 
-/// The running timer in the sidebar, on every screen: what it is on, the
-/// clock, pause or resume, and stop.
+/// Two soft notes. Quietly does nothing where the window may not play sound.
+fn ring() {
+    let _ = document::eval(
+        "try { const c = new (window.AudioContext || window.webkitAudioContext)(); \
+         [[660, 0], [880, .22]].forEach(([f, t]) => { const o = c.createOscillator(), g = c.createGain(); \
+         o.frequency.value = f; o.connect(g); g.connect(c.destination); const s = c.currentTime + t; \
+         g.gain.setValueAtTime(.0001, s); g.gain.exponentialRampToValueAtTime(.18, s + .03); \
+         g.gain.exponentialRampToValueAtTime(.0001, s + .6); o.start(s); o.stop(s + .65); }); \
+         setTimeout(() => c.close(), 1500); } catch (e) {}",
+    );
+}
+
+/// A moment worth a sound, named so each rings once: a stretch that is up,
+/// or a break that has had its five minutes. Only just after it happens:
+/// opening the app an hour later does not ring.
+fn due_to_ring(s: &TimerState) -> Option<(NodeRef, usize, i64)> {
+    const JUST_NOW_MS: i64 = 30_000;
+    let t = s.timer.as_ref()?;
+    let since = s.since();
+    if t.running {
+        let left = t.block_left(since)?;
+        (-JUST_NOW_MS..=0)
+            .contains(&left)
+            .then(|| (t.id, t.segments.len(), t.block.map(|b| b.from_ms).unwrap_or(0)))
+    } else {
+        let over = t.away_for(since)? - BREAK_NUDGE_MS;
+        (0..=JUST_NOW_MS).contains(&over).then_some((t.id, t.segments.len(), -1))
+    }
+}
+
+/// Whole minutes in `ms`, any part of one counting.
+fn minutes_up(ms: i64) -> i64 {
+    (ms.max(0) + MINUTE_MS - 1) / MINUTE_MS
+}
+
+/// What a break is doing to the bill, in one line.
+fn break_line(t: &TimerDto, since: i64) -> String {
+    let away = t.away_for(since).unwrap_or(0);
+    if !t.billable {
+        "This work is not billed".into()
+    } else if t.break_is_paid(since) {
+        let left = LONGEST_PAID_BREAK_MS.min(t.break_left_ms) - away;
+        format!("Billed if you are back within {} min", minutes_up(left))
+    } else if away <= LONGEST_PAID_BREAK_MS && t.break_left_ms >= MINUTE_MS {
+        format!("{} min of it is billed", t.break_left_ms / MINUTE_MS)
+    } else if away > LONGEST_PAID_BREAK_MS {
+        "Over 20 min: not billed".into()
+    } else {
+        "Not billed: today's break time is used".into()
+    }
+}
+
+/// A day's own time entry, as much of it as an amount needs.
+#[derive(serde::Deserialize, Clone, PartialEq)]
+struct Mine {
+    project: NodeRef,
+    date: String,
+    minutes: u32,
+    billable: bool,
+    #[serde(flatten)]
+    tag: WorkTag,
+}
+
+/// The person's time saved today, reloaded when a timer saves some.
+fn use_today() -> Resource<Vec<Mine>> {
+    let api = use_api();
+    let version = use_timer_version();
+    use_resource(move || {
+        let api = api.clone();
+        let _ = version();
+        async move {
+            let today = local_date(now_ms(), local_offset_minutes());
+            let mut all = api.get::<Vec<Mine>>(MY_TIME).await.unwrap_or_default();
+            all.retain(|e| e.date == today);
+            all
+        }
+    })
+}
+
+/// Hourly rates for everything today's time and the timer are on. None when
+/// the person may not see rates.
+fn use_rates(today: Resource<Vec<Mine>>) -> Resource<Option<Vec<(RateAsk, Option<Decimal>)>>> {
+    let api = use_api();
+    let state = use_timer();
+    let asks = use_memo(move || {
+        let mut out: Vec<RateAsk> = today
+            .read()
+            .iter()
+            .flatten()
+            .map(|e| RateAsk { project: e.project, class: e.tag.rate_class.clone() })
+            .collect();
+        if let Some(t) = &state.read().timer {
+            out.push(RateAsk { project: t.project, class: t.tag.rate_class.clone() });
+        }
+        out.sort();
+        out.dedup();
+        out
+    });
+    use_resource(move || {
+        let api = api.clone();
+        let asks = asks();
+        async move {
+            if asks.is_empty() {
+                return Some(Vec::new());
+            }
+            let got: Vec<Option<Decimal>> = api.post(RATES_FOR, &asks).await.ok()?;
+            Some(asks.into_iter().zip(got).collect())
+        }
+    })
+}
+
+/// The person's next card, when no timer is on. Looked up again now and then
+/// and whenever a timer stops.
+fn use_next() -> Resource<Option<MyWorkItem>> {
+    let api = use_api();
+    let state = use_timer();
+    let idle = use_memo(move || state.read().timer.is_none());
+    let version = use_timer_version();
+    let mut look = use_signal(|| 0u32);
+    use_future(move || async move {
+        loop {
+            tokio_sleep(Duration::from_secs(120)).await;
+            if *idle.peek() {
+                look += 1;
+            }
+        }
+    });
+    use_resource(move || {
+        let api = api.clone();
+        let idle = idle();
+        let _ = (look(), version());
+        async move {
+            if !idle {
+                return None;
+            }
+            let items: Vec<MyWorkItem> = api.get(&client::my_work()).await.ok()?;
+            next::pick(&items).cloned()
+        }
+    })
+}
+
+/// The timer in the sidebar, on every screen. With nothing running it offers
+/// the person's next step, one click to start. Running, it shows the clock,
+/// what it bills, and the time left in the stretch; when that is up it asks,
+/// and keeps counting until answered. On a break it says whether the break
+/// is still on the bill.
 #[component]
 pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
     let state = use_timer();
     let controls = use_timer_controls();
     let mut fixing = use_signal(|| false);
     let mut real = use_signal(String::new);
-    let s = state();
-    let Some(t) = s.timer.clone() else {
-        // A saved note stays until the next action.
-        return rsx! {
-            if let Some(n) = s.notice.clone() {
-                div { class: "timer-bar quiet", "✓ {n}" }
+    let mut choosing = use_signal(|| false);
+    let mut money = use_signal(|| true);
+    let mut rang = use_signal(|| None::<(NodeRef, usize, i64)>);
+    let mut tick = use_signal(|| 0u64);
+    let today = use_today();
+    let rates = use_rates(today);
+    let next = use_next();
+    use_future(move || async move {
+        loop {
+            tokio_sleep(Duration::from_secs(1)).await;
+            if state.peek().timer.is_none() {
+                continue;
             }
+            tick += 1;
+            let due = due_to_ring(&state.peek());
+            if due.is_some() && due != *rang.peek() {
+                rang.set(due);
+                ring();
+            }
+        }
+    });
+    let _ = tick();
+    let s = state();
+
+    // Time and money today: what is saved, plus what is on the clock.
+    let rate_of = |project: NodeRef, class: &str| -> Option<Decimal> {
+        rates
+            .read()
+            .iter()
+            .flatten()
+            .flatten()
+            .find(|(a, _)| a.project == project && a.class == class)
+            .and_then(|(_, r)| *r)
+    };
+    let on_clock = (s.elapsed_now() / MINUTE_MS) as u32;
+    let mut day_minutes = 0;
+    let mut day_money = Decimal::ZERO;
+    for e in today.read().iter().flatten() {
+        day_minutes += e.minutes;
+        if e.billable && let Some(r) = rate_of(e.project, &e.tag.rate_class) {
+            day_money += line_amount(e.minutes, r);
+        }
+    }
+    let mut amount = None;
+    if let Some(t) = &s.timer {
+        day_minutes += on_clock;
+        if t.billable && let Some(r) = rate_of(t.project, &t.tag.rate_class) {
+            let a = line_amount(on_clock, r);
+            day_money += a;
+            amount = Some((a, r));
+        }
+    }
+    let day = rsx! {
+        if day_minutes > 0 {
+            div { class: "timer-day",
+                span { "Today {hours_minutes(day_minutes)}" }
+                if !day_money.is_zero() {
+                    button { class: "timer-money", title: if money() { "Billed today, before approval. Click to hide amounts." } else { "Show amounts" },
+                        onclick: move |_| { let v = *money.peek(); money.set(!v); },
+                        if money() { "{fmt_money(day_money)}" } else { "$ ···" }
+                    }
+                }
+            }
+        }
+    };
+
+    let Some(t) = s.timer.clone() else {
+        let offer = next.read().clone().flatten();
+        return rsx! {
             if let Some(e) = s.error.clone() {
                 div { class: "timer-bar bad", "{e}" }
             }
+            if let Some(n) = s.notice.clone() {
+                div { class: "timer-bar quiet", "✓ {n}" }
+            }
+            if offer.is_some() || day_minutes > 0 {
+                div { class: "timer-bar",
+                    if let Some(m) = offer {
+                        {
+                            let tag = next::tag(&m.task);
+                            let facts = next::facts(&m.task, &tag.item);
+                            let go = suggest_block(facts);
+                            let (task, billable, project) = (m.task.id, m.task.billable, m.project.id);
+                            let label = tag.item_label.clone();
+                            let c = controls.clone();
+                            rsx! {
+                                div { class: "timer-what", onclick: move |_| on_open.call(project), title: "Open the project's plan",
+                                    div { class: "timer-sub", "Next up · {m.project.code}" }
+                                    div { class: "timer-task", if label.is_empty() { "{m.task.name}" } else { "{label}" } }
+                                    if !label.is_empty() { div { class: "timer-sub", "{m.task.name}" } }
+                                }
+                                div { class: "timer-row",
+                                    Button { small: true, primary: true, busy: s.busy,
+                                        onclick: move |_| c.start(task, tag.clone(), billable, facts),
+                                        "▶ Start {go.minutes} min" }
+                                }
+                                div { class: "timer-sub", "{go.why}" }
+                            }
+                        }
+                    }
+                    {day}
+                }
+            }
         };
     };
-    let (c1, c2, c3, c4, c5) = (
-        controls.clone(),
-        controls.clone(),
-        controls.clone(),
-        controls.clone(),
-        controls.clone(),
-    );
+
+    let since = s.since();
+    let left = t.block_left(since);
+    let up = t.running && left.is_some_and(|l| l <= 0);
+    let block = t.block.map(|b| b.minutes).unwrap_or(0);
+    let done_share = left
+        .map(|l| 100 - (l.max(0) * 100 / (i64::from(block.max(1)) * MINUTE_MS)).min(100))
+        .unwrap_or(0);
+    let rested = t.away_for(since).is_some_and(|a| a >= BREAK_NUDGE_MS);
+    let c = || controls.clone();
+    let (c1, c2, c3, c4, c5, c6, c7) = (c(), c(), c(), c(), c(), c(), c());
     let long = s.elapsed_now() > LONG_MS;
     let project = t.project;
+    let class = match (t.running, up) {
+        (true, true) => "timer-bar on up",
+        (true, false) => "timer-bar on",
+        _ => "timer-bar paused",
+    };
     rsx! {
-        div { class: if t.running { "timer-bar on" } else { "timer-bar paused" },
+        div { class: "{class}",
             div { class: "timer-what", onclick: move |_| on_open.call(project), title: "Open the project's plan",
-                div { class: "timer-task", "{t.task_name}" }
+                div { class: "timer-task", if t.tag.item_label.is_empty() { "{t.task_name}" } else { "{t.tag.item_label}" } }
                 div { class: "timer-sub",
                     "{t.project_code}"
-                    if !t.tag.item_label.is_empty() { " · {t.tag.item_label}" }
+                    if !t.tag.item_label.is_empty() { " · {t.task_name}" }
                     if !t.billable { " · non-billable" }
                 }
             }
             div { class: "timer-row",
                 TimerClock {}
-                if t.running {
-                    Button { small: true, busy: s.busy, onclick: move |_| c1.pause(), "Pause" }
-                } else {
-                    Button { small: true, busy: s.busy, onclick: move |_| c2.resume(), "Resume" }
+                if let Some((a, r)) = amount {
+                    if money() {
+                        span { class: "timer-amount", title: "Billed so far at {fmt_money(r)} an hour, before approval", "{fmt_money(a)}" }
+                    }
                 }
-                Button { small: true, primary: true, busy: s.busy,
-                    onclick: move |_| if long { fixing.set(true) } else { c3.stop(None) },
-                    "Stop"
+            }
+            if t.running {
+                if let Some(l) = left {
+                    if up {
+                        div { class: "timer-ask", "{block} min done. Still going?" }
+                    } else {
+                        div { class: "timer-left", div { style: "width:{done_share}%" } }
+                        button { class: "timer-len", title: "Change the length",
+                            onclick: move |_| { let v = *choosing.peek(); choosing.set(!v); },
+                            "{minutes_up(l)} min left" }
+                    }
+                } else {
+                    button { class: "timer-len", onclick: move |_| { let v = *choosing.peek(); choosing.set(!v); }, "Set a length" }
+                }
+                if choosing() && !up {
+                    div { class: "timer-row",
+                        for (n, label) in [(10, "10"), (25, "25"), (50, "50"), (0, "Just a clock")] {
+                            {
+                                let c = c4.clone();
+                                rsx! {
+                                    button { key: "{n}", class: if n == block { "tbtn on" } else { "tbtn" }, disabled: s.busy,
+                                        onclick: move |_| { c.block(n); choosing.set(false); }, "{label}" }
+                                }
+                            }
+                        }
+                    }
+                }
+                div { class: "timer-row",
+                    if up {
+                        Button { small: true, primary: true, busy: s.busy, onclick: move |_| c6.block(block), "Yes" }
+                    }
+                    Button { small: true, busy: s.busy, onclick: move |_| c1.pause(), "Break" }
+                    Button { small: true, busy: s.busy,
+                        onclick: move |_| if long { fixing.set(true) } else { c3.stop(None) },
+                        "Stop"
+                    }
+                }
+            } else {
+                div { class: "timer-ask",
+                    if rested { "Ready to go back? " } else { "On a break " }
+                    "{clock(t.away_for(since).unwrap_or(0))}"
+                }
+                div { class: "timer-sub", "{break_line(&t, since)}" }
+                div { class: "timer-row",
+                    Button { small: true, primary: true, busy: s.busy, onclick: move |_| c2.resume(), "I'm back" }
+                    Button { small: true, busy: s.busy,
+                        onclick: move |_| if long { fixing.set(true) } else { c3.stop(None) },
+                        "Stop"
+                    }
                 }
             }
             if fixing() || long {
@@ -300,7 +618,7 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
                         Button { small: true, primary: true, busy: s.busy,
                             onclick: move |_| {
                                 if let Some(m) = parse_duration(&real()) {
-                                    c4.stop(Some(m));
+                                    c7.stop(Some(m));
                                     real.set(String::new());
                                     fixing.set(false);
                                 }
@@ -314,6 +632,7 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
             if let Some(e) = s.error.clone() {
                 div { class: "timer-sub bad-text", "{e}" }
             }
+            {day}
         }
     }
 }
@@ -330,6 +649,9 @@ pub fn TimerButtons(
     /// Count a timer on any step of the task as "here" (for card faces).
     #[props(default)]
     any_step: bool,
+    /// What the plan knows about it; picks the length of the stretch.
+    #[props(default)]
+    facts: WorkFacts,
 ) -> Element {
     let state = use_timer();
     let controls = use_timer_controls();
@@ -345,19 +667,25 @@ pub fn TimerButtons(
         controls.clone(),
     );
     let elsewhere = s.timer.is_some() && here.is_none();
-    let title = if elsewhere {
-        "Start here (your other timer is stopped and saved)"
+    let stretch = suggest_block(facts).minutes;
+    let what = if tag.item_label.is_empty() {
+        String::new()
     } else {
-        "Start a timer"
+        format!(" on \"{}\"", tag.item_label)
+    };
+    let title = if elsewhere {
+        format!("Start {stretch} min{what} (your other timer is stopped and saved)")
+    } else {
+        format!("Start {stretch} min{what}")
     };
     match here {
         Some(t) => rsx! {
             span { class: "timer-buttons", onclick: move |e| e.stop_propagation(),
                 TimerClock {}
                 if t.running {
-                    button { class: "tbtn", title: "Pause", disabled: s.busy, onclick: move |_| c1.pause(), "‖" }
+                    button { class: "tbtn", title: "Take a break: up to 20 minutes stays on the bill once you are back", disabled: s.busy, onclick: move |_| c1.pause(), "‖" }
                 } else {
-                    button { class: "tbtn", title: "Resume", disabled: s.busy, onclick: move |_| c2.resume(), "▶" }
+                    button { class: "tbtn", title: "Back to work", disabled: s.busy, onclick: move |_| c2.resume(), "▶" }
                 }
                 button { class: "tbtn stop", title: "Stop and save", disabled: s.busy, onclick: move |_| c3.stop(None), "■" }
             }
@@ -365,7 +693,7 @@ pub fn TimerButtons(
         None => rsx! {
             span { class: "timer-buttons", onclick: move |e| e.stop_propagation(),
                 button { class: if compact { "tbtn" } else { "tbtn start" }, title: "{title}", disabled: s.busy || disabled,
-                    onclick: move |_| c4.start(task, tag.clone(), billable),
+                    onclick: move |_| c4.start(task, tag.clone(), billable, facts),
                     if compact { "▶" } else { "▶ Start timer" }
                 }
             }

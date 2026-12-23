@@ -234,6 +234,40 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     )
                 }),
             ));
+            // The engineer's own values (2026-12-23): a header in snow that
+            // stays all winter, a factor for each kind of box.
+            {
+                use ses_wood::beam::own::OwnValues;
+                let why = || "Snow stays all winter at 7,000 ft".to_string();
+                let mut own = WoodBeamInput {
+                    unbraced_ft: 6.25,
+                    temperature: ses_wood::beam::Temperature::To125,
+                    shear_at_d: false,
+                    own: OwnValues { cd_snow: Some(1.0), ct_e: Some(1.0), cb: Some(1.1), other_fb: Some(0.95), other_fv: Some(0.9), fb: Some(1000.0), cr: Some(1.15), cf: Some(1.05), le_ft: Some(10.0), why: why(), ..OwnValues::default() },
+                    ..header(6.0)
+                };
+                for (name, ..) in OwnValues::FIELDS {
+                    own.claim(name);
+                }
+                out.push(Case::new("header_with_own_factors", to(own)));
+                // Every edge and span choice on a beam of two spans.
+                let mut two = WoodBeamInput {
+                    supports: [0.0, 12.0, 20.0].map(|x| Support { x_ft: x, ..hard(5.5) }).to_vec(),
+                    positions_to: PositionsTo::Center,
+                    overhang_right_ft: 2.0,
+                    plies: 4.0,
+                    nominal: ses_wood::Nominal::N2x12,
+                    pattern_live: false,
+                    pattern_snow: false,
+                    overhang_limit: 1.0,
+                    own: OwnValues { fb_neg: Some(800.0), cl: Some(1.0), cl_bottom: Some(0.9), b_in: Some(5.75), density_pcf: Some(50.0), g_shear: Some(100_000.0), ..OwnValues::default() },
+                    ..header(12.0)
+                };
+                for (name, ..) in OwnValues::FIELDS {
+                    two.claim(name);
+                }
+                out.push(Case::new("two_spans_with_own_factors", to(two)));
+            }
             // Tapered loads (2026-12-22): a header under a hip (its load
             // width runs out), drifted snow against a wall, and a gable
             // wall that rises and falls.
@@ -333,6 +367,27 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     ..WoodColumnInput::default()
                 }),
             ));
+            // The engineer's own values (2026-12-23): a built-up post with
+            // most of its boxes typed in, and one with CP and CL set.
+            {
+                use ses_wood::column::own::OwnValues;
+                let mut own = WoodColumnInput {
+                    kind: ColumnKind::BuiltUp,
+                    base: Base::SpfPlate,
+                    ecc_in: 1.0,
+                    ecc_share: 0.5,
+                    temperature: ses_wood::own::Temperature::To125,
+                    own: OwnValues { cd_snow: Some(1.0), ct_e: Some(1.0), other_fc: Some(0.9), other_fb: Some(1.15), fc: Some(1300.0), e_min: Some(500_000.0), kf: Some(0.75), c: Some(0.85), cb: Some(1.1), d_in: Some(5.4), why: "Tested on site".into(), ..OwnValues::default() },
+                    ..WoodColumnInput::default()
+                };
+                let mut held = WoodColumnInput { ecc_in: 1.0, wind_psf: 25.0, wind_width_ft: 3.0, own: OwnValues { cp: Some(0.8), cl: Some(0.95), cd_wind: Some(1.33), ..OwnValues::default() }, ..WoodColumnInput::default() };
+                for (name, ..) in OwnValues::FIELDS {
+                    own.claim(name);
+                    held.claim(name);
+                }
+                out.push(Case::new("built_up_with_own_factors", to(own)));
+                out.push(Case::new("post_with_own_cp_and_cl", to(held)));
+            }
             // A Weyerhaeuser Parallam 1.8E column, 5 1/4 x 5 1/4, 14 ft.
             out.push(Case::new(
                 "parallam_column",

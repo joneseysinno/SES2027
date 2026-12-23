@@ -100,6 +100,37 @@ impl Schema {
         out
     }
 
+    /// What the info part of an input lacks, for the test that keeps every
+    /// input explained: what it is, an example, and the code provision or
+    /// where else the value comes from.
+    pub fn unexplained(&self) -> Vec<String> {
+        fn lacks(at: &str, i: &InputSpec, out: &mut Vec<String>) {
+            let mut miss = Vec::new();
+            if i.help.is_none() {
+                miss.push("help");
+            }
+            if i.example.is_none() {
+                miss.push("example");
+            }
+            if i.code.is_empty() && i.basis.is_none() {
+                miss.push("code or basis");
+            }
+            if !miss.is_empty() {
+                out.push(format!("{at}{}: {}", i.path, miss.join(", ")));
+            }
+            if let Kind::Table { columns, .. } = &i.kind {
+                for c in columns {
+                    lacks(&format!("{at}{}/*", i.path), c, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for i in &self.inputs {
+            lacks("", i, &mut out);
+        }
+        out
+    }
+
     /// Check every input of `value` against its limits and choices.
     /// Inputs that do not apply (`when`) are skipped.
     pub fn validate(&self, value: &Value) -> Vec<Problem> {
@@ -144,6 +175,10 @@ pub struct Group {
     /// collapse and jump to. One level only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// Its card starts closed: a category seldom changed. It opens itself
+    /// when it holds a value of the engineer's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folded: bool,
 }
 
 impl Group {
@@ -156,7 +191,13 @@ impl Group {
             view: None,
             report: None,
             parent: None,
+            folded: false,
         }
+    }
+
+    pub fn folded(mut self) -> Self {
+        self.folded = true;
+        self
     }
 
     pub fn under(mut self, parent: &str) -> Self {
@@ -228,6 +269,56 @@ pub struct InputSpec {
     /// that is not 0. How a row is stored does not change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nested: Option<String>,
+    /// A worked example, for the info part: "2x10 joists at 16 in brace the
+    /// top edge: enter 0".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub example: Option<String>,
+    /// Other things to know before changing it, for the info part.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+    /// Where the value comes from when no code provision sets it ("The
+    /// drawings", "Engineer's judgement"). An input has this or `code`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<String>,
+    /// Usual entries, one click each: expressions the box takes (`L/2`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picks: Vec<Pick>,
+}
+
+/// A usual entry of a number input: what the button says and the expression
+/// it types (`L/2`, `0`; empty clears the box, so the calculator's own value
+/// is used).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pick {
+    pub label: String,
+    pub expr: String,
+}
+
+/// The value the method works with where the engineer left an optional input
+/// blank ([`crate::Method::in_use`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InUse {
+    pub path: String,
+    /// In the input's stored unit.
+    pub value: f64,
+    /// Where it comes from: "NDS Table 2.3.2, snow".
+    pub why: String,
+    /// The box holds a value the method leaves out now, and why ("typed for
+    /// DF-L No.2"). Empty: a typed value is used.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub set_aside: String,
+}
+
+impl InUse {
+    pub fn new(path: &str, value: f64, why: impl Into<String>) -> Self {
+        InUse { path: path.into(), value, why: why.into(), set_aside: String::new() }
+    }
+
+    /// The typed value is not the one in use, because `why`.
+    pub fn set_aside(mut self, why: &str) -> Self {
+        self.set_aside = why.into();
+        self
+    }
 }
 
 impl InputSpec {
@@ -246,7 +337,34 @@ impl InputSpec {
             drives: Vec::new(),
             fixed_rows: false,
             nested: None,
+            example: None,
+            notes: Vec::new(),
+            basis: None,
+            picks: Vec::new(),
         }
+    }
+
+    pub fn example(mut self, s: &str) -> Self {
+        self.example = Some(s.into());
+        self
+    }
+
+    /// Add a note to the info part.
+    pub fn note(mut self, s: &str) -> Self {
+        self.notes.push(s.into());
+        self
+    }
+
+    /// Say where the value comes from when no code provision sets it.
+    pub fn basis(mut self, s: &str) -> Self {
+        self.basis = Some(s.into());
+        self
+    }
+
+    /// Offer usual entries: `(button, expression)`.
+    pub fn picks(mut self, list: &[(&str, &str)]) -> Self {
+        self.picks = list.iter().map(|(l, e)| Pick { label: l.to_string(), expr: e.to_string() }).collect();
+        self
     }
 
     /// Draw this column as a type in the cell headed `heading`.
@@ -337,6 +455,12 @@ impl Kind {
             max: None,
             optional: false,
         }
+    }
+
+    /// A number that may be left blank, so that the method uses its own
+    /// value (say which with [`crate::Method::in_use`]).
+    pub fn optional(dim: Dim, unit: &str) -> Kind {
+        Kind::Number { dim, unit: unit.into(), min: Some(0.0), max: None, optional: true }
     }
 
     /// `number(..)` with limits; either may be omitted.

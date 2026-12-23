@@ -181,6 +181,7 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
             div { class: "sw",
                 style { {CSS} }
                 CalcForm {
+                    method: Some(ses_calc_ui::MethodRef(&SpecialShearwall)),
                     schema: schema.clone(),
                     locked: save.locked(),
                     uses: save.uses(),

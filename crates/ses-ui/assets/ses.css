@@ -69,6 +69,9 @@ body {
 }
 .nav a:hover { background: var(--navy-2); color: #fff; }
 .nav a.active { background: var(--navy-2); color: #fff; border-left-color: var(--accent); }
+/* The menu scrolls by itself, so the timer and the name stay in view. */
+.sidebar > .nav { min-height: 0; overflow-y: auto; }
+.sidebar > .brand, .sidebar > .timer-bar, .sidebar > .userbox { flex: none; }
 .sidebar .spacer { flex: 1; }
 .sidebar.wide { width: 272px; }
 .sidebar-tree-wrap {
@@ -297,14 +300,12 @@ h3 { margin: 0 0 8px; font-size: 14px; }
   }
   .page-body { overflow: visible; }
 }
+/* Wraps, so a narrow page puts the ratios under the title, not over it. */
 .page-header {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center; gap: 12px 16px; margin-bottom: 12px; flex: none;
+  display: flex; flex-wrap: wrap; justify-content: space-between;
+  align-items: center; gap: 8px 16px; margin-bottom: 12px; flex: none;
 }
-.page-header:not(:has(.page-center)) {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-.page-leading { min-width: 0; }
+.page-leading { flex: 1 1 14rem; min-width: 0; }
 .page-title { min-width: 0; }
 .page-center {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
@@ -312,7 +313,7 @@ h3 { margin: 0 0 8px; font-size: 14px; }
 }
 .page-meta {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end;
-  min-width: 0;
+  flex: 1 1 auto; min-width: 0;
 }
 .page-notices { flex: none; margin-bottom: 10px; }
 .page-body {
@@ -349,7 +350,7 @@ h3 { margin: 0 0 8px; font-size: 14px; }
   overflow: visible; height: auto;
 }
 .pod-header {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px;
   margin-bottom: 12px; min-height: 0;
 }
 .pod-header:empty { display: none; margin: 0; }
@@ -357,7 +358,7 @@ h3 { margin: 0 0 8px; font-size: 14px; }
 .pod.is-collapsed .pod-header { margin-bottom: 0; }
 .pod.is-collapsed .pod-body { display: none; }
 .pod-toggle {
-  display: inline-flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0;
+  display: inline-flex; align-items: center; gap: 8px; flex: 1 0 auto; max-width: 100%; min-width: 0;
   margin: 0; padding: 0; border: 0; background: transparent; color: inherit;
   font: inherit; text-align: left; cursor: pointer;
 }
@@ -559,6 +560,23 @@ table.mapping select { max-width: 320px; }
   text-transform: uppercase; letter-spacing: .04em;
 }
 .eng-block p { margin: 0; color: var(--text); }
+.eng-notes { margin: 0; padding-left: 16px; }
+.eng-notes li { margin-bottom: 2px; }
+.eng-check { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; font-size: 13px; cursor: pointer; }
+.eng-check input { width: auto; margin: 0; }
+/* Usual entries of a number, under its box. */
+.eng-picks { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0 calc(50% + 5px); }
+.eng-picks button {
+  border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--info-text);
+  font: inherit; font-size: 11px; padding: 1px 8px; cursor: pointer;
+}
+.eng-picks button:hover { background: var(--info-tint); }
+.eng-picks button.on { background: var(--info-bg); border-color: var(--info-line); font-weight: 700; }
+/* The sheet's other values this box can take. */
+.eng select.eng-names {
+  appearance: none; width: 34px; flex: 0 0 auto; padding: 0; text-align: center; text-align-last: center; font-size: 11px; height: 22px; color: var(--info-text);
+  border: 1px solid var(--line); border-radius: 11px; background: var(--card); cursor: pointer;
+}
 .eng-empty { margin: 0; color: var(--muted); }
 .eng-refs { list-style: none; margin: 0; padding: 0; }
 .eng-refs li { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 2px; }
@@ -796,6 +814,17 @@ tr.phase-row td { font-weight: 700; font-size: 12px; text-transform: uppercase; 
 .timer-bar .timer-clock { color: #fff; font-size: 16px; flex: 1; }
 .timer-bar .timer-clock.running { color: #7ee2b0; }
 .timer-bar .inline-input { width: 110px; }
+.timer-bar.up { box-shadow: inset 3px 0 0 #7cc4ff; }
+.timer-amount { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 14px; }
+.timer-left { height: 4px; border-radius: 2px; background: var(--side-line); overflow: hidden; }
+.timer-left div { height: 100%; background: #7ee2b0; }
+.timer-len { border: none; background: none; padding: 0; color: var(--side-muted); font-size: 12px; text-align: left; cursor: pointer; }
+.timer-len:hover { color: #fff; text-decoration: underline; }
+.timer-ask { font-weight: 600; font-variant-numeric: tabular-nums; }
+.timer-day { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--side-line); padding-top: 6px; color: var(--side-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.timer-money { border: none; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.timer-money:hover { color: #fff; }
+.tbtn.on { border-color: var(--accent); font-weight: 700; }
 .timer-fix { border-top: 1px solid var(--side-line); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
 .bad-text { color: #ffb4a9; }
 .card-time { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 4px 0 12px; background: var(--info-tint); display: flex; flex-direction: column; gap: 8px; }

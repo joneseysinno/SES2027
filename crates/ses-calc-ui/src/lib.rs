@@ -11,7 +11,7 @@ mod lab;
 mod sketch_view;
 mod slices;
 
-pub use exprs::{ExprStore, name_values, use_expr_store, use_exprs};
+pub use exprs::{ExprStore, MethodRef, name_values, use_expr_store, use_exprs};
 pub use form::CalcForm;
 pub use lab::ComponentLab;
 pub use sketch_view::SketchView;

@@ -9,22 +9,22 @@
 //! on every platform.
 
 use crate::SketchView;
-use crate::exprs::{ExprStore, name_values, use_exprs};
+use crate::exprs::{ExprStore, MethodRef, name_values, use_exprs};
 
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
 use serde_json::Value;
 use ses_calc::Governing;
-use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, Schema};
+use ses_calc::schema::{ClauseRef, Group, InUse, InputSpec, Kind, Layout, Schema};
 use ses_calc::sketch::{Sketch, View};
 use ses_calc::units::{convert, metric as metric_unit};
 use ses_calc::work::WorkStep;
 use ses_report::math::{MATH_CSS, equations_html};
 
 use ses_ui::{
-    AmountLine, AmountType, CellKind, CellValue, ChoiceEntry, Citation, EngineerInput, InputTable, InputUse, Inputs, Pod, TableCell,
-    TableColumn, TableEdit, TableRow, TextEntry, UsageButton, UsagePanel, UseCheck, UseStep, Wide, input_id,
+    AmountLine, AmountType, CheckEntry, CellKind, CellValue, ChoiceEntry, Citation, EngineerInput, InfoMore, InputTable, InputUse, Inputs, Pod, QuickEntry, TableCell,
+    TableColumn, TableEdit, TableRow, TextEntry, UseCheck, UseStep, Wide, input_id,
 };
 
 const CSS: &str = r#"
@@ -36,11 +36,11 @@ const CSS: &str = r#"
 .cf-chip { font-size: 11px; border: 1px solid var(--line, #ccc); border-radius: 10px; padding: 1px 7px; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background .12s; }
 .cf-chip.bad { color: #c0392b; border-color: #c0392b; }
 .cf-chip.lit { background: var(--accent, #2b6cb0); color: #fff; border-color: transparent; }
+.cf-chip.yours { color: var(--accent, #2b6cb0); border-color: var(--accent, #2b6cb0); }
+.cf-instead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin: 0 0 4px; }
+.cf-instead.idle { color: #c0392b; }
 .cf-row { border-radius: 6px; padding: 2px 4px; margin: 0 -4px; transition: background .12s; }
 .cf-row.lit { background: var(--accent-tint, rgba(43,108,176,.10)); }
-.cf-row .cf-line { display: flex; align-items: center; gap: 8px; min-height: 30px; }
-.cf-row .cf-line > span.lbl { flex: 1 1 auto; font-size: 13px; }
-.cf-row .cf-line select, .cf-row .cf-line input[type=text] { max-width: 60%; }
 .cf-row .cf-help { font-size: 11px; color: var(--muted); margin: 0 0 4px; }
 .cf-row .cf-bad { font-size: 12px; color: #c0392b; margin: 0 0 4px; }
 .cf-row .cf-cites { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 4px; }
@@ -129,6 +129,11 @@ pub fn CalcForm(
     /// ids it leaves out still show, appended to the last column.
     #[props(default)]
     layout: Option<Layout>,
+    /// The calculator, for what the inputs alone do not say: the value in
+    /// use for an input left blank (`Method::in_use`), and the numbers it
+    /// works out that expressions may name (`Method::derived`).
+    #[props(default)]
+    method: Option<MethodRef>,
     /// Inputs that read a project value (`Method::links`): path and why it
     /// cannot be typed here. Shown read only, so an entry is never typed
     /// only to be replaced by the project's value on save.
@@ -166,11 +171,16 @@ pub fn CalcForm(
     let mut focused = use_signal(|| None::<String>);
     let mut metric_units = use_signal(|| false);
     let mut more = use_signal(|| false);
+    // The card a picture's item was picked in, and a count of picks: a
+    // closed card opens to show the box.
+    let mut revealed = use_signal(|| (String::new(), 0usize));
+    let picked_group = schema.clone();
 
     // Expressions, when the page keeps them.
     let store = try_use_context::<ExprStore>();
-    use_exprs(&schema, value.clone(), on_edit);
-    let names = if store.is_some() { name_values(&schema, &value, store.as_ref()) } else { Vec::new() };
+    use_exprs(&schema, value.clone(), on_edit, method);
+    let names = if store.is_some() { name_values(&schema, &value, store.as_ref(), method) } else { Vec::new() };
+    let in_use = method.map(|m| m.0.in_use(&value)).unwrap_or_default();
     // A stopped sheet has no ratios: these are from an old value.
     let unread = use_hook(try_consume_context::<ses_ui::UnreadInputs>);
     let stopped = store.is_some_and(|s| !s.problems.read().is_empty()) || unread.is_some_and(|u| !u.list().is_empty());
@@ -193,8 +203,12 @@ pub fn CalcForm(
     // the method as data; this screen does not place groups side by side.
     let _layout = layout.as_ref().or(schema.layout.as_ref());
 
+    let groups_of = use_signal(|| picked_group);
     let pick = move |path: String| {
         more.set(true);
+        let group = groups_of.peek().inputs.iter().find(|i| ses_figure::same_input(&i.path, &path)).map(|i| i.group.clone()).unwrap_or_default();
+        let n = revealed.peek().1 + 1;
+        revealed.set((group, n));
         focused.set(Some(path.clone()));
         // The cell, else its row, else the whole list: the first that is there.
         let mut ids = vec![input_id(&path)];
@@ -206,7 +220,7 @@ pub fn CalcForm(
         let ids = serde_json::to_string(&ids).unwrap_or_default();
         // Focus the first control in the row and bring it into view.
         let script = format!(
-            "const r = {ids}.map((i) => document.getElementById(i)).find((e) => e); if (r) {{ r.scrollIntoView({{block: 'center', behavior: 'smooth'}}); const c = r.querySelector('input, select'); if (c) c.focus(); }}"
+            "await new Promise((r) => setTimeout(r, 60)); const r = {ids}.map((i) => document.getElementById(i)).find((e) => e); if (r) {{ r.scrollIntoView({{block: 'center', behavior: 'smooth'}}); const c = r.querySelector('input, select'); if (c) c.focus(); }}"
         );
         spawn(async move {
             let _ = document::eval(&script).await;
@@ -254,7 +268,7 @@ pub fn CalcForm(
         if rows.is_empty() && advanced.is_empty() && picture.is_none() && nested.is_empty() && extra_els.is_empty() && after_els.is_empty() {
             return rsx! {};
         }
-        let chips: Vec<(Governing, bool)> = schema
+        let mut chips: Vec<(Governing, bool)> = schema
             .drives_of_group(&g.id)
             .iter()
             .filter_map(|l| worst(&governing, l))
@@ -263,7 +277,17 @@ pub fn CalcForm(
                 (g, lit)
             })
             .collect();
+        // A card that moves many checks shows the worst and any that fail, and
+        // never more on hover (the card would jump): the page header has all.
+        if chips.len() > 2 {
+            let worst = chips.iter().max_by(|a, b| a.0.ratio.total_cmp(&b.0.ratio)).map(|c| c.0.label.clone());
+            chips.retain(|(g, _)| Some(&g.label) == worst.as_ref() || !g.ok);
+        }
+        let yours = schema.in_group(&g.id).filter(|i| i.applies(&value) && is_yours(i, &value)).count();
         let chips_el = rsx! {
+            if yours > 0 {
+                span { class: "cf-chip yours", title: "Values here that you set in place of the calculator's", "{yours} set by you" }
+            }
             for (c , lit) in chips {
                 span {
                     class: match (lit, c.ok) {
@@ -281,6 +305,8 @@ pub fn CalcForm(
                 key: "{g.id}",
                 collapsible: true,
                 stack: true,
+                closed: g.folded && yours == 0,
+                reveal: if revealed().0 == g.id { revealed().1 } else { 0 },
                 title: g.label.clone(),
                 note: g.note.clone(),
                 commands: chips_el,
@@ -309,6 +335,8 @@ pub fn CalcForm(
                         uses: uses.iter().find(|(p, _)| *p == spec.path).map(|(_, url)| url.clone()),
                         lit: lit_path.as_deref().is_some_and(|p| ses_figure::same_input(p, &spec.path)),
                         names: names.clone(),
+                        in_use: in_use.iter().find(|u| u.path == spec.path).cloned(),
+                        says_use: !in_use.is_empty(),
                         usage: input_use(&schema, &spec, &steps, &governing, &views),
                         on_hover: move |p: Option<String>| hovered.set(p),
                         on_focus: move |p: String| focused.set(Some(p)),
@@ -340,6 +368,8 @@ pub fn CalcForm(
                                 uses: uses.iter().find(|(p, _)| *p == spec.path).map(|(_, url)| url.clone()),
                                 lit: lit_path.as_deref().is_some_and(|p| ses_figure::same_input(p, &spec.path)),
                                 names: names.clone(),
+                                in_use: in_use.iter().find(|u| u.path == spec.path).cloned(),
+                        says_use: !in_use.is_empty(),
                                 usage: input_use(&schema, &spec, &steps, &governing, &views),
                                 on_hover: move |p: Option<String>| hovered.set(p),
                                 on_focus: move |p: String| focused.set(Some(p)),
@@ -424,11 +454,17 @@ fn InputRow(
     /// The sheet's numbers an expression may name.
     #[props(default)]
     names: Vec<ses_ui::NameValue>,
+    /// The value the calculator uses while this input is blank.
+    #[props(default)]
+    in_use: Option<InUse>,
+    /// The calculator says what each blank input means, so one it says
+    /// nothing about is not used on this sheet.
+    #[props(default)]
+    says_use: bool,
     on_hover: EventHandler<Option<String>>,
     on_focus: EventHandler<String>,
     on_edit: EventHandler<(String, Value)>,
 ) -> Element {
-    let mut graph = use_signal(|| false);
     let mut lines = use_signal(LineOrder::new);
     let store = try_use_context::<ExprStore>();
     let path = spec.path.clone();
@@ -468,6 +504,16 @@ fn InputRow(
             let me = expr_name(&spec, &names);
             let own: Vec<ses_ui::NameValue> = names.iter().filter(|n| n.name != me).cloned().collect();
             let p_expr = path.clone();
+            // A value of the engineer's stands beside the one it replaces.
+            let instead = in_use.as_ref().filter(|_| *optional && !value.is_null()).map(|u| {
+                let theirs = format!("{} {shown_unit}", nice(round4(to_shown(u.value)))).trim().to_string();
+                if u.set_aside.is_empty() {
+                    (false, format!("Yours. The calculator has {theirs}: {}.", u.why))
+                } else {
+                    (true, format!("Not used now: {}. The sheet uses {theirs}: {}.", u.set_aside, u.why))
+                }
+            });
+            let p_back = path.clone();
             let on_expr = keep.map(|s| EventHandler::new(move |e: Option<String>| s.set(&p_expr, e)));
             rsx! {
                 EngineerInput {
@@ -481,7 +527,20 @@ fn InputRow(
                     name: keep.map(|_| me.clone()),
                     optional: *optional,
                     locked: locked.clone(),
-                    placeholder: if *optional { "default".to_string() } else { String::new() },
+                    placeholder: match (&in_use, *optional) {
+                        (Some(u), _) => nice(round4(to_shown(u.value))),
+                        (None, true) if says_use => "not used".to_string(),
+                        (None, true) => "default".to_string(),
+                        _ => String::new(),
+                    },
+                    picks: if locked.is_none() { quick(&spec.picks) } else { Vec::new() },
+                    more: InfoMore {
+                        blank: in_use
+                            .as_ref()
+                            .map(|u| format!("The sheet uses {} {}: {}.", nice(round4(to_shown(u.value))), shown_unit, u.why).replace(" :", ":"))
+                            .unwrap_or_default(),
+                        ..info_more(&spec)
+                    },
                     summary: spec.help.clone().unwrap_or_default(),
                     restrictions: limits,
                     refs: citations(&spec.code),
@@ -494,6 +553,25 @@ fn InputRow(
                         };
                         on_edit.call((p.clone(), stored));
                     },
+                }
+                if let Some((idle, text)) = instead {
+                    div { class: if idle { "cf-instead idle" } else { "cf-instead" },
+                        span { "{text}" }
+                        if locked.is_none() {
+                            button {
+                                class: "eng-pick",
+                                r#type: "button",
+                                title: "Clear the box and use the calculator's value",
+                                onclick: move |_| {
+                                    if let Some(s) = store {
+                                        s.set(&p_back, None);
+                                    }
+                                    on_edit.call((p_back.clone(), Value::Null));
+                                },
+                                "Use the calculator's"
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -517,6 +595,7 @@ fn InputRow(
                     locked: locked.clone(),
                     summary: spec.help.clone().unwrap_or_default(),
                     refs: citations(&spec.code),
+                    more: info_more(&spec),
                     usage: usage.clone(),
                     uses: uses.clone(),
                     on_choice: move |ix: String| {
@@ -533,16 +612,15 @@ fn InputRow(
             let p = path.clone();
             let on = value.as_bool().unwrap_or(false);
             rsx! {
-                label { class: "cf-line",
-                    input {
-                        r#type: "checkbox",
-                        checked: on,
-                        onchange: move |e| on_edit.call((p.clone(), Value::Bool(e.checked()))),
-                    }
-                    span { class: "lbl", "{label}" }
-                    if usage.is_some() {
-                        UsageButton { on: graph(), onclick: move |_| graph.toggle() }
-                    }
+                CheckEntry {
+                    label: label.clone(),
+                    checked: on,
+                    locked: locked.clone(),
+                    summary: spec.help.clone().unwrap_or_default(),
+                    refs: citations(&spec.code),
+                    more: info_more(&spec),
+                    usage: usage.clone(),
+                    on_check: move |v: bool| on_edit.call((p.clone(), Value::Bool(v))),
                 }
             }
         }
@@ -557,6 +635,7 @@ fn InputRow(
                     locked: locked.clone(),
                     summary: spec.help.clone().unwrap_or_default(),
                     refs: citations(&spec.code),
+                    more: info_more(&spec),
                     usage: usage.clone(),
                     uses: uses.clone(),
                     on_text: move |t: String| on_edit.call((p.clone(), Value::String(t))),
@@ -644,7 +723,7 @@ fn InputRow(
         }
     };
     // EngineerInput shows help and citations in its info part.
-    let in_input = matches!(spec.kind, Kind::Number { .. } | Kind::Choice { .. } | Kind::Text { .. });
+    let in_input = !matches!(spec.kind, Kind::Table { .. });
     let cites: Vec<ClauseRef> = if in_input {
         Vec::new()
     } else {
@@ -671,11 +750,33 @@ fn InputRow(
             if let Some(p) = problem {
                 p { class: "cf-bad", "{p}" }
             }
-            if let (true, Some(u)) = (graph() && matches!(spec.kind, Kind::Toggle), usage.clone()) {
-                UsagePanel { usage: u }
-            }
         }
     }
+}
+
+/// Example, notes and basis as the info part shows them.
+fn info_more(spec: &InputSpec) -> InfoMore {
+    InfoMore {
+        example: spec.example.clone().unwrap_or_default(),
+        notes: spec.notes.clone(),
+        basis: spec.basis.clone().unwrap_or_default(),
+        blank: String::new(),
+    }
+}
+
+/// Whether the box holds a value of the engineer's in place of the
+/// calculator's own.
+fn is_yours(spec: &InputSpec, value: &Value) -> bool {
+    matches!(spec.kind, Kind::Number { optional: true, .. }) && value.pointer(&spec.path).is_some_and(|v| !v.is_null())
+}
+
+fn quick(picks: &[ses_calc::schema::Pick]) -> Vec<QuickEntry> {
+    picks.iter().map(|p| QuickEntry { label: p.label.clone(), expr: p.expr.clone() }).collect()
+}
+
+/// Four significant decimals: enough for a factor shown grey.
+fn round4(v: f64) -> f64 {
+    (v * 1e4).round() / 1e4
 }
 
 /// The locks on cells of the table at `table`.
@@ -812,6 +913,7 @@ fn table_column(spec: &InputSpec, blank: &Value) -> TableColumn {
         _ => String::new(),
     };
     c.refs = citations(&spec.code);
+    c.more = info_more(spec);
     c
 }
 

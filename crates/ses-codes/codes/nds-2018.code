@@ -59,7 +59,51 @@ tab 2.3.2 | Frequently used load duration factors
   note dead; occupancy live; snow; construction; wind and earthquake; impact
 sec 2.3.3 | Wet service factor
 sec 2.3.4 | Temperature factor
-tab 2.3.3 | Temperature factor Ct
+tab 2.3.3 | Temperature factor Ct ?
+  lookup property moisture range -> Ct
+  row Fb dry to_100 | 1.0
+  row Fb dry to_125 | 0.8
+  row Fb dry to_150 | 0.7
+  row Fb wet to_100 | 1.0
+  row Fb wet to_125 | 0.7
+  row Fb wet to_150 | 0.5
+  row Fv dry to_100 | 1.0
+  row Fv dry to_125 | 0.8
+  row Fv dry to_150 | 0.7
+  row Fv wet to_100 | 1.0
+  row Fv wet to_125 | 0.7
+  row Fv wet to_150 | 0.5
+  row Fc dry to_100 | 1.0
+  row Fc dry to_125 | 0.8
+  row Fc dry to_150 | 0.7
+  row Fc wet to_100 | 1.0
+  row Fc wet to_125 | 0.7
+  row Fc wet to_150 | 0.5
+  row Fc_perp dry to_100 | 1.0
+  row Fc_perp dry to_125 | 0.8
+  row Fc_perp dry to_150 | 0.7
+  row Fc_perp wet to_100 | 1.0
+  row Fc_perp wet to_125 | 0.7
+  row Fc_perp wet to_150 | 0.5
+  row Ft dry to_100 | 1.0
+  row Ft dry to_125 | 0.9
+  row Ft dry to_150 | 0.9
+  row Ft wet to_100 | 1.0
+  row Ft wet to_125 | 0.9
+  row Ft wet to_150 | 0.9
+  row E dry to_100 | 1.0
+  row E dry to_125 | 0.9
+  row E dry to_150 | 0.9
+  row E wet to_100 | 1.0
+  row E wet to_125 | 0.9
+  row E wet to_150 | 0.9
+  row Emin dry to_100 | 1.0
+  row Emin dry to_125 | 0.9
+  row Emin dry to_150 | 0.9
+  row Emin wet to_100 | 1.0
+  row Emin wet to_125 | 0.9
+  row Emin wet to_150 | 0.9
+  note sustained temperature in service: up to 100 F; over 100 to 125 F; over 125 to 150 F
 sec 2.3.5 | Format conversion factor (LRFD only)
 tab 2.3.5 | Format conversion factor KF
   lookup property -> KF
@@ -126,6 +170,7 @@ sec 3.9 | Combined bending and axial loading
 sec 3.9.1 | Bending and axial tension
 sec 3.9.2 | Bending and axial compression
 sec 3.10 | Design for bearing
+sec 3.10.4 | Bearing area factor
 
 ch 4 | Sawn lumber
 sec 4.1 | General
