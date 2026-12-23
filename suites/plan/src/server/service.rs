@@ -12,7 +12,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use ses_ports::{
-    ActivityLog, Graph, NodeRef, Principal, ProjectWork, SesError, SesResult, SpaceDecl,
+    ActivityLog, Graph, NodeRef, Principal, ProjectWork, SesError, SesResult, SignalSource,
+    SpaceDecl,
 };
 
 use super::store::Persist;
@@ -86,6 +87,19 @@ pub(super) struct ItemRec {
     pub(super) started_at: Option<i64>,
     #[serde(default)]
     pub(super) done_at: Option<i64>,
+    /// Name of each `work.about` link, by link id.
+    #[serde(default)]
+    pub(super) about: Vec<AboutNote>,
+}
+
+/// What a card's link was called when it was drawn. The link itself is an
+/// edge, which goes when its target is deleted; this stays.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
+pub(super) struct AboutNote {
+    #[n(0)]
+    pub(super) link: String,
+    #[n(1)]
+    pub(super) name: String,
 }
 
 fn yes() -> bool {
@@ -108,6 +122,7 @@ impl Default for ItemRec {
             billable: true,
             started_at: None,
             done_at: None,
+            about: Vec::new(),
         }
     }
 }
@@ -122,6 +137,8 @@ pub struct PlanService {
     pub(super) graph: Arc<dyn Graph>,
     pub(super) work: Arc<dyn ProjectWork>,
     pub(super) activity: Arc<dyn ActivityLog>,
+    /// Other suites' facts, in the order they were added.
+    pub(super) sources: Vec<Arc<dyn SignalSource>>,
 }
 
 impl PlanService {
@@ -134,9 +151,23 @@ impl PlanService {
             graph,
             work,
             activity,
+            sources: Vec::new(),
         }
     }
 
+    /// Let workflows wait for `source`'s signals, and name its records.
+    pub fn with_source(mut self, source: Arc<dyn SignalSource>) -> Self {
+        self.sources.push(source);
+        self
+    }
+
+    /// What people call `node`, asked of the suite that owns it.
+    pub(super) fn title_of(&self, node: NodeRef) -> String {
+        self.sources
+            .iter()
+            .find_map(|s| s.title(node).ok().flatten())
+            .unwrap_or_else(|| "a linked item".into())
+    }
 
     pub(super) fn load<T: Persist>(
         &self,

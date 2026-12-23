@@ -1,5 +1,6 @@
 //! Server side of the planning suite.
 
+mod about;
 mod plans;
 mod routes;
 mod service;

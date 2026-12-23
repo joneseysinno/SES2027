@@ -13,6 +13,7 @@ pub mod changes;
 pub mod describe;
 pub mod directory;
 pub mod error;
+pub mod evidence;
 pub mod files;
 pub mod fmt;
 pub mod graph;
@@ -38,6 +39,7 @@ pub use changes::{LedgerFeed, MayRead};
 pub use changes::{Change, ChangesDto, Doc, DocsOf, Documents, Scope};
 pub use directory::{PersonDirectory, ProjectInfo, ProjectLookup};
 pub use error::{SesError, SesResult};
+pub use evidence::{Proof, RequestDecl, RequestTarget, SignalDecl, SignalSource, SignalState};
 pub use files::{KeptFile, NoFiles, ProjectFiles};
 pub use graph::{
     Edge, EdgeId, Endpoint, Graph, GraphError, GraphExt, GraphResult, Guard, HistoryClaim, NewEdge,
@@ -49,8 +51,8 @@ pub use shared::{ExpectVersion, ProjectSummary};
 pub use suite::{NavItem, ProjectSection, SuiteMeta};
 pub use things::{FlowEdge, Slot, SlotFeed, ThingAbout, ThingRead, ThingReader};
 pub use work::{
-    CorrectTime, EditTimer, LogTime, NewWorkTask, ProjectAccess, ProjectBasics, ProjectWork,
-    RENAMED_WORK, SavedTime, Segment, StartTimer, StopTimer, TaskTime, TimeRevision, TimeSource,
+    CorrectTime, EditTimer, LogTime, NewWorkTask, Prepared, ProjectAccess, ProjectBasics, ProjectWork,
+    RENAMED_WORK, SavedTime, Segment, StartTimer, StopTimer, TaskChange, TaskTime, TimeRevision, TimeSource,
     TimerDto, TimerOutcome, WorkTag, WorkTask, current_work_name, same_work, segments_elapsed,
 };
 

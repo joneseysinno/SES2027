@@ -1,8 +1,9 @@
 use std::collections::BTreeSet;
 
-use ses_ports::{NodeRef, Op, Principal, SesError, SesResult, Tag, now_ms, spaces};
+use ses_ports::{ExpectVersion, NodeRef, Op, Principal, SesError, SesResult, Tag, now_ms, spaces};
 
 use crate::dto::*;
+use crate::kinds;
 use crate::schedule::{make_key, problems};
 use crate::starters;
 
@@ -60,16 +61,34 @@ fn validated(body: TemplateBody) -> SesResult<TemplateBody> {
 }
 
 impl PlanService {
-    pub(super) fn template_dto(&self, p: &Principal, id: NodeRef, rec: &TemplateRec) -> TemplateDto {
-        TemplateDto {
+    pub(super) fn template_dto(
+        &self,
+        p: &Principal,
+        id: NodeRef,
+        rec: &TemplateRec,
+    ) -> SesResult<TemplateDto> {
+        Ok(TemplateDto {
             id,
             body: rec.body.clone(),
             starter: rec.starter.clone(),
             archived: rec.archived,
-            used: rec.used,
+            // Counted from the plans, not stored: starting a job must not
+            // change the template under someone editing it.
+            used: self.plans_from(id)?.len() as u32,
             updated_at: rec.updated_at,
+            revision: self.graph.version(&id)?,
             can_edit: can_edit_templates(p),
-        }
+        })
+    }
+
+    /// The plans started from a template.
+    pub(super) fn plans_from(&self, template: NodeRef) -> SesResult<BTreeSet<NodeRef>> {
+        Ok(self
+            .graph
+            .edges_at(&template, Some(kinds::FROM_TEMPLATE))?
+            .iter()
+            .filter_map(|e| e.role("plan"))
+            .collect())
     }
 
     fn require_editor(&self, p: &Principal) -> SesResult<()> {
@@ -148,15 +167,14 @@ impl PlanService {
                 .unwrap_or(order.len());
             (r.archived, rank, r.body.name.to_ascii_lowercase())
         });
-        Ok(list
-            .iter()
+        list.iter()
             .map(|(id, r)| self.template_dto(p, *id, r))
-            .collect())
+            .collect()
     }
 
     pub fn get_template(&self, p: &Principal, id: NodeRef) -> SesResult<TemplateDto> {
         let rec: TemplateRec = self.load(id, spaces::PLAN_TEMPLATE, "template")?;
-        Ok(self.template_dto(p, id, &rec))
+        self.template_dto(p, id, &rec)
     }
 
     pub fn create_template(&self, p: &Principal, body: TemplateBody) -> SesResult<TemplateDto> {
@@ -188,7 +206,7 @@ impl PlanService {
             &[("template", id), ("person", p.person)],
         )));
         self.graph.apply(ops)?;
-        Ok(self.template_dto(p, id, &rec))
+        self.template_dto(p, id, &rec)
     }
 
     fn list_templates_raw(&self) -> SesResult<Vec<(NodeRef, TemplateRec)>> {
@@ -201,14 +219,27 @@ impl PlanService {
         id: NodeRef,
         body: TemplateBody,
     ) -> SesResult<TemplateDto> {
+        self.update_template_at(p, id, body, ExpectVersion::default())
+    }
+
+    /// Refused with a conflict when someone saved after `expect`.
+    pub fn update_template_at(
+        &self,
+        p: &Principal,
+        id: NodeRef,
+        body: TemplateBody,
+        expect: ExpectVersion,
+    ) -> SesResult<TemplateDto> {
         self.require_editor(p)?;
         let body = validated(body)?;
         let _lock = self.graph.command();
         let mut rec: TemplateRec = self.load(id, spaces::PLAN_TEMPLATE, "template")?;
         rec.body = body;
         rec.updated_at = now_ms();
-        self.graph.apply(store::template_ops(id, &rec)?)?;
-        Ok(self.template_dto(p, id, &rec))
+        let mut ops: Vec<Op> = expect.op(id).into_iter().collect();
+        ops.extend(store::template_ops(id, &rec)?);
+        self.graph.apply(ops)?;
+        self.template_dto(p, id, &rec)
     }
 
     /// A new, independent copy. Plans already started from the original are
@@ -262,7 +293,7 @@ impl PlanService {
             rec.updated_at = now_ms();
             self.graph.apply(store::template_ops(id, &rec)?)?;
         }
-        Ok(self.template_dto(p, id, &rec))
+        self.template_dto(p, id, &rec)
     }
 
     /// Delete a template. Plans keep their own copy, so nothing else changes.

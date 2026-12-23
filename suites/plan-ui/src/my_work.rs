@@ -95,6 +95,14 @@ fn WorkRow(item: MyWorkItem, on_change: EventHandler<()>) -> Element {
             td { class: "clickable-cell", onclick: move |_| { nav.push(to.clone()); },
                 div { "{item.task.name}" }
                 div { class: "muted", "{item.project.name} · {item.phase}" }
+                if !item.task.about.is_empty() {
+                    div { class: "muted",
+                        for a in item.task.about.iter() {
+                            span { key: "{a.key}", class: if a.node.is_none() { "late-text" } else { "" },
+                                if a.node.is_none() { "✕ {a.name} (deleted) " } else { "↗ {a.name} " } }
+                        }
+                    }
+                }
             }
             td { DeptPill { name: item.task.department.clone() } }
             td { {crate::widgets::stage_badge(item.task.stage)} }

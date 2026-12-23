@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use ses_ports::fmt::local_date;
 use ses_ports::{EditTimer, NodeRef, WorkTag};
 use ses_ui::{
-    Action, Button, Commands, ConfirmButton, EngineerInput, Field, Fields, Pod, hours_minutes,
+    Action, Banner, Button, Commands, ConfirmButton, EngineerInput, Field, Fields, Pod, Tone, hours_minutes,
     person_name, use_api, use_directory, use_get, use_principal,
 };
 use suite_plan::client;
@@ -28,6 +28,7 @@ pub(crate) fn TaskEditor(
 ) -> Element {
     let api = use_api();
     let id = task.id;
+    let revision = task.revision;
     let can_work = plan.access.work;
     let mut new_item = use_signal(String::new);
 
@@ -36,8 +37,14 @@ pub(crate) fn TaskEditor(
         let api = api.clone();
         move |edit: EditPlanTask| {
             let api = api.clone();
+            // A list goes back whole, so it must be the list we were shown.
+            let whole_list = edit.checklist.is_some() || edit.depends_on.is_some();
             action.queue(async move {
-                let plan = client::edit_task(&api, id, &edit).await?;
+                let plan = if whole_list {
+                    client::edit_task_at(&api, id, revision, &edit).await?
+                } else {
+                    client::edit_task(&api, id, &edit).await?
+                };
                 on_plan.call(plan);
                 Ok(())
             });
@@ -197,6 +204,41 @@ pub(crate) fn TaskEditor(
                         }
                     }
                 }
+            }
+            if !task.about.is_empty() {
+                Field { label: "About",
+                    div { class: "chips",
+                        for a in task.about.iter() {
+                            {
+                                let api = api.clone();
+                                let key = a.key.clone();
+                                let gone = a.node.is_none();
+                                rsx! {
+                                    span { key: "{a.key}", class: if gone { "chip late-text" } else { "chip" },
+                                        title: if gone { "This item was deleted. Clear the link once you have dealt with it." } else { "Drawn in the node editor" },
+                                        "{a.name}"
+                                        if gone { " (deleted)" }
+                                        if can_work {
+                                            button { class: "chip-x",
+                                                onclick: move |_| {
+                                                    let (api, key) = (api.clone(), key.clone());
+                                                    action.run(async move {
+                                                        on_plan.call(client::unlink_about(&api, id, &key).await?);
+                                                        Ok(())
+                                                    });
+                                                },
+                                                "×"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(why) = task.done_early() {
+                Banner { tone: Tone::Warn, message: format!("Marked done early: {why}.") }
             }
             Field { label: format!("Checklist ({checked}/{})", task.checklist.len()),
                 div { class: "checklist",

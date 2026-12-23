@@ -19,12 +19,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ses_ports::cbor::Later;
 use ses_ports::{
     Edge, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Record, SesError, SesResult, SpaceDecl,
     Tag, current_work_name, spaces,
 };
 
-use super::service::{ItemRec, PlanRec, TemplateRec};
+use super::service::{AboutNote, ItemRec, PlanRec, TemplateRec};
 use crate::dto::{CheckItem, Phase, Stage, TemplateBody};
 use crate::kinds;
 
@@ -72,6 +73,11 @@ fn depends_order(edges: &[Edge]) -> Vec<NodeRef> {
         .collect();
     on.sort();
     on.into_iter().map(|(_, n)| n).collect()
+}
+
+/// An edge's id as text, for a client or a card to name the link by.
+pub(super) fn link_key(id: ses_ports::EdgeId) -> String {
+    format!("{:032x}", id.0)
 }
 
 /// The node of the card for `task` on `plan`.
@@ -152,6 +158,9 @@ pub(super) struct ItemNode {
     pub(super) started_at: Option<i64>,
     #[n(11)]
     pub(super) done_at: Option<i64>,
+    /// Absent on cards saved before 2026-12-22, like every field after it.
+    #[n(12)]
+    pub(super) about: Later<Vec<AboutNote>>,
 }
 
 impl Record for ItemNode {
@@ -175,6 +184,7 @@ impl ItemNode {
             billable: i.billable,
             started_at: i.started_at,
             done_at: i.done_at,
+            about: i.about.clone().into(),
         }
     }
 
@@ -195,6 +205,7 @@ impl ItemNode {
             billable: self.billable,
             started_at: self.started_at,
             done_at: self.done_at,
+            about: self.about.0,
         }
     }
 }
@@ -342,7 +353,16 @@ pub(super) fn template_ops(id: NodeRef, rec: &TemplateRec) -> SesResult<Vec<Op>>
 /// Everything that writes `rec` over what `plan` holds now: the plan's own
 /// body, then only the cards and dependencies that changed.
 pub(super) fn plan_ops(graph: &dyn Graph, plan: NodeRef, rec: &PlanRec) -> SesResult<Vec<Op>> {
-    let mut ops = vec![Op::put_record(plan, &PlanNode::of(rec))?];
+    let mut ops = Vec::new();
+    // The plan's own node moves only when its shape does, so its version
+    // tells a person changing phases or dates that someone else did.
+    let body = PlanNode::of(rec);
+    let same = graph.get_record::<PlanNode>(&plan)?.is_some_and(|old| {
+        PlanNode { updated_at: body.updated_at, ..old } == body
+    });
+    if !same {
+        ops.push(Op::put_record(plan, &body)?);
+    }
     let mut before: BTreeMap<NodeRef, StoredItem> = stored_items(graph, plan)?
         .into_iter()
         .map(|s| (s.task, s))

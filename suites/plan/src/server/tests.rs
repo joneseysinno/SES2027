@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use ses_graph::GraphDb;
-use ses_ports::{Graph, NodeRef, Op, Principal, ProjectBasics, Role, SesError, SuiteMeta, spaces};
+use ses_ports::{ExpectVersion, Graph, NodeRef, Op, Principal, ProjectBasics, Role, SesError, SuiteMeta, spaces};
 use suite_project::ProjectSuite;
 use suite_project::server::ProjectService;
 
@@ -865,4 +865,121 @@ fn untouched_starters_follow_the_shipped_version_and_edited_ones_stay() {
             .all(|t| t.department != "Construction Management")
     );
     assert_eq!(w.plan.seed_starters().unwrap(), 0, "nothing left to do");
+}
+
+#[test]
+fn a_stale_save_is_refused() {
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    let project = plan.project.id;
+    let old = |version| ExpectVersion { version: Some(version) };
+
+    // Two people open one template; the second save does not win silently.
+    let t = starter(&w, &eng, "bth");
+    let mut mine = t.body.clone();
+    mine.description = "mine".into();
+    let saved = w.plan.update_template_at(&eng, t.id, mine.clone(), old(t.revision)).unwrap();
+    assert!(saved.revision > t.revision);
+    mine.description = "theirs".into();
+    assert!(matches!(
+        w.plan.update_template_at(&eng, t.id, mine, old(t.revision)),
+        Err(SesError::Conflict(_))
+    ));
+
+    // The same for the plan's shape, and for a card's lists.
+    let mut renamed = plan.phases.clone();
+    renamed[0].name = "Kickoff".into();
+    w.plan.set_phases_at(&eng, project, renamed, old(plan.revision)).unwrap();
+    assert!(matches!(
+        w.plan.set_phases_at(&eng, project, plan.phases.clone(), old(plan.revision)),
+        Err(SesError::Conflict(_))
+    ));
+    assert!(matches!(
+        w.plan.reschedule_at(&eng, project, "2027-02-01", old(plan.revision)),
+        Err(SesError::Conflict(_))
+    ));
+    let card = plan.tasks.iter().find(|t| t.checklist.len() > 1).unwrap();
+    let tick = |i: usize| {
+        let mut list = card.checklist.clone();
+        list[i].done = true;
+        EditPlanTask { checklist: Some(list), ..Default::default() }
+    };
+    w.plan.edit_task_at(&eng, card.id, tick(0), old(card.revision)).unwrap();
+    assert!(matches!(
+        w.plan.edit_task_at(&eng, card.id, tick(1), old(card.revision)),
+        Err(SesError::Conflict(_))
+    ));
+    let now = w.plan.plan(&eng, project).unwrap();
+    assert!(now.task(card.id).unwrap().checklist[0].done);
+}
+
+#[test]
+fn a_template_is_laid_out_in_one_commit_or_not_at_all() {
+    let w = world();
+    let eng = person(&w, "Erin", &[Role::Engineer]);
+    let c = client(&w, &eng);
+    let project = ses_ports::ProjectWork::create_project(w.project.as_ref(), &eng, basics(c, "HH1")).unwrap().id;
+    let t = starter(&w, &eng, "residential-wood");
+    // A lead who does not exist: nothing of the plan or its tasks is left.
+    let nobody = NodeRef::new(spaces::PERSON.id, 77);
+    let req = |person| ApplyTemplate {
+        template: t.id,
+        start: None,
+        leads: vec![Lead { department: "Drafting".into(), person }],
+    };
+    assert!(w.plan.apply_template(&eng, project, req(nobody)).is_err());
+    assert!(w.plan.plan(&eng, project).unwrap().tasks.is_empty());
+
+    let before = w.graph.commits_after(None).unwrap().cursor;
+    let drafter = person(&w, "Dana", &[Role::Drafter]);
+    let plan = w.plan.apply_template(&eng, project, req(drafter.person)).unwrap();
+    // The first commit that touches a new task already holds the plan, its
+    // cards and the new team member.
+    let mut cursor = before;
+    loop {
+        let c = w.graph.commits_after(Some(&cursor)).unwrap();
+        if c.touched.iter().any(|n| n.space == spaces::TASK.id) {
+            for t in &plan.tasks {
+                assert!(c.touched.contains(&t.id));
+            }
+            assert!(c.touched.iter().any(|n| n.space == spaces::PLAN.id));
+            assert!(c.touched.contains(&drafter.person));
+            break;
+        }
+        assert_ne!(cursor, c.cursor, "no commit made the tasks");
+        cursor = c.cursor;
+    }
+}
+
+#[test]
+fn a_deleted_item_leaves_a_lost_link_and_early_finishes_show() {
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    let project = plan.project.id;
+    let task = plan.tasks.iter().find(|t| !t.waiting_on.is_empty()).unwrap().id;
+    w.graph.declare(&[spaces::SHEET_RULE]).unwrap();
+    let thing = w.graph.alloc_node(spaces::SHEET_RULE).unwrap();
+    w.graph.apply(vec![Op::Put { node: thing, payload: vec![1], tags: vec![] }]).unwrap();
+    use ses_ports::describe::GraphSource;
+    w.plan.link(&eng, project, crate::kinds::ABOUT, task, thing).unwrap();
+    let linked = w.plan.plan(&eng, project).unwrap();
+    assert_eq!(linked.task(task).unwrap().about[0].node, Some(thing));
+
+    // Another suite deletes the record, and its links with it.
+    let mut ops: Vec<Op> =
+        w.graph.edges_at(&thing, None).unwrap().into_iter().map(|e| Op::Unlink(e.id)).collect();
+    ops.push(Op::Delete { node: thing });
+    w.graph.apply(ops).unwrap();
+    let now = w.plan.plan(&eng, project).unwrap();
+    let lost: Vec<_> = now.task(task).unwrap().lost_links().collect();
+    assert_eq!(lost.len(), 1);
+    let cleared = w.plan.unlink_about(&eng, task, &lost[0].key).unwrap();
+    assert!(cleared.task(task).unwrap().about.is_empty());
+
+    // Finishing a task that still waits is allowed, and said.
+    let done = w
+        .plan
+        .edit_task(&eng, task, EditPlanTask { stage: Some(Stage::Done), ..Default::default() })
+        .unwrap();
+    assert!(done.task(task).unwrap().done_early().unwrap().contains("before it still open"));
 }

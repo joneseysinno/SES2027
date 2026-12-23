@@ -34,6 +34,7 @@ fn TemplateEditor(template: TemplateDto) -> Element {
     let can_edit = template.can_edit;
     let mut body = use_signal(|| template.body.clone());
     let mut saved = use_signal(|| template.body.clone());
+    let mut revision = use_signal(|| template.revision);
     let open = use_signal(|| None::<String>);
     let preview_start = use_signal(today);
     let mut new_phase = use_signal(String::new);
@@ -58,9 +59,10 @@ fn TemplateEditor(template: TemplateDto) -> Element {
             let api = api.clone();
             let b = body();
             action.run(async move {
-                let stored = client::update_template(&api, id, &b).await?;
+                let stored = client::update_template(&api, id, revision(), &b).await?;
                 body.set(stored.body.clone());
                 saved.set(stored.body);
+                revision.set(stored.revision);
                 notice.set(Some(
                     "Saved. New projects use this version; existing plans keep theirs.".into(),
                 ));

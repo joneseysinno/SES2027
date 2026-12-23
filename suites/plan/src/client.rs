@@ -2,7 +2,7 @@
 
 use std::fmt::Display;
 
-use ses_ports::NodeRef;
+use ses_ports::{ExpectVersion, NodeRef};
 use ses_ports::client::{ApiClient, ApiError};
 
 use crate::dto::*;
@@ -36,9 +36,10 @@ pub async fn create_template(api: &ApiClient, body: &TemplateBody) -> Result<Tem
 pub async fn update_template(
     api: &ApiClient,
     id: NodeRef,
+    revision: u64,
     body: &TemplateBody,
 ) -> Result<TemplateDto, ApiError> {
-    api.put(&template(id), body).await
+    api.put(&format!("{}?{}", template(id), ExpectVersion::query(revision)), body).await
 }
 
 pub async fn duplicate_template(
@@ -86,15 +87,21 @@ pub async fn add_task(
 pub async fn set_phases(
     api: &ApiClient,
     project: NodeRef,
+    revision: u64,
     phases: Vec<Phase>,
 ) -> Result<PlanDto, ApiError> {
-    api.put(&format!("{}/phases", plan(project)), &SetPhases { phases })
-        .await
+    let url = format!("{}/phases?{}", plan(project), ExpectVersion::query(revision));
+    api.put(&url, &SetPhases { phases }).await
 }
 
-pub async fn reschedule(api: &ApiClient, project: NodeRef, start: String) -> Result<PlanDto, ApiError> {
-    api.post(&format!("{}/reschedule", plan(project)), &Reschedule { start })
-        .await
+pub async fn reschedule(
+    api: &ApiClient,
+    project: NodeRef,
+    revision: u64,
+    start: String,
+) -> Result<PlanDto, ApiError> {
+    let url = format!("{}/reschedule?{}", plan(project), ExpectVersion::query(revision));
+    api.post(&url, &Reschedule { start }).await
 }
 
 pub async fn save_as_template(
@@ -106,8 +113,25 @@ pub async fn save_as_template(
         .await
 }
 
+/// Changes one or more fields. When the edit replaces a whole list, pass the
+/// card's `revision`, so a list someone else changed is not overwritten.
 pub async fn edit_task(api: &ApiClient, task: NodeRef, body: &EditPlanTask) -> Result<PlanDto, ApiError> {
     api.patch(&format!("{BASE}/tasks/{task}"), body).await
+}
+
+pub async fn edit_task_at(
+    api: &ApiClient,
+    task: NodeRef,
+    revision: u64,
+    body: &EditPlanTask,
+) -> Result<PlanDto, ApiError> {
+    api.patch(&format!("{BASE}/tasks/{task}?{}", ExpectVersion::query(revision)), body)
+        .await
+}
+
+/// Take away what a task is about; `key` from [`AboutLink::key`].
+pub async fn unlink_about(api: &ApiClient, task: NodeRef, key: &str) -> Result<PlanDto, ApiError> {
+    api.delete_json(&format!("{BASE}/tasks/{task}/about/{key}")).await
 }
 
 pub async fn remove_task(api: &ApiClient, task: NodeRef) -> Result<PlanDto, ApiError> {

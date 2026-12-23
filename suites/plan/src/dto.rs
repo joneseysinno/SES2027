@@ -152,6 +152,9 @@ pub struct TemplateDto {
     /// Milliseconds since the Unix epoch.
     #[serde(default)]
     pub updated_at: i64,
+    /// Graph version; send back as `?version=` on save.
+    #[serde(default)]
+    pub revision: u64,
     /// The caller may edit, archive and delete it.
     #[serde(default)]
     pub can_edit: bool,
@@ -240,6 +243,17 @@ impl CheckItem {
     }
 }
 
+/// Something a card is about: a thing, a calculation, a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AboutLink {
+    /// Names the link; send it back to take the link away.
+    pub key: String,
+    pub name: String,
+    /// The record itself. `None` once it was deleted: the card remembers
+    /// the name, so a lost link is seen instead of silently dropped.
+    pub node: Option<NodeRef>,
+}
+
 /// Time recorded on one step of a card (or on the card as a whole, `key`
 /// empty).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -321,11 +335,41 @@ pub struct PlanTaskDto {
     /// Timers on it right now (running or paused), anyone's.
     #[serde(default)]
     pub timers: Vec<TimerDto>,
+    /// What the task is about, by name; deleted ones stay listed.
+    #[serde(default)]
+    pub about: Vec<AboutLink>,
+    /// The card's graph version. Send it back when replacing a whole list
+    /// (checklist, dependencies), so a list someone else changed is not
+    /// overwritten. 0 when the card is not on the plan yet.
+    #[serde(default)]
+    pub revision: u64,
 }
 
 impl PlanTaskDto {
     pub fn done(&self) -> bool {
         self.stage == Stage::Done
+    }
+
+    /// Why a finished card may have been finished too soon: tasks before it
+    /// are open, or its checklist is not ticked. Empty when all is well.
+    pub fn done_early(&self) -> Option<String> {
+        if !self.done() {
+            return None;
+        }
+        let open = self.checklist.iter().filter(|c| !c.done).count();
+        let mut why = Vec::new();
+        if !self.waiting_on.is_empty() {
+            let n = self.waiting_on.len();
+            why.push(format!("{n} task{} before it still open", if n == 1 { " is" } else { "s are" }));
+        }
+        if open > 0 {
+            why.push(format!("{open} checklist step{} not ticked", if open == 1 { " is" } else { "s are" }));
+        }
+        (!why.is_empty()).then(|| why.join(" and "))
+    }
+
+    pub fn lost_links(&self) -> impl Iterator<Item = &AboutLink> {
+        self.about.iter().filter(|a| a.node.is_none())
     }
 }
 
@@ -342,6 +386,9 @@ pub struct PlanDto {
     pub access: ProjectAccess,
     /// The server's date, `YYYY-MM-DD`, so "late" agrees everywhere.
     pub today: String,
+    /// The plan's graph version; send it back when changing its shape.
+    #[serde(default)]
+    pub revision: u64,
 }
 
 impl PlanDto {

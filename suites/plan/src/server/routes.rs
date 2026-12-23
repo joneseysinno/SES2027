@@ -6,7 +6,7 @@ use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use serde::Deserialize;
 use ses_ports::http::{blocking, blocking_raw};
-use ses_ports::{CorrectTime, LogTime, NodeRef, Principal, SesError, TimeRevision};
+use ses_ports::{CorrectTime, ExpectVersion, LogTime, NodeRef, Principal, SesError, TimeRevision};
 
 use super::PlanService;
 use crate::dto::*;
@@ -37,6 +37,7 @@ pub fn router(service: Arc<PlanService>) -> Router {
             "/tasks/{id}",
             axum::routing::patch(edit_task).delete(remove_task),
         )
+        .route("/tasks/{id}/about/{link}", axum::routing::delete(unlink_about))
         .route("/tasks/{id}/time", post(log_time))
         .route(
             "/time/{id}",
@@ -86,9 +87,10 @@ async fn update_template(
     State(s): S,
     Extension(p): Who,
     Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
     Json(body): Json<TemplateBody>,
 ) -> Result<Json<TemplateDto>, SesError> {
-    blocking(s, move |svc| svc.update_template(&p, id, body)).await
+    blocking(s, move |svc| svc.update_template_at(&p, id, body, expect)).await
 }
 
 async fn delete_template(
@@ -159,18 +161,20 @@ async fn set_phases(
     State(s): S,
     Extension(p): Who,
     Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
     Json(body): Json<SetPhases>,
 ) -> Result<Json<PlanDto>, SesError> {
-    blocking(s, move |svc| svc.set_phases(&p, id, body.phases)).await
+    blocking(s, move |svc| svc.set_phases_at(&p, id, body.phases, expect)).await
 }
 
 async fn reschedule(
     State(s): S,
     Extension(p): Who,
     Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
     Json(body): Json<Reschedule>,
 ) -> Result<Json<PlanDto>, SesError> {
-    blocking(s, move |svc| svc.reschedule(&p, id, &body.start)).await
+    blocking(s, move |svc| svc.reschedule_at(&p, id, &body.start, expect)).await
 }
 
 async fn save_as_template(
@@ -187,9 +191,10 @@ async fn edit_task(
     State(s): S,
     Extension(p): Who,
     Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
     Json(body): Json<EditPlanTask>,
 ) -> Result<Json<PlanDto>, SesError> {
-    blocking(s, move |svc| svc.edit_task(&p, id, body)).await
+    blocking(s, move |svc| svc.edit_task_at(&p, id, body, expect)).await
 }
 
 async fn remove_task(
@@ -198,6 +203,14 @@ async fn remove_task(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<PlanDto>, SesError> {
     blocking(s, move |svc| svc.remove_task(&p, id)).await
+}
+
+async fn unlink_about(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, link)): Path<(NodeRef, String)>,
+) -> Result<Json<PlanDto>, SesError> {
+    blocking(s, move |svc| svc.unlink_about(&p, id, &link)).await
 }
 
 async fn my_work(State(s): S, Extension(p): Who) -> Result<Json<Vec<MyWorkItem>>, SesError> {
