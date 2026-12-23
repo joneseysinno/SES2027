@@ -85,7 +85,7 @@ pub struct Piece {
     /// Along that face from its zero: the middle of an end, or where a
     /// side's middle meets the start.
     pub at: [Length; 2],
-    /// What holds it there, each way along the face (ADR 0136). `at` is
+    /// What holds it there, each way along the face (ADR 0137). `at` is
     /// worked out from it again when the face changes; a way with none is
     /// just that far.
     #[serde(default, skip_serializing_if = "unkept")]

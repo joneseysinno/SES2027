@@ -1,4 +1,4 @@
-# 0136 A snap is kept as its reason
+# 0137 A snap is kept as its reason
 
 Status: Proposed 2026-12-23 (step 1 of "How relationships should behave in ses-draw", written for aj: "the next major undertaking is the relationship snapping ... make that part of the drawing friendly and easy to do and smart").
 

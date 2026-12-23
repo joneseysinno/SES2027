@@ -3390,7 +3390,7 @@ mod pulled {
         assert!(matches!(w.draft.get_drawing(&dft, d.id), Err(SesError::NotFound(_))));
     }
 
-    /// ADR 0136: why a piece is where it is belongs to the edge to its face.
+    /// ADR 0137: why a piece is where it is belongs to the edge to its face.
     #[test]
     fn what_keeps_a_piece_is_on_the_edge_to_its_face() {
         use ses_draw::Keep;

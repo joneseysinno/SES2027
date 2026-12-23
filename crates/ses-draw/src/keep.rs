@@ -1,4 +1,4 @@
-//! [`Keep`]: why a piece is where it is on its face (ADR 0136).
+//! [`Keep`]: why a piece is where it is on its face (ADR 0137).
 //!
 //! A snap is kept as what caught it, not as the distance it came to. A
 //! piece has one answer each way along its face, so a new one replaces the

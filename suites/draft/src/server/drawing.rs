@@ -4,7 +4,7 @@
 //! sits on is a relationship (`draft.on_face`), not a field, so the graph
 //! can answer "what sits on this column" and another suite can read the
 //! same pieces. The same edge says what keeps the piece there, each way
-//! along that face (ADR 0136). A joint's other face and the detail it is made to are
+//! along that face (ADR 0137). A joint's other face and the detail it is made to are
 //! relationships too (ADR 0134). Nothing stores where a piece is in space. A save writes
 //! only the pieces that changed.
 

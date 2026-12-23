@@ -496,7 +496,7 @@ fn a_joint_is_a_piece_like_any_other() {
 }
 
 /// What is lit when it is clicked is what is kept, and it is shown again
-/// when the piece is picked (ADR 0136).
+/// when the piece is picked (ADR 0137).
 #[test]
 fn a_snap_is_kept_when_the_face_is_pulled() {
     let place = |shift: bool| {
