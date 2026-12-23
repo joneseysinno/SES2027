@@ -158,6 +158,7 @@ pub fn schema() -> Schema {
                 .tapers(),
         ],
         named_cells: support_names(),
+        one_picture: Some("elevation".into()),
         groups: vec![
             Group::new("span", "Bearing supports").view("supports").note(
                 "One row per support: where it is and what the beam bears on. Two supports are a simple span; fill the empty row to add a span. Jack studs left at 0 are Auto: as many as bearing needs. Each span is checked centre to centre of the bearing.",

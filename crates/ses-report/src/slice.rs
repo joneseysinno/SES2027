@@ -243,6 +243,8 @@ pub struct ResultGraph {
     pub nodes: Vec<Node>,
     /// Indices into `nodes`.
     pub links: Vec<(usize, Role, usize)>,
+    /// The picture that stands for the whole sheet, when its method names one.
+    pub one_picture: Option<usize>,
 }
 
 /// The work with every step numbered as it prints, so leaving steps out
@@ -267,6 +269,19 @@ fn input_views(schema: Option<&Schema>, value: &Value) -> BTreeSet<String> {
         .filter(|g| g.applies(value))
         .filter_map(|g| g.report.clone().or_else(|| g.view.clone()))
         .collect()
+}
+
+/// The view that stands for the whole sheet, when its method names one.
+fn one_picture<'a>(s: &Sheet<'a>) -> Option<&'a View> {
+    let id = s.schema?.one_picture.as_deref()?;
+    s.views.iter().find(|v| v.id == id)
+}
+
+/// Whether `v` is a drawing of its own, not one an input group prints. The
+/// sheet's one picture is, unless `slice` prints the inputs with pictures.
+fn own_view(s: &Sheet, slice: &Slice, used: &BTreeSet<String>, v: &View) -> bool {
+    let inputs_draw = slice.shows(Kind::Inputs) && !slice.short_inputs;
+    !used.contains(&v.id) || (!inputs_draw && one_picture(s).is_some_and(|o| o.id == v.id))
 }
 
 impl ResultGraph {
@@ -296,6 +311,8 @@ impl ResultGraph {
             g.add(Kind::Tables, t, t, t);
         }
         let used = input_views(s.schema, s.input);
+        let one = one_picture(s);
+        g.one_picture = one.map(|v| g.add(Kind::Figures, &figure_key(v), &v.title, ""));
         for v in s.views.iter().filter(|v| !used.contains(&v.id)) {
             g.add(Kind::Figures, &figure_key(v), &v.title, "");
         }
@@ -387,9 +404,10 @@ impl ResultGraph {
             }
         }
         if slice.one_picture {
-            // The first picture the work uses, else the sheet's first.
+            // The picture the sheet names, else the first the work uses,
+            // else the sheet's first.
             let of_step = self.links.iter().find(|(_, r, _)| *r == Role::Shows).map(|(_, _, f)| *f);
-            let first = of_step.or_else(|| self.nodes.iter().position(|n| n.kind == Kind::Figures));
+            let first = self.one_picture.or(of_step).or_else(|| self.nodes.iter().position(|n| n.kind == Kind::Figures));
             for (k, n) in self.nodes.iter().enumerate() {
                 if n.kind == Kind::Figures {
                     on[k] &= Some(k) == first;
@@ -407,6 +425,7 @@ const FIT: &str = r#"<style>@page{size:letter;margin:.45in .5in}
 @media print{.one-page{padding:0!important}}
 @media screen{.one-page{min-height:10in}}
 .one-page .fig svg{max-height:3.1in;width:auto;max-width:100%}
+.one-page.lead .fig svg{max-height:4.4in}
 .top2{display:grid;grid-template-columns:2fr 3fr;gap:0 14px}
 .one-page h2{margin:9px 0 4px}</style><script>(function(){
 var p=document.querySelector('.one-page');if(!p)return;
@@ -424,7 +443,8 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
     let has = |kind: Kind, key: &str| on.contains(&format!("{}/{key}", kind.id()));
     let mut r = Report::new(&slice.name, s.meta);
     if slice.one_page {
-        r.page_class("one-page");
+        // The picture a method names carries the loads, so it gets more room.
+        r.page_class(if one_picture(s).is_some() { "one-page lead" } else { "one-page" });
     }
 
     if slice.shows(Kind::Verdict) {
@@ -466,7 +486,7 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
     }
     let figures: Vec<&View> = {
         let used = input_views(s.schema, s.input);
-        let own = s.views.iter().filter(|v| !used.contains(&v.id));
+        let own = s.views.iter().filter(|v| own_view(s, slice, &used, v));
         let mut seen = BTreeSet::new();
         // A step's picture prints with its step, when its step prints whole.
         let with_steps = slice.shows(Kind::Steps) && !slice.answers_only && !slice.one_picture;
@@ -728,6 +748,25 @@ mod tests {
         }
         assert!(!all.contains("Audit of the calculator"));
         assert!(html(&f, &Slice::audit()).contains("Audit of the calculator"));
+    }
+
+    /// The picture a method names leads the one page even though the loads
+    /// group prints it with its inputs, and no view prints it twice.
+    #[test]
+    fn the_picture_a_method_names_stands_for_the_sheet() {
+        let mut f = fixture();
+        f.views.push(view("load"));
+        let schema = Schema {
+            groups: vec![ses_calc::schema::Group::new("loads", "Loads").view("load").report("elevation")],
+            one_picture: Some("elevation".into()),
+            ..Default::default()
+        };
+        let (meta, none) = (Meta::default(), BTreeMap::new());
+        let html = |s: &Slice| page(&Sheet { schema: Some(&schema), ..sheet(&f, &meta, &none) }, s);
+        let one = html(&Slice::one_page());
+        assert!(one.contains("elevation picture") && !one.contains("moment picture"));
+        let count = |h: &str| h.matches("elevation picture").count();
+        assert_eq!(count(&html(&Slice::detailed())), count(&one));
     }
 
     #[test]
