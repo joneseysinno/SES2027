@@ -50,6 +50,7 @@ mod port;
 mod registry;
 pub mod schema;
 pub mod sketch;
+pub mod stiffness;
 pub mod units;
 mod version;
 pub mod work;
