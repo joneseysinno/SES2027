@@ -74,8 +74,12 @@ fn WorkRow(item: MyWorkItem, on_change: EventHandler<()>) -> Element {
     let action = use_action();
     let nav = navigator();
     let id = item.task.id;
+    let open = project_path(&item.project.id.to_string(), "plan");
     let to = project_path(&item.project.id.to_string(), "plan");
+    // An approval, and work that waits for one, are handled on the plan.
+    let held = !item.task.flow.held_by.is_empty() || item.task.flow.rule.gate.is_some();
     let next = match item.task.stage {
+        _ if held => None,
         Stage::Todo => Some((Stage::Doing, "Start")),
         Stage::Doing => Some((Stage::Review, "Ready for review")),
         Stage::Review => Some((Stage::Done, "Done")),
@@ -95,6 +99,11 @@ fn WorkRow(item: MyWorkItem, on_change: EventHandler<()>) -> Element {
             td { class: "clickable-cell", onclick: move |_| { nav.push(to.clone()); },
                 div { "{item.task.name}" }
                 div { class: "muted", "{item.project.name} · {item.phase}" }
+                crate::flow::FlowFace { task: item.task.clone() }
+                // The newest reminder, or a request a suite turned down.
+                if let Some(e) = item.task.flow.log.first().filter(|e| e.kind == "reminder" || e.kind == "refused") {
+                    div { class: if e.kind == "refused" { "late-text" } else { "muted" }, "{e.says}" }
+                }
                 if !item.task.about.is_empty() {
                     div { class: "muted",
                         for a in item.task.about.iter() {
@@ -112,6 +121,8 @@ fn WorkRow(item: MyWorkItem, on_change: EventHandler<()>) -> Element {
                 if !item.task.waiting_on.is_empty() { span { class: "muted", title: "Waiting on unfinished tasks", "⏳ " } }
                 if let Some((stage, label)) = next {
                     Button { small: true, busy: action.busy(), onclick: move |_| advance(stage), "{label}" }
+                } else if held {
+                    Button { small: true, onclick: move |_| { nav.push(open.clone()); }, "Open" }
                 }
             }
         }

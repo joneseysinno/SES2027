@@ -100,13 +100,15 @@ pub(crate) fn TaskEditor(
                 }
             },
             {action.error()}
+            crate::flow::StepPanel { plan: plan.clone(), task: task.clone(), action, on_plan }
             CardTimePanel { plan: plan.clone(), task: task.clone(), action, on_plan }
             div { class: "stage-picker",
                 for st in Stage::ALL {
                     button {
                         key: "{st.id()}",
                         class: if st == task.stage { "chip active" } else { "chip" },
-                        disabled: !can_work,
+                        // An approval is given above, not by moving the card.
+                        disabled: !can_work || (st == Stage::Done && task.flow.needed && task.flow.rule.gate.is_some()),
                         onclick: {
                             let s = s1.clone();
                             move |_| s(EditPlanTask { stage: Some(st), ..Default::default() })

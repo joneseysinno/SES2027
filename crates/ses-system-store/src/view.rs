@@ -135,6 +135,13 @@ impl GraphSource for SystemGraph {
 }
 
 /// Checks read numbers from things through the same door (step 7).
+/// No signals yet: only the names of things, for what links to them.
+impl ses_ports::SignalSource for SystemGraph {
+    fn title(&self, node: NodeRef) -> SesResult<Option<String>> {
+        crate::store::thing_title(self.graph.as_ref(), node)
+    }
+}
+
 impl ses_ports::ThingReader for SystemGraph {
     fn read(&self, thing: NodeRef, reading: &str) -> SesResult<ses_ports::ThingRead> {
         let what = ses_system::Reading::from_id(reading)

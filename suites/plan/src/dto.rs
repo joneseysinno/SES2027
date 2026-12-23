@@ -646,8 +646,8 @@ impl PlanDto {
     /// `(done, total)`.
     pub fn progress(&self) -> (usize, usize) {
         (
-            self.tasks.iter().filter(|t| t.done()).count(),
-            self.tasks.len(),
+            self.tasks.iter().filter(|t| t.flow.needed && t.done()).count(),
+            self.tasks.iter().filter(|t| t.flow.needed).count(),
         )
     }
 

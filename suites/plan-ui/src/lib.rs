@@ -2,6 +2,7 @@
 //! starting a project from a template, a project's plan (board, list, people
 //! and timeline views), and each person's own work across projects.
 
+mod flow;
 mod frame;
 mod my_work;
 mod new_project;
@@ -13,6 +14,7 @@ mod time_log;
 mod timer;
 mod tree;
 mod widgets;
+mod workflow;
 
 pub use frame::PlanningFrame;
 pub use my_work::MyWorkPage;

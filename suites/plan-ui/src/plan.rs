@@ -81,6 +81,8 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
     let mut add_phase = use_signal(|| None::<String>);
     let mut applying = use_signal(|| false);
     let mut phases_open = use_signal(|| false);
+    let mut leads_open = use_signal(|| false);
+    let mut updating = use_signal(|| None::<u32>);
 
     let manage = plan.access.manage;
     let work = plan.access.work;
@@ -88,6 +90,7 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
     let late = plan.tasks.iter().filter(|t| t.late).count();
     let early = plan.tasks.iter().filter(|t| t.done_early().is_some()).count();
     let lost: usize = plan.tasks.iter().map(|t| t.lost_links().count()).sum();
+    let changed = plan.tasks.iter().filter(|t| !t.flow.changed.is_empty()).count();
     let finish = plan.tasks.iter().filter_map(|t| t.due.clone()).max();
     let open_hours: u32 = plan
         .tasks
@@ -142,6 +145,7 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
                         name,
                         description: String::new(),
                         category,
+                        ..Default::default()
                     },
                 )
                 .await?;
@@ -167,6 +171,7 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
                     if manage {
                         Button { onclick: move |_| applying.toggle(), if empty_plan { "Use a template" } else { "Add a template" } }
                         Button { onclick: move |_| phases_open.toggle(), "Phases" }
+                        if !empty_plan { Button { onclick: move |_| leads_open.toggle(), "Leads" } }
                         InputButton { label: "Reschedule", confirm_label: "Move plan", input_type: "date",
                             placeholder: "New start".to_string(), busy: action.busy(), on_submit: reschedule }
                     }
@@ -178,6 +183,26 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
             },
             notices: rsx! {
                 {action.error()}
+                for r in plan.runs.iter().filter(|r| r.newer.is_some()) {
+                    {
+                        let run = r.run;
+                        let newer = r.newer.unwrap_or_default();
+                        rsx! {
+                            div { key: "{run}", class: "flow-notice",
+                                Banner { tone: if r.required { Tone::Warn } else { Tone::Info },
+                                    message: if r.required {
+                                        format!("The company asks jobs to move to the newest \"{}\" (version {newer}; this job is on {}).", r.name, r.version)
+                                    } else {
+                                        format!("\"{}\" has a newer version ({newer}; this job is on {}).", r.name, r.version)
+                                    } }
+                                if manage { Button { small: true, onclick: move |_| updating.set(Some(run)), "See what changes" } }
+                            }
+                        }
+                    }
+                }
+                if changed > 0 {
+                    Banner { tone: Tone::Warn, message: format!("{} finished on something that has changed since. Look for “changed since” on the board.", plural(changed, "step was", "steps were")) }
+                }
                 if early > 0 {
                     Banner { tone: Tone::Warn, message: format!("{} marked done before the work it waits on. Look for “early” on the board.", plural(early, "task was", "tasks were")) }
                 }
@@ -202,6 +227,12 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
             }
             if empty_plan && !manage {
                 Pod { EmptyState { message: "No plan yet. A project manager can lay one out from a template." } }
+            }
+            if let Some(run) = updating() {
+                crate::flow::RunUpdatePod { key: "{run}", plan: plan.clone(), run, action, on_plan, on_close: move |_| updating.set(None) }
+            }
+            if leads_open() {
+                crate::flow::LeadsPod { plan: plan.clone(), action, on_plan, on_close: move |_| leads_open.set(false) }
             }
             if phases_open() {
                 PhasesPod { plan: plan.clone(), action, on_plan, on_close: move |_| phases_open.set(false) }
@@ -238,6 +269,7 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
                         }
                     }
                 }
+                crate::flow::Offers { plan: plan.clone(), action, on_plan }
                 match view() {
                     View::Board => rsx! { Board { plan: plan.clone(), tasks: shown.clone(), selected: selected(), action, on_plan,
                         on_pick: move |id| selected.set(Some(id)),
@@ -573,6 +605,7 @@ fn Board(
                                     let mut class = String::from("card");
                                     if t.done() { class.push_str(" done"); }
                                     if t.late { class.push_str(" late"); }
+                                    if !t.flow.needed || t.flow.retired { class.push_str(" aside"); }
                                     if selected == Some(id) { class.push_str(" picked"); }
                                     let mine = timer().on(id, None).is_some();
                                     if mine { class.push_str(" timing"); }
@@ -605,6 +638,7 @@ fn Board(
                                                     }
                                                 }
                                             }
+                                            crate::flow::FlowFace { task: (*t).clone() }
                                             if let Some(why) = t.done_early() {
                                                 div { class: "card-meta late-text", title: "{why}", "early: {why}" }
                                             }

@@ -8,6 +8,7 @@ mod ports;
 mod projects;
 mod routes;
 mod service;
+mod signals;
 mod store;
 mod tasks;
 mod time;
