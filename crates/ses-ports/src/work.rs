@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::SesResult;
+use crate::focus::FocusBlock;
 use crate::node::NodeRef;
 use crate::roles::Principal;
 use crate::shared::ProjectSummary;
@@ -290,6 +291,9 @@ pub struct TaskTime {
     /// How many times it was changed after it was first saved.
     #[serde(default)]
     pub changes: u32,
+    /// Breaks counted in `minutes` (ADR 0139).
+    #[serde(default)]
+    pub breaks: u32,
     /// Still a draft (or sent back) and not billed: its owner may change it.
     #[serde(default)]
     pub open: bool,
@@ -323,8 +327,18 @@ pub struct TimerDto {
     /// Runs so far, oldest first. Pausing closes the last one.
     pub segments: Vec<Segment>,
     pub running: bool,
-    /// Time on the clock when the server answered.
+    /// Time on the clock when the server answered: work plus paid breaks,
+    /// which is what stopping would save.
     pub elapsed_ms: i64,
+    /// The paid breaks in `elapsed_ms`.
+    #[serde(default)]
+    pub break_ms: i64,
+    /// How much more break time today can bill.
+    #[serde(default)]
+    pub break_left_ms: i64,
+    /// The stretch being worked, if any.
+    #[serde(default)]
+    pub block: Option<FocusBlock>,
     /// The server's clock when it answered.
     pub as_of: i64,
 }
@@ -338,6 +352,27 @@ impl TimerDto {
         } else {
             self.elapsed_ms
         }
+    }
+
+    /// Time left in the block; below zero once it is up.
+    pub fn block_left(&self, since_ms: i64) -> Option<i64> {
+        self.block
+            .map(|b| b.left(self.elapsed_after(since_ms) - self.break_ms))
+    }
+
+    /// How long the present break has lasted, when not running.
+    pub fn away_for(&self, since_ms: i64) -> Option<i64> {
+        let end = self.segments.last()?.end?;
+        Some((self.as_of - end).max(0) + since_ms.max(0))
+    }
+
+    /// Whether coming back `since_ms` after the answer still bills the
+    /// whole break.
+    pub fn break_is_paid(&self, since_ms: i64) -> bool {
+        self.billable
+            && self.away_for(since_ms).is_some_and(|m| {
+                m <= crate::focus::LONGEST_PAID_BREAK_MS.min(self.break_left_ms)
+            })
     }
 }
 
@@ -364,6 +399,9 @@ pub struct StartTimer {
     /// used to date the time saved from a timer it replaces.
     #[serde(default)]
     pub offset_minutes: i32,
+    /// Work in a block this long. Empty: just a clock.
+    #[serde(default)]
+    pub block_minutes: Option<u32>,
 }
 
 /// Stop the caller's timer and save its time as draft entries, one per day
@@ -387,6 +425,9 @@ pub struct EditTimer {
     pub tag: Option<WorkTag>,
     pub billable: Option<bool>,
     pub note: Option<String>,
+    /// Begin a new block this long from now; 0 drops the block and leaves
+    /// just the clock.
+    pub block_minutes: Option<u32>,
 }
 
 /// A time entry a timer just saved.

@@ -21,6 +21,7 @@ pub fn router(service: Arc<InvoiceService>) -> Router {
         .route("/projects/{id}/rate", get(get_rate).put(set_rate))
         .route("/projects/{id}/rates", get(project_rates))
         .route("/projects/{id}/rates/{class}", delete(clear_class_rate))
+        .route("/rates-for", post(rates_for))
         .route("/rate-classes", get(rate_classes))
         .route("/rate-schedule", get(rate_schedule).put(set_rate_schedule))
         .route("/invoices", get(list_invoices).post(create_invoice))
@@ -73,6 +74,14 @@ async fn clear_class_rate(
     Path((id, class)): Path<(NodeRef, String)>,
 ) -> Result<Json<ProjectRates>, SesError> {
     blocking(s, move |svc| svc.clear_class_rate(&p, id, &class)).await
+}
+
+async fn rates_for(
+    State(s): S,
+    Extension(p): Who,
+    Json(asks): Json<Vec<ses_ports::focus::RateAsk>>,
+) -> Result<Json<Vec<Option<rust_decimal::Decimal>>>, SesError> {
+    blocking(s, move |svc| svc.rates_for(&p, &asks)).await
 }
 
 async fn rate_classes(State(s): S) -> Result<Json<Vec<String>>, SesError> {

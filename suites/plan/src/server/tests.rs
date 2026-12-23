@@ -517,6 +517,7 @@ fn a_card_splits_its_time_by_step_and_knows_how_long_it_took() {
                     billable,
                     note: String::new(),
                     offset_minutes: 0,
+                block_minutes: None,
                 },
             )
             .unwrap();
@@ -545,6 +546,7 @@ fn a_card_splits_its_time_by_step_and_knows_how_long_it_took() {
                 billable: true,
                 note: String::new(),
                 offset_minutes: 0,
+                block_minutes: None,
             },
         )
         .unwrap();
@@ -683,6 +685,7 @@ fn time_is_typed_in_corrected_and_its_history_kept() {
                 billable: true,
                 note: String::new(),
                 offset_minutes: 0,
+                block_minutes: None,
             },
         )
         .unwrap();
@@ -982,4 +985,68 @@ fn a_deleted_item_leaves_a_lost_link_and_early_finishes_show() {
         .edit_task(&eng, task, EditPlanTask { stage: Some(Stage::Done), ..Default::default() })
         .unwrap();
     assert!(done.task(task).unwrap().done_early().unwrap().contains("before it still open"));
+}
+
+#[test]
+fn the_next_card_is_one_that_can_be_worked_on() {
+    use crate::next;
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    let mut mine = w.plan.my_work(&eng).unwrap();
+    // Everything this engineer has waits on the job being opened.
+    assert!(mine.iter().all(|m| !next::can_start(&m.task)));
+    assert_eq!(next::pick(&mine), None);
+    let first = mine[0].clone();
+    // What is logged on a step comes with My work: the stretch depends on it.
+    let step = first.task.checklist[0].clone();
+    w.plan
+        .log_time(
+            &eng,
+            first.task.id,
+            ses_ports::LogTime {
+                date: "2026-12-01".into(),
+                minutes: 30,
+                billable: true,
+                note: String::new(),
+                tag: ses_ports::WorkTag { item: step.key.clone(), ..Default::default() },
+            },
+        )
+        .unwrap();
+    let again = w.plan.my_work(&eng).unwrap();
+    let seen = again.iter().find(|m| m.task.id == first.task.id).unwrap();
+    assert_eq!(next::facts(&seen.task, &step.key).logged_minutes, 30);
+
+    // Its timer is for the first step not ticked, at that step's rate, and a
+    // step's estimate is its share of the card's.
+    let mut card = find(&plan, "Lateral design: shear walls, holdowns, diaphragms").clone();
+    card.checklist[0].done = true;
+    card.checklist[1].rate_class = "Drafting".into();
+    let tag = next::tag(&card);
+    assert_eq!(tag.item, card.checklist[1].key);
+    assert_eq!(tag.rate_class, "Drafting");
+    let f = next::facts(&card, &tag.item);
+    assert_eq!(f.estimate_minutes, card.hours * 60 / card.checklist.len() as u32);
+    for s in &mut card.checklist {
+        s.done = true;
+    }
+    assert!(next::tag(&card).item.is_empty());
+
+    // Begun work comes before untouched work; late work before both; work
+    // that waits is never offered.
+    let mut open = first;
+    open.task.waiting_on.clear();
+    open.task.flow.held_by.clear();
+    open.task.late = false;
+    open.task.time.minutes = 0;
+    open.task.stage = Stage::Todo;
+    let (mut begun, mut late, mut waits) = (open.clone(), open.clone(), open.clone());
+    begun.task.time.minutes = 20;
+    late.task.late = true;
+    waits.task.late = true;
+    waits.task.waiting_on = vec![open.task.id];
+    mine = vec![waits.clone(), open.clone(), begun.clone()];
+    assert_eq!(next::pick(&mine), Some(&begun));
+    mine.push(late.clone());
+    assert_eq!(next::pick(&mine), Some(&late));
+    assert_eq!(next::pick(&[waits]), None);
 }
