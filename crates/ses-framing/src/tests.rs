@@ -157,7 +157,7 @@ fn derived_members_name_a_catalog_thing() {
     assert_eq!(MemberKind::Doubled.thing(), Thing::Joist);
     assert_eq!(MemberKind::Tail.thing(), Thing::Joist);
     assert_eq!(MemberKind::Beam.thing(), Thing::Beam);
-    assert_eq!(MemberKind::Beam.thing().rank(), Rank::System);
+    assert_eq!(MemberKind::Beam.thing().rank(), Rank::Element);
     assert_eq!(MemberKind::Trimmer.thing(), Thing::Trimmer);
     for kind in [
         MemberKind::Joist,

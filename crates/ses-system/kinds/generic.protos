@@ -1,9 +1,10 @@
-# Generic elements (ADR 0110): what the Draft toolbar draws. A generic
-# element is drawn first, anywhere, with no system and no size from
-# engineering: only a box at the office's default size, which the person
-# can change. A system is linked to it afterwards (the right panel's
-# System slot), and analysis can size it. Its ports are the plain kinds,
-# so the generic details fit where generic elements meet.
+# Generic members and assemblies (ADR 0110, 0136): what the library's
+# Members and Assemblies shelves draw. A generic one is drawn first,
+# anywhere, with no size from engineering: only a box at the office's
+# default size, which the person can change. What it is made from is picked
+# afterwards (the right panel's Made from slot), and analysis can size it.
+# Its ports are the plain kinds, so the generic details fit where generic
+# ones meet.
 #
 # Office default box sizes (aj 2026-12-17): beam 3 1/2" x 11 7/8",
 # column 5 1/2" x 5 1/2" x 9', wall 6" x 9', floor 12" deep.
@@ -11,9 +12,9 @@
 proto generic/wall
   name Wall
   kind wall
-  level system
+  level assembly
   draw-by path
-  source Office default box (generic, no system yet)
+  source Office default box (generic, not made from anything yet)
   param height 9'
   param thickness 6"
   port top port/support-top at top
@@ -28,9 +29,9 @@ proto generic/wall
 proto generic/beam
   name Beam
   kind system/beam
-  level system
+  level element
   draw-by path
-  source Office default box (generic, no system yet)
+  source Office default box (generic, not made from anything yet)
   param height 11 7/8"
   param thickness 3 1/2"
   port top port/member-top at top
@@ -45,9 +46,9 @@ proto generic/beam
 proto generic/column
   name Column
   kind system/column
-  level system
+  level element
   draw-by point
-  source Office default box (generic, no system yet)
+  source Office default box (generic, not made from anything yet)
   param height 9'
   param thickness 5 1/2"
   param width 5 1/2"
@@ -59,9 +60,9 @@ proto generic/column
 proto generic/floor
   name Floor
   kind floor
-  level system
+  level assembly
   draw-by polygon
-  source Office default box (generic, no system yet)
+  source Office default box (generic, not made from anything yet)
   param depth 12"
   port edge port/plane-edge at each edge
     carries shear
@@ -73,9 +74,9 @@ proto generic/floor
 proto generic/roof
   name Roof
   kind roof
-  level system
+  level assembly
   draw-by polygon
-  source Office default box (generic, no system yet)
+  source Office default box (generic, not made from anything yet)
   param depth 12"
   port edge port/plane-edge at each edge
     carries shear
@@ -85,9 +86,9 @@ proto generic/roof
 proto generic/footing
   name Footing
   kind support/footing
-  level system
+  level element
   draw-by path
-  source Office default box (generic, no system yet)
+  source Office default box (generic, not made from anything yet)
   param height 10"
   param thickness 20"
   port top port/foundation-top at top

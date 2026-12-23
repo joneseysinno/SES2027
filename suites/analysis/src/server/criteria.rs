@@ -943,7 +943,8 @@ fn save_building(
             .retain(|t| &t.id != id && t.parent.as_ref() != Some(id));
     }
     let structure = &building.parts;
-    let fresh = building_things::to_things(structure, &me, Some(&root), &keep);
+    let mut fresh = building_things::to_things(structure, &me, Some(&root), &keep);
+    saved.model.keep_ranks(&mut fresh);
     let mark_of: Vec<(String, ThingId)> = fresh
         .iter()
         .filter_map(|t| t.props.get("mark").map(|m| (m.clone(), t.id.clone())))

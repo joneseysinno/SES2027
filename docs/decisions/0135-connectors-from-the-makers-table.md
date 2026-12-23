@@ -12,7 +12,7 @@ Context: a detail named its holdown in free text (`HDU5-SDS2.5 with SSTB anchor`
 * **The picker is in the detail** (`HardwarePicker`). In the library a pick changes every place the detail joins in this project; on a picked detail in the model it is for that place only. Type the uplift and each row says how much is used, and the smallest that holds is marked, never one the maker has discontinued.
 * **Where it sits is worked out, not stored** (`drawn::hardware::lay`): one at each end of the wall, on its end post, from the wall and what is under it. A strap goes on the side of the wall the floor does not run past. The clear span is measured (floor, sole plate, top plates). It is drawn at the table's size as the connection's own steel, so a click on it picks the detail.
 * **What does not fit is said**: no wall or concrete below, concrete too shallow or too thin, faces out of line, a floor in the way on both sides, a floor too deep for the strap, a post too thin, less load than asked. A place that does not fit shows no load.
-* New details: `connection/wall-on-footing-straps`, `connection/wall-on-floor-rim-straps`, `connection/wall-on-floor-straps`; new assembly `footing/stem-8`, an 8" stem wall to cast them in. A detail kept from before is given the missing values when one is set.
+* New details: `connection/wall-on-footing-straps`, `connection/wall-on-floor-rim-straps`, `connection/wall-on-floor-straps`; new member (ADR 0136) `footing/stem-8`, an 8" stem wall to cast them in. A detail kept from before is given the missing values when one is set.
 
 ## Not yet
 
