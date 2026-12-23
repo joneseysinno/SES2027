@@ -7,11 +7,12 @@ use serde_json::Value;
 use ses_calc::Governing;
 use ses_calc::schema::{InUse, InputSpec, Kind, Schema};
 use ses_calc::sketch::View;
-use ses_calc::work::{Work, WorkStep};
+use ses_calc::work::{CheckRow, Work, WorkStep};
+use ses_figure::Page;
 
 use crate::math::{MATH_CSS, equations_html, text_html};
 use crate::style::{BOOK_CSS, REPORT_CSS};
-use crate::svg::view_html;
+use crate::svg::{view_html, view_html_for};
 use crate::{esc, pct};
 
 /// Who, what and which version: the block at the top of every page set.
@@ -162,6 +163,34 @@ impl Report {
         self
     }
 
+    /// Every check with its demand, its capacity, the combination that
+    /// governs and the clause (ADR 0148).
+    pub fn checks(&mut self, rows: &[CheckRow]) -> &mut Self {
+        if rows.is_empty() {
+            return self;
+        }
+        self.h2("Checks");
+        self.h.push_str(r#"<table><thead><tr><th>Check</th><th class="r">Demand</th><th class="r">Capacity</th><th class="r">Ratio</th><th></th><th>Governs</th><th>Code</th></tr></thead><tbody>"#);
+        for c in rows {
+            let ok = c.ratio <= 1.0 + 1e-9;
+            let side = |sym: &str, v: f64| format!("{} = {} {}", text_html(sym), esc(&checked(v, &c.unit)), esc(&c.unit));
+            let _ = write!(
+                self.h,
+                r#"<tr><td>{}</td><td class="r">{}</td><td class="r">{}</td><td class="r">{:.2}</td><td class="{}">{}</td><td>{}</td><td>{}</td></tr>"#,
+                esc(&c.label),
+                side(&c.demand_sym, c.demand),
+                side(&c.capacity_sym, c.capacity),
+                c.ratio,
+                if ok { "ok" } else { "ng" },
+                if ok { "OK" } else { "NG" },
+                esc(&c.at),
+                esc(&c.code),
+            );
+        }
+        self.h.push_str("</tbody></table>");
+        self
+    }
+
     /// Two columns: what, value.
     pub fn kv(&mut self, rows: &[(String, String)]) -> &mut Self {
         if rows.is_empty() {
@@ -192,6 +221,13 @@ impl Report {
         }
         self.h.push_str("</tbody></table>");
         self
+    }
+
+    /// A step's table; a last row called "Sum" is set apart.
+    pub(crate) fn step_table(&mut self, t: &ses_calc::work::StepTable) -> &mut Self {
+        let head: Vec<&str> = t.head.iter().map(String::as_str).collect();
+        let sum = t.rows.last().filter(|r| r.first().is_some_and(|c| c == "Sum")).map(|_| t.rows.len() - 1);
+        self.table(&head, &t.rows, sum)
     }
 
     /// A table of words: what, value, and where it comes from.
@@ -234,6 +270,20 @@ impl Report {
         exprs: &std::collections::BTreeMap<String, String>,
         in_use: &[InUse],
     ) -> &mut Self {
+        self.inputs_beside(schema, value, views, exprs, in_use, None)
+    }
+
+    /// [`Self::inputs_with`] in two columns, without the pictures `drawn`
+    /// names: the worked steps draw those, beside the step that uses them.
+    pub(crate) fn inputs_beside(
+        &mut self,
+        schema: &Schema,
+        value: &Value,
+        views: &[View],
+        exprs: &std::collections::BTreeMap<String, String>,
+        in_use: &[InUse],
+        drawn: Option<&std::collections::BTreeSet<String>>,
+    ) -> &mut Self {
         self.h2("Inputs");
         if schema.groups.is_empty() {
             // A method whose form is hand-built: list the stored input as it is.
@@ -242,6 +292,9 @@ impl Report {
             let rows: Vec<_> = flat_inputs(value).into_iter().filter(|(k, _)| !loads.iter().any(|l| k.starts_with(&format!("{l}[")))).collect();
             self.kv(&rows);
             return self.loads(schema, value);
+        }
+        if drawn.is_some() {
+            self.h.push_str(r#"<div class="inputs2">"#);
         }
         for g in schema.groups.iter().filter(|g| g.applies(value)) {
             // Where the method says what a blank box means, one it says
@@ -253,7 +306,7 @@ impl Report {
                     && !in_use.iter().any(|u| u.path == i.path)
             };
             let rows: Vec<&InputSpec> = schema.in_group(&g.id).filter(|i| i.applies(value) && !idle(i)).collect();
-            let pic = g.report.as_ref().or(g.view.as_ref()).and_then(|id| views.iter().find(|v| &v.id == id));
+            let pic = g.report.as_ref().or(g.view.as_ref()).filter(|id| drawn.is_none_or(|d| !d.contains(*id))).and_then(|id| views.iter().find(|v| &v.id == id));
             if rows.is_empty() && pic.is_none() {
                 continue;
             }
@@ -283,8 +336,11 @@ impl Report {
                 self.h.push_str("</tbody></table>");
             }
             for spec in rows.iter().filter(|i| matches!(i.kind, Kind::Table { .. })) {
-                self.h.push_str(&table_input_html(spec, value.pointer(&spec.path)));
+                let _ = write!(self.h, r#"<div class="across">{}</div>"#, table_input_html(spec, value.pointer(&spec.path)));
             }
+        }
+        if drawn.is_some() {
+            self.h.push_str("</div>");
         }
         self.loads(schema, value)
     }
@@ -314,25 +370,34 @@ impl Report {
         self
     }
 
-    /// The detailed results: every step, each followed by the pictures that
-    /// belong to it. A picture shared by several steps prints at the first
-    /// and is pointed to by number after that.
+    /// The detailed results: every step beside the pictures it works from
+    /// (AGENTS.md rule 19), a part of the calculation at a time, then the
+    /// tables that open its steps. A picture shared by several steps prints
+    /// at the first and is pointed to by number everywhere.
     pub fn detailed_steps(&mut self, work: &Work) -> &mut Self {
         if work.steps.is_empty() {
             return self;
         }
         self.h2("Calculation, step by step");
         let mut pictures = Pictures::default();
-        let mut group = String::new();
-        for (k, s) in work.steps.iter().enumerate() {
-            if !s.group.is_empty() && s.group != group {
-                group = s.group.clone();
-                let _ = write!(self.h, "<h3>{}</h3>", esc(&group));
+        let mut k = 0;
+        while k < work.steps.len() {
+            let group = &work.steps[k].group;
+            let end = work.steps[k..].iter().position(|s| s.group != *group).map_or(work.steps.len(), |n| k + n);
+            if !group.is_empty() {
+                let _ = write!(self.h, "<h3>{}</h3>", esc(group));
             }
-            self.h.push_str(r#"<div class="detail">"#);
-            self.h.push_str(&step_html(k, s));
-            self.h.push_str(&pictures.of_step(work, &s.number(k)));
-            self.h.push_str("</div>");
+            let (mut steps, mut figs, mut tables) = (String::new(), String::new(), String::new());
+            for (j, s) in work.steps.iter().enumerate().take(end).skip(k) {
+                let p = pictures.of_step(work, &s.number(j));
+                steps.push_str(&step_html(j, s));
+                steps.push_str(&p.pointer);
+                figs.push_str(&p.figures);
+                tables.push_str(&p.tables);
+            }
+            self.h.push_str(&beside(&steps, &figs, end - k));
+            self.h.push_str(&tables);
+            k = end;
         }
         self
     }
@@ -379,30 +444,76 @@ pub(crate) struct Pictures {
     printed: Vec<(String, usize)>,
 }
 
+/// What goes with one step.
+#[derive(Default)]
+pub(crate) struct StepExtras {
+    /// Its pictures not printed yet, laid out for half a page.
+    pub figures: String,
+    /// Its tables, for the whole width.
+    pub tables: String,
+    /// "Figures 3, 7", new ones and ones already printed.
+    pub pointer: String,
+}
+
+/// Steps in one column and their pictures in the other. No pictures: the
+/// steps fill both.
+pub(crate) fn beside(steps: &str, figures: &str, count: usize) -> String {
+    if figures.is_empty() {
+        format!(r#"<div class="{}">{steps}</div>"#, if count > 1 { "steps2" } else { "steps1" })
+    } else {
+        format!(r#"<div class="beside"><div>{steps}</div><div>{figures}</div></div>"#)
+    }
+}
+
+/// Half the page's width, px.
+pub(crate) const HALF: Page = Page { width: 340.0, height: 330.0, hold: None, to_scale: false };
+
 impl Pictures {
-    pub(crate) fn of_step(&mut self, work: &Work, n: &str) -> String {
+    pub(crate) fn of_step(&mut self, work: &Work, n: &str) -> StepExtras {
+        let mut out = StepExtras::default();
         let mut r = Report { h: String::new(), heads: Vec::new(), after: String::new() };
         for t in work.tables.iter().filter(|t| t.steps.iter().any(|s| s == n)) {
-            let _ = write!(r.h, r#"<p class="figcap">{}</p>"#, esc(&t.title));
-            let head: Vec<&str> = t.head.iter().map(String::as_str).collect();
-            r.table(&head, &t.rows, None);
+            let _ = write!(r.h, r#"<div class="opened"><p class="figcap">Step {}: {}</p>"#, esc(n), esc(&t.title));
+            r.step_table(t);
+            r.h.push_str("</div>");
         }
-        let mut seen = Vec::new();
+        out.tables = r.h;
+        let mut named = Vec::new();
         for v in work.figures_for(n) {
             let key = format!("{}\u{1}{}", v.id, v.title);
             if let Some((_, fig)) = self.printed.iter().find(|(id, _)| *id == key) {
-                seen.push(format!("Figure {fig} ({})", v.title));
+                named.push(fig.to_string());
+                continue;
+            }
+            let drawn = view_html_for(v, &HALF);
+            if drawn.is_empty() {
                 continue;
             }
             let fig = self.printed.len() + 1;
             self.printed.push((key, fig));
-            let _ = write!(r.h, r#"<p class="figcap">Figure {fig}</p>"#);
-            r.h.push_str(&view_html(v));
+            named.push(fig.to_string());
+            let _ = write!(out.figures, r#"<div class="figbox"><p class="figcap">Figure {fig}</p>{drawn}</div>"#);
         }
-        if !seen.is_empty() {
-            let _ = write!(r.h, r#"<p class="figcap">See {}.</p>"#, esc(&seen.join(", ")));
+        if !named.is_empty() {
+            out.pointer = format!(r#"<p class="figs-of">{} {}</p>"#, if named.len() > 1 { "Figures" } else { "Figure" }, named.join(", "));
         }
-        r.h
+        out
+    }
+}
+
+/// A step's title without the name of the part it sits under, which is
+/// printed over it.
+pub fn own_title(s: &WorkStep) -> &str {
+    s.title.strip_prefix(s.group.as_str()).and_then(|t| t.strip_prefix(", ")).filter(|_| !s.group.is_empty()).unwrap_or(&s.title)
+}
+
+/// A demand or capacity: whole for stresses and forces, decimals for
+/// lengths.
+fn checked(v: f64, unit: &str) -> String {
+    match unit {
+        "in" => format!("{v:.3}"),
+        _ if v.abs() >= 100.0 => num(v.round()),
+        _ => num((v * 100.0).round() / 100.0),
     }
 }
 
@@ -413,7 +524,7 @@ pub fn step_html(index: usize, s: &WorkStep) -> String {
         h,
         r#"<div class="step"><h3><span class="num">{}</span>{}</h3>"#,
         esc(&s.number(index)),
-        esc(&s.title)
+        esc(own_title(s))
     );
     if !s.refs.is_empty() {
         h.push_str(r#"<div class="refs">"#);

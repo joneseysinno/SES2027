@@ -5775,6 +5775,7 @@ dependencies = [
  "ses-book",
  "ses-calc",
  "ses-calcs",
+ "ses-codes",
  "ses-criteria",
  "ses-figure",
 ]

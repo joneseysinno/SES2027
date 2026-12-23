@@ -141,6 +141,7 @@ sec 3.2.1 | Span of bending members
   note continuous beams: centre to centre of the bearings ?
 sec 3.3 | Bending members: flexure
 sec 3.3.3 | Beam stability factor
+sec 3.3.3.7 | Limit on the slenderness ratio ?
 eq 3.3-5 | Slenderness ratio for bending members
   expr RB = sqrt(le*d/b^2)
   golden le=120 d=9.25 b=1.5 -> RB=22.211
