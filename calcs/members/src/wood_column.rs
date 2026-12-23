@@ -24,6 +24,30 @@ pub use ses_wood::column::{
 
 pub const ID: &str = "wood.column";
 
+/// The inputs that name a post and the wood it is.
+pub const CHOICE: &[&str] = &[
+    "/kind", "/post", "/plies", "/ply", "/species", "/grading", "/grade", "/msr", "/glulam", "/scl",
+    "/width_in", "/depth_in",
+];
+
+/// The [`CHOICE`] fields a column of each kind uses.
+fn used(input: &Value) -> Vec<&'static str> {
+    let text = |p: &str| input.pointer(p).and_then(Value::as_str).unwrap_or_default().to_string();
+    let mut out: Vec<&'static str> = vec!["/kind"];
+    match text("/kind").as_str() {
+        "sawn" => out.push("/post"),
+        "built_up" => out.extend(["/plies", "/ply"]),
+        "glulam" => return vec!["/kind", "/glulam", "/width_in", "/depth_in"],
+        "scl" => return vec!["/kind", "/scl", "/width_in", "/depth_in"],
+        _ => return CHOICE.to_vec(),
+    }
+    out.extend(["/species", "/grading", "/grade"]);
+    if text("/grading") == "msr" {
+        out.push("/msr");
+    }
+    out
+}
+
 pub struct WoodColumnCalc;
 
 impl Method for WoodColumnCalc {
@@ -91,6 +115,19 @@ impl Method for WoodColumnCalc {
 
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
         describe::views_value(input)
+    }
+
+    /// A section is a choice, so a sheet can offer others (ADR 0079, 0130).
+    fn choice_fields(&self) -> &'static [&'static str] {
+        CHOICE
+    }
+
+    fn choice(&self, input: &Value) -> Value {
+        ses_calc::pick_fields(input, &used(input))
+    }
+
+    fn chosen_label(&self, _input: &Value, outcome: &Outcome) -> Option<String> {
+        outcome.result.pointer("/section/label").and_then(Value::as_str).map(str::to_string)
     }
 
     fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {

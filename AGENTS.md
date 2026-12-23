@@ -211,6 +211,14 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  `ses-report/tests/pictures.rs` fails, fix the picture, never raise its limit
  ([ADR 0124](docs/decisions/0124-pictures-laid-out-for-their-size.md)).
 
+20. **Sizing options are picked on the input page, never on the results
+ page** (aj, 2026-12-23). Use `SizePicker` (`suites/analysis-ui/src/options.rs`)
+ in `CalcForm`'s `after`. Every option the engineer ticks is worked in full
+ and is in the results and in every print: declare `Method::choice_fields`,
+ `choice` and `chosen_label`, call `use_picked`, hand it to
+ `SheetDoc::options`, and show `OptionsPod`. See
+ [ADR 0130](docs/decisions/0130-sizing-options-on-the-input-page.md).
+
 ## Before you finish
 
 * `cargo test --workspace` (the desktop crate needs GTK/WebKit dev libs on Linux).

@@ -33,17 +33,37 @@ pub const CHOICE: &[&str] = &[
     "/timber", "/species", "/grading", "/grade", "/msr",
 ];
 
-/// The fields of `pick` (with the sheet's stock) as an alternate: one
-/// value per [`CHOICE`] path.
-pub fn choice_of(input: &WoodBeamInput, pick: &SectionPick) -> Value {
-    let v = serde_json::to_value(input.with_pick(pick)).unwrap_or_default();
-    let mut out = serde_json::Map::new();
-    for path in CHOICE {
-        if let Some(x) = v.pointer(path) {
-            out.insert(path.trim_start_matches('/').to_string(), x.clone());
+/// The [`CHOICE`] fields a member of each kind uses: a glulam has no plies
+/// or species, a visual grade no MSR grade.
+fn used(input: &Value) -> Vec<&'static str> {
+    let text = |p: &str| input.pointer(p).and_then(Value::as_str).unwrap_or_default().to_string();
+    let mut out: Vec<&'static str> = vec!["/member"];
+    let stock = |out: &mut Vec<&'static str>| {
+        out.extend(["/species", "/grading", "/grade"]);
+        if text("/grading") == "msr" {
+            out.push("/msr");
         }
+    };
+    match text("/member").as_str() {
+        "sawn" => {
+            out.extend(["/plies", "/nominal"]);
+            stock(&mut out);
+        }
+        "timber" => {
+            out.push("/timber");
+            stock(&mut out);
+        }
+        "glulam" => out.extend(["/glulam", "/width_in", "/depth_in"]),
+        "scl" => out.extend(["/scl", "/plies", "/ply_width_in", "/depth_in"]),
+        // Not a member choice (an input still being read): every field.
+        _ => return CHOICE.to_vec(),
     }
-    Value::Object(out)
+    out
+}
+
+/// What `input`'s section is, as an alternate.
+pub fn choice_of(input: &WoodBeamInput) -> Value {
+    WoodBeamCalc.choice(&serde_json::to_value(input).unwrap_or_default())
 }
 
 pub struct WoodBeamCalc;
@@ -167,6 +187,10 @@ impl Method for WoodBeamCalc {
         CHOICE
     }
 
+    fn choice(&self, input: &Value) -> Value {
+        ses_calc::pick_fields(input, &used(input))
+    }
+
     fn chosen_label(&self, _input: &Value, outcome: &Outcome) -> Option<String> {
         outcome.result.pointer("/section/label").and_then(Value::as_str).map(str::to_string)
     }
@@ -217,4 +241,49 @@ fn refresh_beam_loads(input: &mut WoodBeamInput, inputs: &Inputs<'_>) {
         .get("diaphragms")
         .or(inputs.bound.get("diaphragm"));
     ses_criteria::loads::refresh_loads(&mut input.loads, &criteria, docs);
+}
+
+#[cfg(test)]
+mod choice_tests {
+    use super::*;
+
+    /// An option is the member alone: what the sheet happens to hold in the
+    /// fields that member does not use must not make it another option.
+    #[test]
+    fn an_option_is_the_same_whatever_else_the_sheet_holds() {
+        let glulam = WoodBeamInput { member: MemberKind::Glulam, ..WoodBeamInput::default() };
+        let other = WoodBeamInput { plies: glulam.plies + 1.0, ..glulam.clone() };
+        assert_eq!(choice_of(&glulam), choice_of(&other), "a glulam has no plies");
+        let sawn = |plies| WoodBeamInput { member: MemberKind::Sawn, plies, ..WoodBeamInput::default() };
+        assert_ne!(choice_of(&sawn(2.0)), choice_of(&sawn(3.0)));
+        // Written over another sheet, the choice reads back as itself.
+        let base = serde_json::to_value(sawn(2.0)).unwrap();
+        for m in [&glulam, &sawn(3.0)] {
+            let c = choice_of(m);
+            assert_eq!(WoodBeamCalc.choice(&WoodBeamCalc.with_choice(&base, &c)), c);
+        }
+    }
+
+    #[test]
+    fn columns_offer_options_too() {
+        let wood = crate::WoodColumnCalc;
+        let mut v = wood.blank();
+        let mut seen = Vec::new();
+        for kind in ["sawn", "built_up", "glulam", "scl"] {
+            v["kind"] = json!(kind);
+            let c = wood.choice(&v);
+            assert_eq!(c["kind"], kind);
+            assert_eq!(wood.choice(&wood.with_choice(&wood.blank(), &c)), c);
+            assert!(!seen.contains(&c));
+            seen.push(c);
+        }
+        let conc = crate::ConcreteColumnCalc;
+        let mut v = conc.blank();
+        for shape in ["rect", "round"] {
+            v["shape"] = json!(shape);
+            let c = conc.choice(&v);
+            assert_eq!(conc.choice(&conc.with_choice(&conc.blank(), &c)), c);
+            assert_eq!(c.get("dia_in").is_some(), shape == "round");
+        }
+    }
 }

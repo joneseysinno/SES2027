@@ -41,7 +41,7 @@ pub fn schema() -> Schema {
                 "The height is the unbraced length about the strong axis: top of footing to the underside of the beam. A post in a sheathed wall is braced about its weak axis by the sheathing. From drafting the height follows the column.",
             ),
             Group::new("member", "Member").view("section").note(
-                "A solid post, a built-up column of 2x plies, glulam, or a maker's PSL, LVL or LSL (Weyerhaeuser, Boise Cascade). 6x6 and larger are posts and timbers (Table 4D); 4x posts and plies are dimension lumber (Table 4A, Southern Pine 4B, MSR 4C). The optimizer looks at every kind and puts the smallest that passes beside yours.",
+                "A solid post, a built-up column of 2x plies, glulam, or a maker's PSL, LVL or LSL (Weyerhaeuser, Boise Cascade). 6x6 and larger are posts and timbers (Table 4D); 4x posts and plies are dimension lumber (Table 4A, Southern Pine 4B, MSR 4C). The table below lists the smallest that pass of every kind; Use puts one on the sheet, and Option adds one to the results and the print.",
             ),
             Group::new("service", "Service conditions and base"),
             Group::new("loads", "Axial loads").view("loads").note(

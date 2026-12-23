@@ -230,7 +230,12 @@ checked again with the sheet's inputs, links and member reads whenever it
 is read (`GET /api/calc/nodes/{id}/alternates`, `PUT` with `?version=`),
 and `GET /api/calc/projects/{id}/schedule` lists every such sheet by mark
 with its choice and alternates (Engineering › Schedules). See
-[ADR 0079](../decisions/0079-alternates-and-schedules.md).
+[ADR 0079](../decisions/0079-alternates-and-schedules.md). They are ticked
+in the sizing table on the input page, and each is worked in full in the
+results and in print
+([ADR 0130](../decisions/0130-sizing-options-on-the-input-page.md));
+`wood.column` and `concrete.column` take them too. `Method::choice` leaves
+out the fields a member does not use, so one member is always one option.
 
 Such a sheet may also **size itself**: which families its sizing table
 tries is a relationship too (space 71 `calc_tries`, one per sheet,

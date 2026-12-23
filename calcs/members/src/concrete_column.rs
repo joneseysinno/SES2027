@@ -24,6 +24,20 @@ const LINKS: &[LinkField] = &[
     LinkField::new("/fy", "fy", "rebar.fy", "psi"),
 ];
 
+/// The inputs that name a section and its steel.
+pub const CHOICE: &[&str] = &[
+    "/shape", "/b_in", "/h_in", "/dia_in", "/bar", "/bars_b", "/bars_h", "/bars_round", "/tie", "/tie_spacing_in",
+];
+
+/// The [`CHOICE`] fields a column of each shape uses.
+fn used(input: &Value) -> Vec<&'static str> {
+    match input.pointer("/shape").and_then(Value::as_str) {
+        Some("rect") => vec!["/shape", "/b_in", "/h_in", "/bar", "/bars_b", "/bars_h", "/tie", "/tie_spacing_in"],
+        Some("round") => vec!["/shape", "/dia_in", "/bar", "/bars_round", "/tie", "/tie_spacing_in"],
+        _ => CHOICE.to_vec(),
+    }
+}
+
 pub struct ConcreteColumnCalc;
 
 impl Method for ConcreteColumnCalc {
@@ -83,6 +97,19 @@ impl Method for ConcreteColumnCalc {
 
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
         describe::views_value(input)
+    }
+
+    /// A section is a choice, so a sheet can offer others (ADR 0079, 0130).
+    fn choice_fields(&self) -> &'static [&'static str] {
+        CHOICE
+    }
+
+    fn choice(&self, input: &Value) -> Value {
+        ses_calc::pick_fields(input, &used(input))
+    }
+
+    fn chosen_label(&self, _input: &Value, outcome: &Outcome) -> Option<String> {
+        outcome.result.pointer("/section/label").and_then(Value::as_str).map(str::to_string)
     }
 
     fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
