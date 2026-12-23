@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Extension, Json, Router};
 use ses_ports::auth::{
-    LoginRequest, LoginResponse, NewPerson, PersonDto, Prefs, RefreshRequest, SetPassword, TokenPair,
+    LoginRequest, LoginResponse, NewPerson, PayRate, PersonDto, Prefs, RefreshRequest, SetPassword, TokenPair,
     UpdatePerson,
 };
 use ses_ports::http::{blocking, blocking_raw};
@@ -32,6 +32,7 @@ pub fn private_routes(auth: Arc<Auth>) -> Router {
         .route("/auth/logout", post(logout))
         .route("/auth/me", get(me))
         .route("/me/prefs", get(my_prefs).put(save_my_prefs))
+        .route("/me/pay-rate", get(my_pay_rate).put(save_my_pay_rate))
         .route("/people", get(list_people).post(create_person))
         .route("/people/{id}", patch(update_person))
         .route("/people/{id}/password", post(set_password))
@@ -123,6 +124,21 @@ async fn save_my_prefs(
     Json(body): Json<Prefs>,
 ) -> Result<Json<Prefs>, SesError> {
     blocking(auth, move |a| a.set_prefs(p.person, body, expect)).await
+}
+
+async fn my_pay_rate(
+    State(auth): State<Arc<Auth>>,
+    Extension(p): Extension<Principal>,
+) -> Result<Json<PayRate>, SesError> {
+    blocking(auth, move |a| a.pay_rate(p.person)).await
+}
+
+async fn save_my_pay_rate(
+    State(auth): State<Arc<Auth>>,
+    Extension(p): Extension<Principal>,
+    Json(body): Json<PayRate>,
+) -> Result<Json<PayRate>, SesError> {
+    blocking(auth, move |a| a.set_pay_rate(p.person, body)).await
 }
 
 async fn list_people(
