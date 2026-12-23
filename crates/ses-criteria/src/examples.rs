@@ -8,6 +8,7 @@
 use crate::geometry::{Axis, Block, RoofForm};
 use crate::seismic_building::{SeismicBuildingCriteria, StoryItem, StoryLevel, WeightFrom};
 use crate::roof_snow::{RoofMembers, SnowRoof, Thermal};
+use crate::seismic_motion::TypedMotion;
 use crate::site::{DesignCriteria, SeismicSnapshot, SiteClass, WindExposure};
 use crate::{Adoption, BuildingCode};
 
@@ -59,26 +60,10 @@ pub fn bailey_2021() -> DesignCriteria {
     c.adoption = Adoption::Ibc2021;
     c.snow.ground_snow_psf = 40.0;
     c.snow.snow_ct = 1.1;
-    // Ss, S1, SDS and SDC as printed on the notes. The printed SDS is more
-    // than Ss gives (Fa 1.18: 0.629). SD1 is not printed: Fv 2.08 of Table
-    // 11.4-2, which 11.4.8 allows for short buildings. TL is not printed.
-    let (sds, sd1) = (0.667, 0.361);
-    c.seismic = Some(SeismicSnapshot {
-        ss: 0.80,
-        s1: 0.26,
-        sds,
-        sd1,
-        sms: 1.0,
-        sm1: 0.541,
-        sdc: "D".into(),
-        pgam: 0.0,
-        tl: 8.0,
-        ts: sd1 / sds,
-        t0: 0.2 * sd1 / sds,
-        request_url: String::new(),
-        response_date: String::new(),
-        typed: None,
-    });
+    // Ss, S1 and SDS as printed on the notes. The printed SDS is more than Ss
+    // gives (Fa 1.18: 0.629), and the sheet says so. SD1 is not printed: the
+    // sheet works it with Fv 2.08 (11.4.8 allows it for short buildings).
+    c.seismic = Some(SeismicSnapshot::typed(TypedMotion { ss: Some(0.80), s1: Some(0.26), sds: Some(0.667), ..Default::default() }));
     c
 }
 

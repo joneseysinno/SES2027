@@ -163,7 +163,6 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
         out.work.key = key_lines(&out.pods);
         if let Some(p) = seismic {
             p.beside(&mut out.work);
-            out.work.key = p.key;
         }
         out
     }))

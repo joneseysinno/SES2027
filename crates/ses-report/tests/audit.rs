@@ -5,7 +5,7 @@
 use ses_report::audit::{Finding, record};
 use ses_report::{Meta, Sheet};
 
-const SETTLED: [&str; 1] = ["wood.beam"];
+const SETTLED: [&str; 2] = ["wood.beam", "seismic_building"];
 
 #[test]
 fn every_recorded_case_of_a_settled_sheet_agrees() {
@@ -18,6 +18,10 @@ fn every_recorded_case_of_a_settled_sheet_agrees() {
             let g: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(f.path()).unwrap()).unwrap();
             let (input, bound) = (g["input"].clone(), serde_json::from_value(g["bound"].clone()).unwrap_or_default());
             let Ok(o) = m.evaluate(ses_calc::Inputs::new(&input, &bound)) else { continue };
+            // A blank criteria sheet has no building, so nothing to check yet.
+            if id == "seismic_building" && o.result["levels"].as_array().is_some_and(Vec::is_empty) {
+                continue;
+            }
             let (work, schema) = (m.work(&input, &o), m.schema().unwrap_or_default());
             let (meta, exprs) = (Meta::default(), Default::default());
             let r = record(&Sheet {

@@ -1096,16 +1096,21 @@
       "pgam": 0.0,
       "request_url": "",
       "response_date": "",
-      "s1": 0.26,
-      "sd1": 0.361,
-      "sdc": "D",
-      "sds": 0.667,
-      "sm1": 0.541,
-      "sms": 1.0,
-      "ss": 0.8,
-      "t0": 0.10824587706146926,
-      "tl": 8.0,
-      "ts": 0.5412293853073463
+      "s1": 0.0,
+      "sd1": 0.0,
+      "sdc": "",
+      "sds": 0.0,
+      "sm1": 0.0,
+      "sms": 0.0,
+      "ss": 0.0,
+      "t0": 0.0,
+      "tl": 0.0,
+      "ts": 0.0,
+      "typed": {
+        "s1": 0.26,
+        "sds": 0.667,
+        "ss": 0.8
+      }
     },
     "seismic_building": {
       "components": [],
@@ -1694,7 +1699,10 @@
           "weight_kips": 155.69434857000005
         }
       ],
-      "notes": [],
+      "notes": [
+        "SDS 0.667 is typed. SS 0.8 on Site Class D gives 0.6293 by ASCE 7-16.",
+        "TL is not typed: 8 s is used. It matters only for a period longer than it."
+      ],
       "pieces": [
         {
           "added": false,
@@ -2120,7 +2128,7 @@
               "symbol": "SD1",
               "text": null,
               "unit": "g",
-              "value": 0.361
+              "value": 0.3605333333333334
             },
             {
               "cite": {
