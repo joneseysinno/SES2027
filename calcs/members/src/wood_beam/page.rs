@@ -265,7 +265,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         p.worked(
             "loads",
             "CDv",
-            "CD",
+            "CD,v",
             "Load duration factor for shear",
             cv.cd,
             "",
@@ -274,15 +274,21 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     }
     let asce = ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone());
     let has_cv = !matches!(i.member, MemberKind::Sawn | MemberKind::Timber);
+    // The table or section that says which factors apply to this material.
+    let adjusts = match i.member {
+        MemberKind::Sawn | MemberKind::Timber => "Table 4.3.1",
+        MemberKind::Glulam => "5.3",
+        MemberKind::Scl => "8.3",
+    };
     let braced = f.le_in <= 0.0;
     let own = i.own_now();
     let own_fb = has_top_fb(i, continuous);
     // Factors only the engineer brings: on the page when they are set.
     let set: Vec<(&str, &str, &str, f64)> = [
-        ("CtE", "Ct", "Temperature factor, E", f.ct_e),
+        ("CtE", "Ct,E", "Temperature factor, E", f.ct_e),
         ("Cb", "Cb", "Bearing area factor", f.cb),
-        ("Cob", "C", "Other factor on Fb", f.other_fb),
-        ("Cov", "C", "Other factor on Fv", f.other_fv),
+        ("Cob", "Cother,b", "Other factor on Fb", f.other_fb),
+        ("Cov", "Cother,v", "Other factor on Fv", f.other_fv),
     ]
     .into_iter()
     .filter_map(|(id, sym, label, v)| v.map(|v| (id, sym, label, v)))
@@ -379,18 +385,18 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     );
     let factors: [(&str, &str, &str, f64); 9] = [
         ("CMb", "CM", "Wet service factor, bending", f.cm_fb),
-        ("CMv", "CM", "Wet service factor, shear", f.cm_fv),
+        ("CMv", "CM,v", "Wet service factor, shear", f.cm_fv),
         (
             "CMc",
-            "CM",
+            "CM,c",
             "Wet service factor, compression perpendicular",
             f.cm_fc_perp,
         ),
-        ("CMe", "CM", "Wet service factor, E", f.cm_e),
+        ("CMe", "CM,E", "Wet service factor, E", f.cm_e),
         ("Ct", "Ct", "Temperature factor", f.ct),
         ("CF", "CF", "Size factor", f.cf),
         ("Cib", "Ci", "Incising factor, bending and shear", f.ci_fb),
-        ("Cie", "Ci", "Incising factor, E", f.ci_e),
+        ("Cie", "Ci,E", "Incising factor, E", f.ci_e),
         ("Cr", "Cr", "Repetitive member factor", f.cr),
     ];
     for (id, sym, label, v) in factors {
@@ -614,7 +620,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                     &[&id("Fbs"), &id("CL")],
                     &format!("{}*{}", id("Fbs"), id("CL")),
                 )
-                .cite(nds("4.3.1")),
+                .cite(nds(adjusts)),
             );
         }
         p.worked("bending", &id("fb"), "fb", &format!("Bending stress{edge}"), bend.fb_actual, "psi");
@@ -663,7 +669,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                 if has("Cov") { &["Fv", "CDv", "CMv", "Ct", "Cib", "Cov"] } else { &["Fv", "CDv", "CMv", "Ct", "Cib"] },
                 if has("Cov") { "Fv*CDv*CMv*Ct*Cib*Cov" } else { "Fv*CDv*CMv*Ct*Cib" },
             )
-            .cite(nds("4.3.1")),
+            .cite(nds(adjusts)),
         );
         p.worked("shear", "fv", "fv", "Shear stress", cv.fv_actual, "psi");
         p.compute(
@@ -706,18 +712,18 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
             format!("bear{x}"),
             format!("lb{x}"),
         );
-        p.worked("bearing", &rid, &format!("R,{x}"), &format!("Largest reaction at {x}"), be.reaction, "lb")
+        p.worked("bearing", &rid, &format!("R{x}"), &format!("Largest reaction at {x}"), be.reaction, "lb")
             .note(be.combo.clone());
         p.worked(
             "bearing",
             &fid,
-            "Fc⊥′",
+            &format!("Fc⊥′,{x}"),
             &format!("Allowed bearing stress at {x}, beam or {}", be.on),
             be.fc_perp,
             "psi",
         );
-        p.worked("bearing", &lid, "ℓb,req", &format!("Bearing length required at {x}"), be.required_in, "in");
-        p.worked("bearing", &qid, "ℓreq/ℓb", &format!("Bearing ratio at {x}"), be.ratio(), "");
+        p.worked("bearing", &lid, &format!("ℓreq,{x}"), &format!("Bearing length required at {x}"), be.required_in, "in");
+        p.worked("bearing", &qid, &format!("ratio,{x}"), &format!("Bearing ratio at {x}"), be.ratio(), "");
         p.compute(
             Compute::sealed(
                 &format!("fc_perp{x}"),
@@ -824,7 +830,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     p.input(
         "deflection",
         "nL",
-        "n",
+        "nL",
         "Transient limit L/n",
         i.live_limit,
         "",
@@ -832,7 +838,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     p.input(
         "deflection",
         "nT",
-        "n",
+        "nT",
         "Total limit L/n",
         i.total_limit,
         "",

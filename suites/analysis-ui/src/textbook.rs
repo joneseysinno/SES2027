@@ -318,6 +318,7 @@ pub fn SheetTextbook(doc: SheetDoc) -> Element {
         current.set(method.clone());
     }
     let mut book = use_signal(|| None::<Option<BookView>>);
+    let mut saved = use_signal(|| None::<String>);
     let fetch_api = api.clone();
     use_effect(use_reactive!(|method| {
         let api = fetch_api.clone();
@@ -357,9 +358,30 @@ pub fn SheetTextbook(doc: SheetDoc) -> Element {
         show: [Kind::Verdict, Kind::Checks, Kind::Key, Kind::Schedules, Kind::Inputs].into(),
         ..Slice::audit()
     };
+    let electronic = Slice { name: "Electronic audit".into(), show: [Kind::Electronic].into(), ..Slice::audit() };
+    let save_file = {
+        let (doc, b) = (doc.clone(), b.clone());
+        move |_| {
+            let name = format!("{} audit.json", if doc.title.is_empty() { &doc.method } else { &doc.title });
+            saved.set(Some(match ses_ui::files::save_and_open("SES Sheets", &name, doc.audit_file(b.as_ref()).as_bytes()) {
+                Ok(path) => format!("Saved {}", path.display()),
+                Err(message) => message,
+            }));
+        }
+    };
     rsx! {
         style { {MATH_CSS} {BOOK_PAGE_CSS} }
         {action.error()}
+        Pod { collapsible: true, stack: true, title: "Electronic audit",
+            note: "SES works the sheet again each time it opens and lists what it could not settle.".to_string(),
+            commands: rsx! {
+                Button { small: true, onclick: save_file, "Save audit file" }
+            },
+            if let Some(m) = saved() {
+                p { class: "muted", "{m}" }
+            }
+            super::result_views::SliceView { doc: doc.clone(), slice: electronic }
+        }
         if let Some(b) = &b {
             Pod { collapsible: true, stack: true, title: format!("About this audit ({})", b.progress()),
                 div { class: "bookp", dangerous_inner_html: prose_html(&b.intro) }
