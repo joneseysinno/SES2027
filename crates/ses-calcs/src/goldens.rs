@@ -203,6 +203,10 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             ));
         }
         "wood.beam" => {
+            // The Bailey house, S-2: the place that governs each beam tag.
+            for (name, i) in crate::bailey_beams::cases() {
+                out.push(Case::new(name, to(i)).bind("criteria", to(ses_criteria::examples::bailey())));
+            }
             use ses_calc::loads::{CaseAmount, TypedLoad};
             use ses_wood::beam::{BearsOn, MemberKind, PositionsTo, Support, TotalBasis, WoodBeamInput};
             let rows = |label: &str, width: f64, unit: &str, cases: &[(&str, f64)]| TypedLoad {
