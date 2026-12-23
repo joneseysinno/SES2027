@@ -72,11 +72,14 @@ body {
 /* The menu scrolls by itself, so the timer and the name stay in view. */
 .sidebar > .nav { min-height: 0; overflow-y: auto; }
 .sidebar > .brand, .sidebar > .timer-bar, .sidebar > .userbox { flex: none; }
+.sidebar > .timer-bar { margin-top: 10px; }
 .sidebar .spacer { flex: 1; }
 .sidebar.wide { width: 272px; }
 .sidebar-tree-wrap {
   position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
 }
+/* The tree takes the spare height itself. */
+.sidebar-tree-wrap ~ .spacer { display: none; }
 .sidebar-tree-wrap > .tree { flex: 1; min-height: 0; overflow-y: auto; }
 .history-toggle {
   position: absolute; top: 48px; right: 4px; z-index: 2;
