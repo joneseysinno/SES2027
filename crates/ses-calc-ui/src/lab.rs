@@ -18,8 +18,8 @@ use ses_calc::schema::{Group, InputSpec, Kind, Schema};
 use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Unit, View};
 use ses_calc::units::Dim;
 use ses_ui::{
-    AmountLine, AmountType, Banner, CellKind, CellValue, Choice, ChoiceEntry, EngineerInput, EngineerOutput, InputTable, KeyValue, NameValue,
-    NumberEntry, Page, Pod, Row, TableCell, TableColumn, TableEdit, TableRow, TextEntry, Tone, format_number, unread_lines, use_unread_inputs,
+    AmountLine, AmountType, Banner, CellKind, CellValue, CheckEntry, Choice, ChoiceEntry, EngineerInput, EngineerOutput, InfoMore, InputTable, KeyValue, NameValue,
+    NumberEntry, Page, Pod, QuickEntry, Row, TableCell, TableColumn, TableEdit, TableRow, TextEntry, Tone, format_number, unread_lines, use_unread_inputs,
 };
 
 use ses_calc::work::{Work, WorkStep};
@@ -168,6 +168,8 @@ pub fn ComponentLab() -> Element {
     // Standalone states.
     let mut plain = use_signal(|| Some(12.5_f64));
     let mut optional = use_signal(|| None::<f64>);
+    let mut assumed = use_signal(|| None::<f64>);
+    let mut ticked = use_signal(|| true);
     let mut count = use_signal(|| Some(4.0_f64));
     let mut slope = use_signal(|| Some(6.0_f64));
     let mut kept = use_signal(|| Some(6.0_f64));
@@ -251,6 +253,27 @@ pub fn ComponentLab() -> Element {
                             placeholder: "default",
                             summary: "Clear it to go back to the default.",
                             on_value: move |v| optional.set(v),
+                        }
+                        EngineerInput {
+                            label: "An assumption left to the sheet",
+                            value: assumed(),
+                            optional: true,
+                            placeholder: "1.15",
+                            picks: vec![QuickEntry { label: "1.6".into(), expr: "1.6".into() }],
+                            summary: "Blank shows the value the calculator uses. Type another to replace it.",
+                            more: InfoMore {
+                                example: "A roof beam under snow: 1.15. Under wind: 1.6.".into(),
+                                notes: vec!["The info part always has the same order: what it is, blank, code, example, notes.".into()],
+                                basis: "Standard of practice".into(),
+                                blank: "1.15, NDS Table 2.3.2 for snow".into(),
+                            },
+                            on_value: move |v| assumed.set(v),
+                        }
+                        CheckEntry {
+                            label: "CheckEntry",
+                            checked: ticked(),
+                            summary: "A yes or no assumption, with the same info part.",
+                            on_check: move |v: bool| ticked.set(v),
                         }
                         EngineerInput {
                             label: "Whole number",

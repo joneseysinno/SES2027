@@ -33,7 +33,7 @@ pub fn body(i: &WoodColumnInput, r: &WoodColumnResult, c: &ColumnCombo) -> FreeB
     // The check adds the wind's midheight moment w·h²/8 to P·e; recover w.
     let wind_m = (c.m - c.p.max(0.0) * e).max(0.0) / 12.0;
     let w = 8.0 * wind_m / (h * h);
-    let side: Vec<_> = if w > 1e-6 { vec![(0.0, h, w, w, format!("Wind on {} ft of wall, {}", num(i.wind_width_ft), c.name))] } else { Vec::new() };
+    let side: Vec<_> = if w > 1e-6 { vec![(0.0, h, w, w, format!("Wind on {} ft", num(i.wind_width_ft)))] } else { Vec::new() };
     let mut b = standing(
         &format!("fbd-{}", c.name),
         &format!("Free body, {} (ASD)", c.name),

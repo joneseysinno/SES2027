@@ -297,14 +297,12 @@ h3 { margin: 0 0 8px; font-size: 14px; }
   }
   .page-body { overflow: visible; }
 }
+/* Wraps, so a narrow page puts the ratios under the title, not over it. */
 .page-header {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center; gap: 12px 16px; margin-bottom: 12px; flex: none;
+  display: flex; flex-wrap: wrap; justify-content: space-between;
+  align-items: center; gap: 8px 16px; margin-bottom: 12px; flex: none;
 }
-.page-header:not(:has(.page-center)) {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-.page-leading { min-width: 0; }
+.page-leading { flex: 1 1 14rem; min-width: 0; }
 .page-title { min-width: 0; }
 .page-center {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
@@ -312,7 +310,7 @@ h3 { margin: 0 0 8px; font-size: 14px; }
 }
 .page-meta {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end;
-  min-width: 0;
+  flex: 1 1 auto; min-width: 0;
 }
 .page-notices { flex: none; margin-bottom: 10px; }
 .page-body {
@@ -349,7 +347,7 @@ h3 { margin: 0 0 8px; font-size: 14px; }
   overflow: visible; height: auto;
 }
 .pod-header {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px;
   margin-bottom: 12px; min-height: 0;
 }
 .pod-header:empty { display: none; margin: 0; }
@@ -357,7 +355,7 @@ h3 { margin: 0 0 8px; font-size: 14px; }
 .pod.is-collapsed .pod-header { margin-bottom: 0; }
 .pod.is-collapsed .pod-body { display: none; }
 .pod-toggle {
-  display: inline-flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0;
+  display: inline-flex; align-items: center; gap: 8px; flex: 1 0 auto; max-width: 100%; min-width: 0;
   margin: 0; padding: 0; border: 0; background: transparent; color: inherit;
   font: inherit; text-align: left; cursor: pointer;
 }
@@ -573,7 +571,7 @@ table.mapping select { max-width: 320px; }
 .eng-picks button.on { background: var(--info-bg); border-color: var(--info-line); font-weight: 700; }
 /* The sheet's other values this box can take. */
 .eng select.eng-names {
-  width: 44px; flex: 0 0 auto; padding: 2px; font-size: 11px; height: 22px; color: var(--info-text);
+  appearance: none; width: 34px; flex: 0 0 auto; padding: 0; text-align: center; text-align-last: center; font-size: 11px; height: 22px; color: var(--info-text);
   border: 1px solid var(--line); border-radius: 11px; background: var(--card); cursor: pointer;
 }
 .eng-empty { margin: 0; color: var(--muted); }

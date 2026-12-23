@@ -145,14 +145,14 @@ pub fn section(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
     // The axis it buckles about, dashed through the centre.
     let weak = r.factors.buckles == "weak";
     if weak {
-        items.push(line([b / 2.0, -0.1 * s], [b / 2.0, d + 0.1 * s], Stroke::Hidden));
+        items.push(line([b / 2.0, -0.04 * s], [b / 2.0, d + 0.04 * s], Stroke::Hidden));
     } else {
-        items.push(line([-0.1 * s, d / 2.0], [b + 0.1 * s, d / 2.0], Stroke::Hidden));
+        items.push(line([-0.04 * s, d / 2.0], [b + 0.04 * s, d / 2.0], Stroke::Hidden));
     }
-    items.push(note("label", [b / 2.0, d + 0.28 * s], r.section.label.clone(), ts, Anchor::Middle));
+    items.push(note("label", [b / 2.0, d + 0.36 * s], r.section.label.clone(), ts, Anchor::Middle));
     items.push(note(
         "axis",
-        [b / 2.0, d + 0.16 * s],
+        [b / 2.0, d + 0.22 * s],
         format!(
             "buckles about the {} axis: ℓe/d = {:.1}{}",
             r.factors.buckles,

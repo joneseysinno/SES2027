@@ -125,6 +125,13 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     described in the method's schema (`Schema::loads`) and drawn by
     `LoadEntries`, so its cells keep expressions too. See
     [ADR 0125](docs/decisions/0125-expressions-in-load-lists.md).
+    **Every number a calculator assumes is an input** (aj, 2026-12-23): an
+    optional box, blank by default, whose value in use and source come from
+    `Method::in_use`; never a constant the engineer cannot see. Give each
+    category its own card (`Group`; `.folded()` when seldom changed), each
+    worked-out length or size a name (`Method::derived`), and each input
+    `help`, `example`, and `code` or `basis` (`Schema::unexplained` is
+    tested). See [ADR 0135](docs/decisions/0135-every-assumption-open.md).
 
 14. **The building has one catalog.** A wall, floor, roof, or foundation is a
     system. A header, window, joist, trimmer, or king is an element. A ply
