@@ -37,7 +37,7 @@
     "point_loads": [],
     "seismic": [
       {
-        "coef": 0.133,
+        "coef": 0.104,
         "dead_psf": 15.0,
         "from_ft": null,
         "to_ft": null,
@@ -104,7 +104,7 @@
       {
         "add_plf": 0.0,
         "from_ft": 0.0,
-        "h_ft": 11.649999999999999,
+        "h_ft": 11.65,
         "p_psf": 28.3,
         "to_ft": 30.5
       },
@@ -141,7 +141,9 @@
         "Net section at bolts, CLT and lumber sheathing are not designed.",
         "Design aid only. A licensed engineer must review before relying on these values."
       ],
+      "chord_cap_lb": 9867.0,
       "chord_force_lb": 889.572282110093,
+      "chord_governs_lb": 889.572282110093,
       "collector_forces_lb": [
         1190.0779610091745,
         4514.346653072034,
@@ -166,33 +168,37 @@
         },
         {
           "basis": "flexible",
-          "chord_lb": 324.8532054185781,
+          "chord_lb": 254.0205516055047,
           "name": "0.7E",
-          "ratio": 0.1820333193909989,
+          "ratio": 0.14234184373431474,
           "reactions_lb": [
-            1316.8413125,
-            3065.4338749999997,
-            2288.281625,
-            539.6890625
+            1029.7105,
+            2397.031,
+            1789.3329999999996,
+            422.01249999999993
           ],
-          "v_max_plf": 41.93267535971225
+          "v_max_plf": 32.789460431654646
         }
       ],
       "deflection_cantilever_in": 0.0,
       "deflection_simple_in": 0.10972618025385296,
       "demand_capacity_ratio": 1.03540060850276,
       "distribution": "flexible",
+      "drag_cap_lb": 9867.0,
       "ga_kip_in": 8.5,
       "governing_combination": "0.6W",
       "joints": {
         "drag": "(8) A34, load F1",
+        "drag_cap_lb": 4360.0,
         "drag_lb": 4514.346653072034,
         "drag_line": "2",
         "drag_ratio": 1.03540060850276,
         "edge": "8d common at 6 in. into the drag",
+        "edge_cap_plf": 232.54808333435196,
         "edge_plf": 165.36068326271186,
         "edge_ratio": 0.7110816863838018,
         "splice": "(21) 16d common each side of the joint",
+        "splice_cap_lb": 4727.305845335473,
         "splice_from": "drag on line 2, 0.6W",
         "splice_lb": 4514.346653072034,
         "splice_ratio": 0.9549512556980907
@@ -207,7 +213,7 @@
           "label": "1",
           "reaction_lb": 3016.7092500000003,
           "rigidity": 26.0,
-          "seismic_lb": 1881.201875,
+          "seismic_lb": 1471.0149999999999,
           "wall_length_ft": 26.0,
           "wall_shear_plf": 116.02727884615386,
           "wind_lb": 5027.848750000001,
@@ -222,7 +228,7 @@
           "label": "2",
           "reaction_lb": 7805.02425,
           "rigidity": 19.9,
-          "seismic_lb": 4379.19125,
+          "seismic_lb": 3424.33,
           "wall_length_ft": 19.9,
           "wall_shear_plf": 392.2122738693468,
           "wind_lb": 13008.37375,
@@ -237,7 +243,7 @@
           "label": "3",
           "reaction_lb": 5958.990000000001,
           "rigidity": 20.4,
-          "seismic_lb": 3268.97375,
+          "seismic_lb": 2556.1899999999996,
           "wall_length_ft": 20.4,
           "wall_shear_plf": 292.10735294117654,
           "wind_lb": 9931.650000000001,
@@ -252,7 +258,7 @@
           "label": "4",
           "reaction_lb": 1170.675,
           "rigidity": 24.0,
-          "seismic_lb": 770.984375,
+          "seismic_lb": 602.8749999999999,
           "wall_length_ft": 24.0,
           "wall_shear_plf": 48.778124999999996,
           "wind_lb": 1951.125,
@@ -264,9 +270,9 @@
       "steps": [
         {
           "check": null,
-          "formula": "W = p·h; E = Cp·(q_D·W + w_walls); H = γh³/(6L) + qh²/(2L) (top reaction of a wall spanning from its base to the diaphragm)",
+          "formula": "w_wind = p·h; w_seismic = Cp·(q_D·W + w_walls); w_earth = γh³/(6L) + qh²/(2L)",
           "n": "1.1",
-          "note": "Combinations: 0.6W, 0.7E, 1.0H, 0.6W + 1.0H, 0.7E + 1.0H, and 0.6H − 0.6W / 0.6H − 0.7E where wind or seismic acts against the soil. CD = 0.9 for earth alone, 1.6 otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.",
+          "note": "Earth is the top reaction of a wall spanning from its base to the diaphragm. Combinations: 0.6W, 0.7E, 1.0H, 0.6W + 1.0H, 0.7E + 1.0H, and 0.6H − 0.6W or 0.6H − 0.7E where wind or seismic acts against the soil. CD = 0.9 for earth alone, 1.6 otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.",
           "refs": [
             {
               "confirm": true,
@@ -299,8 +305,8 @@
               "title": "Load duration factor"
             }
           ],
-          "result": "Totals: W = 29919 lb; E = 10300 lb; H = 0 lb",
-          "subst": "L = 83.5 ft; W = 54.5 ft; wall lines 1 at 0.0, 2 at 30.5, 3 at 71.0, 4 at 83.5; W: 28.3 psf × 11.6 ft + 0 = 329.7 plf; W: 28.3 psf × 7.0 ft + 196 = 394.1 plf; W: 28.3 psf × 4.6 ft + 182 = 312.2 plf; E: 0.133 × (15.0 psf × 54.5 ft + 110 plf) = 123.4 plf",
+          "result": "wind 29919 lb, seismic 8054 lb, earth 0 lb, unfactored",
+          "subst": "83.5 ft long, W = 54.5 ft; wall lines 1 at 0.0, 2 at 30.5, 3 at 71.0, 4 at 83.5; wind: 28.3 psf × 11.65 ft + 0 = 329.7 plf; wind: 28.3 psf × 7.00 ft + 196 = 394.1 plf; wind: 28.3 psf × 4.60 ft + 182 = 312.2 plf; seismic: 0.104 × (15.0 psf × 54.5 ft + 110 plf) = 96.5 plf",
           "title": "Diaphragm geometry and loads"
         },
         {
@@ -328,8 +334,8 @@
               "title": "Accidental torsion"
             }
           ],
-          "result": "Governing 0.6W (flexible): R = 1 3017, 2 7805, 3 5959, 4 1171 lb",
-          "subst": "Rigidity k = 1 26.0, 2 19.9, 3 20.4, 4 24.0; x_R = —",
+          "result": "0.6W (flexible) governs, R in lb: line 1 3017, line 2 7805, line 3 5959, line 4 1171",
+          "subst": "Rigidity k: line 1 26.0, line 2 19.9, line 3 20.4, line 4 24.0; x_R = —",
           "title": "Load to the wall lines"
         },
         {
@@ -346,7 +352,7 @@
             }
           ],
           "result": "Chord force T = 890 lb (largest over combinations)",
-          "subst": "Wind 0.6W v = 114.8 plf; seismic 0.7E v = 41.9 plf; earth 1.0H v = 0.0 plf",
+          "subst": "Wind 0.6W v = 114.8 plf; seismic 0.7E v = 32.8 plf; earth 1.0H v = 0.0 plf",
           "title": "Unit shear and chord force"
         },
         {
@@ -453,8 +459,8 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.1820333193909989,
-            "text": "41.9 / 230.4 = 0.18"
+            "ratio": 0.14234184373431474,
+            "text": "32.8 / 230.4 = 0.14"
           },
           "formula": "v_allow,seis = vn,adj / 2.8; demand from 0.7E",
           "n": "3.3",
@@ -467,13 +473,13 @@
               "title": "ASD reduction factor 2.8 for seismic"
             }
           ],
-          "result": "D/C = 0.18",
-          "subst": "v_demand = 41.9 plf; v_allow = 230.4 plf",
+          "result": "D/C = 0.14",
+          "subst": "v_demand = 32.8 plf; v_allow = 230.4 plf",
           "title": "Seismic unit shear (ASD)"
         },
         {
           "check": null,
-          "formula": "F(y) = (R/W)·y − Σ wall share; seismic share × 1.25 (irregular)",
+          "formula": "F(y) = v·y − Σ v_wall·(wall length before y); v = R / edge length; v_wall = R / Σ wall length; seismic share × 1.25 (irregular)",
           "n": "4.1",
           "note": "Buildings braced entirely by light-frame shear walls need no Ω0 on collectors (12.10.2.1, exception): enter 1. In SDC D to F a re-entrant corner or another irregularity named in 12.3.3.4 adds 25% to the seismic force in collectors and their connections, unless Ω0 is already there.",
           "refs": [
@@ -491,7 +497,7 @@
             }
           ],
           "result": "Governing collector force 4514 lb",
-          "subst": "Wall-line collectors: 1 1190 lb at y = 21.5 of 54.5 ft, 2 4514 lb at y = 27.3 of 47.2 ft, 3 3044 lb at y = 21.3 of 41.7 ft, 4 497 lb at y = 24.0 of 41.7 ft; seismic × 1.25",
+          "subst": "line 1: 1190 lb at 21.5 of 54.5 ft, line 2: 4514 lb at 27.3 of 47.2 ft, line 3: 3044 lb at 21.3 of 41.7 ft, line 4: 497 lb at 24.0 of 41.7 ft; seismic × 1.25",
           "title": "Collector forces"
         },
         {
@@ -599,7 +605,7 @@
             "ratio": 1.03540060850276,
             "text": "4514 / (8 × 545) = 1.04"
           },
-          "formula": "n = F / clip allowable, rounded up",
+          "formula": "n = F / Z_clip, rounded up",
           "n": "4.5",
           "note": "F is also the force to give the truss maker for a drag truss (ASD, either direction). Clip loads are Simpson Strong-Tie C-C-2026, 160 column; pick the direction your detail pushes the clip.",
           "refs": [
@@ -620,7 +626,7 @@
             "ratio": 0.7110816863838018,
             "text": "165.4 / 232.5 = 0.71"
           },
-          "formula": "v = R / line length; capacity = Z CD × rows × 12 / s",
+          "formula": "v = R / ℓ_line; v_nails = Z CD × rows × 12 / s",
           "n": "4.6",
           "note": "Sheathing that runs over the drag loads its one row of nails from both sides. Where panels meet on it, each panel has its own row. Nail at the boundary spacing for the drag's whole length, over the wall and past it.",
           "refs": [
@@ -644,14 +650,14 @@
             }
           ],
           "result": "165.4 plf on 232.5 plf",
-          "subst": "Line 2: v = 7805 / 47.2 = 165.4 plf; Z = 72.7 lb (mode IIIs); capacity = 72.7 × 1.6 × 1 × 12 / 6 = 232.5 plf",
+          "subst": "Line 2: v = 7805 / 47.2 = 165.4 plf; Z = 72.7 lb (mode IIIs); v_nails = 72.7 × 1.6 × 1 × 12 / 6 = 232.5 plf",
           "title": "Sheathing nails into the drag line"
         },
         {
           "check": null,
-          "formula": "Δ = 5vL³/(8EAW) + 0.25vL/(1000Ga) + Σ(xΔc)/(2W)  [Eq. 4.2-1]; cantilevers Eq. 4.2-2 / 4.2-3",
+          "formula": "Δ = 5vL³/(8EAW) + 0.25vL/(1000Ga) + Σ(xΔc)/(2W)",
           "n": "5.1",
-          "note": "Each bay as a simple span with the flexible (tributary) shear. Wind uses 0.6W; seismic uses strength-level E, as drift is checked at strength.",
+          "note": "Equation 4.2-1 for each bay; overhangs use Equations 4.2-2 and 4.2-3. Each bay as a simple span with the flexible (tributary) shear. Wind uses 0.6W; seismic uses strength-level E, as drift is checked at strength.",
           "refs": [
             {
               "confirm": true,
@@ -660,7 +666,7 @@
               "title": "Diaphragm deflection equations"
             }
           ],
-          "result": "Bays: Δ_wind = 0.1097 in, Δ_seismic = 0.0572 in; overhangs: Δ_wind = 0.0000 in, Δ_seismic = 0.0000 in",
+          "result": "Bays: Δ_wind = 0.1097 in, Δ_seismic = 0.0448 in; overhangs: Δ_wind = 0.0000 in, Δ_seismic = 0.0000 in",
           "subst": "E = 1600000 psi; A = 8.25 in²; Ga = 8.5 kip/in",
           "title": "Diaphragm deflection (three-term)"
         },
@@ -684,7 +690,7 @@
             }
           ],
           "result": "This run uses: Flexible (tributary)",
-          "subst": "δ_MDD = 0.057 in; enter the walls' average drift to compare",
+          "subst": "δ_MDD = 0.045 in; enter the walls' average drift to compare",
           "title": "Flexible or rigid?"
         },
         {
@@ -709,7 +715,7 @@
       "v_allow_seismic_plf": 230.35714285714286,
       "v_allow_wind_plf": 322.5,
       "v_earth_plf": 0.0,
-      "v_seismic_plf": 41.93267535971225,
+      "v_seismic_plf": 32.789460431654646,
       "v_wind_plf": 114.82769784172662,
       "vn_plf": 645.0,
       "zone_a_required_ft": 0.0

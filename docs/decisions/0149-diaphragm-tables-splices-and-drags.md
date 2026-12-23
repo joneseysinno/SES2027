@@ -30,6 +30,12 @@ Bailey roof showed several rows did not match the published table.
 * **ASCE 7 12.3.3.4** (25% on collectors of an irregular building, SDC D to
   F) is a toggle. It is not added to Ω0.
 * **Load factors come from the project's ASCE 7 edition.**
+* **Chord and drag members print the combination that governs with its own
+  load duration.** They paired the largest force with the shortest duration,
+  so a smaller force under permanent earth load could govern unseen.
+* **The three results follow ADR 0148**: every check with its capacity, every
+  combination, line and drag tabled, and a second solution (bays by direct
+  stiffness, a rigid plate on springs, the drag in slices).
 * **The nailing schedule is the sheet's choice** (ADR 0131): the input page
   lists every schedule the tables have for the panel.
 

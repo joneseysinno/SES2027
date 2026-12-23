@@ -92,7 +92,9 @@
         "Net section at bolts, CLT and lumber sheathing are not designed.",
         "Design aid only. A licensed engineer must review before relying on these values."
       ],
+      "chord_cap_lb": 9867.0,
       "chord_force_lb": 480.0,
+      "chord_governs_lb": 480.0,
       "collector_forces_lb": [
         720.0,
         720.0
@@ -127,17 +129,21 @@
       "deflection_simple_in": 0.026720538720538724,
       "demand_capacity_ratio": 0.8372093023255814,
       "distribution": "flexible",
+      "drag_cap_lb": 9867.0,
       "ga_kip_in": 25.0,
       "governing_combination": "0.7E",
       "joints": {
         "drag": "(2) A34, load F2",
+        "drag_cap_lb": 860.0,
         "drag_lb": 720.0,
         "drag_line": "A",
         "drag_ratio": 0.8372093023255814,
         "edge": "10d common at 6 in. into the drag",
+        "edge_cap_plf": 281.5657506285755,
         "edge_plf": 48.0,
         "edge_ratio": 0.17047527937202384,
         "splice": "(4) 16d common each side of the joint",
+        "splice_cap_lb": 900.4392086353282,
         "splice_from": "drag on line A, 0.6W",
         "splice_lb": 720.0,
         "splice_ratio": 0.7996097827539128
@@ -179,9 +185,9 @@
       "steps": [
         {
           "check": null,
-          "formula": "W = p·h; E = Cp·(q_D·W + w_walls); H = γh³/(6L) + qh²/(2L) (top reaction of a wall spanning from its base to the diaphragm)",
+          "formula": "w_wind = p·h; w_seismic = Cp·(q_D·W + w_walls); w_earth = γh³/(6L) + qh²/(2L)",
           "n": "1.1",
-          "note": "Combinations: 0.6W, 0.7E, 1.0H, 0.6W + 1.0H, 0.7E + 1.0H, and 0.6H − 0.6W / 0.6H − 0.7E where wind or seismic acts against the soil. CD = 0.9 for earth alone, 1.6 otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.",
+          "note": "Earth is the top reaction of a wall spanning from its base to the diaphragm. Combinations: 0.6W, 0.7E, 1.0H, 0.6W + 1.0H, 0.7E + 1.0H, and 0.6H − 0.6W or 0.6H − 0.7E where wind or seismic acts against the soil. CD = 0.9 for earth alone, 1.6 otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.",
           "refs": [
             {
               "confirm": true,
@@ -214,8 +220,8 @@
               "title": "Load duration factor"
             }
           ],
-          "result": "Totals: W = 4800 lb; E = 3200 lb; H = 0 lb",
-          "subst": "L = 40.0 ft; W = 30.0 ft; wall lines A at 0.0, B at 40.0; W: 20.0 psf × 6.0 ft + 0 = 120.0 plf; E: 0.200 × (10.0 psf × 30.0 ft + 100 plf) = 80.0 plf",
+          "result": "wind 4800 lb, seismic 3200 lb, earth 0 lb, unfactored",
+          "subst": "40.0 ft long, W = 30.0 ft; wall lines A at 0.0, B at 40.0; wind: 20.0 psf × 6.00 ft + 0 = 120.0 plf; seismic: 0.200 × (10.0 psf × 30.0 ft + 100 plf) = 80.0 plf",
           "title": "Diaphragm geometry and loads"
         },
         {
@@ -243,8 +249,8 @@
               "title": "Accidental torsion"
             }
           ],
-          "result": "Governing 0.7E (flexible): R = A 1120, B 1120 lb",
-          "subst": "Rigidity k = A 30.0, B 30.0; x_R = —",
+          "result": "0.7E (flexible) governs, R in lb: line A 1120, line B 1120",
+          "subst": "Rigidity k: line A 30.0, line B 30.0; x_R = —",
           "title": "Load to the wall lines"
         },
         {
@@ -346,7 +352,7 @@
         },
         {
           "check": null,
-          "formula": "F(y) = (R/W)·y − Σ wall share; seismic share × Ω0",
+          "formula": "F(y) = v·y − Σ v_wall·(wall length before y); v = R / edge length; v_wall = R / Σ wall length; seismic share × Ω0",
           "n": "4.1",
           "note": "Buildings braced entirely by light-frame shear walls need no Ω0 on collectors (12.10.2.1, exception): enter 1. In SDC D to F a re-entrant corner or another irregularity named in 12.3.3.4 adds 25% to the seismic force in collectors and their connections, unless Ω0 is already there.",
           "refs": [
@@ -364,7 +370,7 @@
             }
           ],
           "result": "Governing collector force 720 lb",
-          "subst": "Wall-line collectors: A 720 lb at y = 0.0 of 30.0 ft, B 720 lb at y = 0.0 of 30.0 ft; seismic × 1",
+          "subst": "line A: 720 lb at 0.0 of 30.0 ft, line B: 720 lb at 0.0 of 30.0 ft; seismic × 1",
           "title": "Collector forces"
         },
         {
@@ -472,7 +478,7 @@
             "ratio": 0.8372093023255814,
             "text": "720 / (2 × 430) = 0.84"
           },
-          "formula": "n = F / clip allowable, rounded up",
+          "formula": "n = F / Z_clip, rounded up",
           "n": "4.5",
           "note": "F is also the force to give the truss maker for a drag truss (ASD, either direction). Clip loads are Simpson Strong-Tie C-C-2026, 160 column; pick the direction your detail pushes the clip.",
           "refs": [
@@ -493,7 +499,7 @@
             "ratio": 0.17047527937202384,
             "text": "48.0 / 281.6 = 0.17"
           },
-          "formula": "v = R / line length; capacity = Z CD × rows × 12 / s",
+          "formula": "v = R / ℓ_line; v_nails = Z CD × rows × 12 / s",
           "n": "4.6",
           "note": "Sheathing that runs over the drag loads its one row of nails from both sides. Where panels meet on it, each panel has its own row. Nail at the boundary spacing for the drag's whole length, over the wall and past it.",
           "refs": [
@@ -517,14 +523,14 @@
             }
           ],
           "result": "48.0 plf on 281.6 plf",
-          "subst": "Line A: v = 1440 / 30.0 = 48.0 plf; Z = 88.0 lb (mode IIIs); capacity = 88.0 × 1.6 × 1 × 12 / 6 = 281.6 plf",
+          "subst": "Line A: v = 1440 / 30.0 = 48.0 plf; Z = 88.0 lb (mode IIIs); v_nails = 88.0 × 1.6 × 1 × 12 / 6 = 281.6 plf",
           "title": "Sheathing nails into the drag line"
         },
         {
           "check": null,
-          "formula": "Δ = 5vL³/(8EAW) + 0.25vL/(1000Ga) + Σ(xΔc)/(2W)  [Eq. 4.2-1]; cantilevers Eq. 4.2-2 / 4.2-3",
+          "formula": "Δ = 5vL³/(8EAW) + 0.25vL/(1000Ga) + Σ(xΔc)/(2W)",
           "n": "5.1",
-          "note": "Each bay as a simple span with the flexible (tributary) shear. Wind uses 0.6W; seismic uses strength-level E, as drift is checked at strength.",
+          "note": "Equation 4.2-1 for each bay; overhangs use Equations 4.2-2 and 4.2-3. Each bay as a simple span with the flexible (tributary) shear. Wind uses 0.6W; seismic uses strength-level E, as drift is checked at strength.",
           "refs": [
             {
               "confirm": true,

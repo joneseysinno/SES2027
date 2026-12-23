@@ -139,15 +139,22 @@ pub struct Joints {
     pub splice_from: String,
     /// "(12) 16d common each side of the joint".
     pub splice: String,
+    /// What it is good for, lb.
+    #[serde(default)]
+    pub splice_cap_lb: f64,
     pub splice_ratio: f64,
     /// ASD drag force into the wall, lb, at `drag_line`.
     pub drag_lb: f64,
     pub drag_line: String,
     pub drag: String,
+    #[serde(default)]
+    pub drag_cap_lb: f64,
     pub drag_ratio: f64,
     /// Shear the sheathing nails put into the drag, plf.
     pub edge_plf: f64,
     pub edge: String,
+    #[serde(default)]
+    pub edge_cap_plf: f64,
     pub edge_ratio: f64,
 }
 
@@ -188,6 +195,7 @@ pub fn splice(s: &Splice<'_>, out: &mut Joints) -> Result<Step, String> {
         // Two rows.
         let gap = if n > 0.0 { 24.0 * s.lap_ft / n } else { 0.0 };
         out.splice_ratio = r;
+        out.splice_cap_lb = n * z;
         out.splice = if n > 0.0 { format!("({}) {} each side of the joint", short(n), s.nail) } else { "no force to splice".into() };
         let mut note = format!("Counted on each side of the joint, one plate lapping {} ft past it", short(s.lap_ft));
         if n > 0.0 {
@@ -221,6 +229,7 @@ pub fn splice(s: &Splice<'_>, out: &mut Joints) -> Result<Step, String> {
     }
     let r = ratio(f, cap);
     out.splice_ratio = r;
+    out.splice_cap_lb = cap;
     out.splice = format!("{} strap across the joint", picked.model);
     Ok(Step {
         n: "4.4".into(),
@@ -255,12 +264,13 @@ pub fn drag(d: &Drag<'_>, out: &mut Joints) -> Step {
     out.drag_lb = f;
     out.drag_line = d.line.into();
     out.drag_ratio = r;
+    out.drag_cap_lb = n * each;
     out.drag = if n > 0.0 { format!("({}) {}", short(n), d.clip.label()) } else { "no drag force".into() };
     Step {
         n: "4.5".into(),
         title: "Drag to wall top plate".into(),
         refs: vec![awc_confirm("ASCE 7-22 12.10.2.1", "Collector elements and connections")],
-        formula: "n = F / clip allowable, rounded up".into(),
+        formula: "n = F / Z_clip, rounded up".into(),
         subst: format!("Line {}: F = {f:.0} lb; {} = {each:.0} lb each; needs {need:.0}", d.line, d.clip.label()),
         result: out.drag.clone(),
         check: check(r, format!("{f:.0} / ({} × {each:.0}) = {r:.2}", short(n))),
@@ -291,14 +301,15 @@ pub fn edge(e: &Edge<'_>, out: &mut Joints) -> Result<Step, String> {
     let r = ratio(v, cap);
     out.edge_plf = v;
     out.edge_ratio = r;
+    out.edge_cap_plf = cap;
     out.edge = format!("{}{} at {} in. into the drag", if e.rows > 1.0 { format!("{} rows of ", short(e.rows)) } else { String::new() }, e.nail, short(e.spacing_in));
     Ok(Step {
         n: "4.6".into(),
         title: "Sheathing nails into the drag line".into(),
         refs: nds(),
-        formula: "v = R / line length; capacity = Z CD × rows × 12 / s".into(),
+        formula: "v = R / ℓ_line; v_nails = Z CD × rows × 12 / s".into(),
         subst: format!(
-            "Line {}: v = {:.0} / {:.1} = {v:.1} plf; Z = {:.1} lb (mode {}); capacity = {:.1} × {} × {} × 12 / {} = {cap:.1} plf",
+            "Line {}: v = {:.0} / {:.1} = {v:.1} plf; Z = {:.1} lb (mode {}); v_nails = {:.1} × {} × {} × 12 / {} = {cap:.1} plf",
             e.line,
             e.reaction_lb.abs(),
             e.length_ft,

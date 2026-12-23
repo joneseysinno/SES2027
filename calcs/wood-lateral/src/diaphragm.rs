@@ -19,6 +19,7 @@ pub use ses_wood::diaphragm::{
 
 mod describe;
 mod inputs;
+mod opened;
 pub mod work;
 pub use describe::views;
 pub use inputs::schema;

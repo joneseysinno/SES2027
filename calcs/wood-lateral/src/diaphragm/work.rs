@@ -12,6 +12,7 @@ use ses_calc::work::Work;
 use ses_wood::diaphragm::{WoodDiaphragmInput, WoodDiaphragmResult, evaluate};
 
 use super::describe::views;
+use super::opened;
 
 /// The diaphragm as a beam along its length under the governing
 /// combination, held by its wall lines.
@@ -47,7 +48,7 @@ pub fn body(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult, which: &[Diagram]) 
         }
     }
     for (a, z, w) in runs {
-        b.line("m", a, z, w, w, [0.0, -1.0], format!("Net load {} to {} ft", num(a), num(z)), Role::Applied);
+        b.line("m", a, z, w, w, [0.0, -1.0], format!("w, {} to {} ft", num(a), num(z)), Role::Applied);
     }
     for (k, p) in fb.loads.points.iter().enumerate() {
         let id = format!("p{k}");
@@ -58,7 +59,7 @@ pub fn body(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult, which: &[Diagram]) 
         let label = fb.labels.get(k).cloned().unwrap_or_else(|| format!("{}", k + 1));
         let id = format!("line-{label}");
         b.node(id.clone(), [*x, 0.0]);
-        if b.force(&id, [0.0, *rx], format!("Wall line {label}"), Role::Reaction) {
+        if b.force(&id, [0.0, *rx], format!("Line {label}"), Role::Reaction) {
             b.tag(&label);
         }
     }
@@ -125,6 +126,12 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         return Work::from_result(&outcome.result);
     };
     let mut w = Work::of_steps(&r.steps);
+    // The place already names its edition ("ASCE 7-22 2.4.1").
+    for x in w.steps.iter_mut().flat_map(|s| &mut s.refs) {
+        if let Some(rest) = x.strip_prefix("AWC NDS ") {
+            *x = rest.to_string();
+        }
+    }
     // A check that does not apply still says why, in numbers.
     for s in w.steps.iter_mut().filter(|s| s.title.starts_with("Open-front") && s.subst.trim().is_empty()) {
         s.formula = "L′ ≤ 35 ft, and the L′/W′ limits, apply only when the diaphragm cantilevers past its last wall line".into();
@@ -194,19 +201,20 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
     }
     w.key = vec![
         ("Sheathing".into(), r.schedule.clone()),
-        ("Plate splice".into(), format!("{} ({} lb, {})", r.joints.splice, num(r.joints.splice_lb), r.joints.splice_from)),
-        ("Drag to wall".into(), if r.joints.drag_lb > 0.0 { format!("{} on line {} ({} lb)", r.joints.drag, r.joints.drag_line, num(r.joints.drag_lb)) } else { r.joints.drag.clone() }),
-        ("Governing combination".into(), r.governing_combination.clone()),
-        ("Unit shear".into(), format!("wind {} · seismic {} plf", num(r.v_wind_plf), num(r.v_seismic_plf))),
-        ("Allowable unit shear".into(), format!("wind {} · seismic {} plf", num(r.v_allow_wind_plf), num(r.v_allow_seismic_plf))),
-        ("Chord force".into(), format!("{} lb", num(r.chord_force_lb))),
-        ("Demand / capacity".into(), format!("{:.0}%", r.demand_capacity_ratio * 100.0)),
+        ("Plate splice".into(), format!("{} ({} lb, {})", r.joints.splice, num(r.joints.splice_lb.round()), r.joints.splice_from)),
+        ("Drag to wall".into(), if r.joints.drag_lb > 0.0 { format!("{} on line {} ({} lb)", r.joints.drag, r.joints.drag_line, num(r.joints.drag_lb.round())) } else { r.joints.drag.clone() }),
+        ("Chord force".into(), format!("±{} lb", num(r.chord_force_lb.round()))),
     ];
-    for l in &r.lines {
-        if w.key.len() >= ses_calc::work::SUMMARY_KEY_ROWS {
-            break;
-        }
-        w.key.push((format!("Wall line {}", l.label), format!("R {} lb, drag ±{} lb", num(l.reaction_lb), num(l.collector_lb))));
+    w.basis = opened::basis(&i);
+    w.checks = opened::checks(&i, &r);
+    w.passes_on = Some(opened::passes_on(&r));
+    w.tables = opened::tables(&i, &r);
+    w.second = opened::second(&i, &r);
+    if drawn {
+        // The detailed results explain the picture; the one page has no room.
+        let mut b = body(&i, &r, &[Diagram::Shear, Diagram::Moment]);
+        b.notes.clear();
+        w.diagram = Some(b.view());
     }
     w
 }

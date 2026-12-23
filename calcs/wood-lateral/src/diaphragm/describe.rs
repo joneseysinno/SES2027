@@ -319,6 +319,12 @@ fn outline(items: &mut Vec<Item>, l: f64, w: f64, stroke: Stroke) {
     }
 }
 
+/// A height with the places it was typed in.
+fn trim2(x: f64) -> String {
+    let s = format!("{x:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 /// The wall that wind pushes on, its tributary height to this diaphragm,
 /// and the line load each row gives.
 fn wind_strip(i: &WoodDiaphragmInput) -> Sketch {
@@ -333,14 +339,14 @@ fn wind_strip(i: &WoodDiaphragmInput) -> Sketch {
         line([-0.3 * h, h], [t + 0.9 * h, h], Stroke::Outline),
         label("diaphragm", [t + 0.6 * h, h + 0.06 * h], "diaphragm".into(), None),
         rect("pressure".into(), -pw, 0.0, 0.0, h, Fill::Diagram),
-        label("p", [-pw / 2.0, h / 2.0], format!("p = {} psf", n0(first.p_psf)), Some("/wind/0/p_psf".into())),
+        label("p", [-pw / 2.0, h / 2.0], format!("p = {} psf", ses_calc::fbd::num(first.p_psf)), Some("/wind/0/p_psf".into())),
         Item::Dim { id: "h".into(), a: [t, 0.0], b: [t, h], offset: -0.25 * h, text: format!("h = {}", ft(first.h_ft)), input: Some("/wind/0/h_ft".into()) },
         Item::Arrow { id: "w".into(), at: [t + 0.02 * h, h], dir: [0.25 * h, 0.0], text: String::new(), input: None },
     ];
     // What each row makes, on the diaphragm it pushes.
     for (k, r) in i.wind.iter().enumerate() {
         let add = if r.add_plf != 0.0 { format!(" + {}", n0(r.add_plf)) } else { String::new() };
-        let text = format!("W{}: w = {} × {}{add} = {} plf, {}", k + 1, n0(r.p_psf), ft(r.h_ft), n0(r.p_psf * r.h_ft + r.add_plf), span_text(r.from_ft, r.to_ft));
+        let text = format!("W{}: w = {} × {}{add} = {} plf, {}", k + 1, ses_calc::fbd::num(r.p_psf), format_args!("{} ft", trim2(r.h_ft)), n0(r.p_psf * r.h_ft + r.add_plf), span_text(r.from_ft, r.to_ft));
         items.push(label(&format!("w{k}"), [t + 0.75 * h, (0.85 - 0.14 * k as f64) * h], text, Some(format!("/wind/{k}/p_psf"))));
     }
     Sketch { items, warnings: vec!["Strength-level W; the sheet applies 0.6W.".into()], ..Default::default() }
@@ -408,7 +414,7 @@ fn nailing(i: &WoodDiaphragmInput) -> Sketch {
     match i.zone_mode {
         NailingZoneMode::Uniform => {
             items.push(rect("zone".into(), 0.0, 0.0, l, w, Fill::Diagram));
-            items.push(label("boundary", [l / 2.0, w / 2.0], format!("{boundary} at boundaries and edges, 12 in field"), Some("/boundary_spacing".into())));
+            items.push(label("boundary", [l / 2.0, w + 0.05 * s], format!("{boundary} at boundaries and edges, 12 in field"), Some("/boundary_spacing".into())));
         }
         NailingZoneMode::TwoZone => {
             let a = i.zone_a_length_ft.max(0.0);
