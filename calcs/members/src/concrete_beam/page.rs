@@ -11,7 +11,7 @@ use serde_json::Value;
 use ses_calc::Outcome;
 use ses_calc::evaluate::Kernels;
 use ses_calc::page::{CodeRef, Compute, Page};
-use ses_concrete::beam::{demands, immediate_deflection};
+use ses_concrete::beam::{StiffnessBasis, demands, immediate_deflection_with, own};
 use ses_concrete::{ConcreteBeamInput, ConcreteBeamResult};
 
 use super::ID;
@@ -33,8 +33,21 @@ fn stirrups(i: &ConcreteBeamInput) -> bool {
     i.stirrup_spacing_in > 0.0 && i.stirrup_legs > 0.0
 }
 
+/// A value the sheet works out by `how`, or the engineer's own typed one.
+#[allow(clippy::too_many_arguments)]
+fn set_or(p: &mut Page, pod: &str, id: &str, symbol: &str, label: &str, typed: Option<f64>, value: f64, unit: &str, how: Compute) {
+    if typed.is_some() {
+        p.input(pod, id, symbol, &format!("{label}, set by the engineer"), value, unit);
+    } else {
+        p.worked(pod, id, symbol, label, value, unit);
+        p.compute(how);
+    }
+}
+
 pub fn page_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Page {
     let st = stirrups(i);
+    let o = &i.own;
+    let fyt = o.fyt.unwrap_or(i.fy);
     let d = r.d_in;
     let as_ = r.as_in2;
     let [mu, vu, ws, wsus] = demands(i, d).unwrap_or([f64::NAN; 4]);
@@ -57,8 +70,7 @@ pub fn page_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Page {
     p.input("section", "Ab", "Ab", "Area of one bar", i.bar.area(), "in²");
     p.input("section", "fc", "f′c", "Concrete strength", i.fc, "psi");
     p.input("section", "fy", "fy", "Steel yield (bars and stirrups)", i.fy, "psi");
-    p.worked("section", "d", "d", "Effective depth", d, "in");
-    p.compute(Compute::formula("d", "Effective depth", "section", "d", &["h", "cv", "ds", "db"], "h - cv - ds - db/2").cite(aci("20.5.1.3")));
+    set_or(&mut p, "section", "d", "d", "Effective depth", o.d_in, d, "in", Compute::formula("d", "Effective depth", "section", "d", &["h", "cv", "ds", "db"], "h - cv - ds - db/2").cite(aci("20.5.1.3")));
     p.worked("section", "As", "As", "Tension steel", as_, "in²");
     p.compute(Compute::formula("As", "Tension steel", "section", "As", &["nb", "Ab"], "nb*Ab"));
 
@@ -69,12 +81,11 @@ pub fn page_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Page {
     p.compute(Compute::formula("span", "Span in inches", "loads", "span", &["L"], "L*12"));
     p.worked("loads", "clear", "ℓn", "Clear span", r.clear_in, "in");
     p.compute(Compute::formula("clear", "Clear span", "loads", "clear", &["span", "brg"], "span - brg"));
-    p.worked("loads", "x", "x", "Where shear is taken, from the support centre", r.x_shear_in, "in");
-    p.compute(Compute::formula("x", "Critical section for shear", "loads", "x", &["brg", "d"], "brg/2 + d").cite(aci("9.4.3.2")));
+    set_or(&mut p, "loads", "x", "x", "Where shear is taken, from the support centre", o.x_in, r.x_shear_in, "in", Compute::formula("x", "Critical section for shear", "loads", "x", &["brg", "d"], "brg/2 + d").cite(aci("9.4.3.2")));
     p.worked("loads", "Mu", "Mu", "Factored moment", mu, "lb·in");
     p.worked("loads", "Vu", "Vu", "Factored shear at the critical section", vu, "lb");
     p.worked("loads", "ws", "w", "Equivalent uniform service load (D + L + Lr + S)", ws, "plf");
-    p.worked("loads", "wsus", "wD", "Equivalent uniform sustained load (dead)", wsus, "plf");
+    p.worked("loads", "wsus", "wD", "Equivalent uniform sustained load (dead, and the part of the rest that stays)", wsus, "plf");
     let asce = ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone());
     let what = if i.lintel {
         "Adds the lintel's weight and the wall above (or the arching triangle when the wall arches over the opening), the loads typed or linked, then takes the governing strength combination for Mu and Vu at x and the governing service combination for the deflection loads."
@@ -82,7 +93,7 @@ pub fn page_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Page {
         "Adds the loads typed or linked by case, then takes the governing strength combination for Mu and Vu at x and the governing service combination for the deflection loads."
     };
     let mut demand = Compute::sealed("demand", "Factored moment and shear", "loads", &["Mu", "Vu", "ws", "wsus"], &["L", "bw", "h", "d"], what)
-        .uses("the loads by case and the adopted ASCE 7 edition")
+        .uses("the loads by case, the part that stays, and the adopted ASCE 7 edition")
         .cite(CodeRef::new(asce.clone(), "2.3.1"))
         .cite(CodeRef::new(asce, "2.4.1"));
     if i.lintel {
@@ -93,13 +104,13 @@ pub fn page_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Page {
     p.compute(Compute::formula("Muk", "Factored moment in kip·ft", "loads", "Muk", &["Mu"], "Mu/12000"));
     p.worked("loads", "Vuk", "Vu", "Factored shear", r.vu_kip, "kip");
     p.compute(Compute::formula("Vuk", "Factored shear in kip", "loads", "Vuk", &["Vu"], "Vu/1000"));
-    p.result("loads", "deep_ratio", "4/(ℓn/h)", "Deep beam: clear span over h against 4", r.deep_ratio, "");
-    p.compute(Compute::formula("deep", "Deep beam check", "loads", "deep_ratio", &["clear", "h"], "if(clear/h <= 4, max(4/(clear/h), 1.001), 4/(clear/h))").cite(aci("9.9.1.1")));
+    p.input("loads", "deepat", "ℓn/h", "Clear span over h at which a beam is deep", o.deep.unwrap_or(own::DEEP), "");
+    p.result("loads", "deep_ratio", "limit/(ℓn/h)", "Deep beam: clear span over h against the limit", r.deep_ratio, "");
+    p.compute(Compute::formula("deep", "Deep beam check", "loads", "deep_ratio", &["clear", "h", "deepat"], "if(clear/h <= deepat, max(deepat/(clear/h), 1.001), deepat/(clear/h))").cite(aci("9.9.1.1")));
 
     // Flexure (22.2, 21.2.2, 9.3.3.1).
     let b1 = if r.c_in > 0.0 { r.a_in / r.c_in } else { 0.85 };
-    p.worked("flexure", "b1", "β1", "Stress block factor", b1, "");
-    p.compute(Compute::formula("b1", "β1", "flexure", "b1", &["fc"], "if(fc <= 4000, 0.85, if(fc >= 8000, 0.65, 0.85 - 0.05*(fc - 4000)/1000))").cite(aci("Table 22.2.2.4.3")));
+    set_or(&mut p, "flexure", "b1", "β1", "Stress block factor", o.beta1, b1, "", Compute::formula("b1", "β1", "flexure", "b1", &["fc"], "if(fc <= 4000, 0.85, if(fc >= 8000, 0.65, 0.85 - 0.05*(fc - 4000)/1000))").cite(aci("Table 22.2.2.4.3")));
     p.worked("flexure", "a", "a", "Depth of the stress block", r.a_in, "in");
     p.compute(Compute::formula("a", "Depth of the stress block", "flexure", "a", &["As", "fy", "fc", "bw"], "As*fy/(0.85*fc*bw)").cite(aci("22.2.2.4.1")));
     p.worked("flexure", "c", "c", "Neutral axis depth", r.c_in, "in");
@@ -108,40 +119,38 @@ pub fn page_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Page {
     p.compute(Compute::formula("et", "Net tensile strain", "flexure", "et", &["d", "c"], "0.003*(d - c)/c"));
     p.worked("flexure", "ety", "εty", "Yield strain", i.fy / ses_concrete::ES, "");
     p.compute(Compute::formula("ety", "Yield strain", "flexure", "ety", &["fy"], "fy/29000000").cite(aci("20.2.2.2")));
-    p.worked("flexure", "phi", "φ", "Strength reduction factor", r.phi_flexure, "");
-    p.compute(Compute::formula("phi", "φ from the strain", "flexure", "phi", &["et", "ety"], "if(et >= ety + 0.003, 0.9, if(et <= ety, 0.65, 0.65 + 0.25*(et - ety)/0.003))").cite(aci("Table 21.2.2")));
+    set_or(&mut p, "flexure", "phi", "φ", "Strength reduction factor", o.phi_m, r.phi_flexure, "", Compute::formula("phi", "φ from the strain", "flexure", "phi", &["et", "ety"], "if(et >= ety + 0.003, 0.9, if(et <= ety, 0.65, 0.65 + 0.25*(et - ety)/0.003))").cite(aci("Table 21.2.2")));
     p.worked("flexure", "Mn", "Mn", "Nominal moment strength", r.mn_kip_ft, "kip·ft");
     p.compute(Compute::formula("Mn", "Nominal moment strength", "flexure", "Mn", &["As", "fy", "d", "a"], "As*fy*(d - a/2)/12000").cite(aci("22.2")));
     p.worked("flexure", "phiMn", "φMn", "Design moment strength", r.phi_mn_kip_ft, "kip·ft");
     p.compute(Compute::formula("phiMn", "Design moment strength", "flexure", "phiMn", &["phi", "Mn"], "phi*Mn"));
     p.result("flexure", "flexure_ratio", "Mu/φMn", "Flexure", r.flexure_ratio, "");
     p.compute(Compute::formula("flexure_ratio", "Flexure check", "flexure", "flexure_ratio", &["Muk", "phiMn"], "Muk/phiMn"));
-    p.result("flexure", "strain_ratio", "0.004/εt", "Net tensile strain against 0.004", r.strain_ratio, "");
-    p.compute(Compute::formula("strain_ratio", "Beam strain limit", "flexure", "strain_ratio", &["et"], "0.004/et").cite(aci("9.3.3.1")));
+    p.input("flexure", "etmin", "εt,min", "Least net tensile strain of a beam", o.et_min.unwrap_or(own::ET_MIN), "");
+    p.result("flexure", "strain_ratio", "εt,min/εt", "Net tensile strain against the least", r.strain_ratio, "");
+    p.compute(Compute::formula("strain_ratio", "Beam strain limit", "flexure", "strain_ratio", &["etmin", "et"], "etmin/et").cite(aci("9.3.3.1")));
 
     // Minimum steel (9.6.1.2).
-    p.worked("steel", "Asmin", "As,min", "Minimum flexural steel", r.as_min_in2, "in²");
-    p.compute(Compute::formula("Asmin", "Minimum flexural steel", "steel", "Asmin", &["fc", "bw", "d", "fy"], "max(3*sqrt(fc)*bw*d/fy, 200*bw*d/fy)").cite(aci("9.6.1.2")));
+    set_or(&mut p, "steel", "Asmin", "As,min", "Minimum flexural steel", o.as_min, r.as_min_in2, "in²", Compute::formula("Asmin", "Minimum flexural steel", "steel", "Asmin", &["fc", "bw", "d", "fy"], "max(3*sqrt(fc)*bw*d/fy, 200*bw*d/fy)").cite(aci("9.6.1.2")));
     p.result("steel", "steel_ratio", "As,min/As", "Minimum steel", r.steel_ratio, "");
     p.compute(Compute::formula("steel_ratio", "Minimum steel check", "steel", "steel_ratio", &["Asmin", "As"], "Asmin/As"));
 
     // One-way shear (22.5, 9.6.3, 9.7.6.2.2).
-    p.input("shear", "lambda", "λ", "Lightweight factor (normalweight)", 1.0, "");
+    p.input("shear", "lambda", "λ", "Lightweight factor", o.lambda.unwrap_or(1.0), "");
+    p.input("shear", "phiv", "φv", "Strength reduction factor for shear", o.phi_v.unwrap_or(0.75), "");
     p.input("shear", "Av", "Av", "Stirrup legs × leg area (0: none)", if st { i.stirrup_legs * i.stirrup.area() } else { 0.0 }, "in²");
     p.input("shear", "s", "s", "Stirrup spacing (0: none)", if st { i.stirrup_spacing_in } else { 0.0 }, "in");
-    p.worked("shear", "fyt", "fyt", "Stirrup yield", i.fy, "psi");
-    p.compute(Compute::formula("fyt", "Stirrup yield", "shear", "fyt", &["fy"], "fy"));
+    set_or(&mut p, "shear", "fyt", "fyt", "Stirrup yield", o.fyt, fyt, "psi", Compute::formula("fyt", "Stirrup yield", "shear", "fyt", &["fy"], "fy"));
     let root = i.fc.sqrt();
-    let ls = ses_concrete::shear::lambda_s(d);
+    let ls = o.lambda_s.unwrap_or_else(|| ses_concrete::shear::lambda_s(d));
     let rho_w = (as_ / (i.b_in * d)).max(0.0);
     let avs_has = if st { i.stirrup_legs * i.stirrup.area() / i.stirrup_spacing_in } else { 0.0 };
-    let avs_min = (0.75 * root * i.b_in / i.fy).max(50.0 * i.b_in / i.fy);
+    let avs_min = (0.75 * root * i.b_in / fyt).max(50.0 * i.b_in / fyt);
     let vs = r.vs_kip * 1000.0;
     let vc = r.vc_kip * 1000.0;
-    let phi_vc = 0.75 * vc;
+    let phi_vc = o.phi_v.unwrap_or(0.75) * vc;
     let smax = if vs > 4.0 * root * i.b_in * d { (d / 4.0).min(12.0) } else { (d / 2.0).min(24.0) };
     for (id, sym, label, x, unit) in [
-        ("lambda_s", "λs", "Size effect factor", ls, ""),
         ("rhow", "ρw", "Tension steel ratio", rho_w, ""),
         ("avs", "Av/s", "Stirrup area per inch", avs_has, "in²/in"),
         ("Avs", "Av,min/s", "Minimum stirrup area per inch", avs_min, "in²/in"),
@@ -155,7 +164,7 @@ pub fn page_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Page {
     ] {
         p.worked("shear", id, sym, label, x, unit);
     }
-    p.compute(Compute::formula("lambda_s", "Size effect factor", "shear", "lambda_s", &["d"], "min(sqrt(2/(1 + d/10)), 1)").cite(aci("22.5.5.1.3")));
+    set_or(&mut p, "shear", "lambda_s", "λs", "Size effect factor", o.lambda_s, ls, "", Compute::formula("lambda_s", "Size effect factor", "shear", "lambda_s", &["d"], "min(sqrt(2/(1 + d/10)), 1)").cite(aci("22.5.5.1.3")));
     p.compute(Compute::formula("rhow", "Tension steel ratio", "shear", "rhow", &["As", "bw", "d"], "max(As/(bw*d), 0)"));
     p.compute(Compute::formula("avs", "Stirrup area per inch", "shear", "avs", &["Av", "s"], "if(s > 0, Av/s, 0)"));
     p.compute(Compute::formula("Avs", "Minimum stirrup area per inch", "shear", "Avs", &["fc", "bw", "fyt"], "max(0.75*sqrt(fc)*bw/fyt, 50*bw/fyt)").implements(aci("Table 9.6.3.3")));
@@ -166,8 +175,8 @@ pub fn page_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Page {
     );
     p.compute(Compute::formula("Vs", "Stirrup shear strength", "shear", "Vs", &["Av", "fyt", "d", "s"], "if(s > 0, Av*fyt*d/s, 0)").cite(aci("22.5.8.5.3")));
     p.compute(Compute::formula("Vsl", "Vs cap", "shear", "Vsl", &["fc", "bw", "d"], "8*sqrt(fc)*bw*d").cite(aci("22.5.1.2")));
-    p.compute(Compute::formula("phiVc", "Design concrete shear", "shear", "phiVc", &["Vc"], "0.75*Vc"));
-    p.compute(Compute::formula("phiVn", "Design shear strength", "shear", "phiVn", &["Vc", "Vs"], "0.75*(Vc + Vs)").cite(aci("Table 21.2.1")));
+    p.compute(Compute::formula("phiVc", "Design concrete shear", "shear", "phiVc", &["phiv", "Vc"], "phiv*Vc"));
+    p.compute(Compute::formula("phiVn", "Design shear strength", "shear", "phiVn", &["phiv", "Vc", "Vs"], "phiv*(Vc + Vs)").cite(aci("Table 21.2.1")));
     p.compute(Compute::formula("smax", "Largest stirrup spacing", "shear", "smax", &["Vs", "fc", "bw", "d"], "if(Vs > 4*sqrt(fc)*bw*d, min(d/4, 12), min(d/2, 24))").implements(aci("9.7.6.2.2")));
     p.compute(Compute::formula("thr", "Where Av,min starts", "shear", "thr", &["h", "phiVc"], "if(h <= 10, phiVc, 0.5*phiVc)").cite(aci("Table 9.6.3.1")));
     p.result("shear", "shear_ratio", "Vu/φVn", "Shear: strength, spacing, Vs cap and Av,min", r.shear_ratio, "");
@@ -176,13 +185,14 @@ pub fn page_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Page {
     );
 
     // Deflection (19.2, 24.2).
-    let full = immediate_deflection(i.b_in, i.h_in, d, as_, i.fc, r.span_in, ws);
-    let sus = immediate_deflection(i.b_in, i.h_in, d, as_, i.fc, r.span_in, wsus);
-    p.input("deflection", "wc", "wc", "Unit weight of concrete", 150.0, "pcf");
-    p.input("deflection", "xi", "ξ", "Time-dependent factor (five years), ρ′ = 0", 2.0, "");
+    let basis = StiffnessBasis::of(i);
+    let full = immediate_deflection_with(i.b_in, i.h_in, d, as_, i.fc, r.span_in, ws, &basis);
+    let sus = immediate_deflection_with(i.b_in, i.h_in, d, as_, i.fc, r.span_in, wsus, &basis);
+    p.input("deflection", "wc", "wc", "Unit weight of concrete", basis.wc, "pcf");
+    p.input("deflection", "xi", "ξ", "Time-dependent factor", o.xi.unwrap_or(own::XI), "");
+    p.input("deflection", "rhop", "ρ′", "Compression steel ratio at midspan", o.rho_prime.unwrap_or(0.0), "");
+    p.input("deflection", "over", "L/Δ", "The limit is the span over this", o.deflection.unwrap_or(own::DEFLECTION), "");
     for (id, sym, label, x, unit) in [
-        ("Ec", "Ec", "Modulus of concrete", full.ec, "psi"),
-        ("fr", "fr", "Modulus of rupture", full.fr, "psi"),
         ("Ig", "Ig", "Gross moment of inertia", full.ig, "in⁴"),
         ("yt", "yt", "Centroid to tension face", i.h_in / 2.0, "in"),
         ("Mcr", "Mcr", "Cracking moment", full.mcr, "lb·in"),
@@ -197,12 +207,12 @@ pub fn page_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Page {
         ("Ies", "Ie,D", "Effective moment of inertia, sustained", sus.ie, "in⁴"),
         ("dSus", "ΔD", "Immediate deflection, sustained", sus.immediate_in, "in"),
         ("defl", "Δ", "Total deflection", r.deflection_in, "in"),
-        ("lim", "L/240", "Deflection limit", r.deflection_limit_in, "in"),
+        ("lim", "limit", "Deflection limit", r.deflection_limit_in, "in"),
     ] {
         p.worked("deflection", id, sym, label, x, unit);
     }
-    p.compute(Compute::formula("Ec", "Modulus of concrete", "deflection", "Ec", &["wc", "fc"], "wc^1.5*33*sqrt(fc)").implements(aci("Eq. 19.2.2.1a")));
-    p.compute(Compute::formula("fr", "Modulus of rupture", "deflection", "fr", &["lambda", "fc"], "7.5*lambda*sqrt(fc)").implements(aci("Eq. 19.2.3.1")));
+    set_or(&mut p, "deflection", "Ec", "Ec", "Modulus of concrete", o.ec, full.ec, "psi", Compute::formula("Ec", "Modulus of concrete", "deflection", "Ec", &["wc", "fc"], "wc^1.5*33*sqrt(fc)").implements(aci("Eq. 19.2.2.1a")));
+    set_or(&mut p, "deflection", "fr", "fr", "Modulus of rupture", o.fr, full.fr, "psi", Compute::formula("fr", "Modulus of rupture", "deflection", "fr", &["lambda", "fc"], "7.5*lambda*sqrt(fc)").implements(aci("Eq. 19.2.3.1")));
     p.compute(Compute::formula("Ig", "Gross moment of inertia", "deflection", "Ig", &["bw", "h"], "bw*h^3/12"));
     p.compute(Compute::formula("yt", "Centroid to tension face", "deflection", "yt", &["h"], "h/2"));
     p.compute(Compute::formula("Mcr", "Cracking moment", "deflection", "Mcr", &["fr", "Ig", "yt"], "fr*Ig/yt").implements(aci("Eq. 24.2.3.5a")));
@@ -216,9 +226,9 @@ pub fn page_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Page {
     p.compute(Compute::formula("Mas", "Sustained moment", "deflection", "Mas", &["wsus", "span"], "wsus*span^2/96"));
     p.compute(Compute::formula("Ies", "Effective moment of inertia, sustained", "deflection", "Ies", &["Mas", "Mcr", "Ig", "Icr"], "if(Mas <= 2/3*Mcr, Ig, Icr/(1 - (2/3*Mcr/Mas)^2*(1 - Icr/Ig)))").cite(aci("Table 24.2.3.5")));
     p.compute(Compute::formula("dSus", "Immediate deflection, sustained", "deflection", "dSus", &["wsus", "span", "Ec", "Ies"], "5*(wsus/12)*span^4/(384*Ec*Ies)"));
-    p.compute(Compute::formula("defl", "Total deflection", "deflection", "defl", &["dFull", "xi", "dSus"], "dFull + xi*dSus").cite(aci("24.2.4.1.3")));
-    p.compute(Compute::formula("lim", "Deflection limit", "deflection", "lim", &["span"], "span/240").cite(aci("Table 24.2.2")));
-    p.result("deflection", "deflection_ratio", "Δ/(L/240)", "Deflection", r.deflection_ratio, "");
+    p.compute(Compute::formula("defl", "Total deflection", "deflection", "defl", &["dFull", "xi", "rhop", "dSus"], "dFull + xi/(1 + 50*rhop)*dSus").cite(aci("24.2.4.1.3")));
+    p.compute(Compute::formula("lim", "Deflection limit", "deflection", "lim", &["span", "over"], "span/over").cite(aci("Table 24.2.2")));
+    p.result("deflection", "deflection_ratio", "Δ/limit", "Deflection", r.deflection_ratio, "");
     p.compute(Compute::formula("deflection_ratio", "Deflection check", "deflection", "deflection_ratio", &["defl", "lim"], "defl/lim"));
 
     let worst = [r.flexure_ratio, r.shear_ratio, r.steel_ratio, r.strain_ratio, r.deflection_ratio, r.deep_ratio].into_iter().fold(0.0, f64::max);

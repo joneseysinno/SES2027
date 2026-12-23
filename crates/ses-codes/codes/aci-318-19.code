@@ -248,6 +248,7 @@ sec 9.4.3.2 | Critical section for shear ?
 sec 9.6.1.2 | Minimum flexural reinforcement ?
   expr As = max(3*sqrt(fc)*bw*d/fy, 200*bw*d/fy) !ip
   golden fc=4000 fy=60000 bw=15 d=24 -> As=1.2
+sec 9.6.1.3 | Minimum steel may be a third more than analysis needs ?
 sec 9.6.3.1 | Where minimum shear reinforcement is required ?
   note Vu exceeds half of phi Vc, except the cases in Table 9.6.3.1
 tab 9.6.3.1 | Beams that may omit Av,min until Vu exceeds phi Vc ?

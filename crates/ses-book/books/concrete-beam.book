@@ -1,5 +1,5 @@
 # Concrete beam and lintel (method concrete.beam, engine ses_concrete::beam).
-# Written 2026-12-15 against concrete.beam 2.0.0. Textbook locations are
+# Written 2026-12-15 against concrete.beam 2.0.0; the engineer's own values and the beam's weight for 2.1.0. Textbook locations are
 # chapters, never pages, and end in `?` until aj has checked them.
 
 book concrete.beam | Reinforced concrete beam and lintel (ACI 318-19)
@@ -30,6 +30,29 @@ limits
 hand
   Subtract the printed cover, stirrup and half-bar from h.
 
+topic factors | Assumptions, and values the engineer sets
+steps Values set by the engineer
+views section
+eq φM_n ;  φV_n ;  E_c = w_c^1.5 33√f′c ;  f_r = 7.5λ√f′c
+cite aci-318-19 @ Table 21.2.1 | Strength reduction factors.
+cite aci-318-19 @ Table 21.2.2 | φ for moment from the net tensile strain.
+cite aci-318-19 @ 19.2.2 | Modulus of elasticity.
+cite aci-318-19 @ 19.2.3 | Modulus of rupture.
+cite aci-318-19 @ 19.2.4 | Lightweight concrete.
+cite wight7 @ Ch. 3 ? | Strength, stiffness and cracking of concrete.
+idea
+  A check rests on numbers nobody typed: the strength factors, the stiffness and cracking stress of the concrete, how much of the live load stays, and the limits. Each is a guess at what the real beam will be. The code gives a good one; the engineer may know better.
+derivation
+  Each comes from its own provision, given in the info part of its box: φ from the strain, E_c and f_r from f′c and the unit weight, λ_s from d.
+why
+  SES shows each in a blank box. The engineer may type another. The check then uses it everywhere the calculator's would have been, and the step prints it beside the value it replaced, with the reason given.
+assumes
+  - A typed value is right for the beam. The calculator does not judge it.
+limits
+  - The rectangular stress of 0.85 f′c and the crushing strain of 0.003 are ACI's model of bending itself, not factors, and stay fixed.
+hand
+  Look up each value set by the engineer against its reason, and the value it replaced against the provision named beside it.
+
 topic loads | Loads, combinations and the factored moment
 steps Loads and factored moment
 views loads
@@ -49,6 +72,7 @@ derivation
 why
   The rows are read from the code library, never typed (ADR 0070): ACI 318-19 Table 5.3.1 is a copy of the ASCE 7-16 rows, so under IBC 2024 (ASCE 7-22, strength-level snow) it would count snow 60% high. Deflection uses the governing service row of 2.4.1.
 assumes
+  - The beam's own weight is in the typed dead load, unless "Add the beam's weight" is on. A lintel's is always added.
   - A typed snow load is the adopted edition's snow.
   - Arching (TMS 402 5.2.1.1) only when the bond, bearing, jambs and the wall height above all allow it.
 limits

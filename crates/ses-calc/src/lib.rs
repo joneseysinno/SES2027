@@ -38,6 +38,7 @@ pub mod golden;
 pub mod loads;
 mod method;
 mod outcome;
+pub mod own;
 pub mod page;
 pub mod page_sheet;
 pub mod continuous;

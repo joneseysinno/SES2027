@@ -52,7 +52,7 @@ pub fn work_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Work {
     };
     for (n, t) in w.titles() {
         match t.as_str() {
-            "Section" => {
+            "Section" | ses_calc::own::OWN_STEP => {
                 add(&mut w, &n, find("section"));
                 add(&mut w, &n, find("elevation"));
             }

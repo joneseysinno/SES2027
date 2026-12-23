@@ -219,8 +219,10 @@ fn the_concrete_pages_check_aci_equations_against_the_library() {
             .into_iter()
             .filter(|a| matches!(a.against, ses_codes::page_check::Against::Library { .. }))
             .collect();
-        // Ec, fr, Mcr, Ie, Av,min/s, smax.
-        assert_eq!(library.len(), 6, "{}: {library:?}", case.name);
+        // Ec, fr, Mcr, Ie, Av,min/s, smax; a value the engineer set is not
+        // worked, so there is nothing to compare.
+        let typed = ["/own/ec", "/own/fr"].iter().filter(|p| case.input.pointer(p).is_some()).count();
+        assert_eq!(library.len(), 6 - typed, "{}: {library:?}", case.name);
         assert!(library.iter().all(|a| a.agrees), "{}: {library:?}", case.name);
     }
 }

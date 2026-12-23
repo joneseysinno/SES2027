@@ -1,11 +1,7 @@
-//! Inputs and pictures for the concrete beam. One field per row. The lintel
-//! group is drawn only while the lintel switch is on.
+//! Pictures for the concrete beam.
 
-use serde_json::{Value, json};
-use ses_calc::loads::LoadList;
-use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
+use serde_json::Value;
 use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Stroke, Unit, View};
-use ses_calc::units::Dim;
 use ses_concrete::ConcreteBeamInput;
 
 pub const GOVERNING: &[&str] = &[
@@ -16,128 +12,6 @@ pub const GOVERNING: &[&str] = &[
     "Deflection",
     "Deep beam",
 ];
-
-fn aci(loc: &str, title: &str) -> ClauseRef {
-    ClauseRef::new("aci-318-19", loc, title)
-}
-
-fn num(path: &str, label: &str, group: &str, unit: &str, dim: Dim) -> InputSpec {
-    InputSpec::new(path, label, group, Kind::number(dim, unit)).drives(GOVERNING)
-}
-
-fn bars() -> Vec<(&'static str, &'static str)> {
-    vec![
-        ("N3", "#3"),
-        ("N4", "#4"),
-        ("N5", "#5"),
-        ("N6", "#6"),
-        ("N7", "#7"),
-        ("N8", "#8"),
-        ("N9", "#9"),
-        ("N10", "#10"),
-        ("N11", "#11"),
-    ]
-}
-
-pub fn schema() -> Schema {
-    let bar_opts = bars();
-    let lintel = When::is("/lintel", &[json!(true)]);
-    Schema {
-        named_cells: Vec::new(),
-        loads: vec![LoadList::new("/uniform_loads", "Loads", "plf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")])],
-        groups: vec![
-            Group::new("span", "Span")
-                .view("elevation")
-                .note("Center to center. For a lintel this is the clear opening plus one bearing length. Shear is taken at d from the inside face of the bearing."),
-            Group::new("section", "Section")
-                .view("section")
-                .note("Rectangular, singly reinforced, normalweight. λ = 1."),
-            Group::new("bars", "Bars").view("bars").note(
-                "One layer of tension bars. Stirrup spacing 0 means no stirrups. One fy is used for the bars and the stirrups.",
-            ),
-            Group::new("loads", "Loads").view("loads").report("factored").note(
-                "Add a building surface or label a load and type D, L, S, and Lr, in plf. Factored by the governing strength row of the project's ASCE 7 edition (2.3.1), read from the code library. A lintel's own weight is added on the lintel group.",
-            ),
-            Group::new("lintel", "Lintel")
-                .view("lintel")
-                .when(lintel)
-                .note("Arching needs running bond, bearing held, no control joint beside the opening, jambs that can take the thrust, and masonry at least L/2 + 8 in above the member. The wall load is then the triangle of height L/2, and floor and roof loads are omitted."),
-        ],
-        inputs: vec![
-            num("/span_ft", "Span", "span", "ft", Dim::Length)
-                .symbol("L")
-                .sketch("span")
-                .code(aci("9.4.3.2", "Critical section for shear"))
-                .code(aci("9.9.1.1", "Deep beams")),
-            InputSpec::new("/lintel", "Lintel", "span", Kind::Toggle)
-                .help("Opening loads: bearing, wall weight, and arching.")
-                .drives(GOVERNING),
-            num("/b_in", "Width b", "section", "in", Dim::Length)
-                .symbol("b")
-                .sketch("b")
-                .code(aci("22.2.2.4.1", "Equivalent rectangular stress block")),
-            num("/h_in", "Height h", "section", "in", Dim::Length)
-                .symbol("h")
-                .sketch("h")
-                .code(aci("9.9.1.1", "Clear span over h of 4 or less")),
-            num("/cover_in", "Clear cover", "section", "in", Dim::Length).symbol("cover"),
-            num("/fc", "f′c", "section", "psi", Dim::Pressure)
-                .symbol("f′c")
-                .code(aci("19.2.2.1", "Modulus of elasticity"))
-                .code(aci("19.2.3.1", "Modulus of rupture")),
-            InputSpec::new("/bar", "Tension bar", "bars", Kind::choice(&bar_opts))
-                .code(aci("9.6.1.2", "Minimum flexural reinforcement"))
-                .code(aci("9.3.3.1", "Net tensile strain"))
-                .drives(GOVERNING),
-            num("/bar_count", "Number of bars", "bars", "", Dim::Ratio)
-                .sketch("tension")
-                .code(aci("Table 21.2.2", "φ from the net tensile strain")),
-            InputSpec::new("/stirrup", "Stirrup", "bars", Kind::choice(&bar_opts))
-                .code(aci("Table 22.5.5.1", "Vc"))
-                .code(aci("22.5.5.1.3", "Size effect factor"))
-                .drives(GOVERNING),
-            num("/stirrup_legs", "Stirrup legs", "bars", "", Dim::Ratio)
-                .code(aci("22.5.8.5.3", "Shear from perpendicular stirrups")),
-            num("/stirrup_spacing_in", "Stirrup spacing", "bars", "in", Dim::Length)
-                .symbol("s")
-                .sketch("s")
-                .help("Zero: no stirrups. A beam with h of 10 in. or less may omit Av,min until Vu exceeds φVc.")
-                .code(aci("9.6.3.1", "Where Av,min is required"))
-                .code(aci("Table 9.6.3.1", "Beams that may omit Av,min"))
-                .code(aci("Table 9.6.3.3", "Minimum shear reinforcement"))
-                .code(aci("9.7.6.2.2", "Maximum stirrup spacing"))
-                .code(aci("22.5.1.2", "Upper limit on Vs")),
-            num("/fy", "fy", "bars", "psi", Dim::Pressure)
-                .symbol("fy")
-                .code(aci("Table 21.2.2", "εty = fy / Es")),
-            num("/bearing_in", "Bearing each end", "lintel", "in", Dim::Length)
-                .help("Clear span is the center-to-center span minus this length."),
-            num("/wall_above_in", "Wall above", "lintel", "in", Dim::Length).sketch("wall"),
-            num("/wall_psf", "Wall weight", "lintel", "psf", Dim::Pressure),
-            num("/self_weight_plf", "Lintel weight", "lintel", "plf", Dim::LineLoad)
-                .help("Zero: b·h/144 × 150 plf."),
-            InputSpec::new("/running_bond", "Running bond", "lintel", Kind::Toggle).drives(GOVERNING),
-            InputSpec::new("/bearing_held", "Bearing held", "lintel", Kind::Toggle).drives(GOVERNING),
-            InputSpec::new(
-                "/control_joint",
-                "Control joint beside the opening",
-                "lintel",
-                Kind::Toggle,
-            )
-            .help("A joint here turns arching off.")
-            .drives(GOVERNING),
-            InputSpec::new(
-                "/jambs_take_thrust",
-                "Jambs take the thrust",
-                "lintel",
-                Kind::Toggle,
-            )
-            .drives(GOVERNING),
-        ],
-        sketch: false,
-        layout: None,
-    }
-}
 
 pub fn views(i: &ConcreteBeamInput) -> Vec<View> {
     vec![
@@ -449,7 +323,7 @@ fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<[f64; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::concrete_beam::ConcreteBeamCalc;
+    use crate::concrete_beam::{ConcreteBeamCalc, schema};
     use ses_calc::Method;
 
     #[test]
@@ -469,7 +343,7 @@ mod tests {
                 "{}",
                 spec.group
             );
-            assert!(blank.pointer(&spec.path).is_some(), "missing {}", spec.path);
+            assert!(blank.pointer(&spec.path).is_some() || spec.path.starts_with("/own/"), "missing {}", spec.path);
             if let Some(id) = &spec.sketch {
                 let drawn = pictures.iter().any(|v| {
                     v.sketch
@@ -517,5 +391,33 @@ mod tests {
         assert!(!t.contains("L = "), "{t}");
         // 1.2D + S: ASCE 7-22 snow is strength level.
         assert!(t.contains("610 plf"), "{t}");
+    }
+
+    /// Every value the check works with has a box, and typing in it moves
+    /// only the checks the box names.
+    #[test]
+    fn a_box_names_every_check_it_moves() {
+        use ses_concrete::beam::own::{OwnValues, assumed};
+        let s = schema();
+        let beams = [
+            ConcreteBeamInput::default(),
+            ConcreteBeamInput { stirrup_spacing_in: 0.0, b_in: 36.0, dead_plf: 300.0, live_plf: 200.0, own_weight: true, ..ConcreteBeamInput::default() },
+        ];
+        for (name, ..) in OwnValues::FIELDS {
+            assert!(s.input(&format!("/own/{name}")).is_some(), "{name} has no box");
+        }
+        for i in beams {
+            let ratios = |i: &ConcreteBeamInput| super::super::governing(&ses_concrete::check_beam(i).expect("a beam"));
+            let base = ratios(&i);
+            for a in assumed(&i) {
+                let spec = s.input(&format!("/own/{}", a.name)).expect("a box");
+                let mut typed = serde_json::to_value(&i).expect("json");
+                typed["own"] = serde_json::json!({ a.name: if a.value == 0.0 { 0.01 } else { a.value * 0.9 } });
+                let t: ConcreteBeamInput = serde_json::from_value(typed).expect("an input");
+                for (g, b) in ratios(&t).iter().zip(&base) {
+                    assert!((g.ratio - b.ratio).abs() < 1e-9 || spec.drives.contains(&g.label), "{} moves {}", a.name, g.label);
+                }
+            }
+        }
     }
 }

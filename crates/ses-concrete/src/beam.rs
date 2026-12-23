@@ -6,14 +6,18 @@
 
 use serde::{Deserialize, Serialize};
 use ses_calc::loads::TypedLoad;
+use ses_calc::own::{own_note, own_step};
 
 use ses_check::{Check, Step, aci, asce};
 use ses_codes::combos::{Combo, Loads, Set, governing};
 
 use crate::ES;
-use crate::flexure::{RectSection, as_min, phi_mn_rect};
+use crate::flexure::{FlexureOwn, RectSection, as_min, phi_mn_with};
 use crate::rebar::Bar;
-use crate::shear::{OneWayShear, one_way_shear};
+use crate::shear::{OneWayShear, ShearOwn, one_way_shear_with};
+
+pub mod own;
+use own::OwnValues;
 
 /// What the sheet checks.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,6 +70,12 @@ pub struct ConcreteBeamInput {
     /// ASCE 7 edition of the load combinations (`asce-7-22`): the project's.
     #[serde(default = "default_asce7")]
     pub asce7: String,
+    /// Add the beam's own weight (b h wc). A lintel's is always added.
+    #[serde(default)]
+    pub own_weight: bool,
+    /// The engineer's own factors, properties and limits (ADR 0138).
+    #[serde(default, skip_serializing_if = "own::is_blank")]
+    pub own: OwnValues,
 }
 
 fn default_asce7() -> String {
@@ -112,6 +122,8 @@ impl Default for ConcreteBeamInput {
             control_joint: false,
             jambs_take_thrust: true,
             asce7: default_asce7(),
+            own_weight: false,
+            own: OwnValues::default(),
         }
     }
 }
@@ -188,6 +200,27 @@ pub fn long_term_factor(xi: f64, rho_prime: f64) -> f64 {
     xi / (1.0 + 50.0 * rho_prime.max(0.0))
 }
 
+/// What the stiffness is worked from. `None`: the code's equation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StiffnessBasis {
+    pub wc: f64,
+    pub lambda: f64,
+    pub ec: Option<f64>,
+    pub fr: Option<f64>,
+}
+
+impl Default for StiffnessBasis {
+    fn default() -> Self {
+        Self { wc: own::WC, lambda: 1.0, ec: None, fr: None }
+    }
+}
+
+impl StiffnessBasis {
+    pub fn of(i: &ConcreteBeamInput) -> Self {
+        Self { wc: i.own.wc_pcf.unwrap_or(own::WC), lambda: i.own.lambda.unwrap_or(1.0), ec: i.own.ec, fr: i.own.fr }
+    }
+}
+
 pub fn immediate_deflection(
     b: f64,
     h: f64,
@@ -197,9 +230,14 @@ pub fn immediate_deflection(
     span_in: f64,
     w_plf: f64,
 ) -> ImmediateDeflection {
-    let wc: f64 = 150.0;
-    let ec = wc.powf(1.5) * 33.0 * fc.max(0.0).sqrt();
-    let fr = 7.5 * fc.max(0.0).sqrt();
+    immediate_deflection_with(b, h, d, as_, fc, span_in, w_plf, &StiffnessBasis::default())
+}
+
+/// [`immediate_deflection`] with the engineer's own wc, λ, Ec and fr.
+#[allow(clippy::too_many_arguments)]
+pub fn immediate_deflection_with(b: f64, h: f64, d: f64, as_: f64, fc: f64, span_in: f64, w_plf: f64, basis: &StiffnessBasis) -> ImmediateDeflection {
+    let ec = basis.ec.unwrap_or_else(|| basis.wc.powf(1.5) * 33.0 * fc.max(0.0).sqrt());
+    let fr = basis.fr.unwrap_or_else(|| 7.5 * basis.lambda * fc.max(0.0).sqrt());
     let ig = b * h.powi(3) / 12.0;
     let yt = h / 2.0;
     let mcr = if yt > 0.0 { fr * ig / yt } else { 0.0 };
@@ -268,6 +306,47 @@ fn effective_depth(h: f64, cover: f64, stirrup: Option<Bar>, bar: Bar) -> f64 {
     h - cover - stir - bar.dia() / 2.0
 }
 
+/// The effective depth the check uses.
+fn depth_of(i: &ConcreteBeamInput) -> f64 {
+    let stirrups = i.stirrup_spacing_in > 0.0 && i.stirrup_legs > 0.0;
+    i.own.d_in.unwrap_or_else(|| effective_depth(i.h_in, i.cover_in, stirrups.then_some(i.stirrup), i.bar))
+}
+
+fn steel_of(i: &ConcreteBeamInput) -> f64 {
+    i.bar_count * i.bar.area()
+}
+
+/// Av of one stirrup; zero without stirrups.
+fn stirrup_area(i: &ConcreteBeamInput) -> f64 {
+    if i.stirrup_spacing_in > 0.0 && i.stirrup_legs > 0.0 { i.stirrup_legs * i.stirrup.area() } else { 0.0 }
+}
+
+fn flexure_of(i: &ConcreteBeamInput, d: f64, as_: f64) -> crate::flexure::WhitneyResult {
+    phi_mn_with(
+        RectSection { b: i.b_in, d, as_, fc: i.fc, fy: i.fy, pu: 0.0 },
+        FlexureOwn { phi: i.own.phi_m, beta1: i.own.beta1, et_min: i.own.et_min },
+    )
+}
+
+fn shear_of(i: &ConcreteBeamInput, d: f64, as_: f64, vu: f64) -> crate::shear::OneWayShearResult {
+    let av = stirrup_area(i);
+    one_way_shear_with(
+        OneWayShear {
+            bw: i.b_in,
+            d,
+            h: i.h_in,
+            fc: i.fc,
+            fyt: i.own.fyt.unwrap_or(i.fy),
+            as_,
+            av,
+            spacing: if av > 0.0 { i.stirrup_spacing_in } else { 0.0 },
+            lambda: i.own.lambda.unwrap_or(1.0),
+            vu,
+        },
+        ShearOwn { phi: i.own.phi_v, lambda_s: i.own.lambda_s },
+    )
+}
+
 struct Parts {
     bearing: f64,
     self_weight: f64,
@@ -306,16 +385,17 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
         return Err("Bearing is longer than the span.".into());
     }
     let clear_in = span_in - bearing;
-    let deep = input.h_in > 0.0 && clear_in / input.h_in <= 4.0;
+    let deep_at = input.own.deep.unwrap_or(own::DEEP);
+    let deep = input.h_in > 0.0 && clear_in / input.h_in <= deep_at;
     let depth_ratio = if input.h_in > 0.0 {
         clear_in / input.h_in
     } else {
         0.0
     };
     let deep_ratio = if deep {
-        (4.0 / depth_ratio.max(1e-6)).max(1.001)
+        (deep_at / depth_ratio.max(1e-6)).max(1.001)
     } else if depth_ratio > 0.0 {
-        4.0 / depth_ratio
+        deep_at / depth_ratio
     } else {
         0.0
     };
@@ -324,8 +404,10 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
         if input.self_weight_plf > 0.0 {
             input.self_weight_plf
         } else {
-            input.b_in * input.h_in / 144.0 * 150.0
+            input.b_in * input.h_in / 144.0 * input.own.wc_pcf.unwrap_or(own::WC)
         }
+    } else if input.own_weight {
+        input.b_in * input.h_in / 144.0 * input.own.wc_pcf.unwrap_or(own::WC)
     } else {
         0.0
     };
@@ -358,7 +440,7 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
     let wt_u = strength.transient(&g);
     let live = service.transient(&g);
 
-    let x = bearing / 2.0 + d;
+    let x = input.own.x_in.unwrap_or(bearing / 2.0 + d);
     let mu_service =
         uniform_moment_lb_in(dead_uniform + live, span_in) + triangle_moment_lb_in(w_peak, span_in);
     let mu_dead =
@@ -378,7 +460,7 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
         0.0
     };
     let w_sustained = if span_in > 0.0 {
-        mu_dead * 96.0 / (span_in * span_in)
+        (mu_dead + input.own.sustained.unwrap_or(0.0) * uniform_moment_lb_in(live, span_in)) * 96.0 / (span_in * span_in)
     } else {
         0.0
     };
@@ -425,69 +507,23 @@ pub fn check_beam(input: &ConcreteBeamInput) -> Result<ConcreteBeamResult, Strin
     if !(input.bar_count.is_finite() && input.bar_count > 0.0) {
         return Err("Enter at least one tension bar.".into());
     }
-    let stirrups = input.stirrup_spacing_in > 0.0 && input.stirrup_legs > 0.0;
-    let d = effective_depth(
-        input.h_in,
-        input.cover_in,
-        stirrups.then_some(input.stirrup),
-        input.bar,
-    );
+    own::refuse(&input.own)?;
+    let d = depth_of(input);
     if d <= 0.0 {
         return Err("Effective depth is not positive. Use less cover or a deeper section.".into());
     }
-    let as_ = input.bar_count * input.bar.area();
+    let as_ = steel_of(input);
     let parts = demand(input, d)?;
-    let flex = phi_mn_rect(RectSection {
-        b: input.b_in,
-        d,
-        as_,
-        fc: input.fc,
-        fy: input.fy,
-        pu: 0.0,
-    });
-    let amin = as_min(input.b_in, d, input.fc, input.fy);
-    let av = if stirrups {
-        input.stirrup_legs * input.stirrup.area()
-    } else {
-        0.0
-    };
-    let shear = one_way_shear(OneWayShear {
-        bw: input.b_in,
-        d,
-        h: input.h_in,
-        fc: input.fc,
-        fyt: input.fy,
-        as_,
-        av,
-        spacing: if stirrups {
-            input.stirrup_spacing_in
-        } else {
-            0.0
-        },
-        lambda: 1.0,
-        vu: parts.vu,
-    });
-    let full = immediate_deflection(
-        input.b_in,
-        input.h_in,
-        d,
-        as_,
-        input.fc,
-        parts.span_in,
-        parts.w_service,
-    );
-    let sustained = immediate_deflection(
-        input.b_in,
-        input.h_in,
-        d,
-        as_,
-        input.fc,
-        parts.span_in,
-        parts.w_sustained,
-    );
-    let lambda_dt = long_term_factor(2.0, 0.0);
+    let flex = flexure_of(input, d, as_);
+    let amin = input.own.as_min.unwrap_or_else(|| as_min(input.b_in, d, input.fc, input.fy));
+    let av = stirrup_area(input);
+    let shear = shear_of(input, d, as_, parts.vu);
+    let basis = StiffnessBasis::of(input);
+    let bends = |w: f64| immediate_deflection_with(input.b_in, input.h_in, d, as_, input.fc, parts.span_in, w, &basis);
+    let (full, sustained) = (bends(parts.w_service), bends(parts.w_sustained));
+    let lambda_dt = long_term_factor(input.own.xi.unwrap_or(own::XI), input.own.rho_prime.unwrap_or(0.0));
     let deflection = full.immediate_in + lambda_dt * sustained.immediate_in;
-    let limit = parts.span_in / 240.0;
+    let limit = parts.span_in / input.own.deflection.unwrap_or(own::DEFLECTION);
     let flexure_ratio = if flex.phi_mn > 0.0 {
         (parts.mu / 12.0) / flex.phi_mn
     } else {
@@ -495,7 +531,7 @@ pub fn check_beam(input: &ConcreteBeamInput) -> Result<ConcreteBeamResult, Strin
     };
     let steel_ratio = if as_ > 0.0 { amin / as_ } else { f64::INFINITY };
     let strain_ratio = if flex.et > 0.0 {
-        0.004 / flex.et
+        input.own.et_min.unwrap_or(own::ET_MIN) / flex.et
     } else {
         f64::INFINITY
     };
@@ -506,15 +542,25 @@ pub fn check_beam(input: &ConcreteBeamInput) -> Result<ConcreteBeamResult, Strin
     };
 
     let mut notes = vec![
-        "Simply supported. Shear is taken at d from the inside face of the bearing.".into(),
-        format!("Strength uses {} ({}); deflection the service row {}. Normalweight concrete, λ = 1.", parts.strength.name(), parts.strength.cite, parts.service.name()),
+        match input.own.x_in {
+            None => "Simply supported. Shear is taken at d from the inside face of the bearing.".into(),
+            Some(x) => format!("Simply supported. Shear is taken {} in from the support centre.", trim(x)),
+        },
+        format!("Strength uses {} ({}); deflection the service row {}. {}", parts.strength.name(), parts.strength.cite, parts.service.name(), match input.own.lambda {
+            None => "Normalweight concrete, λ = 1.".to_string(),
+            Some(l) => format!("λ = {}.", trim(l)),
+        }),
         if shear.equation_a {
             "Vc is 2λ√f′c bw d. Stirrups meet Av,min, so λs is not in Vc.".into()
         } else {
             "Stirrups are below Av,min, so Vc is 8 λs λ (ρw)^(1/3) √f′c bw d.".into()
         },
-        "Ie is the ACI 318-19 form. A load that is not uniform is turned into an equivalent uniform load with the same simple-span moment before 5wL⁴/384. Long-term deflection adds ξ times the immediate dead-load deflection, with ξ = 2 and ρ′ = 0.".into(),
-        "Deflection is compared with L/240. L/480 applies when the supported element is likely to be damaged.".into(),
+        format!(
+            "Ie is the ACI 318-19 form. A load that is not uniform is turned into an equivalent uniform load with the same simple-span moment before 5wL⁴/384. Long-term deflection adds ξ times the immediate dead-load deflection, with ξ = {} and ρ′ = {}.",
+            trim(input.own.xi.unwrap_or(own::XI)),
+            trim(input.own.rho_prime.unwrap_or(0.0))
+        ),
+        format!("Deflection is compared with L/{}. L/480 applies when the supported element is likely to be damaged.", trim(input.own.deflection.unwrap_or(own::DEFLECTION))),
     ];
     if input.lintel && parts.arching {
         notes.push(
@@ -527,16 +573,16 @@ pub fn check_beam(input: &ConcreteBeamInput) -> Result<ConcreteBeamResult, Strin
     }
     if parts.deep {
         notes.push(
-            "Clear span / h is 4 or less. ACI 9.9 designs this by strut-and-tie. φMn is reported and is not the design strength.".into(),
+            format!("Clear span / h is {} or less. ACI 9.9 designs this by strut-and-tie. φMn is reported and is not the design strength.", trim(input.own.deep.unwrap_or(own::DEEP))),
         );
     }
     if !flex.strain_ok {
         notes.push(
-            "Net tensile strain is under 0.004, so 9.3.3.1 does not allow this as a beam.".into(),
+            format!("Net tensile strain is under {}, so 9.3.3.1 does not allow this as a beam.", trim(input.own.et_min.unwrap_or(own::ET_MIN))),
         );
     }
 
-    let steps = beam_steps(&StepParts {
+    let mut steps = beam_steps(&StepParts {
         input,
         d,
         as_,
@@ -551,6 +597,15 @@ pub fn check_beam(input: &ConcreteBeamInput) -> Result<ConcreteBeamResult, Strin
         deflection,
         limit,
     });
+    let set = own::replaced(input);
+    if !set.is_empty() {
+        notes.push(own_note(&set, &input.own.why));
+        let (title, formula, subst, result) = own_step(&set, &input.own.why);
+        steps.insert(1, step("2", &title, vec![], &formula, subst, result));
+        for (k, s) in steps.iter_mut().enumerate() {
+            s.n = (k + 1).to_string();
+        }
+    }
 
     Ok(ConcreteBeamResult {
         span_in: parts.span_in,
@@ -607,6 +662,12 @@ struct StepParts<'a> {
     limit: f64,
 }
 
+/// "0.75", "150", "2": a factor as a person writes it.
+fn trim(v: f64) -> String {
+    let s = format!("{v:.5}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 /// "12,345" for a whole number, else three significant decimals.
 fn g(v: f64) -> String {
     if v.abs() >= 100.0 {
@@ -659,11 +720,15 @@ fn beam_steps(p: &StepParts) -> Vec<Step> {
         "1",
         "Section",
         vec![aci("20.5.1.3", "Specified concrete cover")],
-        "d = h − cover − d_s − d_b/2 ;  A_s = n A_b",
-        format!(
+        if i.own.d_in.is_some() { "d as the engineer set it ;  A_s = n A_b" } else { "d = h − cover − d_s − d_b/2 ;  A_s = n A_b" },
+        if i.own.d_in.is_some() {
+            format!("A_s = {} × {}", g(i.bar_count), g(i.bar.area()))
+        } else {
+            format!(
             "d = {} − {} − {} − {}/2 ;  A_s = {} × {}",
             g(i.h_in), g(i.cover_in), g(ds), g(i.bar.dia()), g(i.bar_count), g(i.bar.area())
-        ),
+            )
+        },
         format!("d = {} in ;  A_s = {} in²", g(p.d), g(p.as_)),
     ));
     let span = format!(
@@ -744,7 +809,7 @@ fn beam_steps(p: &StepParts) -> Vec<Step> {
             "M_u = {} ≤ φM_n = {} kip-ft{}",
             g(q.mu / 12_000.0),
             g(f.phi_mn / 1_000.0),
-            if f.strain_ok { String::new() } else { "; ε_t below 0.004".into() }
+            if f.strain_ok { String::new() } else { format!("; ε_t below {}", trim(i.own.et_min.unwrap_or(own::ET_MIN))) }
         ),
         if f.phi_mn > 0.0 { q.mu / 12.0 / f.phi_mn } else { f64::INFINITY },
     ));
@@ -753,11 +818,12 @@ fn beam_steps(p: &StepParts) -> Vec<Step> {
             "4",
             "Minimum flexural steel",
             vec![aci("9.6.1.2", "A_s,min")],
-            "A_s,min = max(3√f′c, 200) b_w d / f_y",
-            format!(
-                "A_s,min = max(3 × √{}, 200) × {} × {} / {}",
-                g(i.fc), g(i.b_in), g(p.d), g(i.fy)
-            ),
+            if i.own.as_min.is_some() { "A_s,min as the engineer set it" } else { "A_s,min = max(3√f′c, 200) b_w d / f_y" },
+            if i.own.as_min.is_some() {
+                format!("A_s,min = {}", g(p.amin))
+            } else {
+                format!("A_s,min = max(3 × √{}, 200) × {} × {} / {}", g(i.fc), g(i.b_in), g(p.d), g(i.fy))
+            },
             format!("A_s,min = {} in²", g(p.amin)),
         ),
         p.as_ + 1e-9 >= p.amin,
@@ -766,16 +832,17 @@ fn beam_steps(p: &StepParts) -> Vec<Step> {
     ));
     let sh = p.shear;
     let root = i.fc.sqrt();
+    let lambda = i.own.lambda.unwrap_or(1.0);
     let vc_text = if sh.equation_a {
-        format!("V_c = 2 × 1.0 × √{} × {} × {} / 1,000", g(i.fc), g(i.b_in), g(p.d))
+        format!("V_c = 2 × {lambda:?} × √{} × {} × {} / 1,000", g(i.fc), g(i.b_in), g(p.d))
     } else {
         format!(
-            "V_c = min(8 × {} × {}^(1/3), 5) × √{} × {} × {} / 1,000",
-            g(sh.lambda_s), g(sh.rho_w), g(i.fc), g(i.b_in), g(p.d)
+            "V_c = min(8 × {} × {}^(1/3), 5) × {}√{} × {} × {} / 1,000",
+            g(sh.lambda_s), g(sh.rho_w), if lambda == 1.0 { String::new() } else { format!("{} × ", trim(lambda)) }, g(i.fc), g(i.b_in), g(p.d)
         )
     };
     let vs_text = if p.av > 0.0 {
-        format!(" ;  V_s = {} × {} × {} / {} / 1,000", g(p.av), g(i.fy), g(p.d), g(i.stirrup_spacing_in))
+        format!(" ;  V_s = {} × {} × {} / {} / 1,000", g(p.av), g(i.own.fyt.unwrap_or(i.fy)), g(p.d), g(i.stirrup_spacing_in))
     } else {
         String::new()
     };
@@ -789,19 +856,20 @@ fn beam_steps(p: &StepParts) -> Vec<Step> {
                 aci("22.5.8.5.3", "V_s = A_v f_yt d / s"),
                 aci("Table 9.6.3.3", "A_v,min"),
             ],
-            if sh.equation_a {
-                "V_c = 2λ√f′c b_w d (A_v ≥ A_v,min) ;  V_s = A_v f_yt d / s ;  φV_n = 0.75 (V_c + V_s)"
-            } else {
-                "V_c = 8 λ_s λ ρ_w^(1/3) √f′c b_w d ≤ 5λ√f′c b_w d (A_v < A_v,min) ;  V_s = A_v f_yt d / s ;  φV_n = 0.75 (V_c + V_s)"
-            },
-            format!(
-                "x = {}/2 + {} = {} in from the support center; {}{}",
-                g(q.bearing), g(p.d), g(q.x), vc_text, vs_text
+            &format!(
+                "{} ;  V_s = A_v f_yt d / s ;  φV_n = {} (V_c + V_s)",
+                if sh.equation_a { "V_c = 2λ√f′c b_w d (A_v ≥ A_v,min)" } else { "V_c = 8 λ_s λ ρ_w^(1/3) √f′c b_w d ≤ 5λ√f′c b_w d (A_v < A_v,min)" },
+                trim(i.own.phi_v.unwrap_or(0.75))
             ),
+            if i.own.x_in.is_some() {
+                format!("x = {} in from the support center; {vc_text}{vs_text}", g(q.x))
+            } else {
+                format!("x = {}/2 + {} = {} in from the support center; {vc_text}{vs_text}", g(q.bearing), g(p.d), g(q.x))
+            },
             format!(
                 "V_u = {} kip ;  V_c = {} kip ;  V_s = {} kip ;  φV_n = {} kip (5√f′c b_w d = {} kip)",
                 g(q.vu / 1_000.0), g(sh.vc / 1_000.0), g(sh.vs / 1_000.0), g(sh.phi_vn / 1_000.0),
-                g(5.0 * root * i.b_in * p.d / 1_000.0)
+                g(5.0 * lambda * root * i.b_in * p.d / 1_000.0)
             ),
         ),
         sh.ok,
@@ -809,6 +877,17 @@ fn beam_steps(p: &StepParts) -> Vec<Step> {
         sh.ratio,
     ));
     let fl = p.full;
+    let wc = trim(i.own.wc_pcf.unwrap_or(own::WC));
+    let (ec_eq, ec_sub) = match i.own.ec {
+        Some(_) => ("E_c as the engineer set it".to_string(), String::new()),
+        None => (format!("E_c = {wc}^1.5 × 33√f′c"), format!("E_c = {wc}^1.5 × 33 × √{} ;  ", g(i.fc))),
+    };
+    let lam = if lambda == 1.0 { String::new() } else { format!(" × {}", trim(lambda)) };
+    let (fr_eq, fr_sub) = match i.own.fr {
+        Some(_) => ("f_r as the engineer set it".to_string(), String::new()),
+        None => (format!("f_r = 7.5{}√f′c", if lam.is_empty() { "" } else { "λ" }), format!("f_r = 7.5{lam} × √{} ;  ", g(i.fc))),
+    };
+    let over = trim(i.own.deflection.unwrap_or(own::DEFLECTION));
     out.push(step(
         "6",
         "Section properties for deflection",
@@ -817,10 +896,10 @@ fn beam_steps(p: &StepParts) -> Vec<Step> {
             aci("19.2.3.1", "f_r = 7.5λ√f′c"),
             aci("Table 24.2.3.5", "Effective moment of inertia I_e"),
         ],
-        "E_c = 150^1.5 × 33√f′c ;  f_r = 7.5√f′c ;  I_g = b h³/12 ;  M_cr = f_r I_g / (h/2) ;  n = E_s/E_c ;  c = nρd (√(1 + 2/(nρ)) − 1) ;  I_cr = b c³/3 + n A_s (d − c)²",
+        &format!("{ec_eq} ;  {fr_eq} ;  I_g = b h³/12 ;  M_cr = f_r I_g / (h/2) ;  n = E_s/E_c ;  c = nρd (√(1 + 2/(nρ)) − 1) ;  I_cr = b c³/3 + n A_s (d − c)²"),
         format!(
-            "E_c = 150^1.5 × 33 × √{} ;  f_r = 7.5 × √{} ;  I_g = {} × {}³/12 ;  M_cr = {} × {} / ({}/2) ;  n = 29,000,000 / {}",
-            g(i.fc), g(i.fc), g(i.b_in), g(i.h_in), g(fl.fr), g(fl.ig), g(i.h_in), g(fl.ec)
+            "{ec_sub}{fr_sub}I_g = {} × {}³/12 ;  M_cr = {} × {} / ({}/2) ;  n = 29,000,000 / {}",
+            g(i.b_in), g(i.h_in), g(fl.fr), g(fl.ig), g(i.h_in), g(fl.ec)
         ),
         format!(
             "E_c = {} psi ;  f_r = {} psi ;  I_g = {} in⁴ ;  M_cr = {} lb-in ;  n = {} ;  c = {} in ;  I_cr = {} in⁴",
@@ -847,17 +926,18 @@ fn beam_steps(p: &StepParts) -> Vec<Step> {
                 aci("24.2.4.1.3", "Time-dependent factor ξ = 2.0 at five years"),
                 aci("Table 24.2.2", "Maximum permissible calculated deflections"),
             ],
-            "I_e = I_cr / (1 − (⅔M_cr/M_a)² (1 − I_cr/I_g)) ;  Δ = 5 w L⁴ / (384 E_c I_e) ;  Δ_total = Δ_D+L + λ_Δ Δ_D ;  limit L/240",
+            &format!("I_e = I_cr / (1 − (⅔M_cr/M_a)² (1 − I_cr/I_g)) ;  Δ = 5 w L⁴ / (384 E_c I_e) ;  Δ_total = Δ_D+L + λ_Δ Δ_D ;  limit L/{over}"),
             format!(
-                "service: {} ;  Δ_D+L = 5 × {}/12 × {}⁴ / (384 × {} × {}) ;  sustained: {} ;  Δ_D = 5 × {}/12 × {}⁴ / (384 × {} × {}) ;  λ_Δ = 2/(1 + 50 × 0) = {}",
+                "service: {} ;  Δ_D+L = 5 × {}/12 × {}⁴ / (384 × {} × {}) ;  sustained: {} ;  Δ_D = 5 × {}/12 × {}⁴ / (384 × {} × {}) ;  λ_Δ = {}/(1 + 50 × {}) = {}",
                 ie_text(fl),
                 g(q.w_service), g(q.span_in), g(ec), g(fl.ie),
                 ie_text(p.sustained),
                 g(q.w_sustained), g(q.span_in), g(p.sustained.ec), g(p.sustained.ie),
+                trim(i.own.xi.unwrap_or(own::XI)), trim(i.own.rho_prime.unwrap_or(0.0)),
                 g(p.lambda_dt)
             ),
             format!(
-                "Δ_D+L = {} in ;  Δ_D = {} in ;  Δ_total = {} + {} × {} = {} in ;  L/240 = {} in",
+                "Δ_D+L = {} in ;  Δ_D = {} in ;  Δ_total = {} + {} × {} = {} in ;  L/{over} = {} in",
                 g(fl.immediate_in),
                 g(p.sustained.immediate_in),
                 g(fl.immediate_in), g(p.lambda_dt), g(p.sustained.immediate_in),
@@ -866,7 +946,7 @@ fn beam_steps(p: &StepParts) -> Vec<Step> {
             ),
         ),
         p.deflection <= p.limit,
-        format!("Δ_total = {} ≤ L/240 = {} in", g(p.deflection), g(p.limit)),
+        format!("Δ_total = {} ≤ L/{over} = {} in", g(p.deflection), g(p.limit)),
         if p.limit > 0.0 { p.deflection / p.limit } else { f64::INFINITY },
     ));
     out

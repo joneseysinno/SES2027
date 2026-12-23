@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1211 provisions, 266 equations (each with golden cases), 1433 table rows.
+Library: 15 editions, 1212 provisions, 266 equations (each with golden cases), 1433 table rows.
 
 ## ASCE 7-16
 
@@ -145,6 +145,7 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **9.3.3.1** Net tensile strain in a beam: number or title
 - **9.4.3.2** Critical section for shear: number or title
 - **9.6.1.2** Minimum flexural reinforcement: number or title
+- **9.6.1.3** Minimum steel may be a third more than analysis needs: number or title
 - **9.6.3.1** Where minimum shear reinforcement is required: number or title
 - **Table 9.6.3.1** Beams that may omit Av,min until Vu exceeds phi Vc: number or title
 - **Table 9.6.3.3** Minimum shear reinforcement: number or title

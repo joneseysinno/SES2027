@@ -137,6 +137,52 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     ..ConcreteBeamInput::default()
                 }),
             ));
+            // The engineer's own values (2026-12-23): a wide shallow beam of
+            // sand-lightweight concrete with no stirrups, then one with
+            // stirrups of another steel and every worked property typed.
+            use ses_concrete::beam::own::OwnValues;
+            out.push(Case::new(
+                "lightweight_with_own_factors",
+                to(ConcreteBeamInput {
+                    b_in: 36.0,
+                    stirrup_spacing_in: 0.0,
+                    dead_plf: 200.0,
+                    live_plf: 200.0,
+                    own_weight: true,
+                    own: OwnValues {
+                        lambda: Some(0.85),
+                        lambda_s: Some(0.8),
+                        wc_pcf: Some(115.0),
+                        phi_v: Some(0.6),
+                        phi_m: Some(0.85),
+                        beta1: Some(0.8),
+                        xi: Some(1.4),
+                        rho_prime: Some(0.004),
+                        sustained: Some(0.25),
+                        deflection: Some(480.0),
+                        why: "Sand-lightweight mix 4L".into(),
+                        ..OwnValues::default()
+                    },
+                    ..ConcreteBeamInput::default()
+                }),
+            ));
+            out.push(Case::new(
+                "beam_with_own_section_and_limits",
+                to(ConcreteBeamInput {
+                    own: OwnValues {
+                        d_in: Some(19.5),
+                        fyt: Some(40_000.0),
+                        x_in: Some(0.0),
+                        ec: Some(3_200_000.0),
+                        fr: Some(320.0),
+                        as_min: Some(0.6),
+                        et_min: Some(0.005),
+                        deep: Some(5.0),
+                        ..OwnValues::default()
+                    },
+                    ..ConcreteBeamInput::default()
+                }),
+            ));
         }
         "wood.beam" => {
             use ses_calc::loads::{CaseAmount, TypedLoad};
