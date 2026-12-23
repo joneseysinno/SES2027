@@ -84,9 +84,13 @@ fn placed(x: f64) -> Expr {
 /// `e` as a sheet prints it: in symbols, and again with the numbers in. A
 /// name with no number stays a name.
 pub fn printed_formula(e: &Expr, symbol: &dyn Fn(&str) -> String, number: &dyn Fn(&str) -> Option<f64>) -> (String, String) {
-    let symbolic = map_names(e, &|n| Expr::Var(symbol(n)));
-    let numbers = map_names(e, &|n| number(n).map(placed).unwrap_or_else(|| Expr::Var(symbol(n))));
-    (symbolic.to_string(), numbers.to_string())
+    // A symbol may hold a star of its own (Fb*), which is not a product.
+    const STAR: &str = "\u{E000}";
+    let name = |n: &str| Expr::Var(symbol(n).replace('*', STAR));
+    let symbolic = map_names(e, &name);
+    let numbers = map_names(e, &|n| number(n).map(placed).unwrap_or_else(|| name(n)));
+    let shown = |e: Expr, times: &str| e.to_string().replace('*', times).replace(STAR, "*");
+    (shown(symbolic, "·"), shown(numbers, " × "))
 }
 
 impl Page {
@@ -124,8 +128,10 @@ impl Page {
                         step.result = shown(made);
                     }
                     _ => {
-                        let made: Vec<&str> = c.makes.iter().map(|m| sym.get(m.as_str()).copied().unwrap_or(m)).collect();
-                        step.formula = format!("{} ← {} (Rust inside)", made.join(", "), c.name);
+                        let mut made: Vec<&str> = c.makes.iter().map(|m| sym.get(m.as_str()).copied().unwrap_or(m)).collect();
+                        let mut seen = std::collections::BTreeSet::new();
+                        made.retain(|m| seen.insert(*m));
+                        step.formula = format!("{}: {}", c.name, made.join(", "));
                         step.subst = c.sealed.clone().unwrap_or_default();
                         step.result = c.makes.iter().map(|m| shown(m)).collect::<Vec<_>>().join(";  ");
                         if !c.uses.is_empty() {
@@ -191,8 +197,8 @@ mod tests {
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].n, "1.1");
         assert_eq!(s[0].title, "Bending, Bending stress");
-        assert_eq!(s[0].formula, "fb = M*12/S");
-        assert_eq!(s[0].subst, "fb = 12000*12/73.83");
+        assert_eq!(s[0].formula, "fb = M·12/S");
+        assert_eq!(s[0].subst, "fb = 12000 × 12/73.83");
         assert_eq!(s[0].result, "fb = 1,950 psi");
         assert_eq!(s[1].formula, "fb/Fb′ = fb/Fb′");
         assert!(s[1].check.as_ref().is_some_and(|c| c.ok));
