@@ -305,7 +305,7 @@ pub fn propped_stem(inp: &Inputs, r: &Results) -> FreeBody {
         retag(&mut b, "B", &["Rbase"]);
     }
     retag(&mut b, "T", &["Rtop"]);
-    b.note("Service loads. The strength steps multiply the earth pressure and the surcharge by 1.6 (ACI 318-19 5.3.8); the shape of V and M is the same.");
+    b.note(format!("Service loads. The strength steps multiply the earth pressure and the surcharge by {} (ACI 318-19 5.3.8); the shape of V and M is the same.", crate::own::num(crate::own::Vals::of(inp).h)));
     b.with_diagrams("m", &[Diagram::Shear, Diagram::Moment])
 }
 

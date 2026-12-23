@@ -226,7 +226,8 @@ fn hook_inset(
 
     // worked development length
     let tx = x0 + dw + 24.0;
-    let sq = w.fc.sqrt();
+    let vl = crate::own::Vals::of(inp);
+    let sq = vl.root;
     let eq = w.fy * hk.psi_r * hk.psi_c / (55.0 * sq) * db.powf(1.5);
     let floor = (8.0 * db).max(6.0);
     let lines = [
@@ -242,14 +243,14 @@ fn hook_inset(
             commas(hk.psi_c, 3)
         ),
         format!(
-            "ℓdh = {} × {} × {} / (55 × {}) × {}^1.5 = {} in. ; min {} in. → {} in.",
+            "ℓdh = {} × {} × {} / (55 × {}) × {}^1.5 = {} in. ; {} → {} in.",
             commas(w.fy, 0),
             trim(hk.psi_r),
             commas(hk.psi_c, 3),
             commas(sq, 1),
             commas(db, 3),
             commas(eq, 1),
-            commas(floor, 1),
+            if inp.own.ldh.is_some() { "set by the engineer".to_string() } else { format!("min {} in.", commas(floor, 1)) },
             commas(hk.ldh, 1)
         ),
         format!(
@@ -1667,7 +1668,7 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
     s.text(bx, by, "STABILITY (SERVICE)", "tb", "start");
     let ok = |v: f64, req: f64| if v >= req - 1e-9 { "OK" } else { "NG" };
     let sl_req = if cp.passive {
-        cp.fs_sliding.max(2.0)
+        cp.fs_sliding.max(crate::own::Vals::of(inp).fs_passive)
     } else {
         cp.fs_sliding
     };

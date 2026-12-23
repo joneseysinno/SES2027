@@ -75,7 +75,20 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             b.footing.width = 3.0;
             b.footing.thickness = 12.0;
             b.footing.heel = 14.0;
-            out.push(Case::new("basement_3ft_footing", to(b)).bind("criteria", criteria.clone()));
+            out.push(Case::new("basement_3ft_footing", to(b.clone())).bind("criteria", criteria.clone()));
+            // The engineer's own numbers in both kinds of wall.
+            let mut own = Inputs::cantilever_example().with_optimized_sizes();
+            own.own.k = Some(0.4);
+            own.own.f_h = Some(1.7);
+            own.own.rho_h = Some(0.004);
+            own.own.ldh = Some(9.0);
+            own.own.why = "report letter of 3 March; watertight wall".into();
+            out.push(Case::new("cantilever_own_values", to(own)).bind("criteria", criteria.clone()));
+            b.own.deflection = Some(360.0);
+            b.own.lambda = Some(0.85);
+            b.own.phi_v = Some(0.7);
+            b.own.why = "tile finish; sand-lightweight mix".into();
+            out.push(Case::new("basement_own_values", to(b)).bind("criteria", criteria.clone()));
         }
         "floor_joist" => {
             // Rickert main floor: 11 7/8" TJI at 16 in over the 17'-1 1/4" bay.

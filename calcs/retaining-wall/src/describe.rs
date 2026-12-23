@@ -104,7 +104,7 @@ fn cover() -> Kind {
 
 /// Every input a designer sets, grouped as the report reads.
 pub fn schema() -> Schema {
-    let groups = vec![
+    let mut groups = vec![
         Group::new("system", "Wall").view("supports"),
         Group::new("geometry", "Geometry (your design)").view("geometry").note(
             "Click a dimension on the sketch to edit it. These are your sizes: the sheet checks them as entered and the designer never changes them. The optimized design beside them shows the designer's sizes; Use optimized sizes copies them here.",
@@ -124,6 +124,7 @@ pub fn schema() -> Schema {
             "Bars for your design. Leave a size on Designer and a spacing blank to let the designer choose it for your sizes. Anything you set is used as is and every check runs against it. The optimized design ignores these.",
         ),
     ];
+    groups.extend(crate::explain::groups());
 
     let inputs = vec![
         // --- system ---------------------------------------------------------
@@ -356,7 +357,7 @@ pub fn schema() -> Schema {
         .symbol("k_h")
         .when(When::is(
             "/soil/seismic",
-            &[json!("MononobeOkabe"), json!("SeedWhitman"), json!("Wood")],
+            &[json!("MononobeOkabe"), json!("SeedWhitman"), json!("Wood"), json!("ReportPressure"), json!("ReportUniform")],
         ))
         .help("⅔ PGA_M for the design earthquake, halved for a wall that can slide or tilt a little.")
         .code(asce("11.8.3", "PGA_M for the geotechnical investigation"))
@@ -551,6 +552,8 @@ pub fn schema() -> Schema {
             },
         ),
     ];
+    let mut inputs = crate::explain::explained(inputs);
+    inputs.extend(crate::explain::own_inputs());
 
     Schema {
         one_picture: None,
@@ -564,14 +567,17 @@ pub fn schema() -> Schema {
         sketch: true,
         layout: Some(Layout {
             columns: vec![
-                vec!["system".into(), "geometry".into(), "loads".into()],
+                vec!["system".into(), "geometry".into(), "loads".into(), "whatif".into(), "design".into()],
                 vec![
                     "soil".into(),
                     "seismic".into(),
                     "stability".into(),
                     "concrete".into(),
-                    "design".into(),
-                    "whatif".into(),
+                    "coefficients".into(),
+                    "margins".into(),
+                    "factors".into(),
+                    "strength".into(),
+                    "minimums".into(),
                 ],
             ],
             sketch: SketchPlace::Top,
@@ -1045,8 +1051,9 @@ mod tests {
         for example in [Inputs::cantilever_example(), Inputs::default()] {
             let v = serde_json::to_value(&example).unwrap();
             for spec in &s.inputs {
-                if spec.path.starts_with("/design/overrides/") {
-                    // Left out until the engineer fixes a bar (see the next test).
+                if spec.path.starts_with("/design/overrides/") || spec.path.starts_with("/own/") {
+                    // Left out until the engineer fixes a bar (see the next
+                    // test) or sets a value of their own.
                     continue;
                 }
                 if spec.path == "/design/curtain"

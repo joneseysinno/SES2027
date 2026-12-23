@@ -5,14 +5,14 @@
 //! rule the calculation sheet does not show.
 
 use crate::calc::{
-    FootingStrength, Group, MIN_FOOTING_PROJECTION, MIN_FOOTING_THICKNESS, MIN_WALL_THICKNESS,
+    FootingStrength, Group, MIN_WALL_THICKNESS,
     Results, analyze, commas, footing_capacity, footing_passes, footing_service, footing_strength,
-    min_footing_width,
 };
-use crate::cantilever::{self, Eval, MIN_STEM_THICKNESS, Model, exposed_cover};
+use crate::own::Vals;
+use crate::cantilever::{self, Eval, Model};
 use crate::inputs::{
     BarOverrides, BaseFixity, Curtain, Footing, Inputs, LateralMode, LayerOverride, LoadKind,
-    LoadPlace, WallType,
+    LoadPlace, SeismicMethod, WallType,
 };
 use crate::rebar::{Bar, Layer, trim};
 
@@ -62,12 +62,13 @@ impl Held {
 
 /// (width, thickness) pairs to try, in., least concrete first; just the
 /// engineer's when the footing is held.
-fn footing_sizes(h: f64, cover: f64, held: Option<Held>) -> Vec<(f64, f64)> {
+fn footing_sizes(d: &Inputs, held: Option<Held>) -> Vec<(f64, f64)> {
     if let Some(k) = held {
         return vec![(k.width, k.t)];
     }
-    let t_min = MIN_FOOTING_THICKNESS.max((6.0 + cover + FOOTING_BARS[0].dia() / 2.0).ceil());
-    let w_min = (min_footing_width(h) / WIDTH_STEP).ceil() * WIDTH_STEP;
+    let vl = Vals::of(d);
+    let t_min = vl.hf_min.max((vl.d_min + d.footing.cover + FOOTING_BARS[0].dia() / 2.0).ceil()).max(1.0);
+    let w_min = (vl.min_width(d.wall.thickness) / WIDTH_STEP).ceil() * WIDTH_STEP;
     let mut sizes: Vec<(f64, f64)> = vec![];
     let mut width = w_min;
     while width <= MAX_FOOTING_WIDTH * 12.0 + 1e-9 {
@@ -92,9 +93,10 @@ fn footing_sizes(h: f64, cover: f64, held: Option<Held>) -> Vec<(f64, f64)> {
 fn held_bars(d: &mut Inputs, held: Held, max_bar: Bar) {
     held.put(d);
     let ov = d.design.overrides.clone();
-    let bots = with_override(&ov.footing_bottom, &FOOTING_BARS, &SPACINGS, 18.0, max_bar);
+    let s_most = d.own.s_ftg.unwrap_or(18.0);
+    let bots = with_override(&ov.footing_bottom, &FOOTING_BARS, &SPACINGS, s_most, max_bar);
     let tops = if d.kind == WallType::Cantilever {
-        with_override(&ov.footing_top, &FOOTING_BARS, &SPACINGS, 18.0, max_bar)
+        with_override(&ov.footing_top, &FOOTING_BARS, &SPACINGS, s_most, max_bar)
     } else {
         vec![d.footing.top_bars]
     };
@@ -364,9 +366,9 @@ fn validate(inp: &Inputs) -> Result<Vec<f64>, String> {
         return Err("Set the largest bar size to #4 or larger.".into());
     }
     match inp.design.thickness {
-        Some(t) if !(t.is_finite() && t >= MIN_WALL_THICKNESS) => Err(format!(
+        Some(t) if !(t.is_finite() && t >= inp.own.h_min.unwrap_or(MIN_WALL_THICKNESS)) => Err(format!(
             "Enter a wall thickness of at least {} in. (ACI 318-19 11.3.1.1), or leave it blank.",
-            trim(MIN_WALL_THICKNESS)
+            trim(inp.own.h_min.unwrap_or(MIN_WALL_THICKNESS))
         )),
         Some(t) => Ok(vec![t]),
         None => Ok(WALL_THICKNESSES.to_vec()),
@@ -565,24 +567,10 @@ fn seismic_summary_clause(d: &Inputs) -> String {
         SeismicMethod::IncludedInReport => {
             "; seismic earth pressure included in the reported lateral pressure".into()
         }
-        method if method.computes() && d.soil.kh > 0.0 => {
+        method if d.soil.shakes() => {
             let delta = match d.kind {
                 WallType::Cantilever => Eval::new(d).model.delta_pah,
-                WallType::Propped => {
-                    let phi = d.soil.phi.to_radians();
-                    let ka = (std::f64::consts::FRAC_PI_4 - phi / 2.0).tan().powi(2);
-                    let hs = d.wall.backfill.clamp(0.0, d.wall.height);
-                    cantilever::propped_seismic_increment(
-                        method,
-                        d.soil.kh,
-                        d.soil.gamma,
-                        phi,
-                        ka,
-                        d.soil.seismic_input(),
-                        hs,
-                    )
-                    .0
-                }
+                WallType::Propped => cantilever::increment(d, d.wall.backfill.clamp(0.0, d.wall.height)).1,
             };
             if delta > 0.0 {
                 format!(
@@ -606,6 +594,8 @@ fn seismic_summary_clause(d: &Inputs) -> String {
 /// Rejects criteria the search cannot design from, naming the field.
 fn check_criteria(inp: &Inputs) -> Result<(), String> {
     let (w, s, ft) = (&inp.wall, &inp.soil, &inp.footing);
+    crate::own::refuse(&inp.own)?;
+    let least_cover = Vals::of(inp).cover_ground;
     let positive = [
         (w.fc, "f′c"),
         (w.fy, "f_y"),
@@ -622,10 +612,15 @@ fn check_criteria(inp: &Inputs) -> Result<(), String> {
     if s.lateral == LateralMode::EquivalentFluid && !(s.efp.is_finite() && s.efp > 0.0) {
         return Err("Enter an equivalent fluid pressure greater than zero.".into());
     }
-    if s.seismic.computes() && !(s.kh.is_finite() && s.kh > 0.0) {
-        return Err(
-            "Enter a horizontal seismic coefficient k_h greater than zero for the selected seismic earth-pressure method.".into(),
-        );
+    if !(s.kh.is_finite() && s.kh >= 0.0 && s.seismic_input().is_finite()) {
+        return Err("Enter a seismic coefficient of zero or more.".into());
+    }
+    if s.seismic.computes() && !s.shakes() {
+        return Err(if matches!(s.seismic, SeismicMethod::ReportPressure | SeismicMethod::ReportUniform) {
+            "Enter the seismic pressure from the report, greater than zero.".into()
+        } else {
+            "Enter a horizontal seismic coefficient k_h greater than zero for the selected seismic earth-pressure method.".into()
+        });
     }
     for (v, name) in [
         (w.cover_inside, "interior-face"),
@@ -635,8 +630,8 @@ fn check_criteria(inp: &Inputs) -> Result<(), String> {
             return Err(format!("Enter a {name} clear cover of zero or more."));
         }
     }
-    if !(ft.cover.is_finite() && ft.cover >= 3.0) {
-        return Err("Enter a footing bottom cover of at least 3 in. (concrete cast against earth, ACI 318-19 Table 20.5.1.3.1).".into());
+    if !(ft.cover.is_finite() && ft.cover >= least_cover) {
+        return Err(crate::own::say("Enter a footing bottom cover of at least 3 in. (concrete cast against earth, ACI 318-19 Table 20.5.1.3.1).", &[("3", least_cover)]));
     }
     if !(ft.slab.is_finite() && ft.slab >= 0.0) {
         return Err("Enter a slab-on-grade thickness of zero or more.".into());
@@ -740,7 +735,7 @@ fn long_bars(d: &mut Inputs, width_in: f64, t: f64) {
     let bar = ov.long_bar.unwrap_or(LONG_BAR);
     let count = ov
         .long_count
-        .unwrap_or_else(|| ((0.0018 * width_in * t / bar.area()).ceil() as u32).max(MIN_LONG_BARS));
+        .unwrap_or_else(|| ((Vals::of(d).rho_long * width_in * t / bar.area()).ceil() as u32).max(MIN_LONG_BARS));
     d.footing.long_bar = bar;
     d.footing.long_count = count;
 }
@@ -762,14 +757,8 @@ fn failing(r: &Results, groups: &[Group]) -> Vec<String> {
 fn horizontal(d: &Inputs, max_bar: Bar) -> Option<Layer> {
     let ov = &d.design.overrides.horiz;
     let h = d.wall.thickness;
-    let s_max = (3.0 * h).min(18.0);
-    let rho_min = |bar: Bar| {
-        if bar.number() <= 5 && d.wall.fy >= 60000.0 {
-            0.0020
-        } else {
-            0.0025
-        }
-    };
+    let s_max = crate::own::s_wall(d);
+    let rho_min = |bar: Bar| crate::own::rho_h(d, bar);
     let mut spacings = SPACINGS.to_vec();
     spacings.extend(CLOSE_SPACING);
     let cands = with_override(ov, &HORIZONTAL_BARS, &spacings, s_max, max_bar);
@@ -787,7 +776,7 @@ fn horizontal(d: &Inputs, max_bar: Bar) -> Option<Layer> {
 /// Bars for the wall at its current thickness. Footing checks are ignored here.
 /// On failure, returns the checks that still fail with the heaviest bars tried.
 fn size_wall(d: &mut Inputs, max_bar: Bar) -> Result<(), String> {
-    let s_max = (3.0 * d.wall.thickness).min(18.0);
+    let s_max = crate::own::s_wall(d);
     d.wall.horiz =
         horizontal(d, max_bar).ok_or_else(|| "minimum horizontal reinforcement".to_string())?;
     let ov = d.design.overrides.clone();
@@ -856,7 +845,7 @@ fn propped_cost(d: &Inputs) -> f64 {
 /// that passes the wall checks with the chosen full-height bars), each with
 /// its own footing; the cheapest passing design.
 fn best_base_bars(d: &Inputs, max_bar: Bar, held: Option<Held>) -> Option<Inputs> {
-    let s_max = (3.0 * d.wall.thickness).min(18.0);
+    let s_max = crate::own::s_wall(d);
     let groups = [Group::WallFlexure, Group::WallShear, Group::WallDetailing];
     let mut best: Option<(f64, Inputs)> = None;
     let mut seen: Vec<Bar> = vec![];
@@ -888,14 +877,15 @@ fn size_footing(d: &mut Inputs, max_bar: Bar, held: Option<Held>) -> bool {
     let r = analyze(d);
     let (fixed, m_base) = (r.fixed, r.m_base);
     let h = d.wall.thickness;
+    let proj_min = Vals::of(d).proj_min;
     let bars = with_override(
         &d.design.overrides.footing_bottom,
         &FOOTING_BARS,
         &SPACINGS,
-        18.0,
+        d.own.s_ftg.unwrap_or(18.0),
         max_bar,
     );
-    let sizes = footing_sizes(h, d.footing.cover, held);
+    let sizes = footing_sizes(d, held);
 
     let hooked = d.wall.base_bars.unwrap_or(d.wall.vert_outside);
     for (width, t) in sizes {
@@ -910,7 +900,7 @@ fn size_footing(d: &mut Inputs, max_bar: Bar, held: Option<Held>) -> bool {
         {
             continue;
         }
-        let max_heel = width - h - MIN_FOOTING_PROJECTION;
+        let max_heel = width - h - proj_min;
         let centred = (width - h) / 2.0;
         let mut heel_cands: Vec<f64> = vec![];
         if let Some(k) = held {
@@ -918,17 +908,17 @@ fn size_footing(d: &mut Inputs, max_bar: Bar, held: Option<Held>) -> bool {
         } else if !fixed {
             // A pinned wall sits centred on its footing: the base passes no
             // moment, so an off-centre wall would only rotate the footing.
-            if centred >= MIN_FOOTING_PROJECTION - 1e-9 {
+            if centred >= proj_min - 1e-9 {
                 heel_cands.push(centred);
             }
         } else {
             // 6 in. steps, plus the projection that centres the wall and the largest one.
-            let mut heel = MIN_FOOTING_PROJECTION;
+            let mut heel = proj_min;
             while heel <= max_heel + 1e-9 {
                 heel_cands.push(heel);
                 heel += PROJECTION_STEP;
             }
-            heel_cands.push(centred.round().clamp(MIN_FOOTING_PROJECTION, max_heel));
+            heel_cands.push(centred.round().clamp(proj_min, max_heel));
             heel_cands.push(max_heel);
         }
         let mut heels: Vec<(f64, f64)> = vec![];
@@ -1299,7 +1289,7 @@ mod tests {
         assert!((fs.vs - v_s).abs() < 1e-9, "{} vs {}", fs.vs, v_s);
         let names = |key: &str| -> Vec<String> {
             let sn = ses_codes::combos::snow_factors(key).unwrap();
-            crate::calc::strength_combos(&d.loads, &sn, true).into_iter().map(|c| c.name).collect()
+            crate::calc::strength_combos(&d.loads, &sn, true, &Vals::of(&d)).into_iter().map(|c| c.name).collect()
         };
         // ASCE 7-22 snow is strength level: 1.0S primary, 0.3S with 1.6L.
         let n22 = names("asce-7-22");
@@ -1614,7 +1604,7 @@ fn validate_cantilever(inp: &Inputs) -> Result<Vec<f64>, String> {
     }
     let t = validate(inp)?;
     Ok(t.into_iter()
-        .filter(|&t| t >= MIN_STEM_THICKNESS - 1e-9 || inp.design.thickness.is_some())
+        .filter(|&t| t >= Vals::of(inp).h_min - 1e-9 || inp.design.thickness.is_some())
         .collect())
 }
 
@@ -1623,7 +1613,7 @@ fn validate_cantilever(inp: &Inputs) -> Result<Vec<f64>, String> {
 /// passes. Smaller bars need a shorter hook and so a thinner footing, so the
 /// footing search decides between them.
 fn size_stem(d: &mut Inputs, max_bar: Bar) -> Result<Vec<Layer>, String> {
-    let s_max = (3.0 * d.wall.thickness).min(18.0);
+    let s_max = crate::own::s_wall(d);
     d.wall.horiz =
         horizontal(d, max_bar).ok_or_else(|| "minimum horizontal reinforcement".to_string())?;
     // Exposed face: lightest layer allowed, with cover for that bar, that
@@ -1644,7 +1634,7 @@ fn size_stem(d: &mut Inputs, max_bar: Bar) -> Result<Vec<Layer>, String> {
             .iter()
             .copied()
             .find(|l| {
-                if d.wall.cover_inside < exposed_cover(l.bar) - 1e-9 {
+                if d.wall.cover_inside < crate::own::face_cover(d, l.bar) - 1e-9 {
                     return false;
                 }
                 cover_ok = true;
@@ -1736,10 +1726,10 @@ fn cantilever_cost(d: &Inputs) -> f64 {
 }
 
 /// Toe lengths to try for a footing width, in., nearest a third of the width first.
-fn toe_candidates(width: f64, h: f64) -> Vec<f64> {
-    let max_toe = width - h - MIN_FOOTING_PROJECTION;
+fn toe_candidates(width: f64, h: f64, proj_min: f64) -> Vec<f64> {
+    let max_toe = width - h - proj_min;
     let mut v = vec![];
-    let mut toe = MIN_FOOTING_PROJECTION;
+    let mut toe = proj_min;
     while toe <= max_toe + 1e-9 {
         v.push(toe);
         toe += PROJECTION_STEP;
@@ -1753,14 +1743,15 @@ fn toe_candidates(width: f64, h: f64) -> Vec<f64> {
 fn size_cantilever_footing(d: &mut Inputs, max_bar: Bar, held: Option<Held>) -> bool {
     let h = d.wall.thickness;
     let ov = d.design.overrides.clone();
-    let bars = with_override(&ov.footing_bottom, &FOOTING_BARS, &SPACINGS, 18.0, max_bar);
-    let tops: Vec<Layer> = with_override(&ov.footing_top, &FOOTING_BARS, &SPACINGS, 18.0, max_bar)
+    let s_most = d.own.s_ftg.unwrap_or(18.0);
+    let bars = with_override(&ov.footing_bottom, &FOOTING_BARS, &SPACINGS, s_most, max_bar);
+    let tops: Vec<Layer> = with_override(&ov.footing_top, &FOOTING_BARS, &SPACINGS, s_most, max_bar)
         .into_iter()
         .filter(|l| {
-            !ov.footing_top.is_empty() || d.footing.top_cover >= exposed_cover(l.bar) - 1e-9
+            !ov.footing_top.is_empty() || d.footing.top_cover >= crate::own::face_cover(d, l.bar) - 1e-9
         })
         .collect();
-    let sizes = footing_sizes(h, d.footing.cover, held);
+    let sizes = footing_sizes(d, held);
     let fs_ot = d.cant.fs_overturning;
     let q_allow = d.soil.q_allow;
     for (width, t) in sizes {
@@ -1774,7 +1765,7 @@ fn size_cantilever_footing(d: &mut Inputs, max_bar: Bar, held: Option<Held>) -> 
         }
         let toes = match held {
             Some(k) => vec![width - h - k.heel],
-            None => toe_candidates(width, h),
+            None => toe_candidates(width, h, Vals::of(d).proj_min),
         };
         for toe in toes {
             d.footing.heel = width - h - toe;
@@ -1900,7 +1891,7 @@ fn search_cantilever(inp: &Inputs, held: Option<Held>) -> (Inputs, Result<(), St
         let hh = d.wall.height + d.footing.thickness / 12.0;
         d.footing.width = ((0.6 * hh * 2.0).ceil() / 2.0).min(MAX_FOOTING_WIDTH);
         d.footing.heel = (d.footing.width * 12.0 * 2.0 / 3.0 - d.wall.thickness)
-            .max(MIN_FOOTING_PROJECTION)
+            .max(Vals::of(&d).proj_min)
             .round();
     }
     let bars = format!("{} bars or lighter", max_bar.label());

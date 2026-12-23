@@ -271,3 +271,27 @@ limits
   - Shear keys are not designed.
 hand
   Take moments of the printed pressure trapezoid over the toe length about the stem face.
+
+topic factors | Assumptions, and values the engineer sets
+steps Values set by the engineer
+eq p = K γ z ;  U = 1.2D + 1.6L + 1.6H ;  φM_n ≥ M_u ;  φV_n = φ 8 λ_s λ ρ^(1/3) √f′c b d
+cite aci-318-19 @ 5.3.8 | Load factor on lateral earth pressure: 1.6 where it adds, 0.9 where it resists and is permanent.
+cite aci-318-19 @ 5.3.1 | Load combinations for strength.
+cite aci-318-19 @ Table 21.2.2 | φ from the strain in the extreme tension bar.
+cite aci-318-19 @ Table 21.2.1 | φ for shear and plain concrete.
+cite aci-318-19 @ 11.6.1 | Least steel in walls.
+cite aci-318-19 @ 25.4.3.1 | Development of standard hooks.
+cite ibc-2021 @ 1807.2.3 | Safety factors on sliding and overturning, and 1.1 with earthquake.
+idea
+  A wall sheet rests on many numbers nobody typed: the earth pressure coefficient, the load and strength factors, the least steel, the development length of a hook. The code or the soil theory gives a safe value for each; the geotechnical report or the reviewer may ask for another.
+derivation
+  Each comes from its own provision, given in the info part of its box. The topics of this book on pressure, stability, flexure, shear and minimum steel derive the ones that follow from others, such as K from φ and λ_s from d.
+why
+  SES shows each in a blank box, with the value for the wall it draws. The engineer may type another. Both the checks and the designer then use it everywhere the calculator's would have been, and the step prints it beside the value it replaced, with the reason given.
+assumes
+  - A typed value is right for the wall. The calculator does not judge it.
+  - One value is used for every part it applies to: λ_s typed for the stem is used for each face of the stem.
+limits
+  - A typed value does not change which rules apply. A value with no part in the wall, such as a deflection limit on a cantilever, is named in a warning and not used.
+hand
+  Look up each value set by the engineer against its reason, and the value it replaced against the provision named beside it.

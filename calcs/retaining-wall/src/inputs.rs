@@ -325,6 +325,15 @@ fn is_zero(v: &f64) -> bool {
 }
 
 impl Soil {
+    /// Whether the method adds a seismic push with the values entered: the
+    /// report's pressure for the report methods, k_h for the others.
+    pub fn shakes(&self) -> bool {
+        match self.seismic {
+            SeismicMethod::ReportPressure => self.seismic_coef > 0.0,
+            SeismicMethod::ReportUniform => self.seismic_psf > 0.0,
+            method => method.computes() && self.kh > 0.0,
+        }
+    }
     /// The report value the seismic method uses: c (pcf) for c·H, p (psf) for
     /// a constant pressure.
     pub fn seismic_input(&self) -> f64 {
@@ -987,6 +996,9 @@ pub struct Inputs {
     /// project's. Empty means the SES default.
     #[serde(default)]
     pub asce7: String,
+    /// The engineer's own values in place of the calculator's (ADR 0138).
+    #[serde(default, skip_serializing_if = "crate::own::is_blank")]
+    pub own: crate::own::OwnValues,
 }
 
 impl Default for Inputs {
@@ -1062,6 +1074,7 @@ impl Default for Inputs {
             },
             design: DesignBrief::default(),
             asce7: String::new(),
+            own: Default::default(),
         }
     }
 }
