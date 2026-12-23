@@ -432,6 +432,10 @@ pub fn DrawnPanel(
                     }
                 }
             }
+            // The systems it is in: bearing, lateral or both (ADR 0142).
+            if let Some(t) = chosen().and_then(|c| things.iter().find(|t| t.id == c && t.can_join).cloned()) {
+                crate::systems_panel::SystemsPanel { key: "sys-{t.id}", project: project_id.clone(), thing: t, things: things.clone(), revision, on_changed: move |_| on_changed.call(()) }
+            }
             if let Some(c) = chosen().filter(|c| things.iter().any(|t| &t.id == c && t.proto.is_some())) {
                 crate::thing_panel::ThingPanel { project: project_id.clone(), hardware: drawn.as_ref().and_then(|d| d.hardware.iter().find(|h| h.connection == c).cloned()), thing: c, revision, on_changed: move |_| on_changed.call(()) }
             }
@@ -447,6 +451,9 @@ pub fn DrawnPanel(
                     }
                     if let Some(p) = &t.proto {
                         div { class: "dw3-note", "from {p}" }
+                    }
+                    if !t.systems.is_empty() {
+                        div { class: "dw3-note", "in {crate::systems_panel::words(&t.systems)}" }
                     }
                     if let (Some(st), Some(from)) = (&t.proposed, &t.proposed_from) {
                         div { class: "dw3-row",

@@ -13,6 +13,6 @@ Context: the library called everything it draws a system, and ranked a beam, a c
 
 ## Not yet
 
-* Linking an assembly to a bearing or lateral system. An assembly holds its elements, one parent each; a system would be a link across assemblies, so one wall can be in several and stays an assembly.
+* Linking an assembly to a bearing or lateral system: built since, ADR 0142.
 * An IFC class and type on each kind, for an exporter.
 * The designs view's own groups (element, assembly, system) are named by the person and are untouched.

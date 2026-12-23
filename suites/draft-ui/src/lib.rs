@@ -24,6 +24,7 @@ mod node_editor;
 mod graph_panel;
 mod scan;
 mod sections;
+mod systems_panel;
 mod thing_panel;
 mod tree;
 mod view;
