@@ -234,6 +234,24 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     )
                 }),
             ));
+            // Tapered loads (2026-12-22): a header under a hip (its load
+            // width runs out), drifted snow against a wall, and a gable
+            // wall that rises and falls.
+            out.push(Case::new(
+                "header_under_a_hip_and_a_gable",
+                to(WoodBeamInput {
+                    kept: true,
+                    plies: 3.0,
+                    nominal: ses_wood::Nominal::N2x12,
+                    loads: vec![
+                        TypedLoad { taper: "width".into(), width_to_ft: Some(0.0), ..rows("Hip", 9.0, "psf", &[("dead", 15.0), ("snow", 30.0)]) },
+                        TypedLoad { taper: "load".into(), to_ft: Some(5.0), cases: vec![CaseAmount { to: Some(0.0), ..CaseAmount::new("snow", 40.0, "psf") }], ..rows("Drift", 3.0, "psf", &[]) },
+                        TypedLoad { taper: "load".into(), from_ft: Some(0.0), to_ft: Some(4.0), cases: vec![CaseAmount { to: Some(60.0), ..CaseAmount::new("dead", 0.0, "plf") }], ..rows("Gable", 0.0, "plf", &[]) },
+                        TypedLoad { taper: "load".into(), from_ft: Some(4.0), to_ft: Some(8.0), cases: vec![CaseAmount { to: Some(0.0), ..CaseAmount::new("dead", 60.0, "plf") }], ..rows("Gable", 0.0, "plf", &[]) },
+                    ],
+                    ..WoodBeamInput::simple(8.0, spf2.clone(), spf2.clone())
+                }),
+            ));
             // A dropped floor girder over two posts, unequal spans, with an
             // overhang that carries a deck: a table of three supports
             // (2026-12-22). Positions are centre to centre.

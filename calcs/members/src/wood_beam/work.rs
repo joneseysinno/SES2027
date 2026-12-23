@@ -70,7 +70,7 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
 fn inside_of(node: &str) -> &'static [&'static str] {
     match node {
         "reactions_at" => &["Span and bearing"],
-        "line_loads" => &["Uniform loads by case"],
+        "line_loads" => &["Uniform loads by case", "Tapered loads"],
         "combos" => &["Reactions,"],
         "factors" => &["Adjustment factors"],
         "shape" => &["Deflection"],

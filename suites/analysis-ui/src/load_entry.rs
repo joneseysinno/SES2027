@@ -7,7 +7,9 @@
 
 use dioxus::prelude::*;
 use serde_json::Value;
-use ses_calc::loads::{CaseAmount, LoadList, RowRule, TypedLoad, kind_of, kind_unit, source_building, source_diaphragm};
+use ses_calc::loads::{
+    CaseAmount, LoadList, RowRule, TAPER_LOAD, TAPER_WIDTH, TypedLoad, at_to, kind_of, kind_unit, source_building, source_diaphragm, taper_of,
+};
 use ses_calc::schema::Schema;
 use ses_calc_ui::ExprStore;
 use ses_criteria::loads::refresh_building;
@@ -141,6 +143,8 @@ pub fn LoadEntries(
         show_x,
         show_ends,
         show_height.then(|| height_label.clone().unwrap_or_else(|| "Height".into())),
+        // Only while a row needs it: the table is wide enough as it is.
+        loads.iter().any(|l| list.uses(l, "width_to")),
     );
     let rows: Vec<TableRow> = loads
         .iter()
@@ -165,6 +169,9 @@ pub fn LoadEntries(
                     };
                     for line in lines.iter_mut() {
                         fill(&mut line.cell, &line.id);
+                        if let Some(to) = &mut line.to {
+                            fill(to, &at_to(&line.id));
+                        }
                     }
                     // An expression the sheet cannot work has no amount yet,
                     // but its line must be there to be fixed.
@@ -174,8 +181,14 @@ pub fn LoadEntries(
                         }
                         let mut number = TableCell::number(None);
                         fill(&mut number, &m.id);
-                        if number.expr.is_some() {
-                            lines.push(AmountLine { id: m.id.clone(), cell: number });
+                        let mut line = AmountLine::new(m.id.clone(), number);
+                        if list.uses(load, &at_to(&m.id)) {
+                            let mut to = TableCell::number(None);
+                            fill(&mut to, &at_to(&m.id));
+                            line.to = Some(to);
+                        }
+                        if line.cell.expr.is_some() || line.to.as_ref().is_some_and(|t| t.expr.is_some()) {
+                            lines.push(line);
                         }
                     }
                 }
@@ -224,10 +237,12 @@ pub fn LoadEntries(
                 let Some(load) = next.get_mut(row) else { return };
                 retype(load, &from, &to, &list);
                 if let Some(s) = store {
-                    let (old, new) = (format!("{table}/{row}/{from}"), format!("{table}/{row}/{to}"));
-                    let expr = s.exprs.peek().get(&old).cloned();
-                    s.set(&old, None);
-                    s.set(&new, expr);
+                    for (from, to) in [(from.clone(), to.clone()), (at_to(&from), at_to(&to))] {
+                        let (old, new) = (format!("{table}/{row}/{from}"), format!("{table}/{row}/{to}"));
+                        let expr = s.exprs.peek().get(&old).cloned();
+                        s.set(&old, None);
+                        s.set(&new, expr);
+                    }
                 }
             }
             TableEdit::Clear { row, col } => {
@@ -235,6 +250,7 @@ pub fn LoadEntries(
                 load.cases.retain(|c| c.load != col);
                 if let Some(s) = store {
                     s.set(&format!("{table}/{row}/{col}"), None);
+                    s.set(&format!("{table}/{row}/{}", at_to(&col)), None);
                 }
             }
             TableEdit::Duplicate { row } => {
@@ -341,8 +357,10 @@ fn link_load(load: &mut TypedLoad, to: &str, lines: &[(String, String, String)],
         load.source = source_building().into();
         load.surface_id = id.into();
         if kinds {
-            // A surface gives pressures: the row is an area load.
-            set_kind(load, "area");
+            // A surface gives pressures: the row is an area load. Its width
+            // may still taper.
+            let kind = if taper_of(load) == TAPER_WIDTH { AREA_WIDTH } else { "area" };
+            set_kind(load, kind);
         }
     } else if let Some((run, line, title)) =
         lines.iter().find(|(run, line, _)| to.strip_prefix(LINE) == Some(format!("{run}/{line}").as_str()))
@@ -354,7 +372,7 @@ fn link_load(load: &mut TypedLoad, to: &str, lines: &[(String, String, String)],
         if load.label.is_empty() {
             load.label = title.clone();
         }
-        if kinds && load.place == "area" {
+        if kinds && (load.place == "area" || !load.taper.is_empty()) {
             // A reaction is a force: spread along the member, or at x.
             set_kind(load, "line");
         }
@@ -390,12 +408,39 @@ fn link_name(load: &TypedLoad, surfaces: &[(String, String)], lines: &[(String, 
     Some(name.unwrap_or_else(|| "a source this project no longer has".into()))
 }
 
-fn load_kinds() -> Vec<Choice> {
-    vec![
+/// The kinds that taper: what the load is and what runs from From to To.
+const AREA_WIDTH: &str = "area_width";
+const AREA_LOAD: &str = "area_load";
+const LINE_LOAD: &str = "line_load";
+
+/// The kinds a row may be; the tapered ones when the method reads them.
+fn load_kinds(tapers: bool) -> Vec<Choice> {
+    let mut out = vec![
         Choice::new("area", "Area (psf)").about("psf × load width LW, over the span or from–to"),
         Choice::new("line", "Line (plf)").about("plf, over the span or from–to (a wall above, a ledger)"),
         Choice::new("point", "Point (lb)").about("lb at x (a post, a girder truss)"),
-    ]
+    ];
+    if tapers {
+        out.extend([
+            Choice::new(AREA_WIDTH, "Taper LW")
+                .about("psf × a load width that runs straight from LW at From to LW at To (a hip, a wall at an angle to the beam)"),
+            Choice::new(AREA_LOAD, "Taper psf")
+                .about("Each psf runs straight from its value at From to its value at To (drifted snow), times one load width LW"),
+            Choice::new(LINE_LOAD, "Taper plf")
+                .about("Each plf runs straight from its value at From to its value at To (a gable wall: one row up, one row down)"),
+        ]);
+    }
+    out
+}
+
+/// The choice of [`load_kinds`] that `load` is.
+fn kind_choice(load: &TypedLoad) -> &'static str {
+    match (kind_of(load), taper_of(load)) {
+        ("area", TAPER_WIDTH) => AREA_WIDTH,
+        ("area", TAPER_LOAD) => AREA_LOAD,
+        ("line", TAPER_LOAD) => LINE_LOAD,
+        (kind, _) => kind,
+    }
 }
 
 /// The table's columns for what this sheet asks of a load.
@@ -406,6 +451,7 @@ fn table_columns(
     show_x: bool,
     show_ends: bool,
     height_label: Option<String>,
+    width_tapers: bool,
 ) -> Vec<TableColumn> {
     let kinds = list.rows == RowRule::Kind;
     let ft = |id: &str, label: &str, kind: CellKind| TableColumn::new(id, label, kind).unit("ft");
@@ -415,7 +461,7 @@ fn table_columns(
     ];
     if kinds {
         out.push(
-            TableColumn::new("kind", "Kind", CellKind::Choice(load_kinds()))
+            TableColumn::new("kind", "Kind", CellKind::Choice(load_kinds(list.tapers)))
                 .start("Area (psf)")
                 .about("How the load sits on the member. It sets the unit of the row's magnitudes."),
         );
@@ -433,6 +479,12 @@ fn table_columns(
             ft("width", if kinds { "LW" } else { "Width" }, CellKind::number())
                 .start("0")
                 .about("Load width: the tributary width a pressure acts on. psf × ft = plf."),
+        );
+    }
+    if width_tapers {
+        out.push(
+            ft("width_to", "LW at To", CellKind::optional())
+                .about("The load width at the To end of a tapered width. It runs straight from LW at From. Zero for a triangle; blank is the same as LW."),
         );
     }
     if show_x || kinds {
@@ -476,22 +528,26 @@ fn load_row(
 ) -> TableRow {
     let link = link_name(load, surfaces, lines);
     let why = link.as_ref().map(|l| format!("From {l}. Unlink the row to type over it."));
-    let kind = kind_of(load);
+    let kind = kind_choice(load);
     let cells = columns
         .iter()
         .map(|c| match c.id.as_str() {
             "label" => TableCell::text(load.label.clone()),
             "kind" => TableCell::choice(kind).locked(why.clone()),
             "place" => TableCell::choice(load.place.clone()),
-            "width" | "x" | "from" | "to" if !list.uses(load, &c.id) => TableCell::not_used(),
+            "width" | "width_to" | "x" | "from" | "to" if !list.uses(load, &c.id) => TableCell::not_used(),
             "width" => TableCell::number(load.width_ft),
+            "width_to" => TableCell::number(load.width_to_ft),
             "x" => TableCell::number(load.x_ft),
             "from" => TableCell::number(load.from_ft),
             "to" => TableCell::number(load.to_ft),
             "height" => TableCell::number(load.height_ft),
             _ => {
                 let unit = list.columns.iter().find(|m| m.unit.is_empty()).map_or("", |m| list.magnitude_unit(load, m));
-                TableCell::new(CellValue::Amounts(amount_lines(load, list, span_ft))).unit(unit).locked(why.clone())
+                TableCell::new(CellValue::Amounts(amount_lines(load, list, span_ft)))
+                    .unit(unit)
+                    .tapers(list.tapers && load.is_entered() && taper_of(load) == TAPER_LOAD)
+                    .locked(why.clone())
             }
         })
         .collect();
@@ -508,7 +564,9 @@ fn amount_lines(load: &TypedLoad, list: &LoadList, span_ft: f64) -> Vec<AmountLi
         .filter_map(|c| list.columns.iter().find(|m| m.id == c.load))
         .map(|m| {
             let unit = list.magnitude_unit(load, m);
-            AmountLine { id: m.id.clone(), cell: TableCell::number(load.in_unit(&m.id, unit, span_ft)).unit(unit) }
+            let mut line = AmountLine::new(m.id.clone(), TableCell::number(load.in_unit(&m.id, unit, span_ft)).unit(unit));
+            line.to = list.cell(load, &at_to(&m.id)).map(|c| TableCell::number(c.value).unit(c.unit));
+            line
         })
         .collect()
 }
@@ -547,6 +605,7 @@ fn set_cell(load: &mut TypedLoad, col: &str, value: CellValue, list: &LoadList) 
         ("kind", CellValue::Choice(k)) => set_kind(load, &k),
         ("place", CellValue::Choice(p)) => load.place = p,
         ("width", CellValue::Number(v)) => load.width_ft = v.unwrap_or(0.0),
+        ("width_to", CellValue::Number(v)) => load.width_to_ft = v,
         // A point load is told by its x, so clearing the box is x = 0.
         ("x", CellValue::Number(v)) => load.x_ft = v.or(Some(0.0)),
         ("from", CellValue::Number(v)) => load.from_ft = v,
@@ -561,6 +620,9 @@ fn set_cell(load: &mut TypedLoad, col: &str, value: CellValue, list: &LoadList) 
                     // A type picked before its amount: a line at 0.
                     load.cases.push(CaseAmount::new(id, value, unit));
                 }
+            } else if let Some(c) = list.columns.iter().find(|c| at_to(&c.id) == id) {
+                let unit = list.magnitude_unit(load, c).to_string();
+                load.set_amount_to(&c.id, v, &unit);
             }
         }
         _ => {}
@@ -570,6 +632,20 @@ fn set_cell(load: &mut TypedLoad, col: &str, value: CellValue, list: &LoadList) 
 /// Make `load` a row of `kind`, keeping the numbers typed (now in the
 /// kind's unit).
 fn set_kind(load: &mut TypedLoad, kind: &str) {
+    let (kind, taper) = match kind {
+        AREA_WIDTH => ("area", TAPER_WIDTH),
+        AREA_LOAD => ("area", TAPER_LOAD),
+        LINE_LOAD => ("line", TAPER_LOAD),
+        other => (other, ""),
+    };
+    load.taper = taper.into();
+    // A second value the new kind does not show must not wait unseen.
+    if taper != TAPER_WIDTH {
+        load.width_to_ft = None;
+    }
+    if taper != TAPER_LOAD {
+        load.cases.iter_mut().for_each(|c| c.to = None);
+    }
     let unit = kind_unit(kind);
     match kind {
         "point" => {
@@ -686,6 +762,38 @@ mod tests {
         assert_eq!(l.x_ft, Some(0.0), "still a point load");
         set_cell(&mut l, "wind", CellValue::Number(Some(2.0)), &list);
         assert_eq!(l.amount("wind").map(|c| c.unit.as_str()), Some("lb"));
+    }
+
+    #[test]
+    fn a_tapered_kind_adds_a_second_value_and_leaving_it_drops_it() {
+        let list = LoadList::new("/loads", "Loads", "", &[("dead", "D"), ("snow", "S")]).rows(RowRule::Kind).tapers();
+        assert_eq!(at_to("dead"), format!("dead{}", ses_ui::AMOUNT_TO), "the table and the list name the second amount alike");
+        for k in load_kinds(true) {
+            let mut l = TypedLoad::entered("");
+            set_kind(&mut l, &k.id);
+            assert_eq!(kind_choice(&l), k.id);
+        }
+        let mut l = TypedLoad::entered("");
+        set_kind(&mut l, LINE_LOAD);
+        set_cell(&mut l, "snow", CellValue::Number(Some(280.0)), &list);
+        assert_eq!(amount_lines(&l, &list, 10.0)[0].to, Some(TableCell::number(None).unit("plf")), "blank until typed");
+        set_cell(&mut l, "snow_to", CellValue::Number(Some(0.0)), &list);
+        assert_eq!(l.in_unit_at_to("snow", "plf", 0.0), 0.0);
+        set_cell(&mut l, "snow_to", CellValue::Number(None), &list);
+        assert_eq!(l.in_unit_at_to("snow", "plf", 0.0), 280.0);
+        // The second value typed first makes the line.
+        set_cell(&mut l, "dead_to", CellValue::Number(Some(50.0)), &list);
+        assert_eq!((l.in_unit("dead", "plf", 0.0), l.in_unit_at_to("dead", "plf", 0.0)), (0.0, 50.0));
+        set_kind(&mut l, "line");
+        assert!(l.cases.iter().all(|c| c.to.is_none()) && l.taper.is_empty());
+
+        // A linked row keeps its tapered width, not tapered amounts.
+        set_kind(&mut l, AREA_WIDTH);
+        l.width_to_ft = Some(0.0);
+        assert!(link_load(&mut l, "surface:roof", &lines(), true));
+        assert_eq!((kind_choice(&l), l.width_to_ft), (AREA_WIDTH, Some(0.0)));
+        assert!(link_load(&mut l, "line:run1/A", &lines(), true));
+        assert_eq!((kind_choice(&l), l.width_to_ft), ("line", None));
     }
 
     #[test]

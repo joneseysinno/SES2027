@@ -596,7 +596,7 @@ fn InputRow(
                                     lines_of(&rows, ix)
                                         .iter()
                                         .filter_map(|id| types.iter().find(|c| c.path == *id))
-                                        .map(|c| AmountLine { id: c.path.clone(), cell: cell(c) })
+                                        .map(|c| AmountLine::new(c.path.clone(), cell(c)))
                                         .collect(),
                                 )),
                             }

@@ -91,7 +91,10 @@ impl Method for WoodBeamCalc {
         // 6.0.1 (2026-12-22): the deflection picture over several spans draws
         // the worst at every point, not one placing of the live load. No
         // checked number changes.
-        MethodVersion::new(6, 0, 1)
+        // 6.1.0 (2026-12-22): a distributed load may taper: its width or its
+        // amounts have a second value at the To end (ADR 0129). Nothing
+        // else changes.
+        MethodVersion::new(6, 1, 0)
     }
 
     /// The largest reaction by case, unfactored, for the post, trimmer or

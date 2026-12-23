@@ -154,7 +154,8 @@ pub fn schema() -> Schema {
     Schema {
         loads: vec![
             LoadList::new("/loads", "Loads", "", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")])
-                .rows(RowRule::Kind),
+                .rows(RowRule::Kind)
+                .tapers(),
         ],
         named_cells: support_names(),
         groups: vec![
@@ -162,7 +163,7 @@ pub fn schema() -> Schema {
                 "One row per support: where it is and what the beam bears on. Two supports are a simple span; fill the empty row to add a span. Jack studs left at 0 are Auto: as many as bearing needs. Each span is checked centre to centre of the bearing.",
             ),
             Group::new("loads", "Loads").view("loads").report("elevation").note(
-                "One list: an area load (psf × load width), a line load over the whole beam or from–to (plf), or a point load at x (lb). x, from and to are measured from the first support; left of it is negative. Add a building surface to follow the project's loads. Wind and seismic are drawn and not added to the gravity combinations.",
+                "One list: an area load (psf × load width), a line load over the whole beam or from–to (plf), or a point load at x (lb). The tapered kinds take a second value, at To: the load runs straight from one to the other. x, from and to are measured from the first support; left of it is negative. Add a building surface to follow the project's loads. Wind and seismic are drawn and not added to the gravity combinations.",
             ),
             Group::new("size", "Size these").view("section").note(
                 "Tick the families to size. The table on the right checks every section of each and the sheet follows the lightest that passes (Suggested) until you click Use on one.",
@@ -378,18 +379,23 @@ fn factored(k: [f64; 4], v: [f64; 4]) -> (f64, String) {
 }
 
 /// "D 15, S 30 psf; W 10 psf (not in gravity combinations)".
+/// A tapered amount says both ends: "S 40 to 0 psf".
 fn amounts_text(amounts: &[ses_wood::beam::EnteredAmount]) -> String {
     let mut groups: Vec<(String, Vec<String>)> = Vec::new();
     let mut other = Vec::new();
     for a in amounts {
         let unit = if a.unit.is_empty() { "plf".to_string() } else { a.unit.clone() };
+        let value = match a.to {
+            Some(to) if to != a.value => format!("{} to {}", trim(a.value), trim(to)),
+            _ => trim(a.value),
+        };
         if a.not_gravity {
-            other.push(format!("{} {} {unit}", a.case, trim(a.value)));
+            other.push(format!("{} {value} {unit}", a.case));
             continue;
         }
         match groups.iter_mut().find(|(u, _)| *u == unit) {
-            Some((_, v)) => v.push(format!("{} {}", a.case, trim(a.value))),
-            None => groups.push((unit, vec![format!("{} {}", a.case, trim(a.value))])),
+            Some((_, v)) => v.push(format!("{} {value}", a.case)),
+            None => groups.push((unit, vec![format!("{} {value}", a.case)])),
         }
     }
     let mut out: Vec<String> = groups.into_iter().map(|(u, v)| format!("{} {u}", v.join(", "))).collect();
@@ -399,9 +405,45 @@ fn amounts_text(amounts: &[ses_wood::beam::EnteredAmount]) -> String {
     out.join("; ")
 }
 
-fn plf_text(w: [f64; 4]) -> String {
-    let parts: Vec<String> = (0..4).filter(|c| w[*c] != 0.0).map(|c| format!("{} {}", CASE_NAMES[c], n0(w[c]))).collect();
+/// The line load by case: "D 120, S 280 plf", with both ends when it tapers
+/// ("D 120 to 0, S 280 to 0 plf").
+fn plf_text(w: [f64; 4], w_to: [f64; 4]) -> String {
+    let parts: Vec<String> = (0..4).filter(|c| w[*c] != 0.0 || w_to[*c] != 0.0).map(|c| format!("{} {}", CASE_NAMES[c], ends(w[c], w_to[c]))).collect();
     if parts.is_empty() { "0 plf".into() } else { format!("{} plf", parts.join(", ")) }
+}
+
+/// "120", or "120 to 0" when the two ends differ.
+fn ends(a: f64, b: f64) -> String {
+    if n0(a) == n0(b) { n0(a) } else { format!("{} to {}", n0(a), n0(b)) }
+}
+
+/// A distributed load over `x0`–`x1` standing on `y`, as high at each end as
+/// its share of `h`.
+fn band(id: String, x0: f64, x1: f64, y: f64, h: f64, share: [f64; 2]) -> Item {
+    Item::Region { id, points: vec![[x0, y], [x1, y], [x1, y + h * share[1]], [x0, y + h * share[0]]], fill: Fill::Diagram }
+}
+
+/// The height a band is drawn to at `x`: every gravity case added, or for
+/// wind and seismic alone their amounts.
+fn height_at(b: &ses_wood::beam::EnteredBand, x: f64) -> f64 {
+    if b.w.iter().chain(&b.w_to).any(|w| *w != 0.0) {
+        return b.w_at(x).iter().sum();
+    }
+    let t = if b.to_ft > b.from_ft { (x - b.from_ft) / (b.to_ft - b.from_ft) } else { 0.0 };
+    let at = |a: f64, z: f64| a + (z - a) * t;
+    let width = if b.width_ft != b.width_to_ft { at(b.width_ft, b.width_to_ft) } else { 1.0 };
+    if b.amounts.iter().all(|m| m.value == 0.0 && m.to.unwrap_or(0.0) == 0.0) {
+        // Nothing typed yet: the load width alone gives the shape.
+        return width;
+    }
+    b.amounts.iter().map(|m| at(m.value, m.to.unwrap_or(m.value))).sum::<f64>() * width
+}
+
+/// Whether tapered band `b` starts where `a` ends, or the other way round: a
+/// gable wall in two rows. They stand side by side, on one scale.
+fn meets(a: &ses_wood::beam::EnteredBand, b: &ses_wood::beam::EnteredBand) -> bool {
+    let touch = (a.to_ft - b.from_ft).abs() < 1e-6 || (b.to_ft - a.from_ft).abs() < 1e-6;
+    a.is_tapered() && b.is_tapered() && touch
 }
 
 /// The geometry of the result, or a first guess while the check cannot run.
@@ -575,6 +617,8 @@ fn draw_loads(sk: &mut Sketch, i: &WoodBeamInput, r: Option<&WoodBeamResult>, f:
     let self_plf = if i.self_weight { r.map(|r| r.section.weight_plf).unwrap_or(0.0) } else { 0.0 };
     let bh = 0.08 * s;
     let gap = 0.012 * s;
+    // Over a tapered band, for its label: on the band the slope would cross it.
+    let strip = 0.055 * s;
     let mut y = h + gap;
     let own = show == Show::Loads && i.self_weight;
     if own || self_plf > 0.0 {
@@ -591,52 +635,93 @@ fn draw_loads(sk: &mut Sketch, i: &WoodBeamInput, r: Option<&WoodBeamResult>, f:
     }
     let mut bands: Vec<&ses_wood::beam::EnteredBand> = e.bands.iter().filter(|b| b.full).collect();
     bands.extend(e.bands.iter().filter(|b| !b.full));
-    for b in bands {
+    // What the band drawn last was, and the height it stands on.
+    let mut before: Option<(&ses_wood::beam::EnteredBand, f64)> = None;
+    for (n, b) in bands.iter().copied().enumerate() {
         let (a, z) = (b.from_ft.clamp(lo, hi), b.to_ft.clamp(lo, hi));
         if !b.full && (b.from_ft < lo || b.from_ft >= hi || b.to_ft > hi + 1e-9) {
             sk.warnings.push(format!("{} runs past the beam ({}).", b.label, f.extent()));
         }
-        let width = if b.width_ft > 0.0 { format!("load width {} ft, ", trim(b.width_ft)) } else { String::new() };
+        let width = if b.width_ft != b.width_to_ft {
+            format!("load width {} to {} ft, ", trim(b.width_ft), trim(b.width_to_ft))
+        } else if b.width_ft > 0.0 {
+            format!("load width {} ft, ", trim(b.width_ft))
+        } else {
+            String::new()
+        };
         let at = if b.full { String::new() } else { format!(" [{} to {} ft]", trim(b.from_ft), trim(b.to_ft)) };
-        let none = b.w.iter().all(|w| *w == 0.0);
+        let none = b.w.iter().chain(&b.w_to).all(|w| *w == 0.0);
+        let tapered = b.is_tapered();
         // The band, or for a combination its parts of one intensity: a live
         // load is left off the spans where it would help.
-        let mut runs: Vec<(f64, f64, String)> = Vec::new();
+        let mut runs: Vec<(f64, f64, String, [f64; 2])> = Vec::new();
         match &parts {
             // What it makes on the beam; how it was entered is in its row.
-            None => runs.push((a, z, if none { amounts_text(&b.amounts) } else { plf_text(b.w) })),
+            None => runs.push((a, z, if none { amounts_text(&b.amounts) } else { plf_text(b.w, b.w_to) }, [height_at(b, a), height_at(b, z)])),
             Some(parts) => {
                 for (x0, x1, k) in parts {
                     let (x0, x1) = (x0.max(a), x1.min(z));
-                    let (w, how) = factored(*k, b.w);
-                    if x1 <= x0 || w.abs() < 1e-9 {
+                    if x1 <= x0 {
                         continue;
                     }
-                    let text = format!("{how} = {} plf", n0(w));
+                    let (w, how) = factored(*k, b.w_at(x0));
+                    let (w1, how1) = factored(*k, b.w_at(x1));
+                    if w.abs().max(w1.abs()) < 1e-9 {
+                        continue;
+                    }
+                    // A case that is zero at one end is still in the sum.
+                    let how = if how1.len() > how.len() { how1 } else { how };
                     match runs.last_mut() {
-                        Some(last) if (last.1 - x0).abs() < 1e-9 && last.2 == text => last.1 = x1,
-                        _ => runs.push((x0, x1, text)),
+                        // The next length under the same factors: one band.
+                        Some(last) if (last.1 - x0).abs() < 1e-9 && last.2 == how => {
+                            last.1 = x1;
+                            last.3[1] = w1;
+                        }
+                        _ => runs.push((x0, x1, how, [w, w1])),
                     }
                 }
+            }
+        }
+        if parts.is_some() {
+            for run in &mut runs {
+                run.2 = format!("{} = {} plf", run.2, ends(run.3[0], run.3[1]));
             }
         }
         if runs.is_empty() {
             continue;
         }
-        sk.tips.insert(format!("band-{}", b.row), format!("{}{at}: {width}{} = {}", b.label, amounts_text(&b.amounts), plf_text(b.w)));
-        for (n, (a, z, text)) in runs.into_iter().enumerate() {
+        // A tapered band is as high as its load, on its own scale, or on one
+        // scale with the band it meets, which stands beside it.
+        let peak = |b: &ses_wood::beam::EnteredBand| -> f64 {
+            let ends = [b.from_ft.max(lo), b.to_ft.min(hi)];
+            match &parts {
+                None => ends.map(|x| height_at(b, x).abs()).into_iter().fold(0.0, f64::max),
+                Some(parts) => parts.iter().flat_map(|(_, _, k)| ends.map(|x| factored(*k, b.w_at(x)).0.abs())).fold(0.0, f64::max),
+            }
+        };
+        let beside = before.filter(|(p, _)| meets(p, b));
+        let other = beside.map(|(p, _)| p).or(bands.get(n + 1).copied().filter(|q| meets(b, q)));
+        let top = peak(b).max(other.map_or(0.0, peak));
+        let share = |w: f64| if !tapered || top <= 0.0 { 1.0 } else { (w.abs() / top).min(1.0) };
+        if let Some((_, row)) = beside {
+            y = row;
+        }
+        before = Some((b, y));
+        sk.tips.insert(format!("band-{}", b.row), format!("{}{at}: {width}{} = {}", b.label, amounts_text(&b.amounts), plf_text(b.w, b.w_to)));
+        for (n, (a, z, text, w)) in runs.into_iter().enumerate() {
             if z <= a {
                 continue;
             }
             let id = if n == 0 { format!("band-{}", b.row) } else { format!("band-{}-{n}", b.row) };
-            sk.items.push(rect(id.clone(), a, y, z, y + bh, Fill::Diagram));
+            sk.items.push(band(id.clone(), a, z, y, bh, w.map(share)));
             // Wind and seismic are drawn in their colors, though no
             // gravity combination takes them.
-            let other = |case: &str| if b.amounts.iter().any(|a| a.not_gravity && a.case == case && a.value != 0.0) { 1.0 } else { 0.0 };
-            tint(id.clone(), &[b.w[0], b.w[1], b.w[2], b.w[3], other("W"), other("E")]);
-            sk.items.push(Item::Label { id: format!("{id}-t"), at: [(a + z) / 2.0, y + bh / 2.0], text: format!("{}{at}: {text}", b.label), input: Some(format!("/loads/{}", b.row)) });
+            let other = |case: &str| if b.amounts.iter().any(|a| a.not_gravity && a.case == case) { 1.0 } else { 0.0 };
+            let case = |k: usize| b.w[k].abs().max(b.w_to[k].abs());
+            tint(id.clone(), &[case(0), case(1), case(2), case(3), other("W"), other("E")]);
+            sk.items.push(Item::Label { id: format!("{id}-t"), at: [(a + z) / 2.0, if tapered { y + bh + strip / 2.0 } else { y + bh / 2.0 }], text: if text.is_empty() { format!("{}{at}", b.label) } else { format!("{}{at}: {text}", b.label) }, input: Some(format!("/loads/{}", b.row)) });
         }
-        y += bh + gap;
+        y += bh + gap + if tapered { strip } else { 0.0 };
     }
     // Point loads: arrows onto the top of the beam, through the bands,
     // longer for a larger load.

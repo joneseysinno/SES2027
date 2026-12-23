@@ -17,6 +17,10 @@
 //! [`TableEdit::Expr`]), as if each type had a column of its own: how a row
 //! stores its amounts, and the paths of their expressions, do not depend on
 //! how the table shows them.
+//!
+//! In a row that tapers ([`TableCell::tapers`]) a line has a second box, for
+//! the amount at the row's To end: `[S v] [280] to [0] plf`. Its column is
+//! the type's id and [`AMOUNT_TO`]. Blank is the same at both ends.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -27,6 +31,9 @@ use super::engineer_input::next_id;
 use super::input_table::RowKeys;
 use crate::expr::format_number;
 use super::{CellValue, Choice, ChoiceEntry, EngineerInput, NameValue, TableCell, TableEdit};
+
+/// Ends the column id of a line's second amount.
+pub const AMOUNT_TO: &str = "_to";
 
 /// A type a line may have.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +51,18 @@ pub struct AmountLine {
     pub id: String,
     /// A [`CellValue::Number`].
     pub cell: TableCell,
+    /// The amount at the row's To end, in a row that tapers.
+    pub to: Option<TableCell>,
+}
+
+impl AmountLine {
+    pub fn new(id: impl Into<String>, cell: TableCell) -> Self {
+        Self { id: id.into(), cell, to: None }
+    }
+
+    fn cells(&self) -> impl Iterator<Item = &TableCell> {
+        std::iter::once(&self.cell).chain(&self.to)
+    }
 }
 
 /// The types line `own` may have: its own and those no other line has. The
@@ -83,7 +102,8 @@ fn with_commas(v: f64) -> String {
     out + rest
 }
 
-/// The folded cell: `D 150, L 400 plf`. The unit is said once for the
+/// The folded cell: `D 150, L 400 plf`, or `S 280 to 0 plf` in a row that
+/// tapers. The unit is said once for the
 /// amounts that share it: `W 900, E 700 lb, D 40 plf`.
 fn one_line(types: &[AmountType], lines: &[AmountLine], row_unit: &str) -> String {
     let units: Vec<String> = lines.iter().map(|l| unit_of(types, &l.id, row_unit)).collect();
@@ -93,6 +113,10 @@ fn one_line(types: &[AmountType], lines: &[AmountLine], row_unit: &str) -> Strin
         let value = match l.cell.value {
             CellValue::Number(Some(v)) => with_commas(v),
             _ => "—".into(),
+        };
+        let value = match l.to.as_ref().map(|t| &t.value) {
+            Some(CellValue::Number(Some(to))) => format!("{value} to {}", with_commas(*to)),
+            _ => value,
         };
         if i > 0 {
             out.push_str(", ");
@@ -117,6 +141,8 @@ pub(super) fn AmountLines(
     row: Option<usize>,
     /// Read only, with the reason.
     locked: Option<String>,
+    /// Each line has a second box, for the row's To end.
+    tapers: bool,
     expressions: bool,
     names: Vec<NameValue>,
     disabled: bool,
@@ -150,12 +176,15 @@ pub(super) fn AmountLines(
             });
         }
     };
-    let broken = lines.iter().any(|l| l.cell.invalid.is_some());
+    let broken = lines.iter().any(|l| l.cells().any(|c| c.invalid.is_some()));
     if count > 0 && !open() && !broken {
         let text = one_line(&types, &lines, &unit);
         let worked: Vec<String> = lines
             .iter()
-            .filter_map(|l| Some(format!("{} = {}", one_line(&types, std::slice::from_ref(l), &unit), l.cell.expr.as_ref()?)))
+            .filter_map(|l| {
+                let exprs: Vec<&str> = l.cells().filter_map(|c| c.expr.as_deref()).collect();
+                (!exprs.is_empty()).then(|| format!("{} = {}", one_line(&types, std::slice::from_ref(l), &unit), exprs.join(" to ")))
+            })
             .collect();
         let read_only = locked.is_some() || disabled;
         let title = locked.clone().unwrap_or_else(|| worked.join("; "));
@@ -232,6 +261,7 @@ pub(super) fn AmountLines(
                     line: lines.get(ix).cloned(),
                     row,
                     locked: locked.clone(),
+                    tapers,
                     expressions,
                     names: names.clone(),
                     disabled,
@@ -276,6 +306,7 @@ fn AmountRow(
     line: Option<AmountLine>,
     row: Option<usize>,
     locked: Option<String>,
+    tapers: bool,
     expressions: bool,
     names: Vec<NameValue>,
     disabled: bool,
@@ -290,23 +321,28 @@ fn AmountRow(
     let empty = line.is_none();
     let first = choices.first().cloned().unwrap_or_default();
     let col = line.as_ref().map_or_else(|| first.id.clone(), |l| l.id.clone());
-    let cell = line.map_or_else(|| TableCell::number(None), |l| l.cell);
+    let (cell, to) = line.map_or_else(|| (TableCell::number(None), None), |l| (l.cell, l.to));
+    let to = to.unwrap_or_else(|| TableCell::number(None));
+    let to_value = match to.value {
+        CellValue::Number(v) => v,
+        _ => None,
+    };
     let value = match cell.value {
         CellValue::Number(v) => v,
         _ => None,
     };
     let send = {
         let held = held.clone();
-        move |col: String, value: f64| {
-            let value = CellValue::Number(Some(value));
+        move |col: String, value: Option<f64>| {
+            let value = CellValue::Number(value);
             on_edit.call(match row {
                 Some(row) => TableEdit::Set { row, col, value },
                 None => TableEdit::Add { col, value, expr: held.borrow_mut().take() },
             });
         }
     };
-    let on_expr = expressions.then(|| {
-        let col = col.clone();
+    let on_expr = |col: String| expressions.then(|| {
+        let held = held.clone();
         EventHandler::new(move |expr: Option<String>| match row {
             // A number typed into the empty line has no expression to forget.
             Some(_) if empty && expr.is_none() => {}
@@ -318,13 +354,16 @@ fn AmountRow(
         let (send, col) = (send.clone(), col.clone());
         move |to: String| match (empty, row) {
             // The type first: the line is there, its amount to come.
-            (true, _) => send(to, 0.0),
+            (true, _) => send(to, Some(0.0)),
             (false, Some(row)) if to != col => on_edit.call(TableEdit::Retype { row, from: col.clone(), to }),
             _ => {}
         }
     };
     let (on_mount, on_tab, on_enter) = (tabbed.0.clone(), tabbed.0.clone(), tabbed.0);
-    let (gone, amount_col) = (col.clone(), col.clone());
+    let on_tab_to = on_tab.clone();
+    let (gone, amount_col, to_col) = (col.clone(), col.clone(), format!("{col}{AMOUNT_TO}"));
+    let (on_expr, on_expr_to) = (on_expr(col.clone()), on_expr(to_col.clone()));
+    let send_to = send.clone();
     // Also what a message calls the amount.
     let name = types_label(&choices, &col);
     let title = match row {
@@ -337,7 +376,12 @@ fn AmountRow(
     rsx! {
         div {
             id: "{id}",
-            class: if empty { "it-line blank" } else { "it-line" },
+            class: match (empty, tapers) {
+                (true, true) => "it-line tapers blank",
+                (true, false) => "it-line blank",
+                (false, true) => "it-line tapers",
+                (false, false) => "it-line",
+            },
             onmounted: {
                 let id = id.clone();
                 move |_| {
@@ -364,31 +408,63 @@ fn AmountRow(
             div {
                 class: "it-cell",
                 onkeydown: move |e: KeyboardEvent| {
-                    if empty && e.key() == Key::Tab && !e.modifiers().shift() {
+                    // With a second box, Tab goes there first.
+                    if empty && !tapers && e.key() == Key::Tab && !e.modifiers().shift() {
                         on_tab.set(true);
                     }
                 },
                 EngineerInput {
                     compact: true,
                     value,
-                    unit,
+                    unit: unit.clone(),
                     optional: empty,
                     // The empty line waits until the box is left: a
                     // half-typed number is not a load.
                     live: !empty,
                     expr: cell.expr,
                     on_expr,
-                    names,
+                    names: names.clone(),
                     invalid: cell.invalid,
-                    locked,
+                    locked: locked.clone(),
                     disabled,
-                    title,
+                    title: if tapers { format!("{title}, at From") } else { title.clone() },
                     placeholder: "0",
                     on_value: move |v: Option<f64>| {
-                        if let Some(v) = v {
+                        if v.is_some() {
                             send(amount_col.clone(), v);
                         }
                     },
+                }
+            }
+            if tapers {
+                span { class: "it-unit", "to" }
+                div {
+                    class: "it-cell",
+                    onkeydown: move |e: KeyboardEvent| {
+                        if empty && e.key() == Key::Tab && !e.modifiers().shift() {
+                            on_tab_to.set(true);
+                        }
+                    },
+                    EngineerInput {
+                        compact: true,
+                        value: to_value,
+                        unit,
+                        optional: true,
+                        live: !empty,
+                        expr: to.expr,
+                        on_expr: on_expr_to,
+                        names,
+                        invalid: to.invalid,
+                        locked,
+                        disabled,
+                        title: format!("{title}, at To"),
+                        placeholder: "same",
+                        on_value: move |v: Option<f64>| {
+                            if !empty || v.is_some() {
+                                send_to(to_col.clone(), v);
+                            }
+                        },
+                    }
                 }
             }
             span { class: "it-unit", "{shown_unit}" }
@@ -423,10 +499,14 @@ mod tests {
     #[test]
     fn a_folded_cell_reads_like_the_pictures_label() {
         let of = |id: &str, label: &str, unit: &str| AmountType { choice: Choice::new(id, label), unit: unit.into() };
-        let line = |id: &str, v: f64| AmountLine { id: id.into(), cell: TableCell::number(v) };
+        let line = |id: &str, v: f64| AmountLine::new(id, TableCell::number(v));
         let types = [of("dead", "D", ""), of("live", "L", ""), of("snow", "S", "")];
         assert_eq!(one_line(&types, &[line("dead", 15.0), line("live", 40.5)], "psf"), "D 15, L 40.5 psf");
         assert_eq!(one_line(&types, &[line("snow", 1200.0)], "lb"), "S 1,200 lb");
+        // A row that tapers says both ends; a blank second box is the same.
+        let to = |l: AmountLine, v: Option<f64>| AmountLine { to: Some(TableCell::number(v)), ..l };
+        let lines = [to(line("dead", 120.0), None), to(line("snow", 1280.0), Some(0.0))];
+        assert_eq!(one_line(&types, &lines, "plf"), "D 120, S 1,280 to 0 plf");
         let mixed = [of("wind", "W", "lb"), of("seismic", "E", "lb"), of("dead", "D", "plf")];
         let lines = [line("wind", -900.0), line("seismic", 1234567.0), line("dead", 40.0)];
         assert_eq!(one_line(&mixed, &lines, ""), "W -900, E 1,234,567 lb, D 40 plf");
@@ -437,7 +517,7 @@ mod tests {
         let types: Vec<AmountType> = ["dead", "live", "snow"]
             .map(|id| AmountType { choice: Choice::plain(id), unit: String::new() })
             .to_vec();
-        let line = |id: &str| AmountLine { id: id.into(), cell: TableCell::number(1.0) };
+        let line = |id: &str| AmountLine::new(id, TableCell::number(1.0));
         let ids = |own: Option<&str>, lines: &[AmountLine]| {
             open_types(&types, lines, own).into_iter().map(|c| c.id).collect::<Vec<_>>()
         };

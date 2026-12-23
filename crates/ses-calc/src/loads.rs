@@ -18,6 +18,10 @@ pub struct CaseAmount {
     pub load: String,
     #[serde(default)]
     pub value: f64,
+    /// Where the row's load tapers: what `value` has become at the row's To
+    /// end. `None`: it stays the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<f64>,
     /// Unit `value` is stored in. Empty means the sheet's unit.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub unit: String,
@@ -28,6 +32,7 @@ impl CaseAmount {
         Self {
             load: load.into(),
             value,
+            to: None,
             unit: unit.into(),
         }
     }
@@ -64,6 +69,14 @@ pub struct TypedLoad {
     /// Tributary width, ft. Pressure times this width is a line load.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub width_ft: f64,
+    /// What tapers from From to To: [`TAPER_WIDTH`], [`TAPER_LOAD`], or empty
+    /// for a uniform load. Read it with [`taper_of`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub taper: String,
+    /// The tributary width at To, ft, when the width tapers. `None`: the
+    /// same as `width_ft`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_to_ft: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cases: Vec<CaseAmount>,
     /// Height above the base, when the sheet places a force on a wall.
@@ -119,6 +132,33 @@ impl TypedLoad {
         };
         in_unit(c.value, &c.unit, unit, self.width_ft, span_ft)
     }
+
+    /// The magnitude of `load` at the row's To end, in `unit`: the same as
+    /// [`Self::in_unit`] unless the row tapers.
+    pub fn in_unit_at_to(&self, load: &str, unit: &str, span_ft: f64) -> f64 {
+        let Some(c) = self.amount(load) else {
+            return 0.0;
+        };
+        let taper = taper_of(self);
+        let value = c.to.filter(|_| taper == TAPER_LOAD).unwrap_or(c.value);
+        in_unit(value, &c.unit, unit, self.width_at_to(), span_ft)
+    }
+
+    /// The tributary width at the row's To end, ft.
+    pub fn width_at_to(&self) -> f64 {
+        self.width_to_ft.filter(|_| taper_of(self) == TAPER_WIDTH).unwrap_or(self.width_ft)
+    }
+
+    /// Set what `load` has become at the To end. `None`: the same as at
+    /// From. A type the row does not carry yet starts from zero.
+    pub fn set_amount_to(&mut self, load: &str, to: Option<f64>, unit: &str) {
+        if self.amount(load).is_none() && to.is_some() {
+            self.cases.push(CaseAmount::new(load, 0.0, unit));
+        }
+        if let Some(c) = self.cases.iter_mut().find(|c| c.load == load) {
+            c.to = to;
+        }
+    }
 }
 
 /// A magnitude column of a [`LoadList`]: the load type (`dead`), its short
@@ -151,7 +191,8 @@ pub enum RowRule {
 /// The screen draws its table from this and the expressions are worked with
 /// it, on the page and on the server alike. A cell goes by the path
 /// `/loads/2/dead`: list, row, column. The column is a load type, or
-/// `width`, `x`, `from`, `to`, `height`. That is a name for the cell, not a
+/// `width`, `x`, `from`, `to`, `height`. A row that tapers has a second
+/// number, at its To end: `width_to`, `dead_to` ([`at_to`]). That is a name for the cell, not a
 /// place in the JSON, where a row keeps its magnitudes as a list of cases
 /// ([`LoadList::cell`] finds it).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -161,6 +202,10 @@ pub struct LoadList {
     pub columns: Vec<LoadColumn>,
     #[serde(default)]
     pub rows: RowRule,
+    /// A row may taper from From to To ([`TypedLoad::taper`]). Only for a
+    /// method that reads both ends.
+    #[serde(default)]
+    pub tapers: bool,
 }
 
 /// One number of a load row.
@@ -183,7 +228,14 @@ impl LoadList {
                 .map(|(id, label)| LoadColumn { id: (*id).into(), label: (*label).into(), unit: unit.into() })
                 .collect(),
             rows: RowRule::Same,
+            tapers: false,
         }
+    }
+
+    /// The method reads loads that taper.
+    pub fn tapers(mut self) -> Self {
+        self.tapers = true;
+        self
     }
 
     /// Rows take their unit, and which columns they use, from `rule`.
@@ -218,10 +270,15 @@ impl LoadList {
         let kind = (self.rows == RowRule::Kind).then(|| kind_of(load));
         match col {
             "width" => kind.is_none_or(|k| k == "area"),
+            "width_to" => self.tapers && taper_of(load) == TAPER_WIDTH,
             "x" => kind.is_none_or(|k| k == "point"),
             "from" | "to" => kind.is_none_or(|k| k != "point"),
             "height" => true,
-            id => load.is_entered() && self.columns.iter().any(|c| c.id == id),
+            id => {
+                let tapered = self.tapers && taper_of(load) == TAPER_LOAD;
+                let id = if tapered { id.strip_suffix(AT_TO).unwrap_or(id) } else { id };
+                load.is_entered() && self.columns.iter().any(|c| c.id == id)
+            }
         }
     }
 
@@ -234,10 +291,17 @@ impl LoadList {
         let ft = |value: Option<f64>| Some(LoadCell { unit: "ft".into(), value });
         match col {
             "width" => ft(Some(load.width_ft)),
+            "width_to" => ft(load.width_to_ft),
             "x" => ft(load.x_ft),
             "from" => ft(load.from_ft),
             "to" => ft(load.to_ft),
             "height" => ft(load.height_ft),
+            id if self.end_of(id).is_some() => {
+                let column = self.end_of(id)?;
+                let unit = self.magnitude_unit(load, column);
+                let value = load.amount(&column.id).and_then(|c| c.to.filter(|_| c.unit.is_empty() || c.unit == unit));
+                Some(LoadCell { unit: unit.into(), value })
+            }
             id => {
                 let unit = self.magnitude_unit(load, self.columns.iter().find(|c| c.id == id)?);
                 let value = match load.amount(id) {
@@ -260,6 +324,10 @@ impl LoadList {
                 load.width_ft = value;
                 ("width_ft", v)
             }
+            "width_to" => {
+                load.width_to_ft = Some(value);
+                ("width_to_ft", v)
+            }
             "x" => {
                 load.x_ft = Some(value);
                 ("x_ft", v)
@@ -277,15 +345,53 @@ impl LoadList {
                 ("height_ft", v)
             }
             id => {
-                load.set_amount(id, value, &unit);
+                match self.end_of(id) {
+                    Some(c) => load.set_amount_to(&c.id, Some(value), &unit),
+                    None => load.set_amount(id, value, &unit),
+                }
                 ("cases", serde_json::to_value(&load.cases).ok()?)
             }
         })
     }
 
+    /// The magnitude column whose To end `col` is (`dead_to`).
+    fn end_of(&self, col: &str) -> Option<&LoadColumn> {
+        let id = col.strip_suffix(AT_TO)?;
+        self.columns.iter().find(|c| c.id == id)
+    }
+
     /// The header of the column `col`, for a message.
-    pub fn column_label<'a>(&'a self, col: &'a str) -> &'a str {
-        self.columns.iter().find(|c| c.id == col).map(|c| c.label.as_str()).unwrap_or(col)
+    pub fn column_label(&self, col: &str) -> String {
+        match self.end_of(col) {
+            Some(c) => format!("{} at To", c.label),
+            None if col == "width_to" => "width at To".into(),
+            None => self.columns.iter().find(|c| c.id == col).map_or(col, |c| c.label.as_str()).to_string(),
+        }
+    }
+}
+
+/// The tributary width runs from `width_ft` to `width_to_ft`: a hip, a wall
+/// at an angle to the beam. The pressures stay.
+pub const TAPER_WIDTH: &str = "width";
+/// Each magnitude runs from its `value` to its `to`: drifted snow, a gable
+/// wall, soil on a slope.
+pub const TAPER_LOAD: &str = "load";
+
+/// Ends the name of a column's second number, at the row's To end.
+pub const AT_TO: &str = "_to";
+
+/// The column of `col`'s value at the row's To end.
+pub fn at_to(col: &str) -> String {
+    format!("{col}{AT_TO}")
+}
+
+/// What tapers in `load`: [`TAPER_WIDTH`] (an area load only),
+/// [`TAPER_LOAD`], or nothing. A point load has no length to taper over.
+pub fn taper_of(load: &TypedLoad) -> &'static str {
+    match (kind_of(load), load.taper.as_str()) {
+        ("area", TAPER_WIDTH) => TAPER_WIDTH,
+        ("area" | "line", TAPER_LOAD) => TAPER_LOAD,
+        _ => "",
     }
 }
 
@@ -539,6 +645,32 @@ mod tests {
         assert!((in_unit(2400.0, "lb", "kips", 0.0, 0.0) - 2.4).abs() < 1e-9);
         assert!((in_unit(2400.0, "lb", "plf", 0.0, 12.0) - 200.0).abs() < 1e-9);
         assert_eq!(in_unit(15.0, "", "plf", 0.0, 0.0), 15.0);
+    }
+
+    #[test]
+    fn a_tapered_row_has_two_ends() {
+        let list = LoadList::new("/loads", "Loads", "", &[("dead", "D"), ("snow", "S")]).rows(RowRule::Kind).tapers();
+        let mut hip = TypedLoad { place: "area".into(), width_ft: 8.0, taper: TAPER_WIDTH.into(), ..TypedLoad::entered("Hip") };
+        hip.set_amount("dead", 15.0, "psf");
+        assert_eq!(hip.in_unit_at_to("dead", "plf", 0.0), 120.0, "blank: the same at both ends");
+        assert!(list.uses(&hip, "width_to") && !list.uses(&hip, "dead_to"));
+        list.write(&mut hip, "width_to", 0.0).unwrap();
+        assert_eq!((hip.in_unit("dead", "plf", 0.0), hip.in_unit_at_to("dead", "plf", 0.0)), (120.0, 0.0));
+
+        let mut drift = TypedLoad { width_ft: 0.0, ..hip.clone() };
+        drift.place = "line".into();
+        assert_eq!(taper_of(&drift), "", "a line load has no width to taper");
+        drift.taper = TAPER_LOAD.into();
+        drift.cases.clear();
+        assert_eq!(list.cell(&drift, "snow_to"), Some(LoadCell { unit: "plf".into(), value: None }));
+        assert_eq!(list.write(&mut drift, "snow_to", 90.0).unwrap().0, "cases");
+        assert_eq!((drift.in_unit("snow", "plf", 0.0), drift.in_unit_at_to("snow", "plf", 0.0)), (0.0, 90.0));
+        assert_eq!(list.column_label("snow_to"), "S at To");
+        // A point load does not taper, nor does a row of a method that
+        // reads one end only.
+        drift.x_ft = Some(3.0);
+        assert_eq!(taper_of(&drift), "");
+        assert!(!LoadList { tapers: false, ..list }.uses(&hip, "width_to"));
     }
 
     #[test]
