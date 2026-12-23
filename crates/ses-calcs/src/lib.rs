@@ -49,6 +49,8 @@ mod citations;
 #[cfg(test)]
 mod crosscheck;
 #[cfg(test)]
+mod bailey_beams;
+#[cfg(test)]
 mod goldens;
 #[cfg(test)]
 mod explained;

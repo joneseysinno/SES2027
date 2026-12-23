@@ -8,10 +8,12 @@
 use ses_calc::continuous::{Piece, Point, Segment, SpanLoads, shape_grid};
 use ses_calc::stiffness;
 use ses_calc::work::{CheckRow, SecondLook, StepTable, WorkStep};
+use ses_wood::beam::wind::{WindCheck, wind_loads};
 use ses_wood::beam::{ComboCheck, MemberKind, TotalBasis, WoodBeamInput, WoodBeamResult, case_loads, entered_loads, section_of, shear_face_ft, shear_modulus};
 
 use super::work::{n0, short};
 
+const WIND: &str = " with wind";
 const CASES: [&str; 4] = ["D", "L", "S", "Lr"];
 
 /// A step's table before it knows its step's number.
@@ -302,7 +304,64 @@ pub fn opened(i: &WoodBeamInput, r: &WoodBeamResult) -> Opened {
     if let Some(t) = deflection_table(i, r) {
         tables.push(("Deflection, Deflected shape".into(), t));
     }
+    if let Some(w) = &r.wind {
+        wind_steps(i, r, w, &mut steps, &mut tables);
+    }
     Opened { steps, tables }
+}
+
+/// The combinations with wind, and what they pull up at the supports.
+fn wind_steps(i: &WoodBeamInput, r: &WoodBeamResult, w: &WindCheck, steps: &mut Vec<WorkStep>, tables: &mut Vec<(String, StepTable)>) {
+    let edition = ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone());
+    let refs = || vec![format!("{edition} 2.4.1"), "NDS 2024 Table 2.3.2".into()];
+    let title = "Every wind combination";
+    let (cb, cv) = (w.bending(), w.shear());
+    let s = r.section.s;
+    steps.push(WorkStep {
+        refs: refs(),
+        note: if cb.hogging {
+            format!("The beam bends upward, with its bottom edge in compression and unbraced for {} ft.", d3(w.lu_ft))
+        } else {
+            "The beam bends downward, as under gravity load.".into()
+        },
+        ..WorkStep::new(
+            title,
+            "fb = M·12 / S;  fv = 1.5·V / A",
+            &format!("fb = {} × 12 / {} = {} psi;  fv = 1.5 × {} / {} = {} psi", d1(cb.m), d3(s), d1(cb.fb_actual), d1(cv.v_design), d3(r.section.area), d1(cv.fv_actual)),
+            &format!("bending: {} governs at {} of Fb′ {} psi;  shear: {} governs at {} of Fv′ {} psi", cb.name, pct(cb.bending_ratio), n0(cb.fb_adj), cv.name, pct(cv.shear_ratio), n0(cv.fv_adj)),
+        )
+    });
+    let rows = w
+        .combos
+        .iter()
+        .map(|c| {
+            vec![c.name.clone(), factor(c.cd), format!("{}{}", if c.hogging { "−" } else { "" }, n0(c.m)), d3(c.cl), n0(c.fb_actual), n0(c.fb_adj), pct(c.bending_ratio), n0(c.v_design), n0(c.fv_actual), n0(c.fv_adj), pct(c.shear_ratio)]
+        })
+        .collect();
+    tables.push((title.into(), table("Every ASD combination with wind (− bends upward)", &["Combination", "CD", "M, ft·lb", "CL", "fb, psi", "Fb′, psi", "fb/Fb′", "V, lb", "fv, psi", "Fv′, psi", "fv/Fv′"], rows)));
+
+    let title = "Reactions with wind";
+    let worst = (0..w.uplift.len()).max_by(|a, b| w.uplift[*a].0.total_cmp(&w.uplift[*b].0)).unwrap_or(0);
+    let names = &r.geometry.names;
+    let (subst, result) = if w.lifts() {
+        let (up, combo) = &w.uplift[worst];
+        let k = w.combos.iter().find(|c| c.name == *combo).map_or([0.0; 5], |c| c.k);
+        // The combination that lifts has dead and wind load alone or with
+        // loads that hold the beam down.
+        let parts: Vec<String> = (0..5)
+            .filter(|c| k[*c] != 0.0)
+            .map(|c| format!("{} × ({})", factor(k[c]), d1(r.reactions[c].all[worst])))
+            .collect();
+        (format!("R_{} = {} = {} lb", names[worst], parts.join(" + "), d1(-up)), format!("Support {}: {} lb net uplift under {combo}. Tie the beam down.", names[worst], n0(*up)))
+    } else {
+        ("every reaction of the table is positive".into(), "no support is lifted".into())
+    };
+    steps.push(WorkStep { refs: refs(), note: "Dead load counts at 0.6 where it holds the beam down.".into(), ..WorkStep::new(title, "R = k_D·D + k_L·L + k_S·S + k_Lr·Lr + k_W·W, up on the beam positive", &subst, &result) });
+    let mut head = vec!["Combination".to_string()];
+    head.extend(names.iter().map(|n| format!("R at {n}, lb")));
+    let rows = w.combos.iter().map(|c| std::iter::once(c.name.clone()).chain(c.r.iter().map(|x| n0(*x))).collect()).collect();
+    let head: Vec<&str> = head.iter().map(String::as_str).collect();
+    tables.push((title.into(), table("Reactions of every combination with wind (negative: the support is pulled up)", &head, rows)));
 }
 
 fn factors_table(i: &WoodBeamInput, r: &WoodBeamResult, cb: &ComboCheck, cv: &ComboCheck) -> StepTable {
@@ -407,7 +466,8 @@ pub fn checks(i: &WoodBeamInput, r: &WoodBeamResult) -> Vec<CheckRow> {
     r.items
         .iter()
         .map(|x| {
-            let (d, c, code) = match x.name.as_str() {
+            let (base, windy) = x.name.strip_suffix(WIND).map_or((x.name.as_str(), false), |b| (b, true));
+            let (d, c, code) = match base {
                 "Bending" => ("fb", "Fb′", "NDS 2024 3.3".to_string()),
                 "Shear" => ("fv", "Fv′", "NDS 2024 3.4.2".into()),
                 "Bearing" => ("ℓb needed", "ℓb", "NDS 2024 3.10".into()),
@@ -416,6 +476,7 @@ pub fn checks(i: &WoodBeamInput, r: &WoodBeamResult) -> Vec<CheckRow> {
             };
             CheckRow {
                 label: match x.name.as_str() {
+                    "Bearing with wind" => format!("Bearing at {}{WIND}", r.wind.as_ref().map_or("", |w| r.geometry.names[w.bearing.at].as_str())),
                     "Bearing" => format!("Bearing at {}", r.bearing.end),
                     n => n.to_string(),
                 },
@@ -426,7 +487,7 @@ pub fn checks(i: &WoodBeamInput, r: &WoodBeamResult) -> Vec<CheckRow> {
                 unit: x.unit.clone(),
                 ratio: x.ratio,
                 at: x.combo.clone(),
-                code,
+                code: if windy && base != "Bearing" { format!("{code}, CD {}", factor(r.wind.as_ref().map_or(1.0, |w| w.combos[0].cd))) } else { code },
             }
         })
         .collect()
@@ -445,6 +506,9 @@ pub fn passes_on(r: &WoodBeamResult) -> StepTable {
         .filter(|x| x.max.iter().chain(&x.min).any(|v| v.abs() > 0.5))
         .map(|x| std::iter::once(short(&x.case).to_string()).chain(x.max.iter().zip(&x.min).map(|(hi, lo)| least(*hi, *lo))).collect())
         .collect();
+    if let Some(w) = r.wind.as_ref().filter(|w| w.lifts()) {
+        rows.push(std::iter::once("Net uplift, ASD".to_string()).chain(w.uplift.iter().map(|(up, combo)| if *up > 0.5 { format!("{} ({combo})", n0(*up)) } else { "none".into() })).collect());
+    }
     rows.push(std::iter::once("Largest ASD".to_string()).chain(r.bearings.iter().map(|b| format!("{} ({})", n0(b.reaction), b.combo))).collect());
     StepTable { steps: Vec::new(), title: "Loads to the supports below, by case (unfactored)".into(), head, rows }
 }
@@ -480,6 +544,14 @@ pub fn second(i: &WoodBeamInput, r: &WoodBeamResult) -> Vec<SecondLook> {
             out.push(look(format!("Reaction at {name}, {}", cb.name), FEM, cb.r[k], s.reactions[k], "lb", 0.002));
         }
         out.push(look(format!("Largest moment, {}", cb.name), FEM, cb.m, if cb.hogging { s.hogging } else { s.sagging }, "ft·lb", 0.005));
+    }
+    if let (Some(w), Ok((sec, _))) = (&r.wind, section_of(i))
+        && let Ok(wind) = wind_loads(i, &sec, line)
+        && let Some(s) = stiffness::solve(line, &wind.pieces, &wind.points, r.deflection.ei, None)
+    {
+        for (k, name) in g.names.iter().enumerate() {
+            out.push(look(format!("Reaction at {name}, wind alone"), FEM, w.reactions[k], s.reactions[k], "lb", 0.002));
+        }
     }
     if !g.is_continuous() {
         let (a, b) = ends(&shear_loads(i, r, cv), line.length(), line.start);
