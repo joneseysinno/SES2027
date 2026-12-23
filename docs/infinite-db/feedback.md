@@ -745,6 +745,20 @@ a plan and on each pass of the watcher.
 
 ## Measurements
 
+Workflows (ADR 0133), 2026-12-23, infinite-db `=0.6.1`, 4-core cloud
+container (Linux), release build, one run
+(`cargo test --release -p suite-plan --all-features how_long -- --ignored --nocapture`).
+Jobs of 100 steps, each waiting on one signal and with one reaction; the
+signal is a test one that costs nothing, so real suites add their own reads:
+
+| Operation | Time | Entry |
+| --- | --- | --- |
+| lay out 100 steps on a new job | 16 ms | |
+| open the plan | 2.6 ms | |
+| the watcher's pass after a commit, 1 job | 2.6 ms | F-21, R-13 |
+| the same, 20 jobs | 76 ms | F-21, R-13 |
+| find version 1 of a template edited 200 times | 17 ms | F-23 |
+
 Same container, 2026-12-22, infinite-db `=0.6.1` (reader `=0.2.0`):
 pinned(): take a cut under 1 µs (0.98 ms on 0.6.0, F-16); higraph 51 nodes
 among 2,600 links 1.04 ms (2.84 ms); commits_after 3 µs; put one node
