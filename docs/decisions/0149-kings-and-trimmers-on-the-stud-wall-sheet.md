@@ -1,4 +1,4 @@
-# 0148 Kings and trimmers are sized on the stud wall sheet
+# 0149 Kings and trimmers are sized on the stud wall sheet
 
 Status: Accepted 2026-12-23 (aj asked for sheets that size "with the forces
 applied to span, or wall", for "each member and every system")

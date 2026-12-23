@@ -110,7 +110,7 @@ hand
   Height × 12 / d, then FcE, then α, then CP; Fc′ = Fc* CP.
 
 topic compression | Compression
-steps Compression,
+steps Every load combination; Compression,
 eq fc = P / A ≤ Fc′
 cite nds-2024 @ 3.6 | Compression members.
 cite asce-7-22 @ 2.4.1 | ASD rows of the adopted edition (7-22 snow: 0.7S and 0.525S).

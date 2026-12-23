@@ -10,6 +10,7 @@ use ses_calc::work::{SUMMARY_KEY_ROWS, Work};
 use ses_wood::stud::{StudCheck, StudCombo, StudInput};
 
 use super::describe::{elevation, views};
+use super::opened;
 
 pub fn work(input: &Value, outcome: &Outcome) -> Work {
     match (serde_json::from_value::<StudInput>(input.clone()), serde_json::from_value::<StudCheck>(outcome.result.clone())) {
@@ -36,6 +37,23 @@ fn body(r: &StudCheck, c: &StudCombo, piece: &str, height_ft: f64, which: &[Diag
 
 pub fn work_of(i: &StudInput, r: &StudCheck) -> Work {
     let mut w = Work::of_steps(&r.steps);
+    // Citations name the edition, so the audit can look them up.
+    let asce = opened::edition(i);
+    for x in w.steps.iter_mut().flat_map(|s| s.refs.iter_mut()) {
+        for (from, to) in [("AWC NDS ", "NDS 2024 "), ("ASCE 7 ", &format!("{asce} ")), ("IBC ", "IBC 2024 ")] {
+            if let Some(rest) = x.strip_prefix(from) {
+                *x = format!("{to}{rest}");
+                break;
+            }
+        }
+    }
+    // Every combination comes right after the loads.
+    let (every, combos) = opened::every_combination(i, r);
+    let after = w.steps.iter().rposition(|s| s.title == "Load on one stud" || s.title.starts_with("Wind and earthquake")).map_or(w.steps.len(), |k| k + 1);
+    w.steps.insert(after, every);
+    for (k, s) in w.steps.iter_mut().enumerate() {
+        s.n = (k + 1).to_string();
+    }
     let pictures = views(i);
     let view = |id: &str| pictures.iter().find(|v| v.id == id).cloned();
     let combo = |t: &str| t.split_once(", ").and_then(|(_, n)| r.combos.iter().find(|c| c.name == n));
@@ -49,7 +67,7 @@ pub fn work_of(i: &StudInput, r: &StudCheck) -> Work {
         let opening = r.openings.iter().find(|o| t.ends_with(&format!(", {}", o.label)));
         if t == "Section" || t == ses_wood::own::OWN_STEP {
             add(&mut w, "section");
-        } else if t.starts_with("Load on one stud") {
+        } else if t.starts_with("Load on one stud") || t == opened::EVERY {
             add(&mut w, "loads");
         } else if t.starts_with("Slenderness") || t.starts_with("Euler") {
             add(&mut w, "height");
@@ -81,18 +99,36 @@ pub fn work_of(i: &StudInput, r: &StudCheck) -> Work {
         ("Studs".to_string(), r.section.label.clone()),
         ("Height, and the tallest that passes".to_string(), format!("{} ft, {} ft", num(i.height_ft), num(r.max_height_ft))),
     ];
-    // What gets built at each opening, then the checks, the worst first.
-    for o in &r.openings {
-        key.push((format!("{}, each side", capital(&o.label)), format!("({}) king{} {:.0}%, ({}) trimmer{} {:.0}%", o.kings, s(o.kings), o.king_ratio * 100.0, o.trimmers, s(o.trimmers), o.trimmer_ratio * 100.0)));
+    if i.plate != ses_wood::stud::Plate::Same {
+        key.push(("Plates".into(), i.plate.species(i.species).label().to_string()));
     }
-    let mut items: Vec<_> = r.items.iter().filter(|x| x.ratio > 0.0 && !x.name.ends_with("studs")).collect();
-    items.sort_by(|a, b| b.ratio.total_cmp(&a.ratio));
-    key.extend(items.iter().map(|x| (x.name.clone(), format!("{:.0}% ({})", x.ratio * 100.0, x.combo))));
+    for o in &r.openings {
+        key.push((format!("{}, each side", capital(&o.label)), format!("({}) king{} and ({}) trimmer{}", o.kings, s(o.kings), o.trimmers, s(o.trimmers))));
+    }
+    if let Some(c) = bent {
+        key.push(("Largest load on one stud".into(), format!("P = {} lb with M = {} in·lb ({})", num(c.p_lb.round()), num(c.m_in_lb.round()), c.name)));
+    }
     if key.len() > SUMMARY_KEY_ROWS {
         key.truncate(SUMMARY_KEY_ROWS - 1);
         key.push(("More".into(), "the rest is in the detailed results".into()));
     }
     w.key = key;
+    let mut tables = vec![(opened::EVERY.to_string(), combos)];
+    tables.extend(opened::counts(i, r));
+    for (title, mut t) in tables {
+        t.steps = w.steps.iter().filter(|s| s.title == title).map(|s| s.n.clone()).collect();
+        w.tables.push(t);
+    }
+    w.basis = opened::basis(i);
+    w.checks = opened::checks(i, r);
+    w.passes_on = Some(opened::passes_on(i, r));
+    // The king that works hardest, or the stud where there is no opening.
+    let hardest = r.openings.iter().filter(|o| o.king.m_in_lb > 0.0).max_by(|a, b| a.king_ratio.total_cmp(&b.king_ratio));
+    w.diagram = hardest
+        .map(|o| body(r, &o.king, &format!("one king, {}", o.label), i.height_ft, &[Diagram::Moment]))
+        .or_else(|| bent.map(|c| body(r, c, "one stud", i.height_ft, &[Diagram::Moment])))
+        .map(|b| b.view());
+    w.second = opened::second(i, r);
     w
 }
 
