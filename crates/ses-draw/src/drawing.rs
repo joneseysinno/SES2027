@@ -61,7 +61,7 @@ pub enum Shape {
         #[serde(default, skip_serializing_if = "none")]
         up: Length,
     },
-    /// A detail used here (ADR 0132): it sits on one of the faces it joins,
+    /// A detail used here (ADR 0133): it sits on one of the faces it joins,
     /// [`Piece::over`] is the other. The pull is its plate's thickness.
     /// `made` is worked out from the faces ([`Drawing::fit`]), never stored.
     Joint {

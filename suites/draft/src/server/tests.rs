@@ -3389,7 +3389,7 @@ mod pulled {
         assert!(matches!(w.draft.get_drawing(&dft, d.id), Err(SesError::NotFound(_))));
     }
 
-    /// ADR 0132: one detail and a small node for each place, and the graph
+    /// ADR 0133: one detail and a small node for each place, and the graph
     /// answers what a column holds up and where a detail is used.
     #[test]
     fn a_joint_is_stored_as_what_it_joins_and_its_detail() {

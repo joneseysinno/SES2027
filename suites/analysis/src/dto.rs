@@ -254,3 +254,39 @@ pub use ses_codes::checks::{CheckInput, CheckRec, Target as CheckTarget};
 /// The audit textbook: a method's commentary with its verification marks
 /// (ADR 0069); see `ses_book`.
 pub use ses_book::{BookSummary, BookView, CheckView as BookCheck, MarkInput, MarkView, TopicView};
+
+pub use ses_book::audit::{ONE_IN, ProvenView, SheetAudit, SheetCheck, SheetCheckInput};
+pub use ses_book::{AUDITORS, CheckState};
+
+/// Mark a calculator proven, or take it back with a reason.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ProvenInput {
+    pub on: bool,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// A sheet picked for an audit check that still needs one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PickedSheet {
+    pub project: NodeRef,
+    /// The run, or the project for a criteria sheet.
+    pub sheet: NodeRef,
+    pub method: String,
+    pub method_name: String,
+    pub title: String,
+    /// The reader wrote it: someone else must check it.
+    pub own: bool,
+    /// An engineer did not agree with the numbers as they are.
+    pub disputed: bool,
+}
+
+/// An engineer's own view of results, shared by the office (ADR 0132).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResultViewDto {
+    pub id: NodeRef,
+    pub version: u64,
+    /// Who made it.
+    pub by: String,
+    pub slice: ses_report::Slice,
+}

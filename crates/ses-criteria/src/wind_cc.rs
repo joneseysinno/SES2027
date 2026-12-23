@@ -102,6 +102,7 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
     for b in &c.building.blocks {
         let k = |f: &str| format!("wind_cc/{}/{f}", b.id);
         let h = wind_height(b);
+        frame.at(&format!("{}: components and cladding", b.name));
         let Some((qh, _, qc)) = cx.qz(h, cx.kd_cc) else { continue };
         if b.porch {
             out.notes.push(format!(

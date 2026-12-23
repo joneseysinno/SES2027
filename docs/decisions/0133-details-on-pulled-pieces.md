@@ -1,4 +1,4 @@
-# 0132 Details that join pulled pieces
+# 0133 Details that join pulled pieces
 
 Status: Accepted 2026-12-23 (aj: "we can add a detail easily between the column end face to the beam bottom face to show how the beam and column are connected. the project could then easily add details to all the columns and beams with the same connection").
 
@@ -12,7 +12,7 @@ Context: a beam pulled onto a column (ADR 0128) sat on its end face with nothing
 * **Places are found from the relations first.** Where a beam sits on a column's end; then other columns whose end the beam's bottom would meet (within 1/32") once its own seat has a plate. Nothing is joined that would not fit.
 * **A detail in use is not rewritten** (as ADR 0102's pinned uses): a change makes a new one that says which it replaces, places on the old one are counted, and "Update them" moves them over. A place with its own thickness keeps it. An old one goes when nothing uses it.
 * **What stops fitting is said, not fixed**: a gap under the beam, a plate running into it, a beam that no longer passes over.
-* **In the graph**: space 80 `pull_detail`, `draft.detail_of` (detail, drawing), `draft.joins_face` (piece, over; attr `face`), `draft.made_to` (piece, detail). So it answers "where is this detail used" and "what does this column hold up".
+* **In the graph**: space 82 `pull_detail`, `draft.detail_of` (detail, drawing), `draft.joins_face` (piece, over; attr `face`), `draft.made_to` (piece, detail). So it answers "where is this detail used" and "what does this column hold up".
 * **From the library**: `Session::edit` takes a `ses_draw::Edit` (join, change, renew) and each is one step of undo.
 * **Every detail in the library has a picture** (`detail_art.rs`, schematic), tested to exist and to differ. Square, rectangular and round HSS are shelves of their own.
 

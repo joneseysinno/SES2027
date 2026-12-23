@@ -134,7 +134,7 @@ pub mod kinds {
     pub const JOINS_FACE: &str = "draft.joins_face";
     /// A joint (tail, role `piece`) - the detail it is made to (`detail`).
     pub const MADE_TO: &str = "draft.made_to";
-    /// A detail (tail, role `detail`) - its drawing (ADR 0132).
+    /// A detail (tail, role `detail`) - its drawing (ADR 0133).
     pub const DETAIL_OF: &str = "draft.detail_of";
     /// A drawing's piece that is a thing of the project's model (a wall
     /// something was drawn on): `piece` stands for `thing`.

@@ -5760,10 +5760,12 @@ name = "ses-report"
 version = "0.1.0"
 dependencies = [
  "calc-members",
+ "serde",
  "serde_json",
  "ses-book",
  "ses-calc",
  "ses-calcs",
+ "ses-criteria",
  "ses-figure",
 ]
 
@@ -6289,6 +6291,7 @@ dependencies = [
  "ses-framing",
  "ses-graph",
  "ses-ports",
+ "ses-report",
  "ses-system",
  "ses-system-store",
  "tempfile",
@@ -6311,6 +6314,7 @@ dependencies = [
  "ses-calc",
  "ses-calc-store",
  "ses-calc-ui",
+ "ses-calcs",
  "ses-check",
  "ses-criteria",
  "ses-framing",

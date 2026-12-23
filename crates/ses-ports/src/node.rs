@@ -396,12 +396,24 @@ pub mod spaces {
     // Never where it is in space. Allocated.
     pub const PULL_PIECE: SpaceDecl = SpaceDecl::new(79, "pull_piece");
 
-    // How two faces join, used wherever they meet (ADR 0132): a plate's
+    // A results view an engineer made (ADR 0132): its name and what it
+    // shows. Office wide, no project's data. `result_view.made_by`
+    // (view, person).
+    // Allocated.
+    pub const RESULT_VIEW: SpaceDecl = SpaceDecl::new(80, "result_view");
+
+    // An audit record (ses-book, ADR 0132): a calculator marked proven
+    // (`audit.proves`: record, book, by), or a sheet picked at random that
+    // an engineer checked (`audit.checks`: record, sheet, book, by).
+    // Allocated.
+    pub const AUDIT_RECORD: SpaceDecl = SpaceDecl::new(81, "audit_record");
+
+    // How two faces join, used wherever they meet (ADR 0133): a plate's
     // and bolts' sizes. `draft.detail_of` (detail, drawing);
     // `draft.made_to` (piece, detail), and `draft.joins_face` (piece,
     // over), attr `face`: what a joint joins besides what it sits on.
-    // Allocated. Next free id: 81.
-    pub const PULL_DETAIL: SpaceDecl = SpaceDecl::new(80, "pull_detail");
+    // Allocated. Next free id: 83.
+    pub const PULL_DETAIL: SpaceDecl = SpaceDecl::new(82, "pull_detail");
 }
 
 #[cfg(test)]

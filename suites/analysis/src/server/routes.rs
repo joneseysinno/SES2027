@@ -37,6 +37,14 @@ pub fn router(service: Arc<AnalysisService>) -> Router {
         .route("/books", get(books))
         .route("/books/{method}", get(book))
         .route("/books/{method}/marks", post(mark_book))
+        .route("/books/{method}/proven", post(set_proven))
+        .route("/books/{method}/sheets/{sheet}", get(sheet_audit).post(check_sheet))
+        .route("/picked-sheets", get(picked_sheets))
+        .route("/result-views", get(result_views).post(create_result_view))
+        .route(
+            "/result-views/{id}",
+            get(result_view).put(save_result_view).delete(delete_result_view),
+        )
         .with_state(service)
 }
 
@@ -210,4 +218,69 @@ async fn mark_book(
     Json(body): Json<MarkInput>,
 ) -> Result<Json<BookView>, SesError> {
     blocking(s, move |svc| svc.mark_book(&p, &method, body)).await
+}
+
+async fn set_proven(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(method): Path<String>,
+    Json(body): Json<ProvenInput>,
+) -> Result<Json<BookView>, SesError> {
+    blocking(s, move |svc| svc.set_proven(&p, &method, body)).await
+}
+
+async fn sheet_audit(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path((method, sheet)): Path<(String, NodeRef)>,
+) -> Result<Json<SheetAudit>, SesError> {
+    blocking(s, move |svc| svc.sheet_audit(&p, &method, sheet)).await
+}
+
+async fn check_sheet(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path((method, sheet)): Path<(String, NodeRef)>,
+    Json(body): Json<SheetCheckInput>,
+) -> Result<Json<SheetAudit>, SesError> {
+    blocking(s, move |svc| svc.check_sheet(&p, &method, sheet, body)).await
+}
+
+async fn picked_sheets(State(s): S, Extension(p): Extension<Principal>) -> Result<Json<Vec<PickedSheet>>, SesError> {
+    blocking(s, move |svc| svc.picked_sheets(&p)).await
+}
+
+async fn result_views(State(s): S) -> Result<Json<Vec<ResultViewDto>>, SesError> {
+    blocking(s, move |svc| svc.result_views()).await
+}
+
+async fn result_view(State(s): S, Path(id): Path<NodeRef>) -> Result<Json<ResultViewDto>, SesError> {
+    blocking(s, move |svc| svc.result_view(id)).await
+}
+
+async fn create_result_view(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Json(body): Json<ses_report::Slice>,
+) -> Result<Json<ResultViewDto>, SesError> {
+    blocking(s, move |svc| svc.create_result_view(&p, &body)).await
+}
+
+async fn save_result_view(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Query(expect): Query<ses_ports::ExpectVersion>,
+    Json(body): Json<ses_report::Slice>,
+) -> Result<Json<ResultViewDto>, SesError> {
+    blocking(s, move |svc| svc.save_result_view(&p, id, &body, expect)).await
+}
+
+async fn delete_result_view(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<StatusCode, SesError> {
+    blocking_raw(s, move |svc| svc.delete_result_view(&p, id)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -1731,3 +1731,99 @@ fn a_sheet_saved_by_an_older_method_opens_with_its_own_inputs() {
     node.needs_upgrade = false;
     assert_eq!(super::service::opened(w.svc.calcs.registry(), node.clone()).input, old["input"]);
 }
+
+#[test]
+fn an_engineers_own_result_view_is_saved_shared_and_refuses_a_stale_save() {
+    let w = world();
+    let aj = person(&w, &[Role::Engineer]);
+    let one = ses_report::Slice::one_page();
+    let mut copy = one.clone();
+    copy.name = "For the city".into();
+    let v = w.svc.create_result_view(&aj, &copy).unwrap();
+    assert_eq!((v.slice.clone(), v.by.as_str()), (copy.clone(), "n"));
+    // The same name again gets a number; a built-in's name is taken too.
+    assert_eq!(w.svc.create_result_view(&aj, &copy).unwrap().slice.name, "For the city 2");
+    assert_eq!(w.svc.create_result_view(&aj, &one).unwrap().slice.name, format!("{} 2", one.name));
+
+    let at = |n: u64| ses_ports::ExpectVersion { version: Some(n) };
+    let mut next = v.slice.clone();
+    next.show.insert(ses_report::slice::Kind::Steps);
+    next.hide.insert("tables/Bars".into());
+    let saved = w.svc.save_result_view(&aj, v.id, &next, at(v.version)).unwrap();
+    assert_eq!(saved.slice, next);
+    assert!(matches!(w.svc.save_result_view(&aj, v.id, &copy, at(v.version)), Err(SesError::Conflict(_))));
+    let mut clash = next.clone();
+    clash.name = "for the city 2".into();
+    assert!(matches!(w.svc.save_result_view(&aj, v.id, &clash, at(saved.version)), Err(SesError::Invalid(_))));
+
+    let reader = person(&w, &[]);
+    assert_eq!(w.svc.result_views().unwrap().len(), 3);
+    assert!(matches!(w.svc.create_result_view(&reader, &copy), Err(SesError::Forbidden(_))));
+    w.svc.delete_result_view(&aj, v.id).unwrap();
+    assert!(matches!(w.svc.result_view(v.id), Err(SesError::NotFound(_))));
+}
+
+#[test]
+fn picked_sheets_ask_another_engineer_until_the_calculator_is_proven() {
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    ses_book::seed(w.graph.as_ref()).unwrap();
+    let (aj, kim) = (person(&w, &[Role::Engineer]), person(&w, &[Role::Engineer]));
+    let project = project_with(&w, &[&aj, &kim]);
+    let mut picked = None;
+    for k in 0..60 {
+        let run = w.svc.create_run(&aj, project, new_run(&format!("Pad {k}"))).unwrap();
+        if ses_book::audit::picked(run.id, &run.calculator) {
+            picked = Some(run);
+            break;
+        }
+    }
+    let run = picked.expect("one in five is picked");
+    let method = run.calculator.clone();
+    let mine = |p: &Principal| w.svc.picked_sheets(p).unwrap().into_iter().filter(|s| s.sheet == run.id).collect::<Vec<_>>();
+    assert!(mine(&aj)[0].own && !mine(&kim)[0].own);
+
+    let a = w.svc.sheet_audit(&kim, &method, run.id).unwrap();
+    let agree = SheetCheckInput { agrees: true, note: String::new(), fingerprint: a.fingerprint };
+    assert!(matches!(w.svc.check_sheet(&aj, &method, run.id, agree.clone()), Err(SesError::Forbidden(_))));
+    assert!(!w.svc.check_sheet(&kim, &method, run.id, agree).unwrap().wanted());
+    assert!(mine(&kim).is_empty());
+
+    // Another input: the check no longer covers it.
+    let mut input = pad_input();
+    input["pad_length_ft"] = json!(9.0);
+    let save = SaveRun { title: run.title.clone(), input, exprs: Default::default() };
+    w.svc.update_run(&aj, run.id, save).unwrap();
+    assert_eq!(mine(&kim).len(), 1);
+
+    // Two engineers agree on every point, then it is proven: no more asking.
+    let on = ProvenInput { on: true, note: String::new() };
+    assert!(w.svc.set_proven(&aj, &method, on.clone()).is_err());
+    for t in w.svc.book(&method).unwrap().topics {
+        for c in &t.checks {
+            for p in [&aj, &kim] {
+                let m = MarkInput { topic: t.node.unwrap(), point: c.point.clone(), state: "agrees".into(), note: String::new() };
+                w.svc.mark_book(p, &method, m).unwrap();
+            }
+        }
+    }
+    assert!(w.svc.set_proven(&aj, &method, on).unwrap().proven.is_some());
+    assert!(mine(&kim).is_empty());
+    assert!(w.svc.sheet_audit(&kim, &method, run.id).unwrap().proven);
+}
+
+#[test]
+fn a_criteria_sheets_check_is_for_its_own_values() {
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    ses_book::seed(w.graph.as_ref()).unwrap();
+    let kim = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&kim]);
+    save_wind(&w, &kim, project, 0, 110.0).unwrap();
+    let at = |m: &str| w.svc.sheet_audit(&kim, m, project).unwrap().fingerprint;
+    let (snow, wind) = (at(ses_criteria::SNOW_ID), at(ses_criteria::SITE_ID));
+    save_wind(&w, &kim, project, 1, 130.0).unwrap();
+    assert_eq!(at(ses_criteria::SNOW_ID), snow);
+    assert_ne!(at(ses_criteria::SITE_ID), wind);
+    assert!(w.svc.sheet_audit(&kim, "crane_pad", project).is_err());
+}

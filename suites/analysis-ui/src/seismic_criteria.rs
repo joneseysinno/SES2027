@@ -105,6 +105,8 @@ pub fn SeismicBuildingWorkbench() -> Element {
             .about("Weights from the building drawn in Drafting: surface dead loads times plan areas, walls half a story up and down."),
     ];
 
+    let doc = super::report::SheetDoc::criteria(ses_criteria::SEISMIC_BUILDING_ID, &save.criteria(), &ses_ui::use_principal().name);
+
     rsx! {
         style { {SHEET_CSS} }
         style { {WEIGHT_CSS} }
@@ -220,7 +222,10 @@ pub fn SeismicBuildingWorkbench() -> Element {
                 }
             }
         }
-        super::result_views::ResultsPage { method: ses_criteria::SEISMIC_BUILDING_ID.to_string(), title: "Sheet",
+        super::result_views::ResultsPage {
+            doc,
+            sheet: Some(save.project_id()).filter(|p| !p.is_empty()),
+            title: "Sheet",
             match sheet {
                 None => rsx! { EmptyState { message: "Enter the building to see seismic forces." } },
                 Some(s) => rsx! {

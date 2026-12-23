@@ -12,6 +12,7 @@
 //! components times the area typed for that level, each component's psf
 //! being its dead load plus the 12.7.2 shares for its kind.
 
+use crate::work::hand;
 use serde::{Deserialize, Serialize};
 use ses_calc::sketch::{Item, Sketch, View};
 
@@ -899,6 +900,12 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
             Some(v) if v.value > 0.0 => *f / v.value,
             _ => 0.0,
         };
+        if let Some(v) = &v_elf {
+            let (e, wx) = lv[i];
+            let n = ses_calc::page_sheet::fmt_num;
+            hand(frame, "12.8.3", "Cvx", "Cvx = wx*hx^k/Σwh", format!("Cvx = {}*{}^{}/{}", n(wx / 1000.0), n(e), n(kv), n(sum_whk / 1000.0)), cvx);
+            hand(frame, "12.8.3", "Fx", "Fx = Cvx*V", format!("Fx = {}*{}", n(cvx), n(v.value)), *f);
+        }
         el.push(SheetLine::num(&format!("seismic_building/level/{}/cvx", i + 1), "Cvx", &format!("{}, distribution factor", level_label(i, lv[i].0)), cvx, "", "wx hx^k / Σ wi hi^k").cite(cite("12.8.3")));
         el.push(SheetLine::num(&format!("seismic_building/level/{}/fx_elf", i + 1), "Fx", &format!("{}, force, ELF", level_label(i, lv[i].0)), *f, "kips", "Cvx V").cite(cite("12.8.3")));
     }
@@ -929,6 +936,8 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     if let Some(v) = &v_simple {
         sl.push(SheetLine::num("seismic_building/v_simple", "V", "Base shear, simplified", v.value, "kips", "F SDS W / R").cite(Some(v.cite.clone())));
         for (i, f) in fx_simple.iter().enumerate() {
+            let n = ses_calc::page_sheet::fmt_num;
+            hand(frame, "12.14.8.2", "Fx", "Fx = wx*V/W", format!("Fx = {}*{}/{}", n(lv[i].1 / 1000.0), n(v.value), n(w)), *f);
             sl.push(SheetLine::num(&format!("seismic_building/level/{}/fx_simple", i + 1), "Fx", &format!("{}, force, simplified", level_label(i, lv[i].0)), *f, "kips", "wx / W V").cite(cite("12.14.8.2")));
         }
     }
@@ -955,11 +964,13 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     let mut dl = vec![SheetLine::text("seismic_building/procedure", "Procedure", procedure, if sb.use_simplified { "entered" } else { "default" })];
     if let Some(v) = &v {
         dl.push(SheetLine::num("seismic_building/v", "V", "Design base shear", v.value, "kips", procedure).cite(Some(v.cite.clone())).value_of("seismic.base_shear"));
+        hand(frame, "2.4.5", "0.7 V", "0.7 V = 0.7*V", format!("0.7 V = 0.7*{}", ses_calc::page_sheet::fmt_num(v.value)), 0.7 * v.value);
         dl.push(SheetLine::num("seismic_building/v_asd", "0.7 V", "Base shear for ASD", 0.7 * v.value, "kips", "0.7E").cite(cite("2.4.5")));
     }
     for (i, f) in fx.iter().enumerate() {
         dl.push(SheetLine::num(&format!("seismic_building/level/{}/fx", i + 1), "Fx", &level_label(i, lv[i].0), *f, "kips", "design").value_of("seismic.fx"));
     }
+    hand(frame, "Eq. 12.4-4a", "Ev", "Ev = 0.2*SDS*D", format!("Ev = 0.2*{}*1", ses_calc::page_sheet::fmt_num(sp.sds)), 0.2 * sp.sds);
     dl.push(SheetLine::num("seismic_building/ev", "Ev", "Vertical seismic, per unit dead", 0.2 * sp.sds, "× D", "0.2 SDS").cite(frame.cite(F, "Eq. 12.4-4a")));
     out.pods.insert(0, SheetPod { id: "design".into(), title: "Design forces".into(), lines: dl, notes: vec![] });
 
