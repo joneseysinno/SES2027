@@ -111,7 +111,8 @@ pub fn evaluate_retaining_wall(input: &Inputs, criteria: &DesignCriteria) -> Ret
         owned = Inputs { asce7: key, ..input.clone() };
         &owned
     };
-    let sdc = criteria.seismic.as_ref().map(|s| s.sdc.as_str());
+    let motion = criteria.motion().values;
+    let sdc = motion.as_ref().map(|s| s.sdc.as_str());
     let sheet_for = |w: &Inputs| {
         let mut sheet = analyze_for(w, sdc);
         finite(&mut sheet);

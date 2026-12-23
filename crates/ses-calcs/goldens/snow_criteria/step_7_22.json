@@ -392,9 +392,59 @@
               "text": null,
               "unit": "psf",
               "value": 0.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "7.6.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "roof/b1/tr_wind",
+              "label": "Unbalanced if trusses, windward",
+              "source": "0.3 ps",
+              "symbol": "pu",
+              "text": null,
+              "unit": "psf",
+              "value": 8.4
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "7.6.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "roof/b1/tr_lee",
+              "label": "Unbalanced if trusses, leeward base",
+              "source": "ps",
+              "symbol": "pu",
+              "text": null,
+              "unit": "psf",
+              "value": 28.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "7.6.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "roof/b1/tr_sur",
+              "label": "Unbalanced if trusses, leeward surcharge at the ridge",
+              "source": "hd γ / √S over 9.8 ft",
+              "symbol": "pu",
+              "text": null,
+              "unit": "psf",
+              "value": 23.519519504259456
             }
           ],
-          "notes": [],
+          "notes": [
+            "The uniform unbalanced load is only for simple rafters from ridge to eave (7.6.1). A truss roof takes the case with a surcharge beside the ridge. Say which this roof is."
+          ],
           "title": "Main roof"
         },
         {
@@ -718,7 +768,9 @@
               "value": 14.933333333333335
             }
           ],
-          "notes": [],
+          "notes": [
+            "Sliding snow is added to ps alone, not to the drift (7.9)."
+          ],
           "title": "Main over Wing"
         }
       ],

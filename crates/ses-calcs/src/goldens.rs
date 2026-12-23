@@ -33,6 +33,7 @@ fn sdc_d() -> Value {
         t0: 0.12,
         request_url: String::new(),
         response_date: String::new(),
+        typed: None,
     });
     to(c)
 }
@@ -788,6 +789,14 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 ];
                 out.push(Case::new("story_table", to(c)));
             }
+            // The Bailey house on both editions, and on typed SS and S1 with
+            // no soils report (ASCE 7-16: Fa at least 1.2, 11.4.8 for Cs).
+            out.push(Case::new("bailey_2024", to(ses_criteria::examples::bailey())));
+            out.push(Case::new("bailey_2021", to(ses_criteria::examples::bailey_2021())));
+            let mut c = ses_criteria::examples::bailey_2021();
+            c.site.site_class = ses_criteria::SiteClass::Default;
+            c.seismic = Some(SeismicSnapshot::typed(ses_criteria::seismic_motion::TypedMotion { ss: Some(0.80), s1: Some(0.26), ..Default::default() }));
+            out.push(Case::new("bailey_2021_typed_ss_s1", to(c)));
         }
         "crane_pad_bearing" => {
             use calc_crane_pad::{CranePadInput, OwnValues};

@@ -1,6 +1,6 @@
 {
   "method": "seismic_building",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -185,6 +185,28 @@
   "outcome": {
     "result": {
       "base_shear_kips": 5.795384615384616,
+      "diaphragms": [
+        {
+          "cpx": 0.2,
+          "elevation_ft": 10.0,
+          "fpx_kips": 4.859999999999999,
+          "fx_kips": 2.7591662647697124,
+          "governs": "minimum",
+          "id": "l1",
+          "name": "Second floor",
+          "wpx_kips": 24.299999999999997
+        },
+        {
+          "cpx": 0.22709187364359776,
+          "elevation_ft": 20.0,
+          "fpx_kips": 3.0362183506149023,
+          "fx_kips": 3.0362183506149023,
+          "governs": "12.10-1",
+          "id": "l2",
+          "name": "Roof",
+          "wpx_kips": 13.370000000000001
+        }
+      ],
       "items": [
         {
           "area_ft2": 600.0,
@@ -354,17 +376,33 @@
               "cite": {
                 "edition": "ASCE 7-22",
                 "key": "asce-7-22",
+                "loc": "Eq. 12.4-3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/eh",
+              "label": "Horizontal seismic load effect at the base",
+              "source": "ρ V",
+              "symbol": "Eh",
+              "text": null,
+              "unit": "kips",
+              "value": 7.534000000000001
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
                 "loc": "2.4.5",
                 "verify": false
               },
               "concept": null,
               "key": "seismic_building/v_asd",
-              "label": "Base shear for ASD",
+              "label": "Base shear for ASD, ρ included",
               "source": "0.7E",
-              "symbol": "0.7 V",
+              "symbol": "0.7 Eh",
               "text": null,
               "unit": "kips",
-              "value": 4.0567692307692305
+              "value": 5.2738
             },
             {
               "cite": null,
@@ -507,6 +545,61 @@
           "title": "System"
         },
         {
+          "id": "motion",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 11.4-3",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/sds",
+              "label": "Design short-period acceleration",
+              "source": "Site criteria",
+              "symbol": "SDS",
+              "text": null,
+              "unit": "g",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 11.4-4",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/sd1",
+              "label": "Design 1-second acceleration",
+              "source": "Site criteria",
+              "symbol": "SD1",
+              "text": null,
+              "unit": "g",
+              "value": 0.6
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "11.6",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/sdc",
+              "label": "Seismic design category",
+              "source": "Risk Category II",
+              "symbol": "",
+              "text": "D",
+              "unit": "",
+              "value": null
+            }
+          ],
+          "notes": [],
+          "title": "Ground motion"
+        },
+        {
           "id": "weight",
           "lines": [
             {
@@ -593,6 +686,7 @@
           "notes": [
             "Each row is its component's effective psf times the area typed for it at that level. The effective psf is the Building loads dead load, plus the roof snow share on roof components, partitions on floor components, and 25% of live load on rows marked storage.",
             "Type a wall's area as its length times the height tributary to the level (usually half the story above and half the story below).",
+            "Roofs of one story sit at one height. Give a 9 ft wing and a 14 ft great room the same height above the base (the mean roof height): two heights make them two stories in 12.8.3, which takes force off the lower roof. Keep them as two levels at that height to get each one's diaphragm force.",
             "Snow joins W only where the code says (ASCE 7-16: pf over 30 psf; ASCE 7-22: over 45 psf; Utah: the elevation formula above the same threshold). It is not added at a lower pf."
           ],
           "title": "Seismic weight"
@@ -834,6 +928,112 @@
             "SDS is the site value; 12.14.8.1 lets SS be taken as at most 1.5, which this sheet does not apply (conservative)."
           ],
           "title": "Simplified alternative (12.14)"
+        },
+        {
+          "id": "diaphragm",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.10-2",
+                "verify": false
+              },
+              "concept": "seismic.fpx",
+              "key": "seismic_building/diaphragm/l1/fpx",
+              "label": "Second floor at 10 ft, diaphragm force",
+              "source": "minimum",
+              "symbol": "Fpx",
+              "text": null,
+              "unit": "kips",
+              "value": 4.859999999999999
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.10.1.1",
+                "verify": false
+              },
+              "concept": "seismic.cpx",
+              "key": "seismic_building/diaphragm/l1/cpx",
+              "label": "Second floor at 10 ft, coefficient for the diaphragm sheet",
+              "source": "Fpx / wpx",
+              "symbol": "Cp",
+              "text": null,
+              "unit": "",
+              "value": 0.2
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/diaphragm/l1/fx",
+              "label": "Second floor at 10 ft, share of the level force",
+              "source": "by weight at that height",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 2.7591662647697124
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.10-1",
+                "verify": false
+              },
+              "concept": "seismic.fpx",
+              "key": "seismic_building/diaphragm/l2/fpx",
+              "label": "Roof at 20 ft, diaphragm force",
+              "source": "12.10-1",
+              "symbol": "Fpx",
+              "text": null,
+              "unit": "kips",
+              "value": 3.0362183506149023
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.10.1.1",
+                "verify": false
+              },
+              "concept": "seismic.cpx",
+              "key": "seismic_building/diaphragm/l2/cpx",
+              "label": "Roof at 20 ft, coefficient for the diaphragm sheet",
+              "source": "Fpx / wpx",
+              "symbol": "Cp",
+              "text": null,
+              "unit": "",
+              "value": 0.22709187364359776
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/diaphragm/l2/fx",
+              "label": "Roof at 20 ft, share of the level force",
+              "source": "by weight at that height",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 3.0362183506149023
+            }
+          ],
+          "notes": [
+            "Fpx designs the diaphragm, its chords and its nailing. Fx, not Fpx, goes down to the shear walls. Both are strength level, ρ not included: 12.3.4.1 lets ρ be 1.0 for Fpx, except for forces a diaphragm transfers between offset walls.",
+            "wpx is the whole weight at the level. The walls parallel to the force may be left out of it, which this sheet does not do (conservative)."
+          ],
+          "title": "Diaphragm forces (12.10)"
         }
       ],
       "procedure": "Equivalent lateral force (12.8)",

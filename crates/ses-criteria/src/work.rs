@@ -38,6 +38,7 @@ fn table(title: &str, head: &[&str], rows: Vec<Vec<String>>) -> StepTable {
 pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<CriteriaWork, CalcError>> {
     let frame = c.frame().traced();
     let mut out = CriteriaWork::default();
+    let mut seismic = None;
     let sheet = match method {
         crate::SITE_ID => crate::evaluate_site_sheet_in(c, &frame).map(|s| {
             out.pods = s.pods;
@@ -70,10 +71,20 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
             if !pieces.is_empty() {
                 out.tables.push(table(
                     "Seismic weight",
-                    &["Component", "Level, ft", "psf", "Area, ft²", "Weight, kips"],
+                    &["Component", "Level", "Height, ft", "psf", "Area, ft²", "Weight, kips"],
                     pieces
                         .iter()
-                        .map(|p| vec![p.name.clone(), p.elevation_ft.map(n).unwrap_or_else(|| "—".into()), n(p.psf), n(p.area_ft2), n(p.psf * p.area_ft2 / 1000.0)])
+                        .map(|p| {
+                            let level = s
+                                .items
+                                .iter()
+                                .find(|r| p.id.strip_prefix("story/") == Some(r.id.as_str()))
+                                .and_then(|r| c.seismic_building.levels.iter().find(|l| l.id == r.level))
+                                .map(|l| l.name.clone())
+                                .or_else(|| s.levels.iter().position(|l| p.elevation_ft == Some(l.elevation_ft)).map(|i| format!("Level {}", i + 1)))
+                                .unwrap_or_default();
+                            vec![p.name.clone(), level, p.elevation_ft.map(n).unwrap_or_else(|| "—".into()), n(p.psf), n(p.area_ft2), n(p.psf * p.area_ft2 / 1000.0)]
+                        })
                         .collect(),
                 ));
             }
@@ -84,6 +95,17 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
                     s.levels.iter().map(|l| vec![l.name.clone(), n(l.elevation_ft), n(l.weight_kips), n(l.force_kips)]).collect(),
                 ));
             }
+            if !s.diaphragms.is_empty() {
+                out.tables.push(table(
+                    "Diaphragm design forces",
+                    &["Diaphragm", "Height, ft", "Weight wpx, kips", "Fx to walls, kips", "Fpx, kips", "Cp = Fpx/wpx", "Set by"],
+                    s.diaphragms
+                        .iter()
+                        .map(|d| vec![d.name.clone(), n(d.elevation_ft), n(d.wpx_kips), n(d.fx_kips), n(d.fpx_kips), n(d.cpx), d.governs.clone()])
+                        .collect(),
+                ));
+            }
+            seismic = Some(crate::seismic_pictures::StepPictures::of(c, &s));
             out.pods = s.pods;
             out.views = own_items(s.views);
             out.notes = s.notes;
@@ -129,8 +151,20 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
         _ => return None,
     };
     Some(sheet.map(|()| {
-        out.work = steps(&out.pods, frame.worked());
+        // Worked in the order it is worked: the seismic sheet shows its design
+        // forces first, but they come from the weight and the procedure.
+        let mut order = out.pods.clone();
+        if seismic.is_some() && order.first().is_some_and(|p| p.id == "design") {
+            let design = order.remove(0);
+            let at = order.iter().position(|p| p.id == "diaphragm").unwrap_or(order.len());
+            order.insert(at, design);
+        }
+        out.work = steps(&order, frame.worked());
         out.work.key = key_lines(&out.pods);
+        if let Some(p) = seismic {
+            p.beside(&mut out.work);
+            out.work.key = p.key;
+        }
         out
     }))
 }
@@ -262,11 +296,16 @@ fn steps(pods: &[SheetPod], worked: Vec<Worked>) -> Work {
 /// A sheet shows arithmetic of its own beside the library's formulas (a
 /// level's share of V, 0.7E): kept with the rest, in the same order.
 pub(crate) fn hand(frame: &Frame, loc: &str, symbol: &str, formula: &str, subst: String, value: f64) {
+    hand_titled(frame, loc, "", symbol, formula, subst, value);
+}
+
+/// [`hand`] for a step that makes no line of the sheet, by its own title.
+pub(crate) fn hand_titled(frame: &Frame, loc: &str, title: &str, symbol: &str, formula: &str, subst: String, value: f64) {
     if value.is_finite()
         && !subst.contains("NaN")
         && let Some(cite) = frame.cite("ASCE 7", loc)
     {
-        frame.note(|| Worked { cite, title: String::new(), symbol: symbol.into(), formula: formula.into(), subst, value, pod: String::new() });
+        frame.note(|| Worked { cite, title: title.into(), symbol: symbol.into(), formula: formula.into(), subst, value, pod: String::new() });
     }
 }
 

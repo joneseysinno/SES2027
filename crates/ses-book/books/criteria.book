@@ -124,12 +124,16 @@ idea
   The maps give the ground shaking of the maximum considered earthquake. Soft soil amplifies it (the site class), and design is at two-thirds of that level because a code building is expected to have a margin of about 1.5 against collapse.
 derivation
   ASCE 7-22 gives SMS and SM1 directly from the multi-period spectra for the site class (the USGS service returns them); ASCE 7-16 computes SMS = Fa SS and SM1 = Fv S1. Either way SDS and SD1 are two-thirds of the MCER values.
+
+  Fa and Fv are read on a straight line between the columns of the 7-16 tables. With no soils report the site class is D by default and Fa may not be less than 1.2 (11.4.4), so an unknown soil at SS = 0.80 takes 1.2, not the 1.18 the table gives a measured class D. Choose Site Class Default for that case.
 why
-  The USGS values are frozen on save so a later change to the web service cannot move a stamped design.
+  The USGS values are frozen on save so a later change to the web service cannot move a stamped design. When the project's edition, site class or risk category is no longer the one the lookup asked for, the sheet says to look again.
+
+  The values can be typed instead. ASCE 7-16 works SDS and SD1 from a typed SS and S1. ASCE 7-22 withdrew the Fa and Fv tables, so there SS and S1 alone give no SDS: type SDS and SD1, or SMS and SM1, from the ASCE Hazard Tool. A typed SDS is used as it is; under 7-16 the sheet says when SS does not lead to it.
 assumes
   - Site class from geotechnical report or the Default envelope (C, CD and D).
 limits
-  - Site class F needs a site response analysis; excluded.
+  - Site class F needs a site response analysis; excluded. So is a strong Site Class E site in 7-16 (11.4.8), unless SDS and SD1 are typed from a hazard analysis.
 hand
   ⅔ × SMS and ⅔ × SM1, then the stricter SDC of Tables 11.6-1 and 11.6-2.
 
@@ -432,7 +436,7 @@ hand
 
 book seismic_building | Seismic base shear (ELF and simplified)
 intro
-  This book explains the Seismic (building) sheet: effective seismic weight by level, base shear by the equivalent lateral force procedure (12.8) and, where the building qualifies, the simplified alternative (12.14), and the vertical distribution to levels. The system factors R, Ω0 and Cd come from the Building criteria sheet.
+  This book explains the Seismic (building) sheet: effective seismic weight by level, base shear by the equivalent lateral force procedure (12.8) and, where the building qualifies, the simplified alternative (12.14), the vertical distribution to levels, and the force each diaphragm is designed for (12.10). The system factors R, Ω0 and Cd come from the Building criteria sheet.
 
   Tick a box only after reading the cited source yourself.
 
@@ -455,6 +459,7 @@ why
 assumes
   - Areas are tributary areas the engineer types (a wall: its length times the height that goes to the level). Later they can be linked from Drafting.
   - The flat-roof snow pf used for pws is the governing flat-roof value on Site criteria. The Utah amendment lets Is be taken as 1.0 in Ws; the sheet does not reduce it (conservative under ASCE 7-16).
+  - Roofs of one story sit at one height, the mean roof height, even where their plates step. Two heights would make them two stories in 12.8.3 and take force off the lower roof.
   - A level at the base (hx = 0) is listed and left out of W; its weight goes straight to the foundation.
 limits
   - The 5% storage exception and the public garage exception are the engineer's call: leave the storage box off.
@@ -480,6 +485,8 @@ derivation
   Spectral acceleration Sa = SDS on the plateau and SD1/T on the descending branch. Dividing by R/Ie converts elastic demand to design force. The floor 0.044 SDS Ie guards long-period buildings against too low a design force.
 why
   Ta is the approximate period; using it (rather than an analysed period) is conservative on the descending branch.
+
+  ASCE 7-16 asks for a site hazard analysis on Site Class D where S1 is 0.2 g or more (11.4.8). Its exception 2 lets the sheet go on without one: Cs keeps the plateau value up to 1.5 TS, and takes 1.5 times the falling branch past it. A house's period is far below TS, so its Cs does not change.
 assumes
   - Regular building; no irregularity penalties applied.
 limits
@@ -496,7 +503,7 @@ idea
 derivation
   For a linear mode shape the inertia force at each level is proportional to wx hx, which normalised by the sum gives Cvx with k = 1.
 why
-  This is what the separate ELF program did with the spreadsheet's story weights; the sheet now does it from the same wx. Note the force at a level, Fx, is not Cs × wx: upper levels get more than their share and lower levels less. A diaphragm design force Fpx (12.10.1.1) is a separate check.
+  This is what the separate ELF program did with the spreadsheet's story weights; the sheet now does it from the same wx. Note the force at a level, Fx, is not Cs × wx: upper levels get more than their share and lower levels less. The diaphragm design force Fpx (12.10.1.1) is a separate number, worked further down.
 hand
   wx hx / Σ wh for each level, times V.
 
@@ -513,15 +520,41 @@ why
 hand
   F × SDS × W / R.
 
+topic diaphragm | Diaphragm design forces
+eq Fpx = (Σ Fi / Σ wi) wpx, over the levels at and above x
+eq 0.2 SDS Ie wpx ≤ Fpx ≤ 0.4 SDS Ie wpx
+eq Cp = Fpx / wpx
+cite asce-7-22 @ 12.10.1.1 | Diaphragm design forces.
+cite asce-7-22 @ Eq. 12.10-1 | Fpx from the level forces.
+cite asce-7-22 @ Eq. 12.10-2 | Least Fpx.
+cite asce-7-22 @ Eq. 12.10-3 | Fpx need not be more than this.
+cite asce-7-22 @ 12.14.7.4 ? | Diaphragms in the simplified procedure: the level force Fx.
+idea
+  The floors of a building do not all peak at the same moment. The base shear is the most they add up to; one floor alone can shake harder than its share of it. So the diaphragm is designed for more than the force it gives the walls.
+derivation
+  The average acceleration of the levels at and above x, times the weight that moves with the diaphragm. The limits are accelerations too: 0.2 SDS Ie and 0.4 SDS Ie. Wood shear walls have R = 6.5, so Cs = SDS / 6.5 = 0.154 SDS is always below 0.2 SDS: in a one-story house the least value governs every time.
+why
+  Levels of the story table at one height are separate diaphragms. They share the force at that height by weight, and each gets its own Fpx. Cp is the coefficient the wood diaphragm sheet asks for.
+assumes
+  - ρ is 1.0 for Fpx (12.3.4.1), except for the forces a diaphragm carries between offset walls.
+  - wpx is the whole weight of the level. The walls parallel to the force may be left out of it; keeping them is conservative.
+limits
+  - The alternative diaphragm forces of 12.10.3 and 12.10.4 are not worked.
+hand
+  Cs × w for one story, then 0.2 SDS w. Use the larger for the diaphragm and Cs × w for the walls.
+
 topic asd | Design base shear, ASD and vertical seismic
-eq ASD: 0.7 E;   Ev = 0.2 SDS D
+eq Eh = ρ V;   ASD: 0.7 Eh;   Ev = 0.2 SDS D
+cite asce-7-22 @ Eq. 12.4-3 | Horizontal seismic load effect Eh = ρ QE.
 cite asce-7-22 @ 2.4.5 | ASD combinations with seismic (0.7E).
 cite asce-7-22 @ Eq. 12.4-4a | Vertical seismic load effect.
 cite asce-7-22 @ 12.3.4 | Redundancy factor ρ.
 idea
   E is a strength-level load. For allowable stress design it is multiplied by 0.7. Vertical ground shaking adds or removes up to 0.2 SDS of the dead load.
+why
+  The redundancy factor ρ belongs to the load effect, so the ASD base shear carries it (1.3 in SDC D to F unless 12.3.4.2 lets it be 1.0). The level forces Fx are given without it, because the shear wall sheet applies its own ρ. The simplified procedure has no ρ.
 hand
-  0.7 × V; 0.2 × SDS × D.
+  0.7 × ρ × V; 0.2 × SDS × D.
 
 book building_criteria | Building criteria (occupancy, fire-resistance type, system, diaphragms)
 intro

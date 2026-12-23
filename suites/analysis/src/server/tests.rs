@@ -1222,7 +1222,7 @@ fn the_seismic_building_sheet_saves_its_choices_and_publishes_base_shear() {
     save_with(&w, &eng, project, |c| {
         c.seismic = Some(ses_criteria::SeismicSnapshot {
             ss: 1.5, s1: 0.6, sds: 1.0, sd1: 0.6, sms: 1.5, sm1: 0.9, sdc: "D".into(), pgam: 0.6, tl: 8.0, ts: 0.6, t0: 0.12,
-            request_url: String::new(), response_date: String::new(),
+            request_url: String::new(), response_date: String::new(), typed: None,
         });
         c.surfaces = vec![surface("roof", SurfaceKind::Roof, 15.0), surface("wall", SurfaceKind::Wall, 10.0)];
         c.building.blocks = vec![Block { length: 40.0, width: 30.0, eave_ft: 10.0, roof: RoofForm::Flat, pitch: 0.0, ..Block::new("b1", "Main") }];
@@ -1266,7 +1266,7 @@ fn the_story_table_is_level_and_row_nodes_linked_to_their_surface() {
     save_with(&w, &eng, project, |c| {
         c.seismic = Some(ses_criteria::SeismicSnapshot {
             ss: 1.5, s1: 0.6, sds: 1.0, sd1: 0.6, sms: 1.5, sm1: 0.9, sdc: "D".into(), pgam: 0.6, tl: 8.0, ts: 0.6, t0: 0.12,
-            request_url: String::new(), response_date: String::new(),
+            request_url: String::new(), response_date: String::new(), typed: None,
         });
         c.surfaces = vec![surface("roof", SurfaceKind::Roof, 15.0), surface("veneer", SurfaceKind::Wall, 30.0)];
         let sb = &mut c.seismic_building;

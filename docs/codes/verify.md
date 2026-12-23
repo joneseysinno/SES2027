@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1219 provisions, 266 equations (each with golden cases), 1433 table rows.
+Library: 15 editions, 1227 provisions, 272 equations (each with golden cases), 1433 table rows.
 
 ## ASCE 7-16
 
@@ -38,6 +38,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **12.3.1.3** Calculated flexible diaphragm condition: number or title
 - **12.7.2** Effective seismic weight: number or title
 - **12.14.1.1** Simplified design procedure limitations: number or title
+- **12.14.7.4** Diaphragms: number or title
 - **12.14.8.1** Seismic base shear: number or title
 - **12.14.8.2** Vertical distribution: number or title
 - **26.2** Definitions (mean roof height, low-rise building): number or title
@@ -96,6 +97,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **12.8.4.2** Accidental torsion: number or title
 - **12.12.1** Story drift limit: number or title
 - **12.14.1.1** Simplified design procedure limitations: number or title
+- **12.14.7.4** Diaphragms: number or title
 - **12.14.8.1** Seismic base shear: number or title
 - **12.14.8.2** Vertical distribution: number or title
 - **Table 20.2-1** Site classification: number or title

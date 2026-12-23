@@ -85,6 +85,10 @@ sym Emh Emh seismic.emh
 sym D D[12] load.effect
 sym Fp Fp seismic.fp
 sym Wp Wp seismic.wp
+sym Fpx Fpx seismic.fpx
+sym Wpx wpx seismic.wpx
+sym SFi ΣFi seismic.sum_f_above
+sym Swi Σwi seismic.sum_w_above
 sym ka ka seismic.ka
 sym k k seismic.k
 sym pws p[sE] seismic.snow_psf
@@ -692,6 +696,15 @@ sec 12.8.4.2 | Accidental torsion ?
   note mass displaced 5% of the building dimension perpendicular to the force; check 7-22 exceptions for when it is required
 sec 12.10 | Diaphragms, chords, and collectors
 sec 12.10.1.1 | Diaphragm design forces
+eq 12.10-1 | Diaphragm design force
+  expr Fpx = SFi/Swi*Wpx
+  golden SFi=20 Swi=100 Wpx=60 -> Fpx=12
+eq 12.10-2 | Least diaphragm design force
+  expr Fpx = 0.2*SDS*Ie*Wpx
+  golden SDS=1.0 Ie=1.0 Wpx=60 -> Fpx=12
+eq 12.10-3 | Diaphragm design force need not exceed
+  expr Fpx = 0.4*SDS*Ie*Wpx
+  golden SDS=1.0 Ie=1.0 Wpx=60 -> Fpx=24
 sec 12.10.2.1 | Collector elements requiring load combinations with overstrength
 sec 12.11 | Structural walls and their anchorage
 sec 12.11.1 | Design for out-of-plane forces
@@ -711,6 +724,8 @@ sec 12.12.1 | Story drift limit ?
 sec 12.14 | Simplified alternative structural design criteria for simple bearing wall or building frame systems
 sec 12.14.1.1 | Simplified design procedure limitations ?
   note Risk Category I or II; Site Class not E or F; at most three stories above grade; bearing wall or building frame system; plus the regularity and diaphragm limits the engineer confirms
+sec 12.14.7.4 | Diaphragms ?
+  note in the simplified procedure a diaphragm is designed for the level force Fx of 12.14.8.2
 sec 12.14.8.1 | Seismic base shear ?
   expr V = F12*SDS*W/Rsys
   golden F12=1.1 SDS=1.0 W=100 Rsys=6.5 -> V=16.923077

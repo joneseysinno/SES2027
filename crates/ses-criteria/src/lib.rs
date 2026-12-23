@@ -10,6 +10,8 @@ pub mod geometry;
 pub mod parts;
 pub mod roof_snow;
 pub mod seismic_building;
+pub mod seismic_motion;
+mod seismic_pictures;
 pub mod wind_building;
 pub mod wind_cc;
 pub mod loads;
@@ -34,7 +36,7 @@ pub use site::{
     evaluate_design_criteria, evaluate_seismic, evaluate_site, evaluate_snow, evaluate_snow_in,
     evaluate_wind_site,
     validate_seismic, validate_site, validate_snow, validate_wind_site, BUILDING_LOADS_ID,
-    BUILDING_CRITERIA_ID, CRITERIA_SHEET_IDS, GEOMETRY_ID, SEISMIC_BUILDING_ID, SEISMIC_ID, SITE_ID, SNOW_ID, WIND_BUILDING_ID, WIND_CC_ID, WIND_SITE_ID,
+    BUILDING_CRITERIA_ID, CRITERIA_SHEET_IDS, GEOMETRY_ID, SEISMIC_BUILDING_ID, SEISMIC_BUILDING_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID, WIND_BUILDING_ID, WIND_CC_ID, WIND_SITE_ID,
     ID as DESIGN_CRITERIA_ID, VERSION as DESIGN_CRITERIA_VERSION,
 };
 pub use loads::{LoadLine, LoadType, MaterialCriteria, SurfaceLoad, default_loads};
@@ -45,7 +47,7 @@ pub use frame::{Adoption, Cite, Cited, Frame, Worked, criteria_site_is_utah, sit
 pub use wind_building::{WindBuildingSheet, WindMethod, evaluate_wind_building, wind_building};
 pub use wind_cc::{WindCcSheet, evaluate_wind_cc, wind_cc};
 pub use seismic_building::{
-    ItemWeight, SeismicBuildingCriteria, SeismicBuildingSheet, StoryItem, StoryLevel, WeightComponent, WeightFrom, WeightPiece,
+    DiaphragmForce, ItemWeight, SeismicBuildingCriteria, SeismicBuildingSheet, StoryItem, StoryLevel, WeightComponent, WeightFrom, WeightPiece,
     evaluate_seismic_building,
     seismic_building,
 };

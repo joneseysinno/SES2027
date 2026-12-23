@@ -3778,6 +3778,7 @@ mod tests {
             t0: 0.08,
             request_url: String::new(),
             response_date: String::new(),
+            typed: None,
         });
         let fail = crate::evaluate_retaining_wall(&i, &crit);
         assert!(!fail.sheet.all_ok, "SDC D with method None should fail");

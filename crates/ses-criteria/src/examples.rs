@@ -6,6 +6,7 @@
 //! beside it.
 
 use crate::geometry::{Axis, Block, RoofForm};
+use crate::seismic_building::{SeismicBuildingCriteria, StoryItem, StoryLevel, WeightFrom};
 use crate::roof_snow::{RoofMembers, SnowRoof, Thermal};
 use crate::site::{DesignCriteria, SeismicSnapshot, SiteClass, WindExposure};
 use crate::{Adoption, BuildingCode};
@@ -45,6 +46,7 @@ pub fn bailey() -> DesignCriteria {
         // The point asked for, rounded to 0.01 degree.
         request_url: "https://earthquake.usgs.gov/ws/designmaps/asce7-22.json?latitude=39.44&longitude=-111.60&riskCategory=II&siteClass=D".into(),
         response_date: String::new(),
+        typed: None,
     });
     c
 }
@@ -75,6 +77,7 @@ pub fn bailey_2021() -> DesignCriteria {
         t0: 0.2 * sd1 / sds,
         request_url: String::new(),
         response_date: String::new(),
+        typed: None,
     });
     c
 }
@@ -157,7 +160,51 @@ fn house() -> DesignCriteria {
         })
         .collect();
     c.building.blocks_edited();
+    c.seismic_building = weights();
     c
+}
+
+/// The house as six diaphragms for the seismic sheet: the roof pieces that
+/// S-2 steps apart or turns the trusses between, each with the walls that
+/// lean on it. One story, so all at one height, the mean height of the great
+/// room roof. The plan areas add to 4,203 ft2; A-4 prints 4,204 for the attic.
+fn weights() -> SeismicBuildingCriteria {
+    let mut sb = SeismicBuildingCriteria { weight_from: WeightFrom::Stories, ..Default::default() };
+    // Roof on plan with its 1 ft overhangs, outside walls (upper half, and
+    // gables), inside walls (upper half): ft2, measured on A-1, A-3, A-4.
+    for (id, name, roof, outside, inside) in [
+        ("garage", "Garage roof and loft", 741.0, 452.0, 276.0),
+        ("master", "Master suite roof", 939.0, 594.0, 550.0),
+        ("link", "Pantry and mud room roof", 286.0, 75.0, 338.0),
+        ("great", "Great room and patio roof", 1465.0, 1018.0, 227.0),
+        ("east", "East bedrooms roof", 668.0, 609.0, 441.0),
+        ("porch", "Front porch roof", 514.0, 0.0, 0.0),
+    ] {
+        sb.levels.push(StoryLevel { id: id.into(), name: name.into(), elevation_ft: Some(20.0) });
+        let mut row = |what: &str, surface: Option<&str>, psf: Option<f64>, area: f64| {
+            if area > 0.0 {
+                sb.items.push(StoryItem {
+                    id: format!("{id}-{}", sb.items.len() + 1),
+                    level: id.into(),
+                    surface: surface.map(String::from),
+                    psf,
+                    area_ft2: Some(area),
+                    name: what.into(),
+                    storage: false,
+                });
+            }
+        };
+        row("Roof and ceiling", Some("roof"), None, roof);
+        row("Outside walls", Some("wall"), None, outside);
+        // Not on the plans: 2x4 studs with gypsum board both sides.
+        row("Inside walls", None, Some(8.0), inside);
+        if id == "garage" {
+            // A-2: 325 ft2 on the attic trusses' bottom chords, 8 ft walls.
+            row("Loft floor", Some("main"), None, 325.0);
+            row("Loft walls", None, Some(8.0), 616.0);
+        }
+    }
+    sb
 }
 
 #[cfg(test)]
@@ -200,6 +247,36 @@ mod tests {
         // hd = 0.43 × 34.5^(1/3) × 50^(1/4) − 1.5 = 2.22 ft at 19.2 pcf.
         near(v("step/great-east/pd"), 42.7);
         near(v("step/great-east/w"), 8.89);
+    }
+
+    /// Worked by hand outside SES: W = 4,613 x (15 + snow) + 2,748 x 12 +
+    /// 1,832 x 8 + 325 x 12 + 616 x 8, V = SDS W / 6.5.
+    #[test]
+    fn bailey_seismic_forces_match_the_hand_calculation() {
+        let of = |c: DesignCriteria| crate::evaluate_seismic_building(&c).expect("the sheet works");
+        let v = |s: &crate::SeismicBuildingSheet, k: &str| crate::seismic_building::line(s, &format!("seismic_building/{k}")).and_then(|l| l.value).unwrap_or_else(|| panic!("no {k}"));
+        // Snow in W: (0.15 + 0.016 x 0.457) x 53.76 = 8.457 psf.
+        let s = of(bailey());
+        near(v(&s, "snow"), 8.457);
+        near(v(&s, "w"), 164.68);
+        near(v(&s, "t"), 0.189);
+        near(v(&s, "cs"), 0.0800);
+        near(v(&s, "v"), 13.17);
+        // 0.7 x 1.3 x 13.17.
+        near(v(&s, "v_asd"), 11.99);
+        // Great room: 1,465 x 23.457 + 1,018 x 12 + 227 x 8 = 48.40 kips.
+        let great = s.diaphragms.iter().find(|d| d.id == "great").expect("great room");
+        near(great.wpx_kips, 48.40);
+        near(great.fx_kips, 3.872);
+        // 0.2 x 0.52 = 0.104 is more than Cs 0.080.
+        near(great.fpx_kips, 5.033);
+        assert_eq!(great.governs, "minimum");
+        assert!((s.diaphragms.iter().map(|d| d.fx_kips).sum::<f64>() - v(&s, "v")).abs() < 1e-9);
+        // As printed on the plans: (0.20 + 0.025 x 0.457) x 30.8 = 6.512 psf.
+        let s = of(bailey_2021());
+        near(v(&s, "snow"), 6.512);
+        near(v(&s, "w"), 155.7);
+        near(v(&s, "v"), 15.98);
     }
 
     #[test]
