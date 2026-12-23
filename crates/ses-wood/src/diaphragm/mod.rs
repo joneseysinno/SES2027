@@ -517,7 +517,7 @@ impl WoodDiaphragmInput {
             ],
             wind: vec![
                 // Garage and bedroom wing: a gable end, half of the 12.6 ft rise.
-                wind(5.35 + 6.3, 0.0, 0.0, 30.5),
+                wind(11.65, 0.0, 0.0, 30.5),
                 // Great room: 14 ft plate, 10 ft of roof.
                 wind(7.0, 196.0, 30.5, 71.0),
                 // East wing: 9 ft plate, 9.3 ft of roof.

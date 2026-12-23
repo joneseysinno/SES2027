@@ -101,6 +101,8 @@ pub struct DraftService {
     indexed: Mutex<HashMap<NodeRef, (u32, Vec<String>)>>,
     options: Options,
     pub(super) building: Arc<dyn ses_ports::BuildingSource>,
+    /// The shear wall sheets of drawn walls (ADR 0143).
+    pub(super) walls: Arc<dyn ses_ports::WallChecks>,
     /// Where PDFs read into drawing sets are kept (the project's files).
     pub(super) files: Arc<dyn ses_ports::ProjectFiles>,
     /// Undo and redo of drawn-model edits, by project and person (ADR 0094).
@@ -127,9 +129,16 @@ impl DraftService {
             indexed: Mutex::new(HashMap::new()),
             options: Options::default(),
             building: Arc::new(ses_ports::NoBuilding),
+            walls: Arc::new(ses_ports::NoWallChecks),
             files: Arc::new(ses_ports::NoFiles),
             journals: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Who checks drawn walls, for the uplift at their holdowns.
+    pub fn with_wall_checks(mut self, walls: Arc<dyn ses_ports::WallChecks>) -> Self {
+        self.walls = walls;
+        self
     }
 
     /// Where the project's building (the criteria's assemblies) is read.

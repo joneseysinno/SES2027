@@ -262,21 +262,75 @@ impl CalcStore {
 
     /// The checks of `thing`, as `p` may see them.
     pub fn checks_of(&self, p: &Principal, thing: NodeRef) -> SesResult<Vec<CalcNodeDto>> {
+        let out = self.checks_on(thing)?;
+        for c in &out {
+            check_project_access(self.graph.as_ref(), p, c.project, false)?;
+        }
+        Ok(out)
+    }
+
+    /// [`Self::checks_of`] for a suite that has made sure who is asking.
+    pub fn checks_on(&self, thing: NodeRef) -> SesResult<Vec<CalcNodeDto>> {
         let mut out = Vec::new();
         let mut currents = Currents::new();
         for edge in self.graph.edges_at(&thing, Some(kinds::CHECK_OF))? {
-            let Some(id) = edge
-                .role("check")
-                .filter(|_| edge.role("thing") == Some(thing))
-            else {
-                continue;
-            };
+            let Some(id) = edge.role("check").filter(|_| edge.role("thing") == Some(thing)) else { continue };
             let (project, rec) = self.load(id)?;
-            check_project_access(self.graph.as_ref(), p, project, false)?;
             out.push(self.dto(id, project, &rec, &mut currents)?);
         }
         out.sort_by_key(|c| c.id);
+        out.dedup_by_key(|c| c.id);
         Ok(out)
+    }
+
+    /// Say that a sheet made earlier checks `of.thing` (ADR 0143). Its
+    /// inputs stay as they are. Saying it twice changes nothing.
+    pub fn cover(&self, p: &Principal, id: NodeRef, of: &CheckOf) -> SesResult<()> {
+        let rec = self.may_cover(p, id, of.thing)?;
+        if self.covering(id, of.thing)?.is_empty() {
+            self.graph.apply(vec![Op::Link(of_edge(id, of, false))])?;
+            self.record(rec.0, p, &format!("used {} for one more member", rec.1.title));
+        }
+        Ok(())
+    }
+
+    /// Take `thing` off a sheet, with what the sheet reads from it.
+    pub fn uncover(&self, p: &Principal, id: NodeRef, thing: NodeRef) -> SesResult<()> {
+        let rec = self.may_cover(p, id, thing)?;
+        not_issued(&rec.1)?;
+        let mut gone = self.covering(id, thing)?;
+        for e in self.graph.edges_at(&id, Some(kinds::READS))? {
+            if e.role("check") == Some(id) && e.role("thing") == Some(thing) {
+                gone.push(e.id);
+            }
+        }
+        if !gone.is_empty() {
+            self.graph.apply(gone.into_iter().map(Op::Unlink).collect())?;
+            self.record(rec.0, p, &format!("took a member off {}", rec.1.title));
+        }
+        Ok(())
+    }
+
+    fn may_cover(&self, p: &Principal, id: NodeRef, thing: NodeRef) -> SesResult<(NodeRef, Rec)> {
+        engineer(p, "say what a sheet checks")?;
+        let (project, rec) = self.load(id)?;
+        check_project_access(self.graph.as_ref(), p, project, true)?;
+        if let Some(reader) = &self.things
+            && reader.project_of(thing)? != project
+        {
+            return Err(SesError::Invalid("That sheet belongs to another project.".into()));
+        }
+        Ok((project, rec))
+    }
+
+    fn covering(&self, id: NodeRef, thing: NodeRef) -> SesResult<Vec<ses_ports::EdgeId>> {
+        Ok(self
+            .graph
+            .edges_at(&id, Some(kinds::CHECK_OF))?
+            .into_iter()
+            .filter(|e| e.role("check") == Some(id) && e.role("thing") == Some(thing))
+            .map(|e| e.id)
+            .collect())
     }
 
     /// Every check slot in `project`, each with the check that fills it.

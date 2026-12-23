@@ -243,7 +243,22 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         _ => None,
     });
     let mut shelf = use_signal(|| Shelf::Profiles);
-    let mut drawn = use_get::<DrawnDto>(move || client::drawn(project()));
+    // A holdown's uplift is its shear wall check's (ADR 0143), so once the
+    // model has one, a save anywhere (that sheet) asks for the model again.
+    let mut has_hardware = use_signal(|| false);
+    let feed = store.clone();
+    let mut drawn = use_get::<DrawnDto>(move || {
+        if has_hardware() {
+            let _ = feed.changes();
+        }
+        client::drawn(project())
+    });
+    use_effect(move || {
+        let now = matches!(&*drawn.read(), Some(Ok(d)) if !d.hardware.is_empty());
+        if now != *has_hardware.peek() {
+            has_hardware.set(now);
+        }
+    });
     // The drawing sets hung in the model (ADR 0103): plans under the
     // levels they were proposed on, elevations hinged on the plan edge
     // they look at. Their lines are the window's underlay.

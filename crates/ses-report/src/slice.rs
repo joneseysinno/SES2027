@@ -24,8 +24,10 @@ use ses_calc::schema::{InUse, Kind as InputKind, Schema};
 use ses_calc::sketch::View;
 use ses_calc::work::{SUMMARY_KEY_ROWS, Work, WorkStep};
 
-use crate::doc::{Meta, Report, label_of, shown_value, load_list_html, table_input_html, worst_each};
+use crate::audit;
+use crate::doc::{HALF, Meta, Report, label_of, shown_value, load_list_html, table_input_html, worst_each};
 use crate::textbook::{Textbook, commentary, sources_html, step_matches};
+use crate::svg::view_html_for;
 use crate::{OptionSheet, esc, math};
 
 /// What a node of the result graph is. In reading order.
@@ -46,10 +48,12 @@ pub enum Kind {
     Theory,
     Sources,
     Notes,
+    /// What a computer checked of the sheet, line by line (ADR 0148).
+    Electronic,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 12] = [
+    pub const ALL: [Kind; 13] = [
         Kind::Verdict,
         Kind::Checks,
         Kind::Key,
@@ -62,6 +66,7 @@ impl Kind {
         Kind::Theory,
         Kind::Sources,
         Kind::Notes,
+        Kind::Electronic,
     ];
 
     /// Stored name.
@@ -79,6 +84,7 @@ impl Kind {
             Kind::Theory => "theory",
             Kind::Sources => "sources",
             Kind::Notes => "notes",
+            Kind::Electronic => "electronic",
         }
     }
 
@@ -100,6 +106,7 @@ impl Kind {
             Kind::Theory => "Theory and derivations",
             Kind::Sources => "Sources",
             Kind::Notes => "Notes",
+            Kind::Electronic => "Electronic audit",
         }
     }
 }
@@ -428,6 +435,8 @@ const FIT: &str = r#"<style>@page{size:letter;margin:.45in .5in}
 @media screen{.one-page{min-height:10in}}
 .one-page .fig svg{max-height:3.1in;width:auto;max-width:100%}
 .one-page.lead .fig svg{max-height:4.4in}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.pair>div{min-width:0}
 .top2{display:grid;grid-template-columns:2fr 3fr;gap:0 14px}
 .one-page h2{margin:9px 0 4px}</style><script>(function(){
 var p=document.querySelector('.one-page');if(!p)return;
@@ -449,22 +458,45 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
         r.page_class(if one_picture(s).is_some() { "one-page lead" } else { "one-page" });
     }
 
+    if !work.basis.is_empty() {
+        r.raw(&format!(r#"<p class="basis"><b>Code basis:</b> {}</p>"#, esc(&work.basis.join(" · "))));
+    }
     if slice.shows(Kind::Verdict) {
         // Values other sheets read pass or fail nothing.
         if s.passes.is_some() || !s.governing.is_empty() {
             r.verdict(s.passes, &failing(s.governing));
         }
     }
+    if slice.one_page || slice.shows(Kind::Electronic) {
+        let found = audit::record(s);
+        if slice.shows(Kind::Electronic) {
+            r.h2("Electronic audit");
+            r.raw(&audit::html(&found));
+        } else if !work.steps.is_empty() {
+            r.raw(&format!(r#"<p class="audited"><span class="{}">{}</span></p>"#, if found.agrees() { "ok" } else { "ng" }, esc(&found.short())));
+        }
+    }
+    // The checks with their numbers take the page's width.
+    let full = !work.checks.is_empty();
     // One page: the checks beside the key results.
-    let beside = slice.one_page && slice.shows(Kind::Checks) && slice.shows(Kind::Key) && !s.governing.is_empty() && (1..=SUMMARY_KEY_ROWS).contains(&work.key.len());
+    let beside = !full && slice.one_page && slice.shows(Kind::Checks) && slice.shows(Kind::Key) && !s.governing.is_empty() && (1..=SUMMARY_KEY_ROWS).contains(&work.key.len());
     if beside {
         r.raw(r#"<div class="top2"><div>"#);
     }
     if slice.shows(Kind::Checks) {
-        r.ratios(s.governing);
+        if full {
+            r.checks(&work.checks);
+        } else {
+            r.ratios(s.governing);
+        }
     }
     if beside {
         r.raw("</div><div>");
+    }
+    let hands = work.passes_on.as_ref().filter(|_| slice.shows(Kind::Key));
+    let paired = hands.filter(|t| slice.one_page && t.head.len() <= 4);
+    if paired.is_some() {
+        r.raw(r#"<div class="pair"><div>"#);
     }
     if slice.shows(Kind::Key) {
         if work.key.len() > SUMMARY_KEY_ROWS {
@@ -472,6 +504,16 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
             r.raw(&key_columns(&work.key, if slice.one_page { KEY_MAX } else { usize::MAX }));
         } else {
             r.key_results(&work.key);
+        }
+    }
+    if let Some(t) = hands {
+        if paired.is_some() {
+            r.raw("</div><div>");
+        }
+        r.h2(&t.title);
+        r.step_table(t);
+        if paired.is_some() {
+            r.raw("</div></div>");
         }
     }
     if beside {
@@ -486,18 +528,41 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
             r.options_summary(own, options);
         }
     }
+    let kept = Work {
+        steps: work.steps.iter().filter(|x| has(Kind::Steps, &x.n)).cloned().collect(),
+        figures: if slice.shows(Kind::Figures) && !slice.one_picture { work.figures.clone() } else { Vec::new() },
+        ..work.clone()
+    };
+    // Pictures the steps below print beside themselves: not printed twice.
+    let with_steps = slice.shows(Kind::Steps) && !slice.answers_only && !slice.one_picture;
+    let beside_steps: BTreeSet<String> = kept
+        .figures
+        .iter()
+        .filter(|f| with_steps && kept.numbers().iter().any(|n| f.steps.contains(n)))
+        .map(|f| f.view.id.clone())
+        .collect();
     let figures: Vec<&View> = {
         let used = input_views(s.schema, s.input);
-        let own = s.views.iter().filter(|v| own_view(s, slice, &used, v));
+        let own = s.views.iter().filter(|v| own_view(s, slice, &used, v) && !beside_steps.contains(&v.id));
         let mut seen = BTreeSet::new();
         // A step's picture prints with its step, when its step prints whole.
-        let with_steps = slice.shows(Kind::Steps) && !slice.answers_only && !slice.one_picture;
         let of_steps = work.figures.iter().map(|f| &f.view).filter(|_| !with_steps);
         own.chain(of_steps).filter(|v| has(Kind::Figures, &figure_key(v)) && seen.insert(figure_key(v))).collect()
     };
     if slice.one_page {
-        for v in &figures {
-            r.figure(v);
+        match work.diagram.as_ref().filter(|_| slice.shows(Kind::Figures)) {
+            Some(d) if !figures.is_empty() => {
+                r.raw(r#"<div class="pair">"#);
+                for v in figures.iter().copied().chain([d]) {
+                    r.raw(&view_html_for(v, &HALF));
+                }
+                r.raw("</div>");
+            }
+            _ => {
+                for v in &figures {
+                    r.figure(v);
+                }
+            }
         }
     }
     if let Some(schema) = s.schema.filter(|_| slice.shows(Kind::Inputs)) {
@@ -505,7 +570,7 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
         if slice.short_inputs {
             r.raw(&short_inputs(&keep, s.input));
         } else if schema.groups.is_empty() || !keep.groups.is_empty() {
-            r.inputs_with(&keep, s.input, s.views, s.exprs, s.in_use);
+            r.inputs_beside(&keep, s.input, s.views, s.exprs, s.in_use, with_steps.then_some(&beside_steps));
         }
     }
     parts(&mut r, s.own.iter().filter(|(t, _)| has(Kind::Tables, t)));
@@ -516,11 +581,6 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
         }
     }
 
-    let kept = Work {
-        steps: work.steps.iter().filter(|x| has(Kind::Steps, &x.n)).cloned().collect(),
-        figures: if slice.shows(Kind::Figures) && !slice.one_picture { work.figures.clone() } else { Vec::new() },
-        ..work.clone()
-    };
     let book = s.book.filter(|_| slice.shows(Kind::Theory));
     let text = Textbook {
         meta: s.meta,
