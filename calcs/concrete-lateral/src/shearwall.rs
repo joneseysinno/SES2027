@@ -10,6 +10,7 @@
 mod design;
 pub(crate) mod forces;
 pub(crate) mod gravity;
+pub(crate) mod own;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -24,13 +25,18 @@ use ses_concrete::wall::{
 
 use crate::describe::{self, GOVERNING};
 pub use design::DesignView;
+use ses_calc::own::{own_note, own_step};
+use ses_concrete::wall::Factors;
+pub use ses_concrete::wall::own::OwnValues;
+use own::{one, short, two};
 use forces::CheckedSegment;
 
 pub const ID: &str = "concrete.special_shearwall";
+/// 9.1.0 (2026-12-23): every factor and limit is an input ([`own`]).
 /// 7.0.0 (2026-12-15): point-load snow factors from the project's ASCE 7
 /// edition (7-22: 1.0S, 0.3S, 0.15S with E). Lr and S are factored each
 /// by its own row instead of the larger of the two at one factor.
-pub const VERSION: MethodVersion = MethodVersion::new(9, 0, 0);
+pub const VERSION: MethodVersion = MethodVersion::new(9, 1, 0);
 
 const PORTS: &[Port] = &[
     Port::CRITERIA,
@@ -415,6 +421,9 @@ pub struct SpecialWallInput {
     /// project's. Empty means the SES default.
     #[serde(default)]
     pub asce7: String,
+    /// The engineer's own values, in place of the calculator's.
+    #[serde(default, skip_serializing_if = "ses_concrete::wall::own::is_blank")]
+    pub own: OwnValues,
 }
 
 /// The snow factors of the wall's ASCE 7 edition, from the code library.
@@ -429,6 +438,11 @@ impl Default for SpecialWallInput {
 }
 
 impl SpecialWallInput {
+    /// What the checks read: the code's factors, or the engineer's.
+    pub fn factors(&self) -> Factors {
+        Factors::from(&self.own)
+    }
+
     /// A 6 in ICF core, 10 ft by 12 ft with one window, where the sheet
     /// chooses the web, the cover and the end zones. A new calculation starts
     /// here.
@@ -498,6 +512,7 @@ impl SpecialWallInput {
             lintel_role: LintelRole::Coupling,
             wall_ends: WallEnds::Pinned,
             asce7: String::new(),
+            own: OwnValues::default(),
         }
     }
 
@@ -562,6 +577,7 @@ impl SpecialWallInput {
             lintel_role: LintelRole::Coupling,
             wall_ends: WallEnds::Pinned,
             asce7: String::new(),
+            own: OwnValues::default(),
         }
     }
 }
@@ -783,10 +799,19 @@ pub(crate) fn section_pieces(
     Some((a.slices, a.bars))
 }
 
-pub fn evaluate(
-    input: &SpecialWallInput,
-    diaphragm: Option<&Value>,
-) -> Result<SpecialWallResult, CalcError> {
+/// The wall worked: what the steps, and the values shown in the blank
+/// boxes, are read from.
+pub(crate) struct Worked {
+    pub loads: forces::Loads,
+    pub facts: forces::Facts,
+    pub eff: design::Effective,
+    pub answer: ses_concrete::wall::WallAnswer,
+    pub segments: Vec<CheckedSegment>,
+    pub local: Vec<gravity::LocalCheck>,
+}
+
+pub(crate) fn worked(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Worked, CalcError> {
+    ses_concrete::wall::own::refuse(&input.own).map_err(CalcError::Invalid)?;
     let loads = forces::loads(input, diaphragm).map_err(CalcError::Invalid)?;
     let facts = loads.facts(input);
     let mut eff = design::effective(input, &facts);
@@ -798,8 +823,17 @@ pub fn evaluate(
         eff.input = next;
         answer = wall_evaluate(&problem(&eff.input, &loads)).map_err(CalcError::Invalid)?;
     }
+    let segments = forces::segments(&eff.input, &loads);
+    let local = gravity::local_checks(&eff.input, &forces::rects_of(&eff.input));
+    Ok(Worked { loads, facts, eff, answer, segments, local })
+}
+
+pub fn evaluate(
+    input: &SpecialWallInput,
+    diaphragm: Option<&Value>,
+) -> Result<SpecialWallResult, CalcError> {
+    let Worked { loads, facts, eff, answer, segments: checked, local } = worked(input, diaphragm)?;
     let design = design::view(input, &eff, &facts, &answer);
-    let checked = forces::segments(&eff.input, &loads);
     let i = &eff.input;
     let mut warnings = loads.warnings.clone();
     if input.fc_psi < 3000.0 {
@@ -815,6 +849,12 @@ pub fn evaluate(
     }
     let mut combos = Vec::new();
     let mut steps = geometry_steps(i, &answer);
+    let set = own::replaced(input, diaphragm);
+    if !set.is_empty() {
+        let (title, formula, was, now) = own_step(&set, &input.own.why);
+        steps.insert(1, step("1.1", title, Vec::new(), &formula, &was, &now, None, ""));
+        warnings.push(own_note(&set, &input.own.why));
+    }
     steps.extend(design::steps(input, &design, &facts, &answer));
     steps.push(load_step(i, &loads));
     steps.extend(segment_steps(i, &checked));
@@ -843,14 +883,13 @@ pub fn evaluate(
             development_ratio: c.boundary.development_ratio,
             boundary_required: c.boundary.required,
             boundary_need: need_label(c.boundary.need).into(),
-            boundary_trigger: trigger_text(&c.boundary),
+            boundary_trigger: trigger_text(&c.boundary, &i.factors()),
             equilibrated: c.section.from_start.equilibrated || c.section.from_end.equilibrated,
         };
         steps.extend(combo_steps(8 + k, i, &answer, c));
         combos.push(view);
     }
     let segments: Vec<SegmentView> = checked.iter().map(segment_view).collect();
-    let local = gravity::local_checks(i, &forces::rects_of(i));
     steps.extend(point_steps(8 + answer.combos.len(), i, &local));
     let point_loads: Vec<PointLoadView> = local
         .iter()
@@ -1040,6 +1079,7 @@ fn problem(i: &SpecialWallInput, loads: &forces::Loads) -> WallProblem {
         hx_in: i.hx_in.max(0.0),
         confinement_in: i.confinement_ft.max(0.0) * 12.0,
         drift: i.drift.filter(|d| d.is_finite() && *d >= 0.0),
+        factors: i.factors(),
         demands: loads
             .cases
             .iter()
@@ -1089,6 +1129,7 @@ fn weaker(s: &SectionStrength) -> &DirectionStrength {
 }
 
 fn geometry_steps(i: &SpecialWallInput, a: &ses_concrete::wall::WallAnswer) -> Vec<Step> {
+    let f = i.factors();
     vec![
         step(
             "1",
@@ -1110,23 +1151,25 @@ fn geometry_steps(i: &SpecialWallInput, a: &ses_concrete::wall::WallAnswer) -> V
                 aci("18.2.5", "f′c for special structural walls"),
                 aci("18.2.6", "fy for special structural walls"),
             ],
-            "3000 psi ≤ f′c ≤ 10000 psi; fy ≤ 80 ksi",
+            &format!("3000 psi ≤ f′c ≤ {:.0} psi; fy ≤ {} ksi", f.fc_max, short(f.fy_max / 1000.0)),
             &format!(
                 "f′c = {:.0} psi, fy = {:.0} psi, fyt = {:.0} psi, λ = {:.2}",
                 i.fc_psi, i.fy_psi, i.fyt_psi, i.lambda
             ),
             &format!(
-                "f′c {} 10000 psi; fy {} 80 ksi{}",
-                if i.fc_psi > 10_000.0 {
+                "f′c {} {:.0} psi; fy {} {} ksi{}",
+                if i.fc_psi > f.fc_max {
                     "exceeds"
                 } else {
                     "does not exceed"
                 },
-                if i.fy_psi <= 80_000.0 {
+                f.fc_max,
+                if i.fy_psi <= f.fy_max {
                     "does not exceed"
                 } else {
                     "exceeds"
                 },
+                short(f.fy_max / 1000.0),
                 if i.fc_psi < 3000.0 {
                     ". f′c is below 3000 psi: the analysis uses the entered value, and the drawings shall require not less than 3000 psi"
                 } else {
@@ -1134,11 +1177,15 @@ fn geometry_steps(i: &SpecialWallInput, a: &ses_concrete::wall::WallAnswer) -> V
                 }
             ),
             Some(chk(
-                i.fc_psi <= 10_000.0 && i.fy_psi <= 80_000.0,
+                i.fc_psi <= f.fc_max && i.fy_psi <= f.fy_max,
                 "Material limits for a normalweight special wall",
                 material_ratio(i),
             )),
-            "f′c below 3000 psi does not fail the run. The fy used in Vn is capped at 60 ksi (20.2.2.4), separately from the 80 ksi cap.",
+            &format!(
+                "f′c below 3000 psi does not fail the run. The fy used in Vn is capped at {} ksi (20.2.2.4), separately from the {} ksi cap.",
+                short(f.fy_v / 1000.0),
+                short(f.fy_max / 1000.0)
+            ),
         ),
     ]
 }
@@ -1150,6 +1197,7 @@ fn combo_steps(
     c: &ses_concrete::wall::ComboReport,
 ) -> Vec<Step> {
     let w = weaker(&c.section);
+    let f = i.factors();
     let flex = step(
         &format!("{n}.1"),
         format!("Flexure — {}", c.name),
@@ -1171,10 +1219,10 @@ fn combo_steps(
         ),
         &format!("φMn = {:.1} kip-ft", w.phi_mn_lb_in / 12_000.0),
         Some(chk(c.flexure_ratio <= 1.0, "Mu / φMn", c.flexure_ratio)),
-        if w.equilibrated {
-            "The weaker direction governs. Plane sections, εcu = 0.003, elastic-plastic bars. The point sits on the design (φ-reduced) interaction diagram at φPn = Pu, as a column is checked; the boundary check (18.10.6.2) uses its own c at Pn = Pu."
+        &if w.equilibrated {
+            format!("The weaker direction governs. Plane sections, εcu = {}, elastic-plastic bars. The point sits on the design (φ-reduced) interaction diagram at φPn = Pu, as a column is checked; the boundary check (18.10.6.2) uses its own c at Pn = Pu.", short(f.ecu))
         } else {
-            "No neutral axis equilibrates this axial force."
+            "No neutral axis equilibrates this axial force.".into()
         },
     );
     let axial_cap = if c.pu_lb < 0.0 {
@@ -1190,7 +1238,7 @@ fn combo_steps(
             aci("Table 22.4.2.1", "Pn,max = 0.80 Po for ties"),
             aci("Table 21.2.2", "φ = 0.65 compression-controlled"),
         ],
-        "φPn,max = 0.65 × 0.80 Po; tension uses 0.90 Σ fy As",
+        &format!("φPn,max = {} × {} Po; tension uses {} Σ fy As", two(f.phi_c), two(f.cap), two(f.phi_t)),
         &format!(
             "Po = {:.1} kip, φPn,max = {:.1} kip, φPn,tension = {:.1} kip",
             c.section.po / 1000.0,
@@ -1218,7 +1266,7 @@ fn combo_steps(
             aci("21.2.4.1", "φ of 0.60 when Vn is below the shear at Mn"),
             aci("20.2.2.4", "fy in Vn not above 60 ksi"),
         ],
-        "Vn = (αc λ √f′c + ρt fy) Acv ≤ 8 Acv √f′c",
+        &format!("Vn = (αc λ √f′c + ρt fy) Acv ≤ {} Acv √f′c", short(f.vn_max)),
         &format!(
             "αc = {:.2}, fy used = {:.0} psi, Vn = {:.1} kip, cap = {:.1} kip, φ = {:.2}",
             c.shear.alpha_c,
@@ -1248,7 +1296,7 @@ fn combo_steps(
             aci("18.10.4.3", "ρℓ at least ρt when hw/ℓw ≤ 2"),
             aci("Table 11.6.1", "Lower minimum when Vu is small"),
         ],
-        "ρℓ ≥ ρℓ,min and ρt ≥ ρt,min; s ≤ 18 in",
+        &format!("ρℓ ≥ ρℓ,min and ρt ≥ ρt,min; s ≤ {} in", short(f.s_max)),
         &format!(
             "required ρℓ = {:.5}, ρt = {:.5}; provided ρℓ = {:.5}, ρt = {:.5}",
             r.rho_l_req, r.rho_t_req, a.rho_l, a.rho_t
@@ -1260,7 +1308,9 @@ fn combo_steps(
             two_curtains(i, r, a, c)
         ),
         Some(chk(r.ratio <= 1.0, "Web reinforcement", r.ratio)),
-        if r.low_shear {
+        if f.rho_l.is_some() || f.rho_t.is_some() {
+            "A minimum ratio is set by the engineer."
+        } else if r.low_shear {
             "Vu does not exceed Acv λ √f′c, so Table 11.6.1 may replace 0.0025."
         } else if r.squat {
             "hw/ℓw ≤ 2, so ρℓ is not taken below ρt."
@@ -1278,7 +1328,7 @@ fn combo_steps(
             aci("Eq. 25.4.2.4a", "Development length"),
             aci("Table 25.5.2.1", "Lap splice class"),
         ],
-        "ℓd of the horizontal bar, not less than 12 in, inside the confined core",
+        if f.ld.is_some() { "ℓd as set by the engineer, inside the confined core" } else { "ℓd of the horizontal bar, not less than 12 in, inside the confined core" },
         &format!("ℓd = {:.1} in", b.ld),
         &format!(
             "shorter core {:.1} in",
@@ -1302,6 +1352,7 @@ fn boundary_steps(
     c: &ses_concrete::wall::ComboReport,
 ) -> (Step, Step) {
     let b = &c.boundary;
+    let f = i.factors();
     let lw = i.lw_ft * 12.0;
     let hw_lw = if lw > 0.0 { i.hw_ft * 12.0 / lw } else { 0.0 };
     let verdict = if b.required {
@@ -1312,8 +1363,8 @@ fn boundary_steps(
     let trigger = match b.method {
         BoundaryMethod::Displacement { delta, c_limit } => {
             let entered = i.drift.unwrap_or(0.0);
-            let floor = if entered < 0.005 {
-                format!(" (entered {entered:.4}, raised to the 0.005 floor)")
+            let floor = if entered < f.delta_min {
+                format!(" (entered {entered:.4}, raised to the {} floor)", short(f.delta_min))
             } else {
                 String::new()
             };
@@ -1327,9 +1378,11 @@ fn boundary_steps(
                         "Displacement method, hw/ℓw ≥ 2, one critical section",
                     ),
                 ],
-                "Required where c ≥ ℓw / (600 · 1.5 δu/hw), with δu/hw ≥ 0.005",
+                &format!("Required where c ≥ ℓw / ({} · {} δu/hw), with δu/hw ≥ {}", short(f.c_over), short(f.drift_x), short(f.delta_min)),
                 &format!(
-                    "hw/ℓw = {hw_lw:.2} ≥ 2. δu/hw = {delta:.4}{floor}. c limit = {lw:.1} / (600 × 1.5 × {delta:.4}) = {c_limit:.2} in. c = {:.2} in (deeper of the two directions, at Pu and Mn)",
+                    "hw/ℓw = {hw_lw:.2} ≥ 2. δu/hw = {delta:.4}{floor}. c limit = {lw:.1} / ({} × {} × {delta:.4}) = {c_limit:.2} in. c = {:.2} in (deeper of the two directions, at Pu and Mn)",
+                    short(f.c_over),
+                    short(f.drift_x),
                     b.c_max
                 ),
                 &format!(
@@ -1355,6 +1408,7 @@ fn boundary_steps(
             sigma_need,
             sigma_stop,
         } => {
+            let (need, stop) = (short(f.sigma), short(0.75 * f.sigma));
             let why_stress = if hw_lw >= 2.0 - 1e-9 {
                 format!(
                     "hw/ℓw = {hw_lw:.2} ≥ 2 but δu/hw is blank, so the stress method is used. Entering δu/hw from the analysis lets 18.10.6.2 decide instead; for a slender wall it is usually less conservative."
@@ -1371,9 +1425,9 @@ fn boundary_steps(
                     aci("18.10.6.1", "Two ways to decide: 18.10.6.2 or 18.10.6.3"),
                     aci("18.10.6.3", "Stress method: 0.2 f′c on the gross section"),
                 ],
-                "σ = Pu/Ag + Mu·y/Ig (gross, linear elastic). Required where σ > 0.2 f′c; may stop where σ < 0.15 f′c",
+                &format!("σ = Pu/Ag + Mu·y/Ig (gross, linear elastic). Required where σ > {need} f′c; may stop where σ < {stop} f′c"),
                 &format!(
-                    "Pu = {:.1} kip, Mu = {:.1} kip-ft, σ = {sigma:.0} psi, 0.2 f′c = {sigma_need:.0} psi, 0.15 f′c = {sigma_stop:.0} psi",
+                    "Pu = {:.1} kip, Mu = {:.1} kip-ft, σ = {sigma:.0} psi, {need} f′c = {sigma_need:.0} psi, {stop} f′c = {sigma_stop:.0} psi",
                     c.pu_lb / 1000.0,
                     c.mu_lb_in / 12_000.0
                 ),
@@ -1383,15 +1437,16 @@ fn boundary_steps(
                 ),
                 None,
                 &format!(
-                    "{why_stress} Why: 0.2 f′c on an uncracked elastic section is a stand-in for a compression edge that will be worked hard in an earthquake. It is a screen, not a strain calculation, so it is more conservative than 18.10.6.2."
+                    "{why_stress} Why: {need} f′c on an uncracked elastic section is a stand-in for a compression edge that will be worked hard in an earthquake. It is a screen, not a strain calculation, so it is more conservative than 18.10.6.2."
                 ),
             )
         }
     };
 
     let (left, right) = (&b.ends[0], &b.ends[1]);
+    let edge = if f.rho_edge.is_some() { "limit set by the engineer" } else { "400/fy" };
     let rho_line = format!(
-        "ρ at the ends: left {:.4}, right {:.4}; 400/fy = {:.4}",
+        "ρ at the ends: left {:.4}, right {:.4}; {edge} = {:.4}",
         left.rho, right.rho, b.rho_limit
     );
     let thin = if i.tw_in <= 8.0 + 1e-9 {
@@ -1416,8 +1471,8 @@ fn boundary_steps(
         EdgeNeed::Special => {
             let drift = match b.drift_capacity {
                 Some(d) => format!(
-                    " 18.10.6.2(b): b = {:.1} in against √(0.025 c ℓw) = {:.2} in, or δc/hw = {:.4} against 1.5 δu/hw = {:.4} (either one satisfies it; Vu stands in for Ve).",
-                    d.width, d.width_req, d.capacity, d.demand
+                    " 18.10.6.2(b): b = {:.1} in against √(0.025 c ℓw) = {:.2} in, or δc/hw = {:.4} against {} δu/hw = {:.4} (either one satisfies it; Vu stands in for Ve).",
+                    d.width, d.width_req, d.capacity, short(f.drift_x), d.demand
                 ),
                 None => String::new(),
             };
@@ -1437,7 +1492,7 @@ fn boundary_steps(
                     aci("Eq. 18.7.5.4b", "Confinement Ash, minimum"),
                     aci("18.7.5.3", "Tie spacing so"),
                 ],
-                "ℓbe ≥ max(c − 0.1ℓw, c/2); b ≥ hu/16 (and ≥ 12 in when hw/ℓw ≥ 2 and c/ℓw ≥ 3/8); hx ≤ min(14, 2b/3); s ≤ min(b/3, 6db, so); Ash/s ≥ Eq. 18.7.5.4; height ≥ max(ℓw, Mu/4Vu)",
+                &special_rule(&f),
                 &format!(
                     "left ℓbe {:.1}/{:.1} in, b {:.1}/{:.1} in; right ℓbe {:.1}/{:.1} in, b {:.1}/{:.1} in (provided/required). hx ≤ {:.1} in, s ≤ {:.2} in.{}{drift}",
                     left.length_prov,
@@ -1450,7 +1505,7 @@ fn boundary_steps(
                     right.thickness_req,
                     left.hx_max.min(right.hx_max),
                     left.spacing_max.min(right.spacing_max),
-                    if b.twelve_inch {
+                    if b.twelve_inch && f.b.is_none() {
                         " c/ℓw ≥ 3/8, so b ≥ 12 in."
                     } else {
                         ""
@@ -1475,7 +1530,12 @@ fn boundary_steps(
                 aci("Table 18.10.6.5(b)", "Tie spacing at an ordinary edge"),
                 aci("18.7.5.2", "Hoop and crosstie layout, hx ≤ 14 in"),
             ],
-            "Where ρ at an end > 400/fy: hoops or crossties per 18.7.5.2(a)-(e), hx ≤ 14 in, s per Table 18.10.6.5(b), over max(c − 0.1ℓw, c/2). No Ash is required.",
+            &format!(
+                "Where ρ at an end > {edge}: hoops or crossties per 18.7.5.2(a)-(e), hx ≤ {}, s {}, over {}. No Ash is required.",
+                f.hx_max.map_or("14 in".into(), |v| format!("{} in", short(v))),
+                f.s_tie.map_or("per Table 18.10.6.5(b)".into(), |v| format!("≤ {} in", short(v))),
+                f.be.map_or("max(c − 0.1ℓw, c/2)".into(), |v| format!("{} in", short(v)))
+            ),
             &format!(
                 "{rho_line}. Ties {} @ {:.1} in, hx {:.1} in. Left s ≤ {:.2} in, ties run {:.1} in from the edge; right s ≤ {:.2} in, ties run {:.1} in",
                 i.tie_bar.label(),
@@ -1487,12 +1547,13 @@ fn boundary_steps(
                 right.length_req
             ),
             &format!(
-                "Not a special element. Ties are required at the {} only, because ρ there exceeds 400/fy",
+                "Not a special element. Ties are required at the {} only, because ρ there exceeds {}",
                 match (left.confinement, right.confinement) {
                     (true, true) => "both ends",
                     (true, false) => "left end",
                     _ => "right end",
-                }
+                },
+                if f.rho_edge.is_some() { "the limit" } else { "400/fy" }
             ),
             Some(chk(b.ratio <= 1.0, "Edge ties (18.10.6.5)", b.ratio)),
             &format!(
@@ -1506,7 +1567,7 @@ fn boundary_steps(
                 "18.10.6.5",
                 "Edges where special elements are not required",
             )],
-            "No special element, and ρ at each end ≤ 400/fy: no boundary ties are required",
+            &format!("No special element, and ρ at each end ≤ {edge}: no boundary ties are required"),
             &rho_line,
             "Neither a special boundary element nor 18.10.6.5(a) ties are required",
             Some(chk(true, "Edge detailing", 0.0)),
@@ -1523,14 +1584,16 @@ fn two_curtains(
     a: &ses_concrete::wall::WallAnswer,
     c: &ses_concrete::wall::ComboReport,
 ) -> String {
-    let v2 = 2.0 * a.acv * i.lambda * i.fc_psi.max(0.0).sqrt();
+    let v_two = i.factors().v_two;
+    let four = short(v_two);
+    let v2 = v_two * a.acv * i.lambda * i.fc_psi.max(0.0).sqrt();
     let mut why = Vec::new();
     if a.hw_over_lw >= 2.0 - 1e-9 {
         why.push(format!("hw/ℓw = {:.2} ≥ 2", a.hw_over_lw));
     }
     if c.vu_lb > v2 {
         why.push(format!(
-            "Vu = {:.1} kip > 2λ√f′c Acv = {:.1} kip",
+            "Vu = {:.1} kip > {four}λ√f′c Acv = {:.1} kip",
             c.vu_lb / 1000.0,
             v2 / 1000.0
         ));
@@ -1539,7 +1602,7 @@ fn two_curtains(
         format!("two curtains are required ({})", why.join("; "))
     } else {
         format!(
-            "one curtain is permitted (hw/ℓw = {:.2} < 2 and Vu ≤ 2λ√f′c Acv = {:.1} kip)",
+            "one curtain is permitted (hw/ℓw = {:.2} < 2 and Vu ≤ {four}λ√f′c Acv = {:.1} kip)",
             a.hw_over_lw,
             v2 / 1000.0
         )
@@ -1554,7 +1617,7 @@ fn need_label(n: EdgeNeed) -> &'static str {
     }
 }
 
-fn trigger_text(b: &ses_concrete::wall::BoundaryReport) -> String {
+fn trigger_text(b: &ses_concrete::wall::BoundaryReport, f: &Factors) -> String {
     match b.method {
         BoundaryMethod::Displacement { c_limit, .. } => format!(
             "18.10.6.2: c = {:.1} in {} limit {:.1} in",
@@ -1565,9 +1628,10 @@ fn trigger_text(b: &ses_concrete::wall::BoundaryReport) -> String {
         BoundaryMethod::Stress {
             sigma, sigma_need, ..
         } => format!(
-            "18.10.6.3: σ = {:.0} psi {} 0.2f′c = {:.0} psi",
+            "18.10.6.3: σ = {:.0} psi {} {}f′c = {:.0} psi",
             sigma,
             if b.required { ">" } else { "≤" },
+            short(f.sigma),
             sigma_need
         ),
     }
@@ -1638,11 +1702,16 @@ fn load_step(i: &SpecialWallInput, l: &forces::Loads) -> Step {
         String::new()
     };
     let note = format!(
-        "{weight} Wind, seismic and earth are separate cases: each is a strength-level force, none is combined with another, and every case is checked on its own. A typed force is not divided. A diaphragm reaction is ASD and is divided by 0.6 for wind or 0.7 for seismic.{}",
+        "{weight} Wind, seismic and earth are separate cases: each is a strength-level force, none is combined with another, and every case is checked on its own. A typed force is not divided. A diaphragm reaction is ASD and is divided by {} for wind or {} for seismic.{}",
+        short(i.own.asd_w.unwrap_or(own::ASD_W)),
+        short(i.own.asd_e.unwrap_or(own::ASD_E)),
         if i.point_loads.is_empty() {
-            ""
+            String::new()
         } else {
-            " Point loads are service loads, factored with each case for the most compression (1.2D + 0.5L + 0.2S with seismic; 1.2D + 0.5L + 0.5(Lr or S) with wind) and the least (0.9D). The 0.5 on L is the ASCE 7 exception for L₀ ≤ 100 psf; Ev is not added. Their in-plane moment about the middle of the wall is added to the lateral moment. Each pier takes the loads above it, and a load over an opening splits to the piers beside it by the lever rule."
+            let q = gravity::LoadFactors::of(i);
+            let used: Vec<String> = l.cases.iter().map(|c| gravity::label_with(c.kind, &q)).collect();
+            format!(
+            " Point loads are service loads, factored with each case for the most and the least compression: {}. The {} on L with wind and seismic is the ASCE 7 exception for L₀ ≤ 100 psf; Ev is not added. Their in-plane moment about the middle of the wall is added to the lateral moment. Each pier takes the loads above it, and a load over an opening splits to the piers beside it by the lever rule.", used.join("; "), short(q.live))
         }
     );
     step(
@@ -1664,6 +1733,7 @@ fn load_step(i: &SpecialWallInput, l: &forces::Loads) -> Step {
 /// Under each point load: the wall length that carries it and its axial
 /// strength (11.2.3.1, 11.5.3.1), then bearing (22.8).
 fn point_steps(n: usize, i: &SpecialWallInput, checks: &[gravity::LocalCheck]) -> Vec<Step> {
+    let f = i.factors();
     let mut out = Vec::new();
     for (k, c) in checks.iter().enumerate() {
         let spacing = c
@@ -1671,14 +1741,14 @@ fn point_steps(n: usize, i: &SpecialWallInput, checks: &[gravity::LocalCheck]) -
             .map(|s| format!("{s:.1} in to the next load"))
             .unwrap_or_else(|| "no other load".into());
         let mut note = format!(
-            "Gravity alone, {}. The load is taken centred on the core: a beam pocket at one face puts the resultant outside the middle third, and that is an out-of-plane design. k = {:.1} ({}); ℓc = {:.1} ft.",
+            "Gravity alone, {}. The load is taken centred on the core: a beam pocket at one face puts the resultant outside the middle third, and that is an out-of-plane design. k = {} ({}); ℓc = {:.1} ft.",
             c.combo,
-            c.k,
-            match i.wall_ends {
+            one(c.k),
+            if i.own.k.is_some() { "set by the engineer" } else { match i.wall_ends {
                 WallEnds::Restrained => "braced, restrained against rotation at an end",
                 WallEnds::Pinned => "braced top and bottom, free to rotate",
                 WallEnds::Unbraced => "not braced against sway",
-            },
+            } },
             c.lc_in / 12.0
         );
         if c.near_opening {
@@ -1692,7 +1762,7 @@ fn point_steps(n: usize, i: &SpecialWallInput, checks: &[gravity::LocalCheck]) -
                 aci("11.5.3.1", "Simplified axial strength of a wall"),
                 aci("Table 11.5.3.2", "Effective length factor k"),
             ],
-            "be = min(b + 4 tw, spacing); φPn = 0.65 · 0.55 f′c be tw [1 − (k ℓc / 32 tw)²]",
+            &format!("be = min(b + {} tw, spacing); φPn = {} · {} f′c be tw [1 − (k ℓc / 32 tw)²]", short(f.spread), two(f.phi_w), two(f.wall)),
             &format!(
                 "b = {:.1} in, tw = {:.1} in, {spacing}; be = {:.1} in. Pu = {:.2} + {:.2} kip (entered Pu over be) at x = {:.2} ft",
                 c.bearing.a1 / c.depth_in.max(1e-9),
@@ -1717,7 +1787,7 @@ fn point_steps(n: usize, i: &SpecialWallInput, checks: &[gravity::LocalCheck]) -
                 aci("22.8.3.2", "Design bearing strength"),
                 aci("Table 21.2.1", "φ = 0.65 for bearing"),
             ],
-            "φBn = 0.65 · min(√(A2/A1), 2) · 0.85 f′c A1",
+            &format!("φBn = {} · {} · 0.85 f′c A1", two(f.phi_b), if f.root.is_some() { "(increase set by the engineer)" } else { "min(√(A2/A1), 2)" }),
             &format!(
                 "A1 = {:.1} × {:.1} = {:.1} in², A2 = {:.1} in², √(A2/A1) = {:.2}",
                 c.bearing.a1 / c.depth_in.max(1e-9),
@@ -1784,6 +1854,9 @@ fn segment_steps(i: &SpecialWallInput, segments: &[CheckedSegment]) -> Vec<Step>
 fn lintel_steps(n: &str, i: &SpecialWallInput, s: &CheckedSegment, m: &LintelStm) -> Vec<Step> {
     let ln = s.x1 - s.x0;
     let h = s.y1 - s.y0;
+    let f = i.factors();
+    let four = short(f.v_diag);
+    let (seis, block) = (short(f.fce_e), two(f.phi_s));
     let opening = i
         .openings
         .iter()
@@ -1844,9 +1917,9 @@ fn lintel_steps(n: &str, i: &SpecialWallInput, s: &CheckedSegment, m: &LintelStm
             ),
             aci("18.10.7.3", "Other coupling beams"),
         ],
-        "ℓn/h < 2 and Vu > 4 λ √f′c Acw → diagonal bars; otherwise diagonal or conventional",
+        &format!("ℓn/h < 2 and Vu > {four} λ √f′c Acw → diagonal bars; otherwise diagonal or conventional"),
         &format!(
-            "ℓn = {ln:.1} in, h = {h:.1} in, ℓn/h = {:.2}; Vu = {:.2} kip; 4λ√f′c Acw = 4 × {:.2} × √{:.0} × {:.1} × {:.1} = {:.1} kip",
+            "ℓn = {ln:.1} in, h = {h:.1} in, ℓn/h = {:.2}; Vu = {:.2} kip; {four}λ√f′c Acw = {four} × {:.2} × √{:.0} × {:.1} × {:.1} = {:.1} kip",
             m.span_over_depth,
             s.vu_kips,
             i.lambda,
@@ -1879,24 +1952,27 @@ fn lintel_steps(n: &str, i: &SpecialWallInput, s: &CheckedSegment, m: &LintelStm
             aci("23.11", "Earthquake-resistant strut-and-tie"),
             aci("Table 21.2.1", "φ = 0.75 for strut-and-tie"),
         ],
-        if seismic {
-            "C = Vu / sin θ; φFns = 0.75 × 0.8 × 0.85 min(βs, βn) f′c × ws × t; ws = wt cos θ + ℓb sin θ"
+        &if seismic {
+            format!("C = Vu / sin θ; φFns = {block} × {seis} × 0.85 min(βs, βn) f′c × ws × t; ws = wt cos θ + ℓb sin θ")
         } else {
-            "C = Vu / sin θ; φFns = 0.75 × 0.85 min(βs, βn) f′c × ws × t; ws = wt cos θ + ℓb sin θ"
+            format!("C = Vu / sin θ; φFns = {block} × 0.85 min(βs, βn) f′c × ws × t; ws = wt cos θ + ℓb sin θ")
         },
         &format!(
-            "d′ = {:.2} in, z = h − 2d′ = {:.2} in, {} panel(s) of {:.1} in, θ = atan(z/a) = {:.1}°. βs = {:.2} ({}), βn = 0.80 (C-C-T), fce = {:.0} psi. ws = {:.2} in, t = {:.1} in",
+            "d′ = {:.2} in, z = h − 2d′ = {:.2} in, {} panel(s) of {:.1} in, θ = atan(z/a) = {:.1}°. βs = {:.2} ({}), βn = {} (C-C-T), fce = {:.0} psi. ws = {:.2} in, t = {:.1} in",
             m.d_prime,
             m.z,
             m.panels,
             m.a,
             m.theta_deg,
             m.beta_s,
-            if m.distributed_ok {
+            if f.beta_s.is_some() {
+                "set by the engineer"
+            } else if m.distributed_ok {
                 "web ρ ≥ 0.0025 both ways"
             } else {
                 "web ρ < 0.0025: 0.4"
             },
+            two(f.beta_n),
             m.fce,
             m.strut_width,
             i.tw_in
@@ -1916,7 +1992,7 @@ fn lintel_steps(n: &str, i: &SpecialWallInput, s: &CheckedSegment, m: &LintelStm
             "Diagonal strut",
             m.strut_ratio.max(if m.angle_ok { 0.0 } else { 2.0 }),
         )),
-        "Why: the shear crosses the lintel as a diagonal compression strut from the top of one jamb to the bottom of the other; the top and bottom bars hold its ends together. Node faces are taken as 2d′ tall at the chord and 2d′ long at the jamb, which is conservative. 23.11 reduces fce to 0.8 of the static value for SDC D-F.",
+        &format!("Why: the shear crosses the lintel as a diagonal compression strut from the top of one jamb to the bottom of the other; the top and bottom bars hold its ends together. Node faces are taken as 2d′ tall at the chord and 2d′ long at the jamb, which is conservative. 23.11 reduces fce to {seis} of the static value for SDC D-F."),
     );
     let ties = step(
         &format!("{n}.2"),
@@ -1927,7 +2003,7 @@ fn lintel_steps(n: &str, i: &SpecialWallInput, s: &CheckedSegment, m: &LintelStm
             aci("23.11", "Ties develop 1.25 fy in SDC D-F"),
             aci("Eq. 25.4.2.4a", "Development length"),
         ],
-        "T = Vu (ℓn + a) / (2z); φFnt = 0.75 As fy; C-hooks carry Vu at each panel point",
+        &format!("T = Vu (ℓn + a) / (2z); φFnt = {block} As fy; C-hooks carry Vu at each panel point"),
         &format!(
             "Chords {chord_label}: T = {:.1} kip, As = {:.2} in², φFnt = {:.1} kip. {}{}",
             m.chord_force / 1000.0,
@@ -1944,9 +2020,15 @@ fn lintel_steps(n: &str, i: &SpecialWallInput, s: &CheckedSegment, m: &LintelStm
                 format!("One strut: no vertical tie is needed ({hook_label} hold the bars). ")
             },
             format!(
-                "Extend each chord {:.0} in past the jamb (straight ℓd at {})",
+                "Extend each chord {:.0} in past the jamb ({})",
                 m.anchorage,
-                if seismic { "1.25 fy" } else { "fy" }
+                if f.anchor.is_some() {
+                    "set by the engineer".into()
+                } else if seismic {
+                    format!("straight ℓd at {} fy", short(f.fy_e))
+                } else {
+                    "straight ℓd at fy".into()
+                }
             )
         ),
         &format!(
@@ -1968,14 +2050,29 @@ fn lintel_steps(n: &str, i: &SpecialWallInput, s: &CheckedSegment, m: &LintelStm
     vec![class, strut, ties]
 }
 
+/// The special element's limits, with the engineer's where set.
+fn special_rule(f: &Factors) -> String {
+    let inch = |v: Option<f64>, code: &str| v.map_or(code.to_string(), |v| format!("{} in", short(v)));
+    format!(
+        "ℓbe ≥ {}; b ≥ {}; hx ≤ {}; s ≤ {}; Ash/s ≥ Eq. 18.7.5.4{}; height ≥ {}",
+        inch(f.be, "max(c − 0.1ℓw, c/2)"),
+        inch(f.b, "hu/16 (and ≥ 12 in when hw/ℓw ≥ 2 and c/ℓw ≥ 3/8)"),
+        inch(f.hx_max, "min(14, 2b/3)"),
+        inch(f.s_tie, "min(b/3, 6db, so)"),
+        if (f.ash_area, f.ash_min) == (0.3, 0.09) { String::new() } else { format!(" with {} and {}", short(f.ash_area), short(f.ash_min)) },
+        inch(f.zone, "max(ℓw, Mu/4Vu)"),
+    )
+}
+
 fn material_ratio(i: &SpecialWallInput) -> f64 {
-    let fc = if i.fc_psi > 10_000.0 {
-        i.fc_psi / 10_000.0
+    let f = i.factors();
+    let fc = if i.fc_psi > f.fc_max {
+        i.fc_psi / f.fc_max
     } else {
         0.0
     };
-    let fy = if i.fy_psi > 80_000.0 {
-        i.fy_psi / 80_000.0
+    let fy = if i.fy_psi > f.fy_max {
+        i.fy_psi / f.fy_max
     } else {
         0.0
     };
@@ -2201,6 +2298,25 @@ impl Method for SpecialShearwall {
     }
     fn schema(&self) -> Option<ses_calc::Schema> {
         Some(describe::schema())
+    }
+    fn in_use(&self, input: &Value) -> Vec<ses_calc::schema::InUse> {
+        use ses_calc::schema::InUse;
+        thread_local!(static LAST: ses_calc::recent::Recent<Vec<InUse>> = const { ses_calc::recent::Recent::new() });
+        LAST.with(|l| {
+            l.get(input, || {
+                let Ok(i) = serde_json::from_value::<SpecialWallInput>(input.clone()) else { return Vec::new() };
+                let mut out = ses_calc::own_form::in_use(own::assumed(&i, None), &[]);
+                let mut t = i.clone();
+                t.cover_in = None;
+                if let Some(cover) = worked(&t, None).ok().and_then(|w| w.eff.input.cover_in) {
+                    out.push(InUse::new("/cover_in", cover, "ACI Table 20.5.1.3.1".to_string()));
+                }
+                for side in ["left", "right"] {
+                    out.push(InUse::new(&format!("/{side}/thickness_in"), i.tw_in, "the web thickness".to_string()));
+                }
+                out
+            })
+        })
     }
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
         describe::views_value(input)

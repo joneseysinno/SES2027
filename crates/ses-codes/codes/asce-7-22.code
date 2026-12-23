@@ -650,6 +650,8 @@ sec 12.7.2 | Effective seismic weight ?
   change 15 percent of snow where pf exceeds 45 psf (was 20 percent over 30 psf), snow now strength level ?
   note snow part of W per square foot of roof; also 25 percent of storage live, partitions at least 10 psf, permanent equipment
 sec 12.8 | Equivalent lateral force procedure
+sec 12.8.1 | Seismic base shear ?
+sec 12.8.1.1 | Calculation of seismic response coefficient ?
 eq 12.8-1 | Seismic base shear
   expr V = CsE*W
   golden CsE=0.15 W=200 -> V=30

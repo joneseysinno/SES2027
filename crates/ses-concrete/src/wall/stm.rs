@@ -13,6 +13,7 @@ use crate::rebar::Bar;
 
 use super::checks::development_length;
 use super::demand_ratio;
+use super::own::Factors;
 
 /// φ for struts, ties and nodes (Table 21.2.1).
 pub const PHI_STM: f64 = 0.75;
@@ -48,6 +49,7 @@ pub struct LintelStmInput {
     pub vu: f64,
     /// SDC D-F: apply 23.11.
     pub seismic: bool,
+    pub factors: Factors,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -95,6 +97,7 @@ pub struct LintelStm {
 }
 
 pub fn lintel_stm(i: LintelStmInput) -> LintelStm {
+    let f = &i.factors;
     let db = i.chord_bar.dia();
     let hook_db = if i.hook_spacing > 0.0 {
         i.hook_bar.dia()
@@ -105,7 +108,7 @@ pub fn lintel_stm(i: LintelStmInput) -> LintelStm {
     let z = (i.h - 2.0 * d_prime).max(0.0);
     let ln = i.ln.max(0.0);
     let vu = i.vu.abs();
-    let min_tan = MIN_ANGLE_DEG.to_radians().tan();
+    let min_tan = f.angle.to_radians().tan();
 
     // Fewest panels that keep each strut at least 25° from the chords.
     let mut panels = 1u32;
@@ -123,22 +126,22 @@ pub fn lintel_stm(i: LintelStmInput) -> LintelStm {
     let theta_deg = theta.to_degrees();
     // With vertical ties the strut also meets a vertical tie: 90° − θ ≥ 25°.
     let angle_ok = z > 1e-9
-        && theta_deg >= MIN_ANGLE_DEG - 1e-9
-        && (panels == 1 || 90.0 - theta_deg >= MIN_ANGLE_DEG - 1e-9);
+        && theta_deg >= f.angle - 1e-9
+        && (panels == 1 || 90.0 - theta_deg >= f.angle - 1e-9);
 
     let sin = theta.sin().max(1e-9);
     let strut_force = vu / sin;
     let distributed_ok = i.rho_h >= 0.0025 - 1e-9 && i.rho_v >= 0.0025 - 1e-9;
-    let beta_s: f64 = if distributed_ok { 0.75 } else { 0.4 };
+    let beta_s: f64 = f.beta_s.unwrap_or(if distributed_ok { 0.75 } else { 0.4 });
     // End nodes anchor one chord: C-C-T.
-    let beta_n = 0.80;
-    let seismic = if i.seismic { SEISMIC_FCE } else { 1.0 };
+    let beta_n = f.beta_n;
+    let seismic = if i.seismic { f.fce_e } else { 1.0 };
     let fce = 0.85 * beta_s.min(beta_n) * i.fc.max(0.0) * seismic;
     // Node faces: the chord band (2 d′) and an equal bearing length at the jamb.
     let wt = 2.0 * d_prime;
     let lb = wt;
     let strut_width = wt * theta.cos() + lb * theta.sin();
-    let phi_fns = PHI_STM * fce * strut_width * i.t.max(0.0);
+    let phi_fns = f.phi_s * fce * strut_width * i.t.max(0.0);
     let strut_ratio = demand_ratio(strut_force, phi_fns);
 
     let chord_force = if z > 1e-9 {
@@ -147,7 +150,7 @@ pub fn lintel_stm(i: LintelStmInput) -> LintelStm {
         f64::INFINITY
     };
     let chord_area = i.chord_count as f64 * i.chord_bar.area();
-    let phi_fnt = PHI_STM * chord_area * i.fy.max(0.0);
+    let phi_fnt = f.phi_s * chord_area * i.fy.max(0.0);
     let chord_ratio = demand_ratio(chord_force, phi_fnt);
 
     let (hook_force, hook_area, hook_ratio) = if panels > 1 {
@@ -157,17 +160,19 @@ pub fn lintel_stm(i: LintelStmInput) -> LintelStm {
             0.0
         };
         let area = n * i.hook_bar.area();
-        let cap = PHI_STM * area * i.fyt.max(0.0);
+        let cap = f.phi_s * area * i.fyt.max(0.0);
         (vu, area, demand_ratio(vu, cap))
     } else {
         (0.0, 0.0, 0.0)
     };
 
-    let tie_fy = i.fy * if i.seismic { SEISMIC_TIE } else { 1.0 };
-    let anchorage = development_length(tie_fy, i.lambda, i.fc, i.chord_bar, 6.0, i.cover + hook_db);
+    let tie_fy = i.fy * if i.seismic { f.fy_e } else { 1.0 };
+    let anchorage = f
+        .anchor
+        .unwrap_or_else(|| development_length(tie_fy, i.lambda, i.fc, i.chord_bar, 6.0, i.cover + hook_db));
 
     let span_over_depth = if i.h > 1e-9 { ln / i.h } else { f64::INFINITY };
-    let v_diagonal = 4.0 * i.lambda * i.fc.max(0.0).sqrt() * i.h.max(0.0) * i.t.max(0.0);
+    let v_diagonal = f.v_diag * i.lambda * i.fc.max(0.0).sqrt() * i.h.max(0.0) * i.t.max(0.0);
     let diagonal_required = i.seismic && span_over_depth < 2.0 && vu > v_diagonal + 1e-6;
 
     let ratio = [
@@ -233,6 +238,7 @@ mod tests {
             rho_v: 0.003,
             vu: 10_000.0,
             seismic: true,
+            factors: Factors::default(),
         }
     }
 

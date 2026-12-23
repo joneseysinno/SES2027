@@ -9,6 +9,7 @@
 use crate::rebar::Bar;
 
 use super::checks::rho_table_11_6;
+use super::own::Factors;
 
 /// Largest bar spacing of the web, in (18.10.2.1).
 pub const MAX_WEB_SPACING_IN: f64 = 18.0;
@@ -55,15 +56,16 @@ pub fn default_curtains(tw_in: f64) -> u32 {
 }
 
 /// Required ratios (ρℓ, ρt) for `vertical` and `horizontal` bars.
-fn required(low_shear: bool, vertical: Bar, horizontal: Bar, fy: f64) -> (f64, f64) {
-    if low_shear {
+fn required(low_shear: bool, vertical: Bar, horizontal: Bar, fy: f64, f: &Factors) -> (f64, f64) {
+    let (l, t) = if low_shear {
         (
             rho_table_11_6(vertical, fy).0,
             rho_table_11_6(horizontal, fy).1,
         )
     } else {
         (0.0025, 0.0025)
-    }
+    };
+    (f.rho_l.unwrap_or(l), f.rho_t.unwrap_or(t))
 }
 
 fn rho(curtains: u32, bar: Bar, spacing: f64, tw: f64) -> f64 {
@@ -73,14 +75,14 @@ fn rho(curtains: u32, bar: Bar, spacing: f64, tw: f64) -> f64 {
 /// The smallest bar that reaches `need` at a comfortable spacing; else the
 /// widest spacing any of the bars reaches it at; else #6 at 6 in, which then
 /// fails its own check. `need_for` gives the ratio a bar must reach.
-fn pick(curtains: u32, tw: f64, need_for: impl Fn(Bar) -> f64) -> WebLayer {
+fn pick(curtains: u32, tw: f64, s_max: f64, need_for: impl Fn(Bar) -> f64) -> WebLayer {
     let mut best: Option<WebLayer> = None;
     for bar in WEB_BARS {
         let need = need_for(bar);
         let Some(spacing) = SPACINGS
             .iter()
             .copied()
-            .find(|s| rho(curtains, bar, *s, tw) >= need - 1e-9)
+            .find(|s| *s <= s_max + 1e-9 && rho(curtains, bar, *s, tw) >= need - 1e-9)
         else {
             continue;
         };
@@ -114,11 +116,11 @@ fn pick(curtains: u32, tw: f64, need_for: impl Fn(Bar) -> f64) -> WebLayer {
 /// The web a wall of thickness `tw` needs at least: ρt first, then ρℓ, which
 /// is not taken below the provided ρt when hw/ℓw ≤ 2 (18.10.4.3). `low_shear`
 /// is `Vu ≤ Acv λ √f′c` (18.10.2.1), which lets Table 11.6.1 replace 0.0025.
-pub fn minimum_web(tw: f64, curtains: u32, fy: f64, low_shear: bool, squat: bool) -> MinimumWeb {
+pub fn minimum_web(tw: f64, curtains: u32, fy: f64, low_shear: bool, squat: bool, f: &Factors) -> MinimumWeb {
     let tw = tw.max(1e-6);
-    let horizontal = pick(curtains, tw, |b| required(low_shear, Bar::N4, b, fy).1);
-    let vertical = pick(curtains, tw, |b| {
-        let (rho_l, _) = required(low_shear, b, horizontal.bar, fy);
+    let horizontal = pick(curtains, tw, f.s_max, |b| required(low_shear, Bar::N4, b, fy, f).1);
+    let vertical = pick(curtains, tw, f.s_max, |b| {
+        let (rho_l, _) = required(low_shear, b, horizontal.bar, fy, f);
         if squat {
             rho_l.max(horizontal.provided_rho)
         } else {
@@ -166,7 +168,7 @@ mod tests {
 
     #[test]
     fn a_six_inch_core_at_0025_is_number_4_at_12() {
-        let w = minimum_web(6.0, 1, 60_000.0, false, false);
+        let w = minimum_web(6.0, 1, 60_000.0, false, false, &Factors::default());
         assert_eq!(w.vertical.bar, Bar::N4);
         // 0.20 / (6 × 12) = 0.00278 ≥ 0.0025, and 14 in gives 0.00238.
         assert_eq!(w.vertical.spacing_in, 12.0);
@@ -176,7 +178,7 @@ mod tests {
 
     #[test]
     fn low_shear_uses_table_11_6_1_and_opens_the_spacing() {
-        let w = minimum_web(6.0, 1, 60_000.0, true, false);
+        let w = minimum_web(6.0, 1, 60_000.0, true, false, &Factors::default());
         // ρt 0.0020: 0.20 / (6 s) ≥ 0.0020 gives s ≤ 16.7, so 16 in.
         assert_eq!(w.horizontal.spacing_in, 16.0);
         // ρℓ 0.0012: s ≤ 27.8, capped at 18 in.
@@ -185,14 +187,14 @@ mod tests {
 
     #[test]
     fn a_squat_wall_keeps_rho_l_at_least_rho_t() {
-        let w = minimum_web(6.0, 1, 60_000.0, true, true);
+        let w = minimum_web(6.0, 1, 60_000.0, true, true, &Factors::default());
         assert!(w.vertical.provided_rho >= w.horizontal.provided_rho - 1e-12);
         assert_eq!(w.vertical.spacing_in, 16.0);
     }
 
     #[test]
     fn a_thick_single_curtain_steps_up_the_bar_before_tightening() {
-        let w = minimum_web(14.0, 1, 60_000.0, false, false);
+        let w = minimum_web(14.0, 1, 60_000.0, false, false, &Factors::default());
         // #4 and #5 would need 5 or 8 in; #6 at 12 in reaches 0.0026.
         assert_eq!(w.horizontal.bar, Bar::N6);
         assert_eq!(w.horizontal.spacing_in, 12.0);

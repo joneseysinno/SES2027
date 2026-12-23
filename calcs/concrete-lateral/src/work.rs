@@ -14,6 +14,7 @@ use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
 use ses_calc::work::{StepFigure, StepTable, Work};
 use ses_concrete::wall::{BarAt, ConcreteSlice, bar_states, beta1, interaction, section_at};
 
+use crate::shearwall::own::{short, two};
 use crate::shearwall::{ComboView, SegmentView, SpecialWallInput, SpecialWallResult, section_pieces};
 
 const TEXT: f64 = 0.42;
@@ -87,6 +88,9 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         let combo_name = title.split(" — ").nth(1).unwrap_or("");
         let combo = r.combos.iter().find(|c| c.name == combo_name);
         if title == "Wall section" {
+            add(&n, find(&inputs, "geometry"));
+            add(&n, find(&inputs, "section"));
+        } else if title == ses_calc::own::OWN_STEP {
             add(&n, find(&inputs, "geometry"));
             add(&n, find(&inputs, "section"));
         } else if title == "Materials" {
@@ -210,7 +214,8 @@ fn materials(i: &SpecialWallInput) -> View {
     let fc = i.fc_psi;
     let fy = i.fy_psi;
     let ey = fy / 29_000_000.0;
-    let b1 = beta1(fc);
+    let f = i.factors();
+    let b1 = f.beta1.unwrap_or_else(|| beta1(fc));
     // Concrete: x = strain × 2000 (0.003 → 6), y = stress / f′c × 4.
     let mut items = vec![
         line([0.0, 0.0], [7.0, 0.0], Stroke::Outline),
@@ -227,9 +232,9 @@ fn materials(i: &SpecialWallInput) -> View {
         items.push(line(prev, p, Stroke::Outline));
         prev = p;
     }
-    items.push(region("block", rect(6.0 * (1.0 - b1), 0.0, 6.0, 0.85 * 4.0), Fill::Diagram));
-    items.push(note("b1", [3.0, 3.6], format!("0.85 f′c over β1 c = {b1:.2} c"), Anchor::Middle));
-    items.push(note("cu", [6.0, -0.6], "εcu = 0.003", Anchor::Middle));
+    items.push(region("block", rect(6.0 * (1.0 - b1), 0.0, 6.0, f.block * 4.0), Fill::Diagram));
+    items.push(note("b1", [3.0, -1.6], format!("{} f′c over β1 c = {b1:.2} c", two(f.block)), Anchor::Middle));
+    items.push(note("cu", [6.0, -0.6], format!("εcu = {}", short(f.ecu)), Anchor::Middle));
     // Steel: right box from x = 10.
     let x0 = 10.0;
     let sx = |e: f64| x0 + e / 0.01 * 8.0;
@@ -342,7 +347,7 @@ fn combo_pictures(
         return (out, None);
     };
     let pu = c.pu_kips * 1000.0;
-    let sec = section_at(lw, i.fc_psi, slices, bars, pu);
+    let sec = section_at(lw, i.fc_psi, slices, bars, pu, &i.factors());
     let from_end = sec.from_end.equilibrated && sec.from_end.phi_mn_lb_in < sec.from_start.phi_mn_lb_in;
     let (d, sl, bs): (_, Vec<ConcreteSlice>, Vec<BarAt>) = if from_end {
         (
@@ -367,25 +372,26 @@ fn strain(
     lw: f64,
     from_end: bool,
 ) -> (View, StepTable) {
-    // Wall drawn 20 wide; strains scaled so 0.003 is 2 tall.
+    // Wall drawn 20 wide; strains scaled so εcu is 2 tall.
     let sx = 20.0 / lw.max(1.0);
     let x = |v: f64| v * sx;
-    let es = 2.0 / 0.003;
+    let f = i.factors();
+    let es = 2.0 / f.ecu;
     let t = 1.2;
-    let states = bar_states(d.c, bars);
+    let states = bar_states(d.c, bars, &f);
     let mut items = vec![
         region("wall", rect(0.0, 0.0, 20.0, t), Fill::Concrete),
         // Strain line, compression up.
         line([0.0, t + 1.0], [20.0, t + 1.0], Stroke::Hidden),
     ];
-    let e_end = if d.c > 1e-6 { 0.003 * (d.c - lw) / d.c } else { -0.003 };
+    let e_end = if d.c > 1e-6 { f.ecu * (d.c - lw) / d.c } else { -f.ecu };
     items.push(line([0.0, t + 1.0 + 2.0], [20.0, t + 1.0 + (e_end * es).max(-6.0)], Stroke::Outline));
     items.push(line([x(d.c), t + 0.2], [x(d.c), t + 3.4], Stroke::Hidden));
-    items.push(note("c", [x(d.c) + 0.2, t + 0.5], format!("c = {:.1} in", d.c), Anchor::Start));
-    items.push(note("ecu", [-0.2, t + 3.0], "εcu = 0.003", Anchor::End));
+    items.push(note("c", [x(d.c) + 0.2, t + 3.2], format!("c = {:.1} in", d.c), Anchor::Start));
+    items.push(note("ecu", [-0.2, t + 3.0], format!("εcu = {}", short(f.ecu)), Anchor::End));
     // Stress block below the wall.
     items.push(region("block", rect(0.0, -1.6, x(d.a), -0.2), Fill::Diagram));
-    items.push(note("a", [x(d.a) + 0.3, -1.0], format!("a = β1 c = {:.1} in, 0.85 f′c = {:.0} psi", d.a, 0.85 * i.fc_psi), Anchor::Start));
+    items.push(note("a", [0.0, -2.2], format!("a = β1 c = {:.1} in, {} f′c = {:.0} psi", d.a, two(f.block), f.block * i.fc_psi), Anchor::Start));
     let mut rows = Vec::new();
     let mut last = String::new();
     for (k, b) in states.iter().enumerate() {
@@ -440,7 +446,7 @@ fn strain(
 }
 
 fn pm(i: &SpecialWallInput, c: &ComboView, slices: &[ConcreteSlice], bars: &[BarAt]) -> View {
-    let curve = interaction(i.fc_psi, slices, bars);
+    let curve = interaction(i.fc_psi, slices, bars, &i.factors());
     let mmax = curve.iter().map(|p| p.0).fold(c.mu_kip_ft * 12_000.0, f64::max).max(1.0);
     let pmax = curve.iter().map(|p| p.1).fold(0.0, f64::max).max(1.0);
     let pmin = curve.iter().map(|p| p.1).fold(0.0, f64::min);
@@ -462,7 +468,7 @@ fn pm(i: &SpecialWallInput, c: &ComboView, slices: &[ConcreteSlice], bars: &[Bar
     items.push(note("u", [sx(mu) + 0.4, sy(pu) + 0.4], format!("Mu = {:.1} kip-ft, Pu = {:.1} kip", c.mu_kip_ft, c.pu_kips), Anchor::Start));
     items.push(note("cap", [sx(c.phi_mn_kip_ft * 12_000.0), sy(pu) - 0.5], format!("φMn = {:.1} kip-ft", c.phi_mn_kip_ft), Anchor::Middle));
     let mut v =     view(format!("pm-{}", c.name), format!("{} — design interaction diagram", c.name), items);
-    v.sketch.warnings = vec![format!("The dashed line is φPn = Pu; Mu / φMn = {:.2}. φPn,max = 0.65 × 0.80 Po = {:.1} kip.", c.flexure_ratio, c.phi_pn_max_kips)];
+    v.sketch.warnings = vec![format!("The dashed line is φPn = Pu; Mu / φMn = {:.2}. φPn,max = {} × {} Po = {:.1} kip.", c.flexure_ratio, two(i.factors().phi_c), two(i.factors().cap), c.phi_pn_max_kips)];
     v
 }
 
@@ -473,21 +479,22 @@ fn edge_stress(i: &SpecialWallInput, c: &ComboView) -> View {
     let p = c.pu_kips * 1000.0 / a.max(1e-9);
     let m = c.mu_kip_ft * 12_000.0 / s.max(1e-9);
     let (left, right) = (p + m, p - m);
-    let lim = 0.2 * i.fc_psi;
+    let share = i.factors().sigma;
+    let lim = share * i.fc_psi;
     let top = left.abs().max(right.abs()).max(lim).max(1.0);
     let sy = |v: f64| v / top * 4.0;
     let items = vec![
         region("wall", rect(0.0, -0.6, 20.0, 0.0), Fill::Concrete),
         region("sigma", vec![[0.0, 0.0], [0.0, sy(left)], [20.0, sy(right)], [20.0, 0.0]], Fill::Diagram),
         line([0.0, sy(lim)], [20.0, sy(lim)], Stroke::Hidden),
-        sized("lim", [20.2, sy(lim)], format!("0.2 f′c = {lim:.0} psi"), 0.7, Anchor::Start),
+        sized("lim", [20.2, sy(lim)], format!("{} f′c = {lim:.0} psi", short(share)), 0.7, Anchor::Start),
         sized("l", [0.0, sy(left).max(0.0) + 0.5], format!("{left:.0} psi"), 0.7, Anchor::Start),
         sized("r", [20.0, sy(right).min(0.0) - 1.4], format!("{right:.0} psi"), 0.7, Anchor::End),
     ];
     let mut v = view(format!("edge-{}", c.name), format!("{} — gross-section stress along the wall", c.name), items);
     v.sketch.warnings = vec![
         format!("P/A = {:.0} lb / ({lw:.0} × {:.1}) = {p:.0} psi; M/S = {:.0} / {s:.0} = {m:.0} psi.", c.pu_kips * 1000.0, i.tw_in, c.mu_kip_ft * 12_000.0),
-        format!("Edge compression P/A + M/S = {:.0} psi against the trigger 0.2 f′c (18.10.6.3). At the ends: {}.", left.max(right), c.boundary_need),
+        format!("Edge compression P/A + M/S = {:.0} psi against the trigger {} f′c (18.10.6.3). At the ends: {}.", left.max(right), short(share), c.boundary_need),
     ];
     v
 }

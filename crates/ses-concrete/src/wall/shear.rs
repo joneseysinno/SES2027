@@ -1,6 +1,7 @@
 //! In-plane shear of a special structural wall (ACI 318-19 18.10.4 and 21.2.4).
 
 use super::demand_ratio;
+use super::own::Factors;
 
 /// αc from hw/ℓw: 3 at 1.5 and below, 2 at 2 and above, linear between.
 pub fn alpha_c(hw_over_lw: f64) -> f64 {
@@ -25,6 +26,7 @@ pub struct ShearInput {
     pub mn: f64,
     /// Factored moment, lb-in.
     pub mu: f64,
+    pub factors: Factors,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -43,11 +45,11 @@ pub struct ShearReport {
 }
 
 pub fn shear_report(i: ShearInput) -> ShearReport {
-    let alpha = alpha_c(i.hw_over_lw);
-    let fy_used = i.fyt.min(60_000.0).max(0.0);
+    let alpha = i.factors.alpha_c.unwrap_or_else(|| alpha_c(i.hw_over_lw));
+    let fy_used = i.fyt.min(i.factors.fy_v).max(0.0);
     let root = i.fc.max(0.0).sqrt();
     let vn_formula = i.acv * (alpha * i.lambda * root + i.rho_t.max(0.0) * fy_used);
-    let vn_cap = 8.0 * i.acv * root;
+    let vn_cap = i.factors.vn_max * i.acv * root;
     let vn = vn_formula.min(vn_cap).max(0.0);
     let v_at_mn = if i.mu > 1.0 && i.mn > 0.0 {
         i.vu.max(0.0) * (i.mn / i.mu)
@@ -55,7 +57,9 @@ pub fn shear_report(i: ShearInput) -> ShearReport {
         0.0
     };
     // 21.2.4.1: φ = 0.60 when Vn is below the shear that develops Mn.
-    let phi = if i.mn > 0.0 && i.mu > 1.0 && vn < v_at_mn {
+    let phi = if let Some(phi) = i.factors.phi_v {
+        phi
+    } else if i.mn > 0.0 && i.mu > 1.0 && vn < v_at_mn {
         0.60
     } else {
         0.75

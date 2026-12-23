@@ -5,7 +5,10 @@
 
 use crate::ES;
 
-const ECU: f64 = 0.003;
+use super::own::Factors;
+
+/// Crushing strain of the concrete (22.2.2.1).
+pub(super) const ECU: f64 = 0.003;
 /// φ for a compression-controlled section with ties (Table 21.2.2).
 pub const PHI_COMPRESSION: f64 = 0.65;
 
@@ -89,14 +92,14 @@ pub fn beta1(fc: f64) -> f64 {
 }
 
 /// φ for ties, from the extreme tension strain (Table 21.2.2).
-pub fn phi_flexure(eps_t: f64, fy: f64) -> f64 {
+fn phi_flexure(eps_t: f64, fy: f64, f: &Factors) -> f64 {
     let ety = fy / ES;
     if eps_t >= ety + 0.003 {
-        0.90
+        f.phi_t
     } else if eps_t <= ety {
-        0.65
+        f.phi_c
     } else {
-        0.65 + 0.25 * (eps_t - ety) / 0.003
+        f.phi_c + (f.phi_t - f.phi_c) * (eps_t - ety) / 0.003
     }
 }
 
@@ -107,8 +110,8 @@ struct Point {
     fy_t: f64,
 }
 
-fn forces(c: f64, fc: f64, xg: f64, slices: &[ConcreteSlice], bars: &[BarAt]) -> Point {
-    let a = beta1(fc) * c;
+fn forces(c: f64, fc: f64, xg: f64, slices: &[ConcreteSlice], bars: &[BarAt], f: &Factors) -> Point {
+    let a = f.beta1(fc) * c;
     let mut pn = 0.0;
     let mut mn = 0.0;
     for s in slices {
@@ -118,7 +121,7 @@ fn forces(c: f64, fc: f64, xg: f64, slices: &[ConcreteSlice], bars: &[BarAt]) ->
             continue;
         }
         let w = x1 - x0;
-        let force = 0.85 * fc * s.t.max(0.0) * w;
+        let force = f.block * fc * s.t.max(0.0) * w;
         let xc = 0.5 * (x0 + x1);
         pn += force;
         mn += force * (xg - xc);
@@ -130,14 +133,14 @@ fn forces(c: f64, fc: f64, xg: f64, slices: &[ConcreteSlice], bars: &[BarAt]) ->
             continue;
         }
         let eps = if c > 1e-8 {
-            ECU * (c - bar.x) / c
+            f.ecu * (c - bar.x) / c
         } else {
-            -ECU
+            -f.ecu
         };
         let fs = (ES * eps).clamp(-bar.fy, bar.fy);
         let in_block = bar.x <= a + 1e-9;
         let force = if in_block {
-            (fs - 0.85 * fc) * bar.area
+            (fs - f.block * fc) * bar.area
         } else {
             fs * bar.area
         };
@@ -151,7 +154,7 @@ fn forces(c: f64, fc: f64, xg: f64, slices: &[ConcreteSlice], bars: &[BarAt]) ->
     let eps_t = if min_strain.is_finite() {
         -min_strain
     } else {
-        -ECU
+        -f.ecu
     };
     Point {
         pn,
@@ -167,19 +170,20 @@ fn direction(
     slices: &[ConcreteSlice],
     bars: &[BarAt],
     pu: f64,
+    f: &Factors,
 ) -> DirectionStrength {
     let (ag, xg, _) = gross(slices);
     let ast: f64 = bars.iter().map(|b| b.area).sum();
-    let po = 0.85 * fc * (ag - ast) + bars.iter().map(|b| b.fy * b.area).sum::<f64>();
-    let c_hi = (lw / beta1(fc)).max(lw) * 4.0;
-    let p_lo = forces(1e-3, fc, xg, slices, bars);
-    let p_hi = forces(c_hi, fc, xg, slices, bars);
+    let po = f.block * fc * (ag - ast) + bars.iter().map(|b| b.fy * b.area).sum::<f64>();
+    let c_hi = (lw / f.beta1(fc)).max(lw) * 4.0;
+    let p_lo = forces(1e-3, fc, xg, slices, bars, f);
+    let p_hi = forces(c_hi, fc, xg, slices, bars, f);
     // Pure compression is Po, which the large-c Whitney point approaches.
     // The section is found where φPn = Pu (the point of the φPn–φMn
     // interaction diagram at the factored axial force), not where Pn = Pu.
-    let phi_pn = |p: &Point| phi_flexure(p.eps_t, p.fy_t) * p.pn;
-    let hi_cap = phi_pn(&p_hi).max(PHI_COMPRESSION * po).min(PHI_COMPRESSION * 0.80 * po);
-    let lo_cap = phi_pn(&p_lo).min(-0.90 * bars.iter().map(|b| b.fy * b.area).sum::<f64>());
+    let phi_pn = |p: &Point| phi_flexure(p.eps_t, p.fy_t, f) * p.pn;
+    let hi_cap = phi_pn(&p_hi).max(f.phi_c * po).min(f.phi_c * f.cap * po);
+    let lo_cap = phi_pn(&p_lo).min(-f.phi_t * bars.iter().map(|b| b.fy * b.area).sum::<f64>());
     if pu > hi_cap + 1.0 || pu < lo_cap - 1.0 {
         return empty();
     }
@@ -188,21 +192,21 @@ fn direction(
     let mut hi = c_hi;
     for _ in 0..64 {
         let mid = 0.5 * (lo + hi);
-        if phi_pn(&forces(mid, fc, xg, slices, bars)) < pu {
+        if phi_pn(&forces(mid, fc, xg, slices, bars, f)) < pu {
             lo = mid;
         } else {
             hi = mid;
         }
     }
     let mut c = 0.5 * (lo + hi);
-    let mut best = forces(c, fc, xg, slices, bars);
+    let mut best = forces(c, fc, xg, slices, bars, f);
     let scale = pu.abs().max(po.abs()).max(1.0);
     if (phi_pn(&best) - pu).abs() > scale * 0.002 + 50.0 {
         let steps = 600;
         let mut best_err = (phi_pn(&best) - pu).abs();
         for i in 0..=steps {
             let cc = 1e-3 + (c_hi - 1e-3) * (i as f64) / steps as f64;
-            let p = forces(cc, fc, xg, slices, bars);
+            let p = forces(cc, fc, xg, slices, bars, f);
             let err = (phi_pn(&p) - pu).abs();
             if err < best_err - 1.0 || ((err - best_err).abs() <= 1.0 && p.mn > best.mn) {
                 best_err = err;
@@ -214,14 +218,14 @@ fn direction(
     if (phi_pn(&best) - pu).abs() > scale * 0.02 + 2_000.0 {
         return empty();
     }
-    let phi = phi_flexure(best.eps_t, best.fy_t);
+    let phi = phi_flexure(best.eps_t, best.fy_t, f);
     let mn = best.mn.abs();
     // 18.10.6.2 asks for c at Pn = Pu, a separate point.
     let c_nominal = {
         let (mut lo, mut hi) = (1e-3, c_hi);
         for _ in 0..64 {
             let mid = 0.5 * (lo + hi);
-            if forces(mid, fc, xg, slices, bars).pn < pu {
+            if forces(mid, fc, xg, slices, bars, f).pn < pu {
                 lo = mid;
             } else {
                 hi = mid;
@@ -232,7 +236,7 @@ fn direction(
     DirectionStrength {
         c,
         c_nominal,
-        a: beta1(fc) * c,
+        a: f.beta1(fc) * c,
         pn: best.pn,
         mn_lb_in: mn,
         phi,
@@ -293,11 +297,11 @@ pub struct BarState {
 
 /// Strain, stress and force in each bar with the neutral axis at `c`, for
 /// drawing the strain-compatibility picture of a flexure step.
-pub fn bar_states(c: f64, bars: &[BarAt]) -> Vec<BarState> {
+pub fn bar_states(c: f64, bars: &[BarAt], f: &Factors) -> Vec<BarState> {
     bars.iter()
         .filter(|b| b.area > 0.0)
         .map(|b| {
-            let strain = if c > 1e-8 { ECU * (c - b.x) / c } else { -ECU };
+            let strain = if c > 1e-8 { f.ecu * (c - b.x) / c } else { -f.ecu };
             let stress = (ES * strain).clamp(-b.fy, b.fy);
             BarState { x: b.x, area: b.area, strain, stress, force: stress * b.area }
         })
@@ -306,20 +310,20 @@ pub fn bar_states(c: f64, bars: &[BarAt]) -> Vec<BarState> {
 
 /// The design interaction diagram with compression from x = 0:
 /// `(φMn, φPn)` points, lb-in and lb, from pure tension to φPn,max.
-pub fn interaction(fc: f64, slices: &[ConcreteSlice], bars: &[BarAt]) -> Vec<(f64, f64)> {
+pub fn interaction(fc: f64, slices: &[ConcreteSlice], bars: &[BarAt], f: &Factors) -> Vec<(f64, f64)> {
     let (ag, xg, _) = gross(slices);
     let lw = slices.iter().map(|s| s.x1).fold(0.0, f64::max);
     let ast: f64 = bars.iter().map(|b| b.area).sum();
     let steel: f64 = bars.iter().map(|b| b.fy * b.area).sum();
-    let po = 0.85 * fc * (ag - ast) + steel;
-    let cap = PHI_COMPRESSION * 0.80 * po;
-    let mut out = vec![(0.0, -0.90 * steel)];
+    let po = f.block * fc * (ag - ast) + steel;
+    let cap = f.phi_c * f.cap * po;
+    let mut out = vec![(0.0, -f.phi_t * steel)];
     let n = 60;
     for k in 1..=n {
         // Dense near small c, where the curve turns.
         let c = lw * 1.5 * (k as f64 / n as f64).powi(2);
-        let p = forces(c, fc, xg, slices, bars);
-        let phi = phi_flexure(p.eps_t, p.fy_t);
+        let p = forces(c, fc, xg, slices, bars, f);
+        let phi = phi_flexure(p.eps_t, p.fy_t, f);
         let pn = (phi * p.pn).min(cap);
         out.push(((phi * p.mn).max(0.0), pn));
         if phi * p.pn >= cap {
@@ -336,11 +340,12 @@ pub fn section_at(
     slices: &[ConcreteSlice],
     bars: &[BarAt],
     pu: f64,
+    f: &Factors,
 ) -> SectionStrength {
     let (ag, xg, ig) = gross(slices);
     let ast: f64 = bars.iter().map(|b| b.area).sum();
     let steel: f64 = bars.iter().map(|b| b.fy * b.area).sum();
-    let po = 0.85 * fc * (ag - ast) + steel;
+    let po = f.block * fc * (ag - ast) + steel;
     SectionStrength {
         ag,
         ig,
@@ -349,15 +354,16 @@ pub fn section_at(
         po,
         // Table 22.4.2.1 gives Pn,max = 0.80 Po; φ for a compression-controlled
         // tied section is 0.65 (Table 21.2.2).
-        phi_pn_max: PHI_COMPRESSION * 0.80 * po,
-        phi_pn_tension: 0.90 * steel,
-        from_start: direction(lw, fc, slices, bars, pu),
+        phi_pn_max: f.phi_c * f.cap * po,
+        phi_pn_tension: f.phi_t * steel,
+        from_start: direction(lw, fc, slices, bars, pu, f),
         from_end: direction(
             lw,
             fc,
             &mirror_slices(slices, lw),
             &mirror_bars(bars, lw),
             pu,
+            f,
         ),
     }
 }

@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1217 provisions, 266 equations (each with golden cases), 1433 table rows.
+Library: 15 editions, 1219 provisions, 266 equations (each with golden cases), 1433 table rows.
 
 ## ASCE 7-16
 
@@ -89,6 +89,8 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **12.3.1.2** Rigid diaphragm condition: number or title
 - **12.3.1.3** Calculated flexible diaphragm condition: number or title
 - **12.7.2** Effective seismic weight: number or title; change: 15 percent of snow where pf exceeds 45 psf (was 20 percent over 30 psf), snow now strength level
+- **12.8.1** Seismic base shear: number or title
+- **12.8.1.1** Calculation of seismic response coefficient: number or title
 - **12.8.4** Horizontal distribution of forces: number or title
 - **12.8.4.1** Inherent torsion: number or title
 - **12.8.4.2** Accidental torsion: number or title

@@ -811,12 +811,46 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 snow_kips: s,
             };
             girder.point_loads = vec![point("Girder", 6.0, 5.5, 4.0, 6.0, 0.0), point("Post", 11.5, 3.5, 2.0, 0.0, 3.0)];
-            out.push(Case::new("icf_point_loads", to(girder)));
+            out.push(Case::new("icf_point_loads", to(girder.clone())));
             // The same window wall with the lintel left out of the lateral
             // system: piers are separate cantilevers, the lintel gravity only.
             let mut uncoupled = SpecialWallInput::starter();
             uncoupled.lintel_role = calc_concrete_lateral::LintelRole::Gravity;
             out.push(Case::new("icf_gravity_lintel", to(uncoupled)));
+            // The engineer's own values (2026-12-23): a wall pushed until it
+            // needs special edges, with its own shear and confinement limits.
+            let mut edges = SpecialWallInput::example();
+            edges.drift = Some(0.02);
+            edges.loads[0].kips = 200.0;
+            edges.own = calc_concrete_lateral::OwnValues {
+                phi_v: Some(0.6),
+                alpha_c: Some(2.2),
+                rho_t: Some(0.003),
+                phi_t: Some(0.85),
+                be_in: Some(24.0),
+                s_tie_in: Some(3.5),
+                zone_ft: Some(22.0),
+                why: "peer review comment 4".into(),
+                ..Default::default()
+            };
+            out.push(Case::new("special_edges_with_own_limits", to(edges)));
+            // The girder wall as a storage floor (1.0L with E and W), a taller
+            // free height and a wider spread under each load.
+            let mut storage = girder;
+            storage.point_loads[0].roof_live_kips = 3.0;
+            storage.own = calc_concrete_lateral::OwnValues {
+                f_l: Some(1.0),
+                f_d: Some(1.3),
+                phi_b: Some(0.6),
+                root: Some(1.0),
+                k: Some(0.8),
+                lc_ft: Some(12.0),
+                phi_s: Some(0.7),
+                beta_s: Some(0.4),
+                why: "storage floor".into(),
+                ..Default::default()
+            };
+            out.push(Case::new("storage_floor_with_own_factors", to(storage)));
         }
         "building_criteria" => {
             // SDC D, light-frame wood with flexible diaphragms: footnote g.

@@ -1,6 +1,6 @@
 {
   "method": "concrete.special_shearwall",
-  "version": "9.0.0",
+  "version": "9.1.0",
   "input": {
     "asce7": "",
     "confinement_ft": 10.0,
@@ -502,7 +502,7 @@
           "check": null,
           "formula": "V(y) = Σ F above y + Cs·W above y; M(y) = Σ F (h − y) + Cs·W (ycg − y)",
           "n": "6",
-          "note": "Net concrete weight 7.80 kip (openings removed) acts at 5.00 ft above the base. Cs comes from the design criteria and is applied to that weight as an inertial force in the seismic case only. Wind, seismic and earth are separate cases: each is a strength-level force, none is combined with another, and every case is checked on its own. A typed force is not divided. A diaphragm reaction is ASD and is divided by 0.6 for wind or 0.7 for seismic. Point loads are service loads, factored with each case for the most compression (1.2D + 0.5L + 0.2S with seismic; 1.2D + 0.5L + 0.5(Lr or S) with wind) and the least (0.9D). The 0.5 on L is the ASCE 7 exception for L₀ ≤ 100 psf; Ev is not added. Their in-plane moment about the middle of the wall is added to the lateral moment. Each pier takes the loads above it, and a load over an opening splits to the piers beside it by the lever rule.",
+          "note": "Net concrete weight 7.80 kip (openings removed) acts at 5.00 ft above the base. Cs comes from the design criteria and is applied to that weight as an inertial force in the seismic case only. Wind, seismic and earth are separate cases: each is a strength-level force, none is combined with another, and every case is checked on its own. A typed force is not divided. A diaphragm reaction is ASD and is divided by 0.6 for wind or 0.7 for seismic. Point loads are service loads, factored with each case for the most and the least compression: 1.2D + 0.5L + 0.15S with E; 0.9D with E (ASCE 7-22 2.3.6). The 0.5 on L with wind and seismic is the ASCE 7 exception for L₀ ≤ 100 psf; Ev is not added. Their in-plane moment about the middle of the wall is added to the lateral moment. Each pier takes the loads above it, and a load over an opening splits to the piers beside it by the lever rule.",
           "refs": [
             {
               "confirm": true,

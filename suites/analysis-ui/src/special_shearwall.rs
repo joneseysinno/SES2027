@@ -262,9 +262,9 @@ fn design_extras(result: Option<&SpecialWallResult>) -> Vec<(String, Element)> {
         return Vec::new();
     };
     let pairs = [
-        ("3", "construction.properties"),
-        ("4", "construction.web"),
-        ("5", "construction.boundary"),
+        ("3", "materials"),
+        ("4", "web"),
+        ("5", "ends"),
     ];
     pairs
         .iter()
