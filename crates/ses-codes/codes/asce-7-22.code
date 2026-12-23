@@ -705,6 +705,7 @@ eq 12.11-2 | Amplification factor for diaphragm flexibility
   golden Lf=50 -> ka=1.5
   golden Lf=150 -> ka=2.0
 sec 12.12 | Drift and deformation
+sec 12.12.1 | Story drift limit ?
 sec 12.14 | Simplified alternative structural design criteria for simple bearing wall or building frame systems
 sec 12.14.1.1 | Simplified design procedure limitations ?
   note Risk Category I or II; Site Class not E or F; at most three stories above grade; bearing wall or building frame system; plus the regularity and diaphragm limits the engineer confirms

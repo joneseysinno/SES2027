@@ -2,20 +2,15 @@
 //! (`ses_wood::own`, ADR 0138): a blank box shows the calculator's value,
 //! and typing in it replaces that value.
 
-use ses_calc::schema::{ClauseRef, InUse, InputSpec, Kind};
+pub use ses_calc::own_form::{in_use, own, why};
+use ses_calc::schema::{ClauseRef, InputSpec, Kind};
 use ses_calc::units::Dim;
-use ses_wood::own::Assumed;
 
 pub const STOCK: &str = "It goes with the species and grade (or product) on the sheet when you type it. The sizing table and options of another material keep the calculator's value.";
 pub const SECTION: &str = "It goes with the section on the sheet when you type it. Another section, in the sizing table or after Use, keeps the calculator's value.";
 
 pub fn nds(loc: &str, title: &str) -> ClauseRef {
     ClauseRef::new("nds-2024", loc, title)
-}
-
-/// The box for field `field` of a sheet's `own` list.
-pub fn own(field: &str, symbol: &str, label: &str, group: &str, unit: &str, dim: Dim) -> InputSpec {
-    InputSpec::new(&format!("/own/{field}"), label, group, Kind::optional(dim, unit)).symbol(symbol)
 }
 
 /// The load duration card's boxes for gravity loads.
@@ -57,26 +52,4 @@ pub fn ct(group: &str, on: &str, stiffness: &str) -> [InputSpec; 2] {
         f("ct", "Ct", "Temperature Ct, strength").help(&format!("On {on}. Blank: from the sustained temperature.")).example("0.8 dry at 100 to 125 °F."),
         f("ct_e", "CtE", &format!("Temperature Ct, {stiffness}")).help(&format!("On {stiffness}. Blank: from the sustained temperature.")).example("0.9 at 100 to 150 °F."),
     ]
-}
-
-pub fn why(group: &str) -> InputSpec {
-    InputSpec::new("/own/why", "Reason for your values", group, Kind::Text { multiline: false })
-        .help("Printed beside every value you set, so a reviewer sees why.")
-        .example("Mill certificate of 12/1, or: snow at 7,000 ft stays all winter.")
-        .basis("The engineer's judgement.")
-}
-
-/// The form's answer for every blank box: the calculator's own value, and
-/// for a value typed for another member that it is set aside.
-pub fn in_use(assumed: Vec<Assumed>, left_out: &[(&'static str, &'static str, String)]) -> Vec<InUse> {
-    assumed
-        .into_iter()
-        .map(|a| {
-            let u = InUse::new(&format!("/own/{}", a.name), a.value, a.why);
-            match left_out.iter().find(|(name, ..)| *name == a.name) {
-                Some((_, _, typed_for)) => u.set_aside(&format!("typed for {typed_for}")),
-                None => u,
-            }
-        })
-        .collect()
 }

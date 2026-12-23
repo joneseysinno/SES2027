@@ -3,15 +3,16 @@
 use ses_check::{Check, Step, awc_confirm};
 
 use super::statics::{ChordSplice, Geometry};
-use super::tables::{TableEntry, species_factor};
+use super::own::{Factors, OwnValues, short};
+use super::tables::TableEntry;
 use crate::lumber::{Grade, Species, tension_size_factor, values};
 use crate::section::{Nominal, SawnSection};
 
-/// ASD wind capacity vn/2.0 and seismic vn/2.8 (SDPWS 2021 §4.1.4).
-pub fn asd_capacities(vn: f64, g: f64) -> (f64, f64, f64) {
-    let factor = species_factor(g);
-    let vn_adj = vn * factor;
-    (vn_adj, vn_adj / 2.0, vn_adj / 2.8)
+/// ASD wind capacity vn/2.0 and seismic vn/2.8 (SDPWS 2021 §4.1.4), or by
+/// the engineer's own reduction factors.
+pub fn asd_capacities(vn: f64, f: &Factors) -> (f64, f64, f64) {
+    let vn_adj = vn * f.species;
+    (vn_adj, vn_adj / f.omega_w, vn_adj / f.omega_e)
 }
 
 /// Permanent (earth) ASD capacity: `(vn/ΩD)×(CD_permanent / CD_ten_minutes)`.
@@ -51,14 +52,15 @@ pub fn aspect_limit(blocked: bool) -> f64 {
     }
 }
 
-/// Backspan aspect L/W per Table 4.2.2.
-pub fn check_aspect(geom: &Geometry, blocked: bool) -> Step {
+/// Backspan aspect L/W per Table 4.2.2, or the engineer's own limit.
+pub fn check_aspect(geom: &Geometry, blocked: bool, own: Option<f64>) -> Step {
     let ratio = if geom.depth_ft > 0.0 {
         geom.span_ft / geom.depth_ft
     } else {
         f64::INFINITY
     };
-    let limit = aspect_limit(blocked);
+    let limit = own.unwrap_or(aspect_limit(blocked));
+    let shown = short(limit);
     let ok = ratio <= limit + 1e-9;
     Step {
         n: "2.1".into(),
@@ -67,18 +69,27 @@ pub fn check_aspect(geom: &Geometry, blocked: bool) -> Step {
             "SDPWS 2021 Table 4.2.2",
             "Maximum diaphragm aspect ratio",
         )],
-        formula: "L/W ≤ 4 (blocked) or 3 (unblocked)".into(),
+        formula: if own.is_some() { format!("L/W ≤ {shown}, set by the engineer") } else { "L/W ≤ 4 (blocked) or 3 (unblocked)".into() },
         subst: format!(
             "L = {:.2} ft; W = {:.2} ft; blocked = {}",
             geom.span_ft, geom.depth_ft, blocked
         ),
-        result: format!("L/W = {ratio:.2} (limit {limit:.0})",),
+        result: format!("L/W = {ratio:.2} (limit {shown})",),
         check: Some(Check {
             ok,
-            text: format!("L/W = {ratio:.2} ≤ {limit:.0}"),
+            text: format!("L/W = {ratio:.2} ≤ {shown}"),
             ratio: Some(ratio / limit),
         }),
         note: String::new(),
+    }
+}
+
+/// L′/W′ of an open front with wood structural panels.
+pub fn open_front_aspect(torsionally_irregular: bool, multi_story: bool) -> f64 {
+    match (torsionally_irregular, multi_story) {
+        (true, true) => 0.67,
+        (true, false) => 1.0, // confirm against printed §4.2.5.2
+        (false, _) => 1.5,
     }
 }
 
@@ -92,6 +103,9 @@ pub struct OpenFrontInput {
     pub allowable_drift_in: Option<f64>,
     pub wall_deflection_in: Option<f64>,
     pub diaphragm_deflection_in: f64,
+    /// The engineer's own limits on L′ and L′/W′.
+    pub length_limit_ft: Option<f64>,
+    pub aspect_limit: Option<f64>,
 }
 
 pub struct OpenFrontResult {
@@ -130,8 +144,9 @@ pub fn check_open_front(geom: &Geometry, input: &OpenFrontInput) -> OpenFrontRes
     let mut passes = true;
 
     // L' ≤ 35 ft
-    let ok_len = l_prime <= 35.0 + 1e-9;
-    let ratio_len = l_prime / 35.0;
+    let most = input.length_limit_ft.unwrap_or(super::own::CANTILEVER_FT);
+    let ok_len = l_prime <= most + 1e-9;
+    let ratio_len = l_prime / most;
     gov = gov.max(ratio_len);
     passes &= ok_len;
     steps.push(Step {
@@ -141,27 +156,19 @@ pub fn check_open_front(geom: &Geometry, input: &OpenFrontInput) -> OpenFrontRes
             "SDPWS 2021 4.2.6.1",
             "Open-front cantilever length L' ≤ 35 ft",
         )],
-        formula: "L' ≤ 35 ft".into(),
+        formula: format!("L' ≤ {} ft", short(most)),
         subst: format!("L' = {l_prime:.2} ft"),
         result: format!("{l_prime:.2} ft"),
         check: Some(Check {
             ok: ok_len,
-            text: format!("L' = {l_prime:.2} ft ≤ 35 ft"),
+            text: format!("L' = {l_prime:.2} ft ≤ {} ft", short(most)),
             ratio: Some(ratio_len),
         }),
         note: String::new(),
     });
 
     // L'/W' ≤ 1.5 (WSP per 4.2.8.1), or tighter if torsionally irregular
-    let limit_ar = if input.torsionally_irregular {
-        if input.multi_story {
-            0.67
-        } else {
-            1.0 // confirm against printed §4.2.5.2
-        }
-    } else {
-        1.5
-    };
+    let limit_ar = input.aspect_limit.unwrap_or(open_front_aspect(input.torsionally_irregular, input.multi_story));
     let ar = if geom.depth_ft > 0.0 {
         l_prime / geom.depth_ft
     } else {
@@ -317,7 +324,7 @@ pub fn deflection_cantilever_point(
     bending + shear + splice
 }
 
-pub struct ChordCheckInput {
+pub struct ChordCheckInput<'a> {
     pub species: Species,
     pub grade: Grade,
     pub nominal: Nominal,
@@ -328,6 +335,8 @@ pub struct ChordCheckInput {
     pub g_override: Option<f64>,
     /// NDS load duration factor for this combination.
     pub cd: f64,
+    /// The engineer's own Ft, CM, Ct and CF.
+    pub own: &'a OwnValues,
 }
 
 pub struct ChordCheckResult {
@@ -345,11 +354,14 @@ pub fn check_chord_or_collector(kind: &str, n: &str, input: &ChordCheckInput) ->
     let g = input.g_override.unwrap_or(v.g);
     let sec = SawnSection::from_nominal(input.nominal);
     let area = (sec.area - input.hole_area_in2).max(0.0);
-    let cf = tension_size_factor(input.nominal);
+    let own = input.own;
+    let ft = own.ft.unwrap_or(v.ft);
+    let cf = own.cf.unwrap_or_else(|| tension_size_factor(input.nominal));
     let cd = input.cd;
-    let cm = 1.0;
-    let ct = 1.0;
-    let ft_prime = v.ft * cd * cm * ct * cf;
+    let (cm, ct) = (own.cm.unwrap_or(1.0), own.ct.unwrap_or(1.0));
+    // Printed when they are not 1.
+    let service = if cm != 1.0 || ct != 1.0 { format!(" CM = {}; Ct = {};", short(cm), short(ct)) } else { String::new() };
+    let ft_prime = ft * cd * cm * ct * cf;
     let capacity = ft_prime * area;
     let ratio = if capacity > 0.0 {
         input.force_lb.abs() / capacity
@@ -374,8 +386,8 @@ pub fn check_chord_or_collector(kind: &str, n: &str, input: &ChordCheckInput) ->
             ],
             formula: "Ft' = Ft CD CM Ct CF; P' = Ft' A_net".into(),
             subst: format!(
-                "Ft = {:.0} psi; CD = {cd}; CF = {cf:.2}; A = {area:.2} in²; force = {:.0} lb",
-                v.ft,
+                "Ft = {:.0} psi; CD = {cd};{service} CF = {cf:.2}; A = {area:.2} in²; force = {:.0} lb",
+                ft,
                 input.force_lb.abs()
             ),
             result: format!("P' = {capacity:.0} lb"),
@@ -399,9 +411,9 @@ pub struct SheathingDemand {
     pub ref_title: &'static str,
 }
 
-pub fn sheathing_capacity_step(entry: &TableEntry, g: f64) -> (Step, f64) {
-    let (vn_adj, _, _) = asd_capacities(entry.vn, g);
-    let factor = species_factor(g);
+pub fn sheathing_capacity_step(entry: &TableEntry, g: f64, f: &Factors) -> (Step, f64) {
+    let (vn_adj, _, _) = asd_capacities(entry.vn, f);
+    let factor = f.species;
     (
         Step {
             n: "3.1".into(),
@@ -458,38 +470,6 @@ pub fn sheathing_demand_step(d: &SheathingDemand) -> (Step, f64, bool) {
     )
 }
 
-#[allow(dead_code)] // kept for callers that want the wind+seismic pair in one shot
-pub fn sheathing_steps(
-    entry: &TableEntry,
-    g: f64,
-    v_wind_plf: f64,
-    v_seis_plf: f64,
-) -> (Vec<Step>, f64, bool) {
-    let (cap_step, vn_adj) = sheathing_capacity_step(entry, g);
-    let (_, v_wind_allow, v_seis_allow) = asd_capacities(entry.vn, g);
-    let _ = vn_adj;
-    let mut steps = vec![cap_step];
-    let (sw, r_w, ok_w) = sheathing_demand_step(&SheathingDemand {
-        label: "Wind",
-        step_n: "3.2",
-        v_demand_plf: v_wind_plf,
-        v_allow_plf: v_wind_allow,
-        formula: "v_allow,wind = vn,adj / 2.0; demand from 0.6W".into(),
-        ref_title: "ASD reduction factor 2.0 for wind",
-    });
-    steps.push(sw);
-    let (se, r_e, ok_e) = sheathing_demand_step(&SheathingDemand {
-        label: "Seismic",
-        step_n: "3.3",
-        v_demand_plf: v_seis_plf,
-        v_allow_plf: v_seis_allow,
-        formula: "v_allow,seis = vn,adj / 2.8; demand from 0.7E".into(),
-        ref_title: "ASD reduction factor 2.8 for seismic",
-    });
-    steps.push(se);
-    (steps, r_w.max(r_e), ok_w && ok_e)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,7 +483,7 @@ mod tests {
             cantilever_left_ft: 0.0,
             cantilever_right_ft: 0.0,
         };
-        let s = check_aspect(&geom, true);
+        let s = check_aspect(&geom, true, None);
         assert!(!s.check.unwrap().ok);
     }
 
@@ -526,6 +506,8 @@ mod tests {
                 allowable_drift_in: None,
                 wall_deflection_in: None,
                 diaphragm_deflection_in: 0.0,
+                length_limit_ft: None,
+                aspect_limit: None,
             },
         );
         assert!(!r.passes);

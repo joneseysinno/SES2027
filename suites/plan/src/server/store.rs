@@ -26,7 +26,7 @@ use ses_ports::{
 };
 
 use super::service::{AboutNote, CardMore, ItemRec, PlanRec, RunRec, TemplateRec};
-use crate::dto::{CheckItem, Lead, Owner, Phase, Stage, TemplateBody};
+use crate::dto::{CheckItem, Lead, Owner, Phase, Seen, Stage, TemplateBody};
 use crate::kinds;
 
 /// Edge kinds that replace reference fields.
@@ -90,6 +90,14 @@ pub(super) fn item_node(plan: NodeRef, task: NodeRef) -> NodeRef {
     )
 }
 
+/// The node of what `person` had seen of `card`.
+pub(super) fn look_node(card: NodeRef, person: NodeRef) -> NodeRef {
+    NodeRef::new(
+        spaces::PLAN_LOOK.id,
+        ses_ports::migrate::content_id(&format!("plan.look|{card}|{person}")),
+    )
+}
+
 // --- stored bodies ------------------------------------------------------------
 // Field numbers are forever: add new ones, never reuse.
 
@@ -137,6 +145,49 @@ pub(super) struct PlanNode {
 }
 
 impl Record for PlanNode {}
+
+/// What a reviewer had seen when they last left an approval, and their note.
+#[derive(Clone, Debug, Default, PartialEq, minicbor::Encode, minicbor::Decode)]
+pub(super) struct LookNode {
+    #[n(0)]
+    pub(super) at: i64,
+    #[n(1)]
+    pub(super) note: String,
+    #[n(2)]
+    pub(super) seen: Vec<Saw>,
+}
+
+/// A record as it was seen. Its id is text here, not an edge: this says what
+/// was on the page then, and must still say it when the record is deleted.
+#[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
+pub(super) struct Saw {
+    #[n(0)]
+    node: String,
+    #[n(1)]
+    version: u64,
+    #[n(2)]
+    title: String,
+    #[n(3)]
+    says: String,
+}
+
+impl Saw {
+    pub(super) fn of(s: Seen) -> Self {
+        let cut = |s: String| s.chars().take(300).collect::<String>();
+        Saw { node: s.node.to_string(), version: s.version, title: cut(s.title), says: cut(s.says) }
+    }
+
+    pub(super) fn view(&self) -> Option<Seen> {
+        Some(Seen {
+            node: self.node.parse().ok()?,
+            version: self.version,
+            title: self.title.clone(),
+            says: self.says.clone(),
+        })
+    }
+}
+
+impl Record for LookNode {}
 
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
 pub(super) struct ItemNode {
@@ -474,6 +525,10 @@ pub(super) fn plan_ops(graph: &dyn Graph, plan: NodeRef, rec: &PlanRec) -> SesRe
     // Cards no longer on the plan.
     for (_, gone) in before {
         for e in graph.edges_at(&gone.node, None)? {
+            // What reviewers noted about the card goes with it.
+            if let Some(look) = e.role("look").filter(|_| e.kind == kinds::LOOK) {
+                ops.push(Op::Delete { node: look });
+            }
             ops.push(Op::Unlink(e.id));
         }
         ops.push(Op::Delete { node: gone.node });

@@ -77,7 +77,11 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         aspect: i.height_ft / i.length_ft.max(0.5),
     });
     for (n, t) in w.titles() {
-        if t.contains("compression") && !t.contains("tension") {
+        if t == ses_calc::own::OWN_STEP {
+            if let Some(v) = super::views(&i).into_iter().find(|v| v.id == "elevation") {
+                w.add_view(&n, v);
+            }
+        } else if t.contains("compression") && !t.contains("tension") {
             w.add_body(&n, pier_body(&i, &pier, true));
         } else if t.contains("tension") && t.contains("compression") {
             w.add_body(&n, pier_body(&i, &pier, false));

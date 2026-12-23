@@ -239,6 +239,18 @@ pub(crate) fn put(id: NodeRef, rec: &Rec) -> SesResult<Op> {
     Ok(Op::put_record(id, &CalcBody::of(rec))?)
 }
 
+/// The calc as it was at an earlier graph version, without who made it or
+/// what its ports read. `None` when the ledger no longer has that copy.
+pub(crate) fn at_version(graph: &dyn Graph, id: NodeRef, version: u64) -> SesResult<Option<Rec>> {
+    let kept = graph.history(&id)?;
+    let Some(bytes) = (version as usize).checked_sub(1).and_then(|n| kept.get(n)) else {
+        return Ok(None);
+    };
+    let body: CalcBody = ses_ports::cbor::decode(bytes)
+        .map_err(|e| SesError::Internal(format!("{id} could not be read: {e}")))?;
+    Ok(Some(body.view(id, |_| None)))
+}
+
 /// Read a calc (`inputs` = `calc.input`) or a snapshot (`calc.was_input`).
 pub(crate) fn read(graph: &dyn Graph, id: NodeRef, inputs: &str) -> SesResult<Option<Rec>> {
     let Some(bytes) = graph.get(&id)? else {

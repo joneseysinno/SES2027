@@ -4,13 +4,9 @@
 /// Calculators whose inputs do not all have their info yet. Take one off
 /// when it does; a new calculator may not be added.
 const NOT_YET: &[&str] = &[
-    "concrete.beam",
-    "concrete.column",
     "concrete.special_shearwall",
     "crane_pad_bearing",
     "retaining_wall",
-    "wood_diaphragm",
-    "wood_shearwall",
 ];
 
 #[test]
@@ -33,12 +29,12 @@ fn every_input_says_what_it_is_with_a_code_and_an_example() {
 /// part in the sheet, and the names it offers can be typed.
 #[test]
 fn a_blank_box_of_the_engineers_has_an_answer() {
-    for id in ["wood.beam", "wood.column"] {
+    for id in ["wood.beam", "wood.column", "concrete.beam", "concrete.column", "wood_diaphragm", "wood_shearwall"] {
         let m = crate::registry();
         let m = m.find(id).expect("registered");
         let (schema, blank) = (m.schema().expect("a schema"), m.blank());
         let in_use = m.in_use(&blank);
-        assert!(in_use.len() > 20, "{id}: {}", in_use.len());
+        assert!(in_use.len() > 12, "{id}: {}", in_use.len());
         for u in &in_use {
             assert!(schema.input(&u.path).is_some(), "{id}: {} has no box", u.path);
             assert!(u.value.is_finite() && !u.why.is_empty(), "{id}: {}", u.path);

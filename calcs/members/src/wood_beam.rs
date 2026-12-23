@@ -275,7 +275,7 @@ struct Facts {
 }
 
 fn facts(input: &Value) -> Facts {
-    thread_local!(static LAST: crate::assumed::Recent<Facts> = const { crate::assumed::Recent::new() });
+    thread_local!(static LAST: ses_calc::recent::Recent<Facts> = const { ses_calc::recent::Recent::new() });
     LAST.with(|l| {
         l.get(input, || match serde_json::from_value::<WoodBeamInput>(input.clone()) {
             Ok(i) => Facts { in_use: in_use(&i), derived: derived(&i) },

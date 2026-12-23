@@ -1,6 +1,6 @@
 {
   "method": "concrete.beam",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "input": {
     "asce7": "asce-7-22",
     "b_in": 7.625,
@@ -17,6 +17,7 @@
     "jambs_take_thrust": true,
     "lintel": true,
     "live_plf": 300.0,
+    "own_weight": false,
     "running_bond": true,
     "self_weight_plf": 61.0,
     "span_ft": 8.491666666666667,

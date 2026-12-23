@@ -3,7 +3,9 @@
 use serde_json::{Map, Value};
 use ses_check::CalcError;
 
+use ses_calc::schema::InUse;
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome};
+use ses_wood::diaphragm::own::assumed;
 
 pub const ID: &str = "wood_diaphragm";
 
@@ -16,8 +18,10 @@ pub use ses_wood::diaphragm::{
 };
 
 mod describe;
+mod inputs;
 pub mod work;
-pub use describe::{schema, views};
+pub use describe::views;
+pub use inputs::schema;
 pub use ses_wood::{Grade, Nominal, Species};
 
 /// The diaphragm ratio the page header shows and QC reads.
@@ -78,7 +82,9 @@ impl Method for WoodDiaphragm {
         // 6.0.0 (2026-12-14): chord tension uses the Table 4A Ft size factor
         // from the code library (2x6 1.3, 2x8 1.2, 2x10 1.1, 2x12 1.0); the
         // old table had 1.5/1.5/1.4/1.4 (finding F4). Inputs are unchanged.
-        MethodVersion::new(6, 0, 0)
+        // 6.1.0 (2026-12-23): every factor, table value and limit the check
+        // works with is an input. Left alone, no number changes (ADR 0138).
+        MethodVersion::new(6, 1, 0)
     }
 
     /// Each wall line's force goes to the walls on it: a flow end whose
@@ -128,7 +134,22 @@ impl Method for WoodDiaphragm {
     }
 
     fn schema(&self) -> Option<ses_calc::Schema> {
-        Some(describe::schema())
+        Some(schema())
+    }
+
+    fn in_use(&self, input: &Value) -> Vec<InUse> {
+        thread_local!(static LAST: ses_calc::recent::Recent<Vec<InUse>> = const { ses_calc::recent::Recent::new() });
+        LAST.with(|l| {
+            l.get(input, || {
+                let Ok(i) = serde_json::from_value::<WoodDiaphragmInput>(input.clone()) else { return Vec::new() };
+                let mut out = ses_calc::own_form::in_use(assumed(&i), &i.left_out());
+                let v = ses_wood::lumber::values(i.framing_species, i.framing_grade);
+                let what = format!("NDS Table 4A, {}", i.framing_species.label());
+                out.push(InUse::new("/g_override", v.g, what.clone()));
+                out.push(InUse::new("/chord_e_psi", v.e, format!("{what} {}", i.framing_grade.label())));
+                out
+            })
+        })
     }
 
     fn sketch(&self, input: &Value) -> Option<ses_calc::Sketch> {
@@ -160,6 +181,7 @@ impl Method for WoodDiaphragm {
         };
         let close = |s: NailSpacing| matches!(s, NailSpacing::S2 | NailSpacing::S2_5);
         match path {
+            p if p.starts_with("/own/") => i.claim(&p["/own/".len()..]),
             "/zone_mode" if i.zone_mode == NailingZoneMode::TwoZone => {
                 if i.zone_b_spacing.is_none() {
                     i.zone_b_spacing = Some(lighter(i.boundary_spacing));
@@ -502,7 +524,7 @@ mod tests {
         let v = serde_json::to_value(WoodDiaphragmInput::three_lines_earth_example()).unwrap();
         for spec in &s.inputs {
             let at = v.pointer(&spec.path);
-            assert!(at.is_some(), "{} not in the input", spec.path);
+            assert!(at.is_some() || spec.path.starts_with("/own/"), "{} not in the input", spec.path);
             if let ses_calc::schema::Kind::Table { columns, blank } = &spec.kind {
                 for c in columns {
                     assert!(blank.pointer(&c.path).is_some(), "{}{} not in the blank row", spec.path, c.path);
@@ -543,6 +565,32 @@ mod tests {
         }
         let v = views(&WoodDiaphragmInput::three_lines_earth_example());
         assert!(v[2].sketch.items.len() > 5);
+    }
+
+    /// Every value the check works with has a box, and typing in it moves
+    /// only the checks the box names.
+    #[test]
+    fn a_box_names_every_check_it_moves() {
+        use ses_wood::diaphragm::own::OwnValues;
+        let s = schema();
+        for (name, ..) in OwnValues::FIELDS {
+            assert!(s.input(&format!("/own/{name}")).is_some(), "{name} has no box");
+        }
+        let envelope = WoodDiaphragmInput { distribution: Distribution::Envelope, ..WoodDiaphragmInput::three_lines_earth_example() };
+        for i in [WoodDiaphragmInput::simple_example(), WoodDiaphragmInput::open_front_example(), envelope] {
+            let ratios = |i: &WoodDiaphragmInput| governing(&evaluate_wood_diaphragm(i).unwrap());
+            let base = ratios(&i);
+            for a in assumed(&i) {
+                let path = format!("/own/{}", a.name);
+                let spec = s.input(&path).unwrap();
+                let t = apply(&i, &path, serde_json::json!(a.value * 0.9));
+                for g in ratios(&t) {
+                    let b = base.iter().find(|b| b.label == g.label).unwrap();
+                    // "Diaphragm" is the worst of the others.
+                    assert!((g.ratio - b.ratio).abs() < 1e-9 || g.label == "Diaphragm" || spec.drives.contains(&g.label), "{path} moves {}", g.label);
+                }
+            }
+        }
     }
 
     /// What the page does with one edit: method edit, then back to the input.

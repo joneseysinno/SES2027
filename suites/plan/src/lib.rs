@@ -67,6 +67,9 @@ pub mod kinds {
     /// card (role `item`) - person (role `person`), attrs `kind`, `at`,
     /// `says`, `round`: what happened to the card and why. Never changed.
     pub const EVENT: &str = "plan.event";
+    /// look (tail) - the approval's card (role `item`) - the reviewer (role
+    /// `person`): what they had seen of it, theirs alone.
+    pub const LOOK: &str = "plan.look";
     /// card (role `item`) - the item it was repeated for (role `each`).
     pub const EACH: &str = "plan.each";
     /// task (role `task`) - anything the work is about (role `about`):

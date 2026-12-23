@@ -2,6 +2,7 @@
 
 mod checks;
 mod methods;
+pub mod own;
 mod tables;
 
 pub use checks::{asd_face_allowables, check_end_post, check_sill_anchorage, deflection_eq_4_3_1};
@@ -24,6 +25,9 @@ use crate::lumber::{Grade, Species, values};
 use crate::section::Nominal;
 
 use checks::{EndPostInput, asd_face_allowables as face_asd};
+use own::{Factors, OwnValues, Post};
+
+use crate::diaphragm::own::{factor, short};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WoodShearwallInput {
@@ -81,6 +85,10 @@ pub struct WoodShearwallInput {
     pub ie: Option<f64>,
     #[serde(default)]
     pub allowable_drift_in: Option<f64>,
+
+    /// The engineer's own factors, table values and limits (ADR 0138).
+    #[serde(default, skip_serializing_if = "own::is_blank")]
+    pub own: OwnValues,
 }
 
 fn one_ply() -> u32 {
@@ -122,6 +130,7 @@ impl Default for WoodShearwallInput {
             cd: None,
             ie: None,
             allowable_drift_in: None,
+            own: OwnValues::default(),
         }
     }
 }
@@ -242,7 +251,85 @@ pub fn applied_story(input: &WoodShearwallInput) -> (f64, f64, f64) {
     (wind, seismic, dead)
 }
 
-pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcError> {
+/// One face's capacity with the engineer's own vn and Ga in it. Sheathing
+/// the tables do not list works once both are typed.
+fn face_of(face: &SheathingFace, vn: Option<f64>, ga: Option<f64>) -> Result<FaceCapacity, CalcError> {
+    let row = match (lookup_face(face), vn, ga) {
+        (Err(_), Some(vn), Some(ga)) => FaceCapacity {
+            vn,
+            ga,
+            table: "SDPWS 2021 4.3.3",
+            wind_only: false,
+            material_kind: face.kind(),
+            blocked: face.blocked(),
+        },
+        (row, ..) => row?,
+    };
+    Ok(FaceCapacity { vn: vn.unwrap_or(row.vn), ga: ga.unwrap_or(row.ga), ..row })
+}
+
+/// Both faces as one, and how they were combined.
+fn combined(input: &WoodShearwallInput) -> Result<(FaceCapacity, String), CalcError> {
+    let geom = Geometry { length_ft: input.length_ft, height_ft: input.height_ft, openings: input.openings.clone() };
+    let piers = geom.piers()?;
+    // Pier aspect for both-sides combination (use governing / narrowest pier).
+    let max_aspect = piers
+        .iter()
+        .map(|p| input.height_ft / p.width_ft)
+        .fold(0.0_f64, f64::max);
+
+    let face_a = face_of(&input.side_a, input.own.vn_a, input.own.ga_a)?;
+    let face_b = match &input.side_b {
+        Some(b) => Some(face_of(b, input.own.vn_b, input.own.ga_b)?),
+        None => None,
+    };
+    let (vn_raw, ga, combine_note) = combine_faces(&face_a, face_b.as_ref(), max_aspect);
+    let combined_wind_only = match (&face_a, &face_b) {
+        (a, None) => a.wind_only,
+        (a, Some(b))
+            if (a.vn - b.vn).abs() < 1e-6 && a.material_kind == b.material_kind =>
+        {
+            a.wind_only
+        }
+        (a, Some(b))
+            if (a.material_kind.is_wsp()
+                && matches!(b.material_kind, MaterialKind::Gypsum | MaterialKind::Plaster))
+                || (b.material_kind.is_wsp()
+                    && matches!(a.material_kind, MaterialKind::Gypsum | MaterialKind::Plaster)) =>
+        {
+            false
+        }
+        (a, Some(b)) if a.vn >= b.vn => a.wind_only,
+        (_, Some(b)) => b.wind_only,
+    };
+    let combined = FaceCapacity {
+        vn: vn_raw,
+        ga,
+        table: face_a.table,
+        wind_only: combined_wind_only,
+        material_kind: {
+            // Prefer WSP when it participates in a summed WSP+finish wall.
+            match (&face_a, &face_b) {
+                (a, Some(b))
+                    if a.material_kind.is_wsp()
+                        || b.material_kind.is_wsp() =>
+                {
+                    MaterialKind::WoodStructuralPanel
+                }
+                (a, Some(b)) if a.vn >= b.vn => a.material_kind,
+                (_, Some(b)) => b.material_kind,
+                (a, None) => a.material_kind,
+            }
+        },
+        blocked: face_a.blocked && face_b.as_ref().map(|b| b.blocked).unwrap_or(true),
+    };
+    Ok((combined, combine_note))
+}
+
+pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcError> {
+    own::refuse(&typed.own).map_err(CalcError::Invalid)?;
+    let input = &typed.live();
+    let set = own::replaced(input);
     let (wind_lb, seismic_lb, dead_plf) = applied_story(input);
     let input = WoodShearwallInput {
         wind_lb,
@@ -295,69 +382,20 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
 
     let v = values(input.framing_species, input.framing_grade);
     let g = input.g_override.unwrap_or(v.g);
+    let f = Factors::of(&input.own, g);
 
-    // Pier aspect for both-sides combination (use governing / narrowest pier).
-    let max_aspect = piers
-        .iter()
-        .map(|p| input.height_ft / p.width_ft)
-        .fold(0.0_f64, f64::max);
-
-    let face_a = lookup_face(&input.side_a)?;
-    let face_b = match &input.side_b {
-        Some(b) => Some(lookup_face(b)?),
-        None => None,
-    };
-    let (vn_raw, ga, combine_note) = combine_faces(&face_a, face_b.as_ref(), max_aspect);
-    let combined_wind_only = match (&face_a, &face_b) {
-        (a, None) => a.wind_only,
-        (a, Some(b))
-            if (a.vn - b.vn).abs() < 1e-6 && a.material_kind == b.material_kind =>
-        {
-            a.wind_only
-        }
-        (a, Some(b))
-            if (a.material_kind.is_wsp()
-                && matches!(b.material_kind, MaterialKind::Gypsum | MaterialKind::Plaster))
-                || (b.material_kind.is_wsp()
-                    && matches!(a.material_kind, MaterialKind::Gypsum | MaterialKind::Plaster)) =>
-        {
-            false
-        }
-        (a, Some(b)) if a.vn >= b.vn => a.wind_only,
-        (_, Some(b)) => b.wind_only,
-    };
-    let combined = FaceCapacity {
-        vn: vn_raw,
-        ga,
-        table: face_a.table,
-        wind_only: combined_wind_only,
-        material_kind: {
-            // Prefer WSP when it participates in a summed WSP+finish wall.
-            match (&face_a, &face_b) {
-                (a, Some(b))
-                    if a.material_kind.is_wsp()
-                        || b.material_kind.is_wsp() =>
-                {
-                    MaterialKind::WoodStructuralPanel
-                }
-                (a, Some(b)) if a.vn >= b.vn => a.material_kind,
-                (_, Some(b)) => b.material_kind,
-                (a, None) => a.material_kind,
-            }
-        },
-        blocked: face_a.blocked && face_b.as_ref().map(|b| b.blocked).unwrap_or(true),
-    };
-
-    let (vn_adj, v_allow_w_base, v_allow_e_base) = face_asd(&combined, g);
+    let (combined, combine_note) = combined(input)?;
+    let (vn_raw, ga) = (combined.vn, combined.ga);
+    let (vn_adj, v_allow_w_base, v_allow_e_base) = face_asd(&combined, &f);
 
     // ASD story shears.
-    let v_wind_asd = 0.6 * input.wind_lb;
-    let v_seis_asd = 0.7 * input.seismic_lb;
+    let v_wind_asd = f.f_w * input.wind_lb;
+    let v_seis_asd = f.f_e * input.seismic_lb;
 
     let (co, percent_sheathing, max_ho_h) = match input.method {
         DesignMethod::Perforated => {
             let (c, p, m) = perforated_adjustment(&geom)?;
-            (Some(c), p, m)
+            (Some(input.own.co.unwrap_or(c)), p, m)
         }
         _ => (None, sum_b / input.length_ft, geom.max_opening_height_ratio()),
     };
@@ -376,11 +414,7 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
     let is_blocked_wsp = combined.material_kind.is_wsp() && combined.blocked;
 
     // Aspect limits.
-    let aspect_lim = match combined.material_kind {
-        MaterialKind::WoodStructuralPanel if combined.blocked => 3.5,
-        MaterialKind::Fiberboard => 3.5,
-        _ => 2.0,
-    };
+    let aspect_lim = input.own.aspect.unwrap_or_else(|| own::aspect_of(combined.material_kind, combined.blocked));
 
     let mut steps = Vec::new();
     let mut gov = 0.0_f64;
@@ -393,7 +427,7 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
             awc_confirm("NDS 2024 1.1.1.4", "Shear wall design per SDPWS"),
             awc_confirm("ASCE 7-22 2.4.1", "ASD combinations 0.6W and 0.7E"),
         ],
-        formula: "V_ASD,wind = 0.6 W; V_ASD,seis = 0.7 E".into(),
+        formula: format!("V_ASD,wind = {} W; V_ASD,seis = {} E", short(f.f_w), short(f.f_e)),
         subst: format!(
             "Method = {}; L = {:.1} ft; h = {:.1} ft; W = {:.0} lb; E = {:.0} lb; Σb = {:.2} ft",
             input.method.label(),
@@ -410,6 +444,20 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
         check: None,
         note: format!("{} piers. {}", piers.len(), combine_note),
     });
+
+    if !set.is_empty() {
+        let (title, formula, subst, result) = crate::own::own_step(&set, &input.own.why);
+        steps.push(Step {
+            n: "1.2".into(),
+            title,
+            refs: vec![awc_confirm("SDPWS 2021 4.1.4", "ASD reduction factors and nominal capacities")],
+            formula,
+            subst,
+            result,
+            check: None,
+            note: String::new(),
+        });
+    }
 
     // Aspect checks
     for p in &piers {
@@ -450,7 +498,10 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
             combined.table,
             "Nominal unit shear capacity vn and apparent stiffness Ga",
         )],
-        formula: "vn,adj = vn × (1 − (0.5 − G)) for G < 0.50".into(),
+        formula: match input.own.species {
+            Some(k) => format!("vn,adj = vn × {}", short(k)),
+            None => "vn,adj = vn × (1 − (0.5 − G)) for G < 0.50".into(),
+        },
         subst: format!(
             "vn = {:.0} plf; G = {g:.2}; Ga = {:.1} kip/in; {}",
             vn_raw, ga, combine_note
@@ -468,7 +519,10 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
                 "SDPWS 2021 Table 4.3.5.6",
                 "Shear capacity adjustment factor Co",
             )],
-            formula: "Co from percent full-height sheathing and max ho/h (step-up column, interpolate rows)".into(),
+            formula: match input.own.co {
+                Some(_) => "Co as set by the engineer".into(),
+                None => "Co from percent full-height sheathing and max ho/h (step-up column, interpolate rows)".into(),
+            },
             subst: format!(
                 "Σb/L = {:.1}%; max ho/h = {:.2}; Co = {c:.3}",
                 percent_sheathing * 100.0,
@@ -487,7 +541,9 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
         min_seis_factor = min_seis_factor.min(f);
     }
 
-    let v_allow_w = v_allow_w_base;
+    let min_seis_factor = input.own.slim_e.unwrap_or(min_seis_factor);
+    let slim_w = input.own.slim_w.unwrap_or(1.0);
+    let v_allow_w = v_allow_w_base * slim_w;
     let v_allow_e = v_allow_e_base * min_seis_factor;
 
     // Capacity check: for perforated, compare demand unit shear to allowables
@@ -519,7 +575,12 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
             "SDPWS 2021 4.1.4",
             "ASD reduction factor 2.0 for wind",
         )],
-        formula: "v_allow,wind = vn,adj / 2.0; demand from 0.6W".into(),
+        formula: format!(
+            "v_allow,wind = vn,adj / {}{}; demand from {}W",
+            factor(f.omega_w),
+            if slim_w == 1.0 { String::new() } else { format!(" × {}", short(slim_w)) },
+            short(f.f_w)
+        ),
         subst: format!("v_demand = {v_wind_plf:.1} plf; v_allow = {v_allow_w:.1} plf"),
         result: format!("D/C = {r_w:.2}"),
         check: Some(Check {
@@ -536,9 +597,13 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
             "SDPWS 2021 4.1.4",
             "ASD reduction factor 2.8 for seismic",
         )],
-        formula: "v_allow,seis = vn,adj / 2.8 × (2b/h when 2 < h/b ≤ 3.5, blocked WSP)".into(),
+        formula: match input.own.slim_e {
+            Some(k) => format!("v_allow,seis = vn,adj / {} × {}", short(f.omega_e), short(k)),
+            None => format!("v_allow,seis = vn,adj / {} × (2b/h when 2 < h/b ≤ 3.5, blocked WSP)", short(f.omega_e)),
+        },
         subst: format!(
-            "v_demand = {v_seis_plf:.1} plf; v_allow = {v_allow_e:.1} plf; governing 2b/h = {min_seis_factor:.3}"
+            "v_demand = {v_seis_plf:.1} plf; v_allow = {v_allow_e:.1} plf; governing {} = {min_seis_factor:.3}",
+            if input.own.slim_e.is_some() { "factor" } else { "2b/h" }
         ),
         result: format!("D/C = {r_e:.2}"),
         check: Some(Check {
@@ -554,6 +619,7 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
     });
 
     // Holdown / chord forces
+    let dc = if f.f_dc == 1.0 { String::new() } else { format!("{} ", short(f.f_dc)) };
     let mut pier_forces = Vec::new();
     let mut gov_t = 0.0_f64;
     let mut gov_c = 0.0_f64;
@@ -564,20 +630,20 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
             let v_gov = v_wind_plf.max(v_seis_plf); // already includes Co in demand
             // Overturning from story shear: T = V·h/L − 0.6·wd·L/2
             let t_w = (v_wind_asd * input.height_ft / input.length_ft
-                - 0.6 * input.dead_plf * input.length_ft / 2.0)
+                - f.f_d * input.dead_plf * input.length_ft / 2.0)
                 .max(0.0);
             let t_e = (v_seis_asd * input.height_ft / input.length_ft
-                - 0.6 * input.dead_plf * input.length_ft / 2.0)
+                - f.f_d * input.dead_plf * input.length_ft / 2.0)
                 .max(0.0);
             let c_w = v_wind_asd * input.height_ft / input.length_ft
-                + input.dead_plf * input.length_ft / 2.0;
+                + f.f_dc * input.dead_plf * input.length_ft / 2.0;
             let c_e = v_seis_asd * input.height_ft / input.length_ft
-                + input.dead_plf * input.length_ft / 2.0;
+                + f.f_dc * input.dead_plf * input.length_ft / 2.0;
             gov_t = t_w.max(t_e);
             gov_c = c_w.max(c_e);
             for p in &piers {
                 // Compression at each segment end still required.
-                let c_seg = v_gov * input.height_ft + input.dead_plf * p.width_ft / 2.0;
+                let c_seg = v_gov * input.height_ft + f.f_dc * input.dead_plf * p.width_ft / 2.0;
                 gov_c = gov_c.max(c_seg);
                 pier_forces.push(PierForces {
                     index: p.index,
@@ -596,7 +662,7 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
                     "SDPWS 2021 4.3.6.1.3",
                     "Tension and compression chords of perforated shear walls",
                 )],
-                formula: "T = V·h/L − 0.6 wd L/2; C = V·h/L + wd L/2 (ends); segment C = v·h + wd b/2".into(),
+                formula: format!("T = V·h/L − {} wd L/2; C = V·h/L + {dc}wd L/2 (ends); segment C = v·h + {dc}wd b/2", short(f.f_d)),
                 subst: format!(
                     "T_wind = {t_w:.0} lb; T_seis = {t_e:.0} lb; C_wind = {c_w:.0} lb; C_seis = {c_e:.0} lb"
                 ),
@@ -608,13 +674,13 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
         DesignMethod::Segmented | DesignMethod::ForceTransfer => {
             for p in &piers {
                 let t_w = (v_wind_plf * input.height_ft
-                    - 0.6 * input.dead_plf * p.width_ft / 2.0)
+                    - f.f_d * input.dead_plf * p.width_ft / 2.0)
                     .max(0.0);
                 let t_e = (v_seis_plf * input.height_ft
-                    - 0.6 * input.dead_plf * p.width_ft / 2.0)
+                    - f.f_d * input.dead_plf * p.width_ft / 2.0)
                     .max(0.0);
-                let c_w = v_wind_plf * input.height_ft + input.dead_plf * p.width_ft / 2.0;
-                let c_e = v_seis_plf * input.height_ft + input.dead_plf * p.width_ft / 2.0;
+                let c_w = v_wind_plf * input.height_ft + f.f_dc * input.dead_plf * p.width_ft / 2.0;
+                let c_e = v_seis_plf * input.height_ft + f.f_dc * input.dead_plf * p.width_ft / 2.0;
                 let t = t_w.max(t_e);
                 let c = c_w.max(c_e);
                 gov_t = gov_t.max(t);
@@ -636,14 +702,20 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
                     "SDPWS 2021 4.3.6.1.2",
                     "Tension and compression chords",
                 )],
-                formula: "T = v·h − 0.6 wd b/2; C = v·h + wd b/2".into(),
+                formula: format!("T = v·h − {} wd b/2; C = v·h + {dc}wd b/2", short(f.f_d)),
                 subst: format!(
                     "Governing pier T = {gov_t:.0} lb; C = {gov_c:.0} lb ({} piers)",
                     pier_forces.len()
                 ),
                 result: format!("T = {gov_t:.0} lb; C = {gov_c:.0} lb"),
                 check: None,
-                note: "0.6D resists overturning with 0.6W or 0.7E. Full D adds to compression.".into(),
+                note: format!(
+                    "{}D resists overturning with {}W or {}E. {} D adds to compression.",
+                    short(f.f_d),
+                    short(f.f_w),
+                    short(f.f_e),
+                    if f.f_dc == 1.0 { "Full".into() } else { short(f.f_dc) }
+                ),
             });
         }
     }
@@ -652,11 +724,12 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
     let mut straps = Vec::new();
     if input.method == DesignMethod::ForceTransfer {
         let v_gov = v_wind_plf.max(v_seis_plf);
+        let zone = input.own.zone_aspect.unwrap_or(own::ZONE_ASPECT);
         straps = force_transfer_straps(&geom, v_gov)?;
         for s in &straps {
             let aspect = s.zone_length_ft / s.zone_height_ft.max(1e-6);
-            let ok = aspect <= 3.5 + 1e-9;
-            let ratio = aspect / 3.5;
+            let ok = aspect <= zone + 1e-9;
+            let ratio = aspect / zone;
             passes &= ok;
             gov = gov.max(ratio);
             steps.push(Step {
@@ -667,10 +740,10 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
                     s.opening_index + 1
                 ),
                 refs: vec![awc_confirm(
-                    "SDPWS 2021 4.3.2.2",
+                    "SDPWS 2021 4.3.5.2",
                     "Force transfer around openings",
                 )],
-                formula: "Fv = v · h_zone; Fh = v · opening width; zone L/h ≤ 3.5".into(),
+                formula: format!("Fv = v · h_zone; Fh = v · opening width; zone L/h ≤ {zone}"),
                 subst: format!(
                     "v = {v_gov:.1} plf; h_zone = {:.2} ft; L_zone = {:.2} ft",
                     s.zone_height_ft, s.zone_length_ft
@@ -681,7 +754,7 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
                 ),
                 check: Some(Check {
                     ok,
-                    text: format!("zone L/h = {aspect:.2} ≤ 3.5"),
+                    text: format!("zone L/h = {aspect:.2} ≤ {zone}"),
                     ratio: Some(ratio),
                 }),
                 note: "Strap and corner connections are not designed.".into(),
@@ -692,7 +765,7 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
                 n: "5.1".into(),
                 title: "Force-transfer openings".into(),
                 refs: vec![awc_confirm(
-                    "SDPWS 2021 4.3.2.2",
+                    "SDPWS 2021 4.3.5.2",
                     "Force transfer around openings",
                 )],
                 formula: String::new(),
@@ -705,17 +778,13 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
     }
 
     // End posts
-    let unbraced = input
-        .end_post_unbraced_ft
-        .unwrap_or(input.height_ft)
-        .max(0.1);
+    let basis = Post::of(input);
     let post = check_end_post(&EndPostInput {
-        species: input.framing_species,
-        grade: input.framing_grade,
+        basis,
+        given: &input.own,
         nominal: input.end_post_nominal,
         plies: input.end_post_plies,
         hole_area_in2: input.end_post_hole_area_in2,
-        unbraced_ft: unbraced,
         tension_lb: gov_t,
         compression_lb: gov_c,
     });
@@ -740,7 +809,7 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
     }
 
     // Deflection
-    let e = v.e;
+    let e = basis.e;
     let area = post.area_in2.max(0.1);
     let defl_for = |v_plf: f64, b_ft: f64| {
         deflection_eq_4_3_1(
@@ -847,13 +916,23 @@ pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
         piers: pier_forces,
         straps,
         steps,
-        assumptions: vec![
-            "ASD sheathing checks use ASCE 7-22 §2.4 factors 0.6W and 0.7E with SDPWS §4.1.4 allowables vn/2.0 (wind) and vn/2.8 (seismic).".into(),
+        assumptions: [
+            format!(
+                "ASD sheathing checks use ASCE 7-22 §2.4 factors {}W and {}E with SDPWS §4.1.4 allowables vn/{} (wind) and vn/{} (seismic).",
+                short(f.f_w),
+                short(f.f_e),
+                factor(f.omega_w),
+                short(f.omega_e)
+            ),
             "Table vn and Ga values are transcribed aids and carry confirm flags until checked against the printed SDPWS.".into(),
             "Perforated and force-transfer methods are limited to blocked wood structural panels.".into(),
             "Hold-down devices, sill bolts (beyond entered allowables), and FTAO straps are demands only — connections are not designed.".into(),
             "Design aid only. A licensed engineer must review before relying on these values.".into(),
-        ],
+        ]
+        .into_iter()
+        .chain((!set.is_empty()).then(|| crate::own::own_note(&set, &input.own.why)))
+        .chain(crate::own::left_out_notes(&typed.left_out(), "this wall"))
+        .collect(),
     })
 }
 

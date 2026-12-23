@@ -11,6 +11,7 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use ses_ports::cbor::Later;
 use ses_ports::{
     ActivityLog, Edge, Graph, NodeRef, Principal, ProjectWork, RequestTarget, SesError, SesResult, SignalSource,
     SpaceDecl,
@@ -147,6 +148,10 @@ pub(super) struct CardMore {
     /// How many records the finish rested on, so a deleted one is noticed.
     #[n(7)]
     pub(super) proofs: u32,
+    /// A stamp that also rests on what the suites say every stamp does.
+    /// Not on stamps given before 2026-12-23, which have nothing to compare.
+    #[n(8)]
+    pub(super) watched: Later<bool>,
 }
 
 /// What a card's link was called when it was drawn. The link itself is an

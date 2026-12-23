@@ -18,7 +18,7 @@ use super::templates::normalize;
 
 /// See [`PlanService::card_links`].
 #[derive(Default)]
-struct CardLinks {
+pub(super) struct CardLinks {
     about: Vec<AboutLink>,
     revision: u64,
 }
@@ -168,7 +168,7 @@ impl PlanService {
         out
     }
 
-    fn task_dto(
+    pub(super) fn task_dto(
         item: &ItemRec,
         task: &WorkTask,
         open: &BTreeSet<NodeRef>,
@@ -229,7 +229,7 @@ impl PlanService {
     }
 
     /// What the graph says about a card beyond its own body.
-    fn card_links(&self, plan: Option<NodeRef>, item: &ItemRec) -> SesResult<CardLinks> {
+    pub(super) fn card_links(&self, plan: Option<NodeRef>, item: &ItemRec) -> SesResult<CardLinks> {
         let task = item.id();
         let mut about: Vec<AboutLink> = Vec::new();
         for e in self.graph.edges_at(&task, Some(kinds::ABOUT))? {
@@ -385,7 +385,8 @@ impl PlanService {
                 // Totals say what is begun and what is left; each entry is
                 // the card's to show.
                 task.time.log.clear();
-                if task.done() {
+                // Finished work comes back when what it rested on changed.
+                if task.done() && task.flow.changed.is_empty() {
                     continue;
                 }
                 out.push(MyWorkItem {

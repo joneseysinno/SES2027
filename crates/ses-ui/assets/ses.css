@@ -1036,3 +1036,10 @@ select.eng-box.choice:disabled { cursor: not-allowed; }
 .step-needs li.met { color: var(--ok); }
 .step-log summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .step-log ul { margin-top: 6px; }
+.review-sheet { max-width: 900px; }
+.review-sheet p { margin: 0 0 8px; }
+.review-list, .review-since { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.review-group { margin: 12px 0 6px; font-size: 13px; color: var(--muted); }
+.review-need.met { color: var(--ok); }
+.review-sheet .link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent-dark); cursor: pointer; text-align: left; }
+.review-sheet .link:hover { text-decoration: underline; }

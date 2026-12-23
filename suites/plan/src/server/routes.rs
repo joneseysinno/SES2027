@@ -57,6 +57,9 @@ pub fn router(service: Arc<PlanService>) -> Router {
         )
         .route("/time/{id}/history", get(time_history))
         .route("/my-work", get(my_work))
+        .route("/reviews", get(reviews))
+        .route("/reviews/{task}", get(review).post(leave_review))
+        .route("/reviews/{task}/said", post(tell_reviewer))
         .with_state(service)
 }
 
@@ -227,6 +230,37 @@ async fn unlink_about(
 
 async fn my_work(State(s): S, Extension(p): Who) -> Result<Json<Vec<MyWorkItem>>, SesError> {
     blocking(s, move |svc| svc.my_work(&p)).await
+}
+
+async fn reviews(State(s): S, Extension(p): Who) -> Result<Json<Vec<ReviewItem>>, SesError> {
+    blocking(s, move |svc| svc.reviews(&p)).await
+}
+
+async fn review(
+    State(s): S,
+    Extension(p): Who,
+    Path(task): Path<NodeRef>,
+) -> Result<Json<ReviewDto>, SesError> {
+    blocking(s, move |svc| svc.review(&p, task)).await
+}
+
+async fn leave_review(
+    State(s): S,
+    Extension(p): Who,
+    Path(task): Path<NodeRef>,
+    Json(body): Json<LeaveReview>,
+) -> Result<StatusCode, SesError> {
+    blocking_raw(s, move |svc| svc.leave_review(&p, task, body)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn tell_reviewer(
+    State(s): S,
+    Extension(p): Who,
+    Path(task): Path<NodeRef>,
+    Json(body): Json<TellReviewer>,
+) -> Result<Json<PlanDto>, SesError> {
+    blocking(s, move |svc| svc.tell_reviewer(&p, task, &body.says)).await
 }
 
 async fn log_time(

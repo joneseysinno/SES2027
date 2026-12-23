@@ -1,6 +1,6 @@
 {
   "method": "wood_diaphragm",
-  "version": "6.0.0",
+  "version": "6.1.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
@@ -111,7 +111,7 @@
         "Distribution: Flexible (tributary).",
         "Beam analogy (SDPWS 4.2): shear and moment come from equilibrium with the wall-line reactions; unit shear v = V/b_net, chord T = M/W.",
         "One load direction per run; swap length and depth for the orthogonal direction.",
-        "ASD combinations per ASCE 7-22 §2.4 with H at 1.0 where it adds and 0.6 where it resists. Sheathing allowables vn/2.0 (wind), vn/2.8 (seismic), (vn/2.8)×(0.9/1.6) (earth, the AWC/PWF basis).",
+        "ASD combinations per ASCE 7-22 §2.4 with H at 1.0 where it adds and 0.6 where it resists. Sheathing allowables vn/2.0 (wind), vn/2.8 (seismic), (vn/2.0)×(0.9/1.6) (earth).",
         "Earth is the top reaction of a wall spanning from a pinned base to this diaphragm (triangular soil plus uniform surcharge pressure).",
         "Earth pressure uses permanent load duration CD = 0.9 (NDS Table 2.3.2); wind and seismic use CD = 1.6. The shortest duration in a combination governs lumber checks.",
         "Table vn and Ga values are transcribed aids and carry confirm flags until checked against the printed SDPWS.",

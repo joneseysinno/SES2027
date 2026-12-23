@@ -318,6 +318,12 @@ fn head_node(project: NodeRef) -> NodeRef {
     )
 }
 
+/// How often `project`'s system has been saved; 0 when it has none.
+pub(crate) fn head_of(graph: &dyn Graph, project: NodeRef) -> SesResult<(NodeRef, u64)> {
+    let head = head_node(project);
+    Ok((head, graph.version(&head)?))
+}
+
 /// The project a thing belongs to.
 pub fn project_of(graph: &dyn Graph, thing: NodeRef) -> SesResult<NodeRef> {
     for edge in graph.edges_at(&thing, Some(kinds::HAS))? {

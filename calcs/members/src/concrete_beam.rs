@@ -4,13 +4,18 @@
 //! wall stays on `concrete.special_shearwall`.
 
 mod describe;
+mod inputs;
 pub mod page;
 pub mod work;
 
-pub use describe::{schema, views};
+pub use describe::views;
+pub use inputs::schema;
 use serde_json::Value;
 use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome, Port, PortKind};
+use ses_calc::exprs::Derived;
+use ses_calc::schema::InUse;
 use ses_check::CalcError;
+use ses_concrete::beam::own::assumed;
 pub use ses_concrete::{ConcreteBeamInput, ConcreteBeamResult, check_beam};
 
 pub const ID: &str = "concrete.beam";
@@ -39,7 +44,10 @@ impl Method for ConcreteBeamCalc {
         // 2.0.0 (2026-12-15): the governing strength row (1.4D included) and
         // the service row come from the code library in the project's ASCE 7
         // edition (7-22 snow: 1.0S, 0.3S).
-        MethodVersion::new(2, 0, 0)
+        // 2.1.0 (2026-12-23): every factor, property and limit the check
+        // works with is an input, and so is the beam's own weight. Left
+        // alone, no number changes (ADR 0138).
+        MethodVersion::new(2, 1, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -74,7 +82,16 @@ impl Method for ConcreteBeamCalc {
     }
 
     fn schema(&self) -> Option<ses_calc::Schema> {
-        Some(describe::schema())
+        Some(schema())
+    }
+
+    fn in_use(&self, input: &Value) -> Vec<InUse> {
+        facts(input).0
+    }
+
+    /// The effective depth, the clear span and Es, for expressions.
+    fn derived(&self, input: &Value) -> Vec<Derived> {
+        facts(input).1
     }
 
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
@@ -93,6 +110,24 @@ impl Method for ConcreteBeamCalc {
     fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
         work::work(input, outcome)
     }
+}
+
+/// What each blank box means, and what the sheet works out.
+fn facts(input: &Value) -> (Vec<InUse>, Vec<Derived>) {
+    type Facts = (Vec<InUse>, Vec<Derived>);
+    thread_local!(static LAST: ses_calc::recent::Recent<Facts> = const { ses_calc::recent::Recent::new() });
+    LAST.with(|l| {
+        l.get(input, || {
+            let Ok(i) = serde_json::from_value::<ConcreteBeamInput>(input.clone()) else { return Facts::default() };
+            let mut derived = Vec::new();
+            if let Ok(r) = check_beam(&i) {
+                const AT: &[&str] = &["/span_ft", "/lintel", "/bearing_in"];
+                derived.push(Derived::new("Lclear", "Clear span", "in", r.clear_in, AT));
+                derived.push(Derived::new("As", "Tension steel", "in²", r.as_in2, &["/bar", "/bar_count"]));
+            }
+            (crate::own_inputs::in_use(assumed(&i), &[]), derived)
+        })
+    })
 }
 
 fn refresh_typed(loads: &mut [ses_calc::loads::TypedLoad], inputs: &Inputs<'_>) {

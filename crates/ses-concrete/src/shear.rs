@@ -84,7 +84,20 @@ pub struct OneWayShearResult {
 
 const PHI_V: f64 = 0.75;
 
+/// The engineer's own values in place of the code's (`None`: the code's).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ShearOwn {
+    pub phi: Option<f64>,
+    pub lambda_s: Option<f64>,
+}
+
 pub fn one_way_shear(i: OneWayShear) -> OneWayShearResult {
+    one_way_shear_with(i, ShearOwn::default())
+}
+
+/// [`one_way_shear`] with the engineer's own φ and λs.
+pub fn one_way_shear_with(i: OneWayShear, own: ShearOwn) -> OneWayShearResult {
+    let phi = own.phi.unwrap_or(PHI_V);
     let bad = !(i.bw > 0.0 && i.d > 0.0 && i.fc > 0.0 && i.fyt > 0.0 && i.lambda > 0.0);
     if bad {
         return OneWayShearResult {
@@ -105,7 +118,7 @@ pub fn one_way_shear(i: OneWayShear) -> OneWayShearResult {
         };
     }
     let root = i.fc.sqrt();
-    let ls = lambda_s(i.d);
+    let ls = own.lambda_s.unwrap_or_else(|| lambda_s(i.d));
     let rho_w = if i.bw * i.d > 0.0 {
         (i.as_ / (i.bw * i.d)).max(0.0)
     } else {
@@ -132,8 +145,8 @@ pub fn one_way_shear(i: OneWayShear) -> OneWayShearResult {
     };
     let vs_limit = 8.0 * root * i.bw * i.d;
     let vs_ok = vs <= vs_limit * (1.0 + 1e-9);
-    let phi_vc = PHI_V * vc;
-    let phi_vn = PHI_V * (vc + vs);
+    let phi_vc = phi * vc;
+    let phi_vn = phi * (vc + vs);
     let heavy = vs > 4.0 * root * i.bw * i.d;
     let smax = if heavy {
         (i.d / 4.0).min(12.0)

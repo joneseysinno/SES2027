@@ -4,6 +4,7 @@ mod about;
 mod flow;
 mod learn;
 mod plans;
+mod review;
 mod routes;
 mod runs;
 mod service;

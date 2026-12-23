@@ -2149,3 +2149,67 @@ fn a_workflow_waits_for_issued_calcs_that_are_still_current() {
     assert_eq!(store.title(node.id).unwrap(), Some(node.title));
     assert_eq!(store.title(project).unwrap(), None);
 }
+
+#[test]
+fn a_reviewer_reads_what_changed_on_a_calc() {
+    use ses_ports::SignalSource;
+    let w = World::new();
+    let store = w.store(1);
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    w.set_criteria(project, 10.0, 1);
+    assert!(store.pieces(project).unwrap().is_empty());
+    let node = store.create(&eng, project, new(json!({ "a": 5.0 }))).unwrap();
+    let before = store.pieces(project).unwrap().remove(0);
+    assert_eq!((before.says.as_str(), before.worry), ("not issued, Y at 20%", true));
+    assert_eq!(before.ratio, Some(0.2));
+
+    store.save(&eng, node.id, SaveNode { title: "Scale".into(), ..save(json!({ "a": 45.0 })) }, ExpectVersion::default()).unwrap();
+    store.issue(&eng, node.id, IssueBody { issued: true }).unwrap();
+    // The toy method has no schema, so its inputs have no names to show.
+    let lines = store.changes(node.id, before.version).unwrap().unwrap();
+    assert_eq!(lines, ["Its inputs changed", "Y: 20%, now 100%", "Issued"]);
+    assert!(!store.pieces(project).unwrap()[0].worry);
+
+    // The criteria move on: same record, different standing.
+    let issued = store.pieces(project).unwrap().remove(0);
+    w.set_criteria(project, 20.0, 2);
+    let stale = store.pieces(project).unwrap().remove(0);
+    assert_eq!(stale.version, issued.version);
+    assert!(stale.worry && stale.says != issued.says);
+    assert_eq!(store.changes(project, 1).unwrap(), None);
+}
+
+#[test]
+fn changed_inputs_go_by_their_names_on_the_sheet() {
+    use ses_ports::SignalSource;
+    let w = World::new();
+    let store = CalcStore::new(w.graph.clone(), Arc::new(Registry::new().with(HalfSpan)), w.feed.clone());
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    let node = store.create(&eng, project, NewNode { method: "test.span".into(), title: "Beam".into(), input: None, links: None }).unwrap();
+    let input = json!({ "span_ft": 12.5, "half_ft": 0.0 });
+    store.save(&eng, node.id, SaveNode { title: "Beam".into(), ..save(input) }, ExpectVersion::default()).unwrap();
+    assert_eq!(store.changes(node.id, node.revision).unwrap().unwrap(), ["Span: 10 ft, now 12.5 ft"]);
+}
+
+#[test]
+fn a_changed_table_names_the_row_and_the_column() {
+    use ses_ports::SignalSource;
+    let w = World::new();
+    let store = CalcStore::new(w.graph.clone(), Arc::new(Registry::new().with(calc_members::WoodBeamCalc)), w.feed.clone());
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    let node = store.create(&eng, project, NewNode { method: "wood.beam".into(), title: "Header".into(), input: None, links: None }).unwrap();
+    let mut input = node.input.clone();
+    input["supports"][1]["x_ft"] = json!(9.5);
+    let node2 = store.save(&eng, node.id, save(input.clone()), ExpectVersion::default()).unwrap();
+    let lines = store.changes(node.id, node.revision).unwrap().unwrap();
+    assert!(lines.contains(&"Supports, row 2, Position: 6 ft, now 9.5 ft".to_string()), "{lines:?}");
+    let row = input["supports"][1].clone();
+    input["supports"].as_array_mut().unwrap().push(row);
+    input["supports"][2]["x_ft"] = json!(15.0);
+    store.save(&eng, node.id, save(input), ExpectVersion::default()).unwrap();
+    let lines = store.changes(node.id, node2.revision).unwrap().unwrap();
+    assert!(lines.iter().any(|l| l == "Supports: 2 rows, now 3 rows"), "{lines:?}");
+}
