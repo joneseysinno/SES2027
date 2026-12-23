@@ -9,6 +9,7 @@
 //! values each time the scene is drawn.
 
 pub mod handles;
+pub mod hardware;
 pub mod loads;
 #[cfg(feature = "server")]
 pub mod pdf;
@@ -709,6 +710,9 @@ pub fn members(r: &Resolved, values: &[ValueOf], host: &Body) -> (Vec<Made>, Vec
     let mut kept = Vec::new();
     for m in made {
         match &m.body {
+            // A maker's connector: the detail's own place for it is worked
+            // out with the wall (`hardware`).
+            Body::Section { shape, .. } if ses_hardware::find(shape).is_some() => {}
             Body::Section { shape, .. }
                 if section_size(shape).is_none() && !own.contains(&m.maker.as_str()) =>
             {

@@ -1,0 +1,12 @@
+[package]
+name = "ses-hardware"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Makers' connector tables: holdowns, cast-in strap holdowns and floor-to-floor straps, picked by name and rated where they are used"
+
+[dependencies]
+serde = { workspace = true }
+ses-units = { workspace = true }

@@ -4,6 +4,7 @@ mod building;
 mod design;
 mod drawing;
 mod drawn;
+mod hardware;
 mod learn;
 mod propose;
 mod routes;
