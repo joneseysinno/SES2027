@@ -281,7 +281,7 @@ pub struct PickedSheet {
     pub disputed: bool,
 }
 
-/// An engineer's own view of results, shared by the office (ADR 0131).
+/// An engineer's own view of results, shared by the office (ADR 0132).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResultViewDto {
     pub id: NodeRef,

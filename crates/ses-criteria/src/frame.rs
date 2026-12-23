@@ -150,7 +150,7 @@ pub struct Cite {
 }
 
 /// One number the frame worked from the code library, as it was worked: a
-/// compute node of the sheet, in the order the sheet ran it (ADR 0131).
+/// compute node of the sheet, in the order the sheet ran it (ADR 0132).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Worked {
     pub cite: Cite,

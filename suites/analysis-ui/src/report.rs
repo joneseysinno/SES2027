@@ -1,18 +1,22 @@
-//! Every analysis sheet prints through here: the calculation report and the
-//! audit textbook share one look (`ses_report`), one header block, one inputs
-//! section built from the method's schema, and one worked-steps section.
-//! A sheet adds only its own result tables.
+//! What a sheet hands to its results page (ADR 0132): the parts of its
+//! result graph. Every view of it, on screen and printed, is a slice of
+//! this one document. Schema, pictures, steps and key results come from the
+//! method; a sheet adds only its own result tables.
 
+use std::sync::LazyLock;
+
+use serde::Serialize;
 use serde_json::Value;
 use ses_calc::schema::Schema;
 use ses_calc::sketch::View;
 use ses_calc::work::{Work, WorkStep};
+use ses_criteria::DesignCriteria;
 use ses_calc::{Governing, Method, Outcome, fingerprint};
-use ses_report::{Meta, Report, Textbook, textbook_html};
+use ses_report::slice::Kind;
+use ses_report::{Meta, Report, ResultGraph, Sheet, Slice};
 use suite_analysis::dto::BookView;
 
-/// What a sheet hands to its report and audit sheet.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Default)]
 pub struct SheetDoc {
     pub title: String,
     pub method_name: String,
@@ -20,6 +24,8 @@ pub struct SheetDoc {
     pub method: String,
     /// Id and version, as printed (`wood.beam 2.0.0`).
     pub method_id: String,
+    /// Code and name, for the title block.
+    pub project: String,
     pub engineer: String,
     pub fingerprint: String,
     pub schema: Option<Schema>,
@@ -27,13 +33,13 @@ pub struct SheetDoc {
     pub views: Vec<View>,
     pub governing: Vec<Governing>,
     pub passes: Option<bool>,
-    pub steps: Vec<WorkStep>,
-    /// The method's steps with their pictures and key results, for the
-    /// summary and detailed levels (ADR 0078). Empty: `steps`, no pictures.
+    /// The method's steps with their pictures, and its key results.
     pub work: Work,
+    /// The sheet's own result tables: title and HTML.
+    pub own: Vec<(String, String)>,
+    /// What gets built (a bar schedule), in the same form.
+    pub schedules: Vec<(String, String)>,
     pub warnings: Vec<String>,
-    /// Inputs read from the project: path and where from.
-    pub linked: Vec<(String, String)>,
     /// Expressions the numbers were worked from, by path (printed under
     /// each input).
     pub exprs: std::collections::BTreeMap<String, String>,
@@ -53,6 +59,7 @@ impl SheetDoc {
             method_name: method.name().to_string(),
             method: method.id().to_string(),
             method_id: format!("{} {}", method.id(), method.version()),
+            project: String::new(),
             engineer: String::new(),
             fingerprint: fingerprint(method.id(), method.version(), &input, &Default::default()),
             // A method with a hand-built form still lists its stored inputs.
@@ -68,11 +75,36 @@ impl SheetDoc {
                 .unwrap_or_default(),
             governing: Vec::new(),
             passes: None,
-            steps: Vec::new(),
             work: Work::default(),
+            own: Vec::new(),
+            schedules: Vec::new(),
             warnings: Vec::new(),
-            linked: Vec::new(),
         }
+    }
+
+    /// A design criteria sheet's document. Its values name their sources, so
+    /// it lists no inputs of its own.
+    pub fn criteria(id: &str, c: &DesignCriteria, engineer: &str) -> SheetDoc {
+        static METHODS: LazyLock<ses_calc::Registry> = LazyLock::new(ses_calcs::registry);
+        let method = METHODS.get(id).expect("every criteria sheet is a method");
+        let (name, version) = (method.name().to_string(), method.version());
+        let input = serde_json::to_value(c).unwrap_or_default();
+        let mut d = SheetDoc {
+            title: name.clone(),
+            method_name: name,
+            method: id.to_string(),
+            method_id: format!("{id} {version}"),
+            fingerprint: fingerprint(id, version, &input, &Default::default()),
+            input,
+            ..Default::default()
+        };
+        if let Some(Ok(w)) = ses_criteria::criteria_work(id, c) {
+            d = d.own(|r| ses_report::criteria::tables(r, &w));
+            d.views = w.views;
+            d.work = w.work;
+            d.warnings = w.notes;
+        }
+        d.engineer(engineer)
     }
 
     pub fn governing(mut self, g: Vec<Governing>, passes: Option<bool>) -> Self {
@@ -81,34 +113,28 @@ impl SheetDoc {
         self
     }
 
-    pub fn steps(mut self, steps: Vec<WorkStep>) -> Self {
-        self.steps = steps;
-        self
-    }
-
-    /// The method's own steps, pictures and key results for this run.
-    pub fn work_from(mut self, method: &dyn Method, result: &Value) -> Self {
-        self.work = method.work(&self.input, &Outcome::new(result.clone()));
-        self
-    }
-
-    /// What the detailed level prints: the method's work, or the sheet's
-    /// steps when the method has none.
-    fn detail_work(&self) -> Work {
-        if self.work.steps.is_empty() {
-            Work { steps: self.steps.clone(), ..self.work.clone() }
-        } else {
-            self.work.clone()
+    /// The method's steps, pictures and key results for this run. `None`:
+    /// the sheet could not be run.
+    pub fn work_from(mut self, method: &dyn Method, result: Option<&impl Serialize>) -> Self {
+        if let Some(r) = result {
+            self.work = method.work(&self.input, &Outcome::new(serde_json::to_value(r).unwrap_or_default()));
         }
+        self
+    }
+
+    /// The sheet's own result tables, taken apart at their headings.
+    pub fn own(mut self, build: impl FnOnce(&mut Report)) -> Self {
+        self.own = Report::parts(build);
+        self
+    }
+
+    pub fn schedules(mut self, build: impl FnOnce(&mut Report)) -> Self {
+        self.schedules = Report::parts(build);
+        self
     }
 
     pub fn warnings(mut self, w: Vec<String>) -> Self {
         self.warnings = w;
-        self
-    }
-
-    pub fn linked(mut self, l: Vec<(String, String)>) -> Self {
-        self.linked = l;
         self
     }
 
@@ -120,7 +146,7 @@ impl SheetDoc {
     fn meta(&self) -> Meta {
         Meta {
             title: self.title.clone(),
-            project: String::new(),
+            project: self.project.clone(),
             method: self.method_name.clone(),
             method_id: self.method_id.clone(),
             engineer: self.engineer.clone(),
@@ -130,94 +156,34 @@ impl SheetDoc {
         }
     }
 
-    /// The calculation report: verdict, governing checks, the sheet's own
-    /// results (`body`), inputs with their pictures, steps, notes.
-    pub fn report(&self, body: impl FnOnce(&mut Report)) -> String {
-        let mut r = Report::new("Calculation", &self.meta());
-        let verdict = self
-            .governing
-            .iter()
-            .filter(|g| !g.ok)
-            .map(|g| g.label.clone())
-            .collect::<Vec<_>>()
-            .join(", ");
-        r.verdict(self.passes, &if verdict.is_empty() { String::new() } else { format!("not satisfied: {verdict}") });
-        r.ratios(&self.governing);
-        body(&mut r);
-        if let Some(schema) = &self.schema {
-            r.inputs_with(schema, &self.input, &self.views, &self.exprs);
-        } else {
-            for v in &self.views {
-                r.figure(v);
-            }
-        }
-        r.steps(&self.steps);
-        r.notes("Notes", &self.warnings);
-        r.finish()
+    /// `slice` of this sheet as the page it prints (ADR 0132). The book is
+    /// needed only by a slice that shows theory or sources.
+    pub fn page(&self, slice: &Slice, book: Option<&BookView>) -> String {
+        self.with_sheet(book, |s| ses_report::slice::page(s, slice))
     }
 
-    /// Level 1, the short summary: one page if it can be. Verdict, the worst
-    /// ratio of each check, the key results and one picture.
-    pub fn summary(&self) -> String {
-        let mut r = Report::new("Summary", &self.meta());
-        r.raw(r#"<div class="summary">"#);
-        r.verdict(self.passes, &self.failing());
-        r.ratios(&ses_report::worst_each(&self.governing));
-        let key: Vec<(String, String)> =
-            self.work.key.iter().take(ses_calc::work::SUMMARY_KEY_ROWS).cloned().collect();
-        r.key_results(&key);
-        let pic = self.work.figures.first().map(|f| &f.view).or_else(|| self.views.first());
-        if let Some(v) = pic {
-            r.figure(v);
-        }
-        if !self.warnings.is_empty() {
-            r.para(&format!(
-                "{} note(s) on the intermediate report. Every step is worked, with its pictures, in the detailed results.",
-                self.warnings.len()
-            ));
-        }
-        r.raw("</div>");
-        r.finish()
+    /// What a view can leave out of this sheet.
+    pub fn parts(&self) -> ses_calc_ui::Parts {
+        self.with_sheet(None, |s| {
+            let g = ResultGraph::of(s);
+            Kind::ALL.into_iter().map(|k| (k, g.parts(k))).filter(|p| !p.1.is_empty()).collect()
+        })
     }
 
-    /// Level 3, the detailed results: inputs with their pictures, then every
-    /// step with the free body or diagram it works from, then notes.
-    pub fn detailed(&self) -> String {
-        let mut r = Report::new("Detailed results", &self.meta());
-        r.verdict(self.passes, &self.failing());
-        r.ratios(&self.governing);
-        if let Some(schema) = &self.schema {
-            r.inputs_with(schema, &self.input, &self.views, &self.exprs);
-        }
-        r.detailed_steps(&self.detail_work());
-        r.notes("Notes", &self.warnings);
-        r.finish()
-    }
-
-    fn failing(&self) -> String {
-        let verdict = self
-            .governing
-            .iter()
-            .filter(|g| !g.ok)
-            .map(|g| g.label.clone())
-            .collect::<Vec<_>>()
-            .join(", ");
-        if verdict.is_empty() { String::new() } else { format!("not satisfied: {verdict}") }
-    }
-
-    /// The audit textbook: the method's book (with its marks) around this
-    /// sheet's own worked steps. `None`: no book yet, steps only.
-    pub fn textbook(&self, book: Option<&BookView>) -> String {
-        textbook_html(&Textbook {
+    fn with_sheet<T>(&self, book: Option<&BookView>, f: impl FnOnce(&Sheet) -> T) -> T {
+        f(&Sheet {
             meta: &self.meta(),
-            book,
-            schema: self.schema.as_ref(),
-            value: &self.input,
-            views: &self.views,
-            steps: &self.steps,
             governing: &self.governing,
             passes: self.passes,
+            own: &self.own,
+            schedules: &self.schedules,
+            schema: self.schema.as_ref(),
+            input: &self.input,
+            exprs: &self.exprs,
+            views: &self.views,
+            work: &self.work,
             warnings: &self.warnings,
+            book,
         })
     }
 }

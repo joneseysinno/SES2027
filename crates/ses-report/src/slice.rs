@@ -1,5 +1,5 @@
 //! One result graph per sheet, and the slices of it a person reads
-//! (ADR 0131; aj, 2026-12-22: "it should just be a matter of presentation
+//! (ADR 0132; aj, 2026-12-22: "it should just be a matter of presentation
 //! of different slices of the graphs").
 //!
 //! A sheet's result is a graph ([`ResultGraph`]): its verdict, checks, key
@@ -35,6 +35,8 @@ pub enum Kind {
     Verdict,
     Checks,
     Key,
+    /// What gets built or ordered: a bar schedule, the options offered.
+    Schedules,
     Inputs,
     Tables,
     Figures,
@@ -45,10 +47,11 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 10] = [
+    pub const ALL: [Kind; 11] = [
         Kind::Verdict,
         Kind::Checks,
         Kind::Key,
+        Kind::Schedules,
         Kind::Inputs,
         Kind::Tables,
         Kind::Figures,
@@ -64,6 +67,7 @@ impl Kind {
             Kind::Verdict => "verdict",
             Kind::Checks => "checks",
             Kind::Key => "key",
+            Kind::Schedules => "schedules",
             Kind::Inputs => "inputs",
             Kind::Tables => "tables",
             Kind::Figures => "figures",
@@ -83,6 +87,7 @@ impl Kind {
             Kind::Verdict => "Passes or fails",
             Kind::Checks => "Governing checks",
             Kind::Key => "Key results",
+            Kind::Schedules => "Schedules",
             Kind::Inputs => "Inputs",
             Kind::Tables => "Result tables",
             Kind::Figures => "Pictures",
@@ -142,7 +147,7 @@ impl Slice {
             one_picture: true,
             short_inputs: true,
             one_page: true,
-            ..Slice::of("One page", &[Kind::Verdict, Kind::Checks, Kind::Key, Kind::Inputs, Kind::Figures])
+            ..Slice::of("One page", &[Kind::Verdict, Kind::Checks, Kind::Key, Kind::Schedules, Kind::Inputs, Kind::Figures])
         }
     }
 
@@ -154,6 +159,7 @@ impl Slice {
                 Kind::Verdict,
                 Kind::Checks,
                 Kind::Key,
+                Kind::Schedules,
                 Kind::Inputs,
                 Kind::Tables,
                 Kind::Figures,
@@ -188,6 +194,8 @@ pub struct Sheet<'a> {
     pub passes: Option<bool>,
     /// The sheet's own result tables: title and HTML ([`Report::parts`]).
     pub own: &'a [(String, String)],
+    /// What gets built, in the same form. On the one page too.
+    pub schedules: &'a [(String, String)],
     /// `None`: the sheet has no inputs of its own to list (its values name
     /// their sources instead).
     pub schema: Option<&'a Schema>,
@@ -269,6 +277,9 @@ impl ResultGraph {
         }
         if s.schema.is_some_and(|x| x.groups.is_empty()) {
             g.add(Kind::Inputs, "all", "Inputs", "");
+        }
+        for (t, _) in s.schedules {
+            g.add(Kind::Schedules, t, t, t);
         }
         for (t, _) in s.own {
             g.add(Kind::Tables, t, t, t);
@@ -433,6 +444,7 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
     if beside {
         r.raw("</div></div>");
     }
+    parts(&mut r, s.schedules.iter().filter(|(t, _)| has(Kind::Schedules, t)));
     let figures: Vec<&View> = {
         let used = input_views(s.schema, s.input);
         let own = s.views.iter().filter(|v| !used.contains(&v.id));
@@ -455,12 +467,7 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
             r.inputs_with(&keep, s.input, s.views, s.exprs);
         }
     }
-    for (title, html) in s.own.iter().filter(|(t, _)| has(Kind::Tables, t)) {
-        if !title.is_empty() {
-            r.h2(title);
-        }
-        r.raw(html);
-    }
+    parts(&mut r, s.own.iter().filter(|(t, _)| has(Kind::Tables, t)));
     if !slice.one_page && !figures.is_empty() {
         r.h2("Drawings");
         for v in &figures {
@@ -533,6 +540,15 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
         r.after(FIT);
     }
     r.finish()
+}
+
+fn parts<'a>(r: &mut Report, list: impl Iterator<Item = &'a (String, String)>) {
+    for (title, html) in list {
+        if !title.is_empty() {
+            r.h2(title);
+        }
+        r.raw(html);
+    }
 }
 
 fn failing(governing: &[Governing]) -> String {
@@ -660,7 +676,7 @@ mod tests {
     }
 
     fn sheet<'a>(f: &'a Fixture, meta: &'a Meta, exprs: &'a BTreeMap<String, String>) -> Sheet<'a> {
-        Sheet { meta, governing: &f.governing, passes: Some(true), own: &f.own, schema: None, input: &Value::Null, exprs, views: &f.views, work: &f.work, warnings: &f.warnings, book: None }
+        Sheet { meta, governing: &f.governing, passes: Some(true), own: &f.own, schedules: &[], schema: None, input: &Value::Null, exprs, views: &f.views, work: &f.work, warnings: &f.warnings, book: None }
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! A criteria sheet's own result tables: its pods as the screen shows them,
-//! each value with where it comes from (ADR 0131).
+//! each value with where it comes from (ADR 0132).
 
 use ses_criteria::CriteriaWork;
 

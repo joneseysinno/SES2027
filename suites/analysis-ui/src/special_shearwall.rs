@@ -20,11 +20,10 @@ use suite_analysis::dto::*;
 use super::history::HistoryRestore;
 use super::load_entry::{LoadEntries, load_list};
 use super::page_save::use_page_save;
-use super::print::print_html;
 use super::ratios::special_shearwall_ratios;
 use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
+    ResultsPage, AnalysisCommands, AnalysisTitle, RatioChips, ResultTable, StepList, Verdict,
 };
 
 const REVIEW_NOTICE: &str = "Chapter 18 provisions on this sheet are flagged until they are checked against a printed ACI 318-19. The equations are our own; they are not the code text.";
@@ -138,10 +137,18 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
     let engineer = use_principal().name;
     let doc = SheetDoc::new(&SpecialShearwall, &(save.title)(), serde_json::to_value(&i).unwrap_or_default())
         .governing(gov.clone(), live_result.as_ref().map(|r| r.passes))
-        .steps(work.clone())
-        .work_from(&SpecialShearwall, &live_result.as_ref().map(|r| serde_json::to_value(r).unwrap_or_default()).unwrap_or_default())
-        .warnings(live_result.as_ref().map(|r| r.warnings.clone()).unwrap_or_default())
-        .linked(save.locked())
+        .work_from(&SpecialShearwall, live_result.as_ref())
+        .own(|rep| {
+            if let Some(result) = live_result.as_ref() {
+                report_body(rep, &i, result);
+            }
+        })
+        .schedules(|rep| {
+            if let Some(result) = live_result.as_ref() {
+                bar_schedule(rep, &i, result);
+            }
+        })
+        .warnings(live_result.as_ref().map(|r| r.warnings.clone()).unwrap_or_default().into_iter().chain([REVIEW_NOTICE.to_string()]).collect())
         .engineer(&engineer);
     let on_commit = {
         let save = save.clone();
@@ -218,24 +225,9 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
             }
         }
         ResultsPage {
-            method: doc.method.clone(),
-            steps: doc.steps.clone(),
+            doc: doc.clone(),
+            sheet: (save.run_id)(),
             title: "Results",
-            commands: rsx! {
-                PrintCommand {
-                    on_print: {
-                        let live = live_result.clone();
-                        let doc = doc.clone();
-                        let input = i.clone();
-                        move |_| {
-                            if let Some(result) = live.clone() {
-                                print_html(&doc.report(|rep| report_body(rep, &input, &result)));
-                            }
-                        }
-                    },
-                    audit: Some(doc.clone()),
-                }
-            },
             div { class: "sw",
                 Pod { collapsible: true, stack: true, title: "Result",
                     Wide {
@@ -445,7 +437,6 @@ fn wall_pictures(input: &SpecialWallInput, result: &SpecialWallResult) -> Vec<se
 
 /// The sheet's own part of the printed report, between the shared parts.
 fn report_body(rep: &mut ses_report::Report, input: &SpecialWallInput, r: &SpecialWallResult) {
-    rep.banner("warn", REVIEW_NOTICE);
     rep.h2("Summary");
     rep.kv(&summary_rows(r));
     rep.h2("Load combinations");
@@ -466,6 +457,10 @@ fn report_body(rep: &mut ses_report::Report, input: &SpecialWallInput, r: &Speci
     for v in wall_pictures(input, r) {
         rep.raw(&view_html(&v));
     }
+}
+
+/// What gets built.
+fn bar_schedule(rep: &mut ses_report::Report, input: &SpecialWallInput, r: &SpecialWallResult) {
     rep.h2("Bar schedule");
     rep.table(&SCHEDULE_HEAD, &schedule_rows(&input.with_design(&r.design)), None);
 }

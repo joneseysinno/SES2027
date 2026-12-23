@@ -24,11 +24,10 @@ use suite_analysis::dto::RunDto;
 use super::history::HistoryRestore;
 use super::load_entry::{LoadEntries, load_list};
 use super::page_save::use_page_save;
-use super::print::print_html;
 use super::ratios::chips;
 use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
+    ResultsPage, AnalysisCommands, AnalysisTitle, RatioChips, ResultTable, StepList, Verdict,
 };
 use super::wood_column::{area_and_point_tables, flow_text};
 
@@ -103,9 +102,13 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
         let input = serde_json::to_value(&i).unwrap_or_default();
         SheetDoc::new(&ConcreteColumnCalc, &(save.title)(), input)
             .governing(gov.clone(), live.as_ref().map(|r| r.passes))
-            .steps(work.clone())
+            .work_from(&ConcreteColumnCalc, live.as_ref())
+        .own(|r| {
+            if let Some(result) = live.as_ref() {
+                report_body(r, &i, result);
+            }
+        })
             .warnings(live.as_ref().map(|r| r.notes.clone()).unwrap_or_default())
-            .linked(save.locked())
             .engineer(&engineer)
     };
     let optimized: Option<(ConcreteColumnOption, ConcreteColumnResult)> = live
@@ -167,24 +170,9 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
             }
         }
         ResultsPage {
-            method: doc.method.clone(),
-            steps: doc.steps.clone(),
+            doc: doc.clone(),
+            sheet: (save.run_id)(),
             title: "Results",
-            commands: rsx! {
-                PrintCommand {
-                    on_print: {
-                        let live = live.clone();
-                        let doc = doc.clone();
-                        let i = i.clone();
-                        move |_| {
-                            if let Some(result) = live.clone() {
-                                print_html(&doc.report(|r| report_body(r, &i, &result)));
-                            }
-                        }
-                    },
-                    audit: Some(doc.clone()),
-                }
-            },
             if let Some(e) = preview_error.clone() {
                 Banner { tone: Tone::Bad, message: e }
             }

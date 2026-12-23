@@ -429,6 +429,8 @@ pub fn SiteCriteriaWorkbench() -> Element {
         )
     };
 
+    let doc = super::report::SheetDoc::criteria(ses_criteria::SITE_ID, &save.criteria(), &ses_ui::use_principal().name);
+
     rsx! {
         style { {SHEET_CSS} }
         Page {
@@ -664,7 +666,10 @@ pub fn SiteCriteriaWorkbench() -> Element {
                 }
             }
         }
-        super::result_views::ResultsPage { method: ses_criteria::SITE_ID.to_string(), title: "Sheet",
+        super::result_views::ResultsPage {
+            doc,
+            sheet: Some(save.project_id()).filter(|p| !p.is_empty()),
+            title: "Sheet",
             notices: rsx! {
                 if let Some(e) = err.clone() {
                     Banner { tone: Tone::Bad, message: e }
@@ -725,6 +730,8 @@ pub fn SnowCriteriaWorkbench() -> Element {
         .filter(|b| !c.roofs.iter().any(|r| r.part.as_deref() == Some(b.id.as_str())))
         .cloned()
         .collect();
+
+    let doc = super::report::SheetDoc::criteria(ses_criteria::SNOW_ID, &save.criteria(), &ses_ui::use_principal().name);
 
     rsx! {
         style { {SHEET_CSS} }
@@ -824,7 +831,10 @@ pub fn SnowCriteriaWorkbench() -> Element {
                 }
             }
         }
-        super::result_views::ResultsPage { method: ses_criteria::SNOW_ID.to_string(), title: "Sheet",
+        super::result_views::ResultsPage {
+            doc,
+            sheet: Some(save.project_id()).filter(|p| !p.is_empty()),
+            title: "Sheet",
             notices: rsx! {
                 if let Some(e) = err.clone() {
                     Banner { tone: Tone::Bad, message: e }
@@ -1157,6 +1167,8 @@ pub fn BuildingLoadsWorkbench() -> Element {
     let c = save.criteria();
     let on_commit = move |_| save.save_now();
 
+    let doc = super::report::SheetDoc::criteria(ses_criteria::BUILDING_LOADS_ID, &save.criteria(), &ses_ui::use_principal().name);
+
     rsx! {
         Page {
             title: "Building loads",
@@ -1284,7 +1296,10 @@ pub fn BuildingLoadsWorkbench() -> Element {
                 }
             }
         }
-        super::result_views::ResultsPage { method: ses_criteria::BUILDING_LOADS_ID.to_string(), title: "Sheet",
+        super::result_views::ResultsPage {
+            doc,
+            sheet: Some(save.project_id()).filter(|p| !p.is_empty()),
+            title: "Sheet",
             Pod { collapsible: true, stack: true, title: "Building loads",
                 match sheet {
                     None => rsx! { EmptyState { message: "Add surfaces to see live loads." } },

@@ -1,4 +1,4 @@
-//! Checking a calculator until it is proven (ADR 0131): the rules are in
+//! Checking a calculator until it is proven (ADR 0132): the rules are in
 //! `ses_book::audit`; here is what they are asked about. A *sheet* is a run,
 //! or a project for the criteria sheets (each project has one of each).
 

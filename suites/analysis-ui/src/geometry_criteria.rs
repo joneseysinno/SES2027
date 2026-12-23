@@ -130,6 +130,8 @@ pub fn GeometryCriteriaWorkbench() -> Element {
         .map(|s| (s.id.clone(), s.name.clone()))
         .collect();
 
+    let doc = super::report::SheetDoc::criteria(ses_criteria::GEOMETRY_ID, &save.criteria(), &ses_ui::use_principal().name);
+
     rsx! {
         style { {SHEET_CSS} }
         style { {GEOMETRY_CSS} }
@@ -267,7 +269,10 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                 }
             } } }
         }
-        super::result_views::ResultsPage { method: ses_criteria::GEOMETRY_ID.to_string(), title: "Sheet",
+        super::result_views::ResultsPage {
+            doc,
+            sheet: Some(save.project_id()).filter(|p| !p.is_empty()),
+            title: "Sheet",
             match sheet {
                 None => rsx! { EmptyState { message: "Add blocks to see the building." } },
                 Some(s) => rsx! {

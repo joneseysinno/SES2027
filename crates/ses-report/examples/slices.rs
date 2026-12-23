@@ -29,6 +29,7 @@ fn main() {
                 governing: &o.governing,
                 passes: o.passes,
                 own: &own,
+                schedules: &[],
                 schema: criteria.is_none().then_some(&schema),
                 input: &input,
                 exprs: &Default::default(),

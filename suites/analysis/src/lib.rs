@@ -37,7 +37,7 @@ pub mod keys {
         format!("analysis/site-data/{project}")
     }
 
-    /// An engineer's own view of results: one document each (ADR 0131).
+    /// An engineer's own view of results: one document each (ADR 0132).
     pub fn result_view(id: impl Display) -> String {
         format!("analysis/result-view/{id}")
     }

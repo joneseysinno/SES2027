@@ -6,9 +6,9 @@
 //! the same function the server runs when the run is saved.
 
 use calc_retaining_wall::{
-    ID, Inputs, LoadKind, LoadLine, LoadPlace, MATH_CSS, RetainingWallResult, Step, WallType, detail_results_html,
-    detail_summary_html, detail_svg, evaluate_retaining_wall, fbd_svg, fbd_table_html, loads_svg,
-    one_page_html, schedule_html, sdc_requires_seismic_earth, section_detail_html,
+    ID, Inputs, LoadKind, LoadLine, LoadPlace, MATH_CSS, RetainingWallResult, Step, WallType,
+    detail_svg, evaluate_retaining_wall, fbd_svg, fbd_table_html, loads_svg,
+    schedule_html, sdc_requires_seismic_earth, section_detail_html,
 };
 use calc_retaining_wall::{RetainingWall, describe};
 use dioxus::prelude::*;
@@ -30,7 +30,7 @@ use super::print::print_html;
 use super::ratios::retaining_wall_ratios;
 use super::report::SheetDoc;
 use super::result_views::{
-    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, ResultView, ResultViewTabs,
+    ResultsPage, AnalysisCommands, AnalysisTitle, RatioChips, ResultTable,
     StepList,
 };
 
@@ -72,7 +72,6 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     // A new sheet starts from the cantilever example at the designer's sizes.
     let mut inp = use_signal(|| Inputs::cantilever_example().with_optimized_sizes());
     let schema = use_hook(describe::schema);
-    let view = use_signal(|| ResultView::DetailSummary);
     // Which wall the results page (and Print) shows: yours, or the designer's.
     let mut show_opt = use_signal(|| false);
     let mut seeded_from = use_signal(|| None::<String>);
@@ -196,9 +195,24 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     let engineer = use_principal().name;
     let doc = SheetDoc::new(&RetainingWall, &(save.title)(), serde_json::to_value(&shown.wall).unwrap_or_default())
         .governing(calc_retaining_wall::governing(&shown.sheet), None)
-        .steps(work_steps(&shown.sheet))
+        .work_from(&RetainingWall, Some(&shown))
+        .own(|r| {
+            if !shown.sheet.steps.is_empty() {
+                r.h2("Free body diagram");
+                r.raw(&format!(r#"<div class="fig">{}</div>{}"#, fbd_svg(&shown.wall, &shown.sheet), fbd_table_html(&shown.wall, &shown.sheet)));
+                r.h2("Section detail and design diagrams");
+                r.raw(&format!(r#"<div class="fig">{}</div>"#, detail_svg(&shown.wall, &shown.sheet)));
+                r.h2("Loads on the wall");
+                r.raw(&format!(r#"<div class="fig">{}</div>"#, loads_svg(&shown.wall, &shown.sheet)));
+            }
+        })
+        .schedules(|r| {
+            if !shown.sheet.steps.is_empty() {
+                r.h2("Reinforcement schedule");
+                r.raw(&schedule_html(&shown.wall));
+            }
+        })
         .warnings(shown.sheet.warnings.clone())
-        .linked(save.locked())
         .engineer(&engineer);
 
     let on_commit = {
@@ -302,43 +316,10 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
             }
         }
         ResultsPage {
-            method: doc.method.clone(),
-            steps: doc.steps.clone(),
+            doc: doc.clone(),
+            sheet: (save.run_id)(),
             title: "Results",
-            center: rsx! { ResultViewTabs { view } },
             commands: rsx! {
-                PrintCommand {
-                    on_print: {
-                        let shown = shown.clone();
-                        let chips = shown_chips.clone();
-                        move |_| {
-                            let ratios: Vec<(String, f64, bool)> = chips
-                                .iter()
-                                .map(|c| (c.label.to_string(), c.ratio, !c.bad()))
-                                .collect();
-                            let html = match view() {
-                                ResultView::OnePage => one_page_html(
-                                    &shown.wall,
-                                    &shown.sheet,
-                                    &shown.message,
-                                    &ratios,
-                                ),
-                                ResultView::DetailSummary => detail_summary_html(
-                                    &shown.wall,
-                                    &shown.sheet,
-                                    &shown.message,
-                                ),
-                                ResultView::DetailResults => detail_results_html(
-                                    &shown.wall,
-                                    &shown.sheet,
-                                    &shown.message,
-                                ),
-                            };
-                            print_html(&html);
-                        }
-                    },
-                    audit: Some(doc.clone()),
-                }
                 Commands {
                     Button {
                         small: true,
@@ -370,30 +351,8 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         message: format!("{}: {}", s.title, s.check.as_ref().unwrap().text),
                     }
                 }
-                match view() {
-                    ResultView::OnePage => rsx! {
-                        OnePageView { result: shown.clone(), chips: shown_chips.clone() }
-                    },
-                    ResultView::DetailSummary => rsx! {
-                        if !shown.sheet.steps.is_empty() {
-                            LeadDrawings { result: shown.clone() }
-                            ResultOutputs { result: shown.clone() }
-                        }
-                        CalcSheet { result: shown.clone() }
-                    },
-                    ResultView::DetailResults => rsx! {
-                        if !shown.sheet.steps.is_empty() {
-                            ResultOutputs { result: shown.clone() }
-                        }
-                        CalcSheet { result: shown.clone() }
-                        if !shown.sheet.steps.is_empty() {
-                            h3 { class: "group", "Section detail and design diagrams" }
-                            div { class: "svg", dangerous_inner_html: detail_svg(&shown.wall, &shown.sheet) }
-                            h3 { class: "group", "Loads on the wall" }
-                            div { class: "svg", dangerous_inner_html: loads_svg(&shown.wall, &shown.sheet) }
-                        }
-                    },
-                }
+                OnePageView { result: shown.clone(), chips: shown_chips.clone() }
+                CalcSheet { result: shown.clone() }
             }
                 }
             }

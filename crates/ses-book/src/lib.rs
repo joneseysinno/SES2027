@@ -17,7 +17,7 @@
 //!   made against, so a rewritten topic shows its old ticks as stale.
 //!
 //! * [`audit`]: "proven" on a calculator, and the checks of sheets picked
-//!   at random until it is (ADR 0131).
+//!   at random until it is (ADR 0132).
 //!
 //! Nothing here invents a page number. A textbook location we have not
 //! confirmed carries `?` and prints "verify".

@@ -81,7 +81,7 @@ impl Report {
 
     /// What `build` adds, taken apart at its headings: (title, HTML). A
     /// sheet's own tables become nodes of its result graph this way
-    /// (ADR 0131). Text before the first heading has an empty title.
+    /// (ADR 0132). Text before the first heading has an empty title.
     pub fn parts(build: impl FnOnce(&mut Report)) -> Vec<(String, String)> {
         let mut r = Report { h: String::new(), heads: Vec::new(), after: String::new() };
         build(&mut r);

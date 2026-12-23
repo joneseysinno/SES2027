@@ -2,7 +2,7 @@
 //!
 //! * [`doc`]: the calculation report builder every sheet prints through.
 //! * [`slice`]: a sheet's result graph and the slices of it people read:
-//!   one page, detailed, audit, and views they make (ADR 0131).
+//!   one page, detailed, audit, and views they make (ADR 0132).
 //! * [`textbook`]: the audit textbook: the commentary, derivations and
 //!   sources behind the method, the sheet's numbers as worked examples,
 //!   and a box for each point a reader verifies (ADR 0069).

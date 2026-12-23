@@ -396,12 +396,12 @@ pub mod spaces {
     // Never where it is in space. Allocated.
     pub const PULL_PIECE: SpaceDecl = SpaceDecl::new(79, "pull_piece");
 
-    // A results view an engineer made (ADR 0131): its name and what it
+    // A results view an engineer made (ADR 0132): its name and what it
     // shows. Office wide, no project's data. `view.made_by` (view, person).
     // Allocated.
     pub const RESULT_VIEW: SpaceDecl = SpaceDecl::new(80, "result_view");
 
-    // An audit record (ses-book, ADR 0131): a calculator marked proven
+    // An audit record (ses-book, ADR 0132): a calculator marked proven
     // (`audit.proves`: record, book, by), or a sheet picked at random that
     // an engineer checked (`audit.checks`: record, sheet, book, by).
     // Allocated. Next free id: 82.

@@ -51,7 +51,7 @@ macro_rules! criteria_calc {
             }
 
             // The sheet's own code formulas with their numbers, and its
-            // pictures (ADR 0131): run again on a frame that keeps its work.
+            // pictures (ADR 0132): run again on a frame that keeps its work.
             fn work(&self, input: &Value, _outcome: &Outcome) -> Work {
                 sheet_work($id, input).map(|w| w.work).unwrap_or_default()
             }

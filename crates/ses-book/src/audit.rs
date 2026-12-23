@@ -1,4 +1,4 @@
-//! Checking a calculator until it is proven (aj, 2026-12-22; ADR 0131).
+//! Checking a calculator until it is proven (aj, 2026-12-22; ADR 0132).
 //!
 //! Two engineers check each calculator's textbook once
 //! ([`crate::AUDITORS`]). After that, real sheets are picked at random for

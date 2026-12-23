@@ -6314,6 +6314,7 @@ dependencies = [
  "ses-calc",
  "ses-calc-store",
  "ses-calc-ui",
+ "ses-calcs",
  "ses-check",
  "ses-criteria",
  "ses-framing",
