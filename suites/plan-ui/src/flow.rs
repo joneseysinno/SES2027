@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 use ses_ports::fmt::local_date;
 use ses_ports::NodeRef;
 use ses_ui::{
-    Action, Badge, Banner, Button, Commands, EmptyState, EngineerInput, InputButton, Pod, Tone,
+    Action, Badge, Banner, Button, Choice, Commands, EmptyState, EngineerInput, InputButton, Pod, Tone,
     person_name, show, use_api, use_directory, use_get, use_principal,
 };
 use suite_plan::client;
@@ -21,6 +21,11 @@ use crate::timer::local_offset_minutes;
 use crate::widgets::{PersonPicker, dept_class};
 
 // --- editing a step ----------------------------------------------------------
+
+/// The choice a step holds that no suite here offers.
+fn not_here(id: &str) -> Choice {
+    Choice::new(id, format!("{id} (not available here)"))
+}
 
 /// Pick a signal, and what it is narrowed to.
 #[component]
@@ -39,14 +44,18 @@ fn NeedPicker(
         .map(|s| s.detail.clone())
         .unwrap_or_default();
     let (n1, n2) = (need.clone(), need.clone());
+    let mut choices: Vec<Choice> = catalog
+        .signals
+        .iter()
+        .filter(|s| s.items || !items_only)
+        .map(|s| Choice::new(&s.id, format!("{}: {}", s.suite, s.label)))
+        .collect();
+    if !known {
+        choices.push(not_here(&need.signal));
+    }
     rsx! {
-        select { value: "{need.signal}", disabled,
-            onchange: move |e: FormEvent| on_change.call(Need { signal: e.value(), ..n1.clone() }),
-            if !known { option { value: "{need.signal}", selected: true, "{need.signal} (not available here)" } }
-            for s in catalog.signals.iter().filter(|s| s.items || !items_only) {
-                option { key: "{s.id}", value: "{s.id}", selected: s.id == need.signal, "{s.suite}: {s.label}" }
-            }
-        }
+        EngineerInput { compact: true, choice: need.signal.clone(), choices, disabled,
+            on_choice: move |signal: String| on_change.call(Need { signal, ..n1.clone() }) }
         if !hint.is_empty() || !need.detail.is_empty() {
             EngineerInput { compact: true, text: need.detail.clone(), placeholder: "{hint}… (optional)", disabled, live: false,
                 on_text: move |t: String| on_change.call(Need { detail: t.trim().to_string(), ..n2.clone() }) }
@@ -95,11 +104,8 @@ pub(crate) fn RuleEditor(
         Some(g) if g.stamp => "stamp",
         Some(_) => "approval",
     };
-    let earlier: Vec<(String, String)> = body
-        .tasks
-        .iter()
-        .filter(|t| t.key != task.key)
-        .map(|t| (t.key.clone(), t.name.clone()))
+    let earlier: Vec<Choice> = std::iter::once(Choice::new("", "the steps just before it"))
+        .chain(body.tasks.iter().filter(|t| t.key != task.key).map(|t| Choice::new(&t.key, &t.name)))
         .collect();
 
     rsx! {
@@ -112,14 +118,12 @@ pub(crate) fn RuleEditor(
                         let (s1, s2, s3, s4) = (set.clone(), set.clone(), set.clone(), set.clone());
                         rsx! {
                             span { key: "{i}", class: "rule-item",
-                                select { disabled: off,
-                                    onchange: move |e: FormEvent| if let Some(f) = Fact::ALL.iter().find(|f| f.label() == e.value()) { s1(&|r| r.when[i].fact = *f) },
-                                    for f in Fact::ALL { option { key: "{f.label()}", value: "{f.label()}", selected: f == c.fact, "{f.label()}" } }
-                                }
-                                select { disabled: off,
-                                    onchange: move |e: FormEvent| if let Some(t) = Test::ALL.iter().find(|t| t.label() == e.value()) { s2(&|r| r.when[i].test = *t) },
-                                    for t in Test::ALL { option { key: "{t.label()}", value: "{t.label()}", selected: t == c.test, "{t.label()}" } }
-                                }
+                                EngineerInput { compact: true, disabled: off, choice: c.fact.label(),
+                                    choices: Fact::ALL.iter().map(|f| Choice::plain(f.label())).collect::<Vec<_>>(),
+                                    on_choice: move |v: String| if let Some(f) = Fact::ALL.iter().find(|f| f.label() == v) { s1(&|r| r.when[i].fact = *f) } }
+                                EngineerInput { compact: true, disabled: off, choice: c.test.label(),
+                                    choices: Test::ALL.iter().map(|t| Choice::plain(t.label())).collect::<Vec<_>>(),
+                                    on_choice: move |v: String| if let Some(t) = Test::ALL.iter().find(|t| t.label() == v) { s2(&|r| r.when[i].test = *t) } }
                                 EngineerInput { compact: true, text: c.value.clone(), placeholder: "ICF", disabled: off, live: false,
                                     on_text: move |v: String| s3(&|r| r.when[i].value = v.trim().to_string()) }
                                 if can_edit { button { class: "chip-x", title: "Remove", onclick: move |_| s4(&|r| { r.when.remove(i); }), "×" } }
@@ -132,10 +136,9 @@ pub(crate) fn RuleEditor(
                 }
             }
             Line { word: "Comes up",
-                select { disabled: off,
-                    onchange: { let s = set.clone(); move |e: FormEvent| if let Some(m) = Mode::ALL.iter().find(|m| m.label() == e.value()) { s(&|r| r.mode = *m) } },
-                    for m in Mode::ALL { option { key: "{m.label()}", value: "{m.label()}", selected: m == rule.mode, "{m.label()}" } }
-                }
+                EngineerInput { compact: true, disabled: off, choice: rule.mode.label(),
+                    choices: Mode::ALL.iter().map(|m| Choice::plain(m.label())).collect::<Vec<_>>(),
+                    on_choice: { let s = set.clone(); move |v: String| if let Some(m) = Mode::ALL.iter().find(|m| m.label() == v) { s(&|r| r.mode = *m) } } }
                 if let Some(n) = rule.repeat.clone() {
                     {
                         let (s1, s2) = (set.clone(), set.clone());
@@ -170,11 +173,15 @@ pub(crate) fn RuleEditor(
                 }
             }
             Line { word: "Approval",
-                select { disabled: off,
-                    onchange: {
+                EngineerInput { compact: true, disabled: off, choice: gate_id,
+                    choices: vec![
+                        Choice::new("none", "not an approval"),
+                        Choice::new("approval", "approval stop: later steps wait for it"),
+                        Choice::new("stamp", "engineer's stamp: cannot be overridden"),
+                    ],
+                    on_choice: {
                         let s = set.clone();
-                        move |e: FormEvent| {
-                            let v = e.value();
+                        move |v: String| {
                             s(&|r| {
                                 let back_to = r.gate.as_ref().map(|g| g.back_to.clone()).unwrap_or_default();
                                 r.gate = match v.as_str() {
@@ -184,19 +191,13 @@ pub(crate) fn RuleEditor(
                                 };
                             })
                         }
-                    },
-                    option { value: "none", selected: gate_id == "none", "not an approval" }
-                    option { value: "approval", selected: gate_id == "approval", "approval stop: later steps wait for it" }
-                    option { value: "stamp", selected: gate_id == "stamp", "engineer's stamp: cannot be overridden" }
+                    }
                 }
                 if let Some(g) = &rule.gate {
                     span { class: "rule-item",
                         "if sent back, reopen from"
-                        select { disabled: off,
-                            onchange: { let s = set.clone(); move |e: FormEvent| { let v = e.value(); s(&|r| if let Some(g) = &mut r.gate { g.back_to = v.clone() }) } },
-                            option { value: "", selected: g.back_to.is_empty(), "the steps just before it" }
-                            for (k, n) in earlier.iter() { option { key: "{k}", value: "{k}", selected: *k == g.back_to, "{n}" } }
-                        }
+                        EngineerInput { compact: true, disabled: off, choice: g.back_to.clone(), choices: earlier.clone(),
+                            on_choice: { let s = set.clone(); move |v: String| s(&|r| if let Some(g) = &mut r.gate { g.back_to = v.clone() }) } }
                     }
                 }
             }
@@ -205,18 +206,15 @@ pub(crate) fn RuleEditor(
                 for (i, t) in rule.then.iter().enumerate() {
                     {
                         let (s1, s2, s3) = (set.clone(), set.clone(), set.clone());
-                        let known = catalog.requests.iter().any(|r| r.id == t.ask);
+                        let mut asks: Vec<Choice> = catalog.requests.iter().map(|r| Choice::new(&r.id, &r.label)).collect();
+                        if !asks.iter().any(|c| c.id == t.ask) { asks.push(not_here(&t.ask)); }
                         rsx! {
                             span { key: "{i}", class: "rule-item",
-                                select { disabled: off,
-                                    onchange: move |e: FormEvent| if let Some(m) = Moment::ALL.iter().find(|m| m.id() == e.value()) { s1(&|r| r.then[i].at = *m) },
-                                    for m in Moment::ALL { option { key: "{m.id()}", value: "{m.id()}", selected: m == t.at, "{m.label()}" } }
-                                }
-                                select { disabled: off,
-                                    onchange: move |e: FormEvent| { let v = e.value(); s2(&|r| r.then[i].ask = v.clone()) },
-                                    if !known { option { value: "{t.ask}", selected: true, "{t.ask} (not available here)" } }
-                                    for q in catalog.requests.iter() { option { key: "{q.id}", value: "{q.id}", selected: q.id == t.ask, "{q.label}" } }
-                                }
+                                EngineerInput { compact: true, disabled: off, choice: t.at.id(),
+                                    choices: Moment::ALL.iter().map(|m| Choice::new(m.id(), m.label())).collect::<Vec<_>>(),
+                                    on_choice: move |v: String| if let Some(m) = Moment::ALL.iter().find(|m| m.id() == v) { s1(&|r| r.then[i].at = *m) } }
+                                EngineerInput { compact: true, disabled: off, choice: t.ask.clone(), choices: asks,
+                                    on_choice: move |v: String| s2(&|r| r.then[i].ask = v.clone()) }
                                 if can_edit { button { class: "chip-x", title: "Remove", onclick: move |_| s3(&|r| { r.then.remove(i); }), "×" } }
                             }
                         }

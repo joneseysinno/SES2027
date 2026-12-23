@@ -15,7 +15,55 @@ use super::store::{self, Persist};
 use crate::dto::*;
 use crate::kinds;
 use crate::merge::{change, merge_step, waits_on};
-use crate::schedule::{add_workdays, fmt_date, parse_date, schedule_template, workdays_between};
+use crate::schedule::{Item, add_workdays, dependency_order, fmt_date, parse_date, schedule_template, workdays_between};
+
+/// Which cards start before something they wait on is due.
+fn overlaps(items: &[ItemRec]) -> BTreeSet<(NodeRef, NodeRef)> {
+    let due: BTreeMap<NodeRef, _> = items
+        .iter()
+        .filter_map(|i| Some((i.id(), i.due.as_deref().and_then(parse_date)?)))
+        .collect();
+    items
+        .iter()
+        .filter_map(|i| Some((i, i.start.as_deref().and_then(parse_date)?)))
+        .flat_map(|(i, start)| {
+            i.depends_on.iter().filter(|d| due.get(d).is_some_and(|due| *due >= start)).map(|d| (i.id(), *d)).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Move the cards that now start before what they wait on is due, and those
+/// after them, to the next working day; each keeps its length. Overlaps the
+/// job had already (`tight`) were somebody's choice, and work that has begun
+/// keeps its dates.
+fn push_later(items: &mut [ItemRec], tight: &BTreeSet<(NodeRef, NodeRef)>, tasks: &[WorkTask]) {
+    let places: Vec<Item<NodeRef>> = items
+        .iter()
+        .map(|i| Item { key: i.id(), offset: 0, days: 1, depends_on: i.depends_on.clone() })
+        .collect();
+    let Ok(order) = dependency_order(&places) else { return };
+    let begun: BTreeSet<NodeRef> = tasks.iter().filter(|t| t.done).map(|t| t.id).collect();
+    for id in order {
+        let Some(at) = items.iter().position(|i| i.id() == id) else { continue };
+        let i = &items[at];
+        if i.stage != Stage::Todo || begun.contains(&id) {
+            continue;
+        }
+        let Some(start) = i.start.as_deref().and_then(parse_date) else { continue };
+        let days = i.due.as_deref().and_then(parse_date).map_or(0, |d| workdays_between(start, d).max(0));
+        let free = i
+            .depends_on
+            .iter()
+            .filter(|d| !tight.contains(&(id, **d)))
+            .filter_map(|d| items.iter().find(|i| i.id() == *d)?.due.as_deref().and_then(parse_date))
+            .map(|due| add_workdays(due, 1))
+            .max();
+        if let Some(free) = free.filter(|f| *f > start) {
+            items[at].start = Some(fmt_date(free));
+            items[at].due = Some(fmt_date(add_workdays(free, days as u32)));
+        }
+    }
+}
 
 /// What an update does, before any of it is stored.
 struct Moved {
@@ -247,6 +295,7 @@ impl PlanService {
         }
         let basics = self.work.basics(project)?;
         let stamps = stamps_held(&rec.items, &basics);
+        let tight = overlaps(&rec.items);
 
         let mut changes: Vec<TaskChange> = moved.remove.iter().map(|t| TaskChange::Remove(*t)).collect();
         for (id, step, _) in &moved.write {
@@ -334,6 +383,7 @@ impl PlanService {
                 }
             }
         }
+        push_later(&mut rec.items, &tight, &tasks);
         if let Some(name) = rec.templates.get_mut(run as usize) {
             *name = moved.body.name.clone();
         }

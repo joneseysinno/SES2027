@@ -345,6 +345,24 @@ fn a_job_moves_to_a_new_version_when_asked() {
 }
 
 #[test]
+fn longer_steps_push_what_waits_on_them() {
+    let w = world();
+    let (t, plan) = w.start(vec![
+        step("a", &[], StepRule::default()),
+        step("b", &["a"], StepRule::default()),
+        step("c", &["b"], StepRule::default()),
+    ]);
+    let mut body = t.body.clone();
+    body.tasks[0].days += 3;
+    w.plan.update_template(&w.eng, t.id, body).unwrap();
+    let take = TakeRunUpdate { to: 2, add_past: vec![] };
+    let now = w.plan.take_run_update(&w.eng, plan.project.id, 0, take, ExpectVersion::default()).unwrap();
+    assert!(card(&now, "a").due < card(&now, "b").start, "{:?}", now.tasks);
+    assert!(card(&now, "b").due < card(&now, "c").start);
+    assert!(card(&now, "c").start > card(&plan, "c").start);
+}
+
+#[test]
 fn a_new_version_cannot_drop_a_stamp_from_a_job() {
     let w = world();
     let (t, plan) = w.start(vec![
@@ -478,4 +496,44 @@ fn past_jobs_teach_and_files_carry_no_names() {
     let got = w.plan.import_template(&w.boss, ImportPackage { package: out.package, owner: Owner::Company }).unwrap();
     assert_eq!(got.missing, ["x.unknown"]);
     assert_eq!((got.template.version, got.template.came_from), (1, None));
+}
+
+/// Numbers for `docs/infinite-db/feedback.md`; run with `--ignored`.
+#[test]
+#[ignore = "a measurement"]
+fn how_long_a_large_plan_takes() {
+    let w = world();
+    let rule = |i: usize| StepRule {
+        done_when: vec![Need::new("t.issued", "")],
+        then: vec![Then { at: Moment::Ready, ask: asks::REMIND.into() }],
+        gate: (i % 10 == 0).then(Gate::default),
+        ..Default::default()
+    };
+    let steps = (0..100)
+        .map(|i| step(&format!("s{i}"), &(i > 0).then(|| format!("s{}", i - 1)).iter().map(String::as_str).collect::<Vec<_>>(), rule(i)))
+        .collect();
+    let t = w.plan.create_template(&w.eng, flow(steps)).unwrap();
+    let time = |what: &str, n: u32, f: &mut dyn FnMut()| {
+        let at = std::time::Instant::now();
+        (0..n).for_each(|_| f());
+        eprintln!("{what}: {:?}", at.elapsed() / n);
+    };
+    let mut project = None;
+    time("lay out 100 steps", 1, &mut || project = Some(w.job("BIG", t.id, vec![]).project.id));
+    let project = project.unwrap();
+    time("open the plan", 20, &mut || { w.plan.plan(&w.eng, project).unwrap(); });
+    let who = |_| Some(w.eng.clone());
+    time("sweep 1 job", 20, &mut || w.plan.sweep(&who).unwrap());
+    for i in 0..19 {
+        w.job(&format!("J{i}"), t.id, vec![]);
+    }
+    time("sweep 20 jobs", 5, &mut || w.plan.sweep(&who).unwrap());
+    let mut body = t.body.clone();
+    for i in 0..200 {
+        body.tasks[0].hours = i + 5;
+        w.plan.update_template(&w.eng, t.id, body.clone()).unwrap();
+    }
+    time("find version 1 among 201", 20, &mut || {
+        super::store::body_at(&*w.graph, t.id, 1).unwrap().unwrap();
+    });
 }

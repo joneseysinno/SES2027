@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 use ses_ui::{
-    Action, Badge, Banner, Button, Commands, EmptyState, Field, Fields, Pod, Tone,
+    Action, Badge, Banner, Button, Choice, Commands, EmptyState, EngineerInput, Field, Fields, Pod, Tone,
     hours_minutes, show, use_api, use_get, use_principal, use_projects,
 };
 use suite_plan::client;
@@ -49,15 +49,29 @@ pub(crate) fn VersionsPod(template: TemplateDto, dirty: bool, action: Action, on
         Some(Ok(list)) => list.clone(),
         _ => Vec::new(),
     };
+    let owner_id = match t.owner {
+        Owner::Company => "company".to_string(),
+        Owner::Project(p) => p.to_string(),
+        o if o == mine => "me".to_string(),
+        Owner::Person(p) => p.to_string(),
+    };
+    let mut owners = vec![
+        Choice::new("company", "The company"),
+        Choice::new("me", "Me: only I see it in the list"),
+    ];
+    owners.extend(projects.iter().map(|p| Choice::new(p.id.to_string(), format!("Project {} {}", p.code, p.name))));
+    if !owners.iter().any(|c| c.id == owner_id) {
+        owners.push(Choice::new(&owner_id, "Another person"));
+    }
     let behind = t.came_from.clone().filter(|c| c.now > c.version);
     let (a1, a2, a3) = (api.clone(), api.clone(), api.clone());
     rsx! {
         Pod { title: "Owner and versions",
             Fields {
                 Field { label: "Belongs to", style: "max-width:260px",
-                    select { disabled: !can_edit || t.starter.is_some() || action.busy(),
-                        onchange: move |e: FormEvent| {
-                            let owner = match e.value().as_str() {
+                    EngineerInput { compact: true, disabled: !can_edit || t.starter.is_some() || action.busy(), choice: owner_id, choices: owners,
+                        on_choice: move |v: String| {
+                            let owner = match v.as_str() {
                                 "me" => mine,
                                 "company" => Owner::Company,
                                 project => match project.parse() {
@@ -67,11 +81,6 @@ pub(crate) fn VersionsPod(template: TemplateDto, dirty: bool, action: Action, on
                             };
                             let api = a1.clone();
                             action.run(async move { on_saved.call(client::set_owner(&api, id, owner).await?); Ok(()) });
-                        },
-                        option { value: "company", selected: t.owner == Owner::Company, "The company" }
-                        option { value: "me", selected: t.owner == mine, "Me: only I see it in the list" }
-                        for p in projects.iter() {
-                            option { key: "{p.id}", value: "{p.id}", selected: t.owner == Owner::Project(p.id), "Project {p.code} {p.name}" }
                         }
                     }
                 }

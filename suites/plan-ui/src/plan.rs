@@ -534,7 +534,8 @@ fn Board(
             for (key, name) in cols.iter() {
                 {
                     let here: Vec<&PlanTaskDto> = tasks.iter().filter(|t| in_column(&plan, t, key)).collect();
-                    let finished = here.iter().filter(|t| t.done()).count();
+                    let needed = here.iter().filter(|t| t.flow.needed).count();
+                    let finished = here.iter().filter(|t| t.flow.needed && t.done()).count();
                     let logged: u32 = here.iter().map(|t| t.time.minutes).sum();
                     let dept = usual_department(&here);
                     let (k_menu, n_menu) = (key.clone(), name.clone());
@@ -570,7 +571,7 @@ fn Board(
                                 }
                                 span { class: "board-col-tools",
                                     if logged > 0 { span { class: "muted", title: "Time logged in this phase", "{hours_minutes(logged)}" } }
-                                    span { class: "muted", "{finished}/{here.len()}" }
+                                    span { class: "muted", "{finished}/{needed}" }
                                     if work {
                                         button { class: "tbtn plus", title: "Add a card to {name}",
                                             onclick: move |_| {
