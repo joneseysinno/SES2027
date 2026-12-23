@@ -5,6 +5,7 @@
 use ses_calc::sketch::{Anchor, Fill, Item, LoadKind, Sketch, Stroke, Unit, View};
 use ses_concrete::rebar::Bar;
 
+use crate::shearwall::own::short;
 use crate::shearwall::{OpeningInput, SegmentView, SpecialWallInput, SpecialWallResult, StmView};
 
 fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<[f64; 2]> {
@@ -347,9 +348,10 @@ fn lintel_stm(
         format!("h = {h:.0} in"),
     ));
     let mut warnings = vec![format!(
-        "V {} through the lintel. End nodes are C-C-T. {} panel(s); struts at θ ≥ 25° to the ties (23.2.7). Strut D/C {:.2}, chord D/C {:.2}{}.",
+        "V {} through the lintel. End nodes are C-C-T. {} panel(s); struts at θ ≥ {}° to the ties (23.2.7). Strut D/C {:.2}, chord D/C {:.2}{}.",
         kip(m.strut_kips * m.theta_deg.to_radians().sin()),
         m.panels,
+        short(i.factors().angle),
         m.strut_ratio,
         m.chord_ratio,
         if m.panels > 1 {
@@ -359,7 +361,7 @@ fn lintel_stm(
         }
     )];
     if m.diagonal_required {
-        warnings.push("ℓn/h < 2 and Vu > 4λ√f′c Acw: 18.10.7.2 asks for diagonal bars.".into());
+        warnings.push(format!("ℓn/h < 2 and Vu > {}λ√f′c Acw: 18.10.7.2 asks for diagonal bars.", short(i.factors().v_diag)));
     }
     if let Some(o) = opening {
         warnings.push(format!(

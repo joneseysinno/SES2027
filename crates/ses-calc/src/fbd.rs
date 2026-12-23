@@ -607,8 +607,18 @@ impl FreeBody {
                     let amount = if (w0 - w1).abs() < 1e-9 { format!("{} {}", num(w0), u.line()) } else { format!("{} to {} {}", num(w0), num(w1), u.line()) };
                     // Just outside the block's own edge at mid-stretch, so a
                     // block stacked on this one keeps its tag apart.
-                    let mid = at((from + to) / 2.0, (h0 + h1) / 2.0 + 0.6 * ts);
-                    items.push(Item::Note { id: format!("tag-{k}"), at: mid, text: said(&amount), size: ts, anchor: Anchor::Middle });
+                    // Beside an upright member there is no room at mid-height:
+                    // the words would lie over the member and the diagrams.
+                    // They stand over the end of the block, one per line.
+                    let (words, anchor) = if ua[1].abs() > 0.999 && dir[0].abs() > 0.999 {
+                        let above = self.actions[..k].iter().filter(|a| matches!((&a.on, a.load), (On::Member { member: m, .. }, Load::Line { .. }) if m == member)).count() as f64;
+                        let top = pa[1].max(pb[1]) + (1.0 + 1.4 * above) * ts;
+                        let anchor = if back[0] > 0.0 { Anchor::Start } else { Anchor::End };
+                        ([pa[0] + back[0] * gap, top], anchor)
+                    } else {
+                        (at((from + to) / 2.0, (h0 + h1) / 2.0 + 0.6 * ts), Anchor::Middle)
+                    };
+                    items.push(Item::Note { id: format!("tag-{k}"), at: words, text: said(&amount), size: ts, anchor });
                     let span = format!("{} to {} {}", num(*from), num(*to), u.length);
                     format!("{amount} over {span}")
                 }

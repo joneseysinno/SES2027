@@ -27,6 +27,7 @@ pub fn parse_crane_pad(
         } else {
             num(self_weight, "Pad self weight")?
         },
+        own: Default::default(),
     })
 }
 

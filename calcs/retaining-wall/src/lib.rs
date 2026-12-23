@@ -15,9 +15,11 @@ pub mod cantilever;
 pub mod describe;
 pub mod design;
 pub mod detail;
+mod explain;
 pub mod fbd;
 pub mod inputs;
 pub mod math;
+pub mod own;
 pub mod rebar;
 pub mod refs;
 pub mod report;
@@ -222,7 +224,11 @@ impl Method for RetainingWall {
     fn version(&self) -> MethodVersion {
         // 10.0.0 (2026-12-15): snow factors of the strength rows come from the
         // project's ASCE 7 edition (7-22: 1.0S, 0.3S, 0.15S with E).
-        MethodVersion::new(10, 0, 0)
+        // 10.1.0 (2026-12-23): every coefficient, factor and minimum is open
+        // to the engineer (`Inputs::own`, ADR 0138). A seismic pressure from
+        // the report no longer needs a k_h as well, and is in the strength
+        // combinations of the cantilever wall without one.
+        MethodVersion::new(10, 1, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -260,6 +266,41 @@ impl Method for RetainingWall {
     fn blank(&self) -> Value {
         serde_json::to_value(Inputs::cantilever_example().with_optimized_sizes())
             .unwrap_or(Value::Object(Default::default()))
+    }
+
+    /// What a blank box means: the calculator's value, worked for the wall
+    /// the designer draws, and the bar spacings it picked.
+    fn in_use(&self, input: &Value) -> Vec<ses_calc::schema::InUse> {
+        use ses_calc::schema::InUse;
+        thread_local!(static LAST: ses_calc::recent::Recent<Vec<InUse>> = const { ses_calc::recent::Recent::new() });
+        LAST.with(|l| {
+            l.get(input, || {
+                let Ok(i) = serde_json::from_value::<Inputs>(input.clone()) else { return Vec::new() };
+                let d = check_yours(&i).inputs;
+                let mut out = ses_calc::own_form::in_use(own::assumed(&d), &[]);
+                let cant = d.kind == WallType::Cantilever;
+                if cant {
+                    out.push(InUse::new("/cant/friction", (2.0 * d.soil.phi.to_radians() / 3.0).tan(), "tan(⅔ φ), concrete cast on soil"));
+                }
+                let picked = "the designer's pick for your sizes";
+                let mut bars = vec![
+                    ("stem_soil", d.wall.vert_outside),
+                    ("horiz", d.wall.horiz),
+                    ("footing_bottom", d.footing.bars),
+                ];
+                if !cantilever::single(&d) {
+                    bars.push(("stem_front", d.wall.vert_inside));
+                }
+                if cant {
+                    bars.push(("footing_top", d.footing.top_bars));
+                }
+                for (at, layer) in bars {
+                    out.push(InUse::new(&format!("/design/overrides/{at}/spacing"), layer.spacing, picked));
+                }
+                out.push(InUse::new("/design/overrides/long_count", f64::from(d.footing.long_count), picked));
+                out
+            })
+        })
     }
 
     fn schema(&self) -> Option<ses_calc::Schema> {

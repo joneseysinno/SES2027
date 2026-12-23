@@ -4,6 +4,7 @@ use crate::rebar::Bar;
 
 use super::checks::development_length;
 use super::demand_ratio;
+use super::own::Factors;
 use super::section::SectionStrength;
 
 /// One end of the wall, after the web thickness has been applied.
@@ -42,6 +43,7 @@ pub struct BoundaryInput<'a> {
     pub lambda: f64,
     /// ℓw × tw, in². Used by Eq. 18.10.6.2b and the 18.10.6.5(b) hook trigger.
     pub acv: f64,
+    pub factors: Factors,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -132,9 +134,9 @@ pub struct BoundaryReport {
 }
 
 /// ℓw / (600 · 1.5 δu/hw), with δu/hw not below 0.005 (Eq. 18.10.6.2a).
-pub fn displacement_c_limit(lw: f64, drift: f64) -> f64 {
-    let delta = drift.max(0.005);
-    lw / (600.0 * 1.5 * delta)
+pub fn displacement_c_limit(lw: f64, drift: f64, f: &Factors) -> f64 {
+    let delta = drift.max(f.delta_min);
+    lw / (f.c_over * f.drift_x * delta)
 }
 
 /// Eq. 18.10.6.2b: δc/hw, not taken below 0.015. `ve` is the shear at the
@@ -168,6 +170,7 @@ pub fn ordinary_tie_spacing(fy: f64, db: f64, near: bool) -> f64 {
 }
 
 pub fn boundary_report(i: BoundaryInput<'_>) -> BoundaryReport {
+    let f = i.factors;
     let c_start = if i.section.from_start.equilibrated {
         i.section.from_start.c_nominal
     } else {
@@ -181,12 +184,12 @@ pub fn boundary_report(i: BoundaryInput<'_>) -> BoundaryReport {
     let c_max = c_start.max(c_end);
     let displacement = i.hw_over_lw >= 2.0 - 1e-9 && i.drift.is_some();
     let (method, required) = if displacement {
-        let delta = i.drift.unwrap_or(0.0).max(0.005);
-        let c_limit = displacement_c_limit(i.lw, delta);
+        let delta = i.drift.unwrap_or(0.0).max(f.delta_min);
+        let c_limit = displacement_c_limit(i.lw, delta, &f);
         let required = c_max + 1e-6 >= c_limit;
         (BoundaryMethod::Displacement { delta, c_limit }, required)
     } else {
-        let (sigma, need, stop) = extreme_stress(i.pu, i.mu, i.fc, i.lw, i.section);
+        let (sigma, need, stop) = extreme_stress(i.pu, i.mu, i.fc, i.lw, i.section, f.sigma);
         let required = sigma > need + 1e-6;
         (
             BoundaryMethod::Stress {
@@ -198,7 +201,9 @@ pub fn boundary_report(i: BoundaryInput<'_>) -> BoundaryReport {
         )
     };
 
-    let rho_limit = if i.fy > 0.0 {
+    let rho_limit = if let Some(r) = f.rho_edge {
+        r
+    } else if i.fy > 0.0 {
         400.0 / i.fy
     } else {
         f64::INFINITY
@@ -219,7 +224,10 @@ pub fn boundary_report(i: BoundaryInput<'_>) -> BoundaryReport {
     if twelve_inch {
         b_min = b_min.max(12.0);
     }
-    let height_req = if i.vu > 1.0 {
+    let b_min = f.b.unwrap_or(b_min);
+    let height_req = if let Some(h) = f.zone {
+        h
+    } else if i.vu > 1.0 {
         i.lw.max(i.mu / (4.0 * i.vu))
     } else {
         i.lw
@@ -238,7 +246,7 @@ pub fn boundary_report(i: BoundaryInput<'_>) -> BoundaryReport {
             let width = left.thickness.min(right.thickness);
             let width_req = drift_width(c_max, i.lw);
             let capacity = drift_capacity(i.lw, width, c_max, i.vu, i.fc, i.acv);
-            let demand = 1.5 * delta;
+            let demand = f.drift_x * delta;
             let ratio = demand_ratio(width_req, width).min(demand_ratio(demand, capacity));
             Some(DriftCapacity {
                 width_req,
@@ -253,14 +261,7 @@ pub fn boundary_report(i: BoundaryInput<'_>) -> BoundaryReport {
     let root = i.fc.max(0.0).sqrt();
     let edge_hooks = !required && i.vu >= i.lambda * root * i.acv - 1e-6;
 
-    let ld = development_length(
-        i.fyt,
-        i.lambda,
-        i.fc,
-        i.horizontal_bar,
-        i.horizontal_spacing,
-        i.cover,
-    );
+    let ld = f.ld.unwrap_or_else(|| development_length(i.fyt, i.lambda, i.fc, i.horizontal_bar, i.horizontal_spacing, i.cover));
     let core = if required {
         [left.core_length, right.core_length]
             .into_iter()
@@ -316,6 +317,7 @@ fn extreme_stress(
     fc: f64,
     lw: f64,
     section: &SectionStrength,
+    need: f64,
 ) -> (f64, f64, f64) {
     let y = section.xg.max(lw - section.xg);
     let sigma = if section.ag > 0.0 && section.ig > 0.0 {
@@ -323,7 +325,7 @@ fn extreme_stress(
     } else {
         0.0
     };
-    (sigma, 0.2 * fc, 0.15 * fc)
+    (sigma, need * fc, 0.75 * need * fc)
 }
 
 fn end_rho(end: &BoundaryEnd) -> f64 {
@@ -348,7 +350,7 @@ fn end_report(
     // 18.10.6.5(a) ties run over the 18.10.6.4(a) length too.
     let this_ordinary = need == EdgeNeed::Ordinary && rho > rho_limit;
     let length_req = if special || this_ordinary {
-        (c - 0.1 * i.lw).max(c / 2.0).max(0.0)
+        i.factors.be.unwrap_or((c - 0.1 * i.lw).max(c / 2.0).max(0.0))
     } else {
         0.0
     };
@@ -411,8 +413,8 @@ fn end_db(i: &BoundaryInput<'_>, end: &BoundaryEnd) -> f64 {
 /// spaced per Table 18.10.6.5(b). No Ash is required at an ordinary edge.
 fn ordinary_ties(i: &BoundaryInput<'_>, end: &BoundaryEnd) -> (f64, f64, f64, f64, f64, f64) {
     let core = (end.length - 2.0 * i.cover).max(0.0);
-    let s_max = ordinary_tie_spacing(i.fy, end_db(i, end), true);
-    let hx_max = 14.0;
+    let s_max = i.factors.s_tie.unwrap_or_else(|| ordinary_tie_spacing(i.fy, end_db(i, end), true));
+    let hx_max = i.factors.hx_max.unwrap_or(14.0);
     let no_ties = i.tie_spacing <= 0.0 || (i.legs_through == 0 && i.legs_along == 0);
     let spacing_ratio = if no_ties {
         super::finite(f64::INFINITY)
@@ -438,7 +440,7 @@ fn confinement(i: &BoundaryInput<'_>, end: &BoundaryEnd) -> (f64, f64, f64, f64,
     }
     let ag = end.length * end.thickness;
     let ach = bc_l * bc_t;
-    let req = |bc: f64| ash_over_s(i.fc, i.fyt, ag, ach, bc);
+    let req = |bc: f64| ash_over_s(i.fc, i.fyt, ag, ach, bc, &i.factors);
     let ab = i.tie.area();
     let prov_t = i.legs_through.max(0) as f64 * ab / i.tie_spacing;
     let prov_l = i.legs_along.max(0) as f64 * ab / i.tie_spacing;
@@ -447,25 +449,25 @@ fn confinement(i: &BoundaryInput<'_>, end: &BoundaryEnd) -> (f64, f64, f64, f64,
     // this zone are the end bars. 6db uses that diameter.
     let db = end_db(i, end);
     let least = end.length.min(end.thickness);
-    let s_max = (least / 3.0).min(6.0 * db).min(so(i.hx));
+    let s_max = i.factors.s_tie.unwrap_or((least / 3.0).min(6.0 * db).min(so(i.hx)));
     let spacing_ratio = demand_ratio(i.tie_spacing, s_max);
-    let hx_max = 14.0_f64.min(2.0 * end.thickness / 3.0);
+    let hx_max = i.factors.hx_max.unwrap_or(14.0_f64.min(2.0 * end.thickness / 3.0));
     let hx_ratio = demand_ratio(i.hx, hx_max);
     (ash_ratio, spacing_ratio, s_max, hx_ratio, hx_max, bc_l)
 }
 
 /// The greater of the two confinement expressions, Ash/s.
-pub fn ash_over_s(fc: f64, fyt: f64, ag: f64, ach: f64, bc: f64) -> f64 {
+pub fn ash_over_s(fc: f64, fyt: f64, ag: f64, ach: f64, bc: f64, f: &Factors) -> f64 {
     if fyt <= 0.0 || ach <= 0.0 || bc <= 0.0 {
         return f64::INFINITY;
     }
     let ratio = (fc / fyt) * bc;
     let from_area = if ag > ach {
-        0.3 * (ag / ach - 1.0) * ratio
+        f.ash_area * (ag / ach - 1.0) * ratio
     } else {
         0.0
     };
-    from_area.max(0.09 * ratio)
+    from_area.max(f.ash_min * ratio)
 }
 
 /// so from 18.7.5.3, inches, held between 4 and 6.

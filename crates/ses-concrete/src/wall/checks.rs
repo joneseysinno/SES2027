@@ -4,6 +4,7 @@
 use crate::rebar::Bar;
 
 use super::demand_ratio;
+use super::own::Factors;
 
 /// (ρℓ, ρt) from Table 11.6.1. Deformed bars only; welded wire is not a bar size here.
 pub fn rho_table_11_6(bar: Bar, fy: f64) -> (f64, f64) {
@@ -28,6 +29,7 @@ pub struct ReinfInput {
     pub vertical_spacing: f64,
     pub horizontal_spacing: f64,
     pub hw_over_lw: f64,
+    pub factors: Factors,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -86,30 +88,31 @@ pub fn reinforcement_report(i: ReinfInput) -> ReinforcementReport {
     } else {
         (0.0025, 0.0025)
     };
+    let (vl, vt) = (i.factors.rho_l.unwrap_or(vl), i.factors.rho_t.unwrap_or(vt));
     let rho_l_ratio = demand_ratio(vl, i.rho_l);
     let rho_t_ratio = demand_ratio(vt, i.rho_t);
-    let spacing_l_ratio = demand_ratio(i.vertical_spacing, 18.0);
-    let spacing_t_ratio = demand_ratio(i.horizontal_spacing, 18.0);
+    let spacing_l_ratio = demand_ratio(i.vertical_spacing, i.factors.s_max);
+    let spacing_t_ratio = demand_ratio(i.horizontal_spacing, i.factors.s_max);
     let squat = i.hw_over_lw <= 2.0 + 1e-9;
     let squat_ratio = if squat {
         demand_ratio(i.rho_t, i.rho_l)
     } else {
         0.0
     };
-    let two_required = i.hw_over_lw >= 2.0 - 1e-9 || i.vu > 2.0 * i.acv * i.lambda * root;
+    let two_required = i.hw_over_lw >= 2.0 - 1e-9 || i.vu > i.factors.v_two * i.acv * i.lambda * root;
     let two_ratio = if two_required && i.curtains < 2 {
         2.0
     } else {
         0.0
     };
     let fc_below_minimum = i.fc < 3000.0;
-    let fc_ratio = if i.fc > 10_000.0 {
-        demand_ratio(i.fc, 10_000.0)
+    let fc_ratio = if i.fc > i.factors.fc_max {
+        demand_ratio(i.fc, i.factors.fc_max)
     } else {
         0.0
     };
-    let fy_ratio = if i.fy > 80_000.0 {
-        demand_ratio(i.fy, 80_000.0)
+    let fy_ratio = if i.fy > i.factors.fy_max {
+        demand_ratio(i.fy, i.factors.fy_max)
     } else {
         0.0
     };

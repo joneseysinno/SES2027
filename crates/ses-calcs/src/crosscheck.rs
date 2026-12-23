@@ -445,7 +445,7 @@ fn sdpws_shearwall_tables_match_ses_wood() {
 fn special_wall_matches_aci_318_19() {
     use ses_concrete::rebar::Bar;
     use ses_concrete::wall::{
-        alpha_c, ash_over_s, displacement_c_limit, drift_capacity, drift_width, ordinary_tie_spacing,
+        Factors, alpha_c, ash_over_s, displacement_c_limit, drift_capacity, drift_width, ordinary_tie_spacing,
         rho_table_11_6, so,
     };
     use std::collections::HashMap;
@@ -511,7 +511,7 @@ fn special_wall_matches_aci_318_19() {
         &[("fc", 5000.0), ("fyt", 60_000.0), ("bc", 10.5)],
     );
     assert!(eq(
-        ash_over_s(5000.0, 60_000.0, 288.0, 236.25, 10.5),
+        ash_over_s(5000.0, 60_000.0, 288.0, 236.25, 10.5, &Factors::default()),
         ash_a.max(ash_b)
     ));
     assert!(eq(so(8.0), eval("18.7.5.3", "so", &[("hx", 8.0)])));
@@ -521,7 +521,7 @@ fn special_wall_matches_aci_318_19() {
     ));
     assert!(eq(
         eval("18.10.6.2", "clim", &[("lw", 240.0), ("driftu", 0.01)]),
-        displacement_c_limit(240.0, 0.01)
+        displacement_c_limit(240.0, 0.01, &Factors::default())
     ));
     assert!(eq(
         eval("18.10.6.2", "bdrift", &[("c", 30.0), ("lw", 144.0)]),
@@ -574,6 +574,7 @@ fn special_wall_matches_aci_318_19() {
             rho_v: 0.003,
             vu: 10_000.0,
             seismic: false,
+            factors: Factors::default(),
         };
         let m = lintel_stm(base);
         let betas = lookup("ACI 318-19", "Table 23.4.3a")
