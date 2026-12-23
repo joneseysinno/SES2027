@@ -53,6 +53,13 @@ never published and ship inside these.
 | F-15 | core | `FeedStream::cursor()` (the version vector the stream has reached) and a way to bound a catch-up | SES's ledger change feed stops rebuilding the cursor claim by claim and can page a long catch-up instead of resetting | P3 | 0.6.1, used: the feed answers 20,000 claims a page and reads on (`a_long_catch_up_comes_in_pages_not_a_reset`) |
 | F-16 | core | A sealed cut that does not checkpoint, or a cheap "cut now" | `pinned()` (every consistent page) stops costing a checkpoint: 1 ms on Linux, 8.5 ms on Windows | P1 | 0.6.1: cut under 1 µs again, higraph 2.8 to 1.0 ms |
 | F-17 | core | Keep every `commits.bin` record after the WAL that wrote it is retired | `as_of` / criteria history keep working; SES can drop the stamp-ceiling fallback | P1 | open |
+| F-18 | core | `merge_branch` applies only what the branch changed, and a delete on main is a conflict | A what-if can be merged without re-stamping the whole ledger or bringing back deleted records | P1 | open |
+| F-19 | core | Read and write a branch like the main ledger (`ReadView::Branch`) | "What if" plans and workflow edits run through the normal `Graph` reads | P2 | open |
+| F-20 | core | A commit carries a small note: who, which command, which commit caused it | Workflow steps, activity and audit read "who did this and why" from the ledger | P2 | open |
+| F-21 | core | Subscribe to the feed by scope and kind | A workflow watcher wakes for the few kinds it waits on, not for every drafting save | P3 | open |
+| F-22 | core | Several open databases share one I/O pool and one memory budget | One server can host one ledger per company | P2 | open |
+| R-12 | reader | Close a set of claims from its roots, and list what it points to outside | A workflow (or a prototype) travels between companies as one checked package | P2 | open |
+| R-13 | reader | A standing rule over the feed that says what started and stopped matching | "Every beam has an issued calc" is kept current instead of recomputed on each save | P2 | open |
 
 ## Core (infinite-db)
 
@@ -358,6 +365,118 @@ SES works better because: history, restore and issued calcs can read the
 ledger as of the commit that wrote a copy, without a SES guess, after any
 restart.
 
+### F-18 A branch merge rewrites the whole ledger and undoes deletes (P1)
+
+Found 2026-12-23 while reviewing how project workflows could use branches for
+"what if" plans. SES does not use branches yet, so no SES data is affected.
+
+Evidence, infinite-db 0.6.1, a scratch crate calling `Database` directly:
+
+* **One edit re-stamps everything.** Fork, append one changed claim, merge
+  with `Interactive`. `MergeResult::applied` held every live claim of the
+  ledger, and `merge_branch` asserts each of them again:
+
+  | Claims in the ledger | Claims on the branch | Applied | Merge |
+  | --- | --- | --- | --- |
+  | 2,000 | 1 | 2,000 | 13 ms |
+  | 8,000 | 1 | 8,000 | 74 ms |
+  | 32,000 | 1 | 32,000 | 527 ms |
+
+  Every SES node's `version` would go up by one, so every open screen's next
+  save would be refused as stale and every calc's recorded `source_version`
+  would look out of date.
+* **A delete on main is lost without a conflict.** Claim 7 is on main; fork;
+  the branch edits it; main tombstones it; merge. Both `Interactive` and
+  `PreferTarget` gave 0 conflicts and claim 7 was live again with the
+  branch's payload.
+
+Cause (`branch_overlay.rs`, `merge_branch`): `target` is built from
+`export_claims()` over all scopes, not the branch's, and skips tombstones, so
+a deleted id falls back to its last live revision and looks unchanged. The
+merge then walks every id in `target`, and an id the branch never touched
+counts as applied. `ids.contains` inside that loop is also quadratic.
+
+Proposal: merge only the ids in the branch's overlay. Take each id's latest
+revision on main, tombstone included; a delete on one side and an edit on the
+other is a conflict, and `PreferTarget` keeps the delete. Return and assert
+only claims whose content differs from main. Tests: a one-edit merge applies
+one claim at any ledger size, and both delete cases above.
+
+SES works better because: accepting a "what if" plan writes the few records
+that changed, and versions keep meaning "someone saved this".
+
+### F-19 A branch cannot be read (P2)
+
+Evidence (reading 0.6.1): `ReadView` has `Live` and `Sealed` only.
+`InfiniteDb` offers `fork_branch` and `merge_branch`; writing to a branch is
+`Database::append_branch`, outside a session, and rewrites the branch's whole
+overlay file each time. `fetch_latest`, `incident`, `live_ids` and
+`find_by_tag` cannot see an overlay, so a plan changed on a branch cannot be
+opened, scheduled or checked there.
+
+Proposal: `ReadView::Branch(&BranchView)`, the fork's cut with the overlay on
+top, accepted by the same reads as `Sealed`; a write session opened on a
+branch; an append-only overlay log; `drop_branch`. Needs F-18 first.
+
+SES works better because: `Graph` could hand out a branch the way it hands
+out `pinned()` and `as_of`, and every suite's existing code would answer
+"what if we add this review step?" or "what if the wall moves?" unchanged.
+
+### F-20 A commit cannot say who made it or why (P2)
+
+Evidence (reading 0.6.1): `CommitRecord` is a session, two revisions and a
+version vector. `IntentOperationKind::Custom(u32)` is the only room for
+meaning. SES therefore stores who and why in three ways: `*.author` and
+`*_by` edges, fields such as a time entry's `why`, and activity records whose
+text is an English sentence written in a second commit that may fail (it is
+logged and skipped). A workflow must know that this calc was issued by this
+person, or by the workflow because of that commit, so that it acts once and
+never answers its own change.
+
+Proposal: `commit_with(session, CommitNote)`, where the note is opaque bytes
+(capped, for example at 1 KiB) plus an optional cause, the `(session,
+revision)` of an earlier commit. It is stored durably with the commit,
+returned by the feed and by `cut_for_revision`, and carried by
+`export_batch`. The engine never reads it. F-17 has to hold for notes too.
+
+SES works better because: activity, audit and workflow history become one
+read of the ledger, written in the same commit as the change itself, and a
+reaction can be traced back to its cause.
+
+### F-21 The feed cannot be narrowed (P3)
+
+Evidence (reading `ses-graph/src/feed.rs`): `subscribe(&cursor)` returns every
+claim after the cursor. Each follower reads all of them and maps each to its
+nodes, with an extra read for a removed relationship. That is fine for open
+screens, which share one feed. A workflow watcher waits for a few kinds
+(`check.of`, `file.on`, calc nodes) while drafting and scans write most
+claims. Not measured yet, hence P3.
+
+Proposal: `subscribe_where(&cursor, FeedFilter { scopes, kinds })`, applied
+to the feed's keys before claims are read. The cursor still advances past
+what was skipped, so it stays a normal cursor.
+
+SES works better because: waiting for a fact costs that fact's traffic, and a
+catch-up after a restart does not read a day of drafting to find one filing.
+
+### F-22 Each open database has its own threads and memory (P2)
+
+Evidence (reading 0.6.1): `Database::open_with` starts its own `IoPool`
+(`io_threads`, by default one per CPU) and index partitions (also one thread
+per CPU by default), and `memory_budget` is per database. SES reads contacts,
+rates, templates, invoices and libraries as "everything in the space", so the
+safe way to host several companies is one ledger each. Twenty companies on an
+8-core server would start 160 I/O threads and 160 index threads by default,
+and an idle company would hold as much cache as a busy one.
+
+Proposal: an `EngineRuntime` (I/O pool, index workers, one memory budget
+shared by least recent use) passed in `OpenOptions`, and a cheap close or
+sleep for a ledger nobody is using. Measure open time and idle memory for 1,
+20 and 100 small ledgers.
+
+SES works better because: company data is kept apart by the file system, not
+by a filter every query has to remember, at a cost that follows use.
+
 ## Reader (infinite-db-reader)
 
 ### R-1 `FeedSource::apply_chunk` is O(ledger) per chunk (P1)
@@ -544,6 +663,44 @@ encoding.
 
 SES works better because: the lens hands the reader SES's claims as stored,
 and a profile alone says what each relationship means.
+
+### R-12 Package a subgraph with its edges to the outside (P2)
+
+Evidence (reading 0.6.1 and reader 0.2.0): `export_batch` and `import_batch`
+move a list of claims between databases with their origin, and
+`verify_signatures` checks who signed them. Choosing the list is left to the
+caller. SES already closes a prototype over its parents and held parts by
+hand to copy it into a project (`ses-system-store/src/library.rs`), and a
+workflow would need the same walk over steps, sub-workflows and roles.
+
+Proposal: `package(roots, profile, cut) -> Package { claims, open }`. The
+profile names the relationships that travel (contains, uses) and those that
+stop. `open` lists each end that points outside, with its role, so the
+importer can bind it to something of its own (a role, a rate class, a
+document tag) before the import commits. Refuse a package with an unbound
+required end.
+
+SES works better because: sharing a workflow with another company cannot
+leak a client or a rate by following one edge too far, and one walk serves
+workflows, prototypes and sheets.
+
+### R-13 A standing rule over the feed (P2)
+
+Evidence (reading reader 0.2.0): `IncrementalGraph` and `Projection` stay
+current from the feed, but `rules::staleness_closure` recomputes from a full
+set of claims. Workflow conditions are rules of that kind over a
+neighbourhood: every member of this project has a `check.of` from an issued
+calc; a document tagged `soils` is filed here.
+
+Proposal: a rule made of selectors joined by roles, with `every` and `some`,
+kept current by `apply_chunk` and answering the change: which roots started
+matching and which stopped. `every` claims absence, so it is evaluated at a
+cut (D-R7). Domain-free (D-R16): what counts as "issued" is a tag the caller
+names. `staleness_closure` could become one such rule (R-5).
+
+SES works better because: a step finishes or reopens when its proof changes,
+at a cost that follows the change and not the size of the project, and the
+rules are tested in one place instead of once per suite.
 
 ## Measurements
 
