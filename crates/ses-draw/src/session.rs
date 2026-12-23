@@ -11,6 +11,12 @@
 //! | a side of a drawn solid       | a wider or narrower solid               |
 //! | the ground or a face, Profile | a library shape laid along the pull     |
 //!
+//! On a face the grid lies on that face from its nearest corner, and ties
+//! run from the cursor to the face's edges with their lengths on them
+//! ([`Session::tags`]). A middle, a third or a quarter of the way across
+//! catches, and the ties say so. Typing a distance there is from the nearest
+//! edge; two, with a comma, are from the nearest edge each way.
+//!
 //! A press that does not move is a click: it puts a point or a standing
 //! profile down, or picks. After (or during) a pull, typing a length and
 //! Enter makes it exact.
@@ -18,9 +24,10 @@
 use glam::{DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use ses_units::Length;
-use ses_view::{Button, Controls, Frame, LVec3, Mods, Seg};
+use ses_view::{Button, Controls, FaceRef, Frame, LVec3, Mods, Seg, WorkPlane};
 
 use crate::drawing::{Drawing, FaceId, On, Piece, Plane, Shape, clockwise, key};
+use crate::field::{Field, Span};
 use crate::profile::Profile;
 
 /// What a press on nothing in particular does.
@@ -75,6 +82,33 @@ struct Held {
     dir: [f64; 2],
 }
 
+/// Words beside a place in the window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tag {
+    /// In CSS pixels: the middle of the tag.
+    pub at: (f64, f64),
+    pub text: String,
+    pub kind: TagKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TagKind {
+    /// To the nearer edge.
+    Near,
+    /// To the farther one.
+    Far,
+    /// Caught at a middle, a third or a quarter.
+    Caught,
+}
+
+/// One tie: from the spot to an edge.
+struct Tie {
+    to: [f64; 2],
+    len: f64,
+    kind: TagKind,
+    share: Option<&'static str>,
+}
+
 /// How far to pull.
 #[derive(Clone, Copy, Debug)]
 enum By {
@@ -91,6 +125,11 @@ const CLICK_PX: f64 = 4.0;
 const DRAW: [f32; 4] = [1.0, 0.72, 0.25, 1.0];
 const GHOST: [f32; 4] = [1.0, 0.72, 0.25, 0.55];
 const MARK: [f32; 4] = [0.45, 0.85, 1.0, 1.0];
+const NEAR: [f32; 4] = [0.45, 0.85, 1.0, 1.0];
+const FAR: [f32; 4] = [0.45, 0.85, 1.0, 0.4];
+const CAUGHT: [f32; 4] = [1.0, 0.82, 0.28, 1.0];
+/// Moving on this far leaves the last pull be, so typing is for the next.
+const ON_PX: f64 = 40.0;
 
 #[derive(Clone, Debug, Default)]
 pub struct Session {
@@ -224,6 +263,7 @@ impl Session {
         self.selected = self.selected.filter(|&s| self.drawing.get(s).is_some());
         if fit {
             c.set_scene(self.drawing.scene());
+            c.grid.set_zero(ground());
         }
         self.show(c);
     }
@@ -264,7 +304,12 @@ impl Session {
     }
 
     fn show(&mut self, c: &mut Controls) {
+        let hooked = c.grid.plane.reference.is_some();
         c.update_scene(self.drawing.scene());
+        if hooked && c.grid.plane.reference.is_none() {
+            // The piece it lay on is gone.
+            c.grid.set_zero(ground());
+        }
         let name = self.selected.map(key);
         c.picked = c
             .scene
@@ -377,9 +422,11 @@ impl Session {
         let [u, v] = meets(c, &plane, px)?;
         let near = self.per_px(c, plane.point([l(u), l(v)])) * SNAP_PX;
         let step = q(c.snap_step()).max(1.0);
-        // The middle lines of a face, else whole steps from them.
-        let snap = |x: f64| if x.abs() < near { Length::ZERO } else { l((x / step).round() * step) };
-        Some(Grab::Place { on: face, at: [snap(u), snap(v)] })
+        let at = match face.and_then(|on| self.drawing.field(on)) {
+            Some(f) => f.settle([u, v], [false; 2], near, step),
+            None => [u, v].map(|x| if x.abs() < near { 0.0 } else { (x / step).round() * step }),
+        };
+        Some(Grab::Place { on: face, at: at.map(l) })
     }
 
     fn per_px(&self, c: &Controls, at: LVec3) -> f64 {
@@ -413,7 +460,8 @@ impl Session {
                 }
                 Tool::Profile => {
                     let plane = held.base.plane(on).ok_or("That face is gone")?;
-                    let to = self.reach(c, &plane, at, held, by).ok_or(AWAY)?;
+                    let field = on.and_then(|on| held.base.field(on));
+                    let to = self.reach(c, &plane, at, (field, [Length::ZERO; 2]), held, by).ok_or(AWAY)?;
                     if let Some(u) = unit(to) {
                         held.dir = u;
                         let id = d.add(Piece {
@@ -443,8 +491,10 @@ impl Session {
     }
 
     /// From `from` on `plane` to the cursor: square to the axes when near,
-    /// in whole steps; or exactly so long the way it was last pulled.
-    fn reach(&self, c: &Controls, plane: &Plane, from: [Length; 2], held: &Held, by: By) -> Option<[f64; 2]> {
+    /// in whole steps; or exactly so long the way it was last pulled. On a
+    /// face (`on`: it, and where the plane's zero is on it) it settles as
+    /// [`Field::settle`] does.
+    fn reach(&self, c: &Controls, plane: &Plane, from: [Length; 2], on: (Option<Field>, [Length; 2]), held: &Held, by: By) -> Option<[f64; 2]> {
         match by {
             By::Exactly(n) => Some([held.dir[0] * q(n), held.dir[1] * q(n)]),
             By::Cursor(px) => {
@@ -456,7 +506,16 @@ impl Session {
                     if x.abs() < near.max(other.abs() * 0.0875) { 0.0 } else { (x / step).round() * step }
                 };
                 let d = [at[0] - q(from[0]), at[1] - q(from[1])];
-                Some([snap(d[0], d[1]), snap(d[1], d[0])])
+                let to = [snap(d[0], d[1]), snap(d[1], d[0])];
+                let Some(f) = &on.0 else { return Some(to) };
+                let zero = [q(on.1[0] + from[0]), q(on.1[1] + from[1])];
+                let along = [to[0] == 0.0, to[1] == 0.0];
+                let spot = [0, 1].map(|k| zero[k] + if along[k] { 0.0 } else { d[k] });
+                if !f.contains(spot) {
+                    return Some(to);
+                }
+                let s = f.settle(spot, along, near, step);
+                Some([s[0] - zero[0], s[1] - zero[1]])
             }
         }
     }
@@ -465,12 +524,13 @@ impl Session {
         let plane = Plane {
             frame: d.frames().get(&id).copied().ok_or("That piece is gone")?,
         };
+        let field = d.get(id).and_then(|p| p.on).and_then(|on| d.field(on));
         let p = d.get_mut(id).ok_or("That piece is gone")?;
         let Shape::Drawn { pts, closed } = &mut p.shape else {
             return Ok(());
         };
         let from = pts[i];
-        let to = self.reach(c, &plane, from, held, by).ok_or(AWAY)?;
+        let to = self.reach(c, &plane, from, (field, p.at), held, by).ok_or(AWAY)?;
         if let Some(u) = unit(to) {
             held.dir = u;
         }
@@ -631,7 +691,9 @@ impl Session {
         let Some(grab) = self.grab_at(c, px) else {
             self.selected = None;
             self.last = None;
+            self.hover = None;
             self.show(c);
+            self.lay_grid(c, None);
             return true;
         };
         let at = match grab {
@@ -642,7 +704,7 @@ impl Session {
             }
             Grab::Place { on, at } => self.drawing.plane(on).map(|p| p.point(at)),
         };
-        self.held = Some(Held {
+        let held = Held {
             grab,
             tool: self.tool,
             px,
@@ -650,7 +712,12 @@ impl Session {
             base: self.drawing.clone(),
             moved: false,
             dir: [1.0, 0.0],
-        });
+        };
+        // The grid comes to the face that was picked.
+        if !matches!(grab, Grab::Place { .. }) {
+            self.lay_grid(c, Some(&held));
+        }
+        self.held = Some(held);
         true
     }
 
@@ -658,6 +725,11 @@ impl Session {
         let Some(mut held) = self.held.take() else {
             let redraw = c.pointer_move(px);
             let was = self.hover;
+            if self.tool != Tool::Pull
+                && self.last.as_ref().is_some_and(|h| (px.0 - h.px.0).hypot(px.1 - h.px.1) > ON_PX)
+            {
+                self.last = None;
+            }
             self.look(c);
             return redraw || self.hover != was;
         };
@@ -669,6 +741,7 @@ impl Session {
                 self.selected = Some(piece);
             }
             self.show(c);
+            self.lay_grid(c, Some(&held));
         }
         self.held = Some(held);
         true
@@ -681,7 +754,8 @@ impl Session {
         if held.moved {
             let stale = self.waiting.is_some();
             self.keep(held.base.clone());
-            self.last = (!stale).then_some(held);
+            // Where it was let go: typing is for this until the hand moves on.
+            self.last = (!stale).then_some(Held { px, ..held });
         } else {
             match held.grab {
                 Grab::Place { on, at } => {
@@ -700,8 +774,180 @@ impl Session {
     }
 
     /// Find again what is under the cursor.
-    fn look(&mut self, c: &Controls) {
+    fn look(&mut self, c: &mut Controls) {
         self.hover = c.cursor.and_then(|px| self.grab_at(c, px));
+        if self.tool != Tool::Pull {
+            self.lay_grid(c, None);
+        }
+    }
+
+    /// The face being drawn on and the spot on it: what is held, else what
+    /// is under the cursor. None: the ground, or nothing.
+    fn spot(&self, held: Option<&Held>) -> Option<(On, [f64; 2])> {
+        let of_piece = |id: u32, i: usize| {
+            let p = self.drawing.get(id)?;
+            let Shape::Drawn { pts, .. } = &p.shape else { return None };
+            let v = pts.get(i)?;
+            Some((p.on?, [q(p.at[0] + v[0]), q(p.at[1] + v[1])]))
+        };
+        let Some(h) = held else {
+            return match self.hover? {
+                Grab::Place { on, at } => Some((on?, at.map(q))),
+                Grab::Point { piece, i } => of_piece(piece, i),
+                Grab::Line { piece, i } => of_piece(piece, i),
+                Grab::Face { piece, .. } => {
+                    let p = self.drawing.get(piece)?;
+                    // A flat one lies on what it was drawn on.
+                    (p.pull.is_zero()).then_some((p.on?, p.at.map(q)))
+                }
+            };
+        };
+        match h.grab {
+            Grab::Place { on, at } if h.tool == Tool::Profile => {
+                let lay = self.drawing.pieces.last().and_then(|p| p.lay).unwrap_or_default();
+                Some((on?, [q(at[0] + lay[0]), q(at[1] + lay[1])]))
+            }
+            Grab::Place { .. } => {
+                let p = self.drawing.pieces.last()?;
+                let Shape::Drawn { pts, .. } = &p.shape else { return None };
+                of_piece(p.id, pts.len() - 1)
+            }
+            Grab::Point { piece, i } => {
+                // An end that grew: the new point, not the one it left.
+                let count = |d: &Drawing| match d.get(piece).map(|p| &p.shape) {
+                    Some(Shape::Drawn { pts, .. }) => pts.len(),
+                    _ => 0,
+                };
+                let grew = count(&self.drawing) > count(&h.base) && (i > 0 || count(&h.base) == 1);
+                of_piece(piece, if grew { count(&self.drawing) - 1 } else { i })
+            }
+            Grab::Line { .. } | Grab::Face { .. } => None,
+        }
+    }
+
+    /// Lay the grid on the face being drawn on, its zero at the corner
+    /// nearest the spot; on the ground when there is none.
+    fn lay_grid(&self, c: &mut Controls, held: Option<&Held>) {
+        let solid = held.and_then(|h| match h.grab {
+            Grab::Face { piece, face } if self.drawing.get(piece).is_some_and(|p| !p.pull.is_zero()) => {
+                let on = On { piece, face };
+                let plane = self.drawing.plane(Some(on))?;
+                let d = (h.at - plane.frame.pos).q();
+                Some((on, [d.dot(plane.u()), d.dot(plane.v())]))
+            }
+            _ => None,
+        });
+        let plane = match solid.or_else(|| self.spot(held)) {
+            Some((on, at)) => self.grid_on(c, on, at),
+            None => Some(ground()),
+        };
+        // Pinned (Z) it stays where it is.
+        if let Some(p) = plane {
+            c.grid.picked(p);
+        }
+    }
+
+    fn grid_on(&self, c: &Controls, on: On, at: [f64; 2]) -> Option<WorkPlane> {
+        let f = self.drawing.field(on)?;
+        let name = key(on.piece);
+        let part = c.scene.as_ref()?.nodes.iter().position(|n| n.key == name)?;
+        let face = match on.face {
+            FaceId::Start => 0,
+            FaceId::End => 1,
+            FaceId::Side(i) => i + 2,
+        };
+        Some(WorkPlane::new(
+            f.point(f.corner(at)),
+            f.plane.u(),
+            f.plane.v(),
+            Some(FaceRef { part: part as u64, face }),
+        ))
+    }
+
+    /// The ties from the spot being drawn at to the edges of its face.
+    fn ties(&self) -> Option<(Field, [f64; 2], Vec<Tie>)> {
+        let moving = self.held.as_ref().filter(|h| h.moved);
+        if moving.is_none() && !matches!(self.hover, Some(Grab::Place { .. })) {
+            return None;
+        }
+        let (on, at) = self.spot(moving)?;
+        let f = self.drawing.field(on)?;
+        let mut out = Vec::new();
+        for k in 0..2 {
+            let Some(s): Option<Span> = f.span(at, k) else { continue };
+            let share = s.share();
+            for (edge, len, other) in [(s.behind, s.to_behind(), s.to_ahead()), (s.ahead, s.to_ahead(), s.to_behind())] {
+                // On the edge: nothing to say.
+                if len < 1.0 {
+                    continue;
+                }
+                let near = len <= other + 1.0;
+                let mut to = at;
+                to[k] = edge;
+                out.push(Tie {
+                    to,
+                    len,
+                    kind: match (share, near) {
+                        (Some(_), true) => TagKind::Caught,
+                        (_, true) => TagKind::Near,
+                        (_, false) => TagKind::Far,
+                    },
+                    share: share.filter(|_| near),
+                });
+            }
+        }
+        Some((f, at, out))
+    }
+
+    /// The words on the ties: how far to each edge.
+    pub fn tags(&self, c: &Controls) -> Vec<Tag> {
+        let Some((f, at, ties)) = self.ties() else {
+            return Vec::new();
+        };
+        ties.iter()
+            .filter_map(|t| {
+                let (a, b) = (c.camera.project(f.point(at))?, c.camera.project(f.point(t.to))?);
+                // Too short on screen to read: the chip and the grid do.
+                if (a.0 - b.0).hypot(a.1 - b.1) < 26.0 {
+                    return None;
+                }
+                let len = c.format.format(l(t.len));
+                Some(Tag {
+                    at: ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0),
+                    text: match t.share {
+                        Some(s) => format!("{s} · {len}"),
+                        None => len,
+                    },
+                    kind: t.kind,
+                })
+            })
+            .collect()
+    }
+
+    fn tie_lines(&self, c: &Controls, out: &mut Vec<(Seg, f32)>) {
+        let Some((f, at, ties)) = self.ties() else { return };
+        let here = f.point(at);
+        for t in &ties {
+            let end = f.point(t.to);
+            let (color, px) = match t.kind {
+                TagKind::Near => (NEAR, 2.5),
+                TagKind::Far => (FAR, 1.5),
+                TagKind::Caught => (CAUGHT, 3.0),
+            };
+            out.push((Seg { a: here, b: end, color }, px));
+            out.push((Seg { a: end, b: end, color }, 7.0));
+        }
+        // Caught both ways: a ring round the spot.
+        if ties.iter().filter(|t| t.kind == TagKind::Caught).count() >= 2
+            && [0, 1].iter().all(|&k| f.span(at, k).is_some_and(|s| s.share().is_some()))
+        {
+            let r = self.per_px(c, here) * 13.0;
+            let ring: Vec<LVec3> = (0..24)
+                .map(|i| (i as f64 / 24.0 * std::f64::consts::TAU).sin_cos())
+                .map(|(y, x)| f.point([at[0] + x * r, at[1] + y * r]))
+                .collect();
+            loop_of(&ring, true, CAUGHT, 2.5, out);
+        }
     }
 
     /// A key by its `KeyboardEvent.key`; true when it was used.
@@ -746,7 +992,9 @@ impl Session {
         let mut chars = k.chars();
         if let (Some(ch), None) = (chars.next(), chars.next()) {
             let pulled = self.held.as_ref().is_some_and(|h| h.moved) || self.last.is_some();
-            if typing || pulled && (ch.is_ascii_digit() || matches!(ch, '.' | '\'' | '"')) {
+            // On a face a number places the next spot from its edges.
+            let placing = matches!(self.hover, Some(Grab::Place { on: Some(_), .. }));
+            if typing || (pulled || placing) && (ch.is_ascii_digit() || matches!(ch, '.' | '\'' | '"')) {
                 self.typed.push(ch);
                 return true;
             }
@@ -754,7 +1002,7 @@ impl Session {
         match k {
             "p" | "P" => self.set_tool(Tool::Point),
             "s" | "S" => self.set_tool(Tool::Profile),
-            "g" | "G" | "u" | "U" | "o" | "O" | "t" | "T" | "l" | "L" | "f" | "F" | "Home" => {
+            "g" | "G" | "z" | "Z" | "u" | "U" | "o" | "O" | "t" | "T" | "l" | "L" | "f" | "F" | "Home" => {
                 return c.key(k);
             }
             _ => return false,
@@ -767,6 +1015,23 @@ impl Session {
     fn enter(&mut self, c: &mut Controls) -> bool {
         if self.typed.is_empty() {
             return false;
+        }
+        if self.held.is_none()
+            && self.last.is_none()
+            && let Some(Grab::Place { on: Some(on), at }) = self.hover
+        {
+            match self.typed_spot(c, on, at.map(q)) {
+                Ok(at) => {
+                    let base = self.drawing.clone();
+                    self.put(self.tool, Some(on), at.map(l));
+                    self.keep(base);
+                    self.typed.clear();
+                    self.said = None;
+                    self.show(c);
+                }
+                Err(e) => self.said = Some(e),
+            }
+            return true;
         }
         let n = match ses_units::parse(&self.typed, c.grid.system) {
             Ok(n) if n > Length::ZERO => n,
@@ -794,6 +1059,29 @@ impl Session {
         self.last = (!stale).then_some(held);
         self.show(c);
         true
+    }
+
+    /// The spot the typed distances name: one from the nearest edge, two
+    /// (`6, 1'-6`) from the nearest edge across and up the face.
+    fn typed_spot(&self, c: &Controls, on: On, at: [f64; 2]) -> Result<[f64; 2], String> {
+        let f = self.drawing.field(on).ok_or("That face is gone")?;
+        let mut lens = Vec::new();
+        for t in self.typed.split(',') {
+            let n = ses_units::parse(t.trim(), c.grid.system).map_err(|e| format!("\"{}\": {e}", t.trim()))?;
+            if n < Length::ZERO {
+                return Err("Type a distance in from the edge".into());
+            }
+            lens.push(q(n));
+        }
+        let far = |k: usize| f.span(at, k).map_or(f64::INFINITY, |s| s.to_behind().min(s.to_ahead()));
+        let first = if lens.len() == 1 && far(1) < far(0) { 1 } else { 0 };
+        let mut out = at;
+        for (i, n) in lens.iter().take(2).enumerate() {
+            out = f
+                .from_edge(out, first + i, *n)
+                .ok_or_else(|| format!("{} is past the other edge", c.format.format(l(*n))))?;
+        }
+        Ok(out)
     }
 
     /// Take out the selected piece and what sits on it.
@@ -835,9 +1123,10 @@ impl Session {
     // --- what is shown ------------------------------------------------------
 
     /// Lines over the scene, with their width in pixels.
-    pub fn overlay(&self) -> Vec<(Seg, f32)> {
+    pub fn overlay(&self, c: &Controls) -> Vec<(Seg, f32)> {
         let frames = self.drawing.frames();
         let mut out = Vec::new();
+        self.tie_lines(c, &mut out);
         for p in &self.drawing.pieces {
             let Shape::Drawn { pts, closed } = &p.shape else {
                 continue;
@@ -911,7 +1200,12 @@ impl Session {
             _ => String::new(),
         };
         if !self.typed.is_empty() {
-            out = format!("{}\n▸ {}  (Enter)", self.last.as_ref().or(self.held.as_ref()).and_then(|h| self.size_of(c, h)).unwrap_or_default(), self.typed);
+            let placing = self.held.is_none() && self.last.is_none();
+            out = if placing {
+                format!("▸ {}  from the nearest edge (Enter)", self.typed)
+            } else {
+                format!("{}\n▸ {}  (Enter)", self.last.as_ref().or(self.held.as_ref()).and_then(|h| self.size_of(c, h)).unwrap_or_default(), self.typed)
+            };
         }
         if let Some(s) = &self.said {
             out = if out.is_empty() { s.clone() } else { format!("{out}\n{s}") };
@@ -991,6 +1285,10 @@ impl Session {
             Tool::Profile => format!("{}: click to stand it, pull to lay it", self.profile),
         }
     }
+}
+
+fn ground() -> WorkPlane {
+    WorkPlane::new(LVec3::ZERO, DVec3::X, DVec3::Y, None)
 }
 
 const AWAY: &str = "That is off the plane being drawn on";

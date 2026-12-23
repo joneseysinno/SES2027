@@ -30,6 +30,7 @@ struct State {
     /// Where the nodes view prints its names (an absolutely placed layer
     /// over the canvas), if the host gave one.
     labels: Option<HtmlElement>,
+    shown_labels: String,
     /// When the last 3D mouse reading came (ms).
     last_six: Option<f64>,
     dpr: f64,
@@ -154,6 +155,7 @@ pub async fn start(
         on_made: None,
         on_context: None,
         labels: None,
+        shown_labels: String::new(),
         last_six: None,
         dpr,
         queued: false,
@@ -454,7 +456,10 @@ impl DraftWindow {
 
     /// Name the element the nodes view prints its names into.
     pub fn set_labels(&self, id: &str) {
-        self.state.borrow_mut().labels = element(id);
+        let mut st = self.state.borrow_mut();
+        st.labels = element(id);
+        st.shown_labels.clear();
+        drop(st);
         queue(&self.state);
     }
 
@@ -700,6 +705,26 @@ fn send_context(s: &Shared) {
     let _ = f.call1(&JsValue::NULL, &JsValue::from_str(&json.to_string()));
 }
 
+/// How far the spot being drawn at is from the edges of its face.
+fn ties(d: &Session, c: &Controls) -> String {
+    d.tags(c)
+        .iter()
+        .map(|t| {
+            let kind = match t.kind {
+                ses_draw::TagKind::Near => "near",
+                ses_draw::TagKind::Far => "far",
+                ses_draw::TagKind::Caught => "caught",
+            };
+            format!(
+                r#"<span class="tie {kind}" style="left:{:.0}px;top:{:.0}px">{}</span>"#,
+                t.at.0,
+                t.at.1,
+                escape(&t.text)
+            )
+        })
+        .collect()
+}
+
 fn escape(t: &str) -> String {
     t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
@@ -792,12 +817,15 @@ fn draw(s: &Shared) {
         v.extend(c.overlay().iter().map(|l| LineGpu::of(l, &c.camera)));
         v.extend(c.handle_overlay().iter().map(|l| LineGpu::wide(l, &c.camera, 2.0)));
         if let Some(d) = &st.session {
-            v.extend(d.overlay().iter().map(|(l, px)| LineGpu::wide(l, &c.camera, *px)));
+            v.extend(d.overlay(c).iter().map(|(l, px)| LineGpu::wide(l, &c.camera, *px)));
         }
         v
     };
     let labels: Option<String> = st.labels.as_ref().map(|_| {
         let c = &st.controls;
+        if let Some(d) = &st.session {
+            return ties(d, c);
+        }
         match &c.scene {
             Some(scene) if !shown.is_empty() => scene
                 .node_labels(&c.camera, &shown, 60)
@@ -816,7 +844,12 @@ fn draw(s: &Shared) {
         }
     });
     if let (Some(el), Some(html)) = (&st.labels, labels) {
-        el.set_inner_html(&html);
+        // Left alone while it says the same, so a tag that just caught
+        // plays its little pop once.
+        if html != st.shown_labels {
+            el.set_inner_html(&html);
+            st.shown_labels = html;
+        }
     }
     st.window.renderer.set_lines(&lines);
     let c = &st.controls;

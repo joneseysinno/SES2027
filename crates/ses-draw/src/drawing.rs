@@ -13,6 +13,7 @@ use ses_bigraph::{Bigraph, Link, Node as GraphNode};
 use ses_units::{Format, Length, System};
 use ses_view::{Frame, LVec3, Level, Node, Piece as ScenePiece, Scene, Tone};
 
+use crate::field::Field;
 use crate::profile::{Measure, Profile};
 
 /// A face of a piece. A face keeps its name when sizes change.
@@ -430,6 +431,34 @@ impl Drawing {
         Some(Plane {
             frame: frame.then(face.frame),
         })
+    }
+
+    /// The face `on` as a place to draw on. The ground has no edges.
+    pub fn field(&self, on: On) -> Option<Field> {
+        let plane = self.plane(Some(on))?;
+        let p = self.get(on.piece)?;
+        let out = if p.pull < Length::ZERO { -1.0 } else { 1.0 };
+        let outline = match on.face {
+            FaceId::Side(i) => {
+                let c = p.corners();
+                let (a, b) = (*c.get(i as usize)?, c[(i as usize + 1) % c.len()]);
+                let half = q(b[0] - a[0]).hypot(q(b[1] - a[1])) / 2.0;
+                let end = q(p.pull);
+                Field::rect([-half, end.min(0.0)], [half, end.max(0.0)])
+            }
+            cap => {
+                let flip = if cap == FaceId::End { out } else { -out };
+                match p.profile()? {
+                    // A beam sits on the box of a column, not on its web.
+                    Profile::Section(s) => {
+                        let h = s.half.map(q);
+                        Field::rect([-h[0], -h[1]], h)
+                    }
+                    Profile::Polygon(pts) => Field::drawn(&pts, flip),
+                }
+            }
+        };
+        Some(Field { plane, outline })
     }
 
     /// Refuses what could not be drawn: two pieces with one id, a piece on

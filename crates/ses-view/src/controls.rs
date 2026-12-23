@@ -608,14 +608,14 @@ impl Controls {
     }
 
     /// How far the grid reaches when it is hooked to a part's face: the
-    /// part's size and half again, at least a few coarse lines.
+    /// whole part and a little past it (the zero is at a corner).
     pub fn grid_reach(&self) -> Option<Length> {
         let face = self.grid.plane.reference?;
         let s = self.scene.as_ref()?;
         let n = s.nodes.get(face.part as usize)?;
         let (lo, hi) = n.bounds()?;
         let coarse = self.grid.levels(&self.camera, self.pivot())[2];
-        let size = (hi - lo).length() * 0.6 + coarse.quanta() as f64;
+        let size = (hi - lo).length() * 1.15 + coarse.quanta() as f64;
         Some(Length::from_quanta(size.round() as i64))
     }
 

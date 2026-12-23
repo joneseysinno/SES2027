@@ -29,6 +29,10 @@ impl Hand {
         self.s.pointer_move(c, to);
         self.s.pointer_up(c, to);
     }
+    fn over(&mut self, x: f64, y: f64, z: f64) {
+        let px = self.px(x, y, z);
+        self.s.pointer_move(&mut self.c, px);
+    }
     fn click(&mut self, at: (f64, f64)) {
         self.s.pointer_move(&mut self.c, at);
         self.s.pointer_down(&mut self.c, at, Button::Left, Mods::default());
@@ -256,4 +260,93 @@ fn rebasing_gives_a_new_id_to_a_piece_both_added() {
     let mut less = d.clone();
     less.remove(1);
     assert_eq!(Drawing::rebase(&d, &on, &less), less);
+}
+
+/// A 4' x 2' block 3' tall, its corner on the ground's zero.
+fn block() -> Hand {
+    let o = Length::ZERO;
+    let mut h = Hand::new();
+    let piece = Piece {
+        id: 1,
+        shape: Shape::Drawn { pts: vec![[o, o], [ft(4.0), o], [ft(4.0), ft(2.0)], [o, ft(2.0)]], closed: true },
+        pull: ft(3.0),
+        ..point(None, [o; 2])
+    };
+    h.s.load(&mut h.c, Drawing { pieces: vec![piece] }, true);
+    h
+}
+
+#[test]
+fn the_grid_lies_on_the_face_being_drawn_on() {
+    let mut h = block();
+    assert_eq!(h.c.grid.plane.normal(), DVec3::Z);
+    h.s.key(&mut h.c, "p");
+    // On its top, from the corner nearest the cursor.
+    h.over(3.5, 0.3, 3.0);
+    assert_eq!(h.c.grid.plane.zero, LVec3::new(ft(4.0), ft(0.0), ft(3.0)));
+    assert!((h.c.grid.plane.normal() - DVec3::Z).length() < 1e-9);
+    assert!(h.c.grid_reach().is_some(), "no wider than the piece needs");
+    // Onto its near side, without a click.
+    h.over(0.5, 0.0, 0.5);
+    assert!((h.c.grid.plane.normal() + DVec3::Y).length() < 1e-9, "{:?}", h.c.grid.plane);
+    assert_eq!(h.c.grid.plane.zero.z, ft(0.0));
+    // Back down on the ground.
+    h.over(-2.0, -2.0, 0.0);
+    assert_eq!(h.c.grid.plane, ground());
+    // Pinned, it stays.
+    h.s.key(&mut h.c, "z");
+    h.over(0.5, 0.0, 0.5);
+    assert_eq!(h.c.grid.plane, ground());
+    h.s.key(&mut h.c, "z");
+
+    // Pulling, a click picks the face, and the grid rides on it.
+    h.s.key(&mut h.c, "Escape");
+    h.click(h.px(2.0, 1.0, 3.0));
+    assert_eq!(h.c.grid.plane.zero.z, ft(3.0));
+    h.pull(h.px(2.0, 1.0, 3.0), h.px(2.0, 1.0, 4.0));
+    assert_eq!(h.c.grid.plane.zero.z, h.only().pull);
+    // It does not stay in the air when the piece goes.
+    h.s.key(&mut h.c, "Delete");
+    assert_eq!(h.c.grid.plane, ground());
+}
+
+#[test]
+fn ties_say_how_far_the_edges_are_and_when_a_spot_is_in_the_middle() {
+    let mut h = block();
+    h.s.key(&mut h.c, "p");
+    let near = |t: &[Tag], k| t.iter().filter(|t| t.kind == k).map(|t| t.text.clone()).collect::<Vec<_>>();
+    h.over(0.8, 0.5, 3.0);
+    let t = h.s.tags(&h.c);
+    assert_eq!(t.len(), 4, "{t:?}");
+    assert_eq!(near(&t, TagKind::Far).len(), 2);
+    h.over(2.01, 1.01, 3.0);
+    let t = h.s.tags(&h.c);
+    assert_eq!(near(&t, TagKind::Caught), ["½ · 2'-0\"", "½ · 2'-0\"", "½ · 1'-0\"", "½ · 1'-0\""]);
+    h.click(h.px(2.01, 1.01, 3.0));
+    assert_eq!(h.s.drawing().pieces[1].at, [ft(2.0), ft(1.0)]);
+    // Nothing to measure on the ground.
+    h.over(-2.0, -2.0, 0.0);
+    assert!(h.s.tags(&h.c).is_empty());
+}
+
+#[test]
+fn typed_distances_place_a_spot_from_the_nearest_edges() {
+    let mut h = block();
+    h.s.key(&mut h.c, "s");
+    h.over(3.2, 0.4, 3.0);
+    h.types("6\", 3\"");
+    let p = &h.s.drawing().pieces[1];
+    assert_eq!(p.at, [ft(3.5), ft(0.25)]);
+    assert_eq!(p.on, Some(On { piece: 1, face: FaceId::End }));
+}
+
+#[test]
+fn a_line_pulled_on_a_face_settles_on_its_edges() {
+    let mut h = block();
+    h.s.key(&mut h.c, "p");
+    h.pull(h.px(1.0, 1.0, 3.0), h.px(3.98, 1.0, 3.0));
+    let p = &h.s.drawing().pieces[1];
+    let Shape::Drawn { pts, .. } = &p.shape else { panic!() };
+    assert_eq!(p.at[0] + pts[1][0], ft(4.0));
+    assert_eq!(pts[1][1], ft(0.0), "square");
 }
