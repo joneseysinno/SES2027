@@ -142,6 +142,7 @@ pub fn resolve(surface: &BuildingSurface, load: &SurfaceLoad, c: &DesignCriteria
     if let Some(v) = load.psf {
         return (Some(v), "entered".into());
     }
+    let asce = || c.frame().edition_id("ASCE 7");
     match load.load {
         LoadType::Dead => (Some(surface.dead_psf), "entered".into()),
         LoadType::Live => (Some(surface.resolved_live_psf(&c.surfaces)), "Table 4.3-1".into()),
@@ -165,16 +166,16 @@ pub fn resolve(surface: &BuildingSurface, load: &SurfaceLoad, c: &DesignCriteria
                 let k = (0.4 * s.sds * ie).max(0.1);
                 (
                     Some(k * surface.dead_psf),
-                    format!("ASCE 7-22 §12.11.1: {k:.3} × wall weight (0.4 SDS Ie, ≥ 0.1)"),
+                    format!("{} §12.11.1: {k:.3} × wall weight (0.4 SDS Ie, ≥ 0.1)", asce()),
                 )
             }
             (None, SurfaceKind::Wall) => (None, "needs SDS (look up Seismic) or enter".into()),
             (_, SurfaceKind::Wall) => (None, "needs the wall dead load, or enter".into()),
             _ => (None, "enter".into()),
         },
-        LoadType::Ice => (None, "enter (ASCE 7-22 Ch. 10 ice weight)".into()),
-        LoadType::Rain => (None, "enter (ASCE 7-22 Ch. 8)".into()),
-        LoadType::Wind => (None, "enter design pressure (ASCE 7-22 Ch. 27–30)".into()),
+        LoadType::Ice => (None, format!("enter ({} Ch. 10 ice weight)", asce())),
+        LoadType::Rain => (None, format!("enter ({} Ch. 8)", asce())),
+        LoadType::Wind => (None, format!("enter design pressure ({} Ch. 27–30)", asce())),
     }
 }
 

@@ -994,6 +994,10 @@ fn surface_choices() -> Vec<Choice> {
     ses_criteria::RoofSurface::ALL.into_iter().map(|t| Choice::new(t.id(), t.label()).about(t.about())).collect()
 }
 
+fn members_choices() -> Vec<Choice> {
+    ses_criteria::RoofMembers::ALL.into_iter().map(|t| Choice::new(t.id(), t.label()).about(t.about())).collect()
+}
+
 fn yes_no_choices() -> Vec<Choice> {
     vec![
         Choice::new("no", "Not ventilated").about("Insulation tight to the roof deck (cathedral ceiling, SIP, spray foam under the deck)."),
@@ -1133,6 +1137,15 @@ fn roof_card(save: ProjectCriteriaSave, generation: Signal<u64>, i: usize, roof:
                     refs: vec![Citation::new("ASCE 7", "Fig. 7.4-1", "Roof slope factor Cs")],
                     uses: save.uses_choice(&at("surface"), &surface_choices()),
                     on_choice: move |v: String| change(Box::new(move |r| r.surface = ses_criteria::RoofSurface::from_id(&v))),
+                }
+                EngineerInput {
+                    label: "Framed with",
+                    choice: Some(roof.members.id().to_string()),
+                    choices: members_choices(),
+                    summary: "Decides the unbalanced snow of a roof with 20 ft or less from eave to ridge: one uniform leeward load for simple rafters, a surcharge beside the ridge for trusses.",
+                    refs: vec![Citation::new("ASCE 7", "7.6.1", "Unbalanced snow on hip and gable roofs")],
+                    uses: save.uses_choice(&at("members"), &members_choices()),
+                    on_choice: move |v: String| change(Box::new(move |r| r.members = ses_criteria::RoofMembers::from_id(&v))),
                 }
                 EngineerInput {
                     label: "Ct (typed)", value: roof.ct, optional: true,
@@ -1311,8 +1324,10 @@ pub fn BuildingLoadsWorkbench() -> Element {
                                 span { class: "muted", " · {line.occupancy_label}" }
                                 div { class: "muted",
                                     "D {line.dead_psf} psf · L {line.live_psf} psf ({line.live_source})"
-                                    if let Some(g) = line.governing_roof_psf {
-                                        " · governing roof {g} psf"
+                                }
+                                if let (Some(a), Some(u)) = (&line.asd, &line.strength) {
+                                    div {
+                                        "{a.name} = {a.psf:.1} psf (allowable stress) · {u.name} = {u.psf:.1} psf (strength)"
                                     }
                                 }
                                 for l in line.loads.iter() {
