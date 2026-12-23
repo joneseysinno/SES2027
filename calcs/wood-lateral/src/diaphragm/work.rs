@@ -67,17 +67,18 @@ pub fn body(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult, which: &[Diagram]) 
     } else {
         b.balanced = true;
         // A rigid diaphragm's wall lines also carry the accidental torsion
-        // (ASCE 7 12.8.4.2): a design couple of 5% of the length times the
+        // (ASCE 7 12.8.4.2): a design couple of 5% (or the engineer's own part) of the length times the
         // seismic part of the load, added to the loads, not a load anyone
-        // applies. Draw it so the body closes; it can never be more than 5%
-        // of the length times the whole load.
+        // applies. Draw it so the body closes; it can never be more than that
+        // part of the length times the whole load.
         if fb.basis.contains("torsion") {
             let (res, _) = b.residual();
             let mta = -res[2];
-            let bound = 0.05 * l * fb.loads.total().abs();
+            let offset = i.own.torsion.unwrap_or(ses_wood::diaphragm::own::TORSION);
+            let bound = offset * l * fb.loads.total().abs();
             if mta.abs() > 1e-9 && mta.abs() <= bound * (1.0 + 1e-9) {
                 b.node("C", [l / 2.0, 0.0]);
-                if b.moment("C", mta, format!("Accidental torsion, ±5% of L = {} ft × the seismic load (ASCE 7 12.8.4.2)", num(l)), Role::Applied) {
+                if b.moment("C", mta, format!("Accidental torsion, ±{}% of L = {} ft × the seismic load (ASCE 7 12.8.4.2)", num(offset * 100.0), num(l)), Role::Applied) {
                     b.tag("Mta");
                     b.note("Mta is drawn at mid-length so the body closes; the sheet's own shear and moment (steps 1.3, 3.2) come from the wall-line reactions.");
                 }
@@ -129,6 +130,10 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
             add_view(&mut w, "plan");
         } else if t.starts_with("Diaphragm aspect") || t.starts_with("Flexible or rigid") {
             add_view(&mut w, "plan");
+            continue;
+        } else if t == ses_calc::own::OWN_STEP {
+            add_view(&mut w, "nailing");
+            add_view(&mut w, "chords");
             continue;
         } else if t.starts_with("Nominal unit shear") {
             add_view(&mut w, "nailing");

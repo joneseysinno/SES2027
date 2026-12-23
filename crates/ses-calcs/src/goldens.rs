@@ -616,6 +616,25 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 "earth_seismic_basis",
                 to(In { earth_basis: calc_wood_lateral::diaphragm::EarthBasis::Seismic, ..In::three_lines_earth_example() }),
             ));
+            // The engineer's own values (2026-12-23), on a tested sheathing
+            // schedule and a wet chord, both ways of sharing the load.
+            let mut own = In { distribution: Distribution::Envelope, ..In::three_lines_earth_example() };
+            own.own = ses_wood::diaphragm::own::OwnValues {
+                f_e: Some(0.91),
+                f_h_resist: Some(0.0),
+                torsion: Some(0.075),
+                omega_h: Some(2.4),
+                cf: Some(1.0),
+                ct: Some(0.9),
+                aspect: Some(3.0),
+                why: "Redundancy 1.3; soil may be dug away".into(),
+                ..Default::default()
+            };
+            for (field, v) in [("vn", 760.0), ("ga", 20.0), ("ft", 500.0), ("cm", 0.95)] {
+                *own.own.slot(field).expect("a field") = Some(v);
+                own.claim(field);
+            }
+            out.push(Case::new("three_lines_with_own_factors", to(own)));
         }
         "snow_criteria" => {
             // A two-story block with a gable roof sliding onto a flat

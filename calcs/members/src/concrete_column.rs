@@ -158,7 +158,7 @@ impl Method for ConcreteColumnCalc {
 /// What each blank box means, and what the sheet works out.
 fn facts(input: &Value) -> (Vec<InUse>, Vec<Derived>) {
     type Facts = (Vec<InUse>, Vec<Derived>);
-    thread_local!(static LAST: crate::assumed::Recent<Facts> = const { crate::assumed::Recent::new() });
+    thread_local!(static LAST: ses_calc::recent::Recent<Facts> = const { ses_calc::recent::Recent::new() });
     LAST.with(|l| {
         l.get(input, || {
             let Ok(i) = serde_json::from_value::<ConcreteColumnInput>(input.clone()) else { return Facts::default() };

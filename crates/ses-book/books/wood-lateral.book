@@ -1,6 +1,7 @@
 # Wood shear walls and diaphragms (methods wood_shearwall and
 # wood_diaphragm, engines ses_wood::shearwall and ses_wood::diaphragm).
-# Written 2026-12-15 against wood_shearwall 2.0.0 and wood_diaphragm 3.0.0.
+# Written 2026-12-15 against wood_shearwall 2.0.0 and wood_diaphragm 3.0.0; the engineer's
+# own values for wood_diaphragm 6.1.0.
 # SDPWS table values carry `?` in the code library until checked against
 # the printed book. Textbook locations are chapters, never pages.
 
@@ -136,6 +137,29 @@ limits
   - Openings in the diaphragm are not modelled.
 hand
   w L/2 ÷ W and w L²/8 ÷ W for the printed bay.
+
+topic dfactors | Assumptions, and values the engineer sets
+steps Values set by the engineer
+eq v_allow = v_n × (species factor) / Ω_D;  F_t′ = F_t C_D C_M C_t C_F
+cite sdpws-2021 @ 4.1.4 | ASD reduction factors.
+cite sdpws-2021 @ Table 4.2A | Nominal capacities and the species note.
+cite asce-7-22 @ 2.4.1 | Load factors on wind and earth.
+cite asce-7-22 @ 2.4.5 | Load factor on seismic.
+cite nds-2024 @ Table 2.3.2 | Load duration.
+cite nds-2024 @ Table 2.3.3 | Temperature.
+cite breyer7 @ Ch. 9 ? | Diaphragm capacity adjustments.
+idea
+  A check rests on numbers nobody typed: the load factors, the nail table's capacity and stiffness, the ASD and species factors, and the chord's adjustment factors. The code gives each; the engineer may have a better one, such as a tested diaphragm's.
+derivation
+  Each comes from its own provision, given in the info part of its box.
+why
+  SES shows each in a blank box. The engineer may type another. The check then uses it everywhere the calculator's would have been, and the step prints it beside the value it replaced, with the reason given. A capacity or stiffness stays with the nailing it was typed for, and a chord value with its chord.
+assumes
+  - A typed value is right for the diaphragm. The calculator does not judge it.
+limits
+  - The walls below always receive strength-level loads, whatever ASD factor is typed.
+hand
+  Look up each value set by the engineer against its reason, and the value it replaced against the provision named beside it.
 
 topic capacity | Aspect ratio and unit shear capacity
 steps Diaphragm aspect ratio; Nominal unit shear capacity; Wind unit shear; Seismic unit shear; Earth unit shear; Nailing Zone A length
