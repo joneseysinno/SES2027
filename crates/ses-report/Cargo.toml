@@ -8,9 +8,11 @@ publish.workspace = true
 description = "One look for every printed analysis document: report, audit textbook, typeset math, sketches, arithmetic re-check"
 
 [dependencies]
+ses-criteria = { workspace = true }
 ses-calc = { workspace = true }
 ses-figure = { workspace = true }
 ses-book = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]

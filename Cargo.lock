@@ -5760,10 +5760,12 @@ name = "ses-report"
 version = "0.1.0"
 dependencies = [
  "calc-members",
+ "serde",
  "serde_json",
  "ses-book",
  "ses-calc",
  "ses-calcs",
+ "ses-criteria",
  "ses-figure",
 ]
 

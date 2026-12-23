@@ -16,16 +16,21 @@
 //!   person by one `book.verifies` edge. A mark remembers the text it was
 //!   made against, so a rewritten topic shows its old ticks as stale.
 //!
+//! * [`audit`]: "proven" on a calculator, and the checks of sheets picked
+//!   at random until it is (ADR 0131).
+//!
 //! Nothing here invents a page number. A textbook location we have not
 //! confirmed carries `?` and prints "verify".
 
+pub mod audit;
 pub mod ids;
 pub mod parse;
 pub mod store;
 
 pub use parse::{Book, Cite, Part, Source, Topic};
+pub use audit::{ProvenView, SheetAudit, SheetCheck, SheetCheckInput};
 pub use store::{
-    BookSummary, BookView, CheckView, MarkInput, MarkView, TopicView, book_view, preview,
+    AUDITORS, BookSummary, BookView, CheckState, CheckView, MarkInput, MarkView, TopicView, book_view, preview,
     books, record_mark, seed,
 };
 
@@ -42,6 +47,12 @@ pub mod kinds {
     pub const CITES: &str = "book.cites";
     /// mark, topic, by; attr `point` (which point of the topic).
     pub const VERIFIES: &str = "book.verifies";
+    /// record, book, by: an engineer marks the calculator proven, or takes
+    /// it back.
+    pub const PROVES: &str = "audit.proves";
+    /// record, sheet, book, by: an engineer checked a sheet picked at
+    /// random. The sheet is a calc, or the project for a criteria sheet.
+    pub const CHECKS: &str = "audit.checks";
 }
 
 /// The `.book` files built into this release, in load order.

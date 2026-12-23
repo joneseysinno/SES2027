@@ -393,8 +393,19 @@ pub mod spaces {
     // One piece of such a drawing: its shape, its pull and where on its
     // face it starts. `draft.piece_of` (piece, drawing); `draft.on_face`
     // (piece, on), attr `face`: the piece it sits on (none: the ground).
-    // Never where it is in space. Allocated. Next free id: 80.
+    // Never where it is in space. Allocated.
     pub const PULL_PIECE: SpaceDecl = SpaceDecl::new(79, "pull_piece");
+
+    // A results view an engineer made (ADR 0131): its name and what it
+    // shows. Office wide, no project's data. `view.made_by` (view, person).
+    // Allocated.
+    pub const RESULT_VIEW: SpaceDecl = SpaceDecl::new(80, "result_view");
+
+    // An audit record (ses-book, ADR 0131): a calculator marked proven
+    // (`audit.proves`: record, book, by), or a sheet picked at random that
+    // an engineer checked (`audit.checks`: record, sheet, book, by).
+    // Allocated. Next free id: 82.
+    pub const AUDIT_RECORD: SpaceDecl = SpaceDecl::new(81, "audit_record");
 }
 
 #[cfg(test)]

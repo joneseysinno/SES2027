@@ -6,11 +6,13 @@
 use serde_json::Value;
 use ses_check::CalcError;
 use ses_criteria::{
-    DesignCriteria, BUILDING_CRITERIA_ID, BUILDING_LOADS_ID, evaluate_building_criteria, GEOMETRY_ID, evaluate_geometry, evaluate_wind_building, SEISMIC_BUILDING_ID, evaluate_seismic_building, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
+    CriteriaWork, DesignCriteria, criteria_work, BUILDING_CRITERIA_ID, BUILDING_LOADS_ID, evaluate_building_criteria, GEOMETRY_ID, evaluate_geometry, evaluate_wind_building, SEISMIC_BUILDING_ID, evaluate_seismic_building, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
     WIND_BUILDING_ID, WIND_CC_ID, WIND_SITE_ID, evaluate_wind_cc, evaluate_building_loads, evaluate_design_criteria,
     evaluate_seismic, evaluate_site_sheet, evaluate_snow, evaluate_wind_site,
 };
 
+use ses_calc::sketch::View;
+use ses_calc::work::Work;
 use ses_calc::{Inputs, Method, MethodVersion, Outcome};
 
 fn blank() -> Value {
@@ -47,8 +49,23 @@ macro_rules! criteria_calc {
                 let result = $eval(&parsed)?;
                 Ok(Outcome::of(&result)?)
             }
+
+            // The sheet's own code formulas with their numbers, and its
+            // pictures (ADR 0131): run again on a frame that keeps its work.
+            fn work(&self, input: &Value, _outcome: &Outcome) -> Work {
+                sheet_work($id, input).map(|w| w.work).unwrap_or_default()
+            }
+
+            fn views(&self, input: &Value) -> Vec<View> {
+                sheet_work($id, input).map(|w| w.views).unwrap_or_default()
+            }
         }
     };
+}
+
+fn sheet_work(id: &str, input: &Value) -> Option<CriteriaWork> {
+    let c: DesignCriteria = serde_json::from_value(input.clone()).ok()?;
+    criteria_work(id, &c)?.ok()
 }
 
 criteria_calc!(

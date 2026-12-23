@@ -89,6 +89,7 @@ fn write_a_sample_textbook_when_asked() {
         value: &input,
         views: &views,
         steps: &steps,
+        work: None,
         governing: &governing,
         passes: g["outcome"]["passes"].as_bool(),
         warnings: &[],

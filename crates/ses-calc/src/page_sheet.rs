@@ -81,6 +81,14 @@ fn placed(x: f64) -> Expr {
     if x < 0.0 { Expr::Neg(Box::new(Expr::Num(shown))) } else { Expr::Num(shown) }
 }
 
+/// `e` as a sheet prints it: in symbols, and again with the numbers in. A
+/// name with no number stays a name.
+pub fn printed_formula(e: &Expr, symbol: &dyn Fn(&str) -> String, number: &dyn Fn(&str) -> Option<f64>) -> (String, String) {
+    let symbolic = map_names(e, &|n| Expr::Var(symbol(n)));
+    let numbers = map_names(e, &|n| number(n).map(placed).unwrap_or_else(|| Expr::Var(symbol(n))));
+    (symbolic.to_string(), numbers.to_string())
+}
+
 impl Page {
     /// The page's compute nodes as sheet steps, pod by pod.
     pub fn work_steps(&self) -> Vec<WorkStep> {
@@ -109,8 +117,8 @@ impl Page {
                 match (parsed, c.makes.as_slice()) {
                     (Some(e), [made]) => {
                         let lhs = sym.get(made.as_str()).copied().unwrap_or(made);
-                        let symbolic = map_names(&e, &|n| Expr::Var(sym.get(n).copied().unwrap_or(n).to_string()));
-                        let numbers = map_names(&e, &|n| num.get(n).map(|x| placed(*x)).unwrap_or(Expr::Var(n.into())));
+                        let (symbolic, numbers) =
+                            printed_formula(&e, &|n| sym.get(n).copied().unwrap_or(n).to_string(), &|n| num.get(n).copied());
                         step.formula = format!("{lhs} = {symbolic}");
                         step.subst = format!("{lhs} = {numbers}");
                         step.result = shown(made);

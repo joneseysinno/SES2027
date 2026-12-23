@@ -1,0 +1,715 @@
+//! One result graph per sheet, and the slices of it a person reads
+//! (ADR 0131; aj, 2026-12-22: "it should just be a matter of presentation
+//! of different slices of the graphs").
+//!
+//! A sheet's result is a graph ([`ResultGraph`]): its verdict, checks, key
+//! results, tables, inputs, worked steps, pictures, textbook topics, sources
+//! and notes are nodes, and links say what belongs to what (a step *shows* a
+//! picture, a topic *explains* a step, a step *cites* a source and *decides*
+//! a check). A [`Slice`] says which nodes to show and how much of each; it
+//! holds no results. [`page`] draws a slice, on screen and on paper alike.
+//!
+//! The one-page result, the detailed result and the audit are three slices
+//! that ship with SES. An engineer's own view is a fourth, a fifth: the same
+//! struct, saved.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use ses_book::BookView;
+use ses_calc::Governing;
+use ses_calc::schema::{Kind as InputKind, Schema};
+use ses_calc::sketch::View;
+use ses_calc::work::{SUMMARY_KEY_ROWS, Work, WorkStep};
+
+use crate::doc::{Meta, Report, label_of, shown_value, load_list_html, table_input_html, worst_each};
+use crate::textbook::{Textbook, commentary, sources_html, step_matches};
+use crate::{esc, math};
+
+/// What a node of the result graph is. In reading order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Verdict,
+    Checks,
+    Key,
+    Inputs,
+    Tables,
+    Figures,
+    Steps,
+    Theory,
+    Sources,
+    Notes,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 10] = [
+        Kind::Verdict,
+        Kind::Checks,
+        Kind::Key,
+        Kind::Inputs,
+        Kind::Tables,
+        Kind::Figures,
+        Kind::Steps,
+        Kind::Theory,
+        Kind::Sources,
+        Kind::Notes,
+    ];
+
+    /// Stored name.
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::Verdict => "verdict",
+            Kind::Checks => "checks",
+            Kind::Key => "key",
+            Kind::Inputs => "inputs",
+            Kind::Tables => "tables",
+            Kind::Figures => "figures",
+            Kind::Steps => "steps",
+            Kind::Theory => "theory",
+            Kind::Sources => "sources",
+            Kind::Notes => "notes",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.id() == s)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Verdict => "Passes or fails",
+            Kind::Checks => "Governing checks",
+            Kind::Key => "Key results",
+            Kind::Inputs => "Inputs",
+            Kind::Tables => "Result tables",
+            Kind::Figures => "Pictures",
+            Kind::Steps => "Worked steps",
+            Kind::Theory => "Theory and derivations",
+            Kind::Sources => "Sources",
+            Kind::Notes => "Notes",
+        }
+    }
+}
+
+/// What to show of a sheet's result graph. Holds no results of its own, so
+/// one view works on every sheet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Slice {
+    pub name: String,
+    pub show: BTreeSet<Kind>,
+    /// Steps as answers in a table; otherwise with their equations and
+    /// numbers.
+    #[serde(default)]
+    pub answers_only: bool,
+    /// Only the steps that end in a check.
+    #[serde(default)]
+    pub checks_only: bool,
+    /// The first picture only; otherwise each with the step it belongs to.
+    #[serde(default)]
+    pub one_picture: bool,
+    /// The everyday inputs side by side, without the ones under "More".
+    #[serde(default)]
+    pub short_inputs: bool,
+    /// Scaled to print on one page.
+    #[serde(default)]
+    pub one_page: bool,
+    /// Parts left out, by [`Node::part`] ("tables/Bar schedule"). A part a
+    /// sheet does not have changes nothing there.
+    #[serde(default)]
+    pub hide: BTreeSet<String>,
+}
+
+impl Slice {
+    fn of(name: &str, show: &[Kind]) -> Slice {
+        Slice {
+            name: name.into(),
+            show: show.iter().copied().collect(),
+            answers_only: false,
+            checks_only: false,
+            one_picture: false,
+            short_inputs: false,
+            one_page: false,
+            hide: BTreeSet::new(),
+        }
+    }
+
+    /// The page that goes in the calc package.
+    pub fn one_page() -> Slice {
+        Slice {
+            one_picture: true,
+            short_inputs: true,
+            one_page: true,
+            ..Slice::of("One page", &[Kind::Verdict, Kind::Checks, Kind::Key, Kind::Inputs, Kind::Figures])
+        }
+    }
+
+    /// All the work, for a reviewer who asks for it.
+    pub fn detailed() -> Slice {
+        Slice::of(
+            "Detailed",
+            &[
+                Kind::Verdict,
+                Kind::Checks,
+                Kind::Key,
+                Kind::Inputs,
+                Kind::Tables,
+                Kind::Figures,
+                Kind::Steps,
+                Kind::Sources,
+                Kind::Notes,
+            ],
+        )
+    }
+
+    /// Everything, with the theory and sources behind each step, for the
+    /// engineers who check the calculator itself.
+    pub fn audit() -> Slice {
+        Slice::of("Audit", &Kind::ALL)
+    }
+
+    /// The views every sheet has.
+    pub fn built_in() -> [Slice; 3] {
+        [Slice::one_page(), Slice::detailed(), Slice::audit()]
+    }
+
+    pub fn shows(&self, k: Kind) -> bool {
+        self.show.contains(&k)
+    }
+}
+
+/// Everything a slice is cut from: one run of one sheet.
+#[derive(Clone, Copy)]
+pub struct Sheet<'a> {
+    pub meta: &'a Meta,
+    pub governing: &'a [Governing],
+    pub passes: Option<bool>,
+    /// The sheet's own result tables: title and HTML ([`Report::parts`]).
+    pub own: &'a [(String, String)],
+    /// `None`: the sheet has no inputs of its own to list (its values name
+    /// their sources instead).
+    pub schema: Option<&'a Schema>,
+    pub input: &'a Value,
+    pub exprs: &'a BTreeMap<String, String>,
+    pub views: &'a [View],
+    pub work: &'a Work,
+    pub warnings: &'a [String],
+    pub book: Option<&'a BookView>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Node {
+    pub id: String,
+    pub kind: Kind,
+    pub title: String,
+    /// The part a view can leave out: "steps/Bending", "tables/Bar
+    /// schedule". Empty: the node goes with its kind.
+    pub part: String,
+}
+
+/// How two nodes belong together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// step → picture it is worked from.
+    Shows,
+    /// topic → step it explains.
+    Explains,
+    /// step or topic → source.
+    Cites,
+    /// step → governing check it ends in.
+    Decides,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ResultGraph {
+    pub nodes: Vec<Node>,
+    /// Indices into `nodes`.
+    pub links: Vec<(usize, Role, usize)>,
+}
+
+/// The work with every step numbered as it prints, so leaving steps out
+/// never renumbers the rest.
+fn numbered(work: &Work) -> Work {
+    let mut w = work.clone();
+    for (k, s) in w.steps.iter_mut().enumerate() {
+        s.n = s.number(k);
+    }
+    w
+}
+
+fn figure_key(v: &View) -> String {
+    format!("{}\u{1}{}", v.id, v.title)
+}
+
+/// Pictures the input groups print already.
+fn input_views(schema: Option<&Schema>, value: &Value) -> BTreeSet<String> {
+    schema
+        .into_iter()
+        .flat_map(|s| &s.groups)
+        .filter(|g| g.applies(value))
+        .filter_map(|g| g.report.clone().or_else(|| g.view.clone()))
+        .collect()
+}
+
+impl ResultGraph {
+    /// The result graph of `s`.
+    pub fn of(s: &Sheet) -> ResultGraph {
+        let mut g = ResultGraph::default();
+        g.add(Kind::Verdict, "verdict", "Verdict", "");
+        for c in worst_each(s.governing) {
+            g.add(Kind::Checks, &c.label, &c.label, "");
+        }
+        for (k, _) in &s.work.key {
+            g.add(Kind::Key, k, k, "");
+        }
+        for grp in s.schema.into_iter().flat_map(|x| &x.groups).filter(|x| x.applies(s.input)) {
+            g.add(Kind::Inputs, &grp.id, &grp.label, &grp.label);
+        }
+        if s.schema.is_some_and(|x| x.groups.is_empty()) {
+            g.add(Kind::Inputs, "all", "Inputs", "");
+        }
+        for (t, _) in s.own {
+            g.add(Kind::Tables, t, t, t);
+        }
+        let used = input_views(s.schema, s.input);
+        for v in s.views.iter().filter(|v| !used.contains(&v.id)) {
+            g.add(Kind::Figures, &figure_key(v), &v.title, "");
+        }
+        let work = numbered(s.work);
+        for st in &work.steps {
+            let step = g.add(Kind::Steps, &st.n, &st.title, &st.group);
+            for v in work.figures_for(&st.n) {
+                let fig = g.add(Kind::Figures, &figure_key(v), &v.title, "");
+                g.links.push((step, Role::Shows, fig));
+            }
+            for r in &st.refs {
+                let src = g.add(Kind::Sources, r, r, "");
+                g.links.push((step, Role::Cites, src));
+            }
+            if let Some(ratio) = st.check.as_ref().and_then(|c| c.ratio) {
+                let ends_in = |c: &Governing| c.ratio.is_finite() && (c.ratio - ratio).abs() <= 1e-9 * ratio.abs().max(1.0);
+                for c in worst_each(s.governing).iter().filter(|c| ends_in(c)) {
+                    let to = g.add(Kind::Checks, &c.label, &c.label, "");
+                    g.links.push((step, Role::Decides, to));
+                }
+            }
+        }
+        for t in s.book.into_iter().flat_map(|b| &b.topics) {
+            let topic = g.add(Kind::Theory, &t.key, &t.title, "");
+            for st in work.steps.iter().filter(|x| step_matches(x, &t.steps)) {
+                let step = g.add(Kind::Steps, &st.n, &st.title, &st.group);
+                g.links.push((topic, Role::Explains, step));
+            }
+            for c in t.checks.iter().filter(|c| matches!(c.kind.as_str(), "code" | "book")) {
+                let src = g.add(Kind::Sources, &c.label, &c.label, "");
+                g.links.push((topic, Role::Cites, src));
+            }
+        }
+        for (k, n) in s.warnings.iter().enumerate() {
+            g.add(Kind::Notes, &k.to_string(), n, "");
+        }
+        g
+    }
+
+    /// The node `kind`/`key`, added if it is not there. Its index.
+    fn add(&mut self, kind: Kind, key: &str, title: &str, part: &str) -> usize {
+        let id = format!("{}/{key}", kind.id());
+        if let Some(k) = self.nodes.iter().position(|n| n.id == id) {
+            return k;
+        }
+        let part = if part.is_empty() { String::new() } else { format!("{}/{part}", kind.id()) };
+        self.nodes.push(Node { id, kind, title: title.into(), part });
+        self.nodes.len() - 1
+    }
+
+    /// The parts a view can leave out, in reading order: (part, title).
+    pub fn parts(&self, kind: Kind) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        for n in self.nodes.iter().filter(|n| n.kind == kind && !n.part.is_empty()) {
+            if !out.iter().any(|(p, _)| *p == n.part) {
+                out.push((n.part.clone(), n.part.split_once('/').map(|x| x.1).unwrap_or_default().to_string()));
+            }
+        }
+        out
+    }
+
+    /// The nodes `slice` shows, by id.
+    pub fn select(&self, slice: &Slice, work: &Work) -> BTreeSet<String> {
+        let checked: BTreeSet<String> =
+            work.steps.iter().enumerate().filter(|(_, s)| s.check.is_some()).map(|(k, s)| format!("steps/{}", s.number(k))).collect();
+        let mut on: Vec<bool> = self
+            .nodes
+            .iter()
+            .map(|n| slice.shows(n.kind) && !slice.hide.contains(&n.part) && !(slice.checks_only && n.kind == Kind::Steps && !checked.contains(&n.id)))
+            .collect();
+        // A picture comes with a step that shows it; one no step shows
+        // belongs to the sheet. A source comes with what cites it.
+        for (role, kind) in [(Role::Shows, Kind::Figures), (Role::Cites, Kind::Sources)] {
+            let whole = match role {
+                Role::Shows => !slice.shows(Kind::Steps) || slice.answers_only || slice.one_picture,
+                _ => !slice.shows(Kind::Steps) && !slice.shows(Kind::Theory),
+            };
+            if whole {
+                continue;
+            }
+            for k in 0..self.nodes.len() {
+                if self.nodes[k].kind != kind || !on[k] {
+                    continue;
+                }
+                let mut from = self.links.iter().filter(|(_, r, to)| *r == role && *to == k).peekable();
+                if from.peek().is_some() && !from.any(|(f, _, _)| on[*f]) {
+                    on[k] = false;
+                }
+            }
+        }
+        if slice.one_picture {
+            // The first picture the work uses, else the sheet's first.
+            let of_step = self.links.iter().find(|(_, r, _)| *r == Role::Shows).map(|(_, _, f)| *f);
+            let first = of_step.or_else(|| self.nodes.iter().position(|n| n.kind == Kind::Figures));
+            for (k, n) in self.nodes.iter().enumerate() {
+                if n.kind == Kind::Figures {
+                    on[k] &= Some(k) == first;
+                }
+            }
+        }
+        self.nodes.iter().zip(on).filter(|(_, on)| *on).map(|(n, _)| n.id.clone()).collect()
+    }
+}
+
+/// Scales a one-page view down until it fits its sheet of paper, no further
+/// than type an engineer can still read. Runs on screen and in print.
+const FIT: &str = r#"<style>@page{size:letter;margin:.45in .5in}
+.one-page{width:7.5in!important;max-width:none!important}
+@media print{.one-page{padding:0!important}}
+@media screen{.one-page{min-height:10in}}
+.one-page .fig svg{max-height:3.1in;width:auto;max-width:100%}
+.top2{display:grid;grid-template-columns:2fr 3fr;gap:0 14px}
+.one-page h2{margin:9px 0 4px}</style><script>(function(){
+var p=document.querySelector('.one-page');if(!p)return;
+var tall=10*96,wide=7.5*96;
+p.style.boxSizing='border-box';p.style.minHeight='0';p.style.padding='0';
+var z=1;for(;z>0.6;z-=0.02){p.style.zoom=z;p.style.setProperty('width',(wide/z)+'px','important');if(p.getBoundingClientRect().height<=tall-2)break;}
+p.style.padding='';p.style.minHeight='';p.setAttribute('data-zoom',z.toFixed(2));
+})();</script>"#;
+
+/// `slice` of the sheet as one HTML document.
+pub fn page(s: &Sheet, slice: &Slice) -> String {
+    let work = numbered(s.work);
+    let graph = ResultGraph::of(s);
+    let on = graph.select(slice, &work);
+    let has = |kind: Kind, key: &str| on.contains(&format!("{}/{key}", kind.id()));
+    let mut r = Report::new(&slice.name, s.meta);
+    if slice.one_page {
+        r.page_class("one-page");
+    }
+
+    if slice.shows(Kind::Verdict) {
+        // Values other sheets read pass or fail nothing.
+        if s.passes.is_some() || !s.governing.is_empty() {
+            r.verdict(s.passes, &failing(s.governing));
+        }
+    }
+    // One page: the checks beside the key results.
+    let beside = slice.one_page && slice.shows(Kind::Checks) && slice.shows(Kind::Key) && !s.governing.is_empty() && (1..=SUMMARY_KEY_ROWS).contains(&work.key.len());
+    if beside {
+        r.raw(r#"<div class="top2"><div>"#);
+    }
+    if slice.shows(Kind::Checks) {
+        r.ratios(s.governing);
+    }
+    if beside {
+        r.raw("</div><div>");
+    }
+    if slice.shows(Kind::Key) {
+        if work.key.len() > SUMMARY_KEY_ROWS {
+            r.h2("Key results");
+            r.raw(&key_columns(&work.key, if slice.one_page { KEY_MAX } else { usize::MAX }));
+        } else {
+            r.key_results(&work.key);
+        }
+    }
+    if beside {
+        r.raw("</div></div>");
+    }
+    let figures: Vec<&View> = {
+        let used = input_views(s.schema, s.input);
+        let own = s.views.iter().filter(|v| !used.contains(&v.id));
+        let mut seen = BTreeSet::new();
+        // A step's picture prints with its step, when its step prints whole.
+        let with_steps = slice.shows(Kind::Steps) && !slice.answers_only && !slice.one_picture;
+        let of_steps = work.figures.iter().map(|f| &f.view).filter(|_| !with_steps);
+        own.chain(of_steps).filter(|v| has(Kind::Figures, &figure_key(v)) && seen.insert(figure_key(v))).collect()
+    };
+    if slice.one_page {
+        for v in &figures {
+            r.figure(v);
+        }
+    }
+    if let Some(schema) = s.schema.filter(|_| slice.shows(Kind::Inputs)) {
+        let keep = Schema { groups: schema.groups.iter().filter(|g| has(Kind::Inputs, &g.id)).cloned().collect(), ..schema.clone() };
+        if slice.short_inputs {
+            r.raw(&short_inputs(&keep, s.input));
+        } else if schema.groups.is_empty() || !keep.groups.is_empty() {
+            r.inputs_with(&keep, s.input, s.views, s.exprs);
+        }
+    }
+    for (title, html) in s.own.iter().filter(|(t, _)| has(Kind::Tables, t)) {
+        if !title.is_empty() {
+            r.h2(title);
+        }
+        r.raw(html);
+    }
+    if !slice.one_page && !figures.is_empty() {
+        r.h2("Drawings");
+        for v in &figures {
+            r.figure(v);
+        }
+    }
+
+    let kept = Work {
+        steps: work.steps.iter().filter(|x| has(Kind::Steps, &x.n)).cloned().collect(),
+        figures: if slice.shows(Kind::Figures) && !slice.one_picture { work.figures.clone() } else { Vec::new() },
+        ..work.clone()
+    };
+    let book = s.book.filter(|_| slice.shows(Kind::Theory));
+    let text = Textbook {
+        meta: s.meta,
+        book,
+        schema: None,
+        value: s.input,
+        views: s.views,
+        steps: if slice.answers_only { &[] } else { &kept.steps },
+        work: Some(&kept),
+        governing: s.governing,
+        passes: s.passes,
+        warnings: s.warnings,
+    };
+    if slice.answers_only && !kept.steps.is_empty() {
+        r.h2("Results of each step");
+        answers(&mut r, &kept.steps);
+    }
+    if slice.shows(Kind::Theory) {
+        r.raw(&format!(r#"<div class="book">{}</div>"#, commentary(&text)));
+    } else if !slice.answers_only {
+        r.detailed_steps(&kept);
+    }
+    if slice.shows(Kind::Sources) {
+        if book.is_some() {
+            r.raw(&format!(r#"<div class="book">{}</div>"#, sources_html(&text)));
+        }
+        let cited: Vec<&Node> = graph
+            .nodes
+            .iter()
+            .filter(|n| n.kind == Kind::Sources && on.contains(&n.id))
+            .filter(|n| graph.links.iter().any(|(f, _, to)| graph.nodes[*to].id == n.id && graph.nodes[*f].kind == Kind::Steps))
+            .collect();
+        if !cited.is_empty() {
+            r.h2("Sources of the worked steps");
+            let mut h = String::from(r#"<ul class="sources">"#);
+            for n in cited {
+                let from: Vec<&str> = graph
+                    .links
+                    .iter()
+                    .filter(|(f, role, to)| *role == Role::Cites && graph.nodes[*to].id == n.id && on.contains(&graph.nodes[*f].id))
+                    .filter_map(|(f, _, _)| graph.nodes[*f].id.strip_prefix("steps/"))
+                    .collect();
+                let steps = match from.len() {
+                    0 => String::new(),
+                    1 => format!(" (step {})", from[0]),
+                    _ => format!(" (steps {})", from.join(", ")),
+                };
+                let _ = write!(h, "<li>{}{}</li>", esc(&n.title), esc(&steps));
+            }
+            h.push_str("</ul>");
+            r.raw(&h);
+        }
+    }
+    if slice.shows(Kind::Notes) {
+        r.notes("Notes", s.warnings);
+    }
+    if slice.one_page {
+        r.after(FIT);
+    }
+    r.finish()
+}
+
+fn failing(governing: &[Governing]) -> String {
+    let bad: Vec<String> = worst_each(governing).into_iter().filter(|g| !g.ok).map(|g| g.label).collect();
+    if bad.is_empty() { String::new() } else { format!("not satisfied: {}", bad.join(", ")) }
+}
+
+/// Steps as one table: what, the answer, where it comes from.
+fn answers(r: &mut Report, steps: &[WorkStep]) {
+    let mut h = String::from(r#"<table class="kv"><thead><tr><th>Step</th><th>Answer</th><th>From</th></tr></thead><tbody>"#);
+    let mut group = "";
+    for s in steps {
+        if !s.group.is_empty() && s.group != group {
+            group = &s.group;
+            let _ = write!(h, r#"<tr class="gov"><td colspan="3">{}</td></tr>"#, esc(group));
+        }
+        let check = match &s.check {
+            Some(c) if c.ok => r#" <span class="ok">OK</span>"#,
+            Some(_) => r#" <span class="ng">NG</span>"#,
+            None => "",
+        };
+        let _ = write!(h, "<tr><td>{} {}</td><td>{}{check}</td><td>{}</td></tr>", esc(&s.n), esc(&s.title), math::text_html(&s.result), esc(&s.refs.join("; ")));
+    }
+    h.push_str("</tbody></table>");
+    r.raw(&h);
+}
+
+/// The most key results a page takes, in two columns.
+const KEY_MAX: usize = 56;
+
+/// Many key results (a building's wind) in two columns. What does not fit
+/// is counted, never dropped in silence.
+fn key_columns(rows: &[(String, String)], most: usize) -> String {
+    let mut h = String::from(r#"<div class="in2">"#);
+    for (k, v) in rows.iter().take(most) {
+        let _ = write!(h, "<div><span>{}</span><b>{}</b></div>", esc(k), math::text_html(v));
+    }
+    h.push_str("</div>");
+    if rows.len() > most {
+        let _ = write!(h, r#"<p class="muted">{} more values are in the detailed results.</p>"#, rows.len() - most);
+    }
+    h
+}
+
+/// The everyday inputs in columns, each group's tables under them.
+fn short_inputs(schema: &Schema, value: &Value) -> String {
+    let mut cells = String::new();
+    let mut tables = String::new();
+    for g in schema.groups.iter().filter(|g| g.applies(value)) {
+        for spec in schema.in_group(&g.id).filter(|i| i.applies(value)) {
+            let v = value.pointer(&spec.path);
+            if matches!(spec.kind, InputKind::Table { .. }) {
+                if v.and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+                    let cols = match &spec.kind {
+                        InputKind::Table { columns, .. } => columns.len(),
+                        _ => 0,
+                    };
+                    let _ = write!(tables, r#"<div{}>{}</div>"#, if cols > 4 { r#" class="wide""# } else { "" }, table_input_html(spec, v));
+                }
+                continue;
+            }
+            let shown = shown_value(spec, v);
+            // A blank, a zero or a "no" says nothing is there: not worth a
+            // line on one page. The detailed view lists every input.
+            let none = matches!(shown.as_str(), "—" | "No") || shown.starts_with("default") || v.and_then(Value::as_f64) == Some(0.0);
+            if spec.advanced || none {
+                continue;
+            }
+            let _ = write!(cells, "<div><b>{}</b> {}</div>", esc(&label_of(spec)), esc(&shown));
+        }
+    }
+    for l in &schema.loads {
+        let t = load_list_html(l, value);
+        if !t.is_empty() {
+            let _ = write!(tables, r#"<div class="wide">{t}</div>"#);
+        }
+    }
+    if cells.is_empty() && tables.is_empty() {
+        return String::new();
+    }
+    format!(r#"<h2>Inputs</h2><div class="in3">{cells}</div><div class="tb2">{tables}</div>"#)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ses_calc::work::{StepCheck, StepFigure};
+    use ses_calc::sketch::{Item, Sketch, Stroke};
+
+    fn view(id: &str) -> View {
+        View { id: id.into(), title: format!("{id} picture"), sketch: Sketch { items: vec![Item::Line { a: [0.0, 0.0], b: [1.0, 1.0], stroke: Stroke::Hidden }], ..Default::default() } }
+    }
+
+    struct Fixture {
+        work: Work,
+        governing: Vec<Governing>,
+        own: Vec<(String, String)>,
+        views: Vec<View>,
+        warnings: Vec<String>,
+    }
+
+    fn fixture() -> Fixture {
+        let step = |group: &str, title: &str, sym: &str, r: &str| WorkStep { group: group.into(), refs: vec![r.into()], ..WorkStep::new(title, &format!("{sym} = a*b"), &format!("{sym} = 2*3"), &format!("{sym} = 6")) };
+        let mut bend = step("Bending", "Bending stress", "fb", "NDS 3.3");
+        bend.check = Some(StepCheck { ok: true, text: "fb <= Fb'".into(), ratio: Some(0.8) });
+        Fixture {
+            work: Work {
+                steps: vec![step("Statics", "Moment", "M", "statics"), bend, step("Shear", "Shear stress", "fv", "NDS 3.4")],
+                figures: vec![StepFigure::new(&["1"], view("moment")), StepFigure::new(&["3"], view("shear"))],
+                key: vec![("Section".into(), "2x12".into())],
+                ..Default::default()
+            },
+            governing: vec![Governing::ratio("Bending", 0.8), Governing::ratio("Shear", 0.4)],
+            own: Report::parts(|r| {
+                r.h2("Combinations").table(&["Combo", "M"], &[vec!["D + L".into(), "100".into()]], None);
+                r.h2("Bar schedule").para("bars");
+            }),
+            views: vec![view("elevation")],
+            warnings: vec!["Check the soil".into()],
+        }
+    }
+
+    fn html(f: &Fixture, s: &Slice) -> String {
+        page(&sheet(f, &Meta::default(), &BTreeMap::new()), s)
+    }
+
+    fn sheet<'a>(f: &'a Fixture, meta: &'a Meta, exprs: &'a BTreeMap<String, String>) -> Sheet<'a> {
+        Sheet { meta, governing: &f.governing, passes: Some(true), own: &f.own, schema: None, input: &Value::Null, exprs, views: &f.views, work: &f.work, warnings: &f.warnings, book: None }
+    }
+
+    #[test]
+    fn the_graph_links_steps_to_pictures_sources_and_the_check_they_decide() {
+        let f = fixture();
+        let (meta, none) = (Meta::default(), BTreeMap::new());
+        let g = ResultGraph::of(&sheet(&f, &meta, &none));
+        let has = |from: &str, role: Role, to: &str| {
+            g.links.iter().any(|(a, r, b)| *r == role && g.nodes[*a].id == from && g.nodes[*b].id.starts_with(to))
+        };
+        assert!(has("steps/1", Role::Shows, "figures/moment"));
+        assert!(has("steps/2", Role::Cites, "sources/NDS 3.3"));
+        assert!(has("steps/2", Role::Decides, "checks/Bending"));
+        assert!(!has("steps/2", Role::Decides, "checks/Shear"));
+        assert_eq!(g.parts(Kind::Steps).len(), 3);
+    }
+
+    #[test]
+    fn one_page_answers_and_detailed_shows_all_the_work() {
+        let f = fixture();
+        let one = html(&f, &Slice::one_page());
+        assert!(one.contains("one-page") && one.contains("2x12") && one.contains("moment picture"));
+        assert!(!one.contains("shear picture") && !one.contains("Shear stress") && !one.contains("Combinations"));
+        let all = html(&f, &Slice::detailed());
+        for part in ["Combinations", "Bar schedule", "Moment", "Shear stress", "moment picture", "shear picture", "elevation picture", "Sources of the worked steps", "Check the soil"] {
+            assert!(all.contains(part), "{part} is missing");
+        }
+        assert!(!all.contains("Audit of the calculator"));
+        assert!(html(&f, &Slice::audit()).contains("Audit of the calculator"));
+    }
+
+    #[test]
+    fn a_part_left_out_takes_its_picture_and_source_and_renumbers_nothing() {
+        let f = fixture();
+        let mut s = Slice::detailed();
+        s.hide.insert("steps/Statics".into());
+        s.hide.insert("tables/Bar schedule".into());
+        let h = html(&f, &s);
+        assert!(!h.contains("moment picture") && !h.contains("Bar schedule"));
+        assert!(!h.contains("statics (step"));
+        assert!(h.contains("shear picture") && h.contains(r#"<span class="num">3</span>Shear stress"#), "{h}");
+    }
+
+    #[test]
+    fn steps_can_be_answers_or_only_the_checks() {
+        let f = fixture();
+        let h = html(&f, &Slice { answers_only: true, ..Slice::detailed() });
+        assert!(h.contains("Results of each step") && !h.contains(r#"class="step""#));
+        let h = html(&f, &Slice { checks_only: true, ..Slice::detailed() });
+        assert!(h.contains("Bending stress") && !h.contains("Shear stress") && !h.contains("shear picture"));
+    }
+}

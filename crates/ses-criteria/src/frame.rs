@@ -149,6 +149,62 @@ pub struct Cite {
     pub verify: bool,
 }
 
+/// One number the frame worked from the code library, as it was worked: a
+/// compute node of the sheet, in the order the sheet ran it (ADR 0131).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Worked {
+    pub cite: Cite,
+    /// The provision's title ("Flat roof snow load").
+    pub title: String,
+    /// The symbol it makes (`pf`).
+    pub symbol: String,
+    /// `pf = 0.7*Ce*Ct*Is*pg`, or `Ie ← Table 1.5-2`.
+    pub formula: String,
+    /// The same with the numbers in, or the row read.
+    pub subst: String,
+    pub value: f64,
+    /// The pod it was worked for ([`Frame::at`]), by title.
+    pub pod: String,
+}
+
+/// What a traced frame has kept so far.
+#[derive(Debug, Clone, Default)]
+struct Trace {
+    pod: String,
+    worked: Vec<Worked>,
+}
+
+impl Worked {
+    /// The library's formula with the numbers it was evaluated at.
+    fn of_formula(ed: &EditionDoc, p: &Provision, f: &ses_codes::expr::Formula, vars: &HashMap<String, f64>, value: f64) -> Worked {
+        let sym = |v: &str| ed.symbols.iter().find(|s| s.var == v).map(|s| s.text.clone()).unwrap_or_else(|| v.to_string());
+        let (formula, subst) = ses_calc::page_sheet::printed_formula(&f.expr, &sym, &|n| vars.get(n).copied());
+        let lhs = sym(&f.output);
+        Worked {
+            cite: Frame::cite_of(ed, p, false),
+            title: p.title.clone(),
+            formula: format!("{lhs} = {formula}"),
+            subst: format!("{lhs} = {subst}"),
+            symbol: lhs,
+            value,
+            pod: String::new(),
+        }
+    }
+
+    fn of_row(ed: &EditionDoc, p: &Provision, output: &str, keys: &[&str], value: f64) -> Worked {
+        let lhs = ed.symbols.iter().find(|s| s.var == output).map(|s| s.text.as_str()).unwrap_or(output);
+        Worked {
+            cite: Frame::cite_of(ed, p, false),
+            title: p.title.clone(),
+            formula: format!("{lhs} ← {} {}", ed.id, p.loc),
+            subst: format!("row {}", keys.join(", ").replace('_', " ")),
+            symbol: lhs.to_string(),
+            value,
+            pod: String::new(),
+        }
+    }
+}
+
 impl Cite {
     /// `ASCE 7-22 Eq. 7.3-1`.
     pub fn label(&self) -> String {
@@ -177,6 +233,8 @@ pub struct Frame<'a> {
     pub adoption: Adoption,
     /// True when the Utah Chapter 16 amendment is on this frame.
     pub utah: bool,
+    /// Set by [`Frame::traced`]: what the frame worked, for the sheet's steps.
+    trace: Option<std::cell::RefCell<Trace>>,
 }
 
 impl std::fmt::Debug for Frame<'_> {
@@ -225,7 +283,7 @@ impl<'a> Frame<'a> {
                 bundle.editions.push(amend.into());
             }
         }
-        Ok(Self { cat, bundle, adoption, utah })
+        Ok(Self { cat, bundle, adoption, utah, trace: None })
     }
 
     /// The adopted edition of a family (`ASCE 7`, `IBC`).
@@ -261,6 +319,50 @@ impl<'a> Frame<'a> {
             key: ed.key.clone(),
             loc: p.loc.clone(),
             verify: p.verify || row_verify,
+        }
+    }
+
+    /// Formula `i` of `p` at `vars`, with its work.
+    fn work_formula(&self, ed: &EditionDoc, p: &Provision, i: usize, vars: &[(&str, f64)]) -> Result<Cited, CalcError> {
+        let map: HashMap<String, f64> = vars.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        let f = &p.formulas[i].formula;
+        let value = f.expr.eval(&map).map_err(|e| CalcError::Invalid(format!("{} {}: {e}", ed.id, p.loc)))?;
+        self.note(|| Worked::of_formula(ed, p, f, &map, value));
+        Ok(Cited { value, cite: Self::cite_of(ed, p, false) })
+    }
+
+    /// This frame, keeping every formula and table row it works from here
+    /// on, for a sheet that shows its work. The plain frame keeps nothing,
+    /// so a live preview pays nothing for it.
+    pub fn traced(mut self) -> Self {
+        self.trace = Some(Default::default());
+        self
+    }
+
+    /// What a [`Frame::traced`] frame worked, in order, each once.
+    pub fn worked(&self) -> Vec<Worked> {
+        let mut out: Vec<Worked> = Vec::new();
+        for w in self.trace.iter().flat_map(|t| t.borrow().worked.clone()) {
+            if !out.contains(&w) {
+                out.push(w);
+            }
+        }
+        out
+    }
+
+    pub(crate) fn note(&self, w: impl FnOnce() -> Worked) {
+        if let Some(t) = &self.trace {
+            let w = w();
+            let mut t = t.borrow_mut();
+            let pod = t.pod.clone();
+            t.worked.push(Worked { pod, ..w });
+        }
+    }
+
+    /// What is worked from here on is for the pod titled `pod`.
+    pub(crate) fn at(&self, pod: &str) {
+        if let Some(t) = &self.trace {
+            t.borrow_mut().pod = pod.to_string();
         }
     }
 
@@ -339,13 +441,7 @@ impl<'a> Frame<'a> {
         missing: impl FnOnce() -> String,
     ) -> Result<Cited, CalcError> {
         let (ed, p, i) = found.ok_or_else(|| CalcError::Invalid(missing()))?;
-        let map: HashMap<String, f64> = vars.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-        let value = p.formulas[i]
-            .formula
-            .expr
-            .eval(&map)
-            .map_err(|e| CalcError::Invalid(format!("{} {}: {e}", ed.id, p.loc)))?;
-        Ok(Cited { value, cite: Self::cite_of(ed, p, false) })
+        self.work_formula(ed, p, i, vars)
     }
 
     /// Evaluate the adopted edition's formula for `output`. Extra variables
@@ -373,13 +469,7 @@ impl<'a> Frame<'a> {
             .provision(loc)
             .filter(|p| !p.formulas.is_empty())
             .ok_or_else(|| CalcError::Invalid(format!("{} {loc} has no formula in the code library", ed.id)))?;
-        let map: HashMap<String, f64> = vars.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-        let value = p.formulas[0]
-            .formula
-            .expr
-            .eval(&map)
-            .map_err(|e| CalcError::Invalid(format!("{} {}: {e}", ed.id, p.loc)))?;
-        Ok(Cited { value, cite: Self::cite_of(ed, p, false) })
+        self.work_formula(ed, p, 0, vars)
     }
 
     /// Read `output` from the table at provision `loc` at `keys`.
@@ -391,6 +481,9 @@ impl<'a> Frame<'a> {
         let value = l
             .value(keys, output)
             .ok_or_else(|| CalcError::Invalid(format!("{} {} has no {output} for {}", cite.edition, cite.loc, keys.join(" "))))?;
+        if let Some((ed, p)) = self.edition(family).and_then(|ed| Some((ed, ed.provision(loc)?))) {
+            self.note(|| Worked::of_row(ed, p, output, keys, value));
+        }
         Ok(Cited { value, cite: Cite { verify: cite.verify || verify, ..cite } })
     }
 
@@ -427,6 +520,7 @@ impl<'a> Frame<'a> {
         let value = l.value(keys, output).ok_or_else(|| {
             CalcError::Invalid(format!("{} {} has no {output} for {}", ed.id, p.loc, keys.join(" ")))
         })?;
+        self.note(|| Worked::of_row(ed, p, output, keys, value));
         Ok(Cited {
             value,
             cite: Self::cite_of(ed, p, row.is_some_and(|r| r.verify)),
