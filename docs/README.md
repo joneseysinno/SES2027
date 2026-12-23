@@ -24,7 +24,7 @@ crates fit together. Then:
 | [plans/system-core.md](plans/system-core.md) | You link drafting, analysis or another suite to things, add a kind of system (building, crane mat ...), or build types (templates). Step-by-step plan (ADR 0037). Steps 1–2 are in `ses-system`; the store is `ses-system-store`. |
 | [architecture/graph-view.md](architecture/graph-view.md) | You build or draw a node editor scene: lens + suite declarations + axes → cards, wires, hubs, portals, blobs, planes. |
 | [plans/node-editor.md](plans/node-editor.md) | You work on the node editor: the graph window over every suite, n-D axes, 2D cuts, WebGPU (ADR 0038, proposed). |
-| [decisions/](decisions/) | You want to know *why* something is the way it is. One short file per decision. |
+| [decisions/](decisions/) | You want to know *why* something is the way it is. One short file per decision; `sh scripts/decisions.sh` lists them. |
 
 AI tools: [`AGENTS.md`](../AGENTS.md) at the repo root is the short version of
 these rules, and `.cursor/rules/` points Cursor at the right doc for the file
@@ -36,4 +36,4 @@ it is editing.
 * Say what to do, then why. Link to the code (`crates/ses-ui/src/doc.rs`)
   rather than copying it; copies go stale.
 * A decision that changes how suites work together gets an entry in
-  `decisions/` (copy the template there).
+  `decisions/` ([how to add one](decisions/README.md)).
