@@ -183,6 +183,13 @@ impl SheetDoc {
         })
     }
 
+    /// The electronic audit of this sheet with its inputs, as a file
+    /// (ADR 0148).
+    pub fn audit_file(&self, book: Option<&BookView>) -> String {
+        let record = self.with_sheet(book, ses_report::audit::record);
+        ses_report::audit::file(&record, &self.input)
+    }
+
     fn with_sheet<T>(&self, book: Option<&BookView>, f: impl FnOnce(&Sheet) -> T) -> T {
         f(&Sheet {
             meta: &self.meta(),

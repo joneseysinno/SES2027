@@ -50,7 +50,7 @@ fn every_picked_member_prints_its_own_steps() {
             assert!(at > last);
             last = at;
             for s in &o.work.steps {
-                assert!(html[at..].contains(&ses_report::esc(&s.title)), "{id}: {} is missing '{}'", o.label, s.title);
+                assert!(html[at..].contains(&ses_report::esc(ses_report::doc::own_title(s))), "{id}: {} is missing '{}'", o.label, s.title);
             }
         }
         if let Ok(dir) = std::env::var("SES_OPTIONS") {
