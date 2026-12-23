@@ -24,9 +24,16 @@ fn aci(loc: &str) -> CodeRef {
 
 /// The page of a stored run; `None` when the input or result does not read.
 pub fn page(input: &Value, outcome: &Outcome) -> Option<Page> {
-    let i: FootingInput = serde_json::from_value(input.clone()).ok()?;
-    let r: FootingResult = serde_json::from_value(outcome.result.clone()).ok()?;
+    let (i, r) = run(input, outcome)?;
     page_of(&i, &r)
+}
+
+/// The input and result of a stored run. The input goes on the edition the
+/// run used, which the project's criteria gave it.
+pub(super) fn run(input: &Value, outcome: &Outcome) -> Option<(FootingInput, FootingResult)> {
+    let r: FootingResult = serde_json::from_value(outcome.result.clone()).ok()?;
+    let i: FootingInput = serde_json::from_value(input.clone()).ok()?;
+    Some((FootingInput { asce7: r.asce7.clone(), ..i }, r))
 }
 
 /// `d/c` the way the check writes it: nothing acts is 0, no capacity 999.
@@ -280,7 +287,7 @@ pub fn page_of(i: &FootingInput, r: &FootingResult) -> Option<Page> {
     let (a1, a2) = bearing_areas(i);
     p.input("detail", "pb", "pb", "Side that presses on the footing, along B", pb, "in");
     p.input("detail", "pl", "pl", "Side that presses on the footing, along L", if is_spot { pl } else { 12.0 }, "in");
-    p.input("detail", "phib", "φb", "Strength reduction factor, bearing", b.phi_b, "");
+    p.input("detail", "phibr", "φb", "Strength reduction factor, bearing", b.phi_b, "");
     p.worked("detail", "A1", "A1", "Loaded area", a1, "in²");
     p.compute(Compute::formula("A1", "Loaded area", "detail", "A1", &["pb", "pl"], "pb*pl"));
     p.worked("detail", "A2", "A2", "Area the load spreads to", a2, "in²");
@@ -290,7 +297,7 @@ pub fn page_of(i: &FootingInput, r: &FootingResult) -> Option<Page> {
         Compute::formula("A2", "Area the load spreads to", "detail", "A2", &["pb", "t", "B", "off"], "(pb + 2*max(min(2*t, B*6 - abs(off) - pb/2), 0))*12").cite(aci("22.8.3.2"))
     });
     p.worked("detail", "phiBn", "φBn", "Design bearing strength", r.item("Bearing on concrete")?.capacity, "lb");
-    p.compute(Compute::formula("phiBn", "Design bearing strength", "detail", "phiBn", &["phib", "fc", "A1", "A2"], "phib*0.85*fc*A1*min(sqrt(A2/A1), 2)").cite(aci("22.8.3.2")));
+    p.compute(Compute::formula("phiBn", "Design bearing strength", "detail", "phiBn", &["phibr", "fc", "A1", "A2"], "phibr*0.85*fc*A1*min(sqrt(A2/A1), 2)").cite(aci("22.8.3.2")));
     p.result("detail", "r_press", "Pu/φBn", "Bearing on concrete", r.item("Bearing on concrete")?.ratio, "");
     p.compute(Compute::formula("r_press", "Bearing on concrete", "detail", "r_press", &["Pu", "phiBn"], &ratio("Pu", "phiBn")));
 

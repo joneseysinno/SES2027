@@ -170,9 +170,8 @@ impl Method for FoundationCalc {
         page::page(input, outcome)
     }
 
-    fn kernels(&self, input: &Value, _outcome: &Outcome) -> Option<ses_calc::evaluate::Kernels> {
-        let i: FootingInput = serde_json::from_value(input.clone()).ok()?;
-        Some(page::kernels(&i))
+    fn kernels(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::evaluate::Kernels> {
+        page::run(input, outcome).map(|(i, _)| page::kernels(&i))
     }
 
     /// Picking a kind sets a size and a support that make sense for it.

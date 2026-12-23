@@ -465,6 +465,120 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 to(WoodColumnInput { kind: ColumnKind::Sawn, post: Post::P6x6, species: ses_wood::Species::SouthernPine, wet: true, ..WoodColumnInput::default() }),
             ));
         }
+        "foundation" => {
+            use calc_members::foundation::{FootingInput, FootingKind, Support};
+            use ses_calc::loads::{CaseAmount, TypedLoad};
+            use ses_concrete::Bar;
+            use ses_concrete::footing::own::OwnValues;
+            let load = |label: &str, unit: &str, cases: &[(&str, f64)]| {
+                let mut t = TypedLoad::entered(label);
+                t.cases = cases.iter().map(|(c, v)| CaseAmount::new(*c, *v, unit)).collect();
+                t
+            };
+            // Bailey's roof on a footing: dead from the plans, snow from the
+            // shared example on its own edition, never typed. The 2024
+            // ground snow is provisional.
+            let roof = |c: &DesignCriteria, width: f64, length: Option<f64>| {
+                let sheet = ses_criteria::criteria_work(ses_criteria::SNOW_ID, c).expect("a criteria sheet").expect("the sheet works");
+                let ps = sheet.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == "roof/great/ps").and_then(|l| l.value).expect("Bailey's great room roof");
+                let dead = c.surfaces.iter().find(|s| s.id == "roof").expect("a roof").dead_psf;
+                let mut t = load("Truss roof", "psf", &[("dead", dead), ("snow", ps)]);
+                t.width_ft = width;
+                t.height_ft = length;
+                t
+            };
+            let site = |c: &DesignCriteria| FootingInput {
+                allowable_pressure_psf: c.materials.soil_bearing_psf,
+                fc: c.materials.concrete_fc_psi,
+                frost_in: c.soil.frost_depth_in.expect("Bailey's frost depth"),
+                sds: c.seismic.as_ref().expect("Bailey's seismic").sds,
+                stem_ft: 26.0 / 12.0,
+                areas: vec![],
+                ..FootingInput::default()
+            };
+            for (s24, f18_name, main, c) in [
+                ("bailey_s24_2024", "bailey_f18_2024", true, ses_criteria::examples::bailey()),
+                ("bailey_s24_2021", "bailey_f18_2021", false, ses_criteria::examples::bailey_2021()),
+            ] {
+                let wall = c.surfaces.iter().find(|s| s.id == "wall").expect("a wall").dead_psf;
+                // S24: 24 x 24 x 10 in, (3) #4 each way, under the back
+                // patio post with the widest spacing: 13.2 x 8.0 ft of roof.
+                out.push(
+                    Case::new(s24, to(FootingInput { areas: vec![roof(&c, 8.0, Some(13.2))], ..site(&c) }))
+                        .bind("criteria", to(&c)),
+                );
+                // F18: 18 x 10 in continuous, (2) #4, under the great room's
+                // front wall: 16.25 ft of roof and 10 ft of wall.
+                let f18 = FootingInput {
+                    kind: FootingKind::Continuous,
+                    width_ft: 1.5,
+                    bars_l: 2.0,
+                    support_b_in: 6.0,
+                    areas: vec![roof(&c, 16.25, None)],
+                    lines: vec![load("Wall", "plf", &[("dead", 10.0 * wall)])],
+                    ..site(&c)
+                };
+                out.push(Case::new(f18_name, to(f18.clone())).bind("criteria", to(&c)));
+                if main {
+                    // The same wall with a hold-down near a corner. 3,000 lb
+                    // is made up until the shear wall sheet gives it.
+                    out.push(
+                        Case::new("bailey_f18_hold_down_example", to(FootingInput { axial: vec![load("Hold-down", "lb", &[("seismic", 3_000.0)])], near_ft: 1.0, far_ft: 24.0, ..f18.clone() }))
+                            .bind("criteria", to(&c)),
+                    );
+                    // A post beside an opening: made up too.
+                    out.push(
+                        Case::new("bailey_f18_post_example", to(FootingInput { axial: vec![load("Post beside an opening", "lb", &[("dead", 1_500.0), ("snow", 5_000.0)])], near_ft: 4.0, far_ft: 20.0, ..f18 }))
+                            .bind("criteria", to(&c)),
+                    );
+                }
+            }
+            // A carport post held up by its pedestal: wind across and up.
+            let tipped = FootingInput {
+                width_ft: 3.5,
+                length_ft: 3.0,
+                thickness_in: 12.0,
+                shears: vec![load("Wind across", "lb", &[("wind", 450.0)])],
+                moments: vec![load("Post fixed at its base", "ft·lb", &[("wind", 900.0)])],
+                axial: vec![load("Wind uplift", "lb", &[("wind", -1_500.0)])],
+                ..FootingInput::default()
+            };
+            out.push(Case::new("wind_moment_and_uplift", to(tipped.clone())).bind("criteria", criteria.clone()));
+            // A heavy post on a base plate, off centre, on bars that count.
+            let heavy = FootingInput {
+                width_ft: 6.0,
+                length_ft: 5.0,
+                thickness_in: 16.0,
+                bar: Bar::N5,
+                bars_b: 7.0,
+                bars_l: 8.0,
+                support: Support::BasePlate,
+                plate_b_in: 12.0,
+                plate_l_in: 12.0,
+                offset_in: 3.0,
+                stem_ft: 0.0,
+                allowable_pressure_psf: 3_000.0,
+                net: true,
+                axial: vec![load("Post", "lb", &[("dead", 25_000.0), ("live", 20_000.0)])],
+                ..FootingInput::default()
+            };
+            out.push(Case::new("post_on_a_base_plate_with_bars", to(heavy.clone())).bind("criteria", criteria.clone()));
+            // The engineer's own values (ADR 0138).
+            let own = OwnValues {
+                gamma_s: Some(120.0),
+                stability: Some(1.5),
+                mu: Some(0.35),
+                phi_f: Some(0.85),
+                phi_v: Some(0.7),
+                lambda: Some(0.85),
+                lambda_s: Some(0.9),
+                ld_in: Some(18.0),
+                why: "Soils report of 12/1; sand-lightweight concrete.".into(),
+                ..OwnValues::default()
+            };
+            out.push(Case::new("tipped_with_own_values", to(FootingInput { own: own.clone(), ..tipped })).bind("criteria", criteria.clone()));
+            out.push(Case::new("base_plate_with_own_values", to(FootingInput { own, ..heavy })).bind("criteria", criteria.clone()));
+        }
         "concrete.column" => {
             use ses_calc::loads::{CaseAmount, TypedLoad};
             use ses_concrete::Bar;

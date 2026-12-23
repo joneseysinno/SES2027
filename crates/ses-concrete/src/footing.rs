@@ -453,6 +453,9 @@ pub struct FootingResult {
     pub notes: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub optimized: Option<FootingOption>,
+    /// The ASCE 7 edition the run used.
+    #[serde(default)]
+    pub asce7: String,
 }
 
 impl FootingResult {
@@ -1050,6 +1053,7 @@ pub fn check_footing(i: &FootingInput) -> Result<FootingResult, String> {
         passes: ratio <= 1.0,
         notes,
         optimized: None,
+        asce7: i.asce7.clone(),
     };
     r.steps = steps::steps(i, &r, &own);
     Ok(r)
