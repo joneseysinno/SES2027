@@ -1,5 +1,5 @@
 //! Worked steps and free bodies of the repetitive framing sheets (floor
-//! joist, wall stud; ADR 0078, 0087). Their checks store result lines, not
+//! joist; ADR 0078, 0087). Their checks store result lines, not
 //! steps, so the steps are written here from those lines: nothing stored
 //! changes, and every number printed is one the check computed.
 
@@ -100,97 +100,6 @@ pub mod joist {
             }
         }
         w.key = vec![("Joist".into(), r.section.clone()), ("Span / spacing".into(), format!("{} ft @ {} in", num(l), num(d.spacing_in))), ("Reaction, D + L".into(), format!("{} lb", num(r.reaction_lb)))];
-        for it in &r.items {
-            w.key.push((it.name.clone(), format!("{:.0}%", it.ratio * 100.0)));
-        }
-        w
-    }
-}
-
-pub mod stud {
-    use super::*;
-    use ses_wood::stud::{StudCheck, StudCombo, StudInput};
-
-    /// The wind on one stud that the combination's moment came from, plf
-    /// (M = w h² / 8).
-    fn wind_plf(i: &StudInput, c: &StudCombo) -> f64 {
-        let h = i.height_ft.max(0.5);
-        8.0 * c.m_in_lb / 12.0 / (h * h)
-    }
-
-    /// One stud between the plates, pinned at both, under a combination.
-    pub fn body(i: &StudInput, c: &StudCombo, which: &[Diagram]) -> FreeBody {
-        let h = i.height_ft.max(0.5);
-        let w = wind_plf(i, c);
-        let side: Vec<_> = if w > 1e-6 { vec![(0.0, h, w, w, format!("Wind on {} in of wall, {}", num(i.spacing_in), c.name))] } else { Vec::new() };
-        let d = ses_wood::section::SawnSection::from_nominal(i.nominal).d / 12.0;
-        standing(&format!("fbd-{}", c.name), &format!("Free body, one stud, {} (ASD)", c.name), h, d, &[(c.p_lb, format!("P on one stud, {}", c.name))], 0.0, &side, true)
-            .with_diagrams("m", which)
-    }
-
-    pub fn work(i: &StudInput, r: &StudCheck) -> Work {
-        let s12 = i.spacing_in / 12.0;
-        let mut w = Work::default();
-        let named = |n: &str| r.combos.iter().find(|c| c.name == n);
-        let worst = r.combos.iter().max_by(|a, b| a.p_lb.total_cmp(&b.p_lb));
-        let windy = r.combos.iter().filter(|c| c.m_in_lb > 0.0).max_by(|a, b| a.ratio.total_cmp(&b.ratio));
-        w.steps.push(step(
-            "Load on one stud",
-            "P = w_top × s / 12 (each case)",
-            format!(
-                "D {} plf, L {} plf, Lr {} plf, S {} plf × {} in / 12;  wind {} psf × {} in / 12",
-                num(i.dead_plf), num(i.live_plf), num(i.roof_live_plf), num(i.snow_plf), num(i.spacing_in), num(i.wind_psf), num(i.spacing_in)
-            ),
-            format!(
-                "D {} lb, L {} lb, Lr {} lb, S {} lb; wind {} plf (strength level)",
-                num(i.dead_plf * s12), num(i.live_plf * s12), num(i.roof_live_plf * s12), num(i.snow_plf * s12), num(i.wind_psf * s12)
-            ),
-            &["ASCE 7-22 2.4.1"],
-        ));
-        if let Some(c) = worst {
-            w.add_body("1", body(i, c, &[Diagram::Axial]));
-        }
-        for it in &r.items {
-            let n = (w.steps.len() + 1).to_string();
-            let combo = it.name.split_once(", ").and_then(|(_, c)| named(c));
-            let (formula, subst) = if it.name.starts_with("Slenderness") {
-                ("ℓe/d = Ke ℓu / d;  limit = 50", format!("ℓe/d = {}", num(it.demand)))
-            } else if it.name.starts_with("Compression and wind") {
-                let c = combo.or(windy);
-                (
-                    "(fc/Fc′)² + fb / [Fb′ (1 − fc/FcE)] ≤ 1.0",
-                    match c {
-                        Some(c) => format!("fc = {} psi, Fc′ = {} psi, fb = {} psi, Fb′ = {} psi, FcE = {} psi", num(c.fc), num(c.fc_adj), num(c.fb), num(c.fb_adj), num(r.fce)),
-                        None => format!("interaction = {}", num(it.demand)),
-                    },
-                )
-            } else if it.name.starts_with("Compression") {
-                (
-                    "fc = P / A;  Fc′ = Fc* CP",
-                    match combo {
-                        Some(c) => format!("P = {} lb;  fc = {} psi;  CP = {};  Fc′ = {} psi", num(c.p_lb), num(c.fc), num(c.cp), num(c.fc_adj)),
-                        None => format!("fc = {} psi", num(it.demand)),
-                    },
-                )
-            } else if it.name.starts_with("Bearing") {
-                ("fc⊥ = P / A;  Fc⊥′ = Fc⊥ (Cb = 1)", format!("fc⊥ = {} psi;  Fc⊥′ = {} psi", num(it.demand), num(it.capacity)))
-            } else {
-                ("Δ = 5 w h⁴ / (384 E I);  limit = h / n", format!("Δ = {} in;  limit = {} in", num(it.demand), num(it.capacity)))
-            };
-            w.steps.push(checked(
-                WorkStep {
-                    refs: refs(&it.cites),
-                    ..step(&it.name, formula, subst, format!("{} ≤ {} {} → {:.0}%", num(it.demand), num(it.capacity), it.unit, it.ratio * 100.0), &[])
-                },
-                it.ratio,
-            ));
-            let pick = if it.name.starts_with("Compression and wind") || it.name.starts_with("Wind") { combo.or(windy) } else { combo.or(worst) };
-            if let Some(c) = pick {
-                let which: &[Diagram] = if c.m_in_lb > 0.0 { &[Diagram::Axial, Diagram::Moment] } else { &[Diagram::Axial] };
-                w.add_body(&n, body(i, c, which));
-            }
-        }
-        w.key = vec![("Stud".into(), r.section.clone()), ("Height / spacing".into(), format!("{} ft @ {} in", num(i.height_ft), num(i.spacing_in))), ("Tallest that passes".into(), format!("{} ft", num(r.max_height_ft)))];
         for it in &r.items {
             w.key.push((it.name.clone(), format!("{:.0}%", it.ratio * 100.0)));
         }
