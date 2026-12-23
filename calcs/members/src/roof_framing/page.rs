@@ -159,7 +159,7 @@ pub fn page_of(i: &RoofInput, r: &RoofResult) -> Page {
         p.worked("ledger", "nn", "n", "Nails in each stud", k.per_stud, "");
         p.worked("ledger", "CDl", "CD", "Load duration, down", k.cd, "");
         p.compute(Compute::sealed("stud_load", "Load at each stud and its nails", "ledger", &["Pst", "Ust", "nn", "CDl"], &reads, "The jack's top reaction shared by stud spacing over jack spacing, down and up, and the nails that needs (or the number entered).").uses("the stud spacing").cite(nds("Table 2.3.2")));
-        if let (Some(a), Some(b), Some(d)) = (item("Ledger nails, down"), item("Ledger nails, uplift"), item("Ledger depth")) {
+        if let (Some(a), Some(b)) = (item("Ledger nails, down"), item("Ledger nails, uplift")) {
             p.worked("ledger", "CDwl", "CD", "Load duration, wind", b.capacity / (k.per_stud * k.z), "");
             p.compute(Compute::sealed("cdw", "Load duration for wind", "ledger", &["CDwl"], &[], "CD for ten minutes from Table 2.3.2, or the engineer's.").cite(nds("Table 2.3.2")));
             p.result("ledger", "uLd", "ratio", "Ledger nails, down", a.ratio, "");
@@ -169,9 +169,12 @@ pub fn page_of(i: &RoofInput, r: &RoofResult) -> Page {
             p.worked("ledger", "need", "need", "Depth of the jack's cut end", k.need, "in");
             p.worked("ledger", "dl", "d", "Depth of the ledger", k.d, "in").note(k.nominal.clone());
             p.compute(Compute::sealed("depth", "Ledger size", "ledger", &["need", "dl"], &["cos"], "The jack's plumb cut, or the heel entered for a manufactured jack, and the least 2x that covers it.").uses("the jack size"));
-            p.result("ledger", "uLz", "ratio", "Ledger depth", d.ratio, "");
-            p.compute(Compute::formula("uLz", "Ledger depth", "ledger", "uLz", &["need", "dl"], "need/dl"));
-            ratios.extend(["uLd".into(), "uLu".into(), "uLz".into()]);
+            ratios.extend(["uLd".into(), "uLu".into()]);
+            if let Some(d) = item("Ledger depth") {
+                p.result("ledger", "uLz", "ratio", "Ledger depth", d.ratio, "");
+                p.compute(Compute::formula("uLz", "Ledger depth", "ledger", "uLz", &["need", "dl"], "need/dl"));
+                ratios.push("uLz".into());
+            }
         }
     }
 

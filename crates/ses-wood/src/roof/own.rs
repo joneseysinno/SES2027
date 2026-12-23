@@ -16,7 +16,7 @@ own_values! {
     /// Of the plate under the member.
     fc_perp: Any, "Fc⊥", "Fc⊥ at the plate", "psi";
     tie_up_lb: Any, "Tup", "Allowable uplift of one tie", "lb";
-    nail_z_lb: Any, "Z", "Ledger fastener, lateral value at CD = 1", "lb";
+    nail_z_lb: Any, "Z", "Ledger fastener, lateral value", "lb";
     fb: Stock, "Fb", "Bending value", "psi";
     fv: Stock, "Fv", "Shear value", "psi";
     e: Stock, "E", "Modulus of elasticity", "psi";

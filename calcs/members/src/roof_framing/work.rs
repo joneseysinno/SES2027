@@ -5,9 +5,9 @@ use ses_calc::Outcome;
 use ses_calc::fbd::num;
 use ses_calc::sketch::View;
 use ses_calc::work::{StepCheck, Work, WorkStep};
-use ses_wood::roof::{DeadOn, OwnValues, RoofInput, RoofItem, RoofKind, RoofResult, assumed, resolved};
+use ses_wood::roof::{DeadOn, OwnValues, RoofInput, RoofItem, RoofKind, RoofResult, StepAt, assumed, beside, resolved};
 
-use super::describe;
+use super::{describe, opened};
 
 pub fn work(input: &Value, outcome: &Outcome) -> Work {
     match (serde_json::from_value::<RoofInput>(input.clone()), serde_json::from_value::<RoofResult>(outcome.result.clone())) {
@@ -60,8 +60,6 @@ fn pct(r: f64) -> String {
     if r < 1e6 { format!("{:.0}%", r * 100.0) } else { "no capacity".into() }
 }
 
-const CASES: [&str; 5] = ["D", "L", "S", "Lr", "W"];
-
 /// "R = 1.0 × 436 + 0.7 × 780 lb" for bearing `end` of combination `c`.
 fn sum(r: &RoofResult, c: usize, end: usize) -> String {
     let c = &r.combos[c];
@@ -70,7 +68,7 @@ fn sum(r: &RoofResult, c: usize, end: usize) -> String {
         .iter()
         .zip(c.k)
         .filter_map(|(s, k)| s.map(|s| (k, [r.sets[s].low, r.sets[s].high][end])))
-        .map(|(k, v)| format!("{} × {}", num(k), if v < 0.0 { format!("({})", num(v)) } else { num(v) }))
+        .map(|(k, v)| format!("{} × {}", num(k), if v < 0.0 { format!("({v:.1})") } else { format!("{v:.1}") }))
         .collect();
     if terms.is_empty() { "0".into() } else { terms.join(" + ") }
 }
@@ -79,6 +77,8 @@ pub fn work_of(i: &RoofInput, r: &RoofResult) -> Work {
     let mut w = Pad(Work::default());
     let ends = i.kind.ends();
     let cos = r.cos;
+    let edition = ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone());
+    let asce = |loc: &str| format!("{edition} {loc}");
 
     let own = i.own_now().replaced(&assumed(&RoofInput { own: OwnValues::default(), ..i.clone() }));
     if !own.is_empty() {
@@ -91,7 +91,7 @@ pub fn work_of(i: &RoofInput, r: &RoofResult) -> Work {
     let girder = i.kind == RoofKind::Girder;
     w.step(
         "Slope and tributary width",
-        if girder { "cosθ = 12 / √(12² + rise²);  T = carried span / 2 + s / 2" } else { "cosθ = 12 / √(12² + rise²);  T = s / 12;  sloped length = L / cosθ" },
+        if girder { "cosθ = 12 / √(12² + rise²);  T = carried span / 2 + s / 2" } else { "cosθ = 12 / √(12² + rise²);  T = s / 12;  Ls = L / cosθ" },
         if girder {
             format!("cosθ = 12 / √(144 + {}^2);  T = {} / 2 + {} / 24", num(i.slope_in12), num(i.carried_ft), num(i.spacing_in))
         } else {
@@ -126,7 +126,7 @@ pub fn work_of(i: &RoofInput, r: &RoofResult) -> Work {
         "line load = psf × T;  R at each end from ΣM = 0 with the overhangs",
         psf.join(";  "),
         format!("At the {} and the {}, unfactored. {list}", ends[0], ends[1]),
-        &["ASCE 7 3.1", "ASCE 7 4.8", "ASCE 7 7.4"],
+        &[&asce("3.1"), &asce("4.8.2"), &asce("7.4")],
     );
     let dead = r.sets.iter().position(|s| s.case == "D");
     w.body(dead.map(|k| describe::set_body("dead", "Dead load", i, r, k)));
@@ -158,7 +158,11 @@ pub fn work_of(i: &RoofInput, r: &RoofResult) -> Work {
             parts.push(format!("leeward {} psf + {} psf over {} ft from the ridge, windward {} psf", num(i.lee()), num(i.surcharge_psf), num(i.surcharge_ft), num(i.windward())));
         }
         if i.drift_psf > 0.0 {
-            parts.push(format!("drift {} psf falling to 0 over {} ft, on the balanced snow", num(i.drift_psf), num(i.drift_ft)));
+            parts.push(if i.step_at == StepAt::Beside {
+                format!("drift {} psf at the wall, 0 at {} ft: {} psf on this member {} ft away, on the balanced snow", num(i.drift_psf), num(i.drift_ft), num(beside(i).0), num(i.beside_ft))
+            } else {
+                format!("drift {} psf falling to 0 over {} ft, on the balanced snow", num(i.drift_psf), num(i.drift_ft))
+            });
         }
         if i.sliding_psf > 0.0 {
             parts.push(format!("sliding {} psf over {} ft, on the balanced snow", num(i.sliding_psf), num(i.sliding_ft)));
@@ -171,7 +175,7 @@ pub fn work_of(i: &RoofInput, r: &RoofResult) -> Work {
             "each arrangement on its own: unbalanced, drift, sliding, eave ice",
             parts.join(";  "),
             format!("largest: {}, {} lb at the {} and {} lb at the {}", s.name, num(s.low), ends[0], num(s.high), ends[1]),
-            &["ASCE 7 7.6.1", "ASCE 7 7.7.1", "ASCE 7 7.9"],
+            &[&asce("7.6.1"), &asce("7.7.1"), &asce("7.9")],
         );
         w.body(describe::snow_body(i, r));
     }
@@ -180,13 +184,9 @@ pub fn work_of(i: &RoofInput, r: &RoofResult) -> Work {
     let e = describe::worst_down(i, r);
     let c = r.down[e];
     let down = [r.combos[c].low, r.combos[c].high][e];
-    w.step(
-        "Largest downward reaction",
-        "R = Σ k × (reaction by case), every ASD combination with every arrangement of snow and wind",
-        format!("{} at the {}: R = {}", r.combos[c].name, ends[e], sum(r, c, e)),
-        format!("R = {} lb (CD = {})", num(down), num(r.combos[c].cd)),
-        &[&r.combos[c].cite],
-    );
+    let cite = &r.combos[c].cite;
+    w.step(&format!("Largest downward reaction, {}", r.combos[c].name), "R = Σ k·Rcase", format!("R = {}", sum(r, c, e)), format!("R = {} lb;  CD = {}", num(down), num(r.combos[c].cd)), &[cite]).note =
+        format!("At the {}. The table lists every ASD combination with every arrangement of the snow and the wind; this one gives the most.", ends[e]);
     w.body(Some(describe::down_body(i, r)));
 
     if let Some(it) = r.item("Bearing on the plate") {
@@ -198,12 +198,10 @@ pub fn work_of(i: &RoofInput, r: &RoofResult) -> Work {
     let e = describe::worst_up(i, r);
     let c = r.up[e];
     let least = [r.combos[c].low, r.combos[c].high][e];
-    w.step(
-        "Net uplift",
-        "R = 0.6D + 0.6W, with only the dead load that is sure to be there",
-        format!("{} at the {}: R = {}", r.combos[c].name, ends[e], sum(r, c, e)),
-        if least < 0.0 { format!("R = {} lb, so {} lb of uplift", num(least), num(-least)) } else { format!("R = {} lb: held down by dead load", num(least)) },
-        &[&r.combos[c].cite],
+    w.step(&format!("Net uplift, {}", r.combos[c].name), "R = Σ k·Rcase;  U = -R", format!("R = {}", sum(r, c, e)), format!("R = {} lb;  U = {} lb", num(least), num(r.uplift[e])), &[&r.combos[c].cite]).note = format!(
+        "At the {}. {}",
+        ends[e],
+        if least < 0.0 { "A reaction below zero is uplift. Only the dead load that is sure to be there is counted on." } else { "The reaction is still above zero: dead load holds the member down." }
     );
     w.body(Some(describe::up_body(i, r)));
 
@@ -218,9 +216,13 @@ pub fn work_of(i: &RoofInput, r: &RoofResult) -> Work {
         if i.lateral_across_lb > 0.0 {
             terms.push(term(i.lateral_across_lb, t.f2));
         }
-        let formula = if lateral { "uplift / (n T) + F1 / (n F1,allow) + F2 / (n F2,allow) ≤ 1" } else { "uplift ≤ n T, at the maker's 160 column" };
-        let subst = format!("({}) {}, {} and {}: {}", num(t.each), t.model, t.member_fasteners, t.wall_fasteners, terms.join(" + "));
-        w.check("Uplift tie", formula, subst, it, &["Simpson C-C-2026 pp. 289, 300, 307"]);
+        let formula = if lateral { "U / (n·T) + F1 / (n·F1a) + F2 / (n·F2a) ≤ 1" } else { "U / (n·T) ≤ 1" };
+        let page = opened::tie_page(i);
+        let refs: &[&str] = if lateral { &["Simpson C-C-2026 p. 289", page] } else { &[page] };
+        w.check("Uplift tie", formula, terms.join(" + "), it, refs);
+        if let Some(s) = w.0.steps.last_mut() {
+            s.note = format!("({}) {} on each member: {} to the member, {} to the wall. T is the maker's 160 column, already raised for wind.", num(t.each), t.model, t.member_fasteners, t.wall_fasteners);
+        }
         w.view("wall", "At the bearing", describe::wall(i, r));
     }
 
@@ -256,19 +258,37 @@ pub fn work_of(i: &RoofInput, r: &RoofResult) -> Work {
         for (name, load) in [("Ledger nails, down", k.down), ("Ledger nails, uplift", k.up)] {
             if let Some(it) = r.item(name) {
                 let cd = it.capacity / (k.per_stud * k.z);
-                w.check(name, "load at a stud = reaction × stud spacing / jack spacing;  Z′ = Z CD", format!("{} lb at each stud;  {} × {} × {} = {} lb", num(load), num(k.per_stud), num(k.z), num(cd), num(it.capacity)), it, &["NDS 2024 Table 11.3.1", "NDS 2024 Table 2.3.2"]);
+                w.check(name, "P = R·ss / s ≤ n·Z·CD", format!("{} lb at each stud;  {} × {} × {} = {} lb", num(load), num(k.per_stud), num(k.z), num(cd), num(it.capacity)), it, &["NDS 2024 Table 11.3.1", "NDS 2024 Table 2.3.2"]);
                 w.view("ledger", "Ledger at one stud", sketch());
             }
         }
-        if let Some(it) = r.item("Ledger depth") {
-            let subst = if i.by_maker { format!("jack heel {} in", num(k.need)) } else { format!("d / cosθ = {} in", num(k.need)) };
-            w.check("Ledger depth", "the ledger is as deep as the cut end of the jack", format!("{subst};  {} is {} in", k.nominal, num(k.d)), it, &["Detail"]);
-            w.view("ledger", "Ledger at one stud", sketch());
+        let (formula, subst) = if i.by_maker {
+            ("d ≥ the jack truss's heel", format!("heel = {} in", num(k.need)))
+        } else {
+            ("d ≥ the jack's plumb cut = djack / cosθ", format!("cut = {} / {cos:.4} = {} in", num(ses_wood::SawnSection::from_nominal(i.nominal).d), num(k.need)))
+        };
+        match r.item("Ledger depth") {
+            Some(it) => w.check("Ledger depth", formula, subst, it, &["Detail"]),
+            None => {
+                w.step("Ledger depth", formula, subst, format!("{}: d = {} in", k.nominal, num(k.d)), &["Detail"]);
+            }
         }
+        w.view("ledger", "Ledger at one stud", sketch());
     }
 
     let mut out = w.0;
     out.key = key(i, r);
+    for (starts, mut t) in opened::tables(i, r) {
+        t.steps = out.steps.iter().enumerate().filter(|(_, s)| s.title.starts_with(starts)).map(|(k, s)| s.number(k)).collect();
+        if !t.steps.is_empty() {
+            out.tables.push(t);
+        }
+    }
+    out.basis = opened::basis(i);
+    out.checks = opened::checks(i, r);
+    out.passes_on = Some(opened::passes_on(i, r));
+    out.diagram = Some(describe::down_body(i, r).view());
+    out.second = opened::second(i, r);
     out
 }
 
@@ -293,7 +313,7 @@ fn rafter_steps(w: &mut Pad, i: &RoofInput, r: &RoofResult) {
     if let Some(it) = r.item("Shear at the birdsmouth") {
         w.check(
             "Shear at the birdsmouth",
-            "V ≤ (2/3) Fv′ b dn (dn / d)², every load counted",
+            "V ≤ (2/3) Fv′ b dn (dn / d)²",
             format!("dn = {} - {} = {:.3} in;  2 / 3 × {} × {} × {} × {:.3} × ({:.3} / {})^2 = {} lb", num(k.d), num(k.notch), k.dn, num(k.fv), num(k.v_low_cd), num(k.b), k.dn, k.dn, num(k.d), num(it.capacity)),
             it,
             &["NDS 2024 3.4.3.2", "NDS 2024 Eq. 3.4-3"],
@@ -305,7 +325,7 @@ fn rafter_steps(w: &mut Pad, i: &RoofInput, r: &RoofResult) {
         w.body(describe::bending_body(i, r));
     }
     if let Some(it) = r.item("Rafter tail") {
-        w.check("Rafter tail", "fb = M / (b dn² / 6) ≤ Fb′, on the depth left by the birdsmouth", format!("fb = {} × 12 / ({} × {:.3}^2 / 6) = {} psi;  Fb′ = {} × {} × {} × {} = {} psi", num(k.m_tail), num(k.b), k.dn, num(it.demand), num(k.fb), num(k.m_tail_cd), num(k.cf), num(k.cr), num(it.capacity)), it, &["NDS 2024 3.3", "NDS 2024 4.4.3"]);
+        w.check("Rafter tail", "fb = M / (b·dn² / 6) ≤ Fb′", format!("fb = {} × 12 / ({} × {:.3}^2 / 6) = {} psi;  Fb′ = {} × {} × {} × {} = {} psi", num(k.m_tail), num(k.b), k.dn, num(it.demand), num(k.fb), num(k.m_tail_cd), num(k.cf), num(k.cr), num(it.capacity)), it, &["NDS 2024 3.3", "NDS 2024 4.4.3"]);
         w.view(PIC.0, PIC.1, section());
     }
     if let (Some(a), Some(b)) = (r.item("Rafter live deflection"), r.item("Rafter total deflection")) {
@@ -317,7 +337,7 @@ fn rafter_steps(w: &mut Pad, i: &RoofInput, r: &RoofResult) {
     if let Some(it) = r.item("Rafter bending in uplift") {
         w.check(
             "Rafter bending in uplift",
-            "wind square to the slope: M = w Ls² / 8;  the bottom edge is in compression: RB = √(ℓe d / b²), CL from FbE / Fb*",
+            "M = w·Ls² / 8;  RB = √(ℓe·d / b²);  FbE = 1.20·Emin / RB²;  fb = M / S ≤ Fb*·CL",
             format!("ℓu = {} ft;  ℓe = {} in;  RB = {};  FbE = {} psi;  Fb* = {} psi;  CL = {:.3};  fb = {} × 12 / {} = {} psi;  Fb′ = {} × {:.3} = {} psi", num(k.lu_up_ft), num(k.le_in), num(k.rb), num(k.fbe), num(k.fb_star_up), k.cl, num(k.m_up), num(k.s), num(it.demand), num(k.fb_star_up), k.cl, num(it.capacity)),
             it,
             &["NDS 2024 3.3.3", "NDS 2024 Eq. 3.3-5", "NDS 2024 Eq. 3.3-6"],
@@ -340,14 +360,10 @@ fn rafter_steps(w: &mut Pad, i: &RoofInput, r: &RoofResult) {
 /// What goes on the drawings and to the truss maker, for the one page.
 fn key(i: &RoofInput, r: &RoofResult) -> Vec<(String, String)> {
     let ends = i.kind.ends();
-    let case = |end: usize| {
-        CASES[..4].iter().map(|c| format!("{c} {}", num(r.largest(c, end).map_or(0.0, |s| [s.low, s.high][end])))).collect::<Vec<_>>().join(" · ")
-    };
     let mut out = vec![("Member".to_string(), r.label.clone())];
     for (k, name) in ends.iter().enumerate() {
         let c = &r.combos[r.down[k]];
         out.push((format!("Down at the {name} (ASD)"), format!("{} lb, {}", num([c.low, c.high][k]), c.name)));
-        out.push((format!("By case at the {name}"), format!("{} lb, unfactored", case(k))));
     }
     out.push(("Net uplift (ASD)".into(), format!("{} lb at the {}, {} lb at the {}", num(r.uplift[0]), ends[0], num(r.uplift[1]), ends[1])));
     out.push(("Tie".into(), format!("({}) {}: {} lb each", num(r.tie.each), r.tie.model, num(r.tie.up))));
@@ -355,7 +371,7 @@ fn key(i: &RoofInput, r: &RoofResult) -> Vec<(String, String)> {
         out.push((format!("Hanger at the {}", ends[1]), h.model.clone()));
     }
     if let Some(k) = &r.ridge {
-        out.push(("Ridge beam".into(), format!("{}, {} ft: {}", k.label, num(k.span_ft), pct(k.ratio))));
+        out.push(("Ridge beam".into(), format!("{}, {} ft", k.label, num(k.span_ft))));
     }
     if let Some(k) = &r.ledger {
         out.push(("Ledger".into(), format!("{} with ({}) {} in each stud at {} in", k.nominal, num(k.per_stud), k.nail, num(i.stud_spacing_in))));
@@ -363,8 +379,19 @@ fn key(i: &RoofInput, r: &RoofResult) -> Vec<(String, String)> {
     if i.kind.is_truss() {
         out.push((
             "Loads for the truss maker".into(),
-            format!("roof D {} psf, Lr {}, S {} balanced, attic L {}, wind up {} (strength level)", num(i.dead_psf), num(i.roof_live_psf), num(i.snow_psf), num(i.attic_live()), num(i.wind_up())),
+            format!("roof D {} psf, Lr {}, attic D {} and L {}, wind up {} and {} on overhangs (strength)", num(i.dead_psf), num(i.roof_live_psf), num(i.attic_dead_psf), num(i.attic_live()), num(i.wind_up()), num(i.wind_overhang())),
         ));
+        let mut snow = vec![format!("{} psf balanced", num(i.snow_psf))];
+        if i.has_unbalanced() {
+            snow.push(format!("unbalanced {} windward, {} + {} over {} ft leeward", num(i.windward()), num(i.lee()), num(i.surcharge_psf), num(i.surcharge_ft)));
+        }
+        match i.step_at {
+            StepAt::None => {}
+            StepAt::Beside => snow.push(format!("drift {} along the member", num(beside(i).0))),
+            _ if i.drift_psf > 0.0 => snow.push(format!("drift {} to 0 over {} ft", num(i.drift_psf), num(i.drift_ft))),
+            _ => {}
+        }
+        out.push(("Snow for the truss maker".into(), snow.join("; ")));
     }
     out
 }

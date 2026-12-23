@@ -342,6 +342,7 @@ finds each covers (`scan::notes`).
 | Find where drawn things meet and join them with a detail | `drawn::port_faces` / `touching`, `DraftService::junctions_of` / `connect`, `POST /drawn/connect`, Junctions in `DrawnPanel` (ADR 0089) |
 | Draw a detail's section at a junction | `drawn::section` (`Plane::across`, `slice`, `stand_on`, `svg`), `DraftService::section`, `GET /drawn/section` (ADR 0090) |
 | Check a detail (shear transfer) and give drawn things their check slots | `ses_wood::shear_transfer`, `calc_members::ShearTransferCalc`, `protos::play_own_role` (ADR 0091) |
+| Roof framing: truss, girder, rafter and jack reactions, uneven snow, uplift ties, ridge beam, ledger | `ses_wood::roof`, `ses_hardware::roof` (tie and hanger tables), `calc_members::RoofFramingCalc` (`wood.roof_framing`), `roof_framing.rs` (analysis-ui) (ADR 0151) |
 | Print a permit sheet from the drawn model | `drawn::sheet` (layout), `drawn::pdf` (krilla), `DraftService::sheet` / `sheet_pdf`, `GET /drawn/sheet.{svg,pdf}` (ADR 0092) |
 | Edit a drawn thing, grow the library | `ThingPanel`, `LibraryPanel` (draft-ui); `protos::set_values_and_fit` / `change_proto` / `fit`; `/drawn/things/{thing}/{values,proto,update,variation,place,delete}`, `POST /protos/variations` (ADR 0093) |
 | Undo / redo drawn edits | `Store::snapshot` / `Store::restore` (ses-system-store), `DraftService::journaled` / `undo` / `redo` (suite-draft `server::undo`); `POST /drawn/{undo,redo}` (ADR 0094) |

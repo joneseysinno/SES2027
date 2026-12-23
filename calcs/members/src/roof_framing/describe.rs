@@ -15,7 +15,7 @@ pub fn views(i: &RoofInput) -> Vec<View> {
         body("gravity", r.map(|r| down_body(&i, r)), "Largest downward load"),
         body("uplift", r.map(|r| up_body(&i, r)), "Net uplift"),
         View { id: "wall".into(), title: "At the bearing".into(), sketch: r.map(|r| wall(&i, r)).unwrap_or_else(fix_me) },
-        View { id: "section".into(), title: "Rafter at the birdsmouth".into(), sketch: section(&i) },
+        View { id: "section".into(), title: "Rafter at the birdsmouth".into(), sketch: if i.sizes_member() { section(&i) } else { fix_me() } },
         body("ridge", r.and_then(|r| ridge_body(r, "ridge")), "Ridge beam"),
         View { id: "ledger".into(), title: "Ledger at one stud".into(), sketch: r.and_then(ledger).unwrap_or_else(fix_me) },
         body("snow", r.and_then(|r| snow_body(&i, r)), "Uneven snow"),
@@ -117,7 +117,7 @@ pub fn down_body(i: &RoofInput, r: &RoofResult) -> FreeBody {
 
 pub fn combo_body(id: &str, title: &str, i: &RoofInput, r: &RoofResult, combo: usize) -> FreeBody {
     let c = &r.combos[combo];
-    body_of(id, format!("{title}, {}", c.name), i, &merged(&factored(c, &r.sets)), "All loads in the combination", i.kind.ends()).with_diagrams("m", &[])
+    body_of(id, format!("{title}, {}", c.name), i, &merged(&factored(c, &r.sets)), "w", i.kind.ends()).with_diagrams("m", &[])
 }
 
 pub fn up_body(i: &RoofInput, r: &RoofResult) -> FreeBody {

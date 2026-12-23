@@ -41,6 +41,9 @@ sym d d wood.width
 sym b b wood.thickness
 sym fv fv wood.fv_actual
 sym V V wood.shear
+sym Fvp Fv′ wood.fv_adj
+sym Vr Vr′ wood.vr_notch
+sym dn dn wood.dn
 sym Kcr Kcr wood.kcr
 sym CV CV wood.cv
 sym L L wood.span

@@ -82,6 +82,8 @@ pub enum StepAt {
     Low,
     /// x = span: the right bearing, the ridge or the ledger.
     High,
+    /// The member runs beside the step, so its whole length is in the drift.
+    Beside,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -134,6 +136,8 @@ pub struct RoofInput {
     pub drift_ft: f64,
     pub sliding_psf: f64,
     pub sliding_ft: f64,
+    /// From a step beside the member to the member.
+    pub beside_ft: f64,
     /// Eave ice load on the overhang (2 pf); 0 where it does not apply.
     pub ice_psf: f64,
 
@@ -213,6 +217,7 @@ impl Default for RoofInput {
             drift_ft: 0.0,
             sliding_psf: 0.0,
             sliding_ft: 0.0,
+            beside_ft: 2.0,
             ice_psf: 0.0,
             wind_up_psf: 30.0,
             wind_up_overhang_psf: None,
@@ -419,8 +424,28 @@ fn taper(out: &mut Vec<Strip>, at: StepAt, peak: f64, width: f64, (a, b): (f64, 
             let from = (b - width).max(a);
             push(out, from, b, peak * (1.0 - (b - from) / width), peak, what);
         }
-        StepAt::None => {}
+        StepAt::None | StepAt::Beside => {}
     }
+}
+
+/// The drift and the sliding snow on a member that runs beside the step,
+/// psf: the mean over the strip of roof it carries.
+pub fn beside(i: &RoofInput) -> (f64, f64) {
+    let half = i.spacing_in / 24.0;
+    let (from, to) = ((i.beside_ft - half).max(0.0), i.beside_ft + half);
+    // The part of the strip inside a width, and the middle of that part.
+    let inside = |width: f64| {
+        let end = to.min(width);
+        let part = ((end - from) / (to - from)).max(0.0);
+        (part, (from + end) / 2.0)
+    };
+    let drift = if i.drift_ft > 0.0 {
+        let (part, mid) = inside(i.drift_ft);
+        i.drift_psf * (1.0 - mid / i.drift_ft).max(0.0) * part
+    } else {
+        0.0
+    };
+    (drift, i.sliding_psf * inside(i.sliding_ft).0)
 }
 
 /// Every load set in psf on the loaded span, from `-overhang` to the right.
@@ -480,13 +505,21 @@ fn area_sets(i: &RoofInput) -> Vec<LoadSet> {
             let mut v = Vec::new();
             balanced(&mut v);
             taper(&mut v, i.step_at, i.drift_psf, i.drift_ft, (a, b), "Drift");
+            if i.step_at == StepAt::Beside {
+                let w = beside(i).0;
+                push(&mut v, a, b, w, w, "Drift");
+            }
             set("S", "drift at the roof step", v);
         }
         if i.sliding_psf > 0.0 && i.sliding_ft > 0.0 {
             let mut v = Vec::new();
             balanced(&mut v);
-            let (from, to) = if i.step_at == StepAt::Low { (a, (a + i.sliding_ft).min(b)) } else { ((b - i.sliding_ft).max(a), b) };
-            push(&mut v, from, to, i.sliding_psf, i.sliding_psf, "Sliding snow");
+            let (from, to, w) = match i.step_at {
+                StepAt::Low => (a, (a + i.sliding_ft).min(b), i.sliding_psf),
+                StepAt::Beside => (a, b, beside(i).1),
+                _ => ((b - i.sliding_ft).max(a), b, i.sliding_psf),
+            };
+            push(&mut v, from, to, w, w, "Sliding snow");
             set("S", "sliding from the upper roof", v);
         }
     }
@@ -764,10 +797,15 @@ pub fn tie_list(i: &RoofInput) -> Vec<&'static Tie> {
     }
 }
 
+/// Both pieces a tie nails to are in the maker's DF/SP column.
+pub fn dense_tie(i: &RoofInput) -> bool {
+    dense(i.plate_species) && (i.kind.is_truss() || dense(i.species))
+}
+
 fn pick_tie(i: &RoofInput, o: &OwnValues, uplift: f64) -> Result<TieChoice, String> {
     let list = tie_list(i);
     let each = i.ties_each.round().max(1.0);
-    let dense = dense(i.plate_species) && (i.kind.is_truss() || self::dense(i.species));
+    let dense = dense_tie(i);
     let make = |t: &Tie, picked: bool| {
         let h = t.held(dense);
         TieChoice {
@@ -1278,7 +1316,11 @@ fn check_member(i: &RoofInput) -> Result<RoofResult, String> {
         let name = &combos.iter().max_by(|a, b| (a.high / a.cd).total_cmp(&(b.high / b.cd))).expect("not empty").name;
         items.push(item("Ledger nails, down", k.down, k.per_stud * k.z * k.cd, "lb", name));
         items.push(item("Ledger nails, uplift", k.up, k.per_stud * k.z * cd_w, "lb", &combos[up[1]].name));
-        items.push(item("Ledger depth", k.need, k.d, "in", "the cut end"));
+        // The size is taken to cover the jack's end, so this is a check only
+        // when no 2x is deep enough.
+        if k.need > k.d + 1e-6 {
+            items.push(item("Ledger depth", k.need, k.d, "in", "the cut end"));
+        }
         if k.per_stud > 5.0 {
             notes.push(format!("{} nails in each stud is a lot for a {} ledger: use structural screws and enter their value.", k.per_stud, k.nominal));
         }
@@ -1301,6 +1343,9 @@ fn check_member(i: &RoofInput) -> Result<RoofResult, String> {
     }
     if i.step_at != StepAt::None && i.drift_psf <= 0.0 && i.sliding_psf <= 0.0 {
         notes.push("A roof step is picked but no drift is entered.".into());
+    }
+    if i.step_at == StepAt::Beside && i.kind == RoofKind::Girder {
+        notes.push("The drift beside a step is put on every truss the girder carries, as if each stood at the distance entered.".into());
     }
     if i.seat_in < 3.5 && i.kind.is_truss() {
         notes.push("Check the seat with the truss maker: 3 1/2 in is the usual least bearing.".into());

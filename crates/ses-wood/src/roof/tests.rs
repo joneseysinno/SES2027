@@ -123,3 +123,18 @@ fn a_typed_tie_is_checked_as_typed() {
     close(u.ratio, r.uplift[0] / 400.0 + 100.0 / 210.0, 1e-9);
     assert!(check(&RoofInput { tie: "H1".into(), ..i }).is_err());
 }
+
+#[test]
+fn a_member_beside_a_step_takes_the_mean_drift_over_its_strip() {
+    let i = RoofInput { overhang_ft: 0.0, overhang_right_ft: 0.0, step_at: StepAt::Beside, beside_ft: 2.0, drift_psf: 60.0, drift_ft: 12.0, sliding_psf: 20.0, sliding_ft: 15.0, ..RoofInput::default() };
+    // 1 to 3 ft from the wall: 60 × (1 − 2/12) = 50 psf over the whole span.
+    close(beside(&i).0, 50.0, 1e-9);
+    close(beside(&i).1, 20.0, 1e-9);
+    let r = check(&i).unwrap();
+    let s = r.sets.iter().find(|s| s.name.starts_with("drift")).unwrap();
+    close(s.low, (30.0 + 50.0) * 2.0 * 12.0, 1e-9);
+    close(s.high, s.low, 1e-9);
+    // Half of the strip past the end of the drift: 60 / 24 over half of it.
+    close(beside(&RoofInput { beside_ft: 12.0, ..i.clone() }).0, 60.0 * 0.5 / 12.0 * 0.5, 1e-9);
+    close(beside(&RoofInput { beside_ft: 20.0, ..i }).0, 0.0, 1e-9);
+}

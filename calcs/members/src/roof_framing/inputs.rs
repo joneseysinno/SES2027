@@ -232,15 +232,14 @@ fn snow() -> Vec<InputSpec> {
             .example("7 from the snow criteria sheet.")
             .code(asce("7.6.1", "Unbalanced snow loads for hip and gable roofs"))
             .when(unbalanced()),
-        choice("/step_at", "Higher roof or wall at", g, &[("none", "No roof step"), ("low", "The left or low end"), ("high", "The right or high end")])
-            .help("Where this roof meets a higher one. Snow drifts and slides there. The high end of a jack is its ledger.")
+        choice("/step_at", "Higher roof or wall at", g, &[("none", "No roof step"), ("low", "The left or low end"), ("high", "The right or high end"), ("beside", "Beside it, along its whole length")])
+            .help("Where this roof meets a higher one. Snow drifts and slides there. The high end of a jack is its ledger. Beside: the member runs along the step, so its whole length is in the drift.")
             .example("The right or high end for a porch against the house wall.")
             .code(asce("7.7.1", "Lower roof of a structure")),
         num("/drift_psf", "Drift, at the step", g, "psf", Dim::Pressure)
             .symbol("pd")
             .help("Highest surcharge, at the wall, on top of the balanced snow. It falls to nothing over the drift width.")
             .example("70 from the snow criteria sheet.")
-            .note("For trusses that run beside the step and not into it, enter the drift at the truss as extra balanced snow.")
             .code(asce("7.7.1", "Lower roof of a structure"))
             .when(step()),
         num("/drift_ft", "Drift width", g, "ft", Dim::Length)
@@ -259,6 +258,11 @@ fn snow() -> Vec<InputSpec> {
             .example("15.")
             .code(asce("7.9", "Sliding snow"))
             .when(step()),
+        num("/beside_ft", "Step to this member", g, "ft", Dim::Length)
+            .help("Level, from the wall of the step to the middle of this member. The sheet takes the mean drift over the strip the member carries.")
+            .example("2 for the first truss off the wall at 24 in spacing.")
+            .code(asce("7.7.1", "Lower roof of a structure"))
+            .when(When::is("/step_at", &[json!("beside")])),
         num("/ice_psf", "Ice on the eaves", g, "psf", Dim::Pressure)
             .help("2 pf on the overhang of a heated roof that is not ventilated (Ct under 1.1). 0 where it does not apply.")
             .example("0 for a cold, ventilated attic. 90 for pf = 45 psf on an unvented roof.")
@@ -320,10 +324,10 @@ fn member() -> Vec<InputSpec> {
     let g = "member";
     vec![
         choice("/nominal", "Size", g, &[("N2x4", "2x4"), ("N2x6", "2x6"), ("N2x8", "2x8"), ("N2x10", "2x10"), ("N2x12", "2x12")])
-            .help("The sheet follows the smallest size that passes until you keep one.")
+            .help("The size you kept. Until then the sheet follows the smallest one that passes.")
             .example("2x10 for a 14 ft rafter in snow country.")
             .code(nds("Table 1B", "Section properties of standard dressed lumber"))
-            .when(sized()),
+            .when(sized().and(When::is("/kept", &[json!(true)]))),
         choice("/species", "Species", g, &ses_wood::lumber::species_choices())
             .help("Picks the row of the NDS Supplement table.")
             .example("Douglas Fir-Larch for most rafters in the West.")

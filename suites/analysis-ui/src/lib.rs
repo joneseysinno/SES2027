@@ -23,6 +23,7 @@ mod print;
 mod ratios;
 mod report;
 mod retaining_wall;
+mod roof_framing;
 mod seismic_criteria;
 mod seismic_stories;
 mod site_data_view;

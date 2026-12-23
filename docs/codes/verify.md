@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1221 provisions, 266 equations (each with golden cases), 1433 table rows.
+Library: 15 editions, 1224 provisions, 267 equations (each with golden cases), 1433 table rows.
 
 ## ASCE 7-16
 
@@ -255,7 +255,9 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; di
 - **3.2.1** Span of bending members: note: continuous beams: centre to centre of the bearings
 - **3.3.3.7** Limit on the slenderness ratio: number or title
 - **3.4.3** Shear design at supports: note: uniform load within d of the support face may be left out of V; a point load there at x from the face may be taken as x/d of itself (3.4.3.1(a))
+- **Eq. 3.4-3** Shear capacity at a notch on the tension face: number or title
 - **3.5.2** Long-term loading: note: dry: seasoned lumber, glulam, SCL in dry service; wet: unseasoned lumber or wet service
+- **4.4.3** Notches: number or title
 - **5.3.10** Shear reduction factor (glulam): number or title
 - **8.3.6** Volume factor: number or title
 - **8.3.7** Repetitive member factor: number or title
