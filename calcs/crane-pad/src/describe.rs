@@ -22,6 +22,7 @@ fn num(path: &str, label: &str, group: &str, unit: &str, dim: Dim) -> InputSpec 
 
 pub fn schema() -> Schema {
     Schema {
+        one_picture: None,
         loads: Vec::new(),
         named_cells: Vec::new(),
         groups: vec![

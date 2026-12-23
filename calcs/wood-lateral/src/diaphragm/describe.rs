@@ -389,6 +389,7 @@ pub fn schema() -> Schema {
     }
 
     Schema {
+        one_picture: None,
         loads: Vec::new(),
         named_cells: Vec::new(),
         groups,
