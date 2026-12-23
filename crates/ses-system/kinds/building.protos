@@ -713,7 +713,7 @@ proto connection/wall-on-floor-rim-straps
 proto connection/wall-on-floor-straps
   name Wood shear wall over a wood wall, floor-to-floor straps
   from connection/wall-on-floor
-  source Simpson Strong-Tie C-C-2026, C-C-2019 and ICC-ES ESR-2105 (values to be confirmed by an engineer)
+  source Simpson Strong-Tie C-C-2026 pp. 291-296 and ICC-ES ESR-2105 (values to be confirmed by an engineer)
   param floor_strap MSTC52
   param post 3"
   param species DF/SP

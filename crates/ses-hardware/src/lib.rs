@@ -61,7 +61,7 @@ impl Table {
         match self {
             Table::Holdown => "Simpson C-C-2026 (HDUE); C-C-2021 and ESR-2330 (HDU)",
             Table::CastStrap | Table::RimStrap => "Simpson C-C-2026 and ESR-2920",
-            Table::FloorStrap => "Simpson C-C-2026 and ESR-2105 (coils); C-C-2019 clear span table (MSTC, MST)",
+            Table::FloorStrap => "Simpson C-C-2026 and ESR-2105",
         }
     }
 }
@@ -111,8 +111,9 @@ pub struct Product {
 pub enum Make {
     Holdown { height: f64, base: f64, centerline: f64, anchor: f64, screws: u32, screw: String, rows: Vec<PostRow> },
     Cast { above: f64, embed: f64, deflection: f64, rows: Vec<CastRow> },
-    /// Cut to a length at the plant.
-    Strap { length: f64, nail: String, rows: Vec<SpanRow> },
+    /// Cut to a length at the plant. `post`: the least post its nails suit; 0
+    /// where the maker says nothing.
+    Strap { length: f64, nail: String, post: f64, rows: Vec<SpanRow> },
     /// Cut to length from a coil.
     Coil { nail: String, load: f64, df: (u32, f64), spf: (u32, f64) },
 }
@@ -278,7 +279,10 @@ impl Product {
                     length: None,
                 })
             }
-            Make::Strap { length, nail, rows } => {
+            Make::Strap { length, nail, post, rows } => {
+                if s.post + NEAR < *post {
+                    return Err(format!("its nails can split a post under {} thick; Simpson reduces its load there", feet_inches(*post)));
+                }
                 let clear = s.clear.unwrap_or(0.0);
                 let row = rows
                     .iter()
@@ -399,7 +403,7 @@ pub fn products() -> &'static [Product] {
                 replaced_by: None,
                 gauge: whole(&r, "gauge"),
                 width: num(&r, "w"),
-                make: Make::Strap { length: num(&r, "length"), nail: text(&r, "nail"), rows },
+                make: Make::Strap { length: num(&r, "length"), nail: text(&r, "nail"), post: num(&r, "post"), rows },
             });
         }
         for r in read(include_str!("../data/coils.csv")) {
@@ -488,7 +492,7 @@ mod tests {
             assert!(n > 0, "{}", p.model);
             assert_eq!(find(&p.model).map(|f| &f.model), Some(&p.model));
         }
-        assert_eq!(products().len(), 12 + 6 + 9 + 8);
+        assert_eq!(products().len(), 12 + 6 + 10 + 8);
     }
 
     /// What must be so of any such table, to catch a slip of the pen.
@@ -507,7 +511,7 @@ mod tests {
                 }
                 Make::Strap { rows, .. } => {
                     for w in rows.windows(2) {
-                        assert!(w[0].clear < w[1].clear && w[0].nails > w[1].nails && w[0].df >= w[1].df && w[0].spf >= w[1].spf, "{} {w:?}", p.model);
+                        assert!(w[0].clear < w[1].clear && w[0].nails >= w[1].nails && w[0].df >= w[1].df && w[0].spf >= w[1].spf, "{} {w:?}", p.model);
                     }
                     assert!(rows.iter().all(|r| r.spf <= r.df), "{}", p.model);
                 }
@@ -548,6 +552,10 @@ mod tests {
         assert_eq!(holds("MSTC52", &s(16.0)), 4610.0);
         assert_eq!(holds("MSTC52", &s(17.1)), 4225.0);
         assert!(find("MSTC52").unwrap().rate(&s(25.0)).is_err());
+        // An MST's nails can split a post under 3 1/2".
+        assert!(find("MST48").unwrap().rate(&s(16.0)).unwrap_err().contains("split"));
+        assert_eq!(holds("MST48", &Site { post: 3.5, ..s(16.0) }), 4200.0);
+        assert_eq!(holds("MSTA49", &s(18.0)), 2020.0);
         // A coil is cut to suit: both ends and the span.
         let r = find("CS16").unwrap().rate(&s(17.0)).unwrap();
         assert_eq!((r.allowable, r.length), (1705.0, Some(39.0)));
