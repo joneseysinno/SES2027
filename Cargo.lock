@@ -5720,6 +5720,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-hardware"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "ses-units",
+]
+
+[[package]]
 name = "ses-learn"
 version = "0.1.0"
 dependencies = [
@@ -6347,6 +6355,7 @@ dependencies = [
  "ses-draw",
  "ses-framing",
  "ses-graph",
+ "ses-hardware",
  "ses-learn",
  "ses-plan-read",
  "ses-ports",
@@ -6374,6 +6383,7 @@ dependencies = [
  "ses-draw",
  "ses-framing",
  "ses-graph-ui",
+ "ses-hardware",
  "ses-ports",
  "ses-shapes",
  "ses-system",

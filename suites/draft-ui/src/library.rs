@@ -11,7 +11,8 @@ use ses_ports::NodeRef;
 use ses_shapes::{Family, Outline, Section};
 use ses_ui::{use_action, use_api};
 use suite_draft::client;
-use suite_draft::dto::{ConnectRequest, DrawnDto, JunctionDto, ProtoDto};
+use suite_draft::dto::{ConnectRequest, DrawnDto, HardwareDto, JunctionDto, ProtoDto, ProtoEditRequest};
+use crate::hardware_panel::{HardwarePicker, lb, table_of};
 
 pub(crate) const LIBRARY_CSS: &str = r#"
 .lib-tabs { display: flex; gap: 2px; margin-bottom: 8px; border-bottom: 1px solid var(--line, #d9dde3); position: sticky; top: 0; background: var(--panel, #fff); z-index: 1; }
@@ -307,7 +308,7 @@ fn open_places<'a>(d: &'a DrawnDto, detail: &'a str) -> impl Iterator<Item = &'a
 
 /// Details, and the places in the model each could join.
 #[component]
-fn Details(project: String, drawn: Option<DrawnDto>, protos: Vec<ProtoDto>, on_changed: EventHandler<()>) -> Element {
+fn Details(project: String, drawn: Option<DrawnDto>, protos: Vec<ProtoDto>, on_changed: EventHandler<()>, on_focus: EventHandler<String>) -> Element {
     let api = use_api();
     let action = use_action();
     let drawn = drawn.unwrap_or_default();
@@ -357,6 +358,70 @@ fn Details(project: String, drawn: Option<DrawnDto>, protos: Vec<ProtoDto>, on_c
                             span { class: "dw3-note", "Fits nowhere in the model yet" }
                         }
                         if joined > 0 { span { class: "dw3-note", "Joins {joined} now" } }
+                    }
+                }
+            }
+            if p.values.iter().any(|v| ses_hardware::Table::of_param(&v.name).is_some()) {
+                Connector { key: "{p.id}-table", project: project.clone(), places: drawn.hardware.iter().filter(|h| h.proto == p.id).cloned().collect::<Vec<_>>(), detail: p, on_changed, on_focus }
+            }
+        }
+    }
+}
+
+/// The holdown or strap a detail uses: its maker's table, opened on the
+/// detail so a pick changes every place it joins, and what is wrong where.
+#[component]
+fn Connector(project: String, detail: ProtoDto, places: Vec<HardwareDto>, on_changed: EventHandler<()>, on_focus: EventHandler<String>) -> Element {
+    let api = use_api();
+    let action = use_action();
+    let mut open = use_signal(|| false);
+    let values: Vec<(String, String)> = detail.values.iter().map(|v| (v.name.clone(), v.text.clone())).collect();
+    let Some(table) = table_of(&values) else { return rsx! {} };
+    let product = values.iter().find(|(n, _)| n == table.param()).map(|(_, t)| t.clone()).unwrap_or_default();
+    let own = places.iter().filter(|p| p.own).count();
+    // The worst of the places it joins: the widest floor, the thinnest wall.
+    let shared = || places.iter().filter(|p| !p.own);
+    let clear = shared().filter_map(|p| p.clear_in).reduce(f64::max);
+    let depth = shared().map(|p| p.depth_in).reduce(f64::min);
+    let least = shared().filter_map(|p| p.holds_lb).reduce(f64::min);
+    let set = {
+        let (id, have) = (detail.id.clone(), values.clone());
+        move |(name, text): (String, String)| {
+            use ses_system::bigraph::Edit;
+            let Ok(pid) = project.parse::<NodeRef>() else { return };
+            let edit = if have.iter().any(|(n, _)| *n == name) { Edit::SetValue { name, text } } else { Edit::AddValue { name, text } };
+            let (api, body) = (api.clone(), ProtoEditRequest { proto: id.clone(), edit });
+            action.run(async move {
+                client::edit_proto(&api, pid, &body).await?;
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
+    rsx! {
+        div { class: "dw3-part lib-connector",
+            div { class: "lib-fit",
+                strong { "{product}" }
+                if let Some(l) = least { span { class: "dw3-note", "holds {lb(l)}" } }
+                button { class: if open() { "dw-chip on" } else { "dw-chip" }, onclick: move |_| open.toggle(),
+                    if open() { "Close the table" } else { "Pick from the table" } }
+            }
+            {action.error()}
+            if open() {
+                p { class: "dw3-note", "A pick here changes the detail everywhere it is used in this project." }
+                HardwarePicker { table, values, clear, depth, disabled: action.busy(), on_set: set }
+            }
+            if own > 0 {
+                p { class: "dw3-note", if own == 1 { "1 place has a product of its own" } else { "{own} places have a product of their own" } }
+            }
+            for h in places.iter().filter(|h| !h.wrong.is_empty()) {
+                {
+                    let key = h.connection.clone();
+                    rsx! {
+                        div { key: "{key}", class: "lib-fit",
+                            span { class: "lib-wrong", "{h.on}: {h.wrong.join(\". \")}" }
+                            button { class: "dw-chip", onclick: move |_| on_focus.call(key.clone()), "Show" }
+                        }
                     }
                 }
             }
@@ -543,6 +608,7 @@ pub fn Library(
     rsx! {
         style { {LIBRARY_CSS} }
         style { {ART_CSS} }
+        style { {crate::hardware_panel::HARDWARE_CSS} }
         div { class: "dw3-side",
             div { class: "lib-tabs",
                 for (s, label) in SHELVES.into_iter().filter(|(s, _)| shelved_here(*s)) {
@@ -583,7 +649,7 @@ pub fn Library(
                     }
                     if in_model {
                         h4 { "Systems" }
-                        Details { project: project.clone(), drawn: drawn.clone(), protos: protos.clone(), on_changed }
+                        Details { project: project.clone(), drawn: drawn.clone(), protos: protos.clone(), on_changed, on_focus }
                     }
                 },
                 Shelf::Model => children,

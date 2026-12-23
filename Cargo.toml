@@ -9,6 +9,7 @@ members = [
     "crates/ses-graph3d",
     "crates/ses-units",
     "crates/ses-shapes",
+    "crates/ses-hardware",
     "crates/ses-view",
     "crates/ses-draw",
     "crates/ses-wgpu",
@@ -143,6 +144,7 @@ ses-soil = { path = "crates/ses-soil" }
 ses-wood = { path = "crates/ses-wood" }
 ses-steel = { path = "crates/ses-steel" }
 ses-shapes = { path = "crates/ses-shapes" }
+ses-hardware = { path = "crates/ses-hardware" }
 ses-cfs = { path = "crates/ses-cfs" }
 ses-ui = { path = "crates/ses-ui" }
 suite-project = { path = "suites/project", default-features = false }
