@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use serde_json::Value;
 use ses_calc::Governing;
-use ses_calc::schema::{InputSpec, Kind, Schema};
+use ses_calc::schema::{InUse, InputSpec, Kind, Schema};
 use ses_calc::sketch::View;
 use ses_calc::work::{Work, WorkStep};
 
@@ -219,18 +219,20 @@ impl Report {
 
     /// Every input, by its form group, each group with its picture.
     pub fn inputs(&mut self, schema: &Schema, value: &Value, views: &[View]) -> &mut Self {
-        self.inputs_with(schema, value, views, &std::collections::BTreeMap::new())
+        self.inputs_with(schema, value, views, &std::collections::BTreeMap::new(), &[])
     }
 
     /// [`Self::inputs`], with the expression each number was worked from
     /// printed under it (`= L/2 + 3"`): the paper trail of how the engineer
-    /// got the number (EngineerInput plan, 2026-12-21).
+    /// got the number (EngineerInput plan, 2026-12-21). An input left blank
+    /// prints the value `in_use` for it and where that comes from.
     pub fn inputs_with(
         &mut self,
         schema: &Schema,
         value: &Value,
         views: &[View],
         exprs: &std::collections::BTreeMap<String, String>,
+        in_use: &[InUse],
     ) -> &mut Self {
         self.h2("Inputs");
         if schema.groups.is_empty() {
@@ -242,7 +244,15 @@ impl Report {
             return self.loads(schema, value);
         }
         for g in schema.groups.iter().filter(|g| g.applies(value)) {
-            let rows: Vec<&InputSpec> = schema.in_group(&g.id).filter(|i| i.applies(value)).collect();
+            // Where the method says what a blank box means, one it says
+            // nothing about has no part in this sheet.
+            let idle = |i: &InputSpec| {
+                matches!(i.kind, Kind::Number { optional: true, .. })
+                    && !in_use.is_empty()
+                    && value.pointer(&i.path).is_none_or(Value::is_null)
+                    && !in_use.iter().any(|u| u.path == i.path)
+            };
+            let rows: Vec<&InputSpec> = schema.in_group(&g.id).filter(|i| i.applies(value) && !idle(i)).collect();
             let pic = g.report.as_ref().or(g.view.as_ref()).and_then(|id| views.iter().find(|v| &v.id == id));
             if rows.is_empty() && pic.is_none() {
                 continue;
@@ -266,7 +276,7 @@ impl Report {
                         self.h,
                         "<tr><td>{}</td><td>{}{}</td></tr>",
                         esc(&label_of(spec)),
-                        esc(&shown_value(spec, value.pointer(&spec.path))),
+                        esc(&used_value(spec, value.pointer(&spec.path), in_use)),
                         worked
                     );
                 }
@@ -460,6 +470,22 @@ pub fn shown_value(spec: &InputSpec, v: Option<&Value>) -> String {
         Kind::Toggle => if v.as_bool().unwrap_or(false) { "Yes" } else { "No" }.into(),
         Kind::Text { .. } => v.as_str().filter(|s| !s.trim().is_empty()).unwrap_or("—").to_string(),
         Kind::Table { .. } => format!("{} rows", v.as_array().map(Vec::len).unwrap_or(0)),
+    }
+}
+
+/// [`shown_value`], or for an input left blank the value in use for it:
+/// "1.15 (NDS Table 2.3.2, snow)". A value typed over the method's prints
+/// both.
+fn used_value(spec: &InputSpec, v: Option<&Value>, in_use: &[InUse]) -> String {
+    let Some(u) = in_use.iter().find(|u| u.path == spec.path) else { return shown_value(spec, v) };
+    let unit = if let Kind::Number { unit, .. } = &spec.kind { unit.as_str() } else { "" };
+    let own = format!("{} {unit}", num((u.value * 1e4).round() / 1e4)).trim().to_string();
+    if v.is_none_or(Value::is_null) {
+        format!("{own} ({})", u.why)
+    } else if u.set_aside.is_empty() {
+        format!("{} (set by the engineer; {own} from {})", shown_value(spec, v), u.why)
+    } else {
+        format!("{own} ({}); {} was {} and is not used", u.why, shown_value(spec, v), u.set_aside)
     }
 }
 
@@ -661,7 +687,7 @@ mod tests {
         let exprs: std::collections::BTreeMap<String, String> =
             [("/opening_ft".to_string(), "8' - 6\"".to_string())].into_iter().collect();
         let mut r = Report::new("Calculation", &Meta::default());
-        r.inputs_with(&schema, &value, &[], &exprs);
+        r.inputs_with(&schema, &value, &[], &exprs, &[]);
         let html = r.finish();
         assert!(html.contains("class=\"fx\""), "{html}");
         assert!(html.contains("8&#39; \u{2212} 6") || html.contains("8' \u{2212} 6"), "{html}");

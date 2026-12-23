@@ -279,6 +279,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
                 CalcForm {
+                    method: Some(ses_calc_ui::MethodRef(&RetainingWall)),
                     schema: schema.clone(),
                     locked: save.locked(),
                     uses: save.uses(),

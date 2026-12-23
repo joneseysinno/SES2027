@@ -559,6 +559,23 @@ table.mapping select { max-width: 320px; }
   text-transform: uppercase; letter-spacing: .04em;
 }
 .eng-block p { margin: 0; color: var(--text); }
+.eng-notes { margin: 0; padding-left: 16px; }
+.eng-notes li { margin-bottom: 2px; }
+.eng-check { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; font-size: 13px; cursor: pointer; }
+.eng-check input { width: auto; margin: 0; }
+/* Usual entries of a number, under its box. */
+.eng-picks { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0 calc(50% + 5px); }
+.eng-picks button {
+  border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--info-text);
+  font: inherit; font-size: 11px; padding: 1px 8px; cursor: pointer;
+}
+.eng-picks button:hover { background: var(--info-tint); }
+.eng-picks button.on { background: var(--info-bg); border-color: var(--info-line); font-weight: 700; }
+/* The sheet's other values this box can take. */
+.eng select.eng-names {
+  width: 44px; flex: 0 0 auto; padding: 2px; font-size: 11px; height: 22px; color: var(--info-text);
+  border: 1px solid var(--line); border-radius: 11px; background: var(--card); cursor: pointer;
+}
 .eng-empty { margin: 0; color: var(--muted); }
 .eng-refs { list-style: none; margin: 0; padding: 0; }
 .eng-refs li { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 2px; }

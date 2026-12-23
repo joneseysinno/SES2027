@@ -1,6 +1,6 @@
 {
   "method": "wood.beam",
-  "version": "6.0.1",
+  "version": "6.2.0",
   "input": {
     "asce7": "asce-7-22",
     "bottom_unbraced_ft": null,
@@ -56,13 +56,17 @@
     "msr": "2100f-1.8E",
     "nominal": "N2x12",
     "overhang_left_ft": 0.0,
+    "overhang_limit": 2.0,
     "overhang_right_ft": 0.0,
+    "pattern_live": true,
+    "pattern_snow": true,
     "plies": 3.0,
     "ply_width_in": 1.75,
     "positions_to": "near_face",
     "repetitive": false,
     "scl": "lvl-2.0e-2600",
     "self_weight": true,
+    "shear_at_d": true,
     "span_rule": "center_of_bearing",
     "species": "DougFirLarch",
     "supports": [
@@ -83,6 +87,7 @@
         "x_ft": 15.625
       }
     ],
+    "temperature": "to100",
     "timber": "6x12",
     "total_basis": "creep",
     "total_limit": 240.0,

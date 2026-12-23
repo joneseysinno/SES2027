@@ -106,7 +106,7 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
             inp.set(next);
         }
     });
-    ses_calc_ui::use_exprs(&schema, serde_json::to_value(&i).unwrap_or_default(), on_worked);
+    ses_calc_ui::use_exprs(&schema, serde_json::to_value(&i).unwrap_or_default(), on_worked, None);
     let live_result: Option<WoodShearwallResult> = preview().ok();
     let preview_error = preview().err();
     let ratio_chips = live_result

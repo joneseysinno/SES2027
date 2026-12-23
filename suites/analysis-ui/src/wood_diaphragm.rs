@@ -140,6 +140,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
             generation,
             div { class: "wd",
                 CalcForm {
+                    method: Some(ses_calc_ui::MethodRef(&WoodDiaphragm)),
                     schema: schema.clone(),
                     locked: save.locked(),
                     uses: save.uses(),

@@ -43,6 +43,8 @@ pub struct SheetDoc {
     /// Expressions the numbers were worked from, by path (printed under
     /// each input).
     pub exprs: std::collections::BTreeMap<String, String>,
+    /// The value the method uses for each input left blank.
+    pub in_use: Vec<ses_calc::schema::InUse>,
     /// The sheet's own member and the ones ticked beside it on the sizing
     /// table, each worked in full (ADR 0131). None on a sheet with no choice.
     pub options: Option<(OptionSheet, Vec<OptionSheet>)>,
@@ -67,6 +69,7 @@ impl SheetDoc {
             fingerprint: fingerprint(method.id(), method.version(), &input, &Default::default()),
             // A method with a hand-built form still lists its stored inputs.
             schema: Some(method.schema().unwrap_or_default()),
+            in_use: method.in_use(&input),
             input,
             views,
             // The page's expressions, when it keeps them.
@@ -191,6 +194,7 @@ impl SheetDoc {
             schema: self.schema.as_ref(),
             input: &self.input,
             exprs: &self.exprs,
+            in_use: &self.in_use,
             views: &self.views,
             work: &self.work,
             warnings: &self.warnings,

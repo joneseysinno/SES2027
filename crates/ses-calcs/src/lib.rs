@@ -50,6 +50,8 @@ mod crosscheck;
 #[cfg(test)]
 mod goldens;
 #[cfg(test)]
+mod explained;
+#[cfg(test)]
 mod levels;
 #[cfg(test)]
 mod load_lists;

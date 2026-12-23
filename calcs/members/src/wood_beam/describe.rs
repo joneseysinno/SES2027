@@ -1,182 +1,10 @@
-//! Inputs and pictures for the wood beam and header. One field per row;
-//! member fields show for the member kind picked.
+//! Pictures for the wood beam and header. Its inputs are in `inputs`.
 
-use serde_json::{Value, json};
-use ses_calc::loads::{LoadList, RowRule};
-use ses_calc::schema::{Choice, ClauseRef, Group, InputSpec, Kind, NamedCell, Schema, When};
+use serde_json::Value;
 use ses_calc::sketch::{Anchor, Fill, Item, LoadKind, Probe, Series, Sketch, Stroke, Unit, View};
-use ses_calc::units::Dim;
-use ses_wood::beam::{BearsOn, ComboCheck, MemberKind, Support, PositionsTo, letter, reactions_under, WoodBeamInput, WoodBeamResult, check_beam, entered_loads};
+use ses_wood::beam::{BearsOn, ComboCheck, MemberKind, PositionsTo, letter, reactions_under, WoodBeamInput, WoodBeamResult, check_beam, entered_loads};
 
 pub const GOVERNING: &[&str] = &["Bending", "Shear", "Bearing", "Live deflection", "Total deflection"];
-
-fn nds(loc: &str, title: &str) -> ClauseRef {
-    ClauseRef::new("nds-2024", loc, title)
-}
-
-fn ibc(loc: &str, title: &str) -> ClauseRef {
-    ClauseRef::new("ibc-2024", loc, title)
-}
-
-fn num(path: &str, label: &str, group: &str, unit: &str, dim: Dim) -> InputSpec {
-    InputSpec::new(path, label, group, Kind::number(dim, unit)).drives(GOVERNING)
-}
-
-/// The bearing support table: one row per support (ADR 0127).
-fn support_table() -> InputSpec {
-    let on = |kinds: &[&str]| When::is("/on", &kinds.iter().map(|k| json!(k)).collect::<Vec<_>>());
-    let choice = |v: &str, label: &str, about: &str| Choice { value: json!(v), label: label.into(), about: about.into() };
-    let columns = vec![
-        InputSpec::new("/label", "Support", "span", Kind::Text { multiline: false }).help("A name or grid line. Blank: A, B, C from left to right, as the picture shows."),
-        InputSpec::new("/x_ft", "Position", "span", Kind::number(Dim::Length, "ft"))
-            .help("Along the beam from the first support, measured as \"Positions to\" says. With two supports measured face to face, the second one's position is the opening."),
-        InputSpec::new(
-            "/on",
-            "Bears on",
-            "span",
-            Kind::Choice {
-                options: vec![
-                    choice("jack_studs", "Jack studs", "Studs of a wood wall under the beam, 1.5 in of bearing each."),
-                    choice("post", "Post", "Its depth along the beam is the bearing length. The beam's own Fc⊥ governs."),
-                    choice("plate", "Wood plate", "A plate or sill; its Fc⊥ is checked too."),
-                    choice("hard", "Concrete", "Concrete, masonry or steel: only the beam's own Fc⊥ is checked."),
-                    choice("hanger", "Hanger", "A face-mount hanger. The beam ends at the face, so only an end support can be one. The hanger's own rating is the maker's."),
-                ],
-            },
-        )
-        .help("The softer of the beam and the studs or plate governs bearing.")
-        .code(nds("3.10", "Design for bearing"))
-        .drives(GOVERNING),
-        num("/studs", "Studs", "span", "", Dim::Ratio).help("Jack studs under the beam. 0 = Auto: as many 1.5 in studs as bearing needs.").when(on(&["jack_studs"])),
-        num("/length_in", "Bearing", "span", "in", Dim::Length)
-            .help("Bearing length along the beam: the post's depth (3.5 in for a 4x, 5.5 in for a 6x), the plate or wall seat, or the hanger seat.")
-            .when(on(&["post", "plate", "hard", "hanger"])),
-        InputSpec::new("/species", "Stud or plate species", "span", Kind::choice(&ses_wood::lumber::species_choices()))
-            .help("Fc⊥ of the studs or plate (No.2 and stud grades share it).")
-            .when(on(&["jack_studs", "plate"]))
-            .drives(GOVERNING),
-    ];
-    InputSpec::new("/supports", "Supports", "span", Kind::Table { columns, blank: serde_json::to_value(Support::default()).unwrap_or_default() })
-        .help("One row per support. Two are a simple span; each one more adds a span.")
-        .code(nds("3.2.1", "Span of bending members"))
-}
-
-/// Positions an expression may name: `opening` (the second support, as a
-/// header's opening is) and `x1`, `x2`, ... by row.
-fn support_names() -> Vec<NamedCell> {
-    let mut out = vec![NamedCell::new("opening", "/supports/1/x_ft", "Opening (position of support 2)", "ft")];
-    out.extend((0..12).map(|k| NamedCell::new(&format!("x{}", k + 1), &format!("/supports/{k}/x_ft"), &format!("Position of support {}", k + 1), "ft")));
-    out
-}
-
-pub fn schema() -> Schema {
-    let mut inputs = vec![
-        support_table(),
-        InputSpec::new(
-            "/positions_to",
-            "Positions to",
-            "span",
-            Kind::Choice {
-                options: vec![
-                    Choice { value: json!("near_face"), label: "Near face (clear opening)".into(), about: "From the inside face of the first support to the near face of each other one. With two supports this is the opening.".into() },
-                    Choice { value: json!("center"), label: "Centre to centre".into(), about: "From the centre of the first bearing to the centre of each other one, as a framing plan is dimensioned.".into() },
-                ],
-            },
-        )
-        .code(nds("3.2.1", "Span of bending members"))
-        .drives(GOVERNING),
-        num("/overhang_left_ft", "Overhang past the first support", "span", "ft", Dim::Length).help("From the first reaction to the left end of the beam. Zero: the beam stops at the support."),
-        num("/overhang_right_ft", "Overhang past the last support", "span", "ft", Dim::Length).help("From the last reaction to the right end of the beam. Zero: the beam stops at the support."),
-    ];
-    inputs.extend([
-        num("/unbraced_ft", "Unbraced length of top edge", "span", "ft", Dim::Length)
-            .symbol("ℓu")
-            .help("Zero when joists, rafters, or sheathing brace the top edge along its length.")
-            .code(nds("3.3.3", "Beam stability factor"))
-            .code(nds("Table 3.3.3", "Effective length for bending members"))
-            .advanced(),
-        InputSpec::new("/bottom_unbraced_ft", "Unbraced length of bottom edge", "span", Kind::Number { dim: Dim::Length, unit: "ft".into(), min: Some(0.0), max: None, optional: true })
-            .help("The bottom edge is in compression over a support the beam runs across, and along an overhang. Blank: the longest span or overhang. Zero: braced along its length. Not used on a simple span.")
-            .code(nds("3.3.3", "Beam stability factor"))
-            .drives(GOVERNING)
-            .advanced(),
-        InputSpec::new(
-            "/span_rule",
-            "Span measured",
-            "span",
-            Kind::choice(&[
-                ("center_of_bearing", "Centre to centre of the bearing provided"),
-                ("half_required", "Opening + half the bearing required at the two ends (NDS 3.2.1, shorter)"),
-            ]),
-        )
-        .when(When::is("/positions_to", &[json!("near_face")]))
-        .code(nds("3.2.1", "Span of bending members"))
-        .drives(GOVERNING)
-        .advanced(),
-        InputSpec::new("/self_weight", "Add beam weight", "loads", Kind::Toggle).drives(GOVERNING).advanced(),
-        InputSpec::new("/max_width_in", "Widest section that fits", "size", Kind::number(Dim::Length, "in"))
-            .help("3.5 in for a 2x4 wall, 5.5 in for a 2x6 wall. Zero: any width."),
-        InputSpec::new("/max_depth_in", "Deepest section that fits", "size", Kind::number(Dim::Length, "in"))
-            .help("The room between the opening and the plates or floor above. Zero: any depth."),
-        InputSpec::new("/wet", "Wet service", "size", Kind::Toggle)
-            .help("Over 19% moisture in service (16% for glulam): exposed or in contact with concrete or soil.")
-            .code(nds("Table 4A", "Wet service factor"))
-            .code(nds("Table 5A", "Glulam wet service factor"))
-            .drives(GOVERNING)
-            .advanced(),
-        InputSpec::new("/incised", "Incised (treated sawn)", "size", Kind::Toggle)
-            .help("Applies to sawn lumber and timbers.")
-            .code(nds("4.3.8", "Incising factor"))
-            .drives(GOVERNING)
-            .advanced(),
-        InputSpec::new("/repetitive", "Plies share load (Cr)", "size", Kind::Toggle)
-            .help("Three or more plies in contact, fastened together. Off by default: many engineers do not take Cr for a built-up beam.")
-            .code(nds("4.3.9", "Repetitive member factor"))
-            .code(nds("8.3.7", "Repetitive member factor for SCL"))
-            .drives(GOVERNING)
-            .advanced(),
-        num("/live_limit", "Transient limit L/", "deflection", "", Dim::Ratio).code(ibc("Table 1604.3", "Deflection limits")),
-        num("/total_limit", "Total limit L/", "deflection", "", Dim::Ratio),
-        InputSpec::new(
-            "/total_basis",
-            "Total deflection uses",
-            "deflection",
-            Kind::choice(&[
-                ("dead_plus_live", "D + transient"),
-                ("half_dead", "0.5D + transient (IBC 1604.3 note d, dry)"),
-                ("creep", "Kcr·D + transient (NDS 3.5.2 creep)"),
-            ]),
-        )
-        .code(nds("3.5.2", "Long-term loading"))
-        .drives(GOVERNING)
-        .advanced(),
-    ]);
-    Schema {
-        loads: vec![
-            LoadList::new("/loads", "Loads", "", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")])
-                .rows(RowRule::Kind)
-                .tapers(),
-        ],
-        named_cells: support_names(),
-        groups: vec![
-            Group::new("span", "Bearing supports").view("supports").note(
-                "One row per support: where it is and what the beam bears on. Two supports are a simple span; fill the empty row to add a span. Jack studs left at 0 are Auto: as many as bearing needs. Each span is checked centre to centre of the bearing.",
-            ),
-            Group::new("loads", "Loads").view("loads").report("elevation").note(
-                "One list: an area load (psf × load width), a line load over the whole beam or from–to (plf), or a point load at x (lb). The tapered kinds take a second value, at To: the load runs straight from one to the other. x, from and to are measured from the first support; left of it is negative. Add a building surface to follow the project's loads. Wind and seismic are drawn and not added to the gravity combinations.",
-            ),
-            Group::new("size", "Size these").view("section").note(
-                "Tick the families to size. The table below checks every section of each and the sheet follows the lightest that passes (Suggested) until you click Use on one. Tick Option on others the contractor may build: each prints with the results.",
-            ),
-            Group::new("deflection", "Deflection").view("deflected").note(
-                "Transient is live, snow, or roof live (the largest of the combinations). IBC Table 1604.3: floors L/360 and L/240; roofs with no ceiling L/240 and L/180. Headers under brittle finishes often use L/600.",
-            ),
-        ],
-        inputs,
-        sketch: false,
-        layout: None,
-    }
-}
 
 pub fn views(i: &WoodBeamInput) -> Vec<View> {
     let r = check_beam(i);
@@ -200,7 +28,11 @@ fn factors(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
         let g = |x: f64| format!("{x:.3}");
         sk.warnings.push(format!("On Fb: CM {} · Ct {} · Ci {} · CF or CV {} · Cr {}", g(f.cm_fb), g(f.ct), g(f.ci_fb), g(f.cf * f.cv), g(f.cr)));
         sk.warnings.push(format!("On Fv: CM {} · Ct {} · Ci {}", g(f.cm_fv), g(f.ct), g(f.ci_fb)));
-        sk.warnings.push(format!("On Fc⊥: CM {} · Ct {}. On E and Emin: CM {} · Ct {} · Ci {}", g(f.cm_fc_perp), g(f.ct), g(f.cm_e), g(f.ct), g(f.ci_e)));
+        sk.warnings.push(format!("On Fc⊥: CM {} · Ct {}. On E and Emin: CM {} · Ct {} · Ci {}", g(f.cm_fc_perp), g(f.ct), g(f.cm_e), g(f.ct_for_e()), g(f.ci_e)));
+        let others: Vec<String> = [("Cb", f.cb), ("other factor on Fb", f.other_fb), ("other factor on Fv", f.other_fv)].into_iter().filter_map(|(n, v)| v.map(|v| format!("{n} {}", g(v)))).collect();
+        if !others.is_empty() {
+            sk.warnings.push(format!("Set by the engineer: {}", others.join(" · ")));
+        }
     }
     sk
 }
@@ -962,7 +794,9 @@ pub fn diagrams(_i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wood_beam::WoodBeamCalc;
+    use crate::wood_beam::{WoodBeamCalc, schema};
+    use ses_calc::schema::Kind;
+    use serde_json::json;
     use ses_calc::Method;
 
     #[test]
@@ -978,7 +812,9 @@ mod tests {
         }
         for spec in &s.inputs {
             assert!(s.groups.iter().any(|g| g.id == spec.group), "{}", spec.group);
-            assert!(blank.pointer(&spec.path).is_some(), "missing {}", spec.path);
+            // A blank value of the engineer's is not stored.
+            let optional = matches!(spec.kind, Kind::Number { optional: true, .. }) || spec.path == "/own/why";
+            assert!(optional || blank.pointer(&spec.path).is_some(), "missing {}", spec.path);
             if let Some(id) = &spec.sketch {
                 let drawn = pictures.iter().any(|v| v.sketch.items.iter().any(|item| item.id() == Some(id.as_str())));
                 assert!(drawn, "sketch {id} is not drawn");
@@ -993,6 +829,52 @@ mod tests {
         for v in &pictures {
             assert!(v.sketch.bounds().is_some(), "{} is empty", v.id);
         }
+    }
+
+    /// Every value the engineer may replace has a box, and every box
+    /// reaches the check.
+    #[test]
+    fn every_own_value_has_a_box_that_works() {
+        use ses_wood::beam::own::OwnValues;
+        let s = schema();
+        for (name, ..) in OwnValues::FIELDS {
+            assert!(s.input(&format!("/own/{name}")).is_some(), "no box for {name}");
+        }
+        for spec in s.inputs.iter().filter(|i| i.path.starts_with("/own/") && i.path != "/own/why") {
+            let mut v = serde_json::to_value(WoodBeamInput::default()).unwrap();
+            WoodBeamCalc.edit(&mut v, &spec.path, json!(0.5));
+            assert_eq!(v.pointer(&spec.path), Some(&json!(0.5)), "{}", spec.path);
+            let i: WoodBeamInput = serde_json::from_value(v).unwrap();
+            assert_eq!(i.own_now(), i.own, "{} goes with the member it was typed for", spec.path);
+        }
+    }
+
+    /// `L` is the span the check uses, and reaches the bracing.
+    #[test]
+    fn l_goes_in_the_bracing_length() {
+        let blank = WoodBeamCalc.blank();
+        let mut v = blank.clone();
+        let exprs = [("/unbraced_ft".to_string(), "L/2".to_string()), ("/own/le_ft".to_string(), "1.84*lu".to_string())].into();
+        ses_calc::exprs::settle(&WoodBeamCalc, &schema(), &mut v, &exprs, |_| Vec::new()).unwrap();
+        let i: WoodBeamInput = serde_json::from_value(v).unwrap();
+        let r = check_beam(&i).unwrap();
+        assert!((i.unbraced_ft - r.geometry.span_ft / 2.0).abs() < 1e-9, "{}", i.unbraced_ft);
+        assert!((r.factors.le_in - 1.84 * 12.0 * i.unbraced_ft).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_blank_box_says_what_is_used_and_from_where() {
+        let mut v = WoodBeamCalc.blank();
+        let at = |v: &Value, p: &str| WoodBeamCalc.in_use(v).into_iter().find(|u| u.path == p).unwrap();
+        assert_eq!(at(&v, "/own/cd_snow").value, 1.15);
+        // A typed value is used, and the calculator's is still shown.
+        let fb = at(&v, "/own/fb").value;
+        WoodBeamCalc.edit(&mut v, "/own/fb", json!(1234.0));
+        let u = at(&v, "/own/fb");
+        assert_eq!((u.value, u.set_aside.as_str()), (fb, ""));
+        // On another species it is set aside, and the box says so.
+        WoodBeamCalc.edit(&mut v, "/species", json!("HemFir"));
+        assert!(at(&v, "/own/fb").set_aside.contains("typed for"));
     }
 
     #[test]

@@ -10,7 +10,7 @@
 
 use dioxus::prelude::*;
 
-use super::{Choice, Citation, EngineerInput, InputUse};
+use super::{Choice, Citation, EngineerInput, InfoMore, InputUse};
 
 /// A text entry: a name, a note, an address.
 #[component]
@@ -32,6 +32,9 @@ pub fn TextEntry(
     #[props(default)] disabled: bool,
     #[props(default)] summary: String,
     #[props(default)] refs: Vec<Citation>,
+    /// Example, notes and basis for the info part.
+    #[props(default)]
+    more: InfoMore,
     /// Where the value is used on this sheet.
     #[props(default)]
     usage: Option<InputUse>,
@@ -53,6 +56,7 @@ pub fn TextEntry(
             disabled,
             summary,
             refs,
+            more,
             usage,
             uses,
             on_commit,
@@ -74,6 +78,9 @@ pub fn ChoiceEntry(
     #[props(default)] disabled: bool,
     #[props(default)] summary: String,
     #[props(default)] refs: Vec<Citation>,
+    /// Example, notes and basis for the info part.
+    #[props(default)]
+    more: InfoMore,
     /// Where the value is used on this sheet.
     #[props(default)]
     usage: Option<InputUse>,
@@ -94,6 +101,7 @@ pub fn ChoiceEntry(
             disabled,
             summary,
             refs,
+            more,
             usage,
             uses,
             on_commit,
@@ -121,6 +129,9 @@ pub fn NumberEntry(
     #[props(default = true)] live: bool,
     #[props(default)] summary: String,
     #[props(default)] refs: Vec<Citation>,
+    /// Example, notes and basis for the info part.
+    #[props(default)]
+    more: InfoMore,
     /// Where the value is used on this sheet.
     #[props(default)]
     usage: Option<InputUse>,
@@ -145,6 +156,7 @@ pub fn NumberEntry(
             plain: true,
             summary,
             refs,
+            more,
             usage,
             uses,
             on_commit,

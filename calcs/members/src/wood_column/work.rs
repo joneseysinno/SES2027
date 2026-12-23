@@ -28,7 +28,7 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
 /// the wind on its face, with the reactions and the N, M diagrams.
 pub fn body(i: &WoodColumnInput, r: &WoodColumnResult, c: &ColumnCombo) -> FreeBody {
     let h = i.height_ft.max(0.5);
-    let e = i.ecc_in.max(0.0);
+    let e = i.ecc_in.max(0.0) * i.ecc_share;
     let cap = c.p.max(0.0) * e / 12.0; // ft·lb
     // The check adds the wind's midheight moment w·h²/8 to P·e; recover w.
     let wind_m = (c.m - c.p.max(0.0) * e).max(0.0) / 12.0;
@@ -72,7 +72,7 @@ pub fn work_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Work {
     let view = |id: &str, title: &str, sketch| View { id: id.into(), title: title.into(), sketch };
     for (n, t) in w.titles() {
         let after = |p: &str| t.strip_prefix(p).map(str::trim).map(str::to_string);
-        if t == "Section" {
+        if t == "Section" || t == ses_wood::own::OWN_STEP {
             w.add_view(&n, view("section", "Section and the axis that buckles", section(i, Some(r))));
         } else if t.starts_with("Axial load by case") {
             w.add_view(&n, view("loads", "Axial load by case", loads(i, Some(r))));

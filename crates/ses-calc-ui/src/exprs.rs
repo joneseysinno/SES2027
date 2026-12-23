@@ -104,6 +104,24 @@ fn moved(exprs: &Exprs, table: &str, to: impl Fn(usize) -> Vec<usize>) -> Exprs 
     next
 }
 
+/// The calculator a form is for. Two are the same when they have one id.
+#[derive(Clone, Copy)]
+pub struct MethodRef(pub &'static dyn ses_calc::Method);
+
+impl PartialEq for MethodRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.id() == other.0.id()
+    }
+}
+
+/// The sheet's own names: its inputs, and what `method` works out.
+fn sheet_names(schema: &Schema, input: &Value, method: Option<MethodRef>) -> Vec<Name> {
+    match method {
+        Some(m) => ses_calc::exprs::names_of(m.0, schema, input),
+        None => ses_calc::exprs::names(schema, input),
+    }
+}
+
 /// Make an [`ExprStore`] for this page and give it to the components
 /// below (`CalcForm`, the results page).
 pub fn use_expr_store() -> ExprStore {
@@ -119,19 +137,25 @@ pub fn use_expr_store() -> ExprStore {
 /// input and what it holds now), and say which cannot be worked: the sheet
 /// then stops. Nothing happens on a page that keeps no expressions.
 /// [`crate::CalcForm`] does this; a page with a form of its own calls it.
-pub fn use_exprs(schema: &Schema, value: Value, on_edit: EventHandler<(String, Value)>) {
+pub fn use_exprs(schema: &Schema, value: Value, on_edit: EventHandler<(String, Value)>, method: Option<MethodRef>) {
     let store = try_use_context::<ExprStore>();
     let schema = schema.clone();
     use_effect(use_reactive!(|value| {
         let Some(mut store) = store else { return };
-        let names = name_values(&schema, &value, Some(&store));
+        let names = name_values(&schema, &value, Some(&store), method);
         if *store.names.peek() != names {
             store.names.set(names);
         }
         let exprs = (store.exprs)();
-        let globals = store.global_names(&ses_calc::exprs::names(&schema, &value));
         let mut worked = value.clone();
-        match ses_calc::exprs::apply_with(&schema, &mut worked, &exprs, &globals) {
+        let done = match method {
+            Some(m) => ses_calc::exprs::settle(m.0, &schema, &mut worked, &exprs, |sheet| store.global_names(sheet)),
+            None => {
+                let globals = store.global_names(&ses_calc::exprs::names(&schema, &value));
+                ses_calc::exprs::apply_with(&schema, &mut worked, &exprs, &globals)
+            }
+        };
+        match done {
             Ok(changed) => {
                 if !store.problems.peek().is_empty() {
                     store.problems.set(Vec::new());
@@ -153,8 +177,8 @@ pub fn use_exprs(schema: &Schema, value: Value, on_edit: EventHandler<(String, V
 
 /// The sheet's numbers as names an expression may use, then the
 /// project's criteria values (`store`).
-pub fn name_values(schema: &Schema, input: &Value, store: Option<&ExprStore>) -> Vec<NameValue> {
-    let mut all = ses_calc::exprs::names(schema, input);
+pub fn name_values(schema: &Schema, input: &Value, store: Option<&ExprStore>, method: Option<MethodRef>) -> Vec<NameValue> {
+    let mut all = sheet_names(schema, input, method);
     if let Some(s) = store {
         let g = s.global_names(&all);
         all.extend(g);

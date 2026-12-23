@@ -67,7 +67,51 @@ tab 2.3.2 | Frequently used load duration factors
   note dead; occupancy live; snow; construction; wind and earthquake; impact
 sec 2.3.3 | Wet service factor
 sec 2.3.4 | Temperature factor
-tab 2.3.3 | Temperature factor Ct
+tab 2.3.3 | Temperature factor Ct ?
+  lookup property moisture range -> Ct
+  row Fb dry to_100 | 1.0
+  row Fb dry to_125 | 0.8
+  row Fb dry to_150 | 0.7
+  row Fb wet to_100 | 1.0
+  row Fb wet to_125 | 0.7
+  row Fb wet to_150 | 0.5
+  row Fv dry to_100 | 1.0
+  row Fv dry to_125 | 0.8
+  row Fv dry to_150 | 0.7
+  row Fv wet to_100 | 1.0
+  row Fv wet to_125 | 0.7
+  row Fv wet to_150 | 0.5
+  row Fc dry to_100 | 1.0
+  row Fc dry to_125 | 0.8
+  row Fc dry to_150 | 0.7
+  row Fc wet to_100 | 1.0
+  row Fc wet to_125 | 0.7
+  row Fc wet to_150 | 0.5
+  row Fc_perp dry to_100 | 1.0
+  row Fc_perp dry to_125 | 0.8
+  row Fc_perp dry to_150 | 0.7
+  row Fc_perp wet to_100 | 1.0
+  row Fc_perp wet to_125 | 0.7
+  row Fc_perp wet to_150 | 0.5
+  row Ft dry to_100 | 1.0
+  row Ft dry to_125 | 0.9
+  row Ft dry to_150 | 0.9
+  row Ft wet to_100 | 1.0
+  row Ft wet to_125 | 0.9
+  row Ft wet to_150 | 0.9
+  row E dry to_100 | 1.0
+  row E dry to_125 | 0.9
+  row E dry to_150 | 0.9
+  row E wet to_100 | 1.0
+  row E wet to_125 | 0.9
+  row E wet to_150 | 0.9
+  row Emin dry to_100 | 1.0
+  row Emin dry to_125 | 0.9
+  row Emin dry to_150 | 0.9
+  row Emin wet to_100 | 1.0
+  row Emin wet to_125 | 0.9
+  row Emin wet to_150 | 0.9
+  note sustained temperature in service: up to 100 F; over 100 to 125 F; over 125 to 150 F
 sec 2.3.5 | Format conversion factor (LRFD only)
 tab 2.3.5 | Format conversion factor KF ?
   lookup property -> KF
@@ -122,7 +166,9 @@ eq 3.4-2 | Shear stress in a rectangular bending member
   golden V=1000 b=1.5 d=9.25 -> fv=108.11
 sec 3.4.3 | Shear design at supports
   note uniform load within d of the support face may be left out of V; a point load there at x from the face may be taken as x/d of itself (3.4.3.1(a)) ?
+sec 3.4.3.1 | Shear design: loads within d of a support
 sec 3.5 | Bending members: deflection
+sec 3.5.1 | Deflection calculations
 sec 3.5.2 | Long-term loading
   lookup condition -> Kcr
   row dry | 1.5
@@ -149,6 +195,7 @@ sec 3.10 | Design for bearing
 sec 3.10.1 | Bearing parallel to grain
   note fc <= Fc* (all factors but CP); over 0.75 Fc* bear on a metal plate or equal (3.10.1.3)
 sec 3.10.2 | Bearing perpendicular to grain
+sec 3.10.4 | Bearing area factor
 
 ch 4 | Sawn lumber
 sec 4.1 | General
@@ -171,10 +218,12 @@ sec 4.3.9 | Repetitive member factor
   row repetitive | 1.15
   row other | 1.0
 sec 4.4 | Special design considerations
+sec 4.4.1 | Stability of bending members
 
 ch 5 | Structural glued laminated timber
 sec 5.3 | Adjustment of reference design values
 sec 5.3.6 | Volume factor
+sec 5.3.10 | Shear reduction factor (glulam) ?
 eq 5.3-1 | Volume factor
   expr CV = (21/L)^(1/x)*(12/d)^(1/x)*(5.125/b)^(1/x)
   golden L=30 d=24 b=5.5 x=10 -> CV=0.8940 ~0.001
@@ -182,6 +231,7 @@ eq 5.3-1 | Volume factor
 ch 6 | Round timber poles and piles
 ch 7 | Prefabricated wood I-joists
 ch 8 | Structural composite lumber
+sec 8.2 | Reference design values
 sec 8.3 | Adjustment of reference design values
 sec 8.3.6 | Volume factor ?
   note per the maker's evaluation report (depth factor (12/d)^n); lesser of CL and CV applies
@@ -211,6 +261,7 @@ sec 15.3.2 | Column stability factor for built-up columns ?
   row nailed | 0.6
   row bolted | 0.75
   note Kf applies to buckling across the laminations (le2/d2); le/d of each axis not over 50
+sec 15.4 | Wood columns with side loads and eccentricity
 ch 16 | Fire design of wood members
   change fire design provisions revised ?
 
@@ -226,6 +277,8 @@ tab G1 | Buckling length coefficients Ke
   note recommended design values; guided = rotation fixed, translation free
 
 ch S | Design values supplement (separate volume)
+tab 1B | Section properties of standard dressed sawn lumber
+tab 1C | Section properties of western species structural glued laminated timber
 tab 4A | Reference design values for visually graded dimension lumber ?
 # DF-L, Hem-Fir and SPF lines below are the NDS 2018 Supplement lines (checked against the
 # AWC 2018 view-only Supplement, 2026-12-14). AWC errata/addenda to 2024 (Feb 2024, Mar 2025)

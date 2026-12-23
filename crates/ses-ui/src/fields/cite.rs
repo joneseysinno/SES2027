@@ -101,17 +101,40 @@ pub(crate) fn InfoTables(tables: Vec<InfoTable>) -> Element {
     }
 }
 
-/// Shared info body: summary, restrictions, and citations. Empty blocks are omitted.
+/// The rest of what an input's info part says, beside its summary, limits
+/// and citations.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct InfoMore {
+    /// A worked example.
+    pub example: String,
+    /// Other things to know before changing it.
+    pub notes: Vec<String>,
+    /// Where the value comes from when no code provision sets it.
+    pub basis: String,
+    /// The value used while the box is blank, and why ("1.15, NDS Table
+    /// 2.3.2 for snow").
+    pub blank: String,
+}
+
+impl InfoMore {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Shared info body: summary, what a blank box means, code, example, notes
+/// and restrictions, always in this order. Empty blocks are omitted.
 #[component]
 pub(crate) fn EngineerInfoBody(
     summary: String,
     restrictions: String,
     refs: Vec<Citation>,
+    #[props(default)] more: InfoMore,
 ) -> Element {
     let has_summary = !summary.is_empty();
     let has_restrictions = !restrictions.is_empty();
     let has_refs = !refs.is_empty();
-    if !has_summary && !has_restrictions && !has_refs {
+    if !has_summary && !has_restrictions && !has_refs && more.is_empty() {
         return rsx! {
             p { class: "eng-empty", "No additional information for this quantity." }
         };
@@ -123,10 +146,10 @@ pub(crate) fn EngineerInfoBody(
                 p { "{summary}" }
             }
         }
-        if has_restrictions {
+        if !more.blank.is_empty() {
             div { class: "eng-block",
-                h5 { "Restrictions" }
-                p { "{restrictions}" }
+                h5 { "Left blank" }
+                p { "{more.blank}" }
             }
         }
         if has_refs {
@@ -141,6 +164,34 @@ pub(crate) fn EngineerInfoBody(
                         }
                     }
                 }
+            }
+        }
+        if !more.basis.is_empty() {
+            div { class: "eng-block",
+                h5 { if has_refs { "Where it comes from" } else { "Where it comes from (no code sets it)" } }
+                p { "{more.basis}" }
+            }
+        }
+        if !more.example.is_empty() {
+            div { class: "eng-block",
+                h5 { "Example" }
+                p { "{more.example}" }
+            }
+        }
+        if !more.notes.is_empty() {
+            div { class: "eng-block",
+                h5 { "Notes" }
+                ul { class: "eng-notes",
+                    for (k, n) in more.notes.iter().enumerate() {
+                        li { key: "{k}", "{n}" }
+                    }
+                }
+            }
+        }
+        if has_restrictions {
+            div { class: "eng-block",
+                h5 { "Restrictions" }
+                p { "{restrictions}" }
             }
         }
     }

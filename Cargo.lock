@@ -5541,6 +5541,7 @@ dependencies = [
  "ses-codes",
  "ses-concrete",
  "ses-criteria",
+ "ses-formula",
  "ses-graph",
  "ses-ports",
  "ses-wood",

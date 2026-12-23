@@ -244,6 +244,7 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
             on_commit,
             generation,
             CalcForm {
+                method: Some(ses_calc_ui::MethodRef(&WoodBeamCalc)),
                 schema: schema.clone(),
                 locked: at_support(save.locked(), "/supports/1/x_ft"),
                 uses: at_support(save.uses(), "/supports"),

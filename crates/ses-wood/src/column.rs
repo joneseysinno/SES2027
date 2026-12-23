@@ -30,9 +30,13 @@ use ses_calc::loads::TypedLoad;
 use ses_check::{CaseLoad, CaseLoads, Check, LoadCase, Step, awc};
 
 use crate::beam::products::{self, Product};
+use crate::own::{Temperature, own_note, own_step};
 use crate::lumber::{Grade, Grading, Species, Stock, TimberUse, lumber, size_factors, timber, timber_cm, values};
 
 pub use crate::joist::NDS;
+
+pub mod own;
+use own::OwnValues;
 
 /// What the column is made of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -182,6 +186,19 @@ pub enum Base {
     DfPlate,
 }
 
+impl Base {
+    /// Fc⊥ of the plate, psi; 0 on concrete, where the post's end grain
+    /// governs.
+    fn fc_perp(self) -> f64 {
+        match self {
+            Base::Concrete => 0.0,
+            Base::SpfPlate => values(Species::Spf, Grade::No2).fc_perp,
+            Base::HemFirPlate => values(Species::HemFir, Grade::No2).fc_perp,
+            Base::DfPlate => values(Species::DougFirLarch, Grade::No2).fc_perp,
+        }
+    }
+}
+
 /// Nailed or bolted built-up column (NDS 15.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -231,7 +248,11 @@ pub struct WoodColumnInput {
 
     pub wet: bool,
     pub incised: bool,
+    pub temperature: Temperature,
     pub base: Base,
+    /// The engineer's own reference values and factors (ADR 0135).
+    #[serde(skip_serializing_if = "OwnValues::is_blank")]
+    pub own: OwnValues,
 
     /// Unfactored case loads from the members it supports (a force flow
     /// from drafting fills this), lb.
@@ -245,6 +266,10 @@ pub struct WoodColumnInput {
     /// Eccentricity of the axial load about the strong axis, in (a beam
     /// bearing on one side of a cap). Zero: concentric.
     pub ecc_in: f64,
+    /// Part of P·e taken with the axial load at the section checked: 1 is
+    /// the moment at the cap, the safe side (NDS 15.4 lets it fall to zero
+    /// at a pinned base).
+    pub ecc_share: f64,
     /// Wind on the column's face, components and cladding at strength
     /// level, psf, over `wind_width_ft` of wall.
     pub wind_psf: f64,
@@ -278,7 +303,9 @@ impl Default for WoodColumnInput {
             max_width_in: 0.0,
             wet: false,
             incised: false,
+            temperature: Temperature::To100,
             base: Base::Concrete,
+            own: OwnValues::default(),
             loads: CaseLoads::default(),
             areas: vec![
                 {
@@ -296,6 +323,7 @@ impl Default for WoodColumnInput {
             axial: Vec::new(),
             self_weight: true,
             ecc_in: 0.0,
+            ecc_share: 1.0,
             wind_psf: 0.0,
             wind_width_ft: 0.0,
             asce7: crate::combos::DEFAULT_ASCE7.into(),
@@ -416,6 +444,48 @@ pub struct ColumnFactors {
     /// FcE about the governing axis and about the strong axis (bending).
     pub fce: f64,
     pub fce_strong: f64,
+    /// Temperature factor on strength, and on Emin where it differs.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub ct: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ct_e: Option<f64>,
+    /// Set by the engineer: other factors on Fc and Fb, CL, CP (before Kf)
+    /// and Emin about the weak axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_fc: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_fb: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cp: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub e_min_weak: Option<f64>,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(x: &f64) -> bool {
+    *x == 1.0
+}
+
+impl ColumnFactors {
+    /// Ct on Emin.
+    pub fn ct_for_e(&self) -> f64 {
+        self.ct_e.unwrap_or(self.ct)
+    }
+
+    /// Fc* (every factor but CP) under a load duration factor.
+    fn fc_star(&self, cd: f64) -> f64 {
+        self.fc * cd * self.cm_fc * self.ct * self.cf_fc * self.ci_fc * self.other_fc.unwrap_or(1.0)
+    }
+
+    /// Kf·CP: the engineer's CP, or NDS Eq. 3.7-1.
+    fn kf_cp(&self, fc_star: f64) -> f64 {
+        self.cp.map_or_else(|| cp(self.fce, fc_star, self.c, self.kf), |cp| cp * self.kf)
+    }
 }
 
 /// One ASD combination.
@@ -539,6 +609,11 @@ struct Built {
     f: ColumnFactors,
     /// Ft′ base (without CD), psi.
     ft_base: f64,
+    /// CM in it.
+    cm_ft: f64,
+    e_min_weak: f64,
+    /// Kf of the plies, whichever axis buckles.
+    kf_table: f64,
 }
 
 fn build(i: &WoodColumnInput) -> Result<Built, String> {
@@ -554,8 +629,11 @@ pub fn section_and_factors(i: &WoodColumnInput) -> Result<(ColumnSection, Column
 }
 
 fn build_inner(i: &WoodColumnInput) -> Result<Built, String> {
-    let ct = 1.0;
-    let (label, b, d, density, fc, fb, ft, e_min, e_min_weak, source, c, mut kf, cf_fc, cf_fb);
+    let own = i.own_now();
+    let (ct, ct_e) = i.temperature.ct(i.wet)?;
+    let ct = own.ct.unwrap_or(ct);
+    let ct_e = own.ct_e.unwrap_or(ct_e);
+    let (label, mut b, mut d, mut density, mut fc, mut fb, mut ft, mut e_min, mut e_min_weak, source, mut c, mut kf, mut cf_fc, mut cf_fb);
     let (mut cm_fc, mut cm_fb, mut cm_e) = (1.0, 1.0, 1.0);
     let (mut ci_fc, mut ci_e) = (1.0, 1.0);
     match i.kind {
@@ -656,8 +734,8 @@ fn build_inner(i: &WoodColumnInput) -> Result<Built, String> {
         }
         ColumnKind::Scl => {
             let p = scl_product(&i.scl).ok_or_else(|| format!("No SCL product {}", i.scl))?;
-            if i.wet {
-                return Err("SCL makers publish no wet service values. Use a treated sawn post or glulam, or keep the column dry.".into());
+            if i.wet && [own.cm_fc, own.cm_fb, own.cm_e].contains(&None) {
+                return Err("SCL makers publish no wet service values. Use a treated sawn post or glulam, keep the column dry, or enter the CM factors on Fc, Fb and Emin yourself.".into());
             }
             if !(i.width_in > 0.0 && i.depth_in > 0.0) {
                 return Err("SCL width and depth must be greater than zero".into());
@@ -676,12 +754,41 @@ fn build_inner(i: &WoodColumnInput) -> Result<Built, String> {
             kf = 1.0;
         }
     }
-    let fc_perp_base = match i.base {
-        Base::Concrete => 0.0,
-        Base::SpfPlate => values(Species::Spf, Grade::No2).fc_perp,
-        Base::HemFirPlate => values(Species::HemFir, Grade::No2).fc_perp,
-        Base::DfPlate => values(Species::DougFirLarch, Grade::No2).fc_perp,
-    } * if i.wet { look("Table 4A", &["Fc_perp"], "CM")? } else { 1.0 };
+    // The engineer's own values, where they gave them. Emin of sawn lumber
+    // is one number for both axes.
+    if matches!(i.kind, ColumnKind::Sawn | ColumnKind::BuiltUp) {
+        e_min_weak = own.e_min.unwrap_or(e_min_weak);
+    }
+    let kf_own = own.kf.filter(|_| i.kind == ColumnKind::BuiltUp);
+    let mut ci_ft = if i.incised && matches!(i.kind, ColumnKind::Sawn | ColumnKind::BuiltUp) { look("4.3.8", &["Ft"], "Ci")? } else { 1.0 };
+    let mut cm_ft = if i.wet { look("Table 4A", &["Ft"], "CM")? } else { 1.0 };
+    for (v, own) in [
+        (&mut b, own.b_in), (&mut d, own.d_in), (&mut density, own.density_pcf),
+        (&mut fc, own.fc), (&mut fb, own.fb), (&mut ft, own.ft), (&mut e_min, own.e_min), (&mut e_min_weak, own.e_min_weak),
+        (&mut cf_fc, own.cf_fc), (&mut cf_fb, own.cf_fb), (&mut c, own.c), (&mut kf, kf_own),
+        (&mut ci_fc, own.ci), (&mut ci_ft, own.ci), (&mut ci_e, own.ci_e),
+    ] {
+        if let Some(x) = own {
+            if !(x.is_finite() && x > 0.0) {
+                return Err("A size, design value or factor of your own must be greater than zero".into());
+            }
+            *v = x;
+        }
+    }
+    if i.wet && (i.kind == ColumnKind::BuiltUp || (i.kind == ColumnKind::Sawn && !i.post.is_timber())) {
+        // Table 4A's 750 and 1150 psi rules, on the values in use.
+        cm_fc = if fc * cf_fc <= 750.0 { 1.0 } else { look("Table 4A", &["Fc"], "CM")? };
+        cm_fb = if fb * cf_fb <= 1150.0 { 1.0 } else { look("Table 4A", &["Fb"], "CM")? };
+    }
+    for (v, own) in [(&mut cm_fc, own.cm_fc), (&mut cm_fb, own.cm_fb), (&mut cm_ft, own.cm_ft), (&mut cm_e, own.cm_e)] {
+        *v = own.unwrap_or(*v);
+    }
+    let kf_table = kf;
+    let fc_perp_base = if i.base == Base::Concrete {
+        0.0
+    } else {
+        own.fc_perp_base.unwrap_or(i.base.fc_perp()) * if i.wet { look("Table 4A", &["Fc_perp"], "CM")? } else { 1.0 } * ct * own.cb.unwrap_or(1.0)
+    };
 
     let ke = match i.ends.key() {
         Some(k) => look("Table G1", &[k], "Ke")?,
@@ -699,8 +806,8 @@ fn build_inner(i: &WoodColumnInput) -> Result<Built, String> {
     };
     let slender_strong = le_strong / d;
     let slender_weak = le_weak / b;
-    let e_min_adj = e_min * cm_e * ct * ci_e;
-    let e_min_weak_adj = e_min_weak * cm_e * ct * ci_e;
+    let e_min_adj = e_min * cm_e * ct_e * ci_e;
+    let e_min_weak_adj = e_min_weak * cm_e * ct_e * ci_e;
     let fce_strong = 0.822 * e_min_adj / (slender_strong * slender_strong).max(1e-12);
     let fce_weak = if slender_weak > 0.0 {
         0.822 * e_min_weak_adj / (slender_weak * slender_weak)
@@ -712,7 +819,7 @@ fn build_inner(i: &WoodColumnInput) -> Result<Built, String> {
         kf = 1.0;
     }
     let (buckles, fce) = if fce_weak < fce_strong { ("weak", fce_weak) } else { ("strong", fce_strong) };
-    let ft_base = ft * ct * if i.incised && matches!(i.kind, ColumnKind::Sawn | ColumnKind::BuiltUp) { look("4.3.8", &["Ft"], "Ci")? } else { 1.0 };
+    let ft_base = ft * ct * ci_ft * cm_ft;
     let area = b * d;
     Ok(Built {
         sec: ColumnSection { label, b, d, area, s: b * d * d / 6.0, weight_plf: area / 144.0 * density },
@@ -741,8 +848,18 @@ fn build_inner(i: &WoodColumnInput) -> Result<Built, String> {
             e_min_adj,
             fce,
             fce_strong,
+            ct,
+            ct_e: (ct_e != ct).then_some(ct_e),
+            other_fc: own.other_fc,
+            other_fb: own.other_fb,
+            cl: own.cl,
+            cp: own.cp,
+            e_min_weak: own.e_min_weak.or(own.e_min.filter(|_| matches!(i.kind, ColumnKind::Sawn | ColumnKind::BuiltUp))),
         },
         ft_base,
+        cm_ft,
+        e_min_weak,
+        kf_table,
     })
 }
 
@@ -783,10 +900,28 @@ pub fn by_case(i: &WoodColumnInput, sec: &ColumnSection) -> [f64; 6] {
 /// Strong-axis moment of a combination, in·lb: the load's eccentricity
 /// (taken whole, at the cap) plus wind on the face at midheight.
 fn moment(i: &WoodColumnInput, p: f64, kw: f64) -> f64 {
-    let ecc = p.max(0.0) * i.ecc_in.max(0.0);
+    let ecc = p.max(0.0) * i.ecc_in.max(0.0) * i.ecc_share;
     let w = kw * i.wind_psf * i.wind_width_ft; // plf; kw is the ASD factor on W
     let wind = w * i.height_ft * i.height_ft / 8.0 * 12.0;
     ecc + wind.abs()
+}
+
+/// CD of the shortest load in a combination: the engineer's, or NDS Table
+/// 2.3.2.
+fn cd_of(i: &WoodColumnInput, duration: &str) -> Result<f64, String> {
+    let own = match duration {
+        "permanent" => i.own.cd_dead,
+        "ten_years" => i.own.cd_live,
+        "two_months" => i.own.cd_snow,
+        "seven_days" => i.own.cd_roof_live,
+        "ten_minutes" => i.own.cd_wind,
+        _ => None,
+    };
+    match own {
+        Some(cd) if cd > 0.0 => Ok(cd),
+        Some(_) => Err("A load duration factor must be greater than zero".into()),
+        None => look("Table 2.3.2", &[duration], "CD"),
+    }
 }
 
 struct Run {
@@ -796,7 +931,6 @@ struct Run {
 
 fn run(i: &WoodColumnInput, b: &Built, cases: &[f64; 6]) -> Result<Run, String> {
     let f = &b.f;
-    let ct = 1.0;
     let mut combos = Vec::new();
     // ASCE 7 2.4.1 and 2.4.5 in the project's edition; factors on D, L, S,
     // Lr, W, E. Rows where wind or seismic act against 0.6D are uplift.
@@ -816,16 +950,16 @@ fn run(i: &WoodColumnInput, b: &Built, cases: &[f64; 6]) -> Result<Run, String> 
         if (k[4] != 0.0 && !wind) || (k[5] != 0.0 && cases[5] == 0.0) || (k[2] != 0.0 && cases[2] == 0.0) || (k[3] != 0.0 && cases[3] == 0.0) {
             continue;
         }
-        let cd = look("Table 2.3.2", &[dur], "CD")?;
+        let cd = cd_of(i, dur)?;
         let p: f64 = (0..6).map(|j| k[j] * cases[j]).sum();
         let m = moment(i, p, k[4]);
-        let fc_star = f.fc * cd * f.cm_fc * ct * f.cf_fc * f.ci_fc;
-        let cpv = cp(f.fce, fc_star, f.c, f.kf);
+        let fc_star = f.fc_star(cd);
+        let cpv = f.kf_cp(fc_star);
         let fc_adj = fc_star * cpv;
         let fc = p.max(0.0) / b.sec.area;
         // Fb′ about the strong axis. A post at d/b ≤ 2 needs no lateral
         // support (4.4.1.2), so CL = 1; deeper sections are flagged.
-        let fb_adj = f.fb * cd * f.cm_fb * ct * f.cf_fb * f.ci_fc;
+        let fb_adj = f.fb * cd * f.cm_fb * f.ct * f.cf_fb * f.ci_fc * f.other_fb.unwrap_or(1.0) * f.cl.unwrap_or(1.0);
         let fb = m / b.sec.s;
         let ratio = if m > 0.0 {
             if fc >= f.fce_strong {
@@ -855,7 +989,7 @@ fn run(i: &WoodColumnInput, b: &Built, cases: &[f64; 6]) -> Result<Run, String> 
 /// when the column is pulled) with its combination: the Rust inside the
 /// column page's combinations node, the same `run` `check_column` uses.
 pub fn combos_of(i: &WoodColumnInput, sec: &ColumnSection, f: &ColumnFactors, cases: &[f64; 6]) -> Result<(Vec<ColumnCombo>, f64, String), String> {
-    let b = Built { sec: sec.clone(), f: f.clone(), ft_base: 0.0 };
+    let b = Built { sec: sec.clone(), f: f.clone(), ft_base: 0.0, cm_ft: 1.0, e_min_weak: 0.0, kf_table: 1.0 };
     let r = run(i, &b, cases)?;
     Ok((r.combos, r.uplift.0, r.uplift.1))
 }
@@ -933,13 +1067,12 @@ pub fn check_column(i: &WoodColumnInput) -> Result<WoodColumnResult, String> {
     } else {
         // End grain (3.10.1): Fc*, with the CD of the heaviest combination.
         let cd = r.combos.iter().max_by(|a, b| a.p.total_cmp(&b.p)).map(|c| c.cd).unwrap_or(0.9);
-        (f.fc * cd * f.cm_fc * f.cf_fc * f.ci_fc, "end grain Fc*")
+        (f.fc_star(cd), "end grain Fc*")
     };
     items.push(item("Bearing", p_max / sec.area, bear_cap, "psi", &format!("{p_max_name}, {bear_name}")));
     let uplift_lb = (-r.uplift.0).max(0.0);
     if uplift_lb > 0.0 {
-        let cd = look("Table 2.3.2", &["ten_minutes"], "CD")?;
-        let ft_adj = b.ft_base * cd * if i.wet { look("Table 4A", &["Ft"], "CM")? } else { 1.0 };
+        let ft_adj = b.ft_base * cd_of(i, "ten_minutes")?;
         items.push(item("Uplift tension", uplift_lb / sec.area, ft_adj, "psi", &r.uplift.1));
         notes.push(format!(
             "Net uplift {} lb under {}: a hold-down or post base rated for it is needed at both ends.",
@@ -953,9 +1086,8 @@ pub fn check_column(i: &WoodColumnInput) -> Result<WoodColumnResult, String> {
     }
 
     // Allowable axial load for D + L (CD = 1.0), the post-table number.
-    let cd1 = look("Table 2.3.2", &["ten_years"], "CD")?;
-    let fc_star1 = f.fc * cd1 * f.cm_fc * f.cf_fc * f.ci_fc;
-    let p_allow_lb = fc_star1 * cp(f.fce, fc_star1, f.c, f.kf) * sec.area;
+    let fc_star1 = f.fc_star(look("Table 2.3.2", &["ten_years"], "CD")?);
+    let p_allow_lb = fc_star1 * f.kf_cp(fc_star1) * sec.area;
 
     // Tallest passing height, by halving, to 1/8 in.
     let (mut lo, mut hi) = (0.0_f64, 40.0_f64);
@@ -974,7 +1106,7 @@ pub fn check_column(i: &WoodColumnInput) -> Result<WoodColumnResult, String> {
     let max_height_ft = (lo * 96.0).floor() / 96.0;
 
     if sec.d / sec.b > 2.0 && r.combos.iter().any(|c| c.m > 0.0) {
-        notes.push("Depth over twice the width: the compression edge needs bracing for bending (NDS 4.4.1); CL is taken as 1.".into());
+        notes.push(format!("Depth over twice the width: the compression edge needs bracing for bending (NDS 4.4.1); CL is taken as {}.", f.cl.map_or("1".to_string(), |c| format!("{c} (set by the engineer)"))));
     }
     if i.kind == ColumnKind::BuiltUp {
         notes.push(format!(
@@ -983,10 +1115,7 @@ pub fn check_column(i: &WoodColumnInput) -> Result<WoodColumnResult, String> {
                 Fastening::Nailed => "nailed",
                 Fastening::Bolted => "bolted",
             },
-            look("15.3.2", &[match i.fastening {
-                Fastening::Nailed => "nailed",
-                Fastening::Bolted => "bolted",
-            }], "Kfb")?
+            b.kf_table
         ));
     }
     if i.kind == ColumnKind::Glulam {
@@ -1007,10 +1136,19 @@ pub fn check_column(i: &WoodColumnInput) -> Result<WoodColumnResult, String> {
     if f.fc_perp_base == 0.0 && p_max / sec.area > 0.75 * bear_cap {
         notes.push("End-grain stress over 0.75 Fc*: bear on a steel plate or post base (NDS 3.10.1.3).".into());
     }
-    if i.ecc_in > 0.0 {
+    if i.ecc_in > 0.0 && i.ecc_share == 1.0 {
         notes.push("Eccentric moment is taken whole along the column (conservative against NDS 15.4).".into());
+    } else if i.ecc_in > 0.0 {
+        notes.push(format!("{:.0}% of the eccentric moment P·e is taken with the axial load, as the engineer set it (NDS 15.4).", i.ecc_share * 100.0));
     }
-    notes.push("Ct = 1.0: sustained temperatures up to 100 °F.".into());
+    if i.temperature == Temperature::To100 && i.own.ct.is_none() {
+        notes.push("Ct = 1.0: sustained temperatures up to 100 °F.".into());
+    }
+    notes.extend(crate::own::left_out_notes(&i.left_out(), &sec.label));
+    let own = own::replaced(i);
+    if !own.is_empty() {
+        notes.push(own_note(&own, &i.own.why));
+    }
 
     let mut link = CaseLoads::default();
     for (k, case) in LOAD_CASES.iter().enumerate() {
@@ -1019,7 +1157,15 @@ pub fn check_column(i: &WoodColumnInput) -> Result<WoodColumnResult, String> {
         }
     }
 
-    let steps = steps(i, &b, &cases, gov_axial.or(gov_bend), gov_bend, p_allow_lb, items.last().filter(|x| x.name == "Uplift tension"));
+    let mut steps = steps(i, &b, &cases, gov_axial.or(gov_bend), gov_bend, p_allow_lb, items.last().filter(|x| x.name == "Uplift tension"));
+    if !own.is_empty() {
+        // After the section: everything below uses them.
+        let (title, formula, subst, result) = own_step(&own, &i.own.why);
+        steps.insert(1, Step { n: String::new(), title, refs: vec![], formula, subst, result, check: None, note: String::new() });
+        for (k, s) in steps.iter_mut().enumerate() {
+            s.n = (k + 1).to_string();
+        }
+    }
 
     Ok(WoodColumnResult {
         section: sec.clone(),
@@ -1109,8 +1255,11 @@ fn steps(
             refs,
             "Fc* = Fc·CD·CM·Ct·CF·Ci;  CP = Kf·[(1 + FcE/Fc*)/2c − √(((1 + FcE/Fc*)/2c)² − (FcE/Fc*)/c)]",
             format!(
-                "Fc* = {} psi × {:.2} × {:.2} × 1.00 × {:.2} × {:.2};  FcE/Fc* = {:.3};  c = {};  Kf = {}",
-                n0(f.fc), c.cd, f.cm_fc, f.cf_fc, f.ci_fc, f.fce / c.fc_star, f.c, f.kf
+                "Fc* = {} psi × {:.2} × {:.2} × {:.2} × {:.2} × {:.2}{};  FcE/Fc* = {:.3};  c = {};  Kf = {}{}",
+                n0(f.fc), c.cd, f.cm_fc, f.ct, f.cf_fc, f.ci_fc,
+                f.other_fc.map_or(String::new(), |x| format!(" × {x:.2}")),
+                f.fce / c.fc_star, f.c, f.kf,
+                f.cp.map_or(String::new(), |x| format!(";  CP = {x} set by the engineer"))
             ),
             format!("Fc* = {} psi, CP = {:.3}, Fc′ = Fc*·CP = {} psi", n0(c.fc_star), c.cp, n0(c.fc_adj)),
             None,

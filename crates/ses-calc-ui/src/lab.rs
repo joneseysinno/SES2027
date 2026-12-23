@@ -408,6 +408,7 @@ fn SliceSample(input: Value) -> Element {
         schema: Some(&schema),
         input: &input,
         exprs: &exprs,
+        in_use: &[],
         views: &views,
         work: &work,
         warnings: &[],

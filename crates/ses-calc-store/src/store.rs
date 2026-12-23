@@ -445,8 +445,9 @@ impl CalcStore {
                 .into_iter()
                 .map(|v| (v.key, v.label, v.value, v.unit))
                 .collect();
-            let globals = ses_calc::exprs::criteria_names(&values, &ses_calc::exprs::names(&schema, &input));
-            ses_calc::exprs::apply_with(&schema, &mut input, &save.exprs, &globals)
+            ses_calc::exprs::settle(method.as_ref(), &schema, &mut input, &save.exprs, |sheet| {
+                ses_calc::exprs::criteria_names(&values, sheet)
+            })
                 .map_err(|p| SesError::Invalid(ses_calc::exprs::summary(&p)))?;
         }
         let links = self.links_of(id)?;

@@ -219,6 +219,7 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
             on_commit,
             generation,
             CalcForm {
+                method: Some(ses_calc_ui::MethodRef(&ConcreteColumnCalc)),
                 schema: schema.clone(),
                 locked: save.locked(),
                 uses: save.uses(),
