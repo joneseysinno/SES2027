@@ -356,12 +356,25 @@ was removed in ADR 0035; the generated form is the only input screen.
 
 ## Reports, the audit textbook and the re-check (ADR 0046, ADR 0069)
 
-Every analysis sheet prints the same documents through `ses-report`: the
-three result levels (ADR 0078: **Summary** one page, **Report**, **Detailed**
-with a picture beside every step) and the audit textbook. The detailed level
-comes from `Method::work` (steps, `StepFigure`s that name the steps they
-belong to, key results for the summary); call `SheetDoc::work_from(&Method,
-&result_json)`. `ses-calcs/src/levels.rs` checks it on every golden case.
+A sheet's result is one graph, and everything people read or print is a
+slice of it (`ses-report`, ADR 0132): **One page**, **Detailed**, **Audit**,
+and the views engineers make. `ResultGraph::of(&Sheet)` is the graph,
+`Slice` says what to show, and `slice::page(&Sheet, &Slice)` is the page, the
+same on screen and on paper. The steps, `StepFigure`s and key results come
+from `Method::work`; call `SheetDoc::work_from(&Method, Some(&result))`.
+`ses-calcs/src/levels.rs` checks them on every golden case.
+`cargo run -p ses-report --example slices -- <folder> [method]` writes the
+three views of every golden case.
+
+* **Criteria sheets**: `ses_criteria::criteria_work` runs the sheet with a
+  traced code frame (`Frame::traced`), so each provision it evaluates
+  becomes a step; `work::hand` adds the sheet's own arithmetic.
+* **Made views**: space 80, one document each (`keys::result_view`), shared
+  by the office; `/api/analysis/result-views`.
+* **The audit** (`ses_book::audit`): marks per engineer, two to agree;
+  one sheet in `ONE_IN` picked for a check until the calculator is marked
+  proven. `/books/{method}/proven`, `/books/{method}/sheets/{sheet}`,
+  `/picked-sheets`.
 
 * **Free bodies** (ADR 0087): build a `ses_calc::fbd::FreeBody` (nodes,
   members, actions; `hold`, `fix` or `cut` add the reactions by statics;
@@ -379,14 +392,12 @@ belong to, key results for the summary); call `SheetDoc::work_from(&Method,
   sheet (the retaining wall's `work_steps`). Pass the steps to `CalcForm`
   (`steps`) so the input usage graph can find them.
 * **`SheetDoc`** (`suites/analysis-ui/src/report.rs`): built from the method,
-  title and input, then `.governing(..)`, `.steps(..)`, `.warnings(..)`,
-  `.linked(..)`, `.engineer(..)`. `doc.report(|rep| report_body(rep, ..))`
-  prints the report. The shared head comes first (verdict and governing
-  ratios), then the sheet's own tables, then inputs by pod with their
-  pictures, steps and notes. `doc.textbook(book)` prints the audit
-  textbook. `PrintCommand { on_print, audit: Some(doc.clone()) }` offers
-  "Print report" and "Audit textbook" (which fetches the method's book with
-  its marks, or the built-in text offline).
+  title and input, then `.governing(..)`, `.work_from(..)`, `.own(..)` (the
+  sheet's result tables, a heading each), `.schedules(..)`, `.warnings(..)`,
+  `.engineer(..)`; `SheetDoc::criteria(id, ..)` for a criteria sheet. Hand
+  it to `ResultsPage { doc, sheet }`: it draws the picker, the open view
+  and the one Print button. `sheet` is the run, or the project for a
+  criteria sheet: what a random check is about.
 * **Audit textbook** (`ses-book`, ADR 0069): a method's commentary is a
   `.book` file in `crates/ses-book/books/` (add it to `ses_book::SOURCES`),
   imported into the graph at start. Each topic names the sheet steps it

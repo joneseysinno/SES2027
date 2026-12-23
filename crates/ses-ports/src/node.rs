@@ -397,7 +397,8 @@ pub mod spaces {
     pub const PULL_PIECE: SpaceDecl = SpaceDecl::new(79, "pull_piece");
 
     // A results view an engineer made (ADR 0132): its name and what it
-    // shows. Office wide, no project's data. `view.made_by` (view, person).
+    // shows. Office wide, no project's data. `result_view.made_by`
+    // (view, person).
     // Allocated.
     pub const RESULT_VIEW: SpaceDecl = SpaceDecl::new(80, "result_view");
 

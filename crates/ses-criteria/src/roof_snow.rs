@@ -1080,7 +1080,8 @@ fn drift_view(s: &Step, u: &Block, l: &Block, ss: &StepSnow, gamma: f64) -> Opti
             points: vec![[0.0, hl + hb], [0.0, hl + hb + d.height], [w, hl + hb + h_end], [w, hl + hb]],
             fill: Fill::Snow,
         });
-        items.push(Item::Label { id: format!("dl-{}", s.id), at: [w / 2.0 + 2.0, hl + hb + d.height + 2.5], text: format!("{which} drift pd {} psf over w {} ft", fmt(d.pd), fmt(d.width)), input: None });
+        items.push(Item::Dim { id: format!("dw-{}", s.id), a: [0.0, hl + hb + d.height], b: [w, hl + hb + h_end], offset: 1.5, text: format!("w {} ft", fmt(d.width)), input: None });
+        items.push(Item::Label { id: format!("dl-{}", s.id), at: [w / 2.0 + 2.0, hl + hb + d.height + 2.5], text: format!("{which} drift pd {} psf", fmt(d.pd)), input: None });
     }
     if let Some(psf) = ss.sliding_psf {
         let w = ss.sliding_width;

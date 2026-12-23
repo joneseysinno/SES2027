@@ -86,14 +86,13 @@ fn all_pictures() -> Vec<(String, View)> {
 
 /// What a drafter would mark up, at a narrow pod, a pod and a printed page.
 /// The limits only go down: lower one when a change does better, and fix the
-/// picture rather than raise it. (Raised once, by ADR 0132: the criteria
-/// sheets' own pictures were not counted before.) `SES_FAULTS=1` lists what is left.
+/// picture rather than raise it. `SES_FAULTS=1` lists what is left.
 #[test]
 fn pictures_read_at_every_width() {
     const LIMITS: [(&str, Page, Faults); 3] = [
-        ("narrow", screen(360.0), Faults { smallest: 11.0, overlaps: 0, crossed: 66, cut_off: 0 }),
-        ("pod", screen(560.0), Faults { smallest: 11.0, overlaps: 0, crossed: 45, cut_off: 0 }),
-        ("print", PRINT, Faults { smallest: 11.0, overlaps: 0, crossed: 50, cut_off: 0 }),
+        ("narrow", screen(360.0), Faults { smallest: 11.0, overlaps: 0, crossed: 65, cut_off: 0 }),
+        ("pod", screen(560.0), Faults { smallest: 11.0, overlaps: 0, crossed: 42, cut_off: 0 }),
+        ("print", PRINT, Faults { smallest: 11.0, overlaps: 0, crossed: 48, cut_off: 0 }),
     ];
     /// `layout_print` picks the height.
     const PRINT: Page = Page { width: 690.0, height: 335.0, hold: None, to_scale: true };

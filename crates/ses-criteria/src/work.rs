@@ -7,7 +7,7 @@
 //! typed a second time, and a step cannot differ from the sheet: it is what
 //! the sheet ran.
 
-use ses_calc::sketch::View;
+use ses_calc::sketch::{Item, View};
 use ses_calc::work::{StepTable, Work, WorkStep};
 use ses_check::CalcError;
 
@@ -59,7 +59,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
             }
             out.pods = s.pods;
             out.pods.push(SheetPod { id: "roof_snow".into(), title: FLAT_ROOF.into(), lines: s.lines, notes: vec![] });
-            out.views = s.views;
+            out.views = own_items(s.views);
             out.notes = s.assumptions;
             })
         }
@@ -85,18 +85,18 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
                 ));
             }
             out.pods = s.pods;
-            out.views = s.views;
+            out.views = own_items(s.views);
             out.notes = s.notes;
             Ok(())
         }
         crate::WIND_BUILDING_ID => {
             let s = crate::wind_building(c, &frame);
-            (out.pods, out.views, out.notes) = (s.pods, s.views, s.notes);
+            (out.pods, out.views, out.notes) = (s.pods, own_items(s.views), s.notes);
             Ok(())
         }
         crate::WIND_CC_ID => {
             let s = crate::wind_cc(c, &frame);
-            (out.pods, out.views, out.notes) = (s.pods, s.views, s.notes);
+            (out.pods, out.views, out.notes) = (s.pods, own_items(s.views), s.notes);
             Ok(())
         }
         crate::BUILDING_CRITERIA_ID => {
@@ -106,7 +106,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
             Ok(())
         }
         crate::GEOMETRY_ID => crate::evaluate_geometry(c).map(|s| {
-            (out.pods, out.views) = (s.pods, s.views);
+            (out.pods, out.views) = (s.pods, own_items(s.views));
             out.notes = s.problems.into_iter().chain(s.assumptions).collect();
         }),
         crate::BUILDING_LOADS_ID => crate::evaluate_building_loads(c).map(|s| {
@@ -133,6 +133,38 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
         out.work.key = key_lines(&out.pods);
         out
     }))
+}
+
+/// The report's pictures without the building's own sizes, which the
+/// geometry sheet draws: a picture shows what its sheet is responsible for.
+/// Done here and not in the sheet, whose stored result keeps its drawing.
+fn own_items(mut views: Vec<View>) -> Vec<View> {
+    for v in &mut views {
+        let items = &mut v.sketch.items;
+        if v.id == "wind-shear" {
+            items.retain(|i| !matches!(i, Item::Dim { .. }));
+        } else if v.id.starts_with("drift-") {
+            // The drift's width reads in its label: its dimension line lies
+            // on the labels around it.
+            let mut width = String::new();
+            items.retain(|i| match i {
+                Item::Dim { id, text, .. } if id.starts_with("dw-") => {
+                    width.clone_from(text);
+                    false
+                }
+                Item::Dim { id, .. } => !(id.starts_with("ll-") || id.starts_with("lu-")),
+                _ => true,
+            });
+            for i in items {
+                if let Item::Label { id, text, .. } = i
+                    && id.starts_with("dl-")
+                {
+                    *text = format!("{text} over {width}");
+                }
+            }
+        }
+    }
+    views
 }
 
 /// The values other sheets read (a line with a concept), for one page. A

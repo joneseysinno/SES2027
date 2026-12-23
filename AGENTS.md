@@ -159,7 +159,9 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     at a time: [docs/plans/system-core.md](docs/plans/system-core.md).
 
 17. **Every analysis sheet prints through `ses-report`.** Build a
- `SheetDoc`. Wire `PrintCommand { on_print, audit: Some(doc.clone()) }`. Show results with
+ `SheetDoc` (`work_from`, `own` for the sheet's tables, `schedules` for what
+ gets built; `SheetDoc::criteria` for a criteria sheet) and hand it to
+ `ResultsPage { doc, sheet }`, which shows and prints every view. Show results with
  `Verdict`, `ResultTable` and `StepList`, and pass `steps` to `CalcForm`.
  Never write a sheet-local report, step card or result-table CSS. Every
  input pod names a picture (`Group::view`). Printed substitutions must
@@ -187,16 +189,18 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  [docs/architecture/files.md](docs/architecture/files.md) and
  [ADR 0053](docs/decisions/0053-project-files-and-a-document-library.md).
 
-19. **Every calculation sheet has three result levels** (aj, 2026-12-15):
- a **summary** (one page: verdict, worst ratio of each check, key results,
- one picture), the **report** (today's intermediate summary with the
- sheet's tables), and **detailed** results, in which every step shows its
+19. **Results are slices of one graph** (aj, 2026-12-22;
+ [ADR 0132](docs/decisions/0132-results-are-slices-of-one-graph.md)):
+ **one page** for the calc package, **detailed** with all the work, **audit**
+ for two engineers, and the views engineers make, on every analysis page.
+ A view is a `ses_report::Slice`; never write a print or a view of one
+ sheet by hand. In the detailed view every step shows its
  equation, the numbers in it and the answer, *beside a picture of what it
  works from* (a free body, a strain diagram, a model). A method supplies
  these through `Method::work` (`ses_calc::work::Work`: steps,
  `StepFigure`s naming their steps, key results); `SheetDoc::work_from`
- hands them to the print buttons. `ses-calcs/src/levels.rs` checks every
- golden case. A new calculator ships with all three; the `NOT_YET` list of
+ hands them to the views. `ses-calcs/src/levels.rs` checks every
+ golden case. A new calculator ships with all of it; the `NOT_YET` list of
  older ones may only shrink. See
  [ADR 0078](docs/decisions/0078-three-result-levels.md).
  **Draw forces with `ses_calc::fbd::FreeBody`** (nodes, members, actions;
