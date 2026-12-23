@@ -118,6 +118,16 @@ fn drawn(id: &str) -> Option<String> {
         "wall-on-floor" => a().wood([4, 44, 72, 16]).ply([4, 40, 72, 4]).cut([30, 34, 20, 6]).wood([30, 4, 20, 30]).down(&[35, 45], 33, 18),
         "wall-on-footing" => on_footing(),
         "wall-on-footing-holdowns" => on_footing().path("s", "M50 12h4v14h8v5H50z").path("n", "M55 24h6M58 24v30h5"),
+        // A holdown strap up the wall's face from inside the concrete.
+        "wall-on-footing-straps" => a()
+            .concrete([4, 38, 72, 22]).wood([4, 33, 72, 5]).wood([10, 4, 14, 29]).wood([50, 4, 8, 29]).steel([13, 8, 8, 30])
+            .path("n", "M13 39v14h8V39").heads(&[[17, 13], [17, 19], [17, 25]]),
+        "wall-on-floor-rim-straps" => a()
+            .concrete([4, 46, 72, 14]).wood([4, 28, 72, 18]).wood([4, 23, 72, 5]).wood([10, 2, 14, 21]).wood([50, 2, 8, 21]).steel([13, 5, 8, 41])
+            .path("n", "M13 47v9h8v-9").heads(&[[17, 9], [17, 14], [17, 19]]),
+        "wall-on-floor-straps" => a()
+            .wood([10, 2, 14, 16]).wood([50, 2, 8, 16]).wood([4, 18, 72, 4]).wood([4, 22, 72, 16]).wood([4, 38, 72, 6]).wood([10, 44, 14, 18]).wood([50, 44, 8, 18])
+            .steel([13, 5, 8, 54]).heads(&[[17, 9], [17, 14], [17, 49], [17, 54]]),
         "anchors" => a().concrete([4, 36, 72, 22]).wood([4, 28, 72, 8]).down(&[16, 40, 64], 26, 24),
         "clip" => a().wood([4, 40, 72, 16]).cut([28, 10, 14, 30]).path("s", "M42 22h4v18h14v4H42z").heads(&[[44, 27], [44, 34], [55, 42]]),
         "a35-each-block" => a()

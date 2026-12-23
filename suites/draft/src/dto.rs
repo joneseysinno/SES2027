@@ -435,6 +435,9 @@ pub struct DrawnDto {
     /// join them there (ADR 0089).
     #[serde(default)]
     pub junctions: Vec<JunctionDto>,
+    /// The makers' connectors in use, one entry a detail joined.
+    #[serde(default)]
+    pub hardware: Vec<HardwareDto>,
     /// How many of your edits can be undone and redone (ADR 0094).
     #[serde(default)]
     pub undo: usize,
@@ -478,6 +481,31 @@ pub struct JunctionDto {
 pub struct DetailOfferDto {
     pub proto: String,
     pub name: String,
+}
+
+/// A joined detail whose holdowns or straps come from a maker's table
+/// (ADR 0135).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct HardwareDto {
+    /// The connection, and the detail it is made from.
+    pub connection: String,
+    pub proto: String,
+    /// The wall it is on, by name.
+    pub on: String,
+    /// The value that names the product, and what it says.
+    pub param: String,
+    pub product: String,
+    /// The product is this place's own, not the detail's.
+    pub own: bool,
+    /// Allowable tension there, pounds, and the fasteners.
+    pub holds_lb: Option<f64>,
+    pub fasteners: String,
+    /// The floor's clear span there, inches, when it crosses one.
+    pub clear_in: Option<f64>,
+    /// The wall's stud depth, inches: how deep its end posts are.
+    pub depth_in: f64,
+    /// What does not fit or does not hold.
+    pub wrong: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
