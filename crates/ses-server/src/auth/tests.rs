@@ -330,3 +330,49 @@ fn prefs_are_a_cbor_node_linked_to_the_person_and_survive_a_restart() {
     assert_eq!(back.hidden_home_dashboards, vec!["invoices".to_string()]);
     assert_eq!(back.version, 2);
 }
+
+#[test]
+fn a_pay_rate_is_its_owners_alone_and_keeps_their_other_prefs() {
+    use rust_decimal::Decimal;
+    use ses_ports::ExpectVersion;
+    use ses_ports::auth::{PayRate, Prefs};
+    let dir = tempfile::tempdir().unwrap();
+    let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
+    graph.declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS]).unwrap();
+    let auth = Auth::new(graph).unwrap();
+    auth.ensure_admin("a@b.co", Some("correct horse battery".into())).unwrap();
+    let admin = auth.login("a@b.co", "correct horse battery").unwrap().principal;
+    let sam = auth
+        .create_person(NewPerson {
+            name: "Sam".into(),
+            email: "sam@b.co".into(),
+            password: "another long password".into(),
+            roles: vec![Role::Drafter],
+        })
+        .unwrap()
+        .id;
+    let pay = |cents| PayRate { hourly: Some(Decimal::new(cents, 2)) };
+
+    assert_eq!(auth.pay_rate(sam).unwrap(), PayRate::default());
+    let prefs = Prefs { hidden_home_dashboards: vec!["invoices".into()], version: 0 };
+    auth.set_prefs(sam, prefs, ExpectVersion { version: Some(0) }).unwrap();
+    assert_eq!(auth.set_pay_rate(sam, pay(8550)).unwrap(), pay(8550));
+
+    // The administrator's own answer is their own, and the directory they
+    // may read says nothing about pay.
+    assert_eq!(auth.pay_rate(admin.person).unwrap(), PayRate::default());
+    let seen = serde_json::to_string(&auth.list_people(&admin)).unwrap();
+    assert!(!seen.contains("85.5") && !seen.contains("pay"), "{seen}");
+
+    // Each half of the record survives a save of the other.
+    let kept = auth.prefs(sam).unwrap();
+    assert_eq!(kept.hidden_home_dashboards, ["invoices"]);
+    let version = Some(kept.version);
+    auth.set_prefs(sam, Prefs::default(), ExpectVersion { version }).unwrap();
+    assert_eq!(auth.pay_rate(sam).unwrap(), pay(8550));
+
+    assert!(matches!(auth.set_pay_rate(sam, pay(-100)), Err(SesError::Invalid(_))));
+    assert!(matches!(auth.set_pay_rate(sam, pay(2_000_000)), Err(SesError::Invalid(_))));
+    assert_eq!(auth.pay_rate(sam).unwrap(), pay(8550), "a refused figure changes nothing");
+    assert_eq!(auth.set_pay_rate(sam, pay(0)).unwrap(), PayRate::default());
+}

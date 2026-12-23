@@ -15,13 +15,13 @@ Context: a timer counted up and paused to zero cost. It gave no reason to start,
   * it counts once work goes on. Going straight to another task bills it to the task it followed. Stopping on a break does not bill it;
   * work that is not billable has no paid breaks.
 * **The entry says how much of it was break** (`TimeBody` field 10). The person sees it on the card and in My time, and the approver sees it before approving. Correcting the figure never leaves more break than time.
-* **The amount is what an invoice would charge** for the minutes on the clock, by the same rounding (`ses_ports::line_amount`), with today's total under it. A click hides amounts. `POST /api/invoice/rates-for` answers only people who may see billing; others see the clock and no money.
+* **The amount is what an invoice would charge** for the minutes on the clock, by the same rounding (`ses_ports::line_amount`), with today's total under it. A click hides amounts. `POST /api/invoice/rates-for` answers only people who may see billing; others see the clock and no money. **Replaced by [0142](0142-the-timer-shows-your-own-pay.md): the amount is the person's own pay.**
 
 ## Consequences
 
 * A pause under 20 minutes used to be free to the client and is now billed, on every timer. That is the rule aj asked for; whether a client's contract allows it is for the company to say.
 * Four 5-minute breaks in the first two hours are 20 minutes, so the fourth is not billed.
-* The amount is the client's rate, not what a contractor is paid. SES does not hold a contractor's own rate.
+* The amount is the client's rate, not what a contractor is paid. SES does not hold a contractor's own rate. (Until 0142.)
 
 ## Not yet
 
