@@ -209,6 +209,71 @@ pub fn cases() -> Vec<(&'static str, WoodBeamInput)> {
     out.into_iter().map(|(n, _, i)| (n, i)).collect()
 }
 
+/// The other way to read S-2: great room trusses that clear-span from the
+/// front wall to the rear porch beam (37.8 ft, the ridge at the middle) and
+/// do not bear on the back wall. The front wall and the porch beam each
+/// carry half; the back wall's headers carry no roof.
+fn clear_span() -> Vec<(&'static str, WoodBeamInput)> {
+    let s = Site::new();
+    let (l, eave) = (37.8, 1.2);
+    let unbalanced = || line("Unbalanced snow", "snow", s.unbalanced("great", l / 2.0, l));
+    // Porch uplift on the last 12.9 ft and the eave, and the great room's
+    // roof uplift with internal pressure on the 24.9 ft inside, each as
+    // much of it as reaches the porch beam. End zone values throughout.
+    let (porch_ft, inside_ft) = (12.9, 24.9);
+    let on_porch = porch_ft * (l - porch_ft / 2.0) / l + eave;
+    let on_inside = inside_ft * (inside_ft / 2.0) / l;
+    let inside = s.get("wind_building/great/ew/z2E") - s.get("wind_building/great/pi");
+    let front = |over: f64| {
+        vec![
+            s.roof("Trusses", "great", l / 2.0 + 1.0),
+            unbalanced(),
+            s.roof("Porch ledger", "porch", 3.7),
+            area("Sliding onto the porch", 3.7, &[("snow", s.get("step/great-porch/sliding_psf"))]),
+            wall_over(over),
+        ]
+    };
+    vec![
+        (
+            "B2-11",
+            porch(
+                14.5,
+                vec![
+                    s.roof("Trusses", "great", l / 2.0 + eave),
+                    unbalanced(),
+                    area("Porch uplift", on_porch, &[("wind", -s.get("wind_building/porch/upE"))]),
+                    area("Roof uplift inside", on_inside, &[("wind", inside)]),
+                ],
+            ),
+        ),
+        ("B2-1", header(3.0, front(6.0))),
+        ("B2-2", header(6.0, front(6.0))),
+        ("B2-3", header(6.0, vec![wall_over(6.0)])),
+        ("B2-4", header(14.0, vec![wall_over(6.0)])),
+    ]
+}
+
+/// The scheduled porch beam only works when the trusses bear on the back
+/// wall. Clear-spanning, it needs the deeper glulam on a full 6x6 post; the
+/// wall headers keep their sizes.
+#[test]
+fn clear_span_trusses_need_a_deeper_porch_beam() {
+    use ses_wood::beam::check_beam;
+    for (tag, i) in clear_span() {
+        let r = check_beam(&scheduled(tag, i)).unwrap();
+        assert_eq!(r.passes, tag != "B2-11", "{tag}");
+    }
+    let mut deep = scheduled("B2-11", clear_span().remove(0).1);
+    for s in &mut deep.supports {
+        s.length_in = 5.5;
+    }
+    let shallow = check_beam(&deep).unwrap();
+    assert!(!shallow.passes);
+    deep.depth_in = 16.5;
+    let r = check_beam(&deep).unwrap();
+    assert!(r.passes);
+}
+
 /// One size per tag, at every place the plan puts it.
 #[test]
 fn the_schedule_works_at_every_opening() {
