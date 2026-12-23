@@ -21,6 +21,10 @@ fn blank() -> Value {
 
 macro_rules! criteria_calc {
     ($ty:ident, $id:expr, $name:expr, $desc:expr, $eval:ident) => {
+        criteria_calc!($ty, $id, $name, $desc, $eval, DesignCriteria::default);
+    };
+    // `$start`: the criteria a new sheet opens with.
+    ($ty:ident, $id:expr, $name:expr, $desc:expr, $eval:ident, $start:path) => {
         pub struct $ty;
 
         impl Method for $ty {
@@ -41,7 +45,7 @@ macro_rules! criteria_calc {
     }
 
             fn blank(&self) -> Value {
-                blank()
+                serde_json::to_value($start()).unwrap_or(Value::Object(Default::default()))
             }
 
             fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
@@ -144,8 +148,9 @@ criteria_calc!(
     BuildingLoadsCalc,
     BUILDING_LOADS_ID,
     "Building loads",
-    "Building surfaces and ASCE 7-22 Table 4.3-1 live loads.",
-    evaluate_building_loads
+    "Building surfaces with their dead load, Table 4.3-1 live load and every other load, then the governing allowable stress and strength totals in the adopted ASCE 7 edition. Opens with the surfaces of a house.",
+    evaluate_building_loads,
+    DesignCriteria::residential_preset
 );
 
 /// Legacy id kept in the registry so old bookmarks resolve.
