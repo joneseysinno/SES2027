@@ -59,7 +59,7 @@ pub fn work_of(i: &ConcreteColumnInput, r: &ConcreteColumnResult) -> Work {
     let full = [Diagram::Axial, Diagram::Moment];
     for (n, t) in w.titles() {
         let named = |p: &str| t.strip_prefix(p).map(str::trim).and_then(|name| r.combos.iter().find(|c| c.name == name));
-        if t == "Section and steel" || t == "Ties" || t == "Spiral" {
+        if t == "Section and steel" || t == ses_calc::own::OWN_STEP || t == "Ties" || t == "Spiral" {
             w.add_view(&n, section());
         } else if t.starts_with("Service loads") {
             if let Some(c) = gov {

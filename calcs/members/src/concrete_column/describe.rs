@@ -1,94 +1,12 @@
-//! Inputs and pictures for the concrete column: the section with its bars
+//! Pictures for the concrete column: the section with its bars
 //! and ties, the column with its end moments and buckled shape, and the
 //! P–M interaction diagram with every combination's demand point.
 
-use serde_json::{Value, json};
-use ses_calc::loads::LoadList;
-use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
+use serde_json::Value;
 use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, Unit, View};
-use ses_calc::units::Dim;
 use ses_concrete::column::{ConcreteColumnInput, ConcreteColumnResult, Interaction, Shape, check_column};
 
 pub const GOVERNING: &[&str] = &["Axial and bending", "Axial, weak axis", "Slenderness kℓu/r", "Shear", "Steel ratio", "Bars", "Ties or spiral"];
-
-fn aci(loc: &str, title: &str) -> ClauseRef {
-    ClauseRef::new("aci-318-19", loc, title)
-}
-
-fn num(path: &str, label: &str, group: &str, unit: &str, dim: Dim) -> InputSpec {
-    InputSpec::new(path, label, group, Kind::number(dim, unit)).drives(GOVERNING)
-}
-
-fn bars() -> Vec<(&'static str, &'static str)> {
-    vec![("N3", "#3"), ("N4", "#4"), ("N5", "#5"), ("N6", "#6"), ("N7", "#7"), ("N8", "#8"), ("N9", "#9"), ("N10", "#10"), ("N11", "#11")]
-}
-
-fn shape_is(s: &str) -> When {
-    When::is("/shape", &[json!(s)])
-}
-
-pub fn schema() -> Schema {
-    Schema {
-        named_cells: Vec::new(),
-        loads: vec![
-            LoadList::new("/areas", "Tributary areas", "psf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")]),
-            LoadList::new("/axial", "Point loads", "lb", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")]),
-            LoadList::new("/moments", "End moments", "ft·lb", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")]),
-        ],
-        groups: vec![
-            Group::new("length", "Length and frame").view("length").note(
-                "ℓu is the clear height between floors or beams. Braced (nonsway) frames use k = 1.0 conservatively. From drafting, the height follows the column.",
-            ),
-            Group::new("section", "Section and reinforcement").view("section").note(
-                "For a rectangle, h is the side the entered moments bend (strong axis) and b the other. Bars are counted per face, corners included. f′c and fy link to the project; the office minimum is 2,500 psi.",
-            ),
-            Group::new("loads", "Axial loads").view("loads").report("interaction").note(
-                "Loads from the beam, floor or column above come along the force flow when it is linked in drafting. Add tributary areas (psf × width × length) or point loads in lb. The interaction diagram is with the results.",
-            ),
-            Group::new("moments", "End moments").view("moments").report("elevation").note(
-                "Unfactored end moments by case, ft·lb: x = 0 is the bottom, any other x the top. Single curvature (moments bending the column one way) is the severe case.",
-            ),
-            Group::new("optimizer", "Optimizer").view("section").note(
-                "The optimizer tries square (or round) sections from the smallest side up, each with the least steel that passes, and stops at the first that works. Use puts a row of the table on the sheet; Option adds one to the results and the print.",
-            ),
-        ],
-        inputs: vec![
-            num("/height_ft", "Unsupported length", "length", "ft", Dim::Length).symbol("ℓu").sketch("height").code(aci("6.2.5.1", "Slenderness effects may be neglected")),
-            num("/k", "Effective length factor", "length", "", Dim::Ratio).symbol("k").code(aci("6.6.4.4.2", "Critical buckling load")),
-            InputSpec::new("/sway", "Sway (unbraced) frame", "length", Kind::Toggle)
-                .help("Off when shear walls or braces stop the floor from moving sideways.")
-                .code(aci("6.6.4.6", "Moment magnification method: sway frames"))
-                .drives(GOVERNING),
-            InputSpec::new("/shape", "Shape", "section", Kind::choice(&[("rect", "Rectangular"), ("round", "Round")])).drives(GOVERNING),
-            num("/b_in", "b (narrow side)", "section", "in", Dim::Length).symbol("b").when(shape_is("rect")).sketch("b"),
-            num("/h_in", "h (bending side)", "section", "in", Dim::Length).symbol("h").when(shape_is("rect")).sketch("h"),
-            num("/dia_in", "Diameter", "section", "in", Dim::Length).symbol("D").when(shape_is("round")).sketch("dia"),
-            num("/cover_in", "Clear cover to ties", "section", "in", Dim::Length).code(aci("Table 20.5.1.3.1", "Specified concrete cover")),
-            InputSpec::new("/bar", "Bar", "section", Kind::choice(&bars())).drives(GOVERNING),
-            num("/bars_b", "Bars on each b face", "section", "", Dim::Ratio).when(shape_is("rect")).code(aci("10.7.3.1", "Minimum number of longitudinal bars")),
-            num("/bars_h", "Bars on each h face", "section", "", Dim::Ratio).when(shape_is("rect")),
-            num("/bars_round", "Bars", "section", "", Dim::Ratio).when(shape_is("round")),
-            InputSpec::new("/transverse", "Transverse steel", "section", Kind::choice(&[("ties", "Ties"), ("spiral", "Spiral")]))
-                .code(aci("Table 21.2.2", "Strength reduction factor"))
-                .drives(GOVERNING),
-            InputSpec::new("/tie", "Tie or spiral bar", "section", Kind::choice(&bars())).code(aci("25.7.2.2", "Tie bar size")).drives(GOVERNING),
-            num("/tie_spacing_in", "Tie spacing or spiral pitch", "section", "in", Dim::Length).code(aci("25.7.2.1", "Tie spacing")),
-            num("/fc", "f′c", "section", "psi", Dim::Pressure).symbol("f′c").code(aci("19.2.1.1", "Limits on f'c by application")),
-            num("/fy", "fy", "section", "psi", Dim::Pressure).symbol("fy"),
-            InputSpec::new("/self_weight", "Add column weight", "loads", Kind::Toggle).drives(GOVERNING),
-            InputSpec::new("/double_curvature", "Double curvature", "moments", Kind::Toggle)
-                .help("On when the end moments bend the column into an S (common in a braced frame with beams at both ends).")
-                .code(aci("6.6.4.5.3", "Factor Cm"))
-                .drives(GOVERNING),
-            InputSpec::new("/transverse_load", "Loads between the ends (Cm = 1)", "moments", Kind::Toggle).drives(GOVERNING),
-            InputSpec::new("/min_size_in", "Smallest side to try", "optimizer", Kind::number(Dim::Length, "in")),
-            InputSpec::new("/max_width_in", "Keep b at (0: square)", "optimizer", Kind::number(Dim::Length, "in"))
-                .help("A column inside an 8 in wall: b stays 8 in and h grows."),
-        ],
-        sketch: false,
-        layout: None,
-    }
-}
 
 pub fn views(i: &ConcreteColumnInput) -> Vec<View> {
     let r = check_column(i);
@@ -295,7 +213,9 @@ pub fn interaction_view(r: Option<&ConcreteColumnResult>) -> Sketch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::concrete_column::ConcreteColumnCalc;
+    use crate::concrete_column::{ConcreteColumnCalc, schema};
+    use ses_concrete::column::Transverse;
+    use serde_json::json;
     use ses_calc::Method;
 
     #[test]
@@ -314,7 +234,7 @@ mod tests {
         }
         for spec in &s.inputs {
             assert!(s.groups.iter().any(|g| g.id == spec.group), "{}", spec.group);
-            assert!(blank.pointer(&spec.path).is_some(), "missing {}", spec.path);
+            assert!(blank.pointer(&spec.path).is_some() || spec.path.starts_with("/own/"), "missing {}", spec.path);
             if let Some(id) = &spec.sketch {
                 let drawn = pictures.iter().chain(&pictures_round).any(|v| v.sketch.items.iter().any(|item| item.id() == Some(id.as_str())));
                 assert!(drawn, "sketch {id} is not drawn");
@@ -328,6 +248,32 @@ mod tests {
         assert_eq!(labels, GOVERNING);
         for v in pictures.iter().chain(&pictures_round) {
             assert!(v.sketch.bounds().is_some(), "{} is empty", v.id);
+        }
+    }
+
+    /// Every value the check works with has a box, and typing in it moves
+    /// only the checks the box names.
+    #[test]
+    fn a_box_names_every_check_it_moves() {
+        use ses_concrete::column::own::{OwnValues, assumed};
+        let s = schema();
+        for (name, ..) in OwnValues::FIELDS {
+            assert!(s.input(&format!("/own/{name}")).is_some(), "{name} has no box");
+        }
+        let slender = ConcreteColumnInput { height_ft: 18.0, h_in: 14.0, ..ConcreteColumnInput::default() };
+        let spiral = ConcreteColumnInput { shape: Shape::Round, transverse: Transverse::Spiral, tie_spacing_in: 2.5, ..slender.clone() };
+        for i in [ConcreteColumnInput::default(), slender, spiral] {
+            let ratios = |i: &ConcreteColumnInput| super::super::governing(&check_column(i).expect("a column"));
+            let base = ratios(&i);
+            for a in assumed(&i) {
+                let spec = s.input(&format!("/own/{}", a.name)).expect("a box");
+                let mut typed = serde_json::to_value(&i).expect("json");
+                typed["own"] = json!({ a.name: if a.value == 0.0 { 0.1 } else { a.value * 0.9 } });
+                let t: ConcreteColumnInput = serde_json::from_value(typed).expect("an input");
+                for (g, b) in ratios(&t).iter().zip(&base) {
+                    assert!(g.ratio == b.ratio || (g.ratio - b.ratio).abs() < 1e-9 || spec.drives.contains(&g.label), "{} moves {}", a.name, g.label);
+                }
+            }
         }
     }
 

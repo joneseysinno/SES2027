@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1212 provisions, 266 equations (each with golden cases), 1433 table rows.
+Library: 15 editions, 1214 provisions, 266 equations (each with golden cases), 1433 table rows.
 
 ## ASCE 7-16
 
@@ -151,6 +151,7 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **Table 9.6.3.3** Minimum shear reinforcement: number or title
 - **9.7.6.2.2** Maximum spacing of shear reinforcement: number or title
 - **9.9.1.1** Deep beams: number or title
+- **10.3.1** Dimensional limits: number or title
 - **11.2.3.1** Effective length for a concentrated load: number or title
 - **11.5.3.1** Simplified axial strength of a wall: number or title
 - **Table 11.5.3.2** Effective length factor k for walls: number or title
@@ -192,6 +193,7 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **21.2.4** Shear strength reduction factor for earthquake effects: number or title
 - **21.2.4.1** phi of 0.60 when nominal shear is below the shear that develops Mn: number or title
 - **22.5.1.2** Upper limit on shear reinforcement: number or title
+- **22.5.2.2** Effective depth of round sections in shear: number or title
 - **22.5.8.5.3** Shear strength from perpendicular stirrups: number or title
 - **22.8.3.2** Design bearing strength: number or title
 - **23.2.7** Angle between a strut and a tie: number or title

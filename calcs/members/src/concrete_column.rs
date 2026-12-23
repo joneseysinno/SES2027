@@ -5,13 +5,18 @@
 //! [`ses_concrete::column::optimize`].
 
 mod describe;
+mod inputs;
 pub mod page;
 pub mod work;
 
-pub use describe::{GOVERNING, interaction_view, schema, section_view, views};
+pub use describe::{GOVERNING, interaction_view, section_view, views};
+pub use inputs::schema;
 use serde_json::{Value, json};
 use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome, Pass, Port, PortKind};
+use ses_calc::exprs::Derived;
+use ses_calc::schema::InUse;
 use ses_check::CalcError;
+use ses_concrete::column::own::{Basis, assumed};
 pub use ses_concrete::column::{
     ConcreteColumnInput, ConcreteColumnOption, ConcreteColumnPick, ConcreteColumnResult, Shape,
     Transverse, check_and_optimize, check_column, optimize, size_options,
@@ -57,7 +62,10 @@ impl Method for ConcreteColumnCalc {
         // 2.0.0 (2026-12-15): strength rows are the project's ASCE 7 2.3.1 and
         // 2.3.6 from the code library, not ACI Table 5.3.1's 7-16 copy (7-22
         // snow: 1.0S, 0.3S, 0.15S).
-        MethodVersion::new(2, 0, 0)
+        // 2.1.0 (2026-12-23): every factor, property and limit the check
+        // works with is an input, and so are k and ℓu of the weak axis. Left
+        // alone, no number changes (ADR 0138).
+        MethodVersion::new(2, 1, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -92,7 +100,16 @@ impl Method for ConcreteColumnCalc {
     }
 
     fn schema(&self) -> Option<ses_calc::Schema> {
-        Some(describe::schema())
+        Some(schema())
+    }
+
+    fn in_use(&self, input: &Value) -> Vec<InUse> {
+        facts(input).0
+    }
+
+    /// The steel, the gross area and the shear depth, for expressions.
+    fn derived(&self, input: &Value) -> Vec<Derived> {
+        facts(input).1
     }
 
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
@@ -136,6 +153,24 @@ impl Method for ConcreteColumnCalc {
             ses_calc::schema::set(input, "/tie_spacing_in", json!(12.0));
         }
     }
+}
+
+/// What each blank box means, and what the sheet works out.
+fn facts(input: &Value) -> (Vec<InUse>, Vec<Derived>) {
+    type Facts = (Vec<InUse>, Vec<Derived>);
+    thread_local!(static LAST: crate::assumed::Recent<Facts> = const { crate::assumed::Recent::new() });
+    LAST.with(|l| {
+        l.get(input, || {
+            let Ok(i) = serde_json::from_value::<ConcreteColumnInput>(input.clone()) else { return Facts::default() };
+            let mut derived = Vec::new();
+            if let Ok(s) = ses_concrete::column::section(&i) {
+                derived.push(Derived::new("Ag", "Gross area", "in²", s.ag, &["/shape", "/b_in", "/h_in", "/dia_in"]));
+                derived.push(Derived::new("Ast", "Steel area", "in²", s.ast, &["/bar", "/bars_b", "/bars_h", "/bars_round"]));
+                derived.push(Derived::new("dv", "Shear depth", "in", Basis::shear(&i, &s).1, &["/cover_in", "/tie", "/bar", "/own/d_h"]));
+            }
+            (crate::own_inputs::in_use(assumed(&i), &[]), derived)
+        })
+    })
 }
 
 pub fn governing(r: &ConcreteColumnResult) -> Vec<Governing> {

@@ -208,7 +208,11 @@ fn the_concrete_pages_check_aci_equations_against_the_library() {
             .into_iter()
             .filter(|a| matches!(a.against, ses_codes::page_check::Against::Library { .. }))
             .collect();
-        assert_eq!(library.len(), 3, "{}: {library:?}", case.name);
+        // A value the engineer set is not worked, and lightweight concrete's
+        // Ec is the other equation.
+        let typed = usize::from(case.input.pointer("/own/ec").is_some() || case.input.pointer("/own/wc_pcf").is_some())
+            + usize::from(case.input.pointer("/own/ei").is_some());
+        assert_eq!(library.len(), 3 - typed, "{}: {library:?}", case.name);
         assert!(library.iter().all(|a| a.agrees), "{}: {library:?}", case.name);
     }
     let m = registry().find("concrete.beam").expect("registered");

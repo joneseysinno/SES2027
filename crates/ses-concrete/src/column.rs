@@ -36,6 +36,9 @@ use ses_check::{CaseLoad, CaseLoads, Check, LoadCase, Step, aci, asce};
 
 use crate::ES;
 use crate::rebar::Bar;
+use own::Basis;
+
+pub mod own;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -109,6 +112,10 @@ pub struct ConcreteColumnInput {
     /// ASCE 7 edition key of the load combinations (`asce-7-22`): the
     /// project's. Empty means the SES default.
     pub asce7: String,
+    /// The engineer's own factors, properties and limits; blank ones are
+    /// the calculator's.
+    #[serde(skip_serializing_if = "own::is_blank")]
+    pub own: own::OwnValues,
 }
 
 impl Default for ConcreteColumnInput {
@@ -161,6 +168,7 @@ impl Default for ConcreteColumnInput {
             max_width_in: 0.0,
             min_size_in: 10.0,
             asce7: String::new(),
+            own: own::OwnValues::default(),
         }
     }
 }
@@ -432,11 +440,17 @@ pub fn section(i: &ConcreteColumnInput) -> Result<ColumnSection, String> {
         }
     }
     let ast = bars.len() as f64 * i.bar.area();
-    Ok(ColumnSection { label, ag, ast, rho: ast / ag, ig, h, b, bars, to_bar, weight_plf: ag / 144.0 * 150.0 })
+    Ok(ColumnSection { label, ag, ast, rho: ast / ag, ig, h, b, bars, to_bar, weight_plf: ag / 144.0 * i.own.wc_pcf.unwrap_or(150.0) })
 }
 
 fn trim(x: f64) -> String {
     if (x - x.round()).abs() < 1e-9 { format!("{x:.0}") } else { format!("{x:.2}") }
+}
+
+/// Up to four decimals, no trailing zeros.
+fn short(x: f64) -> String {
+    let s = format!("{x:.4}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// Concrete in compression for a block of depth `a`: area, in², and its
@@ -461,14 +475,14 @@ fn block(i: &ConcreteColumnInput, depth: f64, width: f64, a: f64) -> (f64, f64) 
     }
 }
 
-fn phi_of(et: f64, ety: f64, spiral: bool) -> f64 {
-    let lo = if spiral { 0.75 } else { 0.65 };
+/// φ from `lo` (compression-controlled) to `hi` (tension-controlled).
+fn phi_of(et: f64, ety: f64, lo: f64, hi: f64) -> f64 {
     if et >= ety + 0.003 {
-        0.90
+        hi
     } else if et <= ety {
         lo
     } else {
-        lo + (0.90 - lo) * (et - ety) / 0.003
+        lo + (hi - lo) * (et - ety) / 0.003
     }
 }
 
@@ -479,11 +493,9 @@ pub fn interaction(i: &ConcreteColumnInput, sec: &ColumnSection, strong: bool) -
     let depths: Vec<f64> = sec.bars.iter().map(|p| depth / 2.0 - if strong { p.y } else { p.x }).collect();
     let as1 = i.bar.area();
     let (fc, fy) = (i.fc, i.fy);
-    let b1 = beta1(fc);
+    let Basis { beta1: b1, phi_c, phi_t, cap, .. } = Basis::of(i);
     let ety = fy / ES;
-    let spiral = i.transverse == Transverse::Spiral;
     let po = 0.85 * fc * (sec.ag - sec.ast) + fy * sec.ast;
-    let (cap, phi_c) = if spiral { (0.85, 0.75) } else { (0.80, 0.65) };
     let phi_pn_max = phi_c * cap * po;
     let dt = depths.iter().copied().fold(0.0, f64::max);
     let point = |c: f64| -> PmPoint {
@@ -502,7 +514,7 @@ pub fn interaction(i: &ConcreteColumnInput, sec: &ColumnSection, strong: bool) -
             mn += as1 * fs * (depth / 2.0 - d);
         }
         let et = 0.003 * (dt - c) / c;
-        let phi = phi_of(et, ety, spiral);
+        let phi = phi_of(et, ety, phi_c, phi_t);
         PmPoint {
             c,
             pn: pn / 1000.0,
@@ -521,14 +533,14 @@ pub fn interaction(i: &ConcreteColumnInput, sec: &ColumnSection, strong: bool) -
         points.push(point(c));
     }
     let pnt = fy * sec.ast;
-    points.push(PmPoint { c: 0.0, pn: -pnt / 1000.0, mn: 0.0, phi: 0.9, phi_pn: -0.9 * pnt / 1000.0, phi_mn: 0.0 });
+    points.push(PmPoint { c: 0.0, pn: -pnt / 1000.0, mn: 0.0, phi: phi_t, phi_pn: -phi_t * pnt / 1000.0, phi_mn: 0.0 });
     let cb = 0.003 / (0.003 + ety) * dt;
     let bal = point(cb);
     Interaction {
         axis: if strong { "strong".into() } else { "weak".into() },
         po_kip: po / 1000.0,
         phi_pn_max_kip: phi_pn_max / 1000.0,
-        phi_pnt_kip: 0.9 * pnt / 1000.0,
+        phi_pnt_kip: phi_t * pnt / 1000.0,
         points,
         balanced: (bal.phi_pn, bal.phi_mn),
     }
@@ -638,22 +650,25 @@ pub fn check_column(i: &ConcreteColumnInput) -> Result<ConcreteColumnResult, Str
     if !(i.k > 0.0) {
         return Err("k must be greater than zero".into());
     }
+    own::refuse(&i.own)?;
+    let own = own::replaced(i);
+    let basis = Basis::of(i);
     let sec = section(i)?;
     let c = cases(i, &sec);
     let strong = interaction(i, &sec, true);
     let weak = (i.shape == Shape::Rect).then(|| interaction(i, &sec, false));
     let round = i.shape == Shape::Round;
-    let r_strong = if round { 0.25 * sec.h } else { 0.3 * sec.h };
-    let r_weak = if round { 0.25 * sec.b } else { 0.3 * sec.b };
+    let r_strong = basis.r_h * sec.h;
+    let r_weak = basis.r_h * sec.b;
     let lu = i.height_ft * 12.0;
-    let ec = 57_000.0 * i.fc.sqrt();
+    let ec = basis.ec;
     let ig_weak = if round { sec.ig } else { sec.h * sec.b.powi(3) / 12.0 };
     let pd = c.p[0];
 
     // Shear capacity (22.5): d = 0.8 of the depth for a round section.
-    let (bw, dv) = if round { (sec.h, 0.8 * sec.h) } else { (sec.b, sec.h - sec.to_bar) };
-    let av = 2.0 * i.tie.area();
-    let vs = if i.tie_spacing_in > 0.0 { av * i.fy.min(60_000.0) * dv / i.tie_spacing_in } else { 0.0 };
+    let (bw, dv) = Basis::shear(i, &sec);
+    let av = basis.legs * i.tie.area();
+    let vs = if i.tie_spacing_in > 0.0 { av * basis.fyt.min(60_000.0) * dv / i.tie_spacing_in } else { 0.0 };
 
     let mut combos_out = Vec::new();
     let mut phi_vn_min = f64::INFINITY;
@@ -691,51 +706,51 @@ pub fn check_column(i: &ConcreteColumnInput) -> Result<ConcreteColumnResult, Str
             let ratio_m = if m2 < 1e-9 { -1.0 } else if i.double_curvature { m1 / m2 } else { -m1 / m2 };
             let vu = vu_l + if i.double_curvature { (m1 + m2) / i.height_ft } else { (m2 - m1) / i.height_ft };
             let klu_r = i.k * lu / r_strong;
-            let limit = if i.sway { 22.0 } else { (34.0 + 12.0 * ratio_m).min(40.0) };
+            let limit = i.own.limit.unwrap_or(if i.sway { 22.0 } else { (34.0 + 12.0 * ratio_m).min(40.0) });
             let pu_lb = pu;
-            let beta = if i.sway { 0.0 } else if pu_lb > 0.0 { (1.2 * pd / pu_lb).clamp(0.0, 1.0) } else { 0.0 };
-            let ei = 0.4 * ec * sec.ig / (1.0 + beta);
+            let beta = i.own.beta_dns.unwrap_or(if i.sway || pu_lb <= 0.0 { 0.0 } else { (1.2 * pd / pu_lb).clamp(0.0, 1.0) });
+            let ei = basis.ei * ec * sec.ig / (1.0 + beta);
             let pc = std::f64::consts::PI.powi(2) * ei / (i.k * lu).powi(2) / 1000.0;
             let pu_k = pu / 1000.0;
-            let m2_min = (pu_k.max(0.0) * (0.6 + 0.03 * sec.h) / 12.0).max(0.0);
+            let m2_min = (pu_k.max(0.0) * Basis::e_min(i, &sec).0 / 12.0).max(0.0);
             let slender = klu_r > limit;
             let (mut cm, mut delta, mut mc) = (1.0, 1.0, m2);
             if slender {
-                if pu_k >= 0.75 * pc {
+                if pu_k >= basis.phi_k * pc {
                     delta = f64::INFINITY;
                     mc = f64::INFINITY;
                 } else if i.sway {
-                    delta = (1.0 / (1.0 - pu_k / (0.75 * pc))).max(1.0);
+                    delta = (1.0 / (1.0 - pu_k / (basis.phi_k * pc))).max(1.0);
                     mc = delta * m2.max(m2_min);
                 } else {
                     let m2u = if m2 < m2_min { m2_min } else { m2 };
-                    cm = if m2 < m2_min || i.transverse_load { 1.0 } else { 0.6 - 0.4 * ratio_m };
-                    delta = (cm / (1.0 - pu_k / (0.75 * pc))).max(1.0);
+                    cm = i.own.cm.unwrap_or(if m2 < m2_min || i.transverse_load { 1.0 } else { 0.6 - 0.4 * ratio_m });
+                    delta = (cm / (1.0 - pu_k / (basis.phi_k * pc))).max(1.0);
                     mc = delta * m2u;
                 }
             }
             let mut ratio = pm_ratio(&strong, pu_k, mc);
-            if klu_r > 100.0 {
+            if klu_r > basis.klu_max {
                 ratio = f64::INFINITY;
             }
             // Weak axis: only the minimum moment, when slender.
             let (mut mc_weak, mut ratio_weak) = (0.0, 0.0);
             if let Some(w) = &weak {
-                let klu_rw = i.k * lu / r_weak;
+                let klu_rw = basis.k_weak * basis.lu_weak / r_weak;
                 // Only the minimum moment acts: Cm = 1, as single curvature (M1/M2 = −1).
-                let limit_w = 22.0;
+                let limit_w = basis.limit_weak;
                 if klu_rw > limit_w {
-                    let eiw = 0.4 * ec * ig_weak / (1.0 + beta);
-                    let pcw = std::f64::consts::PI.powi(2) * eiw / (i.k * lu).powi(2) / 1000.0;
-                    let mmin = (pu_k.max(0.0) * (0.6 + 0.03 * sec.b) / 12.0).max(0.0);
-                    mc_weak = if pu_k >= 0.75 * pcw { f64::INFINITY } else { mmin / (1.0 - pu_k / (0.75 * pcw)) };
+                    let eiw = basis.ei * ec * ig_weak / (1.0 + beta);
+                    let pcw = std::f64::consts::PI.powi(2) * eiw / (basis.k_weak * basis.lu_weak).powi(2) / 1000.0;
+                    let mmin = (pu_k.max(0.0) * Basis::e_min(i, &sec).1 / 12.0).max(0.0);
+                    mc_weak = if pu_k >= basis.phi_k * pcw { f64::INFINITY } else { mmin / (1.0 - pu_k / (basis.phi_k * pcw)) };
                 }
-                ratio_weak = if klu_rw > 100.0 { f64::INFINITY } else { pm_ratio(w, pu_k, mc_weak) };
+                ratio_weak = if klu_rw > basis.klu_max { f64::INFINITY } else { pm_ratio(w, pu_k, mc_weak) };
             }
             // Shear strength with this axial load (Table 22.5.5.1 (a)).
             let nu_term = (pu / (6.0 * sec.ag)).min(0.05 * i.fc);
-            let vc = ((2.0 * i.fc.sqrt() + nu_term) * bw * dv).max(0.0);
-            let phi_vn = 0.75 * (vc + vs) / 1000.0;
+            let vc = ((2.0 * basis.lambda * i.fc.sqrt() + nu_term) * bw * dv).max(0.0);
+            let phi_vn = basis.phi_v * (vc + vs) / 1000.0;
             phi_vn_min = phi_vn_min.min(phi_vn);
             combos_out.push((
                 ColumnCombo { name: label, pu: pu_k, m1, m2, klu_r, limit, slender, cm, pc, delta, m2_min, mc, mc_weak, ratio, ratio_weak, vu },
@@ -777,20 +792,21 @@ pub fn check_column(i: &ConcreteColumnInput) -> Result<ConcreteColumnResult, Str
         ratio: if weak.is_some() { gw.ratio_weak } else { 0.0 },
         combo: if weak.is_some() { gw.name.clone() } else { "round: as strong axis".into() },
     });
-    let klu_r = (i.k * lu / r_strong).max(i.k * lu / r_weak);
-    items.push(item("Slenderness kℓu/r", klu_r, 100.0, "", if i.sway { "sway" } else { "nonsway" }));
+    let klu_r = (i.k * lu / r_strong).max(basis.k_weak * basis.lu_weak / r_weak);
+    items.push(item("Slenderness kℓu/r", klu_r, basis.klu_max, "", if i.sway { "sway" } else { "nonsway" }));
     items.push(item("Shear", gv.0.vu, gv.1, "kips", &gv.0.name));
-    let rho_ratio = (0.01 / sec.rho).max(sec.rho / 0.08);
+    let (rho_min, rho_max) = (basis.rho_min, basis.rho_max);
+    let rho_ratio = (rho_min / sec.rho).max(sec.rho / rho_max);
     items.push(ColumnItem {
         name: "Steel ratio".into(),
         demand: sec.rho,
-        capacity: if sec.rho < 0.01 { 0.01 } else { 0.08 },
+        capacity: if sec.rho < rho_min { rho_min } else { rho_max },
         unit: "".into(),
         ratio: rho_ratio,
-        combo: "1% to 8%".into(),
+        combo: format!("{}% to {}%", short(rho_min * 100.0), short(rho_max * 100.0)),
     });
     // Bar count and clear spacing.
-    let min_bars = if i.transverse == Transverse::Spiral { 6.0 } else { 4.0 };
+    let min_bars = basis.bars_min;
     let n_bars = sec.bars.len() as f64;
     let spacing = {
         let mut s = f64::INFINITY;
@@ -801,7 +817,7 @@ pub fn check_column(i: &ConcreteColumnInput) -> Result<ConcreteColumnResult, Str
         }
         s - i.bar.dia()
     };
-    let need_clear = (1.5 * i.bar.dia()).max(1.5);
+    let need_clear = basis.clear;
     let bar_ratio = (min_bars / n_bars).max(if spacing.is_finite() && spacing > 0.0 { need_clear / spacing } else { f64::INFINITY });
     items.push(ColumnItem {
         name: "Bars".into(),
@@ -815,7 +831,7 @@ pub fn check_column(i: &ConcreteColumnInput) -> Result<ConcreteColumnResult, Str
     let least = sec.b.min(sec.h);
     let (tie_ratio, tie_text, s_max, rho_s, rho_s_min);
     if i.transverse == Transverse::Ties {
-        s_max = (16.0 * i.bar.dia()).min(48.0 * i.tie.dia()).min(least);
+        s_max = Basis::s_max(i, least);
         let need_tie = if i.bar.number() >= 11 { 4 } else { 3 };
         let size_ratio = if i.tie.number() >= need_tie { 0.0 } else { f64::INFINITY };
         tie_ratio = (i.tie_spacing_in / s_max).max(size_ratio);
@@ -826,12 +842,12 @@ pub fn check_column(i: &ConcreteColumnInput) -> Result<ConcreteColumnResult, Str
         let dc = sec.h - 2.0 * i.cover_in;
         let ach = std::f64::consts::PI * dc * dc / 4.0;
         rho_s = 4.0 * i.tie.area() / (dc * i.tie_spacing_in.max(1e-9));
-        rho_s_min = 0.45 * (sec.ag / ach - 1.0) * i.fc / i.fy.min(100_000.0);
+        rho_s_min = 0.45 * (sec.ag / ach - 1.0) * i.fc / basis.fyt.min(100_000.0);
         let clear = i.tie_spacing_in - i.tie.dia();
-        let pitch_ratio = if (1.0..=3.0).contains(&clear) { 0.0 } else { f64::INFINITY };
-        s_max = 3.0 + i.tie.dia();
+        let pitch_ratio = if (basis.pitch_min..=basis.pitch_max).contains(&clear) { 0.0 } else { f64::INFINITY };
+        s_max = basis.pitch_max + i.tie.dia();
         tie_ratio = (rho_s_min / rho_s).max(pitch_ratio);
-        tie_text = format!("ρs ≥ {:.4}, clear pitch 1 to 3 in", rho_s_min);
+        tie_text = format!("ρs ≥ {:.4}, clear pitch {} to {} in", rho_s_min, short(basis.pitch_min), short(basis.pitch_max));
     }
     items.push(ColumnItem {
         name: "Ties or spiral".into(),
@@ -850,8 +866,8 @@ pub fn check_column(i: &ConcreteColumnInput) -> Result<ConcreteColumnResult, Str
     if i.cover_in < 1.5 {
         notes.push("Cover under 1.5 in: a column not exposed to weather or earth needs 1.5 in to the ties (Table 20.5.1.3.1).".into());
     }
-    if klu_r > 100.0 {
-        notes.push("kℓu/r over 100: a nonlinear second-order analysis is required (6.2.6); this sheet does not give a strength.".into());
+    if klu_r > basis.klu_max {
+        notes.push(format!("kℓu/r over {}: a nonlinear second-order analysis is required (6.2.6); this sheet does not give a strength.", short(basis.klu_max)));
     }
     if i.sway {
         notes.push("Sway frame: δs uses this column's Pu/Pc for the story's ΣPu/ΣPc, and every end moment is treated as a sway moment (conservative).".into());
@@ -863,6 +879,10 @@ pub fn check_column(i: &ConcreteColumnInput) -> Result<ConcreteColumnResult, Str
         notes.push("Every corner bar and alternate bar needs a tie corner, and no bar may sit more than 6 in clear from a supported one (25.7.2.3): add cross-ties for more than 3 bars a face.".into());
     }
 
+    if !own.is_empty() {
+        notes.push(ses_calc::own::own_note(&own, &i.own.why));
+    }
+
     let mut link = CaseLoads::default();
     for (k, case) in LOAD_CASES.iter().enumerate() {
         let (p, v, m) = (c.p[k], c.v[k], c.bot[k]);
@@ -871,7 +891,7 @@ pub fn check_column(i: &ConcreteColumnInput) -> Result<ConcreteColumnResult, Str
         }
     }
 
-    let steps = steps(i, &sec, &c, &strong, &gov, r_strong, ec, gv.0.vu, gv.1, vs / 1000.0, &items);
+    let steps = steps(i, &sec, &c, &strong, &gov, r_strong, ec, gv.0.vu, gv.1, vs / 1000.0, &items, &own);
 
     Ok(ConcreteColumnResult {
         section: sec,
@@ -880,7 +900,7 @@ pub fn check_column(i: &ConcreteColumnInput) -> Result<ConcreteColumnResult, Str
         m_bot: c.bot,
         shear: c.v,
         ec,
-        beta1: beta1(i.fc),
+        beta1: basis.beta1,
         r_strong,
         r_weak,
         strong,
@@ -911,7 +931,9 @@ fn steps(
     phi_vn: f64,
     vs_k: f64,
     items: &[ColumnItem],
+    own: &[ses_calc::own::Replaced],
 ) -> Vec<Step> {
+    let basis = Basis::of(i);
     let mut out = Vec::new();
     let mut n = 0;
     let mut step = |title: &str, refs: Vec<ses_check::CodeRef>, formula: &str, subst: String, result: String, check: Option<Check>, note: &str| {
@@ -925,9 +947,13 @@ fn steps(
         shape_formula,
         format!("Ast = {} × {:.2} in²", sec.bars.len(), i.bar.area()),
         format!("Ag = {:.1} in², Ast = {:.2} in², ρg = {:.4}", sec.ag, sec.ast, sec.rho),
-        chk(items[4].ratio, format!("0.01 ≤ ρg = {:.4} ≤ 0.08", sec.rho)),
+        chk(items[4].ratio, format!("{} ≤ ρg = {:.4} ≤ {}", short(basis.rho_min), sec.rho, short(basis.rho_max))),
         &sec.label,
     );
+    if !own.is_empty() {
+        let (title, formula, was, now) = ses_calc::own::own_step(own, &i.own.why);
+        step(&title, vec![], &formula, was, now, None, "The steps below work with these.");
+    }
     step(
         "Service loads by case",
         vec![asce("2.3.1", "Strength load combinations of the adopted edition"), asce("2.3.6", "Strength combinations with seismic load effects")],
@@ -943,7 +969,7 @@ fn steps(
     step(
         "Pure compression and the axial cap",
         vec![aci("Eq. 22.4.2.2", "Nominal axial strength at zero eccentricity"), aci("Table 22.4.2.1", "Maximum axial strength"), aci("Table 21.2.2", "Strength reduction factor")],
-        "Po = 0.85·f′c·(Ag − Ast) + fy·Ast;  φPn,max = φ·(0.80 or 0.85)·Po",
+        &format!("Po = 0.85·f′c·(Ag − Ast) + fy·Ast;  φPn,max = φ·{}·Po", i.own.cap.map_or("(0.80 or 0.85)".to_string(), short)),
         format!(
             "Po = 0.85 × {} psi × ({:.1} − {:.2}) in² + {} psi × {:.2} in²",
             n0(i.fc), sec.ag, sec.ast, n0(i.fy), sec.ast
@@ -962,7 +988,7 @@ fn steps(
             aci("Table 21.2.2", "Strength reduction factor"),
         ],
         "εs = 0.003(c − di)/c;  fs = Es·εs ≤ fy;  a = β1·c;  Pn = 0.85f′c·A(a) + ΣAs·fs;  Mn = Σ about the centroid",
-        format!("β1 = {:.3};  εty = fy/Es = {:.5};  dt = {:.2} in", beta1(i.fc), i.fy / ES, sec.h - sec.to_bar),
+        format!("β1 = {:.3};  εty = fy/Es = {:.5};  dt = {:.2} in", basis.beta1, i.fy / ES, sec.h - sec.to_bar),
         format!("balanced point: φPn = {:.1} kips, φMn = {:.1} kip·ft", strong.balanced.0, strong.balanced.1),
         None,
         "Each point is one neutral-axis depth c. Above the balanced point the column fails by crushing, below it the steel yields first.",
@@ -979,7 +1005,11 @@ fn steps(
     step(
         &format!("Slenderness, {}", g.name),
         refs_sl,
-        "r = 0.3h;  kℓu/r ≤ 34 + 12(M1/M2) ≤ 40 (nonsway), ≤ 22 (sway)",
+        &if i.own.limit.is_some() || i.own.r_h.is_some() {
+            format!("r = {}h;  kℓu/r ≤ {}", short(basis.r_h), i.own.limit.map_or("34 + 12(M1/M2) ≤ 40 (nonsway), ≤ 22 (sway)".to_string(), short))
+        } else {
+            "r = 0.3h;  kℓu/r ≤ 34 + 12(M1/M2) ≤ 40 (nonsway), ≤ 22 (sway)".to_string()
+        },
         format!("r = {:.2} in;  kℓu/r = {} × {:.0} in / {:.2} in", r, i.k, i.height_ft * 12.0, r),
         format!("kℓu/r = {:.1} vs limit {:.1} → {}", g.klu_r, g.limit, if g.slender { "slender: magnify" } else { "short: no magnification" }),
         None,
@@ -989,7 +1019,12 @@ fn steps(
         step(
             &format!("Moment magnification, {}", g.name),
             vec![aci("6.6.4.4.4", "Effective flexural stiffness"), aci("6.6.4.5.2", "Magnified moment"), aci("19.2.2.1", "Modulus of elasticity")],
-            "Ec = 57,000√f′c;  EIeff = 0.4EcIg/(1 + βdns);  Pc = π²EIeff/(kℓu)²;  δ = Cm/(1 − Pu/0.75Pc) ≥ 1",
+            &format!(
+                "{}EIeff = {}EcIg/(1 + βdns);  Pc = π²EIeff/(kℓu)²;  δ = Cm/(1 − Pu/{}Pc) ≥ 1",
+                if i.own.ec.is_some() { "" } else if own::lightweight(&i.own).is_some() { "Ec = 33wc^1.5√f′c;  " } else { "Ec = 57,000√f′c;  " },
+                short(basis.ei),
+                short(basis.phi_k)
+            ),
             format!("Ec = {} psi;  Ig = {:.0} in⁴;  Cm = {:.3};  Pu = {:.1} kips;  Pc = {:.1} kips", n0(ec), sec.ig, g.cm, g.pu, g.pc),
             format!("δ = {:.3};  M2,min = {:.2} kip·ft;  Mc = {:.2} kip·ft", g.delta, g.m2_min, g.mc),
             None,
@@ -1008,13 +1043,18 @@ fn steps(
     step(
         "Shear",
         vec![aci("Table 22.5.5.1", "Vc for nonprestressed members"), aci("22.5.8.5.3", "Shear strength from perpendicular stirrups"), aci("Table 21.2.1", "Strength reduction factors")],
-        "Vc = (2√f′c + Nu/6Ag)·bw·d;  Vs = Av·fyt·d/s;  φVn = 0.75(Vc + Vs)",
+        &format!(
+            "Vc = (2{}√f′c + Nu/6Ag)·bw·d;  Vs = Av·fyt·d/s;  φVn = {}(Vc + Vs)",
+            i.own.lambda.map_or(String::new(), |l| format!(" × {} × ", short(l))),
+            short(basis.phi_v)
+        ),
         format!("Vs = {:.1} kips;  Vu = {:.2} kips", vs_k, vu),
         format!("φVn = {:.1} kips", phi_vn),
         chk(if phi_vn > 0.0 { vu / phi_vn } else { 0.0 }, format!("Vu/φVn = {:.2}", if phi_vn > 0.0 { vu / phi_vn } else { 0.0 })),
         "End moments alone give V = (M1 ± M2)/ℓu.",
     );
     let tie = &items[6];
+    let tie_rule = i.own.s_max_in.map_or("s ≤ min(16db, 48dtie, least dimension)".to_string(), |s| format!("s ≤ {} in", short(s)));
     step(
         if i.transverse == Transverse::Ties { "Ties" } else { "Spiral" },
         if i.transverse == Transverse::Ties {
@@ -1022,7 +1062,7 @@ fn steps(
         } else {
             vec![aci("25.7.3.1", "Spiral pitch"), aci("25.7.3.3", "Minimum spiral ratio")]
         },
-        if i.transverse == Transverse::Ties { "s ≤ min(16db, 48dtie, least dimension)" } else { "ρs = 4Asp/(Dc·s) ≥ 0.45(Ag/Ach − 1)f′c/fyt" },
+        if i.transverse == Transverse::Ties { &tie_rule } else { "ρs = 4Asp/(Dc·s) ≥ 0.45(Ag/Ach − 1)f′c/fyt" },
         format!("{} @ {} in", i.tie.label(), trim(i.tie_spacing_in)),
         tie.combo.clone(),
         chk(tie.ratio, format!("{:.2} ≤ 1.0", tie.ratio)),
@@ -1032,8 +1072,9 @@ fn steps(
 }
 
 /// The lightest spiral (bar, pitch) that meets 25.7.3.3 with a clear pitch
-/// of 1 to 3 in, for a round column of diameter `dia`.
-pub fn spiral_for(dia: f64, cover: f64, fc: f64, fy: f64) -> Option<(Bar, f64)> {
+/// of `pitch.0` to `pitch.1` in (1 to 3), for a round column of diameter
+/// `dia`.
+pub fn spiral_for(dia: f64, cover: f64, fc: f64, fy: f64, pitch: (f64, f64)) -> Option<(Bar, f64)> {
     let dc = dia - 2.0 * cover;
     if dc <= 0.0 {
         return None;
@@ -1044,8 +1085,8 @@ pub fn spiral_for(dia: f64, cover: f64, fc: f64, fy: f64) -> Option<(Bar, f64)> 
     for bar in [Bar::N3, Bar::N4, Bar::N5] {
         // Largest pitch, to the 1/4 in, that still gives ρs.
         let s_need = 4.0 * bar.area() / (dc * need);
-        let s = ((s_need.min(3.0 + bar.dia())) * 4.0).floor() / 4.0;
-        if s - bar.dia() >= 1.0 {
+        let s = ((s_need.min(pitch.1 + bar.dia())) * 4.0).floor() / 4.0;
+        if s - bar.dia() >= pitch.0 {
             return Some((bar, s));
         }
     }
@@ -1057,6 +1098,7 @@ pub fn spiral_for(dia: f64, cover: f64, fc: f64, fy: f64) -> Option<(Bar, f64)> 
 /// passes (and the largest that fails just below it).
 pub fn size_options(i: &ConcreteColumnInput, rows: usize) -> Vec<ConcreteColumnOption> {
     let min = i.min_size_in.max(8.0);
+    let basis = Basis::of(i);
     let mut sizes: Vec<(f64, f64)> = Vec::new();
     match i.shape {
         Shape::Rect if i.max_width_in > 0.0 => {
@@ -1089,7 +1131,7 @@ pub fn size_options(i: &ConcreteColumnInput, rows: usize) -> Vec<ConcreteColumnO
         let mut configs: Vec<ConcreteColumnPick> = Vec::new();
         for bar in bars {
             let tie = if bar.number() >= 11 { Bar::N4 } else { Bar::N3 };
-            let s = ((16.0 * bar.dia()).min(48.0 * tie.dia()).min(b.min(h))).floor();
+            let s = Basis::s_max(&ConcreteColumnInput { bar, tie, ..i.clone() }, b.min(h)).floor().max(1.0);
             match i.shape {
                 Shape::Rect => {
                     for (nb, nh) in [(2.0_f64, 2.0_f64), (2.0, 3.0), (3.0, 3.0), (2.0, 4.0), (3.0, 4.0), (4.0, 4.0), (5.0, 5.0)] {
@@ -1099,7 +1141,7 @@ pub fn size_options(i: &ConcreteColumnInput, rows: usize) -> Vec<ConcreteColumnO
                 }
                 Shape::Round => {
                     let (tie, s) = if i.transverse == Transverse::Spiral {
-                        spiral_for(h, i.cover_in, i.fc, i.fy).unwrap_or((i.tie, i.tie_spacing_in))
+                        spiral_for(h, i.cover_in, i.fc, basis.fyt, (basis.pitch_min, basis.pitch_max)).unwrap_or((i.tie, i.tie_spacing_in))
                     } else {
                         (tie, s)
                     };
@@ -1251,7 +1293,7 @@ mod tests {
 
     #[test]
     fn a_spiral_is_sized_to_its_minimum_ratio() {
-        let (bar, s) = spiral_for(18.0, 1.5, 4000.0, 60_000.0).unwrap();
+        let (bar, s) = spiral_for(18.0, 1.5, 4000.0, 60_000.0, (1.0, 3.0)).unwrap();
         let dc = 15.0;
         let rho = 4.0 * bar.area() / (dc * s);
         let need = 0.45 * (18.0f64.powi(2) / dc.powi(2) - 1.0) * 4000.0 / 60_000.0;

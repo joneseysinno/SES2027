@@ -483,6 +483,69 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     ..ConcreteColumnInput::default()
                 }),
             ));
+            // The engineer's own values (2026-12-23): a tall tied column with
+            // a girt on its weak side, then a lightweight spiral one.
+            use ses_concrete::column::own::OwnValues;
+            out.push(Case::new(
+                "tied_with_own_slenderness_and_limits",
+                to(ConcreteColumnInput {
+                    height_ft: 18.0,
+                    b_in: 12.0,
+                    h_in: 18.0,
+                    bars_h: 3.0,
+                    own: OwnValues {
+                        k_weak: Some(0.9),
+                        lu_weak_ft: Some(9.0),
+                        r_h: Some(0.289),
+                        limit: Some(20.0),
+                        limit_weak: Some(25.0),
+                        ei: Some(0.35),
+                        beta_dns: Some(0.6),
+                        cm: Some(1.0),
+                        phi_k: Some(0.7),
+                        e_min_in: Some(1.5),
+                        e_min_weak_in: Some(1.2),
+                        ec: Some(3_000_000.0),
+                        legs: Some(3.0),
+                        d_h: Some(0.8),
+                        rho_max: Some(0.04),
+                        clear_in: Some(2.0),
+                        s_max_in: Some(8.0),
+                        why: "Girt at mid-height, S-201".into(),
+                        ..OwnValues::default()
+                    },
+                    ..ConcreteColumnInput::default()
+                }),
+            ));
+            out.push(Case::new(
+                "lightweight_spiral_with_own_factors",
+                to(ConcreteColumnInput {
+                    height_ft: 14.0,
+                    shape: Shape::Round,
+                    dia_in: 18.0,
+                    fc: 4_000.0,
+                    bars_round: 8.0,
+                    transverse: Transverse::Spiral,
+                    tie_spacing_in: 2.0,
+                    own: OwnValues {
+                        phi_c: Some(0.7),
+                        phi_t: Some(0.85),
+                        cap: Some(0.8),
+                        beta1: Some(0.8),
+                        phi_v: Some(0.6),
+                        lambda: Some(0.75),
+                        wc_pcf: Some(115.0),
+                        fyt: Some(40_000.0),
+                        klu_max: Some(80.0),
+                        rho_min: Some(0.005),
+                        bars_min: Some(8.0),
+                        pitch_min_in: Some(1.25),
+                        pitch_max_in: Some(2.5),
+                        ..OwnValues::default()
+                    },
+                    ..ConcreteColumnInput::default()
+                }),
+            ));
         }
         "wall_stud" => {
             // A 2x4 SPF stud in a 10 ft wall under a floor and a roof.
