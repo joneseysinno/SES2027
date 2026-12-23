@@ -351,19 +351,13 @@ impl GraphDb {
             .cut_for_revision(infinite_db::SessionId(at.session), revision)
         {
             Ok(cut) => Ok(cut),
-            Err(e) => {
-                let msg = e.to_string();
-                if msg.contains("no commit published") {
-                    // `commits.bin` lost the record (WAL already retired, so
-                    // open cannot rebuild it). Approximate the commit from
-                    // later claims of the same session; see ADR 0122.
-                    Ok(infinite_db::SealedCut::at_ceiling(
-                        self.ceiling_without_commit(at, revision),
-                    ))
-                } else {
-                    Err(storage(e))
-                }
-            }
+            // The log has no record of the commit: a ledger from before the
+            // commit log, not backfilled yet. Approximate the commit from
+            // later claims of the same session; see ADR 0122.
+            Err(infinite_db::EngineError::CommitNotRecorded { .. }) => Ok(
+                infinite_db::SealedCut::at_ceiling(self.ceiling_without_commit(at, revision)),
+            ),
+            Err(e) => Err(storage(e)),
         }
     }
 

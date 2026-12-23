@@ -2891,9 +2891,8 @@ dependencies = [
 
 [[package]]
 name = "infinite-db"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d22c67c9ff8805640a0b1e3dc5e4ef5986d0db89e685af177e76f09b591d5204"
+version = "0.7.0"
+source = "git+https://github.com/joneseysinno/infinitedb?rev=72b47efb7dfd23ae749a1f5464902cf4efb82001#72b47efb7dfd23ae749a1f5464902cf4efb82001"
 dependencies = [
  "arc-swap",
  "blake3",
@@ -2907,9 +2906,8 @@ dependencies = [
 
 [[package]]
 name = "infinite-db-reader"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95a3217b98cd0e3e4d6beefae8334527d9619e7ffd216d67791b35bb7ef84dac"
+version = "0.3.0"
+source = "git+https://github.com/joneseysinno/infinitedb?rev=72b47efb7dfd23ae749a1f5464902cf4efb82001#72b47efb7dfd23ae749a1f5464902cf4efb82001"
 dependencies = [
  "infinite-db",
 ]
@@ -2917,8 +2915,7 @@ dependencies = [
 [[package]]
 name = "infinite-db-vkey"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5e29ab188164e7abdbe553725f3653c50625e61ada4612e67e1141bb2b806e8"
+source = "git+https://github.com/joneseysinno/infinitedb?rev=72b47efb7dfd23ae749a1f5464902cf4efb82001#72b47efb7dfd23ae749a1f5464902cf4efb82001"
 
 [[package]]
 name = "interpolate_name"
