@@ -135,6 +135,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - withdrawn **Table 11.4-1**: Fa table withdrawn: multi-period spectra come from the ASCE hazard tool
 - withdrawn **Table 11.4-2**: Fv table withdrawn: multi-period spectra come from the ASCE hazard tool
 - withdrawn **Table 20.3-1**: site classification table renumbered and expanded to nine classes
+- withdrawn **30.10**: components and cladding overhang figures over 7 deg withdrawn: the roof zone and the wall under it are added (30.7)
 
 Computed differences from ASCE 7-16:
 

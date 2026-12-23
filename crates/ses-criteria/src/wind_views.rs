@@ -124,7 +124,7 @@ pub(crate) fn building_pictures(c: &DesignCriteria, s: &WindBuildingSheet, frame
         if pod.id == "common" {
             out.extend(profile(c, frame).map(|v| (pod.title.clone(), v)));
         } else if pod.id == "totals" {
-            out.extend(s.views.first().map(|v| (pod.title.clone(), v.clone())));
+            out.extend(s.views.iter().map(|v| (pod.title.clone(), v.clone())));
         }
     }
     for b in &c.building.blocks {
@@ -159,7 +159,7 @@ pub(crate) fn cc_pictures(c: &DesignCriteria, s: &WindCcSheet, frame: &Frame) ->
             out.push((pod.title.clone(), porch(b, value(&s.pods, &format!("wind_cc/{}/roof_framing/1", b.id)))));
             continue;
         }
-        out.extend(s.views.iter().filter(|v| v.id == "cc-zones" || v.id == format!("cc-roof-{}", b.id)).map(|v| (pod.title.clone(), v.clone())));
+        out.extend(s.views.iter().filter(|v| v.id == format!("cc-zones-{}", b.id)).map(|v| (pod.title.clone(), v.clone())));
     }
     out
 }

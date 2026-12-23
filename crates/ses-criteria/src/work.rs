@@ -156,9 +156,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
 fn own_items(mut views: Vec<View>) -> Vec<View> {
     for v in &mut views {
         let items = &mut v.sketch.items;
-        if v.id == "wind-shear" {
-            items.retain(|i| !matches!(i, Item::Dim { .. }));
-        } else if v.id.starts_with("drift-") {
+        if v.id.starts_with("drift-") {
             // The drift's width reads in its label: its dimension line lies
             // on the labels around it.
             let mut width = String::new();
