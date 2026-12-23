@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use ses_graph::GraphDb;
 use ses_ports::{
-    ExpectVersion, Graph, LogTime, NodeRef, Op, Principal, ProjectBasics, ProjectWork, Proof,
+    ExpectVersion, Graph, LogTime, NodeRef, Op, Piece, Principal, ProjectBasics, ProjectWork, Proof,
     RequestDecl, RequestTarget, Role, SesError, SesResult, SignalDecl, SignalSource, SignalState,
     SuiteMeta, spaces,
 };
@@ -27,10 +27,25 @@ struct Other {
 
 impl SignalSource for Other {
     fn signals(&self) -> Vec<SignalDecl> {
-        vec![SignalDecl::new("t.issued", "Test", "calculations are issued").items()]
+        vec![SignalDecl::new("t.issued", "Test", "calculations are issued").items().stamped()]
     }
     fn read(&self, _: NodeRef, _: &str, _: &str) -> SesResult<SignalState> {
         Ok(self.issued.lock().unwrap().clone())
+    }
+    fn pieces(&self, _: NodeRef) -> SesResult<Vec<Piece>> {
+        Ok(self.issued.lock().unwrap().proof.iter().map(|p| Piece {
+            node: p.node,
+            version: p.version,
+            group: "Calculations".into(),
+            title: p.title.clone(),
+            says: "issued".into(),
+            worry: false,
+            ratio: None,
+            open: "engineering".into(),
+        }).collect())
+    }
+    fn changes(&self, _: NodeRef, version: u64) -> SesResult<Option<Vec<String>>> {
+        Ok(Some(vec![format!("moved on from {version}")]))
     }
 }
 
@@ -138,7 +153,7 @@ impl World {
             .unwrap()
     }
     fn decide(&self, p: &Principal, id: NodeRef, decision: Decision, reason: &str) -> SesResult<PlanDto> {
-        self.plan.decide(p, id, Decide { decision, reason: reason.into() }, ExpectVersion::default())
+        self.plan.decide(p, id, Decide { decision, reason: reason.into(), seen: None }, ExpectVersion::default())
     }
     fn issue(&self, title: &str, version: u64, met: bool) -> NodeRef {
         let node = self.graph.alloc_node(spaces::PERSON).unwrap();
@@ -536,4 +551,169 @@ fn how_long_a_large_plan_takes() {
     time("find version 1 among 201", 20, &mut || {
         super::store::body_at(&*w.graph, t.id, 1).unwrap().unwrap();
     });
+}
+
+// --- the review desk (ADR 0141) ---------------------------------------------
+
+#[test]
+fn a_stamp_notices_what_changed_under_it_and_only_its_engineer_waves_it_through() {
+    let w = world();
+    let b1 = w.issue("Beam B1", 1, true);
+    // The workflow says nothing about calculations.
+    let (_, plan) = w.start(vec![step("design", &[], StepRule::default()), step("stamp", &["design"], stop(true, ""))]);
+    let (project, stamp) = (plan.project.id, card(&plan, "stamp").id);
+    assert_eq!(card(&plan, "stamp").flow.rests.len(), 1);
+    assert!(card(&plan, "stamp").flow.needs.is_empty(), "shown, not required");
+    w.assign(stamp, &w.boss);
+    w.stage(card(&plan, "design").id, Stage::Done).unwrap();
+    w.decide(&w.boss, stamp, Decision::Approve, "").unwrap();
+    assert!(w.plan.reviews(&w.boss).unwrap().is_empty(), "nothing to do");
+    let work = || w.plan.my_work(&w.boss).unwrap();
+    assert!(work().is_empty());
+
+    w.other.issued.lock().unwrap().proof[0].version = 2;
+    w.issue("Beam B2", 1, true);
+    let desk = w.plan.reviews(&w.boss).unwrap();
+    assert_eq!(desk[0].group, ReviewGroup::Changed);
+    assert_eq!(desk[0].task.flow.changed, ["Beam B1 changed since", "Beam B2 was added since"]);
+    assert_eq!(work().len(), 1, "My work shows it too");
+
+    // Erin is on the job, but it is not her stamp.
+    assert!(matches!(w.decide(&w.eng, stamp, Decision::Accept, "fine"), Err(SesError::Forbidden(_))));
+    let plan = w.decide(&w.boss, stamp, Decision::Accept, "camber note only").unwrap();
+    assert!(card(&plan, "stamp").flow.changed.is_empty());
+    assert!(w.plan.reviews(&w.boss).unwrap().is_empty());
+
+    // Deleted for good is noticed as well.
+    w.other.issued.lock().unwrap().proof.retain(|p| p.node != b1);
+    let plan = w.plan.plan(&w.eng, project).unwrap();
+    assert_eq!(card(&plan, "stamp").flow.changed, ["Beam B1 no longer counts"]);
+}
+
+#[test]
+fn the_desk_gathers_every_project_and_orders_them() {
+    let w = world();
+    let t = w
+        .plan
+        .create_template(&w.eng, flow(vec![
+            step("design", &[], StepRule::default()),
+            step("check", &["design"], stop(false, "design")),
+            step("issue", &["check"], StepRule::default()),
+            step("close", &["issue"], StepRule::default()),
+        ]))
+        .unwrap();
+    let short = w
+        .plan
+        .create_template(&w.eng, flow(vec![
+            step("sketch", &[], StepRule::default()),
+            step("look", &["sketch"], stop(true, "")),
+        ]))
+        .unwrap();
+    let boss = |plan: &PlanDto, name: &str| w.assign(card(plan, name).id, &w.boss);
+    let a = w.job("A", t.id, vec![]);
+    let b = w.job("B", short.id, vec![]);
+    let c = w.job("C", t.id, vec![]);
+    boss(&a, "check");
+    boss(&b, "look");
+    boss(&c, "check");
+    // An ordinary task of theirs is not a review.
+    boss(&c, "design");
+    let desk = || -> Vec<(String, ReviewGroup, u32)> {
+        w.plan.reviews(&w.boss).unwrap().into_iter().map(|r| (r.project.code, r.group, r.holds_up)).collect()
+    };
+    assert!(desk().iter().all(|r| r.1 == ReviewGroup::Coming));
+    assert_eq!(w.plan.reviews(&w.boss).unwrap()[0].waiting, ["design"]);
+    w.stage(card(&b, "sketch").id, Stage::Done).unwrap();
+    w.stage(card(&a, "design").id, Stage::Done).unwrap();
+    use ReviewGroup::*;
+    // Both are due the same way; A holds up two steps, B none.
+    assert_eq!(desk(), [("A".into(), Ready, 2), ("B".into(), Ready, 0), ("C".into(), Coming, 2)]);
+    w.decide(&w.boss, card(&a, "check").id, Decision::SendBack, "hold-down at grid C").unwrap();
+    assert_eq!(desk(), [("B".into(), Ready, 0), ("C".into(), Coming, 2), ("A".into(), SentBack, 2)]);
+    let sent = w.plan.reviews(&w.boss).unwrap().pop().unwrap();
+    assert_eq!(sent.asked.unwrap().says, "hold-down at grid C");
+    assert!(w.plan.reviews(&w.eng).unwrap().is_empty(), "each person has their own");
+}
+
+#[test]
+fn a_second_look_starts_with_what_changed() {
+    let w = world();
+    w.issue("Beam B1", 1, true);
+    let gone = w.issue("Beam B2", 1, true);
+    let (_, plan) = w.start(vec![step("design", &[], StepRule::default()), step("stamp", &["design"], stop(true, ""))]);
+    let (design, stamp) = (card(&plan, "design").id, card(&plan, "stamp").id);
+    w.assign(stamp, &w.boss);
+    // From the step before it, the note lands on the approval.
+    let plan = w.plan.tell_reviewer(&w.eng, design, "Least sure about the north step").unwrap();
+    assert_eq!(card(&plan, "stamp").flow.log[0].kind, "told");
+    w.stage(design, Stage::Done).unwrap();
+
+    let first = w.plan.review(&w.boss, stamp).unwrap();
+    assert_eq!((first.looked_at, first.since.len(), first.pieces.len()), (None, 0, 2));
+    assert_eq!(first.said[0].says, "Least sure about the north step");
+    assert!(first.before[0].done);
+    let seen: Vec<Seen> = first.pieces.iter().map(Seen::of).collect();
+    w.plan
+        .leave_review(&w.boss, stamp, LeaveReview { note: "Next: frost wall".into(), seen: seen.clone() })
+        .unwrap();
+    let again = w.plan.review(&w.boss, stamp).unwrap();
+    assert!(again.looked_at.is_some() && again.since.is_empty());
+    assert_eq!(again.note, "Next: frost wall");
+    // The note is nobody else's.
+    let erin = w.plan.review(&w.eng, stamp).unwrap();
+    assert!(erin.note.is_empty() && erin.looked_at.is_none());
+
+    {
+        let mut s = w.other.issued.lock().unwrap();
+        s.proof[0].version = 3;
+        s.proof.retain(|p| p.node != gone);
+    }
+    w.issue("Beam B3", 1, true);
+    let again = w.plan.review(&w.boss, stamp).unwrap();
+    let since: Vec<_> = again.since.iter().map(|s| (s.title.as_str(), s.what)).collect();
+    assert_eq!(since, [("Beam B1", SinceKind::Changed), ("Beam B3", SinceKind::Added), ("Beam B2", SinceKind::Removed)]);
+    assert_eq!(again.since[0].lines, ["moved on from 1"]);
+    // Leaving again judges nothing, so the changes are still there after it.
+    let now: Vec<Seen> = again.pieces.iter().map(Seen::of).collect();
+    w.plan.leave_review(&w.boss, stamp, LeaveReview { note: "Later".into(), seen: now }).unwrap();
+    let left = w.plan.review(&w.boss, stamp).unwrap();
+    assert_eq!((left.note.as_str(), left.looked_at, left.since.len()), ("Later", again.looked_at, 3));
+
+    // A stamp is for what was on the page, not for what came after.
+    let give = |seen: Vec<Seen>| {
+        let req = Decide { decision: Decision::Approve, reason: String::new(), seen: Some(seen) };
+        w.plan.decide(&w.boss, stamp, req, ExpectVersion::default())
+    };
+    match give(seen) {
+        Err(SesError::Conflict(why)) => assert!(why.contains("Beam B1"), "{why}"),
+        other => panic!("expected a conflict, got {other:?}"),
+    }
+    give(again.pieces.iter().map(Seen::of).collect()).unwrap();
+    let done = w.plan.review(&w.boss, stamp).unwrap();
+    assert!(done.since.is_empty() && done.note.is_empty());
+
+    // Nor does "it makes no difference" cover a change not on the page.
+    let seen: Vec<Seen> = done.pieces.iter().map(Seen::of).collect();
+    w.other.issued.lock().unwrap().proof[0].version = 4;
+    let req = Decide { decision: Decision::Accept, reason: "note only".into(), seen: Some(seen) };
+    assert!(matches!(w.plan.decide(&w.boss, stamp, req, ExpectVersion::default()), Err(SesError::Conflict(_))));
+}
+
+#[test]
+fn a_look_goes_with_its_card() {
+    let w = world();
+    let (_, plan) = w.start(vec![step("design", &[], StepRule::default()), step("check", &["design"], stop(false, ""))]);
+    let check = card(&plan, "check").id;
+    w.plan.leave_review(&w.boss, check, LeaveReview { note: "later".into(), seen: vec![] }).unwrap();
+    assert_eq!(w.graph.list(spaces::PLAN_LOOK).unwrap().len(), 1);
+    w.plan.remove_task(&w.eng, check).unwrap();
+    assert!(w.graph.list(spaces::PLAN_LOOK).unwrap().is_empty());
+}
+
+#[test]
+fn the_starters_end_in_a_real_stamp() {
+    for (key, body) in crate::starters::all() {
+        let stamps: Vec<_> = body.tasks.iter().filter(|t| t.rule.gate.as_ref().is_some_and(|g| g.stamp)).collect();
+        assert_eq!(stamps.iter().map(|t| t.key.as_str()).collect::<Vec<_>>(), ["stamp"], "{key}");
+    }
 }

@@ -28,15 +28,18 @@ fn MyWork(items: Vec<MyWorkItem>, on_change: EventHandler<()>) -> Element {
     let late: Vec<&MyWorkItem> = items.iter().filter(|m| m.task.late).collect();
     let soon: Vec<&MyWorkItem> = items
         .iter()
-        .filter(|m| !m.task.late && m.task.due.as_deref().is_some_and(|d| d <= week_end.as_str()))
+        .filter(|m| !m.task.late && !m.task.done() && m.task.due.as_deref().is_some_and(|d| d <= week_end.as_str()))
         .collect();
     let later: Vec<&MyWorkItem> = items
         .iter()
-        .filter(|m| !m.task.late && m.task.due.as_deref().is_some_and(|d| d > week_end.as_str()))
+        .filter(|m| !m.task.late && !m.task.done() && m.task.due.as_deref().is_some_and(|d| d > week_end.as_str()))
         .collect();
-    let undated: Vec<&MyWorkItem> = items.iter().filter(|m| m.task.due.is_none()).collect();
-    let hours: u32 = items.iter().map(|m| m.task.hours).sum();
+    let undated: Vec<&MyWorkItem> = items.iter().filter(|m| m.task.due.is_none() && !m.task.done()).collect();
+    let hours: u32 = items.iter().filter(|m| !m.task.done()).map(|m| m.task.hours).sum();
+    // Finished, and what it rested on is not as it was.
+    let changed: Vec<&MyWorkItem> = items.iter().filter(|m| m.task.done()).collect();
     let groups = [
+        ("Changed since it was finished", changed),
         ("Past due", late),
         ("Due in the next five working days", soon),
         ("Later", later),
@@ -45,8 +48,8 @@ fn MyWork(items: Vec<MyWorkItem>, on_change: EventHandler<()>) -> Element {
     rsx! {
         Page { title: "My work", subtitle: "Open tasks assigned to you on every active project".to_string(),
             Stats {
-                Stat { label: "Open tasks", value: items.len().to_string() }
-                Stat { label: "Past due", value: groups[0].1.len().to_string() }
+                Stat { label: "Open tasks", value: items.iter().filter(|m| !m.task.done()).count().to_string() }
+                Stat { label: "Past due", value: groups[1].1.len().to_string() }
                 Stat { label: "Estimated hours", value: format!("{hours} h") }
             }
             if items.is_empty() {
@@ -75,10 +78,11 @@ fn WorkRow(item: MyWorkItem, on_change: EventHandler<()>) -> Element {
     let action = use_action();
     let nav = navigator();
     let id = item.task.id;
-    let open = project_path(&item.project.id.to_string(), "plan");
+    let gate = item.task.flow.rule.gate.is_some();
+    let open = if gate { crate::review::review_path(id) } else { project_path(&item.project.id.to_string(), "plan") };
     let to = project_path(&item.project.id.to_string(), "plan");
     // An approval, and work that waits for one, are handled on the plan.
-    let held = !item.task.flow.held_by.is_empty() || item.task.flow.rule.gate.is_some();
+    let held = !item.task.flow.held_by.is_empty() || gate;
     let next = match item.task.stage {
         _ if held => None,
         Stage::Todo => Some((Stage::Doing, "Start")),
@@ -129,8 +133,8 @@ fn WorkRow(item: MyWorkItem, on_change: EventHandler<()>) -> Element {
                 if !item.task.waiting_on.is_empty() { span { class: "muted", title: "Waiting on unfinished tasks", "⏳ " } }
                 if let Some((stage, label)) = next {
                     Button { small: true, busy: action.busy(), onclick: move |_| advance(stage), "{label}" }
-                } else if held {
-                    Button { small: true, onclick: move |_| { nav.push(open.clone()); }, "Open" }
+                } else if held || item.task.done() {
+                    Button { small: true, onclick: move |_| { nav.push(open.clone()); }, if gate { "Review" } else { "Open" } }
                 }
             }
         }

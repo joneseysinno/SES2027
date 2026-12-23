@@ -140,6 +140,32 @@ impl ses_ports::SignalSource for SystemGraph {
     fn title(&self, node: NodeRef) -> SesResult<Option<String>> {
         crate::store::thing_title(self.graph.as_ref(), node)
     }
+
+    /// The building model as one item: it is saved as a whole.
+    fn pieces(&self, project: NodeRef) -> SesResult<Vec<ses_ports::Piece>> {
+        let (node, version) = crate::store::head_of(self.graph.as_ref(), project)?;
+        if version == 0 {
+            return Ok(Vec::new());
+        }
+        Ok(vec![ses_ports::Piece {
+            node,
+            version,
+            group: "Drafting".into(),
+            title: "Building model".into(),
+            says: String::new(),
+            worry: false,
+            ratio: None,
+            open: self.suite.into(),
+        }])
+    }
+
+    fn changes(&self, node: NodeRef, version: u64) -> SesResult<Option<Vec<String>>> {
+        if node.space != ses_ports::spaces::SYSTEM_HEAD.id {
+            return Ok(None);
+        }
+        let n = self.graph.version(&node)?.saturating_sub(version);
+        Ok(Some(vec![format!("Saved {n} time{} since", if n == 1 { "" } else { "s" })]))
+    }
 }
 
 impl ses_ports::ThingReader for SystemGraph {

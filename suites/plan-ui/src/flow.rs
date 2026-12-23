@@ -430,17 +430,32 @@ pub(crate) fn StepPanel(plan: PlanDto, task: PlanTaskDto, action: Action, on_pla
     let me = use_principal();
     let directory = use_directory();
     let f = task.flow.clone();
-    if f == Default::default() {
+    let id = task.id;
+    // Anyone on the job can point the reviewer at something, from the
+    // approval or from a step just before it.
+    let waits = |t: &PlanTaskDto| t.flow.needed && t.flow.rule.gate.is_some() && t.flow.passed == Passed::No;
+    let tells = plan.access.work && (waits(&task) || plan.tasks.iter().any(|t| t.depends_on.contains(&id) && waits(t)));
+    if f == Default::default() && !tells {
         return rsx! {};
     }
-    let id = task.id;
+    let nav = navigator();
+    let tell = {
+        let api = api.clone();
+        move |says: String| {
+            let api = api.clone();
+            action.run(async move {
+                on_plan.call(client::tell_reviewer(&api, id, says).await?);
+                Ok(())
+            });
+        }
+    };
     let revision = task.revision;
     let work = plan.access.work;
     let name = |n: &NodeRef| plan.task(*n).map(|t| t.name.clone()).unwrap_or_else(|| "a step".into());
     let decide = move |decision: Decision, reason: String| {
         let api = api.clone();
         action.run(async move {
-            on_plan.call(client::decide(&api, id, revision, &Decide { decision, reason }).await?);
+            on_plan.call(client::decide(&api, id, revision, &Decide { decision, reason, seen: None }).await?);
             Ok(())
         });
     };
@@ -477,7 +492,7 @@ pub(crate) fn StepPanel(plan: PlanDto, task: PlanTaskDto, action: Action, on_pla
             }
             if !f.changed.is_empty() {
                 Banner { tone: Tone::Warn, message: format!("Since this was finished: {}. Reopen it, or say why it makes no difference.", f.changed.join("; ")) }
-                if work {
+                if work && (!stamp || mine) {
                     InputButton { label: "No difference", confirm_label: "Save", placeholder: "Why it makes no difference".to_string(), small: true, busy: action.busy(),
                         on_submit: move |why: String| d1(Decision::Accept, why) }
                 }
@@ -497,6 +512,17 @@ pub(crate) fn StepPanel(plan: PlanDto, task: PlanTaskDto, action: Action, on_pla
                     if !stamp {
                         InputButton { label: "Go on without it", confirm_label: "Override", placeholder: "Why the work goes on".to_string(), danger: true, busy: action.busy(),
                             on_submit: move |why: String| d5(Decision::Override, why) }
+                    }
+                }
+            }
+            if tells || gate.is_some() {
+                Commands {
+                    if gate.is_some() {
+                        Button { small: true, onclick: move |_| { nav.push(crate::review::review_path(id)); }, "Open the review" }
+                    }
+                    if tells {
+                        InputButton { label: "Tell the reviewer", confirm_label: "Send", placeholder: "What are you least sure about?".to_string(), small: true, busy: action.busy(),
+                            on_submit: tell }
                     }
                 }
             }
@@ -532,6 +558,7 @@ fn event_word(kind: &str) -> &str {
         "reminder" => "Reminder",
         "asked" => "By the workflow",
         "refused" => "Could not be done",
+        "told" => "Note for the reviewer",
         other => other,
     }
 }

@@ -6,6 +6,7 @@
 //! the job starts; most tasks simply wait on the tasks before them.
 
 use crate::dto::{Phase, TemplateBody, TemplateTask};
+use crate::flow::{Gate, StepRule};
 
 const OFFICE: &str = "Office";
 const ENG: &str = "Engineering";
@@ -93,6 +94,19 @@ impl Builder {
         self
     }
 
+    /// Make the last task added the engineer's stamp: nothing after it starts
+    /// until the person it is assigned to gives it.
+    fn stamp(&mut self) -> &mut Self {
+        if let Some(t) = self.body.tasks.last_mut() {
+            t.rule = StepRule {
+                gate: Some(Gate { stamp: true, back_to: String::new() }),
+                ..Default::default()
+            }
+            .into();
+        }
+        self
+    }
+
     fn build(&mut self) -> TemplateBody {
         std::mem::take(&mut self.body)
     }
@@ -162,7 +176,8 @@ fn review_and_stamp(b: &mut Builder, drawings: &[&str]) {
             1,
             &["revisions", "calc-package"],
             &[],
-        );
+        )
+        .stamp();
 }
 
 /// The contractor's questions while the job is built: RFIs, submittals and
@@ -612,7 +627,8 @@ pub fn bth() -> TemplateBody {
             &[],
         )
         .task("revisions", "Drafting revisions", DRAFT, 1, 2, &["check"], &[])
-        .task("stamp", "Stamp and sign", ENG, 0, 1, &["revisions", "marking"], &[]);
+        .task("stamp", "Stamp and sign", ENG, 0, 1, &["revisions", "marking"], &[])
+        .stamp();
     b.phase("fab", "Fabrication & testing")
         .task(
             "shop-review",
@@ -772,7 +788,8 @@ pub fn lift_plan() -> TemplateBody {
             &["lift-drawings", "rigging-diagram"],
             &[],
         )
-        .task("stamp", "Stamp and issue lift plan", ENG, 0, 1, &["eng-review"], &[]);
+        .task("stamp", "Stamp and issue lift plan", ENG, 0, 1, &["eng-review"], &[])
+        .stamp();
     b.phase("field", "Contractor questions and lift day")
         .task(
             "pre-lift",

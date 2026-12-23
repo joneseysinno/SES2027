@@ -413,8 +413,14 @@ pub mod spaces {
     // and bolts' sizes. `draft.detail_of` (detail, drawing);
     // `draft.made_to` (piece, detail), and `draft.joins_face` (piece,
     // over), attr `face`: what a joint joins besides what it sits on.
-    // Allocated. Next free id: 83.
+    // Allocated.
     pub const PULL_DETAIL: SpaceDecl = SpaceDecl::new(82, "pull_detail");
+
+    // What a reviewer had seen of an approval when they last left it, and
+    // their own note (ADR 0141). Content-addressed by (card, person);
+    // `plan.look` (look, item, person). Read by that person only. Do not
+    // `alloc_node`. Next free id: 84.
+    pub const PLAN_LOOK: SpaceDecl = SpaceDecl::new(83, "plan_look");
 }
 
 #[cfg(test)]

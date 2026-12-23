@@ -308,7 +308,7 @@ pub struct NeedDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CardEvent {
     /// `approved`, `overridden`, `sent_back`, `reassigned`, `reopened`,
-    /// `accepted`, `finished`, `reminder`, `asked`, `refused`.
+    /// `accepted`, `finished`, `reminder`, `asked`, `refused`, `told`.
     pub kind: String,
     pub by: Option<NodeRef>,
     /// Who it was given to, for `reassigned`.
@@ -340,6 +340,9 @@ pub struct StepFlow {
     /// Nothing before it is open.
     pub ready: bool,
     pub needs: Vec<NeedDto>,
+    /// A stamp also rests on these, met or not; a change to them after it
+    /// was given shows in `changed`.
+    pub rests: Vec<NeedDto>,
     /// It has a "done when", and all of it is true.
     pub proven: bool,
     /// Finished, but these no longer stand as they did then.
@@ -362,6 +365,7 @@ impl Default for StepFlow {
             held_by: Vec::new(),
             ready: true,
             needs: Vec::new(),
+            rests: Vec::new(),
             proven: false,
             changed: Vec::new(),
             passed: Passed::No,
@@ -425,6 +429,116 @@ pub struct Decide {
     pub decision: Decision,
     #[serde(default)]
     pub reason: String,
+    /// What the page showed while deciding. Approving, or saying a change
+    /// makes no difference, is refused when any of it has moved since; without it nothing is compared.
+    #[serde(default)]
+    pub seen: Option<Vec<Seen>>,
+}
+
+/// One [`ses_ports::Piece`] as a reviewer saw it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seen {
+    pub node: NodeRef,
+    pub version: u64,
+    pub title: String,
+    pub says: String,
+}
+
+impl Seen {
+    pub fn of(p: &ses_ports::Piece) -> Self {
+        Seen { node: p.node, version: p.version, title: p.title.clone(), says: p.says.clone() }
+    }
+}
+
+/// What an approval needs from its person, in the order to look at them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewGroup {
+    /// Approved, and something it rested on is not as it was.
+    Changed,
+    /// Everything before it is finished.
+    Ready,
+    /// Work before it is still open.
+    Coming,
+    /// Sent back, and not back yet.
+    SentBack,
+}
+
+/// One of my approvals, on any project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewItem {
+    pub project: ProjectSummary,
+    pub phase: String,
+    pub task: PlanTaskDto,
+    pub group: ReviewGroup,
+    /// Open steps that cannot start until it is given.
+    pub holds_up: u32,
+    /// What it still waits for, in words.
+    pub waiting: Vec<String>,
+    /// The reason it was last sent back.
+    #[serde(default)]
+    pub asked: Option<CardEvent>,
+}
+
+/// Everything one decision needs, on one page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewDto {
+    pub item: ReviewItem,
+    pub basics: ProjectBasics,
+    /// What to look at: the closest to its limit first in each group.
+    pub pieces: Vec<ses_ports::Piece>,
+    /// Against what the caller saw when they last decided, or first looked;
+    /// empty on a first look.
+    pub since: Vec<Since>,
+    /// When that was (ms since epoch).
+    pub looked_at: Option<i64>,
+    /// The caller's own note. Nobody else is given it.
+    pub note: String,
+    /// What the team wrote for the reviewer this round, newest first.
+    pub said: Vec<CardEvent>,
+    /// The steps that lead to it directly.
+    pub before: Vec<StepBefore>,
+    pub can_work: bool,
+}
+
+/// One thing that is not as the reviewer last saw it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Since {
+    pub node: NodeRef,
+    pub title: String,
+    pub what: SinceKind,
+    pub lines: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SinceKind {
+    Changed,
+    Added,
+    Removed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepBefore {
+    pub task: NodeRef,
+    pub name: String,
+    pub assignee: Option<NodeRef>,
+    pub done: bool,
+    /// Checklist lines nobody ticked.
+    pub unticked: Vec<String>,
+}
+
+/// Leave an approval undecided, with a note to oneself.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeaveReview {
+    pub note: String,
+    pub seen: Vec<Seen>,
+}
+
+/// Tell the reviewer something about the work that led to an approval.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TellReviewer {
+    pub says: String,
 }
 
 /// One difference between the version a job is on and a newer one.

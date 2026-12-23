@@ -10,7 +10,7 @@ pub fn PlanningFrame(children: Element) -> Element {
     if me.can_create_projects() {
         library.push(("/planning/new", "New planned project"));
     }
-    let mine: Vec<(&str, &str)> = vec![("/planning/my-work", "My work")];
+    let mine: Vec<(&str, &str)> = vec![("/planning/my-work", "My work"), ("/planning/review", "Review desk")];
     let all: Vec<String> = library
         .iter()
         .chain(mine.iter())
