@@ -233,3 +233,7 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
   chasing it.
 * If you changed how something works, update the matching file in `docs/`
   in the same change, and add a `docs/decisions/` entry for a real decision.
+  Take its number from `sh scripts/decisions.sh next`, and run
+  `sh scripts/decisions.sh check` before you push. **Never add a list of
+  decisions** to `docs/decisions/README.md` or anywhere else: the files are
+  the list, and a shared list conflicts in every open pull request.

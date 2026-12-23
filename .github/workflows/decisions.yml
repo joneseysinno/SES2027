@@ -1,0 +1,21 @@
+# Two pull requests can each add a decision with the same number and still
+# merge without a conflict. This catches it. It builds nothing: a few seconds.
+name: Decision numbers
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # every branch, to see numbers taken by open work
+      - run: sh scripts/decisions.sh check
