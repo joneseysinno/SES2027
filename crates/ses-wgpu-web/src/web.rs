@@ -20,6 +20,9 @@ struct State {
     theme: Theme,
     /// Drawing by pulling (ses-draw, ADR 0128), while a drawing is open.
     session: Option<Session>,
+    /// The last thing pressed on the page was a change to the drawing made
+    /// from beside the window: Ctrl+Z is for it wherever the mouse is.
+    edited: bool,
     /// Called with the whole drawing (JSON) after each finished change.
     on_drawing: Option<js_sys::Function>,
     pack: Option<ScenePack>,
@@ -150,6 +153,7 @@ pub async fn start(
             .flatten(),
         theme: Theme::DARK,
         session: None,
+        edited: false,
         on_drawing: None,
         pack: None,
         on_made: None,
@@ -295,14 +299,16 @@ impl DraftWindow {
         // field elsewhere on the page.
         let s = self.state.clone();
         let win: web_sys::EventTarget = web_sys::window().ok_or_else(|| err("no window"))?.into();
+        let pressed = self.state.clone();
+        self.on(&win, "pointerdown", move |_| pressed.borrow_mut().edited = false)?;
         self.on(&win, "keydown", move |e| {
             let e: KeyboardEvent = e.unchecked_into();
-            let over = {
+            let (over, edited) = {
                 let st = s.borrow();
-                st.controls.cursor.is_some()
+                (st.controls.cursor.is_some(), st.edited)
             };
             // Ctrl+Z / Ctrl+Y over the window: the host's undo (ADR 0094).
-            if (e.ctrl_key() || e.meta_key()) && !e.alt_key() && !typing(&e) && over {
+            if (e.ctrl_key() || e.meta_key()) && !e.alt_key() && !typing(&e) && (over || edited) {
                 let k = e.key().to_lowercase();
                 let redo = k == "y" || (k == "z" && e.shift_key());
                 if k == "z" || k == "y" {
@@ -598,6 +604,27 @@ impl DraftWindow {
         }
         queue(&self.state);
         Ok(())
+    }
+
+    /// Join faces or change a detail in the open drawing (a
+    /// `ses_draw::Edit` as JSON). Answers what was done, or throws why not.
+    pub fn edit_drawing(&self, json: &str) -> Result<String, JsValue> {
+        let e: ses_draw::Edit =
+            serde_json::from_str(json).map_err(|e| err(format!("edit did not read: {e}")))?;
+        let done = {
+            let mut st = self.state.borrow_mut();
+            let st = &mut *st;
+            st.edited = true;
+            let done = match &mut st.session {
+                Some(d) => d.edit(&mut st.controls, e).map_err(err)?,
+                None => return Err(err("No drawing is open")),
+            };
+            st.repack();
+            done
+        };
+        queue(&self.state);
+        send_drawing(&self.state);
+        Ok(done)
     }
 
     /// How many edits the host can undo and redo in the model, so Ctrl+Z

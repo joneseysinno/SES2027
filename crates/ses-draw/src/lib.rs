@@ -14,13 +14,16 @@
 //! * [`profile`]: AISC shapes and drawn outlines as distance fields, and
 //!   their area, centroid and inertia.
 //! * [`drawing`]: the pieces, their faces, what sits on what.
+//! * [`detail`]: how two faces join, used wherever they meet.
 //! * [`session`]: mouse and keys to pulls. No GPU, no DOM.
 
+pub mod detail;
 pub mod drawing;
 pub mod field;
 pub mod profile;
 pub mod session;
 
+pub use detail::{Detail, Edit};
 pub use drawing::{Drawing, FaceId, On, Piece, Shape};
 pub use profile::{Measure, Profile, SdfEdge};
 pub use field::Field;

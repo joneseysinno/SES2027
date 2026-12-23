@@ -151,7 +151,7 @@ fn what_is_drawn_on_a_face_follows_it() {
         pull: ft(4.0),
         ..point(None, [Length::ZERO; 2])
     };
-    h.s.load(&mut h.c, Drawing { pieces: vec![Piece { id: 1, ..col }] }, true);
+    h.s.load(&mut h.c, Drawing { pieces: vec![Piece { id: 1, ..col }], ..Default::default() }, true);
     h.s.key(&mut h.c, "s");
     h.pull(h.px(0.0, 0.0, 4.0), h.px(3.0, 0.0, 4.0));
     let beam = h.s.drawing().pieces[1].clone();
@@ -203,7 +203,7 @@ fn a_drawn_solids_sides_pull_too() {
             pull: ft(3.0),
             ..point(None, [o; 2])
         };
-        h.s.load(&mut h.c, Drawing { pieces: vec![piece] }, true);
+        h.s.load(&mut h.c, Drawing { pieces: vec![piece], ..Default::default() }, true);
         // The near side (y = 0), pulled toward us.
         h.pull(h.px(2.0, 0.0, 1.5), h.px(2.0, -0.9, 1.5));
         h.types("1'");
@@ -272,7 +272,7 @@ fn block() -> Hand {
         pull: ft(3.0),
         ..point(None, [o; 2])
     };
-    h.s.load(&mut h.c, Drawing { pieces: vec![piece] }, true);
+    h.s.load(&mut h.c, Drawing { pieces: vec![piece], ..Default::default() }, true);
     h
 }
 
@@ -451,4 +451,45 @@ fn what_sits_on_a_renumbered_piece_goes_with_it() {
     let mut all = two(5.0);
     all.append(&two(1.0));
     assert_eq!(all, d);
+}
+
+/// Joining is one step of undo, and pulling a plate thicker lifts the beam.
+#[test]
+fn a_joint_is_a_piece_like_any_other() {
+    let mut h = Hand::new();
+    h.s.set_profile("W10x22");
+    h.s.key(&mut h.c, "s");
+    h.click(h.px(0.0, 0.0, 0.0));
+    h.s.key(&mut h.c, "Escape");
+    let mut d = h.s.drawing().clone();
+    d.pieces[0].pull = ft(4.0);
+    d.add(Piece {
+        on: Some(On { piece: 1, face: FaceId::End }),
+        at: [ft(-1.0), ft(0.0)],
+        lay: Some([ft(1.0), ft(0.0)]),
+        pull: ft(6.0),
+        ..point(None, [ft(0.0); 2])
+    });
+    d.pieces[1].shape = Shape::Named("W12x26".into());
+    h.s.load(&mut h.c, d.clone(), true);
+    assert_eq!(h.s.edit(&mut h.c, Edit::Join(0)).unwrap(), "Joined 1 place");
+    let saved = h.s.take_changed().unwrap();
+    assert_eq!((saved.pieces.len(), saved.details.len()), (3, 1));
+    // Its own save coming back changes nothing.
+    h.s.load(&mut h.c, saved, false);
+    assert!(h.s.drawing().joints()[0].wrong.is_none());
+
+    // Grab the plate's top past the beam's flange and type a thickness.
+    let at = h.px(0.0, -0.36, 4.0 + 0.5 / 12.0);
+    h.pull(at, (at.0, at.1 - 30.0));
+    assert_eq!(h.s.selected(), Some(3), "{:?}", h.s.drawing());
+    h.types("1\"");
+    assert_eq!(h.s.drawing().get(3).unwrap().pull, Length::inches(1));
+    let beam = h.s.drawing().frames()[&2].pos.z;
+    assert_eq!(beam, ft(4.0) + Length::inches(1) + Length::from_in_f64(6.1));
+    assert!(h.s.drawing().joints()[0].own);
+
+    h.s.undo(&mut h.c, false);
+    h.s.undo(&mut h.c, false);
+    assert_eq!(h.s.drawing().tidy(), d);
 }

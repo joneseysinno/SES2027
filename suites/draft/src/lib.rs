@@ -129,6 +129,13 @@ pub mod kinds {
     /// A piece (tail, role `piece`) - the piece it sits on (role `on`).
     /// Attr `face`: `start`, `end` or `side-3`.
     pub const ON_FACE: &str = "draft.on_face";
+    /// A joint (tail, role `piece`) - the piece whose face it joins to what
+    /// it sits on (role `over`). Attr `face`, as on `draft.on_face`.
+    pub const JOINS_FACE: &str = "draft.joins_face";
+    /// A joint (tail, role `piece`) - the detail it is made to (`detail`).
+    pub const MADE_TO: &str = "draft.made_to";
+    /// A detail (tail, role `detail`) - its drawing (ADR 0132).
+    pub const DETAIL_OF: &str = "draft.detail_of";
     /// A drawing's piece that is a thing of the project's model (a wall
     /// something was drawn on): `piece` stands for `thing`.
     pub const STANDS_FOR: &str = "draft.stands_for";

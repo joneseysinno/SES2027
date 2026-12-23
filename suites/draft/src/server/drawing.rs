@@ -3,14 +3,15 @@
 //! A drawing is one node; each piece is its own small node. What a piece
 //! sits on is a relationship (`draft.on_face`), not a field, so the graph
 //! can answer "what sits on this column" and another suite can read the
-//! same pieces. Nothing stores where a piece is in space. A save writes
+//! same pieces. A joint's other face and the detail it is made to are
+//! relationships too (ADR 0132). Nothing stores where a piece is in space. A save writes
 //! only the pieces that changed.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use ses_draw::{Drawing, FaceId, On, Piece};
-use ses_ports::{Edge, Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
+use ses_draw::{Detail, Drawing, FaceId, On, Piece};
+use ses_ports::{EdgeId, Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
 
 use super::DraftService;
 use super::store::{self, Ref, Stored, r};
@@ -30,7 +31,15 @@ struct DrawingRec {
     updated_at: i64,
 }
 
-/// A piece without what it sits on (that is an edge).
+/// A detail its joints are made to.
+#[derive(Serialize, Deserialize, Clone)]
+struct DetailRec {
+    drawing: NodeRef,
+    #[serde(flatten)]
+    detail: Detail,
+}
+
+/// A piece without the faces it is on and joins (those are edges).
 #[derive(Serialize, Deserialize, Clone)]
 struct PieceRec {
     drawing: NodeRef,
@@ -41,6 +50,12 @@ struct PieceRec {
 const PULLED_FOR: Ref = r("project", kinds::PULLED_FOR, "drawing", "project", false);
 const PIECE_OF: Ref = r("drawing", kinds::PIECE_OF, "piece", "drawing", false);
 
+const DETAIL_OF: Ref = r("drawing", kinds::DETAIL_OF, "detail", "drawing", false);
+
+impl Stored for DetailRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::PULL_DETAIL;
+    const REFS: &'static [Ref] = &[DETAIL_OF];
+}
 impl Stored for DrawingRec {
     const SPACE: ses_ports::SpaceDecl = spaces::PULL_DRAWING;
     const REFS: &'static [Ref] = &[PULLED_FOR, store::UPDATED_BY];
@@ -66,11 +81,42 @@ fn face_from(s: &str) -> Option<FaceId> {
     }
 }
 
-/// The pieces as stored, each with its node and the edge to what it is on.
+/// One of a piece's own relationships: its kind, the other end's role and
+/// node, and the face there.
+#[derive(Clone, PartialEq)]
+struct Tie {
+    kind: &'static str,
+    role: &'static str,
+    to: NodeRef,
+    face: Option<String>,
+}
+
+impl Tie {
+    fn edge(&self, piece: NodeRef) -> NewEdge {
+        let e = NewEdge::new(
+            self.kind,
+            vec![Endpoint::new("piece", piece), Endpoint::new(self.role, self.to)],
+        );
+        match &self.face {
+            Some(f) => e.attr("face", f.clone()),
+            None => e,
+        }
+    }
+}
+
+/// The relationships a piece can have to other pieces and details.
+const TIES: [(&str, &str); 3] = [(kinds::ON_FACE, "on"), (kinds::JOINS_FACE, "over"), (kinds::MADE_TO, "detail")];
+
+/// The pieces as stored, each with its node and its ties.
 struct Held {
     node: NodeRef,
     piece: Piece,
-    on: Option<Edge>,
+    ties: Vec<(EdgeId, Tie)>,
+}
+
+/// A piece as its own record holds it.
+fn bare(p: &Piece) -> Piece {
+    Piece { on: None, over: None, ..p.clone() }
 }
 
 impl DraftService {
@@ -89,20 +135,30 @@ impl DraftService {
         let mut out = BTreeMap::new();
         for (node, r) in recs {
             let mut piece = r.piece;
-            let on = self
-                .graph
-                .edges_at(&node, Some(kinds::ON_FACE))?
-                .into_iter()
-                .find(|e| e.role("piece") == Some(node));
-            piece.on = on.as_ref().and_then(|e| {
-                Some(On {
-                    piece: *ids.get(&e.role("on")?)?,
-                    face: face_from(e.attr("face")?)?,
-                })
-            });
-            out.insert(piece.id, Held { node, piece, on });
+            let mut ties = Vec::new();
+            for e in self.graph.edges_at(&node, None)? {
+                if e.role("piece") == Some(node)
+                    && let Some((kind, role)) = TIES.into_iter().find(|t| t.0 == e.kind)
+                    && let Some(to) = e.role(role)
+                {
+                    ties.push((e.id, Tie { kind, role, to, face: e.attr("face").map(String::from) }));
+                }
+            }
+            let face = |role: &str| {
+                let (_, t) = ties.iter().find(|(_, t)| t.role == role)?;
+                Some(On { piece: *ids.get(&t.to)?, face: face_from(t.face.as_deref()?)? })
+            };
+            piece.on = face("on");
+            piece.over = face("over");
+            out.insert(piece.id, Held { node, piece, ties });
         }
         Ok(out)
+    }
+
+    /// By detail id.
+    fn drawing_details(&self, id: NodeRef) -> SesResult<BTreeMap<u32, (NodeRef, Detail)>> {
+        let recs = store::under::<DetailRec>(self.graph.as_ref(), id, &DETAIL_OF)?;
+        Ok(recs.into_iter().map(|(n, r)| (r.detail.id, (n, r.detail))).collect())
     }
 
     fn drawing_dto(&self, p: &Principal, id: NodeRef) -> SesResult<DrawingDto> {
@@ -114,6 +170,7 @@ impl DraftService {
             name: rec.name,
             drawing: Drawing {
                 pieces: self.drawing_pieces(id)?.into_values().map(|h| h.piece).collect(),
+                details: self.drawing_details(id)?.into_values().map(|(_, d)| d).collect(),
             },
             revision: rec.revision,
             updated_at: rec.updated_at,
@@ -190,6 +247,9 @@ impl DraftService {
     }
 
     pub fn save_drawing(&self, p: &Principal, id: NodeRef, body: SaveDrawing) -> SesResult<DrawingDto> {
+        let mut body = body;
+        // Only what is stored: not old details nothing has.
+        body.drawing = body.drawing.tidy();
         body.drawing.check().map_err(SesError::Invalid)?;
         let _guard = self.graph.command();
         let mut rec = self.load_drawing(id)?;
@@ -207,6 +267,13 @@ impl DraftService {
                 nodes.insert(piece.id, self.graph.alloc_node(spaces::PULL_PIECE)?);
             }
         }
+        let was = self.drawing_details(id)?;
+        let mut details: BTreeMap<u32, NodeRef> = was.iter().map(|(i, d)| (*i, d.0)).collect();
+        for d in &body.drawing.details {
+            if !details.contains_key(&d.id) {
+                details.insert(d.id, self.graph.alloc_node(spaces::PULL_DETAIL)?);
+            }
+        }
         // The model's things a new piece may stand for.
         let known: BTreeSet<String> = if body.drawing.pieces.iter().any(|x| x.thing().is_some() && !held.contains_key(&x.id)) {
             let m = self.system().load(p, rec.project)?.model;
@@ -215,28 +282,32 @@ impl DraftService {
             BTreeSet::new()
         };
         let mut ops = Vec::new();
-        for (i, h) in &held {
-            if body.drawing.get(*i).is_none() {
-                for e in self.graph.edges_at(&h.node, None)? {
-                    // An edge between two pieces that both go is met twice.
-                    let twice = e.role("on") == Some(h.node)
-                        && held.iter().any(|(j, o)| e.role("piece") == Some(o.node) && body.drawing.get(*j).is_none());
-                    // A piece that stays unlinks its own old edge below.
-                    let stays = e.role("on") == Some(h.node)
-                        && held.iter().any(|(j, o)| e.role("piece") == Some(o.node) && body.drawing.get(*j).is_some());
-                    if !twice && !stays {
-                        ops.push(Op::Unlink(e.id));
-                    }
-                }
-                ops.push(Op::Delete { node: h.node });
+        // What goes, each edge once however many of its ends go.
+        let gone: Vec<NodeRef> = held
+            .iter()
+            .filter(|(i, _)| body.drawing.get(**i).is_none())
+            .map(|(_, h)| h.node)
+            .chain(was.iter().filter(|(i, _)| body.drawing.detail(**i).is_none()).map(|(_, d)| d.0))
+            .collect();
+        let mut cut: BTreeSet<EdgeId> = BTreeSet::new();
+        for n in &gone {
+            cut.extend(self.graph.edges_at(n, None)?.into_iter().map(|e| e.id));
+        }
+        for d in &body.drawing.details {
+            let node = details[&d.id];
+            let old = was.get(&d.id);
+            if old.is_none_or(|o| o.1 != *d) {
+                ops.push(store::put(node, &DetailRec { drawing: id, detail: d.clone() })?);
+            }
+            if old.is_none() {
+                ops.push(Op::Link(store::edge(&DETAIL_OF, node, id)));
             }
         }
         for piece in &body.drawing.pieces {
             let node = nodes[&piece.id];
             let old = held.get(&piece.id);
-            let bare = Piece { on: None, ..piece.clone() };
-            if old.is_none_or(|h| Piece { on: None, ..h.piece.clone() } != bare) {
-                ops.push(store::put(node, &PieceRec { drawing: id, piece: bare })?);
+            if old.is_none_or(|h| bare(&h.piece) != bare(piece)) {
+                ops.push(store::put(node, &PieceRec { drawing: id, piece: bare(piece) })?);
             }
             if old.is_none() {
                 ops.push(Op::Link(store::edge(&PIECE_OF, node, id)));
@@ -248,21 +319,25 @@ impl DraftService {
                     )));
                 }
             }
-            if old.and_then(|h| h.piece.on) != piece.on {
-                if let Some(e) = old.and_then(|h| h.on.as_ref()) {
-                    ops.push(Op::Unlink(e.id));
-                }
-                if let Some(on) = piece.on {
-                    ops.push(Op::Link(
-                        NewEdge::new(
-                            kinds::ON_FACE,
-                            vec![Endpoint::new("piece", node), Endpoint::new("on", nodes[&on.piece])],
-                        )
-                        .attr("face", face_name(on.face)),
-                    ));
-                }
-            }
+            let at = |role: &'static str, kind: &'static str, on: Option<On>| {
+                on.map(|on| Tie { kind, role, to: nodes[&on.piece], face: Some(face_name(on.face)) })
+            };
+            let made_to = piece.detail().map(|d| Tie { kind: kinds::MADE_TO, role: "detail", to: details[&d], face: None });
+            let want: Vec<Tie> = [at("on", kinds::ON_FACE, piece.on), at("over", kinds::JOINS_FACE, piece.over), made_to]
+                .into_iter()
+                .flatten()
+                .collect();
+            let have: &[(EdgeId, Tie)] = old.map(|h| h.ties.as_slice()).unwrap_or_default();
+            cut.extend(have.iter().filter(|(_, t)| !want.contains(t)).map(|(e, _)| *e));
+            ops.extend(want.iter().filter(|t| !have.iter().any(|(_, h)| h == *t)).map(|t| Op::Link(t.edge(node))));
         }
+        // Old ties first, then the nodes that held them.
+        let mut ops: Vec<Op> = cut
+            .into_iter()
+            .map(Op::Unlink)
+            .chain(gone.into_iter().map(|node| Op::Delete { node }))
+            .chain(ops)
+            .collect();
         let name = match body.name.trim() {
             "" => rec.name.clone(),
             n => n.to_string(),
@@ -287,6 +362,7 @@ impl DraftService {
         let mut edges = BTreeMap::new();
         let mut gone = vec![id];
         gone.extend(self.drawing_pieces(id)?.into_values().map(|h| h.node));
+        gone.extend(self.drawing_details(id)?.into_values().map(|d| d.0));
         for n in &gone {
             for e in self.graph.edges_at(n, None)? {
                 edges.insert(e.id, ());

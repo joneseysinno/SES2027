@@ -12,6 +12,7 @@ mod canvas_view;
 mod design_panel;
 mod drafting;
 mod drawn_panel;
+mod detail_art;
 mod draw_view;
 mod learn;
 mod library;

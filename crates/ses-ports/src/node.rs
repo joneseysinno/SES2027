@@ -393,8 +393,15 @@ pub mod spaces {
     // One piece of such a drawing: its shape, its pull and where on its
     // face it starts. `draft.piece_of` (piece, drawing); `draft.on_face`
     // (piece, on), attr `face`: the piece it sits on (none: the ground).
-    // Never where it is in space. Allocated. Next free id: 80.
+    // Never where it is in space. Allocated.
     pub const PULL_PIECE: SpaceDecl = SpaceDecl::new(79, "pull_piece");
+
+    // How two faces join, used wherever they meet (ADR 0132): a plate's
+    // and bolts' sizes. `draft.detail_of` (detail, drawing);
+    // `draft.made_to` (piece, detail), and `draft.joins_face` (piece,
+    // over), attr `face`: what a joint joins besides what it sits on.
+    // Allocated. Next free id: 81.
+    pub const PULL_DETAIL: SpaceDecl = SpaceDecl::new(80, "pull_detail");
 }
 
 #[cfg(test)]

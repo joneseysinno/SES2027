@@ -464,6 +464,7 @@ fn a_library_profile_draws_its_flanges_web_and_pockets() {
     d.add(Piece {
         id: 0,
         on: None,
+        over: None,
         at: [o, o],
         lay: None,
         shape: Shape::Named("W10x22".into()),
@@ -472,6 +473,7 @@ fn a_library_profile_draws_its_flanges_web_and_pockets() {
     d.add(Piece {
         id: 0,
         on: None,
+        over: None,
         at: [Length::feet(1), o],
         lay: Some([o, Length::feet(1)]),
         shape: Shape::Named("L8x6x1".into()),
@@ -521,6 +523,7 @@ fn the_grid_draws_on_the_face_it_is_hooked_to() {
     d.add(Piece {
         id: 0,
         on: None,
+        over: None,
         at: [o, o],
         lay: None,
         shape: Shape::Drawn { pts: vec![[o, o], [ft(4), o], [ft(4), ft(4)], [o, ft(4)]], closed: true },

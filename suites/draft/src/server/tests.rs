@@ -3306,6 +3306,7 @@ mod pulled {
         Piece {
             id: 0,
             on,
+            over: None,
             at: [Length::ZERO; 2],
             lay: on.map(|_| [Length::feet(1), Length::ZERO]),
             shape: Shape::Named(shape.into()),
@@ -3388,6 +3389,55 @@ mod pulled {
         assert!(matches!(w.draft.get_drawing(&dft, d.id), Err(SesError::NotFound(_))));
     }
 
+    /// ADR 0132: one detail and a small node for each place, and the graph
+    /// answers what a column holds up and where a detail is used.
+    #[test]
+    fn a_joint_is_stored_as_what_it_joins_and_its_detail() {
+        let w = world();
+        let (_, dft, project) = job(&w);
+        let d = w.draft.create_drawing(&dft, project, NewDrawing::default()).unwrap();
+        let mut two = Drawing::default();
+        for x in [0, 10] {
+            two.add(Piece { at: [Length::feet(x), Length::ZERO], ..piece("W10x22", 9, None) });
+        }
+        two.add(Piece { at: [Length::feet(-1), Length::ZERO], ..piece("W12x26", 12, Some(On { piece: 1, face: FaceId::End })) });
+        let d = save(&w, &dft, &d, two.clone()).unwrap();
+
+        let mut joined = d.drawing.clone();
+        assert_eq!(joined.join(0), 2);
+        let d = save(&w, &dft, &d, joined.clone()).unwrap();
+        assert_eq!(d.drawing, joined.tidy());
+        let detail = w.graph.list(spaces::PULL_DETAIL).unwrap()[0].0;
+        let uses = |n| w.graph.edges_at(n, Some(crate::kinds::MADE_TO)).unwrap().len();
+        assert_eq!(uses(&detail), 2);
+        for (n, bytes) in w.graph.list(spaces::PULL_PIECE).unwrap() {
+            let raw = crate::server::store::raw(&bytes).unwrap();
+            assert!(raw.get("over").is_none() && raw.get("on").is_none(), "{raw} {n}");
+        }
+
+        // Its places move to a new version; the old one goes.
+        let mut next = d.drawing.clone();
+        let thicker = ses_draw::Detail { thick: Length::inches(1), ..next.details[0].clone() };
+        next.edit(ses_draw::Edit::Change(thicker)).unwrap();
+        let d = save(&w, &dft, &d, next.clone()).unwrap();
+        assert_eq!((d.drawing.details.len(), uses(&detail)), (2, 2));
+        next = d.drawing.clone();
+        next.edit(ses_draw::Edit::Renew(2)).unwrap();
+        let d = save(&w, &dft, &d, next.clone()).unwrap();
+        assert_eq!(d.drawing, next.tidy());
+        assert_eq!(w.graph.list(spaces::PULL_DETAIL).unwrap().len(), 1);
+
+        // Without its joints the beam is on the column again.
+        next = d.drawing.clone();
+        next.remove(4);
+        next.remove(5);
+        let d = save(&w, &dft, &d, next).unwrap();
+        assert_eq!(d.drawing.pieces, two.pieces);
+        w.draft.delete_drawing(&dft, d.id).unwrap();
+        assert!(w.graph.list(spaces::PULL_DETAIL).unwrap().is_empty());
+        assert!(w.graph.list(spaces::PULL_PIECE).unwrap().is_empty());
+    }
+
     #[test]
     fn stale_saves_strangers_and_nonsense_are_refused() {
         let w = world();
@@ -3468,5 +3518,11 @@ mod pulled {
         assert_eq!(serde_json::from_value::<SaveDrawing>(v.clone()).unwrap(), body);
         v["drawing"]["2"] = serde_json::Value::Null;
         assert_eq!(serde_json::from_value::<SaveDrawing>(v).unwrap().drawing.pieces.len(), 1);
+        let mut d = frame();
+        assert_eq!(d.join(0), 1);
+        let body = SaveDrawing { revision: 1, name: "a".into(), drawing: d.tidy() };
+        let v = serde_json::to_value(&body).unwrap();
+        assert!(v["drawing"]["d1"].is_object() && v["drawing"]["3"].is_object());
+        assert_eq!(serde_json::from_value::<SaveDrawing>(v).unwrap(), body);
     }
 }

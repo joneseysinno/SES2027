@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use ses_units::Length;
 use ses_view::{Button, Controls, FaceRef, Frame, LVec3, Mods, Scene, ScenePick, Seg, WorkPlane};
 
+use crate::detail::{Edit, thinnest};
 use crate::drawing::{Drawing, FaceId, On, Piece, Plane, Shape, clockwise, key};
 use crate::field::{Field, Span};
 use crate::profile::Profile;
@@ -358,10 +359,13 @@ impl Session {
         self.show(c);
     }
 
+    /// Work out again what depends on the model or on other pieces.
     fn follow(&mut self) {
-        let Some(m) = &self.model else { return };
-        let keys: BTreeMap<&str, usize> = m.nodes.iter().enumerate().map(|(i, n)| (n.key.as_str(), i)).collect();
-        self.drawing.follow(|k| box_of(m, *keys.get(k)?));
+        if let Some(m) = &self.model {
+            let keys: BTreeMap<&str, usize> = m.nodes.iter().enumerate().map(|(i, n)| (n.key.as_str(), i)).collect();
+            self.drawing.follow(|k| box_of(m, *keys.get(k)?));
+        }
+        self.drawing.fit();
     }
 
     /// How many edits the host can undo and redo in the model, so Ctrl+Z
@@ -589,6 +593,7 @@ impl Session {
                         let id = d.add(Piece {
                             id: 0,
                             on,
+                            over: None,
                             at,
                             lay: Some([l(to[0]), l(to[1])]),
                             shape: Shape::Named(self.profile.clone()),
@@ -608,6 +613,7 @@ impl Session {
         if crossed {
             return Err("That would make the outline cross itself".into());
         }
+        d.fit();
         self.drawing = d;
         Ok(())
     }
@@ -724,7 +730,9 @@ impl Session {
         let step = q(c.snap_step()).max(1.0);
         let plane = d.plane(Some(On { piece: id, face })).ok_or("That face is gone")?;
         let p = d.get_mut(id).ok_or("That piece is gone")?;
-        let (named, was) = (p.name(), q(p.pull));
+        let (named, was, joint) = (p.name(), q(p.pull), p.detail().is_some());
+        // A plate is thickened by the eighth, however far away it is.
+        let step = if joint { step.min(q(thinnest())) } else { step };
         let far = |px| along(c, held.at, plane.normal(), px).ok_or("Turn the view a little to pull this way");
         match face {
             FaceId::End => {
@@ -733,6 +741,7 @@ impl Session {
                     By::Exactly(n) => q(n) * if held.dir[0] < 0.0 { -1.0 } else { 1.0 },
                     By::Cursor(px) => ((was + far(px)? * out) / step).round() * step,
                 };
+                let to = if joint { to.max(q(thinnest())) } else { to };
                 // Pulling a solid shut leaves it a face, never inside out.
                 let to = if was != 0.0 && to * was < 0.0 { 0.0 } else { to };
                 held.dir = [if to == 0.0 { out } else { to.signum() }, 0.0];
@@ -752,6 +761,9 @@ impl Session {
                 p.pull = l(was + by);
             }
             FaceId::Side(i) => {
+                if joint {
+                    return Err(format!("{named} is sized by the faces it joins. Pull its top to make it thicker"));
+                }
                 let Shape::Drawn { pts, closed } = &mut p.shape else {
                     return Err(format!("{named} comes from the library, so its sides stay put. Pull an end"));
                 };
@@ -1238,13 +1250,40 @@ impl Session {
         }
         let base = self.drawing.clone();
         let gone = self.drawing.remove(id);
+        self.drawing.fit();
         self.keep(base);
         self.last = None;
         self.hover = None;
         if gone > 1 {
-            self.said = Some(format!("Took out {gone} pieces: what sat on it went too. Ctrl+Z brings them back"));
+            self.said = Some(format!("Took out {gone} pieces: what sat on it or joined it went too. Ctrl+Z brings them back"));
         }
         self.show(c);
+    }
+
+    /// Join faces or change a detail, as asked from the library: one step
+    /// of undo. Answers what was done, in words.
+    pub fn edit(&mut self, c: &mut Controls, e: Edit) -> Result<String, String> {
+        if self.held.is_some() {
+            return Err("Let go of what is being pulled first".into());
+        }
+        let base = self.drawing.clone();
+        let mut d = base.clone();
+        let done = match (&e, d.edit(e.clone())?) {
+            (Edit::Join(_), 0) => "There is nowhere it fits".into(),
+            (Edit::Join(_), 1) => "Joined 1 place".into(),
+            (Edit::Join(_), n) => format!("Joined {n} places"),
+            (Edit::Change(_), _) => "Changed the detail".into(),
+            (Edit::Renew(_), n) => format!("Updated {n}"),
+        };
+        self.drawing = d;
+        self.follow();
+        self.keep(base);
+        self.last = None;
+        self.hover = None;
+        self.typed.clear();
+        self.said = None;
+        self.show(c);
+        Ok(done)
     }
 
     /// Take the last change back (or put it back). True when that change
@@ -1384,7 +1423,8 @@ impl Session {
             },
             Grab::Face { piece: id, face } => match (piece(id), face) {
                 (Some(p), _) if p.pull.is_zero() => format!("{}: pull it into a solid", p.name()),
-                (Some(p), FaceId::Side(_)) if matches!(p.shape, Shape::Named(_)) => p.name(),
+                (Some(p), FaceId::End) if p.detail().is_some() => format!("{}: pull it thicker", p.name()),
+                (Some(p), FaceId::Side(_)) if matches!(p.shape, Shape::Named(_) | Shape::Joint { .. }) => p.name(),
                 (Some(p), FaceId::Start) if p.lay.is_none() => p.name(),
                 (Some(p), _) => format!("{}: pull this face", p.name()),
                 _ => String::new(),
@@ -1468,6 +1508,7 @@ fn point(on: Option<On>, at: [Length; 2]) -> Piece {
     Piece {
         id: 0,
         on,
+        over: None,
         at,
         lay: None,
         shape: Shape::Drawn {
