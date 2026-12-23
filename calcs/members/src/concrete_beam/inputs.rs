@@ -315,6 +315,7 @@ pub fn schema() -> Schema {
         }
     }
     Schema {
+        one_picture: None,
         named_cells: vec![
             // The names these went by before they had symbols.
             NamedCell::new("bar_count", "/bar_count", "Number of bars", ""),

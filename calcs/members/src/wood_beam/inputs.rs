@@ -521,6 +521,7 @@ pub fn schema() -> Schema {
         }
     }
     Schema {
+        one_picture: Some("elevation".into()),
         loads: vec![
             LoadList::new("/loads", "Loads", "", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")])
                 .rows(RowRule::Kind)

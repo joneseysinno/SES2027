@@ -388,6 +388,7 @@ pub fn schema() -> Schema {
     let gravity = &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")];
     let all = &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")];
     Schema {
+        one_picture: None,
         named_cells: Vec::new(),
         loads: vec![
             LoadList::new("/areas", "Tributary areas", "psf", gravity),
