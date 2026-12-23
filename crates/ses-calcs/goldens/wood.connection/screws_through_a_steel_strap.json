@@ -456,7 +456,7 @@
               "title": "Nails: penetration and toe-nails"
             }
           ],
-          "result": "penetration 1.44 in (6D needed: 1.14 in);  ℓs = 0.06 in, ℓm = 1.25 in",
+          "result": "penetration 1.44 in (needs 6D, 1.14 in);  ℓs = 0.06 in, ℓm = 1.25 in",
           "subst": "p = 1.5 − 0.06 in;  E = 0.38 in",
           "title": "Penetration and bearing lengths"
         },
@@ -502,7 +502,7 @@
         },
         {
           "check": null,
-          "formula": "Im = Dℓm Fem/Rd;  Is = Dℓs Fes/Rd;  II = k1 Dℓs Fes/Rd;  IIIm = k2 Dℓm Fem/((1+2Re)Rd);  IIIs = k3 Dℓs Fem/((2+Re)Rd);  IV = (D²/Rd)√(2Fem Fyb/(3(1+Re)))",
+          "formula": "Im = Dℓm Fem/Rd;  Is = Dℓs Fes/Rd;  II = k1 Dℓs Fes/Rd;  IIIm = k2 Dℓm Fem/((1+2Re)Rd);  IIIs = k3 Dℓs Fem/((2+Re)Rd);  IV = (D²/Rd) × (2FemFyb/(3(1+Re)))^0.5",
           "n": "5",
           "note": "The fastener bends once near the shear plane and crushes the side member: a thicker side member helps most.",
           "refs": [
@@ -519,7 +519,7 @@
         },
         {
           "check": null,
-          "formula": "Z·CM·Ct·Cg·CΔ·Ceg·Ctn·C;  CD comes with each combination",
+          "formula": "Z′ = Z × CM × Ct × Cg × CΔ × Ceg × Ctn × C;  CD comes with each combination",
           "n": "6",
           "note": "The diaphragm factor Cdi is not taken, which is the safe side.",
           "refs": [
@@ -564,7 +564,7 @@
             "ratio": 0.5638889498187791,
             "text": "300 ≤ 532 lb"
           },
-          "formula": "capacity = n·CD·Z′;  V/capacity ≤ 1",
+          "formula": "capacity = n × CD × Z′;  V/capacity ≤ 1",
           "n": "7",
           "note": "",
           "refs": [

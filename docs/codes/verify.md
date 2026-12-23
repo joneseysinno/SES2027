@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1221 provisions, 266 equations (each with golden cases), 1433 table rows.
+Library: 15 editions, 1252 provisions, 266 equations (each with golden cases), 1439 table rows.
 
 ## ASCE 7-16
 
@@ -259,12 +259,39 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; di
 - **5.3.10** Shear reduction factor (glulam): number or title
 - **8.3.6** Volume factor: number or title
 - **8.3.7** Repetitive member factor: number or title
+- **Table 11.3.3** Wet service factors CM for connections: number or title; note: lateral, dowel type: 1.0 dry; 0.7 wet in service; installed green then dried 0.7 under 1/4 in, 0.4 at 1/4 in or more (1.0 for one fastener or one row along the grain); withdrawal: lag and wood screws 0.7 wet in service, nails 0.25 where the wood wets and dries
+- **Table 11.3.4** Temperature factors Ct for connections: number or title
+- **11.3.6** Group action factor Cg: number or title
+- **Eq. 11.3-1** Group action factor: number or title
+- **12.1.3** Bolts: number or title
+- **12.1.4** Lag screws: number or title
+- **12.1.5** Wood screws: number or title
+- **12.1.6** Nails and spikes: penetration and toe-nails: number or title
+- **12.2.1** Lag screws in withdrawal: number or title
+- **12.2.2** Wood screws in withdrawal: number or title
+- **12.2.3** Nails and spikes in withdrawal: number or title
+- **12.2.5** Head pull-through: number or title
+- **12.3.5** Dowel bearing length: number or title
+- **12.3.6** Dowel bending yield strength: number or title
 - **Table 12.3.1B** Reduction term, Rd: number or title
 - **Table 12.3.3B** Specific gravity of wood structural panels for dowel bearing: number or title
+- **12.4.1** Lag screws under lateral and withdrawal loads: number or title
+- **12.4.2** Nails and wood screws under lateral and withdrawal loads: number or title
+- **12.5.1** Geometry factor: number or title
+- **Table 12.5.1A** End distance requirements: number or title
+- **Table 12.5.1B** Spacing requirements for fasteners in a row: number or title
+- **Table 12.5.1C** Edge distance requirements: number or title
+- **Table 12.5.1D** Spacing requirements between rows: number or title
+- **12.5.2** End grain factor, Ceg: number or title
 - **12.5.3** Diaphragm factor, Cdi: number or title
+- **12.5.4** Toe-nail factor, Ctn: number or title
 - **15.3** Built-up columns: number or title
 - **15.3.2** Column stability factor for built-up columns: number or title
 - **16** Fire design of wood members: change: fire design provisions revised
+- **Appendix L** Typical dimensions for dowel-type fasteners: number or title
+- **Table L2** Hex lag screw sizes: number or title
+- **Table L3** Wood screw sizes: number or title
+- **Table L4** Common, box and sinker nail sizes: number or title
 - **Table 4A** Reference design values for visually graded dimension lumber: number or title; row `HF Const` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 975, 600, 150, 405, 1550, 1300000, 470000
 - **Table 4C** Reference design values for mechanically graded dimension lumber: number or title; row `1800f-1.5E` → Fb, Ft, Fc, E, Emin = 1800, 1300, 1750, 1500000, 760000; row `1800f-1.6E` → Fb, Ft, Fc, E, Emin = 1800, 1175, 1750, 1600000, 810000
 - **Table 4D** Reference design values for visually graded timbers: row `SPF SS BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 1100, 650, 125, 425, 775, 1300000, 470000; row `SPF No1 BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 900, 450, 125, 425, 625, 1300000, 470000; row `SPF No2 BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 600, 300, 125, 425, 425, 1000000, 370000; row `SPF SS PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 1050, 700, 125, 425, 800, 1300000, 470000; row `SPF No1 PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 850, 550, 125, 425, 700, 1300000, 470000; row `SPF No2 PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 500, 325, 125, 425, 500, 1000000, 370000

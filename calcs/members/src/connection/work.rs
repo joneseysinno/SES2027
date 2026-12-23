@@ -6,6 +6,7 @@ use ses_calc::Outcome;
 use ses_calc::fbd::{FreeBody, Role, num};
 use ses_calc::sketch::Fill;
 use ses_calc::work::Work;
+use ses_check::{CodeRef, Source};
 use ses_wood::connection::{ConnCombo, ConnectionInput, ConnectionResult, Kind};
 
 use super::describe::{joint, modes, used};
@@ -57,8 +58,20 @@ fn share(i: &ConnectionInput, r: &ConnectionResult, name: &str, c: &ConnCombo) -
     }
 }
 
+/// A citation with the edition of the run, as the code library names it.
+fn cited(i: &ConnectionInput, c: &CodeRef) -> String {
+    let edition = match c.source {
+        Source::Asce => ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone()),
+        _ => "NDS 2024".into(),
+    };
+    format!("{edition} {}{} — {}", c.loc, if c.confirm { " (?)" } else { "" }, c.title)
+}
+
 pub fn work_of(i: &ConnectionInput, r: &ConnectionResult) -> Work {
     let mut w = Work::of_steps(&r.steps);
+    for (s, from) in w.steps.iter_mut().zip(&r.steps) {
+        s.refs = from.refs.iter().map(|c| cited(i, c)).collect();
+    }
     for (n, t) in w.titles() {
         if let Some((name, combo)) = t.split_once(", ")
             && let Some(c) = r.combos.iter().find(|c| c.name == combo)
@@ -68,8 +81,8 @@ pub fn work_of(i: &ConnectionInput, r: &ConnectionResult) -> Work {
         }
         match (t.as_str(), &r.fastener) {
             ("Forces on the connection", _) => {
-                w.add_view(&n, used(r));
                 w.add_view(&n, joint(i, Some(r)));
+                w.add_view(&n, used(r));
             }
             ("Dowel bearing and fastener bending strength" | "Reduction term" | "Yield modes" | "Adjusted lateral value", Some(f)) => w.add_view(&n, modes(f)),
             _ => w.add_view(&n, joint(i, Some(r))),

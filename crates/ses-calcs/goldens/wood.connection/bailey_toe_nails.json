@@ -480,7 +480,7 @@
               "title": "Nails: penetration and toe-nails"
             }
           ],
-          "result": "penetration 1.864 in (6D needed: 0.972 in);  ℓs = 1.167 in, ℓm = 1.702 in",
+          "result": "penetration 1.864 in (needs 6D, 0.972 in);  ℓs = 1.167 in, ℓm = 1.702 in",
           "subst": "L = 3.5 in;  p = 3.5 × 0.866 − 3.5 / 3;  E = 0.324 in",
           "title": "Penetration and bearing lengths"
         },
@@ -526,7 +526,7 @@
         },
         {
           "check": null,
-          "formula": "Im = Dℓm Fem/Rd;  Is = Dℓs Fes/Rd;  II = k1 Dℓs Fes/Rd;  IIIm = k2 Dℓm Fem/((1+2Re)Rd);  IIIs = k3 Dℓs Fem/((2+Re)Rd);  IV = (D²/Rd)√(2Fem Fyb/(3(1+Re)))",
+          "formula": "Im = Dℓm Fem/Rd;  Is = Dℓs Fes/Rd;  II = k1 Dℓs Fes/Rd;  IIIm = k2 Dℓm Fem/((1+2Re)Rd);  IIIs = k3 Dℓs Fem/((2+Re)Rd);  IV = (D²/Rd) × (2FemFyb/(3(1+Re)))^0.5",
           "n": "5",
           "note": "The fastener bends twice: only a larger one helps, thicker wood does not.",
           "refs": [
@@ -543,7 +543,7 @@
         },
         {
           "check": null,
-          "formula": "Z·CM·Ct·Cg·CΔ·Ceg·Ctn·C;  CD comes with each combination",
+          "formula": "Z′ = Z × CM × Ct × Cg × CΔ × Ceg × Ctn × C;  CD comes with each combination",
           "n": "6",
           "note": "The diaphragm factor Cdi is not taken, which is the safe side.",
           "refs": [
@@ -588,7 +588,7 @@
             "ratio": 0.428171235745067,
             "text": "240 ≤ 561 lb"
           },
-          "formula": "capacity = n·CD·Z′;  V/capacity ≤ 1",
+          "formula": "capacity = n × CD × Z′;  V/capacity ≤ 1",
           "n": "7",
           "note": "",
           "refs": [
@@ -615,7 +615,7 @@
             "ratio": 0.2631380790249282,
             "text": "72 ≤ 274 lb"
           },
-          "formula": "W = 1,380 G^2.5 D;  capacity = n·CD·W·p·CM·Ct·Ctn",
+          "formula": "W = 1,380 G^2.5 D;  capacity = n × CD × W × p × CM × Ct × Ctn",
           "n": "8",
           "note": "A smooth nail holds only by friction, so its value in withdrawal is small and drops to a quarter when wood dries around it.",
           "refs": [

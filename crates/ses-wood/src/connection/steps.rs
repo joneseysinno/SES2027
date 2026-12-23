@@ -125,13 +125,13 @@ fn dowel(out: &mut List, i: &ConnectionInput, r: &ConnectionResult, f: &Fastener
         } else {
             ("p = L − ℓs;  ℓm = p − E/2", format!("p = {} − {} in;  E = {} in", n3(f.len), n3(f.ls), n3(f.tip)))
         };
-        let least = if i.fastener == Fastener::Lag { "4D, tip left out" } else { "6D" };
+        let least = if i.fastener == Fastener::Lag { "4D, tip not counted" } else { "6D" };
         out.add(
             "Penetration and bearing lengths",
             vec![awc_confirm("12.3.5", "Dowel bearing length"), awc_confirm("12.1.6", "Nails: penetration and toe-nails")],
             formula,
             subst,
-            format!("penetration {} in ({} needed: {} in);  ℓs = {} in, ℓm = {} in", n3(f.p), least, n3(f.p_min), n3(f.ls), n3(f.lm)),
+            format!("penetration {} in (needs {}, {} in);  ℓs = {} in, ℓm = {} in", n3(f.p), least, n3(f.p_min), n3(f.ls), n3(f.lm)),
             item(r, "Penetration").and_then(ok),
             if i.main_t_in < f.len - f.ls { "The point comes through, so ℓm is the main member's thickness." } else { "The tapered point E holds about half as well as the shank, so half of it is left out." },
         );
@@ -151,7 +151,7 @@ fn dowel(out: &mut List, i: &ConnectionInput, r: &ConnectionResult, f: &Fastener
     out.add(
         "Dowel bearing and fastener bending strength",
         vec![awc("Table 12.3.3", "Dowel bearing strengths"), awc_confirm("12.3.6", "Dowel bending yield strength")],
-        if small { "Fe = 16,600 G^1.84;  Fyb by diameter" } else { "Fe∥ = 11,200 G;  Fe⊥ = 6,100 G^1.45/√D;  Feθ = Fe∥Fe⊥/(Fe∥ sin²θ + Fe⊥ cos²θ)" },
+        if small { "Fe = 16,600 G^1.84;  Fyb by diameter" } else { "Fe∥ = 11,200 G;  Fe⊥ = 6,100 × G^1.45 × D^−0.5;  Feθ = Fe∥Fe⊥/(Fe∥ sin²θ + Fe⊥ cos²θ)" },
         format!(
             "main: {};  side: {}",
             fe(f.g_main, i.main_angle, false, i.main == Main::Concrete),
@@ -176,9 +176,9 @@ fn dowel(out: &mut List, i: &ConnectionInput, r: &ConnectionResult, f: &Fastener
         "Yield modes",
         vec![awc("Table 12.3.1A", "Yield limit equations")],
         if f.double {
-            "Im = Dℓm Fem/Rd;  Is = 2Dℓs Fes/Rd;  IIIs = 2k3 Dℓs Fem/((2+Re)Rd);  IV = (2D²/Rd)√(2Fem Fyb/(3(1+Re)))"
+            "Im = Dℓm Fem/Rd;  Is = 2Dℓs Fes/Rd;  IIIs = 2k3 Dℓs Fem/((2+Re)Rd);  IV = (2D²/Rd) × (2FemFyb/(3(1+Re)))^0.5"
         } else {
-            "Im = Dℓm Fem/Rd;  Is = Dℓs Fes/Rd;  II = k1 Dℓs Fes/Rd;  IIIm = k2 Dℓm Fem/((1+2Re)Rd);  IIIs = k3 Dℓs Fem/((2+Re)Rd);  IV = (D²/Rd)√(2Fem Fyb/(3(1+Re)))"
+            "Im = Dℓm Fem/Rd;  Is = Dℓs Fes/Rd;  II = k1 Dℓs Fes/Rd;  IIIm = k2 Dℓm Fem/((1+2Re)Rd);  IIIs = k3 Dℓs Fem/((2+Re)Rd);  IV = (D²/Rd) × (2FemFyb/(3(1+Re)))^0.5"
         },
         format!("D = {} in, Re = {}, Rt = {}, k1 = {}, k2 = {}, k3 = {};  {}", n3(f.dr), n3(f.re), n3(f.rt), n3(f.k1), n3(f.k2), n3(f.k3), shown.join(", ")),
         format!("Z = {} lb, mode {}", n0(f.z), f.governs),
@@ -200,7 +200,7 @@ fn dowel(out: &mut List, i: &ConnectionInput, r: &ConnectionResult, f: &Fastener
         out.add(
             "Spacing, end and edge distances",
             refs,
-            "CΔ = least of (distance there / distance for full value), 1.0 at most",
+            "CΔ = smallest of (there ÷ full value), 1.0 at most",
             list(&|d| format!("{} {} in (least {}, full {})", d.name.to_lowercase(), n3(d.have), n3(d.least), n3(d.full))),
             format!("CΔ = {}", n3(f.c_delta)),
             item(r, "Spacing and distances").and_then(ok),
@@ -221,7 +221,7 @@ fn dowel(out: &mut List, i: &ConnectionInput, r: &ConnectionResult, f: &Fastener
     out.add(
         "Adjusted lateral value",
         vec![awc("Table 11.3.1", "Adjustment factors for connections"), awc_confirm("Table 11.3.3", "Wet service factors"), awc_confirm("Table 11.3.4", "Temperature factors"), awc_confirm("12.5.2", "End grain factor"), awc_confirm("12.5.4", "Toe-nail factor")],
-        "Z·CM·Ct·Cg·CΔ·Ceg·Ctn·C;  CD comes with each combination",
+        "Z′ = Z × CM × Ct × Cg × CΔ × Ceg × Ctn × C;  CD comes with each combination",
         format!("Z′ = {:.1} × {} × {} × {} × {} × {} × {} × {}", f.z, n3(f.cm), n3(f.ct), n3(f.cg), n3(f.c_delta), n3(f.ceg), n3(f.ctn), n3(f.other)),
         format!("Z′ = {:.1} lb each, before CD", f.z_all),
         None,
@@ -233,7 +233,7 @@ fn dowel(out: &mut List, i: &ConnectionInput, r: &ConnectionResult, f: &Fastener
         out.add(
             &format!("Lateral load, {}", x.combo),
             vec![awc("12.3", "Lateral design values"), awc("Table 2.3.2", "Load duration factors")],
-            "capacity = n·CD·Z′;  V/capacity ≤ 1",
+            "capacity = n × CD × Z′;  V/capacity ≤ 1",
             format!("{many};  {} × {} × {:.1} lb = {} lb", n3(f.n), n3(cd), f.z_all, n0(x.capacity)),
             format!("V = {} lb against {} lb", n0(x.demand), n0(x.capacity)),
             ok(x),
@@ -243,9 +243,9 @@ fn dowel(out: &mut List, i: &ConnectionInput, r: &ConnectionResult, f: &Fastener
     if let Some(x) = item(r, "Withdrawal") {
         let cd = cd_of(r, &x.combo);
         let (loc, formula) = match i.fastener {
-            Fastener::Lag => ("12.2.1", "W = 1,800 G^1.5 D^0.75;  capacity = n·CD·W·p·CM·Ct·Ceg"),
-            Fastener::WoodScrew => ("12.2.2", "W = 2,850 G² D;  capacity = n·CD·W·p·CM·Ct"),
-            _ => ("12.2.3", "W = 1,380 G^2.5 D;  capacity = n·CD·W·p·CM·Ct·Ctn"),
+            Fastener::Lag => ("12.2.1", "W = 1,800 G^1.5 D^0.75;  capacity = n × CD × W × p × CM × Ct × Ceg"),
+            Fastener::WoodScrew => ("12.2.2", "W = 2,850 G² D;  capacity = n × CD × W × p × CM × Ct"),
+            _ => ("12.2.3", "W = 1,380 G^2.5 D;  capacity = n × CD × W × p × CM × Ct × Ctn"),
         };
         out.add(
             &format!("Withdrawal, {}", x.combo),
@@ -262,7 +262,7 @@ fn dowel(out: &mut List, i: &ConnectionInput, r: &ConnectionResult, f: &Fastener
         out.add(
             &format!("Head pull-through, {}", x.combo),
             vec![awc_confirm("12.2.5", "Head pull-through")],
-            "WH = 690π DH G² t, with t no more than 2.5 DH;  capacity = n·CD·WH·CM·Ct",
+            "WH = 690π DH G² t, with t no more than 2.5 DH;  capacity = n × CD × WH × CM × Ct",
             format!("DH = {} in, G = {}, t = {} in: WH = {:.1} lb;  {} × {} × {:.1} × {} × {} = {} lb", n3(f.head_d), n3(f.g_side), n3(f.ls.min(2.5 * f.head_d)), f.head, n3(f.n), n3(cd), f.head, n3(f.cm), n3(f.ct), n0(x.capacity)),
             format!("T = {} lb against {} lb", n0(x.demand), n0(x.capacity)),
             ok(x),

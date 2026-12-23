@@ -181,17 +181,16 @@ fn cap(i: &ConnectionInput) -> Vec<Item> {
     ]
 }
 
-/// Bars across the page, longest is 100 wide.
+/// Bars across the page, longest is 100 wide, each under its name.
 fn bars(rows: &[(String, f64, String)], strong: usize) -> Vec<Item> {
     let top = rows.iter().map(|r| r.1).fold(1e-9, f64::max);
     let mut out = Vec::new();
     let count = rows.len();
     for (k, (name, v, text)) in rows.iter().enumerate() {
-        let y = (count - k) as f64 * 9.0;
+        let y = (count - k) as f64 * 14.0;
         let w = (100.0 * v / top).max(0.3);
-        out.push(rect(&format!("bar{k}"), [0.0, w], [y, y + 5.0], if k == strong { Fill::Structure } else { Fill::Diagram }));
-        out.push(Item::Note { id: format!("name{k}"), at: [-2.0, y + 1.0], text: name.clone(), size: 3.6, anchor: Anchor::End });
-        out.push(Item::Note { id: format!("value{k}"), at: [w + 2.0, y + 1.0], text: text.clone(), size: 3.6, anchor: Anchor::Start });
+        out.push(rect(&format!("bar{k}"), [0.0, w], [y, y + 4.5], if k == strong { Fill::Structure } else { Fill::Diagram }));
+        out.push(Item::Note { id: format!("name{k}"), at: [0.0, y + 6.5], text: format!("{name}: {text}"), size: 3.6, anchor: Anchor::Start });
     }
     out
 }
@@ -215,9 +214,12 @@ pub fn modes(f: &FastenerCalc) -> View {
     view("modes", "Yield modes of one fastener: the shortest is Z", Sketch { items: bars(&rows, strong), ..Default::default() })
 }
 
-/// How much of the joint each loaded combination uses.
+/// How much of the joint each loaded combination uses: the six that use
+/// the most. The table beside the forces has them all.
 pub fn used(r: &ConnectionResult) -> View {
-    let rows: Vec<_> = r.combos.iter().filter(|c| c.ratio > 0.0).map(|c| (c.name.clone(), c.ratio, format!("{:.0}%", 100.0 * c.ratio))).collect();
-    let strong = rows.iter().enumerate().max_by(|a, b| a.1.1.total_cmp(&b.1.1)).map_or(0, |x| x.0);
-    view("used", "Part of the capacity each combination uses", Sketch { items: bars(&rows, strong), ..Default::default() })
+    let mut worst: Vec<_> = r.combos.iter().filter(|c| c.ratio > 0.0).collect();
+    worst.sort_by(|a, b| b.ratio.total_cmp(&a.ratio));
+    worst.truncate(6);
+    let rows: Vec<_> = worst.iter().map(|c| (c.name.clone(), c.ratio, format!("{:.0}%", 100.0 * c.ratio))).collect();
+    view("used", "Part of the capacity the worst combinations use", Sketch { items: bars(&rows, 0), ..Default::default() })
 }

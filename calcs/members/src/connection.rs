@@ -8,7 +8,7 @@ mod opened;
 pub mod page;
 pub mod work;
 
-pub use describe::{joint, views};
+pub use describe::{joint, modes, views};
 pub use inputs::schema;
 use serde_json::{Value, json};
 use ses_calc::schema::InUse;

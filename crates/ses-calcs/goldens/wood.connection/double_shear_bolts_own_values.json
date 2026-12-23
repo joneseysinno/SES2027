@@ -490,7 +490,7 @@
         },
         {
           "check": null,
-          "formula": "Fe∥ = 11,200 G;  Fe⊥ = 6,100 G^1.45/√D;  Feθ = Fe∥Fe⊥/(Fe∥ sin²θ + Fe⊥ cos²θ)",
+          "formula": "Fe∥ = 11,200 G;  Fe⊥ = 6,100 × G^1.45 × D^−0.5;  Feθ = Fe∥Fe⊥/(Fe∥ sin²θ + Fe⊥ cos²θ)",
           "n": "4",
           "note": "A large dowel crushes wood across the grain at well under half its strength along it.",
           "refs": [
@@ -530,7 +530,7 @@
         },
         {
           "check": null,
-          "formula": "Im = Dℓm Fem/Rd;  Is = 2Dℓs Fes/Rd;  IIIs = 2k3 Dℓs Fem/((2+Re)Rd);  IV = (2D²/Rd)√(2Fem Fyb/(3(1+Re)))",
+          "formula": "Im = Dℓm Fem/Rd;  Is = 2Dℓs Fes/Rd;  IIIs = 2k3 Dℓs Fem/((2+Re)Rd);  IV = (2D²/Rd) × (2FemFyb/(3(1+Re)))^0.5",
           "n": "6",
           "note": "The side member crushes: a thicker side member helps.",
           "refs": [
@@ -551,7 +551,7 @@
             "ratio": 0.75,
             "text": "2.25 in needed, 3 in there"
           },
-          "formula": "CΔ = least of (distance there / distance for full value), 1.0 at most",
+          "formula": "CΔ = smallest of (there ÷ full value), 1.0 at most",
           "n": "7",
           "note": "Under the least value the joint may split and is not allowed at all.",
           "refs": [
@@ -609,7 +609,7 @@
         },
         {
           "check": null,
-          "formula": "Z·CM·Ct·Cg·CΔ·Ceg·Ctn·C;  CD comes with each combination",
+          "formula": "Z′ = Z × CM × Ct × Cg × CΔ × Ceg × Ctn × C;  CD comes with each combination",
           "n": "9",
           "note": "The diaphragm factor Cdi is not taken, which is the safe side.",
           "refs": [
@@ -654,7 +654,7 @@
             "ratio": 0.6930907515702838,
             "text": "4,500 ≤ 6,493 lb"
           },
-          "formula": "capacity = n·CD·Z′;  V/capacity ≤ 1",
+          "formula": "capacity = n × CD × Z′;  V/capacity ≤ 1",
           "n": "10",
           "note": "",
           "refs": [

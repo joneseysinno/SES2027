@@ -487,7 +487,7 @@
               "title": "Nails: penetration and toe-nails"
             }
           ],
-          "result": "penetration 2.062 in (6D needed: 0.786 in);  ℓs = 0.438 in, ℓm = 1.931 in",
+          "result": "penetration 2.062 in (needs 6D, 0.786 in);  ℓs = 0.438 in, ℓm = 1.931 in",
           "subst": "p = 2.5 − 0.438 in;  E = 0.262 in",
           "title": "Penetration and bearing lengths"
         },
@@ -533,7 +533,7 @@
         },
         {
           "check": null,
-          "formula": "Im = Dℓm Fem/Rd;  Is = Dℓs Fes/Rd;  II = k1 Dℓs Fes/Rd;  IIIm = k2 Dℓm Fem/((1+2Re)Rd);  IIIs = k3 Dℓs Fem/((2+Re)Rd);  IV = (D²/Rd)√(2Fem Fyb/(3(1+Re)))",
+          "formula": "Im = Dℓm Fem/Rd;  Is = Dℓs Fes/Rd;  II = k1 Dℓs Fes/Rd;  IIIm = k2 Dℓm Fem/((1+2Re)Rd);  IIIs = k3 Dℓs Fem/((2+Re)Rd);  IV = (D²/Rd) × (2FemFyb/(3(1+Re)))^0.5",
           "n": "5",
           "note": "The fastener bends once near the shear plane and crushes the side member: a thicker side member helps most.",
           "refs": [
@@ -550,7 +550,7 @@
         },
         {
           "check": null,
-          "formula": "Z·CM·Ct·Cg·CΔ·Ceg·Ctn·C;  CD comes with each combination",
+          "formula": "Z′ = Z × CM × Ct × Cg × CΔ × Ceg × Ctn × C;  CD comes with each combination",
           "n": "6",
           "note": "The diaphragm factor Cdi is not taken, which is the safe side.",
           "refs": [
@@ -595,7 +595,7 @@
             "ratio": 0.06450278920782747,
             "text": "60 ≤ 930 lb"
           },
-          "formula": "capacity = n·CD·Z′;  V/capacity ≤ 1",
+          "formula": "capacity = n × CD × Z′;  V/capacity ≤ 1",
           "n": "7",
           "note": "",
           "refs": [
@@ -622,7 +622,7 @@
             "ratio": 0.17779188697124265,
             "text": "150 ≤ 844 lb"
           },
-          "formula": "W = 1,380 G^2.5 D;  capacity = n·CD·W·p·CM·Ct·Ctn",
+          "formula": "W = 1,380 G^2.5 D;  capacity = n × CD × W × p × CM × Ct × Ctn",
           "n": "8",
           "note": "A smooth nail holds only by friction, so its value in withdrawal is small and drops to a quarter when wood dries around it.",
           "refs": [
@@ -643,7 +643,7 @@
             "ratio": 0.17589680057016346,
             "text": "150 ≤ 853 lb"
           },
-          "formula": "WH = 690π DH G² t, with t no more than 2.5 DH;  capacity = n·CD·WH·CM·Ct",
+          "formula": "WH = 690π DH G² t, with t no more than 2.5 DH;  capacity = n × CD × WH × CM × Ct",
           "n": "9",
           "note": "A thin side member lets the head through before the shank pulls out.",
           "refs": [

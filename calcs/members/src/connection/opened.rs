@@ -8,10 +8,11 @@
 //! that has to be the least of the modes.
 
 use ses_calc::fbd::num;
+use ses_calc::loads::TypedLoad;
 use ses_calc::work::{CheckRow, SecondLook, StepTable};
 use ses_wood::connection::fasteners::{Yield, yield_modes};
 use ses_wood::connection::hardware::DURATIONS;
-use ses_wood::connection::{CASES, ConnectionInput, ConnectionResult, Fastener, FastenerCalc, Kind, check};
+use ses_wood::connection::{CASES, ConnectionInput, ConnectionResult, Fastener, FastenerCalc, Kind};
 
 fn n0(x: f64) -> String {
     num(x.round())
@@ -258,37 +259,53 @@ pub fn second(i: &ConnectionInput, r: &ConnectionResult) -> Vec<SecondLook> {
             within: 1e-4,
         });
     }
-    // The worst check made by a force: every force divided by its ratio
-    // has to bring the whole sheet to 1.00.
-    let forced = |r: &ConnectionResult| r.items.iter().filter(|x| x.unit != "in").map(|x| x.ratio).fold(0.0, f64::max);
-    let worst = forced(r);
-    if worst > 0.0 && r.items.iter().all(|x| x.capacity > 0.0) {
-        let mut scaled = i.clone();
-        let by = 1.0 / worst;
-        scaled.loads = Default::default();
-        let cases = |v: &[f64; 6]| {
-            let ids = ["dead", "live", "snow", "roof_live", "wind", "seismic"];
-            vec![ses_wood::connection::typed("Scaled", &ids.iter().zip(v).map(|(c, v)| (*c, v * by)).collect::<Vec<_>>())]
-        };
-        scaled.forces = cases(&r.main);
-        scaled.pull = cases(&r.pull);
-        scaled.lateral_w_lb *= by;
-        scaled.lateral_e_lb *= by;
-        if let Some(h) = &r.hardware {
-            scaled.model = h.model.clone();
-        }
-        if let Ok(again) = check(&scaled) {
-            out.push(SecondLook {
-                what: "Worst force check at the joint's full strength".into(),
-                by: format!("the sheet run again with every force × {by:.3}"),
-                sheet: 1.0,
-                again: forced(&again),
-                unit: String::new(),
-                within: 1e-6,
-            });
-        }
+    // The force behind the worst check, load by load as typed, instead of
+    // case by case.
+    let worst = r.items.iter().filter(|x| x.unit == "lb" && x.demand > 0.0).max_by(|a, b| a.ratio.total_cmp(&b.ratio));
+    if let Some(x) = worst
+        && let Some(c) = ses_wood::combos::asd(&i.asce7, true).unwrap_or_default().into_iter().find(|c| c.name == x.combo)
+        && let Some(again) = added_up(i, &x.name, &c.k)
+    {
+        out.push(SecondLook {
+            what: format!("{}, {}", x.name, x.combo),
+            by: "every load as typed, factored and added up".into(),
+            sheet: x.demand,
+            again,
+            unit: "lb".into(),
+            within: 1e-6,
+        });
     }
     out
+}
+
+/// The force of check `name` with the factors `k`: gravity, then wind and
+/// seismic, of each load on the sheet.
+fn added_up(i: &ConnectionInput, name: &str, k: &[f64; 6]) -> Option<f64> {
+    let ids = ["dead", "live", "snow", "roof_live", "wind", "seismic"];
+    let sum = |rows: &[TypedLoad]| -> [f64; 2] {
+        let mut out = [0.0; 2];
+        for t in rows {
+            for (c, id) in ids.iter().enumerate() {
+                out[usize::from(c > 3)] += k[c] * t.in_unit(id, "lb", t.height_ft.unwrap_or(0.0));
+            }
+        }
+        out
+    };
+    let [mut gravity, mut lateral] = sum(&i.forces);
+    for l in &i.loads.loads {
+        let c = CASES.iter().position(|s| *s == l.case.symbol())?;
+        *if c > 3 { &mut lateral } else { &mut gravity } += k[c] * l.axial;
+    }
+    let pull: f64 = sum(&i.pull).iter().sum();
+    Some(match name {
+        "Withdrawal" | "Head pull-through" => pull,
+        "Lateral load" | "Shear" => gravity.abs() + lateral.abs(),
+        "Tension" => gravity + lateral.abs(),
+        "Download" => gravity + lateral - pull,
+        "Uplift" => pull - gravity - lateral,
+        "Lateral force" => (k[4] * i.lateral_w_lb).abs().max((k[5] * i.lateral_e_lb).abs()),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
