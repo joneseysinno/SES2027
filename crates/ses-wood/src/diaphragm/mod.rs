@@ -498,30 +498,32 @@ impl WoodDiaphragmInput {
     /// east bedrooms and northeast bedroom. Each block counts in full, so
     /// walls two blocks share count twice (conservative).
     ///
-    /// Seismic is the seismic sheet's Fpx of each block (ASCE 7-22 12.10.1.1,
-    /// Cp 0.104 = 0.2 SDS), typed until that sheet is in this library. Snow is
-    /// in its weights, so it is provisional with the ground snow.
-    pub fn bailey_example(w_ns: [f64; 6]) -> Self {
+    /// `e` is the seismic sheet's Cp and weight wpx, kips, of the diaphragm on
+    /// the garage, master suite, link, great room, east bedrooms and front
+    /// porch (ASCE 7 12.10.1.1). Snow is in the weights.
+    pub fn bailey_example(w_ns: [f64; 6], e: [(f64, f64); 6]) -> Self {
         let on = |label: &str, x_ft: f64, depth: f64| WallLine { label: label.into(), x_ft, rigidity: None, depth_ft: Some(depth) };
         let wall = |line: &str, y_ft: f64, length_ft: f64| WallSegment { line: line.into(), y_ft, length_ft };
         // Where each block stands along the length, ft.
         let (garage, wing, link, great, east) = ((0.0, 27.2), (0.0, 30.5), (30.5, 36.7), (36.7, 71.2), (71.2, 83.5));
         let wind = |w: f64, (a, b): (f64, f64)| WindLoad { p_psf: 0.0, h_ft: 0.0, add_plf: w, from_ft: Some(a), to_ft: Some(b) };
-        let seismic = |fpx_kips: f64, (a, b): (f64, f64)| SeismicLoad {
-            coef: 0.104,
+        let seismic = |(coef, wpx_kips): (f64, f64), (a, b): (f64, f64)| SeismicLoad {
+            coef,
             dead_psf: 0.0,
-            wall_plf: (fpx_kips * 1000.0 / 0.104 / (b - a)).round(),
+            wall_plf: (wpx_kips * 10_000.0 / (b - a)).round() / 10.0,
             from_ft: Some(a),
             to_ft: Some(b),
         };
+        let porch = (28.5, 79.6);
         Self {
             depth_ft: 54.5,
             length_ft: 83.5,
             wall_lines: vec![on("1", 0.0, 54.5), on("2", 30.5, 47.2), on("3", 71.0, 41.7), on("4", 83.5, 41.7)],
             // y from the south end of each line. Line 1, from the foundation
             // plan: a 3'-6" pier, the 18 ft garage door, 19'-7 1/2" of wall, a
-            // 7 ft bump-out off the line and 6'-4 1/2" of wall. Line 2's wall is Bedroom 1's east wall; line
-            // 3's is Bedroom 3's west wall; line 4's has windows left out.
+            // 7 ft bump-out off the line and 6'-4 1/2" of wall. Line 2's wall
+            // is Bedroom 1's east wall; line 3's is Bedroom 3's west wall;
+            // line 4's has windows left out.
             wall_segments: vec![
                 wall("1", 0.0, 3.5),
                 wall("1", 21.5, 19.625),
@@ -531,15 +533,7 @@ impl WoodDiaphragmInput {
                 wall("4", 0.0, 24.0),
             ],
             wind: w_ns.into_iter().zip([garage, wing, link, great, east, east]).map(|(w, at)| wind(w, at)).collect(),
-            seismic: vec![
-                seismic(3.52, garage),
-                seismic(3.49, wing),
-                seismic(1.073, link),
-                seismic(5.033, great),
-                seismic(2.757, east),
-                // The front porch roof.
-                seismic(1.254, (28.5, 79.6)),
-            ],
+            seismic: e.into_iter().zip([garage, wing, link, great, east, porch]).map(|(e, at)| seismic(e, at)).collect(),
             thickness: PanelThickness::T7_16,
             nail: CommonNail::N8d,
             blocked: false,
@@ -1667,6 +1661,10 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
 #[cfg(test)]
 pub(crate) const BAILEY_W: [f64; 6] = [200.0, 163.0, 195.0, 240.0, 189.0, 132.0];
 
+/// Cp and wpx, kips, the seismic sheet gave them the same day.
+#[cfg(test)]
+pub(crate) const BAILEY_E: [(f64, f64); 6] = [(0.104, 33.842), (0.104, 33.554), (0.104, 10.313), (0.104, 48.397), (0.104, 26.505), (0.104, 12.057)];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1779,7 +1777,7 @@ mod tests {
     /// /41.7 = 2,229 lb. The plans give 3.9 k and 3.2 k.
     #[test]
     fn bailey_drags_by_hand() {
-        let r = evaluate(&WoodDiaphragmInput::bailey_example(BAILEY_W)).unwrap();
+        let r = evaluate(&WoodDiaphragmInput::bailey_example(BAILEY_W, BAILEY_E)).unwrap();
         let near = |a: f64, b: f64| assert!((a - b).abs() < 3.0, "{a} against {b}");
         near(r.lines[1].wind_lb, 9514.0);
         near(r.lines[1].seismic_lb, 6969.0);
