@@ -28,6 +28,9 @@ fn feet(v: f64) -> String {
     ses_units::Format::default_for(ses_units::System::Imperial).format(ses_units::Length::from_in_f64(v * 12.0))
 }
 
+/// A floor this near a wall meets it; one past it by more runs on. Inches.
+const NEAR: f64 = 1.0;
+
 const STALE: &str = "something its check reads has changed since it ran; open it to run it again";
 
 /// Thing `k` as a box in the frame of `pose`, inches.
@@ -114,7 +117,7 @@ impl<'a> Checks<'a> {
             says.push(STALE.into());
         }
         let holes: Vec<Hole> = at.iter().map(|(h, _)| *h).collect();
-        let laid = corners::lay(&holes, Strap { length: s.length_in, width: s.width_in }, wall);
+        let laid = corners::lay(&holes, Strap { length: s.length_in, width: s.width_in }, wall, self.outside_is_front(i, wall));
         let most = s.pulls.iter().flatten().copied().fold(0.0, f64::max);
         let mut wrong = laid.wrong.clone();
         if most > s.allowable_lb {
@@ -125,6 +128,21 @@ impl<'a> Checks<'a> {
             .map(|(h, p)| CornerDto { x_in: h.x, z_in: h.z, at: format!("{} to {} from the wall's start", say(h.x[0]), say(h.x[1])), start_lb: p[0], end_lb: p[1] })
             .collect();
         (true, Some((CornersDto { sheet: c.sheet, title: c.title, product: s.model, fasteners: s.fasteners, holds_lb: s.allowable_lb, openings, says, wrong }, laid)))
+    }
+
+    /// The outside of wall `i` is its front (y = 0) when the floors at its
+    /// top and bottom run back from it. With none, or on both sides, it is
+    /// the back, where the wall type has its sheathing.
+    fn outside_is_front(&self, i: usize, wall: &Wall) -> bool {
+        let Some(pose) = self.solved.poses.get(i) else { return false };
+        let [long, thick, tall] = wall.size;
+        let floors = || {
+            (0..self.sub.things.len())
+                .filter(|k| self.sub.things[*k].kind.as_str().split('/').next() == Some("floor"))
+                .filter_map(|k| seen(self.sub, self.solved, pose, k))
+                .filter(move |f| f.lo[0] < long && f.hi[0] > 0.0 && f.lo[2] < tall + NEAR && f.hi[2] > -NEAR && f.lo[1] < thick + NEAR && f.hi[1] > -NEAR)
+        };
+        floors().any(|f| f.hi[1] > thick + NEAR) && !floors().any(|f| f.lo[1] < -NEAR)
     }
 
     /// In words, how the sheet's openings differ from the drawn ones.

@@ -1484,6 +1484,10 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
         if method == "force_transfer" {
             let c = &upper_wall["corners"];
             assert_eq!((drawn("straps"), drawn("blocking")), (4, 4), "{c}");
+            // The floor runs back from the wall, so they are on its front.
+            let key = format!("{}/straps", walls[1]);
+            let node = scene["nodes"].as_array().unwrap().iter().find(|n| n["key"] == key.as_str()).unwrap();
+            assert!(node["pieces"].as_array().unwrap().iter().all(|p| p["at"]["pos"]["y"].as_i64().unwrap() < 0), "{node}");
             assert_eq!(c["openings"][0]["x_in"], json!([48.0, 84.0]));
             // 4 ft and 5 ft beside it: the force is shared by width.
             let lb = |k: &str| c["openings"][0][k].as_f64().unwrap();

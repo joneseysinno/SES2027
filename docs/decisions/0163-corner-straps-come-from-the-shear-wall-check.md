@@ -17,7 +17,9 @@ corners of its openings. The sheet sizes the strap; nothing drew it.
   above the opening, and along the sill below it. A door has none below.
 * **Blocking backs the half beside the opening**: a 2x for a strap up to
   1 1/2" wide, a 4x for a wider one. The sheet does not size it.
-* They are drawn on the wall's sheathed face, over the sheathing.
+* They go on the outside: the face away from the floors at the wall, as the
+  floor-to-floor straps do. With floors on both sides or none, the back, where
+  the wall type has its sheathing.
 * Where the drawing has the opening, its corners are used, not the sheet's.
 * **What does not fit is said:** a strap longer than the wall beside the opening,
   straps that overlap in a narrow pier, an opening too narrow for two.

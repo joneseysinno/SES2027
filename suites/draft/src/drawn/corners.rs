@@ -35,10 +35,12 @@ fn backing(width: f64) -> f64 {
 
 /// A strap over each corner, half its length each side: along the header
 /// above the opening, and along the sill below it when there is wall there.
-/// Blocking backs the half beside the opening. `holes` are in order.
-pub fn lay(holes: &[Hole], strap: Strap, wall: &Wall) -> Laid {
+/// Blocking backs the half beside the opening. `holes` are in order; `front`
+/// is the face at y = 0, otherwise the straps are on the other one.
+pub fn lay(holes: &[Hole], strap: Strap, wall: &Wall, front: bool) -> Laid {
     let mut out = Laid::default();
     let [long, thick, tall] = wall.size;
+    let (y0, y1) = if front { (-THICK, 0.0) } else { (thick, thick + THICK) };
     let (half, deep) = (strap.length / 2.0, backing(strap.width));
     for (k, h) in holes.iter().enumerate() {
         let name = if holes.len() > 1 { format!("Opening {}", k + 1) } else { "The opening".into() };
@@ -65,7 +67,7 @@ pub fn lay(holes: &[Hole], strap: Strap, wall: &Wall) -> Laid {
         for [z0, z1] in [above, below].into_iter().flatten() {
             let mid = (z0 + z1) / 2.0;
             let mut plate = |x0: f64, x1: f64| {
-                out.straps.push(Part::Plate { lo: [x0, thick, mid - strap.width / 2.0], hi: [x1, thick + THICK, mid + strap.width / 2.0] });
+                out.straps.push(Part::Plate { lo: [x0, y0, mid - strap.width / 2.0], hi: [x1, y1, mid + strap.width / 2.0] });
             };
             if one {
                 plate(a, b);
@@ -97,33 +99,35 @@ mod tests {
     #[test]
     fn a_window_has_one_at_each_corner_and_a_door_only_above() {
         let window = Hole { x: [84.0, 132.0], z: [36.0, 84.0] };
-        let l = lay(&[window], MSTA36, &WALL);
+        let l = lay(&[window], MSTA36, &WALL, false);
         assert!(l.wrong.is_empty(), "{:?}", l.wrong);
         assert_eq!(along(&l.straps), [[66.0, 102.0], [114.0, 150.0], [66.0, 102.0], [114.0, 150.0]]);
         assert_eq!(along(&l.blocks), [[66.0, 84.0], [132.0, 150.0], [66.0, 84.0], [132.0, 150.0]]);
-        // On the sheathed face, over the blocking just above the head.
+        // On the far face, over the blocking just above the head.
         assert_eq!(l.straps[0], Part::Plate { lo: [66.0, 5.9375, 84.125], hi: [102.0, 5.9975, 85.375] });
         assert_eq!(l.blocks[2], Part::Plate { lo: [66.0, 0.0, 34.5], hi: [84.0, 5.5, 36.0] });
-        let l = lay(&[Hole { z: [0.0, 84.0], ..window }], MSTA36, &WALL);
+        let l = lay(&[Hole { z: [0.0, 84.0], ..window }], MSTA36, &WALL, false);
         assert_eq!((l.straps.len(), l.blocks.len()), (2, 2));
+        let l = lay(&[window], MSTA36, &WALL, true);
+        assert!(matches!(l.straps[0], Part::Plate { hi, .. } if hi[1] == 0.0));
         // No wall above or below is nothing to strap to.
-        assert_eq!(lay(&[Hole { z: [0.0, 109.125], ..window }], MSTA36, &WALL), Laid::default());
+        assert_eq!(lay(&[Hole { z: [0.0, 109.125], ..window }], MSTA36, &WALL, false), Laid::default());
     }
 
     #[test]
     fn what_does_not_fit_is_said() {
         let at = |x: [f64; 2]| Hole { x, z: [36.0, 84.0] };
-        let l = lay(&[at([12.0, 60.0])], MSTA36, &WALL);
+        let l = lay(&[at([12.0, 60.0])], MSTA36, &WALL, false);
         assert!(l.wrong.len() == 1 && l.wrong[0].contains("start side is 1'"), "{:?}", l.wrong);
         assert_eq!(along(&l.blocks)[0], [0.0, 12.0]);
         // A narrow opening takes one strap across, above and below.
-        let l = lay(&[at([84.0, 108.0])], MSTA36, &WALL);
+        let l = lay(&[at([84.0, 108.0])], MSTA36, &WALL, false);
         assert!(l.wrong[0].contains("too narrow"), "{:?}", l.wrong);
         assert_eq!(along(&l.straps), [[66.0, 126.0], [66.0, 126.0]]);
-        let l = lay(&[at([60.0, 100.0]), at([124.0, 164.0])], MSTA36, &WALL);
+        let l = lay(&[at([60.0, 100.0]), at([124.0, 164.0])], MSTA36, &WALL, false);
         assert!(l.wrong.len() == 1 && l.wrong[0].contains("overlap"), "{:?}", l.wrong);
         // A wide coil needs a 4x behind it.
-        let l = lay(&[at([84.0, 132.0])], Strap { length: 40.0, width: 3.0 }, &WALL);
+        let l = lay(&[at([84.0, 132.0])], Strap { length: 40.0, width: 3.0 }, &WALL, false);
         assert!(matches!(l.blocks[0], Part::Plate { lo, hi } if hi[2] - lo[2] == 3.5));
     }
 }
