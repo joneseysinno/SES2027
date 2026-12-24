@@ -279,7 +279,7 @@ impl PageSave {
         rsx! { super::calc_status::CalcStatus { save: self.clone() } }
     }
 
-    /// Whether the page still holds the example it opened with (ADR 0165).
+    /// Whether the page still holds the example it opened with (ADR 0166).
     pub fn is_example(&self) -> bool {
         self.exprs.exprs.read().is_empty()
             && self.doc.and_then(|d| d.get()).is_some_and(|d| super::report::is_example(self.calculator, &d.input))

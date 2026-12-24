@@ -37,7 +37,7 @@ pub struct SheetDoc {
     pub project: String,
     pub engineer: String,
     pub fingerprint: String,
-    /// Nobody has typed on the sheet yet (ADR 0165).
+    /// Nobody has typed on the sheet yet (ADR 0166).
     pub example: bool,
     pub schema: Option<Schema>,
     pub input: Value,

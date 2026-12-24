@@ -648,7 +648,7 @@ fn compare_rows(y: &Inputs, o: &Inputs, ys: &calc_retaining_wall::Results, os: &
 /// copies the designer's stem and footing into your inputs.
 #[component]
 fn DesignCompare(
-    /// Nobody has typed on the sheet yet: no verdict (ADR 0165).
+    /// Nobody has typed on the sheet yet: no verdict (ADR 0166).
     example: bool,
     yours: RetainingWallResult,
     optimized: calc_retaining_wall::DesignOption,

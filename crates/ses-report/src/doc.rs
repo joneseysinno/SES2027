@@ -31,7 +31,7 @@ pub struct Meta {
     pub sheet: String,
     /// Hash of method, version and inputs: what exactly was printed.
     pub fingerprint: String,
-    /// The sheet still holds the values it opened with (ADR 0165): the page
+    /// The sheet still holds the values it opened with (ADR 0166): the page
     /// says so and gives no verdict.
     pub example: bool,
 }

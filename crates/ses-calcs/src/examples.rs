@@ -1,4 +1,4 @@
-//! A new sheet is marked as an example until it is edited (ADR 0165).
+//! A new sheet is marked as an example until it is edited (ADR 0166).
 
 use ses_calc::example::untouched;
 
