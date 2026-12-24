@@ -1436,6 +1436,51 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
     d = send(Method::POST, wall, Some(json!({ "sheet": blank["id"] }))).await;
     let part = at(&d, "floor_strap")["uplift"]["from"][0].clone();
     assert!(part["lb"].is_null() && part["says"][0].as_str().unwrap().contains("example loads"), "{part}");
+
+    // The sheet's method says where they go (ADR 0162). A door in the upper
+    // wall, each length beside it on its own: four straps, and the pulls
+    // beside the door come down where the wall below has nothing.
+    let wall = format!("{base}/things/{}/wall-check", walls[1]);
+    send(Method::POST, wall, of_upper(false)).await;
+    let set_method = async |method: &str, dead: f64| {
+        let path = format!("/api/calc/nodes/{}", upper.as_str().unwrap());
+        let mut c = send(Method::GET, path.clone(), None).await;
+        // Only lengths that stand alone may have an opening the wall's height.
+        let (sill, tall) = if method == "segmented" { (0.0, c["input"]["height_ft"].clone()) } else { (3.0, json!(4.0)) };
+        let hole = json!({ "x_ft": 4.0, "width_ft": 3.0, "sill_ft": sill, "height_ft": tall });
+        (c["input"]["method"], c["input"]["openings"]) = (json!(method), json!([hole]));
+        (c["input"]["wind_lb"], c["input"]["dead_plf"]) = (json!(2000.0), json!(dead));
+        send(Method::PUT, format!("{path}?version={}", c["revision"]), Some(json!({ "title": c["title"], "input": c["input"] }))).await;
+        send(Method::GET, base.clone(), None).await
+    };
+    let straps = async |d: &Value| {
+        let conn = at(d, "floor_strap")["connection"].clone();
+        let scene = send(Method::GET, format!("{base}/scene"), None).await;
+        scene["nodes"].as_array().unwrap().iter().find(|n| n["key"] == conn).unwrap()["pieces"].as_array().unwrap().len()
+    };
+    let along = |h: &Value| h["uplift"]["places"].as_array().unwrap().iter().map(|p| p["along_in"].as_f64().unwrap()).collect::<Vec<_>>();
+    d = set_method("segmented", 0.0).await;
+    let high = at(&d, "floor_strap");
+    assert_eq!(along(&high), [0.0, 48.0, 84.0, 144.0], "{high}");
+    assert!(high["uplift"]["from"][0]["says"][0].as_str().unwrap().contains("1 opening and the drawing has no openings"), "{high}");
+    assert_eq!(straps(&d).await, 4);
+    let low = at(&d, "cast_strap");
+    assert!(low["uplift"]["from"][1]["says"].to_string().contains("no holdown under it"), "{low}");
+
+    // The same wall as one perforated or force-transfer length: its ends.
+    for method in ["perforated", "force_transfer"] {
+        d = set_method(method, 0.0).await;
+        let high = at(&d, "floor_strap");
+        assert_eq!(along(&high), [0.0, 144.0], "{high}");
+        assert!(high["uplift"]["checked_lb"].as_f64().unwrap() > 0.0);
+        assert_eq!(straps(&d).await, 2);
+        assert!(at(&d, "cast_strap")["uplift"]["checked_lb"].is_number());
+    }
+
+    // Dead load that holds it down by itself: none.
+    d = set_method("perforated", 2000.0).await;
+    assert_eq!(along(&at(&d, "floor_strap")), [0.0; 0]);
+    assert_eq!(straps(&d).await, 0);
 }
 
 /// ADR 0158: a beam mark on the generated structural sheets is sized by the
