@@ -15,7 +15,7 @@ use suite_analysis::dto::REVIEW_NOTICE;
 use super::criteria_save::use_project_criteria;
 use super::seismic_stories::StoryTable;
 use super::design_criteria::{
-    SHEET_CSS, SheetPodView, project_picker, status_commands, use_history_restore,
+    SHEET_CSS, SheetPodView, TypeBuilding, project_picker, status_commands, use_history_restore,
 };
 
 const WEIGHT_CSS: &str = r#"
@@ -31,6 +31,8 @@ const WEIGHT_CSS: &str = r#"
 "#;
 
 fn fmt_num(v: f64) -> String {
+    // An empty sum is -0.
+    let v = v + 0.0;
     if (v - v.round()).abs() < 1e-9 {
         format!("{v:.0}")
     } else if v.abs() >= 10.0 {
@@ -121,6 +123,12 @@ pub fn SeismicBuildingWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
+            if !from_stories && save.criteria().building.blocks.is_empty() {
+                TypeBuilding {
+                    needs: "No building to weigh yet.",
+                    instead: "Or list the weights yourself: set \"Seismic weight from\" to the story table.",
+                }
+            }
             Pod { collapsible: true, stack: true, title: "System and procedure",
                 p { class: "muted", "SDS, SD1 and the SDC are on Site criteria; the system (R, Ω0, Cd), diaphragms and stories on Building criteria; the building in Drafting; dead loads on Building loads." }
                 Inputs {
