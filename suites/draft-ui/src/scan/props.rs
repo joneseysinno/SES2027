@@ -36,6 +36,9 @@ pub fn PropsPanel(
     on_kind: EventHandler<String>,
     on_roles: EventHandler<Option<Roles>>,
     on_value: EventHandler<(String, Option<f64>)>,
+    /// The marks (or sizes, or products) already in the set.
+    words: Vec<String>,
+    on_word: EventHandler<(String, String)>,
 ) -> Element {
     if sel.is_empty() {
         return rsx! {
@@ -120,6 +123,28 @@ pub fn PropsPanel(
                         "Non-structural"
                     }
                     span { class: "muted", if said { "Your choice." } else { "Guess: {roles_why}" } }
+                }
+            }
+            // Its mark, size or product (ADR 0173): what a misread is put
+            // right by, and what the sheets and checks go by.
+            if let Some(w) = fields::words_for(&p0.kind).filter(|_| same) {
+                {
+                    let of = |f: &FindDto, p: &FindPick| p.value(w.key).or_else(|| f.prop(w.key)).unwrap_or("").to_string();
+                    let now = of(&f0, &p0);
+                    let one = sel.iter().all(|(f, p)| of(f, p) == now);
+                    let typed = p0.value(w.key).is_some();
+                    let read = f0.prop(w.key).unwrap_or("nothing").to_string();
+                    let (word, why) = if typed { ("typed", format!("You typed this. It was read as {read}. Clear it to go back.")) } else if !now.is_empty() && f0.prop("added") == Some("true") { ("typed", "You typed this when you added it.".to_string()) } else if now.is_empty() { ("missing", "Nothing was read. Type it here.".to_string()) } else { ("read", "Read off the drawings.".to_string()) };
+                    rsx! {
+                        div { class: "sc-prop",
+                            ses_ui::EngineerInput { key: "{f0.id}-{w.key}-{sel.len()}", label: w.label.to_string(), text: if one { now } else { String::new() }, live: false,
+                                placeholder: if one { String::new() } else { "several".to_string() },
+                                summary: w.about.to_string(), list: "sc-words".to_string(), locked: (!can_edit).then(|| "Read only.".to_string()),
+                                on_text: move |t: String| on_word.call((w.key.to_string(), t)) }
+                            span { class: "sc-src {word}", title: "{why}", "{word}" }
+                        }
+                        datalist { id: "sc-words", for w in words { option { key: "{w}", value: "{w}" } } }
+                    }
                 }
             }
             for (fd, v, src) in rows {

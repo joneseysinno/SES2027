@@ -75,7 +75,7 @@ const OPENING: &[Field] = &[
 ];
 
 const FLOOR: &[Field] = &[
-    f("elev_ft", "Finish floor elevation", "ft", None, "From the level marks on the elevations and sections."),
+    f("elev_ft", "Finish floor elevation", "ft", None, "From the level marks on the elevations and sections. A piece split off at a step has its own; walls and posts on it stand at it."),
     f("depth_in", "Framing depth", "in", Some(12.0), "Joist or truss depth. Kept on the floor for the sheets and checks."),
     f("spacing_in", "Framing spacing", "in", Some(16.0), "On center."),
 ];
@@ -87,6 +87,7 @@ const DECK: &[Field] = &[
 ];
 
 const ROOF: &[Field] = &[
+    f("elev_ft", "Roof diaphragm elevation", "ft", None, "Its underside, on the same datum as the finish floors. Blank: the top of the walls under it. Split the roof where its plate steps."),
     f("eave_ft", "Eave overhang", "ft", None, "Past the wall at the low edge. The proposed roof is redrawn with it."),
     f("rake_ft", "Rake overhang", "ft", None, "Past the wall at the gable ends."),
 ];
@@ -94,6 +95,16 @@ const ROOF: &[Field] = &[
 const BAY: &[Field] = &[
     f("spacing_in", "Spacing", "in", Some(16.0), "On center. The plan draws every member at this spacing."),
     f("depth_in", "Depth", "in", None, "Member depth."),
+    f("bears_ft", "Bearing height", "ft", None, "Main floor to its underside. Blank: the top of the walls drawn under it."),
+];
+
+const BEAM: &[Field] = &[
+    f("depth_in", "Depth", "in", None, "Member depth. Its check sizes it when this is blank."),
+    f("bears_ft", "Bearing height", "ft", None, "Main floor to its underside. Blank: the top of the walls drawn under its ends."),
+];
+
+const POST: &[Field] = &[
+    f("height_ft", "Height", "ft", None, "Top of floor to the underside of what it holds. Blank: the storey's usual plate height."),
 ];
 
 const FOOTING: &[Field] = &[
@@ -110,9 +121,39 @@ pub fn fields_for(kind: &str) -> &'static [Field] {
         "roof" => ROOF,
         "support/footing" => FOOTING,
         k if k.starts_with("void") || k.starts_with("filler") => OPENING,
+        k if k.starts_with("member/column") => POST,
+        "member/beam" | "system/beam" | "member/beam/header" | "member/beam/lintel" => BEAM,
         k if k.starts_with("member/") || k.starts_with("system/") => BAY,
         _ => &[],
     }
+}
+
+/// A value in words that decides what a find is on the sheets (ADR 0173).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WordField {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub about: &'static str,
+}
+
+/// The words a find of `kind` needs: a mark, a post's size, a product.
+pub fn words_for(kind: &str) -> Option<WordField> {
+    let w = |key, label, about| Some(WordField { key, label, about });
+    match kind {
+        "hardware/hold-down" => w("product", "Product", "As the plan calls it (STHD14, HDU5)."),
+        k if k.starts_with("member/column") => w("size", "Size", "As the plan calls it (6x6 DF#2). Its check starts from it."),
+        "support/footing" => w("mark", "Mark", "As the schedule has it (F18, S24). Its size and steel come from there."),
+        k if k.starts_with("member/beam") && !["joist", "rafter", "stringer"].iter().any(|x| k.contains(x)) => w("mark", "Mark", "As the schedule has it (B2-3). Beams with one mark share one check and one size."),
+        "system/beam" => w("mark", "Mark", "As the schedule has it (B2-3). Beams with one mark share one check and one size."),
+        _ => None,
+    }
+}
+
+/// The words already in the set under `key`, to choose from.
+pub fn words_used<'a>(finds: impl Iterator<Item = &'a FindDto>, picks: &[FindPick], key: &str) -> Vec<String> {
+    let typed = picks.iter().filter_map(|p| p.value(key));
+    let all: std::collections::BTreeSet<&str> = finds.filter_map(|f| f.prop(key)).chain(typed).map(str::trim).filter(|v| !v.is_empty()).collect();
+    all.into_iter().map(str::to_string).collect()
 }
 
 /// A shape-measured value, in the field's unit.
@@ -169,7 +210,7 @@ pub fn shared(values: &[Option<f64>]) -> Option<f64> {
 /// ones the panel offers. Line weights and layers differ between offices
 /// and say nothing about the building.
 pub fn worth_a_conflict(key: &str) -> bool {
-    [WALL, OPENING, FLOOR, DECK, ROOF, BAY, FOOTING].iter().any(|fs| fs.iter().any(|f| f.key == key && !f.from_shape))
+    [WALL, OPENING, FLOOR, DECK, ROOF, BAY, BEAM, POST, FOOTING].iter().any(|fs| fs.iter().any(|f| f.key == key && !f.from_shape))
 }
 
 #[cfg(test)]
@@ -234,7 +275,7 @@ mod tests {
 
     #[test]
     fn every_kind_a_person_checks_has_its_values() {
-        for k in ["wall", "support/stem-wall", "floor", "floor/deck", "roof", "support/footing", "filler/window", "void/opening", "member/truss"] {
+        for k in ["wall", "support/stem-wall", "floor", "floor/deck", "roof", "support/footing", "filler/window", "void/opening", "member/truss", "member/beam", "member/column/post"] {
             assert!(!fields_for(k).is_empty(), "{k}");
         }
         assert_eq!(shared(&[Some(9.0), Some(9.0)]), Some(9.0));

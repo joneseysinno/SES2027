@@ -17,15 +17,19 @@ use super::{FindDto, FindPick, FindShape};
 
 /// The pieces a person made, else none.
 pub fn pieces_of(pick: Option<&FindPick>) -> Option<Vec<[f64; 4]>> {
-    let v = pick?.value("pieces")?;
-    let out: Vec<[f64; 4]> = v
+    let out = parse(pick?.value("pieces")?);
+    (!out.is_empty()).then_some(out)
+}
+
+/// The pieces as they are kept: "x0 y0 x1 y1; ...".
+pub fn parse(v: &str) -> Vec<[f64; 4]> {
+    v
         .split(';')
         .filter_map(|p| {
             let n: Vec<f64> = p.split_whitespace().filter_map(|x| x.parse().ok()).collect();
             (n.len() == 4).then(|| norm([n[0], n[1], n[2], n[3]]))
         })
-        .collect();
-    (!out.is_empty()).then_some(out)
+        .collect()
 }
 
 /// The find's pieces: as split, else its one box (moved or as read).
