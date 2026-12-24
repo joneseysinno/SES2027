@@ -23,4 +23,4 @@ Changes ADR 0150. `wood_shearwall` 4.0.0.
 ## Left
 
 * No code or guide gives an equation for `s`. T555 (2022) says straps must be long enough to develop the corner forces and need not cross the pier. The equation is statics on T555's own free body; the 3.5 limit is Malone's preference.
-* One sheet has one height, sheathing and hold-down for all its piers. A line of several perforated or force-transfer walls, or of piers of different heights, is not shared by stiffness yet (done in ADR 0170).
+* One sheet has one height, sheathing and hold-down for all its piers. A line of several perforated or force-transfer walls, or of piers of different heights, is not shared by stiffness yet (done in ADR 0172).

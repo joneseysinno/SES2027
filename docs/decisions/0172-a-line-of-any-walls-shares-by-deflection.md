@@ -1,4 +1,4 @@
-# 0170 A line of any walls shares by deflection
+# 0172 A line of any walls shares by deflection
 
 Status: Accepted 2026-12-24 (aj: "on all the shear wall sheets, we want to use the deflection method to determine the shear per segment. wider segment will be stiffer").
 

@@ -188,7 +188,7 @@ impl Method for WoodShearwall {
         // deflection. A force-transfer wall deflects by the mean of its piers
         // with the load each way (APA T555), not by its worst pier at full
         // height. A wall with a seismic load and no SDS does not pass
-        // (ADR 0170).
+        // (ADR 0172).
         MethodVersion::new(5, 0, 0)
     }
 
