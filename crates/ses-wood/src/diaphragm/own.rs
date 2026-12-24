@@ -19,12 +19,16 @@ pub const CANTILEVER_FT: f64 = 35.0;
 /// Accidental torsion, part of the length (ASCE 7 12.8.4.2).
 pub const TORSION: f64 = 0.05;
 
+/// More seismic force in collectors of an irregular building (12.3.3.4).
+pub const IRREGULAR: f64 = 1.25;
+
 own_values! {
     f_w: Any, "W factor", "ASD factor on wind", "";
     f_e: Any, "E factor", "ASD factor on seismic", "";
     f_h: Any, "H factor", "Factor on earth where it adds", "";
     f_h_resist: Any, "H resisting", "Factor on earth where it resists", "";
     torsion: Any, "e/L", "Accidental torsion, part of the length", "";
+    irregular: Any, "irregularity", "Factor on seismic collector force where irregular", "";
     vn: Section, "vn", "Nominal unit shear capacity", "plf";
     vn_b: Section, "vn,B", "Nominal unit shear capacity, Zone B", "plf";
     ga: Section, "Ga", "Apparent shear stiffness", "kips/in";
@@ -55,6 +59,7 @@ pub struct Factors {
     pub f_h: f64,
     pub f_h_resist: f64,
     pub torsion: f64,
+    pub irregular: f64,
     pub species: f64,
     pub omega_w: f64,
     pub omega_e: f64,
@@ -72,12 +77,15 @@ impl Factors {
     pub fn of(i: &WoodDiaphragmInput) -> Result<Self, String> {
         let o = &i.own;
         let (perm, short) = load_duration_factors()?;
+        let rows = crate::combos::asd(&i.asce7, true)?;
+        let most = |j: usize| rows.iter().map(|c| c.k[j]).fold(0.0, f64::max);
         Ok(Self {
-            f_w: o.f_w.unwrap_or(0.6),
-            f_e: o.f_e.unwrap_or(0.7),
+            f_w: o.f_w.unwrap_or(most(4)),
+            f_e: o.f_e.unwrap_or(most(5)),
             f_h: o.f_h.unwrap_or(1.0),
             f_h_resist: o.f_h_resist.unwrap_or(0.6),
             torsion: o.torsion.unwrap_or(TORSION),
+            irregular: o.irregular.unwrap_or(IRREGULAR),
             species: o.species.unwrap_or_else(|| species_factor(gravity(i))),
             omega_w: o.omega_w.unwrap_or(2.0),
             omega_e: o.omega_e.unwrap_or(2.8),
@@ -118,6 +126,23 @@ impl WoodDiaphragmInput {
             self.framing_face.label(),
             if self.blocked { "blocked" } else { "unblocked" },
             if self.high_load { ", high-load" } else { "" },
+        )
+    }
+
+    /// The same as a drawing calls it out.
+    pub fn nailing(&self) -> String {
+        let at = |s: NailSpacing| format!("{} at {}/{}/12 in", self.nail.label(), short(s.inches()), short(s.other_edges()));
+        let nails = match (self.zone_mode, self.zone_b_spacing) {
+            (NailingZoneMode::TwoZone, b) => format!("Zone A {}, Zone B {}", at(self.boundary_spacing), at(b.unwrap_or(NailSpacing::S6))),
+            _ => at(self.boundary_spacing),
+        };
+        format!(
+            "{} in {} {}, {}{nails}{}",
+            self.thickness.label(),
+            self.panel_material.label(),
+            self.panel_grade.label(),
+            if self.blocked { "blocked, " } else { "unblocked, " },
+            if self.framing_face == super::FramingFace::ThreeInch { ", 3x framing at panel edges" } else { "" },
         )
     }
 
@@ -180,6 +205,9 @@ pub fn assumed(i: &WoodDiaphragmInput) -> Vec<Assumed> {
     if i.distribution != super::Distribution::Flexible && i.accidental_torsion {
         add("torsion", f.torsion, "ASCE 7 12.8.4.2: 5%");
     }
+    if i.irregular && i.omega0 <= 1.0 {
+        add("irregular", f.irregular, "ASCE 7 12.3.3.4: 25%");
+    }
     let key = super::table_key(&bare);
     if let Ok(e) = lookup(key) {
         let from = format!("{}, {} at {}", e.table, i.nail.label(), i.boundary_spacing.label());
@@ -192,7 +220,7 @@ pub fn assumed(i: &WoodDiaphragmInput) -> Vec<Assumed> {
             add("vn_b", e.vn, &format!("{}, {} at {}", e.table, i.nail.label(), b.label()));
         }
     }
-    add("species", f.species, &format!("SDPWS Table 4.2A note, G = {}", short(gravity(i))));
+    add("species", f.species, &format!("SDPWS Table 4.2A and 4.2C note, G = {}", short(gravity(i))));
     add("omega_w", f.omega_w, "SDPWS 4.1.4");
     add("omega_e", f.omega_e, "SDPWS 4.1.4");
     add("omega_h", f.omega_h, "from the earth allowable basis");
@@ -239,12 +267,13 @@ mod tests {
         let mut alone = In::three_lines_earth_example();
         alone.wind.clear();
         alone.seismic.clear();
-        vec![In::simple_example(), In::open_front_example(), In::three_lines_earth_example(), alone, zones]
+        let corner = In { wind: Vec::new(), irregular: true, ..In::open_front_example() };
+        vec![corner, In::bailey_example(crate::diaphragm::BAILEY_W), In::simple_example(), In::open_front_example(), In::three_lines_earth_example(), alone, zones]
     }
 
     fn numbers(r: &WoodDiaphragmResult) -> Vec<f64> {
         let checks = r.steps.iter().filter_map(|s| s.check.as_ref()).filter_map(|c| c.ratio);
-        checks.chain(r.combos.iter().flat_map(|c| [c.ratio, c.v_max_plf])).chain([r.zone_a_required_ft, r.deflection_simple_in]).collect()
+        checks.chain(r.combos.iter().flat_map(|c| [c.ratio, c.v_max_plf])).chain([r.zone_a_required_ft, r.deflection_simple_in]).chain(r.collector_forces_lb.iter().copied()).collect()
     }
 
     #[test]

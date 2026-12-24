@@ -38,6 +38,7 @@ fn sdc_d() -> Value {
         t0: 0.12,
         request_url: String::new(),
         response_date: String::new(),
+        typed: None,
     });
     to(c)
 }
@@ -94,16 +95,95 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             b.own.phi_v = Some(0.7);
             b.own.why = "tile finish; sand-lightweight mix".into();
             out.push(Case::new("basement_own_values", to(b)).bind("criteria", criteria.clone()));
+            // Bailey residence, foundation wall table on SD1 with the F18
+            // footing (18 x 10 in.). The table gives no bar size (#4 taken)
+            // and the notes no soil class (SM taken). Grade is 6 in. below the
+            // top of the wall. The roof of the garage bears on it: 14.8 ft of
+            // tributary width; the snow is the shared example's flat roof load.
+            use calc_retaining_wall::{Curtain, WallType, rebar::Bar};
+            let site = ses_criteria::examples::bailey().snow;
+            let pf = 0.7 * site.snow_ce * site.snow_ct * site.snow_is * site.ground_snow_psf;
+            let snow = (pf * 14.8).round();
+            let bailey = |kind: WallType, height: f64, thickness: f64, spacing: f64| {
+                let mut i = Inputs::default();
+                i.set_kind(kind);
+                i.meta.project = "Bailey residence".into();
+                i.wall.height = height;
+                i.wall.backfill = height - 0.5;
+                i.wall.thickness = thickness;
+                i.wall.fc = 3000.0;
+                i.wall.cover_inside = 1.5;
+                i.wall.cover_outside = 1.5;
+                i.soil.lateral = LateralMode::IbcTable;
+                i.soil.q_allow = 1500.0;
+                i.loads = Loads {
+                    lines: vec![
+                        LoadLine::new("Roof", LoadKind::Dead, LoadPlace::WallTop, 222.0),
+                        LoadLine::new("Wall above", LoadKind::Dead, LoadPlace::WallTop, 120.0),
+                        LoadLine::new("Roof live", LoadKind::RoofLive, LoadPlace::WallTop, 296.0),
+                        LoadLine::new("Snow", LoadKind::Snow, LoadPlace::WallTop, snow),
+                    ],
+                };
+                i.footing.width = 1.5;
+                i.footing.thickness = 10.0;
+                i.footing.heel = (18.0 - thickness) / 2.0;
+                i.footing.gross_bearing = false;
+                i.design.curtain = Some(Curtain::Center);
+                i.design.utah_table = true;
+                i.design.overrides.stem_soil.bar = Some(Bar::N4);
+                i.design.overrides.stem_soil.spacing = Some(spacing);
+                i.design.overrides.horiz.bar = Some(Bar::N4);
+                i.design.overrides.horiz.spacing = Some(12.0);
+                i.own.b_min = Some(18.0);
+                i.own.proj_min = Some(5.0);
+                i.own.why = "18 in. footing as drawn".into();
+                i
+            };
+            let mut short = bailey(WallType::Cantilever, 4.0, 6.0, 24.0);
+            short.own.h_min = Some(6.0);
+            out.push(Case::new("bailey_4ft_free", to(short)).bind("criteria", to(ses_criteria::examples::bailey())));
+            out.push(Case::new("bailey_6ft_held", to(bailey(WallType::Propped, 6.0, 8.0, 18.0))).bind("criteria", to(ses_criteria::examples::bailey())));
         }
         "floor_joist" => {
+            use calc_members::joist::{FloorJoistInput, JoistKind};
+            use ses_wood::beam::BearsOn;
             // Rickert main floor: 11 7/8" TJI at 16 in over the 17'-1 1/4" bay.
-            out.push(Case::new(
-                "tji_rickert_bay",
-                to(calc_members::joist::FloorJoistInput {
-                    demand: ses_wood::joist::JoistDemand { span_ft: 17.0 + 1.25 / 12.0, ..Default::default() },
-                    section: ses_wood::joist::JoistSection::ijoist("tji210-1178"),
-                }),
-            ));
+            let mut tji = FloorJoistInput { kind: JoistKind::IJoist, ..Default::default() };
+            for e in &mut tji.beam.supports {
+                e.length_in = 1.75;
+            }
+            tji.beam.supports[1].x_ft = 17.0 + 1.25 / 12.0 - 1.75 / 12.0;
+            out.push(Case::new("tji_rickert_bay", to(tji.clone())));
+            // Bailey loft, 13'-0" clear, 12 + 40 psf. The plans carry it on
+            // attic trusses; this is the same floor in 2x10 joists.
+            let loft = FloorJoistInput::default();
+            out.push(Case::new("bailey_loft", to(loft.clone())).bind("criteria", criteria.clone()));
+            // The same loft at the trusses' 24 in, in I-joists.
+            let mut wide = FloorJoistInput { kind: JoistKind::IJoist, ijoist: "tji210-1178".into(), ..loft.clone() };
+            wide.beam.spacing_in = Some(24.0);
+            out.push(Case::new("bailey_loft_24_tji", to(wide)));
+            // LSL joists over a bearing wall, with a wall across one span.
+            let mut lsl = loft.clone();
+            lsl.kind = JoistKind::Scl;
+            lsl.beam.scl = ses_wood::beam::products::first_of("LSL").expect("an LSL").key.clone();
+            lsl.beam.ply_width_in = 1.75;
+            lsl.beam.depth_in = 9.5;
+            lsl.beam.supports.push(lsl.beam.supports[1].clone());
+            lsl.beam.supports[2].x_ft = 24.0;
+            lsl.beam.loads.push(ses_calc::loads::TypedLoad {
+                label: "Wall across the joists, 90 plf".into(),
+                x_ft: Some(5.0),
+                cases: vec![ses_calc::loads::CaseAmount::new("dead", 120.0, "lb")],
+                ..Default::default()
+            });
+            out.push(Case::new("lsl_two_spans", to(lsl)));
+            // I-joists hung from a flush beam, own weight added, tight live limit.
+            let mut hung = tji;
+            hung.beam.supports[1].on = BearsOn::Hanger;
+            hung.beam.supports[1].length_in = 2.0;
+            hung.beam.self_weight = true;
+            hung.beam.live_limit = 480.0;
+            out.push(Case::new("tji_hung_from_beam", to(hung)));
         }
         "concrete.beam" => {
             use ses_concrete::{Bar, ConcreteBeamInput};
@@ -528,6 +608,137 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 out.push(Case::new("bailey_patio_post_clear_span_trusses_2021", to(WoodColumnInput { asce7: "asce-7-16".into(), ..post(13.0, patio(&plans, 20.05, false)) })).bind("criteria", to(&plans)));
             }
         }
+        "foundation" => {
+            use calc_members::foundation::{FootingInput, FootingKind, Support};
+            use ses_calc::loads::{CaseAmount, TypedLoad};
+            use ses_concrete::Bar;
+            use ses_concrete::footing::own::OwnValues;
+            let load = |label: &str, unit: &str, cases: &[(&str, f64)]| {
+                let mut t = TypedLoad::entered(label);
+                t.cases = cases.iter().map(|(c, v)| CaseAmount::new(*c, *v, unit)).collect();
+                t
+            };
+            // Bailey's roof on a footing: dead from the plans, snow from the
+            // shared example on its own edition, never typed. The 2024
+            // ground snow is provisional.
+            let roof = |c: &DesignCriteria, width: f64, length: Option<f64>| {
+                let sheet = ses_criteria::criteria_work(ses_criteria::SNOW_ID, c).expect("a criteria sheet").expect("the sheet works");
+                let ps = sheet.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == "roof/great/ps").and_then(|l| l.value).expect("Bailey's great room roof");
+                let dead = c.surfaces.iter().find(|s| s.id == "roof").expect("a roof").dead_psf;
+                let mut t = load("Truss roof", "psf", &[("dead", dead), ("snow", ps)]);
+                t.width_ft = width;
+                t.height_ft = length;
+                t
+            };
+            let site = |c: &DesignCriteria| FootingInput {
+                allowable_pressure_psf: c.materials.soil_bearing_psf,
+                fc: c.materials.concrete_fc_psi,
+                frost_in: c.soil.frost_depth_in.expect("Bailey's frost depth"),
+                sds: c.motion().values.expect("Bailey's seismic").sds,
+                stem_ft: 26.0 / 12.0,
+                areas: vec![],
+                ..FootingInput::default()
+            };
+            for (s24, s24_clear, f18_name, main, c) in [
+                ("bailey_s24_2024", "bailey_s24_clear_span_2024", "bailey_f18_2024", true, ses_criteria::examples::bailey()),
+                ("bailey_s24_2021", "bailey_s24_clear_span_2021", "bailey_f18_2021", false, ses_criteria::examples::bailey_2021()),
+            ] {
+                let wall = c.surfaces.iter().find(|s| s.id == "wall").expect("a wall").dead_psf;
+                // S24: 24 x 24 x 10 in, (3) #4 each way, under the third back
+                // patio post. S-2 does not say if the great room trusses bear
+                // on the back wall or span clear to the patio beam, so both
+                // are here, and the front porch posts with them. The loads
+                // are the post sheet's at its base (`wood.column`, the
+                // bailey_*post* cases), post weight in. The 2021 pair is
+                // the roof alone: 13.21 ft of beam by 7.97 or 20.05 ft.
+                if main {
+                    for (name, [d, s, lr, w]) in [
+                        (s24, [1_675.0, 5_660.0, 2_106.0, -3_969.0]),
+                        (s24_clear, [4_068.0, 14_239.0, 5_297.0, -9_985.0]),
+                        ("bailey_s24_front_porch_2024", [838.0, 4_153.0, 1_029.0, -1_940.0]),
+                        ("bailey_s24_porch_corner_2024", [885.0, 4_405.0, 1_092.0, -2_058.0]),
+                    ] {
+                        let axial = vec![load("6x6 post, from the post sheet", "lb", &[("dead", d), ("snow", s), ("roof_live", lr), ("wind", w)])];
+                        // The wind given is the lift; it does not reverse.
+                        out.push(Case::new(name, to(FootingInput { axial, both_ways: false, ..site(&c) })).bind("criteria", to(&c)));
+                    }
+                } else {
+                    let post = |depth: f64| FootingInput { areas: vec![roof(&c, depth, Some(13.21))], axial: vec![load("6x6 post, 13 ft", "lb", &[("dead", 96.0)])], ..site(&c) };
+                    out.push(Case::new(s24, to(post(7.97))).bind("criteria", to(&c)));
+                    out.push(Case::new(s24_clear, to(post(20.05))).bind("criteria", to(&c)));
+                }
+                // F18: 18 x 10 in continuous, (2) #4, under the great room's
+                // front wall: 16.25 ft of roof and 10 ft of wall.
+                let f18 = FootingInput {
+                    kind: FootingKind::Continuous,
+                    width_ft: 1.5,
+                    bars_l: 2.0,
+                    support_b_in: 6.0,
+                    areas: vec![roof(&c, 16.25, None)],
+                    lines: vec![load("Wall", "plf", &[("dead", 10.0 * wall)])],
+                    ..site(&c)
+                };
+                out.push(Case::new(f18_name, to(f18.clone())).bind("criteria", to(&c)));
+                if main {
+                    // The same wall with a hold-down near a corner. 3,000 lb
+                    // is made up until the shear wall sheet gives it.
+                    out.push(
+                        Case::new("bailey_f18_hold_down_example", to(FootingInput { axial: vec![load("Hold-down", "lb", &[("seismic", 3_000.0)])], near_ft: 1.0, far_ft: 24.0, ..f18.clone() }))
+                            .bind("criteria", to(&c)),
+                    );
+                    // A post beside an opening: made up too.
+                    out.push(
+                        Case::new("bailey_f18_post_example", to(FootingInput { axial: vec![load("Post beside an opening", "lb", &[("dead", 1_500.0), ("snow", 5_000.0)])], near_ft: 4.0, far_ft: 20.0, ..f18 }))
+                            .bind("criteria", to(&c)),
+                    );
+                }
+            }
+            // A carport post held up by its pedestal: wind across and up.
+            let tipped = FootingInput {
+                width_ft: 3.5,
+                length_ft: 3.0,
+                thickness_in: 12.0,
+                shears: vec![load("Wind across", "lb", &[("wind", 450.0)])],
+                moments: vec![load("Post fixed at its base", "ft·lb", &[("wind", 900.0)])],
+                axial: vec![load("Wind uplift", "lb", &[("wind", -1_500.0)])],
+                ..FootingInput::default()
+            };
+            out.push(Case::new("wind_moment_and_uplift", to(tipped.clone())).bind("criteria", criteria.clone()));
+            // A heavy post on a base plate, off centre, on bars that count.
+            let heavy = FootingInput {
+                width_ft: 6.0,
+                length_ft: 5.0,
+                thickness_in: 16.0,
+                bar: Bar::N5,
+                bars_b: 7.0,
+                bars_l: 8.0,
+                support: Support::BasePlate,
+                plate_b_in: 12.0,
+                plate_l_in: 12.0,
+                offset_in: 3.0,
+                stem_ft: 0.0,
+                allowable_pressure_psf: 3_000.0,
+                net: true,
+                axial: vec![load("Post", "lb", &[("dead", 25_000.0), ("live", 20_000.0)])],
+                ..FootingInput::default()
+            };
+            out.push(Case::new("post_on_a_base_plate_with_bars", to(heavy.clone())).bind("criteria", criteria.clone()));
+            // The engineer's own values (ADR 0138).
+            let own = OwnValues {
+                gamma_s: Some(120.0),
+                stability: Some(1.5),
+                mu: Some(0.35),
+                phi_f: Some(0.85),
+                phi_v: Some(0.7),
+                lambda: Some(0.85),
+                lambda_s: Some(0.9),
+                ld_in: Some(18.0),
+                why: "Soils report of 12/1; sand-lightweight concrete.".into(),
+                ..OwnValues::default()
+            };
+            out.push(Case::new("tipped_with_own_values", to(FootingInput { own: own.clone(), ..tipped })).bind("criteria", criteria.clone()));
+            out.push(Case::new("base_plate_with_own_values", to(FootingInput { own, ..heavy })).bind("criteria", criteria.clone()));
+        }
         "concrete.column" => {
             use ses_calc::loads::{CaseAmount, TypedLoad};
             use ses_concrete::Bar;
@@ -624,21 +835,105 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             ));
         }
         "wall_stud" => {
+            use ses_calc::loads::{CaseAmount, TypedLoad};
+            use ses_wood::stud::own::OwnValues;
+            use ses_wood::stud::{Opening, StudInput};
+            use ses_wood::{Nominal, Species};
+            let load = |label: &str, width: f64, unit: &str, cases: &[(&str, f64)]| TypedLoad {
+                label: label.into(),
+                width_ft: width,
+                cases: cases.iter().map(|(c, v)| CaseAmount::new(c, *v, unit)).collect(),
+                ..TypedLoad::entered(label)
+            };
             // A 2x4 SPF stud in a 10 ft wall under a floor and a roof.
-            use ses_wood::{Nominal, Species, stud::StudInput};
             out.push(Case::new(
                 "spf_2x4_floor_and_roof",
                 to(StudInput {
                     height_ft: 10.0,
                     nominal: Nominal::N2x4,
                     species: Species::Spf,
-                    dead_plf: 250.0,
-                    live_plf: 400.0,
-                    snow_plf: 300.0,
+                    areas: vec![],
+                    lines: vec![load("Floor and roof", 0.0, "plf", &[("dead", 250.0), ("live", 400.0), ("snow", 300.0)])],
+                    wall_psf: 0.0,
                     wind_psf: 20.0,
                     ..Default::default()
                 }),
             ));
+            // Bailey house, garage side wall: 2x6 DF-L No.2 at 16 in, 13 ft,
+            // with the 18 ft door. Attic trusses span the 27.2 ft, and the
+            // 13 ft loft hangs in the middle of them. Wind comes from
+            // the wind sheet, zone 5. The snow is the example's, so it is
+            // provisional on IBC 2024. Trimmer counts are the jack studs the
+            // beam sheet gives these headers (bailey_b2_2, 4 and 5).
+            let bailey = |c: &ses_criteria::DesignCriteria, block: &str, roof_ft: f64, floor_ft: f64| {
+                let w = ses_criteria::criteria_work(ses_criteria::SNOW_ID, c).expect("a criteria sheet").expect("the sheet works");
+                let key = format!("roof/{block}/ps");
+                let ps = w.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value).expect("a roof snow");
+                let mut areas = vec![load(if c.adoption == ses_criteria::Adoption::Ibc2024 { "Roof trusses (snow provisional)" } else { "Roof trusses" }, roof_ft, "psf", &[("dead", 15.0), ("snow", ps), ("roof_live", 20.0)])];
+                if floor_ft > 0.0 {
+                    areas.push(load("Attic loft", floor_ft, "psf", &[("dead", 12.0), ("live", 40.0)]));
+                }
+                let mut i = StudInput {
+                    areas,
+                    wall_psf: 12.0,
+                    wind_block: block.into(),
+                    sds: c.motion().values.map_or(0.0, |s| s.sds),
+                    asce7: c.asce7_key(),
+                    ..Default::default()
+                };
+                calc_members::stud::follow_wind(&mut i, c).expect("the wind sheet works");
+                i
+            };
+            let garage = |c: &ses_criteria::DesignCriteria| StudInput {
+                height_ft: 13.0,
+                openings: vec![Opening { label: "garage door".into(), width_ft: 18.0, head_ft: 8.0, trimmers: 3.0, ..Default::default() }],
+                ..bailey(c, "garage", 15.1, 6.5)
+            };
+            let (new, old) = (ses_criteria::examples::bailey(), ses_criteria::examples::bailey_2021());
+            out.push(Case::new("bailey_garage_wall", to(garage(&new))).bind("criteria", to(&new)));
+            out.push(Case::new("bailey_garage_wall_2021", to(garage(&old))).bind("criteria", to(&old)));
+            // The same wall with the plans' largest pack, (2) kings and (2)
+            // trimmers: what the schedule would give if it reached this far.
+            let mut plans = garage(&new);
+            (plans.openings[0].kings, plans.openings[0].trimmers) = (2.0, 2.0);
+            out.push(Case::new("bailey_garage_door_with_two_kings", to(plans)));
+            // Great room: a 14 ft plate, half of the 37.6 ft trusses, the
+            // entry and the big slider. Header heights are scaled from the
+            // elevations.
+            out.push(Case::new(
+                "bailey_great_room_wall",
+                to(StudInput {
+                    height_ft: 13.63,
+                    openings: vec![
+                        Opening { label: "entry".into(), width_ft: 6.0, head_ft: 8.0, trimmers: 2.0, ..Default::default() },
+                        Opening { label: "slider".into(), width_ft: 14.0, head_ft: 10.0, trimmers: 3.0, ..Default::default() },
+                    ],
+                    ..bailey(&new, "great", 19.8, 0.0)
+                }),
+            ));
+            // No sheathing: blocks at 4 ft, a wet treated wall with heavy
+            // veneer, so the earthquake governs over a light wind.
+            out.push(Case::new(
+                "blocked_wet_veneer",
+                to(StudInput {
+                    height_ft: 8.0,
+                    sheathed: false,
+                    weak_unbraced_ft: 4.0,
+                    wet: true,
+                    incised: true,
+                    wall_psf: 45.0,
+                    wind_psf: 10.0,
+                    sds: 1.0,
+                    ..Default::default()
+                }),
+            ));
+            // The engineer's own values, CP and CL among them.
+            let own = StudInput {
+                openings: vec![Opening { label: "window".into(), width_ft: 5.0, kings: 2.0, trimmers: 1.0, dead_lb: 300.0, snow_lb: 600.0, ..Default::default() }],
+                own: OwnValues { fc: Some(1300.0), cp: Some(0.7), cl: Some(0.9), cb: Some(1.25), cd_wind: Some(1.33), why: "Site-graded studs.".into(), ..Default::default() },
+                ..Default::default()
+            };
+            out.push(Case::new("engineers_own_values", to(own)));
         }
         "wood.shear_transfer" => {
             // A 24 ft wall under a floor edge, A35 @ 16" and 10d @ 6", and
@@ -650,6 +945,163 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 to(TransferInput { length_ft: 16.0, wind_lb: 3000.0, seismic_lb: 6500.0, clip: "LTP4".into(), clip_spacing_in: 24.0, ..Default::default() }),
             ));
         }
+        "wood.roof_framing" => {
+            use calc_members::roof_framing::{RoofInput as In, RoofKind};
+            use ses_wood::roof::StepAt;
+            use ses_wood::{Nominal, Species};
+            // The Bailey house (S-2). Snow is read from its criteria sheet,
+            // so it is provisional as they are. Wind is the wind sheet's
+            // for ASCE 7-22: zone 2 for a truss close to a gable end, and
+            // zone 3 at the roof corners.
+            let snow = |c: ses_criteria::DesignCriteria| {
+                let w = ses_criteria::criteria_work(ses_criteria::SNOW_ID, &c).expect("the snow sheet").expect("Bailey works");
+                move |key: &str| {
+                    let v = w.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value).unwrap_or_else(|| panic!("no {key}"));
+                    (v * 100.0).round() / 100.0
+                }
+            };
+            let (s22, s16) = (snow(ses_criteria::examples::bailey()), snow(ses_criteria::examples::bailey_2021()));
+            // The plans call for an H1 on every truss: H1A is today's.
+            let bailey = In { tie: "H1A".into(), snow_psf: s22("roof/great/ps"), dead_psf: 15.0, roof_live_psf: 20.0, plate_species: Species::DougFirLarch, seat_in: 5.5, ..In::default() };
+            let great = In {
+                span_ft: 37.6,
+                slope_in12: 6.0,
+                surcharge_psf: s22("roof/great/pu_sur"),
+                surcharge_ft: s22("roof/great/pu_w"),
+                wind_up_psf: -29.4,
+                wind_up_overhang_psf: Some(74.5), wind_corner_psf: Some(-33.6), wind_corner_overhang_psf: Some(85.1),
+                ..bailey.clone()
+            };
+            out.push(Case::new("bailey_great_room_truss", to(great.clone())));
+            // The same truss with the plans' own snow. Its wind is still the
+            // 7-22 sheet's, so the two runs differ in snow alone.
+            out.push(Case::new(
+                "bailey_great_room_truss_2021",
+                to(In { snow_psf: s16("roof/great/ps"), surcharge_psf: s16("roof/great/pu_sur"), surcharge_ft: s16("roof/great/pu_w"), asce7: "asce-7-16".into(), ..great.clone() }),
+            ));
+            // The first truss of the east wing, 2 ft off the great room's
+            // wall and along it: all of it is in the drift.
+            let east = In {
+                span_ft: 34.3,
+                surcharge_psf: s22("roof/east/pu_sur"),
+                surcharge_ft: s22("roof/east/pu_w"),
+                wind_up_psf: -27.7,
+                wind_up_overhang_psf: Some(70.4), wind_corner_psf: Some(-31.8), wind_corner_overhang_psf: Some(80.4),
+                step_at: StepAt::Beside,
+                beside_ft: 2.0,
+                drift_psf: s22("step/great-east/pd"),
+                drift_ft: s22("step/great-east/w"),
+                ..bailey.clone()
+            };
+            out.push(Case::new("bailey_east_truss_in_drift", to(east.clone())));
+            out.push(Case::new(
+                "bailey_garage_attic_truss",
+                to(In { span_ft: 27.2, slope_in12: 10.0, attic_dead_psf: 10.0, attic_live_psf: Some(40.0), attic_from_ft: 7.0, attic_to_ft: Some(20.0), wind_up_psf: -24.5, wind_up_overhang_psf: Some(62.3), wind_corner_psf: Some(-24.5), wind_corner_overhang_psf: Some(72.7), ..bailey.clone() }),
+            ));
+            out.push(Case::new("bailey_wing_girder", to(In { kind: RoofKind::Girder, tie: "auto".into(), span_ft: 12.7, carried_ft: 34.0, plies: 2.0, step_at: StepAt::None, ..east.clone() })));
+            // Too low a step for a drift on 7-22; the great room's snow
+            // slides onto the porch instead.
+            out.push(Case::new(
+                "bailey_porch_jack",
+                to(In {
+                    kind: RoofKind::Jack,
+                    span_ft: 7.4,
+                    slope_in12: 4.0,
+                    by_maker: true,
+                    snow_psf: s22("roof/porch/ps"),
+                    step_at: StepAt::High,
+                    sliding_psf: s22("step/great-porch/sliding_psf"),
+                    sliding_ft: 7.4,
+                    wind_up_psf: 70.5,
+                    wind_up_overhang_psf: None,
+                    wind_corner_psf: Some(86.9),
+                    ..bailey.clone()
+                }),
+            ));
+            // A drift that runs into the member, on a step tall enough.
+            out.push(Case::new("truss_into_a_drift", to(In { span_ft: 24.0, slope_in12: 4.0, step_at: StepAt::Low, drift_psf: 60.0, drift_ft: 11.0, ice_psf: 60.0, ..In::default() })));
+            // What a stick-framed roof needs: rafter, hanger, ridge beam.
+            let rafter = In { kind: RoofKind::Rafter, span_ft: 12.0, slope_in12: 6.0, spacing_in: 16.0, ridge_span_ft: 14.0, surcharge_psf: 25.0, surcharge_ft: 6.0, snow_psf: 40.0, ..In::default() };
+            out.push(Case::new("rafter_and_ridge", to(rafter.clone())));
+            out.push(Case::new("rafter_kept_too_small", to(In { kept: true, nominal: Nominal::N2x6, wind_up_psf: 60.0, ridge_both_sides: false, ..rafter.clone() })));
+            let mut own = In { kind: RoofKind::Jack, span_ft: 10.0, slope_in12: 3.0, lateral_along_lb: 60.0, lateral_across_lb: 40.0, overbuild_psf: 7.0, overbuild_from_ft: 4.0, step_at: StepAt::High, sliding_psf: 25.0, sliding_ft: 15.0, wind_up_psf: 45.0, ..In::default() };
+            own.nails_per_stud = Some(2.0);
+            own.own = ses_wood::roof::OwnValues { nail_z_lb: Some(405.0), lu_up_ft: Some(0.0), why: "5 in structural screws; gypsum on the soffit".into(), ..Default::default() };
+            out.push(Case::new("porch_2x_jack_with_own_screws", to(own)));
+        }
+        "wood.connection" => {
+            use ses_wood::connection::{ConnectionInput as In, Direction, Fastener, Kind, Layout, Main, Moisture, OwnValues, Side, typed};
+            use ses_wood::Species;
+            let forces = |cases: &[(&str, f64)]| vec![typed("Force on the joint", cases)];
+            let up = |cases: &[(&str, f64)]| vec![typed("Uplift", cases)];
+            let mut add = |name: &'static str, i: In| out.push(Case::new(name, to(i)));
+
+            // Bailey 12-16, the details of sheet S-3 (plan pages 10, 11).
+            // The plate nailing and the clips are asked to carry all of a
+            // 7/16 in, 8d at 6 in wall: 670 / 2.8 = 239 plf in ASD, so
+            // E = 239 × 10 ft / 0.7.
+            let wall = forces(&[("seismic", 670.0 / 2.8 * 10.0 / 0.7)]);
+            let line = In { layout: Layout::Line, run_ft: 10.0, forces: wall, ..In::default() };
+            add("bailey_plate_nailing_16d_box_at_8", In { nail: "16d box".into(), spacing_in: 8.0, main_t_in: 3.0, side_w_in: 5.5, ..line.clone() });
+            add("bailey_a34_at_24", In { kind: Kind::Angle, model: "A34".into(), direction: Direction::First, spacing_in: 24.0, ..line.clone() });
+            // Details G and H: a drag strap at a beam pocket, 3.9 kips on S-2.
+            add("bailey_drag_strap_mst37", In { kind: Kind::Strap, model: "MST37".into(), member_b_in: 3.5, forces: forces(&[("seismic", 3900.0)]), ..In::default() });
+            // Detail J: a floor joist on the flush beam, 16 ft at 16 in.
+            let joist = forces(&[("dead", 128.0), ("live", 427.0)]);
+            add("bailey_joist_hanger", In { kind: Kind::Hanger, forces: joist, i_joist: true, member_b_in: 2.5, member_d_in: 11.875, ..In::default() });
+            // The porch post between two bays of beam B2-11, twice the beam
+            // sheet's reaction at one end (`bailey_beams`, provisional
+            // snow): the cap over it and, on detail SD1-C, the base under
+            // it. The cap again if the great room trusses clear-span to
+            // the porch beam.
+            let bay = |v: f64| 2.0 * v;
+            let porch = In {
+                kind: Kind::PostCap,
+                member_b_in: 3.5,
+                forces: forces(&[("dead", bay(906.0)), ("snow", bay(2982.0)), ("roof_live", bay(1109.0))]),
+                pull: up(&[("wind", bay(2090.0))]),
+                ..In::default()
+            };
+            add("bailey_porch_post_cap", porch.clone());
+            add("bailey_post_base", In { kind: Kind::PostBase, model: "ABU66Z".into(), ..porch.clone() });
+            let clear = In { forces: forces(&[("dead", bay(2288.0)), ("snow", bay(8207.0)), ("roof_live", bay(2914.0))]), pull: up(&[("wind", bay(4832.0))]), ..porch };
+            add("bailey_porch_post_cap_clear_span", clear.clone());
+            add("bailey_post_base_clear_span", In { kind: Kind::PostBase, model: "ABU66Z".into(), ..clear });
+            // Detail K: the end of the same beam on a notched post, two
+            // bolts. The notch carries it down, so the bolts take only the
+            // net uplift, 710 lb in ASD.
+            add("bailey_beam_to_post_bolts", In { fastener: Fastener::Bolt, bolt: "1/2".into(), per_row: 2.0, spacing_in: 4.0, main_t_in: 3.5, side_t_in: 1.5, side_w_in: 11.25, end_in: 4.0, edge_in: 2.75, forces: forces(&[("wind", 1183.0)]), ..In::default() });
+            // Detail A: three 16d toe-nails.
+            add("bailey_toe_nails", In { nail: "16d common".into(), toe_nail: true, forces: forces(&[("wind", 400.0)]), pull: up(&[("wind", 120.0)]), ..In::default() });
+
+            add("post_cap_end_uplift_and_side", In { kind: Kind::PostCap, beam_ends: true, member_b_in: 5.5, forces: forces(&[("dead", 1200.0), ("snow", 3000.0)]), pull: up(&[("wind", 2800.0)]), lateral_w_lb: 600.0, lateral_e_lb: 350.0, ..In::default() });
+            add("hanger_on_a_single_2x", In { kind: Kind::Hanger, species: Species::HemFir, carrier_t_in: 1.5, pull: up(&[("wind", 500.0)]), ..In::default() });
+            // A wet deck ledger: two rows of lags, down and out.
+            add("deck_ledger_lags_wet", In { fastener: Fastener::Lag, lag: "1/2".into(), length_in: 5.0, rows: 2.0, per_row: 2.0, spacing_in: 4.0, row_spacing_in: 5.0, main_t_in: 3.0, main_w_in: 9.25, main_angle: 90.0, side_species: Species::HemFir, end_in: 4.0, edge_in: 2.0, toward_edge: true, moisture: Moisture::Wet, forces: forces(&[("dead", 200.0), ("live", 800.0)]), pull: up(&[("live", 300.0)]), ..In::default() });
+            add("sill_anchor_bolts", In { fastener: Fastener::Bolt, main: Main::Concrete, main_t_in: 7.0, main_w_in: 8.0, side_species: Species::HemFir, side_w_in: 5.5, side_angle: 0.0, spacing_in: 32.0, end_in: 7.0, edge_in: 2.75, ..line.clone() });
+            add("sheathing_in_suction", In { nail: "8d common".into(), side: Side::Osb, side_t_in: 0.4375, main_t_in: 5.5, layout: Layout::Line, spacing_in: 6.0, run_ft: 4.0, forces: forces(&[("wind", 100.0)]), pull: up(&[("wind", 250.0)]), ..In::default() });
+            add("screws_through_a_steel_strap", In { fastener: Fastener::WoodScrew, length_in: 1.5, side: Side::Steel, side_t_in: 0.06, per_row: 4.0, forces: forces(&[("dead", -200.0), ("snow", 500.0)]), asce7: "asce-7-16".into(), ..In::default() });
+            // Bolts in double shear with the engineer's own values, and
+            // another maker's hanger.
+            let mut own = In {
+                fastener: Fastener::Bolt,
+                bolt: "3/4".into(),
+                double_shear: true,
+                per_row: 3.0,
+                end_in: 5.5,
+                side_angle: 0.0,
+                forces: forces(&[("dead", 1500.0), ("live", 3000.0)]),
+                own: OwnValues { fyb: Some(92_000.0), fes: Some(5000.0), cg: Some(0.95), cd_live: Some(0.9), other: Some(0.9), why: "Bolt grade from the mill certificate".into(), ..OwnValues::default() },
+                ..In::default()
+            };
+            let mut hung = In { kind: Kind::Hanger, model: "Another maker's 28".into(), own: OwnValues { hw_down: Some(900.0), hw_up: Some(400.0), ..OwnValues::default() }, ..In::default() };
+            for (name, ..) in OwnValues::FIELDS {
+                own.claim(name);
+                hung.claim(name);
+            }
+            add("double_shear_bolts_own_values", own);
+            add("another_makers_hanger", hung);
+        }
         "wood_shearwall" => {
             use calc_wood_lateral::WoodShearwallInput as In;
             out.push(Case::new("simple", to(In::simple_example())));
@@ -660,11 +1112,11 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             let mut own = In { length_ft: 8.0, height_ft: 9.0, wind_lb: 1500.0, seismic_lb: 2000.0, end_post_plies: 2, ..In::simple_example() };
             own.openings = vec![calc_wood_lateral::shearwall::Opening { x_ft: 2.7, width_ft: 2.6, sill_ft: 0.0, height_ft: 9.0 }];
             own.side_b = Some(own.side_a.clone());
-            (own.cd, own.ie, own.allowable_drift_in, own.delta_a_in) = (Some(4.0), Some(1.0), Some(2.7), 0.125);
+            (own.cd, own.ie, own.allowable_drift_in, own.delta_a_in) = (Some(4.0), Some(1.0), Some(2.7), Some(0.125));
             (own.bolt_allowable_lb, own.bolt_spacing_in) = (Some(1376.0), Some(32.0));
             own.own = ses_wood::shearwall::own::OwnValues {
                 f_e: Some(0.91),
-                f_d: Some(0.46),
+                f_de: Some(0.46),
                 vn_a: Some(700.0),
                 vn_b: Some(700.0),
                 slim_e: Some(0.6),
@@ -676,6 +1128,16 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 ..Default::default()
             };
             out.push(Case::new("two_sides_with_own_factors", to(own)));
+            // A garage door wall that stands alone, as piers checked by hand
+            // 2026-12-23, as a portal frame, and with screwed hold-downs.
+            use calc_wood_lateral::shearwall::{DesignMethod, HoldownKind, bailey_line_1};
+            let garage = In::garage_door_example();
+            out.push(Case::new("garage_piers", to(garage.clone())));
+            out.push(Case::new("garage_portal", to(In { method: DesignMethod::PortalFrame, ..garage.clone() })));
+            out.push(Case::new("garage_screwed_holdown", to(In { holdown_kind: HoldownKind::Screwed, ..garage })));
+            // The Bailey house's west side, its forces read from the roof
+            // diaphragm through the port.
+            out.push(Case::new("bailey_line_1", to(bailey_line_1())).bind("diaphragm", calc_wood_lateral::shearwall::bailey_roof_lines()));
         }
         "wood_diaphragm" => {
             use calc_wood_lateral::diaphragm::{Distribution, EarthLoad, WindLoad, WoodDiaphragmInput as In};
@@ -709,6 +1171,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             zones.zone_b_spacing = Some(calc_wood_lateral::diaphragm::NailSpacing::S6);
             zones.zone_a_length_ft = 4.0;
             zones.earth[0].gamma_pcf = 150.0;
+            zones.drag_rows = 2.0;
             out.push(Case::new("two_zone", to(zones)));
             // The same basement on the conservative seismic earth basis.
             out.push(Case::new(
@@ -734,6 +1197,16 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 own.claim(field);
             }
             out.push(Case::new("three_lines_with_own_factors", to(own)));
+            // The Bailey residence roof, S-2 drag trusses.
+            out.push(Case::new("bailey_roof", to(calc_wood_lateral::diaphragm::bailey())));
+            // The same drag through a strap, with an opening beside the
+            // most loaded line, in the 2021 IBC's edition.
+            let mut strap = calc_wood_lateral::diaphragm::bailey();
+            strap.splice = calc_wood_lateral::diaphragm::SpliceKind::Strap;
+            strap.drag_clips = None;
+            strap.asce7 = "asce-7-16".into();
+            strap.openings = vec![calc_wood_lateral::diaphragm::Opening { x_ft: 34.0, length_ft: 10.0, width_ft: 12.0, y_ft: 20.0 }];
+            out.push(Case::new("bailey_strap_and_opening_7_16", to(strap)));
         }
         // The Bailey house, on the office's code and on its plans' code.
         "site_criteria" | "building_loads" => bailey(&mut out),
@@ -770,20 +1243,21 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             }
         }
         "wind_building_criteria" => {
-            // A two-story main block (low-rise: envelope) beside a tall
-            // narrow tower (directional), exposure C.
+            // A two-story main block (low-rise: envelope) beside a tower
+            // taller than the building is wide (directional), exposure C.
             let mut c = DesignCriteria::default();
             c.wind_site.wind_speed_mph = 115.0;
             c.wind_site.wind_exposure = ses_criteria::WindExposure::C;
             c.building.blocks = vec![
                 ses_criteria::Block { length: 60.0, width: 40.0, eave_ft: 20.0, pitch: 6.0, ridge: ses_criteria::Axis::X, ..ses_criteria::Block::new("b1", "Main") },
-                ses_criteria::Block { x: 60.0, length: 20.0, width: 20.0, eave_ft: 40.0, roof: ses_criteria::RoofForm::Flat, pitch: 0.0, ..ses_criteria::Block::new("b2", "Tower") },
+                ses_criteria::Block { x: 60.0, length: 20.0, width: 20.0, eave_ft: 45.0, roof: ses_criteria::RoofForm::Flat, pitch: 0.0, ..ses_criteria::Block::new("b2", "Tower") },
             ];
             out.push(Case::new("main_and_tower", to(c)));
+            out.push(Case::new("bailey", to(ses_criteria::examples::bailey())));
+            out.push(Case::new("bailey_2021", to(ses_criteria::examples::bailey_2021())));
         }
         "wind_cc_criteria" => {
-            // The same main block and tower: walls and the flat tower roof
-            // get C&C, the 6:12 main roof says why it has none yet.
+            // The same main block and tower: a 6:12 gable and a flat roof.
             let mut c = DesignCriteria::default();
             c.wind_site.wind_speed_mph = 115.0;
             c.wind_site.wind_exposure = ses_criteria::WindExposure::C;
@@ -792,6 +1266,8 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 ses_criteria::Block { x: 60.0, length: 20.0, width: 20.0, eave_ft: 40.0, roof: ses_criteria::RoofForm::Flat, pitch: 0.0, ..ses_criteria::Block::new("b2", "Tower") },
             ];
             out.push(Case::new("main_and_tower", to(c)));
+            out.push(Case::new("bailey", to(ses_criteria::examples::bailey())));
+            out.push(Case::new("bailey_2021", to(ses_criteria::examples::bailey_2021())));
         }
         "seismic_building" => {
             use ses_criteria::{BuildingSurface, LiveLoadOccupancy, SurfaceKind};
@@ -854,6 +1330,14 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 ];
                 out.push(Case::new("story_table", to(c)));
             }
+            // The Bailey house on both editions, and on typed SS and S1 with
+            // no soils report (ASCE 7-16: Fa at least 1.2, 11.4.8 for Cs).
+            out.push(Case::new("bailey_2024", to(ses_criteria::examples::bailey())));
+            out.push(Case::new("bailey_2021", to(ses_criteria::examples::bailey_2021())));
+            let mut c = ses_criteria::examples::bailey_2021();
+            c.site.site_class = ses_criteria::SiteClass::Default;
+            c.seismic = Some(SeismicSnapshot::typed(ses_criteria::seismic_motion::TypedMotion { ss: Some(0.80), s1: Some(0.26), ..Default::default() }));
+            out.push(Case::new("bailey_2021_typed_ss_s1", to(c)));
         }
         "crane_pad_bearing" => {
             use calc_crane_pad::{CranePadInput, OwnValues};

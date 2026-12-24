@@ -7,17 +7,16 @@
 //! A header in a wood wall is this check (building types: the `$header`
 //! role is `checked-by wood.beam`).
 
-mod describe;
+pub(crate) mod describe;
 mod inputs;
-mod opened;
+pub(crate) mod opened;
 pub mod page;
 mod work;
 
 pub use describe::{GOVERNING, diagrams, elevation, free_body, lengths_text, section, views};
 pub use inputs::schema;
 pub(crate) use opened::basis_of;
-pub(crate) use work::n0;
-pub use work::{page_steps, work_of, work_steps};
+pub use work::{n0, page_steps, steps_from, work_of, work_steps, work_with};
 use serde_json::{Value, json};
 use ses_calc::exprs::Derived;
 use ses_calc::schema::InUse;
@@ -291,7 +290,7 @@ fn facts(input: &Value) -> Facts {
     })
 }
 
-fn in_use(i: &WoodBeamInput) -> Vec<InUse> {
+pub(crate) fn in_use(i: &WoodBeamInput) -> Vec<InUse> {
     let mut out = crate::own_inputs::in_use(assumed(i), &i.left_out());
     let line = first_layout(i).line;
     if line.supports.len() > 2 || line.segments().iter().any(|s| s.overhang) {
@@ -303,7 +302,7 @@ fn in_use(i: &WoodBeamInput) -> Vec<InUse> {
     out
 }
 
-fn derived(i: &WoodBeamInput) -> Vec<Derived> {
+pub(crate) fn derived(i: &WoodBeamInput) -> Vec<Derived> {
     const AT: &[&str] = &["/supports", "/positions_to", "/span_rule"];
     const BEAM: &[&str] = &["/supports", "/positions_to", "/span_rule", "/overhang_left_ft", "/overhang_right_ft"];
     const SECTION: &[&str] = &["/plies", "/width_in", "/ply_width_in", "/depth_in", "/own/b_in", "/own/d_in"];
@@ -330,7 +329,7 @@ pub fn governing(r: &WoodBeamResult) -> Vec<Governing> {
     r.items.iter().map(|i| Governing::new(&i.name, i.ratio, i.ratio <= 1.0)).collect()
 }
 
-fn refresh_beam_loads(input: &mut WoodBeamInput, inputs: &Inputs<'_>) {
+pub(crate) fn refresh_beam_loads(input: &mut WoodBeamInput, inputs: &Inputs<'_>) {
     let criteria = inputs
         .port::<ses_criteria::DesignCriteria>("criteria")
         .unwrap_or_default();

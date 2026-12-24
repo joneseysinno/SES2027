@@ -703,7 +703,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
             }
         }
         if sheets_on() {
-            SheetsPanel { key: "{refresh}-{checked}-{unchecked}", id }
+            SheetsPanel { key: "{refresh}-{checked}-{unchecked}", id, can_edit }
         } else {
             div { class: "sc-grid",
                 div { class: "sc-left",
@@ -895,8 +895,11 @@ fn facts_line(scan: &ScanDto) -> String {
 
 /// The structural sheets, made from the built drawing (ADR 0052, 0066).
 #[component]
-fn SheetsPanel(id: NodeRef) -> Element {
-    let sheets = use_get::<Vec<SheetSvg>>(move || format!("{}/sheets", client::scan(id)));
+fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
+    let api = use_api();
+    let action = use_action();
+    let mut said = use_signal(Vec::<String>::new);
+    let mut sheets = use_get::<Vec<SheetSvg>>(move || format!("{}/sheets", client::scan(id)));
     let mut at = use_signal(|| 0usize);
     let list: Vec<SheetSvg> = match &*sheets.read() {
         Some(Ok(v)) => v.clone(),
@@ -908,12 +911,29 @@ fn SheetsPanel(id: NodeRef) -> Element {
     }
     let i = at().min(list.len() - 1);
     let svg = list[i].svg.clone();
+    // A sheet of calculations for each beam mark; the schedule reads its
+    // sizes from them (ADR 0158).
+    let start = move |_| {
+        let api = api.clone();
+        action.run(async move {
+            said.set(client::start_beam_checks(&api, id).await?);
+            sheets.restart();
+            Ok(())
+        });
+    };
     rsx! {
         div { class: "sc-tabs",
             for (k, s) in list.iter().enumerate() {
                 button { key: "{s.number}", class: if k == i { "dw-chip on" } else { "dw-chip" }, onclick: move |_| at.set(k), "{s.number} {s.title}" }
             }
             span { class: "sc-count", "{list.len()} sheets, made from the drawing: what was built, as the drafting window shows it. Build again to bring changes onto the sheets." }
+            if can_edit {
+                Button { small: true, onclick: start, disabled: action.busy(), "Start beam checks" }
+            }
+        }
+        {action.error()}
+        for s in said() {
+            p { class: "muted", "{s}" }
         }
         div { class: "sc-sheet", dangerous_inner_html: "{svg}" }
     }

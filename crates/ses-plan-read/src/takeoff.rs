@@ -116,6 +116,8 @@ pub struct SetTakeoff {
     pub facts: crate::facts::SetFacts,
     /// Every numbered general note of every sheet (ADR 0082).
     pub notes: Vec<crate::notes::Note>,
+    /// Every schedule of every sheet (ADR 0158).
+    pub schedules: Vec<crate::structural::Schedule>,
 }
 
 impl ViewTakeoff {
@@ -148,7 +150,7 @@ pub fn storey_of(title: &str) -> Option<u8> {
         Some(3)
     } else if t.contains("FOUNDATION") || t.contains("BASEMENT") || t.contains("LOWER") {
         Some(0)
-    } else if t.contains("SECOND") || t.contains("UPPER") || t.contains("2ND") {
+    } else if t.contains("SECOND") || t.contains("UPPER") || t.contains("2ND") || t.contains("LOFT") {
         Some(2)
     } else if t.contains("MAIN") || t.contains("FIRST") || t.contains("1ST") || t.contains("GROUND") {
         Some(1)
@@ -166,6 +168,9 @@ fn skipped(title: &str) -> bool {
 }
 
 const FOOTING_LAYERS: &[&str] = &["FOOTING", "FOOTINGS", "FTG", "S-FTNG", "S-FOOT", "S-FNDN-FTG"];
+const FOUNDATION_LAYERS: &[&str] = &["FOUNDATION", "FOUNDATIONS", "FNDN", "S-FNDN", "A-WALL-CONC"];
+/// Appliances and cabinets are square too; they are not posts or pads.
+const FIXTURE_WORDS: &[&str] = &["FIXT", "FURN", "APPL", "EQPM", "CASE", "CABI"];
 const JOIST_LAYERS: &[&str] = &["JOIST", "JOISTS", "S-JOIS", "S-FRAM-JOIS", "TRUSS", "TRUSSES", "RAFTER", "RAFTERS"];
 
 /// The takeoff of a whole PDF (every page, CAD or scanned).
@@ -258,8 +263,10 @@ fn set_of(pages: Vec<(Sheet, Option<ScanInfo>)>, files: &[String]) -> Result<Set
     floors.dedup_by(|a, b| (*a - *b).abs() < 0.1);
     facts.north_deg = heads_from_elevations(&mut views, &elevs, &floors).unwrap_or(0);
     facts.roofs = crate::facts::roofs_seen(&elevs);
+    let schedules: Vec<_> = sheets.iter().flat_map(crate::structural::schedules).collect();
+    crate::structural::apply_schedules(&mut views, &schedules);
     let notes = sheets.iter().flat_map(crate::notes::general_notes).collect();
-    Ok(SetTakeoff { views, facts, notes })
+    Ok(SetTakeoff { views, facts, notes, schedules })
 }
 
 /// Is a door swing drawn at the opening from `p0` to `p1`, `w` ft wide? A
@@ -469,10 +476,79 @@ fn match_face<'e>(v: &ViewTakeoff, e: &'e crate::elevation::Elevation, side: u8,
     m.into_iter().map(|(j, k, _)| (plan[j].0, elev[k])).collect()
 }
 
+/// A wall for lining up: runs along x, its line, from, to, thickness, ft.
+type W = (bool, f64, f64, f64, f64);
+
+/// The shift that puts the most of `walls` with a face on a face of the
+/// `placed` ones: `(length matched, dx, dy)`.
+fn by_faces(placed: &[W], walls: &[W]) -> Option<(f64, f64, f64)> {
+    let faces = |w: &W| [w.1 - w.4 / 2.0, w.1 + w.4 / 2.0];
+    let meets = |r: &W, w: &W, d: f64| r.0 == w.0 && faces(r).iter().zip(faces(w)).any(|(a, b)| (a - b - d).abs() < 0.05);
+    // Each direction's likely shifts, by how much wall they could match.
+    let shifts = |x: bool| -> Vec<f64> {
+        let mut c: Vec<i64> = vec![0];
+        for r in placed.iter().filter(|r| r.0 == x) {
+            for w in walls.iter().filter(|w| w.0 == x) {
+                c.extend(faces(r).iter().zip(faces(w)).map(|(a, b)| ((a - b) * 48.0).round() as i64));
+            }
+        }
+        c.sort();
+        c.dedup();
+        let mut s: Vec<(f64, f64)> = c.into_iter().map(|c| c as f64 / 48.0).map(|d| (walls.iter().filter(|w| w.0 == x && placed.iter().any(|r| meets(r, w, d))).map(|w| w.3 - w.2).sum(), d)).collect();
+        s.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.abs().total_cmp(&b.1.abs())));
+        s.truncate(40);
+        s.into_iter().map(|s| s.1).collect()
+    };
+    let (dys, dxs) = (shifts(true), shifts(false));
+    let score = |dx: f64, dy: f64| -> f64 {
+        walls
+            .iter()
+            .map(|w| {
+                let (across, along) = if w.0 { (dy, dx) } else { (dx, dy) };
+                placed.iter().filter(|r| meets(r, w, across)).map(|r| (r.3.min(w.3 + along) - r.2.max(w.2 + along)).max(0.0)).fold(0.0, f64::max)
+            })
+            .sum()
+    };
+    dxs.iter()
+        .flat_map(|dx| dys.iter().map(move |dy| (*dx, *dy)))
+        .map(|(dx, dy)| (score(dx, dy), dx, dy))
+        .max_by(|a, b| a.0.total_cmp(&b.0).then((b.1.abs() + b.2.abs()).total_cmp(&(a.1.abs() + a.2.abs()))))
+}
+
+/// The long straight lines of a view's picture, dashes joined, as walls of
+/// no thickness.
+fn long_lines(lines: &[[f32; 4]]) -> Vec<W> {
+    /// The longest gap between two dashes, and the shortest line kept, ft.
+    const GAP: f64 = 1.0;
+    const LONG: f64 = 6.0;
+    let mut runs: Vec<W> = lines
+        .iter()
+        .map(|l| l.map(f64::from))
+        .filter_map(|[ax, ay, bx, by]| {
+            if (ay - by).abs() < 0.01 {
+                Some((true, (ay * 48.0).round() / 48.0, ax.min(bx), ax.max(bx), 0.0))
+            } else if (ax - bx).abs() < 0.01 {
+                Some((false, (ax * 48.0).round() / 48.0, ay.min(by), ay.max(by), 0.0))
+            } else {
+                None
+            }
+        })
+        .collect();
+    runs.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.total_cmp(&b.2)));
+    let mut out: Vec<W> = Vec::new();
+    for r in runs {
+        match out.last_mut() {
+            Some(o) if o.0 == r.0 && (o.1 - r.1).abs() < 0.01 && r.2 - o.3 < GAP => o.3 = o.3.max(r.3),
+            _ => out.push(r),
+        }
+    }
+    out.retain(|o| o.3 - o.2 >= LONG);
+    out
+}
+
 /// Shift each plan so its walls land on the lowest plan's: the shift that
 /// puts the most wall length on top of a wall of the same thickness.
 pub fn line_up(views: &mut [ViewTakeoff]) {
-    type W = (bool, f64, f64, f64, f64);
     let walls = |v: &ViewTakeoff| -> Vec<W> {
         v.finds
             .iter()
@@ -491,6 +567,8 @@ pub fn line_up(views: &mut [ViewTakeoff]) {
     };
     let Some(&base) = order.first() else { return };
     let rw = walls(&views[base]);
+    // Every wall lined up so far, in the set's frame.
+    let mut placed: Vec<W> = rw.clone();
     for &i in &order[1..] {
         let vw = walls(&views[i]);
         let score = |dx: f64, dy: f64| -> f64 {
@@ -541,10 +619,27 @@ pub fn line_up(views: &mut [ViewTakeoff]) {
             }
         }
         let best = cands.into_iter().map(|(dx, dy)| (score(dx, dy), dx, dy)).max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.abs().total_cmp(&a.1.abs())).then(b.2.abs().total_cmp(&a.2.abs())));
-        if let Some((s, dx, dy)) = best {
+        if let Some((mut s, mut dx, mut dy)) = best {
+            // A stem wall is thicker than the wall on it, so nothing above
+            // matches a plan of stem walls by thickness: match by a face,
+            // on every plan lined up so far (ADR 0158).
+            if s < 10.0 {
+                // A small plan (a loft) also draws the storey below as an
+                // outline: its long lines find the walls they stand for.
+                let mut all = vw.clone();
+                let own = |l: &W| vw.iter().any(|w| w.0 == l.0 && (w.1 - l.1).abs() < w.4 / 2.0 + 0.1);
+                all.extend(long_lines(&views[i].lines).into_iter().filter(|l| !own(l)));
+                if let Some(b) = by_faces(&placed, &all)
+                    && b.0 > s
+                {
+                    (s, dx, dy) = b;
+                }
+            }
             views[i].offset = [dx, dy];
             if s < 10.0 {
                 views[i].notes.push("Few walls line up with the lowest plan; check how this plan sits over it.".into());
+            } else {
+                placed.extend(vw.iter().map(|w| if w.0 { (true, w.1 + dy, w.2 + dx, w.3 + dx, w.4) } else { (false, w.1 + dx, w.2 + dy, w.3 + dy, w.4) }));
             }
         }
     }
@@ -597,7 +692,20 @@ fn sheet_views(sheet: &Sheet, scan: Option<&ScanInfo>, untitled: bool) -> Vec<Vi
         }
         by.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|b| b.0)
     });
-    crate::plan::plans(sheet, &layers)
+    let mut read = crate::plan::plans(sheet, &layers);
+    // A foundation plan drawn over an attached floor plan shows both: its
+    // own walls are the ones on the foundation layers (ADR 0158).
+    let own: Vec<String> = wall_layers.iter().filter(|l| !l.contains('|') && layer_is(l, FOUNDATION_LAYERS)).cloned().collect();
+    if scan.is_none() && !own.is_empty() && own.len() < wall_layers.len() && read.iter().any(|v| storey_of(&v.title) == Some(0)) {
+        let only = Layers { wall: vec![], own_wall: own, door: vec![], window: vec![], stair: vec![], any_stair: false, ..layers.clone() };
+        let size = |v: &PlanView| v.outline.width() * v.outline.height();
+        for v in crate::plan::plans(sheet, &only) {
+            if let Some(o) = read.iter_mut().find(|o| o.title == v.title && storey_of(&o.title) == Some(0) && size(&v) > 0.7 * size(o)) {
+                *o = v;
+            }
+        }
+    }
+    read
         .into_iter()
         .filter(|v| !skipped(&v.title))
         // A CAD sheet titles its plans; lines with no plan title there are
@@ -649,25 +757,25 @@ fn weight_walls(sheet: &Sheet) -> (Sheet, Option<f64>) {
     (split, Some(w))
 }
 
-#[derive(Clone, Copy)]
-struct L {
-    a: [f64; 2],
-    b: [f64; 2],
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct L {
+    pub a: [f64; 2],
+    pub b: [f64; 2],
 }
 
 impl L {
-    fn horizontal(&self) -> bool {
+    pub fn horizontal(&self) -> bool {
         (self.a[1] - self.b[1]).abs() < 0.02 * (self.a[0] - self.b[0]).abs().max(1e-9)
     }
-    fn vertical(&self) -> bool {
+    pub fn vertical(&self) -> bool {
         (self.a[0] - self.b[0]).abs() < 0.02 * (self.a[1] - self.b[1]).abs().max(1e-9)
     }
-    fn len(&self) -> f64 {
+    pub fn len(&self) -> f64 {
         ((self.a[0] - self.b[0]).powi(2) + (self.a[1] - self.b[1]).powi(2)).sqrt()
     }
 }
 
-fn layer_is(layer: &str, names: &[&str]) -> bool {
+pub(crate) fn layer_is(layer: &str, names: &[&str]) -> bool {
     let l = layer.rsplit('|').next().unwrap_or(layer).trim().to_ascii_uppercase();
     names.iter().any(|n| l == *n || l.starts_with(&format!("{n}-")))
 }
@@ -772,6 +880,8 @@ fn view_takeoff(sheet: &Sheet, v: &PlanView, label: &str, scan: Option<&ScanInfo
             let swing = swings_drawn && has_swing(&arcs, p0, p1, o.width_ft);
             let (ok, oc, ow) = match o.kind {
                 _ if swing => ("filler/door", 0.9, "A door swing drawn in the gap"),
+                // An overhead or a sliding door has no swing.
+                OpeningKind::Door if swings_drawn && o.width_ft >= 7.0 => ("filler/door", 0.8, "Drawn on the door layer with no swing, too wide to swing: an overhead or sliding door"),
                 OpeningKind::Door if swings_drawn => ("filler/window", 0.75, "Drawn in the gap with no door swing (this plan draws its doors' swings)"),
                 OpeningKind::Door => ("filler/door", 0.85, "A door drawn in the gap"),
                 OpeningKind::Window => ("filler/window", if scan.is_some() { 0.65 } else { 0.85 }, "A window (glazing) drawn in the gap"),
@@ -806,7 +916,7 @@ fn view_takeoff(sheet: &Sheet, v: &PlanView, label: &str, scan: Option<&ScanInfo
     }
 
     // Pads: small closed squares off the walls.
-    let box_lines: Vec<L> = lines_on(&|l: &str| l == SOLID || l == MARK || layer_is(l, FOOTING_LAYERS) || (!l.starts_with("SCAN-") && scan.is_none()));
+    let box_lines: Vec<L> = lines_on(&|l: &str| l == SOLID || l == MARK || layer_is(l, FOOTING_LAYERS) || (!l.starts_with("SCAN-") && scan.is_none() && !FIXTURE_WORDS.iter().any(|w| l.to_ascii_uppercase().contains(w))));
     for (i, r) in pads(&box_lines, &v.walls).into_iter().enumerate() {
         let side_in = ((r.x1 - r.x0) * 12.0 * 4.0).round() / 4.0;
         // Below the first floor a square off the walls is a pad; above it,
@@ -825,6 +935,23 @@ fn view_takeoff(sheet: &Sheet, v: &PlanView, label: &str, scan: Option<&ScanInfo
             host: None,
             props,
         });
+    }
+
+    // What the engineer drew and marked (ADR 0158).
+    if scan.is_none() {
+        let words = sheet
+            .texts
+            .iter()
+            .filter(|t| t.size < 16.0)
+            .map(|t| crate::structural::Word { text: t.text.clone(), at: to_ft(t.at) })
+            .filter(|t| near(t.at))
+            .collect();
+        let here = crate::structural::Near { words, lines: &lines_on };
+        if foundation_view {
+            crate::structural::foundation(&here, FOOTING_LAYERS, &mut finds);
+        } else if v.title.to_ascii_uppercase().contains("FRAMING") {
+            crate::structural::framing(sheet, &to_ft, &near, &here, JOIST_LAYERS, &mut finds, &mut notes);
+        }
     }
 
     // Stairs are holes in the floor.
@@ -888,7 +1015,7 @@ pub fn ft(v: f64) -> String {
 }
 
 /// Join collinear pieces (dashes) whose gaps are at most `gap` ft.
-fn join(mut ls: Vec<L>, gap: f64) -> Vec<L> {
+pub(crate) fn join(mut ls: Vec<L>, gap: f64) -> Vec<L> {
     let mut out = Vec::new();
     for horizontal in [true, false] {
         let mut row: Vec<(f64, f64, f64)> = ls
@@ -1064,6 +1191,14 @@ mod tests {
 
     fn wall_find(key: &str, a: [f64; 2], b: [f64; 2]) -> Find {
         Find { key: key.into(), kind: "wall".into(), confidence: 0.8, why: String::new(), shape: Shape::Line { a, b, width: 1.0 }, host: None, props: vec![] }
+    }
+
+    /// Studs sit flush with the outside of a thicker stem wall.
+    #[test]
+    fn a_plan_lines_up_on_a_foundation_by_the_walls_faces() {
+        let ring = |o: f64, t: f64| -> Vec<W> { let h = t / 2.0; vec![(true, h + o, o, 40.0 + o, t), (true, 30.0 - h + o, o, 40.0 + o, t), (false, h + o, o, 30.0 + o, t), (false, 40.0 - h + o, o, 30.0 + o, t)] };
+        let (s, dx, dy) = by_faces(&ring(0.0, 8.0 / 12.0), &ring(3.0, 5.5 / 12.0)).unwrap();
+        assert!(s > 130.0 && (dx + 3.0).abs() < 0.03 && (dy + 3.0).abs() < 0.03, "{s} {dx} {dy}");
     }
 
     #[test]

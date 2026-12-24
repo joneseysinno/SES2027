@@ -18,18 +18,46 @@ pub struct ViewKey {
     pub outline: [f64; 4],
     /// A framing plan (an engineer's sheet) rather than a floor plan.
     pub framing: bool,
+    /// Its walls, in the set's frame.
+    pub walls: Vec<FindShape>,
+}
+
+/// The share of `of`'s wall length that `on` shows too, 0 to 1.
+fn shared(of: &[FindShape], on: &[FindShape]) -> f64 {
+    let len = |s: &FindShape| {
+        let b = s.bounds();
+        (b[2] - b[0]).max(b[3] - b[1])
+    };
+    let all: f64 = of.iter().map(len).sum();
+    let both: f64 = of.iter().filter(|w| on.iter().any(|o| same_place(w, o))).map(len).sum();
+    if all > 0.0 { both / all } else { 0.0 }
 }
 
 /// Views to combine: groups of two or more, the first of each the one the
 /// others join (a floor plan before a framing plan, then sheet order).
 /// Views of one storey whose outlines barely overlap are other buildings
-/// (a house and its detached garage) and stay apart.
+/// (a house and its detached garage) and stay apart. A framing plan's title
+/// says which floor it frames, not whose walls it shows (a one storey
+/// house's roof framing sits on the main floor), so it goes to the floor
+/// plan that shows most of its walls, and by its title when none does.
 pub fn groups(views: &[ViewKey]) -> Vec<Vec<usize>> {
     let mut out: Vec<Vec<usize>> = Vec::new();
     let mut order: Vec<usize> = (0..views.len()).collect();
     // Floor plans first, so a group's first is one.
     order.sort_by_key(|&i| (views[i].framing, i));
     for i in order {
+        if views[i].framing {
+            let best = out
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| !views[g[0]].framing && views[g[0]].storey.is_some_and(|s| s != 0))
+                .map(|(k, g)| (k, shared(&views[i].walls, &views[g[0]].walls)))
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((k, _)) = best.filter(|b| b.1 >= 0.6) {
+                out[k].push(i);
+                continue;
+            }
+        }
         let Some(s) = views[i].storey else { continue };
         match out.iter_mut().find(|g| views[g[0]].storey == Some(s) && overlap(views[g[0]].outline, views[i].outline) >= 0.5) {
             Some(g) => g.push(i),
@@ -169,7 +197,7 @@ mod tests {
 
     #[test]
     fn plans_of_one_storey_of_one_building_go_together() {
-        let v = |storey, outline, framing| ViewKey { storey, outline, framing };
+        let v = |storey, outline, framing| ViewKey { storey, outline, framing, walls: vec![] };
         let views = vec![
             v(Some(1), [0.0, 0.0, 53.0, 32.0], false),  // main floor plan
             v(Some(2), [-4.5, 0.0, 59.0, 32.0], false), // second floor plan
@@ -183,6 +211,20 @@ mod tests {
         // A framing plan listed first still joins the floor plan.
         let views = vec![v(Some(1), [0.0, 0.0, 53.0, 32.0], true), v(Some(1), [0.0, 0.0, 53.0, 32.0], false)];
         assert_eq!(groups(&views), vec![vec![1, 0]]);
+    }
+
+    /// A one storey house with a loft: the roof framing plan shows the main
+    /// floor's walls, so it joins that plan and not the loft's.
+    #[test]
+    fn a_roof_framing_plan_joins_the_plan_whose_walls_it_shows() {
+        let house = vec![line([0.0, 0.2], [80.0, 0.2], 0.46), line([0.2, 0.0], [0.2, 50.0], 0.46)];
+        let loft = vec![line([7.0, 1.5], [20.0, 1.5], 0.46), line([7.0, 1.5], [7.0, 24.0], 0.29)];
+        let views = vec![
+            ViewKey { storey: Some(1), outline: [0.0, 0.0, 80.0, 50.0], framing: false, walls: house.clone() },
+            ViewKey { storey: Some(2), outline: [7.0, 1.0, 20.0, 27.0], framing: false, walls: loft },
+            ViewKey { storey: Some(2), outline: [0.0, 0.0, 80.0, 50.0], framing: true, walls: house },
+        ];
+        assert_eq!(groups(&views), vec![vec![0, 2]]);
     }
 
     #[test]

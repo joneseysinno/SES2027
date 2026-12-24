@@ -8,7 +8,7 @@
 //! the sheet ran.
 
 use ses_calc::sketch::{Item, View};
-use ses_calc::work::{SUMMARY_KEY_ROWS, StepFigure, StepTable, Work, WorkStep};
+use ses_calc::work::{CheckRow, SUMMARY_KEY_ROWS, SecondLook, StepTable, Work, WorkStep};
 use ses_check::CalcError;
 
 use crate::frame::{Frame, Worked};
@@ -40,6 +40,11 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
     let mut out = CriteriaWork::default();
     // Pictures for a pod's steps, by the pod's title.
     let mut figures: Vec<(String, View)> = Vec::new();
+    // Wind: its own short list, checks and second looks.
+    let mut key = None;
+    let mut settled = Work::default();
+    // Seismic: its own pictures and results.
+    let mut seismic = None;
     let sheet = match method {
         crate::SITE_ID => crate::evaluate_site_sheet_in(c, &frame).map(|s| {
             out.pods = s.pods;
@@ -72,10 +77,20 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
             if !pieces.is_empty() {
                 out.tables.push(table(
                     "Seismic weight",
-                    &["Component", "Level, ft", "psf", "Area, ft²", "Weight, kips"],
+                    &["Component", "Level", "Height, ft", "psf", "Area, ft²", "Weight, kips"],
                     pieces
                         .iter()
-                        .map(|p| vec![p.name.clone(), p.elevation_ft.map(n).unwrap_or_else(|| "—".into()), n(p.psf), n(p.area_ft2), n(p.psf * p.area_ft2 / 1000.0)])
+                        .map(|p| {
+                            let level = s
+                                .items
+                                .iter()
+                                .find(|r| p.id.strip_prefix("story/") == Some(r.id.as_str()))
+                                .and_then(|r| c.seismic_building.levels.iter().find(|l| l.id == r.level))
+                                .map(|l| l.name.clone())
+                                .or_else(|| s.levels.iter().position(|l| p.elevation_ft == Some(l.elevation_ft)).map(|i| format!("Level {}", i + 1)))
+                                .unwrap_or_default();
+                            vec![p.name.clone(), level, p.elevation_ft.map(n).unwrap_or_else(|| "—".into()), n(p.psf), n(p.area_ft2), n(p.psf * p.area_ft2 / 1000.0)]
+                        })
                         .collect(),
                 ));
             }
@@ -86,6 +101,17 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
                     s.levels.iter().map(|l| vec![l.name.clone(), n(l.elevation_ft), n(l.weight_kips), n(l.force_kips)]).collect(),
                 ));
             }
+            if !s.diaphragms.is_empty() {
+                out.tables.push(table(
+                    "Diaphragm design forces",
+                    &["Diaphragm", "Height, ft", "Weight wpx, kips", "Fx to walls, kips", "Fpx, kips", "Cp = Fpx/wpx", "Set by"],
+                    s.diaphragms
+                        .iter()
+                        .map(|d| vec![d.name.clone(), n(d.elevation_ft), n(d.wpx_kips), n(d.fx_kips), n(d.fpx_kips), n(d.cpx), d.governs.clone()])
+                        .collect(),
+                ));
+            }
+            seismic = Some(crate::seismic_pictures::StepPictures::of(c, &s));
             out.pods = s.pods;
             out.views = own_items(s.views);
             out.notes = s.notes;
@@ -93,11 +119,34 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
         }
         crate::WIND_BUILDING_ID => {
             let s = crate::wind_building(c, &frame);
+            figures = crate::wind_views::building_pictures(c, &s, &c.frame());
+            key = Some(crate::wind_views::building_key(c, &s));
+            let plain = c.frame();
+            settled = Work {
+                basis: crate::wind_audit::basis(&plain, "Ch. 26 to 28"),
+                checks: crate::wind_audit::building_checks(c, &s, &plain),
+                passes_on: crate::wind_views::building_table(c, &s),
+                diagram: own_items(s.views.clone()).into_iter().next(),
+                second: crate::wind_audit::building_second(c, &s, &plain),
+                ..Default::default()
+            };
             (out.pods, out.views, out.notes) = (s.pods, own_items(s.views), s.notes);
             Ok(())
         }
         crate::WIND_CC_ID => {
             let s = crate::wind_cc(c, &frame);
+            figures = crate::wind_views::cc_pictures(c, &s, &c.frame());
+            key = Some(crate::wind_views::cc_key(c, &s));
+            out.tables.extend(crate::wind_views::cc_table(c, &s));
+            let plain = c.frame();
+            settled = Work {
+                basis: crate::wind_audit::basis(&plain, "Ch. 26 and 30"),
+                checks: crate::wind_audit::cc_checks(c, &s, &plain),
+                passes_on: crate::wind_audit::cc_passes_on(c, &s),
+                diagram: s.views.first().cloned(),
+                second: crate::wind_audit::cc_second(c, &s, &plain),
+                ..Default::default()
+            };
             (out.pods, out.views, out.notes) = (s.pods, own_items(s.views), s.notes);
             Ok(())
         }
@@ -130,7 +179,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
                 }
                 if x.kind == "wall"
                     && x.dead_psf > 0.0
-                    && let Some(q) = &c.seismic
+                    && let Some(q) = &c.motion().values
                 {
                     let ie = c.site.risk_category.seismic_importance();
                     let _ = frame.eval_at("ASCE 7", "12.11.1", &[("SDS", q.sds), ("Ie", ie), ("Wp", x.dead_psf)]);
@@ -149,14 +198,24 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
         _ => return None,
     };
     Some(sheet.map(|()| {
-        out.work = steps(&out.pods, frame.worked());
+        // Worked in the order it is worked: the seismic sheet shows its design
+        // forces first, but they come from the weight and the procedure.
+        let mut order = out.pods.clone();
+        if seismic.is_some() && order.first().is_some_and(|p| p.id == "design") {
+            let design = order.remove(0);
+            let at = order.iter().position(|p| p.id == "diaphragm").unwrap_or(order.len());
+            order.insert(at, design);
+        }
+        out.work = steps(&order, frame.worked());
         out.work.key = match method {
+            _ if key.is_some() => key.unwrap_or_default(),
             crate::SITE_ID => pick(&out.pods, SITE_KEY),
             crate::SNOW_ID => snow_key(&out.pods),
             crate::BUILDING_LOADS_ID => totals_key(&out.pods),
             _ => key_lines(&out.pods),
         };
-        for p in &out.pods {
+        // The seismic sheet brings its own pictures (`beside`, below).
+        for p in out.pods.iter().filter(|_| seismic.is_none()) {
             let own = pod_picture(p).and_then(|id| out.views.iter().find(|v| v.id == id).cloned());
             if let Some(v) = own.or_else(|| crate::pictures::of_pod(method, p, c, &frame)) {
                 figures.push((p.title.clone(), v));
@@ -165,14 +224,36 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
         if method == crate::SNOW_ID {
             figures.push((FLAT_ROOF.into(), crate::roof_snow::flat_view(c, &frame)));
         }
-        // One page prints the first picture: the design spectrum, not Ke.
-        figures.sort_by_key(|(_, v)| v.id != "design-spectrum");
+        out.work.basis = vec![c.adoption.label().to_string()];
+        second_looks(method, c, &frame, &mut out);
+        let wind = matches!(method, crate::WIND_BUILDING_ID | crate::WIND_CC_ID);
+        if wind {
+            (out.work.basis, out.work.checks, out.work.passes_on) = (settled.basis, settled.checks, settled.passes_on);
+            out.work.second = settled.second;
+        }
+        // The second picture of the one page: the spectrum, or the deepest drift.
+        let deepest = out
+            .pods
+            .iter()
+            // Of two alike, the first.
+            .rev()
+            .filter(|p| p.id.starts_with("step-"))
+            .filter_map(|p| Some((p, p.lines.iter().find(|l| l.key.ends_with("/pd"))?.value?)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .and_then(|(p, _)| pod_picture(p));
+        let lead = |v: &View| v.id == "design-spectrum" || deepest.as_deref() == Some(v.id.as_str());
+        out.work.diagram = if wind { settled.diagram } else { figures.iter().map(|(_, v)| v).find(|v| lead(v)).cloned() };
         for (title, v) in figures {
             let of: Vec<&str> = out.work.steps.iter().filter(|s| s.group == title).map(|s| s.n.as_str()).collect();
             if !of.is_empty() {
-                let f = StepFigure::new(&of, v);
-                out.work.figures.push(f);
+                // Shared when two pods show the same picture.
+                for n in of.into_iter().map(str::to_string).collect::<Vec<_>>() {
+                    out.work.add_view(&n, v.clone());
+                }
             }
+        }
+        if let Some(p) = seismic {
+            p.beside(&mut out.work);
         }
         out
     }))
@@ -184,9 +265,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
 fn own_items(mut views: Vec<View>) -> Vec<View> {
     for v in &mut views {
         let items = &mut v.sketch.items;
-        if v.id == "wind-shear" {
-            items.retain(|i| !matches!(i, Item::Dim { .. }));
-        } else if v.id.starts_with("drift-") {
+        if v.id.starts_with("drift-") {
             // The drift's width reads in its label: its dimension line lies
             // on the labels around it.
             let mut width = String::new();
@@ -318,6 +397,138 @@ fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0)
 }
 
+/// Every combination of `set` on a surface, for the step that takes the
+/// largest.
+fn every_row(name: &str, loc: &str, key: &str, set: ses_codes::combos::Set, pod: &SheetPod, roof: bool) -> Option<(StepTable, f64)> {
+    let v = |symbol: &str| pod.lines.iter().filter(|l| l.symbol == symbol).filter_map(|l| l.value).fold(0.0, f64::max);
+    // An ordinary roof's live load is its Lr.
+    let (live, lr) = if roof { (0.0, v("Lr").max(v("Lo"))) } else { (v("Lo"), v("Lr")) };
+    let mut most = 0.0_f64;
+    let rows = ses_codes::combos::combos(key, set)
+        .ok()?
+        .iter()
+        .filter(|c| c.gravity())
+        .map(|c| {
+            let psf = c.d * v("D") + c.l * live + c.lr * lr + c.s * v("S") + c.r * v("R");
+            most = most.max(psf);
+            vec![c.cite.clone(), c.name(), ses_calc::page_sheet::fmt_num(psf)]
+        })
+        .collect();
+    Some((table(&format!("{name}: every gravity row of {loc}"), &["Row", "Combination", "Total, psf"], rows), most))
+}
+
+/// Numbers found again another way, for the electronic audit (ADR 0148),
+/// and what the sheet hands to the member sheets.
+fn second_looks(method: &str, c: &DesignCriteria, frame: &Frame, out: &mut CriteriaWork) {
+    let value = |key: &str| out.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value);
+    let mut second = Vec::new();
+    let mut look = |what: String, by: &str, sheet: Option<f64>, again: f64, unit: &str, within: f64| {
+        if let Some(sheet) = sheet {
+            second.push(SecondLook { what, by: by.into(), sheet, again, unit: unit.into(), within });
+        }
+    };
+    match method {
+        crate::SITE_ID => {
+            if let Some(s) = &c.motion().values {
+                // SDS typed without SMS: SMS was worked back from it, so
+                // two thirds of it would only repeat what was typed.
+                let typed = c.seismic.as_ref().and_then(|s| s.typed).unwrap_or_default();
+                if typed.sds.is_none() || typed.sms.is_some() {
+                    look("SDS".into(), "2/3 of SMS", value("seismic/sds"), s.sms / 1.5, "g", 0.01);
+                }
+                if typed.sd1.is_none() || typed.sm1.is_some() {
+                    look("SD1".into(), "2/3 of SM1", value("seismic/sd1"), s.sm1 / 1.5, "g", 0.01);
+                }
+            }
+            // Ke takes the air as one temperature; the standard atmosphere
+            // cools with height, so the two part slowly (4% at 5,500 ft).
+            let zg = c.site.elevation_ft.unwrap_or(0.0);
+            let density = (1.0 - 6.8756e-6 * zg).powf(4.2559);
+            look("Ke".into(), "air density of the standard atmosphere", value("wind/ke"), density, "", 0.08);
+        }
+        crate::BUILDING_CRITERIA_ID => {
+            if let (Some(hn), Some(limit)) = (value("building/hn"), value("building/height_limit").filter(|l| *l > 0.0)) {
+                out.work.checks.push(CheckRow {
+                    label: "Height of the seismic system".into(),
+                    demand_sym: "hn".into(),
+                    demand: hn,
+                    capacity_sym: "limit".into(),
+                    capacity: limit,
+                    unit: "ft".into(),
+                    ratio: hn / limit,
+                    at: String::new(),
+                    code: frame.cite("ASCE 7", "Table 12.2-1").map(|c| c.label()).unwrap_or_default(),
+                });
+            }
+        }
+        crate::SNOW_ID => {
+            // The equations written out here, apart from the code library.
+            let old = frame.defines("ASCE 7", "snow.is");
+            let pg = c.snow.ground_snow_psf;
+            let gamma = (0.13 * pg + 14.0).min(30.0);
+            let hd = |lu: f64| match (old, c.snow.winter_wind_w2) {
+                (true, _) => Some(0.43 * lu.max(20.0).cbrt() * (pg + 10.0).sqrt().sqrt() - 1.5),
+                (false, Some(w2)) => Some(1.5 * ((0.74 * pg.ln() + 0.7 * lu.ln() + 1.7 * w2.ln()).exp() / gamma).sqrt()),
+                _ => None,
+            };
+            let by = "the equation written out apart from the code library";
+            for p in &out.pods {
+                let of = |end: &str| p.lines.iter().find(|l| l.key.ends_with(end)).and_then(|l| l.value);
+                if let (Some(ce), Some(ct), Some(cs)) = (of("/ce"), of("/ct"), of("/cs")) {
+                    let is = if old { c.snow.snow_is } else { 1.0 };
+                    look(format!("ps, {}", p.title), by, of("/ps"), 0.7 * ce * ct * is * pg * cs, "psf", 0.005);
+                    if let (Some(sur), Some(w), Some(theta)) = (of("/pu_sur"), of("/w"), of("/theta"))
+                        && let Some(hd) = hd(w)
+                    {
+                        look(format!("Unbalanced surcharge, {}", p.title), by, Some(sur), hd * gamma * theta.to_radians().tan().sqrt(), "psf", 0.005);
+                    }
+                }
+            }
+            for s in crate::building_steps(&c.building) {
+                let title = |end: &str| {
+                    out.pods.iter().filter(|p| p.id.starts_with("step-")).find(|p| p.lines.iter().any(|l| l.key == format!("step/{}/{end}", s.id)))
+                };
+                if let Some(p) = title("leeward_hd")
+                    && let Some(again) = p.lines.iter().find(|l| l.key.ends_with("/leeward_hd")).and_then(|l| {
+                        // The upper roof's length is in the line's own words.
+                        let lu: f64 = l.source.split_whitespace().nth(1)?.parse().ok()?;
+                        let hc = p.lines.iter().find(|l| l.key.ends_with("/hc"))?.value?;
+                        Some((l.value?, hd(lu)?.min(hc)))
+                    })
+                {
+                    look(format!("Leeward hd, {}", p.title), by, Some(again.0), again.1, "ft", 0.01);
+                }
+            }
+        }
+        crate::BUILDING_LOADS_ID => {
+            use ses_codes::combos::Set;
+            let key = frame.edition("ASCE 7").map(|e| e.key.clone()).unwrap_or_default();
+            let mut tables = Vec::new();
+            for p in &out.pods {
+                let roof = c.surfaces.iter().any(|s| s.id == p.id && s.occupancy == crate::LiveLoadOccupancy::OrdinaryRoof);
+                for (symbol, loc, set) in [("wa", "2.4.1", Set::Asd), ("wu", "2.3.1", Set::Strength)] {
+                    let Some(l) = p.lines.iter().find(|l| l.symbol == symbol) else { continue };
+                    let Some((mut t, most)) = every_row(&p.title, loc, &key, set, p, roof) else { continue };
+                    let at = out.work.steps.iter().filter(|s| s.group == p.title && s.formula.starts_with(symbol));
+                    t.steps = at.map(|s| s.n.clone()).collect();
+                    tables.push(t);
+                    look(format!("{symbol}, {}", p.title), "every gravity row worked one by one", l.value, most, "psf", 0.001);
+                }
+            }
+            out.work.tables = tables;
+            let cell = |p: &SheetPod, symbol: &str| {
+                p.lines.iter().find(|l| l.symbol == symbol).and_then(|l| l.value).map_or("—".into(), ses_calc::page_sheet::fmt_num)
+            };
+            // An ordinary roof's live load is its Lr: once in the table.
+            let once = |p: &SheetPod, s: &str| if s == "Lo" && cell(p, "Lr") != "—" { "—".to_string() } else { cell(p, s) };
+            let rows = out.pods.iter().map(|p| std::iter::once(p.title.clone()).chain(["D", "Lo", "Lr", "S", "E"].map(|s| once(p, s))).collect()).collect();
+            out.work.passes_on = Some(table("Unfactored loads by surface, psf", &["Surface", "D", "L", "Lr", "S", "E, out of plane"], rows));
+        }
+        _ => {}
+    }
+    out.work.second = second;
+}
+
 /// What a step on the way to a line works out, where its provision's title
 /// names a whole clause.
 fn plain(symbol: &str) -> Option<&'static str> {
@@ -400,11 +611,16 @@ fn steps(pods: &[SheetPod], worked: Vec<Worked>) -> Work {
 /// A sheet shows arithmetic of its own beside the library's formulas (a
 /// level's share of V, 0.7E): kept with the rest, in the same order.
 pub(crate) fn hand(frame: &Frame, loc: &str, symbol: &str, formula: &str, subst: String, value: f64) {
+    hand_titled(frame, loc, "", symbol, formula, subst, value);
+}
+
+/// [`hand`] with the step's own title, for a number that is not a line.
+pub(crate) fn hand_titled(frame: &Frame, loc: &str, title: &str, symbol: &str, formula: &str, subst: String, value: f64) {
     if value.is_finite()
         && !subst.contains("NaN")
         && let Some(cite) = frame.cite("ASCE 7", loc)
     {
-        frame.note(|| Worked { cite, title: String::new(), symbol: symbol.into(), formula: formula.into(), subst, value, pod: String::new() });
+        frame.note(|| Worked { cite, title: title.into(), symbol: symbol.into(), formula: formula.into(), subst, value, pod: String::new() });
     }
 }
 

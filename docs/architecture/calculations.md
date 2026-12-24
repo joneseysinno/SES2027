@@ -179,8 +179,9 @@ number without anyone typing it. The first method written for this is
 NDS with ASCE 7 ASD combinations. Besides the ratios it reports
 `max_height_ft`, the tallest stud of that size, spacing and load that
 passes, which drafting can show beside a wall. Its assumptions (pinned
-ends, sheathing bracing the weak axis, same-species plates) are in its
-notes.
+ends, sheathing bracing the weak axis) are in its notes. The openings of
+the wall are rows on the same sheet, with their king and trimmer studs
+counted from the wall's loads and wind.
 
 `concrete.beam` (`calc_members::ConcreteBeamCalc`, engineering in
 `ses_concrete::beam`) is the ACI 318-19 check for a rectangular, singly
@@ -218,6 +219,14 @@ beam and on the studs below, and live and total deflection are checked.
 `size_options` runs the same check over common sections for the sheet's
 sizing table. Wood headers, ridges and beams in the building types point at
 it ([ADR 0044](../decisions/0044-wood-beam-and-header.md)).
+
+`floor_joist` (`calc_members::FloorJoistCalc`, engineering in
+`ses_wood::floor_joist`) is one of a row of joists. Lumber, LVL and LSL run
+on `wood.beam`'s engine, page and pictures with the floor load over one
+spacing as the first load; a TJI I-joist is checked against its maker's
+values from the code library. It adds least bearing, the line load on each
+support by case, the longest span at each spacing and the natural frequency
+([ADR 0152](../decisions/0152-the-joist-sheet-runs-on-the-beam-engine.md)).
 
 A method whose result names a member choice declares
 `Method::choice_fields` (the inputs that together are the choice: for

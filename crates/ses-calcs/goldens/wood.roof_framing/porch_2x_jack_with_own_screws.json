@@ -1,0 +1,1048 @@
+{
+  "method": "wood.roof_framing",
+  "version": "1.0.0",
+  "input": {
+    "asce7": "asce-7-22",
+    "attic_dead_psf": 0.0,
+    "attic_from_ft": 0.0,
+    "attic_live_psf": null,
+    "attic_to_ft": null,
+    "beside_ft": 2.0,
+    "by_maker": false,
+    "carried_ft": 24.0,
+    "cut_in": 3.5,
+    "dead_on": "slope",
+    "dead_psf": 15.0,
+    "dead_uplift_psf": null,
+    "drift_ft": 0.0,
+    "drift_psf": 0.0,
+    "grade": "No2",
+    "heel_in": 5.5,
+    "ice_psf": 0.0,
+    "kept": false,
+    "kind": "jack",
+    "lateral_across_lb": 40.0,
+    "lateral_along_lb": 60.0,
+    "ledger_gap_in": 0.4375,
+    "ledger_nail": "16d common",
+    "lee_psf": null,
+    "live_limit": 240.0,
+    "nails_per_stud": 2.0,
+    "nominal": "N2x10",
+    "overbuild_from_ft": 4.0,
+    "overbuild_psf": 7.0,
+    "overbuild_to_ft": null,
+    "overhang_ft": 1.0,
+    "overhang_right_ft": 1.0,
+    "own": {
+      "lu_up_ft": 0.0,
+      "nail_z_lb": 405.0,
+      "why": "5 in structural screws; gypsum on the soffit"
+    },
+    "plate_species": "DougFirLarch",
+    "plies": 1.0,
+    "ridge_both_sides": true,
+    "ridge_family": "auto",
+    "ridge_max_depth_in": 0.0,
+    "ridge_seat_in": 5.5,
+    "ridge_span_ft": 12.0,
+    "roof_live_psf": 20.0,
+    "seat_in": 3.5,
+    "sliding_ft": 15.0,
+    "sliding_psf": 25.0,
+    "slope_in12": 3.0,
+    "snow_psf": 30.0,
+    "spacing_in": 24.0,
+    "span_ft": 10.0,
+    "species": "DougFirLarch",
+    "step_at": "high",
+    "stud_spacing_in": 16.0,
+    "surcharge_ft": 0.0,
+    "surcharge_psf": 0.0,
+    "tie": "auto",
+    "ties_each": 1.0,
+    "total_limit": 180.0,
+    "unbalanced": true,
+    "wind_corner_overhang_psf": null,
+    "wind_corner_psf": null,
+    "wind_down_psf": null,
+    "wind_up_overhang_psf": null,
+    "wind_up_psf": 45.0,
+    "windward_psf": null
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "bearing_b": 1.5,
+      "combos": [
+        {
+          "cd": 0.9,
+          "cite": "ASCE 7-22 2.4.1 (1)",
+          "high": 211.87029635105563,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "low": 212.2859177624013,
+          "name": "D",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.0,
+          "cite": "ASCE 7-22 2.4.1 (2)",
+          "high": 211.87029635105563,
+          "k": [
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "low": 212.2859177624013,
+          "name": "D + L",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.25,
+          "cite": "ASCE 7-22 2.4.1 (3 Lr)",
+          "high": 409.87029635105563,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "low": 454.2859177624013,
+          "name": "D + Lr",
+          "sets": [
+            0,
+            null,
+            null,
+            2,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (3 S)",
+          "high": 419.7702963510556,
+          "k": [
+            1.0,
+            0.0,
+            0.7,
+            0.0,
+            0.0
+          ],
+          "low": 466.3859177624013,
+          "name": "D + 0.7S (balanced)",
+          "sets": [
+            0,
+            null,
+            3,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (3 S)",
+          "high": 593.0202963510555,
+          "k": [
+            1.0,
+            0.0,
+            0.7,
+            0.0,
+            0.0
+          ],
+          "low": 678.1359177624013,
+          "name": "D + 0.7S (sliding from the upper roof)",
+          "sets": [
+            0,
+            null,
+            4,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.25,
+          "cite": "ASCE 7-22 2.4.1 (4 Lr)",
+          "high": 360.37029635105563,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75,
+            0.0
+          ],
+          "low": 393.7859177624013,
+          "name": "D + 0.75L + 0.75Lr",
+          "sets": [
+            0,
+            null,
+            null,
+            2,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (4 S)",
+          "high": 367.79529635105564,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.0
+          ],
+          "low": 402.8609177624013,
+          "name": "D + 0.75L + 0.525S (balanced)",
+          "sets": [
+            0,
+            null,
+            3,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (4 S)",
+          "high": 497.73279635105564,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.0
+          ],
+          "low": 561.6734177624013,
+          "name": "D + 0.75L + 0.525S (sliding from the upper roof)",
+          "sets": [
+            0,
+            null,
+            4,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (5)",
+          "high": -55.42970364894438,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": -114.41408223759868,
+          "name": "D + 0.6W (wind up)",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            5
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (5)",
+          "high": 306.91029635105565,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": 328.44591776240134,
+          "name": "D + 0.6W (wind down)",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 Lr)",
+          "high": 159.89529635105563,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75,
+            0.45
+          ],
+          "low": 148.7609177624013,
+          "name": "D + 0.75L + 0.75Lr + 0.45W (wind up)",
+          "sets": [
+            0,
+            null,
+            null,
+            2,
+            5
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 Lr)",
+          "high": 431.65029635105566,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75,
+            0.45
+          ],
+          "low": 480.9059177624013,
+          "name": "D + 0.75L + 0.75Lr + 0.45W (wind down)",
+          "sets": [
+            0,
+            null,
+            null,
+            2,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 167.32029635105565,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 157.8359177624013,
+          "name": "D + 0.75L + 0.525S + 0.45W (balanced, wind up)",
+          "sets": [
+            0,
+            null,
+            3,
+            null,
+            5
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 439.0752963510556,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 489.9809177624013,
+          "name": "D + 0.75L + 0.525S + 0.45W (balanced, wind down)",
+          "sets": [
+            0,
+            null,
+            3,
+            null,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 297.2577963510556,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 316.6484177624013,
+          "name": "D + 0.75L + 0.525S + 0.45W (sliding from the upper roof, wind up)",
+          "sets": [
+            0,
+            null,
+            4,
+            null,
+            5
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 569.0127963510556,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 648.7934177624013,
+          "name": "D + 0.75L + 0.525S + 0.45W (sliding from the upper roof, wind down)",
+          "sets": [
+            0,
+            null,
+            4,
+            null,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (7)",
+          "high": -175.45782218936665,
+          "k": [
+            0.6,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": -214.4484493425592,
+          "name": "0.6D + 0.6W (wind up)",
+          "sets": [
+            1,
+            null,
+            null,
+            null,
+            5
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (7)",
+          "high": 186.88217781063338,
+          "k": [
+            0.6,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": 228.41155065744078,
+          "name": "0.6D + 0.6W (wind down)",
+          "sets": [
+            1,
+            null,
+            null,
+            null,
+            6
+          ]
+        }
+      ],
+      "cos": 0.970142500145332,
+      "down": [
+        4,
+        4
+      ],
+      "fc_perp": 625.0,
+      "hanger": {
+        "cd": 1.15,
+        "down": 1480.0,
+        "face_fasteners": "(6) #10 x 1 1/2 SD",
+        "model": "LRU28Z",
+        "rafter_fasteners": "(5) #10 x 2 1/2 SD",
+        "up": 1025.0
+      },
+      "items": [
+        {
+          "capacity": 625.0,
+          "combo": "D + 0.7S (sliding from the upper roof)",
+          "demand": 129.16874624045738,
+          "name": "Bearing on the plate",
+          "ratio": 0.20666999398473182,
+          "unit": "psi"
+        },
+        {
+          "capacity": 1.0,
+          "combo": "0.6D + 0.6W (wind up)",
+          "demand": 0.6872839323726574,
+          "name": "Uplift tie",
+          "ratio": 0.6872839323726574,
+          "unit": ""
+        },
+        {
+          "capacity": 1428.3,
+          "combo": "D + 0.7S (sliding from the upper roof)",
+          "demand": 1316.998840657492,
+          "name": "Rafter bending",
+          "ratio": 0.9220743825929372,
+          "unit": "psi"
+        },
+        {
+          "capacity": 1032.9119935078081,
+          "combo": "D + 0.7S (sliding from the upper roof)",
+          "demand": 553.1875020804736,
+          "name": "Shear at the birdsmouth",
+          "ratio": 0.5355611180404904,
+          "unit": "lb"
+        },
+        {
+          "capacity": 1500.75,
+          "combo": "D + 0.7S (sliding from the upper roof)",
+          "demand": 575.314192820656,
+          "name": "Shear at the top",
+          "ratio": 0.3833511196539437,
+          "unit": "lb"
+        },
+        {
+          "capacity": 0.5153882032022075,
+          "combo": "D + 0.7S (sliding from the upper roof)",
+          "demand": 0.23572291555619335,
+          "name": "Rafter live deflection",
+          "ratio": 0.4573696372784648,
+          "unit": "in"
+        },
+        {
+          "capacity": 0.6871842709362767,
+          "combo": "dead + transient",
+          "demand": 0.35926262764061423,
+          "name": "Rafter total deflection",
+          "ratio": 0.5228039156820704,
+          "unit": "in"
+        },
+        {
+          "capacity": 1.8125,
+          "combo": "the cut",
+          "demand": 0.8488746876271639,
+          "name": "Birdsmouth depth",
+          "ratio": 0.4683446552425732,
+          "unit": "in"
+        },
+        {
+          "capacity": 1428.3,
+          "combo": "D + 0.7S (sliding from the upper roof)",
+          "demand": 63.21407219649433,
+          "name": "Rafter tail",
+          "ratio": 0.04425825960687134,
+          "unit": "psi"
+        },
+        {
+          "capacity": 1987.1999999999998,
+          "combo": "0.6D + 0.6W (wind up)",
+          "demand": 434.32156146280994,
+          "name": "Rafter bending in uplift",
+          "ratio": 0.21855956192774253,
+          "unit": "psi"
+        },
+        {
+          "capacity": 1480.0,
+          "combo": "D + 0.7S (sliding from the upper roof)",
+          "demand": 593.0202963510555,
+          "name": "Hanger, down",
+          "ratio": 0.4006893894263889,
+          "unit": "lb"
+        },
+        {
+          "capacity": 1025.0,
+          "combo": "0.6D + 0.6W (wind up)",
+          "demand": 175.45782218936665,
+          "name": "Hanger, uplift",
+          "ratio": 0.17117836311157722,
+          "unit": "lb"
+        },
+        {
+          "capacity": 931.4999999999999,
+          "combo": "D + 0.7S (sliding from the upper roof)",
+          "demand": 395.346864234037,
+          "name": "Ledger nails, down",
+          "ratio": 0.42441960733659373,
+          "unit": "lb"
+        },
+        {
+          "capacity": 1296.0,
+          "combo": "0.6D + 0.6W (wind up)",
+          "demand": 116.97188145957776,
+          "name": "Ledger nails, uplift",
+          "ratio": 0.09025608137313099,
+          "unit": "lb"
+        }
+      ],
+      "label": "2x8 DF-L No.2 jacks at 24 in",
+      "ledger": {
+        "cd": 1.15,
+        "d": 9.25,
+        "down": 395.346864234037,
+        "modes": {
+          "d": 0.162,
+          "fem": 4636.7416229997125,
+          "fes": 4636.7416229997125,
+          "fyb": 90000.0,
+          "governs": "IV",
+          "lm": 1.5625,
+          "ls": 1.5,
+          "modes": [
+            [
+              "Im",
+              533.4887378735464
+            ],
+            [
+              "Is",
+              512.1491883586045
+            ],
+            [
+              "II",
+              216.635687610331
+            ],
+            [
+              "IIIm",
+              195.92154299973575
+            ],
+            [
+              "IIIs",
+              189.52354606674336
+            ],
+            [
+              "IV",
+              140.69362634927003
+            ]
+          ],
+          "rd": 2.2,
+          "z": 140.69362634927003
+        },
+        "nail": "16d common",
+        "need": 7.473128946432009,
+        "nominal": "2x10",
+        "per_stud": 2.0,
+        "up": 116.97188145957776,
+        "z": 405.0
+      },
+      "link": {
+        "loads": [
+          {
+            "axial": 212.2859177624013,
+            "case": "dead",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 665.5,
+            "case": "snow",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 242.0,
+            "case": "roof_live",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": -544.5,
+            "case": "wind",
+            "moment": 0.0,
+            "shear": 0.0
+          }
+        ]
+      },
+      "links": [
+        {
+          "loads": [
+            {
+              "axial": 212.2859177624013,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 665.5,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 242.0,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -544.5,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        },
+        {
+          "loads": [
+            {
+              "axial": 211.87029635105563,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 544.5,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 198.0,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -445.5,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        }
+      ],
+      "links_plf": [
+        {
+          "loads": [
+            {
+              "axial": 106.14295888120066,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 332.75,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 121.0,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -272.25,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        },
+        {
+          "loads": [
+            {
+              "axial": 105.93514817552781,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 272.25,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 99.0,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -222.75,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "Rafters need a ridge beam or a ledger that carries their top ends. With ceiling ties and no ridge beam they push the walls out, and this check does not cover that.",
+        "The overbuild is taken as spread evenly: brace it down to each truss or rafter below. Size its own rafters on a second sheet, with the distance between braces as the span. Its dead load is not used against uplift.",
+        "Corners of the roof are not looked at: enter the corner zone's uplift (zone 3 on the wind sheet), or size those ties on a sheet of their own.",
+        "Carry the uplift on past the plate: plate to stud, stud to floor, down to the footing.",
+        "Set by the engineer in place of the calculator's value: Z (Ledger fastener, lateral value) = 405 lb; lu (Bottom edge unbraced length in uplift, along the slope) = 0 ft. Reason: 5 in structural screws; gypsum on the soffit"
+      ],
+      "passes": true,
+      "rafter": {
+        "b": 1.5,
+        "cd_up": 1.6,
+        "cf": 1.2,
+        "cl": 1.0,
+        "cr": 1.15,
+        "d": 7.25,
+        "dn": 6.401125312372836,
+        "e": 1600000.0,
+        "e_min": 580000.0,
+        "fb": 900.0,
+        "fb_adj": 1428.3,
+        "fb_star_up": 1987.1999999999998,
+        "fbe": 0.0,
+        "fv": 180.0,
+        "i": 47.634765625,
+        "le_in": 0.0,
+        "live_combo": "D + 0.7S (sliding from the upper roof)",
+        "live_in": 0.23572291555619335,
+        "live_limit_in": 0.5153882032022075,
+        "lu_up_ft": 0.0,
+        "m": 1442.1823242095716,
+        "m_cd": 1.15,
+        "m_combo": "D + 0.7S (sliding from the upper roof)",
+        "m_tail": 53.961646096066225,
+        "m_tail_cd": 1.15,
+        "m_up": 475.6047307164364,
+        "m_up_combo": "0.6D + 0.6W (wind up)",
+        "notch": 0.8488746876271639,
+        "rb": 0.0,
+        "s": 13.140625,
+        "total_in": 0.35926262764061423,
+        "total_limit_in": 0.6871842709362767,
+        "v_high": 575.314192820656,
+        "v_high_cd": 1.15,
+        "v_low": 553.1875020804736,
+        "v_low_cd": 1.15
+      },
+      "ratio": 0.9220743825929372,
+      "sets": [
+        {
+          "case": "D",
+          "high": 211.87029635105563,
+          "low": 212.2859177624013,
+          "name": "",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 10.0,
+              "w0": 30.92329219213245,
+              "w1": 30.92329219213245,
+              "what": "Roof dead"
+            },
+            {
+              "from": 4.0,
+              "to": 10.0,
+              "w0": 14.0,
+              "w1": 14.0,
+              "what": "Overbuild dead"
+            }
+          ]
+        },
+        {
+          "case": "D0",
+          "high": 153.07029635105562,
+          "low": 187.08591776240132,
+          "name": "",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 10.0,
+              "w0": 30.92329219213245,
+              "w1": 30.92329219213245,
+              "what": "Dead that resists uplift"
+            }
+          ]
+        },
+        {
+          "case": "Lr",
+          "high": 198.0,
+          "low": 242.0,
+          "name": "",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 10.0,
+              "w0": 40.0,
+              "w1": 40.0,
+              "what": "Roof live"
+            }
+          ]
+        },
+        {
+          "case": "S",
+          "high": 297.0,
+          "low": 363.0,
+          "name": "balanced",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 10.0,
+              "w0": 60.0,
+              "w1": 60.0,
+              "what": "Balanced snow"
+            }
+          ]
+        },
+        {
+          "case": "S",
+          "high": 544.5,
+          "low": 665.5,
+          "name": "sliding from the upper roof",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 10.0,
+              "w0": 60.0,
+              "w1": 60.0,
+              "what": "Balanced snow"
+            },
+            {
+              "from": -1.0,
+              "to": 10.0,
+              "w0": 50.0,
+              "w1": 50.0,
+              "what": "Sliding snow"
+            }
+          ]
+        },
+        {
+          "case": "W",
+          "high": -445.5,
+          "low": -544.5,
+          "name": "up",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 0.0,
+              "w0": -90.0,
+              "w1": -90.0,
+              "what": "Wind up, overhang"
+            },
+            {
+              "from": 0.0,
+              "to": 10.0,
+              "w0": -90.0,
+              "w1": -90.0,
+              "what": "Wind up"
+            }
+          ]
+        },
+        {
+          "case": "W",
+          "high": 158.4,
+          "low": 193.6,
+          "name": "down",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 10.0,
+              "w0": 32.0,
+              "w1": 32.0,
+              "what": "Wind down"
+            }
+          ]
+        }
+      ],
+      "sloped_ft": 10.30776406404415,
+      "tie": {
+        "each": 1.0,
+        "f1": 420.0,
+        "f2": 265.0,
+        "member_fasteners": "(4) 0.131 x 1 1/2",
+        "model": "H1A",
+        "picked": true,
+        "up": 545.0,
+        "wall_fasteners": "(4) 0.131 x 1 1/2"
+      },
+      "trib_ft": 2.0,
+      "up": [
+        16,
+        16
+      ],
+      "uplift": [
+        214.4484493425592,
+        175.45782218936665
+      ]
+    },
+    "governing": [
+      {
+        "label": "Bearing on the plate",
+        "ratio": 0.20666999398473182,
+        "ok": true
+      },
+      {
+        "label": "Uplift tie",
+        "ratio": 0.6872839323726574,
+        "ok": true
+      },
+      {
+        "label": "Rafter bending",
+        "ratio": 0.9220743825929372,
+        "ok": true
+      },
+      {
+        "label": "Shear at the birdsmouth",
+        "ratio": 0.5355611180404904,
+        "ok": true
+      },
+      {
+        "label": "Shear at the top",
+        "ratio": 0.3833511196539437,
+        "ok": true
+      },
+      {
+        "label": "Rafter live deflection",
+        "ratio": 0.4573696372784648,
+        "ok": true
+      },
+      {
+        "label": "Rafter total deflection",
+        "ratio": 0.5228039156820704,
+        "ok": true
+      },
+      {
+        "label": "Birdsmouth depth",
+        "ratio": 0.4683446552425732,
+        "ok": true
+      },
+      {
+        "label": "Rafter tail",
+        "ratio": 0.04425825960687134,
+        "ok": true
+      },
+      {
+        "label": "Rafter bending in uplift",
+        "ratio": 0.21855956192774253,
+        "ok": true
+      },
+      {
+        "label": "Hanger, down",
+        "ratio": 0.4006893894263889,
+        "ok": true
+      },
+      {
+        "label": "Hanger, uplift",
+        "ratio": 0.17117836311157722,
+        "ok": true
+      },
+      {
+        "label": "Ledger nails, down",
+        "ratio": 0.42441960733659373,
+        "ok": true
+      },
+      {
+        "label": "Ledger nails, uplift",
+        "ratio": 0.09025608137313099,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

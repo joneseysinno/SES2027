@@ -86,16 +86,20 @@ const PLACES: &[(&str, SheetGroup, bool)] = &[
     (ses_criteria::ID, SheetGroup::DesignCriteria, false),
     (calc_members::beam::ID, SheetGroup::Gravity, false),
     (calc_members::concrete_beam::ID, SheetGroup::Gravity, true),
+    (calc_members::roof_framing::ID, SheetGroup::Gravity, true),
+    (calc_members::joist::ID, SheetGroup::Gravity, true),
     (calc_members::wood_beam::ID, SheetGroup::Gravity, true),
     (calc_members::wood_column::ID, SheetGroup::Gravity, true),
+    (calc_members::stud::ID, SheetGroup::Gravity, true),
     (calc_members::concrete_column::ID, SheetGroup::Gravity, true),
+    (calc_members::connection::ID, SheetGroup::Gravity, true),
     (calc_members::column::ID, SheetGroup::Gravity, false),
     (calc_wood_lateral::diaphragm::ID, SheetGroup::Lateral, true),
     (calc_wood_lateral::shearwall::ID, SheetGroup::Lateral, true),
     (calc_concrete_lateral::ID, SheetGroup::Lateral, true),
     (calc_crane_pad::ID, SheetGroup::Foundation, true),
     (calc_retaining_wall::ID, SheetGroup::Foundation, true),
-    (calc_members::foundation::ID, SheetGroup::Foundation, false),
+    (calc_members::foundation::ID, SheetGroup::Foundation, true),
 ];
 
 pub fn group_of(method: &str) -> Option<SheetGroup> {

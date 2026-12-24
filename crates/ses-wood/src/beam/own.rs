@@ -149,7 +149,7 @@ pub fn assumed(i: &WoodBeamInput) -> Vec<Assumed> {
     let incised = if i.incised && f.ci_e < 1.0 { "NDS 4.3.8, incised" } else { "not incised" };
     add("ci", f.ci_fb, incised.into());
     add("ci_e", f.ci_e, incised.into());
-    add("cr", f.cr, if f.cr > 1.0 { "three or more plies share the load".into() } else { "not taken as repetitive".into() });
+    add("cr", f.cr, if f.cr > 1.0 && i.spacing_in.is_some() { "NDS 4.3.9, joists 24 in or less apart under sheathing".into() } else if f.cr > 1.0 { "three or more plies share the load".into() } else { "not taken as repetitive".into() });
     add("b_in", sec.b, "the dressed or listed width".into());
     add("d_in", sec.d, "the dressed or listed depth".into());
     match i.member {

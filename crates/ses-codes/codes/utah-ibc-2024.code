@@ -4,11 +4,14 @@ edition Utah IBC 2024
 key utah-ibc-2024
 supersedes Utah IBC 2021
 title Utah amendments to the International Building Code, 2024
-scope section 1613.1.1 effective seismic weight snow; other Utah amendments outline later
+scope section 1613.1.1 effective seismic weight snow; table 1807.1.6.4 empirical foundation walls; other Utah amendments outline later
 
 sym pf pf snow.flat_roof
 sym A A seismic.site_elevation_kft
 sym pws p[sE] seismic.snow_psf
+sym t t wall.thickness
+sym sv s[v] rebar.spacing
+sym nh n[h] rebar.count
 
 gone sec 1608.2.1 | Utah ground snow loads struck by H.B. 65 (2026): pg is the risk-targeted ASCE 7-22 value (ASCE Hazard Tool) ?
 gone tab 7.2-9 | Utah table of selected jurisdictions struck from the IBC by H.B. 65 (2026); the same table stays in the IRC (Table R301.2(3)) ?
@@ -22,3 +25,17 @@ sec 1613.1.1 | Effective seismic weight ?
   golden pf=60 A=7 -> pws=10.92
   golden pf=40 A=7 -> pws=0
   note where pf exceeds 45 psf, snow in W is (0.15 + 0.016(A-5)) pf, at least 0.15 pf; A is site elevation in thousands of feet; uniform on the plan, no drift or sliding; Risk Category II may be used for pf in this formula ?
+ch 18 | Soils and foundations
+sec 1807.1.6.4 | Empirical concrete foundation design
+  note Utah Code 15A-3-108(1), effective 2026-03-17: Group R-3 up to three stories and Group U, wood or cold-formed repetitive framing
+tab 1807.1.6.4 | Empirical foundation walls
+  # Utah Code 15A-3-108(2), read on le.utah.gov 2026-12-23. Heights in ft; t and sv in in.
+  # sv is the spacing of #4 vertical bars; the 2 ft wall has none, only #4 dowels at 32 in.
+  lookup height top_support -> t sv nh
+  row 2 none | 6 - 2
+  row 3 none | 6 32 3
+  row 4 none | 6 32 4
+  row 6 diaphragm | 8 24 5
+  row 8 diaphragm | 8 24 6
+  row 9 diaphragm | 8 16 7
+  note based on 3,000 psi concrete and Grade 60 bars; vertical bars in the centre of the wall with #4 dowels 24 in. into it; nh counts #4 horizontal bars, one in the top 4 in. and one in the bottom 4 in.; footing at least 9 in. thick by 20 in. wide; backfill GW, GP, SW or SP, never submerged; over 9 ft needs engineering

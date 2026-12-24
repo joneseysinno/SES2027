@@ -38,7 +38,7 @@
           {
             "load": "wind",
             "unit": "psf",
-            "value": -35.583111667038125
+            "value": -37.67683238851659
           }
         ],
         "label": "Wind uplift",
@@ -1200,15 +1200,209 @@
       "seismic_building": {
         "components": [],
         "floor_surface": null,
-        "items": [],
-        "levels": [],
+        "items": [
+          {
+            "area_ft2": 741.0,
+            "id": "garage-1",
+            "level": "garage",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 452.0,
+            "id": "garage-2",
+            "level": "garage",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 276.0,
+            "id": "garage-3",
+            "level": "garage",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 325.0,
+            "id": "garage-4",
+            "level": "garage",
+            "name": "Loft floor",
+            "psf": null,
+            "storage": false,
+            "surface": "main"
+          },
+          {
+            "area_ft2": 616.0,
+            "id": "garage-5",
+            "level": "garage",
+            "name": "Loft walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 939.0,
+            "id": "master-6",
+            "level": "master",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 594.0,
+            "id": "master-7",
+            "level": "master",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 550.0,
+            "id": "master-8",
+            "level": "master",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 286.0,
+            "id": "link-9",
+            "level": "link",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 75.0,
+            "id": "link-10",
+            "level": "link",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 338.0,
+            "id": "link-11",
+            "level": "link",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 1465.0,
+            "id": "great-12",
+            "level": "great",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 1018.0,
+            "id": "great-13",
+            "level": "great",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 227.0,
+            "id": "great-14",
+            "level": "great",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 668.0,
+            "id": "east-15",
+            "level": "east",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 609.0,
+            "id": "east-16",
+            "level": "east",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 441.0,
+            "id": "east-17",
+            "level": "east",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 514.0,
+            "id": "porch-18",
+            "level": "porch",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          }
+        ],
+        "levels": [
+          {
+            "elevation_ft": 20.0,
+            "id": "garage",
+            "name": "Garage roof and loft"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "master",
+            "name": "Master suite roof"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "link",
+            "name": "Pantry and mud room roof"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "great",
+            "name": "Great room and patio roof"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "east",
+            "name": "East bedrooms roof"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "porch",
+            "name": "Front porch roof"
+          }
+        ],
         "partitions_psf": null,
         "period_structure": "all_other",
         "rho": null,
         "system": "A.15_light_frame_wood_wsp",
         "use_simplified": false,
         "wall_surface": null,
-        "weight_from": "building"
+        "weight_from": "stories"
       },
       "site": {
         "address": "39°26'23.8\"N 111°35'54.9\"W, Sanpete County, UT",
@@ -2043,25 +2237,25 @@
         {
           "capacity": 3840.0,
           "combo": "D + 0.75L + 0.525S + 0.45W",
-          "demand": 819.8889154635955,
+          "demand": 792.8281125891181,
           "name": "Bending with wind",
-          "ratio": 0.213512738401978,
+          "ratio": 0.20646565432008282,
           "unit": "psi"
         },
         {
           "capacity": 424.0,
           "combo": "D + 0.75L + 0.525S + 0.45W",
-          "demand": 47.85122584304972,
+          "demand": 46.271874585314166,
           "name": "Shear with wind",
-          "ratio": 0.11285666472417387,
+          "ratio": 0.10913177968234473,
           "unit": "psi"
         },
         {
           "capacity": 2.75,
           "combo": "D + 0.75L + 0.525S + 0.45W",
-          "demand": 0.6959269308974817,
+          "demand": 0.672957549147262,
           "name": "Bearing with wind",
-          "ratio": 0.25306433850817517,
+          "ratio": 0.24471183605354982,
           "unit": "in"
         }
       ],
@@ -2086,7 +2280,7 @@
             "shear": 0.0
           },
           {
-            "axial": -1973.5283308331022,
+            "axial": -2089.6513163481013,
             "case": "wind",
             "moment": 0.0,
             "shear": 0.0
@@ -2115,7 +2309,7 @@
               "shear": 0.0
             },
             {
-              "axial": -1973.5283308331022,
+              "axial": -2089.6513163481013,
               "case": "wind",
               "moment": 0.0,
               "shear": 0.0
@@ -2143,7 +2337,7 @@
               "shear": 0.0
             },
             {
-              "axial": -1973.5283308331022,
+              "axial": -2089.6513163481013,
               "case": "wind",
               "moment": 0.0,
               "shear": 0.0
@@ -2152,8 +2346,8 @@
         }
       ],
       "notes": [
-        "Wind lifts the beam off support A: 641 lb net under 0.6D + 0.6W. Tie it down for at least that, with a connector rated for wind.",
-        "Wind lifts the beam off support B: 641 lb net under 0.6D + 0.6W. Tie it down for at least that, with a connector rated for wind.",
+        "Wind lifts the beam off support A: 710 lb net under 0.6D + 0.6W. Tie it down for at least that, with a connector rated for wind.",
+        "Wind lifts the beam off support B: 710 lb net under 0.6D + 0.6W. Tie it down for at least that, with a connector rated for wind.",
         "Where wind bends the beam upward the bottom edge is taken as unbraced for 14.50 ft; enter its real unbraced length if something holds it.",
         "Temperature factor Ct = 1.0: sustained temperatures up to 100 °F."
       ],
@@ -2222,17 +2416,17 @@
         },
         {
           "all": [
-            -1973.5283308331022,
-            -1973.5283308331022
+            -2089.6513163481013,
+            -2089.6513163481013
           ],
           "case": "Wind",
           "max": [
-            -1973.5283308331022,
-            -1973.5283308331022
+            -2089.6513163481013,
+            -2089.6513163481013
           ],
           "min": [
-            -1973.5283308331022,
-            -1973.5283308331022
+            -2089.6513163481013,
+            -2089.6513163481013
           ]
         }
       ],
@@ -3414,17 +3608,17 @@
           "at": 0,
           "combo": "D + 0.75L + 0.525S + 0.45W",
           "provided_in": 2.75,
-          "reaction": 1583.2337677917708,
-          "required_in": 0.6959269308974817
+          "reaction": 1530.9784243100212,
+          "required_in": 0.672957549147262
         },
         "combos": [
           {
-            "bending_ratio": 0.05495765044644904,
+            "bending_ratio": 0.06872304753085605,
             "cd": 1.6,
             "cl": 0.885521192713514,
-            "fb_actual": 144.05184594933294,
+            "fb_actual": 180.13291644863622,
             "fb_adj": 2621.1427304320014,
-            "fv_actual": 8.407306506555399,
+            "fv_actual": 10.513108183536133,
             "fv_adj": 424.0,
             "hogging": true,
             "k": [
@@ -3434,23 +3628,23 @@
               0.0,
               0.6
             ],
-            "m": 1008.3629216453305,
+            "m": 1260.9304151404535,
             "name": "D + 0.6W",
             "r": [
-              -278.1690818331946,
-              -278.1690818331946
+              -347.8428731421942,
+              -347.8428731421942
             ],
-            "shear_ratio": 0.01982855308149858,
-            "v_design": 235.40458218355116,
+            "shear_ratio": 0.024795066470604088,
+            "v_design": 294.3670291390117,
             "x_m": 7.25
           },
           {
-            "bending_ratio": 0.11460255006492441,
+            "bending_ratio": 0.10755546598302924,
             "cd": 1.6,
             "cl": 1.0,
-            "fb_actual": 440.07379224930975,
+            "fb_actual": 413.0129893748323,
             "fb_adj": 3840.0,
-            "fv_actual": 25.684053075192576,
+            "fv_actual": 24.104701817457023,
             "fv_adj": 424.0,
             "hogging": false,
             "k": [
@@ -3460,23 +3654,23 @@
               0.75,
               0.45
             ],
-            "m": 3080.516545745168,
+            "m": 2891.090925623826,
             "name": "D + 0.75L + 0.75Lr + 0.45W",
             "r": [
-              849.7976677917704,
-              849.7976677917704
+              797.542324310021,
+              797.542324310021
             ],
-            "shear_ratio": 0.06057559687545419,
-            "v_design": 719.1534861053922,
+            "shear_ratio": 0.056850711833625056,
+            "v_design": 674.9316508887966,
             "x_m": 7.25
           },
           {
-            "bending_ratio": 0.213512738401978,
+            "bending_ratio": 0.20646565432008282,
             "cd": 1.6,
             "cl": 1.0,
-            "fb_actual": 819.8889154635955,
+            "fb_actual": 792.8281125891181,
             "fb_adj": 3840.0,
-            "fv_actual": 47.85122584304972,
+            "fv_actual": 46.271874585314166,
             "fv_adj": 424.0,
             "hogging": false,
             "k": [
@@ -3486,23 +3680,23 @@
               0.0,
               0.45
             ],
-            "m": 5739.2224082451685,
+            "m": 5549.796788123827,
             "name": "D + 0.75L + 0.525S + 0.45W",
             "r": [
-              1583.2337677917708,
-              1583.2337677917708
+              1530.9784243100212,
+              1530.9784243100212
             ],
-            "shear_ratio": 0.11285666472417387,
-            "v_design": 1339.8343236053922,
+            "shear_ratio": 0.10913177968234473,
+            "v_design": 1295.6124883887967,
             "x_m": 7.25
           },
           {
-            "bending_ratio": 0.12655262225098837,
+            "bending_ratio": 0.14031801933539537,
             "cd": 1.6,
             "cl": 0.885521192713514,
-            "fb_actual": 331.71248583028535,
+            "fb_actual": 367.79355632958857,
             "fb_adj": 2621.1427304320014,
-            "fv_actual": 19.359755663301428,
+            "fv_actual": 21.465557340282164,
             "fv_adj": 424.0,
             "hogging": true,
             "k": [
@@ -3512,30 +3706,30 @@
               0.0,
               0.6
             ],
-            "m": 2321.9874008119973,
+            "m": 2574.5548943071203,
             "name": "0.6D + 0.6W",
             "r": [
-              -640.5482484998613,
-              -640.5482484998613
+              -710.2220398088609,
+              -710.2220398088609
             ],
-            "shear_ratio": 0.04565980109269205,
-            "v_design": 542.07315857244,
+            "shear_ratio": 0.05062631448179756,
+            "v_design": 601.0356055279005,
             "x_m": 7.25
           }
         ],
         "lu_ft": 14.5,
         "rb": 17.709492439055943,
         "reactions": [
-          -1973.5283308331022,
-          -1973.5283308331022
+          -2089.6513163481013,
+          -2089.6513163481013
         ],
         "uplift": [
           [
-            640.5482484998613,
+            710.2220398088609,
             "0.6D + 0.6W"
           ],
           [
-            640.5482484998613,
+            710.2220398088609,
             "0.6D + 0.6W"
           ]
         ]
@@ -3569,17 +3763,17 @@
       },
       {
         "label": "Bending with wind",
-        "ratio": 0.213512738401978,
+        "ratio": 0.20646565432008282,
         "ok": true
       },
       {
         "label": "Shear with wind",
-        "ratio": 0.11285666472417387,
+        "ratio": 0.10913177968234473,
         "ok": true
       },
       {
         "label": "Bearing with wind",
-        "ratio": 0.25306433850817517,
+        "ratio": 0.24471183605354982,
         "ok": true
       }
     ],

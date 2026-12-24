@@ -1,0 +1,1066 @@
+{
+  "method": "wood.roof_framing",
+  "version": "1.0.0",
+  "input": {
+    "asce7": "asce-7-22",
+    "attic_dead_psf": 0.0,
+    "attic_from_ft": 0.0,
+    "attic_live_psf": null,
+    "attic_to_ft": null,
+    "beside_ft": 2.0,
+    "by_maker": false,
+    "carried_ft": 24.0,
+    "cut_in": 3.5,
+    "dead_on": "slope",
+    "dead_psf": 15.0,
+    "dead_uplift_psf": null,
+    "drift_ft": 0.0,
+    "drift_psf": 0.0,
+    "grade": "No2",
+    "heel_in": 5.5,
+    "ice_psf": 0.0,
+    "kept": true,
+    "kind": "rafter",
+    "lateral_across_lb": 0.0,
+    "lateral_along_lb": 0.0,
+    "ledger_gap_in": 0.4375,
+    "ledger_nail": "16d common",
+    "lee_psf": null,
+    "live_limit": 240.0,
+    "nails_per_stud": null,
+    "nominal": "N2x6",
+    "overbuild_from_ft": 0.0,
+    "overbuild_psf": 0.0,
+    "overbuild_to_ft": null,
+    "overhang_ft": 1.0,
+    "overhang_right_ft": 1.0,
+    "plate_species": "DougFirLarch",
+    "plies": 1.0,
+    "ridge_both_sides": false,
+    "ridge_family": "auto",
+    "ridge_max_depth_in": 0.0,
+    "ridge_seat_in": 5.5,
+    "ridge_span_ft": 14.0,
+    "roof_live_psf": 20.0,
+    "seat_in": 3.5,
+    "sliding_ft": 0.0,
+    "sliding_psf": 0.0,
+    "slope_in12": 6.0,
+    "snow_psf": 40.0,
+    "spacing_in": 16.0,
+    "span_ft": 12.0,
+    "species": "DougFirLarch",
+    "step_at": "none",
+    "stud_spacing_in": 16.0,
+    "surcharge_ft": 6.0,
+    "surcharge_psf": 25.0,
+    "tie": "auto",
+    "ties_each": 1.0,
+    "total_limit": 180.0,
+    "unbalanced": true,
+    "wind_corner_overhang_psf": null,
+    "wind_corner_psf": null,
+    "wind_down_psf": null,
+    "wind_up_overhang_psf": null,
+    "wind_up_psf": 60.0,
+    "windward_psf": null
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "bearing_b": 1.5,
+      "combos": [
+        {
+          "cd": 0.9,
+          "cite": "ASCE 7-22 2.4.1 (1)",
+          "high": 133.23238365936245,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "low": 157.45645341561018,
+          "name": "D",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.0,
+          "cite": "ASCE 7-22 2.4.1 (2)",
+          "high": 133.23238365936245,
+          "k": [
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "low": 157.45645341561018,
+          "name": "D + L",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.25,
+          "cite": "ASCE 7-22 2.4.1 (3 Lr)",
+          "high": 292.12127254825134,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "low": 345.2342311933879,
+          "name": "D + Lr",
+          "sets": [
+            0,
+            null,
+            null,
+            2,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (3 S)",
+          "high": 355.6768281038069,
+          "k": [
+            1.0,
+            0.0,
+            0.7,
+            0.0,
+            0.0
+          ],
+          "low": 420.345342304499,
+          "name": "D + 0.7S (balanced)",
+          "sets": [
+            0,
+            null,
+            3,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (3 S)",
+          "high": 460.6768281038069,
+          "k": [
+            1.0,
+            0.0,
+            0.7,
+            0.0,
+            0.0
+          ],
+          "low": 455.345342304499,
+          "name": "D + 0.7S (unbalanced, this side lee)",
+          "sets": [
+            0,
+            null,
+            4,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.25,
+          "cite": "ASCE 7-22 2.4.1 (4 Lr)",
+          "high": 252.3990503260291,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75,
+            0.0
+          ],
+          "low": 298.28978674894347,
+          "name": "D + 0.75L + 0.75Lr",
+          "sets": [
+            0,
+            null,
+            null,
+            2,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (4 S)",
+          "high": 300.0657169926958,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.0
+          ],
+          "low": 354.62312008227684,
+          "name": "D + 0.75L + 0.525S (balanced)",
+          "sets": [
+            0,
+            null,
+            3,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (4 S)",
+          "high": 378.8157169926958,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.0
+          ],
+          "low": 380.87312008227684,
+          "name": "D + 0.75L + 0.525S (unbalanced, this side lee)",
+          "sets": [
+            0,
+            null,
+            4,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (5)",
+          "high": -152.76761634063755,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": -180.54354658438976,
+          "name": "D + 0.6W (wind up)",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            5
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (5)",
+          "high": 209.4990503260291,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": 247.58978674894354,
+          "name": "D + 0.6W (wind down)",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 Lr)",
+          "high": 37.89905032602911,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75,
+            0.45
+          ],
+          "low": 44.7897867489435,
+          "name": "D + 0.75L + 0.75Lr + 0.45W (wind up)",
+          "sets": [
+            0,
+            null,
+            null,
+            2,
+            5
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 Lr)",
+          "high": 309.5990503260291,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75,
+            0.45
+          ],
+          "low": 365.8897867489435,
+          "name": "D + 0.75L + 0.75Lr + 0.45W (wind down)",
+          "sets": [
+            0,
+            null,
+            null,
+            2,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 85.5657169926958,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 101.12312008227687,
+          "name": "D + 0.75L + 0.525S + 0.45W (balanced, wind up)",
+          "sets": [
+            0,
+            null,
+            3,
+            null,
+            5
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 357.2657169926958,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 422.22312008227686,
+          "name": "D + 0.75L + 0.525S + 0.45W (balanced, wind down)",
+          "sets": [
+            0,
+            null,
+            3,
+            null,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 164.3157169926958,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 127.37312008227687,
+          "name": "D + 0.75L + 0.525S + 0.45W (unbalanced, this side lee, wind up)",
+          "sets": [
+            0,
+            null,
+            4,
+            null,
+            5
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 436.0157169926958,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 448.47312008227686,
+          "name": "D + 0.75L + 0.525S + 0.45W (unbalanced, this side lee, wind down)",
+          "sets": [
+            0,
+            null,
+            4,
+            null,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (7)",
+          "high": -206.0605698043825,
+          "k": [
+            0.6,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": -243.52612795063385,
+          "name": "0.6D + 0.6W (wind up)",
+          "sets": [
+            1,
+            null,
+            null,
+            null,
+            5
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (7)",
+          "high": 156.20609686228414,
+          "k": [
+            0.6,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": 184.60720538269945,
+          "name": "0.6D + 0.6W (wind down)",
+          "sets": [
+            1,
+            null,
+            null,
+            null,
+            6
+          ]
+        }
+      ],
+      "cos": 0.8944271909999159,
+      "down": [
+        4,
+        4
+      ],
+      "fc_perp": 625.0,
+      "hanger": {
+        "cd": 1.15,
+        "down": 1175.0,
+        "face_fasteners": "(4) 0.162 x 3 1/2",
+        "model": "LRU26Z",
+        "rafter_fasteners": "(5) 0.162 x 3 1/2",
+        "up": 810.0
+      },
+      "items": [
+        {
+          "capacity": 625.0,
+          "combo": "D + 0.7S (unbalanced, this side lee)",
+          "demand": 86.7324461532379,
+          "name": "Bearing on the plate",
+          "ratio": 0.13877191384518064,
+          "unit": "psi"
+        },
+        {
+          "capacity": 400.0,
+          "combo": "0.6D + 0.6W (wind up)",
+          "demand": 243.52612795063385,
+          "name": "Uplift tie",
+          "ratio": 0.6088153198765847,
+          "unit": "lb"
+        },
+        {
+          "capacity": 1547.3249999999998,
+          "combo": "D + 0.7S (unbalanced, this side lee)",
+          "demand": 2027.9507727731964,
+          "name": "Rafter bending",
+          "ratio": 1.310617208907758,
+          "unit": "psi"
+        },
+        {
+          "capacity": 416.86669440059956,
+          "combo": "D + 0.7S (unbalanced, this side lee)",
+          "demand": 353.88130693491945,
+          "name": "Shear at the birdsmouth",
+          "ratio": 0.8489076044891403,
+          "unit": "lb"
+        },
+        {
+          "capacity": 1138.5,
+          "combo": "D + 0.7S (unbalanced, this side lee)",
+          "demand": 412.04188124537717,
+          "name": "Shear at the top",
+          "ratio": 0.3619164525651095,
+          "unit": "lb"
+        },
+        {
+          "capacity": 0.6708203932499369,
+          "combo": "D + 0.7S (unbalanced, this side lee)",
+          "demand": 0.8483641651014285,
+          "name": "Rafter live deflection",
+          "ratio": 1.2646666285610992,
+          "unit": "in"
+        },
+        {
+          "capacity": 0.894427190999916,
+          "combo": "dead + transient",
+          "demand": 1.2336265248355245,
+          "name": "Rafter total deflection",
+          "ratio": 1.3792363841895325,
+          "unit": "in"
+        },
+        {
+          "capacity": 1.375,
+          "combo": "the cut",
+          "demand": 1.5652475842498532,
+          "name": "Birdsmouth depth",
+          "ratio": 1.1383618794544388,
+          "unit": "in"
+        },
+        {
+          "capacity": 1547.3249999999998,
+          "combo": "D + 0.7S (balanced)",
+          "demand": 92.53524879377997,
+          "name": "Rafter tail",
+          "ratio": 0.05980336955311908,
+          "unit": "psi"
+        },
+        {
+          "capacity": 979.8728140646816,
+          "combo": "0.6D + 0.6W (wind up)",
+          "demand": 1312.1019452134367,
+          "name": "Rafter bending in uplift",
+          "ratio": 1.3390533203698256,
+          "unit": "psi"
+        },
+        {
+          "capacity": 1175.0,
+          "combo": "D + 0.7S (unbalanced, this side lee)",
+          "demand": 460.6768281038069,
+          "name": "Hanger, down",
+          "ratio": 0.39206538562026116,
+          "unit": "lb"
+        },
+        {
+          "capacity": 810.0,
+          "combo": "0.6D + 0.6W (wind up)",
+          "demand": 206.0605698043825,
+          "name": "Hanger, uplift",
+          "ratio": 0.2543957651905957,
+          "unit": "lb"
+        },
+        {
+          "capacity": 1.0,
+          "combo": "total deflection, D + 0.7S",
+          "demand": 0.7451568234009182,
+          "name": "Ridge beam",
+          "ratio": 0.7451568234009182,
+          "unit": ""
+        }
+      ],
+      "label": "2x6 DF-L No.2 rafters at 16 in",
+      "link": {
+        "loads": [
+          {
+            "axial": 133.23238365936245,
+            "case": "dead",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 467.77777777777777,
+            "case": "snow",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 158.88888888888889,
+            "case": "roof_live",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": -476.6666666666667,
+            "case": "wind",
+            "moment": 0.0,
+            "shear": 0.0
+          }
+        ]
+      },
+      "links": [
+        {
+          "loads": [
+            {
+              "axial": 157.45645341561018,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 425.5555555555555,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 187.77777777777774,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -563.3333333333333,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        },
+        {
+          "loads": [
+            {
+              "axial": 133.23238365936245,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 467.77777777777777,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 158.88888888888889,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -476.6666666666667,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        }
+      ],
+      "links_plf": [
+        {
+          "loads": [
+            {
+              "axial": 118.09234006170763,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 319.16666666666663,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 140.83333333333331,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -422.49999999999994,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        },
+        {
+          "loads": [
+            {
+              "axial": 99.92428774452185,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 350.8333333333333,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 119.16666666666666,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -357.5,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "Rafters need a ridge beam or a ledger that carries their top ends. With ceiling ties and no ridge beam they push the walls out, and this check does not cover that.",
+        "Corners of the roof are not looked at: enter the corner zone's uplift (zone 3 on the wind sheet), or size those ties on a sheet of their own.",
+        "Carry the uplift on past the plate: plate to stud, stud to floor, down to the footing.",
+        "Ridge beam: open a wood beam sheet for (2) 1 3/4 x 9 1/4 Microllam 2.0E LVL (Weyerhaeuser) to print its full check and size its posts. It must be held up at both ends down to the footing.",
+        "Tie the ridge beam down to its posts for the wind uplift in its reaction."
+      ],
+      "passes": false,
+      "rafter": {
+        "b": 1.5,
+        "cd_up": 1.6,
+        "cf": 1.3,
+        "cl": 0.45516202808653,
+        "cr": 1.15,
+        "d": 5.5,
+        "dn": 3.934752415750147,
+        "e": 1600000.0,
+        "e_min": 580000.0,
+        "fb": 900.0,
+        "fb_adj": 1547.3249999999998,
+        "fb_star_up": 2152.7999999999997,
+        "fbe": 1020.8024959433308,
+        "fv": 180.0,
+        "i": 20.796875,
+        "le_in": 278.92493783937533,
+        "live_combo": "D + 0.7S (unbalanced, this side lee)",
+        "live_in": 0.8483641651014285,
+        "live_limit_in": 0.6708203932499369,
+        "lu_up_ft": 13.416407864998739,
+        "m": 1278.0314765914416,
+        "m_cd": 1.15,
+        "m_combo": "D + 0.7S (unbalanced, this side lee)",
+        "m_tail": 29.84700655416561,
+        "m_tail_cd": 1.15,
+        "m_up": 826.8975800563846,
+        "m_up_combo": "0.6D + 0.6W (wind up)",
+        "notch": 1.5652475842498532,
+        "rb": 26.111616470806112,
+        "s": 7.5625,
+        "total_in": 1.2336265248355245,
+        "total_limit_in": 0.894427190999916,
+        "v_high": 412.04188124537717,
+        "v_high_cd": 1.15,
+        "v_low": 353.88130693491945,
+        "v_low_cd": 1.15
+      },
+      "ratio": 1.3792363841895325,
+      "ridge": {
+        "b": 3.5,
+        "combo": "D + 0.7S",
+        "d": 9.25,
+        "governs": "Total deflection",
+        "items": [
+          {
+            "capacity": 2989.9999999999995,
+            "combo": "D + 0.7S",
+            "demand": 2090.81041371207,
+            "name": "Bending",
+            "ratio": 0.699267696893669,
+            "unit": "psi"
+          },
+          {
+            "capacity": 327.75,
+            "combo": "D + 0.7S",
+            "demand": 98.67345064712578,
+            "name": "Shear",
+            "ratio": 0.3010631598691862,
+            "unit": "psi"
+          },
+          {
+            "capacity": 5.5,
+            "combo": "D + 0.7S",
+            "demand": 0.9465342117631692,
+            "name": "Bearing",
+            "ratio": 0.1720971294114853,
+            "unit": "in"
+          },
+          {
+            "capacity": 0.7,
+            "combo": "0.7S",
+            "demand": 0.4811890827854144,
+            "name": "Live deflection",
+            "ratio": 0.6874129754077349,
+            "unit": "in"
+          },
+          {
+            "capacity": 0.9333333333333333,
+            "combo": "D + 0.7S",
+            "demand": 0.695479701840857,
+            "name": "Total deflection",
+            "ratio": 0.7451568234009182,
+            "unit": "in"
+          }
+        ],
+        "label": "(2) 1 3/4 x 9 1/4 Microllam 2.0E LVL (Weyerhaeuser)",
+        "m": 8696.283070574118,
+        "post": {
+          "loads": [
+            {
+              "axial": 765.5689725449862,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 2455.833333333333,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 834.1666666666666,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -2502.5,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        },
+        "ratio": 0.7451568234009182,
+        "sides": 1.0,
+        "snow_name": "unbalanced, this side lee",
+        "span_ft": 14.0,
+        "w": [
+          99.92428774452185,
+          0.0,
+          350.8333333333333,
+          119.16666666666666
+        ],
+        "w_total": 354.9503294111885,
+        "w_up": 357.5,
+        "weight_plf": 9.442708333333334
+      },
+      "sets": [
+        {
+          "case": "D",
+          "high": 133.23238365936245,
+          "low": 157.45645341561018,
+          "name": "",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 12.0,
+              "w0": 22.360679774997894,
+              "w1": 22.360679774997894,
+              "what": "Roof dead"
+            }
+          ]
+        },
+        {
+          "case": "D0",
+          "high": 133.23238365936245,
+          "low": 157.45645341561018,
+          "name": "",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 12.0,
+              "w0": 22.360679774997894,
+              "w1": 22.360679774997894,
+              "what": "Dead that resists uplift"
+            }
+          ]
+        },
+        {
+          "case": "Lr",
+          "high": 158.88888888888889,
+          "low": 187.77777777777774,
+          "name": "",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 12.0,
+              "w0": 26.666666666666664,
+              "w1": 26.666666666666664,
+              "what": "Roof live"
+            }
+          ]
+        },
+        {
+          "case": "S",
+          "high": 317.77777777777777,
+          "low": 375.5555555555555,
+          "name": "balanced",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 12.0,
+              "w0": 53.33333333333333,
+              "w1": 53.33333333333333,
+              "what": "Balanced snow"
+            }
+          ]
+        },
+        {
+          "case": "S",
+          "high": 467.77777777777777,
+          "low": 425.5555555555555,
+          "name": "unbalanced, this side lee",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 12.0,
+              "w0": 53.33333333333333,
+              "w1": 53.33333333333333,
+              "what": "Leeward snow"
+            },
+            {
+              "from": 6.0,
+              "to": 12.0,
+              "w0": 33.33333333333333,
+              "w1": 33.33333333333333,
+              "what": "Leeward surcharge"
+            }
+          ]
+        },
+        {
+          "case": "W",
+          "high": -476.6666666666667,
+          "low": -563.3333333333333,
+          "name": "up",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 0.0,
+              "w0": -80.0,
+              "w1": -80.0,
+              "what": "Wind up, overhang"
+            },
+            {
+              "from": 0.0,
+              "to": 12.0,
+              "w0": -80.0,
+              "w1": -80.0,
+              "what": "Wind up"
+            }
+          ]
+        },
+        {
+          "case": "W",
+          "high": 127.1111111111111,
+          "low": 150.22222222222223,
+          "name": "down",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 12.0,
+              "w0": 21.333333333333332,
+              "w1": 21.333333333333332,
+              "what": "Wind down"
+            }
+          ]
+        }
+      ],
+      "sloped_ft": 13.416407864998739,
+      "tie": {
+        "each": 1.0,
+        "f1": 210.0,
+        "f2": 170.0,
+        "member_fasteners": "(4) 0.131 x 2 1/2",
+        "model": "H3",
+        "picked": true,
+        "up": 400.0,
+        "wall_fasteners": "(4) 0.131 x 2 1/2"
+      },
+      "trib_ft": 1.3333333333333333,
+      "up": [
+        16,
+        16
+      ],
+      "uplift": [
+        243.52612795063385,
+        206.0605698043825
+      ]
+    },
+    "governing": [
+      {
+        "label": "Bearing on the plate",
+        "ratio": 0.13877191384518064,
+        "ok": true
+      },
+      {
+        "label": "Uplift tie",
+        "ratio": 0.6088153198765847,
+        "ok": true
+      },
+      {
+        "label": "Rafter bending",
+        "ratio": 1.310617208907758,
+        "ok": false
+      },
+      {
+        "label": "Shear at the birdsmouth",
+        "ratio": 0.8489076044891403,
+        "ok": true
+      },
+      {
+        "label": "Shear at the top",
+        "ratio": 0.3619164525651095,
+        "ok": true
+      },
+      {
+        "label": "Rafter live deflection",
+        "ratio": 1.2646666285610992,
+        "ok": false
+      },
+      {
+        "label": "Rafter total deflection",
+        "ratio": 1.3792363841895325,
+        "ok": false
+      },
+      {
+        "label": "Birdsmouth depth",
+        "ratio": 1.1383618794544388,
+        "ok": false
+      },
+      {
+        "label": "Rafter tail",
+        "ratio": 0.05980336955311908,
+        "ok": true
+      },
+      {
+        "label": "Rafter bending in uplift",
+        "ratio": 1.3390533203698256,
+        "ok": false
+      },
+      {
+        "label": "Hanger, down",
+        "ratio": 0.39206538562026116,
+        "ok": true
+      },
+      {
+        "label": "Hanger, uplift",
+        "ratio": 0.2543957651905957,
+        "ok": true
+      },
+      {
+        "label": "Ridge beam",
+        "ratio": 0.7451568234009182,
+        "ok": true
+      }
+    ],
+    "passes": false
+  }
+}

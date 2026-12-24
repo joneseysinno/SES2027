@@ -1,0 +1,267 @@
+# Roof framing and uplift (method wood.roof_framing, engine
+# ses_wood::roof). Written 2026-12-23 against 1.0.0. Textbook locations are
+# chapters, never pages, and end in `?` until aj has checked them.
+
+book wood.roof_framing | Roof framing and uplift (NDS, ASD)
+intro
+  This book explains the sheet for whatever holds the roof up: trusses, girder trusses, rafters with a ridge beam, and porch jacks on a ledger. A roof is pushed down by its weight and by snow, and pulled up by wind. The sheet finds the largest force each way at each bearing, then checks what has to resist it.
+
+  Trusses are the manufacturer's design. The sheet gives the engineer an independent set of reactions to hold beside the truss drawings.
+
+  Tick a box only after reading the cited source yourself.
+
+topic own | Values set by the engineer
+steps Values set by the engineer
+eq value used = the engineer's value
+cite breyer7 @ Ch. 4 ? | Reference design values and adjustment factors.
+idea
+  Any value the sheet would look up can be replaced. The step prints what the sheet would have used beside what was used, and the reason given.
+derivation
+  None: the number is entered.
+why
+  A mill certificate, a maker's report or a condition on site can be better than a table.
+assumes
+  - The engineer has the source of each value.
+limits
+  - A value typed for one size or grade is not used for another.
+hand
+  Compare each value with its source.
+
+topic geometry | Slope, tributary width and reactions
+steps Slope and tributary width; Reactions by load case; Load from the trusses it carries
+eq cosθ = 12 / √(12² + rise²)
+eq w = q T
+eq R_high = Σ (W x) / L;  R_low = Σ W − R_high
+cite asce-7-22 @ 3.1 | Dead loads.
+cite asce-7-22 @ 4.8.2 | Roof live load.
+cite asce-7-22 @ 7.4 | Sloped roof snow.
+cite breyer7 @ Ch. 2 ? | Loads on sloped roofs and the horizontal plane method.
+idea
+  Snow and roof live load are given in pounds on each square foot of plan. Dead load is on the surface, and a steep roof has more surface over each foot of plan, so it is divided by cosθ. After that every load acts on the level span, and a sloped member has the same reactions as a level one.
+derivation
+  Take moments about the low bearing: the high reaction is the sum of each load times its distance, over the span. The low one is what is left. An overhang loads its own bearing and lifts the far one a little.
+why
+  A girder gets the end reaction of every truss it carries, so its line load is that reaction for each foot, with half a space of roof on its other side.
+assumes
+  - Bearings are level supports that do not push sideways.
+limits
+  - Inside forces of a truss are not worked out.
+hand
+  Half the roof length times the spacing times the psf.
+
+topic uneven | Unbalanced, drifted and sliding snow
+steps Uneven snow
+eq windward = 0.3 ps;  leeward = ps + hd γ / √S over 8 hd √S / 3
+cite asce-7-22 @ 7.6.1 | Unbalanced snow on hip and gable roofs.
+cite asce-7-22 @ 7.7.1 | Drift on a lower roof.
+cite asce-7-22 @ 7.9 | Sliding snow.
+cite asce-7-22 @ 7.4.5 | Ice on the eaves.
+idea
+  Wind strips one side of a gable and drops the snow behind the ridge. Beside a higher roof it piles a triangle against the wall, and the upper roof can shed onto the lower one.
+derivation
+  Each arrangement is a set of line loads with its own reactions. The drift triangle is not squeezed onto a short roof: the part past the edge is cut off. Drift and sliding snow are each added to the balanced snow, not to each other.
+why
+  A porch against a tall wall can carry more snow in its drift than in its balanced load.
+assumes
+  - The peak loads and widths come from the snow criteria.
+limits
+  - The sheet leaves unbalanced snow out for slopes under 1/2 or over 7 on 12.
+hand
+  A drift w wide with peak pd weighs pd w / 2 for each foot of wall, w / 3 from the wall.
+
+topic combinations | Largest reaction and net uplift
+steps Largest downward reaction; Net uplift
+eq R = Σ k R_case
+eq uplift = 0.6 W − 0.6 D
+cite asce-7-22 @ 2.4.1 | ASD combinations.
+cite breyer7 @ Ch. 2 ? | Load combinations and uplift.
+idea
+  Each combination takes a share of each case. The largest sum sizes the bearing; the least one, 0.6D + 0.6W, is what the tie holds.
+derivation
+  Factors are read from the code library in the project's edition. ASCE 7-22 snow is at strength level, so ASD takes 0.7 of it; ASCE 7-16 snow is at service level and is taken whole.
+why
+  Only 0.6 of the dead load is trusted in uplift, and only the dead load that is sure to be there. Overbuild and attic floors are left out.
+assumes
+  - Wind uplift is a components and cladding pressure for the member's own area.
+  - At a roof corner the corner zone's pressure is put on the whole member, though the zone covers only a part of it.
+limits
+  - Vertical earthquake is not included.
+hand
+  0.6 × (wind psf − dead psf on the plan) × half the roof length × spacing.
+
+topic bearing | Bearing on the plate
+steps Bearing on the plate
+eq fc⊥ = R / (b ℓb) ≤ Fc⊥
+cite nds-2024 @ 3.10.2 | Bearing perpendicular to grain.
+cite nds-2024 @ Table 4A | Fc⊥ by species.
+idea
+  Wood crushes across its grain at a few hundred psi, long before the truss or stud is in trouble.
+derivation
+  The bearing area factor Cb is left at 1. No duration factor applies to Fc⊥.
+why
+  Heavily loaded trusses on SPF plates often need another ply or a bearing enhancer.
+assumes
+  - The member bears for the full length entered.
+limits
+  - The truss maker checks bearing on the truss's own chord.
+hand
+  Reaction over (1.5 × plies × bearing length).
+
+topic tie | The tie
+steps Uplift tie
+eq U / (n T) + F1 / (n F1a) + F2 / (n F2a) ≤ 1
+cite asce-7-22 @ 2.4.1 | The uplift is an ASD load.
+cite breyer7 @ Ch. 14 ? | Framing connectors and their published values.
+idea
+  The tie's allowable loads are the maker's tests, not a calculation. When it is also the path for shear along the wall or wind on the wall, the parts add up.
+derivation
+  Ties are tried from the least uplift value to the most; the first that holds everything is taken.
+why
+  Values at the maker's 160 column are already raised for wind and may not be raised again.
+assumes
+  - Every hole is filled with the nail named.
+limits
+  - The tables hold the common Simpson ties of catalog C-C-2026 only.
+  - The path goes on to the foundation; this sheet stops at the plate.
+hand
+  Uplift over the catalog value.
+
+topic bending | Rafter bending
+steps Rafter bending; Rafter tail
+eq fb = M / S ≤ Fb CD CF Cr
+cite nds-2024 @ 3.3 | Flexure.
+cite nds-2024 @ 4.3.6 | Size factor.
+cite nds-2024 @ 4.3.9 | Repetitive member factor.
+cite nds-2024 @ Table 2.3.2 | Load duration.
+cite breyer7 @ Ch. 6 ? | Sawn beam design, rafters.
+idea
+  A sloped rafter bends like a level one of the same plan span: the slope makes it longer, but turns part of the load along it.
+derivation
+  The load across the rafter is w cos²θ for each foot of slope, over L / cosθ: M = w cos²θ (L / cosθ)² / 8 = w L² / 8. The tail over the wall is checked on the depth the birdsmouth leaves.
+why
+  Each combination is held to its own CD, so the largest moment is not always the one that governs.
+assumes
+  - Sheathing nailed to the top edge keeps it from rolling (CL = 1).
+limits
+  - Axial force along the slope is small beside a ridge beam and is not combined.
+hand
+  w L² / 8 with the plan span.
+
+topic shear | Shear and the birdsmouth
+steps Birdsmouth depth; Shear at the birdsmouth; Shear at the top
+eq V ≤ (2/3) Fv′ b dn (dn / d)²
+eq cut = seat × sinθ ≤ d / 4
+cite nds-2024 @ 4.4.3 | Notch limits.
+cite nds-2024 @ 3.4.3.2 | Shear at a notch.
+cite nds-2024 @ Eq. 3.4-3 | Notched shear capacity.
+idea
+  The cut over the wall is a notch on the tension side at the end. It splits, so shear is lost faster than depth.
+derivation
+  The cut is as deep, square to the rafter, as the seat times sinθ. What is left is dn, and (dn / d)² takes the splitting into account.
+why
+  A long seat on a steep roof can cost more than a size of rafter.
+assumes
+  - Every load is counted in V, with none left out near the support.
+limits
+  - A notch in the middle third is not allowed and not checked.
+hand
+  Draw the seat to scale and measure the cut.
+
+topic deflection | Rafter deflection
+steps Rafter live deflection; Rafter total deflection
+eq Δ = ∬ M / EI
+cite nds-2024 @ 3.5 | Deflection.
+cite ibc-2024 @ Table 1604.3 | Deflection limits.
+idea
+  Sag is measured square to the rafter against its sloped length.
+derivation
+  The moment diagram over EI is added up twice along the span. For an even load that is 5 w L⁴ / (384 E I), with the slope's 1 / cos²θ.
+why
+  Drifts and overhangs change the shape, which a formula for an even load would miss.
+assumes
+  - Loads are the ASD combinations without wind.
+limits
+  - Long term creep is not added.
+hand
+  5 w L⁴ / (384 E I) over cos²θ.
+
+topic upbend | Bending in uplift
+steps Rafter bending in uplift; Slenderness in uplift
+eq RB = √(ℓe d / b²) ≤ 50
+eq CL from FbE = 1.20 Emin′ / RB²
+cite nds-2024 @ 3.3.3 | Beam stability.
+cite nds-2024 @ Eq. 3.3-5 | Slenderness ratio.
+cite nds-2024 @ Eq. 3.3-6 | CL.
+idea
+  Net uplift bends the rafter the other way. The bottom edge is then in compression, and unless there is a ceiling on it nothing holds it.
+derivation
+  Wind acts square to the slope on the true length, so its moment is w (L / cosθ)² / 8. CL lowers Fb for the free length of the bottom edge.
+why
+  Open porches and long rafters under a light roof can be governed by this and not by snow.
+assumes
+  - The whole rafter is unbraced below unless a length is entered.
+limits
+  - Trusses reverse in the same way; that is on the maker's drawings.
+hand
+  Work RB first; under about 10, CL is close to 1.
+
+topic hanger | Hanger at the top
+steps Hanger, down; Hanger, uplift
+eq R ≤ the maker's load at the combination's duration
+cite nds-2024 @ Table 2.3.2 | Load durations behind the maker's columns.
+cite breyer7 @ Ch. 14 ? | Hangers.
+idea
+  A sloped hanger carries the rafter on the face of the ridge or ledger, and holds it down in wind.
+derivation
+  The table has a column for 100, 115 and 125 percent. Dead load alone takes 0.9 of the first. Above 45 degrees the maker allows 0.85 of the download.
+why
+  On a single 2x ledger the nails are short and the values are another row of the table.
+assumes
+  - Every hole is filled with the fastener named.
+limits
+  - LRUZ hangers for one 2x6 to 2x12 only. Enter the values of any other.
+hand
+  Top reaction over the catalog value.
+
+topic ridge | Ridge beam
+steps Ridge beam load; Ridge beam
+eq w = Σ R_top × 12 / s
+eq M = w L² / 8
+cite nds-2024 @ 3.3 | Flexure.
+cite nds-2024 @ 3.4 | Shear.
+cite nds-2024 @ 3.5 | Deflection.
+cite nds-2024 @ 3.10 | Bearing.
+cite breyer7 @ Ch. 6 ? | Beam design.
+idea
+  With the ridge held up as a beam the rafters only lean on it, and the walls are not pushed out. Without it, ceiling ties have to hold the walls in.
+derivation
+  Each side gives its rafters' top reaction for each foot. In unbalanced snow one side is lee and the other windward. The section is found by the wood beam engine, trying stock sizes from the lightest.
+why
+  The choice between a ridge beam and ceiling ties decides how the whole roof stands up, so the sheet states it.
+assumes
+  - Rafters on both sides have the same span.
+limits
+  - Print the wood beam sheet for the beam's full check and its posts.
+hand
+  Half of each side's plan span times the psf, then w L² / 8.
+
+topic ledger | Ledger
+steps Ledger nail value; Ledger nails, down; Ledger nails, uplift; Ledger depth
+eq Z = min(Im, Is, II, IIIm, IIIs, IV)
+eq load at a stud ≤ n Z CD
+cite nds-2024 @ 12.3 | Lateral design values.
+cite nds-2024 @ Table 12.3.1A | Yield limit equations.
+cite nds-2024 @ Table 11.3.1 | Adjustment factors for connections.
+cite breyer7 @ Ch. 12 ? | Yield limit theory for nails.
+idea
+  The ledger hands the top of the porch roof to the wall studs through nails in shear.
+derivation
+  The nail goes through the ledger and the sheathing; what is left is in the stud. The sheathing takes length but is not counted as wood that bears. Each stud gets the load of its share of the wall.
+why
+  A drift is heaviest right at the ledger, so ledgers under a tall wall fail first.
+assumes
+  - Nails at least 6D into a stud, square to the face, at spacings that do not split it.
+limits
+  - The studs are checked on the stud sheet, for this load off to one side.
+hand
+  Reaction × stud spacing / jack spacing, over Z CD.

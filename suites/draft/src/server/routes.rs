@@ -110,6 +110,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/scans/{id}/combine", post(combine_scan))
         .route("/scans/{id}/finds", post(add_find))
         .route("/scans/{id}/sheets", get(scan_sheets))
+        .route("/scans/{id}/beam-checks", post(start_beam_checks))
         .route("/scans/{id}/scene", get(scan_scene))
         // The learner (ADR 0058).
         .route("/scans/{id}/learned", get(scan_learned))
@@ -261,6 +262,14 @@ async fn scan_sheets(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<Vec<crate::scan::SheetSvg>>, SesError> {
     blocking(s, move |svc| svc.scan_sheets(&p, id)).await
+}
+
+async fn start_beam_checks(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<Vec<String>>, SesError> {
+    blocking(s, move |svc| svc.start_beam_checks(&p, id)).await
 }
 
 async fn scan_scene(

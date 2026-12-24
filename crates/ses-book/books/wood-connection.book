@@ -1,0 +1,258 @@
+# Wood connections (method wood.connection, engine ses_wood::connection).
+# Written 2026-12-23 against wood.connection 1.0.0. Textbook locations are
+# chapters, never pages, and end in `?` until aj has checked them against
+# the office copy.
+
+book wood.connection | Wood connections (NDS, ASD)
+intro
+  This book explains every number on the connection sheet. A joint is held either by fasteners, whose strength SES works out from the wood and the steel, or by a connector the maker has tested, whose load SES looks up. Both meet the same forces, combination by combination.
+
+  Connections are where wood buildings usually fail. A beam that is a little small sags and warns; a joint that is a little small lets go. So each check here is kept apart, and the sheet says plainly what it does not check.
+
+  Tick a box only after reading the cited source yourself. A tick records who and when, and the text it was made against.
+
+topic forces | The forces on the joint
+steps Forces on the connection
+views used joint
+eq V = |ΣkP gravity| + |ΣkP lateral|
+eq P = Σk (download − uplift)
+cite asce-7-22 @ 2.4.1 | The ASD load combinations of the project's edition.
+cite nds-2024 @ Table 2.3.2 | The load duration factor of the shortest load in each.
+cite breyer7 @ Ch. 11 ? | Load paths and the forces a connection must pass on.
+idea
+  Another sheet hands this one its reaction by case: dead, live, snow, roof live, wind, seismic. Each combination adds them with its own factors. The worst for the joint is not always the largest, because wood holds a short load better than a long one.
+derivation
+  Dividing each combination's force by its CD puts them on one footing. D + L at 800 lb with CD = 1.0 asks more of a nail than D + 0.7S at 900 lb with CD = 1.15, because 900 / 1.15 = 783.
+why
+  Wind and earthquake push both ways, so on fasteners, angles and straps their size is added to gravity whatever sign was typed. On hangers, bases and caps the direction matters: download and uplift are different checks, and the 0.6D rows keep dead load from being trusted fully against uplift.
+assumes
+  - The force is shared evenly by the fasteners or connectors, and acts through the middle of the group.
+  - Seismic force is typed at strength level with any redundancy or overstrength factor already in it.
+limits
+  - Eccentric groups, where the force also twists the joint, are not covered.
+hand
+  Add each case times its factor. Divide by CD and compare.
+
+topic penetration | How far the fastener reaches
+steps Penetration and bearing lengths
+views joint
+eq p = L − ℓs
+eq ℓm = p − E/2
+eq toe-nail: ℓs = L/3;  p = L cos 30° − L/3
+cite nds-2024 @ 12.3.5 | Bearing length, and half the tapered tip left out.
+cite nds-2024 @ 12.1.6 | Least penetration of nails, and toe-nails.
+cite breyer7 @ Ch. 12 ? | Nail penetration and toe-nails.
+idea
+  A fastener works like a stick in sand: it needs enough of itself in the main member to stand up to the push. The point is thin and holds little, so half its taper does not count.
+derivation
+  A nail's point is about two diameters long, so E/2 is one diameter. A 10d common through 1 1/2 in of wood leaves p = 3 − 1.5 = 1.5 in and ℓm = 1.5 − 0.148 = 1.352 in.
+why
+  Under 6D for nails and wood screws, or 4D for lag screws, the yield equations no longer describe what happens, so the joint is failed however light its load.
+assumes
+  - Lag screws are turned, not driven, into lead holes of the right size.
+limits
+  - Threads that end inside the shear plane are covered by using the root diameter everywhere.
+hand
+  Length less the side member; compare with 6D or 4D.
+
+topic bearing | Wood crushing and steel bending
+steps Dowel bearing and fastener bending strength; Reduction term
+views modes
+eq D < 1/4 in: Fe = 16,600 G^1.84
+eq D ≥ 1/4 in: Fe∥ = 11,200 G;  Fe⊥ = 6,100 G^1.45 / √D
+eq Feθ = Fe∥ Fe⊥ / (Fe∥ sin²θ + Fe⊥ cos²θ)
+eq Kθ = 1 + 0.25 θ/90
+cite nds-2024 @ Table 12.3.3 | Dowel bearing strength from specific gravity.
+cite nds-2024 @ 12.3.6 | Bending yield strength of the fastener.
+cite nds-2024 @ Table 12.3.1B | The reduction term for each mode.
+cite nds-2024 @ Table 12.3.3B | Specific gravity of OSB and plywood.
+cite breyer7 @ Ch. 12 ? | Dowel bearing strength and Fyb.
+idea
+  Two materials share the work. The wood under the fastener crushes at Fe, and the steel bends at Fyb. Which one gives first depends on how thick the wood is and how fat the fastener is.
+derivation
+  Denser wood crushes later, so Fe grows with specific gravity G: DF-L (0.50) is about 40% stronger under a nail than SPF (0.42). A large bolt cares about grain. Along the grain it presses on the ends of the fibers; across, on their sides, at a little over half the strength. Hankinson's formula covers angles between.
+why
+  Thin wire is drawn harder than thick wire, so a small nail has a higher Fyb than a large one: 100,000 psi to 0.142 in, 90,000 to 0.177, 80,000 to 0.236. The 90,000 of a 10d common is confirmed by a published worked example whose mode IV is 118 lb.
+assumes
+  - Steel side plates are A653 Grade 33 (61,850 psi) and concrete is 2,500 psi or better (7,500 psi).
+  - Bolts are A307 with Fyb = 45,000 psi.
+limits
+  - Structural screws with their own evaluation reports are not in the list; type their values as your own.
+hand
+  Fe from G; Kθ from the angle; Rd = 2.2 for nails to 0.17 in.
+
+topic modes | The ways a joint can yield
+steps Yield modes
+views modes
+eq Im = Dℓm Fem/Rd;  Is = Dℓs Fes/Rd
+eq II = k1 Dℓs Fes/Rd
+eq IIIm = k2 Dℓm Fem/((1 + 2Re)Rd);  IIIs = k3 Dℓs Fem/((2 + Re)Rd)
+eq IV = (D²/Rd) √(2 Fem Fyb/(3(1 + Re)))
+cite nds-2024 @ Table 12.3.1A | The yield limit equations and k1, k2, k3.
+cite nds-2024 @ 12.3 | Lateral design values.
+cite breyer7 @ Ch. 12 ? | Yield limit theory with sketches of each mode.
+idea
+  Push one board past another and something has to give. Either a board crushes (I), or the fastener tips like a loose lever (II), or it bends at one place (III), or at two (IV). Work out all of them; the joint is only as good as the easiest.
+derivation
+  Each mode is a free body of the fastener with the wood pressing on it at Fe and, where it bends, a plastic hinge of moment Fyb D³/6. Balancing forces and moments gives the six equations. In double shear the middle member cannot let the fastener tip, so modes II and IIIm go away and the others that involve the sides double.
+why
+  Reading which mode governs tells you what to change. In mode IV only a fatter fastener helps. In mode Is or IIIs a thicker side member helps, and a bigger fastener may be wasted money.
+assumes
+  - The two members touch, with no gap between them.
+  - In double shear both side members are the same.
+limits
+  - Tear-out of rows and groups, and the net section left after drilling (NDS Appendix E), are not checked.
+hand
+  Compute Re and Rt, then k1, k2, k3, then the modes. The smallest is Z.
+
+topic geometry | Distances and crowded rows
+steps Spacing, end and edge distances; Group action
+views joint
+eq CΔ = least of (distance there / distance for full value) ≤ 1
+eq u = 1 + γ(s/2)(1/EmAm + 1/EsAs);  m = u − √(u² − 1)
+cite nds-2024 @ 12.5.1 | Geometry factor, for fasteners 1/4 in and larger.
+cite nds-2024 @ Table 12.5.1A | End distance.
+cite nds-2024 @ Table 12.5.1B | Spacing in a row.
+cite nds-2024 @ Table 12.5.1C | Edge distance.
+cite nds-2024 @ Table 12.5.1D | Spacing between rows.
+cite nds-2024 @ Eq. 11.3-1 | Group action factor.
+cite breyer7 @ Ch. 13 ? | Bolt spacing and group action.
+idea
+  Bolts near an end can shear out a plug of wood or split it. And in a long row the end bolts work harder than the middle ones, because the wood between them stretches.
+derivation
+  Full value needs 7D to the end when the bolt pulls toward it, and never less than 3.5D; 4D between bolts, and never less than 3D. Between the two the value drops in proportion. Group action treats the members as two springs joined at each bolt: stiffer members or fewer bolts bring Cg toward 1.
+why
+  Under the least distance the joint is failed at any load, because splitting is sudden. Where a joint has one member loaded along the grain and one across, the larger demand is used for both.
+assumes
+  - Edge and end distances typed are the least of either member.
+limits
+  - Nails and screws under 1/4 in have no required distances in the NDS; space them so the wood does not split.
+hand
+  7D, 4D, 1.5D; divide what is there by what is needed.
+
+topic lateral | The lateral value and the check
+steps Adjusted lateral value; Lateral load
+views modes joint
+eq Z′ = Z CD CM Ct Cg CΔ Ceg Ctn
+eq V ≤ n Z′
+cite nds-2024 @ Table 11.3.1 | Which factors apply to connections.
+cite nds-2024 @ Table 11.3.3 | Wet service factors.
+cite nds-2024 @ Table 11.3.4 | Temperature factors.
+cite nds-2024 @ 12.5.2 | End grain, Ceg = 0.67.
+cite nds-2024 @ 12.5.4 | Toe-nails, Ctn = 0.83.
+cite breyer7 @ Ch. 12 ? | Adjusted lateral values of nails.
+idea
+  Z is for dry wood, side grain, a ten year load and one fastener. Each factor corrects one of those, and n of them share the force.
+derivation
+  Multiply them. CD changes with the combination, so it is kept to the end and the sheet shows Z with every other factor in.
+why
+  Green lumber that dries around a large bolt pattern can lose more than half the value, because the wood shrinks and the bolts do not move. That is CM = 0.4.
+assumes
+  - The diaphragm factor of 1.1 is not taken; type it as another factor where it applies.
+limits
+  - In Seismic Design Category D to F, toe-nails are limited to 150 plf in a wall or diaphragm load path.
+hand
+  Z times the factors, times n, times CD.
+
+topic withdrawal | Pulling along the fastener
+steps Withdrawal; Head pull-through
+views joint
+eq nails: W = 1,380 G^2.5 D
+eq wood screws: W = 2,850 G² D
+eq lag screws: W = 1,800 G^1.5 D^0.75
+eq head: WH = 690 π DH G² t, t ≤ 2.5 DH
+cite nds-2024 @ 12.2.1 | Lag screws.
+cite nds-2024 @ 12.2.2 | Wood screws.
+cite nds-2024 @ 12.2.3 | Nails.
+cite nds-2024 @ 12.2.5 | Head pull-through.
+cite breyer7 @ Ch. 12 ? | Withdrawal values.
+idea
+  A nail resists being pulled only by the wood gripping its shank. A screw has threads and does far better. Either way the head must not pull through the board it holds down.
+derivation
+  W is pounds for each inch in the main member. For a lag or wood screw only the thread counts, about two thirds of a wood screw and L/2 + 1/2 in of a lag, less its point.
+why
+  Wind suction on roof and wall sheathing is a withdrawal problem, and with thin panels the head often governs, not the shank.
+assumes
+  - Nails are smooth shank. Ring shank nails hold more; type their value as your own.
+limits
+  - Nails and wood screws may not be used in withdrawal from end grain, and the sheet refuses it.
+  - A bolt in tension is a washer problem and is not checked here.
+hand
+  W times the length in the main member; compare with WH and take the less.
+
+topic together | Both at once
+steps Lateral and withdrawal together
+views joint
+eq nails and wood screws: T/(W′p) + V/Z′ ≤ 1
+eq lag screws: Zα′ = W′p Z′ / (W′p cos²α + Z′ sin²α)
+cite nds-2024 @ 12.4.1 | Lag screws.
+cite nds-2024 @ 12.4.2 | Nails and wood screws.
+cite breyer7 @ Ch. 13 ? | Combined lateral and withdrawal loads.
+idea
+  A fastener pushed sideways and pulled out at once has less left for each.
+derivation
+  For nails the two shares simply add. For lags the resultant force and its angle go into Hankinson's formula, the same one used for grain angle.
+why
+  Both forces are taken from the same combination, so a wind pull is not added to a snow push that never comes with it.
+assumes
+  - Both forces act on every fastener of the group.
+limits
+  - Head pull-through is checked alone.
+hand
+  Add the two ratios for nails.
+
+topic connector | Choosing a connector
+steps Connector
+views joint
+eq hanger: 0 ≤ width inside − member ≤ 3/16 in;  height ≥ 0.6 d
+cite breyer7 @ Ch. 14 ? | Manufactured framing connectors.
+idea
+  A hanger, strap or post base is a tested product. What it holds is the maker's number, good only for the wood and the nails it was tested with. So the first question is whether it fits.
+derivation
+  With no model named, the sheet tries every one in its table that fits, drops those that fail any combination, and keeps the one with the least to spare. The sizing list shows the rest.
+why
+  A hanger shorter than 60% of the joist lets it roll over. On a single 2x the long nails would come through, so only double shear hangers, at a cut load, are offered there.
+assumes
+  - Every hole is filled with the nail or screw listed. Short nails in place of long ones are the commonest site mistake.
+limits
+  - Skewed, sloped and top flange hangers are not in the table, nor are hangers that need web stiffeners.
+  - Finish and corrosion resistance are the engineer's choice. Treated wood needs a heavier zinc coat or stainless steel.
+hand
+  Look the model up in the catalog page printed with it.
+
+topic rated | What the connector holds
+steps Download; Uplift; Tension; Shear; Lateral force
+views joint
+eq capacity = number × maker's load at this duration
+cite nds-2024 @ Table 2.3.2 | Load durations behind the maker's columns.
+cite breyer7 @ Ch. 14 ? | Reading a connector load table.
+idea
+  Makers print one load for each duration: floor, snow, roof, and wind or seismic. The duration is already in the number, so CD is never applied again.
+derivation
+  Dead load alone takes 90% of the floor column. A load printed only for wind and seismic is cut by CD/1.6 for anything longer. Angles have no snow column, so snow takes the floor one.
+why
+  Steel does not weaken with time, so a strap governed by steel could keep its full load. The sheet does not know which governs and takes the safe side.
+assumes
+  - Loads are for Douglas fir and Southern Pine, or the lower column for SPF and Hem-Fir, by the species picked.
+limits
+  - The maker prints no sideways load for these post bases. The sheet fails that check until the post is braced or a load is typed.
+  - The anchor in the concrete, and the post's own bearing, are on other sheets.
+hand
+  Number of connectors times the column for the shortest load.
+
+topic own | The engineer's own values
+steps Values set by the engineer
+views joint
+cite nds-2024 @ Table 11.3.1 | The factors a connection takes.
+idea
+  Every assumed number is a box. Left blank it shows what the sheet uses and where it came from. Typed in, it replaces that value, and the sheet prints both.
+derivation
+  A value tied to one fastener and species is set aside when either changes, and the sheet says so.
+why
+  A checker needs to see what was changed and why, not only the answer.
+assumes
+  - The reason box is filled in.
+limits
+  - A typed connector load is used at every duration as it is.
+hand
+  Compare each typed value with the one beside it.

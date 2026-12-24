@@ -1,8 +1,9 @@
 //! SDPWS 2021 Tables 4.2A / 4.2B / 4.2C lookup.
 //!
-//! Values are transcribed from published examples and AWC materials and carry
-//! `confirm: true` until checked against the printed book. Nominal unit shear
-//! `vn` is the single 2021 value (wind ASD = vn/2.0, seismic ASD = vn/2.8).
+//! Values are transcribed from AWC's published 2015 chapter 4 and compared
+//! row by row with APA Form L350 (ASD); they carry `confirm: true` until
+//! checked against the printed 2021 book. Nominal unit shear `vn` is the
+//! single 2021 value (wind ASD = vn/2.0, seismic ASD = vn/2.8).
 
 use serde::{Deserialize, Serialize};
 use ses_check::CalcError;
@@ -168,6 +169,16 @@ impl NailSpacing {
         }
     }
 
+    /// Nailing of the other panel edges that goes with this boundary spacing
+    /// (Table 4.2A heading), in.
+    pub fn other_edges(self) -> f64 {
+        match self {
+            Self::S6 | Self::S4 => 6.0,
+            Self::S2_5 => 4.0,
+            Self::S2 => 3.0,
+        }
+    }
+
     pub fn inches(self) -> f64 {
         match self {
             Self::S6 => 6.0,
@@ -197,14 +208,14 @@ pub struct LookupKey {
     pub case: PanelCase,
     pub face: FramingFace,
     pub spacing: NailSpacing,
-    /// High-load diaphragm with two rows of fasteners (Table 4.2C).
+    /// High-load diaphragm with two or more lines of nails (Table 4.2B).
     pub high_load: bool,
 }
 
 /// Look up vn and Ga. Combinations the tables do not list return an error.
 pub fn lookup(key: LookupKey) -> Result<TableEntry, CalcError> {
     if key.high_load {
-        return lookup_high_load(key);
+        return lookup_high_load();
     }
     if key.blocked {
         lookup_blocked(key)
@@ -213,260 +224,144 @@ pub fn lookup(key: LookupKey) -> Result<TableEntry, CalcError> {
     }
 }
 
-fn lookup_blocked(key: LookupKey) -> Result<TableEntry, CalcError> {
-    // Rated Sheathing / Structural I share many rows for common nails; Structural I
-    // is used where published values differ. All entries confirm against the book.
-    let grade = key.grade;
-    let _ = grade;
+/// One row of Table 4.2A: grade, nail, thickness, framing face, then
+/// (vn, Ga OSB, Ga plywood) at 6, 4, 2-1/2 and 2 in boundary spacing.
+type Blocked = (PanelGrade, CommonNail, PanelThickness, FramingFace, [(f64, f64, f64); 4]);
 
-    // 2 in face with 2 or 2-1/2 in spacing is not listed (needs 3 in face).
-    // Checked first, so the message says what to change.
-    if key.face == FramingFace::TwoInch
-        && matches!(key.spacing, NailSpacing::S2 | NailSpacing::S2_5)
-    {
-        return Err(CalcError::Invalid(format!(
-            "{} nailing needs 3 in nominal framing at panel edges (SDPWS Table 4.2A): set Framing width to 3 in nominal",
-            key.spacing.label()
-        )));
-    }
+/// One row of Table 4.2C: the same, for Case 1 and then Cases 2 to 6.
+type Unblocked = (PanelGrade, CommonNail, PanelThickness, FramingFace, [(f64, f64, f64); 2]);
 
-    // (thickness, nail, face, spacing) -> (vn, ga_osb, ga_ply)
-    let row = match (
-        key.thickness,
-        key.nail,
-        key.face,
-        key.spacing,
-    ) {
-        // 6d common — 3/8 Structural I / Rated Sheathing (typical published)
-        (PanelThickness::T3_8, CommonNail::N6d, FramingFace::TwoInch, NailSpacing::S6) => {
-            (530.0, 14.0, 10.0)
-        }
-        (PanelThickness::T3_8, CommonNail::N6d, FramingFace::TwoInch, NailSpacing::S4) => {
-            (700.0, 18.0, 12.0)
-        }
-        (PanelThickness::T3_8, CommonNail::N6d, FramingFace::ThreeInch, NailSpacing::S6) => {
-            (530.0, 14.0, 10.0)
-        }
-        (PanelThickness::T3_8, CommonNail::N6d, FramingFace::ThreeInch, NailSpacing::S4) => {
-            (700.0, 18.0, 12.0)
-        }
-        (PanelThickness::T3_8, CommonNail::N6d, FramingFace::ThreeInch, NailSpacing::S2_5) => {
-            (890.0, 24.0, 16.0)
-        }
-        (PanelThickness::T3_8, CommonNail::N6d, FramingFace::ThreeInch, NailSpacing::S2) => {
-            (1020.0, 28.0, 18.0)
-        }
+use CommonNail::{N6d, N8d, N10d};
+use FramingFace::{ThreeInch, TwoInch};
+use PanelGrade::{RatedSheathing, StructuralI};
+use PanelThickness::{T3_8, T7_16, T15_32, T19_32};
 
-        // 8d — 7/16 (WoodWorks / AWC published)
-        (PanelThickness::T7_16, CommonNail::N8d, FramingFace::TwoInch, NailSpacing::S6) => {
-            (800.0, 11.0, 9.0)
-        }
-        (PanelThickness::T7_16, CommonNail::N8d, FramingFace::TwoInch, NailSpacing::S4) => {
-            (1065.0, 7.0, 6.0)
-        }
-        (PanelThickness::T7_16, CommonNail::N8d, FramingFace::ThreeInch, NailSpacing::S6) => {
-            (800.0, 11.0, 9.0)
-        }
-        (PanelThickness::T7_16, CommonNail::N8d, FramingFace::ThreeInch, NailSpacing::S4) => {
-            (1065.0, 7.0, 6.0)
-        }
-        (PanelThickness::T7_16, CommonNail::N8d, FramingFace::ThreeInch, NailSpacing::S2_5) => {
-            (1595.0, 10.0, 8.0)
-        }
-        (PanelThickness::T7_16, CommonNail::N8d, FramingFace::ThreeInch, NailSpacing::S2) => {
-            (1805.0, 17.0, 12.0)
-        }
+/// Table 4.2A, blocked. vn is the wind column of SDPWS 2015, which the 2021
+/// edition keeps as its one nominal value; vn/2.8 gives the ASD seismic
+/// values APA prints (Form L350), which every row was compared with.
+const BLOCKED: &[Blocked] = &[
+    (StructuralI, N8d, T3_8, TwoInch, [(755.0, 14.0, 11.0), (1010.0, 9.0, 7.5), (1485.0, 13.0, 10.0), (1680.0, 21.0, 15.0)]),
+    (StructuralI, N8d, T3_8, ThreeInch, [(840.0, 12.0, 10.0), (1120.0, 7.5, 6.5), (1680.0, 10.0, 9.0), (1890.0, 18.0, 13.0)]),
+    (StructuralI, N10d, T15_32, TwoInch, [(895.0, 24.0, 17.0), (1190.0, 15.0, 12.0), (1790.0, 20.0, 15.0), (2045.0, 31.0, 21.0)]),
+    (StructuralI, N10d, T15_32, ThreeInch, [(1010.0, 20.0, 15.0), (1345.0, 12.0, 9.5), (2015.0, 16.0, 13.0), (2295.0, 26.0, 18.0)]),
+    (RatedSheathing, N6d, T3_8, TwoInch, [(520.0, 13.0, 9.5), (700.0, 7.0, 6.0), (1050.0, 10.0, 8.0), (1175.0, 18.0, 12.0)]),
+    (RatedSheathing, N6d, T3_8, ThreeInch, [(590.0, 10.0, 8.0), (785.0, 5.5, 5.0), (1175.0, 8.5, 7.0), (1330.0, 14.0, 10.0)]),
+    (RatedSheathing, N8d, T3_8, TwoInch, [(670.0, 15.0, 11.0), (895.0, 9.5, 7.5), (1345.0, 13.0, 9.5), (1525.0, 21.0, 13.0)]),
+    (RatedSheathing, N8d, T3_8, ThreeInch, [(755.0, 12.0, 9.5), (1010.0, 7.5, 6.0), (1510.0, 11.0, 8.5), (1710.0, 18.0, 12.0)]),
+    (RatedSheathing, N8d, T7_16, TwoInch, [(715.0, 14.0, 10.0), (950.0, 8.5, 7.0), (1415.0, 12.0, 9.5), (1610.0, 20.0, 13.0)]),
+    (RatedSheathing, N8d, T7_16, ThreeInch, [(800.0, 11.0, 9.0), (1065.0, 7.0, 6.0), (1595.0, 10.0, 8.0), (1805.0, 17.0, 12.0)]),
+    (RatedSheathing, N8d, T15_32, TwoInch, [(755.0, 13.0, 9.5), (1010.0, 7.5, 6.5), (1485.0, 11.0, 8.5), (1680.0, 19.0, 13.0)]),
+    (RatedSheathing, N8d, T15_32, ThreeInch, [(840.0, 10.0, 8.5), (1120.0, 6.0, 5.5), (1680.0, 9.0, 7.5), (1890.0, 15.0, 11.0)]),
+    (RatedSheathing, N10d, T15_32, TwoInch, [(810.0, 25.0, 15.0), (1080.0, 15.0, 11.0), (1610.0, 21.0, 14.0), (1835.0, 33.0, 18.0)]),
+    (RatedSheathing, N10d, T15_32, ThreeInch, [(910.0, 21.0, 14.0), (1205.0, 12.0, 9.5), (1820.0, 17.0, 12.0), (2060.0, 28.0, 16.0)]),
+    (RatedSheathing, N10d, T19_32, TwoInch, [(895.0, 21.0, 14.0), (1190.0, 13.0, 9.5), (1790.0, 18.0, 12.0), (2045.0, 28.0, 17.0)]),
+    (RatedSheathing, N10d, T19_32, ThreeInch, [(1010.0, 17.0, 12.0), (1345.0, 10.0, 8.0), (2015.0, 14.0, 11.0), (2295.0, 24.0, 15.0)]),
+];
 
-        // 8d — 15/32
-        (PanelThickness::T15_32, CommonNail::N8d, FramingFace::TwoInch, NailSpacing::S6) => {
-            (840.0, 10.0, 8.5)
-        }
-        (PanelThickness::T15_32, CommonNail::N8d, FramingFace::TwoInch, NailSpacing::S4) => {
-            (1120.0, 6.0, 5.5)
-        }
-        (PanelThickness::T15_32, CommonNail::N8d, FramingFace::ThreeInch, NailSpacing::S6) => {
-            (840.0, 10.0, 8.5)
-        }
-        (PanelThickness::T15_32, CommonNail::N8d, FramingFace::ThreeInch, NailSpacing::S4) => {
-            (1120.0, 6.0, 5.5)
-        }
-        (PanelThickness::T15_32, CommonNail::N8d, FramingFace::ThreeInch, NailSpacing::S2_5) => {
-            (1680.0, 9.0, 7.5)
-        }
-        (PanelThickness::T15_32, CommonNail::N8d, FramingFace::ThreeInch, NailSpacing::S2) => {
-            (1890.0, 15.0, 11.0)
-        }
+/// Table 4.2C, unblocked, 6 in at supported edges.
+const UNBLOCKED: &[Unblocked] = &[
+    (StructuralI, N8d, T3_8, TwoInch, [(670.0, 8.5, 7.0), (505.0, 6.0, 4.5)]),
+    (StructuralI, N8d, T3_8, ThreeInch, [(740.0, 7.5, 6.0), (560.0, 5.0, 4.0)]),
+    (StructuralI, N10d, T15_32, TwoInch, [(800.0, 14.0, 10.0), (600.0, 9.5, 7.0)]),
+    (StructuralI, N10d, T15_32, ThreeInch, [(895.0, 12.0, 9.0), (670.0, 8.0, 6.0)]),
+    (RatedSheathing, N6d, T3_8, TwoInch, [(460.0, 7.5, 5.5), (350.0, 5.0, 4.0)]),
+    (RatedSheathing, N6d, T3_8, ThreeInch, [(520.0, 6.0, 4.5), (390.0, 4.0, 3.0)]),
+    (RatedSheathing, N8d, T3_8, TwoInch, [(600.0, 9.0, 6.5), (450.0, 6.0, 4.5)]),
+    (RatedSheathing, N8d, T3_8, ThreeInch, [(670.0, 7.5, 5.5), (505.0, 5.0, 3.5)]),
+    (RatedSheathing, N8d, T7_16, TwoInch, [(645.0, 8.5, 6.0), (475.0, 5.5, 4.0)]),
+    (RatedSheathing, N8d, T7_16, ThreeInch, [(715.0, 7.0, 5.5), (530.0, 4.5, 3.5)]),
+    (RatedSheathing, N8d, T15_32, TwoInch, [(670.0, 7.5, 5.5), (505.0, 5.0, 4.0)]),
+    (RatedSheathing, N8d, T15_32, ThreeInch, [(740.0, 6.5, 5.0), (560.0, 4.0, 3.5)]),
+    (RatedSheathing, N10d, T15_32, TwoInch, [(715.0, 15.0, 9.0), (530.0, 10.0, 6.0)]),
+    (RatedSheathing, N10d, T15_32, ThreeInch, [(810.0, 12.0, 8.0), (600.0, 8.0, 5.5)]),
+    (RatedSheathing, N10d, T19_32, TwoInch, [(800.0, 13.0, 8.5), (600.0, 8.5, 5.5)]),
+    (RatedSheathing, N10d, T19_32, ThreeInch, [(895.0, 10.0, 7.5), (670.0, 7.0, 5.0)]),
+];
 
-        // 10d — 15/32 (WoodWorks anchor: vn=810, Ga OSB=25)
-        (PanelThickness::T15_32, CommonNail::N10d, FramingFace::TwoInch, NailSpacing::S6) => {
-            (810.0, 25.0, 15.0)
-        }
-        (PanelThickness::T15_32, CommonNail::N10d, FramingFace::TwoInch, NailSpacing::S4) => {
-            (1080.0, 15.0, 11.0)
-        }
-        (PanelThickness::T15_32, CommonNail::N10d, FramingFace::ThreeInch, NailSpacing::S6) => {
-            (895.0, 21.0, 14.0)
-        }
-        (PanelThickness::T15_32, CommonNail::N10d, FramingFace::ThreeInch, NailSpacing::S4) => {
-            (1190.0, 13.0, 9.5)
-        }
-        (PanelThickness::T15_32, CommonNail::N10d, FramingFace::ThreeInch, NailSpacing::S2_5) => {
-            (1790.0, 18.0, 12.0)
-        }
-        (PanelThickness::T15_32, CommonNail::N10d, FramingFace::ThreeInch, NailSpacing::S2) => {
-            (2045.0, 28.0, 17.0)
-        }
+/// The table's grade of a panel and nail. Structural I has its own rows
+/// only at the thinnest panel for each nail; a thicker Structural I panel
+/// is at least as strong, so it reads its thinner Structural I row or the
+/// sheathing row of its own thickness, whichever is higher.
+fn best<'a, const N: usize>(
+    rows: &'a [(PanelGrade, CommonNail, PanelThickness, FramingFace, [(f64, f64, f64); N])],
+    key: &LookupKey,
+    col: usize,
+) -> Option<&'a (f64, f64, f64)> {
+    rows.iter()
+        .filter(|r| r.1 == key.nail && r.3 == key.face)
+        .filter(|r| match (key.grade, r.0) {
+            (StructuralI, StructuralI) => r.2.inches() <= key.thickness.inches(),
+            (_, RatedSheathing) => r.2 == key.thickness,
+            _ => false,
+        })
+        .map(|r| &r.4[col])
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+}
 
-        // 10d — 19/32
-        (PanelThickness::T19_32, CommonNail::N10d, FramingFace::TwoInch, NailSpacing::S6) => {
-            (910.0, 21.0, 14.0)
-        }
-        (PanelThickness::T19_32, CommonNail::N10d, FramingFace::TwoInch, NailSpacing::S4) => {
-            (1205.0, 12.0, 9.5)
-        }
-        (PanelThickness::T19_32, CommonNail::N10d, FramingFace::ThreeInch, NailSpacing::S6) => {
-            (1010.0, 17.0, 12.0)
-        }
-        (PanelThickness::T19_32, CommonNail::N10d, FramingFace::ThreeInch, NailSpacing::S4) => {
-            (1345.0, 10.0, 8.0)
-        }
-        (PanelThickness::T19_32, CommonNail::N10d, FramingFace::ThreeInch, NailSpacing::S2_5) => {
-            (2015.0, 14.0, 11.0)
-        }
-        (PanelThickness::T19_32, CommonNail::N10d, FramingFace::ThreeInch, NailSpacing::S2) => {
-            (2295.0, 24.0, 15.0)
-        }
-
-        _ => {
-            return Err(CalcError::Invalid(format!(
-                "SDPWS Table 4.2A has no blocked entry for {} {} {} {} on {} framing at {}",
-                key.grade.label(),
-                key.thickness.label(),
-                key.material.label(),
-                key.nail.label(),
-                key.face.label(),
-                key.spacing.label(),
-            )));
-        }
-    };
-
-    let ga = match key.material {
+fn entry(row: &(f64, f64, f64), material: PanelMaterial, table: &'static str) -> TableEntry {
+    let ga = match material {
         PanelMaterial::Osb => row.1,
         PanelMaterial::Plywood => row.2,
     };
-    Ok(TableEntry {
-        vn: row.0,
-        ga,
-        table: "SDPWS 2021 Table 4.2A",
+    TableEntry { vn: row.0, ga, table }
+}
+
+fn lookup_blocked(key: LookupKey) -> Result<TableEntry, CalcError> {
+    // Close nailing splits 2x framing. Said first, with what to change.
+    if key.face == TwoInch && matches!(key.spacing, NailSpacing::S2 | NailSpacing::S2_5) {
+        return Err(CalcError::Invalid(format!(
+            "{} nailing needs 3 in nominal framing at panel edges (SDPWS 4.2.7.1): set Framing width to 3 in nominal",
+            key.spacing.label()
+        )));
+    }
+    let col = match key.spacing {
+        NailSpacing::S6 => 0,
+        NailSpacing::S4 => 1,
+        NailSpacing::S2_5 => 2,
+        NailSpacing::S2 => 3,
+    };
+    best(BLOCKED, &key, col).map(|r| entry(r, key.material, "SDPWS 2021 Table 4.2A")).ok_or_else(|| {
+        CalcError::Invalid(format!(
+            "SDPWS Table 4.2A has no blocked entry for {} {} {} {} on {} framing at {}",
+            key.grade.label(),
+            key.thickness.label(),
+            key.material.label(),
+            key.nail.label(),
+            key.face.label(),
+            key.spacing.label(),
+        ))
     })
 }
 
 fn lookup_unblocked(key: LookupKey) -> Result<TableEntry, CalcError> {
-    // Unblocked diaphragms are tabulated at 6 in on supported edges only.
     if key.spacing != NailSpacing::S6 {
         return Err(CalcError::Invalid(
-            "Unblocked diaphragms are tabulated at 6 in nail spacing only (SDPWS Table 4.2A)"
-                .into(),
+            "Unblocked diaphragms are tabulated at 6 in nail spacing only (SDPWS Table 4.2C)".into(),
         ));
     }
-
-    let group = key.case.unblocked_group();
-    // (thickness, nail, group) -> (vn, ga_osb, ga_ply)
-    let row = match (key.thickness, key.nail, group) {
-        // 10d 15/32 — WoodWorks anchors: Case 1 vn=715 Ga=15; Cases 2–6 (Case 3) vn=530 Ga=10
-        (PanelThickness::T15_32, CommonNail::N10d, UnblockedGroup::Case1) => {
-            (715.0, 15.0, 12.0)
-        }
-        (PanelThickness::T15_32, CommonNail::N10d, UnblockedGroup::Cases2to6) => {
-            (530.0, 10.0, 8.0)
-        }
-
-        (PanelThickness::T19_32, CommonNail::N10d, UnblockedGroup::Case1) => {
-            (765.0, 14.0, 11.0)
-        }
-        (PanelThickness::T19_32, CommonNail::N10d, UnblockedGroup::Cases2to6) => {
-            (575.0, 9.0, 7.0)
-        }
-
-        (PanelThickness::T7_16, CommonNail::N8d, UnblockedGroup::Case1) => {
-            (640.0, 9.0, 7.5)
-        }
-        (PanelThickness::T7_16, CommonNail::N8d, UnblockedGroup::Cases2to6) => {
-            (480.0, 7.0, 5.5)
-        }
-
-        (PanelThickness::T15_32, CommonNail::N8d, UnblockedGroup::Case1) => {
-            (670.0, 8.5, 7.0)
-        }
-        (PanelThickness::T15_32, CommonNail::N8d, UnblockedGroup::Cases2to6) => {
-            (505.0, 6.5, 5.0)
-        }
-
-        (PanelThickness::T3_8, CommonNail::N6d, UnblockedGroup::Case1) => {
-            (420.0, 11.0, 8.0)
-        }
-        (PanelThickness::T3_8, CommonNail::N6d, UnblockedGroup::Cases2to6) => {
-            (320.0, 8.0, 6.0)
-        }
-
-        _ => {
-            return Err(CalcError::Invalid(format!(
-                "SDPWS Table 4.2A has no unblocked entry for {} {} {} {} {}",
-                key.grade.label(),
-                key.thickness.label(),
-                key.nail.label(),
-                key.case.label(),
-                key.spacing.label(),
-            )));
-        }
+    let col = match key.case.unblocked_group() {
+        UnblockedGroup::Case1 => 0,
+        UnblockedGroup::Cases2to6 => 1,
     };
-
-    let ga = match key.material {
-        PanelMaterial::Osb => row.1,
-        PanelMaterial::Plywood => row.2,
-    };
-    Ok(TableEntry {
-        vn: row.0,
-        ga,
-        table: "SDPWS 2021 Table 4.2A",
+    best(UNBLOCKED, &key, col).map(|r| entry(r, key.material, "SDPWS 2021 Table 4.2C")).ok_or_else(|| {
+        CalcError::Invalid(format!(
+            "SDPWS Table 4.2C has no unblocked entry for {} {} {} {} {}",
+            key.grade.label(),
+            key.thickness.label(),
+            key.nail.label(),
+            key.case.label(),
+            key.spacing.label(),
+        ))
     })
 }
 
-fn lookup_high_load(key: LookupKey) -> Result<TableEntry, CalcError> {
-    // Table 4.2C high-load (two rows). Small published subset.
-    if !key.blocked {
-        return Err(CalcError::Invalid(
-            "High-load diaphragms (Table 4.2C) require blocked construction".into(),
-        ));
-    }
-    if key.face != FramingFace::ThreeInch {
-        return Err(CalcError::Invalid(
-            "High-load diaphragms require 3 in nominal framing face (SDPWS Table 4.2C)".into(),
-        ));
-    }
-    let row = match (key.thickness, key.nail, key.spacing) {
-        (PanelThickness::T15_32, CommonNail::N10d, NailSpacing::S4) => (1870.0, 26.0, 18.0),
-        (PanelThickness::T15_32, CommonNail::N10d, NailSpacing::S2_5) => (2480.0, 34.0, 24.0),
-        (PanelThickness::T19_32, CommonNail::N10d, NailSpacing::S4) => (2010.0, 24.0, 16.0),
-        (PanelThickness::T19_32, CommonNail::N10d, NailSpacing::S2_5) => (2660.0, 32.0, 22.0),
-        _ => {
-            return Err(CalcError::Invalid(format!(
-                "SDPWS Table 4.2C has no entry for {} {} two-row at {}",
-                key.thickness.label(),
-                key.nail.label(),
-                key.spacing.label(),
-            )));
-        }
-    };
-    let ga = match key.material {
-        PanelMaterial::Osb => row.1,
-        PanelMaterial::Plywood => row.2,
-    };
-    Ok(TableEntry {
-        vn: row.0,
-        ga,
-        table: "SDPWS 2021 Table 4.2C",
-    })
+/// Table 4.2B lists high-load diaphragms by lines of nails and width of the
+/// nailed face, which this sheet does not ask for. The engineer types vn
+/// and Ga from the printed table.
+fn lookup_high_load() -> Result<TableEntry, CalcError> {
+    Err(CalcError::Invalid(
+        "High-load diaphragms: type vn and Ga from SDPWS Table 4.2B in Sheathing capacity factors".into(),
+    ))
 }
 
 /// Specific gravity adjustment factor for tabulated vn (Table 4.2A footnote).
@@ -523,6 +418,35 @@ mod tests {
         assert!((e.vn - 530.0).abs() < 1e-9);
         assert!((e.ga - 10.0).abs() < 1e-9);
         assert!((e.vn / 2.8 - 189.286).abs() < 0.01);
+    }
+
+    /// APA Form L350, "Recommended shear" (ASD, seismic), sheathing on 2x
+    /// and 3x framing: vn / 2.8 lands within the tables' rounding.
+    #[test]
+    fn asd_seismic_values_match_apa() {
+        let apa = [
+            (N8d, T7_16, TwoInch, [255.0, 340.0, 505.0, 575.0]),
+            (N8d, T7_16, ThreeInch, [285.0, 380.0, 570.0, 645.0]),
+            (N8d, T15_32, TwoInch, [270.0, 360.0, 530.0, 600.0]),
+            (N8d, T15_32, ThreeInch, [300.0, 400.0, 600.0, 675.0]),
+            (N10d, T15_32, TwoInch, [290.0, 385.0, 575.0, 655.0]),
+            (N10d, T15_32, ThreeInch, [325.0, 430.0, 650.0, 735.0]),
+            (N10d, T19_32, TwoInch, [320.0, 425.0, 640.0, 730.0]),
+            (N10d, T19_32, ThreeInch, [360.0, 480.0, 720.0, 820.0]),
+        ];
+        for (nail, t, face, asd) in apa {
+            let row = BLOCKED.iter().find(|r| r.0 == RatedSheathing && r.1 == nail && r.2 == t && r.3 == face).unwrap();
+            for (e, a) in row.4.iter().zip(asd) {
+                assert!((e.0 / 2.8 - a).abs() < 1.5, "{nail:?} {t:?} {face:?}: {} against {a}", e.0 / 2.8);
+            }
+        }
+    }
+
+    #[test]
+    fn a_thicker_structural_i_panel_is_never_weaker_than_sheathing() {
+        let s = LookupKey { thickness: T19_32, ..blocked_10d_15_32() };
+        let one = LookupKey { grade: StructuralI, ..s };
+        assert!(lookup(one).unwrap().vn >= lookup(s).unwrap().vn);
     }
 
     #[test]

@@ -17,6 +17,9 @@ pub struct WoodCombo {
     pub cite: String,
     /// Factors on D, L, S, Lr, W, E.
     pub k: [f64; 6],
+    /// Factor on the vertical seismic effect 0.2 SDS D (ASCE 7 12.4.2.2).
+    /// Its sign goes with the row; a sheet that knows SDS adds it to D.
+    pub ev: f64,
     /// NDS Table 2.3.2 key of the shortest load.
     pub duration: &'static str,
     pub verify: bool,
@@ -48,6 +51,7 @@ pub fn asd(asce7: &str, lateral: bool) -> Result<Vec<WoodCombo>, String> {
             name: Combo { ev: 0.0, ..c.clone() }.name(),
             cite: c.cite.clone(),
             k: [c.d, c.l, c.s, c.lr, c.w, c.e],
+            ev: c.ev,
             duration: duration(&c),
             verify: c.verify,
         })

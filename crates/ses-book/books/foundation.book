@@ -1,0 +1,378 @@
+# Footing (method foundation, engine ses_concrete::footing).
+# Written 2026-12-23 against foundation 3.0.0. Textbook locations are
+# chapters, never pages, and end in `?` until aj has checked them.
+
+book foundation | Footing: spot and continuous (IBC, ACI 318-19)
+intro
+  This book explains the footing sheet: a spot footing under a post, or a continuous footing under a wall. The soil is checked with unfactored loads and an allowable pressure. The concrete is checked with factored loads.
+
+  A house footing is a small, stubby thing, and that changes how it works. Its bars are often too short to grip past the wall or post, so the concrete carries the bend by itself, the way a thick paving stone does. The sheet finds out which way your footing works and says so.
+
+  Tick a box only after reading the cited source yourself.
+
+topic size | Footing and its steel
+steps Footing and its steel
+views section; plan
+eq A = B L
+cite aci-318-19 @ 13.3.1.1 | The base area comes from unfactored loads and the permissible bearing pressure.
+cite aci-318-19 @ Table 20.5.1.3.1 | 3 in. of cover where concrete is cast against earth.
+cite wight7 @ Ch. 15 ? | Spread and wall footings.
+idea
+  A footing trades a strong, narrow post or wall for a wide, weak bed of soil. Its area is set by the soil; its thickness and steel by the concrete.
+derivation
+  A wall footing is the same every foot, so one foot of it is worked: L = 1 ft.
+why
+  B is the way the moment tips the footing. It is across the wall on a continuous footing.
+assumes
+  - A rectangle of even thickness.
+limits
+  - Combined footings, stepped footings and mats are not covered.
+hand
+  Width times length from the foundation plan.
+
+topic own | Assumptions, and values the engineer sets
+steps Values set by the engineer
+eq φ, λ, cover, γ, μ, q_lat and the code's limits
+cite aci-318-19 @ Table 21.2.1 | Strength reduction factors.
+cite aci-318-19 @ 13.2.6.2 | The size effect may be left out of one-way shear in a shallow footing.
+cite ibc-2024 @ Table 1806.2 | Friction and lateral bearing without a soils report.
+idea
+  A check rests on numbers nobody typed. The code gives a safe value for each; the engineer may know the site better.
+derivation
+  Each comes from its own provision, given in the info part of its box.
+why
+  SES shows each in a blank box. Type in it and the check uses your value everywhere the calculator's would have been, and prints it beside the value it replaced.
+assumes
+  - A typed value is right for the site. The calculator does not judge it.
+  - Friction starts at 0.25, the table's value for sand and silty sand, and side bearing at 100 pcf, its lowest row. On clay the table uses cohesion instead of friction.
+limits
+  - The allowable bearing is the soils report's or the code table's. The sheet does not work out settlement.
+hand
+  Look up each value set by the engineer against its reason.
+
+topic loads | Loads by case
+steps Loads by case
+views loads
+eq P = force flow + Σ q (width × length) + Σ w L + Σ P
+cite asce-7-22 @ 2.4.1 | Allowable stress rows, used on the soil.
+cite asce-7-22 @ 2.3.1 | Strength rows, used on the concrete.
+cite asce-7-16 @ 2.4.1 | The IBC 2021 rows (snow at 1.0 in place of 0.7).
+idea
+  Loads arrive unfactored and stay apart by case, because the soil and the concrete each need their own combination of them.
+derivation
+  An area load is psf × tributary width × length. On a wall footing the length is one foot. A point load on a wall is kept apart from the line load, since it does not reach every foot of the wall.
+why
+  A case that does not act is dropped from a row and from its name, and each distinct row is run once. Wind and seismic are run both ways.
+assumes
+  - A typed snow load is the adopted edition's snow. ASCE 7-22 snow is a strength-level load, about 1.6 times the older one, and its factor on the soil is 0.7.
+limits
+  - Rain load has no case here.
+hand
+  Add up each case from the framing plan.
+
+topic weight | Weight of the footing and the soil on it
+steps Weight of the footing and the soil on it
+views section
+eq W_f = B L t γ_c;  W_soil = (B L − A_stem)(D − t) γ_s
+cite asce-7-22 @ 3.1 | Dead loads.
+cite wight7 @ Ch. 15 ? | Gross and net soil pressure.
+idea
+  The ground below feels the concrete and the soil on top of it as well as the house. For a small footing set deep for frost this can be a fifth of the load.
+derivation
+  Volume times unit weight for the footing, the stem or pedestal, and the soil from the footing's top to grade.
+why
+  The same weight is a help in uplift. The light value of 110 pcf is on the safe side there and a little unsafe in bearing, by about 10 psf for each foot of soil.
+assumes
+  - Grade is level on both sides.
+limits
+  - A slab on the footing, or soil higher on one side, is not added. A tall difference makes it a foundation wall.
+hand
+  Three volumes, three weights.
+
+topic bearing | Soil bearing
+steps Soil bearing
+views pressure
+eq e = M / N;  q = N / (B L) (1 + 6e/B)  for e ≤ B/6;  q = 2N / (3 L (B/2 − e))  beyond
+cite asce-7-22 @ 2.4.1 | The governing allowable stress row.
+cite aci-318-19 @ 13.3.1.1 | Footing area from unfactored loads.
+cite ibc-2024 @ 1806.2 | Presumptive bearing values where there is no soils report.
+cite wight7 @ Ch. 15 ? | Footings with moment; the kern.
+idea
+  A centred load presses evenly. Off centre, one edge presses harder. Push it past the middle third and the far edge lets go, because soil cannot pull.
+derivation
+  Inside the middle third, N/A ± M/S with S = L B²/6 gives N/(BL)(1 ± 6e/B), which is zero at one edge when e = B/6. Beyond that the pressure is a triangle. Its centre must sit under N, a third of its length from the edge, so it is 3(B/2 − e) long and its peak is twice its average.
+why
+  Everything on the soil counts: the house, the concrete and the backfill. If the soils report gives a net allowable, turn that on and the soil that was dug away is taken off.
+assumes
+  - The footing is stiff, so the pressure is a straight line.
+limits
+  - Moment about one axis only. Settlement is not checked.
+hand
+  (P + W) ÷ area, then the 6e/B term if there is a moment.
+
+topic uplift | Uplift
+steps Uplift
+eq T ≤ 0.6 ΣD
+cite asce-7-22 @ 2.4.1 | 0.6D + 0.6W and 0.6D + 0.7E.
+idea
+  Wind under a porch roof lifts its posts. Only weight holds a footing down, and the code trusts only 60 percent of it.
+derivation
+  Uplift by the row's factor on wind or seismic against 0.6 of the dead load from above, the footing, the pedestal and the soil right over the footing.
+why
+  The 0.6 is the safety factor (1/0.6 = 1.67), so no other is added.
+assumes
+  - The post, its base and its anchor carry the pull down to the footing. Check them on the connection sheet.
+limits
+  - Friction on the sides of the soil block is left out, which is safe.
+hand
+  0.6 × (dead + W) against 0.6W or 0.7E.
+
+topic overturning | Overturning
+steps Overturning
+views pressure
+eq M_o = M + T B/2;  M_r = (N + T) B/2
+cite asce-7-22 @ 2.4.1 | The rows with 0.6D.
+cite wight7 @ Ch. 15 ? | Footings with large eccentricity.
+idea
+  The footing would tip about its edge. Weight resists with an arm of half the width.
+derivation
+  M at the underside is the moment above, plus the shear times its height over the underside, plus the load times its offset. A pull upward tips too, with the same half-width arm.
+why
+  The soil check catches most tipping first, as the pressure at the edge climbs. This check shows the margin plainly.
+assumes
+  - It turns about the edge itself. Soft soil moves that point in, which the bearing check covers.
+limits
+  - Soil against the stem is not counted as help.
+hand
+  Moments about the edge.
+
+topic sliding | Sliding
+steps Sliding
+eq V ≤ μ N + q_lat (D² − (D − t)²)/2 L
+cite ibc-2024 @ Table 1806.2 | Friction coefficient and lateral bearing for each foot of depth.
+idea
+  Friction under the footing and soil in front of it stop it from sliding.
+derivation
+  The side soil's resistance grows with depth, q_lat z. Added up over the footing's face, from D − t to D, it is q_lat (D² − (D − t)²)/2.
+why
+  Only the footing's face is used, so a loose backfill against the stem does not matter.
+assumes
+  - The soil in front of the footing is undisturbed.
+limits
+  - A slab that ties the footing is not counted.
+hand
+  μ × N plus the side soil.
+
+topic netpressure | Factored load and net soil pressure
+steps Factored load and net soil pressure
+eq q_u = N / (B L);  q_net = q_u − w
+cite asce-7-22 @ 2.3.1 | The governing strength row.
+cite aci-318-19 @ 13.2.6.1 | Footings are designed for factored loads and the reactions they cause.
+idea
+  The footing's weight and the soil over it go straight down into the ground below. They do not bend the concrete. Only the pressure from the house does.
+derivation
+  Factor everything, find the pressure, then take back the weight right over each spot.
+why
+  The seismic rows add 0.2 S_DS D here. At the soil it is left out, as ASCE 7 allows for foundations.
+assumes
+  - The same straight line of pressure as on the soil.
+limits
+  - One axis of moment.
+hand
+  P_u ÷ area is q_net for a centred load.
+
+topic development | Development of the bars
+steps Development of the bars
+views plan
+eq ℓ_d = (3/40)(f_y / λ√f′c)(ψ_s / (c_b/d_b)) d_b ≥ 12 in;  room = ℓ − cover
+cite aci-318-19 @ 25.4.2.4 | Development length of a straight bar.
+cite aci-318-19 @ Table 25.4.2.5 | 0.8 for #6 bars and smaller.
+cite aci-318-19 @ 25.4.3.1 | Development length of a hook.
+cite wight7 @ Ch. 8 ? | Bond and development.
+idea
+  A bar works only if the concrete can grip it on both sides of the crack. In a 24 in. footing under an 8 in. pedestal a bar has 5 in. of grip past the crack and needs about 13.
+derivation
+  Room is the length past the critical section less the cover at the bar's end. With at least 12 in. but less than ℓd, the bar is counted at a share of its yield. With less than 12 in. it is not counted.
+why
+  Many hand calculations use the full yield without looking. The bars are still worth placing: they hold a crack closed and tie the footing over a soft spot.
+assumes
+  - Uncoated bars with concrete below them; no stirrups.
+limits
+  - The bars are taken as straight unless hooked is on. A hook must also fit in the thickness.
+hand
+  Half the footing, less half the support, less 3 in., against the printed ℓd.
+
+topic bending | Bending past the support
+steps Bending across B; Bending across the footing; Bending along L
+eq M_u = q_net b ℓ²/2;  φM_n = 0.6 · 5λ√f′c · b (t − 2)²/6;  φM_n = φ A_s f_s (d − a/2)
+cite aci-318-19 @ Table 13.2.7.1 | Where bending is checked: the face of concrete, halfway in for masonry, halfway to the edge of a base plate.
+cite aci-318-19 @ 14.5.2.1 | Bending strength of plain concrete.
+cite aci-318-19 @ 14.5.1.7 | 2 in. is left out where concrete is cast against soil.
+cite aci-318-19 @ 22.2 | Bending strength with bars.
+cite wight7 @ Ch. 15 ? | Footing flexure at the face of the column.
+idea
+  The part of the footing past the wall or post is a cantilever pushed up by the soil. It wants to crack along the bottom at the face.
+derivation
+  Even pressure on a cantilever gives q ℓ²/2 per foot. With a moment on the footing the pressure is a trapezoid, added up exactly. Plain concrete resists with its cracking stress times the section modulus. With bars, the usual stress block.
+why
+  Both strengths are worked and the greater is used. Plain concrete has φ = 0.60 because it gives no warning.
+assumes
+  - Full width acts together.
+limits
+  - Plain footings in Seismic Design Category D to F are for detached houses with stud walls, three stories or less (ACI 14.1.4).
+hand
+  q_net × ℓ²/2 × width against the printed φM_n.
+
+topic bendtop | Bending with tension in the top
+steps Bending with tension in the top
+eq M_u = (w − q) b ℓ²/2
+cite aci-318-19 @ 14.5.2.1 | Bending strength of plain concrete.
+idea
+  When a post lifts, or tips the footing so one side lets go of the soil, that side hangs from the support with its soil on top. The crack would start at the top, where there are no bars.
+derivation
+  The weight on the cantilever less any pressure left under it, times its arm.
+why
+  Often forgotten, since the bottom bars look like they cover it.
+assumes
+  - No top steel.
+limits
+  - Add top bars on another sheet if this governs.
+hand
+  Weight per square foot × ℓ²/2.
+
+topic oneway | One-way shear
+steps One-way shear
+eq φV_n = 0.6 · (4/3) λ√f′c b (t − 2);  φV_c = 0.75 · 8λ_s λ ρ_w^(1/3) √f′c b d
+cite aci-318-19 @ 13.2.7.2 | The critical section for shear.
+cite aci-318-19 @ Table 22.5.5.1 | Without stirrups the concrete's shear follows the steel ratio.
+cite aci-318-19 @ 13.2.6.2 | Size effect in a shallow footing.
+cite aci-318-19 @ Table 14.5.5.1 | Shear strength of plain concrete.
+idea
+  The cantilever could slice off. Load close to the support goes straight into it, so the cut is taken a depth away. On a small footing that cut is past the edge, and nothing shears.
+derivation
+  Pressure past the cut, times its area.
+why
+  ACI 318-19 dropped 2√f′c for members without stirrups. With the light steel of a footing, 8ρ^(1/3) is nearer 1 to 1.5, so the old rule was too generous.
+assumes
+  - No stirrups.
+limits
+  - The size effect factor is 1 until you set it.
+hand
+  q_net × (ℓ − d) × width.
+
+topic twoway | Two-way shear
+steps Two-way shear
+views plan
+eq v_u = V_u/(b_o d) + γ_v M (c_1/2)/J_c;  φv_c = 0.75 min(4, 2 + 4/β, 2 + α_s d/b_o) λ√f′c
+cite aci-318-19 @ Table 22.6.5.2 | Two-way strength with bars.
+cite aci-318-19 @ Table 14.5.5.1 | Two-way strength of plain concrete.
+cite aci-318-19 @ 8.4.4.2 | The part of the moment that goes by shear.
+cite wight7 @ Ch. 13 ? | Punching shear and moment transfer.
+idea
+  A post can punch a plug out of the footing, as a finger does through a cracker.
+derivation
+  The plug's sides are half a depth out from the post. All of the net pressure outside the plug must cross them. A moment makes one side work harder.
+why
+  A wall has no plug, so this check is for spot footings.
+assumes
+  - The support is inside the footing (α_s = 40).
+limits
+  - Moment about one axis.
+hand
+  q_net × (footing area − plug area) ÷ (perimeter × depth).
+
+topic pressing | Support bearing on the footing
+steps Support bearing on the footing
+eq φB_n = 0.65 · 0.85 f′c A_1 √(A_2/A_1),  √ ≤ 2
+cite aci-318-19 @ 22.8.3.2 | Bearing strength of concrete.
+cite aci-318-19 @ Table 21.2.1 | φ for bearing.
+idea
+  The post presses on a small patch of concrete. The concrete around the patch holds it in and makes it stronger.
+derivation
+  A_2 is the patch grown 2 out for 1 down until it meets an edge.
+why
+  It rarely governs in a house. It is here because the check is not complete without it.
+assumes
+  - The load is even on the patch.
+limits
+  - The pedestal's own strength and its dowels are not checked.
+hand
+  0.65 × 0.85 × f′c × the patch, at least.
+
+topic minimums | Thickness, steel, depth and width
+steps Thickness and steel; Depth and width
+views section
+eq t ≥ 8 in;  d ≥ 6 in with bars;  A_s ≥ 0.002 B t in two #4;  D ≥ frost and 12 in;  B ≥ 12 in
+cite aci-318-19 @ 14.3.2.1 | Least thickness of a plain footing.
+cite aci-318-19 @ 13.3.1.2 | Least depth over the bottom bars.
+cite aci-318-19 @ 14.1.4 | Lengthwise bars of a wall footing in Seismic Design Category D to F.
+cite aci-318-19 @ 7.6.1.1 | Least steel for bars that count in bending.
+cite ibc-2024 @ 1809.4 | Least depth and width.
+cite ibc-2024 @ 1809.5 | Frost protection.
+idea
+  Some limits come from experience, not from loads: frost heave, soft spots and careless digging.
+derivation
+  None. They are read from the code.
+why
+  Water in the soil swells as it freezes and lifts what stands on it. Below the frost line it does not freeze.
+assumes
+  - Grade over the footing stays where the plans put it.
+limits
+  - The exceptions to frost depth (small free-standing buildings, insulated footings) are for the engineer to use, by setting the frost depth.
+hand
+  Read them off the section.
+
+topic pointload | Point load spread along the wall
+steps Point load spread along the wall
+eq s = P / (q_a B − w) ≤ 2a
+cite asce-7-22 @ 2.4.1 | The governing allowable stress row.
+cite ibc-2024 @ 1806.2 | Allowable bearing.
+idea
+  The wall uses part of the soil under it. A post beside an opening takes what is left, so it needs a length of footing to find enough.
+derivation
+  The spare capacity is q_a B − w for each foot. The load needs P/spare feet, half on each side.
+why
+  The old habit of spreading at 45 degrees through the stem ignores how busy the soil already is. This one asks the soil.
+assumes
+  - The stem and footing are stiff enough to spread the load. The grade beam step proves it.
+limits
+  - One point load at a time. Two posts closer than s share the same soil: enter their sum.
+hand
+  P ÷ (q_a B − wall load).
+
+topic holddown | Hold-down lifting the wall
+steps Hold-down lifting the wall
+eq T ≤ w (a + b)² / 2b
+cite asce-7-22 @ 2.4.1 | 0.6D with wind or seismic.
+idea
+  A hold-down pulls up at one spot. The concrete wall lifts there like a ladder picked up near one end: it turns about its far end.
+derivation
+  Moments about the far end: T b = w (a + b)(a + b)/2. In the middle of a wall (a = b) all of its weight counts. At the very end (a = 0) only half does.
+why
+  The usual check compares T with the wall's whole weight, which counts twice what a hold-down at a corner can use.
+assumes
+  - The wall is straight between its ends. A corner with lapped bars carries on into the next wall; count that length too.
+limits
+  - The anchor's pull-out of the concrete is on the connection sheet.
+hand
+  Weight per foot × length ÷ 2 for a hold-down at a corner.
+
+topic gradebeam | Stem and footing as a grade beam
+steps Stem and footing as a grade beam
+eq down: M_u = P_u s / 8;  up: M_u = T_u² / (8 w);  h = stem + t
+cite aci-318-19 @ 13.3.2.1 | One-way footings are designed as slabs and beams.
+cite aci-318-19 @ 22.2 | Bending strength.
+cite aci-318-19 @ Table 22.5.5.1 | Shear without stirrups.
+cite wight7 @ Ch. 15 ? | Continuous footings as beams.
+idea
+  To spread a load along the soil, the stem and footing bend together as a deep beam lying in the ground. Down, the bottom stretches. Up, the top does, which is what the bar near the top of the stem is for.
+derivation
+  Down: even soil over s with the load in the middle gives P s/8. Up: the load lifts T/2w of wall on each side, each a cantilever of weight w, so T²/8w. Near an end, statics about the far end gives it.
+why
+  It turns one stray bar in the top of the wall into a number.
+assumes
+  - The stem is joined to the footing, with dowels or a keyed joint, so they act as one.
+limits
+  - The joint between them is not checked.
+hand
+  P s/8 ÷ (0.9 A_s f_y × 0.9 d).

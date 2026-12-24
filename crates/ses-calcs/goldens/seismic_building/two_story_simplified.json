@@ -1,6 +1,6 @@
 {
   "method": "seismic_building",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -144,6 +144,28 @@
   "outcome": {
     "result": {
       "base_shear_kips": 9.036923076923078,
+      "diaphragms": [
+        {
+          "cpx": 0.16923076923076927,
+          "elevation_ft": 10.0,
+          "fpx_kips": 4.806153846153847,
+          "fx_kips": 4.806153846153847,
+          "governs": "Fx",
+          "id": "level-1",
+          "name": "",
+          "wpx_kips": 28.4
+        },
+        {
+          "cpx": 0.16923076923076924,
+          "elevation_ft": 20.0,
+          "fpx_kips": 4.230769230769231,
+          "fx_kips": 4.230769230769231,
+          "governs": "Fx",
+          "id": "level-2",
+          "name": "",
+          "wpx_kips": 25.0
+        }
+      ],
       "levels": [
         {
           "elevation_ft": 10.0,
@@ -425,14 +447,30 @@
               "cite": {
                 "edition": "ASCE 7-22",
                 "key": "asce-7-22",
+                "loc": "Eq. 12.4-3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/eh",
+              "label": "Horizontal seismic load effect at the base",
+              "source": "ρ is 1.0 in 12.14",
+              "symbol": "Eh",
+              "text": null,
+              "unit": "kips",
+              "value": 9.036923076923078
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
                 "loc": "2.4.5",
                 "verify": false
               },
               "concept": null,
               "key": "seismic_building/v_asd",
-              "label": "Base shear for ASD",
+              "label": "Base shear for ASD, ρ included",
               "source": "0.7E",
-              "symbol": "0.7 V",
+              "symbol": "0.7 Eh",
               "text": null,
               "unit": "kips",
               "value": 6.325846153846154
@@ -576,6 +614,61 @@
           ],
           "notes": [],
           "title": "System"
+        },
+        {
+          "id": "motion",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 11.4-3",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/sds",
+              "label": "Design short-period acceleration",
+              "source": "Site criteria",
+              "symbol": "SDS",
+              "text": null,
+              "unit": "g",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 11.4-4",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/sd1",
+              "label": "Design 1-second acceleration",
+              "source": "Site criteria",
+              "symbol": "SD1",
+              "text": null,
+              "unit": "g",
+              "value": 0.6
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "11.6",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/sdc",
+              "label": "Seismic design category",
+              "source": "Risk Category II",
+              "symbol": "",
+              "text": "D",
+              "unit": "",
+              "value": null
+            }
+          ],
+          "notes": [],
+          "title": "Ground motion"
         },
         {
           "id": "weight",
@@ -887,6 +980,112 @@
             "SDS is the site value; 12.14.8.1 lets SS be taken as at most 1.5, which this sheet does not apply (conservative)."
           ],
           "title": "Simplified alternative (12.14)"
+        },
+        {
+          "id": "diaphragm",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.14.7.4",
+                "verify": true
+              },
+              "concept": "seismic.fpx",
+              "key": "seismic_building/diaphragm/level-1/fpx",
+              "label": "at 10 ft, diaphragm force",
+              "source": "Fx",
+              "symbol": "Fpx",
+              "text": null,
+              "unit": "kips",
+              "value": 4.806153846153847
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.10.1.1",
+                "verify": false
+              },
+              "concept": "seismic.cpx",
+              "key": "seismic_building/diaphragm/level-1/cpx",
+              "label": "at 10 ft, coefficient for the diaphragm sheet",
+              "source": "Fpx / wpx",
+              "symbol": "Cp",
+              "text": null,
+              "unit": "",
+              "value": 0.16923076923076927
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/diaphragm/level-1/fx",
+              "label": "at 10 ft, share of the level force",
+              "source": "by weight at that height",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 4.806153846153847
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.14.7.4",
+                "verify": true
+              },
+              "concept": "seismic.fpx",
+              "key": "seismic_building/diaphragm/level-2/fpx",
+              "label": "at 20 ft, diaphragm force",
+              "source": "Fx",
+              "symbol": "Fpx",
+              "text": null,
+              "unit": "kips",
+              "value": 4.230769230769231
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.10.1.1",
+                "verify": false
+              },
+              "concept": "seismic.cpx",
+              "key": "seismic_building/diaphragm/level-2/cpx",
+              "label": "at 20 ft, coefficient for the diaphragm sheet",
+              "source": "Fpx / wpx",
+              "symbol": "Cp",
+              "text": null,
+              "unit": "",
+              "value": 0.16923076923076924
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/diaphragm/level-2/fx",
+              "label": "at 20 ft, share of the level force",
+              "source": "by weight at that height",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 4.230769230769231
+            }
+          ],
+          "notes": [
+            "Fpx designs the diaphragm, its chords and its nailing. Fx, not Fpx, goes down to the shear walls. Both are strength level, ρ not included: 12.3.4.1 lets ρ be 1.0 for Fpx, except for forces a diaphragm transfers between offset walls.",
+            "wpx is the whole weight at the level. The walls parallel to the force may be left out of it, which this sheet does not do (conservative)."
+          ],
+          "title": "Diaphragm forces (12.10)"
         }
       ],
       "procedure": "Simplified alternative (12.14)",

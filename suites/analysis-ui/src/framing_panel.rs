@@ -13,7 +13,7 @@ use ses_framing::{
 };
 use ses_plan_read::PlanView;
 use ses_ui::{Banner, Button, Choice, Commands, EngineerInput, Inputs, Pod, Tone, Wide, bump_generation};
-use ses_wood::joist::{IJOISTS, JoistSection};
+use ses_wood::joist::{JoistSection, ijoists};
 use ses_wood::section::Nominal;
 
 use super::criteria_save::ProjectCriteriaSave;
@@ -36,8 +36,9 @@ fn edit(save: ProjectCriteriaSave, generation: Signal<u64>, f: impl FnOnce(&mut 
 
 /// Joists offered for a floor: the office I-joists and DF-L No.2 lumber.
 fn joist_choices() -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = IJOISTS
+    let mut out: Vec<(String, String)> = ijoists()
         .iter()
+        .filter(|j| j.depth_in == 11.875)
         .map(|j| {
             (
                 joist_code(&JoistSection::ijoist(j.key)),
