@@ -1020,6 +1020,9 @@ pub struct Inputs {
     pub own: crate::own::OwnValues,
 }
 
+/// The thickness a new foundation wall starts at, in.
+pub const FOUNDATION_WALL_THICKNESS: f64 = 8.0;
+
 impl Default for Inputs {
     /// The 12 in. x 18 ft basement wall from the project sketch.
     fn default() -> Self {
@@ -1181,8 +1184,48 @@ impl Inputs {
         self.footing.heel = designed.footing.heel;
     }
 
+    /// Where a new sheet starts: a house foundation wall 4 ft high with soil
+    /// to its top, 8 in. thick so the framing above sits on it easily (aj,
+    /// 2026-12-23). It stands free, the harder case; held at the top by a slab
+    /// or a floor, it needs less footing.
+    pub fn foundation_example() -> Inputs {
+        let mut i = Inputs::default();
+        i.set_kind(WallType::Cantilever);
+        i.meta.project = "Foundation wall".into();
+        i.wall.height = 4.0;
+        i.wall.backfill = 4.0;
+        i.wall.thickness = FOUNDATION_WALL_THICKNESS;
+        i.wall.fc = 3000.0;
+        i.wall.cover_inside = 1.5;
+        i.wall.cover_outside = 1.5;
+        i.wall.curtain = Curtain::Center;
+        i.design.curtain = Some(Curtain::Center);
+        i.soil.lateral = LateralMode::IbcTable;
+        i.soil.q_allow = 1500.0;
+        i.cant.toe_soil = 0.5;
+        i.loads = Loads {
+            lines: vec![
+                LoadLine::new("Yard surcharge", LoadKind::Live, LoadPlace::Backfill, 40.0),
+                LoadLine::new("Roof and floor", LoadKind::Dead, LoadPlace::WallTop, 594.0),
+                LoadLine::new("Floor", LoadKind::Live, LoadPlace::WallTop, 480.0),
+            ],
+        };
+        i
+    }
+
+    /// A house basement wall 8 ft high and 8 in. thick, held at the top by
+    /// the floor and at the base by the slab.
+    pub fn house_basement_example() -> Inputs {
+        let mut i = Inputs::foundation_example();
+        i.set_kind(WallType::Propped);
+        i.meta.project = "House basement wall".into();
+        i.wall.height = 8.0;
+        i.wall.backfill = 7.5;
+        i
+    }
+
     /// A 12 ft cantilever retaining wall in silty sand with level backfill and
-    /// a 100 psf live surcharge: the starting point when the wall type is switched.
+    /// a 100 psf live surcharge.
     pub fn cantilever_example() -> Inputs {
         let mut i = Inputs::default();
         i.kind = WallType::Cantilever;

@@ -37,6 +37,11 @@ for reasons the code does not give.
 8. **The three results follow ADR 0148**: check rows, tables of every
    combination and case, loads handed on, and second looks by direct stiffness
    (held wall), pressure strips and a parabolic stress curve (free wall).
+9. **A foundation wall starts at 8 in.** (aj, 2026-12-23: it makes framing on
+   it easier). A new sheet opens on a free 4 ft wall, 8 in. thick, with soil to
+   its top, instead of the 12 ft retaining wall, which stays as an example. The
+   thickness is still an input, and a thinner wall as drawn can be checked with
+   an own least thickness.
 
 ## Consequences
 
