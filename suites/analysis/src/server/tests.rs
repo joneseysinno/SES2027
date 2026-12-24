@@ -1867,3 +1867,67 @@ fn a_shear_wall_check_counts_for_lateral_and_not_for_bearing() {
     assert!(checks(ses_ports::SystemFunction::Bearing).is_empty());
     assert!(matches!(w.svc.systems(&outsider, project), Err(SesError::Forbidden(_))));
 }
+
+/// Drafting's side of three lateral walls: a and b are wood, c is concrete.
+struct ThreeWalls {
+    project: NodeRef,
+    walls: [NodeRef; 3],
+}
+
+impl ses_ports::SystemSource for ThreeWalls {
+    fn systems(&self, _: NodeRef) -> SesResult<Vec<ses_ports::BuildingSystem>> {
+        let things: Vec<_> = self.walls.iter().map(|w| ses_ports::SystemThing { thing: *w, name: "Wall".into(), kind: "wall".into() }).collect();
+        Ok(ses_ports::SystemFunction::ALL.into_iter().map(|function| ses_ports::BuildingSystem { function, things: things.clone() }).collect())
+    }
+}
+
+impl ses_ports::ThingReader for ThreeWalls {
+    fn read(&self, thing: NodeRef, reading: &str) -> SesResult<ses_ports::ThingRead> {
+        Ok(ses_ports::ThingRead { inches: if reading == "size.x" { 144.0 } else { 108.0 }, from: vec![thing] })
+    }
+    fn expected(&self, _: NodeRef) -> SesResult<Vec<(NodeRef, String, String)>> {
+        let [a, b, c] = self.walls;
+        Ok([(a, "wood_shearwall"), (b, "wood_shearwall"), (c, "concrete.special_shearwall")].map(|(t, m)| (t, "wall".to_string(), m.to_string())).into())
+    }
+    fn project_of(&self, _: NodeRef) -> SesResult<NodeRef> {
+        Ok(self.project)
+    }
+}
+
+#[test]
+fn the_missing_lateral_checks_start_once_for_wood_walls_only_and_say_they_have_no_loads() {
+    use ses_ports::SystemFunction::{Bearing, Lateral};
+    let mut w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let drafter = person(&w, &[Role::Drafter]);
+    let project = project_with(&w, &[&eng, &drafter]);
+    w.graph.declare(&[spaces::SYSTEM_THING]).unwrap();
+    let walls = [0; 3].map(|_| {
+        let n = w.graph.alloc_node(spaces::SYSTEM_THING).unwrap();
+        w.graph.apply(vec![Op::Put { node: n, payload: vec![0], tags: vec![] }]).unwrap();
+        n
+    });
+    let said = Arc::new(ThreeWalls { project, walls });
+    w.svc.systems = said.clone();
+    w.svc.calcs = Arc::new(
+        ses_calc_store::CalcStore::new(w.graph.clone(), Arc::new(ses_calcs::registry()), w.feed.clone())
+            .with_source(Arc::new(super::CriteriaSource::new(w.graph.clone())))
+            .with_things(said),
+    );
+    let of = |f| w.svc.systems(&eng, project).unwrap().into_iter().find(|s| s.function == f).unwrap().things;
+    let can = |f| of(f).iter().map(|t| t.can_start).collect::<Vec<_>>();
+    assert_eq!(can(Lateral), [true, true, false], "a concrete wall is not offered a wood sheet");
+    assert_eq!(can(Bearing), [false; 3]);
+
+    assert!(matches!(w.svc.start_lateral_checks(&drafter, project), Err(SesError::Forbidden(_))));
+    assert_eq!(w.svc.start_lateral_checks(&eng, project).unwrap().sheets.len(), 2);
+    let lateral = of(Lateral);
+    for t in &lateral[..2] {
+        assert_eq!(t.checks.len(), 1);
+        assert!(t.checks[0].not_ready.as_deref().unwrap().contains("no wind or seismic load"), "no loads is not a pass");
+    }
+    assert_ne!(lateral[0].checks[0].title, lateral[1].checks[0].title);
+    assert!(lateral[2].checks.is_empty());
+    assert!(of(Bearing).iter().all(|t| t.checks.is_empty()));
+    assert!(w.svc.start_lateral_checks(&eng, project).unwrap().sheets.is_empty(), "a second press starts nothing");
+}

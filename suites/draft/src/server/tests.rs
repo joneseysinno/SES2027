@@ -3826,6 +3826,13 @@ fn a_wall_is_in_the_bearing_and_the_lateral_system_and_its_record_does_not_chang
     assert!(matches!(set(d.revision, &[&conn], Lateral, true), Err(SesError::Invalid(_))));
     assert!(w.draft.set_system(&outsider, project, SetSystemRequest { revision: d.revision, things: vec![walls[0].clone()], function: Lateral, on: false }).is_err());
 
+    // A drawn wood wall says which method checks it: what the analysis list
+    // starts the missing checks from (ADR 0147).
+    let slots = ses_system_store::types::expected(&*w.graph, project).unwrap();
+    for id in &walls {
+        assert!(slots.iter().any(|s| s.thing.to_string() == *id && s.method == "wood_shearwall"), "{id} has no shear wall slot");
+    }
+
     // Changing what it is made of keeps its systems.
     d = w.draft.change_thing_proto(&dft, project, &walls[0], ChangeProtoRequest { revision: d.revision, proto: "wall/wood-2x6-24".into() }).unwrap();
     assert_eq!(said(&d, &walls[0]), [Bearing, Lateral]);
