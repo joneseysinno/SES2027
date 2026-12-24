@@ -26,7 +26,9 @@ pub mod combine;
 pub mod fields;
 pub mod notes;
 pub mod frame;
+pub mod holds;
 pub mod pieces;
+pub mod plan;
 pub mod propose;
 pub mod sheets;
 pub mod takedown;
@@ -455,6 +457,45 @@ pub struct SheetSvg {
     pub number: String,
     pub title: String,
     pub svg: String,
+    /// What a person's picks on it are kept under; empty on a sheet that
+    /// follows no rule (stairs, schedules).
+    #[serde(default)]
+    pub key: String,
+    /// What is on it and why, then what a person hid from it (ADR 0171).
+    #[serde(default)]
+    pub pieces: Vec<SheetPiece>,
+}
+
+/// One thing on a sheet, by the name its drawing carries (`data-node`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SheetPiece {
+    pub id: String,
+    pub name: String,
+    pub why: String,
+    /// Its check in analysis: its size, and whether it works.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub check: String,
+    pub on: OnSheet,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnSheet {
+    /// The rule shows it.
+    Rule,
+    /// A person showed it.
+    Shown,
+    /// A person hid it.
+    Hidden,
+}
+
+/// Show or hide one thing, or one piece of the architect's linework, on one
+/// sheet; `None` puts it back to what the rule says.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SheetPick {
+    pub sheet: String,
+    pub piece: String,
+    pub show: Option<bool>,
 }
 
 /// A kind a find may be changed to.

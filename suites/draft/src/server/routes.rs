@@ -110,6 +110,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/scans/{id}/combine", post(combine_scan))
         .route("/scans/{id}/finds", post(add_find))
         .route("/scans/{id}/sheets", get(scan_sheets))
+        .route("/scans/{id}/sheets/pick", post(pick_on_sheet))
         .route("/scans/{id}/member-checks", post(start_member_checks))
         .route("/scans/{id}/scene", get(scan_scene))
         // The learner (ADR 0058).
@@ -256,12 +257,29 @@ async fn combine_scan(
     .await
 }
 
+#[derive(serde::Deserialize)]
+struct SheetsQuery {
+    #[serde(default)]
+    more: bool,
+}
+
 async fn scan_sheets(
     State(s): S,
     Extension(p): Who,
     Path(id): Path<NodeRef>,
+    Query(q): Query<SheetsQuery>,
 ) -> Result<Json<Vec<crate::scan::SheetSvg>>, SesError> {
-    blocking(s, move |svc| svc.scan_sheets(&p, id)).await
+    blocking(s, move |svc| svc.scan_sheets(&p, id, q.more)).await
+}
+
+/// Show or hide a piece on a sheet, or put it back.
+async fn pick_on_sheet(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<crate::scan::SheetPick>,
+) -> Result<Json<()>, SesError> {
+    blocking(s, move |svc| svc.pick_on_sheet(&p, id, &body)).await
 }
 
 async fn start_member_checks(

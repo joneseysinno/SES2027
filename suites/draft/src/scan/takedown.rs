@@ -31,6 +31,8 @@ const EAVE: f64 = 3.0;
 const STEP: f64 = 0.25;
 /// A post is under a beam's end this near its middle, ft.
 const ON_POST: f64 = 0.8;
+/// A footing no longer than this either way is a pad, ft.
+const SPOT: f64 = 5.0;
 
 /// The surfaces a load can come from, as [`SurfaceLoads::kind`] says it.
 pub const ROOF: &str = "roof";
@@ -68,32 +70,41 @@ pub struct Patch {
     pub length: f64,
 }
 
+/// A thing's box where it stands in the model, ft.
 #[derive(Clone, Copy, Debug)]
-struct Plan {
-    lo: [f64; 3],
-    hi: [f64; 3],
+pub struct Plan {
+    pub lo: [f64; 3],
+    pub hi: [f64; 3],
 }
 
 impl Plan {
-    fn mid(&self, k: usize) -> f64 {
+    pub fn mid(&self, k: usize) -> f64 {
         (self.lo[k] + self.hi[k]) / 2.0
     }
-    fn long(&self) -> usize {
+    pub fn long(&self) -> usize {
         usize::from(self.hi[1] - self.lo[1] > self.hi[0] - self.lo[0])
+    }
+    /// Its outline seen from above: x0, y0, x1, y1.
+    pub fn flat(&self) -> [f64; 4] {
+        [self.lo[0], self.lo[1], self.hi[0], self.hi[1]]
+    }
+    /// How far the two outlines share axis `k` (less than zero: the gap).
+    pub fn overlap(&self, o: &Plan, k: usize) -> f64 {
+        self.hi[k].min(o.hi[k]) - self.lo[k].max(o.lo[k])
     }
 }
 
 /// A bay of trusses, rafters or joists.
-struct Bay {
-    id: ThingId,
+pub(crate) struct Bay {
+    pub(crate) id: ThingId,
     name: String,
     at: Plan,
     /// The axis its members run along.
     span: usize,
     spacing: f64,
-    roof: bool,
-    attic: bool,
-    on: Option<ThingId>,
+    pub(crate) roof: bool,
+    pub(crate) attic: bool,
+    pub(crate) on: Option<ThingId>,
 }
 
 /// A line that holds a bay up: a bearing wall, a beam, a girder truss.
@@ -107,11 +118,11 @@ struct Line {
 pub struct Takedown<'a> {
     model: &'a Model,
     plans: Vec<Option<Plan>>,
-    bays: Vec<Bay>,
+    pub(crate) bays: Vec<Bay>,
     lines: Vec<Line>,
 }
 
-fn prop<'t>(t: &'t Thing, k: &str) -> Option<&'t str> {
+pub(crate) fn prop<'t>(t: &'t Thing, k: &str) -> Option<&'t str> {
     t.props.get(k).map(String::as_str)
 }
 
@@ -119,22 +130,36 @@ fn num(t: &Thing, k: &str) -> Option<f64> {
     prop(t, k)?.trim().parse().ok()
 }
 
-fn is_header(t: &Thing) -> bool {
+pub(crate) fn is_header(t: &Thing) -> bool {
     let k = t.kind.as_str();
     k.starts_with("member/beam/header") || k.starts_with("member/beam/lintel")
 }
 
 /// A beam of its own, not a bay of joists and not a header in a wall.
-fn is_beam(t: &Thing) -> bool {
+pub(crate) fn is_beam(t: &Thing) -> bool {
     let k = t.kind.as_str();
     k.starts_with("member/beam") && !is_header(t) && prop(t, "span").is_none() && !["joist", "rafter", "stringer"].iter().any(|w| k.contains(w))
 }
 
-fn is_wall(t: &Thing) -> bool {
+pub(crate) fn is_wall(t: &Thing) -> bool {
     t.kind.as_str().split('/').next() == Some("wall")
 }
 
-fn is_post(t: &Thing) -> bool {
+/// A framed wall or the stem wall under it.
+pub(crate) fn any_wall(t: &Thing) -> bool {
+    is_wall(t) || t.kind.as_str() == "support/stem-wall"
+}
+
+pub(crate) fn is_floor(t: &Thing) -> bool {
+    matches!(t.kind.as_str().split('/').next(), Some("floor" | "foundation")) && t.kind.as_str() != "floor/deck"
+}
+
+/// A member that frames: a beam, a truss, a bay, a ridge beam.
+pub(crate) fn is_member(t: &Thing) -> bool {
+    (t.kind.as_str().starts_with("member/") && !is_post(t)) || t.kind.as_str() == "system/beam"
+}
+
+pub(crate) fn is_post(t: &Thing) -> bool {
     t.kind.as_str().starts_with("member/column")
 }
 
@@ -178,8 +203,141 @@ impl<'a> Takedown<'a> {
         Takedown { model, plans, bays, lines }
     }
 
-    fn plan(&self, id: &ThingId) -> Option<Plan> {
+    pub fn plan(&self, id: &ThingId) -> Option<Plan> {
         self.plans[self.model.index(id)?]
+    }
+
+    /// The floor a thing stands on or hangs under: the nearest floor or
+    /// foundation it is inside.
+    pub fn storey(&self, id: &ThingId) -> Option<&ThingId> {
+        let mut t = self.model.get(id)?;
+        for _ in 0..8 {
+            t = self.model.get(t.parent.as_ref()?)?;
+            if is_floor(t) {
+                return Some(self.main(&t.id));
+            }
+        }
+        None
+    }
+
+    /// The whole floor that `floor` is a piece of, split where it steps;
+    /// itself when it is not one.
+    pub fn main<'b>(&'b self, floor: &'b ThingId) -> &'b ThingId {
+        self.model.get(floor).and_then(|t| prop(t, "piece_of")).and_then(|m| self.model.get(&ThingId::new(m))).map_or(floor, |t| &t.id)
+    }
+
+    /// The floor under a floor: the one whose walls it stands on.
+    pub fn below(&self, floor: &ThingId) -> Option<&ThingId> {
+        let floor = self.main(floor);
+        let on = &self.model.get(floor)?.place.as_ref()?.on;
+        self.model.get(on).filter(|t| is_floor(t)).map(|t| self.main(&t.id))
+    }
+
+    /// The way a thing runs: as it was drawn, else the longer way.
+    pub fn runs(&self, id: &ThingId) -> usize {
+        match self.model.get(id).and_then(|t| prop(t, "run")) {
+            Some("x") => 0,
+            Some("y") => 1,
+            _ => self.plan(id).map_or(0, |p| p.long()),
+        }
+    }
+
+    /// What holds `id` up, one step down (ADR 0171): a bay's walls, beams
+    /// and girders; what a beam or a single truss ends on or runs over; a
+    /// header's wall; the wall, beam or footing under a wall or a post.
+    pub fn under(&self, id: &ThingId) -> BTreeSet<ThingId> {
+        let mut out = BTreeSet::new();
+        let Some((t, at)) = self.model.get(id).zip(self.plan(id)) else { return out };
+        if let Some(bay) = self.bays.iter().find(|b| b.id == *id) {
+            let a = 1 - bay.span;
+            let n = ((bay.at.hi[a] - bay.at.lo[a]) / STEP).ceil().max(1.0) as usize;
+            for k in 0..n {
+                let x = bay.at.lo[a] + (k as f64 + 0.5) * (bay.at.hi[a] - bay.at.lo[a]) / n as f64;
+                out.extend(self.holds(bay, x).into_iter().flat_map(|(_, g)| g).map(|l| l.id.clone()));
+            }
+            // A bearing wall that runs with the bay has its end truss, or
+            // one between, along its top.
+            for l in self.lines.iter().filter(|l| l.on == bay.on && l.axis == bay.span) {
+                let (lap, over) = (l.at.overlap(&bay.at, bay.span), l.at.overlap(&bay.at, a));
+                if lap > 1.0 && over > -bay.spacing && self.model.get(&l.id).is_some_and(is_wall) {
+                    out.insert(l.id.clone());
+                }
+            }
+            out.remove(id);
+            return out;
+        }
+        let parent = t.parent.as_ref().and_then(|p| self.model.get(p));
+        if let Some(wall) = parent.filter(|p| is_header(t) && any_wall(p)) {
+            out.insert(wall.id.clone());
+            return out;
+        }
+        let axis = self.runs(id);
+        let across = 1 - axis;
+        let others = || self.model.things.iter().zip(&self.plans).filter(|(o, _)| o.id != *id).filter_map(|(o, p)| Some((o, (*p)?)));
+        if any_wall(t) || is_post(t) {
+            // Straight down: this floor's own footings, else the walls,
+            // beams and footings of the floor under it.
+            let Some(on) = self.storey(id) else { return out };
+            let lower = self.below(on);
+            for (o, p) in others() {
+                let so = self.storey(&o.id);
+                let footing = o.kind.as_str() == "support/footing";
+                let here = footing && so == Some(on) || lower.is_some() && so == lower && (footing || any_wall(o) || is_beam(o));
+                let along = is_post(t) || p.hi[0] - p.lo[0] < SPOT && p.hi[1] - p.lo[1] < SPOT || self.runs(&o.id) == axis;
+                let lap = [at.overlap(&p, 0), at.overlap(&p, 1)];
+                let meets = if is_post(t) { lap.iter().all(|l| *l > 0.0) } else { lap[axis] > 0.25 && lap[across] > -0.25 };
+                if here && along && meets {
+                    out.insert(o.id.clone());
+                }
+            }
+            // A stem wall takes it to the footing.
+            let footing = |i: &ThingId| self.model.get(i).is_some_and(|t| t.kind.as_str() == "support/footing");
+            if out.iter().any(|i| !footing(i)) {
+                out.retain(|i| !footing(i));
+            }
+            return out;
+        }
+        if !is_member(t) {
+            return out;
+        }
+        // A beam, a single truss, a stair's header or stringers: what is
+        // under each end, and what it runs along the top of.
+        let line = at.mid(across);
+        let mut partitions = Vec::new();
+        let mut ends = [Vec::new(), Vec::new()];
+        for (o, p) in others().filter(|(o, _)| o.parent == t.parent) {
+            if is_post(o) {
+                if (p.mid(across) - line).abs() < ON_POST && p.mid(axis) > at.lo[axis] - ON_POST && p.mid(axis) < at.hi[axis] + ON_POST {
+                    out.insert(o.id.clone());
+                }
+                continue;
+            }
+            let bears = self.lines.iter().any(|l| l.id == o.id);
+            if !(bears || any_wall(o)) {
+                continue;
+            }
+            if bears && self.runs(&o.id) == axis && (p.mid(across) - line).abs() < SAME_LINE && at.overlap(&p, axis) > 1.0 && any_wall(o) {
+                out.insert(o.id.clone());
+                continue;
+            }
+            for (k, end) in [at.lo[axis], at.hi[axis]].into_iter().enumerate() {
+                let off = |x: f64, a: usize| (p.lo[a] - x).max(x - p.hi[a]).max(0.0);
+                let far = off(end, axis).max(off(line, across));
+                if far < HUNG / 2.0 {
+                    if bears { ends[k].push((far, o.id.clone())) } else { partitions.push(o.id.clone()) }
+                }
+            }
+        }
+        // At a corner two walls are near: the one it lands on is nearest.
+        for e in ends {
+            let least = e.iter().map(|x| x.0).fold(f64::MAX, f64::min);
+            out.extend(e.into_iter().filter(|x| x.0 < least + 0.1).map(|x| x.1));
+        }
+        if out.is_empty() {
+            // A wall nobody said bears still holds what ends on it.
+            out.extend(partitions);
+        }
+        out
     }
 
     /// The lines that hold `bay` up at `t` across it, in order along its
