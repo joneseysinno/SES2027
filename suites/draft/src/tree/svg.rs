@@ -40,7 +40,7 @@ pub const STYLE: &str = r#"
 .ses-page .ghost { stroke: #9db7d5; stroke-width: 0.006; }
 .ses-page .ghost.piece { fill: #dbe8f6; fill-opacity: 0.6; }
 .ses-page .hit { stroke: #000; stroke-opacity: 0; stroke-width: 0.12; stroke-dasharray: none; }
-.ses-page .ghost.hit { fill: #fff; fill-opacity: 0; stroke: none; pointer-events: all; }
+.ses-page .ghost.hit, .ses-page .above.hit { fill: #fff; fill-opacity: 0; stroke: none; pointer-events: all; }
 .ses-page .finish { stroke-width: 0.004; stroke-dasharray: 0.03 0.02; }
 .ses-page .beyond { stroke-width: 0.005; }
 .ses-page .truss-line, .ses-page .rafter-line { stroke-width: 0.012; }

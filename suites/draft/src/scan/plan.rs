@@ -236,8 +236,12 @@ impl<'a> Plans<'a> {
                 p.line(a, b, class);
             }
         }
-        let g = p.done();
-        (!g.paths.is_empty()).then_some(g)
+        let mut g = p.done();
+        let edge = Path { pts: vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]], class: format!("{class} hit"), closed: true };
+        (!g.paths.is_empty()).then(|| {
+            g.paths.push(edge);
+            g
+        })
     }
 
     /// What a person could still show: the pieces of these floors that are
@@ -256,9 +260,7 @@ impl<'a> Plans<'a> {
                 if traces.iter().any(|x| trace_name(x) == trace_name(&t)) {
                     continue;
                 }
-                let Some(mut g) = self.trace(&t, "ghost") else { continue };
-                g.paths.push(Path { pts: vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]], class: "ghost hit".into(), closed: true });
-                out.push(g);
+                out.extend(self.trace(&t, "ghost"));
             }
         }
         for t in &self.model.things {
@@ -392,7 +394,7 @@ fn settle(groups: &mut [Group]) {
     let lines: Vec<([f64; 4], f64)> = groups
         .iter()
         .flat_map(|g| &g.paths)
-        .filter(|p| p.class != "hit")
+        .filter(|p| !p.class.ends_with("hit"))
         .flat_map(|p| {
             // Letters over a wall's grey or a beam are worse than over a
             // joist.

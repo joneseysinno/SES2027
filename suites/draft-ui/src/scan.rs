@@ -970,7 +970,7 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
             for (k, s) in list.iter().enumerate() {
                 button { key: "{s.number}", class: if k == i { "dw-chip on" } else { "dw-chip" }, onclick: move |_| { at.set(k); picked.set(None); }, "{s.number} {s.title}" }
             }
-            span { class: "sc-count", "{list.len()} sheets, made from the drawing. Each plan shows what holds up its floor or roof. Click a piece to see why it is there." }
+            span { class: "sc-count", "{list.len()} sheets, made from the drawing" }
             if can_edit && !sheet.key.is_empty() {
                 button { class: if more() { "dw-chip on" } else { "dw-chip" }, onclick: move |_| more.toggle(), "Show more" }
             }
@@ -984,6 +984,8 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
         }
         if more() {
             p { class: "muted", "Blue is not on the sheet. Click a wall, a door or something the architect drew, such as an island, to show it." }
+        } else if !sheet.key.is_empty() {
+            p { class: "muted", "Shown: what holds this up or braces it. Click a piece to see why it is there." }
         }
         if let Some(c) = card {
             div { class: "sc-tools",
