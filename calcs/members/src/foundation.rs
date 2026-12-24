@@ -72,7 +72,8 @@ impl Method for FoundationCalc {
         // 22.5.5.1(c), not 2√f′c, and bars count only where developed.
         // 4.0.0 (2026-12-24): a blank SDS is missing, not zero (ADR 0169).
         // 4.1.0: gives its loads and bearing to other sheets (ADR 0170).
-        MethodVersion::new(4, 1, 0)
+        // 4.2.0: with no load from above it does not pass (ADR 0174).
+        MethodVersion::new(4, 2, 0)
     }
 
     /// The project's design criteria pick the ASCE 7 edition of the load
