@@ -66,6 +66,10 @@ pub struct Supplied {
     pub from: Vec<NodeRef>,
 }
 
+/// The reading of a wall's openings, as a table of `x_ft`, `width_ft`,
+/// `sill_ft` and `height_ft` from the wall's start and bottom (ADR 0176).
+pub const OPENINGS: &str = "openings";
+
 /// Reads things for checks. The system store implements it.
 pub trait ThingReader: Send + Sync {
     fn read(&self, thing: NodeRef, reading: &str) -> SesResult<ThingRead>;

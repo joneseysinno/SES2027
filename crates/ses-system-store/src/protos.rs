@@ -1104,6 +1104,70 @@ pub fn draw_at(
     Ok((done.revision, ids))
 }
 
+/// Put an opening made from `proto` in `wall` (ADR 0176), its left edge
+/// `along` from the wall's start. It hangs from its head on the wall's
+/// front face and goes right through, so it moves with the wall.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_opening(
+    store: &Store<'_>,
+    graph: &dyn Graph,
+    who: &Principal,
+    project: NodeRef,
+    base: u64,
+    proto: &ProtoRef,
+    wall: &ThingId,
+    along: Length,
+) -> SesResult<(u64, ThingId)> {
+    graph.declare(SPACES)?;
+    let r = load_protos(graph)?.resolve(proto).map_err(invalid)?;
+    let vals = values_of(&r, &BTreeMap::new());
+    let saved = store.load(who, project)?;
+    let on = saved
+        .model
+        .get(wall)
+        .ok_or_else(|| invalid(format!("{wall} is not in this system")))?;
+    let mut t = Thing::new("new:opening", r.kind.clone(), r.level.unwrap_or(Level::Element));
+    t.name = r.name.clone();
+    t.parent = Some(wall.clone());
+    let key = t.id.clone();
+    let [_, thick, _] = on.body.sizes();
+    let (width, height) = (length_value(&vals, "width", proto)?, length_value(&vals, "height", proto)?);
+    t.body = ses_system::Body::new_box(width, height, thick);
+    t.place = Some(ses_system::Place {
+        on: wall.clone(),
+        face: "front".into(),
+        at: [along, sill_of(&vals)? + height],
+        gap: Length::ZERO,
+        turn: 0,
+        flip: true,
+        locked: false,
+    });
+    let mut model = saved.model.clone();
+    model.things.push(t);
+    let version = graph.version(&proto_node(proto))?;
+    let mut made = None;
+    let done = store.save_then(who, project, base, saved.root.as_ref(), &model, &saved.flows, |ids| {
+        made = Some(ids[&key]);
+        Ok(vec![Op::LinkAs(of_edge(ids[&key], proto, version))])
+    })?;
+    let made = made.ok_or_else(|| invalid("the opening was not saved"))?;
+    Ok((done.revision, ThingId::new(made.to_string())))
+}
+
+/// How far an opening's bottom is above its wall's; a door's is zero.
+fn sill_of(values: &[ValueOf]) -> SesResult<Length> {
+    match values.iter().find(|v| v.name == "sill") {
+        None => Ok(Length::ZERO),
+        Some(v) => match v.number() {
+            Some(n) if n >= 0.0 => Ok(Length::from_in_f64(n)),
+            _ => Err(invalid(format!("sill must be a length, zero or more, not \"{}\"", v.text))),
+        },
+    }
+}
+
+/// An opening in a wall is `draw-by opening` (ADR 0176).
+pub const OPENING: &str = "opening";
+
 /// One end of a connection: the thing, and its port the connection takes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct End {
@@ -1358,11 +1422,24 @@ pub fn fit(
         .iter_mut()
         .find(|t| &t.id == thing)
         .ok_or_else(|| invalid(format!("{thing} is not in this system")))?;
-    let body = fitted_body(&t.body, &vals)?;
-    if body == t.body {
+    let opening = match made_from(graph, node)? {
+        Some(m) if load_protos(graph)?.resolve(&m.proto).map_err(invalid)?.draw_by.as_deref() == Some(OPENING) => Some(m.proto),
+        _ => None,
+    };
+    let was = t.clone();
+    if let Some(of) = opening {
+        // Its width and height lie in the wall's face, hung from the head.
+        let (w, h) = (length_value(&vals, "width", &of)?, length_value(&vals, "height", &of)?);
+        t.body = t.body.resized(0, w).and_then(|b| b.resized(1, h)).map_err(invalid)?;
+        if let Some(p) = t.place.as_mut() {
+            p.at[1] = sill_of(&vals)? + h;
+        }
+    } else {
+        t.body = fitted_body(&t.body, &vals)?;
+    }
+    if *t == was {
         return Ok(saved.revision);
     }
-    t.body = body;
     Ok(store
         .save(who, project, base, saved.root.as_ref(), &model, &saved.flows)?
         .revision)

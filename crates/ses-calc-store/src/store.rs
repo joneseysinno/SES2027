@@ -307,6 +307,26 @@ impl CalcStore {
         Ok(())
     }
 
+    /// Have a sheet read more inputs from `thing`, which it checks, and run
+    /// it once with what they say now. What was typed there gives way.
+    pub fn read_also(&self, p: &Principal, id: NodeRef, thing: NodeRef, reads: Vec<ThingInput>) -> SesResult<()> {
+        let (project, rec) = self.may_cover(p, id, thing)?;
+        not_issued(&rec)?;
+        let have = self.reads_of(id)?;
+        let more: Vec<Op> = reads.iter().filter(|r| r.thing == thing && !have.contains(r)).map(|r| Op::Link(read_edge(id, r))).collect();
+        if more.is_empty() {
+            return Ok(());
+        }
+        let made = self.graph.apply(more)?;
+        let version = self.graph.version(&id)?;
+        if let Err(e) = self.run_again(id, project, rec, version) {
+            // A sheet that cannot run on it keeps what it had.
+            self.graph.apply(made.into_iter().map(Op::Unlink).collect())?;
+            return Err(e);
+        }
+        Ok(())
+    }
+
     /// Take `thing` off a sheet, with what the sheet reads from it.
     pub fn uncover(&self, p: &Principal, id: NodeRef, thing: NodeRef) -> SesResult<()> {
         let rec = self.may_cover(p, id, thing)?;

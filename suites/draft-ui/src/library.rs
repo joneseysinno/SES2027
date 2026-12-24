@@ -10,6 +10,7 @@ use crate::detail_art::{ART, ART_CSS, art};
 use ses_draw::{Detail, Drawing, Edit, Holds, View};
 use ses_ports::NodeRef;
 use ses_shapes::{Family, Outline, Section};
+use ses_view::opening::Opening;
 use ses_ui::{use_action, use_api};
 use suite_draft::client;
 use suite_draft::dto::{ConnectRequest, DrawnDto, HardwareDto, JunctionDto, ProtoDto, ProtoEditRequest};
@@ -110,10 +111,39 @@ pub struct Taken {
     /// The window's tool.
     pub tool: &'static str,
     pub hint: &'static str,
+    /// What the opening tool places, for a door or window. The window adds
+    /// the walls.
+    pub opening: Option<Opening>,
 }
 
-/// Which generic one a prototype is, by its kind.
+/// The pictures after [`GENERIC`]'s: a door, a window, a plain opening.
+const DOOR: usize = GENERIC.len();
+
+/// A door, window or plain opening as the window places it (ADR 0176);
+/// None when its sizes are not plain lengths.
+fn opening(p: &ProtoDto) -> Option<Opening> {
+    let text = |n: &str| p.values.iter().find(|v| v.name == n).map(|v| v.text.as_str());
+    let inches = |n: &str| ses_units::parse(text(n)?, ses_units::System::Imperial).ok().map(|l| l.to_in_f64());
+    let count = |n: &str| text(n).and_then(|t| t.trim().parse::<f64>().ok()).unwrap_or(1.0);
+    Some(Opening {
+        name: p.name.clone(),
+        width_in: inches("width")?,
+        height_in: inches("height")?,
+        sill_in: inches("sill")?,
+        pack_in: 1.5 * (count("kings") + count("trimmers")),
+        walls: Vec::new(),
+    })
+}
+
+/// Which picture and group a prototype has, by its kind: a generic one's, or
+/// an opening's after them.
 fn generic_of(kind: &str) -> usize {
+    match kind {
+        "filler/door" => return DOOR,
+        "filler/window" => return DOOR + 1,
+        "void/opening" => return DOOR + 2,
+        _ => {}
+    }
     GENERIC
         .iter()
         .position(|(id, ..)| kind.contains(id.trim_start_matches("generic/")))
@@ -131,6 +161,10 @@ fn shelf_of(generic: usize) -> Shelf {
 
 /// The tool a prototype is drawn with; None when it is not drawn by hand.
 fn taken(p: &ProtoDto) -> Option<Taken> {
+    if p.draw_by == "opening" {
+        let hint = "Point at a wall and click; or type how far from its nearer end, then Enter";
+        return Some(Taken { proto: p.id.clone(), label: p.name.clone(), tool: "opening", hint, opening: Some(opening(p)?) });
+    }
     let g = GENERIC[generic_of(&p.kind)];
     let tool = match p.draw_by.as_str() {
         "point" => "point",
@@ -145,6 +179,7 @@ fn taken(p: &ProtoDto) -> Option<Taken> {
         label: p.name.clone(),
         tool,
         hint: if tool == g.2 { g.3 } else { "Click its corners; Enter finishes" },
+        opening: None,
     })
 }
 
@@ -219,6 +254,9 @@ fn pictogram(i: usize) -> &'static str {
         2 => r#"<path class="top" d="M26 12L32 9L38 12L32 15Z"/><path class="side" d="M26 12L32 15V55L26 52Z"/><path class="side" d="M32 15L38 12V52L32 55Z"/>"#,
         3 => r#"<path class="top" d="M4 32L32 20L60 32L32 44Z"/><path class="side" d="M4 32L32 44V49L4 37Z"/><path class="side" d="M32 44L60 32V37L32 49Z"/>"#,
         4 => r#"<path class="top" d="M4 40L24 20L60 28L40 48Z"/><path class="side" d="M4 40L40 48V52L4 44Z"/><path class="side" d="M40 48L60 28V32L40 52Z"/>"#,
+        6 => r#"<path class="side" d="M12 58V6H52V58H46V12H18V58Z"/><path class="top" d="M18 12H46V58H18Z"/><path class="line" d="M41 35V39M23 17H41V31H23ZM23 38H36V53H23Z"/>"#,
+        7 => r#"<path class="side" d="M8 10H56V54H8ZM14 16V48H50V16Z" fill-rule="evenodd"/><path class="line" d="M32 16V48M14 32H50M19 27L26 20M37 27L44 20"/>"#,
+        8 => r#"<path class="side" d="M4 6H60V58H46V16H18V58H4Z"/><path class="line" d="M18 58H46"/>"#,
         _ => r#"<path class="side" d="M4 34L44 50V58L4 42Z"/><path class="top" d="M4 34L18 28L58 44L44 50Z"/><path class="side" d="M44 50L58 44V52L44 58Z"/><path class="line" d="M11 31V20L51 36V47"/>"#,
     }
 }
@@ -733,7 +771,7 @@ pub fn Library(
                     div { class: "lib-grid",
                         for (i, (id, label, tool, hint)) in GENERIC.into_iter().enumerate().filter(|(i, _)| shelf_of(*i) == shelf) {
                             LibraryCard { key: "{id}", picture: i, note: "", on: system.as_deref() == Some(id), disabled: !ready, on_take: on_system,
-                                take: Taken { proto: id.to_string(), label: label.to_string(), tool, hint } }
+                                take: Taken { proto: id.to_string(), label: label.to_string(), tool, hint, opening: None } }
                         }
                     }
                     for (i, (_, label, ..)) in GENERIC.into_iter().enumerate().filter(|(i, _)| shelf_of(*i) == shelf) {
@@ -743,6 +781,15 @@ pub fn Library(
                                 for (_, t, note) in own.iter().filter(|o| o.0 == i) {
                                     LibraryCard { key: "{t.proto}", picture: i, note: note.clone(), on: system.as_deref() == Some(t.proto.as_str()), disabled: !ready, on_take: on_system, take: t.clone() }
                                 }
+                            }
+                        }
+                    }
+                    if shelf == Shelf::Assemblies && own.iter().any(|o| o.0 >= DOOR) {
+                        h4 { "Doors and windows" }
+                        p { class: "dw3-note", "They go in a wall you have drawn. Its framing fits around them." }
+                        div { class: "lib-grid",
+                            for (i, t, note) in own.iter().filter(|o| o.0 >= DOOR) {
+                                LibraryCard { key: "{t.proto}", picture: *i, note: note.clone(), on: system.as_deref() == Some(t.proto.as_str()), disabled: !ready, on_take: on_system, take: t.clone() }
                             }
                         }
                     }
@@ -830,5 +877,40 @@ mod tests {
         assert_eq!(tool("system/column", "point"), Some("point"));
         assert_eq!(tool("floor/deck", "polygon"), Some("outline"));
         assert_eq!(tool("connection", "ports"), None);
+    }
+
+    #[test]
+    fn a_door_is_placed_by_its_rough_opening_and_is_not_a_wall() {
+        let all = ses_system::builtin_protos().unwrap();
+        let mut seen = 0;
+        for id in all.protos.keys() {
+            let r = all.resolve(id).unwrap();
+            if r.draw_by.as_deref() != Some("opening") {
+                continue;
+            }
+            seen += 1;
+            let values = r.params.iter().map(|p| suite_draft::dto::ProtoValueDto { name: p.item.name.clone(), text: p.item.text.clone(), from: String::new() }).collect();
+            let p = ProtoDto {
+                own: false,
+                came_from: None,
+                office_changed: false,
+                id: id.as_str().into(),
+                name: r.name.clone(),
+                kind: r.kind.as_str().into(),
+                draw_by: "opening".into(),
+                from: None,
+                connection: false,
+                checked: true,
+                values,
+                ports: Vec::new(),
+            };
+            assert!(generic_of(&p.kind) >= DOOR, "{}", p.kind);
+            let t = taken(&p).unwrap();
+            let o = t.opening.unwrap();
+            assert_eq!(t.tool, "opening");
+            // Heads line up at 6'-10 1/2".
+            assert!(o.width_in >= 34.0 && (o.sill_in + o.height_in - 82.5).abs() < 1e-6 && o.pack_in >= 3.0, "{o:?}");
+        }
+        assert_eq!(seen, 7);
     }
 }

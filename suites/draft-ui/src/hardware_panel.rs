@@ -182,6 +182,39 @@ pub fn HardwarePicker(
     }
 }
 
+/// A drawn wall's own shear wall check: opened, started, or told to read the
+/// wall's openings (ADR 0176).
+#[component]
+pub fn CheckOf(project: String, part: UpliftFromDto, on_changed: EventHandler<()>) -> Element {
+    let api = use_api();
+    let action = use_action();
+    let pid = project.clone();
+    let sheets = use_get::<Vec<WallSheetDto>>(move || client::wall_sheets(&pid));
+    let sheets = match &*sheets.read() {
+        Some(Ok(v)) => v.clone(),
+        _ => Vec::new(),
+    };
+    let set = {
+        let project = project.clone();
+        move |(wall, body): (String, WallCheckRequest)| {
+            let Ok(pid) = project.parse::<NodeRef>() else { return };
+            let api = api.clone();
+            action.run(async move {
+                client::set_wall_check(&api, pid, &wall, &body).await?;
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
+    rsx! {
+        div { class: "hw-from",
+            div { class: "hw-sum", span { "Shear wall check" } }
+            Part { project, part: UpliftFromDto { name: "Uplift from it".into(), ..part }, sheets, busy: action.busy(), on_set: set }
+            {action.error()}
+        }
+    }
+}
+
 /// Where the uplift at a detail comes from: the wall's shear wall check and
 /// those of the walls above it, each opened, started or picked here.
 #[component]
@@ -284,7 +317,8 @@ fn sentence(s: &str) -> String {
 #[component]
 fn Part(project: String, part: UpliftFromDto, sheets: Vec<WallSheetDto>, busy: bool, on_set: EventHandler<(String, WallCheckRequest)>) -> Element {
     let wall = part.wall.clone();
-    let send = move |sheet: Option<NodeRef>, off: bool| on_set.call((wall.clone(), WallCheckRequest { sheet, off }));
+    let ask = move |body: WallCheckRequest| on_set.call((wall.clone(), body));
+    let send = { let ask = ask.clone(); move |sheet: Option<NodeRef>, off: bool| ask(WallCheckRequest { sheet, off, follow: false }) };
     let choices: Vec<ses_ui::Choice> = sheets
         .iter()
         .map(|s| ses_ui::Choice { id: s.id.to_string(), label: s.title.clone(), about: "Use this sheet for the wall".into(), group: "Shear wall sheets".into() })
@@ -300,6 +334,10 @@ fn Part(project: String, part: UpliftFromDto, sheets: Vec<WallSheetDto>, busy: b
                 div { class: "hw-ask",
                     button { class: "dw-chip", title: "Open the sheet {part.title}",
                         onclick: move |_| { navigator().push(format!("/projects/{project}/engineering/runs/{sheet}")); }, "Open its check" }
+                    if part.follow {
+                        button { class: "dw-chip", disabled: busy, title: "The sheet reads this wall's length, height and openings from the drawing from now on. What was typed for them there is replaced.",
+                            onclick: move |_| ask(WallCheckRequest { sheet: Some(sheet), off: false, follow: true }), "Use the drawing's openings" }
+                    }
                     button { class: "dw-chip", disabled: busy, title: "This sheet does not check this wall. The sheet itself is kept.",
                         onclick: { let send = send.clone(); move |_| send(Some(sheet), true) }, "Not this one" }
                 }

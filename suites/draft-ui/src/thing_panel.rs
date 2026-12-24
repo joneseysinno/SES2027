@@ -24,6 +24,9 @@ pub fn ThingPanel(
     /// The corner straps its shear wall check asks for, when it is a wall.
     #[props(default)]
     corners: Option<suite_draft::dto::CornersDto>,
+    /// Its own shear wall check, when it is a wall.
+    #[props(default)]
+    check: Option<suite_draft::dto::UpliftFromDto>,
     on_changed: EventHandler<()>,
 ) -> Element {
     let api = use_api();
@@ -233,6 +236,7 @@ pub fn ThingPanel(
     // A joined detail is where its two things meet: it has no corner,
     // length or turn of its own.
     let detail = p.kind.starts_with("connection");
+    let fixed = detail || p.in_wall_in.is_some();
     let pairs: Vec<(String, String)> = p.values.iter().map(|v| (v.name.clone(), v.text.clone())).collect();
     let table = crate::hardware_panel::table_of(&pairs);
 
@@ -255,7 +259,24 @@ pub fn ThingPanel(
                     },
                 }
             }
-            if !detail { div { class: "dw3-row",
+            // A door or window is by its wall's ends (ADR 0176). Its width,
+            // height and sill are values of its own, below.
+            if let (Some(long), Some(wide)) = (p.in_wall_in, p.length_in) {
+                for (label, now, start) in [("From the wall's start", at[0], true), ("To the wall's end", long - at[0] - wide, false)] {
+                    div { key: "{label}", class: "dw3-row",
+                        span { "{label}" }
+                        ses_ui::EngineerInput { compact: true, live: false, text: fmt(now), on_text: {
+                            let place = place.clone();
+                            move |t: String| if let Some(u) = read(&t) {
+                                let u = if start { u } else { long - wide - u };
+                                place(PlaceRequest { at_in: Some([u, at[1]]), ..Default::default() })
+                            }
+                        } }
+                    }
+                }
+                p { class: "dw3-note", "Width, height and sill are the rough opening. The header, kings and trimmers are starting sizes; nothing checks them yet." }
+            }
+            if !fixed { div { class: "dw3-row",
                 span { "Corner at" }
                 ses_ui::EngineerInput { compact: true, live: false, text: fmt(at[0]), on_text: {
                     let place = place.clone();
@@ -266,7 +287,7 @@ pub fn ThingPanel(
                     move |t: String| if let Some(v) = read(&t) { place(PlaceRequest { at_in: Some([at[0], v]), ..Default::default() }) }
                 } }
             } }
-            if let Some(len) = p.length_in.filter(|_| !detail) {
+            if let Some(len) = p.length_in.filter(|_| !fixed) {
                 div { class: "dw3-row",
                     span { "Length" }
                     ses_ui::EngineerInput { compact: true, live: false, text: fmt(len), on_text: {
@@ -276,7 +297,7 @@ pub fn ThingPanel(
                 }
             }
             div { class: "dw3-row",
-                if !detail {
+                if !fixed {
                     button { class: "dw-chip", title: "Turn a quarter turn about its corner", disabled: action.busy(),
                         onclick: {
                             let place = place.clone();
@@ -294,6 +315,7 @@ pub fn ThingPanel(
                     button { class: "dw-chip", disabled: action.busy(), onclick: update, "Update" }
                 }
             }
+            if let Some(c) = check.clone() { crate::hardware_panel::CheckOf { project: project.clone(), part: c, on_changed } }
             if let Some(c) = corners.clone() { crate::hardware_panel::CornersFrom { project: project.clone(), corners: c } }
             if let Some(table) = table {
                 {

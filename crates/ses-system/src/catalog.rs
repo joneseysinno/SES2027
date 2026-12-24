@@ -63,6 +63,7 @@ pub fn builtin_protos() -> Result<crate::Protos, String> {
     let mut list = crate::parse_protos(include_str!("../kinds/building.protos"))?;
     list.extend(crate::parse_protos(include_str!("../kinds/framing.protos"))?);
     list.extend(crate::parse_protos(include_str!("../kinds/generic.protos"))?);
+    list.extend(crate::parse_protos(include_str!("../kinds/openings.protos"))?);
     let protos = crate::Protos::new(list)?;
     protos.check(&builtin()?)?;
     Ok(protos)

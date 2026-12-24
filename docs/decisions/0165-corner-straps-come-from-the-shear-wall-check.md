@@ -28,5 +28,4 @@ corners of its openings. The sheet sizes the strap; nothing drew it.
 ## Not yet
 
 * Blocking is drawn as one board through the studs, not cut between them.
-* A drawn wall cannot yet be given an opening in the window, so the panel says
-  that the sheet has one and the drawing has none.
+* Openings are drawn in walls since ADR 0176.

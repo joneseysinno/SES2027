@@ -21,6 +21,7 @@
 //! * [`pick`]: exact CPU ray march over part fields.
 //! * [`snap`]: snapping that proposes relationships, never coordinates.
 //! * [`make`]: tools that draw new parts and relationships (ADR 0027).
+//! * [`opening`]: a door or window placed along a wall (ADR 0176).
 //! * [`handles`]: points the host says can be dragged (ADR 0095).
 //! * [`graph3d`]: the 3D graph editor's window maths (ADRs 0114–0116).
 //! * [`Controls::six_dof`]: a 3D mouse (SpaceMouse) drives the camera.
@@ -37,6 +38,7 @@ pub mod handles;
 pub mod lvec;
 pub mod make;
 pub mod nodes;
+pub mod opening;
 pub mod pick;
 pub mod readout;
 pub mod scene;
