@@ -3194,7 +3194,7 @@ impl ses_ports::BuildingSource for OneFloor {
         Ok(None)
     }
     fn surface_loads(&self, _: NodeRef) -> ses_ports::SesResult<Vec<ses_ports::SurfaceLoads>> {
-        Ok(vec![ses_ports::SurfaceLoads { kind: "floor".into(), name: "Main floor".into(), psf: vec![("D".into(), 15.0), ("L".into(), 40.0)] }])
+        Ok(vec![ses_ports::SurfaceLoads { id: "main".into(), kind: "floor".into(), name: "Main floor".into(), psf: vec![("D".into(), 15.0), ("L".into(), 40.0)] }])
     }
 }
 

@@ -1480,6 +1480,21 @@ impl CalcStore {
             }
         }
         for (field, list) in fields {
+            // What the drawing works out, it works out for all of them at
+            // once: only it knows which place is the worst (ADR 0164).
+            let things: Vec<NodeRef> = list.iter().map(|r| r.thing).collect();
+            if let Some(reader) = &self.things
+                && let Some(s) = reader.supply(&things, &list[0].reading)?
+            {
+                for (i, n) in s.from.iter().enumerate() {
+                    let version = Some(self.graph.version(n)?);
+                    bindings.insert(format!("{GEO_PREFIX}{field}#{i}"), BindingRec { lost: false, source: Some(*n), version, revision: 0 });
+                }
+                if !method.fill(&mut input, field, s.value) {
+                    return Err(SesError::Internal(format!("bad link path '{field}'")));
+                }
+                continue;
+            }
             let many = list.len() > 1;
             let mut got: Option<Value> = None;
             for (k, r) in list.iter().enumerate() {

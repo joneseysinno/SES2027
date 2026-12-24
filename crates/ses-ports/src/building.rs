@@ -21,6 +21,9 @@ use crate::roles::Principal;
 /// (ADR 0110): what a drawn floor, roof or deck puts on what holds it up.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SurfaceLoads {
+    /// Its id in the criteria (`roof`), for a load row that follows it.
+    #[serde(default)]
+    pub id: String,
     /// `roof`, `floor`, `deck`, `garage`, `stairs`, `attic`, `wall`, `other`.
     pub kind: String,
     pub name: String,

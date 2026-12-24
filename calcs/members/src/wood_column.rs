@@ -112,6 +112,14 @@ impl Method for WoodColumnCalc {
         serde_json::to_value(WoodColumnInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
+    /// The tributary areas the drawing works out go in with the typed ones.
+    fn fill(&self, input: &mut Value, path: &str, value: Value) -> bool {
+        if path == ses_calc::loads::DRAWN_LOADS {
+            return ses_calc::loads::put_drawn(input, "/areas", value);
+        }
+        ses_calc::schema::set(input, path, value)
+    }
+
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
         let mut input: WoodColumnInput = inputs.parse()?;
         if let Some(k) = ses_criteria::bound_asce7(&inputs) {

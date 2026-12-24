@@ -60,6 +60,10 @@ pub struct TypedLoad {
     pub label: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source: String,
+    /// The row comes from the drawing (ADR 0164): it is written again each
+    /// time the sheet reads the drawing. Rows an engineer adds are kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drawn: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub surface_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -91,6 +95,28 @@ pub struct TypedLoad {
     pub from_ft: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_ft: Option<f64>,
+}
+
+/// Where a method takes the load rows the drawing works out.
+pub const DRAWN_LOADS: &str = "/drawn_loads";
+
+/// Put the drawing's rows in the list at `path`, in place of the ones it
+/// gave before. Rows an engineer added stay where they are, because an
+/// expression typed in one goes by its place (`/loads/2/dead`): a drawn row
+/// that is gone is left blank when a typed one follows it.
+pub fn put_drawn(input: &mut Value, path: &str, rows: Value) -> bool {
+    let Value::Array(rows) = rows else { return false };
+    let is_drawn = |r: &Value| r.get("drawn").and_then(Value::as_bool).unwrap_or(false);
+    let mut out = input.pointer(path).and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut new = rows.into_iter();
+    for r in out.iter_mut().filter(|r| is_drawn(r)) {
+        *r = new.next().unwrap_or_else(|| serde_json::json!({ "label": "No longer drawn", "drawn": true }));
+    }
+    out.extend(new);
+    while out.last().is_some_and(|r| is_drawn(r) && r.get("cases").is_none()) {
+        out.pop();
+    }
+    crate::schema::set(input, path, Value::Array(out))
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -647,6 +673,20 @@ fn push_id(ids: &mut Vec<String>, v: Option<&Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drawn_rows_are_replaced_and_typed_rows_keep_their_place() {
+        let row = |l: &str, drawn: bool| serde_json::json!({ "label": l, "drawn": drawn, "cases": [] });
+        let labels = |v: &Value| v["loads"].as_array().unwrap().iter().map(|r| r["label"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let mut v = serde_json::json!({ "loads": [row("a", true), row("b", true), row("drift", false)] });
+        assert!(put_drawn(&mut v, "/loads", serde_json::json!([row("c", true)])));
+        assert_eq!(labels(&v), ["c", "No longer drawn", "drift"]);
+        assert!(put_drawn(&mut v, "/loads", serde_json::json!([row("d", true), row("e", true), row("f", true)])));
+        assert_eq!(labels(&v), ["d", "e", "drift", "f"]);
+        assert!(put_drawn(&mut v, "/loads", serde_json::json!([])));
+        assert_eq!(labels(&v), ["No longer drawn", "No longer drawn", "drift"]);
+    }
+
     use serde_json::json;
 
     #[test]

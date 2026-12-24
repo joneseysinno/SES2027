@@ -58,9 +58,23 @@ pub struct ThingAbout {
     pub props: std::collections::BTreeMap<String, String>,
 }
 
+/// What the drawing works out for the members of one sheet together (ADR
+/// 0161): the value for the input, and every thing it was read from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Supplied {
+    pub value: serde_json::Value,
+    pub from: Vec<NodeRef>,
+}
+
 /// Reads things for checks. The system store implements it.
 pub trait ThingReader: Send + Sync {
     fn read(&self, thing: NodeRef, reading: &str) -> SesResult<ThingRead>;
+
+    /// A reading worked out from the drawing round `things`, for the worst
+    /// of them (`carried.beam/loads`). `None`: not a reading of that sort.
+    fn supply(&self, _things: &[NodeRef], _reading: &str) -> SesResult<Option<Supplied>> {
+        Ok(None)
+    }
 
     /// The check slots of `project` (step 6): each thing that plays a role
     /// a method checks, as (thing, role, method).
