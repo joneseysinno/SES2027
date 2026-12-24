@@ -34,6 +34,7 @@ pub fn router(store: Arc<CalcStore>) -> Router {
         .route("/projects/{id}/checks", post(create_check))
         .route("/projects/{id}/slots", get(slots))
         .route("/projects/{id}/run", post(run_flows))
+        .route("/projects/{id}/refresh", post(refresh))
         .route("/projects/{id}/sheets", get(sheet_plan).post(make_sheets))
         .route("/projects/{id}/sheets/rule", get(sheet_rule).put(save_sheet_rule))
         .route("/nodes/{id}/covers", get(covers))
@@ -42,6 +43,26 @@ pub fn router(store: Arc<CalcStore>) -> Router {
         .route("/projects/{id}/schedule", get(schedule))
         .route("/things/{id}/checks", get(checks_of))
         .with_state(store)
+}
+
+/// Do `f` to a calc, then bring what reads it up to date.
+async fn then_refresh(
+    store: Arc<CalcStore>,
+    p: Principal,
+    f: impl FnOnce(&CalcStore, &Principal) -> ses_ports::SesResult<CalcNodeDto> + Send + 'static,
+) -> Result<Json<CalcNodeDto>, SesError> {
+    let by = p.clone();
+    let node = blocking_raw(store.clone(), move |st| f(st, &p)).await?;
+    store.changed(&by, node.project);
+    Ok(Json(node))
+}
+
+async fn refresh(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<RefreshDto>, SesError> {
+    blocking(s, move |st| st.refresh(&p, id)).await
 }
 
 async fn methods(State(s): S) -> Json<Vec<MethodInfo>> {
@@ -85,8 +106,8 @@ async fn create(
     Path(id): Path<NodeRef>,
     Json(body): Json<NewNode>,
 ) -> Result<(StatusCode, Json<CalcNodeDto>), SesError> {
-    let node = blocking_raw(s, move |st| st.create(&p, id, body)).await?;
-    Ok((StatusCode::CREATED, Json(node)))
+    let node = then_refresh(s, p, move |st, p| st.create(p, id, body)).await?;
+    Ok((StatusCode::CREATED, node))
 }
 
 async fn create_check(
@@ -198,7 +219,7 @@ async fn save(
     Query(expect): Query<ExpectVersion>,
     Json(body): Json<SaveNode>,
 ) -> Result<Json<CalcNodeDto>, SesError> {
-    blocking(s, move |st| st.save(&p, id, body, expect)).await
+    then_refresh(s, p, move |st, p| st.save(p, id, body, expect)).await
 }
 
 async fn delete(
@@ -206,7 +227,14 @@ async fn delete(
     Extension(p): Extension<Principal>,
     Path(id): Path<NodeRef>,
 ) -> Result<StatusCode, SesError> {
-    blocking_raw(s, move |st| st.delete(&p, id)).await?;
+    let by = p.clone();
+    let project = blocking_raw(s.clone(), move |st| {
+        let project = st.project_of_calc(id)?;
+        st.delete(&p, id)?;
+        Ok(project)
+    })
+    .await?;
+    s.changed(&by, project);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -232,7 +260,7 @@ async fn upgrade(
     Path(id): Path<NodeRef>,
     Query(expect): Query<ExpectVersion>,
 ) -> Result<Json<CalcNodeDto>, SesError> {
-    blocking(s, move |st| st.upgrade(&p, id, expect)).await
+    then_refresh(s, p, move |st, p| st.upgrade(p, id, expect)).await
 }
 
 async fn issue(
@@ -275,7 +303,7 @@ async fn set_links(
     Query(expect): Query<ExpectVersion>,
     Json(body): Json<SetLinks>,
 ) -> Result<Json<CalcNodeDto>, SesError> {
-    blocking(s, move |st| st.set_links(&p, id, body, expect)).await
+    then_refresh(s, p, move |st, p| st.set_links(p, id, body, expect)).await
 }
 
 async fn auto_link(
@@ -284,7 +312,7 @@ async fn auto_link(
     Path(id): Path<NodeRef>,
     Query(expect): Query<ExpectVersion>,
 ) -> Result<Json<CalcNodeDto>, SesError> {
-    blocking(s, move |st| st.auto_link(&p, id, expect)).await
+    then_refresh(s, p, move |st, p| st.auto_link(p, id, expect)).await
 }
 
 async fn get_alternates(

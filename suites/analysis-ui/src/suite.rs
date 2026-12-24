@@ -161,6 +161,7 @@ fn AnalysisSuite(selection: Selection) -> Element {
                     calculator,
                     title: String::new(),
                     input: None,
+                    ..NewRun::default()
                 };
                 let run = client::create_run(&api, project_ref, &body).await?;
                 nav.push(run_path(scope, &run.id.to_string()));

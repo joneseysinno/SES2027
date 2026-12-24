@@ -180,7 +180,7 @@ pub fn CalcStatus(save: PageSave) -> Element {
             )
         } else if r.criteria_revision > 0 {
             format!(
-                "The design criteria changed after this was saved (it used revision {}). The result shown is from then.",
+                "A project value this sheet uses changed after it was saved (design criteria revision {} then). The result shown is from then.",
                 r.criteria_revision
             )
         } else {
@@ -437,6 +437,13 @@ fn LinkedInputs(
                             .cloned()
                             .collect();
                         let selected = l.value.map(|n| n.to_string()).unwrap_or_default();
+                        // A link to something else than a number (the building's
+                        // diaphragm) goes by its words, never by its id.
+                        let other = l
+                            .value_label
+                            .clone()
+                            .filter(|_| !selected.is_empty() && !choices.iter().any(|c| c.id.to_string() == selected))
+                            .map(|label| Choice::new(selected.clone(), label));
                         let now = l.value_now.map(|v| format!("{} {}", num(v), l.unit)).unwrap_or_default();
                         let symbols = choices.first().map(|v| v.symbols.join(" · ")).unwrap_or_default();
                         let field = l.field.clone();
@@ -451,6 +458,7 @@ fn LinkedInputs(
                                         choice: Some(selected),
                                         choices: std::iter::once(Choice::new("", "Entered on this calc"))
                                             .chain(choices.iter().map(|c| Choice::new(c.id.to_string(), format!("{}: {} {}", c.label, num(c.value), c.unit))))
+                                            .chain(other)
                                             .collect::<Vec<_>>(),
                                         on_choice: move |v: String| {
                                             let value = v.parse().ok();

@@ -10,7 +10,7 @@ use ses_ports::{NodeRef, SystemFunction};
 pub use ses_calc::MethodInfo as CalculatorInfo;
 pub use ses_calc::{Governing, MethodVersion};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NewRun {
     pub calculator: String,
     /// A short label for the run, such as "Pad A, 3rd pick".
@@ -19,6 +19,12 @@ pub struct NewRun {
     /// When omitted, the server fills the calculator's blank sheet.
     #[serde(default)]
     pub input: Option<Value>,
+    /// Expressions kept with `input`, by input path.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub exprs: std::collections::BTreeMap<String, String>,
+    /// The run this is a copy of: its links to project values are kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<NodeRef>,
 }
 
 /// One of the project's systems, with each thing in it and the checks of
@@ -188,14 +194,25 @@ pub struct CriteriaDto {
     pub history: Vec<HistoryEntryDto>,
 }
 
-/// One shared criteria value: a graph node calculators can link to.
+/// One value of the project: a graph node any sheet can link to. A design
+/// criteria value, or a result another sheet gives.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CriteriaValueDto {
     /// The value node (link target).
     pub id: NodeRef,
-    /// Stable key inside the project (`material/fc`, `surface/<id>/snow`).
+    /// Stable key inside the project (`material/fc`, `surface/<id>/snow`,
+    /// `roof_trusses/left/dead`). `ses_calc::exprs::full_name` of it is the
+    /// name an expression on any sheet may use.
     pub key: String,
     pub label: String,
+    /// What it belongs to ("Garage: main wind force resisting system").
+    #[serde(default)]
+    pub group: String,
+    /// The sheet that works it out, and its title. None: the design criteria.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calc: Option<NodeRef>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub calc_title: String,
     /// Quantity concept it denotes (`concrete.fc`), if typed.
     #[serde(default)]
     pub concept: Option<String>,

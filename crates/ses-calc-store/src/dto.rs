@@ -5,7 +5,7 @@ use serde_json::Value;
 use ses_calc::{Governing, MethodVersion};
 use ses_ports::NodeRef;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NewNode {
     /// A method id from `GET /api/calc/methods`.
     pub method: String,
@@ -20,6 +20,24 @@ pub struct NewNode {
     /// same concept, where there is exactly one.
     #[serde(default)]
     pub links: Option<Vec<LinkChoice>>,
+    /// Expressions kept with `input`, by input path.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub exprs: std::collections::BTreeMap<String, String>,
+    /// A copy of this calc: its links to project values are kept, so the
+    /// copy follows the project as the original does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<NodeRef>,
+}
+
+/// What bringing a project's sheets up to date did.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct RefreshDto {
+    /// The sheets run again, each after the sheets it reads.
+    pub updated: Vec<NodeRef>,
+    /// Sheets that passed before and do not now.
+    pub now_fail: Vec<NodeRef>,
+    /// Sheets left as they were, with why. They stay marked stale.
+    pub failed: Vec<(NodeRef, String)>,
 }
 
 /// An input read from a thing (system-core step 7): `field` (a JSON

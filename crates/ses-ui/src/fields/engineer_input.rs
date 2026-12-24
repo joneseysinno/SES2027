@@ -34,7 +34,9 @@
 //! it. The box then shows the number, marked ƒ; focus shows the
 //! expression again. `names` are the sheet's other numbers the expression
 //! may use (Tab completes them). While typing, a solver bubble shows the
-//! answer. `invalid` is the sheet's word that the stored expression cannot
+//! answer. Where the page gives [`super::ProjectNames`], a box also takes
+//! the project's values by name and has a chain button to pick one
+//! (ADR 0163). `invalid` is the sheet's word that the stored expression cannot
 //! be worked: the box is marked and the sheet does not run.
 //!
 //! **Where is it used?** `usage` (what this sheet does with it) and `uses`
@@ -44,6 +46,7 @@
 use dioxus::prelude::*;
 
 use super::cite::{Citation, EngineerInfoBody, InfoChoices, InfoMore, InfoTable, InfoTables};
+use super::project_names::{self, LinkButton, LinkPicker, ProjectNames};
 use super::unread::{Unread, UnreadInputs};
 use super::usage::{InputUse, UsageButton, UsagePanel, UsedByPanel};
 use crate::expr::{evaluate_with, explain, format_number};
@@ -205,6 +208,19 @@ fn completions<'a>(t: &str, names: &'a [NameValue]) -> (String, Vec<&'a NameValu
             .collect();
     }
     (word.to_string(), list)
+}
+
+/// [`completions`] among the sheet's names, then the project's values the
+/// box `unit` takes.
+fn offers(t: &str, unit: &str, names: &[NameValue], project: Option<ProjectNames>) -> (String, Vec<NameValue>) {
+    let (word, own) = completions(t, names);
+    let mut list: Vec<NameValue> = own.into_iter().cloned().collect();
+    if let Some(p) = project
+        && !names.iter().any(|n| n.name == word)
+    {
+        list.extend(project_names::begins(&word, unit, &p.0.peek(), 5 - list.len().min(5)));
+    }
+    (word, list)
 }
 
 /// `expr` with each name swapped for its number and unit (`L/2` ->
@@ -428,6 +444,10 @@ pub fn EngineerInput(
     // Enter added the item): put that into the box.
     let mut sent = use_signal(|| None::<String>);
 
+    // The project's values, where the page keeps expressions (ADR 0163).
+    let project = use_hook(try_consume_context::<ProjectNames>);
+    let mut picking = use_signal(|| false);
+
     // Escape was pressed: the change event that leaving the box fires is
     // not an entry.
     let mut dropped = use_signal(|| false);
@@ -455,6 +475,28 @@ pub fn EngineerInput(
     };
     let expr_mode = on_expr.is_some() && !text_mode;
     let stored_expr = expr.clone().filter(|e| expr_mode && !e.trim().is_empty());
+    let project = project.filter(|_| expr_mode && !plain);
+    // The sheet's names, and those of the project's values in play: there
+    // are hundreds, and one box names a few.
+    let own_names = names;
+    let names = {
+        let mut all = own_names.clone();
+        if let Some(p) = project {
+            let list = p.0.read();
+            for t in [stored_expr.clone(), typing()].into_iter().flatten() {
+                for n in project_names::resolve(&t, &own_names, &list).1 {
+                    if !all.iter().any(|a| a.name == n.name) {
+                        all.push(n);
+                    }
+                }
+            }
+        }
+        all
+    };
+    let link = match (&stored_expr, project) {
+        (Some(e), Some(p)) => project_names::linked(e, &own_names, &p.0.read()).cloned(),
+        _ => None,
+    };
     let first_render = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(true)));
     if *idle_text.peek() != idle {
         idle_text.set(idle.clone());
@@ -489,7 +531,7 @@ pub fn EngineerInput(
 
     // Number mode: hand a readable entry over. Answers the error, if any.
     let unit_c = unit.clone();
-    let names_c = names.clone();
+    let names_c = own_names.clone();
     let mut take_number = move |t: &str, commit: bool| -> Result<(), String> {
         let trimmed = t.trim();
         if trimmed.is_empty() {
@@ -504,11 +546,25 @@ pub fn EngineerInput(
             }
             return Err("Enter a value".into());
         }
+        // A project value is kept by its full name, however it was typed.
+        let (full, used) = match project {
+            Some(p) => project_names::resolve(trimmed, &names_c, &p.0.peek()),
+            None => (trimmed.to_string(), Vec::new()),
+        };
+        let trimmed = full.as_str();
         let v = if plain {
             read_plain(trimmed, integer)?
-        } else {
+        } else if used.is_empty() {
             read_with(trimmed, &unit_c, integer, &names_c)?
+        } else {
+            let all: Vec<NameValue> = names_c.iter().chain(&used).cloned().collect();
+            read_with(trimmed, &unit_c, integer, &all)?
         };
+        // Half a name may be another value's name (`wind_building_g` on the
+        // way to `wind_building_garage_v_ns`): hand it over when it is done.
+        if !commit && !used.is_empty() {
+            return Ok(());
+        }
         if commit && !plain_number(trimmed) {
             formula.set(Some((trimmed.to_string(), v)));
         }
@@ -616,13 +672,14 @@ pub fn EngineerInput(
     };
     let on_key = {
         let id = id.clone();
-        let names = names.clone();
+        let names = own_names.clone();
+        let unit = unit.clone();
         let mut take_number = take_key;
         move |e: KeyboardEvent| {
             if e.key() == Key::Tab && !text_mode && !e.modifiers().shift() {
                 let now = typing.peek().clone();
                 if let Some(t) = now {
-                    let (word, list) = completions(&t, &names);
+                    let (word, list) = offers(&t, &unit, &names, project);
                     if let Some(first) = list.first() {
                         e.prevent_default();
                         let done = format!("{}{}", &t[..t.len() - word.len()], first.name);
@@ -684,7 +741,7 @@ pub fn EngineerInput(
         } else {
             // The solver bubble: how the text was read and its answer,
             // live, with the value it will replace.
-            let (_, near) = completions(&t, &names);
+            let (_, near) = offers(&t, &unit, &own_names, project);
             let hint = if near.is_empty() {
                 String::new()
             } else {
@@ -693,6 +750,10 @@ pub fn EngineerInput(
                     .map(|n| format!("{} ({} {})", n.name, format_number(n.value), n.unit).replace(" )", ")"))
                     .collect();
                 format!("   Tab: {}", list.join(", "))
+            };
+            let t = match project {
+                Some(p) => project_names::resolve(&t, &own_names, &p.0.read()).0,
+                None => t,
             };
             match read_with(&t, &unit, integer, &names) {
                 Ok(v) => {
@@ -724,6 +785,7 @@ pub fn EngineerInput(
     } else if hovered() {
         match &stored_expr {
             Some(e) => value.map(|v| {
+                let e = link.as_ref().map_or_else(|| e.clone(), |l| format!("Linked to {}", l.title()));
                 let mut s = format!("{e} = {}", format_number(v));
                 if !unit.is_empty() {
                     s.push(' ');
@@ -913,6 +975,8 @@ pub fn EngineerInput(
     };
     let _ = read_only;
 
+    let linkable = project.is_some_and(|p| !p.0.read().is_empty()) && !read_only;
+    let link_title = link.as_ref().map(|l| l.title());
     let slot_class = if choice_mode {
         "eng-slot text choice"
     } else if text_mode {
@@ -935,14 +999,17 @@ pub fn EngineerInput(
                 span { class: "eng-mark",
                     if is_invalid {
                         em { class: "eng-invalid", title: "The sheet will not run until this is fixed", "!" }
-                    } else if let Some(e) = stored_expr.clone() {
+                    } else if let Some(e) = stored_expr.clone().filter(|_| link.is_none()) {
                         em { class: "eng-fx", title: "Worked from {e}", "ƒ" }
                     }
                 }
             } else if is_invalid {
                 em { class: "eng-invalid", title: "The sheet will not run until this is fixed", "!" }
-            } else if let Some(e) = stored_expr.clone() {
+            } else if let Some(e) = stored_expr.clone().filter(|_| link.is_none()) {
                 em { class: "eng-fx", title: "Worked from {e}", "ƒ" }
+            }
+            if compact && linkable {
+                LinkButton { to: link_title.clone(), compact, onclick: move |_| picking.set(true) }
             }
             if !unit.is_empty() {
                 em { class: "eng-unit", "{unit}" }
@@ -953,9 +1020,58 @@ pub fn EngineerInput(
         }
     };
 
+    let picker = {
+        let enter = enter.clone();
+        let label = if label.is_empty() { title.clone() } else { label.clone() };
+        let unit = unit.clone();
+        let now = link.as_ref().map(|l| l.name.clone());
+        let own = name.clone();
+        let box_id = id.clone();
+        rsx! {
+            if picking() {
+                LinkPicker {
+                    label,
+                    unit,
+                    own,
+                    now,
+                    on_start: move |n: String| {
+                        picking.set(false);
+                        // As if typed: the engineer goes on from here.
+                        let js = format!(
+                            "const b = document.getElementById({}); if (b) {{ b.focus(); \
+                             await new Promise((r) => setTimeout(r, 120)); b.value = {}; \
+                             b.setSelectionRange(b.value.length, b.value.length); \
+                             b.dispatchEvent(new Event('input', {{ bubbles: true }})); }}",
+                            serde_json::to_string(&box_id).unwrap_or_default(),
+                            serde_json::to_string(&format!("{n} / ")).unwrap_or_default(),
+                        );
+                        spawn(async move {
+                            let _ = document::eval(&js).await;
+                        });
+                    },
+                    on_pick: move |n: String| {
+                        picking.set(false);
+                        enter.clone()(n);
+                    },
+                    on_unlink: move |_| {
+                        picking.set(false);
+                        // The number stays.
+                        if let Some(h) = on_expr {
+                            h.call(None);
+                        }
+                        if let Some(h) = on_commit {
+                            h.call(());
+                        }
+                    },
+                    on_close: move |_| picking.set(false),
+                }
+            }
+        }
+    };
+
     if compact {
         return rsx! {
-            div { class: "eng-cell", {slot} }
+            div { class: "eng-cell", {slot} {picker} }
         };
     }
 
@@ -999,7 +1115,7 @@ pub fn EngineerInput(
         && tables.is_empty();
     // The sheet's names this box can take, to pick from (aj, 2026-12-23:
     // "I can't easily put L in beam bracing length").
-    let offered: Vec<NameValue> = if expr_mode && !read_only { fitting(&names, &unit).into_iter().cloned().collect() } else { Vec::new() };
+    let offered: Vec<NameValue> = if expr_mode && !read_only { fitting(&own_names, &unit).into_iter().cloned().collect() } else { Vec::new() };
     let now_typed = stored_expr.clone().unwrap_or_else(|| idle_number(value));
     let picks: Vec<QuickEntry> = if read_only || text_mode { Vec::new() } else { picks };
     rsx! {
@@ -1026,6 +1142,10 @@ pub fn EngineerInput(
                             "i"
                         }
                     }
+                    if linkable {
+                        LinkButton { to: link_title, compact, onclick: move |_| picking.set(true) }
+                    }
+                    {picker}
                     if !offered.is_empty() {
                         {
                             let mut enter = enter.clone();
@@ -1034,7 +1154,7 @@ pub fn EngineerInput(
                                 select {
                                     id: "{names_id}",
                                     class: "eng-names",
-                                    title: "Use another value of this sheet: L, a support position, a criteria value",
+                                    title: "Use another value of this sheet: L, a support position",
                                     aria_label: "Use another value in {label}",
                                     onchange: move |e: FormEvent| {
                                         let v = e.value();

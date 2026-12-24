@@ -14,7 +14,7 @@ use ses_calc::schema::Schema;
 use ses_calc_ui::ExprStore;
 use ses_criteria::loads::refresh_building;
 use ses_ui::{
-    AmountLine, AmountType, CellKind, CellValue, Choice, InputTable, TableCell, TableColumn, TableEdit, TableRow, Wide, use_get_when,
+    AmountLine, AmountType, CellKind, CellValue, Choice, InputTable, ProjectName, TableCell, TableColumn, TableEdit, TableRow, Wide, use_get_when,
     use_project_scope,
 };
 use suite_analysis::client;
@@ -135,7 +135,10 @@ pub fn LoadEntries(
         });
     }
 
-    let links = link_choices(&surfaces, &lines);
+    // What the other sheets give, a reaction to a choice (ADR 0163).
+    let results: Vec<ResultRow> = store.map(|s| result_rows(&list, &s.project.0.read(), &lines)).unwrap_or_default();
+    let mut links = link_choices(&surfaces, &lines);
+    links.extend(results.iter().map(ResultRow::choice));
     let table_columns = table_columns(
         &list,
         &places,
@@ -150,7 +153,8 @@ pub fn LoadEntries(
         .iter()
         .enumerate()
         .map(|(ix, load)| {
-            let mut row = load_row(load, &table_columns, &list, span_ft, &surfaces, &lines);
+            let result = store.and_then(|s| result_of(load, &list, ix, &s.exprs.read(), &results));
+            let mut row = load_row(load, &table_columns, &list, span_ft, &surfaces, &lines, result.as_deref());
             if let (Some(cell), Some(tag)) = (row.cells.first_mut(), tags.get(ix)) {
                 cell.placeholder = tag.clone();
             }
@@ -175,8 +179,10 @@ pub fn LoadEntries(
                     }
                     // An expression the sheet cannot work has no amount yet,
                     // but its line must be there to be fixed.
+                    // A row that takes a whole reaction leaves its zeros out.
+                    let whole = result.is_some();
                     for m in &list.columns {
-                        if lines.iter().any(|l| l.id == m.id) {
+                        if lines.iter().any(|l| l.id == m.id) || (whole && s.problem(&format!("{}/{ix}/{}", list.path, m.id)).is_none()) {
                             continue;
                         }
                         let mut number = TableCell::number(None);
@@ -275,6 +281,18 @@ pub fn LoadEntries(
                     next.push(TypedLoad::default());
                 }
                 let Some(load) = next.get_mut(ix) else { return };
+                if let Some(r) = to.strip_prefix(RESULT).and_then(|p| results.iter().find(|r| r.prefix == p)) {
+                    let Some(s) = store else { return };
+                    link_result(load, r, &list);
+                    forget_unused(store, &list, ix, load);
+                    for m in &list.columns {
+                        let expr = r.cases.iter().any(|(id, _)| *id == m.id).then(|| format!("{}_{}", r.prefix, m.id));
+                        s.set(&format!("{table}/{ix}/{}", m.id), expr);
+                        s.set(&format!("{table}/{ix}/{}", at_to(&m.id)), None);
+                    }
+                    on_change.call(next);
+                    return;
+                }
                 if !link_load(load, &to, &lines, kinds) {
                     return;
                 }
@@ -286,6 +304,13 @@ pub fn LoadEntries(
             }
             TableEdit::Unlink { row } => {
                 let Some(load) = next.get_mut(row) else { return };
+                if let Some(s) = store
+                    && result_of(load, &list, row, &s.exprs.peek(), &results).is_some()
+                {
+                    for m in &list.columns {
+                        s.set(&format!("{table}/{row}/{}", m.id), None);
+                    }
+                }
                 unlink_load(load);
             }
         }
@@ -303,7 +328,7 @@ pub fn LoadEntries(
                     expressions: store.is_some(),
                     names,
                     links,
-                    no_links: "Nothing to link to: the project has no building surfaces (Building loads) and no wood diaphragm sheet.",
+                    no_links: "Nothing to link to: the project has no building surfaces (Building loads) and no other sheet with a result this list takes.",
                     disabled,
                     on_edit,
                 }
@@ -347,6 +372,95 @@ fn link_choices(surfaces: &[(String, String)], lines: &[(String, String, String)
         .collect()
 }
 
+/// A result of another sheet that comes case by case (a truss's left
+/// reaction): one choice fills a whole row.
+#[derive(Debug, Clone, PartialEq)]
+struct ResultRow {
+    /// What the names of its cases start with (`roof_trusses_left`).
+    prefix: String,
+    sheet: String,
+    group: String,
+    unit: String,
+    /// The load types this list has a column for, and their values now.
+    cases: Vec<(String, f64)>,
+}
+
+impl ResultRow {
+    fn title(&self) -> String {
+        if self.group.is_empty() { self.sheet.clone() } else { format!("{}, {}", self.sheet, self.group) }
+    }
+
+    fn choice(&self) -> Choice {
+        Choice::new(format!("{RESULT}{}", self.prefix), format!("{} ({})", if self.group.is_empty() { &self.sheet } else { &self.group }, self.unit))
+            .group(format!("Results of {}", self.sheet))
+            .about("Every load type of that result. The row follows its sheet.")
+    }
+}
+
+/// The results in `names` a row of `list` may take whole. A diaphragm line
+/// has its own choice (`lines`).
+fn result_rows(list: &LoadList, names: &[ProjectName], lines: &[(String, String, String)]) -> Vec<ResultRow> {
+    let mut out: Vec<ResultRow> = Vec::new();
+    for n in names {
+        let Some(sheet) = &n.sheet else { continue };
+        if lines.iter().any(|(run, _, _)| run == sheet) {
+            continue;
+        }
+        // The type is a whole part of the key. `pier_1/tension_wind` is not a
+        // wind load: it is combined already, at ASD level.
+        let Some(id) = n.key.rsplit('/').next().filter(|id| list.columns.iter().any(|c| c.id == *id)) else { continue };
+        let Some(prefix) = n.name.strip_suffix(id).and_then(|p| p.strip_suffix('_')) else { continue };
+        let fits = match list.rows {
+            RowRule::Kind => matches!(n.unit.as_str(), "lb" | "plf"),
+            _ => list.columns.iter().any(|c| c.id == id && (c.unit == n.unit || (c.unit.is_empty() && n.unit == "plf"))),
+        };
+        if !fits {
+            continue;
+        }
+        match out.iter_mut().find(|r| r.prefix == prefix) {
+            Some(r) => r.cases.push((id.to_string(), n.value)),
+            None => out.push(ResultRow {
+                prefix: prefix.to_string(),
+                sheet: n.source.clone(),
+                group: n.group.clone(),
+                unit: n.unit.clone(),
+                cases: vec![(id.to_string(), n.value)],
+            }),
+        }
+    }
+    out
+}
+
+/// Make `load` the row of `r`. Its place on the member stays.
+fn link_result(load: &mut TypedLoad, r: &ResultRow, list: &LoadList) {
+    unlink_load(load);
+    load.cases.clear();
+    if load.label.is_empty() {
+        load.label = r.title();
+    }
+    if list.rows == RowRule::Kind {
+        set_kind(load, if r.unit == "lb" { "point" } else { "line" });
+    }
+    for (id, v) in &r.cases {
+        set_cell(load, id, CellValue::Number(Some(*v)), list);
+    }
+}
+
+/// The result the row `ix` takes whole, in words: each of its load types is
+/// the same result's.
+fn result_of(load: &TypedLoad, list: &LoadList, ix: usize, exprs: &ses_calc::exprs::Exprs, results: &[ResultRow]) -> Option<String> {
+    if !load.is_entered() {
+        return None;
+    }
+    let typed: Vec<(&str, &String)> =
+        list.columns.iter().filter_map(|m| Some((m.id.as_str(), exprs.get(&format!("{}/{ix}/{}", list.path, m.id))?))).collect();
+    let r = results.iter().find(|r| {
+        typed.len() == r.cases.len() && typed.iter().all(|(id, e)| e.strip_prefix(r.prefix.as_str()).and_then(|t| t.strip_prefix('_')) == Some(*id))
+    })?;
+    load.cases.iter().all(|c| r.cases.iter().any(|(id, _)| *id == c.load)).then(|| r.title())
+}
+
+const RESULT: &str = "result:";
 const SURFACE: &str = "surface:";
 const LINE: &str = "line:";
 
@@ -525,8 +639,9 @@ fn load_row(
     span_ft: f64,
     surfaces: &[(String, String)],
     lines: &[(String, String, String)],
+    result: Option<&str>,
 ) -> TableRow {
-    let link = link_name(load, surfaces, lines);
+    let link = result.map(str::to_string).or_else(|| link_name(load, surfaces, lines));
     let why = link.as_ref().map(|l| format!("From {l}. Unlink the row to type over it."));
     let kind = kind_choice(load);
     let cells = columns
@@ -544,7 +659,7 @@ fn load_row(
             "height" => TableCell::number(load.height_ft),
             _ => {
                 let unit = list.columns.iter().find(|m| m.unit.is_empty()).map_or("", |m| list.magnitude_unit(load, m));
-                TableCell::new(CellValue::Amounts(amount_lines(load, list, span_ft)))
+                TableCell::new(CellValue::Amounts(amount_lines(load, list, span_ft, result.is_some())))
                     .unit(unit)
                     .tapers(list.tapers && load.is_entered() && taper_of(load) == TAPER_LOAD)
                     .locked(why.clone())
@@ -556,11 +671,12 @@ fn load_row(
 
 /// The load types of `load` this sheet asks for, as lines in the order they
 /// were entered. A linked row lists what its source gives, so its zeros are
-/// left out; a typed row keeps a type whose amount is still to come.
-fn amount_lines(load: &TypedLoad, list: &LoadList, span_ft: f64) -> Vec<AmountLine> {
+/// left out (`linked`: also one that takes another sheet's result); a typed
+/// row keeps a type whose amount is still to come.
+fn amount_lines(load: &TypedLoad, list: &LoadList, span_ft: f64, linked: bool) -> Vec<AmountLine> {
     load.cases
         .iter()
-        .filter(|c| load.is_entered() || c.value != 0.0)
+        .filter(|c| (load.is_entered() && !linked) || c.value != 0.0)
         .filter_map(|c| list.columns.iter().find(|m| m.id == c.load))
         .map(|m| {
             let unit = list.magnitude_unit(load, m);
@@ -740,6 +856,46 @@ mod tests {
     }
 
     #[test]
+    fn a_row_takes_a_whole_reaction() {
+        let list = LoadList::new("/loads", "Loads", "", &[("dead", "D"), ("live", "L"), ("roof_live", "Lr"), ("snow", "S")]).rows(RowRule::Kind);
+        let n = |key: &str, group: &str, unit: &str, value: f64| ProjectName {
+            name: key.replace('/', "_"),
+            key: key.into(),
+            group: group.into(),
+            source: "Roof trusses".into(),
+            sheet: Some("run2".into()),
+            unit: unit.into(),
+            value,
+            ..ProjectName::default()
+        };
+        let mut names = vec![
+            n("roof_trusses/left/dead", "Left bearing", "lb", 500.0),
+            n("roof_trusses/left/roof_live", "Left bearing", "lb", 0.0),
+            n("roof_trusses/left/snow", "Left bearing", "lb", 1500.0),
+            n("garage_wall/pier_1/tension_snow", "Pier 1", "lb", 1430.0),
+            n("roof_trusses/left/uplift", "Left bearing", "lb", 90.0),
+        ];
+        // The criteria's surfaces have choices of their own.
+        names.push(ProjectName { name: "surface_roof_snow".into(), unit: "psf".into(), ..ProjectName::default() });
+        let rows = result_rows(&list, &names, &[]);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].cases.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), ["dead", "roof_live", "snow"]);
+        let mut l = TypedLoad::entered("");
+        set_kind(&mut l, "area");
+        l.set_amount("live", 40.0, "psf");
+        link_result(&mut l, &rows[0], &list);
+        assert_eq!((kind_of(&l), l.label.as_str()), ("point", "Roof trusses, Left bearing"));
+        assert_eq!(l.amount("snow").map(|c| (c.value, c.unit.as_str())), Some((1500.0, "lb")));
+        assert!(l.amount("live").is_none());
+        let mut exprs: ses_calc::exprs::Exprs =
+            rows[0].cases.iter().map(|(id, _)| (format!("/loads/0/{id}"), format!("roof_trusses_left_{id}"))).collect();
+        assert_eq!(result_of(&l, &list, 0, &exprs, &rows).as_deref(), Some("Roof trusses, Left bearing"));
+        exprs.insert("/loads/0/snow".into(), "0.7*roof_trusses_left_snow".into());
+        assert_eq!(result_of(&l, &list, 0, &exprs, &rows), None, "no longer the reaction as it is");
+        assert!(result_rows(&list, &names, &[("run2".into(), "A".into(), String::new())]).is_empty());
+    }
+
+    #[test]
     fn unlinking_keeps_the_numbers() {
         let mut l = TypedLoad { source: source_building().into(), surface_id: "roof".into(), ..TypedLoad::default() };
         l.set_amount("dead", 15.0, "psf");
@@ -776,7 +932,7 @@ mod tests {
         let mut l = TypedLoad::entered("");
         set_kind(&mut l, LINE_LOAD);
         set_cell(&mut l, "snow", CellValue::Number(Some(280.0)), &list);
-        assert_eq!(amount_lines(&l, &list, 10.0)[0].to, Some(TableCell::number(None).unit("plf")), "blank until typed");
+        assert_eq!(amount_lines(&l, &list, 10.0, false)[0].to, Some(TableCell::number(None).unit("plf")), "blank until typed");
         set_cell(&mut l, "snow_to", CellValue::Number(Some(0.0)), &list);
         assert_eq!(l.in_unit_at_to("snow", "plf", 0.0), 0.0);
         set_cell(&mut l, "snow_to", CellValue::Number(None), &list);
@@ -799,7 +955,7 @@ mod tests {
     #[test]
     fn a_rows_types_are_lines_in_one_cell() {
         let list = LoadList::new("/loads", "Loads", "lb", &[("wind", "W"), ("dead", "D"), ("seismic", "E")]).unit("dead", "plf");
-        let ids = |l: &TypedLoad| amount_lines(l, &list, 10.0).into_iter().map(|a| (a.id, a.cell.unit)).collect::<Vec<_>>();
+        let ids = |l: &TypedLoad| amount_lines(l, &list, 10.0, false).into_iter().map(|a| (a.id, a.cell.unit)).collect::<Vec<_>>();
         let mut l = TypedLoad::entered("");
         set_cell(&mut l, "wind", CellValue::Number(Some(0.0)), &list);
         assert_eq!(ids(&l), [("wind".to_string(), "lb".to_string())], "a type picked before its amount has its line");
