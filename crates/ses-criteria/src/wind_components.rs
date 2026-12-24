@@ -1,5 +1,5 @@
 //! Doors, windows, mullions, a rooftop curb: C&C for the pieces the
-//! engineer names, each at its own size and place (ADR 0156).
+//! engineer names, each at its own size and place (ADR 0162).
 //!
 //! The four element groups of [`crate::wind_cc`] answer for the building's
 //! own framing and cladding. A garage door is neither: it is ordered to a
@@ -116,6 +116,9 @@ pub(crate) fn pod(c: &DesignCriteria, cx: &Ctx) -> Option<SheetPod> {
     const TITLE: &str = "Doors, windows and other components";
     frame.at(TITLE);
     let asd = asd_factor(c);
+    // The search over the blocks is not a step; only the block it ends on is.
+    let quiet = c.frame();
+    let search = Ctx { frame: &quiet, ..*cx };
     let mut lines = Vec::new();
     let mut notes = vec![
         "Each is found at its own effective wind area. + pushes on the surface, − pulls it off.".to_string(),
@@ -133,7 +136,7 @@ pub(crate) fn pod(c: &DesignCriteria, cx: &Ctx) -> Option<SheetPod> {
             // Anywhere: an enclosed block, whose figures are its own.
             None => !b.porch,
         };
-        let tried: Vec<_> = c.building.blocks.iter().filter(on).map(|b| (b, seen(c, cx, b, k, ae))).collect();
+        let tried: Vec<_> = c.building.blocks.iter().filter(on).map(|b| (b, seen(c, &search, b, k, ae))).collect();
         if tried.is_empty() {
             notes.push(format!("{name}: its block is no longer in the building. Pick another."));
             continue;
@@ -148,7 +151,7 @@ pub(crate) fn pod(c: &DesignCriteria, cx: &Ctx) -> Option<SheetPod> {
         if !skipped.is_empty() {
             notes.push(format!("{name}: not found for {}.", skipped.join("; ")));
         }
-        let Some(s) = worst else { continue };
+        let Some(s) = worst.and_then(|s| seen(c, cx, s.block, k, ae).ok()) else { continue };
         let key = |f: &str| format!("wind_cc/component/{}/{f}", k.id);
         let at = format!("{}, {}", k.place.label(), s.block.name);
         lines.push(SheetLine::num(&key("ae"), "Ae", &format!("{name}: effective wind area"), ae, "ft²", format!("{how}; {at}, h {} ft, qh {} psf", fmt(s.h), fmt(s.qh))).cite(frame.cite(F, "26.2")).value_of("wind.effective_area"));

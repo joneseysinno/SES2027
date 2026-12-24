@@ -338,7 +338,7 @@ pub(crate) fn across(axis: Axis) -> Axis {
 
 /// Said by both sheets while there is no building: the site's own wind
 /// numbers still show.
-pub(crate) const NO_BUILDING: &str = "Draw the building in Drafting (Building parts) to get wind pressures and forces.";
+pub(crate) const NO_BUILDING: &str = "Type the building in the Building table, or draw it in Drafting, to get wind pressures and forces.";
 
 /// What both wind sheets start from: the velocity-pressure context and the
 /// lines that say where its numbers come from.
@@ -993,6 +993,7 @@ mod tests {
     use crate::frame::Adoption;
     use crate::geometry::BuildingGeometry;
     use crate::site::WindExposure;
+    use crate::wind_inputs::*;
 
     fn box_building(adoption: Adoption, eave: f64) -> DesignCriteria {
         let mut c = DesignCriteria::default();
@@ -1158,5 +1159,126 @@ mod tests {
         assert!((s.blocks[0].shear_ns - 14.4).abs() < 1e-9, "{}", s.blocks[0].shear_ns);
         // East-west: 16 psf on the wall and its gable.
         assert!((s.blocks[0].shear_ew - 16.0 * (400.0 + 200.0) / 1000.0).abs() < 1e-9);
+    }
+
+    fn at(s: &WindBuildingSheet, key: &str) -> f64 {
+        line(s, &format!("wind_building/{key}")).unwrap_or_else(|| panic!("no {key}")).value.unwrap()
+    }
+
+    fn run(c: &DesignCriteria) -> WindBuildingSheet {
+        wind_building(c, &c.frame())
+    }
+
+    #[test]
+    fn a_blank_project_keeps_none_of_the_new_inputs() {
+        let j = serde_json::to_value(WindBuildingCriteria::default()).unwrap();
+        let mut keys: Vec<_> = j.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["cc_area_ft2", "enclosure", "method"]);
+    }
+
+    #[test]
+    fn a_typed_hill_replaces_the_sites_kzt() {
+        // A 100 ft ridge, Lh 200 ft, exposure C, house at the crest:
+        // K1 = 1.45 × 0.5, K2 = 1, K3 = e^(−3 × 12/200).
+        let mut c = box_building(Adoption::Ibc2024, 12.0);
+        let flat = at(&run(&c), "b1/qh");
+        c.wind_building.topography = Some(Topography { height_ft: 100.0, half_length_ft: 200.0, ..Default::default() });
+        let kzt = (1.0 + 0.725 * (-0.18f64).exp()).powi(2);
+        let s = run(&c);
+        assert!((at(&s, "kzt") - kzt).abs() < 1e-9, "{}", at(&s, "kzt"));
+        assert!((at(&s, "b1/qh") - flat * kzt).abs() < 1e-9);
+        // 10 ft is under the 15 ft that counts in exposure C.
+        c.wind_building.topography = Some(Topography { height_ft: 10.0, half_length_ft: 20.0, ..Default::default() });
+        assert_eq!(at(&run(&c), "kzt"), 1.0);
+    }
+
+    #[test]
+    fn a_lake_on_one_side_counts_only_for_wind_along_it_when_directional() {
+        let mut c = box_building(Adoption::Ibc2024, 20.0);
+        let before = run(&c);
+        c.wind_building.exposure_from.north = Some(WindExposure::D);
+        // Envelope: the worst exposure in both directions (26.7.4).
+        let env = run(&c);
+        assert!(at(&env, "b1/v_ew") > at(&before, "b1/v_ew") && at(&env, "b1/v_ns") > at(&before, "b1/v_ns"));
+        c.wind_building.method = WindMethod::Directional;
+        let dir = run(&c);
+        let mut all_c = c.clone();
+        all_c.wind_building.exposure_from = Default::default();
+        let same = run(&all_c);
+        assert_eq!(at(&dir, "b1/ew/ww"), at(&same, "b1/ew/ww"));
+        // Kz at 20 ft: D over C.
+        let kz = |zg: f64, a: f64| 2.41 * (20.0 / zg).powf(2.0 / a);
+        let r = at(&dir, "b1/ns/ww") / at(&same, "b1/ns/ww");
+        assert!((r - kz(1935.0, 11.5) / kz(2460.0, 9.8)).abs() < 1e-9, "{r}");
+    }
+
+    #[test]
+    fn a_large_open_volume_lowers_the_internal_pressure() {
+        let mut c = box_building(Adoption::Ibc2024, 20.0);
+        c.wind_building.enclosure = "partially_enclosed".into();
+        assert_eq!(at(&run(&c), "gcpi"), 0.55);
+        c.wind_building.openings_ft2 = Some(100.0);
+        c.wind_building.volume_ft3 = Some(1.0e6);
+        // Ri = 0.5 [1 + 1/√(1 + 10⁶/(22800 × 100))]
+        let ri = 0.5 * (1.0 + 1.0 / (1.0 + 1.0e6 / 2.28e6f64).sqrt());
+        assert!((at(&run(&c), "gcpi") - 0.55 * ri).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_typed_factor_is_used_and_asks_for_its_reason() {
+        let mut c = box_building(Adoption::Ibc2024, 20.0);
+        let p = at(&run(&c), "b1/ns/z1");
+        c.wind_building.entered.set("kd", Some(1.0));
+        let s = run(&c);
+        assert!((at(&s, "b1/ns/z1") - p / 0.85).abs() < 1e-9);
+        assert!(s.notes.iter().any(|n| n.contains("without a reason")));
+        c.wind_building.entered.set_why("kd", "round tank".into());
+        let s = run(&c);
+        assert!(s.notes.is_empty(), "{:?}", s.notes);
+        assert!(line(&s, "wind_building/kd").unwrap().source.contains("round tank"));
+        c.wind_building.entered.set("kd", None);
+        assert!(c.wind_building.entered.is_blank(), "the reason goes with the value");
+    }
+
+    #[test]
+    fn a_parapet_adds_both_its_faces() {
+        let mut c = box_building(Adoption::Ibc2024, 45.0);
+        let before = at(&run(&c), "b1/v_ns");
+        c.building.blocks[0].parapet_ft = 3.0;
+        let s = run(&c);
+        // qp at 48 ft; GCpn 1.5 and −1.0, both the same way.
+        let qp = 0.00256 * 2.41 * (48.0f64 / 2460.0).powf(2.0 / 9.8) * 115.0 * 115.0;
+        let p = qp * 0.85 * 2.5;
+        assert!((at(&s, "b1/par_ns") - p).abs() < 1e-9);
+        assert!((at(&s, "b1/v_ns") - before - p * 60.0 * 3.0 / 1000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn torsion_shows_when_asked_or_when_the_code_does_not_let_it_go() {
+        let mut c = box_building(Adoption::Ibc2024, 45.0);
+        c.wind_building.torsion = Torsion::Include;
+        let s = run(&c);
+        // Directional: 0.75 of the shear at 0.15 B.
+        let v = at(&s, "b1/v_ns");
+        assert!((at(&s, "b1/vt_ns") - 0.75 * v).abs() < 1e-9, "{} of {v}", at(&s, "b1/vt_ns"));
+        assert!((at(&s, "b1/mt_ns") - 0.75 * v * 0.15 * 60.0).abs() < 1e-9);
+        c.wind_building.torsion = Torsion::Exempt;
+        assert!(line(&run(&c), "wind_building/b1/vt_ns").is_none());
+    }
+
+    #[test]
+    fn a_coefficient_read_by_the_engineer_loads_a_steep_roof() {
+        let mut c = box_building(Adoption::Ibc2024, 20.0);
+        c.wind_building.method = WindMethod::Directional;
+        c.building.blocks[0].roof = RoofForm::Gable;
+        c.building.blocks[0].pitch = 12.0;
+        c.wind_building.blocks.insert("b1".into(), BlockWindEntry { cp_windward: Some(0.4), cp_leeward: Some(-0.6), ..Default::default() });
+        let s = run(&c);
+        let qh = at(&s, "b1/qh");
+        // Walls 0.8 + 0.5 on 60 × 20 ft; the roof, rise 20 ft over the same
+        // 60 ft, 0.4 + 0.6, both slopes the same way.
+        let want = qh * 0.85 * 0.85 * (1.3 + 1.0) * 60.0 * 20.0 / 1000.0;
+        assert!((at(&s, "b1/v_ns") - want).abs() < 1e-9, "{want} {}", at(&s, "b1/v_ns"));
     }
 }

@@ -517,6 +517,7 @@ mod tests {
     use crate::frame::Adoption;
     use crate::geometry::BuildingGeometry;
     use crate::site::WindExposure;
+    use crate::wind_inputs::{Collects, Place, WindComponent};
 
     fn box_building(adoption: Adoption, eave: f64) -> DesignCriteria {
         let mut c = DesignCriteria::default();
@@ -699,5 +700,75 @@ mod tests {
         let s = wind_cc(&c, &c.frame());
         assert!(line(&s, "wind_cc/b1/roof_cladding/2").is_none());
         assert!(s.pods.iter().flat_map(|p| &p.notes).any(|n| n.contains("30.3-5B")));
+    }
+
+    fn door(c: &mut DesignCriteria, place: Place) {
+        c.wind_building.components = vec![WindComponent { place, ..WindComponent::sized(&[], "Entry", 3.0, 80.0 / 12.0) }];
+    }
+
+    fn at(c: &DesignCriteria, key: &str) -> f64 {
+        line(&wind_cc(c, &c.frame()), &format!("wind_cc/{key}")).unwrap_or_else(|| panic!("no {key}")).value.unwrap()
+    }
+
+    #[test]
+    fn a_door_gets_its_own_pressure_and_its_rating() {
+        let mut c = box_building(Adoption::Ibc2024, 12.0);
+        door(&mut c, Place::Wall5);
+        // 3 ft × 6 ft 8 in = 20 ft², on the figure's log scale.
+        let t = 2.0f64.ln() / 50.0f64.ln();
+        let qk = at(&c, "b1/qh") * 0.85;
+        let (pin, pout) = (qk * (1.0 - 0.3 * t + 0.18), -qk * (1.4 - 0.6 * t + 0.18));
+        assert!((at(&c, "component/c1/ae") - 20.0).abs() < 1e-9);
+        assert!((at(&c, "component/c1/in") - pin).abs() < 1e-9);
+        assert!((at(&c, "component/c1/out") - pout).abs() < 1e-9);
+        assert!((at(&c, "component/c1/out_asd") - 0.6 * pout).abs() < 1e-9);
+        assert!((at(&c, "component/c1/force") + pout * 20.0).abs() < 1e-9);
+        // A member collects over at least a third of its span.
+        c.wind_building.components[0] = WindComponent { collects: Collects::Member, width_ft: 1.0, height_ft: 9.0, ..c.wind_building.components[0].clone() };
+        assert!((at(&c, "component/c1/ae") - 27.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_component_anywhere_takes_the_block_that_pulls_hardest() {
+        let mut c = box_building(Adoption::Ibc2024, 12.0);
+        c.building.blocks.push(Block { x: 60.0, eave_ft: 30.0, length: 40.0, width: 40.0, roof: RoofForm::Flat, pitch: 0.0, ..Block::new("b2", "Tall") });
+        c.building.blocks_edited();
+        door(&mut c, Place::Wall5);
+        let any = at(&c, "component/c1/out");
+        c.wind_building.components[0].block = Some("b2".into());
+        assert_eq!(any, at(&c, "component/c1/out"));
+        c.wind_building.components[0].block = Some("b1".into());
+        assert!(at(&c, "component/c1/out") > any, "less suction on the low block");
+        // A block that was taken out says so and stops nothing.
+        c.wind_building.components[0].block = Some("gone".into());
+        let s = wind_cc(&c, &c.frame());
+        assert!(line(&s, "wind_cc/component/c1/out").is_none());
+        assert!(s.pods.iter().flat_map(|p| &p.notes).any(|n| n.contains("no longer in the building")));
+    }
+
+    #[test]
+    fn a_typed_coefficient_works_where_there_is_no_figure() {
+        // A single slope over 7°: its figures are not in the library.
+        let mut c = box_building(Adoption::Ibc2024, 12.0);
+        c.building = BuildingGeometry::from_parts(crate::parts::Structure::from_blocks(&[Block { roof: RoofForm::Mono, pitch: 3.0, ..Block::new("b1", "Shed") }]));
+        door(&mut c, Place::Roof2);
+        assert!(line(&wind_cc(&c, &c.frame()), "wind_cc/component/c1/out").is_none());
+        // The sign is the sheet's, whichever way it was typed.
+        for g in [1.6, -1.6] {
+            c.wind_building.components[0].gcp_out = Some(g);
+            let want = -(at(&c, "b1/qh") * 0.85 * (1.6 + 0.18));
+            assert!((at(&c, "component/c1/out") - want).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn the_wall_note_and_the_spacings_are_the_engineers_choice() {
+        let mut c = box_building(Adoption::Ibc2024, 12.0);
+        let qk = at(&c, "b1/qh") * 0.85;
+        c.wind_building.wall_reduction = true;
+        assert!((at(&c, "b1/wall_cladding/5n") + qk * (0.9 * 1.4 + 0.18)).abs() < 1e-9);
+        // 60 in is more than a third of the 12 ft story.
+        c.wind_building.stud_spacing_in = Some(60.0);
+        assert!((at(&c, "b1/wall_framing/ae") - 60.0).abs() < 1e-9);
     }
 }

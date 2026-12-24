@@ -1,6 +1,6 @@
 {
   "method": "wind_building_criteria",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -163,7 +163,7 @@
     "result": {
       "blocks": [],
       "notes": [
-        "Draw the building in Drafting (Building parts) to get wind pressures and forces."
+        "Type the building in the Building table, or draw it in Drafting, to get wind pressures and forces."
       ],
       "pods": [
         {

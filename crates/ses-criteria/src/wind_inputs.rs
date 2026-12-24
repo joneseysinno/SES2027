@@ -1,5 +1,5 @@
 //! What an engineer may say about the wind beyond the site's own values
-//! (ADR 0156): exposure by direction, a hill, a value typed in place of the
+//! (ADR 0162): exposure by direction, a hill, a value typed in place of the
 //! sheet's own with the reason for it, one block's own height or
 //! enclosure, and the components (doors, windows, a mullion) to find
 //! pressures for. All of it is blank by default, and a blank project keeps
@@ -217,14 +217,14 @@ impl Place {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Wall4 => "Wall, zone 4 (field)",
-            Self::Wall5 => "Wall, zone 5 (corner)",
-            Self::Roof1 => "Roof, zone 1",
-            Self::Roof2 => "Roof, zone 2",
-            Self::Roof3 => "Roof, zone 3",
-            Self::Overhang1 => "Overhang, zone 1",
-            Self::Overhang2 => "Overhang, zone 2",
-            Self::Overhang3 => "Overhang, zone 3",
+            Self::Wall4 => "Zone 4, wall",
+            Self::Wall5 => "Zone 5, wall corner",
+            Self::Roof1 => "Zone 1, roof",
+            Self::Roof2 => "Zone 2, roof",
+            Self::Roof3 => "Zone 3, roof",
+            Self::Overhang1 => "Zone 1, overhang",
+            Self::Overhang2 => "Zone 2, overhang",
+            Self::Overhang3 => "Zone 3, overhang",
         }
     }
 

@@ -349,8 +349,7 @@ why
 assumes
   - The windward wall pressure of the directional procedure is taken at qh over the full height (conservative below h).
 limits
-  - Directional roof coefficients for wind across the ridge are encoded only for slopes under 10°; the sheet says where a steeper roof is missing its share.
-  - Torsional load cases (Fig. 27.3-8) are not generated.
+  - Directional roof coefficients for wind across the ridge are encoded only for slopes under 10°; for a steeper roof the engineer reads them from the figure and types them in "Part by part", or the sheet says the roof's share is missing.
 hand
   Pick the case from the ridge direction, read GCpf for each zone at the roof slope, multiply by qh Kd. For a net surface load add ± qh Kd GCpi.
 
@@ -381,6 +380,54 @@ limits
   - Case B gives a hip's end slope no push of its own; the hip end is worked as case A as well and the larger is kept.
 hand
   Average each pair of zones over B, multiply by its area, add, and compare with 16 and 8 psf.
+
+topic choices | What the engineer may enter instead
+eq Kzt = (1 + K1 K2 K3)²               (a hill typed by its sizes)
+eq GCpi = 0.55 Ri                      (partially enclosed, one large open space)
+eq Ri = 0.5 [1 + 1/√(1 + Vi/(22800 Aog))]
+cite asce-7-22 @ 26.7 ? | Exposure, by wind direction.
+cite asce-7-22 @ Fig. 26.8-1 | Topographic factor from the hill's height, half length and distance.
+cite asce-7-22 @ 26.13.1 ? | Reduction factor for large-volume buildings.
+idea
+  The sheet works every factor from the code. A site or a building is sometimes unlike the usual one: a lake to the north, a ridge, a barn bay that is open. Each of those has its own input, blank until it is needed.
+derivation
+  Exposure by direction: the directional procedure takes the worse of the two sides along each wind direction. The envelope procedure and C&C take the worst of all four, because their coefficients already cover wind from any side.
+
+  A hill: K1 is the speed-up at the crest, K2 falls to zero with distance from it, K3 falls with height above ground. The sheet reads K3 at the lowest roof, where the speed-up is largest. A hill lower than 60 ft in exposure B or 15 ft in C and D, or with H/Lh under 0.2, does not count.
+
+  Large volume: gusts are too short to fill a big open space, so the inside pressure falls with volume over opening area.
+why
+  A typed value is used as it is, and prints with the reason given for it. Without a reason the sheet asks for one, because whoever checks the calculation cannot see why it differs from the code.
+assumes
+  - Kzt of a typed hill is used for every block, on both wind sheets.
+hand
+  A 100 ft ridge, Lh 200 ft, exposure C, 12 ft roof at the crest: K1 = 1.45 × 0.5 = 0.725, K2 = 1, K3 = e^(−3 × 12/200) = 0.835, Kzt = (1 + 0.606)² = 2.58.
+
+topic parapet | Wind on a parapet
+eq p = qp Kd (GCpn)
+eq F = p[windward + leeward] hp B
+cite asce-7-22 @ 27.3.4 ? | Parapets, directional procedure.
+cite asce-7-22 @ 28.3.2 ? | Parapets, envelope procedure.
+idea
+  A parapet is a wall with wind on both sides: it is pushed in front and pulled behind.
+derivation
+  GCpn is +1.5 on the windward parapet and −1.0 on the leeward one, with the velocity pressure at the top of the parapet. Both push the building the same way, so 2.5 qp Kd acts on hp × B and all of it goes into the roof diaphragm.
+hand
+  At qp Kd = 25 psf a 3 ft parapet on a 60 ft face adds 2.5 × 25 × 3 × 60 = 11.3 kips.
+
+topic torsion | Torsional load cases
+eq VT = 0.75 V,  MT = 0.75 V (0.15 B)              (directional)
+eq VT = V (1 + 0.25)/2,  MT = V B (1 − 0.25)/8     (envelope)
+cite asce-7-22 @ Fig. 27.3-8 ? | Design wind load cases, directional procedure.
+cite asce-7-22 @ Fig. 28.3-1 ? | Envelope load cases and the note that lets small buildings leave torsion out.
+idea
+  Wind does not blow evenly on a wide face. When one end takes more, the building twists as well as leans.
+derivation
+  Directional: three quarters of the wind, 15% of the width off center. Envelope: half the face at full pressure and half at a quarter, so the two halves pull apart about the middle.
+why
+  One-story buildings not over 30 ft and light-frame ones of two stories or less with flexible diaphragms may leave it out: a flexible diaphragm gives each wall the wind on its own share of the face and cannot carry twist. The sheet says which reason it used.
+hand
+  V = 20 kips on a 60 ft face, directional: VT = 15 kips, MT = 15 × 9 = 135 kip-ft.
 
 topic uplift | Net uplift on a roof, an overhang and a porch
 eq p up = qh Kd (−GCpf + GCpi)         (roof over a room)
@@ -428,7 +475,7 @@ derivation
 why
   Using one area for every element either overloads the framing (10 ft² on a stud) or underloads the fasteners. The framing areas follow the parts drawn in Drafting, so a taller wall updates its stud pressure.
 assumes
-  - Stud spacing 16 in and truss or rafter spacing 24 in for the width (the span/3 limit governs for usual spans).
+  - Stud spacing 16 in and truss or rafter spacing 24 in for the width unless others are typed (the span/3 limit governs for usual spans).
 hand
   Ae = L × max(s, L/3); for an 8 ft wall, 8 × 2.67 = 21.3 ft².
 
@@ -446,11 +493,31 @@ derivation
   a = 10% of the least horizontal dimension or 0.4h, whichever is smaller, but not less than 4% of the least dimension or 3 ft. Inward pressure is the same in zones 4 and 5.
 limits
   - Single-slope roofs over 7° (Fig. 30.3-5A and 5B), slopes over 45°, and 7-16 hips over 27° are not in the library yet; those roofs show no C&C pressure and the sheet says so.
-  - The 10% wall reduction for roofs of 10° or less is not taken.
+  - The 10% wall reduction for roofs of 10° or less is taken only when the engineer picks it.
 why
   Each curve of a figure is flat up to a first area A1, falls in a straight line on a log scale to A2, and is flat after it. Four numbers hold a curve. Gables up to 27° peak at the rakes and along the ridge, worst at the ridge ends (zone 3). Steeper gables peak at the corners and the ridge joins the field. Hips peak along the eaves. Between 27° and 45° a hip reads between two figures.
 hand
   For each zone, GCp from the figure at Ae, then the pressure equation, then not less than 16 psf.
+
+topic components | Doors, windows and other components
+eq Ae = width × height                 (a unit)
+eq Ae = L × max(s, L/3)                (a member)
+eq p[ASD] = 0.6 p
+cite asce-7-22 @ 26.2 ? | Effective wind area.
+cite asce-7-22 @ Eq. 30.3-1 | C&C design pressure, low-rise.
+cite asce-7-22 @ 2.4.1 | Wind's factor in allowable stress design.
+idea
+  A door or window is bought by its design pressure. The sheet finds that pressure for each one listed, pushing in and pulling out, at its own size and place on the wall.
+derivation
+  A door is held at its edges, so it averages the wind over its whole area: a two-car garage door sees less per square foot than a small window. Zone 5, the strip of width a at each corner, pulls hardest outward, so it is where a new row starts.
+why
+  A product's DP rating is an allowable stress value and code wind is a strength value. Comparing the two directly asks for a door two thirds stronger than needed, so both are shown. A component set to "worst" is worked on every block with walls and takes the one that pulls hardest, so its place may still move.
+assumes
+  - The force F is on the piece's own width and height, at strength level. It is what the fasteners around it share.
+limits
+  - Shapes with no figure in the library take a coefficient the engineer reads and types.
+hand
+  A 3'-0" × 6'-8" door in zone 5: Ae = 20 ft², GCp = −(1.4 − 0.6 ln 2/ln 50) = −1.29. At qh Kd = 16.5 psf: 16.5 × (1.29 + 0.18) = 24.3 psf out, 14.6 psf ASD.
 
 topic overhangs | Overhangs and open porch roofs
 eq p up = qh Kd [GCp(wall, +) − GCp(roof zone)]

@@ -14,6 +14,7 @@ use crate::frame::Frame;
 use crate::geometry::{Axis, Block, RoofForm};
 use crate::sheet::{SheetLine, SheetPod};
 use crate::site::DesignCriteria;
+use crate::wind_inputs::{Collects, Place};
 use crate::wind_building::{F, WindBuildingSheet, edge_width, least_dimension, setup};
 use crate::wind_cc::WindCcSheet;
 
@@ -226,6 +227,24 @@ pub(crate) fn cc_second(c: &DesignCriteria, s: &WindCcSheet, frame: &Frame) -> V
                 let v = |o: &str| t.value(&[&format!("z{zone}")], o);
                 let (Some(a1), Some(g1), Some(a2), Some(g2)) = (v("gA1"), v("gG1"), v("gA2"), v("gG2")) else { continue };
                 out.push(look(format!("{}: {what}, zone {zone}", b.name), "straight line on the figure's log scale", p, press(on_log((a1, g1), (a2, g2), ae)), "psf", 0.005));
+            }
+        }
+        // Doors and windows on this block's walls, from their own sizes.
+        for w in &c.wind_building.components {
+            let key = |f: &str| format!("wind_cc/component/{}/{f}", w.id);
+            let sym = match w.place {
+                Place::Wall4 => "GCp4n",
+                Place::Wall5 => "GCp5n",
+                _ => continue,
+            };
+            let Some(l) = line(&s.pods, &key("out")) else { continue };
+            if l.on.first() != Some(&b.id) || w.gcp_out.is_some() || w.collects != Collects::Unit {
+                continue;
+            }
+            let ae = w.area_ft2.filter(|a| *a > 0.0).unwrap_or(w.width_ft * w.height_ft);
+            let at = |ae: f64| frame.eval(F, sym, &[("Ae", ae)]).ok().map(|x| (ae, x.value));
+            if let (Some(p), Some(lo), Some(hi)) = (l.value, at(10.0), at(500.0)) {
+                out.push(look(format!("{}: outward", w.title()), "straight line on the figure's log scale", p, press(cut * on_log(lo, hi, ae)), "psf", 0.005));
             }
         }
     }

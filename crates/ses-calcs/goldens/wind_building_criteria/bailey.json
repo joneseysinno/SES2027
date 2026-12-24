@@ -1,6 +1,6 @@
 {
   "method": "wind_building_criteria",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -1972,7 +1972,8 @@
           "notes": [
             "The horizontal push on the sloped roof is included where it adds; not less than 16 psf on the walls and 8 psf on the roof's upright projection.",
             "V is the whole face, down to the ground. The load along the diaphragm is what reaches the roof: half the top story, and all above it.",
-            "Each block is taken as standing alone: a wall shared with another block still counts."
+            "Each block is taken as standing alone: a wall shared with another block still counts.",
+            "Torsional cases need not be checked: one story, h not over 30 ft (Fig. 28.3-1 notes, Appendix D)."
           ],
           "title": "Great room: main wind force resisting system"
         },
@@ -2745,7 +2746,8 @@
           "notes": [
             "The horizontal push on the sloped roof is included where it adds; not less than 16 psf on the walls and 8 psf on the roof's upright projection.",
             "V is the whole face, down to the ground. The load along the diaphragm is what reaches the roof: half the top story, and all above it.",
-            "Each block is taken as standing alone: a wall shared with another block still counts."
+            "Each block is taken as standing alone: a wall shared with another block still counts.",
+            "Torsional cases need not be checked: one story, h not over 30 ft (Fig. 28.3-1 notes, Appendix D)."
           ],
           "title": "East bedrooms: main wind force resisting system"
         },
@@ -3518,7 +3520,8 @@
           "notes": [
             "The horizontal push on the sloped roof is included where it adds; not less than 16 psf on the walls and 8 psf on the roof's upright projection.",
             "V is the whole face, down to the ground. The load along the diaphragm is what reaches the roof: half the top story, and all above it.",
-            "Each block is taken as standing alone: a wall shared with another block still counts."
+            "Each block is taken as standing alone: a wall shared with another block still counts.",
+            "Torsional cases need not be checked: one story, h not over 30 ft (Fig. 28.3-1 notes, Appendix D)."
           ],
           "title": "Pantry and mud room: main wind force resisting system"
         },
@@ -4291,7 +4294,8 @@
           "notes": [
             "The horizontal push on the sloped roof is included where it adds; not less than 16 psf on the walls and 8 psf on the roof's upright projection.",
             "V is the whole face, down to the ground. The load along the diaphragm is what reaches the roof: half the top story, and all above it.",
-            "Each block is taken as standing alone: a wall shared with another block still counts."
+            "Each block is taken as standing alone: a wall shared with another block still counts.",
+            "Torsional cases need not be checked: one story, h not over 30 ft (Fig. 28.3-1 notes, Appendix D)."
           ],
           "title": "Garage: main wind force resisting system"
         },
@@ -5064,7 +5068,8 @@
           "notes": [
             "The horizontal push on the sloped roof is included where it adds; not less than 16 psf on the walls and 8 psf on the roof's upright projection.",
             "V is the whole face, down to the ground. The load along the diaphragm is what reaches the roof: half the top story, and all above it.",
-            "Each block is taken as standing alone: a wall shared with another block still counts."
+            "Each block is taken as standing alone: a wall shared with another block still counts.",
+            "Torsional cases need not be checked: one story, h not over 30 ft (Fig. 28.3-1 notes, Appendix D)."
           ],
           "title": "Master suite: main wind force resisting system"
         },
@@ -5837,7 +5842,8 @@
           "notes": [
             "The horizontal push on the sloped roof is included where it adds; not less than 16 psf on the walls and 8 psf on the roof's upright projection.",
             "V is the whole face, down to the ground. The load along the diaphragm is what reaches the roof: half the top story, and all above it.",
-            "Each block is taken as standing alone: a wall shared with another block still counts."
+            "Each block is taken as standing alone: a wall shared with another block still counts.",
+            "Torsional cases need not be checked: one story, h not over 30 ft (Fig. 28.3-1 notes, Appendix D)."
           ],
           "title": "Northeast bedroom: main wind force resisting system"
         },
