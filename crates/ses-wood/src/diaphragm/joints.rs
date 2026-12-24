@@ -82,19 +82,8 @@ impl DragClip {
     }
 }
 
-/// Bending yield strength of a common or box nail, psi: 100 ksi to
-/// 0.142 in., 90 ksi to 0.177 in., 80 ksi above (NDS Table I1 ?). These give
-/// NDS Table 12N's 97, 118 and 141 lb for 8d, 10d and 16d common nails
-/// through a DF-L 2x.
-pub fn fyb(d: f64) -> f64 {
-    if d <= 0.142 {
-        100_000.0
-    } else if d <= 0.177 {
-        90_000.0
-    } else {
-        80_000.0
-    }
-}
+/// Dowel bending yield strength, psi: the same steps for every sheet.
+pub use crate::shear_transfer::fyb;
 
 /// Maker's loads read their DF/SP column at this specific gravity.
 pub fn dense(g: f64) -> bool {

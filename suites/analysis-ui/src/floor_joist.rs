@@ -5,7 +5,7 @@
 //! the joists, the longest spans, the diagrams and the worked steps.
 
 use calc_members::joist::{
-    FloorJoistCalc, FloorJoistInput, FloorJoistResult, ID, JoistKind, JoistOption, JoistTry, check_floor_joist, choice_of, governing,
+    FloorJoistCalc, FloorJoistInput, FloorJoistResult, ID, JoistOption, JoistTry, check_floor_joist, choice_of, governing,
     joist_options, schema, suggested, summary, views, work_of,
 };
 use calc_members::wood_beam::diagrams;

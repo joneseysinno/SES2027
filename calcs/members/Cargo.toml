@@ -16,7 +16,6 @@ ses-criteria = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ses-concrete = { workspace = true }
-ses-hardware = { workspace = true }
 ses-wood = { workspace = true }
 ses-steel = { workspace = true }
 ses-cfs = { workspace = true }
