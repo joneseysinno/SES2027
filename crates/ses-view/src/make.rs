@@ -18,6 +18,7 @@
 //! | W     | member: a shape (W12x26, 2x10) from one point to another; V stands it up as a column |
 //! | A     | relate: click a part's face, then another part's face (M: flush, up to, centred) |
 //! | (path) | a prototype's path on a level: click corners, square runs; click the last again or Enter |
+//! | (opening) | a door or window along a wall: click, or type how far from the nearer end |
 //! | (outline) | a prototype's outline on a level: click corners, close it |
 //! | Tab   | from the picked part to its element, assembly, system         |
 //! | C     | copy what is picked                                           |
@@ -61,6 +62,8 @@ pub enum Tool {
     /// A prototype drawn by an outline (ADR 0088): a closed outline on a
     /// face, no depth (the prototype gives it).
     Outline,
+    /// A door or window placed along a wall ([`crate::opening`]).
+    Opening,
 }
 
 /// What the Relate tool proposes (M cycles).
@@ -100,7 +103,7 @@ impl RelMode {
 }
 
 impl Tool {
-    pub const ALL: [Tool; 10] = [
+    pub const ALL: [Tool; 11] = [
         Tool::Look,
         Tool::Block,
         Tool::Rod,
@@ -111,6 +114,7 @@ impl Tool {
         Tool::Member,
         Tool::Path,
         Tool::Outline,
+        Tool::Opening,
     ];
 
     pub fn name(self) -> &'static str {
@@ -125,6 +129,7 @@ impl Tool {
             Tool::Member => "member",
             Tool::Path => "path",
             Tool::Outline => "outline",
+            Tool::Opening => "opening",
         }
     }
 
@@ -157,6 +162,7 @@ impl Tool {
             Tool::Member => "Member",
             Tool::Path => "Path",
             Tool::Outline => "Outline",
+            Tool::Opening => "Opening",
         }
     }
 }
@@ -171,7 +177,7 @@ pub struct DrawPlane {
 }
 
 impl DrawPlane {
-    fn of(p: &WorkPlane) -> Self {
+    pub(crate) fn of(p: &WorkPlane) -> Self {
         DrawPlane {
             zero: p.zero,
             u: p.u.to_array(),
@@ -360,6 +366,9 @@ pub struct Maker {
     /// The path tool finishes by itself after this many points (ADR 0110):
     /// 2 for a beam's line, 1 for a column's point; none for a path.
     pub path_max: Option<usize>,
+    /// What the opening tool places, and where the cursor has it.
+    pub opening: crate::opening::Opening,
+    pub(crate) aim: Option<crate::opening::Aim>,
     pub(crate) out: Vec<Made>,
 }
 
@@ -373,6 +382,7 @@ impl Maker {
     pub fn reset(&mut self) {
         self.step = Step::Idle;
         self.hover = None;
+        self.aim = None;
         self.last_click = None;
     }
 }
@@ -573,6 +583,11 @@ impl Controls {
     /// A left click with a tool out. True when the frame must redraw.
     pub(crate) fn tool_click(&mut self, px: (f64, f64)) -> bool {
         self.maker.message = None;
+        if self.maker.tool == Tool::Opening {
+            self.maker.aim = self.aim(px);
+            self.place_opening(None);
+            return true;
+        }
         let step = std::mem::take(&mut self.maker.step);
         let tool = self.maker.tool;
         self.maker.step = match (tool, step) {
@@ -949,6 +964,11 @@ impl Controls {
 
     /// The cursor moved with a tool out.
     pub(crate) fn tool_move(&mut self, px: (f64, f64)) {
+        if self.maker.tool == Tool::Opening {
+            self.maker.aim = self.aim(px);
+            self.maker.message = None;
+            return;
+        }
         match &self.maker.step {
             Step::Outline { base, pts } => {
                 let (base, pts) = (*base, pts.clone());
@@ -1070,6 +1090,16 @@ impl Controls {
             };
             return;
         }
+        if self.maker.tool == Tool::Opening {
+            match lengths(&text, self.grid.system).map(|v| v.first().copied()) {
+                Ok(d) => self.place_opening(d),
+                Err(e) => {
+                    self.maker.typed = text;
+                    self.maker.message = Some(e);
+                }
+            }
+            return;
+        }
         let vals = match lengths(&text, self.grid.system) {
             Ok(v) => v,
             Err(e) => {
@@ -1158,7 +1188,7 @@ impl Controls {
 
     /// Lines to draw over the scene for the tool's step.
     pub fn overlay(&self) -> Vec<Seg> {
-        let mut out = Vec::new();
+        let mut out = if self.maker.tool == Tool::Opening { self.opening_lines() } else { Vec::new() };
         let mut poly = |plane: &WorkPlane, pts: &[[f64; 2]], h: f64, closed: bool, color| {
             let n = pts.len();
             let end = if closed { n } else { n.saturating_sub(1) };
@@ -1259,6 +1289,7 @@ impl Controls {
                 "click a face, or the grid".to_string()
             }
             (Step::Idle, Tool::Hole) => "click the hole's centre on a face".into(),
+            (_, Tool::Opening) => self.opening_chip(),
             (Step::Idle, Tool::Path) => "click a level where the path starts".into(),
             (Step::Idle, Tool::Outline) => "click a level at the outline's first corner".into(),
             (Step::Outline { pts, .. }, Tool::Path) => match (pts.last(), m.hover) {

@@ -804,7 +804,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                     nodes_on.set(on == "true");
                                 } else if let Some(key) = m.strip_prefix("pick:") {
                                     // Something of the model was picked: show what it is.
-                                    if *source.peek() == Source::Drawn && !key.is_empty() && !key.starts_with("piece-") && *picked.peek() != key {
+                                    // Not while placing doors: the next is on the shelf that is open.
+                                    if *tool.peek() != "opening" && *source.peek() == Source::Drawn && !key.is_empty() && !key.starts_with("piece-") && *picked.peek() != key {
                                         shelf.set(Shelf::Model);
                                     }
                                     picked.set(key.to_string());
@@ -955,9 +956,17 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         profile.set(name);
                     },
                     on_system: move |t: Taken| {
+                        if let Some(mut o) = t.opening {
+                            // It goes in the walls that are drawn.
+                            if let Some(Ok(d)) = &*drawn.peek() {
+                                o.walls = d.things.iter().filter(|t| t.kind.split('/').next() == Some("wall")).map(|t| t.id.clone()).collect();
+                            }
+                            let lit = serde_json::to_string(&serde_json::to_string(&o).unwrap_or_default()).unwrap_or_default();
+                            document::eval(&win_js(&format!("set_opening({lit})")));
+                        }
                         document::eval(&win_js(&format!("set_tool('{}')", t.tool)));
                         // `line` and `point` are the path tool's modes.
-                        tool.set(if t.tool == "outline" { "outline" } else { "path" }.to_string());
+                        tool.set(match t.tool { "line" | "point" => "path", own => own }.to_string());
                         said.set(format!("{}: {}. Esc ends.", t.label, t.hint));
                         drawing.set(Some(t.proto));
                     },
