@@ -569,6 +569,14 @@ impl DraftWindow {
         true
     }
 
+    /// What the opening tool places, and the walls it can go in (ADR 0177):
+    /// a [`ses_view::opening::Opening`] as JSON.
+    pub fn set_opening(&self, json: &str) -> Result<(), JsValue> {
+        let o = serde_json::from_str(json).map_err(|e| err(format!("opening did not read: {e}")))?;
+        self.state.borrow_mut().controls.maker.opening = o;
+        Ok(())
+    }
+
     /// The Member tool's shape by name (`W12x26`, `2x10`); the host checks
     /// the name when the member is made.
     pub fn set_shape(&self, name: &str) {

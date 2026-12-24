@@ -895,12 +895,20 @@ pub fn views(i: &Inputs) -> Vec<View> {
         View { id: "supports".into(), title: "How the stem is held".into(), sketch: supports(i) },
         View { id: "pressure".into(), title: "Static earth pressure on the retained height".into(), sketch: pressure(i).tinted("triangle", Load::Earth) },
         View { id: "seismic".into(), title: "Seismic earth pressure added to the static".into(), sketch: seismic(i).tinted("triangle", Load::Earth).tinted("increment", Load::Seismic).tinted("kh", Load::Seismic) },
-        View { id: "bars".into(), title: "Stem bars (plan of a 1 ft strip)".into(), sketch: stem_bars(i) },
+        View { id: "bars".into(), title: "Stem bars (plan of a 1 ft strip)".into(), sketch: stem_bars(&with_picked_bars(i)) },
     ];
     if i.kind == WallType::Cantilever {
         v.push(View { id: "stability".into(), title: "Forces for overturning and sliding".into(), sketch: stability(i).tinted("pa", Load::Earth).tinted("passive", Load::Reaction).tinted("friction", Load::Reaction).tinted("wind", Load::Wind) });
     }
     v
+}
+
+/// The wall with the bars the design uses: those left on Designer are the
+/// designer's picks, not what the input happens to hold.
+fn with_picked_bars(i: &Inputs) -> Inputs {
+    thread_local!(static LAST: ses_calc::recent::Recent<Inputs> = const { ses_calc::recent::Recent::new() });
+    let Ok(v) = serde_json::to_value(i) else { return i.clone() };
+    LAST.with(|l| l.get(&v, || crate::check_yours(i).inputs))
 }
 
 pub fn views_value(input: &Value) -> Vec<View> {
@@ -1088,6 +1096,17 @@ pub fn sketch_value(input: &Value) -> Option<Sketch> {
 mod tests {
     use super::*;
     use crate::inputs::Inputs;
+
+    /// The picture of the stem names the bars the design uses.
+    #[test]
+    fn the_stem_picture_shows_the_picked_bars() {
+        let i = Inputs::foundation_example().with_optimized_sizes();
+        let picked = crate::check_yours(&i).inputs.wall.vert_outside;
+        assert_ne!(picked, i.wall.vert_outside, "the case needs a pick that differs");
+        let text = format!("one curtain {} @ {} in", picked.bar.label(), crate::rebar::trim(picked.spacing));
+        let bars = views(&i).into_iter().find(|v| v.id == "bars").unwrap();
+        assert!(bars.sketch.items.iter().any(|x| matches!(x, Item::Label { text: t, .. } if t.contains(&text))), "{text}");
+    }
 
     #[test]
     fn every_path_in_the_schema_exists_in_both_examples() {

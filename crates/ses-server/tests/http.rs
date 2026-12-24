@@ -1489,9 +1489,10 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
             let node = scene["nodes"].as_array().unwrap().iter().find(|n| n["key"] == key.as_str()).unwrap();
             assert!(node["pieces"].as_array().unwrap().iter().all(|p| p["at"]["pos"]["y"].as_i64().unwrap() < 0), "{node}");
             assert_eq!(c["openings"][0]["x_in"], json!([48.0, 84.0]));
-            // 4 ft and 5 ft beside it: the force is shared by width.
+            // 4 ft and 5 ft beside it: the wider is stiffer, so it takes more
+            // than its width's part (ADR 0172).
             let lb = |k: &str| c["openings"][0][k].as_f64().unwrap();
-            assert!((lb("start_lb") / lb("end_lb") - 4.0 / 5.0).abs() < 1e-6, "{c}");
+            assert!(lb("start_lb") / lb("end_lb") < 4.0 / 5.0, "{c}");
         } else {
             assert!(upper_wall["corners"].is_null() && drawn("straps") == 0);
         }
@@ -1502,6 +1503,124 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
     d = set_method("perforated", 2000.0).await;
     assert_eq!(along(&at(&d, "floor_strap")), [0.0; 0]);
     assert_eq!(straps(&d).await, 0);
+}
+
+/// ADR 0177: a door goes in a wall by one click, the wall frames itself
+/// round it, and the wall's shear wall sheet has the drawn openings.
+#[tokio::test]
+async fn openings_are_drawn_in_walls_and_their_check_follows() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let send = async |method: Method, path: String, body: Option<Value>| {
+        let (status, v) = call(&h, method, &path, Some(&token), body).await;
+        assert!(status.is_success(), "{path}: {status} {v}");
+        v
+    };
+    let client = send(Method::POST, "/api/project/clients".into(), Some(json!({ "name": "Homes", "code": "HM" }))).await;
+    let project = send(Method::POST, "/api/project/projects".into(), Some(json!({ "code": "2027-101", "name": "House", "description": "", "client": client["id"] }))).await;
+    let base = format!("/api/draft/projects/{}/drawn", project["id"].as_str().unwrap());
+    let mut d = send(Method::GET, base.clone(), None).await;
+    d = send(Method::POST, format!("{base}/levels"), Some(json!({ "revision": d["revision"], "name": "One", "elevation_in": 0.0 }))).await;
+    let level = d["levels"][0]["id"].clone();
+    // Up the page, so the wall's own x is the model's y.
+    let body = json!({ "revision": d["revision"], "proto": "wall/wood-2x6-16", "on": level, "outline": false, "points": [[100.0, 24.0], [100.0, 216.0]] });
+    d = send(Method::POST, format!("{base}/draw"), Some(body)).await;
+    let wall = d["things"][0]["id"].as_str().unwrap().to_string();
+    let bare = d["things"][0]["members"].as_u64().unwrap();
+    let check = format!("{base}/things/{wall}/wall-check");
+    d = send(Method::POST, check.clone(), Some(json!({ "sheet": null }))).await;
+    let of = |d: &Value, id: &str| d["things"].as_array().unwrap().iter().find(|t| t["id"] == id).unwrap().clone();
+    let sheet = of(&d, &wall)["check"]["sheet"].as_str().unwrap().to_string();
+    let path = format!("/api/calc/nodes/{sheet}");
+    let c = send(Method::GET, path.clone(), None).await;
+    assert_eq!(c["input"]["openings"], json!([]));
+
+    // A click on the wall's face, 6 ft along and well up from the floor:
+    // the plane's zero is on that face, u along the wall.
+    let q = |inches: f64| (inches * 16_256.0) as i64;
+    let put = async |d: &Value, proto: &str, on: &str, along: f64| {
+        let plane = json!({ "zero": { "x": q(94.0), "y": q(24.0), "z": q(0.0) }, "u": [0.0, 1.0, 0.0], "v": [0.0, 0.0, 1.0] });
+        let body = json!({ "revision": d["revision"], "proto": proto, "on": on, "outline": false, "points": [[along, 60.0]], "plane": plane });
+        call(&h, Method::POST, &format!("{base}/draw"), Some(&token), Some(body)).await
+    };
+    let (status, now) = put(&d, "opening/door-3068", &wall, 67.0).await;
+    assert!(status.is_success(), "{now}");
+    d = now;
+    let door = d["things"].as_array().unwrap().iter().find(|t| t["kind"] == "filler/door").unwrap()["id"].as_str().unwrap().to_string();
+    assert_eq!(of(&d, &wall)["flags"].as_array().unwrap().iter().filter(|f| f.as_str().unwrap().contains("Door")).count(), 0);
+    assert_ne!(of(&d, &wall)["members"].as_u64().unwrap(), bare);
+    // The sheet has it already, from the wall's start and bottom.
+    let openings = async || send(Method::GET, path.clone(), None).await;
+    let near = |v: &Value, want: f64| assert!((v.as_f64().unwrap_or(f64::NAN) - want).abs() < 1e-3, "{v} is not {want}");
+    let c = openings().await;
+    assert_eq!((c["input"]["openings"].as_array().unwrap().len(), c["stale"].as_bool()), (1, Some(false)), "{c}");
+    near(&c["input"]["openings"][0]["x_ft"], 4.0);
+    near(&c["input"]["openings"][0]["width_ft"], 38.0 / 12.0);
+    near(&c["input"]["openings"][0]["height_ft"], 82.5 / 12.0);
+
+    // Not on a level, not over the door; a window beside it, clicked by the
+    // door that is already there.
+    let (status, why) = put(&d, "opening/window-4040", level.as_str().unwrap(), 67.0).await;
+    assert!(status.is_client_error() && why.to_string().contains("Click on a wall"), "{why}");
+    let (status, why) = put(&d, "opening/window-4040", &wall, 80.0).await;
+    assert!(status.is_client_error() && why.to_string().contains("overlap"), "{why}");
+    let (status, now) = put(&d, "opening/window-4040", &door, 144.0).await;
+    assert!(status.is_success(), "{now}");
+    d = now;
+    let window = d["things"].as_array().unwrap().iter().find(|t| t["kind"] == "filler/window").unwrap()["id"].as_str().unwrap().to_string();
+    let c = openings().await;
+    assert_eq!(c["input"]["openings"].as_array().unwrap().len(), 2);
+    near(&c["input"]["openings"][1]["sill_ft"], 34.5 / 12.0);
+
+    // Moved and sized: by a place, by a value, by a handle.
+    d = send(Method::POST, format!("{base}/things/{window}/place"), Some(json!({ "revision": d["revision"], "at_in": [126.0, 84.0] }))).await;
+    let c = openings().await;
+    near(&c["input"]["openings"][1]["x_ft"], 10.5);
+    near(&c["input"]["openings"][1]["sill_ft"], 3.0);
+    d = send(Method::POST, format!("{base}/things/{window}/values"), Some(json!({ "revision": d["revision"], "set": [["height", "3'-0\""]] }))).await;
+    let c = openings().await;
+    near(&c["input"]["openings"][1]["sill_ft"], 3.0);
+    near(&c["input"]["openings"][1]["height_ft"], 3.0);
+    let end = of(&d, &window)["handles"].as_array().unwrap().iter().find(|h| h["name"] == "end").unwrap()["at_in"].clone();
+    let to = json!([end[0], end[1].as_f64().unwrap() + 6.0, end[2]]);
+    d = send(Method::POST, format!("{base}/things/{window}/handle"), Some(json!({ "revision": d["revision"], "handle": "end", "to_in": to }))).await;
+    near(&openings().await["input"]["openings"][1]["width_ft"], 4.5);
+
+    // The wall made 2 ft longer at its start: the doors stay where they are.
+    let start = of(&d, &wall)["handles"].as_array().unwrap().iter().find(|h| h["name"] == "start").unwrap()["at_in"].clone();
+    let to = json!([start[0], start[1].as_f64().unwrap() - 24.0, start[2]]);
+    d = send(Method::POST, format!("{base}/things/{wall}/handle"), Some(json!({ "revision": d["revision"], "handle": "start", "to_in": to }))).await;
+    let c = openings().await;
+    near(&c["input"]["length_ft"], 18.0);
+    near(&c["input"]["openings"][0]["x_ft"], 6.0);
+    near(&c["input"]["openings"][1]["x_ft"], 12.5);
+
+    // The scene cuts the wall at each, and shows the opening itself.
+    let scene = send(Method::GET, format!("{base}/scene"), None).await;
+    let node = |key: &str| scene["nodes"].as_array().unwrap().iter().find(|n| n["key"] == key).unwrap().clone();
+    assert_eq!(node(&wall)["pieces"].as_array().unwrap().iter().filter(|p| p["cut"] == true).count(), 2);
+    assert_eq!(node(&door)["pieces"].as_array().unwrap().len(), 1);
+
+    // Taken out, and back: the sheet goes along each time.
+    d = send(Method::POST, format!("{base}/things/{door}/delete"), Some(json!({ "revision": d["revision"] }))).await;
+    assert!(d["things"].as_array().unwrap().iter().all(|t| t["id"] != door.as_str()));
+    assert_eq!(openings().await["input"]["openings"].as_array().unwrap().len(), 1);
+    send(Method::POST, format!("{base}/undo"), None).await;
+    assert_eq!(openings().await["input"]["openings"].as_array().unwrap().len(), 2);
+
+    // A sheet with openings of its own is told, and takes the drawing's.
+    let runs = format!("/api/calc/projects/{}/nodes", project["id"].as_str().unwrap());
+    let own = send(Method::POST, runs, Some(json!({ "method": "wood_shearwall", "title": "By hand" }))).await["id"].clone();
+    send(Method::POST, check.clone(), Some(json!({ "sheet": sheet, "off": true }))).await;
+    d = send(Method::POST, check.clone(), Some(json!({ "sheet": own }))).await;
+    let part = of(&d, &wall)["check"].clone();
+    assert!(part["follow"] == true && part["says"].to_string().contains("the drawing has 2 openings"), "{part}");
+    d = send(Method::POST, check, Some(json!({ "sheet": own, "follow": true }))).await;
+    assert_eq!(of(&d, &wall)["check"]["follow"], false);
+    let c = send(Method::GET, format!("/api/calc/nodes/{}", own.as_str().unwrap()), None).await;
+    near(&c["input"]["length_ft"], 18.0);
+    assert_eq!(c["input"]["openings"].as_array().unwrap().len(), 2);
 }
 
 /// ADR 0158: a beam mark on the generated structural sheets is sized by the
@@ -1589,6 +1708,26 @@ async fn a_beam_marks_size_on_the_sheets_comes_from_its_check() {
     let heavy = get("Beam B2-2").await;
     assert_ne!(size(&light), size(&heavy));
     assert!(schedule().await.replace("&quot;", "\"").contains(&size(&heavy)));
+
+    // Change the beam's size on the roof sheet: its analysis sheet takes it
+    // and keeps it when the loads move (ADR 0175).
+    let sheets = send(Method::GET, format!("{scan}/sheets"), None).await;
+    let beam = sheets.as_array().unwrap().iter().flat_map(|s| s["pieces"].as_array().unwrap()).find(|p| p["name"].as_str().unwrap().starts_with("Beam B2-2")).unwrap()["id"].as_str().unwrap().to_string();
+    let offered = send(Method::GET, format!("{scan}/sheets/size?piece={beam}"), None).await;
+    assert_eq!((&offered["follows"], offered["now"].as_str().unwrap().to_uppercase()), (&json!(true), size(&heavy)));
+    let other = offered["sizes"].as_array().unwrap().iter().rfind(|s| s["works"] == true && s["size"] != offered["now"]).unwrap()["size"].as_str().unwrap().to_string();
+    let resize = async |to: Value| send(Method::POST, format!("{scan}/sheets/size"), Some(json!({ "piece": beam, "size": to }))).await;
+    resize(json!(other)).await;
+    let kept = get("Beam B2-2").await;
+    assert_eq!((size(&kept), &kept["input"]["kept"]), (other.to_uppercase(), &json!(true)));
+    set(15.0).await;
+    assert_eq!(size(&get("Beam B2-2").await), other.to_uppercase());
+    assert!(schedule().await.replace("&quot;", "\"").contains(&other.to_uppercase()));
+    // Back to the lightest that works.
+    resize(Value::Null).await;
+    assert_eq!(size(&get("Beam B2-2").await), size(&light));
+    let (status, _) = call(&h, Method::POST, &format!("{scan}/sheets/size"), Some(&token), Some(json!({ "piece": beam, "size": "a twig" }))).await;
+    assert!(status.is_client_error());
     let again = send(Method::GET, format!("/api/calc/projects/{project}/nodes"), None).await;
     assert_eq!(again.as_array().unwrap().len(), runs.as_array().unwrap().len());
 

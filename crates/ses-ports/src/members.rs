@@ -24,6 +24,32 @@ pub struct MemberCheck {
     pub stale: bool,
     /// Why what it says means nothing yet: nobody has put a load on it.
     pub not_ready: Option<String>,
+    /// How big it is on plan, in: across it, then along it when it has a
+    /// length of its own (a pad). `None` for what a plan draws by its mark.
+    pub plan_in: Option<(f64, Option<f64>)>,
+}
+
+/// One size a sheet can take, checked under the sheet's own loads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SizeChoice {
+    /// As the sheet words it; also what [`MemberChecks::resize`] takes.
+    pub size: String,
+    pub ratio: f64,
+    /// What sets the ratio ("Bending").
+    pub governs: String,
+    pub passes: bool,
+}
+
+/// The sizes one sheet offers (ADR 0175).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sizes {
+    pub title: String,
+    /// The one on it now.
+    pub now: String,
+    /// `Some(true)`: the sheet follows the lightest that works. `None`: a
+    /// sheet of this kind holds the size it was given.
+    pub follows: Option<bool>,
+    pub choices: Vec<SizeChoice>,
 }
 
 /// The members one new sheet checks: every one of a mark (or, for posts, of
@@ -58,6 +84,17 @@ pub trait MemberChecks: Send + Sync {
     /// puts on them. Its section is the lightest that works, until an
     /// engineer keeps one.
     fn start(&self, _p: &Principal, _project: NodeRef, _members: &Marked) -> SesResult<NodeRef> {
+        Err(SesError::Invalid("This server has no member checks.".into()))
+    }
+
+    /// The sizes a sheet offers; `None` for a method that has no one size.
+    fn sizes(&self, _p: &Principal, _sheet: NodeRef) -> SesResult<Option<Sizes>> {
+        Ok(None)
+    }
+
+    /// Put one of its sizes on a sheet and keep it, or (`None`) go back to
+    /// the lightest that works. The sheet runs again on the drawing.
+    fn resize(&self, _p: &Principal, _sheet: NodeRef, _size: Option<&str>) -> SesResult<()> {
         Err(SesError::Invalid("This server has no member checks.".into()))
     }
 

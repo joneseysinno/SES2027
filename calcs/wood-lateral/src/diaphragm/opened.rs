@@ -92,6 +92,7 @@ pub fn checks(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult) -> Vec<CheckRow> 
             row("Open front drift".into(), ("Δ", x * allow), ("limit", allow), "in", "E".into(), "SDPWS 2021 4.2.6.1(3)");
         }
     }
+    out.extend(super::around::checks(i, r));
     out
 }
 
@@ -214,6 +215,7 @@ pub fn tables(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult) -> Vec<StepTable>
             .collect();
         out.push(table("4.1", &format!("Drag along line {}, {}", d.label, d.combo), &["y, ft", "Pushed in by the diaphragm, lb", "Taken by the walls, lb", "Drag there, lb"], rows));
     }
+    out.extend(super::around::tables(r));
     out
 }
 
@@ -280,5 +282,6 @@ pub fn second(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult) -> Vec<SecondLook
         }
         out.push(look(format!("Drag on line {}, {}", d.label, d.combo), "added up along the line in 4,000 slices", r.joints.drag_lb, worst, "lb", 0.005));
     }
+    out.extend(super::around::second(i, r));
     out
 }

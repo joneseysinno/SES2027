@@ -87,8 +87,8 @@ pub trait WallChecks: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Start a sheet for `wall`, its length and height read from the
-    /// drawing and its loads left at nothing.
+    /// Start a sheet for `wall`, its length, height and openings read from
+    /// the drawing and its loads left at nothing.
     fn start(&self, _p: &Principal, _project: NodeRef, _wall: NodeRef, _name: &str) -> SesResult<NodeRef> {
         Err(no_analysis())
     }
@@ -101,6 +101,17 @@ pub trait WallChecks: Send + Sync {
     /// Say that it does not.
     fn unlink(&self, _p: &Principal, _project: NodeRef, _wall: NodeRef, _sheet: NodeRef) -> SesResult<()> {
         Err(no_analysis())
+    }
+
+    /// Have `sheet` read `wall`'s openings from the drawing from now on.
+    fn follow_openings(&self, _p: &Principal, _project: NodeRef, _wall: NodeRef, _sheet: NodeRef) -> SesResult<()> {
+        Err(no_analysis())
+    }
+
+    /// The drawing of `project` changed: run the sheets that read it.
+    /// Answers whether any was run.
+    fn drawing_changed(&self, _p: &Principal, _project: NodeRef) -> bool {
+        false
     }
 }
 

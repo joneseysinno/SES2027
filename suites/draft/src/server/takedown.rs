@@ -86,6 +86,32 @@ impl DrawnLoads {
         from.extend(nodes(&d.from)?);
         Ok(out)
     }
+
+    fn load(&self, project: NodeRef) -> SesResult<ses_system_store::Saved> {
+        let nobody = Principal { person: NodeRef::new(ses_ports::spaces::PERSON.id, 0), name: String::new(), email: String::new(), roles: Vec::new() };
+        Store::trusted(self.graph.as_ref()).load(&nobody, project)
+    }
+
+    /// The openings drawn in `walls`. One sheet can only read them for
+    /// walls that have the same ones: no wall of several is the worst.
+    fn openings(&self, walls: &[NodeRef]) -> SesResult<Supplied> {
+        let Some(first) = walls.first() else { return Err(SesError::Invalid("This sheet checks no wall.".into())) };
+        let model = self.load(self.things.project_of(*first)?)?.model;
+        let of = |n: &NodeRef| -> Vec<[f64; 4]> {
+            crate::drawn::openings::in_wall(&model, &ThingId::new(n.to_string()))
+                .iter()
+                .map(|o| [o.x[0], o.x[1] - o.x[0], o.z[0], o.z[1] - o.z[0]].map(|l| l.to_in_f64() / 12.0))
+                .collect()
+        };
+        let own = of(first);
+        if walls[1..].iter().any(|w| of(w) != own) {
+            return Err(SesError::Invalid("The walls on this sheet have different openings. Give each its own sheet.".into()));
+        }
+        let rows = own.iter().map(|[x, w, s, h]| serde_json::json!({ "x_ft": x, "width_ft": w, "sill_ft": s, "height_ft": h })).collect();
+        // Each wall's record says what openings it has, so this is enough
+        // to know when one changes.
+        Ok(Supplied { value: serde_json::Value::Array(rows), from: walls.to_vec() })
+    }
 }
 
 /// The built set `things` are in, on its own.
@@ -188,11 +214,13 @@ fn nodes(ids: &BTreeSet<ThingId>) -> SesResult<Vec<NodeRef>> {
 
 impl ThingReader for DrawnLoads {
     fn supply(&self, things: &[NodeRef], reading: &str) -> SesResult<Option<Supplied>> {
+        if reading == ses_ports::OPENINGS {
+            return self.openings(things).map(Some);
+        }
         let Some(what) = reading.strip_prefix(PREFIX) else { return Ok(None) };
         let Some(first) = things.first() else { return Ok(None) };
         let project = self.things.project_of(*first)?;
-        let nobody = Principal { person: NodeRef::new(ses_ports::spaces::PERSON.id, 0), name: String::new(), email: String::new(), roles: Vec::new() };
-        let saved = Store::trusted(self.graph.as_ref()).load(&nobody, project)?;
+        let saved = self.load(project)?;
         let sub = takeoff_of(&saved.model, &ThingId::new(first.to_string()))?;
         let lib = ses_system::load(self.graph.as_ref()).ok().filter(|l| !l.kinds.is_empty()).or_else(|| ses_system::builtin().ok()).unwrap_or_else(|| ses_system::Library::new(Vec::new()));
         let t = Takedown::new(&sub, &ses_system::solve(&sub, &lib));

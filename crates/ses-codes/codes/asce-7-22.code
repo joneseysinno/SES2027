@@ -715,6 +715,8 @@ sec 12.8.4.1 | Inherent torsion ?
 sec 12.8.4.2 | Accidental torsion ?
   note mass displaced 5% of the building dimension perpendicular to the force; check 7-22 exceptions for when it is required
 sec 12.10 | Diaphragms, chords, and collectors
+sec 12.10.1 | Diaphragm design
+  note at openings and re-entrant corners the edge (chord) forces must pass through the diaphragm within its shear and tension capacity ?
 sec 12.10.1.1 | Diaphragm design forces
 eq 12.10-1 | Diaphragm design force
   expr Fpx = SFi/Swi*Wpx

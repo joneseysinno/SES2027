@@ -291,7 +291,7 @@ impl Method for RetainingWall {
     }
 
     fn blank(&self) -> Value {
-        serde_json::to_value(Inputs::cantilever_example().with_optimized_sizes())
+        serde_json::to_value(Inputs::foundation_example().with_optimized_sizes())
             .unwrap_or(Value::Object(Default::default()))
     }
 
@@ -520,6 +520,8 @@ mod calculator_tests {
         for input in [
             Inputs::default().with_optimized_sizes(),
             Inputs::cantilever_example().with_optimized_sizes(),
+            Inputs::foundation_example().with_optimized_sizes(),
+            Inputs::house_basement_example().with_optimized_sizes(),
         ] {
             let out = calc
                 .run(&serde_json::to_value(&input).unwrap(), &[])
@@ -531,6 +533,19 @@ mod calculator_tests {
             assert!(r.sheet.all_ok && !r.sheet.steps.is_empty());
         }
         assert!(calc.run(&serde_json::json!({"wall": 1}), &[]).is_err());
+    }
+
+    /// aj, 2026-12-23: foundation walls are 8 in. unless the engineer says
+    /// otherwise, and the starting wall passes with soil to its top.
+    #[test]
+    fn a_new_foundation_wall_is_eight_inches() {
+        let blank: Inputs = serde_json::from_value(RetainingWall.blank()).unwrap();
+        for i in [blank, Inputs::house_basement_example().with_optimized_sizes()] {
+            assert_eq!(i.wall.thickness, 8.0);
+            let r = evaluate_retaining_wall(&i, &DesignCriteria::default());
+            assert!(r.sheet.all_ok, "{}: {:?}", i.meta.project, other_failures(&r.sheet));
+            assert_eq!(r.optimized.expect("a designer's wall").wall.wall.thickness, 8.0);
+        }
     }
 
     #[test]

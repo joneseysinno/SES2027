@@ -10,7 +10,7 @@ use ses_system_store::protos;
 
 use super::DraftService;
 use crate::drawn::hardware::{self, Laid, Material, Spot, Under, Wall};
-use crate::dto::{CornersDto, HardwareDto};
+use crate::dto::{CornersDto, HardwareDto, UpliftFromDto};
 
 pub(super) struct Placed {
     /// The wall it is laid on, by thing id.
@@ -52,6 +52,8 @@ fn framed(size: [f64; 3], values: &[ValueOf]) -> Wall {
 pub(super) struct Corners {
     /// By wall.
     pub walls: BTreeMap<String, (CornersDto, crate::drawn::corners::Laid)>,
+    /// What each wood wall's own check says of it, by wall.
+    pub parts: BTreeMap<String, UpliftFromDto>,
     /// Any wall here has a shear wall check.
     pub checked: bool,
 }
@@ -97,6 +99,7 @@ impl DraftService {
             let wall = framed(checks.size(i), &self.values_in(&r, node)?);
             let (checked, corners) = checks.corners(i, &wall);
             out.checked |= checked;
+            out.parts.insert(t.id.as_str().to_string(), checks.own(i));
             if let Some(c) = corners {
                 out.walls.insert(t.id.as_str().to_string(), c);
             }

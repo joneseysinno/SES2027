@@ -116,6 +116,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/scans/{id}/finds", post(add_find))
         .route("/scans/{id}/sheets", get(scan_sheets))
         .route("/scans/{id}/sheets/pick", post(pick_on_sheet))
+        .route("/scans/{id}/sheets/size", get(piece_sizes).post(resize_piece))
         .route("/scans/{id}/member-checks", post(start_member_checks))
         .route("/scans/{id}/scene", get(scan_scene))
         // The learner (ADR 0058).
@@ -358,6 +359,30 @@ async fn pick_on_sheet(
     Json(body): Json<crate::scan::SheetPick>,
 ) -> Result<Json<()>, SesError> {
     blocking(s, move |svc| svc.pick_on_sheet(&p, id, &body)).await
+}
+
+#[derive(serde::Deserialize)]
+struct PieceQuery {
+    piece: String,
+}
+
+async fn piece_sizes(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(q): Query<PieceQuery>,
+) -> Result<Json<crate::scan::PieceSizes>, SesError> {
+    blocking(s, move |svc| svc.piece_sizes(&p, id, &q.piece)).await
+}
+
+/// Change a piece's size, on the analysis sheet that sizes it.
+async fn resize_piece(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<crate::scan::PieceResize>,
+) -> Result<Json<()>, SesError> {
+    blocking(s, move |svc| svc.resize_piece(&p, id, &body)).await
 }
 
 async fn start_member_checks(

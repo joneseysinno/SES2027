@@ -4,6 +4,8 @@ pub mod anchors;
 mod checks;
 mod evaluate;
 mod methods;
+mod line;
+mod movers;
 pub mod own;
 pub mod portal;
 pub mod share;
@@ -12,9 +14,10 @@ mod tables;
 
 pub use anchors::{Holdown, HoldownKind, StrapPlace};
 pub use checks::{check_end_post, deflection_eq_4_3_1};
-pub use evaluate::evaluate;
+pub use line::{Line, LineOpening, LineWall, WallOfLine, evaluate, name as wall_name};
+pub use movers::Moved;
 pub use methods::{
-    DesignMethod, Geometry, Opening, Pier, Transfer, TransferStrap, force_transfer, perforated_adjustment,
+    DesignMethod, Geometry, Opening, Pier, Transfer, TransferStrap, force_transfer, force_transfer_by, perforated_adjustment,
     pier_factors, strength_factor,
 };
 pub use strap_zone::StrapZone;
@@ -134,6 +137,14 @@ pub struct WoodShearwallInput {
     #[serde(default)]
     pub allowable_drift_in: Option<f64>,
 
+    /// The other walls of this wall's line: they share the line's shear with
+    /// it by equal movement, each its own kind, length and height.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub line_walls: Vec<LineWall>,
+    /// The openings in them, each with the number of its wall.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub line_openings: Vec<LineOpening>,
+
     /// The engineer's own factors, table values and limits (ADR 0138).
     #[serde(default, skip_serializing_if = "own::is_blank")]
     pub own: OwnValues,
@@ -207,6 +218,8 @@ impl Default for WoodShearwallInput {
             cd: None,
             ie: None,
             allowable_drift_in: None,
+            line_walls: Vec::new(),
+            line_openings: Vec::new(),
             own: OwnValues::default(),
         }
     }
@@ -214,7 +227,7 @@ impl Default for WoodShearwallInput {
 
 impl WoodShearwallInput {
     pub fn simple_example() -> Self {
-        Self::default()
+        Self { sds: Some(0.5), ..Self::default() }
     }
 
     pub fn perforated_example() -> Self {
@@ -230,6 +243,7 @@ impl WoodShearwallInput {
             }],
             wind_lb: 4000.0,
             seismic_lb: 3500.0,
+            sds: Some(0.5),
             side_a: SheathingFace::WoodStructuralPanel {
                 grade: PanelGrade::RatedSheathing,
                 material: PanelMaterial::Osb,
@@ -257,6 +271,7 @@ impl WoodShearwallInput {
             }],
             wind_lb: 4500.0,
             seismic_lb: 3000.0,
+            sds: Some(0.5),
             side_a: SheathingFace::WoodStructuralPanel {
                 grade: PanelGrade::StructuralI,
                 material: PanelMaterial::Osb,
@@ -328,6 +343,9 @@ pub struct StrapPick {
     pub reach_in: f64,
     #[serde(default)]
     pub length_ratio: f64,
+    /// Why a strap's length does not do, and what would put it right.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trouble: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -352,9 +370,13 @@ pub struct PierForces {
     pub compression_wind_lb: f64,
     pub compression_seismic_lb: f64,
     /// Its part of the line's shear, 0 to 1, and the shear over the movement
-    /// it goes with, lb/in. Zero where the wall acts as one length.
+    /// it goes with, lb/in. In a perforated wall this is for comparison: the
+    /// code's check takes the wall as one length.
     pub share_wind: f64,
     pub share_seismic: f64,
+    /// The shear that is, ASD, lb.
+    pub takes_wind_lb: f64,
+    pub takes_seismic_lb: f64,
     pub stiff_wind: f64,
     pub stiff_seismic: f64,
     /// Its hold-down's stretch and the movement at its top, inches: wind at
@@ -368,6 +390,9 @@ pub struct PierForces {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WoodShearwallResult {
     pub passes: bool,
+    /// A site value the check needs and does not have. It never passes then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<String>,
     pub demand_capacity_ratio: f64,
     pub method: DesignMethod,
     pub vn_plf: f64,
@@ -403,6 +428,12 @@ pub struct WoodShearwallResult {
     pub deflection_wind_in: f64,
     pub deflection_seismic_in: f64,
     pub drift_ratio: Option<f64>,
+    /// The lines of the deflection, load by load.
+    #[serde(default)]
+    pub moved: Vec<Moved>,
+    /// The walls that share the shear with this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<Line>,
     pub piers: Vec<PierForces>,
     pub straps: Vec<TransferStrap>,
     pub steps: Vec<Step>,
@@ -655,7 +686,7 @@ mod tests {
 
     #[test]
     fn perforated_co_and_end_holdowns() {
-        let r = evaluate(&WoodShearwallInput::perforated_example()).unwrap();
+        let r = evaluate(&WoodShearwallInput { sds: None, ..WoodShearwallInput::perforated_example() }).unwrap();
         assert!(r.co.is_some());
         let co = r.co.unwrap();
         // Σb = 20-4 = 16; percent = 80%; max ho/h = 0.4 → column h/2; Co ≈ 0.91
@@ -671,15 +702,33 @@ mod tests {
         assert!(!r.straps.is_empty());
         // 0.6 x 4500 = 2700 lb: va = 2700 x 10 / 16 / 6 = 281 plf over 4 ft.
         assert!((r.straps[0].force_lb - 1125.0).abs() < 1e-6);
+        // Solved apart from this code, on Eq. 4.3-1 with each way's height:
+        // 634.6 and 2065.4 lb wind, 486.8 and 1613.2 lb seismic.
+        let p = &r.piers;
+        assert!((p[0].takes_wind_lb - 634.6).abs() < 0.1 && (p[1].takes_seismic_lb - 1613.2).abs() < 0.1, "{p:?}");
+        assert!((p[0].move_wind_in - 0.3064).abs() < 1e-4 && (p[1].move_wind_in - r.deflection_wind_in).abs() < 1e-9);
+        // The wide pier answers for 2065.4 x 16 / 2700 - 8 = 4.239 ft of the
+        // 4 ft opening, so the narrow one's strap works the other way.
         let s = r.strap.unwrap();
-        assert!((s.force_lb - 750.0).abs() < 1e-6);
-        assert_eq!(s.model, "CS22");
-        // v0 = 131.25 plf and T = 2.667 ft: well under the sheathing, so the
-        // strap's length is F over one row of nails.
+        assert!((s.force_lb - 281.25 * 4.239).abs() < 0.5 && r.straps[0].left_lb < 0.0, "{s:?}");
+        assert_eq!(s.model, "CS18");
+        // Seismic asks more length: T = 1613.2 x 16 / 2100 - 8 = 4.291 ft, so
+        // F = 218.75 x 4.291 over 1205 / 2.8 plf.
         let z = &r.strap_zones[1];
-        // Seismic asks more: 583 lb over 1205 / 2.8 plf.
-        assert!((z.need_nails_ft - 583.333 / 430.357).abs() < 1e-4 && z.load == "seismic" && z.governs == "nails into the sheathing", "{z:?}");
-        assert!((z.need_beside_ft - 350.0 / (430.357 - 131.25)).abs() < 1e-4 && z.ratio < 1.0);
+        assert!((z.need_nails_ft - 218.75 * 4.291 / 430.357).abs() < 1e-3 && z.load == "seismic" && z.governs == "nails into the sheathing", "{z:?}");
+        assert!((z.need_beside_ft - 131.25 * 4.291 / (430.357 - 131.25)).abs() < 1e-3 && z.ratio < 1.0);
+    }
+
+    /// The code's uniform shear is checked as written, and the stiffness split
+    /// beside it.
+    #[test]
+    fn a_perforated_wall_shows_the_split_beside_the_code() {
+        let r = evaluate(&WoodShearwallInput::perforated_example()).unwrap();
+        let p = &r.piers;
+        assert!((p.iter().map(|p| p.share_wind).sum::<f64>() - 1.0).abs() < 1e-9 && p.iter().all(|q| q.unit_shear_wind_plf == p[0].unit_shear_wind_plf));
+        assert!((p[0].move_seismic_in - p[1].move_seismic_in).abs() < 1e-9);
+        let split = r.steps.iter().find(|s| s.n == "3.6").unwrap();
+        assert!(split.check.as_ref().is_some_and(|c| c.ok) && split.note.contains("That check stands as written"));
     }
 
     /// The same walls, wide and narrow: the wide one takes more than its

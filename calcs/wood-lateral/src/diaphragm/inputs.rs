@@ -8,23 +8,28 @@ use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, NamedCell, Sch
 use ses_calc::units::Dim;
 use ses_wood::lumber::{grade_choices, species_choices};
 
-const GOV: &[&str] = &["Diaphragm", "Sheathing", "Zone A", "Chord", "Collector", "Splice", "Drag connection", "Open front"];
+const MAKER: &str = "Simpson Strong-Tie's allowable loads, 160 column.";
+const GOV: &[&str] = &["Diaphragm", "Sheathing", "Zone A", "Chord", "Collector", "Splice", "Drag connection", "Open front", "Openings"];
 
 /// The ratios each card's inputs drive (see `governing`): a card's header
 /// says what changing it does.
 fn pod_ratios(group: &str) -> &'static [&'static str] {
     match group {
-        "geometry" => &["Diaphragm", "Aspect", "Open front"],
-        "sheathing" => &["Sheathing", "Zone A", "Drag connection"],
-        "framing" => &["Chord", "Collector", "Splice", "Drag connection"],
+        "geometry" => &["Diaphragm", "Aspect", "Open front", "Openings"],
+        "sheathing" => &["Sheathing", "Zone A", "Drag connection", "Openings"],
+        "framing" => &["Chord", "Collector", "Splice", "Drag connection", "Openings"],
         "joints" => &["Splice", "Drag connection"],
         "openfront" => &["Open front"],
-        _ => &["Diaphragm", "Sheathing"],
+        _ => &["Diaphragm", "Sheathing", "Openings"],
     }
 }
 
 fn sdpws(loc: &str, title: &str) -> ClauseRef {
     ClauseRef::new("sdpws-2021", loc, title)
+}
+
+fn ibc(loc: &str, title: &str) -> ClauseRef {
+    ClauseRef::new("ibc-2024", loc, title)
 }
 
 fn asce(loc: &str, title: &str) -> ClauseRef {
@@ -78,6 +83,10 @@ fn two_zones() -> When {
 const DRAWINGS: &str = "The drawings.";
 const ANALOGY: &str = "Statics: the diaphragm as a deep beam.";
 
+fn openings() -> ClauseRef {
+    ibc("2305.1.1", "Openings in shear panels")
+}
+
 fn geometry() -> Vec<InputSpec> {
     let g = "geometry";
     vec![
@@ -101,13 +110,36 @@ fn geometry() -> Vec<InputSpec> {
                 col("/x_ft", "x", "ft", Dim::Length).help("From the left end to the opening's left edge.").example("10.").basis(DRAWINGS),
                 col("/length_ft", "Along L", "ft", Dim::Length).help("Size along the length.").example("10 for a stair.").basis(DRAWINGS),
                 col("/width_ft", "Across W", "ft", Dim::Length).help("Size across the depth. It comes off the depth that carries shear.").example("4 for a stair.").basis(DRAWINGS),
-                col("/y_ft", "y", "ft", Dim::Length).help("From the bottom chord to the opening. For the picture only.").example("0 against the wall.").basis(DRAWINGS),
+                col("/y_ft", "y", "ft", Dim::Length).help("From the bottom chord to the opening. It sets the strips each side, which share the shear by depth.").example("0 against the wall.").basis(DRAWINGS),
+                opt_col("/along_ft", "Straps along L", "ft", Dim::Length)
+                    .help("Strap and blocking past each corner, along the length. Blank: the shortest that brings the shear down to what the sheathing may carry.")
+                    .example("5.")
+                    .code(openings()),
+                opt_col("/across_ft", "Straps across W", "ft", Dim::Length)
+                    .help("Strap and blocking past each corner, across the depth. Blank: the shortest that works.")
+                    .example("6.")
+                    .code(openings()),
             ],
-            json!({ "x_ft": 10.0, "length_ft": 8.0, "width_ft": 8.0, "y_ft": 0.0 }),
+            json!({ "x_ft": 10.0, "length_ft": 8.0, "width_ft": 8.0, "y_ft": 0.0, "along_ft": null, "across_ft": null }),
         )
-        .help("Openings cut the net depth and put drag forces at their edges. They may not cross a wall line.")
+        .help("Openings cut the net depth. Straps and blocking past their corners hand what is cut out to the sheathing around, the sub-diaphragm. They may not cross a wall line.")
         .example("A stair, a skylight or a chimney.")
+        .code(openings())
         .basis(ANALOGY),
+        toggle("/block_openings", "Block the sub-diaphragms", g)
+            .help("Every panel edge blocked inside the straps' reach around each opening, where the rest of the diaphragm is not. More shear there means shorter straps.")
+            .example("Yes for a stair in an unblocked floor.")
+            .code(openings())
+            .code(sdpws("Table 4.2A", "Nominal unit shear capacities for wood-frame diaphragms")),
+        choice(
+            "/opening_strap",
+            "Straps at openings",
+            g,
+            &[("", "Lightest that works"), ("CS22", "CS22"), ("CS20", "CS20"), ("CS18", "CS18"), ("CS16", "CS16"), ("CS14", "CS14"), ("CMSTC16", "CMSTC16"), ("CMST14", "CMST14"), ("CMST12", "CMST12")],
+        )
+        .help("Coil strap, cut to run past both corners of the opening.")
+        .example("CS16, 1,705 lb.")
+        .basis(MAKER),
     ]
 }
 
@@ -390,7 +422,6 @@ fn joints() -> Vec<InputSpec> {
     let lap = || When::is("/splice", &[json!("lap")]);
     let strap = || When::is("/splice", &[json!("strap")]);
     let yields = || nds("Table 12.3.1A", "Yield limit equations");
-    const MAKER: &str = "Simpson Strong-Tie's allowable loads, 160 column.";
     vec![
         choice("/splice", "Plates cross a joint by", g, &[("lap", "Nailed lap of the double top plate"), ("strap", "Steel strap")])
             .help("Takes the larger of the chord force and the drag force.")
@@ -578,14 +609,14 @@ fn chord_factors() -> Vec<InputSpec> {
 fn moves(field: &str) -> &'static [&'static str] {
     match field {
         "irregular" => &["Collector", "Splice", "Drag connection"],
-        "vn" | "omega_w" | "omega_e" | "omega_h" | "species" => &["Sheathing", "Zone A"],
+        "vn" | "omega_w" | "omega_e" | "omega_h" | "species" => &["Sheathing", "Zone A", "Openings"],
         "vn_b" => &["Zone A"],
         "ga" => &["Open front"],
-        "ft" | "cm" | "ct" | "cf" => &["Chord", "Collector"],
+        "ft" | "cm" | "ct" | "cf" => &["Chord", "Collector", "Openings"],
         "aspect" => &["Aspect"],
         "cantilever_ft" | "cantilever_aspect" => &["Open front"],
-        "torsion" | "f_w" | "f_e" | "f_h" | "f_h_resist" => &["Sheathing", "Zone A", "Chord", "Collector", "Splice", "Drag connection", "Open front"],
-        "cd_short" | "cd_perm" => &["Sheathing", "Zone A", "Chord", "Collector", "Splice", "Drag connection"],
+        "torsion" | "f_w" | "f_e" | "f_h" | "f_h_resist" => &["Sheathing", "Zone A", "Chord", "Collector", "Splice", "Drag connection", "Open front", "Openings"],
+        "cd_short" | "cd_perm" => &["Sheathing", "Zone A", "Chord", "Collector", "Splice", "Drag connection", "Openings"],
         _ => GOV,
     }
 }
@@ -628,8 +659,9 @@ pub fn schema() -> Schema {
             continue;
         }
         let labels = match i.path.as_str() {
-            "/earth_basis" => &["Sheathing", "Zone A"][..],
-            "/g_override" => &["Sheathing", "Zone A", "Splice", "Drag connection"][..],
+            "/earth_basis" => &["Sheathing", "Zone A", "Openings"][..],
+            "/g_override" => &["Sheathing", "Zone A", "Splice", "Drag connection", "Openings"][..],
+            "/block_openings" | "/opening_strap" => &["Openings"][..],
             "/chord_e_psi" | "/chord_splices" => &["Open front"][..],
             p => p.strip_prefix("/own/").map_or_else(|| pod_ratios(&i.group), moves),
         };

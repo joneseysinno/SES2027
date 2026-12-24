@@ -44,7 +44,7 @@ impl DraftService {
     ) -> SesResult<DrawnDto> {
         self.edit_access(p, project)?;
         let before = self.system().snapshot(p, project, &OWNED)?;
-        let mut out = edit()?;
+        let mut out = self.sheets_follow(p, project, edit()?)?;
         let after = self.system().load(p, project)?.revision;
         if after != before.revision {
             let mut all = self.journals.lock().expect("journal lock");
@@ -112,7 +112,7 @@ impl DraftService {
         let redo = j.redo.len();
         drop(all);
         let saved = store.load(p, project)?;
-        let mut dto = self.drawn_of(project, &saved)?;
+        let mut dto = self.sheets_follow(p, project, self.drawn_of(project, &saved)?)?;
         dto.undo = undo;
         dto.redo = redo;
         Ok(dto)

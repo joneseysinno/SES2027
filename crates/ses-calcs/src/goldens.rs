@@ -159,6 +159,11 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             let mut short = bailey(WallType::Cantilever, 4.0, 6.0, 24.0);
             short.own.h_min = Some(6.0);
             out.push(Case::new("bailey_4ft_free", to(short)).bind("criteria", to(ses_criteria::examples::bailey())));
+            // The 4 ft wall at the 8 in. default, soil to its top, held by the
+            // slab: 18 in. bars, since 24 in. is past the ACI limit.
+            let mut eight = bailey(WallType::Propped, 4.0, 8.0, 18.0);
+            eight.wall.backfill = 4.0;
+            out.push(Case::new("bailey_4ft_held_8in", to(eight)).bind("criteria", to(ses_criteria::examples::bailey())));
             out.push(Case::new("bailey_6ft_held", to(bailey(WallType::Propped, 6.0, 8.0, 18.0))).bind("criteria", to(ses_criteria::examples::bailey())));
         }
         "floor_joist" => {
@@ -1137,6 +1142,21 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             let two = In { length_ft: 19.0, height_ft: 9.0, openings: vec![window(4.0), window(11.0)], wind_lb: 9000.0, seismic_lb: 6000.0, ..In::force_transfer_example() };
             out.push(Case::new("force_transfer_two_windows", to(two)));
             out.push(Case::new("force_transfer_short_strap", to(In { strap_model: Some("MSTA24".into()), ..In::force_transfer_example() })));
+            // A line of three kinds of wall at two heights: they share by
+            // equal deflection, and each is checked in full.
+            let kind = |method, length_ft, height_ft| ses_wood::shearwall::LineWall { method, length_ft, height_ft, dead_plf: None };
+            let hole = |wall| ses_wood::shearwall::LineOpening { wall, x_ft: 4.0, width_ft: 4.0, sill_ft: 3.0, height_ft: 4.0 };
+            let line = In {
+                length_ft: 8.0,
+                height_ft: 9.0,
+                wind_lb: 9000.0,
+                seismic_lb: 7000.0,
+                line_walls: vec![kind(ses_wood::shearwall::DesignMethod::Perforated, 16.0, 9.0), kind(ses_wood::shearwall::DesignMethod::ForceTransfer, 14.0, 11.0)],
+                line_openings: vec![hole(1), hole(2)],
+                ..In::perforated_example()
+            };
+            out.push(Case::new("line_of_three_kinds", to(In { method: ses_wood::shearwall::DesignMethod::Segmented, openings: Vec::new(), ..line })));
+            out.push(Case::new("bailey_line_1_two_heights", to(calc_wood_lateral::shearwall::bailey_line_1_two_heights())));
             // The engineer's own values (2026-12-23) on a wall of narrow
             // piers, sheathed both sides, with a wet post.
             let mut own = In { length_ft: 8.0, height_ft: 9.0, wind_lb: 1500.0, seismic_lb: 2000.0, end_post_plies: 2, ..In::simple_example() };
@@ -1229,13 +1249,14 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             out.push(Case::new("three_lines_with_own_factors", to(own)));
             // The Bailey residence roof, S-2 drag trusses.
             out.push(Case::new("bailey_roof", to(calc_wood_lateral::diaphragm::bailey())));
+            out.push(Case::new("floor_with_a_stair", to(In::stair_example())));
             // The same drag through a strap, with an opening beside the
             // most loaded line, in the 2021 IBC's edition.
             let mut strap = calc_wood_lateral::diaphragm::bailey();
             strap.splice = calc_wood_lateral::diaphragm::SpliceKind::Strap;
             strap.drag_clips = None;
             strap.asce7 = "asce-7-16".into();
-            strap.openings = vec![calc_wood_lateral::diaphragm::Opening { x_ft: 34.0, length_ft: 10.0, width_ft: 12.0, y_ft: 20.0 }];
+            strap.openings = vec![calc_wood_lateral::diaphragm::Opening { x_ft: 34.0, length_ft: 10.0, width_ft: 12.0, y_ft: 20.0, ..Default::default() }];
             out.push(Case::new("bailey_strap_and_opening_7_16", to(strap)));
         }
         // The Bailey house, on the office's code and on its plans' code.

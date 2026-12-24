@@ -597,6 +597,38 @@ pub struct SheetPick {
     pub show: Option<bool>,
 }
 
+/// The sizes a piece can be, from the analysis sheet that sizes it
+/// (ADR 0175).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PieceSizes {
+    /// The analysis sheet's title.
+    pub sheet: String,
+    /// How many pieces of this set the sheet sizes: all of them change.
+    pub pieces: usize,
+    pub now: String,
+    /// `Some(true)`: it follows the lightest that works; `None`: it holds
+    /// the size it was given.
+    pub follows: Option<bool>,
+    /// The drawing moved since the sheet ran, so the ratios are old.
+    pub stale: bool,
+    pub sizes: Vec<PieceSize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PieceSize {
+    pub size: String,
+    pub ratio: f64,
+    pub governs: String,
+    pub works: bool,
+}
+
+/// Give a piece a size; `None` follows the lightest that works again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PieceResize {
+    pub piece: String,
+    pub size: Option<String>,
+}
+
 /// A kind a find may be changed to.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KindChoice {

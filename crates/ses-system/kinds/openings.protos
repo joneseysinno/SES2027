@@ -1,0 +1,73 @@
+# Doors, windows and plain openings, put in a drawn wall (ADR 0177).
+#
+# `draw-by opening`: one click on a wall. `width`, `height` and `sill` are
+# the rough opening, between trimmers and up from the wall's bottom. The
+# wall frames itself round it with `header`, and `kings` and `trimmers` to
+# each side. The header and the counts are starting sizes, not checked.
+
+proto opening/door-3068
+  name Door, 3-0 x 6-8
+  kind filler/door
+  level element
+  draw-by opening
+  source Office default: rough opening 2" wider and 2 1/2" taller than the door
+  param width 3'-2"
+  param height 6'-10 1/2"
+  param sill 0"
+  param header (2) 2x10 DF-L No. 2
+  param kings 1
+  param trimmers 1
+
+proto opening/door-2868
+  name Door, 2-8 x 6-8
+  from opening/door-3068
+  source Office variation
+  param width 2'-10"
+
+proto opening/door-6068
+  name Double door, 6-0 x 6-8
+  from opening/door-3068
+  source Office variation
+  param width 6'-2"
+  param header 3 1/2" x 11 7/8" LVL
+  param trimmers 2
+
+proto opening/window-3040
+  name Window, 3-0 x 4-0
+  kind filler/window
+  level element
+  draw-by opening
+  source Office default: heads line up with a 6-8 door's
+  param width 3'-0"
+  param height 4'-0"
+  param sill 2'-10 1/2"
+  param header (2) 2x10 DF-L No. 2
+  param kings 1
+  param trimmers 1
+
+proto opening/window-4040
+  name Window, 4-0 x 4-0
+  from opening/window-3040
+  source Office variation
+  param width 4'-0"
+
+proto opening/window-6040
+  name Window, 6-0 x 4-0
+  from opening/window-3040
+  source Office variation
+  param width 6'-0"
+  param header 3 1/2" x 11 7/8" LVL
+  param trimmers 2
+
+proto opening/plain
+  name Opening, no door
+  kind void/opening
+  level element
+  draw-by opening
+  source Office default
+  param width 4'-0"
+  param height 6'-10 1/2"
+  param sill 0"
+  param header (2) 2x10 DF-L No. 2
+  param kings 1
+  param trimmers 1

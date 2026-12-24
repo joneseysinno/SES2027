@@ -51,11 +51,19 @@ fn corners(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Option<CornerStra
     // The same table the sheet picked from.
     let dense = i.g_override.unwrap_or(values(i.framing_species, i.framing_grade).g) >= 0.5 - 1e-9;
     let s = ses_hardware::opening_straps(dense).into_iter().find(|s| s.model == pick.model)?;
-    let pulls = holes(i).iter().map(|(k, _)| t.straps.iter().find(|s| s.opening_index == *k).map_or([0.0; 2], |s| [s.left_lb, s.right_lb])).collect();
+    let pulls = holes(i).iter().map(|(k, _)| t.straps.iter().find(|s| s.opening_index == *k).map_or([0.0; 2], |s| [s.left_lb.abs(), s.right_lb.abs()])).collect();
     // A sheet saved before 4.0.0 has no lengths: half the strap, as then.
     let reach = |k: usize, left: bool| r.strap_zones.iter().find(|z| z.opening_index == k && z.left == left).map_or(s.length / 2.0, |z| z.reach_in);
     let reach_in = holes(i).iter().map(|(k, _)| [reach(*k, true), reach(*k, false)]).collect();
     Some(CornerStraps { reach_in, model: s.model, allowable_lb: pick.allowable_lb, fasteners: pick.fasteners.clone(), length_in: s.length, width_in: s.width, pulls })
+}
+
+/// What a sheet reads from its drawn wall: its size, and the openings in it
+/// (ADR 0177), which mean nothing without the size.
+fn reads_of(wall: NodeRef) -> Vec<ThingInput> {
+    [("/length_ft", "size.x", true), ("/height_ft", "size.z", false), ("/openings", ses_ports::OPENINGS, false)]
+        .map(|(field, reading, low)| ThingInput { field: field.into(), thing: wall, reading: reading.into(), unit: "ft".into(), low })
+        .into()
 }
 
 fn read(c: CalcNodeDto) -> SesResult<WallCheck> {
@@ -97,8 +105,6 @@ impl WallChecks for AnalysisService {
     fn start(&self, p: &Principal, project: NodeRef, wall: NodeRef, name: &str) -> SesResult<NodeRef> {
         let blank = WoodShearwallInput { wind_lb: 0.0, seismic_lb: 0.0, dead_plf: 0.0, ..WoodShearwallInput::default() };
         let input = serde_json::to_value(blank).map_err(|e| SesError::Internal(e.to_string()))?;
-        let reads = [("/length_ft", "size.x", true), ("/height_ft", "size.z", false)]
-            .map(|(field, reading, low)| ThingInput { field: field.into(), thing: wall, reading: reading.into(), unit: "ft".into(), low });
         // Walls mostly share a name; their sheets must not.
         let name: String = format!("Shear wall: {name}").chars().take(110).collect();
         let taken = self.sheets(p, project)?;
@@ -106,7 +112,7 @@ impl WallChecks for AnalysisService {
             .map(|n| if n == 1 { name.clone() } else { format!("{name} ({n})") })
             .find(|t| taken.iter().all(|(_, have)| have != t))
             .unwrap_or(name);
-        let new = NewCheck { method: METHOD.into(), title, input: Some(input), of: vec![CheckOf { thing: wall, role: ROLE.into() }], reads: reads.into() };
+        let new = NewCheck { method: METHOD.into(), title, input: Some(input), of: vec![CheckOf { thing: wall, role: ROLE.into() }], reads: reads_of(wall) };
         Ok(self.calcs.create_check(p, project, new)?.id)
     }
 
@@ -116,6 +122,16 @@ impl WallChecks for AnalysisService {
             return Err(SesError::Invalid("Pick one of this project's wood shear wall sheets.".into()));
         }
         self.calcs.cover(p, sheet, &CheckOf { thing: wall, role: ROLE.into() })
+    }
+
+    fn follow_openings(&self, p: &Principal, project: NodeRef, wall: NodeRef, sheet: NodeRef) -> SesResult<()> {
+        self.link(p, project, wall, sheet)?;
+        self.calcs.read_also(p, sheet, wall, reads_of(wall))
+    }
+
+    fn drawing_changed(&self, p: &Principal, project: NodeRef) -> bool {
+        // One who may not run analyses leaves them stale, and they say so.
+        self.calcs.refresh(p, project).is_ok_and(|r| !r.updated.is_empty())
     }
 
     fn unlink(&self, p: &Principal, _project: NodeRef, wall: NodeRef, sheet: NodeRef) -> SesResult<()> {
@@ -142,9 +158,10 @@ mod tests {
         let c = corners(&i, &r).unwrap();
         assert_eq!(Some(&c.model), r.strap.as_ref().map(|s| &s.model));
         assert!(c.length_in > 0.0 && c.width_in > 0.0);
-        // Beside the first opening are 4 ft and 7 ft: the wider takes more.
+        // Beside the first opening are 4 ft and 7 ft: the wider is stiffer, so
+        // it takes more than its width's part of the strap force (ADR 0172).
         let [a, b] = c.pulls[0];
-        assert!((a / b - 4.0 / 7.0).abs() < 1e-6, "{:?}", c.pulls);
+        assert!(a / b < 4.0 / 7.0, "{:?}", c.pulls);
         assert_eq!(c.pulls.iter().flatten().fold(0.0_f64, |m, v| m.max(*v)), r.strap.as_ref().unwrap().force_lb);
         // The lengths come with the opening they are for, typed second here.
         let own = |left| r.strap_zones.iter().find(|z| z.opening_index == 1 && z.left == left).unwrap().reach_in;
