@@ -8,6 +8,7 @@ pub mod assets;
 pub mod auth;
 pub mod config;
 mod graph_view;
+pub mod keys;
 pub mod migrate;
 
 use std::sync::Arc;

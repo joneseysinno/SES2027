@@ -13,7 +13,7 @@ Context: the amount beside the clock was the client's billing rate (0139). Only 
 
 ## Consequences
 
-* Private means private in the app. The rate is in the company's database, not encrypted, so whoever can read the server's files could find it. Changing it leaves the old figure in the ledger's history.
+* Private means private in the app. The rate is in the company's database, not encrypted, so whoever can read the server's files could find it. Changing it leaves the old figure in the ledger's history. (Since ADR 0181 the whole ledger can be encrypted.)
 * With sign-in turned off (development), everyone is the same administrator, so they share one rate.
 * A new rate applies to the whole of today at once.
 

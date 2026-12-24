@@ -24,6 +24,7 @@
 
 mod claims;
 mod feed;
+pub mod keys;
 mod lens;
 pub mod migrate;
 mod pinned;
@@ -127,10 +128,21 @@ impl GraphDb {
     /// Open or create the ledger in `<dir>/ledger`. An older `graph.redb` in
     /// `dir` is ignored (aj, 2026-12-04: that data was concept testing).
     pub fn open(dir: impl AsRef<Path>) -> GraphResult<Self> {
+        Self::open_with(dir, None)
+    }
+
+    /// [`Self::open`], with the key of an encrypted ledger (ADR 0181). A new
+    /// ledger is made encrypted; a plain one that exists is refused.
+    pub fn open_with(dir: impl AsRef<Path>, key: Option<&keys::LedgerKey>) -> GraphResult<Self> {
         let started = Instant::now();
+        keys::check_no_swap_under_way(dir.as_ref())?;
         let path = dir.as_ref().join(LEDGER_DIR);
         std::fs::create_dir_all(&path).map_err(storage)?;
-        let db = InfiniteDb::open(&path).map_err(storage)?;
+        let options = infinite_db::OpenOptions {
+            encryption: key.map(|key| key.encryption().clone()),
+            ..infinite_db::OpenOptions::default()
+        };
+        let db = InfiniteDb::open_with(&path, options).map_err(keys::explain)?;
         let session = db.open_session().map_err(storage)?;
         Ok(Self {
             db,
@@ -351,19 +363,13 @@ impl GraphDb {
             .cut_for_revision(infinite_db::SessionId(at.session), revision)
         {
             Ok(cut) => Ok(cut),
-            Err(e) => {
-                let msg = e.to_string();
-                if msg.contains("no commit published") {
-                    // `commits.bin` lost the record (WAL already retired, so
-                    // open cannot rebuild it). Approximate the commit from
-                    // later claims of the same session; see ADR 0122.
-                    Ok(infinite_db::SealedCut::at_ceiling(
-                        self.ceiling_without_commit(at, revision),
-                    ))
-                } else {
-                    Err(storage(e))
-                }
-            }
+            // The log has no record of the commit: a ledger from before the
+            // commit log, not backfilled yet. Approximate the commit from
+            // later claims of the same session; see ADR 0122.
+            Err(infinite_db::EngineError::CommitNotRecorded { .. }) => Ok(
+                infinite_db::SealedCut::at_ceiling(self.ceiling_without_commit(at, revision)),
+            ),
+            Err(e) => Err(storage(e)),
         }
     }
 

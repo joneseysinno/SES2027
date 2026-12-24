@@ -21,6 +21,7 @@ Server settings (environment variables):
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SES_DATA_DIR` | `./data` | Where the ledger lives (`ledger/` inside it). An old `graph.redb` there is ignored. |
+| `SES_KEY_FILE` | unset | The key of an encrypted ledger, outside `SES_DATA_DIR`. See [encryption.md](docs/architecture/encryption.md). |
 | `SES_ADDR` | `127.0.0.1:8080` | Listen address |
 | `SES_ADMIN_EMAIL` | `admin@ses.local` | First administrator (created only when the directory is empty) |
 | `SES_ADMIN_PASSWORD` | random, printed once | First administrator's password |

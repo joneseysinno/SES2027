@@ -160,12 +160,12 @@ suite-draft-ui = { path = "suites/draft-ui" }
 suite-library = { path = "suites/library", default-features = false }
 suite-library-ui = { path = "suites/library-ui" }
 
-# Storage: infinite-db 0.6 (claim ledger). ses-graph is the only crate that
+# Storage: infinite-db 0.7 (claim ledger). ses-graph is the only crate that
 # calls it. Pinned exactly: SES is the test bed for infinite-db, and every
 # bump is a deliberate step recorded in docs/infinite-db/feedback.md.
-infinite-db = { version = "=0.6.1", default-features = false, features = ["embedded"] }
+infinite-db = { version = "=0.7.0", default-features = false, features = ["embedded"] }
 # Lenses over the ledger (higraph, place forest). Only ses-graph uses it.
-infinite-db-reader = { version = "=0.2.0", features = ["higraph"] }
+infinite-db-reader = { version = "=0.3.0", features = ["higraph"] }
 
 # Shared
 # Vector maths for the drafting window (f64 on the CPU, f32 for the GPU).
@@ -212,3 +212,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 fax = "0.2"
 # The original sheet, drawn faintly behind what was read (ADR 0173).
 hayro = "0.10"
+
+# The unpublished infinite-db 0.7.0 and reader 0.3.0, with encryption
+# (infinitedb PR 41). Remove once they are on crates.io.
+[patch.crates-io]
+infinite-db = { git = "https://github.com/joneseysinno/infinitedb", rev = "0d0cf8795fc17f47abdb9de5508b6c0ec0c87d50" }
+infinite-db-reader = { git = "https://github.com/joneseysinno/infinitedb", rev = "0d0cf8795fc17f47abdb9de5508b6c0ec0c87d50" }
+infinite-db-vkey = { git = "https://github.com/joneseysinno/infinitedb", rev = "0d0cf8795fc17f47abdb9de5508b6c0ec0c87d50" }

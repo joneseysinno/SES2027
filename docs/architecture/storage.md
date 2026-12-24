@@ -5,9 +5,11 @@ exports), never stored ([ADR 0036](../decisions/0036-json-is-never-a-store.md)).
 The desktop keeps one value outside it, the server URL, in
 `%APPDATA%\SES\server.url`.
 
-Everything SES stores is a claim in one infinite-db 0.6.1 ledger (reader 0.2.0) at
+Everything SES stores is a claim in one infinite-db 0.7.0 ledger (reader 0.3.0) at
 `<SES_DATA_DIR>/ledger`. Only `crates/ses-graph` calls infinite-db; suites
 use the `Graph` trait ([graph.md](graph.md)). Why: [ADR 0004](../decisions/0004-all-data-through-infinite-db.md).
+
+The files can be encrypted: [encryption.md](encryption.md).
 
 ## What a claim is
 
