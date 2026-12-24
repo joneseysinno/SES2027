@@ -412,9 +412,15 @@ fn jump_to(id: &str) {
     });
 }
 
-/// PASSES / FAILS and what it is about.
+/// PASSES / FAILS and what it is about, or the value it waits for.
 #[component]
-pub fn Verdict(passes: Option<bool>, #[props(default)] subject: String) -> Element {
+pub fn Verdict(passes: Option<bool>, #[props(default)] subject: String, #[props(default)] missing: Option<String>) -> Element {
+    // A missing site value comes before any ratio: they were worked without it.
+    if let Some(why) = missing {
+        return rsx! {
+            div { class: "verdict", span { class: "result-fail", "NO PASS" } span { " {why}" } }
+        };
+    }
     let (cls, word) = match passes {
         Some(true) => ("result-pass", "PASSES"),
         Some(false) => ("result-fail", "FAILS"),

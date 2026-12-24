@@ -1,7 +1,7 @@
 //! What the wood calculators share for the engineer's own values
 //! ([`ses_calc::own`], ADR 0138): the sustained temperature and its Ct.
 
-pub use ses_calc::own::{Assumed, OWN_STEP, Replaced, Scope, left_out_notes, own_note, own_step};
+pub use ses_calc::own::{Assumed, OWN_STEP, Replaced, Scope, left_out_notes, missing, own_note, own_step};
 pub(crate) use ses_calc::own_values;
 use serde::{Deserialize, Serialize};
 

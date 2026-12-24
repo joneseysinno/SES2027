@@ -22,7 +22,7 @@ fn a_truss_reaction_is_half_the_roof_and_its_overhang() {
 
 #[test]
 fn the_lee_side_takes_more_of_unbalanced_snow() {
-    let i = RoofInput { overhang_ft: 0.0, overhang_right_ft: 0.0, surcharge_psf: 20.0, surcharge_ft: 6.0, ..RoofInput::default() };
+    let i = RoofInput { overhang_ft: 0.0, overhang_right_ft: 0.0, surcharge_psf: Some(20.0), surcharge_ft: Some(6.0), ..RoofInput::default() };
     let r = check(&i).unwrap();
     let s = r.sets.iter().find(|s| s.name == "unbalanced, right side lee").unwrap();
     // Per foot of width: 9 psf on 0-12, 30 on 12-24, 20 on 12-18.
@@ -100,7 +100,7 @@ fn the_tail_bends_over_the_wall() {
 
 #[test]
 fn it_sizes_the_rafter_the_ridge_and_the_ledger() {
-    let i = resolved(&RoofInput { kind: RoofKind::Rafter, span_ft: 12.0, slope_in12: 4.0, ridge_span_ft: 14.0, ..RoofInput::default() });
+    let i = resolved(&RoofInput { kind: RoofKind::Rafter, span_ft: 12.0, slope_in12: 4.0, ridge_span_ft: 14.0, surcharge_psf: Some(0.0), ..RoofInput::default() });
     let r = check(&i).unwrap();
     assert!(r.passes, "{:?}", r.items);
     let ridge = r.ridge.unwrap();
@@ -150,4 +150,23 @@ fn a_roof_corner_sizes_the_tie_and_is_not_passed_on() {
     close(r.uplift[0], 1.2 * (33.6 * 18.8 + 85.1) - 1.2 * dead * 19.8, 1e-9);
     assert!(r.tie.up > 400.0 && r.ratio <= 1.0);
     assert_eq!(r.links, field.links);
+}
+
+#[test]
+fn a_gable_without_its_leeward_surcharge_does_not_pass() {
+    let gable = RoofInput { span_ft: 24.0, slope_in12: 6.0, ..RoofInput::default() };
+    let missing = |i: RoofInput| i.missing().unwrap_or_default();
+    assert!(missing(gable.clone()).starts_with("The leeward snow surcharge is missing"));
+    assert!(!check(&gable).unwrap().passes);
+    assert!(missing(RoofInput { surcharge_psf: Some(20.0), ..gable.clone() }).starts_with("The width of"));
+    for ok in [
+        RoofInput { surcharge_psf: Some(20.0), surcharge_ft: Some(6.0), ..gable.clone() },
+        RoofInput { surcharge_psf: Some(0.0), ..gable.clone() },
+        // The narrow roof case, no snow, and too steep for the case.
+        RoofInput { lee_psf: Some(40.0), ..gable.clone() },
+        RoofInput { snow_psf: 0.0, ..gable.clone() },
+        RoofInput { slope_in12: 10.0, ..gable },
+    ] {
+        assert_eq!(ok.missing(), None);
+    }
 }

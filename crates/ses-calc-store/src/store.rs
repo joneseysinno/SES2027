@@ -425,6 +425,7 @@ impl CalcStore {
             None if blank => self.auto_links(method.as_ref(), project, &[])?,
             None => Vec::new(),
         };
+        let links = self.fill_blanks(method.as_ref(), project, &input, &new.exprs, links, reads)?;
         let ev = self.evaluate(method.as_ref(), project, None, &input, &new.exprs, &links, reads)?;
         let input = ev.input.clone();
         let title = title(method.as_ref(), &new.title)?;
@@ -493,16 +494,10 @@ impl CalcStore {
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
         pinned(method.as_ref(), &rec)?;
         check_input(&save.input)?;
-        let links = self.links_of(id)?;
-        let ev = self.evaluate(
-            method.as_ref(),
-            project,
-            Some(id),
-            &save.input,
-            &save.exprs,
-            &links,
-            &self.reads_of(id)?,
-        )?;
+        let reads = self.reads_of(id)?;
+        let had = self.links_of(id)?;
+        let links = self.fill_blanks(method.as_ref(), project, &save.input, &save.exprs, had.clone(), &reads)?;
+        let ev = self.evaluate(method.as_ref(), project, Some(id), &save.input, &save.exprs, &links, &reads)?;
         let title = title(method.as_ref(), &save.title)?;
 
         let changed = rec.title != title || rec.input != ev.input || rec.exprs != save.exprs;
@@ -523,6 +518,7 @@ impl CalcStore {
         rec.updated_at = Some(now);
         rec.apply(method.as_ref(), ev);
         ops.push(record::put(id, &rec)?);
+        link_edges(id, &added(&had, &links), &mut ops);
         self.unlink_inputs(id, &mut ops)?;
         input_links(id, &rec.bindings, &mut ops);
         self.gives_ops(id, project, method.as_ref(), &rec, &mut ops)?;
@@ -571,7 +567,7 @@ impl CalcStore {
         check_project_access(self.graph.as_ref(), p, project, false)?;
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
         let exprs = method.migrate_exprs(rec.stored_version(), &rec.input, rec.exprs.clone());
-        let (input, ev) = self.upgraded(method.as_ref(), project, id, &rec, &exprs)?;
+        let (input, ev, _) = self.upgraded(method.as_ref(), project, id, &rec, &exprs)?;
         Ok(UpgradePreviewDto {
             id,
             from: rec.stored_version(),
@@ -601,7 +597,7 @@ impl CalcStore {
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
         let from = rec.stored_version();
         let exprs = method.migrate_exprs(from, &rec.input, rec.exprs.clone());
-        let (input, ev) = self.upgraded(method.as_ref(), project, id, &rec, &exprs)?;
+        let (input, ev, new_links) = self.upgraded(method.as_ref(), project, id, &rec, &exprs)?;
         let mut ops: Vec<Op> = expect.op(id).into_iter().collect();
         self.snapshot(id, &rec, &mut ops)?;
         rec.exprs = exprs;
@@ -609,6 +605,7 @@ impl CalcStore {
         rec.updated_at = Some(now_ms());
         rec.apply(method.as_ref(), ev);
         ops.push(record::put(id, &rec)?);
+        link_edges(id, &new_links, &mut ops);
         self.unlink_inputs(id, &mut ops)?;
         input_links(id, &rec.bindings, &mut ops);
         self.gives_ops(id, project, method.as_ref(), &rec, &mut ops)?;
@@ -853,6 +850,54 @@ impl CalcStore {
             }
         }
         Ok(out.into_iter().collect())
+    }
+
+    /// `links`, with one more for each input the method cannot do without
+    /// ([`ses_calc::LinkField::needed`]) that is blank here and has exactly
+    /// one value of its concept in the project. A number, an expression or a
+    /// thing in the box is the engineer's and stays.
+    fn fill_blanks(
+        &self,
+        method: &dyn Method,
+        project: NodeRef,
+        input: &Value,
+        exprs: &ses_calc::exprs::Exprs,
+        mut links: Vec<(String, NodeRef)>,
+        reads: &[ThingInput],
+    ) -> SesResult<Vec<(String, NodeRef)>> {
+        let blank: Vec<&ses_calc::LinkField> = blanks(method, input, exprs)
+            .filter(|f| !links.iter().any(|(p, _)| p == f.path) && !reads.iter().any(|r| r.field == f.path))
+            .collect();
+        if blank.is_empty() {
+            return Ok(links);
+        }
+        for source in &self.sources {
+            source.publish_values(project)?;
+        }
+        let values = ses_codes::values_of(self.graph.as_ref(), &project)?;
+        for field in blank {
+            let mut fits = values.iter().filter(|v| v.concept.as_deref() == Some(field.concept));
+            if let (Some(only), None) = (fits.next(), fits.next()) {
+                links.push((field.path.to_string(), only.node));
+            }
+        }
+        links.sort();
+        Ok(links)
+    }
+
+    /// Whether running `rec` again would change what a blank input means:
+    /// the project has its value now, or the run is from before a blank was
+    /// told from zero.
+    fn blank_moved(&self, id: NodeRef, project: NodeRef, method: &dyn Method, rec: &Rec) -> SesResult<bool> {
+        if blanks(method, &rec.input, &rec.exprs).next().is_none() {
+            return Ok(false);
+        }
+        if rec.stored_version() < method.version() {
+            return Ok(true);
+        }
+        let had = self.links_of(id)?;
+        let now = self.fill_blanks(method, project, &rec.input, &rec.exprs, had.clone(), &self.reads_of(id)?)?;
+        Ok(now.len() > had.len())
     }
 
     /// The calc's links, field -> value node.
@@ -1566,7 +1611,7 @@ impl CalcStore {
         id: NodeRef,
         rec: &Rec,
         exprs: &ses_calc::exprs::Exprs,
-    ) -> SesResult<(Value, Evaluated)> {
+    ) -> SesResult<(Value, Evaluated, Vec<(String, NodeRef)>)> {
         let from = rec.stored_version();
         if from > method.version() {
             return Err(newer(method, from));
@@ -1575,16 +1620,11 @@ impl CalcStore {
             .registry
             .migrate(method, from, rec.input.clone())
             .map_err(calc_error)?;
-        let ev = self.evaluate(
-            method,
-            project,
-            Some(id),
-            &input,
-            exprs,
-            &self.links_of(id)?,
-            &self.reads_of(id)?,
-        )?;
-        Ok((ev.input.clone(), ev))
+        let reads = self.reads_of(id)?;
+        let had = self.links_of(id)?;
+        let links = self.fill_blanks(method, project, &input, exprs, had.clone(), &reads)?;
+        let ev = self.evaluate(method, project, Some(id), &input, exprs, &links, &reads)?;
+        Ok((ev.input.clone(), ev, added(&had, &links)))
     }
 
     fn snapshot(&self, id: NodeRef, rec: &Rec, ops: &mut Vec<Op>) -> SesResult<()> {
@@ -1770,6 +1810,11 @@ impl CalcStore {
             Some(m) => self.link_dtos(id, m.as_ref(), &bindings)?,
             None => Vec::new(),
         };
+        let stale = bindings.iter().any(|b| b.stale)
+            || match &method {
+                Some(m) => self.blank_moved(id, project, m.as_ref(), rec)?,
+                None => false,
+            };
         Ok(CalcNodeDto {
             id,
             project,
@@ -1786,7 +1831,7 @@ impl CalcStore {
             passes: rec.passes,
             warnings: rec.warnings.clone(),
             fingerprint: rec.fingerprint.clone(),
-            stale: bindings.iter().any(|b| b.stale),
+            stale,
             bindings,
             links,
             author: rec.author,
@@ -1889,6 +1934,24 @@ thread_local! {
 
 fn link_port(path: &str) -> String {
     format!("{LINK_PREFIX}{path}")
+}
+
+/// The inputs `method` cannot do without that `input` leaves blank, with no
+/// expression in them.
+fn blanks<'a>(
+    method: &'a dyn Method,
+    input: &'a Value,
+    exprs: &'a ses_calc::exprs::Exprs,
+) -> impl Iterator<Item = &'a ses_calc::LinkField> + 'a {
+    method
+        .links()
+        .iter()
+        .filter(move |f| f.needed && !exprs.contains_key(f.path) && input.pointer(f.path).is_none_or(Value::is_null))
+}
+
+/// The links of `now` that `had` does not have.
+fn added(had: &[(String, NodeRef)], now: &[(String, NodeRef)]) -> Vec<(String, NodeRef)> {
+    now.iter().filter(|l| !had.contains(l)).cloned().collect()
 }
 
 fn link_edges(id: NodeRef, links: &[(String, NodeRef)], ops: &mut Vec<Op>) {

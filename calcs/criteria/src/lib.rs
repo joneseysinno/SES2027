@@ -19,6 +19,10 @@ use ses_calc::{Inputs, Method, MethodVersion, Outcome};
 /// roofs, sloped-roof C&C) and one for ADR 0163 (parapets in the shear).
 const WIND_VERSION: u32 = DESIGN_CRITERIA_VERSION + 2;
 
+/// The snow sheet names the width of the leeward surcharge as a quantity, so
+/// roof framing can follow it (ADR 0169). No number changes.
+const SNOW_VERSION: u32 = DESIGN_CRITERIA_VERSION + 1;
+
 fn blank() -> Value {
     serde_json::to_value(DesignCriteria::default()).unwrap_or(Value::Object(Default::default()))
 }
@@ -126,7 +130,9 @@ criteria_calc!(
     SNOW_ID,
     "Roof snow",
     "Roof snow in the adopted ASCE 7 edition: flat-roof pf and minimum pm from the site's ground snow, then per roof and roof step balanced, unbalanced, drift and sliding snow from the building geometry, drawn on sections.",
-    evaluate_snow
+    evaluate_snow,
+    DesignCriteria::default,
+    SNOW_VERSION
 );
 
 criteria_calc!(

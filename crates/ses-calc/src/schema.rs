@@ -650,6 +650,18 @@ pub enum SketchPlace {
     Side,
 }
 
+/// For a migration to a version where a blank input at one of `paths` is
+/// missing (`LinkField::needed`): the zero that stood for blank before goes.
+/// A zero typed on purpose cannot be told from it, so it is asked for again.
+pub fn zero_is_blank(mut input: Value, paths: &[&str]) -> Value {
+    for path in paths {
+        if let Some(v) = input.pointer_mut(path).filter(|v| v.as_f64() == Some(0.0)) {
+            *v = Value::Null;
+        }
+    }
+    input
+}
+
 /// Write `new` at JSON pointer `path` in `value`, creating objects on the
 /// way. Array indices must already exist. Returns false if the path could
 /// not be reached.

@@ -120,6 +120,12 @@ impl Report {
         self
     }
 
+    /// No verdict to give: a value the checks need is missing.
+    pub fn not_complete(&mut self, why: &str) -> &mut Self {
+        let _ = write!(self.h, r#"<div class="banner bad">NO PASS: {}</div>"#, esc(why));
+        self
+    }
+
     pub fn banner(&mut self, tone: &str, text: &str) -> &mut Self {
         let _ = write!(self.h, r#"<div class="banner {}">{}</div>"#, esc(tone), text_html(text));
         self

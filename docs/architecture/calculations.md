@@ -132,6 +132,12 @@ fn links(&self) -> &'static [LinkField] {
   `LinkField::manual()` opts out. `PUT /api/calc/nodes/{id}/links` sets
   links (type-checked: same concept, same project); `POST .../links/auto`
   links what is unambiguous.
+* `LinkField::needed()` (ADR 0169) is for a site or building value whose
+  blank would be unsafe as zero (S_DS). Make the input optional. A blank one
+  is linked on every save, refresh and upgrade, as soon as the project has
+  exactly one value. While it has none, the method fills its result's
+  `missing` with `ses_calc::own::missing`, puts that first in its notes and
+  does not pass. A typed 0 stays the engineer's.
 * The page strip (`analysis-ui/src/calc_status.rs`) lists the links and
   offers the project's values of the right concept.
 
