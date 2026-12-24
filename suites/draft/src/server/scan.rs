@@ -1216,8 +1216,14 @@ impl DraftService {
             };
             let takeoff_id = takeoff.clone();
             let graph = self.graph.clone();
+            // What the last build passed on goes with it; flows between things
+            // that are still here stay.
+            let stays = |t: &ThingId| model.get(t).is_some();
+            let mut flows: Vec<ses_system::Flow> = saved.flows.iter().filter(|f| stays(&f.from.thing) && f.to.iter().all(|t| stays(&t.thing))).cloned().collect();
+            flows.retain(|f| !built.things.iter().any(|t| t.id == f.from.thing));
+            flows.extend(built.flows.iter().cloned());
             let (n_plays, n_types) = (plays.len(), applied.len());
-            let result = self.system().save_then(p, project, saved.revision, Some(&root), &model, &saved.flows, move |ids| {
+            let result = self.system().save_then(p, project, saved.revision, Some(&root), &model, &flows, move |ids| {
                 let mut ops = Vec::new();
                 for (find, _) in &made {
                     for e in graph.edges_at(find, Some(kinds::MADE))? {
@@ -1533,39 +1539,117 @@ impl DraftService {
             .collect())
     }
 
-    /// Start an analysis sheet for each beam mark that has none (ADR 0158):
-    /// one sheet a mark, checking every built beam and header of it.
-    pub fn start_beam_checks(&self, p: &Principal, id: NodeRef) -> SesResult<Vec<String>> {
+    /// Start an analysis sheet for each beam mark, post size and footing
+    /// mark that has none, on what the drawing puts on them (ADR 0158,
+    /// 0164), and run again the ones the drawing has moved past.
+    pub fn start_member_checks(&self, p: &Principal, id: NodeRef) -> SesResult<Vec<String>> {
+        use ses_ports::Marked;
         let project = self.scan_project(id)?;
         self.edit_access(p, project)?;
         let views = self.get_scan(p, id)?.views;
         let drawn = self.drawn(p, id)?;
-        let node = |f: &crate::scan::FindDto| f.made.as_deref().and_then(|t| t.parse::<NodeRef>().ok());
-        let finds: BTreeMap<NodeRef, &crate::scan::FindDto> = views.iter().flat_map(|v| &v.finds).map(|f| (f.id, f)).collect();
-        let mut marks: BTreeMap<String, (bool, Vec<ses_ports::MarkedBeam>)> = BTreeMap::new();
-        for f in finds.values().filter(|f| f.proposed.starts_with("member/beam")) {
-            let (Some(mark), Some(thing)) = (f.prop("mark"), node(f)) else { continue };
-            // A header's span is its opening's; a beam's is its own length.
-            let opening = f.host.and_then(|h| node(finds.get(&h)?));
-            let own = if f.shape.runs_x() == Some(false) { "size.y" } else { "size.x" };
-            let beam = ses_ports::MarkedBeam { thing, span_of: opening.unwrap_or(thing), span: if opening.is_some() { "size.x" } else { own }.into(), clear: opening.is_some() };
-            let e = marks.entry(mark.to_string()).or_default();
-            e.0 |= drawn.checks.contains_key(&f.id);
-            e.1.push(beam);
+        let saved = self.system().load(p, project)?;
+        let takeoff = self.others(id, kinds::BUILT, "scan", "thing")?.into_iter().next().map(|(t, _)| ThingId::new(t.to_string())).ok_or_else(|| bad("Press Build first."))?;
+        let sub = crate::drawn::sub_model(&saved.model, &takeoff);
+        let t = crate::scan::takedown::Takedown::new(&sub, &ses_system::solve(&sub, &self.kind_library()));
+
+        #[derive(Default)]
+        struct Group {
+            finds: Vec<NodeRef>,
+            things: Vec<NodeRef>,
+            pad: bool,
+            props: BTreeMap<String, String>,
         }
-        if marks.is_empty() {
-            return Err(bad("No built beam or header has a mark yet: check them on the framing plan and press Build first."));
+        // Beams first, then the posts under them, then the footings: each
+        // reads what the ones before it settled on.
+        let mut groups: BTreeMap<(u8, String), Group> = BTreeMap::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for f in views.iter().flat_map(|v| &v.finds) {
+            let Some(thing) = f.made.as_deref().and_then(|t| t.parse::<NodeRef>().ok()) else { continue };
+            let key = if f.proposed.starts_with("member/beam") {
+                f.prop("mark").map(|m| (0, m.to_string()))
+            } else if f.proposed.starts_with("member/column") {
+                f.prop("size").map(|m| (1, m.to_string()))
+            } else if f.proposed == "support/footing" {
+                f.prop("mark").map(|m| (2, m.to_string()))
+            } else {
+                None
+            };
+            let Some(key) = key.filter(|_| seen.insert(thing)) else { continue };
+            let g = groups.entry(key).or_default();
+            g.finds.push(f.id);
+            g.things.push(thing);
+            g.pad |= matches!(f.shape, crate::scan::FindShape::Rect { .. });
+            if g.props.is_empty() {
+                g.props = f.props.iter().cloned().collect();
+            }
         }
-        let mut started = Vec::new();
-        for (mark, (_, beams)) in marks.into_iter().filter(|(_, (has, _))| !has) {
-            self.members.start(p, project, &ses_ports::MarkedBeams { mark: mark.clone(), beams })?;
-            started.push(mark);
+        if groups.is_empty() {
+            return Err(bad("Nothing built has a mark yet: check the beams, posts and footings on the structural plans and press Build first."));
         }
-        Ok(vec![if started.is_empty() {
-            "Every beam mark has its sheet already.".to_string()
-        } else {
-            format!("Started a sheet for each of {}, over the longest span drawn. Put the loads on them in Analysis: the beam schedule takes its sizes from there.", started.join(", "))
-        }])
+
+        let mut out = Vec::new();
+        let (mut started, mut again) = (Vec::new(), Vec::new());
+        for ((order, mark), g) in &groups {
+            // One that had no loads may have them now (the criteria say what a
+            // roof weighs since).
+            let sheets: BTreeMap<NodeRef, bool> = g.finds.iter().filter_map(|f| drawn.checks.get(f)).flatten().map(|c| (c.sheet, c.stale || c.not_ready.is_some())).collect();
+            if !sheets.is_empty() {
+                for (sheet, _) in sheets.iter().filter(|s| *s.1 || *order > 0) {
+                    self.members.refresh(p, *sheet)?;
+                }
+                if sheets.values().any(|s| *s) {
+                    again.push(mark.clone());
+                }
+                continue;
+            }
+            let ids: Vec<ThingId> = g.things.iter().map(|t| ThingId::new(t.to_string())).collect();
+            let num = |k: &str| g.props.get(k).and_then(|v| v.parse::<f64>().ok());
+            let members = match order {
+                0 => {
+                    let header = |i: &&ThingId| sub.get(i).is_some_and(|t| t.kind.as_str().contains("header"));
+                    let on_posts = ids.iter().all(|i| t.on_posts(i));
+                    // A header fits its wall, a porch beam its post.
+                    let wall = ids.iter().filter(header).filter_map(|i| Some(sub.get(i)?.body.sizes()[2].to_in_f64())).reduce(f64::min);
+                    Marked::Beams { mark: mark.clone(), things: g.things.clone(), clear: ids.iter().any(|i| header(&i)), on_posts, fits_in: wall.or(on_posts.then_some(5.5)) }
+                }
+                1 => Marked::Posts { size: mark.clone(), things: g.things.clone() },
+                _ => Marked::Footings { mark: mark.clone(), things: g.things.clone(), pad: g.pad, width_in: num("width_in"), depth_in: num("depth_in"), bars: g.props.get("reinforcement").cloned().unwrap_or_default() },
+            };
+            match self.members.start(p, project, &members) {
+                Ok(_) => started.push(mark.clone()),
+                Err(SesError::Invalid(why)) => out.push(format!("{mark} has no sheet: {why}")),
+                Err(e) => return Err(e),
+            }
+        }
+        let mut said = Vec::new();
+        if !started.is_empty() {
+            said.push(format!("Started a sheet for each of {}, with the dead, live and snow areas the drawing puts on them. The schedules take their sizes from there.", started.join(", ")));
+        }
+        if !again.is_empty() {
+            said.push(format!("Ran again on the drawing as it is now: {}.", again.join(", ")));
+        }
+        if said.is_empty() && out.is_empty() {
+            said.push("Every mark has its sheet, and each is up to date.".into());
+        }
+        said.append(&mut out);
+        // What the drawing cannot settle, said each time.
+        said.push("Add by hand where they apply: drifting, sliding and unbalanced snow, and wind uplift.".into());
+        for (bay, holds) in t.passes_over() {
+            said.push(format!("{bay} crosses {} supports ({}) and is taken as bearing on each. If those trusses clear-span between the outer two, the outer two carry more.", holds.len(), holds.join(", ")));
+        }
+        for ((_, mark), g) in groups.iter().filter(|((o, _), _)| *o == 0) {
+            let ids = || g.things.iter().map(|t| ThingId::new(t.to_string()));
+            let on: std::collections::BTreeSet<String> = ids().flat_map(|i| t.trusses_on(&i)).collect();
+            if !on.is_empty() {
+                said.push(format!("On {mark}: {}. Add the reaction from the truss maker.", on.into_iter().collect::<Vec<_>>().join(", ")));
+            }
+            let bare = ids().filter(|i| t.beam(i).is_some_and(|c| c.strips.iter().all(|s| s.surface == crate::scan::takedown::WALL))).count();
+            if bare > 0 {
+                said.push(format!("{bare} of the {} members marked {mark} have no trusses or joists drawn on them.", g.things.len()));
+            }
+        }
+        Ok(said)
     }
 
     /// What the takeoff built, by the find that made it (ADR 0066): the

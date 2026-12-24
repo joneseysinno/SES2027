@@ -160,6 +160,9 @@ impl Method for WoodBeamCalc {
     /// A drawn member gives its span as `/opening_ft`: the position of the
     /// second support from the first.
     fn fill(&self, input: &mut Value, path: &str, value: Value) -> bool {
+        if path == ses_calc::loads::DRAWN_LOADS {
+            return ses_calc::loads::put_drawn(input, "/loads", value);
+        }
         if path != "/opening_ft" {
             return ses_calc::schema::set(input, path, value);
         }

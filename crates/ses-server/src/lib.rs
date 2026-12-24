@@ -120,9 +120,11 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
             Arc::new(ses_calcs::registry()),
             project.clone(),
         )
-        .with_things(Arc::new(ses_system_store::SystemGraph::new(
+        // Drafting reads its own drawing: sizes, and what each member of a
+        // built set carries (ADR 0164).
+        .with_things(Arc::new(suite_draft::server::DrawnLoads::new(
             graph.clone(),
-            "drafting",
+            Arc::new(suite_analysis::server::CriteriaSource::new(graph.clone())),
         )))
         .with_source(Arc::new(suite_analysis::server::CriteriaSource::new(
             graph.clone(),

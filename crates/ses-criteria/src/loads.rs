@@ -183,11 +183,15 @@ pub fn resolve(surface: &BuildingSurface, load: &SurfaceLoad, c: &DesignCriteria
 /// in psf. The name is the surface's. `None` when the project has no such surface.
 pub fn surface_amounts(c: &DesignCriteria, surface_id: &str) -> Option<(String, Vec<(String, f64)>)> {
     let surface = c.surfaces.iter().find(|s| s.id == surface_id)?;
-    let mut out = vec![
-        ("dead".into(), surface.dead_psf),
-        ("live".into(), surface.resolved_live_psf(&c.surfaces)),
-    ];
-    for line in load_lines(surface, c) {
+    let mut out = vec![("dead".into(), surface.dead_psf)];
+    let lines = load_lines(surface, c);
+    // An ordinary roof's live load is its roof live load (ASCE 7 table
+    // 4.3-1): listed as Lr, it is not there a second time as L.
+    let is_lr = surface.occupancy == crate::LiveLoadOccupancy::OrdinaryRoof && lines.iter().any(|l| l.load == LoadType::RoofLive && l.psf.is_some());
+    if !is_lr {
+        out.push(("live".into(), surface.resolved_live_psf(&c.surfaces)));
+    }
+    for line in lines {
         if let Some(v) = line.psf {
             if !out.iter().any(|(id, _)| id == line.load.id()) {
                 out.push((line.load.id().into(), v));
@@ -332,6 +336,17 @@ mod tests {
         assert_eq!(lr.psf, Some(20.0));
         let ice = lines.iter().find(|l| l.load == LoadType::Ice).unwrap();
         assert_eq!(ice.psf, None, "ice is entered");
+    }
+
+    #[test]
+    fn a_roofs_live_load_counts_once() {
+        let mut c = DesignCriteria::residential_preset();
+        let ids = |c: &DesignCriteria| surface_amounts(c, "roof").unwrap().1.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        let first = ids(&c);
+        assert!(first.contains(&"roof_live".to_string()) && !first.contains(&"live".to_string()), "{first:?}");
+        // With no Lr on its list, its live load is all there is.
+        c.surfaces[0].loads = Some(vec![]);
+        assert_eq!(ids(&c), ["dead", "live"]);
     }
 
     #[test]
