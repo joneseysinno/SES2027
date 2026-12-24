@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use ses_ports::SurfaceLoads;
 use ses_system::{Model, Solved, Thing, ThingId};
 
+use super::PIECE_OF;
 use crate::drawn::world_box;
 
 /// Two lines this close together are one support, ft (a beam drawn on the
@@ -130,6 +131,16 @@ fn num(t: &Thing, k: &str) -> Option<f64> {
     prop(t, k)?.trim().parse().ok()
 }
 
+/// The storey `t` stands on: a floor split where its elevation steps is one
+/// storey still, called by its main piece (ADR 0173).
+fn storey_of(model: &Model, t: &Thing) -> Option<ThingId> {
+    let on = t.parent.clone()?;
+    match model.get(&on).and_then(|f| f.props.get(PIECE_OF)) {
+        Some(main) => Some(ThingId::new(main.clone())),
+        None => Some(on),
+    }
+}
+
 pub(crate) fn is_header(t: &Thing) -> bool {
     let k = t.kind.as_str();
     k.starts_with("member/beam/header") || k.starts_with("member/beam/lintel")
@@ -194,10 +205,10 @@ impl<'a> Takedown<'a> {
                     spacing: num(t, "spacing_in").filter(|s| *s > 0.0).unwrap_or(24.0) / 12.0,
                     roof: !k.contains("joist") && !what.contains("floor"),
                     attic: what.contains("attic"),
-                    on: t.parent.clone(),
+                    on: storey_of(model, t),
                 });
             } else if (is_wall(t) && prop(t, "bearing") == Some("true")) || is_beam(t) || (bay && what.contains("girder")) {
-                lines.push(Line { id: t.id.clone(), at, axis: at.long(), on: t.parent.clone() });
+                lines.push(Line { id: t.id.clone(), at, axis: at.long(), on: storey_of(model, t) });
             }
         }
         Takedown { model, plans, bays, lines }
@@ -435,7 +446,7 @@ impl<'a> Takedown<'a> {
     /// The floor that stands on the walls of `on`.
     fn above(&self, on: Option<&ThingId>) -> Option<&ThingId> {
         let on = on?;
-        self.model.things.iter().find(|t| t.kind.as_str().split('/').next() == Some("floor") && t.kind.as_str() != "floor/deck" && t.place.as_ref().is_some_and(|p| p.on == *on)).map(|t| &t.id)
+        self.model.things.iter().find(|t| t.kind.as_str().split('/').next() == Some("floor") && t.kind.as_str() != "floor/deck" && !t.props.contains_key(PIECE_OF) && t.place.as_ref().is_some_and(|p| p.on == *on)).map(|t| &t.id)
     }
 
     /// The loft floor inside attic trusses: it covers part of the span, so
@@ -466,7 +477,7 @@ impl<'a> Takedown<'a> {
         let axis = at.long();
         let (mut s0, mut s1) = (at.lo[axis], at.hi[axis]);
         let mut out = Carried { from: [id.clone()].into(), ..Default::default() };
-        let mut on = t.parent.clone();
+        let mut on = storey_of(self.model, t);
         let mut line = at.mid(1 - axis);
         let mut over = 0.0;
         if is_header(t) {
@@ -477,7 +488,7 @@ impl<'a> Takedown<'a> {
             (s0, s1) = (s0 + bearing, s1 - bearing);
             line = wall.mid(1 - axis);
             over = (wall.hi[2] - at.lo[2]).max(0.0);
-            on = self.model.get(&wid)?.parent.clone();
+            on = storey_of(self.model, self.model.get(&wid)?);
             out.from.insert(wid);
             out.clear = true;
         }
@@ -513,7 +524,7 @@ impl<'a> Takedown<'a> {
         let across = 1 - axis;
         let line = at.mid(across);
         let mut best: Option<(f64, Carried)> = None;
-        let floors: Vec<&Thing> = self.model.things.iter().filter(|t| t.kind.as_str().split('/').next() == Some("floor") && t.place.is_some()).collect();
+        let floors: Vec<&Thing> = self.model.things.iter().filter(|t| t.kind.as_str().split('/').next() == Some("floor") && t.place.is_some() && !t.props.contains_key(PIECE_OF)).collect();
         let n = ((at.hi[axis] - at.lo[axis]) / 1.0).ceil().max(1.0) as usize;
         for k in 0..n {
             let t = at.lo[axis] + (k as f64 + 0.5) * (at.hi[axis] - at.lo[axis]) / n as f64;
@@ -541,10 +552,10 @@ impl<'a> Takedown<'a> {
     /// beam it takes.
     pub fn post(&self, id: &ThingId) -> Option<(Vec<Patch>, BTreeSet<ThingId>)> {
         let at = self.plan(id)?;
-        let on = self.model.get(id)?.parent.clone();
+        let on = storey_of(self.model, self.model.get(id)?);
         let mut out = Vec::new();
         let mut from: BTreeSet<ThingId> = [id.clone()].into();
-        for t in self.model.things.iter().filter(|t| is_beam(t) && t.parent == on) {
+        for t in self.model.things.iter().filter(|t| is_beam(t) && storey_of(self.model, t) == on) {
             let Some(b) = self.plan(&t.id) else { continue };
             let axis = b.long();
             if (b.mid(1 - axis) - at.mid(1 - axis)).abs() > ON_POST {
@@ -573,7 +584,7 @@ impl<'a> Takedown<'a> {
         let Some((t, b)) = self.model.get(id).zip(self.plan(id)) else { return false };
         let axis = b.long();
         !is_header(t)
-            && self.model.things.iter().zip(&self.plans).filter(|(p, _)| is_post(p) && p.parent == t.parent).filter_map(|(_, p)| *p).any(|p| {
+            && self.model.things.iter().zip(&self.plans).filter(|(p, _)| is_post(p) && storey_of(self.model, p) == storey_of(self.model, t)).filter_map(|(_, p)| *p).any(|p| {
                 (p.mid(1 - axis) - b.mid(1 - axis)).abs() < ON_POST && [b.lo[axis], b.hi[axis]].iter().any(|e| (p.mid(axis) - e).abs() < ON_POST)
             })
     }
@@ -596,13 +607,13 @@ impl<'a> Takedown<'a> {
     /// Girder and drag trusses that end on the beam or header `id`.
     pub fn trusses_on(&self, id: &ThingId) -> Vec<String> {
         let Some((t, b)) = self.model.get(id).zip(self.plan(id)) else { return Vec::new() };
-        let on = if is_header(t) { t.parent.as_ref().and_then(|w| self.model.get(w)).and_then(|w| w.parent.clone()) } else { t.parent.clone() };
+        let on = if is_header(t) { t.parent.as_ref().and_then(|w| self.model.get(w)).and_then(|w| storey_of(self.model, w)) } else { storey_of(self.model, t) };
         let axis = b.long();
         self.model
             .things
             .iter()
             .zip(&self.plans)
-            .filter(|(x, _)| x.kind.as_str().starts_with("member/truss") && prop(x, "span").is_none() && x.parent == on)
+            .filter(|(x, _)| x.kind.as_str().starts_with("member/truss") && prop(x, "span").is_none() && storey_of(self.model, x) == on)
             .filter_map(|(x, p)| Some((x, (*p)?)))
             .filter(|(_, p)| {
                 let across = 1 - axis;

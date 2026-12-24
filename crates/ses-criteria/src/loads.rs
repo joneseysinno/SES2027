@@ -191,7 +191,10 @@ pub fn surface_amounts(c: &DesignCriteria, surface_id: &str) -> Option<(String, 
     if !is_lr {
         out.push(("live".into(), surface.resolved_live_psf(&c.surfaces)));
     }
-    for line in lines {
+    // Wind and earthquake on a wall push it sideways (ASCE 7 ch. 30 and
+    // 12.11.1). They are not weight on what stands under it (ADR 0174).
+    let sideways = |l: &LoadLine| surface.kind == SurfaceKind::Wall && matches!(l.load, LoadType::Wind | LoadType::Seismic);
+    for line in lines.into_iter().filter(|l| !sideways(l)) {
         if let Some(v) = line.psf {
             if !out.iter().any(|(id, _)| id == line.load.id()) {
                 out.push((line.load.id().into(), v));
@@ -362,6 +365,17 @@ mod tests {
         c.site.risk_category = crate::site::RiskCategory::II;
         c.seismic = Some(snapshot(0.1));
         assert!((resolve(&w, &e, &c).0.unwrap() - 5.0).abs() < 1e-9, "0.1 Wp minimum");
+    }
+
+    #[test]
+    fn a_walls_wind_and_earthquake_are_not_weight_on_what_is_under_it() {
+        let mut c = DesignCriteria { seismic: Some(snapshot(1.0)), ..DesignCriteria::default() };
+        let mut w = wall(12.0);
+        w.loads = Some(vec![SurfaceLoad { load: LoadType::Wind, psf: Some(25.0) }, SurfaceLoad::derived(LoadType::Seismic)]);
+        c.surfaces.push(w.clone());
+        assert_eq!(load_lines(&w, &c).iter().filter(|l| l.psf.is_some()).count(), 2, "the criteria still show both");
+        let ids: Vec<_> = surface_amounts(&c, "w").unwrap().1.into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["dead", "live"]);
     }
 
     #[test]

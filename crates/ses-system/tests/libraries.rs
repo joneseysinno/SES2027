@@ -154,7 +154,7 @@ fn the_building_types_read_and_name_known_kinds() {
 
 #[test]
 fn bearing_relationships_make_one_force_flow_per_thing() {
-    use ses_system::{Constraint, Level, Meaning, Model, Share, Thing, ThingId, derive_flows, waves};
+    use ses_system::{Constraint, Level, Meaning, Model, Share, Thing, ThingId, derive_flows, rederive_flows, waves};
     use ses_units::Length;
     let rules = ses_system::builtin_flow_rules().unwrap();
     let on = |to: &str| Constraint {
@@ -183,4 +183,26 @@ fn bearing_relationships_make_one_force_flow_per_thing() {
     let plan = waves(&flows);
     assert_eq!(plan.waves.len(), 3);
     assert_eq!(plan.waves[2], vec![ThingId::new("f1"), ThingId::new("f2")]);
+
+    // A pad the takeoff put under p1 by itself, and one it put under the
+    // beam beside its posts, outlive the next save of the rest (ADR 0174).
+    let mut was = Model { things: vec![
+        Thing::new("b", "member/beam", Level::Element),
+        Thing::new("p1", "member/column", Level::Element),
+        Thing::new("p2", "member/column", Level::Element),
+        Thing::new("f1", "support/footing", Level::Element),
+    ] };
+    was.things[0].rels = vec![on("p1"), on("p2")];
+    let mut had = derive_flows(&was, &rules);
+    had[0].to.push(ses_system::Port::new(ThingId::new("f1"), "in"));
+    had.push(ses_system::Flow { from: ses_system::Port::new(ThingId::new("p1"), "out"), to: vec![ses_system::Port::new(ThingId::new("f1"), "in")], ..had[0].clone() });
+    let mut now = was.clone();
+    now.things[0].rels = vec![on("p1")];
+    let ends = |m: &Model, from: &str| -> Vec<String> {
+        rederive_flows(&was, &had, m, &rules).iter().filter(|f| f.from.thing.as_str() == from).flat_map(|f| f.to.iter().map(|p| p.thing.to_string())).collect()
+    };
+    assert_eq!(ends(&now, "p1"), ["f1"], "nobody drew a relationship; the flow is still there");
+    assert_eq!(ends(&now, "b"), ["p1", "f1"], "p2 no longer holds the beam");
+    now.things.retain(|t| t.id.as_str() != "f1");
+    assert!(ends(&now, "p1").is_empty(), "no pad, no flow");
 }

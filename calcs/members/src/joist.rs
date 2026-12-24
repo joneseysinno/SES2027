@@ -56,6 +56,16 @@ pub fn governing(r: &FloorJoistResult) -> Vec<Governing> {
     r.items.iter().map(|i| Governing::new(&i.name, i.ratio, i.ratio <= 1.0)).collect()
 }
 
+/// The input with the project's code edition and surface loads in it.
+fn with_project(inputs: &Inputs<'_>) -> Result<FloorJoistInput, CalcError> {
+    let mut input: FloorJoistInput = inputs.parse()?;
+    if let Some(k) = ses_criteria::bound_asce7(inputs) {
+        input.beam.asce7 = k;
+    }
+    crate::wood_beam::refresh_beam_loads(&mut input.beam, inputs);
+    Ok(input)
+}
+
 pub struct FloorJoistCalc;
 
 impl Method for FloorJoistCalc {
@@ -136,12 +146,17 @@ impl Method for FloorJoistCalc {
         serde_json::to_value(FloorJoistInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
+    /// The first joist that works, as the page follows it.
+    fn follow(&self, inputs: Inputs<'_>, tries: Option<&[Value]>) -> Option<Value> {
+        let input = with_project(&inputs).ok().filter(|i| !i.beam.kept)?;
+        let tries = tries.map_or_else(JoistTry::defaults, |t| t.iter().filter_map(|t| serde_json::from_value(t.clone()).ok()).collect());
+        let options = joist_options(&input, &tries);
+        let choice = choice_of(&suggested(&options)?.input);
+        (choice_of(&input) != choice).then(|| self.with_choice(&serde_json::to_value(&input).unwrap_or_default(), &choice))
+    }
+
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let mut input: FloorJoistInput = inputs.parse()?;
-        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
-            input.beam.asce7 = k;
-        }
-        crate::wood_beam::refresh_beam_loads(&mut input.beam, &inputs);
+        let input = with_project(&inputs)?;
         let r = check_floor_joist(&input).map_err(CalcError::Invalid)?;
         let gov = governing(&r);
         Ok(Outcome::of(&r)?.governing(gov).passes(r.passes))

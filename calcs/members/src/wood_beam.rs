@@ -190,12 +190,17 @@ impl Method for WoodBeamCalc {
         serde_json::to_value(WoodBeamInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
+    /// The lightest that works, as the page follows it.
+    fn follow(&self, inputs: Inputs<'_>, tries: Option<&[Value]>) -> Option<Value> {
+        let input = with_project(&inputs).ok().filter(|i| !i.kept)?;
+        let tries = tries.map_or_else(SizeTry::defaults, |t| t.iter().filter_map(|t| serde_json::from_value(t.clone()).ok()).collect());
+        let options = size_options(&input, &tries);
+        let best = suggested(&options).filter(|o| !input.is_on_sheet(o))?;
+        serde_json::to_value(input.with_option(best)).ok()
+    }
+
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let mut input: WoodBeamInput = inputs.parse()?;
-        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
-            input.asce7 = k;
-        }
-        refresh_beam_loads(&mut input, &inputs);
+        let input = with_project(&inputs)?;
         let result = check_beam(&input).map_err(CalcError::Invalid)?;
         let gov = governing(&result);
         Ok(Outcome::of(&result)?.governing(gov).passes(result.passes))
@@ -339,6 +344,16 @@ pub(crate) fn derived(i: &WoodBeamInput) -> Vec<Derived> {
 
 pub fn governing(r: &WoodBeamResult) -> Vec<Governing> {
     r.items.iter().map(|i| Governing::new(&i.name, i.ratio, i.ratio <= 1.0)).collect()
+}
+
+/// The input with the project's code edition and surface loads in it.
+fn with_project(inputs: &Inputs<'_>) -> Result<WoodBeamInput, CalcError> {
+    let mut input: WoodBeamInput = inputs.parse()?;
+    if let Some(k) = ses_criteria::bound_asce7(inputs) {
+        input.asce7 = k;
+    }
+    refresh_beam_loads(&mut input, inputs);
+    Ok(input)
 }
 
 pub(crate) fn refresh_beam_loads(input: &mut WoodBeamInput, inputs: &Inputs<'_>) {

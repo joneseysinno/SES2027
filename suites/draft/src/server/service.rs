@@ -109,6 +109,9 @@ pub struct DraftService {
     pub(super) files: Arc<dyn ses_ports::ProjectFiles>,
     /// Undo and redo of drawn-model edits, by project and person (ADR 0094).
     pub(super) journals: Mutex<HashMap<(NodeRef, NodeRef), super::undo::Journal>>,
+    /// The original sheets behind the last few views looked at, by the view
+    /// and the PDFs they came from (ADR 0173).
+    pub(super) sheets: Mutex<Vec<(String, Vec<crate::scan::SheetPicture>)>>,
 }
 
 /// Point spacing for the field view when the caller does not ask.
@@ -135,6 +138,7 @@ impl DraftService {
             members: Arc::new(ses_ports::NoMemberChecks),
             files: Arc::new(ses_ports::NoFiles),
             journals: Mutex::new(HashMap::new()),
+            sheets: Default::default(),
         }
     }
 

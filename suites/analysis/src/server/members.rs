@@ -7,7 +7,7 @@ use ses_concrete::Bar;
 use ses_concrete::footing::{FootingInput, FootingKind};
 use ses_ports::{ExpectVersion, Marked, MemberCheck, MemberChecks, NodeRef, Principal, SesError, SesResult, SizeChoice, Sizes};
 use ses_wood::Species;
-use ses_wood::beam::{BearsOn, PositionsTo, SizeOption, SizeTry, Support, WoodBeamInput, size_options, suggested};
+use ses_wood::beam::{BearsOn, PositionsTo, SizeOption, SizeTry, Support, WoodBeamInput, size_options};
 use ses_wood::column::{ColumnKind, ColumnPick, Post, WoodColumnInput, check_column};
 
 use super::AnalysisService;
@@ -139,25 +139,6 @@ impl AnalysisService {
         }
         Ok(offer)
     }
-
-    /// Until an engineer keeps a section, a beam's is the lightest that
-    /// works, as its page shows it.
-    fn follow_suggested(&self, p: &Principal, c: CalcNodeDto) -> SesResult<()> {
-        if c.method != BEAM || not_ready(&c).is_some() {
-            return Ok(());
-        }
-        let Ok(mut i) = serde_json::from_value::<WoodBeamInput>(c.input.clone()) else { return Ok(()) };
-        if i.kept {
-            return Ok(());
-        }
-        i.asce7 = self.load_criteria(c.project)?.asce7_key();
-        let options = self.beam_options(p, &c, &i)?;
-        if let Some(best) = suggested(&options).filter(|o| !i.is_on_sheet(o)) {
-            let save = SaveNode { title: c.title, input: json(&i.with_option(best))?, exprs: c.exprs };
-            self.calcs.save(p, c.id, save, ExpectVersion::default())?;
-        }
-        Ok(())
-    }
 }
 
 impl MemberChecks for AnalysisService {
@@ -219,8 +200,11 @@ impl MemberChecks for AnalysisService {
         let made = self.calcs.create_check(p, project, new)?;
         let id = made.id;
         // Soil, frost and concrete come from the project's criteria.
-        let made = if method == FOOTING { self.calcs.auto_link(p, id, ExpectVersion::default())? } else { made };
-        self.follow_suggested(p, made)?;
+        if method == FOOTING {
+            self.calcs.auto_link(p, id, ExpectVersion::default())?;
+        }
+        // A beam takes the lightest section that works.
+        self.calcs.rerun(p, id)?;
         Ok(id)
     }
 
@@ -243,20 +227,16 @@ impl MemberChecks for AnalysisService {
             }
             let mut input = c.input.clone();
             input["kept"] = Value::Bool(false);
-            return self.follow_suggested(p, save(input)?);
+            save(input)?;
+            // It runs again, and takes the lightest that works.
+            return self.calcs.rerun(p, sheet);
         };
         let (_, input) = offer.choices.into_iter().find(|(o, _)| o.size == size).ok_or_else(none)?;
         save(input).map(|_| ())
     }
 
     fn refresh(&self, p: &Principal, sheet: NodeRef) -> SesResult<()> {
-        let c = self.calcs.get(p, sheet)?;
-        if c.issued_at.is_some() {
-            return Ok(());
-        }
-        let save = SaveNode { title: c.title, input: c.input, exprs: c.exprs };
-        let c = self.calcs.save(p, sheet, save, ExpectVersion::default())?;
-        self.follow_suggested(p, c)
+        self.calcs.rerun(p, sheet)
     }
 }
 

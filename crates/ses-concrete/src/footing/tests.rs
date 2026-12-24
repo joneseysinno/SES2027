@@ -333,3 +333,14 @@ fn a_blank_sds_is_missing_only_with_a_seismic_load() {
     assert!(!blank.passes && blank.ratio <= 1.0 && blank.notes[0].starts_with("SDS is missing"));
     assert!(with("seismic", Some(0.0)).passes && with("seismic", Some(0.5)).passes);
 }
+
+#[test]
+fn a_footing_nothing_stands_on_does_not_pass() {
+    let bare = check_footing(&FootingInput { areas: vec![], ..FootingInput::default() }).unwrap();
+    assert!(!bare.passes && bare.ratio <= 1.0, "every ratio is fine: it only carries itself");
+    assert!(bare.notes[0].starts_with("The load from above is missing"), "{:?}", bare.notes);
+    let mut t = ses_calc::loads::TypedLoad::entered("post");
+    t.cases = vec![ses_calc::loads::CaseAmount::new("dead", 500.0, "lb")];
+    let r = check_footing(&FootingInput { areas: vec![], axial: vec![t], ..FootingInput::default() }).unwrap();
+    assert!(r.passes && r.missing.is_none());
+}

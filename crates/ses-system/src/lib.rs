@@ -33,7 +33,7 @@ pub use catalog::{
     kind_node, load,
 };
 pub use flow::{Flow, Port, Quantity, Share, WavePlan, waves};
-pub use flowrule::{FlowRule, derive_flows, parse_flow_rules};
+pub use flowrule::{FlowRule, derive_flows, parse_flow_rules, rederive_flows};
 pub use group::{Group, GroupRule, Member, Number, Tolerance, group};
 pub use kind::{Kind, KindRef, Library, RECT_FACES};
 pub use kindfile::parse;

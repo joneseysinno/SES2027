@@ -11,15 +11,16 @@ use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{
     Banner, Button, Commands, DocSpec, Pod, Stored, Tone, resume_here, use_action, use_api,
-    use_doc, use_get,
+    use_doc, use_get, use_get_when,
 };
 use suite_draft::client;
 use suite_draft::scan::{
     AddFind, FindDto, FindPick, FindShape, KindChoice, Roles, ScanDto, ScanReview, ScanSummary,
     OnSheet, ScanViewDto, PieceResize, PieceSizes, SheetPick, SheetPiece, SheetSvg, Status, is_layout,
 };
-use suite_draft::scan::{chips, frame, notes, pieces};
+use suite_draft::scan::{PictureAbout, SheetPicture, SplitFind, add, chips, fields, frame, notes, pieces, split};
 
+mod overlay;
 mod props;
 
 const CSS: &str = r#"
@@ -94,6 +95,12 @@ const CSS: &str = r#"
 .sc-mini:hover { background: var(--info-tint, #e8f1fb); }
 .sc-handle.move { cursor: move; }
 .sc-legend i { display: inline-block; width: 14px; height: 4px; margin-right: 4px; vertical-align: middle; }
+.sc-palette { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: center; font-size: 12px; padding: 2px 0 4px; }
+.sc-palette .grp { display: inline-flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.sc-palette .grp > .muted { font-size: 11px; }
+.sc-palette .dw-chip { font-size: 11px; padding: 1px 7px; }
+.sc-doing { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; padding: 3px 8px; margin-bottom: 4px; background: var(--info-tint, #e8f1fb); border-radius: 6px; }
+.sc-doing .ses-input { max-width: 150px; }
 .sc-add { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .sc-add input { display: none; }
 "#;
@@ -153,51 +160,70 @@ pub fn ScanDrawings(project: String) -> Element {
     // One PDF or several (ADR 0064): the first starts the set, the rest
     // are read into it, so plans, elevations and a structural set in
     // separate files inform each other. Each is kept in the project's
-    // files, tagged "drawing set" and the project's code.
+    // files, tagged "drawing set" and the project's code. A picture waits
+    // for a person to box the building and say how wide it is (ADR 0178).
+    let mut waiting = use_signal(Vec::<overlay::Picked>::new);
+    // The set the files picked together go into.
+    let mut into = use_signal(|| None::<NodeRef>);
+    let read = move |api: ses_ui::ApiClient, (fname, bytes): overlay::Picked, about: PictureAbout| async move {
+        let had = *into.peek();
+        match had {
+            None => {
+                let typed = name.peek().trim().to_string();
+                let set = if typed.is_empty() { fname.rsplit_once('.').map_or(fname.as_str(), |(stem, _)| stem).to_string() } else { typed };
+                let dto = client::create_scan_from(&api, *pid_sig.peek(), &set, &fname, bytes.to_vec(), about).await?;
+                into.set(Some(dto.summary.id));
+            }
+            Some(i) => {
+                client::add_pdf(&api, i, None, &fname, bytes.to_vec(), about).await?;
+            }
+        }
+        Ok::<(), ses_ui::ApiError>(())
+    };
+    let show_set = move || {
+        open.set(*into.peek());
+        name.set(String::new());
+        version += 1;
+    };
+    let api_f = api.clone();
     let read_files = use_callback(move |files: Vec<dioxus::html::FileData>| {
         if files.is_empty() {
             return;
         }
-        let api = api.clone();
+        let api = api_f.clone();
+        let mut show_set = show_set;
         action.run(async move {
-            let mut id = None;
-            for file in files {
-                let fname = file.name();
-                let bytes = file.read_bytes().await.map_err(|e| ses_ui::ApiError {
-                    status: 0,
-                    message: format!("Could not read {fname}: {e}"),
-                })?;
-                match id {
-                    None => {
-                        let set = if name.peek().trim().is_empty() {
-                            fname
-                                .trim_end_matches(".pdf")
-                                .trim_end_matches(".PDF")
-                                .to_string()
-                        } else {
-                            name.peek().clone()
-                        };
-                        let dto = client::create_scan_from(
-                            &api,
-                            *pid_sig.peek(),
-                            &set,
-                            &fname,
-                            bytes.to_vec(),
-                        )
-                        .await?;
-                        id = Some(dto.summary.id);
-                    }
-                    Some(i) => {
-                        client::add_pdf(&api, i, None, &fname, bytes.to_vec()).await?;
-                    }
-                }
+            let (pdfs, pictures) = overlay::sorted(files).await?;
+            into.set(None);
+            waiting.set(pictures);
+            let any = !pdfs.is_empty();
+            for f in pdfs {
+                read(api.clone(), f, PictureAbout::default()).await?;
             }
-            let Some(id) = id else { return Ok(()) };
-            open.set(Some(id));
-            name.set(String::new());
-            version += 1;
+            if any {
+                show_set();
+            }
             Ok(())
         });
+    });
+    let read_picture = use_callback(move |about: PictureAbout| {
+        let Some(p) = waiting.peek().first().cloned() else { return };
+        let api = api.clone();
+        let mut show_set = show_set;
+        action.run(async move {
+            read(api, p, about).await?;
+            waiting.with_mut(|w| w.remove(0));
+            show_set();
+            Ok(())
+        });
+    });
+    let setup = waiting().first().cloned().map(|p| {
+        rsx! {
+            overlay::PictureSetup { key: "{p.0}", picture: p, known: into().is_some(), busy: action.busy(), go: "Read it",
+                on_read: move |about| read_picture.call(about),
+                on_cancel: move |_| waiting.with_mut(|w| { w.remove(0); })
+            }
+        }
     });
 
     let sets: Vec<ScanSummary> = match &*list.read() {
@@ -215,12 +241,13 @@ pub fn ScanDrawings(project: String) -> Element {
             Pod { collapsible: true, stack: true, title: "Read a drawing set",
                 p { class: "muted",
                     "Drop in a plan set as a PDF, or several at once (plans, elevations, a structural set): a CAD export (exact lines and layers) or a scan (150 dpi or better; it is squared up and its lines traced). "
+                    "A photo or a picture of a plan (JPG, PNG) works too, even one drawn by hand: get the whole sheet in with some table round it. "
                     "SES proposes each floor outline, wall, opening, foundation wall, footing and pad, and reads the levels, roof pitch and framing notes off the elevations and sections. Tick what it got right, pick the right kind where it did not. "
                     "An architect's set with no structural plans? Propose structure adds footings, joists, headers, the ridge beam and rafters to check the same way, and Structural sheets draws them. "
                     "Nothing goes into the building until you build."
                 }
                 Commands {
-                    input { r#type: "file", accept: ".pdf", multiple: true, onchange: move |e| read_files.call(e.files()) }
+                    input { r#type: "file", accept: overlay::ACCEPT, multiple: true, onchange: move |e| read_files.call(e.files()) }
                     if action.busy() { span { class: "muted", "Reading the drawings..." } }
                 }
                 {action.error()}
@@ -235,15 +262,16 @@ pub fn ScanDrawings(project: String) -> Element {
                         "{s.name} ({s.confirmed}/{s.finds} checked)"
                     }
                 }
-                label { class: "dw-chip sc-add", title: "Read another PDF set",
+                label { class: "dw-chip sc-add", title: "Read another set, PDFs or pictures",
                     "+ Add a set"
-                    input { r#type: "file", accept: ".pdf", multiple: true, onchange: move |e| read_files.call(e.files()) }
+                    input { r#type: "file", accept: overlay::ACCEPT, multiple: true, onchange: move |e| read_files.call(e.files()) }
                 }
                 if action.busy() { span { class: "muted", "Reading the drawings..." } }
                 {action.error()}
             }
         }
-        if let Some(id) = current {
+        {setup}
+        if let Some(id) = current.filter(|_| waiting.read().is_empty()) {
             ScanReviewScreen { key: "{id}", id, on_changed: move |_| version += 1 }
         }
     }
@@ -266,9 +294,19 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let mut many = use_signal(Vec::<NodeRef>::new);
     let mut notes = use_signal(Vec::<String>::new);
     let mut sheets_on = use_signal(|| false);
+    let mut overlay_on = use_signal(|| false);
     // The learner's second opinion (ADR 0059), filled by `LearnPanel`.
     let learned = use_signal(|| None::<suite_draft::learn::LearnedDto>);
     let mut reading = use_signal(|| false);
+    // Adding what was missed and splitting what was read (ADR 0173): what
+    // the pointer does, the mark the next one gets, what went wrong.
+    let mut mode = use_signal(|| Mode::Check);
+    let mut word = use_signal(String::new);
+    let mut trouble = use_signal(|| None::<String>);
+    // The original sheet behind the finds: which of the view's, or none.
+    let mut under = use_signal(|| Some(0usize));
+    let mut view_now = use_signal(|| None::<NodeRef>);
+    let behind = use_get_when::<Vec<SheetPicture>>(move || view_now().filter(|_| under().is_some()).map(|v| client::view_sheets(id, v)));
 
     let Some(Ok(scan)) = &*data.read() else {
         return match &*data.read() {
@@ -314,6 +352,13 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let vi = view_at().min(scan.views.len().saturating_sub(1));
     let Some(mut view) = scan.views.get(vi).cloned() else {
         return rsx! { p { class: "muted", "This set has no plan views." } };
+    };
+    if *view_now.peek() != Some(view.id) {
+        view_now.set(Some(view.id));
+    }
+    let behind: Vec<SheetPicture> = match &*behind.read() {
+        Some(Ok(Some(v))) => v.clone(),
+        _ => Vec::new(),
     };
     // A plan reads as the structural plan of what its walls carry (ADR
     // 0060): the main floor plan is the second floor framing plan, the top
@@ -383,44 +428,34 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let sure: Vec<(NodeRef, f64)> = view.finds.iter().map(|f| (f.id, f.confidence)).collect();
     // One more PDF into this set (ADR 0064), as a command on the review so
     // its revision moves with the set's.
-    let mut add_pdfs = move |files: Vec<dioxus::html::FileData>| {
-        if files.is_empty() {
-            return;
-        }
+    // A picture waits for its box and width first (ADR 0178).
+    let mut waiting = use_signal(Vec::<overlay::Picked>::new);
+    let send = use_callback(move |(items, picture): (Vec<(overlay::Picked, PictureAbout)>, bool)| {
         doc.flush();
         reading.set(true);
         // The command runs in the document store. These signals belong to
         // this screen, so the update comes back here (see `resume_here`).
-        let done = resume_here(move |_: ()| {
+        let done = resume_here(move |read: bool| {
             reading.set(false);
+            // A picture that would not read stays, to box again.
+            if read {
+                waiting.with_mut(|w| w.remove(0));
+            }
             refresh += 1;
         });
         doc.command(move |api, rev| {
-            let files = files.clone();
+            let items = items.clone();
             let done = done.clone();
             async move {
                 let mut version = Some(rev);
                 let mut out = Ok(());
-                for file in files {
-                    let fname = file.name();
-                    let bytes = match file.read_bytes().await {
-                        Ok(b) => b,
-                        Err(e) => {
-                            out = Err(ses_ui::ApiError {
-                                status: 0,
-                                message: format!("Could not read {fname}: {e}"),
-                            });
-                            break;
-                        }
-                    };
-                    if let Err(e) =
-                        client::add_pdf(&api, id, version.take(), &fname, bytes.to_vec()).await
-                    {
+                for ((fname, bytes), about) in items {
+                    if let Err(e) = client::add_pdf(&api, id, version.take(), &fname, bytes.to_vec(), about).await {
                         out = Err(e);
                         break;
                     }
                 }
-                done.send(());
+                done.send(picture && out.is_ok());
                 on_changed.call(());
                 out?;
                 let r = client::get_review(&api, id).await?;
@@ -428,6 +463,19 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                     revision: r.revision,
                     doc: r.review,
                 })
+            }
+        });
+    });
+    let add_files = move |files: Vec<dioxus::html::FileData>| {
+        spawn(async move {
+            match overlay::sorted(files).await {
+                Ok((pdfs, pictures)) => {
+                    waiting.set(pictures);
+                    if !pdfs.is_empty() {
+                        send.call((pdfs.into_iter().map(|p| (p, PictureAbout::default())).collect(), false));
+                    }
+                }
+                Err(e) => notes.set(vec![e.message]),
             }
         });
     };
@@ -554,6 +602,99 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         .iter()
         .filter_map(|f| pick_of(f.id).map(|p| (f.clone(), p)))
         .collect();
+    // The same, where they are drawn on this plan (framing is kept in the
+    // set's frame), for the tools that are drawn over them.
+    let off = view.offset;
+    let shift = move |s: &FindShape, sign: f64| {
+        let q = |p: [f64; 2]| [p[0] + off[0] * sign, p[1] + off[1] * sign];
+        match s {
+            FindShape::Line { a, b, width } => FindShape::Line { a: q(*a), b: q(*b), width: *width },
+            FindShape::Rect { x0, y0, x1, y1 } => {
+                let ([x0, y0], [x1, y1]) = (q([*x0, *y0]), q([*x1, *y1]));
+                FindShape::Rect { x0, y0, x1, y1 }
+            }
+        }
+    };
+    let drawn: Vec<(FindDto, FindPick)> = finds
+        .iter()
+        .cloned()
+        .map(|(mut f, mut p)| {
+            if lifted.contains(&f.id) {
+                f.shape = shift(&f.shape, -1.0);
+                p.moved = p.moved.map(|s| shift(&s, -1.0));
+            }
+            (f, p)
+        })
+        .collect();
+    let plans = framing.as_ref().map(|(over, walls, _)| add::Plans { over: over.clone(), walls: walls.clone() }).unwrap_or_default();
+    let words = |key: &str| fields::words_used(scan.views.iter().flat_map(|v| &v.finds), &review.finds, key);
+    // One change to the set that is made on the server: add, split, join.
+    // What it made is picked.
+    let run = move |what: Change| {
+        doc.flush();
+        let done = resume_here(move |new_id: Option<NodeRef>| {
+            if let Some(new_id) = new_id {
+                many.set(Vec::new());
+                piece.set(0);
+                picked.set(Some(new_id));
+            }
+            refresh += 1;
+            focus_plan();
+        });
+        doc.command(move |api, rev| {
+            let what = what.clone();
+            let done = done.clone();
+            async move {
+                let before: Vec<NodeRef> = doc.get().map(|r| r.finds.iter().map(|p| p.id).collect()).unwrap_or_default();
+                let r = match &what {
+                    Change::Add(a) => client::add_find(&api, id, rev, a).await?,
+                    Change::Split(s) => client::split_find(&api, id, rev, s).await?,
+                    Change::Join(f) => client::join_find(&api, id, rev, *f).await?,
+                };
+                done.send(r.review.finds.iter().find(|p| !before.contains(&p.id)).map(|p| p.id));
+                Ok(Stored { revision: r.revision, doc: r.review })
+            }
+        });
+    };
+    let on_draw = {
+        let (drawn, plans, lifted) = (drawn.clone(), plans.clone(), lifted.clone());
+        let view_id = view.id;
+        move |(a, b): ([f64; 2], [f64; 2])| {
+            let made = match *mode.peek() {
+                Mode::Check => return,
+                Mode::Add(i) => {
+                    // Framing already proposed is not a wall to put a window
+                    // in, and is not on this view.
+                    let own: Vec<(FindDto, FindPick)> = drawn.iter().filter(|(f, _)| !lifted.contains(&f.id)).cloned().collect();
+                    add::make(&add::TOOLS[i], view_id, a, b, &word.peek(), &plans, &own).map(Change::Add)
+                }
+                Mode::Split => split::cut(&drawn, *picked.peek(), a, b).map(|(find, at, across_x)| {
+                    let at = if lifted.contains(&find) { [at[0] + off[0], at[1] + off[1]] } else { at };
+                    Change::Split(SplitFind { find, at, across_x })
+                }),
+            };
+            match made {
+                Ok(c) => {
+                    trouble.set(None);
+                    run(c);
+                }
+                Err(e) => trouble.set(Some(e)),
+            }
+        }
+    };
+    // A dragged joint of a split wall or floor brings its neighbour along.
+    let finds_f = finds.clone();
+    let reshape = use_callback(move |(f, shape): (NodeRef, FindShape)| {
+        let also = split::follow(&finds_f, f, &shape);
+        doc.edit(move |r: &mut ScanReview| {
+            for (g, s) in std::iter::once((f, shape)).chain(also) {
+                if let Some(p) = r.finds.iter_mut().find(|p| p.id == g) {
+                    p.moved = Some(s);
+                    p.status = Status::Confirmed;
+                }
+            }
+        });
+    });
     let learn_views: Vec<Vec<NodeRef>> = scan
         .views
         .iter()
@@ -602,6 +743,8 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                 }
             }
             Key::Escape => {
+                mode.set(Mode::Check);
+                trouble.set(None);
                 many.set(Vec::new());
                 picked.set(None);
             }
@@ -646,9 +789,9 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
             {doc.status_bar()}
             span { class: "sc-grow" }
             if can_edit {
-                label { class: "dw-chip sc-add", title: "Read one more PDF into this set: elevations, sections or another set of plans. What it shows joins this set; your checks stay.",
-                    if reading() { "Reading..." } else { "+ PDF" }
-                    input { r#type: "file", accept: ".pdf", multiple: true, onchange: move |e| add_pdfs(e.files()) }
+                label { class: "dw-chip sc-add", title: "Read one more PDF or picture into this set: elevations, sections or another set of plans. What it shows joins this set; your checks stay.",
+                    if reading() { "Reading..." } else { "+ PDF or picture" }
+                    input { r#type: "file", accept: overlay::ACCEPT, multiple: true, onchange: move |e| add_files(e.files()) }
                 }
                 Button { small: true, onclick: check_sure, "Tick 80% sure" }
                 Button { small: true, onclick: check_view, "Tick rest of view" }
@@ -664,22 +807,33 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                 if let Some(i) = learn_views.iter().position(|ids| ids.contains(&f)) {
                     view_at.set(i);
                 }
-                sheets_on.set(false);
+                sheets_on.set(false); overlay_on.set(false);
                 picked.set(Some(f));
             },
+        }
+        if let Some(p) = waiting().first().cloned() {
+            overlay::PictureSetup { key: "{p.0}", picture: p.clone(), known: true, busy: reading(), go: "Read it into this set",
+                on_read: move |about| send.call((vec![(p.clone(), about)], true)),
+                on_cancel: move |_| waiting.with_mut(|w| { w.remove(0); })
+            }
         }
         div { class: "sc-tabs",
             for (i, v) in scan.views.iter().enumerate() {
                 button { key: "{v.id}",
-                    class: if i == vi && !sheets_on() { "dw-chip on" } else { "dw-chip" },
-                    onclick: move |_| { view_at.set(i); picked.set(None); sheets_on.set(false); },
+                    class: if i == vi && !sheets_on() && !overlay_on() { "dw-chip on" } else { "dw-chip" },
+                    onclick: move |_| { view_at.set(i); picked.set(None); sheets_on.set(false); overlay_on.set(false); },
                     {view_label(v, &storeys)}
                 }
             }
             button {
                 class: if sheets_on() { "dw-chip on" } else { "dw-chip" },
-                onclick: move |_| { doc.flush(); sheets_on.set(true); },
+                onclick: move |_| { doc.flush(); overlay_on.set(false); sheets_on.set(true); },
                 "Structural sheets"
+            }
+            button {
+                class: if overlay_on() { "dw-chip on" } else { "dw-chip" },
+                onclick: move |_| { doc.flush(); sheets_on.set(false); overlay_on.set(true); },
+                "Compare with architect"
             }
             if note_count > 0 {
                 details { class: "sc-notes",
@@ -704,32 +858,46 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                 }
             }
         }
-        if sheets_on() {
+        if overlay_on() {
+            overlay::OverlayPanel { id }
+        } else if sheets_on() {
             SheetsPanel { key: "{refresh}-{checked}-{unchecked}", id, can_edit }
         } else {
             div { class: "sc-grid",
                 div { class: "sc-left",
+                    if can_edit && !is_layout(&view.title) {
+                        Palette { mode: mode(),
+                            on_mode: move |m: Mode| { trouble.set(None); word.set(String::new()); mode.set(m); focus_plan(); },
+                        }
+                        {
+                            rsx! {
+                                Doing { key: "{mode():?}", mode: mode(), word: word(), trouble: trouble(),
+                                    words: match mode() { Mode::Add(i) => fields::words_for(add::TOOLS[i].kind).map(|w| words(w.key)).unwrap_or_default(), _ => Vec::new() },
+                                    on_word: move |t: String| word.set(t),
+                                    on_done: move |_| { trouble.set(None); mode.set(Mode::Check); focus_plan(); },
+                                }
+                            }
+                        }
+                    }
+                    if !behind.is_empty() || under().is_none() {
+                        div { class: "sc-palette",
+                            span { class: "grp",
+                                span { class: "muted", "Original sheet behind" }
+                                for (i, b) in behind.iter().enumerate() {
+                                    button { key: "{i}", class: if under() == Some(i) { "dw-chip on" } else { "dw-chip" }, onclick: move |_| under.set(Some(i)), "{b.name}" }
+                                }
+                                if under().is_some() {
+                                    button { class: "dw-chip", onclick: move |_| under.set(None), "Hide" }
+                                } else {
+                                    button { class: "dw-chip", onclick: move |_| under.set(Some(0)), "Show" }
+                                }
+                            }
+                        }
+                    }
                     SelTools { sel: sel.clone(), piece: piece(), can_edit, facts_pitch: scan.facts.main_pitch(), view_id: view.id, framing: framing.clone(),
-                        on_add: move |add: AddFind| {
-                            doc.flush();
-                            let done = resume_here(move |new_id: Option<NodeRef>| {
-                                if let Some(new_id) = new_id {
-                                    picked.set(Some(new_id));
-                                }
-                                refresh += 1;
-                            });
-                            doc.command(move |api, rev| {
-                                let add = add.clone();
-                                let done = done.clone();
-                                async move {
-                                let before: Vec<NodeRef> = doc.get().map(|r| r.finds.iter().map(|p| p.id).collect()).unwrap_or_default();
-                                let r = client::add_find(&api, id, rev, &add).await?;
-                                let new_id = r.review.finds.iter().find(|p| !before.contains(&p.id)).map(|p| p.id);
-                                done.send(new_id);
-                                Ok(Stored { revision: r.revision, doc: r.review })
-                                }
-                            });
-                        },
+                        on_add: move |a: AddFind| run(Change::Add(a)),
+                        on_split: move |c: SplitFind| run(Change::Split(c)),
+                        on_join: move |f: NodeRef| { picked.set(None); run(Change::Join(f)); },
                         on_pieces: set_pieces,
                         on_piece: move |i: usize| piece.set(i),
                         on_pitches: move |(f, v): (NodeRef, String)| {
@@ -753,9 +921,18 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                             on_piece: move |i: usize| piece.set(i),
                             on_move: move |(f, shape): (NodeRef, FindShape)| {
                                 picked.set(Some(f));
-                                set_pick(f, Box::new(move |p: &mut FindPick| { p.moved = Some(shape); p.status = Status::Confirmed; }));
+                                reshape.call((f, shape));
                             },
-                            on_pieces: set_pieces,
+                            on_pieces: move |(f, ps): (NodeRef, Vec<[f64; 4]>)| {
+                                if let [r] = ps[..] {
+                                    reshape.call((f, FindShape::Rect { x0: r[0], y0: r[1], x1: r[2], y1: r[3] }));
+                                } else {
+                                    set_pieces((f, ps));
+                                }
+                            },
+                            mode: mode(),
+                            under: under().and_then(|i| behind.get(i).or(behind.first()).cloned()),
+                            on_draw,
                         }
                     }
                     div { class: "sc-legend",
@@ -763,7 +940,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                             span { key: "{kind}", i { style: "background: {colour(kind)}" } "{label}" }
                         }
                         span { "Dashed: to check. Solid: accepted. Faint: discarded." }
-                        if can_edit { span { "✓ or A accepts, ✕ or D discards, Shift+A takes a wall's doors and windows too, Tab goes to the next to check. Drag a box on an empty part to take in several. Drag a selected find's blue handles to move it; it snaps to the drawing." } }
+                        if can_edit { span { "✓ or A accepts, ✕ or D discards, Shift+A takes a wall's doors and windows too, Tab goes to the next to check. Drag a box on an empty part to take in several. Drag a selected find's blue handles to move it; it snaps to the drawing. Click again to pick what lies under." } }
                     }
                 }
                 div { class: "sc-list",
@@ -789,6 +966,22 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                         on_roles: {
                             let f = chosen.first().copied();
                             move |r: Option<Roles>| if let Some(f) = f { set_pick(f, Box::new(move |p: &mut FindPick| p.roles = r)) }
+                        },
+                        words: sel_all.first().and_then(|(_, p)| fields::words_for(&p.kind)).map(|w| words(w.key)).unwrap_or_default(),
+                        on_word: {
+                            let ids = chosen.clone();
+                            move |(k, t): (String, String)| {
+                                let ids = ids.clone();
+                                doc.edit(move |r: &mut ScanReview| {
+                                    for p in r.finds.iter_mut().filter(|p| ids.contains(&p.id)) {
+                                        p.set.retain(|(x, _)| *x != k);
+                                        if !t.trim().is_empty() {
+                                            p.set.push((k.clone(), t.trim().to_string()));
+                                            p.status = Status::Confirmed;
+                                        }
+                                    }
+                                });
+                            }
                         },
                         on_value: {
                             let ids = chosen.clone();
@@ -1114,6 +1307,65 @@ fn short_title(t: &str) -> String {
         .to_string()
 }
 
+/// One change made on the server, then read back.
+#[derive(Debug, Clone, PartialEq)]
+enum Change {
+    Add(AddFind),
+    Split(SplitFind),
+    Join(NodeRef),
+}
+
+/// Everything that can be added to a plan, and the split tool (ADR 0173).
+#[component]
+fn Palette(mode: Mode, on_mode: EventHandler<Mode>) -> Element {
+    let mut groups: Vec<(&str, Vec<(usize, &str)>)> = Vec::new();
+    for (i, t) in add::TOOLS.iter().enumerate() {
+        match groups.iter_mut().find(|g| g.0 == t.group) {
+            Some(g) => g.1.push((i, t.label)),
+            None => groups.push((t.group, vec![(i, t.label)])),
+        }
+    }
+    let chip = |on: bool| if on { "dw-chip on" } else { "dw-chip" };
+    rsx! {
+        div { class: "sc-palette",
+            b { "Add" }
+            for (g, tools) in groups {
+                span { key: "{g}", class: "grp",
+                    span { class: "muted", "{g}" }
+                    for (i, label) in tools {
+                        button { key: "{i}", class: chip(mode == Mode::Add(i)), onclick: move |_| on_mode.call(if mode == Mode::Add(i) { Mode::Check } else { Mode::Add(i) }), "{label}" }
+                    }
+                }
+            }
+            button { class: chip(mode == Mode::Split), title: "Split a wall, beam, floor, roof or framing bay where its height or span changes. The pieces stay in line, each with its own heights.",
+                onclick: move |_| on_mode.call(if mode == Mode::Split { Mode::Check } else { Mode::Split }), "✂ Split" }
+        }
+    }
+}
+
+/// The tool in hand: what to do, the mark the next one gets, what went wrong.
+#[component]
+fn Doing(mode: Mode, word: String, words: Vec<String>, trouble: Option<String>, on_word: EventHandler<String>, on_done: EventHandler<()>) -> Element {
+    let (name, how, field) = match mode {
+        Mode::Check => return rsx! {},
+        Mode::Add(i) => (add::TOOLS[i].label, add::TOOLS[i].how(), fields::words_for(add::TOOLS[i].kind)),
+        Mode::Split => ("Split", "Click a wall or a beam where it splits, or draw the cut across a floor, a roof or a framing bay. Where several lie on each other, select the one you mean first.", None),
+    };
+    rsx! {
+        div { class: "sc-doing",
+            b { "{name}" }
+            span { "{how}" }
+            if let Some(w) = field {
+                ses_ui::EngineerInput { compact: true, text: word, placeholder: format!("{} (optional)", w.label), title: w.about.to_string(), list: "sc-words-new".to_string(), on_text: move |t: String| on_word.call(t), on_escape: move |_| on_done.call(()) }
+                datalist { id: "sc-words-new", for w in words { option { key: "{w}", value: "{w}" } } }
+            }
+            if let Some(t) = trouble { span { class: "sc-shape", style: "flex-basis: auto", "{t}" } }
+            span { class: "sc-grow" }
+            Button { small: true, onclick: move |_| on_done.call(()), "Done (Esc)" }
+        }
+    }
+}
+
 /// Tools for the selected find, over the drawing: split an outline or a
 /// roof bay into pieces, set each roof piece's pitch, see what its shape
 /// means (re-entrant corners), put it back as read.
@@ -1131,6 +1383,9 @@ fn SelTools(
     /// The plan view the selection is on (openings are added there).
     view_id: NodeRef,
     on_add: EventHandler<AddFind>,
+    on_split: EventHandler<SplitFind>,
+    /// Put a split piece back into the one beside it.
+    on_join: EventHandler<NodeRef>,
     /// Take the selected find off the plan (it is marked "not there").
     on_delete: EventHandler<NodeRef>,
     /// On a plan: the plan its walls carry (`roof` on the top one, else
@@ -1159,7 +1414,14 @@ fn SelTools(
     } else {
         Vec::new()
     };
-    let changed = pick.moved.is_some() || pick.value("pieces").is_some();
+    // A split piece goes back by joining, not by its shape as read.
+    let family = split::family_of(&find, Some(&pick)).is_some();
+    let joins = find.prop(split::SPLIT).is_some();
+    let changed = !family && (pick.moved.is_some() || pick.value("pieces").is_some());
+    let line_now = match pick.moved.clone().unwrap_or_else(|| find.shape.clone()) {
+        FindShape::Line { a, b, .. } if pick.status != Status::Rejected && find.host.is_none() => Some((a, b)),
+        _ => None,
+    };
     // Openings a person adds: in the selected wall at its middle, 3 ft
     // wide, or in the selected floor's middle piece, 4 x 4 ft.
     let wall_line = match (
@@ -1197,6 +1459,7 @@ fn SelTools(
                     width,
                 },
                 plan: None,
+                props: vec![],
             });
         }
     };
@@ -1215,8 +1478,8 @@ fn SelTools(
             b { "{sel_key(&find)}" }
             if is_rect && can_edit && (outline || roof) {
                 span { class: "muted", if n > 1 { "Piece {at + 1} of {n}." } else { "One piece." } }
-                Button { small: true, onclick: move |_| split(true), "Split left | right" }
-                Button { small: true, onclick: move |_| split_v(false), "Split top / bottom" }
+                Button { small: true, onclick: move |_| split(true), "Shape in two, left | right" }
+                Button { small: true, onclick: move |_| split_v(false), "Shape in two, top / bottom" }
                 if n > 1 {
                     Button { small: true, onclick: move |_| {
                         let mut p = ps_join.clone();
@@ -1243,10 +1506,10 @@ fn SelTools(
                 Button { small: true, onclick: move |_| add_in_wall("filler/door"), "Add door" }
             }
             if can_edit && let Some(c) = floor_at {
-                Button { small: true, onclick: move |_| on_add.call(AddFind { view: view_id, kind: "void/opening".into(), host: None, shape: FindShape::Rect { x0: c[0] - 2.0, y0: c[1] - 2.0, x1: c[0] + 2.0, y1: c[1] + 2.0 }, plan: None }), "Add floor opening" }
+                Button { small: true, onclick: move |_| on_add.call(AddFind { view: view_id, kind: "void/opening".into(), host: None, shape: FindShape::Rect { x0: c[0] - 2.0, y0: c[1] - 2.0, x1: c[0] + 2.0, y1: c[1] + 2.0 }, plan: None, props: vec![] }), "Add floor opening" }
                 // A new wall across the middle of this piece, 2x6, to drag
                 // to where it goes (its ends snap like any wall's).
-                Button { small: true, onclick: move |_| on_add.call(AddFind { view: view_id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [c[0] - 5.0, c[1]], b: [c[0] + 5.0, c[1]], width: 5.5 / 12.0 }, plan: None }), "Add wall" }
+                Button { small: true, onclick: move |_| on_add.call(AddFind { view: view_id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [c[0] - 5.0, c[1]], b: [c[0] + 5.0, c[1]], width: 5.5 / 12.0 }, plan: None, props: vec![] }), "Add wall" }
             }
             // Framing over this piece of the plan, and a beam across it, to
             // drag into place (they go with the proposed structure).
@@ -1254,7 +1517,7 @@ fn SelTools(
                 for (kind, label) in if top { [("member/beam/rafter", "Add rafters"), ("member/truss", "Add roof trusses")] } else { [("member/beam/joist", "Add joists"), ("member/truss", "Add floor trusses")] } {
                     Button { small: true, onclick: {
                         let plan = bay_plan.clone();
-                        move |_| on_add.call(AddFind { view: view_id, kind: kind.into(), host: None, shape: FindShape::Rect { x0: r[0], y0: r[1], x1: r[2], y1: r[3] }, plan: Some(plan.clone()) })
+                        move |_| on_add.call(AddFind { view: view_id, kind: kind.into(), host: None, shape: FindShape::Rect { x0: r[0], y0: r[1], x1: r[2], y1: r[3] }, plan: Some(plan.clone()), props: vec![] })
                     }, "{label}" }
                 }
                 Button { small: true, onclick: {
@@ -1263,7 +1526,7 @@ fn SelTools(
                         // Across the middle, the long way.
                         let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
                         let (a, b) = if r[2] - r[0] >= r[3] - r[1] { ([r[0], cy], [r[2], cy]) } else { ([cx, r[1]], [cx, r[3]]) };
-                        on_add.call(AddFind { view: view_id, kind: "member/beam".into(), host: None, shape: FindShape::Line { a, b, width: frame::BEAM_WIDTH_FT }, plan: Some(plan.clone()) })
+                        on_add.call(AddFind { view: view_id, kind: "member/beam".into(), host: None, shape: FindShape::Line { a, b, width: frame::BEAM_WIDTH_FT }, plan: Some(plan.clone()), props: vec![] })
                     }
                 }, "Add beam" }
             }
@@ -1272,8 +1535,27 @@ fn SelTools(
                 Button { small: true, onclick: move |_| {
                     let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt().max(1e-9);
                     let (nx, ny) = (-(b[1] - a[1]) / len * 4.0, (b[0] - a[0]) / len * 4.0);
-                    on_add.call(AddFind { view: view_id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [a[0] + nx, a[1] + ny], b: [b[0] + nx, b[1] + ny], width }, plan: None });
+                    on_add.call(AddFind { view: view_id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [a[0] + nx, a[1] + ny], b: [b[0] + nx, b[1] + ny], width }, plan: None, props: vec![] });
                 }, "Add wall beside" }
+            }
+            // Split a wall or a beam at a typed distance from its first end.
+            if can_edit && let Some((a, b)) = line_now {
+                {
+                    let runs_x = (a[1] - b[1]).abs() < 1e-6;
+                    let from = if runs_x { "west" } else { "south" };
+                    rsx! {
+                        ses_ui::EngineerInput { key: "{id}-split", label: format!("Split, from its {from} end"), unit: "ft".to_string(), compact: true, value: None::<f64>, live: false, optional: true,
+                            placeholder: format!("Split, ft from {from} end"),
+                            on_value: move |v: Option<f64>| if let Some(v) = v {
+                                let at = if runs_x { [a[0].min(b[0]) + v, a[1]] } else { [a[0], a[1].min(b[1]) + v] };
+                                on_split.call(SplitFind { find: id, at, across_x: runs_x });
+                            }
+                        }
+                    }
+                }
+            }
+            if joins && can_edit {
+                Button { small: true, onclick: move |_| on_join.call(id), "Join back" }
             }
             if can_edit && pick.status != Status::Rejected {
                 Button { small: true, onclick: move |_| on_delete.call(id), "Delete" }
@@ -1512,6 +1794,47 @@ fn dragged(
     }
 }
 
+/// Follow the pointer from `client` until the button comes up, sending it in
+/// the picture's own units: `[2, x, y]` where it went down, `[0, x, y]` as it
+/// moves, `[1, x, y]` where it came up, `[9, 0, 0]` when there is no picture.
+/// WebView loses mouse moves on an SVG's children, so this listens on the
+/// window.
+fn follow_pointer(client: (f64, f64)) -> String {
+    format!(
+        r#"const svg = document.getElementById('sc-plan');
+if (!svg) {{ dioxus.send([9, 0, 0]); return; }}
+const host = svg.closest('.sc-draw'); if (host) host.focus({{ preventScroll: true }});
+const m = svg.getScreenCTM().inverse();
+const pt = (x, y) => {{ const p = svg.createSVGPoint(); p.x = x; p.y = y; const q = p.matrixTransform(m); return [q.x, q.y]; }};
+dioxus.send([2].concat(pt({cx}, {cy})));
+const mv = (e) => {{ e.preventDefault(); dioxus.send([0].concat(pt(e.clientX, e.clientY))); }};
+let done;
+const fin = new Promise((r) => {{ done = r; }});
+const up = (e) => {{ window.removeEventListener('mousemove', mv, true); window.removeEventListener('mouseup', up, true); dioxus.send([1].concat(pt(e.clientX, e.clientY))); setTimeout(done, 2000); }};
+window.addEventListener('mousemove', mv, true);
+window.addEventListener('mouseup', up, true);
+await fin;"#,
+        cx = client.0,
+        cy = client.1
+    )
+}
+
+/// Give the plan the keyboard again after a button took it, so A, D, Tab
+/// and Esc go on working.
+fn focus_plan() {
+    document::eval("const h = document.querySelector('.sc-draw'); if (h) h.focus({ preventScroll: true });");
+}
+
+/// What the pointer does on the plan (ADR 0173).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Mode {
+    /// Pick, box and drag what is there.
+    Check,
+    /// Draw one of [`add::TOOLS`].
+    Add(usize),
+    Split,
+}
+
 /// The view's own lines, with the finds drawn over them (north up as
 /// drawn). Click a find to select it; its handles drag.
 #[component]
@@ -1536,7 +1859,14 @@ fn PlanPicture(
     on_status: EventHandler<(Vec<NodeRef>, Status)>,
     /// What a box dragged on an empty part took in.
     on_box: EventHandler<Vec<NodeRef>>,
+    mode: Mode,
+    /// The original sheet, faint behind it all.
+    under: Option<SheetPicture>,
+    /// A drag (or a click: twice the same point) with a tool in hand, on
+    /// the plan, snapped.
+    on_draw: EventHandler<([f64; 2], [f64; 2])>,
 ) -> Element {
+    let mut drawing = use_signal(|| None::<([f64; 2], [f64; 2])>);
     let mut drag = use_signal(|| None::<Drag>);
     // A wall under the pointer shows its openings' chips.
     let mut hover = use_signal(|| None::<NodeRef>);
@@ -1634,8 +1964,7 @@ fn PlanPicture(
     let tol = (vw.max(vh) / 60.0).clamp(0.3, 1.5);
     // Start a drag: the page follows the pointer (even off the picture)
     // and sends it here in the picture's own units until the button comes
-    // up. WebView loses mouse moves on an SVG's children, so this listens
-    // on the window.
+    // up.
     let view_s = view.clone();
     let all_s = all.clone();
     let start = use_callback(
@@ -1653,23 +1982,7 @@ fn PlanPicture(
             let all = all_s.clone();
             let lift_c = lift_c.clone();
             spawn(async move {
-                let js = format!(
-                    r#"const svg = document.getElementById('sc-plan');
-if (!svg) {{ dioxus.send([9, 0, 0]); return; }}
-const host = svg.closest('.sc-draw'); if (host) host.focus({{ preventScroll: true }});
-const m = svg.getScreenCTM().inverse();
-const pt = (x, y) => {{ const p = svg.createSVGPoint(); p.x = x; p.y = y; const q = p.matrixTransform(m); return [q.x, q.y]; }};
-dioxus.send([2].concat(pt({cx}, {cy})));
-const mv = (e) => {{ e.preventDefault(); dioxus.send([0].concat(pt(e.clientX, e.clientY))); }};
-let done;
-const fin = new Promise((r) => {{ done = r; }});
-const up = (e) => {{ window.removeEventListener('mousemove', mv, true); window.removeEventListener('mouseup', up, true); dioxus.send([1].concat(pt(e.clientX, e.clientY))); setTimeout(done, 2000); }};
-window.addEventListener('mousemove', mv, true);
-window.addEventListener('mouseup', up, true);
-await fin;"#,
-                    cx = client.0,
-                    cy = client.1
-                );
+                let js = follow_pointer(client);
                 let mut ev = document::eval(&js);
                 while let Ok(msg) = ev.recv::<Vec<f64>>().await {
                     let (kind, sx, sy) = (
@@ -1784,23 +2097,7 @@ await fin;"#,
     let start_box = use_callback(move |client: (f64, f64)| {
         let all_b = all_b.clone();
         spawn(async move {
-            let js = format!(
-                r#"const svg = document.getElementById('sc-plan');
-if (!svg) {{ dioxus.send([9, 0, 0]); return; }}
-const host = svg.closest('.sc-draw'); if (host) host.focus({{ preventScroll: true }});
-const m = svg.getScreenCTM().inverse();
-const pt = (x, y) => {{ const p = svg.createSVGPoint(); p.x = x; p.y = y; const q = p.matrixTransform(m); return [q.x, q.y]; }};
-dioxus.send([2].concat(pt({cx}, {cy})));
-const mv = (e) => {{ e.preventDefault(); dioxus.send([0].concat(pt(e.clientX, e.clientY))); }};
-let done;
-const fin = new Promise((r) => {{ done = r; }});
-const up = (e) => {{ window.removeEventListener('mousemove', mv, true); window.removeEventListener('mouseup', up, true); dioxus.send([1].concat(pt(e.clientX, e.clientY))); setTimeout(done, 2000); }};
-window.addEventListener('mousemove', mv, true);
-window.addEventListener('mouseup', up, true);
-await fin;"#,
-                cx = client.0,
-                cy = client.1
-            );
+            let js = follow_pointer(client);
             let mut ev = document::eval(&js);
             let mut from = None::<[f64; 2]>;
             while let Ok(msg) = ev.recv::<Vec<f64>>().await {
@@ -1830,6 +2127,64 @@ await fin;"#,
             }
         });
     });
+    // Clicked again where it is already picked: what lies under it.
+    let all_u: Vec<(NodeRef, [f64; 4])> = all.iter().map(|(id, g)| (*id, bounds_of(g))).collect();
+    let pick_under = use_callback(move |(now, client): (NodeRef, (f64, f64))| {
+        let all_u = all_u.clone();
+        spawn(async move {
+            let js = format!(
+                r#"const svg = document.getElementById('sc-plan');
+const p = svg.createSVGPoint(); p.x = {}; p.y = {};
+const q = p.matrixTransform(svg.getScreenCTM().inverse());
+return [q.x, q.y];"#,
+                client.0, client.1
+            );
+            if let Ok(q) = document::eval(&js).join::<[f64; 2]>().await {
+                on_pick.call(chips::next_under(&all_u, now, [q[0], bb[3] + bb[1] - q[1]], 0.3));
+            }
+        });
+    });
+    // A tool in hand: its ends snap like a dragged wall's do.
+    let (view_d, all_d) = (view.clone(), all.clone());
+    let start_draw = use_callback(move |client: (f64, f64)| {
+        let (view, all) = (view_d.clone(), all_d.clone());
+        spawn(async move {
+            let nobody = NodeRef::new(0, 0);
+            let snap = move |p: [f64; 2]| {
+                let x = snap_to(&view, &all, nobody, &[], None, true, (p[1], p[1]), p[0], tol * 0.6).0;
+                let y = snap_to(&view, &all, nobody, &[], None, false, (p[0], p[0]), p[1], tol * 0.6).0;
+                [x, y]
+            };
+            let mut ev = document::eval(&follow_pointer(client));
+            let mut from = None::<([f64; 2], [f64; 2])>;
+            while let Ok(msg) = ev.recv::<Vec<f64>>().await {
+                let kind = msg.first().copied().unwrap_or(9.0) as i64;
+                let p = [msg.get(1).copied().unwrap_or(0.0), bb[3] + bb[1] - msg.get(2).copied().unwrap_or(0.0)];
+                match (kind, from) {
+                    (2, _) => {
+                        from = Some((p, snap(p)));
+                        drawing.set(Some((snap(p), snap(p))));
+                    }
+                    (0 | 1, Some((raw, a))) => {
+                        // A click is one point, however the hand shook.
+                        let b = if (p[0] - raw[0]).hypot(p[1] - raw[1]) < 0.3 { a } else { snap(p) };
+                        if kind == 0 {
+                            drawing.set(Some((a, b)));
+                        } else {
+                            drawing.set(None);
+                            on_draw.call((a, b));
+                            break;
+                        }
+                    }
+                    _ => {
+                        drawing.set(None);
+                        break;
+                    }
+                }
+            }
+        });
+    });
+    let ghost = drawing();
     rsx! {
         svg { id: "sc-plan", view_box: "{bb[0]} {bb[1]} {vw} {vh}", xmlns: "http://www.w3.org/2000/svg", preserve_aspect_ratio: "xMidYMid meet",
             rect { x: "{bb[0]}", y: "{bb[1]}", width: "{vw}", height: "{vh}", fill: "#fff",
@@ -1840,6 +2195,9 @@ await fin;"#,
                         start_box.call((c.x, c.y));
                     }
                 },
+            }
+            if let Some(u) = under {
+                image { href: "{u.src}", x: "{u.at[0]}", y: "{y(u.at[3])}", width: "{u.at[2] - u.at[0]}", height: "{u.at[3] - u.at[1]}", preserve_aspect_ratio: "none", opacity: "0.35", pointer_events: "none" }
             }
             path { d: "{d}", stroke: "#9aa3ad", stroke_width: "0.06", fill: "none" }
             for f in order {
@@ -1860,7 +2218,11 @@ await fin;"#,
                             let g_end = g.clone();
                             let g_mid = g.clone();
                             rsx! {
-                                g { key: "{id}", class: "sc-find", onclick: move |_| on_pick.call(id),
+                                g { key: "{id}", class: "sc-find",
+                                    onclick: move |e: MouseEvent| {
+                                        let c = e.client_coordinates();
+                                        if picked == Some(id) { pick_under.call((id, (c.x, c.y))) } else { on_pick.call(id) }
+                                    },
                                     onmouseenter: move |_| if is_wall { hover.set(Some(id)) },
                                     onmouseleave: move |_| if is_wall && *hover.peek() == Some(id) { hover.set(None) },
                                     oncontextmenu: move |e: MouseEvent| { e.prevent_default(); on_pick.call(id); },
@@ -1923,7 +2285,15 @@ await fin;"#,
                                             fill: fill, fill_opacity: if outline { if on && many && i == piece { "0.08" } else { "0" } } else { body }, stroke: c,
                                             stroke_width: if on { "0.35" } else { "0.18" }, stroke_opacity: opacity, stroke_dasharray: dash,
                                             pointer_events: if outline { "stroke" } else { "auto" },
-                                            onclick: move |_| { on_pick.call(id); on_piece.call(i); },
+                                            onclick: move |e: MouseEvent| {
+                                                let c = e.client_coordinates();
+                                                if picked == Some(id) && (!many || i == piece) {
+                                                    pick_under.call((id, (c.x, c.y)));
+                                                } else {
+                                                    on_pick.call(id);
+                                                    on_piece.call(i);
+                                                }
+                                            },
                                             oncontextmenu: move |e: MouseEvent| { e.prevent_default(); on_pick.call(id); on_piece.call(i); },
                                         }
                                     }
@@ -2040,6 +2410,38 @@ await fin;"#,
             }
             if let Some(b) = boxed {
                 rect { x: "{b[0].min(b[2])}", y: "{y(b[1].max(b[3]))}", width: "{(b[2] - b[0]).abs()}", height: "{(b[3] - b[1]).abs()}", fill: "#1a56db", fill_opacity: "0.06", stroke: "#1a56db", stroke_width: "{0.06 * s}", stroke_dasharray: "{0.3 * s} {0.2 * s}", pointer_events: "none" }
+            }
+            // With a tool in hand the plan is paper: nothing under the pointer
+            // is picked or dragged.
+            if can_edit && mode != Mode::Check {
+                rect { x: "{bb[0]}", y: "{bb[1]}", width: "{vw}", height: "{vh}", fill: "#fff", fill_opacity: "0", style: "cursor: crosshair",
+                    onmousedown: move |e: MouseEvent| {
+                        if e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Primary) {
+                            e.prevent_default();
+                            let c = e.client_coordinates();
+                            start_draw.call((c.x, c.y));
+                        }
+                    },
+                }
+            }
+            if let Some((a, b)) = ghost {
+                {
+                    let area = matches!(mode, Mode::Add(i) if add::TOOLS[i].draws == add::Draws::Area);
+                    let e = if area { b } else { add::square(a, b) };
+                    let ft = |v: f64| suite_draft::expr::ft_in(v.abs() * 12.0);
+                    let said = if area { format!("{} x {}", ft(b[0] - a[0]), ft(b[1] - a[1])) } else { ft((e[0] - a[0]).hypot(e[1] - a[1])) };
+                    rsx! {
+                        g { pointer_events: "none",
+                            circle { cx: "{a[0]}", cy: "{y(a[1])}", r: "{0.3 * s}", fill: "#1a56db" }
+                            if area {
+                                rect { x: "{a[0].min(b[0])}", y: "{y(a[1].max(b[1]))}", width: "{(b[0] - a[0]).abs()}", height: "{(b[1] - a[1]).abs()}", fill: "#1a56db", fill_opacity: "0.08", stroke: "#1a56db", stroke_width: "{0.12 * s}" }
+                            } else {
+                                line { x1: "{a[0]}", y1: "{y(a[1])}", x2: "{e[0]}", y2: "{y(e[1])}", stroke: "#1a56db", stroke_width: "{0.25 * s}" }
+                            }
+                            text { x: "{e[0] + 0.6 * s}", y: "{y(e[1]) - 0.6 * s}", font_size: "{1.1 * s}", fill: "#1a56db", "{said}" }
+                        }
+                    }
+                }
             }
             if let Some(t) = drag_note {
                 text { x: "{bb[0] + 1.0}", y: "{bb[1] + font * 1.6}", font_size: "{font * 1.3}", fill: "#1a56db", "{t}" }
