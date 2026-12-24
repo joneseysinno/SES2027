@@ -1754,6 +1754,38 @@ fn typed_roofs_are_nodes_that_follow_their_drawn_part() {
     assert_eq!(w.graph.list(ses_ports::spaces::SNOW_ROOF).unwrap().len(), 1);
 }
 
+#[test]
+fn a_roof_added_leaves_the_other_roofs_as_they_were() {
+    use ses_criteria::{Block, RoofForm, RoofMembers, RoofSurface, SnowRoof, Thermal};
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let one = person(&w, &[Role::Engineer]);
+    let two = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&one, &two]);
+    let main = Block { length: 40.0, width: 30.0, eave_ft: 10.0, roof: RoofForm::Hip, pitch: 8.0, ..Block::new("b1", "Main") };
+    let filled = vec![
+        SnowRoof { id: "r1".into(), thermal: Thermal::Heated, r_value: Some(38.0), ventilated: true, surface: RoofSurface::Slippery, members: RoofMembers::Trusses, ..SnowRoof::following(&main) },
+        SnowRoof { pitch: Some(9.0), eave_to_ridge_ft: Some(22.0), overhang_ft: Some(2.0), ct: Some(1.1), ce: Some(0.9), ..SnowRoof::new("r2", "Porch") },
+    ];
+    save_with(&w, &one, project, |c| {
+        c.snow.ground_snow_psf = 40.0;
+        c.building.blocks = vec![main.clone()];
+        c.roofs = filled.clone();
+    });
+    // The same person again (saved in place), then someone else (a new
+    // revision with nodes of its own), then back.
+    for (n, who) in [&one, &two, &one].into_iter().enumerate() {
+        let c = save_with(&w, who, project, |c| {
+            let id = SnowRoof::next_id(&c.roofs);
+            c.roofs.push(SnowRoof::new(&id, "New"));
+        })
+        .criteria;
+        assert_eq!(c.roofs.len(), 3 + n);
+        assert_eq!(c.roofs[..2], filled[..], "save {n}");
+        assert_eq!(c.snow.ground_snow_psf, 40.0);
+    }
+}
+
 /// A wood beam saved before the table of supports opened as a blank 6 ft
 /// beam that passed (2026-12-22): its page could not read `opening_ft`.
 #[test]
