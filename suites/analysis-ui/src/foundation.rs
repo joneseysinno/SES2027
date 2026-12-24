@@ -246,7 +246,7 @@ pub fn FootingWorkbench(seed: Option<RunDto>) -> Element {
             if let Some(result) = live.clone() {
                 Pod { collapsible: true, stack: true, title: "Result",
                     Wide {
-                        Verdict { passes: Some(result.passes), subject: result.label.clone() }
+                        Verdict { passes: Some(result.passes), missing: result.missing.clone(), subject: result.label.clone() }
                         RatioChips { chips: ratio_chips.clone() }
                         KeyValue { rows: summary_rows(&result) }
                         for (k, note) in result.notes.iter().enumerate() {

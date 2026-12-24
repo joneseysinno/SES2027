@@ -54,6 +54,8 @@ mod bailey_beams;
 #[cfg(test)]
 mod goldens;
 #[cfg(test)]
+mod examples;
+#[cfg(test)]
 mod explained;
 #[cfg(test)]
 mod levels;

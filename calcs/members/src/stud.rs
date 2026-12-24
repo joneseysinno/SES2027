@@ -15,7 +15,7 @@ pub use inputs::schema;
 use serde_json::{Value, json};
 use ses_calc::exprs::Derived;
 use ses_calc::schema::InUse;
-use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome, Port, PortKind};
+use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome, Port, PortKind};
 use ses_check::CalcError;
 use ses_wood::stud::own::assumed;
 pub use ses_wood::stud::{
@@ -54,7 +54,14 @@ impl Method for WallStudCalc {
         // are those of the stud's own width. Every value and factor may be
         // the engineer's. A migrated sheathed wall keeps its old numbers and
         // gains the shear line (ADR 0154).
-        MethodVersion::new(3, 0, 0)
+        // 4.0.0 (2026-12-24): a blank SDS is missing, not zero, and it
+        // follows the project's (ADR 0169).
+        MethodVersion::new(4, 0, 0)
+    }
+
+    fn links(&self) -> &'static [LinkField] {
+        const LINKS: &[LinkField] = &[LinkField::new("/sds", "SDS", "seismic.sds", "").needed()];
+        LINKS
     }
 
     /// The project's design criteria pick the ASCE 7 edition of the load
@@ -65,7 +72,8 @@ impl Method for WallStudCalc {
     }
 
     fn migrate(&self, from: MethodVersion, input: Value) -> Result<Value, CalcError> {
-        Ok(if from.major < 3 { to_v3(input) } else { input })
+        let input = if from.major < 3 { to_v3(input) } else { input };
+        Ok(if from.major < 4 { ses_calc::schema::zero_is_blank(input, &["/sds"]) } else { input })
     }
 
     fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {

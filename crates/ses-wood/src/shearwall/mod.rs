@@ -6,6 +6,8 @@ mod evaluate;
 mod methods;
 pub mod own;
 pub mod portal;
+pub mod share;
+mod strap_zone;
 mod tables;
 
 pub use anchors::{Holdown, HoldownKind, StrapPlace};
@@ -15,6 +17,7 @@ pub use methods::{
     DesignMethod, Geometry, Opening, Pier, Transfer, TransferStrap, force_transfer, perforated_adjustment,
     pier_factors, strength_factor,
 };
+pub use strap_zone::StrapZone;
 pub use tables::{
     EdgeSpacing, FaceCapacity, FiberboardSpacing, FiberboardThickness, GypsumEdgeSpacing,
     GypsumFastener, GypsumOrientation, GypsumThickness, LumberLayout, MaterialKind,
@@ -102,6 +105,10 @@ pub struct WoodShearwallInput {
     /// lightest that holds.
     #[serde(default)]
     pub strap_model: Option<String>,
+    /// Length of those straps past the corner into the pier, inches.
+    /// `None`: what hands their force to the sheathing.
+    #[serde(default)]
+    pub strap_reach_in: Option<f64>,
     /// Top of a portal frame's header above the plate; the wall's height
     /// when `None`.
     #[serde(default)]
@@ -190,6 +197,7 @@ impl Default for WoodShearwallInput {
             holdown_place: StrapPlace::default(),
             cracked: true,
             strap_model: None,
+            strap_reach_in: None,
             portal_height_ft: None,
             delta_a_in: None,
             sill_bolt_dia_in: half(),
@@ -314,6 +322,12 @@ pub struct StrapPick {
     pub force_lb: f64,
     pub fasteners: String,
     pub ratio: f64,
+    /// Longest it runs past a corner, inches, and the worst of what its
+    /// length asks of a pier.
+    #[serde(default)]
+    pub reach_in: f64,
+    #[serde(default)]
+    pub length_ratio: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -337,6 +351,18 @@ pub struct PierForces {
     pub tension_seismic_lb: f64,
     pub compression_wind_lb: f64,
     pub compression_seismic_lb: f64,
+    /// Its part of the line's shear, 0 to 1, and the shear over the movement
+    /// it goes with, lb/in. Zero where the wall acts as one length.
+    pub share_wind: f64,
+    pub share_seismic: f64,
+    pub stiff_wind: f64,
+    pub stiff_seismic: f64,
+    /// Its hold-down's stretch and the movement at its top, inches: wind at
+    /// ASD, seismic at strength.
+    pub slip_wind_in: f64,
+    pub slip_seismic_in: f64,
+    pub move_wind_in: f64,
+    pub move_seismic_in: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -370,6 +396,9 @@ pub struct WoodShearwallResult {
     pub bolts: Option<AnchorBolts>,
     pub strap: Option<StrapPick>,
     pub transfer: Option<Transfer>,
+    /// The part of the wall that takes each corner strap's force.
+    #[serde(default)]
+    pub strap_zones: Vec<StrapZone>,
     pub portal: Option<portal::Portal>,
     pub deflection_wind_in: f64,
     pub deflection_seismic_in: f64,
@@ -529,30 +558,30 @@ mod tests {
         assert!((r.v_allow_wind_plf - 670.0 / 2.0 * 0.875).abs() < 1e-6);
     }
 
-    /// A garage door wall by hand. Piers 4.167 and 3.5 ft, 9 ft
-    /// tall: 2b/h = 0.926 and 0.778. 0.6W = 2340 lb over 6.580 ft.
+    /// A garage door wall by hand. Piers 4.167 and 3.5 ft, 9 ft tall, share
+    /// 0.6W = 2340 lb so that both move 0.5505 in.: solved apart from this
+    /// code, on the same equation, 1344.6 and 995.4 lb.
     #[test]
     fn a_garage_door_wall_by_hand() {
         let i = WoodShearwallInput::garage_door_example();
         let r = evaluate(&i).unwrap();
         let p = &r.piers;
-        assert!((p[0].unit_shear_wind_plf - 329.27).abs() < 0.05, "{:?}", p[0]);
-        assert!((p[1].unit_shear_wind_plf - 276.58).abs() < 0.05);
-        // 730/2 = 365 plf on each, so 2340 / (365 x 6.580).
-        assert!((r.shear_ratio - 0.974).abs() < 0.001, "{}", r.shear_ratio);
-        // Moments about the far post: (329.27 x 4.167 x 9 - 72 x 4.167 x 1.958) / 3.917.
-        assert!((p[0].tension_wind_lb - 3003.0).abs() < 2.0, "{}", p[0].tension_wind_lb);
-        assert!((p[1].tension_wind_lb - 2555.0).abs() < 2.0, "{}", p[1].tension_wind_lb);
-        // Seismic with 0.6 - 0.14 x 0.52 of the dead load.
-        assert!((p[0].tension_seismic_lb - 1528.0).abs() < 2.0, "{}", p[0].tension_seismic_lb);
+        assert!((p[0].unit_shear_wind_plf - 322.71).abs() < 0.05, "{:?}", p[0]);
+        assert!((p[1].unit_shear_wind_plf - 284.39).abs() < 0.05);
+        assert!(p.iter().all(|p| (p.move_wind_in - 0.5505).abs() < 1e-4 && (p.move_seismic_in - p.stiff_seismic.recip() * p.share_seismic * 1760.0).abs() < 1e-9));
+        // 365 plf x (1.25 - 0.125 x 2.16), the narrow-pier factor once.
+        assert!((r.shear_ratio - 322.71 / 357.7).abs() < 0.001, "{}", r.shear_ratio);
+        // Moments about the far post: (322.71 x 4.167 x 9 - 72 x 4.167 x 1.958) / 3.917.
+        assert!((p[0].tension_wind_lb - 2939.8).abs() < 2.0, "{}", p[0].tension_wind_lb);
+        assert!((p[1].tension_wind_lb - 2630.4).abs() < 2.0, "{}", p[1].tension_wind_lb);
         let h = r.holdown.as_ref().unwrap();
         assert_eq!(h.device.model, "STHD14");
-        assert!((h.ratio - 3003.0 / 3065.0).abs() < 0.001);
-        // 1/2 in. bolts: 648 x 1.6 over 329 plf.
+        assert!((h.ratio - 2939.8 / 3065.0).abs() < 0.001);
+        // 1/2 in. bolts: 648 x 1.6 over 323 plf.
         assert_eq!(r.bolts.as_ref().unwrap().spacing_in, 32.0);
-        // On the plain 7/16 row it does not pass.
+        // On the plain 7/16 row there is less to spare.
         let plain = evaluate(&WoodShearwallInput { studs_16: false, ..i.clone() }).unwrap();
-        assert!(plain.shear_ratio > 1.0 && !plain.passes);
+        assert!((plain.shear_ratio - 0.983).abs() < 0.001, "{}", plain.shear_ratio);
         // As a portal frame: 2 x 1400 lb seismic, x 1.4 for wind; its straps
         // must hold 3500 lb, which STHD14 does not at the end of a 6 in. stem.
         let q = evaluate(&WoodShearwallInput { method: DesignMethod::PortalFrame, ..i }).unwrap();
@@ -645,6 +674,26 @@ mod tests {
         let s = r.strap.unwrap();
         assert!((s.force_lb - 750.0).abs() < 1e-6);
         assert_eq!(s.model, "CS22");
+        // v0 = 131.25 plf and T = 2.667 ft: well under the sheathing, so the
+        // strap's length is F over one row of nails.
+        let z = &r.strap_zones[1];
+        // Seismic asks more: 583 lb over 1205 / 2.8 plf.
+        assert!((z.need_nails_ft - 583.333 / 430.357).abs() < 1e-4 && z.load == "seismic" && z.governs == "nails into the sheathing", "{z:?}");
+        assert!((z.need_beside_ft - 350.0 / (430.357 - 131.25)).abs() < 1e-4 && z.ratio < 1.0);
+    }
+
+    /// The same walls, wide and narrow: the wide one takes more than its
+    /// width's part, and one opening splits by width as T555 has it.
+    #[test]
+    fn a_wide_segment_takes_more() {
+        let door = Opening { x_ft: 4.0, width_ft: 4.0, sill_ft: 0.0, height_ft: 10.0 };
+        let i = WoodShearwallInput { length_ft: 16.0, openings: vec![door], ..WoodShearwallInput::default() };
+        let r = evaluate(&i).unwrap();
+        assert!(r.piers[1].share_wind > 8.0 / 12.0 && (r.piers[0].share_wind + r.piers[1].share_wind - 1.0).abs() < 1e-9);
+        assert!((r.piers[0].move_wind_in - r.piers[1].move_wind_in).abs() < 1e-9);
+        // A slip typed for every pier: still alike.
+        let r = evaluate(&WoodShearwallInput { delta_a_in: Some(0.125), ..i }).unwrap();
+        assert!((r.piers[0].move_seismic_in - r.piers[1].move_seismic_in).abs() < 1e-9 && r.piers[0].share_wind < 4.0 / 12.0);
     }
 
     #[test]

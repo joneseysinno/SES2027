@@ -191,7 +191,7 @@ pub enum PartKind {
         #[serde(default)]
         surface: Option<String>,
         /// Open below, like a porch: the walls under it only hold its place
-        /// and height (ADR 0163). An attached roof is open without it.
+        /// and height (ADR 0167). An attached roof is open without it.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         open: bool,
     },

@@ -225,3 +225,47 @@ fn a_change_reaches_the_sheets_by_itself() {
     }
     assert_eq!(num(&store.get(&eng, wall.id).unwrap(), "/sds"), 0.8);
 }
+
+/// A blank S_DS is never a quiet zero (ADR 0169): the sheet does not pass
+/// without one, and takes the project's as soon as there is one.
+#[test]
+fn a_blank_sds_takes_the_projects_when_it_comes() {
+    let p = P::new();
+    let wall = p.sheet("wall_stud", "Wall");
+    assert_eq!((wall.passes, wall.input["sds"].is_null()), (Some(false), true));
+    assert_eq!(p.refresh(), RefreshDto::default(), "the project has none yet");
+
+    p.l.values(p.project, &[("seismic/sds", "seismic.sds", 0.52, "g")]);
+    assert!(p.get(wall.id).stale);
+    assert_eq!(p.refresh().updated, vec![wall.id]);
+    let now = p.get(wall.id);
+    assert_eq!((num(&now, "/sds"), now.passes, now.stale), (0.52, Some(true), false));
+    let link = now.links.iter().find(|l| l.field == "/sds").unwrap();
+    assert!(link.value.is_some() && link.value_label.is_some(), "it says where the number is from");
+    p.l.values(p.project, &[("seismic/sds", "seismic.sds", 0.8, "g")]);
+    p.refresh();
+    assert_eq!(num(&p.get(wall.id), "/sds"), 0.8, "and follows it");
+    assert_eq!(p.refresh(), RefreshDto::default());
+}
+
+#[test]
+fn a_typed_sds_stays_and_a_cleared_one_is_linked_on_save() {
+    let p = P::new();
+    let wall = p.sheet("wall_stud", "Wall");
+    let save = |sds: Value| {
+        let mut input = p.get(wall.id).input;
+        input["sds"] = sds;
+        let save = SaveNode { title: "Wall".into(), input, exprs: Default::default() };
+        p.store.save(&p.eng, wall.id, save, ExpectVersion::default()).unwrap()
+    };
+    let zero = save(json!(0.0));
+    assert_eq!(zero.passes, Some(true), "zero is the engineer's own number");
+    p.l.values(p.project, &[("seismic/sds", "seismic.sds", 0.52, "g")]);
+    assert_eq!(p.refresh(), RefreshDto::default());
+    assert_eq!(num(&p.get(wall.id), "/sds"), 0.0);
+    assert_eq!(num(&save(Value::Null), "/sds"), 0.52);
+    // Two values of S_DS: the engineer picks.
+    p.l.values(p.project, &[("seismic/sds", "seismic.sds", 0.52, "g"), ("other/sds", "seismic.sds", 0.6, "g")]);
+    let other = p.sheet("wall_stud", "Other");
+    assert!(other.input["sds"].is_null() && other.passes == Some(false));
+}

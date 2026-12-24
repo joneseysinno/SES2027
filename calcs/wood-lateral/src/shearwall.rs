@@ -40,6 +40,7 @@ pub fn governing(r: &WoodShearwallResult) -> Vec<Governing> {
     let more = [
         ("Hold-down", r.holdown_ratio),
         ("Straps", r.strap.as_ref().map(|s| s.ratio)),
+        ("Strap length", r.strap.as_ref().map(|s| s.length_ratio)),
         ("Anchorage", r.anchorage_ratio),
         ("Drift", r.drift_ratio),
     ];
@@ -160,7 +161,13 @@ impl Method for WoodShearwall {
         // plate under the post is checked, the post buckles out of the wall
         // only unless a free length is typed, and a portal frame is a fourth
         // way (ADR 0150).
-        MethodVersion::new(3, 0, 0)
+        // 4.0.0 (2026-12-24): piers that stand alone, and the legs of a portal
+        // frame, share the shear by equal deflection (SDPWS 4.3.5.5.1), with
+        // each hold-down's stretch in it, not by strength or width; a narrow
+        // pier takes the strength factor of 4.3.3.2 and no longer 2b/h; a
+        // narrow piece of a perforated wall always counts 2b/h of its length.
+        // New: how far a corner strap runs into the pier (ADR 0168).
+        MethodVersion::new(4, 0, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -173,7 +180,7 @@ impl Method for WoodShearwall {
 
     fn links(&self) -> &'static [ses_calc::LinkField] {
         const LINKS: &[ses_calc::LinkField] = &[
-            ses_calc::LinkField::new("/sds", "SDS", "seismic.sds", ""),
+            ses_calc::LinkField::new("/sds", "SDS", "seismic.sds", "").needed(),
             ses_calc::LinkField::new("/cd", "Deflection amplification Cd", "seismic.cd", ""),
         ];
         LINKS

@@ -1,6 +1,6 @@
 {
   "method": "snow_criteria",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "input": {
     "adoption": "ibc2021",
     "building": {

@@ -233,7 +233,7 @@ pub fn WallStudWorkbench(seed: Option<RunDto>) -> Element {
             if let Some(result) = live.clone() {
                 Pod { collapsible: true, stack: true, title: "Result",
                     Wide {
-                        Verdict { passes: Some(result.passes), subject: result.section.label.clone() }
+                        Verdict { passes: Some(result.passes), missing: result.missing.clone(), subject: result.section.label.clone() }
                         RatioChips { chips: ratio_chips.clone() }
                         KeyValue { rows: summary_rows(&result) }
                         for (k, note) in result.notes.iter().enumerate() {

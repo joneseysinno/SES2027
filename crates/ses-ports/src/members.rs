@@ -26,22 +26,26 @@ pub struct MemberCheck {
     pub not_ready: Option<String>,
 }
 
-/// The beams and headers of one mark, for a sheet that sizes them all.
+/// The members one new sheet checks: every one of a mark (or, for posts, of
+/// a size). What they carry and how far they span is read from the drawing
+/// (ADR 0164), so none of it is passed here.
 #[derive(Clone, Debug, PartialEq)]
-pub struct MarkedBeams {
-    pub mark: String,
-    pub beams: Vec<MarkedBeam>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct MarkedBeam {
-    pub thing: NodeRef,
-    /// What its span is read from (a header's opening, a beam itself), and
-    /// the reading along the span (`size.x`).
-    pub span_of: NodeRef,
-    pub span: String,
-    /// The span is an opening's clear width, not post to post.
-    pub clear: bool,
+pub enum Marked {
+    /// Beams and headers.
+    Beams {
+        mark: String,
+        things: Vec<NodeRef>,
+        /// One of them is over an opening: the span is its clear width.
+        clear: bool,
+        /// They sit on posts, not on studs.
+        on_posts: bool,
+        /// The wall or post they must fit, in.
+        fits_in: Option<f64>,
+    },
+    /// Posts; `size` as the drawing words it ("6x6 DF#2").
+    Posts { size: String, things: Vec<NodeRef> },
+    /// Footings; pads under posts, or strips under walls.
+    Footings { mark: String, things: Vec<NodeRef>, pad: bool, width_in: Option<f64>, depth_in: Option<f64>, bars: String },
 }
 
 pub trait MemberChecks: Send + Sync {
@@ -50,10 +54,16 @@ pub trait MemberChecks: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Start one sheet for a mark: it checks every beam of it, over the
-    /// longest span the drawing gives, with no loads yet.
-    fn start(&self, _p: &Principal, _project: NodeRef, _beams: &MarkedBeams) -> SesResult<NodeRef> {
-        Err(SesError::Invalid("This server has no beam checks.".into()))
+    /// Start one sheet that checks all of `members`, with what the drawing
+    /// puts on them. Its section is the lightest that works, until an
+    /// engineer keeps one.
+    fn start(&self, _p: &Principal, _project: NodeRef, _members: &Marked) -> SesResult<NodeRef> {
+        Err(SesError::Invalid("This server has no member checks.".into()))
+    }
+
+    /// Run a sheet again on the drawing as it is now.
+    fn refresh(&self, _p: &Principal, _sheet: NodeRef) -> SesResult<()> {
+        Err(SesError::Invalid("This server has no member checks.".into()))
     }
 }
 

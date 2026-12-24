@@ -122,8 +122,10 @@ pub struct FootingInput {
     pub moments: Vec<TypedLoad>,
     /// Wind and seismic act either way.
     pub both_ways: bool,
-    /// For vertical seismic, 0.2 SDS D, in the concrete checks.
-    pub sds: f64,
+    /// For vertical seismic, 0.2 SDS D, in the concrete checks. Blank:
+    /// missing, and a footing with a seismic load does not pass. Zero: the
+    /// engineer leaves it out.
+    pub sds: Option<f64>,
 
     /// Continuous: wall from the point load to its nearer and farther ends, ft.
     pub near_ft: f64,
@@ -180,7 +182,7 @@ impl Default for FootingInput {
             shears: Vec::new(),
             moments: Vec::new(),
             both_ways: true,
-            sds: 0.0,
+            sds: None,
             near_ft: 10.0,
             far_ft: 10.0,
             top_bars: 1.0,
@@ -450,6 +452,9 @@ pub struct FootingResult {
     pub steps: Vec<Step>,
     pub ratio: f64,
     pub passes: bool,
+    /// A site value the check needs and does not have. It never passes then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<String>,
     pub notes: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub optimized: Option<FootingOption>,
@@ -799,7 +804,7 @@ fn check(i: &FootingInput) -> Result<(), String> {
     if i.spot() && !(i.length_ft > 0.0 && i.support_l_in > 0.0) {
         return Err("Length and support length must be greater than zero".into());
     }
-    for (label, v) in [("Bars", i.bars_b), ("Bars", i.bars_l), ("Stem height", i.stem_ft), ("Bar spacing", i.cross_spacing_in), ("Frost depth", i.frost_in), ("Depth", i.depth_in), ("SDS", i.sds), ("Top bars", i.top_bars), ("Wall length", i.near_ft), ("Wall length", i.far_ft)] {
+    for (label, v) in [("Bars", i.bars_b), ("Bars", i.bars_l), ("Stem height", i.stem_ft), ("Bar spacing", i.cross_spacing_in), ("Frost depth", i.frost_in), ("Depth", i.depth_in), ("SDS", i.sds.unwrap_or(0.0)), ("Top bars", i.top_bars), ("Wall length", i.near_ft), ("Wall length", i.far_ft)] {
         if !(v.is_finite() && v >= 0.0) {
             return Err(format!("{label} must be zero or more"));
         }
@@ -893,7 +898,7 @@ pub fn check_footing(i: &FootingInput) -> Result<FootingResult, String> {
 
     let mut strength = Vec::new();
     for (c, sg, name) in rows(i, Set::Strength, &acts)? {
-        let fd = c.d + c.ev * 0.2 * i.sds;
+        let fd = c.d + c.ev * 0.2 * i.sds.unwrap_or(0.0);
         let n = fd * dead + transient(&c, sg, &ld.p);
         let m = fd * dead_m + transient(&c, sg, &tip);
         let pu = fd * (ld.p[0] + ld.stem_lb) + transient(&c, sg, &ld.p);
@@ -1034,7 +1039,9 @@ pub fn check_footing(i: &FootingInput) -> Result<FootingResult, String> {
 
     let ratio = items.iter().map(|x| x.ratio).fold(0.0, f64::max);
     let own = own::replaced(i);
-    let mut notes = notes_of(i, &across, along.as_ref(), &strength, &ld);
+    let missing = (i.sds.is_none() && acts[5]).then(|| ses_calc::own::missing("SDS", "the vertical earthquake is not in the concrete checks"));
+    let mut notes: Vec<String> = missing.iter().cloned().collect();
+    notes.extend(notes_of(i, &across, along.as_ref(), &strength, &ld));
     if !own.is_empty() {
         notes.push(ses_calc::own::own_note(&own, &i.own.why));
     }
@@ -1050,7 +1057,8 @@ pub fn check_footing(i: &FootingInput) -> Result<FootingResult, String> {
         items,
         steps: Vec::new(),
         ratio,
-        passes: ratio <= 1.0,
+        passes: ratio <= 1.0 && missing.is_none(),
+        missing,
         notes,
         optimized: None,
         asce7: i.asce7.clone(),
@@ -1139,7 +1147,7 @@ fn grade_beam(i: &FootingInput, ld: &FootingLoads, acts: &[bool; 6]) -> Result<G
     g.phi_vn = shear(i.bars_l.min(i.top_bars), d_bot.min(d_top).max(1.0));
     let mut worst = -1.0;
     for (c, sg, name) in rows(i, Set::Strength, acts)? {
-        let fd = c.d + c.ev * 0.2 * i.sds;
+        let fd = c.d + c.ev * 0.2 * i.sds.unwrap_or(0.0);
         let p = fd * ld.point[0] + transient(&c, sg, &ld.point);
         let w = fd * (ld.p[0] + self_lb) + transient(&c, sg, &ld.p);
         let (bottom, top, v) = if p >= 0.0 {
@@ -1230,6 +1238,9 @@ pub fn size_options(i: &FootingInput, count: usize) -> Vec<FootingOption> {
     };
     let mut out: Vec<FootingOption> = Vec::new();
     let mut last_fail = None;
+    // A site value is missing: the sizes are listed by what could be checked,
+    // and none passes.
+    let mut waits = false;
     for w in widths.into_iter().filter(|w| i.max_width_ft <= 0.0 || *w <= i.max_width_ft + 1e-9) {
         let mut best: Option<FootingOption> = None;
         'size: for t in THICKNESSES {
@@ -1245,7 +1256,8 @@ pub fn size_options(i: &FootingInput, count: usize) -> Vec<FootingOption> {
             for s in steels {
                 let Ok(r) = check_footing(&s) else { continue };
                 let Some(g) = r.items.iter().reduce(|a, b| if b.ratio > a.ratio { b } else { a }) else { continue };
-                let o = FootingOption { label: r.label.clone(), pick: s.pick(), ratio: r.ratio, governs: g.name.clone(), volume_cf: w * s.strip_ft() * t / 12.0, passes: r.passes };
+                let o = FootingOption { label: r.label.clone(), pick: s.pick(), ratio: r.ratio, governs: g.name.clone(), volume_cf: w * s.strip_ft() * t / 12.0, passes: r.ratio <= 1.0 };
+                waits |= r.missing.is_some();
                 let governs = g.name.clone();
                 if o.passes || best.as_ref().is_none_or(|x| o.ratio < x.ratio) {
                     best = Some(o);
@@ -1271,7 +1283,13 @@ pub fn size_options(i: &FootingInput, count: usize) -> Vec<FootingOption> {
             _ => {}
         }
     }
-    if out.is_empty() { last_fail.into_iter().collect() } else { out }
+    if out.is_empty() {
+        out = last_fail.into_iter().collect();
+    }
+    for o in &mut out {
+        o.passes &= !waits;
+    }
+    out
 }
 
 /// The least concrete that passes.

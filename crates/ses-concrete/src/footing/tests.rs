@@ -319,3 +319,17 @@ fn a_bad_value_is_refused() {
     assert!(check_footing(&FootingInput { width_ft: 0.0, ..s24() }).is_err());
     assert!(check_footing(&FootingInput { thickness_in: f64::NAN, ..s24() }).is_err());
 }
+
+#[test]
+fn a_blank_sds_is_missing_only_with_a_seismic_load() {
+    let load = |case: &str| {
+        let mut t = ses_calc::loads::TypedLoad::entered("post");
+        t.cases = vec![ses_calc::loads::CaseAmount::new("dead", 2000.0, "lb"), ses_calc::loads::CaseAmount::new(case, 300.0, "lb")];
+        t
+    };
+    let with = |case, sds| check_footing(&FootingInput { axial: vec![load(case)], areas: vec![], sds, ..FootingInput::default() }).unwrap();
+    assert!(with("snow", None).missing.is_none());
+    let blank = with("seismic", None);
+    assert!(!blank.passes && blank.ratio <= 1.0 && blank.notes[0].starts_with("SDS is missing"));
+    assert!(with("seismic", Some(0.0)).passes && with("seismic", Some(0.5)).passes);
+}

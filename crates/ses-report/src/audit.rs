@@ -250,9 +250,10 @@ pub fn html(r: &Record) -> String {
     h
 }
 
-/// The record with the inputs it is about, as a file (JSON).
-pub fn file(r: &Record, input: &Value) -> String {
-    serde_json::to_string_pretty(&serde_json::json!({ "audit": r, "input": input })).unwrap_or_default()
+/// The record with the inputs it is about, as a file (JSON). `example`: the
+/// inputs are the ones the sheet opened with.
+pub fn file(r: &Record, input: &Value, example: bool) -> String {
+    serde_json::to_string_pretty(&serde_json::json!({ "audit": r, "input": input, "example": example })).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -317,7 +318,7 @@ mod tests {
     #[test]
     fn the_file_reads_back_with_its_inputs() {
         let r = run(&work(), &[], true);
-        let v: Value = serde_json::from_str(&file(&r, &serde_json::json!({ "span": 6 }))).unwrap();
+        let v: Value = serde_json::from_str(&file(&r, &serde_json::json!({ "span": 6 }), false)).unwrap();
         assert_eq!(serde_json::from_value::<Record>(v["audit"].clone()).unwrap(), r);
         assert_eq!(v["input"]["span"], 6);
     }

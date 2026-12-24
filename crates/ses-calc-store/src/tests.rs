@@ -450,6 +450,30 @@ fn issued_calcs_are_frozen_and_only_admins_reopen() {
 }
 
 #[test]
+fn an_example_is_marked_until_an_engineer_takes_its_values() {
+    let w = World::new();
+    let store = w.store(1);
+    let eng = w.person(&[Role::Engineer]);
+    let viewer = w.person(&[]);
+    let project = w.project(&[&eng, &viewer]);
+    let made = store.create(&eng, project, new(json!({ "a": 1.0 }))).unwrap();
+    assert!(made.own, "it came with its inputs");
+
+    let blank = NewNode { input: None, ..new(json!({})) };
+    let fresh = store.create(&eng, project, blank).unwrap();
+    assert!(!fresh.own);
+    let copy = |of: &CalcNodeDto| NewNode { copy_of: Some(of.id), ..new(of.input.clone()) };
+    assert!(!store.create(&eng, project, copy(&fresh)).unwrap().own, "a copy of an example is one");
+
+    assert!(matches!(store.use_values(&viewer, fresh.id), Err(SesError::Forbidden(_))));
+    let own = store.use_values(&eng, fresh.id).unwrap();
+    assert!(own.own && own.input == fresh.input && own.result == fresh.result);
+    let saved = store.save(&eng, fresh.id, save(fresh.input.clone()), ExpectVersion::default()).unwrap();
+    assert!(saved.own && store.get(&eng, fresh.id).unwrap().own);
+    assert!(store.create(&eng, project, copy(&own)).unwrap().own);
+}
+
+#[test]
 fn a_stale_calc_cannot_be_issued() {
     let w = World::new();
     let store = w.store(1);
@@ -1329,7 +1353,7 @@ fn a_wall_stud_check_reads_the_stud_height_and_fails_when_the_wall_grows() {
             NewCheck {
                 method: "wall_stud".into(),
                 title: String::new(),
-                input: None,
+                input: Some(json!({ "sds": 0.0 })),
                 of: vec![CheckOf {
                     thing: node,
                     role: "stud".into(),

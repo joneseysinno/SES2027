@@ -170,9 +170,10 @@ pub struct StudInput {
     /// What the wind sheet gives for them; the method fills it in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wind_line: Option<WindLine>,
-    /// SDS for the wall's own out-of-plane earthquake force. Zero: not
-    /// checked.
-    pub sds: f64,
+    /// SDS for the wall's own out-of-plane earthquake force and the vertical
+    /// earthquake. Blank: missing, and a wall with weight does not pass. Zero: the
+    /// engineer leaves the earthquake out.
+    pub sds: Option<f64>,
     /// Seismic importance factor Ie.
     pub ie: f64,
     /// Sheathing on the wall braces the weak axis and the compression edge.
@@ -214,7 +215,7 @@ impl Default for StudInput {
             wind_block: String::new(),
             wind_zone: WindZone::Corner,
             wind_line: None,
-            sds: 0.0,
+            sds: None,
             ie: 1.0,
             sheathed: true,
             weak_unbraced_ft: 0.0,
@@ -507,6 +508,9 @@ pub struct StudCheck {
     pub steps: Vec<Step>,
     pub ratio: f64,
     pub passes: bool,
+    /// A site value the check needs and does not have. It never passes then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<String>,
     /// The tallest typical stud of this size, spacing and load that passes,
     /// ft, to the nearest 1/8 in. Openings do not count. Drafting can show
     /// it beside the wall.
@@ -628,7 +632,8 @@ pub fn top_loads(i: &StudInput) -> [f64; 4] {
 /// Out-of-plane earthquake on a structural wall, strength level, psf
 /// (ASCE 7 12.11.1). Zero without SDS.
 pub fn seismic_psf(i: &StudInput) -> f64 {
-    if i.sds > 0.0 { (0.4 * i.sds * i.ie).max(0.1) * i.wall_psf } else { 0.0 }
+    let sds = i.sds.unwrap_or(0.0);
+    if sds > 0.0 { (0.4 * sds * i.ie).max(0.1) * i.wall_psf } else { 0.0 }
 }
 
 /// The typical stud's loads: its spacing's share of the top load, the wall's
@@ -656,7 +661,7 @@ pub fn rows(i: &StudInput) -> Result<Vec<Row>, String> {
         .into_iter()
         .map(|c| {
             let mut k = c.k;
-            k[0] += c.ev * 0.2 * i.sds;
+            k[0] += c.ev * 0.2 * i.sds.unwrap_or(0.0);
             Ok(Row { name: c.name, k, cd: i.load_cd(c.duration)? })
         })
         .collect()
@@ -940,7 +945,8 @@ pub fn check_stud(i: &StudInput) -> Result<StudCheck, String> {
         s.n = (k + 1).to_string();
     }
 
-    let mut notes = Vec::new();
+    let missing = (i.sds.is_none() && i.wall_psf > 0.0).then(|| crate::own::missing("SDS", "the earthquake on the wall is not in these checks"));
+    let mut notes: Vec<String> = missing.iter().cloned().collect();
     notes.push(if i.sheathed {
         "Sheathing braces the weak axis and the compression edge (CL = 1). Until it is nailed on, the wall does not have this strength.".to_string()
     } else {
@@ -949,7 +955,7 @@ pub fn check_stud(i: &StudInput) -> Result<StudCheck, String> {
     if i.stud_wind() == 0.0 {
         notes.push("No wind on the face. An exterior wall needs its components and cladding pressure.".into());
     }
-    if i.wall_psf > 0.0 && i.sds == 0.0 {
+    if i.wall_psf > 0.0 && i.sds == Some(0.0) {
         notes.push("SDS is zero, so the wall's own earthquake force out of plane is not checked. It can govern a wall with heavy veneer.".into());
     }
     if i.height_ft > 10.0 {
@@ -980,7 +986,8 @@ pub fn check_stud(i: &StudInput) -> Result<StudCheck, String> {
         openings,
         steps,
         ratio,
-        passes: ratio <= 1.0,
+        passes: ratio <= 1.0 && missing.is_none(),
+        missing,
         max_height_ft,
         notes,
     })
@@ -1050,7 +1057,7 @@ fn steps(x: &Shown<'_>, openings: &[OpeningCheck]) -> Vec<Step> {
         let mut subst = format!("w_W = {} psf × {:.3} ft", trim(i.stud_wind()), s12);
         let mut result = format!("w_W = {:.1} plf", loads.wind_plf);
         if fp > 0.0 {
-            subst += &format!(";  Fp = max(0.4 × {} × {}, 0.1) × {} psf = {fp:.2} psf;  w_E = Fp·s", trim3(i.sds), trim(i.ie), trim(i.wall_psf));
+            subst += &format!(";  Fp = max(0.4 × {} × {}, 0.1) × {} psf = {fp:.2} psf;  w_E = Fp·s", trim3(i.sds.unwrap_or(0.0)), trim(i.ie), trim(i.wall_psf));
             result += &format!(", w_E = {:.1} plf", loads.seismic_plf);
         }
         step(

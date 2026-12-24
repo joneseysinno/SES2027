@@ -46,8 +46,8 @@ walls, then proposed its own headers, ridge and rafters over the engineer's.
 
 ## Not yet
 
-* Loads are typed on each sheet. Tributary widths from the truss bays, and
-  the reactions they pass to beams, posts and pads, are the next step.
+* Done in ADR 0164: loads and reactions from the framing drawn. (Was: typed
+  on each sheet.)
 * Footing and hold-down schedules show a linked check but start none.
 * Elevations dimensioned from floor to plate give no levels yet, so wall
   heights are typical ones; plate steps are not drawn.

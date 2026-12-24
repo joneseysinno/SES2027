@@ -27,6 +27,7 @@ pub fn router(store: Arc<CalcStore>) -> Router {
         .route("/nodes/{id}/page", get(page))
         .route("/nodes/{id}/upgrade", get(upgrade_preview).post(upgrade))
         .route("/nodes/{id}/issue", post(issue))
+        .route("/nodes/{id}/own", post(use_values))
         .route("/nodes/{id}/links", get(get_links).put(set_links))
         .route("/nodes/{id}/links/auto", post(auto_link))
         .route("/sources/{id}/dependents", get(dependents))
@@ -270,6 +271,14 @@ async fn issue(
     Json(body): Json<IssueBody>,
 ) -> Result<Json<CalcNodeDto>, SesError> {
     blocking(s, move |st| st.issue(&p, id, body)).await
+}
+
+async fn use_values(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<CalcNodeDto>, SesError> {
+    blocking(s, move |st| st.use_values(&p, id)).await
 }
 
 async fn dependents(
