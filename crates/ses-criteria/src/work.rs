@@ -142,7 +142,9 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
             settled = Work {
                 basis: crate::wind_audit::basis(&plain, "Ch. 26 and 30"),
                 checks: crate::wind_audit::cc_checks(c, &s, &plain),
-                passes_on: crate::wind_audit::cc_passes_on(c, &s),
+                // The one page has room for one table: the doors and windows
+                // when there are any. The framing by block is in the detail.
+                passes_on: crate::wind_views::components_table(c, &s).or_else(|| crate::wind_audit::cc_passes_on(c, &s)),
                 diagram: s.views.first().cloned(),
                 second: crate::wind_audit::cc_second(c, &s, &plain),
                 ..Default::default()

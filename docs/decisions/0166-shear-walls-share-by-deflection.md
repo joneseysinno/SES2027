@@ -1,4 +1,4 @@
-# 0163 Shear walls share by deflection, and corner straps have a length
+# 0166 Shear walls share by deflection, and corner straps have a length
 
 Status: Accepted 2026-12-24 (aj: "on all the shear wall sheets, we want to use the deflection method to determine the shear per segment. wider segment will be stiffer"; "on the force transfer around opening, can we calculate a sub-region that will give us the length the corners straps need to extend into the wall before forces are developed to the sheathing strength").
 
@@ -14,6 +14,8 @@ Changes ADR 0150. `wood_shearwall` 4.0.0.
 * **The spare strength is above V/L, not above the pier's shear**, which already holds the strap's force.
 * **Where two sub-regions would lie over each other, one strap runs across the pier** and the whole pier is checked. An end pier that is too short fails the sheet.
 
+* **Drafting draws them that long** (ADR 0165): `CornerStraps.reach_in`.
+
 ## Corrected
 
 * A narrow piece of a perforated wall counts 2b/h of its length even where all the pieces are alike.
@@ -22,4 +24,3 @@ Changes ADR 0150. `wood_shearwall` 4.0.0.
 
 * No code or guide gives an equation for `s`. T555 (2022) says straps must be long enough to develop the corner forces and need not cross the pier. The equation is statics on T555's own free body; the 3.5 limit is Malone's preference.
 * One sheet has one height, sheathing and hold-down for all its piers. A line of several perforated or force-transfer walls, or of piers of different heights, is not shared by stiffness yet.
-* The straps are not drawn in drafting (ADR 0162).

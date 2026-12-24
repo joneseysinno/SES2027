@@ -190,6 +190,10 @@ pub enum PartKind {
         /// The building surface (criteria `surfaces`) this roof carries.
         #[serde(default)]
         surface: Option<String>,
+        /// Open below, like a porch: the walls under it only hold its place
+        /// and height (ADR 0163). An attached roof is open without it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        open: bool,
     },
     /// A beam along the free edge of an attached roof (or under another
     /// beam's load), held up by what it is `held` by.
@@ -739,7 +743,7 @@ impl Structure {
         let r = self.resolve();
         let mut blocks = Vec::new();
         for p in &self.parts {
-            let PartKind::Roof { form, pitch, ridge, reversed, surface, overhang, .. } = &p.kind else { continue };
+            let PartKind::Roof { form, pitch, ridge, reversed, surface, overhang, open, .. } = &p.kind else { continue };
             let Some(at) = r.placed.get(&p.id) else { continue };
             let mut b = Block::new(&p.id, if p.name.is_empty() { &p.id } else { &p.name });
             b.x = r6(at.rect.x);
@@ -755,6 +759,7 @@ impl Structure {
             b.roof_surface = surface.clone();
             b.overhang = *overhang;
             b.parapet_ft = 0.0;
+            b.porch = *open;
             match self.attached_side(&p.id) {
                 Some(side) => {
                     // A porch roof slopes away from its wall: mono, high edge
@@ -855,6 +860,7 @@ impl Structure {
                     heel_ft: 0.0,
                     overhang: b.overhang,
                     surface: b.roof_surface.clone(),
+                    open: b.porch,
                 },
             });
             s.links.push(Link::On { upper: b.id.clone(), lower: under });
@@ -927,6 +933,7 @@ mod tests {
                 heel_ft: 0.0,
                 overhang: Overhangs::default(),
                 surface: None,
+                open: false,
             },
             PartKind::Beam { depth_ft: 1.0 },
             PartKind::posts(2),
@@ -965,7 +972,7 @@ mod tests {
         s.parts.push(Part {
             id: "b1".into(),
             name: "House".into(),
-            kind: PartKind::Roof { form: RoofForm::Gable, pitch: 6.0, ridge: Axis::X, reversed: false, heel_ft: 0.5, overhang: Overhangs::eave_rake(Axis::X, 2.0, 1.0), surface: Some("roof".into()) },
+            kind: PartKind::Roof { form: RoofForm::Gable, pitch: 6.0, ridge: Axis::X, reversed: false, heel_ft: 0.5, overhang: Overhangs::eave_rake(Axis::X, 2.0, 1.0), surface: Some("roof".into()), open: false },
         });
         s.links.push(Link::On { upper: "b1".into(), lower: walls });
         s
@@ -975,7 +982,7 @@ mod tests {
         s.parts.push(Part {
             id: "p1".into(),
             name: "Porch".into(),
-            kind: PartKind::Roof { form: RoofForm::Gable, pitch: 3.0, ridge: Axis::X, reversed: false, heel_ft: 0.0, overhang: Overhangs::default(), surface: None },
+            kind: PartKind::Roof { form: RoofForm::Gable, pitch: 3.0, ridge: Axis::X, reversed: false, heel_ft: 0.0, overhang: Overhangs::default(), surface: None, open: false },
         });
         s.links.push(Link::Attached { part: "p1".into(), host: wall.into(), below_eave_ft: 1.0, depth_ft: 8.0, from_ft: 10.0, width_ft: 20.0 });
         s.parts.push(Part { id: "posts".into(), name: "Porch posts".into(), kind: PartKind::posts(2) });

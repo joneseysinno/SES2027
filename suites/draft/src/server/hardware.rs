@@ -10,7 +10,7 @@ use ses_system_store::protos;
 
 use super::DraftService;
 use crate::drawn::hardware::{self, Laid, Material, Spot, Under, Wall};
-use crate::dto::HardwareDto;
+use crate::dto::{CornersDto, HardwareDto};
 
 pub(super) struct Placed {
     /// The wall it is laid on, by thing id.
@@ -34,6 +34,26 @@ pub(super) fn seen_from(pose: &Pose, (lo, hi): ([f64; 3], [f64; 3])) -> ([f64; 3
     };
     let (a, b) = (own(lo), own(hi));
     ([0, 1, 2].map(|i| a[i].min(b[i])), [0, 1, 2].map(|i| a[i].max(b[i])))
+}
+
+/// A wood wall of this size, with its studs and plates.
+fn framed(size: [f64; 3], values: &[ValueOf]) -> Wall {
+    let stud = values
+        .iter()
+        .find(|v| v.name == "stud")
+        .and_then(|v| crate::drawn::section_size(&v.text))
+        .map(|(_, d)| d.to_in_f64())
+        .unwrap_or(size[1]);
+    Wall { size, stud, plate: number(values, "plate").unwrap_or(1.5) }
+}
+
+/// The corner straps of the model's force-transfer walls (ADR 0165).
+#[derive(Default)]
+pub(super) struct Corners {
+    /// By wall.
+    pub walls: BTreeMap<String, (CornersDto, crate::drawn::corners::Laid)>,
+    /// Any wall here has a shear wall check.
+    pub checked: bool,
 }
 
 /// One thing under or beside a wall, in the model's frame.
@@ -60,6 +80,28 @@ impl DraftService {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn corners_of(&self, project: NodeRef, sub: &ses_system::Model, solved: &ses_system::Solved) -> SesResult<Corners> {
+        let (all, kinds) = (self.protos_of(project)?, self.kind_library());
+        let (wall_kind, foot) = (ses_system::KindRef::new("wall"), ses_system::KindRef::new("port/wood-bottom"));
+        let mut checks = super::uplift::Checks::new(self, sub, solved, Vec::new());
+        let mut out = Corners::default();
+        for (i, t) in sub.things.iter().enumerate().filter(|(_, t)| kinds.is_a(&t.kind, &wall_kind)) {
+            let Ok(node) = t.id.as_str().parse::<NodeRef>() else { continue };
+            let Some(made) = self.made_from(node)? else { continue };
+            let Ok(r) = all.resolve(&made.proto) else { continue };
+            if !r.ports.iter().any(|p| kinds.is_a(&p.item.kind, &foot)) {
+                continue;
+            }
+            let wall = framed(checks.size(i), &self.values_in(&r, node)?);
+            let (checked, corners) = checks.corners(i, &wall);
+            out.checked |= checked;
+            if let Some(c) = corners {
+                out.walls.insert(t.id.as_str().to_string(), c);
+            }
+        }
+        Ok(out)
     }
 
     pub(super) fn hardware_of(&self, project: NodeRef, sub: &ses_system::Model, solved: &ses_system::Solved) -> SesResult<Vec<Placed>> {
@@ -123,13 +165,8 @@ impl DraftService {
             };
             let (thing, pose) = (&sub.things[*i], &solved.poses[*i]);
             let size = solved.bodies.get(*i).unwrap_or(&thing.body).sizes().map(|l| l.to_in_f64());
-            let stud = wall_values
-                .iter()
-                .find(|v| v.name == "stud")
-                .and_then(|v| crate::drawn::section_size(&v.text))
-                .map(|(_, d)| d.to_in_f64())
-                .unwrap_or(size[1]);
-            let wall = Wall { size, stud, plate: number(wall_values, "plate").unwrap_or(1.5) };
+            let wall = framed(size, wall_values);
+            let stud = wall.stud;
             let named = values.iter().find(|v| v.name == table.param());
             let mut said = HardwareDto {
                 connection: node.to_string(),

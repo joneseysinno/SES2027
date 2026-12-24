@@ -437,7 +437,7 @@ pub fn DrawnPanel(
                 crate::systems_panel::SystemsPanel { key: "sys-{t.id}", project: project_id.clone(), thing: t, things: things.clone(), revision, on_changed: move |_| on_changed.call(()) }
             }
             if let Some(c) = chosen().filter(|c| things.iter().any(|t| &t.id == c && t.proto.is_some())) {
-                crate::thing_panel::ThingPanel { project: project_id.clone(), hardware: drawn.as_ref().and_then(|d| d.hardware.iter().find(|h| h.connection == c).cloned()), thing: c, revision, on_changed: move |_| on_changed.call(()) }
+                crate::thing_panel::ThingPanel { project: project_id.clone(), corners: things.iter().find(|t| t.id == c).and_then(|t| t.corners.clone()), hardware: drawn.as_ref().and_then(|d| d.hardware.iter().find(|h| h.connection == c).cloned()), thing: c, revision, on_changed: move |_| on_changed.call(()) }
             }
             for t in things.iter().cloned() {
                 div { key: "{t.id}", class: "dw3-part",

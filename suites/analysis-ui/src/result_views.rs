@@ -440,6 +440,8 @@ pub fn ResultTable(head: Vec<String>, rows: Vec<Vec<String>>, #[props(default)] 
             .map(|n| if n > 100.0 { "bad" } else { "ok" })
             .unwrap_or("")
     };
+    // Words wrap; numbers stay on one line.
+    let class = |c: &str| if c.chars().count() > 28 { "words" } else { over(c) };
     rsx! {
         table { class: "rs-table",
             thead { tr { for h in head.iter() { th { "{h}" } } } }
@@ -447,7 +449,7 @@ pub fn ResultTable(head: Vec<String>, rows: Vec<Vec<String>>, #[props(default)] 
                 for (k , r) in rows.iter().enumerate() {
                     tr { key: "{k}", class: if Some(k) == strong { "gov" } else { "" },
                         for (j , c) in r.iter().enumerate() {
-                            td { key: "{j}", class: over(c), "{c}" }
+                            td { key: "{j}", class: class(c), "{c}" }
                         }
                     }
                 }

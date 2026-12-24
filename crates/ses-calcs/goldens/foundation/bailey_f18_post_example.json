@@ -1028,6 +1028,7 @@
               "id": "porch",
               "kind": "roof",
               "name": "Front porch",
+              "open": true,
               "overhang": {
                 "east": 0.0,
                 "north": 0.0,

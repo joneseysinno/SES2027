@@ -944,6 +944,8 @@ tr.phase-row td { font-weight: 700; font-size: 12px; text-transform: uppercase; 
 .rs-table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
 .rs-table th, .rs-table td { padding: 3px 8px; border-bottom: 1px solid var(--line, #ddd); text-align: right; white-space: nowrap; }
 .rs-table th:first-child, .rs-table td:first-child, .rs-table .l { text-align: left; white-space: normal; }
+.rs-table th { white-space: normal; vertical-align: bottom; }
+.rs-table td.words { text-align: left; white-space: normal; }
 .rs-table tr.gov td { font-weight: 700; }
 .rs-table td.ok { color: var(--ok, #1d6b35); }
 .rs-table td.bad { color: #c0392b; font-weight: 700; }

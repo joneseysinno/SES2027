@@ -166,7 +166,7 @@ impl Method for WoodShearwall {
         // each hold-down's stretch in it, not by strength or width; a narrow
         // pier takes the strength factor of 4.3.3.2 and no longer 2b/h; a
         // narrow piece of a perforated wall always counts 2b/h of its length.
-        // New: how far a corner strap runs into the pier (ADR 0163).
+        // New: how far a corner strap runs into the pier (ADR 0166).
         MethodVersion::new(4, 0, 0)
     }
 

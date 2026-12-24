@@ -9,9 +9,10 @@ use ses_system::{Model, Pose, Solved};
 
 use super::DraftService;
 use super::hardware::seen_from;
-use crate::drawn::hardware::{Spot, both_ends, place_name};
+use crate::drawn::corners::{self, Hole, Laid, Strap};
+use crate::drawn::hardware::{Spot, Wall, both_ends, place_name, say};
 use crate::drawn::uplift::{Fit, Place, Stands, carried, openings_fit, over, through_floor};
-use crate::dto::{DrawnDto, UpliftDto, UpliftFromDto, UpliftPlaceDto, WallCheckRequest, WallSheetDto};
+use crate::dto::{CornerDto, CornersDto, DrawnDto, UpliftDto, UpliftFromDto, UpliftPlaceDto, WallCheckRequest, WallSheetDto};
 
 /// The walls of a model and what their checks say, each asked once.
 pub(super) struct Checks<'a> {
@@ -27,6 +28,11 @@ fn feet(v: f64) -> String {
     ses_units::Format::default_for(ses_units::System::Imperial).format(ses_units::Length::from_in_f64(v * 12.0))
 }
 
+/// A floor this near a wall meets it; one past it by more runs on. Inches.
+const NEAR: f64 = 1.0;
+
+const STALE: &str = "something its check reads has changed since it ran; open it to run it again";
+
 /// Thing `k` as a box in the frame of `pose`, inches.
 fn seen(sub: &Model, solved: &Solved, pose: &Pose, k: usize) -> Option<Stands> {
     let size = solved.bodies.get(k).unwrap_or(&sub.things[k].body).sizes().map(|l| l.quanta() as f64);
@@ -34,16 +40,16 @@ fn seen(sub: &Model, solved: &Solved, pose: &Pose, k: usize) -> Option<Stands> {
     Some(Stands { lo, hi })
 }
 
-/// The openings drawn in wall `i`, along it from its start, inches.
-fn openings(sub: &Model, solved: &Solved, i: usize) -> Vec<[f64; 2]> {
+/// The openings drawn in wall `i`, in order along it, inches.
+fn openings(sub: &Model, solved: &Solved, i: usize) -> Vec<Hole> {
     let Some(pose) = solved.poses.get(i) else { return Vec::new() };
     let wall = &sub.things[i].id;
-    let mut out: Vec<[f64; 2]> = (0..sub.things.len())
+    let mut out: Vec<Hole> = (0..sub.things.len())
         .filter(|k| sub.things[*k].parent.as_ref() == Some(wall) && crate::scene::is_hole(sub.things[*k].kind.as_str()))
         .filter_map(|k| seen(sub, solved, pose, k))
-        .map(|b| [b.lo[0], b.hi[0]])
+        .map(|b| Hole { x: [b.lo[0], b.hi[0]], z: [b.lo[2], b.hi[2]] })
         .collect();
-    out.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    out.sort_by(|a, b| a.x[0].total_cmp(&b.x[0]));
     out
 }
 
@@ -52,7 +58,7 @@ impl<'a> Checks<'a> {
         Checks { draft, sub, solved, walls, asked: BTreeMap::new() }
     }
 
-    fn size(&self, i: usize) -> [f64; 3] {
+    pub(super) fn size(&self, i: usize) -> [f64; 3] {
         self.solved.bodies.get(i).unwrap_or(&self.sub.things[i].body).sizes().map(|l| l.to_in_f64())
     }
 
@@ -72,8 +78,88 @@ impl<'a> Checks<'a> {
     }
 
     fn fit(&self, i: usize, c: &WallCheck) -> Fit {
-        let sheet: Vec<[f64; 2]> = c.openings.iter().map(|o| o.map(|v| v * 12.0)).collect();
-        openings_fit(&sheet, &openings(self.sub, self.solved, i), c.length_ft * 12.0)
+        let sheet: Vec<[f64; 2]> = c.openings.iter().map(|o| o.x.map(|v| v * 12.0)).collect();
+        let drawn: Vec<[f64; 2]> = openings(self.sub, self.solved, i).iter().map(|o| o.x).collect();
+        openings_fit(&sheet, &drawn, c.length_ft * 12.0)
+    }
+
+    /// The corner straps wall `i`'s check asks for (ADR 0165), and whether
+    /// it has a check at all.
+    pub(super) fn corners(&mut self, i: usize, wall: &Wall) -> (bool, Option<(CornersDto, Laid)>) {
+        let Ok(Some(c)) = self.check(i) else { return (false, None) };
+        let Some(s) = c.corners.clone() else { return (true, None) };
+        let long = wall.size[0];
+        let fit = self.fit(i, &c);
+        // The sheet's openings as this wall has them, each with its pulls.
+        let mut at: Vec<(Hole, [f64; 2], [f64; 2])> = c
+            .openings
+            .iter()
+            .zip(&s.pulls)
+            .zip(&s.reach_in)
+            .map(|((o, pull), reach)| {
+                let (x, z) = (o.x.map(|v| v * 12.0), o.z.map(|v| v * 12.0));
+                if fit == Fit::Turned { (Hole { x: [long - x[1], long - x[0]], z }, [pull[1], pull[0]], [reach[1], reach[0]]) } else { (Hole { x, z }, *pull, *reach) }
+            })
+            .collect();
+        at.sort_by(|a, b| a.0.x[0].total_cmp(&b.0.x[0]));
+        let mut says = Vec::new();
+        if fit == Fit::Differ {
+            says.push(self.differ(i, &c));
+        } else {
+            // The corners are the drawn ones; the sheet may round.
+            for ((hole, ..), drawn) in at.iter_mut().zip(openings(self.sub, self.solved, i)) {
+                if (0..2).any(|k| (hole.z[k] - drawn.z[k]).abs() > 3.0) {
+                    says.push(format!("the drawn opening at {} is {} to {} high and its check has {} to {}", say(drawn.x[0]), say(drawn.z[0]), say(drawn.z[1]), say(hole.z[0]), say(hole.z[1])));
+                }
+                *hole = drawn;
+            }
+        }
+        if c.stale {
+            says.push(STALE.into());
+        }
+        let holes: Vec<Hole> = at.iter().map(|(h, ..)| *h).collect();
+        let reach: Vec<[f64; 2]> = at.iter().map(|(.., r)| *r).collect();
+        let laid = corners::lay(&holes, &reach, Strap { length: s.length_in, width: s.width_in }, wall, self.outside_is_front(i, wall));
+        let most = s.pulls.iter().flatten().copied().fold(0.0, f64::max);
+        let mut wrong = laid.wrong.clone();
+        if most > s.allowable_lb {
+            wrong.push(format!("{} holds {:.0} lb and {most:.0} lb is asked of it", s.model, s.allowable_lb));
+        }
+        let openings = at
+            .iter()
+            .map(|(h, p, r)| CornerDto { x_in: h.x, z_in: h.z, at: format!("{} to {} from the wall's start", say(h.x[0]), say(h.x[1])), start_lb: p[0], end_lb: p[1], start_in: r[0], end_in: r[1] })
+            .collect();
+        (true, Some((CornersDto { sheet: c.sheet, title: c.title, product: s.model, fasteners: s.fasteners, holds_lb: s.allowable_lb, openings, says, wrong }, laid)))
+    }
+
+    /// The outside of wall `i` is its front (y = 0) when the floors at its
+    /// top and bottom run back from it. With none, or on both sides, it is
+    /// the back, where the wall type has its sheathing.
+    fn outside_is_front(&self, i: usize, wall: &Wall) -> bool {
+        let Some(pose) = self.solved.poses.get(i) else { return false };
+        let [long, thick, tall] = wall.size;
+        let floors = || {
+            (0..self.sub.things.len())
+                .filter(|k| self.sub.things[*k].kind.as_str().split('/').next() == Some("floor"))
+                .filter_map(|k| seen(self.sub, self.solved, pose, k))
+                .filter(move |f| f.lo[0] < long && f.hi[0] > 0.0 && f.lo[2] < tall + NEAR && f.hi[2] > -NEAR && f.lo[1] < thick + NEAR && f.hi[1] > -NEAR)
+        };
+        floors().any(|f| f.hi[1] > thick + NEAR) && !floors().any(|f| f.lo[1] < -NEAR)
+    }
+
+    /// In words, how the sheet's openings differ from the drawn ones.
+    fn differ(&self, i: usize, c: &WallCheck) -> String {
+        let n = |k: usize| match k {
+            0 => "no openings".to_string(),
+            1 => "1 opening".to_string(),
+            k => format!("{k} openings"),
+        };
+        let (sheet, drawn) = (c.openings.len(), openings(self.sub, self.solved, i).len());
+        if sheet == drawn {
+            "its check has the openings in other places than the drawing".into()
+        } else {
+            format!("its check has {} and the drawing has {}", n(sheet), n(drawn))
+        }
     }
 
     /// Where wall `i`'s check holds it down, inches from the wall's start.
@@ -118,7 +204,7 @@ impl<'a> Checks<'a> {
         }
         from.lb = Some(c.tension_lb());
         if c.stale {
-            from.says.push("something its check reads has changed since it ran; open it to run it again".into());
+            from.says.push(STALE.into());
         }
         // A sheet for a group has the shortest and tallest wall of it.
         let [long, _, tall] = self.size(i).map(|v| v / 12.0);
@@ -126,17 +212,7 @@ impl<'a> Checks<'a> {
             from.says.push(format!("its check is for a wall {} long and {} high; this one is {} by {}", feet(c.length_ft), feet(c.height_ft), feet(long), feet(tall)));
         }
         if self.fit(i, &c) == Fit::Differ {
-            let n = |k: usize| match k {
-                0 => "no openings".to_string(),
-                1 => "1 opening".to_string(),
-                k => format!("{k} openings"),
-            };
-            let (sheet, drawn) = (c.openings.len(), openings(self.sub, self.solved, i).len());
-            from.says.push(if sheet == drawn {
-                "its check has the openings in other places than the drawing".into()
-            } else {
-                format!("its check has {} and the drawing has {}", n(sheet), n(drawn))
-            });
+            from.says.push(self.differ(i, &c));
         }
         (from, Some(c))
     }
@@ -285,6 +361,6 @@ mod tests {
         let up = [[0, 1, 0], [-1, 0, 0], [0, 0, 1]];
         solved.poses[0] = Pose { rot: up, pos: [q(100.0), q(50.0), 0] };
         solved.poses[1] = Pose { rot: up, pos: [q(100.0), q(98.0), 0] };
-        assert_eq!(openings(&sub, &solved, 0), [[48.0, 84.0]]);
+        assert_eq!(openings(&sub, &solved, 0), [Hole { x: [48.0, 84.0], z: [0.0, 80.0] }]);
     }
 }

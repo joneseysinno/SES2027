@@ -5,7 +5,7 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use suite_draft::client;
-use suite_draft::dto::{UpliftDto, UpliftFromDto, WallCheckRequest, WallSheetDto};
+use suite_draft::dto::{CornersDto, UpliftDto, UpliftFromDto, WallCheckRequest, WallSheetDto};
 use ses_ui::{use_action, use_api, use_get};
 
 use ses_hardware::{Make, NOT_GIVEN, Offer, Site, Table, choices, offers, pounds};
@@ -243,6 +243,36 @@ fn placed(u: &UpliftDto) -> Option<String> {
         (_, 1) => format!("Placed by its check ({method}): 1 place."),
         (_, n) => format!("Placed by its check ({method}): {n} places."),
     })
+}
+
+/// The straps at a force-transfer wall's openings, as its sheet picked them
+/// (ADR 0165). They are changed on the sheet, not here.
+#[component]
+pub fn CornersFrom(project: String, corners: CornersDto) -> Element {
+    let c = corners;
+    let sheet = c.sheet;
+    rsx! {
+        div { class: "hw-from",
+            div { class: "hw-sum",
+                span { "Straps at the opening corners" }
+                strong { "{c.product}" }
+            }
+            p { class: "dw3-note", "Holds {lb(c.holds_lb)}, {c.fasteners}, run into the wall as far as its sheathing needs. Placed and sized by its check (force transfer around openings)." }
+            for o in c.openings.iter() {
+                div { key: "{o.at}", class: "hw-part",
+                    div { "{o.at}" }
+                    div { class: "hw-sum", span { "Start side corners" } span { "{lb(o.start_lb)}, {o.start_in:.0}\" past" } }
+                    div { class: "hw-sum", span { "End side corners" } span { "{lb(o.end_lb)}, {o.end_in:.0}\" past" } }
+                }
+            }
+            for s in c.wrong.iter() { p { key: "{s}", class: "lib-wrong", "{sentence(s)}" } }
+            for s in c.says.iter() { p { key: "{s}", class: "dw3-note", "{sentence(s)}" } }
+            div { class: "hw-ask",
+                button { class: "dw-chip", title: "Open the sheet {c.title}",
+                    onclick: move |_| { navigator().push(format!("/projects/{project}/engineering/runs/{sheet}")); }, "Open its check" }
+            }
+        }
+    }
 }
 
 fn sentence(s: &str) -> String {
