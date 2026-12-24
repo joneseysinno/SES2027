@@ -14,7 +14,7 @@ use crate::frame::Frame;
 use crate::geometry::{Axis, Block, RoofForm};
 use crate::sheet::{SheetLine, SheetPod};
 use crate::site::DesignCriteria;
-use crate::wind_building::{F, WindBuildingSheet, least_dimension};
+use crate::wind_building::{F, WindBuildingSheet, edge_width, least_dimension, setup};
 use crate::wind_cc::WindCcSheet;
 
 fn line<'a>(pods: &'a [SheetPod], key: &str) -> Option<&'a SheetLine> {
@@ -87,13 +87,10 @@ fn stagnation_psf(v_mph: f64) -> f64 {
 }
 
 fn velocity(c: &DesignCriteria, frame: &Frame, pods: &[SheetPod], sheet: &str) -> Vec<SecondLook> {
-    let ke = frame.eval(F, "Ke", &[("zgr", c.site.elevation_ft.unwrap_or(0.0))]).map_or(1.0, |k| k.value);
-    let kzt = if c.wind_site.kzt > 0.0 { c.wind_site.kzt } else { 1.0 };
+    let Ok((cx, _)) = setup(c, frame) else { return vec![] };
+    let (ke, kzt, alpha, zg) = (cx.ke, cx.kzt, cx.alpha, cx.zg);
     // 7-16 has the directionality factor inside qz; 7-22 moved it out.
-    let kd = if frame.edition_id(F) == "ASCE 7-16" { frame.lookup(F, "Kd", &["building_mwfrs"]).map_or(0.85, |k| k.value) } else { 1.0 };
-    let exp = c.wind_site.wind_exposure.id();
-    let of = |o: &str| frame.lookup(F, o, &[exp]).ok().map(|x| x.value);
-    let (Some(alpha), Some(zg)) = (of("alpha"), of("zg")) else { return vec![] };
+    let kd = if frame.edition_id(F) != "ASCE 7-16" { 1.0 } else if sheet == "wind_cc" { cx.kd_cc } else { cx.kd };
     // The wind profile climbs as z^(2/α) above 15 ft: carried from 33 ft,
     // where the speed is measured, to h.
     let Some(k33) = frame.eval(F, "Kz", &[("z", 33.0), ("zg", zg), ("alpha", alpha)]).ok() else { return vec![] };
@@ -119,7 +116,7 @@ fn area(p: &[[f64; 2]]) -> f64 {
 fn seen(b: &Block, wind: Axis) -> (Vec<[f64; 2]>, Vec<[f64; 2]>) {
     let w = if wind == Axis::Y { b.length } else { b.width };
     let (e, r) = (b.eave_ft, b.ridge_ft());
-    let top = e + b.parapet_ft.max(0.0);
+    let top = e;
     let across = b.ridge != wind;
     let wall = match (b.roof, across) {
         (RoofForm::Gable, false) => vec![[0.0, 0.0], [w, 0.0], [w, top], [w / 2.0, top + r - e], [0.0, top]],
@@ -147,11 +144,12 @@ pub(crate) fn building_second(c: &DesignCriteria, s: &WindBuildingSheet, frame: 
     for w in &s.blocks {
         let Some(b) = c.building.blocks.iter().find(|b| b.id == w.id && !b.porch) else { continue };
         let k = |f: &str| format!("wind_building/{}/{f}", b.id);
-        let a = frame.eval(F, "a", &[("Lmin", least_dimension(c, b).0), ("h", w.h)]).map_or(3.0, |x| x.value);
+        let a = edge_width(c, frame, least_dimension(c, b).0, w.h);
         let mut worst = 0.0f64;
         for (dir, name, wind, sheet) in [("ns", "north-south", Axis::Y, w.shear_ns), ("ew", "east-west", Axis::X, w.shear_ew)] {
             let p = |z: &str| value(&s.pods, &k(&format!("{dir}/{z}")));
-            for z in ["z2", "z3", "z2E", "z3E", "r0", "r1", "r2", "r3"] {
+            let p_line = |f: &str| value(&s.pods, &k(f));
+            for z in ["rw", "rl", "z2", "z3", "z2E", "z3E", "r0", "r1", "r2", "r3"] {
                 worst = worst.min(p(z).unwrap_or(0.0));
             }
             let (wall, roof) = seen(b, wind);
@@ -169,7 +167,10 @@ pub(crate) fn building_second(c: &DesignCriteria, s: &WindBuildingSheet, frame: 
                 p("ww").zip(p("lw")).map(|(ww, lw)| ww * wall - lw * wall)
             };
             if let Some(sum) = sum {
-                let again = sum.max(min_w * wall + min_r * roof) / 1000.0;
+                let hp = b.parapet_ft.max(0.0);
+                let par = p_line(&format!("par_{dir}")).unwrap_or(0.0) * hp * width;
+                let slopes = p("rw").zip(p("rl")).map_or(0.0, |(w, l)| ((w - l) * roof).max(0.0));
+                let again = (sum + par + slopes).max(min_w * (wall + hp * width) + min_r * roof) / 1000.0;
                 out.push(look(format!("{}: shear V, wind {name}", b.name), "each face's pressure on its own strips, added up", sheet, again, "kips", 0.005));
             }
         }
@@ -185,10 +186,10 @@ pub(crate) fn building_second(c: &DesignCriteria, s: &WindBuildingSheet, frame: 
 /// two ends of its curve on the figure's log scale.
 pub(crate) fn cc_second(c: &DesignCriteria, s: &WindCcSheet, frame: &Frame) -> Vec<SecondLook> {
     let mut out = velocity(c, frame, &s.pods, "wind_cc");
-    let kd = frame.lookup(F, "Kd", &["building_cc"]).map_or(0.85, |k| k.value);
+    let kd = value(&s.pods, "wind_cc/kd_cc").unwrap_or(0.85);
     // 7-16 has Kd in qh already.
     let kd = if frame.edition_id(F) == "ASCE 7-16" { 1.0 } else { kd };
-    let gcpi = value(&s.pods, "wind_cc/gcpi").unwrap_or(0.18);
+    let Ok((site, _)) = setup(c, frame) else { return out };
     let least = frame.eval(F, "pmincc", &[]).map_or(16.0, |m| m.value);
     // Straight on a log scale between the curve's two flat ends.
     let on_log = |(a1, g1): (f64, f64), (a2, g2): (f64, f64), ae: f64| {
@@ -198,6 +199,9 @@ pub(crate) fn cc_second(c: &DesignCriteria, s: &WindCcSheet, frame: &Frame) -> V
     for b in c.building.blocks.iter().filter(|b| !b.porch) {
         let k = |f: &str| format!("wind_cc/{}/{f}", b.id);
         let Some(qh) = value(&s.pods, &k("qh")) else { continue };
+        let gcpi = site.on_block(c, b).gcpi;
+        // The figure's 10% off a wall under a flat roof, where it is taken.
+        let cut = if crate::wind_cc::takes_reduction(c, b) { 0.9 } else { 1.0 };
         let press = |g: f64| {
             let p = qh * kd * (g.abs() + gcpi);
             p.max(least).copysign(g)
@@ -207,7 +211,7 @@ pub(crate) fn cc_second(c: &DesignCriteria, s: &WindCcSheet, frame: &Frame) -> V
             // The wall curves of Fig. 30.3-1 run from 10 to 500 ft².
             let at = |ae: f64| frame.eval(F, sym, &[("Ae", ae)]).ok().map(|x| (ae, x.value));
             if let (Some(lo), Some(hi)) = (at(10.0), at(500.0)) {
-                out.push(look(format!("{}: {what}", b.name), "straight line on the figure's log scale", p, press(on_log(lo, hi, ae)), "psf", 0.005));
+                out.push(look(format!("{}: {what}", b.name), "straight line on the figure's log scale", p, press(cut * on_log(lo, hi, ae)), "psf", 0.005));
             }
         }
         for (group, what) in [("roof_framing", "roof framing"), ("roof_cladding", "roof sheathing")] {

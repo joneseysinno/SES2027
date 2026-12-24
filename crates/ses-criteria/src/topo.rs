@@ -210,6 +210,11 @@ impl Shape {
     }
 }
 
+/// The lowest hill that counts, ft (26.8.1 condition 5).
+pub(crate) fn least_height_ft(exposure: WindExposure) -> f64 {
+    if exposure == WindExposure::B { 60.0 } else { 15.0 }
+}
+
 /// One §26.8.1 condition and how this site met it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Check {
@@ -548,7 +553,7 @@ fn candidate(
         ok: h / lh >= 0.2,
         text: format!("H/Lh = {:.0}/{:.0} = {:.2}", h, lh, h / lh),
     });
-    let hmin = if exposure == WindExposure::B { 60.0 } else { 15.0 };
+    let hmin = least_height_ft(exposure);
     checks.push(Check {
         label: format!("H ≥ {hmin:.0} ft in Exposure {ex} (§26.8.1 5)"),
         ok: h >= hmin,

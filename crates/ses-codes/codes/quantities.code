@@ -358,3 +358,10 @@ q wind.crest_distance | ft | Distance from the crest to the site
 q wind.topo_k1_ratio | | Fig. 26.8-1 coefficient K1/(H/Lh)
 q wind.topo_gamma | | Fig. 26.8-1 height attenuation factor
 q wind.topo_mu | | Fig. 26.8-1 horizontal attenuation factor
+# --- wind on a building, the engineer's inputs (ADR 0156) --------------------
+q wind.opening_area | ft² | Total area of openings in the building envelope
+q wind.internal_volume | | Unpartitioned internal volume, ft³
+q wind.volume_reduction | | Reduction of internal pressure for a large volume
+q wind.parapet_gcpn | | Combined net pressure coefficient on a parapet
+q wind.torsion_share | | Share of the wind force in a torsional load case
+q wind.torsion_eccentricity | | Eccentricity of the wind force over the building width

@@ -10,6 +10,8 @@
 //! of its own: every pressure and force names the building parts it acts
 //! on (`SheetLine::on`), which the server saves as `value.on` edges.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use ses_calc::sketch::{Fill, Item, Sketch, View};
 
@@ -17,7 +19,8 @@ use crate::frame::{Cited, Frame};
 use crate::geometry::{Axis, Block, RoofForm};
 use crate::parts::Structure;
 use crate::sheet::{SheetLine, SheetPod};
-use crate::site::DesignCriteria;
+use crate::site::{DesignCriteria, WindExposure};
+use crate::wind_inputs::{BlockWindEntry, ExposureFrom, Topography, Torsion, WindComponent, WindEntered, exposure_along, exposure_worst, hill_kzt};
 
 pub(crate) const F: &str = "ASCE 7";
 /// Gust-effect factor of a rigid building (26.11.1).
@@ -58,6 +61,41 @@ pub struct WindBuildingCriteria {
     /// the blocks that stand together ([`least_dimension`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub least_dimension_ft: Option<f64>,
+    /// Exposure for wind from each side (26.7.4); blank sides take the site's.
+    #[serde(default, skip_serializing_if = "ExposureFrom::is_blank")]
+    pub exposure_from: ExposureFrom,
+    /// A hill typed by its sizes, in place of the site's Kzt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topography: Option<Topography>,
+    /// All openings in walls and roof, ft², and the one open volume inside,
+    /// ft³: a partially enclosed building may reduce GCpi (26.13.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub openings_ft2: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_ft3: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_auto")]
+    pub torsion: Torsion,
+    /// Values typed in place of the sheet's own.
+    #[serde(default, skip_serializing_if = "WindEntered::is_blank")]
+    pub entered: WindEntered,
+    /// One block's own values, by block id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub blocks: BTreeMap<String, BlockWindEntry>,
+    /// Stud and roof member spacing for the framing areas, in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stud_spacing_in: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roof_spacing_in: Option<f64>,
+    /// Take the 10% off wall GCp where the roof is 10° or less (Fig. 30.3-1).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wall_reduction: bool,
+    /// Doors, windows and anything else to find pressures for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<WindComponent>,
+}
+
+fn is_auto(t: &Torsion) -> bool {
+    *t == Torsion::Auto
 }
 
 fn enclosed() -> String {
@@ -70,7 +108,7 @@ fn ten() -> f64 {
 
 impl Default for WindBuildingCriteria {
     fn default() -> Self {
-        Self { enclosure: enclosed(), cc_area_ft2: ten(), wall_framing_ft2: None, roof_framing_ft2: None, method: WindMethod::Auto, least_dimension_ft: None }
+        Self { enclosure: enclosed(), cc_area_ft2: ten(), wall_framing_ft2: None, roof_framing_ft2: None, method: WindMethod::Auto, least_dimension_ft: None, exposure_from: ExposureFrom::default(), topography: None, openings_ft2: None, volume_ft3: None, torsion: Torsion::Auto, entered: WindEntered::default(), blocks: BTreeMap::new(), stud_spacing_in: None, roof_spacing_in: None, wall_reduction: false, components: Vec::new() }
     }
 }
 
@@ -125,6 +163,7 @@ pub(crate) fn interp(frame: &Frame, loc: &str, first: &str, output: &str, x: f64
     })
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Ctx<'a> {
     pub(crate) frame: &'a Frame<'a>,
     pub(crate) v: f64,
@@ -135,9 +174,27 @@ pub(crate) struct Ctx<'a> {
     pub(crate) kd: f64,
     pub(crate) kd_cc: f64,
     pub(crate) gcpi: f64,
+    pub(crate) g: f64,
 }
 
-impl Ctx<'_> {
+impl<'a> Ctx<'a> {
+    /// The same wind with the terrain of exposure `e`.
+    fn exposed(&self, e: WindExposure) -> Ctx<'a> {
+        match terrain(self.frame, e) {
+            Some((alpha, zg)) => Ctx { alpha, zg, ..*self },
+            None => *self,
+        }
+    }
+
+    /// The wind on `b`, which may have an enclosure of its own.
+    pub(crate) fn on_block(&self, c: &DesignCriteria, b: &Block) -> Ctx<'a> {
+        let own = c.wind_building.blocks.get(&b.id).and_then(|e| e.enclosure.as_deref());
+        match own {
+            Some(row) => Ctx { gcpi: internal(c, self.frame, row).map_or(self.gcpi, |g| g.0), ..*self },
+            None => *self,
+        }
+    }
+
     pub(crate) fn ev(&self, loc: &str, vars: &[(&str, f64)]) -> Option<Cited> {
         self.frame.eval_at(F, loc, vars).ok()
     }
@@ -160,7 +217,7 @@ impl Ctx<'_> {
 
     /// External MWFRS pressure on a surface (directional), no GCpi.
     pub(crate) fn p_dir(&self, q: f64, cp: f64) -> Option<f64> {
-        self.ev("Eq. 27.3-1", &[("qz", q), ("Kd", self.kd), ("G", G_RIGID), ("Cp", cp), ("qi", q), ("GCpi", 0.0)]).map(|c| c.value)
+        self.ev("Eq. 27.3-1", &[("qz", q), ("Kd", self.kd), ("G", self.g), ("Cp", cp), ("qi", q), ("GCpi", 0.0)]).map(|c| c.value)
     }
 
     /// Worst C&C pressure for `gcp` with ±GCpi.
@@ -174,6 +231,50 @@ impl Ctx<'_> {
 /// roof height (26.2).
 pub fn wind_height(b: &Block) -> f64 {
     if b.slope_deg() <= 10.0 { b.eave_ft } else { b.mean_roof_ft() }
+}
+
+/// Terrain constants α and zg of an exposure.
+fn terrain(frame: &Frame, e: WindExposure) -> Option<(f64, f64)> {
+    let read = |o: &str| frame.lookup(F, o, &[e.id()]).ok().map(|x| x.value);
+    Some((read("alpha")?, read("zg")?))
+}
+
+/// GCpi of an enclosure row, cut for a large open volume where it applies,
+/// and where the number comes from.
+fn internal(c: &DesignCriteria, frame: &Frame, enclosure: &str) -> Option<(f64, Cited, String)> {
+    let g = frame.lookup(F, "GCpi", &[enclosure]).ok()?;
+    let words = enclosure.replace('_', " ");
+    let wb = &c.wind_building;
+    if enclosure == "partially_enclosed"
+        && let (Some(ao), Some(vi)) = (wb.openings_ft2.filter(|v| *v > 0.0), wb.volume_ft3.filter(|v| *v > 0.0))
+        && let Ok(r) = frame.eval(F, "Ri", &[("Aog", ao), ("Vi", vi)])
+    {
+        return Some((g.value * r.value, r, format!("{words}, {} × the large-volume factor", fmt(g.value))));
+    }
+    Some((g.value, g, words))
+}
+
+/// The height wind on `b` is taken at: typed, else [`wind_height`], and for
+/// a porch the house's: it is an extension of the building's roof (28.3.3).
+pub(crate) fn block_height(c: &DesignCriteria, b: &Block) -> f64 {
+    let typed = |b: &Block| c.wind_building.blocks.get(&b.id).and_then(|e| e.h_ft).filter(|h| *h > 0.0);
+    if let Some(h) = typed(b) {
+        return h;
+    }
+    if !b.porch {
+        return wind_height(b);
+    }
+    c.building
+        .blocks
+        .iter()
+        .filter(|x| !x.porch && crate::geometry::shared_edge(b, x).is_some())
+        .map(|x| typed(x).unwrap_or_else(|| wind_height(x)))
+        .fold(wind_height(b), f64::max)
+}
+
+/// Edge zone width a: typed, else the figure's rule.
+pub(crate) fn edge_width(c: &DesignCriteria, frame: &Frame, lmin: f64, h: f64) -> f64 {
+    c.wind_building.entered.get("edge_a_ft").filter(|a| *a > 0.0).unwrap_or_else(|| frame.eval(F, "a", &[("Lmin", lmin), ("h", h)]).map_or(3.0, |x| x.value))
 }
 
 /// Blocks this close in plan are one building, ft (blocks drawn a hair
@@ -206,17 +307,6 @@ pub(crate) fn least_dimension(c: &DesignCriteria, b: &Block) -> (f64, String) {
     let l = (hi(Block::x1) - lo(|g| g.x)).min(hi(Block::y1) - lo(|g| g.y));
     let from = if group.len() == 1 { "smaller plan side".to_string() } else { format!("smaller side around the {} blocks that stand together", group.len()) };
     (l, from)
-}
-
-/// Wind height for an attached porch roof: it is an extension of the
-/// building's roof, so it sees the velocity pressure at the building's mean
-/// roof height (28.3.3), not at its own eave.
-pub(crate) fn porch_height(blocks: &[Block], porch: &Block) -> f64 {
-    blocks
-        .iter()
-        .filter(|b| !b.porch && crate::geometry::shared_edge(porch, b).is_some())
-        .map(wind_height)
-        .fold(wind_height(porch), f64::max)
 }
 
 /// The parts of the building, made from the blocks when it has none (an
@@ -258,43 +348,60 @@ pub(crate) fn setup<'a>(c: &DesignCriteria, frame: &'a Frame<'a>) -> Result<(Ctx
     }
     let w = &c.wind_site;
     let wb = &c.wind_building;
-    let exp = w.wind_exposure.id();
-    let tc = |o: &str| frame.lookup(F, o, &[exp]).ok().map(|x| x.value);
-    let (Some(alpha), Some(zg)) = (tc("alpha"), tc("zg")) else {
+    let en = &wb.entered;
+    let exposure = exposure_worst(c);
+    let exp = exposure.id();
+    let exp_from = if wb.exposure_from.is_blank() { "Site criteria" } else { "worst of the four directions" };
+    let Some((alpha, zg)) = terrain(frame, exposure) else {
         return Err(format!("{} has no terrain constants for exposure {exp}.", frame.edition_id(F)));
     };
-    let ke = frame.eval(F, "Ke", &[("zgr", c.site.elevation_ft.unwrap_or(0.0))]).map_or(1.0, |k| k.value);
+    let ke = en.get("ke").unwrap_or_else(|| frame.eval(F, "Ke", &[("zgr", c.site.elevation_ft.unwrap_or(0.0))]).map_or(1.0, |k| k.value));
     let kd = frame.lookup(F, "Kd", &["building_mwfrs"]).ok();
     let kd_cc = frame.lookup(F, "Kd", &["building_cc"]).ok();
-    let gcpi = frame.lookup(F, "GCpi", &[wb.enclosure.as_str()]).ok();
+    let gcpi = internal(c, frame, &wb.enclosure);
+    let hill = hill_kzt(c, frame);
+    let site_kzt = if w.kzt > 0.0 { w.kzt } else { 1.0 };
     let cx = Ctx {
         frame,
         v: w.wind_speed_mph,
-        kzt: if w.kzt > 0.0 { w.kzt } else { 1.0 },
+        kzt: hill.as_ref().map_or(site_kzt, |k| k.kzt),
         ke,
         alpha,
         zg,
-        kd: kd.as_ref().map_or(0.85, |k| k.value),
-        kd_cc: kd_cc.as_ref().map_or(0.85, |k| k.value),
-        gcpi: gcpi.as_ref().map_or(0.18, |g| g.value),
+        kd: en.get("kd").unwrap_or_else(|| kd.as_ref().map_or(0.85, |k| k.value)),
+        kd_cc: en.get("kd_cc").unwrap_or_else(|| kd_cc.as_ref().map_or(0.85, |k| k.value)),
+        gcpi: en.get("gcpi").unwrap_or_else(|| gcpi.as_ref().map_or(0.18, |g| g.0)),
+        g: en.get("gust").unwrap_or(G_RIGID),
     };
     let cite = |loc: &str| frame.cite(F, loc);
+    let said = |field: &str, own: &str| if en.get(field).is_some() { en.source(field) } else { own.to_string() };
     let mut common = vec![
         SheetLine::num("wind_building/v", "V", "Basic wind speed", w.wind_speed_mph, "mph", "Site criteria").cite(cite("26.5")),
-        SheetLine::text("wind_building/exposure", "Exposure", exp, "Site criteria").cite(cite("26.7")),
+        SheetLine::text("wind_building/exposure", "Exposure", exp, exp_from).cite(cite("26.7")),
         SheetLine::num("wind_building/alpha", "α", "Terrain exponent", alpha, "", format!("exposure {exp}")).cite(cite("Table 26.11-1")),
         SheetLine::num("wind_building/zg", "zg", "Gradient height", zg, "ft", format!("exposure {exp}")).cite(cite("Table 26.11-1")),
     ];
+    if en.get("ke").is_some() {
+        common.push(SheetLine::num("wind_building/ke", "Ke", "Ground elevation factor", ke, "", en.source("ke")).cite(cite("Table 26.9-1")));
+    }
+    if let Some(k) = &hill {
+        let (loc, at) = ("Fig. 26.8-1", format!("at z = {} ft, the lowest roof", fmt(k.z)));
+        common.push(SheetLine::num("wind_building/k1", "K1", "Hill: shape and speed-up", k.k1, "", "from H/Lh").cite(cite(loc)));
+        common.push(SheetLine::num("wind_building/k2", "K2", "Hill: distance from the crest", k.k2, "", "from x/Lh").cite(cite(loc)));
+        common.push(SheetLine::num("wind_building/k3", "K3", "Hill: height above ground", k.k3, "", at).cite(cite(loc)));
+        let from = k.too_small.as_ref().map_or("(1 + K1 K2 K3)²; replaces the site's Kzt here".to_string(), |w| format!("the hill does not count: {w} (26.8.1)"));
+        common.push(SheetLine::num("wind_building/kzt", "Kzt", "Topographic factor, typed hill", k.kzt, "", from).cite(cite("Eq. 26.8-1")));
+    }
     if let Some(k) = &kd {
-        common.push(SheetLine::num("wind_building/kd", "Kd", "Directionality factor, MWFRS", k.value, "", "buildings").cite(Some(k.cite.clone())).value_of("wind.kd"));
+        common.push(SheetLine::num("wind_building/kd", "Kd", "Directionality factor, MWFRS", cx.kd, "", said("kd", "buildings")).cite(Some(k.cite.clone())).value_of("wind.kd"));
     }
     if let Some(k) = &kd_cc {
-        common.push(SheetLine::num("wind_building/kd_cc", "Kd", "Directionality factor, components and cladding", k.value, "", "buildings").cite(Some(k.cite.clone())));
+        common.push(SheetLine::num("wind_building/kd_cc", "Kd", "Directionality factor, components and cladding", cx.kd_cc, "", said("kd_cc", "buildings")).cite(Some(k.cite.clone())));
     }
-    if let Some(g) = &gcpi {
-        common.push(SheetLine::num("wind_building/gcpi", "GCpi", "Internal pressure coefficient (±)", g.value, "", wb.enclosure.replace('_', " ")).cite(Some(g.cite.clone())).value_of("wind.gcpi"));
+    if let Some((_, g, from)) = &gcpi {
+        common.push(SheetLine::num("wind_building/gcpi", "GCpi", "Internal pressure coefficient (±)", cx.gcpi, "", said("gcpi", from)).cite(Some(g.cite.clone())).value_of("wind.gcpi"));
     }
-    common.push(SheetLine::num("wind_building/g", "G", "Gust-effect factor", G_RIGID, "", "rigid building").cite(cite("26.11.1")));
+    common.push(SheetLine::num("wind_building/g", "G", "Gust-effect factor", cx.g, "", said("gust", "rigid building")).cite(cite("26.11.1")));
     Ok((cx, common))
 }
 
@@ -311,7 +418,7 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
         }
     };
     let wb = &c.wind_building;
-    let exp = c.wind_site.wind_exposure.id();
+    let exp = exposure_worst(c).id();
     let cite = |loc: &str| frame.cite(F, loc);
     out.pods.push(SheetPod {
         id: "common".into(),
@@ -324,6 +431,10 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
         return out;
     }
     let parts = structure(c);
+    let bare = wb.entered.unexplained();
+    if !bare.is_empty() {
+        out.notes.push(format!("Typed over without a reason: {}. Give one on the input page; it prints beside the value.", bare.join(", ")));
+    }
 
     let pminw = frame.eval_at(F, "27.1.5", &[]).map_or(16.0, |p| p.value);
     let pminr = frame.eval_at_output(F, "27.1.5", "pminr", &[]).map_or(8.0, |p| p.value);
@@ -332,7 +443,9 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
     let z = |case: &str, th: f64, zone: &str| interp(frame, "Fig. 28.3-1", case, zone, th).unwrap_or(0.0);
     for b in &c.building.blocks {
         let k = |f: &str| format!("wind_building/{}/{f}", b.id);
-        let h = if b.porch { porch_height(&c.building.blocks, b) } else { wind_height(b) };
+        let h = block_height(c, b);
+        let entry = wb.blocks.get(&b.id);
+        let cx = cx.on_block(c, b);
         let title = if b.porch { format!("{}: wind on the porch roof", b.name) } else { format!("{}: main wind force resisting system", b.name) };
         frame.at(&title);
         let Some((qh, kz, qc)) = cx.qz(h, cx.kd) else { continue };
@@ -350,7 +463,7 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
         let low_rise = h <= 60.0 && h <= lmin;
         let envelope = low_rise && wb.method == WindMethod::Auto;
         let mut lines = vec![
-            SheetLine::num(&k("h"), "h", "Mean roof height for wind", h, "ft", if b.slope_deg() <= 10.0 { "eave (slope 10° or less)" } else { "mean roof" }).cite(cite("26.2")).value_of("wind.mean_roof_height"),
+            SheetLine::num(&k("h"), "h", "Mean roof height for wind", h, "ft", if entry.is_some_and(|e| e.h_ft.is_some()) { "entered" } else if b.slope_deg() <= 10.0 { "eave (slope 10° or less)" } else { "mean roof" }).cite(cite("26.2")).value_of("wind.mean_roof_height"),
             SheetLine::num(&k("kz"), "Kh", "Exposure coefficient at h", kz.value, "", format!("exposure {exp}")).cite(Some(kz.cite.clone())),
             SheetLine::num(&k("qh"), "qh", "Velocity pressure at h", qh, "psf", "0.00256 Kh Kzt Ke V²").cite(Some(qc.cite.clone())).value_of("wind.qz"),
             SheetLine::num(&k("lmin"), "Lmin", "Least horizontal dimension of the building", lmin, "ft", lmin_from).cite(cite("26.2")).value_of("wind.least_dimension"),
@@ -375,7 +488,7 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
         let pi = if envelope {
             cx.ev("Eq. 28.3-1", &[("qh", qh), ("Kd", cx.kd), ("GCpf", 0.0), ("GCpi", cx.gcpi)])
         } else {
-            cx.ev("Eq. 27.3-1", &[("qz", qh), ("Kd", cx.kd), ("G", G_RIGID), ("Cp", 0.0), ("qi", qh), ("GCpi", cx.gcpi)])
+            cx.ev("Eq. 27.3-1", &[("qz", qh), ("Kd", cx.kd), ("G", cx.g), ("Cp", 0.0), ("qi", qh), ("GCpi", cx.gcpi)])
         };
         if let Some(pi) = pi {
             let mut all = faces.all();
@@ -387,12 +500,12 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                     .on(all, format!("{} and {roof_label}", if faces.walls.is_empty() { "no walls".to_string() } else { format!("all walls ({})", faces.walls.len()) })),
             );
         }
-        let hw = b.eave_ft + b.parapet_ft.max(0.0);
-        let a = frame.eval(F, "a", &[("Lmin", lmin), ("h", h)]).map_or(3.0, |x| x.value);
+        let a = edge_width(c, frame, lmin, h);
         let theta = b.slope_deg();
         // Wind blowing north-south loads the x faces (width B = length).
         let dirs = [("ns", "north-south", b.length, b.width, Axis::Y), ("ew", "east-west", b.width, b.length, Axis::X)];
         let mut shears = [0.0, 0.0];
+        let (twists, twist_words) = torsion(c, h);
         // The lowest roof coefficient of either direction: field, end zones.
         let mut lift = [0.0f64, 0.0];
         for (di, (dk, dname, wall_b, along, wind_axis)) in dirs.iter().enumerate() {
@@ -414,7 +527,7 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                 (RoofForm::Mono, true) => rise * wall_b,
                 _ => 0.0,
             };
-            let area = wall_b * hw + upper;
+            let area = wall_b * b.eave_ft + upper;
             // The sloped roof seen from the wind: the roof's rise along a
             // gable, the hip's trapezoid across the ridge and triangle
             // along it.
@@ -427,14 +540,26 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
             // The part of the wall the roof diaphragm picks up: the top
             // half of the top story, the parapet and what stands above.
             let story = if faces.story_ft > 0.0 { faces.story_ft } else { b.eave_ft / f64::from(b.stories.max(1)) };
-            let top_area = wall_b * (story.min(b.eave_ft) / 2.0 + b.parapet_ft.max(0.0)) + upper;
-            let least = pminw * area + pminr * roof_area;
+            let top_area = wall_b * (story.min(b.eave_ft) / 2.0) + upper;
+            // A parapet has wind on both sides, at the pressure of its top
+            // (27.3.4, 28.3.2).
+            let hp = b.parapet_ft.max(0.0);
+            let dcx = if envelope { cx } else { cx.exposed(exposure_along(c, dk)) };
+            let p_par = if hp > 0.0 { parapet(&dcx, b.eave_ft + hp, if envelope { "28.3.2" } else { "27.3.4" }) } else { 0.0 };
+            let f_par = p_par * hp * wall_b;
+            let least = pminw * (area + hp * wall_b) + pminr * roof_area;
             // Directional: walls (net of windward and leeward).
             let lb = along / wall_b;
             let cp_lw = interp(frame, "Fig. 27.3-1", "leeward_wall", "Cp", lb).unwrap_or(-0.5);
-            let p_ww = cx.p_dir(qh, 0.8).unwrap_or(0.0);
-            let p_lw = cx.p_dir(qh, cp_lw).unwrap_or(0.0);
-            let f_dir = ((p_ww - p_lw) * area).max(least) / 1000.0;
+            // The directional procedure takes the exposure of its own wind.
+            let qd = if envelope { qh } else { dcx.qz(h, dcx.kd).map_or(qh, |q| q.0) };
+            let p_ww = cx.p_dir(qd, 0.8).unwrap_or(0.0);
+            let p_lw = cx.p_dir(qd, cp_lw).unwrap_or(0.0);
+            // Across a steep ridge the engineer reads the roof's Cp.
+            let steep = theta >= 10.0 && across_ridge;
+            let roof_cp = entry.and_then(|e| Some((e.cp_windward?, e.cp_leeward?))).filter(|_| steep);
+            let p_slope = roof_cp.map_or(0.0, |(w, l)| cx.p_dir(qd, w).unwrap_or(0.0) - cx.p_dir(qd, l).unwrap_or(0.0)).max(0.0);
+            let f_dir = ((p_ww - p_lw) * area + p_slope * roof_area + f_par).max(least) / 1000.0;
             // Envelope: case A across the ridge, B along it; flat roofs take both.
             let ridge_across = matches!(b.roof, RoofForm::Flat | RoofForm::Hip) || across_ridge;
             let ridge_along = b.roof == RoofForm::Flat || !across_ridge;
@@ -476,7 +601,7 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                     env_desc = format!("case B: zones 5−6 {} psf, 5E−6E {} psf", fmt(mid), fmt(end));
                 }
             }
-            let f_env = f_env.max(least / 1000.0);
+            let f_env = (f_env + f_par / 1000.0).max(least / 1000.0);
             lines.push(
                 SheetLine::num(&k(&format!("dir_{dk}")), "", &format!("Wind {dname}, directional: walls {} / {} psf", fmt(p_ww), fmt(p_lw)), f_dir, "kips", format!("Cp 0.8 and {} (L/B {}), wall area {} ft²", fmt(cp_lw), fmt(lb), fmt(area)))
                     .cite(cite("Fig. 27.3-1")),
@@ -487,11 +612,11 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
             let f = if envelope { f_env } else { f_dir };
             let n = ses_calc::page_sheet::fmt_num;
             if !envelope {
-                (p_wall, p_roof) = (p_ww - p_lw, 0.0);
+                (p_wall, p_roof) = (p_ww - p_lw, p_slope);
             }
             let from = if envelope { "Fig. 28.3-1" } else { "Fig. 27.3-1" };
             // Along the diaphragm: the same pressures on what reaches it.
-            let line = (p_wall * top_area + p_roof * roof_area).max(pminw * top_area + pminr * roof_area) / wall_b;
+            let line = (p_wall * top_area + p_roof * roof_area + f_par).max(pminw * (top_area + hp * wall_b) + pminr * roof_area) / wall_b;
             if envelope {
                 // A face narrower than 2a is all end zone.
                 let b_end = (2.0 * a).min(*wall_b);
@@ -522,20 +647,26 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                     );
                 }
             }
+            // The parapet joins the equations only where there is one.
+            let (par_f, par_n) = if hp > 0.0 { (" + F[par]", format!(" + {}", n(f_par))) } else { ("", String::new()) };
+            let (all, top) = (area + hp * wall_b, top_area + hp * wall_b);
+            if hp > 0.0 {
+                crate::work::hand_titled(frame, if envelope { "28.3.2" } else { "27.3.4" }, &format!("Wind {dname}: push on the parapet"), "F[par]", "F[par] = p[par]*hp*B", format!("F[par] = {}*{}*{}", n(p_par), n(hp), n(*wall_b)), f_par);
+            }
             crate::work::hand(
                 frame,
                 from,
                 "V",
-                "V = max(p[wall]*A[wall] + p[roof]*A[roof], p[min,w]*A[wall] + p[min,r]*A[roof])/1000",
-                format!("V = max({}*{} + {}*{}, {}*{} + {}*{})/1000", n(p_wall), n(area), n(p_roof), n(roof_area), n(pminw), n(area), n(pminr), n(roof_area)),
+                &format!("V = max(p[wall]*A[wall] + p[roof]*A[roof]{par_f}, p[min,w]*A[face] + p[min,r]*A[roof])/1000"),
+                format!("V = max({}*{} + {}*{}{par_n}, {}*{} + {}*{})/1000", n(p_wall), n(area), n(p_roof), n(roof_area), n(pminw), n(all), n(pminr), n(roof_area)),
                 f,
             );
             crate::work::hand(
                 frame,
                 from,
                 "w",
-                "w = max(p[wall]*A[top] + p[roof]*A[roof], p[min,w]*A[top] + p[min,r]*A[roof])/B",
-                format!("w = max({}*{} + {}*{}, {}*{} + {}*{})/{}", n(p_wall), n(top_area), n(p_roof), n(roof_area), n(pminw), n(top_area), n(pminr), n(roof_area), n(*wall_b)),
+                &format!("w = max(p[wall]*A[top] + p[roof]*A[roof]{par_f}, p[min,w]*A[top,face] + p[min,r]*A[roof])/B"),
+                format!("w = max({}*{} + {}*{}{par_n}, {}*{} + {}*{})/{}", n(p_wall), n(top_area), n(p_roof), n(roof_area), n(pminw), n(top), n(pminr), n(roof_area), n(*wall_b)),
                 line,
             );
             shears[di] = f;
@@ -555,6 +686,23 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                     .value_of("wind.diaphragm_line_load")
                     .on(roof.clone(), roof_label.clone()),
             );
+            if hp > 0.0 {
+                lines.push(SheetLine::num(&k(&format!("par_{dk}")), "p", &format!("Parapet, both faces together, wind {dname}"), p_par, "psf", format!("at the top, {} ft", fmt(b.eave_ft + hp))).cite(cite(if envelope { "28.3.2" } else { "27.3.4" })).value_of("wind.mwfrs_pressure").on(normal.clone(), normal_label.clone()));
+            }
+            if twists {
+                // Envelope: one half of the face at a quarter of the wind.
+                // Directional: three quarters of it, off center.
+                let (vt, mt, how, loc) = if envelope {
+                    let q = frame.eval_at_output(F, "Fig. 28.3-1", "ftor", &[]).map_or(0.25, |x| x.value);
+                    (f * (1.0 + q) / 2.0, f * wall_b * (1.0 - q) / 8.0, format!("half the face at {} of the wind", fmt(q)), "Fig. 28.3-1")
+                } else {
+                    let s = frame.eval_at_output(F, "Fig. 27.3-8", "fdir", &[]).map_or(0.75, |x| x.value);
+                    let e = frame.eval_at_output(F, "Fig. 27.3-8", "edir", &[]).map_or(0.15, |x| x.value);
+                    (f * s, f * s * e * wall_b, format!("{} of the wind, {} ft off center", fmt(s), fmt(e * wall_b)), "Fig. 27.3-8")
+                };
+                lines.push(SheetLine::num(&k(&format!("vt_{dk}")), "VT", &format!("Torsional case, shear, wind {dname}"), vt, "kips", how.clone()).cite(cite(loc)).value_of("wind.mwfrs_shear").on(roof.clone(), roof_label.clone()));
+                lines.push(SheetLine::num(&k(&format!("mt_{dk}")), "MT", &format!("Torsional case, twisting moment, wind {dname}"), mt, "kip-ft", how).cite(cite(loc)).on(roof.clone(), roof_label.clone()));
+            }
 
             frame.at(&format!("{}: pressures on each face, wind {dname}", b.name));
             // Pressure on each face, external only (add the internal pressure).
@@ -604,7 +752,7 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                     ("lw", "Leeward wall", cp_lw, &normal, &normal_label),
                     ("sw", "Side wall", cp_sw, &side, &side_label),
                 ] {
-                    if let Some(p) = cx.p_dir(qh, cp) {
+                    if let Some(p) = cx.p_dir(qd, cp) {
                         faces_lines.push(
                             SheetLine::num(&kd(key), "p", label, p, "psf", format!("Cp {}", fmt(cp)))
                                 .cite(cite("Fig. 27.3-1"))
@@ -621,7 +769,7 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                             continue;
                         }
                         let Some(cp) = interp(frame, "Fig. 27.3-1", row, "Cp", hl) else { continue };
-                        if let Some(p) = cx.p_dir(qh, cp) {
+                        if let Some(p) = cx.p_dir(qd, cp) {
                             lift[0] = lift[0].min(cp);
                             faces_lines.push(
                                 SheetLine::num(&kd(key), "p", label, p, "psf", format!("Cp {} (h/L {})", fmt(cp), fmt(hl)))
@@ -633,9 +781,17 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                     }
                 }
             }
+            if !envelope && let Some((w, l)) = roof_cp {
+                for (key, label, cp) in [("rw", "Windward roof", w), ("rl", "Leeward roof", l)] {
+                    if let Some(p) = cx.p_dir(qd, cp) {
+                        lift[0] = lift[0].min(cp);
+                        faces_lines.push(SheetLine::num(&kd(key), "p", label, p, "psf", format!("Cp {}, read by the engineer", fmt(cp))).cite(cite("Fig. 27.3-1")).value_of("wind.mwfrs_pressure").on(roof.clone(), roof_label.clone()));
+                    }
+                }
+            }
             let mut notes = vec!["External pressure (+ toward the surface); add the internal pressure pi of either sign for the net load on a surface.".to_string()];
-            if !envelope && theta >= 10.0 && across_ridge {
-                notes.push(format!("Roof slope {}° is 10° or more: the directional coefficients for wind across the ridge (Fig. 27.3-1) are not in the library yet, so the roof has no pressure here and V holds the walls and the 27.1.5 minimum only. Add the roof's share by hand.", fmt(theta)));
+            if !envelope && steep && roof_cp.is_none() {
+                notes.push(format!("Roof slope {}° is 10° or more: the directional coefficients for wind across the ridge (Fig. 27.3-1) are not in the library yet, so the roof has no pressure here and V holds the walls and the 27.1.5 minimum only. Type the roof's Cp from the figure in the Blocks table to add its share.", fmt(theta)));
             }
             if faces.walls.is_empty() {
                 notes.push("No walls are under this roof in Building parts, so wall pressures link to nothing.".into());
@@ -654,7 +810,7 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
             let net = if envelope {
                 cx.ev("Eq. 28.3-1", &[("qh", qh), ("Kd", cx.kd), ("GCpf", *g), ("GCpi", cx.gcpi)])
             } else {
-                cx.ev("Eq. 27.3-1", &[("qz", qh), ("Kd", cx.kd), ("G", G_RIGID), ("Cp", *g), ("qi", qh), ("GCpi", cx.gcpi)])
+                cx.ev("Eq. 27.3-1", &[("qz", qh), ("Kd", cx.kd), ("G", cx.g), ("Cp", *g), ("qi", qh), ("GCpi", cx.gcpi)])
             };
             if let Some(p) = net {
                 lines.push(
@@ -706,6 +862,7 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                     format!("The horizontal push on the sloped roof is included where it adds; not less than {} psf on the walls and {} psf on the roof's upright projection.", fmt(pminw), fmt(pminr)),
                     "V is the whole face, down to the ground. The load along the diaphragm is what reaches the roof: half the top story, and all above it.".into(),
                     "Each block is taken as standing alone: a wall shared with another block still counts.".into(),
+                    twist_words,
                 ],
             },
         );
@@ -727,6 +884,32 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
     );
     out.views = ["ns", "ew"].map(|d| shear_view(c, &out.blocks, d)).to_vec();
     out
+}
+
+/// Net pressure on both faces of a parapet with its top at `top`.
+fn parapet(cx: &Ctx, top: f64, loc: &str) -> f64 {
+    let g = |o: &str| cx.frame.eval_at_output(F, loc, o, &[]).ok().map(|x| x.value);
+    let net = g("GCpnw").unwrap_or(1.5) - g("GCpnl").unwrap_or(-1.0);
+    cx.qz(top, cx.kd).and_then(|(qp, ..)| cx.p_env(qp, net)).unwrap_or(0.0)
+}
+
+/// Whether the torsional cases are shown for a block of height `h`, and why.
+fn torsion(c: &DesignCriteria, h: f64) -> (bool, String) {
+    let (stories, flexible) = (c.stories(), c.diaphragms_flexible());
+    let free = if stories <= 1 && h <= 30.0 {
+        Some("one story, h not over 30 ft".to_string())
+    } else if stories <= 2 && flexible {
+        Some("two stories or less with flexible diaphragms".to_string())
+    } else {
+        None
+    };
+    match (c.wind_building.torsion, free) {
+        (Torsion::Include, _) => (true, "Torsional cases are shown because the engineer asked for them.".into()),
+        (Torsion::Exempt, Some(w)) => (false, format!("Torsional cases left out: {w} (Fig. 28.3-1 notes, Appendix D).")),
+        (Torsion::Exempt, None) => (false, "Torsional cases left out on the engineer's word: the building does not meet the sheet's own test for it.".into()),
+        (Torsion::Auto, Some(w)) => (false, format!("Torsional cases need not be checked: {w} (Fig. 28.3-1 notes, Appendix D).")),
+        (Torsion::Auto, None) => (true, "Torsional cases are shown: the building is over one story or 30 ft, and is not two stories with flexible diaphragms.".into()),
+    }
 }
 
 /// Wind on a porch (attached) roof. Attached-canopy coefficients are for flat canopies only, so a sloped porch roof is loaded as a roof
