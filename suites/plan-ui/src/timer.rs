@@ -7,6 +7,8 @@
 //! answer arrived, measured on this computer's clock, so a computer whose
 //! clock is a few minutes off still shows the right running time.
 
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use dioxus::prelude::*;
@@ -37,7 +39,7 @@ const PAY_RATE: &str = "/api/me/pay-rate";
 const MY_TIME: &str = "/api/project/time/mine";
 
 /// A timer left running longer than this asks for the real time on stop.
-const LONG_MS: i64 = 10 * 3_600_000;
+pub(crate) const LONG_MS: i64 = 10 * 3_600_000;
 
 #[derive(Clone, PartialEq, Default)]
 pub struct TimerState {
@@ -52,11 +54,13 @@ pub struct TimerState {
     pub leaving: Option<(NodeRef, String)>,
     pub error: Option<String>,
     pub busy: bool,
+    /// The last of [`CHANGES`] this window has acted on.
+    heard: u64,
 }
 
 impl TimerState {
     /// Milliseconds since the server's answer, on this computer's clock.
-    fn since(&self) -> i64 {
+    pub(crate) fn since(&self) -> i64 {
         now_ms() - self.fetched_at
     }
 
@@ -75,7 +79,28 @@ impl TimerState {
     }
 }
 
-/// Call once, above every screen that shows a timer.
+/// Moves each time this app changes a timer or a note, in any of its
+/// windows. Windows cannot reach each other's state, so each one watches
+/// this and asks the server again.
+static CHANGES: AtomicU64 = AtomicU64::new(0);
+
+/// The task a timer here last stopped on, and when, for the guess at what a
+/// person is on (`suite_plan::next::guesses`).
+static STOPPED: Mutex<Option<(NodeRef, i64)>> = Mutex::new(None);
+
+pub(crate) fn last_stopped() -> Option<(NodeRef, i64)> {
+    *STOPPED.lock().ok()?
+}
+
+/// Tell the other windows, without this one hearing itself.
+fn say_changed(s: &mut TimerState) {
+    let before = CHANGES.fetch_add(1, Ordering::SeqCst);
+    if s.heard == before {
+        s.heard = before + 1;
+    }
+}
+
+/// Call once per window, above every screen that shows a timer.
 pub fn provide_timer() {
     let state = use_context_provider(|| Signal::new(TimerState::default()));
     let api = use_api();
@@ -86,6 +111,8 @@ pub fn provide_timer() {
         let mut state = state;
         async move {
             loop {
+                let now = CHANGES.load(Ordering::SeqCst);
+                let from_another_window = state.peek().heard != now;
                 if let Ok(t) = api.get::<Option<TimerDto>>(TIMER).await {
                     // Only a real change (another computer paused it, say)
                     // is worth re-rendering for; the clock is extrapolated.
@@ -96,7 +123,17 @@ pub fn provide_timer() {
                         s.fetched_at = now_ms();
                     }
                 }
-                tokio_sleep(Duration::from_secs(60)).await;
+                if from_another_window {
+                    let mut s = state.write();
+                    s.heard = now;
+                    s.version += 1;
+                }
+                for _ in 0..240 {
+                    tokio_sleep(Duration::from_millis(250)).await;
+                    if state.peek().heard != CHANGES.load(Ordering::SeqCst) {
+                        break;
+                    }
+                }
             }
         }
     });
@@ -136,7 +173,7 @@ pub fn local_offset_minutes() -> i32 {
         .unwrap_or(0)
 }
 
-async fn tokio_sleep(d: Duration) {
+pub(crate) async fn tokio_sleep(d: Duration) {
     tokio::time::sleep(d).await;
 }
 
@@ -172,7 +209,9 @@ impl TimerControls {
         }
         let old = state.peek().timer.as_ref().map(|t| (t.task, t.task_name.clone()));
         state.write().busy = true;
-        spawn(async move {
+        // Not tied to the button's component: a list that closes on the
+        // press would take the request with it and leave the timer busy.
+        dioxus::core::spawn_forever(async move {
             let result = work.await;
             let mut s = state.write();
             s.busy = false;
@@ -186,12 +225,16 @@ impl TimerControls {
                         // say where this stands.
                         let now_on = out.timer.as_ref().map(|t| t.task);
                         s.leaving = old.filter(|o| Some(o.0) != now_on);
+                        if let (Some((task, _)), Ok(mut last)) = (&s.leaving, STOPPED.lock()) {
+                            *last = Some((*task, now_ms()));
+                        }
                     } else if s.timer.is_some() && out.timer.is_none() {
                         s.notice = None;
                     }
                     s.timer = out.timer;
                     s.fetched_at = now_ms();
                     s.error = None;
+                    say_changed(&mut s);
                 }
                 Err(e) => s.error = Some(e.to_string()),
             }
@@ -304,13 +347,40 @@ fn due_to_ring(s: &TimerState) -> Option<(NodeRef, usize, i64)> {
     }
 }
 
+/// The last moment that rang, so two windows do not both ring for it.
+static RANG: Mutex<Option<(NodeRef, usize, i64)>> = Mutex::new(None);
+
+/// Draws the caller again each second while a timer is on, and rings when a
+/// stretch or a break is up.
+pub(crate) fn use_ticks() {
+    let state = use_timer();
+    let mut tick = use_signal(|| 0u64);
+    use_future(move || async move {
+        loop {
+            tokio_sleep(Duration::from_secs(1)).await;
+            if state.peek().timer.is_none() {
+                continue;
+            }
+            tick += 1;
+            let due = due_to_ring(&state.peek());
+            if let (Some(_), Ok(mut rang)) = (due, RANG.lock())
+                && *rang != due
+            {
+                *rang = due;
+                ring();
+            }
+        }
+    });
+    let _ = tick();
+}
+
 /// Whole minutes in `ms`, any part of one counting.
-fn minutes_up(ms: i64) -> i64 {
+pub(crate) fn minutes_up(ms: i64) -> i64 {
     (ms.max(0) + MINUTE_MS - 1) / MINUTE_MS
 }
 
 /// What a break is doing to the bill, in one line.
-fn break_line(t: &TimerDto, since: i64) -> String {
+pub(crate) fn break_line(t: &TimerDto, since: i64) -> String {
     let away = t.away_for(since).unwrap_or(0);
     if !t.billable {
         "This work is not billed".into()
@@ -328,14 +398,15 @@ fn break_line(t: &TimerDto, since: i64) -> String {
 
 /// A day's own time entry, as much of it as an amount needs.
 #[derive(serde::Deserialize, Clone, PartialEq)]
-struct Mine {
+pub(crate) struct Mine {
+    pub(crate) task: NodeRef,
     date: String,
     minutes: u32,
     billable: bool,
 }
 
 /// The person's time saved today, reloaded when a timer saves some.
-fn use_today() -> Resource<Vec<Mine>> {
+pub(crate) fn use_today() -> Resource<Vec<Mine>> {
     let api = use_api();
     let version = use_timer_version();
     use_resource(move || {
@@ -363,7 +434,9 @@ fn save_left_off(api: ApiClient, mut state: Signal<TimerState>, task: NodeRef, n
             Ok(_) => {
                 error.set(None);
                 done.call(());
-                state.write().version += 1;
+                let mut s = state.write();
+                s.version += 1;
+                say_changed(&mut s);
             }
             Err(e) => error.set(Some(e.to_string())),
         }
@@ -398,7 +471,7 @@ fn LeftOffBox(task: NodeRef, was: String, on_done: EventHandler<()>, #[props(def
 /// The question after a stop. It opens on the last note, so a line that
 /// still holds needs no typing.
 #[component]
-fn LeftOffAsk(task: NodeRef, on_done: EventHandler<()>) -> Element {
+pub(crate) fn LeftOffAsk(task: NodeRef, on_done: EventHandler<()>) -> Element {
     let was = use_get::<LeftOff>(move || client::left_off(task));
     match &*was.read() {
         None => rsx! {},
@@ -411,7 +484,7 @@ fn LeftOffAsk(task: NodeRef, on_done: EventHandler<()>) -> Element {
 /// What the person wrote when they last left this task; a click changes it.
 /// With nothing written it offers a line only when `offer` says so.
 #[component]
-fn LeftOffLine(task: NodeRef, #[props(default)] offer: bool) -> Element {
+pub(crate) fn LeftOffLine(task: NodeRef, #[props(default)] offer: bool) -> Element {
     let api = use_api();
     let version = use_timer_version();
     let mut open = use_signal(|| false);
@@ -546,8 +619,6 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
     let mut real = use_signal(String::new);
     let mut choosing = use_signal(|| false);
     let mut money = use_signal(|| true);
-    let mut rang = use_signal(|| None::<(NodeRef, usize, i64)>);
-    let mut tick = use_signal(|| 0u64);
     let today = use_today();
     let mut pay = use_signal(|| None::<Decimal>);
     let api = use_api();
@@ -560,21 +631,7 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
         }
     });
     let next = use_next();
-    use_future(move || async move {
-        loop {
-            tokio_sleep(Duration::from_secs(1)).await;
-            if state.peek().timer.is_none() {
-                continue;
-            }
-            tick += 1;
-            let due = due_to_ring(&state.peek());
-            if due.is_some() && due != *rang.peek() {
-                rang.set(due);
-                ring();
-            }
-        }
-    });
-    let _ = tick();
+    use_ticks();
     let s = state();
 
     // Time today: what is saved, plus what is on the clock. Money is the
