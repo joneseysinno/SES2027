@@ -1,0 +1,1155 @@
+{
+  "method": "wood.roof_framing",
+  "version": "1.0.0",
+  "input": {
+    "asce7": "asce-7-22",
+    "attic_dead_psf": 0.0,
+    "attic_from_ft": 0.0,
+    "attic_live_psf": null,
+    "attic_to_ft": null,
+    "beside_ft": 2.0,
+    "by_maker": false,
+    "carried_ft": 24.0,
+    "cut_in": 3.5,
+    "dead_on": "slope",
+    "dead_psf": 15.0,
+    "dead_uplift_psf": null,
+    "drift_ft": 11.0,
+    "drift_psf": 60.0,
+    "grade": "No2",
+    "heel_in": 5.5,
+    "ice_psf": 60.0,
+    "kept": false,
+    "kind": "truss",
+    "lateral_across_lb": 0.0,
+    "lateral_along_lb": 0.0,
+    "ledger_gap_in": 0.4375,
+    "ledger_nail": "16d common",
+    "lee_psf": null,
+    "live_limit": 240.0,
+    "nails_per_stud": null,
+    "nominal": "N2x10",
+    "overbuild_from_ft": 0.0,
+    "overbuild_psf": 0.0,
+    "overbuild_to_ft": null,
+    "overhang_ft": 1.0,
+    "overhang_right_ft": 1.0,
+    "plate_species": "DougFirLarch",
+    "plies": 1.0,
+    "ridge_both_sides": true,
+    "ridge_family": "auto",
+    "ridge_max_depth_in": 0.0,
+    "ridge_seat_in": 5.5,
+    "ridge_span_ft": 12.0,
+    "roof_live_psf": 20.0,
+    "seat_in": 3.5,
+    "sliding_ft": 0.0,
+    "sliding_psf": 0.0,
+    "slope_in12": 4.0,
+    "snow_psf": 30.0,
+    "spacing_in": 24.0,
+    "span_ft": 24.0,
+    "species": "DougFirLarch",
+    "step_at": "low",
+    "stud_spacing_in": 16.0,
+    "surcharge_ft": 0.0,
+    "surcharge_psf": 0.0,
+    "tie": "auto",
+    "ties_each": 1.0,
+    "total_limit": 180.0,
+    "unbalanced": true,
+    "wind_corner_overhang_psf": null,
+    "wind_corner_psf": null,
+    "wind_down_psf": null,
+    "wind_up_overhang_psf": null,
+    "wind_up_psf": 30.0,
+    "windward_psf": null
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "bearing_b": 1.5,
+      "combos": [
+        {
+          "cd": 0.9,
+          "cite": "ASCE 7-22 2.4.1 (1)",
+          "high": 411.0960958218893,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "low": 411.0960958218893,
+          "name": "D",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.0,
+          "cite": "ASCE 7-22 2.4.1 (2)",
+          "high": 651.0960958218893,
+          "k": [
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "low": 651.0960958218893,
+          "name": "D + L",
+          "sets": [
+            0,
+            2,
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.25,
+          "cite": "ASCE 7-22 2.4.1 (3 Lr)",
+          "high": 931.0960958218893,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "low": 931.0960958218893,
+          "name": "D + Lr",
+          "sets": [
+            0,
+            null,
+            null,
+            3,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (3 S)",
+          "high": 957.0960958218893,
+          "k": [
+            1.0,
+            0.0,
+            0.7,
+            0.0,
+            0.0
+          ],
+          "low": 957.0960958218893,
+          "name": "D + 0.7S (balanced)",
+          "sets": [
+            0,
+            null,
+            4,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (3 S)",
+          "high": 869.5085958218892,
+          "k": [
+            1.0,
+            0.0,
+            0.7,
+            0.0,
+            0.0
+          ],
+          "low": 662.4835958218894,
+          "name": "D + 0.7S (unbalanced, right side lee)",
+          "sets": [
+            0,
+            null,
+            5,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (3 S)",
+          "high": 662.4835958218894,
+          "k": [
+            1.0,
+            0.0,
+            0.7,
+            0.0,
+            0.0
+          ],
+          "low": 869.5085958218892,
+          "name": "D + 0.7S (unbalanced, left side lee)",
+          "sets": [
+            0,
+            null,
+            6,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (3 S)",
+          "high": 1008.4294291552227,
+          "k": [
+            1.0,
+            0.0,
+            0.7,
+            0.0,
+            0.0
+          ],
+          "low": 1367.7627624885558,
+          "name": "D + 0.7S (drift at the roof step)",
+          "sets": [
+            0,
+            null,
+            7,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (3 S)",
+          "high": 495.0960958218893,
+          "k": [
+            1.0,
+            0.0,
+            0.7,
+            0.0,
+            0.0
+          ],
+          "low": 495.0960958218893,
+          "name": "D + 0.7S (ice on the eaves)",
+          "sets": [
+            0,
+            null,
+            8,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.25,
+          "cite": "ASCE 7-22 2.4.1 (4 Lr)",
+          "high": 981.0960958218893,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75,
+            0.0
+          ],
+          "low": 981.0960958218893,
+          "name": "D + 0.75L + 0.75Lr",
+          "sets": [
+            0,
+            2,
+            null,
+            3,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (4 S)",
+          "high": 1000.5960958218893,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.0
+          ],
+          "low": 1000.5960958218893,
+          "name": "D + 0.75L + 0.525S (balanced)",
+          "sets": [
+            0,
+            2,
+            4,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (4 S)",
+          "high": 934.9054708218894,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.0
+          ],
+          "low": 779.6367208218893,
+          "name": "D + 0.75L + 0.525S (unbalanced, right side lee)",
+          "sets": [
+            0,
+            2,
+            5,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (4 S)",
+          "high": 779.6367208218893,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.0
+          ],
+          "low": 934.9054708218894,
+          "name": "D + 0.75L + 0.525S (unbalanced, left side lee)",
+          "sets": [
+            0,
+            2,
+            6,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (4 S)",
+          "high": 1039.0960958218893,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.0
+          ],
+          "low": 1308.5960958218893,
+          "name": "D + 0.75L + 0.525S (drift at the roof step)",
+          "sets": [
+            0,
+            2,
+            7,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (4 S)",
+          "high": 654.0960958218893,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.0
+          ],
+          "low": 654.0960958218893,
+          "name": "D + 0.75L + 0.525S (ice on the eaves)",
+          "sets": [
+            0,
+            2,
+            8,
+            null,
+            null
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (5)",
+          "high": -56.90390417811068,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": -56.90390417811068,
+          "name": "D + 0.6W (wind up)",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            9
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (5)",
+          "high": 660.6960958218893,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": 660.6960958218893,
+          "name": "D + 0.6W (wind down)",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            10
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 Lr)",
+          "high": 630.0960958218893,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75,
+            0.45
+          ],
+          "low": 630.0960958218893,
+          "name": "D + 0.75L + 0.75Lr + 0.45W (wind up)",
+          "sets": [
+            0,
+            2,
+            null,
+            3,
+            9
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 Lr)",
+          "high": 1168.2960958218894,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75,
+            0.45
+          ],
+          "low": 1168.2960958218894,
+          "name": "D + 0.75L + 0.75Lr + 0.45W (wind down)",
+          "sets": [
+            0,
+            2,
+            null,
+            3,
+            10
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 649.5960958218893,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 649.5960958218893,
+          "name": "D + 0.75L + 0.525S + 0.45W (balanced, wind up)",
+          "sets": [
+            0,
+            2,
+            4,
+            null,
+            9
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 1187.7960958218894,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 1187.7960958218894,
+          "name": "D + 0.75L + 0.525S + 0.45W (balanced, wind down)",
+          "sets": [
+            0,
+            2,
+            4,
+            null,
+            10
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 583.9054708218894,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 428.6367208218893,
+          "name": "D + 0.75L + 0.525S + 0.45W (unbalanced, right side lee, wind up)",
+          "sets": [
+            0,
+            2,
+            5,
+            null,
+            9
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 1122.1054708218894,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 966.8367208218893,
+          "name": "D + 0.75L + 0.525S + 0.45W (unbalanced, right side lee, wind down)",
+          "sets": [
+            0,
+            2,
+            5,
+            null,
+            10
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 428.6367208218893,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 583.9054708218894,
+          "name": "D + 0.75L + 0.525S + 0.45W (unbalanced, left side lee, wind up)",
+          "sets": [
+            0,
+            2,
+            6,
+            null,
+            9
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 966.8367208218893,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 1122.1054708218894,
+          "name": "D + 0.75L + 0.525S + 0.45W (unbalanced, left side lee, wind down)",
+          "sets": [
+            0,
+            2,
+            6,
+            null,
+            10
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 688.0960958218893,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 957.5960958218893,
+          "name": "D + 0.75L + 0.525S + 0.45W (drift at the roof step, wind up)",
+          "sets": [
+            0,
+            2,
+            7,
+            null,
+            9
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 1226.2960958218894,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 1495.7960958218894,
+          "name": "D + 0.75L + 0.525S + 0.45W (drift at the roof step, wind down)",
+          "sets": [
+            0,
+            2,
+            7,
+            null,
+            10
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 303.0960958218893,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 303.0960958218893,
+          "name": "D + 0.75L + 0.525S + 0.45W (ice on the eaves, wind up)",
+          "sets": [
+            0,
+            2,
+            8,
+            null,
+            9
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 841.2960958218894,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 841.2960958218894,
+          "name": "D + 0.75L + 0.525S + 0.45W (ice on the eaves, wind down)",
+          "sets": [
+            0,
+            2,
+            8,
+            null,
+            10
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (7)",
+          "high": -221.34234250686643,
+          "k": [
+            0.6,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": -221.34234250686643,
+          "name": "0.6D + 0.6W (wind up)",
+          "sets": [
+            1,
+            null,
+            null,
+            null,
+            9
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (7)",
+          "high": 496.2576574931336,
+          "k": [
+            0.6,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": 496.2576574931336,
+          "name": "0.6D + 0.6W (wind down)",
+          "sets": [
+            1,
+            null,
+            null,
+            null,
+            10
+          ]
+        }
+      ],
+      "cos": 0.9486832980505138,
+      "down": [
+        25,
+        25
+      ],
+      "fc_perp": 625.0,
+      "items": [
+        {
+          "capacity": 625.0,
+          "combo": "D + 0.75L + 0.525S + 0.45W (drift at the roof step, wind down)",
+          "demand": 284.9135420613123,
+          "name": "Bearing on the plate",
+          "ratio": 0.4558616672980997,
+          "unit": "psi"
+        },
+        {
+          "capacity": 400.0,
+          "combo": "0.6D + 0.6W (wind up)",
+          "demand": 221.34234250686643,
+          "name": "Uplift tie",
+          "ratio": 0.5533558562671661,
+          "unit": "lb"
+        }
+      ],
+      "label": "Trusses at 24 in, 24.0 ft",
+      "link": {
+        "loads": [
+          {
+            "axial": 411.0960958218893,
+            "case": "dead",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 240.0,
+            "case": "live",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 1366.6666666666665,
+            "case": "snow",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 520.0,
+            "case": "roof_live",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": -780.0,
+            "case": "wind",
+            "moment": 0.0,
+            "shear": 0.0
+          }
+        ]
+      },
+      "links": [
+        {
+          "loads": [
+            {
+              "axial": 411.0960958218893,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 240.0,
+              "case": "live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 1366.6666666666665,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 520.0,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -780.0,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        },
+        {
+          "loads": [
+            {
+              "axial": 411.0960958218893,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 240.0,
+              "case": "live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 853.3333333333334,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 520.0,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -780.0,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        }
+      ],
+      "links_plf": [
+        {
+          "loads": [
+            {
+              "axial": 205.54804791094466,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 120.0,
+              "case": "live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 683.3333333333333,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 260.0,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -390.0,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        },
+        {
+          "loads": [
+            {
+              "axial": 205.54804791094466,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 120.0,
+              "case": "live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 426.6666666666667,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 260.0,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -390.0,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "The truss, its plates and its web bracing are the manufacturer's design (deferred submittal). Give them these loads; compare the reactions on their sheets with these.",
+        "The unbalanced snow has no leeward surcharge: take it from the snow criteria (hd γ/√S over 8/3 hd √S), or for a roof up to 20 ft wide enter pg on the lee side and 0 on the windward side.",
+        "Corners of the roof are not looked at: enter the corner zone's uplift (zone 3 on the wind sheet), or size those ties on a sheet of their own.",
+        "Carry the uplift on past the plate: plate to stud, stud to floor, down to the footing."
+      ],
+      "passes": true,
+      "ratio": 0.5533558562671661,
+      "sets": [
+        {
+          "case": "D",
+          "high": 411.0960958218893,
+          "low": 411.0960958218893,
+          "name": "",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 25.0,
+              "w0": 31.622776601683796,
+              "w1": 31.622776601683796,
+              "what": "Roof dead"
+            }
+          ]
+        },
+        {
+          "case": "D0",
+          "high": 411.0960958218893,
+          "low": 411.0960958218893,
+          "name": "",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 25.0,
+              "w0": 31.622776601683796,
+              "w1": 31.622776601683796,
+              "what": "Dead that resists uplift"
+            }
+          ]
+        },
+        {
+          "case": "L",
+          "high": 240.0,
+          "low": 240.0,
+          "name": "",
+          "strips": [
+            {
+              "from": 0.0,
+              "to": 24.0,
+              "w0": 20.0,
+              "w1": 20.0,
+              "what": "Attic live"
+            }
+          ]
+        },
+        {
+          "case": "Lr",
+          "high": 520.0,
+          "low": 520.0,
+          "name": "",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 25.0,
+              "w0": 40.0,
+              "w1": 40.0,
+              "what": "Roof live"
+            }
+          ]
+        },
+        {
+          "case": "S",
+          "high": 780.0,
+          "low": 780.0,
+          "name": "balanced",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 25.0,
+              "w0": 60.0,
+              "w1": 60.0,
+              "what": "Balanced snow"
+            }
+          ]
+        },
+        {
+          "case": "S",
+          "high": 654.875,
+          "low": 359.125,
+          "name": "unbalanced, right side lee",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 12.0,
+              "w0": 18.0,
+              "w1": 18.0,
+              "what": "Windward snow"
+            },
+            {
+              "from": 12.0,
+              "to": 25.0,
+              "w0": 60.0,
+              "w1": 60.0,
+              "what": "Leeward snow"
+            }
+          ]
+        },
+        {
+          "case": "S",
+          "high": 359.125,
+          "low": 654.875,
+          "name": "unbalanced, left side lee",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 12.0,
+              "w0": 60.0,
+              "w1": 60.0,
+              "what": "Leeward snow"
+            },
+            {
+              "from": 12.0,
+              "to": 25.0,
+              "w0": 18.0,
+              "w1": 18.0,
+              "what": "Windward snow"
+            }
+          ]
+        },
+        {
+          "case": "S",
+          "high": 853.3333333333334,
+          "low": 1366.6666666666665,
+          "name": "drift at the roof step",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 25.0,
+              "w0": 60.0,
+              "w1": 60.0,
+              "what": "Balanced snow"
+            },
+            {
+              "from": -1.0,
+              "to": 10.0,
+              "w0": 120.0,
+              "w1": 0.0,
+              "what": "Drift"
+            }
+          ]
+        },
+        {
+          "case": "S",
+          "high": 120.0,
+          "low": 120.0,
+          "name": "ice on the eaves",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 0.0,
+              "w0": 120.0,
+              "w1": 120.0,
+              "what": "Eave ice"
+            },
+            {
+              "from": 24.0,
+              "to": 25.0,
+              "w0": 120.0,
+              "w1": 120.0,
+              "what": "Eave ice"
+            }
+          ]
+        },
+        {
+          "case": "W",
+          "high": -780.0,
+          "low": -780.0,
+          "name": "up",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 0.0,
+              "w0": -60.0,
+              "w1": -60.0,
+              "what": "Wind up, overhang"
+            },
+            {
+              "from": 0.0,
+              "to": 24.0,
+              "w0": -60.0,
+              "w1": -60.0,
+              "what": "Wind up"
+            },
+            {
+              "from": 24.0,
+              "to": 25.0,
+              "w0": -60.0,
+              "w1": -60.0,
+              "what": "Wind up, overhang"
+            }
+          ]
+        },
+        {
+          "case": "W",
+          "high": 416.0,
+          "low": 416.0,
+          "name": "down",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 25.0,
+              "w0": 32.0,
+              "w1": 32.0,
+              "what": "Wind down"
+            }
+          ]
+        }
+      ],
+      "sloped_ft": 25.298221281347036,
+      "tie": {
+        "each": 1.0,
+        "f1": 210.0,
+        "f2": 170.0,
+        "member_fasteners": "(4) 0.131 x 2 1/2",
+        "model": "H3",
+        "picked": true,
+        "up": 400.0,
+        "wall_fasteners": "(4) 0.131 x 2 1/2"
+      },
+      "trib_ft": 2.0,
+      "up": [
+        28,
+        28
+      ],
+      "uplift": [
+        221.34234250686643,
+        221.34234250686643
+      ]
+    },
+    "governing": [
+      {
+        "label": "Bearing on the plate",
+        "ratio": 0.4558616672980997,
+        "ok": true
+      },
+      {
+        "label": "Uplift tie",
+        "ratio": 0.5533558562671661,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

@@ -41,6 +41,9 @@ sym d d wood.width
 sym b b wood.thickness
 sym fv fv wood.fv_actual
 sym V V wood.shear
+sym Fvp Fv′ wood.fv_adj
+sym Vr Vr′ wood.vr_notch
+sym dn dn wood.dn
 sym Kcr Kcr wood.kcr
 sym CV CV wood.cv
 sym L L wood.span
@@ -168,6 +171,10 @@ eq 3.4-2 | Shear stress in a rectangular bending member
 sec 3.4.3 | Shear design at supports
   note uniform load within d of the support face may be left out of V; a point load there at x from the face may be taken as x/d of itself (3.4.3.1(a)) ?
 sec 3.4.3.1 | Shear design: loads within d of a support
+sec 3.4.3.2 | Shear design for notched bending members
+eq 3.4-3 | Shear capacity at a notch on the tension face ?
+  expr Vr = 2/3*Fvp*b*dn*(dn/d)^2
+  golden Fvp=207 b=1.5 dn=5.685 d=7.25 -> Vr=723.6 ~0.001
 sec 3.5 | Bending members: deflection
 sec 3.5.1 | Deflection calculations
 sec 3.5.2 | Long-term loading
@@ -220,6 +227,8 @@ sec 4.3.9 | Repetitive member factor
   row other | 1.0
 sec 4.4 | Special design considerations
 sec 4.4.1 | Stability of bending members
+sec 4.4.3 | Notches ?
+  note a notch at the end of a sawn bending member is not deeper than d/4; none on the tension side of the middle third
 
 ch 5 | Structural glued laminated timber
 sec 5.3 | Adjustment of reference design values

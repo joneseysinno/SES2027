@@ -682,6 +682,90 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 to(TransferInput { length_ft: 16.0, wind_lb: 3000.0, seismic_lb: 6500.0, clip: "LTP4".into(), clip_spacing_in: 24.0, ..Default::default() }),
             ));
         }
+        "wood.roof_framing" => {
+            use calc_members::roof_framing::{RoofInput as In, RoofKind};
+            use ses_wood::roof::StepAt;
+            use ses_wood::{Nominal, Species};
+            // The Bailey house (S-2). Snow is read from its criteria sheet,
+            // so it is provisional as they are. Wind is the wind sheet's
+            // for ASCE 7-22: zone 2 for a truss close to a gable end, and
+            // zone 3 at the roof corners.
+            let snow = |c: ses_criteria::DesignCriteria| {
+                let w = ses_criteria::criteria_work(ses_criteria::SNOW_ID, &c).expect("the snow sheet").expect("Bailey works");
+                move |key: &str| {
+                    let v = w.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value).unwrap_or_else(|| panic!("no {key}"));
+                    (v * 100.0).round() / 100.0
+                }
+            };
+            let (s22, s16) = (snow(ses_criteria::examples::bailey()), snow(ses_criteria::examples::bailey_2021()));
+            // The plans call for an H1 on every truss: H1A is today's.
+            let bailey = In { tie: "H1A".into(), snow_psf: s22("roof/great/ps"), dead_psf: 15.0, roof_live_psf: 20.0, plate_species: Species::DougFirLarch, seat_in: 5.5, ..In::default() };
+            let great = In {
+                span_ft: 37.6,
+                slope_in12: 6.0,
+                surcharge_psf: s22("roof/great/pu_sur"),
+                surcharge_ft: s22("roof/great/pu_w"),
+                wind_up_psf: -29.4,
+                wind_up_overhang_psf: Some(74.5), wind_corner_psf: Some(-33.6), wind_corner_overhang_psf: Some(85.1),
+                ..bailey.clone()
+            };
+            out.push(Case::new("bailey_great_room_truss", to(great.clone())));
+            // The same truss with the plans' own snow. Its wind is still the
+            // 7-22 sheet's, so the two runs differ in snow alone.
+            out.push(Case::new(
+                "bailey_great_room_truss_2021",
+                to(In { snow_psf: s16("roof/great/ps"), surcharge_psf: s16("roof/great/pu_sur"), surcharge_ft: s16("roof/great/pu_w"), asce7: "asce-7-16".into(), ..great.clone() }),
+            ));
+            // The first truss of the east wing, 2 ft off the great room's
+            // wall and along it: all of it is in the drift.
+            let east = In {
+                span_ft: 34.3,
+                surcharge_psf: s22("roof/east/pu_sur"),
+                surcharge_ft: s22("roof/east/pu_w"),
+                wind_up_psf: -27.7,
+                wind_up_overhang_psf: Some(70.4), wind_corner_psf: Some(-31.8), wind_corner_overhang_psf: Some(80.4),
+                step_at: StepAt::Beside,
+                beside_ft: 2.0,
+                drift_psf: s22("step/great-east/pd"),
+                drift_ft: s22("step/great-east/w"),
+                ..bailey.clone()
+            };
+            out.push(Case::new("bailey_east_truss_in_drift", to(east.clone())));
+            out.push(Case::new(
+                "bailey_garage_attic_truss",
+                to(In { span_ft: 27.2, slope_in12: 10.0, attic_dead_psf: 10.0, attic_live_psf: Some(40.0), attic_from_ft: 7.0, attic_to_ft: Some(20.0), wind_up_psf: -24.5, wind_up_overhang_psf: Some(62.3), wind_corner_psf: Some(-24.5), wind_corner_overhang_psf: Some(72.7), ..bailey.clone() }),
+            ));
+            out.push(Case::new("bailey_wing_girder", to(In { kind: RoofKind::Girder, tie: "auto".into(), span_ft: 12.7, carried_ft: 34.0, plies: 2.0, step_at: StepAt::None, ..east.clone() })));
+            // Too low a step for a drift on 7-22; the great room's snow
+            // slides onto the porch instead.
+            out.push(Case::new(
+                "bailey_porch_jack",
+                to(In {
+                    kind: RoofKind::Jack,
+                    span_ft: 7.4,
+                    slope_in12: 4.0,
+                    by_maker: true,
+                    snow_psf: s22("roof/porch/ps"),
+                    step_at: StepAt::High,
+                    sliding_psf: s22("step/great-porch/sliding_psf"),
+                    sliding_ft: 7.4,
+                    wind_up_psf: 70.5,
+                    wind_up_overhang_psf: None,
+                    wind_corner_psf: Some(86.9),
+                    ..bailey.clone()
+                }),
+            ));
+            // A drift that runs into the member, on a step tall enough.
+            out.push(Case::new("truss_into_a_drift", to(In { span_ft: 24.0, slope_in12: 4.0, step_at: StepAt::Low, drift_psf: 60.0, drift_ft: 11.0, ice_psf: 60.0, ..In::default() })));
+            // What a stick-framed roof needs: rafter, hanger, ridge beam.
+            let rafter = In { kind: RoofKind::Rafter, span_ft: 12.0, slope_in12: 6.0, spacing_in: 16.0, ridge_span_ft: 14.0, surcharge_psf: 25.0, surcharge_ft: 6.0, snow_psf: 40.0, ..In::default() };
+            out.push(Case::new("rafter_and_ridge", to(rafter.clone())));
+            out.push(Case::new("rafter_kept_too_small", to(In { kept: true, nominal: Nominal::N2x6, wind_up_psf: 60.0, ridge_both_sides: false, ..rafter.clone() })));
+            let mut own = In { kind: RoofKind::Jack, span_ft: 10.0, slope_in12: 3.0, lateral_along_lb: 60.0, lateral_across_lb: 40.0, overbuild_psf: 7.0, overbuild_from_ft: 4.0, step_at: StepAt::High, sliding_psf: 25.0, sliding_ft: 15.0, wind_up_psf: 45.0, ..In::default() };
+            own.nails_per_stud = Some(2.0);
+            own.own = ses_wood::roof::OwnValues { nail_z_lb: Some(405.0), lu_up_ft: Some(0.0), why: "5 in structural screws; gypsum on the soffit".into(), ..Default::default() };
+            out.push(Case::new("porch_2x_jack_with_own_screws", to(own)));
+        }
         "wood_shearwall" => {
             use calc_wood_lateral::WoodShearwallInput as In;
             out.push(Case::new("simple", to(In::simple_example())));

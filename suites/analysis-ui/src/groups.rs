@@ -86,6 +86,7 @@ const PLACES: &[(&str, SheetGroup, bool)] = &[
     (ses_criteria::ID, SheetGroup::DesignCriteria, false),
     (calc_members::beam::ID, SheetGroup::Gravity, false),
     (calc_members::concrete_beam::ID, SheetGroup::Gravity, true),
+    (calc_members::roof_framing::ID, SheetGroup::Gravity, true),
     (calc_members::joist::ID, SheetGroup::Gravity, true),
     (calc_members::wood_beam::ID, SheetGroup::Gravity, true),
     (calc_members::wood_column::ID, SheetGroup::Gravity, true),

@@ -8,6 +8,7 @@ pub mod floor_joist;
 pub mod joist;
 pub mod lumber;
 pub mod own;
+pub mod roof;
 pub mod section;
 pub mod shear_transfer;
 pub mod shearwall;
