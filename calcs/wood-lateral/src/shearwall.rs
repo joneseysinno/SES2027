@@ -420,6 +420,16 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_number_typed_in_a_box_is_read() {
+        let calc = WoodShearwall;
+        let mut v = serde_json::to_value(bailey_line_1_two_heights()).unwrap();
+        v["line_openings"] = serde_json::json!([{ "wall": 1.0, "x_ft": 2.0, "width_ft": 2.0, "sill_ft": 3.0, "height_ft": 3.0 }]);
+        assert!(calc.run(&v, &[]).is_ok());
+        v["line_openings"][0]["wall"] = 1.5.into();
+        assert!(calc.run(&v, &[]).is_err());
+    }
+
+    #[test]
     fn close_nailing_takes_wide_framing_and_a_typed_vn_its_sheathing() {
         let calc = WoodShearwall;
         let mut v = calc.blank();

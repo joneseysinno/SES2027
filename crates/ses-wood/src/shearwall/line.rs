@@ -29,11 +29,18 @@ pub struct LineWall {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LineOpening {
     /// 1 for the first of the other walls; the sheet's own is the main wall.
+    #[serde(deserialize_with = "count")]
     pub wall: u32,
     pub x_ft: f64,
     pub width_ft: f64,
     pub sill_ft: f64,
     pub height_ft: f64,
+}
+
+/// A box on a screen gives 2.0 for 2.
+fn count<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    let n = f64::deserialize(d)?;
+    if n >= 0.0 && n.fract() == 0.0 && n <= f64::from(u32::MAX) { Ok(n as u32) } else { Err(serde::de::Error::custom("a wall's number is a whole number")) }
 }
 
 /// One wall's part of the line.

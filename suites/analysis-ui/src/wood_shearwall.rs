@@ -285,7 +285,11 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
 /// Everything the wall schedule and the details take from the sheet.
 fn summary_rows(r: &WoodShearwallResult) -> Vec<(String, String)> {
     let row = |k: &str, v: String| (k.to_string(), v);
-    let mut rows = vec![row("Method", r.method.label().into()), row("Demand/capacity", format!("{:.2}", r.demand_capacity_ratio))];
+    let mut rows = vec![row("Method", r.method.label().into())];
+    // With a line, its table has each wall's own.
+    if r.line.is_none() {
+        rows.push(row("Demand/capacity", format!("{:.2}", r.demand_capacity_ratio)));
+    }
     if let Some(c) = r.co {
         rows.push(row("Co", format!("{c:.3}")));
     }
@@ -359,7 +363,7 @@ fn share_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
 }
 
 const LINE_TITLE: &str = "Every wall of the line, sharing its shear by equal deflection (wind / seismic)";
-const LINE_HEAD: [&str; 9] = ["Wall", "Kind", "Stiffness, lb/in", "Share", "Shear (strength), lb", "Movement, in", "Hold-down", "Pull (ASD), lb", "D/C"];
+const LINE_HEAD: [&str; 7] = ["Wall", "k, lb/in", "Share", "Shear (strength), lb", "Moves, in", "Hold-down, pull (ASD)", "D/C"];
 
 /// What each wall of the line takes and how it does.
 fn line_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
@@ -376,14 +380,12 @@ fn line_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
         .enumerate()
         .map(|(k, (w, p))| {
             vec![
-                calc_wood_lateral::shearwall::wall_name(k),
-                w.method.label().into(),
+                format!("{}: {}", calc_wood_lateral::shearwall::wall_name(k), w.method.short()),
                 format!("{} / {}", n0(p.stiff_wind), n0(p.stiff_seismic)),
                 format!("{:.1}% / {:.1}%", p.share_wind * 100.0, p.share_seismic * 100.0),
                 format!("{} / {}", n0(p.wind_lb), n0(p.seismic_lb)),
                 format!("{:.3} / {:.3}", p.move_wind_in, p.move_seismic_in),
-                w.holdown.as_ref().map_or("none needed".into(), |h| h.device.model.clone()),
-                n0(w.governing_tension_lb),
+                w.holdown.as_ref().map_or("none needed".into(), |h| format!("{}, {} lb", h.device.model, n0(w.governing_tension_lb))),
                 format!("{:.2}", ratio(k, w)),
             ]
         })

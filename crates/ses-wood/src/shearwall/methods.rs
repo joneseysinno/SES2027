@@ -25,6 +25,16 @@ impl DesignMethod {
             Self::PortalFrame => "Portal frame with hold-downs",
         }
     }
+
+    /// For a table's narrow column.
+    pub fn short(self) -> &'static str {
+        match self {
+            Self::Segmented => "segmented",
+            Self::Perforated => "perforated",
+            Self::ForceTransfer => "force transfer",
+            Self::PortalFrame => "portal frame",
+        }
+    }
 }
 
 /// An opening in a shear-wall check. Check geometry for the method, not
