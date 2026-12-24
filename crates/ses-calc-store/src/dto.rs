@@ -212,6 +212,10 @@ pub struct CalcNodeDto {
     /// When the calc was issued. Issued calcs are frozen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issued_at: Option<i64>,
+    /// The inputs are the member's own, not the example a new sheet opens
+    /// with (ADR 0166).
+    #[serde(default)]
+    pub own: bool,
     /// Graph version of the node; send back as `?version=` on save.
     #[serde(default)]
     pub revision: u64,

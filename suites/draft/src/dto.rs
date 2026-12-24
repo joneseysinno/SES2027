@@ -928,6 +928,11 @@ pub struct CornerDto {
     /// The pull at each corner on its start side and on its end side, pounds.
     pub start_lb: f64,
     pub end_lb: f64,
+    /// How far those straps run past the corner into the wall, inches.
+    #[serde(default)]
+    pub start_in: f64,
+    #[serde(default)]
+    pub end_in: f64,
 }
 
 /// Put drawn things in a system, or take them out (ADR 0144).

@@ -1,6 +1,6 @@
 {
   "method": "wood_shearwall",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "allowable_drift_in": null,
     "bolt_allowable_lb": null,
@@ -50,6 +50,7 @@
     "sill_in": 1.5,
     "stem_in": 6.0,
     "strap_model": null,
+    "strap_reach_in": null,
     "studs_16": false,
     "uplift_plf": 0.0,
     "wind_lb": 4000.0
@@ -161,6 +162,14 @@
           "compression_wind_lb": 1948.3516483516482,
           "factor": 1.0,
           "index": 0,
+          "move_seismic_in": 0.0,
+          "move_wind_in": 0.0,
+          "share_seismic": 0.0,
+          "share_wind": 0.0,
+          "slip_seismic_in": 0.13112079726604867,
+          "slip_wind_in": 0.07856759227721707,
+          "stiff_seismic": 0.0,
+          "stiff_wind": 0.0,
           "tension_lb": 1502.6923076923076,
           "tension_seismic_lb": 1502.6923076923076,
           "tension_wind_lb": 1468.3516483516482,
@@ -178,6 +187,14 @@
           "compression_wind_lb": 2148.3516483516482,
           "factor": 1.0,
           "index": 1,
+          "move_seismic_in": 0.0,
+          "move_wind_in": 0.0,
+          "share_seismic": 0.0,
+          "share_wind": 0.0,
+          "slip_seismic_in": 0.13112079726604867,
+          "slip_wind_in": 0.07856759227721707,
+          "stiff_seismic": 0.0,
+          "stiff_wind": 0.0,
           "tension_lb": 1382.6923076923076,
           "tension_seismic_lb": 1382.6923076923076,
           "tension_wind_lb": 1348.3516483516482,
@@ -302,7 +319,7 @@
             "text": "164.8 / 435.0 = 0.38"
           },
           "formula": "v ≤ v_allow = vn,adj / 2.0; v from 0.6W",
-          "n": "3.3",
+          "n": "3.4",
           "note": "",
           "refs": [
             {
@@ -323,7 +340,7 @@
             "text": "168.3 / 310.7 = 0.54"
           },
           "formula": "v ≤ v_allow = vn,adj / 2.8; v from 0.7E",
-          "n": "3.4",
+          "n": "3.5",
           "note": "",
           "refs": [
             {
@@ -492,7 +509,7 @@
           "check": null,
           "formula": "δ = 8vh³/(EAb) + vh/(1000 Ga) + h·Δa/b",
           "n": "7.1",
-          "note": "Δa is the hold-down's own stretch at its load, from the maker's table. Wind uses ASD shear; seismic uses strength-level shear.",
+          "note": "Δa is the hold-down's own stretch at its load, from the maker's table; the largest is shown. Wind uses ASD shear; seismic uses strength-level shear.",
           "refs": [
             {
               "confirm": true,
@@ -513,6 +530,7 @@
         }
       ],
       "strap": null,
+      "strap_zones": [],
       "straps": [],
       "tension_ratio": 0.08889040566059199,
       "transfer": null,

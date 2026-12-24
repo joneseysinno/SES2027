@@ -1,8 +1,8 @@
 //! The pictures in the wood shear wall's cards: the wall's elevation with
 //! its piers and openings, and the loads on it.
 
-use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Stroke, Unit, View};
-use ses_wood::shearwall::{Geometry, Transfer, WoodShearwallInput, applied_story};
+use ses_calc::sketch::{Anchor, Fill, Item, LoadKind, Sketch, Stroke, Unit, View, text_width};
+use ses_wood::shearwall::{Geometry, Transfer, WoodShearwallInput, WoodShearwallResult, applied_story};
 
 fn rect(id: String, x0: f64, y0: f64, x1: f64, y1: f64, fill: Fill) -> Item {
     Item::Region { id, points: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], fill }
@@ -92,6 +92,67 @@ pub fn transfer_view(i: &WoodShearwallInput, t: &Transfer) -> View {
     View {
         id: "transfer".into(),
         title: "Unit shear in the piers and above and below the openings, and the larger strap at each opening's corners".into(),
+        sketch: Sketch { items, ..Default::default() }.in_units(Unit::Feet),
+    }
+}
+
+/// Each pier's part of the line's shear, and the one movement they share.
+pub fn share_view(i: &WoodShearwallInput, r: &WoodShearwallResult) -> View {
+    let mut sketch = elevation(i);
+    let geom = Geometry { length_ft: i.length_ft, height_ft: i.height_ft, openings: i.openings.clone() };
+    let wind = r.v_wind_plf / r.v_allow_wind_plf.max(1e-9) >= r.v_seismic_plf / r.v_allow_seismic_plf.max(1e-9);
+    let size = 0.035 * i.length_ft.max(i.height_ft);
+    let mut moved = 0.0_f64;
+    for (p, f) in geom.piers().unwrap_or_default().iter().zip(&r.piers) {
+        let (part, by) = if wind { (f.share_wind, f.move_wind_in) } else { (f.share_seismic, f.move_seismic_in) };
+        moved = moved.max(by);
+        sketch.items.push(Item::Note { id: format!("share{}", p.index), at: [p.x_ft + p.width_ft / 2.0, i.height_ft / 2.0], text: format!("{:.0}%", part * 100.0), size, anchor: Anchor::Middle });
+    }
+    View {
+        id: "shares".into(),
+        title: format!("Each pier's part of the {} shear (ASD); every pier moves {moved:.3} in{}", if wind { "wind" } else { "seismic" }, if wind { "" } else { " at strength level" }),
+        sketch: sketch.in_units(Unit::Feet),
+    }
+}
+
+/// The sub-region beside each corner that takes the strap's force, with the
+/// strap over the corner.
+pub fn strap_view(i: &WoodShearwallInput, r: &WoodShearwallResult) -> View {
+    let (mut items, l, h) = wall(i);
+    let s = l.max(h);
+    let size = 0.028 * s;
+    for (n, z) in r.strap_zones.iter().enumerate() {
+        let Some(o) = i.openings.get(z.opening_index) else { continue };
+        let reach = z.reach_in / 12.0;
+        let (corner, out) = if z.left { (o.x_ft, -1.0) } else { (o.x_ft + o.width_ft, 1.0) };
+        let (x0, x1) = (corner.min(corner + out * reach), corner.max(corner + out * reach));
+        let head = (o.sill_ft + o.height_ft).min(h);
+        // One strap across the pier: drawn once.
+        if !(z.across && z.left) {
+            items.push(rect(format!("zone{n}"), x0, 0.0, x1, h, Fill::Diagram));
+            // Its shear, where the strip is wide enough to write in.
+            let text = format!("{:.0}", z.beside_plf);
+            if x1 - x0 > 1.8 * text_width(&text, size) {
+                items.push(Item::Note { id: format!("beside{n}"), at: [(x0 + x1) / 2.0, (o.sill_ft + head) / 2.0], text, size, anchor: Anchor::Middle });
+            }
+            items.push(Item::Dim { id: format!("reach{n}"), a: [x0, h], b: [x1, h], offset: 0.05 * s, text: format!("{:.0}\"", z.reach_in), input: Some("/strap_reach_in".into()) });
+        }
+        // The strap: the sub-region, and as far again over the opening's edge
+        // as its own nails take.
+        let back = corner - out * z.need_strap_ft.min(o.width_ft / 2.0);
+        for y in [(head < h - 1e-6).then_some(head), (o.sill_ft > 1e-6).then_some(o.sill_ft)].into_iter().flatten() {
+            items.push(Item::Line { a: [back, y], b: [corner + out * reach, y], stroke: Stroke::Tie });
+        }
+        let y = (o.sill_ft + head) / 2.0 + if z.left { 0.8 } else { -0.8 } * size;
+        items.push(Item::Note { id: format!("force{n}"), at: [o.x_ft + o.width_ft / 2.0, y], text: if z.left { format!("← {:.0}", z.force_lb) } else { format!("{:.0} →", z.force_lb) }, size, anchor: Anchor::Middle });
+    }
+    for (k, o) in i.openings.iter().enumerate() {
+        items.push(Item::Dim { id: format!("opening-width{k}"), a: [o.x_ft, 0.0], b: [o.x_ft + o.width_ft, 0.0], offset: -0.05 * s, text: ft(o.width_ft), input: None });
+    }
+    let may = r.strap_zones.iter().map(|z| z.allow_plf).fold(f64::INFINITY, f64::min);
+    View {
+        id: "straps".into(),
+        title: format!("Corner straps (heavy lines), their force in lb, and the sub-region (shaded) that takes it into the sheathing: its shear, of the {may:.0} plf it may carry"),
         sketch: Sketch { items, ..Default::default() }.in_units(Unit::Feet),
     }
 }

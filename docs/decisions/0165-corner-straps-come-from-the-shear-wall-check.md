@@ -13,9 +13,10 @@ corners of its openings. The sheet sizes the strap; nothing drew it.
   Nothing is saved, and the strap is changed on the sheet.
 * `WallCheck.corners` carries the strap and each opening's pulls. Drafting
   (`drawn::corners`) lays it out.
-* **One strap over each corner, half its length each side**: along the header
+* **One strap over each corner**, half its length on the opening's side and as far
+  into the wall beside it as the sheet says (ADR 0168): along the header
   above the opening, and along the sill below it. A door has none below.
-* **Blocking backs the half beside the opening**: a 2x for a strap up to
+* **Blocking backs the part beside the opening**: a 2x for a strap up to
   1 1/2" wide, a 4x for a wider one. The sheet does not size it.
 * They go on the outside: the face away from the floors at the wall, as the
   floor-to-floor straps do. With floors on both sides or none, the back, where

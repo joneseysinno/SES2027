@@ -257,12 +257,12 @@ pub fn CornersFrom(project: String, corners: CornersDto) -> Element {
                 span { "Straps at the opening corners" }
                 strong { "{c.product}" }
             }
-            p { class: "dw3-note", "Holds {lb(c.holds_lb)}, {c.fasteners}, half each side of the corner. Placed and sized by its check (force transfer around openings)." }
+            p { class: "dw3-note", "Holds {lb(c.holds_lb)}, {c.fasteners}, run into the wall as far as its sheathing needs. Placed and sized by its check (force transfer around openings)." }
             for o in c.openings.iter() {
                 div { key: "{o.at}", class: "hw-part",
                     div { "{o.at}" }
-                    div { class: "hw-sum", span { "Start side corners" } span { "{lb(o.start_lb)}" } }
-                    div { class: "hw-sum", span { "End side corners" } span { "{lb(o.end_lb)}" } }
+                    div { class: "hw-sum", span { "Start side corners" } span { "{lb(o.start_lb)}, {o.start_in:.0}\" past" } }
+                    div { class: "hw-sum", span { "End side corners" } span { "{lb(o.end_lb)}, {o.end_in:.0}\" past" } }
                 }
             }
             for s in c.wrong.iter() { p { key: "{s}", class: "lib-wrong", "{sentence(s)}" } }

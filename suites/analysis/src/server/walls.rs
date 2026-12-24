@@ -52,7 +52,10 @@ fn corners(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Option<CornerStra
     let dense = i.g_override.unwrap_or(values(i.framing_species, i.framing_grade).g) >= 0.5 - 1e-9;
     let s = ses_hardware::opening_straps(dense).into_iter().find(|s| s.model == pick.model)?;
     let pulls = holes(i).iter().map(|(k, _)| t.straps.iter().find(|s| s.opening_index == *k).map_or([0.0; 2], |s| [s.left_lb, s.right_lb])).collect();
-    Some(CornerStraps { model: s.model, allowable_lb: pick.allowable_lb, fasteners: pick.fasteners.clone(), length_in: s.length, width_in: s.width, pulls })
+    // A sheet saved before 4.0.0 has no lengths: half the strap, as then.
+    let reach = |k: usize, left: bool| r.strap_zones.iter().find(|z| z.opening_index == k && z.left == left).map_or(s.length / 2.0, |z| z.reach_in);
+    let reach_in = holes(i).iter().map(|(k, _)| [reach(*k, true), reach(*k, false)]).collect();
+    Some(CornerStraps { reach_in, model: s.model, allowable_lb: pick.allowable_lb, fasteners: pick.fasteners.clone(), length_in: s.length, width_in: s.width, pulls })
 }
 
 fn read(c: CalcNodeDto) -> SesResult<WallCheck> {
@@ -142,7 +145,10 @@ mod tests {
         // Beside the first opening are 4 ft and 7 ft: the wider takes more.
         let [a, b] = c.pulls[0];
         assert!((a / b - 4.0 / 7.0).abs() < 1e-6, "{:?}", c.pulls);
-        assert_eq!(c.pulls.iter().flatten().fold(0.0_f64, |m, v| m.max(*v)), r.strap.unwrap().force_lb);
+        assert_eq!(c.pulls.iter().flatten().fold(0.0_f64, |m, v| m.max(*v)), r.strap.as_ref().unwrap().force_lb);
+        // The lengths come with the opening they are for, typed second here.
+        let own = |left| r.strap_zones.iter().find(|z| z.opening_index == 1 && z.left == left).unwrap().reach_in;
+        assert_eq!(c.reach_in[0], [own(true), own(false)]);
         assert_eq!(holes(&i)[0].1, WallHole { x: [4.0, 8.0], z: [3.0, 7.0] });
         let p = WoodShearwallInput::perforated_example();
         assert_eq!(corners(&p, &evaluate(&p).unwrap()), None);

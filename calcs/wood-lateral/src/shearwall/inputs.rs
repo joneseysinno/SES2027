@@ -358,6 +358,12 @@ fn holdown() -> Vec<InputSpec> {
             .example("MSTA30, 2,050 lb in Douglas fir-larch.")
             .code(sdpws("4.3.5.2", "Force-transfer shear walls"))
             .basis("Simpson straps, ICC-ES ESR-2105."),
+        opt("/strap_reach_in", "Strap past the corner", g, "in", Dim::Length)
+            .symbol("s")
+            .when(When::is("/method", &[json!("force_transfer")]))
+            .help("Length of the corner straps, and the blocking behind them, into the pier. Blank: what hands the strap's force to the sheathing.")
+            .example("32 to end on the second stud past the corner.")
+            .code(sdpws("4.3.5.2", "Force-transfer shear walls")),
         opt("/delta_a_in", "Hold-down slip", g, "in", Dim::Length)
             .symbol("Da")
             .help("Stretch of the hold-down, its bolt and any crushing of the plate, at the load. For the deflection.")
@@ -478,10 +484,10 @@ fn capacity() -> Vec<InputSpec> {
             .help("On the wind capacity of piers taller than 2:1.")
             .example("1.25 - 0.125*3 for a pier of 3:1.")
             .code(narrow())
-            .note("Piers alike take 1.25 − 0.125 h/b. Piers of different widths take 2b/h, which lets them share the shear by strength."),
+            .note("1.25 − 0.125 h/b. Piers share the shear by equal deflection, so the larger 2b/h cut is not taken as well. A perforated wall takes 2b/h on the length of its narrow pieces."),
         own("slim_e", "SlimE", "Narrow-pier factor, seismic", g, "", Dim::Ratio)
             .help("On the seismic capacity of piers taller than 2:1.")
-            .example("2/3 for a pier of 3:1 beside a wider one.")
+            .example("1.25 - 0.125*3 for a pier of 3:1.")
             .code(narrow()),
         own("co", "Co", "Perforated wall factor", g, "", Dim::Ratio)
             .when(When::is("/method", &[json!("perforated")]))
@@ -497,6 +503,11 @@ fn capacity() -> Vec<InputSpec> {
             .help("Of a force-transfer wall.")
             .example("2.")
             .code(sdpws("4.3.5.2", "Force-transfer shear walls")),
+        own("strap_slim", "hsmax", "Strap sub-region limit ho/s", g, "", Dim::Ratio)
+            .when(When::is("/method", &[json!("force_transfer")]))
+            .help("The tallest the part of the pier that takes a corner strap may be for its width.")
+            .example("3.5, as for a pier beside an opening.")
+            .code(slim()),
         own("portal_v", "Vleg", "Portal leg, seismic", g, "lb", Dim::Force)
             .when(portal())
             .help("ASD shear of each leg.")
@@ -599,14 +610,13 @@ fn post_factors() -> Vec<InputSpec> {
 /// The checks an input moves.
 fn moves(path: &str, group: &str) -> &'static [&'static str] {
     let deflects = &["Drift"][..];
-    let ends = &["Hold-down", "Tension", "Compression", "Plate bearing", "Drift"][..];
+    // What moves the piers' stiffness moves how they share the shear.
+    let shares = &["Shear", "Hold-down", "Tension", "Compression", "Plate bearing", "Anchorage", "Drift"][..];
     match path.strip_prefix("/own/").unwrap_or(path) {
-        "vn_a" | "vn_b" | "species" | "omega_w" | "omega_e" | "slim_w" | "slim_e" | "/g_override" | "/studs_16" => &["Shear"],
+        "vn_a" | "vn_b" | "species" | "omega_w" | "omega_e" | "slim_w" | "slim_e" | "/g_override" | "/studs_16" => &["Shear", "Strap length"],
         "portal_v" | "portal_w" => &["Shear", "Drift"],
-        "ga_a" | "ga_b" | "/delta_a_in" | "e" => deflects,
-        "f_d" | "f_de" | "/uplift_plf" => &["Hold-down", "Tension", "Drift"],
-        "/sds" => ends,
-        "end_off" | "portal_t" => ends,
+        "ga_a" | "ga_b" | "/delta_a_in" | "e" | "f_d" | "f_de" | "/uplift_plf" | "/sds" | "end_off" => shares,
+        "portal_t" => &["Hold-down", "Tension", "Compression", "Plate bearing"],
         "f_dc" | "f_dce" => &["Compression", "Plate bearing"],
         "ft" | "cm_t" | "cf_t" | "/end_post_hole_area_in2" => &["Tension"],
         "fc" | "e_min" | "cm_c" | "cf_c" | "c" | "cp" | "/end_post_unbraced_ft" => &["Compression"],
@@ -615,11 +625,12 @@ fn moves(path: &str, group: &str) -> &'static [&'static str] {
         "ct" => &["Tension", "Compression"],
         "co" => &["Shear", "Hold-down", "Tension", "Compression", "Plate bearing", "Anchorage", "Drift"],
         "aspect" | "pier_min" | "/portal_height_ft" => &["Aspect ratio"],
-        "/strap_model" => &["Straps"],
+        "/strap_model" => &["Straps", "Strap length"],
+        "/strap_reach_in" | "strap_slim" => &["Strap length"],
         _ => match group {
-            "side_a" | "side_b" => &["Shear", "Drift"],
-            "post" => &["Hold-down", "Tension", "Compression", "Plate bearing", "Drift"],
-            "holdown" => &["Hold-down", "Drift"],
+            "side_a" | "side_b" => &["Shear", "Hold-down", "Tension", "Compression", "Plate bearing", "Anchorage", "Strap length", "Drift"],
+            "post" => shares,
+            "holdown" => shares,
             "anchorage" => &["Anchorage"],
             "drift" => deflects,
             _ => ALL,
