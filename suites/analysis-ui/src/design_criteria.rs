@@ -1121,7 +1121,15 @@ fn roof_card(save: ProjectCriteriaSave, generation: Signal<u64>, i: usize, roof:
                     choice: Some(roof.part.clone().unwrap_or_else(|| "none".into())),
                     choices: parts.clone(),
                     summary: "Link this roof to a roof drawn in Drafting. What you leave blank below (slope, shape, eave to ridge, overhang) is then read from the drawing.",
-                    on_choice: move |v: String| change(Box::new(move |r| r.part = (v != "none").then_some(v))),
+                    on_choice: move |v: String| {
+                        save.edit(|cr| {
+                            let blocks = &cr.building.blocks;
+                            let Some(r) = cr.roofs.get_mut(i) else { return };
+                            let was = r.part.as_deref().and_then(|p| blocks.iter().find(|b| b.id == p));
+                            r.follow(blocks.iter().find(|b| b.id == v), was);
+                        });
+                        bump_generation(generation);
+                    },
                 }
                 EngineerInput {
                     label: "Roof shape",

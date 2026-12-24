@@ -328,6 +328,40 @@ impl SnowRoof {
         }
     }
 
+    /// Follow drawn part `now` (none: every number typed here), where it
+    /// followed `was`. A number nobody typed does not outlive the change: a
+    /// new roof's starting shape and size give way to the drawing's, and a
+    /// roof that stops following keeps the drawing's numbers as its own, so
+    /// neither turns into the 6 on 12 gable of [`SnowRoof::new`].
+    pub fn follow(&mut self, now: Option<&Block>, was: Option<&Block>) {
+        match (now, was) {
+            (Some(b), None) => {
+                let start = Self::new(&self.id, &self.name);
+                if self.shape == start.shape {
+                    self.shape = None;
+                }
+                if self.pitch == start.pitch {
+                    self.pitch = None;
+                }
+                if self.eave_to_ridge_ft == start.eave_to_ridge_ft {
+                    self.eave_to_ridge_ft = None;
+                }
+                // "Roof 2", as the sheet named it.
+                if self.name.strip_prefix("Roof ").is_some_and(|n| n.parse::<u32>().is_ok()) {
+                    self.name = b.name.clone();
+                }
+            }
+            (None, Some(b)) => {
+                self.shape = self.shape.or(Some(b.roof));
+                self.pitch = self.pitch.or(Some(b.pitch));
+                self.eave_to_ridge_ft = self.eave_to_ridge_ft.or(Some(b.run_ft()).filter(|w| *w > 0.0));
+                self.overhang_ft = self.overhang_ft.or(Some(b.eave_overhang()).filter(|o| *o > 0.0));
+            }
+            _ => {}
+        }
+        self.part = now.map(|b| b.id.clone());
+    }
+
     /// The next free id `r{n}` among `roofs`.
     pub fn next_id(roofs: &[SnowRoof]) -> String {
         (1..).map(|n| format!("r{n}")).find(|id| roofs.iter().all(|r| &r.id != id)).unwrap_or_default()
@@ -1417,6 +1451,31 @@ mod tests {
         // Typing the slope overrides the drawing.
         c.roofs[0].pitch = Some(5.0);
         assert_eq!(roof_snow(&c, &c.frame()).roofs[0].pitch, 5.0);
+    }
+
+    #[test]
+    fn a_new_roof_set_to_follow_a_drawn_one_takes_its_numbers() {
+        // A mono porch beside the house: 4 on 12, 8 ft across.
+        let porch = Block { length: 40.0, width: 8.0, eave_ft: 10.0, pitch: 4.0, ridge: Axis::X, roof: RoofForm::Mono, ..Block::new("p", "Porch") };
+        let mut c = criteria(Adoption::Ibc2021, vec![porch.clone()]);
+        let drawn = roof_snow(&c, &c.frame()).roofs[0].clone();
+
+        c.roofs = vec![SnowRoof::new("r1", "Roof 1")];
+        c.roofs[0].follow(Some(&porch), None);
+        assert_eq!(c.roofs[0], SnowRoof { id: "r1".into(), ..SnowRoof::following(&porch) });
+        let out = roof_snow(&c, &c.frame());
+        assert_eq!((out.roofs.len(), out.roofs[0].pitch, out.roofs[0].ps), (1, 4.0, drawn.ps));
+        assert_eq!(line(&out, "roof/r1/w"), Some(8.0), "not the 15 ft a new roof starts from");
+
+        // What was typed stays typed.
+        let mut typed = SnowRoof { pitch: Some(9.0), ..SnowRoof::new("r1", "Lean-to") };
+        typed.follow(Some(&porch), None);
+        assert_eq!((typed.pitch, typed.shape, typed.name.as_str()), (Some(9.0), None, "Lean-to"));
+
+        // Let go of the drawing, it keeps the drawing's numbers.
+        c.roofs[0].follow(None, Some(&porch));
+        let r = &c.roofs[0];
+        assert_eq!((r.part.as_ref(), r.shape, r.pitch, r.eave_to_ridge_ft), (None, Some(RoofForm::Mono), Some(4.0), Some(8.0)));
     }
 
     #[test]
