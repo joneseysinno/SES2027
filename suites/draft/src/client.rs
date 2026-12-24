@@ -353,7 +353,7 @@ pub async fn scan_sheets(api: &ApiClient, id: NodeRef) -> Result<Vec<crate::scan
     api.get(&sheets(id, false)).await
 }
 
-/// Show or hide a piece on one sheet, or put it back (ADR 0169).
+/// Show or hide a piece on one sheet, or put it back (ADR 0171).
 pub async fn pick_on_sheet(api: &ApiClient, id: NodeRef, body: &crate::scan::SheetPick) -> Result<(), ApiError> {
     api.post(&format!("{}/sheets/pick", scan(id)), body).await
 }

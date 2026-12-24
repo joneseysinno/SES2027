@@ -3897,7 +3897,7 @@ fn an_engineers_framing_plan_is_used_as_drawn() {
 
 /// aj 2026-12-23: no cut lines. A sheet shows what holds its floor or roof
 /// up, a person can show or hide anything, and a piece moved in 3D moves on
-/// the sheet (ADR 0169).
+/// the sheet (ADR 0171).
 #[test]
 fn a_person_shows_and_hides_pieces_and_a_moved_one_moves_on_the_sheet() {
     use crate::scan::{OnSheet, SheetPick, SheetSvg, Status};

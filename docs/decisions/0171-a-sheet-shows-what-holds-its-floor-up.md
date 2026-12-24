@@ -1,4 +1,4 @@
-# 0169 A structural sheet shows what holds its floor or roof up, with no cut plane
+# 0171 A structural sheet shows what holds its floor or roof up, with no cut plane
 
 Status: Accepted 2026-12-23
 

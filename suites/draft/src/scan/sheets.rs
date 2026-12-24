@@ -5,7 +5,7 @@
 //!
 //! The plans are drawn from the built things where they stand in the model
 //! ([`super::plan`]), and what each shows is what holds its floor or roof up
-//! ([`super::holds`], ADR 0169). The stairs and schedules read the finds,
+//! ([`super::holds`], ADR 0171). The stairs and schedules read the finds,
 //! with the built things' sizes over them (ADR 0066).
 //!
 //! [`preview`] builds a proposal nobody has checked, for the example tool
@@ -633,7 +633,7 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         return pages;
     }
 
-    // A plan for each floor and the roof: what holds it up (ADR 0169).
+    // A plan for each floor and the roof: what holds it up (ADR 0171).
     let plans = Plans::new(&drawn.model, &drawn.solved, &drawn.unchecked, views, &drawn.things);
     let mut sheet_no = 1;
     for sheet in holds::sheets(&drawn.model, &drawn.solved, &drawn.picks) {

@@ -1,4 +1,4 @@
-//! A structural plan drawn from the built things (ADR 0169): each kind of
+//! A structural plan drawn from the built things (ADR 0171): each kind of
 //! member and system has one symbol, set where the thing stands in the
 //! model, so a thing that moves in 3D moves on every sheet it is on.
 //! [`super::holds`] says which things a plan shows.

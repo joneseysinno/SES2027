@@ -242,7 +242,7 @@ impl<'a> Takedown<'a> {
         }
     }
 
-    /// What holds `id` up, one step down (ADR 0169): a bay's walls, beams
+    /// What holds `id` up, one step down (ADR 0171): a bay's walls, beams
     /// and girders; what a beam or a single truss ends on or runs over; a
     /// header's wall; the wall, beam or footing under a wall or a post.
     pub fn under(&self, id: &ThingId) -> BTreeSet<ThingId> {
