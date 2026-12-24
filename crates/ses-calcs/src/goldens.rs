@@ -501,17 +501,19 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 areas: vec![],
                 ..FootingInput::default()
             };
-            for (s24, f18_name, main, c) in [
-                ("bailey_s24_2024", "bailey_f18_2024", true, ses_criteria::examples::bailey()),
-                ("bailey_s24_2021", "bailey_f18_2021", false, ses_criteria::examples::bailey_2021()),
+            for (s24, s24_clear, f18_name, main, c) in [
+                ("bailey_s24_2024", "bailey_s24_clear_span_2024", "bailey_f18_2024", true, ses_criteria::examples::bailey()),
+                ("bailey_s24_2021", "bailey_s24_clear_span_2021", "bailey_f18_2021", false, ses_criteria::examples::bailey_2021()),
             ] {
                 let wall = c.surfaces.iter().find(|s| s.id == "wall").expect("a wall").dead_psf;
-                // S24: 24 x 24 x 10 in, (3) #4 each way, under the back
-                // patio post with the widest spacing: 13.2 x 8.0 ft of roof.
-                out.push(
-                    Case::new(s24, to(FootingInput { areas: vec![roof(&c, 8.0, Some(13.2))], ..site(&c) }))
-                        .bind("criteria", to(&c)),
-                );
+                // S24: 24 x 24 x 10 in, (3) #4 each way, under the third back
+                // patio post, loaded as the post sheet loads it: 13.21 ft of
+                // beam and the 6x6's own 96 lb. S-2 does not say if the great
+                // room trusses bear on the back wall (7.97 ft of roof on the
+                // beam) or span clear to it (20.05 ft), so both are here.
+                let post = |depth: f64| FootingInput { areas: vec![roof(&c, depth, Some(13.21))], axial: vec![load("6x6 post, 13 ft", "lb", &[("dead", 96.0)])], ..site(&c) };
+                out.push(Case::new(s24, to(post(7.97))).bind("criteria", to(&c)));
+                out.push(Case::new(s24_clear, to(post(20.05))).bind("criteria", to(&c)));
                 // F18: 18 x 10 in continuous, (2) #4, under the great room's
                 // front wall: 16.25 ft of roof and 10 ft of wall.
                 let f18 = FootingInput {
