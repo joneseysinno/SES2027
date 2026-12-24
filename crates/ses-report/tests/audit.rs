@@ -7,11 +7,15 @@ use ses_report::{Meta, Sheet};
 
 const SETTLED: [&str; 2] = ["wood.beam", "wood.column"];
 
+/// Sheets of values other sheets read: they pass or fail nothing, so they
+/// have no checks to ask for. The rest holds for them too.
+const VALUES: [&str; 4] = ["site_criteria", "building_criteria", "snow_criteria", "building_loads"];
+
 #[test]
 fn every_recorded_case_of_a_settled_sheet_agrees() {
     let reg = ses_calcs::registry();
     let mut wrong = Vec::new();
-    for id in SETTLED {
+    for id in SETTLED.into_iter().chain(VALUES) {
         let m = reg.get(id).expect("a method");
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ses-calcs/goldens").join(id);
         for f in std::fs::read_dir(dir).expect("goldens").flatten() {
@@ -37,7 +41,8 @@ fn every_recorded_case_of_a_settled_sheet_agrees() {
                 book: None,
             });
             let case = f.path().display().to_string();
-            if work.checks.is_empty() || work.second.is_empty() || work.basis.is_empty() {
+            let values = VALUES.contains(&id);
+            if work.basis.is_empty() || (!values && (work.checks.is_empty() || work.second.is_empty())) {
                 wrong.push(format!("{case}: no checks, second look or code basis"));
             }
             wrong.extend(r.lines.iter().filter(|l| l.finding == Finding::Differs).map(|l| format!("{case}: {}: {}", l.what, l.detail)));
