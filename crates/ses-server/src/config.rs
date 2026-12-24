@@ -4,6 +4,8 @@ use std::path::PathBuf;
 /// Server settings, read from the environment.
 ///
 /// - `SES_DATA_DIR`: where the graph database lives (default `./data`)
+/// - `SES_KEY_FILE`: the file with the key of an encrypted ledger (ADR 0181).
+///   Must be outside `SES_DATA_DIR`. If unset the ledger is plain
 /// - `SES_ADDR`: listen address (default `127.0.0.1:8080`)
 /// - `SES_ADMIN_EMAIL`: first administrator's email (default `admin@ses.local`)
 /// - `SES_ADMIN_PASSWORD`: first administrator's password; if unset a random one is printed once
@@ -16,6 +18,7 @@ use std::path::PathBuf;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub data_dir: PathBuf,
+    pub key_file: Option<PathBuf>,
     pub addr: SocketAddr,
     pub admin_email: String,
     pub admin_password: Option<String>,
@@ -63,6 +66,7 @@ impl Config {
             data_dir: get("SES_DATA_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("data")),
+            key_file: get("SES_KEY_FILE").filter(|p| !p.trim().is_empty()).map(PathBuf::from),
             addr,
             admin_email: get("SES_ADMIN_EMAIL").unwrap_or_else(|| "admin@ses.local".into()),
             admin_password: get("SES_ADMIN_PASSWORD").filter(|p| !p.is_empty()),
@@ -82,6 +86,7 @@ mod tests {
         assert_eq!(d.addr.to_string(), "127.0.0.1:8080");
         assert_eq!(d.data_dir, PathBuf::from("data"));
         assert!(d.admin_password.is_none());
+        assert!(d.key_file.is_none());
         // Debug builds skip auth on loopback; release keeps it on.
         assert_eq!(d.auth_disabled, cfg!(debug_assertions));
 

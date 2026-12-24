@@ -61,6 +61,7 @@ never published and ship inside these.
 | F-23 | core | Find the revision of an id that carried a tag, without reading them all | A job opens the workflow version it was laid out from in one read | P3 | 0.7.0, not used yet |
 | R-12 | reader | Close a set of claims from its roots, and list what it points to outside | A workflow (or a prototype) travels between companies as one checked package | P2 | 0.3.0, not used yet |
 | R-13 | reader | A standing rule over the feed that says what started and stopped matching | "Every beam has an issued calc" is kept current instead of recomputed on each save | P2 | 0.3.0, not used yet |
+| R-14 | reader | `EndScopeSource` reads a branch, not only a sealed cut | `Graph::higraph` answers "what if?" like every other read | P3 | 0.3.0, used by `Graph::higraph` |
 
 ## Core (infinite-db)
 
@@ -879,3 +880,16 @@ and 3,000 relationships).
 | `CodeHigraph::read` (seal, load, re-orient, `Higraph::read`, enclosure per bundle and edition) | 27-34 ms |
 | `master::load_catalog` (whole library back as a catalog, via `list` + `edges_at`) | 15 ms |
 | import of the whole release into an empty ledger | one command |
+
+### R-14 A higraph cannot be read on a branch (P3)
+
+Evidence (0.7.0 trial): `get`, `list`, `edges_at`, `find_tag` and `history`
+all go through a `ReadView`, so they answer on a branch as they are
+(test `ses_reads_answer_on_a_branch_and_leave_main_alone`).
+`Graph::higraph` goes through the reader's `EndScopeSource`, whose `cut` is a
+`SealedCut`, and `Admitted` holds one too. A branch view is neither.
+
+Proposal: let the reader's sources load at a `ReadView`.
+
+SES works better because: a branch could be handed out as a whole `Graph`.
+Today only the code library reads a higraph, so nothing waits on this.

@@ -38,12 +38,20 @@ pub(crate) fn read_at(
     // Only the spec's spaces and the relationships whose every end is in
     // them (reader R-9), not every relationship in the ledger.
     let loaded = EndScopeSource {
-        cut: cut.clone(),
-        node_scopes: spec.spaces.iter().map(|s| SpaceId(*s as u64)).collect(),
+        cut,
+        node_scopes: node_scopes(spec),
     }
     .load(&db.db)
     .map_err(|e| GraphError::Storage(e.to_string()))?;
+    build(spec, &loaded)
+}
 
+pub(crate) fn node_scopes(spec: &HigraphSpec) -> Vec<SpaceId> {
+    spec.spaces.iter().map(|s| SpaceId(*s as u64)).collect()
+}
+
+/// The view of claims already loaded at a cut, or on a branch.
+pub(crate) fn build(spec: &HigraphSpec, loaded: &Admitted) -> GraphResult<HigraphView> {
     let wanted: HashSet<u16> = spec.spaces.iter().copied().collect();
     let mut space_of: HashMap<u128, u16> = HashMap::new();
     let mut adapted: Vec<Claim> = Vec::new();
@@ -95,8 +103,8 @@ pub(crate) fn read_at(
         }
     }
     let claims_read = loaded.claims().len();
-    // The claims came from this cut and are latest-live (reader R-10).
-    let admitted = Admitted::from_cut_claims(adapted, &cut);
+    // The claims came from this cut or branch and are latest-live (reader R-10).
+    let admitted = Admitted::from_cut_claims(adapted, loaded.cut());
     // Containment and membership by SES's own kinds, each membership with
     // its region (reader R-8): no renaming to `place` and `member`.
     let link_kind = |k: &str| format!("{}{k}", claims::LINK_KIND_PREFIX);

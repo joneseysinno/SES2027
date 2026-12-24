@@ -1212,3 +1212,164 @@ fn a_long_catch_up_comes_in_pages_not_a_reset() {
     assert_eq!(rest.touched.len(), 5);
     assert!(rest.touched.iter().all(|n| !first.touched.contains(n)));
 }
+
+// infinite-db 0.7.0, tried on SES's own claims (feedback F-17 to F-23).
+
+/// Everything a ledger says as of each past copy of `nodes`.
+fn past(g: &GraphDb, nodes: &[NodeRef]) -> Vec<(Vec<Option<Vec<u8>>>, Vec<usize>)> {
+    let mut out = Vec::new();
+    for node in nodes {
+        for copy in Graph::history_claims(g, node).unwrap() {
+            let then = g.as_of(&copy).unwrap();
+            out.push((
+                then.get_many(nodes).unwrap(),
+                nodes.iter().map(|n| then.edges_at(n, None).unwrap().len()).collect(),
+            ));
+        }
+    }
+    out
+}
+
+#[test]
+fn a_backfill_gives_the_exact_history_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (nodes, exact);
+    {
+        let g = open(&dir);
+        let hub = g.alloc_node(THING).unwrap();
+        let parts: Vec<_> = (0..3).map(|_| g.alloc_node(OTHER).unwrap()).collect();
+        for save in 0..12 {
+            let mut ops = vec![Op::put_test(hub, &format!("hub {save}")).unwrap()];
+            for part in parts.iter().take(save % 4) {
+                ops.push(Op::put_test(*part, &format!("part {save}")).unwrap());
+                ops.push(Op::Link(NewEdge::new(
+                    "has",
+                    vec![Endpoint::new("whole", hub), Endpoint::new("part", *part)],
+                )));
+            }
+            g.apply(ops).unwrap();
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        nodes = [vec![hub], parts].concat();
+        exact = past(&g, &nodes);
+    }
+    forget_commit_log(&dir);
+    let g = open(&dir);
+    let engine = g.db.inner();
+    let missing = engine.unrecorded_claims().unwrap();
+    assert!(!missing.is_empty());
+    let spans = engine.guess_commit_spans(Duration::from_millis(40)).unwrap();
+    assert_eq!(spans.len(), 12);
+    engine.record_past_commits(spans).unwrap();
+    assert!(engine.unrecorded_claims().unwrap().is_empty());
+    assert_eq!(past(&g, &nodes), exact);
+    drop(g);
+    assert_eq!(past(&open(&dir), &nodes), exact, "and after a reopen");
+}
+
+#[test]
+fn a_commit_note_does_not_reach_the_change_feed_as_a_node() {
+    use infinite_db::CommitNote;
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let node = put(&g, THING, "one");
+    let cursor = g.commits_after(None).unwrap().cursor;
+    let id = {
+        let session = g.db.open_session().unwrap();
+        let claim = claims::node_claim(&node, "thing", b"two".to_vec(), &[]);
+        g.db.assert_claim(&session, claim).unwrap();
+        let note = CommitNote::new(b"aj: retyped".to_vec());
+        g.db.commit_with(&session, &note).unwrap().1
+    };
+    assert_eq!(g.commits_after(Some(&cursor)).unwrap().touched, vec![node]);
+    let last = Graph::history_claims(&g, &node).unwrap().pop().unwrap();
+    let revision = infinite_db::RevisionId::from_stamp(infinite_db::HlcStamp::unpack(last.revision));
+    let found = g
+        .db
+        .inner()
+        .commit_note(infinite_db::SessionId(last.session), revision)
+        .unwrap()
+        .expect("the save has its note");
+    assert_eq!((found.id, found.note.payload.as_slice()), (id, &b"aj: retyped"[..]));
+}
+
+#[test]
+fn a_filtered_feed_sees_one_kind_of_link_come_and_go() {
+    use infinite_db::{FeedFilter, Kind};
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let (a, b) = (put(&g, THING, "a"), put(&g, OTHER, "b"));
+    let from = g.db.read().version_vector().clone();
+    let link = |kind: &str| {
+        let ends = vec![Endpoint::new("whole", a), Endpoint::new("part", b)];
+        g.apply(vec![Op::Link(NewEdge::new(kind, ends))]).unwrap()[0]
+    };
+    let approval = link("approves");
+    link("has");
+    put(&g, THING, "unrelated");
+    g.apply(vec![Op::Unlink(approval)]).unwrap();
+    let kind = Kind::new(format!("{}approves", claims::LINK_KIND_PREFIX));
+    let mut feed = g
+        .db
+        .inner()
+        .subscribe_where(&from, FeedFilter::kinds([kind]))
+        .unwrap();
+    let seen: Vec<_> = feed.next_chunk(100).iter().map(|c| (c.id().raw(), c.tombstone())).collect();
+    assert_eq!(seen, vec![(approval.0, false), (approval.0, true)]);
+}
+
+#[test]
+fn ses_reads_answer_on_a_branch_and_leave_main_alone() {
+    use infinite_db::ReadView;
+    use infinite_db::merge::MergeStrategy;
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let (a, gone) = (put(&g, THING, "a"), put(&g, THING, "gone"));
+    let b = put(&g, OTHER, "b");
+    g.apply(vec![Op::Delete { node: gone }]).unwrap();
+    let engine = g.db.inner();
+    let branch = engine.fork_branch("what if", Default::default()).unwrap();
+    let link = Edge {
+        id: EdgeId(77),
+        kind: "has".into(),
+        endpoints: vec![Endpoint::new("whole", a), Endpoint::new("part", b)],
+        attrs: Default::default(),
+    };
+    {
+        let mut session = engine.open_branch_session(branch).unwrap();
+        session
+            .assert_claim(claims::node_claim(&a, "thing", b"a2".to_vec(), &[]))
+            .unwrap();
+        session.assert_claim(claims::link_claim(&link)).unwrap();
+        session.commit().unwrap();
+    }
+    let what_if = engine.branch_view(branch).unwrap();
+    let view = ReadView::Branch(&what_if);
+    assert_eq!(g.payload_at(&a, view).as_deref(), Some(&b"a2"[..]));
+    assert_eq!(g.edges_at_view(&a, Some("has"), view).unwrap(), vec![link.clone()]);
+    assert_eq!(g.list_at(THING, view).unwrap().len(), 1);
+    assert_eq!(g.history_claims_at(&a, view).len(), 2);
+    let spec = ses_ports::lens::HigraphSpec {
+        spaces: vec![THING.id, OTHER.id],
+        ..Default::default()
+    }
+    .nest("has", "whole", "part");
+    let loaded = infinite_db_reader::EndScopeSource::load_branch(
+        &g.db,
+        &what_if,
+        &lens::node_scopes(&spec),
+    )
+    .unwrap();
+    let nested = lens::build(&spec, &loaded).unwrap();
+    assert_eq!(nested.children.get(&a), Some(&vec![b]));
+    assert_eq!(g.higraph(&spec).unwrap().children.get(&a), None);
+    // Main has not moved, and the feed has nothing to say.
+    assert_eq!(g.version(&a).unwrap(), 1);
+    assert!(g.edges_at(&a, None).unwrap().is_empty());
+
+    let merged = engine.merge_branch(branch, MergeStrategy::Interactive).unwrap();
+    assert!(merged.conflicts.is_empty());
+    assert_eq!(g.get(&a).unwrap().as_deref(), Some(&b"a2"[..]));
+    assert_eq!(g.edges_at(&a, Some("has")).unwrap(), vec![link]);
+    assert!(g.get(&gone).unwrap().is_none(), "a merge keeps main's deletes");
+}
