@@ -507,13 +507,28 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             ] {
                 let wall = c.surfaces.iter().find(|s| s.id == "wall").expect("a wall").dead_psf;
                 // S24: 24 x 24 x 10 in, (3) #4 each way, under the third back
-                // patio post, loaded as the post sheet loads it: 13.21 ft of
-                // beam and the 6x6's own 96 lb. S-2 does not say if the great
-                // room trusses bear on the back wall (7.97 ft of roof on the
-                // beam) or span clear to it (20.05 ft), so both are here.
-                let post = |depth: f64| FootingInput { areas: vec![roof(&c, depth, Some(13.21))], axial: vec![load("6x6 post, 13 ft", "lb", &[("dead", 96.0)])], ..site(&c) };
-                out.push(Case::new(s24, to(post(7.97))).bind("criteria", to(&c)));
-                out.push(Case::new(s24_clear, to(post(20.05))).bind("criteria", to(&c)));
+                // patio post. S-2 does not say if the great room trusses bear
+                // on the back wall or span clear to the patio beam, so both
+                // are here, and the front porch posts with them. The loads
+                // are the post sheet's at its base (`wood.column`, the
+                // bailey_*post* cases), post weight in. The 2021 pair is
+                // the roof alone: 13.21 ft of beam by 7.97 or 20.05 ft.
+                if main {
+                    for (name, [d, s, lr, w]) in [
+                        (s24, [1_675.0, 5_660.0, 2_106.0, -3_969.0]),
+                        (s24_clear, [4_068.0, 14_239.0, 5_297.0, -9_985.0]),
+                        ("bailey_s24_front_porch_2024", [838.0, 4_153.0, 1_029.0, -1_940.0]),
+                        ("bailey_s24_porch_corner_2024", [885.0, 4_405.0, 1_092.0, -2_058.0]),
+                    ] {
+                        let axial = vec![load("6x6 post, from the post sheet", "lb", &[("dead", d), ("snow", s), ("roof_live", lr), ("wind", w)])];
+                        // The wind given is the lift; it does not reverse.
+                        out.push(Case::new(name, to(FootingInput { axial, both_ways: false, ..site(&c) })).bind("criteria", to(&c)));
+                    }
+                } else {
+                    let post = |depth: f64| FootingInput { areas: vec![roof(&c, depth, Some(13.21))], axial: vec![load("6x6 post, 13 ft", "lb", &[("dead", 96.0)])], ..site(&c) };
+                    out.push(Case::new(s24, to(post(7.97))).bind("criteria", to(&c)));
+                    out.push(Case::new(s24_clear, to(post(20.05))).bind("criteria", to(&c)));
+                }
                 // F18: 18 x 10 in continuous, (2) #4, under the great room's
                 // front wall: 16.25 ft of roof and 10 ft of wall.
                 let f18 = FootingInput {

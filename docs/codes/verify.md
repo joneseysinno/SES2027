@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1221 provisions, 266 equations (each with golden cases), 1433 table rows.
+Library: 15 editions, 1243 provisions, 266 equations (each with golden cases), 1433 table rows.
 
 ## ASCE 7-16
 
@@ -36,6 +36,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **12.3.1.1** Flexible diaphragm condition: number or title
 - **12.3.1.2** Rigid diaphragm condition: number or title
 - **12.3.1.3** Calculated flexible diaphragm condition: number or title
+- **12.4.2.2** Vertical seismic load effect: number or title
 - **12.7.2** Effective seismic weight: number or title
 - **12.14.1.1** Simplified design procedure limitations: number or title
 - **12.14.8.1** Seismic base shear: number or title
@@ -88,6 +89,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **12.3.1.1** Flexible diaphragm condition: number or title
 - **12.3.1.2** Rigid diaphragm condition: number or title
 - **12.3.1.3** Calculated flexible diaphragm condition: number or title
+- **12.4.2.2** Vertical seismic load effect: number or title
 - **12.7.2** Effective seismic weight: number or title; change: 15 percent of snow where pf exceeds 45 psf (was 20 percent over 30 psf), snow now strength level
 - **12.8.1** Seismic base shear: number or title
 - **12.8.1.1** Calculation of seismic response coefficient: number or title
@@ -145,6 +147,8 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **7.7.3.3** Extension of d or 12db past the point where reinforcement is no longer required: number or title
 - **7.7.3.4** Continuing reinforcement embedded ld past the point where bars are terminated: number or title
 - **7.7.3.5** Termination of flexural tension reinforcement in a tension zone: number or title
+- **8.4.4.2** Factored two-way shear stress due to shear and moment transfer: number or title
+- **8.6.1.1** Minimum flexural reinforcement in nonprestressed two-way slabs: number or title
 - **9.3.3.1** Net tensile strain in a beam: number or title
 - **9.4.3.2** Critical section for shear: number or title
 - **9.6.1.2** Minimum flexural reinforcement: number or title
@@ -163,8 +167,13 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **Eq. 11.8.3.1d** Factored moment including second-order deflection: number or title
 - **13.3.7** Walls as grade beams and retaining walls: number or title
 - **13.3.7.3** Stem reinforcement development into the footing: number or title
+- **14.1.4** Plain concrete in Seismic Design Categories D, E and F: number or title
+- **14.3.2.1** Footing thickness: number or title
+- **14.4.3.2** Critical sections for shear in plain footings: number or title
+- **14.5.1.7** Overall thickness where cast against soil: number or title
 - **14.5.2.1** Nominal flexural strength of plain concrete: number or title
 - **Eq. 14.5.2.1a** Flexure, tension face controls: number or title
+- **Table 14.5.5.1** Nominal shear strength of plain concrete: number or title
 - **18.2.5** Concrete in special moment frames and special structural walls: number or title
 - **18.2.6** Reinforcement in special seismic systems: number or title
 - **18.7.5.2** Configuration of transverse reinforcement: number or title
@@ -198,6 +207,8 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **22.5.1.2** Upper limit on shear reinforcement: number or title
 - **22.5.2.2** Effective depth of round sections in shear: number or title
 - **22.5.8.5.3** Shear strength from perpendicular stirrups: number or title
+- **22.6.4.1** Critical section for two-way shear: number or title
+- **22.6.5.3** Column location factor alpha_s: number or title
 - **22.8.3.2** Design bearing strength: number or title
 - **23.2.7** Angle between a strut and a tie: number or title
 - **Eq. 23.4.3** Effective compressive strength of a strut: number or title
@@ -309,7 +320,10 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 
 - **Table 601** Fire-resistance rating requirements for building elements (hours): number or title; row `I-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 3, 3, 3, 0, 2, 1.5; row `I-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `II-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 1, 1, 0, 1, 1; row `II-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 0, 0, 0, 0, 0; row `III-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 2, 1, 0, 1, 1; row `III-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 2, 0, 0, 0, 0; row `IV-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 3, 3, 3, 0, 2, 1.5; row `IV-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `IV-C` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `IV-HT` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = -, 2, 1, -, -, -; row `V-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 1, 1, 0, 1, 1; row `V-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 0, 0, 0, 0, 0; note: footnotes (paraphrase, verify): a frame and bearing walls may drop 1 h where they carry a roof only; b roof framing in most groups (not F-1, H, M, S-1) need not be protected where every part is 20 ft or more above the floor below; c heavy timber may be used where 1 h or less is required; d interior nonbearing walls per 703 and the separation provisions of ch. 7; e and f exterior bearing walls also at least the rating from Table 602 for fire separation distance; g IV-HT interior bearing walls 1 h, or heavy timber per 2304.11
 - **Table 602** Fire-resistance rating requirements for exterior walls based on fire separation distance (hours): number or title; row `X_lt_5 all` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 I-A` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 others` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 I-A_I-B` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 II-B_V-B` → rH, rFMS, rOther = 1, 0, 0; row `10_le_X_lt_30 others` → rH, rFMS, rOther = 1, 1, 1; row `X_ge_30 all` → rH, rFMS, rOther = 0, 0, 0; note: load-bearing exterior walls also meet Table 601; group R-3 and U under 10 ft to 30 ft and some group B and R rows have footnote reductions; open-parking and fire-wall cases excluded
+- **1806.1** Load combinations: number or title
 - **Table 1806.2** Presumptive load-bearing values: note: clay and silt sliding uses cohesion 130 psf instead of a friction coefficient
+- **1809.4** Depth and width of footings: number or title
+- **1809.5** Frost protection: number or title
 
 ## IBC 2024
 
@@ -319,7 +333,10 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 - **Table 705.5** Fire-resistance rating requirements for exterior walls based on fire separation distance (hours): number or title; row `X_lt_5 all` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 I-A` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 others` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 I-A_I-B` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 II-B_V-B` → rH, rFMS, rOther = 1, 0, 0; row `10_le_X_lt_30 others` → rH, rFMS, rOther = 1, 1, 1; row `X_ge_30 all` → rH, rFMS, rOther = 0, 0, 0; note: load-bearing exterior walls also meet Table 601; group R-3 and U under 10 ft to 30 ft and some group B and R rows have footnote reductions; open-parking and fire-wall cases excluded
 - **Table 1604.3** Deflection limits: note: floors L/360 live, L/240 dead + live; roofs L/240 snow or roof live (L/360 plaster ceiling), L/180 total; note d: dry wood may use 0.5D in place of D; for a cantilever L is twice its length
 - **1605** Load combinations: change: refers to ASCE 7 combinations; IBC alternative allowable stress combinations dropped
+- **1806.1** Load combinations: number or title
 - **Table 1806.2** Presumptive load-bearing values: note: clay and silt sliding uses cohesion 130 psf instead of a friction coefficient
+- **1809.4** Depth and width of footings: number or title
+- **1809.5** Frost protection: number or title
 - **2304.10** Connectors and fasteners: number or title
 
 Computed differences from IBC 2021:

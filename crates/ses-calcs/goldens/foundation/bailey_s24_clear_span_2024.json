@@ -3,26 +3,7 @@
   "version": "3.0.0",
   "input": {
     "allowable_pressure_psf": 1500.0,
-    "areas": [
-      {
-        "cases": [
-          {
-            "load": "dead",
-            "unit": "psf",
-            "value": 15.0
-          },
-          {
-            "load": "snow",
-            "unit": "psf",
-            "value": 53.76
-          }
-        ],
-        "height_ft": 13.21,
-        "label": "Truss roof",
-        "source": "entered",
-        "width_ft": 20.05
-      }
-    ],
+    "areas": [],
     "asce7": "",
     "axial": [
       {
@@ -30,17 +11,32 @@
           {
             "load": "dead",
             "unit": "lb",
-            "value": 96.0
+            "value": 4068.0
+          },
+          {
+            "load": "snow",
+            "unit": "lb",
+            "value": 14239.0
+          },
+          {
+            "load": "roof_live",
+            "unit": "lb",
+            "value": 5297.0
+          },
+          {
+            "load": "wind",
+            "unit": "lb",
+            "value": -9985.0
           }
         ],
-        "label": "6x6 post, 13 ft",
+        "label": "6x6 post, from the post sheet",
         "source": "entered"
       }
     ],
     "bar": "N4",
     "bars_b": 3.0,
     "bars_l": 3.0,
-    "both_ways": true,
+    "both_ways": false,
     "cross_spacing_in": 0.0,
     "depth_in": 30.0,
     "far_ft": 10.0,
@@ -1324,21 +1320,21 @@
         {
           "capacity": 1500.0,
           "combo": "D + 0.7S",
-          "demand": 3833.108533074074,
+          "demand": 3832.8990740740737,
           "name": "Bearing",
-          "ratio": 2.5554056887160495,
+          "ratio": 2.5552660493827157,
           "unit": "psf"
         },
         {
-          "capacity": 5365.203796296297,
-          "combo": "nothing acts",
-          "demand": 0.0,
+          "capacity": 3218.577777777777,
+          "combo": "0.6D + 0.6W",
+          "demand": 5991.0,
           "name": "Uplift",
-          "ratio": 0.0,
+          "ratio": 1.8613811483332876,
           "unit": "lb"
         },
         {
-          "capacity": 5365.203796296297,
+          "capacity": 5364.296296296296,
           "combo": "nothing acts",
           "demand": 0.0,
           "name": "Overturning",
@@ -1346,7 +1342,7 @@
           "unit": "ft·lb"
         },
         {
-          "capacity": 1688.5231712962964,
+          "capacity": 1688.296296296296,
           "combo": "nothing acts",
           "demand": 0.0,
           "name": "Sliding",
@@ -1356,23 +1352,23 @@
         {
           "capacity": 3505.4243680330633,
           "combo": "1.2D + S",
-          "demand": 2143.8803125925933,
+          "demand": 2143.770370370371,
           "name": "Bending",
-          "ratio": 0.6115893790615574,
+          "ratio": 0.6115580156057587,
           "unit": "ft·lb"
         },
         {
           "capacity": 3505.4243680330633,
-          "combo": "nothing acts",
-          "demand": 0.0,
+          "combo": "1.2D + 0.5Lr + W",
+          "demand": 153.58024691358025,
           "name": "Bending, top",
-          "ratio": 0.0,
+          "ratio": 0.04381216959467764,
           "unit": "ft·lb"
         },
         {
           "capacity": 8413.018483279351,
           "combo": "1.4D",
-          "demand": 3.2744322376999774e-13,
+          "demand": 3.2737269685235834e-13,
           "name": "One-way shear",
           "ratio": 0.0,
           "unit": "lb"
@@ -1380,17 +1376,17 @@
         {
           "capacity": 87.63560920082658,
           "combo": "1.2D + S",
-          "demand": 20.93633117766204,
+          "demand": 20.935257523148145,
           "name": "Two-way shear",
-          "ratio": 0.2389021011959208,
+          "ratio": 0.2388898498459994,
           "unit": "psi"
         },
         {
           "capacity": 212160.0,
           "combo": "1.2D + S",
-          "demand": 19294.922813333334,
+          "demand": 19293.933333333334,
           "name": "Bearing on concrete",
-          "ratio": 0.09094514900703872,
+          "ratio": 0.09094048516842634,
           "unit": "lb"
         },
         {
@@ -1446,11 +1442,11 @@
           0.0
         ],
         "p": [
-          4068.9075000000003,
+          4068.0,
           0.0,
-          14238.90048,
-          0.0,
-          0.0,
+          14239.0,
+          5297.0,
+          -9985.0,
           0.0
         ],
         "point": [
@@ -1479,19 +1475,19 @@
       ],
       "optimized": {
         "governs": "Depth and width",
-        "label": "42 × 42 × 10 in with (4) #4 each way",
+        "label": "54 × 54 × 10 in with (5) #4 each way",
         "passes": true,
         "pick": {
           "bar": "N4",
-          "bars_b": 4.0,
-          "bars_l": 4.0,
+          "bars_b": 5.0,
+          "bars_l": 5.0,
           "cross_spacing_in": 0.0,
-          "length_ft": 3.5,
+          "length_ft": 4.5,
           "thickness_in": 10.0,
-          "width_ft": 3.5
+          "width_ft": 4.5
         },
         "ratio": 1.0,
-        "volume_cf": 10.208333333333334
+        "volume_cf": 16.875
       },
       "passes": false,
       "punching": {
@@ -1506,74 +1502,176 @@
         "phi_vc_psi": 87.63560920082658,
         "reinforced": false
       },
-      "ratio": 2.5554056887160495,
+      "ratio": 2.5552660493827157,
       "service": [
         {
           "contact_ft": 2.0,
           "e_ft": 0.0,
-          "hold": 5365.203796296297,
+          "hold": 5364.296296296296,
           "m": 0.0,
-          "n": 5365.203796296297,
+          "n": 5364.296296296296,
           "name": "D",
           "over": 0.0,
           "q_allow": 1500.0,
-          "q_demand": 1341.3009490740742,
-          "q_max": 1341.3009490740742,
-          "q_min": 1341.3009490740742,
-          "resist": 5365.203796296297,
+          "q_demand": 1341.074074074074,
+          "q_max": 1341.074074074074,
+          "q_min": 1341.074074074074,
+          "resist": 5364.296296296296,
           "slide": 0.0,
-          "slide_hold": 1688.5231712962964,
+          "slide_hold": 1688.296296296296,
           "uplift": 0.0
         },
         {
           "contact_ft": 2.0,
           "e_ft": 0.0,
-          "hold": 5365.203796296297,
+          "hold": 5364.296296296296,
           "m": 0.0,
-          "n": 15332.434132296296,
+          "n": 10661.296296296296,
+          "name": "D + Lr",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 2665.324074074074,
+          "q_max": 2665.324074074074,
+          "q_min": 2665.324074074074,
+          "resist": 10661.296296296296,
+          "slide": 0.0,
+          "slide_hold": 3012.546296296296,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 2.0,
+          "e_ft": 0.0,
+          "hold": 5364.296296296296,
+          "m": 0.0,
+          "n": 15331.596296296295,
           "name": "D + 0.7S",
           "over": 0.0,
           "q_allow": 1500.0,
-          "q_demand": 3833.108533074074,
-          "q_max": 3833.108533074074,
-          "q_min": 3833.108533074074,
-          "resist": 15332.434132296296,
+          "q_demand": 3832.8990740740737,
+          "q_max": 3832.8990740740737,
+          "q_min": 3832.8990740740737,
+          "resist": 15331.596296296295,
           "slide": 0.0,
-          "slide_hold": 4180.330755296296,
+          "slide_hold": 4180.121296296296,
           "uplift": 0.0
         },
         {
           "contact_ft": 2.0,
           "e_ft": 0.0,
-          "hold": 5365.203796296297,
+          "hold": 5364.296296296296,
           "m": 0.0,
-          "n": 12840.626548296297,
+          "n": 9337.046296296296,
+          "name": "D + 0.75Lr",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 2334.261574074074,
+          "q_max": 2334.261574074074,
+          "q_min": 2334.261574074074,
+          "resist": 9337.046296296296,
+          "slide": 0.0,
+          "slide_hold": 2681.483796296296,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 2.0,
+          "e_ft": 0.0,
+          "hold": 5364.296296296296,
+          "m": 0.0,
+          "n": 12839.771296296296,
           "name": "D + 0.525S",
           "over": 0.0,
           "q_allow": 1500.0,
-          "q_demand": 3210.1566370740743,
-          "q_max": 3210.1566370740743,
-          "q_min": 3210.1566370740743,
-          "resist": 12840.626548296297,
+          "q_demand": 3209.942824074074,
+          "q_max": 3209.942824074074,
+          "q_min": 3209.942824074074,
+          "resist": 12839.771296296296,
           "slide": 0.0,
-          "slide_hold": 3557.3788592962965,
+          "slide_hold": 3557.165046296296,
           "uplift": 0.0
+        },
+        {
+          "contact_ft": 0.0,
+          "e_ft": 0.0,
+          "hold": 5364.296296296296,
+          "m": 0.0,
+          "n": -626.7037037037044,
+          "name": "D + 0.6W",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 0.0,
+          "q_max": 0.0,
+          "q_min": 0.0,
+          "resist": 5364.296296296296,
+          "slide": 0.0,
+          "slide_hold": 347.2222222222222,
+          "uplift": 5991.0
         },
         {
           "contact_ft": 2.0,
           "e_ft": 0.0,
-          "hold": 5365.203796296297,
+          "hold": 5364.296296296296,
           "m": 0.0,
-          "n": 6789.093844296297,
+          "n": 4843.796296296296,
+          "name": "D + 0.75Lr + 0.45W",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 1210.949074074074,
+          "q_max": 1210.949074074074,
+          "q_min": 1210.949074074074,
+          "resist": 5364.296296296296,
+          "slide": 0.0,
+          "slide_hold": 1558.171296296296,
+          "uplift": 520.5
+        },
+        {
+          "contact_ft": 2.0,
+          "e_ft": 0.0,
+          "hold": 5364.296296296296,
+          "m": 0.0,
+          "n": 8346.521296296296,
+          "name": "D + 0.525S + 0.45W",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 2086.630324074074,
+          "q_max": 2086.630324074074,
+          "q_min": 2086.630324074074,
+          "resist": 8346.521296296296,
+          "slide": 0.0,
+          "slide_hold": 2433.852546296296,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 0.0,
+          "e_ft": 0.0,
+          "hold": 3218.577777777777,
+          "m": 0.0,
+          "n": -2772.422222222223,
+          "name": "0.6D + 0.6W",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 0.0,
+          "q_max": 0.0,
+          "q_min": 0.0,
+          "resist": 3218.577777777777,
+          "slide": 0.0,
+          "slide_hold": 347.2222222222222,
+          "uplift": 5991.0
+        },
+        {
+          "contact_ft": 2.0,
+          "e_ft": 0.0,
+          "hold": 5364.296296296296,
+          "m": 0.0,
+          "n": 6788.196296296295,
           "name": "D + 0.1S",
           "over": 0.0,
           "q_allow": 1500.0,
-          "q_demand": 1697.2734610740742,
-          "q_max": 1697.2734610740742,
-          "q_min": 1697.2734610740742,
-          "resist": 6789.093844296297,
+          "q_demand": 1697.0490740740738,
+          "q_max": 1697.0490740740738,
+          "q_min": 1697.0490740740738,
+          "resist": 6788.196296296295,
           "slide": 0.0,
-          "slide_hold": 2044.4956832962964,
+          "slide_hold": 2044.271296296296,
           "uplift": 0.0
         }
       ],
@@ -1621,7 +1719,7 @@
             }
           ],
           "result": "shear: none;  moment: none",
-          "subst": "P: D 4,069 lb, S 14,239 lb",
+          "subst": "P: D 4,068 lb, S 14,239 lb, Lr 5,297 lb, W -9,985 lb",
           "title": "Loads by case"
         },
         {
@@ -1644,7 +1742,7 @@
         {
           "check": {
             "ok": false,
-            "ratio": 2.5554056887160495,
+            "ratio": 2.5552660493827157,
             "text": "3,833 ≤ 1,500 psf"
           },
           "formula": "e = M/N ≤ B/6;  q = N/(B·L)·(1 + 6e/B)",
@@ -1670,14 +1768,35 @@
               "title": "Presumptive load-bearing values"
             }
           ],
-          "result": "e = 0.0000 ft;  q = 3833.1 psf",
-          "subst": "e = 0.0 ft·lb / 15332.4 lb;  q = 15332.4 lb / (2 ft × 2 ft) × (1 + 6 × 0.0000 ft / 2 ft)",
+          "result": "e = 0.0000 ft;  q = 3832.9 psf",
+          "subst": "e = 0.0 ft·lb / 15331.6 lb;  q = 15331.6 lb / (2 ft × 2 ft) × (1 + 6 × 0.0000 ft / 2 ft)",
           "title": "Soil bearing"
+        },
+        {
+          "check": {
+            "ok": false,
+            "ratio": 1.8613811483332876,
+            "text": "5,991 ≤ 3,219 lb"
+          },
+          "formula": "T ≤ (dead load factor) × ΣD",
+          "n": "5",
+          "note": "0.6D + 0.6W. The 0.6 on dead load is the safety margin; the post, its base and the anchor bolt must carry T down to the footing.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Allowable stress combinations"
+            }
+          ],
+          "result": "net on the soil -2,772 lb",
+          "subst": "T = 5,991 lb;  dead load held = 3,219 lb",
+          "title": "Uplift"
         },
         {
           "check": null,
           "formula": "qu = N/(B·L);  qnet = qu − w",
-          "n": "5",
+          "n": "6",
           "note": "1.2D + S. w is the footing and the soil on it: they press on the ground right below and bend nothing.",
           "refs": [
             {
@@ -1693,14 +1812,14 @@
               "title": "Design for factored loads and induced reactions"
             }
           ],
-          "result": "qu = 5169.3 psf;  qnet = 4823.7 psf",
-          "subst": "qu = 20677.1 lb / 4.000 ft²;  qnet = 5169.3 psf − 345.6 psf",
+          "result": "qu = 5169.0 psf;  qnet = 4823.5 psf",
+          "subst": "qu = 20676.2 lb / 4.000 ft²;  qnet = 5169.0 psf − 345.6 psf",
           "title": "Factored load and net soil pressure"
         },
         {
           "check": null,
           "formula": "ℓd = (3/40)(fy/λ√f′c)·ψs/((cb/db) ≤ 2.5)·db ≥ 12 in;  room = ℓ − cover",
-          "n": "6",
+          "n": "7",
           "note": "The bars cannot reach their strength where the footing bends, so bending is checked as plain concrete. They still hold a crack together.",
           "refs": [
             {
@@ -1723,43 +1842,10 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.6115893790615574,
+            "ratio": 0.6115580156057587,
             "text": "Mu = 2,144 ≤ 3,505 ft·lb"
           },
           "formula": "Mu = qnet·L·ℓ²/2;  φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
-          "n": "7",
-          "note": "1.2D + S. Mu is the net pressure on the 0.667 ft past the critical section, times its arm. Plain concrete: 5 in past the critical section is too short to develop them (13.1 in needed).",
-          "refs": [
-            {
-              "confirm": false,
-              "loc": "Table 13.2.7.1",
-              "source": "Aci",
-              "title": "Location of the critical section"
-            },
-            {
-              "confirm": false,
-              "loc": "14.5.2.1",
-              "source": "Aci",
-              "title": "Flexural strength of plain concrete"
-            },
-            {
-              "confirm": false,
-              "loc": "14.5.1.7",
-              "source": "Aci",
-              "title": "Thickness where cast against soil"
-            }
-          ],
-          "result": "Mu = 2143.9 ft·lb;  φMn = 3,505 ft·lb",
-          "subst": "Mu = 4823.73 psf × 2 ft × (0.6667 ft)² / 2;  φMn = 0.6 × 5 × 54.772 psi × 24 in × (8 in)² / 6",
-          "title": "Bending across B"
-        },
-        {
-          "check": {
-            "ok": true,
-            "ratio": 0.6115893790615574,
-            "text": "Mu = 2,144 ≤ 3,505 ft·lb"
-          },
-          "formula": "Mu = qnet·B·ℓ²/2;  φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
           "n": "8",
           "note": "1.2D + S. Mu is the net pressure on the 0.667 ft past the critical section, times its arm. Plain concrete: 5 in past the critical section is too short to develop them (13.1 in needed).",
           "refs": [
@@ -1782,9 +1868,63 @@
               "title": "Thickness where cast against soil"
             }
           ],
-          "result": "Mu = 2143.9 ft·lb;  φMn = 3,505 ft·lb",
-          "subst": "Mu = 4823.73 psf × 2 ft × (0.6667 ft)² / 2;  φMn = 0.6 × 5 × 54.772 psi × 24 in × (8 in)² / 6",
+          "result": "Mu = 2143.8 ft·lb;  φMn = 3,505 ft·lb",
+          "subst": "Mu = 4823.48 psf × 2 ft × (0.6667 ft)² / 2;  φMn = 0.6 × 5 × 54.772 psi × 24 in × (8 in)² / 6",
+          "title": "Bending across B"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.6115580156057586,
+            "text": "Mu = 2,144 ≤ 3,505 ft·lb"
+          },
+          "formula": "Mu = qnet·B·ℓ²/2;  φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
+          "n": "9",
+          "note": "1.2D + S. Mu is the net pressure on the 0.667 ft past the critical section, times its arm. Plain concrete: 5 in past the critical section is too short to develop them (13.1 in needed).",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 13.2.7.1",
+              "source": "Aci",
+              "title": "Location of the critical section"
+            },
+            {
+              "confirm": false,
+              "loc": "14.5.2.1",
+              "source": "Aci",
+              "title": "Flexural strength of plain concrete"
+            },
+            {
+              "confirm": false,
+              "loc": "14.5.1.7",
+              "source": "Aci",
+              "title": "Thickness where cast against soil"
+            }
+          ],
+          "result": "Mu = 2143.8 ft·lb;  φMn = 3,505 ft·lb",
+          "subst": "Mu = 4823.48 psf × 2 ft × (0.6667 ft)² / 2;  φMn = 0.6 × 5 × 54.772 psi × 24 in × (8 in)² / 6",
           "title": "Bending along L"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.04381216959467764,
+            "text": "154 ≤ 3,505 ft·lb"
+          },
+          "formula": "Mu = (w − q)·b·ℓ²/2 where the soil lets go;  φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
+          "n": "10",
+          "note": "1.2D + 0.5Lr + W. The footing and its soil hang from the support. There are no top bars, so plain concrete carries it.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "14.5.2.1",
+              "source": "Aci",
+              "title": "Flexural strength of plain concrete"
+            }
+          ],
+          "result": "4% used",
+          "subst": "Mu = 154 ft·lb;  φMn = 3,505 ft·lb",
+          "title": "Bending with tension in the top"
         },
         {
           "check": {
@@ -1793,7 +1933,7 @@
             "text": "Vu = 0 ≤ 8,413 lb"
           },
           "formula": "φVn = φ·(4/3)·λ√f′c·b·(t − 2 in)",
-          "n": "9",
+          "n": "11",
           "note": "1.4D. Cut 8.00 in from the critical section for bending; the cantilever is 8.00 in, so the cut is off the footing and nothing shears.",
           "refs": [
             {
@@ -1816,11 +1956,11 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.2389021011959208,
+            "ratio": 0.2388898498459994,
             "text": "20.9 ≤ 87.6 psi"
           },
           "formula": "Vu = qnet·(B·L − c1·c2);  bo = 2(c1 + c2);  φvn = φ·(4/3 + 8/3β ≤ 8/3)·λ√f′c;  vu = Vu/(bo·h) + γv·M·(c1/2)/Jc",
-          "n": "10",
+          "n": "12",
           "note": "1.2D + S. The support pushes a pyramid through the footing; soil under the pyramid does not count in Vu.",
           "refs": [
             {
@@ -1836,18 +1976,18 @@
               "title": "Moment transferred by eccentric shear"
             }
           ],
-          "result": "Vu = 10719.4 lb;  bo = 64.000 in;  φv = 87.6 psi;  vu = 20.94 psi",
-          "subst": "Vu = 4823.73 psf × (4.000 ft² − 1.7778 ft²);  bo = 2 × (16.000 in + 16.000 in);  φv = 0.6 × 2.6667 × 54.772 psi;  vu = 10719.4 lb / (64.000 in × 8.000 in) + 0.4000 × 0.0 in·lb × 8.0000 in / 23210.7 in⁴",
+          "result": "Vu = 10718.9 lb;  bo = 64.000 in;  φv = 87.6 psi;  vu = 20.94 psi",
+          "subst": "Vu = 4823.48 psf × (4.000 ft² − 1.7778 ft²);  bo = 2 × (16.000 in + 16.000 in);  φv = 0.6 × 2.6667 × 54.772 psi;  vu = 10718.9 lb / (64.000 in × 8.000 in) + 0.4000 × 0.0 in·lb × 8.0000 in / 23210.7 in⁴",
           "title": "Two-way shear"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.09094514900703872,
-            "text": "Pu = 19,295 ≤ 212,160 lb"
+            "ratio": 0.09094048516842634,
+            "text": "Pu = 19,294 ≤ 212,160 lb"
           },
           "formula": "φBn = φ·0.85f′c·A1·(√(A2/A1) ≤ 2)",
-          "n": "11",
+          "n": "13",
           "note": "1.2D + S. A2 = 576 in²: the load spreads 2 to 1 through the footing until it meets an edge.",
           "refs": [
             {
@@ -1874,7 +2014,7 @@
             "text": "thickness, plain concrete: 8 needed, 10 there"
           },
           "formula": "t ≥ 8 in plain;  d ≥ 6 in with bars",
-          "n": "12",
+          "n": "14",
           "note": "",
           "refs": [
             {
@@ -1907,7 +2047,7 @@
             "text": "frost depth: 30 ≥ 30 in"
           },
           "formula": "D ≥ frost depth and 12 in;  B ≥ 12 in",
-          "n": "13",
+          "n": "15",
           "note": "D is from grade to the underside of the footing.",
           "refs": [
             {
@@ -1932,86 +2072,188 @@
         {
           "m": 0.0,
           "m_2": 0.0,
-          "mu_b": 655.4103024691358,
-          "mu_l": 655.410302469136,
+          "mu_b": 655.2691358024692,
+          "mu_l": 655.2691358024692,
           "mu_top": 0.0,
-          "n": 7511.285314814815,
+          "n": 7510.014814814814,
           "name": "1.4D",
-          "pu": 5898.692722222222,
-          "q_left": 1877.8213287037038,
-          "q_right": 1877.8213287037038,
-          "vu_2": 3277.0515123456794,
-          "vu_2_psi": 6.400491235050155,
-          "vu_b": 3.2744322376999774e-13,
-          "vu_l": 3.2744322376999774e-13,
+          "pu": 5897.4222222222215,
+          "q_left": 1877.5037037037034,
+          "q_right": 1877.5037037037034,
+          "vu_2": 3276.3456790123455,
+          "vu_2_psi": 6.399112654320987,
+          "vu_b": 3.2737269685235834e-13,
+          "vu_l": 3.2737269685235834e-13,
           "w_psf": 403.1481481481481
         },
         {
           "m": 0.0,
           "m_2": 0.0,
-          "mu_b": 561.7802592592594,
-          "mu_l": 561.7802592592594,
+          "mu_b": 855.937037037037,
+          "mu_l": 855.937037037037,
           "mu_top": 0.0,
-          "n": 6438.244555555556,
-          "name": "1.2D",
-          "pu": 5056.022333333333,
-          "q_left": 1609.561138888889,
-          "q_right": 1609.561138888889,
-          "vu_2": 2808.901296296297,
-          "vu_2_psi": 5.486135344328705,
-          "vu_b": 2.806656203742838e-13,
-          "vu_l": 2.806656203742838e-13,
+          "n": 9085.655555555553,
+          "name": "1.2D + 0.5Lr",
+          "pu": 7703.433333333333,
+          "q_left": 2271.4138888888883,
+          "q_right": 2271.4138888888883,
+          "vu_2": 4279.685185185184,
+          "vu_2_psi": 8.358760127314813,
+          "vu_b": 4.2762645276657916e-13,
+          "vu_l": 4.2762645276657916e-13,
           "w_psf": 345.5555555555555
         },
         {
           "m": 0.0,
           "m_2": 0.0,
-          "mu_b": 1036.4102752592598,
-          "mu_l": 1036.4102752592596,
+          "mu_b": 1036.2925925925929,
+          "mu_l": 1036.2925925925927,
           "mu_top": 0.0,
-          "n": 10709.914699555557,
+          "n": 10708.855555555554,
           "name": "1.2D + 0.3S",
-          "pu": 9327.692477333334,
-          "q_left": 2677.478674888889,
-          "q_right": 2677.478674888889,
-          "vu_2": 5182.051376296296,
-          "vu_2_psi": 10.121194094328704,
-          "vu_b": 5.177909477479167e-13,
-          "vu_l": 5.177909477479167e-13,
+          "pu": 9326.633333333333,
+          "q_left": 2677.2138888888885,
+          "q_right": 2677.2138888888885,
+          "vu_2": 5181.462962962962,
+          "vu_2_psi": 10.120044849537035,
+          "vu_b": 5.177321534451569e-13,
+          "vu_l": 5.177321534451569e-13,
           "w_psf": 345.5555555555555
         },
         {
           "m": 0.0,
           "m_2": 0.0,
-          "mu_b": 2143.8803125925933,
-          "mu_l": 2143.8803125925933,
+          "mu_b": 1503.3481481481485,
+          "mu_l": 1503.3481481481483,
           "mu_top": 0.0,
-          "n": 20677.145035555557,
+          "n": 14912.355555555554,
+          "name": "1.2D + 1.6Lr",
+          "pu": 13530.133333333335,
+          "q_left": 3728.0888888888885,
+          "q_right": 3728.0888888888885,
+          "vu_2": 7516.74074074074,
+          "vu_2_psi": 14.681134259259258,
+          "vu_b": 7.510732776457491e-13,
+          "vu_l": 7.510732776457491e-13,
+          "w_psf": 345.5555555555555
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 948.6259259259258,
+          "mu_l": 948.6259259259259,
+          "mu_top": 0.0,
+          "n": 9919.855555555554,
+          "name": "1.2D + 1.6Lr + 0.5W",
+          "pu": 8537.633333333335,
+          "q_left": 2479.9638888888885,
+          "q_right": 2479.9638888888885,
+          "vu_2": 4743.129629629629,
+          "vu_2_psi": 9.263925057870368,
+          "vu_b": 4.739338551236944e-13,
+          "vu_l": 4.739338551236944e-13,
+          "w_psf": 345.5555555555555
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 2143.770370370371,
+          "mu_l": 2143.7703703703705,
+          "mu_top": 0.0,
+          "n": 20676.155555555553,
           "name": "1.2D + S",
-          "pu": 19294.922813333334,
-          "q_left": 5169.286258888889,
-          "q_right": 5169.286258888889,
-          "vu_2": 10719.401562962965,
-          "vu_2_psi": 20.93633117766204,
-          "vu_b": 1.0710833782863935e-12,
-          "vu_l": 1.0710833782863935e-12,
+          "pu": 19293.933333333334,
+          "q_left": 5169.038888888888,
+          "q_right": 5169.038888888888,
+          "vu_2": 10718.85185185185,
+          "vu_2_psi": 20.935257523148145,
+          "vu_b": 1.071028451112473e-12,
+          "vu_l": 1.071028451112473e-12,
           "w_psf": 345.5555555555555
         },
         {
           "m": 0.0,
           "m_2": 0.0,
-          "mu_b": 799.0952672592592,
-          "mu_l": 799.0952672592595,
+          "mu_b": 1589.0481481481484,
+          "mu_l": 1589.0481481481481,
           "mu_top": 0.0,
-          "n": 8574.079627555555,
+          "n": 15683.655555555553,
+          "name": "1.2D + S + 0.5W",
+          "pu": 14301.433333333334,
+          "q_left": 3920.9138888888883,
+          "q_right": 3920.9138888888883,
+          "vu_2": 7945.24074074074,
+          "vu_2_psi": 15.518048321759258,
+          "vu_b": 7.938890285904182e-13,
+          "vu_l": 7.938890285904182e-13,
+          "w_psf": 345.5555555555555
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 0.0,
+          "mu_l": 0.0,
+          "mu_top": 153.58024691358025,
+          "n": -899.3444444444458,
+          "name": "1.2D + 0.5Lr + W",
+          "pu": -2281.5666666666666,
+          "q_left": 0.0,
+          "q_right": 0.0,
+          "vu_2": 0.0,
+          "vu_2_psi": 0.0,
+          "vu_b": 0.0,
+          "vu_l": 0.0,
+          "w_psf": 345.5555555555555
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 0.0,
+          "mu_l": 0.0,
+          "mu_top": 73.15185185185202,
+          "n": 723.855555555554,
+          "name": "1.2D + 0.3S + W",
+          "pu": -658.3666666666668,
+          "q_left": 180.9638888888885,
+          "q_right": 180.9638888888885,
+          "vu_2": 0.0,
+          "vu_2_psi": 0.0,
+          "vu_b": 3.6546691598952515e-14,
+          "vu_l": 0.0,
+          "w_psf": 345.5555555555555
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 0.0,
+          "mu_l": 0.0,
+          "mu_top": 115.18518518518519,
+          "n": -5157.133333333334,
+          "name": "0.9D + W",
+          "pu": -6193.8,
+          "q_left": 0.0,
+          "q_right": 0.0,
+          "vu_2": 0.0,
+          "vu_2_psi": 0.0,
+          "vu_b": 0.0,
+          "vu_l": 0.0,
+          "w_psf": 259.16666666666663
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 798.9759259259259,
+          "mu_l": 798.9759259259259,
+          "mu_top": 0.0,
+          "n": 8573.005555555554,
           "name": "1.2D + 0.15S",
-          "pu": 7191.857405333333,
-          "q_left": 2143.5199068888887,
-          "q_right": 2143.5199068888887,
-          "vu_2": 3995.4763362962963,
-          "vu_2_psi": 7.803664719328704,
-          "vu_b": 3.992282840611002e-13,
-          "vu_l": 3.992282840611002e-13,
+          "pu": 7190.783333333333,
+          "q_left": 2143.2513888888884,
+          "q_right": 2143.2513888888884,
+          "vu_2": 3994.879629629629,
+          "vu_2_psi": 7.802499276620369,
+          "vu_b": 3.9916866108787485e-13,
+          "vu_l": 3.9916866108787485e-13,
           "w_psf": 345.5555555555555
         }
       ]
@@ -2019,13 +2261,13 @@
     "governing": [
       {
         "label": "Bearing",
-        "ratio": 2.5554056887160495,
+        "ratio": 2.5552660493827157,
         "ok": false
       },
       {
         "label": "Uplift",
-        "ratio": 0.0,
-        "ok": true
+        "ratio": 1.8613811483332876,
+        "ok": false
       },
       {
         "label": "Overturning",
@@ -2039,12 +2281,12 @@
       },
       {
         "label": "Bending",
-        "ratio": 0.6115893790615574,
+        "ratio": 0.6115580156057587,
         "ok": true
       },
       {
         "label": "Bending, top",
-        "ratio": 0.0,
+        "ratio": 0.04381216959467764,
         "ok": true
       },
       {
@@ -2054,12 +2296,12 @@
       },
       {
         "label": "Two-way shear",
-        "ratio": 0.2389021011959208,
+        "ratio": 0.2388898498459994,
         "ok": true
       },
       {
         "label": "Bearing on concrete",
-        "ratio": 0.09094514900703872,
+        "ratio": 0.09094048516842634,
         "ok": true
       },
       {
