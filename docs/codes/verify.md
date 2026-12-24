@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 16 editions, 1343 provisions, 304 equations (each with golden cases), 1565 table rows.
+Library: 16 editions, 1347 provisions, 304 equations (each with golden cases), 1565 table rows.
 
 ## ASCE 7-16
 
@@ -42,6 +42,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **12.8.4** Horizontal distribution of forces: number or title
 - **12.8.4.1** Inherent torsion: number or title
 - **12.8.4.2** Accidental torsion: number or title
+- **12.10.1** Diaphragm design: note: at openings and re-entrant corners the edge (chord) forces must pass through the diaphragm within its shear and tension capacity
 - **12.14.1.1** Simplified design procedure limitations: number or title
 - **12.14.7.4** Diaphragms: number or title
 - **12.14.8.1** Seismic base shear: number or title
@@ -114,6 +115,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **12.8.4** Horizontal distribution of forces: number or title
 - **12.8.4.1** Inherent torsion: number or title
 - **12.8.4.2** Accidental torsion: number or title
+- **12.10.1** Diaphragm design: note: at openings and re-entrant corners the edge (chord) forces must pass through the diaphragm within its shear and tension capacity
 - **12.12.1** Story drift limit: number or title
 - **12.14.1.1** Simplified design procedure limitations: number or title
 - **12.14.7.4** Diaphragms: number or title

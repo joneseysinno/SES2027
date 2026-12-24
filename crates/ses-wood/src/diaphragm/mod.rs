@@ -10,6 +10,7 @@
 mod checks;
 pub mod joints;
 pub mod lines;
+mod openings;
 pub mod options;
 pub mod own;
 mod statics;
@@ -22,6 +23,7 @@ pub use checks::{
 };
 pub use joints::{DragClip, Joints, SpliceKind};
 pub use lines::{Distribution, Loads, Piece, Point, Station};
+pub use openings::{OpeningEnd, OpeningResult, OpeningSide};
 pub use options::{Schedule, ScheduleOption, size_options};
 pub use statics::{
     ChordSplice, Geometry, LoadCaseForce, MultiBayResult, Opening, StaticsResult, analyze,
@@ -289,6 +291,13 @@ pub struct WoodDiaphragmInput {
 
     #[serde(default)]
     pub openings: Vec<Opening>,
+    /// Block every panel edge in the sub-diaphragms around the openings,
+    /// where the rest of the diaphragm is unblocked.
+    #[serde(default)]
+    pub block_openings: bool,
+    /// Coil strap at the openings' corners. Blank: the lightest that works.
+    #[serde(default)]
+    pub opening_strap: String,
     #[serde(default)]
     pub chord_splices: Vec<ChordSplice>,
 
@@ -415,6 +424,8 @@ impl Default for WoodDiaphragmInput {
             chord_hole_area_in2: 0.0,
             chord_e_psi: None,
             openings: Vec::new(),
+            block_openings: false,
+            opening_strap: String::new(),
             chord_splices: Vec::new(),
             earth_basis: EarthBasis::Wind,
             omega0: 1.0,
@@ -485,6 +496,22 @@ impl WoodDiaphragmInput {
                 from_ft: Some(0.0),
                 to_ft: Some(30.0),
             }],
+            ..Self::default()
+        }
+    }
+
+    /// A 40 x 28 ft second floor, unblocked but for the sub-diaphragm around
+    /// a 12 x 7 ft stair near one end.
+    pub fn stair_example() -> Self {
+        Self {
+            depth_ft: 28.0,
+            length_ft: 40.0,
+            wind: vec![WindLoad { p_psf: 28.0, h_ft: 9.0, add_plf: 0.0, from_ft: None, to_ft: None }],
+            seismic: vec![SeismicLoad { coef: 0.15, dead_psf: 15.0, wall_plf: 200.0, from_ft: None, to_ft: None }],
+            thickness: PanelThickness::T19_32,
+            blocked: false,
+            block_openings: true,
+            openings: vec![Opening { x_ft: 8.0, length_ft: 12.0, width_ft: 7.0, y_ft: 9.0, ..Default::default() }],
             ..Self::default()
         }
     }
@@ -729,6 +756,9 @@ pub struct WoodDiaphragmResult {
     pub lines: Vec<LineResult>,
     #[serde(default)]
     pub combos: Vec<ComboRow>,
+    /// Straps, blocking and sub-diaphragm at each opening, input order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub openings: Vec<OpeningResult>,
     /// Drawn on the page; not stored (rebuilt from the inputs).
     #[serde(skip)]
     pub free_body: FreeBody,
@@ -924,6 +954,17 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         None
     };
 
+    // The sub-diaphragms around openings are nailed as near the wall lines,
+    // all over, and may be blocked where the rest is not.
+    let blocked_there = input.blocked || input.block_openings;
+    let allow_there = if input.block_openings && !input.blocked {
+        let (vn, w, e) = asd_capacities(lookup(Key { blocked: true, ..key })?.vn, &factors);
+        (w, e, earth_allowable(vn, omega_h, cd_perm, cd_short))
+    } else {
+        (v_allow_w, v_allow_e, v_allow_h)
+    };
+    let mut opening_cases = Vec::new();
+
     // ASCE 7-22 2.4.1 / 2.4.5: H at 1.0 where it adds to W or E, 0.6 where it
     // resists them (it is permanent). Sign matters once loads are partial.
     let Factors { f_w, f_e, f_h, f_h_resist, .. } = factors;
@@ -1028,6 +1069,19 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
                 for left in [true, false] {
                     v_max = v_max.max(lines::shear_at(&xs, &r, &load, *x, left).abs() / b);
                 }
+            }
+            if !input.openings.is_empty() {
+                opening_cases.push(openings::Case {
+                    name: combo.name.clone(),
+                    cd: combo.cd,
+                    allow_plf: match combo.allow {
+                        AllowKind::Wind => allow_there.0,
+                        AllowKind::Seismic => allow_there.1,
+                        AllowKind::Earth => allow_there.2,
+                    },
+                    reactions: r.clone(),
+                    loads: load.clone(),
+                });
             }
             // Beside an opening each strip bends on its own between the
             // opening's edges, with no moment at mid-opening: a strip h deep
@@ -1572,6 +1626,27 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         gov = gov.max(open.governing_ratio);
     }
 
+    let (openings, opening_steps) = openings::Around {
+        openings: &input.openings,
+        depth_ft: depth,
+        length_ft: length,
+        xs: &xs,
+        cases: &opening_cases,
+        cd_short,
+        g,
+        strap: &input.opening_strap,
+        member: &chord_input((0.0, cd_short)),
+        sheathing: openings::sheathing_words(input.nail.label(), input.boundary_spacing.label(), blocked_there),
+    }
+    .work()?;
+    for s in opening_steps {
+        if let Some(c) = &s.check {
+            passes &= c.ok;
+            gov = gov.max(c.ratio.unwrap_or(0.0));
+        }
+        steps.push(s);
+    }
+
     let lines_out: Vec<LineResult> = (0..n)
         .map(|i| LineResult {
             label: labels[i].clone(),
@@ -1613,7 +1688,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
 
     // The words name the edition the factors came from.
     if input.asce7 == "asce-7-16" {
-        let old = |t: &mut String| *t = t.replace("ASCE 7-22", "ASCE 7-16");
+        let old = |t: &mut String| *t = t.replace("ASCE 7-22", "ASCE 7-16").replace("IBC 2024", "IBC 2021");
         for s in &mut steps {
             for r in &mut s.refs {
                 old(&mut r.loc);
@@ -1625,6 +1700,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
 
     Ok(WoodDiaphragmResult {
         passes,
+        openings,
         demand_capacity_ratio: gov,
         vn_plf: vn_adj,
         ga_kip_in: entry.ga,
@@ -1795,7 +1871,7 @@ mod tests {
     #[test]
     fn an_opening_bends_the_strips_beside_it() {
         let mut i = WoodDiaphragmInput::simple_example();
-        i.openings = vec![Opening { x_ft: 5.0, length_ft: 10.0, width_ft: 8.0, y_ft: 10.0 }];
+        i.openings = vec![Opening { x_ft: 5.0, length_ft: 10.0, width_ft: 8.0, y_ft: 10.0, ..Default::default() }];
         let r = evaluate(&i).unwrap();
         assert!((r.chord_force_lb - 613.6).abs() < 0.2, "{}", r.chord_force_lb);
     }

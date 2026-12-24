@@ -1,7 +1,7 @@
 //! Wood diaphragm calculator workbench.
 
 use calc_wood_lateral::diaphragm::{
-    ID, Schedule, WoodDiaphragm, WoodDiaphragmInput, WoodDiaphragmResult, choice_of, evaluate_wood_diaphragm, governing,
+    ID, Schedule, WoodDiaphragm, WoodDiaphragmInput, WoodDiaphragmResult, choice_of, opening_runs, evaluate_wood_diaphragm, governing,
     schema as diaphragm_schema, size_options, views,
 };
 use dioxus::prelude::*;
@@ -224,6 +224,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                         Button { onclick: move |_| inp.set(WoodDiaphragmInput::simple_example()), "Simple roof" }
                         Button { onclick: move |_| inp.set(WoodDiaphragmInput::three_lines_earth_example()), "Three lines, partial basement" }
                         Button { onclick: move |_| inp.set(WoodDiaphragmInput::open_front_example()), "Open front" }
+                        Button { onclick: move |_| inp.set(WoodDiaphragmInput::stair_example()), "Floor with a stair" }
                         Button { onclick: move |_| inp.set(calc_wood_lateral::diaphragm::bailey()), "Bailey roof, drag trusses" }
                     }
                 }
@@ -315,6 +316,31 @@ fn line_rows(result: &WoodDiaphragmResult) -> (Vec<String>, Vec<Vec<String>>) {
     (head, rows)
 }
 
+const OPENING_TITLE: &str = "Openings: straps, blocking and sub-diaphragms";
+const OPENING_HEAD: [&str; 9] = ["Opening", "Past the corner, along L", "Past the corner, across W", "Largest strap force, lb", "Strap", "Shear around it, plf", "Allowed, plf", "Edge framing, lb", "D/C"];
+
+fn opening_rows(result: &WoodDiaphragmResult) -> Vec<Vec<String>> {
+    result
+        .openings
+        .iter()
+        .enumerate()
+        .map(|(k, o)| {
+            let (along, across) = opening_runs(o);
+            vec![
+                format!("{}", k + 1),
+                along,
+                across,
+                format!("{:.0}", o.strap_lb),
+                o.strap.clone(),
+                format!("{:.1}", o.shear_ratio * o.allow_plf),
+                format!("{:.1}", o.allow_plf),
+                format!("{:.0}", o.border_lb),
+                pct(o.ratio.max(o.strap_ratio).max(o.block_ratio)),
+            ]
+        })
+        .collect()
+}
+
 fn combo_rows(result: &WoodDiaphragmResult) -> (Vec<String>, Vec<Vec<String>>, Option<usize>) {
     let mut head = vec!["Combination".to_string(), "Basis".to_string()];
     head.extend(result.lines.iter().map(|l| format!("R {}, lb", l.label)));
@@ -343,6 +369,10 @@ fn report_body(rep: &mut ses_report::Report, r: &WoodDiaphragmResult) {
     let (head, rows) = line_rows(r);
     let head: Vec<&str> = head.iter().map(String::as_str).collect();
     rep.table(&head, &rows, None);
+    if !r.openings.is_empty() {
+        rep.h2(OPENING_TITLE);
+        rep.table(&OPENING_HEAD, &opening_rows(r), None);
+    }
     rep.h2("Combinations");
     let (head, rows, strong) = combo_rows(r);
     let head: Vec<&str> = head.iter().map(String::as_str).collect();
@@ -359,6 +389,11 @@ pub fn WoodDiaphragmResultView(result: WoodDiaphragmResult) -> Element {
         div { class: "rs-group", "Wall lines" }
         p { class: "muted", "The largest ASD force each line takes, over every combination (and both bases for the envelope). Wall unit shear is what the shear walls on the line must carry." }
         ResultTable { head: lhead, rows: lrows }
+        if !result.openings.is_empty() {
+            div { class: "rs-group", {OPENING_TITLE} }
+            p { class: "muted", "Straps and blocking run this far past each corner, both ways; from there the shear is what the sheathing carries. Inside their reach is the sub-diaphragm." }
+            ResultTable { head: OPENING_HEAD.iter().map(|s| s.to_string()).collect::<Vec<_>>(), rows: opening_rows(&result) }
+        }
         div { class: "rs-group", "Combinations" }
         ResultTable { head: chead, rows: crows, strong }
     }

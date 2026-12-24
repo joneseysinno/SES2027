@@ -1,10 +1,11 @@
 {
   "method": "wood_diaphragm",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
     "asce7": "asce-7-16",
+    "block_openings": false,
     "blocked": false,
     "boundary_spacing": "s6",
     "cd": null,
@@ -30,6 +31,7 @@
     "multi_story": false,
     "nail": "n8d",
     "omega0": 1.0,
+    "opening_strap": "",
     "openings": [
       {
         "length_ft": 10.0,
@@ -336,6 +338,67 @@
           "wall_shear_plf": 49.99679599999994,
           "wind_lb": 1999.8718399999977,
           "x_ft": 83.5
+        }
+      ],
+      "openings": [
+        {
+          "allow_plf": 230.35714285714286,
+          "base_plf": 37.43916999071244,
+          "beside_plf": 124.92380250450705,
+          "best_ratio": 0.9809613663860013,
+          "block_cap_lb": 9867.0,
+          "block_ratio": 0.07396531461698924,
+          "border_lb": 455.76015133878496,
+          "combo": "0.7E",
+          "corner_plf": 128.6193081980961,
+          "ends": [
+            {
+              "room_ft": 3.5,
+              "run_ft": 2.1666666666666665,
+              "shear_plf": 102.2014440280893,
+              "strap_lb": 518.6478733705787,
+              "takes_ft": 5.0,
+              "x_ft": 34.0
+            },
+            {
+              "room_ft": 27.0,
+              "run_ft": 2.1666666666666665,
+              "shear_plf": 73.87585454796697,
+              "strap_lb": 518.6478733705787,
+              "takes_ft": 5.0,
+              "x_ft": 44.0
+            }
+          ],
+          "fasteners": "(10) 0.148 x 2 1/2 nails",
+          "in_line_plf": 102.2014440280893,
+          "mean_plf": 25.681772629244545,
+          "nails_plf": 225.97145761391815,
+          "ratio": 0.619047619047619,
+          "shear_ratio": 0.9809613663860013,
+          "sides": [
+            {
+              "room_ft": 20.0,
+              "run_ft": 2.4166666666666665,
+              "shear_plf": 124.92380250450705,
+              "strap_lb": 648.7251194007404,
+              "takes_ft": 5.647058823529412,
+              "y_ft": 20.0
+            },
+            {
+              "room_ft": 22.5,
+              "run_ft": 2.75,
+              "shear_plf": 123.92965895321392,
+              "strap_lb": 729.8157593258328,
+              "takes_ft": 6.352941176470588,
+              "y_ft": 32.0
+            }
+          ],
+          "strap": "CS22",
+          "strap_at": "across its left end",
+          "strap_cap_lb": 845.0,
+          "strap_cd": 1.6,
+          "strap_lb": 729.8157593258328,
+          "strap_ratio": 0.8636872891429974
         }
       ],
       "passes": true,
@@ -770,6 +833,110 @@
           "result": "No seismic cantilever; open-front limits do not apply.",
           "subst": "",
           "title": "Open-front / cantilever"
+        },
+        {
+          "check": null,
+          "formula": "Along the edges F = m c a (1 + q); across the ends F = T (v + p m); q = T / s; p = c a / d; T = b h / Σh, h the depth of each strip",
+          "n": "7.1",
+          "note": "The largest of every combination at each corner, either direction. The strips beside the opening bend with no moment at mid-opening; what the sheathing cut out would have carried goes through the straps into the sub-diaphragm around it.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "IBC 2021 2305.1.1",
+              "source": "Awc",
+              "title": "Openings in shear panels"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 12.10.1",
+              "source": "Awc",
+              "title": "Diaphragm design"
+            }
+          ],
+          "result": "Along the edges: 519 lb at the left corners; 519 lb at the right corners. Across the ends: 649 lb into the strip below; 730 lb into the strip above",
+          "subst": "a = 10.00 ft; b = 12.00 ft; mean shear with no opening m = 25.7 plf (0.7E); c a left = 5.00 ft; c a right = 5.00 ft; T below = 5.65 ft; T above = 6.35 ft",
+          "title": "Strap forces at opening 1"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.619047619047619,
+            "text": "longest run / room = 0.62"
+          },
+          "formula": "v1 = v (1 + q); v2 = v + p m; v3 = v − p q m; v4 = F / run; each ≤ va",
+          "n": "7.2",
+          "note": "Under 0.7E, the sub-diaphragm nailed 8d common at 6 in, unblocked. v1 is beside the opening, v2 in line with it, v3 at the corners and v4 along the strap's nails; the runs are the shortest that bring all four down to va unless you type longer ones. Past the corner the force falls evenly to zero at the strap's end, as the nails hand it to the sheathing. Blocking runs the strap's whole length, nailed to the sheathing at the boundary spacing. The part between the ends of the straps is the sub-diaphragm: nail all of it as printed here. The framing at its outer edges carries up to 456 lb and must run its full width without a break, or be strapped.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "IBC 2021 2305.1.1",
+              "source": "Awc",
+              "title": "Openings in shear panels"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-16 12.10.1",
+              "source": "Awc",
+              "title": "Diaphragm design"
+            }
+          ],
+          "result": "Past each corner, strap and blocking: along the length 2.17 ft left (of 3.50 ft); 2.17 ft right (of 27.00 ft); across the depth 2.42 ft below (of 20.00 ft); 2.75 ft above (of 22.50 ft)",
+          "subst": "v1 = 124.9 plf; v2 = 102.2 plf; v3 = 128.6 plf; v4 = 226.0 plf; va = 230.4 plf",
+          "title": "Strap and blocking length at opening 1"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.8636872891429974,
+            "text": "730 / 845 = 0.86"
+          },
+          "formula": "F ≤ strap allowable (maker, 160 column) × CD / 1.6",
+          "n": "7.3",
+          "note": "One coil runs the whole length of the opening's edge and past both corners, or laps the header or trimmer there with the end nails. Past the corner, nail every hole into the blocking.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            }
+          ],
+          "result": "CS22 coil at every corner, both ways, (10) 0.148 x 2 1/2 each end",
+          "subst": "F = 730 lb across its left end; CS22 = 845 lb",
+          "title": "Corner straps at opening 1"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.07396531461698924,
+            "text": "P / P' = 0.07"
+          },
+          "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
+          "n": "7.4",
+          "note": "Blocks and the framing at the opening's edges, the chord's size at least, push back when the load reverses. Blocks fit tight between joists. Cp = 1 assumed (sheathing braces the chord). Splices and clips are checked below; net section at bolts is not.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 3.8",
+              "source": "Awc",
+              "title": "Tension members"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 4A",
+              "source": "Awc",
+              "title": "Reference design values and size factor"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            }
+          ],
+          "result": "P' = 9867 lb",
+          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; A = 8.25 in²; force = 730 lb",
+          "title": "Blocking at opening 1"
         }
       ],
       "v_allow_earth_plf": 181.40625,
@@ -815,6 +982,11 @@
       {
         "label": "Drag connection",
         "ratio": 0.9243392367980986,
+        "ok": true
+      },
+      {
+        "label": "Openings",
+        "ratio": 0.8636872891429974,
         "ok": true
       }
     ],

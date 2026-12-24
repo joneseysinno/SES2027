@@ -11,6 +11,7 @@ use ses_calc::sketch::{Fill, View};
 use ses_calc::work::Work;
 use ses_wood::diaphragm::{WoodDiaphragmInput, WoodDiaphragmResult, evaluate};
 
+use super::around;
 use super::describe::views;
 use super::opened;
 
@@ -169,6 +170,17 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
                 w.add_view(&n, x);
             }
         };
+        // Four steps for each opening, named by its number.
+        if n.starts_with("7.") {
+            let k = t.rsplit(' ').next().and_then(|k| k.parse::<usize>().ok()).unwrap_or(1).saturating_sub(1);
+            if let Some(o) = r.openings.get(k) {
+                w.add_view(&n, around::opening_view(&i, k, o));
+                if t.starts_with("Strap") || t.starts_with("Corner straps") {
+                    w.add_view(&n, around::fall_view(k, o));
+                }
+            }
+            continue;
+        }
         if t.starts_with("Diaphragm geometry") {
             add_view(&mut w, "plan");
             for id in ["wind", "seismic", "earth", "points"] {
@@ -228,6 +240,7 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         ("Drag to wall".into(), if r.joints.drag_lb > 0.0 { format!("{} on line {} ({} lb)", r.joints.drag, r.joints.drag_line, num(r.joints.drag_lb.round())) } else { r.joints.drag.clone() }),
         ("Chord force".into(), format!("±{} lb", num(r.chord_force_lb.round()))),
     ];
+    w.key.extend(r.openings.iter().enumerate().map(|(k, o)| (format!("Opening {}", k + 1), around::words(o))));
     for f in &mut w.figures {
         if let Some(b) = f.body.as_ref().filter(|b| b.id != "fbd-drag") {
             f.view = uncrowd(f.view.clone(), b, i.length_ft);

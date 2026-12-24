@@ -7,7 +7,7 @@ use ses_check::CalcError;
 /// Rectangular opening in a diaphragm check. Check geometry for the
 /// method, not an opening element. An opening in the building is
 /// `ses_building::Thing::Opening`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Opening {
     /// Distance from the left free edge (or left end of the plan) to the near edge of the opening, ft.
     pub x_ft: f64,
@@ -18,6 +18,13 @@ pub struct Opening {
     /// Offset of the opening from the bottom chord toward the top chord, ft.
     #[serde(default)]
     pub y_ft: f64,
+    /// Strap and blocking past each corner along the length, ft. Blank: the
+    /// shortest that brings the shear down to the sheathing's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub along_ft: Option<f64>,
+    /// The same across the depth.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub across_ft: Option<f64>,
 }
 
 /// Shear-wall segment on a support line (collector).
@@ -572,7 +579,7 @@ fn openings_for_bay<'a>(
             x_ft: (clipped0 - g0).max(local_left),
             length_ft: (clipped1 - clipped0).max(0.0),
             width_ft: o.width_ft,
-            y_ft: o.y_ft,
+            ..o.clone()
         });
     }
     Ok(out)
@@ -710,6 +717,7 @@ mod tests {
             length_ft: 10.0,
             width_ft: 10.0,
             y_ft: 10.0,
+            ..Default::default()
         }];
         let with_open = analyze(&geom, &load, &openings).unwrap();
         // Near midspan shear is small; at support v is same. Opening near midspan
@@ -719,6 +727,7 @@ mod tests {
             length_ft: 5.0,
             width_ft: 10.0,
             y_ft: 0.0,
+            ..Default::default()
         }];
         let near = analyze(&geom, &load, &openings_near).unwrap();
         assert!(
@@ -838,6 +847,7 @@ mod tests {
             length_ft: 10.0,
             width_ft: 5.0,
             y_ft: 0.0,
+            ..Default::default()
         }];
         let err = analyze_multi_bay(40.0, 30.0, &lines, &load, &openings).unwrap_err();
         assert!(err.to_string().contains("wall line"), "{err}");
