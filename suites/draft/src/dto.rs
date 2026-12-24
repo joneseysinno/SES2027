@@ -576,6 +576,10 @@ pub struct UpliftFromDto {
     /// A check would not settle it: it pulls where the wall below has no
     /// holdown.
     pub past: bool,
+    /// The drawing has openings and the sheet has others: it can read the
+    /// drawing's.
+    #[serde(default)]
+    pub follow: bool,
 }
 
 /// One of the project's shear wall sheets.
@@ -592,6 +596,9 @@ pub struct WallCheckRequest {
     /// Take the sheet off the wall instead.
     #[serde(default)]
     pub off: bool,
+    /// Have the sheet read the wall's openings from the drawing.
+    #[serde(default)]
+    pub follow: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -624,6 +631,10 @@ pub struct ThingPropsDto {
     pub length_in: Option<f64>,
     #[serde(default)]
     pub turn: u8,
+    /// How long its wall is, for a door or window (ADR 0177): `at_in` is
+    /// then along the wall from its start, and the head's height.
+    #[serde(default)]
+    pub in_wall_in: Option<f64>,
     pub id: String,
     pub name: String,
     pub kind: String,
@@ -902,6 +913,9 @@ pub struct DrawnThingDto {
     /// force transfer (ADR 0165).
     #[serde(default)]
     pub corners: Option<CornersDto>,
+    /// What its shear wall check says of it, when it is a wood wall.
+    #[serde(default)]
+    pub check: Option<UpliftFromDto>,
 }
 
 /// The corner straps of a force-transfer wall, as its sheet picked them.

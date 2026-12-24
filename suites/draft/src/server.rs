@@ -6,6 +6,7 @@ mod drawing;
 mod drawn;
 mod hardware;
 mod learn;
+mod opening;
 mod propose;
 mod routes;
 mod scan;

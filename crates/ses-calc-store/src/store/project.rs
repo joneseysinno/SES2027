@@ -364,7 +364,7 @@ impl CalcStore {
     /// Run `id` on what it reads now and keep the result, unless someone
     /// saved it since it was read (their save runs it, on the same values).
     /// Answers whether it passes.
-    fn run_again(&self, id: NodeRef, project: NodeRef, mut rec: Rec, version: u64) -> SesResult<Option<bool>> {
+    pub(super) fn run_again(&self, id: NodeRef, project: NodeRef, mut rec: Rec, version: u64) -> SesResult<Option<bool>> {
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
         pinned(method.as_ref(), &rec)?;
         let reads = self.reads_of(id)?;

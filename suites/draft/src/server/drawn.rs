@@ -234,6 +234,7 @@ impl DraftService {
                 systems: t.id.as_str().parse::<NodeRef>().ok().and_then(|n| in_systems.get(&n).cloned()).unwrap_or_default(),
                 can_join: drawn::may_join_system(t.kind.as_str()),
                 corners: corners.walls.remove(t.id.as_str()).map(|(said, _)| said),
+                check: corners.parts.remove(t.id.as_str()),
             });
         }
         let junctions = self.junctions_of(project, &sub)?;
@@ -307,7 +308,11 @@ impl DraftService {
             .ok_or_else(|| bad(format!("{} sits on no face {}", t.name, place.face)))?;
         let q = ses_units::length::Q_PER_IN as f64;
         let d = drawn::handles::drag(t, b, pose, level, &body.handle, body.to_in.map(|v| v * q)).map_err(bad)?;
-        self.place_thing(
+        let slide = match d.length {
+            Some(l) if body.handle == "start" => l - b.sizes()[0],
+            _ => Length::ZERO,
+        };
+        self.place_thing_by(
             p,
             project,
             thing,
@@ -317,6 +322,7 @@ impl DraftService {
                 length_in: d.length.map(|l| l.to_in_f64()),
                 turn: None,
             },
+            slide,
         )
     }
 
@@ -551,6 +557,10 @@ impl DraftService {
             };
             let values = self.values_in(&r, node)?;
             let (mut made, mut flags) = drawn::members(&r, &values, &t.body);
+            let holes = self.framed_openings(sub, &t.id)?;
+            if !holes.is_empty() {
+                flags.extend(drawn::openings::frame(&mut made, &holes, t.body.sizes()[0]));
+            }
             flags.extend(drawn::apply_splits(&mut made, &drawn::splits_of(t)));
             out.insert(t.id.as_str().to_string(), (made, flags));
         }
@@ -663,6 +673,9 @@ impl DraftService {
                 .ok()
                 .and_then(|r| r.draw_by)
                 .unwrap_or_default();
+            if draw_by == super::opening::DRAW_BY {
+                return self.draw_opening(p, project, &saved, &model, &body);
+            }
             let need = if draw_by == "point" { 1 } else { 2 };
             if body.points.len() < need || body.points.iter().flatten().any(|v| !v.is_finite()) {
                 return Err(bad(if need == 1 { "Click where it stands" } else { "Draw at least two points" }));
@@ -1181,6 +1194,7 @@ impl DraftService {
             at_in: pl.as_ref().map(|x| [x.at[0].to_in_f64(), x.at[1].to_in_f64()]).unwrap_or_default(),
             length_in: matches!(t.body, ses_system::Body::Box { .. }).then(|| t.body.sizes()[0].to_in_f64()),
             turn: pl.as_ref().map(|x| x.turn).unwrap_or(0),
+            in_wall_in: crate::drawn::openings::rough(&t).and(t.parent.as_ref()).and_then(|w| saved.model.get(w)).map(|w| w.body.sizes()[0].to_in_f64()),
             id: thing.to_string(),
             name: t.name.clone(),
             kind: t.kind.as_str().to_string(),
@@ -1346,9 +1360,8 @@ impl DraftService {
                 .map(|(n, t)| (n, t.map(|x| x.trim().to_string()).filter(|x| !x.is_empty())))
                 .collect();
             self.give_connector_values(project, thing, &set)?;
-            protos::set_values_and_fit(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &set)?;
-            let saved = self.system().load(p, project)?;
-            self.drawn_of(project, &saved)
+            let rev = protos::set_values_and_fit(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &set)?;
+            self.note_openings(p, project, rev)
         })
     }
 
@@ -1358,9 +1371,8 @@ impl DraftService {
             self.edit_access(p, project)?;
             let to = self.own(project, body.proto.as_str())?;
             let (rev, _) = protos::change_proto(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &to)?;
-            protos::play_own_role(&self.system(), self.graph.as_ref(), p, project, rev, &ThingId::new(thing), &to)?;
-            let saved = self.system().load(p, project)?;
-            self.drawn_of(project, &saved)
+            let rev = protos::play_own_role(&self.system(), self.graph.as_ref(), p, project, rev, &ThingId::new(thing), &to)?.unwrap_or(rev);
+            self.note_openings(p, project, rev)
         })
     }
 
@@ -1370,9 +1382,8 @@ impl DraftService {
             self.edit_access(p, project)?;
             let id = ThingId::new(thing);
             let rev = protos::update_pin(&self.system(), self.graph.as_ref(), p, project, revision, &id)?;
-            protos::fit(&self.system(), self.graph.as_ref(), p, project, rev, &id)?;
-            let saved = self.system().load(p, project)?;
-            self.drawn_of(project, &saved)
+            let rev = protos::fit(&self.system(), self.graph.as_ref(), p, project, rev, &id)?;
+            self.note_openings(p, project, rev)
         })
     }
 
@@ -1393,14 +1404,29 @@ impl DraftService {
 
     /// Move, stretch or turn a drawn thing on its level.
     pub fn place_thing(&self, p: &Principal, project: NodeRef, thing: &str, body: PlaceRequest) -> SesResult<DrawnDto> {
+        self.place_thing_by(p, project, thing, body, Length::ZERO)
+    }
+
+    /// [`Self::place_thing`], and slide the openings in it `slide` along: a
+    /// wall stretched from its start keeps its doors where they stand.
+    fn place_thing_by(&self, p: &Principal, project: NodeRef, thing: &str, body: PlaceRequest, slide: Length) -> SesResult<DrawnDto> {
         self.journaled(p, project, || {
             self.edit_access(p, project)?;
             let saved = self.system().load(p, project)?;
             if saved.revision != body.revision {
                 return Err(SesError::Conflict(format!("The model changed since you opened it (revision {} is newer than {}). Reload.", saved.revision, body.revision)));
             }
+            let id = ThingId::new(thing);
+            if saved.model.get(&id).and_then(drawn::openings::rough).is_some() {
+                return self.place_opening(p, project, &saved, &id, &body);
+            }
             let mut model = saved.model.clone();
-            let t = model.things.iter_mut().find(|t| t.id.as_str() == thing).ok_or_else(|| bad(format!("{thing} is not in this project")))?;
+            for o in model.things.iter_mut().filter(|t| t.parent.as_ref() == Some(&id) && drawn::openings::rough(t).is_some()) {
+                if let Some(pl) = o.place.as_mut() {
+                    pl.at[0] += slide;
+                }
+            }
+            let t = model.things.iter_mut().find(|t| t.id == id).ok_or_else(|| bad(format!("{thing} is not in this project")))?;
             let pl = t.place.as_mut().ok_or_else(|| bad(format!("{} is not placed on anything", t.name)))?;
             if let Some([u, v]) = body.at_in {
                 if !(u.is_finite() && v.is_finite()) {
@@ -1420,6 +1446,7 @@ impl DraftService {
                 }
                 t.body = t.body.resized(0, Length::from_in_f64(l)).map_err(bad)?;
             }
+            drawn::openings::note(&mut model);
             let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
             self.drawn_of(project, &done)
         })
@@ -1468,6 +1495,7 @@ impl DraftService {
         for t in &mut model.things {
             t.rels.retain(|r| !gone.contains(&r.to));
         }
+        drawn::openings::note(&mut model);
         let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
         self.drawn_of(project, &done)
     }
@@ -1579,7 +1607,11 @@ impl DraftService {
         }
         let r = all.resolve(&made.proto).map_err(bad)?;
         let values = self.values_of(node)?;
-        let (members, _) = drawn::members(&r, &values, &t.body);
+        let (mut members, _) = drawn::members(&r, &values, &t.body);
+        let holes = self.framed_openings(&saved.model, &t.id)?;
+        if !holes.is_empty() {
+            drawn::openings::frame(&mut members, &holes, t.body.sizes()[0]);
+        }
         let mut count: BTreeMap<String, usize> = BTreeMap::new();
         for m in &members {
             *count.entry(m.maker.clone()).or_default() += 1;

@@ -1937,6 +1937,10 @@ impl ses_ports::ThingReader for ThreeWalls {
     fn read(&self, thing: NodeRef, reading: &str) -> SesResult<ses_ports::ThingRead> {
         Ok(ses_ports::ThingRead { inches: if reading == "size.x" { 144.0 } else { 108.0 }, from: vec![thing] })
     }
+    fn supply(&self, things: &[NodeRef], reading: &str) -> SesResult<Option<ses_ports::Supplied>> {
+        // None of them has an opening.
+        Ok((reading == ses_ports::OPENINGS).then(|| ses_ports::Supplied { value: serde_json::json!([]), from: things.to_vec() }))
+    }
     fn expected(&self, _: NodeRef) -> SesResult<Vec<(NodeRef, String, String)>> {
         let [a, b, c] = self.walls;
         Ok([(a, "wood_shearwall"), (b, "wood_shearwall"), (c, "concrete.special_shearwall")].map(|(t, m)| (t, "wall".to_string(), m.to_string())).into())

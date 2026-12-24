@@ -113,6 +113,7 @@ mod tests {
     fn wall(id: &str, systems: &[SystemFunction]) -> DrawnThingDto {
         DrawnThingDto {
             corners: None,
+            check: None,
             id: id.into(),
             name: id.into(),
             kind: "wall".into(),

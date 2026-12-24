@@ -185,7 +185,7 @@ impl<'a> Checks<'a> {
     /// One wall's own part, and its check when that has a number.
     fn part(&mut self, i: usize) -> (UpliftFromDto, Option<WallCheck>) {
         let t = &self.sub.things[i];
-        let mut from = UpliftFromDto { wall: t.id.as_str().into(), name: t.name.clone(), sheet: None, title: String::new(), lb: None, says: Vec::new(), past: false };
+        let mut from = UpliftFromDto { wall: t.id.as_str().into(), name: t.name.clone(), sheet: None, title: String::new(), lb: None, says: Vec::new(), past: false, follow: false };
         let c = match self.check(i) {
             Ok(Some(c)) => c,
             Ok(None) => {
@@ -198,8 +198,12 @@ impl<'a> Checks<'a> {
             }
         };
         (from.sheet, from.title) = (Some(c.sheet), c.title.clone());
+        from.follow = self.fit(i, &c) == Fit::Differ && !openings(self.sub, self.solved, i).is_empty();
         if let Some(why) = &c.not_ready {
             from.says.push(format!("its check {why}"));
+            if from.follow {
+                from.says.push(self.differ(i, &c));
+            }
             return (from, None);
         }
         from.lb = Some(c.tension_lb());
@@ -215,6 +219,11 @@ impl<'a> Checks<'a> {
             from.says.push(self.differ(i, &c));
         }
         (from, Some(c))
+    }
+
+    /// What wall `i`'s own check says of it, for the wall's panel.
+    pub(super) fn own(&mut self, i: usize) -> UpliftFromDto {
+        UpliftFromDto { name: "This wall".into(), ..self.part(i).0 }
     }
 
     /// The uplift at the bottom of wall `i`, place by place.
@@ -327,6 +336,7 @@ impl DraftService {
         let node: NodeRef = wall.parse().map_err(|_| SesError::Invalid(format!("{wall} is not a wall")))?;
         match (body.sheet, body.off) {
             (Some(sheet), true) => self.walls.unlink(p, project, node, sheet)?,
+            (Some(sheet), false) if body.follow => self.walls.follow_openings(p, project, node, sheet)?,
             (Some(sheet), false) => self.walls.link(p, project, node, sheet)?,
             (None, true) => return Err(SesError::Invalid("Say which sheet to take off.".into())),
             (None, false) => {
