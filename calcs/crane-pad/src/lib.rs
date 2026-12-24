@@ -295,7 +295,7 @@ impl Method for CranePad {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(VERSION as u16, 2, 0)
+        MethodVersion::new(VERSION as u16, 3, 0)
     }
 
     /// Inputs that can read the project's shared criteria values.
@@ -331,6 +331,15 @@ impl Method for CranePad {
 
     fn blank(&self) -> Value {
         serde_json::to_value(CranePadInput::default()).unwrap_or(Value::Object(Default::default()))
+    }
+
+    /// What the pad puts on the ground, as lifted (ADR 0170).
+    fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        g.read(result, "/total_load_kips", "load", "On the ground", "Outrigger, impact and pad weight", "kips");
+        g.read(result, "/applied_pressure_psf", "pressure", "On the ground", "Largest pressure under the pad", "psf");
+        g.read(result, "/min_square_pad_side_ft", "square_side", "Pad", "Side of the least square pad that works", "ft");
+        g.list()
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
@@ -499,5 +508,14 @@ mod tests {
         assert!(
             calc.run(&serde_json::json!({"pad_length_ft": 4}), &[]).is_err()
         );
+    }
+
+    #[test]
+    fn gives_what_it_puts_on_the_ground() {
+        let r = evaluate_crane_pad(&input()).unwrap();
+        let g = CranePad.gives(&Value::Null, &serde_json::to_value(&r).unwrap());
+        let of = |k: &str| g.iter().find(|g| g.key == k).map(|g| (g.value, g.unit));
+        assert_eq!(of("load"), Some((r.total_load_kips, "kips")));
+        assert_eq!(of("pressure"), Some((r.applied_pressure_psf, "psf")));
     }
 }

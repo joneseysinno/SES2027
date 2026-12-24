@@ -300,7 +300,7 @@ fn n0(x: f64) -> String {
 /// A check's two numbers and unit: "1,714 / 1,500 psf".
 fn over(demand: f64, capacity: f64, unit: &str) -> String {
     let n = |x: f64| if x.abs() < 100.0 { format!("{x:.2}") } else { n0(x) };
-    format!("{} / {} {unit}", n(demand), if capacity < NO_CAPACITY { n(capacity) } else { "no limit".into() }).trim_end().to_string()
+    format!("{} / {} {unit}", n(demand), if capacity.is_finite() { n(capacity) } else { "no limit".into() }).trim_end().to_string()
 }
 
 fn summary_rows(r: &FootingResult) -> Vec<(String, String)> {
@@ -391,4 +391,14 @@ fn extras(schema: &Schema, mut inp: Signal<FootingInput>, i: &FootingInput) -> V
             },
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_capacity_is_a_number() {
+        assert_eq!(over(861.3, 1500.0, "psf"), "861 / 1,500 psf");
+    }
 }
