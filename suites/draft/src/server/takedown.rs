@@ -95,24 +95,25 @@ impl DrawnLoads {
     /// What things drawn in the 3D window carry, from what bears on them
     /// (ADR 0110, 0180). Of several on one sheet, the worst.
     fn in_window(&self, project: NodeRef, model: &Model, root: &ThingId, things: &[NodeRef], what: &str) -> SesResult<Supplied> {
-        use crate::drawn::loads::{Area, Loads, Tributary, loads, over_opening};
+        use crate::drawn::loads::{Area, Loads, Tributary, loads, over_opening, worst};
         let sub = sub_model(model, root);
         let lib = ses_system::load(self.graph.as_ref()).ok().filter(|l| !l.kinds.is_empty()).or_else(|| ses_system::builtin().ok()).unwrap_or_else(|| ses_system::Library::new(Vec::new()));
         let solved = ses_system::solve(&sub, &lib);
         let surfaces: Vec<Area> = self.building.surface_loads(project)?.into_iter().map(|a| Area { id: a.id, kind: a.kind, name: a.name, psf: a.psf }).collect();
+        let bearing = super::systems::bearing(self.graph.as_ref(), project)?;
         let name = |id: &ThingId| sub.get(id).map_or_else(|| id.to_string(), |t| t.name.clone());
         let beam = what.starts_with("beam/");
-        let mut worst: Option<(f64, Loads)> = None;
+        let mut all: Vec<Loads> = Vec::new();
         let mut from = BTreeSet::new();
         for id in things.iter().map(|n| ThingId::new(n.to_string())).filter(|i| sub.get(i).is_some()) {
             let hole = sub.get(&id).is_some_and(|t| crate::scene::is_hole(t.kind.as_str()));
             let l = if hole {
-                over_opening(&sub, &solved, &surfaces, &id).ok_or_else(|| SesError::Invalid(format!("{} is not in a wall", name(&id))))?
+                over_opening(&sub, &solved, &surfaces, &bearing, &id).ok_or_else(|| SesError::Invalid(format!("{} is not in a wall", name(&id))))?
             } else {
-                loads(&sub, &solved, &surfaces, &id)
+                loads(&sub, &solved, &surfaces, &bearing, &id)
             };
             if beam && !hole {
-                let n = l.supports.len();
+                let n = l.places;
                 if n != 2 {
                     return Err(SesError::Invalid(format!("{} bears on {n} things. SES sizes a beam between two supports: put one under each end, or split it over the middle one.", name(&id))));
                 }
@@ -121,18 +122,17 @@ impl DrawnLoads {
                     return Err(SesError::Invalid(format!("{} runs {:.1} ft past a support. Start its sheet by hand, with the overhang.", name(&id), past / 12.0)));
                 }
             }
-            let weight = l.totals().values().sum::<f64>() * if beam { l.span_in } else { 1.0 };
             from.extend(l.read.iter().cloned());
-            if worst.as_ref().is_none_or(|(w, _)| weight > *w) {
-                worst = Some((weight, l));
-            }
+            all.push(if beam { l } else { l.heaviest_foot() });
         }
-        let (_, l) = worst.ok_or_else(|| SesError::Invalid("None of the members on this sheet can be found in the drawing.".into()))?;
+        // A beam's size is used at all of them; of the rest, the heaviest.
+        let l = if beam { worst(all) } else { all.into_iter().max_by(|a, b| a.totals().values().sum::<f64>().total_cmp(&b.totals().values().sum::<f64>())) };
+        let l = l.ok_or_else(|| SesError::Invalid("None of the members on this sheet can be found in the drawing.".into()))?;
         let ft = |v: f64| (v / 12.0 * 1000.0).round() / 1000.0;
         // Rows with the same source and area are one, a case for each load.
         let mut rows: Vec<TypedLoad> = Vec::new();
-        let mut put = |from: &ThingId, area: Option<&Tributary>, load: &str, amount: f64, unit: &str, x_ft: Option<f64>| {
-            let mut r = TypedLoad { label: name(from), drawn: true, x_ft, ..Default::default() };
+        let mut put = |from: &ThingId, area: Option<&Tributary>, load: &str, amount: f64, unit: &str, x_ft: Option<f64>, part: Option<[f64; 2]>| {
+            let mut r = TypedLoad { label: name(from), drawn: true, x_ft, from_ft: part.map(|p| p[0]), to_ft: part.map(|p| p[1]), ..Default::default() };
             let (mut amount, mut unit) = (amount, unit);
             if let Some(a) = area
                 && let Some(s) = surfaces.iter().find(|s| s.id == a.surface)
@@ -144,7 +144,7 @@ impl DrawnLoads {
                 r.label = format!("{}: {}", r.label, s.name);
                 (amount, unit) = (s.psf.iter().find(|(l, _)| l == load).map_or(0.0, |p| p.1), "psf");
             }
-            let key = |o: &TypedLoad| (o.label.clone(), o.surface_id.clone(), o.width_ft.to_bits(), o.height_ft.map(f64::to_bits), o.x_ft.map(f64::to_bits));
+            let key = |o: &TypedLoad| (o.label.clone(), o.surface_id.clone(), o.width_ft.to_bits(), [o.height_ft, o.x_ft, o.from_ft, o.to_ft].map(|v| v.map(f64::to_bits)));
             match rows.iter_mut().find(|o| key(o) == key(&r) && o.amount(load).is_none()) {
                 Some(o) => o.cases.push(CaseAmount::new(load, amount, unit)),
                 None => {
@@ -157,18 +157,21 @@ impl DrawnLoads {
             "beam/span_ft" => {}
             "beam/loads" | "wall/areas" | "wall/top" => {
                 for u in &l.uniform {
-                    put(&u.from, u.area.as_ref(), &u.load, u.plf, "plf", None);
+                    let part = u.part.map(|p| p.map(|x| ft((x - l.first_in).clamp(0.0, l.span_in))));
+                    if part.is_none_or(|[a, b]| b - a > 0.01) {
+                        put(&u.from, u.area.as_ref(), &u.load, u.plf, "plf", None, part);
+                    }
                 }
                 // A foot of a wall or a strip has no place for a point load;
                 // verifying it says so.
                 for q in l.points.iter().filter(|_| beam) {
                     let x = ((q.at_in - l.first_in) / 12.0).clamp(0.0, l.span_in / 12.0);
-                    put(&q.from, None, &q.load, q.lb, "lb", Some((x * 1000.0).round() / 1000.0));
+                    put(&q.from, None, &q.load, q.lb, "lb", Some((x * 1000.0).round() / 1000.0), None);
                 }
             }
             "post/areas" | "pad/areas" => {
                 for q in &l.points {
-                    put(&q.from, q.area.as_ref(), &q.load, q.lb, "lb", None);
+                    put(&q.from, q.area.as_ref(), &q.load, q.lb, "lb", None, None);
                 }
             }
             _ => return Err(SesError::Invalid(format!("\"{PREFIX}{what}\" is not something the drawing works out"))),

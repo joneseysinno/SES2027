@@ -331,7 +331,7 @@ fn pose_on(
 
 /// Only flush, centered and up-to move a thing; the rest (bears on,
 /// braces) say how load goes, not where it sits.
-fn places(m: Meaning) -> bool {
+pub fn places(m: Meaning) -> bool {
     matches!(m, Meaning::Flush | Meaning::Centered | Meaning::UpTo)
 }
 

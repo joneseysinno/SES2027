@@ -49,7 +49,17 @@ pub(super) fn by_thing(graph: &dyn Graph, project: NodeRef) -> SesResult<BTreeMa
     Ok(out)
 }
 
+/// The things in the project's bearing system, as the drawing names them.
+pub(super) fn bearing(graph: &dyn Graph, project: NodeRef) -> SesResult<BTreeSet<ThingId>> {
+    Ok(things_in(graph, project, SystemFunction::Bearing)?.into_iter().map(|n| ThingId::new(n.to_string())).collect())
+}
+
 impl DraftService {
+    /// The things in the project's bearing system.
+    pub(super) fn bearing_in(&self, project: NodeRef) -> SesResult<BTreeSet<ThingId>> {
+        bearing(self.graph.as_ref(), project)
+    }
+
     /// Put drawn things in a system, or take them out. One undo step for
     /// all of them; the other systems they are in stay.
     pub fn set_system(&self, p: &Principal, project: NodeRef, body: SetSystemRequest) -> SesResult<DrawnDto> {

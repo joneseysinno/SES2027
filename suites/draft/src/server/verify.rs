@@ -12,10 +12,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::{Edge, Endpoint, Marked, MemberCheck, NewEdge, NodeRef, Op, Principal, SesError, SesResult, SystemFunction};
-use ses_system::{Meaning, Model, Solved, Thing, ThingId};
+use ses_system::{Model, Solved, Thing, ThingId};
 
 use super::DraftService;
-use crate::drawn::loads::{Area, Loads, loads, over_opening};
+use crate::drawn::loads::{Area, Loads, loads, over_opening, surely_bears};
 use crate::drawn::{self, Sized, openings};
 use crate::dto::{DrawnDto, SizedDto, VerifiedDto, VerifyRequest};
 use crate::kinds;
@@ -45,6 +45,29 @@ fn is_wall(t: &Thing) -> bool {
     t.kind.as_str().split('/').next() == Some("wall")
 }
 
+/// How members come to share one sheet.
+#[derive(Clone, Copy, PartialEq)]
+enum Shares {
+    /// One of them covers the rest, and each would get the same size.
+    Alike,
+    /// They repeat (the studs of walls alike): one of them covers the rest.
+    Repeats,
+    /// The plans give them one mark, so they are one size: the worst of them
+    /// governs.
+    Mark,
+}
+
+/// The widest header a wall this thick takes, in.
+fn header_room(thick_in: f64) -> f64 {
+    if thick_in < 5.25 {
+        3.5
+    } else if thick_in < 7.0 {
+        5.5
+    } else {
+        7.25
+    }
+}
+
 /// Where a thing is and how long, as text. Not its section: that is the
 /// sheet's to pick.
 fn shape_text(t: &Thing) -> String {
@@ -67,35 +90,33 @@ struct Look<'a> {
     /// One pound a square foot of each surface, by its id: what a thing
     /// carries as drawn, whatever the criteria weigh it at.
     unit: Vec<Area>,
+    /// What is in the bearing system.
+    bearing: BTreeSet<ThingId>,
 }
 
 impl Look<'_> {
     fn new<'a>(s: &DraftService, project: NodeRef, sub: &'a Model) -> SesResult<Look<'a>> {
         let unit = s.areas_of(project)?.into_iter().map(|a| Area { psf: vec![(a.id.clone(), 1.0)], ..a }).collect();
-        Ok(Look { sub, solved: ses_system::solve(sub, &s.kind_library()), unit })
+        Ok(Look { sub, solved: ses_system::solve(sub, &s.kind_library()), unit, bearing: s.bearing_in(project)? })
     }
 
     fn loads(&self, id: &ThingId) -> Loads {
         let hole = self.sub.get(id).is_some_and(|t| crate::scene::is_hole(t.kind.as_str()));
-        if hole { over_opening(self.sub, &self.solved, &self.unit, id).unwrap_or_default() } else { loads(self.sub, &self.solved, &self.unit, id) }
+        if hole { over_opening(self.sub, &self.solved, &self.unit, &self.bearing, id).unwrap_or_default() } else { loads(self.sub, &self.solved, &self.unit, &self.bearing, id) }
     }
 
     /// Whether a calculation for `b` holds for `a`: no longer, and no more
     /// of any load anywhere.
     fn covers(&self, b: &ThingId, a: &ThingId) -> bool {
         let sums = |l: &Loads| {
-            let mut spread: BTreeMap<String, f64> = BTreeMap::new();
             let mut spots: BTreeMap<(i64, String), f64> = BTreeMap::new();
-            for u in &l.uniform {
-                *spread.entry(u.load.clone()).or_default() += u.plf;
-            }
             for q in &l.points {
                 *spots.entry(((q.at_in - l.first_in).round() as i64, q.load.clone())).or_default() += q.lb;
             }
-            (spread, spots)
+            spots
         };
         let (la, lb) = (self.loads(a), self.loads(b));
-        let ((sa, pa), (sb, pb)) = (sums(&la), sums(&lb));
+        let (pa, pb) = (sums(&la), sums(&lb));
         let post = self.sub.get(a).is_some_and(|t| is_post(t) || is_footing(t));
         // A point load covers only one at the same place on the same span; on
         // a post every load is at its top.
@@ -107,11 +128,27 @@ impl Look<'_> {
         };
         let high = |l: &Loads| if post { l.length_in } else { l.span_in };
         let wall = self.sub.get(a).is_some_and(is_wall);
-        (wall || high(&la) <= high(&lb) + 0.1) && spots && sa.iter().all(|(k, v)| *v <= sb.get(k).copied().unwrap_or(0.0) * 1.001 + 0.05)
+        // Line loads that come and go are compared place by place on the same
+        // span; else the most of one with the least of the other.
+        let under = |x: &BTreeMap<String, f64>, y: &BTreeMap<String, f64>| x.iter().all(|(k, v)| *v <= y.get(k).copied().unwrap_or(0.0) * 1.001 + 0.05);
+        let lines = if (la.length_in - lb.length_in).abs() < 0.1 && (la.first_in - lb.first_in).abs() < 0.1 {
+            la.stretches().into_iter().chain(lb.stretches()).all(|x| under(&la.line_at(x), &lb.line_at(x)))
+        } else {
+            let there = lb.stretches();
+            la.stretches().into_iter().all(|x| there.iter().all(|y| under(&la.line_at(x), &lb.line_at(*y))))
+        };
+        (wall || high(&la) <= high(&lb) + 0.1) && spots && lines
     }
 
     fn one_covers(&self, all: &[ThingId]) -> bool {
         all.iter().any(|b| all.iter().all(|a| a == b || self.covers(b, a)))
+    }
+
+    /// Whether one sheet can speak for `all` of a mark. The worst of several
+    /// is worked out from their line loads; one with a point load has to be
+    /// covered by, or cover, the rest.
+    fn one_mark(&self, all: &[ThingId]) -> bool {
+        self.one_covers(all) || all.iter().all(|t| self.loads(t).points.is_empty())
     }
 
     fn all_same(&self, all: &[ThingId]) -> bool {
@@ -122,7 +159,7 @@ impl Look<'_> {
     fn load_text(&self, id: &ThingId) -> String {
         let l = self.loads(id);
         let mut out = vec![format!("{:.0} {:.0} {:.0}", l.span_in, l.length_in, l.first_in)];
-        out.extend(l.uniform.iter().map(|u| format!("{} {:.1}", u.from, u.plf)));
+        out.extend(l.uniform.iter().map(|u| format!("{} {:.1} {:.0?}", u.from, u.plf, u.part)));
         out.extend(l.points.iter().map(|p| format!("{} {:.0} at {:.0}", p.from, p.lb, p.at_in)));
         out.extend(self.unit.iter().map(|a| a.id.clone()));
         out.extend(self.sub.get(id).and_then(|t| t.props.get(openings::NOTE)).cloned());
@@ -297,6 +334,11 @@ impl DraftService {
         let Some(t) = look.sub.get(id) else { return Ok(Vec::new()) };
         let node: NodeRef = id.as_str().parse().map_err(|_| bad(format!("{id} is not a saved thing")))?;
         let name = t.name.clone();
+        // The set's own sheet for the same mark has the plain name.
+        let called = |word: &str| {
+            let short = name.strip_prefix(word).map_or(name.as_str(), str::trim_start);
+            if t.props.contains_key(super::propose::FROM) { format!("{short} (3D window)") } else if short.is_empty() { name.clone() } else { short.to_string() }
+        };
         let made = self.made_from(node)?.map(|m| m.proto.as_str().to_string()).unwrap_or_default();
         let chain = self.protos_of(project)?.resolve(&ses_system::ProtoRef::new(made.as_str())).map(|r| r.chain.iter().map(|c| c.as_str().to_string()).collect::<Vec<_>>().join(" ")).unwrap_or_default();
         let is = |w: &str| chain.contains(w) || t.kind.as_str().contains(w);
@@ -316,25 +358,29 @@ impl DraftService {
             // The engineer's own pick, else what the plans say, is kept.
             let kept = drawn::kept_sizes(&t.props);
             let picked = t.props.get(drawn::SIZE_DRAWN).and_then(|x| x.parse::<usize>().ok()).and_then(|k| kept.get(k)).map(|o| o.label.clone());
+            if let Some((like, new)) = is_beam(t).then(|| self.marked(look, node)).transpose()?.flatten().filter(|_| picked.is_none()) {
+                self.one_sheet(p, project, look, node, &like, Shares::Mark, &new, None, &mut said)?;
+                return Ok(said);
+            }
             let new = if is_beam(t) {
                 let supports = look.supports(id);
-                Marked::Beams { mark: name.clone(), things: vec![node], clear: false, on_posts: !supports.is_empty() && supports.iter().all(|s| is_post(s)), fits_in: None }
+                Marked::Beams { mark: called("Beam"), things: vec![node], clear: false, on_posts: !supports.is_empty() && supports.iter().all(|s| is_post(s)), fits_in: None }
             } else {
-                Marked::Posts { name: name.clone(), size: self.read_size(node)?, things: vec![node] }
+                Marked::Posts { name: called("Column"), size: self.read_size(node)?, things: vec![node] }
             };
             let like = format!("{} {made}", if is_beam(t) { "beam" } else { "post" });
-            self.one_sheet(p, project, look, node, &like, false, &new, picked.as_deref(), &mut said)?;
+            self.one_sheet(p, project, look, node, &like, Shares::Alike, &new, picked.as_deref(), &mut said)?;
         } else if is_footing(t) {
             let new = Marked::Footings { mark: name.clone(), things: vec![node], pad: on.uniform.is_empty(), flows: false, width_in: None, depth_in: None, bars: String::new() };
             let like = format!("footing {made} {}", on.uniform.is_empty());
-            self.one_sheet(p, project, look, node, &like, false, &new, None, &mut said)?;
+            self.one_sheet(p, project, look, node, &like, Shares::Alike, &new, None, &mut said)?;
             if !on.uniform.is_empty() && !on.points.is_empty() {
                 said.push(format!("{name} also carries a point load from {}. Its sheet has only the line loads: add it there.", names(look, on.points.iter().map(|q| &q.from))));
             }
         } else if is_wall(t) {
             let wood = !["concrete", "icf", "cmu", "masonry", "brick"].iter().any(|w| is(w));
             if systems.is_empty() {
-                said.push(format!("Nothing bears on {name} and it is in no system: click Bearing or Lateral if it holds or braces something."));
+                said.push(format!("{name} may be a partition, so it is in no system and has no sheet: click Bearing or Lateral if it holds or braces something."));
             }
             if !wood && !systems.is_empty() {
                 said.push(format!("{name} is not wood framed: start its concrete sheet from Analysis."));
@@ -343,15 +389,19 @@ impl DraftService {
                 let [_, thick, high] = t.body.sizes().map(|l| l.to_in_f64());
                 let new = Marked::Studs { name: name.clone(), things: vec![node], thick_in: thick };
                 // One stud speaks for every wall like this one.
-                self.one_sheet(p, project, look, node, &format!("studs {made} {thick:.1} {high:.0}"), true, &new, None, &mut said)?;
+                self.one_sheet(p, project, look, node, &format!("studs {made} {thick:.1} {high:.0}"), Shares::Repeats, &new, None, &mut said)?;
                 if !on.points.is_empty() {
                     said.push(format!("{} on {name} at one place: the studs' sheet does not have that load. Put a post under it.", names(look, on.points.iter().map(|q| &q.from))));
                 }
                 for o in openings::in_wall(look.sub, id) {
                     let Ok(hole) = o.id.as_str().parse::<NodeRef>() else { continue };
-                    let fits = if thick < 5.25 { 3.5 } else if thick < 7.0 { 5.5 } else { 7.25 };
+                    if let Some((like, new)) = self.marked(look, hole)? {
+                        self.one_sheet(p, project, look, hole, &like, Shares::Mark, &new, None, &mut said)?;
+                        continue;
+                    }
+                    let fits = header_room(thick);
                     let new = Marked::Beams { mark: format!("Header: {} in {name}", o.name), things: vec![hole], clear: true, on_posts: false, fits_in: Some(fits) };
-                    self.one_sheet(p, project, look, hole, &format!("header {fits}"), false, &new, None, &mut said)?;
+                    self.one_sheet(p, project, look, hole, &format!("header {fits}"), Shares::Alike, &new, None, &mut said)?;
                 }
             }
             if wood && systems.contains(&SystemFunction::Lateral) && self.walls.checks(node)?.is_empty() {
@@ -370,10 +420,11 @@ impl DraftService {
     /// Run `thing`'s sheet again, or put it on the sheet of a member like
     /// it, or start one. Members share a sheet when one of them covers the
     /// rest (no shorter, no lighter), so the sheet's one calculation holds
-    /// for all of them; and, unless `repeats`, only when it is the size the
-    /// smaller one would get by itself.
+    /// for all of them; and, when they are only alike, only when it is the size
+    /// the smaller one would get by itself. Those of one mark share theirs
+    /// whatever each needs ([`Shares`]).
     #[allow(clippy::too_many_arguments)]
-    fn one_sheet(&self, p: &Principal, project: NodeRef, look: &Look<'_>, thing: NodeRef, like: &str, repeats: bool, new: &Marked, picked: Option<&str>, said: &mut Vec<String>) -> SesResult<()> {
+    fn one_sheet(&self, p: &Principal, project: NodeRef, look: &Look<'_>, thing: NodeRef, like: &str, how: Shares, new: &Marked, picked: Option<&str>, said: &mut Vec<String>) -> SesResult<()> {
         let id = ThingId::new(thing.to_string());
         let name = look.sub.get(&id).map(|t| t.name.clone()).unwrap_or_default();
         let mut have = self.member_sheets(thing)?;
@@ -383,7 +434,7 @@ impl DraftService {
             && let with = self.on_sheet(look, c.sheet)?
             && with.len() > 1
             && with.contains(&id)
-            && !look.one_covers(&with)
+            && !(if how == Shares::Mark { look.one_mark(&with) } else { look.one_covers(&with) })
         {
             self.members.leave(p, c.sheet, thing)?;
             said.push(format!("{name} no longer fits \"{}\", so it has a sheet of its own.", c.title));
@@ -393,7 +444,7 @@ impl DraftService {
             for c in &have {
                 self.members.refresh(p, c.sheet)?;
             }
-        } else if !(repeats && picked.is_none() && self.share(p, look, thing, like, None, said)?) {
+        } else if !(how != Shares::Alike && picked.is_none() && self.share(p, look, thing, like, how, None, said)?) {
             match self.members.start(p, project, new) {
                 Ok(sheet) => {
                     let own = match picked {
@@ -404,11 +455,11 @@ impl DraftService {
                             }
                             None
                         }
-                        None if repeats => None,
+                        None if how != Shares::Alike => None,
                         None => self.member_sheets(thing)?.into_iter().find(|c| c.sheet == sheet),
                     };
                     if let Some(own) = own
-                        && self.share(p, look, thing, like, Some(&own), said)?
+                        && self.share(p, look, thing, like, how, Some(&own), said)?
                     {
                         // Nobody has seen it yet: the shared one stands for it.
                         self.members.discard(p, sheet)?;
@@ -433,7 +484,7 @@ impl DraftService {
     /// Put `thing` on the sheet of a member like it that covers it, or that
     /// it covers. `own` is what a sheet of its own says: the size has to be
     /// the same. Answers whether it did.
-    fn share(&self, p: &Principal, look: &Look<'_>, thing: NodeRef, like: &str, own: Option<&MemberCheck>, said: &mut Vec<String>) -> SesResult<bool> {
+    fn share(&self, p: &Principal, look: &Look<'_>, thing: NodeRef, like: &str, how: Shares, own: Option<&MemberCheck>, said: &mut Vec<String>) -> SesResult<bool> {
         let id = ThingId::new(thing.to_string());
         let mut seen = BTreeSet::new();
         for t in &look.sub.things {
@@ -449,15 +500,64 @@ impl DraftService {
                 with.push(id.clone());
                 // With no loads yet every size is the starting one, so only
                 // members that are the same share.
-                let fits = if own.is_some_and(|o| o.not_ready.is_some()) { look.all_same(&with) } else { look.one_covers(&with) };
+                let fits = match how {
+                    Shares::Mark => look.one_mark(&with),
+                    _ if own.is_some_and(|o| o.not_ready.is_some()) => look.all_same(&with),
+                    _ => look.one_covers(&with),
+                };
                 if fits && self.members.join(p, c.sheet, node, thing).is_ok() {
                     let name = look.sub.get(&id).map(|t| t.name.clone()).unwrap_or_default();
-                    said.push(format!("{name} fits \"{}\", so it is linked to that sheet with {}.", c.title, if with.len() > 2 { format!("{} others", with.len() - 1) } else { t.name.clone() }));
+                    let others = if with.len() > 2 { format!("{} others", with.len() - 1) } else { t.name.clone() };
+                    said.push(match how {
+                        Shares::Mark => format!("{name} has the same mark as {others} on \"{}\", so one size serves them all: the worst of them sets it.", c.title),
+                        _ => format!("{name} fits \"{}\", so it is linked to that sheet with {others}.", c.title),
+                    });
                     return Ok(true);
                 }
             }
         }
         Ok(false)
+    }
+
+    /// The mark the plans give the beam or header drawn as `thing`, with its
+    /// drawing set. An opening has the mark of the header over it.
+    fn plan_mark(&self, thing: NodeRef) -> SesResult<Option<(NodeRef, String)>> {
+        for e in self.graph.edges_at(&thing, Some(super::propose::DRAWN))? {
+            if let Some(find) = e.role("find").filter(|_| e.role("thing") == Some(thing) && e.attr("kind").is_some_and(|k| k.starts_with("member/beam")))
+                && let Some(mark) = self.find_value(find, "mark")?
+            {
+                return Ok(Some((self.scan_of_find(find)?, mark)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The sheet for the mark of `thing`, and what its members are known by;
+    /// `None` when the plans give it no mark. The sheet suits every member
+    /// of the mark that is drawn, verified yet or not.
+    fn marked(&self, look: &Look<'_>, thing: NodeRef) -> SesResult<Option<(String, Marked)>> {
+        let Some(mine) = self.plan_mark(thing)? else { return Ok(None) };
+        let (mut clear, mut on_posts, mut room) = (false, true, None::<f64>);
+        for t in &look.sub.things {
+            let hole = crate::scene::is_hole(t.kind.as_str());
+            let Some(node) = t.id.as_str().parse::<NodeRef>().ok().filter(|_| hole || is_beam(t)) else { continue };
+            if self.plan_mark(node)?.as_ref() != Some(&mine) {
+                continue;
+            }
+            if hole {
+                clear = true;
+                if let Some(wall) = t.parent.as_ref().and_then(|w| look.sub.get(w)) {
+                    let fits = header_room(wall.body.sizes()[1].to_in_f64());
+                    room = Some(room.map_or(fits, |r| r.min(fits)));
+                }
+            } else {
+                let supports = look.supports(&t.id);
+                on_posts &= !supports.is_empty() && supports.iter().all(|s| is_post(s));
+            }
+        }
+        let (scan, mark) = mine;
+        let new = Marked::Beams { mark: format!("{mark} (3D window)"), things: vec![thing], clear, on_posts: on_posts && !clear, fits_in: room.or(on_posts.then_some(5.5)) };
+        Ok(Some((format!("mark {scan} {mark}"), new)))
     }
 
     /// The drawn things `sheet` checks.
@@ -569,7 +669,9 @@ impl DraftService {
     pub(super) fn checks_of_find(&self, find: NodeRef, verified: &BTreeMap<ThingId, VerifiedDto>, built: NodeRef) -> SesResult<Vec<MemberCheck>> {
         for e in self.graph.edges_at(&find, Some(super::propose::DRAWN))? {
             let Some(node) = e.role("thing") else { continue };
-            let Some(v) = verified.get(&ThingId::new(node.to_string())) else { continue };
+            // A header's thing is its opening, which its wall was verified with.
+            let id = node.to_string();
+            let Some(v) = verified.get(&ThingId::new(id.as_str())).or_else(|| verified.values().find(|v| v.sheets.iter().any(|c| c.opening.as_deref() == Some(id.as_str())))) else { continue };
             let mut checks = self.member_sheets(node)?;
             // One still waiting for its loads has no size to give: what the
             // set worked out from the plans stays until it has.
@@ -599,16 +701,17 @@ fn names<'a>(look: &Look<'_>, ids: impl Iterator<Item = &'a ThingId>) -> String 
     set.into_iter().collect::<Vec<_>>().join(", ")
 }
 
-/// The systems a thing is plainly part of. A wall nothing bears on may be a
-/// partition or a shear wall: that is the engineer's to say.
+/// The systems a thing is plainly part of. A wall that does not surely
+/// hold something up may be a partition or a shear wall, and one in the
+/// bearing system takes load off its neighbours (ADR 0182): that is the
+/// engineer's to say.
 fn functions(look: &Look<'_>, t: &Thing) -> Vec<SystemFunction> {
     if !is_wall(t) {
         return vec![SystemFunction::Bearing];
     }
-    let holds = look.sub.things.iter().any(|o| o.rels.iter().any(|r| r.meaning == Meaning::BearsOn && r.to == t.id));
     let says = |k: &str| t.props.get(k).is_some_and(|v| v == "yes" || v == "true");
     let mut out = Vec::new();
-    if holds || says("bearing") {
+    if surely_bears(look.sub, &look.solved, &t.id) || says("bearing") {
         out.push(SystemFunction::Bearing);
     }
     if says("shear") {

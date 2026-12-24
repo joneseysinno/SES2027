@@ -1248,7 +1248,7 @@ impl DraftService {
         }
         let solved = ses_system::solve(&sub, &self.kind_library());
         let areas = self.areas_of(project)?;
-        let l = drawn::loads::loads(&sub, &solved, &areas, &t.id);
+        let l = drawn::loads::loads(&sub, &solved, &areas, &self.bearing_in(project)?, &t.id);
         let steel = r.chain.iter().any(|c| c.as_str().contains("steel"));
         let mut s = if steel {
             size::Sizing { notes: vec!["Steel has no calculator yet: size it by hand and keep it here".into()], ..Default::default() }
@@ -1313,7 +1313,7 @@ impl DraftService {
             let t0 = sub.get(&id).ok_or_else(|| bad(format!("{thing} is not drawn")))?;
             let column = t0.kind.as_str().contains("column") || t0.kind.as_str().contains("post");
             let solved = ses_system::solve(&sub, &self.kind_library());
-            let l = drawn::loads::loads(&sub, &solved, &self.areas_of(project)?, &id);
+            let l = drawn::loads::loads(&sub, &solved, &self.areas_of(project)?, &self.bearing_in(project)?, &id);
             let mut model = saved.model.clone();
             let t = model.things.iter_mut().find(|t| t.id == id).ok_or_else(|| bad("Not drawn"))?;
             t.props.retain(|k, _| !k.starts_with(drawn::SIZE));
@@ -1352,7 +1352,7 @@ impl DraftService {
             return Ok(None);
         }
         let solved = ses_system::solve(&sub, &self.kind_library());
-        let l = drawn::loads::loads(&sub, &solved, &self.areas_of(project)?, &ThingId::new(thing));
+        let l = drawn::loads::loads(&sub, &solved, &self.areas_of(project)?, &self.bearing_in(project)?, &ThingId::new(thing));
         if l.supports.is_empty() && l.uniform.is_empty() && l.points.is_empty() {
             return Ok(None);
         }

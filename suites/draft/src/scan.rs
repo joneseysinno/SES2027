@@ -30,6 +30,7 @@ pub mod frame;
 pub mod holds;
 pub mod overlay;
 pub mod pieces;
+pub mod place;
 pub mod plan;
 pub mod propose;
 pub mod sheets;
