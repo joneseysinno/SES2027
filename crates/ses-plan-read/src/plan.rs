@@ -730,6 +730,11 @@ fn find_walls(segs: &[Seg], marks: &[(OpeningKind, Seg)], scanned: bool) -> Vec<
         let ext = !blocked(1.0) || !blocked(-1.0);
         out[i].exterior = ext;
     }
+    // A wall round a court sees the wall across it; the outdoors still
+    // reaches it.
+    for i in reached_from_outside(&out) {
+        out[i].exterior = true;
+    }
     out.sort_by(|a, b| (b.exterior, b.length()).partial_cmp(&(a.exterior, a.length())).unwrap_or(std::cmp::Ordering::Equal));
     for (i, w) in out.iter_mut().enumerate() {
         w.id = format!("W{}", i + 1);
@@ -886,6 +891,62 @@ fn ray_hits(o: [f64; 2], r: [f64; 2], a: [f64; 2], b: [f64; 2], skip: f64) -> bo
     t > skip && (-1e-6..=1.0 + 1e-6).contains(&u)
 }
 
+/// The walls the outdoors reaches on one side only, found by filling the
+/// ground round the plan (0.5 ft squares) up to the walls. Empty when the
+/// plan is not closed: where walls already known to be exterior are wet on
+/// both sides, the fill has leaked in and says nothing.
+fn reached_from_outside(walls: &[PlanWall]) -> Vec<usize> {
+    const CELL: f64 = 0.5;
+    const ROOM: f64 = 2.0;
+    let b = walls.iter().flat_map(|w| [w.a, w.b]).fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+    if walls.is_empty() || b[2] - b[0] > 1000.0 || b[3] - b[1] > 1000.0 {
+        return Vec::new();
+    }
+    let (nx, ny) = ((((b[2] - b[0] + 2.0 * ROOM) / CELL).ceil() as usize).max(1), (((b[3] - b[1] + 2.0 * ROOM) / CELL).ceil() as usize).max(1));
+    let cell = |p: [f64; 2]| -> usize {
+        let at = |v: f64, lo: f64, n: usize| (((v - lo + ROOM) / CELL).floor().max(0.0) as usize).min(n - 1);
+        at(p[1], b[1], ny) * nx + at(p[0], b[0], nx)
+    };
+    let along = |w: &PlanWall, step: f64| -> Vec<[f64; 2]> {
+        let n = (w.length() / step).ceil().max(1.0) as usize;
+        (0..=n).map(|i| i as f64 / n as f64).map(|t| [w.a[0] + t * (w.b[0] - w.a[0]), w.a[1] + t * (w.b[1] - w.a[1])]).collect()
+    };
+    let mut wall = vec![false; nx * ny];
+    for w in walls {
+        for p in along(w, CELL / 2.0) {
+            wall[cell(p)] = true;
+        }
+    }
+    let mut wet = vec![false; nx * ny];
+    wet[0] = true;
+    let mut todo = vec![0usize];
+    while let Some(c) = todo.pop() {
+        let (x, y) = (c % nx, c / nx);
+        for (ok, n) in [(x > 0, c.wrapping_sub(1)), (x + 1 < nx, c + 1), (y > 0, c.wrapping_sub(nx)), (y + 1 < ny, c + nx)] {
+            if ok && !wall[n] && !wet[n] {
+                wet[n] = true;
+                todo.push(n);
+            }
+        }
+    }
+    // How much of a wall is wet on each side.
+    let sides = |w: &PlanWall| -> [f64; 2] {
+        let l = w.length().max(1e-9);
+        let nrm = [-(w.b[1] - w.a[1]) / l, (w.b[0] - w.a[0]) / l];
+        let off = w.thickness_in / 24.0 + 1.5 * CELL;
+        let pts = along(w, CELL);
+        [1.0, -1.0].map(|s| pts.iter().filter(|p| wet[cell([p[0] + s * off * nrm[0], p[1] + s * off * nrm[1]])]).count() as f64 / pts.len() as f64)
+    };
+    let one_side = |s: [f64; 2]| s[0].max(s[1]) > 0.5 && s[0].min(s[1]) < 0.35;
+    let known: Vec<&PlanWall> = walls.iter().filter(|w| w.exterior && w.length() > 3.0).collect();
+    let all: f64 = known.iter().map(|w| w.length()).sum();
+    let good: f64 = known.iter().filter(|w| one_side(sides(w))).map(|w| w.length()).sum();
+    if good < 0.8 * all {
+        return Vec::new();
+    }
+    walls.iter().enumerate().filter(|(_, w)| one_side(sides(w))).map(|(i, _)| i).collect()
+}
+
 /// The outline of the long exterior walls, outer faces: bump-outs (a
 /// fireplace, a bay) are left out. Returns the box and its south-west
 /// corner.
@@ -933,6 +994,19 @@ mod tests {
         assert_eq!(OpeningKind::Window.thing(), ses_building::Thing::Opening);
         assert_eq!(OpeningKind::Door.thing(), ses_building::Thing::Door);
         assert_eq!(OpeningKind::Window.thing().rank(), ses_building::Rank::Element);
+    }
+
+    /// A U: the walls of the court face each other and are outdoors.
+    #[test]
+    fn the_walls_round_a_court_are_exterior() {
+        let w = |a: [f64; 2], b: [f64; 2]| PlanWall { id: String::new(), a, b, thickness_in: 5.5, exterior: false, openings: vec![] };
+        let mut u = vec![w([0.0, 0.0], [60.0, 0.0]), w([0.0, 0.0], [0.0, 40.0]), w([60.0, 0.0], [60.0, 40.0]), w([0.0, 40.0], [20.0, 40.0]), w([40.0, 40.0], [60.0, 40.0])];
+        u.iter_mut().for_each(|w| w.exterior = true);
+        u.extend([w([20.0, 15.0], [20.0, 40.0]), w([40.0, 15.0], [40.0, 40.0]), w([20.0, 15.0], [40.0, 15.0]), w([0.0, 20.0], [20.0, 20.0])]);
+        assert_eq!(reached_from_outside(&u), (0..8).collect::<Vec<_>>(), "all but the partition");
+        // Take the front off: the fill gets in, so nothing is claimed.
+        u.remove(0);
+        assert!(reached_from_outside(&u).is_empty());
     }
 
     #[test]

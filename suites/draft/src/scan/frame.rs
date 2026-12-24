@@ -108,6 +108,68 @@ pub struct FrameStorey {
     /// The floor's shape as pieces, where a person split its outline (an
     /// L, a pop-out); empty when it is the one box.
     pub pieces: Vec<[f64; 4]>,
+    /// The plan views it was read from.
+    pub views: Vec<NodeRef>,
+}
+
+/// A piece of structure an engineer's own sheet shows (ADR 0158): its
+/// proposal is only where it goes; nothing about it is proposed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReadMember {
+    pub find: NodeRef,
+    pub p: Proposal,
+    pub status: Status,
+    /// The storey whose walls carry it.
+    pub storey: usize,
+}
+
+impl ReadMember {
+    fn is_bay(&self) -> bool {
+        matches!(self.p.shape, FindShape::Rect { .. }) && self.p.kind.starts_with("member/")
+    }
+}
+
+/// The structure the set's own structural sheets show: footings, pads and
+/// hold-downs, headers and beams, bays of joists and trusses. Rejected
+/// finds are left out.
+pub fn read_members(views: &[ScanViewDto], review: &ScanReview, st: &[FrameStorey]) -> Vec<ReadMember> {
+    let mut out = Vec::new();
+    for v in views.iter().filter(|v| !super::is_layout(&v.title)) {
+        let Some(k) = st.iter().position(|s| s.views.contains(&v.id)) else { continue };
+        for f in &v.finds {
+            let pick = review.finds.iter().find(|p| p.id == f.id);
+            let status = pick.map(|p| p.status).unwrap_or_default();
+            let kind = pick.map(|p| p.kind.clone()).unwrap_or_else(|| f.proposed.clone());
+            let below = matches!(kind.as_str(), "support/footing" | "hardware/hold-down");
+            let framing = kind.starts_with("member/") && !kind.starts_with("member/column");
+            if status == Status::Rejected || !(below || framing) {
+                continue;
+            }
+            let shape = super::combine::shifted(&pick.and_then(|p| p.moved.clone()).unwrap_or_else(|| f.shape.clone()), v.offset);
+            // The sheet it came from names what it frames; a plan combined
+            // with a floor plan keeps that name on the find (ADR 0068).
+            let sheet = f.prop("from_sheet").unwrap_or(&v.title).to_ascii_uppercase();
+            let truss = kind == "member/truss" || kind.ends_with("rafter");
+            let plan = if below {
+                "foundation".to_string()
+            } else if sheet.contains("ROOF") && (truss || matches!(shape, FindShape::Rect { .. })) {
+                "roof".into()
+            } else if truss || matches!(shape, FindShape::Rect { .. }) {
+                if k + 1 < st.len() { format!("floor:{}", floor_name(st, k + 1)) } else { "roof".into() }
+            } else {
+                format!("walls:{}", st[k].title)
+            };
+            out.push(ReadMember { find: f.id, p: Proposal { key: f.key.clone(), kind, confidence: f.confidence, why: f.why.clone(), shape, host: f.host, props: f.props.clone(), plan }, status, storey: k });
+        }
+    }
+    out
+}
+
+/// The share of box `a` that `b` covers.
+fn covered(a: [f64; 4], b: [f64; 4]) -> f64 {
+    let w = (a[2].min(b[2]) - a[0].max(b[0])).max(0.0);
+    let h = (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
+    w * h / ((a[2] - a[0]) * (a[3] - a[1])).max(1e-9)
 }
 
 /// The heights the proposal uses, ft, each with where it came from.
@@ -179,10 +241,11 @@ pub fn storeys(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         let new = last != Some(s);
         last = Some(s);
         if new {
-            out.push(FrameStorey { title: v.title.clone(), outline: [f64::MAX, f64::MAX, f64::MIN, f64::MIN], floor_ft: None, walls: vec![], posts: vec![], stairs: vec![], foundation: s == 0, pieces: vec![] });
+            out.push(FrameStorey { title: v.title.clone(), outline: [f64::MAX, f64::MAX, f64::MIN, f64::MIN], floor_ft: None, walls: vec![], posts: vec![], stairs: vec![], foundation: s == 0, pieces: vec![], views: vec![] });
         }
         let k = out.len() - 1;
         let st = out.last_mut().unwrap();
+        st.views.push(v.id);
         let off = v.offset;
         let shift = |b: [f64; 4]| [b[0] + off[0], b[1] + off[1], b[2] + off[0], b[3] + off[1]];
         let kind_of = |f: &super::FindDto| pick(&f.id).map(|p| p.kind.clone()).unwrap_or_else(|| f.proposed.clone());
@@ -256,6 +319,8 @@ pub const SHEAR_MIN_FT: f64 = 4.5;
 /// [`SHEAR_MIN_FT`] long. What a person ticked wins over both guesses.
 pub fn mark_bearing(storeys: &mut [FrameStorey]) {
     for k in 0..storeys.len() {
+        // An engineer puts a stem wall under a wall that bears.
+        let stems: Vec<FrameWall> = k.checked_sub(1).filter(|b| storeys[*b].foundation).map(|b| storeys[b].walls.iter().filter(|w| w.thk_in >= 6.0).cloned().collect()).unwrap_or_default();
         let above: Vec<FrameWall> = storeys.get(k + 1).map(|s| s.walls.clone()).unwrap_or_default();
         for w in &mut storeys[k].walls {
             let carried: f64 = above.iter().filter(|a| a.runs_x == w.runs_x && (a.at - w.at).abs() < 0.5).map(|a| (a.s1.min(w.s1) - a.s0.max(w.s0)).max(0.0)).sum();
@@ -265,6 +330,8 @@ pub fn mark_bearing(storeys: &mut [FrameStorey]) {
                 (true, "an exterior wall".to_string())
             } else if w.thk_in >= 7.0 {
                 (true, format!("a {}\" concrete or ICF wall", num(w.thk_in)))
+            } else if stems.iter().filter(|a| a.runs_x == w.runs_x && (a.at - w.at).abs() < 0.5).map(|a| (a.s1.min(w.s1) - a.s0.max(w.s0)).max(0.0)).sum::<f64>() >= 0.6 * (w.s1 - w.s0) {
+                (true, "a stem wall stands under it".to_string())
             } else if carried >= 4.0 {
                 (true, format!("it carries {} of wall above", ft(carried)))
             } else {
@@ -466,9 +533,13 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         return Frame { storeys: st, heights: h, proposals: props, notes };
     }
 
+    // What the set's own structural sheets show is used as drawn; only what
+    // they leave out is proposed (ADR 0158).
+    let read = read_members(views, review, &st);
+
     // 1. Footings under the lowest storey's bearing walls.
     let low = &st[0];
-    let has_footings = views.iter().filter(|v| !super::is_layout(&v.title)).flat_map(|v| &v.finds).any(|f| f.proposed == "support/footing" && review.finds.iter().find(|p| p.id == f.id).is_none_or(|p| p.status != Status::Rejected));
+    let has_footings = read.iter().any(|m| m.p.kind == "support/footing");
     if has_footings {
         notes.push("The set has a foundation plan with footings; they are used as drawn and none are added.".into());
     } else {
@@ -499,6 +570,18 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
             if on_wall {
                 continue;
             }
+            if has_footings {
+                // The engineer's plan says what is under it, or that
+                // nothing is.
+                let held = read.iter().filter(|m| m.p.kind == "support/footing").any(|m| {
+                    let b = m.p.shape.bounds();
+                    c[0] > b[0] - 0.5 && c[0] < b[2] + 0.5 && c[1] > b[1] - 0.5 && c[1] < b[3] + 0.5
+                });
+                if !held {
+                    notes.push(format!("Post {pkey} ({}) has no footing under it on the foundation plan.", s.title));
+                }
+                continue;
+            }
             pad += 1;
             let half = PAD.0 / 24.0;
             props.push(Proposal {
@@ -518,6 +601,19 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
     let fspec = spec(facts, false, &h);
     for k in 1..st.len() {
         let region = st[k].outline;
+        let name = floor_name(&st, k);
+        if read.iter().any(|m| m.p.plan == format!("floor:{name}")) {
+            notes.push(format!("{name}: its framing is read from the set and used as drawn."));
+            continue;
+        }
+        if has_footings && k == 1 && st[0].foundation && !st[0].title.to_ascii_uppercase().contains("BASEMENT") && read.iter().any(ReadMember::is_bay) {
+            notes.push(format!("{name}: the engineer drew the foundation and the framing above but no framing for this floor, so it is taken as a slab on grade and no joists are proposed."));
+            continue;
+        }
+        if let Some(m) = read.iter().find(|m| m.is_bay() && m.p.prop("what").is_some_and(|w| w.contains("attic")) && covered(region, m.p.shape.bounds()) >= 0.5) {
+            notes.push(format!("{name}: the attic trusses ({}) are its floor, so no joists are proposed.", m.p.key));
+            continue;
+        }
         let below: Vec<&FrameWall> = st[k - 1].walls.iter().filter(|w| w.bearing).collect();
         let rx = rows(region, &below, true);
         let ry = rows(region, &below, false);
@@ -635,7 +731,10 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
     // elevations leave above each head.
     let head_of = |id: &NodeRef| views.iter().flat_map(|v| &v.finds).find(|f| f.id == *id).and_then(|f| Some((f.prop("head_ft")?.parse::<f64>().ok()?, f.prop("elevation").unwrap_or("").to_string())));
     let mut hn = 0;
+    let mut bare: Vec<String> = Vec::new();
     for (k, s) in st.iter().enumerate() {
+        // An engineer's plan of these walls marks its own headers.
+        let marked: Vec<&ReadMember> = read.iter().filter(|m| m.storey == k && m.p.plan.starts_with("walls:")).collect();
         // What stops a header going higher: the floor framing of the
         // storey above (its depth from the notes, else typical, plus the
         // subfloor), or the top of the wall on the top storey.
@@ -646,6 +745,18 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         };
         for w in s.walls.iter().filter(|w| w.bearing) {
             for (oid, okey, okind, o0, o1) in &w.openings {
+                if !marked.is_empty() {
+                    let mid = (o0 + o1) / 2.0;
+                    let c = if w.runs_x { [mid, w.at] } else { [w.at, mid] };
+                    let over = marked.iter().any(|m| {
+                        let b = m.p.shape.bounds();
+                        m.p.host == Some(*oid) || (c[0] > b[0] - 1.0 && c[0] < b[2] + 1.0 && c[1] > b[1] - 1.0 && c[1] < b[3] + 1.0)
+                    });
+                    if !over {
+                        bare.push(format!("{okey} ({})", ft(o1 - o0)));
+                    }
+                    continue;
+                }
                 hn += 1;
                 // (room in, words for the why)
                 let room: Option<(Option<f64>, String)> = match (head_of(oid), s.floor_ft, &ceiling) {
@@ -686,6 +797,10 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         }
     }
 
+    if !bare.is_empty() {
+        notes.push(format!("The framing plan marks no header over these openings in bearing walls: {}.", bare.join(", ")));
+    }
+
     // The floors' shapes: re-entrant corners and big openings (ASCE 7
     // Table 12.3-1 Types 2 and 3).
     for s in st.iter().filter(|s| !s.foundation) {
@@ -699,6 +814,11 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
     }
 
     // 4. The roof over the top storey.
+    let bays = read.iter().filter(|m| m.is_bay() && m.p.plan == "roof").count();
+    if bays > 0 {
+        notes.push(format!("The set has a roof framing plan ({bays} bays of trusses or rafters); it is used as drawn and no ridge or rafters are added."));
+        return Frame { storeys: st, heights: h, proposals: props, notes };
+    }
     let top = st.last().unwrap();
     // The roof covers the top storey's bearing walls (rails and decks out).
     let o = {
@@ -1041,6 +1161,11 @@ fn stairs(st: &[FrameStorey], all_floors: &[f64], props: &mut Vec<Proposal>, not
         let next = st.get(k + 1).and_then(|n| n.floor_ft).or_else(|| floor.and_then(|f| all_floors.iter().copied().find(|x| *x > f + 2.0)));
         let rise = floor.zip(next).map(|(a, b)| b - a).filter(|r| *r > 2.0);
         for (sid, skey, r) in &s.stairs {
+            // The top plan shows the flight from below coming up through its
+            // floor: that is the same flight, not one more.
+            if k > 0 && k + 1 == st.len() && next.is_none() && st[k - 1].stairs.iter().any(|(_, _, b)| covered(*r, *b) >= 0.5) {
+                continue;
+            }
             sn += 1;
             let (along_x, a, b, c0, c1) = flight(*r);
             let width = c1 - c0;

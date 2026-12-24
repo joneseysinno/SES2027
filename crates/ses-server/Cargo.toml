@@ -49,6 +49,7 @@ subtle = { workspace = true }
 parking_lot = "0.12"
 
 [dev-dependencies]
+ses-plan-read.workspace = true
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"

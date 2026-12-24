@@ -1847,7 +1847,7 @@ fn several_pdfs_read_into_one_set_and_are_kept_in_the_project_files() {
 /// The review's storey rule and the reader's agree (ADR 0065).
 #[test]
 fn storey_rules_agree() {
-    for t in ["FOUNDATION PLAN", "MAIN FLOOR PLAN", "SECOND FLOOR PLAN", "ROOF PLAN", "MAIN FLOOR FRAMING PLAN", "SECOND FLOOR FRAMING PLAN", "ROOF FRAMING", "LOFT FRAMING", "FOOTING & FOUNDATION PLAN", "UPPER LEVEL", "PLAN"] {
+    for t in ["FOUNDATION PLAN", "MAIN FLOOR PLAN", "SECOND FLOOR PLAN", "ROOF PLAN", "MAIN FLOOR FRAMING PLAN", "SECOND FLOOR FRAMING PLAN", "ROOF FRAMING", "LOFT FRAMING", "FOOTING & FOUNDATION PLAN", "UPPER LEVEL", "LOFT FLOOR PLAN", "PLAN"] {
         assert_eq!(crate::scan::storey_of(t), ses_plan_read::takeoff::storey_of(t), "{t}");
     }
 }
@@ -3791,4 +3791,48 @@ fn a_wall_is_in_the_bearing_and_the_lateral_system_and_its_record_does_not_chang
     assert!(d.things.iter().all(|t| t.id != walls[0]));
     d = w.draft.undo(&dft, project).unwrap();
     assert_eq!(said(&d, &walls[0]), [Bearing, Lateral]);
+}
+
+/// ADR 0158: a set with the engineer's own framing plan is drawn from it.
+/// Its header, beam and joists are built and drawn under their marks, and
+/// nothing is proposed where it shows something.
+#[test]
+fn an_engineers_framing_plan_is_used_as_drawn() {
+    use crate::scan::Status;
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    let scan = w.draft.create_scan(&dft, project, "Framed set", &ses_plan_read::sample::framed_set_pdf()).unwrap();
+    let id = scan.summary.id;
+    assert_eq!(scan.views.len(), 1, "the roof framing joins the plan whose walls it shows");
+    let finds = &scan.views[0].finds;
+    let marked = |m: &str| finds.iter().find(|f| f.prop("mark") == Some(m)).unwrap();
+    let window = finds.iter().find(|f| f.proposed == "filler/window").unwrap();
+    assert_eq!((marked("B2-1").proposed.as_str(), marked("B2-1").host), ("member/beam/header", Some(window.id)));
+    assert_eq!((marked("B2-2").proposed.as_str(), marked("B2-2").prop("length_ft")), ("member/beam", Some("14'-0\"")));
+
+    let r = w.draft.get_review(&dft, id).unwrap();
+    let (r, notes) = w.draft.frame_scan(&dft, id, Some(r.revision)).unwrap();
+    assert!(notes.iter().any(|n| n.contains("used as drawn and no ridge or rafters")), "{notes:?}");
+    let dto = w.draft.get_scan(&eng, id).unwrap();
+    let layout = dto.views.iter().find(|v| v.title == crate::scan::LAYOUT_TITLE).unwrap();
+    assert!(!layout.finds.iter().any(|f| f.key.starts_with('H') || f.key.starts_with('R')), "{:?}", layout.finds);
+
+    let mut review = r.review.clone();
+    review.finds.iter_mut().for_each(|p| p.status = Status::Confirmed);
+    let r = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+    w.draft.build_scan(&dft, id, Some(r.revision)).unwrap();
+    let sys = things_of(&w, &eng, project);
+    let called = |n: &str| sys.model.things.iter().find(|t| t.name.contains(n)).unwrap_or_else(|| panic!("no {n}"));
+    let on = |n: &str| sys.model.things.iter().find(|t| t.id == called(n).place.as_ref().unwrap().on).unwrap().kind.as_str().to_string();
+    assert_eq!(on("Header B2-1"), "wall");
+    assert_eq!(on("Beam B2-2"), "floor");
+    let gap = called("Beam B2-2").place.as_ref().unwrap().gap;
+    assert_eq!(gap.to_in_f64(), crate::scan::WALL_HEIGHT * 12.0, "on top of the walls, not on the floor");
+
+    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let sheet = |t: &str| &sheets.iter().find(|s| s.title == t).unwrap().svg;
+    let roof = sheet("ROOF FRAMING");
+    assert!(roof.contains(">B2-1<") && roof.contains(">B2-2") && roof.contains("JOISTS @ 24"), "{roof}");
+    let schedule = sheet("SCHEDULES & NOTES");
+    assert!(schedule.contains("BEAM AND HEADER SCHEDULE") && schedule.contains("NOT SIZED") && schedule.contains("NO CHECK LINKED"));
 }

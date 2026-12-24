@@ -19,6 +19,7 @@ pub mod focus;
 pub mod fmt;
 pub mod graph;
 pub mod lens;
+pub mod members;
 pub mod migrate;
 pub mod node;
 pub mod roles;
@@ -54,6 +55,7 @@ pub use shared::{ExpectVersion, ProjectSummary};
 pub use suite::{NavItem, ProjectSection, SuiteMeta};
 pub use systems::{BuildingSystem, NoSystems, SystemFunction, SystemSource, SystemThing};
 pub use things::{FlowEdge, Slot, SlotFeed, ThingAbout, ThingRead, ThingReader};
+pub use members::{MarkedBeam, MarkedBeams, MemberCheck, MemberChecks, NoMemberChecks};
 pub use walls::{NoWallChecks, WallCheck, WallChecks};
 pub use work::{
     CorrectTime, EditTimer, LogTime, NewWorkTask, Prepared, ProjectAccess, ProjectBasics, ProjectWork,
