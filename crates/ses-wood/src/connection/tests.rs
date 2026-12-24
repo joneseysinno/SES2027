@@ -184,7 +184,7 @@ fn each_own_value_reaches_the_answer() {
 #[test]
 fn post_hardware_is_for_dense_wood_at_the_lower_load() {
     for kind in [Kind::PostBase, Kind::PostCap] {
-        let i = ConnectionInput { kind, ..Default::default() };
+        let i = ConnectionInput { kind, member_b_in: 3.5, ..Default::default() };
         assert!(check(&i).is_ok());
         let e = check(&ConnectionInput { species: Species::HemFir, ..i }).unwrap_err();
         assert!(e.contains("Douglas Fir-Larch and Southern Pine only"), "{e}");
