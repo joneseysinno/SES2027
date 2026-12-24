@@ -104,6 +104,20 @@ pub trait MemberChecks: Send + Sync {
     }
 }
 
+/// A sheet that checks a member, as it stands.
+#[derive(Clone, Debug)]
+pub struct MemberSheet {
+    pub sheet: NodeRef,
+    pub method: String,
+    pub input: serde_json::Value,
+}
+
+/// Reads the sheets on a member. The calc store's records answer it; drafting
+/// asks, to carry down what an engineer put on a beam's own sheet (ADR 0179).
+pub trait MemberSheets: Send + Sync {
+    fn sheets_on(&self, thing: NodeRef) -> SesResult<Vec<MemberSheet>>;
+}
+
 /// No checks anywhere (tests, or a server without the analysis suite).
 pub struct NoMemberChecks;
 

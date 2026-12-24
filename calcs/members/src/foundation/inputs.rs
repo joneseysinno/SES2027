@@ -7,6 +7,8 @@ use ses_calc::loads::LoadList;
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
 use ses_calc::units::Dim;
 
+use ses_concrete::footing::WallPoint;
+
 use super::GOVERNING;
 use crate::own_inputs;
 
@@ -172,6 +174,30 @@ fn soil() -> Vec<InputSpec> {
     ]
 }
 
+fn point_columns() -> Vec<InputSpec> {
+    let g = "loads";
+    let n = |path: &str, label: &str, unit: &str, dim: Dim| InputSpec::new(path, label, g, Kind::number(dim, unit));
+    let mut out = vec![
+        InputSpec::new("/label", "Load", g, Kind::Text { multiline: false }).help("What brings the load, and which end of it.").example("Garage door header, left end.").basis("The framing plan."),
+    ];
+    for (path, label, what, eg) in [
+        ("/dead", "D", "Dead load", "3100"),
+        ("/live", "L", "Floor live load", "1200"),
+        ("/snow", "S", "Snow load", "7900"),
+        ("/roof_live", "Lr", "Roof live load", "2900"),
+        ("/wind", "W", "Wind load", "-1500 for a net uplift"),
+        ("/seismic", "E", "Earthquake load", "2000 at a shear wall's end"),
+    ] {
+        out.push(n(path, label, "lb", Dim::Force).help(&format!("{what} it brings, unfactored; up is negative.")).example(&format!("{eg}.")).code(asce("2.4.1", "Allowable stress combinations")));
+    }
+    let room = |s: InputSpec, help: &str, eg: &str| s.help(help).example(eg).basis("The floor and foundation plans.");
+    out.push(room(n("/near_ft", "Wall beside it", "ft", Dim::Length), "Wall on the side away from the opening; half of it where another opening is past it. With no opening, to the nearer end.", "2 for a short return beside a garage door."));
+    out.push(room(n("/far_ft", "Wall the other way", "ft", Dim::Length), "Footing the other way, past the opening if there is one.", "20."));
+    out.push(room(n("/open_ft", "Opening beside it", "ft", Dim::Length), "Clear width. Zero: wall both sides.", "18 beside an 18 ft garage door."));
+    out.push(room(n("/pier_ft", "Narrow pier", "ft", Dim::Length), "Length of a pier between two openings that brings both headers' ends down as one load; the footing beside it is then half the pier and half the opening. Zero: not one.", "2 between two windows."));
+    out
+}
+
 fn loads() -> Vec<InputSpec> {
     let g = "loads";
     vec![
@@ -192,6 +218,24 @@ fn loads() -> Vec<InputSpec> {
             .help("The other way along the wall.")
             .example("20.")
             .basis("The foundation plan."),
+        num("/open_ft", "Opening beside the point load", g, "ft", Dim::Length)
+            .symbol("Lo")
+            .when(wall())
+            .help("Clear width of a door or window on one side of the point load, for a header's end. The wall load over it came down through the header, so it is left off that side, and the point load to the nearer end is then the wall on the other side. Zero: wall both sides.")
+            .example("18 beside the garage door.")
+            .basis("The floor plan."),
+        num("/pier_ft", "Narrow pier under the point load", g, "ft", Dim::Length)
+            .symbol("c")
+            .when(wall())
+            .help("Length of a pier between two openings, when the point load is both headers' ends on it. No wall load is put on the soil past the pier; the point load to the nearer end is then half the pier and half the smaller opening. Zero: wall both sides.")
+            .example("2 between two 3 ft windows.")
+            .basis("The floor plan."),
+        InputSpec::new("/points", "Point loads along the wall", g, Kind::Table { columns: point_columns(), blank: json!(WallPoint { near_ft: 10.0, far_ft: 10.0, ..Default::default() }) })
+            .when(wall())
+            .drives(GOVERNING)
+            .help("One row for each header end, post or beam on this wall, unfactored; up is negative. Every row is checked where it stands, and the worst is worked in the steps. Leave the wall load over an opening out of the line loads: it is in the header's reaction.")
+            .example("Garage door header, each end: 3,100 lb dead, 7,900 lb snow, 8 ft of wall, 18 ft of opening.")
+            .code(asce("2.4.1", "Allowable stress combinations")),
     ]
 }
 

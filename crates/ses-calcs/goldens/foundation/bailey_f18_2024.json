@@ -1,6 +1,6 @@
 {
   "method": "foundation",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "input": {
     "allowable_pressure_psf": 1500.0,
     "areas": [
@@ -58,8 +58,11 @@
     "near_ft": 10.0,
     "net": false,
     "offset_in": 0.0,
+    "open_ft": 0.0,
+    "pier_ft": 0.0,
     "plate_b_in": 5.5,
     "plate_l_in": 5.5,
+    "points": [],
     "sds": 0.52,
     "shears": [],
     "stem_ft": 2.1666666666666665,

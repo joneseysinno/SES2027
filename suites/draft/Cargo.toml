@@ -29,6 +29,7 @@ usvg = { workspace = true, optional = true }
 ses-shapes = { workspace = true }
 ses-hardware = { workspace = true }
 ses-wood = { workspace = true }
+ses-concrete = { workspace = true }
 ses-calc = { workspace = true }
 ses-draw = { workspace = true }
 ses-view = { workspace = true }

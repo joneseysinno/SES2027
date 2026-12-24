@@ -29,7 +29,8 @@
 
 use serde::{Deserialize, Serialize};
 use ses_calc::loads::{TypedLoad, in_unit};
-use ses_check::{CaseLoads, Check, CodeRef, LoadCase, Step, aci, asce, ibc};
+pub use ses_check::LoadCase;
+use ses_check::{CaseLoads, Check, CodeRef, Step, aci, asce, ibc};
 use ses_codes::combos::{Combo, DEFAULT_ASCE7, Set};
 
 use crate::flexure::{RectSection, phi_mn_rect};
@@ -130,6 +131,21 @@ pub struct FootingInput {
     /// Continuous: wall from the point load to its nearer and farther ends, ft.
     pub near_ft: f64,
     pub far_ft: f64,
+    /// Continuous: clear width of an opening on one side of the point load,
+    /// ft. The wall load over it reached the point load through its header
+    /// (ADR 0179), so only the footing and stem weigh on that side, and
+    /// `near_ft` is the wall the other way. Zero: wall both sides.
+    pub open_ft: f64,
+    /// Continuous: length of a narrow pier between two openings, ft, with
+    /// the point load on it. Past it the soil carries no wall. Zero: none.
+    pub pier_ft: f64,
+    /// Continuous: the wall load beside the point load by case, plf, where
+    /// it is not the areas and lines (they are the wall's worst foot).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wall_here: Option<ByCase>,
+    /// Continuous: more point loads along the wall, each with its own room.
+    /// The worst of them, or of the one above, is the one worked (ADR 0179).
+    pub points: Vec<WallPoint>,
     /// Continuous: bars in the top of the stem.
     pub top_bars: f64,
 
@@ -185,12 +201,81 @@ impl Default for FootingInput {
             sds: None,
             near_ft: 10.0,
             far_ft: 10.0,
+            open_ft: 0.0,
+            pier_ft: 0.0,
+            wall_here: None,
+            points: Vec::new(),
             top_bars: 1.0,
             max_width_ft: 0.0,
             asce7: String::new(),
             own: own::OwnValues::default(),
         }
     }
+}
+
+/// A point load on a wall footing: a header's end, or a post or beam that
+/// stands on the wall. Service loads by case, lb.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WallPoint {
+    pub label: String,
+    /// The drawing gave it, and writes it again (ADR 0164).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub drawn: bool,
+    pub dead: f64,
+    pub live: f64,
+    pub snow: f64,
+    pub roof_live: f64,
+    pub wind: f64,
+    pub seismic: f64,
+    /// As the input's own `near_ft`, `far_ft`, `open_ft`, `pier_ft` and
+    /// `wall_here`.
+    pub near_ft: f64,
+    pub far_ft: f64,
+    pub open_ft: f64,
+    pub pier_ft: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wall_here: Option<ByCase>,
+}
+
+impl WallPoint {
+    pub fn by_case(&self) -> ByCase {
+        [self.dead, self.live, self.snow, self.roof_live, self.wind, self.seismic]
+    }
+
+    pub fn case_mut(&mut self, id: &str) -> Option<&mut f64> {
+        Some(match id {
+            "dead" => &mut self.dead,
+            "live" => &mut self.live,
+            "snow" => &mut self.snow,
+            "roof_live" => &mut self.roof_live,
+            "wind" => &mut self.wind,
+            "seismic" => &mut self.seismic,
+            _ => return None,
+        })
+    }
+
+    fn acts(&self) -> bool {
+        self.by_case().iter().any(|x| *x != 0.0)
+    }
+}
+
+/// One point load along the wall as it was checked.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct PointRow {
+    pub label: String,
+    /// Service loads by case, lb.
+    pub load: ByCase,
+    pub near_ft: f64,
+    pub open_ft: f64,
+    #[serde(default)]
+    pub pier_ft: f64,
+    /// The wall load beside it, plf.
+    #[serde(default)]
+    pub wall: ByCase,
+    /// The worst of the soil, the hold-down and the grade beam.
+    pub ratio: f64,
+    pub governs: String,
 }
 
 /// A size the optimizer can put back on the sheet.
@@ -414,6 +499,99 @@ pub struct GradeBeam {
     pub phi_mn_bottom: f64,
     pub phi_mn_top: f64,
     pub phi_vn: f64,
+    /// The soil each way when an opening is beside the load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<Beside>,
+    /// The wall on a narrow pier, plf over its length, as service load and
+    /// as factored load. [`Self::spare_plf`] is then without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pier: Option<Pier>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Pier {
+    pub ft: f64,
+    pub wall_plf: f64,
+    pub mu_wall_plf: f64,
+}
+
+impl Pier {
+    /// The length that carries `p` and the wall on the pier with `soil` lb/ft
+    /// left past it.
+    fn length(p: f64, soil: f64, wall: f64, ft: f64) -> f64 {
+        let inside = soil - wall;
+        let s = if inside > 0.0 && p <= inside * ft {
+            p / inside
+        } else if soil > 0.0 {
+            (p + wall * ft) / soil
+        } else {
+            NO_CAPACITY
+        };
+        s.min(NO_CAPACITY)
+    }
+}
+
+/// A point load with wall on one side and an opening on the other. The soil
+/// left for it differs, and the two lengths balance about the load.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Beside {
+    /// Soil left on the opening's side, lb/ft ([`GradeBeam::spare_plf`] is
+    /// the wall's).
+    pub open_spare_plf: f64,
+    /// Length needed under the wall and under the opening, ft.
+    pub wall_ft: f64,
+    pub open_ft: f64,
+    /// Length there is: the wall, and half the opening (its other side has a
+    /// load too).
+    pub wall_have_ft: f64,
+    pub open_have_ft: f64,
+}
+
+impl Beside {
+    /// Lengths that carry `p` with soil `wall` and `open` lb/ft left on the
+    /// two sides: `wall·a + open·b = p` and `wall·a² = open·b²`.
+    fn lengths(p: f64, wall: f64, open: f64) -> (f64, f64) {
+        if wall <= 0.0 || open <= 0.0 {
+            return (NO_CAPACITY, NO_CAPACITY);
+        }
+        let root = (wall * open).sqrt();
+        ((p / (wall + root)).min(NO_CAPACITY), (p / (open + root)).min(NO_CAPACITY))
+    }
+
+    fn ratio(&self) -> f64 {
+        ratio_of(self.wall_ft, self.wall_have_ft).max(ratio_of(self.open_ft, self.open_have_ft))
+    }
+}
+
+impl GradeBeam {
+    /// [`Self::sides`] of the service load, over all the length it needs.
+    pub fn needs(&self) -> [(f64, f64); 2] {
+        match &self.beside {
+            None => [(self.spread_ft / 2.0, self.down / self.spread_ft.max(1e-9)); 2],
+            Some(b) => [(b.wall_ft, self.spare_plf), (b.open_ft, b.open_spare_plf)],
+        }
+    }
+
+    /// The soil under a load `p` down, each way from it: length, ft, and
+    /// what it pushes up with, lb/ft. No longer than there is.
+    pub fn sides(&self, p: f64) -> [(f64, f64); 2] {
+        match &self.beside {
+            None => {
+                let s = self.spread_ft.min(self.spread_have_ft.max(0.1));
+                [(s / 2.0, p / s); 2]
+            }
+            Some(b) => {
+                // The load splits by the root of the soil left on each side.
+                let (w, o) = (self.spare_plf.max(0.0).sqrt(), b.open_spare_plf.max(0.0).sqrt());
+                let share = if w + o > 0.0 { w / (w + o) } else { 0.5 };
+                let side = |need: f64, have: f64, p: f64| {
+                    let l = need.min(have.max(0.1));
+                    (l, p / l)
+                };
+                [side(b.wall_ft, b.wall_have_ft, p * share), side(b.open_ft, b.open_have_ft, p * (1.0 - share))]
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -458,6 +636,12 @@ pub struct FootingResult {
     pub notes: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub optimized: Option<FootingOption>,
+    /// Every point load along a wall footing, and which of the input's list
+    /// is worked above.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<PointRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<usize>,
     /// The ASCE 7 edition the run used.
     #[serde(default)]
     pub asce7: String,
@@ -804,7 +988,7 @@ fn check(i: &FootingInput) -> Result<(), String> {
     if i.spot() && !(i.length_ft > 0.0 && i.support_l_in > 0.0) {
         return Err("Length and support length must be greater than zero".into());
     }
-    for (label, v) in [("Bars", i.bars_b), ("Bars", i.bars_l), ("Stem height", i.stem_ft), ("Bar spacing", i.cross_spacing_in), ("Frost depth", i.frost_in), ("Depth", i.depth_in), ("SDS", i.sds.unwrap_or(0.0)), ("Top bars", i.top_bars), ("Wall length", i.near_ft), ("Wall length", i.far_ft)] {
+    for (label, v) in [("Bars", i.bars_b), ("Bars", i.bars_l), ("Stem height", i.stem_ft), ("Bar spacing", i.cross_spacing_in), ("Frost depth", i.frost_in), ("Depth", i.depth_in), ("SDS", i.sds.unwrap_or(0.0)), ("Top bars", i.top_bars), ("Wall length", i.near_ft), ("Wall length", i.far_ft), ("Opening", i.open_ft), ("Pier", i.pier_ft)] {
         if !(v.is_finite() && v >= 0.0) {
             return Err(format!("{label} must be zero or more"));
         }
@@ -819,8 +1003,69 @@ fn check(i: &FootingInput) -> Result<(), String> {
     own::refuse(&i.own)
 }
 
-/// Check the footing.
+const ON_WALL: [&str; 3] = ["Point load on the soil", "Hold-down", "Grade beam"];
+
+impl FootingInput {
+    /// The footing with the point load `r` worked: one of `points`, or its
+    /// own.
+    pub fn worked(&self, r: &FootingResult) -> Self {
+        self.at(r.place.and_then(|k| self.points.get(k)))
+    }
+
+    /// With this one point load, or its own, and no list.
+    fn at(&self, p: Option<&WallPoint>) -> Self {
+        let mut i = Self { points: Vec::new(), ..self.clone() };
+        if let Some(p) = p {
+            let cases = IDS.iter().zip(p.by_case()).filter(|(_, v)| *v != 0.0).map(|(id, v)| ses_calc::loads::CaseAmount::new(id, v, "lb")).collect();
+            i.axial = vec![TypedLoad { label: p.label.clone(), drawn: p.drawn, cases, ..TypedLoad::default() }];
+            i.loads = CaseLoads::default();
+            (i.near_ft, i.far_ft, i.open_ft, i.pier_ft, i.wall_here) = (p.near_ft, p.far_ft, p.open_ft, p.pier_ft, p.wall_here);
+        }
+        i
+    }
+}
+
+/// Check the footing: a wall footing at each of its point loads, the worst
+/// of them worked in full.
 pub fn check_footing(i: &FootingInput) -> Result<FootingResult, String> {
+    if i.spot() || !i.points.iter().any(WallPoint::acts) {
+        return check_one(&i.at(None));
+    }
+    let own = check_one(&i.at(None))?;
+    let mut all = Vec::new();
+    if own.grade.is_some() {
+        all.push((None, "Point load entered".to_string(), i.at(None), own));
+    }
+    for (k, p) in i.points.iter().enumerate().filter(|(_, p)| p.acts()) {
+        let at = i.at(Some(p));
+        let r = check_one(&at).map_err(|e| format!("{}: {e}", p.label))?;
+        all.push((Some(k), p.label.clone(), at, r));
+    }
+    let worst = |r: &FootingResult| r.items.iter().filter(|x| ON_WALL.contains(&x.name.as_str())).fold((0.0, String::new()), |a, x| if x.ratio > a.0 { (x.ratio, x.name.clone()) } else { a });
+    let rows: Vec<PointRow> = all
+        .iter()
+        .map(|(_, label, at, r)| {
+            let (ratio, governs) = worst(r);
+            let near_ft = if at.open_ft > 0.0 { at.near_ft } else { at.near_ft.min(at.far_ft) };
+            PointRow { label: label.clone(), load: r.loads.point, near_ft, open_ft: at.open_ft, pier_ft: at.pier_ft, wall: at.wall_here.unwrap_or(r.loads.p), ratio, governs }
+        })
+        .collect();
+    // The first of equals.
+    let at = (0..rows.len()).reduce(|a, b| if rows[b].ratio > rows[a].ratio + 1e-9 { b } else { a }).unwrap_or(0);
+    // What is missing at any of them holds the whole footing up.
+    let missing = all.iter().find_map(|a| a.3.missing.clone());
+    let (place, .., mut r) = all.swap_remove(at);
+    if let Some(m) = missing.filter(|_| r.missing.is_none()) {
+        r.notes.insert(0, m.clone());
+        (r.passes, r.missing) = (false, Some(m));
+    }
+    r.place = place;
+    steps::along(&mut r.steps, &rows, at);
+    r.points = rows;
+    Ok(r)
+}
+
+fn check_one(i: &FootingInput) -> Result<FootingResult, String> {
     check(i)?;
     let basis = Basis::of(i);
     let spot = i.spot();
@@ -1024,7 +1269,12 @@ pub fn check_footing(i: &FootingInput) -> Result<FootingResult, String> {
     }
     match &grade {
         Some(g) => {
-            push("Point load on the soil", g.spread_ft, g.spread_have_ft, "ft", if g.down > 0.0 { &g.down_combo } else { none });
+            let (need, have) = match &g.beside {
+                Some(b) if ratio_of(b.open_ft, b.open_have_ft) > ratio_of(b.wall_ft, b.wall_have_ft) => (b.open_ft, b.open_have_ft),
+                Some(b) => (b.wall_ft, b.wall_have_ft),
+                None => (g.spread_ft, g.spread_have_ft),
+            };
+            push("Point load on the soil", need, have, "ft", if g.down > 0.0 { &g.down_combo } else { none });
             push("Hold-down", g.up, g.up_hold, "lb", if g.up > 0.0 { &g.up_combo } else { none });
             let all = [(g.mu_bottom, g.phi_mn_bottom, "ft·lb"), (g.mu_top, g.phi_mn_top, "ft·lb"), (g.vu, g.phi_vn, "lb")];
             let (d, c, u) = all.into_iter().max_by(|x, y| ratio_of(x.0, x.1).total_cmp(&ratio_of(y.0, y.1))).unwrap_or_default();
@@ -1065,6 +1315,8 @@ pub fn check_footing(i: &FootingInput) -> Result<FootingResult, String> {
         missing,
         notes,
         optimized: None,
+        points: Vec::new(),
+        place: None,
         asce7: i.asce7.clone(),
     };
     r.steps = steps::steps(i, &r, &own);
@@ -1098,25 +1350,54 @@ fn grade_beam(i: &FootingInput, ld: &FootingLoads, acts: &[bool; 6]) -> Result<G
     let self_lb = ld.footing_lb + ld.stem_lb + ld.soil_lb;
     let dug = if i.net { basis.gamma_s * i.depth_in / 12.0 } else { 0.0 };
     let (near, far) = (i.near_ft.min(i.far_ft), i.near_ft.max(i.far_ft));
-    let mut g = GradeBeam { spread_have_ft: 2.0 * near, ..Default::default() };
+    let open = i.open_ft > 0.0;
+    let pier = !open && i.pier_ft > 0.0;
+    // The wall beside the point load, by case.
+    let wall = i.wall_here.unwrap_or(ld.p);
+    let mut g = GradeBeam { spread_have_ft: if open { i.near_ft + i.open_ft / 2.0 } else { 2.0 * near }, ..Default::default() };
+    if open {
+        g.beside = Some(Beside { wall_have_ft: i.near_ft, open_have_ft: i.open_ft / 2.0, ..Default::default() });
+    }
     // The most a wall lifted at one point holds: it turns about its far
     // end, w (a + b)² / 2b, which is all of w (a + b) when a = b.
     let holds = |w: f64| if far > 0.0 { w.max(0.0) * (near + far).powi(2) / (2.0 * far) } else { 0.0 };
     let (mut worst_down, mut worst_up) = (-1.0, -1.0);
     for (c, sg, name) in rows(i, Set::Asd, acts)? {
         let p = c.d * ld.point[0] + transient(&c, sg, &ld.point);
-        let line = c.d * (ld.p[0] + self_lb) + transient(&c, sg, &ld.p);
+        let line = c.d * (wall[0] + self_lb) + transient(&c, sg, &wall);
         if p > 0.0 {
             let q = i.allowable_pressure_psf * if c.gravity() { 1.0 } else { basis.lateral_increase } + dug;
             let spare = q * b - line;
-            let s = if spare > 0.0 { (p / spare).min(NO_CAPACITY) } else { NO_CAPACITY };
+            if open {
+                let other = q * b - c.d * self_lb;
+                let (wall_ft, open_ft) = Beside::lengths(p, spare, other);
+                let now = Beside { open_spare_plf: other.max(0.0), wall_ft, open_ft, wall_have_ft: i.near_ft, open_have_ft: i.open_ft / 2.0 };
+                if now.ratio() > worst_down {
+                    worst_down = now.ratio();
+                    (g.down, g.spare_plf, g.spread_ft, g.down_combo) = (p, spare.max(0.0), (wall_ft + open_ft).min(NO_CAPACITY), name);
+                    g.beside = Some(now);
+                }
+                continue;
+            }
+            let (spare, on_pier) = if pier { (q * b - c.d * self_lb, line - c.d * self_lb) } else { (spare, 0.0) };
+            let s = if pier {
+                Pier::length(p, spare, on_pier, i.pier_ft)
+            } else if spare > 0.0 {
+                (p / spare).min(NO_CAPACITY)
+            } else {
+                NO_CAPACITY
+            };
             if s > worst_down {
                 worst_down = s;
                 (g.down, g.spare_plf, g.spread_ft, g.down_combo) = (p, spare.max(0.0), s, name);
+                g.pier = pier.then_some(Pier { ft: i.pier_ft, wall_plf: on_pier, mu_wall_plf: 0.0 });
             }
         } else if p < 0.0 {
             // Live and snow do not hold it down: only what this row has.
             let up = -p * basis.stability;
+            // Beside an opening, count only what runs past it both ways: the
+            // wall above stops there, and leaving it out is the safe side.
+            let line = if open || pier { c.d * self_lb } else { line };
             let hold = holds(line);
             if ratio_of(up, hold) > worst_up {
                 worst_up = ratio_of(up, hold);
@@ -1153,11 +1434,19 @@ fn grade_beam(i: &FootingInput, ld: &FootingLoads, acts: &[bool; 6]) -> Result<G
     for (c, sg, name) in rows(i, Set::Strength, acts)? {
         let fd = c.d + c.ev * 0.2 * i.sds.unwrap_or(0.0);
         let p = fd * ld.point[0] + transient(&c, sg, &ld.point);
-        let w = fd * (ld.p[0] + self_lb) + transient(&c, sg, &ld.p);
-        let (bottom, top, v) = if p >= 0.0 {
+        let w = fd * (wall[0] + self_lb) + transient(&c, sg, &wall);
+        let w = if (open || pier) && p < 0.0 { fd * self_lb } else { w };
+        let on_pier = w - fd * self_lb;
+        let (bottom, top, v) = if let (Some(k), true) = (g.pier, p >= 0.0) {
+            // The soil over s holds up the point load and the wall between.
             let s = g.spread_ft.min(g.spread_have_ft.max(0.1));
-            // Uniform soil over s, the load at its middle.
-            (p * s / 8.0, 0.0, p / 2.0)
+            let on = on_pier * k.ft.min(s);
+            ((p + on) * s / 8.0 - on * k.ft.min(s) / 8.0, 0.0, (p / 2.0).max((p + on) * (s - k.ft.min(s)) / s / 2.0))
+        } else if p >= 0.0 {
+            // Each side cantilevers from the load.
+            let sides = g.sides(p);
+            let most = |f: fn(f64, f64) -> f64| sides.iter().map(|(l, q)| f(*l, *q)).fold(0.0, f64::max);
+            (most(|l, q| q * l * l / 2.0), 0.0, most(|l, q| q * l))
         } else {
             lifted(-p, w, near, far)
         };
@@ -1168,6 +1457,9 @@ fn grade_beam(i: &FootingInput, ld: &FootingLoads, acts: &[bool; 6]) -> Result<G
         if r > worst {
             worst = r;
             (g.mu_combo, g.mu_p, g.mu_w) = (name, p, w);
+            if let Some(k) = &mut g.pier {
+                k.mu_wall_plf = on_pier;
+            }
         }
     }
     Ok(g)

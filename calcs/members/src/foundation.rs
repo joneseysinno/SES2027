@@ -20,7 +20,7 @@ use ses_check::CalcError;
 use ses_concrete::footing::own::assumed;
 pub use ses_concrete::footing::{
     CHECKS as GOVERNING, FootingInput, FootingItem, FootingKind, FootingLoads, FootingOption, FootingPick, FootingResult, NO_CAPACITY,
-    Support, check_and_optimize, check_footing, optimize, size_options,
+    Support, WallPoint, check_and_optimize, check_footing, optimize, size_options,
 };
 
 /// Kept from the spread footing design aid this sheet grew from, so stored
@@ -73,7 +73,9 @@ impl Method for FoundationCalc {
         // 4.0.0 (2026-12-24): a blank SDS is missing, not zero (ADR 0169).
         // 4.1.0: gives its loads and bearing to other sheets (ADR 0170).
         // 4.2.0: with no load from above it does not pass (ADR 0174).
-        MethodVersion::new(4, 2, 0)
+        // 4.3.0: a point load beside an opening, and each of the point loads
+        // along a wall (ADR 0179).
+        MethodVersion::new(4, 3, 0)
     }
 
     /// The project's design criteria pick the ASCE 7 edition of the load
@@ -128,7 +130,11 @@ impl Method for FoundationCalc {
     /// The tributary areas the drawing works out go in with the typed ones.
     fn fill(&self, input: &mut Value, path: &str, value: Value) -> bool {
         if path == ses_calc::loads::DRAWN_LOADS {
-            return ses_calc::loads::put_drawn(input, "/areas", value);
+            // A wall's come with the point loads along it (ADR 0179).
+            let Value::Object(mut both) = value else { return ses_calc::loads::put_drawn(input, "/areas", value) };
+            let mut take = |k: &str| both.remove(k).unwrap_or_else(|| json!([]));
+            let (areas, points) = (take("areas"), take("points"));
+            return ses_calc::loads::put_drawn(input, "/areas", areas) && ses_calc::loads::put_drawn(input, "/points", points);
         }
         ses_calc::schema::set(input, path, value)
     }
