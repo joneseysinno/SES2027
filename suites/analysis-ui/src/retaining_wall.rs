@@ -167,8 +167,10 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
         None => result.clone(),
     };
     let shown_chips = retaining_wall_ratios(&shown.sheet);
-    let sdc = criteria.read().seismic.as_ref().map(|s| s.sdc.clone());
-    let pgam = criteria.read().seismic.as_ref().map(|s| s.pgam);
+    let motion = criteria.read().motion().values;
+    let sdc = motion.as_ref().map(|s| s.sdc.clone());
+    // Typed ground motion may leave PGA_M blank.
+    let pgam = motion.as_ref().map(|s| s.pgam).filter(|p| *p > 0.0);
     // The project's seismic category and a k_h prefill for the chosen method
     // (⅔ PGA_M, halved for a wall that can yield).
     let kh_prefill = pgam

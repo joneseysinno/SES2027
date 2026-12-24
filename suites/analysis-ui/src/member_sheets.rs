@@ -235,17 +235,40 @@ fn MemberSheets(project: String) -> Element {
 #[component]
 fn Systems(project: String) -> Element {
     let scope = use_project_scope();
+    let api = use_api();
+    let action = use_action();
+    let tree = try_use_context::<crate::tree::AnalysisTreeTick>().map(|t| t.0);
     let store = try_use_context::<ses_ui::DocStore>();
-    let systems = use_get::<Vec<SystemDto>>(move || {
+    let pid = project.clone();
+    let mut systems = use_get::<Vec<SystemDto>>(move || {
         if let Some(s) = &store {
             let _ = s.changes();
         }
         suite_analysis::client::project_systems(&project)
     });
+    let start = move |_| {
+        let (api, project) = (api.clone(), pid.clone());
+        action.run(async move {
+            // Some may have started before one failed, so read it either way.
+            let done = suite_analysis::client::start_lateral_checks(&api, &project).await;
+            systems.restart();
+            crate::tree::bump_analysis_tree(tree);
+            done.map(|_| ()).map_err(Into::into)
+        });
+    };
     show(systems, move |systems| rsx! {
+        {action.error()}
         for s in systems.iter() {
             Pod { key: "{s.function.id()}", title: "{s.function.word()} system", collapsible: true, stack: true,
                 note: system_note(s),
+                commands: rsx! {
+                    if let n @ 1.. = s.things.iter().filter(|t| t.can_start).count() {
+                        Button { disabled: action.busy(), busy: action.busy(), onclick: start.clone(),
+                            if n == 1 { "Start 1 shear wall check" } else { "Start {n} shear wall checks" }
+                        }
+                        span { class: "muted", "Each wood wall gets its own sheet, with its length and height. You add the loads." }
+                    }
+                },
                 if s.things.is_empty() {
                     EmptyState { message: "Nothing is in it yet. Pick a wall in the 3D model in Drafting and press {s.function.word()} under Systems." }
                 } else {
@@ -288,6 +311,9 @@ fn system_note(s: &SystemDto) -> String {
 }
 
 fn check_badge(c: &SystemCheckDto) -> Element {
+    if let Some(why) = &c.not_ready {
+        return rsx! { Badge { text: why.clone(), tone: Tone::Warn } };
+    }
     let (text, tone) = match (c.stale, c.passes) {
         (true, _) => ("out of date", Tone::Warn),
         (false, Some(true)) => ("passes", Tone::Ok),

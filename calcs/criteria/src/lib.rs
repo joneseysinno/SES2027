@@ -21,9 +21,11 @@ fn blank() -> Value {
 
 macro_rules! criteria_calc {
     ($ty:ident, $id:expr, $name:expr, $desc:expr, $eval:ident) => {
-        criteria_calc!($ty, $id, $name, $desc, $eval, DESIGN_CRITERIA_VERSION);
+        criteria_calc!($ty, $id, $name, $desc, $eval, DESIGN_CRITERIA_VERSION, DesignCriteria::default);
     };
-    ($ty:ident, $id:expr, $name:expr, $desc:expr, $eval:ident, $version:expr) => {
+    // `$version`: a sheet that moves on its own. `$start`: the criteria a new
+    // sheet opens with.
+    ($ty:ident, $id:expr, $name:expr, $desc:expr, $eval:ident, $version:expr, $start:path) => {
         pub struct $ty;
 
         impl Method for $ty {
@@ -44,7 +46,7 @@ macro_rules! criteria_calc {
     }
 
             fn blank(&self) -> Value {
-                blank()
+                serde_json::to_value($start()).unwrap_or(Value::Object(Default::default()))
             }
 
             fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
@@ -101,7 +103,8 @@ criteria_calc!(
     "Seismic (building)",
     "Seismic weight by level from the blocks and surface dead loads, then base shear and level forces by the equivalent lateral force procedure (12.8) and, where the building qualifies, the simplified alternative (12.14), and the design force of each diaphragm (12.10), in the adopted ASCE 7 edition.",
     evaluate_seismic_building,
-    SEISMIC_BUILDING_VERSION
+    SEISMIC_BUILDING_VERSION,
+    DesignCriteria::default
 );
 
 criteria_calc!(
@@ -148,8 +151,10 @@ criteria_calc!(
     BuildingLoadsCalc,
     BUILDING_LOADS_ID,
     "Building loads",
-    "Building surfaces and ASCE 7-22 Table 4.3-1 live loads.",
-    evaluate_building_loads
+    "Building surfaces with their dead load, Table 4.3-1 live load and every other load, then the governing allowable stress and strength totals in the adopted ASCE 7 edition. Opens with the surfaces of a house.",
+    evaluate_building_loads,
+    DESIGN_CRITERIA_VERSION,
+    DesignCriteria::residential_preset
 );
 
 /// Legacy id kept in the registry so old bookmarks resolve.

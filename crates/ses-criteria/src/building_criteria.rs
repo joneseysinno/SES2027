@@ -221,6 +221,7 @@ pub fn building_criteria(c: &DesignCriteria, frame: &Frame) -> BuildingCriteriaS
             notes.extend(diaphragm_notes(c));
         }
         if group == "lateral" {
+            frame.at(title);
             system_lines(c, frame, &mut lines, &mut notes, &mut out.problems);
         }
         if lines.is_empty() {
@@ -268,6 +269,20 @@ fn system_lines(
         return;
     };
     let cite = Some(f.cite.clone());
+    // Each factor's own step: the row it was read from.
+    let row = format!("row {system}");
+    let read = |symbol: &str, v: f64| crate::work::hand(frame, TABLE, symbol, &format!("{symbol} ← {TABLE}"), row.clone(), v);
+    read("R", f.r);
+    match (f.omega0, f.omega0_used) {
+        (Some(tab), Some(used)) if used < tab => {
+            crate::work::hand(frame, TABLE, "Ω0", "Ω0 = Ω0,table − 1/2", format!("Ω0 = {} − 0.5", fmt(tab)), used);
+        }
+        (_, Some(used)) => read("Ω0", used),
+        _ => {}
+    }
+    if let Some(cd) = f.cd {
+        read("Cd", cd);
+    }
     // These keys are the values calculators already link to; this sheet
     // publishes them now, the seismic sheet only shows them.
     lines.push(SheetLine::num("seismic_building/r", "R", "Response modification coefficient", f.r, "", TABLE).cite(cite.clone()).value_of("seismic.r"));

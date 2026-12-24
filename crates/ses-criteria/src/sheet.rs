@@ -257,8 +257,12 @@ fn location_pod(c: &DesignCriteria, frame: &Frame) -> SheetPod {
     if !site.matched_address.is_empty() {
         lines.push(SheetLine::text("site/matched", "Matched address", site.matched_address.clone(), "geocoder"));
     }
-    lines.extend(opt_num("site/latitude", "", "Latitude", site.latitude, "°", "entered"));
-    lines.extend(opt_num("site/longitude", "", "Longitude", site.longitude, "°", "entered"));
+    // A degree is 60 miles: four decimals, not a sheet's usual rounding.
+    let place = |key: &str, label: &str, v: Option<f64>| {
+        opt_num(key, "", label, v, "°", "entered").map(|l| SheetLine { text: v.map(|v| format!("{v:.4}°")), ..l })
+    };
+    lines.extend(place("site/latitude", "Latitude", site.latitude));
+    lines.extend(place("site/longitude", "Longitude", site.longitude));
     lines.extend(
         opt_num("site/elevation", "zg", "Ground elevation", site.elevation_ft, "ft", "entered")
             .map(|l| l.cite(frame.cite("ASCE 7", "26.9")).value_of("wind.ground_elevation")),
@@ -365,6 +369,21 @@ fn seismic_pod(c: &DesignCriteria, frame: &Frame) -> SheetPod {
             if s.pgam > 0.0 {
                 lines.push(n("seismic/pgam", "PGAM", "MCEG peak ground acceleration", s.pgam, "g", &frame.cite("ASCE 7", "Eq. 11.8-1"), "seismic.pgam"));
             }
+            for (loc, from, mapped, name, given) in [("Eq. 11.4-3", "SMS", s.sms, "SDS", s.sds), ("Eq. 11.4-4", "SM1", s.sm1, "SD1", s.sd1)] {
+                if let Ok(v) = frame.eval_at("ASCE 7", loc, &[(from, mapped)])
+                    && (v.value - given).abs() > 0.01 * v.value.abs().max(given.abs())
+                {
+                    notes.push(format!("{name} {given:.3} g is not 2/3 of {from}: {loc} gives {:.3} g. Check where the values came from.", v.value));
+                }
+            }
+            // A mapped value left blank is not a very low one.
+            let known = |v: f64| (v > 0.0).then_some(v);
+            if let Some(sdc) = crate::seismic_motion::design_category(frame, c.site.risk_category, known(s.ss), known(s.s1), s.sds, s.sd1)
+                && !s.sdc.trim().is_empty()
+                && sdc != s.sdc.trim()
+            {
+                notes.push(format!("Tables 11.6-1 and 11.6-2 give Seismic Design Category {sdc}, not {}.", s.sdc.trim()));
+            }
             lines.push(SheetLine::text("seismic/sdc", "Seismic design category", s.sdc.clone(), src).cite(frame.cite("ASCE 7", "11.6")));
             if !s.response_date.is_empty() {
                 notes.push(format!("USGS values frozen {}.", s.response_date));
@@ -457,14 +476,18 @@ pub fn evaluate_site_sheet_in(c: &DesignCriteria, frame: &Frame) -> Result<SiteC
     crate::site::validate_site(&c.site)?;
     crate::site::validate_seismic(&c.site, &c.seismic)?;
     let asce = frame.edition_id("ASCE 7");
+    let at = |title: &str, pod: fn(&DesignCriteria, &Frame) -> SheetPod| {
+        frame.at(title);
+        pod(c, frame)
+    };
     Ok(SiteCriteriaSheet {
         adoption: c.adoption.label().into(),
         pods: vec![
             location_pod(c, frame),
             snow_pod(c, frame),
-            wind_pod(c, frame),
-            seismic_pod(c, frame),
-            soil_pod(c, frame),
+            at("Wind", wind_pod),
+            at("Seismic", seismic_pod),
+            at("Soil", soil_pod),
             rain_ice_pod(c, frame),
             materials_pod(c),
         ],
@@ -536,6 +559,19 @@ mod tests {
         let s16 = evaluate_site_sheet(&c16).unwrap();
         assert!(s16.line("snow/w2").is_none());
         assert_eq!(s16.line("snow/pg").unwrap().cite.as_ref().unwrap().label(), "ASCE 7-16 7.2");
+    }
+
+    #[test]
+    fn seismic_values_that_do_not_agree_are_said() {
+        let notes = |c: &DesignCriteria| evaluate_site_sheet(c).unwrap().pod("seismic").unwrap().notes.join(" ");
+        let mut c = crate::examples::bailey();
+        assert_eq!(notes(&c), "", "the USGS values agree with 11.4.5 and 11.6");
+        c.seismic.as_mut().unwrap().sds = 0.40;
+        let n = notes(&c);
+        assert!(n.contains("Eq. 11.4-3 gives 0.520"), "{n}");
+        assert!(!n.contains("11.6-1"), "SD1 0.30 still gives D: {n}");
+        c.seismic.as_mut().unwrap().sd1 = 0.10;
+        assert!(notes(&c).contains("Design Category C, not D"));
     }
 
     #[test]

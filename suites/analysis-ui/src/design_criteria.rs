@@ -1363,8 +1363,10 @@ pub fn BuildingLoadsWorkbench() -> Element {
                                 span { class: "muted", " · {line.occupancy_label}" }
                                 div { class: "muted",
                                     "D {line.dead_psf} psf · L {line.live_psf} psf ({line.live_source})"
-                                    if let Some(g) = line.governing_roof_psf {
-                                        " · governing roof {g} psf"
+                                }
+                                if let (Some(a), Some(u)) = (&line.asd, &line.strength) {
+                                    div {
+                                        "{a.name} = {a.psf:.1} psf (allowable stress) · {u.name} = {u.psf:.1} psf (strength)"
                                     }
                                 }
                                 for l in line.loads.iter() {

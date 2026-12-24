@@ -6,20 +6,23 @@
 //! |------------------------------|---------------------------------------------|
 //! | middle drag, alt + left drag | orbit about the point under the cursor      |
 //! | shift + middle, right drag   | pan (the grabbed point follows the cursor)  |
-//! | wheel                        | zoom toward the cursor                      |
+//! | wheel                        | toward the part under the cursor; from      |
+//! |                              | [`RADIUS`] on the lens zooms                |
 //! | left click on the plane      | hook the grid's zero there (unless pinned)  |
 //! | G                            | grid on / off                               |
 //! | Z                            | zero: follow picks / pinned                 |
 //! | U                            | imperial / metric                           |
 //! | O                            | orthographic / perspective                  |
 //! | T                            | look straight down at the work plane        |
-//! | L                            | loupe on / off                              |
+//! | L                            | second camera: closer, see through, angle   |
 //! | F, Home                      | back to the zero                            |
 
 use glam::DVec3;
 use ses_units::{Format, Length, System};
 
 use crate::camera::{Camera, Projection};
+use crate::flight::Flight;
+use crate::glass::Glass;
 use crate::grid::{Grid, PlanePoint, WorkPlane, ZeroMode};
 use crate::lvec::LVec3;
 use crate::readout::Readout;
@@ -63,6 +66,9 @@ enum Drag {
 const ORBIT_RATE: f64 = 0.006;
 /// Zoom factor per wheel unit (a notch is ~100 units in browsers).
 const WHEEL_RATE: f64 = 0.0015;
+/// How near the camera goes by itself: closer than this the lens zooms, so
+/// the eye never runs into what it looks at (ADR 0145). 3 ft.
+pub const RADIUS: f64 = 36.0 * ses_units::length::Q_PER_IN as f64;
 /// A press that moves less than this is a click.
 const CLICK_SLOP_PX: f64 = 4.0;
 
@@ -74,7 +80,18 @@ pub struct Controls {
     pub format: Format,
     /// The cursor in CSS pixels, while over the window.
     pub cursor: Option<(f64, f64)>,
-    pub loupe: bool,
+    /// The second camera, when it is out.
+    pub glass: Option<Glass>,
+    /// Another eye for [`Glass::Angle`], and what it looks at, when the host
+    /// has a better one than square on.
+    pub second: Option<(Camera, LVec3)>,
+    /// Go to other views at once: someone asked for less motion.
+    pub still: bool,
+    /// On the way to another view.
+    pub(crate) flight: Option<Flight>,
+    /// How far off what was last zoomed at is: over empty space the zoom
+    /// goes on at that depth.
+    reach: f64,
     /// What is drawn, when a scene is loaded.
     pub scene: Option<Scene>,
     /// The node last clicked (an index into the scene).
@@ -108,7 +125,11 @@ impl Controls {
             ),
             format: Format::default_for(system),
             cursor: None,
-            loupe: false,
+            glass: None,
+            second: None,
+            still: false,
+            flight: None,
+            reach: home_camera(size).eye.q().length(),
             scene: None,
             picked: None,
             maker: Maker::default(),
@@ -286,6 +307,7 @@ impl Controls {
 
     /// All of `extent` in view, from the south-east and a little above.
     fn look_at(&mut self, extent: Option<(DVec3, DVec3)>) {
+        self.flight = None;
         let size = self.camera.size;
         let ortho = matches!(self.camera.projection, Projection::Ortho { .. });
         self.camera = match extent {
@@ -305,6 +327,7 @@ impl Controls {
                 // little inside it.
                 let aspect = (size.0 / size.1.max(1.0)).min(1.0);
                 let dist = r / ((FOV_Y / 2.0).sin() * aspect.max(0.5)) * 0.8;
+                self.reach = dist;
                 Camera::looking_at(
                     centre + LVec3::from_q(dir * dist),
                     centre,
@@ -344,7 +367,7 @@ impl Controls {
         let (w, h) = self.camera.size;
         match self.plane_point((w / 2.0, h / 2.0)) {
             Some((_, at)) if self.in_front(at) => at,
-            _ => self.camera.eye + LVec3::from_q(self.camera.forward() * 3000.0 * 640.0),
+            _ => self.camera.eye + LVec3::from_q(self.camera.middle() * 3000.0 * 640.0),
         }
     }
 
@@ -372,6 +395,7 @@ impl Controls {
 
     pub fn pointer_down(&mut self, px: (f64, f64), button: Button, mods: Mods) -> bool {
         self.cursor = Some(px);
+        self.flight = None;
         if button == Button::Left
             && !mods.alt
             && self.maker.tool == Tool::Look
@@ -496,12 +520,52 @@ impl Controls {
     /// `delta` as the browser reports it: positive scrolls down (zoom out).
     pub fn wheel(&mut self, px: (f64, f64), delta: f64) -> bool {
         let factor = (-delta * WHEEL_RATE).exp();
-        let hit = self
-            .plane_point(px)
-            .map(|(_, at)| at)
-            .filter(|at| self.in_front(*at));
-        self.camera.zoom_at(px, factor, hit);
+        self.zoom(px, factor);
         true
+    }
+
+    /// Zoom by `factor` (> 1 is in) at what is under `px`. The camera goes
+    /// toward the part there and stops [`RADIUS`] short of it; from then on
+    /// the lens narrows. The way back is the same.
+    pub fn zoom(&mut self, px: (f64, f64), factor: f64) {
+        self.flight = None;
+        if matches!(self.camera.projection, Projection::Ortho { .. }) {
+            self.camera.zoom_at(px, factor, None);
+            return;
+        }
+        let depth = self.depth_under(px);
+        let (was, dir) = (self.camera.eye, self.camera.ray(px).dir);
+        self.camera.approach(px, factor, depth, RADIUS, FOV_Y);
+        self.reach = (depth - self.camera.eye.rel(was).dot(dir)).max(RADIUS);
+        if factor < 1.0 {
+            self.back_out(dir);
+        }
+    }
+
+    /// How far along the pixel's ray to what is there, quanta: the part,
+    /// else the work plane, else as far as last time.
+    pub fn depth_under(&self, px: (f64, f64)) -> f64 {
+        let along = |at: LVec3| at.rel(self.camera.eye).dot(self.camera.ray(px).dir);
+        let inside = 640.0;
+        if let Some(d) = self.pick(px).map(|h| along(h.at)).filter(|d| *d > inside) {
+            return d;
+        }
+        // The plane near the horizon is a mile off: that is no place to
+        // jump to.
+        match self.plane_point(px).map(|(_, at)| along(at)) {
+            Some(d) if d > inside => d.min(self.reach * 3.0),
+            _ => self.reach,
+        }
+    }
+
+    /// Backing away may go through a wall, but does not stop inside one.
+    fn back_out(&mut self, dir: DVec3) {
+        let Some(s) = &self.scene else { return };
+        let drawn = self.drawn_solid();
+        for _ in 0..64 {
+            let Some(deep) = s.depth_inside(&drawn, self.camera.eye) else { return };
+            self.camera.eye = self.camera.eye - LVec3::from_q(dir * (deep + 640.0 * 25.0));
+        }
     }
 
     /// A key by its `KeyboardEvent.key`; true when it was used.
@@ -509,6 +573,7 @@ impl Controls {
         if self.tool_key(key) {
             return true;
         }
+        self.flight = None;
         match key {
             "g" | "G" => self.grid.toggle(),
             "z" | "Z" => self.grid.toggle_mode(),
@@ -518,14 +583,17 @@ impl Controls {
             }),
             "o" | "O" => {
                 let to = match self.camera.projection {
-                    Projection::Ortho { .. } => Projection::Perspective { fov_y: FOV_Y },
+                    // Close up, the lens makes up for keeping its distance.
+                    Projection::Ortho { height } => Projection::Perspective {
+                        fov_y: FOV_Y.min(2.0 * (height / 2.0 / RADIUS).atan()),
+                    },
                     Projection::Perspective { .. } => Projection::Ortho { height: 0.0 },
                 };
                 let pivot = self.pivot();
                 self.camera.set_projection(to, pivot);
             }
             "t" | "T" => self.look_down(),
-            "l" | "L" => self.loupe = !self.loupe,
+            "l" | "L" => self.glass = Glass::next(self.glass),
             "f" | "F" | "Home" => self.home(),
             "n" | "N" => self.nodes_view = !self.nodes_view,
             "PageUp" => {
@@ -604,7 +672,7 @@ impl Controls {
                 Projection::Ortho { .. } => "orthographic",
                 Projection::Perspective { .. } => "perspective",
             },
-            if self.loupe { " · loupe" } else { "" },
+            self.glass.map(|g| format!(" · second camera: {}", g.label())).unwrap_or_default(),
         ) + (if self.nodes_view { " · nodes" } else { "" })
             + &self
             .picked_label()
@@ -632,7 +700,8 @@ impl Controls {
     }
 }
 
-const FOV_Y: f64 = 45.0 * std::f64::consts::PI / 180.0;
+/// The widest the lens opens.
+pub const FOV_Y: f64 = 45.0 * std::f64::consts::PI / 180.0;
 
 fn home_camera(size: (f64, f64)) -> Camera {
     let eye = LVec3::new(Length::feet(14), Length::feet(-16), Length::feet(12));
@@ -689,6 +758,86 @@ mod tests {
             "moved {:?}",
             before.rel(after)
         );
+    }
+
+    /// A 10 ft column, 10 inches square, on the ground.
+    fn column() -> Scene {
+        use crate::scene::{Level, Node, Piece, Prim, Tone, at};
+        let half = [5.0, 5.0, 60.0].map(Length::from_in_f64);
+        Scene {
+            up: [0.0, 0.0, 1.0],
+            nodes: vec![Node {
+                key: "column".into(),
+                label: "Column".into(),
+                level: Level::Part,
+                tone: Tone::Steel,
+                parent: None,
+                frame: at(LVec3::new(Length::ZERO, Length::ZERO, half[2])),
+                pieces: vec![Piece::add(Prim::Box { half }, crate::Frame::IDENTITY)],
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn seen_from(eye: [i64; 3], at_ft: i64) -> Controls {
+        let mut c = controls();
+        c.set_scene(column());
+        let eye = LVec3::new(Length::feet(eye[0]), Length::feet(eye[1]), Length::feet(eye[2]));
+        let at = LVec3::new(Length::ZERO, Length::ZERO, Length::feet(at_ft));
+        c.camera = Camera::looking_at(eye, at, DVec3::Z, Projection::Perspective { fov_y: FOV_Y }, c.camera.size);
+        c
+    }
+
+    #[test]
+    fn the_wheel_never_goes_through_a_part() {
+        // Looking down at it (the floor is behind), and up (nothing is).
+        for eye in [[12, -16, 11], [0, -20, 5]] {
+            let mut c = seen_from(eye, 8);
+            let start = c.camera;
+            let px = (500.0, 400.0);
+            let hit = c.pick(px).unwrap().at;
+            for _ in 0..40 {
+                c.wheel(px, -100.0);
+                let off = hit.rel(c.camera.eye).length();
+                assert!(off > RADIUS - 10.0, "{off}");
+                assert!(c.pick(px).unwrap().at.rel(hit).length() < 20.0);
+            }
+            let Projection::Perspective { fov_y } = c.camera.projection else { panic!() };
+            assert!(fov_y < FOV_Y / 10.0, "the lens did the rest");
+            for _ in 0..100 {
+                c.wheel(px, 100.0);
+            }
+            assert_eq!(c.camera.projection, start.projection);
+            assert!(c.camera.eye.rel(start.eye).dot(start.forward()) < 0.0, "backed away past the start");
+        }
+    }
+
+    #[test]
+    fn over_nothing_the_zoom_keeps_its_depth() {
+        let mut c = seen_from([0, -20, 5], 5);
+        c.wheel((500.0, 400.0), -100.0);
+        let was = c.camera.eye;
+        // The sky beside it.
+        c.wheel((900.0, 50.0), -100.0);
+        let went = c.camera.eye.rel(was).length() / Length::feet(1).quanta() as f64;
+        assert!(went < 3.0, "went {went} ft");
+        // The ground a mile off.
+        c.wheel((900.0, 401.0), -100.0);
+        assert!(c.camera.eye.rel(was).length() / (Length::feet(1).quanta() as f64) < 15.0);
+    }
+
+    #[test]
+    fn backing_away_does_not_stop_inside_a_part() {
+        let mut c = seen_from([0, 2, 5], 5);
+        // Off the far side of the column, looking away from it.
+        let away = LVec3::new(Length::ZERO, Length::feet(40), Length::feet(5));
+        c.camera = Camera::looking_at(c.camera.eye, away, DVec3::Z, c.camera.projection, c.camera.size);
+        for _ in 0..12 {
+            c.wheel((500.0, 400.0), 20.0);
+            let s = c.scene.as_ref().unwrap();
+            assert!(s.depth_inside(&[0], c.camera.eye).is_none());
+        }
+        assert!(c.camera.eye.y < Length::ZERO, "it did pass through");
     }
 
     #[test]

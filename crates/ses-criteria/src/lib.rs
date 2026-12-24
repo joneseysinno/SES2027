@@ -8,6 +8,7 @@ pub mod examples;
 pub mod frame;
 pub mod geometry;
 pub mod parts;
+mod pictures;
 pub mod roof_snow;
 pub mod seismic_building;
 pub mod seismic_motion;

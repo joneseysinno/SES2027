@@ -14,7 +14,10 @@ pub const ID: &str = "design_criteria";
 /// 6 (2026-12-15): "Construction type" reads "Fire-resistance construction
 /// type (IBC Ch. 6)" and is a row of IBC Table 601 in the code library
 /// (ADR 0072); labels and verify marks change, no numbers.
-pub const VERSION: u32 = 6;
+/// 7 (2026-12-23): sliding snow on a lower roof under 15 ft wide is reduced
+/// in proportion (7.9); trusses take the drift-shaped unbalanced case at any
+/// width (7.6.1); building loads give governing totals by 2.3.1 and 2.4.1.
+pub const VERSION: u32 = 7;
 
 pub const SITE_ID: &str = "site_criteria";
 pub const SEISMIC_ID: &str = "seismic_criteria";
@@ -413,6 +416,20 @@ impl LiveLoadOccupancy {
         }
     }
 
+    /// Its row of Table 4.3-1 in the code library.
+    pub fn table_row(self) -> Option<&'static str> {
+        match self {
+            Self::AtticNoStorage => Some("dwelling_uninhabitable_attic_no_storage"),
+            Self::AtticWithStorage => Some("dwelling_uninhabitable_attic_storage"),
+            Self::Sleeping => Some("dwelling_habitable_attic_sleeping"),
+            Self::DwellingOther => Some("dwelling_other"),
+            Self::OrdinaryRoof => Some("roof_ordinary"),
+            Self::DwellingStairs => Some("dwelling_stairs"),
+            Self::PassengerGarage => Some("passenger_garage"),
+            Self::Deck | Self::NoLive => None,
+        }
+    }
+
     pub fn concentrated_note(self) -> Option<&'static str> {
         match self {
             Self::DwellingStairs => Some("300 lb concentrated"),
@@ -668,10 +685,44 @@ pub struct SurfaceLine {
     pub occupancy_label: String,
     pub live_source: String,
     pub concentrated_note: Option<String>,
-    pub governing_roof_psf: Option<f64>,
+    /// The largest gravity total on the surface, allowable stress (2.4.1).
+    /// `None` on a wall, whose loads act across it.
+    #[serde(default)]
+    pub asd: Option<SurfaceTotal>,
+    /// The same at strength (2.3.1).
+    #[serde(default)]
+    pub strength: Option<SurfaceTotal>,
     /// Each extra load with its value and where it came from.
     #[serde(default)]
     pub loads: Vec<crate::loads::LoadLine>,
+}
+
+/// A surface's loads added by the combination that gives the most. Snow under
+/// ASCE 7-22 is strength level and roof live load is not, so the two are
+/// compared here and never as they stand.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SurfaceTotal {
+    /// `D + 0.7S`, the terms that carry a load here.
+    pub name: String,
+    /// `15 + 0.7 × 53.76`.
+    pub subst: String,
+    pub psf: f64,
+    /// `ASCE 7-22 2.4.1 (3 S)`.
+    pub cite: String,
+}
+
+fn surface_total(key: &str, set: ses_codes::combos::Set, g: &ses_codes::combos::Loads) -> Option<SurfaceTotal> {
+    let c = ses_codes::combos::governing(key, set, g).ok()?;
+    let (mut name, mut subst) = (Vec::new(), Vec::new());
+    for (f, sym, v) in [(c.d, "D", g.d), (c.l, "L", g.l), (c.lr, "Lr", g.lr), (c.s, "S", g.s), (c.r, "R", g.r)] {
+        if f == 0.0 || (v == 0.0 && sym != "D") {
+            continue;
+        }
+        let (n, v) = (ses_calc::page_sheet::fmt_num(f), ses_calc::page_sheet::fmt_num(v));
+        name.push(if f == 1.0 { sym.to_string() } else { format!("{n}{sym}") });
+        subst.push(if f == 1.0 { v } else { format!("{n} × {v}") });
+    }
+    Some(SurfaceTotal { name: name.join(" + "), subst: subst.join(" + "), psf: c.apply(g), cite: c.cite })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -853,6 +904,7 @@ pub fn evaluate_snow_in(input: &DesignCriteria, frame: &crate::frame::Frame) -> 
         assumptions.push(format!("{asce}: Is from Table 1.5-2 for the Risk Category unless changed."));
     } else {
         assumptions.push(format!("{asce}: no snow importance factor; ground snow is risk-targeted."));
+        assumptions.push(format!("{asce}: every snow load here is strength level. It enters strength combinations at 1.0S and allowable stress combinations at 0.7S."));
     }
     Ok(SnowSheet {
         ground_snow_psf: snow.ground_snow_psf,
@@ -882,6 +934,7 @@ pub fn evaluate_wind_site(input: &DesignCriteria) -> Result<WindSiteSheet, CalcE
 }
 
 pub fn evaluate_building_loads(input: &DesignCriteria) -> Result<BuildingLoadsSheet, CalcError> {
+    let asce = input.frame().edition("ASCE 7").map(|e| e.key.clone()).unwrap_or_default();
     let _ = validate_snow(&input.snow);
     let flat = input.flat_roof_psf();
     let mut surfaces = Vec::new();
@@ -894,11 +947,21 @@ pub fn evaluate_building_loads(input: &DesignCriteria) -> Result<BuildingLoadsSh
         } else {
             "Table 4.3-1".to_string()
         };
-        let governing = if s.occupancy == LiveLoadOccupancy::OrdinaryRoof {
-            Some(flat.max(live))
-        } else {
-            None
+        let loads = crate::loads::load_lines(s, input);
+        let of = |t: crate::loads::LoadType| loads.iter().filter(|l| l.load == t).filter_map(|l| l.psf).sum::<f64>();
+        // The live load of an ordinary roof is its roof live load Lr.
+        let roof = s.occupancy == LiveLoadOccupancy::OrdinaryRoof;
+        let lr = of(crate::loads::LoadType::RoofLive);
+        let g = ses_codes::combos::Loads {
+            d: s.dead_psf,
+            l: if roof { 0.0 } else { live },
+            lr: if roof { lr.max(live) } else { lr },
+            s: of(crate::loads::LoadType::Snow),
+            r: of(crate::loads::LoadType::Rain),
+            ..Default::default()
         };
+        let total = |set| (s.kind != SurfaceKind::Wall).then(|| surface_total(&asce, set, &g)).flatten();
+        let (asd, strength) = (total(ses_codes::combos::Set::Asd), total(ses_codes::combos::Set::Strength));
         surfaces.push(SurfaceLine {
             id: s.id.clone(),
             name: s.name.clone(),
@@ -908,8 +971,9 @@ pub fn evaluate_building_loads(input: &DesignCriteria) -> Result<BuildingLoadsSh
             occupancy_label: s.occupancy.label().to_string(),
             live_source,
             concentrated_note: s.occupancy.concentrated_note().map(str::to_string),
-            governing_roof_psf: governing,
-            loads: crate::loads::load_lines(s, input),
+            asd,
+            strength,
+            loads,
         });
     }
     Ok(BuildingLoadsSheet {
@@ -922,6 +986,8 @@ pub fn evaluate_building_loads(input: &DesignCriteria) -> Result<BuildingLoadsSh
             "Roof live load Lr is 20 psf (Table 4.3-1, ordinary roofs) unless entered; reduction (§4.8.2) is not applied.".into(),
             "Wall seismic is the out-of-plane force of §12.11.1, 0.4 SDS Ie times the wall weight, at least 0.1 times it.".into(),
             "Ice, rain and wind pressures are entered by the engineer.".into(),
+            "Totals add gravity loads (D, L, Lr, S, R) by the basic combinations 2.3.1 and 2.4.1. Ice, wind and seismic are left to the member sheets, as are drift, unbalanced and sliding snow.".into(),
+            "Dead load is on the horizontal projection. Enter a sloped roof's weight that way.".into(),
         ],
     })
 }
@@ -997,7 +1063,15 @@ mod tests {
         assert_eq!(r.surfaces.len(), 5, "roof, two floors, deck, exterior wall");
         assert!(r.flat_roof_psf > 0.0);
         let roof = r.surfaces.iter().find(|s| s.id == "roof").unwrap();
-        assert_eq!(roof.governing_roof_psf, Some(r.flat_roof_psf.max(20.0)));
+        // Strength-level snow 28 (pm 30 governs) beats Lr 20 only after the
+        // factors: 0.7 × 30 = 21.
+        assert_eq!(r.flat_roof_psf, 30.0);
+        let asd = roof.asd.as_ref().unwrap();
+        assert_eq!((asd.name.as_str(), asd.psf), ("D + 0.7S", roof.dead_psf + 21.0));
+        assert_eq!(asd.cite, "ASCE 7-22 2.4.1 (3 S)");
+        // 1.2D + 1.6Lr = +32 beats 1.2D + S = +30.
+        assert_eq!(roof.strength.as_ref().unwrap().name, "1.2D + 1.6Lr");
+        assert!(r.surfaces.iter().find(|s| s.kind == "wall").unwrap().asd.is_none());
     }
 
     #[test]

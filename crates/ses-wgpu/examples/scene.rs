@@ -11,7 +11,7 @@
 
 use ses_units::System;
 use ses_view::{Button, Controls, Mods, Scene};
-use ses_wgpu::{FrameGpu, FrameInputs, Loupe, Offscreen, ScenePack, Theme};
+use ses_wgpu::{FrameGpu, FrameInputs, Offscreen, ScenePack, Theme};
 
 fn px(arg: Option<&String>) -> Option<(f64, f64)> {
     let (x, y) = arg?.split_once(',')?;
@@ -77,7 +77,6 @@ fn main() {
         grid: &c.grid,
         pivot: c.pivot(),
         cursor: c.cursor,
-        loupe: c.loupe.then(Loupe::default),
         dpr: 1.0,
         reach: c.grid_reach(),
         theme: Theme::DARK,

@@ -21,6 +21,10 @@ Context: the one page gave ratios twice and no demand, capacity or code basis. T
 * LVL design values cited the NDS instead of the maker's guide.
 * Older sheets print unit slips: floor joists "12 psf × 16 in / 12", and shear transfer "134 lb × 12 / 6 in.". Their own threads fix them.
 
+## Wind on a beam (`wood.beam` 7.0.0)
+
+The sheet drew wind and did not check it. A porch roof is lifted, so every ASD combination with wind is now worked, up and down: bending (with the bottom edge unbraced when the beam is lifted), shear, bearing, and the net uplift at each support. Wind goes down to the post with the other cases. Found on the Bailey porch beams (S-2, B2-11 and B2-12), which are recorded with the rest of that sheet's beams in `crates/ses-calcs/src/bailey_beams.rs`.
+
 ## Left
 
 * `floor_joist`, `wood.shear_transfer`, `retaining_wall` and `concrete.special_shearwall` have lines that differ.

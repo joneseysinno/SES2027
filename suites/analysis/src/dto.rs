@@ -36,6 +36,10 @@ pub struct SystemThingDto {
     pub kind: String,
     /// Empty when nothing checks it for this system yet.
     pub checks: Vec<SystemCheckDto>,
+    /// It has no check, and is a wood wall whose shear wall sheet can be
+    /// started from the list (ADR 0147).
+    #[serde(default)]
+    pub can_start: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,6 +49,16 @@ pub struct SystemCheckDto {
     pub method_name: String,
     pub passes: Option<bool>,
     pub stale: bool,
+    /// Why its result means nothing yet (a shear wall sheet with no loads
+    /// passes, and is no answer).
+    #[serde(default)]
+    pub not_ready: Option<String>,
+}
+
+/// The sheets a press of "Start the missing checks" made.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StartedChecksDto {
+    pub sheets: Vec<NodeRef>,
 }
 
 /// Title and inputs for an in-place update of an existing run.
