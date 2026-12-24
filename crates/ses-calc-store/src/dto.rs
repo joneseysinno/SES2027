@@ -133,6 +133,10 @@ pub struct LinkDto {
     /// The linked value moved since the calc last read it.
     #[serde(default)]
     pub stale: bool,
+    /// Not linked, and still at the number the sheet started with: it takes
+    /// the project's value once there is one (ADR 0170).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub start: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -262,7 +262,7 @@ impl FootingInput {
 pub type ByCase = [f64; 6];
 pub const CASES: [&str; 6] = ["D", "L", "S", "Lr", "W", "E"];
 const IDS: [&str; 6] = ["dead", "live", "snow", "roof_live", "wind", "seismic"];
-const LOAD_CASES: [LoadCase; 6] =
+pub const LOAD_CASES: [LoadCase; 6] =
     [LoadCase::Dead, LoadCase::Live, LoadCase::Snow, LoadCase::RoofLive, LoadCase::Wind, LoadCase::Seismic];
 
 /// What reaches the footing, unfactored, on the strip (all of a spot

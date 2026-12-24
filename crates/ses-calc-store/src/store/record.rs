@@ -128,6 +128,9 @@ pub(crate) struct CalcBody {
     /// The inputs are the member's own, not the example's.
     #[n(16)]
     own: Option<bool>,
+    /// Input paths still at the number the sheet started with (ADR 0170).
+    #[n(17)]
+    starts: Option<Vec<String>>,
 }
 
 impl Record for CalcBody {
@@ -171,6 +174,7 @@ impl CalcBody {
             issued_at: rec.issued_at,
             exprs: (!rec.exprs.is_empty()).then(|| rec.exprs.clone().into_iter().collect()),
             own: rec.own.then_some(true),
+            starts: (!rec.starts.is_empty()).then(|| rec.starts.iter().cloned().collect()),
         }
     }
 
@@ -214,6 +218,7 @@ impl CalcBody {
             bindings,
             issued_at: self.issued_at,
             own: self.own.unwrap_or_default(),
+            starts: self.starts.unwrap_or_default().into_iter().collect(),
         }
     }
 }

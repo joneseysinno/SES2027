@@ -36,7 +36,7 @@ pub const ID: &str = "concrete.special_shearwall";
 /// 7.0.0 (2026-12-15): point-load snow factors from the project's ASCE 7
 /// edition (7-22: 1.0S, 0.3S, 0.15S with E). Lr and S are factored each
 /// by its own row instead of the larger of the two at one factor.
-pub const VERSION: MethodVersion = MethodVersion::new(9, 1, 0);
+pub const VERSION: MethodVersion = MethodVersion::new(9, 2, 0);
 
 const PORTS: &[Port] = &[
     Port::CRITERIA,
@@ -2267,6 +2267,20 @@ impl Method for SpecialShearwall {
     fn blank(&self) -> Value {
         serde_json::to_value(SpecialWallInput::starter()).unwrap_or(json!({}))
     }
+    /// The shear and moment of each load type at the section checked, at
+    /// strength level, and the wall's weight (ADR 0170).
+    fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        let Ok(r) = serde_json::from_value::<SpecialWallResult>(result.clone()) else { return g.list() };
+        let group = format!("Wall at {}", if r.station.is_empty() { "base" } else { &r.station });
+        for c in &r.cases {
+            let (id, word) = (c.kind.id(), c.kind.label());
+            g.add(format!("shear_{id}"), &group, format!("{word} shear, strength level"), c.vu_kips, "kips");
+            g.add(format!("moment_{id}"), &group, format!("{word} moment, strength level"), c.mu_kip_ft, "kip-ft");
+        }
+        g.add("weight", "Wall", "Weight of the concrete, openings out", r.weight_kips, "kips");
+        g.list()
+    }
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<ses_calc::Outcome, CalcError> {
         let mut input = inputs.parse::<SpecialWallInput>()?;
         if let Some(k) = ses_criteria::bound_asce7(&inputs) {
@@ -2773,5 +2787,19 @@ mod tests {
         assert!(d.extent_text.contains("18.10.6.4(a)"), "{}", d.extent_text);
         let lbe = r.combos[0].c_in - 0.1 * i.lw_ft * 12.0;
         assert!(d.left_extent_in + 1e-6 >= lbe.max(r.combos[0].c_in / 2.0));
+    }
+
+    #[test]
+    fn gives_each_load_types_shear_and_moment() {
+        let i = SpecialWallInput::example();
+        let r = evaluate(&i, None).unwrap();
+        let g = SpecialShearwall.gives(&json!({}), &serde_json::to_value(&r).unwrap());
+        let of = |k: String| g.iter().find(|g| g.key == k).map(|g| (g.value, g.unit));
+        assert!(!r.cases.is_empty());
+        for c in &r.cases {
+            assert_eq!(of(format!("shear_{}", c.kind.id())), Some((c.vu_kips, "kips")));
+            assert_eq!(of(format!("moment_{}", c.kind.id())), Some((c.mu_kip_ft, "kip-ft")));
+        }
+        assert_eq!(of("weight".into()), Some((r.weight_kips, "kips")));
     }
 }

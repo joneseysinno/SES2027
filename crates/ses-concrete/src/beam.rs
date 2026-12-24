@@ -175,6 +175,10 @@ pub struct ConcreteBeamResult {
     /// Where shear is taken, from the support centre, in.
     #[serde(default)]
     pub x_shear_in: f64,
+    /// The reaction at each end, unfactored, lb: dead, live, roof live,
+    /// snow. `None` where the wall arches over the lintel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_lb: Option<[f64; 4]>,
 }
 
 /// Immediate deflection of a uniform simple span. Lengths in inches, load in plf.
@@ -351,6 +355,8 @@ struct Parts {
     bearing: f64,
     self_weight: f64,
     dead_uniform: f64,
+    /// Uniform loads by case, plf: dead, live, roof live, snow.
+    by_case: [f64; 4],
     live: f64,
     superimposed: f64,
     w_peak: f64,
@@ -468,6 +474,7 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
         bearing,
         self_weight,
         dead_uniform,
+        by_case: [dead_uniform, l, lr, sn],
         live,
         superimposed,
         w_peak,
@@ -608,6 +615,7 @@ pub fn check_beam(input: &ConcreteBeamInput) -> Result<ConcreteBeamResult, Strin
     }
 
     Ok(ConcreteBeamResult {
+        end_lb: (!parts.arching).then(|| parts.by_case.map(|w| w * input.span_ft / 2.0)),
         span_in: parts.span_in,
         clear_in: parts.clear_in,
         d_in: d,

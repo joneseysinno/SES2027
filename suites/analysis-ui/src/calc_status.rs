@@ -414,7 +414,12 @@ fn LinkedInputs(
     let restore = try_use_context::<HistoryRestore>();
     let values = use_get_when::<Vec<CriteriaValueDto>>({
         let project = project.clone();
-        move || Some(client::project_criteria_values(&project))
+        move || {
+            // Again when the calc moves: a criteria save that ran it has
+            // changed the values too.
+            let _ = doc.revision();
+            Some(client::project_criteria_values(&project))
+        }
     });
     let values: Vec<CriteriaValueDto> = match &*values.read() {
         Some(Ok(Some(v))) => v.clone(),
@@ -444,7 +449,13 @@ fn LinkedInputs(
                             .clone()
                             .filter(|_| !selected.is_empty() && !choices.iter().any(|c| c.id.to_string() == selected))
                             .map(|label| Choice::new(selected.clone(), label));
-                        let now = l.value_now.map(|v| format!("{} {}", num(v), l.unit)).unwrap_or_default();
+                        let now = match l.value_now {
+                            Some(v) => format!("{} {}", num(v), l.unit),
+                            None if l.start && choices.len() > 1 => format!("The project has {} values: pick one", choices.len()),
+                            None if l.start && choices.len() == 1 => "The project's value is not worked yet: pick it if it is right".into(),
+                            None if l.start => "Follows the project's value once it has one".into(),
+                            None => String::new(),
+                        };
                         let symbols = choices.first().map(|v| v.symbols.join(" · ")).unwrap_or_default();
                         let field = l.field.clone();
                         let id = id.clone();
@@ -456,7 +467,7 @@ fn LinkedInputs(
                                         compact: true,
                                         disabled: frozen,
                                         choice: Some(selected),
-                                        choices: std::iter::once(Choice::new("", "Entered on this calc"))
+                                        choices: std::iter::once(Choice::new("", if l.start { "Starting number" } else { "Entered on this calc" }))
                                             .chain(choices.iter().map(|c| Choice::new(c.id.to_string(), format!("{}: {} {}", c.label, num(c.value), c.unit))))
                                             .chain(other)
                                             .collect::<Vec<_>>(),

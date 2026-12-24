@@ -1,6 +1,6 @@
 {
   "method": "concrete.beam",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "input": {
     "asce7": "asce-7-22",
     "b_in": 36.0,
@@ -55,6 +55,12 @@
       "deflection_in": 0.07374615969295348,
       "deflection_limit_in": 0.5,
       "deflection_ratio": 0.14749231938590696,
+      "end_lb": [
+        8900.0,
+        2000.0,
+        0.0,
+        0.0
+      ],
       "et": 0.04244810126582278,
       "flexure_ratio": 0.32167745056715064,
       "ie_in4": 41472.0,

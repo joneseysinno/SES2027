@@ -140,6 +140,10 @@ fn links(&self) -> &'static [LinkField] {
   does not pass. A typed 0 stays the engineer's.
 * The page strip (`analysis-ui/src/calc_status.rs`) lists the links and
   offers the project's values of the right concept.
+* An automatic link that finds no value when a sheet is made stays open: the
+  box holds the method's starting number and takes the project's value once
+  there is one, until someone types there (ADR 0170). Dead and live loads do
+  not (`LinkField::follows`).
 
 A linked input overrides whatever the form sends for it; unlink to type a
 different number.
