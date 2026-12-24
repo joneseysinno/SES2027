@@ -16,7 +16,7 @@ fn example_loads(i: &WoodShearwallInput) -> bool {
     i.loads.is_none() && (i.wind_lb, i.seismic_lb, i.dead_plf) == (e.wind_lb, e.seismic_lb, e.dead_plf)
 }
 
-/// Where the sheet's method holds the wall down (ADR 0161). Perforated and
+/// Where the sheet's method holds the wall down (ADR 0162). Perforated and
 /// force-transfer walls act as one length, held at the wall's two ends.
 /// Otherwise each full-height length stands alone, held at both of its own.
 fn holds(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<Hold> {

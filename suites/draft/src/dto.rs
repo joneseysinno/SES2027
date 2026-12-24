@@ -539,7 +539,7 @@ pub struct UpliftDto {
     /// The method of the wall's own check, which says where it is held.
     #[serde(default)]
     pub method: String,
-    /// Where one goes, along the wall (ADR 0161). Empty when the checks need
+    /// Where one goes, along the wall (ADR 0162). Empty when the checks need
     /// none.
     #[serde(default)]
     pub places: Vec<UpliftPlaceDto>,

@@ -1,4 +1,4 @@
-# 0161 The shear wall check places the holdowns
+# 0162 The shear wall check places the holdowns
 
 Status: Accepted 2026-12-23 (aj: "that depends on analysis. we do a lot of
 perforated and force transfer around openings methods. so it is not automatic.

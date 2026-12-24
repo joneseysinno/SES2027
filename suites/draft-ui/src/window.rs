@@ -262,7 +262,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             has_hardware.set(now);
         }
     });
-    // The checks also say where the holdowns go (ADR 0161), so when that
+    // The checks also say where the holdowns go (ADR 0162), so when that
     // changes the scene is drawn again.
     let held = use_memo(move || match &*drawn.read() {
         Some(Ok(d)) => Some(d.hardware.iter().map(|h| (h.connection.clone(), h.uplift.places.iter().map(|p| (p.along_in.to_bits(), p.ends)).collect::<Vec<_>>())).collect::<Vec<_>>()),

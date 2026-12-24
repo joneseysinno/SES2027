@@ -1437,7 +1437,7 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
     let part = at(&d, "floor_strap")["uplift"]["from"][0].clone();
     assert!(part["lb"].is_null() && part["says"][0].as_str().unwrap().contains("example loads"), "{part}");
 
-    // The sheet's method says where they go (ADR 0161). A door in the upper
+    // The sheet's method says where they go (ADR 0162). A door in the upper
     // wall, each length beside it on its own: four straps, and the pulls
     // beside the door come down where the wall below has nothing.
     let wall = format!("{base}/things/{}/wall-check", walls[1]);

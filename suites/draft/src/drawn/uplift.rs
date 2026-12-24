@@ -1,6 +1,6 @@
 //! The uplift at the bottom of a wall (ADR 0143): its own shear wall
 //! check's holdown tension, and that of each wall standing on it, which its
-//! end posts carry down, at each place the checks hold it (ADR 0161).
+//! end posts carry down, at each place the checks hold it (ADR 0162).
 //! Nothing here is saved.
 
 use super::hardware::Spot;

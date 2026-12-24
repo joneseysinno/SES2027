@@ -1,7 +1,7 @@
 //! Where a detail's holdowns or straps sit on its wall (ADR 0135), worked
 //! out from the wall, what is under it and the product picked from the
 //! maker's table. They go where the wall's shear wall check holds it down
-//! (ADR 0161), or at its two ends. Inches in the wall's own frame: x along it, y across, z up from its bottom. Nothing here is saved.
+//! (ADR 0162), or at its two ends. Inches in the wall's own frame: x along it, y across, z up from its bottom. Nothing here is saved.
 
 use ses_hardware::{Make, Product, Site, Table};
 
