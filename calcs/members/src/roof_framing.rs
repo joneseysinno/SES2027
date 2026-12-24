@@ -40,7 +40,13 @@ impl Method for RoofFramingCalc {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 0, 0)
+        // 2.0.0 (2026-12-24): a blank leeward surcharge is missing, not zero,
+        // and its width follows the project's too (ADR 0169).
+        MethodVersion::new(2, 0, 0)
+    }
+
+    fn migrate(&self, from: MethodVersion, input: Value) -> Result<Value, CalcError> {
+        Ok(if from.major < 2 { ses_calc::schema::zero_is_blank(input, &["/surcharge_psf", "/surcharge_ft"]) } else { input })
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -62,7 +68,8 @@ impl Method for RoofFramingCalc {
             LinkField::new("/dead_psf", "Roof dead load", "load.dead", "psf").manual(),
             LinkField::new("/roof_live_psf", "Roof live load", "load.roof_live", "psf"),
             LinkField::new("/snow_psf", "Balanced roof snow", "snow.sloped_roof", "psf"),
-            LinkField::new("/surcharge_psf", "Leeward surcharge", "snow.unbalanced_surcharge", "psf"),
+            LinkField::new("/surcharge_psf", "Leeward surcharge", "snow.unbalanced_surcharge", "psf").needed(),
+            LinkField::new("/surcharge_ft", "Surcharge width", "snow.unbalanced_width", "ft").needed(),
             LinkField::new("/drift_psf", "Drift, at the step", "snow.drift_load", "psf").manual(),
             LinkField::new("/drift_ft", "Drift width", "snow.drift_width", "ft").manual(),
             LinkField::new("/wind_up_psf", "Wind uplift on the roof", "wind.cc_pressure", "psf").manual(),

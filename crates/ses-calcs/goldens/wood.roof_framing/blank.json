@@ -1,6 +1,6 @@
 {
   "method": "wood.roof_framing",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "input": {
     "asce7": "asce-7-22",
     "attic_dead_psf": 0.0,
@@ -52,8 +52,8 @@
     "species": "DougFirLarch",
     "step_at": "none",
     "stud_spacing_in": 16.0,
-    "surcharge_ft": 0.0,
-    "surcharge_psf": 0.0,
+    "surcharge_ft": null,
+    "surcharge_psf": null,
     "tie": "auto",
     "ties_each": 1.0,
     "total_limit": 180.0,
@@ -811,13 +811,15 @@
           ]
         }
       ],
+      "missing": "The leeward snow surcharge is missing, so this sheet does not pass: the unbalanced snow is low beside the ridge. Enter it on the criteria sheets, link it or type it here. Type 0 only to leave it out on purpose.",
       "notes": [
+        "The leeward snow surcharge is missing, so this sheet does not pass: the unbalanced snow is low beside the ridge. Enter it on the criteria sheets, link it or type it here. Type 0 only to leave it out on purpose.",
         "The truss, its plates and its web bracing are the manufacturer's design (deferred submittal). Give them these loads; compare the reactions on their sheets with these.",
         "The unbalanced snow has no leeward surcharge: take it from the snow criteria (hd γ/√S over 8/3 hd √S), or for a roof up to 20 ft wide enter pg on the lee side and 0 on the windward side.",
         "Corners of the roof are not looked at: enter the corner zone's uplift (zone 3 on the wind sheet), or size those ties on a sheet of their own.",
         "Carry the uplift on past the plate: plate to stud, stud to floor, down to the footing."
       ],
-      "passes": true,
+      "passes": false,
       "ratio": 0.5159501165813115,
       "sets": [
         {
@@ -1017,6 +1019,6 @@
         "ok": true
       }
     ],
-    "passes": true
+    "passes": false
   }
 }

@@ -68,7 +68,7 @@ fn wind_adds_bending_by_eq_3_9_3() {
 
 #[test]
 fn the_walls_own_weight_and_earthquake_are_in() {
-    let i = StudInput { wall_psf: 50.0, sds: 0.667, wind_psf: 0.0, ..plain() };
+    let i = StudInput { wall_psf: 50.0, sds: Some(0.667), wind_psf: 0.0, ..plain() };
     let c = check_stud(&i).unwrap();
     // 50 psf × 9 ft × 1.333 ft = 600 lb with the 400 lb from above.
     assert!((c.loads.axial[0] - 1000.0).abs() < 1e-9);
@@ -79,7 +79,7 @@ fn the_walls_own_weight_and_earthquake_are_in() {
     assert!((e.p_lb - 1000.0 * (1.0 + 0.14 * 0.667)).abs() < 1e-6, "{}", e.p_lb);
     assert!((e.w_plf - 0.7 * 13.34 * 16.0 / 12.0).abs() < 1e-9);
     // A small SDS still takes a tenth of the weight.
-    assert!((seismic_psf(&StudInput { sds: 0.1, ..i }) - 5.0).abs() < 1e-9);
+    assert!((seismic_psf(&StudInput { sds: Some(0.1), ..i }) - 5.0).abs() < 1e-9);
 }
 
 #[test]
@@ -189,4 +189,15 @@ fn the_sizing_table_offers_the_least_wood_first() {
     assert!(best.passes && best.pick.nominal == Nominal::N2x6);
     assert_eq!(best.pick.spacing_in, 24.0);
     assert_eq!(size_options(&plain()).len(), 12);
+}
+
+#[test]
+fn a_blank_sds_is_missing_and_a_typed_zero_is_not() {
+    let with = |sds, wall_psf| check_stud(&StudInput { sds, wall_psf, ..plain() }).unwrap();
+    let blank = with(None, 12.0);
+    assert!(blank.ratio <= 1.0 && !blank.passes);
+    assert!(blank.notes[0].starts_with("SDS is missing") && ses_calc::own::says_missing(&blank.notes[0]));
+    for ok in [with(Some(0.0), 12.0), with(Some(0.5), 12.0), with(None, 0.0)] {
+        assert!(ok.passes && ok.missing.is_none(), "{:?}", ok.missing);
+    }
 }

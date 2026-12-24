@@ -136,9 +136,9 @@ fn face() -> Vec<InputSpec> {
             .help("Studs, sheathing, finishes and siding, per square foot of face. Added to dead load, and the mass an earthquake shakes.")
             .example("12 for siding and gypsum, about 25 with adhered stone veneer.")
             .code(asce("3.1", "Dead loads")),
-        num("/sds", "SDS", g, "", Dim::Ratio)
+        InputSpec::new("/sds", "SDS", g, Kind::optional(Dim::Ratio, ""))
             .symbol("SDS")
-            .help("Design spectral acceleration, for the wall's own earthquake force: 0.4·SDS·Ie of its weight, at least a tenth. Zero leaves it out.")
+            .help("Design spectral acceleration, for the wall's own earthquake force: 0.4·SDS·Ie of its weight, at least a tenth. Blank takes the project's; the wall does not pass without one. Zero leaves the earthquake out.")
             .example("0.667 at the Bailey house. It governs over wind only with heavy veneer.")
             .code(asce("12.11.1", "Design for out-of-plane forces")),
         num("/ie", "Importance factor Ie", g, "", Dim::Ratio)

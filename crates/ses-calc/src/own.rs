@@ -13,6 +13,17 @@
 //! `section`) and are left out for any other, so an Fb typed for DF-L No.2
 //! never reaches the glulam rows of a sizing table.
 
+/// What a check says when a site value it needs is blank (ADR 0169): the
+/// first line of its notes, and the reason it does not pass.
+pub fn missing(what: &str, left_out: &str) -> String {
+    format!("{what} is missing, so this sheet does not pass: {left_out}. Enter it on the criteria sheets, link it or type it here. Type 0 only to leave it out on purpose.")
+}
+
+/// Whether `note` is one of [`missing`]'s.
+pub fn says_missing(note: &str) -> bool {
+    note.contains(" is missing, so this sheet does not pass: ")
+}
+
 /// Which sections a value goes with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {

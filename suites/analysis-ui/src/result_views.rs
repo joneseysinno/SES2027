@@ -433,10 +433,17 @@ fn jump_to(id: &str) {
 #[derive(Clone, Copy)]
 struct OnExample(Signal<bool>);
 
-/// PASSES / FAILS and what it is about; neither on example values.
+/// PASSES / FAILS and what it is about, or the value it waits for; neither
+/// on example values.
 #[component]
-pub fn Verdict(passes: Option<bool>, #[props(default)] subject: String) -> Element {
+pub fn Verdict(passes: Option<bool>, #[props(default)] subject: String, #[props(default)] missing: Option<String>) -> Element {
     let example = try_use_context::<OnExample>().is_some_and(|e| (e.0)());
+    // A missing site value comes before any ratio: they were worked without it.
+    if let Some(why) = missing.filter(|_| !example) {
+        return rsx! {
+            div { class: "verdict", span { class: "result-fail", "NO PASS" } span { " {why}" } }
+        };
+    }
     let (cls, word) = match passes {
         _ if example => ("muted", "EXAMPLE"),
         Some(true) => ("result-pass", "PASSES"),
