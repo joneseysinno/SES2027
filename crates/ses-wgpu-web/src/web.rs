@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use ses_draw::{Blank, Choice, Drawing, Session};
 use ses_units::System;
-use ses_view::{Button, Controls, Mods, SixDof};
-use ses_wgpu::{FrameGpu, FrameInputs, LineGpu, Loupe, ScenePack, Theme, Window};
+use ses_view::{Button, Camera, Controls, Mods, SixDof};
+use ses_wgpu::{FrameGpu, FrameInputs, GlassGpu, LineGpu, ScenePack, Theme, Window};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::{HtmlCanvasElement, HtmlElement, KeyboardEvent, PointerEvent, WheelEvent};
@@ -42,6 +42,8 @@ struct State {
     shown_labels: String,
     /// When the last 3D mouse reading came (ms).
     last_six: Option<f64>,
+    /// When the last frame on the way to another view was drawn (ms).
+    last_fly: Option<f64>,
     dpr: f64,
     queued: bool,
     alive: bool,
@@ -62,6 +64,88 @@ impl State {
             }
             None => own(&mut self.controls),
         }
+    }
+
+    /// A frame further on the way to another view. True while there is more.
+    fn travel(&mut self) -> bool {
+        if !self.controls.flying() {
+            self.last_fly = None;
+            return false;
+        }
+        let now = js_sys::Date::now();
+        // The first frame has no time behind it, and a slow one is no jump.
+        let dt = self.last_fly.map_or(0.0, |t| ((now - t) / 1000.0).clamp(0.0, 0.05));
+        self.last_fly = Some(now);
+        let more = self.controls.fly_on(dt);
+        if !more {
+            self.last_fly = None;
+        }
+        more
+    }
+
+    /// Give the GPU what `camera` sees: the nodes `drawn`, the boundaries
+    /// `shown`, and the tools' lines.
+    fn stage(&mut self, camera: &Camera, drawn: &[usize], shown: &[usize]) {
+        let c = &self.controls;
+        let mut insts = Vec::new();
+        let mut hulls = Vec::new();
+        let mut lines: Vec<LineGpu> = Vec::new();
+        if let (Some(pack), Some(scene)) = (&self.pack, &c.scene) {
+            insts = pack.instances(scene, camera, drawn, c.picked);
+            // The nodes view: glass around every node above what is drawn,
+            // and its dots, threads and wires.
+            if !shown.is_empty() {
+                hulls = pack.hull_instances(scene, camera, shown, c.picked);
+            }
+            // Generic elements as see-through boxes (ADR 0110), in any view.
+            hulls.extend(pack.glass_instances(scene, camera, drawn, c.picked));
+        }
+        if let (Some(scene), false) = (&c.scene, shown.is_empty()) {
+            for seg in scene.node_lines(shown, c.picked) {
+                let px = if seg.a == seg.b {
+                    9.0
+                } else if seg.color == ses_view::nodes::THREAD {
+                    1.0
+                } else {
+                    2.5
+                };
+                lines.push(LineGpu::wide(&seg, camera, px));
+            }
+        }
+        lines.extend(c.underlay.iter().map(|l| LineGpu::of(l, camera)));
+        lines.extend(c.overlay().iter().map(|l| LineGpu::of(l, camera)));
+        lines.extend(c.handle_overlay().iter().map(|l| LineGpu::wide(l, camera, 2.0)));
+        if let Some(d) = &self.session {
+            lines.extend(d.overlay(c).iter().map(|(l, px)| LineGpu::wide(l, camera, *px)));
+        }
+        let r = &mut self.window.renderer;
+        r.set_instances(&insts);
+        r.set_hulls(&hulls);
+        r.set_lines(&lines);
+    }
+
+    /// Draw the second camera's picture, if it is out (ADR 0145).
+    fn second_camera(&mut self, shown: &[usize]) {
+        let Some(v) = self.controls.glass_view() else {
+            self.window.renderer.no_glass();
+            return;
+        };
+        let c = &self.controls;
+        let frame = FrameGpu::new(&FrameInputs {
+            camera: &v.camera,
+            grid: &c.grid,
+            pivot: v.pivot,
+            cursor: None,
+            dpr: self.dpr,
+            reach: c.grid_reach(),
+            theme: self.theme,
+        });
+        let at = GlassGpu {
+            at: [v.at.0, v.at.1, v.radius, 0.0].map(|x| (x * self.dpr) as f32),
+            rim: self.theme.glass,
+        };
+        self.stage(&v.camera, &v.drawn, shown);
+        self.window.renderer.render_glass(&at, &frame, self.theme.background);
     }
 
     /// Send the scene to the GPU if the drawing changed it.
@@ -170,6 +254,7 @@ pub async fn start(
         labels: None,
         shown_labels: String::new(),
         last_six: None,
+        last_fly: None,
         dpr,
         queued: false,
         alive: true,
@@ -184,8 +269,16 @@ pub async fn start(
     handle.listen(&canvas)?;
     handle.observe(&canvas)?;
     handle.listen_to_sentence()?;
+    state.borrow_mut().controls.still = less_motion();
     draw(&state);
     Ok(handle)
+}
+
+/// Whether the person asked their computer for less motion.
+fn less_motion() -> bool {
+    web_sys::window()
+        .and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten())
+        .is_some_and(|m| m.matches())
 }
 
 /// The key went to a text field, not to the drawing.
@@ -389,10 +482,7 @@ impl DraftWindow {
             }
             stop_rocking(&s);
             // Someone who asked for less motion gets none.
-            let still = web_sys::window()
-                .and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten())
-                .is_some_and(|m| m.matches());
-            if let Some(blank) = over.filter(|_| !still) {
+            if let Some(blank) = over.filter(|_| !less_motion()) {
                 s.borrow_mut().rocking = Some((blank, js_sys::Date::now()));
                 rock(&s);
             }
@@ -689,6 +779,37 @@ impl DraftWindow {
         Ok(done)
     }
 
+    /// Look through kept view `id` of the open drawing (ADR 0145), or at its
+    /// next place. Answers which, or throws why not.
+    pub fn look_at_view(&self, id: u32) -> Result<String, JsValue> {
+        let said = {
+            let mut st = self.state.borrow_mut();
+            let st = &mut *st;
+            match &mut st.session {
+                Some(d) => d.look_through(&mut st.controls, id).map_err(err)?,
+                None => return Err(err("No drawing is open")),
+            }
+        };
+        queue(&self.state);
+        Ok(said)
+    }
+
+    /// Keep what the window shows as a view: a new one for 0, or view `id`
+    /// changed to it.
+    pub fn keep_view(&self, id: u32) {
+        {
+            let mut st = self.state.borrow_mut();
+            let st = &mut *st;
+            st.edited = true;
+            if let Some(d) = &mut st.session {
+                d.keep_view(&mut st.controls, (id > 0).then_some(id));
+            }
+            st.repack();
+        }
+        queue(&self.state);
+        send_drawing(&self.state);
+    }
+
     /// How many edits the host can undo and redo in the model, so Ctrl+Z
     /// takes them back in order with the drawing's own.
     pub fn set_host_steps(&self, undo: u32, redo: u32) {
@@ -961,8 +1082,15 @@ fn queue(s: &Shared) {
     }
     let s2 = s.clone();
     let cb = Closure::once_into_js(move || {
-        s2.borrow_mut().queued = false;
+        let more = {
+            let mut st = s2.borrow_mut();
+            st.queued = false;
+            st.travel()
+        };
         draw(&s2);
+        if more {
+            queue(&s2);
+        }
     });
     if let Some(w) = web_sys::window() {
         let _ = w.request_animation_frame(cb.unchecked_ref());
@@ -974,52 +1102,14 @@ fn draw(s: &Shared) {
     if !st.alive {
         return;
     }
-    let insts = match (&st.pack, &st.controls.scene) {
-        (Some(pack), Some(scene)) => {
-            let c = &st.controls;
-            pack.instances(scene, &c.camera, &c.drawn_solid(), c.picked)
-        }
-        _ => Vec::new(),
-    };
-    st.window.renderer.set_instances(&insts);
-    // The nodes view: glass around every node above what is drawn, and
-    // its dots, threads and wires.
-    let shown = st.controls.boundaries();
-    let mut hulls = match (&st.pack, &st.controls.scene) {
-        (Some(pack), Some(scene)) if !shown.is_empty() => {
-            pack.hull_instances(scene, &st.controls.camera, &shown, st.controls.picked)
-        }
-        _ => Vec::new(),
-    };
-    // Generic elements as see-through boxes (ADR 0110), in any view.
-    if let (Some(pack), Some(scene)) = (&st.pack, &st.controls.scene) {
-        let c = &st.controls;
-        hulls.extend(pack.glass_instances(scene, &c.camera, &c.drawn_solid(), c.picked));
+    let st = &mut *st;
+    if let Some(d) = &mut st.session {
+        d.second_eye(&mut st.controls);
     }
-    st.window.renderer.set_hulls(&hulls);
-    let lines: Vec<LineGpu> = {
-        let c = &st.controls;
-        let mut v: Vec<LineGpu> = Vec::new();
-        if let (Some(scene), false) = (&c.scene, shown.is_empty()) {
-            for seg in scene.node_lines(&shown, c.picked) {
-                let px = if seg.a == seg.b {
-                    9.0
-                } else if seg.color == ses_view::nodes::THREAD {
-                    1.0
-                } else {
-                    2.5
-                };
-                v.push(LineGpu::wide(&seg, &c.camera, px));
-            }
-        }
-        v.extend(c.underlay.iter().map(|l| LineGpu::of(l, &c.camera)));
-        v.extend(c.overlay().iter().map(|l| LineGpu::of(l, &c.camera)));
-        v.extend(c.handle_overlay().iter().map(|l| LineGpu::wide(l, &c.camera, 2.0)));
-        if let Some(d) = &st.session {
-            v.extend(d.overlay(c).iter().map(|(l, px)| LineGpu::wide(l, &c.camera, *px)));
-        }
-        v
-    };
+    let shown = st.controls.boundaries();
+    st.second_camera(&shown);
+    let (camera, drawn) = (st.controls.camera, st.controls.drawn_solid());
+    st.stage(&camera, &drawn, &shown);
     let labels: Option<String> = st.labels.as_ref().map(|_| {
         let c = &st.controls;
         let ties = st.session.as_ref().map(|d| ties(d, c)).unwrap_or_default();
@@ -1049,14 +1139,12 @@ fn draw(s: &Shared) {
             st.shown_labels = html;
         }
     }
-    st.window.renderer.set_lines(&lines);
     let c = &st.controls;
     let frame = FrameGpu::new(&FrameInputs {
         camera: &c.camera,
         grid: &c.grid,
         pivot: c.pivot(),
         cursor: c.cursor,
-        loupe: c.loupe.then(Loupe::default),
         dpr: st.dpr,
         reach: c.grid_reach(),
         theme: st.theme,
@@ -1072,12 +1160,8 @@ fn draw(s: &Shared) {
         None if drawing.is_some() => None,
         None => c.readout().map(|r| (crate::chip_text(&r), c.cursor)),
     };
-    // Beside the cursor, or beside the loupe's rim when it is out.
-    let gap = if c.loupe {
-        Loupe::default().radius_px as f64 * 0.72 + 8.0
-    } else {
-        18.0
-    };
+    // Beside the cursor, or beside the circle's rim when it is out.
+    let gap = c.glass_view().map_or(18.0, |v| v.radius * 0.72 + 8.0);
     let status = match drawing.filter(|_| !hosted) {
         Some(d) => sentence(d, c, st.open).unwrap_or_else(|| escape(&d.status(c))),
         None => escape(&drawing.map_or_else(|| c.status(), |d| d.status(c))),

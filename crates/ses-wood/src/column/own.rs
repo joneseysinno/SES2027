@@ -20,6 +20,7 @@ own_values! {
     other_fb: Any, "C", "Other factor on Fb", "";
     fc: Stock, "Fc", "Compression value", "psi";
     fb: Stock, "Fb", "Bending value", "psi";
+    fb_weak: Stock, "Fb", "Bending value, weak axis", "psi";
     ft: Stock, "Ft", "Tension value", "psi";
     e_min: Stock, "Emin", "Modulus for stability, strong axis", "psi";
     e_min_weak: Stock, "Emin", "Modulus for stability, weak axis", "psi";
@@ -106,6 +107,9 @@ pub fn assumed(i: &WoodColumnInput) -> Vec<Assumed> {
     add("other_fb", 1.0, "no other factor".into());
     add("fc", f.fc, f.source.clone());
     add("fb", f.fb, f.source.clone());
+    if matches!(i.kind, ColumnKind::Sawn | ColumnKind::BuiltUp) {
+        add("fb_weak", f.fb_weak, format!("{}, with no flat use increase taken", f.source));
+    }
     add("ft", f.ft, f.source.clone());
     add("e_min", f.e_min, f.source.clone());
     add("e_min_weak", b.e_min_weak, f.source.clone());
@@ -120,7 +124,7 @@ pub fn assumed(i: &WoodColumnInput) -> Vec<Assumed> {
     add("ci_e", f.ci_e, incised.into());
     add("c", f.c, if sawn { "NDS 3.7.1, sawn lumber" } else { "NDS 3.7.1, glulam and structural composite lumber" }.into());
     if i.kind == ColumnKind::BuiltUp {
-        add("kf", b.kf_table, "NDS 15.3.2, for how the plies are joined; it applies when the column buckles across the plies".into());
+        add("kf", b.kf_table, "NDS 15.3.2, for how the plies are joined; it applies across the plies only".into());
     }
     add("b_in", sec.b, "the dressed or listed size".into());
     add("d_in", sec.d, "the dressed or listed size".into());
@@ -131,7 +135,7 @@ pub fn assumed(i: &WoodColumnInput) -> Vec<Assumed> {
     add("cl", 1.0, "NDS 4.4.1, held against rolling when d/b is 2 or less".into());
     // CP differs by combination: D + L, which every column has.
     let fc_star = f.fc * cd("ten_years") * f.cm_fc * f.ct * f.cf_fc * f.ci_fc;
-    add("cp", super::cp(f.fce, fc_star, f.c, 1.0), "NDS Eq. 3.7-1 at CD = 1.0; each combination has its own".into());
+    add("cp", super::cp(f.fce_weak.map_or(f.fce_strong, |w| w.min(f.fce_strong)), fc_star, f.c, 1.0), "NDS Eq. 3.7-1 at CD = 1.0; each combination has its own".into());
     out
 }
 
@@ -185,7 +189,7 @@ mod tests {
                 "d_in" | "b_in" => "Slenderness ℓe/d",
                 // Dead alone, and live and roof live, do not govern here;
                 // tension needs uplift, and weight pulls the other way.
-                "cd_dead" | "cd_live" | "cd_roof_live" | "cd_wind" | "ft" | "cm_ft" | "density_pcf" => continue,
+                "cd_dead" | "cd_live" | "cd_roof_live" | "cd_wind" | "fb_weak" | "ft" | "cm_ft" | "density_pcf" => continue,
                 // Strong axis stiffness and weak axis stiffness both reach
                 // the interaction.
                 _ => "Compression and bending",

@@ -335,8 +335,9 @@ pub struct SaveDrawing {
     pub drawing: ses_draw::Drawing,
 }
 
-/// A drawing on the wire: its pieces by id (`7`) and its details by theirs
-/// (`d1`), not lists, so the save path merges two people's changes piece by
+/// A drawing on the wire: its pieces by id (`7`), its details (`d1`) and kept
+/// views (`v1`) by theirs, and its rows by their first piece (`even1`,
+/// `same1`), not lists, so the save path merges two people's changes piece by
 /// piece.
 mod by_id {
     use std::collections::BTreeMap;
@@ -344,19 +345,29 @@ mod by_id {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use serde::de::Error;
     use serde_json::Value;
-    use ses_draw::Drawing;
+    use ses_draw::{Common, Drawing};
 
     #[derive(Serialize)]
     #[serde(untagged)]
     enum Part<'a> {
         Piece(&'a ses_draw::Piece),
         Detail(&'a ses_draw::Detail),
+        View(&'a ses_draw::View),
+        Set(&'a ses_draw::Set),
     }
 
     pub fn serialize<S: Serializer>(d: &Drawing, s: S) -> Result<S::Ok, S::Error> {
         let pieces = d.pieces.iter().map(|p| (p.id.to_string(), Part::Piece(p)));
         let details = d.details.iter().map(|x| (format!("d{}", x.id), Part::Detail(x)));
-        pieces.chain(details).collect::<BTreeMap<_, _>>().serialize(s)
+        let views = d.views.iter().map(|v| (format!("v{}", v.id), Part::View(v)));
+        let sets = d.sets.iter().map(|s| {
+            let kind = match s.kind {
+                Common::Even => "even",
+                Common::Same => "same",
+            };
+            (format!("{kind}{}", s.members.first().copied().unwrap_or_default()), Part::Set(s))
+        });
+        pieces.chain(details).chain(views).chain(sets).collect::<BTreeMap<_, _>>().serialize(s)
     }
 
     /// One a merge took out arrives as null.
@@ -366,14 +377,17 @@ mod by_id {
             if v.is_null() {
                 continue;
             }
-            if k.starts_with('d') {
-                out.details.push(serde_json::from_value(v).map_err(D::Error::custom)?);
-            } else {
-                out.pieces.push(serde_json::from_value(v).map_err(D::Error::custom)?);
+            match k.chars().next() {
+                Some('d') => out.details.push(serde_json::from_value(v).map_err(D::Error::custom)?),
+                Some('v') => out.views.push(serde_json::from_value(v).map_err(D::Error::custom)?),
+                Some('e' | 's') => out.sets.push(serde_json::from_value(v).map_err(D::Error::custom)?),
+                _ => out.pieces.push(serde_json::from_value(v).map_err(D::Error::custom)?),
             }
         }
         out.pieces.sort_by_key(|p| p.id);
         out.details.sort_by_key(|d| d.id);
+        out.views.sort_by_key(|v| v.id);
+        out.sets.sort();
         Ok(out)
     }
 }

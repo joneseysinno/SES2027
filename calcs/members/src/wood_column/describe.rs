@@ -2,9 +2,9 @@
 
 use serde_json::Value;
 use ses_calc::sketch::{Anchor, Fill, Item, LoadKind, Sketch, Stroke, Unit, View};
-use ses_wood::column::{ColumnKind, Ends, WoodColumnInput, WoodColumnResult, check_column};
+use ses_wood::column::{ColumnKind, Ends, WoodColumnInput, WoodColumnResult, check_column, worst_axial};
 
-pub const GOVERNING: &[&str] = &["Slenderness ℓe/d", "Compression", "Compression and bending", "Bearing", "Uplift tension"];
+pub const GOVERNING: &[&str] = &["Slenderness ℓe/d", "Compression", "Compression and bending", "Bearing", "Post base", "Uplift tension"];
 
 pub fn views(i: &WoodColumnInput) -> Vec<View> {
     let r = check_column(i);
@@ -108,12 +108,18 @@ fn post(i: &WoodColumnInput, r: Option<&WoodColumnResult>, part: Part) -> Sketch
         let e_ft = (i.ecc_in / 12.0).min(1.5 * w);
         // How much P is belongs to the axial loads.
         let p_text = match r {
-            Some(r) if part == Part::All => format!("P (D+L) {} lb", n0(r.by_case[0] + r.by_case[1])),
+            Some(r) if part == Part::All => match worst_axial(&r.combos) {
+                Some(c) => format!("P = {} lb, {}", n0(c.p), c.name),
+                None => "P".to_string(),
+            },
             _ => "P".to_string(),
         };
         items.push(Item::Arrow { id: "ecc".into(), at: [e_ft, h + 0.05 * h], dir: [0.0, -0.15 * h], text: p_text, input: Some("/ecc_in".into()) });
         if i.ecc_in > 0.0 {
             items.push(note("e", [e_ft + 0.1 * h, h + 0.1 * h], format!("e = {} in", trim(i.ecc_in)), ts, Anchor::Start));
+        }
+        if i.ecc_weak_in > 0.0 {
+            items.push(note("e2", [e_ft + 0.1 * h, h + 0.15 * h], format!("and {} in the weak way", trim(i.ecc_weak_in)), ts, Anchor::Start));
         }
         // Wind on the face.
         if i.wind_psf > 0.0 {
@@ -122,6 +128,20 @@ fn post(i: &WoodColumnInput, r: Option<&WoodColumnResult>, part: Part) -> Sketch
                 items.push(Item::Arrow { id: format!("w{k}"), at: [-w / 2.0, y], dir: [0.08 * h, 0.0], text: String::new(), input: None });
             }
             items.push(note("wind", [-w / 2.0 - 0.1 * h, 0.92 * h], format!("wind {} psf × {} ft", trim(i.wind_psf), trim(i.wind_width_ft)), ts, Anchor::End));
+        }
+    }
+    // The whole column also says what it is and what holds it down.
+    if let (Part::All, Some(r)) = (part, r) {
+        items.push(note("member", [w / 2.0 + 0.15 * h, 0.38 * h], r.section.label.clone(), ts, Anchor::Start));
+        let base = match (&r.post_base, r.uplift_lb > 0.0) {
+            (Some(b), true) if b.up > b.up_allow => format!("{} short: {} lb up", b.model, n0(r.uplift_lb)),
+            (Some(b), true) => format!("{}, holds {} lb up", b.model, n0(r.uplift_lb)),
+            (Some(b), false) => b.model.clone(),
+            (None, true) => format!("holds {} lb up", n0(r.uplift_lb)),
+            (None, false) => String::new(),
+        };
+        if !base.is_empty() {
+            items.push(note("post-base", [w / 2.0 + 0.15 * h, 0.06 * h], base, ts, Anchor::Start));
         }
     }
     Sketch { items, warnings: Vec::new(), ..Default::default() }
@@ -154,14 +174,42 @@ pub fn section(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
         "axis",
         [b / 2.0, d + 0.22 * s],
         format!(
-            "buckles about the {} axis: ℓe/d = {:.1}{}",
-            r.factors.buckles,
-            r.factors.slender_strong.max(r.factors.slender_weak),
+            "buckles about {}: ℓe/d = {:.1}{}",
+            // A square post braced alike both ways has no weaker axis.
+            if (r.factors.slender_strong - r.factors.slender_weak).abs() < 1e-9 && r.factors.kf_weak == 1.0 { "either axis".to_string() } else { format!("the {} axis", r.factors.buckles) },
+            if weak { r.factors.slender_weak } else { r.factors.slender_strong },
             if r.factors.kf < 1.0 { format!(", Kf = {}", r.factors.kf) } else { String::new() }
         ),
         ts * 0.8,
         Anchor::Middle,
     ));
+    Sketch { items, warnings: vec![], ..Default::default() }
+}
+
+/// The face of a built-up column at its end, with the nails or bolts that
+/// join the plies.
+pub fn fastening(r: &WoodColumnResult) -> Sketch {
+    let Some(j) = &r.joined else {
+        return Sketch { items: vec![], warnings: vec!["Not a built-up column.".into()], ..Default::default() };
+    };
+    let d = r.section.d;
+    let top = j.end + 2.5 * j.spacing;
+    let mut items = vec![rect("face".into(), 0.0, 0.0, d, top, Fill::Structure)];
+    let dot = 0.18;
+    let across: Vec<f64> = if j.rows == 2 { vec![j.edge, d - j.edge] } else { vec![d * 0.4, d * 0.6] };
+    for k in 0..3 {
+        let y = j.end + k as f64 * j.spacing;
+        // Two rows side by side; one row staggers about the middle.
+        for (n, x) in across.iter().enumerate().filter(|(n, _)| j.rows == 2 || n % 2 == k % 2) {
+            items.push(rect(format!("f-{k}-{n}"), x - dot, y - dot, x + dot, y + dot, Fill::Concrete));
+        }
+    }
+    items.push(Item::Dim { id: "end".into(), a: [0.0, 0.0], b: [0.0, j.end], offset: 2.0, text: format!("{} in end", trim(j.end)), input: None });
+    items.push(Item::Dim { id: "spacing".into(), a: [0.0, j.end], b: [0.0, j.end + j.spacing], offset: 2.0, text: format!("{} in most", trim(j.spacing)), input: None });
+    if j.rows == 2 {
+        items.push(Item::Dim { id: "rows".into(), a: [j.edge, 0.0], b: [d - j.edge, 0.0], offset: -1.5, text: format!("{} in", trim(j.row_gap)), input: None });
+    }
+    items.push(note("what", [d / 2.0, top + 0.8], j.fastener.clone(), 0.8, Anchor::Middle));
     Sketch { items, warnings: vec![], ..Default::default() }
 }
 

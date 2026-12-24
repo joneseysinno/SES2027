@@ -560,7 +560,6 @@ fn draw(s: &Shared) {
             grid: &st.grid,
             pivot: LVec3::ZERO,
             cursor: None,
-            loupe: None,
             dpr: st.dpr,
             reach: Some(Length::feet(10)),
             theme: st.theme,

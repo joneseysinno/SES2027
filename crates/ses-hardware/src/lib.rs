@@ -6,6 +6,7 @@
 //!
 //! The numbers and where each came from are in `data/README.md`.
 
+pub mod bases;
 pub mod connectors;
 
 use std::collections::BTreeMap;

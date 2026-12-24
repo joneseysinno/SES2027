@@ -18,7 +18,7 @@ fn columns(at: &[(f64, f64)]) -> Hand {
     }
     h.s.load(&mut h.c, d, true);
     // As far back as someone laying out a bay would be.
-    for _ in 0..4 {
+    for _ in 0..6 {
         h.c.wheel((600.0, 400.0), 120.0);
     }
     h

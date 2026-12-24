@@ -585,6 +585,7 @@ dependencies = [
  "ses-codes",
  "ses-concrete",
  "ses-criteria",
+ "ses-hardware",
  "ses-soil",
  "ses-steel",
  "ses-wood",

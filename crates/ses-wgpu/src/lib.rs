@@ -7,22 +7,24 @@
 //!
 //! What is drawn: parts, ray-marched through their own fields (no meshes;
 //! ADR 0026), and the work-plane grid (three nested levels that fade with
-//! zoom, the zero lines where the grid is hooked, and a loupe that
-//! magnifies around the cursor to show the next finer level), and the
-//! lines a tool is drawing (ADR 0027).
+//! zoom, the zero lines where the grid is hooked), the lines a tool is
+//! drawing (ADR 0027), and a second camera's picture in a circle ([`glass`],
+//! ADR 0145).
 //!
 //! The node editor (ADR 0038) draws here too: [`graph`] takes the shapes
 //! `ses_graphview::draw` makes from a scene. The 3D graph editor (ADR 0112)
 //! draws with [`graph3d`]: nodes and links in two instanced draws.
 
 pub mod frame;
+pub mod glass;
 pub mod graph;
 pub mod graph3d;
 pub mod lines;
 pub mod parts;
 pub mod render;
 
-pub use frame::{FrameGpu, FrameInputs, Loupe, Theme, finer_step};
+pub use glass::GlassGpu;
+pub use frame::{FrameGpu, FrameInputs, Theme};
 pub use lines::{LineGpu, LinesPass};
 pub use parts::{InstGpu, PieceGpu, ScenePack, tone_color};
 pub use graph::{GraphRenderer, GraphWindow};

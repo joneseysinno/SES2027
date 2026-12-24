@@ -16,12 +16,13 @@ against the printed pages yet.** Never add a row from memory.
 | `hangers.csv` | Catalog C-C-2026 pp. 114-123 (solid) and 158-164 (I-joist, SCL) | none yet |
 | `strap_ties.csv` | Catalog C-C-2026 pp. 291-292 | gauge and length agree with `straps.csv` for the ten straps in both; loads agree where the span table gives the full load (MSTA49, MSTC66, MSTC78, MST72) |
 | `framing_angles.csv` | Catalog C-C-2026 pp. 309-310 | none yet |
+| `post_bases.csv` | Catalog C-C-2026 p. 77, Post Installation | ICC-ES ESR-1622 (January 2026), Tables 1, 2 and 6. Where they differ the lower is used |
 | `catalog_post_bases.csv` | Catalog C-C-2026 pp. 76-77 | the loads that differ from ICC-ES ESR-1622 are lowered to it (see below) |
 | `column_caps.csv` (CCQ, ECCQ), `post_caps.csv` (PC, EPC) | Catalog C-C-2026 pp. 97-99 | none yet |
 
 Things to look at when checking:
 
-* In `catalog_post_bases.csv`, three loads are ESR-1622's, which are lower
+* In `post_bases.csv` and `catalog_post_bases.csv`, three loads are ESR-1622's, which are lower
   than the catalog's: ABU88Z uplift 2,570 lb (catalog 4,120), ABA66Z uplift
   850 lb (catalog 920) and down 10,245 lb (catalog 11,415). The rough sizes
   (ABU88RZ, ABA66RZ) are held to the same loads until someone reads theirs.

@@ -19,6 +19,7 @@
 //! * [`sets`]: rows, and pieces of one length.
 //! * [`upto`]: ends that run up to another piece.
 //! * [`detail`]: how two faces join, used wherever they meet.
+//! * [`view`]: cameras held to a face or a detail.
 //! * [`session`]: mouse and keys to pulls. No GPU, no DOM.
 
 pub mod detail;
@@ -30,6 +31,7 @@ pub mod profile;
 pub mod session;
 pub mod sets;
 pub mod upto;
+pub mod view;
 
 pub use detail::{Detail, Edit};
 pub use drawing::{Drawing, FaceId, On, Piece, Shape};
@@ -38,4 +40,5 @@ pub use field::Field;
 pub use keep::{Keep, Kept};
 pub use line::Part;
 pub use sets::{Common, Set};
+pub use view::{Holds, Lens, View};
 pub use session::{Blank, Choice, Phrase, Session, Tag, TagKind, Tool};
