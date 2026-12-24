@@ -97,14 +97,45 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             out.push(Case::new("basement_own_values", to(b)).bind("criteria", criteria.clone()));
         }
         "floor_joist" => {
+            use calc_members::joist::{FloorJoistInput, JoistKind};
+            use ses_wood::beam::BearsOn;
             // Rickert main floor: 11 7/8" TJI at 16 in over the 17'-1 1/4" bay.
-            out.push(Case::new(
-                "tji_rickert_bay",
-                to(calc_members::joist::FloorJoistInput {
-                    demand: ses_wood::joist::JoistDemand { span_ft: 17.0 + 1.25 / 12.0, ..Default::default() },
-                    section: ses_wood::joist::JoistSection::ijoist("tji210-1178"),
-                }),
-            ));
+            let mut tji = FloorJoistInput { kind: JoistKind::IJoist, ..Default::default() };
+            for e in &mut tji.beam.supports {
+                e.length_in = 1.75;
+            }
+            tji.beam.supports[1].x_ft = 17.0 + 1.25 / 12.0 - 1.75 / 12.0;
+            out.push(Case::new("tji_rickert_bay", to(tji.clone())));
+            // Bailey loft, 13'-0" clear, 12 + 40 psf. The plans carry it on
+            // attic trusses; this is the same floor in 2x10 joists.
+            let loft = FloorJoistInput::default();
+            out.push(Case::new("bailey_loft", to(loft.clone())).bind("criteria", criteria.clone()));
+            // The same loft at the trusses' 24 in, in I-joists.
+            let mut wide = FloorJoistInput { kind: JoistKind::IJoist, ijoist: "tji210-1178".into(), ..loft.clone() };
+            wide.beam.spacing_in = Some(24.0);
+            out.push(Case::new("bailey_loft_24_tji", to(wide)));
+            // LSL joists over a bearing wall, with a wall across one span.
+            let mut lsl = loft.clone();
+            lsl.kind = JoistKind::Scl;
+            lsl.beam.scl = ses_wood::beam::products::first_of("LSL").expect("an LSL").key.clone();
+            lsl.beam.ply_width_in = 1.75;
+            lsl.beam.depth_in = 9.5;
+            lsl.beam.supports.push(lsl.beam.supports[1].clone());
+            lsl.beam.supports[2].x_ft = 24.0;
+            lsl.beam.loads.push(ses_calc::loads::TypedLoad {
+                label: "Wall across the joists, 90 plf".into(),
+                x_ft: Some(5.0),
+                cases: vec![ses_calc::loads::CaseAmount::new("dead", 120.0, "lb")],
+                ..Default::default()
+            });
+            out.push(Case::new("lsl_two_spans", to(lsl)));
+            // I-joists hung from a flush beam, own weight added, tight live limit.
+            let mut hung = tji;
+            hung.beam.supports[1].on = BearsOn::Hanger;
+            hung.beam.supports[1].length_in = 2.0;
+            hung.beam.self_weight = true;
+            hung.beam.live_limit = 480.0;
+            out.push(Case::new("tji_hung_from_beam", to(hung)));
         }
         "concrete.beam" => {
             use ses_concrete::{Bar, ConcreteBeamInput};

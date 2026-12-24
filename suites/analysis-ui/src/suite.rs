@@ -27,6 +27,7 @@ use super::retaining_wall::RetainingWallWorkbench;
 use super::seismic_criteria::SeismicBuildingWorkbench;
 use super::special_shearwall::SpecialShearwallWorkbench;
 use super::wind_criteria::{WindBuildingCriteriaWorkbench, WindCcCriteriaWorkbench};
+use super::floor_joist::FloorJoistWorkbench;
 use super::wood_beam::WoodBeamWorkbench;
 use super::wood_column::WoodColumnWorkbench;
 use super::wood_diaphragm::WoodDiaphragmWorkbench;
@@ -408,6 +409,12 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { ConcreteBeamWorkbench { key: "{key}", seed } }
+        }
+        calc_members::joist::ID if !opens::<calc_members::joist::FloorJoistInput>(seeded) => unreadable(seeded),
+        calc_members::joist::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { FloorJoistWorkbench { key: "{key}", seed } }
         }
         calc_members::wood_beam::ID if !opens::<ses_wood::beam::WoodBeamInput>(seeded) => unreadable(seeded),
         calc_members::wood_beam::ID => {

@@ -4,6 +4,7 @@ pub mod beam;
 pub mod column;
 pub mod combos;
 pub mod diaphragm;
+pub mod floor_joist;
 pub mod joist;
 pub mod lumber;
 pub mod own;
