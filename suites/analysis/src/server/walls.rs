@@ -1,7 +1,8 @@
 //! Shear wall sheets as drafting asks for them (ADR 0143).
 
 use ses_calc_store::dto::{CalcNodeDto, CheckOf, NewCheck, ThingInput};
-use ses_ports::{Hold, NodeRef, Principal, SesError, SesResult, WallCheck, WallChecks};
+use ses_ports::{CornerStraps, Hold, NodeRef, Principal, SesError, SesResult, WallCheck, WallChecks, WallHole};
+use ses_wood::lumber::values;
 use ses_wood::shearwall::{DesignMethod, Geometry, WoodShearwallInput, WoodShearwallResult};
 
 use super::AnalysisService;
@@ -36,6 +37,24 @@ fn holds(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<Hold> {
     }
 }
 
+/// Its openings in order along the wall, each with its place in the input.
+fn holes(i: &WoodShearwallInput) -> Vec<(usize, WallHole)> {
+    let mut all: Vec<(usize, WallHole)> =
+        i.openings.iter().map(|o| WallHole { x: [o.x_ft, o.right_ft()], z: [o.sill_ft, o.head_ft(i.height_ft)] }).enumerate().collect();
+    all.sort_by(|a, b| a.1.x[0].total_cmp(&b.1.x[0]));
+    all
+}
+
+/// The strap the sheet picked for its force-transfer corners (ADR 0163).
+fn corners(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Option<CornerStraps> {
+    let (pick, t) = (r.strap.as_ref()?, r.transfer.as_ref()?);
+    // The same table the sheet picked from.
+    let dense = i.g_override.unwrap_or(values(i.framing_species, i.framing_grade).g) >= 0.5 - 1e-9;
+    let s = ses_hardware::opening_straps(dense).into_iter().find(|s| s.model == pick.model)?;
+    let pulls = holes(i).iter().map(|(k, _)| t.straps.iter().find(|s| s.opening_index == *k).map_or([0.0; 2], |s| [s.left_lb, s.right_lb])).collect();
+    Some(CornerStraps { model: s.model, allowable_lb: pick.allowable_lb, fasteners: pick.fasteners.clone(), length_in: s.length, width_in: s.width, pulls })
+}
+
 fn read(c: CalcNodeDto) -> SesResult<WallCheck> {
     let odd = |e: serde_json::Error| SesError::Internal(format!("shear wall sheet {} did not read: {e}", c.id));
     let input: WoodShearwallInput = serde_json::from_value(c.input).map_err(odd)?;
@@ -56,11 +75,8 @@ fn read(c: CalcNodeDto) -> SesResult<WallCheck> {
         shear_plf: shear,
         length_ft: input.length_ft,
         height_ft: input.height_ft,
-        openings: {
-            let mut all: Vec<[f64; 2]> = input.openings.iter().map(|o| [o.x_ft, o.right_ft()]).collect();
-            all.sort_by(|a, b| a[0].total_cmp(&b[0]));
-            all
-        },
+        openings: holes(&input).into_iter().map(|(_, h)| h).collect(),
+        corners: corners(&input, &r).filter(|_| not_ready.is_none()),
         stale: c.stale || c.needs_upgrade,
         not_ready,
     })
@@ -111,6 +127,25 @@ mod tests {
 
     fn at(i: &WoodShearwallInput) -> Vec<(f64, bool, f64)> {
         holds(i, &evaluate(i).unwrap()).iter().map(|h| (h.x_ft, h.ends, h.tension_lb.round())).collect()
+    }
+
+    #[test]
+    fn a_force_transfer_sheet_says_its_corner_straps() {
+        let mut i = WoodShearwallInput::force_transfer_example();
+        // Typed out of order, as an engineer adds them.
+        i.length_ft = 24.0;
+        i.openings = [15.0, 4.0].map(|x_ft| Opening { x_ft, width_ft: 4.0, sill_ft: 3.0, height_ft: 4.0 }).into();
+        let r = evaluate(&i).unwrap();
+        let c = corners(&i, &r).unwrap();
+        assert_eq!(Some(&c.model), r.strap.as_ref().map(|s| &s.model));
+        assert!(c.length_in > 0.0 && c.width_in > 0.0);
+        // Beside the first opening are 4 ft and 7 ft: the wider takes more.
+        let [a, b] = c.pulls[0];
+        assert!((a / b - 4.0 / 7.0).abs() < 1e-6, "{:?}", c.pulls);
+        assert_eq!(c.pulls.iter().flatten().fold(0.0_f64, |m, v| m.max(*v)), r.strap.unwrap().force_lb);
+        assert_eq!(holes(&i)[0].1, WallHole { x: [4.0, 8.0], z: [3.0, 7.0] });
+        let p = WoodShearwallInput::perforated_example();
+        assert_eq!(corners(&p, &evaluate(&p).unwrap()), None);
     }
 
     #[test]

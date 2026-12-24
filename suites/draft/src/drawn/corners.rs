@@ -1,0 +1,129 @@
+//! Where the straps and blocking go at the corners of a force-transfer
+//! wall's openings (ADR 0163). The wall's shear wall sheet says which strap;
+//! this lays it out. Inches in the wall's own frame: x along it, y across, z
+//! up from its bottom. Nothing here is saved.
+
+use super::hardware::{Part, Wall, say};
+
+/// An opening: its two sides along the wall, its sill and its head.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hole {
+    pub x: [f64; 2],
+    pub z: [f64; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strap {
+    pub length: f64,
+    pub width: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Laid {
+    pub straps: Vec<Part>,
+    pub blocks: Vec<Part>,
+    /// What does not fit, in words.
+    pub wrong: Vec<String>,
+}
+
+const THICK: f64 = 0.06;
+
+/// The blocking a strap this wide is nailed to: the edge of a 2x, or a 4x.
+fn backing(width: f64) -> f64 {
+    if width <= 1.5 { 1.5 } else { 3.5 }
+}
+
+/// A strap over each corner, half its length each side: along the header
+/// above the opening, and along the sill below it when there is wall there.
+/// Blocking backs the half beside the opening. `holes` are in order.
+pub fn lay(holes: &[Hole], strap: Strap, wall: &Wall) -> Laid {
+    let mut out = Laid::default();
+    let [long, thick, tall] = wall.size;
+    let (half, deep) = (strap.length / 2.0, backing(strap.width));
+    for (k, h) in holes.iter().enumerate() {
+        let name = if holes.len() > 1 { format!("Opening {}", k + 1) } else { "The opening".into() };
+        let wide = h.x[1] - h.x[0];
+        let before = h.x[0] - k.checked_sub(1).map_or(0.0, |p| holes[p].x[1]);
+        let after = holes.get(k + 1).map_or(long, |n| n.x[0]) - h.x[1];
+        for (side, room) in [("start", before), ("end", after)] {
+            if half > room + 0.01 {
+                out.wrong.push(format!("{name}: the strap runs {} past the corner and the wall on its {side} side is {} wide", say(half), say(room.max(0.0))));
+            }
+        }
+        if k + 1 < holes.len() && after >= half && after < strap.length {
+            out.wrong.push(format!("The wall between openings {} and {} is {} wide, so the straps from each side overlap", k + 1, k + 2, say(after)));
+        }
+        // Two would lie on each other: drawn as one across.
+        let one = wide < strap.length;
+        if one {
+            out.wrong.push(format!("{name} is {} wide: too narrow for a strap at each corner; run one across it", say(wide)));
+        }
+        let (a, b) = (h.x[0] - half.min(before.max(0.0)), h.x[1] + half.min(after.max(0.0)));
+        // Up into the wall above the head, down into the wall below the sill.
+        let above = (tall - h.z[1] >= deep).then_some([h.z[1], h.z[1] + deep]);
+        let below = (h.z[0] >= deep).then_some([h.z[0] - deep, h.z[0]]);
+        for [z0, z1] in [above, below].into_iter().flatten() {
+            let mid = (z0 + z1) / 2.0;
+            let mut plate = |x0: f64, x1: f64| {
+                out.straps.push(Part::Plate { lo: [x0, thick, mid - strap.width / 2.0], hi: [x1, thick + THICK, mid + strap.width / 2.0] });
+            };
+            if one {
+                plate(a, b);
+            } else {
+                plate(a, h.x[0] + half);
+                plate(h.x[1] - half, b);
+            }
+            for (x0, x1) in [(a, h.x[0]), (h.x[1], b)] {
+                if x1 - x0 > 0.1 {
+                    out.blocks.push(Part::Plate { lo: [x0, 0.0, z0], hi: [x1, wall.stud, z1] });
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WALL: Wall = Wall { size: [240.0, 5.9375, 109.125], stud: 5.5, plate: 1.5 };
+    const MSTA36: Strap = Strap { length: 36.0, width: 1.25 };
+
+    fn along(parts: &[Part]) -> Vec<[f64; 2]> {
+        parts.iter().map(|p| match p { Part::Plate { lo, hi } => [lo[0], hi[0]], _ => panic!() }).collect()
+    }
+
+    #[test]
+    fn a_window_has_one_at_each_corner_and_a_door_only_above() {
+        let window = Hole { x: [84.0, 132.0], z: [36.0, 84.0] };
+        let l = lay(&[window], MSTA36, &WALL);
+        assert!(l.wrong.is_empty(), "{:?}", l.wrong);
+        assert_eq!(along(&l.straps), [[66.0, 102.0], [114.0, 150.0], [66.0, 102.0], [114.0, 150.0]]);
+        assert_eq!(along(&l.blocks), [[66.0, 84.0], [132.0, 150.0], [66.0, 84.0], [132.0, 150.0]]);
+        // On the sheathed face, over the blocking just above the head.
+        assert_eq!(l.straps[0], Part::Plate { lo: [66.0, 5.9375, 84.125], hi: [102.0, 5.9975, 85.375] });
+        assert_eq!(l.blocks[2], Part::Plate { lo: [66.0, 0.0, 34.5], hi: [84.0, 5.5, 36.0] });
+        let l = lay(&[Hole { z: [0.0, 84.0], ..window }], MSTA36, &WALL);
+        assert_eq!((l.straps.len(), l.blocks.len()), (2, 2));
+        // No wall above or below is nothing to strap to.
+        assert_eq!(lay(&[Hole { z: [0.0, 109.125], ..window }], MSTA36, &WALL), Laid::default());
+    }
+
+    #[test]
+    fn what_does_not_fit_is_said() {
+        let at = |x: [f64; 2]| Hole { x, z: [36.0, 84.0] };
+        let l = lay(&[at([12.0, 60.0])], MSTA36, &WALL);
+        assert!(l.wrong.len() == 1 && l.wrong[0].contains("start side is 1'"), "{:?}", l.wrong);
+        assert_eq!(along(&l.blocks)[0], [0.0, 12.0]);
+        // A narrow opening takes one strap across, above and below.
+        let l = lay(&[at([84.0, 108.0])], MSTA36, &WALL);
+        assert!(l.wrong[0].contains("too narrow"), "{:?}", l.wrong);
+        assert_eq!(along(&l.straps), [[66.0, 126.0], [66.0, 126.0]]);
+        let l = lay(&[at([60.0, 100.0]), at([124.0, 164.0])], MSTA36, &WALL);
+        assert!(l.wrong.len() == 1 && l.wrong[0].contains("overlap"), "{:?}", l.wrong);
+        // A wide coil needs a 4x behind it.
+        let l = lay(&[at([84.0, 132.0])], Strap { length: 40.0, width: 3.0 }, &WALL);
+        assert!(matches!(l.blocks[0], Part::Plate { lo, hi } if hi[2] - lo[2] == 3.5));
+    }
+}

@@ -452,6 +452,10 @@ pub struct DrawnDto {
     /// The makers' connectors in use, one entry a detail joined.
     #[serde(default)]
     pub hardware: Vec<HardwareDto>,
+    /// Some of what is drawn or said comes from shear wall checks, so it can
+    /// change when a sheet does.
+    #[serde(default)]
+    pub follows_checks: bool,
     /// How many of your edits can be undone and redone (ADR 0094).
     #[serde(default)]
     pub undo: usize,
@@ -894,6 +898,36 @@ pub struct DrawnThingDto {
     pub systems: Vec<SystemFunction>,
     #[serde(default)]
     pub can_join: bool,
+    /// The straps at its openings' corners, when its shear wall check is by
+    /// force transfer (ADR 0163).
+    #[serde(default)]
+    pub corners: Option<CornersDto>,
+}
+
+/// The corner straps of a force-transfer wall, as its sheet picked them.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CornersDto {
+    pub sheet: NodeRef,
+    pub title: String,
+    pub product: String,
+    pub fasteners: String,
+    pub holds_lb: f64,
+    /// Inches along the wall and up it, for the window to know they moved.
+    pub openings: Vec<CornerDto>,
+    /// What to know, and what does not fit or does not hold.
+    pub says: Vec<String>,
+    pub wrong: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CornerDto {
+    pub x_in: [f64; 2],
+    pub z_in: [f64; 2],
+    /// "4'-0\" to 8'-0\" from the wall's start".
+    pub at: String,
+    /// The pull at each corner on its start side and on its end side, pounds.
+    pub start_lb: f64,
+    pub end_lb: f64,
 }
 
 /// Put drawn things in a system, or take them out (ADR 0144).
