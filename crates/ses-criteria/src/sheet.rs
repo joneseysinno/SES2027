@@ -376,7 +376,9 @@ fn seismic_pod(c: &DesignCriteria, frame: &Frame) -> SheetPod {
                     notes.push(format!("{name} {given:.3} g is not 2/3 of {from}: {loc} gives {:.3} g. Check where the values came from.", v.value));
                 }
             }
-            if let Some(sdc) = sdc_of(c, frame, s)
+            // A mapped value left blank is not a very low one.
+            let known = |v: f64| (v > 0.0).then_some(v);
+            if let Some(sdc) = crate::seismic_motion::design_category(frame, c.site.risk_category, known(s.ss), known(s.s1), s.sds, s.sd1)
                 && !s.sdc.trim().is_empty()
                 && sdc != s.sdc.trim()
             {
@@ -389,26 +391,6 @@ fn seismic_pod(c: &DesignCriteria, frame: &Frame) -> SheetPod {
         }
     }
     SheetPod { id: "seismic".into(), title: "Seismic".into(), lines, notes }
-}
-
-/// The seismic design category of 11.6: the more severe of Tables 11.6-1 and
-/// 11.6-2, or E (F in Risk Category IV) where S1 is 0.75 or more.
-fn sdc_of(c: &DesignCriteria, frame: &Frame, s: &crate::site::SeismicSnapshot) -> Option<&'static str> {
-    let iv = c.site.risk_category.id() == "IV";
-    if s.s1 >= 0.75 {
-        return Some(if iv { "F" } else { "E" });
-    }
-    let rank = |loc: &str, v: f64| {
-        let (_, t) = frame.table("ASCE 7", loc)?;
-        t.rows
-            .iter()
-            .filter(|r| r.keys.first().is_some_and(|k| (k == "IV") == iv))
-            .filter(|r| r.keys.get(1).and_then(|k| k.parse::<f64>().ok()).is_some_and(|from| v >= from))
-            .filter_map(|r| r.values.first().copied().flatten())
-            .reduce(f64::max)
-    };
-    let worst = rank("Table 11.6-1", s.sds)?.max(rank("Table 11.6-2", s.sd1)?);
-    ["A", "B", "C", "D"].get(worst as usize - 1).copied()
 }
 
 fn soil_pod(c: &DesignCriteria, frame: &Frame) -> SheetPod {

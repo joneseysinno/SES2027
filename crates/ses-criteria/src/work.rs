@@ -43,6 +43,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
     // Wind: its own short list, checks and second looks.
     let mut key = None;
     let mut settled = Work::default();
+    // Seismic: its own pictures and results.
     let mut seismic = None;
     let sheet = match method {
         crate::SITE_ID => crate::evaluate_site_sheet_in(c, &frame).map(|s| {
@@ -178,7 +179,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
                 }
                 if x.kind == "wall"
                     && x.dead_psf > 0.0
-                    && let Some(q) = &c.seismic
+                    && let Some(q) = &c.motion().values
                 {
                     let ie = c.site.risk_category.seismic_importance();
                     let _ = frame.eval_at("ASCE 7", "12.11.1", &[("SDS", q.sds), ("Ie", ie), ("Wp", x.dead_psf)]);
@@ -428,9 +429,16 @@ fn second_looks(method: &str, c: &DesignCriteria, frame: &Frame, out: &mut Crite
     };
     match method {
         crate::SITE_ID => {
-            if let Some(s) = &c.seismic {
-                look("SDS".into(), "2/3 of SMS", value("seismic/sds"), s.sms / 1.5, "g", 0.01);
-                look("SD1".into(), "2/3 of SM1", value("seismic/sd1"), s.sm1 / 1.5, "g", 0.01);
+            if let Some(s) = &c.motion().values {
+                // SDS typed without SMS: SMS was worked back from it, so
+                // two thirds of it would only repeat what was typed.
+                let typed = c.seismic.as_ref().and_then(|s| s.typed).unwrap_or_default();
+                if typed.sds.is_none() || typed.sms.is_some() {
+                    look("SDS".into(), "2/3 of SMS", value("seismic/sds"), s.sms / 1.5, "g", 0.01);
+                }
+                if typed.sd1.is_none() || typed.sm1.is_some() {
+                    look("SD1".into(), "2/3 of SM1", value("seismic/sd1"), s.sm1 / 1.5, "g", 0.01);
+                }
             }
             // Ke takes the air as one temperature; the standard atmosphere
             // cools with height, so the two part slowly (4% at 5,500 ft).
