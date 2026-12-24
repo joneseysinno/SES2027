@@ -1,6 +1,6 @@
 {
   "method": "wood_shearwall",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "input": {
     "allowable_drift_in": null,
     "bolt_allowable_lb": null,
@@ -38,7 +38,7 @@
       }
     ],
     "portal_height_ft": null,
-    "sds": null,
+    "sds": 0.5,
     "seismic_lb": 6000.0,
     "side_a": {
       "blocked": true,
@@ -70,7 +70,6 @@
         "ASD: 0.6W and 0.7E with allowables vn/2.0 (wind) and vn/2.8 (seismic), SDPWS 2021 4.1.4. The factors are the same in ASCE 7-16 and 7-22.",
         "Table vn and Ga values, and the SDPWS section numbers marked ? in the code library, are to be checked against the printed SDPWS.",
         "Connector values are Simpson's published loads typed into the library. No engineer has checked them against the printed pages yet.",
-        "SDS is blank, so the vertical seismic part 0.7 (0.2 SDS D) is left out and the hold-down tension is low. Type SDS or link it to the seismic criteria.",
         "E is used as entered: multiply it by the redundancy factor ρ first (ASCE 7 12.3.4, 1.3 in SDC D to F unless shown to be 1.0).",
         "Over 350 plf of seismic allowable on a face, SDC D to F walls need 3x framing, or two 2x nailed together, where panels meet, with staggered nails (SDPWS 4.3.7.1).",
         "One storey: tension from walls stacked above is not added here.",
@@ -90,8 +89,8 @@
       },
       "co": null,
       "compression_ratio": 0.6109311265630972,
-      "deflection_seismic_in": 0.785159932826249,
-      "deflection_wind_in": 0.6904185688530795,
+      "deflection_seismic_in": 0.6802818201586511,
+      "deflection_wind_in": 0.5641612785334177,
       "demand_capacity_ratio": 1.1006770037126012,
       "drift_ratio": null,
       "end_off_in": 3.4999999999999716,
@@ -114,6 +113,116 @@
       },
       "holdown_ratio": 0.6615898298557242,
       "method": "force_transfer",
+      "moved": [
+        {
+          "height_ft": 6.0,
+          "load": "wind",
+          "moves_in": 0.36416002419071614,
+          "slip_in": 0.1369627003888187,
+          "v_plf": 446.6165413533834,
+          "what": "Pier 1, load to the right",
+          "width_ft": 4.0
+        },
+        {
+          "height_ft": 9.0,
+          "load": "wind",
+          "moves_in": 0.7260036774194032,
+          "slip_in": 0.208654491039998,
+          "v_plf": 446.6165413533834,
+          "what": "Pier 1, load to the left",
+          "width_ft": 4.0
+        },
+        {
+          "height_ft": 6.0,
+          "load": "wind",
+          "moves_in": 0.602320133990134,
+          "slip_in": 0.19070740472715228,
+          "v_plf": 609.0225563909775,
+          "what": "Pier 2, load to the right",
+          "width_ft": 3.0
+        },
+        {
+          "height_ft": 6.0,
+          "load": "wind",
+          "moves_in": 0.602320133990134,
+          "slip_in": 0.19070740472715228,
+          "v_plf": 609.0225563909775,
+          "what": "Pier 2, load to the left",
+          "width_ft": 3.0
+        },
+        {
+          "height_ft": 9.0,
+          "load": "wind",
+          "moves_in": 0.7260036774194032,
+          "slip_in": 0.208654491039998,
+          "v_plf": 446.6165413533834,
+          "what": "Pier 3, load to the right",
+          "width_ft": 4.0
+        },
+        {
+          "height_ft": 6.0,
+          "load": "wind",
+          "moves_in": 0.36416002419071614,
+          "slip_in": 0.1369627003888187,
+          "v_plf": 446.6165413533834,
+          "what": "Pier 3, load to the left",
+          "width_ft": 4.0
+        },
+        {
+          "height_ft": 6.0,
+          "load": "seismic",
+          "moves_in": 0.43527089528632884,
+          "slip_in": 0.17261320900015398,
+          "v_plf": 496.24060150375936,
+          "what": "Pier 1, load to the right",
+          "width_ft": 4.0
+        },
+        {
+          "height_ft": 9.0,
+          "load": "seismic",
+          "moves_in": 0.8780095324390098,
+          "slip_in": 0.2635444477114574,
+          "v_plf": 496.24060150375936,
+          "what": "Pier 1, load to the left",
+          "width_ft": 4.0
+        },
+        {
+          "height_ft": 6.0,
+          "load": "seismic",
+          "moves_in": 0.7275650327506145,
+          "slip_in": 0.24105733607762422,
+          "v_plf": 676.6917293233083,
+          "what": "Pier 2, load to the right",
+          "width_ft": 3.0
+        },
+        {
+          "height_ft": 6.0,
+          "load": "seismic",
+          "moves_in": 0.7275650327506145,
+          "slip_in": 0.24105733607762422,
+          "v_plf": 676.6917293233083,
+          "what": "Pier 2, load to the left",
+          "width_ft": 3.0
+        },
+        {
+          "height_ft": 9.0,
+          "load": "seismic",
+          "moves_in": 0.8780095324390098,
+          "slip_in": 0.2635444477114574,
+          "v_plf": 496.24060150375936,
+          "what": "Pier 3, load to the right",
+          "width_ft": 4.0
+        },
+        {
+          "height_ft": 6.0,
+          "load": "seismic",
+          "moves_in": 0.43527089528632884,
+          "slip_in": 0.17261320900015398,
+          "v_plf": 496.24060150375936,
+          "what": "Pier 3, load to the left",
+          "width_ft": 4.0
+        }
+      ],
       "offers": [
         {
           "device": {
@@ -166,7 +275,7 @@
           "arm_ft": 18.708333333333336,
           "aspect": 1.0,
           "compression_lb": 3547.772828507794,
-          "compression_seismic_lb": 2970.4899777282844,
+          "compression_seismic_lb": 3036.9899777282844,
           "compression_wind_lb": 3547.772828507794,
           "factor": 1.0,
           "index": 0,
@@ -174,12 +283,12 @@
           "move_wind_in": 0.0,
           "share_seismic": 0.0,
           "share_wind": 0.0,
-          "slip_seismic_in": 0.1265657655479855,
-          "slip_wind_in": 0.10850073209633877,
+          "slip_seismic_in": 0.2635444477114574,
+          "slip_wind_in": 0.208654491039998,
           "stiff_seismic": 0.0,
           "stiff_wind": 0.0,
           "tension_lb": 2027.7728285077949,
-          "tension_seismic_lb": 1450.4899777282849,
+          "tension_seismic_lb": 1516.9899777282849,
           "tension_wind_lb": 2027.7728285077949,
           "unit_shear_seismic_plf": 397.89473684210526,
           "unit_shear_wind_plf": 511.5789473684211,
@@ -199,8 +308,8 @@
           "move_wind_in": 0.0,
           "share_seismic": 0.0,
           "share_wind": 0.0,
-          "slip_seismic_in": 0.1265657655479855,
-          "slip_wind_in": 0.10850073209633877,
+          "slip_seismic_in": 0.2635444477114574,
+          "slip_wind_in": 0.208654491039998,
           "stiff_seismic": 0.0,
           "stiff_wind": 0.0,
           "tension_lb": 0.0,
@@ -216,7 +325,7 @@
           "arm_ft": 18.708333333333336,
           "aspect": 1.0,
           "compression_lb": 3547.772828507794,
-          "compression_seismic_lb": 2970.4899777282844,
+          "compression_seismic_lb": 3036.9899777282844,
           "compression_wind_lb": 3547.772828507794,
           "factor": 1.0,
           "index": 2,
@@ -224,12 +333,12 @@
           "move_wind_in": 0.0,
           "share_seismic": 0.0,
           "share_wind": 0.0,
-          "slip_seismic_in": 0.1265657655479855,
-          "slip_wind_in": 0.10850073209633877,
+          "slip_seismic_in": 0.2635444477114574,
+          "slip_wind_in": 0.208654491039998,
           "stiff_seismic": 0.0,
           "stiff_wind": 0.0,
           "tension_lb": 2027.7728285077949,
-          "tension_seismic_lb": 1450.4899777282849,
+          "tension_seismic_lb": 1516.9899777282849,
           "tension_wind_lb": 2027.7728285077949,
           "unit_shear_seismic_plf": 397.89473684210526,
           "unit_shear_wind_plf": 511.5789473684211,
@@ -412,7 +521,7 @@
           "check": null,
           "formula": "T = [V h − f D b (b/2 − e1)] / arm; C = [V h + f D b (b/2 − e2)] / arm; arm = b − e1 − e2",
           "n": "4.1",
-          "note": "e1 is to the centre of the far end post and e2 to the hold-down. Dead load factors: 0.6 and 0.6 resisting (wind, seismic), 1 and 1 adding.",
+          "note": "e1 is to the centre of the far end post and e2 to the hold-down. Dead load factors: 0.6 and 0.53 resisting (wind, seismic), 1 and 1.07 adding.",
           "refs": [
             {
               "confirm": true,
@@ -427,7 +536,7 @@
               "title": "0.6D − 0.7Ev and D + 0.7Ev"
             }
           ],
-          "result": "T = 2028 lb wind, 1450 lb seismic; C = 3548 lb wind, 2970 lb seismic",
+          "result": "T = 2028 lb wind, 1517 lb seismic; C = 3548 lb wind, 3037 lb seismic",
           "subst": "Whole wall: v = 284.2 plf wind, 221.1 plf seismic; b = 19.00 ft; h = 9.00 ft; arm = 18.71 ft; D = 100 plf",
           "title": "Holdown tension and chord compression (each pier end)"
         },
@@ -449,7 +558,7 @@
             }
           ],
           "result": "STHD14 holds",
-          "subst": "T_wind = 2028 lb; T_seis = 1450 lb; allowable_wind = 3065 lb; allowable_seis = 2685 lb",
+          "subst": "T_wind = 2028 lb; T_seis = 1517 lb; allowable_wind = 3065 lb; allowable_seis = 2685 lb",
           "title": "Hold-down device"
         },
         {
@@ -609,9 +718,9 @@
         },
         {
           "check": null,
-          "formula": "δ = 8vh³/(EAb) + vh/(1000 Ga) + h·Δa/b",
+          "formula": "δi = 8vh³/(EAb) + vh/(1000 Ga) + h·Δa/b; δ = Σδi / n",
           "n": "7.1",
-          "note": "Δa is the hold-down's own stretch at its load, from the maker's table; the largest is shown. Wind uses ASD shear; seismic uses strength-level shear.",
+          "note": "The mean of every pier's movement with the load each way, as APA T555 has it: a pier turning towards an opening stands on the sheathing below it, so it is only as tall as from that sill to the top of the wall. Δa is the hold-down's own stretch at its load, from the maker's table; the largest is shown. Wind uses ASD shear; seismic uses strength-level shear.",
           "refs": [
             {
               "confirm": true,
@@ -626,8 +735,8 @@
               "title": "Shear wall deflection"
             }
           ],
-          "result": "δ_wind = 0.6904 in; δ_seis = 0.7852 in",
-          "subst": "E = 1600000 psi; A = 12.25 in²; Ga = 18.0; Δa = 0.109 in wind, 0.127 in seismic",
+          "result": "δ_wind = 0.5642 in; δ_seis = 0.6803 in",
+          "subst": "E = 1600000 psi; A = 12.25 in²; Ga = 18.0; Δa = 0.209 in wind, 0.264 in seismic",
           "title": "Shear wall deflection (Eq. 4.3-1)"
         }
       ],

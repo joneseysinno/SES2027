@@ -129,6 +129,8 @@ fn geometry() -> Vec<InputSpec> {
         .example("One row for each door and window.")
         .code(sdpws("4.3.5", "Shear wall types"))
         .note("The pieces above and below an opening count only in a perforated or force-transfer wall."),
+        line_walls(),
+        line_openings(),
         opt("/portal_height_ft", "Portal frame height", g, "ft", Dim::Length)
             .when(portal())
             .symbol("hp")
@@ -136,6 +138,56 @@ fn geometry() -> Vec<InputSpec> {
             .example("9.")
             .basis("APA Technical Topic TT-100, Table 1: 10 ft at most."),
     ]
+}
+
+/// The rest of the line: walls that share its shear with this one.
+fn line_walls() -> InputSpec {
+    let mut kind = choice("/method", "Kind", "", &[("segmented", "Segmented"), ("perforated", "Perforated"), ("force_transfer", "Force transfer"), ("portal_frame", "Portal frame")])
+        .help("How this wall carries its shear past its openings.")
+        .example("Perforated.")
+        .code(sdpws("4.3.5", "Shear wall types"));
+    kind.drives.clear();
+    InputSpec::new(
+        "/line_walls",
+        "Other walls in this line",
+        "line",
+        Kind::Table {
+            columns: vec![
+                kind,
+                col("/length_ft", "Length").help("End to end, its openings included.").example("12."),
+                col("/height_ft", "Height").help("From its sill plate to the top of its top plate.").example("11 beside a 9 ft wall."),
+                InputSpec::new("/dead_plf", "Dead", "", Kind::optional(Dim::LineLoad, "plf")).help("On this wall. Blank: the same as the main wall.").example("120.").basis(DRAWINGS),
+            ],
+            blank: json!({ "method": "segmented", "length_ft": 8.0, "height_ft": 9.0, "dead_plf": null }),
+        },
+    )
+    .drives(ALL)
+    .help("The wall described above is the main wall; these are walls 1, 2 and so on. Leave it empty when this wall stands alone in its line.")
+    .example("One row for each wall that is built apart: another kind, or another height.")
+    .code(sdpws("4.3.5.5.1", "Shear distribution to shear walls in a line"))
+    .note("They all move the same at the top, so the stiffer wall takes more. Each has this sheet's sheathing, posts, kind of hold-down and sill bolts, and is checked in full.")
+}
+
+fn line_openings() -> InputSpec {
+    InputSpec::new(
+        "/line_openings",
+        "Openings in the other walls",
+        "line",
+        Kind::Table {
+            columns: vec![
+                InputSpec::new("/wall", "Wall", "", Kind::Number { dim: Dim::Ratio, unit: String::new(), min: Some(1.0), max: None, optional: false }).help("Number of the wall it is in.").example("1 for the first row above.").basis(DRAWINGS),
+                col("/x_ft", "x").help("From the left end of that wall to the opening's left edge.").example("4."),
+                col("/width_ft", "Width").help("Rough opening width.").example("3."),
+                col("/sill_ft", "Sill").help("Height of the sill above the floor.").example("0 for a door, 3 for a window."),
+                col("/height_ft", "Height").help("Of the opening.").example("4."),
+            ],
+            blank: json!({ "wall": 1, "x_ft": 3.0, "width_ft": 3.0, "sill_ft": 3.0, "height_ft": 4.0 }),
+        },
+    )
+    .drives(ALL)
+    .help("Doors and windows of walls 1, 2 and so on in the table above.")
+    .example("One row for each.")
+    .code(sdpws("4.3.5", "Shear wall types"))
 }
 
 /// The boxes of one side's sheathing. Which show depends on its material.
@@ -567,7 +619,7 @@ fn more_loads() -> Vec<InputSpec> {
     vec![
         opt("/sds", "SDS", g, "", Dim::Ratio)
             .symbol("SDS")
-            .help("Design short-period acceleration. Vertical seismic takes 0.14 SDS off the dead load that holds the wall down.")
+            .help("Design short-period acceleration. Vertical seismic takes 0.14 SDS off the dead load that holds the wall down. A wall with a seismic load does not pass without one.")
             .example("0.667.")
             .code(asce("2.4.5", "Basic combinations with seismic load effects")),
         num("/uplift_plf", "Net roof uplift", g, "plf", Dim::LineLoad)
@@ -642,8 +694,9 @@ pub fn schema() -> Schema {
     let groups = vec![
         Group::new("method", "Method"),
         Group::new("geometry", "Wall and openings").view("elevation"),
+        Group::new("line", "Rest of the line").view("line").note("For a line of several walls. The wind and seismic loads are then the whole line's, and the sheet shares them."),
         Group::new("loads", "Loads (strength level)").view("loads").note(
-            "Wind and seismic are strength level, in pounds at the top of the wall. Dead is plf and resists overturning. Add a building surface, link a diaphragm line, or label the story and enter its load types.",
+            "Wind and seismic are strength level, in pounds at the top of the wall, or of the whole line. Dead is plf and resists overturning. Add a building surface, link a diaphragm line, or label the story and enter its load types.",
         ),
         Group::new("side_a", "Side A sheathing").when(panels()),
         Group::new("side_b", "Side B sheathing").when(panels()),
@@ -687,7 +740,7 @@ pub fn schema() -> Schema {
         loads: vec![LoadList::new("/loads", "Loads", "lb", &[("wind", "W"), ("seismic", "E"), ("dead", "D")]).unit("dead", "plf")],
         layout: Some(Layout {
             columns: vec![
-                ids(&["method", "geometry", "side_a", "side_b", "capacity"]),
+                ids(&["method", "geometry", "line", "side_a", "side_b", "capacity"]),
                 ids(&["loads", "post", "holdown", "anchorage", "drift", "postfactors", "loadfactors"]),
             ],
             sketch: SketchPlace::Top,

@@ -2,7 +2,7 @@
 //! its piers and openings, and the loads on it.
 
 use ses_calc::sketch::{Anchor, Fill, Item, LoadKind, Sketch, Stroke, Unit, View, text_width};
-use ses_wood::shearwall::{Geometry, Transfer, WoodShearwallInput, WoodShearwallResult, applied_story};
+use ses_wood::shearwall::{wall_name, Geometry, Transfer, WoodShearwallInput, WoodShearwallResult, applied_story};
 
 fn rect(id: String, x0: f64, y0: f64, x1: f64, y1: f64, fill: Fill) -> Item {
     Item::Region { id, points: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], fill }
@@ -157,8 +157,49 @@ pub fn strap_view(i: &WoodShearwallInput, r: &WoodShearwallResult) -> View {
     }
 }
 
+/// Every wall of the line, side by side at its own height, with its part of
+/// the shear once it is known.
+pub fn line_view(i: &WoodShearwallInput, r: Option<&WoodShearwallResult>) -> View {
+    const GAP: f64 = 0.16;
+    let mut all = vec![(i.length_ft.max(1.0), i.height_ft.max(1.0), i.openings.iter().map(|o| [o.x_ft, o.sill_ft, o.width_ft, o.height_ft]).collect::<Vec<_>>())];
+    for (k, w) in i.line_walls.iter().enumerate() {
+        let holes = i.line_openings.iter().filter(|o| o.wall as usize == k + 1).map(|o| [o.x_ft, o.sill_ft, o.width_ft, o.height_ft]).collect();
+        all.push((w.length_ft.max(1.0), w.height_ft.max(1.0), holes));
+    }
+    let total: f64 = all.iter().map(|w| w.0).sum();
+    let (gap, tall) = (GAP * total, all.iter().map(|w| w.1).fold(0.0, f64::max));
+    let end = total + gap * (all.len() - 1) as f64;
+    let s = end.max(tall);
+    let size = 0.028 * s;
+    let line = r.and_then(|r| r.line.as_ref());
+    let wind = line.is_some_and(|l| {
+        let most = |of: fn(&ses_wood::shearwall::WallOfLine) -> f64| l.walls.iter().map(of).sum::<f64>();
+        most(|p| p.wind_lb) > 0.0 && r.is_some_and(|r| r.v_wind_plf / r.v_allow_wind_plf.max(1e-9) >= r.v_seismic_plf / r.v_allow_seismic_plf.max(1e-9))
+    });
+    let (mut items, mut x) = (Vec::new(), 0.0);
+    for (k, (l, h, holes)) in all.iter().enumerate() {
+        items.push(rect(format!("wall{k}"), x, 0.0, x + l, *h, Fill::Structure));
+        for (n, o) in holes.iter().enumerate() {
+            items.push(rect(format!("wall{k}-opening{n}"), x + o[0], o[1], x + o[0] + o[2], (o[1] + o[3]).min(*h), Fill::Opening));
+        }
+        items.push(Item::Dim { id: format!("wall{k}-length"), a: [x, 0.0], b: [x + l, 0.0], offset: -0.05 * s, text: ft(*l), input: None });
+        items.push(Item::Dim { id: format!("wall{k}-height"), a: [x, 0.0], b: [x, *h], offset: 0.02 * s, text: ft(*h), input: None });
+        let part = line.and_then(|p| p.walls.get(k)).map(|p| if wind { p.share_wind } else { p.share_seismic });
+        let text = part.map_or(wall_name(k), |p| format!("{}: {:.0}%", wall_name(k), p * 100.0));
+        items.push(Item::Note { id: format!("wall{k}-share"), at: [x + l / 2.0, h + 0.03 * s], text, size, anchor: Anchor::Middle });
+        x += l + gap;
+    }
+    items.push(Item::Line { a: [-0.03 * s, 0.0], b: [end + 0.03 * s, 0.0], stroke: Stroke::Ground });
+    let title = match line.and_then(|l| l.walls.first()) {
+        Some(p) => format!("Every wall of the line with its part of the {} shear; all move {:.3} in{}. Not in plan position", if wind { "wind" } else { "seismic" }, if wind { p.move_wind_in } else { p.move_seismic_in }, if wind { "" } else { " at strength level" }),
+        None => "The walls of the line, not in plan position".into(),
+    };
+    View { id: "line".into(), title, sketch: Sketch { items, ..Default::default() }.in_units(Unit::Feet) }
+}
+
 pub fn views(i: &WoodShearwallInput) -> Vec<View> {
     vec![
+        line_view(i, None),
         View { id: "elevation".into(), title: "Elevation: the piers are the full-height pieces".into(), sketch: elevation(i).in_units(Unit::Feet) },
         View {
             id: "loads".into(),

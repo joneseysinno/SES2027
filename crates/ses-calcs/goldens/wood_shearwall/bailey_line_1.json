@@ -1,6 +1,6 @@
 {
   "method": "wood_shearwall",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "input": {
     "allowable_drift_in": 2.7,
     "bolt_allowable_lb": null,
@@ -139,7 +139,7 @@
       "co": null,
       "compression_ratio": 0.14711947033517225,
       "deflection_seismic_in": 0.1237338699967417,
-      "deflection_wind_in": 0.10217706272047838,
+      "deflection_wind_in": 0.1021770627204784,
       "demand_capacity_ratio": 0.7346938775510204,
       "drift_ratio": 0.18330943703220992,
       "end_off_in": 3.0,
@@ -162,6 +162,62 @@
       },
       "holdown_ratio": 0.5293198480575138,
       "method": "segmented",
+      "moved": [
+        {
+          "height_ft": 9.0,
+          "load": "wind",
+          "moves_in": 0.10217706272047836,
+          "slip_in": 0.027446927997387946,
+          "v_plf": 47.65260646286761,
+          "what": "Pier 1",
+          "width_ft": 3.5
+        },
+        {
+          "height_ft": 9.0,
+          "load": "seismic",
+          "moves_in": 0.12373386999674166,
+          "slip_in": 0.03493457870982978,
+          "v_plf": 51.12537025465751,
+          "what": "Pier 1",
+          "width_ft": 3.5
+        },
+        {
+          "height_ft": 9.0,
+          "load": "wind",
+          "moves_in": 0.10217706272047834,
+          "slip_in": 0.042846086489697774,
+          "v_plf": 135.01353379790976,
+          "what": "Pier 2",
+          "width_ft": 19.625
+        },
+        {
+          "height_ft": 9.0,
+          "load": "seismic",
+          "moves_in": 0.1237338699967417,
+          "slip_in": 0.06631039854786434,
+          "v_plf": 152.67568284118104,
+          "what": "Pier 2",
+          "width_ft": 19.625
+        },
+        {
+          "height_ft": 9.0,
+          "load": "wind",
+          "moves_in": 0.1021770627204784,
+          "slip_in": 0.0386589266959233,
+          "v_plf": 75.00129828956612,
+          "what": "Pier 3",
+          "width_ft": 6.375
+        },
+        {
+          "height_ft": 9.0,
+          "load": "seismic",
+          "moves_in": 0.12373386999674166,
+          "slip_in": 0.0508793452128496,
+          "v_plf": 81.78367503537577,
+          "what": "Pier 3",
+          "width_ft": 6.375
+        }
+      ],
       "offers": [
         {
           "device": {

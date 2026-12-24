@@ -1130,6 +1130,21 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             let two = In { length_ft: 19.0, height_ft: 9.0, openings: vec![window(4.0), window(11.0)], wind_lb: 9000.0, seismic_lb: 6000.0, ..In::force_transfer_example() };
             out.push(Case::new("force_transfer_two_windows", to(two)));
             out.push(Case::new("force_transfer_short_strap", to(In { strap_model: Some("MSTA24".into()), ..In::force_transfer_example() })));
+            // A line of three kinds of wall at two heights: they share by
+            // equal deflection, and each is checked in full.
+            let kind = |method, length_ft, height_ft| ses_wood::shearwall::LineWall { method, length_ft, height_ft, dead_plf: None };
+            let hole = |wall| ses_wood::shearwall::LineOpening { wall, x_ft: 4.0, width_ft: 4.0, sill_ft: 3.0, height_ft: 4.0 };
+            let line = In {
+                length_ft: 8.0,
+                height_ft: 9.0,
+                wind_lb: 9000.0,
+                seismic_lb: 7000.0,
+                line_walls: vec![kind(ses_wood::shearwall::DesignMethod::Perforated, 16.0, 9.0), kind(ses_wood::shearwall::DesignMethod::ForceTransfer, 14.0, 11.0)],
+                line_openings: vec![hole(1), hole(2)],
+                ..In::perforated_example()
+            };
+            out.push(Case::new("line_of_three_kinds", to(In { method: ses_wood::shearwall::DesignMethod::Segmented, openings: Vec::new(), ..line })));
+            out.push(Case::new("bailey_line_1_two_heights", to(calc_wood_lateral::shearwall::bailey_line_1_two_heights())));
             // The engineer's own values (2026-12-23) on a wall of narrow
             // piers, sheathed both sides, with a wet post.
             let mut own = In { length_ft: 8.0, height_ft: 9.0, wind_lb: 1500.0, seismic_lb: 2000.0, end_post_plies: 2, ..In::simple_example() };

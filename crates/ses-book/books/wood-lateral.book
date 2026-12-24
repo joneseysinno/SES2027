@@ -91,12 +91,32 @@ why
   The hold-down is picked with its own stretch in the sharing: a stiffer strap changes who takes what. Shear shared by width alone puts too little on the wide pier's hold-down and sheathing.
 assumes
   - The top plate or a drag strut carries the shear from one pier to the next without stretching.
-  - The same sheathing, posts, hold-down and height at every pier of the sheet.
+  - The same sheathing, posts, hold-down and height at every pier of one wall.
 limits
   - A force-transfer or a perforated wall is one shear wall held at its two ends, so nothing is shared inside it. With one opening, a force-transfer wall's piers have the same unit shear, so their panels move alike already.
-  - A line made of several such walls, or of piers of different heights, needs a sheet for each and the split between them typed.
+  - A line made of several such walls, or of walls of different heights, shares among the walls first: see the next topic.
 hand
   Take the printed V_i for one pier, work its three terms, and compare with the next pier's: they agree.
+
+topic line | A line of several walls
+steps Line shear shared among its walls
+eq V = Σ V_k;  δ_1 = δ_2 = δ_k;  k_k = V_k / δ
+cite sdpws-2021 @ 4.3.5.5.1 ? | Shear distribution to shear walls in a line.
+cite sdpws-2021 @ Eq. 4.3-1 | Shear wall deflection.
+idea
+  A line can hold a perforated wall, a force-transfer wall, a plain pier and a garage portal, at different heights. The roof ties them together, so they still all move the same. Each only needs its own answer to one question: how far does it move under a given shear?
+derivation
+  A plain pier moves by its three terms. Height counts for much: the posts' part grows with h³, and the hold-down's with h² since the pull grows with h too. A perforated wall moves as one wall as long as its full-height pieces together, under V / (C_o Σ L_i). A portal frame moves by its tested load and deflection. A force-transfer wall moves by the mean of all its piers, with the load to the right and then to the left. A pier leaning towards an opening stands on the sheathing below that opening, so it is only as tall as from the sill to the top of the wall. The sheet then guesses a movement and adds up what every wall takes at it, until the sum is V.
+why
+  Shear shared by length gives a tall wall too much and a low one too little. The hold-down is part of the stiffness and its pull part of the share, so the sheet picks one, shares, and picks again until nothing changes.
+assumes
+  - The walls are tied together along the top.
+  - The same sheathing and nailing on every wall of the line, as the code asks for this sharing.
+limits
+  - The equations are not all of one kind. T555 treats a force-transfer wall as narrow piers, so it comes out softer than the perforated equation makes a like wall, and may be given too little shear.
+  - The tie between the walls is not designed here. It is the drag on the diaphragm sheet.
+hand
+  Put a wall's part of the shear in its own deflection equation, and compare with the next wall's: they agree.
 
 topic capacity | Nominal unit shear and the ASD allowable
 steps Nominal unit shear capacity; Wind unit shear; Seismic unit shear
@@ -177,7 +197,7 @@ why
 assumes
   - The hold-down's stretch from the maker's table at its load, unless a slip is typed.
 limits
-  - Each pier is treated alone.
+  - Each pier is treated alone. A force-transfer wall takes the mean of its piers with the load each way, as APA T555 does: a pier leaning towards an opening is only as tall as from the sill to the top of the wall.
 hand
   Three terms with the printed v, h, b, E, A, G_a and Δa.
 

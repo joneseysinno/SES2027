@@ -4,6 +4,8 @@ pub mod anchors;
 mod checks;
 mod evaluate;
 mod methods;
+mod line;
+mod movers;
 pub mod own;
 pub mod portal;
 pub mod share;
@@ -12,7 +14,8 @@ mod tables;
 
 pub use anchors::{Holdown, HoldownKind, StrapPlace};
 pub use checks::{check_end_post, deflection_eq_4_3_1};
-pub use evaluate::evaluate;
+pub use line::{Line, LineOpening, LineWall, WallOfLine, evaluate, name as wall_name};
+pub use movers::Moved;
 pub use methods::{
     DesignMethod, Geometry, Opening, Pier, Transfer, TransferStrap, force_transfer, perforated_adjustment,
     pier_factors, strength_factor,
@@ -134,6 +137,14 @@ pub struct WoodShearwallInput {
     #[serde(default)]
     pub allowable_drift_in: Option<f64>,
 
+    /// The other walls of this wall's line: they share the line's shear with
+    /// it by equal movement, each its own kind, length and height.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub line_walls: Vec<LineWall>,
+    /// The openings in them, each with the number of its wall.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub line_openings: Vec<LineOpening>,
+
     /// The engineer's own factors, table values and limits (ADR 0138).
     #[serde(default, skip_serializing_if = "own::is_blank")]
     pub own: OwnValues,
@@ -207,6 +218,8 @@ impl Default for WoodShearwallInput {
             cd: None,
             ie: None,
             allowable_drift_in: None,
+            line_walls: Vec::new(),
+            line_openings: Vec::new(),
             own: OwnValues::default(),
         }
     }
@@ -214,7 +227,7 @@ impl Default for WoodShearwallInput {
 
 impl WoodShearwallInput {
     pub fn simple_example() -> Self {
-        Self::default()
+        Self { sds: Some(0.5), ..Self::default() }
     }
 
     pub fn perforated_example() -> Self {
@@ -230,6 +243,7 @@ impl WoodShearwallInput {
             }],
             wind_lb: 4000.0,
             seismic_lb: 3500.0,
+            sds: Some(0.5),
             side_a: SheathingFace::WoodStructuralPanel {
                 grade: PanelGrade::RatedSheathing,
                 material: PanelMaterial::Osb,
@@ -257,6 +271,7 @@ impl WoodShearwallInput {
             }],
             wind_lb: 4500.0,
             seismic_lb: 3000.0,
+            sds: Some(0.5),
             side_a: SheathingFace::WoodStructuralPanel {
                 grade: PanelGrade::StructuralI,
                 material: PanelMaterial::Osb,
@@ -368,6 +383,9 @@ pub struct PierForces {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WoodShearwallResult {
     pub passes: bool,
+    /// A site value the check needs and does not have. It never passes then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<String>,
     pub demand_capacity_ratio: f64,
     pub method: DesignMethod,
     pub vn_plf: f64,
@@ -403,6 +421,12 @@ pub struct WoodShearwallResult {
     pub deflection_wind_in: f64,
     pub deflection_seismic_in: f64,
     pub drift_ratio: Option<f64>,
+    /// The lines of the deflection, load by load.
+    #[serde(default)]
+    pub moved: Vec<Moved>,
+    /// The walls that share the shear with this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<Line>,
     pub piers: Vec<PierForces>,
     pub straps: Vec<TransferStrap>,
     pub steps: Vec<Step>,
@@ -655,7 +679,7 @@ mod tests {
 
     #[test]
     fn perforated_co_and_end_holdowns() {
-        let r = evaluate(&WoodShearwallInput::perforated_example()).unwrap();
+        let r = evaluate(&WoodShearwallInput { sds: None, ..WoodShearwallInput::perforated_example() }).unwrap();
         assert!(r.co.is_some());
         let co = r.co.unwrap();
         // Σb = 20-4 = 16; percent = 80%; max ho/h = 0.4 → column h/2; Co ≈ 0.91

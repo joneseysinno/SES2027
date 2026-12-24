@@ -8,7 +8,7 @@ use ses_calc::work::{CheckRow, SecondLook, StepTable};
 use ses_wood::section::SawnSection;
 use ses_wood::shearwall::anchors::SillBolt;
 use ses_wood::shearwall::own::{self, Factors, Post};
-use ses_wood::shearwall::{DesignMethod, Geometry, PierForces, StrapZone, WoodShearwallInput, WoodShearwallResult, applied_story};
+use ses_wood::shearwall::{wall_name, DesignMethod, Geometry, Line, Moved, PierForces, StrapZone, WoodShearwallInput, WoodShearwallResult, applied_story};
 
 use super::work::pier_body;
 
@@ -151,17 +151,45 @@ pub fn checks(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<CheckRow> 
     out
 }
 
-/// (what, unit shear plf, width ft, slip in) of every line of the
-/// deflection: a perforated wall moves as one, the others pier by pier.
-fn movers(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<(String, f64, f64, f64)> {
-    let f = factors(i);
-    let up = if f.f_e > 0.0 { 1.0 / f.f_e } else { 1.0 };
-    let of = |name: String, p: &PierForces, b: f64| [(format!("{name}, wind"), p.unit_shear_wind_plf, b, p.slip_wind_in), (format!("{name}, seismic"), p.unit_shear_seismic_plf * up, b, p.slip_seismic_in)];
-    match i.method {
-        DesignMethod::PortalFrame => Vec::new(),
-        DesignMethod::Perforated => r.piers.first().map(|p| of("Wall".into(), p, r.piers.iter().map(|p| p.width_ft).sum()).to_vec()).unwrap_or_default(),
-        _ => r.piers.iter().flat_map(|p| of(format!("Pier {}", p.index + 1), p, p.width_ft)).collect(),
+/// What each wall of a line takes, and the movement they have in common.
+pub fn line_table(line: &Line) -> StepTable {
+    let rows = line
+        .walls
+        .iter()
+        .enumerate()
+        .map(|(k, p)| {
+            vec![
+                wall_name(k),
+                n0(p.stiff_wind),
+                format!("{:.1}%", p.share_wind * 100.0),
+                n0(p.wind_lb),
+                format!("{:.4}", p.move_wind_in),
+                n0(p.stiff_seismic),
+                format!("{:.1}%", p.share_seismic * 100.0),
+                n0(p.seismic_lb),
+                format!("{:.4}", p.move_seismic_in),
+            ]
+        })
+        .collect();
+    let head = ["Wall", "k wind, lb/in", "share", "W, lb", "δ wind, in", "k seis, lb/in", "share", "E, lb", "δ seis, in"];
+    table("Stiffness, share and movement of every wall (W and E at strength; δ wind at ASD, seismic at strength)", &head, rows)
+}
+
+/// The line, from the walls' own checks: their shears add up to it, and the
+/// movement each finds under its part is the one it was shared by.
+pub fn line_second(i: &WoodShearwallInput, line: &Line) -> Vec<SecondLook> {
+    let (wind, seismic, _) = applied_story(i);
+    let look = |what: String, by: &str, sheet: f64, again: f64, unit: &str, within: f64| SecondLook { what, by: by.into(), sheet, again, unit: unit.into(), within };
+    let mut out = vec![
+        look("Line shear, wind".into(), "the walls' shears added up", wind, line.walls.iter().map(|p| p.wind_lb).sum(), "lb", 1e-6),
+        look("Line shear, seismic".into(), "the walls' shears added up", seismic, line.walls.iter().map(|p| p.seismic_lb).sum(), "lb", 1e-6),
+    ];
+    for (k, (p, r)) in line.walls.iter().skip(1).zip(&line.others).enumerate() {
+        for (load, a, b) in [("wind", p.move_wind_in, r.deflection_wind_in), ("seismic", p.move_seismic_in, r.deflection_seismic_in)] {
+            out.push(look(format!("Wall {} moves with the main wall, {load}", k + 1), "its own check under its part of the shear", a, b, "in", 1e-3));
+        }
     }
+    out
 }
 
 /// The working a step does many at a time, by what its title holds.
@@ -360,17 +388,19 @@ pub fn tables(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<(&'static 
     }
 
     let area = post_areas(i).1.max(0.1);
-    let rows: Vec<Vec<String>> = movers(i, r)
-        .into_iter()
-        .map(|(what, v, b, da)| {
+    let rows: Vec<Vec<String>> = r
+        .moved
+        .iter()
+        .map(|m| {
+            let (v, h, b) = (m.v_plf, m.height_ft, m.width_ft);
             let bend = 8.0 * v * h.powi(3) / (p.e * area * b);
             let slide = if r.ga_kip_in > 0.0 { v * h / (1000.0 * r.ga_kip_in) } else { 0.0 };
-            let rock = h * da / b;
-            vec![what, format!("{v:.1}"), format!("{bend:.4}"), format!("{slide:.4}"), format!("{rock:.4}"), format!("{:.4}", bend + slide + rock)]
+            let rock = h * m.slip_in / b;
+            vec![format!("{}, {}", m.what, m.load), format!("{v:.1}"), d2(h), d2(b), format!("{bend:.4}"), format!("{slide:.4}"), format!("{rock:.4}"), format!("{:.4}", bend + slide + rock)]
         })
         .collect();
     if !rows.is_empty() {
-        out.push(("Shear wall deflection", table("The three parts of each deflection", &["Pier, load", "v, plf", "Posts stretch, in", "Panels and nails, in", "Hold-down stretch, in", "δ, in"], rows)));
+        out.push(("Shear wall deflection", table("The three parts of each deflection", &["Pier, load", "v, plf", "h, ft", "b, ft", "Posts stretch, in", "Panels and nails, in", "Hold-down stretch, in", "δ, in"], rows)));
     }
     out
 }
@@ -421,6 +451,10 @@ fn unit_load(v: f64, h: f64, b: f64, ea: f64, ga: f64, da: f64) -> f64 {
     posts * 12.0 + panel + (da / b) * h
 }
 
+fn sliced(m: &Moved, ea: f64, ga: f64) -> f64 {
+    unit_load(m.v_plf, m.height_ft, m.width_ft, ea, ga, m.slip_in)
+}
+
 /// The numbers the checks rest on, found again another way.
 pub fn second(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<SecondLook> {
     let mut out = Vec::new();
@@ -462,8 +496,8 @@ pub fn second(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<SecondLook
                 // The least movement of any pier against the most, each by
                 // adding up slices.
                 let ea = Post::of(i).e * post_areas(i).1.max(0.1);
-                for (n, load) in ["wind", "seismic"].into_iter().enumerate() {
-                    let by: Vec<f64> = movers(i, r).iter().skip(n).step_by(2).filter(|m| m.1 > 0.0).map(|m| unit_load(m.1, i.height_ft, m.2, ea, r.ga_kip_in, m.3)).collect();
+                for load in ["wind", "seismic"] {
+                    let by: Vec<f64> = r.moved.iter().filter(|m| m.load == load && m.v_plf > 0.0).map(|m| sliced(m, ea, r.ga_kip_in)).collect();
                     if by.len() > 1 {
                         look(format!("Piers move alike, {load}"), "the stiffest and the softest pier, 400 slices each", by.iter().copied().fold(0.0, f64::max), by.iter().copied().fold(f64::INFINITY, f64::min), "in", 1e-3);
                     }
@@ -488,7 +522,11 @@ pub fn second(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<SecondLook
 
     // The deflection, by adding up slices of the wall.
     let ea = Post::of(i).e * post_areas(i).1.max(0.1);
-    let by = |load: &str| movers(i, r).iter().filter(|m| m.0.ends_with(load)).map(|m| unit_load(m.1, i.height_ft, m.2, ea, r.ga_kip_in, m.3)).fold(0.0, f64::max);
+    let by = |load: &str| {
+        let all: Vec<f64> = r.moved.iter().filter(|m| m.load == load).map(|m| sliced(m, ea, r.ga_kip_in)).collect();
+        // A force-transfer wall moves by the mean of its piers.
+        if i.method == DesignMethod::ForceTransfer { all.iter().sum::<f64>() / all.len().max(1) as f64 } else { all.into_iter().fold(0.0, f64::max) }
+    };
     if i.method != DesignMethod::PortalFrame {
         look("Deflection, wind".into(), "unit load method, 400 slices", r.deflection_wind_in, by("wind"), "in", 0.002);
         look("Deflection, seismic".into(), "unit load method, 400 slices", r.deflection_seismic_in, by("seismic"), "in", 0.002);

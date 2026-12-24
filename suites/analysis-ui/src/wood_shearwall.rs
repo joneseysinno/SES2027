@@ -225,6 +225,10 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                             onclick: move |_| inp.set(calc_wood_lateral::shearwall::bailey_line_1()),
                             "Bailey west side, line 1"
                         }
+                        Button {
+                            onclick: move |_| inp.set(calc_wood_lateral::shearwall::bailey_line_1_two_heights()),
+                            "Bailey line 1, closet 11 ft"
+                        }
                     }
                 }
             }
@@ -354,6 +358,38 @@ fn share_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
         .collect()
 }
 
+const LINE_TITLE: &str = "Every wall of the line, sharing its shear by equal deflection (wind / seismic)";
+const LINE_HEAD: [&str; 9] = ["Wall", "Kind", "Stiffness, lb/in", "Share", "Shear (strength), lb", "Movement, in", "Hold-down", "Pull (ASD), lb", "D/C"];
+
+/// What each wall of the line takes and how it does.
+fn line_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
+    let Some(line) = &r.line else { return Vec::new() };
+    let mut first = governing(r);
+    first.retain(|g| !g.label.starts_with("Wall "));
+    let ratio = |k: usize, w: &WoodShearwallResult| match k {
+        0 => first.iter().map(|g| g.ratio).fold(0.0, f64::max),
+        _ => w.demand_capacity_ratio,
+    };
+    std::iter::once(r)
+        .chain(&line.others)
+        .zip(&line.walls)
+        .enumerate()
+        .map(|(k, (w, p))| {
+            vec![
+                calc_wood_lateral::shearwall::wall_name(k),
+                w.method.label().into(),
+                format!("{} / {}", n0(p.stiff_wind), n0(p.stiff_seismic)),
+                format!("{:.1}% / {:.1}%", p.share_wind * 100.0, p.share_seismic * 100.0),
+                format!("{} / {}", n0(p.wind_lb), n0(p.seismic_lb)),
+                format!("{:.3} / {:.3}", p.move_wind_in, p.move_seismic_in),
+                w.holdown.as_ref().map_or("none needed".into(), |h| h.device.model.clone()),
+                n0(w.governing_tension_lb),
+                format!("{:.2}", ratio(k, w)),
+            ]
+        })
+        .collect()
+}
+
 const SHARE_TITLE: &str = "Shear shared by equal deflection (wind / seismic)";
 const SHARE_HEAD: [&str; 6] = ["Pier", "Width, ft", "Stiffness, lb/in", "Share", "Shear (ASD), lb", "Movement, in"];
 
@@ -454,7 +490,12 @@ fn strings(head: &[&str]) -> Vec<String> {
 
 /// The sheet's own part of the printed report.
 fn report_body(rep: &mut ses_report::Report, r: &WoodShearwallResult, ways: &[Way]) {
-    rep.h2("Summary");
+    let line = line_rows(r);
+    if !line.is_empty() {
+        rep.h2(LINE_TITLE);
+        rep.table(&LINE_HEAD, &line, None);
+    }
+    rep.h2(if line.is_empty() { "Summary" } else { "Main wall" });
     rep.kv(&summary_rows(r));
     if !r.piers.is_empty() {
         rep.h2("Piers");
@@ -488,6 +529,14 @@ fn report_body(rep: &mut ses_report::Report, r: &WoodShearwallResult, ways: &[Wa
 pub fn WoodShearwallResultView(result: WoodShearwallResult) -> Element {
     rsx! {
         Verdict { passes: Some(result.passes), subject: format!("demand/capacity {:.2}", result.demand_capacity_ratio) }
+        if let Some(why) = result.missing.clone() {
+            Banner { tone: Tone::Bad, message: why }
+        }
+        if !line_rows(&result).is_empty() {
+            div { class: "rs-group", {LINE_TITLE} }
+            ResultTable { head: strings(&LINE_HEAD), rows: line_rows(&result) }
+            div { class: "rs-group", "Main wall" }
+        }
         KeyValue { rows: summary_rows(&result) }
         if !result.piers.is_empty() {
             div { class: "rs-group", "Piers" }

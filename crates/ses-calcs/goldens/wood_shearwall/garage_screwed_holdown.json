@@ -1,6 +1,6 @@
 {
   "method": "wood_shearwall",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "input": {
     "allowable_drift_in": 2.7,
     "bolt_allowable_lb": null,
@@ -105,6 +105,44 @@
       },
       "holdown_ratio": 0.8228139498423843,
       "method": "segmented",
+      "moved": [
+        {
+          "height_ft": 9.0,
+          "load": "wind",
+          "moves_in": 0.4356266724500575,
+          "slip_in": 0.1044973716299828,
+          "v_plf": 321.449471965453,
+          "what": "Pier 1",
+          "width_ft": 4.166666666666667
+        },
+        {
+          "height_ft": 9.0,
+          "load": "seismic",
+          "moves_in": 0.32179907601679086,
+          "slip_in": 0.07589449060567494,
+          "v_plf": 241.74974097809658,
+          "what": "Pier 1",
+          "width_ft": 4.166666666666667
+        },
+        {
+          "height_ft": 9.0,
+          "load": "wind",
+          "moves_in": 0.4356266724500576,
+          "slip_in": 0.09568450705041943,
+          "v_plf": 285.89348575541305,
+          "what": "Pier 2",
+          "width_ft": 3.5
+        },
+        {
+          "height_ft": 9.0,
+          "load": "seismic",
+          "moves_in": 0.3217990760167907,
+          "slip_in": 0.06968471627650093,
+          "v_plf": 215.05983216893262,
+          "what": "Pier 2",
+          "width_ft": 3.5
+        }
+      ],
       "offers": [
         {
           "device": {

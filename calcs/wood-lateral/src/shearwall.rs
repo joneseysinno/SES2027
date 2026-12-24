@@ -24,7 +24,7 @@ pub use ses_wood::shearwall::{
     AnchorBolts, DesignMethod, EdgeSpacing, FiberboardSpacing, FiberboardThickness, GypsumEdgeSpacing,
     GypsumFastener, GypsumOrientation, GypsumThickness, HoldownKind, HoldownPick, LumberLayout, MaterialKind, Opening,
     PierForces, PlasterFastener, PlasterSpacing, SheathingFace, StrapPick, StrapPlace, TransferStrap,
-    WoodShearwallInput, WoodShearwallResult, evaluate as evaluate_wood_shearwall,
+    WoodShearwallInput, WoodShearwallResult, evaluate as evaluate_wood_shearwall, wall_name,
 };
 pub use ses_wood::{Grade, Nominal, Species};
 
@@ -45,6 +45,12 @@ pub fn governing(r: &WoodShearwallResult) -> Vec<Governing> {
         ("Drift", r.drift_ratio),
     ];
     out.extend(more.into_iter().filter_map(|(name, v)| Some(Governing::ratio(name, v?))));
+    // Another wall of the line speaks by its own worst check.
+    for (k, o) in r.line.iter().flat_map(|l| &l.others).enumerate() {
+        if let Some(g) = governing(o).into_iter().max_by(|a, b| a.ratio.total_cmp(&b.ratio)) {
+            out.push(Governing::ratio(format!("Wall {}: {}", k + 1, g.label.to_lowercase()), g.ratio));
+        }
+    }
     out
 }
 
@@ -130,6 +136,16 @@ pub fn bailey_line_1() -> WoodShearwallInput {
     i
 }
 
+/// The same line with the closet at its own height: the 6'-4 1/2" wall north
+/// of the tub is a second wall 11 ft tall.
+pub fn bailey_line_1_two_heights() -> WoodShearwallInput {
+    let mut i = bailey_line_1();
+    i.length_ft = 41.125;
+    i.openings.truncate(1);
+    i.line_walls = vec![ses_wood::shearwall::LineWall { method: DesignMethod::Segmented, length_ft: 6.375, height_ft: 11.0, dead_plf: None }];
+    i
+}
+
 pub struct WoodShearwall;
 
 impl Method for WoodShearwall {
@@ -167,7 +183,13 @@ impl Method for WoodShearwall {
         // pier takes the strength factor of 4.3.3.2 and no longer 2b/h; a
         // narrow piece of a perforated wall always counts 2b/h of its length.
         // New: how far a corner strap runs into the pier (ADR 0168).
-        MethodVersion::new(4, 0, 0)
+        // 5.0.0 (2026-12-24): the line's other walls are on the sheet, each of
+        // its own kind, length and height, and all share its shear by equal
+        // deflection. A force-transfer wall deflects by the mean of its piers
+        // with the load each way (APA T555), not by its worst pier at full
+        // height. A wall with a seismic load and no SDS does not pass
+        // (ADR 0170).
+        MethodVersion::new(5, 0, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -223,6 +245,12 @@ impl Method for WoodShearwall {
         g.read(result, "/governing_compression_lb", "compression", wall, "End post compression, ASD", "lb");
         g.read(result, "/v_wind_plf", "shear_wind", wall, "Unit shear, wind, ASD", "plf");
         g.read(result, "/v_seismic_plf", "shear_seismic", wall, "Unit shear, seismic, ASD", "plf");
+        for (k, o) in result.pointer("/line/others").and_then(Value::as_array).into_iter().flatten().enumerate() {
+            let n = k + 1;
+            let (key, group) = (format!("wall_{n}"), format!("Wall {n} of the line, worst pier"));
+            g.read(o, "/governing_tension_lb", &format!("{key}/tension"), &group, "Hold-down tension, ASD", "lb");
+            g.read(o, "/governing_compression_lb", &format!("{key}/compression"), &group, "End post compression, ASD", "lb");
+        }
         for (i, p) in result.get("piers").and_then(Value::as_array).into_iter().flatten().enumerate() {
             let n = i + 1;
             let (key, group) = (format!("pier_{n}"), format!("Pier {n}"));
@@ -265,7 +293,6 @@ impl Method for WoodShearwall {
                     let slip = r.holdown.as_ref().map_or(0.0, |h| h.device.stretch_in * h.ratio.min(1.0));
                     out.push(InUse::new("/delta_a_in", slip, "about: the hold-down's own stretch at its load, from the maker's table".to_string()));
                 }
-                out.push(InUse::new("/sds", 0.0, "no vertical seismic part, until SDS is typed or linked".to_string()));
                 out.push(InUse::new("/portal_height_ft", i.height_ft, "the wall's height".to_string()));
                 out
             })
