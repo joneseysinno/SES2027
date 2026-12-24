@@ -974,6 +974,14 @@ fn main_outline(walls: &[PlanWall]) -> ([f64; 4], [f64; 2]) {
             if (low && f > lo + band) || (!low && f < hi - band) {
                 continue;
             }
+            // Only a wall that looks out that way makes the side: a court's
+            // wall looks into the court, at the rest of the plan.
+            let mid = [(w.a[0] + w.b[0]) / 2.0, (w.a[1] + w.b[1]) / 2.0];
+            let sign = if low { -1.0 } else { 1.0 };
+            let out = if x { [sign, 0.0] } else { [0.0, sign] };
+            if all.iter().any(|o| !std::ptr::eq(*o, *w) && ray_hits(mid, out, o.a, o.b, t + 0.05)) {
+                continue;
+            }
             match faces.iter_mut().find(|(x, _)| (x - f).abs() < 0.1) {
                 Some(e) => e.1 += w.length(),
                 None => faces.push((f, w.length())),
@@ -1004,6 +1012,16 @@ mod tests {
         u.iter_mut().for_each(|w| w.exterior = true);
         u.extend([w([20.0, 15.0], [20.0, 40.0]), w([40.0, 15.0], [40.0, 40.0]), w([20.0, 15.0], [40.0, 15.0]), w([0.0, 20.0], [20.0, 20.0])]);
         assert_eq!(reached_from_outside(&u), (0..8).collect::<Vec<_>>(), "all but the partition");
+        // The court's walls, longer than the ends beside them, do not pull
+        // the plan's side in.
+        let mut e = u.clone();
+        e[5].exterior = true;
+        e[6].exterior = true;
+        e[2].b = [60.0, 28.0];
+        e[6].a = [50.0, 5.0];
+        e[6].b = [50.0, 40.0];
+        let (o, _) = main_outline(&e);
+        assert!((o[2] - 60.0 - 5.5 / 24.0).abs() < 0.01, "{o:?}");
         // Take the front off: the fill gets in, so nothing is claimed.
         u.remove(0);
         assert!(reached_from_outside(&u).is_empty());
