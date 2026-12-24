@@ -31,11 +31,11 @@
           {
             "load": "wind",
             "unit": "psf",
-            "value": -30.6
+            "value": -37.7
           }
         ],
         "height_ft": 7.97,
-        "label": "Wind lift (provisional)",
+        "label": "Wind lift, open porch roof",
         "source": "entered",
         "width_ft": 13.21
       }
@@ -1292,7 +1292,7 @@
         0.0,
         5660.051712,
         2105.6740000000004,
-        -3221.6812200000004,
+        -3969.1954900000005,
         0.0
       ],
       "combos": [
@@ -1401,7 +1401,7 @@
           "m": 0.0,
           "m_weak": 0.0,
           "name": "D + 0.6W",
-          "p": -258.1716347777781,
+          "p": -706.6801967777781,
           "ratio": 0.0
         },
         {
@@ -1411,7 +1411,7 @@
           "fb": 0.0,
           "fb_adj": 1200.0,
           "fb_weak_adj": 1200.0,
-          "fc": 59.647472668503205,
+          "fc": 48.52742567676767,
           "fc_adj": 427.45814407181564,
           "fc_star": 1120.0,
           "fe": 0.0,
@@ -1419,8 +1419,8 @@
           "m": 0.0,
           "m_weak": 0.0,
           "name": "D + 0.75L + 0.75Lr + 0.45W",
-          "p": 1804.336048222222,
-          "ratio": 0.1395399140143229
+          "p": 1467.954626722222,
+          "ratio": 0.11352556115673108
         },
         {
           "axis": "strong",
@@ -1429,7 +1429,7 @@
           "fb": 0.0,
           "fb_adj": 1200.0,
           "fb_weak_adj": 1200.0,
-          "fc": 105.67298171974289,
+          "fc": 94.55293472800736,
           "fc_adj": 427.45814407181564,
           "fc_star": 1120.0,
           "fe": 0.0,
@@ -1437,8 +1437,8 @@
           "m": 0.0,
           "m_weak": 0.0,
           "name": "D + 0.75L + 0.525S + 0.45W",
-          "p": 3196.6076970222225,
-          "ratio": 0.24721246556011148
+          "p": 2860.2262755222227,
+          "ratio": 0.22119811270251966
         }
       ],
       "factors": {
@@ -1506,17 +1506,17 @@
         {
           "capacity": 2475.0,
           "combo": "ABU66Z up, 0.6D + 0.6W (wind/seismic acting up)",
-          "demand": 928.106473666667,
+          "demand": 1376.615035666667,
           "name": "Post base",
-          "ratio": 0.3749925146127947,
+          "ratio": 0.5562080952188553,
           "unit": "lb"
         },
         {
           "capacity": 760.0,
           "combo": "0.6D + 0.6W (wind/seismic acting up)",
-          "demand": 30.681205741046842,
+          "demand": 45.50793506336089,
           "name": "Uplift tension",
-          "ratio": 0.040370007554009005,
+          "ratio": 0.059878861925474855,
           "unit": "psi"
         }
       ],
@@ -1541,7 +1541,7 @@
             "shear": 0.0
           },
           {
-            "axial": -3221.6812200000004,
+            "axial": -3969.1954900000005,
             "case": "wind",
             "moment": 0.0,
             "shear": 0.0
@@ -1550,7 +1550,7 @@
       },
       "max_height_ft": 20.15625,
       "notes": [
-        "Net uplift 928 lb under 0.6D + 0.6W (wind/seismic acting up): the ABU66Z and its anchor hold it at the base, and the beam needs a cap or strap rated for it at the top. The anchor in the concrete is not designed here.",
+        "Net uplift 1,377 lb under 0.6D + 0.6W (wind/seismic acting up): the ABU66Z and its anchor hold it at the base, and the beam needs a cap or strap rated for it at the top. The anchor in the concrete is not designed here.",
         "Ct = 1.0: sustained temperatures up to 100 °F."
       ],
       "optimized": {
@@ -1583,8 +1583,8 @@
         "down_allow": 18205.0,
         "fasteners": "(12) 0.162 x 3 1/2 in nails",
         "model": "ABU66Z",
-        "ratio": 0.3749925146127947,
-        "up": 928.106473666667,
+        "ratio": 0.5562080952188553,
+        "up": 1376.615035666667,
         "up_allow": 2475.0
       },
       "ratio": 0.5672727272727273,
@@ -1614,8 +1614,8 @@
           "n": "2",
           "note": "Each combination below adds these by its own factors.",
           "refs": [],
-          "result": "D 1,675 lb, L 0 lb, S 5,660 lb, Lr 2,106 lb, W -3,222 lb, E 0 lb",
-          "subst": "Dead 1,675 lb;  Snow 5,660 lb;  Roof live 2,106 lb;  Wind -3,222 lb",
+          "result": "D 1,675 lb, L 0 lb, S 5,660 lb, Lr 2,106 lb, W -3,969 lb, E 0 lb",
+          "subst": "Dead 1,675 lb;  Snow 5,660 lb;  Roof live 2,106 lb;  Wind -3,969 lb",
           "title": "Axial load by case (service)"
         },
         {
@@ -1765,8 +1765,8 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.040370007554009005,
-            "text": "tension ratio = 0.04"
+            "ratio": 0.059878861925474855,
+            "text": "tension ratio = 0.06"
           },
           "formula": "ft = T/A ≤ Ft′ = Ft·CD·CM·Ct·Ci",
           "n": "9",
@@ -1779,26 +1779,26 @@
               "title": "Tension members"
             }
           ],
-          "result": "ft = 31 psi, Ft′ = 760 psi → 4%",
-          "subst": "T = 928 lb;  A = 30.25 in²",
+          "result": "ft = 46 psi, Ft′ = 760 psi → 6%",
+          "subst": "T = 1,377 lb;  A = 30.25 in²",
           "title": "Uplift, 0.6D + 0.6W (wind/seismic acting up)"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.3749925146127947,
-            "text": "post base = 0.37"
+            "ratio": 0.5562080952188553,
+            "text": "post base = 0.56"
           },
           "formula": "P/P_allow ≤ 1.0 down;  T/T_allow ≤ 1.0 up",
           "n": "10",
           "note": "Simpson C-C-2026 p. 77 and ICC-ES ESR-1622 (January 2026), the lower of the two. DF-L or Southern Pine post. Load duration does not raise the load down; the uplift already has the 1.6 of wind and earthquake.",
           "refs": [],
-          "result": "ABU66Z: (12) 0.162 x 3 1/2 in nails, 5/8 in anchor bolt → 37%",
-          "subst": "P = 5,637 lb;  P_allow = 18,205 lb;  T = 928 lb;  T_allow = 2,475 lb",
+          "result": "ABU66Z: (12) 0.162 x 3 1/2 in nails, 5/8 in anchor bolt → 56%",
+          "subst": "P = 5,637 lb;  P_allow = 18,205 lb;  T = 1,377 lb;  T_allow = 2,475 lb",
           "title": "Post base, ABU66Z"
         }
       ],
-      "uplift_lb": 928.106473666667
+      "uplift_lb": 1376.615035666667
     },
     "governing": [
       {
@@ -1823,12 +1823,12 @@
       },
       {
         "label": "Post base",
-        "ratio": 0.3749925146127947,
+        "ratio": 0.5562080952188553,
         "ok": true
       },
       {
         "label": "Uplift tension",
-        "ratio": 0.040370007554009005,
+        "ratio": 0.059878861925474855,
         "ok": true
       }
     ],

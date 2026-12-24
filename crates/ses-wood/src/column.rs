@@ -1321,6 +1321,7 @@ pub fn check_column(i: &WoodColumnInput) -> Result<WoodColumnResult, String> {
         it.ratio = p.ratio(sec.area, ft_adj);
         items.push(it);
         notes.push(match &post_base {
+            Some(b) if b.up > b.up_allow => format!("Net uplift {} lb under {pull_name}: more than the {} holds ({} lb). The post needs a hold-down each way, or a base rated for it.", n0(uplift_lb), b.model, n0(b.up_allow)),
             Some(b) => format!("Net uplift {} lb under {pull_name}: the {} and its anchor hold it at the base, and the beam needs a cap or strap rated for it at the top. The anchor in the concrete is not designed here.", n0(uplift_lb), b.model),
             None => format!("Net uplift {} lb under {pull_name}: a hold-down or post base rated for it is needed at both ends.", n0(uplift_lb)),
         });
@@ -1861,6 +1862,12 @@ mod tests {
         assert!((t(&bent) - t(&lift) - fb / (900.0 * 1.6 * 1.5)).abs() < 1e-9);
         i.species = Species::Spf;
         assert!(check_column(&i).unwrap().post_base.is_none());
+        // 0.6 × 6000 − 0.6 × 500 = 3300 lb: no 4x4 base holds it, and the
+        // sheet says so.
+        i.species = Species::DougFirLarch;
+        i.loads = CaseLoads::new(vec![CaseLoad::new(LoadCase::Wind, -6000.0, 0.0, 0.0)]);
+        let r = check_column(&i).unwrap();
+        assert!(!r.passes && r.notes.iter().any(|n| n.contains("more than the ABU44Z holds")), "{:?}", r.notes);
     }
 
     #[test]

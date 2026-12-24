@@ -134,6 +134,7 @@ fn post(i: &WoodColumnInput, r: Option<&WoodColumnResult>, part: Part) -> Sketch
     if let (Part::All, Some(r)) = (part, r) {
         items.push(note("member", [w / 2.0 + 0.15 * h, 0.38 * h], r.section.label.clone(), ts, Anchor::Start));
         let base = match (&r.post_base, r.uplift_lb > 0.0) {
+            (Some(b), true) if b.up > b.up_allow => format!("{} short: {} lb up", b.model, n0(r.uplift_lb)),
             (Some(b), true) => format!("{}, holds {} lb up", b.model, n0(r.uplift_lb)),
             (Some(b), false) => b.model.clone(),
             (None, true) => format!("holds {} lb up", n0(r.uplift_lb)),

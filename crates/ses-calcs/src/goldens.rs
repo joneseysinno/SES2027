@@ -480,11 +480,9 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 to(WoodColumnInput { kind: ColumnKind::BuiltUp, plies: 3.0, ply: Ply::P2x4, ..WoodColumnInput::default() }),
             ));
             // The 6x6 DF-L No.2 posts of the Bailey house (S-1, S-2). Snow is
-            // read from its criteria, so it follows them. Wind lift is
-            // provisional until the wind sheet has open porch roofs:
-            // qh·Kd·G·CN = 24.5 × 0.85 × 1.1 on the porch, and the MWFRS
-            // leeward slope with the windward wall's pressure under it,
-            // 25.7 × 0.85 × (0.6 + 0.8), on the patio.
+            // read from its criteria, so it follows them. Wind lift is the
+            // net uplift of an open porch roof on the wind sheet, 37.7 psf,
+            // the same the porch beams B2-11 and B2-12 carry.
             {
                 use ses_calc::loads::{CaseAmount, TypedLoad};
                 use ses_criteria::examples::{bailey, bailey_2021};
@@ -507,25 +505,26 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     vec![
                         row("Porch roof", width, 5.04, &[("dead", 15.0), ("roof_live", 20.0), ("snow", of(&now, "roof/porch/ps"))]),
                         row("Snow sliding off the great room", width, 5.04, &[("snow", of(&now, "step/great-porch/sliding_psf"))]),
-                        row("Wind lift (provisional)", width, 5.04, &[("wind", -22.9)]),
+                        row("Wind lift, open porch roof", width, 5.04, &[("wind", -37.7)]),
                     ]
                 };
                 out.push(Case::new("bailey_front_porch_post", to(post(9.0, porch(10.21)))).bind("criteria", to(&now)));
-                // The corner: half of the 10'-8" beam and the overhang, with
-                // each beam on its own half of the cap (d/6 off both ways).
-                out.push(Case::new("bailey_porch_corner_post", to(WoodColumnInput { ecc_in: 0.92, ecc_weak_in: 0.92, ..post(9.0, porch(6.8)) })).bind("criteria", to(&now)));
+                // The corner: half of the 10'-8" beam and half of the 11 ft
+                // side return, each on its own half of the cap (d/6 off both
+                // ways).
+                out.push(Case::new("bailey_porch_corner_post", to(WoodColumnInput { ecc_in: 0.92, ecc_weak_in: 0.92, ..post(9.0, porch(10.83)) })).bind("criteria", to(&now)));
                 // The third patio post: 11'-11 1/2" and 14'-5 1/2" beams, 13 ft
                 // under a 14 ft plate. The great room trusses bear on the back
                 // wall 13'-6 1/2" in, or span clear to the front wall.
                 let patio = |c: &DesignCriteria, depth: f64, lift: bool| {
                     let mut out = vec![row("Great room roof", 13.21, depth, &[("dead", 15.0), ("roof_live", 20.0), ("snow", of(c, "roof/great/ps"))])];
                     if lift {
-                        out.push(row("Wind lift (provisional)", 13.21, depth, &[("wind", -30.6)]));
+                        out.push(row("Wind lift, open porch roof", 13.21, depth, &[("wind", -37.7)]));
                     }
                     out
                 };
                 out.push(Case::new("bailey_patio_post", to(WoodColumnInput { post_base: "ABU66Z".into(), ..post(13.0, patio(&now, 7.97, true)) })).bind("criteria", to(&now)));
-                out.push(Case::new("bailey_patio_post_clear_span_trusses", to(post(13.0, patio(&now, 20.05, false)))).bind("criteria", to(&now)));
+                out.push(Case::new("bailey_patio_post_clear_span_trusses", to(post(13.0, patio(&now, 20.05, true)))).bind("criteria", to(&now)));
                 out.push(Case::new("bailey_patio_post_clear_span_trusses_2021", to(WoodColumnInput { asce7: "asce-7-16".into(), ..post(13.0, patio(&plans, 20.05, false)) })).bind("criteria", to(&plans)));
             }
         }
