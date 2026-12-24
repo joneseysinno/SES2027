@@ -341,6 +341,26 @@ impl CalcStore {
         Ok(())
     }
 
+    /// Run one sheet again on what it reads now, as [`Self::refresh`] does
+    /// the stale ones. An issued sheet is left as it is.
+    pub fn rerun(&self, p: &Principal, id: NodeRef) -> SesResult<()> {
+        engineer(p, "run analyses")?;
+        check_project_access(self.graph.as_ref(), p, self.load(id)?.0, true)?;
+        // The background refresh may save it in between: go again on that.
+        for last in [false, false, true] {
+            let version = self.graph.version(&id)?;
+            let (project, rec) = self.load(id)?;
+            if rec.issued_at.is_some() {
+                break;
+            }
+            match self.run_again(id, project, rec, version) {
+                Err(SesError::Conflict(_)) if !last => {}
+                done => return done.map(|_| ()),
+            }
+        }
+        Ok(())
+    }
+
     /// Run `id` on what it reads now and keep the result, unless someone
     /// saved it since it was read (their save runs it, on the same values).
     /// Answers whether it passes.
@@ -350,7 +370,12 @@ impl CalcStore {
         let reads = self.reads_of(id)?;
         let had = self.links_of(id)?;
         let links = self.fill_blanks(method.as_ref(), project, &rec.input, &rec.exprs, &rec.starts, had.clone(), &reads)?;
-        let ev = self.evaluate(method.as_ref(), project, Some(id), &rec.input, &rec.exprs, &links, &reads)?;
+        let mut ev = self.evaluate(method.as_ref(), project, Some(id), &rec.input, &rec.exprs, &links, &reads)?;
+        // A size nobody kept follows what it now carries (ADR 0174).
+        let tries = self.tries_of(id)?;
+        if let Some(sized) = method.follow(ses_calc::Inputs::new(&ev.input, &ev.ports), tries.set.then_some(tries.tries.as_slice())) {
+            ev = self.evaluate(method.as_ref(), project, Some(id), &sized, &rec.exprs, &links, &reads)?;
+        }
         let mut ops: Vec<Op> = ExpectVersion { version: Some(version) }.op(id).into_iter().collect();
         // One history row per sitting, as when the engineer saves.
         if ev.input != rec.input || ev.outcome.result != rec.result {

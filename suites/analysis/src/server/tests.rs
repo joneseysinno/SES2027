@@ -1540,6 +1540,32 @@ fn site_data_is_proposed_from_the_address_and_accepted_values_link_to_it() {
 }
 
 /// The building's parts as the system store keeps them: part id to node.
+/// A takeoff says itself which pad is under which post (ADR 0164). Saving
+/// the criteria writes the building again and must leave that alone.
+#[test]
+fn saving_the_criteria_keeps_a_drawn_post_on_its_pad() {
+    use ses_system::{Flow, Level, Port, Quantity, Share, Thing, ThingId};
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let store = ses_system_store::Store::trusted(w.graph.as_ref());
+    let (post, pad) = (ThingId::new("new:post"), ThingId::new("new:pad"));
+    let model = ses_system::Model {
+        things: vec![Thing::new("new:root", "project", Level::System), Thing::new(post.as_str(), "member/column", Level::Element), Thing::new(pad.as_str(), "support/footing", Level::Element)],
+    };
+    let flow = Flow { quantity: Quantity::new("force"), from: Port::new(post, "out"), to: vec![Port::new(pad, "in")], share: Share::Each };
+    let saved = store.save(&eng, project, 0, Some(&ThingId::new("new:root")), &model, &[flow]).unwrap();
+    assert_eq!(saved.flows.len(), 1);
+    for dead in [15.0, 20.0] {
+        save_with(&w, &eng, project, |c| {
+            c.building.blocks = vec![ses_criteria::Block::new("b1", "House")];
+            c.surfaces.iter_mut().for_each(|s| s.dead_psf = dead);
+        });
+        let now = store.load(&eng, project).unwrap();
+        assert!(now.flows.contains(&saved.flows[0]), "{:?}", now.flows);
+    }
+}
+
 fn building_parts(w: &World, project: NodeRef) -> std::collections::BTreeMap<String, NodeRef> {
     use ses_ports::GraphExt;
     let criteria = w.graph.follow(&project, crate::kinds::CRITERIA, "criteria").unwrap().unwrap();

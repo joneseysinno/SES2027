@@ -74,6 +74,10 @@ impl CalcStore {
     pub fn tries(&self, p: &Principal, id: NodeRef) -> SesResult<TriesState> {
         let (project, _) = self.load(id)?;
         check_project_access(self.graph.as_ref(), p, project, false)?;
+        self.tries_of(id)
+    }
+
+    pub(super) fn tries_of(&self, id: NodeRef) -> SesResult<TriesState> {
         let node = tries_node(id);
         let mut out: Vec<(u32, Value)> = Vec::new();
         for e in self.graph.edges_at(&node, Some(kinds::SIZE_TRIES))? {

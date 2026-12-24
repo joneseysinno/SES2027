@@ -963,9 +963,10 @@ fn save_building(
         .map(|(_, id)| thing_node(id))
         .collect::<SesResult<_>>()?;
     // Force flows follow the relationships (the library's flow rules), so a
-    // post that bears on a footing passes its load to it.
+    // post that bears on a footing passes its load to it. Those a takeoff
+    // made stay.
     let rules = ses_system::builtin_flow_rules().map_err(SesError::Internal)?;
-    let flows = ses_system::derive_flows(&model, &rules);
+    let flows = ses_system::rederive_flows(&saved.model, &saved.flows, &model, &rules);
     store.save_then(&who, project, saved.revision, Some(&root), &model, &flows, |ids| {
         let mut ops = ops;
         let node_of = |mark: &str| {
