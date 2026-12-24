@@ -106,6 +106,36 @@ fn sloped_gcp(frame: &Frame, f: &Figure, zone: &str, ae: f64) -> Option<Cited> {
     Some(Cited { value, cite: second.cite })
 }
 
+/// Wind on a wall's studs in one zone of a block, as its size at the two
+/// ends of the GCp line: 10 ft² and 500 ft² (Fig. 30.3-1). Outward wind is
+/// the larger in both zones. A calculator with its own effective area reads
+/// between them on the logarithm of the area.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WallLine {
+    /// The block's name.
+    pub block: String,
+    pub p10: f64,
+    pub p500: f64,
+}
+
+/// The line of `block`, by its id: zone 5 (`corner`) or zone 4. `None` for
+/// a porch, a block that is not there, a building over 60 ft, or no wind
+/// speed yet.
+pub fn wall_line(c: &DesignCriteria, frame: &Frame, block: &str, corner: bool) -> Option<WallLine> {
+    let b = c.building.blocks.iter().find(|b| b.id == block && !b.porch)?;
+    let (cx, _) = setup(c, frame).ok()?;
+    let h = wind_height(b);
+    if h > 60.0 {
+        return None;
+    }
+    let (qh, ..) = cx.qz(h, cx.kd_cc)?;
+    let at = |ae: f64| {
+        let gcp = frame.eval(F, if corner { "GCp5n" } else { "GCp4n" }, &[("Ae", ae)]).ok()?.value;
+        cx.p_cc(qh, gcp).map(f64::abs)
+    };
+    Some(WallLine { block: b.name.clone(), p10: at(10.0)?, p500: at(500.0)? })
+}
+
 /// `p` or the 16 psf minimum of its sign (30.2.2), and whether it governs.
 fn at_least(frame: &Frame, p: f64, inward: bool) -> (f64, bool) {
     let min = frame.eval(F, "pmincc", &[]).map_or(16.0, |m| m.value);

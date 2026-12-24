@@ -88,21 +88,32 @@ pub fn WallStudWorkbench(seed: Option<RunDto>) -> Element {
     }
 
     let asce7 = super::criteria_save::use_project_asce7();
-    let preview = use_sheet(generation, move || check_stud(&StudInput { asce7: asce7(), ..inp() }));
+    let scope = ses_ui::use_project_scope().map(|s| s()).unwrap_or_default();
+    let criteria = super::criteria_save::use_criteria_doc((!scope.is_empty()).then_some(scope));
+    // The wind sheet's line is kept with the inputs, so a saved sheet says
+    // what it was worked with.
+    use_effect(move || {
+        let line = ready(inp(), String::new(), criteria).wind_line;
+        if inp.peek().wind_line != line {
+            inp.write().wind_line = line;
+        }
+    });
+    let preview = use_sheet(generation, move || check_stud(&ready(inp(), asce7(), criteria)));
     let i = inp();
+    let schema = with_blocks(schema.clone(), criteria.and_then(|d| d.get()).as_ref(), &i.wind_block);
     let live: Option<StudCheck> = preview().ok();
     let preview_error = preview().err();
     let gov = live.as_ref().map(governing).unwrap_or_default();
     let ratio_chips = chips(gov.clone());
-    let options = use_memo(move || size_options(&StudInput { asce7: asce7(), ..inp() }));
-    let best = use_memo(move || optimize(&StudInput { asce7: asce7(), ..inp() }));
+    let options = use_memo(move || size_options(&ready(inp(), asce7(), criteria)));
+    let best = use_memo(move || optimize(&ready(inp(), asce7(), criteria)));
     let work = live.as_ref().map(|r| work_steps(&r.steps)).unwrap_or_default();
     let engineer = use_principal().name;
     let alts = super::alternates::use_alternates((save.run_id)());
     let picked = use_picked(
         &WallStudCalc,
         alts.as_ref(),
-        move || serde_json::to_value(StudInput { asce7: asce7(), ..inp() }).unwrap_or_default(),
+        move || serde_json::to_value(ready(inp(), asce7(), criteria)).unwrap_or_default(),
         run_studs,
     );
     let doc = {
@@ -245,6 +256,34 @@ pub fn WallStudWorkbench(seed: Option<RunDto>) -> Element {
             }
         }
     }
+}
+
+type Criteria = Option<ses_ui::Doc<ses_criteria::DesignCriteria>>;
+
+/// The inputs with what the project's design criteria give them.
+fn ready(mut i: StudInput, asce7: String, criteria: Criteria) -> StudInput {
+    if !asce7.is_empty() {
+        i.asce7 = asce7;
+    }
+    if let Some(c) = criteria.and_then(|d| d.get())
+        && calc_members::stud::follow_wind(&mut i, &c).is_err()
+    {
+        i.wind_line = None;
+    }
+    i
+}
+
+/// The wind sheet box as a list of the project's blocks. Without a project
+/// there is no wind sheet, so there is no box.
+fn with_blocks(mut schema: Schema, c: Option<&ses_criteria::DesignCriteria>, now: &str) -> Schema {
+    let blocks: Vec<(&str, &str)> = c.into_iter().flat_map(|c| &c.building.blocks).filter(|b| !b.porch).map(|b| (b.id.as_str(), b.name.as_str())).collect();
+    if blocks.is_empty() {
+        schema.inputs.retain(|s| s.path != "/wind_block" || !now.is_empty());
+    } else if let Some(s) = schema.inputs.iter_mut().find(|s| s.path == "/wind_block") {
+        let all: Vec<(&str, &str)> = std::iter::once(("", "Typed below")).chain(blocks).collect();
+        s.kind = ses_calc::schema::Kind::choice(&all);
+    }
+    schema
 }
 
 fn pct(r: f64) -> String {

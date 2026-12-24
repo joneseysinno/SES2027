@@ -56,6 +56,48 @@ impl Plate {
     }
 }
 
+/// The part of the wall the wind sheet is read for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindZone {
+    /// Zone 5, near a corner: safe for the whole wall.
+    #[default]
+    Corner,
+    /// Zone 4, away from the corners.
+    Field,
+}
+
+/// Components and cladding wind on a wall as the wind sheet gives it, psf at
+/// strength level: at 10 ft² and at 500 ft², straight between them on the
+/// logarithm of the area (ASCE 7 Fig. 30.3-1).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct WindLine {
+    /// The block of the building it is for.
+    pub block: String,
+    pub p10: f64,
+    pub p500: f64,
+}
+
+/// The least components and cladding wind, psf (ASCE 7 30.2.2).
+const LEAST_WIND_PSF: f64 = 16.0;
+
+impl WindLine {
+    /// How far an area is from 10 to 500 ft², on its logarithm.
+    pub fn along(area_ft2: f64) -> f64 {
+        ((area_ft2 / 10.0).ln() / 50f64.ln()).clamp(0.0, 1.0)
+    }
+
+    pub fn at(&self, area_ft2: f64) -> f64 {
+        (self.p10 - (self.p10 - self.p500) * Self::along(area_ft2)).max(LEAST_WIND_PSF)
+    }
+}
+
+/// Effective wind area of a stud or pack that holds `width_ft` of wall: the
+/// width need not be less than a third of the height (ASCE 7 26.2).
+pub fn wind_area(height_ft: f64, width_ft: f64) -> f64 {
+    height_ft * width_ft.max(height_ft / 3.0)
+}
+
 /// A window or door in the wall. Kings and trimmers are on each side of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -121,6 +163,13 @@ pub struct StudInput {
     /// Out-of-plane wind on the wall face, components and cladding,
     /// strength level, psf. ASD uses 0.6 of it.
     pub wind_psf: f64,
+    /// Block of the project's building whose wind sheet gives the wind, by
+    /// its id. Empty: `wind_psf` is used.
+    pub wind_block: String,
+    pub wind_zone: WindZone,
+    /// What the wind sheet gives for them; the method fills it in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wind_line: Option<WindLine>,
     /// SDS for the wall's own out-of-plane earthquake force. Zero: not
     /// checked.
     pub sds: f64,
@@ -162,6 +211,9 @@ impl Default for StudInput {
             lines: Vec::new(),
             wall_psf: 12.0,
             wind_psf: 25.0,
+            wind_block: String::new(),
+            wind_zone: WindZone::Corner,
+            wind_line: None,
             sds: 0.0,
             ie: 1.0,
             sheathed: true,
@@ -187,6 +239,22 @@ pub struct StudPick {
 impl StudInput {
     pub fn stock(&self) -> Stock<'_> {
         Stock { species: self.species, grading: self.grading, grade: self.grade, msr: &self.msr }
+    }
+
+    /// The wind sheet's line, where this wall follows it.
+    pub fn followed(&self) -> Option<&WindLine> {
+        self.wind_line.as_ref().filter(|_| !self.wind_block.is_empty())
+    }
+
+    /// Wind on a stud or pack that holds `width_ft` of a wall `height_ft`
+    /// tall, strength level, psf.
+    pub fn wind_on(&self, height_ft: f64, width_ft: f64) -> f64 {
+        self.followed().map_or(self.wind_psf, |w| w.at(wind_area(height_ft, width_ft)))
+    }
+
+    /// Wind on the typical stud.
+    pub fn stud_wind(&self) -> f64 {
+        self.wind_on(self.height_ft, self.spacing_in / 12.0)
     }
 
     pub fn pick(&self) -> StudPick {
@@ -426,6 +494,9 @@ pub struct StudCheck {
     pub stance: Stance,
     /// Loads on the top plate, plf: D, L, S, Lr, without the wall's weight.
     pub top_plf: [f64; 4],
+    /// The wind sheet's line the check used, where it follows one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind_line: Option<WindLine>,
     /// Earthquake on the face, strength level, psf.
     pub seismic_psf: f64,
     /// On the typical stud.
@@ -566,7 +637,7 @@ pub fn stud_loads(i: &StudInput, top: &[f64; 4], height_ft: f64) -> PieceLoads {
     let s = i.spacing_in / 12.0;
     let mut axial = top.map(|w| w * s);
     axial[0] += i.wall_psf * height_ft * s;
-    PieceLoads { axial, wind_plf: i.wind_psf * s, seismic_plf: seismic_psf(i) * s }
+    PieceLoads { axial, wind_plf: i.wind_on(height_ft, s) * s, seismic_plf: seismic_psf(i) * s }
 }
 
 /// An ASD combination and the duration factor it is checked with.
@@ -703,7 +774,6 @@ pub fn check_opening(i: &StudInput, sec: &StudSection, f: &StudFactors, table: &
     let (header_ft, reaction, trimmer, trimmer_bearing, trimmer_ratio, trimmer_governs) = t.ok_or("no load combinations")?;
 
     // Kings span plate to plate and take all the wind the opening gathers.
-    let wind_psf = o.wind_psf.unwrap_or(i.wind_psf);
     let king_st = stance(i, sec, f, i.height_ft, braced);
     let limit = i.height_ft * 12.0 / i.defl_limit;
     let s = i.spacing_in / 12.0;
@@ -711,6 +781,7 @@ pub fn check_opening(i: &StudInput, sec: &StudSection, f: &StudFactors, table: &
         let packs = n as f64 * sec.b / 12.0;
         let top_ft = packs + s / 2.0;
         let wind_ft = header_ft / 2.0 + top_ft;
+        let wind_psf = o.wind_psf.unwrap_or_else(|| i.wind_on(i.height_ft, wind_ft));
         let mut axial = top.map(|w| w * top_ft / n as f64);
         axial[0] += i.wall_psf * i.height_ft * top_ft / n as f64;
         let l = PieceLoads { axial, wind_plf: wind_psf * wind_ft / n as f64, seismic_plf: seismic_psf(i) * wind_ft / n as f64 };
@@ -815,6 +886,9 @@ pub fn check_stud(i: &StudInput) -> Result<StudCheck, String> {
             return Err(format!("{what} must be greater than zero"));
         }
     }
+    if !i.wind_block.is_empty() && i.wind_line.is_none() {
+        return Err("The wind comes from the wind sheet, and it is not read yet. Pick the block again, or clear it to type the wind.".into());
+    }
     let (sec, f) = section_and_factors(i)?;
     let (table, top) = (rows(i)?, top_loads(i));
     let st = stance(i, &sec, &f, i.height_ft, i.sheathed);
@@ -872,7 +946,7 @@ pub fn check_stud(i: &StudInput) -> Result<StudCheck, String> {
     } else {
         "No sheathing: the weak axis buckles between blocks, CL is worked out, and Cr = 1.".to_string()
     });
-    if i.wind_psf == 0.0 {
+    if i.stud_wind() == 0.0 {
         notes.push("No wind on the face. An exterior wall needs its components and cladding pressure.".into());
     }
     if i.wall_psf > 0.0 && i.sds == 0.0 {
@@ -898,6 +972,7 @@ pub fn check_stud(i: &StudInput) -> Result<StudCheck, String> {
         factors: f,
         stance: st,
         top_plf: top,
+        wind_line: i.followed().cloned(),
         seismic_psf: seismic_psf(i),
         loads,
         combos,
@@ -958,9 +1033,21 @@ fn steps(x: &Shown<'_>, openings: &[OpeningCheck]) -> Vec<Step> {
         None,
         "The wall's weight is taken whole at the section checked, which is a little heavy at midheight.",
     );
+    if let Some(w) = i.followed() {
+        let (wide, area) = (s12.max(i.height_ft / 3.0), wind_area(i.height_ft, s12));
+        step(
+            "Wind pressure on one stud".into(),
+            vec![asce("26.2", "Effective wind area"), asce("Fig. 30.3-1", "External pressure coefficients, walls"), asce("30.2.2", "Minimum design wind pressures")],
+            "Ae = h × max(s, h/3);  t = ln(Ae/10)/ln(50);  p = p10 − (p10 − p500)·t ≥ 16 psf",
+            format!("Ae = {} ft × {wide:.3} ft;  p = {:.2} psf − ({:.2} psf − {:.2} psf) × {:.4}", trim(i.height_ft), w.p10, w.p10, w.p500, WindLine::along(area)),
+            format!("Ae = {area:.1} ft²;  p = {:.2} psf", i.stud_wind()),
+            None,
+            &format!("From the wind sheet, {}, {}: p10 and p500 are its pressures at 10 and 500 ft², internal pressure in.", w.block, if i.wind_zone == WindZone::Corner { "zone 5 (corners)" } else { "zone 4 (field)" }),
+        );
+    }
     if loads.wind_plf > 0.0 || loads.seismic_plf > 0.0 {
         let fp = seismic_psf(i);
-        let mut subst = format!("w_W = {} psf × {:.3} ft", trim(i.wind_psf), s12);
+        let mut subst = format!("w_W = {} psf × {:.3} ft", trim(i.stud_wind()), s12);
         let mut result = format!("w_W = {:.1} plf", loads.wind_plf);
         if fp > 0.0 {
             subst += &format!(";  Fp = max(0.4 × {} × {}, 0.1) × {} psf = {fp:.2} psf;  w_E = Fp·s", trim3(i.sds), trim(i.ie), trim(i.wall_psf));
@@ -1104,7 +1191,7 @@ fn steps(x: &Shown<'_>, openings: &[OpeningCheck]) -> Vec<Step> {
             ),
             format!("B = {:.3} ft, w_W = {:.1} plf, P = {} lb, M = {} in·lb ({})", o.king_wind_ft, o.king_loads.wind_plf, n0(c.p_lb), n0(c.m_in_lb), c.name),
             None,
-            "The kings hold half the opening's wind and half a stud space. Taken uniform over the height, it gives the same moment below the header as the header's own side reaction does.",
+            &format!("The kings hold half the opening's wind and half a stud space. Taken uniform over the height, it gives the same moment below the header as the header's own side reaction does.{}", if i.followed().is_some() && o.wind_psf == i.wind_on(i.height_ft, o.king_wind_ft) { format!(" Their pressure is the wind sheet's at {:.0} ft².", wind_area(i.height_ft, o.king_wind_ft)) } else { String::new() }),
         );
         step(
             format!("King studs, {}", o.label),
@@ -1130,7 +1217,7 @@ fn steps(x: &Shown<'_>, openings: &[OpeningCheck]) -> Vec<Step> {
             ),
             format!("({m}) trimmer{} each side: fc = {:.0} psi, compression {:.2}, bearing {:.2} ({})", if m == 1 { "" } else { "s" }, t.fc, t.ratio, o.trimmer_bearing / f.fc_perp_adj(), t.name),
             chk(o.trimmer_ratio, format!("{} governs at {:.2}", o.trimmer_governs, o.trimmer_ratio)),
-            if o.trimmers_auto { "The fewest that pass. The header must bear on all of them." } else { "The number typed. The header must bear on all of them." },
+            if o.trimmers_auto { "The fewest that pass as studs. A header narrower than the stud may need more to bear on: use the jack studs of its beam sheet where that is more." } else { "The number typed. The header must bear on all of them." },
         );
     }
     out

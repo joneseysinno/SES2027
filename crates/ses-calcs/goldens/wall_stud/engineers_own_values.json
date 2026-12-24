@@ -67,7 +67,9 @@
     "wall_psf": 12.0,
     "weak_unbraced_ft": 0.0,
     "wet": false,
-    "wind_psf": 25.0
+    "wind_block": "",
+    "wind_psf": 25.0,
+    "wind_zone": "corner"
   },
   "bound": {},
   "outcome": {

@@ -77,6 +77,9 @@ impl Method for WallStudCalc {
         if let Some(k) = ses_criteria::bound_asce7(&inputs) {
             input.asce7 = k;
         }
+        if !input.wind_block.is_empty() && inputs.bound.get("criteria").is_some_and(|c| !c.is_null()) {
+            follow_wind(&mut input, &inputs.port::<ses_criteria::DesignCriteria>("criteria")?).map_err(CalcError::Invalid)?;
+        }
         crate::wood_column::refresh(&mut input.areas, &inputs);
         crate::wood_column::refresh(&mut input.lines, &inputs);
         let r = check_stud(&input).map_err(CalcError::Invalid)?;
@@ -113,8 +116,7 @@ impl Method for WallStudCalc {
     }
 
     fn kernels(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::evaluate::Kernels> {
-        let i: StudInput = serde_json::from_value(input.clone()).ok()?;
-        let r: StudCheck = serde_json::from_value(outcome.result.clone()).ok()?;
+        let (i, r) = run_of(input, outcome)?;
         Some(page::kernels(&i, &r))
     }
 
@@ -149,6 +151,28 @@ impl Method for WallStudCalc {
             }
         }
     }
+}
+
+/// A stored run: its input, with the wind line its result was worked with.
+pub(crate) fn run_of(input: &Value, outcome: &Outcome) -> Option<(StudInput, StudCheck)> {
+    let mut i: StudInput = serde_json::from_value(input.clone()).ok()?;
+    let r: StudCheck = serde_json::from_value(outcome.result.clone()).ok()?;
+    if r.wind_line.is_some() {
+        i.wind_line = r.wind_line.clone();
+    }
+    Some((i, r))
+}
+
+/// Reads the wind of the wall's block from the project's criteria.
+pub fn follow_wind(i: &mut StudInput, c: &ses_criteria::DesignCriteria) -> Result<(), String> {
+    if i.wind_block.is_empty() {
+        i.wind_line = None;
+        return Ok(());
+    }
+    let w = ses_criteria::wall_line(c, &c.frame(), &i.wind_block, i.wind_zone == ses_wood::stud::WindZone::Corner)
+        .ok_or_else(|| format!("The wind sheet has no wall wind for the block \"{}\". Pick another block, or clear it to type the wind.", i.wind_block))?;
+    i.wind_line = Some(ses_wood::stud::WindLine { block: w.block, p10: w.p10, p500: w.p500 });
+    Ok(())
 }
 
 pub fn governing(r: &StudCheck) -> Vec<Governing> {
@@ -191,6 +215,24 @@ mod tests {
         for (name, was) in [("Slenderness ℓe/d", OLD[0]), ("Compression", OLD[1]), ("Compression and bending", OLD[2]), ("Bearing on the plate", OLD[3]), ("Wind deflection", OLD[4])] {
             assert!((ratio(name) - was).abs() < 1e-9, "{name}: {} was {was}", ratio(name));
         }
+    }
+
+    /// The wall reads the same number as the wind sheet at the sheet's own
+    /// stud area, in both zones.
+    #[test]
+    fn the_wind_is_the_wind_sheets() {
+        for c in [ses_criteria::examples::bailey(), ses_criteria::examples::bailey_2021()] {
+            let s = ses_criteria::wind_cc(&c, &c.frame());
+            let get = |k: &str| s.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == format!("wind_cc/garage/wall_framing/{k}")).and_then(|l| l.value).unwrap();
+            for (zone, key) in [(ses_wood::stud::WindZone::Corner, "5n"), (ses_wood::stud::WindZone::Field, "4n")] {
+                let mut i = StudInput { wind_block: "garage".into(), wind_zone: zone, ..Default::default() };
+                follow_wind(&mut i, &c).unwrap();
+                let p = i.wind_line.unwrap().at(get("ae"));
+                assert!((p - get(key).abs()).abs() < 1e-6, "{key}: {p} is not {}", get(key));
+            }
+        }
+        let mut i = StudInput { wind_block: "porch".into(), ..Default::default() };
+        assert!(follow_wind(&mut i, &ses_criteria::examples::bailey()).is_err());
     }
 
     const OLD: [f64; 5] = [0.6857142857142857, 0.5325643639672607, 0.7644174040953164, 0.4227824463118581, 0.6717201166180758];

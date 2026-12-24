@@ -596,10 +596,10 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             ));
             // Bailey house, garage side wall: 2x6 DF-L No.2 at 16 in, 13 ft,
             // with the 18 ft door. Attic trusses span the 27.2 ft, and the
-            // 13 ft loft hangs in the middle of them. The wind is by hand
-            // from ASCE 7-22 30.3: qh 25.8 psf at 19.5 ft (Ke = 1), zone 5,
-            // 56 sf for a stud and 126 sf for the kings. The snow is the
-            // example's, so it is provisional on IBC 2024.
+            // 13 ft loft hangs in the middle of them. Wind comes from
+            // the wind sheet, zone 5. The snow is the example's, so it is
+            // provisional on IBC 2024. Trimmer counts are the jack studs the
+            // beam sheet gives these headers (bailey_b2_2, 4 and 5).
             let bailey = |c: &ses_criteria::DesignCriteria, block: &str, roof_ft: f64, floor_ft: f64| {
                 let w = ses_criteria::criteria_work(ses_criteria::SNOW_ID, c).expect("a criteria sheet").expect("the sheet works");
                 let key = format!("roof/{block}/ps");
@@ -608,23 +608,25 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 if floor_ft > 0.0 {
                     areas.push(load("Attic loft", floor_ft, "psf", &[("dead", 12.0), ("live", 40.0)]));
                 }
-                StudInput {
+                let mut i = StudInput {
                     areas,
                     wall_psf: 12.0,
+                    wind_block: block.into(),
                     sds: c.seismic.as_ref().map_or(0.0, |s| s.sds),
                     asce7: c.asce7_key(),
                     ..Default::default()
-                }
+                };
+                calc_members::stud::follow_wind(&mut i, c).expect("the wind sheet works");
+                i
             };
             let garage = |c: &ses_criteria::DesignCriteria| StudInput {
                 height_ft: 13.0,
-                wind_psf: 34.0,
-                openings: vec![Opening { label: "garage door".into(), width_ft: 18.0, head_ft: 8.0, wind_psf: Some(30.8), ..Default::default() }],
+                openings: vec![Opening { label: "garage door".into(), width_ft: 18.0, head_ft: 8.0, trimmers: 3.0, ..Default::default() }],
                 ..bailey(c, "garage", 15.1, 6.5)
             };
             let (new, old) = (ses_criteria::examples::bailey(), ses_criteria::examples::bailey_2021());
-            out.push(Case::new("bailey_garage_wall", to(garage(&new))));
-            out.push(Case::new("bailey_garage_wall_2021", to(garage(&old))));
+            out.push(Case::new("bailey_garage_wall", to(garage(&new))).bind("criteria", to(&new)));
+            out.push(Case::new("bailey_garage_wall_2021", to(garage(&old))).bind("criteria", to(&old)));
             // The same wall with the plans' largest pack, (2) kings and (2)
             // trimmers: what the schedule would give if it reached this far.
             let mut plans = garage(&new);
@@ -637,10 +639,9 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 "bailey_great_room_wall",
                 to(StudInput {
                     height_ft: 13.63,
-                    wind_psf: 33.8,
                     openings: vec![
-                        Opening { label: "entry".into(), width_ft: 6.0, head_ft: 8.0, ..Default::default() },
-                        Opening { label: "slider".into(), width_ft: 14.0, head_ft: 10.0, wind_psf: Some(31.5), ..Default::default() },
+                        Opening { label: "entry".into(), width_ft: 6.0, head_ft: 8.0, trimmers: 2.0, ..Default::default() },
+                        Opening { label: "slider".into(), width_ft: 14.0, head_ft: 10.0, trimmers: 3.0, ..Default::default() },
                     ],
                     ..bailey(&new, "great", 19.8, 0.0)
                 }),

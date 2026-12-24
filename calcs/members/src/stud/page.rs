@@ -23,8 +23,7 @@ fn nds(loc: &str) -> CodeRef {
 
 /// The page of a stored run; `None` when the input or result does not read.
 pub fn page(input: &Value, outcome: &Outcome) -> Option<Page> {
-    let i: StudInput = serde_json::from_value(input.clone()).ok()?;
-    let r: StudCheck = serde_json::from_value(outcome.result.clone()).ok()?;
+    let (i, r) = super::run_of(input, outcome)?;
     page_of(&i, &r)
 }
 
@@ -97,7 +96,7 @@ pub fn page_of(i: &StudInput, r: &StudCheck) -> Option<Page> {
     p.input("loads", "H", "h", "Stud height", i.height_ft, "ft");
     p.input("loads", "s", "s", "Stud spacing", i.spacing_in, "in");
     p.input("loads", "ww", "ww", "Weight of the wall", i.wall_psf, "psf");
-    p.input("loads", "pw", "pw", "Wind on the face (C&C, strength level)", i.wind_psf, "psf");
+    p.input("loads", "pw", "pw", "Wind on the face (C&C, strength level)", i.stud_wind(), "psf");
     p.input("loads", "SDS", "SDS", "Design spectral acceleration (0: not checked)", i.sds, "");
     p.input("loads", "Ie", "Ie", "Seismic importance factor", i.ie, "");
     let line = ["wD", "wL", "wS", "wLr"];

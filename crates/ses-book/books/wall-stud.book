@@ -65,11 +65,13 @@ hand
   Add the tributary widths times psf, multiply by the spacing in feet.
 
 topic face | Wind and earthquake on the face
-steps Wind and earthquake on one stud
+steps Wind pressure on one stud; Wind and earthquake on one stud
 views wind
+eq p = p10 − (p10 − p500) ln(Ae/10) / ln(50)
 eq w = p s / 12
 eq Fp = 0.4 SDS Ie wp ≥ 0.1 wp
 cite asce-7-22 @ 30 | Components and cladding wind: a stud is a component.
+cite asce-7-22 @ Fig. 30.3-1 | Wall pressure coefficients against area.
 cite asce-7-22 @ 12.11.1 | Out-of-plane earthquake force on a structural wall.
 cite asce-7-16 @ 2.4.1 | The IBC 2021 rows, for a project on that edition.
 idea
@@ -81,7 +83,7 @@ why
 assumes
   - The pressure typed is at strength level with internal pressure in. ASD rows take 0.6 of it.
 limits
-  - The sheet does not work out the pressure; the wind sheet does.
+  - The wind sheet works out p10 and p500. The sheet only reads between them at its own area.
 hand
   Pressure times spacing in feet. For earthquake multiply 0.4 SDS Ie by the wall's psf first.
 
@@ -239,6 +241,6 @@ why
 assumes
   - The header bears on every trimmer, so its bearing length is m × 1.5 in.
 limits
-  - The header itself is the beam sheet's.
+  - The header itself is the beam sheet's, and so is its bearing on top of the trimmers. A 3 1/2 in. header covers only part of a 5 1/2 in. stud, so it can need more trimmers than this sheet: type the larger count.
 hand
   R ÷ (m × b × d) against Fc⊥′ and Fc′.

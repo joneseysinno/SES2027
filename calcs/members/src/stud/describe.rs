@@ -104,7 +104,7 @@ fn wind(i: &StudInput, r: Option<&StudCheck>) -> Sketch {
     let w = 0.06 * h;
     let ts = 0.035 * h;
     let mut items = one_stud(h, w);
-    if i.wind_psf > 0.0 {
+    if i.stud_wind() > 0.0 {
         for k in 1..6 {
             let id = if k == 3 { "wind".to_string() } else { format!("w{k}") };
             items.push(Item::Arrow { id, at: [-w / 2.0, h * k as f64 / 6.0], dir: [0.14 * h, 0.0], text: String::new(), input: None });
@@ -112,7 +112,7 @@ fn wind(i: &StudInput, r: Option<&StudCheck>) -> Sketch {
     } else {
         items.push(line([-w / 2.0 - 0.14 * h, h / 2.0], [-w / 2.0, h / 2.0], Stroke::Hidden));
     }
-    items.push(note("pressure", [-w / 2.0 - 0.17 * h, 0.5 * h], format!("{} psf", trim(i.wind_psf)), ts, Anchor::End));
+    items.push(note("pressure", [-w / 2.0 - 0.17 * h, 0.5 * h], format!("{} psf", trim(i.stud_wind())), ts, Anchor::End));
     bow(&mut items, h, w / 2.0 + 0.03 * h, 0.08 * h);
     if let Some(x) = r.and_then(|r| r.items.iter().find(|x| x.name == "Wind deflection")).filter(|x| x.demand > 0.0) {
         items.push(note("bow", [w / 2.0 + 0.15 * h, 0.5 * h], format!("Δ = {:.2} in", x.demand), ts, Anchor::Start));

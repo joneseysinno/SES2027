@@ -112,13 +112,24 @@ fn stud() -> Vec<InputSpec> {
 
 fn face() -> Vec<InputSpec> {
     let g = "face";
+    let block = InputSpec::new("/wind_block", "Wind from the wind sheet", g, Kind::Text { multiline: false }).drives(GOVERNING);
     vec![
+        block
+            .help("The block of the building this wall is on. Its component and cladding wind is read at the area of a stud, and of each pack of kings. Blank: type the wind.")
+            .example("garage, for the walls under the garage roof.")
+            .code(asce("30", "Wind loads: components and cladding")),
+        choice("/wind_zone", "Part of the wall", g, &[("corner", "Near a corner (zone 5)"), ("field", "Away from corners (zone 4)")])
+            .help("Suction is strongest near the corners of a building. Zone 5 is safe for the whole wall.")
+            .example("Near a corner, unless the whole wall is farther from one than the width a on the wind sheet.")
+            .code(asce("Fig. 30.3-1", "External pressure coefficients, walls"))
+            .when(When::is_not("/wind_block", &[json!("")])),
         num("/wind_psf", "Wind on the face (C&C)", g, "psf", Dim::Pressure)
             .symbol("pw")
             .sketch("wind")
             .help("Components and cladding pressure on the wall at strength level, inward or outward, whichever is larger, with internal pressure in. ASD combinations take 0.6 of it.")
             .example("From the wind sheet: zone 5 at an effective area of h × h/3, which the code lets a stud use.")
             .note("Zero for an interior wall.")
+            .when(When::is("/wind_block", &[json!("")]))
             .code(asce("30", "Wind loads: components and cladding")),
         num("/wall_psf", "Weight of the wall", g, "psf", Dim::Pressure)
             .symbol("ww")
@@ -182,7 +193,7 @@ fn openings() -> InputSpec {
             .example("2 for a header 16 ft long.")
             .code(nds("3.10.2", "Bearing perpendicular to grain")),
         InputSpec::new("/wind_psf", "Wind", g, Kind::optional(Dim::Pressure, "psf"))
-            .help("Wind on these kings, strength level. Blank: the wall's. Kings hold more area than a stud, so their pressure may be lower.")
+            .help("Wind on these kings, strength level. Blank: the wind sheet at the area these kings hold, or the wind typed for the wall. Kings hold more area than a stud, so their pressure may be lower.")
             .example("30.8 for the kings of an 18 ft door where a stud has 34.")
             .code(asce("30", "Wind loads: components and cladding"))
             .drives(KINGS),
@@ -340,7 +351,7 @@ fn moves(path: &str, group: &str) -> Option<&'static [&'static str]> {
         "cm_e" | "ci_e" | "ct_e" => STIFF,
         "ke" => &["Slenderness ℓe/d", "Compression", "Compression and bending", "King studs", "Trimmer studs"],
         "ci" => &["Compression", "Compression and bending", "Shear", "King studs", "Trimmer studs"],
-        "wind_psf" => &["Compression and bending", "Shear", "Wind deflection", "King studs"],
+        "wind_psf" | "wind_block" | "wind_zone" => &["Compression and bending", "Shear", "Wind deflection", "King studs"],
         "wall_psf" | "sds" | "ie" => &["Compression", "Compression and bending", "Shear", "Bearing on the plate", "King studs", "Trimmer studs"],
         "ct" => &["Compression", "Compression and bending", "Shear", "Bearing on the plate", "King studs", "Trimmer studs"],
         _ if group == "duration" => &["Compression", "Compression and bending", "Shear", "King studs", "Trimmer studs"],

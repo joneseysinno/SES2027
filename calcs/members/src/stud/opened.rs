@@ -150,7 +150,7 @@ pub fn passes_on(i: &StudInput, r: &StudCheck) -> StepTable {
     wall.extend([blank(), blank()]);
     let mut face = vec!["Across the wall at each plate, plf".to_string()];
     face.extend((0..4).map(|_| blank()));
-    face.extend([n0(i.wind_psf * half), n0(r.seismic_psf * half)]);
+    face.extend([n0(i.stud_wind() * half), n0(r.seismic_psf * half)]);
     let mut rows = vec![wall, face];
     for o in &r.openings {
         let mut down = vec![format!("Trimmers, each side of {}, lb", o.label)];

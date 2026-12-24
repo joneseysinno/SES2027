@@ -13,9 +13,9 @@ use super::describe::{elevation, views};
 use super::opened;
 
 pub fn work(input: &Value, outcome: &Outcome) -> Work {
-    match (serde_json::from_value::<StudInput>(input.clone()), serde_json::from_value::<StudCheck>(outcome.result.clone())) {
-        (Ok(i), Ok(r)) => work_of(&i, &r),
-        _ => Work::from_result(&outcome.result),
+    match super::run_of(input, outcome) {
+        Some((i, r)) => work_of(&i, &r),
+        None => Work::from_result(&outcome.result),
     }
 }
 
