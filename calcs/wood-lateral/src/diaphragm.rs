@@ -22,7 +22,7 @@ mod describe;
 mod inputs;
 mod opened;
 pub mod work;
-pub use around::{runs as opening_runs, words as opening_words};
+pub use around::{by_rule as opening_rule, runs as opening_runs, words as opening_words};
 pub use describe::views;
 pub use inputs::schema;
 pub use ses_wood::{Grade, Nominal, Species};

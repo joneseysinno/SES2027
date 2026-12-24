@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 16 editions, 1347 provisions, 304 equations (each with golden cases), 1565 table rows.
+Library: 16 editions, 1351 provisions, 304 equations (each with golden cases), 1565 table rows.
 
 ## ASCE 7-16
 
@@ -398,6 +398,8 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 - **1809.4** Depth and width of footings: number or title
 - **1809.5** Frost protection: number or title
 - **2308.8.1** Floor joists: bearing: number or title; note: ends of joists bear at least 1 1/2 in. on wood or metal, 3 in. on masonry
+- **2308.4.4.1** Openings in floor diaphragms: number or title; note: conventional light-frame construction, SDC B to E, openings over 4 ft: metal ties and blocking run past the corner at least the opening's size in the tie's direction
+- **2308.7.6.1** Openings in roof diaphragms: number or title; note: conventional light-frame construction, SDC B to E, openings over 4 ft: metal ties and blocking run past the corner at least the opening's size in the tie's direction
 
 ## IBC 2024
 
@@ -415,10 +417,14 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 - **1809.5** Frost protection: number or title
 - **2304.10** Connectors and fasteners: number or title
 - **2308.8.1** Floor joists: bearing: number or title; note: ends of joists bear at least 1 1/2 in. on wood or metal, 3 in. on masonry
+- **2308.8.4.1** Openings in floor diaphragms: number or title; note: conventional light-frame construction, SDC B to E, openings over 4 ft: metal ties and blocking run past the corner at least the opening's size in the tie's direction
+- **2308.11.5.1** Openings in roof diaphragms: number or title; note: conventional light-frame construction, SDC B to E, openings over 4 ft: metal ties and blocking run past the corner at least the opening's size in the tie's direction
 
 Computed differences from IBC 2021:
 
 - Table 705.5: was Table 602
+- 2308.8.4.1: was 2308.4.4.1
+- 2308.11.5.1: was 2308.7.6.1
 
 ## Utah IBC 2021
 

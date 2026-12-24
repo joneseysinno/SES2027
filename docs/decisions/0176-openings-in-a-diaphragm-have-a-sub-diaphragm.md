@@ -12,6 +12,7 @@ Status: Accepted 2026-12-24 (aj: "the strap length needs to be long enough to br
 * **Longest is not the fallback.** Toward a wall line the diaphragm's own shear grows, so a longer strap can end up worse. Where no length works the sheet shows the best one and fails.
 * **Shares**: the strips share the opening's width by depth; its two ends take half its length each. A side with under 1 ft of sheathing takes nothing and the other takes it all.
 * **The sub-diaphragm may be blocked where the rest is not** (`block_openings`). It takes the nailing used near the wall lines.
+* **The IBC's prescriptive length is shown beside, not checked** (the project coordinator's pick; aj may change it). Conventional light-frame construction, SDC B to E, openings over 4 ft: ties and blocking run at least the opening's own size. IBC 2021 2308.4.4.1 (floors) and 2308.7.6.1 (roofs). For 2024 SES cites 2308.8.4.1 and 2308.11.5.1, worked out from how the rest of 2308 was renumbered and not read in the book, so both are marked `?`.
 * **Coil straps only**, cut to run past both corners.
 
 ## Checked

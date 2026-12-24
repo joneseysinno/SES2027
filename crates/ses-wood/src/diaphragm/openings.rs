@@ -13,6 +13,20 @@ use crate::around_opening::{across, alike, along, beside, corner, in_line};
 /// Less sheathing than this beside or past an opening is not counted on, ft.
 pub const LEAST_ROOM_FT: f64 = 1.0;
 
+/// Openings with a side longer than this get ties and blocking under the
+/// IBC's rules for conventional framing, ft.
+const PRESCRIPTIVE_OVER_FT: f64 = 4.0;
+
+/// How far past the corners the IBC's prescriptive rule runs the ties and
+/// blocking, ft: along the length and across the depth, each at least the
+/// opening's own size that way (IBC 2024 2308.8.4.1 floors, 2308.11.5.1
+/// roofs; 2021 2308.4.4.1 and 2308.7.6.1). None where the opening is too
+/// small for it. For conventional light-frame construction only, so it is
+/// shown beside the engineered length and never checked.
+pub fn prescriptive(length_ft: f64, width_ft: f64) -> Option<[f64; 2]> {
+    (length_ft.max(width_ft) > PRESCRIPTIVE_OVER_FT + 1e-9).then_some([length_ft, width_ft])
+}
+
 /// One combination on one basis, as the openings see it.
 pub(super) struct Case {
     pub name: String,
@@ -483,6 +497,15 @@ impl Around<'_> {
         } else {
             " No length brings the shear down to what the sheathing may carry; these come nearest: block every panel edge in the sub-diaphragm, nail it closer, or move the opening away from the wall line.".into()
         };
+        // The section numbers follow the edition with the rest of the words.
+        let rule = match prescriptive(o.length_ft, o.width_ft) {
+            Some([a, b]) => format!(
+                " For comparison only: IBC 2024 2308.8.4.1 (floors) and 2308.11.5.1 (roofs) would run the ties and blocking at least the opening's own size, {} along the length and {} across the depth. Those sections are for conventional light-frame construction in Seismic Design Categories B to E and openings over 4 ft. This diaphragm is engineered under 2305, so they do not govern it; use them where the building is framed by 2308, or type the longer lengths.",
+                feet(a),
+                feet(b)
+            ),
+            None => " IBC 2024 2308.8.4.1 (floors) and 2308.11.5.1 (roofs) ask for ties and blocking only at openings over 4 ft, so there is no prescriptive length to compare.".into(),
+        };
         let forces = Step {
             n: n(1),
             title: format!("Strap forces at opening {}", k + 1),
@@ -525,7 +548,7 @@ impl Around<'_> {
                 if r.shear_ratio > 1.0 + 1e-9 || o.along_ft.or(o.across_ft).is_some_and(|t| t > 0.0) { format!("shear {:.2} of allowed = {:.2}", r.shear_ratio, r.ratio) } else { format!("longest run / room = {:.2}", r.ratio) },
             ),
             note: format!(
-                "Under {}, the sub-diaphragm nailed {}. v1 is beside the opening, v2 in line with it, v3 at the corners and v4 along the strap's nails; the runs are the shortest that bring all four down to va unless you type longer ones. Past the corner the force falls evenly to zero at the strap's end, as the nails hand it to the sheathing. Blocking runs the strap's whole length, nailed to the sheathing at the boundary spacing. The part between the ends of the straps is the sub-diaphragm: nail all of it as printed here. The framing at its outer edges carries up to {:.0} lb and must run its full width without a break, or be strapped.{cure}",
+                "Under {}, the sub-diaphragm nailed {}. v1 is beside the opening, v2 in line with it, v3 at the corners and v4 along the strap's nails; the runs are the shortest that bring all four down to va unless you type longer ones. Past the corner the force falls evenly to zero at the strap's end, as the nails hand it to the sheathing. Blocking runs the strap's whole length, nailed to the sheathing at the boundary spacing. The part between the ends of the straps is the sub-diaphragm: nail all of it as printed here. The framing at its outer edges carries up to {:.0} lb and must run its full width without a break, or be strapped.{cure}{rule}",
                 r.combo, self.sheathing, r.border_lb
             ),
         };
@@ -593,6 +616,25 @@ mod tests {
         assert_eq!(o.strap_at, "across its left end");
         // 405 plf allowed, 396 the worst.
         near(o.shear_ratio, 396.0 / 405.0);
+    }
+
+    /// The prescriptive length is the opening's own size each way, only over
+    /// 4 ft, and changes nothing that is checked.
+    #[test]
+    fn the_prescriptive_length_is_shown_and_not_checked() {
+        assert_eq!(super::prescriptive(4.0, 4.0), None);
+        assert_eq!(super::prescriptive(3.0, 4.5), Some([3.0, 4.5]));
+        let mut i = roof(1000.0, vec![stair()]);
+        let note = |i: &WoodDiaphragmInput| {
+            let r = evaluate(i).unwrap();
+            assert!(r.openings[0].ends[0].run_ft < 8.0, "{:?}", r.openings[0]);
+            r.steps.iter().find(|s| s.n == "7.2").unwrap().note.clone()
+        };
+        let n = note(&i);
+        assert!(n.contains("IBC 2024 2308.8.4.1") && n.contains("8.00 ft along the length and 10.00 ft across"), "{n}");
+        i.asce7 = "asce-7-16".into();
+        let n = note(&i);
+        assert!(n.contains("IBC 2021 2308.4.4.1 (floors) and 2308.7.6.1 (roofs)"), "{n}");
     }
 
     /// Blank: the shortest that works; an inch and a half less both ways is

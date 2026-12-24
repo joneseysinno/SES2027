@@ -421,6 +421,8 @@ eq q = T / s;  p = c a / d
 eq beside: v (1 + q);  in line: v + p m;  corners: v − p q m
 eq along the edge: F = m c a (1 + q);  across the end: F = T (v + p m)
 cite ibc-2024 @ 2305.1.1 | Edges of openings must be able to transfer the shear.
+cite ibc-2024 @ 2308.8.4.1 ? | Conventional framing only: ties and blocking past a floor opening's corners.
+cite ibc-2024 @ 2308.11.5.1 ? | The same for roofs.
 cite asce-7-22 @ 12.10.1 | Edge forces at openings must fit in the diaphragm's capacity.
 cite nds-2024 @ 3.8 | Tension members.
 cite sdpws-2021 @ Table 4.2A | Nominal unit shear capacities.
@@ -437,6 +439,7 @@ assumes
 limits
   - One load direction. Run the sheet again with length and depth swapped, and use the longer straps.
   - The framing at the sub-diaphragm's outer edges must be continuous for the force printed; its splices are the engineer's detail.
+  - The IBC's rule for conventional light-frame construction runs ties and blocking at least the opening's own size past the corner, for openings over 4 ft in Seismic Design Categories B to E. The sheet prints it to compare. It does not govern an engineered diaphragm and is not checked.
   - No code or guide gives an equation for the length. This is statics on the published frame analysis.
 hand
   v (1 + q) and v + p m with the printed lengths against the allowable; F ÷ run against the allowable.

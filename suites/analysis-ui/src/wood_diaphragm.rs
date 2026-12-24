@@ -1,7 +1,7 @@
 //! Wood diaphragm calculator workbench.
 
 use calc_wood_lateral::diaphragm::{
-    ID, Schedule, WoodDiaphragm, WoodDiaphragmInput, WoodDiaphragmResult, choice_of, opening_runs, evaluate_wood_diaphragm, governing,
+    ID, Schedule, WoodDiaphragm, WoodDiaphragmInput, WoodDiaphragmResult, choice_of, opening_rule, opening_runs, evaluate_wood_diaphragm, governing,
     schema as diaphragm_schema, size_options, views,
 };
 use dioxus::prelude::*;
@@ -317,7 +317,7 @@ fn line_rows(result: &WoodDiaphragmResult) -> (Vec<String>, Vec<Vec<String>>) {
 }
 
 const OPENING_TITLE: &str = "Openings: straps, blocking and sub-diaphragms";
-const OPENING_HEAD: [&str; 9] = ["Opening", "Past the corner, along L", "Past the corner, across W", "Largest strap force, lb", "Strap", "Shear around it, plf", "Allowed, plf", "Edge framing, lb", "D/C"];
+const OPENING_HEAD: [&str; 10] = ["Opening", "Past the corner, along L", "Past the corner, across W", "IBC 2308, L / W, to compare", "Largest strap force, lb", "Strap", "Shear around it, plf", "Allowed, plf", "Edge framing, lb", "D/C"];
 
 fn opening_rows(result: &WoodDiaphragmResult) -> Vec<Vec<String>> {
     result
@@ -330,6 +330,7 @@ fn opening_rows(result: &WoodDiaphragmResult) -> Vec<Vec<String>> {
                 format!("{}", k + 1),
                 along,
                 across,
+                opening_rule(o).map_or("none".into(), |[l, d]| format!("{l} / {d}")),
                 format!("{:.0}", o.strap_lb),
                 o.strap.clone(),
                 format!("{:.1}", o.shear_ratio * o.allow_plf),
@@ -391,7 +392,7 @@ pub fn WoodDiaphragmResultView(result: WoodDiaphragmResult) -> Element {
         ResultTable { head: lhead, rows: lrows }
         if !result.openings.is_empty() {
             div { class: "rs-group", {OPENING_TITLE} }
-            p { class: "muted", "Straps and blocking run this far past each corner, both ways; from there the shear is what the sheathing carries. Inside their reach is the sub-diaphragm." }
+            p { class: "muted", "Straps and blocking run this far past each corner, both ways; from there the shear is what the sheathing carries. Inside their reach is the sub-diaphragm. The IBC 2308 lengths are its rule for conventional light-frame construction, openings over 4 ft, Seismic Design Categories B to E. They do not govern an engineered diaphragm and are not checked." }
             ResultTable { head: OPENING_HEAD.iter().map(|s| s.to_string()).collect::<Vec<_>>(), rows: opening_rows(&result) }
         }
         div { class: "rs-group", "Combinations" }

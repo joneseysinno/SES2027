@@ -23,7 +23,7 @@ pub use checks::{
 };
 pub use joints::{DragClip, Joints, SpliceKind};
 pub use lines::{Distribution, Loads, Piece, Point, Station};
-pub use openings::{OpeningEnd, OpeningResult, OpeningSide};
+pub use openings::{OpeningEnd, OpeningResult, OpeningSide, prescriptive};
 pub use options::{Schedule, ScheduleOption, size_options};
 pub use statics::{
     ChordSplice, Geometry, LoadCaseForce, MultiBayResult, Opening, StaticsResult, analyze,
@@ -1688,7 +1688,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
 
     // The words name the edition the factors came from.
     if input.asce7 == "asce-7-16" {
-        let old = |t: &mut String| *t = t.replace("ASCE 7-22", "ASCE 7-16").replace("IBC 2024", "IBC 2021");
+        let old = |t: &mut String| *t = t.replace("ASCE 7-22", "ASCE 7-16").replace("IBC 2024", "IBC 2021").replace("2308.8.4.1", "2308.4.4.1").replace("2308.11.5.1", "2308.7.6.1");
         for s in &mut steps {
             for r in &mut s.refs {
                 old(&mut r.loc);

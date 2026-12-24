@@ -6,7 +6,7 @@ use ses_calc::fbd::num;
 use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, Unit, View, text_width};
 use ses_calc::work::{CheckRow, SecondLook, StepTable};
 use ses_wood::around_opening::left_in_strap;
-use ses_wood::diaphragm::{OpeningResult, WoodDiaphragmInput, WoodDiaphragmResult};
+use ses_wood::diaphragm::{prescriptive, OpeningResult, WoodDiaphragmInput, WoodDiaphragmResult};
 
 fn n0(x: f64) -> String {
     num(x.round() + 0.0)
@@ -34,10 +34,17 @@ pub fn runs(o: &OpeningResult) -> (String, String) {
     (both(o.ends[0].run_ft, o.ends[1].run_ft), both(o.sides[0].run_ft, o.sides[1].run_ft))
 }
 
+/// The lengths IBC 2308 would run them for conventional framing, along the
+/// length and across, to compare. None where the opening is too small for it.
+pub fn by_rule(o: &OpeningResult) -> Option<[String; 2]> {
+    prescriptive(o.ends[1].x_ft - o.ends[0].x_ft, o.sides[1].y_ft - o.sides[0].y_ft).map(|r| r.map(feet))
+}
+
 /// One line for a schedule.
 pub fn words(o: &OpeningResult) -> String {
     let (l, d) = runs(o);
-    format!("{} and blocking past each corner: {l} along the length, {d} across", o.strap)
+    let rule = by_rule(o).map(|[l, d]| format!(" (IBC 2308 for conventional framing, to compare: {l} and {d})")).unwrap_or_default();
+    format!("{} and blocking past each corner: {l} along the length, {d} across{rule}", o.strap)
 }
 
 fn rect(id: &str, x: [f64; 2], y: [f64; 2], fill: Fill) -> Item {
@@ -181,17 +188,18 @@ pub fn tables(r: &WoodDiaphragmResult) -> Vec<StepTable> {
     for (k, o) in r.openings.iter().enumerate() {
         let n = |i: usize| vec![format!("7.{}", 4 * k + i)];
         let head = |h: &[&str]| h.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let rule = by_rule(o).unwrap_or_else(|| ["none".into(), "none".into()]);
         let mut rows = Vec::new();
         for (e, name) in o.ends.iter().zip(["Past the left end", "Past the right end"]) {
-            rows.push(vec![name.into(), format!("{:.2}", e.takes_ft), format!("{:.2}", e.room_ft), format!("{:.2}", e.run_ft), n0(e.strap_lb), format!("{:.1}", e.shear_plf)]);
+            rows.push(vec![name.into(), format!("{:.2}", e.takes_ft), format!("{:.2}", e.room_ft), format!("{:.2}", e.run_ft), rule[0].clone(), n0(e.strap_lb), format!("{:.1}", e.shear_plf)]);
         }
         for (s, name) in o.sides.iter().zip(["Into the strip below", "Into the strip above"]) {
-            rows.push(vec![name.into(), format!("{:.2}", s.takes_ft), format!("{:.2}", s.room_ft), format!("{:.2}", s.run_ft), n0(s.strap_lb), format!("{:.1}", s.shear_plf)]);
+            rows.push(vec![name.into(), format!("{:.2}", s.takes_ft), format!("{:.2}", s.room_ft), format!("{:.2}", s.run_ft), rule[1].clone(), n0(s.strap_lb), format!("{:.1}", s.shear_plf)]);
         }
         out.push(StepTable {
             steps: n(2),
             title: format!("Opening {}: straps and blocking each way (shear under {}, allowed {:.1} plf)", k + 1, o.combo, o.allow_plf),
-            head: head(&["Strap and blocking", "Answers for, ft", "Room, ft", "Run, ft", "F at the corner, lb", "Shear there, plf"]),
+            head: head(&["Strap and blocking", "Answers for, ft", "Room, ft", "Run, ft", "IBC 2308, to compare", "F at the corner, lb", "Shear there, plf"]),
             rows,
         });
         // The force left at quarters of each run, from the diagram drawn.
