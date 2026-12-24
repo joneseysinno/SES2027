@@ -149,23 +149,23 @@ pub(crate) fn building_pictures(c: &DesignCriteria, s: &WindBuildingSheet, frame
 /// Components drawn to one scale, a few to a picture, each with its size
 /// and its two pressures.
 fn openings(c: &DesignCriteria, pods: &[SheetPod]) -> Vec<View> {
-    const IN_A_PICTURE: usize = 5;
+    const IN_A_PICTURE: usize = 3;
     let listed: Vec<_> = c.wind_building.components.iter().filter(|k| value(pods, &format!("wind_cc/component/{}/ae", k.id)).is_some()).collect();
     listed
         .chunks(IN_A_PICTURE)
         .enumerate()
         .map(|(n, some)| {
             let tall = some.iter().map(|k| k.height_ft).fold(1.0, f64::max);
-            let line = tall * 0.13;
+            let line = tall * 0.2;
             // Wide enough for the words under a narrow window.
-            let slot = some.iter().map(|k| k.width_ft).fold(tall * 0.95, f64::max) * 1.12;
+            let slot = some.iter().map(|k| k.width_ft).fold(tall * 1.7, f64::max) * 1.15;
             let mut items = vec![Item::Line { a: [0.0, 0.0], b: [slot * some.len() as f64, 0.0], stroke: Stroke::Ground }];
             for (i, k) in some.iter().enumerate() {
                 let mid = slot * (i as f64 + 0.5);
                 let (l, r) = (mid - k.width_ft / 2.0, mid + k.width_ft / 2.0);
                 items.push(Item::Region { id: format!("open-{}", k.id), points: vec![[l, 0.0], [r, 0.0], [r, k.height_ft], [l, k.height_ft]], fill: Fill::Structure });
                 let p = |f: &str| value(pods, &format!("wind_cc/component/{}/{f}", k.id)).map(fmt);
-                let mut words = vec![k.title(), format!("{} × {} ft", fmt(k.width_ft), fmt(k.height_ft))];
+                let mut words = vec![k.title()];
                 words.extend(p("in").map(|v| format!("in {v} psf")));
                 words.extend(p("out").map(|v| format!("out {v} psf")));
                 for (j, w) in words.into_iter().enumerate() {
@@ -327,25 +327,7 @@ pub(crate) fn cc_table(c: &DesignCriteria, s: &WindCcSheet) -> Vec<StepTable> {
     }
     let mut out = Vec::new();
     // What a door or window is ordered to comes first.
-    let listed: Vec<Vec<String>> = c
-        .wind_building
-        .components
-        .iter()
-        .filter(|k| value(&s.pods, &format!("wind_cc/component/{}/ae", k.id)).is_some())
-        .map(|k| {
-            let mut row = vec![k.title(), k.place.label().to_string()];
-            row.extend(["ae", "in", "out", "in_asd", "out_asd"].map(|f| cell("component", &format!("{}/{f}", k.id))));
-            row
-        })
-        .collect();
-    if !listed.is_empty() {
-        out.push(StepTable {
-            steps: Vec::new(),
-            title: "Doors, windows and other components, psf".into(),
-            head: ["Component", "Where", "Ae, ft²", "In, W", "Out, W", "In, ASD", "Out, ASD"].map(String::from).to_vec(),
-            rows: listed,
-        });
-    }
+    out.extend(components_table(c, s));
     for (title, head, rows) in [
         ("Wall pressures, psf", &["Block and element", "Ae, ft²", "Zones 4, 5 in", "Zone 4 out", "Zone 5 out"][..], walls),
         ("Roof pressures, psf", &["Block and element", "Ae, ft²", "Inward", "Zone 1", "Zone 2", "Zone 3"], roofs),
@@ -355,4 +337,26 @@ pub(crate) fn cc_table(c: &DesignCriteria, s: &WindCcSheet) -> Vec<StepTable> {
         }
     }
     out
+}
+
+/// Every door, window and other component with its pressures.
+pub(crate) fn components_table(c: &DesignCriteria, s: &WindCcSheet) -> Option<StepTable> {
+    let cell = |id: &str, f: &str| value(&s.pods, &format!("wind_cc/component/{id}/{f}")).map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into());
+    let rows: Vec<Vec<String>> = c
+        .wind_building
+        .components
+        .iter()
+        .filter(|k| value(&s.pods, &format!("wind_cc/component/{}/ae", k.id)).is_some())
+        .map(|k| {
+            let mut row = vec![k.title(), format!("{} × {}", fmt(k.width_ft), fmt(k.height_ft)), k.place.label().to_string()];
+            row.extend(["ae", "in", "out", "in_asd", "out_asd"].map(|f| cell(&k.id, f)));
+            row
+        })
+        .collect();
+    (!rows.is_empty()).then(|| StepTable {
+        steps: Vec::new(),
+        title: "Doors, windows and other components, psf (W at strength level, and ASD for a DP rating)".into(),
+        head: ["Component", "Size, ft", "Where", "Ae, ft²", "In, W", "Out, W", "In, ASD", "Out, ASD"].map(String::from).to_vec(),
+        rows,
+    })
 }

@@ -16,7 +16,7 @@ use ses_calc::work::Work;
 use ses_calc::{Inputs, Method, MethodVersion, Outcome};
 
 /// The two wind sheets are ahead by one for ADR 0155 (the push on sloped
-/// roofs, sloped-roof C&C) and one for ADR 0162 (parapets in the shear).
+/// roofs, sloped-roof C&C) and one for ADR 0163 (parapets in the shear).
 const WIND_VERSION: u32 = DESIGN_CRITERIA_VERSION + 2;
 
 fn blank() -> Value {

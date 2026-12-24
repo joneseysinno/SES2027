@@ -1,5 +1,5 @@
 //! What an engineer may say about the wind beyond the site's own values
-//! (ADR 0162): exposure by direction, a hill, a value typed in place of the
+//! (ADR 0163): exposure by direction, a hill, a value typed in place of the
 //! sheet's own with the reason for it, one block's own height or
 //! enclosure, and the components (doors, windows, a mullion) to find
 //! pressures for. All of it is blank by default, and a blank project keeps

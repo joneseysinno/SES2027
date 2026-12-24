@@ -353,7 +353,7 @@ impl Structure {
         let ridge = side.axis().other();
         let roof = self.add(
             &format!("{name} roof"),
-            PartKind::Roof { form: crate::geometry::RoofForm::Mono, pitch: p.pitch, ridge, reversed: false, heel_ft: p.heel_ft, overhang: Default::default(), surface: Some("roof".into()) },
+            PartKind::Roof { form: crate::geometry::RoofForm::Mono, pitch: p.pitch, ridge, reversed: false, heel_ft: p.heel_ft, overhang: Default::default(), surface: Some("roof".into()), open: false },
         );
         self.links.push(Link::Attached { part: roof.clone(), host: wall.into(), below_eave_ft: 0.0, depth_ft: p.depth_ft, from_ft: 0.0, width_ft: 0.0 });
         self.set_past_beam(&roof, p.past_beam_ft);

@@ -1,5 +1,5 @@
 //! What the engineer enters for wind, shared by the MWFRS and C&C sheets
-//! (ADR 0162). Both read one `wind_building`, one site and one building, so
+//! (ADR 0163). Both read one `wind_building`, one site and one building, so
 //! an answer typed on either sheet is the answer on both.
 //!
 //! The building is here too, as a table of its blocks: without one neither
@@ -679,10 +679,9 @@ mod tests {
             let mut c = c.clone();
             edit_blocks(&mut c, set(0, col, v));
             assert!(c.building.block_editable(), "{col} locks the table");
-            c.building.sync();
-            let b = &c.building.blocks[0];
-            assert!(b.porch || b.parapet_ft == 3.0, "{col} is lost on save");
-            assert_eq!(b.overhang.south, 2.0);
+            // The server keeps the parts and makes the blocks from them.
+            let saved = ses_criteria::BuildingGeometry::from_parts(c.building.parts.clone());
+            assert_eq!(saved.blocks, c.building.blocks, "{col} is lost on save");
         }
     }
 

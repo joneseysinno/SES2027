@@ -1028,6 +1028,23 @@ fn building_blocks_are_part_nodes_and_a_roof_step_is_an_adjoins_edge() {
 }
 
 #[test]
+fn a_house_typed_as_blocks_has_the_same_wind_after_a_save() {
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let typed = ses_criteria::examples::bailey();
+    let sent = typed.building.clone();
+    save_with(&w, &eng, project, move |c| c.building = sent);
+    let read = w.svc.get_criteria(&eng, project).unwrap().criteria.building;
+    // The open front porch stays open: with walls it would take wind.
+    assert!(typed.building.blocks.iter().any(|b| b.porch));
+    assert_eq!(read.blocks, typed.building.blocks);
+    let shear = |g| ses_criteria::evaluate_wind_building(&ses_criteria::DesignCriteria { building: g, ..typed.clone() }).unwrap().blocks;
+    assert_eq!(shear(read), shear(typed.building.clone()));
+}
+
+#[test]
 fn the_building_is_stored_as_parts_and_a_porch_survives_a_round_trip() {
     use ses_criteria::{Block, Link, Part, PartKind, RoofForm, Side, Structure};
     use ses_ports::GraphExt;
@@ -1041,7 +1058,7 @@ fn the_building_is_stored_as_parts_and_a_porch_survives_a_round_trip() {
     parts.parts.push(Part {
         id: "p1".into(),
         name: "Porch".into(),
-        kind: PartKind::Roof { form: RoofForm::Mono, pitch: 3.0, ridge: ses_criteria::Axis::X, reversed: false, heel_ft: 0.0, overhang: Default::default(), surface: None },
+        kind: PartKind::Roof { form: RoofForm::Mono, pitch: 3.0, ridge: ses_criteria::Axis::X, reversed: false, heel_ft: 0.0, overhang: Default::default(), surface: None, open: false },
     });
     parts.parts.push(Part { id: "posts".into(), name: "Porch posts".into(), kind: PartKind::posts(2) });
     parts.links.push(Link::Attached { part: "p1".into(), host: "b1/w1s".into(), below_eave_ft: 1.0, depth_ft: 8.0, from_ft: 10.0, width_ft: 20.0 });

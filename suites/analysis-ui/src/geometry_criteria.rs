@@ -354,6 +354,7 @@ mod tests {
                 heel_ft: 0.0,
                 overhang: Default::default(),
                 surface: None,
+                open: false,
             },
         });
         c.building.parts.links.push(ses_criteria::Link::Attached {
