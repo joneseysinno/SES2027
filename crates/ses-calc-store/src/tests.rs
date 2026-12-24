@@ -1353,7 +1353,7 @@ fn a_wall_stud_check_reads_the_stud_height_and_fails_when_the_wall_grows() {
             NewCheck {
                 method: "wall_stud".into(),
                 title: String::new(),
-                input: None,
+                input: Some(json!({ "sds": 0.0 })),
                 of: vec![CheckOf {
                     thing: node,
                     role: "stud".into(),

@@ -1,6 +1,6 @@
 {
   "method": "wood.roof_framing",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "input": {
     "asce7": "asce-7-22",
     "attic_dead_psf": 0.0,
@@ -57,8 +57,8 @@
     "species": "DougFirLarch",
     "step_at": "high",
     "stud_spacing_in": 16.0,
-    "surcharge_ft": 0.0,
-    "surcharge_psf": 0.0,
+    "surcharge_ft": null,
+    "surcharge_psf": null,
     "tie": "auto",
     "ties_each": 1.0,
     "total_limit": 180.0,

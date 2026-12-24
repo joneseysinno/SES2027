@@ -155,7 +155,7 @@ pub fn work_of(i: &RoofInput, r: &RoofResult) -> Work {
         let s = &r.sets[k];
         let mut parts = Vec::new();
         if i.has_unbalanced() {
-            parts.push(format!("leeward {} psf + {} psf over {} ft from the ridge, windward {} psf", num(i.lee()), num(i.surcharge_psf), num(i.surcharge_ft), num(i.windward())));
+            parts.push(format!("leeward {} psf + {} psf over {} ft from the ridge, windward {} psf", num(i.lee()), num(i.surcharge().0), num(i.surcharge().1), num(i.windward())));
         }
         if i.drift_psf > 0.0 {
             parts.push(if i.step_at == StepAt::Beside {
@@ -386,7 +386,7 @@ fn key(i: &RoofInput, r: &RoofResult) -> Vec<(String, String)> {
         ));
         let mut snow = vec![format!("{} psf balanced", num(i.snow_psf))];
         if i.has_unbalanced() {
-            snow.push(format!("unbalanced {} windward, {} + {} over {} ft leeward", num(i.windward()), num(i.lee()), num(i.surcharge_psf), num(i.surcharge_ft)));
+            snow.push(format!("unbalanced {} windward, {} + {} over {} ft leeward", num(i.windward()), num(i.lee()), num(i.surcharge().0), num(i.surcharge().1)));
         }
         match i.step_at {
             StepAt::None => {}

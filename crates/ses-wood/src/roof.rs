@@ -132,8 +132,10 @@ pub struct RoofInput {
     pub unbalanced: bool,
     pub lee_psf: Option<f64>,
     pub windward_psf: Option<f64>,
-    pub surcharge_psf: f64,
-    pub surcharge_ft: f64,
+    /// Blank: missing, and the member does not pass where the code asks for
+    /// it ([`Self::missing`]). Zero: there is none.
+    pub surcharge_psf: Option<f64>,
+    pub surcharge_ft: Option<f64>,
     pub step_at: StepAt,
     pub drift_psf: f64,
     pub drift_ft: f64,
@@ -217,8 +219,8 @@ impl Default for RoofInput {
             unbalanced: true,
             lee_psf: None,
             windward_psf: None,
-            surcharge_psf: 0.0,
-            surcharge_ft: 0.0,
+            surcharge_psf: None,
+            surcharge_ft: None,
             step_at: StepAt::None,
             drift_psf: 0.0,
             drift_ft: 0.0,
@@ -311,6 +313,25 @@ impl RoofInput {
 
     pub fn windward(&self) -> f64 {
         self.windward_psf.unwrap_or(0.3 * self.snow_psf)
+    }
+
+    /// The leeward surcharge and its width from the ridge.
+    pub fn surcharge(&self) -> (f64, f64) {
+        (self.surcharge_psf.unwrap_or(0.0), self.surcharge_ft.unwrap_or(0.0))
+    }
+
+    /// The part of the unbalanced snow nobody has given. A lee side load of
+    /// the engineer's own is the narrow roof case, which has no surcharge.
+    pub fn missing(&self) -> Option<String> {
+        if !self.has_unbalanced() || self.snow_psf <= 0.0 || self.lee_psf.is_some() {
+            return None;
+        }
+        let what = match (self.surcharge_psf, self.surcharge_ft) {
+            (None, _) => "The leeward snow surcharge",
+            (Some(p), None) if p > 0.0 => "The width of the leeward snow surcharge",
+            _ => return None,
+        };
+        Some(crate::own::missing(what, "the unbalanced snow is low beside the ridge"))
     }
 
     pub fn lee(&self) -> f64 {
@@ -502,13 +523,13 @@ fn area_sets(i: &RoofInput) -> Vec<LoadSet> {
             let mut v = Vec::new();
             push(&mut v, a, ridge, i.windward(), i.windward(), "Windward snow");
             push(&mut v, ridge, b, i.lee(), i.lee(), "Leeward snow");
-            push(&mut v, ridge, (ridge + i.surcharge_ft).min(b), i.surcharge_psf, i.surcharge_psf, "Leeward surcharge");
+            push(&mut v, ridge, (ridge + i.surcharge().1).min(b), i.surcharge().0, i.surcharge().0, "Leeward surcharge");
             set("S", "unbalanced, right side lee", v);
         }
         if i.kind != RoofKind::Girder {
             let mut v = Vec::new();
             push(&mut v, a, ridge, i.lee(), i.lee(), "Leeward snow");
-            push(&mut v, (ridge - i.surcharge_ft).max(a), ridge, i.surcharge_psf, i.surcharge_psf, "Leeward surcharge");
+            push(&mut v, (ridge - i.surcharge().1).max(a), ridge, i.surcharge().0, i.surcharge().0, "Leeward surcharge");
             if i.kind != RoofKind::Rafter {
                 push(&mut v, ridge, b, i.windward(), i.windward(), "Windward snow");
             }
@@ -778,6 +799,9 @@ pub struct RoofResult {
     pub link: CaseLoads,
     pub ratio: f64,
     pub passes: bool,
+    /// A site value the check needs and does not have. It never passes then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<String>,
     pub notes: Vec<String>,
 }
 
@@ -1257,7 +1281,7 @@ pub fn check(i: &RoofInput) -> Result<RoofResult, String> {
         r.ridge = Some(ridge);
     }
     r.ratio = r.items.iter().map(|x| x.ratio).fold(0.0, f64::max);
-    r.passes = r.ratio <= 1.0;
+    r.passes = r.ratio <= 1.0 && r.missing.is_none();
     Ok(r)
 }
 
@@ -1286,7 +1310,8 @@ fn check_member(i: &RoofInput) -> Result<RoofResult, String> {
 
     // Bearing on the plate, and the tie. A truss has both at both ends.
     let mut items = Vec::new();
-    let mut notes = Vec::new();
+    let missing = i.missing();
+    let mut notes: Vec<String> = missing.iter().cloned().collect();
     let fc_perp = o.fc_perp.unwrap_or(crate::values(i.plate_species, Grade::No2).fc_perp);
     let b = 1.5 * i.plies_n();
     let (r_down, r_name) = if i.kind.is_truss() && combos[down[1]].high > combos[down[0]].low { (combos[down[1]].high, &combos[down[1]].name) } else { (combos[down[0]].low, &combos[down[0]].name) };
@@ -1363,7 +1388,7 @@ fn check_member(i: &RoofInput) -> Result<RoofResult, String> {
     if i.unbalanced && i.kind != RoofKind::Jack && !i.has_unbalanced() {
         notes.push("Unbalanced snow is not asked for at this slope: ASCE 7 7.6.1 covers 1/2 to 7 on 12.".into());
     }
-    if i.has_unbalanced() && i.surcharge_psf == 0.0 && i.lee_psf.is_none() {
+    if i.has_unbalanced() && i.surcharge().0 == 0.0 && i.lee_psf.is_none() {
         notes.push("The unbalanced snow has no leeward surcharge: take it from the snow criteria (hd γ/√S over 8/3 hd √S), or for a roof up to 20 ft wide enter pg on the lee side and 0 on the windward side.".into());
     }
     if i.step_at != StepAt::None && i.drift_psf <= 0.0 && i.sliding_psf <= 0.0 {
@@ -1434,7 +1459,8 @@ fn check_member(i: &RoofInput) -> Result<RoofResult, String> {
         links_plf,
         link,
         ratio,
-        passes: ratio <= 1.0,
+        passes: ratio <= 1.0 && missing.is_none(),
+        missing,
         notes,
     })
 }

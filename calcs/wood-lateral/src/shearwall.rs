@@ -180,7 +180,7 @@ impl Method for WoodShearwall {
 
     fn links(&self) -> &'static [ses_calc::LinkField] {
         const LINKS: &[ses_calc::LinkField] = &[
-            ses_calc::LinkField::new("/sds", "SDS", "seismic.sds", ""),
+            ses_calc::LinkField::new("/sds", "SDS", "seismic.sds", "").needed(),
             ses_calc::LinkField::new("/cd", "Deflection amplification Cd", "seismic.cd", ""),
         ];
         LINKS

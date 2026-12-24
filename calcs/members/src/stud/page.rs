@@ -97,7 +97,7 @@ pub fn page_of(i: &StudInput, r: &StudCheck) -> Option<Page> {
     p.input("loads", "s", "s", "Stud spacing", i.spacing_in, "in");
     p.input("loads", "ww", "ww", "Weight of the wall", i.wall_psf, "psf");
     p.input("loads", "pw", "pw", "Wind on the face (C&C, strength level)", i.stud_wind(), "psf");
-    p.input("loads", "SDS", "SDS", "Design spectral acceleration (0: not checked)", i.sds, "");
+    p.input("loads", "SDS", "SDS", "Design spectral acceleration (0: left out)", i.sds.unwrap_or(0.0), "");
     p.input("loads", "Ie", "Ie", "Seismic importance factor", i.ie, "");
     let line = ["wD", "wL", "wS", "wLr"];
     for (k, name) in ["Dead load", "Floor live load", "Snow", "Roof live load"].iter().enumerate() {
@@ -397,7 +397,7 @@ pub fn kernels(i: &StudInput, r: &StudCheck) -> Kernels {
                 wind_plf: r.get("wW")?,
                 seismic_plf: r.get("wE")?,
             };
-            let t = StudInput { sds: r.get("SDS")?, ..(*i).clone() };
+            let t = StudInput { sds: Some(r.get("SDS")?), ..(*i).clone() };
             let combos = combos_at(&rows(&t)?, &s, &f, &st, &l, f.cr);
             let mut out = vec![combos.iter().map(|c| c.p_lb).fold(0.0, f64::max)];
             if has_axial {
