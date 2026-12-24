@@ -799,20 +799,21 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             }
         }
         "wind_building_criteria" => {
-            // A two-story main block (low-rise: envelope) beside a tall
-            // narrow tower (directional), exposure C.
+            // A two-story main block (low-rise: envelope) beside a tower
+            // taller than the building is wide (directional), exposure C.
             let mut c = DesignCriteria::default();
             c.wind_site.wind_speed_mph = 115.0;
             c.wind_site.wind_exposure = ses_criteria::WindExposure::C;
             c.building.blocks = vec![
                 ses_criteria::Block { length: 60.0, width: 40.0, eave_ft: 20.0, pitch: 6.0, ridge: ses_criteria::Axis::X, ..ses_criteria::Block::new("b1", "Main") },
-                ses_criteria::Block { x: 60.0, length: 20.0, width: 20.0, eave_ft: 40.0, roof: ses_criteria::RoofForm::Flat, pitch: 0.0, ..ses_criteria::Block::new("b2", "Tower") },
+                ses_criteria::Block { x: 60.0, length: 20.0, width: 20.0, eave_ft: 45.0, roof: ses_criteria::RoofForm::Flat, pitch: 0.0, ..ses_criteria::Block::new("b2", "Tower") },
             ];
             out.push(Case::new("main_and_tower", to(c)));
+            out.push(Case::new("bailey", to(ses_criteria::examples::bailey())));
+            out.push(Case::new("bailey_2021", to(ses_criteria::examples::bailey_2021())));
         }
         "wind_cc_criteria" => {
-            // The same main block and tower: walls and the flat tower roof
-            // get C&C, the 6:12 main roof says why it has none yet.
+            // The same main block and tower: a 6:12 gable and a flat roof.
             let mut c = DesignCriteria::default();
             c.wind_site.wind_speed_mph = 115.0;
             c.wind_site.wind_exposure = ses_criteria::WindExposure::C;
@@ -821,6 +822,8 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 ses_criteria::Block { x: 60.0, length: 20.0, width: 20.0, eave_ft: 40.0, roof: ses_criteria::RoofForm::Flat, pitch: 0.0, ..ses_criteria::Block::new("b2", "Tower") },
             ];
             out.push(Case::new("main_and_tower", to(c)));
+            out.push(Case::new("bailey", to(ses_criteria::examples::bailey())));
+            out.push(Case::new("bailey_2021", to(ses_criteria::examples::bailey_2021())));
         }
         "seismic_building" => {
             use ses_criteria::{BuildingSurface, LiveLoadOccupancy, SurfaceKind};

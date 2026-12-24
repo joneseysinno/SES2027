@@ -8,7 +8,7 @@
 //! the sheet ran.
 
 use ses_calc::sketch::{Item, View};
-use ses_calc::work::{CheckRow, SUMMARY_KEY_ROWS, SecondLook, StepFigure, StepTable, Work, WorkStep};
+use ses_calc::work::{CheckRow, SUMMARY_KEY_ROWS, SecondLook, StepTable, Work, WorkStep};
 use ses_check::CalcError;
 
 use crate::frame::{Frame, Worked};
@@ -40,6 +40,9 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
     let mut out = CriteriaWork::default();
     // Pictures for a pod's steps, by the pod's title.
     let mut figures: Vec<(String, View)> = Vec::new();
+    // Wind: its own short list, checks and second looks.
+    let mut key = None;
+    let mut settled = Work::default();
     let sheet = match method {
         crate::SITE_ID => crate::evaluate_site_sheet_in(c, &frame).map(|s| {
             out.pods = s.pods;
@@ -93,11 +96,34 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
         }
         crate::WIND_BUILDING_ID => {
             let s = crate::wind_building(c, &frame);
+            figures = crate::wind_views::building_pictures(c, &s, &c.frame());
+            key = Some(crate::wind_views::building_key(c, &s));
+            let plain = c.frame();
+            settled = Work {
+                basis: crate::wind_audit::basis(&plain, "Ch. 26 to 28"),
+                checks: crate::wind_audit::building_checks(c, &s, &plain),
+                passes_on: crate::wind_views::building_table(c, &s),
+                diagram: own_items(s.views.clone()).into_iter().next(),
+                second: crate::wind_audit::building_second(c, &s, &plain),
+                ..Default::default()
+            };
             (out.pods, out.views, out.notes) = (s.pods, own_items(s.views), s.notes);
             Ok(())
         }
         crate::WIND_CC_ID => {
             let s = crate::wind_cc(c, &frame);
+            figures = crate::wind_views::cc_pictures(c, &s, &c.frame());
+            key = Some(crate::wind_views::cc_key(c, &s));
+            out.tables.extend(crate::wind_views::cc_table(c, &s));
+            let plain = c.frame();
+            settled = Work {
+                basis: crate::wind_audit::basis(&plain, "Ch. 26 and 30"),
+                checks: crate::wind_audit::cc_checks(c, &s, &plain),
+                passes_on: crate::wind_audit::cc_passes_on(c, &s),
+                diagram: s.views.first().cloned(),
+                second: crate::wind_audit::cc_second(c, &s, &plain),
+                ..Default::default()
+            };
             (out.pods, out.views, out.notes) = (s.pods, own_items(s.views), s.notes);
             Ok(())
         }
@@ -151,6 +177,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
     Some(sheet.map(|()| {
         out.work = steps(&out.pods, frame.worked());
         out.work.key = match method {
+            _ if key.is_some() => key.unwrap_or_default(),
             crate::SITE_ID => pick(&out.pods, SITE_KEY),
             crate::SNOW_ID => snow_key(&out.pods),
             crate::BUILDING_LOADS_ID => totals_key(&out.pods),
@@ -167,6 +194,11 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
         }
         out.work.basis = vec![c.adoption.label().to_string()];
         second_looks(method, c, &frame, &mut out);
+        let wind = matches!(method, crate::WIND_BUILDING_ID | crate::WIND_CC_ID);
+        if wind {
+            (out.work.basis, out.work.checks, out.work.passes_on) = (settled.basis, settled.checks, settled.passes_on);
+            out.work.second = settled.second;
+        }
         // The second picture of the one page: the spectrum, or the deepest drift.
         let deepest = out
             .pods
@@ -178,12 +210,14 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .and_then(|(p, _)| pod_picture(p));
         let lead = |v: &View| v.id == "design-spectrum" || deepest.as_deref() == Some(v.id.as_str());
-        out.work.diagram = figures.iter().map(|(_, v)| v).find(|v| lead(v)).cloned();
+        out.work.diagram = if wind { settled.diagram } else { figures.iter().map(|(_, v)| v).find(|v| lead(v)).cloned() };
         for (title, v) in figures {
             let of: Vec<&str> = out.work.steps.iter().filter(|s| s.group == title).map(|s| s.n.as_str()).collect();
             if !of.is_empty() {
-                let f = StepFigure::new(&of, v);
-                out.work.figures.push(f);
+                // Shared when two pods show the same picture.
+                for n in of.into_iter().map(str::to_string).collect::<Vec<_>>() {
+                    out.work.add_view(&n, v.clone());
+                }
             }
         }
         out
@@ -196,9 +230,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
 fn own_items(mut views: Vec<View>) -> Vec<View> {
     for v in &mut views {
         let items = &mut v.sketch.items;
-        if v.id == "wind-shear" {
-            items.retain(|i| !matches!(i, Item::Dim { .. }));
-        } else if v.id.starts_with("drift-") {
+        if v.id.starts_with("drift-") {
             // The drift's width reads in its label: its dimension line lies
             // on the labels around it.
             let mut width = String::new();
@@ -537,11 +569,16 @@ fn steps(pods: &[SheetPod], worked: Vec<Worked>) -> Work {
 /// A sheet shows arithmetic of its own beside the library's formulas (a
 /// level's share of V, 0.7E): kept with the rest, in the same order.
 pub(crate) fn hand(frame: &Frame, loc: &str, symbol: &str, formula: &str, subst: String, value: f64) {
+    hand_titled(frame, loc, "", symbol, formula, subst, value);
+}
+
+/// [`hand`] with the step's own title, for a number that is not a line.
+pub(crate) fn hand_titled(frame: &Frame, loc: &str, title: &str, symbol: &str, formula: &str, subst: String, value: f64) {
     if value.is_finite()
         && !subst.contains("NaN")
         && let Some(cite) = frame.cite("ASCE 7", loc)
     {
-        frame.note(|| Worked { cite, title: String::new(), symbol: symbol.into(), formula: formula.into(), subst, value, pod: String::new() });
+        frame.note(|| Worked { cite, title: title.into(), symbol: symbol.into(), formula: formula.into(), subst, value, pod: String::new() });
     }
 }
 
