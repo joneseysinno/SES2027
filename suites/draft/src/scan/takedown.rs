@@ -33,6 +33,8 @@ const STEP: f64 = 0.25;
 const ON_POST: f64 = 0.8;
 /// A footing no longer than this either way is a pad, ft.
 const SPOT: f64 = 5.0;
+/// A pier between two openings no wider than this is one load, ft.
+const PIER: f64 = 4.0;
 
 /// The surfaces a load can come from, as [`SurfaceLoads::kind`] says it.
 pub const ROOF: &str = "roof";
@@ -68,6 +70,102 @@ pub struct Patch {
     pub surface: &'static str,
     pub width: f64,
     pub length: f64,
+}
+
+/// What the end of a beam or header brings down.
+#[derive(Clone, Debug, PartialEq)]
+pub struct End {
+    pub beam: ThingId,
+    pub name: String,
+    /// The end the span is measured from.
+    pub first: bool,
+    pub span: f64,
+    /// How much of the end's reaction comes here: all of it, unless it lands
+    /// on a header that splits it.
+    pub part: f64,
+}
+
+/// What comes down at one place.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Down {
+    pub patches: Vec<Patch>,
+    pub ends: Vec<End>,
+    /// Everything it was read from.
+    pub from: BTreeSet<ThingId>,
+}
+
+impl Down {
+    fn add(&mut self, o: Down, part: f64) {
+        self.patches.extend(o.patches.into_iter().map(|p| Patch { length: p.length * part, ..p }));
+        self.ends.extend(o.ends.into_iter().map(|e| End { part: e.part * part, ..e }));
+        self.from.extend(o.from);
+    }
+}
+
+/// A point load on the wall over a continuous footing (ADR 0179), ft.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Landing {
+    pub label: String,
+    pub down: Down,
+    /// Its place along the wall.
+    pub at: f64,
+    /// Footing beside it, away from the opening, round a corner too; the
+    /// shorter way when there is no opening.
+    pub near: f64,
+    pub far: f64,
+    /// Clear width of the opening beside it; zero for none.
+    pub open: f64,
+    /// Length of the narrow pier between two openings it is on; zero for
+    /// none.
+    pub pier: f64,
+    /// The heaviest foot of wall on that footing.
+    pub wall: Vec<Strip>,
+}
+
+/// An opening in a wall: its header, and its clear width along the wall.
+struct Gap<'a> {
+    header: &'a Thing,
+    lo: f64,
+    hi: f64,
+}
+
+/// What is beside a point load on a wall.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Open {
+    /// Wall both ways.
+    None,
+    /// An opening this wide, on the side the wall runs up to, or back from.
+    Up(f64),
+    Down(f64),
+    /// A narrow pier this long, and half of it with half the opening past
+    /// it, each way.
+    Pier(f64, f64, f64),
+}
+
+struct OnWall {
+    label: String,
+    down: Down,
+    at: f64,
+    weight: f64,
+    open: Open,
+}
+
+/// A footing as it goes on past a corner.
+struct Past {
+    axis: usize,
+    line: f64,
+    from: f64,
+    up: bool,
+    /// To its end, or to the next load on it, whose weight is `next`.
+    length: f64,
+    next: Option<f64>,
+}
+
+impl OnWall {
+    /// The part of what lies between it and a load of `other` that is its.
+    fn share(&self, other: f64) -> f64 {
+        if self.weight + other > 0.0 { self.weight / (self.weight + other) } else { 0.5 }
+    }
 }
 
 /// A thing's box where it stands in the model, ft.
@@ -128,6 +226,11 @@ pub(crate) fn prop<'t>(t: &'t Thing, k: &str) -> Option<&'t str> {
 
 fn num(t: &Thing, k: &str) -> Option<f64> {
     prop(t, k)?.trim().parse().ok()
+}
+
+/// A member's name from its mark on: "B2-5 (W1.O1.O1)", to fit a table.
+fn short(name: &str) -> &str {
+    ["Header ", "Beam ", "Lintel "].iter().find_map(|k| name.strip_prefix(k)).unwrap_or(name)
 }
 
 pub(crate) fn is_header(t: &Thing) -> bool {
@@ -505,45 +608,323 @@ impl<'a> Takedown<'a> {
         Some(out)
     }
 
+    /// The bearing wall over a footing's line at `t` along it: the lowest
+    /// floor's, because what is above came with it.
+    fn wall_at(&self, axis: usize, line: f64, t: f64) -> Option<&Line> {
+        let floors = self.model.things.iter().filter(|t| t.kind.as_str().split('/').next() == Some("floor") && t.place.is_some());
+        floors.into_iter().find_map(|f| {
+            self.lines.iter().find(|l| {
+                l.on.as_ref() == Some(&f.id) && l.axis == axis && (l.at.mid(1 - axis) - line).abs() < SAME_LINE && l.at.lo[axis] <= t && t <= l.at.hi[axis] && self.model.get(&l.id).is_some_and(is_wall)
+            })
+        })
+    }
+
+    /// The openings with a header in the walls right over a footing's line.
+    fn gaps(&self, axis: usize, line: f64) -> Vec<Gap<'_>> {
+        let mut out: Vec<Gap> = self
+            .model
+            .things
+            .iter()
+            .filter(|t| is_header(t))
+            .filter_map(|h| {
+                let at = self.plan(&h.id)?;
+                let bearing = num(h, "bearing_in").unwrap_or(0.0) / 12.0;
+                let (lo, hi) = (at.lo[axis] + bearing, at.hi[axis] - bearing);
+                let wall = self.wall_at(axis, line, (lo + hi) / 2.0)?;
+                (hi > lo && h.parent.as_ref() == Some(&wall.id)).then_some(Gap { header: h, lo, hi })
+            })
+            .collect();
+        out.sort_by(|a, b| a.lo.total_cmp(&b.lo));
+        out
+    }
+
+    /// The point loads on the wall over the footing `id`: the ends of the
+    /// headers in it, and the posts and beam ends that stand on it. Two that
+    /// are neighbours share the footing between them by how much they weigh,
+    /// so no foot of soil holds two of them.
+    pub fn along(&self, id: &ThingId, weigh: &dyn Fn(&[Patch]) -> f64, foot: &dyn Fn(&[Strip]) -> f64) -> Vec<Landing> {
+        let Some(at) = self.plan(id) else { return Vec::new() };
+        let axis = at.long();
+        let line = at.mid(1 - axis);
+        let all = self.loads_on(axis, line, weigh);
+        let mut out = Vec::new();
+        for (k, l) in all.iter().enumerate().filter(|(_, l)| l.at > at.lo[axis] - 0.5 && l.at < at.hi[axis] + 0.5) {
+            // The length it has on one side, to the footing's end or its
+            // share of the way to the next load.
+            // The footing it runs on to past a corner: which way, its line,
+            // and the length used, end to end.
+            let turned = std::cell::RefCell::new(Vec::new());
+            let room = |up: bool| {
+                let next = if up { all.get(k + 1) } else { k.checked_sub(1).map(|j| &all[j]) };
+                let end = self.runs_to(axis, line, l.at, up);
+                match next.map(|n| ((n.at - l.at).abs(), n.weight)) {
+                    Some((d, w)) if d <= end => d * l.share(w),
+                    _ => {
+                        let past = self.round(axis, line, if up { l.at + end } else { l.at - end }, up, l, weigh);
+                        let Some(p) = past else { return end };
+                        let all = (end + p.length) * p.next.map_or(1.0, |w| l.share(w));
+                        let used = (all - end).max(0.0);
+                        turned.borrow_mut().push((p.axis, p.line, if p.up { p.from } else { p.from - used }, if p.up { p.from + used } else { p.from }));
+                        all
+                    }
+                }
+            };
+            let (near, far, open) = match l.open {
+                Open::None => {
+                    let (a, b) = (room(false), room(true));
+                    (a.min(b), a.max(b), 0.0)
+                }
+                Open::Pier(_, a, b) => (a.min(b), a.max(b), 0.0),
+                Open::Up(w) => {
+                    let past = self.runs_to(axis, line, l.at, true);
+                    (room(false), past, w.min(2.0 * past))
+                }
+                Open::Down(w) => {
+                    let past = self.runs_to(axis, line, l.at, false);
+                    (room(true), past, w.min(2.0 * past))
+                }
+            };
+            let pier = if let Open::Pier(p, ..) = l.open { p } else { 0.0 };
+            let (a, b) = match l.open {
+                Open::Up(_) => (l.at - near, l.at),
+                Open::Down(_) => (l.at, l.at + near),
+                Open::Pier(p, ..) => (l.at - p / 2.0, l.at + p / 2.0),
+                Open::None => (l.at - near, l.at + near),
+            };
+            let mut down = l.down.clone();
+            let mut wall = self.heaviest(axis, line, a, b, foot, &mut down.from);
+            for (axis, line, a, b) in turned.into_inner().into_iter().filter(|t| t.3 - t.2 > 0.01) {
+                let more = self.heaviest(axis, line, a, b, foot, &mut down.from);
+                if foot(&more) > foot(&wall) {
+                    wall = more;
+                }
+            }
+            out.push(Landing { label: l.label.clone(), down, at: l.at, near: near.max(0.0), far: far.max(0.0), open: open.max(0.0), pier, wall });
+        }
+        out
+    }
+
+    /// The heaviest foot of wall between `a` and `b` along a line, openings
+    /// left out.
+    fn heaviest(&self, axis: usize, line: f64, a: f64, b: f64, foot: &dyn Fn(&[Strip]) -> f64, from: &mut BTreeSet<ThingId>) -> Vec<Strip> {
+        let gaps = self.gaps(axis, line);
+        let n = (b - a).ceil().max(1.0) as usize;
+        let mut best: (f64, Vec<Strip>) = (0.0, Vec::new());
+        for t in (0..n).map(|k| a + (k as f64 + 0.5) * (b - a) / n as f64).filter(|t| !gaps.iter().any(|g| g.lo < *t && *t < g.hi)) {
+            let Some(w) = self.wall_at(axis, line, t) else { continue };
+            let strips = self.on_foot(w, t, from);
+            let weight = foot(&strips);
+            if weight > best.0 {
+                best = (weight, strips);
+            }
+        }
+        best.1
+    }
+
+    /// How far a continuous footing runs on from `x` along its line, over
+    /// all its pieces, ft.
+    fn runs_to(&self, axis: usize, line: f64, x: f64, up: bool) -> f64 {
+        let mut end = x;
+        for _ in 0..20 {
+            let next = self
+                .strips()
+                .filter(|p| p.long() == axis && (p.mid(1 - axis) - line).abs() < SAME_LINE)
+                .filter(|p| if up { p.lo[axis] < end + HUNG && p.hi[axis] > end + 0.01 } else { p.hi[axis] > end - HUNG && p.lo[axis] < end - 0.01 })
+                .map(|p| if up { p.hi[axis] } else { p.lo[axis] })
+                .reduce(|a, b| if up { a.max(b) } else { a.min(b) });
+            let Some(next) = next else { break };
+            end = next;
+        }
+        (end - x).abs()
+    }
+
+    /// The continuous footings.
+    fn strips(&self) -> impl Iterator<Item = Plan> + '_ {
+        self.model.things.iter().filter(|t| t.kind.as_str() == "support/footing").filter_map(|t| self.plan(&t.id)).filter(|p| p.hi[0] - p.lo[0] > SPOT || p.hi[1] - p.lo[1] > SPOT)
+    }
+
+    /// Where a footing ends at another that crosses it, or steps over to one
+    /// beside it, the bars turn the corner and the longer way goes on: its
+    /// length to its end or to the first load on it other than `l`.
+    fn round(&self, axis: usize, line: f64, end: f64, up: bool, l: &OnWall, weigh: &dyn Fn(&[Patch]) -> f64) -> Option<Past> {
+        let across = 1 - axis;
+        let first = |axis: usize, line: f64, from: f64, up: bool| {
+            let run = self.runs_to(axis, line, from, up);
+            self.loads_on(axis, line, weigh)
+                .iter()
+                .filter(|o| o.label != l.label && if up { o.at > from } else { o.at < from })
+                .map(|o| ((o.at - from).abs(), o.weight))
+                .filter(|o| o.0 <= run)
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map_or(Past { axis, line, from, up, length: run, next: None }, |(d, w)| Past { axis, line, from, up, length: d, next: Some(w) })
+        };
+        // A jog: the next one runs the same way, side by side with this.
+        let jog = self.strips().find(|p| {
+            let off = (p.mid(across) - line).abs();
+            let starts = if up { p.lo[axis] } else { p.hi[axis] };
+            p.long() == axis && off >= SAME_LINE && off < p.hi[across] - p.lo[across] + 0.25 && (starts - end).abs() < HUNG
+        });
+        if let Some(p) = jog {
+            return Some(first(axis, p.mid(across), end, up));
+        }
+        let turn = self.strips().find(|p| p.long() == across && (p.mid(axis) - end).abs() < HUNG && p.lo[across] - HUNG < line && line < p.hi[across] + HUNG)?;
+        [false, true].map(|up| first(across, turn.mid(axis), line, up)).into_iter().max_by(|a, b| a.length.total_cmp(&b.length))
+    }
+
+    /// Every point load on the walls along one line, in order.
+    fn loads_on(&self, axis: usize, line: f64, weigh: &dyn Fn(&[Patch]) -> f64) -> Vec<OnWall> {
+        let across = 1 - axis;
+        let gaps = self.gaps(axis, line);
+        let ends = |runs: usize, first: bool| match (runs, first) {
+            (0, true) => "left end",
+            (0, false) => "right end",
+            (_, true) => "lower end",
+            _ => "upper end",
+        };
+        let mut brought: Vec<Down> = gaps.iter().flat_map(|g| [true, false].map(|first| self.end(&g.header.id, first).unwrap_or_default())).collect();
+        let mut out: Vec<OnWall> = Vec::new();
+        // What stands on the wall itself; over an opening its header takes
+        // it to both ends, by the lever.
+        let mut stand = |x: f64, label: String, down: Down| {
+            if down.patches.is_empty() && down.ends.is_empty() {
+                return;
+            }
+            if let Some(k) = gaps.iter().position(|g| g.lo < x && x < g.hi) {
+                let part = (gaps[k].hi - x) / (gaps[k].hi - gaps[k].lo);
+                brought[2 * k].add(down.clone(), part);
+                brought[2 * k + 1].add(down, 1.0 - part);
+            } else {
+                out.push(OnWall { label, down, at: x, weight: 0.0, open: Open::None });
+            }
+        };
+        let things = || self.model.things.iter().filter_map(|t| Some((t, self.plan(&t.id)?)));
+        let here = |x: f64, t: &Thing| self.wall_at(axis, line, x).is_some_and(|w| w.on == t.parent);
+        for (t, p) in things().filter(|(t, _)| is_post(t)) {
+            let x = p.mid(axis);
+            // One over a pad of its own goes to the pad.
+            let pad = things().any(|(o, q)| o.kind.as_str() == "support/footing" && q.hi[0] - q.lo[0] < SPOT && q.hi[1] - q.lo[1] < SPOT && p.overlap(&q, 0) > 0.0 && p.overlap(&q, 1) > 0.0);
+            if !pad && (p.mid(across) - line).abs() < SAME_LINE && here(x, t) {
+                stand(x, t.name.clone(), self.post(&t.id).unwrap_or_default());
+            }
+        }
+        for (t, b) in things().filter(|(t, _)| is_beam(t)) {
+            let runs = b.long();
+            for first in [true, false] {
+                let mut end = [b.mid(0), b.mid(1)];
+                end[runs] = if first { b.lo[runs] } else { b.hi[runs] };
+                let post = things().any(|(o, q)| is_post(o) && o.parent == t.parent && (0..2).all(|k| (q.mid(k) - end[k]).abs() < ON_POST));
+                // A beam in line with the wall ends at the wall's end.
+                let x = if runs == axis { end[axis] + if first { -0.25 } else { 0.25 } } else { end[axis] };
+                if !post && (end[across] - line).abs() < SAME_LINE && here(x, t) {
+                    stand(x, format!("{}, {}", short(&t.name), ends(runs, first)), self.end(&t.id, first).unwrap_or_default());
+                }
+            }
+        }
+        for (k, g) in gaps.iter().enumerate() {
+            for (j, first) in [true, false].into_iter().enumerate() {
+                let down = std::mem::take(&mut brought[2 * k + j]);
+                let (at, open) = if first { (g.lo, Open::Up(g.hi - g.lo)) } else { (g.hi, Open::Down(g.hi - g.lo)) };
+                if !down.patches.is_empty() || !down.ends.is_empty() {
+                    out.push(OnWall { label: format!("{}, {}", short(&g.header.name), ends(axis, first)), down, at, weight: 0.0, open });
+                }
+            }
+        }
+        out.sort_by(|a, b| a.at.total_cmp(&b.at));
+        // A narrow pier between two openings is one load, and spreads under
+        // half of each.
+        for w in gaps.windows(2).filter(|w| w[1].lo - w[0].hi <= PIER) {
+            let (lo, hi) = (w[0].hi, w[1].lo);
+            let (in_it, rest): (Vec<_>, Vec<_>) = out.into_iter().partition(|l| l.at > lo - 0.01 && l.at < hi + 0.01);
+            out = rest;
+            let half = |g: &Gap| (hi - lo) / 2.0 + (g.hi - g.lo) / 2.0;
+            let label = in_it.iter().map(|l| l.label.as_str()).collect::<Vec<_>>().join(" and ");
+            let mut one = OnWall { label, down: Down::default(), at: (lo + hi) / 2.0, weight: 0.0, open: Open::Pier(hi - lo, half(&w[0]), half(&w[1])) };
+            for l in in_it {
+                one.down.add(l.down, 1.0);
+            }
+            out.push(one);
+            out.sort_by(|a, b| a.at.total_cmp(&b.at));
+        }
+        // Two at one place are one load.
+        let mut all: Vec<OnWall> = Vec::new();
+        for l in out {
+            match all.last_mut() {
+                Some(p) if l.at - p.at < SAME_LINE && (p.open == Open::None || l.open == Open::None) => {
+                    if p.open == Open::None {
+                        (p.at, p.open) = (l.at, l.open);
+                    }
+                    p.label = format!("{} and {}", p.label, l.label);
+                    p.down.add(l.down, 1.0);
+                }
+                _ => all.push(l),
+            }
+        }
+        for l in &mut all {
+            l.weight = weigh(&l.down.patches);
+        }
+        all
+    }
+
     /// The most a foot of `id` (a footing or a wall) carries from the wall
-    /// that stands over it: the strips there, walls included.
+    /// that stands over it: the strips there, walls included. The feet over
+    /// an opening are left out: their load goes to the header's ends, and
+    /// [`Self::along`] brings it (ADR 0179).
     pub fn under_wall(&self, id: &ThingId, weigh: &dyn Fn(&[Strip]) -> f64) -> Option<Carried> {
         let at = self.plan(id)?;
         let axis = at.long();
         let across = 1 - axis;
         let line = at.mid(across);
         let mut best: Option<(f64, Carried)> = None;
-        let floors: Vec<&Thing> = self.model.things.iter().filter(|t| t.kind.as_str().split('/').next() == Some("floor") && t.place.is_some()).collect();
+        let gaps = self.gaps(axis, line);
         let n = ((at.hi[axis] - at.lo[axis]) / 1.0).ceil().max(1.0) as usize;
         for k in 0..n {
             let t = at.lo[axis] + (k as f64 + 0.5) * (at.hi[axis] - at.lo[axis]) / n as f64;
-            for f in &floors {
-                let Some(w) = self.lines.iter().find(|l| {
-                    l.on.as_ref() == Some(&f.id) && l.axis == axis && (l.at.mid(across) - line).abs() < SAME_LINE && l.at.lo[axis] <= t && t <= l.at.hi[axis] && self.model.get(&l.id).is_some_and(is_wall)
-                }) else { continue };
-                let mut from: BTreeSet<ThingId> = [id.clone(), w.id.clone()].into();
-                let strip = |(label, surface, width): (String, &'static str, f64)| Strip { label, surface, width, from: 0.0, to: 1.0 };
-                let mut strips: Vec<Strip> = self.strips_at(Some(&f.id), axis, w.at.mid(across), t, &mut from, 0).into_iter().map(strip).collect();
-                let name = self.model.get(&w.id).map(|t| t.name.clone()).unwrap_or_default();
-                strips.push(strip((name, WALL, w.at.hi[2] - w.at.lo[2])));
-                let weight = weigh(&strips);
-                if best.as_ref().is_none_or(|b| weight > b.0) {
-                    best = Some((weight, Carried { span: 1.0, clear: false, strips, from }));
-                }
-                // The lowest floor with a wall there: what is above came with it.
-                break;
+            if gaps.iter().any(|g| g.lo < t && t < g.hi) {
+                continue;
+            }
+            let Some(w) = self.wall_at(axis, line, t) else { continue };
+            let mut from: BTreeSet<ThingId> = [id.clone(), w.id.clone()].into();
+            let strips = self.on_foot(w, t, &mut from);
+            let weight = weigh(&strips);
+            if best.as_ref().is_none_or(|b| weight > b.0) {
+                best = Some((weight, Carried { span: 1.0, clear: false, strips, from }));
             }
         }
         best.map(|b| b.1)
     }
 
+    /// What a foot of the wall `w` puts down at `t`, its own weight included.
+    fn on_foot(&self, w: &Line, t: f64, from: &mut BTreeSet<ThingId>) -> Vec<Strip> {
+        let strip = |(label, surface, width): (String, &'static str, f64)| Strip { label, surface, width, from: 0.0, to: 1.0 };
+        let mut strips: Vec<Strip> = self.strips_at(w.on.as_ref(), w.axis, w.at.mid(1 - w.axis), t, from, 0).into_iter().map(strip).collect();
+        let name = self.model.get(&w.id).map(|t| t.name.clone()).unwrap_or_default();
+        strips.push(strip((name, WALL, w.at.hi[2] - w.at.lo[2])));
+        strips
+    }
+
+    /// What one end of a beam or header brings down: each strip's length by
+    /// the lever.
+    fn end(&self, id: &ThingId, first: bool) -> Option<Down> {
+        let name = &self.model.get(id)?.name;
+        let c = self.beam(id)?;
+        let patches = c
+            .strips
+            .iter()
+            .filter_map(|s| {
+                let far = if first { c.span - (s.from + s.to) / 2.0 } else { (s.from + s.to) / 2.0 };
+                let length = (s.to - s.from) * far / c.span;
+                (length > 0.01).then(|| Patch { label: format!("{name}: {}", s.label), surface: s.surface, width: s.width, length })
+            })
+            .collect();
+        Some(Down { patches, ends: vec![End { beam: id.clone(), name: name.clone(), first, span: c.span, part: 1.0 }], from: c.from })
+    }
+
     /// What lands on a post: each beam end over it, and the length of
     /// beam it takes.
-    pub fn post(&self, id: &ThingId) -> Option<(Vec<Patch>, BTreeSet<ThingId>)> {
+    pub fn post(&self, id: &ThingId) -> Option<Down> {
         let at = self.plan(id)?;
         let on = self.model.get(id)?.parent.clone();
-        let mut out = Vec::new();
-        let mut from: BTreeSet<ThingId> = [id.clone()].into();
+        let mut out = Down { from: [id.clone()].into(), ..Down::default() };
         for t in self.model.things.iter().filter(|t| is_beam(t) && t.parent == on) {
             let Some(b) = self.plan(&t.id) else { continue };
             let axis = b.long();
@@ -555,17 +936,11 @@ impl<'a> Takedown<'a> {
             if first == last {
                 continue;
             }
-            let Some(c) = self.beam(&t.id) else { continue };
-            for s in &c.strips {
-                let far = if first { c.span - (s.from + s.to) / 2.0 } else { (s.from + s.to) / 2.0 };
-                let length = (s.to - s.from) * far / c.span;
-                if length > 0.01 {
-                    out.push(Patch { label: format!("{}: {}", t.name, s.label), surface: s.surface, width: s.width, length });
-                }
+            if let Some(e) = self.end(&t.id, first) {
+                out.add(e, 1.0);
             }
-            from.extend(c.from);
         }
-        Some((out, from))
+        Some(out)
     }
 
     /// Whether posts hold the beam up at an end.
@@ -627,12 +1002,13 @@ fn psf(surfaces: &[SurfaceLoads], kind: &str) -> f64 {
     of("dead") + of("live").max(of("roof_live")).max(of("snow"))
 }
 
-pub fn weight(strips: &[Strip], surfaces: &[SurfaceLoads]) -> f64 {
-    strips.iter().map(|s| psf(surfaces, s.surface) * s.width * (s.to - s.from)).sum()
-}
-
+/// A post's or header end's areas, by the same measure as [`weight`].
 pub fn patches(p: &[Patch], surfaces: &[SurfaceLoads]) -> f64 {
     p.iter().map(|s| psf(surfaces, s.surface) * s.width * s.length).sum()
+}
+
+pub fn weight(strips: &[Strip], surfaces: &[SurfaceLoads]) -> f64 {
+    strips.iter().map(|s| psf(surfaces, s.surface) * s.width * (s.to - s.from)).sum()
 }
 
 /// The place that governs a size used at all of `places`. One place that is
@@ -745,10 +1121,10 @@ mod tests {
     fn a_post_takes_half_of_each_beam_on_it() {
         let m = house();
         with(&m, |t| {
-            let (p, _) = t.post(&ThingId::new("p1")).unwrap();
+            let p = t.post(&ThingId::new("p1")).unwrap().patches;
             let area: f64 = p.iter().map(|a| a.width * a.length).sum();
             assert!((area - 6.0 * (6.0 + 4.0)).abs() < 0.3, "{p:?}");
-            let (end, _) = t.post(&ThingId::new("p0")).unwrap();
+            let end = t.post(&ThingId::new("p0")).unwrap().patches;
             assert!((end.iter().map(|a| a.width * a.length).sum::<f64>() - 36.0).abs() < 0.2, "{end:?}");
         });
     }
@@ -767,6 +1143,91 @@ mod tests {
             assert!((of(ROOF) - 17.0).abs() < 0.02, "half of 24 and half of 10: {c:?}");
             assert!((of(WALL) - 2.0).abs() < 0.02, "{c:?}");
         });
+    }
+
+    /// The house on its foundation, with a strip footing under the back wall.
+    fn founded() -> Model {
+        let mut m = house();
+        let mut ground = Thing::new("ground", "foundation", Level::Assembly);
+        ground.body = Body::new_box(Length::feet(20), Length::feet(24), Length::feet(1));
+        m.things[0].place = Some(Place { on: ThingId::new("ground"), face: "top".into(), at: [Length::ZERO; 2], gap: Length::ZERO, turn: 0, flip: false, locked: false });
+        m.things.insert(0, ground);
+        m.things.push(thing("strip", "support/footing", "ground", [0.0, 23.25, 20.0, 24.75], [-3.0, -2.0], &[]));
+        m
+    }
+
+    /// Nothing on the wall is lost on the way to its footing, and nothing
+    /// comes twice (ADR 0179).
+    #[test]
+    fn the_wall_and_its_headers_put_down_what_is_on_them_once() {
+        let mut m = founded();
+        for (id, lo, hi) in [("h1", 3.0, 7.0), ("h2", 10.0, 16.0)] {
+            let mut h = thing(id, "member/beam/header", "back", [lo - 0.125, 0.0, hi + 0.125, 0.5], [0.0, 1.0], &[("bearing_in", "1.5")]);
+            h.place.as_mut().unwrap().gap = Length::from_in_f64(-24.0);
+            m.things.push(h);
+        }
+        // A beam from the front wall to the back one, over the second opening.
+        m.things.push(thing("cross", "member/beam", "f", [11.4, 0.0, 11.6, 24.0], [8.0, 9.0], &[]));
+        with(&m, |t| {
+            let id = ThingId::new("strip");
+            let psf = |s: &str| match s { ROOF => 100.0, FLOOR => 50.0, _ => 10.0 };
+            let foot = |x: f64| t.on_foot(t.wall_at(0, 24.0, x).unwrap(), x, &mut BTreeSet::new()).iter().map(|s| psf(s.surface) * s.width).sum::<f64>();
+            let n = 4000;
+            let dx = 20.0 / n as f64;
+            let place = |k: usize| (k as f64 + 0.5) * dx;
+            let above: f64 = (0..n).map(|k| foot(place(k)) * dx).sum();
+            let open = |x: f64| (3.0..7.0).contains(&x) || (10.0..16.0).contains(&x);
+            let line: f64 = (0..n).filter(|k| !open(place(*k))).map(|k| foot(place(k)) * dx).sum();
+            let areas = |p: &[Patch]| p.iter().map(|p| psf(p.surface) * p.width * p.length).sum::<f64>();
+            let points = t.along(&id, &areas, &|_| 1.0);
+            assert_eq!(points.len(), 3, "{points:#?}");
+            let of = |d: &Down| areas(&d.patches);
+            let down: f64 = points.iter().map(|p| of(&p.down)).sum();
+            let beam = of(&t.end(&ThingId::new("cross"), false).unwrap());
+            // The wall below each header's underside (7 ft of 9) is not there.
+            let gone = 10.0 * 7.0 * (4.0 + 6.0);
+            assert!((line + down - (above + beam - gone)).abs() < 0.002 * above, "{line} + {down} against {above} + {beam} - {gone}");
+            // The pier from 7 to 10 is one load, with half of each opening.
+            let near: Vec<f64> = points.iter().map(|p| (p.near * 100.0).round() / 100.0).collect();
+            assert_eq!(near, [3.0, 3.5, 4.0]);
+            assert_eq!(points.iter().map(|p| p.open.round()).collect::<Vec<_>>(), [4.0, 0.0, 6.0]);
+            assert_eq!(points.iter().map(|p| p.pier.round()).collect::<Vec<_>>(), [0.0, 3.0, 0.0]);
+            assert!(points.iter().all(|p| p.wall.len() == 2), "the roof and the wall: {points:#?}");
+            // The worst foot is not one over an opening, and holds no header.
+            let c = t.under_wall(&id, &|s| s.iter().map(|s| psf(s.surface) * s.width).sum()).unwrap();
+            assert!(c.strips.iter().all(|s| !s.label.contains("h1") && !s.label.contains("h2")));
+        });
+    }
+
+    /// Two loads on one length of wall never count the same foot of it, and
+    /// a corner is not the end of a footing.
+    #[test]
+    fn neighbours_share_the_footing_and_it_turns_the_corner() {
+        let mut m = founded();
+        for (id, x) in [("near", 5.0), ("far", 15.0)] {
+            m.things.push(thing(id, "member/beam", "f", [x - 0.1, 0.0, x + 0.1, 24.0], [8.0, 9.0], &[]));
+        }
+        let id = ThingId::new("strip");
+        let ends = |m: &Model| with(m, |t| t.along(&id, &|_| 1.0, &|_| 1.0)).iter().map(|l| ((l.near * 10.0).round() / 10.0, (l.far * 10.0).round() / 10.0)).collect::<Vec<_>>();
+        assert_eq!(ends(&m), [(5.0, 5.0), (5.0, 5.0)], "the 10 ft between them is half each one's");
+        m.things.push(thing("side", "support/footing", "ground", [-0.75, 0.0, 0.75, 24.0], [-3.0, -2.0], &[]));
+        assert_eq!(ends(&m)[0], (5.0, 29.0), "24 ft more round the corner");
+    }
+
+    #[test]
+    fn a_post_in_a_wall_lands_on_its_footing_unless_a_pad_takes_it() {
+        let mut m = founded();
+        m.things.push(thing("cross", "member/beam", "f", [7.9, 0.0, 8.1, 24.0], [8.0, 9.0], &[]));
+        let id = ThingId::new("strip");
+        let one = with(&m, |t| t.along(&id, &|p| p.len() as f64, &|_| 1.0));
+        assert_eq!((one.len(), one[0].open, one[0].down.ends.len()), (1, 0.0, 1), "{one:#?}");
+        assert!((one[0].near - 8.0).abs() < 0.01 && (one[0].far - 12.0).abs() < 0.01);
+        // With a post drawn under the end, the same load, once.
+        m.things.push(thing("king", "member/column/post", "f", [7.8, 23.8, 8.2, 24.2], [0.0, 9.0], &[]));
+        let posted = with(&m, |t| t.along(&id, &|p| p.len() as f64, &|_| 1.0));
+        assert_eq!((posted.len(), &posted[0].down.patches), (1, &one[0].down.patches));
+        m.things.push(thing("pad", "support/footing", "ground", [7.0, 23.0, 9.0, 25.0], [-3.0, -2.0], &[]));
+        assert!(with(&m, |t| t.along(&id, &|p| p.len() as f64, &|_| 1.0)).is_empty(), "the pad has it");
     }
 
     #[test]

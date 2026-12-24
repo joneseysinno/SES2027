@@ -6361,6 +6361,7 @@ dependencies = [
  "ses-bigraph",
  "ses-building",
  "ses-calc",
+ "ses-concrete",
  "ses-criteria",
  "ses-draw",
  "ses-framing",

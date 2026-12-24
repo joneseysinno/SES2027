@@ -663,6 +663,9 @@ textarea.eng-box { min-height: 90px; width: 100%; max-width: none; }
    The margin takes the width back, so the column itself does not move. */
 .it .it-cell .eng-cell .eng-slot:not(.text) .eng-box:focus { min-width: 14ch; margin-right: -14ch; position: relative; z-index: 3; }
 .it .it-cell .eng-cell .eng-slot.text .eng-box { min-width: 10ch; padding-left: 6px; padding-right: 2px; }
+/* Loads in pounds: room for five digits, and for the member's name. */
+#cf-points .it .it-cell .eng-cell .eng-slot:not(.text) .eng-box:not(:focus) { min-width: 50px; }
+#cf-points .it .it-cell .eng-cell .eng-slot.text .eng-box { min-width: 17ch; }
 .it-cell .eng-slot:not(.text) .eng-box { text-align: center; }
 /* A dropdown looks like the boxes beside it. */
 .it .it-cell .eng-cell .eng-slot select.eng-box.choice {

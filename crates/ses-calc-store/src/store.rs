@@ -89,6 +89,24 @@ struct BindingRec {
     lost: bool,
 }
 
+/// The sheets on a drawn member, read straight from the graph: the drawing's
+/// reader needs them before the calc store it feeds exists.
+pub struct SheetReader(pub Arc<dyn Graph>);
+
+impl ses_ports::MemberSheets for SheetReader {
+    fn sheets_on(&self, thing: NodeRef) -> SesResult<Vec<ses_ports::MemberSheet>> {
+        let mut out = Vec::new();
+        for edge in self.0.edges_at(&thing, Some(kinds::CHECK_OF))? {
+            let Some(sheet) = edge.role("check").filter(|_| edge.role("thing") == Some(thing)) else { continue };
+            let rec: Option<Rec> = record::read(self.0.as_ref(), sheet, kinds::INPUT)?;
+            out.extend(rec.map(|r| ses_ports::MemberSheet { sheet, method: r.calculator, input: r.input }));
+        }
+        out.sort_by_key(|s| s.sheet);
+        out.dedup_by_key(|s| s.sheet);
+        Ok(out)
+    }
+}
+
 /// A calc node as the store works with it (stored as a CBOR body plus
 /// edges, see `store/record.rs`). The serde shape is the old JSON record,
 /// read only by `store/legacy.rs`.

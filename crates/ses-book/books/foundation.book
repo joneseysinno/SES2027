@@ -322,21 +322,42 @@ limits
 hand
   Read them off the section.
 
+topic pointloads | Point loads along the wall
+steps Point loads along the wall
+cite aci-318-19 @ 13.3.2.1 | The stem and footing carry them as a beam.
+idea
+  A header, a post or a beam sets its load down in one spot. Each spot along the wall is checked, and the worst is worked in the steps that follow.
+derivation
+  Each load is the beam's share of the roof, floors and wall over it, by the lever, with the beam's own weight and what is typed on its sheet.
+why
+  A wall footing can be fine under the wall and too short beside a garage door. The wall load over an opening is already in the header's ends, so counting it on the footing as well would count it twice.
+assumes
+  - Neighbours share the footing between them by weight, so no foot of soil holds two loads.
+  - Bars are lapped round corners and jogs, so the footing carries on past them.
+limits
+  - The short wall under a window sill is not counted.
+  - A girder truss's reaction comes from its maker. Add a row for it.
+hand
+  Add up the wall outside the openings and the point loads. It must be what was put on the wall.
+
 topic pointload | Point load spread along the wall
 steps Point load spread along the wall
 eq s = P / (q_a B − w) ≤ 2a
+eq beside an opening: a = P / (r_a + √(r_a r_b));  b = P / (r_b + √(r_a r_b))
 cite asce-7-22 @ 2.4.1 | The governing allowable stress row.
 cite ibc-2024 @ 1806.2 | Allowable bearing.
 idea
   The wall uses part of the soil under it. A post beside an opening takes what is left, so it needs a length of footing to find enough.
 derivation
-  The spare capacity is q_a B − w for each foot. The load needs P/spare feet, half on each side.
+  The spare capacity is q_a B − w for each foot. The load needs P/spare feet, half on each side. Beside an opening the two sides have different soil left: r_a under the wall, r_b under the opening, where only the footing, stem and soil weigh. They must add up to the load, r_a a + r_b b = P, and balance about it, r_a a² = r_b b².
 why
   The old habit of spreading at 45 degrees through the stem ignores how busy the soil already is. This one asks the soil.
 assumes
   - The stem and footing are stiff enough to spread the load. The grade beam step proves it.
+  - The stem and footing run on under the opening. Where the stem is cut down, enter the lower height.
 limits
-  - One point load at a time. Two posts closer than s share the same soil: enter their sum.
+  - Under an opening, only half its width is used: the other side has a load too.
+  - Two loads you type closer than s share the same soil: enter their sum. Loads from the drawing are shared out already.
 hand
   P ÷ (q_a B − wall load).
 

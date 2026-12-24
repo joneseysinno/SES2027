@@ -100,6 +100,9 @@ pub struct TypedLoad {
 /// Where a method takes the load rows the drawing works out.
 pub const DRAWN_LOADS: &str = "/drawn_loads";
 
+/// A drawn row that is gone, with a typed one after it.
+const GONE: &str = "No longer drawn";
+
 /// Put the drawing's rows in the list at `path`, in place of the ones it
 /// gave before. Rows an engineer added stay where they are, because an
 /// expression typed in one goes by its place (`/loads/2/dead`): a drawn row
@@ -110,10 +113,10 @@ pub fn put_drawn(input: &mut Value, path: &str, rows: Value) -> bool {
     let mut out = input.pointer(path).and_then(Value::as_array).cloned().unwrap_or_default();
     let mut new = rows.into_iter();
     for r in out.iter_mut().filter(|r| is_drawn(r)) {
-        *r = new.next().unwrap_or_else(|| serde_json::json!({ "label": "No longer drawn", "drawn": true }));
+        *r = new.next().unwrap_or_else(|| serde_json::json!({ "label": GONE, "drawn": true }));
     }
     out.extend(new);
-    while out.last().is_some_and(|r| is_drawn(r) && r.get("cases").is_none()) {
+    while out.last().is_some_and(|r| is_drawn(r) && r.get("label").and_then(Value::as_str) == Some(GONE)) {
         out.pop();
     }
     crate::schema::set(input, path, Value::Array(out))
