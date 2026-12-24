@@ -308,7 +308,7 @@ fn summary_rows(r: &WoodShearwallResult) -> Vec<(String, String)> {
     });
     if let Some(s) = &r.strap {
         rows.push(row("Corner straps", format!("{} ({:.2}), {} lb each", s.model, s.ratio, n0(s.force_lb))));
-        rows.push(row("Straps past the corner", format!("up to {} in ({:.2} of the room)", n0(s.reach_in), s.length_ratio)));
+        rows.push(row("Strap and blocking past the corner", format!("up to {} in ({:.2} of the room)", n0(s.reach_in), s.length_ratio)));
     }
     rows.push(row("End post compression", format!("{} lb (post {:.2}, plate {:.2})", n0(r.governing_compression_lb), r.compression_ratio, r.plate_ratio)));
     if let Some(b) = &r.bolts {
@@ -403,9 +403,10 @@ fn zone_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
             vec![
                 format!("{} {}", z.opening_index + 1, if z.left { "left" } else { "right" }),
                 n0(z.force_lb),
-                if z.across { "across the pier".into() } else { format!("{} in", n0(z.reach_in)) },
+                format!("{} in{}", n0(z.reach_in), if z.across { ", across" } else { "" }),
+                format!("{} in", n0(z.block_in)),
                 format!("{} in", n0(z.pier_ft * 12.0)),
-                format!("{} of {}", n0(z.beside_plf.max(z.nails_plf)), n0(z.allow_plf)),
+                format!("{} of {}", n0(z.plf_at(z.reach_in.max(1.0) / 12.0)), n0(z.allow_plf)),
                 z.governs.clone(),
                 format!("{:.2}", z.ratio),
             ]
@@ -413,8 +414,8 @@ fn zone_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
         .collect()
 }
 
-const ZONE_TITLE: &str = "How far each corner strap runs into the pier";
-const ZONE_HEAD: [&str; 7] = ["Corner", "Force, lb", "Past the corner", "Pier", "Sub-region, plf", "Governs", "D/C"];
+const ZONE_TITLE: &str = "How far each corner strap and its blocking run into the pier";
+const ZONE_HEAD: [&str; 8] = ["Corner", "Force, lb", "Strap", "Blocking", "Pier", "Sheathing, plf", "Governs", "D/C"];
 
 const PIER_HEAD: [&str; 9] = ["#", "Width, ft", "h/b", "Factor", "v wind, plf", "v seis, plf", "Arm, ft", "T wind / seis, lb", "C wind / seis, lb"];
 
@@ -530,10 +531,7 @@ fn report_body(rep: &mut ses_report::Report, r: &WoodShearwallResult, ways: &[Wa
 #[component]
 pub fn WoodShearwallResultView(result: WoodShearwallResult) -> Element {
     rsx! {
-        Verdict { passes: Some(result.passes), subject: format!("demand/capacity {:.2}", result.demand_capacity_ratio) }
-        if let Some(why) = result.missing.clone() {
-            Banner { tone: Tone::Bad, message: why }
-        }
+        Verdict { passes: Some(result.passes), missing: result.missing.clone(), subject: format!("demand/capacity {:.2}", result.demand_capacity_ratio) }
         if !line_rows(&result).is_empty() {
             div { class: "rs-group", {LINE_TITLE} }
             ResultTable { head: strings(&LINE_HEAD), rows: line_rows(&result) }

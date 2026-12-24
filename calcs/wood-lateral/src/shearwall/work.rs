@@ -11,7 +11,7 @@ use ses_calc::work::{StepTable, Work};
 use ses_wood::shearwall::own::Factors;
 use ses_wood::shearwall::{wall_name, DesignMethod, PierForces, WoodShearwallInput, WoodShearwallResult, applied_story};
 
-use super::describe::{built, line_view, share_view, strap_view, transfer_view};
+use super::describe::{built, line_view, share_view, strap_fall_view, strap_view, transfer_view};
 
 /// The pier with the most tension under its governing load: the uplift case
 /// (`full` false) or the compression case.
@@ -184,6 +184,9 @@ fn of_wall(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Work {
         let has = |list: &[&str]| list.iter().any(|x| t.contains(x));
         if has(&["Strap length"]) {
             w.add_view(&n, strap_view(i, r));
+            if let Some(v) = strap_fall_view(r) {
+                w.add_view(&n, v);
+            }
         } else if let (true, Some(tr)) = (has(&["Force-transfer"]), &r.transfer) {
             w.add_view(&n, transfer_view(i, tr));
         } else if has(&["equal deflection", "Portal frame capacity"]) {
@@ -211,7 +214,7 @@ fn of_wall(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Work {
     ];
     if let Some(s) = &r.strap {
         w.key.push(("Corner straps".into(), format!("{} for {} lb", s.model, num(s.force_lb))));
-        w.key.push(("Straps past the corner".into(), super::opened::strap_lengths(r)));
+        w.key.push(("Strap and blocking past the corner".into(), super::opened::strap_lengths(r)));
     }
     if r.piers.len() > 1 && r.piers.iter().any(|p| p.share_wind + p.share_seismic > 0.0) {
         w.key.push(("Shear on each pier (ASD)".into(), super::opened::shares(r)));

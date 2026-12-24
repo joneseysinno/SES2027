@@ -15,6 +15,9 @@ Context: piers of one segmented wall shared by equal deflection. A line made of 
 * **Every wall is checked in full** under its part, by the same code as a wall alone, and one that fails fails the line. Its steps print after the main wall's as "W1-3.1", and on the one page its worst check speaks for it.
 * **A wall with a seismic load and no SDS does not pass**, unless both dead load factors SDS goes into are typed. The result says so first.
 
+* **Strap and blocking run until the sheathing can take it** (aj, 2026-12-24: "it is just statics ... we have to block and strap the full length or until the force is reduce to the acceptable plf"). The length is the longest that the shear beside the opening, above and below it, and along the nails ask for, or the strap's own nails. The results give the blocking beside the strap and how the force falls along both. The shape limit h_o / s of 3.5 from ADR 0168 was a judgment, not statics, so it is off unless typed.
+* **When the full pier is not enough** the sheet says what the sheathing would carry there and what would fix it.
+
 ## Left
 
 * The published deflections are not of one kind: T555's mean is of narrow piers and comes out softer than the perforated equation for a like wall, so a force-transfer wall in a mixed line may be given too little. Its strength is seldom what governs; where it is, check it at its part by length too.

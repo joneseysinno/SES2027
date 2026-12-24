@@ -499,9 +499,9 @@
             "ratio": 1.355463347164592,
             "text": "opening 1 right: 1.36 ft needed, nails into the sheathing = 1.36"
           },
-          "formula": "v0 = V / L; s1 = v0 T / (va − v0); s2 = v0 T ho / (hb (va + v0)); s3 = F / va; s4 = ho / 3.5; s5 = Lnails; s = max(s1, s2, s3, s4, s5)",
+          "formula": "v0 = V / L; s1 = v0 T / (va − v0); s2 = v0 T ho / (hb (va + v0)); s3 = F / va; s4 = Lnails; s = max(s1, s2, s3, s4)",
           "n": "5.2",
-          "note": "Worked at opening 1 right under seismic. Past the corner: opening 1 left: 12 in; opening 1 right: 12 in. The sub-region is the part of the pier, s wide, that takes the strap's force into the sheathing. Beyond it the wall carries v0, as if there were no opening. T is the length of opening this pier answers for. The equations are APA T555's own with s in place of the pier's width, so the strap's force is counted once. Run flat blocking the same length, nailed to the sheathing at the edge spacing, and end it on a stud. Below a door there is no strap: the sill plate does its work. It does not fit: use closer nailing or sheathe both faces, which shortens s, or a longer strap; if the pier itself is too short, widen it, or design the wall as separate piers.",
+          "note": "Worked at opening 1 right under seismic. Strap and blocking past the corner: opening 1 left: 12 in; opening 1 right: 12 in. At the corner the strap and its blocking hold more than the sheathing can take, so both run on, nailed to the sheathing at the edge spacing, until the force is spread to va or less, or across the whole pier if it never is. The part of the pier beside them, s wide, takes the force; beyond it the wall carries v0, as if there were no opening. T is the length of opening this pier answers for. The equations are APA T555's own with s in place of the pier's width, so the strap's force is counted once. End the blocking on a stud. Below a door there is no strap: the sill plate does its work. Stopped at 12 in, the sheathing would carry 583 plf and may carry 430. Run a longer strap and its blocking 17 in past the corner.",
           "refs": [
             {
               "confirm": true,
@@ -510,7 +510,7 @@
               "title": "Force transfer around openings"
             }
           ],
-          "result": "s1 = 1.17 ft; s2 = 0.42 ft; s3 = 1.36 ft; s4 = 1.14 ft; s5 = 1.00 ft; s = 1.36 ft",
+          "result": "s1 = 1.17 ft; s2 = 0.42 ft; s3 = 1.36 ft; s4 = 1.00 ft; s = 1.36 ft",
           "subst": "F = 583 lb; v0 = 131.2 plf; va = 430.4 plf; T = 2.67 ft; ho = 4.00 ft; hb = 6.00 ft; Lnails = 1.00 ft",
           "title": "Strap length into the pier"
         },
@@ -667,26 +667,31 @@
           "band_ft": 6.0,
           "base_plf": 131.25,
           "beside_plf": 306.24999999999994,
+          "block_in": 12.0,
           "corner_plf": 14.58333333333334,
+          "down_ft": 0.6777316735822958,
           "force_lb": 291.66666666666663,
-          "governs": "shape of the sub-region",
+          "full_plf": 175.0,
+          "governs": "strap's own nails",
           "height_ft": 4.0,
           "left": true,
           "load": "seismic",
           "nails_plf": 291.66666666666663,
           "need_beside_ft": 0.5850746268656716,
           "need_corner_ft": 0.2077371489136195,
-          "need_ft": 1.1428571428571428,
+          "need_ft": 1.0,
           "need_nails_ft": 0.6777316735822958,
-          "need_shape_ft": 1.1428571428571428,
+          "need_shape_ft": 0.0,
           "need_strap_ft": 1.0,
           "opening_index": 0,
           "pier_ft": 4.0,
           "pier_index": 0,
-          "ratio": 1.1428571428571428,
+          "ratio": 1.0,
           "reach_in": 12.0,
           "share_ft": 1.3333333333333333,
-          "stud_lb": 350.0
+          "stud_lb": 350.0,
+          "taken_ft": 1.3333333333333333,
+          "taken_lb": 291.66666666666663
         },
         {
           "across": false,
@@ -694,8 +699,11 @@
           "band_ft": 6.0,
           "base_plf": 131.25,
           "beside_plf": 481.25000000000006,
+          "block_in": 12.0,
           "corner_plf": -102.08333333333334,
+          "down_ft": 1.355463347164592,
           "force_lb": 583.3333333333334,
+          "full_plf": 175.00000000000003,
           "governs": "nails into the sheathing",
           "height_ft": 4.0,
           "left": false,
@@ -705,7 +713,7 @@
           "need_corner_ft": 0.41547429782723905,
           "need_ft": 1.355463347164592,
           "need_nails_ft": 1.355463347164592,
-          "need_shape_ft": 1.1428571428571428,
+          "need_shape_ft": 0.0,
           "need_strap_ft": 1.0,
           "opening_index": 0,
           "pier_ft": 8.0,
@@ -713,7 +721,9 @@
           "ratio": 1.355463347164592,
           "reach_in": 12.0,
           "share_ft": 2.666666666666667,
-          "stud_lb": 700.0
+          "stud_lb": 700.0,
+          "taken_ft": 2.666666666666667,
+          "taken_lb": 583.3333333333334
         }
       ],
       "straps": [

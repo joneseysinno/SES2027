@@ -540,7 +540,7 @@ pub(super) fn wall(typed: &WoodShearwallInput, keep: Option<&Holdown>) -> Result
     // Without SDS the vertical seismic part is unknown, unless the engineer
     // typed both dead load factors it goes into.
     let missing = (input.sds.is_none() && seismic_lb > 0.0 && (input.own.f_de.is_none() || input.own.f_dce.is_none()))
-        .then(|| "SDS is missing, so this wall does not pass: the vertical seismic part 0.7 (0.2 SDS D) is left out and the hold-down tension is low. Type SDS or link it to the seismic criteria.".to_string());
+        .then(|| crate::own::missing("SDS", "the vertical seismic part 0.7 (0.2 SDS D) is left out and the hold-down tension is low"));
     let mut assumptions: Vec<String> = missing.iter().cloned().collect();
     assumptions.extend(notes(input, &f, combined.vn));
     if !set.is_empty() {
@@ -961,7 +961,7 @@ fn strap_steps(sh: &mut Sheet, input: &WoodShearwallInput, geom: &Geometry, pier
         strap_zone::Load { name: "wind", transfer: &t.wind, base_plf: t.base.w, allow: allow.iter().map(|a| a.w).collect() },
         strap_zone::Load { name: "seismic", transfer: &t.seismic, base_plf: t.base.e, allow: allow.iter().map(|a| a.e).collect() },
     ];
-    let slim = input.own.strap_slim.unwrap_or(strap_zone::SLIM);
+    let slim = input.own.strap_slim;
     let bare = strap_zone::needs(geom, piers, &loads, slim);
     let fitted = |s: &ses_hardware::OpeningStrap| {
         let mut z = bare.clone();
@@ -1006,15 +1006,26 @@ fn strap_steps(sh: &mut Sheet, input: &WoodShearwallInput, geom: &Geometry, pier
             "Strap length into the pier".into(),
             vec![sdpws("4.3.5.2", "Force transfer around openings")],
             [
-                format!("v0 = V / L; s1 = v0 T / (va − v0); s2 = v0 T ho / (hb (va + v0)); s3 = F / va; s4 = ho / {}; s5 = Lnails; s = max(s1, s2, s3, s4, s5)", short(slim)),
+                match slim {
+                    Some(r) => format!("v0 = V / L; s1 = v0 T / (va − v0); s2 = v0 T ho / (hb (va + v0)); s3 = F / va; s4 = Lnails; s5 = ho / {}; s = max(s1, s2, s3, s4, s5)", short(r)),
+                    None => "v0 = V / L; s1 = v0 T / (va − v0); s2 = v0 T ho / (hb (va + v0)); s3 = F / va; s4 = Lnails; s = max(s1, s2, s3, s4)".into(),
+                },
                 format!(
                     "F = {:.0} lb; v0 = {:.1} plf; va = {:.1} plf; T = {:.2} ft; ho = {:.2} ft; hb = {:.2} ft; Lnails = {:.2} ft",
                     z.force_lb, z.base_plf, z.allow_plf, z.share_ft, z.height_ft, z.band_ft, z.need_strap_ft
                 ),
-                format!("s1 = {:.2} ft; s2 = {:.2} ft; s3 = {:.2} ft; s4 = {:.2} ft; s5 = {:.2} ft; s = {:.2} ft", z.need_beside_ft, z.need_corner_ft, z.need_nails_ft, z.need_shape_ft, z.need_strap_ft, z.need_ft),
+                format!(
+                    "s1 = {:.2} ft; s2 = {:.2} ft; s3 = {:.2} ft; s4 = {:.2} ft; {}s = {:.2} ft",
+                    z.need_beside_ft,
+                    z.need_corner_ft,
+                    z.need_nails_ft,
+                    z.need_strap_ft,
+                    if slim.is_some() { format!("s5 = {:.2} ft; ", z.need_shape_ft) } else { String::new() },
+                    z.need_ft
+                ),
             ],
             check(worst, format!("{}: {:.2} ft needed, {} = {worst:.2}", side(z), z.need_ft, z.governs)),
-            &format!("Worked at {} under {}. Past the corner: {}. {}", side(z), z.load, all.join("; "), zone_note(z, worst)),
+            &format!("Worked at {} under {}. Strap and blocking past the corner: {}. {}", side(z), z.load, all.join("; "), zone_note(z, worst)),
         );
         sh.ratio("Strap length", worst);
     }
@@ -1024,15 +1035,27 @@ fn strap_steps(sh: &mut Sheet, input: &WoodShearwallInput, geom: &Geometry, pier
 }
 
 fn zone_note(z: &StrapZone, worst: f64) -> String {
-    let how = "The sub-region is the part of the pier, s wide, that takes the strap's force into the sheathing. Beyond it the wall carries v0, as if there were no opening. T is the length of opening this pier answers for. The equations are APA T555's own with s in place of the pier's width, so the strap's force is counted once. Run flat blocking the same length, nailed to the sheathing at the edge spacing, and end it on a stud. Below a door there is no strap: the sill plate does its work.";
-    let cure = if worst <= 1.0 + 1e-9 {
-        ""
-    } else if z.across {
-        " It does not fit: the straps from both sides need more than this pier. Run one strap across it, and nail the sheathing closer or sheathe both faces."
+    let how = "At the corner the strap and its blocking hold more than the sheathing can take, so both run on, nailed to the sheathing at the edge spacing, until the force is spread to va or less, or across the whole pier if it never is. The part of the pier beside them, s wide, takes the force; beyond it the wall carries v0, as if there were no opening. T is the length of opening this pier answers for. The equations are APA T555's own with s in place of the pier's width, so the strap's force is counted once. End the blocking on a stud. Below a door there is no strap: the sill plate does its work.";
+    format!("{how}{}", zone_trouble(z, worst).map_or(String::new(), |t| format!(" {t}")))
+}
+
+/// What is wrong at the worst corner, and what would put it right.
+fn zone_trouble(z: &StrapZone, worst: f64) -> Option<String> {
+    if worst <= 1.0 + 1e-9 {
+        return None;
+    }
+    let (va, b) = (z.allow_plf, z.pier_ft);
+    let full = z.reach_in >= b * 12.0 - 1e-6;
+    Some(if full && !z.is_down() {
+        format!(
+            "Strap and blocking across the full {b:.2} ft pier are not enough: the sheathing would carry {:.0} plf and may carry {va:.0}. Nail closer or sheathe both faces so that it may carry at least {:.0} plf, widen the pier, make the opening shorter, or design the piers as separate walls.",
+            z.full_plf, z.full_plf
+        )
+    } else if !z.is_down() {
+        format!("Stopped at {:.0} in, the sheathing would carry {:.0} plf and may carry {va:.0}. Run a longer strap and its blocking {:.0} in past the corner.", z.reach_in, z.plf_at(z.reach_in / 12.0), (z.need_ft * 12.0 - 1e-6).ceil())
     } else {
-        " It does not fit: use closer nailing or sheathe both faces, which shortens s, or a longer strap; if the pier itself is too short, widen it, or design the wall as separate piers."
-    };
-    format!("{how}{cure}")
+        format!("The sheathing holds, but {} asks for {:.2} ft and there is {:.2} ft.", z.governs, z.need_ft, z.need_ft / z.ratio.max(1e-9))
+    })
 }
 
 fn bolt_steps(sh: &mut Sheet, input: &WoodShearwallInput, wall: &Wall, piers: &[Pier], g: f64, is_portal: bool) -> Option<AnchorBolts> {

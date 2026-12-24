@@ -58,7 +58,7 @@ fn most(r: &WoodShearwallResult, full: bool) -> (f64, &'static str) {
 pub fn strap_lengths(r: &WoodShearwallResult) -> String {
     let one = |left: bool, k: usize| {
         let z = r.strap_zones.iter().find(|z| z.left == left && z.opening_index == k)?;
-        Some(if z.across { format!("across the pier {}", if left { "left" } else { "right" }) } else { format!("{:.0} in {}", z.reach_in, if left { "left" } else { "right" }) })
+        Some(if z.across { format!("the full pier {}", if left { "left" } else { "right" }) } else { format!("{:.0} in {}", z.reach_in, if left { "left" } else { "right" }) })
     };
     r.straps.iter().map(|s| format!("opening {}: {}", s.opening_index + 1, [true, false].into_iter().filter_map(|l| one(l, s.opening_index)).collect::<Vec<_>>().join(", "))).collect::<Vec<_>>().join("; ")
 }
@@ -266,28 +266,46 @@ pub fn tables(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<(&'static 
     }
     if !r.strap_zones.is_empty() {
         let name = |z: &StrapZone| format!("{} {}", z.opening_index + 1, if z.left { "left" } else { "right" });
-        let head = ["Corner", "Load", "F, lb", "T, ft", "Beside, ft", "Above and below, ft", "Nails, ft", "Shape, ft", "Strap, ft", "Governs"];
+        let shape = r.strap_zones.iter().any(|z| z.need_shape_ft > 0.0);
+        let mut head = vec!["Corner", "Load", "F, lb", "T, ft", "Beside, ft", "Above and below, ft", "Nails, ft", "Strap, ft"];
+        head.extend(shape.then_some("Shape, ft"));
+        head.push("Governs");
         let rows = r
             .strap_zones
             .iter()
             .map(|z| {
                 let mut row = vec![name(z), z.load.clone(), n0(z.force_lb), d2(z.share_ft)];
-                row.extend([z.need_beside_ft, z.need_corner_ft, z.need_nails_ft, z.need_shape_ft, z.need_strap_ft].map(d2));
+                row.extend([z.need_beside_ft, z.need_corner_ft, z.need_nails_ft, z.need_strap_ft].map(d2));
+                row.extend(shape.then(|| d2(z.need_shape_ft)));
                 row.push(z.governs.clone());
                 row
             })
             .collect();
         out.push(("Strap length", table("Length each corner asks for, one reason at a time", &head, rows)));
-        let head = ["Corner", "s, in", "Pier, in", "v1 beside, plf", "v2 above and below, plf", "F / s, plf", "va, plf", "Stud at the strap's end, lb", "ratio"];
+        let head = ["Corner", "Strap, in", "Blocking, in", "Pier, in", "v1 beside, plf", "v2 above and below, plf", "F / s, plf", "va, plf", "Stud at the strap's end, lb", "ratio"];
         let rows = r
             .strap_zones
             .iter()
             .map(|z| {
-                let reach = if z.across { "across".into() } else { n0(z.reach_in) };
-                vec![name(z), reach, n0(z.pier_ft * 12.0), format!("{:.1}", z.beside_plf), format!("{:.1}", z.corner_plf), format!("{:.1}", z.nails_plf), format!("{:.1}", z.allow_plf), n0(z.stud_lb), d2(z.ratio)]
+                let reach = if z.across { format!("{}, across", n0(z.reach_in)) } else { n0(z.reach_in) };
+                vec![name(z), reach, n0(z.block_in), n0(z.pier_ft * 12.0), format!("{:.1}", z.beside_plf), format!("{:.1}", z.corner_plf), format!("{:.1}", z.nails_plf), format!("{:.1}", z.allow_plf), n0(z.stud_lb), d2(z.ratio)]
             })
             .collect();
-        out.push(("Strap length", table("The sub-region with the strap as long as it is", &head, rows)));
+        out.push(("Strap length", table("The sub-region with strap and blocking as long as they are", &head, rows)));
+        let head = ["Corner", "Past the corner, in", "Force left in the strap, lb", "Sheathing, if both stopped here, plf", "va, plf", "Down to va"];
+        let rows = r
+            .strap_zones
+            .iter()
+            .flat_map(|z| {
+                [0.25, 0.5, 0.75, 1.0].map(|part| {
+                    let x = part * z.reach_in / 12.0;
+                    let v = z.plf_at(x);
+                    let down = v <= z.allow_plf * (1.0 + 1e-9);
+                    vec![name(z), format!("{:.1}", x * 12.0), n0(z.left_in_strap(x)), n0(v), n0(z.allow_plf), if down { "yes" } else { "no" }.into()]
+                })
+            })
+            .collect();
+        out.push(("Strap length", table("How the force falls along strap and blocking", &head, rows)));
     }
 
     // Overturning, moment by moment.

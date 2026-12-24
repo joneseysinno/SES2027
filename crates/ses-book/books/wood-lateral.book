@@ -245,22 +245,23 @@ topic straplength | How far a corner strap runs into the wall
 steps Strap length into the pier
 eq v_1 = v_0 (1 + T / s) ≤ v_allow;  v_0 = V / L
 eq v_2 = v_1 − F / s ≥ −v_allow;  F / s ≤ v_allow
-eq s ≥ v_0 T / (v_allow − v_0);  s ≥ F / v_allow;  s ≥ h_o / 3.5
+eq s ≥ v_0 T / (v_allow − v_0);  s ≥ F / v_allow
 cite sdpws-2021 @ 4.3.5.2 | Force-transfer shear walls.
 idea
-  A strap can only let go of its force as fast as the sheathing can take it. Mark off a part of the pier beside the opening, s wide, and ask how wide it must be for the sheathing in it to carry everything the opening cannot. That width is how far the strap and its blocking run past the corner.
+  At the corner the strap and its blocking hold more than the sheathing can take. So both run on until the force has spread out to a shear the sheathing may carry, or across the whole pier if it never does. A strap can only let go of its force as fast as the sheathing can take it. Mark off a part of the pier beside the opening, s wide, and ask how wide it must be for the sheathing in it to carry everything the opening cannot. That width is how far the strap and its blocking run past the corner.
 derivation
   T is the length of opening this pier answers for. Beyond the sub-region the wall is as if there were no opening, at v_0 = V / L. The shear of the opening's length, v_0 T, comes down through the sub-region on top of its own v_0, so v_1 = v_0 (1 + T / s). Above and below the opening the strap's force F has not come in yet, so the shear there is v_2 = v_1 − F / s. Any cut down the sub-region then carries v_1 h_o + v_2 (h − h_o) = V h / L, the same as every other cut down the wall, which proves the two shears. With s the whole pier, v_1 and v_2 are the shears APA T555 prints for the pier and its corners. So this is the same method on a shorter length.
 why
   It is tempting to add F / s to the pier's own shear. That counts the strap twice, since the pier's shear in T555 already holds it. The spare strength is what is left above v_0, not above the pier's shear. The nails from the sheathing to the blocking are the other limit, and often the one that governs: they pass the whole of F along one row.
 assumes
   - Flat blocking behind the strap over the whole length, nailed to the sheathing at its edge spacing, ending on a stud.
-  - The sub-region is no taller than 3.5 times its width, as the code limits a pier beside an opening. Malone prefers the same limit for the part of a wall that takes a collector's force. It is a judgment, not a clause.
+  - The strap lets go of its force evenly along its length, so the force left falls in a straight line to zero at its end.
+  - Statics alone sets the length. A shape limit for the sub-region, such as h_o / s of 3.5, is used only when the engineer types one.
 limits
   - SDPWS asks for a rational analysis and gives no equation for this length. T555 says only that straps are long enough to develop the corner forces and need not cross the pier.
-  - Where the parts from two openings need more than the pier between them, the sheet runs one strap across it and checks the whole pier. If a pier at the wall's end is too short, nail closer, sheathe both faces or widen it.
+  - Where the parts from two openings need more than the pier between them, the sheet runs one strap across it and checks the whole pier. If the shear is still over at the far edge of the pier, a longer strap does nothing more: nail closer, sheathe both faces, widen the pier or make the opening shorter.
 hand
-  v_0 T ÷ (v_allow − v_0), F ÷ v_allow and h_o ÷ 3.5: the longest is s. Then check the cut.
+  v_0 T ÷ (v_allow − v_0) and F ÷ v_allow: the longer is s, for the strap and for the blocking. Then check the cut.
 
 topic portal | Portal frame at a garage door
 steps Portal frame

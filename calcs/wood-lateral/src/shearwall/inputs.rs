@@ -557,7 +557,7 @@ fn capacity() -> Vec<InputSpec> {
             .code(sdpws("4.3.5.2", "Force-transfer shear walls")),
         own("strap_slim", "hsmax", "Strap sub-region limit ho/s", g, "", Dim::Ratio)
             .when(When::is("/method", &[json!("force_transfer")]))
-            .help("The tallest the part of the pier that takes a corner strap may be for its width.")
+            .help("Makes the strap and blocking at least the opening's height over this. Blank: statics alone sets the length.")
             .example("3.5, as for a pier beside an opening.")
             .code(slim()),
         own("portal_v", "Vleg", "Portal leg, seismic", g, "lb", Dim::Force)

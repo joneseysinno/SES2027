@@ -588,9 +588,9 @@
             "ratio": 1.1006770037126012,
             "text": "opening 2 left: 3.00 ft needed, both straps share the pier = 1.10"
           },
-          "formula": "v0 = V / L; s1 = v0 T / (va − v0); s2 = v0 T ho / (hb (va + v0)); s3 = F / va; s4 = ho / 3.5; s5 = Lnails; s = max(s1, s2, s3, s4, s5)",
+          "formula": "v0 = V / L; s1 = v0 T / (va − v0); s2 = v0 T ho / (hb (va + v0)); s3 = F / va; s4 = Lnails; s = max(s1, s2, s3, s4)",
           "n": "5.2",
-          "note": "Worked at opening 2 left under seismic. Past the corner: opening 1 left: 29 in; opening 1 right: across the 3.00 ft pier; opening 2 left: across the 3.00 ft pier; opening 2 right: 29 in. The sub-region is the part of the pier, s wide, that takes the strap's force into the sheathing. Beyond it the wall carries v0, as if there were no opening. T is the length of opening this pier answers for. The equations are APA T555's own with s in place of the pier's width, so the strap's force is counted once. Run flat blocking the same length, nailed to the sheathing at the edge spacing, and end it on a stud. Below a door there is no strap: the sill plate does its work. It does not fit: the straps from both sides need more than this pier. Run one strap across it, and nail the sheathing closer or sheathe both faces.",
+          "note": "Worked at opening 2 left under seismic. Strap and blocking past the corner: opening 1 left: 29 in; opening 1 right: across the 3.00 ft pier; opening 2 left: across the 3.00 ft pier; opening 2 right: 29 in. At the corner the strap and its blocking hold more than the sheathing can take, so both run on, nailed to the sheathing at the edge spacing, until the force is spread to va or less, or across the whole pier if it never is. The part of the pier beside them, s wide, takes the force; beyond it the wall carries v0, as if there were no opening. T is the length of opening this pier answers for. The equations are APA T555's own with s in place of the pier's width, so the strap's force is counted once. End the blocking on a stud. Below a door there is no strap: the sill plate does its work. Strap and blocking across the full 3.00 ft pier are not enough: the sheathing would carry 474 plf and may carry 430. Nail closer or sheathe both faces so that it may carry at least 474 plf, widen the pier, make the opening shorter, or design the piers as separate walls.",
           "refs": [
             {
               "confirm": true,
@@ -599,7 +599,7 @@
               "title": "Force transfer around openings"
             }
           ],
-          "result": "s1 = 1.81 ft; s2 = 0.47 ft; s3 = 1.58 ft; s4 = 1.14 ft; s5 = 0.75 ft; s = 3.00 ft",
+          "result": "s1 = 1.81 ft; s2 = 0.47 ft; s3 = 1.58 ft; s4 = 0.75 ft; s = 3.00 ft",
           "subst": "F = 682 lb; v0 = 221.1 plf; va = 430.4 plf; T = 1.71 ft; ho = 4.00 ft; hb = 5.00 ft; Lnails = 0.75 ft",
           "title": "Strap length into the pier"
         },
@@ -756,8 +756,11 @@
           "band_ft": 5.0,
           "base_plf": 221.05263157894737,
           "beside_plf": 430.12704174228674,
+          "block_in": 29.0,
           "corner_plf": 53.79310344827585,
+          "down_ft": 2.4140098787606643,
           "force_lb": 909.4736842105262,
+          "full_plf": 347.36842105263156,
           "governs": "sheathing beside the opening",
           "height_ft": 4.0,
           "left": true,
@@ -767,7 +770,7 @@
           "need_corner_ft": 0.6205165199826864,
           "need_ft": 2.4140098787606643,
           "need_nails_ft": 2.1132998471281934,
-          "need_shape_ft": 1.1428571428571428,
+          "need_shape_ft": 0.0,
           "need_strap_ft": 0.75,
           "opening_index": 0,
           "pier_ft": 4.0,
@@ -775,7 +778,9 @@
           "ratio": 0.6035024696901661,
           "reach_in": 29.0,
           "share_ft": 2.2857142857142856,
-          "stud_lb": 501.7785843920146
+          "stud_lb": 501.7785843920146,
+          "taken_ft": 2.2857142857142856,
+          "taken_lb": 909.4736842105262
         },
         {
           "across": true,
@@ -783,8 +788,11 @@
           "band_ft": 5.0,
           "base_plf": 221.05263157894737,
           "beside_plf": 473.6842105263159,
+          "block_in": 36.0,
           "corner_plf": 18.947368421052612,
+          "down_ft": 1.8105074090704982,
           "force_lb": 682.1052631578948,
+          "full_plf": 473.6842105263159,
           "governs": "both straps share the pier",
           "height_ft": 4.0,
           "left": false,
@@ -794,7 +802,7 @@
           "need_corner_ft": 0.46538738998701484,
           "need_ft": 3.0,
           "need_nails_ft": 1.5849748853461454,
-          "need_shape_ft": 1.1428571428571428,
+          "need_shape_ft": 0.0,
           "need_strap_ft": 0.75,
           "opening_index": 0,
           "pier_ft": 3.0,
@@ -802,7 +810,9 @@
           "ratio": 1.1006770037126012,
           "reach_in": 36.0,
           "share_ft": 1.7142857142857144,
-          "stud_lb": 0.0
+          "stud_lb": 0.0,
+          "taken_ft": 3.428571428571429,
+          "taken_lb": 1364.2105263157896
         },
         {
           "across": true,
@@ -810,8 +820,11 @@
           "band_ft": 5.0,
           "base_plf": 221.05263157894737,
           "beside_plf": 473.6842105263159,
+          "block_in": 36.0,
           "corner_plf": 18.947368421052612,
+          "down_ft": 1.810507409070498,
           "force_lb": 682.1052631578947,
+          "full_plf": 473.6842105263159,
           "governs": "both straps share the pier",
           "height_ft": 4.0,
           "left": true,
@@ -821,7 +834,7 @@
           "need_corner_ft": 0.4653873899870148,
           "need_ft": 3.0,
           "need_nails_ft": 1.5849748853461452,
-          "need_shape_ft": 1.1428571428571428,
+          "need_shape_ft": 0.0,
           "need_strap_ft": 0.75,
           "opening_index": 1,
           "pier_ft": 3.0,
@@ -829,7 +842,9 @@
           "ratio": 1.1006770037126012,
           "reach_in": 36.0,
           "share_ft": 1.7142857142857142,
-          "stud_lb": 0.0
+          "stud_lb": 0.0,
+          "taken_ft": 3.428571428571429,
+          "taken_lb": 1364.2105263157896
         },
         {
           "across": false,
@@ -837,8 +852,11 @@
           "band_ft": 5.0,
           "base_plf": 221.05263157894737,
           "beside_plf": 430.12704174228674,
+          "block_in": 29.0,
           "corner_plf": 53.79310344827585,
+          "down_ft": 2.4140098787606643,
           "force_lb": 909.4736842105262,
+          "full_plf": 347.36842105263156,
           "governs": "sheathing beside the opening",
           "height_ft": 4.0,
           "left": false,
@@ -848,7 +866,7 @@
           "need_corner_ft": 0.6205165199826864,
           "need_ft": 2.4140098787606643,
           "need_nails_ft": 2.1132998471281934,
-          "need_shape_ft": 1.1428571428571428,
+          "need_shape_ft": 0.0,
           "need_strap_ft": 0.75,
           "opening_index": 1,
           "pier_ft": 4.0,
@@ -856,7 +874,9 @@
           "ratio": 0.6035024696901661,
           "reach_in": 29.0,
           "share_ft": 2.2857142857142856,
-          "stud_lb": 501.7785843920146
+          "stud_lb": 501.7785843920146,
+          "taken_ft": 2.2857142857142856,
+          "taken_lb": 909.4736842105262
         }
       ],
       "straps": [

@@ -133,7 +133,7 @@
       "anchorage_ratio": 0.7233631921783058,
       "aspect_ratio": 0.17857142857142858,
       "assumptions": [
-        "SDS is missing, so this wall does not pass: the vertical seismic part 0.7 (0.2 SDS D) is left out and the hold-down tension is low. Type SDS or link it to the seismic criteria.",
+        "SDS is missing, so this sheet does not pass: the vertical seismic part 0.7 (0.2 SDS D) is left out and the hold-down tension is low. Enter it on the criteria sheets, link it or type it here. Type 0 only to leave it out on purpose.",
         "ASD: 0.6W and 0.7E with allowables vn/2.0 (wind) and vn/2.8 (seismic), SDPWS 2021 4.1.4. The factors are the same in ASCE 7-16 and 7-22.",
         "Table vn and Ga values, and the SDPWS section numbers marked ? in the code library, are to be checked against the printed SDPWS.",
         "Connector values are Simpson's published loads typed into the library. No engineer has checked them against the printed pages yet.",
@@ -177,7 +177,7 @@
       },
       "holdown_ratio": 0.9076608841116832,
       "method": "segmented",
-      "missing": "SDS is missing, so this wall does not pass: the vertical seismic part 0.7 (0.2 SDS D) is left out and the hold-down tension is low. Type SDS or link it to the seismic criteria.",
+      "missing": "SDS is missing, so this sheet does not pass: the vertical seismic part 0.7 (0.2 SDS D) is left out and the hold-down tension is low. Enter it on the criteria sheets, link it or type it here. Type 0 only to leave it out on purpose.",
       "moved": [
         {
           "height_ft": 10.0,

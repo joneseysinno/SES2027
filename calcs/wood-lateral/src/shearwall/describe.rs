@@ -152,9 +152,58 @@ pub fn strap_view(i: &WoodShearwallInput, r: &WoodShearwallResult) -> View {
     let may = r.strap_zones.iter().map(|z| z.allow_plf).fold(f64::INFINITY, f64::min);
     View {
         id: "straps".into(),
-        title: format!("Corner straps (heavy lines), their force in lb, and the sub-region (shaded) that takes it into the sheathing: its shear, of the {may:.0} plf it may carry"),
+        title: format!("Corner straps with blocking behind them (heavy lines), their force in lb, how far both run past the corner, and the sheathing that takes the force (shaded): its shear, of the {may:.0} plf it may carry"),
         sketch: Sketch { items, ..Default::default() }.in_units(Unit::Feet),
     }
+}
+
+/// At the corner nearest its limit: the force left in the strap, and the
+/// shear the sheathing would carry if strap and blocking stopped there.
+pub fn strap_fall_view(r: &WoodShearwallResult) -> Option<View> {
+    let z = r.strap_zones.iter().max_by(|a, b| a.ratio.total_cmp(&b.ratio))?;
+    let (b, s, va) = (z.pier_ft, z.reach_in / 12.0, z.allow_plf);
+    if s <= 0.0 || va <= 0.0 || z.force_lb <= 0.0 {
+        return None;
+    }
+    // Two plots over one length, each `t` tall, in feet along the pier.
+    let t = 0.32 * b;
+    let size = 0.034 * b;
+    let floor = 1.5 * t;
+    // The shear plot tops out at 2.5 times what the sheathing may carry.
+    let top = 2.5 * va;
+    let y = |v: f64| floor + t * v / top;
+    let line = |a, b, stroke| Item::Line { a, b, stroke };
+    let note = |id: &str, at, text: String, anchor| Item::Note { id: id.into(), at, text, size, anchor };
+    let mut items = vec![
+        rect("room".into(), 0.0, floor, b, floor + t, Fill::Structure),
+        rect("taken".into(), 0.0, floor, s, floor + t, Fill::Diagram),
+        line([0.0, y(va)], [b, y(va)], Stroke::Tie),
+        note("may", [0.98 * b, y(va) + if z.plf_at(b) <= va { 0.8 } else { -0.8 } * size], format!("may carry {va:.0} plf"), Anchor::End),
+    ];
+    // From where the curve comes onto the plot to the far edge.
+    let on = z.taken_lb.max(1.0) / top;
+    let from = (1..=400).map(|k| b * k as f64 / 400.0).find(|x| z.plf_at(*x) <= top).unwrap_or(b).max(on.min(b));
+    let at = |k: usize| from + (b - from) * k as f64 / 40.0;
+    items.extend((0..40).map(|k| line([at(k), y(z.plf_at(at(k)).min(top))], [at(k + 1), y(z.plf_at(at(k + 1)).min(top))], Stroke::Outline)));
+    items.push(line([s, 0.0], [s, floor + t], Stroke::Hidden));
+    let v = z.plf_at(s);
+    items.push(note("shear", [0.0, floor + t + 0.6 * size], format!("Sheathing shear with both {:.0} in long: {v:.0} plf", z.reach_in), Anchor::Start));
+    // The strap's force, falling to nothing (or to the next opening's).
+    let end = z.left_in_strap(s);
+    let most = z.force_lb.max(end.abs());
+    let (low, tall) = if end < -1e-6 { (0.5 * t, 0.5 * t) } else { (0.0, t) };
+    let f = |lb: f64| low + tall * lb / most;
+    items.push(Item::Region { id: "force".into(), points: vec![[0.0, low], [0.0, f(z.force_lb)], [s, f(end)], [s, low]], fill: Fill::Diagram });
+    items.push(line([0.0, low], [b, low], Stroke::Outline));
+    items.push(note("left", [0.0, t + 0.6 * size], match z.across {
+        true => format!("Force in the strap: {:.0} lb, to {:.0} lb the other way", z.force_lb, end.abs()),
+        false => format!("Force left in the strap: {:.0} lb to 0", z.force_lb),
+    }, Anchor::Start));
+    items.push(Item::Dim { id: "both".into(), a: [0.0, 0.0], b: [s, 0.0], offset: -0.05 * b, text: format!("strap and blocking {:.0}\"", z.reach_in), input: Some("/strap_reach_in".into()) });
+    items.push(Item::Dim { id: "pier".into(), a: [0.0, 0.0], b: [b, 0.0], offset: -0.14 * b, text: format!("pier {:.0}\"", b * 12.0), input: None });
+    let side = if z.left { "left" } else { "right" };
+    let ends = if z.is_down() { "the sheathing can take it" } else { "still too much for the sheathing" };
+    Some(View { id: "strap-fall".into(), title: format!("Opening {} {side}, {}: how the force falls past the corner; {ends}", z.opening_index + 1, z.load), sketch: Sketch { items, ..Default::default() }.in_units(Unit::Feet) })
 }
 
 /// Every wall of the line, side by side at its own height, with its part of
