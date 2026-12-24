@@ -129,11 +129,70 @@ fn save(pages: Vec<String>) -> Vec<u8> {
     out
 }
 
-/// The same sheet printed and scanned: its lines drawn into a grey picture
-/// at `dpi`, turned `skew_deg` (counter-clockwise), saved as a JPEG page.
-/// The scan has no text layer, so no title or scale.
-pub fn scanned_plan_pdf(dpi: f64, skew_deg: f64) -> Vec<u8> {
-    let sheet = crate::read_page(&cad_plan_pdf(), 1).expect("the sample reads");
+/// The sample plan as a picture file (a JPEG), square to the sheet.
+pub fn plan_picture(dpi: f64) -> Vec<u8> {
+    drawn_jpeg(&crate::read_page(&cad_plan_pdf(), 1).expect("the sample reads"), dpi, 0.0).0
+}
+
+/// A 40 x 24 ft house sketched by hand, 30 px to the foot, 90 px in from the
+/// picture's left and top: a wavering pen, corners missed or run past, a
+/// wall across at 16 ft and one down at 22 ft with a 3 ft door, a door's
+/// swing and some lettering. `once`: each wall is one line, or else two.
+pub fn sketch_picture(once: bool) -> Vec<u8> {
+    let (w, h) = (1380usize, 900usize);
+    let mut px = vec![236u8; w * h];
+    let mut dot = |x: f64, y: f64| {
+        for dy in -2i32..=1 {
+            for dx in -2i32..=1 {
+                let (x, y) = (x as i32 + dx, y as i32 + dy);
+                if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
+                    px[y as usize * w + x as usize] = 50;
+                }
+            }
+        }
+    };
+    let mut n = 0.0;
+    // The pen wanders an inch or two either way, and leans.
+    let mut pen = |a: [f64; 2], b: [f64; 2]| {
+        n += 1.0;
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let out = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+        let miss = 0.25 * (n * 2.3f64).sin();
+        let steps = (len * 60.0) as usize;
+        for i in 0..=steps {
+            let s = -miss + (len + 2.0 * miss) * i as f64 / steps as f64;
+            let off = 0.10 * (s * 0.7 + n).sin() + 0.04 * (s * 2.9 + 2.0 * n).sin() + 0.004 * s * (n * 1.7).cos();
+            let p = [a[0] + (b[0] - a[0]) * s / len + out[0] * off, a[1] + (b[1] - a[1]) * s / len + out[1] * off];
+            dot(90.0 + p[0] * 30.0, 90.0 + p[1] * 30.0);
+        }
+    };
+    let t = 0.75;
+    let walls = [([0.0, 0.0], [40.0, 0.0]), ([40.0, 0.0], [40.0, 24.0]), ([40.0, 24.0], [0.0, 24.0]), ([0.0, 24.0], [0.0, 0.0]), ([0.0, 16.0], [22.0, 16.0]), ([22.0, 0.0], [22.0, 6.0]), ([22.0, 9.0], [22.0, 24.0])];
+    for (a, b) in walls {
+        pen(a, b);
+        if !once {
+            // The other face, inside.
+            let i = |p: [f64; 2]| if a[1] == b[1] { [p[0].clamp(t, 40.0 - t), p[1] + if a[1] < 20.0 { t } else { -t }] } else { [p[0] + if a[0] < 30.0 { t } else { -t }, p[1].clamp(t, 24.0 - t)] };
+            pen(i(a), i(b));
+        }
+    }
+    // The door's leaf and swing, and "KIT" by hand.
+    pen([22.0, 6.0], [24.6, 7.4]);
+    for i in 0..12 {
+        let at = |i: usize| { let r = (28.0 + 5.0 * i as f64).to_radians(); [22.0 + 3.0 * r.cos(), 6.0 + 3.0 * r.sin()] };
+        pen(at(i), at(i + 1));
+    }
+    for (a, b) in [([6.0, 6.0], [6.0, 7.2]), ([6.0, 6.6], [6.7, 6.0]), ([6.0, 6.6], [6.7, 7.2]), ([7.2, 6.0], [7.2, 7.2]), ([7.7, 6.0], [8.6, 6.0]), ([8.1, 6.0], [8.1, 7.2])] {
+        pen(a, b);
+    }
+    let mut jpeg = Vec::new();
+    let img = image::GrayImage::from_raw(w as u32, h as u32, px).expect("sized above");
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85).encode_image(&img).expect("a JPEG");
+    jpeg
+}
+
+/// A sheet's lines as a JPEG, and its size in pixels.
+fn drawn_jpeg(sheet: &crate::Sheet, dpi: f64, skew_deg: f64) -> (Vec<u8>, usize, usize) {
     let (w, h) = ((sheet.width / 72.0 * dpi) as usize, (sheet.height / 72.0 * dpi) as usize);
     let mut px = vec![247u8; w * h];
     let (s, c) = (skew_deg.to_radians().sin(), skew_deg.to_radians().cos());
@@ -164,6 +223,15 @@ pub fn scanned_plan_pdf(dpi: f64, skew_deg: f64) -> Vec<u8> {
     let mut jpeg = Vec::new();
     let img = image::GrayImage::from_raw(w as u32, h as u32, px).expect("sized above");
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80).encode_image(&img).expect("a JPEG");
+    (jpeg, w, h)
+}
+
+/// The same sheet printed and scanned: its lines drawn into a grey picture
+/// at `dpi`, turned `skew_deg` (counter-clockwise), saved as a JPEG page.
+/// The scan has no text layer, so no title or scale.
+pub fn scanned_plan_pdf(dpi: f64, skew_deg: f64) -> Vec<u8> {
+    let sheet = crate::read_page(&cad_plan_pdf(), 1).expect("the sample reads");
+    let (jpeg, w, h) = drawn_jpeg(&sheet, dpi, skew_deg);
     let mut doc = Document::with_version("1.5");
     let pages_id = doc.new_object_id();
     let im = doc.add_object(Stream::new(

@@ -294,14 +294,33 @@ pub async fn create_scan(api: &ApiClient, project: NodeRef, name: &str, pdf: Vec
 }
 
 /// Read the PDF `file` as a new set (kept in the project's files too).
-pub async fn create_scan_from(api: &ApiClient, project: NodeRef, name: &str, file: &str, pdf: Vec<u8>) -> Result<crate::scan::ScanDto, ApiError> {
-    api.post_bytes(&format!("{}?name={}&file={}", scans(project), query_text(name), query_text(file)), "application/pdf", pdf).await
+pub async fn create_scan_from(api: &ApiClient, project: NodeRef, name: &str, file: &str, bytes: Vec<u8>, about: crate::scan::PictureAbout) -> Result<crate::scan::ScanDto, ApiError> {
+    api.post_bytes(&format!("{}?name={}&file={}{}", scans(project), query_text(name), query_text(file), about_text(about)), "application/octet-stream", bytes).await
+}
+
+/// What a person said about a picture, as query text.
+fn about_text(about: crate::scan::PictureAbout) -> String {
+    let [w, d] = about.size_ft;
+    let part = |k: &str, v: Option<f64>| v.map(|v| format!("&{k}={v}")).unwrap_or_default();
+    let frame = about.frame.map(|[a, b, c, d]| format!("&frame={a:.5},{b:.5},{c:.5},{d:.5}")).unwrap_or_default();
+    part("width_ft", w) + &part("depth_ft", d) + &frame + &format!("&sketch={}&turns={}", about.sketch, about.turns) + &about.plan.map(|p| format!("&plan={p}")).unwrap_or_default()
+}
+
+/// A picture squared up and turned `turns` quarters, as a data address to show.
+pub async fn squared_picture(api: &ApiClient, bytes: Vec<u8>, turns: u8) -> Result<String, ApiError> {
+    api.post_bytes(&format!("{BASE}/pictures/squared?turns={turns}"), "application/octet-stream", bytes).await
+}
+
+/// Lay a PDF or a picture over a set and list where they disagree (ADR
+/// 0178). Nothing is saved.
+pub async fn overlay_scan(api: &ApiClient, id: NodeRef, file: &str, bytes: Vec<u8>, about: crate::scan::PictureAbout) -> Result<crate::scan::overlay::OverlayDto, ApiError> {
+    api.post_bytes(&format!("{}/overlay?file={}{}", scan(id), query_text(file), about_text(about)), "application/octet-stream", bytes).await
 }
 
 /// Read one more PDF into a set (ADR 0064).
-pub async fn add_pdf(api: &ApiClient, id: NodeRef, version: Option<u64>, file: &str, pdf: Vec<u8>) -> Result<crate::scan::ScanDto, ApiError> {
+pub async fn add_pdf(api: &ApiClient, id: NodeRef, version: Option<u64>, file: &str, bytes: Vec<u8>, about: crate::scan::PictureAbout) -> Result<crate::scan::ScanDto, ApiError> {
     let v = version.map(|v| format!("&version={v}")).unwrap_or_default();
-    api.post_bytes(&format!("{}/pdfs?file={}{v}", scan(id), query_text(file)), "application/pdf", pdf).await
+    api.post_bytes(&format!("{}/pdfs?file={}{v}{}", scan(id), query_text(file), about_text(about)), "application/octet-stream", bytes).await
 }
 
 pub async fn get_scan(api: &ApiClient, id: NodeRef) -> Result<crate::scan::ScanDto, ApiError> {
@@ -324,12 +343,27 @@ pub async fn build_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<cr
     api.post_empty(&format!("{}/build?version={version}", scan(id))).await
 }
 
-/// Propose the structure (ADR 0052) as a view of finds to check.
-/// Add an opening a person drew (ADR 0060).
+/// Add what a person drew (ADR 0060, 0173).
 pub async fn add_find(api: &ApiClient, id: NodeRef, version: u64, body: &crate::scan::AddFind) -> Result<crate::scan::ReviewDto, ApiError> {
     api.post(&format!("{}/finds?version={version}", scan(id)), body).await
 }
 
+/// Split a find in two (ADR 0173).
+pub async fn split_find(api: &ApiClient, id: NodeRef, version: u64, body: &crate::scan::SplitFind) -> Result<crate::scan::ReviewDto, ApiError> {
+    api.post(&format!("{}/split?version={version}", scan(id)), body).await
+}
+
+/// Put a split piece back into the one beside it (ADR 0173).
+pub async fn join_find(api: &ApiClient, id: NodeRef, version: u64, find: NodeRef) -> Result<crate::scan::ReviewDto, ApiError> {
+    api.post_empty(&format!("{}/join/{find}?version={version}", scan(id))).await
+}
+
+/// Where a view's original sheets are (ADR 0173).
+pub fn view_sheets(id: NodeRef, view: NodeRef) -> String {
+    format!("{}/views/{view}/sheets", scan(id))
+}
+
+/// Propose the structure (ADR 0052) as a view of finds to check.
 pub async fn frame_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<crate::scan::BuildDto, ApiError> {
     api.post_empty(&format!("{}/frame?version={version}", scan(id))).await
 }

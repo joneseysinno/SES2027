@@ -37,6 +37,9 @@ pub const SOLID: &str = "SCAN-SOLID";
 pub const DASHED: &str = "SCAN-DASHED";
 /// Layer of short marks: text, ticks, hatching. Shown, never read.
 pub const MARK: &str = "SCAN-MARK";
+/// Layer of the box a person drew round the building on a picture (ADR
+/// 0178). A page with one says where its plan is even when no wall is read.
+pub const FRAME: &str = "SCAN-FRAME";
 
 /// A page is a scan when a picture covers most of it and it draws few
 /// lines of its own.
@@ -59,6 +62,8 @@ pub struct ScanInfo {
     /// The skew that was taken out, degrees (counter-clockwise positive).
     pub skew_deg: f64,
     pub notes: Vec<String>,
+    /// A hand drawing, traced when it was handed in ([`crate::photo`]).
+    pub sketch: bool,
 }
 
 /// Is this page a scan? (Its largest picture covers most of the page and
@@ -86,6 +91,10 @@ pub fn read_all_any(bytes: &[u8]) -> Result<Vec<(Sheet, Option<ScanInfo>)>, Stri
 
 fn read_doc_page_any(doc: &Document, page: u32) -> Result<(Sheet, Option<ScanInfo>), String> {
     let mut sheet = read_doc_page(doc, page)?;
+    // A sketch is traced when it is handed in; its page carries the lines.
+    if sheet.strokes.iter().any(|s| s.layer == SOLID) {
+        return Ok((sheet, Some(ScanInfo { sketch: true, ..Default::default() })));
+    }
     if !is_scan(&sheet) {
         return Ok((sheet, None));
     }
