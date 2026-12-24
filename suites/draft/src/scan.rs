@@ -27,7 +27,9 @@ pub mod combine;
 pub mod fields;
 pub mod notes;
 pub mod frame;
+pub mod holds;
 pub mod pieces;
+pub mod plan;
 pub mod propose;
 pub mod sheets;
 pub mod split;
@@ -266,12 +268,12 @@ pub struct AddFind {
     #[serde(default)]
     pub plan: Option<String>,
     /// What a person said of it: its mark, a post's size, a hold-down's
-    /// product (ADR 0172).
+    /// product (ADR 0173).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub props: Vec<(String, String)>,
 }
 
-/// Split a find in two (ADR 0172): at the point of a wall or a beam nearest
+/// Split a find in two (ADR 0173): at the point of a wall or a beam nearest
 /// `at`, or across a floor, roof or framing bay there.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SplitFind {
@@ -283,7 +285,7 @@ pub struct SplitFind {
     pub across_x: bool,
 }
 
-/// The original sheet behind a view (ADR 0172).
+/// The original sheet behind a view (ADR 0173).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SheetPicture {
     /// "S-2 ROOF FRAMING PLAN".
@@ -296,7 +298,7 @@ pub struct SheetPicture {
 
 /// What a person typed over the reading wins for whatever reads the finds
 /// (the sheets, the member checks): its kind, its mark, its size. A mark put
-/// right brings the size its schedule gives that mark (ADR 0172).
+/// right brings the size its schedule gives that mark (ADR 0173).
 pub fn settle(views: &mut [ScanViewDto], review: &ScanReview) {
     let picks: BTreeMap<NodeRef, &FindPick> = review.finds.iter().map(|p| (p.id, p)).collect();
     let rows = scheduled(views.iter().flat_map(|v| &v.finds).filter_map(|f| Some((f.prop("mark")?, f.props.as_slice()))));
@@ -526,6 +528,45 @@ pub struct SheetSvg {
     pub number: String,
     pub title: String,
     pub svg: String,
+    /// What a person's picks on it are kept under; empty on a sheet that
+    /// follows no rule (stairs, schedules).
+    #[serde(default)]
+    pub key: String,
+    /// What is on it and why, then what a person hid from it (ADR 0171).
+    #[serde(default)]
+    pub pieces: Vec<SheetPiece>,
+}
+
+/// One thing on a sheet, by the name its drawing carries (`data-node`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SheetPiece {
+    pub id: String,
+    pub name: String,
+    pub why: String,
+    /// Its check in analysis: its size, and whether it works.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub check: String,
+    pub on: OnSheet,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnSheet {
+    /// The rule shows it.
+    Rule,
+    /// A person showed it.
+    Shown,
+    /// A person hid it.
+    Hidden,
+}
+
+/// Show or hide one thing, or one piece of the architect's linework, on one
+/// sheet; `None` puts it back to what the rule says.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SheetPick {
+    pub sheet: String,
+    pub piece: String,
+    pub show: Option<bool>,
 }
 
 /// A kind a find may be changed to.
@@ -613,7 +654,7 @@ pub const LINTEL_DEPTH: f64 = 16.0 / 12.0;
 pub const LINTEL_BEARING: f64 = 8.0 / 12.0;
 
 /// On a floor or roof thing: the main piece of the storey it is part of,
-/// where a person split it at a step in elevation (ADR 0172). It is never
+/// where a person split it at a step in elevation (ADR 0173). It is never
 /// the storey above.
 pub const PIECE_OF: &str = "piece_of";
 /// The main floor's elevation when no sheet gives one, ft: what a set
@@ -906,7 +947,7 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
         });
         let dname = if views[dview].title.is_empty() { format!("Storey {}", storeys.iter().position(|x| x.0 == *s).unwrap_or(0) + 1) } else { title_case(&views[dview].title) };
         things.push(thing(did.clone(), &dkind, dname, &takeoff, [dsize[0], dsize[1], depth], dplace, dp));
-        // The floor's other pieces, each at its own elevation (ADR 0172),
+        // The floor's other pieces, each at its own elevation (ADR 0173),
         // placed as the main one is; the lowest storey's on the main one. A
         // second sheet's outline of the same floor is that floor.
         let own = |f: &BuildFind, o: [f64; 2]| -> Vec<[f64; 4]> {
@@ -1315,7 +1356,7 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
                     };
                     // It sits on the walls under it, not on the storey's
                     // tallest: a bay where most of its bearing is, a beam on
-                    // the lower of its ends' (ADR 0172).
+                    // the lower of its ends' (ADR 0173).
                     let bay = matches!(f.shape, FindShape::Rect { .. });
                     let span_x = prop("span").filter(|_| bay).map(|v| v == "x");
                     let plates = plates_under(&st.tops, b, span_x);
@@ -1625,7 +1666,7 @@ mod tests {
         (z, z + t.body.sizes()[2].to_ft_f64())
     }
 
-    /// ADR 0172, as on a real framing plan: the family room's plates step up
+    /// ADR 0173, as on a real framing plan: the family room's plates step up
     /// from 9 to 14 ft in the same wall lines, and its floor steps down 1 ft.
     /// Each truss bay sits on the plates under it, the pieces stay on one
     /// shear line, and the roof diaphragm is in two like the floor.

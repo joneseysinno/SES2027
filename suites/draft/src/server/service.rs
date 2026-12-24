@@ -110,7 +110,7 @@ pub struct DraftService {
     /// Undo and redo of drawn-model edits, by project and person (ADR 0094).
     pub(super) journals: Mutex<HashMap<(NodeRef, NodeRef), super::undo::Journal>>,
     /// The original sheets behind the last few views looked at, by the view
-    /// and the PDFs they came from (ADR 0172).
+    /// and the PDFs they came from (ADR 0173).
     pub(super) sheets: Mutex<Vec<(String, Vec<crate::scan::SheetPicture>)>>,
 }
 

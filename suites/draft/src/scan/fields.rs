@@ -128,7 +128,7 @@ pub fn fields_for(kind: &str) -> &'static [Field] {
     }
 }
 
-/// A value in words that decides what a find is on the sheets (ADR 0172).
+/// A value in words that decides what a find is on the sheets (ADR 0173).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WordField {
     pub key: &'static str,

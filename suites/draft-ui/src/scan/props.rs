@@ -125,7 +125,7 @@ pub fn PropsPanel(
                     span { class: "muted", if said { "Your choice." } else { "Guess: {roles_why}" } }
                 }
             }
-            // Its mark, size or product (ADR 0172): what a misread is put
+            // Its mark, size or product (ADR 0173): what a misread is put
             // right by, and what the sheets and checks go by.
             if let Some(w) = fields::words_for(&p0.kind).filter(|_| same) {
                 {

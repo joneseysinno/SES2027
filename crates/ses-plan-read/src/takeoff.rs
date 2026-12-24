@@ -108,7 +108,7 @@ pub struct ViewTakeoff {
     pub labels: Vec<crate::notes::Label>,
     /// The view's south-west corner on its page, points from the page's own
     /// bottom left corner, and how many feet a point is: where the original
-    /// sheet goes behind the finds (ADR 0172).
+    /// sheet goes behind the finds (ADR 0173).
     pub at_pt: [f64; 2],
     pub ft_per_pt: f64,
 }

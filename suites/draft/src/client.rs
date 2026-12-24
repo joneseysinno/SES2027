@@ -324,22 +324,22 @@ pub async fn build_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<cr
     api.post_empty(&format!("{}/build?version={version}", scan(id))).await
 }
 
-/// Add what a person drew (ADR 0060, 0172).
+/// Add what a person drew (ADR 0060, 0173).
 pub async fn add_find(api: &ApiClient, id: NodeRef, version: u64, body: &crate::scan::AddFind) -> Result<crate::scan::ReviewDto, ApiError> {
     api.post(&format!("{}/finds?version={version}", scan(id)), body).await
 }
 
-/// Split a find in two (ADR 0172).
+/// Split a find in two (ADR 0173).
 pub async fn split_find(api: &ApiClient, id: NodeRef, version: u64, body: &crate::scan::SplitFind) -> Result<crate::scan::ReviewDto, ApiError> {
     api.post(&format!("{}/split?version={version}", scan(id)), body).await
 }
 
-/// Put a split piece back into the one beside it (ADR 0172).
+/// Put a split piece back into the one beside it (ADR 0173).
 pub async fn join_find(api: &ApiClient, id: NodeRef, version: u64, find: NodeRef) -> Result<crate::scan::ReviewDto, ApiError> {
     api.post_empty(&format!("{}/join/{find}?version={version}", scan(id))).await
 }
 
-/// Where a view's original sheets are (ADR 0172).
+/// Where a view's original sheets are (ADR 0173).
 pub fn view_sheets(id: NodeRef, view: NodeRef) -> String {
     format!("{}/views/{view}/sheets", scan(id))
 }
@@ -359,9 +359,18 @@ pub async fn start_member_checks(api: &ApiClient, id: NodeRef) -> Result<Vec<Str
     api.post_empty(&format!("{}/member-checks", scan(id))).await
 }
 
-/// The structural sheets, drawn.
+/// The structural sheets, drawn; `more` with what could still be shown.
+pub fn sheets(id: impl Display, more: bool) -> String {
+    format!("{}/sheets?more={more}", scan(id))
+}
+
 pub async fn scan_sheets(api: &ApiClient, id: NodeRef) -> Result<Vec<crate::scan::SheetSvg>, ApiError> {
-    api.get(&format!("{}/sheets", scan(id))).await
+    api.get(&sheets(id, false)).await
+}
+
+/// Show or hide a piece on one sheet, or put it back (ADR 0171).
+pub async fn pick_on_sheet(api: &ApiClient, id: NodeRef, body: &crate::scan::SheetPick) -> Result<(), ApiError> {
+    api.post(&format!("{}/sheets/pick", scan(id)), body).await
 }
 
 // --- the learner (ADR 0058) ---------------------------------------------------

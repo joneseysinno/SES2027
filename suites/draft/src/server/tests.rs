@@ -1417,7 +1417,7 @@ fn a_read_set_proposes_its_structure_and_draws_sheets() {
     // The sheets are made from the drawing (ADR 0066): foundation, roof
     // framing, schedules; the stair was not checked, so not built, so it
     // has no sheet; R2 was not built, so the roof sheet does not show it.
-    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let sheets = w.draft.scan_sheets(&eng, id, false).unwrap();
     let names: Vec<&str> = sheets.iter().map(|s| s.title.as_str()).collect();
     assert_eq!(names, vec!["FOUNDATION PLAN", "ROOF FRAMING", "SCHEDULES & NOTES"]);
     assert!(sheets[0].svg.contains("FTG1<") || sheets[0].svg.contains(">FTG1"), "a built footing carries no ?");
@@ -1438,7 +1438,7 @@ fn framing_is_drawn_by_hand_and_the_sheets_follow_the_drawing() {
     let id = scan.summary.id;
     let plan = &scan.views[0];
     // Nothing built yet: no sheets, and it says why.
-    let err = w.draft.scan_sheets(&eng, id).unwrap_err();
+    let err = w.draft.scan_sheets(&eng, id, false).unwrap_err();
     assert!(format!("{err:?}").contains("Build first"), "{err:?}");
     let r = w.draft.get_review(&dft, id).unwrap();
     let bay = AddFind { view: plan.id, kind: "member/beam/rafter".into(), host: None, shape: FindShape::Rect { x0: 1.0, y0: 1.0, x1: 9.0, y1: 21.0 }, plan: Some("roof".into()), props: vec![] };
@@ -1472,7 +1472,7 @@ fn framing_is_drawn_by_hand_and_the_sheets_follow_the_drawing() {
     let sys = things_of(&w, &eng, project);
     assert!(sys.model.things.iter().any(|t| t.props.get("scan.key").map(String::as_str) == Some("RN1") && t.kind.as_str() == "member/beam/rafter"));
     assert!(sys.model.things.iter().any(|t| t.props.get("scan.key").map(String::as_str) == Some("BN1") && t.kind.as_str() == "member/beam"));
-    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let sheets = w.draft.scan_sheets(&eng, id, false).unwrap();
     let all: String = sheets.iter().map(|s| s.svg.as_str()).collect();
     assert!(all.contains(">RN1<") && all.contains(">BN1<"), "what was drawn is on the sheets");
     assert!(!all.contains(">R1<") && !all.contains("FTG1"), "unchecked proposals are not in the drawing, so not on the sheets");
@@ -1688,7 +1688,7 @@ fn the_learner_remembers_an_office() {
     }
     let saved = w.draft.save_review(&dft, two.summary.id, Some(r.revision), review).unwrap();
     w.draft.build_scan(&dft, two.summary.id, Some(saved.revision)).unwrap();
-    let sheets = w.draft.scan_sheets(&dft, two.summary.id).unwrap();
+    let sheets = w.draft.scan_sheets(&dft, two.summary.id, false).unwrap();
     assert!(!sheets.is_empty() && sheets[0].svg.contains(&pen), "{pen}");
     let pr = w.draft.edit_profile(&dft, office, None, EditProfile { name: Some("Anderson".into()), ours: Some(true) }).unwrap();
     assert!(pr.ours && pr.name == "Anderson");
@@ -1702,7 +1702,7 @@ fn the_learner_remembers_an_office() {
     assert_eq!(w.draft.list_profiles(&dft).unwrap()[0].sets, 2);
 }
 
-/// ADR 0172: what the reader missed is added with its mark, a misread mark
+/// ADR 0173: what the reader missed is added with its mark, a misread mark
 /// is put right everywhere, a wall splits on its line with its openings and
 /// joins back, and the original sheet lies behind it all.
 #[test]
@@ -1784,7 +1784,7 @@ fn a_person_adds_splits_and_corrects_what_was_read() {
     assert!(thing(&one.0.key).props.contains_key("line"));
     assert_eq!(thing(&two.0.key).props.get("line"), thing(&one.0.key).props.get("line"));
     assert!(thing("BN1").name.contains("M9"), "{}", thing("BN1").name);
-    let sheets = w.draft.scan_sheets(&dft, id).unwrap();
+    let sheets = w.draft.scan_sheets(&dft, id, false).unwrap();
     assert!(sheets.iter().any(|s| s.svg.contains("M9")), "the corrected mark is on the sheets");
     assert!(!sheets.iter().any(|s| s.svg.contains(">M7<") && s.title.contains("BEAM")));
 
@@ -1866,7 +1866,7 @@ fn an_added_opening_gets_a_header_and_plans_carry_their_framing() {
     }
     let saved = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
     w.draft.build_scan(&dft, id, Some(saved.revision)).unwrap();
-    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let sheets = w.draft.scan_sheets(&eng, id, false).unwrap();
     let roof = sheets.iter().find(|s| s.title == "ROOF FRAMING").unwrap();
     assert!(roof.svg.matches("class=\"rafter\"").count() + roof.svg.matches("class=\"truss\"").count() > 10, "members drawn one by one");
 }
@@ -3997,10 +3997,71 @@ fn an_engineers_framing_plan_is_used_as_drawn() {
     let gap = called("Beam B2-2").place.as_ref().unwrap().gap;
     assert_eq!(gap.to_in_f64(), crate::scan::WALL_HEIGHT * 12.0, "on top of the walls, not on the floor");
 
-    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let sheets = w.draft.scan_sheets(&eng, id, false).unwrap();
     let sheet = |t: &str| &sheets.iter().find(|s| s.title == t).unwrap().svg;
     let roof = sheet("ROOF FRAMING");
     assert!(roof.contains(">B2-1<") && roof.contains(">B2-2") && roof.contains("JOISTS @ 24"), "{roof}");
     let schedule = sheet("SCHEDULES & NOTES");
     assert!(schedule.contains("BEAM AND HEADER SCHEDULE") && schedule.contains("NOT SIZED") && schedule.contains("NO CHECK LINKED"));
+}
+
+/// aj 2026-12-23: no cut lines. A sheet shows what holds its floor or roof
+/// up, a person can show or hide anything, and a piece moved in 3D moves on
+/// the sheet (ADR 0171).
+#[test]
+fn a_person_shows_and_hides_pieces_and_a_moved_one_moves_on_the_sheet() {
+    use crate::scan::{OnSheet, SheetPick, SheetSvg, Status};
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    let id = w.draft.create_scan(&dft, project, "Framed set", &ses_plan_read::sample::framed_set_pdf()).unwrap().summary.id;
+    let r = w.draft.get_review(&dft, id).unwrap();
+    let (r, _) = w.draft.frame_scan(&dft, id, Some(r.revision)).unwrap();
+    let mut review = r.review.clone();
+    review.finds.iter_mut().for_each(|p| p.status = Status::Confirmed);
+    let r = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+    w.draft.build_scan(&dft, id, Some(r.revision)).unwrap();
+
+    let roof = |more: bool| -> SheetSvg { w.draft.scan_sheets(&eng, id, more).unwrap().into_iter().find(|s| s.key == "roof").unwrap() };
+    let on = |s: &SheetSvg, piece: &str| s.pieces.iter().find(|p| p.id == piece).map(|p| p.on);
+    let drawn = |s: &SheetSvg, piece: &str| s.svg.contains(&format!("data-node=\"{piece}\""));
+    let first = roof(false);
+    let header = first.pieces.iter().find(|p| p.name.contains("Header B2-1")).unwrap().clone();
+    assert!(header.why.contains("which is on this sheet"), "{header:?}");
+    let pick = |piece: &str, show: Option<bool>| SheetPick { sheet: "roof".into(), piece: piece.into(), show };
+
+    // Hide it, and it stays hidden when the set is built again.
+    w.draft.pick_on_sheet(&dft, id, &pick(&header.id, Some(false))).unwrap();
+    w.draft.build_scan(&dft, id, None).unwrap();
+    let s = roof(false);
+    assert_eq!(on(&s, &header.id), Some(OnSheet::Hidden));
+    assert!(!drawn(&s, &header.id));
+    w.draft.pick_on_sheet(&dft, id, &pick(&header.id, None)).unwrap();
+    assert_eq!(on(&roof(false), &header.id), Some(OnSheet::Rule));
+
+    // What the rule leaves off is there to click, and shows when asked for,
+    // on that sheet only.
+    let ghost = roof(true).svg.split("data-node=\"").skip(1).map(|s| s.split('"').next().unwrap().to_string()).find(|n| on(&first, n).is_none()).unwrap();
+    assert!(!drawn(&first, &ghost));
+    w.draft.pick_on_sheet(&dft, id, &pick(&ghost, Some(true))).unwrap();
+    assert_eq!(on(&roof(false), &ghost), Some(OnSheet::Shown));
+    assert!(drawn(&roof(false), &ghost));
+
+    // Only people who can edit, only sheets and pieces of this set.
+    let outsider = person(&w, "Olive", &[Role::Engineer]);
+    assert!(matches!(w.draft.pick_on_sheet(&outsider, id, &pick(&header.id, None)), Err(SesError::Forbidden(_))));
+    assert!(matches!(w.draft.pick_on_sheet(&dft, id, &pick("44.1", Some(true))), Err(SesError::Invalid(_))));
+    let nowhere = SheetPick { sheet: "attic".into(), ..pick(&header.id, Some(true)) };
+    assert!(matches!(w.draft.pick_on_sheet(&dft, id, &nowhere), Err(SesError::Invalid(_))));
+
+    // Move the beam a foot in the model: the sheet draws it a foot over.
+    let beam = first.pieces.iter().find(|p| p.name.contains("Beam B2-2")).unwrap().id.clone();
+    let path = |s: &SheetSvg| s.svg.split(&format!("data-node=\"{beam}\"")).nth(1).unwrap().split("</g>").next().unwrap().to_string();
+    let before = path(&first);
+    let sys = things_of(&w, &eng, project);
+    let mut model = sys.model.clone();
+    let t = model.things.iter_mut().find(|t| t.id.as_str() == beam).unwrap();
+    let place = t.place.as_mut().unwrap();
+    place.at = place.at.map(|a| a + ses_units::Length::feet(1));
+    ses_system_store::Store::trusted(w.graph.as_ref()).save(&dft, project, sys.revision, sys.root.as_ref(), &model, &sys.flows).unwrap();
+    assert_ne!(path(&roof(false)), before);
 }

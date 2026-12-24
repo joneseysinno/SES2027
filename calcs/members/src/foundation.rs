@@ -19,7 +19,7 @@ use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome, Por
 use ses_check::CalcError;
 use ses_concrete::footing::own::assumed;
 pub use ses_concrete::footing::{
-    CHECKS as GOVERNING, FootingInput, FootingItem, FootingKind, FootingOption, FootingPick, FootingResult, NO_CAPACITY,
+    CHECKS as GOVERNING, FootingInput, FootingItem, FootingKind, FootingLoads, FootingOption, FootingPick, FootingResult, NO_CAPACITY,
     Support, check_and_optimize, check_footing, optimize, size_options,
 };
 
@@ -71,7 +71,8 @@ impl Method for FoundationCalc {
         // continuous footings are new. One-way shear uses ACI 318-19 Table
         // 22.5.5.1(c), not 2√f′c, and bars count only where developed.
         // 4.0.0 (2026-12-24): a blank SDS is missing, not zero (ADR 0169).
-        MethodVersion::new(4, 0, 0)
+        // 4.1.0: gives its loads and bearing to other sheets (ADR 0170).
+        MethodVersion::new(4, 1, 0)
     }
 
     /// The project's design criteria pick the ASCE 7 edition of the load
@@ -129,6 +130,32 @@ impl Method for FoundationCalc {
             return ses_calc::loads::put_drawn(input, "/areas", value);
         }
         ses_calc::schema::set(input, path, value)
+    }
+
+    /// What it puts on the soil, unfactored, and the worst bearing.
+    fn gives(&self, input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        let Ok(loads) = serde_json::from_value::<FootingLoads>(result.get("loads").cloned().unwrap_or_default()) else {
+            return g.list();
+        };
+        let spot = input.pointer("/kind").and_then(Value::as_str) == Some("spot");
+        let (what, unit) = if spot { ("On the soil", "lb") } else { ("On the soil, per foot of wall", "plf") };
+        let mut soil = loads.p;
+        soil[0] += loads.footing_lb + loads.stem_lb + loads.soil_lb;
+        let by_case = |v: &[f64; 6]| -> Vec<_> { ses_concrete::footing::LOAD_CASES.iter().copied().zip(v.iter().copied()).collect() };
+        g.row(&by_case(&soil), "soil", what, unit);
+        if !spot {
+            g.row(&by_case(&loads.point), "point", "Point load on the wall", "lb");
+        }
+        g.add("own_weight", what, "Footing, stem and soil over it", loads.footing_lb + loads.stem_lb + loads.soil_lb, unit);
+        let service: Vec<ses_concrete::footing::ServiceRow> =
+            result.get("service").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+        // A footing that tips off its edge has no pressure to give.
+        let tips = service.iter().any(|r| r.contact_ft <= 0.0 && r.n > 0.0);
+        if let Some(q) = service.iter().map(|r| r.q_max).reduce(f64::max).filter(|_| !tips) {
+            g.add("bearing", what, "Largest soil pressure, gross, ASD", q, "psf");
+        }
+        g.list()
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {

@@ -1,4 +1,4 @@
-//! Adding what the reader missed (ADR 0172): any member or assembly, drawn
+//! Adding what the reader missed (ADR 0173): any member or assembly, drawn
 //! on the plan. Each tool says what a drag or a click makes; the ends are
 //! snapped to the drawing before they get here. Plain geometry in the
 //! view's own frame, ft.

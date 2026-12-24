@@ -74,7 +74,7 @@ pub struct FrameWall {
     /// It resists wind and earthquake along its length.
     pub shear: bool,
     /// The wall it was split from, as one: where that starts and ends. Its
-    /// own ends when it was never split (ADR 0172).
+    /// own ends when it was never split (ADR 0173).
     pub whole: [f64; 2],
     pub shear_why: String,
     /// What a person said it does, over the guess.

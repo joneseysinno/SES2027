@@ -16,7 +16,7 @@ use ses_ui::{
 use suite_draft::client;
 use suite_draft::scan::{
     AddFind, FindDto, FindPick, FindShape, KindChoice, Roles, ScanDto, ScanReview, ScanSummary,
-    ScanViewDto, SheetSvg, Status, is_layout,
+    OnSheet, ScanViewDto, SheetPick, SheetPiece, SheetSvg, Status, is_layout,
 };
 use suite_draft::scan::{SheetPicture, SplitFind, add, chips, fields, frame, notes, pieces, split};
 
@@ -55,6 +55,8 @@ const CSS: &str = r#"
 .sc-legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--muted, #667); margin-top: 4px; }
 .sc-sheet { border: 1px solid var(--line, #d0d5dc); border-radius: 6px; background: #fff; overflow: auto; height: calc(100vh - 190px); min-height: 460px; }
 .sc-sheet svg { width: 100%; height: auto; display: block; }
+.sc-sheet [data-node] { cursor: pointer; }
+.sc-sheet [data-node]:hover path:not(.hit) { stroke: #2b6cb0; }
 .sc-roles { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; }
 .sc-roles label { display: inline-flex; gap: 3px; align-items: center; cursor: pointer; }
 .sc-vals { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; font-size: 11px; }
@@ -273,7 +275,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     // The learner's second opinion (ADR 0059), filled by `LearnPanel`.
     let learned = use_signal(|| None::<suite_draft::learn::LearnedDto>);
     let mut reading = use_signal(|| false);
-    // Adding what was missed and splitting what was read (ADR 0172): what
+    // Adding what was missed and splitting what was read (ADR 0173): what
     // the pointer does, the mark the next one gets, what went wrong.
     let mut mode = use_signal(|| Mode::Check);
     let mut word = use_signal(String::new);
@@ -1048,12 +1050,17 @@ fn facts_line(scan: &ScanDto) -> String {
 }
 
 /// The structural sheets, made from the built drawing (ADR 0052, 0066).
+/// Each plan shows what holds up its floor or roof; a click says why a piece
+/// is there and hides it, and "Show more" offers everything else, the
+/// architect's linework included (ADR 0171).
 #[component]
 fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
     let api = use_api();
     let action = use_action();
     let mut said = use_signal(Vec::<String>::new);
-    let mut sheets = use_get::<Vec<SheetSvg>>(move || format!("{}/sheets", client::scan(id)));
+    let mut more = use_signal(|| false);
+    let mut picked = use_signal(|| None::<String>);
+    let mut sheets = use_get::<Vec<SheetSvg>>(move || client::sheets(id, more()));
     let mut at = use_signal(|| 0usize);
     let list: Vec<SheetSvg> = match &*sheets.read() {
         Some(Ok(v)) => v.clone(),
@@ -1064,23 +1071,63 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
         return rsx! { p { class: "muted", "Nothing built to draw yet: check the walls and framing, then Build." } };
     }
     let i = at().min(list.len() - 1);
-    let svg = list[i].svg.clone();
+    let sheet = list[i].clone();
+    let svg = sheet.svg.clone();
     // A sheet of calculations for each beam mark; the schedule reads its
     // sizes from them (ADR 0158).
-    let start = move |_| {
+    let start = {
         let api = api.clone();
-        action.run(async move {
-            said.set(client::start_member_checks(&api, id).await?);
-            sheets.restart();
-            Ok(())
-        });
+        move |_| {
+            let api = api.clone();
+            action.run(async move {
+                said.set(client::start_member_checks(&api, id).await?);
+                sheets.restart();
+                Ok(())
+            });
+        }
     };
+    let pick = {
+        let key = sheet.key.clone();
+        move |piece: String, show: Option<bool>| {
+            let (api, sheet) = (api.clone(), key.clone());
+            action.run(async move {
+                client::pick_on_sheet(&api, id, &SheetPick { sheet, piece, show }).await?;
+                picked.set(None);
+                sheets.restart();
+                Ok(())
+            });
+        }
+    };
+    let click = {
+        let (pick, pieces) = (pick.clone(), sheet.pieces.clone());
+        move |e: MouseEvent| {
+            let c = e.client_coordinates();
+            let (pick, pieces) = (pick.clone(), pieces.clone());
+            spawn(async move {
+                let js = format!("const g = document.elementFromPoint({}, {})?.closest('.sc-sheet [data-node]'); return g ? g.getAttribute('data-node') : '';", c.x, c.y);
+                let Ok(node) = document::eval(&js).join::<String>().await else { return };
+                let on = pieces.iter().find(|p| p.id == node).map(|p| p.on);
+                match on {
+                    // Faint: a click brings it onto the sheet.
+                    None if !node.is_empty() && more() && can_edit => pick(node, Some(true)),
+                    Some(OnSheet::Hidden) if more() && can_edit => pick(node, None),
+                    Some(OnSheet::Rule | OnSheet::Shown) => picked.set(Some(node)),
+                    _ => picked.set(None),
+                }
+            });
+        }
+    };
+    let hidden: Vec<SheetPiece> = sheet.pieces.iter().filter(|p| p.on == OnSheet::Hidden).cloned().collect();
+    let card = picked().and_then(|n| sheet.pieces.iter().find(|p| p.id == n && p.on != OnSheet::Hidden).cloned());
     rsx! {
         div { class: "sc-tabs",
             for (k, s) in list.iter().enumerate() {
-                button { key: "{s.number}", class: if k == i { "dw-chip on" } else { "dw-chip" }, onclick: move |_| at.set(k), "{s.number} {s.title}" }
+                button { key: "{s.number}", class: if k == i { "dw-chip on" } else { "dw-chip" }, onclick: move |_| { at.set(k); picked.set(None); }, "{s.number} {s.title}" }
             }
-            span { class: "sc-count", "{list.len()} sheets, made from the drawing: what was built, as the drafting window shows it. Build again to bring changes onto the sheets." }
+            span { class: "sc-count", "{list.len()} sheets, made from the drawing" }
+            if can_edit && !sheet.key.is_empty() {
+                button { class: if more() { "dw-chip on" } else { "dw-chip" }, onclick: move |_| more.toggle(), "Show more" }
+            }
             if can_edit {
                 Button { small: true, onclick: start, disabled: action.busy(), "Run member checks" }
             }
@@ -1089,7 +1136,39 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
         for s in said() {
             p { class: "muted", "{s}" }
         }
-        div { class: "sc-sheet", dangerous_inner_html: "{svg}" }
+        if more() {
+            p { class: "muted", "Blue is not on the sheet. Click a wall, a door or something the architect drew, such as an island, to show it." }
+        } else if !sheet.key.is_empty() {
+            p { class: "muted", "Shown: what holds this up or braces it. Click a piece to see why it is there." }
+        }
+        if let Some(c) = card {
+            div { class: "sc-tools",
+                b { "{c.name}" }
+                span { "{c.why}" }
+                if !c.check.is_empty() {
+                    span { "Analysis: {c.check}" }
+                }
+                if can_edit {
+                    Button { small: true, disabled: action.busy(), onclick: {
+                        let (pick, c) = (pick.clone(), c.clone());
+                        // One a person showed goes back to not being there.
+                        move |_| pick(c.id.clone(), if c.on == OnSheet::Shown { None } else { Some(false) })
+                    }, "Hide on this sheet" }
+                }
+            }
+        }
+        if !hidden.is_empty() {
+            div { class: "sc-tools",
+                span { class: "muted", "Hidden on this sheet:" }
+                for h in hidden {
+                    button { key: "{h.id}", class: "dw-chip", disabled: !can_edit || action.busy(), title: "Put it back. {h.why}", onclick: {
+                        let (pick, id) = (pick.clone(), h.id.clone());
+                        move |_| pick(id.clone(), None)
+                    }, "{h.name}" }
+                }
+            }
+        }
+        div { class: "sc-sheet", onclick: click, dangerous_inner_html: "{svg}" }
     }
 }
 
@@ -1135,7 +1214,7 @@ enum Change {
     Join(NodeRef),
 }
 
-/// Everything that can be added to a plan, and the split tool (ADR 0172).
+/// Everything that can be added to a plan, and the split tool (ADR 0173).
 #[component]
 fn Palette(mode: Mode, on_mode: EventHandler<Mode>) -> Element {
     let mut groups: Vec<(&str, Vec<(usize, &str)>)> = Vec::new();
@@ -1645,7 +1724,7 @@ fn focus_plan() {
     document::eval("const h = document.querySelector('.sc-draw'); if (h) h.focus({ preventScroll: true });");
 }
 
-/// What the pointer does on the plan (ADR 0172).
+/// What the pointer does on the plan (ADR 0173).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Mode {
     /// Pick, box and drag what is there.

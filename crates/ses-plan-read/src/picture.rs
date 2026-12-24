@@ -1,5 +1,5 @@
 //! The original sheet as a picture, to lay behind what was read from it
-//! (ADR 0172): a person sees a misread mark by eye.
+//! (ADR 0173): a person sees a misread mark by eye.
 
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;

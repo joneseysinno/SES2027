@@ -14,7 +14,7 @@ use serde_json::Value;
 use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome, Port, PortKind};
 use ses_calc::exprs::Derived;
 use ses_calc::schema::InUse;
-use ses_check::CalcError;
+use ses_check::{CalcError, LoadCase};
 use ses_concrete::beam::own::assumed;
 pub use ses_concrete::{ConcreteBeamInput, ConcreteBeamResult, check_beam};
 
@@ -47,7 +47,9 @@ impl Method for ConcreteBeamCalc {
         // 2.1.0 (2026-12-23): every factor, property and limit the check
         // works with is an input, and so is the beam's own weight. Left
         // alone, no number changes (ADR 0138).
-        MethodVersion::new(2, 1, 0)
+        // 2.2.0 (2026-12-24): the end reaction by case, for the sheet below
+        // it, and gives it to other sheets (ADR 0170).
+        MethodVersion::new(2, 2, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -65,6 +67,22 @@ impl Method for ConcreteBeamCalc {
     fn blank(&self) -> Value {
         serde_json::to_value(ConcreteBeamInput::default())
             .unwrap_or(Value::Object(Default::default()))
+    }
+
+    /// Its end reaction by case, unfactored, and its strength demands. A
+    /// lintel that arches has no reaction to give: the load over the arch
+    /// reaches the jambs beside it.
+    fn gives(&self, input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        if let Some(end) = result.get("end_lb").and_then(|v| serde_json::from_value::<[f64; 4]>(v.clone()).ok()) {
+            let on = |p: &str| input.pointer(p).and_then(Value::as_bool).unwrap_or_default();
+            let group = if on("/lintel") || on("/own_weight") { "Each end, own weight in" } else { "Each end, own weight not in" };
+            let cases = [LoadCase::Dead, LoadCase::Live, LoadCase::RoofLive, LoadCase::Snow];
+            g.row(&cases.into_iter().zip(end).collect::<Vec<_>>(), "end", group, "lb");
+        }
+        g.read(result, "/mu_kip_ft", "moment", "Midspan", "Factored moment Mu", "kip-ft");
+        g.read(result, "/vu_kip", "shear", "Critical section", "Factored shear Vu", "kips");
+        g.list()
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {

@@ -1,4 +1,4 @@
-//! Splitting what was read (ADR 0172): a wall along its own line where its
+//! Splitting what was read (ADR 0173): a wall along its own line where its
 //! plate steps, a floor or a roof where its elevation does, a beam at a
 //! post, a bay of trusses where the span changes. Each piece is a find of
 //! its own, with its own values; the two stay in line and share their

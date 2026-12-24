@@ -1,4 +1,4 @@
-# 0172 A person adds, splits and corrects what was read
+# 0173 A person adds, splits and corrects what was read
 
 Status: Proposed 2026-12-24 (aj, 2026-12-23: "i want to be able to add a beam
 and or posts, walls--any member or assembly. we need to be able to split walls

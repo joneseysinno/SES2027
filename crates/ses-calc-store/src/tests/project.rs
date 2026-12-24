@@ -1,7 +1,7 @@
 //! One change, every sheet downstream (ADR 0163): project values named in
 //! expressions, what sheets give each other, and refreshing them.
 
-use calc_members::{FoundationCalc, WallStudCalc, WoodBeamCalc};
+use calc_members::{BeamCalc, ConcreteBeamCalc, ConnectionCalc, FloorJoistCalc, FoundationCalc, WallStudCalc, WoodBeamCalc};
 use calc_wood_lateral::{WoodDiaphragm, WoodShearwall};
 
 use super::*;
@@ -18,6 +18,10 @@ impl P {
         let l = Linked::new();
         let registry = Registry::new()
             .with(FoundationCalc)
+            .with(ConcreteBeamCalc)
+            .with(ConnectionCalc)
+            .with(BeamCalc)
+            .with(FloorJoistCalc)
             .with(WallStudCalc)
             .with(WoodBeamCalc)
             .with(WoodDiaphragm)
@@ -268,4 +272,132 @@ fn a_typed_sds_stays_and_a_cleared_one_is_linked_on_save() {
     p.l.values(p.project, &[("seismic/sds", "seismic.sds", 0.52, "g"), ("other/sds", "seismic.sds", 0.6, "g")]);
     let other = p.sheet("wall_stud", "Other");
     assert!(other.input["sds"].is_null() && other.passes == Some(false));
+}
+
+const BEARING: (&str, &str, &str) = ("soil/bearing", "soil.bearing_allowable", "psf");
+
+impl P {
+    fn bearing(&self, psf: f64) {
+        self.l.values(self.project, &[(BEARING.0, BEARING.1, psf, BEARING.2)]);
+    }
+
+    fn save(&self, c: &CalcNodeDto, edit: impl FnOnce(&mut Value)) -> CalcNodeDto {
+        let c = self.get(c.id);
+        let (mut input, exprs) = (c.input.clone(), c.exprs.clone());
+        edit(&mut input);
+        self.store.save(&self.eng, c.id, SaveNode { title: c.title, input, exprs }, ExpectVersion::default()).unwrap()
+    }
+}
+
+/// The input path a footing reads the allowable bearing from.
+fn bearing_path() -> &'static str {
+    use ses_calc::Method;
+    FoundationCalc.links().iter().find(|f| f.concept == BEARING.1).unwrap().path
+}
+
+fn starts(c: &CalcNodeDto, path: &str) -> bool {
+    c.links.iter().find(|l| l.field == path).unwrap().start
+}
+
+#[test]
+fn a_starting_number_follows_the_project_once_it_has_one() {
+    let p = P::new();
+    let at = bearing_path();
+    let pad = p.sheet("foundation", "Pad");
+    assert!(num(&pad, at) > 0.0 && starts(&pad, at), "it starts at a usual number and says so");
+    // Work on the rest of the sheet does not make the number the engineer's.
+    let pad = p.save(&pad, |i| i["width_ft"] = json!(7.0));
+    assert!(starts(&pad, at) && !pad.stale);
+    let copy = NewNode { method: "foundation".into(), title: "Copy".into(), input: Some(pad.input.clone()), copy_of: Some(pad.id), ..NewNode::default() };
+    let copy = p.store.create(&p.eng, p.project, copy).unwrap();
+    let import = NewNode { method: "foundation".into(), title: "Import".into(), input: Some(pad.input.clone()), ..NewNode::default() };
+    let import = p.store.create(&p.eng, p.project, import).unwrap();
+    assert!(starts(&copy, at) && !starts(&import, at));
+
+    p.bearing(2250.0);
+    assert!(p.get(pad.id).stale && !p.get(import.id).stale);
+    p.refresh();
+    for id in [pad.id, copy.id] {
+        let now = p.get(id);
+        assert_eq!((num(&now, at), now.stale, starts(&now, at)), (2250.0, false, false));
+        let link = now.links.iter().find(|l| l.field == at).unwrap();
+        assert!(link.value_label.is_some(), "it says where the number is from");
+    }
+    assert_eq!(num(&p.get(import.id), at), num(&import, at));
+    p.bearing(3000.0);
+    p.refresh();
+    assert_eq!(num(&p.get(pad.id), at), 3000.0);
+    assert_eq!(p.refresh(), RefreshDto::default());
+}
+
+#[test]
+fn a_number_the_engineer_typed_does_not_follow() {
+    let p = P::new();
+    let at = bearing_path();
+    let typed = p.sheet("foundation", "Typed");
+    let start = num(&typed, at);
+    let typed = p.save(&typed, |i| *i.pointer_mut(at).unwrap() = json!(2000.0));
+    assert!(!starts(&typed, at));
+    // Typed back to what it was: still theirs.
+    let typed = p.save(&typed, |i| *i.pointer_mut(at).unwrap() = json!(start));
+    let worked = p.typed(&p.sheet("foundation", "Worked"), &[(at, "1000 + 800")]);
+    // Linked, then unlinked by hand: the engineer chose to leave the project.
+    p.bearing(2250.0);
+    let left = p.sheet("foundation", "Left");
+    assert_eq!(num(&left, at), 2250.0);
+    let off = SetLinks { links: vec![LinkChoice { field: at.into(), value: None }] };
+    let left = p.store.set_links(&p.eng, left.id, off, ExpectVersion::default()).unwrap();
+    assert!(!starts(&left, at));
+    p.bearing(2600.0);
+    p.refresh();
+    assert_eq!(num(&p.get(typed.id), at), start);
+    assert_eq!(num(&p.get(worked.id), at), 1800.0);
+    assert_eq!(num(&p.get(left.id), at), 2250.0);
+}
+
+#[test]
+fn footing_joint_and_concrete_beam_results_can_be_linked() {
+    let p = P::new();
+    p.sheet("foundation", "Pad F1");
+    p.sheet("wood.connection", "Tie");
+    p.sheet("concrete.beam", "Lintel");
+    let all = p.values();
+    for key in ["pad_f1/bearing", "pad_f1/own_weight", "pad_f1/soil/dead", "tie/force/dead", "tie/pull/wind", "lintel/end/dead", "lintel/moment"] {
+        assert!(all.iter().any(|k| k == key), "no {key} in {all:?}");
+    }
+    // A 20 ft beam under 1,000 and 600 plf.
+    assert_eq!((p.value("lintel/end/dead"), p.value("lintel/end/live")), (10_000.0, 6_000.0));
+    // One sheet's result in another's box.
+    let pad = p.typed(&p.sheet("foundation", "Pad F2"), &[(bearing_path(), "pad_f1_bearing + 100 psf")]);
+    assert!((num(&pad, bearing_path()) - p.value("pad_f1/bearing") - 100.0).abs() < 1e-6);
+}
+
+#[test]
+fn criteria_nobody_filled_in_do_not_replace_a_starting_number() {
+    let p = P::new();
+    let at = "/snow";
+    let beam = p.sheet("beam", "B1");
+    let linked = |id| p.get(id).links.iter().any(|l| l.field == at && l.value.is_some());
+    let snow = |pg: f64, on_roof: f64| {
+        p.l.values(p.project, &[("snow/pg", "snow.ground", pg, "psf"), ("surface/roof/snow", "load.snow", on_roof, "psf")]);
+        p.refresh();
+    };
+    snow(0.0, 0.0);
+    assert!(!linked(beam.id), "no snow yet is not zero snow");
+    assert!(!linked(p.sheet("beam", "Later").id));
+    // A steep slippery roof may carry none: that zero is worked.
+    snow(64.0, 0.0);
+    assert!(linked(beam.id));
+    snow(64.0, 44.8);
+    assert_eq!(num(&p.get(beam.id), at), 44.8);
+}
+
+#[test]
+fn a_floors_dead_load_does_not_follow_the_first_surface() {
+    let p = P::new();
+    let joist = p.sheet("floor_joist", "J1");
+    let start = num(&joist, "/dead_psf");
+    p.l.values(p.project, &[("surface/roof/dead", "load.dead", 17.0, "psf")]);
+    p.refresh();
+    assert_eq!(num(&p.get(joist.id), "/dead_psf"), start);
 }

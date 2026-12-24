@@ -109,7 +109,7 @@ pub fn left(picks: &[FindPick], shown: &[NodeRef]) -> usize {
     picks.iter().filter(|p| p.status == Status::Unchecked && shown.contains(&p.id)).count()
 }
 
-/// What to pick when `now` is clicked again at `p` (ADR 0172): the next
+/// What to pick when `now` is clicked again at `p` (ADR 0173): the next
 /// thing lying there, smallest first, then round again. A floor under its
 /// trusses is two clicks away.
 pub fn next_under(boxes: &[(NodeRef, [f64; 4])], now: NodeRef, p: [f64; 2], reach: f64) -> NodeRef {

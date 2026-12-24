@@ -44,6 +44,11 @@ pub mod kinds {
     pub const NOTE: &str = "scan.note";
     /// A label (role `note`) drawn on a plan view (role `view`).
     pub const ON: &str = "note.on";
+    /// What a person shows or hides on one of a set's structural sheets
+    /// (ADR 0171): roles `scan` and `piece` (a built thing), attrs `sheet`
+    /// and `show`. A plan's linework is `scan` and `view`, with the box on
+    /// it in `at`.
+    pub const PICK: &str = "sheet.pick";
 }
 
 /// A general note or a plan label read as an assembly (ADR 0082).
@@ -1436,7 +1441,7 @@ impl DraftService {
         // Framing drawn on a plan goes in the structural layout, in its frame.
         let mut add = add;
         // With no layout yet it goes on the plan itself, as the framing an
-        // engineer's sheet shows does (ADR 0172).
+        // engineer's sheet shows does (ADR 0173).
         let layout = tree.iter().any(|(_, v, _)| is_layout(&v.title));
         let framed = add.plan.clone().filter(|_| add.host.is_none());
         let framing = framed.clone().filter(|_| layout);
@@ -1532,7 +1537,7 @@ impl DraftService {
         Ok(out)
     }
 
-    /// Split a find in two (ADR 0172). The first piece keeps its id, so what
+    /// Split a find in two (ADR 0173). The first piece keeps its id, so what
     /// is linked to it stays; the second takes the same kind, roles and
     /// values, and the doors, windows and hardware on its side.
     pub fn split_find(&self, p: &Principal, id: NodeRef, version: Option<u64>, s: crate::scan::SplitFind) -> SesResult<ReviewDto> {
@@ -1627,7 +1632,7 @@ impl DraftService {
         self.review_of(id)
     }
 
-    /// Put a split piece back into the one beside it (ADR 0172): the piece
+    /// Put a split piece back into the one beside it (ADR 0173): the piece
     /// it joins keeps its values, and what was on this one goes with it.
     pub fn join_find(&self, p: &Principal, id: NodeRef, version: Option<u64>, find: NodeRef) -> SesResult<ReviewDto> {
         use crate::scan::split::{self, SPLIT};
@@ -1695,7 +1700,7 @@ impl DraftService {
     }
 
     /// The original sheets behind a view, drawn from the PDFs kept with the
-    /// project (ADR 0172): its own, and those of the same storey that were
+    /// project (ADR 0173): its own, and those of the same storey that were
     /// combined into it, each where the set lines it up.
     pub fn view_sheets(&self, p: &Principal, id: NodeRef, view: NodeRef) -> SesResult<Vec<crate::scan::SheetPicture>> {
         use base64::Engine;
@@ -1772,8 +1777,10 @@ impl DraftService {
     }
 
     /// The structural sheets: foundation, floor and roof framing, schedules
-    /// (ADR 0052), drawn from the plans and the structural layout as checked.
-    pub fn scan_sheets(&self, p: &Principal, id: NodeRef) -> SesResult<Vec<crate::scan::SheetSvg>> {
+    /// (ADR 0052, 0171), drawn from what the takeoff built. `more` also
+    /// draws, faintly, what a person could still show on each.
+    pub fn scan_sheets(&self, p: &Principal, id: NodeRef, more: bool) -> SesResult<Vec<crate::scan::SheetSvg>> {
+        use crate::scan::{OnSheet, SheetPiece, holds, plan};
         let mut dto = self.get_scan(p, id)?;
         let review = self.review_of(id)?.review;
         crate::scan::settle(&mut dto.views, &review);
@@ -1782,9 +1789,15 @@ impl DraftService {
         let style = self.sheet_style(id)?;
         let pens = style.as_ref().map(crate::learn::pen_css).unwrap_or_default();
         let drawn = self.drawn(p, id)?;
-        Ok(crate::scan::sheets::structural_sheets(&name, &dto.views, &review, &dto.facts, Some(&drawn))
+        let checks: BTreeMap<&ThingId, &Vec<ses_ports::MemberCheck>> = drawn.checks.iter().filter_map(|(f, c)| Some((drawn.things.get(f)?, c))).collect();
+        let piece = |s: &holds::Shown, on: OnSheet| {
+            let t = drawn.model.get(&s.id);
+            let check = checks.get(&s.id).map(|c| crate::scan::sheets::check_words(c)).unwrap_or_default();
+            SheetPiece { id: s.id.to_string(), name: t.map(|t| t.name.clone()).unwrap_or_default(), why: holds::because(&drawn.model, s), check, on }
+        };
+        Ok(crate::scan::sheets::structural_sheets(&name, &dto.views, &review, &dto.facts, &drawn, more)
             .into_iter()
-            .map(|mut pg| {
+            .map(|crate::scan::sheets::Drawing { page: mut pg, about }| {
                 if let Some(s) = &style {
                     crate::learn::restyle(&mut pg, s);
                 }
@@ -1792,9 +1805,85 @@ impl DraftService {
                 if !pens.is_empty() {
                     svg = svg.replacen("</style>", &format!("{pens}</style>"), 1);
                 }
-                crate::scan::SheetSvg { number: pg.number.clone(), title: pg.title.clone(), svg }
+                let mut out = crate::scan::SheetSvg { number: pg.number.clone(), title: pg.title.clone(), svg, key: String::new(), pieces: Vec::new() };
+                if let Some(sheet) = about {
+                    out.key = sheet.about.key();
+                    out.pieces = sheet.shown.iter().map(|s| piece(s, if s.why == holds::Why::Asked { OnSheet::Shown } else { OnSheet::Rule })).collect();
+                    let traces = drawn.picks.get(&out.key).map(|k| k.trace.as_slice()).unwrap_or_default();
+                    out.pieces.extend(traces.iter().map(|t| SheetPiece { id: plan::trace_name(t), name: "Architect's linework".into(), why: "You asked for it.".into(), check: String::new(), on: OnSheet::Shown }));
+                    out.pieces.extend(sheet.hidden.iter().map(|s| piece(s, OnSheet::Hidden)));
+                }
+                out
             })
             .collect())
+    }
+
+    /// Show or hide one thing on one sheet, or put it back to what the rule
+    /// says (ADR 0171). Each pick is its own edge, so two people picking at
+    /// once both keep theirs.
+    pub fn pick_on_sheet(&self, p: &Principal, id: NodeRef, pick: &crate::scan::SheetPick) -> SesResult<()> {
+        let project = self.scan_project(id)?;
+        self.edit_access(p, project)?;
+        let known = match pick.sheet.split_once(':') {
+            None => matches!(pick.sheet.as_str(), "foundation" | "roof"),
+            Some((k, f)) => k == "floor" && f.parse::<NodeRef>().is_ok(),
+        };
+        if !known {
+            return Err(bad("There is no sheet by that name."));
+        }
+        let trace = crate::scan::plan::trace_of(&pick.piece);
+        let (role, node) = match trace {
+            Some(t) => {
+                if !self.scan_tree(id)?.iter().any(|(v, _, _)| *v == t.view) {
+                    return Err(bad("That plan is not in this drawing set."));
+                }
+                ("view", t.view)
+            }
+            None => {
+                let built = self.others(id, kinds::BUILT, "scan", "thing")?.first().map(|(t, _)| ThingId::new(t.to_string()));
+                let model = self.system().load(p, project)?.model;
+                let thing = ThingId::new(pick.piece.clone());
+                if !built.is_some_and(|b| model.get(&thing).is_some() && model.within(&thing, &b)) {
+                    return Err(bad("That is not a piece of what this drawing set built."));
+                }
+                ("piece", pick.piece.parse().map_err(|_| bad("That is not a piece of what this drawing set built."))?)
+            }
+        };
+        let mut ops: Vec<Op> = self
+            .graph
+            .edges_at(&id, Some(kinds::PICK))?
+            .into_iter()
+            .filter(|e| e.role(role) == Some(node) && e.attr("sheet") == Some(pick.sheet.as_str()) && (trace.is_none() || e.attr("piece") == Some(pick.piece.as_str())))
+            .map(|e| Op::Unlink(e.id))
+            .collect();
+        // Linework is only ever shown: hiding it puts it back.
+        if let Some(show) = pick.show.filter(|s| *s || trace.is_none()) {
+            let mut e = edge(kinds::PICK, ("scan", id), (role, node)).attr("sheet", pick.sheet.clone()).attr("show", show.to_string());
+            if trace.is_some() {
+                e = e.attr("piece", pick.piece.clone());
+            }
+            ops.push(Op::Link(e));
+        }
+        if !ops.is_empty() {
+            self.graph.apply(ops)?;
+        }
+        Ok(())
+    }
+
+    /// What people picked on this set's sheets, by the sheet's key.
+    fn picks(&self, id: NodeRef) -> SesResult<BTreeMap<String, crate::scan::holds::Pick>> {
+        let mut out: BTreeMap<String, crate::scan::holds::Pick> = BTreeMap::new();
+        for e in self.graph.edges_at(&id, Some(kinds::PICK))? {
+            let Some(sheet) = e.attr("sheet") else { continue };
+            let p = out.entry(sheet.to_string()).or_default();
+            if let Some(t) = e.attr("piece").and_then(crate::scan::plan::trace_of) {
+                p.trace.push(t);
+            } else if let Some(n) = e.role("piece") {
+                let t = ThingId::new(n.to_string());
+                if e.attr("show") == Some("true") { p.show.insert(t) } else { p.hide.insert(t) };
+            }
+        }
+        Ok(out)
     }
 
     /// Start an analysis sheet for each beam mark, post size and footing
@@ -1923,7 +2012,10 @@ impl DraftService {
         };
         let saved = self.system().load(p, project)?;
         let root = ThingId::new(built.to_string());
-        let mut drawn = crate::scan::sheets::Drawn::default();
+        let lib = ses_system::load(self.graph.as_ref()).ok().filter(|l| !l.kinds.is_empty()).or_else(|| ses_system::builtin().ok()).unwrap_or_else(|| ses_system::Library::new(Vec::new()));
+        let model = crate::drawn::sub_model(&saved.model, &root);
+        let solved = ses_system::solve(&model, &lib);
+        let mut drawn = crate::scan::sheets::Drawn { made: BTreeMap::new(), checks: BTreeMap::new(), model, solved, things: BTreeMap::new(), picks: self.picks(id)?, preview: false, unchecked: Default::default() };
         for (_, _, finds) in self.scan_tree(id)? {
             for (f, _) in finds {
                 let Some((t, _)) = self.others(f, kinds::MADE, "find", "thing")?.into_iter().next() else { continue };
@@ -1937,6 +2029,7 @@ impl DraftService {
                     drawn.checks.insert(f, checks);
                 }
                 drawn.made.insert(f, all);
+                drawn.things.insert(f, tid);
             }
         }
         Ok(drawn)
