@@ -279,6 +279,12 @@ impl PageSave {
         rsx! { super::calc_status::CalcStatus { save: self.clone() } }
     }
 
+    /// Whether the page still holds the example it opened with (ADR 0165).
+    pub fn is_example(&self) -> bool {
+        self.exprs.exprs.read().is_empty()
+            && self.doc.and_then(|d| d.get()).is_some_and(|d| super::report::is_example(self.calculator, &d.input))
+    }
+
     /// Status chip and Save button for the header.
     pub fn status_bar(&self) -> Element {
         match self.doc {

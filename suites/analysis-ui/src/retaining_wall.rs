@@ -196,6 +196,8 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
 
     let engineer = use_principal().name;
     let doc = SheetDoc::new(&RetainingWall, &(save.title)(), serde_json::to_value(&shown.wall).unwrap_or_default())
+        // The document holds the wall as designed; what was typed is the page's.
+        .example(save.is_example())
         .governing(
             [calc_retaining_wall::governing(&shown.sheet), calc_retaining_wall::other_failures(&shown.sheet)].concat(),
             Some(shown.designed),
@@ -254,6 +256,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
             div { class: "rw",
                 if let Some(o) = result.optimized.as_ref() {
                     DesignCompare {
+                        example: save.is_example(),
                         yours: result.clone(),
                         optimized: (**o).clone(),
                         on_adopt: move |_| {
@@ -350,7 +353,9 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         }
                     }
                 }
-                Banner { tone: if shown.designed { Tone::Ok } else { Tone::Bad }, message: shown.message.clone() }
+                if !save.is_example() {
+                    Banner { tone: if shown.designed { Tone::Ok } else { Tone::Bad }, message: shown.message.clone() }
+                }
                 for s in shown.sheet.steps.iter().filter(|s| s.check.as_ref().is_some_and(|c| !c.ok)) {
                     Banner {
                         tone: Tone::Bad,
@@ -643,6 +648,8 @@ fn compare_rows(y: &Inputs, o: &Inputs, ys: &calc_retaining_wall::Results, os: &
 /// copies the designer's stem and footing into your inputs.
 #[component]
 fn DesignCompare(
+    /// Nobody has typed on the sheet yet: no verdict (ADR 0165).
+    example: bool,
     yours: RetainingWallResult,
     optimized: calc_retaining_wall::DesignOption,
     on_adopt: EventHandler<()>,
@@ -661,7 +668,9 @@ fn DesignCompare(
             .iter()
             .filter(|s| s.check.as_ref().is_some_and(|c| !c.ok))
             .count();
-        if ok {
+        if example {
+            "Example values".to_string()
+        } else if ok {
             "Passes".to_string()
         } else if n > 0 {
             format!("Fails {n} check{}", if n == 1 { "" } else { "s" })
@@ -694,7 +703,9 @@ fn DesignCompare(
                         }
                     }
                 }
-                p { class: "muted", "{yours.message}" }
+                if !example {
+                    p { class: "muted", "{yours.message}" }
+                }
                 if !optimized.designed {
                     p { class: "muted", "Optimized: {optimized.message}" }
                 }

@@ -31,6 +31,9 @@ pub struct Meta {
     pub sheet: String,
     /// Hash of method, version and inputs: what exactly was printed.
     pub fingerprint: String,
+    /// The sheet still holds the values it opened with (ADR 0165): the page
+    /// says so and gives no verdict.
+    pub example: bool,
 }
 
 /// One printable document under construction.
@@ -39,6 +42,7 @@ pub struct Report {
     /// Where each `h2` starts and what it says, to take the parts apart.
     heads: Vec<(usize, String)>,
     after: String,
+    example: bool,
 }
 
 impl Report {
@@ -77,14 +81,18 @@ impl Report {
             cell("Checked by", ""),
             cell("Date checked", ""),
         );
-        Report { h, heads: Vec::new(), after: String::new() }
+        let mut r = Report { h, heads: Vec::new(), after: String::new(), example: meta.example };
+        if meta.example {
+            r.banner("warn", &format!("EXAMPLE VALUES. {}", ses_calc::example::EXAMPLE_NOTE));
+        }
+        r
     }
 
     /// What `build` adds, taken apart at its headings: (title, HTML). A
     /// sheet's own tables become nodes of its result graph this way
     /// (ADR 0132). Text before the first heading has an empty title.
     pub fn parts(build: impl FnOnce(&mut Report)) -> Vec<(String, String)> {
-        let mut r = Report { h: String::new(), heads: Vec::new(), after: String::new() };
+        let mut r = Report { h: String::new(), heads: Vec::new(), after: String::new(), example: false };
         build(&mut r);
         let mut out = Vec::new();
         let first = r.heads.first().map_or(r.h.len(), |h| h.0);
@@ -112,6 +120,7 @@ impl Report {
     /// Pass, fail, or nothing to say.
     pub fn verdict(&mut self, passes: Option<bool>, text: &str) -> &mut Self {
         let (cls, word) = match passes {
+            _ if self.example => ("warn", "NO VERDICT, EXAMPLE VALUES"),
             Some(true) => ("ok", "PASSES"),
             Some(false) => ("bad", "FAILS"),
             None => ("warn", "SEE CHECKS"),
@@ -471,7 +480,7 @@ pub(crate) const HALF: Page = Page { width: 340.0, height: 330.0, hold: None, to
 impl Pictures {
     pub(crate) fn of_step(&mut self, work: &Work, n: &str) -> StepExtras {
         let mut out = StepExtras::default();
-        let mut r = Report { h: String::new(), heads: Vec::new(), after: String::new() };
+        let mut r = Report { h: String::new(), heads: Vec::new(), after: String::new(), example: false };
         for t in work.tables.iter().filter(|t| t.steps.iter().any(|s| s == n)) {
             let _ = write!(r.h, r#"<div class="opened"><p class="figcap">Step {}: {}</p>"#, esc(n), esc(&t.title));
             r.step_table(t);

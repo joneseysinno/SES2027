@@ -6,6 +6,7 @@
 //! (ADR 0132): one page, detailed, audit, and the views engineers make.
 
 use dioxus::prelude::*;
+use ses_calc::example::EXAMPLE_NOTE;
 use ses_calc::work::WorkStep;
 use ses_report::math::{MATH_CSS, equations_html, text_html};
 use ses_report::verify::recheck;
@@ -15,7 +16,7 @@ use ses_ports::client::ApiClient;
 use ses_report::Slice;
 use ses_report::slice::Kind;
 use ses_ui::{
-    Button, Commands, ConfirmButton, DocSpec, Pod, ProjectSelect, Stored, UnreadInputs, reload, use_action, use_api, use_doc,
+    Badge, Banner, Button, Commands, ConfirmButton, DocSpec, Pod, ProjectSelect, Stored, Tone, UnreadInputs, reload, use_action, use_api, use_doc,
     use_doc_store, use_get, use_principal, use_project_scope, use_projects,
 };
 use suite_analysis::client;
@@ -36,6 +37,9 @@ pub fn AnalysisTitle(save: PageSave) -> Element {
             text: title(),
             placeholder: "Page title",
             on_text: move |t: String| title.set(t),
+        }
+        if save.is_example() {
+            span { title: EXAMPLE_NOTE, Badge { text: "Example values".to_string(), tone: Tone::Warn } }
         }
     }
 }
@@ -178,6 +182,10 @@ pub fn ResultsPage(
     {
         doc.project = format!("{} {}", p.code, p.name).trim().to_string();
     }
+    let mut on_example = use_context_provider(|| OnExample(Signal::new(doc.example))).0;
+    if *on_example.peek() != doc.example {
+        on_example.set(doc.example);
+    }
     let unread = ses_ui::use_unread_above();
     let stop = stopped(unread);
 
@@ -246,6 +254,9 @@ pub fn ResultsPage(
                 }
             }),
             notices: rsx! {
+                if doc.example {
+                    Banner { tone: Tone::Warn, message: EXAMPLE_NOTE.to_string() }
+                }
                 {notices}
                 {action.error()}
                 if let Some(sheet) = sheet.clone() {
@@ -412,10 +423,16 @@ fn jump_to(id: &str) {
     });
 }
 
-/// PASSES / FAILS and what it is about.
+/// Set by the results page while its sheet holds the example values.
+#[derive(Clone, Copy)]
+struct OnExample(Signal<bool>);
+
+/// PASSES / FAILS and what it is about; neither on example values.
 #[component]
 pub fn Verdict(passes: Option<bool>, #[props(default)] subject: String) -> Element {
+    let example = try_use_context::<OnExample>().is_some_and(|e| (e.0)());
     let (cls, word) = match passes {
+        _ if example => ("muted", "EXAMPLE"),
         Some(true) => ("result-pass", "PASSES"),
         Some(false) => ("result-fail", "FAILS"),
         None => ("muted", "No verdict"),
