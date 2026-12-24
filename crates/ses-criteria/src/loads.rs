@@ -160,7 +160,7 @@ pub fn resolve(surface: &BuildingSurface, load: &SurfaceLoad, c: &DesignCriteria
                 (Some(c.flat_roof_psf()), source)
             }
         },
-        LoadType::Seismic => match (&c.seismic, surface.kind) {
+        LoadType::Seismic => match (&c.motion().values, surface.kind) {
             (Some(s), SurfaceKind::Wall) if surface.dead_psf > 0.0 => {
                 let ie = c.site.risk_category.seismic_importance();
                 let k = (0.4 * s.sds * ie).max(0.1);
@@ -306,7 +306,7 @@ mod tests {
         SeismicSnapshot {
             ss: 0.0, s1: 0.0, sds, sd1: 0.0, sms: 0.0, sm1: 0.0, sdc: "D".into(),
             pgam: 0.0, tl: 0.0, ts: 0.0, t0: 0.0,
-            request_url: String::new(), response_date: String::new(),
+            request_url: String::new(), response_date: String::new(), typed: None,
         }
     }
 

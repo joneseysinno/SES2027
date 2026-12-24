@@ -1,0 +1,2794 @@
+{
+  "method": "seismic_building",
+  "version": "7.0.0",
+  "input": {
+    "adoption": "ibc2024",
+    "building": {
+      "blocks": [
+        {
+          "eave_ft": 15.15,
+          "id": "great",
+          "length": 34.5,
+          "name": "Great room",
+          "overhang": {
+            "east": 1.0,
+            "north": 1.0,
+            "south": 1.0,
+            "west": 1.0
+          },
+          "parapet_ft": 0.0,
+          "pitch": 6.0,
+          "ridge": "x",
+          "roof": "gable",
+          "roof_surface": "roof",
+          "stories": 1,
+          "width": 37.6,
+          "x": 36.7,
+          "y": 1.6
+        },
+        {
+          "eave_ft": 9.98,
+          "id": "east",
+          "length": 12.4,
+          "name": "East bedrooms",
+          "overhang": {
+            "east": 1.0,
+            "north": 1.0,
+            "south": 1.0,
+            "west": 1.0
+          },
+          "parapet_ft": 0.0,
+          "pitch": 6.0,
+          "ridge": "x",
+          "roof": "gable",
+          "roof_surface": "roof",
+          "stories": 1,
+          "width": 34.3,
+          "x": 71.2,
+          "y": 5.1
+        },
+        {
+          "eave_ft": 10.05,
+          "id": "link",
+          "length": 6.1,
+          "name": "Pantry and mud room",
+          "overhang": {
+            "east": 1.0,
+            "north": 1.0,
+            "south": 1.0,
+            "west": 1.0
+          },
+          "parapet_ft": 0.0,
+          "pitch": 6.0,
+          "ridge": "x",
+          "roof": "gable",
+          "roof_surface": "roof",
+          "stories": 1,
+          "width": 34.0,
+          "x": 30.6,
+          "y": 5.1
+        },
+        {
+          "eave_ft": 11.97,
+          "id": "garage",
+          "length": 27.2,
+          "name": "Garage",
+          "overhang": {
+            "east": 1.0,
+            "north": 1.0,
+            "south": 1.0,
+            "west": 1.0
+          },
+          "parapet_ft": 0.0,
+          "pitch": 10.0,
+          "ridge": "y",
+          "roof": "gable",
+          "roof_surface": "roof",
+          "stories": 1,
+          "width": 25.2,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "eave_ft": 12.1,
+          "id": "master",
+          "length": 30.5,
+          "name": "Master suite",
+          "overhang": {
+            "east": 1.0,
+            "north": 1.0,
+            "south": 1.0,
+            "west": 1.0
+          },
+          "parapet_ft": 0.0,
+          "pitch": 6.0,
+          "ridge": "y",
+          "roof": "gable",
+          "roof_surface": "roof",
+          "stories": 1,
+          "width": 27.2,
+          "x": 0.0,
+          "y": 25.3
+        },
+        {
+          "eave_ft": 10.5,
+          "id": "northeast",
+          "length": 12.4,
+          "name": "Northeast bedroom",
+          "overhang": {
+            "east": 1.0,
+            "north": 1.0,
+            "south": 1.0,
+            "west": 1.0
+          },
+          "parapet_ft": 0.0,
+          "pitch": 6.0,
+          "ridge": "y",
+          "roof": "gable",
+          "roof_surface": "roof",
+          "stories": 1,
+          "width": 7.5,
+          "x": 71.2,
+          "y": 39.5
+        },
+        {
+          "eave_ft": 10.03,
+          "id": "porch",
+          "length": 51.1,
+          "name": "Front porch",
+          "parapet_ft": 0.0,
+          "pitch": 4.0,
+          "porch": true,
+          "ridge": "x",
+          "roof": "mono",
+          "roof_surface": "roof",
+          "stories": 1,
+          "width": 7.4,
+          "x": 28.5,
+          "y": -5.8
+        }
+      ],
+      "parts": {
+        "links": [
+          {
+            "lower": [
+              "great/fdn"
+            ],
+            "rel": "on",
+            "upper": "great/f1"
+          },
+          {
+            "lower": [
+              "great/f1"
+            ],
+            "rel": "on",
+            "upper": "great/w1s"
+          },
+          {
+            "lower": [
+              "great/f1"
+            ],
+            "rel": "on",
+            "upper": "great/w1e"
+          },
+          {
+            "lower": [
+              "great/f1"
+            ],
+            "rel": "on",
+            "upper": "great/w1n"
+          },
+          {
+            "lower": [
+              "great/f1"
+            ],
+            "rel": "on",
+            "upper": "great/w1w"
+          },
+          {
+            "lower": [
+              "great/w1s",
+              "great/w1e",
+              "great/w1n",
+              "great/w1w"
+            ],
+            "rel": "on",
+            "upper": "great"
+          },
+          {
+            "host": "great/fdn",
+            "offset_ft": 3.5,
+            "part": "east/fdn",
+            "rel": "beside",
+            "side": "east"
+          },
+          {
+            "lower": [
+              "east/fdn"
+            ],
+            "rel": "on",
+            "upper": "east/f1"
+          },
+          {
+            "lower": [
+              "east/f1"
+            ],
+            "rel": "on",
+            "upper": "east/w1s"
+          },
+          {
+            "lower": [
+              "east/f1"
+            ],
+            "rel": "on",
+            "upper": "east/w1e"
+          },
+          {
+            "lower": [
+              "east/f1"
+            ],
+            "rel": "on",
+            "upper": "east/w1n"
+          },
+          {
+            "lower": [
+              "east/f1"
+            ],
+            "rel": "on",
+            "upper": "east/w1w"
+          },
+          {
+            "lower": [
+              "east/w1s",
+              "east/w1e",
+              "east/w1n",
+              "east/w1w"
+            ],
+            "rel": "on",
+            "upper": "east"
+          },
+          {
+            "host": "great/fdn",
+            "offset_ft": 3.5,
+            "part": "link/fdn",
+            "rel": "beside",
+            "side": "west"
+          },
+          {
+            "lower": [
+              "link/fdn"
+            ],
+            "rel": "on",
+            "upper": "link/f1"
+          },
+          {
+            "lower": [
+              "link/f1"
+            ],
+            "rel": "on",
+            "upper": "link/w1s"
+          },
+          {
+            "lower": [
+              "link/f1"
+            ],
+            "rel": "on",
+            "upper": "link/w1e"
+          },
+          {
+            "lower": [
+              "link/f1"
+            ],
+            "rel": "on",
+            "upper": "link/w1n"
+          },
+          {
+            "lower": [
+              "link/f1"
+            ],
+            "rel": "on",
+            "upper": "link/w1w"
+          },
+          {
+            "lower": [
+              "link/w1s",
+              "link/w1e",
+              "link/w1n",
+              "link/w1w"
+            ],
+            "rel": "on",
+            "upper": "link"
+          },
+          {
+            "lower": [
+              "garage/fdn"
+            ],
+            "rel": "on",
+            "upper": "garage/f1"
+          },
+          {
+            "lower": [
+              "garage/f1"
+            ],
+            "rel": "on",
+            "upper": "garage/w1s"
+          },
+          {
+            "lower": [
+              "garage/f1"
+            ],
+            "rel": "on",
+            "upper": "garage/w1e"
+          },
+          {
+            "lower": [
+              "garage/f1"
+            ],
+            "rel": "on",
+            "upper": "garage/w1n"
+          },
+          {
+            "lower": [
+              "garage/f1"
+            ],
+            "rel": "on",
+            "upper": "garage/w1w"
+          },
+          {
+            "lower": [
+              "garage/w1s",
+              "garage/w1e",
+              "garage/w1n",
+              "garage/w1w"
+            ],
+            "rel": "on",
+            "upper": "garage"
+          },
+          {
+            "lower": [
+              "master/fdn"
+            ],
+            "rel": "on",
+            "upper": "master/f1"
+          },
+          {
+            "lower": [
+              "master/f1"
+            ],
+            "rel": "on",
+            "upper": "master/w1s"
+          },
+          {
+            "lower": [
+              "master/f1"
+            ],
+            "rel": "on",
+            "upper": "master/w1e"
+          },
+          {
+            "lower": [
+              "master/f1"
+            ],
+            "rel": "on",
+            "upper": "master/w1n"
+          },
+          {
+            "lower": [
+              "master/f1"
+            ],
+            "rel": "on",
+            "upper": "master/w1w"
+          },
+          {
+            "lower": [
+              "master/w1s",
+              "master/w1e",
+              "master/w1n",
+              "master/w1w"
+            ],
+            "rel": "on",
+            "upper": "master"
+          },
+          {
+            "lower": [
+              "northeast/fdn"
+            ],
+            "rel": "on",
+            "upper": "northeast/f1"
+          },
+          {
+            "lower": [
+              "northeast/f1"
+            ],
+            "rel": "on",
+            "upper": "northeast/w1s"
+          },
+          {
+            "lower": [
+              "northeast/f1"
+            ],
+            "rel": "on",
+            "upper": "northeast/w1e"
+          },
+          {
+            "lower": [
+              "northeast/f1"
+            ],
+            "rel": "on",
+            "upper": "northeast/w1n"
+          },
+          {
+            "lower": [
+              "northeast/f1"
+            ],
+            "rel": "on",
+            "upper": "northeast/w1w"
+          },
+          {
+            "lower": [
+              "northeast/w1s",
+              "northeast/w1e",
+              "northeast/w1n",
+              "northeast/w1w"
+            ],
+            "rel": "on",
+            "upper": "northeast"
+          },
+          {
+            "host": "great/fdn",
+            "offset_ft": -8.2,
+            "part": "porch/fdn",
+            "rel": "beside",
+            "side": "south"
+          },
+          {
+            "lower": [
+              "porch/fdn"
+            ],
+            "rel": "on",
+            "upper": "porch/f1"
+          },
+          {
+            "lower": [
+              "porch/f1"
+            ],
+            "rel": "on",
+            "upper": "porch/w1s"
+          },
+          {
+            "lower": [
+              "porch/f1"
+            ],
+            "rel": "on",
+            "upper": "porch/w1e"
+          },
+          {
+            "lower": [
+              "porch/f1"
+            ],
+            "rel": "on",
+            "upper": "porch/w1n"
+          },
+          {
+            "lower": [
+              "porch/f1"
+            ],
+            "rel": "on",
+            "upper": "porch/w1w"
+          },
+          {
+            "lower": [
+              "porch/w1s",
+              "porch/w1e",
+              "porch/w1n",
+              "porch/w1w"
+            ],
+            "rel": "on",
+            "upper": "porch"
+          }
+        ],
+        "parts": [
+          {
+            "at": [
+              36.7,
+              1.6
+            ],
+            "form": "slab",
+            "id": "great/fdn",
+            "kind": "foundation",
+            "length": 34.5,
+            "name": "Great room foundation",
+            "top_ft": 0.0,
+            "width": 37.6
+          },
+          {
+            "id": "great/f1",
+            "kind": "floor",
+            "name": "Great room floor 1",
+            "thickness_ft": 0.0
+          },
+          {
+            "height_ft": 15.15,
+            "id": "great/w1s",
+            "kind": "wall",
+            "name": "Great room south wall 1",
+            "parapet_ft": 0.0,
+            "side": "south"
+          },
+          {
+            "height_ft": 15.15,
+            "id": "great/w1e",
+            "kind": "wall",
+            "name": "Great room east wall 1",
+            "parapet_ft": 0.0,
+            "side": "east"
+          },
+          {
+            "height_ft": 15.15,
+            "id": "great/w1n",
+            "kind": "wall",
+            "name": "Great room north wall 1",
+            "parapet_ft": 0.0,
+            "side": "north"
+          },
+          {
+            "height_ft": 15.15,
+            "id": "great/w1w",
+            "kind": "wall",
+            "name": "Great room west wall 1",
+            "parapet_ft": 0.0,
+            "side": "west"
+          },
+          {
+            "form": "gable",
+            "heel_ft": 0.0,
+            "id": "great",
+            "kind": "roof",
+            "name": "Great room",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "pitch": 6.0,
+            "reversed": false,
+            "ridge": "x",
+            "surface": "roof"
+          },
+          {
+            "form": "slab",
+            "id": "east/fdn",
+            "kind": "foundation",
+            "length": 12.4,
+            "name": "East bedrooms foundation",
+            "top_ft": 0.0,
+            "width": 34.3
+          },
+          {
+            "id": "east/f1",
+            "kind": "floor",
+            "name": "East bedrooms floor 1",
+            "thickness_ft": 0.0
+          },
+          {
+            "height_ft": 9.98,
+            "id": "east/w1s",
+            "kind": "wall",
+            "name": "East bedrooms south wall 1",
+            "parapet_ft": 0.0,
+            "side": "south"
+          },
+          {
+            "height_ft": 9.98,
+            "id": "east/w1e",
+            "kind": "wall",
+            "name": "East bedrooms east wall 1",
+            "parapet_ft": 0.0,
+            "side": "east"
+          },
+          {
+            "height_ft": 9.98,
+            "id": "east/w1n",
+            "kind": "wall",
+            "name": "East bedrooms north wall 1",
+            "parapet_ft": 0.0,
+            "side": "north"
+          },
+          {
+            "height_ft": 9.98,
+            "id": "east/w1w",
+            "kind": "wall",
+            "name": "East bedrooms west wall 1",
+            "parapet_ft": 0.0,
+            "side": "west"
+          },
+          {
+            "form": "gable",
+            "heel_ft": 0.0,
+            "id": "east",
+            "kind": "roof",
+            "name": "East bedrooms",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "pitch": 6.0,
+            "reversed": false,
+            "ridge": "x",
+            "surface": "roof"
+          },
+          {
+            "form": "slab",
+            "id": "link/fdn",
+            "kind": "foundation",
+            "length": 6.1,
+            "name": "Pantry and mud room foundation",
+            "top_ft": 0.0,
+            "width": 34.0
+          },
+          {
+            "id": "link/f1",
+            "kind": "floor",
+            "name": "Pantry and mud room floor 1",
+            "thickness_ft": 0.0
+          },
+          {
+            "height_ft": 10.05,
+            "id": "link/w1s",
+            "kind": "wall",
+            "name": "Pantry and mud room south wall 1",
+            "parapet_ft": 0.0,
+            "side": "south"
+          },
+          {
+            "height_ft": 10.05,
+            "id": "link/w1e",
+            "kind": "wall",
+            "name": "Pantry and mud room east wall 1",
+            "parapet_ft": 0.0,
+            "side": "east"
+          },
+          {
+            "height_ft": 10.05,
+            "id": "link/w1n",
+            "kind": "wall",
+            "name": "Pantry and mud room north wall 1",
+            "parapet_ft": 0.0,
+            "side": "north"
+          },
+          {
+            "height_ft": 10.05,
+            "id": "link/w1w",
+            "kind": "wall",
+            "name": "Pantry and mud room west wall 1",
+            "parapet_ft": 0.0,
+            "side": "west"
+          },
+          {
+            "form": "gable",
+            "heel_ft": 0.0,
+            "id": "link",
+            "kind": "roof",
+            "name": "Pantry and mud room",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "pitch": 6.0,
+            "reversed": false,
+            "ridge": "x",
+            "surface": "roof"
+          },
+          {
+            "at": [
+              0.0,
+              0.0
+            ],
+            "form": "slab",
+            "id": "garage/fdn",
+            "kind": "foundation",
+            "length": 27.2,
+            "name": "Garage foundation",
+            "top_ft": 0.0,
+            "width": 25.2
+          },
+          {
+            "id": "garage/f1",
+            "kind": "floor",
+            "name": "Garage floor 1",
+            "thickness_ft": 0.0
+          },
+          {
+            "height_ft": 11.97,
+            "id": "garage/w1s",
+            "kind": "wall",
+            "name": "Garage south wall 1",
+            "parapet_ft": 0.0,
+            "side": "south"
+          },
+          {
+            "height_ft": 11.97,
+            "id": "garage/w1e",
+            "kind": "wall",
+            "name": "Garage east wall 1",
+            "parapet_ft": 0.0,
+            "side": "east"
+          },
+          {
+            "height_ft": 11.97,
+            "id": "garage/w1n",
+            "kind": "wall",
+            "name": "Garage north wall 1",
+            "parapet_ft": 0.0,
+            "side": "north"
+          },
+          {
+            "height_ft": 11.97,
+            "id": "garage/w1w",
+            "kind": "wall",
+            "name": "Garage west wall 1",
+            "parapet_ft": 0.0,
+            "side": "west"
+          },
+          {
+            "form": "gable",
+            "heel_ft": 0.0,
+            "id": "garage",
+            "kind": "roof",
+            "name": "Garage",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "pitch": 10.0,
+            "reversed": false,
+            "ridge": "y",
+            "surface": "roof"
+          },
+          {
+            "at": [
+              0.0,
+              25.3
+            ],
+            "form": "slab",
+            "id": "master/fdn",
+            "kind": "foundation",
+            "length": 30.5,
+            "name": "Master suite foundation",
+            "top_ft": 0.0,
+            "width": 27.2
+          },
+          {
+            "id": "master/f1",
+            "kind": "floor",
+            "name": "Master suite floor 1",
+            "thickness_ft": 0.0
+          },
+          {
+            "height_ft": 12.1,
+            "id": "master/w1s",
+            "kind": "wall",
+            "name": "Master suite south wall 1",
+            "parapet_ft": 0.0,
+            "side": "south"
+          },
+          {
+            "height_ft": 12.1,
+            "id": "master/w1e",
+            "kind": "wall",
+            "name": "Master suite east wall 1",
+            "parapet_ft": 0.0,
+            "side": "east"
+          },
+          {
+            "height_ft": 12.1,
+            "id": "master/w1n",
+            "kind": "wall",
+            "name": "Master suite north wall 1",
+            "parapet_ft": 0.0,
+            "side": "north"
+          },
+          {
+            "height_ft": 12.1,
+            "id": "master/w1w",
+            "kind": "wall",
+            "name": "Master suite west wall 1",
+            "parapet_ft": 0.0,
+            "side": "west"
+          },
+          {
+            "form": "gable",
+            "heel_ft": 0.0,
+            "id": "master",
+            "kind": "roof",
+            "name": "Master suite",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "pitch": 6.0,
+            "reversed": false,
+            "ridge": "y",
+            "surface": "roof"
+          },
+          {
+            "at": [
+              71.2,
+              39.5
+            ],
+            "form": "slab",
+            "id": "northeast/fdn",
+            "kind": "foundation",
+            "length": 12.4,
+            "name": "Northeast bedroom foundation",
+            "top_ft": 0.0,
+            "width": 7.5
+          },
+          {
+            "id": "northeast/f1",
+            "kind": "floor",
+            "name": "Northeast bedroom floor 1",
+            "thickness_ft": 0.0
+          },
+          {
+            "height_ft": 10.5,
+            "id": "northeast/w1s",
+            "kind": "wall",
+            "name": "Northeast bedroom south wall 1",
+            "parapet_ft": 0.0,
+            "side": "south"
+          },
+          {
+            "height_ft": 10.5,
+            "id": "northeast/w1e",
+            "kind": "wall",
+            "name": "Northeast bedroom east wall 1",
+            "parapet_ft": 0.0,
+            "side": "east"
+          },
+          {
+            "height_ft": 10.5,
+            "id": "northeast/w1n",
+            "kind": "wall",
+            "name": "Northeast bedroom north wall 1",
+            "parapet_ft": 0.0,
+            "side": "north"
+          },
+          {
+            "height_ft": 10.5,
+            "id": "northeast/w1w",
+            "kind": "wall",
+            "name": "Northeast bedroom west wall 1",
+            "parapet_ft": 0.0,
+            "side": "west"
+          },
+          {
+            "form": "gable",
+            "heel_ft": 0.0,
+            "id": "northeast",
+            "kind": "roof",
+            "name": "Northeast bedroom",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "pitch": 6.0,
+            "reversed": false,
+            "ridge": "y",
+            "surface": "roof"
+          },
+          {
+            "form": "slab",
+            "id": "porch/fdn",
+            "kind": "foundation",
+            "length": 51.1,
+            "name": "Front porch foundation",
+            "top_ft": 0.0,
+            "width": 7.4
+          },
+          {
+            "id": "porch/f1",
+            "kind": "floor",
+            "name": "Front porch floor 1",
+            "thickness_ft": 0.0
+          },
+          {
+            "height_ft": 10.03,
+            "id": "porch/w1s",
+            "kind": "wall",
+            "name": "Front porch south wall 1",
+            "parapet_ft": 0.0,
+            "side": "south"
+          },
+          {
+            "height_ft": 10.03,
+            "id": "porch/w1e",
+            "kind": "wall",
+            "name": "Front porch east wall 1",
+            "parapet_ft": 0.0,
+            "side": "east"
+          },
+          {
+            "height_ft": 10.03,
+            "id": "porch/w1n",
+            "kind": "wall",
+            "name": "Front porch north wall 1",
+            "parapet_ft": 0.0,
+            "side": "north"
+          },
+          {
+            "height_ft": 10.03,
+            "id": "porch/w1w",
+            "kind": "wall",
+            "name": "Front porch west wall 1",
+            "parapet_ft": 0.0,
+            "side": "west"
+          },
+          {
+            "form": "mono",
+            "heel_ft": 0.0,
+            "id": "porch",
+            "kind": "roof",
+            "name": "Front porch",
+            "overhang": {
+              "east": 0.0,
+              "north": 0.0,
+              "south": 0.0,
+              "west": 0.0
+            },
+            "pitch": 4.0,
+            "reversed": false,
+            "ridge": "x",
+            "surface": "roof"
+          }
+        ]
+      }
+    },
+    "building_criteria": {
+      "numbers": {},
+      "picks": {}
+    },
+    "code": "ibc",
+    "materials": {
+      "concrete_fc_psi": 3000.0,
+      "rebar_fy_psi": 60000.0,
+      "soil_bearing_psf": 1500.0
+    },
+    "rain_ice": {
+      "ice_thickness_in": null,
+      "ice_wind_mph": null,
+      "rain_intensity_in_hr": null
+    },
+    "revision": 0,
+    "roofs": [
+      {
+        "ce": null,
+        "ct": null,
+        "eave_to_ridge_ft": null,
+        "exposure": "building",
+        "id": "great",
+        "members": "trusses",
+        "name": "Great room",
+        "overhang_ft": null,
+        "part": "great",
+        "pitch": null,
+        "r_value": 49.0,
+        "shape": null,
+        "surface": "non_slippery",
+        "thermal": "cold_ventilated",
+        "ventilated": true
+      },
+      {
+        "ce": null,
+        "ct": null,
+        "eave_to_ridge_ft": null,
+        "exposure": "building",
+        "id": "east",
+        "members": "trusses",
+        "name": "East bedrooms",
+        "overhang_ft": null,
+        "part": "east",
+        "pitch": null,
+        "r_value": 49.0,
+        "shape": null,
+        "surface": "non_slippery",
+        "thermal": "cold_ventilated",
+        "ventilated": true
+      },
+      {
+        "ce": null,
+        "ct": null,
+        "eave_to_ridge_ft": null,
+        "exposure": "building",
+        "id": "link",
+        "members": "trusses",
+        "name": "Pantry and mud room",
+        "overhang_ft": null,
+        "part": "link",
+        "pitch": null,
+        "r_value": 49.0,
+        "shape": null,
+        "surface": "non_slippery",
+        "thermal": "cold_ventilated",
+        "ventilated": true
+      },
+      {
+        "ce": null,
+        "ct": null,
+        "eave_to_ridge_ft": null,
+        "exposure": "building",
+        "id": "garage",
+        "members": "trusses",
+        "name": "Garage",
+        "overhang_ft": null,
+        "part": "garage",
+        "pitch": null,
+        "r_value": 49.0,
+        "shape": null,
+        "surface": "non_slippery",
+        "thermal": "cold_ventilated",
+        "ventilated": true
+      },
+      {
+        "ce": null,
+        "ct": null,
+        "eave_to_ridge_ft": null,
+        "exposure": "building",
+        "id": "master",
+        "members": "trusses",
+        "name": "Master suite",
+        "overhang_ft": null,
+        "part": "master",
+        "pitch": null,
+        "r_value": 49.0,
+        "shape": null,
+        "surface": "non_slippery",
+        "thermal": "cold_ventilated",
+        "ventilated": true
+      },
+      {
+        "ce": null,
+        "ct": null,
+        "eave_to_ridge_ft": null,
+        "exposure": "building",
+        "id": "northeast",
+        "members": "trusses",
+        "name": "Northeast bedroom",
+        "overhang_ft": null,
+        "part": "northeast",
+        "pitch": null,
+        "r_value": 49.0,
+        "shape": null,
+        "surface": "non_slippery",
+        "thermal": "cold_ventilated",
+        "ventilated": true
+      },
+      {
+        "ce": null,
+        "ct": null,
+        "eave_to_ridge_ft": null,
+        "exposure": "building",
+        "id": "porch",
+        "members": "rafters",
+        "name": "Front porch",
+        "overhang_ft": null,
+        "part": "porch",
+        "pitch": null,
+        "r_value": null,
+        "shape": null,
+        "surface": "non_slippery",
+        "thermal": "unheated",
+        "ventilated": false
+      }
+    ],
+    "seismic": {
+      "pgam": 0.31,
+      "request_url": "https://earthquake.usgs.gov/ws/designmaps/asce7-22.json?latitude=39.44&longitude=-111.60&riskCategory=II&siteClass=D",
+      "response_date": "",
+      "s1": 0.17,
+      "sd1": 0.3,
+      "sdc": "D",
+      "sds": 0.52,
+      "sm1": 0.45,
+      "sms": 0.78,
+      "ss": 0.59,
+      "t0": 0.116,
+      "tl": 8.0,
+      "ts": 0.579
+    },
+    "seismic_building": {
+      "components": [],
+      "floor_surface": null,
+      "items": [
+        {
+          "area_ft2": 741.0,
+          "id": "garage-1",
+          "level": "garage",
+          "name": "Roof and ceiling",
+          "psf": null,
+          "storage": false,
+          "surface": "roof"
+        },
+        {
+          "area_ft2": 452.0,
+          "id": "garage-2",
+          "level": "garage",
+          "name": "Outside walls",
+          "psf": null,
+          "storage": false,
+          "surface": "wall"
+        },
+        {
+          "area_ft2": 276.0,
+          "id": "garage-3",
+          "level": "garage",
+          "name": "Inside walls",
+          "psf": 8.0,
+          "storage": false,
+          "surface": null
+        },
+        {
+          "area_ft2": 325.0,
+          "id": "garage-4",
+          "level": "garage",
+          "name": "Loft floor",
+          "psf": null,
+          "storage": false,
+          "surface": "main"
+        },
+        {
+          "area_ft2": 616.0,
+          "id": "garage-5",
+          "level": "garage",
+          "name": "Loft walls",
+          "psf": 8.0,
+          "storage": false,
+          "surface": null
+        },
+        {
+          "area_ft2": 939.0,
+          "id": "master-6",
+          "level": "master",
+          "name": "Roof and ceiling",
+          "psf": null,
+          "storage": false,
+          "surface": "roof"
+        },
+        {
+          "area_ft2": 594.0,
+          "id": "master-7",
+          "level": "master",
+          "name": "Outside walls",
+          "psf": null,
+          "storage": false,
+          "surface": "wall"
+        },
+        {
+          "area_ft2": 550.0,
+          "id": "master-8",
+          "level": "master",
+          "name": "Inside walls",
+          "psf": 8.0,
+          "storage": false,
+          "surface": null
+        },
+        {
+          "area_ft2": 286.0,
+          "id": "link-9",
+          "level": "link",
+          "name": "Roof and ceiling",
+          "psf": null,
+          "storage": false,
+          "surface": "roof"
+        },
+        {
+          "area_ft2": 75.0,
+          "id": "link-10",
+          "level": "link",
+          "name": "Outside walls",
+          "psf": null,
+          "storage": false,
+          "surface": "wall"
+        },
+        {
+          "area_ft2": 338.0,
+          "id": "link-11",
+          "level": "link",
+          "name": "Inside walls",
+          "psf": 8.0,
+          "storage": false,
+          "surface": null
+        },
+        {
+          "area_ft2": 1465.0,
+          "id": "great-12",
+          "level": "great",
+          "name": "Roof and ceiling",
+          "psf": null,
+          "storage": false,
+          "surface": "roof"
+        },
+        {
+          "area_ft2": 1018.0,
+          "id": "great-13",
+          "level": "great",
+          "name": "Outside walls",
+          "psf": null,
+          "storage": false,
+          "surface": "wall"
+        },
+        {
+          "area_ft2": 227.0,
+          "id": "great-14",
+          "level": "great",
+          "name": "Inside walls",
+          "psf": 8.0,
+          "storage": false,
+          "surface": null
+        },
+        {
+          "area_ft2": 668.0,
+          "id": "east-15",
+          "level": "east",
+          "name": "Roof and ceiling",
+          "psf": null,
+          "storage": false,
+          "surface": "roof"
+        },
+        {
+          "area_ft2": 609.0,
+          "id": "east-16",
+          "level": "east",
+          "name": "Outside walls",
+          "psf": null,
+          "storage": false,
+          "surface": "wall"
+        },
+        {
+          "area_ft2": 441.0,
+          "id": "east-17",
+          "level": "east",
+          "name": "Inside walls",
+          "psf": 8.0,
+          "storage": false,
+          "surface": null
+        },
+        {
+          "area_ft2": 514.0,
+          "id": "porch-18",
+          "level": "porch",
+          "name": "Roof and ceiling",
+          "psf": null,
+          "storage": false,
+          "surface": "roof"
+        }
+      ],
+      "levels": [
+        {
+          "elevation_ft": 20.0,
+          "id": "garage",
+          "name": "Garage roof and loft"
+        },
+        {
+          "elevation_ft": 20.0,
+          "id": "master",
+          "name": "Master suite roof"
+        },
+        {
+          "elevation_ft": 20.0,
+          "id": "link",
+          "name": "Pantry and mud room roof"
+        },
+        {
+          "elevation_ft": 20.0,
+          "id": "great",
+          "name": "Great room and patio roof"
+        },
+        {
+          "elevation_ft": 20.0,
+          "id": "east",
+          "name": "East bedrooms roof"
+        },
+        {
+          "elevation_ft": 20.0,
+          "id": "porch",
+          "name": "Front porch roof"
+        }
+      ],
+      "partitions_psf": null,
+      "period_structure": "all_other",
+      "rho": null,
+      "system": "A.15_light_frame_wood_wsp",
+      "use_simplified": false,
+      "wall_surface": null,
+      "weight_from": "stories"
+    },
+    "site": {
+      "address": "39°26'23.8\"N 111°35'54.9\"W, Sanpete County, UT",
+      "elevation_ft": 5457.0,
+      "latitude": 39.439944,
+      "longitude": -111.598583,
+      "matched_address": "",
+      "risk_category": "II",
+      "site_class": "D"
+    },
+    "snow": {
+      "flat_roof_snow_psf": null,
+      "ground_snow_psf": 64.0,
+      "snow_ce": 1.0,
+      "snow_ct": 1.2,
+      "snow_is": 1.0,
+      "winter_wind_w2": 0.55
+    },
+    "soil": {
+      "active_efp_pcf": null,
+      "at_rest_efp_pcf": null,
+      "expansive": false,
+      "friction": null,
+      "frost_depth_in": 30.0,
+      "lateral_bearing_pcf": null,
+      "passive_efp_pcf": null,
+      "presumptive_class": "clay_silt_CL_ML_MH_CH",
+      "report": "",
+      "source": "presumptive",
+      "unit_weight_pcf": null
+    },
+    "surfaces": [
+      {
+        "dead_psf": 15.0,
+        "id": "roof",
+        "kind": "roof",
+        "live_override_psf": null,
+        "name": "Roof",
+        "occupancy": "ordinary_roof",
+        "serves": null
+      },
+      {
+        "dead_psf": 12.0,
+        "id": "main",
+        "kind": "floor",
+        "live_override_psf": null,
+        "name": "Main floor",
+        "occupancy": "dwelling_other",
+        "serves": null
+      },
+      {
+        "dead_psf": 12.0,
+        "id": "sleep",
+        "kind": "floor",
+        "live_override_psf": 40.0,
+        "name": "Sleeping",
+        "occupancy": "sleeping",
+        "serves": null
+      },
+      {
+        "dead_psf": 12.0,
+        "id": "deck",
+        "kind": "deck",
+        "live_override_psf": null,
+        "name": "Deck",
+        "occupancy": "deck",
+        "serves": "main"
+      },
+      {
+        "dead_psf": 12.0,
+        "id": "wall",
+        "kind": "wall",
+        "live_override_psf": null,
+        "name": "Exterior wall",
+        "occupancy": "no_live",
+        "serves": null
+      }
+    ],
+    "wind_building": {
+      "cc_area_ft2": 10.0,
+      "enclosure": "enclosed",
+      "method": "auto"
+    },
+    "wind_site": {
+      "kzt": 1.0,
+      "wind_exposure": "C",
+      "wind_speed_mph": 115.0
+    }
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "base_shear_kips": 13.1734056450048,
+      "diaphragms": [
+        {
+          "cpx": 0.10400000000000001,
+          "elevation_ft": 20.0,
+          "fpx_kips": 3.51953742419968,
+          "fx_kips": 2.7073364801535997,
+          "governs": "minimum",
+          "id": "garage",
+          "name": "Garage roof and loft",
+          "wpx_kips": 33.841706001919995
+        },
+        {
+          "cpx": 0.10400000000000001,
+          "elevation_ft": 20.0,
+          "fpx_kips": 3.48963788572672,
+          "fx_kips": 2.6843368351744,
+          "governs": "minimum",
+          "id": "master",
+          "name": "Master suite roof",
+          "wpx_kips": 33.55421043968
+        },
+        {
+          "cpx": 0.10400000000000001,
+          "elevation_ft": 20.0,
+          "fpx_kips": 1.07252377776128,
+          "fx_kips": 0.8250182905856001,
+          "governs": "minimum",
+          "id": "link",
+          "name": "Pantry and mud room roof",
+          "wpx_kips": 10.312728632319999
+        },
+        {
+          "cpx": 0.10400000000000001,
+          "elevation_ft": 20.0,
+          "fpx_kips": 5.0332507077632,
+          "fx_kips": 3.8717313136639997,
+          "governs": "minimum",
+          "id": "great",
+          "name": "Great room and patio roof",
+          "wpx_kips": 48.396641420799995
+        },
+        {
+          "cpx": 0.10400000000000001,
+          "elevation_ft": 20.0,
+          "fpx_kips": 2.75655517323264,
+          "fx_kips": 2.1204270563328,
+          "governs": "minimum",
+          "id": "east",
+          "name": "East bedrooms roof",
+          "wpx_kips": 26.505338204159997
+        },
+        {
+          "cpx": 0.104,
+          "elevation_ft": 20.0,
+          "fpx_kips": 1.2539223698227198,
+          "fx_kips": 0.9645556690943999,
+          "governs": "minimum",
+          "id": "porch",
+          "name": "Front porch roof",
+          "wpx_kips": 12.056945863679998
+        }
+      ],
+      "items": [
+        {
+          "area_ft2": 741.0,
+          "component": "Roof",
+          "dead_psf": 15.0,
+          "id": "garage-1",
+          "in_w": true,
+          "level": "garage",
+          "partition_psf": 0.0,
+          "snow_psf": 8.457093119999998,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 452.0,
+          "component": "Exterior wall",
+          "dead_psf": 12.0,
+          "id": "garage-2",
+          "in_w": true,
+          "level": "garage",
+          "partition_psf": 0.0,
+          "snow_psf": 0.0,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 276.0,
+          "component": "Typed",
+          "dead_psf": 8.0,
+          "id": "garage-3",
+          "in_w": true,
+          "level": "garage",
+          "partition_psf": 0.0,
+          "snow_psf": 0.0,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 325.0,
+          "component": "Main floor",
+          "dead_psf": 12.0,
+          "id": "garage-4",
+          "in_w": true,
+          "level": "garage",
+          "partition_psf": 0.0,
+          "snow_psf": 0.0,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 616.0,
+          "component": "Typed",
+          "dead_psf": 8.0,
+          "id": "garage-5",
+          "in_w": true,
+          "level": "garage",
+          "partition_psf": 0.0,
+          "snow_psf": 0.0,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 939.0,
+          "component": "Roof",
+          "dead_psf": 15.0,
+          "id": "master-6",
+          "in_w": true,
+          "level": "master",
+          "partition_psf": 0.0,
+          "snow_psf": 8.457093119999998,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 594.0,
+          "component": "Exterior wall",
+          "dead_psf": 12.0,
+          "id": "master-7",
+          "in_w": true,
+          "level": "master",
+          "partition_psf": 0.0,
+          "snow_psf": 0.0,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 550.0,
+          "component": "Typed",
+          "dead_psf": 8.0,
+          "id": "master-8",
+          "in_w": true,
+          "level": "master",
+          "partition_psf": 0.0,
+          "snow_psf": 0.0,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 286.0,
+          "component": "Roof",
+          "dead_psf": 15.0,
+          "id": "link-9",
+          "in_w": true,
+          "level": "link",
+          "partition_psf": 0.0,
+          "snow_psf": 8.457093119999998,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 75.0,
+          "component": "Exterior wall",
+          "dead_psf": 12.0,
+          "id": "link-10",
+          "in_w": true,
+          "level": "link",
+          "partition_psf": 0.0,
+          "snow_psf": 0.0,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 338.0,
+          "component": "Typed",
+          "dead_psf": 8.0,
+          "id": "link-11",
+          "in_w": true,
+          "level": "link",
+          "partition_psf": 0.0,
+          "snow_psf": 0.0,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 1465.0,
+          "component": "Roof",
+          "dead_psf": 15.0,
+          "id": "great-12",
+          "in_w": true,
+          "level": "great",
+          "partition_psf": 0.0,
+          "snow_psf": 8.457093119999998,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 1018.0,
+          "component": "Exterior wall",
+          "dead_psf": 12.0,
+          "id": "great-13",
+          "in_w": true,
+          "level": "great",
+          "partition_psf": 0.0,
+          "snow_psf": 0.0,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 227.0,
+          "component": "Typed",
+          "dead_psf": 8.0,
+          "id": "great-14",
+          "in_w": true,
+          "level": "great",
+          "partition_psf": 0.0,
+          "snow_psf": 0.0,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 668.0,
+          "component": "Roof",
+          "dead_psf": 15.0,
+          "id": "east-15",
+          "in_w": true,
+          "level": "east",
+          "partition_psf": 0.0,
+          "snow_psf": 8.457093119999998,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 609.0,
+          "component": "Exterior wall",
+          "dead_psf": 12.0,
+          "id": "east-16",
+          "in_w": true,
+          "level": "east",
+          "partition_psf": 0.0,
+          "snow_psf": 0.0,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 441.0,
+          "component": "Typed",
+          "dead_psf": 8.0,
+          "id": "east-17",
+          "in_w": true,
+          "level": "east",
+          "partition_psf": 0.0,
+          "snow_psf": 0.0,
+          "storage_psf": 0.0,
+          "why_out": ""
+        },
+        {
+          "area_ft2": 514.0,
+          "component": "Roof",
+          "dead_psf": 15.0,
+          "id": "porch-18",
+          "in_w": true,
+          "level": "porch",
+          "partition_psf": 0.0,
+          "snow_psf": 8.457093119999998,
+          "storage_psf": 0.0,
+          "why_out": ""
+        }
+      ],
+      "levels": [
+        {
+          "elevation_ft": 20.0,
+          "force_kips": 13.1734056450048,
+          "name": "6 diaphragms",
+          "weight_kips": 164.66757056256
+        }
+      ],
+      "notes": [],
+      "pieces": [
+        {
+          "added": false,
+          "area_ft2": 741.0,
+          "elevation_ft": 20.0,
+          "id": "story/garage-1",
+          "in_w": true,
+          "kind": "story",
+          "name": "Roof and ceiling (Roof)",
+          "psf": 23.457093119999996,
+          "source": "Garage roof and loft: D 15 + snow 8.457"
+        },
+        {
+          "added": false,
+          "area_ft2": 452.0,
+          "elevation_ft": 20.0,
+          "id": "story/garage-2",
+          "in_w": true,
+          "kind": "story",
+          "name": "Outside walls (Exterior wall)",
+          "psf": 12.0,
+          "source": "Garage roof and loft: D 12"
+        },
+        {
+          "added": false,
+          "area_ft2": 276.0,
+          "elevation_ft": 20.0,
+          "id": "story/garage-3",
+          "in_w": true,
+          "kind": "story",
+          "name": "Inside walls (Typed)",
+          "psf": 8.0,
+          "source": "Garage roof and loft: D 8"
+        },
+        {
+          "added": false,
+          "area_ft2": 325.0,
+          "elevation_ft": 20.0,
+          "id": "story/garage-4",
+          "in_w": true,
+          "kind": "story",
+          "name": "Loft floor (Main floor)",
+          "psf": 12.0,
+          "source": "Garage roof and loft: D 12"
+        },
+        {
+          "added": false,
+          "area_ft2": 616.0,
+          "elevation_ft": 20.0,
+          "id": "story/garage-5",
+          "in_w": true,
+          "kind": "story",
+          "name": "Loft walls (Typed)",
+          "psf": 8.0,
+          "source": "Garage roof and loft: D 8"
+        },
+        {
+          "added": false,
+          "area_ft2": 939.0,
+          "elevation_ft": 20.0,
+          "id": "story/master-6",
+          "in_w": true,
+          "kind": "story",
+          "name": "Roof and ceiling (Roof)",
+          "psf": 23.457093119999996,
+          "source": "Master suite roof: D 15 + snow 8.457"
+        },
+        {
+          "added": false,
+          "area_ft2": 594.0,
+          "elevation_ft": 20.0,
+          "id": "story/master-7",
+          "in_w": true,
+          "kind": "story",
+          "name": "Outside walls (Exterior wall)",
+          "psf": 12.0,
+          "source": "Master suite roof: D 12"
+        },
+        {
+          "added": false,
+          "area_ft2": 550.0,
+          "elevation_ft": 20.0,
+          "id": "story/master-8",
+          "in_w": true,
+          "kind": "story",
+          "name": "Inside walls (Typed)",
+          "psf": 8.0,
+          "source": "Master suite roof: D 8"
+        },
+        {
+          "added": false,
+          "area_ft2": 286.0,
+          "elevation_ft": 20.0,
+          "id": "story/link-9",
+          "in_w": true,
+          "kind": "story",
+          "name": "Roof and ceiling (Roof)",
+          "psf": 23.457093119999996,
+          "source": "Pantry and mud room roof: D 15 + snow 8.457"
+        },
+        {
+          "added": false,
+          "area_ft2": 75.0,
+          "elevation_ft": 20.0,
+          "id": "story/link-10",
+          "in_w": true,
+          "kind": "story",
+          "name": "Outside walls (Exterior wall)",
+          "psf": 12.0,
+          "source": "Pantry and mud room roof: D 12"
+        },
+        {
+          "added": false,
+          "area_ft2": 338.0,
+          "elevation_ft": 20.0,
+          "id": "story/link-11",
+          "in_w": true,
+          "kind": "story",
+          "name": "Inside walls (Typed)",
+          "psf": 8.0,
+          "source": "Pantry and mud room roof: D 8"
+        },
+        {
+          "added": false,
+          "area_ft2": 1465.0,
+          "elevation_ft": 20.0,
+          "id": "story/great-12",
+          "in_w": true,
+          "kind": "story",
+          "name": "Roof and ceiling (Roof)",
+          "psf": 23.457093119999996,
+          "source": "Great room and patio roof: D 15 + snow 8.457"
+        },
+        {
+          "added": false,
+          "area_ft2": 1018.0,
+          "elevation_ft": 20.0,
+          "id": "story/great-13",
+          "in_w": true,
+          "kind": "story",
+          "name": "Outside walls (Exterior wall)",
+          "psf": 12.0,
+          "source": "Great room and patio roof: D 12"
+        },
+        {
+          "added": false,
+          "area_ft2": 227.0,
+          "elevation_ft": 20.0,
+          "id": "story/great-14",
+          "in_w": true,
+          "kind": "story",
+          "name": "Inside walls (Typed)",
+          "psf": 8.0,
+          "source": "Great room and patio roof: D 8"
+        },
+        {
+          "added": false,
+          "area_ft2": 668.0,
+          "elevation_ft": 20.0,
+          "id": "story/east-15",
+          "in_w": true,
+          "kind": "story",
+          "name": "Roof and ceiling (Roof)",
+          "psf": 23.457093119999996,
+          "source": "East bedrooms roof: D 15 + snow 8.457"
+        },
+        {
+          "added": false,
+          "area_ft2": 609.0,
+          "elevation_ft": 20.0,
+          "id": "story/east-16",
+          "in_w": true,
+          "kind": "story",
+          "name": "Outside walls (Exterior wall)",
+          "psf": 12.0,
+          "source": "East bedrooms roof: D 12"
+        },
+        {
+          "added": false,
+          "area_ft2": 441.0,
+          "elevation_ft": 20.0,
+          "id": "story/east-17",
+          "in_w": true,
+          "kind": "story",
+          "name": "Inside walls (Typed)",
+          "psf": 8.0,
+          "source": "East bedrooms roof: D 8"
+        },
+        {
+          "added": false,
+          "area_ft2": 514.0,
+          "elevation_ft": 20.0,
+          "id": "story/porch-18",
+          "in_w": true,
+          "kind": "story",
+          "name": "Roof and ceiling (Roof)",
+          "psf": 23.457093119999996,
+          "source": "Front porch roof: D 15 + snow 8.457"
+        }
+      ],
+      "pods": [
+        {
+          "id": "design",
+          "lines": [
+            {
+              "cite": null,
+              "concept": null,
+              "key": "seismic_building/procedure",
+              "label": "Procedure",
+              "source": "default",
+              "symbol": "",
+              "text": "Equivalent lateral force (12.8)",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.8-1",
+                "verify": false
+              },
+              "concept": "seismic.base_shear",
+              "key": "seismic_building/v",
+              "label": "Design base shear",
+              "source": "Equivalent lateral force (12.8)",
+              "symbol": "V",
+              "text": null,
+              "unit": "kips",
+              "value": 13.1734056450048
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.4-3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/eh",
+              "label": "Horizontal seismic load effect at the base",
+              "source": "ρ V",
+              "symbol": "Eh",
+              "text": null,
+              "unit": "kips",
+              "value": 17.125427338506242
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "2.4.5",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/v_asd",
+              "label": "Base shear for ASD, ρ included",
+              "source": "0.7E",
+              "symbol": "0.7 Eh",
+              "text": null,
+              "unit": "kips",
+              "value": 11.987799136954367
+            },
+            {
+              "cite": null,
+              "concept": "seismic.fx",
+              "key": "seismic_building/level/1/fx",
+              "label": "6 diaphragms at 20 ft",
+              "source": "design",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 13.1734056450048
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.4-4a",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/ev",
+              "label": "Vertical seismic, per unit dead",
+              "source": "0.2 SDS",
+              "symbol": "Ev",
+              "text": null,
+              "unit": "× D",
+              "value": 0.10400000000000001
+            }
+          ],
+          "notes": [],
+          "title": "Design forces"
+        },
+        {
+          "id": "system",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/system",
+              "label": "Seismic force-resisting system",
+              "source": "Building criteria",
+              "symbol": "",
+              "text": "A.15 Light-frame (wood) walls sheathed with wood structural panels rated for shear resistance",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/r",
+              "label": "Response modification coefficient",
+              "source": "Table 12.2-1",
+              "symbol": "R",
+              "text": null,
+              "unit": "",
+              "value": 6.5
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/omega0",
+              "label": "Overstrength factor",
+              "source": "Table 12.2-1, footnote g",
+              "symbol": "Ω0",
+              "text": null,
+              "unit": "",
+              "value": 2.5
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/cd",
+              "label": "Deflection amplification factor",
+              "source": "Table 12.2-1",
+              "symbol": "Cd",
+              "text": null,
+              "unit": "",
+              "value": 4.0
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "seismic_building/ie",
+              "label": "Importance factor",
+              "source": "Risk Category II",
+              "symbol": "Ie",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.3.4",
+                "verify": false
+              },
+              "concept": "seismic.rho",
+              "key": "seismic_building/rho",
+              "label": "Redundancy factor",
+              "source": "SDC D",
+              "symbol": "ρ",
+              "text": null,
+              "unit": "",
+              "value": 1.3
+            }
+          ],
+          "notes": [],
+          "title": "System"
+        },
+        {
+          "id": "motion",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 11.4-3",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/sds",
+              "label": "Design short-period acceleration",
+              "source": "Site criteria",
+              "symbol": "SDS",
+              "text": null,
+              "unit": "g",
+              "value": 0.52
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 11.4-4",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/sd1",
+              "label": "Design 1-second acceleration",
+              "source": "Site criteria",
+              "symbol": "SD1",
+              "text": null,
+              "unit": "g",
+              "value": 0.3
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "11.6",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/sdc",
+              "label": "Seismic design category",
+              "source": "Risk Category II",
+              "symbol": "",
+              "text": "D",
+              "unit": "",
+              "value": null
+            }
+          ],
+          "notes": [],
+          "title": "Ground motion"
+        },
+        {
+          "id": "weight",
+          "lines": [
+            {
+              "cite": {
+                "edition": "Utah IBC 2024",
+                "key": "utah-ibc-2024",
+                "loc": "1613.1.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/snow",
+              "label": "Roof snow in W",
+              "source": "pf 53.8 psf, A 5.457 (elev 5457 ft)",
+              "symbol": "",
+              "text": null,
+              "unit": "psf",
+              "value": 8.457093119999998
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.7.2",
+                "verify": true
+              },
+              "concept": "seismic.wx",
+              "key": "seismic_building/level/1/w",
+              "label": "6 diaphragms at 20 ft",
+              "source": "sum of the level's rows",
+              "symbol": "wx",
+              "text": null,
+              "unit": "kips",
+              "value": 164.66757056256
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.7.2",
+                "verify": true
+              },
+              "concept": "seismic.weight",
+              "key": "seismic_building/w",
+              "label": "Effective seismic weight",
+              "source": "sum of levels",
+              "symbol": "W",
+              "text": null,
+              "unit": "kips",
+              "value": 164.66757056256
+            }
+          ],
+          "notes": [
+            "Each row is its component's effective psf times the area typed for it at that level. The effective psf is the Building loads dead load, plus the roof snow share on roof components, partitions on floor components, and 25% of live load on rows marked storage.",
+            "Type a wall's area as its length times the height tributary to the level (usually half the story above and half the story below).",
+            "Roofs of one story sit at one height. Give a 9 ft wing and a 14 ft great room the same height above the base (the mean roof height): two heights make them two stories in 12.8.3, which takes force off the lower roof. Keep them as two levels at that height to get each one's diaphragm force.",
+            "Snow joins W only where the code says (ASCE 7-16: pf over 30 psf; ASCE 7-22: over 45 psf; Utah: the elevation formula above the same threshold). It is not added at a lower pf."
+          ],
+          "title": "Seismic weight"
+        },
+        {
+          "id": "elf",
+          "lines": [
+            {
+              "cite": null,
+              "concept": "seismic.hn",
+              "key": "seismic_building/hn",
+              "label": "Structural height",
+              "source": "highest level",
+              "symbol": "hn",
+              "text": null,
+              "unit": "ft",
+              "value": 20.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.8-7",
+                "verify": false
+              },
+              "concept": "seismic.t",
+              "key": "seismic_building/t",
+              "label": "Approximate period",
+              "source": "Ct hn^x, all other",
+              "symbol": "Ta",
+              "text": null,
+              "unit": "s",
+              "value": 0.18914832180063518
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.8-2",
+                "verify": false
+              },
+              "concept": "seismic.cs",
+              "key": "seismic_building/cs",
+              "label": "Seismic response coefficient",
+              "source": "SDS / (R/Ie)",
+              "symbol": "Cs",
+              "text": null,
+              "unit": "",
+              "value": 0.08
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.8-1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/v_elf",
+              "label": "Base shear, ELF",
+              "source": "Cs W",
+              "symbol": "V",
+              "text": null,
+              "unit": "kips",
+              "value": 13.1734056450048
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/k",
+              "label": "Distribution exponent",
+              "source": "from T",
+              "symbol": "k",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/level/1/cvx",
+              "label": "6 diaphragms at 20 ft, distribution factor",
+              "source": "wx hx^k / Σ wi hi^k",
+              "symbol": "Cvx",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/level/1/fx_elf",
+              "label": "6 diaphragms at 20 ft, force, ELF",
+              "source": "Cvx V",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 13.1734056450048
+            }
+          ],
+          "notes": [
+            "Period T is the approximate Ta (Cu Ta not used, which is conservative)."
+          ],
+          "title": "Equivalent lateral force (12.8)"
+        },
+        {
+          "id": "simplified",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.14.1.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/simplified_ok",
+              "label": "Simplified method allowed",
+              "source": "Risk Category, Site Class, stories, system",
+              "symbol": "",
+              "text": "yes, on the checked limits",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.14.8.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/f",
+              "label": "Story factor",
+              "source": "1 stories",
+              "symbol": "F",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.14.8.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/v_simple",
+              "label": "Base shear, simplified",
+              "source": "F SDS W / R",
+              "symbol": "V",
+              "text": null,
+              "unit": "kips",
+              "value": 13.173405645004802
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.14.8.2",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/level/1/fx_simple",
+              "label": "6 diaphragms at 20 ft, force, simplified",
+              "source": "wx / W V",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 13.173405645004804
+            }
+          ],
+          "notes": [
+            "Also confirm the 12.14.1.1 limits this sheet cannot see: regularity, diaphragms, lines of resistance, and system height.",
+            "SDS is the site value; 12.14.8.1 lets SS be taken as at most 1.5, which this sheet does not apply (conservative)."
+          ],
+          "title": "Simplified alternative (12.14)"
+        },
+        {
+          "id": "diaphragm",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.10-2",
+                "verify": false
+              },
+              "concept": "seismic.fpx",
+              "key": "seismic_building/diaphragm/garage/fpx",
+              "label": "Garage roof and loft at 20 ft, diaphragm force",
+              "source": "minimum",
+              "symbol": "Fpx",
+              "text": null,
+              "unit": "kips",
+              "value": 3.51953742419968
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.10.1.1",
+                "verify": false
+              },
+              "concept": "seismic.cpx",
+              "key": "seismic_building/diaphragm/garage/cpx",
+              "label": "Garage roof and loft at 20 ft, coefficient for the diaphragm sheet",
+              "source": "Fpx / wpx",
+              "symbol": "Cp",
+              "text": null,
+              "unit": "",
+              "value": 0.10400000000000001
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/diaphragm/garage/fx",
+              "label": "Garage roof and loft at 20 ft, share of the level force",
+              "source": "by weight at that height",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 2.7073364801535997
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.10-2",
+                "verify": false
+              },
+              "concept": "seismic.fpx",
+              "key": "seismic_building/diaphragm/master/fpx",
+              "label": "Master suite roof at 20 ft, diaphragm force",
+              "source": "minimum",
+              "symbol": "Fpx",
+              "text": null,
+              "unit": "kips",
+              "value": 3.48963788572672
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.10.1.1",
+                "verify": false
+              },
+              "concept": "seismic.cpx",
+              "key": "seismic_building/diaphragm/master/cpx",
+              "label": "Master suite roof at 20 ft, coefficient for the diaphragm sheet",
+              "source": "Fpx / wpx",
+              "symbol": "Cp",
+              "text": null,
+              "unit": "",
+              "value": 0.10400000000000001
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/diaphragm/master/fx",
+              "label": "Master suite roof at 20 ft, share of the level force",
+              "source": "by weight at that height",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 2.6843368351744
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.10-2",
+                "verify": false
+              },
+              "concept": "seismic.fpx",
+              "key": "seismic_building/diaphragm/link/fpx",
+              "label": "Pantry and mud room roof at 20 ft, diaphragm force",
+              "source": "minimum",
+              "symbol": "Fpx",
+              "text": null,
+              "unit": "kips",
+              "value": 1.07252377776128
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.10.1.1",
+                "verify": false
+              },
+              "concept": "seismic.cpx",
+              "key": "seismic_building/diaphragm/link/cpx",
+              "label": "Pantry and mud room roof at 20 ft, coefficient for the diaphragm sheet",
+              "source": "Fpx / wpx",
+              "symbol": "Cp",
+              "text": null,
+              "unit": "",
+              "value": 0.10400000000000001
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/diaphragm/link/fx",
+              "label": "Pantry and mud room roof at 20 ft, share of the level force",
+              "source": "by weight at that height",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 0.8250182905856001
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.10-2",
+                "verify": false
+              },
+              "concept": "seismic.fpx",
+              "key": "seismic_building/diaphragm/great/fpx",
+              "label": "Great room and patio roof at 20 ft, diaphragm force",
+              "source": "minimum",
+              "symbol": "Fpx",
+              "text": null,
+              "unit": "kips",
+              "value": 5.0332507077632
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.10.1.1",
+                "verify": false
+              },
+              "concept": "seismic.cpx",
+              "key": "seismic_building/diaphragm/great/cpx",
+              "label": "Great room and patio roof at 20 ft, coefficient for the diaphragm sheet",
+              "source": "Fpx / wpx",
+              "symbol": "Cp",
+              "text": null,
+              "unit": "",
+              "value": 0.10400000000000001
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/diaphragm/great/fx",
+              "label": "Great room and patio roof at 20 ft, share of the level force",
+              "source": "by weight at that height",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 3.8717313136639997
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.10-2",
+                "verify": false
+              },
+              "concept": "seismic.fpx",
+              "key": "seismic_building/diaphragm/east/fpx",
+              "label": "East bedrooms roof at 20 ft, diaphragm force",
+              "source": "minimum",
+              "symbol": "Fpx",
+              "text": null,
+              "unit": "kips",
+              "value": 2.75655517323264
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.10.1.1",
+                "verify": false
+              },
+              "concept": "seismic.cpx",
+              "key": "seismic_building/diaphragm/east/cpx",
+              "label": "East bedrooms roof at 20 ft, coefficient for the diaphragm sheet",
+              "source": "Fpx / wpx",
+              "symbol": "Cp",
+              "text": null,
+              "unit": "",
+              "value": 0.10400000000000001
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/diaphragm/east/fx",
+              "label": "East bedrooms roof at 20 ft, share of the level force",
+              "source": "by weight at that height",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 2.1204270563328
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 12.10-2",
+                "verify": false
+              },
+              "concept": "seismic.fpx",
+              "key": "seismic_building/diaphragm/porch/fpx",
+              "label": "Front porch roof at 20 ft, diaphragm force",
+              "source": "minimum",
+              "symbol": "Fpx",
+              "text": null,
+              "unit": "kips",
+              "value": 1.2539223698227198
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.10.1.1",
+                "verify": false
+              },
+              "concept": "seismic.cpx",
+              "key": "seismic_building/diaphragm/porch/cpx",
+              "label": "Front porch roof at 20 ft, coefficient for the diaphragm sheet",
+              "source": "Fpx / wpx",
+              "symbol": "Cp",
+              "text": null,
+              "unit": "",
+              "value": 0.104
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "seismic_building/diaphragm/porch/fx",
+              "label": "Front porch roof at 20 ft, share of the level force",
+              "source": "by weight at that height",
+              "symbol": "Fx",
+              "text": null,
+              "unit": "kips",
+              "value": 0.9645556690943999
+            }
+          ],
+          "notes": [
+            "Fpx designs the diaphragm, its chords and its nailing. Fx, not Fpx, goes down to the shear walls. Both are strength level, ρ not included: 12.3.4.1 lets ρ be 1.0 for Fpx, except for forces a diaphragm transfers between offset walls.",
+            "wpx is the whole weight at the level. The walls parallel to the force may be left out of it, which this sheet does not do (conservative)."
+          ],
+          "title": "Diaphragm forces (12.10)"
+        }
+      ],
+      "procedure": "Equivalent lateral force (12.8)",
+      "views": [
+        {
+          "id": "seismic-forces",
+          "sketch": {
+            "items": [
+              {
+                "a": [
+                  -5.0,
+                  0.0
+                ],
+                "b": [
+                  35.0,
+                  0.0
+                ],
+                "stroke": "ground",
+                "type": "line"
+              },
+              {
+                "a": [
+                  0.0,
+                  0.0
+                ],
+                "b": [
+                  0.0,
+                  20.0
+                ],
+                "stroke": "outline",
+                "type": "line"
+              },
+              {
+                "a": [
+                  30.0,
+                  0.0
+                ],
+                "b": [
+                  30.0,
+                  20.0
+                ],
+                "stroke": "outline",
+                "type": "line"
+              },
+              {
+                "a": [
+                  0.0,
+                  20.0
+                ],
+                "b": [
+                  30.0,
+                  20.0
+                ],
+                "stroke": "outline",
+                "type": "line"
+              },
+              {
+                "at": [
+                  15.0,
+                  20.8
+                ],
+                "id": "lvl-1",
+                "text": "6 diaphragms: wx 164.7 k, hx 20 ft",
+                "type": "label"
+              },
+              {
+                "at": [
+                  0.0,
+                  20.0
+                ],
+                "dir": [
+                  1.0,
+                  0.0
+                ],
+                "id": "fx-1",
+                "text": "F1 = 13.2 k",
+                "type": "arrow"
+              },
+              {
+                "at": [
+                  -2.0,
+                  0.0
+                ],
+                "dir": [
+                  -1.0,
+                  0.0
+                ],
+                "id": "v",
+                "text": "V = 13.2 k",
+                "type": "arrow"
+              }
+            ],
+            "warnings": [
+              "Forces act in either direction; shown one way."
+            ]
+          },
+          "title": "Seismic forces by level"
+        }
+      ]
+    },
+    "governing": []
+  }
+}

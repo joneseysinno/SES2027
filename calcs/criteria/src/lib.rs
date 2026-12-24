@@ -6,7 +6,7 @@
 use serde_json::Value;
 use ses_check::CalcError;
 use ses_criteria::{
-    CriteriaWork, DesignCriteria, criteria_work, BUILDING_CRITERIA_ID, BUILDING_LOADS_ID, evaluate_building_criteria, GEOMETRY_ID, evaluate_geometry, evaluate_wind_building, SEISMIC_BUILDING_ID, evaluate_seismic_building, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
+    CriteriaWork, DesignCriteria, criteria_work, BUILDING_CRITERIA_ID, BUILDING_LOADS_ID, evaluate_building_criteria, GEOMETRY_ID, evaluate_geometry, evaluate_wind_building, SEISMIC_BUILDING_ID, SEISMIC_BUILDING_VERSION, evaluate_seismic_building, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
     WIND_BUILDING_ID, WIND_CC_ID, WIND_SITE_ID, evaluate_wind_cc, evaluate_building_loads, evaluate_design_criteria,
     evaluate_seismic, evaluate_site_sheet, evaluate_snow, evaluate_wind_site,
 };
@@ -107,8 +107,10 @@ criteria_calc!(
     SeismicBuildingCalc,
     SEISMIC_BUILDING_ID,
     "Seismic (building)",
-    "Seismic weight by level from the blocks and surface dead loads, then base shear and level forces by the equivalent lateral force procedure (12.8) and, where the building qualifies, the simplified alternative (12.14), in the adopted ASCE 7 edition.",
-    evaluate_seismic_building
+    "Seismic weight by level from the blocks and surface dead loads, then base shear and level forces by the equivalent lateral force procedure (12.8) and, where the building qualifies, the simplified alternative (12.14), and the design force of each diaphragm (12.10), in the adopted ASCE 7 edition.",
+    evaluate_seismic_building,
+    DesignCriteria::default,
+    SEISMIC_BUILDING_VERSION
 );
 
 criteria_calc!(

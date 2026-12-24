@@ -20,7 +20,6 @@ use crate::registry;
 /// its `work` passes; never add one.
 const NOT_YET: &[&str] = &[
     "building_geometry",
-    "seismic_building",
     "seismic_criteria",
     "wind_site_criteria",
     "design_criteria",
@@ -100,5 +99,5 @@ fn the_not_yet_list_only_shrinks() {
         .map(|m| m.id())
         .collect();
     assert!(done.is_empty(), "these now give all three levels; take them off NOT_YET: {done:?}");
-    assert!(NOT_YET.len() <= 5, "NOT_YET may only shrink");
+    assert!(NOT_YET.len() <= 4, "NOT_YET may only shrink");
 }

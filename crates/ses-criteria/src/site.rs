@@ -36,6 +36,10 @@ pub const GEOMETRY_ID: &str = "building_geometry";
 pub const BUILDING_CRITERIA_ID: &str = "building_criteria";
 /// Seismic forces on the building (ELF 12.8, simplified 12.14).
 pub const SEISMIC_BUILDING_ID: &str = "seismic_building";
+/// The seismic building sheet's own major version.
+/// 7 (2026-12-23, ADR 0149): the ASD base shear includes ρ; diaphragm forces
+/// (12.10); Cs on 7-16 Site Class D by 11.4.8; typed ground motion.
+pub const SEISMIC_BUILDING_VERSION: u32 = 7;
 
 /// Every design-criteria calculator id (ribbon / tree leaves).
 pub const CRITERIA_SHEET_IDS: &[&str] = &[
@@ -236,6 +240,10 @@ pub struct SeismicSnapshot {
     pub t0: f64,
     pub request_url: String,
     pub response_date: String,
+    /// What was typed (or, in ASCE 7-16, mapped) when the values above are to
+    /// be worked in the adopted edition. Read through [`DesignCriteria::motion`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<crate::seismic_motion::TypedMotion>,
 }
 
 /// Location and classification for the project site (no hazard numbers).
@@ -861,7 +869,7 @@ pub fn evaluate_site(input: &DesignCriteria) -> Result<SiteSheet, CalcError> {
 pub fn evaluate_seismic(input: &DesignCriteria) -> Result<SeismicSheet, CalcError> {
     validate_seismic(&input.site, &input.seismic)?;
     Ok(SeismicSheet {
-        seismic: input.seismic.clone(),
+        seismic: input.motion().values,
         site_class: input.site.site_class.id().to_string(),
         risk_category: input.site.risk_category.id().to_string(),
         assumptions: vec![

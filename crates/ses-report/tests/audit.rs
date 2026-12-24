@@ -8,6 +8,7 @@ use ses_report::{Meta, Sheet};
 const SETTLED: &[&str] = &[
     "wood.beam",
     "wood.column",
+    "seismic_building",
     "wind_building_criteria",
     "wind_cc_criteria",
 ];
@@ -20,13 +21,17 @@ const VALUES: [&str; 4] = ["site_criteria", "building_criteria", "snow_criteria"
 fn every_recorded_case_of_a_settled_sheet_agrees() {
     let reg = ses_calcs::registry();
     let mut wrong = Vec::new();
-    for id in SETTLED.into_iter().chain(VALUES) {
+    for id in SETTLED.iter().copied().chain(VALUES) {
         let m = reg.get(id).expect("a method");
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ses-calcs/goldens").join(id);
         for f in std::fs::read_dir(dir).expect("goldens").flatten() {
             let g: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(f.path()).unwrap()).unwrap();
             let (input, bound) = (g["input"].clone(), serde_json::from_value(g["bound"].clone()).unwrap_or_default());
             let Ok(o) = m.evaluate(ses_calc::Inputs::new(&input, &bound)) else { continue };
+            // A blank criteria sheet has no building, so nothing to check yet.
+            if id == "seismic_building" && o.result["levels"].as_array().is_some_and(Vec::is_empty) {
+                continue;
+            }
             let (work, schema) = (m.work(&input, &o), m.schema().unwrap_or_default());
             // A blank criteria sheet has no building to work on yet.
             if id.ends_with("_criteria") && input.pointer("/building/blocks").and_then(|b| b.as_array()).is_none_or(|b| b.is_empty()) {

@@ -227,6 +227,9 @@ pub struct SeismicLookupRequest {
     pub longitude: Option<f64>,
     #[serde(default)]
     pub matched_address: Option<String>,
+    /// The adopted ASCE 7 edition's key (`asce-7-16`); blank asks for 7-22.
+    #[serde(default)]
+    pub edition: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

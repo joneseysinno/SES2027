@@ -309,6 +309,11 @@ q seismic.fx | kips | Seismic force at a level
 q seismic.snow_psf | psf | Roof snow included in the effective seismic weight
 q seismic.partition_psf | psf | Partition weight included in the effective seismic weight
 q seismic.storage_psf | psf | Storage live load included in the effective seismic weight
+q seismic.fpx | kips | Diaphragm design force at a level
+q seismic.wpx | kips | Weight tributary to the diaphragm at a level
+q seismic.cpx | | Diaphragm design force over the diaphragm's weight
+q seismic.sum_f_above | kips | Seismic forces at and above a level
+q seismic.sum_w_above | kips | Seismic weights at and above a level
 q seismic.wx | kips | Portion of the effective seismic weight at a level
 q load.partition | psf | Partition load used in floor design
 q seismic.site_elevation_kft | | Site elevation above sea level in thousands of feet

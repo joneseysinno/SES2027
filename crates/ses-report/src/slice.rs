@@ -280,9 +280,11 @@ fn input_views(schema: Option<&Schema>, value: &Value) -> BTreeSet<String> {
         .collect()
 }
 
-/// The view that stands for the whole sheet, when its method names one.
+/// The view that stands for the whole sheet, when its method names one. A
+/// criteria sheet has no schema to name it in: its work puts that one first.
 fn one_picture<'a>(s: &Sheet<'a>) -> Option<&'a View> {
-    let id = s.schema?.one_picture.as_deref()?;
+    let Some(schema) = s.schema else { return s.work.figures.first().map(|f| &f.view) };
+    let id = schema.one_picture.as_deref()?;
     s.views.iter().find(|v| v.id == id)
 }
 

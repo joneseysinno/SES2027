@@ -43,6 +43,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
     // Wind: its own short list, checks and second looks.
     let mut key = None;
     let mut settled = Work::default();
+    let mut seismic = None;
     let sheet = match method {
         crate::SITE_ID => crate::evaluate_site_sheet_in(c, &frame).map(|s| {
             out.pods = s.pods;
@@ -75,10 +76,20 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
             if !pieces.is_empty() {
                 out.tables.push(table(
                     "Seismic weight",
-                    &["Component", "Level, ft", "psf", "Area, ft²", "Weight, kips"],
+                    &["Component", "Level", "Height, ft", "psf", "Area, ft²", "Weight, kips"],
                     pieces
                         .iter()
-                        .map(|p| vec![p.name.clone(), p.elevation_ft.map(n).unwrap_or_else(|| "—".into()), n(p.psf), n(p.area_ft2), n(p.psf * p.area_ft2 / 1000.0)])
+                        .map(|p| {
+                            let level = s
+                                .items
+                                .iter()
+                                .find(|r| p.id.strip_prefix("story/") == Some(r.id.as_str()))
+                                .and_then(|r| c.seismic_building.levels.iter().find(|l| l.id == r.level))
+                                .map(|l| l.name.clone())
+                                .or_else(|| s.levels.iter().position(|l| p.elevation_ft == Some(l.elevation_ft)).map(|i| format!("Level {}", i + 1)))
+                                .unwrap_or_default();
+                            vec![p.name.clone(), level, p.elevation_ft.map(n).unwrap_or_else(|| "—".into()), n(p.psf), n(p.area_ft2), n(p.psf * p.area_ft2 / 1000.0)]
+                        })
                         .collect(),
                 ));
             }
@@ -89,6 +100,17 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
                     s.levels.iter().map(|l| vec![l.name.clone(), n(l.elevation_ft), n(l.weight_kips), n(l.force_kips)]).collect(),
                 ));
             }
+            if !s.diaphragms.is_empty() {
+                out.tables.push(table(
+                    "Diaphragm design forces",
+                    &["Diaphragm", "Height, ft", "Weight wpx, kips", "Fx to walls, kips", "Fpx, kips", "Cp = Fpx/wpx", "Set by"],
+                    s.diaphragms
+                        .iter()
+                        .map(|d| vec![d.name.clone(), n(d.elevation_ft), n(d.wpx_kips), n(d.fx_kips), n(d.fpx_kips), n(d.cpx), d.governs.clone()])
+                        .collect(),
+                ));
+            }
+            seismic = Some(crate::seismic_pictures::StepPictures::of(c, &s));
             out.pods = s.pods;
             out.views = own_items(s.views);
             out.notes = s.notes;
@@ -175,7 +197,15 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
         _ => return None,
     };
     Some(sheet.map(|()| {
-        out.work = steps(&out.pods, frame.worked());
+        // Worked in the order it is worked: the seismic sheet shows its design
+        // forces first, but they come from the weight and the procedure.
+        let mut order = out.pods.clone();
+        if seismic.is_some() && order.first().is_some_and(|p| p.id == "design") {
+            let design = order.remove(0);
+            let at = order.iter().position(|p| p.id == "diaphragm").unwrap_or(order.len());
+            order.insert(at, design);
+        }
+        out.work = steps(&order, frame.worked());
         out.work.key = match method {
             _ if key.is_some() => key.unwrap_or_default(),
             crate::SITE_ID => pick(&out.pods, SITE_KEY),
@@ -183,7 +213,8 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
             crate::BUILDING_LOADS_ID => totals_key(&out.pods),
             _ => key_lines(&out.pods),
         };
-        for p in &out.pods {
+        // The seismic sheet brings its own pictures (`beside`, below).
+        for p in out.pods.iter().filter(|_| seismic.is_none()) {
             let own = pod_picture(p).and_then(|id| out.views.iter().find(|v| v.id == id).cloned());
             if let Some(v) = own.or_else(|| crate::pictures::of_pod(method, p, c, &frame)) {
                 figures.push((p.title.clone(), v));
@@ -219,6 +250,9 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
                     out.work.add_view(&n, v.clone());
                 }
             }
+        }
+        if let Some(p) = seismic {
+            p.beside(&mut out.work);
         }
         out
     }))
