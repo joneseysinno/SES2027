@@ -35,7 +35,10 @@ impl Method for ShearTransferCalc {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 0, 0)
+        // 2.0.0 (2026-12-23): nail Fyb was one step low for its diameter
+        // (0.148 in takes 90,000 psi, not 80,000), so nails gain up to 6%;
+        // the clips come from the maker's table, with A34 and LTP5 added.
+        MethodVersion::new(2, 0, 0)
     }
 
     fn blank(&self) -> Value {
@@ -233,7 +236,7 @@ pub fn work(i: &TransferInput, r: &TransferCheck) -> Work {
             (
                 "Z′ = Z CD;  capacity = Z′ × 12 / s",
                 format!(
-                    "Z′ = {} × {} = {} lb;  {} lb × 12 / {} in. = {} plf",
+                    "Z′ = {} × {} = {} lb;  {} × 12 / {} = {} plf",
                     num(y.z),
                     num(r.cd),
                     num(r.z_adj),
@@ -246,9 +249,9 @@ pub fn work(i: &TransferInput, r: &TransferCheck) -> Work {
             (
                 "capacity = F_allow × 12 / s",
                 format!(
-                    "{} lb ({}) × 12 / {} in. = {} plf",
-                    num(r.clip_lb),
+                    "{}: {} × 12 / {} = {} plf",
                     r.clip_what,
+                    num(r.clip_lb),
                     num(i.clip_spacing_in),
                     num(it.capacity)
                 ),

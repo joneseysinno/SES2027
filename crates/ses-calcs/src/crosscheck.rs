@@ -182,14 +182,24 @@ fn sdpws_diaphragm_tables_match_ses_wood() {
         other => panic!("spacing {other}"),
     };
 
-    let tabs = lookups("SDPWS 2021", "Table 4.2A");
-    assert_eq!(tabs.len(), 2);
-    for row in &tabs[0].rows {
-        let [t, n, f, s] = row.keys.as_slice() else {
+    let grade = |s: &str| match s {
+        "str1" => PanelGrade::StructuralI,
+        "sheathing" => PanelGrade::RatedSheathing,
+        other => panic!("grade {other}"),
+    };
+    let check = |key: LookupKey, row: &ses_codes::outline::Row| {
+        for (material, col) in [(PanelMaterial::Osb, 1), (PanelMaterial::Plywood, 2)] {
+            let e = dia_lookup(LookupKey { material, ..key }).unwrap_or_else(|err| panic!("{row:?}: {err}"));
+            assert!(eq(e.vn, row.values[0].unwrap()), "vn {:?}", row.keys);
+            assert!(eq(e.ga, row.values[col].unwrap()), "Ga {:?}", row.keys);
+        }
+    };
+    for row in &lookups("SDPWS 2021", "Table 4.2A")[0].rows {
+        let [g, t, n, f, s] = row.keys.as_slice() else {
             panic!("blocked row keys {:?}", row.keys);
         };
         let key = LookupKey {
-            grade: PanelGrade::RatedSheathing,
+            grade: grade(g),
             material: PanelMaterial::Osb,
             thickness: thickness(t),
             nail: nail(n),
@@ -199,72 +209,29 @@ fn sdpws_diaphragm_tables_match_ses_wood() {
             spacing: spacing(s),
             high_load: false,
         };
-        let e = dia_lookup(key).unwrap_or_else(|err| panic!("{row:?}: {err}"));
-        assert!(eq(e.vn, row.values[0].unwrap()), "vn {:?}", row.keys);
-        assert!(eq(e.ga, row.values[1].unwrap()), "Ga_osb {:?}", row.keys);
-        let ply = LookupKey {
-            material: PanelMaterial::Plywood,
-            ..key
-        };
-        let e = dia_lookup(ply).unwrap();
-        assert!(eq(e.ga, row.values[2].unwrap()), "Ga_ply {:?}", row.keys);
+        check(key, row);
     }
-    for row in &tabs[1].rows {
-        let [t, n, g] = row.keys.as_slice() else {
+    for row in &lookups("SDPWS 2021", "Table 4.2C")[0].rows {
+        let [g, t, n, f, c] = row.keys.as_slice() else {
             panic!("unblocked row keys {:?}", row.keys);
         };
-        let case = match g.as_str() {
+        let case = match c.as_str() {
             "case1" => PanelCase::Case1,
             "cases2-6" => PanelCase::Case3,
             other => panic!("case_group {other}"),
         };
         let key = LookupKey {
-            grade: PanelGrade::RatedSheathing,
+            grade: grade(g),
             material: PanelMaterial::Osb,
             thickness: thickness(t),
             nail: nail(n),
             blocked: false,
             case,
-            face: FramingFace::TwoInch,
+            face: face(f),
             spacing: NailSpacing::S6,
             high_load: false,
         };
-        let e = dia_lookup(key).unwrap_or_else(|err| panic!("{row:?}: {err}"));
-        assert!(eq(e.vn, row.values[0].unwrap()), "vn {:?}", row.keys);
-        assert!(eq(e.ga, row.values[1].unwrap()), "Ga_osb {:?}", row.keys);
-        let ply = LookupKey {
-            material: PanelMaterial::Plywood,
-            ..key
-        };
-        let e = dia_lookup(ply).unwrap();
-        assert!(eq(e.ga, row.values[2].unwrap()), "Ga_ply {:?}", row.keys);
-    }
-
-    let high = &lookups("SDPWS 2021", "Table 4.2C")[0];
-    for row in &high.rows {
-        let [t, n, s] = row.keys.as_slice() else {
-            panic!("high-load row keys {:?}", row.keys);
-        };
-        let key = LookupKey {
-            grade: PanelGrade::RatedSheathing,
-            material: PanelMaterial::Osb,
-            thickness: thickness(t),
-            nail: nail(n),
-            blocked: true,
-            case: PanelCase::Case1,
-            face: FramingFace::ThreeInch,
-            spacing: spacing(s),
-            high_load: true,
-        };
-        let e = dia_lookup(key).unwrap_or_else(|err| panic!("{row:?}: {err}"));
-        assert!(eq(e.vn, row.values[0].unwrap()), "vn {:?}", row.keys);
-        assert!(eq(e.ga, row.values[1].unwrap()), "Ga_osb {:?}", row.keys);
-        let ply = LookupKey {
-            material: PanelMaterial::Plywood,
-            ..key
-        };
-        let e = dia_lookup(ply).unwrap();
-        assert!(eq(e.ga, row.values[2].unwrap()), "Ga_ply {:?}", row.keys);
+        check(key, row);
     }
 }
 

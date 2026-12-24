@@ -86,6 +86,10 @@ sym Emh Emh seismic.emh
 sym D D[12] load.effect
 sym Fp Fp seismic.fp
 sym Wp Wp seismic.wp
+sym Fpx Fpx seismic.fpx
+sym Wpx wpx seismic.wpx
+sym SFi ΣFi seismic.sum_f_above
+sym Swi Σwi seismic.sum_w_above
 sym ka ka seismic.ka
 sym k k seismic.k
 sym pws p[sE] seismic.snow_psf
@@ -146,6 +150,13 @@ sym Cpalt Cp[alt] wind.cp
 sym pice p[ice] snow.ice_dam
 sym Cpoh Cp[oh] wind.cp
 sym GCpoh GCp[oh] wind.gcpf
+sym gA1 A[1] wind.effective_area
+sym gA2 A[2] wind.effective_area
+sym gG1 GCp[1] wind.gcp
+sym gG2 GCp[2] wind.gcp
+sym GCpw GCp[wall] wind.gcp
+sym poh p[oh] wind.overhang_uplift
+sym pmincc p[min,cc] wind.p_min_cc
 sym z1 GCpf[1] wind.gcpf
 sym z2 GCpf[2] wind.gcpf
 sym z3 GCpf[3] wind.gcpf
@@ -604,6 +615,8 @@ sec 12.3.1.2 | Rigid diaphragm condition ?
   note concrete slab or concrete-filled metal deck diaphragms with span-to-depth of 3 or less and no horizontal irregularities
 sec 12.3.1.3 | Calculated flexible diaphragm condition ?
   note flexible where the computed maximum diaphragm deflection is more than two times the average story drift of adjoining vertical elements
+sec 12.3.3.4 | Increase in forces caused by irregularities for SDC D through F ?
+  note 25% more for diaphragm connections and collectors where a horizontal irregularity 1a, 1b, 2, 3 or 4 or vertical irregularity 4 exists; not on top of overstrength
 sec 12.3.4 | Redundancy
 sec 12.4 | Seismic load effects and combinations
 sec 12.4.2 | Seismic load effect
@@ -613,6 +626,8 @@ eq 12.4-3 | Horizontal seismic load effect
 eq 12.4-4a | Vertical seismic load effect
   expr Ev = 0.2*SDS*D
   golden SDS=1.0 D=50 -> Ev=10
+sec 12.4.2.2 | Vertical seismic load effect ?
+  note Ev may be taken as zero where the demand on the soil-structure interface of foundations is found
 sec 12.4.3 | Seismic load effect including overstrength
 eq 12.4-7 | Horizontal seismic load effect with overstrength
   expr Emh = Omega0*QE
@@ -663,8 +678,21 @@ sec 12.8.3 | Vertical distribution of seismic forces
   golden T=1.5 -> k=1.5
   golden T=3 -> k=2
   note Fx = Cvx V with Cvx = wx hx^k over the sum of wi hi^k; k interpolates from 1 at 0.5 s to 2 at 2.5 s
+sec 12.8.4 | Horizontal distribution of forces ?
+sec 12.8.4.1 | Inherent torsion ?
+sec 12.8.4.2 | Accidental torsion ?
+  note mass displaced 5% of the building dimension perpendicular to the force
 sec 12.10 | Diaphragms, chords, and collectors
 sec 12.10.1.1 | Diaphragm design forces
+eq 12.10-1 | Diaphragm design force
+  expr Fpx = SFi/Swi*Wpx
+  golden SFi=20 Swi=100 Wpx=60 -> Fpx=12
+eq 12.10-2 | Least diaphragm design force
+  expr Fpx = 0.2*SDS*Ie*Wpx
+  golden SDS=1.0 Ie=1.0 Wpx=60 -> Fpx=12
+eq 12.10-3 | Diaphragm design force need not exceed
+  expr Fpx = 0.4*SDS*Ie*Wpx
+  golden SDS=1.0 Ie=1.0 Wpx=60 -> Fpx=24
 sec 12.10.2.1 | Collector elements requiring load combinations with overstrength
 sec 12.11 | Structural walls and their anchorage
 sec 12.11.1 | Design for out-of-plane forces
@@ -683,6 +711,8 @@ sec 12.12 | Drift and deformation
 sec 12.14 | Simplified alternative structural design criteria for simple bearing wall or building frame systems
 sec 12.14.1.1 | Simplified design procedure limitations ?
   note Risk Category I or II; Site Class not E or F; at most three stories above grade; bearing wall or building frame system; plus the regularity and diaphragm limits the engineer confirms
+sec 12.14.7.4 | Diaphragms ?
+  note in the simplified procedure a diaphragm is designed for the level force Fx of 12.14.8.2
 sec 12.14.8.1 | Seismic base shear ?
   expr V = F12*SDS*W/Rsys
   golden F12=1.1 SDS=1.0 W=100 Rsys=6.5 -> V=16.923077
@@ -838,6 +868,10 @@ sec 28.3.3 | Roof overhangs ?
   note positive pressure on the bottom surface of windward roof overhangs, combined with the top-surface pressures from Fig. 28.3-1 (net upward: Eq. 28.3-1 with GCpoh minus the top GCpf)
 ch 29 | Wind loads on building appurtenances and other structures
 ch 30 | Wind loads: components and cladding
+sec 30.2.2 | Minimum design wind pressures, components and cladding ?
+  expr pmincc = 16
+  golden -> pmincc=16
+  note net pressure of either sign on components and cladding is not less than 16 psf
 eq 30.3-1 | Design wind pressure, components and cladding, low-rise
   expr p = qh*(GCp - GCpi)
   golden qh=20 GCp=-1.0 GCpi=0.18 -> p=-23.6
@@ -864,4 +898,58 @@ fig 30.3-2A | External pressure coefficients GCp, roofs up to 7 deg, h up to 60 
   expr GCp3n = -max(1.4, min(3.2, 3.2 - 1.8*ln(max(Ae, 10)/10)/ln(500/10)))
   golden Ae=10 -> GCp3n=-3.2
   note zone 1' interior, zone 1 and 2 bands 0.6h wide, zone 3 corners 0.6h by 0.2h; our log-linear reading of the curves, check against the figure
+fig 30.3-2B | External pressure coefficients GCp, gable roofs over 7 to 20 deg, h up to 60 ft ?
+  lookup zone -> gA1 gG1 gA2 gG2
+  row rp | 10 0.55 100 0.3
+  row z1 | 20 -2.0 100 -0.5
+  row z2 | 10 -3.0 100 -1.55
+  row z3 | 10 -3.6 100 -1.8
+  expr GCp = gG1 + (gG2 - gG1)*ln(max(min(Ae, gA2), gA1)/gA1)/ln(gA2/gA1)
+  golden gA1=10 gG1=-3.6 gA2=100 gG2=-1.8 Ae=10 -> GCp=-3.6
+  golden gA1=10 gG1=-3.6 gA2=100 gG2=-1.8 Ae=1000 -> GCp=-1.8
+  note zone 1 is 1 and 2e, zone 2 is 2n, 2r and 3e, zone 3 is 3r; back-calculated from 2021 IRC Table R301.2.1(1), which stops at 100 ft2, so the value there is held for larger areas (conservative); check against the figure
+fig 30.3-2C | External pressure coefficients GCp, gable roofs over 20 to 27 deg, h up to 60 ft ?
+  lookup zone -> gA1 gG1 gA2 gG2
+  row rp | 10 0.7 100 0.3
+  row z1 | 20 -1.5 100 -1.05
+  row z2 | 10 -2.5 100 -1.4
+  row z3 | 10 -3.0 50 -1.8
+  expr GCp = gG1 + (gG2 - gG1)*ln(max(min(Ae, gA2), gA1)/gA1)/ln(gA2/gA1)
+  golden gA1=10 gG1=-3.0 gA2=50 gG2=-1.8 Ae=10 -> GCp=-3.0
+  golden gA1=10 gG1=-3.0 gA2=50 gG2=-1.8 Ae=1000 -> GCp=-1.8
+  note zone 1 is 1 and 2e, zone 2 is 2n, 2r and 3e, zone 3 is 3r; back-calculated from 2021 IRC Table R301.2.1(1), which stops at 100 ft2, so the value there is held for larger areas (conservative); check against the figure
+fig 30.3-2D | External pressure coefficients GCp, gable roofs over 27 to 45 deg, h up to 60 ft ?
+  lookup zone -> gA1 gG1 gA2 gG2
+  row rp | 10 0.9 100 0.5
+  row z1 | 10 -1.8 100 -0.8
+  row z2 | 10 -2.0 100 -1.23
+  row z3 | 10 -2.5 100 -1.5
+  expr GCp = gG1 + (gG2 - gG1)*ln(max(min(Ae, gA2), gA1)/gA1)/ln(gA2/gA1)
+  golden gA1=10 gG1=-2.5 gA2=100 gG2=-1.5 Ae=10 -> GCp=-2.5
+  golden gA1=10 gG1=-2.5 gA2=100 gG2=-1.5 Ae=1000 -> GCp=-1.5
+  note zone 1 is 1, 2e and 2r, zone 2 is 2n and 3r, zone 3 is 3e; back-calculated from 2021 IRC Table R301.2.1(1), which stops at 100 ft2, so the value there is held for larger areas (conservative); check against the figure
+fig 30.3-2E | External pressure coefficients GCp, hip roofs over 7 to 20 deg, h up to 60 ft ?
+  lookup zone -> gA1 gG1 gA2 gG2
+  row rp | 10 0.7 100 0.3
+  row z1 | 20 -1.8 100 -1.0
+  row z2 | 10 -2.4 100 -1.55
+  row z3 | 10 -2.6 100 -1.67
+  expr GCp = gG1 + (gG2 - gG1)*ln(max(min(Ae, gA2), gA1)/gA1)/ln(gA2/gA1)
+  golden gA1=10 gG1=-2.6 gA2=100 gG2=-1.67 Ae=10 -> GCp=-2.6
+  golden gA1=10 gG1=-2.6 gA2=100 gG2=-1.67 Ae=1000 -> GCp=-1.67
+  note zone 2 is 2r, zone 3 is 2e and 3; back-calculated from 2021 IRC Table R301.2.1(1), which stops at 100 ft2, so the value there is held for larger areas (conservative); check against the figure
+fig 30.3-2F | External pressure coefficients GCp, hip roofs over 20 to 27 deg, h up to 60 ft ?
+  lookup zone -> gA1 gG1 gA2 gG2
+  row rp | 10 0.7 100 0.3
+  row z1 | 10 -1.4 100 -0.8
+  row z2 | 10 -2.0 100 -1.23
+  row z3 | 10 -2.0 100 -1.23
+  expr GCp = gG1 + (gG2 - gG1)*ln(max(min(Ae, gA2), gA1)/gA1)/ln(gA2/gA1)
+  golden gA1=10 gG1=-2.0 gA2=100 gG2=-1.23 Ae=10 -> GCp=-2.0
+  golden gA1=10 gG1=-2.0 gA2=100 gG2=-1.23 Ae=1000 -> GCp=-1.23
+  note zones 2 and 3 are 2e, 2r and 3; back-calculated from 2021 IRC Table R301.2.1(1), which stops at 100 ft2, so the value there is held for larger areas (conservative); check against the figure
+sec 30.10 | Roof overhangs, components and cladding ?
+  expr poh = qh*(GCpw - GCp)
+  golden qh=20 GCpw=1.0 GCp=-2.0 -> poh=60
+  note net upward: the roof zone's suction on top and the adjoining wall's positive GCp underneath, no internal pressure; the 7-16 figures give net overhang curves instead (not encoded); this sum is the 7-22 rule, a little higher than the 7-16 curves where compared
 ch 31 | Wind tunnel procedure

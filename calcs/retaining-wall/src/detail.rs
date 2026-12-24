@@ -325,6 +325,8 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
     if inp.kind == WallType::Cantilever {
         return cantilever_detail_svg(inp, r);
     }
+    let one = crate::cantilever::single(inp);
+    let inp = &crate::cantilever::centered(inp);
     let mut s = Svg(String::with_capacity(24_000));
     let _ = write!(
         s.0,
@@ -508,7 +510,7 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
     let x_out = xs + px(w.cover_outside + w.vert_outside.bar.dia() / 2.0);
     let y_bar_top = y_top + px(2.0);
     s.line(x_in, y_bar_top, x_in, y_ftg_top + 2.0, "bar");
-    if !fixed {
+    if !fixed && !one {
         s.line(x_out, y_bar_top, x_out, y_ftg_top + 2.0, "bar");
     }
     // horizontal bars (dots), each face, outside the verticals
@@ -520,7 +522,9 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
             break;
         }
         s.dot(x_in - dot_r - 2.5, y, dot_r);
-        s.dot(x_out + dot_r + 2.5, y, dot_r);
+        if !one {
+            s.dot(x_out + dot_r + 2.5, y, dot_r);
+        }
     }
     // footing bottom bars + dowels
     let y_fb = bot_y - px(ft.cover + ft.bars.bar.dia() / 2.0);
@@ -641,6 +645,7 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
             LateralMode::AtRest => "K₀",
             LateralMode::Active => "Kₐ",
             LateralMode::EquivalentFluid => "K (from EFP)",
+            LateralMode::IbcTable => "K (IBC table)",
         };
         s.text(
             soil_left + 6.0,
@@ -722,7 +727,7 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
         cy,
         x_in,
         cy,
-        &format!("{} VERT. INSIDE FACE", w.vert_inside.label().to_uppercase()),
+        &if one { format!("{} VERT. CENTERED", w.vert_inside.label().to_uppercase()) } else { format!("{} VERT. INSIDE FACE", w.vert_inside.label().to_uppercase()) },
     );
     s.text(
         cx,
@@ -735,6 +740,7 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
         "ts",
         "start",
     );
+    if !one {
     s.leader(
         cx,
         cy + 60.0,
@@ -762,6 +768,7 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
         "ts",
         "start",
     );
+    }
     if let Some(bb) = base_bars {
         let y_cut = (y_ftg_top - r.base_bar_top * sc).max(y_bar_top);
         let ty = ((y_cut + y_ftg_top) / 2.0)
@@ -812,7 +819,7 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
         cy + 120.0,
         x_in - dot_r - 2.5,
         y_ftg_top - px(3.0 + (nh * 2 / 3) as f64 * w.horiz.spacing),
-        &format!("{} HORIZ. EACH FACE", w.horiz.label().to_uppercase()),
+        &format!("{} HORIZ.{}", w.horiz.label().to_uppercase(), if one { "" } else { " EACH FACE" }),
     );
     s.leader(
         cx,
@@ -1030,6 +1037,7 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
         LateralMode::AtRest => format!("at-rest, K₀ = {}", commas(r.k, 3)),
         LateralMode::Active => format!("Rankine active, Kₐ = {}", commas(r.k, 3)),
         LateralMode::EquivalentFluid => format!("equivalent fluid {} pcf", trim(so.efp)),
+        LateralMode::IbcTable => format!("IBC Table 1610.1, {} pcf", trim(inp.fluid_pcf())),
     };
     // Say where q_a came from on the drawing; an estimate must not read as a report value.
     let qa_basis = match so.source_of(SoilValue::QAllow) {
@@ -1743,6 +1751,7 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
         LateralMode::AtRest => format!("at-rest, K₀ = {}", commas(r.k, 3)),
         LateralMode::Active => format!("Rankine active, Kₐ = {}", commas(r.k, 3)),
         LateralMode::EquivalentFluid => format!("equivalent fluid {} pcf", trim(so.efp)),
+        LateralMode::IbcTable => format!("IBC Table 1610.1, {} pcf", trim(inp.fluid_pcf())),
     };
     let notes = [
         format!("1. Concrete f′c = {} psi normalweight; reinforcement f_y = {} ksi.", commas(w.fc, 0), trim(w.fy / 1000.0)),
@@ -2264,12 +2273,16 @@ pub fn loads_svg(inp: &Inputs, r: &Results) -> String {
         s.text(
             xi + 30.0,
             y_lab - 28.0,
-            &format!(
-                "Inside {} ;  soil face {} ;  horiz. {} E.F.",
-                w.vert_inside.label(),
-                w.vert_outside.label(),
-                w.horiz.label()
-            ),
+            &if crate::cantilever::single(inp) {
+                format!("{}: {} ;  horiz. {}", w.curtain.name(), w.vert_outside.label(), w.horiz.label())
+            } else {
+                format!(
+                    "Inside {} ;  soil face {} ;  horiz. {} E.F.",
+                    w.vert_inside.label(),
+                    w.vert_outside.label(),
+                    w.horiz.label()
+                )
+            },
             "ts",
             "start",
         );

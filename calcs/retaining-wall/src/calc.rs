@@ -102,6 +102,21 @@ pub struct Check {
     pub text: String,
     /// Demand / capacity where that is meaningful.
     pub ratio: Option<f64>,
+    /// The demand and the capacity themselves, in the units of the working.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<[f64; 2]>,
+}
+
+/// One strength combination at the governing section of a propped wall,
+/// kip-ft/ft.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FlexRow {
+    pub combo: String,
+    pub pu: f64,
+    pub mua: f64,
+    pub delta: f64,
+    pub mu: f64,
+    pub phi_mn: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -165,6 +180,14 @@ pub struct Results {
     /// extra soil-face base bars stop, ft (0 when there are none).
     #[serde(default)]
     pub base_bar_top: f64,
+    /// Propped wall: reactions to the earthquake load (E), lb/ft.
+    #[serde(default)]
+    pub r_top_e: f64,
+    #[serde(default)]
+    pub r_bot_e: f64,
+    /// Propped wall: every strength combination at the span section.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flex: Vec<FlexRow>,
 }
 
 impl Results {
@@ -272,13 +295,20 @@ pub(crate) fn check_le(demand: f64, cap: f64, text: String) -> Option<Check> {
         ok: demand <= cap * 1.0000001,
         text,
         ratio: Some(ratio),
+        of: Some([demand, cap]),
     })
+}
+/// The worst of several "used against allowed" pairs, as one check.
+pub(crate) fn check_worst(pairs: &[(f64, f64)], text: String) -> Option<Check> {
+    let worst = pairs.iter().copied().max_by(|a, b| (a.0 / a.1).total_cmp(&(b.0 / b.1)))?;
+    check_le(worst.0, worst.1, text)
 }
 pub(crate) fn check_bool(ok: bool, text: String) -> Option<Check> {
     Some(Check {
         ok,
         text,
         ratio: None,
+        of: None,
     })
 }
 
@@ -526,7 +556,7 @@ pub(crate) struct FootingService {
     pub items: Vec<(String, f64, f64, LoadKind)>,
     /// Service combination used for bearing: D + L + Lr or D + L + S, whichever gives the larger q_max.
     pub service: Factors,
-    pub service_name: &'static str,
+    pub service_name: String,
     pub vs: f64,
     pub xbar: f64,
     pub e: f64,
@@ -623,7 +653,7 @@ pub(crate) fn footing_service(inp: &Inputs, m_base: f64) -> FootingService {
         m_base,
         items,
         service: Factors::SERVICE,
-        service_name: "",
+        service_name: String::new(),
         vs: 0.0,
         xbar: 0.0,
         e: 0.0,
@@ -635,9 +665,12 @@ pub(crate) fn footing_service(inp: &Inputs, m_base: f64) -> FootingService {
         e_limit: bw / Vals::of(inp).e_div,
     };
     // Roof live and snow are alternatives: keep the one that loads the soil harder.
+    // ASCE 7-22 snow is at strength level and takes 0.7 at service.
+    let snow = crate::own::service_snow(inp);
+    let snow_name = if (snow - 1.0).abs() < 1e-9 { "D + L + S".to_string() } else { format!("D + L + {}S", fac(snow)) };
     let options = [
         (
-            "D + L + Lr",
+            "D + L + Lr".to_string(),
             Factors {
                 d: 1.0,
                 l: 1.0,
@@ -646,16 +679,16 @@ pub(crate) fn footing_service(inp: &Inputs, m_base: f64) -> FootingService {
             },
         ),
         (
-            "D + L + S",
+            snow_name,
             Factors {
                 d: 1.0,
                 l: 1.0,
                 lr: 0.0,
-                s: 1.0,
+                s: snow,
             },
         ),
     ];
-    let mut best: Option<(f64, &'static str, Factors, f64, f64)> = None;
+    let mut best: Option<(f64, String, Factors, f64, f64)> = None;
     for (name, f) in options {
         let (vs, ms) = fs.sum(&f, 1.0);
         let e = bw / 2.0 - ms / vs;
@@ -668,7 +701,7 @@ pub(crate) fn footing_service(inp: &Inputs, m_base: f64) -> FootingService {
     let name = if ld.has(LoadKind::RoofLive) || ld.has(LoadKind::Snow) {
         name
     } else {
-        "D + L"
+        "D + L".to_string()
     };
     fs.service = f;
     fs.service_name = name;
@@ -872,15 +905,62 @@ ir: 0.0,
     v
 }
 
+/// Unbalanced backfill above which IBC 1803.5.12 item 1 asks for the
+/// earthquake earth pressure in SDC D, E and F, ft.
+pub(crate) const SEISMIC_EARTH_MIN_BACKFILL: f64 = 6.0;
+
+/// The lateral soil load of IBC Table 1610.1 for the backfill class.
+pub(crate) fn ibc_table_step(b: &mut Builder, inp: &Inputs, k_own: &str) {
+    let s = &inp.soil;
+    let class = s.ibc_class.replace('_', ", ");
+    let active = inp.table_active();
+    let pcf = inp.fluid_pcf();
+    let known = pcf > 0.0;
+    b.add(
+        Group::Soil,
+        "Lateral soil load from the IBC table",
+        vec![
+            ibc("Table 1610.1", "Lateral soil load by soil class"),
+            ibc("1610.1", "At rest where the top is held, active where it is free; flexible diaphragm exception"),
+        ],
+        "p = γ_eq z ;  K = γ_eq / γ",
+        format!("{class}, {} ;  K = {} / {}", if active { "active" } else { "at rest" }, f1(pcf), f0(s.gamma)),
+        format!("γ_eq = {} psf per ft ;  K = {}{k_own}", f1(pcf), f3(crate::cantilever::static_k(inp))),
+        (!known).then(|| Check { ok: false, text: format!("{class} is not a backfill class of Table 1610.1"), ratio: None, of: None }),
+        match (inp.kind, active) {
+            (WallType::Cantilever, _) => "The top is free to move and rotate, so the active column applies. The table is the least load allowed where there is no geotechnical investigation. Drained, level backfill; no water pressure.",
+            (WallType::Propped, true) => "The wall is no more than 8 ft below grade and a flexible diaphragm holds its top, so the exception of 1610.1 lets it take the active column. The table is the least load allowed where there is no geotechnical investigation. Drained, level backfill; no water pressure.",
+            (WallType::Propped, false) => "The top is held, so the at-rest column applies. The table is the least load allowed where there is no geotechnical investigation. Drained, level backfill; no water pressure.",
+        },
+    );
+}
+
 /// Failing check when SDC D/E/F and no seismic earth-pressure method is selected.
 pub(crate) fn append_sdc_seismic_check(
     b: &mut Builder,
     method: SeismicMethod,
     sdc: Option<&str>,
+    backfill: f64,
 ) {
     let Some(sdc) = sdc.filter(|s| crate::sdc_requires_seismic_earth(s)) else {
         return;
     };
+    if method == SeismicMethod::None && backfill <= SEISMIC_EARTH_MIN_BACKFILL + 1e-9 {
+        b.add(
+            Group::Soil,
+            "Seismic Design Category requires earthquake earth pressure",
+            vec![ibc(
+                "1803.5.12",
+                "Additional geotechnical investigation requirements for seismic design categories D through F",
+            )],
+            "Required where the wall supports more than 6 ft of backfill",
+            format!("SDC = {sdc} ;  backfill = {} ft ≤ 6 ft", f2(backfill)),
+            "Not required for this wall".into(),
+            check_bool(true, format!("{} ft of backfill is not more than 6 ft", f2(backfill))),
+            "IBC 1803.5.12 item 1 asks for the dynamic earth pressure in Seismic Design Category D, E or F only on walls that support more than 6 ft of backfill. Choose a method on the soil criteria to add it anyway.",
+        );
+        return;
+    }
     if method != SeismicMethod::None {
         b.add(
             Group::Soil,
@@ -1230,6 +1310,10 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     if inp.kind == WallType::Cantilever {
         return crate::cantilever::analyze_cantilever_for(inp, sdc);
     }
+    // One centered curtain: both faces see the same bars at mid-thickness.
+    let as_entered = inp;
+    let inp = &crate::cantilever::centered(inp);
+    let one = crate::cantilever::single(inp);
     let mut b = Builder::new(WallType::Propped);
     let mut warnings: Vec<String> = vec![];
 
@@ -1302,10 +1386,16 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
                 format!("Kₐ = tan²(45° − {}°/2)", f1(s.phi)),
                 format!("Kₐ = {}{k_own}", f3(k)),
                 None,
-                "Level backfill, vertical wall back, cohesion neglected. Active pressure requires wall movement that a propped basement wall may not develop; confirm before using.",
+                if inp.active_allowed() { "Level backfill, vertical wall back, cohesion neglected. IBC 1610.1 lets a foundation wall no more than 8 ft below grade take active pressure where a flexible diaphragm holds its top, as here." } else { "Level backfill, vertical wall back, cohesion neglected. Active pressure requires wall movement that a propped basement wall may not develop; confirm before using." },
             );
-            warnings.push("Active pressure selected for a wall restrained at the top. At-rest pressure is the usual assumption for a propped basement wall.".into());
+            if !inp.active_allowed() {
+                warnings.push("Active pressure selected for a wall restrained at the top. At-rest pressure is the usual assumption for a propped basement wall; IBC 1610.1 allows active only for a wall no more than 8 ft below grade under a flexible diaphragm.".into());
+            }
             k
+        }
+        LateralMode::IbcTable => {
+            ibc_table_step(&mut b, inp, &k_own);
+            crate::cantilever::static_k(inp)
         }
         LateralMode::EquivalentFluid => {
             let k = s.efp / s.gamma;
@@ -1366,10 +1456,10 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             "Mononobe–Okabe and Seed–Whitman assume the wall can yield to the active state. A basement wall propped at the top cannot: Wood (1973), about k_h γ H², is the usual choice for a nonyielding wall and gives roughly twice the force.".into(),
         );
     }
-    append_sdc_seismic_check(&mut b, s.seismic, sdc);
+    append_sdc_seismic_check(&mut b, s.seismic, sdc, hs);
 
     // ------------------------------------------------------------------ 2. Loads
-    let q_sur = ld.service(LoadPlace::Backfill);
+    let q_sur = inp.service(LoadPlace::Backfill);
     let (top_lr, top_s) = (
         ld.total(LoadPlace::WallTop, LoadKind::RoofLive),
         ld.total(LoadPlace::WallTop, LoadKind::Snow),
@@ -1535,13 +1625,13 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
 
     b.add(
         Group::WallFlexure,
-        "Effective depth and steel area, interior face",
+        if one { "Effective depth and steel area, single curtain" } else { "Effective depth and steel area, interior face" },
         vec![aci("20.5.1.3.1", "Specified concrete cover"), aci("22.2.1", "Flexural strength: design assumptions")],
         "d = h − cover − d_b/2 ;  A_s = A_b × 12 / s",
         format!("d = {} − {} − {}/2 ;  A_s = {} × 12 / {}", f2(h), f2(w.cover_inside), f3(w.vert_inside.bar.dia()), f2(w.vert_inside.bar.area()), f2(w.vert_inside.spacing)),
         format!("d = {} in. ;  A_s = {} in²/ft  ({})", f2(d), f3(as_in), w.vert_inside.label()),
         check_bool(cover_ok_in && d > 0.0, format!("cover {} in. ≥ ¾ in. minimum for walls not exposed to weather or earth", f2(w.cover_inside))),
-        if fixed { "Interior-face vertical bars resist the span moment. The soil-face bars resist the base moment (below)." } else { "Interior-face vertical bars resist the span moment." },
+        if one { "One curtain at mid-thickness resists tension on either face, so d is about half the wall." } else if fixed { "Interior-face vertical bars resist the span moment. The soil-face bars resist the base moment (below)." } else { "Interior-face vertical bars resist the span moment." },
     );
     let props_own = vl.lambda != 1.0 || inp.own.ec.is_some() || inp.own.fr.is_some();
     b.add(
@@ -1663,26 +1753,44 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         et: f64,
         phi: f64,
         ratio: f64,
+        /// The limits of the slender-wall method (11.8.1.1) hold.
+        slender: bool,
+        /// Euler load for the Chapter 6 magnifier, lb/ft.
+        pc: f64,
     }
     let ety = fy / vl.es;
     // as_t, d: tension steel and its effective depth; m_serv: service moment, lb-ft/ft;
     // m_seis: service moment from ΔP_AE at this section; w_above: wall self-weight above, lb/ft.
-    let run = |cb: &Combo, as_t: f64, d: f64, m_serv: f64, m_seis: f64, w_above: f64| -> Flex {
+    // method: None picks the slender-wall method where 11.8.1.1 allows it and the
+    // Chapter 6 magnifier elsewhere (a section that is not tension-controlled
+    // stays with 11.8 and fails there: a wall in bending should be ductile); Some keeps the choice made at another section.
+    let ei_eff = 0.4 * ec * (12.0 * h.powi(3) / 12.0) / (1.0 + vl.bdns);
+    let run = |cb: &Combo, as_t: f64, d: f64, m_serv: f64, m_seis: f64, w_above: f64, method: Option<bool>| -> Flex {
         let pu = cb.f.d * w_above + ld.factored(LoadPlace::WallTop, &cb.f);
         let mua = (cb.fh * m_serv + cb.fe.abs() * m_seis) * 12.0;
         let ase = as_t + pu / fy * (h / 2.0) / d;
         let a = ase * fy / (vl.block * fc * 12.0);
         let c = a / b1;
         let icr = n_mod * ase * (d - c).powi(2) + 12.0 * c.powi(3) / 3.0;
-        let denom = 1.0 - 5.0 * pu * (lc * 12.0).powi(2) / (vl.phi_k * 48.0 * ec * icr);
-        let mu = if denom > 0.0 {
-            mua / denom
-        } else {
-            f64::INFINITY
-        };
         let mn = ase * fy * (d - a / 2.0);
         let et = vl.ecu * (d - c) / c;
         let phi = vl.phi(et, ety);
+        let slender = method.unwrap_or(
+            et < ety + 0.003 || (phi * mn >= mcr && pu <= vl.p_lim * fc * 12.0 * h),
+        );
+        let pc = std::f64::consts::PI.powi(2) * ei_eff / (lc * 12.0).powi(2);
+        let (denom, first) = if slender {
+            (1.0 - 5.0 * pu * (lc * 12.0).powi(2) / (vl.phi_k * 48.0 * ec * icr), mua)
+        } else {
+            // C_m = 1.0 with load between the supports, k = 1.0, and the least
+            // moment P_u(0.6 + 0.03h) of 6.6.4.5.4.
+            (1.0 - pu / (vl.phi_k * pc), mua.max(pu * (0.6 + 0.03 * h)))
+        };
+        let mu = if denom > 0.0 {
+            first / denom
+        } else {
+            f64::INFINITY
+        };
         Flex {
             pu,
             mua,
@@ -1696,6 +1804,8 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             et,
             phi,
             ratio: mu / (phi * mn),
+            slender,
+            pc,
         }
     };
     // Governing combination: largest M_u/φM_n (an unstable magnifier gives infinity).
@@ -1732,7 +1842,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     };
     let flex: Vec<Flex> = combos
         .iter()
-        .map(|c| run(c, as_in, d, m_max, m_seis_span, w_wall_above))
+        .map(|c| run(c, as_in, d, m_max, m_seis_span, w_wall_above, None))
         .collect();
     let gi = governing(&flex);
     let g = &flex[gi];
@@ -1741,7 +1851,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     b.add(
         Group::WallFlexure,
         "Factored axial load and first-order moment",
-        vec![aci(&format!("Table 5.3.1, {}", cb.loc), "Load combinations; load factor on H"), aci("11.4.1.1", "Walls designed for maximum factored P_u and M_u")],
+        vec![aci("Table 5.3.1", &format!("{}; load factor on H", cb.loc)), aci("11.4.1.1", "Walls designed for maximum factored P_u and M_u")],
         &say("P_u = γ_D (P_D + wall weight above section) + Σ γ_i P_i ;  M_ua = 1.6 M_max", &[("1.6", vl.h)]),
         format!("P_u = {} ;  M_ua = {} × {}", pu_subst(cb, w_wall_above), cb.fh, f0(m_max)),
         format!("P_u = {} lb/ft ;  M_ua = {} kip-ft/ft   [governing: {}]", f0(g.pu), f2(g.mua / 12000.0), cb.name),
@@ -1765,20 +1875,40 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         None,
         "E_s/E_c is not taken less than 6 (11.8.3.1).",
     );
-    b.add(
-        Group::WallFlexure,
-        "Magnified design moment",
-        vec![aci("11.8.3.1(d)", "M_u = M_ua / [1 − 5 P_u ℓc² / ((0.75) 48 E_c I_cr)]")],
-        &say("M_u = M_ua / [1 − 5 P_u ℓc² / (0.75 × 48 E_c I_cr)]", &[("0.75", vl.phi_k)]),
-        format!("M_u = {} / [1 − 5 × {} × ({} × 12)² / ({} × 48 × {} × {})]", f2(g.mua / 12000.0), f0(g.pu), f2(lc), num(vl.phi_k), f0(ec), f1(g.icr)),
-        format!("M_u = {} / {} = {} kip-ft/ft", f2(g.mua / 12000.0), f4(g.denom), f2(g.mu / 12000.0)),
-        check_bool(g.denom > 0.0, "magnifier denominator positive (wall is stable)".into()),
-        if fixed {
-            "Section 11.8 is written for a simply supported wall under uniform load. With the base fixed this is not a literal code case: the simple-span magnifier is kept as an upper bound, because a wall fixed at one end buckles at a higher load than the pinned wall the formula assumes (effective length about 0.7ℓc; see 6.6.4.4.2 for P_c)."
-        } else {
-            "Section 11.8 is written for a uniform lateral load with the maximum moment at midheight. Here the maximum first-order moment of the triangular soil load is magnified with the midheight formula, which is slightly conservative for the moment and is an engineering approximation, not a literal code case."
-        },
-    );
+    if g.slender {
+        b.add(
+            Group::WallFlexure,
+            "Magnified design moment",
+            vec![aci("11.8.3.1(d)", "M_u = M_ua / [1 − 5 P_u ℓc² / ((0.75) 48 E_c I_cr)]")],
+            &say("M_u = M_ua / [1 − 5 P_u ℓc² / (0.75 × 48 E_c I_cr)]", &[("0.75", vl.phi_k)]),
+            format!("M_u = {} / [1 − 5 × {} × ({} × 12)² / ({} × 48 × {} × {})]", f2(g.mua / 12000.0), f0(g.pu), f2(lc), num(vl.phi_k), f0(ec), f1(g.icr)),
+            format!("M_u = {} / {} = {} kip-ft/ft", f2(g.mua / 12000.0), f4(g.denom), f2(g.mu / 12000.0)),
+            check_bool(g.denom > 0.0, "magnifier denominator positive (wall is stable)".into()),
+            if fixed {
+                "Section 11.8 is written for a simply supported wall under uniform load. With the base fixed this is not a literal code case: the simple-span magnifier is kept as an upper bound, because a wall fixed at one end buckles at a higher load than the pinned wall the formula assumes (effective length about 0.7ℓc; see 6.6.4.4.2 for P_c)."
+            } else {
+                "Section 11.8 is written for a uniform lateral load with the maximum moment at midheight. Here the maximum first-order moment of the triangular soil load is magnified with the midheight formula, which is slightly conservative for the moment and is an engineering approximation, not a literal code case."
+            },
+        );
+    } else {
+        b.add(
+            Group::WallFlexure,
+            "Magnified design moment",
+            vec![
+                aci("11.4.1.3", "Slenderness by 6.6.4, 6.7 or 6.8 where 11.8 is not used"),
+                aci("6.6.4.4.2", "P_c = π²(EI)eff / (kℓu)²"),
+                aci("6.6.4.4.4", "(EI)eff = 0.4 E_c I_g / (1 + β)"),
+                aci("6.6.4.5.2", "Nonsway magnifier δ = C_m / (1 − P_u / (0.75 P_c)) ≥ 1"),
+                aci("6.6.4.5.4", "M_2 ≥ P_u(0.6 + 0.03h)"),
+                aci("6.2.5.3", "M_u with second-order effects ≤ 1.4 times the first-order M_u"),
+            ],
+            &say("(EI)eff = 0.4 E_c I_g / (1 + β), β = 1.0 ;  P_c = π²(EI)eff/ℓc² ;  δ = 1/(1 − P_u/(0.75 P_c)) ;  M_u = δ max[M_ua, P_u(0.6 + 0.03h)]", &[("1.0", vl.bdns), ("0.75", vl.phi_k)]),
+            format!("(EI)eff = {} kip-in²/ft ;  P_c = π² × {} / ({} × 12)² ;  P_u(0.6 + 0.03 × {}) = {} kip-ft/ft", f0(ei_eff / 1000.0), f0(ei_eff), f2(lc), f2(h), f2(g.pu * (0.6 + 0.03 * h) / 12000.0)),
+            format!("P_c = {} lb/ft ;  δ = {} ;  M_u = {} kip-ft/ft", f0(g.pc), if g.denom > 0.0 { f3(1.0 / g.denom) } else { "∞".into() }, f2(g.mu / 12000.0)),
+            check_bool(g.denom > 1.0 / 1.4, "δ ≤ 1.4: the wall is stable under the load from above (6.2.5.3)".into()),
+            "This wall is outside the limits of the slender-wall method of 11.8 (see the conditions below), so it is checked as a column strip with the magnifier of Chapter 6, which has no such limits. The wall is held top and bottom, so it does not sway: k = 1.0, and C_m = 1.0 because the soil loads it between the supports. The earth pressure is permanent, so β is 1.0.",
+        );
+    }
     b.add(
         Group::WallFlexure,
         "Design flexural strength",
@@ -1830,8 +1960,21 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         ],
         &say("ε_t ≥ ε_ty + 0.003 ;  φM_n ≥ M_cr ;  P_u ≤ 0.06 f′c A_g", &[("0.06", vl.p_lim)]),
         format!("ε_t = {} vs {} ;  φM_n = {} vs M_cr = {} kip-ft/ft ;  P_u = {} vs {} × {} × {} = {} lb/ft", f4(g.et), f4(ety + 0.003), f2(g.phi * g.mn / 12000.0), f2(mcr / 12000.0), f0(g.pu), num(vl.p_lim), f0(fc), f0(ag), f0(vl.p_lim * fc * ag)),
-        String::new(),
-        {
+        if g.slender {
+            String::new()
+        } else {
+            let mut out = vec![];
+            if g.phi * g.mn < mcr {
+                out.push("φM_n < M_cr".to_string());
+            }
+            if g.pu > vl.p_lim * fc * ag {
+                out.push(say("P_u > 0.06 f′c A_g", &[("0.06", vl.p_lim)]));
+            }
+            format!("Outside the method ({}): the Chapter 6 magnifier is used instead", out.join(", "))
+        },
+        if !g.slender {
+            None
+        } else {
             let ok = g.et >= ety + 0.003 && g.phi * g.mn >= mcr && g.pu <= vl.p_lim * fc * ag;
             let over = say("axial load exceeds 0.06 f′c A_g", &[("0.06", vl.p_lim)]);
             let mut parts = vec![];
@@ -1840,7 +1983,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             parts.push(if g.pu <= vl.p_lim * fc * ag { "axial load within limit" } else { over.as_str() });
             check_bool(ok, parts.join("; "))
         },
-        if fixed { "Constant cross-section over the height is assumed (11.8.1.1(a)). These are the limits of the method whose magnifier is borrowed for the fixed-base wall; they are checked at the span section." } else { "Constant cross-section over the height is assumed (11.8.1.1(a))." },
+        if !g.slender { "These are limits on one way of finding the slenderness moment, not on the wall. A wall whose φM_n is below M_cr is allowed by Chapter 11, but its bars are too light to spread the cracking once the concrete cracks. Here the strength is checked on the cracked section, without counting on the concrete in tension; closer bars add ductility if you want it." } else if fixed { "Constant cross-section over the height is assumed (11.8.1.1(a)). These are the limits of the method whose magnifier is borrowed for the fixed-base wall; they are checked at the span section." } else { "Constant cross-section over the height is assumed (11.8.1.1(a))." },
     );
 
     // Base section (fixed base only): tension on the soil face.
@@ -1850,7 +1993,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         let w_wall_full = w.gamma_c * h / 12.0 * lc;
         let bflex: Vec<Flex> = combos
             .iter()
-            .map(|c| run(c, as_out, d_out, m_base, m_seis_base, w_wall_full))
+            .map(|c| run(c, as_out, d_out, m_base, m_seis_base, w_wall_full, Some(g.slender)))
             .collect();
         let bi = governing(&bflex);
         let bg = &bflex[bi];
@@ -1875,18 +2018,18 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             Group::WallFlexure,
             "Factored axial load and moment at the base",
             vec![
-                aci(&format!("Table 5.3.1, {}", bcb.loc), "Load combinations; load factor on H"),
-                aci("11.8.3.1(d)", "M_u = M_ua / [1 − 5 P_u ℓc² / ((0.75) 48 E_c I_cr)]"),
+                aci("Table 5.3.1", &format!("{}; load factor on H", bcb.loc)),
+                if g.slender { aci("11.8.3.1(d)", "M_u = M_ua / [1 − 5 P_u ℓc² / ((0.75) 48 E_c I_cr)]") } else { aci("6.6.4.5.2", "Nonsway magnifier δ = C_m / (1 − P_u / (0.75 P_c)) ≥ 1") },
                 aci("R11.8.3.1", "A_se,w = A_s + (P_u/f_y)(h/2)/d"),
             ],
-            &say("P_u = γ_D (P_D + full wall weight) + Σ γ_i P_i ;  M_ua = 1.6 M_b ;  M_u = M_ua / [1 − 5 P_u ℓc² / (0.75 × 48 E_c I_cr)]", &[("1.6", vl.h), ("0.75", vl.phi_k)]),
+            &say(if g.slender { "P_u = γ_D (P_D + full wall weight) + Σ γ_i P_i ;  M_ua = 1.6 M_b ;  M_u = M_ua / [1 − 5 P_u ℓc² / (0.75 × 48 E_c I_cr)]" } else { "P_u = γ_D (P_D + full wall weight) + Σ γ_i P_i ;  M_ua = 1.6 M_b ;  M_u = max[M_ua, P_u(0.6 + 0.03h)] / [1 − P_u / (0.75 P_c)]" }, &[("1.6", vl.h), ("0.75", vl.phi_k)]),
             format!(
                 "P_u = {} ;  M_ua = {} × {} ;  A_se,w = {} in²/ft, c = {} in., I_cr = {} in⁴/ft",
                 pu_subst(bcb, w_wall_full), bcb.fh, f0(m_base), f3(bg.ase), f3(bg.c), f1(bg.icr)
             ),
             format!("P_u = {} lb/ft ;  M_ua = {} kip-ft/ft ;  M_u = {} / {} = {} kip-ft/ft   [governing: {}]", f0(bg.pu), f2(bg.mua / 12000.0), f2(bg.mua / 12000.0), f4(bg.denom), f2(bg.mu / 12000.0), bcb.name),
             check_bool(bg.denom > 0.0, "magnifier denominator positive (wall is stable)".into()),
-            &format!("Same load combinations and the same simple-span magnifier as the span section, applied to the base moment as an upper bound (see the note on the magnified span moment). M_u/φM_n: {}.", ratios(&bflex)),
+            &format!("Same load combinations and the same magnifier as the span section, applied to the base moment as an upper bound (see the note on the magnified span moment). M_u/φM_n: {}.", ratios(&bflex)),
         );
         b.add(
             Group::WallFlexure,
@@ -2025,7 +2168,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         } else {
             f64::INFINITY
         };
-        let ps = ld.service(LoadPlace::WallTop) + w.gamma_c * h / 12.0 * (lc - y_defl);
+        let ps = inp.service(LoadPlace::WallTop) + w.gamma_c * h / 12.0 * (lc - y_defl);
         b.add(
             Group::WallFlexure,
             "Service out-of-plane deflection",
@@ -2048,7 +2191,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             ),
         );
     } else {
-        let ps = ld.service(LoadPlace::WallTop) + w_wall_above;
+        let ps = inp.service(LoadPlace::WallTop) + w_wall_above;
         let msa = m_max * 12.0;
         let lc_in = lc * 12.0;
         // Use the service-level cracked section of the governing strength case.
@@ -2129,7 +2272,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     b.add(
         Group::WallShear,
         "Shear at d from the base",
-        vec![aci("Eq. (5.3.1b), 5.3.8", "V_u = 1.6 V (H)"), aci("7.4.3.2", "Critical section at d from the face of support"), aci("11.5.1.1", "φV_n ≥ V_u")],
+        vec![aci("Table 5.3.1", "Load combinations: V_u = 1.6 V from H"), aci("5.3.8", "Load factor on lateral earth pressure"), aci("7.4.3.2", "Critical section at d from the face of support"), aci("11.5.1.1", "φV_n ≥ V_u")],
         &say("V_u = 1.6 × V(y = d)", &[("1.6", vl.h)]),
         if fixed {
             format!("V_u = {fh} × V({} ft) = {fh} × {} ;  soil-face bars: d_b = {} in., λ_s = {}, ρ_w = {}, V_c = {} lb/ft", f2(yb), f0(beam.shear(yb).abs()), f2(d_vb), f3(lam_b), f4(rho_b), f0(vc_b))
@@ -2144,7 +2287,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         Group::WallShear,
         "Shear at d below the diaphragm",
         vec![
-            aci("Eq. (5.3.1b), 5.3.8", "V_u = 1.6 V (H)"),
+            aci("Table 5.3.1", "Load combinations: V_u = 1.6 V from H"), aci("5.3.8", "Load factor on lateral earth pressure"),
             aci("7.4.3.2", "Critical section at d from the face of support"),
             aci("11.5.1.1", "φV_n ≥ V_u"),
         ],
@@ -2164,7 +2307,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
 
     // ------------------------------------------------------------------ 6. Detailing
     let rho_l_min = crate::own::rho_v(inp);
-    let rho_l = (as_in + as_out) / ag;
+    let rho_l = if one { as_in } else { as_in + as_out } / ag;
     b.add(
         Group::WallDetailing,
         "Minimum vertical reinforcement",
@@ -2172,8 +2315,8 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             "Table 11.6.1",
             "Minimum reinforcement for walls with in-plane V_u ≤ 0.5φV_c",
         )],
-        "ρ_ℓ = (A_s,inside + A_s,outside) / (12 h) ≥ ρ_ℓ,min",
-        format!("ρ_ℓ = ({} + {}) / (12 × {})", f3(as_in), f3(as_out), f2(h)),
+        if one { "ρ_ℓ = A_s / (12 h) ≥ ρ_ℓ,min" } else { "ρ_ℓ = (A_s,inside + A_s,outside) / (12 h) ≥ ρ_ℓ,min" },
+        if one { format!("ρ_ℓ = {} / (12 × {})", f3(as_in), f2(h)) } else { format!("ρ_ℓ = ({} + {}) / (12 × {})", f3(as_in), f3(as_out), f2(h)) },
         format!("ρ_ℓ = {} ;  ρ_ℓ,min = {}", f4(rho_l), f4(rho_l_min)),
         check_le(
             rho_l_min,
@@ -2183,7 +2326,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         "0.0012 for No. 5 and smaller deformed bars with f_y ≥ 60 ksi, otherwise 0.0015.",
     );
     let rho_t_min = crate::own::rho_h(inp, w.horiz.bar);
-    let as_h = 2.0 * w.horiz.as_per_ft();
+    let as_h = crate::cantilever::horiz_layers(inp) * w.horiz.as_per_ft();
     let rho_t = as_h / ag;
     b.add(
         Group::WallDetailing,
@@ -2192,8 +2335,8 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             "Table 11.6.1",
             "Minimum reinforcement for walls with in-plane V_u ≤ 0.5φV_c",
         )],
-        "ρ_t = 2 A_s,horiz / (12 h) ≥ ρ_t,min   (bars each face)",
-        format!("ρ_t = 2 × {} / (12 × {})", f3(w.horiz.as_per_ft()), f2(h)),
+        if one { "ρ_t = A_s,horiz / (12 h) ≥ ρ_t,min   (one layer)" } else { "ρ_t = 2 A_s,horiz / (12 h) ≥ ρ_t,min   (bars each face)" },
+        if one { format!("ρ_t = {} / (12 × {})", f3(w.horiz.as_per_ft()), f2(h)) } else { format!("ρ_t = 2 × {} / (12 × {})", f3(w.horiz.as_per_ft()), f2(h)) },
         format!("ρ_t = {} ;  ρ_t,min = {}", f4(rho_t), f4(rho_t_min)),
         check_le(
             rho_t_min,
@@ -2256,10 +2399,14 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             "Walls thicker than 10 in. need two layers, except single-story basement walls",
         )],
         "h > 10 in. → distributed reinforcement in two layers",
-        format!("h = {} in. ;  vertical bars provided at both faces", f2(h)),
+        format!("h = {} in. ;  {}", f2(h), if one { "one curtain at mid-thickness" } else { "vertical bars provided at both faces" }),
         String::new(),
-        check_bool(true, "two layers provided".into()),
-        "",
+        if one {
+            check_bool(h <= 10.0 + 1e-9, if h <= 10.0 + 1e-9 { "one layer is enough for a wall of 10 in. or less".into() } else { "a wall thicker than 10 in. needs two layers".into() })
+        } else {
+            check_bool(true, "two layers provided".into())
+        },
+        if one { "The code exempts single-story basement walls from two layers at any thickness. The sheet does not know how many stories the wall serves, so it holds one curtain to 10 in." } else { "" },
     );
     b.add(
         Group::WallDetailing,
@@ -2278,6 +2425,8 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         ),
         "",
     );
+
+    crate::empirical::step(&mut b, as_entered);
 
     // ------------------------------------------------------------------ 7. Footing
     let bw = ft.width;
@@ -2385,7 +2534,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     b.add(
         Group::Footing,
         "Factored bearing pressure",
-        vec![aci(&format!("Table 5.3.1, {}", fcb.loc), "Load combinations"), aci("13.2.6.1", "Foundations designed for factored loads and induced reactions")],
+        vec![aci("Table 5.3.1", &format!("{}, load combinations", fcb.loc)), aci("13.2.6.1", "Foundations designed for factored loads and induced reactions")],
         "q_u = (ΣV_u/B)(1 ± 6e_u/B)",
         format!("Governing combination {}", fcb.name),
         if fr_.off { "No factored bearing distribution: the resultant falls outside the footing".to_string() } else { format!("q_u at soil-side edge = {} psf ;  q_u at interior edge = {} psf", f0(fr_.qu0), f0(fr_.qub)) },
@@ -2551,7 +2700,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     // load. If that overburden alone reaches q_a, extending the projection
     // only adds pressure, and the search can only centre the load by
     // widening the interior side and thickening the footing.
-    let overburden = s.gamma * hs + ld.service(LoadPlace::Backfill);
+    let overburden = s.gamma * hs + inp.service(LoadPlace::Backfill);
     if ft.gross_bearing && overburden >= s.q_allow {
         warnings.push(format!(
             "Gross bearing basis: the soil and surcharge over the soil-side projection alone press γHₛ + q = {} psf, at or above qₐ = {} psf, so the footing can only spread the wall load toward the interior and grows wide and thick to keep the resultant in the middle third. qₐ from a geotechnical report is usually net of the overburden: use a net bearing basis unless the report says the value is gross.",
@@ -2591,6 +2740,20 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             f64::INFINITY
         },
         base_bar_top,
+        r_top_e: if has_e { e_earth.r_top + e_wall.r_top } else { 0.0 },
+        r_bot_e: if has_e { e_earth.r_bot + e_wall.r_bot } else { 0.0 },
+        flex: combos
+            .iter()
+            .zip(&flex)
+            .map(|(c, f)| FlexRow {
+                combo: c.name.clone(),
+                pu: f.pu,
+                mua: f.mua / 12000.0,
+                delta: if f.denom > 0.0 { 1.0 / f.denom } else { f64::INFINITY },
+                mu: f.mu / 12000.0,
+                phi_mn: f.phi * f.mn / 12000.0,
+            })
+            .collect(),
     }
 }
 

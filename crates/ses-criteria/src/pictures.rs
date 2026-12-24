@@ -30,7 +30,7 @@ fn view(id: &str, title: &str, items: Vec<Item>) -> View {
 pub(crate) fn of_pod(method: &str, pod: &SheetPod, c: &DesignCriteria, frame: &Frame) -> Option<View> {
     match (method, pod.id.as_str()) {
         (crate::SITE_ID, "wind") => Some(elevation_factor(c, frame)),
-        (crate::SITE_ID, "seismic") => Some(match &c.seismic {
+        (crate::SITE_ID, "seismic") => Some(match &c.motion().values {
             Some(s) if s.sds > 0.0 && s.sd1 > 0.0 => spectrum(s),
             _ => empty_spectrum(),
         }),

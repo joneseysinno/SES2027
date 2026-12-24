@@ -1,14 +1,19 @@
 //! Wood-frame shear wall design per SDPWS 2021 (NDS 2024 §1.1.1.4).
 
+pub mod anchors;
 mod checks;
+mod evaluate;
 mod methods;
 pub mod own;
+pub mod portal;
 mod tables;
 
-pub use checks::{asd_face_allowables, check_end_post, check_sill_anchorage, deflection_eq_4_3_1};
+pub use anchors::{Holdown, HoldownKind, StrapPlace};
+pub use checks::{check_end_post, deflection_eq_4_3_1};
+pub use evaluate::evaluate;
 pub use methods::{
-    DesignMethod, Geometry, Opening, Pier, TransferStrap, TransferZone, aspect_limit,
-    force_transfer_straps, perforated_adjustment, seismic_aspect_factor,
+    DesignMethod, Geometry, Opening, Pier, Transfer, TransferStrap, force_transfer, perforated_adjustment,
+    pier_factors, strength_factor,
 };
 pub use tables::{
     EdgeSpacing, FaceCapacity, FiberboardSpacing, FiberboardThickness, GypsumEdgeSpacing,
@@ -18,16 +23,13 @@ pub use tables::{
 
 use serde::{Deserialize, Serialize};
 use ses_calc::loads::TypedLoad;
-use ses_check::{CalcError, Check, Step, awc_confirm};
+use ses_check::{CalcError, Step};
 
 use crate::diaphragm::{CommonNail, FramingFace, PanelGrade, PanelMaterial, PanelThickness};
-use crate::lumber::{Grade, Species, values};
+use crate::lumber::{Grade, Species};
 use crate::section::Nominal;
 
-use checks::{EndPostInput, asd_face_allowables as face_asd};
-use own::{Factors, OwnValues, Post};
-
-use crate::diaphragm::own::{factor, short};
+use own::OwnValues;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WoodShearwallInput {
@@ -56,6 +58,11 @@ pub struct WoodShearwallInput {
     #[serde(default)]
     pub side_b: Option<SheathingFace>,
 
+    /// Studs at 16 in. or closer, or panels laid across the studs: 7/16 in.
+    /// panels with 8d nails take the 15/32 in. row (Table 4.3A footnote ?).
+    #[serde(default)]
+    pub studs_16: bool,
+
     pub framing_species: Species,
     #[serde(default)]
     pub framing_grade: Grade,
@@ -71,9 +78,43 @@ pub struct WoodShearwallInput {
     #[serde(default)]
     pub end_post_unbraced_ft: Option<f64>,
 
-    /// Anchorage slip Δa for Eq. 4.3-1, inches.
+    /// SDS, for the vertical seismic effect on the dead load. `None`: left
+    /// out, and the sheet says so.
     #[serde(default)]
-    pub delta_a_in: f64,
+    pub sds: Option<f64>,
+    /// Net roof uplift along the wall from wind, strength level, plf.
+    #[serde(default)]
+    pub uplift_plf: f64,
+
+    #[serde(default)]
+    pub holdown_kind: HoldownKind,
+    /// A model of the maker's table. `None`: the lightest that holds.
+    #[serde(default)]
+    pub holdown_model: Option<String>,
+    /// Thickness of the concrete under the wall, inches.
+    #[serde(default = "six")]
+    pub stem_in: f64,
+    #[serde(default)]
+    pub holdown_place: StrapPlace,
+    #[serde(default = "yes")]
+    pub cracked: bool,
+    /// Strap at the corners of a force-transfer opening. `None`: the
+    /// lightest that holds.
+    #[serde(default)]
+    pub strap_model: Option<String>,
+    /// Top of a portal frame's header above the plate; the wall's height
+    /// when `None`.
+    #[serde(default)]
+    pub portal_height_ft: Option<f64>,
+
+    /// Anchorage slip Δa for Eq. 4.3-1, inches. `None`: the hold-down's own
+    /// stretch.
+    #[serde(default)]
+    pub delta_a_in: Option<f64>,
+    #[serde(default = "half")]
+    pub sill_bolt_dia_in: f64,
+    #[serde(default = "one_and_a_half")]
+    pub sill_in: f64,
     #[serde(default)]
     pub bolt_allowable_lb: Option<f64>,
     #[serde(default)]
@@ -93,6 +134,22 @@ pub struct WoodShearwallInput {
 
 fn one_ply() -> u32 {
     1
+}
+
+fn six() -> f64 {
+    6.0
+}
+
+fn half() -> f64 {
+    0.5
+}
+
+fn one_and_a_half() -> f64 {
+    1.5
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for WoodShearwallInput {
@@ -117,6 +174,7 @@ impl Default for WoodShearwallInput {
                 inside_face_holdown: false,
             },
             side_b: None,
+            studs_16: false,
             framing_species: Species::DougFirLarch,
             framing_grade: Grade::No2,
             g_override: None,
@@ -124,7 +182,18 @@ impl Default for WoodShearwallInput {
             end_post_plies: 1,
             end_post_hole_area_in2: 0.0,
             end_post_unbraced_ft: None,
-            delta_a_in: 0.0,
+            sds: None,
+            uplift_plf: 0.0,
+            holdown_kind: HoldownKind::default(),
+            holdown_model: None,
+            stem_in: six(),
+            holdown_place: StrapPlace::default(),
+            cracked: true,
+            strap_model: None,
+            portal_height_ft: None,
+            delta_a_in: None,
+            sill_bolt_dia_in: half(),
+            sill_in: one_and_a_half(),
             bolt_allowable_lb: None,
             bolt_spacing_in: None,
             cd: None,
@@ -195,7 +264,60 @@ impl WoodShearwallInput {
     }
 }
 
+impl WoodShearwallInput {
+    /// A garage door wall that stands alone: 9 ft plate, an 18 x 8 ft door
+    /// between piers of 4'-2" and 3'-6", SW6 sheathing, cast-in straps in a
+    /// 6 in. stem.
+    pub fn garage_door_example() -> Self {
+        Self {
+            length_ft: 25.0 + 8.0 / 12.0,
+            height_ft: 9.0,
+            openings: vec![Opening { x_ft: 4.0 + 2.0 / 12.0, width_ft: 18.0, sill_ft: 0.0, height_ft: 8.0 }],
+            wind_lb: 3900.0,
+            seismic_lb: 1760.0,
+            dead_plf: 120.0,
+            sds: Some(0.52),
+            studs_16: true,
+            end_post_nominal: Nominal::N2x6,
+            end_post_plies: 2,
+            cd: Some(4.0),
+            ie: Some(1.0),
+            allowable_drift_in: Some(2.7),
+            ..Self::default()
+        }
+    }
+}
+
+/// The hold-down of the wall, or one the table offers for it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HoldownPick {
+    pub device: Holdown,
+    pub ratio: f64,
+    /// Named by the engineer.
+    pub typed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnchorBolts {
+    pub dia_in: f64,
+    pub sill_in: f64,
+    pub allowable_lb: f64,
+    pub spacing_in: f64,
+    pub per_pier: Vec<u32>,
+    pub ratio: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StrapPick {
+    pub model: String,
+    pub allowable_lb: f64,
+    pub force_lb: f64,
+    pub fasteners: String,
+    pub ratio: f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PierForces {
     pub index: usize,
     pub width_ft: f64,
@@ -204,6 +326,17 @@ pub struct PierForces {
     pub tension_lb: f64,
     pub compression_lb: f64,
     pub aspect: f64,
+    /// The narrow-pier factor its capacity took.
+    pub factor: f64,
+    /// What its shear may be, ASD.
+    pub allow_wind_plf: f64,
+    pub allow_seismic_plf: f64,
+    /// Between the hold-down and the far end post's centre.
+    pub arm_ft: f64,
+    pub tension_wind_lb: f64,
+    pub tension_seismic_lb: f64,
+    pub compression_wind_lb: f64,
+    pub compression_seismic_lb: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -217,12 +350,27 @@ pub struct WoodShearwallResult {
     pub v_seismic_plf: f64,
     pub v_allow_wind_plf: f64,
     pub v_allow_seismic_plf: f64,
+    pub shear_ratio: f64,
+    pub aspect_ratio: f64,
     pub co: Option<f64>,
     pub governing_tension_lb: f64,
     pub governing_compression_lb: f64,
     pub tension_ratio: f64,
     pub compression_ratio: f64,
+    /// The end post's bearing on the sill plate.
+    pub plate_ratio: f64,
     pub anchorage_ratio: Option<f64>,
+    /// `None` when the dead load holds the wall down.
+    pub holdown: Option<HoldownPick>,
+    pub holdown_ratio: Option<f64>,
+    /// Every hold-down of the kind picked, weakest first.
+    pub offers: Vec<HoldownPick>,
+    /// What the overturning arm leaves of a pier's width, inches.
+    pub end_off_in: f64,
+    pub bolts: Option<AnchorBolts>,
+    pub strap: Option<StrapPick>,
+    pub transfer: Option<Transfer>,
+    pub portal: Option<portal::Portal>,
     pub deflection_wind_in: f64,
     pub deflection_seismic_in: f64,
     pub drift_ratio: Option<f64>,
@@ -251,10 +399,25 @@ pub fn applied_story(input: &WoodShearwallInput) -> (f64, f64, f64) {
     (wind, seismic, dead)
 }
 
+/// A face's row of the table. A 7/16 in. panel with 8d nails on studs at
+/// 16 in. takes the 15/32 in. row's strength and keeps its own stiffness.
+fn face_row(face: &SheathingFace, studs_16: bool) -> Result<FaceCapacity, CalcError> {
+    let row = lookup_face(face)?;
+    let mut thicker = face.clone();
+    if let SheathingFace::WoodStructuralPanel { thickness, nail: CommonNail::N8d, .. } = &mut thicker
+        && *thickness == PanelThickness::T7_16
+        && studs_16
+    {
+        *thickness = PanelThickness::T15_32;
+        return Ok(FaceCapacity { vn: lookup_face(&thicker)?.vn, ..row });
+    }
+    Ok(row)
+}
+
 /// One face's capacity with the engineer's own vn and Ga in it. Sheathing
 /// the tables do not list works once both are typed.
-fn face_of(face: &SheathingFace, vn: Option<f64>, ga: Option<f64>) -> Result<FaceCapacity, CalcError> {
-    let row = match (lookup_face(face), vn, ga) {
+fn face_of(face: &SheathingFace, studs_16: bool, vn: Option<f64>, ga: Option<f64>) -> Result<FaceCapacity, CalcError> {
+    let row = match (face_row(face, studs_16), vn, ga) {
         (Err(_), Some(vn), Some(ga)) => FaceCapacity {
             vn,
             ga,
@@ -269,7 +432,8 @@ fn face_of(face: &SheathingFace, vn: Option<f64>, ga: Option<f64>) -> Result<Fac
 }
 
 /// Both faces as one, and how they were combined.
-fn combined(input: &WoodShearwallInput) -> Result<(FaceCapacity, String), CalcError> {
+/// `vn` of the answer is for wind; seismic has its own.
+fn combined(input: &WoodShearwallInput) -> Result<(FaceCapacity, f64, String), CalcError> {
     let geom = Geometry { length_ft: input.length_ft, height_ft: input.height_ft, openings: input.openings.clone() };
     let piers = geom.piers()?;
     // Pier aspect for both-sides combination (use governing / narrowest pier).
@@ -278,12 +442,12 @@ fn combined(input: &WoodShearwallInput) -> Result<(FaceCapacity, String), CalcEr
         .map(|p| input.height_ft / p.width_ft)
         .fold(0.0_f64, f64::max);
 
-    let face_a = face_of(&input.side_a, input.own.vn_a, input.own.ga_a)?;
+    let face_a = face_of(&input.side_a, input.studs_16, input.own.vn_a, input.own.ga_a)?;
     let face_b = match &input.side_b {
-        Some(b) => Some(face_of(b, input.own.vn_b, input.own.ga_b)?),
+        Some(b) => Some(face_of(b, input.studs_16, input.own.vn_b, input.own.ga_b)?),
         None => None,
     };
-    let (vn_raw, ga, combine_note) = combine_faces(&face_a, face_b.as_ref(), max_aspect);
+    let (vn_raw, vn_seismic, ga, combine_note) = combine_faces(&face_a, face_b.as_ref(), max_aspect);
     let combined_wind_only = match (&face_a, &face_b) {
         (a, None) => a.wind_only,
         (a, Some(b))
@@ -323,617 +487,7 @@ fn combined(input: &WoodShearwallInput) -> Result<(FaceCapacity, String), CalcEr
         },
         blocked: face_a.blocked && face_b.as_ref().map(|b| b.blocked).unwrap_or(true),
     };
-    Ok((combined, combine_note))
-}
-
-pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcError> {
-    own::refuse(&typed.own).map_err(CalcError::Invalid)?;
-    let input = &typed.live();
-    let set = own::replaced(input);
-    let (wind_lb, seismic_lb, dead_plf) = applied_story(input);
-    let input = WoodShearwallInput {
-        wind_lb,
-        seismic_lb,
-        dead_plf,
-        loads: None,
-        ..input.clone()
-    };
-    let input = &input;
-    let geom = Geometry {
-        length_ft: input.length_ft,
-        height_ft: input.height_ft,
-        openings: input.openings.clone(),
-    };
-    geom.validate()?;
-
-    match input.method {
-        DesignMethod::Segmented => geom.require_segmented_full_height()?,
-        DesignMethod::Perforated | DesignMethod::ForceTransfer => {
-            if !input.side_a.kind().is_wsp()
-                || input
-                    .side_b
-                    .as_ref()
-                    .map(|b| !b.kind().is_wsp())
-                    .unwrap_or(false)
-            {
-                return Err(CalcError::Invalid(format!(
-                    "{} design is limited to wood structural panel sheathing (SDPWS 4.3)",
-                    input.method.label()
-                )));
-            }
-            if !input.side_a.blocked()
-                || input.side_b.as_ref().map(|b| !b.blocked()).unwrap_or(false)
-            {
-                return Err(CalcError::Invalid(format!(
-                    "{} design requires blocked wood structural panels",
-                    input.method.label()
-                )));
-            }
-        }
-    }
-
-    let piers = geom.piers()?;
-    let sum_b: f64 = piers.iter().map(|p| p.width_ft).sum();
-    if sum_b <= 0.0 {
-        return Err(CalcError::Invalid(
-            "Sum of pier lengths must be positive".into(),
-        ));
-    }
-
-    let v = values(input.framing_species, input.framing_grade);
-    let g = input.g_override.unwrap_or(v.g);
-    let f = Factors::of(&input.own, g);
-
-    let (combined, combine_note) = combined(input)?;
-    let (vn_raw, ga) = (combined.vn, combined.ga);
-    let (vn_adj, v_allow_w_base, v_allow_e_base) = face_asd(&combined, &f);
-
-    // ASD story shears.
-    let v_wind_asd = f.f_w * input.wind_lb;
-    let v_seis_asd = f.f_e * input.seismic_lb;
-
-    let (co, percent_sheathing, max_ho_h) = match input.method {
-        DesignMethod::Perforated => {
-            let (c, p, m) = perforated_adjustment(&geom)?;
-            (Some(input.own.co.unwrap_or(c)), p, m)
-        }
-        _ => (None, sum_b / input.length_ft, geom.max_opening_height_ratio()),
-    };
-
-    // Unit shear demand.
-    let (v_wind_plf, v_seis_plf) = match input.method {
-        DesignMethod::Perforated => {
-            let c = co.unwrap_or(1.0);
-            (v_wind_asd / (c * sum_b), v_seis_asd / (c * sum_b))
-        }
-        DesignMethod::Segmented | DesignMethod::ForceTransfer => {
-            (v_wind_asd / sum_b, v_seis_asd / sum_b)
-        }
-    };
-
-    let is_blocked_wsp = combined.material_kind.is_wsp() && combined.blocked;
-
-    // Aspect limits.
-    let aspect_lim = input.own.aspect.unwrap_or_else(|| own::aspect_of(combined.material_kind, combined.blocked));
-
-    let mut steps = Vec::new();
-    let mut gov = 0.0_f64;
-    let mut passes = true;
-
-    steps.push(Step {
-        n: "1.1".into(),
-        title: "Wall geometry and ASD story shear".into(),
-        refs: vec![
-            awc_confirm("NDS 2024 1.1.1.4", "Shear wall design per SDPWS"),
-            awc_confirm("ASCE 7-22 2.4.1", "ASD combinations 0.6W and 0.7E"),
-        ],
-        formula: format!("V_ASD,wind = {} W; V_ASD,seis = {} E", short(f.f_w), short(f.f_e)),
-        subst: format!(
-            "Method = {}; L = {:.1} ft; h = {:.1} ft; W = {:.0} lb; E = {:.0} lb; Σb = {:.2} ft",
-            input.method.label(),
-            input.length_ft,
-            input.height_ft,
-            input.wind_lb,
-            input.seismic_lb,
-            sum_b
-        ),
-        result: format!(
-            "V_wind = {:.0} lb; V_seis = {:.0} lb",
-            v_wind_asd, v_seis_asd
-        ),
-        check: None,
-        note: format!("{} piers. {}", piers.len(), combine_note),
-    });
-
-    if !set.is_empty() {
-        let (title, formula, subst, result) = crate::own::own_step(&set, &input.own.why);
-        steps.push(Step {
-            n: "1.2".into(),
-            title,
-            refs: vec![awc_confirm("SDPWS 2021 4.1.4", "ASD reduction factors and nominal capacities")],
-            formula,
-            subst,
-            result,
-            check: None,
-            note: String::new(),
-        });
-    }
-
-    // Aspect checks
-    for p in &piers {
-        let aspect = input.height_ft / p.width_ft;
-        let ok = aspect <= aspect_lim + 1e-9;
-        let ratio = aspect / aspect_lim;
-        passes &= ok;
-        gov = gov.max(ratio);
-        steps.push(Step {
-            n: format!("2.{}", p.index + 1),
-            title: format!("Pier {} aspect ratio", p.index + 1),
-            refs: vec![awc_confirm(
-                "SDPWS 2021 Table 4.3.4",
-                "Maximum shear wall aspect ratio",
-            )],
-            formula: format!("h/b ≤ {aspect_lim}"),
-            subst: format!(
-                "h = {:.2} ft; b = {:.2} ft; material = {}",
-                input.height_ft,
-                p.width_ft,
-                combined.material_kind.label()
-            ),
-            result: format!("h/b = {aspect:.2}"),
-            check: Some(Check {
-                ok,
-                text: format!("h/b = {aspect:.2} ≤ {aspect_lim}"),
-                ratio: Some(ratio),
-            }),
-            note: String::new(),
-        });
-    }
-
-    // Sheathing capacity
-    steps.push(Step {
-        n: "3.1".into(),
-        title: "Nominal unit shear capacity".into(),
-        refs: vec![awc_confirm(
-            combined.table,
-            "Nominal unit shear capacity vn and apparent stiffness Ga",
-        )],
-        formula: match input.own.species {
-            Some(k) => format!("vn,adj = vn × {}", short(k)),
-            None => "vn,adj = vn × (1 − (0.5 − G)) for G < 0.50".into(),
-        },
-        subst: format!(
-            "vn = {:.0} plf; G = {g:.2}; Ga = {:.1} kip/in; {}",
-            vn_raw, ga, combine_note
-        ),
-        result: format!("vn,adj = {vn_adj:.0} plf"),
-        check: None,
-        note: String::new(),
-    });
-
-    if let Some(c) = co {
-        steps.push(Step {
-            n: "3.2".into(),
-            title: "Perforated shear capacity adjustment Co".into(),
-            refs: vec![awc_confirm(
-                "SDPWS 2021 Table 4.3.5.6",
-                "Shear capacity adjustment factor Co",
-            )],
-            formula: match input.own.co {
-                Some(_) => "Co as set by the engineer".into(),
-                None => "Co from percent full-height sheathing and max ho/h (step-up column, interpolate rows)".into(),
-            },
-            subst: format!(
-                "Σb/L = {:.1}%; max ho/h = {:.2}; Co = {c:.3}",
-                percent_sheathing * 100.0,
-                max_ho_h
-            ),
-            result: format!("Co = {c:.3}"),
-            check: None,
-            note: "Sheathing capacity = Co · Σ(v_allow · b). Unit shear demand = V / (Co · Σb).".into(),
-        });
-    }
-
-    // Per-pier seismic aspect factor; governing allowables use the most severe pier.
-    let mut min_seis_factor = 1.0_f64;
-    for p in &piers {
-        let f = seismic_aspect_factor(input.height_ft, p.width_ft, is_blocked_wsp);
-        min_seis_factor = min_seis_factor.min(f);
-    }
-
-    let min_seis_factor = input.own.slim_e.unwrap_or(min_seis_factor);
-    let slim_w = input.own.slim_w.unwrap_or(1.0);
-    let v_allow_w = v_allow_w_base * slim_w;
-    let v_allow_e = v_allow_e_base * min_seis_factor;
-
-    // Capacity check: for perforated, compare demand unit shear to allowables
-    // (Co already in the demand). For segmented/FTAO, same unit shear on each pier
-    // with seismic factor applied per pier via the min factor on capacity.
-    let r_w = if v_allow_w > 0.0 {
-        v_wind_plf / v_allow_w
-    } else if v_wind_plf > 0.0 {
-        f64::INFINITY
-    } else {
-        0.0
-    };
-    let r_e = if v_allow_e > 0.0 {
-        v_seis_plf / v_allow_e
-    } else if v_seis_plf > 0.0 {
-        f64::INFINITY
-    } else {
-        0.0
-    };
-    let ok_w = v_wind_plf <= 0.0 || r_w <= 1.0;
-    let ok_e = v_seis_plf <= 0.0 || r_e <= 1.0;
-    passes &= ok_w && ok_e;
-    gov = gov.max(r_w).max(r_e);
-
-    steps.push(Step {
-        n: "3.3".into(),
-        title: "Wind unit shear (ASD)".into(),
-        refs: vec![awc_confirm(
-            "SDPWS 2021 4.1.4",
-            "ASD reduction factor 2.0 for wind",
-        )],
-        formula: format!(
-            "v_allow,wind = vn,adj / {}{}; demand from {}W",
-            factor(f.omega_w),
-            if slim_w == 1.0 { String::new() } else { format!(" × {}", short(slim_w)) },
-            short(f.f_w)
-        ),
-        subst: format!("v_demand = {v_wind_plf:.1} plf; v_allow = {v_allow_w:.1} plf"),
-        result: format!("D/C = {r_w:.2}"),
-        check: Some(Check {
-            ok: ok_w,
-            text: format!("{v_wind_plf:.1} / {v_allow_w:.1} = {r_w:.2}"),
-            ratio: Some(r_w),
-        }),
-        note: String::new(),
-    });
-    steps.push(Step {
-        n: "3.4".into(),
-        title: "Seismic unit shear (ASD)".into(),
-        refs: vec![awc_confirm(
-            "SDPWS 2021 4.1.4",
-            "ASD reduction factor 2.8 for seismic",
-        )],
-        formula: match input.own.slim_e {
-            Some(k) => format!("v_allow,seis = vn,adj / {} × {}", short(f.omega_e), short(k)),
-            None => format!("v_allow,seis = vn,adj / {} × (2b/h when 2 < h/b ≤ 3.5, blocked WSP)", short(f.omega_e)),
-        },
-        subst: format!(
-            "v_demand = {v_seis_plf:.1} plf; v_allow = {v_allow_e:.1} plf; governing {} = {min_seis_factor:.3}",
-            if input.own.slim_e.is_some() { "factor" } else { "2b/h" }
-        ),
-        result: format!("D/C = {r_e:.2}"),
-        check: Some(Check {
-            ok: ok_e,
-            text: format!("{v_seis_plf:.1} / {v_allow_e:.1} = {r_e:.2}"),
-            ratio: Some(r_e),
-        }),
-        note: if combined.wind_only {
-            "Tabulated row is wind-only; seismic capacity is zero.".into()
-        } else {
-            String::new()
-        },
-    });
-
-    // Holdown / chord forces
-    let dc = if f.f_dc == 1.0 { String::new() } else { format!("{} ", short(f.f_dc)) };
-    let mut pier_forces = Vec::new();
-    let mut gov_t = 0.0_f64;
-    let mut gov_c = 0.0_f64;
-
-    match input.method {
-        DesignMethod::Perforated => {
-            // Wall-end holdowns with couple arm L.
-            let v_gov = v_wind_plf.max(v_seis_plf); // already includes Co in demand
-            // Overturning from story shear: T = V·h/L − 0.6·wd·L/2
-            let t_w = (v_wind_asd * input.height_ft / input.length_ft
-                - f.f_d * input.dead_plf * input.length_ft / 2.0)
-                .max(0.0);
-            let t_e = (v_seis_asd * input.height_ft / input.length_ft
-                - f.f_d * input.dead_plf * input.length_ft / 2.0)
-                .max(0.0);
-            let c_w = v_wind_asd * input.height_ft / input.length_ft
-                + f.f_dc * input.dead_plf * input.length_ft / 2.0;
-            let c_e = v_seis_asd * input.height_ft / input.length_ft
-                + f.f_dc * input.dead_plf * input.length_ft / 2.0;
-            gov_t = t_w.max(t_e);
-            gov_c = c_w.max(c_e);
-            for p in &piers {
-                // Compression at each segment end still required.
-                let c_seg = v_gov * input.height_ft + f.f_dc * input.dead_plf * p.width_ft / 2.0;
-                gov_c = gov_c.max(c_seg);
-                pier_forces.push(PierForces {
-                    index: p.index,
-                    width_ft: p.width_ft,
-                    unit_shear_wind_plf: v_wind_plf,
-                    unit_shear_seismic_plf: v_seis_plf,
-                    tension_lb: 0.0, // only wall ends
-                    compression_lb: c_seg,
-                    aspect: input.height_ft / p.width_ft,
-                });
-            }
-            steps.push(Step {
-                n: "4.1".into(),
-                title: "Perforated overturning (wall-end holdowns)".into(),
-                refs: vec![awc_confirm(
-                    "SDPWS 2021 4.3.6.1.3",
-                    "Tension and compression chords of perforated shear walls",
-                )],
-                formula: format!("T = V·h/L − {} wd L/2; C = V·h/L + {dc}wd L/2 (ends); segment C = v·h + {dc}wd b/2", short(f.f_d)),
-                subst: format!(
-                    "T_wind = {t_w:.0} lb; T_seis = {t_e:.0} lb; C_wind = {c_w:.0} lb; C_seis = {c_e:.0} lb"
-                ),
-                result: format!("Governing T = {gov_t:.0} lb; C = {gov_c:.0} lb"),
-                check: None,
-                note: "Holdowns at the two wall ends only. Uniform uplift at full-height sheathing equals vmax.".into(),
-            });
-        }
-        DesignMethod::Segmented | DesignMethod::ForceTransfer => {
-            for p in &piers {
-                let t_w = (v_wind_plf * input.height_ft
-                    - f.f_d * input.dead_plf * p.width_ft / 2.0)
-                    .max(0.0);
-                let t_e = (v_seis_plf * input.height_ft
-                    - f.f_d * input.dead_plf * p.width_ft / 2.0)
-                    .max(0.0);
-                let c_w = v_wind_plf * input.height_ft + f.f_dc * input.dead_plf * p.width_ft / 2.0;
-                let c_e = v_seis_plf * input.height_ft + f.f_dc * input.dead_plf * p.width_ft / 2.0;
-                let t = t_w.max(t_e);
-                let c = c_w.max(c_e);
-                gov_t = gov_t.max(t);
-                gov_c = gov_c.max(c);
-                pier_forces.push(PierForces {
-                    index: p.index,
-                    width_ft: p.width_ft,
-                    unit_shear_wind_plf: v_wind_plf,
-                    unit_shear_seismic_plf: v_seis_plf,
-                    tension_lb: t,
-                    compression_lb: c,
-                    aspect: input.height_ft / p.width_ft,
-                });
-            }
-            steps.push(Step {
-                n: "4.1".into(),
-                title: "Holdown tension and chord compression (each pier end)".into(),
-                refs: vec![awc_confirm(
-                    "SDPWS 2021 4.3.6.1.2",
-                    "Tension and compression chords",
-                )],
-                formula: format!("T = v·h − {} wd b/2; C = v·h + {dc}wd b/2", short(f.f_d)),
-                subst: format!(
-                    "Governing pier T = {gov_t:.0} lb; C = {gov_c:.0} lb ({} piers)",
-                    pier_forces.len()
-                ),
-                result: format!("T = {gov_t:.0} lb; C = {gov_c:.0} lb"),
-                check: None,
-                note: format!(
-                    "{}D resists overturning with {}W or {}E. {} D adds to compression.",
-                    short(f.f_d),
-                    short(f.f_w),
-                    short(f.f_e),
-                    if f.f_dc == 1.0 { "Full".into() } else { short(f.f_dc) }
-                ),
-            });
-        }
-    }
-
-    // Force-transfer straps + zone aspect
-    let mut straps = Vec::new();
-    if input.method == DesignMethod::ForceTransfer {
-        let v_gov = v_wind_plf.max(v_seis_plf);
-        let zone = input.own.zone_aspect.unwrap_or(own::ZONE_ASPECT);
-        straps = force_transfer_straps(&geom, v_gov)?;
-        for s in &straps {
-            let aspect = s.zone_length_ft / s.zone_height_ft.max(1e-6);
-            let ok = aspect <= zone + 1e-9;
-            let ratio = aspect / zone;
-            passes &= ok;
-            gov = gov.max(ratio);
-            steps.push(Step {
-                n: format!("5.{}", s.opening_index + 1),
-                title: format!(
-                    "Force-transfer {} zone at opening {}",
-                    s.zone.label(),
-                    s.opening_index + 1
-                ),
-                refs: vec![awc_confirm(
-                    "SDPWS 2021 4.3.5.2",
-                    "Force transfer around openings",
-                )],
-                formula: format!("Fv = v · h_zone; Fh = v · opening width; zone L/h ≤ {zone}"),
-                subst: format!(
-                    "v = {v_gov:.1} plf; h_zone = {:.2} ft; L_zone = {:.2} ft",
-                    s.zone_height_ft, s.zone_length_ft
-                ),
-                result: format!(
-                    "Vertical {:.0} lb; horizontal {:.0} lb; L/h = {aspect:.2}",
-                    s.vertical_lb, s.horizontal_lb
-                ),
-                check: Some(Check {
-                    ok,
-                    text: format!("zone L/h = {aspect:.2} ≤ {zone}"),
-                    ratio: Some(ratio),
-                }),
-                note: "Strap and corner connections are not designed.".into(),
-            });
-        }
-        if straps.is_empty() && !geom.openings.is_empty() {
-            steps.push(Step {
-                n: "5.1".into(),
-                title: "Force-transfer openings".into(),
-                refs: vec![awc_confirm(
-                    "SDPWS 2021 4.3.5.2",
-                    "Force transfer around openings",
-                )],
-                formula: String::new(),
-                subst: String::new(),
-                result: "Full-height openings only — treated as segmented gaps".into(),
-                check: None,
-                note: String::new(),
-            });
-        }
-    }
-
-    // End posts
-    let basis = Post::of(input);
-    let post = check_end_post(&EndPostInput {
-        basis,
-        given: &input.own,
-        nominal: input.end_post_nominal,
-        plies: input.end_post_plies,
-        hole_area_in2: input.end_post_hole_area_in2,
-        tension_lb: gov_t,
-        compression_lb: gov_c,
-    });
-    passes &= post.tension_ok && post.compression_ok;
-    gov = gov.max(post.tension_ratio).max(post.compression_ratio);
-    steps.extend(post.steps);
-
-    // Sill anchorage
-    let mut anchorage_ratio = None;
-    let sill_v = v_wind_plf.max(v_seis_plf);
-    if let Some(step) =
-        check_sill_anchorage(sill_v, input.bolt_allowable_lb, input.bolt_spacing_in)
-    {
-        if let Some(c) = &step.check {
-            passes &= c.ok;
-            if let Some(r) = c.ratio {
-                gov = gov.max(r);
-                anchorage_ratio = Some(r);
-            }
-        }
-        steps.push(step);
-    }
-
-    // Deflection
-    let e = basis.e;
-    let area = post.area_in2.max(0.1);
-    let defl_for = |v_plf: f64, b_ft: f64| {
-        deflection_eq_4_3_1(
-            v_plf,
-            input.height_ft,
-            b_ft,
-            e,
-            area,
-            ga,
-            input.delta_a_in,
-        )
-    };
-
-    let (defl_w, defl_e) = match input.method {
-        DesignMethod::Perforated => {
-            // b = Σb; v already = V/(Co Σb). Seismic deflection at strength-level shear.
-            let v_w = v_wind_plf;
-            let v_e_str = input.seismic_lb / (co.unwrap_or(1.0) * sum_b);
-            (defl_for(v_w, sum_b), defl_for(v_e_str, sum_b))
-        }
-        DesignMethod::Segmented | DesignMethod::ForceTransfer => {
-            let mut dw = 0.0_f64;
-            let mut de = 0.0_f64;
-            for p in &piers {
-                dw = dw.max(defl_for(v_wind_plf, p.width_ft));
-                let v_e_str = input.seismic_lb / sum_b;
-                de = de.max(defl_for(v_e_str, p.width_ft));
-            }
-            (dw, de)
-        }
-    };
-
-    steps.push(Step {
-        n: "7.1".into(),
-        title: "Shear wall deflection (Eq. 4.3-1)".into(),
-        refs: vec![awc_confirm(
-            "SDPWS 2021 4.3.2 / Eq. 4.3-1",
-            "Shear wall deflection",
-        )],
-        formula: "δ = 8vh³/(EAb) + vh/(1000 Ga) + h·Δa/b".into(),
-        subst: format!(
-            "E = {e:.0} psi; A = {area:.2} in²; Ga = {ga:.1}; Δa = {:.3} in",
-            input.delta_a_in
-        ),
-        result: format!("δ_wind = {defl_w:.4} in; δ_seis = {defl_e:.4} in"),
-        check: None,
-        note: if input.delta_a_in == 0.0 {
-            "Δa = 0: anchorage slip is ignored. Wind uses ASD shear; seismic uses strength-level shear.".into()
-        } else {
-            "Wind uses ASD shear; seismic uses strength-level shear.".into()
-        },
-    });
-
-    let mut drift_ratio = None;
-    if let (Some(cd), Some(ie), Some(limit)) =
-        (input.cd, input.ie, input.allowable_drift_in)
-    {
-        if cd > 0.0 && ie > 0.0 && limit > 0.0 {
-            let delta = cd * defl_e / ie;
-            let ratio = delta / limit;
-            let ok = ratio <= 1.0;
-            passes &= ok;
-            gov = gov.max(ratio);
-            drift_ratio = Some(ratio);
-            steps.push(Step {
-                n: "7.2".into(),
-                title: "Seismic story drift".into(),
-                refs: vec![awc_confirm(
-                    "ASCE 7-22 12.12.1",
-                    "Allowable story drift",
-                )],
-                formula: "Δ = Cd · δ / Ie".into(),
-                subst: format!("Cd = {cd}; Ie = {ie}; δ = {defl_e:.4} in; limit = {limit:.3} in"),
-                result: format!("Δ = {delta:.4} in"),
-                check: Some(Check {
-                    ok,
-                    text: format!("{delta:.4} / {limit:.3} = {ratio:.2}"),
-                    ratio: Some(ratio),
-                }),
-                note: String::new(),
-            });
-        }
-    }
-
-    Ok(WoodShearwallResult {
-        passes,
-        demand_capacity_ratio: gov,
-        method: input.method,
-        vn_plf: vn_adj,
-        ga_kip_in: ga,
-        v_wind_plf,
-        v_seismic_plf: v_seis_plf,
-        v_allow_wind_plf: v_allow_w,
-        v_allow_seismic_plf: v_allow_e,
-        co,
-        governing_tension_lb: gov_t,
-        governing_compression_lb: gov_c,
-        tension_ratio: post.tension_ratio,
-        compression_ratio: post.compression_ratio,
-        anchorage_ratio,
-        deflection_wind_in: defl_w,
-        deflection_seismic_in: defl_e,
-        drift_ratio,
-        piers: pier_forces,
-        straps,
-        steps,
-        assumptions: [
-            format!(
-                "ASD sheathing checks use ASCE 7-22 §2.4 factors {}W and {}E with SDPWS §4.1.4 allowables vn/{} (wind) and vn/{} (seismic).",
-                short(f.f_w),
-                short(f.f_e),
-                factor(f.omega_w),
-                short(f.omega_e)
-            ),
-            "Table vn and Ga values are transcribed aids and carry confirm flags until checked against the printed SDPWS.".into(),
-            "Perforated and force-transfer methods are limited to blocked wood structural panels.".into(),
-            "Hold-down devices, sill bolts (beyond entered allowables), and FTAO straps are demands only — connections are not designed.".into(),
-            "Design aid only. A licensed engineer must review before relying on these values.".into(),
-        ]
-        .into_iter()
-        .chain((!set.is_empty()).then(|| crate::own::own_note(&set, &input.own.why)))
-        .chain(crate::own::left_out_notes(&typed.left_out(), "this wall"))
-        .collect(),
-    })
+    Ok((combined, vn_seismic, combine_note))
 }
 
 #[cfg(test)]
@@ -965,28 +519,73 @@ mod tests {
         assert!(r.demand_capacity_ratio > 1.0);
     }
 
+    /// One 3:1 pier: 1.25 - 0.125 x 3 on wind and seismic alike.
     #[test]
-    fn seismic_aspect_reduces_narrow_pier() {
+    fn a_narrow_pier_is_cut_for_wind_too() {
         let mut inp = WoodShearwallInput::simple_example();
-        inp.length_ft = 3.0;
-        inp.height_ft = 9.0; // h/b = 3 → 2b/h = 2/3
-        inp.wind_lb = 0.0;
-        inp.seismic_lb = 1000.0;
-        inp.side_a = SheathingFace::WoodStructuralPanel {
-            grade: PanelGrade::RatedSheathing,
-            material: PanelMaterial::Osb,
-            thickness: PanelThickness::T7_16,
-            nail: CommonNail::N8d,
-            spacing: EdgeSpacing::S4,
-            face: FramingFace::TwoInch,
-            blocked: true,
-            inside_face_holdown: false,
-        };
+        (inp.length_ft, inp.height_ft, inp.wind_lb, inp.seismic_lb) = (3.0, 9.0, 1000.0, 1000.0);
         let r = evaluate(&inp).unwrap();
-        // vn=980 → /2.8 = 350; × 2/3 ≈ 233.3
-        assert!((r.v_allow_seismic_plf - 980.0 / 2.8 * (2.0 / 3.0)).abs() < 0.5);
-        // Wind allowable is not reduced
-        assert!((r.v_allow_wind_plf - 980.0 / 2.0).abs() < 0.5);
+        assert!((r.v_allow_seismic_plf - 670.0 / 2.8 * 0.875).abs() < 1e-6);
+        assert!((r.v_allow_wind_plf - 670.0 / 2.0 * 0.875).abs() < 1e-6);
+    }
+
+    /// A garage door wall by hand. Piers 4.167 and 3.5 ft, 9 ft
+    /// tall: 2b/h = 0.926 and 0.778. 0.6W = 2340 lb over 6.580 ft.
+    #[test]
+    fn a_garage_door_wall_by_hand() {
+        let i = WoodShearwallInput::garage_door_example();
+        let r = evaluate(&i).unwrap();
+        let p = &r.piers;
+        assert!((p[0].unit_shear_wind_plf - 329.27).abs() < 0.05, "{:?}", p[0]);
+        assert!((p[1].unit_shear_wind_plf - 276.58).abs() < 0.05);
+        // 730/2 = 365 plf on each, so 2340 / (365 x 6.580).
+        assert!((r.shear_ratio - 0.974).abs() < 0.001, "{}", r.shear_ratio);
+        // Moments about the far post: (329.27 x 4.167 x 9 - 72 x 4.167 x 1.958) / 3.917.
+        assert!((p[0].tension_wind_lb - 3003.0).abs() < 2.0, "{}", p[0].tension_wind_lb);
+        assert!((p[1].tension_wind_lb - 2555.0).abs() < 2.0, "{}", p[1].tension_wind_lb);
+        // Seismic with 0.6 - 0.14 x 0.52 of the dead load.
+        assert!((p[0].tension_seismic_lb - 1528.0).abs() < 2.0, "{}", p[0].tension_seismic_lb);
+        let h = r.holdown.as_ref().unwrap();
+        assert_eq!(h.device.model, "STHD14");
+        assert!((h.ratio - 3003.0 / 3065.0).abs() < 0.001);
+        // 1/2 in. bolts: 648 x 1.6 over 329 plf.
+        assert_eq!(r.bolts.as_ref().unwrap().spacing_in, 32.0);
+        // On the plain 7/16 row it does not pass.
+        let plain = evaluate(&WoodShearwallInput { studs_16: false, ..i.clone() }).unwrap();
+        assert!(plain.shear_ratio > 1.0 && !plain.passes);
+        // As a portal frame: 2 x 1400 lb seismic, x 1.4 for wind; its straps
+        // must hold 3500 lb, which STHD14 does not at the end of a 6 in. stem.
+        let q = evaluate(&WoodShearwallInput { method: DesignMethod::PortalFrame, ..i }).unwrap();
+        let frame = q.portal.as_ref().unwrap();
+        assert!((frame.allow_seismic_lb - 2800.0).abs() < 1e-6 && (frame.allow_wind_lb - 3920.0).abs() < 1e-6);
+        assert!((q.shear_ratio - 2340.0 / 3920.0).abs() < 1e-9);
+        assert!((q.holdown_ratio.unwrap() - 3500.0 / 2685.0).abs() < 1e-9 && !q.passes);
+    }
+
+    #[test]
+    fn a_typed_holdown_is_rated_and_an_unknown_one_refused() {
+        let mut i = WoodShearwallInput::garage_door_example();
+        i.holdown_model = Some("STHD10".into());
+        let r = evaluate(&i).unwrap();
+        assert!(r.holdown_ratio.unwrap() > 1.0 && !r.passes);
+        i.holdown_model = Some("XYZ".into());
+        assert!(evaluate(&i).is_err());
+    }
+
+    /// Vertical seismic and roof uplift both add to the pull.
+    #[test]
+    fn sds_and_roof_uplift_add_tension() {
+        let mut i = WoodShearwallInput::simple_example();
+        let pull = |i: &WoodShearwallInput| {
+            let p = evaluate(i).unwrap().piers[0].clone();
+            (p.tension_wind_lb, p.tension_seismic_lb)
+        };
+        let a = pull(&i);
+        i.sds = Some(1.0);
+        let b = pull(&i);
+        assert!(b.1 > a.1 + 50.0 && b.0 == a.0);
+        i.uplift_plf = 100.0;
+        assert!(pull(&i).0 > b.0 + 300.0);
     }
 
     #[test]
@@ -1032,22 +631,20 @@ mod tests {
         let co = r.co.unwrap();
         // Σb = 20-4 = 16; percent = 80%; max ho/h = 0.4 → column h/2; Co ≈ 0.91
         assert!((co - 0.91).abs() < 0.02);
-        // Tension only at wall ends — pier tension reported as 0 in perforated pier list
-        assert!(r.piers.iter().all(|p| p.tension_lb == 0.0));
-        assert!(r.governing_tension_lb > 0.0);
+        // V h / (Co Σb) less 0.6 of the dead load on half the end pier: the
+        // 6 ft one, 2400 x 10 / (0.91 x 16) - 60 x 3.
+        assert!((r.governing_tension_lb - (2450.0 * 10.0 / (co * 16.0) - 180.0)).abs() < 1.0, "{}", r.governing_tension_lb);
     }
 
     #[test]
     fn force_transfer_straps() {
         let r = evaluate(&WoodShearwallInput::force_transfer_example()).unwrap();
         assert!(!r.straps.is_empty());
-        let header = r
-            .straps
-            .iter()
-            .find(|s| s.zone == TransferZone::Header)
-            .unwrap();
-        assert!(header.vertical_lb > 0.0);
-        assert!(header.horizontal_lb > 0.0);
+        // 0.6 x 4500 = 2700 lb: va = 2700 x 10 / 16 / 6 = 281 plf over 4 ft.
+        assert!((r.straps[0].force_lb - 1125.0).abs() < 1e-6);
+        let s = r.strap.unwrap();
+        assert!((s.force_lb - 750.0).abs() < 1e-6);
+        assert_eq!(s.model, "CS22");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 {
   "method": "wind_cc_criteria",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -266,7 +266,7 @@
               "concept": "wind.edge_distance",
               "key": "wind_cc/b1/a",
               "label": "Edge and corner zone width",
-              "source": "10% of least width or 0.4h, not under 4% or 3 ft",
+              "source": "10% of the building's least dimension 40 ft or 0.4h, not under 4% or 3 ft",
               "symbol": "a",
               "text": null,
               "unit": "ft",
@@ -497,11 +497,169 @@
               "text": null,
               "unit": "psf",
               "value": -42.95314891932234
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 30.3-2C",
+                "verify": true
+              },
+              "concept": "wind.cc_pressure",
+              "key": "wind_cc/b1/roof_framing/rp",
+              "label": "Roof framing: all zones, inward",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (Main)",
+              "source": "GCp 0.30 at Ae 533.3 ft², GCpi ±0.18; 13.0 psf raised to the 16 psf minimum (30.2.2)",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": 16.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 30.3-2C",
+                "verify": true
+              },
+              "concept": "wind.cc_pressure",
+              "key": "wind_cc/b1/roof_framing/1",
+              "label": "Roof framing: zone 1 (field and eaves), uplift",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (Main)",
+              "source": "GCp -0.80 at Ae 533.3 ft², GCpi ±0.18",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -26.64182654489614
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 30.3-2C",
+                "verify": true
+              },
+              "concept": "wind.cc_pressure",
+              "key": "wind_cc/b1/roof_framing/2",
+              "label": "Roof framing: zone 2 (rakes and ridge), uplift",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (Main)",
+              "source": "GCp -1.20 at Ae 533.3 ft², GCpi ±0.18",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -37.51604146118027
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 30.3-2C",
+                "verify": true
+              },
+              "concept": "wind.cc_pressure",
+              "key": "wind_cc/b1/roof_framing/3",
+              "label": "Roof framing: zone 3 (ridge ends), uplift",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (Main)",
+              "source": "GCp -1.40 at Ae 533.3 ft², GCpi ±0.18",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -42.95314891932234
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 30.3-2C",
+                "verify": true
+              },
+              "concept": "wind.cc_pressure",
+              "key": "wind_cc/b1/roof_cladding/rp",
+              "label": "Roof cladding (sheathing, roofing, fasteners): all zones, inward",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (Main)",
+              "source": "GCp 0.60 at Ae 10 ft², GCpi ±0.18",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": 21.204719086754068
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 30.3-2C",
+                "verify": true
+              },
+              "concept": "wind.cc_pressure",
+              "key": "wind_cc/b1/roof_cladding/1",
+              "label": "Roof cladding (sheathing, roofing, fasteners): zone 1 (field and eaves), uplift",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (Main)",
+              "source": "GCp -1.50 at Ae 10 ft², GCpi ±0.18",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -45.67170264839338
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 30.3-2C",
+                "verify": true
+              },
+              "concept": "wind.cc_pressure",
+              "key": "wind_cc/b1/roof_cladding/2",
+              "label": "Roof cladding (sheathing, roofing, fasteners): zone 2 (rakes and ridge), uplift",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (Main)",
+              "source": "GCp -2.50 at Ae 10 ft², GCpi ±0.18",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -72.85723993910372
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 30.3-2C",
+                "verify": true
+              },
+              "concept": "wind.cc_pressure",
+              "key": "wind_cc/b1/roof_cladding/3",
+              "label": "Roof cladding (sheathing, roofing, fasteners): zone 3 (ridge ends), uplift",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (Main)",
+              "source": "GCp -3 at Ae 10 ft², GCpi ±0.18",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -86.4500085844589
             }
           ],
-          "notes": [
-            "Roof slope 26.6° is over 7°: the C&C figures for sloped roofs (Fig. 30.3-2B and on) are not in the library yet, so the roof has no C&C pressures here."
-          ],
+          "notes": [],
           "title": "Main: components and cladding"
         },
         {
@@ -549,11 +707,11 @@
               "concept": "wind.edge_distance",
               "key": "wind_cc/b2/a",
               "label": "Edge and corner zone width",
-              "source": "10% of least width or 0.4h, not under 4% or 3 ft",
+              "source": "10% of the building's least dimension 40 ft or 0.4h, not under 4% or 3 ft",
               "symbol": "a",
               "text": null,
               "unit": "ft",
-              "value": 3.0
+              "value": 4.0
             },
             {
               "cite": {
@@ -771,11 +929,11 @@
                 "b2"
               ],
               "on_label": "roof (Tower)",
-              "source": "GCp 0.20 at Ae 133.3 ft², GCpi ±0.18",
+              "source": "GCp 0.20 at Ae 133.3 ft², GCpi ±0.18; 11.4 psf raised to the 16 psf minimum (30.2.2)",
               "symbol": "p",
               "text": null,
               "unit": "psf",
-              "value": 11.370476283608534
+              "value": 16.0
             },
             {
               "cite": {
@@ -871,11 +1029,11 @@
                 "b2"
               ],
               "on_label": "roof (Tower)",
-              "source": "GCp 0.30 at Ae 10 ft², GCpi ±0.18",
+              "source": "GCp 0.30 at Ae 10 ft², GCpi ±0.18; 14.4 psf raised to the 16 psf minimum (30.2.2)",
               "symbol": "p",
               "text": null,
               "unit": "psf",
-              "value": 14.362706884558149
+              "value": 16.0
             },
             {
               "cite": {
@@ -966,12 +1124,12 @@
       ],
       "views": [
         {
-          "id": "cc-zones",
+          "id": "cc-zones-b1",
           "sketch": {
             "items": [
               {
                 "fill": "structure",
-                "id": "block-b1",
+                "id": "roof-b1",
                 "points": [
                   [
                     0.0,
@@ -993,131 +1151,165 @@
                 "type": "region"
               },
               {
-                "a": [
-                  0.0,
-                  20.0
-                ],
-                "b": [
-                  60.0,
-                  20.0
-                ],
-                "stroke": "hidden",
-                "type": "line"
-              },
-              {
-                "at": [
-                  30.0,
-                  20.0
-                ],
-                "id": "name-b1",
-                "input": "/building/blocks/0/name",
-                "text": "Main · Gable 6:12",
-                "type": "label"
-              },
-              {
-                "a": [
-                  0.0,
-                  0.0
-                ],
-                "b": [
-                  60.0,
-                  0.0
-                ],
-                "id": "len-b1",
-                "input": "/building/blocks/0/length",
-                "offset": -3.0,
-                "text": "60 ft",
-                "type": "dim"
-              },
-              {
-                "a": [
-                  60.0,
-                  0.0
-                ],
-                "b": [
-                  60.0,
-                  40.0
-                ],
-                "id": "wid-b1",
-                "input": "/building/blocks/0/width",
-                "offset": -3.0,
-                "text": "40 ft",
-                "type": "dim"
-              },
-              {
-                "fill": "structure",
-                "id": "block-b2",
+                "fill": "snow",
+                "id": "z2-b1-0",
                 "points": [
                   [
-                    60.0,
+                    0.0,
                     0.0
                   ],
                   [
-                    80.0,
+                    4.0,
                     0.0
                   ],
                   [
-                    80.0,
-                    20.0
+                    4.0,
+                    16.0
                   ],
                   [
-                    60.0,
-                    20.0
+                    0.0,
+                    16.0
                   ]
                 ],
                 "type": "region"
               },
               {
-                "at": [
-                  70.0,
-                  10.0
+                "fill": "snow",
+                "id": "z2-b1-1",
+                "points": [
+                  [
+                    0.0,
+                    24.0
+                  ],
+                  [
+                    4.0,
+                    24.0
+                  ],
+                  [
+                    4.0,
+                    40.0
+                  ],
+                  [
+                    0.0,
+                    40.0
+                  ]
                 ],
-                "id": "name-b2",
-                "input": "/building/blocks/1/name",
-                "text": "Tower · Flat ",
-                "type": "label"
+                "type": "region"
               },
               {
-                "a": [
-                  60.0,
-                  0.0
+                "fill": "snow",
+                "id": "z2-b1-2",
+                "points": [
+                  [
+                    56.0,
+                    0.0
+                  ],
+                  [
+                    60.0,
+                    0.0
+                  ],
+                  [
+                    60.0,
+                    16.0
+                  ],
+                  [
+                    56.0,
+                    16.0
+                  ]
                 ],
-                "b": [
-                  80.0,
-                  0.0
-                ],
-                "id": "len-b2",
-                "input": "/building/blocks/1/length",
-                "offset": -3.0,
-                "text": "20 ft",
-                "type": "dim"
+                "type": "region"
               },
               {
-                "a": [
-                  80.0,
-                  0.0
+                "fill": "snow",
+                "id": "z2-b1-3",
+                "points": [
+                  [
+                    56.0,
+                    24.0
+                  ],
+                  [
+                    60.0,
+                    24.0
+                  ],
+                  [
+                    60.0,
+                    40.0
+                  ],
+                  [
+                    56.0,
+                    40.0
+                  ]
                 ],
-                "b": [
-                  80.0,
-                  20.0
-                ],
-                "id": "wid-b2",
-                "input": "/building/blocks/1/width",
-                "offset": -3.0,
-                "text": "20 ft",
-                "type": "dim"
+                "type": "region"
               },
               {
-                "a": [
-                  60.0,
-                  0.0
+                "fill": "snow",
+                "id": "z2-b1-4",
+                "points": [
+                  [
+                    4.0,
+                    16.0
+                  ],
+                  [
+                    56.0,
+                    16.0
+                  ],
+                  [
+                    56.0,
+                    24.0
+                  ],
+                  [
+                    4.0,
+                    24.0
+                  ]
                 ],
-                "b": [
-                  60.0,
-                  20.0
+                "type": "region"
+              },
+              {
+                "fill": "diagram",
+                "id": "z3-b1-0",
+                "points": [
+                  [
+                    0.0,
+                    16.0
+                  ],
+                  [
+                    4.0,
+                    16.0
+                  ],
+                  [
+                    4.0,
+                    24.0
+                  ],
+                  [
+                    0.0,
+                    24.0
+                  ]
                 ],
-                "stroke": "ground",
-                "type": "line"
+                "type": "region"
+              },
+              {
+                "fill": "diagram",
+                "id": "z3-b1-1",
+                "points": [
+                  [
+                    56.0,
+                    16.0
+                  ],
+                  [
+                    60.0,
+                    16.0
+                  ],
+                  [
+                    60.0,
+                    24.0
+                  ],
+                  [
+                    56.0,
+                    24.0
+                  ]
+                ],
+                "type": "region"
               },
               {
                 "fill": "diagram",
@@ -1304,32 +1496,111 @@
                 "type": "region"
               },
               {
+                "a": [
+                  0.0,
+                  20.0
+                ],
+                "b": [
+                  60.0,
+                  20.0
+                ],
+                "stroke": "hidden",
+                "type": "line"
+              },
+              {
+                "at": [
+                  30.0,
+                  30.0
+                ],
+                "id": "zl1-b1",
+                "text": "1",
+                "type": "label"
+              },
+              {
+                "at": [
+                  30.0,
+                  22.0
+                ],
+                "id": "zl2-b1",
+                "text": "2",
+                "type": "label"
+              },
+              {
                 "at": [
                   2.0,
-                  -2.2
+                  22.0
                 ],
-                "id": "z5-b1",
-                "text": "5: a = 4 ft",
+                "id": "zl3-b1",
+                "text": "3",
                 "type": "label"
+              },
+              {
+                "at": [
+                  30.0,
+                  -3.2
+                ],
+                "id": "zl4-b1",
+                "text": "wall 4",
+                "type": "label"
+              },
+              {
+                "at": [
+                  2.0,
+                  43.7
+                ],
+                "id": "zl5-b1",
+                "text": "wall 5, a = 4 ft",
+                "type": "label"
+              }
+            ]
+          },
+          "title": "Main: roof and wall zones, plan (ridge along the page)"
+        },
+        {
+          "id": "cc-zones-b2",
+          "sketch": {
+            "items": [
+              {
+                "fill": "structure",
+                "id": "roof-b2",
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    20.0,
+                    0.0
+                  ],
+                  [
+                    20.0,
+                    20.0
+                  ],
+                  [
+                    0.0,
+                    20.0
+                  ]
+                ],
+                "type": "region"
               },
               {
                 "fill": "diagram",
                 "id": "z5-b2-0",
                 "points": [
                   [
-                    60.0,
-                    -0.8999999999999999
+                    0.0,
+                    -1.2
                   ],
                   [
-                    63.0,
-                    -0.8999999999999999
+                    4.0,
+                    -1.2
                   ],
                   [
-                    63.0,
+                    4.0,
                     0.0
                   ],
                   [
-                    60.0,
+                    0.0,
                     0.0
                   ]
                 ],
@@ -1340,19 +1611,19 @@
                 "id": "z5-b2-1",
                 "points": [
                   [
-                    77.0,
-                    -0.8999999999999999
+                    16.0,
+                    -1.2
                   ],
                   [
-                    80.0,
-                    -0.8999999999999999
+                    20.0,
+                    -1.2
                   ],
                   [
-                    80.0,
+                    20.0,
                     0.0
                   ],
                   [
-                    77.0,
+                    16.0,
                     0.0
                   ]
                 ],
@@ -1363,20 +1634,20 @@
                 "id": "z5-b2-2",
                 "points": [
                   [
-                    60.0,
+                    0.0,
                     20.0
                   ],
                   [
-                    63.0,
+                    4.0,
                     20.0
                   ],
                   [
-                    63.0,
-                    20.9
+                    4.0,
+                    21.2
                   ],
                   [
-                    60.0,
-                    20.9
+                    0.0,
+                    21.2
                   ]
                 ],
                 "type": "region"
@@ -1386,20 +1657,20 @@
                 "id": "z5-b2-3",
                 "points": [
                   [
-                    77.0,
+                    16.0,
                     20.0
                   ],
                   [
-                    80.0,
+                    20.0,
                     20.0
                   ],
                   [
-                    80.0,
-                    20.9
+                    20.0,
+                    21.2
                   ],
                   [
-                    77.0,
-                    20.9
+                    16.0,
+                    21.2
                   ]
                 ],
                 "type": "region"
@@ -1409,20 +1680,20 @@
                 "id": "z5-b2-4",
                 "points": [
                   [
-                    59.1,
+                    -1.2,
                     0.0
                   ],
                   [
-                    60.0,
+                    0.0,
                     0.0
                   ],
                   [
-                    60.0,
-                    3.0
+                    0.0,
+                    4.0
                   ],
                   [
-                    59.1,
-                    3.0
+                    -1.2,
+                    4.0
                   ]
                 ],
                 "type": "region"
@@ -1432,19 +1703,19 @@
                 "id": "z5-b2-5",
                 "points": [
                   [
-                    59.1,
-                    17.0
+                    -1.2,
+                    16.0
                   ],
                   [
-                    60.0,
-                    17.0
+                    0.0,
+                    16.0
                   ],
                   [
-                    60.0,
+                    0.0,
                     20.0
                   ],
                   [
-                    59.1,
+                    -1.2,
                     20.0
                   ]
                 ],
@@ -1455,20 +1726,20 @@
                 "id": "z5-b2-6",
                 "points": [
                   [
-                    80.0,
+                    20.0,
                     0.0
                   ],
                   [
-                    80.9,
+                    21.2,
                     0.0
                   ],
                   [
-                    80.9,
-                    3.0
+                    21.2,
+                    4.0
                   ],
                   [
-                    80.0,
-                    3.0
+                    20.0,
+                    4.0
                   ]
                 ],
                 "type": "region"
@@ -1478,19 +1749,19 @@
                 "id": "z5-b2-7",
                 "points": [
                   [
-                    80.0,
-                    17.0
+                    20.0,
+                    16.0
                   ],
                   [
-                    80.9,
-                    17.0
+                    21.2,
+                    16.0
                   ],
                   [
-                    80.9,
+                    21.2,
                     20.0
                   ],
                   [
-                    80.0,
+                    20.0,
                     20.0
                   ]
                 ],
@@ -1498,16 +1769,25 @@
               },
               {
                 "at": [
-                  61.5,
-                  -1.9
+                  10.0,
+                  -3.2
                 ],
-                "id": "z5-b2",
-                "text": "5: a = 3 ft",
+                "id": "zl4-b2",
+                "text": "wall 4",
+                "type": "label"
+              },
+              {
+                "at": [
+                  2.0,
+                  23.7
+                ],
+                "id": "zl5-b2",
+                "text": "wall 5, a = 4 ft",
                 "type": "label"
               }
             ]
           },
-          "title": "Wall corner zones (zone 5, width a), plan"
+          "title": "Tower: wall zones, plan"
         }
       ]
     },

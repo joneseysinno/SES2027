@@ -1,6 +1,6 @@
 {
   "method": "retaining_wall",
-  "version": "10.1.0",
+  "version": "11.0.0",
   "input": {
     "asce7": "",
     "cant": {
@@ -17,7 +17,8 @@
     },
     "design": {
       "max_bar": "N9",
-      "thickness": null
+      "thickness": null,
+      "utah_table": false
     },
     "footing": {
       "bars": {
@@ -59,7 +60,9 @@
       "cohesion": 0.0,
       "description": "Silty sand (SM)",
       "efp": 60.0,
+      "flexible_top": false,
       "gamma": 120.0,
+      "ibc_class": "SM",
       "inertia": false,
       "kh": 0.0,
       "lateral": "Active",
@@ -836,7 +839,9 @@
           "q_heel": 1087.7492730333638,
           "q_toe": 1959.9779996939087,
           "r_bot": 3280.000000000001,
+          "r_bot_e": 0.0,
           "r_top": 0.0,
+          "r_top_e": 0.0,
           "steps": [
             {
               "check": null,
@@ -996,6 +1001,10 @@
             },
             {
               "check": {
+                "of": [
+                  1.5,
+                  5.529021683494106
+                ],
                 "ok": true,
                 "ratio": 0.27129573473693885,
                 "text": "FS = 5.53 ≥ 1.50"
@@ -1024,6 +1033,10 @@
             },
             {
               "check": {
+                "of": [
+                  1.5,
+                  1.5373297599955313
+                ],
                 "ok": true,
                 "ratio": 0.9757177926513048,
                 "text": "FS = 1.54 ≥ 1.50"
@@ -1033,6 +1046,12 @@
               "n": "3.2",
               "note": "ΣV is dead load plus Pₐᵥ. If sliding governs, a shear key below the footing, a wider heel or a rougher base (higher μ from the report) are the usual fixes; a key is not designed here. A basement floor slab cast against the stem can hold the base instead: turn on the slab option.",
               "refs": [
+                {
+                  "confirm": false,
+                  "loc": "1807.2.3",
+                  "source": "Ibc",
+                  "title": "Safety factor against sliding"
+                },
                 {
                   "confirm": true,
                   "loc": "§12-6",
@@ -1046,6 +1065,10 @@
             },
             {
               "check": {
+                "of": [
+                  1959.9779996939087,
+                  2000.0
+                ],
                 "ok": true,
                 "ratio": 0.9799889998469543,
                 "text": "q_max = 1,960 ≤ q_a = 2,000 psf ;  e = 0.619 ≤ B/6 = 1.833 ft"
@@ -1055,6 +1078,12 @@
               "n": "3.3",
               "note": "Every service case is checked: dead load only (the lightest, which puts the resultant nearest the toe) and with live, roof live or snow. The resultant in the middle third keeps the whole base in compression and limits tilting. Settlement is not evaluated.",
               "refs": [
+                {
+                  "confirm": false,
+                  "loc": "13.3.1.1",
+                  "source": "Aci",
+                  "title": "Base area from unfactored loads and permissible bearing pressure"
+                },
                 {
                   "confirm": false,
                   "loc": "§8-10",
@@ -1139,9 +1168,9 @@
               "refs": [
                 {
                   "confirm": false,
-                  "loc": "Table 5.3.1, Eq. (5.3.1f), 5.3.8",
+                  "loc": "Table 5.3.1",
                   "source": "Aci",
-                  "title": "Load combinations; load factor on H"
+                  "title": "Eq. (5.3.1f), 5.3.8; load factor on H"
                 },
                 {
                   "confirm": false,
@@ -1196,6 +1225,10 @@
             },
             {
               "check": {
+                "of": [
+                  271627.2728078965,
+                  316988.1141073636
+                ],
                 "ok": true,
                 "ratio": 0.8569004979028852,
                 "text": "M_u = 22.64 ≤ φM_n = 26.42 kip-ft/ft"
@@ -1205,6 +1238,12 @@
               "n": "5.4",
               "note": "The A_se treatment of axial load is accurate for light compression (P_u = 1,620 lb/ft is 0.3% of f′c A_g). The section is tension-controlled.",
               "refs": [
+                {
+                  "confirm": false,
+                  "loc": "7.5.1.1",
+                  "source": "Aci",
+                  "title": "φM_n ≥ M_u"
+                },
                 {
                   "confirm": false,
                   "loc": "R11.8.3.1",
@@ -1254,6 +1293,10 @@
             },
             {
               "check": {
+                "of": [
+                  4605.799479166669,
+                  7707.386126506353
+                ],
                 "ok": true,
                 "ratio": 0.5975825530950025,
                 "text": "V_u = 4,606 ≤ φV_c = 7,707 lb/ft"
@@ -1268,6 +1311,12 @@
                   "loc": "7.4.3.2",
                   "source": "Aci",
                   "title": "Critical section at d from the face of support"
+                },
+                {
+                  "confirm": false,
+                  "loc": "7.5.1.1",
+                  "source": "Aci",
+                  "title": "φV_n ≥ V_u"
                 },
                 {
                   "confirm": false,
@@ -1294,6 +1343,10 @@
             },
             {
               "check": {
+                "of": [
+                  0.2592,
+                  0.62
+                ],
                 "ok": true,
                 "ratio": 0.4180645161290322,
                 "text": "A_s = 0.620 ≥ 0.259 in²/ft"
@@ -1322,6 +1375,10 @@
             },
             {
               "check": {
+                "of": [
+                  0.002,
+                  0.0020833333333333337
+                ],
                 "ok": true,
                 "ratio": 0.9599999999999999,
                 "text": "ρ_t = 0.0021 ≥ 0.0020"
@@ -1350,14 +1407,18 @@
             },
             {
               "check": {
+                "of": [
+                  8.0,
+                  18.0
+                ],
                 "ok": true,
-                "ratio": null,
-                "text": "curtain 6.00 ≤ 10.00 in., horizontal 8.00 ≤ 18.00 in."
+                "ratio": 0.4444444444444444,
+                "text": "curtain 6.00 ≤ 14.75 in., horizontal 8.00 ≤ 18.00 in."
               },
-              "formula": "s ≤ min(3h, 18 in.) ;  s ≤ 15(40,000/fₛ) − 2.5c_c, c_c = clear cover from the tension face to the curtain",
+              "formula": "s ≤ min(3h, 18 in.) ;  s ≤ min[15(40,000/fₛ) − 2.5c_c, 12(40,000/fₛ)] ;  fₛ = M_service / (A_s j d) ≤ ⅔f_y ;  c_c = clear cover from the tension face to the curtain",
               "group": "WallDetailing",
               "n": "7.3",
-              "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces.",
+              "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces. The soil-face bar stress is worked out from the service moment on the cracked section, without the relief from the load above; the code lets ⅔f_y stand in for it, and that is used for an exposed face in tension. The calculated stress lets a lightly loaded wall keep a normal spacing.",
               "refs": [
                 {
                   "confirm": false,
@@ -1375,11 +1436,17 @@
                   "confirm": false,
                   "loc": "Table 24.3.2",
                   "source": "Aci",
-                  "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ), fₛ = ⅔f_y"
+                  "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ)"
+                },
+                {
+                  "confirm": false,
+                  "loc": "24.3.2.1",
+                  "source": "Aci",
+                  "title": "fₛ from the unfactored moment, or ⅔f_y"
                 }
               ],
-              "result": "curtain s_max = 10.00 in. ;  horizontal s_max = 18.00 in.",
-              "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  soil face in tension: c_c = 2.00 in., s = 10.00 in. ;  curtain 6.00 in., horizontal 8.00 in.",
+              "result": "curtain s_max = 14.75 in. ;  horizontal s_max = 18.00 in.",
+              "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  fₛ = 13,920 × 12 / (0.620 × 0.916 × 9.69) = 30,374 psi ≤ ⅔f_y = 40,000 ;  soil face in tension: c_c = 2.00 in., s = 14.75 in. ;  curtain 6.00 in., horizontal 8.00 in.",
               "title": "Maximum bar spacing and crack control"
             },
             {
@@ -1406,6 +1473,10 @@
             },
             {
               "check": {
+                "of": [
+                  8.0,
+                  12.0
+                ],
                 "ok": true,
                 "ratio": 0.6666666666666666,
                 "text": "h = 12.00 in. ≥ 8.00 in."
@@ -1428,6 +1499,10 @@
             },
             {
               "check": {
+                "of": [
+                  7.386363636363636,
+                  7.5
+                ],
                 "ok": true,
                 "ratio": 0.9848484848484848,
                 "text": "ℓ_dh = 7.39 ≤ 7.50 in. available"
@@ -1497,9 +1572,9 @@
               "refs": [
                 {
                   "confirm": false,
-                  "loc": "Table 5.3.1, Eq. (5.3.1a), 5.3.8",
+                  "loc": "Table 5.3.1",
                   "source": "Aci",
-                  "title": "Load combinations"
+                  "title": "Eq. (5.3.1a), 5.3.8, load combinations"
                 },
                 {
                   "confirm": false,
@@ -1520,6 +1595,10 @@
             },
             {
               "check": {
+                "of": [
+                  35227.363364888944,
+                  121976.47058823532
+                ],
                 "ok": true,
                 "ratio": 0.28880458005551307,
                 "text": "M_u = 2.94 ≤ φM_n = 10.16 kip-ft/ft"
@@ -1554,6 +1633,10 @@
             },
             {
               "check": {
+                "of": [
+                  2238.5671550768425,
+                  5214.47148221036
+                ],
                 "ok": true,
                 "ratio": 0.42929895440293736,
                 "text": "V_u = 2,239 ≤ φV_c = 5,214 lb/ft"
@@ -1588,6 +1671,10 @@
             },
             {
               "check": {
+                "of": [
+                  268637.24651024013,
+                  275594.55882352946
+                ],
                 "ok": true,
                 "ratio": 0.9747552624297482,
                 "text": "M_u = 22.39 ≤ φM_n = 22.97 kip-ft/ft"
@@ -1622,6 +1709,10 @@
             },
             {
               "check": {
+                "of": [
+                  3271.6848164843977,
+                  7167.4144563488935
+                ],
                 "ok": true,
                 "ratio": 0.45646653146816984,
                 "text": "V_u = 3,272 ≤ φV_c = 7,167 lb/ft"
@@ -1718,6 +1809,10 @@
             },
             {
               "check": {
+                "of": [
+                  2.6136,
+                  2.79
+                ],
                 "ok": true,
                 "ratio": 0.9367741935483871,
                 "text": "n A_b = 2.790 ≥ 2.614 in²"
@@ -1758,7 +1853,8 @@
           },
           "design": {
             "max_bar": "N9",
-            "thickness": null
+            "thickness": null,
+            "utah_table": false
           },
           "footing": {
             "bars": {
@@ -1800,7 +1896,9 @@
             "cohesion": 0.0,
             "description": "Silty sand (SM)",
             "efp": 60.0,
+            "flexible_top": false,
             "gamma": 120.0,
+            "ibc_class": "SM",
             "inertia": false,
             "kh": 0.0,
             "lateral": "Active",
@@ -2491,7 +2589,9 @@
         "q_heel": 1087.7492730333638,
         "q_toe": 1959.9779996939087,
         "r_bot": 3280.000000000001,
+        "r_bot_e": 0.0,
         "r_top": 0.0,
+        "r_top_e": 0.0,
         "steps": [
           {
             "check": null,
@@ -2651,6 +2751,10 @@
           },
           {
             "check": {
+              "of": [
+                1.5,
+                5.529021683494106
+              ],
               "ok": true,
               "ratio": 0.27129573473693885,
               "text": "FS = 5.53 ≥ 1.50"
@@ -2679,6 +2783,10 @@
           },
           {
             "check": {
+              "of": [
+                1.5,
+                1.5373297599955313
+              ],
               "ok": true,
               "ratio": 0.9757177926513048,
               "text": "FS = 1.54 ≥ 1.50"
@@ -2688,6 +2796,12 @@
             "n": "3.2",
             "note": "ΣV is dead load plus Pₐᵥ. If sliding governs, a shear key below the footing, a wider heel or a rougher base (higher μ from the report) are the usual fixes; a key is not designed here. A basement floor slab cast against the stem can hold the base instead: turn on the slab option.",
             "refs": [
+              {
+                "confirm": false,
+                "loc": "1807.2.3",
+                "source": "Ibc",
+                "title": "Safety factor against sliding"
+              },
               {
                 "confirm": true,
                 "loc": "§12-6",
@@ -2701,6 +2815,10 @@
           },
           {
             "check": {
+              "of": [
+                1959.9779996939087,
+                2000.0
+              ],
               "ok": true,
               "ratio": 0.9799889998469543,
               "text": "q_max = 1,960 ≤ q_a = 2,000 psf ;  e = 0.619 ≤ B/6 = 1.833 ft"
@@ -2710,6 +2828,12 @@
             "n": "3.3",
             "note": "Every service case is checked: dead load only (the lightest, which puts the resultant nearest the toe) and with live, roof live or snow. The resultant in the middle third keeps the whole base in compression and limits tilting. Settlement is not evaluated.",
             "refs": [
+              {
+                "confirm": false,
+                "loc": "13.3.1.1",
+                "source": "Aci",
+                "title": "Base area from unfactored loads and permissible bearing pressure"
+              },
               {
                 "confirm": false,
                 "loc": "§8-10",
@@ -2794,9 +2918,9 @@
             "refs": [
               {
                 "confirm": false,
-                "loc": "Table 5.3.1, Eq. (5.3.1f), 5.3.8",
+                "loc": "Table 5.3.1",
                 "source": "Aci",
-                "title": "Load combinations; load factor on H"
+                "title": "Eq. (5.3.1f), 5.3.8; load factor on H"
               },
               {
                 "confirm": false,
@@ -2851,6 +2975,10 @@
           },
           {
             "check": {
+              "of": [
+                271627.2728078965,
+                316988.1141073636
+              ],
               "ok": true,
               "ratio": 0.8569004979028852,
               "text": "M_u = 22.64 ≤ φM_n = 26.42 kip-ft/ft"
@@ -2860,6 +2988,12 @@
             "n": "5.4",
             "note": "The A_se treatment of axial load is accurate for light compression (P_u = 1,620 lb/ft is 0.3% of f′c A_g). The section is tension-controlled.",
             "refs": [
+              {
+                "confirm": false,
+                "loc": "7.5.1.1",
+                "source": "Aci",
+                "title": "φM_n ≥ M_u"
+              },
               {
                 "confirm": false,
                 "loc": "R11.8.3.1",
@@ -2909,6 +3043,10 @@
           },
           {
             "check": {
+              "of": [
+                4605.799479166669,
+                7707.386126506353
+              ],
               "ok": true,
               "ratio": 0.5975825530950025,
               "text": "V_u = 4,606 ≤ φV_c = 7,707 lb/ft"
@@ -2923,6 +3061,12 @@
                 "loc": "7.4.3.2",
                 "source": "Aci",
                 "title": "Critical section at d from the face of support"
+              },
+              {
+                "confirm": false,
+                "loc": "7.5.1.1",
+                "source": "Aci",
+                "title": "φV_n ≥ V_u"
               },
               {
                 "confirm": false,
@@ -2949,6 +3093,10 @@
           },
           {
             "check": {
+              "of": [
+                0.2592,
+                0.62
+              ],
               "ok": true,
               "ratio": 0.4180645161290322,
               "text": "A_s = 0.620 ≥ 0.259 in²/ft"
@@ -2977,6 +3125,10 @@
           },
           {
             "check": {
+              "of": [
+                0.002,
+                0.0020833333333333337
+              ],
               "ok": true,
               "ratio": 0.9599999999999999,
               "text": "ρ_t = 0.0021 ≥ 0.0020"
@@ -3005,14 +3157,18 @@
           },
           {
             "check": {
+              "of": [
+                8.0,
+                18.0
+              ],
               "ok": true,
-              "ratio": null,
-              "text": "curtain 6.00 ≤ 10.00 in., horizontal 8.00 ≤ 18.00 in."
+              "ratio": 0.4444444444444444,
+              "text": "curtain 6.00 ≤ 14.75 in., horizontal 8.00 ≤ 18.00 in."
             },
-            "formula": "s ≤ min(3h, 18 in.) ;  s ≤ 15(40,000/fₛ) − 2.5c_c, c_c = clear cover from the tension face to the curtain",
+            "formula": "s ≤ min(3h, 18 in.) ;  s ≤ min[15(40,000/fₛ) − 2.5c_c, 12(40,000/fₛ)] ;  fₛ = M_service / (A_s j d) ≤ ⅔f_y ;  c_c = clear cover from the tension face to the curtain",
             "group": "WallDetailing",
             "n": "7.3",
-            "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces.",
+            "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces. The soil-face bar stress is worked out from the service moment on the cracked section, without the relief from the load above; the code lets ⅔f_y stand in for it, and that is used for an exposed face in tension. The calculated stress lets a lightly loaded wall keep a normal spacing.",
             "refs": [
               {
                 "confirm": false,
@@ -3030,11 +3186,17 @@
                 "confirm": false,
                 "loc": "Table 24.3.2",
                 "source": "Aci",
-                "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ), fₛ = ⅔f_y"
+                "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ)"
+              },
+              {
+                "confirm": false,
+                "loc": "24.3.2.1",
+                "source": "Aci",
+                "title": "fₛ from the unfactored moment, or ⅔f_y"
               }
             ],
-            "result": "curtain s_max = 10.00 in. ;  horizontal s_max = 18.00 in.",
-            "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  soil face in tension: c_c = 2.00 in., s = 10.00 in. ;  curtain 6.00 in., horizontal 8.00 in.",
+            "result": "curtain s_max = 14.75 in. ;  horizontal s_max = 18.00 in.",
+            "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  fₛ = 13,920 × 12 / (0.620 × 0.916 × 9.69) = 30,374 psi ≤ ⅔f_y = 40,000 ;  soil face in tension: c_c = 2.00 in., s = 14.75 in. ;  curtain 6.00 in., horizontal 8.00 in.",
             "title": "Maximum bar spacing and crack control"
           },
           {
@@ -3061,6 +3223,10 @@
           },
           {
             "check": {
+              "of": [
+                8.0,
+                12.0
+              ],
               "ok": true,
               "ratio": 0.6666666666666666,
               "text": "h = 12.00 in. ≥ 8.00 in."
@@ -3083,6 +3249,10 @@
           },
           {
             "check": {
+              "of": [
+                7.386363636363636,
+                7.5
+              ],
               "ok": true,
               "ratio": 0.9848484848484848,
               "text": "ℓ_dh = 7.39 ≤ 7.50 in. available"
@@ -3152,9 +3322,9 @@
             "refs": [
               {
                 "confirm": false,
-                "loc": "Table 5.3.1, Eq. (5.3.1a), 5.3.8",
+                "loc": "Table 5.3.1",
                 "source": "Aci",
-                "title": "Load combinations"
+                "title": "Eq. (5.3.1a), 5.3.8, load combinations"
               },
               {
                 "confirm": false,
@@ -3175,6 +3345,10 @@
           },
           {
             "check": {
+              "of": [
+                35227.363364888944,
+                121976.47058823532
+              ],
               "ok": true,
               "ratio": 0.28880458005551307,
               "text": "M_u = 2.94 ≤ φM_n = 10.16 kip-ft/ft"
@@ -3209,6 +3383,10 @@
           },
           {
             "check": {
+              "of": [
+                2238.5671550768425,
+                5214.47148221036
+              ],
               "ok": true,
               "ratio": 0.42929895440293736,
               "text": "V_u = 2,239 ≤ φV_c = 5,214 lb/ft"
@@ -3243,6 +3421,10 @@
           },
           {
             "check": {
+              "of": [
+                268637.24651024013,
+                275594.55882352946
+              ],
               "ok": true,
               "ratio": 0.9747552624297482,
               "text": "M_u = 22.39 ≤ φM_n = 22.97 kip-ft/ft"
@@ -3277,6 +3459,10 @@
           },
           {
             "check": {
+              "of": [
+                3271.6848164843977,
+                7167.4144563488935
+              ],
               "ok": true,
               "ratio": 0.45646653146816984,
               "text": "V_u = 3,272 ≤ φV_c = 7,167 lb/ft"
@@ -3373,6 +3559,10 @@
           },
           {
             "check": {
+              "of": [
+                2.6136,
+                2.79
+              ],
               "ok": true,
               "ratio": 0.9367741935483871,
               "text": "n A_b = 2.790 ≥ 2.614 in²"
@@ -3413,7 +3603,8 @@
         },
         "design": {
           "max_bar": "N9",
-          "thickness": null
+          "thickness": null,
+          "utah_table": false
         },
         "footing": {
           "bars": {
@@ -3455,7 +3646,9 @@
           "cohesion": 0.0,
           "description": "Silty sand (SM)",
           "efp": 60.0,
+          "flexible_top": false,
           "gamma": 120.0,
+          "ibc_class": "SM",
           "inertia": false,
           "kh": 0.0,
           "lateral": "Active",

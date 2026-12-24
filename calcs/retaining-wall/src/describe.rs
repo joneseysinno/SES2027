@@ -112,7 +112,7 @@ pub fn schema() -> Schema {
         Group::new("soil", "Soil").view("pressure"),
         Group::new("seismic", "Seismic earth pressure")
             .view("seismic")
-            .note("IBC 1803.5.12 requires it for Seismic Design Category D, E and F."),
+            .note("IBC 1803.5.12 requires it in Seismic Design Category D, E and F where the wall supports more than 6 ft of backfill."),
         Group::new("stability", "Stability (cantilever)").view("stability").when(cantilever()),
         Group::new("loads", "Loads")
             .view("loads")
@@ -295,10 +295,35 @@ pub fn schema() -> Schema {
                 ("AtRest", "At rest, K₀ = 1 − sin φ (wall cannot yield)"),
                 ("Active", "Active, Rankine Kₐ (wall can yield)"),
                 ("EquivalentFluid", "Equivalent fluid pressure from the report"),
+                ("IbcTable", "IBC Table 1610.1 (no geotechnical report)"),
             ]),
         )
         .code(bowles("11", "At-rest and active earth pressure"))
         .drives(ALL),
+        InputSpec::new(
+            "/soil/ibc_class",
+            "Backfill class",
+            "soil",
+            Kind::choice(&[
+                ("GW_GP", "GW, GP: clean gravel"),
+                ("GM", "GM: silty gravel"),
+                ("GC", "GC: clayey gravel"),
+                ("SW_SP", "SW, SP: clean sand"),
+                ("SM", "SM: silty sand"),
+                ("SM_SC", "SM-SC: silty clayey sand"),
+                ("SC", "SC: clayey sand"),
+                ("ML", "ML: silt"),
+                ("ML_CL", "ML-CL: silt and clay"),
+                ("CL", "CL: lean clay"),
+            ]),
+        )
+        .when(When::is("/soil/lateral", &[json!("IbcTable")]))
+        .code(ibc("Table 1610.1", "Lateral soil load by soil class"))
+        .drives(ALL),
+        InputSpec::new("/soil/flexible_top", "Flexible (wood) floor at the top", "soil", Kind::Toggle)
+            .when(propped())
+            .code(ibc("1610.1", "Flexible diaphragm exception for walls to 8 ft below grade"))
+            .drives(ALL),
         InputSpec::new(
             "/soil/efp",
             "Equivalent fluid pressure",
@@ -499,21 +524,22 @@ pub fn schema() -> Schema {
             "design",
             Kind::Choice {
                 options: vec![
-                    ses_calc::schema::Choice { value: Value::Null, label: "One, at the soil face (default)".into(), about: "A single curtain on the retained-soil face, where the stem is in tension.".into() },
+                    ses_calc::schema::Choice { value: Value::Null, label: "Usual for the wall type".into(), about: "Cantilever: one curtain at the soil face, where the stem is in tension. Basement wall: a curtain at each face.".into() },
                     ses_calc::schema::Choice { value: json!("Double"), label: "Two curtains".into(), about: "A curtain at each face.".into() },
-                    ses_calc::schema::Choice { value: json!("Center"), label: "One, centered".into(), about: "A single curtain in the middle of the stem.".into() },
+                    ses_calc::schema::Choice { value: json!("Center"), label: "One, centered".into(), about: "A single curtain in the middle of the wall, as most house foundation walls are built.".into() },
                 ],
             },
         )
-        .help("Default: one curtain at the soil face, or two when no single-curtain stem passes. A cantilever retaining wall may have one curtain at any thickness (11.7.2.3).")
+        .help("Usual: one curtain at the soil face of a cantilever, or two when no single-curtain stem passes; two in a basement wall. A cantilever may have one curtain at any thickness (11.7.2.3); the sheet holds one curtain in a basement wall to 10 in.")
         .code(aci("11.7.2.3", "Two layers for walls over 10 in., except cantilever retaining walls"))
-        .when(cantilever())
         .drives(&[MOMENT]),
         InputSpec::new("/design/curtain_cheapest", "Let the designer pick the cheapest curtain layout", "design", Kind::Toggle)
             .help("Tries two curtains, one at the soil face and one centered, and keeps the cheapest that passes. Overrides the choice above.")
             .when(cantilever())
             .advanced()
             .drives(&[MOMENT]),
+        InputSpec::new("/design/utah_table", "Compare with Utah's empirical wall table", "design", Kind::Toggle)
+            .code(ClauseRef::new("utah-ibc-2024", "Table 1807.1.6.4", "Empirical foundation walls")),
         // --- reinforcement what-if ----------------------------------------------
         InputSpec::new("/design/overrides/stem_soil/bar", "Stem bars, soil face", "whatif", bars_or_designer())
             .drives(&[MOMENT]),
@@ -919,8 +945,9 @@ fn pressure(i: &Inputs) -> Sketch {
         LateralMode::AtRest => (1.0 - phi.sin(), "K0 = 1 − sin φ"),
         LateralMode::Active => ((std::f64::consts::FRAC_PI_4 - phi / 2.0).tan().powi(2), "Ka = tan²(45° − φ/2)"),
         LateralMode::EquivalentFluid => (f64::NAN, "EFP from the report"),
+        LateralMode::IbcTable => (f64::NAN, "IBC Table 1610.1"),
     };
-    let efp = if k.is_finite() { k * i.soil.gamma } else { i.soil.efp };
+    let efp = if k.is_finite() { k * i.soil.gamma } else { i.fluid_pcf() };
     let p = efp * hb;
     let w = 0.45 * h;
     let ts = 0.035 * h;
@@ -1010,16 +1037,29 @@ fn stem_bars(i: &Inputs) -> Sketch {
         note("exposed-face", [wd + 0.6, 0.0], "exposed face".into(), ts, Anchor::Start),
     ];
     let lay = |l: &crate::rebar::Layer| format!("{} @ {} in", l.bar.label(), crate::rebar::trim(l.spacing));
-    let yi = t - i.wall.cover_inside - i.wall.vert_inside.bar.dia() / 2.0;
-    items.push(Item::Line { a: [0.0, yi], b: [wd, yi], stroke: Stroke::Rebar });
-    items.push(Item::Label { id: "inside".into(), at: [wd / 2.0, yi - 1.2 * ts], text: format!("vertical, soil side {}", lay(&i.wall.vert_inside)), input: Some("/wall/vert_inside".into()) });
-    if i.wall.vert_outside.spacing > 0.0 {
-        let yo = i.wall.cover_outside + i.wall.vert_outside.bar.dia() / 2.0;
-        items.push(Item::Line { a: [0.0, yo], b: [wd, yo], stroke: Stroke::Rebar });
-        items.push(Item::Label { id: "outside".into(), at: [wd / 2.0, yo + 1.2 * ts], text: format!("vertical, exposed side {}", lay(&i.wall.vert_outside)), input: Some("/wall/vert_outside".into()) });
+    // The soil face is at y = t, the exposed (interior) face at 0.
+    if crate::cantilever::single(i) {
+        let y = t - crate::cantilever::soil_layer_pos(i);
+        items.push(Item::Line { a: [0.0, y], b: [wd, y], stroke: Stroke::Rebar });
+        items.push(Item::Label { id: "outside".into(), at: [wd / 2.0, y + 1.2 * ts], text: format!("vertical, one curtain {}", lay(&i.wall.vert_outside)), input: Some("/wall/vert_outside".into()) });
+        return bars_sketch(i, items, lay(&i.wall.horiz));
     }
+    let yi = i.wall.cover_inside + i.wall.vert_inside.bar.dia() / 2.0;
+    items.push(Item::Line { a: [0.0, yi], b: [wd, yi], stroke: Stroke::Rebar });
+    items.push(Item::Label { id: "inside".into(), at: [wd / 2.0, yi + 1.2 * ts], text: format!("vertical, exposed side {}", lay(&i.wall.vert_inside)), input: Some("/wall/vert_inside".into()) });
+    if i.wall.vert_outside.spacing > 0.0 {
+        let yo = t - i.wall.cover_outside - i.wall.vert_outside.bar.dia() / 2.0;
+        items.push(Item::Line { a: [0.0, yo], b: [wd, yo], stroke: Stroke::Rebar });
+        items.push(Item::Label { id: "outside".into(), at: [wd / 2.0, yo - 1.2 * ts], text: format!("vertical, soil side {}", lay(&i.wall.vert_outside)), input: Some("/wall/vert_outside".into()) });
+    }
+    bars_sketch(i, items, lay(&i.wall.horiz))
+}
+
+/// The bar section with its thickness and the notes under it.
+fn bars_sketch(i: &Inputs, mut items: Vec<Item>, horiz: String) -> Sketch {
+    let t = i.wall.thickness.max(4.0);
     items.push(Item::Dim { id: "t".into(), a: [0.0, 0.0], b: [0.0, t], offset: 1.5, text: format!("t = {} in", crate::rebar::trim(i.wall.thickness)), input: Some("/wall/thickness".into()) });
-    let mut warnings = vec![format!("Horizontal {}; f′c = {:.0} psi, fy = {:.0} psi.", lay(&i.wall.horiz), i.wall.fc, i.wall.fy)];
+    let mut warnings = vec![format!("Horizontal {horiz}; f′c = {:.0} psi, fy = {:.0} psi.", i.wall.fc, i.wall.fy)];
     if i.wall.thickness <= 0.0 {
         warnings.push("Enter a stem thickness.".into());
     }

@@ -11,12 +11,13 @@ use crate::dto::{StartedChecksDto, SystemCheckDto, SystemDto, SystemThingDto};
 
 /// The system a method's check is about: a shear wall check says nothing
 /// about the wall's gravity load, so it never counts for bearing. `None`
-/// for a method nobody has placed, which shows under both.
+/// for a method that is about both, or that nobody has placed: it shows under
+/// both.
 fn about(method: &str) -> Option<SystemFunction> {
     match method {
         "wood_shearwall" | "wood_diaphragm" | "wood.shear_transfer" | "concrete.special_shearwall" => Some(SystemFunction::Lateral),
         "beam" | "wood.beam" | "concrete.beam" | "column" | "wood.column" | "concrete.column" | "wall_stud" | "floor_joist"
-        | "foundation" | "crane_pad_bearing" | "retaining_wall" => Some(SystemFunction::Bearing),
+        | "wood.roof_framing" | "foundation" | "crane_pad_bearing" | "retaining_wall" => Some(SystemFunction::Bearing),
         _ => None,
     }
 }
@@ -86,10 +87,13 @@ mod tests {
         "wind_site_criteria", "wind_building_criteria", "wind_cc_criteria", "building_loads", "design_criteria",
     ];
 
+    /// A joint can be a post cap or a drag strap, so it shows under both.
+    const BOTH: &[&str] = &["wood.connection"];
+
     /// A new method fails here until someone says which system it is about.
     #[test]
     fn every_method_is_about_a_system() {
-        let unplaced: Vec<String> = ses_calcs::registry().infos().into_iter().map(|m| m.id).filter(|m| about(m).is_none() && !CRITERIA.contains(&m.as_str())).collect();
+        let unplaced: Vec<String> = ses_calcs::registry().infos().into_iter().map(|m| m.id).filter(|m| about(m).is_none() && !CRITERIA.contains(&m.as_str()) && !BOTH.contains(&m.as_str())).collect();
         assert!(unplaced.is_empty(), "say which system these are about: {unplaced:?}");
     }
 }

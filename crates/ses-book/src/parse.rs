@@ -9,6 +9,8 @@
 //! intro
 //!   Indented text. A blank line starts a new paragraph.
 //!
+//! from wood.beam : bending shear      topics of a book above, for a sheet on the same engine
+//!
 //! topic bending | Bending stress
 //! steps Bending                      the sheet's steps this topic explains (title prefixes, `;` between)
 //! views diagrams                     pictures of the method drawn with it (view ids)
@@ -249,6 +251,21 @@ fn parse_into(lib: &mut Library, text: &str) -> Result<(), String> {
                 }
                 b.topics.push(Topic { key, title: t.trim().into(), ..Default::default() });
             }
+            "from" => {
+                let (m, keys) = rest.split_once(':').ok_or_else(|| at("from needs `method : topic topic`"))?;
+                let theirs = lib.book(m.trim()).ok_or_else(|| at(&format!("no book `{}` above", m.trim())))?;
+                let topics = keys
+                    .split_whitespace()
+                    .map(|k| theirs.topics.iter().find(|t| t.key == k).cloned().ok_or_else(|| at(&format!("`{}` has no topic `{k}`", m.trim()))))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let b = lib.books.last_mut().ok_or_else(|| at("from outside a book"))?;
+                for t in topics {
+                    if b.topics.iter().any(|x| x.key == t.key) {
+                        return Err(at(&format!("topic `{}` twice", t.key)));
+                    }
+                    b.topics.push(t);
+                }
+            }
             "steps" => {
                 topic(lib, outside.clone())?.steps = rest.split(';').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()
             }
@@ -328,6 +345,15 @@ fn paragraphs(lines: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_book_takes_topics_from_one_above_it() {
+        let a = "book a | A\ntopic x | X\nidea\n  Why.\n";
+        let lib = parse_all(&[("a", a), ("b", "book b | B\nfrom a : x\n")]).unwrap();
+        assert_eq!(lib.book("a").unwrap().topics, lib.book("b").unwrap().topics);
+        assert!(parse_all(&[("a", a), ("b", "book b | B\nfrom a : y\n")]).is_err());
+        assert!(parse_all(&[("b", "book b | B\nfrom a : x\n")]).is_err());
+    }
 
     const SAMPLE: &str = "# c
 source roark8 | Roark's Formulas | Young

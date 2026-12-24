@@ -6,12 +6,13 @@
 
 use serde_json::Value;
 use ses_calc::Outcome;
-use ses_calc::fbd::{Diagram, FreeBody, Role, num};
-use ses_calc::sketch::Fill;
+use ses_calc::fbd::{Diagram, FreeBody, On, Role, num};
+use ses_calc::sketch::{Fill, View};
 use ses_calc::work::Work;
 use ses_wood::diaphragm::{WoodDiaphragmInput, WoodDiaphragmResult, evaluate};
 
 use super::describe::views;
+use super::opened;
 
 /// The diaphragm as a beam along its length under the governing
 /// combination, held by its wall lines.
@@ -46,8 +47,10 @@ pub fn body(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult, which: &[Diagram]) 
             _ => runs.push((s[0], s[1], w)),
         }
     }
+    let many = runs.len() > 3;
     for (a, z, w) in runs {
-        b.line("m", a, z, w, w, [0.0, -1.0], format!("Net load {} to {} ft", num(a), num(z)), Role::Applied);
+        let words = if many { String::new() } else { format!("w, {} to {} ft", num(a), num(z)) };
+        b.line("m", a, z, w, w, [0.0, -1.0], words, Role::Applied);
     }
     for (k, p) in fb.loads.points.iter().enumerate() {
         let id = format!("p{k}");
@@ -58,7 +61,7 @@ pub fn body(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult, which: &[Diagram]) 
         let label = fb.labels.get(k).cloned().unwrap_or_else(|| format!("{}", k + 1));
         let id = format!("line-{label}");
         b.node(id.clone(), [*x, 0.0]);
-        if b.force(&id, [0.0, *rx], format!("Wall line {label}"), Role::Reaction) {
+        if b.force(&id, [0.0, *rx], format!("R{label}"), Role::Reaction) {
             b.tag(&label);
         }
     }
@@ -90,6 +93,53 @@ pub fn body(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult, which: &[Diagram]) 
     b.with_diagrams("m", which)
 }
 
+/// With many blocks of load, the short ones lose their words: step 1.2's
+/// table lists every load.
+fn uncrowd(mut v: View, b: &FreeBody, length: f64) -> View {
+    let lines: Vec<(usize, f64)> = b
+        .actions
+        .iter()
+        .enumerate()
+        .filter_map(|(k, a)| match a.on {
+            On::Member { from, to, .. } => Some((k, to - from)),
+            _ => None,
+        })
+        .collect();
+    if lines.len() > 3 {
+        for (k, _) in lines.iter().filter(|(_, l)| *l < 0.15 * length) {
+            let tag = format!("tag-{k}");
+            v.sketch.items.retain(|i| i.id() != Some(tag.as_str()));
+        }
+    }
+    v
+}
+
+/// The most loaded drag line along its own length: the diaphragm pushes at
+/// R/L, the walls hold it, and the axial force between is the drag.
+pub fn drag_line(r: &WoodDiaphragmResult) -> Option<FreeBody> {
+    let d = &r.drag_body;
+    let walls: f64 = d.walls.iter().map(|w| w.1).sum();
+    if walls <= 0.0 || d.length_ft <= 0.0 || d.reaction_lb <= 0.0 {
+        return None;
+    }
+    let mut b = FreeBody::new("fbd-drag", format!("Free body along line {}, {}: drag force", d.label, d.combo));
+    b.node("A", [0.0, 0.0]);
+    b.node("B", [d.length_ft, 0.0]);
+    b.member("m", "A", "B", 0.03 * d.length_ft, Fill::Structure);
+    let v = d.reaction_lb / d.length_ft;
+    if b.line("m", 0.0, d.length_ft, v, v, [1.0, 0.0], "Diaphragm shear into the line, R / L", Role::Applied) {
+        b.tag("v");
+    }
+    let w = d.reaction_lb / walls;
+    for (y, l) in &d.walls {
+        if b.line("m", *y, y + l, w, w, [-1.0, 0.0], format!("Shear wall {} to {} ft", num(*y), num(y + l)), Role::Reaction) {
+            b.tag("wall");
+        }
+    }
+    b.balanced = true;
+    Some(b.with_diagrams("m", &[Diagram::Axial]))
+}
+
 pub fn work(input: &Value, outcome: &Outcome) -> Work {
     let Ok(i) = serde_json::from_value::<WoodDiaphragmInput>(input.clone()) else {
         return Work::from_result(&outcome.result);
@@ -99,6 +149,12 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         return Work::from_result(&outcome.result);
     };
     let mut w = Work::of_steps(&r.steps);
+    // The place already names its edition ("ASCE 7-22 2.4.1").
+    for x in w.steps.iter_mut().flat_map(|s| &mut s.refs) {
+        if let Some(rest) = x.strip_prefix("AWC NDS ") {
+            *x = rest.to_string();
+        }
+    }
     // A check that does not apply still says why, in numbers.
     for s in w.steps.iter_mut().filter(|s| s.title.starts_with("Open-front") && s.subst.trim().is_empty()) {
         s.formula = "L′ ≤ 35 ft, and the L′/W′ limits, apply only when the diaphragm cantilevers past its last wall line".into();
@@ -138,7 +194,16 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         } else if t.starts_with("Nominal unit shear") {
             add_view(&mut w, "nailing");
             continue;
-        } else if t.starts_with("Collector") || t.starts_with("Chord") {
+        } else if t.starts_with("Collector") || t.starts_with("Drag to wall") || t.starts_with("Sheathing nails into") {
+            add_view(&mut w, "chords");
+            if let Some(b) = drag_line(&r) {
+                w.add_body(&n, b);
+            }
+            continue;
+        } else if t.starts_with("Top plate splice") {
+            add_view(&mut w, "joints");
+            continue;
+        } else if t.starts_with("Chord") {
             add_view(&mut w, "chords");
         } else if t.starts_with("Open-front") {
             add_view(&mut w, "openfront");
@@ -158,17 +223,26 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         w.add_body(&n, body(&i, &r, which));
     }
     w.key = vec![
-        ("Governing combination".into(), r.governing_combination.clone()),
-        ("Unit shear".into(), format!("wind {} · seismic {} plf", num(r.v_wind_plf), num(r.v_seismic_plf))),
-        ("Allowable unit shear".into(), format!("wind {} · seismic {} plf", num(r.v_allow_wind_plf), num(r.v_allow_seismic_plf))),
-        ("Chord force".into(), format!("{} lb", num(r.chord_force_lb))),
-        ("Demand / capacity".into(), format!("{:.0}%", r.demand_capacity_ratio * 100.0)),
+        ("Sheathing".into(), r.schedule.clone()),
+        ("Plate splice".into(), format!("{} ({} lb, {})", r.joints.splice, num(r.joints.splice_lb.round()), r.joints.splice_from)),
+        ("Drag to wall".into(), if r.joints.drag_lb > 0.0 { format!("{} on line {} ({} lb)", r.joints.drag, r.joints.drag_line, num(r.joints.drag_lb.round())) } else { r.joints.drag.clone() }),
+        ("Chord force".into(), format!("±{} lb", num(r.chord_force_lb.round()))),
     ];
-    for l in &r.lines {
-        if w.key.len() >= ses_calc::work::SUMMARY_KEY_ROWS {
-            break;
+    for f in &mut w.figures {
+        if let Some(b) = f.body.as_ref().filter(|b| b.id != "fbd-drag") {
+            f.view = uncrowd(f.view.clone(), b, i.length_ft);
         }
-        w.key.push((format!("Wall line {}", l.label), format!("{} lb ({})", num(l.reaction_lb), l.governing)));
+    }
+    w.basis = opened::basis(&i);
+    w.checks = opened::checks(&i, &r);
+    w.passes_on = Some(opened::passes_on(&r));
+    w.tables = opened::tables(&i, &r);
+    w.second = opened::second(&i, &r);
+    if drawn {
+        // The detailed results explain the picture; the one page has no room.
+        let mut b = body(&i, &r, &[Diagram::Shear, Diagram::Moment]);
+        b.notes.clear();
+        w.diagram = Some(uncrowd(b.view(), &b, i.length_ft));
     }
     w
 }

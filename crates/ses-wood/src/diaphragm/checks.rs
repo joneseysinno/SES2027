@@ -396,7 +396,7 @@ pub fn check_chord_or_collector(kind: &str, n: &str, input: &ChordCheckInput) ->
                 text: format!("P / P' = {ratio:.2}"),
                 ratio: Some(ratio),
             }),
-            note: "Cp = 1 assumed (sheathing braces the chord). Connections and net section at bolts are not designed.".into(),
+            note: "Cp = 1 assumed (sheathing braces the chord). Splices and clips are checked below; net section at bolts is not.".into(),
         },
     }
 }

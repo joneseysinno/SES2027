@@ -3,7 +3,7 @@
 //! wall propped by the diaphragm.
 
 use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Stroke, Unit, View};
-use ses_wood::diaphragm::{Distribution, WoodDiaphragmInput, evaluate};
+use ses_wood::diaphragm::{Distribution, SpliceKind, WoodDiaphragmInput, evaluate};
 
 // ---- pictures -------------------------------------------------------------
 
@@ -62,7 +62,7 @@ pub fn plan(i: &WoodDiaphragmInput) -> Sketch {
     let t = 0.012 * s;
     for (k, wl) in i.wall_lines.iter().enumerate() {
         let x = wl.x_ft;
-        items.push(line([x, 0.0], [x, w], Stroke::Hidden));
+        items.push(line([x, 0.0], [x, wl.depth_ft.unwrap_or(w)], Stroke::Hidden));
         items.push(label(&format!("line{k}"), [x, w + 0.06 * s], labels[k].clone(), Some(format!("/wall_lines/{k}/x_ft"))));
     }
     for (k, seg) in i.wall_segments.iter().enumerate() {
@@ -301,6 +301,7 @@ pub fn views(i: &WoodDiaphragmInput) -> Vec<View> {
         View { id: "points".into(), title: "Point loads along the length".into(), sketch: point_loads(i) },
         View { id: "nailing".into(), title: "Nailing zones (plan)".into(), sketch: nailing(i) },
         View { id: "chords".into(), title: "Chords and collectors (plan)".into(), sketch: chords(i) },
+        View { id: "joints".into(), title: "Top plate splice".into(), sketch: joint(i) },
         View { id: "openfront".into(), title: "Overhang past the last wall line".into(), sketch: open_front(i) },
     ]
 }
@@ -318,12 +319,23 @@ fn outline(items: &mut Vec<Item>, l: f64, w: f64, stroke: Stroke) {
     }
 }
 
+/// A height with the places it was typed in.
+fn trim2(x: f64) -> String {
+    let s = format!("{x:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 /// The wall that wind pushes on, its tributary height to this diaphragm,
 /// and the line load each row gives.
 fn wind_strip(i: &WoodDiaphragmInput) -> Sketch {
     let Some(first) = i.wind.first() else {
         return Sketch { items: vec![], warnings: vec!["No wind rows.".into()], ..Default::default() };
     };
+    // Line loads from the wind sheet: no wall strip to show.
+    if i.wind.iter().all(|r| r.p_psf * r.h_ft == 0.0) {
+        let rows = i.wind.iter().enumerate().map(|(k, r)| (format!("W{}: w = {} plf, {}", k + 1, n0(r.add_plf), span_text(r.from_ft, r.to_ft)), format!("/wind/{k}/add_plf")));
+        return plan_strip(i, "p", rows.collect(), "Strength-level W; the sheet applies 0.6W.");
+    }
     let h = first.h_ft.max(1.0);
     let t = 0.06 * h;
     let pw = 0.5 * h;
@@ -332,37 +344,58 @@ fn wind_strip(i: &WoodDiaphragmInput) -> Sketch {
         line([-0.3 * h, h], [t + 0.9 * h, h], Stroke::Outline),
         label("diaphragm", [t + 0.6 * h, h + 0.06 * h], "diaphragm".into(), None),
         rect("pressure".into(), -pw, 0.0, 0.0, h, Fill::Diagram),
-        label("p", [-pw / 2.0, h / 2.0], format!("p = {} psf", n0(first.p_psf)), Some("/wind/0/p_psf".into())),
+        label("p", [-pw / 2.0, h / 2.0], format!("p = {} psf", ses_calc::fbd::num(first.p_psf)), Some("/wind/0/p_psf".into())),
         Item::Dim { id: "h".into(), a: [t, 0.0], b: [t, h], offset: -0.25 * h, text: format!("h = {}", ft(first.h_ft)), input: Some("/wind/0/h_ft".into()) },
         Item::Arrow { id: "w".into(), at: [t + 0.02 * h, h], dir: [0.25 * h, 0.0], text: String::new(), input: None },
     ];
+    let mut notes = vec!["Strength-level W; the sheet applies 0.6W.".to_string()];
     // What each row makes, on the diaphragm it pushes.
     for (k, r) in i.wind.iter().enumerate() {
         let add = if r.add_plf != 0.0 { format!(" + {}", n0(r.add_plf)) } else { String::new() };
-        let text = format!("W{}: w = {} × {}{add} = {} plf, {}", k + 1, n0(r.p_psf), ft(r.h_ft), n0(r.p_psf * r.h_ft + r.add_plf), span_text(r.from_ft, r.to_ft));
-        items.push(label(&format!("w{k}"), [t + 0.75 * h, (0.85 - 0.14 * k as f64) * h], text, Some(format!("/wind/{k}/p_psf"))));
+        let text = format!("W{}: w = {} × {}{add} = {} plf, {}", k + 1, ses_calc::fbd::num(r.p_psf), format_args!("{} ft", trim2(r.h_ft)), n0(r.p_psf * r.h_ft + r.add_plf), span_text(r.from_ft, r.to_ft));
+        // The first row is drawn; the others change only the numbers.
+        if k == 0 {
+            items.push(label("w0", [t + 0.75 * h, 0.85 * h], text, Some("/wind/0/p_psf".into())));
+        } else {
+            notes.push(text);
+        }
     }
-    Sketch { items, warnings: vec!["Strength-level W; the sheet applies 0.6W.".into()], ..Default::default() }
+    Sketch { items, warnings: notes, ..Default::default() }
 }
 
 /// The plan with the seismic line load across it, and each row's w.
 fn seismic_strip(i: &WoodDiaphragmInput) -> Sketch {
+    let w = i.depth_ft.max(1.0);
+    let rows = i.seismic.iter().enumerate().map(|(k, r)| {
+        let w_line = r.coef * (r.dead_psf * w + r.wall_plf);
+        let weight = if r.dead_psf == 0.0 { format!("{} plf", n0(r.wall_plf)) } else { format!("({} × {} + {})", n0(r.dead_psf), ft(w), n0(r.wall_plf)) };
+        (format!("E{}: w = {:.3} × {weight} = {} plf, {}", k + 1, r.coef, n0(w_line), span_text(r.from_ft, r.to_ft)), format!("/seismic/{k}/coef"))
+    });
+    let level = if i.seismic.is_empty() { "No seismic rows." } else { "Strength-level E; the sheet applies 0.7E." };
+    plan_strip(i, "e", rows.collect(), level)
+}
+
+/// The plan with a line load across it. One or two rows are written on it;
+/// more go under it.
+fn plan_strip(i: &WoodDiaphragmInput, id: &str, rows: Vec<(String, String)>, level: &str) -> Sketch {
     let l = i.length_ft.max(1.0);
     let w = i.depth_ft.max(1.0);
     let s = l.max(w);
     let mut items = Vec::new();
+    let mut warnings = vec![level.to_string()];
     outline(&mut items, l, w, Stroke::Outline);
     for k in 0..5 {
         let x = l * (0.1 + 0.2 * k as f64);
-        items.push(Item::Arrow { id: format!("e{k}"), at: [x, 0.0], dir: [0.0, 0.08 * s], text: String::new(), input: None });
+        items.push(Item::Arrow { id: format!("{id}{k}"), at: [x, 0.0], dir: [0.0, 0.08 * s], text: String::new(), input: None });
     }
     items.push(Item::Dim { id: "W".into(), a: [0.0, w], b: [0.0, 0.0], offset: -0.06 * s, text: format!("W = {}", ft(w)), input: Some("/depth_ft".into()) });
-    for (k, r) in i.seismic.iter().enumerate() {
-        let w_line = r.coef * (r.dead_psf * w + r.wall_plf);
-        let text = format!("E{}: w = {:.3} × ({} × {} + {}) = {} plf, {}", k + 1, r.coef, n0(r.dead_psf), ft(w), n0(r.wall_plf), n0(w_line), span_text(r.from_ft, r.to_ft));
-        items.push(label(&format!("w{k}"), [l / 2.0, w * (0.75 - 0.18 * k as f64)], text, Some(format!("/seismic/{k}/coef"))));
+    if rows.len() > 2 {
+        warnings.extend(rows.into_iter().map(|r| r.0));
+    } else {
+        for (k, (text, input)) in rows.into_iter().enumerate() {
+            items.push(label(&format!("w{k}"), [l / 2.0, w * (0.75 - 0.18 * k as f64)], text, Some(input)));
+        }
     }
-    let warnings = if i.seismic.is_empty() { vec!["No seismic rows.".into()] } else { vec!["Strength-level E; the sheet applies 0.7E.".into()] };
     Sketch { items, warnings, ..Default::default() }
 }
 
@@ -407,7 +440,7 @@ fn nailing(i: &WoodDiaphragmInput) -> Sketch {
     match i.zone_mode {
         NailingZoneMode::Uniform => {
             items.push(rect("zone".into(), 0.0, 0.0, l, w, Fill::Diagram));
-            items.push(label("boundary", [l / 2.0, w / 2.0], format!("{boundary} at boundaries and edges, 12 in field"), Some("/boundary_spacing".into())));
+            items.push(label("boundary", [l / 2.0, w + 0.05 * s], format!("{boundary} at boundaries and edges, 12 in field"), Some("/boundary_spacing".into())));
         }
         NailingZoneMode::TwoZone => {
             let a = i.zone_a_length_ft.max(0.0);
@@ -475,16 +508,49 @@ fn chords(i: &WoodDiaphragmInput) -> Sketch {
             .filter(|g| g.line.trim() == labels[k])
             .map(|g| g.length_ft)
             .sum();
-        let stroke = if walls + 1e-6 < w { Stroke::Rebar } else { Stroke::Hidden };
-        items.push(line([wl.x_ft, 0.0], [wl.x_ft, w], stroke));
+        let own = wl.depth_ft.unwrap_or(w);
+        let stroke = if walls + 1e-6 < own { Stroke::Rebar } else { Stroke::Hidden };
+        items.push(line([wl.x_ft, 0.0], [wl.x_ft, own], stroke));
         for (j, g) in i.wall_segments.iter().enumerate().filter(|(_, g)| g.line.trim() == labels[k]) {
             items.push(rect(format!("seg{j}"), wl.x_ft - t, g.y_ft, wl.x_ft + t, g.y_ft + g.length_ft, Fill::Structure));
         }
-        if walls + 1e-6 < w {
+        if walls + 1e-6 < own {
             items.push(label(&format!("collector{k}"), [wl.x_ft, w / 2.0], format!("collector {}", labels[k]), Some("/omega0".into())));
         }
     }
-    Sketch { items, warnings: vec![format!("Collectors are checked with Ω0 = {}.", i.omega0)], ..Default::default() }
+    Sketch { items, warnings: vec![if i.irregular && i.omega0 <= 1.0 { "Seismic collector forces take 25% more (irregular building).".into() } else { format!("Collectors are checked with Ω0 = {}.", i.omega0) }], ..Default::default() }
+}
+
+/// The double top plate at a joint, from the side: the upper plate runs
+/// through, the lower one is cut, and nails or a strap carry the force past.
+fn joint(i: &WoodDiaphragmInput) -> Sketch {
+    let lap = i.splice_lap_ft.max(1.0);
+    let half = 1.3 * lap;
+    let t = 0.09 * lap;
+    let strap = i.splice == SpliceKind::Strap;
+    let mut items = vec![
+        rect("lower-a".into(), -half, 0.0, -0.01 * lap, t, Fill::Structure),
+        rect("lower-b".into(), 0.01 * lap, 0.0, half, t, Fill::Structure),
+        Item::Arrow { id: "fa".into(), at: [-half - 0.05 * lap, t / 2.0], dir: [-0.35 * lap, 0.0], text: "F".into(), input: None },
+        Item::Arrow { id: "fb".into(), at: [half + 0.05 * lap, t / 2.0], dir: [0.35 * lap, 0.0], text: "F".into(), input: None },
+    ];
+    if strap {
+        items.push(line([-0.8 * lap, 1.3 * t], [0.8 * lap, 1.3 * t], Stroke::Rebar));
+        let model = if i.splice_strap.is_empty() { "strap".to_string() } else { format!("{} strap", i.splice_strap) };
+        items.push(label("strap", [0.0, 3.0 * t], model, Some("/splice_strap".into())));
+    } else {
+        items.push(rect("upper".into(), -half, t, half, 2.0 * t, Fill::Structure));
+        for k in 0..6 {
+            for side in [-1.0, 1.0] {
+                let x = side * lap * (0.12 + 0.15 * k as f64);
+                items.push(line([x, 0.4 * t], [x, 2.0 * t], Stroke::Rebar));
+            }
+        }
+        let n = i.splice_nails.map(|n| format!("({}) ", n0(n))).unwrap_or_default();
+        items.push(label("nails", [-lap / 2.0, 3.6 * t], format!("{n}{} each side", i.splice_nail), Some("/splice_nail".into())));
+        items.push(Item::Dim { id: "lap".into(), a: [0.0, 0.0], b: [lap, 0.0], offset: -0.25 * lap, text: format!("lap {}", ft(lap)), input: Some("/splice_lap_ft".into()) });
+    }
+    Sketch { items, warnings: vec![], ..Default::default() }
 }
 
 /// The part of the diaphragm past the outermost wall line, which cantilevers.

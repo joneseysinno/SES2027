@@ -31,6 +31,7 @@ own_values! {
     e_div_t: Any, "B/e,t", "Resultant limit with wind or earthquake, width over", "";
     asd_w: Any, "0.6W", "Service factor on wind", "";
     asd_e: Any, "0.7E", "Service factor on earthquake", "";
+    asd_s: Any, "0.7S", "Service factor on snow", "";
     q_up: Any, "qa,t/qa", "Increase of bearing for wind or earthquake", "";
     // Load factors
     f_h: Any, "γH", "Factor on earth pressure that adds", "";
@@ -93,7 +94,7 @@ pub(crate) fn is_blank(o: &OwnValues) -> bool {
 
 /// Values that may be zero.
 const FROM_ZERO: &[&str] = &[
-    "k", "kq", "kp", "dk", "half", "asd_w", "asd_e", "f_h", "f_h_rev", "f_d_only", "f_d", "f_d_min", "f_l", "f_l_with", "f_lr",
+    "k", "kq", "kp", "dk", "half", "asd_w", "asd_e", "asd_s", "f_h", "f_h_rev", "f_d_only", "f_d", "f_d_min", "f_l", "f_l_with", "f_lr",
     "f_lr_with", "f_s", "f_s_l", "f_s_w", "f_s_e", "f_w", "f_w_with", "f_e", "bdns", "rho_v", "rho_h", "rho_f", "rho_long",
     "h_min", "b_min", "proj_min", "hf_min", "d_min", "cover_ground", "cover_face",
 ];
@@ -266,6 +267,28 @@ pub(crate) fn snow(i: &Inputs) -> SnowFactors {
     }
 }
 
+/// Service factor on snow: the project edition's allowable stress row (0.7 in
+/// ASCE 7-22, 1.0 in 7-16), or the engineer's.
+pub(crate) fn service_snow(i: &Inputs) -> f64 {
+    use ses_codes::combos::{DEFAULT_ASCE7, Set, combos};
+    i.own.asd_s.unwrap_or_else(|| {
+        // Asked for at every size the designer tries, so each edition is read once.
+        thread_local!(static SEEN: std::cell::RefCell<std::collections::HashMap<String, f64>> = Default::default());
+        let key = if i.asce7.trim().is_empty() { DEFAULT_ASCE7 } else { &i.asce7 };
+        SEEN.with_borrow_mut(|seen| {
+            if let Some(s) = seen.get(key) {
+                return *s;
+            }
+            let s = combos(key, Set::Asd)
+                .ok()
+                .and_then(|rows| rows.into_iter().find(|c| c.cite.ends_with("2.4.1 (3 S)")))
+                .map_or(1.0, |c| c.s);
+            seen.insert(key.to_string(), s);
+            s
+        })
+    })
+}
+
 /// Least vertical steel of the wall over its gross area, for these bars.
 pub(crate) fn rho_v(i: &Inputs) -> f64 {
     let w = &i.wall;
@@ -386,6 +409,7 @@ pub fn assumed(i: &Inputs) -> Vec<Assumed> {
         LateralMode::Active => "Rankine active, from φ and the slope (Bowles §11-5)",
         LateralMode::AtRest => "Jaky at rest, 1 − sin φ (Bowles §2-8)",
         LateralMode::EquivalentFluid => "the report's equivalent fluid pressure over γ",
+        LateralMode::IbcTable => "IBC Table 1610.1 for your soil class, over γ",
     });
     add("kq", i.own.k.unwrap_or(k), "the same K as the soil");
     if cant {
@@ -445,6 +469,7 @@ pub fn assumed(i: &Inputs) -> Vec<Assumed> {
         add("f_lr_with", b.lr_with, "ACI 318-19 Eq. (5.3.1b) and (d)");
     }
     if snow_on {
+        add("asd_s", service_snow(&bare), &format!("{} 2.4.1, snow leading", snow(&bare).edition));
         let n = snow(&bare);
         let from = format!("{} 2.3", n.edition);
         add("f_s", n.primary, &from);
@@ -477,7 +502,7 @@ pub fn assumed(i: &Inputs) -> Vec<Assumed> {
     add("block", b.block, "ACI 318-19 22.2.2.4.1");
     add("ecu", b.ecu, "ACI 318-19 22.2.2.1");
     add("lambda", b.lambda, "ACI 318-19 19.2.4: normalweight concrete");
-    let d = if cant { w.thickness - cantilever::soil_layer_pos(i) } else { w.thickness - w.cover_inside - w.vert_inside.bar.dia() / 2.0 };
+    let d = if cant || cantilever::single(i) { w.thickness - cantilever::soil_layer_pos(i) } else { w.thickness - w.cover_inside - w.vert_inside.bar.dia() / 2.0 };
     add("lambda_s", lambda_s(&bare, d), "ACI 318-19 22.5.5.1.3, from d");
     add("es", b.es, "ACI 318-19 20.2.2.2");
     add("ec", b.ec, "ACI 318-19 19.2.2.1(b), 57,000√f′c");
@@ -487,6 +512,7 @@ pub fn assumed(i: &Inputs) -> Vec<Assumed> {
         add("k_stem", b.k_stem, "practice: fixed at the footing, free at the top (2.0 in theory)");
         add("bdns", b.bdns, "ACI 318-19 6.6.4.4.4: earth pressure is sustained");
     } else {
+        add("bdns", b.bdns, "ACI 318-19 6.6.4.4.4: earth pressure is sustained");
         add("p_lim", b.p_lim, "ACI 318-19 11.8.1.1(d)");
         add("deflection", b.deflection, "ACI 318-19 11.8.1.1(e)");
     }
@@ -499,7 +525,7 @@ pub fn assumed(i: &Inputs) -> Vec<Assumed> {
     add("s_wall", s_wall(&bare), "ACI 318-19 7.7.2.3 and 11.7.2.1: 3h or 18 in.");
     if cant {
         add("s_ftg", s_ftg(&bare), "ACI 318-19 7.7.2.3: 3h or 18 in.");
-        add("fs_share", b.fs_share, "ACI 318-19 24.3.2.1: ⅔ of fy");
+        add("fs_share", cantilever::soil_crack_stress(&bare) / w.fy, "ACI 318-19 24.3.2.1: from the service moment, not above ⅔ of fy");
     }
     add("h_min", b.h_min, if cant { "practice: room for the dowels" } else { "ACI 318-19 11.3.1.1" });
     add("b_min", b.b_min, "practice");

@@ -9,50 +9,41 @@ use ses_wood::shearwall::own::assumed;
 
 mod describe;
 mod inputs;
+mod opened;
+pub mod sizing;
 pub mod work;
 pub use describe::views;
 pub use inputs::schema;
 
 pub const ID: &str = "wood_shearwall";
-pub const VERSION: u32 = 1;
-
 pub use ses_check::{Check, CodeRef, Source, Step};
 pub use ses_wood::diaphragm::{
     CommonNail, FramingFace, PanelGrade, PanelMaterial, PanelThickness,
 };
 pub use ses_wood::shearwall::{
-    DesignMethod, EdgeSpacing, FiberboardSpacing, FiberboardThickness, GypsumEdgeSpacing,
-    GypsumFastener, GypsumOrientation, GypsumThickness, LumberLayout, MaterialKind, Opening,
-    PierForces, PlasterFastener, PlasterSpacing, SheathingFace, TransferStrap, TransferZone,
+    AnchorBolts, DesignMethod, EdgeSpacing, FiberboardSpacing, FiberboardThickness, GypsumEdgeSpacing,
+    GypsumFastener, GypsumOrientation, GypsumThickness, HoldownKind, HoldownPick, LumberLayout, MaterialKind, Opening,
+    PierForces, PlasterFastener, PlasterSpacing, SheathingFace, StrapPick, StrapPlace, TransferStrap,
     WoodShearwallInput, WoodShearwallResult, evaluate as evaluate_wood_shearwall,
 };
 pub use ses_wood::{Grade, Nominal, Species};
 
-/// Shear, tension, compression, anchorage and drift ratios: what the page
-/// header shows and QC reads.
-pub fn governing(result: &WoodShearwallResult) -> Vec<Governing> {
-    let mut shear = 0.0_f64;
-    if result.v_allow_wind_plf > 0.0 {
-        shear = shear.max(result.v_wind_plf / result.v_allow_wind_plf);
-    } else if result.v_wind_plf > 0.0 {
-        shear = f64::INFINITY;
-    }
-    if result.v_allow_seismic_plf > 0.0 {
-        shear = shear.max(result.v_seismic_plf / result.v_allow_seismic_plf);
-    } else if result.v_seismic_plf > 0.0 {
-        shear = f64::INFINITY;
-    }
+/// Every check's worst ratio: what the page header shows and QC reads.
+pub fn governing(r: &WoodShearwallResult) -> Vec<Governing> {
     let mut out = vec![
-        Governing::ratio("Shear", shear),
-        Governing::ratio("Tension", result.tension_ratio),
-        Governing::ratio("Compression", result.compression_ratio),
+        Governing::ratio("Aspect ratio", r.aspect_ratio),
+        Governing::ratio("Shear", r.shear_ratio),
+        Governing::ratio("Tension", r.tension_ratio),
+        Governing::ratio("Compression", r.compression_ratio),
+        Governing::ratio("Plate bearing", r.plate_ratio),
     ];
-    if let Some(r) = result.anchorage_ratio {
-        out.push(Governing::ratio("Anchorage", r));
-    }
-    if let Some(r) = result.drift_ratio {
-        out.push(Governing::ratio("Drift", r));
-    }
+    let more = [
+        ("Hold-down", r.holdown_ratio),
+        ("Straps", r.strap.as_ref().map(|s| s.ratio)),
+        ("Anchorage", r.anchorage_ratio),
+        ("Drift", r.drift_ratio),
+    ];
+    out.extend(more.into_iter().filter_map(|(name, v)| Some(Governing::ratio(name, v?))));
     out
 }
 
@@ -85,6 +76,45 @@ fn usual_face(kind: &str) -> Option<SheathingFace> {
     })
 }
 
+/// Line 1 as the Bailey roof diaphragm passes it: strength level, without ρ
+/// (`wood_diaphragm`'s recorded case `bailey_roof`, pull request 179,
+/// 2026-12-24). Provisional: seismic counts snow weight, and the wind counts
+/// the garage and the master suite both in full.
+pub fn bailey_roof_lines() -> Value {
+    serde_json::json!({ "lines": [{ "label": "1", "wind_lb": 5490.93, "seismic_lb": 3696.10 }] })
+}
+
+/// The west side of the Bailey house, line 1 of its roof diaphragm (sheets
+/// S-1, S-2 and the foundation plan): a 3'-6" pier, the 18 ft garage door, a
+/// 19'-7 1/2" wall with no hold-down where the garage meets the closet, the
+/// tub bump-out (off the line, so an opening here), and 6'-4 1/2". SW6 on
+/// 2x6 studs at 16 in., straps in a 6 in. stem.
+///
+/// Wind and seismic are the diaphragm's own line 1. 0.7E carries ρ = 1.3;
+/// drift does not (ASCE 7 12.3.4.1). The dead load, 120 plf, is an estimate.
+/// The plate is 9 ft at the garage and about 11 ft at the closet; the sheet
+/// takes one height, the garage's.
+pub fn bailey_line_1() -> WoodShearwallInput {
+    use ses_calc::loads::{CaseAmount, TypedLoad, refresh_diaphragm, source_diaphragm};
+    let mut line = TypedLoad { label: "Roof diaphragm, line 1".into(), source: source_diaphragm().into(), line: "1".into(), ..TypedLoad::default() };
+    refresh_diaphragm(&mut line, &bailey_roof_lines());
+    let mut dead = TypedLoad::entered("Wall and roof, estimate");
+    dead.cases = vec![CaseAmount::new("dead", 120.0, "plf")];
+    let door = Opening { x_ft: 3.5, width_ft: 18.0, sill_ft: 0.0, height_ft: 8.0 };
+    let tub = Opening { x_ft: 41.125, width_ft: 7.0, sill_ft: 0.0, height_ft: 9.0 };
+    let mut i = WoodShearwallInput {
+        length_ft: 54.5,
+        openings: vec![door, tub],
+        loads: Some(vec![line, dead]),
+        ..WoodShearwallInput::garage_door_example()
+    };
+    // 0.7 × 1.3. Written out: the product is not quite 0.91, and does not
+    // come back from a saved sheet as the same number.
+    i.own.f_e = Some(0.91);
+    i.own.why = "redundancy factor 1.3, ASCE 7 12.3.4".into();
+    i
+}
+
 pub struct WoodShearwall;
 
 impl Method for WoodShearwall {
@@ -105,7 +135,18 @@ impl Method for WoodShearwall {
         // factor from the code library (finding F4). Inputs are unchanged.
         // 2.1.0 (2026-12-23): every factor, table value and limit the check
         // works with is an input. Left alone, no number changes (ADR 0138).
-        MethodVersion::new(2, 1, 0)
+        // 3.0.0 (2026-12-23): narrow piers are cut for wind as well as
+        // seismic, and share by strength when their widths differ
+        // (SDPWS 4.3.3.2, 4.3.5.5.1); perforated walls take
+        // T = V h / (Co ΣLi), not V h / L; overturning is on the arm between
+        // the hold-down and the far post, with SDS and roof uplift; gypsum
+        // adds to wood panels for wind only; force transfer is the
+        // Diekmann method; a pier over the aspect limit fails the sheet.
+        // New: the hold-down, sill bolts and corner straps are picked, the
+        // plate under the post is checked, the post buckles out of the wall
+        // only unless a free length is typed, and a portal frame is a fourth
+        // way (ADR 0150).
+        MethodVersion::new(3, 0, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -114,6 +155,44 @@ impl Method for WoodShearwall {
             Port::optional("diaphragm", PortKind::Json, "Wood diaphragm"),
         ];
         PORTS
+    }
+
+    fn links(&self) -> &'static [ses_calc::LinkField] {
+        const LINKS: &[ses_calc::LinkField] = &[
+            ses_calc::LinkField::new("/sds", "SDS", "seismic.sds", ""),
+            ses_calc::LinkField::new("/cd", "Deflection amplification Cd", "seismic.cd", ""),
+        ];
+        LINKS
+    }
+
+    /// Before 3.0.0 one factor on dead load served wind and seismic, and the
+    /// hold-down's slip and the sill bolts were left out when not typed.
+    fn migrate(&self, from: MethodVersion, input: Value) -> Result<Value, CalcError> {
+        let mut input = input;
+        if from.major < 3
+            && let Some(own) = input.get_mut("own").and_then(Value::as_object_mut)
+        {
+            for (old, new) in [("f_d", "f_de"), ("f_dc", "f_dce")] {
+                if let Some(v) = own.get(old).cloned() {
+                    own.entry(new).or_insert(v);
+                }
+            }
+            own.remove("zone_aspect");
+        }
+        Ok(input)
+    }
+
+    /// A wall type: the sheathing on both sides (ADR 0079).
+    fn choice_fields(&self) -> &'static [&'static str] {
+        &["/side_a", "/side_b"]
+    }
+
+    fn choice(&self, input: &Value) -> Value {
+        ses_calc::pick_fields(input, self.choice_fields())
+    }
+
+    fn chosen_label(&self, input: &Value, _outcome: &Outcome) -> Option<String> {
+        serde_json::from_value::<WoodShearwallInput>(input.clone()).ok().map(|i| sizing::type_label(&i))
     }
 
     fn blank(&self) -> Value {
@@ -133,7 +212,22 @@ impl Method for WoodShearwall {
                 let mut out = ses_calc::own_form::in_use(assumed(&i), &i.left_out());
                 let g = ses_wood::lumber::values(i.framing_species, i.framing_grade).g;
                 out.push(InUse::new("/g_override", g, format!("NDS Table 4A, {}", i.framing_species.label())));
-                out.push(InUse::new("/end_post_unbraced_ft", i.height_ft, "the wall's height".to_string()));
+                out.push(InUse::new("/end_post_unbraced_ft", 0.0, "the sheathing holds the post along the wall".to_string()));
+                if let Ok(r) = evaluate_wood_shearwall(&i) {
+                    if let Some(b) = &r.bolts {
+                        let bare = WoodShearwallInput { bolt_allowable_lb: None, bolt_spacing_in: None, ..i.clone() };
+                        if let Some(b) = evaluate_wood_shearwall(&bare).ok().and_then(|r| r.bolts) {
+                            out.push(InUse::new("/bolt_allowable_lb", b.allowable_lb, "the NDS yield equations, with CD".to_string()));
+                        }
+                        let free = WoodShearwallInput { bolt_spacing_in: None, ..i.clone() };
+                        let spacing = evaluate_wood_shearwall(&free).ok().and_then(|r| r.bolts).map_or(b.spacing_in, |b| b.spacing_in);
+                        out.push(InUse::new("/bolt_spacing_in", spacing, "the widest usual spacing that holds".to_string()));
+                    }
+                    let slip = r.holdown.as_ref().map_or(0.0, |h| h.device.stretch_in * h.ratio.min(1.0));
+                    out.push(InUse::new("/delta_a_in", slip, "about: the hold-down's own stretch at its load, from the maker's table".to_string()));
+                }
+                out.push(InUse::new("/sds", 0.0, "no vertical seismic part, until SDS is typed or linked".to_string()));
+                out.push(InUse::new("/portal_height_ft", i.height_ft, "the wall's height".to_string()));
                 out
             })
         })
@@ -160,6 +254,10 @@ impl Method for WoodShearwall {
                 }
                 return;
             }
+        }
+        // Another kind of hold-down comes from another table.
+        if path == "/holdown_kind" && input.pointer(path) != Some(&value) {
+            ses_calc::schema::set(input, "/holdown_model", Value::Null);
         }
         // A count: 2, never 2.0.
         let value = match value.as_f64() {
@@ -190,9 +288,7 @@ impl Method for WoodShearwall {
             refresh_typed(loads, &inputs);
         }
         let result = evaluate_wood_shearwall(&parsed)?;
-        let gov = governing(&result);
-        let passes = gov.iter().all(|g| g.ok);
-        Ok(Outcome::of(&result)?.governing(gov).passes(passes))
+        Ok(Outcome::of(&result)?.governing(governing(&result)).passes(result.passes))
     }
 
     fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
@@ -225,7 +321,7 @@ mod tests {
             for kind in ["gypsum", "fiberboard", "plaster", "lumber", "wood_structural_panel"] {
                 calc.edit(&mut v, &format!("{side}/kind"), kind.into());
                 assert!(schema.validate(&v).is_empty(), "{side} {kind}: {:?}", schema.validate(&v));
-                let boxes = schema.inputs.iter().filter(|s| s.group == side[1..] && s.applies(&v)).count();
+                let boxes = schema.inputs.iter().filter(|s| s.path.starts_with(&format!("{side}/")) && s.applies(&v)).count();
                 let fields = v.pointer(side).and_then(Value::as_object).unwrap().len();
                 assert_eq!(boxes, fields, "{side} {kind}");
                 assert!(calc.run(&v, &[]).is_ok(), "{side} {kind}");
@@ -234,6 +330,27 @@ mod tests {
         calc.edit(&mut v, "/side_b/kind", Value::Null);
         assert_eq!(v["side_b"], Value::Null);
         assert_eq!(schema.inputs.iter().filter(|s| s.group == "side_b" && s.applies(&v)).count(), 1);
+    }
+
+    /// A 2 ft pier 10 ft tall is past every limit: the sheet fails, whatever
+    /// its shear.
+    #[test]
+    fn a_pier_past_the_aspect_limit_fails_the_sheet() {
+        let calc = WoodShearwall;
+        let i = WoodShearwallInput { length_ft: 2.5, wind_lb: 100.0, seismic_lb: 100.0, ..WoodShearwallInput::simple_example() };
+        let out = calc.run(&serde_json::to_value(i).unwrap(), &[]).unwrap();
+        assert_eq!(out.passes, Some(false));
+        assert!(out.governing.iter().any(|g| g.label == "Aspect ratio" && !g.ok));
+    }
+
+    #[test]
+    fn an_old_dead_load_factor_serves_wind_and_seismic_still() {
+        let calc = WoodShearwall;
+        let mut v = calc.blank();
+        v["own"] = serde_json::json!({ "f_d": 0.46, "zone_aspect": 3.0 });
+        let v = calc.migrate(MethodVersion::new(2, 1, 0), v).unwrap();
+        assert_eq!((&v["own"]["f_de"], v["own"].get("zone_aspect")), (&serde_json::json!(0.46), None));
+        assert!(calc.run(&v, &[]).is_ok());
     }
 
     #[test]
