@@ -84,18 +84,14 @@ impl Look<'_> {
     /// of any load anywhere.
     fn covers(&self, b: &ThingId, a: &ThingId) -> bool {
         let sums = |l: &Loads| {
-            let mut spread: BTreeMap<String, f64> = BTreeMap::new();
             let mut spots: BTreeMap<(i64, String), f64> = BTreeMap::new();
-            for u in &l.uniform {
-                *spread.entry(u.load.clone()).or_default() += u.plf;
-            }
             for q in &l.points {
                 *spots.entry(((q.at_in - l.first_in).round() as i64, q.load.clone())).or_default() += q.lb;
             }
-            (spread, spots)
+            spots
         };
         let (la, lb) = (self.loads(a), self.loads(b));
-        let ((sa, pa), (sb, pb)) = (sums(&la), sums(&lb));
+        let (pa, pb) = (sums(&la), sums(&lb));
         let post = self.sub.get(a).is_some_and(|t| is_post(t) || is_footing(t));
         // A point load covers only one at the same place on the same span; on
         // a post every load is at its top.
@@ -107,7 +103,16 @@ impl Look<'_> {
         };
         let high = |l: &Loads| if post { l.length_in } else { l.span_in };
         let wall = self.sub.get(a).is_some_and(is_wall);
-        (wall || high(&la) <= high(&lb) + 0.1) && spots && sa.iter().all(|(k, v)| *v <= sb.get(k).copied().unwrap_or(0.0) * 1.001 + 0.05)
+        // Line loads that come and go are compared place by place on the same
+        // span; else the most of one with the least of the other.
+        let under = |x: &BTreeMap<String, f64>, y: &BTreeMap<String, f64>| x.iter().all(|(k, v)| *v <= y.get(k).copied().unwrap_or(0.0) * 1.001 + 0.05);
+        let lines = if (la.length_in - lb.length_in).abs() < 0.1 && (la.first_in - lb.first_in).abs() < 0.1 {
+            la.stretches().into_iter().chain(lb.stretches()).all(|x| under(&la.line_at(x), &lb.line_at(x)))
+        } else {
+            let there = lb.stretches();
+            la.stretches().into_iter().all(|x| there.iter().all(|y| under(&la.line_at(x), &lb.line_at(*y))))
+        };
+        (wall || high(&la) <= high(&lb) + 0.1) && spots && lines
     }
 
     fn one_covers(&self, all: &[ThingId]) -> bool {
@@ -122,7 +127,7 @@ impl Look<'_> {
     fn load_text(&self, id: &ThingId) -> String {
         let l = self.loads(id);
         let mut out = vec![format!("{:.0} {:.0} {:.0}", l.span_in, l.length_in, l.first_in)];
-        out.extend(l.uniform.iter().map(|u| format!("{} {:.1}", u.from, u.plf)));
+        out.extend(l.uniform.iter().map(|u| format!("{} {:.1} {:.0?}", u.from, u.plf, u.part)));
         out.extend(l.points.iter().map(|p| format!("{} {:.0} at {:.0}", p.from, p.lb, p.at_in)));
         out.extend(self.unit.iter().map(|a| a.id.clone()));
         out.extend(self.sub.get(id).and_then(|t| t.props.get(openings::NOTE)).cloned());

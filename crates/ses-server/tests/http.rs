@@ -1838,24 +1838,19 @@ async fn a_size_verified_in_the_window_is_on_the_structural_set() {
     send(Method::POST, format!("{base}/things/{beam}/verify"), Some(json!({ "revision": d["revision"], "on": false }))).await;
     assert!(!schedule().await.contains(&size.to_uppercase()));
 }
-
-/// ADR 0181: a set's beams, posts, framing and windows are proposed into the
-/// 3D window, standing on its walls. Verified there, each is sized by the
-/// loads drawn, and the structural set shows that size with nothing linked
-/// by hand.
-#[tokio::test]
-async fn a_pdf_sets_beams_and_headers_are_verified_in_the_window() {
-    let h = harness();
-    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+/// The sample set with `posts` and `beams` added along its beam's line (ft),
+/// checked and built: the token, the project and the set's address.
+async fn built_sample(h: &Harness, posts: &[f64], beams: &[[f64; 2]]) -> (String, String, String) {
+    let admin = login(h, "admin@ses.test", "admin password 1").await;
     let token = admin["tokens"]["access"].as_str().unwrap().to_string();
     let send = async |method: Method, path: String, body: Option<Value>| {
-        let (status, v) = call(&h, method, &path, Some(&token), body).await;
+        let (status, v) = call(h, method, &path, Some(&token), body).await;
         assert!(status.is_success(), "{path}: {status} {v}");
         v
     };
     let client = send(Method::POST, "/api/project/clients".into(), Some(json!({ "name": "Homes", "code": "HM" }))).await;
     let project = send(Method::POST, "/api/project/projects".into(), Some(json!({ "code": "2027-101", "name": "House", "description": "", "client": client["id"] }))).await;
-    let project = project["id"].as_str().unwrap();
+    let project = project["id"].as_str().unwrap().to_string();
     let criteria = format!("/api/analysis/projects/{project}/criteria");
     let mut c = send(Method::GET, criteria.clone(), None).await["criteria"].clone();
     let surface = |id: &str, kind: &str, occupancy: &str| json!({ "id": id, "name": id, "kind": kind, "dead_psf": 15.0, "occupancy": occupancy, "live_override_psf": null, "serves": null });
@@ -1867,11 +1862,15 @@ async fn a_pdf_sets_beams_and_headers_are_verified_in_the_window() {
     let set: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
     let id = set["summary"]["id"].as_str().unwrap().to_string();
     let scan = format!("/api/draft/scans/{id}");
-    // The sample's beam ends on nothing: a person adds a post at each end.
+    // The sample's beam ends on nothing: a person adds posts, and beams that go on
+    // from it, along the same line.
     let plan = set["views"].as_array().unwrap().iter().find(|v| v["title"] == "MAIN FLOOR PLAN").unwrap();
-    for x in [3.0, 17.0] {
+    for &x in posts {
         let shape = json!({ "shape": "rect", "x0": x - 0.23, "y0": 9.77, "x1": x + 0.23, "y1": 10.23 });
         send(Method::POST, format!("{scan}/finds"), Some(json!({ "view": plan["id"], "kind": "member/column/post", "shape": shape }))).await;
+    }
+    for [a, b] in beams {
+        send(Method::POST, format!("{scan}/finds"), Some(json!({ "view": plan["id"], "kind": "member/beam", "shape": { "shape": "line", "a": [a, 10.0], "b": [b, 10.0], "width": 0.3 } }))).await;
     }
     let mut r = send(Method::GET, format!("{scan}/review"), None).await;
     for f in r["review"]["finds"].as_array_mut().unwrap() {
@@ -1879,6 +1878,23 @@ async fn a_pdf_sets_beams_and_headers_are_verified_in_the_window() {
     }
     let r = send(Method::PUT, format!("{scan}/review?version={}", r["revision"]), Some(r["review"].clone())).await;
     send(Method::POST, format!("{scan}/build?version={}", r["revision"]), None).await;
+    (token, project, scan)
+}
+
+/// ADR 0181: a set's beams, posts, framing and windows are proposed into the
+/// 3D window, standing on its walls. Verified there, each is sized by the
+/// loads drawn, and the structural set shows that size with nothing linked
+/// by hand.
+#[tokio::test]
+async fn a_pdf_sets_beams_and_headers_are_verified_in_the_window() {
+    let h = harness();
+    let (token, project, scan) = built_sample(&h, &[3.0, 17.0], &[]).await;
+    let id = scan.rsplit('/').next().unwrap();
+    let send = async |method: Method, path: String, body: Option<Value>| {
+        let (status, v) = call(&h, method, &path, Some(&token), body).await;
+        assert!(status.is_success(), "{path}: {status} {v}");
+        v
+    };
 
     let base = format!("/api/draft/projects/{project}/drawn");
     let d = send(Method::GET, base.clone(), None).await;
@@ -1925,6 +1941,46 @@ async fn a_pdf_sets_beams_and_headers_are_verified_in_the_window() {
     // Taken out of the window, a find is out of the set.
     let d = send(Method::POST, format!("{base}/things/{}/check", named(&d, "Column PN2")["id"].as_str().unwrap()), Some(json!({ "revision": d["revision"], "right": false }))).await;
     assert!(d["things"].as_array().unwrap().iter().all(|t| t["name"] != "Column PN2"));
+}
+
+/// ADR 0181: in a row of beams on posts, each post goes up to its beams and
+/// none is left without a place; what a beam carries is what the set's own
+/// sheets say, and drawing it leaves those sheets as they were.
+#[tokio::test]
+async fn beams_in_a_row_carry_in_the_window_what_they_do_in_the_set() {
+    let h = harness();
+    let (token, project, scan) = built_sample(&h, &[3.0, 17.0, 25.0], &[[17.0, 25.0]]).await;
+    let send = async |method: Method, path: String, body: Option<Value>| {
+        let (status, v) = call(&h, method, &path, Some(&token), body).await;
+        assert!(status.is_success(), "{path}: {status} {v}");
+        v
+    };
+    send(Method::POST, format!("{scan}/member-checks"), None).await;
+    let base = format!("/api/draft/projects/{project}/drawn");
+    let mut d = send(Method::GET, base.clone(), None).await;
+    d = send(Method::POST, format!("{base}/propose"), Some(json!({ "revision": d["revision"], "scan": scan.rsplit('/').next().unwrap() }))).await;
+    let scene = send(Method::GET, format!("{base}/scene"), None).await;
+    assert_eq!(scene["notes"], json!([]));
+    let runs = async || send(Method::GET, format!("/api/analysis/projects/{project}/runs"), None).await.as_array().unwrap().clone();
+    let set = runs().await;
+    assert!(set.len() > 1 && set.iter().all(|r| r["stale"] == json!(false)), "{set:?}");
+
+    let beams: Vec<Value> = d["things"].as_array().unwrap().iter().filter(|t| t["kind"] == "system/beam").cloned().collect();
+    assert_eq!(beams.len(), 2);
+    for b in &beams {
+        d = send(Method::POST, format!("{base}/things/{}/verify", b["id"].as_str().unwrap()), Some(json!({ "revision": d["revision"], "on": true }))).await;
+        let t = d["things"].as_array().unwrap().iter().find(|t| t["id"] == b["id"]).unwrap();
+        assert_eq!(t["verified"]["sheets"][0]["passes"], json!(true), "{t} {}", d["notes"]);
+    }
+    // The strips of framing on the marked beam, width and place, on both sheets.
+    let strips = |r: &Value| -> Vec<(i64, i64, i64)> {
+        let tenth = |v: &Value| (v.as_f64().unwrap_or(0.0) * 10.0).round() as i64;
+        r["input"]["loads"].as_array().unwrap().iter().map(|l| (tenth(&l["width_ft"]), tenth(&l["from_ft"]), tenth(&l["to_ft"]))).collect()
+    };
+    let all = runs().await;
+    let of = |t: &str| all.iter().find(|r| r["title"] == t).unwrap_or_else(|| panic!("no {t}"));
+    assert!(!strips(of("Beam B2-2")).is_empty());
+    assert_eq!(strips(of("Beam B2-2 (3D window)")), strips(of("Beam B2-2")));
 }
 
 /// ADR 0158: a beam mark on the generated structural sheets is sized by the

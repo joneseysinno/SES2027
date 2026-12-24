@@ -14,10 +14,8 @@ use ses_units::length::Q_PER_IN;
 use super::DraftService;
 use super::propose::{DRAWN, FROM, PROPOSED, status_word};
 use crate::drawn::{self, openings};
-use crate::scan::place::{Placed, What};
+use crate::scan::place::{Holds, Placed, What};
 
-/// How a wall or beam top and a bay may differ and still meet, in.
-const MEET_IN: f64 = 1.0;
 /// Room beside an opening for its king and trimmer.
 const PACK_IN: i64 = 3;
 
@@ -190,9 +188,8 @@ impl DraftService {
         let mut model = saved.model.clone();
         for id in &made {
             if let What::Bay { span_x, .. } = x.what {
-                let links = bay_links(&now, id, level, span_x);
                 if let Some(t) = model.things.iter_mut().find(|t| t.id == *id) {
-                    t.rels.extend(links);
+                    t.props.extend(x.said.iter().cloned());
                     if let Some(sx) = span_x {
                         t.props.insert("span".into(), if sx { "x" } else { "y" }.into());
                     }
@@ -210,6 +207,48 @@ impl DraftService {
         }
         self.mark_proposed(p, stage, x, &saved, model, &made)?;
         Ok(made.len())
+    }
+
+    /// Say what holds up each bay, beam and wall that is `new`, as the set
+    /// reads it: a truss bay is on its bearing walls, not on every partition
+    /// under it, and an upper wall on the one below.
+    pub(super) fn link_holds(&self, p: &Principal, project: NodeRef, new: &dyn Fn(&ThingId) -> bool, holds: &Holds) -> SesResult<()> {
+        let (saved, now) = self.now(p, project)?;
+        let mut drawn: BTreeMap<NodeRef, Vec<ThingId>> = BTreeMap::new();
+        for f in holds.iter().flat_map(|(f, on)| on.iter().chain([f])) {
+            if !drawn.contains_key(f) {
+                let things = self.drawn_from(*f)?.into_iter().map(|n| ThingId::new(n.to_string())).filter(|t| now.sub.get(t).is_some());
+                drawn.insert(*f, things.collect());
+            }
+        }
+        let is = |t: &ThingId, w: &str| now.sub.get(t).is_some_and(|t| t.kind.as_str().contains(w));
+        let mut model = saved.model.clone();
+        for (f, on) in holds {
+            let under: Vec<&ThingId> = on.iter().flat_map(|h| &drawn[h]).collect();
+            for id in drawn[f].iter().filter(|t| new(t)) {
+                let (Some(t), Some(me)) = (model.things.iter_mut().find(|t| t.id == *id), now.boxed(id)) else { continue };
+                if is(id, "beam") {
+                    // It is on what it touches; of walls, those the set says.
+                    let keep = |r: &Constraint| r.meaning != Meaning::BearsOn || !is(&r.to, "wall") || under.contains(&&r.to);
+                    if t.rels.iter().any(|r| r.meaning == Meaning::BearsOn && keep(r)) {
+                        t.rels.retain(keep);
+                    }
+                    continue;
+                }
+                let wall = is(id, "wall");
+                if !wall && !t.props.contains_key(FROM) {
+                    continue;
+                }
+                for &u in &under {
+                    let Some(b) = now.boxed(u).filter(|b| (0..2).all(|k| overlap(&me, b, k) > -18.0)) else { continue };
+                    if (is(u, "wall") || !wall && (is(u, "beam") || is(u, "roof"))) && !t.rels.iter().any(|r| r.meaning == Meaning::BearsOn && r.to == *u) {
+                        t.rels.push(bears_on(u, "top", me.0[2] - b.1[2]));
+                    }
+                }
+            }
+        }
+        self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
+        Ok(())
     }
 
     /// Say where `made` came from and link it to its find.
@@ -293,31 +332,6 @@ impl DraftService {
 
 fn drawn_edge(x: &Placed, thing: NodeRef) -> NewEdge {
     NewEdge::new(DRAWN, vec![Endpoint::new("find", x.find), Endpoint::new("thing", thing)]).attr("kind", x.kind.clone())
-}
-
-/// What bay `id` bears on: the walls and beams of its storey that run across
-/// its span at its underside. Its bearing walls only, when any is.
-fn bay_links(now: &Now, id: &ThingId, level: &ThingId, span_x: Option<bool>) -> Vec<Constraint> {
-    let Some(me) = now.boxed(id) else { return Vec::new() };
-    let mut out = Vec::new();
-    for t in &now.sub.things {
-        let k = t.kind.as_str();
-        let (wall, beam) = (k.starts_with("wall"), k.contains("beam"));
-        if !(wall || beam) || t.place.as_ref().is_none_or(|p| p.on != *level) {
-            continue;
-        }
-        let Some(b) = now.boxed(&t.id) else { continue };
-        let runs_x = b.1[0] - b.0[0] >= b.1[1] - b.0[1];
-        if span_x == Some(runs_x) || overlap(&me, &b, usize::from(!runs_x)) < 12.0 || overlap(&me, &b, usize::from(runs_x)) <= 0.0 {
-            continue;
-        }
-        // Joists hang in a beam that is flush with them, or lie over it.
-        let faces = [("top", b.1[2]), ("bottom", b.0[2])];
-        if let Some((face, z)) = faces.into_iter().take(if beam { 2 } else { 1 }).find(|(_, z)| (me.0[2] - z).abs() <= MEET_IN) {
-            out.push(bears_on(&t.id, face, me.0[2] - z));
-        }
-    }
-    out
 }
 
 /// Where a post stands in the wall under the end of beam `id`, the post

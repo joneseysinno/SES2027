@@ -112,7 +112,7 @@ impl DrawnLoads {
                 loads(&sub, &solved, &surfaces, &id)
             };
             if beam && !hole {
-                let n = l.supports.len();
+                let n = l.places;
                 if n != 2 {
                     return Err(SesError::Invalid(format!("{} bears on {n} things. SES sizes a beam between two supports: put one under each end, or split it over the middle one.", name(&id))));
                 }
@@ -121,6 +121,7 @@ impl DrawnLoads {
                     return Err(SesError::Invalid(format!("{} runs {:.1} ft past a support. Start its sheet by hand, with the overhang.", name(&id), past / 12.0)));
                 }
             }
+            let l = if beam { l } else { l.heaviest_foot() };
             let weight = l.totals().values().sum::<f64>() * if beam { l.span_in } else { 1.0 };
             from.extend(l.read.iter().cloned());
             if worst.as_ref().is_none_or(|(w, _)| weight > *w) {
@@ -131,8 +132,8 @@ impl DrawnLoads {
         let ft = |v: f64| (v / 12.0 * 1000.0).round() / 1000.0;
         // Rows with the same source and area are one, a case for each load.
         let mut rows: Vec<TypedLoad> = Vec::new();
-        let mut put = |from: &ThingId, area: Option<&Tributary>, load: &str, amount: f64, unit: &str, x_ft: Option<f64>| {
-            let mut r = TypedLoad { label: name(from), drawn: true, x_ft, ..Default::default() };
+        let mut put = |from: &ThingId, area: Option<&Tributary>, load: &str, amount: f64, unit: &str, x_ft: Option<f64>, part: Option<[f64; 2]>| {
+            let mut r = TypedLoad { label: name(from), drawn: true, x_ft, from_ft: part.map(|p| p[0]), to_ft: part.map(|p| p[1]), ..Default::default() };
             let (mut amount, mut unit) = (amount, unit);
             if let Some(a) = area
                 && let Some(s) = surfaces.iter().find(|s| s.id == a.surface)
@@ -144,7 +145,7 @@ impl DrawnLoads {
                 r.label = format!("{}: {}", r.label, s.name);
                 (amount, unit) = (s.psf.iter().find(|(l, _)| l == load).map_or(0.0, |p| p.1), "psf");
             }
-            let key = |o: &TypedLoad| (o.label.clone(), o.surface_id.clone(), o.width_ft.to_bits(), o.height_ft.map(f64::to_bits), o.x_ft.map(f64::to_bits));
+            let key = |o: &TypedLoad| (o.label.clone(), o.surface_id.clone(), o.width_ft.to_bits(), [o.height_ft, o.x_ft, o.from_ft, o.to_ft].map(|v| v.map(f64::to_bits)));
             match rows.iter_mut().find(|o| key(o) == key(&r) && o.amount(load).is_none()) {
                 Some(o) => o.cases.push(CaseAmount::new(load, amount, unit)),
                 None => {
@@ -157,18 +158,21 @@ impl DrawnLoads {
             "beam/span_ft" => {}
             "beam/loads" | "wall/areas" | "wall/top" => {
                 for u in &l.uniform {
-                    put(&u.from, u.area.as_ref(), &u.load, u.plf, "plf", None);
+                    let part = u.part.map(|p| p.map(|x| ft((x - l.first_in).clamp(0.0, l.span_in))));
+                    if part.is_none_or(|[a, b]| b - a > 0.01) {
+                        put(&u.from, u.area.as_ref(), &u.load, u.plf, "plf", None, part);
+                    }
                 }
                 // A foot of a wall or a strip has no place for a point load;
                 // verifying it says so.
                 for q in l.points.iter().filter(|_| beam) {
                     let x = ((q.at_in - l.first_in) / 12.0).clamp(0.0, l.span_in / 12.0);
-                    put(&q.from, None, &q.load, q.lb, "lb", Some((x * 1000.0).round() / 1000.0));
+                    put(&q.from, None, &q.load, q.lb, "lb", Some((x * 1000.0).round() / 1000.0), None);
                 }
             }
             "post/areas" | "pad/areas" => {
                 for q in &l.points {
-                    put(&q.from, q.area.as_ref(), &q.load, q.lb, "lb", None);
+                    put(&q.from, q.area.as_ref(), &q.load, q.lb, "lb", None, None);
                 }
             }
             _ => return Err(SesError::Invalid(format!("\"{PREFIX}{what}\" is not something the drawing works out"))),

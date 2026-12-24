@@ -85,7 +85,7 @@ impl DraftService {
             };
             // Members, framing and openings go where the set's own builder
             // puts them, after the walls they stand on (ADR 0181).
-            let mut placed = crate::scan::place::placed(&dto.views, &review, &dto.facts);
+            let (mut placed, holds) = crate::scan::place::placed(&dto.views, &review, &dto.facts);
             let theirs: std::collections::BTreeSet<NodeRef> = placed.iter().map(|x| x.find).collect();
             let mut rest = dto.views.clone();
             rest.iter_mut().for_each(|v| v.finds.retain(|f| !theirs.contains(&f.id)));
@@ -98,6 +98,7 @@ impl DraftService {
             if saved.revision != revision {
                 return Err(SesError::Conflict(format!("The model changed since you opened it (revision {} is newer than {revision}). Reload.", saved.revision)));
             }
+            let before = saved.model.clone();
             let mut model = saved.model.clone();
             let mut gone: Vec<ThingId> = Vec::new();
             let mut kept: BTreeMap<NodeRef, ThingId> = BTreeMap::new();
@@ -225,6 +226,7 @@ impl DraftService {
             placed.retain(|x| x.status != Status::Rejected);
             let stage = super::members3d::Stage { project, set: &dto.summary.name, levels: &level_of, shift_in: plan.shift_in };
             drawn_n += self.draw_placed(p, &stage, &placed, &mut notes)?;
+            self.link_holds(p, project, &|t| before.get(t).is_none(), &holds)?;
             notes.insert(0, format!("Proposed {drawn_n} new things on {} levels from \"{}\"; {} were there already.", plan.levels.len(), dto.summary.name, kept.len()));
             let saved = self.system().load(p, project)?;
             self.drawn_of(project, &saved)

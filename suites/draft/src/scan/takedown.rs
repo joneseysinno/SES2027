@@ -14,7 +14,7 @@
 use std::collections::BTreeSet;
 
 use ses_ports::SurfaceLoads;
-use ses_system::{Model, Solved, Thing, ThingId};
+use ses_system::{Meaning, Model, Solved, Thing, ThingId};
 
 use super::PIECE_OF;
 use crate::drawn::world_box;
@@ -36,6 +36,9 @@ const ON_POST: f64 = 0.8;
 const SPOT: f64 = 5.0;
 /// A pier between two openings no wider than this is one load, ft.
 const PIER: f64 = 4.0;
+
+/// Storeys of wall over a line that are followed down it.
+const NO_WALLS: usize = 4;
 
 /// The surfaces a load can come from, as [`SurfaceLoads::kind`] says it.
 pub const ROOF: &str = "roof";
@@ -204,6 +207,9 @@ pub(crate) struct Bay {
     pub(crate) roof: bool,
     pub(crate) attic: bool,
     pub(crate) on: Option<ThingId>,
+    /// What it was said to bear on, where that is said (the 3D window);
+    /// `None`: whatever crosses it.
+    only: Option<BTreeSet<ThingId>>,
 }
 
 /// A line that holds a bay up: a bearing wall, a beam, a girder truss.
@@ -277,6 +283,68 @@ pub(crate) fn is_post(t: &Thing) -> bool {
     t.kind.as_str().starts_with("member/column")
 }
 
+/// The 3D window's model `sub` in the words of a built set, so its framing is
+/// taken down by the same rules; `None` when no framing in it says which way
+/// it spans. Things keep their places in the list, and are named by their id.
+/// A wall is a bearing wall when framing bears on it.
+pub fn window(sub: &Model, solved: &Solved) -> Option<Model> {
+    let area = |t: &Thing| t.kind.as_str().starts_with("roof") || t.kind.as_str().starts_with("floor");
+    let framing = |t: &Thing| area(t) && (prop(t, "span").is_some() || is_one_truss(t));
+    if !sub.things.iter().any(|t| area(t) && prop(t, "span").is_some()) {
+        return None;
+    }
+    let level = |t: &Thing| t.kind.as_str() == crate::drawn::LEVEL;
+    let mut levels: Vec<usize> = (0..sub.things.len()).filter(|&i| level(&sub.things[i])).collect();
+    levels.sort_by_key(|&i| solved.poses.get(i).map_or(0, |p| p.pos[2]));
+    // A storey goes by its largest floor, as in a set.
+    let stands = |t: &Thing, l: usize| t.place.as_ref().is_some_and(|p| p.on == sub.things[l].id);
+    let size = |i: usize| solved.bodies.get(i).map_or(0.0, |b| b.sizes()[..2].iter().map(|l| l.quanta() as f64).product::<f64>());
+    let storey: Vec<ThingId> = levels
+        .iter()
+        .map(|&l| {
+            let slab = (0..sub.things.len()).filter(|&i| sub.things[i].kind.as_str().starts_with("floor") && !framing(&sub.things[i]) && stands(&sub.things[i], l)).max_by(|&a, &b| size(a).total_cmp(&size(b)));
+            sub.things[slab.unwrap_or(l)].id.clone()
+        })
+        .collect();
+    let bearing: BTreeSet<&ThingId> = sub.things.iter().filter(|t| framing(t)).flat_map(|t| &t.rels).filter(|r| r.meaning == Meaning::BearsOn).map(|r| &r.to).collect();
+    let things = sub
+        .things
+        .iter()
+        .map(|t| {
+            let mut out = t.clone();
+            out.name = t.id.to_string();
+            let Some(k) = levels.iter().position(|&l| stands(t, l)) else { return out };
+            if t.id == storey[k] {
+                if let (Some(p), Some(under)) = (&mut out.place, k.checked_sub(1).map(|j| &storey[j])) {
+                    p.on = under.clone();
+                }
+                return out;
+            }
+            out.parent = Some(storey[k].clone());
+            if framing(t) {
+                if t.kind.as_str().starts_with("floor") {
+                    out.props.insert("what".into(), format!("floor {}", prop(t, "what").unwrap_or_default()));
+                }
+                out.kind = "member/truss".into();
+            } else if area(t) {
+                out.props.insert(PIECE_OF.into(), storey[k].to_string());
+            } else if is_wall(t) {
+                out.props.insert("bearing".into(), bearing.contains(&t.id).to_string());
+            } else if t.kind.as_str().contains("beam") {
+                out.kind = "member/beam".into();
+            }
+            out
+        })
+        .collect();
+    Some(Model { things })
+}
+
+/// One truss of its own, a girder or a drag truss: what it brings its
+/// supports is its maker's to say.
+pub(crate) fn is_one_truss(t: &Thing) -> bool {
+    prop(t, "span").is_none() && prop(t, "what").is_some_and(|w| w.contains("truss"))
+}
+
 impl<'a> Takedown<'a> {
     /// `model` is one built set: its takeoff and what is in it.
     pub fn new(model: &'a Model, solved: &Solved) -> Self {
@@ -309,12 +377,23 @@ impl<'a> Takedown<'a> {
                     roof: !k.contains("joist") && !what.contains("floor"),
                     attic: what.contains("attic"),
                     on: storey_of(model, t),
+                    only: None,
                 });
             } else if (is_wall(t) && prop(t, "bearing") == Some("true")) || is_beam(t) || (bay && what.contains("girder")) {
                 lines.push(Line { id: t.id.clone(), at, axis: at.long(), on: storey_of(model, t) });
             }
         }
         Takedown { model, plans, bays, lines }
+    }
+
+    /// The framing drawn in the 3D window ([`window`]): a bay bears on what
+    /// its links say.
+    pub fn linked(model: &'a Model, solved: &Solved) -> Self {
+        let mut out = Self::new(model, solved);
+        for b in &mut out.bays {
+            b.only = model.get(&b.id).map(|t| t.rels.iter().filter(|r| r.meaning == Meaning::BearsOn).map(|r| r.to.clone()).collect());
+        }
+        out
     }
 
     pub fn plan(&self, id: &ThingId) -> Option<Plan> {
@@ -461,6 +540,7 @@ impl<'a> Takedown<'a> {
         let mut hit: Vec<&Line> = self
             .lines
             .iter()
+            .filter(|l| bay.only.as_ref().is_none_or(|o| o.contains(&l.id)))
             .filter(|l| l.axis == a && l.on == bay.on && l.at.lo[a] - 0.3 <= t && t <= l.at.hi[a] + 0.3)
             .filter(|l| l.at.mid(s) > bay.at.lo[s] - HUNG && l.at.mid(s) < bay.at.hi[s] + HUNG)
             .collect();
@@ -532,7 +612,7 @@ impl<'a> Takedown<'a> {
             }
         }
         // A bearing wall of the next storey on this line brings its own.
-        if depth < 4
+        if depth < NO_WALLS
             && let Some(up) = self.above(on)
             && let Some(w) = self.lines.iter().find(|l| {
                 l.on.as_ref() == Some(up) && l.axis == axis && (l.at.mid(across) - p).abs() < 0.5 && l.at.lo[axis] <= t && t <= l.at.hi[axis] && self.model.get(&l.id).is_some_and(is_wall)
@@ -599,24 +679,38 @@ impl<'a> Takedown<'a> {
         if out.span <= 0.0 {
             return None;
         }
-        // Walk the span; strips that go on unchanged are one.
-        let n = (out.span / STEP).ceil().max(1.0) as usize;
-        let step = out.span / n as f64;
+        let mut open = self.walk(on.as_ref(), axis, line, [s0, s1], &mut out.from, 0);
+        if over > 0.05 {
+            open.push(Strip { label: "Wall over".into(), surface: WALL, width: over, from: 0.0, to: out.span });
+        }
+        out.strips = open;
+        Some(out)
+    }
+
+    /// The strips along a line from `s0` to `s1`; one that goes on unchanged
+    /// is one strip.
+    fn walk(&self, on: Option<&ThingId>, axis: usize, line: f64, [s0, s1]: [f64; 2], from: &mut BTreeSet<ThingId>, depth: usize) -> Vec<Strip> {
+        let n = ((s1 - s0) / STEP).ceil().max(1.0) as usize;
+        let step = (s1 - s0) / n as f64;
         let mut open: Vec<Strip> = Vec::new();
         for k in 0..n {
             let (a, b) = (k as f64 * step, (k + 1) as f64 * step);
-            for (label, surface, width) in self.strips_at(on.as_ref(), axis, line, s0 + (a + b) / 2.0, &mut out.from, 0) {
+            for (label, surface, width) in self.strips_at(on, axis, line, s0 + (a + b) / 2.0, from, depth) {
                 match open.iter_mut().find(|s| s.label == label && s.surface == surface && (s.width - width).abs() < 0.05 && (s.to - a).abs() < 1e-6) {
                     Some(s) => s.to = b,
                     None => open.push(Strip { label, surface, width, from: a, to: b }),
                 }
             }
         }
-        if over > 0.05 {
-            open.push(Strip { label: "Wall over".into(), surface: WALL, width: over, from: 0.0, to: out.span });
-        }
-        out.strips = open;
-        Some(out)
+        open
+    }
+
+    /// The bays alone on a wall or beam, all along it: what else is on it
+    /// comes by its own links.
+    pub fn framing(&self, id: &ThingId, from: &mut BTreeSet<ThingId>) -> Vec<Strip> {
+        let Some((t, at)) = self.model.get(id).zip(self.plan(id)) else { return Vec::new() };
+        let axis = at.long();
+        self.walk(storey_of(self.model, t).as_ref(), axis, at.mid(1 - axis), [at.lo[axis], at.hi[axis]], from, NO_WALLS)
     }
 
     /// The bearing wall over a footing's line at `t` along it: the lowest

@@ -12,6 +12,7 @@ use ses_ports::NodeRef;
 use ses_system::{Model, ThingId, builtin, solve};
 use ses_units::length::Q_PER_FT;
 
+use super::takedown::Takedown;
 use super::{BuildFind, BuildView, FindPick, FindShape, ScanReview, ScanViewDto, SetFactsDto, Status, build, frame, is_layout, storey_of};
 
 /// How far below a beam its storey's floor has to be, ft.
@@ -43,11 +44,16 @@ pub struct Placed {
     /// The height a person typed for what it bears on, ft over its floor.
     pub bears: Option<f64>,
     pub what: What,
+    /// What its framing is (`what`, `spacing_in`), as the set says it.
+    pub said: Vec<(String, String)>,
 }
+
+/// What holds what up in the set, by find: its bays, beams and walls.
+pub type Holds = BTreeMap<NodeRef, BTreeSet<NodeRef>>;
 
 /// Every member, bay and opening of the set nobody rejected, posts first
 /// and bays last, so what holds a thing up is drawn before it.
-pub fn placed(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -> Vec<Placed> {
+pub fn placed(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -> (Vec<Placed>, Holds) {
     let picks: BTreeMap<NodeRef, &FindPick> = review.finds.iter().map(|p| (p.id, p)).collect();
     let roles = frame::wall_roles(views, review, facts);
     // Bays under the roof, by the rule the set's own sheets go by; the
@@ -86,9 +92,9 @@ pub fn placed(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -
     let floors = set.iter().filter(|v| !is_layout(&v.title) && !v.finds.is_empty() && storey_of(&v.title).is_none_or(|s| s != 0 && s != 3)).count();
     let built = build("Placed", ThingId::new("placed"), &ThingId::new("set"), &set, &frame::heights(facts, floors));
     let mut model = Model { things: built.things };
-    let Some(top) = model.things.first_mut() else { return Vec::new() };
+    let Some(top) = model.things.first_mut() else { return Default::default() };
     top.parent = None;
-    let Ok(lib) = builtin() else { return Vec::new() };
+    let Ok(lib) = builtin() else { return Default::default() };
     let solved = solve(&model, &lib);
     let ft = |v: f64| v / Q_PER_FT as f64;
     let boxed = |i: usize| {
@@ -113,7 +119,7 @@ pub fn placed(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -
             continue;
         }
         let prop = |k: &str| f.props.iter().rev().find(|(x, _)| x == k).map(|(_, v)| v.as_str());
-        let mut put = |storey: u32, what: What| {
+        let mut put = |i: usize, storey: u32, what: What| {
             out.push(Placed {
                 find: f.id,
                 key: f.key.clone(),
@@ -123,6 +129,7 @@ pub fn placed(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -
                 status: picks.get(&f.id).map_or(Status::Unchecked, |p| p.status),
                 bears: prop("bears_ft").and_then(|v| v.parse().ok()).filter(|h| *h > 0.5),
                 what,
+                said: ["what", "spacing_in"].into_iter().filter_map(|k| Some((k.to_string(), model.things[i].props.get(k)?.clone()))).collect(),
             })
         };
         // A split bay's other pieces are `<id>#2`, `<id>#3`.
@@ -138,22 +145,22 @@ pub fn placed(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -
                 let (Some(wall), Some(s)) = (wall, model.things[i].parent.as_ref().and_then(|w| model.index(w)).and_then(|w| storey(boxed(w).0[2], 0.0))) else { continue };
                 let foot = model.things[i].parent.as_ref().and_then(|w| model.index(w)).map_or(0.0, |w| boxed(w).0[2]);
                 let runs_x = hi[0] - lo[0] >= hi[1] - lo[1];
-                put(s, What::Opening { wall, mid, width: if runs_x { hi[0] - lo[0] } else { hi[1] - lo[1] }, height: hi[2] - lo[2], head: hi[2] - foot });
+                put(i, s, What::Opening { wall, mid, width: if runs_x { hi[0] - lo[0] } else { hi[1] - lo[1] }, height: hi[2] - lo[2], head: hi[2] - foot });
             } else if k.starts_with("member/column") {
                 let Some(s) = storey(lo[2], 0.0) else { continue };
-                put(s, What::Post { at: mid });
+                put(i, s, What::Post { at: mid });
             } else if let Some(opening) = hung.filter(|_| k.contains("header")) {
                 let Some(s) = storey(lo[2], HEADROOM) else { continue };
-                put(s, What::Header { opening });
+                put(i, s, What::Header { opening });
             } else if (k.starts_with("member/beam") && !k.contains("lintel")) || k.contains("truss") {
                 let Some(s) = storey(lo[2], HEADROOM) else { continue };
                 if matches!(f.shape, FindShape::Rect { .. }) || k.contains("joist") || k.contains("rafter") || k.contains("truss") {
                     let roof = roofs.contains(&f.id) || prop("plan") == Some("roof");
-                    put(s, What::Bay { at: [lo[0], lo[1], hi[0], hi[1]], roof, span_x: prop("span").map(|v| v == "x") });
+                    put(i, s, What::Bay { at: [lo[0], lo[1], hi[0], hi[1]], roof, span_x: prop("span").map(|v| v == "x") });
                 } else if hi[0] - lo[0] >= hi[1] - lo[1] {
-                    put(s, What::Beam { a: [lo[0], mid[1]], b: [hi[0], mid[1]] });
+                    put(i, s, What::Beam { a: [lo[0], mid[1]], b: [hi[0], mid[1]] });
                 } else {
-                    put(s, What::Beam { a: [mid[0], lo[1]], b: [mid[0], hi[1]] });
+                    put(i, s, What::Beam { a: [mid[0], lo[1]], b: [mid[0], hi[1]] });
                 }
             }
         }
@@ -165,5 +172,14 @@ pub fn placed(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -
         What::Beam { .. } => 3,
         What::Bay { .. } => 4,
     });
-    out
+    let find: BTreeMap<&str, NodeRef> = made.iter().map(|(f, t)| (t.as_str(), *f)).collect();
+    let find = |t: &ThingId| find.get(t.as_str().split('#').next().unwrap_or_default()).copied();
+    let down = Takedown::new(&model, &solved);
+    let mut holds = Holds::new();
+    for t in &model.things {
+        if let Some(f) = find(&t.id) {
+            holds.entry(f).or_default().extend(down.under(&t.id).iter().filter_map(find).filter(|h| *h != f));
+        }
+    }
+    (out, holds)
 }

@@ -11,8 +11,12 @@ The 3D window is the source of truth (0180), but proposing a set drew only its w
 
 - "Propose into the model" also draws posts, beams, bays of joists, rafters and trusses, and the doors, windows and openings in walls. Each is linked to its find, so its size reaches the structural set.
 - **Where they go comes from the set's own builder** (`scan::place` runs `scan::build` with nothing saved), so there is one rule for which walls a beam sits on. Heights are taken from the walls drawn in the window, which may be taller or shorter than the set's.
-- **What bears on what is said as it is drawn.** A beam bears on what is under it. A bay bears on the walls and beams that run across its span, not on those along it. Where a post stands in the wall under a beam's end, the post takes that end.
+- **What bears on what is said as it is drawn.** A beam bears on what is under it. A bay bears on what the set's takedown (0164) says holds it: its bearing walls, beams and girders, not every partition under it. An upper wall bears on the wall below it. Where a post stands in the wall under a beam's end, the post takes that end.
 - A bay is a plain roof or floor box in the window. It is there to carry load, and takes roof or floor load by the same rule the set's sheets use.
+- **One takedown for framing.** Framing that says which way it spans is taken down in the window by the set's own rules, foot by foot along the wall or beam, with the loft floor inside attic trusses. The window's links say which of the walls and beams under it hold it. A first version shared a bay evenly between everything it touched: on the Bailey set that gave a beam 1.1 ft of roof where the set gives 15.8 ft.
+- A girder or drag truss brings nothing by itself. It is named on what holds it, for its maker's reaction.
+- A carried member brings each of two supports its reaction, not half. Walls that meet at a corner under a beam's end are one support.
+- A post goes up to its beam or the beam's end follows the post, never both: said of the same two, neither has a place.
 - A header is not drawn on its own: its opening frames it. The header's find is linked to that opening.
 - A sheet started in the window for a thing from a set says "(3D window)" in its title, because the set may already have a sheet for the same mark.
 
