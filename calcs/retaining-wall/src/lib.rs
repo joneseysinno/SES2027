@@ -16,6 +16,7 @@ pub mod describe;
 pub mod design;
 pub mod detail;
 mod empirical;
+mod opened;
 mod explain;
 pub mod fbd;
 pub mod inputs;

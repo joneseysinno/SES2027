@@ -9,6 +9,9 @@ scope section 1613.1.1 effective seismic weight snow; table 1807.1.6.4 empirical
 sym pf pf snow.flat_roof
 sym A A seismic.site_elevation_kft
 sym pws p[sE] seismic.snow_psf
+sym t t wall.thickness
+sym sv s[v] rebar.spacing
+sym nh n[h] rebar.count
 
 gone sec 1608.2.1 | Utah ground snow loads struck by H.B. 65 (2026): pg is the risk-targeted ASCE 7-22 value (ASCE Hazard Tool) ?
 gone tab 7.2-9 | Utah table of selected jurisdictions struck from the IBC by H.B. 65 (2026); the same table stays in the IRC (Table R301.2(3)) ?

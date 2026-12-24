@@ -887,7 +887,9 @@
           "q_heel": 367.5981481481478,
           "q_toe": 1291.8685185185184,
           "r_bot": 275.625,
+          "r_bot_e": 0.0,
           "r_top": 0.0,
+          "r_top_e": 0.0,
           "steps": [
             {
               "check": null,
@@ -1058,6 +1060,10 @@
             },
             {
               "check": {
+                "of": [
+                  1.5,
+                  4.841033227127903
+                ],
                 "ok": true,
                 "ratio": 0.3098512093646428,
                 "text": "FS = 4.84 ≥ 1.50"
@@ -1086,6 +1092,10 @@
             },
             {
               "check": {
+                "of": [
+                  1.5,
+                  1.6643561955084094
+                ],
                 "ok": true,
                 "ratio": 0.9012493864282437,
                 "text": "FS = 1.66 ≥ 1.50"
@@ -1095,6 +1105,12 @@
               "n": "3.2",
               "note": "ΣV is dead load plus Pₐᵥ. If sliding governs, a shear key below the footing, a wider heel or a rougher base (higher μ from the report) are the usual fixes; a key is not designed here. A basement floor slab cast against the stem can hold the base instead: turn on the slab option.",
               "refs": [
+                {
+                  "confirm": false,
+                  "loc": "1807.2.3",
+                  "source": "Ibc",
+                  "title": "Safety factor against sliding"
+                },
                 {
                   "confirm": true,
                   "loc": "§12-6",
@@ -1108,6 +1124,10 @@
             },
             {
               "check": {
+                "of": [
+                  1291.8685185185184,
+                  1500.0
+                ],
                 "ok": true,
                 "ratio": 0.8612456790123456,
                 "text": "q_max = 1,292 ≤ q_a = 1,500 psf ;  e = 0.287 ≤ B/6 = 0.500 ft"
@@ -1117,6 +1137,12 @@
               "n": "3.3",
               "note": "Every service case is checked: dead load only (the lightest, which puts the resultant nearest the toe) and with live, roof live or snow. The resultant in the middle third keeps the whole base in compression and limits tilting. Settlement is not evaluated.",
               "refs": [
+                {
+                  "confirm": false,
+                  "loc": "13.3.1.1",
+                  "source": "Aci",
+                  "title": "Base area from unfactored loads and permissible bearing pressure"
+                },
                 {
                   "confirm": false,
                   "loc": "§8-10",
@@ -1201,9 +1227,9 @@
               "refs": [
                 {
                   "confirm": false,
-                  "loc": "Table 5.3.1, Eq. (5.3.1f), 5.3.8",
+                  "loc": "Table 5.3.1",
                   "source": "Aci",
-                  "title": "Load combinations; load factor on H"
+                  "title": "Eq. (5.3.1f), 5.3.8; load factor on H"
                 },
                 {
                   "confirm": false,
@@ -1258,6 +1284,10 @@
             },
             {
               "check": {
+                "of": [
+                  6191.753528874617,
+                  43244.180634705895
+                ],
                 "ok": true,
                 "ratio": 0.14318119659100179,
                 "text": "M_u = 0.52 ≤ φM_n = 3.60 kip-ft/ft"
@@ -1267,6 +1297,12 @@
               "n": "5.4",
               "note": "The A_se treatment of axial load is accurate for light compression (P_u = 668 lb/ft is 0.2% of f′c A_g). The section is tension-controlled.",
               "refs": [
+                {
+                  "confirm": false,
+                  "loc": "7.5.1.1",
+                  "source": "Aci",
+                  "title": "φM_n ≥ M_u"
+                },
                 {
                   "confirm": false,
                   "loc": "R11.8.3.1",
@@ -1316,6 +1352,10 @@
             },
             {
               "check": {
+                "of": [
+                  361.0,
+                  2538.3375119053662
+                ],
                 "ok": true,
                 "ratio": 0.1422190698860297,
                 "text": "V_u = 361 ≤ φV_c = 2,538 lb/ft"
@@ -1330,6 +1370,12 @@
                   "loc": "7.4.3.2",
                   "source": "Aci",
                   "title": "Critical section at d from the face of support"
+                },
+                {
+                  "confirm": false,
+                  "loc": "7.5.1.1",
+                  "source": "Aci",
+                  "title": "φV_n ≥ V_u"
                 },
                 {
                   "confirm": false,
@@ -1356,6 +1402,10 @@
             },
             {
               "check": {
+                "of": [
+                  0.1728,
+                  0.20000000000000004
+                ],
                 "ok": true,
                 "ratio": 0.8639999999999999,
                 "text": "A_s = 0.200 ≥ 0.173 in²/ft"
@@ -1384,6 +1434,10 @@
             },
             {
               "check": {
+                "of": [
+                  0.002,
+                  0.0020833333333333337
+                ],
                 "ok": true,
                 "ratio": 0.9599999999999999,
                 "text": "ρ_t = 0.0021 ≥ 0.0020"
@@ -1412,8 +1466,12 @@
             },
             {
               "check": {
+                "of": [
+                  12.0,
+                  18.0
+                ],
                 "ok": true,
-                "ratio": null,
+                "ratio": 0.6666666666666666,
                 "text": "curtain 12.00 ≤ 18.00 in., horizontal 12.00 ≤ 18.00 in."
               },
               "formula": "s ≤ min(3h, 18 in.) ;  s ≤ min[15(40,000/fₛ) − 2.5c_c, 12(40,000/fₛ)] ;  fₛ = M_service / (A_s j d) ≤ ⅔f_y ;  c_c = clear cover from the tension face to the curtain",
@@ -1474,6 +1532,10 @@
             },
             {
               "check": {
+                "of": [
+                  6.0,
+                  8.0
+                ],
                 "ok": true,
                 "ratio": 0.75,
                 "text": "h = 8.00 in. ≥ 6.00 in."
@@ -1496,6 +1558,10 @@
             },
             {
               "check": {
+                "of": [
+                  6.0,
+                  6.25
+                ],
                 "ok": true,
                 "ratio": 0.96,
                 "text": "ℓ_dh = 6.00 ≤ 6.25 in. available"
@@ -1524,7 +1590,7 @@
                   "title": "Modification factors for hooked bars"
                 }
               ],
-              "result": "ℓ_dh = 6.00 in. (≥ 8d_b = 4.00 in., 6 in.) ;  available = 6.25 in.",
+              "result": "ℓ_dh = 5.63 in., less than the least length max(8d_b, 6 in.) = 6.00 in., which is used ;  available = 6.25 in.",
               "subst": "s = 12.00 in. ≥ 6d_b = 3.00 in. → ψ_r = 1.0 ;  ℓ_dh = 60,000 × 1.0 × 1.0 × 1.0 × 0.800 × 0.500^1.5 / (55 × √3,000) ;  available = 10.00 − 3.00 − 0.750",
               "title": "Development of the stem bars into the footing (standard hook)"
             },
@@ -1565,9 +1631,9 @@
               "refs": [
                 {
                   "confirm": false,
-                  "loc": "Table 5.3.1, Eq. (5.3.1c), 5.3.8",
+                  "loc": "Table 5.3.1",
                   "source": "Aci",
-                  "title": "Load combinations"
+                  "title": "Eq. (5.3.1c), 5.3.8, load combinations"
                 },
                 {
                   "confirm": false,
@@ -1588,6 +1654,10 @@
             },
             {
               "check": {
+                "of": [
+                  7442.615579584321,
+                  100384.70588235294
+                ],
                 "ok": true,
                 "ratio": 0.07414093127200853,
                 "text": "M_u = 0.62 ≤ φM_n = 8.37 kip-ft/ft"
@@ -1622,6 +1692,10 @@
             },
             {
               "check": {
+                "of": [
+                  560.3321712373536,
+                  4037.1706068794465
+                ],
                 "ok": true,
                 "ratio": 0.13879328514938968,
                 "text": "V_u = 560 ≤ φV_c = 4,037 lb/ft"
@@ -1656,6 +1730,10 @@
             },
             {
               "check": {
+                "of": [
+                  4010.140656788299,
+                  116224.70588235294
+                ],
                 "ok": true,
                 "ratio": 0.03450334097508938,
                 "text": "M_u = 0.33 ≤ φM_n = 9.69 kip-ft/ft"
@@ -1690,6 +1768,10 @@
             },
             {
               "check": {
+                "of": [
+                  335.59721553960634,
+                  4433.83723530472
+                ],
                 "ok": true,
                 "ratio": 0.07569001696034115,
                 "text": "V_u = 336 ≤ φV_c = 4,434 lb/ft"
@@ -1786,6 +1868,10 @@
             },
             {
               "check": {
+                "of": [
+                  0.6479999999999999,
+                  0.9299999999999999
+                ],
                 "ok": true,
                 "ratio": 0.6967741935483871,
                 "text": "n A_b = 0.930 ≥ 0.648 in²"
@@ -2629,7 +2715,9 @@
         "q_heel": 0.0,
         "q_toe": 2944.9702003377006,
         "r_bot": 275.625,
+        "r_bot_e": 0.0,
         "r_top": 0.0,
+        "r_top_e": 0.0,
         "steps": [
           {
             "check": null,
@@ -2800,9 +2888,13 @@
           },
           {
             "check": {
+              "of": [
+                1.5,
+                1.4987027765134275
+              ],
               "ok": false,
               "ratio": 1.0008655642111977,
-              "text": "FS = 1.50 ≥ 1.50"
+              "text": "FS = 1.499 ≥ 1.500"
             },
             "formula": "ΣM_R = Σ W (B − x) + Pₐᵥ B ;  ΣM_O = Pₐₕ H′/3 + P_q H′/2 ;  FS = ΣM_R / ΣM_O",
             "group": "Stability",
@@ -2828,6 +2920,10 @@
           },
           {
             "check": {
+              "of": [
+                1.5,
+                0.998872157708075
+              ],
               "ok": false,
               "ratio": 1.5016936736346413,
               "text": "FS = 1.00 ≥ 1.50"
@@ -2837,6 +2933,12 @@
             "n": "3.2",
             "note": "ΣV is dead load plus Pₐᵥ. If sliding governs, a shear key below the footing, a wider heel or a rougher base (higher μ from the report) are the usual fixes; a key is not designed here. A basement floor slab cast against the stem can hold the base instead: turn on the slab option.",
             "refs": [
+              {
+                "confirm": false,
+                "loc": "1807.2.3",
+                "source": "Ibc",
+                "title": "Safety factor against sliding"
+              },
               {
                 "confirm": true,
                 "loc": "§12-6",
@@ -2850,6 +2952,10 @@
           },
           {
             "check": {
+              "of": [
+                2944.9702003377006,
+                1500.0
+              ],
               "ok": false,
               "ratio": 1.9633134668918004,
               "text": "q_max = 2,945 ≤ q_a = 1,500 psf ;  e = 0.488 ≤ B/6 = 0.250 ft"
@@ -2859,6 +2965,12 @@
             "n": "3.3",
             "note": "Every service case is checked: dead load only (the lightest, which puts the resultant nearest the toe) and with live, roof live or snow. The resultant in the middle third keeps the whole base in compression and limits tilting. Settlement is not evaluated.",
             "refs": [
+              {
+                "confirm": false,
+                "loc": "13.3.1.1",
+                "source": "Aci",
+                "title": "Base area from unfactored loads and permissible bearing pressure"
+              },
               {
                 "confirm": false,
                 "loc": "§8-10",
@@ -2943,9 +3055,9 @@
             "refs": [
               {
                 "confirm": false,
-                "loc": "Table 5.3.1, Eq. (5.3.1f), 5.3.8",
+                "loc": "Table 5.3.1",
                 "source": "Aci",
-                "title": "Load combinations; load factor on H"
+                "title": "Eq. (5.3.1f), 5.3.8; load factor on H"
               },
               {
                 "confirm": false,
@@ -3000,6 +3112,10 @@
           },
           {
             "check": {
+              "of": [
+                6210.521316120175,
+                17123.773928823535
+              ],
               "ok": true,
               "ratio": 0.3626841455589609,
               "text": "M_u = 0.52 ≤ φM_n = 1.43 kip-ft/ft"
@@ -3009,6 +3125,12 @@
             "n": "5.4",
             "note": "The A_se treatment of axial load is accurate for light compression (P_u = 578 lb/ft is 0.3% of f′c A_g). The section is tension-controlled.",
             "refs": [
+              {
+                "confirm": false,
+                "loc": "7.5.1.1",
+                "source": "Aci",
+                "title": "φM_n ≥ M_u"
+              },
               {
                 "confirm": false,
                 "loc": "R11.8.3.1",
@@ -3058,6 +3180,10 @@
           },
           {
             "check": {
+              "of": [
+                380.25,
+                1663.0815474809028
+              ],
               "ok": true,
               "ratio": 0.22864182491590443,
               "text": "V_u = 380 ≤ φV_c = 1,663 lb/ft"
@@ -3072,6 +3198,12 @@
                 "loc": "7.4.3.2",
                 "source": "Aci",
                 "title": "Critical section at d from the face of support"
+              },
+              {
+                "confirm": false,
+                "loc": "7.5.1.1",
+                "source": "Aci",
+                "title": "φV_n ≥ V_u"
               },
               {
                 "confirm": false,
@@ -3098,6 +3230,10 @@
           },
           {
             "check": {
+              "of": [
+                0.1296,
+                0.10000000000000002
+              ],
               "ok": false,
               "ratio": 1.2959999999999996,
               "text": "A_s = 0.100 ≥ 0.130 in²/ft"
@@ -3126,6 +3262,10 @@
           },
           {
             "check": {
+              "of": [
+                0.002,
+                0.0027777777777777783
+              ],
               "ok": true,
               "ratio": 0.7199999999999999,
               "text": "ρ_t = 0.0028 ≥ 0.0020"
@@ -3154,8 +3294,12 @@
           },
           {
             "check": {
+              "of": [
+                24.0,
+                18.0
+              ],
               "ok": false,
-              "ratio": null,
+              "ratio": 1.3333333333333333,
               "text": "curtain 24.00 ≤ 18.00 in., horizontal 12.00 ≤ 18.00 in."
             },
             "formula": "s ≤ min(3h, 18 in.) ;  s ≤ min[15(40,000/fₛ) − 2.5c_c, 12(40,000/fₛ)] ;  fₛ = M_service / (A_s j d) ≤ ⅔f_y ;  c_c = clear cover from the tension face to the curtain",
@@ -3216,6 +3360,10 @@
           },
           {
             "check": {
+              "of": [
+                6.0,
+                6.0
+              ],
               "ok": true,
               "ratio": 1.0,
               "text": "h = 6.00 in. ≥ 6.00 in."
@@ -3238,6 +3386,10 @@
           },
           {
             "check": {
+              "of": [
+                6.0,
+                6.25
+              ],
               "ok": true,
               "ratio": 0.96,
               "text": "ℓ_dh = 6.00 ≤ 6.25 in. available"
@@ -3266,7 +3418,7 @@
                 "title": "Modification factors for hooked bars"
               }
             ],
-            "result": "ℓ_dh = 6.00 in. (≥ 8d_b = 4.00 in., 6 in.) ;  available = 6.25 in.",
+            "result": "ℓ_dh = 5.63 in., less than the least length max(8d_b, 6 in.) = 6.00 in., which is used ;  available = 6.25 in.",
             "subst": "s = 24.00 in. ≥ 6d_b = 3.00 in. → ψ_r = 1.0 ;  ℓ_dh = 60,000 × 1.0 × 1.0 × 1.0 × 0.800 × 0.500^1.5 / (55 × √3,000) ;  available = 10.00 − 3.00 − 0.750",
             "title": "Development of the stem bars into the footing (standard hook)"
           },
@@ -3307,9 +3459,9 @@
             "refs": [
               {
                 "confirm": false,
-                "loc": "Table 5.3.1, Eq. (5.3.1b), 5.3.8",
+                "loc": "Table 5.3.1",
                 "source": "Aci",
-                "title": "Load combinations"
+                "title": "Eq. (5.3.1b), 5.3.8, load combinations"
               },
               {
                 "confirm": false,
@@ -3528,6 +3680,10 @@
           },
           {
             "check": {
+              "of": [
+                0.32399999999999995,
+                0.9299999999999999
+              ],
               "ok": true,
               "ratio": 0.34838709677419355,
               "text": "n A_b = 0.930 ≥ 0.324 in²"

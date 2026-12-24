@@ -5,7 +5,7 @@
 use ses_report::audit::{Finding, record};
 use ses_report::{Meta, Sheet};
 
-const SETTLED: [&str; 1] = ["wood.beam"];
+const SETTLED: [&str; 2] = ["wood.beam", "retaining_wall"];
 
 #[test]
 fn every_recorded_case_of_a_settled_sheet_agrees() {

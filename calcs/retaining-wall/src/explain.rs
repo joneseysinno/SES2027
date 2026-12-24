@@ -171,7 +171,7 @@ const OWN: &[Own] = &[
     ("rho_long", "rho_l", "Steel along the footing", "minimums", "", "Least steel area over the gross area of the footing.", "0.0018.", (ACI, "24.4.3.2", "Shrinkage and temperature reinforcement"), ""),
     ("s_wall", "smax", "Largest bar spacing, wall", "minimums", "in", "Both ways, before crack control.", "18 in., or 3h if less; 12 in. is a common office limit.", (ACI, "11.7.2.1", "Maximum spacing of longitudinal reinforcement"), ""),
     ("s_ftg", "sfmax", "Largest bar spacing, footing", "minimums", "in", "Bars across the footing.", "18 in., or 3h if less.", (ACI, "7.7.2.3", "Maximum spacing"), ""),
-    ("fs_share", "fsr", "Bar stress for crack control, over fy", "minimums", "", "Service stress in the bars. A lower one lets them sit wider apart.", "0.667.", (ACI, "24.3.2", "Bar spacing for crack control"), ""),
+    ("fs_share", "fsr", "Bar stress for crack control, over fy", "minimums", "", "Service stress in the bars. A lower one lets them sit wider apart. Blank: worked out from the service moment, not above ⅔ of fy.", "0.2 to 0.667.", (ACI, "24.3.2", "Bar spacing for crack control"), ""),
     ("h_min", "hmin", "Least wall thickness", "minimums", "in", "The designer goes no thinner, and the sheet fails a thinner wall.", "8 in. for room for dowels; 10 in. where two curtains are poured.", (ACI, "11.3.1.1", "Minimum wall thickness"), ""),
     ("b_min", "Bmin", "Least footing width", "minimums", "in", "The designer goes no narrower.", "24 in.: one excavator bucket.", ("", "", "Practice."), ""),
     ("proj_min", "amin", "Least footing past each face", "minimums", "in", "Room to set forms and dowels.", "6 in.", ("", "", "Practice."), ""),

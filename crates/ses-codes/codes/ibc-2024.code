@@ -9,6 +9,8 @@ sym qa qa soil.bearing_allowable
 sym qlat lateral soil.lateral_bearing
 sym mu μ soil.friction
 sym SF SF stability.sf
+sym active γ_active soil.efp_active
+sym at_rest γ_at_rest soil.efp_at_rest
 sym frame frame fire.rating
 sym ext_bearing ext.bearing fire.rating
 sym int_bearing int.bearing fire.rating

@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1221 provisions, 266 equations (each with golden cases), 1433 table rows.
+Library: 15 editions, 1236 provisions, 266 equations (each with golden cases), 1459 table rows.
 
 ## ASCE 7-16
 
@@ -309,6 +309,8 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 
 - **Table 601** Fire-resistance rating requirements for building elements (hours): number or title; row `I-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 3, 3, 3, 0, 2, 1.5; row `I-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `II-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 1, 1, 0, 1, 1; row `II-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 0, 0, 0, 0, 0; row `III-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 2, 1, 0, 1, 1; row `III-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 2, 0, 0, 0, 0; row `IV-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 3, 3, 3, 0, 2, 1.5; row `IV-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `IV-C` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `IV-HT` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = -, 2, 1, -, -, -; row `V-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 1, 1, 0, 1, 1; row `V-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 0, 0, 0, 0, 0; note: footnotes (paraphrase, verify): a frame and bearing walls may drop 1 h where they carry a roof only; b roof framing in most groups (not F-1, H, M, S-1) need not be protected where every part is 20 ft or more above the floor below; c heavy timber may be used where 1 h or less is required; d interior nonbearing walls per 703 and the separation provisions of ch. 7; e and f exterior bearing walls also at least the rating from Table 602 for fire separation distance; g IV-HT interior bearing walls 1 h, or heavy timber per 2304.11
 - **Table 602** Fire-resistance rating requirements for exterior walls based on fire separation distance (hours): number or title; row `X_lt_5 all` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 I-A` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 others` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 I-A_I-B` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 II-B_V-B` → rH, rFMS, rOther = 1, 0, 0; row `10_le_X_lt_30 others` → rH, rFMS, rOther = 1, 1, 1; row `X_ge_30 all` → rH, rFMS, rOther = 0, 0, 0; note: load-bearing exterior walls also meet Table 601; group R-3 and U under 10 ft to 30 ft and some group B and R rows have footnote reductions; open-parking and fire-wall cases excluded
+- **1610.1** Lateral pressures: note: a wall held at the top takes the at-rest load; one free to move and rotate at the top may take the active load. Exception: a foundation wall not more than 8 ft below grade and held at the top by a flexible diaphragm may take the active load
+- **Table 1610.1** Lateral soil load: row `GW_GP` → active, at_rest = 30, 60; row `GM` → active, at_rest = 40, 60; row `GC` → active, at_rest = 45, 60; row `SW_SP` → active, at_rest = 30, 60; row `SM` → active, at_rest = 45, 60; row `SM_SC` → active, at_rest = 45, 100; row `SC` → active, at_rest = 60, 100; row `ML` → active, at_rest = 45, 100; row `ML_CL` → active, at_rest = 60, 100; row `CL` → active, at_rest = 60, 100; note: psf per foot of depth, moist soil at optimum density, drained; OL, MH, CH and OH are unsuitable as backfill. The least design load unless a geotechnical investigation gives another
 - **Table 1806.2** Presumptive load-bearing values: note: clay and silt sliding uses cohesion 130 psf instead of a friction coefficient
 
 ## IBC 2024
@@ -319,6 +321,8 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 - **Table 705.5** Fire-resistance rating requirements for exterior walls based on fire separation distance (hours): number or title; row `X_lt_5 all` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 I-A` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 others` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 I-A_I-B` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 II-B_V-B` → rH, rFMS, rOther = 1, 0, 0; row `10_le_X_lt_30 others` → rH, rFMS, rOther = 1, 1, 1; row `X_ge_30 all` → rH, rFMS, rOther = 0, 0, 0; note: load-bearing exterior walls also meet Table 601; group R-3 and U under 10 ft to 30 ft and some group B and R rows have footnote reductions; open-parking and fire-wall cases excluded
 - **Table 1604.3** Deflection limits: note: floors L/360 live, L/240 dead + live; roofs L/240 snow or roof live (L/360 plaster ceiling), L/180 total; note d: dry wood may use 0.5D in place of D; for a cantilever L is twice its length
 - **1605** Load combinations: change: refers to ASCE 7 combinations; IBC alternative allowable stress combinations dropped
+- **1610.1** Lateral pressures: note: a wall held at the top takes the at-rest load; one free to move and rotate at the top may take the active load. Exception: a foundation wall not more than 8 ft below grade and held at the top by a flexible diaphragm may take the active load
+- **Table 1610.1** Lateral soil load: row `GW_GP` → active, at_rest = 30, 60; row `GM` → active, at_rest = 40, 60; row `GC` → active, at_rest = 45, 60; row `SW_SP` → active, at_rest = 30, 60; row `SM` → active, at_rest = 45, 60; row `SM_SC` → active, at_rest = 45, 100; row `SC` → active, at_rest = 60, 100; row `ML` → active, at_rest = 45, 100; row `ML_CL` → active, at_rest = 60, 100; row `CL` → active, at_rest = 60, 100; note: psf per foot of depth, moist soil at optimum density, drained; OL, MH, CH and OH are unsuitable as backfill. The least design load unless a geotechnical investigation gives another
 - **Table 1806.2** Presumptive load-bearing values: note: clay and silt sliding uses cohesion 130 psf instead of a friction coefficient
 - **2304.10** Connectors and fasteners: number or title
 
@@ -336,7 +340,7 @@ Scope: sections 1608.2.1 Utah ground snow loads and 1613.1.1 effective seismic w
 
 ## Utah IBC 2024
 
-Scope: section 1613.1.1 effective seismic weight snow; other Utah amendments outline later.
+Scope: section 1613.1.1 effective seismic weight snow; table 1807.1.6.4 empirical foundation walls; other Utah amendments outline later.
 
 - **1613.1.1** Effective seismic weight: number or title; note: where pf exceeds 45 psf, snow in W is (0.15 + 0.016(A-5)) pf, at least 0.15 pf; A is site elevation in thousands of feet; uniform on the plan, no drift or sliding; Risk Category II may be used for pf in this formula
 - withdrawn **1608.2.1**: Utah ground snow loads struck by H.B. 65 (2026): pg is the risk-targeted ASCE 7-22 value (ASCE Hazard Tool)

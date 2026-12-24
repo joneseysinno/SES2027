@@ -102,6 +102,21 @@ pub struct Check {
     pub text: String,
     /// Demand / capacity where that is meaningful.
     pub ratio: Option<f64>,
+    /// The demand and the capacity themselves, in the units of the working.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<[f64; 2]>,
+}
+
+/// One strength combination at the governing section of a propped wall,
+/// kip-ft/ft.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FlexRow {
+    pub combo: String,
+    pub pu: f64,
+    pub mua: f64,
+    pub delta: f64,
+    pub mu: f64,
+    pub phi_mn: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -165,6 +180,14 @@ pub struct Results {
     /// extra soil-face base bars stop, ft (0 when there are none).
     #[serde(default)]
     pub base_bar_top: f64,
+    /// Propped wall: reactions to the earthquake load (E), lb/ft.
+    #[serde(default)]
+    pub r_top_e: f64,
+    #[serde(default)]
+    pub r_bot_e: f64,
+    /// Propped wall: every strength combination at the span section.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flex: Vec<FlexRow>,
 }
 
 impl Results {
@@ -272,13 +295,20 @@ pub(crate) fn check_le(demand: f64, cap: f64, text: String) -> Option<Check> {
         ok: demand <= cap * 1.0000001,
         text,
         ratio: Some(ratio),
+        of: Some([demand, cap]),
     })
+}
+/// The worst of several "used against allowed" pairs, as one check.
+pub(crate) fn check_worst(pairs: &[(f64, f64)], text: String) -> Option<Check> {
+    let worst = pairs.iter().copied().max_by(|a, b| (a.0 / a.1).total_cmp(&(b.0 / b.1)))?;
+    check_le(worst.0, worst.1, text)
 }
 pub(crate) fn check_bool(ok: bool, text: String) -> Option<Check> {
     Some(Check {
         ok,
         text,
         ratio: None,
+        of: None,
     })
 }
 
@@ -896,7 +926,7 @@ pub(crate) fn ibc_table_step(b: &mut Builder, inp: &Inputs, k_own: &str) {
         "p = γ_eq z ;  K = γ_eq / γ",
         format!("{class}, {} ;  K = {} / {}", if active { "active" } else { "at rest" }, f1(pcf), f0(s.gamma)),
         format!("γ_eq = {} psf per ft ;  K = {}{k_own}", f1(pcf), f3(crate::cantilever::static_k(inp))),
-        (!known).then(|| Check { ok: false, text: format!("{class} is not a backfill class of Table 1610.1"), ratio: None }),
+        (!known).then(|| Check { ok: false, text: format!("{class} is not a backfill class of Table 1610.1"), ratio: None, of: None }),
         match (inp.kind, active) {
             (WallType::Cantilever, _) => "The top is free to move and rotate, so the active column applies. The table is the least load allowed where there is no geotechnical investigation. Drained, level backfill; no water pressure.",
             (WallType::Propped, true) => "The wall is no more than 8 ft below grade and a flexible diaphragm holds its top, so the exception of 1610.1 lets it take the active column. The table is the least load allowed where there is no geotechnical investigation. Drained, level backfill; no water pressure.",
@@ -1821,7 +1851,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     b.add(
         Group::WallFlexure,
         "Factored axial load and first-order moment",
-        vec![aci(&format!("Table 5.3.1, {}", cb.loc), "Load combinations; load factor on H"), aci("11.4.1.1", "Walls designed for maximum factored P_u and M_u")],
+        vec![aci("Table 5.3.1", &format!("{}; load factor on H", cb.loc)), aci("11.4.1.1", "Walls designed for maximum factored P_u and M_u")],
         &say("P_u = γ_D (P_D + wall weight above section) + Σ γ_i P_i ;  M_ua = 1.6 M_max", &[("1.6", vl.h)]),
         format!("P_u = {} ;  M_ua = {} × {}", pu_subst(cb, w_wall_above), cb.fh, f0(m_max)),
         format!("P_u = {} lb/ft ;  M_ua = {} kip-ft/ft   [governing: {}]", f0(g.pu), f2(g.mua / 12000.0), cb.name),
@@ -1988,7 +2018,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             Group::WallFlexure,
             "Factored axial load and moment at the base",
             vec![
-                aci(&format!("Table 5.3.1, {}", bcb.loc), "Load combinations; load factor on H"),
+                aci("Table 5.3.1", &format!("{}; load factor on H", bcb.loc)),
                 if g.slender { aci("11.8.3.1(d)", "M_u = M_ua / [1 − 5 P_u ℓc² / ((0.75) 48 E_c I_cr)]") } else { aci("6.6.4.5.2", "Nonsway magnifier δ = C_m / (1 − P_u / (0.75 P_c)) ≥ 1") },
                 aci("R11.8.3.1", "A_se,w = A_s + (P_u/f_y)(h/2)/d"),
             ],
@@ -2242,7 +2272,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     b.add(
         Group::WallShear,
         "Shear at d from the base",
-        vec![aci("Eq. (5.3.1b), 5.3.8", "V_u = 1.6 V (H)"), aci("7.4.3.2", "Critical section at d from the face of support"), aci("11.5.1.1", "φV_n ≥ V_u")],
+        vec![aci("Table 5.3.1", "Load combinations: V_u = 1.6 V from H"), aci("5.3.8", "Load factor on lateral earth pressure"), aci("7.4.3.2", "Critical section at d from the face of support"), aci("11.5.1.1", "φV_n ≥ V_u")],
         &say("V_u = 1.6 × V(y = d)", &[("1.6", vl.h)]),
         if fixed {
             format!("V_u = {fh} × V({} ft) = {fh} × {} ;  soil-face bars: d_b = {} in., λ_s = {}, ρ_w = {}, V_c = {} lb/ft", f2(yb), f0(beam.shear(yb).abs()), f2(d_vb), f3(lam_b), f4(rho_b), f0(vc_b))
@@ -2257,7 +2287,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         Group::WallShear,
         "Shear at d below the diaphragm",
         vec![
-            aci("Eq. (5.3.1b), 5.3.8", "V_u = 1.6 V (H)"),
+            aci("Table 5.3.1", "Load combinations: V_u = 1.6 V from H"), aci("5.3.8", "Load factor on lateral earth pressure"),
             aci("7.4.3.2", "Critical section at d from the face of support"),
             aci("11.5.1.1", "φV_n ≥ V_u"),
         ],
@@ -2504,7 +2534,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     b.add(
         Group::Footing,
         "Factored bearing pressure",
-        vec![aci(&format!("Table 5.3.1, {}", fcb.loc), "Load combinations"), aci("13.2.6.1", "Foundations designed for factored loads and induced reactions")],
+        vec![aci("Table 5.3.1", &format!("{}, load combinations", fcb.loc)), aci("13.2.6.1", "Foundations designed for factored loads and induced reactions")],
         "q_u = (ΣV_u/B)(1 ± 6e_u/B)",
         format!("Governing combination {}", fcb.name),
         if fr_.off { "No factored bearing distribution: the resultant falls outside the footing".to_string() } else { format!("q_u at soil-side edge = {} psf ;  q_u at interior edge = {} psf", f0(fr_.qu0), f0(fr_.qub)) },
@@ -2710,6 +2740,20 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             f64::INFINITY
         },
         base_bar_top,
+        r_top_e: if has_e { e_earth.r_top + e_wall.r_top } else { 0.0 },
+        r_bot_e: if has_e { e_earth.r_bot + e_wall.r_bot } else { 0.0 },
+        flex: combos
+            .iter()
+            .zip(&flex)
+            .map(|(c, f)| FlexRow {
+                combo: c.name.clone(),
+                pu: f.pu,
+                mua: f.mua / 12000.0,
+                delta: if f.denom > 0.0 { 1.0 / f.denom } else { f64::INFINITY },
+                mu: f.mu / 12000.0,
+                phi_mn: f.phi * f.mn / 12000.0,
+            })
+            .collect(),
     }
 }
 

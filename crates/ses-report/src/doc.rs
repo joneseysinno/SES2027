@@ -636,11 +636,36 @@ pub fn table_input_html(spec: &InputSpec, v: Option<&Value>) -> String {
     h
 }
 
+/// One row of a load list. A row saved before loads had several types keeps
+/// its name in `title` and one amount in `kind` and `value`.
+fn typed_row(v: &Value) -> Option<ses_calc::loads::TypedLoad> {
+    let mut l: ses_calc::loads::TypedLoad = serde_json::from_value(v.clone()).ok()?;
+    let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default();
+    if l.label.is_empty() {
+        l.label = text("title").into();
+    }
+    if let (true, Some(x)) = (l.cases.is_empty(), v.get("value").and_then(Value::as_f64)) {
+        let load = match text("kind") {
+            "RoofLive" => "roof_live".to_string(),
+            k => k.to_lowercase(),
+        };
+        if !load.is_empty() {
+            let unit = match l.place.as_str() {
+                "WallTop" => "plf",
+                "Backfill" => "psf",
+                _ => "",
+            };
+            l.cases = vec![ses_calc::loads::CaseAmount::new(&load, x, unit)];
+        }
+    }
+    Some(l)
+}
+
 /// A load table as it was typed: each load, its magnitudes by type, its
 /// width and where it acts. Empty when there are no loads.
 pub fn load_list_html(list: &ses_calc::loads::LoadList, value: &Value) -> String {
     use ses_calc::loads::TypedLoad;
-    let rows: Vec<TypedLoad> = value.pointer(&list.path).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    let rows: Vec<TypedLoad> = value.pointer(&list.path).and_then(Value::as_array).map(|v| v.iter().filter_map(typed_row).collect()).unwrap_or_default();
     if rows.is_empty() {
         return String::new();
     }

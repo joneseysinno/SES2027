@@ -525,7 +525,7 @@ pub fn assumed(i: &Inputs) -> Vec<Assumed> {
     add("s_wall", s_wall(&bare), "ACI 318-19 7.7.2.3 and 11.7.2.1: 3h or 18 in.");
     if cant {
         add("s_ftg", s_ftg(&bare), "ACI 318-19 7.7.2.3: 3h or 18 in.");
-        add("fs_share", b.fs_share, "ACI 318-19 24.3.2.1: ⅔ of fy");
+        add("fs_share", cantilever::soil_crack_stress(&bare) / w.fy, "ACI 318-19 24.3.2.1: from the service moment, not above ⅔ of fy");
     }
     add("h_min", b.h_min, if cant { "practice: room for the dowels" } else { "ACI 318-19 11.3.1.1" });
     add("b_min", b.b_min, "practice");

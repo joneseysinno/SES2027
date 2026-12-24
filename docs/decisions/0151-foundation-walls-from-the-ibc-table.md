@@ -1,4 +1,4 @@
-# 0148 House foundation walls: IBC soil loads, one centered curtain, and two checks that ask what the code asks
+# 0151 House foundation walls: IBC soil loads, one centered curtain, and two checks that ask what the code asks
 
 Status: Proposed 2026-12-23, for aj to confirm in the pull request (follows ADR
 0021, 0026, 0035 and 0138).
@@ -33,6 +33,10 @@ for reasons the code does not give.
 7. **Utah's empirical wall table** (Table 1807.1.6.4, Utah Code 15A-3-108) is
    shown beside the calculated wall when asked for. It never changes the
    verdict: the table is a separate path with its own conditions.
+
+8. **The three results follow ADR 0148**: check rows, tables of every
+   combination and case, loads handed on, and second looks by direct stiffness
+   (held wall), pressure strips and a parabolic stress curve (free wall).
 
 ## Consequences
 
