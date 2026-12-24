@@ -345,7 +345,7 @@ why
 assumes
   - Load per foot as entered for each source.
 limits
-  - Beside an opening each strip is taken to bend with no moment at mid-opening, so its edges carry V (a/2) / (net depth) more, a being the opening's length. The struts across the opening's ends are the engineer's detail.
+  - Beside an opening each strip is taken to bend with no moment at mid-opening, so its edges carry V (a/2) / (net depth) more, a being the opening's length. What the straps, blocking and sub-diaphragm around it do is in its own topic.
   - A plan of several depths uses one depth W for the chord force and each line's own length for shear and drag there.
 hand
   w L/2 ÷ W and w L²/8 ÷ W for the printed bay.
@@ -437,6 +437,35 @@ limits
   - The drag's clips are checked in the direction picked on the sheet.
 hand
   Force ÷ (Z × 1.6), rounded up; force ÷ one clip's allowable, rounded up.
+
+topic openings | Openings: straps, blocking and the sub-diaphragm
+steps Strap forces at opening; Strap and blocking length at opening; Corner straps at opening; Blocking at opening
+eq q = T / s;  p = c a / d
+eq beside: v (1 + q);  in line: v + p m;  corners: v − p q m
+eq along the edge: F = m c a (1 + q);  across the end: F = T (v + p m)
+cite ibc-2024 @ 2305.1.1 | Edges of openings must be able to transfer the shear.
+cite ibc-2024 @ 2308.8.4.1 ? | Conventional framing only: ties and blocking past a floor opening's corners.
+cite ibc-2024 @ 2308.11.5.1 ? | The same for roofs.
+cite asce-7-22 @ 12.10.1 | Edge forces at openings must fit in the diaphragm's capacity.
+cite nds-2024 @ 3.8 | Tension members.
+cite sdpws-2021 @ Table 4.2A | Nominal unit shear capacities.
+idea
+  Cutting a stair out of a floor takes away the shear that part would have carried. The strips beside it must carry more, and the corners pull apart. A strap at the corner is stronger than the sheathing it is nailed to, so strap and blocking run on past the corner until the force has gone into enough sheathing. The part of the floor inside their reach is the sub-diaphragm.
+derivation
+  Let v be the shear with no opening and m its mean over the opening, a long and b wide. The strip on one side answers for T of b, by its share of the depth. Spread over a strap run s, that adds q v beside the opening. Past an end, that end answers for c a of the length, half where both ends have sheathing. Spread over a run d, that adds p m in line with the opening. Where the two overlap at the corners, balance takes p q m away. Each strap's force is the difference in shear on its two sides times its run, so it falls in a straight line to zero at its end. With s the whole strip this is the usual frame analysis, with no moment in the strips at mid-opening. The Canadian Wood Council's published example gives the same totals within 3%.
+why
+  The sheet tries lengths from the shortest up and stops at the first where all four shears are within the sheathing's allowable: beside, in line, at the corners, and from the strap's own nails. Longer is not always better: toward a wall line the diaphragm's own shear grows.
+assumes
+  - The opening's shares go by depth of strip and half to each end. Under 1 ft of sheathing on a side counts as none.
+  - Two openings' sub-diaphragms meet half way between them.
+  - The sub-diaphragm is nailed at the boundary spacing on all its panel edges.
+limits
+  - One load direction. Run the sheet again with length and depth swapped, and use the longer straps.
+  - The framing at the sub-diaphragm's outer edges must be continuous for the force printed; its splices are the engineer's detail.
+  - The IBC's rule for conventional light-frame construction runs ties and blocking at least the opening's own size past the corner, for openings over 4 ft in Seismic Design Categories B to E. The sheet prints it to compare. It does not govern an engineered diaphragm and is not checked.
+  - No code or guide gives an equation for the length. This is statics on the published frame analysis.
+hand
+  v (1 + q) and v + p m with the printed lengths against the allowable; F ÷ run against the allowable.
 
 topic deflection | Deflection, flexible or rigid
 steps Diaphragm deflection; Flexible or rigid

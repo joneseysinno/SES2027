@@ -12,15 +12,17 @@ pub const ID: &str = "wood_diaphragm";
 pub use ses_check::{Check, CodeRef, Source, Step};
 pub use ses_wood::diaphragm::{
     ChordSplice, ComboRow, CommonNail, Distribution, DragClip, Joints, Schedule, ScheduleOption, SpliceKind, EarthBasis, EarthLoad, FramingFace, FreeBody,
-    LineLoadKind, LineResult, NailSpacing, NailingZoneMode, Opening, PanelCase, PanelGrade,
+    LineLoadKind, LineResult, NailSpacing, NailingZoneMode, Opening, OpeningResult, PanelCase, PanelGrade,
     PanelMaterial, PanelThickness, PointLoad, SeismicLoad, WallLine, WallSegment, WindLoad,
     WoodDiaphragmInput, WoodDiaphragmResult, default_label, evaluate as evaluate_wood_diaphragm, size_options,
 };
 
+mod around;
 mod describe;
 mod inputs;
 mod opened;
 pub mod work;
+pub use around::{by_rule as opening_rule, runs as opening_runs, words as opening_words};
 pub use describe::views;
 pub use inputs::schema;
 pub use ses_wood::{Grade, Nominal, Species};
@@ -30,7 +32,7 @@ pub fn governing(result: &WoodDiaphragmResult) -> Vec<Governing> {
     let mut out = vec![Governing::new("Diaphragm", result.demand_capacity_ratio, result.passes)];
     // One chip per kind of check, so a ratio that nailing cannot change
     // (Zone A length, open front geometry) is not hidden under Sheathing.
-    let parts: [(&str, fn(&str) -> bool); 8] = [
+    let parts: [(&str, fn(&str) -> bool); 9] = [
         ("Sheathing", |n| n.starts_with("3.") && n != "3.5"),
         ("Zone A", |n| n == "3.5"),
         ("Aspect", |n| n.starts_with("2.")),
@@ -39,6 +41,7 @@ pub fn governing(result: &WoodDiaphragmResult) -> Vec<Governing> {
         ("Splice", |n| n == "4.4"),
         ("Drag connection", |n| n == "4.5" || n == "4.6"),
         ("Open front", |n| n.starts_with("6.")),
+        ("Openings", |n| n.starts_with("7.")),
     ];
     for (label, of) in parts {
         let worst = result
@@ -126,7 +129,11 @@ impl Method for WoodDiaphragm {
         // opening was in lb-ft. New: the plate splice, drag clips and drag
         // nails, 25% on irregular buildings' collectors, a line shorter than
         // the depth, and load factors from the project's ASCE 7 edition.
-        MethodVersion::new(7, 0, 0)
+        // 8.0.0 (2026-12-24): around each opening, the straps and blocking past
+        // its corners, the sub-diaphragm that takes them and its shear
+        // (ADR 0176). A diaphragm with no opening is unchanged; one with an
+        // opening now answers for it, and its y places it.
+        MethodVersion::new(8, 0, 0)
     }
 
     fn ports(&self) -> &'static [ses_calc::Port] {
@@ -189,6 +196,11 @@ impl Method for WoodDiaphragm {
         g.read(result, "/chord_governs_lb", "chord", "Diaphragm", "Chord force, ASD", "lb");
         g.read(result, "/v_wind_plf", "shear_wind", "Diaphragm", "Unit shear, wind, ASD", "plf");
         g.read(result, "/v_seismic_plf", "shear_seismic", "Diaphragm", "Unit shear, seismic, ASD", "plf");
+        for (k, o) in result.get("openings").and_then(Value::as_array).into_iter().flatten().enumerate() {
+            let (key, group) = (format!("opening_{}", k + 1), format!("Opening {}", k + 1));
+            g.read(o, "/strap_lb", &format!("{key}/strap"), &group, "Largest corner strap force, ASD", "lb");
+            g.read(o, "/border_lb", &format!("{key}/border"), &group, "Force in the sub-diaphragm's edge framing, ASD", "lb");
+        }
         g.list()
     }
 

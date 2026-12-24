@@ -1,10 +1,11 @@
 {
   "method": "wood_diaphragm",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
     "asce7": "asce-7-22",
+    "block_openings": false,
     "blocked": true,
     "boundary_spacing": "s6",
     "cd": null,
@@ -30,6 +31,7 @@
     "multi_story": false,
     "nail": "n10d",
     "omega0": 1.0,
+    "opening_strap": "",
     "openings": [],
     "panel_case": "case1",
     "panel_grade": "rated_sheathing",
