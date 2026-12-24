@@ -343,13 +343,19 @@ fn wind_strip(i: &WoodDiaphragmInput) -> Sketch {
         Item::Dim { id: "h".into(), a: [t, 0.0], b: [t, h], offset: -0.25 * h, text: format!("h = {}", ft(first.h_ft)), input: Some("/wind/0/h_ft".into()) },
         Item::Arrow { id: "w".into(), at: [t + 0.02 * h, h], dir: [0.25 * h, 0.0], text: String::new(), input: None },
     ];
+    let mut notes = vec!["Strength-level W; the sheet applies 0.6W.".to_string()];
     // What each row makes, on the diaphragm it pushes.
     for (k, r) in i.wind.iter().enumerate() {
         let add = if r.add_plf != 0.0 { format!(" + {}", n0(r.add_plf)) } else { String::new() };
         let text = format!("W{}: w = {} × {}{add} = {} plf, {}", k + 1, ses_calc::fbd::num(r.p_psf), format_args!("{} ft", trim2(r.h_ft)), n0(r.p_psf * r.h_ft + r.add_plf), span_text(r.from_ft, r.to_ft));
-        items.push(label(&format!("w{k}"), [t + 0.75 * h, (0.85 - 0.14 * k as f64) * h], text, Some(format!("/wind/{k}/p_psf"))));
+        // The first row is drawn; the others change only the numbers.
+        if k == 0 {
+            items.push(label("w0", [t + 0.75 * h, 0.85 * h], text, Some("/wind/0/p_psf".into())));
+        } else {
+            notes.push(text);
+        }
     }
-    Sketch { items, warnings: vec!["Strength-level W; the sheet applies 0.6W.".into()], ..Default::default() }
+    Sketch { items, warnings: notes, ..Default::default() }
 }
 
 /// The plan with the seismic line load across it, and each row's w.

@@ -1,4 +1,4 @@
-# 0149 Diaphragm tables retyped; splices and drags are designed
+# 0153 Diaphragm tables retyped; splices and drags are designed
 
 Status: Accepted 2026-12-23 (aj asked for a complete diaphragm, chord and
 drag sheet that sizes from the forces)

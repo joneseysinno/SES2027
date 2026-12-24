@@ -116,29 +116,6 @@ limits
 hand
   V h / L for each pier end, less 0.6 of its dead load share.
 
-topic joints | Plate splices and drag connections
-steps Top plate splice; Drag to wall top plate; Sheathing nails into the drag line
-eq Z′ = Z C_D;  n = F / Z′
-eq v = R / L_line ≤ Z′ × 12 / s
-cite nds-2024 @ Table 12.3.1A | Yield limit equations for one nail.
-cite nds-2024 @ Table 12.3.3 | Dowel bearing strength.
-cite nds-2024 @ Table 2.3.2 | Load duration.
-cite asce-7-22 @ 12.10.2.1 | Collectors and their connections.
-cite breyer7 @ Ch. 9 ? | Chord splices and drag struts.
-idea
-  A chord or drag is only as strong as its weakest joint. Plates come in lengths, beams cut them, and plate heights step, so the force must cross each gap in nails or steel and then get into the wall.
-derivation
-  In a lapped double plate the force leaves the cut plate through nails on one side of the joint, runs in the other plate, and returns through as many nails on the other side. One nail between two 2x plates has the least of six yield modes; for 16d common in Douglas fir it is mode IV, two hinges in the nail.
-why
-  The splice takes the larger of the chord and drag forces, since the joint may fall anywhere. The drag's clips take the largest drag force. The nails along the drag take the shear from both sides of it at once, which is why its nailing is closer than the field's.
-assumes
-  - One plate is continuous at each joint.
-  - Straps and clips have every nail their maker lists.
-limits
-  - The drag's clips are checked in the direction picked on the sheet.
-hand
-  Force ÷ (Z × 1.6), rounded up; force ÷ one clip's allowable, rounded up.
-
 topic deflection | Shear wall deflection
 steps Shear wall deflection
 eq δ = 8 v h³ / (E A b) + v h / (1000 G_a) + h Δa / b
@@ -323,6 +300,29 @@ limits
   - A drag truss is designed by its maker for the force printed here.
 hand
   M/W for the chord; v × gap length for the collector.
+
+topic joints | Plate splices and drag connections
+steps Top plate splice; Drag to wall top plate; Sheathing nails into the drag line
+eq Z′ = Z C_D;  n = F / Z′
+eq v = R / L_line ≤ Z′ × 12 / s
+cite nds-2024 @ Table 12.3.1A | Yield limit equations for one nail.
+cite nds-2024 @ Table 12.3.3 | Dowel bearing strength.
+cite nds-2024 @ Table 2.3.2 | Load duration.
+cite asce-7-22 @ 12.10.2.1 | Collectors and their connections.
+cite breyer7 @ Ch. 9 ? | Chord splices and drag struts.
+idea
+  A chord or drag is only as strong as its weakest joint. Plates come in lengths, beams cut them, and plate heights step, so the force must cross each gap in nails or steel and then get into the wall.
+derivation
+  In a lapped double plate the force leaves the cut plate through nails on one side of the joint, runs in the other plate, and returns through as many nails on the other side. One nail between two 2x plates has the least of six yield modes; for 16d common in Douglas fir it is mode IV, two hinges in the nail.
+why
+  The splice takes the larger of the chord and drag forces, since the joint may fall anywhere. The drag's clips take the largest drag force. The nails along the drag take the shear from both sides of it at once, which is why its nailing is closer than the field's.
+assumes
+  - One plate is continuous at each joint.
+  - Straps and clips have every nail their maker lists.
+limits
+  - The drag's clips are checked in the direction picked on the sheet.
+hand
+  Force ÷ (Z × 1.6), rounded up; force ÷ one clip's allowable, rounded up.
 
 topic deflection | Deflection, flexible or rigid
 steps Diaphragm deflection; Flexible or rigid

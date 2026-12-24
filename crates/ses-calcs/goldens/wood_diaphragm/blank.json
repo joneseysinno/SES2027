@@ -431,7 +431,7 @@
         },
         {
           "check": null,
-          "formula": "F(y) = v·y − Σ v_wall·(wall length before y); v = R / edge length; v_wall = R / Σ wall length; seismic share × Ω0",
+          "formula": "F(y) = v·y − Σ v_wall·(wall length before y); v = R / ℓ_edge; v_wall = R / ℓ_walls; seismic share × Ω0",
           "n": "4.1",
           "note": "Buildings braced entirely by light-frame shear walls need no Ω0 on collectors (12.10.2.1, exception): enter 1. In SDC D to F a re-entrant corner or another irregularity named in 12.3.3.4 adds 25% to the seismic force in collectors and their connections, unless Ω0 is already there.",
           "refs": [
