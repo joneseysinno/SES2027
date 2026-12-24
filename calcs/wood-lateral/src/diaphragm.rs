@@ -11,14 +11,15 @@ pub const ID: &str = "wood_diaphragm";
 
 pub use ses_check::{Check, CodeRef, Source, Step};
 pub use ses_wood::diaphragm::{
-    ChordSplice, ComboRow, CommonNail, Distribution, EarthBasis, EarthLoad, FramingFace, FreeBody,
+    ChordSplice, ComboRow, CommonNail, Distribution, DragClip, Joints, Schedule, ScheduleOption, SpliceKind, EarthBasis, EarthLoad, FramingFace, FreeBody,
     LineLoadKind, LineResult, NailSpacing, NailingZoneMode, Opening, PanelCase, PanelGrade,
     PanelMaterial, PanelThickness, PointLoad, SeismicLoad, WallLine, WallSegment, WindLoad,
-    WoodDiaphragmInput, WoodDiaphragmResult, default_label, evaluate as evaluate_wood_diaphragm,
+    WoodDiaphragmInput, WoodDiaphragmResult, default_label, evaluate as evaluate_wood_diaphragm, size_options,
 };
 
 mod describe;
 mod inputs;
+mod opened;
 pub mod work;
 pub use describe::views;
 pub use inputs::schema;
@@ -29,12 +30,14 @@ pub fn governing(result: &WoodDiaphragmResult) -> Vec<Governing> {
     let mut out = vec![Governing::new("Diaphragm", result.demand_capacity_ratio, result.passes)];
     // One chip per kind of check, so a ratio that nailing cannot change
     // (Zone A length, open front geometry) is not hidden under Sheathing.
-    let parts: [(&str, fn(&str) -> bool); 6] = [
+    let parts: [(&str, fn(&str) -> bool); 8] = [
         ("Sheathing", |n| n.starts_with("3.") && n != "3.5"),
         ("Zone A", |n| n == "3.5"),
         ("Aspect", |n| n.starts_with("2.")),
         ("Chord", |n| n == "4.2"),
         ("Collector", |n| n == "4.3"),
+        ("Splice", |n| n == "4.4"),
+        ("Drag connection", |n| n == "4.5" || n == "4.6"),
         ("Open front", |n| n.starts_with("6.")),
     ];
     for (label, of) in parts {
@@ -53,6 +56,25 @@ pub fn governing(result: &WoodDiaphragmResult) -> Vec<Governing> {
         }
     }
     out
+}
+
+/// The Bailey roof with the wind sheet's own loads: each block's
+/// `wind_building/{block}/w_ns`, for wind north-south.
+pub fn bailey() -> WoodDiaphragmInput {
+    let pods = ses_criteria::criteria_work(ses_criteria::WIND_BUILDING_ID, &ses_criteria::examples::bailey()).and_then(Result::ok).map(|w| w.pods).unwrap_or_default();
+    let w = |block: &str| {
+        let key = format!("wind_building/{block}/w_ns");
+        pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value).map_or(0.0, |v| (v * 10.0).round() / 10.0)
+    };
+    WoodDiaphragmInput::bailey_example(["garage", "master", "link", "great", "east", "northeast"].map(w))
+}
+
+/// The fields a nailing schedule is.
+const CHOICE: &[&str] = &["/blocked", "/nail", "/boundary_spacing", "/framing_face", "/zone_mode"];
+
+/// `s` as the sheet's choice.
+pub fn choice_of(input: &WoodDiaphragmInput, s: &Schedule) -> Value {
+    WoodDiaphragm.choice(&serde_json::to_value(input.with_schedule(s)).unwrap_or_default())
 }
 
 pub struct WoodDiaphragm;
@@ -84,7 +106,33 @@ impl Method for WoodDiaphragm {
         // old table had 1.5/1.5/1.4/1.4 (finding F4). Inputs are unchanged.
         // 6.1.0 (2026-12-23): every factor, table value and limit the check
         // works with is an input. Left alone, no number changes (ADR 0138).
-        MethodVersion::new(6, 1, 0)
+        // 7.0.0 (2026-12-23): Tables 4.2A and 4.2C retyped from AWC's
+        // published table and compared with APA L350. The old rows for 8d
+        // nails and 19/32 in. panels on 2x framing were those for 3x
+        // framing, up to 12% high; the high-load rows matched nothing
+        // printed and are gone (type vn and Ga). Chord force beside an
+        // opening was in lb-ft. New: the plate splice, drag clips and drag
+        // nails, 25% on irregular buildings' collectors, a line shorter than
+        // the depth, and load factors from the project's ASCE 7 edition.
+        MethodVersion::new(7, 0, 0)
+    }
+
+    fn ports(&self) -> &'static [ses_calc::Port] {
+        const PORTS: &[ses_calc::Port] = &[ses_calc::Port::CRITERIA];
+        PORTS
+    }
+
+    /// The nailing schedule is what the contractor may trade (ADR 0131).
+    fn choice_fields(&self) -> &'static [&'static str] {
+        CHOICE
+    }
+
+    fn choice(&self, input: &Value) -> Value {
+        ses_calc::pick_fields(input, CHOICE)
+    }
+
+    fn chosen_label(&self, _input: &Value, outcome: &Outcome) -> Option<String> {
+        outcome.result.pointer("/schedule").and_then(Value::as_str).map(str::to_string)
     }
 
     /// Each wall line's force goes to the walls on it: a flow end whose
@@ -208,7 +256,10 @@ impl Method for WoodDiaphragm {
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let parsed: WoodDiaphragmInput = inputs.parse()?;
+        let mut parsed: WoodDiaphragmInput = inputs.parse()?;
+        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
+            parsed.asce7 = k;
+        }
         let result = evaluate_wood_diaphragm(&parsed)?;
         let passes = result.passes;
         Ok(Outcome::of(&result)?.governing(governing(&result)).passes(passes))
@@ -543,12 +594,13 @@ mod tests {
     #[test]
     fn every_example_draws_its_pictures() {
         for i in [
+            bailey(),
             WoodDiaphragmInput::simple_example(),
             WoodDiaphragmInput::open_front_example(),
             WoodDiaphragmInput::three_lines_earth_example(),
         ] {
             let v = views(&i);
-            assert_eq!(v.len(), 9);
+            assert_eq!(v.len(), 10);
             assert!(!v[0].sketch.items.is_empty());
             // Every pod's picture: nailing, chords and open front always draw the plan.
             for id in ["nailing", "chords", "openfront", "points"] {
@@ -577,7 +629,7 @@ mod tests {
             assert!(s.input(&format!("/own/{name}")).is_some(), "{name} has no box");
         }
         let envelope = WoodDiaphragmInput { distribution: Distribution::Envelope, ..WoodDiaphragmInput::three_lines_earth_example() };
-        for i in [WoodDiaphragmInput::simple_example(), WoodDiaphragmInput::open_front_example(), envelope] {
+        for i in [bailey(), WoodDiaphragmInput::simple_example(), WoodDiaphragmInput::open_front_example(), envelope] {
             let ratios = |i: &WoodDiaphragmInput| governing(&evaluate_wood_diaphragm(i).unwrap());
             let base = ratios(&i);
             for a in assumed(&i) {
@@ -650,6 +702,7 @@ mod tests {
         // Earth shear (300 plf) between the 6 in (228 plf) and 4 in (304 plf)
         // capacities on the default wind basis.
         i.earth[0].gamma_pcf = 150.0;
+        i.drag_rows = 2.0;
         let n = apply(&i, "/zone_mode", serde_json::json!("two_zone"));
         assert_eq!(n.zone_b_spacing, Some(NailSpacing::S6), "Zone B filled with the next lighter");
         assert!(n.zone_a_length_ft >= 1.0, "Zone A length filled: {}", n.zone_a_length_ft);

@@ -13,4 +13,5 @@ ses-check = { workspace = true }
 ses-criteria = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+ses-codes = { workspace = true }
 ses-wood = { workspace = true }

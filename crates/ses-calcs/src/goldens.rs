@@ -825,6 +825,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             zones.zone_b_spacing = Some(calc_wood_lateral::diaphragm::NailSpacing::S6);
             zones.zone_a_length_ft = 4.0;
             zones.earth[0].gamma_pcf = 150.0;
+            zones.drag_rows = 2.0;
             out.push(Case::new("two_zone", to(zones)));
             // The same basement on the conservative seismic earth basis.
             out.push(Case::new(
@@ -850,6 +851,16 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 own.claim(field);
             }
             out.push(Case::new("three_lines_with_own_factors", to(own)));
+            // The Bailey residence roof, S-2 drag trusses.
+            out.push(Case::new("bailey_roof", to(calc_wood_lateral::diaphragm::bailey())));
+            // The same drag through a strap, with an opening beside the
+            // most loaded line, in the 2021 IBC's edition.
+            let mut strap = calc_wood_lateral::diaphragm::bailey();
+            strap.splice = calc_wood_lateral::diaphragm::SpliceKind::Strap;
+            strap.drag_clips = None;
+            strap.asce7 = "asce-7-16".into();
+            strap.openings = vec![calc_wood_lateral::diaphragm::Opening { x_ft: 34.0, length_ft: 10.0, width_ft: 12.0, y_ft: 20.0 }];
+            out.push(Case::new("bailey_strap_and_opening_7_16", to(strap)));
         }
         // The Bailey house, on the office's code and on its plans' code.
         "site_criteria" | "building_loads" => bailey(&mut out),

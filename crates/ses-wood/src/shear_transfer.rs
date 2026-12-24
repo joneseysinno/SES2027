@@ -38,6 +38,7 @@ pub fn nail(name: &str) -> Option<(f64, f64, f64)> {
         "10d common" => (0.148, 3.0),
         "12d common" => (0.148, 3.25),
         "16d common" => (0.162, 3.5),
+        "16d box" => (0.135, 3.5),
         "8d box" => (0.113, 2.5),
         "10d box" => (0.128, 3.0),
         _ => return None,
