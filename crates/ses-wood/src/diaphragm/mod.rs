@@ -807,6 +807,9 @@ fn wall_force_note(input: &WoodDiaphragmInput) -> String {
         (t, n) if t < n => format!(" The shear walls take the story force Fx (12.8.3). Fx/w is blank on {} of {n} rows; those give the walls Fpx, which is usually more.", n - t),
         _ => " The shear walls take the story force Fx (12.8.3), w = (Fx/w)·(q_D·W + w_walls); the diaphragm, its chords and its drags take Fpx.".to_string(),
     };
+    if input.seismic.iter().any(|s| s.wall_coef() > s.coef * (1.0 + 1e-9)) {
+        note.push_str(" Fx/w is more than Cp on a row, so the walls get more than the diaphragm and its drags are designed for. Fpx is usually the larger: check that the two are not swapped.");
+    }
     if points {
         note.push_str(" A seismic point load goes to the diaphragm and the walls as typed.");
     }
@@ -951,6 +954,12 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     let earth = input.loads_of(LineLoadKind::Earth)?;
     // The shear walls take the story force Fx (12.8.3); the diaphragm, its
     // chords and its drags take Fpx (12.10.1.1).
+    for (k, s) in input.seismic.iter().enumerate() {
+        let Some(c) = s.story_coef else { continue };
+        if !c.is_finite() || c < 0.0 || (c == 0.0 && s.w_plf(depth) != 0.0) {
+            return Err(CalcError::Invalid(format!("Seismic row {}: Fx/w must be more than zero. Leave it blank to give the shear walls Cp's force.", k + 1)));
+        }
+    }
     let walls_from_fx = input.seismic.iter().any(|s| s.wall_coef() != s.coef);
     let seis_walls = if walls_from_fx { input.wall_seismic()? } else { seis.clone() };
     let has_w = !wind.is_empty();
@@ -1306,7 +1315,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         ));
     }
     for s in input.seismic.iter().filter(|s| s.story_coef.is_some()) {
-        load_lines.push(format!("seismic to the walls: {:.3} / {:.3} × {:.1} = {:.1} plf", s.wall_coef(), s.coef, s.w_plf(depth), s.wall_w_plf(depth)));
+        load_lines.push(format!("seismic to the walls: {:.3} × {:.1} plf = {:.1} plf", s.wall_coef(), s.dead_psf * depth + s.wall_plf, s.wall_w_plf(depth)));
     }
     for e in &input.earth {
         load_lines.push(format!(
@@ -1969,10 +1978,26 @@ mod tests {
         }
         let mut i = WoodDiaphragmInput::simple_example();
         i.wind.clear();
-        i.seismic[0].story_coef = Some(0.0);
+        i.seismic[0] = SeismicLoad { coef: 0.2, story_coef: Some(0.0), dead_psf: 0.0, wall_plf: 0.0, from_ft: None, to_ft: None };
         i.point_loads = vec![PointLoad { kind: LineLoadKind::Seismic, x_ft: 10.0, p_lb: 1000.0 }];
         let r = evaluate(&i).unwrap();
         assert!((r.lines[0].seismic_lb - 750.0).abs() < 1e-6 && (r.lines[1].seismic_lb - 250.0).abs() < 1e-6, "{:?}", r.lines);
+    }
+
+    /// A zero, negative or missing number for Fx/w would hand the walls too
+    /// little without a word.
+    #[test]
+    fn a_story_coefficient_that_gives_the_walls_nothing_is_refused() {
+        let run = |c| {
+            let mut i = WoodDiaphragmInput::simple_example();
+            i.seismic[0].story_coef = Some(c);
+            evaluate(&i)
+        };
+        for c in [0.0, -0.1, f64::NAN, f64::INFINITY] {
+            assert!(run(c).is_err_and(|e| e.to_string().contains("Fx/w")), "{c}");
+        }
+        assert!(!run(0.15).unwrap().steps[0].note.contains("swapped"));
+        assert!(run(0.3).unwrap().steps[0].note.contains("swapped"));
     }
 
     /// 12.3.3.4 raises the drag and not the chord, and not on top of Ω0.

@@ -374,7 +374,7 @@ fn report_body(rep: &mut ses_report::Report, r: &WoodDiaphragmResult) {
         rep.h2(OPENING_TITLE);
         rep.table(&OPENING_HEAD, &opening_rows(r), None);
     }
-    rep.h2("Combinations");
+    rep.h2("Combinations (diaphragm, Fpx)");
     let (head, rows, strong) = combo_rows(r);
     let head: Vec<&str> = head.iter().map(String::as_str).collect();
     rep.table(&head, &rows, strong);
@@ -395,7 +395,7 @@ pub fn WoodDiaphragmResultView(result: WoodDiaphragmResult) -> Element {
             p { class: "muted", "Straps and blocking run this far past each corner, both ways; from there the shear is what the sheathing carries. Inside their reach is the sub-diaphragm. The IBC 2308 lengths are its rule for conventional light-frame construction, openings over 4 ft, Seismic Design Categories B to E. They do not govern an engineered diaphragm and are not checked." }
             ResultTable { head: OPENING_HEAD.iter().map(|s| s.to_string()).collect::<Vec<_>>(), rows: opening_rows(&result) }
         }
-        div { class: "rs-group", "Combinations" }
+        div { class: "rs-group", "Combinations (diaphragm, Fpx)" }
         ResultTable { head: chead, rows: crows, strong }
     }
 }
