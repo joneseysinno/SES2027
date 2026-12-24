@@ -16,9 +16,9 @@ How to use it:
 * Priority: **P1** blocks a planned SES phase or risks data; **P2** removes
   SES code or a footgun; **P3** speed or polish.
 
-Versions in use: infinite-db `=0.6.1`, infinite-db-reader `=0.2.0` (feature
+Versions in use: infinite-db `=0.7.0`, infinite-db-reader `=0.3.0` (vkey 0.6.1 comes with them) (feature
 `higraph`; used only inside `ses-graph`, for `Graph::higraph`, since
-2026-12-05). Moved from 0.5.1 / 0.1.1 on 2026-12-21 and to 0.6.1 on 2026-12-22; 0.5.2 and 0.1.2 were
+2026-12-05). Moved from 0.5.1 / 0.1.1 on 2026-12-21 to 0.6.1 on 2026-12-22, and to 0.7.0 / 0.3.0 on 2026-12-24; 0.5.2 and 0.1.2 were
 never published and ship inside these.
 
 ## Summary
@@ -52,15 +52,15 @@ never published and ship inside these.
 | F-14 | core | Per-scope commit watermark (the cut of the last commit that touched a scope) | SES's in-memory space stamps become engine reads that survive a restart and see every writer | P3 | 0.6.1 (`last_commit`), not used: it is per claim scope, and a relationship lives in scope 1000, not in its ends' spaces, so a link change among library nodes would not move the library's stamp |
 | F-15 | core | `FeedStream::cursor()` (the version vector the stream has reached) and a way to bound a catch-up | SES's ledger change feed stops rebuilding the cursor claim by claim and can page a long catch-up instead of resetting | P3 | 0.6.1, used: the feed answers 20,000 claims a page and reads on (`a_long_catch_up_comes_in_pages_not_a_reset`) |
 | F-16 | core | A sealed cut that does not checkpoint, or a cheap "cut now" | `pinned()` (every consistent page) stops costing a checkpoint: 1 ms on Linux, 8.5 ms on Windows | P1 | 0.6.1: cut under 1 µs again, higraph 2.8 to 1.0 ms |
-| F-17 | core | Keep every `commits.bin` record after the WAL that wrote it is retired | `as_of` / criteria history keep working; SES can drop the stamp-ceiling fallback | P1 | open |
-| F-18 | core | `merge_branch` applies only what the branch changed, and a delete on main is a conflict | A what-if can be merged without re-stamping the whole ledger or bringing back deleted records | P1 | open |
-| F-19 | core | Read and write a branch like the main ledger (`ReadView::Branch`) | "What if" plans and workflow edits run through the normal `Graph` reads | P2 | open |
-| F-20 | core | A commit carries a small note: who, which command, which commit caused it | Workflow steps, activity and audit read "who did this and why" from the ledger | P2 | open, SES needs it since ADR 0133 |
-| F-21 | core | Subscribe to the feed by scope and kind | A workflow watcher wakes for the few kinds it waits on, not for every drafting save | P3 | open, SES needs it since ADR 0133 |
-| F-22 | core | Several open databases share one I/O pool and one memory budget | One server can host one ledger per company | P2 | open |
-| F-23 | core | Find the revision of an id that carried a tag, without reading them all | A job opens the workflow version it was laid out from in one read | P3 | open |
-| R-12 | reader | Close a set of claims from its roots, and list what it points to outside | A workflow (or a prototype) travels between companies as one checked package | P2 | open |
-| R-13 | reader | A standing rule over the feed that says what started and stopped matching | "Every beam has an issued calc" is kept current instead of recomputed on each save | P2 | open, SES needs it since ADR 0133 |
+| F-17 | core | Keep every `commits.bin` record after the WAL that wrote it is retired | `as_of` / criteria history keep working; SES can drop the stamp-ceiling fallback | P1 | 0.7.0, not used yet |
+| F-18 | core | `merge_branch` applies only what the branch changed, and a delete on main is a conflict | A what-if can be merged without re-stamping the whole ledger or bringing back deleted records | P1 | 0.7.0, not used yet |
+| F-19 | core | Read and write a branch like the main ledger (`ReadView::Branch`) | "What if" plans and workflow edits run through the normal `Graph` reads | P2 | 0.7.0, not used yet |
+| F-20 | core | A commit carries a small note: who, which command, which commit caused it | Workflow steps, activity and audit read "who did this and why" from the ledger | P2 | 0.7.0, not used yet |
+| F-21 | core | Subscribe to the feed by scope and kind | A workflow watcher wakes for the few kinds it waits on, not for every drafting save | P3 | 0.7.0, not used yet |
+| F-22 | core | Several open databases share one I/O pool and one memory budget | One server can host one ledger per company | P2 | 0.7.0, not used yet |
+| F-23 | core | Find the revision of an id that carried a tag, without reading them all | A job opens the workflow version it was laid out from in one read | P3 | 0.7.0, not used yet |
+| R-12 | reader | Close a set of claims from its roots, and list what it points to outside | A workflow (or a prototype) travels between companies as one checked package | P2 | 0.3.0, not used yet |
+| R-13 | reader | A standing rule over the feed that says what started and stopped matching | "Every beam has an issued calc" is kept current instead of recomputed on each save | P2 | 0.3.0, not used yet |
 
 ## Core (infinite-db)
 
@@ -744,6 +744,12 @@ members it rests on with their versions. They are recomputed on each read of
 a plan and on each pass of the watcher.
 
 ## Measurements
+
+Same container, 2026-12-24, infinite-db `=0.7.0` (reader `=0.3.0`): put one
+node 0.41 ms, 5,000 puts in one command 28 ms (36 on 0.6.1), reopen of 8,503
+claims 26 ms (50), open empty 16 ms (21), higraph 0.56 ms (1.04), pinned cut
+1 µs. Encryption (`OpenOptions::encryption`) and saved catalogues stay off:
+aj 2026-12-24, no encryption until the first release.
 
 Workflows (ADR 0133), 2026-12-23, infinite-db `=0.6.1`, 4-core cloud
 container (Linux), release build, one run
