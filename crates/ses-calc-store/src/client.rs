@@ -46,6 +46,10 @@ pub fn issue(id: impl Display) -> String {
     format!("{BASE}/nodes/{id}/issue")
 }
 
+pub fn own(id: impl Display) -> String {
+    format!("{BASE}/nodes/{id}/own")
+}
+
 pub fn links(id: impl Display) -> String {
     format!("{BASE}/nodes/{id}/links")
 }
@@ -113,6 +117,11 @@ pub async fn set_issued(
     issued: bool,
 ) -> Result<CalcNodeDto, ApiError> {
     api.post(&issue(id), &IssueBody { issued }).await
+}
+
+/// The example values are this member's own (ADR 0166).
+pub async fn use_values(api: &ApiClient, id: impl Display + Send) -> Result<CalcNodeDto, ApiError> {
+    api.post_empty(&own(id)).await
 }
 
 pub async fn list_dependents(

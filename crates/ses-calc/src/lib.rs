@@ -46,6 +46,7 @@ pub mod page;
 pub mod page_sheet;
 pub mod continuous;
 pub mod evaluate;
+pub mod example;
 pub mod exprs;
 mod port;
 mod registry;

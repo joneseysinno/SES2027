@@ -460,6 +460,7 @@ textarea { min-height: 70px; resize: vertical; }
 .feed li:last-child { border-bottom: none; }
 .feed .when { color: var(--muted); font-size: 12px; margin-left: 8px; }
 
+.example-mark { display: flex; gap: 8px; align-items: center; }
 .result-pass { color: var(--ok); font-weight: 700; }
 .result-fail { color: var(--bad); font-weight: 700; }
 .kv { display: grid; grid-template-columns: 180px 1fr; gap: 4px 12px; }
