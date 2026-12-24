@@ -1,0 +1,3599 @@
+{
+  "method": "wood.beam",
+  "version": "7.0.0",
+  "input": {
+    "asce7": "asce-7-22",
+    "bottom_unbraced_ft": null,
+    "depth_in": 9.0,
+    "glulam": "24F-V4",
+    "grade": "No2",
+    "grading": "visual",
+    "incised": false,
+    "kept": true,
+    "live_limit": 360.0,
+    "loads": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "psf",
+            "value": 15.0
+          },
+          {
+            "load": "snow",
+            "unit": "psf",
+            "value": 53.76
+          },
+          {
+            "load": "roof_live",
+            "unit": "psf",
+            "value": 20.0
+          }
+        ],
+        "label": "Jack trusses",
+        "width_ft": 5.1
+      },
+      {
+        "cases": [
+          {
+            "load": "snow",
+            "unit": "psf",
+            "value": 26.951680000000003
+          }
+        ],
+        "label": "Sliding from the great room",
+        "width_ft": 3.7
+      },
+      {
+        "cases": [
+          {
+            "load": "wind",
+            "unit": "psf",
+            "value": -37.67683238851659
+          }
+        ],
+        "label": "Wind uplift",
+        "width_ft": 5.1
+      }
+    ],
+    "max_depth_in": 0.0,
+    "max_width_in": 5.5,
+    "member": "glulam",
+    "msr": "2100f-1.8E",
+    "nominal": "N2x12",
+    "overhang_left_ft": 0.0,
+    "overhang_limit": 2.0,
+    "overhang_right_ft": 0.0,
+    "pattern_live": true,
+    "pattern_snow": true,
+    "plies": 2.0,
+    "ply_width_in": 1.75,
+    "positions_to": "center",
+    "repetitive": false,
+    "scl": "wy-tj-9020-2024/Microllam-2.0E",
+    "self_weight": true,
+    "shear_at_d": true,
+    "span_rule": "center_of_bearing",
+    "species": "DougFirLarch",
+    "supports": [
+      {
+        "label": "",
+        "length_in": 2.75,
+        "on": "post",
+        "species": "Spf",
+        "studs": 0.0,
+        "x_ft": 0.0
+      },
+      {
+        "label": "",
+        "length_in": 2.75,
+        "on": "post",
+        "species": "Spf",
+        "studs": 0.0,
+        "x_ft": 10.67
+      }
+    ],
+    "temperature": "to100",
+    "timber": "6x12",
+    "total_basis": "dead_plus_live",
+    "total_limit": 240.0,
+    "unbraced_ft": 0.0,
+    "wet": false,
+    "width_in": 3.5
+  },
+  "bound": {
+    "criteria": {
+      "adoption": "ibc2024",
+      "building": {
+        "blocks": [
+          {
+            "eave_ft": 15.15,
+            "id": "great",
+            "length": 34.5,
+            "name": "Great room",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "parapet_ft": 0.0,
+            "pitch": 6.0,
+            "ridge": "x",
+            "roof": "gable",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 37.6,
+            "x": 36.7,
+            "y": 1.6
+          },
+          {
+            "eave_ft": 9.98,
+            "id": "east",
+            "length": 12.4,
+            "name": "East bedrooms",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "parapet_ft": 0.0,
+            "pitch": 6.0,
+            "ridge": "x",
+            "roof": "gable",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 34.3,
+            "x": 71.2,
+            "y": 5.1
+          },
+          {
+            "eave_ft": 10.05,
+            "id": "link",
+            "length": 6.1,
+            "name": "Pantry and mud room",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "parapet_ft": 0.0,
+            "pitch": 6.0,
+            "ridge": "x",
+            "roof": "gable",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 34.0,
+            "x": 30.6,
+            "y": 5.1
+          },
+          {
+            "eave_ft": 11.97,
+            "id": "garage",
+            "length": 27.2,
+            "name": "Garage",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "parapet_ft": 0.0,
+            "pitch": 10.0,
+            "ridge": "y",
+            "roof": "gable",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 25.2,
+            "x": 0.0,
+            "y": 0.0
+          },
+          {
+            "eave_ft": 12.1,
+            "id": "master",
+            "length": 30.5,
+            "name": "Master suite",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "parapet_ft": 0.0,
+            "pitch": 6.0,
+            "ridge": "y",
+            "roof": "gable",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 27.2,
+            "x": 0.0,
+            "y": 25.3
+          },
+          {
+            "eave_ft": 10.5,
+            "id": "northeast",
+            "length": 12.4,
+            "name": "Northeast bedroom",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "parapet_ft": 0.0,
+            "pitch": 6.0,
+            "ridge": "y",
+            "roof": "gable",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 7.5,
+            "x": 71.2,
+            "y": 39.5
+          },
+          {
+            "eave_ft": 10.03,
+            "id": "porch",
+            "length": 51.1,
+            "name": "Front porch",
+            "parapet_ft": 0.0,
+            "pitch": 4.0,
+            "porch": true,
+            "ridge": "x",
+            "roof": "mono",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 7.4,
+            "x": 28.5,
+            "y": -5.8
+          }
+        ],
+        "parts": {
+          "links": [
+            {
+              "lower": [
+                "great/fdn"
+              ],
+              "rel": "on",
+              "upper": "great/f1"
+            },
+            {
+              "lower": [
+                "great/f1"
+              ],
+              "rel": "on",
+              "upper": "great/w1s"
+            },
+            {
+              "lower": [
+                "great/f1"
+              ],
+              "rel": "on",
+              "upper": "great/w1e"
+            },
+            {
+              "lower": [
+                "great/f1"
+              ],
+              "rel": "on",
+              "upper": "great/w1n"
+            },
+            {
+              "lower": [
+                "great/f1"
+              ],
+              "rel": "on",
+              "upper": "great/w1w"
+            },
+            {
+              "lower": [
+                "great/w1s",
+                "great/w1e",
+                "great/w1n",
+                "great/w1w"
+              ],
+              "rel": "on",
+              "upper": "great"
+            },
+            {
+              "host": "great/fdn",
+              "offset_ft": 3.5,
+              "part": "east/fdn",
+              "rel": "beside",
+              "side": "east"
+            },
+            {
+              "lower": [
+                "east/fdn"
+              ],
+              "rel": "on",
+              "upper": "east/f1"
+            },
+            {
+              "lower": [
+                "east/f1"
+              ],
+              "rel": "on",
+              "upper": "east/w1s"
+            },
+            {
+              "lower": [
+                "east/f1"
+              ],
+              "rel": "on",
+              "upper": "east/w1e"
+            },
+            {
+              "lower": [
+                "east/f1"
+              ],
+              "rel": "on",
+              "upper": "east/w1n"
+            },
+            {
+              "lower": [
+                "east/f1"
+              ],
+              "rel": "on",
+              "upper": "east/w1w"
+            },
+            {
+              "lower": [
+                "east/w1s",
+                "east/w1e",
+                "east/w1n",
+                "east/w1w"
+              ],
+              "rel": "on",
+              "upper": "east"
+            },
+            {
+              "host": "great/fdn",
+              "offset_ft": 3.5,
+              "part": "link/fdn",
+              "rel": "beside",
+              "side": "west"
+            },
+            {
+              "lower": [
+                "link/fdn"
+              ],
+              "rel": "on",
+              "upper": "link/f1"
+            },
+            {
+              "lower": [
+                "link/f1"
+              ],
+              "rel": "on",
+              "upper": "link/w1s"
+            },
+            {
+              "lower": [
+                "link/f1"
+              ],
+              "rel": "on",
+              "upper": "link/w1e"
+            },
+            {
+              "lower": [
+                "link/f1"
+              ],
+              "rel": "on",
+              "upper": "link/w1n"
+            },
+            {
+              "lower": [
+                "link/f1"
+              ],
+              "rel": "on",
+              "upper": "link/w1w"
+            },
+            {
+              "lower": [
+                "link/w1s",
+                "link/w1e",
+                "link/w1n",
+                "link/w1w"
+              ],
+              "rel": "on",
+              "upper": "link"
+            },
+            {
+              "lower": [
+                "garage/fdn"
+              ],
+              "rel": "on",
+              "upper": "garage/f1"
+            },
+            {
+              "lower": [
+                "garage/f1"
+              ],
+              "rel": "on",
+              "upper": "garage/w1s"
+            },
+            {
+              "lower": [
+                "garage/f1"
+              ],
+              "rel": "on",
+              "upper": "garage/w1e"
+            },
+            {
+              "lower": [
+                "garage/f1"
+              ],
+              "rel": "on",
+              "upper": "garage/w1n"
+            },
+            {
+              "lower": [
+                "garage/f1"
+              ],
+              "rel": "on",
+              "upper": "garage/w1w"
+            },
+            {
+              "lower": [
+                "garage/w1s",
+                "garage/w1e",
+                "garage/w1n",
+                "garage/w1w"
+              ],
+              "rel": "on",
+              "upper": "garage"
+            },
+            {
+              "lower": [
+                "master/fdn"
+              ],
+              "rel": "on",
+              "upper": "master/f1"
+            },
+            {
+              "lower": [
+                "master/f1"
+              ],
+              "rel": "on",
+              "upper": "master/w1s"
+            },
+            {
+              "lower": [
+                "master/f1"
+              ],
+              "rel": "on",
+              "upper": "master/w1e"
+            },
+            {
+              "lower": [
+                "master/f1"
+              ],
+              "rel": "on",
+              "upper": "master/w1n"
+            },
+            {
+              "lower": [
+                "master/f1"
+              ],
+              "rel": "on",
+              "upper": "master/w1w"
+            },
+            {
+              "lower": [
+                "master/w1s",
+                "master/w1e",
+                "master/w1n",
+                "master/w1w"
+              ],
+              "rel": "on",
+              "upper": "master"
+            },
+            {
+              "lower": [
+                "northeast/fdn"
+              ],
+              "rel": "on",
+              "upper": "northeast/f1"
+            },
+            {
+              "lower": [
+                "northeast/f1"
+              ],
+              "rel": "on",
+              "upper": "northeast/w1s"
+            },
+            {
+              "lower": [
+                "northeast/f1"
+              ],
+              "rel": "on",
+              "upper": "northeast/w1e"
+            },
+            {
+              "lower": [
+                "northeast/f1"
+              ],
+              "rel": "on",
+              "upper": "northeast/w1n"
+            },
+            {
+              "lower": [
+                "northeast/f1"
+              ],
+              "rel": "on",
+              "upper": "northeast/w1w"
+            },
+            {
+              "lower": [
+                "northeast/w1s",
+                "northeast/w1e",
+                "northeast/w1n",
+                "northeast/w1w"
+              ],
+              "rel": "on",
+              "upper": "northeast"
+            },
+            {
+              "host": "great/fdn",
+              "offset_ft": -8.2,
+              "part": "porch/fdn",
+              "rel": "beside",
+              "side": "south"
+            },
+            {
+              "lower": [
+                "porch/fdn"
+              ],
+              "rel": "on",
+              "upper": "porch/f1"
+            },
+            {
+              "lower": [
+                "porch/f1"
+              ],
+              "rel": "on",
+              "upper": "porch/w1s"
+            },
+            {
+              "lower": [
+                "porch/f1"
+              ],
+              "rel": "on",
+              "upper": "porch/w1e"
+            },
+            {
+              "lower": [
+                "porch/f1"
+              ],
+              "rel": "on",
+              "upper": "porch/w1n"
+            },
+            {
+              "lower": [
+                "porch/f1"
+              ],
+              "rel": "on",
+              "upper": "porch/w1w"
+            },
+            {
+              "lower": [
+                "porch/w1s",
+                "porch/w1e",
+                "porch/w1n",
+                "porch/w1w"
+              ],
+              "rel": "on",
+              "upper": "porch"
+            }
+          ],
+          "parts": [
+            {
+              "at": [
+                36.7,
+                1.6
+              ],
+              "form": "slab",
+              "id": "great/fdn",
+              "kind": "foundation",
+              "length": 34.5,
+              "name": "Great room foundation",
+              "top_ft": 0.0,
+              "width": 37.6
+            },
+            {
+              "id": "great/f1",
+              "kind": "floor",
+              "name": "Great room floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 15.15,
+              "id": "great/w1s",
+              "kind": "wall",
+              "name": "Great room south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 15.15,
+              "id": "great/w1e",
+              "kind": "wall",
+              "name": "Great room east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 15.15,
+              "id": "great/w1n",
+              "kind": "wall",
+              "name": "Great room north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 15.15,
+              "id": "great/w1w",
+              "kind": "wall",
+              "name": "Great room west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "gable",
+              "heel_ft": 0.0,
+              "id": "great",
+              "kind": "roof",
+              "name": "Great room",
+              "overhang": {
+                "east": 1.0,
+                "north": 1.0,
+                "south": 1.0,
+                "west": 1.0
+              },
+              "pitch": 6.0,
+              "reversed": false,
+              "ridge": "x",
+              "surface": "roof"
+            },
+            {
+              "form": "slab",
+              "id": "east/fdn",
+              "kind": "foundation",
+              "length": 12.4,
+              "name": "East bedrooms foundation",
+              "top_ft": 0.0,
+              "width": 34.3
+            },
+            {
+              "id": "east/f1",
+              "kind": "floor",
+              "name": "East bedrooms floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 9.98,
+              "id": "east/w1s",
+              "kind": "wall",
+              "name": "East bedrooms south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 9.98,
+              "id": "east/w1e",
+              "kind": "wall",
+              "name": "East bedrooms east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 9.98,
+              "id": "east/w1n",
+              "kind": "wall",
+              "name": "East bedrooms north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 9.98,
+              "id": "east/w1w",
+              "kind": "wall",
+              "name": "East bedrooms west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "gable",
+              "heel_ft": 0.0,
+              "id": "east",
+              "kind": "roof",
+              "name": "East bedrooms",
+              "overhang": {
+                "east": 1.0,
+                "north": 1.0,
+                "south": 1.0,
+                "west": 1.0
+              },
+              "pitch": 6.0,
+              "reversed": false,
+              "ridge": "x",
+              "surface": "roof"
+            },
+            {
+              "form": "slab",
+              "id": "link/fdn",
+              "kind": "foundation",
+              "length": 6.1,
+              "name": "Pantry and mud room foundation",
+              "top_ft": 0.0,
+              "width": 34.0
+            },
+            {
+              "id": "link/f1",
+              "kind": "floor",
+              "name": "Pantry and mud room floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 10.05,
+              "id": "link/w1s",
+              "kind": "wall",
+              "name": "Pantry and mud room south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 10.05,
+              "id": "link/w1e",
+              "kind": "wall",
+              "name": "Pantry and mud room east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 10.05,
+              "id": "link/w1n",
+              "kind": "wall",
+              "name": "Pantry and mud room north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 10.05,
+              "id": "link/w1w",
+              "kind": "wall",
+              "name": "Pantry and mud room west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "gable",
+              "heel_ft": 0.0,
+              "id": "link",
+              "kind": "roof",
+              "name": "Pantry and mud room",
+              "overhang": {
+                "east": 1.0,
+                "north": 1.0,
+                "south": 1.0,
+                "west": 1.0
+              },
+              "pitch": 6.0,
+              "reversed": false,
+              "ridge": "x",
+              "surface": "roof"
+            },
+            {
+              "at": [
+                0.0,
+                0.0
+              ],
+              "form": "slab",
+              "id": "garage/fdn",
+              "kind": "foundation",
+              "length": 27.2,
+              "name": "Garage foundation",
+              "top_ft": 0.0,
+              "width": 25.2
+            },
+            {
+              "id": "garage/f1",
+              "kind": "floor",
+              "name": "Garage floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 11.97,
+              "id": "garage/w1s",
+              "kind": "wall",
+              "name": "Garage south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 11.97,
+              "id": "garage/w1e",
+              "kind": "wall",
+              "name": "Garage east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 11.97,
+              "id": "garage/w1n",
+              "kind": "wall",
+              "name": "Garage north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 11.97,
+              "id": "garage/w1w",
+              "kind": "wall",
+              "name": "Garage west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "gable",
+              "heel_ft": 0.0,
+              "id": "garage",
+              "kind": "roof",
+              "name": "Garage",
+              "overhang": {
+                "east": 1.0,
+                "north": 1.0,
+                "south": 1.0,
+                "west": 1.0
+              },
+              "pitch": 10.0,
+              "reversed": false,
+              "ridge": "y",
+              "surface": "roof"
+            },
+            {
+              "at": [
+                0.0,
+                25.3
+              ],
+              "form": "slab",
+              "id": "master/fdn",
+              "kind": "foundation",
+              "length": 30.5,
+              "name": "Master suite foundation",
+              "top_ft": 0.0,
+              "width": 27.2
+            },
+            {
+              "id": "master/f1",
+              "kind": "floor",
+              "name": "Master suite floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 12.1,
+              "id": "master/w1s",
+              "kind": "wall",
+              "name": "Master suite south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 12.1,
+              "id": "master/w1e",
+              "kind": "wall",
+              "name": "Master suite east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 12.1,
+              "id": "master/w1n",
+              "kind": "wall",
+              "name": "Master suite north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 12.1,
+              "id": "master/w1w",
+              "kind": "wall",
+              "name": "Master suite west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "gable",
+              "heel_ft": 0.0,
+              "id": "master",
+              "kind": "roof",
+              "name": "Master suite",
+              "overhang": {
+                "east": 1.0,
+                "north": 1.0,
+                "south": 1.0,
+                "west": 1.0
+              },
+              "pitch": 6.0,
+              "reversed": false,
+              "ridge": "y",
+              "surface": "roof"
+            },
+            {
+              "at": [
+                71.2,
+                39.5
+              ],
+              "form": "slab",
+              "id": "northeast/fdn",
+              "kind": "foundation",
+              "length": 12.4,
+              "name": "Northeast bedroom foundation",
+              "top_ft": 0.0,
+              "width": 7.5
+            },
+            {
+              "id": "northeast/f1",
+              "kind": "floor",
+              "name": "Northeast bedroom floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 10.5,
+              "id": "northeast/w1s",
+              "kind": "wall",
+              "name": "Northeast bedroom south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 10.5,
+              "id": "northeast/w1e",
+              "kind": "wall",
+              "name": "Northeast bedroom east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 10.5,
+              "id": "northeast/w1n",
+              "kind": "wall",
+              "name": "Northeast bedroom north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 10.5,
+              "id": "northeast/w1w",
+              "kind": "wall",
+              "name": "Northeast bedroom west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "gable",
+              "heel_ft": 0.0,
+              "id": "northeast",
+              "kind": "roof",
+              "name": "Northeast bedroom",
+              "overhang": {
+                "east": 1.0,
+                "north": 1.0,
+                "south": 1.0,
+                "west": 1.0
+              },
+              "pitch": 6.0,
+              "reversed": false,
+              "ridge": "y",
+              "surface": "roof"
+            },
+            {
+              "form": "slab",
+              "id": "porch/fdn",
+              "kind": "foundation",
+              "length": 51.1,
+              "name": "Front porch foundation",
+              "top_ft": 0.0,
+              "width": 7.4
+            },
+            {
+              "id": "porch/f1",
+              "kind": "floor",
+              "name": "Front porch floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 10.03,
+              "id": "porch/w1s",
+              "kind": "wall",
+              "name": "Front porch south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 10.03,
+              "id": "porch/w1e",
+              "kind": "wall",
+              "name": "Front porch east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 10.03,
+              "id": "porch/w1n",
+              "kind": "wall",
+              "name": "Front porch north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 10.03,
+              "id": "porch/w1w",
+              "kind": "wall",
+              "name": "Front porch west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "mono",
+              "heel_ft": 0.0,
+              "id": "porch",
+              "kind": "roof",
+              "name": "Front porch",
+              "overhang": {
+                "east": 0.0,
+                "north": 0.0,
+                "south": 0.0,
+                "west": 0.0
+              },
+              "pitch": 4.0,
+              "reversed": false,
+              "ridge": "x",
+              "surface": "roof"
+            }
+          ]
+        }
+      },
+      "building_criteria": {
+        "numbers": {},
+        "picks": {}
+      },
+      "code": "ibc",
+      "materials": {
+        "concrete_fc_psi": 3000.0,
+        "rebar_fy_psi": 60000.0,
+        "soil_bearing_psf": 1500.0
+      },
+      "rain_ice": {
+        "ice_thickness_in": null,
+        "ice_wind_mph": null,
+        "rain_intensity_in_hr": null
+      },
+      "revision": 0,
+      "roofs": [
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "great",
+          "members": "trusses",
+          "name": "Great room",
+          "overhang_ft": null,
+          "part": "great",
+          "pitch": null,
+          "r_value": 49.0,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "cold_ventilated",
+          "ventilated": true
+        },
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "east",
+          "members": "trusses",
+          "name": "East bedrooms",
+          "overhang_ft": null,
+          "part": "east",
+          "pitch": null,
+          "r_value": 49.0,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "cold_ventilated",
+          "ventilated": true
+        },
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "link",
+          "members": "trusses",
+          "name": "Pantry and mud room",
+          "overhang_ft": null,
+          "part": "link",
+          "pitch": null,
+          "r_value": 49.0,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "cold_ventilated",
+          "ventilated": true
+        },
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "garage",
+          "members": "trusses",
+          "name": "Garage",
+          "overhang_ft": null,
+          "part": "garage",
+          "pitch": null,
+          "r_value": 49.0,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "cold_ventilated",
+          "ventilated": true
+        },
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "master",
+          "members": "trusses",
+          "name": "Master suite",
+          "overhang_ft": null,
+          "part": "master",
+          "pitch": null,
+          "r_value": 49.0,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "cold_ventilated",
+          "ventilated": true
+        },
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "northeast",
+          "members": "trusses",
+          "name": "Northeast bedroom",
+          "overhang_ft": null,
+          "part": "northeast",
+          "pitch": null,
+          "r_value": 49.0,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "cold_ventilated",
+          "ventilated": true
+        },
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "porch",
+          "members": "rafters",
+          "name": "Front porch",
+          "overhang_ft": null,
+          "part": "porch",
+          "pitch": null,
+          "r_value": null,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "unheated",
+          "ventilated": false
+        }
+      ],
+      "seismic": {
+        "pgam": 0.31,
+        "request_url": "https://earthquake.usgs.gov/ws/designmaps/asce7-22.json?latitude=39.44&longitude=-111.60&riskCategory=II&siteClass=D",
+        "response_date": "",
+        "s1": 0.17,
+        "sd1": 0.3,
+        "sdc": "D",
+        "sds": 0.52,
+        "sm1": 0.45,
+        "sms": 0.78,
+        "ss": 0.59,
+        "t0": 0.116,
+        "tl": 8.0,
+        "ts": 0.579
+      },
+      "seismic_building": {
+        "components": [],
+        "floor_surface": null,
+        "items": [],
+        "levels": [],
+        "partitions_psf": null,
+        "period_structure": "all_other",
+        "rho": null,
+        "system": "A.15_light_frame_wood_wsp",
+        "use_simplified": false,
+        "wall_surface": null,
+        "weight_from": "building"
+      },
+      "site": {
+        "address": "39°26'23.8\"N 111°35'54.9\"W, Sanpete County, UT",
+        "elevation_ft": 5457.0,
+        "latitude": 39.439944,
+        "longitude": -111.598583,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "D"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 64.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.2,
+        "snow_is": 1.0,
+        "winter_wind_w2": 0.55
+      },
+      "soil": {
+        "active_efp_pcf": null,
+        "at_rest_efp_pcf": null,
+        "expansive": false,
+        "friction": null,
+        "frost_depth_in": 30.0,
+        "lateral_bearing_pcf": null,
+        "passive_efp_pcf": null,
+        "presumptive_class": "clay_silt_CL_ML_MH_CH",
+        "report": "",
+        "source": "presumptive",
+        "unit_weight_pcf": null
+      },
+      "surfaces": [
+        {
+          "dead_psf": 15.0,
+          "id": "roof",
+          "kind": "roof",
+          "live_override_psf": null,
+          "name": "Roof",
+          "occupancy": "ordinary_roof",
+          "serves": null
+        },
+        {
+          "dead_psf": 12.0,
+          "id": "main",
+          "kind": "floor",
+          "live_override_psf": null,
+          "name": "Main floor",
+          "occupancy": "dwelling_other",
+          "serves": null
+        },
+        {
+          "dead_psf": 12.0,
+          "id": "sleep",
+          "kind": "floor",
+          "live_override_psf": 40.0,
+          "name": "Sleeping",
+          "occupancy": "sleeping",
+          "serves": null
+        },
+        {
+          "dead_psf": 12.0,
+          "id": "deck",
+          "kind": "deck",
+          "live_override_psf": null,
+          "name": "Deck",
+          "occupancy": "deck",
+          "serves": "main"
+        },
+        {
+          "dead_psf": 12.0,
+          "id": "wall",
+          "kind": "wall",
+          "live_override_psf": null,
+          "name": "Exterior wall",
+          "occupancy": "no_live",
+          "serves": null
+        }
+      ],
+      "wind_building": {
+        "cc_area_ft2": 10.0,
+        "enclosure": "enclosed",
+        "method": "auto"
+      },
+      "wind_site": {
+        "kzt": 1.0,
+        "wind_exposure": "C",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "bearing": {
+        "combo": "D + 0.7S",
+        "end": "B",
+        "fc_perp": 650.0,
+        "fc_perp_beam": 650.0,
+        "fc_perp_support": 650.0,
+        "jacks": 0,
+        "on": "a post",
+        "provided_in": 2.75,
+        "reaction": 1845.292746902,
+        "required_in": 0.8111176909459341
+      },
+      "bearings": [
+        {
+          "combo": "D + 0.7S",
+          "end": "A",
+          "fc_perp": 650.0,
+          "fc_perp_beam": 650.0,
+          "fc_perp_support": 650.0,
+          "jacks": 0,
+          "on": "a post",
+          "provided_in": 2.75,
+          "reaction": 1845.2927469019999,
+          "required_in": 0.811117690945934
+        },
+        {
+          "combo": "D + 0.7S",
+          "end": "B",
+          "fc_perp": 650.0,
+          "fc_perp_beam": 650.0,
+          "fc_perp_support": 650.0,
+          "jacks": 0,
+          "on": "a post",
+          "provided_in": 2.75,
+          "reaction": 1845.292746902,
+          "required_in": 0.8111176909459341
+        }
+      ],
+      "combos": [
+        {
+          "bending_ratio": 0.14081564507091412,
+          "bends": [
+            {
+              "cl": 1.0,
+              "fb_actual": 304.1617933531745,
+              "fb_adj": 2160.0,
+              "fb_star": 2160.0,
+              "hogging": false,
+              "m": 1197.6370613281247,
+              "ratio": 0.14081564507091412,
+              "x": 5.335
+            }
+          ],
+          "cd": 0.9,
+          "cl": 1.0,
+          "fb_actual": 304.1617933531745,
+          "fb_adj": 2160.0,
+          "fb_star": 2160.0,
+          "fv_actual": 17.914928695436505,
+          "fv_adj": 238.5,
+          "hogging": false,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "m": 1197.6370613281247,
+          "name": "D",
+          "on": [
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "on_v": [
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "r": [
+            448.97359374999996,
+            448.9735937500001
+          ],
+          "r_max": [
+            448.97359374999996,
+            448.9735937500001
+          ],
+          "r_min": [
+            448.97359374999996,
+            448.9735937500001
+          ],
+          "shear_ratio": 0.07511500501231239,
+          "v_design": 376.2135026041666,
+          "x_m": 5.335,
+          "x_v": 0.0
+        },
+        {
+          "bending_ratio": 0.2242717914351851,
+          "bends": [
+            {
+              "cl": 1.0,
+              "fb_actual": 672.8153743055553,
+              "fb_adj": 3000.0,
+              "fb_star": 3000.0,
+              "hogging": false,
+              "m": 2649.2105363281244,
+              "ratio": 0.2242717914351851,
+              "x": 5.335
+            }
+          ],
+          "cd": 1.25,
+          "cl": 1.0,
+          "fb_actual": 672.8153743055553,
+          "fb_adj": 3000.0,
+          "fb_star": 3000.0,
+          "fv_actual": 39.628381076388884,
+          "fv_adj": 331.25,
+          "hogging": false,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "m": 2649.2105363281244,
+          "name": "D + Lr",
+          "on": [
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "on_v": [
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "r": [
+            993.1435937499999,
+            993.14359375
+          ],
+          "r_max": [
+            993.1435937499999,
+            993.14359375
+          ],
+          "r_min": [
+            993.1435937499999,
+            993.14359375
+          ],
+          "shear_ratio": 0.11963284853249474,
+          "v_design": 832.1960026041666,
+          "x_m": 5.335,
+          "x_v": 0.0
+        },
+        {
+          "bending_ratio": 0.45293935149400366,
+          "bends": [
+            {
+              "cl": 1.0,
+              "fb_actual": 1250.1126101234502,
+              "fb_adj": 2760.0,
+              "fb_star": 2760.0,
+              "hogging": false,
+              "m": 4922.318402361085,
+              "ratio": 0.45293935149400366,
+              "x": 5.335
+            }
+          ],
+          "cd": 1.15,
+          "cl": 1.0,
+          "fb_actual": 1250.1126101234502,
+          "fb_adj": 2760.0,
+          "fb_star": 2760.0,
+          "fv_actual": 73.63080689632538,
+          "fv_adj": 304.75,
+          "hogging": false,
+          "k": [
+            1.0,
+            0.0,
+            0.7,
+            0.0
+          ],
+          "m": 4922.318402361085,
+          "name": "D + 0.7S",
+          "on": [
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "on_v": [
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "r": [
+            1845.2927469019999,
+            1845.292746902
+          ],
+          "r_max": [
+            1845.2927469019999,
+            1845.292746902
+          ],
+          "r_min": [
+            1845.2927469019999,
+            1845.292746902
+          ],
+          "shear_ratio": 0.24161052303962388,
+          "v_design": 1546.246944822833,
+          "x_m": 5.335,
+          "x_v": 0.0
+        },
+        {
+          "bending_ratio": 0.1935506596891534,
+          "bends": [
+            {
+              "cl": 1.0,
+              "fb_actual": 580.6519790674602,
+              "fb_adj": 3000.0,
+              "fb_star": 3000.0,
+              "hogging": false,
+              "m": 2286.3171675781246,
+              "ratio": 0.1935506596891534,
+              "x": 5.335
+            }
+          ],
+          "cd": 1.25,
+          "cl": 1.0,
+          "fb_actual": 580.6519790674602,
+          "fb_adj": 3000.0,
+          "fb_star": 3000.0,
+          "fv_actual": 34.200017981150786,
+          "fv_adj": 331.25,
+          "hogging": false,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75
+          ],
+          "m": 2286.3171675781246,
+          "name": "D + 0.75L + 0.75Lr",
+          "on": [
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "on_v": [
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "r": [
+            857.1010937499999,
+            857.10109375
+          ],
+          "r_max": [
+            857.1010937499999,
+            857.10109375
+          ],
+          "r_min": [
+            857.1010937499999,
+            857.10109375
+          ],
+          "shear_ratio": 0.10324533730158728,
+          "v_design": 718.2003776041665,
+          "x_m": 5.335,
+          "x_v": 0.0
+        },
+        {
+          "bending_ratio": 0.36725540069959467,
+          "bends": [
+            {
+              "cl": 1.0,
+              "fb_actual": 1013.6249059308813,
+              "fb_adj": 2760.0,
+              "fb_star": 2760.0,
+              "hogging": false,
+              "m": 3991.148067102845,
+              "ratio": 0.36725540069959467,
+              "x": 5.335
+            }
+          ],
+          "cd": 1.15,
+          "cl": 1.0,
+          "fb_actual": 1013.6249059308813,
+          "fb_adj": 2760.0,
+          "fb_star": 2760.0,
+          "fv_actual": 59.70183734610317,
+          "fv_adj": 304.75,
+          "hogging": false,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0
+          ],
+          "m": 3991.148067102845,
+          "name": "D + 0.75L + 0.525S",
+          "on": [
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "on_v": [
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "r": [
+            1496.2129586140002,
+            1496.2129586140004
+          ],
+          "r_max": [
+            1496.2129586140002,
+            1496.2129586140004
+          ],
+          "r_min": [
+            1496.2129586140002,
+            1496.2129586140004
+          ],
+          "shear_ratio": 0.19590430630386602,
+          "v_design": 1253.7385842681665,
+          "x_m": 5.335,
+          "x_v": 0.0
+        }
+      ],
+      "deflection": {
+        "dead_in": 0.06412654016834411,
+        "ei": 382725000.0,
+        "live_at": 0,
+        "live_combo": "0.7S",
+        "live_in": 0.1994351505498309,
+        "live_limit_in": 0.35566666666666663,
+        "shape": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.17783333333333334,
+            0.014048864995235855
+          ],
+          [
+            0.3556666666666667,
+            0.028051788055129926
+          ],
+          [
+            0.5335000000000001,
+            0.041964256340748296
+          ],
+          [
+            0.7113333333333334,
+            0.05574331886715474
+          ],
+          [
+            0.8891666666666667,
+            0.0693475865034107
+          ],
+          [
+            1.0670000000000002,
+            0.08273723197257536
+          ],
+          [
+            1.2448333333333332,
+            0.09587398985170549
+          ],
+          [
+            1.4226666666666667,
+            0.10872115657185556
+          ],
+          [
+            1.6005,
+            0.12124359041807779
+          ],
+          [
+            1.7783333333333333,
+            0.13340771152942202
+          ],
+          [
+            1.9561666666666668,
+            0.14518150189893583
+          ],
+          [
+            2.1340000000000003,
+            0.1565345053736644
+          ],
+          [
+            2.311833333333333,
+            0.16743782765465062
+          ],
+          [
+            2.4896666666666665,
+            0.17786413629693504
+          ],
+          [
+            2.6675,
+            0.18778766070955605
+          ],
+          [
+            2.8453333333333335,
+            0.1971841921555495
+          ],
+          [
+            3.023166666666667,
+            0.206031083751949
+          ],
+          [
+            3.201,
+            0.21430725046978588
+          ],
+          [
+            3.378833333333333,
+            0.22199316913408915
+          ],
+          [
+            3.5566666666666666,
+            0.2290708784238855
+          ],
+          [
+            3.7344999999999997,
+            0.23552397887219922
+          ],
+          [
+            3.9123333333333337,
+            0.24133763286605234
+          ],
+          [
+            4.090166666666667,
+            0.24649856464646466
+          ],
+          [
+            4.268000000000001,
+            0.2509950603084534
+          ],
+          [
+            4.445833333333334,
+            0.2548169678010338
+          ],
+          [
+            4.623666666666666,
+            0.2579556969272186
+          ],
+          [
+            4.8015,
+            0.2604042193440181
+          ],
+          [
+            4.979333333333333,
+            0.26215706856244053
+          ],
+          [
+            5.157166666666667,
+            0.26321033994749166
+          ],
+          [
+            5.335,
+            0.26356169071817503
+          ],
+          [
+            5.512833333333333,
+            0.26321033994749166
+          ],
+          [
+            5.690666666666667,
+            0.2621570685624405
+          ],
+          [
+            5.8685,
+            0.2604042193440181
+          ],
+          [
+            6.046333333333334,
+            0.2579556969272185
+          ],
+          [
+            6.224166666666667,
+            0.2548169678010338
+          ],
+          [
+            6.402,
+            0.2509950603084533
+          ],
+          [
+            6.579833333333333,
+            0.2464985646464646
+          ],
+          [
+            6.757666666666666,
+            0.24133763286605223
+          ],
+          [
+            6.9355,
+            0.23552397887219914
+          ],
+          [
+            7.113333333333333,
+            0.2290708784238854
+          ],
+          [
+            7.291166666666666,
+            0.22199316913408915
+          ],
+          [
+            7.468999999999999,
+            0.21430725046978588
+          ],
+          [
+            7.646833333333334,
+            0.206031083751949
+          ],
+          [
+            7.824666666666667,
+            0.19718419215554944
+          ],
+          [
+            8.0025,
+            0.1877876607095559
+          ],
+          [
+            8.180333333333333,
+            0.17786413629693495
+          ],
+          [
+            8.358166666666666,
+            0.16743782765465037
+          ],
+          [
+            8.536000000000001,
+            0.15653450537366428
+          ],
+          [
+            8.713833333333334,
+            0.14518150189893558
+          ],
+          [
+            8.891666666666667,
+            0.133407711529422
+          ],
+          [
+            9.0695,
+            0.12124359041807783
+          ],
+          [
+            9.247333333333332,
+            0.10872115657185569
+          ],
+          [
+            9.425166666666668,
+            0.09587398985170564
+          ],
+          [
+            9.603,
+            0.08273723197257546
+          ],
+          [
+            9.780833333333334,
+            0.0693475865034108
+          ],
+          [
+            9.958666666666666,
+            0.05574331886715495
+          ],
+          [
+            10.1365,
+            0.041964256340748476
+          ],
+          [
+            10.314333333333334,
+            0.02805178805513008
+          ],
+          [
+            10.492166666666668,
+            0.014048864995235902
+          ],
+          [
+            10.67,
+            0.0
+          ]
+        ],
+        "spans": [
+          {
+            "limit_ft": 10.67,
+            "live_combo": "0.7S",
+            "live_in": 0.1994351505498309,
+            "live_limit_in": 0.35566666666666663,
+            "name": "span A–B",
+            "total_combo": "D + 0.7S",
+            "total_in": 0.26356169071817503,
+            "total_limit_in": 0.5335
+          }
+        ],
+        "total_at": 0,
+        "total_in": 0.26356169071817503,
+        "total_limit_in": 0.5335
+      },
+      "factors": {
+        "cf": 1.0,
+        "ci_e": 1.0,
+        "ci_fb": 1.0,
+        "cites": [
+          {
+            "code": "nds-2024",
+            "loc": "4.3",
+            "title": "Adjustment of reference design values"
+          },
+          {
+            "code": "nds-2024",
+            "loc": "3.5.2",
+            "title": "Long-term loading"
+          },
+          {
+            "code": "nds-2024",
+            "loc": "Table 5A",
+            "title": "Glulam reference values and wet service"
+          },
+          {
+            "code": "nds-2024",
+            "loc": "5.3.6",
+            "title": "Volume factor"
+          }
+        ],
+        "cm_e": 1.0,
+        "cm_fb": 1.0,
+        "cm_fc_perp": 1.0,
+        "cm_fv": 1.0,
+        "cr": 1.0,
+        "ct": 1.0,
+        "cv": 1.0,
+        "e": 1800000.0,
+        "e_min": 950000.0,
+        "e_min_adj": 950000.0,
+        "fb": 2400.0,
+        "fbe": 0.0,
+        "fc_perp": 650.0,
+        "fv": 265.0,
+        "kcr": 1.5,
+        "le_in": 0.0,
+        "rb": 0.0
+      },
+      "geometry": {
+        "beam_length_ft": 10.899166666666668,
+        "bearing_in": [
+          2.75,
+          2.75
+        ],
+        "face_in": [
+          1.375,
+          1.375
+        ],
+        "line": {
+          "end": 10.67,
+          "start": 0.0,
+          "supports": [
+            0.0,
+            10.67
+          ]
+        },
+        "names": [
+          "A",
+          "B"
+        ],
+        "opening_ft": 10.440833333333334,
+        "span_ft": 10.67,
+        "studs": [
+          0,
+          0
+        ]
+      },
+      "governing_combo": "D + 0.7S",
+      "items": [
+        {
+          "capacity": 2760.0,
+          "combo": "D + 0.7S",
+          "demand": 1250.1126101234502,
+          "name": "Bending",
+          "ratio": 0.45293935149400366,
+          "unit": "psi"
+        },
+        {
+          "capacity": 304.75,
+          "combo": "D + 0.7S",
+          "demand": 73.63080689632538,
+          "name": "Shear",
+          "ratio": 0.24161052303962388,
+          "unit": "psi"
+        },
+        {
+          "capacity": 2.75,
+          "combo": "D + 0.7S",
+          "demand": 0.8111176909459341,
+          "name": "Bearing",
+          "ratio": 0.2949518876167033,
+          "unit": "in"
+        },
+        {
+          "capacity": 0.35566666666666663,
+          "combo": "0.7S",
+          "demand": 0.1994351505498309,
+          "name": "Live deflection",
+          "ratio": 0.5607361308804993,
+          "unit": "in"
+        },
+        {
+          "capacity": 0.5335,
+          "combo": "D + 0.7S",
+          "demand": 0.26356169071817503,
+          "name": "Total deflection",
+          "ratio": 0.49402378766293353,
+          "unit": "in"
+        },
+        {
+          "capacity": 3840.0,
+          "combo": "D + 0.75L + 0.525S + 0.45W",
+          "demand": 701.1066744040724,
+          "name": "Bending with wind",
+          "ratio": 0.1825798631260605,
+          "unit": "psi"
+        },
+        {
+          "capacity": 424.0,
+          "combo": "D + 0.75L + 0.525S + 0.45W",
+          "demand": 41.29471996260663,
+          "name": "Shear with wind",
+          "ratio": 0.09739320745897789,
+          "unit": "psi"
+        },
+        {
+          "capacity": 2.75,
+          "combo": "D + 0.75L + 0.525S + 0.45W",
+          "demand": 0.45490304012952587,
+          "name": "Bearing with wind",
+          "ratio": 0.16541928731982758,
+          "unit": "in"
+        }
+      ],
+      "link": {
+        "loads": [
+          {
+            "axial": 448.9735937500001,
+            "case": "dead",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 1994.7416473600001,
+            "case": "snow",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 544.17,
+            "case": "roof_live",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": -1025.1300940429535,
+            "case": "wind",
+            "moment": 0.0,
+            "shear": 0.0
+          }
+        ]
+      },
+      "links": [
+        {
+          "loads": [
+            {
+              "axial": 448.97359374999996,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 1994.7416473600001,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 544.17,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -1025.1300940429535,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        },
+        {
+          "loads": [
+            {
+              "axial": 448.9735937500001,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 1994.7416473600001,
+              "case": "snow",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 544.17,
+              "case": "roof_live",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": -1025.1300940429535,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "Wind lifts the beam off support A: 346 lb net under 0.6D + 0.6W. Tie it down for at least that, with a connector rated for wind.",
+        "Wind lifts the beam off support B: 346 lb net under 0.6D + 0.6W. Tie it down for at least that, with a connector rated for wind.",
+        "Where wind bends the beam upward the bottom edge is taken as unbraced for 10.67 ft; enter its real unbraced length if something holds it.",
+        "Temperature factor Ct = 1.0: sustained temperatures up to 100 °F."
+      ],
+      "passes": true,
+      "ratio": 0.5607361308804993,
+      "reactions": [
+        {
+          "all": [
+            448.97359374999996,
+            448.9735937500001
+          ],
+          "case": "Dead",
+          "max": [
+            448.97359374999996,
+            448.9735937500001
+          ],
+          "min": [
+            448.97359374999996,
+            448.9735937500001
+          ]
+        },
+        {
+          "all": [
+            0.0,
+            -0.0
+          ],
+          "case": "Live",
+          "max": [
+            0.0,
+            -0.0
+          ],
+          "min": [
+            0.0,
+            -0.0
+          ]
+        },
+        {
+          "all": [
+            1994.7416473600001,
+            1994.7416473600001
+          ],
+          "case": "Snow",
+          "max": [
+            1994.7416473600001,
+            1994.7416473600001
+          ],
+          "min": [
+            1994.7416473600001,
+            1994.7416473600001
+          ]
+        },
+        {
+          "all": [
+            544.17,
+            544.17
+          ],
+          "case": "Roof live",
+          "max": [
+            544.17,
+            544.17
+          ],
+          "min": [
+            544.17,
+            544.17
+          ]
+        },
+        {
+          "all": [
+            -1025.1300940429535,
+            -1025.1300940429535
+          ],
+          "case": "Wind",
+          "max": [
+            -1025.1300940429535,
+            -1025.1300940429535
+          ],
+          "min": [
+            -1025.1300940429535,
+            -1025.1300940429535
+          ]
+        }
+      ],
+      "section": {
+        "area": 31.5,
+        "b": 3.5,
+        "d": 9.0,
+        "i": 212.625,
+        "label": "3 1/2 x 9 24F-V4 DF",
+        "s": 47.25,
+        "weight_plf": 7.65625
+      },
+      "stations": [
+        {
+          "m": 0.0,
+          "v": 1845.2927469019999,
+          "x": 0.0
+        },
+        {
+          "m": 97.9541362069856,
+          "v": 1826.83981943298,
+          "x": 0.05335
+        },
+        {
+          "m": 194.923808733499,
+          "v": 1808.38689196396,
+          "x": 0.1067
+        },
+        {
+          "m": 290.9090175795401,
+          "v": 1789.93396449494,
+          "x": 0.16005
+        },
+        {
+          "m": 385.90976274510905,
+          "v": 1771.4810370259197,
+          "x": 0.2134
+        },
+        {
+          "m": 479.92604423020583,
+          "v": 1753.0281095568998,
+          "x": 0.26675
+        },
+        {
+          "m": 572.9578620348302,
+          "v": 1734.5751820878797,
+          "x": 0.3201
+        },
+        {
+          "m": 665.0052161589826,
+          "v": 1716.1222546188599,
+          "x": 0.37345
+        },
+        {
+          "m": 756.0681066026627,
+          "v": 1697.6693271498398,
+          "x": 0.4268
+        },
+        {
+          "m": 846.1465333658705,
+          "v": 1679.2163996808201,
+          "x": 0.48015
+        },
+        {
+          "m": 935.2404964486061,
+          "v": 1660.7634722118,
+          "x": 0.5335
+        },
+        {
+          "m": 1023.3499958508695,
+          "v": 1642.3105447427802,
+          "x": 0.58685
+        },
+        {
+          "m": 1110.4750315726606,
+          "v": 1623.8576172737598,
+          "x": 0.6402
+        },
+        {
+          "m": 1196.6156036139796,
+          "v": 1605.40468980474,
+          "x": 0.69355
+        },
+        {
+          "m": 1281.7717119748265,
+          "v": 1586.9517623357199,
+          "x": 0.7469
+        },
+        {
+          "m": 1365.9433566552011,
+          "v": 1568.4988348667,
+          "x": 0.80025
+        },
+        {
+          "m": 1449.1305376551034,
+          "v": 1550.04590739768,
+          "x": 0.8536
+        },
+        {
+          "m": 1531.3332549745332,
+          "v": 1531.59297992866,
+          "x": 0.9069499999999999
+        },
+        {
+          "m": 1612.5515086134915,
+          "v": 1513.14005245964,
+          "x": 0.9603
+        },
+        {
+          "m": 1692.785298571977,
+          "v": 1494.68712499062,
+          "x": 1.01365
+        },
+        {
+          "m": 1772.0346248499905,
+          "v": 1476.2341975216,
+          "x": 1.067
+        },
+        {
+          "m": 1850.2994874475316,
+          "v": 1457.78127005258,
+          "x": 1.12035
+        },
+        {
+          "m": 1927.579886364601,
+          "v": 1439.32834258356,
+          "x": 1.1737
+        },
+        {
+          "m": 2003.8758216011977,
+          "v": 1420.87541511454,
+          "x": 1.22705
+        },
+        {
+          "m": 2079.1872931573225,
+          "v": 1402.42248764552,
+          "x": 1.2804
+        },
+        {
+          "m": 2153.514301032975,
+          "v": 1383.9695601765,
+          "x": 1.33375
+        },
+        {
+          "m": 2226.8568452281543,
+          "v": 1365.51663270748,
+          "x": 1.3871
+        },
+        {
+          "m": 2299.2149257428628,
+          "v": 1347.06370523846,
+          "x": 1.4404499999999998
+        },
+        {
+          "m": 2370.5885425770985,
+          "v": 1328.6107777694401,
+          "x": 1.4938
+        },
+        {
+          "m": 2440.977695730862,
+          "v": 1310.1578503004198,
+          "x": 1.54715
+        },
+        {
+          "m": 2510.3823852041537,
+          "v": 1291.7049228314,
+          "x": 1.6005
+        },
+        {
+          "m": 2578.802610996972,
+          "v": 1273.25199536238,
+          "x": 1.6538499999999998
+        },
+        {
+          "m": 2646.238373109319,
+          "v": 1254.79906789336,
+          "x": 1.7072
+        },
+        {
+          "m": 2712.689671541194,
+          "v": 1236.3461404243399,
+          "x": 1.76055
+        },
+        {
+          "m": 2778.1565062925965,
+          "v": 1217.89321295532,
+          "x": 1.8138999999999998
+        },
+        {
+          "m": 2842.6388773635263,
+          "v": 1199.4402854863001,
+          "x": 1.8672499999999999
+        },
+        {
+          "m": 2906.136784753984,
+          "v": 1180.9873580172798,
+          "x": 1.9206
+        },
+        {
+          "m": 2968.6502284639705,
+          "v": 1162.53443054826,
+          "x": 1.97395
+        },
+        {
+          "m": 3030.179208493483,
+          "v": 1144.08150307924,
+          "x": 2.0273
+        },
+        {
+          "m": 3090.7237248425254,
+          "v": 1125.62857561022,
+          "x": 2.08065
+        },
+        {
+          "m": 3150.2837775110943,
+          "v": 1107.1756481411999,
+          "x": 2.134
+        },
+        {
+          "m": 3208.8593664991913,
+          "v": 1088.72272067218,
+          "x": 2.18735
+        },
+        {
+          "m": 3266.450491806816,
+          "v": 1070.26979320316,
+          "x": 2.2407
+        },
+        {
+          "m": 3323.057153433969,
+          "v": 1051.81686573414,
+          "x": 2.29405
+        },
+        {
+          "m": 3378.6793513806488,
+          "v": 1033.36393826512,
+          "x": 2.3474
+        },
+        {
+          "m": 3433.317085646856,
+          "v": 1014.9110107961,
+          "x": 2.40075
+        },
+        {
+          "m": 3486.9703562325926,
+          "v": 996.45808332708,
+          "x": 2.4541
+        },
+        {
+          "m": 3539.6391631378565,
+          "v": 978.0051558580599,
+          "x": 2.50745
+        },
+        {
+          "m": 3591.323506362647,
+          "v": 959.5522283890399,
+          "x": 2.5608
+        },
+        {
+          "m": 3642.0233859069667,
+          "v": 941.0993009200199,
+          "x": 2.6141500000000004
+        },
+        {
+          "m": 3691.7388017708136,
+          "v": 922.6463734509999,
+          "x": 2.6675
+        },
+        {
+          "m": 3740.4697539541885,
+          "v": 904.19344598198,
+          "x": 2.72085
+        },
+        {
+          "m": 3788.2162424570906,
+          "v": 885.7405185129599,
+          "x": 2.7742
+        },
+        {
+          "m": 3834.9782672795213,
+          "v": 867.2875910439399,
+          "x": 2.82755
+        },
+        {
+          "m": 3880.755828421479,
+          "v": 848.8346635749201,
+          "x": 2.8808999999999996
+        },
+        {
+          "m": 3925.548925882965,
+          "v": 830.3817361058998,
+          "x": 2.93425
+        },
+        {
+          "m": 3969.3575596639794,
+          "v": 811.9288086368798,
+          "x": 2.9876
+        },
+        {
+          "m": 4012.1817297645202,
+          "v": 793.47588116786,
+          "x": 3.0409499999999996
+        },
+        {
+          "m": 4054.021436184589,
+          "v": 775.0229536988398,
+          "x": 3.0943
+        },
+        {
+          "m": 4094.8766789241863,
+          "v": 756.5700262298201,
+          "x": 3.14765
+        },
+        {
+          "m": 4134.7474579833115,
+          "v": 738.1170987608,
+          "x": 3.201
+        },
+        {
+          "m": 4173.633773361964,
+          "v": 719.66417129178,
+          "x": 3.25435
+        },
+        {
+          "m": 4211.5356250601435,
+          "v": 701.21124382276,
+          "x": 3.3076999999999996
+        },
+        {
+          "m": 4248.453013077853,
+          "v": 682.7583163537399,
+          "x": 3.36105
+        },
+        {
+          "m": 4284.385937415089,
+          "v": 664.3053888847201,
+          "x": 3.4144
+        },
+        {
+          "m": 4319.334398071852,
+          "v": 645.8524614157002,
+          "x": 3.4677499999999997
+        },
+        {
+          "m": 4353.298395048143,
+          "v": 627.39953394668,
+          "x": 3.5211
+        },
+        {
+          "m": 4386.277928343963,
+          "v": 608.94660647766,
+          "x": 3.57445
+        },
+        {
+          "m": 4418.27299795931,
+          "v": 590.4936790086401,
+          "x": 3.6277999999999997
+        },
+        {
+          "m": 4449.283603894185,
+          "v": 572.0407515396199,
+          "x": 3.68115
+        },
+        {
+          "m": 4479.309746148587,
+          "v": 553.5878240706002,
+          "x": 3.7344999999999997
+        },
+        {
+          "m": 4508.351424722518,
+          "v": 535.1348966015798,
+          "x": 3.78785
+        },
+        {
+          "m": 4536.4086396159755,
+          "v": 516.68196913256,
+          "x": 3.8412
+        },
+        {
+          "m": 4563.4813908289625,
+          "v": 498.2290416635401,
+          "x": 3.8945499999999997
+        },
+        {
+          "m": 4589.569678361476,
+          "v": 479.7761141945199,
+          "x": 3.9479
+        },
+        {
+          "m": 4614.673502213517,
+          "v": 461.3231867255001,
+          "x": 4.00125
+        },
+        {
+          "m": 4638.792862385086,
+          "v": 442.87025925648004,
+          "x": 4.0546
+        },
+        {
+          "m": 4661.927758876183,
+          "v": 424.41733178746006,
+          "x": 4.10795
+        },
+        {
+          "m": 4684.078191686809,
+          "v": 405.96440431844,
+          "x": 4.1613
+        },
+        {
+          "m": 4705.24416081696,
+          "v": 387.51147684942003,
+          "x": 4.21465
+        },
+        {
+          "m": 4725.425666266641,
+          "v": 369.0585493804,
+          "x": 4.268
+        },
+        {
+          "m": 4744.6227080358485,
+          "v": 350.60562191138,
+          "x": 4.32135
+        },
+        {
+          "m": 4762.835286124586,
+          "v": 332.15269444236,
+          "x": 4.3747
+        },
+        {
+          "m": 4780.063400532849,
+          "v": 313.69976697334,
+          "x": 4.42805
+        },
+        {
+          "m": 4796.30705126064,
+          "v": 295.24683950431995,
+          "x": 4.4814
+        },
+        {
+          "m": 4811.56623830796,
+          "v": 276.79391203530014,
+          "x": 4.53475
+        },
+        {
+          "m": 4825.840961674809,
+          "v": 258.3409845662801,
+          "x": 4.5881
+        },
+        {
+          "m": 4839.131221361182,
+          "v": 239.88805709726012,
+          "x": 4.64145
+        },
+        {
+          "m": 4851.437017367085,
+          "v": 221.43512962824008,
+          "x": 4.6948
+        },
+        {
+          "m": 4862.758349692516,
+          "v": 202.9822021592201,
+          "x": 4.74815
+        },
+        {
+          "m": 4873.095218337474,
+          "v": 184.52927469020005,
+          "x": 4.8015
+        },
+        {
+          "m": 4882.44762330196,
+          "v": 166.07634722118007,
+          "x": 4.85485
+        },
+        {
+          "m": 4890.815564585973,
+          "v": 147.62341975216003,
+          "x": 4.9082
+        },
+        {
+          "m": 4898.199042189515,
+          "v": 129.17049228314005,
+          "x": 4.96155
+        },
+        {
+          "m": 4904.598056112585,
+          "v": 110.71756481412001,
+          "x": 5.0149
+        },
+        {
+          "m": 4910.012606355183,
+          "v": 92.26463734510003,
+          "x": 5.06825
+        },
+        {
+          "m": 4914.442692917306,
+          "v": 73.81170987607999,
+          "x": 5.1216
+        },
+        {
+          "m": 4917.88831579896,
+          "v": 55.358782407060005,
+          "x": 5.17495
+        },
+        {
+          "m": 4920.34947500014,
+          "v": 36.90585493803975,
+          "x": 5.228300000000001
+        },
+        {
+          "m": 4921.826170520849,
+          "v": 18.452927469019983,
+          "x": 5.28165
+        },
+        {
+          "m": 4922.318402361085,
+          "v": -5.684341886080802e-14,
+          "x": 5.335
+        },
+        {
+          "m": 4921.826170520848,
+          "v": -18.45292746902004,
+          "x": 5.38835
+        },
+        {
+          "m": 4920.34947500014,
+          "v": -36.90585493804008,
+          "x": 5.4417
+        },
+        {
+          "m": 4917.88831579896,
+          "v": -55.3587824070599,
+          "x": 5.49505
+        },
+        {
+          "m": 4914.442692917306,
+          "v": -73.8117098760801,
+          "x": 5.5484
+        },
+        {
+          "m": 4910.012606355182,
+          "v": -92.26463734509986,
+          "x": 5.601749999999999
+        },
+        {
+          "m": 4904.598056112585,
+          "v": -110.71756481412012,
+          "x": 5.6551
+        },
+        {
+          "m": 4898.199042189515,
+          "v": -129.17049228313994,
+          "x": 5.70845
+        },
+        {
+          "m": 4890.815564585974,
+          "v": -147.6234197521597,
+          "x": 5.761799999999999
+        },
+        {
+          "m": 4882.44762330196,
+          "v": -166.07634722117996,
+          "x": 5.81515
+        },
+        {
+          "m": 4873.095218337473,
+          "v": -184.52927469020017,
+          "x": 5.8685
+        },
+        {
+          "m": 4862.758349692516,
+          "v": -202.9822021592196,
+          "x": 5.921849999999999
+        },
+        {
+          "m": 4851.437017367085,
+          "v": -221.4351296282402,
+          "x": 5.9752
+        },
+        {
+          "m": 4839.131221361183,
+          "v": -239.88805709726,
+          "x": 6.02855
+        },
+        {
+          "m": 4825.840961674808,
+          "v": -258.34098456627976,
+          "x": 6.081899999999999
+        },
+        {
+          "m": 4811.56623830796,
+          "v": -276.7939120353,
+          "x": 6.13525
+        },
+        {
+          "m": 4796.30705126064,
+          "v": -295.2468395043202,
+          "x": 6.1886
+        },
+        {
+          "m": 4780.063400532848,
+          "v": -313.6997669733401,
+          "x": 6.24195
+        },
+        {
+          "m": 4762.835286124586,
+          "v": -332.1526944423599,
+          "x": 6.2953
+        },
+        {
+          "m": 4744.622708035849,
+          "v": -350.60562191138007,
+          "x": 6.34865
+        },
+        {
+          "m": 4725.425666266643,
+          "v": -369.0585493803999,
+          "x": 6.402
+        },
+        {
+          "m": 4705.244160816961,
+          "v": -387.5114768494197,
+          "x": 6.455349999999999
+        },
+        {
+          "m": 4684.078191686808,
+          "v": -405.96440431843996,
+          "x": 6.5087
+        },
+        {
+          "m": 4661.927758876183,
+          "v": -424.4173317874601,
+          "x": 6.56205
+        },
+        {
+          "m": 4638.792862385086,
+          "v": -442.8702592564799,
+          "x": 6.615399999999999
+        },
+        {
+          "m": 4614.673502213517,
+          "v": -461.3231867255002,
+          "x": 6.66875
+        },
+        {
+          "m": 4589.569678361476,
+          "v": -479.77611419452,
+          "x": 6.7221
+        },
+        {
+          "m": 4563.4813908289625,
+          "v": -498.2290416635397,
+          "x": 6.775449999999999
+        },
+        {
+          "m": 4536.408639615976,
+          "v": -516.68196913256,
+          "x": 6.8288
+        },
+        {
+          "m": 4508.351424722518,
+          "v": -535.1348966015803,
+          "x": 6.88215
+        },
+        {
+          "m": 4479.309746148589,
+          "v": -553.5878240705996,
+          "x": 6.935499999999999
+        },
+        {
+          "m": 4449.283603894184,
+          "v": -572.0407515396203,
+          "x": 6.98885
+        },
+        {
+          "m": 4418.272997959309,
+          "v": -590.49367900864,
+          "x": 7.0422
+        },
+        {
+          "m": 4386.277928343962,
+          "v": -608.9466064776598,
+          "x": 7.095549999999999
+        },
+        {
+          "m": 4353.298395048145,
+          "v": -627.3995339466801,
+          "x": 7.1489
+        },
+        {
+          "m": 4319.334398071851,
+          "v": -645.8524614157002,
+          "x": 7.20225
+        },
+        {
+          "m": 4284.385937415089,
+          "v": -664.3053888847197,
+          "x": 7.255599999999999
+        },
+        {
+          "m": 4248.453013077853,
+          "v": -682.7583163537399,
+          "x": 7.308949999999999
+        },
+        {
+          "m": 4211.5356250601435,
+          "v": -701.2112438227601,
+          "x": 7.3623
+        },
+        {
+          "m": 4173.633773361964,
+          "v": -719.6641712917798,
+          "x": 7.415649999999999
+        },
+        {
+          "m": 4134.747457983312,
+          "v": -738.1170987607998,
+          "x": 7.468999999999999
+        },
+        {
+          "m": 4094.8766789241868,
+          "v": -756.57002622982,
+          "x": 7.52235
+        },
+        {
+          "m": 4054.0214361845888,
+          "v": -775.0229536988402,
+          "x": 7.5757
+        },
+        {
+          "m": 4012.1817297645202,
+          "v": -793.4758811678598,
+          "x": 7.629049999999999
+        },
+        {
+          "m": 3969.3575596639776,
+          "v": -811.9288086368801,
+          "x": 7.6824
+        },
+        {
+          "m": 3925.5489258829652,
+          "v": -830.3817361059,
+          "x": 7.73575
+        },
+        {
+          "m": 3880.7558284214806,
+          "v": -848.8346635749198,
+          "x": 7.7890999999999995
+        },
+        {
+          "m": 3834.9782672795213,
+          "v": -867.28759104394,
+          "x": 7.84245
+        },
+        {
+          "m": 3788.21624245709,
+          "v": -885.7405185129602,
+          "x": 7.8958
+        },
+        {
+          "m": 3740.4697539541903,
+          "v": -904.1934459819797,
+          "x": 7.9491499999999995
+        },
+        {
+          "m": 3691.7388017708136,
+          "v": -922.6463734509998,
+          "x": 8.0025
+        },
+        {
+          "m": 3642.023385906968,
+          "v": -941.0993009200197,
+          "x": 8.05585
+        },
+        {
+          "m": 3591.3235063626466,
+          "v": -959.5522283890399,
+          "x": 8.1092
+        },
+        {
+          "m": 3539.6391631378574,
+          "v": -978.0051558580598,
+          "x": 8.16255
+        },
+        {
+          "m": 3486.970356232593,
+          "v": -996.4580833270799,
+          "x": 8.2159
+        },
+        {
+          "m": 3433.3170856468573,
+          "v": -1014.9110107960997,
+          "x": 8.26925
+        },
+        {
+          "m": 3378.6793513806497,
+          "v": -1033.36393826512,
+          "x": 8.3226
+        },
+        {
+          "m": 3323.05715343397,
+          "v": -1051.8168657341398,
+          "x": 8.37595
+        },
+        {
+          "m": 3266.450491806816,
+          "v": -1070.26979320316,
+          "x": 8.4293
+        },
+        {
+          "m": 3208.85936649919,
+          "v": -1088.7227206721798,
+          "x": 8.48265
+        },
+        {
+          "m": 3150.2837775110947,
+          "v": -1107.1756481411999,
+          "x": 8.536
+        },
+        {
+          "m": 3090.723724842525,
+          "v": -1125.6285756102197,
+          "x": 8.58935
+        },
+        {
+          "m": 3030.1792084934827,
+          "v": -1144.08150307924,
+          "x": 8.6427
+        },
+        {
+          "m": 2968.6502284639714,
+          "v": -1162.53443054826,
+          "x": 8.69605
+        },
+        {
+          "m": 2906.1367847539846,
+          "v": -1180.98735801728,
+          "x": 8.7494
+        },
+        {
+          "m": 2842.638877363526,
+          "v": -1199.4402854862997,
+          "x": 8.80275
+        },
+        {
+          "m": 2778.156506292596,
+          "v": -1217.89321295532,
+          "x": 8.8561
+        },
+        {
+          "m": 2712.689671541194,
+          "v": -1236.3461404243399,
+          "x": 8.90945
+        },
+        {
+          "m": 2646.238373109317,
+          "v": -1254.7990678933602,
+          "x": 8.9628
+        },
+        {
+          "m": 2578.802610996974,
+          "v": -1273.2519953623798,
+          "x": 9.01615
+        },
+        {
+          "m": 2510.382385204154,
+          "v": -1291.7049228313997,
+          "x": 9.0695
+        },
+        {
+          "m": 2440.9776957308613,
+          "v": -1310.1578503004198,
+          "x": 9.12285
+        },
+        {
+          "m": 2370.5885425771003,
+          "v": -1328.6107777694397,
+          "x": 9.1762
+        },
+        {
+          "m": 2299.2149257428628,
+          "v": -1347.06370523846,
+          "x": 9.22955
+        },
+        {
+          "m": 2226.856845228155,
+          "v": -1365.5166327074799,
+          "x": 9.2829
+        },
+        {
+          "m": 2153.514301032976,
+          "v": -1383.9695601765,
+          "x": 9.33625
+        },
+        {
+          "m": 2079.1872931573225,
+          "v": -1402.42248764552,
+          "x": 9.3896
+        },
+        {
+          "m": 2003.8758216011972,
+          "v": -1420.87541511454,
+          "x": 9.44295
+        },
+        {
+          "m": 1927.5798863646023,
+          "v": -1439.3283425835598,
+          "x": 9.4963
+        },
+        {
+          "m": 1850.299487447533,
+          "v": -1457.78127005258,
+          "x": 9.54965
+        },
+        {
+          "m": 1772.0346248499907,
+          "v": -1476.2341975215998,
+          "x": 9.603
+        },
+        {
+          "m": 1692.7852985719767,
+          "v": -1494.68712499062,
+          "x": 9.65635
+        },
+        {
+          "m": 1612.551508613493,
+          "v": -1513.1400524596397,
+          "x": 9.7097
+        },
+        {
+          "m": 1531.3332549745319,
+          "v": -1531.59297992866,
+          "x": 9.76305
+        },
+        {
+          "m": 1449.1305376551034,
+          "v": -1550.04590739768,
+          "x": 9.8164
+        },
+        {
+          "m": 1365.9433566552002,
+          "v": -1568.4988348667002,
+          "x": 9.86975
+        },
+        {
+          "m": 1281.7717119748254,
+          "v": -1586.9517623357196,
+          "x": 9.9231
+        },
+        {
+          "m": 1196.615603613981,
+          "v": -1605.40468980474,
+          "x": 9.97645
+        },
+        {
+          "m": 1110.4750315726621,
+          "v": -1623.8576172737598,
+          "x": 10.0298
+        },
+        {
+          "m": 1023.3499958508677,
+          "v": -1642.3105447427802,
+          "x": 10.08315
+        },
+        {
+          "m": 935.2404964486087,
+          "v": -1660.7634722117998,
+          "x": 10.1365
+        },
+        {
+          "m": 846.1465333658726,
+          "v": -1679.2163996808197,
+          "x": 10.18985
+        },
+        {
+          "m": 756.068106602661,
+          "v": -1697.6693271498398,
+          "x": 10.2432
+        },
+        {
+          "m": 665.005216158986,
+          "v": -1716.1222546188596,
+          "x": 10.29655
+        },
+        {
+          "m": 572.9578620348302,
+          "v": -1734.57518208788,
+          "x": 10.3499
+        },
+        {
+          "m": 479.92604423020583,
+          "v": -1753.0281095568998,
+          "x": 10.40325
+        },
+        {
+          "m": 385.909762745105,
+          "v": -1771.4810370259206,
+          "x": 10.456600000000002
+        },
+        {
+          "m": 290.9090175795442,
+          "v": -1789.9339644949396,
+          "x": 10.509949999999998
+        },
+        {
+          "m": 194.9238087335001,
+          "v": -1808.38689196396,
+          "x": 10.5633
+        },
+        {
+          "m": 97.95413620698564,
+          "v": -1826.8398194329798,
+          "x": 10.61665
+        },
+        {
+          "m": -9.094947017729282e-13,
+          "v": -1845.292746902,
+          "x": 10.67
+        },
+        {
+          "m": -9.094947017729282e-13,
+          "v": 0.0,
+          "x": 10.67
+        }
+      ],
+      "steps": [
+        {
+          "cites": [
+            {
+              "code": "nds-2024",
+              "loc": "3.2.1",
+              "title": "Span of bending members"
+            }
+          ],
+          "formula": "L = opening + ℓb,A/2 + ℓb,B/2;  beam = opening + ℓb,A + ℓb,B",
+          "result": "L = 10.670 ft (centre to centre of bearing);  beam length = 10.899 ft (10' 10-3/4\")",
+          "subst": "opening = 10.44 ft;  ℓb,A = 2.75 in;  ℓb,B = 2.75 in",
+          "title": "Span and bearing"
+        },
+        {
+          "formula": "A = b·d;  S = b·d²/6;  I = b·d³/12",
+          "result": "A = 31.50 in², S = 47.2 in³, I = 212.6 in⁴, self-weight 7.7 plf",
+          "subst": "b = 3.500 in, d = 9.000 in",
+          "title": "Section"
+        },
+        {
+          "formula": "w = LW × psf, or plf as entered (+ self-weight for dead)",
+          "result": "D 84 plf, L 0 plf, S 374 plf, Lr 102 plf",
+          "subst": "Jack trusses: D 5.10×15, S 5.10×53.76, Lr 5.10×20;  Sliding from the great room: S 3.70×26.95;  Wind uplift: 0;  self-weight D 7.7",
+          "title": "Uniform loads by case"
+        },
+        {
+          "formula": "R_A = Σ P_i (L − a_i) / L;  R_B = Σ P_i − R_A",
+          "result": "R_A = 1,845 lb;  R_B = 1,845 lb;  R_A + R_B = 3,691 lb, the whole factored load",
+          "subst": "R_A = 449 (D) + 0.70×1,995 (S);  R_B = 449 (D) + 0.70×1,995 (S)",
+          "title": "Reactions, D + 0.7S"
+        },
+        {
+          "cites": [
+            {
+              "code": "nds-2024",
+              "loc": "Table 2.3.2",
+              "title": "Load duration factor"
+            },
+            {
+              "code": "nds-2024",
+              "loc": "4.3",
+              "title": "Adjustment of reference design values"
+            },
+            {
+              "code": "nds-2024",
+              "loc": "3.5.2",
+              "title": "Long-term loading"
+            },
+            {
+              "code": "nds-2024",
+              "loc": "Table 5A",
+              "title": "Glulam reference values and wet service"
+            },
+            {
+              "code": "nds-2024",
+              "loc": "5.3.6",
+              "title": "Volume factor"
+            }
+          ],
+          "formula": "Fb′ = Fb·CD·CM·Ct·CL·CF·CV·Ci·Cr  (CL and CV: lesser governs)",
+          "result": "CD is per combination: 0.9 D, 1.0 D+L, 1.15 snow, 1.25 roof live; combinations from ASCE 7-22 2.4.1",
+          "subst": "Fb = 2,400 psi, Fv = 265 psi, Fc⊥ = 650 psi, E = 1,800,000 psi;  CM = 1.00/1.00/1.00/1.00 (Fb/Fv/Fc⊥/E), Ct = 1.00, Ci = 1.00, Cr = 1.00, CV = 1.000 (volume)",
+          "title": "Adjustment factors"
+        },
+        {
+          "cites": [
+            {
+              "code": "nds-2024",
+              "loc": "3.3.3",
+              "title": "Beam stability factor"
+            }
+          ],
+          "formula": "CL = 1.0 when the compression edge is braced along its length",
+          "result": "CL = 1.0",
+          "subst": "ℓu = 0 (joists, rafters or sheathing hold the top edge)",
+          "title": "Beam stability"
+        },
+        {
+          "cites": [
+            {
+              "code": "nds-2024",
+              "loc": "3.3",
+              "title": "Bending members: flexure"
+            }
+          ],
+          "formula": "fb = M/S ≤ Fb′",
+          "result": "fb = 1,250 psi ≤ Fb′ = 2,760 psi → 45%",
+          "subst": "M = 4,922 ft·lb at 5.33 ft;  CD = 1.15;  Fb* = 2,760 psi",
+          "title": "Bending, D + 0.7S"
+        },
+        {
+          "cites": [
+            {
+              "code": "nds-2024",
+              "loc": "3.4.2",
+              "title": "Actual shear stress parallel to grain"
+            },
+            {
+              "code": "nds-2024",
+              "loc": "Eq. 3.4-2",
+              "title": "Shear stress in a rectangular bending member"
+            },
+            {
+              "code": "nds-2024",
+              "loc": "3.4.3",
+              "title": "Shear design at supports"
+            }
+          ],
+          "formula": "fv = 3V/(2bd) ≤ Fv′ = Fv·CD·CM·Ct·Ci",
+          "result": "fv = 74 psi ≤ Fv′ = 305 psi → 24%",
+          "subst": "V = 1,546 lb with uniform load within d = 9.00 in of a support face left out and point loads there at x/d",
+          "title": "Shear, D + 0.7S"
+        },
+        {
+          "cites": [
+            {
+              "code": "nds-2024",
+              "loc": "3.10",
+              "title": "Design for bearing"
+            }
+          ],
+          "formula": "ℓb,req = R / (Fc⊥′ · b);  Fc⊥′ = Fc⊥·CM·Ct·Cb, Cb = 1 at a member end",
+          "result": "A: R = 1,845 lb (D + 0.7S) → ℓb,req = 0.81 in ≤ 2.75 in provided;  B: R = 1,845 lb (D + 0.7S) → ℓb,req = 0.81 in ≤ 2.75 in provided",
+          "subst": "Fc⊥′ beam = 650 psi",
+          "title": "Bearing"
+        },
+        {
+          "cites": [
+            {
+              "code": "nds-2024",
+              "loc": "3.5",
+              "title": "Bending members: deflection"
+            },
+            {
+              "code": "nds-2024",
+              "loc": "3.5.2",
+              "title": "Long-term loading"
+            }
+          ],
+          "formula": "Δ by superposition of each case, EI = E′·I",
+          "result": "Δ transient = 0.199 in ≤ L/360 = 0.356 in;  Δ total = 0.264 in ≤ L/240 = 0.533 in",
+          "subst": "E′I = 382.725×10⁶ lb·in²;  dead Δ = 0.064 in;  total uses 1×D + 0.7S",
+          "title": "Deflection"
+        }
+      ],
+      "uniform": [
+        84.15625,
+        0.0,
+        373.897216,
+        102.0
+      ],
+      "wind": {
+        "bearing": {
+          "at": 1,
+          "combo": "D + 0.75L + 0.525S + 0.45W",
+          "provided_in": 2.75,
+          "reaction": 1034.9044162946714,
+          "required_in": 0.45490304012952587
+        },
+        "combos": [
+          {
+            "bending_ratio": 0.0394687762705197,
+            "cd": 1.6,
+            "cl": 0.9632073537154278,
+            "fb_actual": 112.52918201590411,
+            "fb_adj": 2851.093766997666,
+            "fv_actual": 6.627894482558867,
+            "fv_adj": 424.0,
+            "hogging": true,
+            "k": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.6
+            ],
+            "m": 443.0836541876224,
+            "name": "D + 0.6W",
+            "r": [
+              -166.10446267577208,
+              -166.10446267577197
+            ],
+            "shear_ratio": 0.01563182660980865,
+            "v_design": 139.1857841337362,
+            "x_m": 5.335
+          },
+          {
+            "bending_ratio": 0.06982649675537791,
+            "cd": 1.6,
+            "cl": 1.0,
+            "fb_actual": 268.1337475406512,
+            "fb_adj": 3840.0,
+            "fv_actual": 15.792900597654258,
+            "fv_adj": 424.0,
+            "hogging": false,
+            "k": [
+              1.0,
+              0.75,
+              0.0,
+              0.75,
+              0.45
+            ],
+            "m": 1055.7766309413141,
+            "name": "D + 0.75L + 0.75Lr + 0.45W",
+            "r": [
+              395.7925514306708,
+              395.7925514306709
+            ],
+            "shear_ratio": 0.03724740706993929,
+            "v_design": 331.6509125507394,
+            "x_m": 5.335
+          },
+          {
+            "bending_ratio": 0.1825798631260605,
+            "cd": 1.6,
+            "cl": 1.0,
+            "fb_actual": 701.1066744040724,
+            "fb_adj": 3840.0,
+            "fv_actual": 41.29471996260663,
+            "fv_adj": 424.0,
+            "hogging": false,
+            "k": [
+              1.0,
+              0.75,
+              0.525,
+              0.0,
+              0.45
+            ],
+            "m": 2760.6075304660344,
+            "name": "D + 0.75L + 0.525S + 0.45W",
+            "r": [
+              1034.9044162946711,
+              1034.9044162946714
+            ],
+            "shear_ratio": 0.09739320745897789,
+            "v_design": 867.1891192147393,
+            "x_m": 5.335
+          },
+          {
+            "bending_ratio": 0.08214177382310052,
+            "cd": 1.6,
+            "cl": 0.9632073537154278,
+            "fb_actual": 234.19389935717393,
+            "fb_adj": 2851.093766997666,
+            "fv_actual": 13.79386596073347,
+            "fv_adj": 424.0,
+            "hogging": true,
+            "k": [
+              0.6,
+              0.0,
+              0.0,
+              0.0,
+              0.6
+            ],
+            "m": 922.1384787188723,
+            "name": "0.6D + 0.6W",
+            "r": [
+              -345.69390017577206,
+              -345.693900175772
+            ],
+            "shear_ratio": 0.03253270273757894,
+            "v_design": 289.67118517540285,
+            "x_m": 5.335
+          }
+        ],
+        "lu_ft": 10.67,
+        "rb": 13.159451635495255,
+        "reactions": [
+          -1025.1300940429535,
+          -1025.1300940429535
+        ],
+        "uplift": [
+          [
+            345.69390017577206,
+            "0.6D + 0.6W"
+          ],
+          [
+            345.693900175772,
+            "0.6D + 0.6W"
+          ]
+        ]
+      }
+    },
+    "governing": [
+      {
+        "label": "Bending",
+        "ratio": 0.45293935149400366,
+        "ok": true
+      },
+      {
+        "label": "Shear",
+        "ratio": 0.24161052303962388,
+        "ok": true
+      },
+      {
+        "label": "Bearing",
+        "ratio": 0.2949518876167033,
+        "ok": true
+      },
+      {
+        "label": "Live deflection",
+        "ratio": 0.5607361308804993,
+        "ok": true
+      },
+      {
+        "label": "Total deflection",
+        "ratio": 0.49402378766293353,
+        "ok": true
+      },
+      {
+        "label": "Bending with wind",
+        "ratio": 0.1825798631260605,
+        "ok": true
+      },
+      {
+        "label": "Shear with wind",
+        "ratio": 0.09739320745897789,
+        "ok": true
+      },
+      {
+        "label": "Bearing with wind",
+        "ratio": 0.16541928731982758,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

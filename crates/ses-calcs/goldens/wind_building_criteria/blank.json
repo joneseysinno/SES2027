@@ -1,6 +1,6 @@
 {
   "method": "wind_building_criteria",
-  "version": "6.0.0",
+  "version": "8.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -165,7 +165,145 @@
       "notes": [
         "Draw the building in Drafting (Building parts) to get wind pressures and forces."
       ],
-      "pods": [],
+      "pods": [
+        {
+          "id": "common",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.5",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/v",
+              "label": "Basic wind speed",
+              "source": "Site criteria",
+              "symbol": "V",
+              "text": null,
+              "unit": "mph",
+              "value": 115.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.7",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/exposure",
+              "label": "Exposure",
+              "source": "Site criteria",
+              "symbol": "",
+              "text": "B",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.11-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "wind_building/alpha",
+              "label": "Terrain exponent",
+              "source": "exposure B",
+              "symbol": "α",
+              "text": null,
+              "unit": "",
+              "value": 7.5
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.11-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "wind_building/zg",
+              "label": "Gradient height",
+              "source": "exposure B",
+              "symbol": "zg",
+              "text": null,
+              "unit": "ft",
+              "value": 3280.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.6-1",
+                "verify": false
+              },
+              "concept": "wind.kd",
+              "key": "wind_building/kd",
+              "label": "Directionality factor, MWFRS",
+              "source": "buildings",
+              "symbol": "Kd",
+              "text": null,
+              "unit": "",
+              "value": 0.85
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.6-1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/kd_cc",
+              "label": "Directionality factor, components and cladding",
+              "source": "buildings",
+              "symbol": "Kd",
+              "text": null,
+              "unit": "",
+              "value": 0.85
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.13-1",
+                "verify": false
+              },
+              "concept": "wind.gcpi",
+              "key": "wind_building/gcpi",
+              "label": "Internal pressure coefficient (±)",
+              "source": "enclosed",
+              "symbol": "GCpi",
+              "text": null,
+              "unit": "",
+              "value": 0.18
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.11.1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/g",
+              "label": "Gust-effect factor",
+              "source": "rigid building",
+              "symbol": "G",
+              "text": null,
+              "unit": "",
+              "value": 0.85
+            }
+          ],
+          "notes": [
+            "Components and cladding (studs, sheathing, roof framing) are on their own sheet: Wind C&C."
+          ],
+          "title": "Wind on the building"
+        }
+      ],
       "shear_ew": 0.0,
       "shear_ns": 0.0,
       "views": []

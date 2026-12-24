@@ -205,6 +205,9 @@ pub(super) struct RoofBody {
     pub ct: Option<f64>,
     #[n(12)]
     pub ce: Option<f64>,
+    /// Absent in roofs saved before it was asked: not said.
+    #[n(13)]
+    pub members: Option<Keyed<ses_criteria::RoofMembers>>,
 }
 
 impl Record for RoofBody {}
@@ -243,6 +246,7 @@ impl RoofBody {
             surface: Keyed(r.surface),
             ct: r.ct,
             ce: r.ce,
+            members: Some(Keyed(r.members)),
         }
     }
 
@@ -263,6 +267,7 @@ impl RoofBody {
             surface: self.surface.0,
             ct: self.ct,
             ce: self.ce,
+            members: self.members.map(|m| m.0).unwrap_or_default(),
         }
     }
 }

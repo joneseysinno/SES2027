@@ -1,6 +1,6 @@
 {
   "method": "design_criteria",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -163,9 +163,11 @@
     "result": {
       "address": "",
       "assumptions": [
+        "ASCE 7-22: every snow load here is strength level. It enters strength combinations at 1.0S and allowable stress combinations at 0.7S.",
         "ASCE 7-22: no snow importance factor; ground snow is risk-targeted.",
         "Add a roof (or draw the building in Drafting) to get the sloped roof snow ps.",
         "Base wind speed is entered; confirm against the ASCE 7-22 wind maps for the Risk Category.",
+        "Dead load is on the horizontal projection. Enter a sloped roof's weight that way.",
         "Deck live load follows Table 4.3-1 (1.5 × area served, not over 100 psf).",
         "Design aid only. A licensed engineer must review before relying on these values.",
         "Drifts on lower roofs and at parapets, unbalanced snow on hip and gable roofs, and sliding snow onto lower roofs follow the building geometry. Adjacent separate structures, roof projections other than parapets, and intersecting roofs are not covered.",
@@ -179,6 +181,7 @@
         "Seismic multi-period values are taken from the USGS ASCE 7-22 service and frozen on save.",
         "Site Class Default is the envelope of C, CD, and D (ASCE 7-22 §§11.4.2.1, 20.1), not class D.",
         "Site Class F is excluded from the USGS lookup.",
+        "Totals add gravity loads (D, L, Lr, S, R) by the basic combinations 2.3.1 and 2.4.1. Ice, wind and seismic are left to the member sheets, as are drift, unbalanced and sliding snow.",
         "Wall seismic is the out-of-plane force of §12.11.1, 0.4 SDS Ie times the wall weight, at least 0.1 times it."
       ],
       "flat_roof_psf": 0.0,

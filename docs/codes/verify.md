@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1226 provisions, 266 equations (each with golden cases), 1469 table rows.
+Library: 15 editions, 1236 provisions, 281 equations (each with golden cases), 1477 table rows.
 
 ## ASCE 7-16
 
@@ -36,11 +36,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **12.3.1.1** Flexible diaphragm condition: number or title
 - **12.3.1.2** Rigid diaphragm condition: number or title
 - **12.3.1.3** Calculated flexible diaphragm condition: number or title
-- **12.3.3.4** Increase in forces caused by irregularities for SDC D through F: number or title
 - **12.7.2** Effective seismic weight: number or title
-- **12.8.4** Horizontal distribution of forces: number or title
-- **12.8.4.1** Inherent torsion: number or title
-- **12.8.4.2** Accidental torsion: number or title
 - **12.14.1.1** Simplified design procedure limitations: number or title
 - **12.14.8.1** Seismic base shear: number or title
 - **12.14.8.2** Vertical distribution: number or title
@@ -52,8 +48,15 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **28.1** Scope (low-rise buildings): number or title
 - **Fig. 28.3-1** External pressure coefficients GCpf, low-rise: number or title
 - **28.3.3** Roof overhangs: number or title
+- **30.2.2** Minimum design wind pressures, components and cladding: number or title
 - **Fig. 30.3-1** External pressure coefficients GCp, walls, h up to 60 ft: number or title
 - **Fig. 30.3-2A** External pressure coefficients GCp, roofs up to 7 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2B** External pressure coefficients GCp, gable roofs over 7 to 20 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2C** External pressure coefficients GCp, gable roofs over 20 to 27 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2D** External pressure coefficients GCp, gable roofs over 27 to 45 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2E** External pressure coefficients GCp, hip roofs over 7 to 20 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2F** External pressure coefficients GCp, hip roofs over 20 to 27 deg, h up to 60 ft: number or title
+- **30.10** Roof overhangs, components and cladding: number or title
 
 ## ASCE 7-22
 
@@ -92,7 +95,6 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **12.3.1.1** Flexible diaphragm condition: number or title
 - **12.3.1.2** Rigid diaphragm condition: number or title
 - **12.3.1.3** Calculated flexible diaphragm condition: number or title
-- **12.3.3.4** Increase in forces caused by irregularities for SDC D through F: number or title
 - **12.7.2** Effective seismic weight: number or title; change: 15 percent of snow where pf exceeds 45 psf (was 20 percent over 30 psf), snow now strength level
 - **12.8.1** Seismic base shear: number or title
 - **12.8.1.1** Calculation of seismic response coefficient: number or title
@@ -114,9 +116,17 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **Eq. 28.3-1** Design wind pressure, envelope procedure: number or title
 - **Fig. 28.3-1** External pressure coefficients GCpf, low-rise: number or title
 - **28.3.3** Roof overhangs: number or title
+- **30.2.2** Minimum design wind pressures, components and cladding: number or title
 - **Eq. 30.3-1** Design wind pressure, components and cladding, low-rise: number or title
 - **Fig. 30.3-1** External pressure coefficients GCp, walls, h up to 60 ft: number or title
 - **Fig. 30.3-2A** External pressure coefficients GCp, roofs up to 7 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2B** External pressure coefficients GCp, gable roofs over 7 to 20 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2C** External pressure coefficients GCp, gable roofs over 20 to 27 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2D** External pressure coefficients GCp, gable roofs over 27 to 45 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2E** External pressure coefficients GCp, hip roofs over 7 to 20 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2F** External pressure coefficients GCp, hip roofs over 20 to 27 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2G** External pressure coefficients GCp, hip roofs at 45 deg, h up to 60 ft: number or title
+- **30.7** Roof overhangs, components and cladding: number or title
 - **32.6** Tornado directionality: number or title
 - **Table 32.6-1** Tornado directionality factor KdT: number or title
 - withdrawn **7.4.2**: warm and cold roof split withdrawn: the Cs curve is chosen by Ct (Fig. 7.4-1 a, b, c)
@@ -125,6 +135,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - withdrawn **Table 11.4-1**: Fa table withdrawn: multi-period spectra come from the ASCE hazard tool
 - withdrawn **Table 11.4-2**: Fv table withdrawn: multi-period spectra come from the ASCE hazard tool
 - withdrawn **Table 20.3-1**: site classification table renumbered and expanded to nine classes
+- withdrawn **30.10**: components and cladding overhang figures over 7 deg withdrawn: the roof zone and the wall under it are added (30.7)
 
 Computed differences from ASCE 7-16:
 
@@ -291,9 +302,9 @@ Scope: chapters outlined; 4.1-4.3 in depth.
 - **4.2.6** Diaphragm aspect ratios and design: number or title
 - **4.2.6.1** Diaphragm aspect ratio limits: number or title
 - **4.2.7** Wood structural panel diaphragms: number or title
-- **Table 4.2A** Nominal unit shear capacities for wood-frame diaphragms, blocked: number or title; row `str1 3/8 8d 2in 6in` → vn, Ga_osb, Ga_ply = 755, 14, 11; row `str1 3/8 8d 2in 4in` → vn, Ga_osb, Ga_ply = 1010, 9, 7.5; row `str1 3/8 8d 3in 6in` → vn, Ga_osb, Ga_ply = 840, 12, 10; row `str1 3/8 8d 3in 4in` → vn, Ga_osb, Ga_ply = 1120, 7.5, 6.5; row `str1 3/8 8d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1680, 10, 9; row `str1 3/8 8d 3in 2in` → vn, Ga_osb, Ga_ply = 1890, 18, 13; row `str1 15/32 10d 2in 6in` → vn, Ga_osb, Ga_ply = 895, 24, 17; row `str1 15/32 10d 2in 4in` → vn, Ga_osb, Ga_ply = 1190, 15, 12; row `str1 15/32 10d 3in 6in` → vn, Ga_osb, Ga_ply = 1010, 20, 15; row `str1 15/32 10d 3in 4in` → vn, Ga_osb, Ga_ply = 1345, 12, 9.5; row `str1 15/32 10d 3in 2.5in` → vn, Ga_osb, Ga_ply = 2015, 16, 13; row `str1 15/32 10d 3in 2in` → vn, Ga_osb, Ga_ply = 2295, 26, 18; row `sheathing 3/8 6d 2in 6in` → vn, Ga_osb, Ga_ply = 520, 13, 9.5; row `sheathing 3/8 6d 2in 4in` → vn, Ga_osb, Ga_ply = 700, 7, 6; row `sheathing 3/8 6d 3in 6in` → vn, Ga_osb, Ga_ply = 590, 10, 8; row `sheathing 3/8 6d 3in 4in` → vn, Ga_osb, Ga_ply = 785, 5.5, 5; row `sheathing 3/8 6d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1175, 8.5, 7; row `sheathing 3/8 6d 3in 2in` → vn, Ga_osb, Ga_ply = 1330, 14, 10; row `sheathing 3/8 8d 2in 6in` → vn, Ga_osb, Ga_ply = 670, 15, 11; row `sheathing 3/8 8d 2in 4in` → vn, Ga_osb, Ga_ply = 895, 9.5, 7.5; row `sheathing 3/8 8d 3in 6in` → vn, Ga_osb, Ga_ply = 755, 12, 9.5; row `sheathing 3/8 8d 3in 4in` → vn, Ga_osb, Ga_ply = 1010, 7.5, 6; row `sheathing 3/8 8d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1510, 11, 8.5; row `sheathing 3/8 8d 3in 2in` → vn, Ga_osb, Ga_ply = 1710, 18, 12; row `sheathing 7/16 8d 2in 6in` → vn, Ga_osb, Ga_ply = 715, 14, 10; row `sheathing 7/16 8d 2in 4in` → vn, Ga_osb, Ga_ply = 950, 8.5, 7; row `sheathing 7/16 8d 3in 6in` → vn, Ga_osb, Ga_ply = 800, 11, 9; row `sheathing 7/16 8d 3in 4in` → vn, Ga_osb, Ga_ply = 1065, 7, 6; row `sheathing 7/16 8d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1595, 10, 8; row `sheathing 7/16 8d 3in 2in` → vn, Ga_osb, Ga_ply = 1805, 17, 12; row `sheathing 15/32 8d 2in 6in` → vn, Ga_osb, Ga_ply = 755, 13, 9.5; row `sheathing 15/32 8d 2in 4in` → vn, Ga_osb, Ga_ply = 1010, 7.5, 6.5; row `sheathing 15/32 8d 3in 6in` → vn, Ga_osb, Ga_ply = 840, 10, 8.5; row `sheathing 15/32 8d 3in 4in` → vn, Ga_osb, Ga_ply = 1120, 6, 5.5; row `sheathing 15/32 8d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1680, 9, 7.5; row `sheathing 15/32 8d 3in 2in` → vn, Ga_osb, Ga_ply = 1890, 15, 11; row `sheathing 15/32 10d 2in 6in` → vn, Ga_osb, Ga_ply = 810, 25, 15; row `sheathing 15/32 10d 2in 4in` → vn, Ga_osb, Ga_ply = 1080, 15, 11; row `sheathing 15/32 10d 3in 6in` → vn, Ga_osb, Ga_ply = 910, 21, 14; row `sheathing 15/32 10d 3in 4in` → vn, Ga_osb, Ga_ply = 1205, 12, 9.5; row `sheathing 15/32 10d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1820, 17, 12; row `sheathing 15/32 10d 3in 2in` → vn, Ga_osb, Ga_ply = 2060, 28, 16; row `sheathing 19/32 10d 2in 6in` → vn, Ga_osb, Ga_ply = 895, 21, 14; row `sheathing 19/32 10d 2in 4in` → vn, Ga_osb, Ga_ply = 1190, 13, 9.5; row `sheathing 19/32 10d 3in 6in` → vn, Ga_osb, Ga_ply = 1010, 17, 12; row `sheathing 19/32 10d 3in 4in` → vn, Ga_osb, Ga_ply = 1345, 10, 8; row `sheathing 19/32 10d 3in 2.5in` → vn, Ga_osb, Ga_ply = 2015, 14, 11; row `sheathing 19/32 10d 3in 2in` → vn, Ga_osb, Ga_ply = 2295, 24, 15; note: blocked wood-panel diaphragms, single-line nailing; vn is the 2015 wind column, which 2021 keeps as its one nominal value; 2.5 in and 2 in spacing need 3 in face; compare with the printed 2021 table
-- **Table 4.2B** Nominal unit shear capacities for wood-frame diaphragms, blocked, high load: number or title
-- **Table 4.2C** Nominal unit shear capacities for wood-frame diaphragms, unblocked: number or title; row `str1 3/8 8d 2in case1` → vn, Ga_osb, Ga_ply = 670, 8.5, 7; row `str1 3/8 8d 2in cases2-6` → vn, Ga_osb, Ga_ply = 505, 6, 4.5; row `str1 3/8 8d 3in case1` → vn, Ga_osb, Ga_ply = 740, 7.5, 6; row `str1 3/8 8d 3in cases2-6` → vn, Ga_osb, Ga_ply = 560, 5, 4; row `str1 15/32 10d 2in case1` → vn, Ga_osb, Ga_ply = 800, 14, 10; row `str1 15/32 10d 2in cases2-6` → vn, Ga_osb, Ga_ply = 600, 9.5, 7; row `str1 15/32 10d 3in case1` → vn, Ga_osb, Ga_ply = 895, 12, 9; row `str1 15/32 10d 3in cases2-6` → vn, Ga_osb, Ga_ply = 670, 8, 6; row `sheathing 3/8 6d 2in case1` → vn, Ga_osb, Ga_ply = 460, 7.5, 5.5; row `sheathing 3/8 6d 2in cases2-6` → vn, Ga_osb, Ga_ply = 350, 5, 4; row `sheathing 3/8 6d 3in case1` → vn, Ga_osb, Ga_ply = 520, 6, 4.5; row `sheathing 3/8 6d 3in cases2-6` → vn, Ga_osb, Ga_ply = 390, 4, 3; row `sheathing 3/8 8d 2in case1` → vn, Ga_osb, Ga_ply = 600, 9, 6.5; row `sheathing 3/8 8d 2in cases2-6` → vn, Ga_osb, Ga_ply = 450, 6, 4.5; row `sheathing 3/8 8d 3in case1` → vn, Ga_osb, Ga_ply = 670, 7.5, 5.5; row `sheathing 3/8 8d 3in cases2-6` → vn, Ga_osb, Ga_ply = 505, 5, 3.5; row `sheathing 7/16 8d 2in case1` → vn, Ga_osb, Ga_ply = 645, 8.5, 6; row `sheathing 7/16 8d 2in cases2-6` → vn, Ga_osb, Ga_ply = 475, 5.5, 4; row `sheathing 7/16 8d 3in case1` → vn, Ga_osb, Ga_ply = 715, 7, 5.5; row `sheathing 7/16 8d 3in cases2-6` → vn, Ga_osb, Ga_ply = 530, 4.5, 3.5; row `sheathing 15/32 8d 2in case1` → vn, Ga_osb, Ga_ply = 670, 7.5, 5.5; row `sheathing 15/32 8d 2in cases2-6` → vn, Ga_osb, Ga_ply = 505, 5, 4; row `sheathing 15/32 8d 3in case1` → vn, Ga_osb, Ga_ply = 740, 6.5, 5; row `sheathing 15/32 8d 3in cases2-6` → vn, Ga_osb, Ga_ply = 560, 4, 3.5; row `sheathing 15/32 10d 2in case1` → vn, Ga_osb, Ga_ply = 715, 15, 9; row `sheathing 15/32 10d 2in cases2-6` → vn, Ga_osb, Ga_ply = 530, 10, 6; row `sheathing 15/32 10d 3in case1` → vn, Ga_osb, Ga_ply = 810, 12, 8; row `sheathing 15/32 10d 3in cases2-6` → vn, Ga_osb, Ga_ply = 600, 8, 5.5; row `sheathing 19/32 10d 2in case1` → vn, Ga_osb, Ga_ply = 800, 13, 8.5; row `sheathing 19/32 10d 2in cases2-6` → vn, Ga_osb, Ga_ply = 600, 8.5, 5.5; row `sheathing 19/32 10d 3in case1` → vn, Ga_osb, Ga_ply = 895, 10, 7.5; row `sheathing 19/32 10d 3in cases2-6` → vn, Ga_osb, Ga_ply = 670, 7, 5; note: unblocked wood-panel diaphragms, 6 in at boundaries and supported edges
+- **Table 4.2A** Nominal unit shear capacities for wood-frame diaphragms, blocked and unblocked: number or title; row `3/8 6d 2in 6in` → vn, Ga_osb, Ga_ply = 530, 14, 10; row `3/8 6d 2in 4in` → vn, Ga_osb, Ga_ply = 700, 18, 12; row `3/8 6d 3in 6in` → vn, Ga_osb, Ga_ply = 530, 14, 10; row `3/8 6d 3in 4in` → vn, Ga_osb, Ga_ply = 700, 18, 12; row `3/8 6d 3in 2.5in` → vn, Ga_osb, Ga_ply = 890, 24, 16; row `3/8 6d 3in 2in` → vn, Ga_osb, Ga_ply = 1020, 28, 18; row `7/16 8d 2in 6in` → vn, Ga_osb, Ga_ply = 800, 11, 9; row `7/16 8d 2in 4in` → vn, Ga_osb, Ga_ply = 1065, 7, 6; row `7/16 8d 3in 6in` → vn, Ga_osb, Ga_ply = 800, 11, 9; row `7/16 8d 3in 4in` → vn, Ga_osb, Ga_ply = 1065, 7, 6; row `7/16 8d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1595, 10, 8; row `7/16 8d 3in 2in` → vn, Ga_osb, Ga_ply = 1805, 17, 12; row `15/32 8d 2in 6in` → vn, Ga_osb, Ga_ply = 840, 10, 8.5; row `15/32 8d 2in 4in` → vn, Ga_osb, Ga_ply = 1120, 6, 5.5; row `15/32 8d 3in 6in` → vn, Ga_osb, Ga_ply = 840, 10, 8.5; row `15/32 8d 3in 4in` → vn, Ga_osb, Ga_ply = 1120, 6, 5.5; row `15/32 8d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1680, 9, 7.5; row `15/32 8d 3in 2in` → vn, Ga_osb, Ga_ply = 1890, 15, 11; row `15/32 10d 2in 6in` → vn, Ga_osb, Ga_ply = 810, 25, 15; row `15/32 10d 2in 4in` → vn, Ga_osb, Ga_ply = 1080, 15, 11; row `15/32 10d 3in 6in` → vn, Ga_osb, Ga_ply = 895, 21, 14; row `15/32 10d 3in 4in` → vn, Ga_osb, Ga_ply = 1190, 13, 9.5; row `15/32 10d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1790, 18, 12; row `15/32 10d 3in 2in` → vn, Ga_osb, Ga_ply = 2045, 28, 17; row `19/32 10d 2in 6in` → vn, Ga_osb, Ga_ply = 910, 21, 14; row `19/32 10d 2in 4in` → vn, Ga_osb, Ga_ply = 1205, 12, 9.5; row `19/32 10d 3in 6in` → vn, Ga_osb, Ga_ply = 1010, 17, 12; row `19/32 10d 3in 4in` → vn, Ga_osb, Ga_ply = 1345, 10, 8; row `19/32 10d 3in 2.5in` → vn, Ga_osb, Ga_ply = 2015, 14, 11; row `19/32 10d 3in 2in` → vn, Ga_osb, Ga_ply = 2295, 24, 15; row `3/8 6d case1` → vn, Ga_osb, Ga_ply = 420, 11, 8; row `3/8 6d cases2-6` → vn, Ga_osb, Ga_ply = 320, 8, 6; row `7/16 8d case1` → vn, Ga_osb, Ga_ply = 640, 9, 7.5; row `7/16 8d cases2-6` → vn, Ga_osb, Ga_ply = 480, 7, 5.5; row `15/32 8d case1` → vn, Ga_osb, Ga_ply = 670, 8.5, 7; row `15/32 8d cases2-6` → vn, Ga_osb, Ga_ply = 505, 6.5, 5; row `15/32 10d case1` → vn, Ga_osb, Ga_ply = 715, 15, 12; row `15/32 10d cases2-6` → vn, Ga_osb, Ga_ply = 530, 10, 8; row `19/32 10d case1` → vn, Ga_osb, Ga_ply = 765, 14, 11; row `19/32 10d cases2-6` → vn, Ga_osb, Ga_ply = 575, 9, 7; note: calculator subset for blocked and unblocked wood-panel diaphragms; grade not split; 2 in and 2.5 in spacing need 3 in face; unblocked at 6 in only
+- **Table 4.2B** Nominal unit shear capacities for high-load blocked diaphragms: number or title
+- **Table 4.2C** Nominal unit shear capacities for diaphragms with other sheathing: number or title; row `15/32 10d 4in` → vn, Ga_osb, Ga_ply = 1870, 26, 18; row `15/32 10d 2.5in` → vn, Ga_osb, Ga_ply = 2480, 34, 24; row `19/32 10d 4in` → vn, Ga_osb, Ga_ply = 2010, 24, 16; row `19/32 10d 2.5in` → vn, Ga_osb, Ga_ply = 2660, 32, 22; note: calculator high-load two-row subset cited as Table 4.2C; blocked on 3 in face; table lettering vs 4.2B still to verify
 - **4.3.4** Shear wall aspect ratios: number or title
 - **Table 4.3.4** Maximum shear wall aspect ratios: number or title; note: 2021 factor for wood structural panel walls with h/b over 2 (seismic)
 - **4.3.5.4** Summing shear capacities: number or title

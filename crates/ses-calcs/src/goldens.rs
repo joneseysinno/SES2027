@@ -17,6 +17,11 @@ fn to<T: serde::Serialize>(v: T) -> Value {
 }
 
 /// A project in Seismic Design Category D.
+fn bailey(out: &mut Vec<Case>) {
+    out.push(Case::new("bailey", to(ses_criteria::examples::bailey())));
+    out.push(Case::new("bailey_7_16", to(ses_criteria::examples::bailey_2021())));
+}
+
 fn sdc_d() -> Value {
     let mut c = DesignCriteria::default();
     c.seismic = Some(SeismicSnapshot {
@@ -198,6 +203,10 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             ));
         }
         "wood.beam" => {
+            // The Bailey house, S-2: the place that governs each beam tag.
+            for (name, i) in crate::bailey_beams::cases() {
+                out.push(Case::new(name, to(i)).bind("criteria", to(ses_criteria::examples::bailey())));
+            }
             use ses_calc::loads::{CaseAmount, TypedLoad};
             use ses_wood::beam::{BearsOn, MemberKind, PositionsTo, Support, TotalBasis, WoodBeamInput};
             let rows = |label: &str, width: f64, unit: &str, cases: &[(&str, f64)]| TypedLoad {
@@ -683,7 +692,10 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             strap.openings = vec![calc_wood_lateral::diaphragm::Opening { x_ft: 34.0, length_ft: 10.0, width_ft: 12.0, y_ft: 20.0 }];
             out.push(Case::new("bailey_strap_and_opening_7_16", to(strap)));
         }
+        // The Bailey house, on the office's code and on its plans' code.
+        "site_criteria" | "building_loads" => bailey(&mut out),
         "snow_criteria" => {
+            bailey(&mut out);
             // A two-story block with a gable roof sliding onto a flat
             // one-story wing, in each adopted edition.
             for (name, adoption) in [("step_7_16", ses_criteria::Adoption::Ibc2021), ("step_7_22", ses_criteria::Adoption::Ibc2024)] {
@@ -715,20 +727,21 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             }
         }
         "wind_building_criteria" => {
-            // A two-story main block (low-rise: envelope) beside a tall
-            // narrow tower (directional), exposure C.
+            // A two-story main block (low-rise: envelope) beside a tower
+            // taller than the building is wide (directional), exposure C.
             let mut c = DesignCriteria::default();
             c.wind_site.wind_speed_mph = 115.0;
             c.wind_site.wind_exposure = ses_criteria::WindExposure::C;
             c.building.blocks = vec![
                 ses_criteria::Block { length: 60.0, width: 40.0, eave_ft: 20.0, pitch: 6.0, ridge: ses_criteria::Axis::X, ..ses_criteria::Block::new("b1", "Main") },
-                ses_criteria::Block { x: 60.0, length: 20.0, width: 20.0, eave_ft: 40.0, roof: ses_criteria::RoofForm::Flat, pitch: 0.0, ..ses_criteria::Block::new("b2", "Tower") },
+                ses_criteria::Block { x: 60.0, length: 20.0, width: 20.0, eave_ft: 45.0, roof: ses_criteria::RoofForm::Flat, pitch: 0.0, ..ses_criteria::Block::new("b2", "Tower") },
             ];
             out.push(Case::new("main_and_tower", to(c)));
+            out.push(Case::new("bailey", to(ses_criteria::examples::bailey())));
+            out.push(Case::new("bailey_2021", to(ses_criteria::examples::bailey_2021())));
         }
         "wind_cc_criteria" => {
-            // The same main block and tower: walls and the flat tower roof
-            // get C&C, the 6:12 main roof says why it has none yet.
+            // The same main block and tower: a 6:12 gable and a flat roof.
             let mut c = DesignCriteria::default();
             c.wind_site.wind_speed_mph = 115.0;
             c.wind_site.wind_exposure = ses_criteria::WindExposure::C;
@@ -737,6 +750,8 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 ses_criteria::Block { x: 60.0, length: 20.0, width: 20.0, eave_ft: 40.0, roof: ses_criteria::RoofForm::Flat, pitch: 0.0, ..ses_criteria::Block::new("b2", "Tower") },
             ];
             out.push(Case::new("main_and_tower", to(c)));
+            out.push(Case::new("bailey", to(ses_criteria::examples::bailey())));
+            out.push(Case::new("bailey_2021", to(ses_criteria::examples::bailey_2021())));
         }
         "seismic_building" => {
             use ses_criteria::{BuildingSurface, LiveLoadOccupancy, SurfaceKind};
@@ -886,6 +901,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             out.push(Case::new("storage_floor_with_own_factors", to(storage)));
         }
         "building_criteria" => {
+            bailey(&mut out);
             // SDC D, light-frame wood with flexible diaphragms: footnote g.
             out.push(Case::new("sdc_d_wood_flexible", sdc_d()));
             let mut c: DesignCriteria = serde_json::from_value(sdc_d()).unwrap();

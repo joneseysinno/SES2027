@@ -146,6 +146,13 @@ sym Cpalt Cp[alt] wind.cp
 sym pice p[ice] snow.ice_dam
 sym Cpoh Cp[oh] wind.cp
 sym GCpoh GCp[oh] wind.gcpf
+sym gA1 A[1] wind.effective_area
+sym gA2 A[2] wind.effective_area
+sym gG1 GCp[1] wind.gcp
+sym gG2 GCp[2] wind.gcp
+sym GCpw GCp[wall] wind.gcp
+sym poh p[oh] wind.overhang_uplift
+sym pmincc p[min,cc] wind.p_min_cc
 sym z1 GCpf[1] wind.gcpf
 sym z2 GCpf[2] wind.gcpf
 sym z3 GCpf[3] wind.gcpf
@@ -844,6 +851,10 @@ sec 28.3.3 | Roof overhangs ?
   note positive pressure on the bottom surface of windward roof overhangs, combined with the top-surface pressures from Fig. 28.3-1 (net upward: Eq. 28.3-1 with GCpoh minus the top GCpf)
 ch 29 | Wind loads on building appurtenances and other structures
 ch 30 | Wind loads: components and cladding
+sec 30.2.2 | Minimum design wind pressures, components and cladding ?
+  expr pmincc = 16
+  golden -> pmincc=16
+  note net pressure of either sign on components and cladding is not less than 16 psf
 eq 30.3-1 | Design wind pressure, components and cladding, low-rise
   expr p = qh*(GCp - GCpi)
   golden qh=20 GCp=-1.0 GCpi=0.18 -> p=-23.6
@@ -870,4 +881,58 @@ fig 30.3-2A | External pressure coefficients GCp, roofs up to 7 deg, h up to 60 
   expr GCp3n = -max(1.4, min(3.2, 3.2 - 1.8*ln(max(Ae, 10)/10)/ln(500/10)))
   golden Ae=10 -> GCp3n=-3.2
   note zone 1' interior, zone 1 and 2 bands 0.6h wide, zone 3 corners 0.6h by 0.2h; our log-linear reading of the curves, check against the figure
+fig 30.3-2B | External pressure coefficients GCp, gable roofs over 7 to 20 deg, h up to 60 ft ?
+  lookup zone -> gA1 gG1 gA2 gG2
+  row rp | 10 0.55 100 0.3
+  row z1 | 20 -2.0 100 -0.5
+  row z2 | 10 -3.0 100 -1.55
+  row z3 | 10 -3.6 100 -1.8
+  expr GCp = gG1 + (gG2 - gG1)*ln(max(min(Ae, gA2), gA1)/gA1)/ln(gA2/gA1)
+  golden gA1=10 gG1=-3.6 gA2=100 gG2=-1.8 Ae=10 -> GCp=-3.6
+  golden gA1=10 gG1=-3.6 gA2=100 gG2=-1.8 Ae=1000 -> GCp=-1.8
+  note zone 1 is 1 and 2e, zone 2 is 2n, 2r and 3e, zone 3 is 3r; back-calculated from 2021 IRC Table R301.2.1(1), which stops at 100 ft2, so the value there is held for larger areas (conservative); check against the figure
+fig 30.3-2C | External pressure coefficients GCp, gable roofs over 20 to 27 deg, h up to 60 ft ?
+  lookup zone -> gA1 gG1 gA2 gG2
+  row rp | 10 0.7 100 0.3
+  row z1 | 20 -1.5 100 -1.05
+  row z2 | 10 -2.5 100 -1.4
+  row z3 | 10 -3.0 50 -1.8
+  expr GCp = gG1 + (gG2 - gG1)*ln(max(min(Ae, gA2), gA1)/gA1)/ln(gA2/gA1)
+  golden gA1=10 gG1=-3.0 gA2=50 gG2=-1.8 Ae=10 -> GCp=-3.0
+  golden gA1=10 gG1=-3.0 gA2=50 gG2=-1.8 Ae=1000 -> GCp=-1.8
+  note zone 1 is 1 and 2e, zone 2 is 2n, 2r and 3e, zone 3 is 3r; back-calculated from 2021 IRC Table R301.2.1(1), which stops at 100 ft2, so the value there is held for larger areas (conservative); check against the figure
+fig 30.3-2D | External pressure coefficients GCp, gable roofs over 27 to 45 deg, h up to 60 ft ?
+  lookup zone -> gA1 gG1 gA2 gG2
+  row rp | 10 0.9 100 0.5
+  row z1 | 10 -1.8 100 -0.8
+  row z2 | 10 -2.0 100 -1.23
+  row z3 | 10 -2.5 100 -1.5
+  expr GCp = gG1 + (gG2 - gG1)*ln(max(min(Ae, gA2), gA1)/gA1)/ln(gA2/gA1)
+  golden gA1=10 gG1=-2.5 gA2=100 gG2=-1.5 Ae=10 -> GCp=-2.5
+  golden gA1=10 gG1=-2.5 gA2=100 gG2=-1.5 Ae=1000 -> GCp=-1.5
+  note zone 1 is 1, 2e and 2r, zone 2 is 2n and 3r, zone 3 is 3e; back-calculated from 2021 IRC Table R301.2.1(1), which stops at 100 ft2, so the value there is held for larger areas (conservative); check against the figure
+fig 30.3-2E | External pressure coefficients GCp, hip roofs over 7 to 20 deg, h up to 60 ft ?
+  lookup zone -> gA1 gG1 gA2 gG2
+  row rp | 10 0.7 100 0.3
+  row z1 | 20 -1.8 100 -1.0
+  row z2 | 10 -2.4 100 -1.55
+  row z3 | 10 -2.6 100 -1.67
+  expr GCp = gG1 + (gG2 - gG1)*ln(max(min(Ae, gA2), gA1)/gA1)/ln(gA2/gA1)
+  golden gA1=10 gG1=-2.6 gA2=100 gG2=-1.67 Ae=10 -> GCp=-2.6
+  golden gA1=10 gG1=-2.6 gA2=100 gG2=-1.67 Ae=1000 -> GCp=-1.67
+  note zone 2 is 2r, zone 3 is 2e and 3; back-calculated from 2021 IRC Table R301.2.1(1), which stops at 100 ft2, so the value there is held for larger areas (conservative); check against the figure
+fig 30.3-2F | External pressure coefficients GCp, hip roofs over 20 to 27 deg, h up to 60 ft ?
+  lookup zone -> gA1 gG1 gA2 gG2
+  row rp | 10 0.7 100 0.3
+  row z1 | 10 -1.4 100 -0.8
+  row z2 | 10 -2.0 100 -1.23
+  row z3 | 10 -2.0 100 -1.23
+  expr GCp = gG1 + (gG2 - gG1)*ln(max(min(Ae, gA2), gA1)/gA1)/ln(gA2/gA1)
+  golden gA1=10 gG1=-2.0 gA2=100 gG2=-1.23 Ae=10 -> GCp=-2.0
+  golden gA1=10 gG1=-2.0 gA2=100 gG2=-1.23 Ae=1000 -> GCp=-1.23
+  note zones 2 and 3 are 2e, 2r and 3; back-calculated from 2021 IRC Table R301.2.1(1), which stops at 100 ft2, so the value there is held for larger areas (conservative); check against the figure
+sec 30.10 | Roof overhangs, components and cladding ?
+  expr poh = qh*(GCpw - GCp)
+  golden qh=20 GCpw=1.0 GCp=-2.0 -> poh=60
+  note net upward: the roof zone's suction on top and the adjoining wall's positive GCp underneath, no internal pressure; the 7-16 figures give net overhang curves instead (not encoded); this sum is the 7-22 rule, a little higher than the 7-16 curves where compared
 ch 31 | Wind tunnel procedure

@@ -1,6 +1,6 @@
 {
   "method": "building_loads",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -67,7 +67,53 @@
       "source": "presumptive",
       "unit_weight_pcf": null
     },
-    "surfaces": [],
+    "surfaces": [
+      {
+        "dead_psf": 0.0,
+        "id": "roof",
+        "kind": "roof",
+        "live_override_psf": null,
+        "name": "Roof",
+        "occupancy": "ordinary_roof",
+        "serves": null
+      },
+      {
+        "dead_psf": 0.0,
+        "id": "main",
+        "kind": "floor",
+        "live_override_psf": null,
+        "name": "Main floor",
+        "occupancy": "dwelling_other",
+        "serves": null
+      },
+      {
+        "dead_psf": 0.0,
+        "id": "sleep",
+        "kind": "floor",
+        "live_override_psf": null,
+        "name": "Sleeping",
+        "occupancy": "sleeping",
+        "serves": null
+      },
+      {
+        "dead_psf": 0.0,
+        "id": "deck",
+        "kind": "deck",
+        "live_override_psf": null,
+        "name": "Deck",
+        "occupancy": "deck",
+        "serves": "main"
+      },
+      {
+        "dead_psf": 0.0,
+        "id": "wall",
+        "kind": "wall",
+        "live_override_psf": null,
+        "name": "Exterior wall",
+        "occupancy": "no_live",
+        "serves": null
+      }
+    ],
     "wind_building": {
       "cc_area_ft2": 10.0,
       "enclosure": "enclosed",
@@ -167,10 +213,170 @@
         "Deck live load follows Table 4.3-1 (1.5 × area served, not over 100 psf).",
         "Roof live load Lr is 20 psf (Table 4.3-1, ordinary roofs) unless entered; reduction (§4.8.2) is not applied.",
         "Wall seismic is the out-of-plane force of §12.11.1, 0.4 SDS Ie times the wall weight, at least 0.1 times it.",
-        "Ice, rain and wind pressures are entered by the engineer."
+        "Ice, rain and wind pressures are entered by the engineer.",
+        "Totals add gravity loads (D, L, Lr, S, R) by the basic combinations 2.3.1 and 2.4.1. Ice, wind and seismic are left to the member sheets, as are drift, unbalanced and sliding snow.",
+        "Dead load is on the horizontal projection. Enter a sloped roof's weight that way."
       ],
       "flat_roof_psf": 0.0,
-      "surfaces": []
+      "surfaces": [
+        {
+          "asd": {
+            "cite": "ASCE 7-22 2.4.1 (3 Lr)",
+            "name": "D + Lr",
+            "psf": 20.0,
+            "subst": "0 + 20"
+          },
+          "concentrated_note": null,
+          "dead_psf": 0.0,
+          "id": "roof",
+          "kind": "roof",
+          "live_psf": 20.0,
+          "live_source": "Table 4.3-1",
+          "loads": [
+            {
+              "label": "Roof live",
+              "load": "roof_live",
+              "psf": 20.0,
+              "source": "Table 4.3-1, ordinary roofs",
+              "symbol": "Lr"
+            },
+            {
+              "label": "Snow",
+              "load": "snow",
+              "psf": 0.0,
+              "source": "flat roof snow pf, ASCE 7-22 Eq. 7.3-1",
+              "symbol": "S"
+            },
+            {
+              "label": "Ice",
+              "load": "ice",
+              "psf": null,
+              "source": "enter (ASCE 7-22 Ch. 10 ice weight)",
+              "symbol": "Di"
+            },
+            {
+              "label": "Rain",
+              "load": "rain",
+              "psf": null,
+              "source": "enter (ASCE 7-22 Ch. 8)",
+              "symbol": "R"
+            }
+          ],
+          "name": "Roof",
+          "occupancy_label": "Ordinary flat, pitched, and curved roofs",
+          "strength": {
+            "cite": "ASCE 7-22 2.3.1 (3 Lr+L)",
+            "name": "1.2D + 1.6Lr",
+            "psf": 32.0,
+            "subst": "1.2 × 0 + 1.6 × 20"
+          }
+        },
+        {
+          "asd": {
+            "cite": "ASCE 7-22 2.4.1 (2)",
+            "name": "D + L",
+            "psf": 40.0,
+            "subst": "0 + 40"
+          },
+          "concentrated_note": null,
+          "dead_psf": 0.0,
+          "id": "main",
+          "kind": "floor",
+          "live_psf": 40.0,
+          "live_source": "Table 4.3-1",
+          "loads": [],
+          "name": "Main floor",
+          "occupancy_label": "Other dwelling areas except stairs",
+          "strength": {
+            "cite": "ASCE 7-22 2.3.1 (2 Lr)",
+            "name": "1.2D + 1.6L",
+            "psf": 64.0,
+            "subst": "1.2 × 0 + 1.6 × 40"
+          }
+        },
+        {
+          "asd": {
+            "cite": "ASCE 7-22 2.4.1 (2)",
+            "name": "D + L",
+            "psf": 30.0,
+            "subst": "0 + 30"
+          },
+          "concentrated_note": null,
+          "dead_psf": 0.0,
+          "id": "sleep",
+          "kind": "floor",
+          "live_psf": 30.0,
+          "live_source": "Table 4.3-1",
+          "loads": [],
+          "name": "Sleeping",
+          "occupancy_label": "Habitable attic and sleeping areas",
+          "strength": {
+            "cite": "ASCE 7-22 2.3.1 (2 Lr)",
+            "name": "1.2D + 1.6L",
+            "psf": 48.0,
+            "subst": "1.2 × 0 + 1.6 × 30"
+          }
+        },
+        {
+          "asd": {
+            "cite": "ASCE 7-22 2.4.1 (2)",
+            "name": "D + L",
+            "psf": 60.0,
+            "subst": "0 + 60"
+          },
+          "concentrated_note": null,
+          "dead_psf": 0.0,
+          "id": "deck",
+          "kind": "deck",
+          "live_psf": 60.0,
+          "live_source": "Table 4.3-1 (1.5 × area served, ≤ 100 psf)",
+          "loads": [
+            {
+              "label": "Snow",
+              "load": "snow",
+              "psf": 0.0,
+              "source": "flat roof snow pf, ASCE 7-22 Eq. 7.3-1",
+              "symbol": "S"
+            }
+          ],
+          "name": "Deck",
+          "occupancy_label": "Balconies and decks",
+          "strength": {
+            "cite": "ASCE 7-22 2.3.1 (2 Lr)",
+            "name": "1.2D + 1.6L",
+            "psf": 96.0,
+            "subst": "1.2 × 0 + 1.6 × 60"
+          }
+        },
+        {
+          "asd": null,
+          "concentrated_note": null,
+          "dead_psf": 0.0,
+          "id": "wall",
+          "kind": "wall",
+          "live_psf": 0.0,
+          "live_source": "Table 4.3-1",
+          "loads": [
+            {
+              "label": "Wind",
+              "load": "wind",
+              "psf": null,
+              "source": "enter design pressure (ASCE 7-22 Ch. 27–30)",
+              "symbol": "W"
+            },
+            {
+              "label": "Seismic",
+              "load": "seismic",
+              "psf": null,
+              "source": "needs SDS (look up Seismic) or enter",
+              "symbol": "E"
+            }
+          ],
+          "name": "Exterior wall",
+          "occupancy_label": "No live load (walls)",
+          "strength": null
+        }
+      ]
     },
     "governing": []
   }

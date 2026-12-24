@@ -1,6 +1,6 @@
 {
   "method": "wind_cc_criteria",
-  "version": "6.0.0",
+  "version": "8.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -164,7 +164,114 @@
       "notes": [
         "Draw the building in Drafting (Building parts) to get wind pressures and forces."
       ],
-      "pods": [],
+      "pods": [
+        {
+          "id": "common",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.5",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_cc/v",
+              "label": "Basic wind speed",
+              "source": "Site criteria",
+              "symbol": "V",
+              "text": null,
+              "unit": "mph",
+              "value": 115.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.7",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_cc/exposure",
+              "label": "Exposure",
+              "source": "Site criteria",
+              "symbol": "",
+              "text": "B",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.11-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "wind_cc/alpha",
+              "label": "Terrain exponent",
+              "source": "exposure B",
+              "symbol": "α",
+              "text": null,
+              "unit": "",
+              "value": 7.5
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.11-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "wind_cc/zg",
+              "label": "Gradient height",
+              "source": "exposure B",
+              "symbol": "zg",
+              "text": null,
+              "unit": "ft",
+              "value": 3280.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.6-1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_cc/kd_cc",
+              "label": "Directionality factor, components and cladding",
+              "source": "buildings",
+              "symbol": "Kd",
+              "text": null,
+              "unit": "",
+              "value": 0.85
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.13-1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_cc/gcpi",
+              "label": "Internal pressure coefficient (±)",
+              "source": "enclosed",
+              "symbol": "GCpi",
+              "text": null,
+              "unit": "",
+              "value": 0.18
+            }
+          ],
+          "notes": [
+            "Pressures are the worst sign of internal pressure: + pushes on the surface, − pulls it off.",
+            "The whole building (shear, overturning, the roof diaphragm) is on Wind (MWFRS)."
+          ],
+          "title": "Wind on components and cladding"
+        }
+      ],
       "views": []
     },
     "governing": []

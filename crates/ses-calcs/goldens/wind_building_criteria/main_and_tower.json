@@ -1,6 +1,6 @@
 {
   "method": "wind_building_criteria",
-  "version": "6.0.0",
+  "version": "8.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -21,7 +21,7 @@
           "y": 0.0
         },
         {
-          "eave_ft": 40.0,
+          "eave_ft": 45.0,
           "id": "b2",
           "length": 20.0,
           "name": "Tower",
@@ -120,15 +120,15 @@
           "id": "b1",
           "qh": 31.982985047894523,
           "shear_ew": 20.661008340939862,
-          "shear_ns": 32.0777383625162
+          "shear_ns": 37.85600651089396
         },
         {
           "envelope": false,
-          "h": 40.0,
+          "h": 45.0,
           "id": "b2",
-          "qh": 35.202712952348406,
-          "shear_ew": 26.451318512394593,
-          "shear_ns": 26.451318512394593
+          "qh": 36.05914497649161,
+          "shear_ew": 30.48169672725277,
+          "shear_ns": 30.48169672725277
         }
       ],
       "notes": [],
@@ -282,7 +282,7 @@
               "symbol": "V",
               "text": null,
               "unit": "kips",
-              "value": 58.52905687491079
+              "value": 68.33770323814673
             },
             {
               "cite": null,
@@ -293,7 +293,7 @@
               "symbol": "V",
               "text": null,
               "unit": "kips",
-              "value": 47.11232685333445
+              "value": 51.14270506819263
             }
           ],
           "notes": [
@@ -351,6 +351,22 @@
               "text": null,
               "unit": "psf",
               "value": 31.982985047894523
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.2",
+                "verify": true
+              },
+              "concept": "wind.least_dimension",
+              "key": "wind_building/b1/lmin",
+              "label": "Least horizontal dimension of the building",
+              "source": "smaller side around the 2 blocks that stand together",
+              "symbol": "Lmin",
+              "text": null,
+              "unit": "ft",
+              "value": 40.0
             },
             {
               "cite": {
@@ -418,11 +434,11 @@
               "concept": null,
               "key": "wind_building/b1/env_ns",
               "label": "Wind north-south, envelope",
-              "source": "case A: zones 1−4 25.6 psf, 1E−4E 34.3 psf; a = 4 ft",
+              "source": "case A: zones 1−4 25.6 psf, 1E−4E 34.3 psf; roof 2−3 9.46 psf, 2E−3E 10.7 psf on 600 ft²; a = 4 ft",
               "symbol": "",
               "text": null,
               "unit": "kips",
-              "value": 32.0777383625162
+              "value": 37.85600651089396
             },
             {
               "cite": {
@@ -444,7 +460,27 @@
               "symbol": "V",
               "text": null,
               "unit": "kips",
-              "value": 32.0777383625162
+              "value": 37.85600651089396
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "27.1.5",
+                "verify": true
+              },
+              "concept": "wind.diaphragm_line_load",
+              "key": "wind_building/b1/w_ns",
+              "label": "Load along the roof diaphragm, wind north-south",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (Main)",
+              "source": "top 10 ft of wall and the roof, over 60 ft",
+              "symbol": "w",
+              "text": null,
+              "unit": "plf",
+              "value": 363.61895549393097
             },
             {
               "cite": {
@@ -499,10 +535,71 @@
               "text": null,
               "unit": "kips",
               "value": 20.661008340939862
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "27.1.5",
+                "verify": true
+              },
+              "concept": "wind.diaphragm_line_load",
+              "key": "wind_building/b1/w_ew",
+              "label": "Load along the roof diaphragm, wind east-west",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (Main)",
+              "source": "top 10 ft of wall and the roof, over 40 ft",
+              "symbol": "w",
+              "text": null,
+              "unit": "plf",
+              "value": 309.9151251140979
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 28.3-1",
+                "verify": true
+              },
+              "concept": "wind.roof_uplift",
+              "key": "wind_building/b1/up",
+              "label": "Roof, largest net uplift",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (Main)",
+              "source": "GCpf -0.69, GCpi +0.18; positive is up",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": 23.651417442917996
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 28.3-1",
+                "verify": true
+              },
+              "concept": "wind.roof_uplift",
+              "key": "wind_building/b1/upE",
+              "label": "Roof in end zones (2a), largest net uplift",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (Main)",
+              "source": "GCpf -1.07, GCpi +0.18; positive is up",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": 33.981921613387925
             }
           ],
           "notes": [
-            "Wall forces only (horizontal roof components left out); not less than 16 psf on the wall area.",
+            "The horizontal push on the sloped roof is included where it adds; not less than 16 psf on the walls and 8 psf on the roof's upright projection.",
+            "V is the whole face, down to the ground. The load along the diaphragm is what reaches the roof: half the top story, and all above it.",
             "Each block is taken as standing alone: a wall shared with another block still counts."
           ],
           "title": "Main: main wind force resisting system"
@@ -954,7 +1051,7 @@
               "symbol": "h",
               "text": null,
               "unit": "ft",
-              "value": 40.0
+              "value": 45.0
             },
             {
               "cite": {
@@ -970,7 +1067,7 @@
               "symbol": "Kh",
               "text": null,
               "unit": "",
-              "value": 1.039777674632219
+              "value": 1.0650739891449552
             },
             {
               "cite": {
@@ -986,7 +1083,23 @@
               "symbol": "qh",
               "text": null,
               "unit": "psf",
-              "value": 35.202712952348406
+              "value": 36.05914497649161
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.2",
+                "verify": true
+              },
+              "concept": "wind.least_dimension",
+              "key": "wind_building/b2/lmin",
+              "label": "Least horizontal dimension of the building",
+              "source": "smaller side around the 2 blocks that stand together",
+              "symbol": "Lmin",
+              "text": null,
+              "unit": "ft",
+              "value": 40.0
             },
             {
               "cite": {
@@ -1000,7 +1113,7 @@
               "label": "MWFRS method",
               "source": "low-rise check",
               "symbol": "",
-              "text": "Directional (Ch. 27): h 40 ft is over the least width 20 ft",
+              "text": "Directional (Ch. 27): h 45 ft is over the least dimension 40 ft",
               "unit": "",
               "value": null
             },
@@ -1026,7 +1139,7 @@
               "symbol": "pi",
               "text": null,
               "unit": "psf",
-              "value": 5.3860150817093055
+              "value": 5.517049181403216
             },
             {
               "cite": {
@@ -1037,12 +1150,12 @@
               },
               "concept": null,
               "key": "wind_building/b2/dir_ns",
-              "label": "Wind north-south, directional: walls 20.3 / -12.7 psf",
-              "source": "Cp 0.8 and -0.50 (L/B 1), wall area 800 ft²",
+              "label": "Wind north-south, directional: walls 20.8 / -13.0 psf",
+              "source": "Cp 0.8 and -0.50 (L/B 1), wall area 900 ft²",
               "symbol": "",
               "text": null,
               "unit": "kips",
-              "value": 26.451318512394593
+              "value": 30.48169672725277
             },
             {
               "cite": {
@@ -1064,7 +1177,27 @@
               "symbol": "V",
               "text": null,
               "unit": "kips",
-              "value": 26.451318512394593
+              "value": 30.48169672725277
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "27.1.5",
+                "verify": true
+              },
+              "concept": "wind.diaphragm_line_load",
+              "key": "wind_building/b2/w_ns",
+              "label": "Load along the roof diaphragm, wind north-south",
+              "on": [
+                "b2"
+              ],
+              "on_label": "roof (Tower)",
+              "source": "top 22.5 ft of wall and the roof, over 20 ft",
+              "symbol": "w",
+              "text": null,
+              "unit": "plf",
+              "value": 762.0424181813194
             },
             {
               "cite": {
@@ -1075,12 +1208,12 @@
               },
               "concept": null,
               "key": "wind_building/b2/dir_ew",
-              "label": "Wind east-west, directional: walls 20.3 / -12.7 psf",
-              "source": "Cp 0.8 and -0.50 (L/B 1), wall area 800 ft²",
+              "label": "Wind east-west, directional: walls 20.8 / -13.0 psf",
+              "source": "Cp 0.8 and -0.50 (L/B 1), wall area 900 ft²",
               "symbol": "",
               "text": null,
               "unit": "kips",
-              "value": 26.451318512394593
+              "value": 30.48169672725277
             },
             {
               "cite": {
@@ -1102,11 +1235,52 @@
               "symbol": "V",
               "text": null,
               "unit": "kips",
-              "value": 26.451318512394593
+              "value": 30.48169672725277
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "27.1.5",
+                "verify": true
+              },
+              "concept": "wind.diaphragm_line_load",
+              "key": "wind_building/b2/w_ew",
+              "label": "Load along the roof diaphragm, wind east-west",
+              "on": [
+                "b2"
+              ],
+              "on_label": "roof (Tower)",
+              "source": "top 22.5 ft of wall and the roof, over 20 ft",
+              "symbol": "w",
+              "text": null,
+              "unit": "plf",
+              "value": 762.0424181813194
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 27.3-1",
+                "verify": false
+              },
+              "concept": "wind.roof_uplift",
+              "key": "wind_building/b2/up",
+              "label": "Roof, largest net uplift",
+              "on": [
+                "b2"
+              ],
+              "on_label": "roof (Tower)",
+              "source": "Cp -1.30, GCpi +0.18; positive is up",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": 39.38560110057296
             }
           ],
           "notes": [
-            "Wall forces only (horizontal roof components left out); not less than 16 psf on the wall area.",
+            "The horizontal push on the sloped roof is included where it adds; not less than 16 psf on the walls and 8 psf on the roof's upright projection.",
+            "V is the whole face, down to the ground. The load along the diaphragm is what reaches the roof: half the top story, and all above it.",
             "Each block is taken as standing alone: a wall shared with another block still counts."
           ],
           "title": "Tower: main wind force resisting system"
@@ -1133,7 +1307,7 @@
               "symbol": "p",
               "text": null,
               "unit": "psf",
-              "value": 20.347168086457376
+              "value": 20.842185796412153
             },
             {
               "cite": {
@@ -1154,7 +1328,7 @@
               "symbol": "p",
               "text": null,
               "unit": "psf",
-              "value": -12.71698005403586
+              "value": -13.026366122757594
             },
             {
               "cite": {
@@ -1175,7 +1349,7 @@
               "symbol": "p",
               "text": null,
               "unit": "psf",
-              "value": -17.8037720756502
+              "value": -18.23691257186063
             },
             {
               "cite": {
@@ -1191,11 +1365,11 @@
                 "b2"
               ],
               "on_label": "roof (Tower)",
-              "source": "Cp -1.30 (h/L 2)",
+              "source": "Cp -1.30 (h/L 2.25)",
               "symbol": "p",
               "text": null,
               "unit": "psf",
-              "value": -33.06414814049324
+              "value": -33.86855191916975
             }
           ],
           "notes": [
@@ -1225,7 +1399,7 @@
               "symbol": "p",
               "text": null,
               "unit": "psf",
-              "value": 20.347168086457376
+              "value": 20.842185796412153
             },
             {
               "cite": {
@@ -1246,7 +1420,7 @@
               "symbol": "p",
               "text": null,
               "unit": "psf",
-              "value": -12.71698005403586
+              "value": -13.026366122757594
             },
             {
               "cite": {
@@ -1267,7 +1441,7 @@
               "symbol": "p",
               "text": null,
               "unit": "psf",
-              "value": -17.8037720756502
+              "value": -18.23691257186063
             },
             {
               "cite": {
@@ -1283,11 +1457,11 @@
                 "b2"
               ],
               "on_label": "roof (Tower)",
-              "source": "Cp -1.30 (h/L 2)",
+              "source": "Cp -1.30 (h/L 2.25)",
               "symbol": "p",
               "text": null,
               "unit": "psf",
-              "value": -33.06414814049324
+              "value": -33.86855191916975
             }
           ],
           "notes": [
@@ -1296,11 +1470,11 @@
           "title": "Tower: pressures on each face, wind east-west"
         }
       ],
-      "shear_ew": 47.11232685333445,
-      "shear_ns": 58.52905687491079,
+      "shear_ew": 51.14270506819263,
+      "shear_ns": 68.33770323814673,
       "views": [
         {
-          "id": "wind-shear",
+          "id": "wind-shear-ns",
           "sketch": {
             "items": [
               {
@@ -1327,56 +1501,26 @@
                 "type": "region"
               },
               {
-                "a": [
+                "at": [
+                  30.0,
+                  0.0
+                ],
+                "dir": [
                   0.0,
-                  20.0
+                  1.0
                 ],
-                "b": [
-                  60.0,
-                  20.0
-                ],
-                "stroke": "hidden",
-                "type": "line"
+                "id": "wns-b1",
+                "text": "",
+                "type": "arrow"
               },
               {
                 "at": [
                   30.0,
                   20.0
                 ],
-                "id": "name-b1",
-                "input": "/building/blocks/0/name",
-                "text": "Main · Gable 6:12",
+                "id": "vns-b1",
+                "text": "Main 37.9 k",
                 "type": "label"
-              },
-              {
-                "a": [
-                  0.0,
-                  0.0
-                ],
-                "b": [
-                  60.0,
-                  0.0
-                ],
-                "id": "len-b1",
-                "input": "/building/blocks/0/length",
-                "offset": -3.0,
-                "text": "60 ft",
-                "type": "dim"
-              },
-              {
-                "a": [
-                  60.0,
-                  0.0
-                ],
-                "b": [
-                  60.0,
-                  40.0
-                ],
-                "id": "wid-b1",
-                "input": "/building/blocks/0/width",
-                "offset": -3.0,
-                "text": "40 ft",
-                "type": "dim"
               },
               {
                 "fill": "structure",
@@ -1404,67 +1548,58 @@
               {
                 "at": [
                   70.0,
-                  10.0
-                ],
-                "id": "name-b2",
-                "input": "/building/blocks/1/name",
-                "text": "Tower · Flat ",
-                "type": "label"
-              },
-              {
-                "a": [
-                  60.0,
-                  0.0
-                ],
-                "b": [
-                  80.0,
-                  0.0
-                ],
-                "id": "len-b2",
-                "input": "/building/blocks/1/length",
-                "offset": -3.0,
-                "text": "20 ft",
-                "type": "dim"
-              },
-              {
-                "a": [
-                  80.0,
-                  0.0
-                ],
-                "b": [
-                  80.0,
-                  20.0
-                ],
-                "id": "wid-b2",
-                "input": "/building/blocks/1/width",
-                "offset": -3.0,
-                "text": "20 ft",
-                "type": "dim"
-              },
-              {
-                "a": [
-                  60.0,
-                  0.0
-                ],
-                "b": [
-                  60.0,
-                  20.0
-                ],
-                "stroke": "ground",
-                "type": "line"
-              },
-              {
-                "at": [
-                  30.0,
                   0.0
                 ],
                 "dir": [
                   0.0,
                   1.0
                 ],
-                "id": "wns-b1",
-                "text": "32.1 k",
+                "id": "wns-b2",
+                "text": "",
                 "type": "arrow"
+              },
+              {
+                "at": [
+                  70.0,
+                  10.0
+                ],
+                "id": "vns-b2",
+                "text": "Tower 30.5 k",
+                "type": "label"
+              }
+            ],
+            "warnings": [
+              "Wind acts either way along the arrows; shown one way."
+            ]
+          },
+          "title": "Wind shear by block, wind north-south, plan"
+        },
+        {
+          "id": "wind-shear-ew",
+          "sketch": {
+            "items": [
+              {
+                "fill": "structure",
+                "id": "block-b1",
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    60.0,
+                    0.0
+                  ],
+                  [
+                    60.0,
+                    40.0
+                  ],
+                  [
+                    0.0,
+                    40.0
+                  ]
+                ],
+                "type": "region"
               },
               {
                 "at": [
@@ -1476,21 +1611,40 @@
                   0.0
                 ],
                 "id": "wew-b1",
-                "text": "20.7 k",
+                "text": "",
                 "type": "arrow"
               },
               {
                 "at": [
-                  70.0,
-                  0.0
+                  30.0,
+                  20.0
                 ],
-                "dir": [
-                  0.0,
-                  1.0
+                "id": "vew-b1",
+                "text": "Main 20.7 k",
+                "type": "label"
+              },
+              {
+                "fill": "structure",
+                "id": "block-b2",
+                "points": [
+                  [
+                    60.0,
+                    0.0
+                  ],
+                  [
+                    80.0,
+                    0.0
+                  ],
+                  [
+                    80.0,
+                    20.0
+                  ],
+                  [
+                    60.0,
+                    20.0
+                  ]
                 ],
-                "id": "wns-b2",
-                "text": "26.5 k",
-                "type": "arrow"
+                "type": "region"
               },
               {
                 "at": [
@@ -1502,15 +1656,24 @@
                   0.0
                 ],
                 "id": "wew-b2",
-                "text": "26.5 k",
+                "text": "",
                 "type": "arrow"
+              },
+              {
+                "at": [
+                  70.0,
+                  10.0
+                ],
+                "id": "vew-b2",
+                "text": "Tower 30.5 k",
+                "type": "label"
               }
             ],
             "warnings": [
-              "Wind acts in either direction; shown one way."
+              "Wind acts either way along the arrows; shown one way."
             ]
           },
-          "title": "Wind shear by block, plan"
+          "title": "Wind shear by block, wind east-west, plan"
         }
       ]
     },
