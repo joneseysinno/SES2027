@@ -1,6 +1,6 @@
 {
   "method": "wood_shearwall",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "input": {
     "allowable_drift_in": 2.7,
     "bolt_allowable_lb": null,
@@ -16,6 +16,7 @@
     "framing_grade": "No2",
     "framing_species": "DougFirLarch",
     "g_override": null,
+    "header_dead_plf": 219.0,
     "height_ft": 9.0,
     "holdown_kind": "cast_strap",
     "holdown_model": "STHD14",
@@ -151,12 +152,12 @@
       "compression_ratio": 0.25631559352063166,
       "deflection_seismic_in": 0.06635627498035228,
       "deflection_wind_in": 0.11615070582247639,
-      "demand_capacity_ratio": 0.7346938775510204,
+      "demand_capacity_ratio": 0.7434250729775289,
       "drift_ratio": 0.09830559256348485,
       "end_off_in": 3.0,
       "ga_kip_in": 15.0,
       "governing_compression_lb": 4407.435348676126,
-      "governing_tension_lb": 1457.7978486761258,
+      "governing_tension_lb": 2278.597848676126,
       "holdown": {
         "device": {
           "allow_seismic_lb": 2685.0,
@@ -168,10 +169,10 @@
           "old": false,
           "stretch_in": 0.164
         },
-        "ratio": 0.4756273568274472,
+        "ratio": 0.7434250729775289,
         "typed": true
       },
-      "holdown_ratio": 0.4756273568274472,
+      "holdown_ratio": 0.7434250729775289,
       "method": "segmented",
       "moved": [
         {
@@ -241,7 +242,7 @@
             "old": false,
             "stretch_in": 0.114
           },
-          "ratio": 1.067993401579126,
+          "ratio": 1.6563804983533195,
           "typed": false
         },
         {
@@ -255,7 +256,7 @@
             "old": false,
             "stretch_in": 0.146
           },
-          "ratio": 0.915149254751443,
+          "ratio": 1.4171676033752962,
           "typed": false
         },
         {
@@ -269,7 +270,7 @@
             "old": false,
             "stretch_in": 0.164
           },
-          "ratio": 0.4756273568274472,
+          "ratio": 0.7434250729775289,
           "typed": false
         }
       ],
@@ -284,6 +285,8 @@
           "compression_seismic_lb": 1091.8619685126275,
           "compression_wind_lb": 1105.2123083884214,
           "factor": 0.9285714285714286,
+          "header_seismic_lb": 0.0,
+          "header_wind_lb": 820.8,
           "index": 0,
           "move_seismic_in": 0.06635627498035228,
           "move_wind_in": 0.11615070582247639,
@@ -295,9 +298,9 @@
           "stiff_wind": 1656.9732400648295,
           "takes_seismic_lb": 172.59383862956003,
           "takes_wind_lb": 192.45861136248556,
-          "tension_lb": 579.1623083884216,
+          "tension_lb": 1399.9623083884217,
           "tension_seismic_lb": 176.26196851262773,
-          "tension_wind_lb": 579.1623083884216,
+          "tension_wind_lb": 1399.9623083884217,
           "unit_shear_seismic_plf": 49.31252532273144,
           "unit_shear_wind_plf": 54.988174674995875,
           "width_ft": 3.5
@@ -311,6 +314,8 @@
           "compression_seismic_lb": 4342.835182069231,
           "compression_wind_lb": 4407.435348676126,
           "factor": 1.0,
+          "header_seismic_lb": -404.0988,
+          "header_wind_lb": 820.8,
           "index": 1,
           "move_seismic_in": 0.06635627498035228,
           "move_wind_in": 0.11615070582247639,
@@ -322,9 +327,9 @@
           "stiff_wind": 22218.011604105992,
           "takes_seismic_lb": 1938.695291260153,
           "takes_wind_lb": 2580.6377297888816,
-          "tension_lb": 1457.7978486761258,
+          "tension_lb": 2278.597848676126,
           "tension_seismic_lb": 0.0,
-          "tension_wind_lb": 1457.7978486761258,
+          "tension_wind_lb": 2278.597848676126,
           "unit_shear_seismic_plf": 98.78702121070843,
           "unit_shear_wind_plf": 131.49746393828696,
           "width_ft": 19.625
@@ -338,6 +343,8 @@
           "compression_seismic_lb": 1818.0695407742994,
           "compression_wind_lb": 1808.541876267379,
           "factor": 1.0,
+          "header_seismic_lb": 0.0,
+          "header_wind_lb": 319.19999999999993,
           "index": 2,
           "move_seismic_in": 0.06635627498035228,
           "move_wind_in": 0.11615070582247637,
@@ -349,9 +356,9 @@
           "stiff_wind": 4489.5263886353805,
           "takes_seismic_lb": 476.3049701102873,
           "takes_wind_lb": 521.4616588486329,
-          "tension_lb": 850.3793762673789,
+          "tension_lb": 1169.5793762673788,
           "tension_seismic_lb": 150.36954077429968,
-          "tension_wind_lb": 850.3793762673789,
+          "tension_wind_lb": 1169.5793762673788,
           "unit_shear_seismic_plf": 74.71450511533918,
           "unit_shear_wind_plf": 81.79790727037378,
           "width_ft": 6.375
@@ -571,9 +578,9 @@
         },
         {
           "check": null,
-          "formula": "T = [V h − f D b (b/2 − e1)] / arm; C = [V h + f D b (b/2 − e2)] / arm; arm = b − e1 − e2",
+          "formula": "T = [V h − f D b (b/2 − e1)] / arm + H; C = [V h + f D b (b/2 − e2)] / arm; arm = b − e1 − e2",
           "n": "4.1",
-          "note": "e1 is to the centre of the far end post and e2 to the hold-down. Dead load factors: 0.6 and 0.5272 resisting (wind, seismic), 1 and 1.0728 adding.",
+          "note": "e1 is to the centre of the far end post and e2 to the hold-down. H is what the header over the opening beside the pier pulls up on that end's post: half the opening's width × (uplift − 219 plf dead on the header), factored. The header's push down goes to its trimmers and is not in C. Dead load factors: 0.6 and 0.5272 resisting (wind, seismic), 1 and 1.0728 adding.",
           "refs": [
             {
               "confirm": true,
@@ -588,15 +595,15 @@
               "title": "0.6D − 0.7Ev and D + 0.7Ev"
             }
           ],
-          "result": "T = 1458 lb wind, 176 lb seismic; C = 4407 lb wind, 4343 lb seismic",
-          "subst": "Pier 2: v = 131.5 plf wind, 98.8 plf seismic; b = 19.62 ft; h = 9.00 ft; arm = 19.38 ft; D = 327 plf; roof uplift = 371 plf",
+          "result": "T = 2279 lb wind, 176 lb seismic; C = 4407 lb wind, 4343 lb seismic",
+          "subst": "Pier 2: v = 131.5 plf wind, 98.8 plf seismic; b = 19.62 ft; h = 9.00 ft; arm = 19.38 ft; D = 327 plf; roof uplift = 371 plf; H = 821 lb wind, -404 lb seismic",
           "title": "Holdown tension and chord compression (each pier end)"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.4756273568274472,
-            "text": "T / allowable = 0.48"
+            "ratio": 0.7434250729775289,
+            "text": "T / allowable = 0.74"
           },
           "formula": "T_wind ≤ allowable for wind; T_seis ≤ allowable for seismic",
           "n": "4.2",
@@ -610,14 +617,14 @@
             }
           ],
           "result": "STHD14 holds",
-          "subst": "T_wind = 1458 lb; T_seis = 176 lb; allowable_wind = 3065 lb; allowable_seis = 2685 lb",
+          "subst": "T_wind = 2279 lb; T_seis = 176 lb; allowable_wind = 3065 lb; allowable_seis = 2685 lb",
           "title": "Hold-down device"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.07387239529117896,
-            "text": "T / T' = 0.07"
+            "ratio": 0.11546558471045536,
+            "text": "T / T' = 0.12"
           },
           "formula": "Ft' = Ft CD CM Ct CF; T' = Ft' A_net",
           "n": "6.1",
@@ -637,7 +644,7 @@
             }
           ],
           "result": "T' = 19734 lb",
-          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; plies = 2; A_net = 16.50 in²; T = 1458 lb",
+          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; plies = 2; A_net = 16.50 in²; T = 2279 lb",
           "title": "End-post tension"
         },
         {
@@ -774,7 +781,7 @@
       "strap": null,
       "strap_zones": [],
       "straps": [],
-      "tension_ratio": 0.07387239529117896,
+      "tension_ratio": 0.11546558471045536,
       "transfer": null,
       "v_allow_seismic_plf": 260.7142857142857,
       "v_allow_wind_plf": 365.0,
@@ -795,7 +802,7 @@
       },
       {
         "label": "Tension",
-        "ratio": 0.07387239529117896,
+        "ratio": 0.11546558471045536,
         "ok": true
       },
       {
@@ -810,7 +817,7 @@
       },
       {
         "label": "Hold-down",
-        "ratio": 0.4756273568274472,
+        "ratio": 0.7434250729775289,
         "ok": true
       },
       {

@@ -12,7 +12,7 @@ use crate::own::{Assumed, Replaced, own_values};
 use crate::section::SawnSection;
 
 use super::face_row;
-use super::{DesignMethod, Geometry, MaterialKind, WoodShearwallInput, perforated_adjustment, pier_factors, portal};
+use super::{DesignMethod, Geometry, MaterialKind, Opening, Pier, WoodShearwallInput, perforated_adjustment, pier_factors, portal};
 
 /// Narrowest pier of a force-transfer wall, ft (SDPWS 4.3.5.2).
 pub const PIER_MIN: f64 = 2.0;
@@ -332,6 +332,27 @@ pub fn assumed(i: &WoodShearwallInput) -> Vec<Assumed> {
 
 pub(super) fn replaced(live: &WoodShearwallInput) -> Vec<Replaced> {
     if live.own.is_blank() { Vec::new() } else { live.own.replaced(&assumed(live)) }
+}
+
+/// What a header over an opening beside pier `k` pulls up on its two ends,
+/// lb ASD, wind then seismic, left then right: half the opening's roof
+/// uplift, less its dead load. Only where every pier is held down by itself;
+/// the other ways count the load over the openings with the wall's.
+pub fn header_pulls(input: &WoodShearwallInput, f: &Factors, piers: &[Pier]) -> Vec<[[f64; 2]; 2]> {
+    let beside = |p: &Pier| {
+        let wide = |at: f64, edge: fn(&Opening) -> f64| input.openings.iter().find(|o| (edge(o) - at).abs() < 1e-6).map_or(0.0, |o| o.width_ft);
+        [wide(p.x_ft, |o| o.x_ft + o.width_ft), wide(p.x_ft + p.width_ft, |o| o.x_ft)]
+    };
+    let dead = input.header_dead_plf.unwrap_or(0.0);
+    let net = [f.f_w * input.uplift_plf - f.f_d * dead, -f.f_de * dead];
+    let alone = input.method == super::DesignMethod::Segmented;
+    piers.iter().map(|p| net.map(|q| beside(p).map(|b| if alone { q * b / 2.0 } else { 0.0 }))).collect()
+}
+
+/// The end that is pulled the more.
+pub fn worse_end(ends: [f64; 2]) -> f64 {
+    // Plus zero: no "-0" where nothing pulls.
+    ends[0].max(ends[1]) + 0.0
 }
 
 #[cfg(test)]

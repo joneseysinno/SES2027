@@ -91,6 +91,10 @@ pub struct WoodShearwallInput {
     /// Net roof uplift along the wall from wind, strength level, plf.
     #[serde(default)]
     pub uplift_plf: f64,
+    /// Dead load on the headers over the openings, plf. `None`: none is
+    /// counted against the uplift they bring to the posts beside them.
+    #[serde(default)]
+    pub header_dead_plf: Option<f64>,
 
     #[serde(default)]
     pub holdown_kind: HoldownKind,
@@ -202,6 +206,7 @@ impl Default for WoodShearwallInput {
             end_post_unbraced_ft: None,
             sds: None,
             uplift_plf: 0.0,
+            header_dead_plf: None,
             holdown_kind: HoldownKind::default(),
             holdown_model: None,
             stem_in: six(),
@@ -369,6 +374,11 @@ pub struct PierForces {
     pub tension_seismic_lb: f64,
     pub compression_wind_lb: f64,
     pub compression_seismic_lb: f64,
+    /// What the headers beside it pull up on its end, net of their dead
+    /// load, lb ASD: the worse end, and less than nothing where both ends are
+    /// held down. Part of the tension above.
+    pub header_wind_lb: f64,
+    pub header_seismic_lb: f64,
     /// Its part of the line's shear, 0 to 1, and the shear over the movement
     /// it goes with, lb/in. In a perforated wall this is for comparison: the
     /// code's check takes the wall as one length.
@@ -646,6 +656,28 @@ mod tests {
         assert!(b.1 > a.1 + 50.0 && b.0 == a.0);
         i.uplift_plf = 100.0;
         assert!(pull(&i).0 > b.0 + 300.0);
+    }
+
+    /// Two 4 ft piers either side of a 10 ft opening, 200 plf of uplift: the
+    /// header adds 0.6 x 200 x 5 = 600 lb to each pier's pull; 100 plf of dead
+    /// on it leaves 300 lb. Wind only, no help to a pier's free end, and
+    /// compression stays.
+    #[test]
+    fn a_header_pulls_on_the_posts_beside_it() {
+        let run = |header_dead_plf, openings: Vec<Opening>| {
+            let i = WoodShearwallInput { length_ft: 18.0, height_ft: 9.0, openings, uplift_plf: 200.0, header_dead_plf, delta_a_in: Some(0.0), sds: Some(0.5), ..WoodShearwallInput::simple_example() };
+            evaluate(&i).unwrap().piers
+        };
+        let door = || vec![Opening { x_ft: 4.0, width_ft: 10.0, sill_ft: 0.0, height_ft: 7.0 }];
+        let (bare, with) = (run(None, door()), run(Some(100.0), door()));
+        for (a, b) in bare.iter().zip(&with) {
+            assert!((a.header_wind_lb - 600.0).abs() < 1e-6 && (b.header_wind_lb - 300.0).abs() < 1e-6);
+            assert!((a.tension_wind_lb - b.tension_wind_lb - 300.0).abs() < 1e-6, "{a:?} {b:?}");
+            assert_eq!((a.tension_seismic_lb, a.compression_lb), (b.tension_seismic_lb, b.compression_lb));
+        }
+        // More dead than uplift: the free end is still pulled as before.
+        assert_eq!(run(Some(900.0), door())[0].header_wind_lb, 0.0);
+        assert_eq!(run(None, Vec::new())[0].header_wind_lb, 0.0);
     }
 
     #[test]

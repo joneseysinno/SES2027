@@ -119,13 +119,22 @@ fn springs(input: &WoodShearwallInput, device: Option<&Holdown>, split: bool) ->
     Ok(match input.method {
         DesignMethod::Segmented => {
             let rod_in = device.map_or(post.b * plies / 2.0, |d| d.from_end_in);
-            let one = |p: &Pier| -> Result<Unit, CalcError> {
+            let headers = super::own::header_pulls(input, &f, &piers);
+            let one = |(n, p): (usize, &Pier)| -> Result<Unit, CalcError> {
                 let b = p.width_ft;
                 let tip = Tip::new(b, h, post.b * plies, rod_in, input.own.end_off)?;
-                let by = [0, 1].map(|k| Mover::one(spring(k, h, b, down[k] * b * (b / 2.0 - tip.to_post), tip.arm)));
+                // A header's pull uses up the dead load that keeps the
+                // hold-down slack. What it stretches by itself, before any
+                // shear, is not a movement the shear shares out.
+                let held = |k: usize, to_post: f64, arm: f64| {
+                    let own = down[k] * b * (b / 2.0 - to_post);
+                    let left = own - super::own::worse_end(headers[n][k]) * arm;
+                    if left < own { left.max(own.min(0.0)) } else { left }
+                };
+                let by = [0, 1].map(|k| Mover::one(spring(k, h, b, held(k, tip.to_post, tip.arm), tip.arm)));
                 Ok(Unit { by, shapes: vec![shape(p, h)], up })
             };
-            piers.iter().map(one).collect::<Result<_, _>>()?
+            piers.iter().enumerate().map(one).collect::<Result<_, _>>()?
         }
         DesignMethod::Perforated if split => piers
             .iter()

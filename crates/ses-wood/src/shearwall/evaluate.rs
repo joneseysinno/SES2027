@@ -117,7 +117,13 @@ impl Tip {
     /// Hold-down tension under unit shear `v` with line load `down` (net,
     /// factored) along the pier.
     fn tension(&self, v: f64, down: f64) -> f64 {
-        ((v * self.b * self.h - down * self.b * (self.b / 2.0 - self.to_post)) / self.arm).max(0.0)
+        self.pull(v, down).max(0.0)
+    }
+
+    /// The same before it is known to be a pull: less than nothing is spare
+    /// hold.
+    fn pull(&self, v: f64, down: f64) -> f64 {
+        (v * self.b * self.h - down * self.b * (self.b / 2.0 - self.to_post)) / self.arm
     }
 
     fn compression(&self, v: f64, down: f64) -> f64 {
@@ -232,6 +238,7 @@ pub(super) fn wall(typed: &WoodShearwallInput, keep: Option<&Holdown>) -> Result
         let mut off = 0.0_f64;
         // The piers share the shear so that they move alike.
         let springs: Vec<Unit> = piers_of(input, device)?;
+        let headers = own::header_pulls(input, &f, &piers);
         let shares = [(0, v_asd.w), (1, v_asd.e)].map(|(k, v)| share(&springs.iter().map(|s| s.by[k].clone()).collect::<Vec<Mover>>(), v).0);
         for (k, p) in piers.iter().enumerate() {
             let aspect = geom.aspect_height(p, method) / p.width_ft;
@@ -258,7 +265,15 @@ pub(super) fn wall(typed: &WoodShearwallInput, keep: Option<&Holdown>) -> Result
                     let tip = Tip::new(p.width_ft, h, post_in, rod_in, input.own.end_off)?;
                     off = (tip.b - tip.arm) * 12.0;
                     at.arm_ft = tip.arm;
-                    net(&tip, v)
+                    let (_, c) = net(&tip, v);
+                    let [w, e] = headers[k].map(own::worse_end);
+                    (at.header_wind_lb, at.header_seismic_lb) = (w, e);
+                    // The header's pull stands on the hold-down's own line.
+                    let t = Both {
+                        w: (tip.pull(v.w, f.f_d * dead_plf - f.f_w * uplift_plf) + w).max(0.0),
+                        e: (tip.pull(v.e, f.f_de * dead_plf) + e).max(0.0),
+                    };
+                    (t, c)
                 }
                 DesignMethod::ForceTransfer => {
                     let tip = Tip::new(input.length_ft, h, post_in, rod_in, input.own.end_off)?;
@@ -977,6 +992,13 @@ fn overturning_step(sh: &mut Sheet, input: &WoodShearwallInput, forces: &[PierFo
     let Some(p) = lead else { return };
     let dead_says = format!("D = {dead:.0} plf{}", if uplift > 0.0 { format!("; roof uplift = {uplift:.0} plf") } else { String::new() });
     let result = format!("T = {:.0} lb wind, {:.0} lb seismic; C = {:.0} lb wind, {:.0} lb seismic", t.w, t.e, c.w, c.e);
+    let headers = input.method == DesignMethod::Segmented && !input.openings.is_empty() && (input.uplift_plf > 0.0 || input.header_dead_plf.is_some_and(|d| d > 0.0));
+    let header_says = if headers { format!("; H = {:.0} lb wind, {:.0} lb seismic", p.header_wind_lb, p.header_seismic_lb) } else { String::new() };
+    let header_note = match input.header_dead_plf {
+        _ if !headers => String::new(),
+        Some(d) => format!(" H is what the header over the opening beside the pier pulls up on that end's post: half the opening's width × (uplift − {d:.0} plf dead on the header), factored. The header's push down goes to its trimmers and is not in C."),
+        None => " H is what the header over the opening beside the pier pulls up on that end's post: half the opening's width × uplift, factored. No dead load on the header is entered, so none is taken off.".to_string(),
+    };
     let factors = format!("Dead load factors: {} and {} resisting (wind, seismic), {} and {} adding.", short(f.f_d), short(f.f_de), short(f.f_dc), short(f.f_dce));
     let (title, refs, formula, subst, note) = match input.method {
         DesignMethod::Perforated => (
@@ -996,9 +1018,9 @@ fn overturning_step(sh: &mut Sheet, input: &WoodShearwallInput, forces: &[PierFo
         m => (
             "Holdown tension and chord compression (each pier end)",
             vec![sdpws("4.3.6.1.2", "Tension and compression chords"), asce("2.4.5", "0.6D − 0.7Ev and D + 0.7Ev")],
-            "T = [V h − f D b (b/2 − e1)] / arm; C = [V h + f D b (b/2 − e2)] / arm; arm = b − e1 − e2".to_string(),
+            format!("T = [V h − f D b (b/2 − e1)] / arm{}; C = [V h + f D b (b/2 − e2)] / arm; arm = b − e1 − e2", if headers { " + H" } else { "" }),
             format!(
-                "{} v = {:.1} plf wind, {:.1} plf seismic; b = {:.2} ft; h = {:.2} ft; arm = {:.2} ft; {dead_says}",
+                "{} v = {:.1} plf wind, {:.1} plf seismic; b = {:.2} ft; h = {:.2} ft; arm = {:.2} ft; {dead_says}{header_says}",
                 if m == DesignMethod::ForceTransfer { "Whole wall:".to_string() } else { format!("Pier {}:", p.index + 1) },
                 if m == DesignMethod::ForceTransfer { f.f_w * applied_story(input).0 / input.length_ft } else { p.unit_shear_wind_plf },
                 if m == DesignMethod::ForceTransfer { f.f_e * applied_story(input).1 / input.length_ft } else { p.unit_shear_seismic_plf },
@@ -1006,7 +1028,7 @@ fn overturning_step(sh: &mut Sheet, input: &WoodShearwallInput, forces: &[PierFo
                 input.height_ft,
                 p.arm_ft
             ),
-            "e1 is to the centre of the far end post and e2 to the hold-down.".to_string(),
+            format!("e1 is to the centre of the far end post and e2 to the hold-down.{header_note}"),
         ),
     };
     sh.step("4.1".into(), title.into(), refs, [formula, subst, result], None, &format!("{note} {factors}"));

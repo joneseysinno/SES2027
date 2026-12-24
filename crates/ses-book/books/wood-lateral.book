@@ -143,6 +143,7 @@ hand
 topic overturning | Hold-down tension and chord compression
 steps Holdown tension; End-post tension; End-post compression; Sill plate bearing
 eq T = (V h − (0.6 − 0.14 S_DS) w_D b²/2) / arm   (seismic);  0.6 w_D alone for wind, less any roof uplift
+eq H = (0.6 w_up − 0.6 w_D,header) × opening / 2, added to T beside an opening
 eq C = (V h + (1 + 0.14 S_DS) w_D b²/2) / arm
 eq f_c⊥ = C / A ≤ F_c⊥′
 cite asce-7-22 @ 2.4.1 | 0.6D with wind where dead load resists uplift.
@@ -155,13 +156,16 @@ cite breyer7 @ Ch. 11 ? | Overturning, chords and hold-downs.
 idea
   The shear along the top of a pier tips it over; the pier's ends become a couple: one end pulls up (the hold-down's job), the other pushes down (the end post's job). Dead load on the wall helps hold it down, but only 0.6 of it may be counted, and an earthquake's vertical shaking takes a little more away.
 derivation
+  A header hands half of the roof uplift over its opening to the post on each side, less 0.6 of the dead load on it. That pull stands on the hold-down's own line, so it adds to T whole.
+
   Moments about the far post: V h = T × arm + 0.6 w_D b²/2. The arm runs from the line where the hold-down pulls to the centre of the far post, so it is shorter than the pier. On a 3.5 ft pier those few inches raise the tension by a tenth or more. E_v = 0.2 S_DS D, and 0.7 of it is 0.14 S_DS D.
 why
   The post is checked in tension on its net area, as a column, and where it stands on the sill plate. It buckles out of the wall, over the wall's height and its own depth. Along the wall the sheathing nailed to it holds it. The plate's bearing across the grain often governs before the post does.
 assumes
   - Rigid-body rotation of each pier.
 limits
-  - Dead load and uplift are taken as uniform along the wall. What a header over an opening brings to the post beside it, down or up, is not added to that end.
+  - Dead load and uplift are taken as uniform along the wall. The header's push down is not in C: it stands on its own trimmers.
+  - The gaps between separate walls of a line are not known to the sheet, so no header over them is counted.
   - Forces from a wall above are not added by themselves: enter them with the loads.
 hand
   V h ÷ arm for each pier end, less 0.6 of its dead load moment ÷ arm.
