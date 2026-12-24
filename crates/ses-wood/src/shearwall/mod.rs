@@ -265,14 +265,10 @@ impl WoodShearwallInput {
 }
 
 impl WoodShearwallInput {
-    /// The garage door wall of the Bailey house (Sanpete County, Utah;
-    /// sheets S-1, S-2 and SD2): 25'-8" long, 9'-0" plate, an 18 x 8 ft door
-    /// between piers of 4'-2" and 3'-6", SW6 sheathing, STHD14 straps in a
-    /// 6 in. stem. The plans give no wall forces. Seismic is half of the
-    /// garage and loft's Fx (2,707 lb, seismic sheet, provisional) times rho
-    /// 1.3; wind and dead are estimates until the wind, seismic and diaphragm sheets give
-    /// this line's own. SDS is the 2024 IBC's; the plans print 0.667.
-    pub fn bailey_garage_example() -> Self {
+    /// A garage door wall that stands alone: 9 ft plate, an 18 x 8 ft door
+    /// between piers of 4'-2" and 3'-6", SW6 sheathing, cast-in straps in a
+    /// 6 in. stem.
+    pub fn garage_door_example() -> Self {
         Self {
             length_ft: 25.0 + 8.0 / 12.0,
             height_ft: 9.0,
@@ -533,11 +529,11 @@ mod tests {
         assert!((r.v_allow_wind_plf - 670.0 / 2.0 * 0.875).abs() < 1e-6);
     }
 
-    /// The Bailey garage door wall by hand. Piers 4.167 and 3.5 ft, 9 ft
+    /// A garage door wall by hand. Piers 4.167 and 3.5 ft, 9 ft
     /// tall: 2b/h = 0.926 and 0.778. 0.6W = 2340 lb over 6.580 ft.
     #[test]
-    fn bailey_garage_door_wall() {
-        let i = WoodShearwallInput::bailey_garage_example();
+    fn a_garage_door_wall_by_hand() {
+        let i = WoodShearwallInput::garage_door_example();
         let r = evaluate(&i).unwrap();
         let p = &r.piers;
         assert!((p[0].unit_shear_wind_plf - 329.27).abs() < 0.05, "{:?}", p[0]);
@@ -549,7 +545,6 @@ mod tests {
         assert!((p[1].tension_wind_lb - 2555.0).abs() < 2.0, "{}", p[1].tension_wind_lb);
         // Seismic with 0.6 - 0.14 x 0.52 of the dead load.
         assert!((p[0].tension_seismic_lb - 1528.0).abs() < 2.0, "{}", p[0].tension_seismic_lb);
-        // The strap the plans call for.
         let h = r.holdown.as_ref().unwrap();
         assert_eq!(h.device.model, "STHD14");
         assert!((h.ratio - 3003.0 / 3065.0).abs() < 0.001);
@@ -569,7 +564,7 @@ mod tests {
 
     #[test]
     fn a_typed_holdown_is_rated_and_an_unknown_one_refused() {
-        let mut i = WoodShearwallInput::bailey_garage_example();
+        let mut i = WoodShearwallInput::garage_door_example();
         i.holdown_model = Some("STHD10".into());
         let r = evaluate(&i).unwrap();
         assert!(r.holdown_ratio.unwrap() > 1.0 && !r.passes);

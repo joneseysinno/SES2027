@@ -218,8 +218,12 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                             "Force-transfer example"
                         }
                         Button {
-                            onclick: move |_| inp.set(WoodShearwallInput::bailey_garage_example()),
-                            "Bailey garage door wall"
+                            onclick: move |_| inp.set(WoodShearwallInput::garage_door_example()),
+                            "Garage door wall"
+                        }
+                        Button {
+                            onclick: move |_| inp.set(calc_wood_lateral::shearwall::bailey_line_1()),
+                            "Bailey west side, line 1"
                         }
                     }
                 }

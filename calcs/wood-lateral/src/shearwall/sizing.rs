@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn the_first_type_that_passes_is_suggested() {
-        let mut i = WoodShearwallInput::bailey_garage_example();
+        let mut i = WoodShearwallInput::garage_door_example();
         let rows = wall_types(&i);
         assert_eq!(rows.len(), 7);
         assert_eq!(rows.iter().find(|r| r.suggested).unwrap().mark, "SW6");

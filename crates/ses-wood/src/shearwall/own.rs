@@ -367,7 +367,7 @@ mod tests {
         both.side_b = Some(both.side_a.clone());
         both.g_override = Some(0.42);
         both.sds = Some(0.8);
-        let portal = In { method: super::super::DesignMethod::PortalFrame, ..In::bailey_garage_example() };
+        let portal = In { method: super::super::DesignMethod::PortalFrame, ..In::garage_door_example() };
         // A light bolt schedule and a short, heavily loaded pier.
         let mut tight = In { dead_plf: 400.0, seismic_lb: 0.0, wind_lb: 9000.0, ..In::simple_example() };
         tight.bolt_spacing_in = Some(24.0);

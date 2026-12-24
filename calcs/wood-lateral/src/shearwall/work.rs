@@ -161,10 +161,10 @@ mod tests {
     /// The picture and the check are the same statics.
     #[test]
     fn the_free_body_gives_the_sheets_t_and_c() {
-        let bracket = WoodShearwallInput { holdown_kind: ses_wood::shearwall::HoldownKind::Screwed, uplift_plf: 80.0, ..WoodShearwallInput::bailey_garage_example() };
+        let bracket = WoodShearwallInput { holdown_kind: ses_wood::shearwall::HoldownKind::Screwed, uplift_plf: 80.0, ..WoodShearwallInput::garage_door_example() };
         for i in [
             WoodShearwallInput::simple_example(),
-            WoodShearwallInput::bailey_garage_example(),
+            WoodShearwallInput::garage_door_example(),
             bracket,
             WoodShearwallInput::perforated_example(),
             WoodShearwallInput::force_transfer_example(),

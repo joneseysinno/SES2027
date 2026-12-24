@@ -76,6 +76,43 @@ fn usual_face(kind: &str) -> Option<SheathingFace> {
     })
 }
 
+/// Line 1 as the Bailey roof diaphragm passes it: strength level, without ρ
+/// (`wood_diaphragm`'s recorded case `bailey_roof`, pull request 179,
+/// 2026-12-24). Provisional: seismic counts snow weight, and the wind counts
+/// the garage and the master suite both in full.
+pub fn bailey_roof_lines() -> Value {
+    serde_json::json!({ "lines": [{ "label": "1", "wind_lb": 5490.93, "seismic_lb": 3696.10 }] })
+}
+
+/// The west side of the Bailey house, line 1 of its roof diaphragm (sheets
+/// S-1, S-2 and the foundation plan): a 3'-6" pier, the 18 ft garage door, a
+/// 19'-7 1/2" wall with no hold-down where the garage meets the closet, the
+/// tub bump-out (off the line, so an opening here), and 6'-4 1/2". SW6 on
+/// 2x6 studs at 16 in., straps in a 6 in. stem.
+///
+/// Wind and seismic are the diaphragm's own line 1. 0.7E carries ρ = 1.3;
+/// drift does not (ASCE 7 12.3.4.1). The dead load, 120 plf, is an estimate.
+/// The plate is 9 ft at the garage and about 11 ft at the closet; the sheet
+/// takes one height, the garage's.
+pub fn bailey_line_1() -> WoodShearwallInput {
+    use ses_calc::loads::{CaseAmount, TypedLoad, refresh_diaphragm, source_diaphragm};
+    let mut line = TypedLoad { label: "Roof diaphragm, line 1".into(), source: source_diaphragm().into(), line: "1".into(), ..TypedLoad::default() };
+    refresh_diaphragm(&mut line, &bailey_roof_lines());
+    let mut dead = TypedLoad::entered("Wall and roof, estimate");
+    dead.cases = vec![CaseAmount::new("dead", 120.0, "plf")];
+    let door = Opening { x_ft: 3.5, width_ft: 18.0, sill_ft: 0.0, height_ft: 8.0 };
+    let tub = Opening { x_ft: 41.125, width_ft: 7.0, sill_ft: 0.0, height_ft: 9.0 };
+    let mut i = WoodShearwallInput {
+        length_ft: 54.5,
+        openings: vec![door, tub],
+        loads: Some(vec![line, dead]),
+        ..WoodShearwallInput::garage_door_example()
+    };
+    i.own.f_e = Some(0.7 * 1.3);
+    i.own.why = "redundancy factor 1.3, ASCE 7 12.3.4".into();
+    i
+}
+
 pub struct WoodShearwall;
 
 impl Method for WoodShearwall {
