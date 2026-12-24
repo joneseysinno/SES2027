@@ -5,6 +5,7 @@
 use std::fmt;
 
 use crate::frame::FrameGpu;
+use crate::glass::{GlassGpu, GlassPass};
 use crate::graph3d::{GraphPass, LinkGpu, NodeGpu};
 use crate::lines::{LineGpu, LinesPass};
 use crate::parts::{InstGpu, PartsPass, ScenePack};
@@ -193,9 +194,12 @@ pub struct Renderer {
     pub parts: PartsPass,
     pub lines: LinesPass,
     pub graph: GraphPass,
+    glass: GlassPass,
     /// Draw the work-plane grid (the graph editor turns it off).
     pub grid_on: bool,
     depth: Option<(wgpu::TextureView, (u32, u32))>,
+    /// The second camera's own.
+    glass_depth: Option<(wgpu::TextureView, (u32, u32))>,
 }
 
 impl Renderer {
@@ -209,6 +213,7 @@ impl Renderer {
         let parts = PartsPass::new(&device, &frame.layout, color_format);
         let lines = LinesPass::new(&device, &frame.layout, color_format);
         let graph = GraphPass::new(&device, &frame.layout, color_format);
+        let glass = GlassPass::new(&device, &frame.layout, color_format);
         Renderer {
             device,
             queue,
@@ -218,8 +223,10 @@ impl Renderer {
             parts,
             lines,
             graph,
+            glass,
             grid_on: true,
             depth: None,
+            glass_depth: None,
         }
     }
 
@@ -274,6 +281,24 @@ impl Renderer {
         self.graph.set(&self.device, &self.queue, nodes, links);
     }
 
+    /// Draw what is set now as the second camera's picture, laid over the
+    /// window at `at` by the next [`Renderer::render`] (ADR 0145). Then set the
+    /// window's own instances and lines.
+    pub fn render_glass(&mut self, at: &GlassGpu, frame: &FrameGpu, background: [f32; 4]) {
+        let target = self.glass.put(&self.device, &self.queue, at);
+        // It is not in its own picture.
+        self.glass.take_away();
+        std::mem::swap(&mut self.depth, &mut self.glass_depth);
+        self.render(&target, (at.side(), at.side()), frame, background);
+        std::mem::swap(&mut self.depth, &mut self.glass_depth);
+        self.glass.put(&self.device, &self.queue, at);
+    }
+
+    /// No second camera from now on.
+    pub fn no_glass(&mut self) {
+        self.glass.take_away();
+    }
+
     /// Clear to the theme's background and draw the parts, the grid and
     /// a tool's lines.
     pub fn render(
@@ -323,6 +348,7 @@ impl Renderer {
             // Glass over the parts and grid, then lines over all.
             self.parts.draw_hulls(&mut pass);
             self.lines.draw(&mut pass);
+            self.glass.draw(&mut pass);
         }
         self.queue.submit([enc.finish()]);
     }

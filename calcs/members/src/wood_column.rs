@@ -10,6 +10,7 @@
 
 mod describe;
 mod inputs;
+mod opened;
 pub mod page;
 pub mod work;
 
@@ -65,7 +66,7 @@ impl Method for WoodColumnCalc {
     }
 
     fn description(&self) -> &'static str {
-        "NDS (ASD) wood column: solid 4x and timber posts, nailed or bolted built-up 2x columns (Kf), glulam, PSL. Column stability CP about each axis with Ke from Appendix G, bending from eccentricity or wind (Eq. 3.9-3), base bearing, uplift. Each ASD combination gets its own CD. The optimizer gives the smallest post that works beside yours."
+        "NDS (ASD) wood column: solid 4x and timber posts, nailed or bolted built-up 2x columns (Kf, with the nailing), glulam, PSL. Column stability CP about each axis with Ke from Appendix G, bending from a load off centre either way or wind (15.4.1, Eq. 3.9-3), base bearing, uplift, and the post base. Each ASD combination gets its own CD. The optimizer gives the smallest post that works beside yours."
     }
 
     fn version(&self) -> MethodVersion {
@@ -78,7 +79,15 @@ impl Method for WoodColumnCalc {
         // may be replaced by the engineer's own (`own`); the sustained
         // temperature and the part of P·e taken are inputs. Left alone, no
         // number changes (ADR 0138).
-        MethodVersion::new(3, 1, 0)
+        // 4.0.0 (2026-12-23): a built-up column takes the lower CP of both
+        // axes, Kf across the plies (it took Kf only when that axis was also
+        // the slenderer); a load off centre grows by 1 + 0.234 fc/FcE
+        // (15.4.1) and may be off centre both ways; Compression reports
+        // every combination, bent or not; end grain bearing takes the worst
+        // combination for its duration, not the heaviest; uplift adds the
+        // wind's bending; the post base and the nailing are chosen
+        // (ADR 0157).
+        MethodVersion::new(4, 0, 0)
     }
 
     fn ports(&self) -> &'static [Port] {

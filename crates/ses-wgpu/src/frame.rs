@@ -2,7 +2,7 @@
 //! CPU from the exact camera and grid (ses-view). No GPU needed to test.
 
 use bytemuck::{Pod, Zeroable};
-use ses_units::{Length, System};
+use ses_units::Length;
 use ses_view::{Camera, Grid, LVec3, MM_PER_Q, Projection};
 
 /// Colours, straight (not premultiplied) RGBA 0..1.
@@ -12,7 +12,8 @@ pub struct Theme {
     pub line: [f32; 4],
     /// The zero lines: where the grid is hooked to a face or node.
     pub zero: [f32; 4],
-    pub loupe: [f32; 4],
+    /// The second camera's rim.
+    pub glass: [f32; 4],
 }
 
 impl Theme {
@@ -21,34 +22,15 @@ impl Theme {
         background: [0.090, 0.098, 0.114, 1.0],
         line: [0.78, 0.82, 0.90, 1.0],
         zero: [0.36, 0.67, 1.0, 0.95],
-        loupe: [1.0, 0.80, 0.35, 0.9],
+        glass: [1.0, 0.80, 0.35, 0.9],
     };
     /// Paper.
     pub const LIGHT: Theme = Theme {
         background: [0.976, 0.973, 0.961, 1.0],
         line: [0.20, 0.24, 0.32, 1.0],
         zero: [0.05, 0.40, 0.85, 0.95],
-        loupe: [0.85, 0.45, 0.0, 0.9],
+        glass: [0.85, 0.45, 0.0, 0.9],
     };
-}
-
-/// The magnifier that follows the cursor.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Loupe {
-    /// Radius in CSS pixels.
-    pub radius_px: f32,
-    /// How much nearer it looks. 4 shows the next finer level for every
-    /// step of either ladder (the widest gap between steps is ×5).
-    pub magnify: f32,
-}
-
-impl Default for Loupe {
-    fn default() -> Self {
-        Loupe {
-            radius_px: 70.0,
-            magnify: 4.0,
-        }
-    }
 }
 
 /// What a frame is drawn from.
@@ -60,7 +42,6 @@ pub struct FrameInputs<'a> {
     pub pivot: LVec3,
     /// Cursor in CSS pixels, when over the window.
     pub cursor: Option<(f64, f64)>,
-    pub loupe: Option<Loupe>,
     /// Framebuffer pixels per CSS pixel. The camera's size is in CSS px.
     pub dpr: f64,
     /// How far the grid reaches from its zero (when hooked to a face);
@@ -86,25 +67,12 @@ pub struct FrameGpu {
     pub flags: [f32; 4],
     pub line_color: [f32; 4],
     pub zero_color: [f32; 4],
-    pub loupe_color: [f32; 4],
-}
-
-/// The ladder step just finer than `step` (the loupe's extra level); the
-/// finest step stays itself.
-pub fn finer_step(system: System, step: Length) -> Length {
-    let ladder = system.ladder();
-    match ladder.iter().position(|s| *s == step) {
-        Some(i) if i > 0 => ladder[i - 1],
-        _ => step,
-    }
 }
 
 impl FrameGpu {
     pub fn new(i: &FrameInputs<'_>) -> FrameGpu {
         let cam = i.camera;
         let g = i.grid.uniforms(cam, i.pivot);
-        let levels = i.grid.levels(cam, i.pivot);
-        let finer = finer_step(i.grid.system, levels[0]);
         let (ortho, scale) = match cam.projection {
             Projection::Ortho { height } => (1.0, (height * MM_PER_Q / 2.0) as f32),
             Projection::Perspective { fov_y } => (0.0, (fov_y / 2.0).tan() as f32),
@@ -119,10 +87,6 @@ impl FrameGpu {
             Some((x, y)) => (x as f32 * dpr, y as f32 * dpr, 1.0),
             None => (0.0, 0.0, 0.0),
         };
-        let (loupe_r, magnify) = match i.loupe {
-            Some(l) => (l.radius_px * dpr, l.magnify.max(1.0)),
-            None => (0.0, 1.0),
-        };
         let (zu, zv, zero_near) = match g.zero_mm {
             Some([u, v]) => (u, v, 1.0),
             None => (0.0, 0.0, 0.0),
@@ -132,12 +96,13 @@ impl FrameGpu {
             view_proj: cam.view_proj().to_cols_array_2d(),
             right: v3(cam.right(), scale),
             up: v3(cam.cam_up(), aspect),
-            fwd: v3(cam.forward(), ortho),
+            // A slid lens looks off to the side; the shaders need not know.
+            fwd: v3(cam.middle(), ortho),
             viewport: [
                 (cam.size.0 * i.dpr) as f32,
                 (cam.size.1 * i.dpr) as f32,
-                loupe_r,
-                magnify,
+                0.0,
+                0.0,
             ],
             cursor: [cx, cy, over, dpr],
             anchor: [
@@ -148,11 +113,10 @@ impl FrameGpu {
             ],
             u: [g.u.x, g.u.y, g.u.z, zu],
             v: [g.v.x, g.v.y, g.v.z, zv],
-            steps: [mm(finer), g.steps_mm[0], g.steps_mm[1], g.steps_mm[2]],
+            steps: [0.0, g.steps_mm[0], g.steps_mm[1], g.steps_mm[2]],
             flags: [zero_near, i.reach.map(mm).unwrap_or(0.0), 0.0, 0.0],
             line_color: i.theme.line,
             zero_color: i.theme.zero,
-            loupe_color: i.theme.loupe,
         }
     }
 }
@@ -161,6 +125,7 @@ impl FrameGpu {
 mod tests {
     use super::*;
     use glam::DVec3;
+    use ses_units::System;
     use ses_view::WorkPlane;
 
     fn setup(eye: LVec3) -> (Camera, Grid) {
@@ -183,8 +148,8 @@ mod tests {
 
     #[test]
     fn block_matches_the_shader_layout() {
-        // 4x4 matrix + 13 vec4s, 16-byte aligned throughout.
-        assert_eq!(std::mem::size_of::<FrameGpu>(), 64 + 13 * 16);
+        // 4x4 matrix + 12 vec4s, 16-byte aligned throughout.
+        assert_eq!(std::mem::size_of::<FrameGpu>(), 64 + 12 * 16);
     }
 
     #[test]
@@ -197,31 +162,18 @@ mod tests {
             grid: &grid,
             pivot: eye - LVec3::new(Length::ZERO, Length::ZERO, Length::feet(10)),
             cursor: Some((10.0, 20.0)),
-            loupe: Some(Loupe::default()),
             dpr: 2.0,
             reach: None,
             theme: Theme::DARK,
         });
         assert_eq!(f.viewport[..2], [2000.0, 1600.0]);
         assert_eq!(f.cursor, [20.0, 40.0, 1.0, 2.0]);
-        assert_eq!(f.viewport[2], 140.0);
         assert!(f.anchor[0].abs() <= f.steps[3] && f.anchor[1].abs() <= f.steps[3]);
         assert_eq!(f.flags[0], 0.0, "zero is a million feet away");
         assert_eq!(f.fwd[3], 1.0, "orthographic");
-        // Steps nest: loupe step divides fine, fine divides middle, ...
-        for w in f.steps.windows(2) {
+        // Steps nest: fine divides middle, middle divides coarse.
+        for w in f.steps[1..].windows(2) {
             assert_eq!((w[1] / w[0]).fract(), 0.0, "{:?}", f.steps);
         }
-    }
-
-    #[test]
-    fn loupe_reaches_one_step_finer() {
-        assert_eq!(
-            finer_step(System::Imperial, Length::inches(1)),
-            Length::inch_fraction(1, 2)
-        );
-        assert_eq!(finer_step(System::Metric, Length::mm(10)), Length::mm(5));
-        let finest = System::Metric.ladder()[0];
-        assert_eq!(finer_step(System::Metric, finest), finest);
     }
 }

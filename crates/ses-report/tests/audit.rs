@@ -5,7 +5,7 @@
 use ses_report::audit::{Finding, record};
 use ses_report::{Meta, Sheet};
 
-const SETTLED: [&str; 4] = ["wood.beam", "wood_diaphragm", "wind_building_criteria", "wind_cc_criteria"];
+const SETTLED: [&str; 5] = ["wood.beam", "wood.column", "wood_diaphragm", "wind_building_criteria", "wind_cc_criteria"];
 
 /// Sheets of values other sheets read: they pass or fail nothing, so they
 /// have no checks to ask for. The rest holds for them too.

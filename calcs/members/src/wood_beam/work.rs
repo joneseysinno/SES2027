@@ -14,7 +14,7 @@ use ses_wood::beam::{BearsOn, ComboCheck, WoodBeamInput, WoodBeamResult, combo_s
 
 use super::describe::{self, diagrams, free_body, section, shear_body};
 
-pub(super) fn n0(x: f64) -> String {
+pub(crate) fn n0(x: f64) -> String {
     let r = x.round() as i64;
     let s = r.abs().to_string();
     let mut out = String::new();

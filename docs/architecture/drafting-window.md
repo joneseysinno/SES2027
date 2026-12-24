@@ -27,8 +27,12 @@ Rules:
 | Need | Use |
 | --- | --- |
 | Mouse and keys | `ses_view::Controls`: `pointer_down/move/up`, `wheel`, `key`, `readout`, `status` |
-| One frame's GPU numbers | `ses_wgpu::FrameGpu::new(&FrameInputs { camera, grid, pivot, cursor, loupe, dpr, theme })` |
+| One frame's GPU numbers | `ses_wgpu::FrameGpu::new(&FrameInputs { camera, grid, pivot, cursor, dpr, reach, theme })` |
 | Draw to a canvas or window | `ses_wgpu::Window::new(surface, ..)`, `resize`, `render(&frame, bg)` |
+| Zoom | `Controls::zoom(px, factor)`: toward the part, then the lens from `RADIUS` on (ADR 0145) |
+| Go to another view | `Controls::fly(camera, about)`; `fly_on(dt)` each frame while `flying()` |
+| The second camera | `Controls::glass`, `glass_view()`; `Renderer::render_glass` with its own instances and lines set, then the window's |
+| The best angle | `ses_view::best_angle(scene, drawn, &Subject, from, size)` |
 | Draw to memory | `ses_wgpu::Offscreen::render(size, &frame, bg)` returns RGBA8 |
 | In the desktop app | `suite_draft_ui::DraftWindow { project }` ("Drafting window (preview)" tab; Building or one field assembly) |
 
@@ -47,6 +51,7 @@ Rules:
 | Its distances | `Session::tags` (words) and `overlay` (ties); a typed `6, 1'-6` places from the nearest edges |
 | The grid | laid by the session on the face under the cursor, zero at its nearest corner; Z pins it. An aid to the hand, never where a piece is stored |
 | In the browser | `win.set_drawing(json, fresh)`, `on_drawing(f)`, `set_draw_tool("pull" / "point" / "profile")`, `set_profile("W10x22")`, `undo_drawing(redo)`; `set_scene` closes the drawing |
+| Kept views | `ses_draw::View` held to a face, a joint or a detail (`Holds`); `Drawing::spots(view)` for its places, `View::camera(axes, like)`; `session/look.rs` (B, V, going along); `win.look_at_view(id)`, `win.keep_view(id or 0)`; ADR 0145 |
 | Store it | `Doc<DrawingDto>` under `keys::drawing(id)`; routes `/api/draft/projects/{id}/drawings`, `/api/draft/drawings/{id}`; `server/drawing.rs` |
 
 Rules: a pull never waits for the server. Library shapes keep their sizes, so
@@ -67,7 +72,7 @@ The window: `win.set_scene(json)`, `win.picked()` (the clicked node's key).
 
 Keys: middle-drag orbit, shift+middle or right-drag pan, wheel zoom, click
 the plane to hook the zero; G grid, Z zero follows/pinned, U units, O
-ortho/perspective, T top, L loupe, F home, N nodes view; right click (no
+ortho/perspective, T top, L second camera (closer, see through, angle), F home, N nodes view; right click (no
 drag) for a node's relationships.
 
 ## Nodes view and right click (ADR 0050)

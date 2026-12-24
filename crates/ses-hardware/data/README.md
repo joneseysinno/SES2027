@@ -13,9 +13,15 @@ against the printed pages yet.** Never add a row from memory.
 | `straps.csv` | Catalog C-C-2026 pp. 291-292 | ICC-ES ESR-2105 (January 2026) |
 | `strap_spans.csv` | Catalog C-C-2026 p. 292, Floor to Floor Span Table | C-C-2019: the MSTC and MST rows agree |
 | `coils.csv` | Catalog C-C-2026 p. 296 | ESR-2105 loads and nails; end lengths are the catalog's alone |
+| `post_bases.csv` | Catalog C-C-2026 p. 77, Post Installation | ICC-ES ESR-1622 (January 2026), Tables 1, 2 and 6. Where they differ the lower is used |
 
 Things to look at when checking:
 
+* Three post base loads differ between the catalog and ESR-1622, and the
+  lower (the ESR's) is in the table: ABU88Z uplift 2,570 lb (catalog 4,120),
+  ABA66Z uplift 850 lb (catalog 920) and down 10,245 lb (catalog 11,415).
+* Post base loads are for DF-L and Southern Pine; the pages give none for
+  SPF or Hem-Fir, so none is offered there.
 * HDUE5's height reads 11 15/16 in the catalog and 11 5/16 in the flier. The
   catalog's is used. It changes the drawing only.
 * `post` in `straps.csv` is C-C-2026 p. 292 footnote 4: on lumber smaller than

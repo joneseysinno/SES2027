@@ -18,6 +18,7 @@ use crate::field::Field;
 use crate::keep::Kept;
 use crate::profile::{Measure, Profile};
 use crate::sets::{Common, Set};
+use crate::view::{Holds, View};
 
 /// A face of a piece. A face keeps its name when sizes change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -119,6 +120,9 @@ pub struct Drawing {
     /// Rows and pieces of one length.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sets: Vec<Set>,
+    /// Kept views.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<View>,
 }
 
 /// A face's own axes: `z` out of it.
@@ -166,7 +170,7 @@ fn q(l: Length) -> f64 {
     l.quanta() as f64
 }
 
-fn turned(x: DVec3, y: DVec3) -> DQuat {
+pub(crate) fn turned(x: DVec3, y: DVec3) -> DQuat {
     DQuat::from_mat3(&DMat3::from_cols(x, y, x.cross(y))).normalize()
 }
 
@@ -497,6 +501,7 @@ impl Drawing {
                 out.details.push(d.clone());
             }
         }
+        out.rebase_views(base, mine, &renamed, &details);
         out
     }
 
@@ -542,6 +547,9 @@ impl Drawing {
         let next = self.pieces.iter().map(|p| p.id).max().unwrap_or(0);
         let ids: BTreeMap<u32, u32> = other.pieces.iter().zip(next + 1..).map(|(p, id)| (p.id, id)).collect();
         let last = self.details.iter().map(|d| d.id).max().unwrap_or(0);
+        let kept = self.views.iter().map(|v| v.id).max().unwrap_or(0);
+        let details = other.details.iter().map(|d| (d.id, d.id + last)).collect();
+        self.views.extend(other.views.iter().map(|v| View { id: v.id + kept, ..v.renamed(&ids, &details) }));
         self.details.extend(other.details.iter().map(|d| Detail {
             id: d.id + last,
             was: d.was.map(|w| w + last),
@@ -568,6 +576,7 @@ impl Drawing {
         let mut out = self.bare();
         // In the order the store answers them, so a save's echo is the same.
         out.sets.sort();
+        out.views.sort_by_key(|v| v.id);
         out.keep_things(&[]);
         out.keep_details();
         out
@@ -576,7 +585,11 @@ impl Drawing {
     /// Forget things of the model that nothing has its place or length from,
     /// except those in `but`.
     pub fn keep_things(&mut self, but: &[&str]) {
-        let used: Vec<u32> = self.pieces.iter().flat_map(|p| self.leans(p)).collect();
+        let seen = self.views.iter().filter_map(|v| match v.to {
+            Holds::Face(on) => Some(on.piece),
+            _ => None,
+        });
+        let used: Vec<u32> = self.pieces.iter().flat_map(|p| self.leans(p)).chain(seen).collect();
         self.pieces
             .retain(|p| p.thing().is_none_or(|k| used.contains(&p.id) || but.contains(&k)));
     }
@@ -616,6 +629,7 @@ impl Drawing {
     /// Without its joint, a beam sits on the column again. Answers how many
     /// went.
     pub fn remove(&mut self, id: u32) -> usize {
+        let was = (!self.views.is_empty()).then(|| self.clone());
         let before = self.pieces.len();
         self.let_down(id);
         let mut gone = self.above(id);
@@ -632,6 +646,7 @@ impl Drawing {
         }
         self.mend_sets();
         self.let_ends_go();
+        self.mend_views(was.as_ref().as_slice());
         before - self.pieces.len()
     }
 
@@ -777,6 +792,7 @@ impl Drawing {
             }
             d.check()?;
         }
+        self.check_views()?;
         self.check_sets()
     }
 
@@ -876,6 +892,17 @@ impl Drawing {
             let i = g.add(GraphNode::new(format!("detail-{}", d.id), "detail", d.name.clone()), None);
             let link = Link::new("made_to").at(i, "detail");
             g.link(uses.into_iter().fold(link, |l, n| l.at(n, "joint")));
+        }
+        for v in &self.views {
+            let i = g.add(GraphNode::new(format!("view-{}", v.id), "view", v.name.clone()), None);
+            let (to, role) = match v.to {
+                Holds::Ground => continue,
+                Holds::Face(on) => (key(on.piece), face_name(on.face)),
+                Holds::Detail(d) => (format!("detail-{d}"), "detail".into()),
+            };
+            if let Some(to) = g.find(&to) {
+                g.link(Link::new("looks_at").at(i, "view").at(to, role));
+            }
         }
         let mut named: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for p in &self.pieces {

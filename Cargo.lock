@@ -585,6 +585,7 @@ dependencies = [
  "ses-codes",
  "ses-concrete",
  "ses-criteria",
+ "ses-hardware",
  "ses-soil",
  "ses-steel",
  "ses-wood",
@@ -5955,6 +5956,7 @@ dependencies = [
  "ses-calc",
  "ses-check",
  "ses-codes",
+ "ses-hardware",
 ]
 
 [[package]]

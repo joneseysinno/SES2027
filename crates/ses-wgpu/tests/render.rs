@@ -7,7 +7,7 @@
 use glam::DVec3;
 use ses_units::{Length, System};
 use ses_view::{Camera, Grid, LVec3, Projection, WorkPlane};
-use ses_wgpu::{FrameGpu, FrameInputs, Loupe, Offscreen, Theme};
+use ses_wgpu::{FrameGpu, FrameInputs, GlassGpu, Offscreen, Theme};
 
 const SIZE: (u32, u32) = (800, 600);
 
@@ -74,7 +74,6 @@ fn inputs<'a>(camera: &'a Camera, grid: &'a Grid, pivot: LVec3) -> FrameInputs<'
         grid,
         pivot,
         cursor: None,
-        loupe: None,
         dpr: 1.0,
         reach: None,
         theme: Theme::DARK,
@@ -140,7 +139,7 @@ fn turning_the_grid_off_leaves_the_board() {
 }
 
 #[test]
-fn perspective_and_loupe() {
+fn perspective_and_the_second_camera() {
     let Some(mut gpu) = gpu() else { return };
     let pivot = LVec3::new(Length::feet(6), Length::feet(4), Length::ZERO);
     let eye = LVec3::new(Length::feet(-6), Length::feet(-10), Length::feet(9));
@@ -161,14 +160,21 @@ fn perspective_and_loupe() {
 
     let cursor = cam.project(pivot).unwrap();
     i.cursor = Some(cursor);
-    i.loupe = Some(Loupe::default());
-    let with_loupe = draw(&mut gpu, "loupe", i);
-    // The rim is drawn in the loupe colour (red leads).
-    let rim = with_loupe.px(cursor.0 + 70.0, cursor.1);
+    let crop = cam.crop(cursor, 70.0, 4.0);
+    let at = GlassGpu { at: [cursor.0 as f32, cursor.1 as f32, 70.0, 0.0], rim: Theme::DARK.glass };
+    gpu.renderer.render_glass(&at, &FrameGpu::new(&inputs(&crop, &grid, pivot)), Theme::DARK.background);
+    let with = draw(&mut gpu, "second-camera", i);
+    // The rim is drawn in its own colour (red leads).
+    let rim = with.px(cursor.0 + 70.0, cursor.1);
     assert!(rim[0] > rim[2] + 60, "rim {rim:?}");
-    // Light version for the docs.
-    i.theme = Theme::LIGHT;
-    draw(&mut gpu, "loupe-light", i);
+    // Outside it nothing changed; inside, a line lands where the crop has it.
+    assert_eq!(with.px(cursor.0 + 90.0, cursor.1), shot.px(cursor.0 + 90.0, cursor.1));
+    let near = pivot + LVec3::new(Length::inches(3), Length::ZERO, Length::ZERO);
+    let (x, y) = crop.project(near).unwrap();
+    let on = with.lum(cursor.0 - 70.0 + x, cursor.1 - 70.0 + y);
+    assert!(on > shot.lum(1.0, 1.0) + 60, "3 in line inside the circle: {on}");
+    gpu.renderer.no_glass();
+    assert_eq!(draw(&mut gpu, "without", i).rgba, shot.rgba);
 }
 
 mod parts {

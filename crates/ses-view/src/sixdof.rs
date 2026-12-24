@@ -72,6 +72,7 @@ impl Controls {
         if m.is_still() || dt <= 0.0 {
             return false;
         }
+        self.flight = None;
         let dt = dt.min(0.1);
         let turn_dt = dt * turn.clamp(0.05, 10.0);
         let dt = dt * speed.clamp(0.05, 10.0);
@@ -100,7 +101,7 @@ impl Controls {
         // Pull toward you: the model comes closer.
         if tz != 0.0 {
             let factor = (tz * ZOOM_PER_S * dt).exp();
-            self.camera.zoom_at(centre, factor, Some(pivot));
+            self.zoom(centre, factor);
         }
         true
     }

@@ -1,5 +1,5 @@
 # Wood column and post (method wood.column, engine ses_wood::column).
-# Written 2026-12-15 against wood.column 3.0.0; the engineer's own values, temperature and the part of P·e taken for 3.1.0. Every topic says what the
+# Written 2026-12-15 against wood.column 3.0.0; the engineer's own values, temperature and the part of P·e taken for 3.1.0; both axes of a built-up column, loads off centre both ways, the plies' fasteners and the post base for 4.0.0. Every topic says what the
 # code does today; where SES differs from the textbook way, "why" says so.
 # Textbook locations are chapters, never pages, and end in `?` until aj
 # has checked them against the office copy.
@@ -121,7 +121,7 @@ derivation
 
     pinned-pinned 1.0;  fixed-pinned 0.80;  fixed-fixed 0.65;  fixed-free 2.10
 
-  Slenderness is ℓe / d about each axis; the larger governs.
+  Slenderness is ℓe / d about each axis. On a solid post the larger one governs; on a built-up post both are carried into CP.
 why
   Most posts in a house are pinned at both ends and braced against sway by the floors (Ke = 1.0). Sheathing on a stud or a built-up column braces the weak axis, so its buckling moves to the strong axis.
 assumes
@@ -167,7 +167,7 @@ eq CP = (1 + FcE/Fc*) / 2c − √[((1 + FcE/Fc*) / 2c)² − (FcE/Fc*) / c]
 eq Fc* = Fc × CD × CM × Ct × CF × Ci
 cite nds-2024 @ Eq. 3.7-1 | The column stability factor equation.
 cite nds-2024 @ 3.7.1 | c = 0.8 for sawn lumber, 0.9 for glulam and SCL.
-cite nds-2024 @ 15.3.2 | Built-up columns: CP times Kf (0.6 nailed, 0.75 bolted) about the weak axis of the plies.
+cite nds-2024 @ 15.3.2 | Built-up columns: CP times Kf (0.6 nailed, 0.75 bolted) across the plies.
 cite breyer7 @ Ch. 7 ? | Ylinen's column equation and the meaning of c.
 idea
   A real column is neither a short block that crushes nor an ideal Euler column. Short posts crush at Fc*; very slender ones buckle at FcE; in between the two interact, and the post fails below both. CP is the fraction of Fc* a post can carry.
@@ -184,13 +184,15 @@ derivation
 
   At α → ∞ (stubby) CP → 1; at α → 0 (slender) CP → α, i.e. F → FcE. The constant c measures how straight and uniform the material is: 0.8 for sawn lumber, 0.9 for glulam and SCL (straighter, more uniform).
 why
-  CP is worked out per combination, because Fc* contains CD: a snow combination has a higher Fc* and a lower CP than D + L. For a nailed built-up column buckling about the weak axis of its plies, CP is multiplied by Kf = 0.6 because the plies slip on their nails and do not act fully as one.
+  CP is worked out per combination, because Fc* contains CD: a snow combination has a higher Fc* and a lower CP than D + L. CP is worked out about each axis, and the lower is used. Across the plies of a nailed column it is multiplied by Kf = 0.6 because the plies slip on their nails and do not act fully as one.
+
+  Both axes matter. A (3) 2x4 post is 4.5 in wide across its plies and 3.5 in deep, so the depth is the slenderer way and looks like the one that governs. At 9 ft its CP is about 0.30 that way and about 0.46 across the plies, but 0.6 × 0.46 = 0.27, which is lower. Taking the slenderer axis alone would call the post 9% stronger than it is.
 assumes
   - Nailing of a built-up column meets NDS 15.3.3 (the spacing and edge rules); otherwise Kf does not apply and the plies are separate columns.
 limits
   - Kf applies only about the weak axis of the plies; sheathing that braces that axis moves buckling to the strong axis, where Kf is 1.0.
 hand
-  α = FcE / Fc*; put α and c into Eq. 3.7-1; Fc′ = Fc* × CP (× Kf).
+  For each axis: α = FcE / Fc*; put α and c into Eq. 3.7-1, times Kf across the plies. Fc′ = Fc* × the lower CP.
 
 topic compression | Compression and the allowable axial load
 steps Compression; Allowable axial load
@@ -216,42 +218,102 @@ hand
 topic bending | Compression and bending together
 steps Compression and bending
 views elevation
-eq (fc / Fc′)² + fb / (Fb′ (1 − fc / FcE1)) ≤ 1.0
+eq (fc / Fc′)² + a1 / (Fb1′ (1 − fc / FcE1)) + a2 / (Fb2′ (1 − fc / FcE2 − (a1 / FbE)²)) ≤ 1.0
+eq a1 = fb1 + fe1 (1 + 0.234 fc / FcE1);  a2 = fe2 (1 + 0.234 fc / FcE2 + 0.234 (a1 / FbE)²)
 eq M = P e  (eccentric load, times the part of P·e the engineer takes; 1 unless changed);  M = w ℓ² / 8  (wind on the face)
 cite nds-2024 @ 3.9.2 | Bending and axial compression.
 cite nds-2024 @ Eq. 3.9-3 | The interaction equation with the amplification term.
+cite nds-2024 @ 15.4.1 | The same equation for loads off centre: the 0.234 terms.
+cite nds-2024 @ 3.3.3 | FbE, the stress at which a deep section rolls over sideways.
 cite breyer7 @ Ch. 7 ? | Beam-columns and the P-Δ amplification.
 idea
   A post that carries a load off-centre or wind on its face bends while it is compressed. The compression makes the bending worse: the post bows, the axial load now acts at a larger eccentricity (the P-Δ effect), and the bow grows.
 derivation
   An initial deflection δ₀ under bending grows under axial load P to about δ₀ / (1 − P/Pcr). Writing P/Pcr as fc/FcE1 (strong-axis Euler stress) gives the amplifier 1 / (1 − fc/FcE1) on the bending stress. The axial term is squared because tests on wood beam-columns showed the straight-line interaction to be too conservative.
 why
-  SES applies the eccentric load's moment P e at the top and wind w ℓ²/8 at mid-height (simply supported), and uses Eq. 3.9-3 for both; when fc ≥ FcE1 the post is unstable and the ratio is infinite.
+  A load off centre bends the post along its whole height, not only near the middle as wind does, so it bows more. With x = fc/FcE, the exact answer for a pinned column off centre equally at both ends is sec(π√x / 2), which starts as 1 + (π²/8) x. The NDS writes it as (1 + 0.234 x) / (1 − x), which starts the same way because π²/8 − 1 = 0.234, and also goes to infinity at x = 1.
+
+  SES applies the eccentric load's moment P e at the top and wind w ℓ²/8 at mid-height (simply supported), and adds them; when fc ≥ FcE1 the post is unstable and the ratio is infinite. With no load off centre the equation is Eq. 3.9-3.
+
+  At a corner two beams share the cap and each may bear on part of it. The load is then off centre both ways, and the third term adds the weak axis. (a1/FbE)² is the start of the section rolling over; a square post cannot roll, so it is zero there.
 assumes
-  - Bending is about the strong axis only.
+  - Wind bends the post about the strong axis only; a load may be off centre both ways.
+  - Plies bent across their faces act one by one, because nails let them slip. No flat use increase is taken.
 limits
-  - Biaxial bending is not checked.
+  - Wind on both faces at once is not checked.
+  - Glulam and SCL off centre the weak way need the engineer's own flatwise Fb.
 hand
-  Square the axial ratio, add fb/Fb′ divided by (1 − fc/FcE1), using the printed values of the wind row.
+  Square the axial ratio, add fb/Fb′ divided by (1 − fc/FcE1), using the printed values of the governing row. Grow the part of fb from P e by 1 + 0.234 fc/FcE1 first.
 
 topic bearing | Bearing at the base, and uplift
-steps Compression
+steps Bearing at the base; Uplift
+views elevation
 cite nds-2024 @ 3.10.1 | Bearing parallel to grain on the post's end.
 cite nds-2024 @ 3.10.2 | Bearing perpendicular to grain on a wood plate: Fc⊥′.
 cite nds-2024 @ 3.8 | Tension members: net uplift is checked as tension.
+cite nds-2024 @ 3.9.1 | Bending and axial tension, when wind bends the post while it lifts it.
 cite asce-7-22 @ 2.4.1 | 0.6D + 0.6W and 0.6D + 0.7E: wind or seismic acting up against dead load.
 idea
   At the base the post's load passes into what it stands on. On a wood plate, the plate is loaded across its grain and crushes first; on concrete or steel, the post's own end grain governs. When wind or seismic lifts more than 0.6 of the dead load, the post is in net tension and needs a hold-down.
 derivation
-  Bearing: f = P / A_bearing ≤ Fc⊥′ of the plate (or Fc* of the end grain). Uplift: T = k_W |W| + k_E |E| − 0.6 D, checked as T / A ≤ Ft′.
+  Bearing: f = P / A_bearing ≤ Fc⊥′ of the plate (or Fc* of the end grain). Uplift: T = k_W |W| + k_E |E| − 0.6 D, checked as T / A ≤ Ft′. When the same wind bends the post the two add: ft/Ft′ + fb/Fb′ ≤ 1.
 why
-  The uplift is reported as a force for the connector, because the post itself rarely governs in tension.
+  End grain is held to Fc*, which carries the load duration factor, so the combination that bears hardest is the one with the largest P / CD, not always the heaviest. A plate's Fc⊥ has no load duration factor, so there the heaviest governs. The uplift is reported as a force for the connector, because the post itself rarely governs in tension.
 assumes
   - Full bearing over the post's end.
 limits
-  - The hold-down and its anchor are not designed here.
+  - The anchor in the concrete is not designed here.
+  - 0.14 SDS D (vertical seismic) is not taken off the dead load in 0.6D + 0.7E.
 hand
   P ÷ (b × d) against the plate's Fc⊥ (wet factor if wet); 0.6D minus the uplift loads for the net tension.
+
+topic plies | Joining the plies of a built-up post
+steps Plies joined by nails; Plies joined by bolts
+views section
+cite nds-2024 @ 15.3.3 | Nails: through every ply, spacing, end and edge distances, rows.
+cite nds-2024 @ 15.3.4 | Bolts: the same rules for bolts.
+cite breyer7 @ Ch. 7 ? | Built-up columns.
+idea
+  Three 2x6s standing side by side are three slender columns. Nailed well enough, they buckle nearly as one. The Kf of 0.6 or 0.75 was measured on columns nailed or bolted to these rules, so the schedule is part of the capacity and belongs on the drawing.
+derivation
+  With t the thickness of a ply, n the plies and D the nail's diameter:
+
+    length ≥ (n − 1) t + 3/4 t
+    15D ≤ end distance ≤ 18D
+    20D ≤ spacing in a row ≤ 6 t
+    10D ≤ distance between rows ≤ 20D
+    5D ≤ edge distance ≤ 20D
+
+  A face wider than 3t takes two rows. So two plies take 10d common nails, three take 30d and four take 60d, all at 9 in or less. No common nail reaches through five plies: they are bolted.
+why
+  The lower limits stop the wood splitting; the upper ones stop each ply buckling by itself between nails. SES prints the largest spacing allowed. A closer one is fine down to 20D.
+assumes
+  - Common nails, driven from alternate sides, so each outer ply gets heads and points in turn.
+limits
+  - Structural screws have their own Kf from their maker's report. Type it under Kf and name the report.
+  - Nailing for a hold-down or a beam strap on the same post is separate.
+hand
+  Multiply the printed D by 15, 18, 20 and 10 and compare the end, spacing and row distances.
+
+topic base | The post base
+steps Post base
+views elevation
+cite nds-2024 @ 3.10.1 | Over 0.75 Fc* end grain bears on a steel plate, which a post base is.
+cite asce-7-22 @ 2.4.1 | The ASD combinations that load the base down and up.
+idea
+  A post base does three jobs: it keeps the end grain off wet concrete, it carries the load down into the anchor's footing, and it holds the post when wind lifts the roof.
+derivation
+  The maker gives an allowable load down and an allowable uplift, from tests. The ratio is the larger of P / P_allow and T / T_allow, with P the heaviest ASD combination and T the largest net uplift.
+why
+  SES picks the base that holds least and still holds these loads. The maker's uplift already has the load duration factor of wind (1.6) in it, and the load down is limited by the steel standoff, so neither is raised again. Where the catalog and the evaluation report print different loads the lower is used.
+assumes
+  - A DF-L or Southern Pine post, all nails installed, and the anchor the table names.
+limits
+  - The anchor bolt and the concrete around it are not checked here.
+  - Side loads at the base are not checked. A post base is a pin, not a fixed end.
+  - No base is offered for 4x8 and 6x8 posts, glulam or SCL.
+hand
+  Compare the heaviest combination and the net uplift with the two loads printed beside the model.
 
 topic options | Options: other sections the contractor may build
 cite nds-2024 @ 3.7.1 | Each option has its own column stability factor.
@@ -264,6 +326,6 @@ why
 assumes
   - The option stands in the same place with the same end conditions.
 limits
-  - Connections, the base plate and the cap are not changed by an option; check them for the post actually built.
+  - The cap is not checked. The post base is picked again for each option.
 hand
   Put the option on the sheet with Use: the whole check prints for it, and its ratios should match the ones printed for the option.
