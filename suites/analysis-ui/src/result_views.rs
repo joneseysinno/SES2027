@@ -30,6 +30,7 @@ use super::report::SheetDoc;
 #[component]
 pub fn AnalysisTitle(save: PageSave) -> Element {
     let mut title = save.title;
+    let can_edit = use_principal().can_run_analysis();
     rsx! {
         ses_ui::EngineerInput {
             compact: true,
@@ -39,7 +40,12 @@ pub fn AnalysisTitle(save: PageSave) -> Element {
             on_text: move |t: String| title.set(t),
         }
         if save.is_example() {
-            span { title: EXAMPLE_NOTE, Badge { text: "Example values".to_string(), tone: Tone::Warn } }
+            div { class: "example-mark",
+                span { title: EXAMPLE_NOTE, Badge { text: "Example values".to_string(), tone: Tone::Warn } }
+                if can_edit {
+                    Button { small: true, onclick: move |_| save.use_values(), "Use these values" }
+                }
+            }
         }
     }
 }
@@ -255,7 +261,7 @@ pub fn ResultsPage(
             }),
             notices: rsx! {
                 if doc.example {
-                    Banner { tone: Tone::Warn, message: EXAMPLE_NOTE.to_string() }
+                    Banner { tone: Tone::Warn, message: format!("{EXAMPLE_NOTE} If they are right for this member, press \"Use these values\" beside its title.") }
                 }
                 {notices}
                 {action.error()}

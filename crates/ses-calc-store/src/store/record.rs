@@ -125,6 +125,9 @@ pub(crate) struct CalcBody {
     /// Expressions typed into number inputs: (input path, expression).
     #[n(15)]
     exprs: Option<Vec<(String, String)>>,
+    /// The inputs are the member's own, not the example's.
+    #[n(16)]
+    own: Option<bool>,
 }
 
 impl Record for CalcBody {
@@ -167,6 +170,7 @@ impl CalcBody {
                 .collect(),
             issued_at: rec.issued_at,
             exprs: (!rec.exprs.is_empty()).then(|| rec.exprs.clone().into_iter().collect()),
+            own: rec.own.then_some(true),
         }
     }
 
@@ -209,6 +213,7 @@ impl CalcBody {
             fingerprint: self.fingerprint,
             bindings,
             issued_at: self.issued_at,
+            own: self.own.unwrap_or_default(),
         }
     }
 }

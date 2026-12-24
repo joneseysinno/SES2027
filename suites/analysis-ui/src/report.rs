@@ -77,8 +77,9 @@ impl SheetDoc {
                 s.exprs.peek().clone()
             })
             .unwrap_or_default();
+        let own = dioxus::prelude::try_consume_context::<super::page_save::OwnValues>().is_some_and(|o| (o.0)());
         SheetDoc {
-            example: exprs.is_empty() && untouched(method, &input),
+            example: !own && exprs.is_empty() && untouched(method, &input),
             title: title.to_string(),
             method_name: method.name().to_string(),
             method: method.id().to_string(),

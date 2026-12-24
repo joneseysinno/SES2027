@@ -123,6 +123,10 @@ struct Rec {
     bindings: BTreeMap<String, BindingRec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     issued_at: Option<i64>,
+    /// The inputs are this member's, not the example a new sheet opens with
+    /// (ADR 0166): it came with inputs, or an engineer said so.
+    #[serde(default)]
+    own: bool,
 }
 
 impl Rec {
@@ -425,6 +429,11 @@ impl CalcStore {
             None if blank => self.auto_links(method.as_ref(), project, &[])?,
             None => Vec::new(),
         };
+        // A copy of an example is still one.
+        let own = match new.copy_of {
+            Some(from) => self.load(from)?.1.own,
+            None => !blank,
+        };
         let ev = self.evaluate(method.as_ref(), project, None, &input, &new.exprs, &links, reads)?;
         let input = ev.input.clone();
         let title = title(method.as_ref(), &new.title)?;
@@ -447,6 +456,7 @@ impl CalcStore {
             fingerprint: String::new(),
             bindings: BTreeMap::new(),
             issued_at: None,
+            own,
         };
         rec.apply(method.as_ref(), ev);
 
@@ -663,6 +673,21 @@ impl CalcStore {
         self.record(project, p, &format!("{verb} {}", rec.title));
         let dto = self.dto(id, project, &rec, &mut Currents::new())?;
         Ok(dto)
+    }
+
+    /// An engineer says the example values are this member's own (ADR 0166).
+    /// The numbers and the result stay as they are.
+    pub fn use_values(&self, p: &Principal, id: NodeRef) -> SesResult<CalcNodeDto> {
+        engineer(p, "run analyses")?;
+        let (project, mut rec) = self.load(id)?;
+        check_project_access(self.graph.as_ref(), p, project, true)?;
+        not_issued(&rec)?;
+        if !rec.own {
+            rec.own = true;
+            self.graph.apply(vec![record::put(id, &rec)?])?;
+            self.record(project, p, &format!("took the example values as the member's own: {}", rec.title));
+        }
+        self.dto(id, project, &rec, &mut Currents::new())
     }
 
     // --- links to shared values -----------------------------------------
@@ -1793,6 +1818,7 @@ impl CalcStore {
             created_at: rec.created_at,
             updated_at: rec.updated_at,
             issued_at: rec.issued_at,
+            own: rec.own,
             revision: self.graph.version(&id)?,
         })
     }
