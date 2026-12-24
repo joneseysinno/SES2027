@@ -91,13 +91,14 @@ impl<'a> Checks<'a> {
         let long = wall.size[0];
         let fit = self.fit(i, &c);
         // The sheet's openings as this wall has them, each with its pulls.
-        let mut at: Vec<(Hole, [f64; 2])> = c
+        let mut at: Vec<(Hole, [f64; 2], [f64; 2])> = c
             .openings
             .iter()
             .zip(&s.pulls)
-            .map(|(o, pull)| {
+            .zip(&s.reach_in)
+            .map(|((o, pull), reach)| {
                 let (x, z) = (o.x.map(|v| v * 12.0), o.z.map(|v| v * 12.0));
-                if fit == Fit::Turned { (Hole { x: [long - x[1], long - x[0]], z }, [pull[1], pull[0]]) } else { (Hole { x, z }, *pull) }
+                if fit == Fit::Turned { (Hole { x: [long - x[1], long - x[0]], z }, [pull[1], pull[0]], [reach[1], reach[0]]) } else { (Hole { x, z }, *pull, *reach) }
             })
             .collect();
         at.sort_by(|a, b| a.0.x[0].total_cmp(&b.0.x[0]));
@@ -106,7 +107,7 @@ impl<'a> Checks<'a> {
             says.push(self.differ(i, &c));
         } else {
             // The corners are the drawn ones; the sheet may round.
-            for ((hole, _), drawn) in at.iter_mut().zip(openings(self.sub, self.solved, i)) {
+            for ((hole, ..), drawn) in at.iter_mut().zip(openings(self.sub, self.solved, i)) {
                 if (0..2).any(|k| (hole.z[k] - drawn.z[k]).abs() > 3.0) {
                     says.push(format!("the drawn opening at {} is {} to {} high and its check has {} to {}", say(drawn.x[0]), say(drawn.z[0]), say(drawn.z[1]), say(hole.z[0]), say(hole.z[1])));
                 }
@@ -116,8 +117,9 @@ impl<'a> Checks<'a> {
         if c.stale {
             says.push(STALE.into());
         }
-        let holes: Vec<Hole> = at.iter().map(|(h, _)| *h).collect();
-        let laid = corners::lay(&holes, Strap { length: s.length_in, width: s.width_in }, wall, self.outside_is_front(i, wall));
+        let holes: Vec<Hole> = at.iter().map(|(h, ..)| *h).collect();
+        let reach: Vec<[f64; 2]> = at.iter().map(|(.., r)| *r).collect();
+        let laid = corners::lay(&holes, &reach, Strap { length: s.length_in, width: s.width_in }, wall, self.outside_is_front(i, wall));
         let most = s.pulls.iter().flatten().copied().fold(0.0, f64::max);
         let mut wrong = laid.wrong.clone();
         if most > s.allowable_lb {
@@ -125,7 +127,7 @@ impl<'a> Checks<'a> {
         }
         let openings = at
             .iter()
-            .map(|(h, p)| CornerDto { x_in: h.x, z_in: h.z, at: format!("{} to {} from the wall's start", say(h.x[0]), say(h.x[1])), start_lb: p[0], end_lb: p[1] })
+            .map(|(h, p, r)| CornerDto { x_in: h.x, z_in: h.z, at: format!("{} to {} from the wall's start", say(h.x[0]), say(h.x[1])), start_lb: p[0], end_lb: p[1], start_in: r[0], end_in: r[1] })
             .collect();
         (true, Some((CornersDto { sheet: c.sheet, title: c.title, product: s.model, fasteners: s.fasteners, holds_lb: s.allowable_lb, openings, says, wrong }, laid)))
     }

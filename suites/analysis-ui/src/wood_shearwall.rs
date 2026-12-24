@@ -300,6 +300,7 @@ fn summary_rows(r: &WoodShearwallResult) -> Vec<(String, String)> {
     });
     if let Some(s) = &r.strap {
         rows.push(row("Corner straps", format!("{} ({:.2}), {} lb each", s.model, s.ratio, n0(s.force_lb))));
+        rows.push(row("Straps past the corner", format!("up to {} in ({:.2} of the room)", n0(s.reach_in), s.length_ratio)));
     }
     rows.push(row("End post compression", format!("{} lb (post {:.2}, plate {:.2})", n0(r.governing_compression_lb), r.compression_ratio, r.plate_ratio)));
     if let Some(b) = &r.bolts {
@@ -332,6 +333,50 @@ fn pier_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
         })
         .collect()
 }
+
+/// Where the piers share the shear by stiffness: what each has of it.
+fn share_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
+    if r.piers.len() < 2 || r.piers.iter().all(|p| p.share_wind + p.share_seismic <= 0.0) {
+        return Vec::new();
+    }
+    r.piers
+        .iter()
+        .map(|p| {
+            vec![
+                format!("{}", p.index + 1),
+                format!("{:.2}", p.width_ft),
+                format!("{} / {}", n0(p.stiff_wind), n0(p.stiff_seismic)),
+                format!("{:.1}% / {:.1}%", p.share_wind * 100.0, p.share_seismic * 100.0),
+                format!("{} / {}", n0(p.unit_shear_wind_plf * p.width_ft), n0(p.unit_shear_seismic_plf * p.width_ft)),
+                format!("{:.3} / {:.3}", p.move_wind_in, p.move_seismic_in),
+            ]
+        })
+        .collect()
+}
+
+const SHARE_TITLE: &str = "Shear shared by equal deflection (wind / seismic)";
+const SHARE_HEAD: [&str; 6] = ["Pier", "Width, ft", "Stiffness, lb/in", "Share", "Shear (ASD), lb", "Movement, in"];
+
+/// Each corner's strap and the part of the pier that takes its force.
+fn zone_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
+    r.strap_zones
+        .iter()
+        .map(|z| {
+            vec![
+                format!("{} {}", z.opening_index + 1, if z.left { "left" } else { "right" }),
+                n0(z.force_lb),
+                if z.across { "across the pier".into() } else { format!("{} in", n0(z.reach_in)) },
+                format!("{} in", n0(z.pier_ft * 12.0)),
+                format!("{} of {}", n0(z.beside_plf.max(z.nails_plf)), n0(z.allow_plf)),
+                z.governs.clone(),
+                format!("{:.2}", z.ratio),
+            ]
+        })
+        .collect()
+}
+
+const ZONE_TITLE: &str = "How far each corner strap runs into the pier";
+const ZONE_HEAD: [&str; 7] = ["Corner", "Force, lb", "Past the corner", "Pier", "Sub-region, plf", "Governs", "D/C"];
 
 const PIER_HEAD: [&str; 9] = ["#", "Width, ft", "h/b", "Factor", "v wind, plf", "v seis, plf", "Arm, ft", "T wind / seis, lb", "C wind / seis, lb"];
 
@@ -419,6 +464,15 @@ fn report_body(rep: &mut ses_report::Report, r: &WoodShearwallResult, ways: &[Wa
         rep.h2("Force-transfer straps");
         rep.table(&STRAP_HEAD, &strap_rows(r), None);
     }
+    let shares = share_rows(r);
+    if !shares.is_empty() {
+        rep.h2(SHARE_TITLE);
+        rep.table(&SHARE_HEAD, &shares, None);
+    }
+    if !r.strap_zones.is_empty() {
+        rep.h2(ZONE_TITLE);
+        rep.table(&ZONE_HEAD, &zone_rows(r), None);
+    }
     if !r.offers.is_empty() {
         rep.h2("Hold-downs that could be used");
         let on = r.holdown.as_ref().and_then(|h| r.offers.iter().position(|o| o.device.model == h.device.model));
@@ -442,6 +496,14 @@ pub fn WoodShearwallResultView(result: WoodShearwallResult) -> Element {
         if !result.straps.is_empty() {
             div { class: "rs-group", "Force-transfer straps" }
             ResultTable { head: strings(&STRAP_HEAD), rows: strap_rows(&result) }
+        }
+        if !share_rows(&result).is_empty() {
+            div { class: "rs-group", {SHARE_TITLE} }
+            ResultTable { head: strings(&SHARE_HEAD), rows: share_rows(&result) }
+        }
+        if !result.strap_zones.is_empty() {
+            div { class: "rs-group", {ZONE_TITLE} }
+            ResultTable { head: strings(&ZONE_HEAD), rows: zone_rows(&result) }
         }
     }
 }

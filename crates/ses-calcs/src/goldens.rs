@@ -1125,6 +1125,12 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             out.push(Case::new("simple", to(In::simple_example())));
             out.push(Case::new("perforated", to(In::perforated_example())));
             out.push(Case::new("force_transfer", to(In::force_transfer_example())));
+            // Two windows with a narrow pier between them, so one strap runs
+            // across it; and a strap of a fixed length that is too short.
+            let window = |x_ft| calc_wood_lateral::shearwall::Opening { x_ft, width_ft: 4.0, sill_ft: 3.0, height_ft: 4.0 };
+            let two = In { length_ft: 19.0, height_ft: 9.0, openings: vec![window(4.0), window(11.0)], wind_lb: 9000.0, seismic_lb: 6000.0, ..In::force_transfer_example() };
+            out.push(Case::new("force_transfer_two_windows", to(two)));
+            out.push(Case::new("force_transfer_short_strap", to(In { strap_model: Some("MSTA24".into()), ..In::force_transfer_example() })));
             // The engineer's own values (2026-12-23) on a wall of narrow
             // piers, sheathed both sides, with a wet post.
             let mut own = In { length_ft: 8.0, height_ft: 9.0, wind_lb: 1500.0, seismic_lb: 2000.0, end_post_plies: 2, ..In::simple_example() };
