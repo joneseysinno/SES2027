@@ -30,6 +30,7 @@ use super::wind_criteria::{WindBuildingCriteriaWorkbench, WindCcCriteriaWorkbenc
 use super::floor_joist::FloorJoistWorkbench;
 use super::wood_beam::WoodBeamWorkbench;
 use super::roof_framing::RoofFramingWorkbench;
+use super::wall_stud::WallStudWorkbench;
 use super::wood_column::WoodColumnWorkbench;
 use super::wood_diaphragm::WoodDiaphragmWorkbench;
 use super::wood_shearwall::WoodShearwallWorkbench;
@@ -434,6 +435,12 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { RoofFramingWorkbench { key: "{key}", seed } }
+        }
+        calc_members::stud::ID if !opens::<calc_members::stud::StudInput>(seeded) => unreadable(seeded),
+        calc_members::stud::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { WallStudWorkbench { key: "{key}", seed } }
         }
         calc_members::concrete_column::ID if !opens::<calc_members::concrete_column::ConcreteColumnInput>(seeded) => unreadable(seeded),
         calc_members::concrete_column::ID => {

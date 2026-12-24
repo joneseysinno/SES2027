@@ -48,7 +48,7 @@ pub use values::{CriteriaValue, criteria_values, criteria_values_in};
 pub use work::{CriteriaWork, criteria_work};
 pub use frame::{Adoption, Cite, Cited, Frame, Worked, criteria_site_is_utah, site_is_utah};
 pub use wind_building::{WindBuildingSheet, WindMethod, evaluate_wind_building, wind_building};
-pub use wind_cc::{WindCcSheet, evaluate_wind_cc, wind_cc};
+pub use wind_cc::{WallLine, WindCcSheet, evaluate_wind_cc, wall_line, wind_cc};
 pub use seismic_building::{
     DiaphragmForce, ItemWeight, SeismicBuildingCriteria, SeismicBuildingSheet, StoryItem, StoryLevel, WeightComponent, WeightFrom, WeightPiece,
     evaluate_seismic_building,
