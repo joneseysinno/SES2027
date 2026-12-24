@@ -20,6 +20,12 @@ opening worked out by hand.
 * **Kings carry the opening's wind as a uniform load over their height.** At
   the header this gives the same moment as the header's side reaction, and at
   midheight never less.
+* **Wind is read from the wind sheet (ADR 0155), not typed.** A wall names its
+  block and zone, and the pressure is read at the effective area of one stud
+  and again at that of each king pack. Kings collect a larger area, so they
+  take a lower pressure. Clearing the block brings back a typed pressure.
+* **Trimmers are checked as studs.** The header's bearing on them is the beam
+  sheet's, so the larger of the two counts is typed.
 * **Loads are lists** like every other sheet's (ADR 0138): areas over a
   width, and line loads.
 * The wall's earthquake force out of plane (ASCE 7 12.11.1) is checked when
