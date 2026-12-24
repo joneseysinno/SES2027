@@ -107,26 +107,33 @@ pub(crate) fn roof_line(roof: &ses_wood::diaphragm::WoodDiaphragmInput, label: &
 /// S-1, S-2 and the foundation plan): a 3'-6" pier, the 18 ft garage door, a
 /// 19'-7 1/2" wall with no hold-down where the garage meets the closet, the
 /// tub bump-out (off the line, so an opening here), and 6'-4 1/2". SW6 on
-/// 2x6 studs at 16 in., straps in a 6 in. stem.
+/// 2x6 studs at 16 in., STHD14 straps in a 6 in. stem as S-1 calls out. S-1
+/// shows none on the 6'-4 1/2" wall; it needs one at each end.
 ///
-/// Wind and seismic are the diaphragm's own line 1. Its seismic is Fpx
-/// (12.10.1.1), 1.3 times the story force Fx the walls need: on the safe
-/// side. 0.7E carries ρ = 1.3; drift does not (ASCE 7 12.3.4.1). The dead
-/// load, 120 plf, is an estimate.
+/// Wind and seismic are the diaphragm's own line 1. Its seismic is
+/// the story force Fx (12.8.3). 0.7E carries ρ = 1.3; drift does not (ASCE 7 12.3.4.1).
+///
+/// S-2's trusses run east-west over the garage and the master suite, so this
+/// line bears the roof: 15 psf on half the garage's 27.2 ft and a 1 ft eave.
+/// The wall is 12 psf. The same north-south wind lifts that roof
+/// ([`bailey_line_1_uplift`]), and takes back about all of it.
 /// The plate is 9 ft at the garage and about 11 ft at the closet; the sheet
 /// takes one height, the garage's.
 pub fn bailey_line_1() -> WoodShearwallInput {
     use ses_calc::loads::{CaseAmount, TypedLoad, refresh_diaphragm, source_diaphragm};
-    let mut line = TypedLoad { label: "Roof diaphragm, line 1 (E from Fpx)".into(), source: source_diaphragm().into(), line: "1".into(), ..TypedLoad::default() };
+    let mut line = TypedLoad { label: "Roof diaphragm, line 1 (E from Fx)".into(), source: source_diaphragm().into(), line: "1".into(), ..TypedLoad::default() };
     refresh_diaphragm(&mut line, &bailey_roof_lines());
-    let mut dead = TypedLoad::entered("Wall and roof, estimate");
-    dead.cases = vec![CaseAmount::new("dead", 120.0, "plf")];
+    let dead = |label: &str, plf: f64| TypedLoad { cases: vec![CaseAmount::new("dead", plf, "plf")], ..TypedLoad::entered(label) };
+    let roof = dead("Roof, 15 psf x (27.2/2 + 1) ft", 219.0);
+    let wall = dead("Wall, 12 psf x 9 ft", 108.0);
     let door = Opening { x_ft: 3.5, width_ft: 18.0, sill_ft: 0.0, height_ft: 8.0 };
     let tub = Opening { x_ft: 41.125, width_ft: 7.0, sill_ft: 0.0, height_ft: 9.0 };
     let mut i = WoodShearwallInput {
         length_ft: 54.5,
         openings: vec![door, tub],
-        loads: Some(vec![line, dead]),
+        holdown_model: Some("STHD14".into()),
+        loads: Some(vec![line, roof, wall]),
+        uplift_plf: bailey_line_1_uplift(&ses_criteria::examples::bailey()),
         ..WoodShearwallInput::garage_door_example()
     };
     // 0.7 × 1.3. Written out: the product is not quite 0.91, and does not
@@ -136,13 +143,30 @@ pub fn bailey_line_1() -> WoodShearwallInput {
     i
 }
 
+/// The wind sheet's uplift on line 1, plf, strength level, wind north-south:
+/// the larger of the garage's and the master suite's. A truss brings the wall
+/// 3/4 of the load on the near slope and 1/4 of the far one's, with the end
+/// zones' pressures (28.3) all along, since the walls at both corners stand in
+/// them; the 1 ft eave takes the near slope's.
+pub fn bailey_line_1_uplift(c: &ses_criteria::DesignCriteria) -> f64 {
+    let pods = ses_criteria::criteria_work(ses_criteria::WIND_BUILDING_ID, c).and_then(Result::ok).map(|w| w.pods).unwrap_or_default();
+    let v = |key: String| pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value).unwrap_or(0.0);
+    let on = |block: &str, half_ft: f64| {
+        let near = v(format!("wind_building/{block}/upE"));
+        let far = v(format!("wind_building/{block}/pi")) - v(format!("wind_building/{block}/ns/z3E"));
+        half_ft * (0.75 * near + 0.25 * far) + near
+    };
+    on("garage", 13.6).max(on("master", 15.25)).round()
+}
+
 /// The same line with the closet at its own height: the 6'-4 1/2" wall north
-/// of the tub is a second wall 11 ft tall.
+/// of the tub is a second wall 11 ft tall, under 15 psf x (30.5/2 + 1) ft of
+/// roof and 12 psf x 11 ft of wall.
 pub fn bailey_line_1_two_heights() -> WoodShearwallInput {
     let mut i = bailey_line_1();
     i.length_ft = 41.125;
     i.openings.truncate(1);
-    i.line_walls = vec![ses_wood::shearwall::LineWall { method: DesignMethod::Segmented, length_ft: 6.375, height_ft: 11.0, dead_plf: None }];
+    i.line_walls = vec![ses_wood::shearwall::LineWall { method: DesignMethod::Segmented, length_ft: 6.375, height_ft: 11.0, dead_plf: Some(376.0) }];
     i
 }
 
@@ -367,6 +391,26 @@ impl Method for WoodShearwall {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The 6'-4 1/2" wall by hand. Uplift: 15.25 x (0.75 x 25.38 + 0.25 x
+    /// 14.41) + 25.38 = 371 plf. Wind takes the roof's and the wall's dead
+    /// load back: 0.6 x 327 - 0.6 x 371 = -26 plf, so the pull stays near
+    /// V h / arm. Without the uplift the dead load covers all but some 250 lb, and it
+    /// does cover seismic within 160 lb.
+    #[test]
+    fn roof_uplift_is_why_the_tub_wall_needs_a_holddown() {
+        let up = bailey_line_1_uplift(&ses_criteria::examples::bailey());
+        assert!((up - 371.0).abs() < 1.5, "{up}");
+        let run = |uplift_plf| {
+            let r = evaluate_wood_shearwall(&WoodShearwallInput { uplift_plf, ..bailey_line_1() }).unwrap();
+            assert!(r.passes);
+            r.piers[2].clone()
+        };
+        let (with, without) = (run(up), run(0.0));
+        let hand = with.takes_wind_lb * 9.0 / with.arm_ft + 0.6 * (up - 327.0) * 6.375 / 2.0;
+        assert!((with.tension_wind_lb - hand).abs() < 1.0, "{} by hand {hand}", with.tension_wind_lb);
+        assert!(with.tension_wind_lb > 700.0 && without.tension_wind_lb < 300.0 && with.tension_seismic_lb < 160.0, "{with:?} {without:?}");
+    }
 
     #[test]
     fn registry_evaluate_round_trips() {

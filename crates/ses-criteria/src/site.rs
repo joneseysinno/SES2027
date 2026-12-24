@@ -39,7 +39,8 @@ pub const SEISMIC_BUILDING_ID: &str = "seismic_building";
 /// The seismic building sheet's own major version.
 /// 8 (2026-12-23, ADR 0149): the ASD base shear includes ρ; diaphragm forces
 /// (12.10); Cs on 7-16 Site Class D by 11.4.8; typed ground motion.
-pub const SEISMIC_BUILDING_VERSION: u32 = 8;
+/// 9 (2026-12-24, ADR 0184): each diaphragm also gives Fx/w, for the walls.
+pub const SEISMIC_BUILDING_VERSION: u32 = 9;
 
 /// Every design-criteria calculator id (ribbon / tree leaves).
 pub const CRITERIA_SHEET_IDS: &[&str] = &[

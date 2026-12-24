@@ -1,6 +1,6 @@
 {
   "method": "wood_diaphragm",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
@@ -42,6 +42,7 @@
         "coef": 0.2,
         "dead_psf": 10.0,
         "from_ft": null,
+        "story_coef": null,
         "to_ft": null,
         "wall_plf": 100.0
       }
@@ -156,10 +157,12 @@
           "collector_at_ft": 0.0,
           "collector_lb": 720.0,
           "depth_ft": 30.0,
+          "diaphragm_reaction_lb": 1440.0,
           "governing": "0.6W (flexible)",
           "label": "A",
           "reaction_lb": 1440.0,
           "rigidity": 30.0,
+          "seismic_fpx_lb": 1600.0,
           "seismic_lb": 1600.0,
           "wall_length_ft": -0.0,
           "wall_shear_plf": null,
@@ -171,10 +174,12 @@
           "collector_at_ft": 0.0,
           "collector_lb": 720.0,
           "depth_ft": 30.0,
+          "diaphragm_reaction_lb": 1440.0,
           "governing": "0.6W (flexible)",
           "label": "B",
           "reaction_lb": 1440.0,
           "rigidity": 30.0,
+          "seismic_fpx_lb": 1600.0,
           "seismic_lb": 1600.0,
           "wall_length_ft": -0.0,
           "wall_shear_plf": null,
@@ -189,7 +194,7 @@
           "check": null,
           "formula": "w_wind = p·h; w_seismic = Cp·(q_D·W + w_walls); w_earth = γh³/(6L) + qh²/(2L)",
           "n": "1.1",
-          "note": "40.0 ft long and 30.0 ft deep, wall lines at A: 0.0, B: 40.0 ft. Earth is the top reaction of a wall spanning from its base to the diaphragm. Combinations: 0.6W, 0.7E, 1.0H, 0.6W + 1.0H, 0.7E + 1.0H, and 0.6H − 0.6W or 0.6H − 0.7E where wind or seismic acts against the soil. CD = 0.9 for earth alone, 1.6 otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.",
+          "note": "40.0 ft long and 30.0 ft deep, wall lines at A: 0.0, B: 40.0 ft. Earth is the top reaction of a wall spanning from its base to the diaphragm. Combinations: 0.6W, 0.7E, 1.0H, 0.6W + 1.0H, 0.7E + 1.0H, and 0.6H − 0.6W or 0.6H − 0.7E where wind or seismic acts against the soil. CD = 0.9 for earth alone, 1.6 otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet. Fx/w is blank, so the shear walls are given Fpx too, which is usually more than the story force Fx they need (12.8.3).",
           "refs": [
             {
               "confirm": true,
@@ -214,6 +219,12 @@
               "loc": "ASCE 7-22 12.10.1.1",
               "source": "Awc",
               "title": "Diaphragm design forces"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-22 12.8.3",
+              "source": "Awc",
+              "title": "Vertical distribution of seismic forces"
             },
             {
               "confirm": true,

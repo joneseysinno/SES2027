@@ -68,7 +68,7 @@ pub fn bailey() -> WoodDiaphragmInput {
 
 /// The Bailey roof with the wind and seismic sheets' own loads for `c`: each
 /// block's `wind_building/{block}/w_ns`, wind north-south, and each
-/// diaphragm's Cp and wpx. The seismic weight counts snow, so the drags
+/// diaphragm's Cp, Fx/wpx and wpx. The seismic weight counts snow, so the drags
 /// follow the ground snow.
 pub fn bailey_of(c: &ses_criteria::DesignCriteria) -> WoodDiaphragmInput {
     let pods = ses_criteria::criteria_work(ses_criteria::WIND_BUILDING_ID, c).and_then(Result::ok).map(|w| w.pods).unwrap_or_default();
@@ -77,7 +77,8 @@ pub fn bailey_of(c: &ses_criteria::DesignCriteria) -> WoodDiaphragmInput {
         pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value).map_or(0.0, |v| (v * 10.0).round() / 10.0)
     };
     let forces = ses_criteria::evaluate_seismic_building(c).map(|s| s.diaphragms).unwrap_or_default();
-    let e = |id: &str| forces.iter().find(|d| d.id == id).map_or((0.0, 0.0), |d| ((d.cpx * 10_000.0).round() / 10_000.0, d.wpx_kips));
+    let four = |x: f64| (x * 10_000.0).round() / 10_000.0;
+    let e = |id: &str| forces.iter().find(|d| d.id == id).map_or((0.0, 0.0, 0.0), |d| (four(d.cpx), four(d.cx), d.wpx_kips));
     WoodDiaphragmInput::bailey_example(
         ["garage", "master", "link", "great", "east", "northeast"].map(w),
         ["garage", "master", "link", "great", "east", "porch"].map(e),
@@ -133,7 +134,10 @@ impl Method for WoodDiaphragm {
         // its corners, the sub-diaphragm that takes them and its shear
         // (ADR 0176). A diaphragm with no opening is unchanged; one with an
         // opening now answers for it, and its y places it.
-        MethodVersion::new(8, 0, 0)
+        // 9.0.0 (2026-12-24): the wall lines pass on the story force Fx, from
+        // Fx/w beside Cp, and no longer Fpx (ADR 0184). With Fx/w blank every
+        // number is as before. The diaphragm, chords and drags keep Fpx.
+        MethodVersion::new(9, 0, 0)
     }
 
     fn ports(&self) -> &'static [ses_calc::Port] {
@@ -188,7 +192,8 @@ impl Method for WoodDiaphragm {
             let label = l.get("label").and_then(Value::as_str).unwrap_or_default();
             let (key, group) = (format!("line_{label}"), format!("Wall line {label}"));
             g.read(l, "/wind_lb", &format!("{key}/wind"), &group, "Wind force into the walls, strength (1.0W)", "lb");
-            g.read(l, "/seismic_lb", &format!("{key}/seismic"), &group, "Seismic force into the walls, strength (1.0E)", "lb");
+            g.read(l, "/seismic_lb", &format!("{key}/seismic"), &group, "Seismic force into the walls, story force Fx, strength (1.0E)", "lb");
+            g.read(l, "/seismic_fpx_lb", &format!("{key}/seismic_fpx"), &group, "Seismic force of the diaphragm, Fpx, strength (1.0E)", "lb");
             g.read(l, "/reaction_lb", &format!("{key}/reaction"), &group, "Largest force into the walls, ASD", "lb");
             g.read(l, "/wall_shear_plf", &format!("{key}/unit_shear"), &group, "Unit shear in the walls, ASD", "plf");
             g.read(l, "/collector_lb", &format!("{key}/drag"), &group, "Drag force, ASD", "lb");

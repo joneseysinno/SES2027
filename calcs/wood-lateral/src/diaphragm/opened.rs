@@ -98,11 +98,11 @@ pub fn checks(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult) -> Vec<CheckRow> 
 
 /// What each wall line hands to its shear walls.
 pub fn passes_on(r: &WoodDiaphragmResult) -> StepTable {
-    let head = ["Wall line", "Wind W, lb", "Seismic E, lb", "Largest ASD, lb", "Into its walls, plf ASD", "Drag, lb ASD", "over, ft"];
+    let head = ["Wall line", "Wind W, lb", "Seismic E to the walls (Fx), lb", "Largest to the walls, lb ASD", "Into its walls, plf ASD", "Seismic E of the diaphragm (Fpx), lb", "Drag (Fpx), lb ASD", "over, ft"];
     let rows = r
         .lines
         .iter()
-        .map(|l| vec![l.label.clone(), n0(l.wind_lb), n0(l.seismic_lb), n0(l.reaction_lb.abs()), l.wall_shear_plf.map_or("no walls entered".into(), n0), format!("±{}", n0(l.collector_lb)), num(l.depth_ft)])
+        .map(|l| vec![l.label.clone(), n0(l.wind_lb), n0(l.seismic_lb), n0(l.reaction_lb.abs()), l.wall_shear_plf.map_or("no walls entered".into(), n0), n0(l.seismic_fpx_lb), format!("±{}", n0(l.collector_lb)), num(l.depth_ft)])
         .collect();
     StepTable { steps: Vec::new(), title: "Wall lines: loads to the shear walls below (W and E unfactored) and drags".into(), head: head.map(String::from).to_vec(), rows }
 }
@@ -195,7 +195,7 @@ pub fn tables(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult) -> Vec<StepTable>
         .iter()
         .map(|l| {
             let walls = if l.wall_length_ft > 0.0 { num(l.wall_length_ft) } else { "none entered: R / 2".into() };
-            vec![format!("Line {}", l.label), n0(l.reaction_lb.abs()), num(l.depth_ft), walls, n0(l.collector_lb), num(l.collector_at_ft), num(l.clips)]
+            vec![format!("Line {}", l.label), n0(l.diaphragm_reaction_lb), num(l.depth_ft), walls, n0(l.collector_lb), num(l.collector_at_ft), num(l.clips)]
         })
         .collect();
     out.push(table("4.1", "Every drag line", &["At", "Largest R, lb ASD", "Edge, ft", "Walls, ft", "Drag, lb", "At y, ft", "Clips needed"], rows));

@@ -1,6 +1,6 @@
 {
   "method": "seismic_building",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -1410,6 +1410,7 @@
       "diaphragms": [
         {
           "cpx": 0.10400000000000001,
+          "cx": 0.08,
           "elevation_ft": 20.0,
           "fpx_kips": 3.51953742419968,
           "fx_kips": 2.7073364801535997,
@@ -1420,6 +1421,7 @@
         },
         {
           "cpx": 0.10400000000000001,
+          "cx": 0.08,
           "elevation_ft": 20.0,
           "fpx_kips": 3.48963788572672,
           "fx_kips": 2.6843368351744,
@@ -1430,6 +1432,7 @@
         },
         {
           "cpx": 0.10400000000000001,
+          "cx": 0.08000000000000002,
           "elevation_ft": 20.0,
           "fpx_kips": 1.07252377776128,
           "fx_kips": 0.8250182905856001,
@@ -1440,6 +1443,7 @@
         },
         {
           "cpx": 0.10400000000000001,
+          "cx": 0.08,
           "elevation_ft": 20.0,
           "fpx_kips": 5.0332507077632,
           "fx_kips": 3.8717313136639997,
@@ -1450,6 +1454,7 @@
         },
         {
           "cpx": 0.10400000000000001,
+          "cx": 0.08000000000000002,
           "elevation_ft": 20.0,
           "fpx_kips": 2.75655517323264,
           "fx_kips": 2.1204270563328,
@@ -1460,6 +1465,7 @@
         },
         {
           "cpx": 0.104,
+          "cx": 0.08000000000000002,
           "elevation_ft": 20.0,
           "fpx_kips": 1.2539223698227198,
           "fx_kips": 0.9645556690943999,
@@ -2448,6 +2454,22 @@
               "cite": {
                 "edition": "ASCE 7-22",
                 "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/garage/cx",
+              "label": "Garage roof and loft at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.08
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
                 "loc": "Eq. 12.10-2",
                 "verify": false
               },
@@ -2491,6 +2513,22 @@
               "text": null,
               "unit": "kips",
               "value": 2.6843368351744
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/master/cx",
+              "label": "Master suite roof at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.08
             },
             {
               "cite": {
@@ -2544,6 +2582,22 @@
               "cite": {
                 "edition": "ASCE 7-22",
                 "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/link/cx",
+              "label": "Pantry and mud room roof at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.08000000000000002
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
                 "loc": "Eq. 12.10-2",
                 "verify": false
               },
@@ -2587,6 +2641,22 @@
               "text": null,
               "unit": "kips",
               "value": 3.8717313136639997
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/great/cx",
+              "label": "Great room and patio roof at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.08
             },
             {
               "cite": {
@@ -2640,6 +2710,22 @@
               "cite": {
                 "edition": "ASCE 7-22",
                 "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/east/cx",
+              "label": "East bedrooms roof at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.08000000000000002
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
                 "loc": "Eq. 12.10-2",
                 "verify": false
               },
@@ -2683,6 +2769,22 @@
               "text": null,
               "unit": "kips",
               "value": 0.9645556690943999
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/porch/cx",
+              "label": "Front porch roof at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.08000000000000002
             }
           ],
           "notes": [

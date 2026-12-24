@@ -129,6 +129,10 @@ impl WindLoad {
 pub struct SeismicLoad {
     /// Diaphragm force coefficient Fpx/wpx (or Cs), strength level.
     pub coef: f64,
+    /// Story force coefficient Fx/wpx, strength level: what this strip gives
+    /// the shear walls (ASCE 7 12.8.3). Blank gives them Cp's force.
+    #[serde(default)]
+    pub story_coef: Option<f64>,
     /// Dead load of the floor or roof, psf of plan (times the depth W).
     pub dead_psf: f64,
     /// Weight of walls that move with this strip, lb per ft of length.
@@ -143,6 +147,16 @@ pub struct SeismicLoad {
 impl SeismicLoad {
     pub fn w_plf(&self, depth_ft: f64) -> f64 {
         self.coef * (self.dead_psf * depth_ft + self.wall_plf)
+    }
+
+    /// The coefficient the shear walls are designed for.
+    pub fn wall_coef(&self) -> f64 {
+        self.story_coef.unwrap_or(self.coef)
+    }
+
+    /// The strip's line load for the shear walls below.
+    pub fn wall_w_plf(&self, depth_ft: f64) -> f64 {
+        self.wall_coef() * (self.dead_psf * depth_ft + self.wall_plf)
     }
 }
 
@@ -402,7 +416,7 @@ impl Default for WoodDiaphragmInput {
             // 20 psf × 6 ft = 120 plf.
             wind: vec![WindLoad { p_psf: 20.0, h_ft: 6.0, add_plf: 0.0, from_ft: None, to_ft: None }],
             // 0.2 × (10 psf × 30 ft + 100 plf) = 80 plf.
-            seismic: vec![SeismicLoad { coef: 0.2, dead_psf: 10.0, wall_plf: 100.0, from_ft: None, to_ft: None }],
+            seismic: vec![SeismicLoad { coef: 0.2, story_coef: None, dead_psf: 10.0, wall_plf: 100.0, from_ft: None, to_ft: None }],
             earth: Vec::new(),
             point_loads: Vec::new(),
             panel_grade: PanelGrade::RatedSheathing,
@@ -462,7 +476,7 @@ impl WoodDiaphragmInput {
             depth_ft: 40.0,
             length_ft: 32.0,
             wind: vec![WindLoad { p_psf: 20.0, h_ft: 5.0, add_plf: 0.0, from_ft: None, to_ft: None }],
-            seismic: vec![SeismicLoad { coef: 0.3, dead_psf: 15.0, wall_plf: 0.0, from_ft: None, to_ft: None }],
+            seismic: vec![SeismicLoad { coef: 0.3, story_coef: None, dead_psf: 15.0, wall_plf: 0.0, from_ft: None, to_ft: None }],
             wall_lines: vec![line(0.0), line(20.0)],
             wall_segments: vec![
                 WallSegment { line: "A".into(), y_ft: 5.0, length_ft: 30.0 },
@@ -486,7 +500,7 @@ impl WoodDiaphragmInput {
                 WallSegment { line: "C".into(), y_ft: 0.0, length_ft: 30.0 },
             ],
             wind: vec![WindLoad { p_psf: 25.0, h_ft: 5.0, add_plf: 0.0, from_ft: None, to_ft: None }],
-            seismic: vec![SeismicLoad { coef: 0.15, dead_psf: 15.0, wall_plf: 80.0, from_ft: None, to_ft: None }],
+            seismic: vec![SeismicLoad { coef: 0.15, story_coef: None, dead_psf: 15.0, wall_plf: 80.0, from_ft: None, to_ft: None }],
             earth: vec![EarthLoad {
                 gamma_pcf: 60.0,
                 h_ft: 6.0,
@@ -507,7 +521,7 @@ impl WoodDiaphragmInput {
             depth_ft: 28.0,
             length_ft: 40.0,
             wind: vec![WindLoad { p_psf: 28.0, h_ft: 9.0, add_plf: 0.0, from_ft: None, to_ft: None }],
-            seismic: vec![SeismicLoad { coef: 0.15, dead_psf: 15.0, wall_plf: 200.0, from_ft: None, to_ft: None }],
+            seismic: vec![SeismicLoad { coef: 0.15, story_coef: None, dead_psf: 15.0, wall_plf: 200.0, from_ft: None, to_ft: None }],
             thickness: PanelThickness::T19_32,
             blocked: false,
             block_openings: true,
@@ -525,17 +539,18 @@ impl WoodDiaphragmInput {
     /// east bedrooms and northeast bedroom. Each block counts in full, so
     /// walls two blocks share count twice (conservative).
     ///
-    /// `e` is the seismic sheet's Cp and weight wpx, kips, of the diaphragm on
+    /// `e` is the seismic sheet's Cp, Fx/wpx and weight wpx, kips, of the diaphragm on
     /// the garage, master suite, link, great room, east bedrooms and front
     /// porch (ASCE 7 12.10.1.1). Snow is in the weights.
-    pub fn bailey_example(w_ns: [f64; 6], e: [(f64, f64); 6]) -> Self {
+    pub fn bailey_example(w_ns: [f64; 6], e: [(f64, f64, f64); 6]) -> Self {
         let on = |label: &str, x_ft: f64, depth: f64| WallLine { label: label.into(), x_ft, rigidity: None, depth_ft: Some(depth) };
         let wall = |line: &str, y_ft: f64, length_ft: f64| WallSegment { line: line.into(), y_ft, length_ft };
         // Where each block stands along the length, ft.
         let (garage, wing, link, great, east) = ((0.0, 27.2), (0.0, 30.5), (30.5, 36.7), (36.7, 71.2), (71.2, 83.5));
         let wind = |w: f64, (a, b): (f64, f64)| WindLoad { p_psf: 0.0, h_ft: 0.0, add_plf: w, from_ft: Some(a), to_ft: Some(b) };
-        let seismic = |(coef, wpx_kips): (f64, f64), (a, b): (f64, f64)| SeismicLoad {
+        let seismic = |(coef, story, wpx_kips): (f64, f64, f64), (a, b): (f64, f64)| SeismicLoad {
             coef,
+            story_coef: Some(story),
             dead_psf: 0.0,
             wall_plf: (wpx_kips * 10_000.0 / (b - a)).round() / 10.0,
             from_ft: Some(a),
@@ -580,6 +595,13 @@ impl WoodDiaphragmInput {
             .enumerate()
             .map(|(i, l)| if l.label.trim().is_empty() { default_label(i) } else { l.label.trim().to_string() })
             .collect()
+    }
+
+    /// The seismic load the shear walls take: Fx where it is given. Point
+    /// loads stay as typed.
+    fn wall_seismic(&self) -> Result<Loads, CalcError> {
+        let seismic = self.seismic.iter().map(|s| SeismicLoad { coef: s.wall_coef(), ..s.clone() }).collect();
+        Self { seismic, ..self.clone() }.loads_of(LineLoadKind::Seismic)
     }
 
     /// The loads of one kind as pieces and points (strength W/E, service H).
@@ -637,7 +659,7 @@ pub struct LineResult {
     pub rigidity: f64,
     /// Total shear wall length on the line, ft (0 when none entered).
     pub wall_length_ft: f64,
-    /// Largest ASD reaction (the force into the line's walls), lb.
+    /// Largest ASD force into the line's walls, lb: seismic from Fx.
     pub reaction_lb: f64,
     /// Combination and basis that gave it.
     pub governing: String,
@@ -659,9 +681,16 @@ pub struct LineResult {
     /// this line takes as its wind story shear.
     #[serde(default)]
     pub wind_lb: f64,
-    /// Strength-level seismic into the line, lb (0.7E reaction / 0.7).
+    /// Strength-level seismic into the line's walls, lb, from the story
+    /// force Fx (0.7E reaction / 0.7).
     #[serde(default)]
     pub seismic_lb: f64,
+    /// The same from the diaphragm force Fpx: what the drag is worked from.
+    #[serde(default)]
+    pub seismic_fpx_lb: f64,
+    /// Largest ASD reaction of the diaphragm, lb: seismic from Fpx.
+    #[serde(default)]
+    pub diaphragm_reaction_lb: f64,
 }
 
 /// One ASD combination under one distribution basis.
@@ -766,6 +795,25 @@ pub struct WoodDiaphragmResult {
     pub drag_body: DragBody,
     pub steps: Vec<Step>,
     pub assumptions: Vec<String>,
+}
+
+/// Which seismic force the wall lines hand down, said on the sheet.
+fn wall_force_note(input: &WoodDiaphragmInput) -> String {
+    let typed = input.seismic.iter().filter(|s| s.story_coef.is_some()).count();
+    let points = input.point_loads.iter().any(|p| p.kind == LineLoadKind::Seismic);
+    let mut note = match (typed, input.seismic.len()) {
+        (_, 0) => String::new(),
+        (0, _) => " Fx/w is blank, so the shear walls are given Fpx too, which is usually more than the story force Fx they need (12.8.3).".to_string(),
+        (t, n) if t < n => format!(" The shear walls take the story force Fx (12.8.3). Fx/w is blank on {} of {n} rows; those give the walls Fpx, which is usually more.", n - t),
+        _ => " The shear walls take the story force Fx (12.8.3), w = (Fx/w)·(q_D·W + w_walls); the diaphragm, its chords and its drags take Fpx.".to_string(),
+    };
+    if input.seismic.iter().any(|s| s.wall_coef() > s.coef * (1.0 + 1e-9)) {
+        note.push_str(" Fx/w is more than Cp on a row, so the walls get more than the diaphragm and its drags are designed for. Fpx is usually the larger: check that the two are not swapped.");
+    }
+    if points {
+        note.push_str(" A seismic point load goes to the diaphragm and the walls as typed.");
+    }
+    note
 }
 
 /// Line `i`'s largest reaction in combination `name` over every basis,
@@ -904,6 +952,16 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     let wind = input.loads_of(LineLoadKind::Wind)?;
     let seis = input.loads_of(LineLoadKind::Seismic)?;
     let earth = input.loads_of(LineLoadKind::Earth)?;
+    // The shear walls take the story force Fx (12.8.3); the diaphragm, its
+    // chords and its drags take Fpx (12.10.1.1).
+    for (k, s) in input.seismic.iter().enumerate() {
+        let Some(c) = s.story_coef else { continue };
+        if !c.is_finite() || c < 0.0 || (c == 0.0 && s.w_plf(depth) != 0.0) {
+            return Err(CalcError::Invalid(format!("Seismic row {}: Fx/w must be more than zero. Leave it blank to give the shear walls Cp's force.", k + 1)));
+        }
+    }
+    let walls_from_fx = input.seismic.iter().any(|s| s.wall_coef() != s.coef);
+    let seis_walls = if walls_from_fx { input.wall_seismic()? } else { seis.clone() };
     let has_w = !wind.is_empty();
     let has_e = !seis.is_empty();
     let has_h = !earth.is_empty();
@@ -981,15 +1039,16 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     let omega0 = if input.omega0.is_finite() && input.omega0 > 0.0 { input.omega0 } else { 1.0 };
     // 12.3.3.4: forces that already hold Ω0 do not take the 25% too.
     let omega = if omega0 > 1.0 { omega0 } else if input.irregular { omega0.max(factors.irregular) } else { omega0 };
-    let acc_t = factors.torsion * length * seis.total().abs();
+    let torsion_of = |e: &Loads| factors.torsion * length * e.total().abs();
+    let acc_t = torsion_of(&seis);
 
-    // Reactions (sorted order) for a load set under one basis; `e_frac` is the
-    // seismic factor in the set (accidental torsion scales with it).
-    let share = |loads: &Loads, basis: Basis, e_frac: f64| -> Result<(Vec<f64>, Option<lines::RigidShare>), CalcError> {
+    // Reactions (sorted order) for a load set under one basis, with the
+    // accidental torsion of the seismic in the set.
+    let share = |loads: &Loads, basis: Basis, torsion: f64| -> Result<(Vec<f64>, Option<lines::RigidShare>), CalcError> {
         match basis {
             Basis::Flexible => Ok((lines::flexible_reactions(&xs, loads), None)),
             Basis::Rigid(s) => {
-                let rs = lines::rigid_reactions(&xs, &k_sorted, loads, s as f64 * acc_t * e_frac.abs())?;
+                let rs = lines::rigid_reactions(&xs, &k_sorted, loads, s as f64 * torsion)?;
                 Ok((rs.reactions.clone(), Some(rs)))
             }
         }
@@ -1029,6 +1088,8 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     let mut edge_best: (f64, f64, usize) = (0.0, cd_short, 0);
     let mut drag_body = DragBody::default();
     let mut line_best: Vec<(f64, String)> = vec![(0.0, String::new()); n];
+    let mut line_diaphragm = vec![0.0_f64; n];
+    let mut line_seismic = vec![0.0_f64; n];
     let mut zone_a_req = 0.0_f64;
     let mut combo_rows = Vec::new();
     let mut pure = [0.0_f64; 3]; // v for 0.6W, 0.7E, 1.0H
@@ -1049,7 +1110,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
             AllowKind::Earth => v_allow_h,
         };
         for basis in bases_for(combo.f_e != 0.0) {
-            let (r, rs) = share(&load, basis, combo.f_e)?;
+            let (r, rs) = share(&load, basis, acc_t * combo.f_e.abs())?;
             if rigid_note.is_none() {
                 rigid_note = rs.clone();
             }
@@ -1140,17 +1201,28 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
 
             let r_in = to_input_order(&r);
             let r_e_in = if combo.omega_on_seis && omega != 1.0 && !e_part.is_empty() {
-                Some(to_input_order(&share(&e_part, basis, combo.f_e)?.0))
+                Some(to_input_order(&share(&e_part, basis, acc_t * combo.f_e.abs())?.0))
             } else {
                 None
+            };
+            // The same combination with Fx in place of Fpx, for the walls.
+            let r_walls = if walls_from_fx && combo.f_e != 0.0 {
+                let load = wind.scaled(combo.f_w).plus(&seis_walls.scaled(combo.f_e)).plus(&earth.scaled(combo.f_h));
+                to_input_order(&share(&load, basis, torsion_of(&seis_walls) * combo.f_e.abs())?.0)
+            } else {
+                r_in.clone()
             };
             for i in 0..n {
                 let mut r_line = r_in[i];
                 if let Some(re) = &r_e_in {
                     r_line = (r_line - re[i]) + re[i] * omega;
                 }
-                if r_in[i].abs() > line_best[i].0.abs() + 1e-9 {
-                    line_best[i] = (r_in[i], label.clone());
+                line_diaphragm[i] = line_diaphragm[i].max(r_in[i].abs());
+                if r_walls[i].abs() > line_best[i].0.abs() + 1e-9 {
+                    line_best[i] = (r_walls[i], label.clone());
+                }
+                if combo.f_e != 0.0 && combo.f_w == 0.0 && combo.f_h == 0.0 {
+                    line_seismic[i] = line_seismic[i].max(r_walls[i].abs());
                 }
                 let (at, f) = collector_along(line_depth[i], r_line, &segs[i])?;
                 if f > collector_forces[i] {
@@ -1242,6 +1314,9 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
             s.coef, s.dead_psf, depth, s.wall_plf, s.w_plf(depth)
         ));
     }
+    for s in input.seismic.iter().filter(|s| s.story_coef.is_some()) {
+        load_lines.push(format!("seismic to the walls: {:.3} × {:.1} plf = {:.1} plf", s.wall_coef(), s.dead_psf * depth + s.wall_plf, s.wall_w_plf(depth)));
+    }
     for e in &input.earth {
         load_lines.push(format!(
             "earth: {:.0} pcf × {:.2}³ / (6 × {:.2}) + {:.0} psf × {:.2}² / (2 × {:.2}) + {:.0} = {:.1} plf",
@@ -1251,6 +1326,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     for p in &input.point_loads {
         load_lines.push(format!("{}: P = {:.0} lb at x = {:.1} ft", p.kind.label(), p.p_lb, p.x_ft));
     }
+    let walls_note = wall_force_note(input);
     steps.push(Step {
         n: "1.1".into(),
         title: "Diaphragm geometry and loads".into(),
@@ -1259,6 +1335,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
             awc_confirm("ASCE 7-22 2.4.1", "ASD combinations including wind and earth pressure H"),
             awc_confirm("ASCE 7-22 2.4.5", "ASD combinations with seismic load effects"),
             awc_confirm("ASCE 7-22 12.10.1.1", "Diaphragm design forces"),
+            awc_confirm("ASCE 7-22 12.8.3", "Vertical distribution of seismic forces"),
             awc_confirm("NDS 2024 Table 2.3.2", "Load duration factor"),
         ],
         formula: "w_wind = p·h; w_seismic = Cp·(q_D·W + w_walls); w_earth = γh³/(6L) + qh²/(2L)".into(),
@@ -1271,7 +1348,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
             wind.total() + 0.0, seis.total() + 0.0, earth.total() + 0.0
         ),
         check: None,
-        note: format!("{length:.1} ft long and {depth:.1} ft deep, wall lines at {} ft. Earth is the top reaction of a wall spanning from its base to the diaphragm. Combinations: {w}W, {e}E, {h}H, {w}W + {h}H, {e}E + {h}H, and {hr}H − {w}W or {hr}H − {e}E where wind or seismic acts against the soil. CD = {} for earth alone, {} otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.", sorted_labels.iter().zip(&xs).map(|(l, x)| format!("{l}: {x:.1}")).collect::<Vec<_>>().join(", "), short(cd_perm), short(cd_short)),
+        note: format!("{length:.1} ft long and {depth:.1} ft deep, wall lines at {} ft. Earth is the top reaction of a wall spanning from its base to the diaphragm. Combinations: {w}W, {e}E, {h}H, {w}W + {h}H, {e}E + {h}H, and {hr}H − {w}W or {hr}H − {e}E where wind or seismic acts against the soil. CD = {} for earth alone, {} otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.{walls_note}", sorted_labels.iter().zip(&xs).map(|(l, x)| format!("{l}: {x:.1}")).collect::<Vec<_>>().join(", "), short(cd_perm), short(cd_short)),
     });
 
     let dist_note = match input.distribution {
@@ -1664,7 +1741,9 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
             }),
             wall_shear_plf: (wall_len[i] > 0.0).then(|| line_best[i].0.abs() / wall_len[i]),
             wind_lb: strength(&combo_rows, &format!("{w}W"), f_w, i),
-            seismic_lb: strength(&combo_rows, &format!("{e}E"), f_e, i),
+            seismic_lb: line_seismic[i] / f_e,
+            seismic_fpx_lb: strength(&combo_rows, &format!("{e}E"), f_e, i),
+            diaphragm_reaction_lb: line_diaphragm[i],
         })
         .collect();
 
@@ -1737,9 +1816,9 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
 #[cfg(test)]
 pub(crate) const BAILEY_W: [f64; 6] = [200.0, 163.0, 195.0, 240.0, 189.0, 132.0];
 
-/// Cp and wpx, kips, the seismic sheet gave them the same day.
+/// Cp, Fx/wpx and wpx, kips, the seismic sheet gave them the same day.
 #[cfg(test)]
-pub(crate) const BAILEY_E: [(f64, f64); 6] = [(0.104, 33.842), (0.104, 33.554), (0.104, 10.313), (0.104, 48.397), (0.104, 26.505), (0.104, 12.057)];
+pub(crate) const BAILEY_E: [(f64, f64, f64); 6] = [(0.104, 0.08, 33.842), (0.104, 0.08, 33.554), (0.104, 0.08, 10.313), (0.104, 0.08, 48.397), (0.104, 0.08, 26.505), (0.104, 0.08, 12.057)];
 
 #[cfg(test)]
 mod tests {
@@ -1846,7 +1925,8 @@ mod tests {
 
     /// Bailey line 2 at x = 30.5 ft, strength level, by hand. Wind: 200 ×
     /// 27.2 × 13.6/30.5 + 163 × 30.5/2 + 195 × 6.2 × 37.4/40.5 + 240 × 34.3 ×
-    /// 17.15/40.5 = 9,514 lb. Seismic the same way 6,969 lb. The drag is at
+    /// 17.15/40.5 = 9,514 lb. Seismic the same way 6,969 lb from Fpx for the
+    /// drag, and 6,969 × 0.080/0.104 = 5,361 lb from Fx for the walls. The drag is at
     /// the wall, 27.3 ft up a 47.2 ft line: 0.6W gives 5,708 × 27.3/47.2 =
     /// 3,302 lb, and 0.7E with 25% more (12.3.3.4) 6,098 × 27.3/47.2 = 3,527
     /// lb governs. Line 3: 0.6 × 6,829 = 4,097 lb; 0.7 × 1.25 × 4,988 × 21.3
@@ -1856,7 +1936,8 @@ mod tests {
         let r = evaluate(&WoodDiaphragmInput::bailey_example(BAILEY_W, BAILEY_E)).unwrap();
         let near = |a: f64, b: f64| assert!((a - b).abs() < 3.0, "{a} against {b}");
         near(r.lines[1].wind_lb, 9514.0);
-        near(r.lines[1].seismic_lb, 6969.0);
+        near(r.lines[1].seismic_fpx_lb, 6969.0);
+        near(r.lines[1].seismic_lb, 5361.0);
         near(r.lines[1].reaction_lb, 5708.0);
         near(r.lines[1].collector_lb, 3527.0);
         near(r.lines[2].reaction_lb, 4097.0);
@@ -1874,6 +1955,49 @@ mod tests {
         i.openings = vec![Opening { x_ft: 5.0, length_ft: 10.0, width_ft: 8.0, y_ft: 10.0, ..Default::default() }];
         let r = evaluate(&i).unwrap();
         assert!((r.chord_force_lb - 613.6).abs() < 0.2, "{}", r.chord_force_lb);
+    }
+
+    /// Fx/w moves only what the walls get, by either distribution, torsion
+    /// included; blank leaves every number alone. A seismic point load stays
+    /// as typed.
+    #[test]
+    fn the_story_force_reaches_the_walls_and_nothing_else() {
+        for distribution in [Distribution::Flexible, Distribution::Rigid, Distribution::Envelope] {
+            let mut i = WoodDiaphragmInput { distribution, ..WoodDiaphragmInput::open_front_example() };
+            i.wind.clear();
+            let a = evaluate(&i).unwrap();
+            i.seismic[0].story_coef = Some(i.seismic[0].coef * 0.75);
+            let b = evaluate(&i).unwrap();
+            for (x, y) in a.lines.iter().zip(&b.lines) {
+                assert!((x.seismic_lb - x.seismic_fpx_lb).abs() < 1e-6 && (x.reaction_lb.abs() - x.diaphragm_reaction_lb).abs() < 1e-6);
+                assert!((y.seismic_lb - 0.75 * x.seismic_lb).abs() < 1e-6 && (y.reaction_lb - 0.75 * x.reaction_lb).abs() < 1e-6, "{y:?}");
+                assert_eq!((x.seismic_fpx_lb, x.diaphragm_reaction_lb, x.collector_lb), (y.seismic_fpx_lb, y.diaphragm_reaction_lb, y.collector_lb));
+            }
+            assert_eq!((a.chord_force_lb, a.v_seismic_plf, a.demand_capacity_ratio, a.combos), (b.chord_force_lb, b.v_seismic_plf, b.demand_capacity_ratio, b.combos));
+            assert!(a.steps[0].note.contains("Fx/w is blank") && !b.steps[0].note.contains("blank"));
+        }
+        let mut i = WoodDiaphragmInput::simple_example();
+        i.wind.clear();
+        i.seismic[0] = SeismicLoad { coef: 0.2, story_coef: Some(0.0), dead_psf: 0.0, wall_plf: 0.0, from_ft: None, to_ft: None };
+        i.point_loads = vec![PointLoad { kind: LineLoadKind::Seismic, x_ft: 10.0, p_lb: 1000.0 }];
+        let r = evaluate(&i).unwrap();
+        assert!((r.lines[0].seismic_lb - 750.0).abs() < 1e-6 && (r.lines[1].seismic_lb - 250.0).abs() < 1e-6, "{:?}", r.lines);
+    }
+
+    /// A zero, negative or missing number for Fx/w would hand the walls too
+    /// little without a word.
+    #[test]
+    fn a_story_coefficient_that_gives_the_walls_nothing_is_refused() {
+        let run = |c| {
+            let mut i = WoodDiaphragmInput::simple_example();
+            i.seismic[0].story_coef = Some(c);
+            evaluate(&i)
+        };
+        for c in [0.0, -0.1, f64::NAN, f64::INFINITY] {
+            assert!(run(c).is_err_and(|e| e.to_string().contains("Fx/w")), "{c}");
+        }
+        assert!(!run(0.15).unwrap().steps[0].note.contains("swapped"));
+        assert!(run(0.3).unwrap().steps[0].note.contains("swapped"));
     }
 
     /// 12.3.3.4 raises the drag and not the chord, and not on top of Ω0.
