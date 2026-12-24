@@ -750,7 +750,7 @@ mod tests {
                 find("P1", "support/footing", Shape::Rect { x0: 9.0, y0: 9.0, x1: 11.1, y1: 11.1 }, &[("mark", "S24"), ("width_in", "25")]),
                 find("B1", "member/beam", Shape::Line { a: [0.0, 0.0], b: [9.0, 0.0], width: 0.3 }, &[("mark", "B2-1")]),
             ],
-            lines: vec![], notes: vec![], offset: [0.0, 0.0], file: String::new(), labels: vec![],
+            lines: vec![], notes: vec![], offset: [0.0, 0.0], file: String::new(), labels: vec![], at_pt: [0.0; 2], ft_per_pt: 0.0,
         }];
         let row = |m: &str, s: &str| Row { mark: m.into(), cells: vec![("SIZE".into(), s.into())] };
         let s = [Schedule { title: "FOUNDATION SCHEDULE".into(), sheet: "S-1".into(), columns: vec![], rows: vec![row("F18", "18\" x 10\" Cont."), row("S24", "24\" x 24\" x 10\"")] }];

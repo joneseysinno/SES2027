@@ -128,10 +128,10 @@ pub fn DrawnPanel(
                 match id {
                     None => {
                         let set = fname.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
-                        id = Some(client::create_scan_from(&api, pid, &set, &fname, bytes.to_vec()).await?.summary.id);
+                        id = Some(client::create_scan_from(&api, pid, &set, &fname, bytes.to_vec(), Default::default()).await?.summary.id);
                     }
                     Some(i) => {
-                        client::add_pdf(&api, i, None, &fname, bytes.to_vec()).await?;
+                        client::add_pdf(&api, i, None, &fname, bytes.to_vec(), Default::default()).await?;
                     }
                 }
             }

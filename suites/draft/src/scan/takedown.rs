@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use ses_ports::SurfaceLoads;
 use ses_system::{Model, Solved, Thing, ThingId};
 
+use super::PIECE_OF;
 use crate::drawn::world_box;
 
 /// Two lines this close together are one support, ft (a beam drawn on the
@@ -233,6 +234,16 @@ fn short(name: &str) -> &str {
     ["Header ", "Beam ", "Lintel "].iter().find_map(|k| name.strip_prefix(k)).unwrap_or(name)
 }
 
+/// The storey `t` stands on: a floor split where its elevation steps is one
+/// storey still, called by its main piece (ADR 0173).
+fn storey_of(model: &Model, t: &Thing) -> Option<ThingId> {
+    let on = t.parent.clone()?;
+    match model.get(&on).and_then(|f| f.props.get(PIECE_OF)) {
+        Some(main) => Some(ThingId::new(main.clone())),
+        None => Some(on),
+    }
+}
+
 pub(crate) fn is_header(t: &Thing) -> bool {
     let k = t.kind.as_str();
     k.starts_with("member/beam/header") || k.starts_with("member/beam/lintel")
@@ -297,10 +308,10 @@ impl<'a> Takedown<'a> {
                     spacing: num(t, "spacing_in").filter(|s| *s > 0.0).unwrap_or(24.0) / 12.0,
                     roof: !k.contains("joist") && !what.contains("floor"),
                     attic: what.contains("attic"),
-                    on: t.parent.clone(),
+                    on: storey_of(model, t),
                 });
             } else if (is_wall(t) && prop(t, "bearing") == Some("true")) || is_beam(t) || (bay && what.contains("girder")) {
-                lines.push(Line { id: t.id.clone(), at, axis: at.long(), on: t.parent.clone() });
+                lines.push(Line { id: t.id.clone(), at, axis: at.long(), on: storey_of(model, t) });
             }
         }
         Takedown { model, plans, bays, lines }
@@ -538,7 +549,7 @@ impl<'a> Takedown<'a> {
     /// The floor that stands on the walls of `on`.
     fn above(&self, on: Option<&ThingId>) -> Option<&ThingId> {
         let on = on?;
-        self.model.things.iter().find(|t| t.kind.as_str().split('/').next() == Some("floor") && t.kind.as_str() != "floor/deck" && t.place.as_ref().is_some_and(|p| p.on == *on)).map(|t| &t.id)
+        self.model.things.iter().find(|t| t.kind.as_str().split('/').next() == Some("floor") && t.kind.as_str() != "floor/deck" && !t.props.contains_key(PIECE_OF) && t.place.as_ref().is_some_and(|p| p.on == *on)).map(|t| &t.id)
     }
 
     /// The loft floor inside attic trusses: it covers part of the span, so
@@ -569,7 +580,7 @@ impl<'a> Takedown<'a> {
         let axis = at.long();
         let (mut s0, mut s1) = (at.lo[axis], at.hi[axis]);
         let mut out = Carried { from: [id.clone()].into(), ..Default::default() };
-        let mut on = t.parent.clone();
+        let mut on = storey_of(self.model, t);
         let mut line = at.mid(1 - axis);
         let mut over = 0.0;
         if is_header(t) {
@@ -580,7 +591,7 @@ impl<'a> Takedown<'a> {
             (s0, s1) = (s0 + bearing, s1 - bearing);
             line = wall.mid(1 - axis);
             over = (wall.hi[2] - at.lo[2]).max(0.0);
-            on = self.model.get(&wid)?.parent.clone();
+            on = storey_of(self.model, self.model.get(&wid)?);
             out.from.insert(wid);
             out.clear = true;
         }
@@ -611,7 +622,7 @@ impl<'a> Takedown<'a> {
     /// The bearing wall over a footing's line at `t` along it: the lowest
     /// floor's, because what is above came with it.
     fn wall_at(&self, axis: usize, line: f64, t: f64) -> Option<&Line> {
-        let floors = self.model.things.iter().filter(|t| t.kind.as_str().split('/').next() == Some("floor") && t.place.is_some());
+        let floors = self.model.things.iter().filter(|t| t.kind.as_str().split('/').next() == Some("floor") && t.place.is_some() && !t.props.contains_key(PIECE_OF));
         floors.into_iter().find_map(|f| {
             self.lines.iter().find(|l| {
                 l.on.as_ref() == Some(&f.id) && l.axis == axis && (l.at.mid(1 - axis) - line).abs() < SAME_LINE && l.at.lo[axis] <= t && t <= l.at.hi[axis] && self.model.get(&l.id).is_some_and(is_wall)
@@ -798,7 +809,7 @@ impl<'a> Takedown<'a> {
             }
         };
         let things = || self.model.things.iter().filter_map(|t| Some((t, self.plan(&t.id)?)));
-        let here = |x: f64, t: &Thing| self.wall_at(axis, line, x).is_some_and(|w| w.on == t.parent);
+        let here = |x: f64, t: &Thing| self.wall_at(axis, line, x).is_some_and(|w| w.on == storey_of(self.model, t));
         for (t, p) in things().filter(|(t, _)| is_post(t)) {
             let x = p.mid(axis);
             // One over a pad of its own goes to the pad.
@@ -812,7 +823,7 @@ impl<'a> Takedown<'a> {
             for first in [true, false] {
                 let mut end = [b.mid(0), b.mid(1)];
                 end[runs] = if first { b.lo[runs] } else { b.hi[runs] };
-                let post = things().any(|(o, q)| is_post(o) && o.parent == t.parent && (0..2).all(|k| (q.mid(k) - end[k]).abs() < ON_POST));
+                let post = things().any(|(o, q)| is_post(o) && storey_of(self.model, o) == storey_of(self.model, t) && (0..2).all(|k| (q.mid(k) - end[k]).abs() < ON_POST));
                 // A beam in line with the wall ends at the wall's end.
                 let x = if runs == axis { end[axis] + if first { -0.25 } else { 0.25 } } else { end[axis] };
                 if !post && (end[across] - line).abs() < SAME_LINE && here(x, t) {
@@ -923,9 +934,9 @@ impl<'a> Takedown<'a> {
     /// beam it takes.
     pub fn post(&self, id: &ThingId) -> Option<Down> {
         let at = self.plan(id)?;
-        let on = self.model.get(id)?.parent.clone();
+        let on = storey_of(self.model, self.model.get(id)?);
         let mut out = Down { from: [id.clone()].into(), ..Down::default() };
-        for t in self.model.things.iter().filter(|t| is_beam(t) && t.parent == on) {
+        for t in self.model.things.iter().filter(|t| is_beam(t) && storey_of(self.model, t) == on) {
             let Some(b) = self.plan(&t.id) else { continue };
             let axis = b.long();
             if (b.mid(1 - axis) - at.mid(1 - axis)).abs() > ON_POST {
@@ -948,7 +959,7 @@ impl<'a> Takedown<'a> {
         let Some((t, b)) = self.model.get(id).zip(self.plan(id)) else { return false };
         let axis = b.long();
         !is_header(t)
-            && self.model.things.iter().zip(&self.plans).filter(|(p, _)| is_post(p) && p.parent == t.parent).filter_map(|(_, p)| *p).any(|p| {
+            && self.model.things.iter().zip(&self.plans).filter(|(p, _)| is_post(p) && storey_of(self.model, p) == storey_of(self.model, t)).filter_map(|(_, p)| *p).any(|p| {
                 (p.mid(1 - axis) - b.mid(1 - axis)).abs() < ON_POST && [b.lo[axis], b.hi[axis]].iter().any(|e| (p.mid(axis) - e).abs() < ON_POST)
             })
     }
@@ -971,13 +982,13 @@ impl<'a> Takedown<'a> {
     /// Girder and drag trusses that end on the beam or header `id`.
     pub fn trusses_on(&self, id: &ThingId) -> Vec<String> {
         let Some((t, b)) = self.model.get(id).zip(self.plan(id)) else { return Vec::new() };
-        let on = if is_header(t) { t.parent.as_ref().and_then(|w| self.model.get(w)).and_then(|w| w.parent.clone()) } else { t.parent.clone() };
+        let on = if is_header(t) { t.parent.as_ref().and_then(|w| self.model.get(w)).and_then(|w| storey_of(self.model, w)) } else { storey_of(self.model, t) };
         let axis = b.long();
         self.model
             .things
             .iter()
             .zip(&self.plans)
-            .filter(|(x, _)| x.kind.as_str().starts_with("member/truss") && prop(x, "span").is_none() && x.parent == on)
+            .filter(|(x, _)| x.kind.as_str().starts_with("member/truss") && prop(x, "span").is_none() && storey_of(self.model, x) == on)
             .filter_map(|(x, p)| Some((x, (*p)?)))
             .filter(|(_, p)| {
                 let across = 1 - axis;
@@ -1228,6 +1239,27 @@ mod tests {
         assert_eq!((posted.len(), &posted[0].down.patches), (1, &one[0].down.patches));
         m.things.push(thing("pad", "support/footing", "ground", [7.0, 23.0, 9.0, 25.0], [-3.0, -2.0], &[]));
         assert!(with(&m, |t| t.along(&id, &|p| p.len() as f64, &|_| 1.0)).is_empty(), "the pad has it");
+    }
+
+    /// A floor split where it steps is one storey (ADR 0173): what stands on
+    /// a piece of it lands on the footing as if it were whole.
+    #[test]
+    fn a_split_floor_puts_its_beams_on_the_footing_too() {
+        let id = ThingId::new("strip");
+        let landings = |floor: &str| {
+            let mut m = founded();
+            let mut piece = m.things.iter().find(|t| t.id == ThingId::new("f")).unwrap().clone();
+            piece.id = ThingId::new("f2");
+            piece.props.insert(PIECE_OF.into(), "f".into());
+            m.things.push(piece);
+            m.things.push(thing("cross", "member/beam", floor, [4.9, 0.0, 5.1, 24.0], [8.0, 9.0], &[]));
+            m.things.push(thing("posted", "member/beam", floor, [14.9, 0.0, 15.1, 24.0], [8.0, 9.0], &[]));
+            m.things.push(thing("king", "member/column/post", "f", [14.8, 23.8, 15.2, 24.2], [0.0, 9.0], &[]));
+            with(&m, |t| t.along(&id, &|p| p.len() as f64, &|_| 1.0)).into_iter().map(|l| (l.label, l.near, l.far, l.down.patches)).collect::<Vec<_>>()
+        };
+        let whole = landings("f");
+        assert_eq!(whole.len(), 2, "{whole:#?}");
+        assert_eq!(landings("f2"), whole);
     }
 
     #[test]

@@ -104,7 +104,12 @@ pub fn router(service: Arc<DraftService>) -> Router {
         )
         .route("/scans/{id}", get(get_scan).delete(delete_scan))
         .route("/scans/{id}/pdfs", post(add_pdf).layer(axum::extract::DefaultBodyLimit::max(super::scan::MAX_PDF)))
+        .route("/pictures/squared", post(squared_picture).layer(axum::extract::DefaultBodyLimit::max(super::scan::MAX_PDF)))
+        .route("/scans/{id}/overlay", post(overlay_scan).layer(axum::extract::DefaultBodyLimit::max(super::scan::MAX_PDF)))
         .route("/scans/{id}/review", get(get_review).put(save_review))
+        .route("/scans/{id}/split", post(split_find))
+        .route("/scans/{id}/join/{find}", post(join_find))
+        .route("/scans/{id}/views/{view}/sheets", get(view_sheets))
         .route("/scans/{id}/build", post(build_scan))
         .route("/scans/{id}/frame", post(frame_scan))
         .route("/scans/{id}/combine", post(combine_scan))
@@ -132,6 +137,35 @@ struct ScanName {
     file: String,
     #[serde(default)]
     version: Option<u64>,
+    /// For a picture: how wide and deep the building on it is, ft.
+    #[serde(default)]
+    width_ft: Option<f64>,
+    #[serde(default)]
+    depth_ft: Option<f64>,
+    /// The box round it, `left,top,right,bottom`, 0 to 1.
+    #[serde(default)]
+    frame: String,
+    /// Drawn by hand.
+    #[serde(default)]
+    sketch: bool,
+    /// Quarter turns clockwise.
+    #[serde(default)]
+    turns: u8,
+    /// Which plan ([`crate::scan::PICTURE_PLANS`]).
+    #[serde(default)]
+    plan: Option<u8>,
+}
+
+impl ScanName {
+    fn about(&self) -> Result<crate::scan::PictureAbout, SesError> {
+        let frame = if self.frame.is_empty() {
+            None
+        } else {
+            let v: Vec<f64> = self.frame.split(',').filter_map(|v| v.parse().ok()).filter(|v: &f64| v.is_finite()).collect();
+            Some(<[f64; 4]>::try_from(v).map_err(|_| SesError::Invalid("The box round the building is four numbers.".into()))?)
+        };
+        Ok(crate::scan::PictureAbout { size_ft: [self.width_ft, self.depth_ft], frame, sketch: self.sketch, turns: self.turns, plan: self.plan })
+    }
 }
 
 async fn scan_kinds(State(s): S) -> Json<Vec<crate::scan::KindChoice>> {
@@ -146,7 +180,7 @@ async fn list_scans(
     blocking(s, move |svc| svc.list_scans(&p, project)).await
 }
 
-/// The body is the PDF itself.
+/// The body is the PDF, or the picture, itself.
 async fn create_scan(
     State(s): S,
     Extension(p): Who,
@@ -155,7 +189,7 @@ async fn create_scan(
     body: axum::body::Bytes,
 ) -> Result<(StatusCode, Json<crate::scan::ScanDto>), SesError> {
     let out = blocking_raw(s, move |svc| {
-        if q.file.trim().is_empty() { svc.create_scan(&p, project, &q.name, &body) } else { svc.create_scan_from(&p, project, &q.name, &q.file, &body) }
+        if q.file.trim().is_empty() { svc.create_scan(&p, project, &q.name, &body) } else { svc.create_scan_from(&p, project, &q.name, &q.file, &body, q.about()?) }
     })
     .await?;
     Ok((StatusCode::CREATED, Json(out)))
@@ -169,7 +203,24 @@ async fn add_pdf(
     Query(q): Query<ScanName>,
     body: axum::body::Bytes,
 ) -> Result<Json<crate::scan::ScanDto>, SesError> {
-    let out = blocking_raw(s, move |svc| svc.add_pdf(&p, id, q.version, &q.file, &body)).await?;
+    let out = blocking_raw(s, move |svc| svc.add_pdf(&p, id, q.version, &q.file, &body, q.about()?)).await?;
+    Ok(Json(out))
+}
+
+/// The body is a picture; the answer is it squared up, as a data address.
+async fn squared_picture(State(s): S, Extension(_p): Who, Query(q): Query<ScanName>, body: axum::body::Bytes) -> Result<Json<String>, SesError> {
+    Ok(Json(blocking_raw(s, move |svc| svc.squared_picture(&body, q.turns)).await?))
+}
+
+/// The body is the PDF or picture to lay over the set (ADR 0178).
+async fn overlay_scan(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(q): Query<ScanName>,
+    body: axum::body::Bytes,
+) -> Result<Json<crate::scan::overlay::OverlayDto>, SesError> {
+    let out = blocking_raw(s, move |svc| svc.overlay_scan(&p, id, &q.file, &body, q.about()?)).await?;
     Ok(Json(out))
 }
 
@@ -229,6 +280,33 @@ async fn add_find(
     Json(body): Json<crate::scan::AddFind>,
 ) -> Result<Json<crate::scan::ReviewDto>, SesError> {
     blocking(s, move |svc| svc.add_find(&p, id, v.version, body)).await
+}
+
+async fn split_find(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(v): Query<ses_ports::ExpectVersion>,
+    Json(body): Json<crate::scan::SplitFind>,
+) -> Result<Json<crate::scan::ReviewDto>, SesError> {
+    blocking(s, move |svc| svc.split_find(&p, id, v.version, body)).await
+}
+
+async fn join_find(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, find)): Path<(NodeRef, NodeRef)>,
+    Query(v): Query<ses_ports::ExpectVersion>,
+) -> Result<Json<crate::scan::ReviewDto>, SesError> {
+    blocking(s, move |svc| svc.join_find(&p, id, v.version, find)).await
+}
+
+async fn view_sheets(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, view)): Path<(NodeRef, NodeRef)>,
+) -> Result<Json<Vec<crate::scan::SheetPicture>>, SesError> {
+    blocking(s, move |svc| svc.view_sheets(&p, id, view)).await
 }
 
 async fn frame_scan(

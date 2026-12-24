@@ -36,6 +36,9 @@ pub struct Layers {
     /// walls, doors, dimensions, text or hatching, and a run needs five
     /// treads 9 to 13 in apart.
     pub any_stair: bool,
+    /// A hand drawing a person boxed: every group of walls in the box is the
+    /// building's, even one that only doors join to the rest.
+    pub sketch: bool,
 }
 
 impl Default for Layers {
@@ -49,6 +52,7 @@ impl Default for Layers {
             scanned: false,
             own_wall: vec![],
             any_stair: false,
+            sketch: false,
         }
     }
 }
@@ -58,7 +62,7 @@ impl Layers {
     /// long solid line may be a wall face; there are no door, window or
     /// stair layers.
     pub fn scanned() -> Self {
-        Self { wall: vec![crate::raster::SOLID], door: vec![], window: vec![], stair: vec![], skip: vec![], scanned: true, own_wall: vec![], any_stair: false }
+        Self { wall: vec![crate::raster::SOLID], door: vec![], window: vec![], stair: vec![], skip: vec![], scanned: true, own_wall: vec![], any_stair: false, sketch: false }
     }
 
     /// The usual names, plus the sheet's own wall layers: any layer with
@@ -385,7 +389,13 @@ pub fn plans(sheet: &Sheet, layers: &Layers) -> Vec<PlanView> {
             .filter(|(a, b, _)| near(*a) && near(*b))
             .map(|(a, b, s)| (if layers.is(&s.layer, &layers.door) { OpeningKind::Door } else { OpeningKind::Window }, Seg { a: [a[0] * k, a[1] * k], b: [b[0] * k, b[1] * k] }))
             .collect();
-        let mut found = find_walls(&in_ft, &marks, layers.scanned);
+        let mut found = find_walls(&in_ft, &marks, layers.scanned, if layers.sketch { 0.0 } else { 0.25 });
+        // Walls drawn as one line all came out as 2x6: two faces another
+        // distance apart are the sides of a narrow space between two walls.
+        let one = |w: &PlanWall| (w.thickness_in / 12.0 - crate::sketch::DRAWN_ONCE).abs() < 0.005;
+        if layers.sketch && found.iter().filter(|w| one(w)).count() * 5 >= found.len() * 4 {
+            found.retain(one);
+        }
         let (outline, origin) = main_outline(&found);
         for w in &mut found {
             w.a = [w.a[0] - origin[0], w.a[1] - origin[1]];
@@ -551,7 +561,7 @@ fn canonical(d: [f64; 2]) -> [f64; 2] {
 /// A wall's two centerline ends.
 type Ends = ([f64; 2], [f64; 2]);
 
-fn find_walls(segs: &[Seg], marks: &[(OpeningKind, Seg)], scanned: bool) -> Vec<PlanWall> {
+fn find_walls(segs: &[Seg], marks: &[(OpeningKind, Seg)], scanned: bool, share: f64) -> Vec<PlanWall> {
     // 1. Pair facing parallel lines.
     let mut pieces: Vec<Piece> = Vec::new();
     for (i, s) in segs.iter().enumerate() {
@@ -702,7 +712,7 @@ fn find_walls(segs: &[Seg], marks: &[(OpeningKind, Seg)], scanned: bool) -> Vec<
         }
     }
     if scanned {
-        walls = connected(walls);
+        walls = connected(walls, share);
     }
     let mut out: Vec<PlanWall> = Vec::new();
     for (p, mut ops) in walls {
@@ -802,10 +812,10 @@ fn glazing(walls: Vec<(Piece, Vec<WallOpening>)>) -> Vec<(Piece, Vec<WallOpening
 }
 
 /// Walls of a building meet other walls. Keep the groups of walls that
-/// touch (end to centerline), and only groups carrying at least a quarter
-/// as much wall as the biggest; lone pairs are dimension strings, schedule
+/// touch (end to centerline), and only groups carrying at least `share` as
+/// much wall as the biggest; lone pairs are dimension strings, schedule
 /// rows and title block boxes.
-fn connected(walls: Vec<(Piece, Vec<WallOpening>)>) -> Vec<(Piece, Vec<WallOpening>)> {
+fn connected(walls: Vec<(Piece, Vec<WallOpening>)>, share: f64) -> Vec<(Piece, Vec<WallOpening>)> {
     let n = walls.len();
     let mut parent: Vec<usize> = (0..n).collect();
     fn find(p: &mut [usize], i: usize) -> usize {
@@ -848,7 +858,7 @@ fn connected(walls: Vec<(Piece, Vec<WallOpening>)>) -> Vec<(Piece, Vec<WallOpeni
     }
     let biggest = size.values().map(|v| v.0).fold(0.0, f64::max);
     let roots: Vec<usize> = (0..n).map(|i| find(&mut parent, i)).collect();
-    walls.into_iter().enumerate().filter(|(i, _)| size[&roots[*i]].1 >= 2 && size[&roots[*i]].0 >= 0.25 * biggest).map(|(_, w)| w).collect()
+    walls.into_iter().enumerate().filter(|(i, _)| size[&roots[*i]].1 >= 2 && size[&roots[*i]].0 >= share * biggest).map(|(_, w)| w).collect()
 }
 
 /// Does a door or window drawing sit in the band of wall `p` between `s0`
@@ -1090,7 +1100,7 @@ mod tests {
             line([12.0 + t4, y0], [12.0 + t4, y1]);
         }
         let door = [(OpeningKind::Door, Seg { a: [12.0, 2.0], b: [15.0, 5.0] })];
-        let w = find_walls(&s, &door, false);
+        let w = find_walls(&s, &door, false, 0.25);
         assert_eq!(w.iter().filter(|w| w.exterior).count(), 4, "{w:#?}");
         let part: Vec<&PlanWall> = w.iter().filter(|w| !w.exterior).collect();
         assert_eq!(part.len(), 1, "{w:#?}");
