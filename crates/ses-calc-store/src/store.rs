@@ -17,11 +17,13 @@ use ses_ports::{
 mod alternates;
 mod tries;
 mod legacy;
+mod project;
 mod record;
 mod signals;
 mod sheets;
 mod used_by;
 
+pub use project::ProjectEntry;
 pub use sheets::{default_rule, rule_node};
 
 #[cfg(test)]
@@ -162,6 +164,8 @@ pub struct CalcStore {
     /// Reads things for checks (system-core step 7). None: a check that
     /// reads a thing is refused.
     things: Option<Arc<dyn ses_ports::ThingReader>>,
+    /// Keeps projects up to date behind their saves. None: only when asked.
+    refresher: Option<project::Refresher>,
 }
 
 impl CalcStore {
@@ -176,6 +180,7 @@ impl CalcStore {
             sources: Vec::new(),
             activity,
             things: None,
+            refresher: None,
         }
     }
 
@@ -255,7 +260,7 @@ impl CalcStore {
             method: new.method,
             title: new.title,
             input: new.input,
-            links: None,
+            ..NewNode::default()
         };
         self.create_with(p, project, node, &new.of, &new.reads, false)
     }
@@ -416,10 +421,11 @@ impl CalcStore {
         check_input(&input)?;
         let links = match &new.links {
             Some(choices) => self.checked_links(method.as_ref(), project, &[], choices)?,
+            None if new.copy_of.is_some() => self.links_to_copy(method.as_ref(), project, new.copy_of)?,
             None if blank => self.auto_links(method.as_ref(), project, &[])?,
             None => Vec::new(),
         };
-        let ev = self.evaluate(method.as_ref(), project, &input, &links, reads)?;
+        let ev = self.evaluate(method.as_ref(), project, None, &input, &new.exprs, &links, reads)?;
         let input = ev.input.clone();
         let title = title(method.as_ref(), &new.title)?;
 
@@ -429,7 +435,7 @@ impl CalcStore {
             method_version: None,
             title,
             input,
-            exprs: Default::default(),
+            exprs: new.exprs,
             result: Value::Null,
             author: p.person,
             created_at: now_ms(),
@@ -464,6 +470,7 @@ impl CalcStore {
         for r in reads {
             ops.push(Op::Link(read_edge(node, r)));
         }
+        self.gives_ops(node, project, method.as_ref(), &rec, &mut ops)?;
         self.graph.apply(ops)?;
         self.record(project, p, &format!("ran {}: {}", method.name(), rec.title));
         self.dto(node, project, &rec, &mut Currents::new())
@@ -486,29 +493,13 @@ impl CalcStore {
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
         pinned(method.as_ref(), &rec)?;
         check_input(&save.input)?;
-        // Expressions typed into number inputs are the truth: work them
-        // out into the input first. An expression that cannot be worked
-        // stops the save; the sheet never runs on an old value in its
-        // place (aj, 2026-12-21).
-        let mut input = save.input.clone();
-        if !save.exprs.is_empty()
-            && let Some(schema) = method.schema()
-        {
-            // The project's criteria values are names on every sheet.
-            let values: Vec<(String, String, f64, String)> = ses_codes::values_of(self.graph.as_ref(), &project)?
-                .into_iter()
-                .map(|v| (v.key, v.label, v.value, v.unit))
-                .collect();
-            ses_calc::exprs::settle(method.as_ref(), &schema, &mut input, &save.exprs, |sheet| {
-                ses_calc::exprs::criteria_names(&values, sheet)
-            })
-                .map_err(|p| SesError::Invalid(ses_calc::exprs::summary(&p)))?;
-        }
         let links = self.links_of(id)?;
         let ev = self.evaluate(
             method.as_ref(),
             project,
-            &input,
+            Some(id),
+            &save.input,
+            &save.exprs,
             &links,
             &self.reads_of(id)?,
         )?;
@@ -534,6 +525,7 @@ impl CalcStore {
         ops.push(record::put(id, &rec)?);
         self.unlink_inputs(id, &mut ops)?;
         input_links(id, &rec.bindings, &mut ops);
+        self.gives_ops(id, project, method.as_ref(), &rec, &mut ops)?;
         self.graph.apply(ops)?;
         let dto = self.dto(id, project, &rec, &mut Currents::new())?;
         Ok(dto)
@@ -556,8 +548,12 @@ impl CalcStore {
         }
         self.offer_ops(id, &mut ops)?;
         self.tries_ops(id, &mut ops)?;
+        // What it gave goes with it: a sheet that used one says so.
+        self.ungive_ops(id, &mut ops)?;
         for edge in self.graph.edges_at(&id, None)? {
-            ops.push(Op::Unlink(edge.id));
+            if edge.kind != ses_codes::registry::kinds::VALUE_OF {
+                ops.push(Op::Unlink(edge.id));
+            }
         }
         ops.push(Op::Delete { node: id });
         self.graph.apply(ops)?;
@@ -574,7 +570,8 @@ impl CalcStore {
         let (project, rec) = self.load(id)?;
         check_project_access(self.graph.as_ref(), p, project, false)?;
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
-        let (input, ev) = self.upgraded(method.as_ref(), project, id, &rec)?;
+        let exprs = method.migrate_exprs(rec.stored_version(), &rec.input, rec.exprs.clone());
+        let (input, ev) = self.upgraded(method.as_ref(), project, id, &rec, &exprs)?;
         Ok(UpgradePreviewDto {
             id,
             from: rec.stored_version(),
@@ -603,16 +600,18 @@ impl CalcStore {
         not_issued(&rec)?;
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
         let from = rec.stored_version();
-        let (input, ev) = self.upgraded(method.as_ref(), project, id, &rec)?;
+        let exprs = method.migrate_exprs(from, &rec.input, rec.exprs.clone());
+        let (input, ev) = self.upgraded(method.as_ref(), project, id, &rec, &exprs)?;
         let mut ops: Vec<Op> = expect.op(id).into_iter().collect();
         self.snapshot(id, &rec, &mut ops)?;
-        rec.exprs = method.migrate_exprs(from, &rec.input, std::mem::take(&mut rec.exprs));
+        rec.exprs = exprs;
         rec.input = input;
         rec.updated_at = Some(now_ms());
         rec.apply(method.as_ref(), ev);
         ops.push(record::put(id, &rec)?);
         self.unlink_inputs(id, &mut ops)?;
         input_links(id, &rec.bindings, &mut ops);
+        self.gives_ops(id, project, method.as_ref(), &rec, &mut ops)?;
         self.graph.apply(ops)?;
         self.record(
             project,
@@ -714,10 +713,15 @@ impl CalcStore {
         not_issued(&rec)?;
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
         pinned(method.as_ref(), &rec)?;
+        // A linked input is the project's value: an expression typed there
+        // before is no longer what it is worked from.
+        rec.exprs.retain(|path, _| !links.iter().any(|(field, _)| field == path));
         let ev = self.evaluate(
             method.as_ref(),
             project,
+            Some(id),
             &rec.input,
+            &rec.exprs,
             &links,
             &self.reads_of(id)?,
         )?;
@@ -737,6 +741,7 @@ impl CalcStore {
         }
         input_links(id, &rec.bindings, &mut ops);
         link_edges(id, &links, &mut ops);
+        self.gives_ops(id, project, method.as_ref(), &rec, &mut ops)?;
         self.graph.apply(ops)?;
         self.record(project, p, &format!("linked inputs of {}", rec.title));
         let dto = self.dto(id, project, &rec, &mut Currents::new())?;
@@ -781,7 +786,11 @@ impl CalcStore {
             let Some(v) = ses_codes::read_value(self.graph.as_ref(), &node)? else {
                 return Err(SesError::Invalid("That value no longer exists.".into()));
             };
-            if ses_codes::owner_of(self.graph.as_ref(), &node)? != Some(project) {
+            let owner = match ses_codes::owner_of(self.graph.as_ref(), &node)? {
+                Some(calc) if calc.space == spaces::ANALYSIS_RUN.id => Some(self.project_of_calc(calc)?),
+                other => other,
+            };
+            if owner != Some(project) {
                 return Err(SesError::Invalid(format!(
                     "{} belongs to another project.",
                     v.label
@@ -799,6 +808,16 @@ impl CalcStore {
             out.insert(c.field.clone(), node);
         }
         Ok(out.into_iter().collect())
+    }
+
+    /// The links of the calc `from`, for a copy of it in `project`.
+    fn links_to_copy(&self, method: &dyn Method, project: NodeRef, from: Option<NodeRef>) -> SesResult<Vec<(String, NodeRef)>> {
+        let Some(from) = from else { return Ok(Vec::new()) };
+        let (of, rec) = self.load(from)?;
+        if of != project || rec.calculator != method.id() {
+            return Ok(Vec::new());
+        }
+        self.links_of(from)
     }
 
     fn auto_links(
@@ -1387,11 +1406,16 @@ impl CalcStore {
         Ok((node, rec.result, version))
     }
 
+    /// Run `method` on `input` as calc `id` (none: not saved yet), with every
+    /// value it reads as it is now: linked inputs, things, expressions, ports.
+    #[allow(clippy::too_many_arguments)]
     fn evaluate(
         &self,
         method: &dyn Method,
         project: NodeRef,
+        id: Option<NodeRef>,
         input: &Value,
+        exprs: &ses_calc::exprs::Exprs,
         links: &[(String, NodeRef)],
         reads: &[ThingInput],
     ) -> SesResult<Evaluated> {
@@ -1498,6 +1522,17 @@ impl CalcStore {
                 }
             }
         }
+        // Expressions are the truth of the inputs they are typed in: work
+        // them out now that every number they may name is in. One that cannot
+        // be worked stops the run; the sheet never runs on an old value in
+        // its place (aj, 2026-12-21). A linked input is the project's value,
+        // whatever was typed there before.
+        let typed: ses_calc::exprs::Exprs = exprs
+            .iter()
+            .filter(|(path, _)| !links.iter().any(|(f, _)| f == *path) && !reads.iter().any(|r| r.field == **path))
+            .map(|(p, e)| (p.clone(), e.clone()))
+            .collect();
+        bindings.extend(self.settle_names(method, project, id, &mut input, &typed)?.bindings);
         let input = &input;
         for port in method.ports() {
             // A diaphragm is one chosen calc, named in the input, not the
@@ -1545,6 +1580,7 @@ impl CalcStore {
         project: NodeRef,
         id: NodeRef,
         rec: &Rec,
+        exprs: &ses_calc::exprs::Exprs,
     ) -> SesResult<(Value, Evaluated)> {
         let from = rec.stored_version();
         if from > method.version() {
@@ -1557,7 +1593,9 @@ impl CalcStore {
         let ev = self.evaluate(
             method,
             project,
+            Some(id),
             &input,
+            exprs,
             &self.links_of(id)?,
             &self.reads_of(id)?,
         )?;
@@ -1671,9 +1709,10 @@ impl CalcStore {
         let links = self.links_of(id)?;
         let mut out = Vec::new();
         for (port, b) in recorded {
-            let now = if port.starts_with(GEO_PREFIX) || port.starts_with(FLOW_PREFIX) {
-                // A thing read for a check: current while it is still there
-                // at the version read.
+            let now = if port.starts_with(GEO_PREFIX) || port.starts_with(FLOW_PREFIX) || port.starts_with(project::NAME_PREFIX) {
+                // A thing read for a check, or a project value named in an
+                // expression: current while it is still there at the version
+                // read.
                 match b.source {
                     Some(n) if self.graph.get(&n)?.is_some() => Some(n),
                     _ => None,
@@ -1929,6 +1968,12 @@ pub fn used_as_input(graph: &dyn Graph, node: &NodeRef) -> SesResult<bool> {
 pub fn dependents(graph: &dyn Graph, source: NodeRef) -> SesResult<Vec<(NodeRef, u32)>> {
     let mut seen = BTreeSet::from([source]);
     let mut queue = VecDeque::from([(source, 0u32)]);
+    for e in graph.edges_at(&source, Some(ses_codes::registry::kinds::VALUE_OF))? {
+        // A calc is read through its results too. (A project is not a source.)
+        if let Some(v) = e.role("value").filter(|_| source.space == spaces::ANALYSIS_RUN.id && e.role("owner") == Some(source)) {
+            queue.push_back((v, 0));
+        }
+    }
     let mut out = Vec::new();
     while let Some((node, depth)) = queue.pop_front() {
         let mut readers = Vec::new();
@@ -1946,6 +1991,12 @@ pub fn dependents(graph: &dyn Graph, source: NodeRef) -> SesResult<Vec<(NodeRef,
             if seen.insert(r) {
                 out.push((r, depth + 1));
                 queue.push_back((r, depth + 1));
+                // Those who read one of its results read it.
+                for e in graph.edges_at(&r, Some(ses_codes::registry::kinds::VALUE_OF))? {
+                    if let Some(v) = e.role("value").filter(|v| seen.insert(*v)) {
+                        queue.push_back((v, depth + 1));
+                    }
+                }
             }
         }
     }

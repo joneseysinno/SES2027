@@ -155,11 +155,17 @@ pub fn ComponentLab() -> Element {
     // Stand-ins for the project's design criteria values: names on every
     // sheet.
     use_hook(move || {
-        let mut g = store.globals;
-        g.set(vec![
-            ("snow/pg".into(), "Ground snow load".into(), 43.0, "psf".into()),
-            ("material/fc".into(), "Concrete f'c".into(), 2500.0, "psi".into()),
-            ("seismic/sds".into(), "SDS".into(), 0.95, "g".into()),
+        let value = |key: &str, label: &str, value: f64, unit: &str, source: &str| crate::FromProject {
+            value: ses_calc::exprs::ProjectValue { key: key.into(), label: label.into(), value, unit: unit.into(), typed: true },
+            group: String::new(),
+            source: source.into(),
+            sheet: None,
+        };
+        store.set_project(vec![
+            value("snow/pg", "Ground snow load", 43.0, "psf", "Design criteria"),
+            value("material/fc", "Concrete f'c", 2500.0, "psi", "Design criteria"),
+            value("seismic/sds", "SDS", 0.95, "g", "Design criteria"),
+            value("roof_trusses/left/dead", "Dead reaction", 1200.0, "lb", "Roof trusses"),
         ]);
     });
     let schema = use_hook(sample_schema);

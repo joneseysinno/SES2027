@@ -10,9 +10,9 @@
 
 use dioxus::prelude::*;
 use serde_json::Value;
-use ses_calc::exprs::{Exprs, Name, Problem};
+use ses_calc::exprs::{Exprs, Name, Problem, ProjectValue};
 use ses_calc::schema::Schema;
-use ses_ui::NameValue;
+use ses_ui::{NameValue, ProjectName, ProjectNames};
 
 /// The page's expressions by input path, and the ones that cannot be
 /// worked right now.
@@ -20,10 +20,16 @@ use ses_ui::NameValue;
 pub struct ExprStore {
     pub exprs: Signal<Exprs>,
     pub problems: Signal<Vec<Problem>>,
-    /// Names every sheet may use: the project's design criteria values
-    /// (`ses_calc::exprs::criteria_names`).
-    pub globals: Signal<Vec<(String, String, f64, String)>>,
-    /// Every name an expression on this sheet may use, with its value now
+    /// The project's values every sheet may use: its design criteria's, and
+    /// what the other sheets give (`ses_calc::exprs::project_names`). Set
+    /// with [`ExprStore::set_project`].
+    pub globals: Signal<Vec<ProjectValue>>,
+    /// The same, as the number boxes offer them.
+    pub project: ProjectNames,
+    /// The project's values are still being read: an expression that names
+    /// one is not wrong yet.
+    pub loading: Signal<bool>,
+    /// The sheet's own names an expression may use, with their values now
     /// ([`use_exprs`] keeps it): for tables that are not drawn by the form.
     pub names: Signal<Vec<NameValue>>,
 }
@@ -70,15 +76,74 @@ impl ExprStore {
         }
     }
 
-    /// The criteria names for a sheet whose own names are `sheet`.
+    /// The project's values are now `all`.
+    pub fn set_project(mut self, all: Vec<FromProject>) {
+        let values: Vec<ProjectValue> = all.iter().map(|a| a.value.clone()).collect();
+        let names = offered(&all, &values);
+        if *self.globals.peek() != values {
+            self.globals.set(values);
+        }
+        if *self.project.0.peek() != names {
+            self.project.0.set(names);
+        }
+        if *self.loading.peek() {
+            self.loading.set(false);
+        }
+    }
+
+    /// The project's names for a sheet whose own names are `sheet`.
     pub fn global_names(&self, sheet: &[Name]) -> Vec<Name> {
-        ses_calc::exprs::criteria_names(&self.globals.read(), sheet)
+        ses_calc::exprs::project_names(&self.globals.read(), sheet)
     }
 
     /// The problem with `path`'s expression, if it has one.
     pub fn problem(&self, path: &str) -> Option<String> {
         self.problems.read().iter().find(|p| p.path == path).map(|p| p.why.clone())
     }
+}
+
+/// A value of the project and where it comes from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FromProject {
+    pub value: ProjectValue,
+    /// What it belongs to there.
+    pub group: String,
+    /// The sheet's title, or "Design criteria".
+    pub source: String,
+    /// The sheet's id. None: the design criteria.
+    pub sheet: Option<String>,
+}
+
+/// `all` as the number boxes offer them, each with the short name it has
+/// alone.
+fn offered(all: &[FromProject], values: &[ProjectValue]) -> Vec<ProjectName> {
+    let names = ses_calc::exprs::project_names(values, &[]);
+    let mut short: std::collections::BTreeMap<&str, &str> = Default::default();
+    let mut full: std::collections::BTreeSet<&str> = Default::default();
+    for n in &names {
+        let Some(key) = n.path.strip_prefix(ses_calc::exprs::CRITERIA) else { continue };
+        if ses_calc::exprs::full_name(key).as_deref() == Some(n.name.as_str()) {
+            full.insert(key);
+        } else {
+            short.insert(key, &n.name);
+        }
+    }
+    all.iter()
+        .filter(|a| full.contains(a.value.key.as_str()))
+        .filter_map(|a| {
+            Some(ProjectName {
+                name: ses_calc::exprs::full_name(&a.value.key)?,
+                key: a.value.key.clone(),
+                short: short.get(a.value.key.as_str()).map(|s| s.to_string()),
+                label: a.value.label.clone(),
+                group: a.group.clone(),
+                source: a.source.clone(),
+                sheet: a.sheet.clone(),
+                value: a.value.value,
+                unit: a.value.unit.clone(),
+            })
+        })
+        .collect()
 }
 
 /// `exprs` with each row of `table` moved to the rows `to` gives for it.
@@ -129,7 +194,11 @@ pub fn use_expr_store() -> ExprStore {
     let problems = use_signal(Vec::<Problem>::new);
     let globals = use_signal(Vec::new);
     let names = use_signal(Vec::new);
-    use_context_provider(|| ExprStore { exprs, problems, globals, names })
+    let project = ProjectNames(use_signal(Vec::new));
+    let loading = use_signal(|| false);
+    // Every number box below takes the project's values by name.
+    use_context_provider(|| project);
+    use_context_provider(|| ExprStore { exprs, problems, globals, project, loading, names })
 }
 
 /// Work every expression of the page out whenever an input or an expression
@@ -142,7 +211,7 @@ pub fn use_exprs(schema: &Schema, value: Value, on_edit: EventHandler<(String, V
     let schema = schema.clone();
     use_effect(use_reactive!(|value| {
         let Some(mut store) = store else { return };
-        let names = name_values(&schema, &value, Some(&store), method);
+        let names = name_values(&schema, &value, method);
         if *store.names.peek() != names {
             store.names.set(names);
         }
@@ -166,6 +235,7 @@ pub fn use_exprs(schema: &Schema, value: Value, on_edit: EventHandler<(String, V
                     }
                 }
             }
+            Err(_) if (store.loading)() => {}
             Err(problems) => {
                 if *store.problems.peek() != problems {
                     store.problems.set(problems);
@@ -175,24 +245,12 @@ pub fn use_exprs(schema: &Schema, value: Value, on_edit: EventHandler<(String, V
     }));
 }
 
-/// The sheet's numbers as names an expression may use, then the
-/// project's criteria values (`store`).
-pub fn name_values(schema: &Schema, input: &Value, store: Option<&ExprStore>, method: Option<MethodRef>) -> Vec<NameValue> {
-    let mut all = sheet_names(schema, input, method);
-    if let Some(s) = store {
-        let g = s.global_names(&all);
-        all.extend(g);
-    }
-    all.into_iter()
-        .filter_map(|n| {
-            let global = n.path.starts_with(ses_calc::exprs::CRITERIA);
-            Some(NameValue {
-                name: n.name,
-                label: if global { format!("{} (criteria)", n.label) } else { n.label },
-                value: n.value?,
-                unit: n.unit,
-            })
-        })
+/// The sheet's numbers as names an expression may use. The boxes know the
+/// project's by themselves ([`ProjectNames`]).
+pub fn name_values(schema: &Schema, input: &Value, method: Option<MethodRef>) -> Vec<NameValue> {
+    sheet_names(schema, input, method)
+        .into_iter()
+        .filter_map(|n| Some(NameValue { name: n.name, label: n.label, value: n.value?, unit: n.unit }))
         .collect()
 }
 
@@ -211,5 +269,19 @@ mod tests {
         assert_eq!(list(copied), ["/loads/0/x=a", "/loads/1/x=b", "/loads/2/x=b", "/loads/3/x=c", "/span=d"]);
         let gone = moved(&e, "/loads", |i| if i == 0 { vec![] } else { vec![i - 1] });
         assert_eq!(list(gone), ["/loads/0/x=b", "/loads/1/x=c", "/span=d"]);
+    }
+
+    #[test]
+    fn a_project_value_is_offered_by_both_its_names() {
+        let v = |key: &str, typed| FromProject {
+            value: ProjectValue { key: key.into(), label: key.into(), value: 1.0, unit: "psf".into(), typed },
+            group: String::new(),
+            source: "Design criteria".into(),
+            sheet: None,
+        };
+        let all = [v("snow/pg", true), v("roof/left/dead", false), v("roof/right/dead", false)];
+        let values: Vec<ProjectValue> = all.iter().map(|a| a.value.clone()).collect();
+        let got: Vec<(String, Option<String>)> = offered(&all, &values).into_iter().map(|n| (n.name, n.short)).collect();
+        assert_eq!(got, [("snow_pg".into(), Some("pg".into())), ("roof_left_dead".into(), None), ("roof_right_dead".into(), None)]);
     }
 }

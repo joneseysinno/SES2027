@@ -19,7 +19,7 @@ use crate::frame::{Cited, Frame};
 use crate::geometry::{Axis, Block, RoofForm, Side};
 use crate::sheet::{SheetLine, SheetPod};
 use crate::site::DesignCriteria;
-use crate::wind_building::{Ctx, F, NO_BUILDING, fmt, least_dimension, porch_height, setup, structure, wind_height};
+use crate::wind_building::{Ctx, F, NO_BUILDING, block_height, edge_width, fmt, least_dimension, setup, structure};
 
 /// Stud spacing assumed for the wall-framing effective width, ft (16 in).
 const STUD_SPACING_FT: f64 = 16.0 / 12.0;
@@ -48,12 +48,12 @@ fn framing_area(l: f64, s: f64) -> f64 {
 }
 
 /// Up to this slope the low-slope figure is read, degrees.
-const LOW_SLOPE_DEG: f64 = 7.0;
+pub(crate) const LOW_SLOPE_DEG: f64 = 7.0;
 
 /// The coefficient figures for a sloped roof and how far to go from the
 /// first to the second (hips between 27° and 45° interpolate).
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Figure {
+pub(crate) struct Figure {
     loc: &'static str,
     next: Option<(&'static str, f64)>,
     /// True where zone 2 is on the ridge too and zone 3 at its ends (gables
@@ -62,7 +62,7 @@ struct Figure {
 }
 
 /// The figure a sloped roof reads, or why it has none.
-fn figure(form: RoofForm, theta: f64, frame: &Frame) -> Result<Figure, String> {
+pub(crate) fn figure(form: RoofForm, theta: f64, frame: &Frame) -> Result<Figure, String> {
     let one = |loc, ridge_zone| Figure { loc, next: None, ridge_zone };
     let slope = fmt(theta);
     let f = match form {
@@ -83,7 +83,7 @@ fn figure(form: RoofForm, theta: f64, frame: &Frame) -> Result<Figure, String> {
 }
 
 /// GCp of `zone` at area `ae`, from the figure's curve.
-fn sloped_gcp(frame: &Frame, f: &Figure, zone: &str, ae: f64) -> Option<Cited> {
+pub(crate) fn sloped_gcp(frame: &Frame, f: &Figure, zone: &str, ae: f64) -> Option<Cited> {
     let read = |loc: &str| {
         let (_, t) = frame.table(F, loc)?;
         let v = |o: &str| t.value(&[zone], o);
@@ -124,32 +124,49 @@ pub struct WallLine {
 pub fn wall_line(c: &DesignCriteria, frame: &Frame, block: &str, corner: bool) -> Option<WallLine> {
     let b = c.building.blocks.iter().find(|b| b.id == block && !b.porch)?;
     let (cx, _) = setup(c, frame).ok()?;
-    let h = wind_height(b);
+    let (cx, h) = (cx.on_block(c, b), block_height(c, b));
     if h > 60.0 {
         return None;
     }
     let (qh, ..) = cx.qz(h, cx.kd_cc)?;
     let at = |ae: f64| {
-        let gcp = frame.eval(F, if corner { "GCp5n" } else { "GCp4n" }, &[("Ae", ae)]).ok()?.value;
+        let gcp = wall_gcp(c, frame, b, if corner { "GCp5n" } else { "GCp4n" }, ae)?.value;
         cx.p_cc(qh, gcp).map(f64::abs)
     };
     Some(WallLine { block: b.name.clone(), p10: at(10.0)?, p500: at(500.0)? })
 }
 
+/// A wall coefficient, cut 10% where the engineer takes the figure's note
+/// for roofs of 10° or less.
+pub(crate) fn wall_gcp(c: &DesignCriteria, frame: &Frame, b: &Block, sym: &str, ae: f64) -> Option<Cited> {
+    let g = frame.eval(F, sym, &[("Ae", ae)]).ok()?;
+    if !takes_reduction(c, b) {
+        return Some(g);
+    }
+    let value = 0.9 * g.value;
+    let n = ses_calc::page_sheet::fmt_num;
+    crate::work::hand_titled(frame, "Fig. 30.3-1", "Wall coefficient cut 10%, roof 10° or less", "GCp", "GCp = 0.9*GCp[fig]", format!("GCp = 0.9*{}", n(g.value)), value);
+    Some(Cited { value, ..g })
+}
+
+pub(crate) fn takes_reduction(c: &DesignCriteria, b: &Block) -> bool {
+    c.wind_building.wall_reduction && b.slope_deg() <= 10.0
+}
+
 /// `p` or the 16 psf minimum of its sign (30.2.2), and whether it governs.
-fn at_least(frame: &Frame, p: f64, inward: bool) -> (f64, bool) {
+pub(crate) fn at_least(frame: &Frame, p: f64, inward: bool) -> (f64, bool) {
     let min = frame.eval(F, "pmincc", &[]).map_or(16.0, |m| m.value);
     if p.abs() >= min && (p >= 0.0) == inward { (p, false) } else { (if inward { min } else { -min }, true) }
 }
 
 /// The words for the 16 psf minimum, where it governs.
-fn min_words(governs: bool, p: f64) -> String {
+pub(crate) fn min_words(governs: bool, p: f64) -> String {
     if governs { format!("; {} psf raised to the 16 psf minimum (30.2.2)", fmt(p)) } else { String::new() }
 }
 
 /// Net uplift on a roof past its wall: the zone's suction on top and the
 /// wall's inward coefficient underneath, no internal pressure.
-fn overhang(cx: &Ctx, qh: f64, top: f64, ae: f64) -> Option<(Cited, f64)> {
+pub(crate) fn overhang(cx: &Ctx, qh: f64, top: f64, ae: f64) -> Option<(Cited, f64)> {
     let wall = cx.frame.eval(F, "GCp4p", &[("Ae", ae)]).ok()?.value;
     let p = cx.frame.eval(F, "poh", &[("qh", qh), ("Kd", cx.kd_cc), ("GCpw", wall), ("GCp", top)]).ok()?;
     Some((p, wall))
@@ -218,14 +235,17 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
         return out;
     }
     let parts = structure(c);
+    let feet = |v: Option<f64>, own: f64| v.filter(|v| *v > 0.0).map_or(own, |v| v / 12.0);
+    let (stud_ft, roof_ft) = (feet(wb.stud_spacing_in, STUD_SPACING_FT), feet(wb.roof_spacing_in, ROOF_SPACING_FT));
     let framing = c.building_criteria.pick(crate::definitions::library(), "roof_framing").map(str::to_string);
     for b in &c.building.blocks {
         let k = |f: &str| format!("wind_cc/{}/{f}", b.id);
-        let h = if b.porch { porch_height(&c.building.blocks, b) } else { wind_height(b) };
+        let h = block_height(c, b);
+        let cx = cx.on_block(c, b);
         frame.at(&format!("{}: components and cladding", b.name));
         let Some((qh, _, qc)) = cx.qz(h, cx.kd_cc) else { continue };
         if b.porch {
-            out.pods.push(porch_pod(&cx, b, h, qh, wb.roof_framing_ft2, wb.cc_area_ft2, framing.as_deref()));
+            out.pods.push(porch_pod(&cx, b, h, qh, wb.roof_framing_ft2, wb.cc_area_ft2, framing.as_deref(), roof_ft));
             continue;
         }
         let faces = parts.faces(&b.id);
@@ -234,7 +254,7 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
         let roof = vec![b.id.clone()];
         let roof_label = format!("roof ({})", b.name);
         let (lmin, _) = least_dimension(c, b);
-        let a = frame.eval(F, "a", &[("Lmin", lmin), ("h", h)]).map_or(3.0, |x| x.value);
+        let a = edge_width(c, frame, lmin, h);
         let theta = b.slope_deg();
         let mut lines = vec![
             SheetLine::num(&k("h"), "h", "Mean roof height for wind", h, "ft", "Wind (MWFRS)").cite(cite("26.2")),
@@ -247,8 +267,8 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
             None => Group {
                 key: "wall_framing",
                 label: "Wall framing (studs)",
-                area: framing_area(story, STUD_SPACING_FT),
-                source: format!("stud span {} ft × max(16 in, span/3)", fmt(story)),
+                area: framing_area(story, stud_ft),
+                source: format!("stud span {} ft × max({} in, span/3)", fmt(story), fmt(stud_ft * 12.0)),
             },
         };
         let (span, what) = roof_span(b, framing.as_deref());
@@ -257,8 +277,8 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
             None => Group {
                 key: "roof_framing",
                 label: "Roof framing",
-                area: framing_area(span, ROOF_SPACING_FT),
-                source: format!("{what}: span {} ft × max(24 in, span/3)", fmt(span)),
+                area: framing_area(span, roof_ft),
+                source: format!("{what}: span {} ft × max({} in, span/3)", fmt(span), fmt(roof_ft * 12.0)),
             },
         };
         let cladding = |key: &'static str, label: &'static str| Group { key, label, area: wb.cc_area_ft2.max(1.0), source: "entered".into() };
@@ -289,7 +309,7 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
         if h <= 60.0 {
             for g in &wall_groups {
                 for (zone, label, sym) in [("4p", "zones 4 and 5, inward", "GCp4p"), ("4n", "zone 4 (field), outward", "GCp4n"), ("5n", "zone 5 (corners, width a), outward", "GCp5n")] {
-                    pressure(g, zone, label, by(sym, g.area), &walls, &walls_label, &mut lines);
+                    pressure(g, zone, label, wall_gcp(c, frame, b, sym, g.area), &walls, &walls_label, &mut lines);
                 }
             }
             if theta <= LOW_SLOPE_DEG {
@@ -321,7 +341,7 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
                         }
                         let o = [Side::North, Side::South, Side::East, Side::West].into_iter().map(|s| b.overhang.get(s)).fold(0.0, f64::max);
                         if o > 0.0 {
-                            let ae = framing_area(o, ROOF_SPACING_FT);
+                            let ae = framing_area(o, roof_ft);
                             for (key, label, ae) in [("overhang_framing", "Overhang framing", ae), ("overhang_cladding", "Overhang cladding", wb.cc_area_ft2.max(1.0))] {
                                 for (n, words) in words.iter().enumerate() {
                                     let zone = format!("z{}", n + 1);
@@ -343,7 +363,9 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
                     }
                 }
             }
-            if theta <= 10.0 {
+            if takes_reduction(c, b) {
+                notes.push("Wall GCp is cut 10%: the roof slope is 10° or less (Fig. 30.3-1 note).".into());
+            } else if theta <= 10.0 {
                 notes.push("Wall GCp may be reduced 10% where the roof slope is 10° or less (Fig. 30.3-1 note); not taken (conservative).".into());
             }
         } else {
@@ -355,6 +377,7 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
         out.pods.push(SheetPod { id: format!("cc-{}", b.id), title: format!("{}: components and cladding", b.name), lines, notes });
         out.views.push(zones_view(b, a, zones_at.as_ref()));
     }
+    out.pods.extend(crate::wind_components::pod(c, &cx));
     out
 }
 
@@ -362,7 +385,7 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
 /// under it and there is no internal pressure. It is loaded as a roof
 /// overhang: the roof zone's suction on top, the wall's inward coefficient
 /// underneath.
-fn porch_pod(cx: &Ctx, b: &Block, h: f64, qh: f64, framing_ft2: Option<f64>, cladding_ft2: f64, framing: Option<&str>) -> SheetPod {
+fn porch_pod(cx: &Ctx, b: &Block, h: f64, qh: f64, framing_ft2: Option<f64>, cladding_ft2: f64, framing: Option<&str>, roof_ft: f64) -> SheetPod {
     let frame = cx.frame;
     let k = |f: &str| format!("wind_cc/{}/{f}", b.id);
     let theta = b.slope_deg();
@@ -384,8 +407,8 @@ fn porch_pod(cx: &Ctx, b: &Block, h: f64, qh: f64, framing_ft2: Option<f64>, cla
                 None => ["zone 1", "zone 2 (edges)", "zone 3 (corners)"],
             };
             let (span, what) = roof_span(b, framing);
-            let ae = framing_ft2.map_or(framing_area(span, ROOF_SPACING_FT), |v| v.max(1.0));
-            for (key, label, ae, from) in [("roof_framing", "Porch framing", ae, if framing_ft2.is_some() { "entered".to_string() } else { format!("{what}: span {} ft × max(24 in, span/3)", fmt(span)) }), ("roof_cladding", "Porch cladding", cladding_ft2.max(1.0), "entered".to_string())] {
+            let ae = framing_ft2.map_or(framing_area(span, roof_ft), |v| v.max(1.0));
+            for (key, label, ae, from) in [("roof_framing", "Porch framing", ae, if framing_ft2.is_some() { "entered".to_string() } else { format!("{what}: span {} ft × max({} in, span/3)", fmt(span), fmt(roof_ft * 12.0)) }), ("roof_cladding", "Porch cladding", cladding_ft2.max(1.0), "entered".to_string())] {
                 lines.push(SheetLine::num(&k(&format!("{key}/ae")), "Ae", &format!("{label}: effective wind area"), ae, "ft²", from).cite(frame.cite(F, "26.2")).value_of("wind.effective_area"));
                 for (n, words) in words.iter().enumerate() {
                     let top = match &f {
@@ -494,6 +517,7 @@ mod tests {
     use crate::frame::Adoption;
     use crate::geometry::BuildingGeometry;
     use crate::site::WindExposure;
+    use crate::wind_inputs::{Collects, Place, WindComponent};
 
     fn box_building(adoption: Adoption, eave: f64) -> DesignCriteria {
         let mut c = DesignCriteria::default();
@@ -676,5 +700,75 @@ mod tests {
         let s = wind_cc(&c, &c.frame());
         assert!(line(&s, "wind_cc/b1/roof_cladding/2").is_none());
         assert!(s.pods.iter().flat_map(|p| &p.notes).any(|n| n.contains("30.3-5B")));
+    }
+
+    fn door(c: &mut DesignCriteria, place: Place) {
+        c.wind_building.components = vec![WindComponent { place, ..WindComponent::sized(&[], "Entry", 3.0, 80.0 / 12.0) }];
+    }
+
+    fn at(c: &DesignCriteria, key: &str) -> f64 {
+        line(&wind_cc(c, &c.frame()), &format!("wind_cc/{key}")).unwrap_or_else(|| panic!("no {key}")).value.unwrap()
+    }
+
+    #[test]
+    fn a_door_gets_its_own_pressure_and_its_rating() {
+        let mut c = box_building(Adoption::Ibc2024, 12.0);
+        door(&mut c, Place::Wall5);
+        // 3 ft × 6 ft 8 in = 20 ft², on the figure's log scale.
+        let t = 2.0f64.ln() / 50.0f64.ln();
+        let qk = at(&c, "b1/qh") * 0.85;
+        let (pin, pout) = (qk * (1.0 - 0.3 * t + 0.18), -qk * (1.4 - 0.6 * t + 0.18));
+        assert!((at(&c, "component/c1/ae") - 20.0).abs() < 1e-9);
+        assert!((at(&c, "component/c1/in") - pin).abs() < 1e-9);
+        assert!((at(&c, "component/c1/out") - pout).abs() < 1e-9);
+        assert!((at(&c, "component/c1/out_asd") - 0.6 * pout).abs() < 1e-9);
+        assert!((at(&c, "component/c1/force") + pout * 20.0).abs() < 1e-9);
+        // A member collects over at least a third of its span.
+        c.wind_building.components[0] = WindComponent { collects: Collects::Member, width_ft: 1.0, height_ft: 9.0, ..c.wind_building.components[0].clone() };
+        assert!((at(&c, "component/c1/ae") - 27.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_component_anywhere_takes_the_block_that_pulls_hardest() {
+        let mut c = box_building(Adoption::Ibc2024, 12.0);
+        c.building.blocks.push(Block { x: 60.0, eave_ft: 30.0, length: 40.0, width: 40.0, roof: RoofForm::Flat, pitch: 0.0, ..Block::new("b2", "Tall") });
+        c.building.blocks_edited();
+        door(&mut c, Place::Wall5);
+        let any = at(&c, "component/c1/out");
+        c.wind_building.components[0].block = Some("b2".into());
+        assert_eq!(any, at(&c, "component/c1/out"));
+        c.wind_building.components[0].block = Some("b1".into());
+        assert!(at(&c, "component/c1/out") > any, "less suction on the low block");
+        // A block that was taken out says so and stops nothing.
+        c.wind_building.components[0].block = Some("gone".into());
+        let s = wind_cc(&c, &c.frame());
+        assert!(line(&s, "wind_cc/component/c1/out").is_none());
+        assert!(s.pods.iter().flat_map(|p| &p.notes).any(|n| n.contains("no longer in the building")));
+    }
+
+    #[test]
+    fn a_typed_coefficient_works_where_there_is_no_figure() {
+        // A single slope over 7°: its figures are not in the library.
+        let mut c = box_building(Adoption::Ibc2024, 12.0);
+        c.building = BuildingGeometry::from_parts(crate::parts::Structure::from_blocks(&[Block { roof: RoofForm::Mono, pitch: 3.0, ..Block::new("b1", "Shed") }]));
+        door(&mut c, Place::Roof2);
+        assert!(line(&wind_cc(&c, &c.frame()), "wind_cc/component/c1/out").is_none());
+        // The sign is the sheet's, whichever way it was typed.
+        for g in [1.6, -1.6] {
+            c.wind_building.components[0].gcp_out = Some(g);
+            let want = -(at(&c, "b1/qh") * 0.85 * (1.6 + 0.18));
+            assert!((at(&c, "component/c1/out") - want).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn the_wall_note_and_the_spacings_are_the_engineers_choice() {
+        let mut c = box_building(Adoption::Ibc2024, 12.0);
+        let qk = at(&c, "b1/qh") * 0.85;
+        c.wind_building.wall_reduction = true;
+        assert!((at(&c, "b1/wall_cladding/5n") + qk * (0.9 * 1.4 + 0.18)).abs() < 1e-9);
+        // 60 in is more than a third of the 12 ft story.
+        c.wind_building.stud_spacing_in = Some(60.0);
+        assert!((at(&c, "b1/wall_framing/ae") - 60.0).abs() < 1e-9);
     }
 }

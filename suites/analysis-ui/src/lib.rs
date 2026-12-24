@@ -34,6 +34,7 @@ mod suite;
 mod textbook;
 mod tree;
 mod wind_criteria;
+mod wind_inputs;
 mod special_shearwall;
 mod wall_stud;
 mod wood_beam;

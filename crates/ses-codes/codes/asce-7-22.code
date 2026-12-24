@@ -156,6 +156,14 @@ sym gG2 GCp[2] wind.gcp
 sym GCpw GCp[wall] wind.gcp
 sym poh p[oh] wind.overhang_uplift
 sym pmincc p[min,cc] wind.p_min_cc
+sym Aog Aog wind.opening_area
+sym Vi Vi wind.internal_volume
+sym Ri Ri wind.volume_reduction
+sym GCpnw GCpn[ww] wind.parapet_gcpn
+sym GCpnl GCpn[lw] wind.parapet_gcpn
+sym ftor f[T] wind.torsion_share
+sym fdir f[2] wind.torsion_share
+sym edir e/B wind.torsion_eccentricity
 sym z1 GCpf[1] wind.gcpf
 sym z2 GCpf[2] wind.gcpf
 sym z3 GCpf[3] wind.gcpf
@@ -843,6 +851,12 @@ tab 26.13-1 | Internal pressure coefficient GCpi
   row partially_open | 0.18
   row enclosed | 0.18
   note values are plus and minus
+sec 26.13.1 | Reduction factor for large-volume buildings ?
+eq 26.13-1 | Reduction factor for a partially enclosed building with one large space ?
+  expr Ri = min(0.5*(1 + 1/sqrt(1 + Vi/(22800*Aog))), 1)
+  golden Vi=0 Aog=100 -> Ri=1
+  golden Vi=6840000 Aog=100 -> Ri=0.75
+  note multiplies GCpi of a partially enclosed building with a single unpartitioned volume Vi; Aog is all openings in walls and roof
 ch 27 | Wind loads on buildings: main wind force resisting system (directional procedure)
 sec 27.1.5 | Minimum design wind loads ?
   expr pminw = 16
@@ -875,6 +889,18 @@ sec 27.3.3 | Roof overhangs ?
   expr Cpoh = 0.8
   golden -> Cpoh=0.8
   note positive pressure on the bottom surface of windward roof overhangs, combined with the top-surface pressures
+sec 27.3.4 | Parapets, directional procedure ?
+  expr GCpnw = 1.5
+  golden -> GCpnw=1.5
+  expr GCpnl = -1.0
+  golden -> GCpnl=-1
+  note net of front and back of the parapet, with the velocity pressure at the top of the parapet
+fig 27.3-8 | Design wind load cases ?
+  expr fdir = 0.75
+  golden -> fdir=0.75
+  expr edir = 0.15
+  golden -> edir=0.15
+  note case 2: three quarters of the wind with a torsional moment from an eccentricity of 0.15 of the width
 ch 28 | Wind loads on buildings: main wind force resisting system (envelope procedure)
 sec 28.1 | Scope (low-rise buildings) ?
 eq 28.3-1 | Design wind pressure, envelope procedure ?
@@ -893,7 +919,15 @@ fig 28.3-1 | External pressure coefficients GCpf, low-rise ?
   expr a = max(min(0.1*Lmin, 0.4*h), 0.04*Lmin, 3)
   golden Lmin=40 h=15 -> a=4
   golden Lmin=20 h=15 -> a=3
+  expr ftor = 0.25
+  golden -> ftor=0.25
   note case A is wind across the ridge (theta interpolates; 0 to 5 deg as 5), case B along it; zones 5 and 6 in case B only; end zones E span 2a; our encoding, check against the figure
+sec 28.3.2 | Parapets, envelope procedure ?
+  expr GCpnw = 1.5
+  golden -> GCpnw=1.5
+  expr GCpnl = -1.0
+  golden -> GCpnl=-1
+  note net of front and back of the parapet, with the velocity pressure at the top of the parapet
 sec 28.3.3 | Roof overhangs ?
   expr GCpoh = 0.7
   golden -> GCpoh=0.7

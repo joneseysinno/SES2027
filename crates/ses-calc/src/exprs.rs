@@ -127,42 +127,95 @@ pub fn names(schema: &Schema, input: &Value) -> Vec<Name> {
     out
 }
 
-/// Where a criteria value's name points: not an input path.
+/// Where a project value's name points: not an input path.
 pub const CRITERIA: &str = "criteria:";
 
-/// The project's design criteria values as names every sheet may use
-/// (aj, 2026-12-22: "global symbols for the design criteria values"):
-/// `(key, label, value, unit)`, keyed `snow/pg`, `seismic/sds`,
-/// `material/fc`. A value goes by the last part of its key (`pg`, `sds`,
-/// `fc`), or its whole key (`surface_roof_dead`) when that is taken.
-/// The sheet's own names win over these.
-pub fn criteria_names(values: &[(String, String, f64, String)], sheet: &[Name]) -> Vec<Name> {
-    let mut count: BTreeMap<String, usize> = BTreeMap::new();
-    for (key, ..) in values {
-        if let Some(last) = key.rsplit('/').next() {
-            *count.entry(last.to_string()).or_default() += 1;
+/// One value every sheet of the project may use: a design criteria value
+/// (`seismic/sds`), or a result another sheet gives
+/// (`roof_trusses/left/dead`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectValue {
+    pub key: String,
+    pub label: String,
+    pub value: f64,
+    pub unit: String,
+    /// It denotes a quantity of the code library. Of two values that would
+    /// share a short name, one that does wins over one that does not.
+    pub typed: bool,
+}
+
+/// The name of a project value that never changes with what else the
+/// project holds: its whole key (`seismic/sds` is `seismic_sds`).
+pub fn full_name(key: &str) -> Option<String> {
+    let full: String = key.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    ses_formula::is_name(&full).then_some(full)
+}
+
+/// The project's values as names every sheet may use (aj, 2026-12-22:
+/// "global symbols for the design criteria values"). Each goes by its whole
+/// key (`seismic_sds`), which is what a link writes, and by the last part of
+/// it (`sds`) while that names one value only. The sheet's own names win.
+pub fn project_names(values: &[ProjectValue], sheet: &[Name]) -> Vec<Name> {
+    fn last(key: &str) -> &str {
+        key.rsplit('/').next().unwrap_or(key)
+    }
+    let mut count: BTreeMap<(&str, bool), usize> = BTreeMap::new();
+    for v in values {
+        *count.entry((last(&v.key), v.typed)).or_default() += 1;
+    }
+    let alone = |v: &ProjectValue| {
+        let of = |typed| count.get(&(last(&v.key), typed)).copied().unwrap_or(0);
+        if v.typed { of(true) == 1 } else { of(true) == 0 && of(false) == 1 }
+    };
+    // Two values whose whole keys read the same name neither: an expression
+    // using it stops and says so, instead of taking one of them.
+    let mut fulls: BTreeMap<String, usize> = BTreeMap::new();
+    for full in values.iter().filter_map(|v| full_name(&v.key)) {
+        *fulls.entry(full).or_default() += 1;
+    }
+    let mut taken: BTreeSet<String> = sheet.iter().map(|n| n.name.clone()).collect();
+    let mut out: Vec<Name> = Vec::new();
+    let mut add = |name: String, v: &ProjectValue| {
+        if taken.insert(name.clone()) {
+            out.push(Name {
+                name,
+                path: format!("{CRITERIA}{}", v.key),
+                label: v.label.clone(),
+                unit: v.unit.clone(),
+                value: Some(v.value),
+            });
+        }
+    };
+    for v in values {
+        if let Some(full) = full_name(&v.key).filter(|f| fulls.get(f) == Some(&1)) {
+            add(full, v);
         }
     }
-    let mut out: Vec<Name> = Vec::new();
-    for (key, label, value, unit) in values {
-        let last = key.rsplit('/').next().unwrap_or(key);
-        let full: String = key.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-        let name = if count.get(last) == Some(&1) && ses_formula::is_name(last) { last.to_string() } else { full };
-        if !ses_formula::is_name(&name)
-            || sheet.iter().any(|n| n.name == name)
-            || out.iter().any(|n| n.name == name)
-        {
-            continue;
+    for v in values {
+        if alone(v) && ses_formula::is_name(last(&v.key)) && !fulls.contains_key(last(&v.key)) {
+            add(last(&v.key).to_string(), v);
         }
-        out.push(Name {
-            name,
-            path: format!("{CRITERIA}{key}"),
-            label: label.clone(),
-            unit: unit.clone(),
-            value: Some(*value),
-        });
     }
     out
+}
+
+/// Every name the expressions in `exprs` use.
+pub fn used_names(exprs: &Exprs) -> BTreeSet<String> {
+    exprs.values().filter_map(|src| units::parse_qty(src).ok()).flat_map(|e| e.names()).collect()
+}
+
+/// The keys of the project values `exprs` name at places `input` has, by the
+/// name each was written with. `globals` is [`project_names`].
+pub fn project_values_used(schema: &Schema, input: &Value, exprs: &Exprs, sheet: &[Name], globals: &[Name]) -> BTreeMap<String, String> {
+    let here: Exprs = exprs.iter().filter(|(p, _)| target(schema, input, p).is_some()).map(|(p, e)| (p.clone(), e.clone())).collect();
+    used_names(&here)
+        .into_iter()
+        .filter(|n| !sheet.iter().any(|s| s.name == *n))
+        .filter_map(|n| {
+            let g = globals.iter().find(|g| g.name == n)?;
+            Some((n, g.path.strip_prefix(CRITERIA)?.to_string()))
+        })
+        .collect()
 }
 
 /// Where a worked-out number's name points: not an input path.
@@ -328,8 +381,11 @@ fn write(input: &mut Value, path: &str, at: &Target<'_>, value: f64) -> Option<S
     crate::schema::set(input, &path, value).then_some(path)
 }
 
-fn qty(value: f64, unit: &str) -> Qty {
-    match units::unit(unit) {
+/// A stored number as a quantity. Seismic accelerations are kept as a
+/// fraction of gravity and used as plain numbers (SDS in Cs = SDS/(R/Ie)),
+/// so `g` is no unit here: SDS from the criteria fits an SDS box.
+pub fn qty(value: f64, unit: &str) -> Qty {
+    match units::unit(unit).filter(|u| u.name != "g") {
         Some(u) => Qty::of(value, u),
         // A unit the formula language does not know (kN, mph, in²): the
         // number as it is stored.
@@ -356,7 +412,7 @@ pub fn apply(schema: &Schema, input: &mut Value, exprs: &Exprs) -> Result<Vec<St
 }
 
 /// [`apply`], with `globals` (the project's criteria values,
-/// [`criteria_names`]) as names too.
+/// [`project_names`]) as names too.
 pub fn apply_with(
     schema: &Schema,
     input: &mut Value,
@@ -464,7 +520,8 @@ fn work(
         // A name that is not an input is still an error naming it.
         match read(src, &at.unit, &vars) {
             Ok(v) => {
-                if at.value != Some(v)
+                let v = clean(v);
+                if !at.value.is_some_and(|now| same(now, v))
                     && let Some(p) = write(input, path, at, v)
                     && !changed.contains(&p)
                 {
@@ -475,6 +532,18 @@ fn work(
         }
     }
     if problems.is_empty() { Ok(changed) } else { Err(problems) }
+}
+
+/// `v` without the dust of unit conversion: 1920 lb, not 1919.9999999999998.
+fn clean(v: f64) -> f64 {
+    format!("{v:.12e}").parse().unwrap_or(v)
+}
+
+/// Whether two numbers are one but for that dust. A number read back from
+/// JSON may be off in its last bit; taken for a change, it would be saved,
+/// read back and saved again without end.
+fn same(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-11 * a.abs().max(b.abs())
 }
 
 /// Parser messages quote the whole text first (`` `L/2`: unexpected ``);
@@ -520,7 +589,7 @@ pub fn worked_with(schema: &Schema, all: &[Name], path: &str, src: &str) -> Opti
     let numbers = e.map_names(&|n: &str| {
         let x = all.iter().find(|x| x.name == n)?;
         let v = x.value?;
-        Some(match units::unit(&x.unit) {
+        Some(match units::unit(&x.unit).filter(|u| u.name != "g") {
             Some(u) => ses_formula::Expr::Qty(v, u.name),
             None => ses_formula::Expr::Num(v),
         })
@@ -743,21 +812,63 @@ mod tests {
         assert!(p[0].why.contains("does not settle"), "{p:?}");
     }
 
+    fn value(key: &str, value: f64, unit: &str, typed: bool) -> ProjectValue {
+        ProjectValue { key: key.into(), label: key.into(), value, unit: unit.into(), typed }
+    }
+
     #[test]
-    fn criteria_values_are_names_on_every_sheet() {
+    fn project_values_are_names_on_every_sheet() {
         let s = schema();
         let values = vec![
-            ("snow/pg".to_string(), "Ground snow load".to_string(), 43.0, "psf".to_string()),
-            ("material/fc".to_string(), "f'c".to_string(), 2500.0, "psi".to_string()),
-            ("surface/roof/dead".to_string(), "Roof dead".to_string(), 15.0, "psf".to_string()),
-            ("surface/floor/dead".to_string(), "Floor dead".to_string(), 10.0, "psf".to_string()),
+            value("snow/pg", 43.0, "psf", true),
+            value("material/fc", 2500.0, "psi", true),
+            value("surface/roof/dead", 15.0, "psf", true),
+            value("surface/floor/dead", 10.0, "psf", true),
         ];
         let mut input = serde_json::json!({"opening_ft": 8, "bearing_in": 3, "snow_psf": 0, "pg": 30});
-        let g = criteria_names(&values, &names(&s, &input));
+        let g = project_names(&values, &names(&s, &input));
         let n: Vec<&str> = g.iter().map(|n| n.name.as_str()).collect();
-        // The sheet's own pg wins; two "dead" take their whole key.
-        assert_eq!(n, vec!["fc", "surface_roof_dead", "surface_floor_dead"]);
-        apply_with(&s, &mut input, &exprs(&[("/snow_psf", "surface_roof_dead + 5 psf")]), &g).unwrap();
+        // The sheet's own pg wins over the short name; two "dead" have none.
+        assert_eq!(n, vec!["snow_pg", "material_fc", "surface_roof_dead", "surface_floor_dead", "fc"]);
+        let e = exprs(&[("/snow_psf", "surface_roof_dead + 5 psf"), ("/loads/7/w", "fc")]);
+        apply_with(&s, &mut input, &e, &g).unwrap();
         assert!((input["snow_psf"].as_f64().unwrap() - 20.0).abs() < 1e-9);
+        // What it read, for the graph; the row that is gone reads nothing.
+        let used = project_values_used(&s, &input, &e, &names(&s, &input), &g);
+        assert_eq!(used, BTreeMap::from([("surface_roof_dead".to_string(), "surface/roof/dead".to_string())]));
+        // The project's pg is still in reach by its whole key.
+        apply_with(&s, &mut input, &exprs(&[("/snow_psf", "0.7*snow_pg")]), &g).unwrap();
+        assert!((input["snow_psf"].as_f64().unwrap() - 30.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_short_name_stays_with_the_value_that_had_it() {
+        // Another sheet line, or a result of another sheet, that ends the
+        // same way does not take `sds` away from the expressions using it.
+        let values = vec![value("seismic/sds", 0.52, "g", true), value("seismic_building/sds", 0.52, "g", false), value("b1/r", 9.0, "lb", false)];
+        let g = project_names(&values, &[]);
+        assert_eq!(g.iter().find(|n| n.name == "sds").map(|n| n.path.as_str()), Some("criteria:seismic/sds"));
+        assert!(g.iter().any(|n| n.name == "seismic_building_sds"));
+        assert!(g.iter().any(|n| n.name == "r"));
+    }
+
+    #[test]
+    fn sds_fits_an_sds_box() {
+        // S_DS is a fraction of gravity: a plain number, not an acceleration.
+        let mut s = schema();
+        s.inputs.push(InputSpec::new("/sds_in", "SDS", "g", Kind::number(Dim::Ratio, "")));
+        s.inputs.push(InputSpec::new("/sds_g", "SDS", "g", Kind::number(Dim::Ratio, "g")));
+        let mut input = serde_json::json!({"opening_ft": 8, "bearing_in": 3, "snow_psf": 0, "pg": 30, "sds_in": 0, "sds_g": 0});
+        let g = project_names(&[value("seismic/sds", 0.52, "g", true)], &names(&s, &input));
+        apply_with(&s, &mut input, &exprs(&[("/sds_in", "seismic_sds"), ("/sds_g", "seismic_sds")]), &g).unwrap();
+        assert_eq!((input["sds_in"].as_f64(), input["sds_g"].as_f64()), (Some(0.52), Some(0.52)));
+    }
+
+    #[test]
+    fn a_number_read_back_is_not_a_change() {
+        assert_eq!(clean(1919.9999999999998), 1920.0);
+        assert_eq!(clean(-0.0), 0.0);
+        assert!(same(1919.9999999999998, 1920.0) && same(0.0, 0.0));
+        assert!(!same(1920.0, 1920.0001) && !same(0.0, 1e-9));
     }
 }

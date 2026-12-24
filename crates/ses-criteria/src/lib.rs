@@ -16,6 +16,8 @@ mod seismic_pictures;
 pub mod wind_building;
 pub mod wind_cc;
 mod wind_audit;
+mod wind_components;
+pub mod wind_inputs;
 mod wind_views;
 pub mod loads;
 pub mod sheet;
@@ -48,6 +50,7 @@ pub use values::{CriteriaValue, criteria_values, criteria_values_in};
 pub use work::{CriteriaWork, criteria_work};
 pub use frame::{Adoption, Cite, Cited, Frame, Worked, criteria_site_is_utah, site_is_utah};
 pub use wind_building::{WindBuildingSheet, WindMethod, evaluate_wind_building, wind_building};
+pub use wind_inputs::{BlockWindEntry, Collects, ExposureFrom, Place, Topography, Torsion, WindComponent, WindEntered};
 pub use wind_cc::{WallLine, WindCcSheet, evaluate_wind_cc, wall_line, wind_cc};
 pub use seismic_building::{
     DiaphragmForce, ItemWeight, SeismicBuildingCriteria, SeismicBuildingSheet, StoryItem, StoryLevel, WeightComponent, WeightFrom, WeightPiece,

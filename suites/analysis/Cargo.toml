@@ -20,6 +20,7 @@ ses-criteria = { workspace = true }
 ses-system = { workspace = true }
 ses-system-store = { workspace = true, optional = true }
 ses-framing = { workspace = true }
+ses-hardware = { workspace = true }
 ses-codes = { workspace = true }
 ses-book = { workspace = true }
 ses-report = { workspace = true }
