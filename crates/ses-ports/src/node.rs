@@ -424,8 +424,15 @@ pub mod spaces {
     // Drafting: one of the systems a project's drawn assemblies are in,
     // bearing or lateral (ADR 0144). Content-addressed by (project,
     // function). `draft.system_of` (system, project), `draft.in_system`
-    // (thing, system). Do not `alloc_node`. Next free id: 85.
+    // (thing, system). Do not `alloc_node`.
     pub const BUILDING_SYSTEM: SpaceDecl = SpaceDecl::new(84, "building_system");
+
+    // A camera kept in a pulled drawing (ADR 0145): the eye, what it looks
+    // at and its lens, in the axes of what it is held to.
+    // `draft.view_of` (view, drawing); `draft.looks_at` (view, at), attr
+    // `face`: the piece or detail it is held to (none: the ground).
+    // Allocated. Next free id: 86.
+    pub const PULL_VIEW: SpaceDecl = SpaceDecl::new(85, "pull_view");
 }
 
 #[cfg(test)]

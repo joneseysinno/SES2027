@@ -88,6 +88,10 @@ pub enum Edit {
     Change(Detail),
     /// Bring every place still on an older version to detail `id`.
     Renew(u32),
+    /// Use a view of one joint at every place of its detail (ADR 0145).
+    ViewEverywhere(u32),
+    NameView(u32, String),
+    DropView(u32),
 }
 
 fn q(l: Length) -> f64 {
@@ -422,8 +426,12 @@ impl Drawing {
                         self.add_detail(Detail { was: None, ..new });
                     }
                 }
+                self.mend_views(&[]);
                 Ok(0)
             }
+            Edit::ViewEverywhere(id) => self.view_everywhere(id),
+            Edit::NameView(id, name) => self.name_view(id, &name).map(|_| 0),
+            Edit::DropView(id) => self.drop_view(id).map(|_| 0),
             Edit::Renew(id) => {
                 let to = self.detail(id).cloned().ok_or("That detail is gone")?;
                 let old: Vec<(u32, bool)> = self
