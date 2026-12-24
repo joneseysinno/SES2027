@@ -1,4 +1,4 @@
-# 0166 Shear walls share by deflection, and corner straps have a length
+# 0168 Shear walls share by deflection, and corner straps have a length
 
 Status: Accepted 2026-12-24 (aj: "on all the shear wall sheets, we want to use the deflection method to determine the shear per segment. wider segment will be stiffer"; "on the force transfer around opening, can we calculate a sub-region that will give us the length the corners straps need to extend into the wall before forces are developed to the sheathing strength").
 

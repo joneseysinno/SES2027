@@ -47,6 +47,22 @@ pub struct ValueRec {
     /// Where the number came from ("entered", "ASCE 7-22 §7.3").
     #[n(4)]
     pub source: String,
+    /// What the value belongs to, as a list of values heads it ("Great
+    /// room: main wind force resisting system", "Left end").
+    #[n(5)]
+    pub group: Option<String>,
+}
+
+impl ValueRec {
+    /// Nothing a reader works with differs. A group alone is no reason to
+    /// rewrite a value: that would mark every sheet that read it stale.
+    fn same(&self, new: &ValueRec) -> bool {
+        self.key == new.key
+            && self.label == new.label
+            && self.value == new.value
+            && self.unit == new.unit
+            && self.source == new.source
+    }
 }
 
 /// What an owner wants its values to be.
@@ -54,7 +70,10 @@ pub struct ValueRec {
 pub struct WantedValue {
     pub key: String,
     pub label: String,
-    /// Quantity concept id (`concrete.fc`).
+    /// What the value belongs to, for lists of values.
+    pub group: String,
+    /// Quantity concept id (`concrete.fc`). Empty: the value denotes no
+    /// quantity of the library, so it is used by name only.
     pub concept: String,
     pub value: f64,
     pub unit: String,
@@ -73,6 +92,8 @@ pub struct SharedValue {
     pub node: NodeRef,
     pub key: String,
     pub label: String,
+    /// What the value belongs to; empty for one written before groups.
+    pub group: String,
     pub concept: Option<String>,
     pub value: f64,
     pub unit: String,
@@ -96,6 +117,7 @@ pub fn read_value(graph: &dyn Graph, node: &NodeRef) -> GraphResult<Option<Share
         node: *node,
         key: rec.key,
         label: rec.label,
+        group: rec.group.unwrap_or_default(),
         concept,
         value: rec.value,
         unit: rec.unit,
@@ -204,15 +226,19 @@ pub fn sync_values_keyed(
     let mut ops = Vec::new();
     let mut kept = std::collections::HashSet::new();
     for w in wanted {
-        let quantity = index.quantity(&w.concept).ok_or_else(|| {
-            GraphError::Invalid(format!("'{}' names unknown quantity '{}'", w.key, w.concept))
-        })?;
+        let quantity = match w.concept.as_str() {
+            "" => None,
+            c => Some(index.quantity(c).ok_or_else(|| {
+                GraphError::Invalid(format!("'{}' names unknown quantity '{c}'", w.key))
+            })?),
+        };
         let rec = ValueRec {
             key: w.key.clone(),
             label: w.label.clone(),
             value: w.value,
             unit: w.unit.clone(),
             source: w.source.clone(),
+            group: (!w.group.is_empty()).then(|| w.group.clone()),
         };
         // Cite only provisions the graph holds (a library not seeded yet,
         // or a locator the database copy dropped, is skipped).
@@ -234,7 +260,7 @@ pub fn sync_values_keyed(
             Some((node, old)) => {
                 kept.insert(*node);
                 nodes.insert(w.key.clone(), *node);
-                if *old != rec {
+                if !old.same(&rec) {
                     ops.push(Op::put_cbor(*node, &rec)?);
                 }
                 if cites_of(graph, node)? != cites {
@@ -254,11 +280,12 @@ pub fn sync_values_keyed(
                     ops.extend(from.iter().map(|f| Op::Link(from_edge(*node, *f))));
                 }
                 let denotes = graph.edges_at(node, Some(kinds::DENOTES))?;
-                if !(denotes.len() == 1 && denotes[0].role("quantity") == Some(quantity)) {
+                let have: Vec<_> = denotes.iter().map(|e| e.role("quantity")).collect();
+                if have != quantity.map(Some).into_iter().collect::<Vec<_>>() {
                     for e in denotes {
                         ops.push(Op::Unlink(e.id));
                     }
-                    ops.push(Op::Link(denotes_edge(*node, quantity)));
+                    ops.extend(quantity.map(|q| Op::Link(denotes_edge(*node, q))));
                 }
             }
             None => {
@@ -269,7 +296,7 @@ pub fn sync_values_keyed(
                     kinds::VALUE_OF,
                     vec![Endpoint::new("owner", owner), Endpoint::new("value", node)],
                 )));
-                ops.push(Op::Link(denotes_edge(node, quantity)));
+                ops.extend(quantity.map(|q| Op::Link(denotes_edge(node, q))));
                 ops.extend(cites.iter().map(|p| Op::Link(cites_edge(node, *p))));
                 ops.extend(from.iter().map(|f| Op::Link(from_edge(node, *f))));
             }
@@ -395,6 +422,7 @@ mod tests {
         WantedValue {
             key: key.into(),
             label: key.into(),
+            group: String::new(),
             concept: concept.into(),
             value,
             unit: "psi".into(),
@@ -452,6 +480,24 @@ mod tests {
         let (_, index) = seed(&g, &LIBRARY).unwrap();
         let project = g.alloc_node(OWNER).unwrap();
         assert!(sync_values(&g, project, VALUES, &index, &[w("x", "made.up", 1.0)]).is_err());
+    }
+
+    #[test]
+    fn a_value_may_denote_nothing_and_a_group_alone_moves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let g = GraphDb::open(dir.path()).unwrap();
+        g.declare(&[CODE_LIBRARY, OWNER, VALUES]).unwrap();
+        let (_, index) = seed(&g, &LIBRARY).unwrap();
+        let project = g.alloc_node(OWNER).unwrap();
+        g.apply(vec![Op::Put { node: project, payload: vec![0], tags: vec![] }]).unwrap();
+        let mut v = w("block/b1/eave", "", 12.0);
+        g.apply(sync_values(&g, project, VALUES, &index, &[v.clone()]).unwrap()).unwrap();
+        assert_eq!(values_of(&g, &project).unwrap()[0].concept, None);
+        v.group = "Garage".into();
+        assert!(sync_values(&g, project, VALUES, &index, &[v.clone()]).unwrap().is_empty());
+        v.value = 13.0;
+        g.apply(sync_values(&g, project, VALUES, &index, &[v]).unwrap()).unwrap();
+        assert_eq!(values_of(&g, &project).unwrap()[0].group, "Garage");
     }
 
     #[test]

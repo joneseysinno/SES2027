@@ -35,7 +35,7 @@ fn backing(width: f64) -> f64 {
 
 /// A strap over each corner: half its length along the header above the
 /// opening, and along the sill below it when there is wall there; and as far
-/// into the wall beside it as its check says, `reach` (ADR 0166), its start
+/// into the wall beside it as its check says, `reach` (ADR 0168), its start
 /// side and its end side. Blocking backs that part. `holes` are in order; `front`
 /// is the face at y = 0, otherwise the straps are on the other one.
 pub fn lay(holes: &[Hole], reach: &[[f64; 2]], strap: Strap, wall: &Wall, front: bool) -> Laid {

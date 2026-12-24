@@ -126,7 +126,9 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         )))
         .with_source(Arc::new(suite_analysis::server::CriteriaSource::new(
             graph.clone(),
-        ))),
+        )))
+        // One change moves every sheet downstream of it (ADR 0163).
+        .with_auto_refresh(),
     );
 
     let analysis = Arc::new(

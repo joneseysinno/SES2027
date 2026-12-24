@@ -74,6 +74,13 @@ pub trait Method: Send + Sync {
         &[]
     }
 
+    /// The results other sheets of the project may use, by name
+    /// ([`crate::gives`]). `result` may have been kept by an older minor
+    /// version: leave out what is not in it.
+    fn gives(&self, _input: &Value, _result: &Value) -> Vec<crate::Give> {
+        Vec::new()
+    }
+
     /// Inputs that may be linked to shared values (design criteria) instead
     /// of typed in. See [`LinkField`].
     fn links(&self) -> &'static [LinkField] {
