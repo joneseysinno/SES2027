@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1224 provisions, 266 equations (each with golden cases), 1433 table rows.
+Library: 15 editions, 1236 provisions, 281 equations (each with golden cases), 1477 table rows.
 
 ## ASCE 7-16
 
@@ -48,8 +48,15 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **28.1** Scope (low-rise buildings): number or title
 - **Fig. 28.3-1** External pressure coefficients GCpf, low-rise: number or title
 - **28.3.3** Roof overhangs: number or title
+- **30.2.2** Minimum design wind pressures, components and cladding: number or title
 - **Fig. 30.3-1** External pressure coefficients GCp, walls, h up to 60 ft: number or title
 - **Fig. 30.3-2A** External pressure coefficients GCp, roofs up to 7 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2B** External pressure coefficients GCp, gable roofs over 7 to 20 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2C** External pressure coefficients GCp, gable roofs over 20 to 27 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2D** External pressure coefficients GCp, gable roofs over 27 to 45 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2E** External pressure coefficients GCp, hip roofs over 7 to 20 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2F** External pressure coefficients GCp, hip roofs over 20 to 27 deg, h up to 60 ft: number or title
+- **30.10** Roof overhangs, components and cladding: number or title
 
 ## ASCE 7-22
 
@@ -109,9 +116,17 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **Eq. 28.3-1** Design wind pressure, envelope procedure: number or title
 - **Fig. 28.3-1** External pressure coefficients GCpf, low-rise: number or title
 - **28.3.3** Roof overhangs: number or title
+- **30.2.2** Minimum design wind pressures, components and cladding: number or title
 - **Eq. 30.3-1** Design wind pressure, components and cladding, low-rise: number or title
 - **Fig. 30.3-1** External pressure coefficients GCp, walls, h up to 60 ft: number or title
 - **Fig. 30.3-2A** External pressure coefficients GCp, roofs up to 7 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2B** External pressure coefficients GCp, gable roofs over 7 to 20 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2C** External pressure coefficients GCp, gable roofs over 20 to 27 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2D** External pressure coefficients GCp, gable roofs over 27 to 45 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2E** External pressure coefficients GCp, hip roofs over 7 to 20 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2F** External pressure coefficients GCp, hip roofs over 20 to 27 deg, h up to 60 ft: number or title
+- **Fig. 30.3-2G** External pressure coefficients GCp, hip roofs at 45 deg, h up to 60 ft: number or title
+- **30.7** Roof overhangs, components and cladding: number or title
 - **32.6** Tornado directionality: number or title
 - **Table 32.6-1** Tornado directionality factor KdT: number or title
 - withdrawn **7.4.2**: warm and cold roof split withdrawn: the Cs curve is chosen by Ct (Fig. 7.4-1 a, b, c)
@@ -120,6 +135,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - withdrawn **Table 11.4-1**: Fa table withdrawn: multi-period spectra come from the ASCE hazard tool
 - withdrawn **Table 11.4-2**: Fv table withdrawn: multi-period spectra come from the ASCE hazard tool
 - withdrawn **Table 20.3-1**: site classification table renumbered and expanded to nine classes
+- withdrawn **30.10**: components and cladding overhang figures over 7 deg withdrawn: the roof zone and the wall under it are added (30.7)
 
 Computed differences from ASCE 7-16:
 
@@ -264,9 +280,6 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; di
 - **12.5.3** Diaphragm factor, Cdi: number or title
 - **15.3** Built-up columns: number or title
 - **15.3.2** Column stability factor for built-up columns: number or title
-- **15.3.3** Nailed built-up columns: number or title; note: nails driven from alternate sides, through every lamination and at least 3/4 of the outermost; end distance 15D to 18D; spacing in a row 20D to 6 tmin; rows 10D to 20D apart; edge distance 5D to 20D; two rows or more where the face is wider than 3 tmin
-- **15.3.4** Bolted built-up columns: number or title; note: washers and tight nuts; end distance 7D to 8.4D (softwood); spacing in a row 4D to 6 tmin; rows 1.5D to 10D apart; edge distance 1.5D to 10D; two rows or more where the face is wider than 3 tmin
-- **15.4.1** General equations, eccentric load with side loads: number or title; note: (fc/Fc')^2 + a1/[Fb1'(1 - fc/FcE1)] + a2/[Fb2'(1 - fc/FcE2 - (a1/FbE)^2)] <= 1.0, with a1 = fb1 + fc(6 e1/d1)(1 + 0.234 fc/FcE1) and a2 = fb2 + fc(6 e2/d2)[1 + 0.234 fc/FcE2 + 0.234 (a1/FbE)^2]; also fc/FcE2 + (a1/FbE)^2 < 1.0
 - **16** Fire design of wood members: change: fire design provisions revised
 - **Table 4A** Reference design values for visually graded dimension lumber: number or title; row `HF Const` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 975, 600, 150, 405, 1550, 1300000, 470000
 - **Table 4C** Reference design values for mechanically graded dimension lumber: number or title; row `1800f-1.5E` → Fb, Ft, Fc, E, Emin = 1800, 1300, 1750, 1500000, 760000; row `1800f-1.6E` → Fb, Ft, Fc, E, Emin = 1800, 1175, 1750, 1600000, 810000

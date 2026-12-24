@@ -13,6 +13,8 @@ pub mod roof_snow;
 pub mod seismic_building;
 pub mod wind_building;
 pub mod wind_cc;
+mod wind_audit;
+mod wind_views;
 pub mod loads;
 pub mod sheet;
 pub mod site;
