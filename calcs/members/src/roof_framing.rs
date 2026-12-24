@@ -73,6 +73,18 @@ impl Method for RoofFramingCalc {
         LINKS
     }
 
+    fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        let ends = [("left", "Left bearing"), ("right", "Right bearing")];
+        for (i, (key, name)) in ends.into_iter().enumerate() {
+            let at = |list: &str| result.get(list).and_then(|l| l.get(i)).cloned().unwrap_or_default();
+            g.cases(&at("links"), key, &format!("{name}, one member"), "lb");
+            g.cases(&at("links_plf"), &format!("{key}_along"), &format!("{name}, along the wall"), "plf");
+            g.read(result, &format!("/uplift/{i}"), &format!("{key}/uplift"), &format!("{name}, one member"), "Net uplift, ASD, up positive", "lb");
+        }
+        g.list()
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(RoofInput::default()).unwrap_or(Value::Object(Default::default()))
     }

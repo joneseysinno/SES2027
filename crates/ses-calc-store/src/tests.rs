@@ -16,6 +16,8 @@ use ses_ports::{
 use crate::dto::*;
 use crate::{CalcStore, PortSource, Resolved, kinds, used_as_input};
 
+mod project;
+
 const CRITERIA_SPACE: SpaceDecl = spaces::ANALYSIS_CRITERIA;
 
 /// `y = x * factor + criteria.offset`. Version 1 named the input `a`;
@@ -239,6 +241,7 @@ fn new(input: Value) -> NewNode {
         title: String::new(),
         input: Some(input),
         links: None,
+        ..NewNode::default()
     }
 }
 
@@ -634,6 +637,7 @@ impl Linked {
             .map(|(k, c, v, u)| ses_codes::WantedValue {
                 key: (*k).into(),
                 label: (*k).into(),
+                group: String::new(),
                 concept: (*c).into(),
                 value: *v,
                 unit: (*u).into(),
@@ -666,6 +670,7 @@ fn footing() -> NewNode {
         title: String::new(),
         input: None,
         links: None,
+        ..NewNode::default()
     }
 }
 
@@ -946,6 +951,7 @@ fn a_named_diaphragm_is_read_and_the_wall_goes_stale_when_it_changes() {
                 title: "Roof".into(),
                 input: Some(json!({ "reaction": 12.0 })),
                 links: None,
+                ..NewNode::default()
             },
         )
         .unwrap();
@@ -961,6 +967,7 @@ fn a_named_diaphragm_is_read_and_the_wall_goes_stale_when_it_changes() {
                     "diaphragm_id": source.id.to_string(),
                 })),
                 links: None,
+                ..NewNode::default()
             },
         )
         .unwrap();
@@ -2088,7 +2095,7 @@ fn a_saved_expression_is_worked_kept_and_an_invalid_one_refused() {
         .create(
             &eng,
             project,
-            NewNode { method: "test.span".into(), title: String::new(), input: None, links: None },
+            NewNode { method: "test.span".into(), title: String::new(), input: None, links: None, ..NewNode::default() },
         )
         .unwrap();
 
@@ -2187,7 +2194,7 @@ fn changed_inputs_go_by_their_names_on_the_sheet() {
     let store = CalcStore::new(w.graph.clone(), Arc::new(Registry::new().with(HalfSpan)), w.feed.clone());
     let eng = w.person(&[Role::Engineer]);
     let project = w.project(&[&eng]);
-    let node = store.create(&eng, project, NewNode { method: "test.span".into(), title: "Beam".into(), input: None, links: None }).unwrap();
+    let node = store.create(&eng, project, NewNode { method: "test.span".into(), title: "Beam".into(), input: None, links: None, ..NewNode::default() }).unwrap();
     let input = json!({ "span_ft": 12.5, "half_ft": 0.0 });
     store.save(&eng, node.id, SaveNode { title: "Beam".into(), ..save(input) }, ExpectVersion::default()).unwrap();
     assert_eq!(store.changes(node.id, node.revision).unwrap().unwrap(), ["Span: 10 ft, now 12.5 ft"]);
@@ -2200,7 +2207,7 @@ fn a_changed_table_names_the_row_and_the_column() {
     let store = CalcStore::new(w.graph.clone(), Arc::new(Registry::new().with(calc_members::WoodBeamCalc)), w.feed.clone());
     let eng = w.person(&[Role::Engineer]);
     let project = w.project(&[&eng]);
-    let node = store.create(&eng, project, NewNode { method: "wood.beam".into(), title: "Header".into(), input: None, links: None }).unwrap();
+    let node = store.create(&eng, project, NewNode { method: "wood.beam".into(), title: "Header".into(), input: None, links: None, ..NewNode::default() }).unwrap();
     let mut input = node.input.clone();
     input["supports"][1]["x_ft"] = json!(9.5);
     let node2 = store.save(&eng, node.id, save(input.clone()), ExpectVersion::default()).unwrap();

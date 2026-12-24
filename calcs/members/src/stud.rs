@@ -68,6 +68,23 @@ impl Method for WallStudCalc {
         Ok(if from.major < 3 { to_v3(input) } else { input })
     }
 
+    fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        use ses_check::LoadCase::{Dead, Live, RoofLive, Snow};
+        let row = |v: Option<&Value>| -> Vec<(ses_check::LoadCase, f64)> {
+            let v = v.and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<_>>()).unwrap_or_default();
+            [Dead, Live, Snow, RoofLive].into_iter().zip(v).collect()
+        };
+        g.row(&row(result.get("top_plf")), "top", "Top of the wall", "plf");
+        for (i, o) in result.get("openings").and_then(Value::as_array).into_iter().flatten().enumerate() {
+            let label = o.get("label").and_then(Value::as_str).unwrap_or_default();
+            let n = i + 1;
+            let name = if label.trim().is_empty() { format!("Opening {n}") } else { label.to_string() };
+            g.row(&row(o.get("reaction")), &format!("opening_{n}"), &format!("{name}, header on its jacks, each side"), "lb");
+        }
+        g.list()
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(StudInput::default()).unwrap_or(Value::Object(Default::default()))
     }

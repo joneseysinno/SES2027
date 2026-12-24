@@ -83,6 +83,12 @@ impl Method for ConcreteColumnCalc {
         P
     }
 
+    fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        g.cases(result.get("link").unwrap_or(&Value::Null), "base", "Base, own weight in", "lb");
+        g.list()
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(ConcreteColumnInput::default()).unwrap_or(Value::Object(Default::default()))
     }

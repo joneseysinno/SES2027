@@ -31,7 +31,8 @@ pub fn evaluate_with(src: &str, field_unit: &str, names: &[(&str, f64, &str)]) -
     use ses_formula::units::{Qty, unit};
     let look = |n: &str| -> Option<Qty> {
         let (_, v, u) = names.iter().find(|(name, _, _)| *name == n)?;
-        Some(match unit(u) {
+        // SDS and the like are fractions of gravity, used as plain numbers.
+        Some(match unit(u).filter(|u| u.name != "g") {
             Some(u) => Qty::of(*v, u),
             None => Qty::plain(*v),
         })
@@ -74,6 +75,14 @@ mod tests {
         for bad in ["", "2*", "ft", "1/0", "12ft*15psf"] {
             assert!(evaluate(bad, "ft").is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn sds_reads_in_a_box_with_no_unit() {
+        let names = [("seismic_sds", 0.52, "g")];
+        assert_eq!(super::evaluate_with("seismic_sds", "", &names), Ok(0.52));
+        assert_eq!(super::evaluate_with("seismic_sds", "g", &names), Ok(0.52));
+        assert!(super::evaluate_with("seismic_sds + 1 ft", "ft", &names).is_err());
     }
 
     #[test]
