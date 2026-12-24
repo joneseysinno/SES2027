@@ -1,4 +1,4 @@
-//! What the wind sheets give the settled result views (ADR 0148, 0151):
+//! What the wind sheets give the settled result views (ADR 0148, 0155):
 //! the codes in use, the limits their procedures rest on, the loads other
 //! sheets take, and a second look at the main numbers by another route.
 //!
