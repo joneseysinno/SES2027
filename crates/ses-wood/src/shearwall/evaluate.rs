@@ -1089,7 +1089,8 @@ fn strap_steps(sh: &mut Sheet, input: &WoodShearwallInput, geom: &Geometry, pier
         sh.ratio("Strap length", worst);
     }
     let reach_in = zones.iter().map(|z| z.reach_in).fold(0.0, f64::max);
-    let pick = StrapPick { model: s.model.clone(), allowable_lb: s.allowable, force_lb: force, fasteners: s.fasteners.clone(), ratio: r, reach_in, length_ratio: worst };
+    let trouble = zones.iter().max_by(|a, b| a.ratio.total_cmp(&b.ratio)).and_then(|z| zone_trouble(z, worst));
+    let pick = StrapPick { model: s.model.clone(), allowable_lb: s.allowable, force_lb: force, fasteners: s.fasteners.clone(), ratio: r, reach_in, length_ratio: worst, trouble };
     Ok((Some(pick), zones))
 }
 

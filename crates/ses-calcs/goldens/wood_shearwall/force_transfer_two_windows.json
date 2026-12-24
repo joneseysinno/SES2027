@@ -776,7 +776,8 @@
         "length_ratio": 1.0287995533473053,
         "model": "CS18",
         "ratio": 0.9301238450769772,
-        "reach_in": 36.0
+        "reach_in": 36.0,
+        "trouble": "Strap and blocking across the full 3.00 ft pier are not enough: the sheathing would carry 443 plf and may carry 430. Nail closer or sheathe both faces so that it may carry at least 443 plf, widen the pier, make the opening shorter, or design the piers as separate walls."
       },
       "strap_zones": [
         {

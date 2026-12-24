@@ -553,6 +553,9 @@ pub fn WoodShearwallResultView(result: WoodShearwallResult) -> Element {
         if !result.strap_zones.is_empty() {
             div { class: "rs-group", {ZONE_TITLE} }
             ResultTable { head: strings(&ZONE_HEAD), rows: zone_rows(&result) }
+            if let Some(why) = result.strap.as_ref().and_then(|s| s.trouble.clone()) {
+                Banner { tone: Tone::Bad, message: why }
+            }
         }
     }
 }

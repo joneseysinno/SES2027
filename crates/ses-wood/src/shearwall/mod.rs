@@ -343,6 +343,9 @@ pub struct StrapPick {
     pub reach_in: f64,
     #[serde(default)]
     pub length_ratio: f64,
+    /// Why a strap's length does not do, and what would put it right.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trouble: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

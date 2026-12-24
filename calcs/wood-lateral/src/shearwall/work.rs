@@ -215,6 +215,9 @@ fn of_wall(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Work {
     if let Some(s) = &r.strap {
         w.key.push(("Corner straps".into(), format!("{} for {} lb", s.model, num(s.force_lb))));
         w.key.push(("Strap and blocking past the corner".into(), super::opened::strap_lengths(r)));
+        if let Some(why) = &s.trouble {
+            w.key.push(("Strap length does not do".into(), why.clone()));
+        }
     }
     if r.piers.len() > 1 && r.piers.iter().any(|p| p.share_wind + p.share_seismic > 0.0) {
         w.key.push(("Shear on each pier (ASD)".into(), super::opened::shares(r)));
