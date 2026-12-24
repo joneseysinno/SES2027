@@ -1729,4 +1729,31 @@ async fn a_beam_marks_size_on_the_sheets_comes_from_its_check() {
     assert!(status.is_client_error());
     let again = send(Method::GET, format!("/api/calc/projects/{project}/nodes"), None).await;
     assert_eq!(again.as_array().unwrap().len(), runs.as_array().unwrap().len());
+
+    // The sheets run again by themselves after a criteria save. A beam that
+    // follows its table takes a new size there too; one an engineer kept
+    // does not (ADR 0174).
+    let weigh = async |dead: f64| {
+        let dto = send(Method::GET, criteria.clone(), None).await;
+        let mut c = dto["criteria"].clone();
+        for s in c["surfaces"].as_array_mut().unwrap() {
+            s["dead_psf"] = json!(dead);
+        }
+        send(Method::PUT, criteria.clone(), Some(json!({ "expected_revision": c["revision"], "criteria": c }))).await;
+        for _ in 0..200 {
+            let c = get("Beam B2-2").await;
+            if c["stale"] == false && c["input"]["loads"][0]["cases"][0]["value"] == json!(dead) {
+                return c;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the beam was not run again");
+    };
+    let back = weigh(15.0).await;
+    assert_eq!((size(&back), &back["passes"]), (size(&light), &json!(true)));
+    let mut input = back["input"].clone();
+    input["kept"] = json!(true);
+    send(Method::PUT, format!("/api/calc/nodes/{}", of("Beam B2-2")), Some(json!({ "title": "Beam B2-2", "input": input }))).await;
+    let kept = weigh(90.0).await;
+    assert_eq!((size(&kept), &kept["passes"]), (size(&light), &json!(false)), "the engineer's section stays, and says it fails");
 }

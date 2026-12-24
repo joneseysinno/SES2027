@@ -158,6 +158,8 @@ struct Evaluated {
     input: Value,
     outcome: ses_calc::Outcome,
     bindings: BTreeMap<String, BindingRec>,
+    /// What its ports read (the criteria), by port.
+    ports: BTreeMap<String, Value>,
     fingerprint: String,
 }
 
@@ -1703,6 +1705,7 @@ impl CalcStore {
             input: input.clone(),
             outcome,
             bindings,
+            ports: values,
             fingerprint,
         })
     }

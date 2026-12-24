@@ -1039,9 +1039,13 @@ pub fn check_footing(i: &FootingInput) -> Result<FootingResult, String> {
 
     let ratio = items.iter().map(|x| x.ratio).fold(0.0, f64::max);
     let own = own::replaced(i);
-    let missing = (i.sds.is_none() && acts[5]).then(|| ses_calc::own::missing("SDS", "the vertical earthquake is not in the concrete checks"));
+    let missing = (i.sds.is_none() && acts[5]).then(|| ses_calc::own::missing("SDS", "the vertical earthquake is not in the concrete checks")).or_else(|| {
+        // A footing nothing stands on is not a footing that works (ADR 0174).
+        let bare = ld.p.iter().chain(&ld.point).all(|x| *x == 0.0) && ld.m.iter().chain(&ld.v).all(|x| *x == 0.0);
+        bare.then(|| NO_LOAD.to_string())
+    });
     let mut notes: Vec<String> = missing.iter().cloned().collect();
-    notes.extend(notes_of(i, &across, along.as_ref(), &strength, &ld));
+    notes.extend(notes_of(i, &across, along.as_ref(), &strength));
     if !own.is_empty() {
         notes.push(ses_calc::own::own_note(&own, &i.own.why));
     }
@@ -1188,7 +1192,10 @@ fn lifted(t: f64, w: f64, near: f64, far: f64) -> (f64, f64, f64) {
     (rest * rest / (2.0 * w), w * near * near / 2.0, (t - w * near).max(w * near))
 }
 
-fn notes_of(i: &FootingInput, across: &Direction, along: Option<&Direction>, strength: &[StrengthRow], ld: &FootingLoads) -> Vec<String> {
+/// Why a footing with no load on it does not pass.
+const NO_LOAD: &str = "The load from above is missing, so this sheet does not pass: only the footing's own weight is checked. Draw what stands on it and run the member checks, or enter the load here.";
+
+fn notes_of(i: &FootingInput, across: &Direction, along: Option<&Direction>, strength: &[StrengthRow]) -> Vec<String> {
     let mut notes = Vec::new();
     for (dir, name) in [(Some(across), if i.spot() { "along B" } else { "across the footing" }), (along, "along L")] {
         if let Some(d) = dir.filter(|d| !d.reinforced && d.as_in2 > 0.0) {
@@ -1208,9 +1215,6 @@ fn notes_of(i: &FootingInput, across: &Direction, along: Option<&Direction>, str
     }
     if !i.spot() && i.loads.loads.iter().any(|l| l.shear != 0.0 || l.moment != 0.0) {
         notes.push("The shear and moment that came with the point load are not used on a wall footing.".into());
-    }
-    if ld.p.iter().chain(&ld.point).all(|x| *x == 0.0) {
-        notes.push("No load from above yet: only the footing's own weight is checked.".into());
     }
     notes
 }

@@ -186,6 +186,14 @@ pub trait Method: Send + Sync {
         v
     }
 
+    /// `inputs` with the size the sheet picks for itself, when that is not
+    /// the one on it: a beam follows its sizing table until an engineer
+    /// keeps a section or types one. `tries` is what the sheet's table
+    /// tries, or `None` for the usual ones. `None`: nothing to change.
+    fn follow(&self, _inputs: Inputs<'_>, _tries: Option<&[Value]>) -> Option<Value> {
+        None
+    }
+
     /// How a schedule names what `outcome` chose ("3-1/2 x 11-7/8 LVL").
     fn chosen_label(&self, _input: &Value, _outcome: &Outcome) -> Option<String> {
         None

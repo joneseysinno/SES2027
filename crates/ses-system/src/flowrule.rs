@@ -113,3 +113,36 @@ pub fn derive_flows(model: &Model, rules: &[FlowRule]) -> Vec<Flow> {
         })
         .collect()
 }
+
+/// The flows of `now`, a new version of `was`: what the rules make in it,
+/// and the ends of `flows` the rules did not make in `was`. A takeoff names
+/// the pad under each post itself (ADR 0164), so saving the building again
+/// must not cut them apart (ADR 0174). An end no longer in the model goes.
+pub fn rederive_flows(was: &Model, flows: &[Flow], now: &Model, rules: &[FlowRule]) -> Vec<Flow> {
+    let made = derive_flows(was, rules);
+    let mut out = derive_flows(now, rules);
+    for flow in flows {
+        let same = |f: &&Flow| f.from.thing == flow.from.thing && f.quantity == flow.quantity;
+        let ruled = made.iter().find(same);
+        let own: Vec<Port> = flow
+            .to
+            .iter()
+            .filter(|p| now.get(&p.thing).is_some() && !ruled.is_some_and(|f| f.to.iter().any(|t| t.thing == p.thing)))
+            .cloned()
+            .collect();
+        if own.is_empty() || now.get(&flow.from.thing).is_none() {
+            continue;
+        }
+        match out.iter_mut().find(|f| f.from.thing == flow.from.thing && f.quantity == flow.quantity) {
+            Some(f) => {
+                for p in own {
+                    if !f.to.iter().any(|t| t.thing == p.thing) {
+                        f.to.push(p);
+                    }
+                }
+            }
+            None => out.push(Flow { to: own, ..flow.clone() }),
+        }
+    }
+    out
+}
