@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::{Pier, WoodShearwallInput};
+
 /// Width in., height ft, ASD shear lb, deflection in. at that shear, for one
 /// leg on a rigid base, Douglas fir-larch or southern pine framing ?.
 pub const LEGS: [(f64, f64, f64, f64); 4] =
@@ -36,6 +38,12 @@ pub fn leg(width_ft: f64, height_ft: f64) -> Option<(f64, f64)> {
         narrow + a * (wide - narrow)
     };
     Some((at(|r| r.2), at(|r| r.3)))
+}
+
+/// Each leg's stiffness, its table load over its table deflection, lb/in.
+pub(super) fn stiffness(input: &WoodShearwallInput, piers: &[Pier], species: f64) -> Vec<f64> {
+    let height = input.portal_height_ft.unwrap_or(input.height_ft).min(input.height_ft);
+    piers.iter().map(|p| leg(p.width_ft, height).map_or(0.0, |(v, by)| input.own.portal_v.unwrap_or(v) * species / by)).collect()
 }
 
 /// The portal frame as checked.

@@ -1489,9 +1489,10 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
             let node = scene["nodes"].as_array().unwrap().iter().find(|n| n["key"] == key.as_str()).unwrap();
             assert!(node["pieces"].as_array().unwrap().iter().all(|p| p["at"]["pos"]["y"].as_i64().unwrap() < 0), "{node}");
             assert_eq!(c["openings"][0]["x_in"], json!([48.0, 84.0]));
-            // 4 ft and 5 ft beside it: the force is shared by width.
+            // 4 ft and 5 ft beside it: the wider is stiffer, so it takes more
+            // than its width's part (ADR 0172).
             let lb = |k: &str| c["openings"][0][k].as_f64().unwrap();
-            assert!((lb("start_lb") / lb("end_lb") - 4.0 / 5.0).abs() < 1e-6, "{c}");
+            assert!(lb("start_lb") / lb("end_lb") < 4.0 / 5.0, "{c}");
         } else {
             assert!(upper_wall["corners"].is_null() && drawn("straps") == 0);
         }

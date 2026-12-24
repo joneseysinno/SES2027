@@ -12,7 +12,7 @@ use crate::own::{Assumed, Replaced, own_values};
 use crate::section::SawnSection;
 
 use super::face_row;
-use super::{DesignMethod, Geometry, MaterialKind, WoodShearwallInput, perforated_adjustment, pier_factors, portal, strap_zone};
+use super::{DesignMethod, Geometry, MaterialKind, WoodShearwallInput, perforated_adjustment, pier_factors, portal};
 
 /// Narrowest pier of a force-transfer wall, ft (SDPWS 4.3.5.2).
 pub const PIER_MIN: f64 = 2.0;
@@ -292,7 +292,6 @@ pub fn assumed(i: &WoodShearwallInput) -> Vec<Assumed> {
     }
     if i.method == DesignMethod::ForceTransfer {
         add("pier_min", PIER_MIN, "SDPWS 4.3.5.2");
-        add("strap_slim", strap_zone::SLIM, "as SDPWS limits a pier beside an opening");
     }
     if portal {
         if let Ok(piers) = geom.piers() {
@@ -410,6 +409,11 @@ mod tests {
                     seen.push(a.name);
                 }
             }
+        }
+        // The strap's shape limit has no value of the sheet's own: blank is none.
+        let i = In::force_transfer_example();
+        if numbers(&evaluate(&set(&i, "strap_slim", 1.0)).unwrap()) != numbers(&evaluate(&i).unwrap()) {
+            seen.push("strap_slim");
         }
         for (name, ..) in OwnValues::FIELDS {
             assert!(seen.contains(name), "{name} moves nothing");
