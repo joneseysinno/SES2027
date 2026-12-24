@@ -28,6 +28,7 @@ pub mod fields;
 pub mod notes;
 pub mod frame;
 pub mod holds;
+pub mod overlay;
 pub mod pieces;
 pub mod plan;
 pub mod propose;
@@ -283,6 +284,33 @@ pub struct SplitFind {
     /// For a box: the cut runs north-south.
     #[serde(default)]
     pub across_x: bool,
+}
+
+/// What a person says about a picture of a plan before it is read (ADR
+/// 0178).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PictureAbout {
+    /// How wide the building is across the picture and up it, outside to
+    /// outside, ft.
+    pub size_ft: [Option<f64>; 2],
+    /// The box round the building on the squared picture: left, top, right,
+    /// bottom, 0 to 1.
+    pub frame: Option<[f64; 4]>,
+    /// Drawn by hand.
+    pub sketch: bool,
+    /// Quarter turns clockwise that put it the right way up.
+    pub turns: u8,
+    /// Which plan it is, an index into [`PICTURE_PLANS`]. Not said, the
+    /// file's name may say.
+    pub plan: Option<u8>,
+}
+
+/// The plans a picture can be of, by storey ([`storey_of`]).
+pub const PICTURE_PLANS: [&str; 4] = ["FOUNDATION PLAN", "MAIN FLOOR PLAN", "SECOND FLOOR PLAN", "ROOF PLAN"];
+
+/// Is `file` a picture, by its name?
+pub fn is_picture_name(file: &str) -> bool {
+    file.rsplit_once('.').is_some_and(|(_, e)| ["jpg", "jpeg", "png"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// The original sheet behind a view (ADR 0173).

@@ -18,8 +18,9 @@ use suite_draft::scan::{
     AddFind, FindDto, FindPick, FindShape, KindChoice, Roles, ScanDto, ScanReview, ScanSummary,
     OnSheet, ScanViewDto, SheetPick, SheetPiece, SheetSvg, Status, is_layout,
 };
-use suite_draft::scan::{SheetPicture, SplitFind, add, chips, fields, frame, notes, pieces, split};
+use suite_draft::scan::{PictureAbout, SheetPicture, SplitFind, add, chips, fields, frame, notes, pieces, split};
 
+mod overlay;
 mod props;
 
 const CSS: &str = r#"
@@ -159,51 +160,70 @@ pub fn ScanDrawings(project: String) -> Element {
     // One PDF or several (ADR 0064): the first starts the set, the rest
     // are read into it, so plans, elevations and a structural set in
     // separate files inform each other. Each is kept in the project's
-    // files, tagged "drawing set" and the project's code.
+    // files, tagged "drawing set" and the project's code. A picture waits
+    // for a person to box the building and say how wide it is (ADR 0178).
+    let mut waiting = use_signal(Vec::<overlay::Picked>::new);
+    // The set the files picked together go into.
+    let mut into = use_signal(|| None::<NodeRef>);
+    let read = move |api: ses_ui::ApiClient, (fname, bytes): overlay::Picked, about: PictureAbout| async move {
+        let had = *into.peek();
+        match had {
+            None => {
+                let typed = name.peek().trim().to_string();
+                let set = if typed.is_empty() { fname.rsplit_once('.').map_or(fname.as_str(), |(stem, _)| stem).to_string() } else { typed };
+                let dto = client::create_scan_from(&api, *pid_sig.peek(), &set, &fname, bytes.to_vec(), about).await?;
+                into.set(Some(dto.summary.id));
+            }
+            Some(i) => {
+                client::add_pdf(&api, i, None, &fname, bytes.to_vec(), about).await?;
+            }
+        }
+        Ok::<(), ses_ui::ApiError>(())
+    };
+    let show_set = move || {
+        open.set(*into.peek());
+        name.set(String::new());
+        version += 1;
+    };
+    let api_f = api.clone();
     let read_files = use_callback(move |files: Vec<dioxus::html::FileData>| {
         if files.is_empty() {
             return;
         }
-        let api = api.clone();
+        let api = api_f.clone();
+        let mut show_set = show_set;
         action.run(async move {
-            let mut id = None;
-            for file in files {
-                let fname = file.name();
-                let bytes = file.read_bytes().await.map_err(|e| ses_ui::ApiError {
-                    status: 0,
-                    message: format!("Could not read {fname}: {e}"),
-                })?;
-                match id {
-                    None => {
-                        let set = if name.peek().trim().is_empty() {
-                            fname
-                                .trim_end_matches(".pdf")
-                                .trim_end_matches(".PDF")
-                                .to_string()
-                        } else {
-                            name.peek().clone()
-                        };
-                        let dto = client::create_scan_from(
-                            &api,
-                            *pid_sig.peek(),
-                            &set,
-                            &fname,
-                            bytes.to_vec(),
-                        )
-                        .await?;
-                        id = Some(dto.summary.id);
-                    }
-                    Some(i) => {
-                        client::add_pdf(&api, i, None, &fname, bytes.to_vec()).await?;
-                    }
-                }
+            let (pdfs, pictures) = overlay::sorted(files).await?;
+            into.set(None);
+            waiting.set(pictures);
+            let any = !pdfs.is_empty();
+            for f in pdfs {
+                read(api.clone(), f, PictureAbout::default()).await?;
             }
-            let Some(id) = id else { return Ok(()) };
-            open.set(Some(id));
-            name.set(String::new());
-            version += 1;
+            if any {
+                show_set();
+            }
             Ok(())
         });
+    });
+    let read_picture = use_callback(move |about: PictureAbout| {
+        let Some(p) = waiting.peek().first().cloned() else { return };
+        let api = api.clone();
+        let mut show_set = show_set;
+        action.run(async move {
+            read(api, p, about).await?;
+            waiting.with_mut(|w| w.remove(0));
+            show_set();
+            Ok(())
+        });
+    });
+    let setup = waiting().first().cloned().map(|p| {
+        rsx! {
+            overlay::PictureSetup { key: "{p.0}", picture: p, known: into().is_some(), busy: action.busy(), go: "Read it",
+                on_read: move |about| read_picture.call(about),
+                on_cancel: move |_| waiting.with_mut(|w| { w.remove(0); })
+            }
+        }
     });
 
     let sets: Vec<ScanSummary> = match &*list.read() {
@@ -221,12 +241,13 @@ pub fn ScanDrawings(project: String) -> Element {
             Pod { collapsible: true, stack: true, title: "Read a drawing set",
                 p { class: "muted",
                     "Drop in a plan set as a PDF, or several at once (plans, elevations, a structural set): a CAD export (exact lines and layers) or a scan (150 dpi or better; it is squared up and its lines traced). "
+                    "A photo or a picture of a plan (JPG, PNG) works too, even one drawn by hand: get the whole sheet in with some table round it. "
                     "SES proposes each floor outline, wall, opening, foundation wall, footing and pad, and reads the levels, roof pitch and framing notes off the elevations and sections. Tick what it got right, pick the right kind where it did not. "
                     "An architect's set with no structural plans? Propose structure adds footings, joists, headers, the ridge beam and rafters to check the same way, and Structural sheets draws them. "
                     "Nothing goes into the building until you build."
                 }
                 Commands {
-                    input { r#type: "file", accept: ".pdf", multiple: true, onchange: move |e| read_files.call(e.files()) }
+                    input { r#type: "file", accept: overlay::ACCEPT, multiple: true, onchange: move |e| read_files.call(e.files()) }
                     if action.busy() { span { class: "muted", "Reading the drawings..." } }
                 }
                 {action.error()}
@@ -241,15 +262,16 @@ pub fn ScanDrawings(project: String) -> Element {
                         "{s.name} ({s.confirmed}/{s.finds} checked)"
                     }
                 }
-                label { class: "dw-chip sc-add", title: "Read another PDF set",
+                label { class: "dw-chip sc-add", title: "Read another set, PDFs or pictures",
                     "+ Add a set"
-                    input { r#type: "file", accept: ".pdf", multiple: true, onchange: move |e| read_files.call(e.files()) }
+                    input { r#type: "file", accept: overlay::ACCEPT, multiple: true, onchange: move |e| read_files.call(e.files()) }
                 }
                 if action.busy() { span { class: "muted", "Reading the drawings..." } }
                 {action.error()}
             }
         }
-        if let Some(id) = current {
+        {setup}
+        if let Some(id) = current.filter(|_| waiting.read().is_empty()) {
             ScanReviewScreen { key: "{id}", id, on_changed: move |_| version += 1 }
         }
     }
@@ -272,6 +294,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let mut many = use_signal(Vec::<NodeRef>::new);
     let mut notes = use_signal(Vec::<String>::new);
     let mut sheets_on = use_signal(|| false);
+    let mut overlay_on = use_signal(|| false);
     // The learner's second opinion (ADR 0059), filled by `LearnPanel`.
     let learned = use_signal(|| None::<suite_draft::learn::LearnedDto>);
     let mut reading = use_signal(|| false);
@@ -405,44 +428,34 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let sure: Vec<(NodeRef, f64)> = view.finds.iter().map(|f| (f.id, f.confidence)).collect();
     // One more PDF into this set (ADR 0064), as a command on the review so
     // its revision moves with the set's.
-    let mut add_pdfs = move |files: Vec<dioxus::html::FileData>| {
-        if files.is_empty() {
-            return;
-        }
+    // A picture waits for its box and width first (ADR 0178).
+    let mut waiting = use_signal(Vec::<overlay::Picked>::new);
+    let send = use_callback(move |(items, picture): (Vec<(overlay::Picked, PictureAbout)>, bool)| {
         doc.flush();
         reading.set(true);
         // The command runs in the document store. These signals belong to
         // this screen, so the update comes back here (see `resume_here`).
-        let done = resume_here(move |_: ()| {
+        let done = resume_here(move |read: bool| {
             reading.set(false);
+            // A picture that would not read stays, to box again.
+            if read {
+                waiting.with_mut(|w| w.remove(0));
+            }
             refresh += 1;
         });
         doc.command(move |api, rev| {
-            let files = files.clone();
+            let items = items.clone();
             let done = done.clone();
             async move {
                 let mut version = Some(rev);
                 let mut out = Ok(());
-                for file in files {
-                    let fname = file.name();
-                    let bytes = match file.read_bytes().await {
-                        Ok(b) => b,
-                        Err(e) => {
-                            out = Err(ses_ui::ApiError {
-                                status: 0,
-                                message: format!("Could not read {fname}: {e}"),
-                            });
-                            break;
-                        }
-                    };
-                    if let Err(e) =
-                        client::add_pdf(&api, id, version.take(), &fname, bytes.to_vec()).await
-                    {
+                for ((fname, bytes), about) in items {
+                    if let Err(e) = client::add_pdf(&api, id, version.take(), &fname, bytes.to_vec(), about).await {
                         out = Err(e);
                         break;
                     }
                 }
-                done.send(());
+                done.send(picture && out.is_ok());
                 on_changed.call(());
                 out?;
                 let r = client::get_review(&api, id).await?;
@@ -450,6 +463,19 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                     revision: r.revision,
                     doc: r.review,
                 })
+            }
+        });
+    });
+    let add_files = move |files: Vec<dioxus::html::FileData>| {
+        spawn(async move {
+            match overlay::sorted(files).await {
+                Ok((pdfs, pictures)) => {
+                    waiting.set(pictures);
+                    if !pdfs.is_empty() {
+                        send.call((pdfs.into_iter().map(|p| (p, PictureAbout::default())).collect(), false));
+                    }
+                }
+                Err(e) => notes.set(vec![e.message]),
             }
         });
     };
@@ -763,9 +789,9 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
             {doc.status_bar()}
             span { class: "sc-grow" }
             if can_edit {
-                label { class: "dw-chip sc-add", title: "Read one more PDF into this set: elevations, sections or another set of plans. What it shows joins this set; your checks stay.",
-                    if reading() { "Reading..." } else { "+ PDF" }
-                    input { r#type: "file", accept: ".pdf", multiple: true, onchange: move |e| add_pdfs(e.files()) }
+                label { class: "dw-chip sc-add", title: "Read one more PDF or picture into this set: elevations, sections or another set of plans. What it shows joins this set; your checks stay.",
+                    if reading() { "Reading..." } else { "+ PDF or picture" }
+                    input { r#type: "file", accept: overlay::ACCEPT, multiple: true, onchange: move |e| add_files(e.files()) }
                 }
                 Button { small: true, onclick: check_sure, "Tick 80% sure" }
                 Button { small: true, onclick: check_view, "Tick rest of view" }
@@ -781,22 +807,33 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                 if let Some(i) = learn_views.iter().position(|ids| ids.contains(&f)) {
                     view_at.set(i);
                 }
-                sheets_on.set(false);
+                sheets_on.set(false); overlay_on.set(false);
                 picked.set(Some(f));
             },
+        }
+        if let Some(p) = waiting().first().cloned() {
+            overlay::PictureSetup { key: "{p.0}", picture: p.clone(), known: true, busy: reading(), go: "Read it into this set",
+                on_read: move |about| send.call((vec![(p.clone(), about)], true)),
+                on_cancel: move |_| waiting.with_mut(|w| { w.remove(0); })
+            }
         }
         div { class: "sc-tabs",
             for (i, v) in scan.views.iter().enumerate() {
                 button { key: "{v.id}",
-                    class: if i == vi && !sheets_on() { "dw-chip on" } else { "dw-chip" },
-                    onclick: move |_| { view_at.set(i); picked.set(None); sheets_on.set(false); },
+                    class: if i == vi && !sheets_on() && !overlay_on() { "dw-chip on" } else { "dw-chip" },
+                    onclick: move |_| { view_at.set(i); picked.set(None); sheets_on.set(false); overlay_on.set(false); },
                     {view_label(v, &storeys)}
                 }
             }
             button {
                 class: if sheets_on() { "dw-chip on" } else { "dw-chip" },
-                onclick: move |_| { doc.flush(); sheets_on.set(true); },
+                onclick: move |_| { doc.flush(); overlay_on.set(false); sheets_on.set(true); },
                 "Structural sheets"
+            }
+            button {
+                class: if overlay_on() { "dw-chip on" } else { "dw-chip" },
+                onclick: move |_| { doc.flush(); sheets_on.set(false); overlay_on.set(true); },
+                "Compare with architect"
             }
             if note_count > 0 {
                 details { class: "sc-notes",
@@ -821,7 +858,9 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                 }
             }
         }
-        if sheets_on() {
+        if overlay_on() {
+            overlay::OverlayPanel { id }
+        } else if sheets_on() {
             SheetsPanel { key: "{refresh}-{checked}-{unchecked}", id, can_edit }
         } else {
             div { class: "sc-grid",

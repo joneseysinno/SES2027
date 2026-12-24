@@ -1808,7 +1808,7 @@ fn a_person_adds_splits_and_corrects_what_was_read() {
     assert!(pics[0].src.starts_with("data:image/png;base64,") && pics[0].at[0] < 0.0 && pics[0].at[2] > scan.views[0].size[0]);
     // The same plan off a second PDF joins this view: both sheets are there,
     // each from its own PDF's page.
-    w.draft.add_pdf(&dft, id, None, "more.pdf", &ses_plan_read::sample::flat_plan_pdf()).unwrap();
+    w.draft.add_pdf(&dft, id, None, "more.pdf", &ses_plan_read::sample::flat_plan_pdf(), Default::default()).unwrap();
     let dto = w.draft.get_scan(&eng, id).unwrap();
     assert!(dto.views[0].sheet.contains(" + "), "{}", dto.views[0].sheet);
     assert_eq!(w.draft.view_sheets(&eng, id, view).unwrap().len(), 2);
@@ -1904,7 +1904,7 @@ fn several_pdfs_read_into_one_set_and_are_kept_in_the_project_files() {
     let (_eng, dft, project) = job(&w);
 
     let flat = ses_plan_read::sample::flat_plan_pdf();
-    let scan = w.draft.create_scan_from(&dft, project, "Sample set", "C:\\jobs\\plans-printed.pdf", &flat).unwrap();
+    let scan = w.draft.create_scan_from(&dft, project, "Sample set", "C:\\jobs\\plans-printed.pdf", &flat, Default::default()).unwrap();
     let id = scan.summary.id;
     assert_eq!(scan.views.len(), 1);
     assert!(scan.views[0].notes.iter().any(|n| n.contains("no drawing layers")), "{:?}", scan.views[0].notes);
@@ -1923,8 +1923,8 @@ fn several_pdfs_read_into_one_set_and_are_kept_in_the_project_files() {
     r.review.finds[0].status = Status::Confirmed;
     let r = w.draft.save_review(&dft, id, Some(r.revision), r.review).unwrap();
     let cad = ses_plan_read::sample::cad_plan_pdf();
-    assert!(matches!(w.draft.add_pdf(&dft, id, Some(r.revision - 1), "layers.pdf", &cad), Err(SesError::Conflict(_))));
-    let two = w.draft.add_pdf(&dft, id, Some(r.revision), "layers.pdf", &cad).unwrap();
+    assert!(matches!(w.draft.add_pdf(&dft, id, Some(r.revision - 1), "layers.pdf", &cad, Default::default()), Err(SesError::Conflict(_))));
+    let two = w.draft.add_pdf(&dft, id, Some(r.revision), "layers.pdf", &cad, Default::default()).unwrap();
     // The same plan in both: one drawing (ADR 0068), its walls once.
     assert_eq!(two.views.len(), 1, "{:?}", two.views.iter().map(|v| (&v.sheet, &v.title)).collect::<Vec<_>>());
     assert!(two.views[0].sheet.contains(" + "), "{}", two.views[0].sheet);
@@ -1941,11 +1941,11 @@ fn several_pdfs_read_into_one_set_and_are_kept_in_the_project_files() {
     assert_eq!(w.draft.get_review(&dft, id).unwrap().review.finds.len(), two.views.iter().map(|v| v.finds.len()).sum::<usize>());
 
     // A PDF with no plans is read for what it says, and adds no views.
-    let three = w.draft.add_pdf(&dft, id, None, "cover.pdf", &ses_plan_read::sample::blank_pdf()).unwrap();
+    let three = w.draft.add_pdf(&dft, id, None, "cover.pdf", &ses_plan_read::sample::blank_pdf(), Default::default()).unwrap();
     assert_eq!(three.views.len(), 1);
     assert_eq!(three.files.len(), 3);
     // The same file name twice is refused.
-    assert!(matches!(w.draft.add_pdf(&dft, id, None, "layers.pdf", &cad), Err(SesError::Invalid(_))));
+    assert!(matches!(w.draft.add_pdf(&dft, id, None, "layers.pdf", &cad, Default::default()), Err(SesError::Invalid(_))));
 
     // With no file store the read still works; the PDF is just not kept.
     w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone());
@@ -2004,9 +2004,9 @@ fn arch_and_structural_sets_make_one_drawing() {
     let (_eng, dft, project) = job(&w);
     let arch = std::fs::read(a).unwrap();
     let st = std::fs::read(s).unwrap();
-    let one = w.draft.create_scan_from(&dft, project, "Set", "arch.pdf", &arch).unwrap();
+    let one = w.draft.create_scan_from(&dft, project, "Set", "arch.pdf", &arch, Default::default()).unwrap();
     let id = one.summary.id;
-    let two = w.draft.add_pdf(&dft, id, None, "structural.pdf", &st).unwrap();
+    let two = w.draft.add_pdf(&dft, id, None, "structural.pdf", &st, Default::default()).unwrap();
     for v in &two.views {
         let walls = v.finds.iter().filter(|f| f.proposed == "wall" || f.proposed == "support/stem-wall").count();
         let doors = v.finds.iter().filter(|f| f.proposed == "filler/door").count();
@@ -2034,7 +2034,7 @@ fn arch_and_structural_sets_make_one_drawing() {
 fn general_notes_say_what_walls_are_built_of() {
     let w = world();
     let (_eng, dft, project) = job(&w);
-    let set = w.draft.create_scan_from(&dft, project, "Set", "plan.pdf", &ses_plan_read::sample::cad_plan_pdf()).unwrap();
+    let set = w.draft.create_scan_from(&dft, project, "Set", "plan.pdf", &ses_plan_read::sample::cad_plan_pdf(), Default::default()).unwrap();
     let id = set.summary.id;
     assert_eq!(set.notes_read, 2, "{:?}", set.notes);
     assert_eq!(set.notes.len(), 2, "{:?}", set.notes);
@@ -4064,4 +4064,43 @@ fn a_person_shows_and_hides_pieces_and_a_moved_one_moves_on_the_sheet() {
     place.at = place.at.map(|a| a + ses_units::Length::feet(1));
     ses_system_store::Store::trusted(w.graph.as_ref()).save(&dft, project, sys.revision, sys.root.as_ref(), &model, &sys.flows).unwrap();
     assert_ne!(path(&roof(false)), before);
+}
+
+/// ADR 0178: a picture of a plan is read like a PDF of it, sized by the
+/// width typed, and laid over a set it shows where the two disagree.
+#[test]
+fn a_picture_is_read_as_a_plan_and_laid_over_a_set() {
+    use crate::scan::PictureAbout;
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    let cad = ses_plan_read::sample::cad_plan_pdf();
+    let set = w.draft.create_scan(&dft, project, "Structural", &cad).unwrap();
+    let plan = &set.views[0];
+    let jpg = ses_plan_read::sample::plan_picture(150.0);
+    let width = |w: Option<f64>| PictureAbout { size_ft: [w, None], ..Default::default() };
+
+    let pic = w.draft.create_scan_from(&dft, project, "Sketch", "main_floor.jpg", &jpg, width(Some(plan.size[0]))).unwrap();
+    assert_eq!(pic.views[0].title, "MAIN FLOOR PLAN");
+    assert!((pic.views[0].size[0] - plan.size[0]).abs() < 0.2, "{:?} {:?}", pic.views[0].size, plan.size);
+    assert!(pic.views[0].notes.iter().any(|n| n.contains("as typed")), "{:?}", pic.views[0].notes);
+    let walls = |v: &crate::scan::ScanViewDto| v.finds.iter().filter(|f| f.proposed == "wall").count();
+    assert_eq!(walls(&pic.views[0]), walls(plan));
+
+    // The same plan over the set: every wall agrees, and the set is as it was.
+    let before = w.draft.get_review(&dft, set.summary.id).unwrap().revision;
+    let over = w.draft.overlay_scan(&dft, set.summary.id, "arch.pdf", &cad, width(None)).unwrap();
+    assert!(over.plans[0].mismatches.is_empty() && over.plans[0].agree >= walls(plan), "{over:?}");
+    let over = w.draft.overlay_scan(&dft, set.summary.id, "main floor.jpg", &jpg, width(None)).unwrap();
+    assert!(over.notes.iter().any(|n| n.contains("No width was typed")), "{:?}", over.notes);
+    assert!(over.plans[0].mismatches.iter().all(|m| !m.what.starts_with("Wall")), "{:?}", over.plans[0].mismatches);
+    assert_eq!(w.draft.get_review(&dft, set.summary.id).unwrap().revision, before);
+
+    // A wall the engineer dragged is where they put it.
+    let mut r = w.draft.get_review(&dft, set.summary.id).unwrap();
+    let f = plan.finds.iter().find(|f| f.proposed == "wall" && f.shape.runs_x() == Some(false)).unwrap();
+    let p = r.review.finds.iter_mut().find(|p| p.id == f.id).unwrap();
+    p.moved = Some(crate::scan::combine::shifted(&f.shape, [0.5, 0.0]));
+    w.draft.save_review(&dft, set.summary.id, Some(r.revision), r.review).unwrap();
+    let over = w.draft.overlay_scan(&dft, set.summary.id, "arch.pdf", &cad, width(None)).unwrap();
+    assert!(over.plans[0].mismatches.iter().any(|m| m.what.contains("6\" further west")), "{:?}", over.plans[0].mismatches);
 }

@@ -230,7 +230,11 @@ fn set_of(pages: Vec<(Sheet, Option<ScanInfo>)>, files: &[String]) -> Result<Set
     let mut views = Vec::new();
     let mut problems = Vec::new();
     for ((sheet, scan), file) in pages.iter().zip(files) {
-        views.extend(sheet_takeoff(sheet, scan.as_ref()).into_iter().map(|mut v| {
+        let mut read = sheet_takeoff(sheet, scan.as_ref());
+        if read.is_empty() {
+            read.extend(framed_view(sheet));
+        }
+        views.extend(read.into_iter().map(|mut v| {
             v.file = file.clone();
             v
         }));
@@ -272,6 +276,33 @@ fn set_of(pages: Vec<(Sheet, Option<ScanInfo>)>, files: &[String]) -> Result<Set
     crate::structural::apply_schedules(&mut views, &schedules);
     let notes = sheets.iter().flat_map(crate::notes::general_notes).collect();
     Ok(SetTakeoff { views, facts, notes, schedules })
+}
+
+/// A picture whose building was boxed but whose walls could not be read: the
+/// box as a plan with nothing found, to draw over (ADR 0178).
+fn framed_view(sheet: &Sheet) -> Option<ViewTakeoff> {
+    let pts: Vec<[f64; 2]> = sheet.strokes.iter().filter(|s| s.layer == crate::raster::FRAME).flat_map(|s| s.pieces.iter().flatten().copied()).collect();
+    let low = |k: usize| pts.iter().map(|p| p[k]).reduce(f64::min);
+    let high = |k: usize| pts.iter().map(|p| p[k]).reduce(f64::max);
+    let (x0, y0, x1, y1) = (low(0)?, low(1)?, high(0)?, high(1)?);
+    let k = 1.0 / 18.0;
+    let title = sheet.texts.iter().map(|t| t.text.trim()).find(|t| t.contains("PLAN")).unwrap_or("Plan").to_string();
+    Some(ViewTakeoff {
+        sheet: format!("Page {}", sheet.page),
+        page: sheet.page,
+        title,
+        scale_text: String::new(),
+        source: Source::Scan,
+        size: [(x1 - x0) * k, (y1 - y0) * k],
+        finds: Vec::new(),
+        lines: Vec::new(),
+        notes: vec!["No walls could be read from this picture. It lies behind the plan to draw over: use the Add tools.".into()],
+        offset: [0.0; 2],
+        file: String::new(),
+        labels: Vec::new(),
+        at_pt: [x0, y0],
+        ft_per_pt: k,
+    })
 }
 
 /// Is a door swing drawn at the opening from `p0` to `p1`, `w` ft wide? A
@@ -659,6 +690,7 @@ pub fn sheet_takeoff(sheet: &Sheet, scan: Option<&ScanInfo>) -> Vec<ViewTakeoff>
 /// title too (a set whose text was exported as lines has no titles).
 fn sheet_views(sheet: &Sheet, scan: Option<&ScanInfo>, untitled: bool) -> Vec<ViewTakeoff> {
     let mut layers = if scan.is_some() { Layers::scanned() } else { Layers::for_sheet(sheet) };
+    layers.sketch = scan.is_some_and(|s| s.sketch);
     // No layer holds walls: the set was printed or flattened and its CAD
     // layers are gone. Read the walls from their line weight instead.
     let split;
@@ -974,7 +1006,7 @@ fn view_takeoff(sheet: &Sheet, v: &PlanView, label: &str, scan: Option<&ScanInfo
 
     // The picture: every line near the view.
     let mut lines: Vec<[f32; 4]> = sheet
-        .segments(|_| true)
+        .segments(|l| l != crate::raster::FRAME)
         .map(|(a, b, _)| L { a: to_ft(a), b: to_ft(b) })
         .filter(|l| near(l.a) && near(l.b) && l.len() > 0.1)
         .map(|l| [l.a[0] as f32, l.a[1] as f32, l.b[0] as f32, l.b[1] as f32])

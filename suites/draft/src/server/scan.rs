@@ -20,6 +20,7 @@ use ses_system::{Thing, ThingId};
 
 use super::DraftService;
 use crate::scan::{
+    PictureAbout,
     BuildFind, BuildView, FindDto, FindPick, Roles, FindShape, KindChoice, LAYOUT_TITLE, LevelDto, NoteDto, ReviewDto, ScanDto,
     ScanReview, ScanSummary, ScanViewDto, SetFactsDto, Status, USUAL_KINDS, build, frame, is_layout,
 };
@@ -236,6 +237,13 @@ fn shape_numbers(s: &FindShape) -> (u8, Vec<f64>) {
     }
 }
 
+fn read_shape(s: &ses_plan_read::Shape) -> FindShape {
+    match *s {
+        ses_plan_read::Shape::Line { a, b, width } => FindShape::Line { a, b, width },
+        ses_plan_read::Shape::Rect { x0, y0, x1, y1 } => FindShape::Rect { x0, y0, x1, y1 },
+    }
+}
+
 fn shape_of(kind: u8, numbers: &[f64]) -> FindShape {
     let v = |i: usize| numbers.get(i).copied().unwrap_or(0.0);
     if kind == 0 {
@@ -281,6 +289,56 @@ fn bad(m: impl Into<String>) -> SesError {
 fn clean_file(f: &str) -> String {
     let f = f.rsplit(['/', '\\']).next().unwrap_or(f).trim();
     if f.is_empty() { "drawings.pdf".into() } else { f.to_string() }
+}
+
+/// A drawing as handed in, ready to read: a picture made into a page (ADR
+/// 0178), a PDF as it is.
+struct Handed<'a> {
+    file: String,
+    pdf: std::borrow::Cow<'a, [u8]>,
+    picture: bool,
+    /// Said on each plan read from it.
+    notes: Vec<String>,
+}
+
+fn handed<'a>(file: &str, bytes: &'a [u8], about: PictureAbout) -> SesResult<Handed<'a>> {
+    let file = clean_file(file);
+    if bytes.len() > MAX_PDF {
+        return Err(bad(format!("{file} is {} MB; the most SES reads is {} MB.", bytes.len() / 1_048_576, MAX_PDF / 1_048_576)));
+    }
+    if !ses_plan_read::is_picture(bytes) {
+        return Ok(Handed { file, pdf: bytes.into(), picture: false, notes: Vec::new() });
+    }
+    // A picture has no words SES reads: the file's name says which floor.
+    let stem = file.rsplit_once('.').map_or(file.as_str(), |(s, _)| s).replace(['_', '-'], " ").trim().to_ascii_uppercase();
+    let PictureAbout { size_ft, frame, sketch, turns, plan } = about;
+    let title = match plan {
+        Some(k) => Some(crate::scan::PICTURE_PLANS.get(usize::from(k)).ok_or_else(|| bad("There is no such plan."))?.to_string()),
+        None => crate::scan::storey_of(&stem).map(|_| if stem.contains("PLAN") { stem.clone() } else { format!("{stem} PLAN") }),
+    };
+    let p = ses_plan_read::picture_pdf(bytes, ses_plan_read::About { title, sketch, turns, size_ft, frame }).map_err(bad)?;
+    Ok(Handed { file: format!("{file}.pdf"), pdf: p.pdf.into(), picture: true, notes: p.notes })
+}
+
+/// A picture for a set that has plans already: with no width typed, the
+/// building is as wide as the set's widest plan. Said, because a difference
+/// in overall width cannot show then.
+fn handed_for<'a>(file: &str, bytes: &'a [u8], mut about: PictureAbout, widths: impl Iterator<Item = f64>) -> SesResult<Handed<'a>> {
+    let known = widths.fold(0.0, f64::max);
+    if about.size_ft[0].is_some() || known < 4.0 || !ses_plan_read::is_picture(bytes) {
+        return handed(file, bytes, about);
+    }
+    about.size_ft[0] = Some((known * 96.0).round() / 96.0);
+    let mut out = handed(file, bytes, about)?;
+    out.notes.push("No width was typed, so the picture was sized to this set's widest plan. A difference in overall width does not show.".into());
+    Ok(out)
+}
+
+impl Handed<'_> {
+    /// Say on a picture's plan what was done to it.
+    fn mark(&self, v: &mut ses_plan_read::ViewTakeoff) {
+        v.notes.splice(0..0, self.notes.iter().cloned());
+    }
 }
 
 fn now() -> i64 {
@@ -333,17 +391,22 @@ impl DraftService {
     /// Read a PDF and keep what it shows as a new set of finds.
     pub fn create_scan(&self, p: &Principal, project: NodeRef, name: &str, bytes: &[u8]) -> SesResult<ScanDto> {
         let stem = if name.trim().is_empty() { "Drawing set" } else { name.trim() };
-        self.create_scan_from(p, project, name, &format!("{stem}.pdf"), bytes)
+        self.create_scan_from(p, project, name, &format!("{stem}.pdf"), bytes, PictureAbout::default())
     }
 
     /// Read the PDF `file` and keep what it shows as a new set of finds. The
     /// PDF is kept in the project's files too, tagged "drawing set" and the
     /// project's code (ADR 0064).
-    pub fn create_scan_from(&self, p: &Principal, project: NodeRef, name: &str, file: &str, bytes: &[u8]) -> SesResult<ScanDto> {
+    ///
+    /// A JPEG or PNG is made a page first, by what `about` says of it (ADR
+    /// 0178).
+    pub fn create_scan_from(&self, p: &Principal, project: NodeRef, name: &str, file: &str, bytes: &[u8], about: PictureAbout) -> SesResult<ScanDto> {
         self.edit_access(p, project)?;
+        let given = handed(file, bytes, about)?;
+        let (file, bytes) = (given.file.clone(), given.pdf.as_ref());
         let pages = Self::check_pdf(bytes)?;
-        let file = clean_file(file);
-        let set = ses_plan_read::read_sets(&[(file.as_str(), bytes)]).map_err(|e| bad(e.trim_start_matches(&format!("{file}: ")).to_string()))?;
+        let mut set = ses_plan_read::read_sets(&[(file.as_str(), bytes)]).map_err(|e| bad(e.trim_start_matches(&format!("{file}: ")).to_string()))?;
+        set.views.iter_mut().for_each(|v| given.mark(v));
         let views = &set.views;
         if views.is_empty() {
             return Err(bad("No plan views were found in this PDF. SES reads floor, foundation, framing and roof plans, from CAD exports or scans at 150 dpi or more."));
@@ -381,11 +444,13 @@ impl DraftService {
     /// and every check on them stay, and their finds take any heads and
     /// sills the new elevations give. A PDF with no plans (elevations
     /// only) is fine: it adds what it says.
-    pub fn add_pdf(&self, p: &Principal, id: NodeRef, version: Option<u64>, file: &str, bytes: &[u8]) -> SesResult<ScanDto> {
+    pub fn add_pdf(&self, p: &Principal, id: NodeRef, version: Option<u64>, file: &str, bytes: &[u8], about: PictureAbout) -> SesResult<ScanDto> {
         let project = self.scan_project(id)?;
         self.edit_access(p, project)?;
+        let widths: Vec<f64> = self.scan_tree(id)?.iter().filter(|v| !is_layout(&v.1.title)).map(|v| v.1.size[0]).collect();
+        let given = handed_for(file, bytes, about, widths.into_iter())?;
+        let (file, bytes) = (given.file.clone(), given.pdf.as_ref());
         let pages = Self::check_pdf(bytes)?;
-        let file = clean_file(file);
         let rec = self.scan_rec(id)?;
         let mut files = rec.files.clone().unwrap_or_default();
         if files.iter().any(|(f, _)| *f == file) {
@@ -405,7 +470,8 @@ impl DraftService {
         }
         let mut all: Vec<(&str, &[u8])> = earlier.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
         all.push((file.as_str(), bytes));
-        let set = ses_plan_read::read_sets(&all).or_else(|e| if e.starts_with("No plan views") { Ok(ses_plan_read::SetTakeoff { views: Vec::new(), facts: Default::default(), notes: Vec::new(), schedules: Vec::new() }) } else { Err(e) }).map_err(bad)?;
+        let mut set = ses_plan_read::read_sets(&all).or_else(|e| if e.starts_with("No plan views") { Ok(ses_plan_read::SetTakeoff { views: Vec::new(), facts: Default::default(), notes: Vec::new(), schedules: Vec::new() }) } else { Err(e) }).map_err(bad)?;
+        set.views.iter_mut().filter(|v| v.file == file).for_each(|v| given.mark(v));
         // A PDF with no plans still has elevations and notes: read its
         // facts alone when the whole read found no plans at all.
         let facts_new = if set.views.is_empty() {
@@ -719,6 +785,68 @@ impl DraftService {
         drop(_lock);
         self.note(project, p, &format!("Combined plans in drawing set \"{}\"", rec.name));
         Ok(words)
+    }
+
+    /// A picture squared up, for a person to draw the box round the building
+    /// on, as a data address. Nothing is kept.
+    pub fn squared_picture(&self, bytes: &[u8], turns: u8) -> SesResult<String> {
+        use base64::Engine;
+        if bytes.len() > MAX_PDF || !ses_plan_read::is_picture(bytes) {
+            return Err(bad("That is not a JPG or PNG picture SES can read."));
+        }
+        let jpeg = ses_plan_read::squared(bytes, turns).map_err(bad)?;
+        Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)))
+    }
+
+    /// Lay the plans in `bytes` (a PDF or a picture) over this set's, and
+    /// say where the two disagree (ADR 0178). Changes nothing.
+    pub fn overlay_scan(&self, p: &Principal, id: NodeRef, file: &str, bytes: &[u8], about: PictureAbout) -> SesResult<crate::scan::overlay::OverlayDto> {
+        use crate::scan::overlay::{Item, Plan, overlay};
+        let scan = self.get_scan(p, id)?;
+        let review = self.get_review(p, id)?.review;
+        let given = handed_for(file, bytes, about, scan.views.iter().filter(|v| !is_layout(&v.title)).map(|v| v.size[0]))?;
+        Self::check_pdf(&given.pdf)?;
+        let mut set = ses_plan_read::read_sets(&[(given.file.as_str(), given.pdf.as_ref())]).map_err(|e| bad(e.trim_start_matches(&format!("{}: ", given.file)).to_string()))?;
+        set.views.iter_mut().for_each(|v| given.mark(v));
+        // This set as it stands: what a person discarded is not on it, and
+        // what they moved is where they put it.
+        let picks: BTreeMap<NodeRef, &FindPick> = review.finds.iter().map(|f| (f.id, f)).collect();
+        let ours: Vec<Plan> = scan
+            .views
+            .iter()
+            .filter(|v| !is_layout(&v.title))
+            .map(|v| Plan {
+                title: v.title.clone(),
+                sheet: v.sheet.clone(),
+                items: v
+                    .finds
+                    .iter()
+                    .filter_map(|f| {
+                        let pick = picks.get(&f.id);
+                        if pick.is_some_and(|p| p.status == Status::Rejected) {
+                            return None;
+                        }
+                        Some(Item {
+                            name: f.key.clone(),
+                            kind: pick.map_or_else(|| f.proposed.clone(), |p| p.kind.clone()),
+                            shape: pick.and_then(|p| p.moved.clone()).unwrap_or_else(|| f.shape.clone()),
+                            outside: f.prop("exterior") == Some("true"),
+                        })
+                    })
+                    .collect(),
+            })
+            .collect();
+        let theirs: Vec<Plan> = set
+            .views
+            .iter()
+            .map(|v| Plan { title: v.title.clone(), sheet: v.sheet.clone(), items: v.finds.iter().map(|f| Item { name: f.key.clone(), kind: f.kind.clone(), shape: read_shape(&f.shape), outside: f.prop("exterior") == Some("true") }).collect() })
+            .collect();
+        if given.picture && theirs.iter().all(|p| p.items.is_empty()) {
+            return Err(bad("No walls could be read from this picture, so there is nothing to compare. A closer picture in even light may read; if it is drawn by hand, say so."));
+        }
+        let mut out = overlay(&ours, &theirs, given.picture);
+        out.notes.splice(0..0, given.notes);
+        Ok(out)
     }
 
     fn check_pdf(bytes: &[u8]) -> SesResult<u32> {

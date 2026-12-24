@@ -294,14 +294,33 @@ pub async fn create_scan(api: &ApiClient, project: NodeRef, name: &str, pdf: Vec
 }
 
 /// Read the PDF `file` as a new set (kept in the project's files too).
-pub async fn create_scan_from(api: &ApiClient, project: NodeRef, name: &str, file: &str, pdf: Vec<u8>) -> Result<crate::scan::ScanDto, ApiError> {
-    api.post_bytes(&format!("{}?name={}&file={}", scans(project), query_text(name), query_text(file)), "application/pdf", pdf).await
+pub async fn create_scan_from(api: &ApiClient, project: NodeRef, name: &str, file: &str, bytes: Vec<u8>, about: crate::scan::PictureAbout) -> Result<crate::scan::ScanDto, ApiError> {
+    api.post_bytes(&format!("{}?name={}&file={}{}", scans(project), query_text(name), query_text(file), about_text(about)), "application/octet-stream", bytes).await
+}
+
+/// What a person said about a picture, as query text.
+fn about_text(about: crate::scan::PictureAbout) -> String {
+    let [w, d] = about.size_ft;
+    let part = |k: &str, v: Option<f64>| v.map(|v| format!("&{k}={v}")).unwrap_or_default();
+    let frame = about.frame.map(|[a, b, c, d]| format!("&frame={a:.5},{b:.5},{c:.5},{d:.5}")).unwrap_or_default();
+    part("width_ft", w) + &part("depth_ft", d) + &frame + &format!("&sketch={}&turns={}", about.sketch, about.turns) + &about.plan.map(|p| format!("&plan={p}")).unwrap_or_default()
+}
+
+/// A picture squared up and turned `turns` quarters, as a data address to show.
+pub async fn squared_picture(api: &ApiClient, bytes: Vec<u8>, turns: u8) -> Result<String, ApiError> {
+    api.post_bytes(&format!("{BASE}/pictures/squared?turns={turns}"), "application/octet-stream", bytes).await
+}
+
+/// Lay a PDF or a picture over a set and list where they disagree (ADR
+/// 0178). Nothing is saved.
+pub async fn overlay_scan(api: &ApiClient, id: NodeRef, file: &str, bytes: Vec<u8>, about: crate::scan::PictureAbout) -> Result<crate::scan::overlay::OverlayDto, ApiError> {
+    api.post_bytes(&format!("{}/overlay?file={}{}", scan(id), query_text(file), about_text(about)), "application/octet-stream", bytes).await
 }
 
 /// Read one more PDF into a set (ADR 0064).
-pub async fn add_pdf(api: &ApiClient, id: NodeRef, version: Option<u64>, file: &str, pdf: Vec<u8>) -> Result<crate::scan::ScanDto, ApiError> {
+pub async fn add_pdf(api: &ApiClient, id: NodeRef, version: Option<u64>, file: &str, bytes: Vec<u8>, about: crate::scan::PictureAbout) -> Result<crate::scan::ScanDto, ApiError> {
     let v = version.map(|v| format!("&version={v}")).unwrap_or_default();
-    api.post_bytes(&format!("{}/pdfs?file={}{v}", scan(id), query_text(file)), "application/pdf", pdf).await
+    api.post_bytes(&format!("{}/pdfs?file={}{v}{}", scan(id), query_text(file), about_text(about)), "application/octet-stream", bytes).await
 }
 
 pub async fn get_scan(api: &ApiClient, id: NodeRef) -> Result<crate::scan::ScanDto, ApiError> {
