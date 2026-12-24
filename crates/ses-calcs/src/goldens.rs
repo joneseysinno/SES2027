@@ -22,6 +22,23 @@ fn bailey(out: &mut Vec<Case>) {
     out.push(Case::new("bailey_7_16", to(ses_criteria::examples::bailey_2021())));
 }
 
+/// The Bailey plans' door and window schedule: mark, width, height, ft.
+const BAILEY_OPENINGS: [(&str, f64, f64); 13] = [
+    ("Door A", 3.5, 8.0),
+    ("Door B, C", 3.0, 80.0 / 12.0),
+    ("Door D, slider", 8.0, 8.0),
+    ("Door E, pano slider", 14.0, 8.0),
+    ("Door Q, garage", 10.0, 9.0),
+    ("Window 1", 2.0, 7.0),
+    ("Window 2", 2.5, 4.5),
+    ("Window 3", 3.0, 4.5),
+    ("Window 4", 2.0, 4.0),
+    ("Window 5", 4.0, 4.0),
+    ("Window 6", 4.0, 4.5),
+    ("Window 7", 4.0, 4.5),
+    ("Window 8", 4.0, 5.0),
+];
+
 fn sdc_d() -> Value {
     let mut c = DesignCriteria::default();
     c.seismic = Some(SeismicSnapshot {
@@ -1268,6 +1285,13 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             out.push(Case::new("main_and_tower", to(c)));
             out.push(Case::new("bailey", to(ses_criteria::examples::bailey())));
             out.push(Case::new("bailey_2021", to(ses_criteria::examples::bailey_2021())));
+            // The house's own door and window schedule.
+            let mut c = ses_criteria::examples::bailey();
+            for (name, w, h) in BAILEY_OPENINGS {
+                let k = ses_criteria::wind_inputs::WindComponent::sized(&c.wind_building.components, name, w, h);
+                c.wind_building.components.push(k);
+            }
+            out.push(Case::new("bailey_openings", to(c)));
         }
         "seismic_building" => {
             use ses_criteria::{BuildingSurface, LiveLoadOccupancy, SurfaceKind};

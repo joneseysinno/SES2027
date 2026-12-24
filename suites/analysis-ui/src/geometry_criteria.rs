@@ -42,7 +42,7 @@ fn next_id(c: &DesignCriteria) -> String {
 }
 
 /// A new block east of the last one, so a second block makes a step at once.
-fn new_block(c: &DesignCriteria) -> Block {
+pub(super) fn new_block(c: &DesignCriteria) -> Block {
     let id = next_id(c);
     let n = c.building.blocks.len() + 1;
     let mut b = Block::new(&id, &format!("Block {n}"));
@@ -354,6 +354,7 @@ mod tests {
                 heel_ft: 0.0,
                 overhang: Default::default(),
                 surface: None,
+                open: false,
             },
         });
         c.building.parts.links.push(ses_criteria::Link::Attached {

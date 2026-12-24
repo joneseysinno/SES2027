@@ -131,6 +131,7 @@ fn put_kind(props: &mut Props, kind: &PartKind) {
             heel_ft,
             overhang,
             surface,
+            open,
         } => {
             set(props, "form", roof_name(*form));
             set(props, "pitch", num(*pitch));
@@ -143,6 +144,9 @@ fn put_kind(props: &mut Props, kind: &PartKind) {
             set(props, "overhang.west", num(overhang.west));
             if let Some(s) = surface {
                 set(props, "surface", s.clone());
+            }
+            if *open {
+                set(props, "open", "true");
             }
         }
         PartKind::Beam { depth_ft } => set(props, "depth", num(*depth_ft)),
@@ -204,6 +208,7 @@ fn read_kind(kind: &str, props: &Props) -> Result<PartKind, String> {
                 west: read(props, "overhang.west")?,
             },
             surface: props.get("surface").cloned(),
+            open: text(props, "open") == "true",
         },
         "system/beam" => PartKind::Beam {
             depth_ft: read(props, "depth")?,
