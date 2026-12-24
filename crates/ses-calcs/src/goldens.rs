@@ -1112,11 +1112,11 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             let mut own = In { length_ft: 8.0, height_ft: 9.0, wind_lb: 1500.0, seismic_lb: 2000.0, end_post_plies: 2, ..In::simple_example() };
             own.openings = vec![calc_wood_lateral::shearwall::Opening { x_ft: 2.7, width_ft: 2.6, sill_ft: 0.0, height_ft: 9.0 }];
             own.side_b = Some(own.side_a.clone());
-            (own.cd, own.ie, own.allowable_drift_in, own.delta_a_in) = (Some(4.0), Some(1.0), Some(2.7), 0.125);
+            (own.cd, own.ie, own.allowable_drift_in, own.delta_a_in) = (Some(4.0), Some(1.0), Some(2.7), Some(0.125));
             (own.bolt_allowable_lb, own.bolt_spacing_in) = (Some(1376.0), Some(32.0));
             own.own = ses_wood::shearwall::own::OwnValues {
                 f_e: Some(0.91),
-                f_d: Some(0.46),
+                f_de: Some(0.46),
                 vn_a: Some(700.0),
                 vn_b: Some(700.0),
                 slim_e: Some(0.6),
@@ -1128,6 +1128,16 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 ..Default::default()
             };
             out.push(Case::new("two_sides_with_own_factors", to(own)));
+            // A garage door wall that stands alone, as piers checked by hand
+            // 2026-12-23, as a portal frame, and with screwed hold-downs.
+            use calc_wood_lateral::shearwall::{DesignMethod, HoldownKind, bailey_line_1};
+            let garage = In::garage_door_example();
+            out.push(Case::new("garage_piers", to(garage.clone())));
+            out.push(Case::new("garage_portal", to(In { method: DesignMethod::PortalFrame, ..garage.clone() })));
+            out.push(Case::new("garage_screwed_holdown", to(In { holdown_kind: HoldownKind::Screwed, ..garage })));
+            // The Bailey house's west side, its forces read from the roof
+            // diaphragm through the port.
+            out.push(Case::new("bailey_line_1", to(bailey_line_1())).bind("diaphragm", calc_wood_lateral::shearwall::bailey_roof_lines()));
         }
         "wood_diaphragm" => {
             use calc_wood_lateral::diaphragm::{Distribution, EarthLoad, WindLoad, WoodDiaphragmInput as In};

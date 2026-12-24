@@ -2,7 +2,7 @@
 //! its piers and openings, and the loads on it.
 
 use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Stroke, Unit, View};
-use ses_wood::shearwall::{Geometry, WoodShearwallInput, applied_story};
+use ses_wood::shearwall::{Geometry, Transfer, WoodShearwallInput, applied_story};
 
 fn rect(id: String, x0: f64, y0: f64, x1: f64, y1: f64, fill: Fill) -> Item {
     Item::Region { id, points: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], fill }
@@ -64,6 +64,36 @@ fn loads(i: &WoodShearwallInput) -> Sketch {
     }
     let warnings = if wind == 0.0 && seismic == 0.0 { vec!["No wind or seismic on the wall.".into()] } else { Vec::new() };
     Sketch { items, warnings, ..Default::default() }
+}
+
+/// The wall as built, for the steps that work from its shape.
+pub fn built(i: &WoodShearwallInput) -> View {
+    View { id: "elevation".into(), title: "The wall and its piers".into(), sketch: elevation(i).in_units(Unit::Feet) }
+}
+
+/// Force transfer: the unit shear in each part, and the straps' force at the
+/// corners of each opening.
+pub fn transfer_view(i: &WoodShearwallInput, t: &Transfer) -> View {
+    let (mut items, l, h) = wall(i);
+    let s = l.max(h);
+    let geom = Geometry { length_ft: i.length_ft, height_ft: i.height_ft, openings: i.openings.clone() };
+    let mut label = |id: String, at: [f64; 2], text: String| items.push(Item::Label { id, at, text, input: None });
+    for (p, v) in geom.piers().unwrap_or_default().iter().zip(&t.pier_plf) {
+        label(format!("pier{}", p.index), [p.x_ft + p.width_ft / 2.0, h / 2.0], format!("{v:.0} plf"));
+    }
+    for x in &t.straps {
+        let Some(o) = i.openings.get(x.opening_index) else { continue };
+        let mid = o.x_ft + o.width_ft / 2.0;
+        let head = (o.sill_ft + o.height_ft).min(h);
+        let y = if h - head > 0.05 * s { (h + head) / 2.0 } else { o.sill_ft / 2.0 };
+        label(format!("band{}", x.opening_index), [mid, y], format!("{:.0} plf", t.band_plf));
+        label(format!("strap{}", x.opening_index), [mid, (o.sill_ft + head) / 2.0], format!("strap {:.0} lb", x.left_lb.max(x.right_lb)));
+    }
+    View {
+        id: "transfer".into(),
+        title: "Unit shear in the piers and above and below the openings, and the larger strap at each opening's corners".into(),
+        sketch: Sketch { items, ..Default::default() }.in_units(Unit::Feet),
+    }
 }
 
 pub fn views(i: &WoodShearwallInput) -> Vec<View> {

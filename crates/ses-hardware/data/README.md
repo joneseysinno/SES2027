@@ -12,6 +12,7 @@ against the printed pages yet.** Never add a row from memory.
 | `cast_straps.csv`, `cast_strap_loads.csv` | Catalog C-C-2026 pp. 67-68 | ICC-ES ESR-2920 (February 2026) and C-C-2021: all loads agree |
 | `straps.csv` | Catalog C-C-2026 pp. 291-292 | ICC-ES ESR-2105 (January 2026) |
 | `strap_spans.csv` | Catalog C-C-2026 p. 292, Floor to Floor Span Table | C-C-2019: the MSTC and MST rows agree |
+| `opening_straps.csv` | ICC-ES ESR-2105 (MSTA rows: wood of specific gravity 0.50, steel governs), read through a web copy | none yet |
 | `coils.csv` | Catalog C-C-2026 p. 296 | ESR-2105 loads and nails; end lengths are the catalog's alone |
 | `hangers.csv` | Catalog C-C-2026 pp. 114-123 (solid) and 158-164 (I-joist, SCL) | none yet |
 | `strap_ties.csv` | Catalog C-C-2026 pp. 291-292 | gauge and length agree with `straps.csv` for the ten straps in both; loads agree where the span table gives the full load (MSTA49, MSTC66, MSTC78, MST72) |

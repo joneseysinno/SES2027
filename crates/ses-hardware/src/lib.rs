@@ -440,6 +440,42 @@ pub fn find(text: &str) -> Option<&'static Product> {
         .or_else(|| products().iter().find(|p| !word.contains('-') && short(&p.model).eq_ignore_ascii_case(word)))
 }
 
+/// A strap nailed flat across the corner of an opening, half its nails each
+/// side of the corner.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpeningStrap {
+    pub model: String,
+    /// Allowable tension, pounds.
+    pub allowable: f64,
+    pub fasteners: String,
+    /// The whole strap, inches; for a coil, the two nailed ends.
+    pub length: f64,
+}
+
+/// The straps for the corners of an opening, the least they hold first:
+/// MSTA straps (Douglas fir-larch or southern pine only, as ESR-2105 rates
+/// them) and coils cut to length.
+pub fn opening_straps(dense: bool) -> Vec<OpeningStrap> {
+    let mut out: Vec<OpeningStrap> = Vec::new();
+    if dense {
+        out.extend(read(include_str!("../data/opening_straps.csv")).iter().map(|r| OpeningStrap {
+            model: text(r, "model"),
+            allowable: num(r, "load"),
+            fasteners: format!("({}) {} nails", whole(r, "nails"), text(r, "nail")),
+            length: num(r, "length"),
+        }));
+    }
+    out.extend(products().iter().filter_map(|p| match &p.make {
+        Make::Coil { nail, load, df, spf } => {
+            let (nails, end) = if dense { *df } else { *spf };
+            Some(OpeningStrap { model: p.model.clone(), allowable: *load, fasteners: format!("({nails}) {nail} nails"), length: 2.0 * end })
+        }
+        _ => None,
+    }));
+    out.sort_by(|a, b| a.allowable.total_cmp(&b.allowable));
+    out
+}
+
 /// One line of a table as it is offered at a site.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Offer {
@@ -497,6 +533,15 @@ mod tests {
             assert_eq!(find(&p.model).map(|f| &f.model), Some(&p.model));
         }
         assert_eq!(products().len(), 12 + 6 + 10 + 8);
+    }
+
+    #[test]
+    fn opening_straps_are_in_order_and_msta_needs_dense_wood() {
+        let df = opening_straps(true);
+        assert!(df.windows(2).all(|w| w[0].allowable <= w[1].allowable));
+        let first = |need: f64| df.iter().find(|s| s.allowable >= need).unwrap().model.clone();
+        assert_eq!((first(1600.0), first(2000.0), first(3000.0)), ("MSTA24".to_string(), "MSTA30".to_string(), "CMSTC16".to_string()));
+        assert!(opening_straps(false).iter().all(|s| !s.model.starts_with("MSTA")));
     }
 
     /// What must be so of any such table, to catch a slip of the pen.

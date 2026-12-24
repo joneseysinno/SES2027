@@ -1,13 +1,14 @@
 # Wood shear walls and diaphragms (methods wood_shearwall and
 # wood_diaphragm, engines ses_wood::shearwall and ses_wood::diaphragm).
 # Written 2026-12-15 against wood_shearwall 2.0.0 and wood_diaphragm 3.0.0; the engineer's
-# own values for wood_shearwall 2.1.0 and wood_diaphragm 6.1.0.
+# own values for wood_shearwall 2.1.0 and wood_diaphragm 6.1.0; hold-downs,
+# sill bolts, force transfer and the portal frame for wood_shearwall 3.0.0.
 # SDPWS table values carry `?` in the code library until checked against
 # the printed book. Textbook locations are chapters, never pages.
 
 book wood_shearwall | Wood-frame shear wall (SDPWS 2021, ASD)
 intro
-  This book explains the wood shear wall sheet: how a story's wind or seismic shear is shared by the wall's piers, what a sheathed wall can carry (the nominal unit shear of SDPWS and the ASD reduction), the overturning forces at its ends (hold-down tension and chord compression), the end posts, and the wall's deflection.
+  This book explains the wood shear wall sheet: how a story's wind or seismic shear is shared by the wall's piers, what a sheathed wall can carry (the nominal unit shear of SDPWS and the ASD reduction), the overturning forces at its ends (hold-down tension and chord compression), the hold-down that carries them, the end posts and the plate under them, the sill bolts, and the wall's deflection. A wall with openings can be worked four ways: separate piers, a perforated wall, force transfer around the openings, or a portal frame.
 
   Tick a box only after reading the cited source yourself.
 
@@ -55,23 +56,25 @@ limits
 hand
   Look up each value set by the engineer against its reason, and the value it replaced against the provision named beside it.
 
-topic aspect | Aspect ratio
-steps Pier
-eq h / b ≤ 3.5;  seismic: 2b/h reduction for 2 < h/b ≤ 3.5
+topic aspect | Aspect ratio, and what a narrow pier loses
+steps Pier; Narrow-pier factor
+eq h / b ≤ 3.5
+eq factor = 1.25 − 0.125 h/b  when h/b > 2;  or 2b/h to share by length between piers of different width
 cite sdpws-2021 @ Table 4.3.4 | Maximum shear wall aspect ratios.
-cite sdpws-2021 @ 4.3.4 | Aspect ratio limits and the 2b/h factor.
+cite sdpws-2021 @ 4.3.3.2 ? | The aspect ratio factor, wind and seismic.
+cite sdpws-2021 @ 4.3.5.5.1 ? | Sharing shear between piers in a line.
 idea
-  A tall narrow pier rocks and bends rather than shears, so it is much more flexible than its unit shear suggests; the code limits its height-to-width ratio and reduces the capacity of narrow piers.
+  A tall narrow pier rocks and bends rather than shears, so it is much more flexible than its unit shear suggests. The code limits its height-to-width ratio and cuts the capacity of narrow piers.
 derivation
-  For seismic, piers between 2:1 and 3.5:1 have their capacity multiplied by 2b/h.
+  The strength factor is a straight line from 1.0 at 2:1 to 0.81 at 3.5:1. Piers in one line move together at the top, so a narrow pier, being softer, takes less than its length's share. The code lets the 2b/h factor stand in for that stiffness: capacity is cut to 2b/h and shear is shared by the strength that is left. The two factors are not multiplied.
 why
-  The reduction is applied pier by pier.
+  Before the 2021 edition the cut was for seismic only. It now applies to wind too, which matters for the short piers beside a garage door.
 assumes
-  - Blocked wood structural panels.
+  - Blocked wood structural panels. Other sheathing has lower limits.
 limits
-  - Piers over 3.5:1 do not count.
+  - A pier over its limit does not count as a shear wall, and the sheet fails.
 hand
-  h ÷ b for each pier.
+  h ÷ b for each pier; then the factor; then demand ÷ (factor × allowable).
 
 topic capacity | Nominal unit shear and the ASD allowable
 steps Nominal unit shear capacity; Wind unit shear; Seismic unit shear
@@ -90,31 +93,52 @@ why
 assumes
   - Nails at the listed edge spacing, 12 in. in the field, framing at least 2x.
 limits
-  - Unblocked walls and mixed sheathing need their own rules.
+  - Gypsum or plaster on the other face adds to wood panels for wind only.
+  - 7/16 in. panels with 8d nails may take the 15/32 in. value when the studs are at 16 in. or the panels run across them.
 hand
   Table value × species factor ÷ 2.0 or 2.8 against the printed demand.
 
 topic overturning | Hold-down tension and chord compression
-steps Holdown tension; End-post tension; End-post compression
-eq T = V h / L − 0.6 w_D L / 2
-eq C = V h / L + w_D L / 2
-cite asce-7-22 @ 2.4.1 | 0.6D with wind or seismic where dead load resists uplift.
+steps Holdown tension; End-post tension; End-post compression; Sill plate bearing
+eq T = (V h − (0.6 − 0.14 S_DS) w_D b²/2) / arm   (seismic);  0.6 w_D alone for wind, less any roof uplift
+eq C = (V h + (1 + 0.14 S_DS) w_D b²/2) / arm
+eq f_c⊥ = C / A ≤ F_c⊥′
+cite asce-7-22 @ 2.4.1 | 0.6D with wind where dead load resists uplift.
+cite asce-7-22 @ 2.4.5 | 0.6D − 0.7Ev and D + 0.7Ev with seismic.
 cite sdpws-2021 @ 4.3.6.1.2 | Boundary members and end posts.
 cite nds-2024 @ 3.7.1 | End posts as columns.
 cite nds-2024 @ 3.8 | End posts in tension.
+cite nds-2024 @ 3.10.2 | Bearing across the grain of the plate.
 cite breyer7 @ Ch. 11 ? | Overturning, chords and hold-downs.
 idea
-  The shear along the top of a pier tips it over; the pier's ends become a couple: one end pulls up (the hold-down's job), the other pushes down (the end post's job). Dead load on the wall helps hold it down, but only 0.6 of it may be counted.
+  The shear along the top of a pier tips it over; the pier's ends become a couple: one end pulls up (the hold-down's job), the other pushes down (the end post's job). Dead load on the wall helps hold it down, but only 0.6 of it may be counted, and an earthquake's vertical shaking takes a little more away.
 derivation
-  Moments about one end of a pier: V h = T L + 0.6 w_D L²/2, so T = V h / L − 0.6 w_D L/2. The compression end adds the dead load.
+  Moments about the far post: V h = T × arm + 0.6 w_D b²/2. The arm runs from the line where the hold-down pulls to the centre of the far post, so it is shorter than the pier. On a 3.5 ft pier those few inches raise the tension by a tenth or more. E_v = 0.2 S_DS D, and 0.7 of it is 0.14 S_DS D.
 why
-  The end post is checked as a column (CP about the wall's plane, braced by the sheathing) and in tension on its net area.
+  The post is checked in tension on its net area, as a column, and where it stands on the sill plate. It buckles out of the wall, over the wall's height and its own depth. Along the wall the sheathing nailed to it holds it. The plate's bearing across the grain often governs before the post does.
 assumes
   - Rigid-body rotation of each pier.
 limits
-  - The hold-down hardware is chosen by the engineer from its listed capacity.
+  - Forces from a wall above are not added by themselves: enter them with the loads.
 hand
-  V h / L for each pier end, less 0.6 of its dead load share.
+  V h ÷ arm for each pier end, less 0.6 of its dead load moment ÷ arm.
+
+topic holdown | Choosing the hold-down
+steps Hold-down device
+eq T_wind ≤ T_allow,wind;  T_seismic ≤ T_allow,seismic
+cite sdpws-2021 @ 4.3.6.4.2 ? | Uplift anchorage at shear wall ends.
+idea
+  A hold-down is a bracket or strap that ties the end post to the concrete. Each maker lists what each model carries on a given post, in a given wall of concrete, at a given place.
+derivation
+  Each model of the maker's table is rated at the post, stem and place entered, once for wind and once for seismic. The lightest that holds both is offered first. The arm is worked again for each, since each pulls at its own distance from the end of the wall.
+why
+  A cast-in strap loses strength in a thin stem and at a corner, because the block of concrete it can pull out is smaller. That is why one strap has several values.
+assumes
+  - Loads from the maker's catalog in SES's hardware table.
+limits
+  - The anchor bolt of a screwed hold-down, and its embedment, are a separate check in the concrete.
+hand
+  Read the model's row in the maker's catalog for the post, the stem width and the corner or end distance, and compare with T for wind and for seismic.
 
 topic deflection | Shear wall deflection
 steps Shear wall deflection
@@ -129,7 +153,7 @@ derivation
 why
   Strength-level E is used for drift, which is checked at strength.
 assumes
-  - Hold-down slip as entered.
+  - The hold-down's stretch from the maker's table at its load, unless a slip is typed.
 limits
   - Each pier is treated alone.
 hand
@@ -137,7 +161,7 @@ hand
 
 topic perforated | Perforated shear walls
 steps Perforated shear capacity adjustment; Perforated overturning
-eq V_allow = C_o v_allow Σb;  v_max = V / (C_o Σb);  T = V h / L − f w_D L / 2
+eq V_allow = C_o v_allow Σb;  v_max = V / (C_o Σb);  T = V h / (C_o Σb) less the dead load's share
 cite sdpws-2021 @ Table 4.3.5.6 | The shear capacity adjustment factor Co.
 cite sdpws-2021 @ 4.3.5.3 | When a wall may be designed as perforated.
 cite sdpws-2021 @ 4.3.6 | Chords, hold-downs and anchorage.
@@ -146,7 +170,7 @@ idea
 derivation
   Co is read from the share of the wall that is full height, Σb / L, and the tallest opening as a share of the wall height. Between two tabulated shares it is a straight line; between two tabulated opening heights the taller row is used.
 why
-  The wall ends then carry the whole overturning over the full length L, so the tension is much smaller than on separate piers. The sheathing pays for it through Co.
+  Only two hold-downs are needed, but each pulls harder than V h / L would say, because the openings make the wall act as if it were only Co Σb long.
 assumes
   - A full-height piece at each end of the wall.
   - Uniform uplift of v_max along the full-height pieces is held by the sill anchorage.
@@ -158,38 +182,62 @@ hand
 
 topic transfer | Force transfer around openings
 steps Force-transfer
-eq F_v = v h_zone;  F_h = v b_opening;  L_zone / h_zone ≤ the limit
+eq T_end = V h / L;  v_band = T_end / (sheathing above + below)
+eq F = v_band × opening width;  F_left = F b_left / (b_left + b_right)
 cite sdpws-2021 @ 4.3.5.2 | Force-transfer shear walls.
 idea
   Straps and blocking at the corners of an opening let the wall act as one panel with a hole, so the panels above and below the opening carry shear too.
 derivation
-  A header or sill zone in pure shear v has v h_zone along each vertical edge and v times the opening width along each horizontal edge. Those are the forces the corner straps hand on.
+  This is the Diekmann method, as APA Technical Note T555 lays it out. The end hold-down force V h / L also passes down through the sheathing above and below the opening, which gives the shear there. That shear times the opening's width is the force the straps carry past it, and the piers each side take it by width. The shear in the corners, above and below each pier, is what keeps every piece in balance.
 why
-  Each zone is worked alone, since the zone above a window and the one below it are seldom the same height.
+  Every part of the wall is checked, because the bands above and below an opening are often the most heavily loaded.
 assumes
-  - The same unit shear in the zone as in the piers.
+  - The same sheathing over the whole wall, blocked at the straps.
+  - Straps continuous across the pier, or long enough to hand their force to it.
 limits
-  - The straps, their nails and the blocking are not designed.
-  - It is a simple free body, not one of the published drag-strut or Diekmann methods, which can give larger corner forces.
+  - The straps' length into the pier and the blocking are details to draw, not checked here.
 hand
-  Unit shear × zone height, and unit shear × opening width.
+  V h ÷ L; ÷ the height of sheathing above and below; × the opening width; split by pier width.
+
+topic portal | Portal frame at a garage door
+steps Portal frame
+eq V_allow = Σ leg values (APA TT-100, Table 1);  wind = 1.4 × seismic
+cite sdpws-2021 @ 4.3.5 | Shear wall types.
+cite asce-7-22 @ 2.4.1 | 0.6W, and 0.7E in 2.4.5.
+idea
+  When the piers beside a garage door are too narrow to be shear walls, the header can run over them to the corners and be nailed and strapped to them, so the legs and the header bend together as a frame.
+derivation
+  The strength is a tested one, not a sum of parts: 16 and 24 in. legs at 8 and 10 ft. Between those the sheet reads straight lines. A wider leg takes the 24 in. value.
+why
+  The value holds only with the tested details: the header's size and length, the nailing grid, the straps and two hold-downs of 3500 lb on each leg. A weaker hold-down fails the sheet even when the calculated tension is small.
+assumes
+  - A rigid base (concrete).
+limits
+  - Openings of 2 to 18 ft, 10 ft to the top of the header, 12 ft with a wall built on top.
+  - The header still needs its own check for the floor or roof above.
+hand
+  Read each leg from TT-100 Table 1, add them, and compare with 0.7 E (and 0.6 W against 1.4 times the sum).
 
 topic sill | Sill plate anchorage
-steps Sill anchorage
-eq v_bolts = F_bolt × 12 / s;  D/C = v / v_bolts
-cite sdpws-2021 @ 4.3.6 | Anchorage for in-plane shear.
+steps Sill anchorage; Sill bolt lateral value
+eq Z = the least of the NDS yield modes;  Z′ = 1.6 Z
+eq v_bolts = Z′ × 12 / s;  D/C = v / v_bolts
+cite sdpws-2021 @ 4.3.6.4.1 | Anchorage for in-plane shear.
+cite sdpws-2021 @ 4.3.6.4.3 ? | Sill bolts and plate washers.
+cite nds-2024 @ Table 12.3.1A | Yield limit equations.
+cite nds-2024 @ Table 12.3.3 | Dowel bearing strengths.
 idea
   The shear that comes down the sheathing leaves the wall through the bolts in the sill plate.
 derivation
-  One bolt every s inches is 12 / s bolts in each foot, each worth its allowable.
+  A bolt can crush the plate, crush the concrete or bend. The NDS yield equations give a load for each way, and the least is the bolt's. One bolt every s inches is 12 / s bolts in each foot.
 why
-  The allowable is entered, because it depends on the plate, the concrete and the edge distance, which this sheet does not know.
+  The sheet picks the widest of the usual spacings that holds, and counts the bolts in each length of plate, never fewer than two.
 assumes
   - Every bolt carries the same share.
 limits
-  - The bolt's yield modes and the concrete are not checked here.
+  - The bolt's edge distance in the concrete is not checked here.
 hand
-  Bolt allowable × 12 ÷ spacing, compared with the unit shear.
+  Z′ × 12 ÷ spacing, compared with the unit shear.
 
 topic drift | Seismic story drift
 steps Seismic story drift
