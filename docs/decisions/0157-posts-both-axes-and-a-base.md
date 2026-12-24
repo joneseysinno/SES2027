@@ -1,4 +1,4 @@
-# 0150 A post is checked about both axes, off centre both ways, down to its base
+# 0157 A post is checked about both axes, off centre both ways, down to its base
 
 Status: Proposed 2026-12-23 (aj: "analyze each member and every system ... a complete analysis"; sheet 7 of the residential wood sheets).
 
