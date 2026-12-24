@@ -95,6 +95,54 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             b.own.phi_v = Some(0.7);
             b.own.why = "tile finish; sand-lightweight mix".into();
             out.push(Case::new("basement_own_values", to(b)).bind("criteria", criteria.clone()));
+            // Bailey residence, foundation wall table on SD1 with the F18
+            // footing (18 x 10 in.). The table gives no bar size (#4 taken)
+            // and the notes no soil class (SM taken). Grade is 6 in. below the
+            // top of the wall. The roof of the garage bears on it: 14.8 ft of
+            // tributary width; the snow is the shared example's flat roof load.
+            use calc_retaining_wall::{Curtain, WallType, rebar::Bar};
+            let site = ses_criteria::examples::bailey().snow;
+            let pf = 0.7 * site.snow_ce * site.snow_ct * site.snow_is * site.ground_snow_psf;
+            let snow = (pf * 14.8).round();
+            let bailey = |kind: WallType, height: f64, thickness: f64, spacing: f64| {
+                let mut i = Inputs::default();
+                i.set_kind(kind);
+                i.meta.project = "Bailey residence".into();
+                i.wall.height = height;
+                i.wall.backfill = height - 0.5;
+                i.wall.thickness = thickness;
+                i.wall.fc = 3000.0;
+                i.wall.cover_inside = 1.5;
+                i.wall.cover_outside = 1.5;
+                i.soil.lateral = LateralMode::IbcTable;
+                i.soil.q_allow = 1500.0;
+                i.loads = Loads {
+                    lines: vec![
+                        LoadLine::new("Roof", LoadKind::Dead, LoadPlace::WallTop, 222.0),
+                        LoadLine::new("Wall above", LoadKind::Dead, LoadPlace::WallTop, 120.0),
+                        LoadLine::new("Roof live", LoadKind::RoofLive, LoadPlace::WallTop, 296.0),
+                        LoadLine::new("Snow", LoadKind::Snow, LoadPlace::WallTop, snow),
+                    ],
+                };
+                i.footing.width = 1.5;
+                i.footing.thickness = 10.0;
+                i.footing.heel = (18.0 - thickness) / 2.0;
+                i.footing.gross_bearing = false;
+                i.design.curtain = Some(Curtain::Center);
+                i.design.utah_table = true;
+                i.design.overrides.stem_soil.bar = Some(Bar::N4);
+                i.design.overrides.stem_soil.spacing = Some(spacing);
+                i.design.overrides.horiz.bar = Some(Bar::N4);
+                i.design.overrides.horiz.spacing = Some(12.0);
+                i.own.b_min = Some(18.0);
+                i.own.proj_min = Some(5.0);
+                i.own.why = "18 in. footing as drawn".into();
+                i
+            };
+            let mut short = bailey(WallType::Cantilever, 4.0, 6.0, 24.0);
+            short.own.h_min = Some(6.0);
+            out.push(Case::new("bailey_4ft_free", to(short)).bind("criteria", to(ses_criteria::examples::bailey())));
+            out.push(Case::new("bailey_6ft_held", to(bailey(WallType::Propped, 6.0, 8.0, 18.0))).bind("criteria", to(ses_criteria::examples::bailey())));
         }
         "floor_joist" => {
             use calc_members::joist::{FloorJoistInput, JoistKind};

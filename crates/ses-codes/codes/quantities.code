@@ -35,6 +35,7 @@ q rebar.psi_c | | Concrete strength factor for hooks
 q rebar.rho | | Reinforcement ratio
 q rebar.fs | psi | Stress in reinforcement at service loads
 q rebar.spacing | in | Center-to-center spacing of reinforcement
+q rebar.count | | Number of bars
 q rebar.cc | in | Clear cover from the tension face to the nearest reinforcement
 # --- sections and members -----------------------------------------------------
 q section.b | in | Width of compression face
@@ -293,6 +294,7 @@ q soil.efp_at_rest | pcf | At-rest lateral earth pressure as an equivalent fluid
 q soil.efp_passive | pcf | Passive lateral earth pressure as an equivalent fluid
 q soil.unit_weight | pcf | Unit weight of soil
 q soil.frost_depth | in | Frost depth
+q wall.thickness | in | Thickness of a wall
 # --- building geometry (2026-12-05) ----------------------------------------------
 q building.mean_roof_height | ft | Mean roof height of a building block
 q building.roof_slope | deg | Roof slope angle from horizontal
