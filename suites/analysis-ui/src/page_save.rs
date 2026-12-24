@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
-use ses_calc_ui::ExprStore;
+use ses_calc::exprs::ProjectValue;
+use ses_calc_ui::{ExprStore, FromProject};
 use serde_json::Value;
 use ses_ports::NodeRef;
 use ses_ports::client::ApiClient;
@@ -17,7 +18,7 @@ use ses_ui::{
     Action, Doc, DocSpec, SaveState, Stored, use_action, use_api, use_doc, use_project_scope,
 };
 use suite_analysis::client;
-use suite_analysis::dto::{NewRun, RunDto, SaveRun};
+use suite_analysis::dto::{CriteriaValueDto, NewRun, RunDto, SaveRun};
 
 use super::tree::{AnalysisTreeTick, bump_analysis_tree};
 use super::{calculator_path, engineering_path, run_path};
@@ -76,6 +77,43 @@ fn run_spec(id: String) -> DocSpec<RunDraft> {
             }
         },
     )
+}
+
+/// The project's values: read, never saved from here.
+fn values_spec(project: String) -> DocSpec<Vec<CriteriaValueDto>> {
+    DocSpec::new(
+        move |api| {
+            let project = project.clone();
+            async move {
+                let doc: Vec<CriteriaValueDto> = api.get(&client::project_criteria_values(project)).await?;
+                Ok(Stored { doc, revision: 0 })
+            }
+        },
+        |_, doc, revision| async move { Ok(Stored { doc, revision }) },
+    )
+}
+
+/// The values of a project a sheet may name: all but its own (`own`).
+fn from_project(list: &[CriteriaValueDto], own: Option<&str>) -> Vec<FromProject> {
+    list.iter()
+        .filter_map(|v| {
+            let sheet = v.calc.map(|c| c.to_string());
+            if sheet.is_some() && sheet.as_deref() == own {
+                return None;
+            }
+            let source = match (&sheet, v.calc_title.trim()) {
+                (None, _) => "Design criteria".to_string(),
+                (Some(_), "") => "Untitled sheet".to_string(),
+                (Some(_), t) => t.to_string(),
+            };
+            Some(FromProject {
+                value: ProjectValue { key: v.key.clone(), label: v.label.clone(), value: v.value, unit: v.unit.clone(), typed: v.concept.is_some() },
+                group: v.group.clone(),
+                source,
+                sheet,
+            })
+        })
+        .collect()
 }
 
 /// Save state for one analysis page.
@@ -326,6 +364,7 @@ impl PageSave {
                 calculator: calculator.to_string(),
                 title: String::new(),
                 input: None,
+                ..NewRun::default()
             };
             let run = client::create_run(&api, project, &body).await?;
             bump_analysis_tree(tree_tick);
@@ -353,11 +392,16 @@ impl PageSave {
             }
         };
         let tree_tick = self.tree_tick;
+        // The copy follows what this sheet follows.
+        let exprs = self.exprs.exprs.peek().clone();
+        let copy_of = (self.run_id)().and_then(|id| id.parse::<NodeRef>().ok());
         action.run(async move {
             let body = NewRun {
                 calculator: calculator.to_string(),
                 title,
                 input: Some(input),
+                exprs,
+                copy_of,
             };
             let run = client::create_run(&api, project, &body).await?;
             bump_analysis_tree(tree_tick);
@@ -444,6 +488,7 @@ pub fn use_page_save(
             exprs.exprs.set(BTreeMap::new());
         }
         exprs.problems.set(Vec::new());
+        exprs.loading.set(seed.is_some());
         seeded_key.set(Some(seed_id.clone()));
     }
 
@@ -452,23 +497,20 @@ pub fn use_page_save(
         move || run_spec(id)
     });
 
-    // The project's design criteria values are names on every sheet.
+    // The project's values are names on every sheet: the design criteria's
+    // numbers and the other sheets' results (ADR 0163). The change feed
+    // brings a value that moves while the page is open.
     let project = seed.map(|r| r.project.to_string());
-    let values = ses_ui::use_get_when::<Vec<suite_analysis::dto::CriteriaValueDto>>(move || {
-        project.clone().map(client::project_criteria_values)
+    let values = use_doc(project.as_ref().map(ses_calc_store::keys::values), {
+        let id = project.clone().unwrap_or_default();
+        move || values_spec(id)
     });
-    {
-        let mut globals = exprs.globals;
-        use_effect(move || {
-            let list: Vec<(String, String, f64, String)> = match &*values.read() {
-                Some(Ok(Some(v))) => v.iter().map(|v| (v.key.clone(), v.label.clone(), v.value, v.unit.clone())).collect(),
-                _ => Vec::new(),
-            };
-            if *globals.peek() != list {
-                globals.set(list);
-            }
-        });
-    }
+    use_effect(use_reactive!(|values| {
+        // Until they are read, an expression that names one waits.
+        let Some(list) = values.and_then(|d| d.get()) else { return };
+        let own = run_id();
+        exprs.set_project(from_project(&list, own.as_deref()));
+    }));
 
     // An expression typed (or fixed) may not move any number: hand the
     // expressions over on their own.

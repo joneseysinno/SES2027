@@ -57,13 +57,28 @@ pub fn register_documents(docs: &ses_ports::Documents) {
             Ok(vec![Doc::project(project, key(&calc), g.version(node)?)])
         }
     }
+    // A project's values are one document: whichever of them moved, screens
+    // offering them read the list again.
+    docs.register(spaces::CRITERIA_VALUE, |g, value, at_ms| {
+        Ok(match ses_codes::owner_of(g, value)? {
+            Some(project) => vec![Doc::project(project, keys::values(project), at_ms)],
+            None => Vec::new(),
+        })
+    });
+    docs.register(spaces::CALC_VALUE, |g, value, at_ms| {
+        let Some(calc) = ses_codes::owner_of(g, value)? else { return Ok(Vec::new()) };
+        Ok(match g.follow(&calc, kinds::ABOUT, "project")? {
+            Some(project) => vec![Doc::project(project, keys::values(project), at_ms)],
+            None => Vec::new(),
+        })
+    });
     docs.register(spaces::CALC_OFFER, of_calc(kinds::OFFER_OF, |c| keys::alternates(c)));
     docs.register(spaces::CALC_TRIES, of_calc(kinds::TRIES_OF, |c| keys::tries(c)));
     docs.register_owned(spaces::SHEET_RULE, kinds::RULE_OF, "project", Scope::Project, |n| keys::sheet_rule(n));
 }
 #[cfg(feature = "server")]
 pub use store::{
-    CalcStore, PortSource, Resolved, check_project_access, converters, default_rule, dependents,
+    CalcStore, PortSource, ProjectEntry, Resolved, check_project_access, converters, default_rule, dependents,
     rule_node, used_as_input,
 };
 
@@ -80,6 +95,7 @@ pub const SPACES: &[SpaceDecl] = &[
     spaces::CALC_OPTION,
     spaces::CALC_TRIES,
     spaces::SIZE_FAMILY,
+    spaces::CALC_VALUE,
 ];
 
 /// Document keys (see `ses_ui::use_doc` and the change feed).
@@ -89,6 +105,11 @@ pub mod keys {
     /// One calc node, as screens open it and as saves announce it.
     pub fn node(id: impl Display) -> String {
         format!("calc/node/{id}")
+    }
+
+    /// Every value the sheets of a project may use.
+    pub fn values(project: impl Display) -> String {
+        format!("calc/values/{project}")
     }
 
     /// The alternates a sheet offers (ADR 0079).

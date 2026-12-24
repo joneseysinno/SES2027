@@ -179,7 +179,7 @@ pub fn CalcForm(
     // Expressions, when the page keeps them.
     let store = try_use_context::<ExprStore>();
     use_exprs(&schema, value.clone(), on_edit, method);
-    let names = if store.is_some() { name_values(&schema, &value, store.as_ref(), method) } else { Vec::new() };
+    let names = if store.is_some() { name_values(&schema, &value, method) } else { Vec::new() };
     let in_use = method.map(|m| m.0.in_use(&value)).unwrap_or_default();
     // A stopped sheet has no ratios: these are from an old value.
     let unread = use_hook(try_consume_context::<ses_ui::UnreadInputs>);

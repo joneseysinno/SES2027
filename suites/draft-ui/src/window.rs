@@ -187,6 +187,20 @@ fn win_js(call: &str) -> String {
     format!("window.sesWgpu && window.sesWgpu['{CANVAS}'] && window.sesWgpu['{CANVAS}'].{call};")
 }
 
+/// By thing: a name for what is placed, and where.
+type PlacedByChecks = Vec<(String, String, Vec<f64>)>;
+
+/// What the scene draws only because a shear wall check says so.
+fn placed_by_checks(d: &DrawnDto) -> PlacedByChecks {
+    let holds = d.hardware.iter().map(|h| (h.connection.clone(), String::new(), h.uplift.places.iter().flat_map(|p| [p.along_in, f64::from(u8::from(p.ends))]).collect()));
+    let corners = d
+        .things
+        .iter()
+        .filter_map(|t| Some((t.id.clone(), t.corners.as_ref()?)))
+        .map(|(id, c)| (id, c.product.clone(), c.openings.iter().flat_map(|o| [o.x_in, o.z_in].concat()).collect()));
+    holds.chain(corners).collect()
+}
+
 #[component]
 pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> Element {
     let api = use_api();
@@ -247,28 +261,28 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     });
     let mut shelf = use_signal(|| Shelf::Profiles);
     // A holdown's uplift is its shear wall check's (ADR 0143), so once the
-    // model has one, a save anywhere (that sheet) asks for the model again.
-    let mut has_hardware = use_signal(|| false);
+    // model has a check, a save anywhere (that sheet) asks for it again.
+    let mut follows = use_signal(|| false);
     let feed = store.clone();
     let mut drawn = use_get::<DrawnDto>(move || {
-        if has_hardware() {
+        if follows() {
             let _ = feed.changes();
         }
         client::drawn(project())
     });
     use_effect(move || {
-        let now = matches!(&*drawn.read(), Some(Ok(d)) if !d.hardware.is_empty());
-        if now != *has_hardware.peek() {
-            has_hardware.set(now);
+        let now = matches!(&*drawn.read(), Some(Ok(d)) if d.follows_checks);
+        if now != *follows.peek() {
+            follows.set(now);
         }
     });
-    // The checks also say where the holdowns go (ADR 0162), so when that
-    // changes the scene is drawn again.
+    // The checks also say where the holdowns (ADR 0162) and the corner
+    // straps (ADR 0165) go, so when that changes the scene is drawn again.
     let held = use_memo(move || match &*drawn.read() {
-        Some(Ok(d)) => Some(d.hardware.iter().map(|h| (h.connection.clone(), h.uplift.places.iter().map(|p| (p.along_in.to_bits(), p.ends)).collect::<Vec<_>>())).collect::<Vec<_>>()),
+        Some(Ok(d)) => Some(placed_by_checks(d)),
         _ => None,
     });
-    let mut shown = use_signal(|| None::<Vec<(String, Vec<(u64, bool)>)>>);
+    let mut shown = use_signal(|| None::<PlacedByChecks>);
     use_effect(move || {
         let now = held();
         if now.is_some() && now != *shown.peek() {
