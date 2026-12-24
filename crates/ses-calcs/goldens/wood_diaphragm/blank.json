@@ -266,7 +266,7 @@
           "check": null,
           "formula": "w_wind = p·h; w_seismic = Cp·(q_D·W + w_walls); w_earth = γh³/(6L) + qh²/(2L)",
           "n": "1.1",
-          "note": "Earth is the top reaction of a wall spanning from its base to the diaphragm. Combinations: 0.6W, 0.7E, 1.0H, 0.6W + 1.0H, 0.7E + 1.0H, and 0.6H − 0.6W or 0.6H − 0.7E where wind or seismic acts against the soil. CD = 0.9 for earth alone, 1.6 otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.",
+          "note": "40.0 ft long and 30.0 ft deep, wall lines at A: 0.0, B: 40.0 ft. Earth is the top reaction of a wall spanning from its base to the diaphragm. Combinations: 0.6W, 0.7E, 1.0H, 0.6W + 1.0H, 0.7E + 1.0H, and 0.6H − 0.6W or 0.6H − 0.7E where wind or seismic acts against the soil. CD = 0.9 for earth alone, 1.6 otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.",
           "refs": [
             {
               "confirm": true,
@@ -300,7 +300,7 @@
             }
           ],
           "result": "wind 4800 lb, seismic 3200 lb, earth 0 lb, unfactored",
-          "subst": "40.0 ft long, 30.0 ft deep; wall lines A at 0.0, B at 40.0; wind: 20.0 psf × 6.00 ft + 0 = 120.0 plf; seismic: 0.200 × (10.0 psf × 30.0 ft + 100 plf) = 80.0 plf",
+          "subst": "wind: 20.0 psf × 6.00 ft + 0 = 120.0 plf; seismic: 0.200 × (10.0 psf × 30.0 ft + 100 plf) = 80.0 plf",
           "title": "Diaphragm geometry and loads"
         },
         {

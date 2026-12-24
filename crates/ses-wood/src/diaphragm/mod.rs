@@ -1179,7 +1179,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     let mut load_lines: Vec<String> = Vec::new();
     for w in &input.wind {
         if w.p_psf * w.h_ft == 0.0 {
-            load_lines.push(format!("wind, {} to {} ft: w = {:.1} plf", short(w.from_ft.unwrap_or(0.0)), short(w.to_ft.unwrap_or(length)), w.w_plf()));
+            load_lines.push(format!("w_wind = {:.1} plf ({} to {} ft)", w.w_plf(), short(w.from_ft.unwrap_or(0.0)), short(w.to_ft.unwrap_or(length))));
             continue;
         }
         load_lines.push(format!("wind: {:.1} psf × {:.2} ft + {:.0} = {:.1} plf", w.p_psf, w.h_ft, w.add_plf, w.w_plf()));
@@ -1215,8 +1215,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         ],
         formula: "w_wind = p·h; w_seismic = Cp·(q_D·W + w_walls); w_earth = γh³/(6L) + qh²/(2L)".into(),
         subst: format!(
-            "{length:.1} ft long, {depth:.1} ft deep; wall lines {}; {}",
-            sorted_labels.iter().zip(&xs).map(|(l, x)| format!("{l} at {x:.1}")).collect::<Vec<_>>().join(", "),
+            "{}",
             if load_lines.is_empty() { "no loads".into() } else { load_lines.join("; ") }
         ),
         result: format!(
@@ -1224,7 +1223,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
             wind.total() + 0.0, seis.total() + 0.0, earth.total() + 0.0
         ),
         check: None,
-        note: format!("Earth is the top reaction of a wall spanning from its base to the diaphragm. Combinations: {w}W, {e}E, {h}H, {w}W + {h}H, {e}E + {h}H, and {hr}H − {w}W or {hr}H − {e}E where wind or seismic acts against the soil. CD = {} for earth alone, {} otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.", short(cd_perm), short(cd_short)),
+        note: format!("{length:.1} ft long and {depth:.1} ft deep, wall lines at {} ft. Earth is the top reaction of a wall spanning from its base to the diaphragm. Combinations: {w}W, {e}E, {h}H, {w}W + {h}H, {e}E + {h}H, and {hr}H − {w}W or {hr}H − {e}E where wind or seismic acts against the soil. CD = {} for earth alone, {} otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.", sorted_labels.iter().zip(&xs).map(|(l, x)| format!("{l}: {x:.1}")).collect::<Vec<_>>().join(", "), short(cd_perm), short(cd_short)),
     });
 
     let dist_note = match input.distribution {
