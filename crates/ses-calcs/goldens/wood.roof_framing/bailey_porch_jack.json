@@ -54,10 +54,12 @@
     "stud_spacing_in": 16.0,
     "surcharge_ft": 0.0,
     "surcharge_psf": 0.0,
-    "tie": "auto",
+    "tie": "H1A",
     "ties_each": 1.0,
     "total_limit": 180.0,
     "unbalanced": true,
+    "wind_corner_overhang_psf": null,
+    "wind_corner_psf": 86.9,
     "wind_down_psf": null,
     "wind_up_overhang_psf": null,
     "wind_up_psf": 70.5,
@@ -260,6 +262,27 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (5)",
+          "high": -263.9224547225324,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": -346.39822182332375,
+          "name": "D + 0.6W (wind up at a corner)",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (5)",
           "high": 184.6103020342244,
           "k": [
             1.0,
@@ -275,7 +298,7 @@
             null,
             null,
             null,
-            6
+            7
           ]
         },
         {
@@ -302,6 +325,27 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 Lr)",
+          "high": -60.25196823604594,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75,
+            0.45
+          ],
+          "low": -79.08070830981018,
+          "name": "D + 0.75L + 0.75Lr + 0.45W (wind up at a corner)",
+          "sets": [
+            0,
+            null,
+            null,
+            2,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 Lr)",
           "high": 276.1475993315217,
           "k": [
             1.0,
@@ -317,7 +361,7 @@
             null,
             null,
             2,
-            6
+            7
           ]
         },
         {
@@ -344,6 +388,27 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 35.81860473692706,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 47.011918717216815,
+          "name": "D + 0.75L + 0.525S + 0.45W (balanced, wind up at a corner)",
+          "sets": [
+            0,
+            null,
+            3,
+            null,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
           "high": 372.2181723044947,
           "k": [
             1.0,
@@ -359,7 +424,7 @@
             null,
             3,
             null,
-            6
+            7
           ]
         },
         {
@@ -386,6 +451,27 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 140.51935473692703,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 151.7126687172168,
+          "name": "D + 0.75L + 0.525S + 0.45W (sliding from the upper roof, wind up at a corner)",
+          "sets": [
+            0,
+            null,
+            4,
+            null,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
           "high": 476.9189223044947,
           "k": [
             1.0,
@@ -401,7 +487,7 @@
             null,
             4,
             null,
-            6
+            7
           ]
         },
         {
@@ -428,6 +514,27 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (7)",
+          "high": -309.8694944551411,
+          "k": [
+            0.6,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": -406.7037114723726,
+          "name": "0.6D + 0.6W (wind up at a corner)",
+          "sets": [
+            1,
+            null,
+            null,
+            null,
+            6
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (7)",
           "high": 138.6632623016157,
           "k": [
             0.6,
@@ -443,7 +550,7 @@
             null,
             null,
             null,
-            6
+            7
           ]
         }
       ],
@@ -463,11 +570,11 @@
           "unit": "psi"
         },
         {
-          "capacity": 400.0,
-          "combo": "0.6D + 0.6W (wind up)",
-          "demand": 312.87798174264293,
+          "capacity": 545.0,
+          "combo": "0.6D + 0.6W (wind up at a corner)",
+          "demand": 406.7037114723726,
           "name": "Uplift tie",
-          "ratio": 0.7821949543566074,
+          "ratio": 0.7462453421511425,
           "unit": "lb"
         },
         {
@@ -480,10 +587,10 @@
         },
         {
           "capacity": 636.706670472289,
-          "combo": "0.6D + 0.6W (wind up)",
-          "demand": 158.92214945658048,
+          "combo": "0.6D + 0.6W (wind up at a corner)",
+          "demand": 206.57966297009403,
           "name": "Ledger nails, uplift",
-          "ratio": 0.24960025837124813,
+          "ratio": 0.3244502885714386,
           "unit": "lb"
         }
       ],
@@ -533,7 +640,7 @@
         "need": 5.5,
         "nominal": "2x6",
         "per_stud": 3.0,
-        "up": 158.92214945658048,
+        "up": 206.57966297009403,
         "z": 132.6472230150602
       },
       "link": {
@@ -681,12 +788,13 @@
         }
       ],
       "notes": [
-        "The jack truss maker supplies the hanger at the ledger: 528 lb down, 238 lb up (ASD).",
+        "The jack truss maker supplies the hanger at the ledger: 528 lb down, 310 lb up (ASD).",
         "Rafters need a ridge beam or a ledger that carries their top ends. With ceiling ties and no ridge beam they push the walls out, and this check does not cover that.",
+        "The corner zone's uplift is put on the whole member, which is on the safe side. It sizes the tie, hanger and rafter here. The wind passed on to the beam or wall is the uplift away from the corners.",
         "Carry the uplift on past the plate: plate to stud, stud to floor, down to the footing."
       ],
       "passes": true,
-      "ratio": 0.7821949543566074,
+      "ratio": 0.7689714784445323,
       "sets": [
         {
           "case": "D",
@@ -794,6 +902,28 @@
         },
         {
           "case": "W",
+          "high": -631.3167567567568,
+          "low": -828.6032432432432,
+          "name": "up, corner zone",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 0.0,
+              "w0": -173.8,
+              "w1": -173.8,
+              "what": "Wind up, overhang"
+            },
+            {
+              "from": 0.0,
+              "to": 7.4,
+              "w0": -173.8,
+              "w1": -173.8,
+              "what": "Wind up"
+            }
+          ]
+        },
+        {
+          "case": "W",
           "high": 116.23783783783784,
           "low": 152.56216216216217,
           "name": "down",
@@ -811,22 +941,22 @@
       "sloped_ft": 7.800284895082003,
       "tie": {
         "each": 1.0,
-        "f1": 210.0,
-        "f2": 170.0,
-        "member_fasteners": "(4) 0.131 x 2 1/2",
-        "model": "H3",
-        "picked": true,
-        "up": 400.0,
-        "wall_fasteners": "(4) 0.131 x 2 1/2"
+        "f1": 420.0,
+        "f2": 265.0,
+        "member_fasteners": "(4) 0.131 x 1 1/2",
+        "model": "H1A",
+        "picked": false,
+        "up": 545.0,
+        "wall_fasteners": "(4) 0.131 x 1 1/2"
       },
       "trib_ft": 2.0,
       "up": [
-        16,
-        16
+        21,
+        21
       ],
       "uplift": [
-        312.87798174264293,
-        238.38322418487076
+        406.7037114723726,
+        309.8694944551411
       ]
     },
     "governing": [
@@ -837,7 +967,7 @@
       },
       {
         "label": "Uplift tie",
-        "ratio": 0.7821949543566074,
+        "ratio": 0.7462453421511425,
         "ok": true
       },
       {
@@ -847,7 +977,7 @@
       },
       {
         "label": "Ledger nails, uplift",
-        "ratio": 0.24960025837124813,
+        "ratio": 0.3244502885714386,
         "ok": true
       }
     ],

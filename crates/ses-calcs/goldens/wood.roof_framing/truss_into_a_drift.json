@@ -58,6 +58,8 @@
     "ties_each": 1.0,
     "total_limit": 180.0,
     "unbalanced": true,
+    "wind_corner_overhang_psf": null,
+    "wind_corner_psf": null,
     "wind_down_psf": null,
     "wind_up_overhang_psf": null,
     "wind_up_psf": 30.0,
@@ -901,6 +903,7 @@
       "notes": [
         "The truss, its plates and its web bracing are the manufacturer's design (deferred submittal). Give them these loads; compare the reactions on their sheets with these.",
         "The unbalanced snow has no leeward surcharge: take it from the snow criteria (hd γ/√S over 8/3 hd √S), or for a roof up to 20 ft wide enter pg on the lee side and 0 on the windward side.",
+        "Corners of the roof are not looked at: enter the corner zone's uplift (zone 3 on the wind sheet), or size those ties on a sheet of their own.",
         "Carry the uplift on past the plate: plate to stud, stud to floor, down to the footing."
       ],
       "passes": true,

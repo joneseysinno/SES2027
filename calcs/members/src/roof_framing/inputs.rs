@@ -178,6 +178,15 @@ fn wind() -> Vec<InputSpec> {
             .help("Suction on top and push from below. Blank: the same as the roof.")
             .example("40 at the eaves of an Exposure C house.")
             .code(asce("30", "Wind loads: components and cladding")),
+        blank("/wind_corner_psf", "Wind uplift at a roof corner", g, "psf", Dim::Pressure)
+            .help("The corner zone (zone 3), put on the whole member. Every tie on the sheet is then good for a corner. Blank: corners are not checked, and the sheet says so.")
+            .example("34 where the roof away from the corners has 29.")
+            .code(asce("30", "Wind loads: components and cladding")),
+        blank("/wind_corner_overhang_psf", "Wind uplift on the overhang at a corner", g, "psf", Dim::Pressure)
+            .help("Blank: the larger of the corner's roof uplift and the overhang's away from corners.")
+            .example("85 where the overhang away from the corners has 75.")
+            .code(asce("30", "Wind loads: components and cladding"))
+            .when(When::is_not("/wind_corner_psf", &[Value::Null])),
         blank("/wind_down_psf", "Wind downward", g, "psf", Dim::Pressure)
             .help("Strength level. Blank: 16, the least the code allows for components and cladding.")
             .example("20 on a steep windward slope.")
@@ -465,7 +474,7 @@ pub fn schema() -> Schema {
         inputs.extend(more);
     }
     for i in &mut inputs {
-        if matches!(i.path.as_str(), "/wind_up_psf" | "/wind_up_overhang_psf" | "/dead_uplift_psf") {
+        if matches!(i.path.as_str(), "/wind_up_psf" | "/wind_up_overhang_psf" | "/wind_corner_psf" | "/wind_corner_overhang_psf" | "/dead_uplift_psf") {
             *i = i.clone().drives(TIES);
         }
     }

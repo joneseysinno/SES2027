@@ -598,7 +598,8 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             use ses_wood::{Nominal, Species};
             // The Bailey house (S-2). Snow is read from its criteria sheet,
             // so it is provisional as they are. Wind is the wind sheet's
-            // for ASCE 7-22, zone 2: a truss close to a gable end.
+            // for ASCE 7-22: zone 2 for a truss close to a gable end, and
+            // zone 3 at the roof corners.
             let snow = |c: ses_criteria::DesignCriteria| {
                 let w = ses_criteria::criteria_work(ses_criteria::SNOW_ID, &c).expect("the snow sheet").expect("Bailey works");
                 move |key: &str| {
@@ -607,14 +608,15 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 }
             };
             let (s22, s16) = (snow(ses_criteria::examples::bailey()), snow(ses_criteria::examples::bailey_2021()));
-            let bailey = In { snow_psf: s22("roof/great/ps"), dead_psf: 15.0, roof_live_psf: 20.0, plate_species: Species::DougFirLarch, seat_in: 5.5, ..In::default() };
+            // The plans call for an H1 on every truss: H1A is today's.
+            let bailey = In { tie: "H1A".into(), snow_psf: s22("roof/great/ps"), dead_psf: 15.0, roof_live_psf: 20.0, plate_species: Species::DougFirLarch, seat_in: 5.5, ..In::default() };
             let great = In {
                 span_ft: 37.6,
                 slope_in12: 6.0,
                 surcharge_psf: s22("roof/great/pu_sur"),
                 surcharge_ft: s22("roof/great/pu_w"),
                 wind_up_psf: -29.4,
-                wind_up_overhang_psf: Some(74.5),
+                wind_up_overhang_psf: Some(74.5), wind_corner_psf: Some(-33.6), wind_corner_overhang_psf: Some(85.1),
                 ..bailey.clone()
             };
             out.push(Case::new("bailey_great_room_truss", to(great.clone())));
@@ -631,7 +633,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 surcharge_psf: s22("roof/east/pu_sur"),
                 surcharge_ft: s22("roof/east/pu_w"),
                 wind_up_psf: -27.7,
-                wind_up_overhang_psf: Some(70.4),
+                wind_up_overhang_psf: Some(70.4), wind_corner_psf: Some(-31.8), wind_corner_overhang_psf: Some(80.4),
                 step_at: StepAt::Beside,
                 beside_ft: 2.0,
                 drift_psf: s22("step/great-east/pd"),
@@ -641,9 +643,9 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             out.push(Case::new("bailey_east_truss_in_drift", to(east.clone())));
             out.push(Case::new(
                 "bailey_garage_attic_truss",
-                to(In { span_ft: 27.2, slope_in12: 10.0, attic_dead_psf: 10.0, attic_live_psf: Some(40.0), attic_from_ft: 7.0, attic_to_ft: Some(20.0), wind_up_psf: -24.5, wind_up_overhang_psf: Some(62.3), ..bailey.clone() }),
+                to(In { span_ft: 27.2, slope_in12: 10.0, attic_dead_psf: 10.0, attic_live_psf: Some(40.0), attic_from_ft: 7.0, attic_to_ft: Some(20.0), wind_up_psf: -24.5, wind_up_overhang_psf: Some(62.3), wind_corner_psf: Some(-24.5), wind_corner_overhang_psf: Some(72.7), ..bailey.clone() }),
             ));
-            out.push(Case::new("bailey_wing_girder", to(In { kind: RoofKind::Girder, span_ft: 12.7, carried_ft: 34.0, plies: 2.0, step_at: StepAt::None, ..east.clone() })));
+            out.push(Case::new("bailey_wing_girder", to(In { kind: RoofKind::Girder, tie: "auto".into(), span_ft: 12.7, carried_ft: 34.0, plies: 2.0, step_at: StepAt::None, ..east.clone() })));
             // Too low a step for a drift on 7-22; the great room's snow
             // slides onto the porch instead.
             out.push(Case::new(
@@ -659,6 +661,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     sliding_ft: 7.4,
                     wind_up_psf: 70.5,
                     wind_up_overhang_psf: None,
+                    wind_corner_psf: Some(86.9),
                     ..bailey.clone()
                 }),
             ));

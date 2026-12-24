@@ -95,6 +95,9 @@ pub enum DeadOn {
     Plan,
 }
 
+/// Name of the wind set for a member in the corner zone.
+pub const CORNER: &str = "up, corner zone";
+
 fn is_blank(o: &OwnValues) -> bool {
     o.is_blank()
 }
@@ -144,6 +147,10 @@ pub struct RoofInput {
     /// Strength level, net of internal pressure. Up with either sign.
     pub wind_up_psf: f64,
     pub wind_up_overhang_psf: Option<f64>,
+    /// The corner zone's uplift, on the whole member: a safe upper bound for
+    /// one that is partly in it. `None`: corners are not looked at.
+    pub wind_corner_psf: Option<f64>,
+    pub wind_corner_overhang_psf: Option<f64>,
     pub wind_down_psf: Option<f64>,
     pub dead_uplift_psf: Option<f64>,
     /// ASD, on each tie line, along and across the plate.
@@ -221,6 +228,8 @@ impl Default for RoofInput {
             ice_psf: 0.0,
             wind_up_psf: 30.0,
             wind_up_overhang_psf: None,
+            wind_corner_psf: None,
+            wind_corner_overhang_psf: None,
             wind_down_psf: None,
             dead_uplift_psf: None,
             lateral_along_lb: 0.0,
@@ -292,6 +301,12 @@ impl RoofInput {
     /// negative pressure.
     pub fn wind_up(&self) -> f64 {
         self.wind_up_psf.abs()
+    }
+
+    /// Uplift of the corner zone on the roof and on the overhang.
+    pub fn wind_corner(&self) -> Option<(f64, f64)> {
+        let roof = self.wind_corner_psf?.abs();
+        Some((roof, self.wind_corner_overhang_psf.map_or(roof.max(self.wind_overhang()), f64::abs)))
     }
 
     pub fn windward(&self) -> f64 {
@@ -529,11 +544,17 @@ fn area_sets(i: &RoofInput) -> Vec<LoadSet> {
         push(&mut v, l, b, i.ice_psf, i.ice_psf, "Eave ice");
         set("S", "ice on the eaves", v);
     }
-    let mut v = Vec::new();
-    push(&mut v, a, 0.0, -i.wind_overhang(), -i.wind_overhang(), "Wind up, overhang");
-    push(&mut v, 0.0, l, -i.wind_up(), -i.wind_up(), "Wind up");
-    push(&mut v, l, b, -i.wind_overhang(), -i.wind_overhang(), "Wind up, overhang");
-    set("W", "up", v);
+    let mut up = |name: &str, roof: f64, overhang: f64| {
+        let mut v = Vec::new();
+        push(&mut v, a, 0.0, -overhang, -overhang, "Wind up, overhang");
+        push(&mut v, 0.0, l, -roof, -roof, "Wind up");
+        push(&mut v, l, b, -overhang, -overhang, "Wind up, overhang");
+        set("W", name, v);
+    };
+    up("up", i.wind_up(), i.wind_overhang());
+    if let Some((roof, overhang)) = i.wind_corner() {
+        up(CORNER, roof, overhang);
+    }
     let mut v = Vec::new();
     push(&mut v, a, b, i.wind_down(), i.wind_down(), "Wind down");
     set("W", "down", v);
@@ -869,7 +890,11 @@ fn combos_of(i: &RoofInput, o: &OwnValues, sets: &[LoadSet]) -> Result<Vec<RoofC
             for wind in or_none(of("W"), k[4]) {
                 let used = [dead, live, snow, roof, wind];
                 let sum = |end: fn(&LoadSet) -> f64| -> f64 { used.iter().zip(k).filter_map(|(s, k)| s.map(|s| k * end(&sets[s]))).sum() };
-                let words: Vec<&str> = [snow.map(|s| sets[s].name.as_str()), wind.map(|w| if sets[w].name == "up" { "wind up" } else { "wind down" })].into_iter().flatten().collect();
+                let words: Vec<&str> = [snow.map(|s| sets[s].name.as_str()), wind.map(|w| match sets[w].name.as_str() {
+                    "up" => "wind up",
+                    CORNER => "wind up at a corner",
+                    _ => "wind down",
+                })].into_iter().flatten().collect();
                 out.push(RoofCombo {
                     name: if words.is_empty() { c.name.clone() } else { format!("{} ({})", c.name, words.join(", ")) },
                     cite: c.cite.clone(),
@@ -993,7 +1018,7 @@ fn check_rafter(i: &RoofInput, o: &OwnValues, sets: &[LoadSet], combos: &[RoofCo
         m.see(ms.iter().copied().fold(0.0, f64::max), c);
         let at_wall = at(&strips, r, l, 0.0).1;
         tail.see(-at_wall, c);
-        if c.sets[4].is_some_and(|w| sets[w].name == "up") {
+        if c.sets[4].is_some_and(|w| sets[w].name != "down") {
             up.see(-ms.iter().copied().fold(0.0, f64::min), c);
         }
         low.see((at(&strips, r, l, 1e-9).0 * cos).abs(), c);
@@ -1123,7 +1148,7 @@ fn check_ridge(i: &RoofInput, sets: &[LoadSet]) -> Result<RidgeCheck, String> {
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .unwrap_or_default();
     let w = [of("D"), of("L"), snow, of("Lr")];
-    let w_up = -sets.iter().filter(|s| s.case == "W").map(|s| s.high).fold(0.0, f64::min) * per * sides;
+    let w_up = -sets.iter().filter(|s| s.case == "W" && s.name == "up").map(|s| s.high).fold(0.0, f64::min) * per * sides;
 
     let mut load = ses_calc::loads::TypedLoad::entered("Rafters");
     for (case, v) in [("dead", w[0]), ("live", w[1]), ("snow", w[2]), ("roof_live", w[3])] {
@@ -1206,11 +1231,11 @@ fn index_by(combos: &[RoofCombo], key: impl Fn(&RoofCombo) -> f64) -> usize {
 }
 
 /// The loads by case at a bearing, `k` times each. Snow is its worst
-/// arrangement; wind is the uplift.
+/// arrangement; wind is the uplift, away from the corners.
 fn case_loads(sets: &[LoadSet], end: usize, k: f64) -> CaseLoads {
     let r = |s: &LoadSet| [s.low, s.high][end];
     let most = |case: &str| sets.iter().filter(|s| s.case == case).map(r).fold(0.0, f64::max);
-    let up = sets.iter().filter(|s| s.case == "W").map(r).fold(0.0, f64::min);
+    let up = sets.iter().filter(|s| s.case == "W" && s.name == "up").map(r).fold(0.0, f64::min);
     CaseLoads::new(
         [(LoadCase::Dead, most("D")), (LoadCase::Live, most("L")), (LoadCase::Snow, most("S")), (LoadCase::RoofLive, most("Lr")), (LoadCase::Wind, up)]
             .into_iter()
@@ -1358,6 +1383,11 @@ fn check_member(i: &RoofInput) -> Result<RoofResult, String> {
     }
     if tie.model == "H2.5A" && i.kind == RoofKind::Truss {
         notes.push("H2.5A on a 2x4 bottom chord with 1 1/2 in nails holds only 260 lb (Simpson C-C-2026 p. 300, note 12).".into());
+    }
+    if i.wind_corner().is_none() {
+        notes.push("Corners of the roof are not looked at: enter the corner zone's uplift (zone 3 on the wind sheet), or size those ties on a sheet of their own.".into());
+    } else {
+        notes.push("The corner zone's uplift is put on the whole member, which is on the safe side. It sizes the tie, hanger and rafter here. The wind passed on to the beam or wall is the uplift away from the corners.".into());
     }
     if r_up <= 0.0 {
         notes.push("Dead load holds the member down; the tie shown is the least one, for a continuous load path.".into());

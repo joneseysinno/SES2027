@@ -67,6 +67,8 @@ impl Method for RoofFramingCalc {
             LinkField::new("/drift_ft", "Drift width", "snow.drift_width", "ft").manual(),
             LinkField::new("/wind_up_psf", "Wind uplift on the roof", "wind.cc_pressure", "psf").manual(),
             LinkField::new("/wind_up_overhang_psf", "Wind uplift on the overhang", "wind.cc_pressure", "psf").manual(),
+            LinkField::new("/wind_corner_psf", "Wind uplift at a roof corner", "wind.cc_pressure", "psf").manual(),
+            LinkField::new("/wind_corner_overhang_psf", "Wind uplift on the overhang at a corner", "wind.cc_pressure", "psf").manual(),
         ];
         LINKS
     }
@@ -133,6 +135,9 @@ impl Method for RoofFramingCalc {
             ("/dead_uplift_psf", blank.dead_uplift(), "the roof dead load"),
         ] {
             out.push(InUse::new(path, value, why));
+        }
+        if let Some((_, overhang)) = (RoofInput { wind_corner_overhang_psf: None, ..i.clone() }).wind_corner() {
+            out.push(InUse::new("/wind_corner_overhang_psf", overhang, "the larger of the corner's roof uplift and the usual overhang's"));
         }
         if let Some(l) = check(&blank).ok().and_then(|r| r.ledger) {
             out.push(InUse::new("/nails_per_stud", l.per_stud, "as many as the load needs, two at least"));

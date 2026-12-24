@@ -379,7 +379,10 @@ fn key(i: &RoofInput, r: &RoofResult) -> Vec<(String, String)> {
     if i.kind.is_truss() {
         out.push((
             "Loads for the truss maker".into(),
-            format!("roof D {} psf, Lr {}, attic D {} and L {}, wind up {} and {} on overhangs (strength)", num(i.dead_psf), num(i.roof_live_psf), num(i.attic_dead_psf), num(i.attic_live()), num(i.wind_up()), num(i.wind_overhang())),
+            {
+                let corner = i.wind_corner().map_or(String::new(), |(a, b)| format!("; at corners {} and {}", num(a), num(b)));
+                format!("roof D {} psf, Lr {}, attic D {} and L {}, wind up {} and {} on overhangs{corner} (strength)", num(i.dead_psf), num(i.roof_live_psf), num(i.attic_dead_psf), num(i.attic_live()), num(i.wind_up()), num(i.wind_overhang()))
+            },
         ));
         let mut snow = vec![format!("{} psf balanced", num(i.snow_psf))];
         if i.has_unbalanced() {

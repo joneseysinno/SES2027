@@ -7,7 +7,7 @@ use ses_calc::continuous::{Line, Piece};
 use ses_calc::fbd::num;
 use ses_calc::stiffness::{Solved, solve};
 use ses_calc::work::{CheckRow, SecondLook, StepTable};
-use ses_wood::roof::{RoofInput, RoofKind, RoofResult, Strip, factored, tie_list};
+use ses_wood::roof::{CORNER, RoofInput, RoofKind, RoofResult, Strip, factored, tie_list};
 
 use super::describe::{worst_down, worst_up};
 
@@ -148,8 +148,10 @@ pub fn passes_on(i: &RoofInput, r: &RoofResult) -> StepTable {
     };
     let most = |case: &str| [0, 1].map(|e| r.largest(case, e).map_or(0.0, |s| [s.low, s.high][e]));
     let mut rows: Vec<Vec<String>> = CASES[..4].iter().map(|c| (c, most(c))).filter(|(_, v)| v.iter().any(|x| x.abs() > 0.5)).map(|(c, v)| row(c, v)).collect();
-    if let Some(w) = r.sets.iter().find(|s| s.case == "W" && s.name == "up") {
-        rows.push(row("W up (strength)", [w.low, w.high]));
+    for (name, set) in [("W up (strength)", "up"), ("W up at a corner (strength)", CORNER)] {
+        if let Some(w) = r.sets.iter().find(|s| s.case == "W" && s.name == set) {
+            rows.push(row(name, [w.low, w.high]));
+        }
     }
     rows.push(row("Largest ASD", [r.combos[r.down[0]].low, r.combos[r.down[1]].high]));
     rows.push(row("Least ASD", [r.combos[r.up[0]].low, r.combos[r.up[1]].high]));

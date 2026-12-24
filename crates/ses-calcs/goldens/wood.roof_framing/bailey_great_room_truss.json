@@ -54,10 +54,12 @@
     "stud_spacing_in": 16.0,
     "surcharge_ft": 9.37,
     "surcharge_psf": 39.22,
-    "tie": "auto",
+    "tie": "H1A",
     "ties_each": 1.0,
     "total_limit": 180.0,
     "unbalanced": true,
+    "wind_corner_overhang_psf": 85.1,
+    "wind_corner_psf": -33.6,
     "wind_down_psf": null,
     "wind_up_overhang_psf": 74.5,
     "wind_up_psf": -29.4,
@@ -302,6 +304,27 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (5)",
+          "high": -196.0238106825626,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": -196.02381068256238,
+          "name": "D + 0.6W (wind up at a corner)",
+          "sets": [
+            0,
+            null,
+            null,
+            null,
+            8
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (5)",
           "high": 1044.2721893174376,
           "k": [
             1.0,
@@ -317,7 +340,7 @@
             null,
             null,
             null,
-            8
+            9
           ]
         },
         {
@@ -344,6 +367,27 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 Lr)",
+          "high": 895.0101893174374,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75,
+            0.45
+          ],
+          "low": 895.0101893174376,
+          "name": "D + 0.75L + 0.75Lr + 0.45W (wind up at a corner)",
+          "sets": [
+            0,
+            2,
+            null,
+            3,
+            8
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 Lr)",
           "high": 1825.2321893174376,
           "k": [
             1.0,
@@ -359,7 +403,7 @@
             2,
             null,
             3,
-            8
+            9
           ]
         },
         {
@@ -386,6 +430,27 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 1418.6805893174376,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 1418.6805893174378,
+          "name": "D + 0.75L + 0.525S + 0.45W (balanced, wind up at a corner)",
+          "sets": [
+            0,
+            2,
+            4,
+            null,
+            8
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
           "high": 2348.9025893174376,
           "k": [
             1.0,
@@ -401,7 +466,7 @@
             2,
             4,
             null,
-            8
+            9
           ]
         },
         {
@@ -428,6 +493,27 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 1474.5044114836608,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 966.3534571512141,
+          "name": "D + 0.75L + 0.525S + 0.45W (unbalanced, right side lee, wind up at a corner)",
+          "sets": [
+            0,
+            2,
+            5,
+            null,
+            8
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
           "high": 2404.7264114836607,
           "k": [
             1.0,
@@ -443,7 +529,7 @@
             2,
             5,
             null,
-            8
+            9
           ]
         },
         {
@@ -470,6 +556,27 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "high": 966.3534571512141,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0,
+            0.45
+          ],
+          "low": 1474.504411483661,
+          "name": "D + 0.75L + 0.525S + 0.45W (unbalanced, left side lee, wind up at a corner)",
+          "sets": [
+            0,
+            2,
+            6,
+            null,
+            8
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
           "high": 1896.5754571512143,
           "k": [
             1.0,
@@ -485,7 +592,7 @@
             2,
             6,
             null,
-            8
+            9
           ]
         },
         {
@@ -512,6 +619,27 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (7)",
+          "high": -461.6686864095376,
+          "k": [
+            0.6,
+            0.0,
+            0.0,
+            0.0,
+            0.6
+          ],
+          "low": -461.6686864095374,
+          "name": "0.6D + 0.6W (wind up at a corner)",
+          "sets": [
+            1,
+            null,
+            null,
+            null,
+            8
+          ]
+        },
+        {
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (7)",
           "high": 778.6273135904626,
           "k": [
             0.6,
@@ -527,14 +655,14 @@
             null,
             null,
             null,
-            8
+            9
           ]
         }
       ],
       "cos": 0.8944271909999159,
       "down": [
-        19,
-        17
+        24,
+        21
       ],
       "fc_perp": 625.0,
       "items": [
@@ -547,11 +675,11 @@
           "unit": "psi"
         },
         {
-          "capacity": 400.0,
-          "combo": "0.6D + 0.6W (wind up)",
-          "demand": 354.1966864095375,
+          "capacity": 545.0,
+          "combo": "0.6D + 0.6W (wind up at a corner)",
+          "demand": 461.6686864095376,
           "name": "Uplift tie",
-          "ratio": 0.8854917160238438,
+          "ratio": 0.8470985071734635,
           "unit": "lb"
         }
       ],
@@ -732,10 +860,11 @@
       ],
       "notes": [
         "The truss, its plates and its web bracing are the manufacturer's design (deferred submittal). Give them these loads; compare the reactions on their sheets with these.",
+        "The corner zone's uplift is put on the whole member, which is on the safe side. It sizes the tie, hanger and rafter here. The wind passed on to the beam or wall is the uplift away from the corners.",
         "Carry the uplift on past the plate: plate to stud, stud to floor, down to the footing."
       ],
       "passes": true,
-      "ratio": 0.8854917160238438,
+      "ratio": 0.8470985071734635,
       "sets": [
         {
           "case": "D",
@@ -901,6 +1030,35 @@
         },
         {
           "case": "W",
+          "high": -1433.5600000000002,
+          "low": -1433.5599999999997,
+          "name": "up, corner zone",
+          "strips": [
+            {
+              "from": -1.0,
+              "to": 0.0,
+              "w0": -170.2,
+              "w1": -170.2,
+              "what": "Wind up, overhang"
+            },
+            {
+              "from": 0.0,
+              "to": 37.6,
+              "w0": -67.2,
+              "w1": -67.2,
+              "what": "Wind up"
+            },
+            {
+              "from": 37.6,
+              "to": 38.6,
+              "w0": -170.2,
+              "w1": -170.2,
+              "what": "Wind up, overhang"
+            }
+          ]
+        },
+        {
+          "case": "W",
           "high": 633.6,
           "low": 633.6,
           "name": "down",
@@ -918,22 +1076,22 @@
       "sloped_ft": 42.03807797699605,
       "tie": {
         "each": 1.0,
-        "f1": 210.0,
-        "f2": 170.0,
-        "member_fasteners": "(4) 0.131 x 2 1/2",
-        "model": "H3",
-        "picked": true,
-        "up": 400.0,
-        "wall_fasteners": "(4) 0.131 x 2 1/2"
+        "f1": 420.0,
+        "f2": 265.0,
+        "member_fasteners": "(4) 0.131 x 1 1/2",
+        "model": "H1A",
+        "picked": false,
+        "up": 545.0,
+        "wall_fasteners": "(4) 0.131 x 1 1/2"
       },
       "trib_ft": 2.0,
       "up": [
-        20,
-        20
+        26,
+        26
       ],
       "uplift": [
-        354.1966864095375,
-        354.1966864095375
+        461.6686864095374,
+        461.6686864095376
       ]
     },
     "governing": [
@@ -944,7 +1102,7 @@
       },
       {
         "label": "Uplift tie",
-        "ratio": 0.8854917160238438,
+        "ratio": 0.8470985071734635,
         "ok": true
       }
     ],

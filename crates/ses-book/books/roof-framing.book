@@ -83,6 +83,7 @@ why
   Only 0.6 of the dead load is trusted in uplift, and only the dead load that is sure to be there. Overbuild and attic floors are left out.
 assumes
   - Wind uplift is a components and cladding pressure for the member's own area.
+  - At a roof corner the corner zone's pressure is put on the whole member, though the zone covers only a part of it.
 limits
   - Vertical earthquake is not included.
 hand

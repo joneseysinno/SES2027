@@ -138,3 +138,16 @@ fn a_member_beside_a_step_takes_the_mean_drift_over_its_strip() {
     close(beside(&RoofInput { beside_ft: 12.0, ..i.clone() }).0, 60.0 * 0.5 / 12.0 * 0.5, 1e-9);
     close(beside(&RoofInput { beside_ft: 20.0, ..i }).0, 0.0, 1e-9);
 }
+
+#[test]
+fn a_roof_corner_sizes_the_tie_and_is_not_passed_on() {
+    let i = RoofInput { span_ft: 37.6, wind_up_psf: -29.4, wind_up_overhang_psf: Some(74.5), ..RoofInput::default() };
+    let field = check(&i).unwrap();
+    assert_eq!(field.tie.model, "H3");
+    let r = check(&RoofInput { wind_corner_psf: Some(-33.6), wind_corner_overhang_psf: Some(85.1), ..i }).unwrap();
+    // 0.6 × 2 × (33.6 × 18.8 + 85.1) − 0.6 × 2 × 15 / cosθ × 19.8.
+    let dead = 15.0 * 180f64.sqrt() / 12.0;
+    close(r.uplift[0], 1.2 * (33.6 * 18.8 + 85.1) - 1.2 * dead * 19.8, 1e-9);
+    assert!(r.tie.up > 400.0 && r.ratio <= 1.0);
+    assert_eq!(r.links, field.links);
+}
