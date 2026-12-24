@@ -66,7 +66,7 @@ pub fn Shell() -> Element {
         div { class: "app",
             div { class: "{sidebar_class}",
                 Link { to: Route::Home {}, class: "brand",
-                    "SES Suite" small { "Structural Engineering Services" }
+                    "SES" small { "Structural Engineering Services" }
                 }
                 if let Some((project, section)) = in_project.clone() {
                     div { class: "sidebar-tree-wrap",

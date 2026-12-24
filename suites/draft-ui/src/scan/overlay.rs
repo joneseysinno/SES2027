@@ -20,7 +20,7 @@ pub const CSS: &str = r#"
 .pic-box { position: absolute; border: 2px solid #1a73e8; background: rgba(26,115,232,.10); pointer-events: none; }
 .pic-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 6px 0; font-size: 12px; }
 .sc-over { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 8px; }
-.sc-over ol { font-size: 12px; margin: 0; padding-left: 24px; max-height: calc(100vh - 190px); overflow-y: auto; }
+.sc-over ol { font-size: 12px; margin: 0; padding-left: 24px; max-height: calc(var(--view-h, 100vh) - 190px); overflow-y: auto; }
 @media (max-width: 900px) { .sc-over { grid-template-columns: 1fr; } }
 "#;
 

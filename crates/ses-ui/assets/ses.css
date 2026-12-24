@@ -51,7 +51,30 @@ body {
   background: var(--bg);
 }
 
-.app { display: flex; height: 100vh; }
+/* The main window draws its own title bar (ADR 0185). A screen that fills the
+   window uses var(--view-h, 100vh): what is left under the bar. */
+.own-frame { --title-h: 32px; --view-h: calc(100vh - var(--title-h)); }
+.title-bar {
+  position: relative; z-index: 1000; height: var(--title-h);
+  display: grid; grid-template-columns: minmax(138px, 1fr) minmax(0, auto) minmax(138px, 1fr);
+  align-items: center; background: var(--navy); color: #fff;
+  border-bottom: 1px solid var(--navy-2); user-select: none; -webkit-user-select: none; cursor: default;
+}
+.title-app { padding-left: 20px; font-weight: 700; letter-spacing: .3px; }
+.title-project { font-weight: 600; font-size: 13px; padding: 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title-buttons { justify-self: end; align-self: stretch; display: flex; }
+.title-buttons button {
+  width: 46px; border: 0; padding: 0; background: transparent; color: var(--side-text);
+  display: flex; align-items: center; justify-content: center;
+}
+.title-buttons button:hover { background: var(--navy-2); color: #fff; }
+.title-buttons .title-close:hover { background: #c42b1c; color: #fff; }
+.title-edge { position: absolute; top: 0; height: 4px; }
+.title-edge.n { left: 8px; right: 8px; cursor: ns-resize; }
+.title-edge.nw { left: 0; width: 8px; cursor: nwse-resize; }
+.title-edge.ne { right: 0; width: 8px; cursor: nesw-resize; }
+
+.app { display: flex; height: var(--view-h, 100vh); }
 .sidebar {
   width: 232px; flex: none; background: var(--navy); color: var(--side-text);
   display: flex; flex-direction: column; padding: 16px 0;
@@ -91,7 +114,7 @@ body {
 .history-toggle:hover,
 .history-toggle.on { opacity: 0.9; background: var(--navy-2); color: #fff; }
 .history-tree {
-  width: 200px; flex: none; height: 100vh; border-right: 1px solid var(--navy-2);
+  width: 200px; flex: none; height: 100%; border-right: 1px solid var(--navy-2);
   overflow-y: auto; padding: 10px 0; background: var(--navy);
   display: flex; flex-direction: column;
 }
@@ -449,7 +472,7 @@ textarea { min-height: 70px; resize: vertical; }
 .empty { color: var(--muted); padding: 18px 4px; text-align: center; }
 .loading { color: var(--muted); padding: 24px 4px; }
 
-.login-wrap { height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--navy); }
+.login-wrap { height: var(--view-h, 100vh); display: flex; align-items: center; justify-content: center; background: var(--navy); }
 .login-card { width: 380px; background: #fff; border-radius: 10px; padding: 28px; box-shadow: 0 20px 50px rgba(0,0,0,.35); }
 .login-card h1 { margin-bottom: 4px; }
 .login-card .sub { margin-bottom: 18px; }

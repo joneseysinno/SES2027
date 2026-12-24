@@ -9,6 +9,7 @@ mod routes;
 mod settings;
 mod shell;
 mod spacemouse;
+mod title_bar;
 mod vault;
 mod windows;
 
@@ -39,9 +40,18 @@ pub enum AuthState {
 
 fn main() {
     spacemouse::start();
-    let window = WindowBuilder::new()
-        .with_title("SES Suite")
-        .with_inner_size(LogicalSize::new(1320.0, 840.0));
+    // No system frame: `title_bar` draws it, with the project in the center.
+    #[allow(unused_mut)]
+    let mut window = WindowBuilder::new()
+        .with_title("SES")
+        .with_decorations(false)
+        .with_inner_size(LogicalSize::new(1320.0, 872.0));
+    #[cfg(windows)]
+    {
+        // Keeps the shadow, and resizing by the left, right and bottom edges.
+        use dioxus::desktop::tao::platform::windows::WindowBuilderExtWindows;
+        window = window.with_undecorated_shadow(true);
+    }
     dioxus::LaunchBuilder::desktop()
         .with_cfg(base_config().with_window(window))
         .launch(App);
@@ -75,6 +85,7 @@ fn App() -> Element {
         api
     });
     let mut auth = use_context_provider(|| Signal::new(AuthState::Starting));
+    title_bar::provide();
 
     // On launch: debug builds auto-sign in (no login UI). Release uses vault / login.
     use_future({
@@ -137,6 +148,8 @@ fn App() -> Element {
 
     rsx! {
         style { "{ses_ui::CSS}" }
+        div { class: "own-frame",
+        title_bar::TitleBar {}
         match auth() {
             AuthState::Starting => rsx! { div { class: "login-wrap", div { class: "login-card", "Starting…" } } },
             AuthState::SignedOut { notice } if skip_login() => rsx! {
@@ -156,6 +169,7 @@ fn App() -> Element {
             AuthState::SignedOut { notice } => rsx! { login::LoginPage { notice } },
             AuthState::SignedIn(principal) => rsx! { SignedIn { key: "{principal.person}", principal } },
         }
+        }
     }
 }
 
@@ -170,7 +184,10 @@ fn SignedIn(principal: Principal) -> Element {
     let docs = ses_ui::provide_doc_store();
     // Screens in windows of their own (the node editor), closed with this one.
     let opened = windows::provide(principal.clone());
-    save_before_closing(docs, Some(opened));
+    let close = save_before_closing(docs, Some(opened));
+    let mut bar = use_context::<title_bar::Bar>();
+    use_hook(move || bar.close.set(Some(close)));
+    use_drop(move || bar.close.set(None));
     // One timer for the whole app (the server keeps it; see suite-plan-ui).
     suite_plan_ui::provide_timer();
     corner::provide(principal);
@@ -182,7 +199,11 @@ fn SignedIn(principal: Principal) -> Element {
 /// documents are sent, then the window really closes (after at most
 /// `SAVE_BEFORE_LEAVING`, so a dead server cannot keep the app alive).
 /// The main window passes the windows it opened, which close with it.
-pub(crate) fn save_before_closing(docs: ses_ui::DocStore, opened: Option<windows::Opened>) {
+/// Answers the same way of closing, for a close button the app draws.
+pub(crate) fn save_before_closing(
+    docs: ses_ui::DocStore,
+    opened: Option<windows::Opened>,
+) -> Callback<()> {
     let window = dioxus::desktop::use_window();
     use_hook({
         let window = window.clone();
@@ -194,6 +215,26 @@ pub(crate) fn save_before_closing(docs: ses_ui::DocStore, opened: Option<windows
     }
     let mut closing = use_signal(|| false);
     let id = window.id();
+    let close = use_callback(move |()| {
+        if *closing.peek() {
+            return;
+        }
+        closing.set(true);
+        window.set_visible(false);
+        let docs = docs.clone();
+        let window = window.clone();
+        let opened = opened.clone();
+        spawn(async move {
+            if let Some(o) = &opened {
+                o.close_all();
+            }
+            if !docs.flush_and_wait(SAVE_BEFORE_LEAVING).await {
+                eprintln!("closing with unsaved edits: the server could not be reached");
+            }
+            window.set_close_behavior(WindowCloseBehaviour::WindowCloses);
+            window.close();
+        });
+    });
     dioxus::desktop::use_wry_event_handler(move |event, _| {
         if let Event::WindowEvent {
             event: WindowEvent::CloseRequested,
@@ -201,24 +242,11 @@ pub(crate) fn save_before_closing(docs: ses_ui::DocStore, opened: Option<windows
             ..
         } = event
             && *window_id == id
-            && !*closing.peek()
         {
-            closing.set(true);
-            let docs = docs.clone();
-            let window = window.clone();
-            let opened = opened.clone();
-            spawn(async move {
-                if let Some(o) = &opened {
-                    o.close_all();
-                }
-                if !docs.flush_and_wait(SAVE_BEFORE_LEAVING).await {
-                    eprintln!("closing with unsaved edits: the server could not be reached");
-                }
-                window.set_close_behavior(WindowCloseBehaviour::WindowCloses);
-                window.close();
-            });
+            close.call(());
         }
     });
+    close
 }
 
 /// Debug builds skip the login UI. Override with `SES_AUTH_DISABLED=0` / `1`.
