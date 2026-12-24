@@ -1,5 +1,5 @@
 //! A set's posts, openings, beams and framing in the drawn model
-//! (ADR 0181). Walls, floors and levels are drawn by `propose`; these stand
+//! (ADR 0183). Walls, floors and levels are drawn by `propose`; these stand
 //! on them, and what bears on what is said as each is drawn, so a sheet
 //! started in the 3D window finds its loads.
 

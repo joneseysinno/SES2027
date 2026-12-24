@@ -1,4 +1,4 @@
-# 0181 A drawing set's members, framing and openings go into the 3D window
+# 0183 A drawing set's members, framing and openings go into the 3D window
 
 Date: 2026-12-24. Status: accepted.
 Builds on 0096 (sets proposed into the drawn model), 0158, 0177 (openings) and 0180 (verify).

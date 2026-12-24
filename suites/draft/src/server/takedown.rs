@@ -100,6 +100,7 @@ impl DrawnLoads {
         let lib = ses_system::load(self.graph.as_ref()).ok().filter(|l| !l.kinds.is_empty()).or_else(|| ses_system::builtin().ok()).unwrap_or_else(|| ses_system::Library::new(Vec::new()));
         let solved = ses_system::solve(&sub, &lib);
         let surfaces: Vec<Area> = self.building.surface_loads(project)?.into_iter().map(|a| Area { id: a.id, kind: a.kind, name: a.name, psf: a.psf }).collect();
+        let bearing = super::systems::bearing(self.graph.as_ref(), project)?;
         let name = |id: &ThingId| sub.get(id).map_or_else(|| id.to_string(), |t| t.name.clone());
         let beam = what.starts_with("beam/");
         let mut all: Vec<Loads> = Vec::new();
@@ -107,9 +108,9 @@ impl DrawnLoads {
         for id in things.iter().map(|n| ThingId::new(n.to_string())).filter(|i| sub.get(i).is_some()) {
             let hole = sub.get(&id).is_some_and(|t| crate::scene::is_hole(t.kind.as_str()));
             let l = if hole {
-                over_opening(&sub, &solved, &surfaces, &id).ok_or_else(|| SesError::Invalid(format!("{} is not in a wall", name(&id))))?
+                over_opening(&sub, &solved, &surfaces, &bearing, &id).ok_or_else(|| SesError::Invalid(format!("{} is not in a wall", name(&id))))?
             } else {
-                loads(&sub, &solved, &surfaces, &id)
+                loads(&sub, &solved, &surfaces, &bearing, &id)
             };
             if beam && !hole {
                 let n = l.places;

@@ -12,10 +12,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::{Edge, Endpoint, Marked, MemberCheck, NewEdge, NodeRef, Op, Principal, SesError, SesResult, SystemFunction};
-use ses_system::{Meaning, Model, Solved, Thing, ThingId};
+use ses_system::{Model, Solved, Thing, ThingId};
 
 use super::DraftService;
-use crate::drawn::loads::{Area, Loads, loads, over_opening};
+use crate::drawn::loads::{Area, Loads, loads, over_opening, surely_bears};
 use crate::drawn::{self, Sized, openings};
 use crate::dto::{DrawnDto, SizedDto, VerifiedDto, VerifyRequest};
 use crate::kinds;
@@ -90,17 +90,19 @@ struct Look<'a> {
     /// One pound a square foot of each surface, by its id: what a thing
     /// carries as drawn, whatever the criteria weigh it at.
     unit: Vec<Area>,
+    /// What is in the bearing system.
+    bearing: BTreeSet<ThingId>,
 }
 
 impl Look<'_> {
     fn new<'a>(s: &DraftService, project: NodeRef, sub: &'a Model) -> SesResult<Look<'a>> {
         let unit = s.areas_of(project)?.into_iter().map(|a| Area { psf: vec![(a.id.clone(), 1.0)], ..a }).collect();
-        Ok(Look { sub, solved: ses_system::solve(sub, &s.kind_library()), unit })
+        Ok(Look { sub, solved: ses_system::solve(sub, &s.kind_library()), unit, bearing: s.bearing_in(project)? })
     }
 
     fn loads(&self, id: &ThingId) -> Loads {
         let hole = self.sub.get(id).is_some_and(|t| crate::scene::is_hole(t.kind.as_str()));
-        if hole { over_opening(self.sub, &self.solved, &self.unit, id).unwrap_or_default() } else { loads(self.sub, &self.solved, &self.unit, id) }
+        if hole { over_opening(self.sub, &self.solved, &self.unit, &self.bearing, id).unwrap_or_default() } else { loads(self.sub, &self.solved, &self.unit, &self.bearing, id) }
     }
 
     /// Whether a calculation for `b` holds for `a`: no longer, and no more
@@ -378,7 +380,7 @@ impl DraftService {
         } else if is_wall(t) {
             let wood = !["concrete", "icf", "cmu", "masonry", "brick"].iter().any(|w| is(w));
             if systems.is_empty() {
-                said.push(format!("Nothing bears on {name} and it is in no system: click Bearing or Lateral if it holds or braces something."));
+                said.push(format!("{name} may be a partition, so it is in no system and has no sheet: click Bearing or Lateral if it holds or braces something."));
             }
             if !wood && !systems.is_empty() {
                 said.push(format!("{name} is not wood framed: start its concrete sheet from Analysis."));
@@ -699,16 +701,17 @@ fn names<'a>(look: &Look<'_>, ids: impl Iterator<Item = &'a ThingId>) -> String 
     set.into_iter().collect::<Vec<_>>().join(", ")
 }
 
-/// The systems a thing is plainly part of. A wall nothing bears on may be a
-/// partition or a shear wall: that is the engineer's to say.
+/// The systems a thing is plainly part of. A wall that does not surely
+/// hold something up may be a partition or a shear wall, and one in the
+/// bearing system takes load off its neighbours (ADR 0182): that is the
+/// engineer's to say.
 fn functions(look: &Look<'_>, t: &Thing) -> Vec<SystemFunction> {
     if !is_wall(t) {
         return vec![SystemFunction::Bearing];
     }
-    let holds = look.sub.things.iter().any(|o| o.rels.iter().any(|r| r.meaning == Meaning::BearsOn && r.to == t.id));
     let says = |k: &str| t.props.get(k).is_some_and(|v| v == "yes" || v == "true");
     let mut out = Vec::new();
-    if holds || says("bearing") {
+    if surely_bears(look.sub, &look.solved, &t.id) || says("bearing") {
         out.push(SystemFunction::Bearing);
     }
     if says("shear") {

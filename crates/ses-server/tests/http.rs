@@ -1884,7 +1884,7 @@ async fn built_sample(h: &Harness, posts: &[f64], beams: &[[f64; 2]]) -> (String
     (token, project, scan)
 }
 
-/// ADR 0181: a set's beams, posts, framing and windows are proposed into the
+/// ADR 0183: a set's beams, posts, framing and windows are proposed into the
 /// 3D window, standing on its walls. Verified there, each is sized by the
 /// loads drawn, and the structural set shows that size with nothing linked
 /// by hand.
@@ -1946,7 +1946,7 @@ async fn a_pdf_sets_beams_and_headers_are_verified_in_the_window() {
     assert!(d["things"].as_array().unwrap().iter().all(|t| t["name"] != "Column PN2"));
 }
 
-/// ADR 0181: in a row of beams on posts, each post goes up to its beams and
+/// ADR 0183: in a row of beams on posts, each post goes up to its beams and
 /// none is left without a place; what a beam carries is what the set's own
 /// sheets say, and drawing it leaves those sheets as they were. Beams of one
 /// mark are one size, on one sheet.

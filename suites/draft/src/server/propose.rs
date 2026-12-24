@@ -84,7 +84,7 @@ impl DraftService {
                 (!s.agrees && s.sure >= LEARNT_SURE && s.lessons > 0).then_some(s.label)
             };
             // Members, framing and openings go where the set's own builder
-            // puts them, after the walls they stand on (ADR 0181).
+            // puts them, after the walls they stand on (ADR 0183).
             let (mut placed, holds) = crate::scan::place::placed(&dto.views, &review, &dto.facts);
             let theirs: std::collections::BTreeSet<NodeRef> = placed.iter().map(|x| x.find).collect();
             let mut rest = dto.views.clone();
