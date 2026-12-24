@@ -273,6 +273,7 @@ fn wood() -> Vec<InputSpec> {
             .basis(MAKER)
             .when(kind(&["hanger"])),
         num("/carrier_t_in", "Carrying member thickness", g, "in", Dim::Length)
+            .symbol("tc")
             .help("What the hanger is nailed to. Under 3 in the nails must be shorter, and only double shear hangers have a load.")
             .example("1.5 for a single 2x rim, 3 for a double.")
             .basis(MAKER)

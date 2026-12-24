@@ -145,7 +145,7 @@ pub fn ConnectionWorkbench(seed: Option<RunDto>) -> Element {
             .map(|o| SizeRow {
                 group: o.family.clone(),
                 label: o.label.clone(),
-                cells: vec![o.detail.clone()],
+                cells: vec![if i.kind == Kind::Fasteners { o.detail.clone() } else { fastener_count(&o.detail) }],
                 ratio: o.ratio,
                 governs: o.governs.clone(),
                 passes: o.passes,
@@ -257,6 +257,13 @@ fn pct(r: f64) -> String {
 
 fn n0(x: f64) -> String {
     ses_calc::fbd::num(x.round())
+}
+
+/// "(6) 0.148 x 3 face, (4) 0.148 x 3 joist" is 10 fasteners: the list has
+/// no room for their sizes, which the results give.
+fn fastener_count(listed: &str) -> String {
+    let n: u32 = listed.split('(').skip(1).filter_map(|p| p.split(')').next()?.trim().parse::<u32>().ok()).sum();
+    if n > 0 { n.to_string() } else { listed.to_string() }
 }
 
 /// Of the connectors that fit, the one the sheet would pick: it holds and
