@@ -192,20 +192,21 @@ pub fn strength_factor(kind: super::MaterialKind, blocked: bool, aspect: f64) ->
     }
 }
 
-/// The factor each pier's capacity takes, and whether it is the 2b/h that
-/// lets piers of different widths share the shear by their strength.
+/// The factor each pier's capacity takes (its length, in a perforated wall).
 ///
-/// Piers alike deflect alike, so each takes the strength factor. Where they
-/// differ and one is over 2:1, SDPWS 4.3.5.5.1 asks for equal deflection, or
-/// allows sharing by strength once every such pier is cut by 2b/h; that cut
-/// is the larger, so the strength factor is not taken as well.
-pub fn pier_factors(geom: &Geometry, piers: &[Pier], method: DesignMethod, kind: super::MaterialKind, blocked: bool) -> (Vec<f64>, bool) {
-    let aspects: Vec<f64> = piers.iter().map(|p| geom.aspect_height(p, method) / p.width_ft).collect();
-    let alike = piers.windows(2).all(|w| (w[0].width_ft - w[1].width_ft).abs() < 1e-3);
-    let panel = kind.is_wsp() && blocked;
-    let share = panel && !alike && method != DesignMethod::ForceTransfer && aspects.iter().any(|a| *a > 2.0 + 1e-9);
-    let out = aspects.iter().map(|a| if share && *a > 2.0 + 1e-9 { 2.0 / a } else { strength_factor(kind, blocked, *a) }).collect();
-    (out, share)
+/// Piers of a line share its shear by equal deflection (SDPWS 4.3.5.5.1), so
+/// the softness of a narrow one is already in its share and only the strength
+/// factor cuts its capacity. The 2b/h cut stands in for that softness where
+/// shear is shared by strength instead, which this sheet does not do. In a
+/// perforated wall it shortens the narrow pieces that Co and ΣLi count, in
+/// place of the strength factor.
+pub fn pier_factors(geom: &Geometry, piers: &[Pier], method: DesignMethod, kind: super::MaterialKind, blocked: bool) -> Vec<f64> {
+    let cut = method == DesignMethod::Perforated && kind.is_wsp() && blocked;
+    piers
+        .iter()
+        .map(|p| geom.aspect_height(p, method) / p.width_ft)
+        .map(|a| if cut && a > 2.0 + 1e-9 { 2.0 / a } else { strength_factor(kind, blocked, a) })
+        .collect()
 }
 
 /// Co, the full-height share and the tallest opening's share. `widths` are
@@ -306,17 +307,16 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_pier_is_cut_for_strength_and_more_when_it_shares_with_a_wide_one() {
-        let of = |w: &[f64]| {
+    fn a_narrow_pier_is_cut_once() {
+        let of = |w: &[f64], method| {
             let g = doors(w, 9.0);
-            pier_factors(&g, &g.piers().unwrap(), DesignMethod::Segmented, super::super::MaterialKind::WoodStructuralPanel, true)
+            pier_factors(&g, &g.piers().unwrap(), method, super::super::MaterialKind::WoodStructuralPanel, true)
         };
-        // 3:1 alone, and beside its twin: 1.25 - 0.125 x 3.
-        assert_eq!(of(&[3.0]), (vec![0.875], false));
-        assert_eq!(of(&[3.0, 3.0]), (vec![0.875, 0.875], false));
-        // Beside a wide one: 2b/h.
-        let (f, share) = of(&[3.0, 6.0]);
-        assert!(share && (f[0] - 2.0 / 3.0).abs() < 1e-9 && f[1] == 1.0);
+        // 3:1: 1.25 - 0.125 x 3, whatever stands beside it.
+        assert_eq!(of(&[3.0], DesignMethod::Segmented), vec![0.875]);
+        assert_eq!(of(&[3.0, 6.0], DesignMethod::Segmented), vec![0.875, 1.0]);
+        // Its length in a perforated wall: 2b/h, alike or not.
+        assert_eq!(of(&[3.0, 3.0], DesignMethod::Perforated), vec![2.0 / 3.0, 2.0 / 3.0]);
     }
 
     /// APA T555 by hand: V = 4000 lb, 16 x 10 ft wall, 4 ft of window 4 ft

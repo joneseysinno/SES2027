@@ -1,6 +1,6 @@
 {
   "method": "wood_shearwall",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "allowable_drift_in": 2.7,
     "bolt_allowable_lb": null,
@@ -50,6 +50,7 @@
     "sill_in": 1.5,
     "stem_in": 6.0,
     "strap_model": null,
+    "strap_reach_in": null,
     "studs_16": true,
     "uplift_plf": 0.0,
     "wind_lb": 3900.0
@@ -80,10 +81,10 @@
       },
       "co": null,
       "compression_ratio": 0.23473793257056874,
-      "deflection_seismic_in": 0.2797142857142857,
+      "deflection_seismic_in": 0.27971428571428575,
       "deflection_wind_in": 0.37189285714285714,
       "demand_capacity_ratio": 1.303538175046555,
-      "drift_ratio": 0.4143915343915343,
+      "drift_ratio": 0.4143915343915344,
       "end_off_in": 3.0,
       "ga_kip_in": 15.0,
       "governing_compression_lb": 4036.4,
@@ -160,6 +161,14 @@
           "compression_wind_lb": 4000.0,
           "factor": 1.0,
           "index": 0,
+          "move_seismic_in": 0.27971428571428575,
+          "move_wind_in": 0.37189285714285714,
+          "share_seismic": 0.5,
+          "share_wind": 0.5,
+          "slip_seismic_in": 0.3054003724394786,
+          "slip_wind_in": 0.1872756933115824,
+          "stiff_seismic": 3146.067415730337,
+          "stiff_wind": 3146.067415730337,
           "tension_lb": 3500.0,
           "tension_seismic_lb": 3500.0,
           "tension_wind_lb": 3500.0,
@@ -177,6 +186,14 @@
           "compression_wind_lb": 3920.0,
           "factor": 1.0,
           "index": 1,
+          "move_seismic_in": 0.27971428571428575,
+          "move_wind_in": 0.37189285714285714,
+          "share_seismic": 0.5,
+          "share_wind": 0.5,
+          "slip_seismic_in": 0.3054003724394786,
+          "slip_wind_in": 0.1872756933115824,
+          "stiff_seismic": 3146.067415730337,
+          "stiff_wind": 3146.067415730337,
           "tension_lb": 3500.0,
           "tension_seismic_lb": 3500.0,
           "tension_wind_lb": 3500.0,
@@ -199,6 +216,10 @@
             3.5,
             1400.0
           ]
+        ],
+        "stiff": [
+          3146.067415730337,
+          3146.067415730337
         ]
       },
       "shear_ratio": 0.5969387755102041,
@@ -259,9 +280,9 @@
             "ratio": 0.5969387755102041,
             "text": "wind 0.60; seismic 0.44"
           },
-          "formula": "V_seis = Σ V_leg × SG; V_wind = 1.4 × V_seis",
+          "formula": "V_leg × SG ≥ V ki / Σk, ki = V_leg / δ_leg; wind = 1.4 × V_leg",
           "n": "3.1",
-          "note": "SG is the species factor. Leg values are APA TT-100 Table 1, straight lines between 16 and 24 in. legs and 8 and 10 ft heights. A leg wider than 24 in. counts as 24 in.",
+          "note": "SG is the species factor. Leg values are APA TT-100 Table 1, straight lines between 16 and 24 in. legs and 8 and 10 ft heights. A leg wider than 24 in. counts as 24 in. The legs move together, so each takes shear by its stiffness.",
           "refs": [
             {
               "confirm": true,
@@ -277,7 +298,7 @@
             }
           ],
           "result": "V_seis = 2800 lb; V_wind = 3920 lb",
-          "subst": "V_leg = 1400 lb for 4.17 ft; V_leg = 1400 lb for 3.50 ft; SG = 1; demand_wind = 2340 lb; demand_seis = 1232 lb",
+          "subst": "b1 = 4.17 ft; V_leg1 = 1400 lb; k1 = 3146 lb/in; b2 = 3.50 ft; V_leg2 = 1400 lb; k2 = 3146 lb/in; SG = 1; demand_wind = 2340 lb; demand_seis = 1232 lb",
           "title": "Portal frame capacity"
         },
         {
@@ -456,7 +477,7 @@
         },
         {
           "check": null,
-          "formula": "δ = δ_table × V / V_table",
+          "formula": "δ = V / Σk; k = V_leg / δ_leg",
           "n": "7.1",
           "note": "APA TT-100 Table 1 gives the deflection at its allowable load; it is taken in proportion.",
           "refs": [
@@ -468,13 +489,13 @@
             }
           ],
           "result": "δ_wind = 0.3719 in; δ_seis = 0.2797 in",
-          "subst": "V = 2340 lb wind (ASD), 1760 lb seismic (strength); V_table = 2800 lb",
+          "subst": "V = 2340 lb wind (ASD), 1760 lb seismic (strength); Σk = 6292 lb/in",
           "title": "Portal frame deflection"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.4143915343915343,
+            "ratio": 0.4143915343915344,
             "text": "1.1189 / 2.700 = 0.41"
           },
           "formula": "Δ = Cd · δ / Ie",
@@ -494,6 +515,7 @@
         }
       ],
       "strap": null,
+      "strap_zones": [],
       "straps": [],
       "tension_ratio": 0.1773588730110469,
       "transfer": null,
@@ -541,7 +563,7 @@
       },
       {
         "label": "Drift",
-        "ratio": 0.4143915343915343,
+        "ratio": 0.4143915343915344,
         "ok": true
       }
     ],

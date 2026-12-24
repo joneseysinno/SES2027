@@ -11,7 +11,7 @@ use ses_calc::work::Work;
 use ses_wood::shearwall::own::Factors;
 use ses_wood::shearwall::{DesignMethod, PierForces, WoodShearwallInput, WoodShearwallResult, applied_story};
 
-use super::describe::{built, transfer_view};
+use super::describe::{built, share_view, strap_view, transfer_view};
 
 /// The pier with the most tension under its governing load: the uplift case
 /// (`full` false) or the compression case.
@@ -110,8 +110,12 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
     let (pulled, pressed) = (most(|p| p.tension_lb), most(|p| p.compression_lb));
     for (n, t) in w.titles() {
         let has = |list: &[&str]| list.iter().any(|x| t.contains(x));
-        if let (true, Some(tr)) = (has(&["Force-transfer"]), &r.transfer) {
+        if has(&["Strap length"]) {
+            w.add_view(&n, strap_view(&i, &r));
+        } else if let (true, Some(tr)) = (has(&["Force-transfer"]), &r.transfer) {
             w.add_view(&n, transfer_view(&i, tr));
+        } else if has(&["equal deflection", "Portal frame capacity"]) {
+            w.add_view(&n, share_view(&i, &r));
         } else if has(&["Holdown tension", "overturning", "hold-downs and posts"]) {
             w.add_body(&n, pier_body(&i, &r, &pulled, false));
             w.add_body(&n, pier_body(&i, &r, &pressed, true));
@@ -135,6 +139,10 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
     ];
     if let Some(s) = &r.strap {
         w.key.push(("Corner straps".into(), format!("{} for {} lb", s.model, num(s.force_lb))));
+        w.key.push(("Straps past the corner".into(), super::opened::strap_lengths(&r)));
+    }
+    if r.piers.len() > 1 && r.piers.iter().any(|p| p.share_wind + p.share_seismic > 0.0) {
+        w.key.push(("Shear on each pier (ASD)".into(), super::opened::shares(&r)));
     }
     for (starts, mut t) in super::opened::tables(&i, &r) {
         t.steps = w.titles().into_iter().filter(|(_, title)| title.contains(starts)).map(|(n, _)| n).collect();
@@ -146,7 +154,8 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
     w.checks = super::opened::checks(&i, &r);
     w.passes_on = super::opened::passes_on(&i, &r);
     w.diagram = Some(match &r.transfer {
-        Some(tr) => transfer_view(&i, tr),
+        Some(_) => strap_view(&i, &r),
+        None if r.piers.len() > 1 => share_view(&i, &r),
         None => pier_body(&i, &r, &pulled, false).view(),
     });
     w.second = super::opened::second(&i, &r);

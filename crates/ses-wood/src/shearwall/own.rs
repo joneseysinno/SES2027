@@ -12,7 +12,7 @@ use crate::own::{Assumed, Replaced, own_values};
 use crate::section::SawnSection;
 
 use super::face_row;
-use super::{DesignMethod, Geometry, MaterialKind, WoodShearwallInput, perforated_adjustment, pier_factors, portal};
+use super::{DesignMethod, Geometry, MaterialKind, WoodShearwallInput, perforated_adjustment, pier_factors, portal, strap_zone};
 
 /// Narrowest pier of a force-transfer wall, ft (SDPWS 4.3.5.2).
 pub const PIER_MIN: f64 = 2.0;
@@ -43,6 +43,7 @@ own_values! {
     aspect: Any, "h/b", "Pier aspect ratio limit", "";
     pier_min: Any, "b min", "Narrowest pier of a force-transfer wall", "ft";
     end_off: Any, "b − arm", "Pier width less the overturning arm", "in";
+    strap_slim: Any, "Strap part h/s", "Tallest the part that takes a corner strap may be for its width", "";
     portal_v: Any, "Portal leg", "ASD seismic shear of one portal leg", "lb";
     portal_w: Any, "Portal wind", "Portal frame factor for wind", "";
     portal_t: Any, "Portal T", "Hold-down each side of a portal leg must hold", "lb";
@@ -272,9 +273,9 @@ pub fn assumed(i: &WoodShearwallInput) -> Vec<Assumed> {
         && !portal
     {
         let kind = if panel { MaterialKind::WoodStructuralPanel } else { i.side_a.kind() };
-        let (factors, share) = pier_factors(&geom, &piers, i.method, kind, blocked);
+        let factors = pier_factors(&geom, &piers, i.method, kind, blocked);
         let slim = factors.iter().copied().fold(1.0, f64::min);
-        let why = if share { "2b/h of the narrowest pier" } else { "1.25 − 0.125 h/b of the narrowest pier over 2:1" };
+        let why = if i.method == DesignMethod::Perforated { "2b/h of the narrowest pier over 2:1" } else { "1.25 − 0.125 h/b of the narrowest pier over 2:1" };
         add("slim_w", slim, why);
         add("slim_e", slim, why);
         if i.method == DesignMethod::Perforated {
@@ -291,6 +292,7 @@ pub fn assumed(i: &WoodShearwallInput) -> Vec<Assumed> {
     }
     if i.method == DesignMethod::ForceTransfer {
         add("pier_min", PIER_MIN, "SDPWS 4.3.5.2");
+        add("strap_slim", strap_zone::SLIM, "as SDPWS limits a pier beside an opening");
     }
     if portal {
         if let Ok(piers) = geom.piers() {

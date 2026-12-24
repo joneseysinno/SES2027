@@ -46,6 +46,9 @@ pub struct Portal {
     pub legs: Vec<(f64, f64)>,
     pub allow_wind_lb: f64,
     pub allow_seismic_lb: f64,
+    /// Each leg's stiffness, lb/in.
+    #[serde(default)]
+    pub stiff: Vec<f64>,
 }
 
 #[cfg(test)]
