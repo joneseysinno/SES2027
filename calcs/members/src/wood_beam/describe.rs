@@ -232,7 +232,7 @@ fn amounts_text(amounts: &[ses_wood::beam::EnteredAmount]) -> String {
     }
     let mut out: Vec<String> = groups.into_iter().map(|(u, v)| format!("{} {u}", v.join(", "))).collect();
     if !other.is_empty() {
-        out.push(format!("{} (not in gravity combinations)", other.join(", ")));
+        out.push(other.join(", "));
     }
     out.join("; ")
 }
