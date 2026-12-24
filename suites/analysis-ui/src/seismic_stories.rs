@@ -19,6 +19,8 @@ pub const STORY_CSS: &str = r#"
 "#;
 
 fn fmt_num(v: f64) -> String {
+    // An empty sum is -0.
+    let v = v + 0.0;
     if (v - v.round()).abs() < 1e-9 {
         format!("{v:.0}")
     } else if v.abs() >= 10.0 {

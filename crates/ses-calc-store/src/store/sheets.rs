@@ -801,6 +801,7 @@ impl CalcStore {
                         title: s.title.clone(),
                         input,
                         links,
+                        ..NewNode::default()
                     };
                     match self.create_with(p, project, node, of, reads, true) {
                         Ok(dto) => run.created.push(dto.id),

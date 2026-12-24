@@ -209,6 +209,24 @@ impl Method for WoodShearwall {
         serde_json::from_value::<WoodShearwallInput>(input.clone()).ok().map(|i| sizing::type_label(&i))
     }
 
+    fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        let wall = "Wall, worst pier";
+        g.read(result, "/governing_tension_lb", "tension", wall, "Hold-down tension, ASD", "lb");
+        g.read(result, "/governing_compression_lb", "compression", wall, "End post compression, ASD", "lb");
+        g.read(result, "/v_wind_plf", "shear_wind", wall, "Unit shear, wind, ASD", "plf");
+        g.read(result, "/v_seismic_plf", "shear_seismic", wall, "Unit shear, seismic, ASD", "plf");
+        for (i, p) in result.get("piers").and_then(Value::as_array).into_iter().flatten().enumerate() {
+            let n = i + 1;
+            let (key, group) = (format!("pier_{n}"), format!("Pier {n}"));
+            g.read(p, "/tension_wind_lb", &format!("{key}/tension_wind"), &group, "Hold-down tension, wind, ASD", "lb");
+            g.read(p, "/tension_seismic_lb", &format!("{key}/tension_seismic"), &group, "Hold-down tension, seismic, ASD", "lb");
+            g.read(p, "/compression_wind_lb", &format!("{key}/compression_wind"), &group, "End post compression, wind, ASD", "lb");
+            g.read(p, "/compression_seismic_lb", &format!("{key}/compression_seismic"), &group, "End post compression, seismic, ASD", "lb");
+        }
+        g.list()
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(WoodShearwallInput::default())
             .unwrap_or(Value::Object(Default::default()))

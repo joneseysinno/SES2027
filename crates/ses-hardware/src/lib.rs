@@ -450,6 +450,7 @@ pub struct OpeningStrap {
     pub fasteners: String,
     /// The whole strap, inches; for a coil, the two nailed ends.
     pub length: f64,
+    pub width: f64,
 }
 
 /// The straps for the corners of an opening, the least they hold first:
@@ -463,12 +464,13 @@ pub fn opening_straps(dense: bool) -> Vec<OpeningStrap> {
             allowable: num(r, "load"),
             fasteners: format!("({}) {} nails", whole(r, "nails"), text(r, "nail")),
             length: num(r, "length"),
+            width: num(r, "w"),
         }));
     }
     out.extend(products().iter().filter_map(|p| match &p.make {
         Make::Coil { nail, load, df, spf } => {
             let (nails, end) = if dense { *df } else { *spf };
-            Some(OpeningStrap { model: p.model.clone(), allowable: *load, fasteners: format!("({nails}) {nail} nails"), length: 2.0 * end })
+            Some(OpeningStrap { model: p.model.clone(), allowable: *load, fasteners: format!("({nails}) {nail} nails"), length: 2.0 * end, width: p.width })
         }
         _ => None,
     }));

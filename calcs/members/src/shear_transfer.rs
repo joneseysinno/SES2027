@@ -41,6 +41,12 @@ impl Method for ShearTransferCalc {
         MethodVersion::new(2, 0, 0)
     }
 
+    fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        g.read(result, "/v", "shear", "Edge", "Shear along the edge, ASD", "plf");
+        g.list()
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(TransferInput::default()).unwrap_or(Value::Object(Default::default()))
     }

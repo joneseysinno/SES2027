@@ -205,6 +205,7 @@ impl DraftService {
         let members = self.members_of(project, &sub)?;
         let solved = ses_system::solve(&sub, &self.kind_library());
         let in_systems = super::systems::by_thing(self.graph.as_ref(), project)?;
+        let mut corners = self.corners_of(project, &sub, &solved)?;
         let mut things = Vec::new();
         for (i, t) in sub.things.iter().enumerate() {
             if t.id == model || t.kind.as_str() == LEVEL {
@@ -232,10 +233,11 @@ impl DraftService {
                 links: Self::links_of(&sub, i),
                 systems: t.id.as_str().parse::<NodeRef>().ok().and_then(|n| in_systems.get(&n).cloned()).unwrap_or_default(),
                 can_join: drawn::may_join_system(t.kind.as_str()),
+                corners: corners.walls.remove(t.id.as_str()).map(|(said, _)| said),
             });
         }
         let junctions = self.junctions_of(project, &sub)?;
-        let hardware = self.hardware_of(project, &sub, &solved)?.into_iter().map(|h| h.said).collect();
+        let hardware: Vec<_> = self.hardware_of(project, &sub, &solved)?.into_iter().map(|h| h.said).collect();
         let tops = drawn::tops(&sub, &solved, &model)
             .into_iter()
             .map(|t| TopDto {
@@ -251,6 +253,7 @@ impl DraftService {
             tops,
             things,
             junctions,
+            follows_checks: corners.checked || !hardware.is_empty(),
             hardware,
             ..DrawnDto::default()
         })
@@ -1718,6 +1721,9 @@ impl DraftService {
         scene.notes.retain(|n| !(n.contains("is not related to any thing yet") && details.iter().any(|d| n.starts_with(d))));
         for h in self.hardware_of(project, &sub, &solved)? {
             crate::scene::add_hardware(&mut scene, &h.wall, &h.said.connection, &h.laid);
+        }
+        for (wall, (_, laid)) in self.corners_of(project, &sub, &solved)?.walls {
+            crate::scene::add_corners(&mut scene, &wall, &laid);
         }
         Ok(scene)
     }

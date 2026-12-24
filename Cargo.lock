@@ -6305,6 +6305,7 @@ dependencies = [
  "ses-criteria",
  "ses-framing",
  "ses-graph",
+ "ses-hardware",
  "ses-ports",
  "ses-report",
  "ses-system",

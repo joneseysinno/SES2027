@@ -256,7 +256,10 @@ impl CalcStore {
         let input = method.with_choice(&rec.input, choice);
         let links = self.links_of(id)?;
         let reads = self.reads_of(id)?;
-        Ok(match self.evaluate(method, project, &input, &links, &reads) {
+        // The option tried says what these inputs are, not what was typed.
+        let mut exprs = rec.exprs.clone();
+        exprs.retain(|path, _| !method.choice_fields().contains(&path.as_str()));
+        Ok(match self.evaluate(method, project, Some(id), &input, &exprs, &links, &reads) {
             Ok(ev) => Ok((ev.input, ev.outcome)),
             Err(SesError::Invalid(e)) => Err(e),
             Err(e) => return Err(e),

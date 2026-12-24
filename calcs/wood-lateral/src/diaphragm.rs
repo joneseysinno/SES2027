@@ -175,6 +175,23 @@ impl Method for WoodDiaphragm {
         LINKS
     }
 
+    fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        for l in result.get("lines").and_then(Value::as_array).into_iter().flatten() {
+            let label = l.get("label").and_then(Value::as_str).unwrap_or_default();
+            let (key, group) = (format!("line_{label}"), format!("Wall line {label}"));
+            g.read(l, "/wind_lb", &format!("{key}/wind"), &group, "Wind force into the walls, strength (1.0W)", "lb");
+            g.read(l, "/seismic_lb", &format!("{key}/seismic"), &group, "Seismic force into the walls, strength (1.0E)", "lb");
+            g.read(l, "/reaction_lb", &format!("{key}/reaction"), &group, "Largest force into the walls, ASD", "lb");
+            g.read(l, "/wall_shear_plf", &format!("{key}/unit_shear"), &group, "Unit shear in the walls, ASD", "plf");
+            g.read(l, "/collector_lb", &format!("{key}/drag"), &group, "Drag force, ASD", "lb");
+        }
+        g.read(result, "/chord_governs_lb", "chord", "Diaphragm", "Chord force, ASD", "lb");
+        g.read(result, "/v_wind_plf", "shear_wind", "Diaphragm", "Unit shear, wind, ASD", "plf");
+        g.read(result, "/v_seismic_plf", "shear_seismic", "Diaphragm", "Unit shear, seismic, ASD", "plf");
+        g.list()
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(WoodDiaphragmInput::default())
             .unwrap_or(Value::Object(Default::default()))

@@ -99,6 +99,7 @@ fn new_run(title: &str) -> NewRun {
         calculator: "crane_pad_bearing".into(),
         title: title.into(),
         input: Some(pad_input()),
+        ..NewRun::default()
     }
 }
 
@@ -170,6 +171,7 @@ fn bad_input_and_unknown_calculators_are_rejected_without_saving() {
                 calculator: "crane_pad_bearing".into(),
                 title: String::new(),
                 input: Some(zero),
+                ..NewRun::default()
             },
         )
         .unwrap_err();
@@ -184,6 +186,7 @@ fn bad_input_and_unknown_calculators_are_rejected_without_saving() {
                 calculator: "nope".into(),
                 title: String::new(),
                 input: Some(pad_input()),
+                ..NewRun::default()
             },
         )
         .unwrap_err();
@@ -198,6 +201,7 @@ fn bad_input_and_unknown_calculators_are_rejected_without_saving() {
                 calculator: "crane_pad_bearing".into(),
                 title: String::new(),
                 input: Some(json!([1, 2])),
+                ..NewRun::default()
             },
         )
         .unwrap_err();
@@ -231,6 +235,7 @@ fn a_client_cannot_smuggle_in_its_own_result() {
                 calculator: "crane_pad_bearing".into(),
                 title: String::new(),
                 input: Some(input),
+                ..NewRun::default()
             },
         )
         .unwrap();
@@ -321,6 +326,7 @@ fn the_server_designs_both_kinds_of_retaining_wall() {
                     calculator: rw::ID.into(),
                     title: name.into(),
                     input: Some(input),
+                    ..NewRun::default()
                 },
             )
             .unwrap();
@@ -439,6 +445,7 @@ fn blank_create_uses_the_calculator_defaults() {
                 calculator: "crane_pad_bearing".into(),
                 title: String::new(),
                 input: None,
+                ..NewRun::default()
             },
         )
         .unwrap();
@@ -597,7 +604,7 @@ fn criteria_a_run_used_are_never_changed_in_place() {
 
     let r1 = save_wind(&w, &eng, project, 0, 110.0).unwrap();
     // The retaining wall reads the criteria port, so its run links to rev 1.
-    let wall = NewRun { calculator: "retaining_wall".into(), title: "Wall A".into(), input: None };
+    let wall = NewRun { calculator: "retaining_wall".into(), title: "Wall A".into(), input: None, ..NewRun::default() };
     let run = w.svc.create_run(&eng, project, wall).unwrap();
     // Same person, same sitting, but a run now points at rev 1: keep it.
     let r2 = save_wind(&w, &eng, project, r1, 120.0).unwrap();
@@ -875,7 +882,7 @@ fn a_new_retaining_wall_reads_f_c_from_the_project_criteria() {
     // Never saved: the office default (2500 psi) is published on demand.
     let run = w
         .svc
-        .create_run(&eng, project, NewRun { calculator: calc_retaining_wall::ID.into(), title: "RW-1".into(), input: None })
+        .create_run(&eng, project, NewRun { calculator: calc_retaining_wall::ID.into(), title: "RW-1".into(), input: None, ..NewRun::default() })
         .unwrap();
     assert_eq!(run.input["wall"]["fc"], json!(2500.0));
 
@@ -897,7 +904,7 @@ fn a_criteria_input_shows_the_calcs_that_read_what_it_moves() {
     let project = project_with(&w, &[&eng]);
     let run = w
         .svc
-        .create_run(&eng, project, NewRun { calculator: calc_retaining_wall::ID.into(), title: "RW-1".into(), input: None })
+        .create_run(&eng, project, NewRun { calculator: calc_retaining_wall::ID.into(), title: "RW-1".into(), input: None, ..NewRun::default() })
         .unwrap();
     let q = |field: &str, choices: Option<&str>| crate::dto::UsedByQuery {
         field: Some(field.into()),
@@ -1627,7 +1634,7 @@ fn a_new_wood_diaphragm_follows_the_roof_diaphragm_pick() {
     });
     let run = w
         .svc
-        .create_run(&eng, project, NewRun { calculator: "wood_diaphragm".into(), title: "D-1".into(), input: None })
+        .create_run(&eng, project, NewRun { calculator: "wood_diaphragm".into(), title: "D-1".into(), input: None, ..NewRun::default() })
         .unwrap();
     assert_eq!(run.input["distribution"], json!("envelope"), "semi-rigid designs for both bounds");
 
@@ -1729,7 +1736,7 @@ fn a_sheet_saved_by_an_older_method_opens_with_its_own_inputs() {
     let w = world();
     let eng = person(&w, &[Role::Engineer]);
     let project = project_with(&w, &[&eng]);
-    let run = w.svc.create_run(&eng, project, NewRun { calculator: "wood.beam".into(), title: "B1".into(), input: None }).unwrap();
+    let run = w.svc.create_run(&eng, project, NewRun { calculator: "wood.beam".into(), title: "B1".into(), input: None, ..NewRun::default() }).unwrap();
 
     let mut node = w.svc.calcs.get(&eng, run.id).unwrap();
     node.method_version = old["version"].as_str().unwrap().parse().unwrap();
@@ -1874,7 +1881,7 @@ fn a_shear_wall_check_counts_for_lateral_and_not_for_bearing() {
     w.graph.apply(vec![Op::Put { node: wall, payload: vec![0], tags: vec![] }]).unwrap();
     w.svc.systems = Arc::new(OneWall(wall));
 
-    let run = w.svc.create_run(&eng, project, NewRun { calculator: "wood_shearwall".into(), title: "SW1".into(), input: None }).unwrap();
+    let run = w.svc.create_run(&eng, project, NewRun { calculator: "wood_shearwall".into(), title: "SW1".into(), input: None, ..NewRun::default() }).unwrap();
     let found = w.svc.systems(&eng, project).unwrap();
     assert!(found.iter().all(|s| s.things[0].checks.is_empty()), "the check does not cover the wall yet");
 

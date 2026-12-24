@@ -115,6 +115,23 @@ impl Method for FloorJoistCalc {
         }
     }
 
+    fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        for (i, link) in result.pointer("/beam/links").and_then(Value::as_array).into_iter().flatten().enumerate() {
+            let name = result.pointer(&format!("/beam/geometry/names/{i}")).and_then(Value::as_str).unwrap_or("end");
+            g.cases(link, &format!("support_{name}"), &format!("Support {name}, one joist"), "lb");
+        }
+        // The same along the support, for a beam or wall under the joists.
+        let spacing_ft = result.get("spacing_in").and_then(Value::as_f64).unwrap_or(0.0) / 12.0;
+        if spacing_ft > 0.0 {
+            for one in g.clone().list() {
+                let key = one.key.replacen("support", "along", 1);
+                g.add(key, one.group.replace(", one joist", ", along it"), one.label, one.value / spacing_ft, "plf");
+            }
+        }
+        g.list()
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(FloorJoistInput::default()).unwrap_or(Value::Object(Default::default()))
     }
