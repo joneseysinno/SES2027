@@ -180,6 +180,13 @@ impl LinkField {
         self
     }
 
+    /// Whether a sheet still at its starting number here takes the project's
+    /// value when there is one (ADR 0170). A dead or live load does not: the
+    /// first surface a project gets is not the one this member carries.
+    pub fn follows(&self) -> bool {
+        self.auto && !matches!(self.concept, "load.dead" | "load.live")
+    }
+
     /// Whenever this input is left blank and the project has exactly one
     /// value of the concept, the store links it, also on a sheet that is
     /// older than the value (ADR 0169). The input must be optional, and

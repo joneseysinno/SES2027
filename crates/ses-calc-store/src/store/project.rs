@@ -349,7 +349,7 @@ impl CalcStore {
         pinned(method.as_ref(), &rec)?;
         let reads = self.reads_of(id)?;
         let had = self.links_of(id)?;
-        let links = self.fill_blanks(method.as_ref(), project, &rec.input, &rec.exprs, had.clone(), &reads)?;
+        let links = self.fill_blanks(method.as_ref(), project, &rec.input, &rec.exprs, &rec.starts, had.clone(), &reads)?;
         let ev = self.evaluate(method.as_ref(), project, Some(id), &rec.input, &rec.exprs, &links, &reads)?;
         let mut ops: Vec<Op> = ExpectVersion { version: Some(version) }.op(id).into_iter().collect();
         // One history row per sitting, as when the engineer saves.
@@ -361,6 +361,7 @@ impl CalcStore {
             rec.updated_at = Some(now);
         }
         rec.input = ev.input.clone();
+        rec.starts = unlinked(std::mem::take(&mut rec.starts), &links);
         rec.apply(method.as_ref(), ev);
         ops.push(record::put(id, &rec)?);
         link_edges(id, &added(&had, &links), &mut ops);

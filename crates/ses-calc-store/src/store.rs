@@ -127,6 +127,10 @@ struct Rec {
     /// (ADR 0166): it came with inputs, or an engineer said so.
     #[serde(default)]
     own: bool,
+    /// The inputs still at the number (or choice) the sheet started with,
+    /// by path: they take the project's value once it has one (ADR 0170).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    starts: BTreeSet<String>,
 }
 
 impl Rec {
@@ -429,12 +433,26 @@ impl CalcStore {
             None if blank => self.auto_links(method.as_ref(), project, &[])?,
             None => Vec::new(),
         };
-        let links = self.fill_blanks(method.as_ref(), project, &input, &new.exprs, links, reads)?;
         // A copy of an example is still one.
         let own = match new.copy_of {
             Some(from) => self.load(from)?.1.own,
             None => !blank,
         };
+        // A copy goes on from where the other one is.
+        let starts = match new.copy_of {
+            Some(from) => {
+                let from = self.load(from)?.1;
+                untouched(&from.starts, &from.input, &input, &new.exprs)
+            }
+            None if blank && new.links.is_none() => method
+                .links()
+                .iter()
+                .filter(|f| f.follows() && !new.exprs.contains_key(f.path))
+                .map(|f| f.path.to_string())
+                .collect(),
+            None => BTreeSet::new(),
+        };
+        let links = self.fill_blanks(method.as_ref(), project, &input, &new.exprs, &starts, links, reads)?;
         let ev = self.evaluate(method.as_ref(), project, None, &input, &new.exprs, &links, reads)?;
         let input = ev.input.clone();
         let title = title(method.as_ref(), &new.title)?;
@@ -458,6 +476,7 @@ impl CalcStore {
             bindings: BTreeMap::new(),
             issued_at: None,
             own,
+            starts: unlinked(starts, &links),
         };
         rec.apply(method.as_ref(), ev);
 
@@ -506,7 +525,9 @@ impl CalcStore {
         check_input(&save.input)?;
         let reads = self.reads_of(id)?;
         let had = self.links_of(id)?;
-        let links = self.fill_blanks(method.as_ref(), project, &save.input, &save.exprs, had.clone(), &reads)?;
+        // A number the engineer changed is theirs from here on.
+        let starts = untouched(&rec.starts, &rec.input, &save.input, &save.exprs);
+        let links = self.fill_blanks(method.as_ref(), project, &save.input, &save.exprs, &starts, had.clone(), &reads)?;
         let ev = self.evaluate(method.as_ref(), project, Some(id), &save.input, &save.exprs, &links, &reads)?;
         let title = title(method.as_ref(), &save.title)?;
 
@@ -525,6 +546,7 @@ impl CalcStore {
         rec.title = title;
         rec.input = ev.input.clone();
         rec.exprs = save.exprs;
+        rec.starts = unlinked(starts, &links);
         rec.updated_at = Some(now);
         rec.apply(method.as_ref(), ev);
         ops.push(record::put(id, &rec)?);
@@ -612,6 +634,7 @@ impl CalcStore {
         self.snapshot(id, &rec, &mut ops)?;
         rec.exprs = exprs;
         rec.input = input;
+        rec.starts = unlinked(std::mem::take(&mut rec.starts), &new_links);
         rec.updated_at = Some(now_ms());
         rec.apply(method.as_ref(), ev);
         ops.push(record::put(id, &rec)?);
@@ -752,6 +775,7 @@ impl CalcStore {
             self.snapshot(id, &rec, &mut ops)?;
         }
         rec.input = ev.input.clone();
+        rec.starts = unlinked(std::mem::take(&mut rec.starts), &links);
         rec.updated_at = Some(now_ms());
         rec.apply(method.as_ref(), ev);
         ops.push(record::put(id, &rec)?);
@@ -867,6 +891,9 @@ impl CalcStore {
                 }
                 continue;
             }
+            if !filled_in(&values, field.concept) {
+                continue;
+            }
             let mut fits = values
                 .iter()
                 .filter(|v| v.concept.as_deref() == Some(field.concept));
@@ -877,30 +904,43 @@ impl CalcStore {
         Ok(out.into_iter().collect())
     }
 
-    /// `links`, with one more for each input the method cannot do without
-    /// ([`ses_calc::LinkField::needed`]) that is blank here and has exactly
-    /// one value of its concept in the project. A number, an expression or a
-    /// thing in the box is the engineer's and stays.
+    /// `links`, with one more for each input that has exactly one value of
+    /// its concept in the project and is either blank where the method cannot
+    /// do without it ([`ses_calc::LinkField::needed`]) or in `starts`: still
+    /// at the number the sheet started with. A number typed, an expression or
+    /// a thing in the box is the engineer's and stays.
+    #[allow(clippy::too_many_arguments)]
     fn fill_blanks(
         &self,
         method: &dyn Method,
         project: NodeRef,
         input: &Value,
         exprs: &ses_calc::exprs::Exprs,
+        starts: &BTreeSet<String>,
         mut links: Vec<(String, NodeRef)>,
         reads: &[ThingInput],
     ) -> SesResult<Vec<(String, NodeRef)>> {
-        let blank: Vec<&ses_calc::LinkField> = blanks(method, input, exprs)
+        let open: Vec<&ses_calc::LinkField> = open_inputs(method, input, exprs, starts)
             .filter(|f| !links.iter().any(|(p, _)| p == f.path) && !reads.iter().any(|r| r.field == f.path))
             .collect();
-        if blank.is_empty() {
+        if open.is_empty() {
             return Ok(links);
         }
         for source in &self.sources {
             source.publish_values(project)?;
         }
         let values = ses_codes::values_of(self.graph.as_ref(), &project)?;
-        for field in blank {
+        let picks = ses_codes::picks::picks_of(self.graph.as_ref(), &project)?;
+        for field in open {
+            if field.is_pick() {
+                if let Some(p) = picks.iter().find(|p| p.criterion == field.concept) {
+                    links.push((field.path.to_string(), p.node));
+                }
+                continue;
+            }
+            if !filled_in(&values, field.concept) {
+                continue;
+            }
             let mut fits = values.iter().filter(|v| v.concept.as_deref() == Some(field.concept));
             if let (Some(only), None) = (fits.next(), fits.next()) {
                 links.push((field.path.to_string(), only.node));
@@ -910,18 +950,19 @@ impl CalcStore {
         Ok(links)
     }
 
-    /// Whether running `rec` again would change what a blank input means:
-    /// the project has its value now, or the run is from before a blank was
-    /// told from zero.
+    /// Whether running `rec` again would change what an input nobody typed
+    /// reads: the project has its value now, or the run is from before a
+    /// blank was told from zero.
     fn blank_moved(&self, id: NodeRef, project: NodeRef, method: &dyn Method, rec: &Rec) -> SesResult<bool> {
-        if blanks(method, &rec.input, &rec.exprs).next().is_none() {
+        if open_inputs(method, &rec.input, &rec.exprs, &rec.starts).next().is_none() {
             return Ok(false);
         }
-        if rec.stored_version() < method.version() {
+        let blank = open_inputs(method, &rec.input, &rec.exprs, &BTreeSet::new()).next().is_some();
+        if blank && rec.stored_version() < method.version() {
             return Ok(true);
         }
         let had = self.links_of(id)?;
-        let now = self.fill_blanks(method, project, &rec.input, &rec.exprs, had.clone(), &self.reads_of(id)?)?;
+        let now = self.fill_blanks(method, project, &rec.input, &rec.exprs, &rec.starts, had.clone(), &self.reads_of(id)?)?;
         Ok(now.len() > had.len())
     }
 
@@ -945,6 +986,7 @@ impl CalcStore {
         id: NodeRef,
         method: &dyn Method,
         bindings: &[BindingDto],
+        starts: &BTreeSet<String>,
     ) -> SesResult<Vec<LinkDto>> {
         let links = self.links_of(id)?;
         let mut out = Vec::new();
@@ -966,6 +1008,7 @@ impl CalcStore {
                     value_now: None,
                     stale: bindings.iter().any(|b| b.port == port && b.stale)
                         || (node.is_some() && !bindings.iter().any(|b| b.port == port)),
+                    start: starts.contains(f.path),
                 });
                 continue;
             }
@@ -986,6 +1029,7 @@ impl CalcStore {
                     .and_then(|v| ses_calc::units::convert(v.value, &v.unit, f.unit)),
                 stale: bindings.iter().any(|b| b.port == port && b.stale)
                     || (node.is_some() && !bindings.iter().any(|b| b.port == port)),
+                start: starts.contains(f.path),
             });
         }
         Ok(out)
@@ -1662,7 +1706,7 @@ impl CalcStore {
             .map_err(calc_error)?;
         let reads = self.reads_of(id)?;
         let had = self.links_of(id)?;
-        let links = self.fill_blanks(method, project, &input, exprs, had.clone(), &reads)?;
+        let links = self.fill_blanks(method, project, &input, exprs, &rec.starts, had.clone(), &reads)?;
         let ev = self.evaluate(method, project, Some(id), &input, exprs, &links, &reads)?;
         Ok((ev.input.clone(), ev, added(&had, &links)))
     }
@@ -1847,7 +1891,7 @@ impl CalcStore {
         };
         let bindings = self.bindings(id, project, rec, method.as_deref(), cache)?;
         let links = match &method {
-            Some(m) => self.link_dtos(id, m.as_ref(), &bindings)?,
+            Some(m) => self.link_dtos(id, m.as_ref(), &bindings, &rec.starts)?,
             None => Vec::new(),
         };
         let stale = bindings.iter().any(|b| b.stale)
@@ -1977,17 +2021,46 @@ fn link_port(path: &str) -> String {
     format!("{LINK_PREFIX}{path}")
 }
 
-/// The inputs `method` cannot do without that `input` leaves blank, with no
-/// expression in them.
-fn blanks<'a>(
+/// The inputs nobody typed, with no expression in them: those `method`
+/// cannot do without that `input` leaves blank, and those in `starts`.
+fn open_inputs<'a>(
     method: &'a dyn Method,
     input: &'a Value,
     exprs: &'a ses_calc::exprs::Exprs,
+    starts: &'a BTreeSet<String>,
 ) -> impl Iterator<Item = &'a ses_calc::LinkField> + 'a {
     method
         .links()
         .iter()
-        .filter(move |f| f.needed && !exprs.contains_key(f.path) && input.pointer(f.path).is_none_or(Value::is_null))
+        .filter(move |f| {
+            let blank = || f.needed && input.pointer(f.path).is_none_or(Value::is_null);
+            !exprs.contains_key(f.path) && (starts.contains(f.path) || blank())
+        })
+}
+
+/// Whether the project has filled in what `concept` is worked from. Until
+/// the ground snow is entered every snow load of the project reads zero, and
+/// that zero must not go into a sheet by itself. The engineer can link it.
+fn filled_in(values: &[ses_codes::SharedValue], concept: &str) -> bool {
+    let snow = concept.starts_with("snow.") || concept == "load.snow";
+    !snow || !values.iter().any(|v| v.concept.as_deref() == Some("snow.ground") && v.value == 0.0)
+}
+
+/// The `starts` that still hold in `now` what they held in `was`, with no
+/// expression typed.
+fn untouched(starts: &BTreeSet<String>, was: &Value, now: &Value, exprs: &ses_calc::exprs::Exprs) -> BTreeSet<String> {
+    // 30 and 30.0 are one number.
+    let same = |a: Option<&Value>, b: Option<&Value>| match (a.and_then(Value::as_f64), b.and_then(Value::as_f64)) {
+        (Some(a), Some(b)) => a == b,
+        _ => a.filter(|v| !v.is_null()) == b.filter(|v| !v.is_null()),
+    };
+    starts.iter().filter(|p| !exprs.contains_key(*p) && same(was.pointer(p), now.pointer(p))).cloned().collect()
+}
+
+/// `starts` without the inputs `links` fills.
+fn unlinked(mut starts: BTreeSet<String>, links: &[(String, NodeRef)]) -> BTreeSet<String> {
+    starts.retain(|p| !links.iter().any(|(field, _)| field == p));
+    starts
 }
 
 /// The links of `now` that `had` does not have.

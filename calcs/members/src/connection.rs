@@ -62,7 +62,8 @@ impl Method for ConnectionCalc {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 0, 0)
+        // 1.1.0 (2026-12-24): gives its forces and capacities (ADR 0170).
+        MethodVersion::new(1, 1, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -72,6 +73,25 @@ impl Method for ConnectionCalc {
 
     fn blank(&self) -> Value {
         serde_json::to_value(ConnectionInput::default()).unwrap_or(Value::Object(Default::default()))
+    }
+
+    /// The forces it carries by case, unfactored, and each check's ASD
+    /// demand and capacity.
+    fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        let Ok(r) = serde_json::from_value::<ConnectionResult>(result.clone()) else { return g.list() };
+        const IDS: [&str; 6] = ["dead", "live", "snow", "roof_live", "wind", "seismic"];
+        const WORDS: [&str; 6] = ["Dead", "Live", "Snow", "Roof live", "Wind (1.0W)", "Seismic (1.0E)"];
+        for (key, group, row) in [("force", "Force on the joint", &r.main), ("pull", "Pull or uplift on the joint", &r.pull)] {
+            for (k, v) in row.iter().enumerate() {
+                g.add(format!("{key}/{}", IDS[k]), group, format!("{}, unfactored", WORDS[k]), *v, "lb");
+            }
+        }
+        for i in r.items.iter().filter(|i| i.unit == "lb") {
+            g.add(format!("demand/{}", i.name), i.name.as_str(), "Demand, ASD", i.demand, "lb");
+            g.add(format!("capacity/{}", i.name), i.name.as_str(), "Capacity, ASD", i.capacity, "lb");
+        }
+        g.list()
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
