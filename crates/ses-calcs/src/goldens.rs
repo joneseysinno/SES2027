@@ -159,6 +159,11 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             let mut short = bailey(WallType::Cantilever, 4.0, 6.0, 24.0);
             short.own.h_min = Some(6.0);
             out.push(Case::new("bailey_4ft_free", to(short)).bind("criteria", to(ses_criteria::examples::bailey())));
+            // The 4 ft wall at the 8 in. default, soil to its top, held by the
+            // slab: 18 in. bars, since 24 in. is past the ACI limit.
+            let mut eight = bailey(WallType::Propped, 4.0, 8.0, 18.0);
+            eight.wall.backfill = 4.0;
+            out.push(Case::new("bailey_4ft_held_8in", to(eight)).bind("criteria", to(ses_criteria::examples::bailey())));
             out.push(Case::new("bailey_6ft_held", to(bailey(WallType::Propped, 6.0, 8.0, 18.0))).bind("criteria", to(ses_criteria::examples::bailey())));
         }
         "floor_joist" => {

@@ -69,8 +69,8 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     let save = use_page_save(ID, "Retaining wall", seed.as_ref());
     let action = save.action();
 
-    // A new sheet starts from the cantilever example at the designer's sizes.
-    let mut inp = use_signal(|| Inputs::cantilever_example().with_optimized_sizes());
+    // A new sheet starts from the 8 in. foundation wall at the designer's sizes.
+    let mut inp = use_signal(|| Inputs::foundation_example().with_optimized_sizes());
     let schema = use_hook(describe::schema);
     // Which wall the results page (and Print) shows: yours, or the designer's.
     let mut show_opt = use_signal(|| false);
@@ -317,9 +317,11 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                 Pod { collapsible: true, stack: true, title: "Examples",
                     note: "Each example starts with the designer's sizes, so it passes as entered.".to_string(),
                     Commands {
-                        Button { onclick: move |_| { inp.set(Inputs::cantilever_example().with_optimized_sizes()); bump_generation(generation); }, "Cantilever example" }
+                        Button { onclick: move |_| { inp.set(Inputs::foundation_example().with_optimized_sizes()); bump_generation(generation); }, "Foundation wall, 4 ft" }
+                        Button { onclick: move |_| { inp.set(Inputs::house_basement_example().with_optimized_sizes()); bump_generation(generation); }, "House basement wall, 8 ft" }
+                        Button { onclick: move |_| { inp.set(Inputs::cantilever_example().with_optimized_sizes()); bump_generation(generation); }, "Retaining wall, 12 ft" }
                         Button { onclick: move |_| { inp.set(Inputs::basement_open_example().with_optimized_sizes()); bump_generation(generation); }, "Basement wall open above" }
-                        Button { onclick: move |_| { inp.set(Inputs::default().with_optimized_sizes()); bump_generation(generation); }, "Basement wall example" }
+                        Button { onclick: move |_| { inp.set(Inputs::default().with_optimized_sizes()); bump_generation(generation); }, "Tall basement wall, 18 ft" }
                     }
                 }
             }

@@ -412,20 +412,26 @@ fn draw(sketch: &Sketch, geo: &Geometry, s: f64, page: &Page, careful: bool) -> 
         let Some(item) = sketch.items.get(w.item) else { continue };
         let box_ = area(&w.text);
         let input = item.input().map(str::to_string);
-        if let Some(t) = w.target {
-            let e = box_.edge(t);
-            let gone = (t[0] - e[0]).hypot(t[1] - e[1]);
-            if gone > 22.0 {
-                let u = [(t[0] - e[0]) / gone, (t[1] - e[1]) / gone];
-                let shape = Shape::Line([e[0] + u[0] * 2.0, e[1] + u[1] * 2.0], [t[0] - u[0] * 2.0, t[1] - u[1] * 2.0]);
-                marks.push((4, Mark { shape, stroke: Some(style::DIM), width: 0.7, dash: None, fill: None, opacity: 0.8, item: w.item, input: input.clone(), tip: None }));
-            }
+        if let Some([a, b]) = leader(&box_, w.target) {
+            marks.push((4, Mark { shape: Shape::Line(a, b), stroke: Some(style::DIM), width: 0.7, dash: None, fill: None, opacity: 0.8, item: w.item, input: input.clone(), tip: None }));
         }
         let tip = item.id().and_then(|id| sketch.tips.get(id)).cloned();
         marks.push((5, Mark { shape: Shape::Text(w.text.clone()), stroke: None, width: 0.0, dash: None, fill: Some(w.color), opacity: 1.0, item: w.item, input, tip }));
     }
     marks.sort_by_key(|m| m.0);
     frame(marks.into_iter().map(|m| m.1).collect(), geo, s)
+}
+
+/// The thin line from a label that ended up far away to what it speaks of.
+fn leader(label: &Area, target: Option<P>) -> Option<[P; 2]> {
+    let t = target?;
+    let e = label.edge(t);
+    let gone = (t[0] - e[0]).hypot(t[1] - e[1]);
+    if gone <= 22.0 {
+        return None;
+    }
+    let u = [(t[0] - e[0]) / gone, (t[1] - e[1]) / gone];
+    Some([[e[0] + u[0] * 2.0, e[1] + u[1] * 2.0], [t[0] - u[0] * 2.0, t[1] - u[1] * 2.0]])
 }
 
 fn spots_first(tail: &P, back: &P, reach: f64) -> P {
@@ -494,12 +500,18 @@ fn place(words: &mut [Word], lines: &[[P; 2]], rooms: &[Vec<P>], page: &Page, th
                 }
                 let a = Area { c: *p, h: [half[0] + 2.0, half[1] + 1.5] };
                 let mut c = *cost;
+                let own = leader(&Area { c: *p, h: half }, w.target);
                 for (j, o) in done.iter().enumerate() {
                     if let Some(o) = o.filter(|_| j != k) {
                         // Two labels side by side need a gap, or they read as one.
                         let hit = Area { c: a.c, h: [a.h[0] + 5.0, a.h[1]] }.overlap(&o);
                         if hit > 0.0 {
                             c += 200.0 + hit;
+                        }
+                        // Neither label's leader may strike through the other.
+                        let theirs = leader(&o, words[j].target);
+                        if own.is_some_and(|l| o.cut_by(l[0], l[1])) || theirs.is_some_and(|l| a.cut_by(l[0], l[1])) {
+                            c += 34.0;
                         }
                     }
                 }
