@@ -122,10 +122,15 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         )
         // Drafting reads its own drawing: sizes, and what each member of a
         // built set carries (ADR 0164).
-        .with_things(Arc::new(suite_draft::server::DrawnLoads::new(
-            graph.clone(),
-            Arc::new(suite_analysis::server::CriteriaSource::new(graph.clone())),
-        )))
+        .with_things(Arc::new(
+            suite_draft::server::DrawnLoads::new(
+                graph.clone(),
+                Arc::new(suite_analysis::server::CriteriaSource::new(graph.clone())),
+            )
+            // A beam's weight and the loads typed on its sheet go down with
+            // it (ADR 0179).
+            .with_sheets(Arc::new(ses_calc_store::SheetReader(graph.clone()))),
+        ))
         .with_source(Arc::new(suite_analysis::server::CriteriaSource::new(
             graph.clone(),
         )))

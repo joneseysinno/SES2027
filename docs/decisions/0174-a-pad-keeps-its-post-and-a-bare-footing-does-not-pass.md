@@ -30,4 +30,4 @@ overturning and the vertical 0.2 S_DS D are not changed. A project whose pads
 already lost their loads needs Build pressed once more.
 
 Not covered: header end reactions on a strip footing, a beam's own weight on
-its post, and loads typed on a beam reaching the post and pad.
+its post, and loads typed on a beam reaching the post and pad (ADR 0179 adds them).

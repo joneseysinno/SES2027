@@ -33,7 +33,8 @@ pub fn page(input: &Value, outcome: &Outcome) -> Option<Page> {
 pub(super) fn run(input: &Value, outcome: &Outcome) -> Option<(FootingInput, FootingResult)> {
     let r: FootingResult = serde_json::from_value(outcome.result.clone()).ok()?;
     let i: FootingInput = serde_json::from_value(input.clone()).ok()?;
-    Some((FootingInput { asce7: r.asce7.clone(), ..i }, r))
+    // Of several point loads along a wall, the one that is worked.
+    Some((FootingInput { asce7: r.asce7.clone(), ..i.worked(&r) }, r))
 }
 
 /// `d/c` the way the check writes it: nothing acts is 0, no capacity 999.
@@ -86,7 +87,9 @@ fn counted(d: &Direction) -> f64 {
 
 fn wall(r: &FootingResult) -> Option<Vec<f64>> {
     let g = r.grade.as_ref()?;
-    Some(vec![g.down, g.spread_ft, g.up, g.up_hold, r.item("Grade beam")?.ratio])
+    let mut out = vec![g.down, g.spread_ft, g.up, g.up_hold, r.item("Grade beam")?.ratio];
+    out.extend(g.beside.iter().flat_map(|b| [b.wall_ft, b.open_ft]));
+    Some(out)
 }
 
 pub fn page_of(i: &FootingInput, r: &FootingResult) -> Option<Page> {
@@ -334,8 +337,17 @@ pub fn page_of(i: &FootingInput, r: &FootingResult) -> Option<Page> {
 
     if let Some(g) = &r.grade {
         let x = wall(r)?;
-        p.input("wall", "near", "a", "Wall to the nearer end", i.near_ft.min(i.far_ft), "ft");
-        p.input("wall", "far", "b", "Wall to the farther end", i.near_ft.max(i.far_ft), "ft");
+        let open = g.beside.as_ref();
+        if open.is_some() {
+            p.input("wall", "near", "La", "Wall away from the opening", i.near_ft, "ft");
+            p.input("wall", "far", "Lb", "Wall past the opening's side", i.far_ft, "ft");
+            p.input("wall", "open", "Lo", "Opening beside the load", i.open_ft, "ft");
+            p.worked("wall", "sa", "a", "Soil it needs under the wall", x[5], "ft");
+            p.worked("wall", "sb", "b", "Soil it needs under the opening", x[6], "ft");
+        } else {
+            p.input("wall", "near", "a", "Wall to the nearer end", i.near_ft.min(i.far_ft), "ft");
+            p.input("wall", "far", "b", "Wall to the farther end", i.near_ft.max(i.far_ft), "ft");
+        }
         p.worked("wall", "Pdn", "P", "Point load down", x[0], "lb").note(g.down_combo.clone());
         p.worked("wall", "s", "s", "Length of soil it needs", x[1], "ft");
         p.worked("wall", "Tw", "T", "Hold-down force", x[2], "lb").note(g.up_combo.clone());
@@ -343,14 +355,25 @@ pub fn page_of(i: &FootingInput, r: &FootingResult) -> Option<Page> {
         p.result("wall", "r_grade", "ratio", "Grade beam", x[4], "").note(g.mu_combo.clone());
         let mut reads = GEOMETRY.to_vec();
         reads.extend(["W", "near", "far"]);
+        let mut gives = vec!["Pdn", "s", "Tw", "Tmax", "r_grade"];
+        if open.is_some() {
+            reads.push("open");
+            gives.extend(["sa", "sb"]);
+        }
         p.compute(
-            Compute::sealed("wallbeam", "The wall as a beam in the ground", "wall", &["Pdn", "s", "Tw", "Tmax", "r_grade"], &reads, "Runs the combinations for the point load: down, it finds the length of soil with bearing to spare; up, the most the wall holds as it turns about its far end. Then it bends the stem and footing together under the factored load.")
+            Compute::sealed("wallbeam", "The wall as a beam in the ground", "wall", &gives, &reads, "Runs the combinations for the point load: down, it finds the length of soil with bearing to spare; up, the most the wall holds as it turns about its far end. Then it bends the stem and footing together under the factored load.")
                 .uses("the point load and the wall load by case")
                 .uses("the bars in the footing and in the top of the stem")
                 .cite(aci("13.3.2.1")),
         );
-        p.result("wall", "r_point", "s/2a", "Point load on the soil", r.item("Point load on the soil")?.ratio, "");
-        p.compute(Compute::formula("r_point", "Point load on the soil", "wall", "r_point", &["s", "near"], &ratio("s", "(2*near)")));
+        let point = r.item("Point load on the soil")?.ratio;
+        if open.is_some() {
+            p.result("wall", "r_point", "a/La", "Point load on the soil", point, "");
+            p.compute(Compute::formula("r_point", "Point load on the soil", "wall", "r_point", &["sa", "near", "sb", "open"], &format!("max({}, {})", ratio("sa", "near"), ratio("sb", "(open/2)"))));
+        } else {
+            p.result("wall", "r_point", "s/2a", "Point load on the soil", point, "");
+            p.compute(Compute::formula("r_point", "Point load on the soil", "wall", "r_point", &["s", "near"], &ratio("s", "(2*near)")));
+        }
         p.result("wall", "r_hold", "T/Tmax", "Hold-down", r.item("Hold-down")?.ratio, "");
         p.compute(Compute::formula("r_hold", "Hold-down", "wall", "r_hold", &["Tw", "Tmax"], &ratio("Tw", "Tmax")));
         all.extend(["r_point", "r_hold", "r_grade"]);
@@ -468,6 +491,9 @@ pub fn kernels(i: &FootingInput) -> Kernels {
     k.add("wallbeam", move |r| {
         let mut t = (*i).clone();
         (t.near_ft, t.far_ft) = (r.get("near")?, r.get("far")?);
+        if t.open_ft > 0.0 {
+            t.open_ft = r.get("open")?;
+        }
         let _ = r.get("W")?;
         wall(&again(&t, r)?).ok_or_else(|| "no point load".to_string())
     });

@@ -137,9 +137,11 @@ fn past_support_l(i: &FootingInput, g: &StrengthRow, ell: f64) -> Option<FreeBod
     Some(f.with_diagrams("m", &[Diagram::Shear, Diagram::Moment]))
 }
 
-/// The wall and footing as a beam in the ground: a load `p` down spread over
-/// `spread` ft of soil, or pulled up against `w` plf of wall.
-fn in_ground(id: &str, title: String, i: &FootingInput, p: f64, w: f64, spread: f64) -> Option<FreeBody> {
+const NONE: [(f64, f64); 2] = [(0.0, 0.0); 2];
+
+/// The wall and footing as a beam in the ground: a load `p` down on `sides`
+/// of soil (ft and lb/ft each way from it), or pulled up against `w` plf of wall.
+fn in_ground(id: &str, title: String, i: &FootingInput, p: f64, w: f64, sides: [(f64, f64); 2], pier: Option<(f64, f64)>) -> Option<FreeBody> {
     let depth = DEEP * (i.thickness_in / 12.0 + i.stem_ft.max(0.0));
     let mut f = FreeBody::new(id, title);
     let beam = |f: &mut FreeBody, at: f64, len: f64| {
@@ -149,14 +151,29 @@ fn in_ground(id: &str, title: String, i: &FootingInput, p: f64, w: f64, spread: 
         f.member("m", "A", "B", depth.min(len / 6.0), Fill::Concrete);
     };
     if p > 0.0 {
-        if !(spread > 0.0) || spread >= NO_CAPACITY {
+        let [(a, ra), (b, rb)] = sides;
+        // Shorter than it needs, the soil does not balance the load.
+        let short = (ra * a * a - rb * b * b).abs() > 1e-6 * p * (a + b);
+        if !(a > 0.0 && b > 0.0) || a + b >= NO_CAPACITY || short {
             return None;
         }
-        beam(&mut f, spread / 2.0, spread);
+        beam(&mut f, a, a + b);
+        // The wall on a narrow pier, and the soil that holds it up as well.
+        let on = pier.map(|(c, w)| (c.min(a + b), w)).filter(|x| x.0 * x.1 > 0.0);
+        let more = on.map_or(0.0, |(c, w)| c * w / (a + b));
+        let (ra, rb) = (ra + more, rb + more);
+        if let Some((c, w)) = on {
+            f.line("m", a - c / 2.0, a + c / 2.0, w, w, [0.0, -1.0], "Wall on the pier", Role::Applied);
+        }
         f.force("P", [0.0, -p], "Point load", Role::Applied);
         f.tag("P");
-        if f.line("m", 0.0, spread, p / spread, p / spread, [0.0, 1.0], "Soil pressure left for it", Role::Reaction) {
-            f.tag("p");
+        if (ra - rb).abs() < 1e-9 * ra {
+            if f.line("m", 0.0, a + b, ra, ra, [0.0, 1.0], "Soil pressure left for it", Role::Reaction) {
+                f.tag("p");
+            }
+        } else {
+            f.line("m", 0.0, a, ra, ra, [0.0, 1.0], "Soil left under the wall", Role::Reaction);
+            f.line("m", a, a + b, rb, rb, [0.0, 1.0], "Soil left under the opening", Role::Reaction);
         }
         f.balanced = true;
     } else {
@@ -246,14 +263,14 @@ pub fn work_of(i: &FootingInput, r: &FootingResult) -> Work {
                 done = true;
             }
             "Point load spread along the wall" => {
-                done = body(&mut w, r.grade.as_ref().and_then(|g| in_ground("fbd-spread", format!("Free body along the wall, {}", g.down_combo), i, g.down, 0.0, g.spread_ft)));
+                done = body(&mut w, r.grade.as_ref().and_then(|g| in_ground("fbd-spread", format!("Free body along the wall, {}", g.down_combo), i, g.down, 0.0, g.needs(), g.pier.map(|k| (k.ft, k.wall_plf)))));
             }
             "Hold-down lifting the wall" => {
-                done = body(&mut w, r.grade.as_ref().and_then(|g| in_ground("fbd-lift", format!("Free body along the wall, {}", g.up_combo), i, -g.up, g.weight_plf, 0.0)));
+                done = body(&mut w, r.grade.as_ref().and_then(|g| in_ground("fbd-lift", format!("Free body along the wall, {}", g.up_combo), i, -g.up, g.weight_plf, NONE, None)));
             }
             "Stem and footing as a grade beam" => {
                 done = body(&mut w, r.grade.as_ref().and_then(|g| {
-                    in_ground("fbd-grade", format!("Free body along the wall, {} (factored)", g.mu_combo), i, g.mu_p, g.mu_w, g.spread_ft.min(g.spread_have_ft.max(0.1)))
+                    in_ground("fbd-grade", format!("Free body along the wall, {} (factored)", g.mu_combo), i, g.mu_p, g.mu_w, g.sides(g.mu_p.max(0.0)), g.pier.map(|k| (k.ft, k.mu_wall_plf)))
                 }));
             }
             _ => {}
@@ -281,6 +298,7 @@ pub fn work_of(i: &FootingInput, r: &FootingResult) -> Work {
     for (n, t) in w.titles() {
         match t.as_str() {
             "Loads by case" => w.tables.extend(opened::loads(i, r, &n)),
+            "Point loads along the wall" => w.tables.push(opened::points(r, &n)),
             "Soil bearing" => w.tables.push(opened::service(r, &n)),
             "Factored load and net soil pressure" => w.tables.push(opened::strength(i, r, &n)),
             _ => {}

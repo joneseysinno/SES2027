@@ -112,6 +112,22 @@ pub fn loads(i: &FootingInput, r: &FootingResult, n: &str) -> Option<StepTable> 
     Some(table(n, "Loads as entered", &["Load", "Kind", "By case, unfactored", "Over"], rows))
 }
 
+/// Every point load along the wall, and how it does.
+pub fn points(r: &FootingResult, n: &str) -> StepTable {
+    let mut rows: Vec<_> = r.points.iter().collect();
+    rows.sort_by(|a, b| b.ratio.total_cmp(&a.ratio));
+    let rows = rows
+        .into_iter()
+        .map(|p| {
+            let load: Vec<String> = CASES.iter().zip(&p.load).filter(|(_, v)| **v != 0.0).map(|(c, v)| format!("{c} {}", whole(*v))).collect();
+            let wall: Vec<String> = CASES.iter().zip(&p.wall).filter(|(_, v)| **v != 0.0).map(|(c, v)| format!("{c} {}", whole(*v))).collect();
+            let open = if p.pier_ft > 0.0 { format!("both sides of a {} ft pier", trim(p.pier_ft)) } else if p.open_ft > 0.0 { format!("{} ft", trim(p.open_ft)) } else { "none".into() };
+            vec![p.label.clone(), format!("{} lb", load.join(", ")), format!("{} plf", wall.join(", ")), format!("{} ft", trim(p.near_ft)), open, pct(p.ratio, 1.0), p.governs.clone()]
+        })
+        .collect();
+    table(n, "Point loads along the wall", &["Load", "By case, unfactored", "Wall beside it", "Footing beside it", "Opening beside it", "Used", "Governs"], rows)
+}
+
 /// Every allowable-stress row on the soil.
 pub fn service(r: &FootingResult, n: &str) -> StepTable {
     let side = r.service.iter().any(|s| s.over > 0.0 || s.uplift > 0.0 || s.slide > 0.0);

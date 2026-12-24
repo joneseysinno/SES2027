@@ -457,9 +457,55 @@ fn detail(out: &mut Steps, i: &FootingInput, r: &FootingResult, b: &Basis) {
     );
 }
 
+/// Say which of the point loads along the wall is worked, before its steps.
+pub(super) fn along(steps: &mut Vec<Step>, rows: &[PointRow], at: usize) {
+    let on = ["Point load spread along the wall", "Hold-down lifting the wall", "Stem and footing as a grade beam"];
+    let k = steps.iter().position(|s| on.contains(&s.title.as_str())).unwrap_or(steps.len());
+    let mut order: Vec<&PointRow> = rows.iter().collect();
+    order.sort_by(|a, b| b.ratio.total_cmp(&a.ratio));
+    let pct = |r: f64| if r >= NO_CAPACITY { "no capacity".to_string() } else { format!("{:.0}%", r * 100.0) };
+    let list: Vec<String> = order.iter().take(6).map(|r| format!("{} {}", r.label, pct(r.ratio))).collect();
+    let more = if rows.len() > 6 { format!(";  {} more under these", rows.len() - 6) } else { String::new() };
+    let r = &rows[at];
+    steps.insert(k, Step {
+        n: String::new(),
+        title: "Point loads along the wall".into(),
+        refs: vec![aci("13.3.2.1", "Design per one-way slab and beam chapters")],
+        formula: "every point load is checked where it stands; the worst is worked below".into(),
+        subst: format!("{}{more}", list.join(";  ")),
+        result: format!("{}: {}", r.label, by_case(&r.load, "lb")),
+        check: Some(Check { ok: r.ratio <= 1.0, text: format!("{} governs", r.governs), ratio: Some(r.ratio) }),
+        note: "A header or beam brings its share of the roof, floors and wall to its ends as point loads on the stem wall. The wall load over an opening is in them, so it is not on the footing as a line load too.".into(),
+    });
+    for (k, s) in steps.iter_mut().enumerate() {
+        s.n = (k + 1).to_string();
+    }
+}
+
 fn grade(out: &mut Steps, i: &FootingInput, r: &FootingResult, g: &GradeBeam) {
     let it = r.item("Point load on the soil").expect("an item");
-    if g.down > 0.0 {
+    if let Some(b) = g.beside.as_ref().filter(|_| g.down > 0.0) {
+        let tidy = |v: f64| if v >= NO_CAPACITY { "no soil left".to_string() } else { format!("{v:.3} ft") };
+        out.add(
+            "Point load spread along the wall",
+            vec![asce("2.4.1", "Allowable stress combinations"), ibc("1806.2", "Presumptive load-bearing values"), aci("13.3.2.1", "Design per one-way slab and beam chapters")],
+            "ra = qa·B − w;  rb = qa·B − w0;  a = P/(ra + √(ra·rb));  b = P/(rb + √(ra·rb))",
+            format!("P = {:.1} lb;  ra = {:.1} plf under the wall;  rb = {:.1} plf under the opening", g.down, g.spare_plf, b.open_spare_plf),
+            format!("a = {} under the wall;  b = {} under the opening", tidy(b.wall_ft), tidy(b.open_ft)),
+            chk(it, format!("a ≤ {} ft of wall;  b ≤ {} ft, half the opening", trim(b.wall_have_ft), trim(b.open_have_ft))),
+            &format!("{}. The load on the wall over the opening is in P, through the header, so none of it is on the soil there: w0 is the footing, the stem and the soil on it. The stem and footing act as one stiff beam, so the soil left pushes back evenly on each side, and ra·a² = rb·b² keeps it balanced about P. The stem is taken to run on under the opening; where it is cut down, enter the lower stem height.", g.down_combo),
+        );
+    } else if let Some(k) = g.pier.filter(|_| g.down > 0.0) {
+        out.add(
+            "Point load spread along the wall",
+            vec![asce("2.4.1", "Allowable stress combinations"), ibc("1806.2", "Presumptive load-bearing values"), aci("13.3.2.1", "Design per one-way slab and beam chapters")],
+            "r = qa·B − w0;  s = P/(r − w) on the pier, else (P + w·c)/r;  s ≤ 2 × the pier's half and half the smaller opening",
+            format!("P = {:.1} lb;  r = {:.1} plf;  w = {:.1} plf of wall on a pier c = {} ft long", g.down, g.spare_plf, k.wall_plf, trim(k.ft)),
+            if g.spread_ft >= NO_CAPACITY { "no soil is left for it".into() } else { format!("s = {:.3} ft", g.spread_ft) },
+            chk(it, format!("{} ≤ {} ft", trim((g.spread_ft * 100.0).round() / 100.0), trim(g.spread_have_ft))),
+            &format!("{}. A narrow pier between two openings brings one load: both headers' ends. The wall over the openings is in them, so past the pier only w0, the footing, the stem and the soil on it, is on the soil. The stem and footing are taken to run on under both openings.", g.down_combo),
+        );
+    } else if g.down > 0.0 {
         out.add(
             "Point load spread along the wall",
             vec![asce("2.4.1", "Allowable stress combinations"), ibc("1806.2", "Presumptive load-bearing values")],
@@ -487,7 +533,7 @@ fn grade(out: &mut Steps, i: &FootingInput, r: &FootingResult, g: &GradeBeam) {
     out.add(
         "Stem and footing as a grade beam",
         vec![aci("13.3.2.1", "Design per one-way slab and beam chapters"), aci("22.2", "Flexural strength"), aci("Table 22.5.5.1", "Vc for nonprestressed members")],
-        "down: Mu = Pu·s/8;  up: Mu = Tu²/8w, or by statics near an end;  h = stem + t",
+        if g.beside.is_some() { "down: Mu = Pa·a/2 = Pb·b/2;  up: Mu = Tu²/8w, or by statics near an end;  h = stem + t" } else if g.pier.is_some() { "down: Mu = (Pu + wu·c)·s/8 − wu·c²/8;  up: Mu = Tu²/8w, or by statics near an end;  h = stem + t" } else { "down: Mu = Pu·s/8;  up: Mu = Tu²/8w, or by statics near an end;  h = stem + t" },
         format!("h = {:.2} in + {} in", i.stem_ft * 12.0, trim(i.thickness_in)),
         format!(
             "h = {:.2} in;  bottom {} of {} ft·lb;  top {} of {} ft·lb;  shear {} of {} lb",
