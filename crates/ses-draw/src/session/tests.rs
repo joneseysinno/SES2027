@@ -596,3 +596,21 @@ fn a_pulled_end_catches_the_piece_it_meets() {
     let beam = h.s.drawing().get(3).unwrap();
     assert_eq!(beam.upto.map(|o| o.piece), Some(2), "{beam:?}");
 }
+
+/// A view kept on a wall of the model goes up with the wall's top
+/// (ADR 0145), though nothing is drawn on it.
+#[test]
+fn a_view_of_the_model_goes_along_with_it() {
+    let mut h = in_model();
+    h.c.still = true;
+    let top = LVec3::new(ft(5.0), ft(0.25), ft(8.0));
+    let eye = LVec3::new(ft(3.0), ft(-6.0), ft(15.0));
+    h.c.camera = Camera::looking_at(eye, top, DVec3::Z, h.c.camera.projection, h.c.camera.size);
+    h.s.key(&mut h.c, "v");
+    let kept = h.s.take_changed().unwrap();
+    assert_eq!((kept.views.len(), kept.pieces.len()), (1, 1), "the wall is there for the view to hold to");
+    kept.check().unwrap();
+    h.s.set_model(&mut h.c, walled(9.0), false);
+    let up = h.c.camera.eye.rel(eye);
+    assert!((up - DVec3::Z * q(ft(1.0))).length() < 4.0, "{up:?}");
+}

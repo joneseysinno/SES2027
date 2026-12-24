@@ -249,7 +249,7 @@ fn bracing() -> Vec<InputSpec> {
             .picks(picks),
         InputSpec::new("/bottom_unbraced_ft", "Unbraced length, bottom edge", g, Kind::optional(Dim::Length, "ft"))
             .symbol("lub")
-            .help("The bottom edge is in compression over a support the beam runs across, and along an overhang. Blank: the longest span or overhang. Not used on a simple span.")
+            .help("The bottom edge is in compression over a support the beam runs across, and along an overhang. Blank: the longest span or overhang. On a simple span it is used only where wind lifts the beam.")
             .example("L/2 with a kicker to the bottom edge at midspan. 0 with a ceiling fastened to it.")
             .code(nds("3.3.3", "Beam stability factor"))
             .picks(picks)
@@ -533,7 +533,7 @@ pub fn schema() -> Schema {
                 "One row per support: where it is and what the beam bears on. Two supports are a simple span; fill the empty row to add a span. Jack studs left at 0 are Auto: as many as bearing needs. Each span is checked centre to centre of the bearing.",
             ),
             Group::new("loads", "Loads").view("loads").report("elevation").note(
-                "One list: an area load (psf × load width), a line load over the whole beam or from–to (plf), or a point load at x (lb). The tapered kinds take a second value, at To: the load runs straight from one to the other. x, from and to are measured from the first support; left of it is negative. Add a building surface to follow the project's loads. Wind and seismic are drawn and not added to the gravity combinations.",
+                "One list: an area load (psf × load width), a line load over the whole beam or from–to (plf), or a point load at x (lb). The tapered kinds take a second value, at To: the load runs straight from one to the other. x, from and to are measured from the first support; left of it is negative. Add a building surface to follow the project's loads. Wind is positive down and negative up, and is checked in its own combinations. Seismic is drawn and not checked.",
             ),
             Group::new("size", "Size these").view("section").note(
                 "Tick the families to size. The table below checks every section of each and the sheet follows the lightest that passes (Suggested) until you click Use on one. Tick Option on others the contractor may build: each prints with the results.",

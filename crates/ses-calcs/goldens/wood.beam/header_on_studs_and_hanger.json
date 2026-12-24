@@ -1,6 +1,6 @@
 {
   "method": "wood.beam",
-  "version": "6.2.0",
+  "version": "7.0.0",
   "input": {
     "asce7": "asce-7-22",
     "bottom_unbraced_ft": null,
@@ -936,6 +936,30 @@
           "name": "Total deflection",
           "ratio": 0.16875663216655312,
           "unit": "in"
+        },
+        {
+          "capacity": 1440.0,
+          "combo": "D + 0.75L + 0.525S + 0.45W",
+          "demand": 860.8467524444446,
+          "name": "Bending with wind",
+          "ratio": 0.5978102447530865,
+          "unit": "psi"
+        },
+        {
+          "capacity": 288.0,
+          "combo": "D + 0.75L + 0.525S + 0.45W",
+          "demand": 94.80302756519275,
+          "name": "Shear with wind",
+          "ratio": 0.3291771790458082,
+          "unit": "psi"
+        },
+        {
+          "capacity": 3.0,
+          "combo": "D + 0.75L + 0.525S + 0.45W",
+          "demand": 2.327188078356343,
+          "name": "Bearing with wind",
+          "ratio": 0.7757293594521143,
+          "unit": "in"
         }
       ],
       "link": {
@@ -961,6 +985,12 @@
           {
             "axial": 857.5,
             "case": "roof_live",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 245.0,
+            "case": "wind",
             "moment": 0.0,
             "shear": 0.0
           }
@@ -992,6 +1022,12 @@
               "case": "roof_live",
               "moment": 0.0,
               "shear": 0.0
+            },
+            {
+              "axial": 245.0,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
             }
           ]
         },
@@ -1020,6 +1056,12 @@
               "case": "roof_live",
               "moment": 0.0,
               "shear": 0.0
+            },
+            {
+              "axial": 245.0,
+              "case": "wind",
+              "moment": 0.0,
+              "shear": 0.0
             }
           ]
         }
@@ -1027,7 +1069,6 @@
       "notes": [
         "Plies must be fastened to act together (nailing per IBC 2304.10 or the NDS built-up rules). A point load or a hanger on one side ply needs its own fastening to the other plies.",
         "Floor live load is not reduced (ASCE 7 4.7 would allow it for large tributary areas).",
-        "Wind, seismic and other non-gravity loads are shown on the picture but are not in the gravity combinations checked here.",
         "Temperature factor Ct = 1.0: sustained temperatures up to 100 °F.",
         "A hanger end: pick a hanger whose rated load (the maker's catalogue, for the load duration used) is at least the reaction."
       ],
@@ -1092,6 +1133,21 @@
           "min": [
             857.5,
             857.5
+          ]
+        },
+        {
+          "all": [
+            245.0,
+            245.0
+          ],
+          "case": "Wind",
+          "max": [
+            245.0,
+            245.0
+          ],
+          "min": [
+            245.0,
+            245.0
           ]
         }
       ],
@@ -2277,7 +2333,138 @@
         280.0,
         420.0,
         280.0
-      ]
+      ],
+      "wind": {
+        "bearing": {
+          "at": 0,
+          "combo": "D + 0.75L + 0.525S + 0.45W",
+          "provided_in": 3.0,
+          "reaction": 2967.164799904337,
+          "required_in": 2.327188078356343
+        },
+        "combos": [
+          {
+            "bending_ratio": 0.3069985664331758,
+            "cd": 1.6,
+            "cl": 1.0,
+            "fb_actual": 442.07793566377313,
+            "fb_adj": 1440.0,
+            "fv_actual": 48.094354095804995,
+            "fv_adj": 288.0,
+            "hogging": false,
+            "k": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.6
+            ],
+            "m": 2331.270363851929,
+            "name": "D + 0.6W",
+            "r": [
+              1523.8758968431123,
+              1482.2432437818877
+            ],
+            "shear_ratio": 0.16699428505487846,
+            "v_design": 1082.1229671556123,
+            "x_m": 2.970625
+          },
+          {
+            "bending_ratio": 0.5913364373456791,
+            "cd": 1.6,
+            "cl": 1.0,
+            "fb_actual": 851.5244697777779,
+            "fb_adj": 1440.0,
+            "fv_actual": 93.81136089852608,
+            "fv_adj": 288.0,
+            "hogging": false,
+            "k": [
+              1.0,
+              0.75,
+              0.0,
+              0.75,
+              0.45
+            ],
+            "m": 4490.46107109375,
+            "name": "D + 0.75L + 0.75Lr + 0.45W",
+            "r": [
+              2935.008549904337,
+              2810.1105907206634
+            ],
+            "shear_ratio": 0.3257338920087711,
+            "v_design": 2110.7556202168366,
+            "x_m": 2.94
+          },
+          {
+            "bending_ratio": 0.5978102447530865,
+            "cd": 1.6,
+            "cl": 1.0,
+            "fb_actual": 860.8467524444446,
+            "fb_adj": 1440.0,
+            "fv_actual": 94.80302756519275,
+            "fv_adj": 288.0,
+            "hogging": false,
+            "k": [
+              1.0,
+              0.75,
+              0.525,
+              0.0,
+              0.45
+            ],
+            "m": 4539.621546093751,
+            "name": "D + 0.75L + 0.525S + 0.45W",
+            "r": [
+              2967.164799904337,
+              2842.2668407206634
+            ],
+            "shear_ratio": 0.3291771790458082,
+            "v_design": 2133.0681202168366,
+            "x_m": 2.94
+          },
+          {
+            "bending_ratio": 0.19604650888133035,
+            "cd": 1.6,
+            "cl": 1.0,
+            "fb_actual": 282.3069727891157,
+            "fb_adj": 1440.0,
+            "fv_actual": 30.669945790816328,
+            "fv_adj": 288.0,
+            "hogging": false,
+            "k": [
+              0.6,
+              0.0,
+              0.0,
+              0.0,
+              0.6
+            ],
+            "m": 1488.7281768176022,
+            "name": "0.6D + 0.6W",
+            "r": [
+              973.1255381058673,
+              948.1459462691327
+            ],
+            "shear_ratio": 0.10649286732922336,
+            "v_design": 690.0737802933673,
+            "x_m": 3.0
+          }
+        ],
+        "lu_ft": 6.125,
+        "rb": 13.757270804923483,
+        "reactions": [
+          245.0,
+          245.0
+        ],
+        "uplift": [
+          [
+            0.0,
+            ""
+          ],
+          [
+            0.0,
+            ""
+          ]
+        ]
+      }
     },
     "governing": [
       {
@@ -2303,6 +2490,21 @@
       {
         "label": "Total deflection",
         "ratio": 0.16875663216655312,
+        "ok": true
+      },
+      {
+        "label": "Bending with wind",
+        "ratio": 0.5978102447530865,
+        "ok": true
+      },
+      {
+        "label": "Shear with wind",
+        "ratio": 0.3291771790458082,
+        "ok": true
+      },
+      {
+        "label": "Bearing with wind",
+        "ratio": 0.7757293594521143,
         "ok": true
       }
     ],

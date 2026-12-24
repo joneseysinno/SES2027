@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 use glam::{DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use ses_units::Length;
-use ses_view::{Button, Controls, FaceRef, Frame, LVec3, Mods, Scene, ScenePick, Seg, WorkPlane};
+use ses_view::{Button, Camera, Controls, FaceRef, Frame, LVec3, Mods, Scene, ScenePick, Seg, WorkPlane};
 
 use crate::detail::{Edit, thinnest};
 use crate::drawing::{Drawing, FaceId, On, Piece, Plane, Shape, clockwise, key};
@@ -44,10 +44,12 @@ use crate::sets::Common;
 
 mod finish;
 mod hold;
+mod look;
 mod snap;
 
 use finish::Offer;
 pub use hold::{Blank, Choice, Phrase};
+use look::{Second, Through, Tour};
 use snap::Row;
 
 /// What a press on nothing in particular does.
@@ -200,6 +202,14 @@ pub struct Session {
     offer: Option<Offer>,
     /// What the next number typed is for.
     asking: Option<Blank>,
+    /// The kept view being looked through.
+    through: Option<Through>,
+    /// Which of a piece's joints B went to last.
+    tour: Option<Tour>,
+    /// The second camera's own eye, and what it was worked out for.
+    second: Option<Second>,
+    /// How often the scene changed.
+    shown: u64,
 }
 
 fn q(l: Length) -> f64 {
@@ -374,6 +384,8 @@ impl Session {
             }),
         };
         self.redraw = true;
+        self.shown += 1;
+        self.go_along(c);
     }
 
     /// The model with the drawing in it.
@@ -1394,6 +1406,8 @@ impl Session {
         match k {
             "p" | "P" => self.set_tool(Tool::Point),
             "s" | "S" => self.set_tool(Tool::Profile),
+"b" | "B" => self.best(c),
+            "v" | "V" => self.keep_view(c, None),
             "g" | "G" | "z" | "Z" | "u" | "U" | "o" | "O" | "t" | "T" | "l" | "L" | "f" | "F" | "Home" => {
                 return c.key(k);
             }
@@ -1589,6 +1603,10 @@ impl Session {
             (Edit::Join(_), n) => format!("Joined {n} places"),
             (Edit::Change(_), _) => "Changed the detail".into(),
             (Edit::Renew(_), n) => format!("Updated {n}"),
+            (Edit::ViewEverywhere(_), 1) => "The detail has this view now, at 1 place".into(),
+            (Edit::ViewEverywhere(_), n) => format!("The detail has this view now, at {n} places"),
+            (Edit::NameView(..), _) => "Named the view".into(),
+            (Edit::DropView(_), _) => "Took the view out".into(),
         };
         self.drawing = d;
         self.follow();
