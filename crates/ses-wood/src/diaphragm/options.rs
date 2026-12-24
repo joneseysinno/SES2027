@@ -103,11 +103,11 @@ mod tests {
 
     #[test]
     fn the_first_that_passes_is_the_least_work() {
-        let light = size_options(&WoodDiaphragmInput::bailey_example());
+        let light = size_options(&WoodDiaphragmInput::bailey_example(crate::diaphragm::BAILEY_W));
         assert!(light[0].passes && !light[0].schedule.blocked, "{light:?}");
         // Four times the wind: unblocked no longer works, and what the list
         // offers first is what the whole check says.
-        let mut heavy = WoodDiaphragmInput::bailey_example();
+        let mut heavy = WoodDiaphragmInput::bailey_example(crate::diaphragm::BAILEY_W);
         heavy.wind.iter_mut().for_each(|w| {
             w.p_psf *= 4.0;
             w.add_plf *= 4.0;

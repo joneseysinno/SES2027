@@ -38,10 +38,45 @@
     "seismic": [
       {
         "coef": 0.104,
-        "dead_psf": 15.0,
-        "from_ft": null,
-        "to_ft": null,
-        "wall_plf": 110.0
+        "dead_psf": 0.0,
+        "from_ft": 0.0,
+        "to_ft": 27.2,
+        "wall_plf": 1244.0
+      },
+      {
+        "coef": 0.104,
+        "dead_psf": 0.0,
+        "from_ft": 0.0,
+        "to_ft": 30.5,
+        "wall_plf": 1100.0
+      },
+      {
+        "coef": 0.104,
+        "dead_psf": 0.0,
+        "from_ft": 30.5,
+        "to_ft": 36.7,
+        "wall_plf": 1664.0
+      },
+      {
+        "coef": 0.104,
+        "dead_psf": 0.0,
+        "from_ft": 36.7,
+        "to_ft": 71.2,
+        "wall_plf": 1403.0
+      },
+      {
+        "coef": 0.104,
+        "dead_psf": 0.0,
+        "from_ft": 71.2,
+        "to_ft": 83.5,
+        "wall_plf": 2155.0
+      },
+      {
+        "coef": 0.104,
+        "dead_psf": 0.0,
+        "from_ft": 28.5,
+        "to_ft": 79.6,
+        "wall_plf": 236.0
       }
     ],
     "splice": "lap",
@@ -80,9 +115,19 @@
     ],
     "wall_segments": [
       {
-        "length_ft": 26.0,
+        "length_ft": 3.5,
+        "line": "1",
+        "y_ft": 0.0
+      },
+      {
+        "length_ft": 19.625,
         "line": "1",
         "y_ft": 21.5
+      },
+      {
+        "length_ft": 6.375,
+        "line": "1",
+        "y_ft": 48.125
       },
       {
         "length_ft": 19.9,
@@ -102,24 +147,45 @@
     ],
     "wind": [
       {
-        "add_plf": 0.0,
+        "add_plf": 199.8,
         "from_ft": 0.0,
-        "h_ft": 11.65,
-        "p_psf": 28.3,
+        "h_ft": 0.0,
+        "p_psf": 0.0,
+        "to_ft": 27.2
+      },
+      {
+        "add_plf": 162.6,
+        "from_ft": 0.0,
+        "h_ft": 0.0,
+        "p_psf": 0.0,
         "to_ft": 30.5
       },
       {
-        "add_plf": 196.0,
+        "add_plf": 195.0,
         "from_ft": 30.5,
-        "h_ft": 7.0,
-        "p_psf": 28.3,
-        "to_ft": 71.0
+        "h_ft": 0.0,
+        "p_psf": 0.0,
+        "to_ft": 36.7
       },
       {
-        "add_plf": 182.0,
-        "from_ft": 71.0,
-        "h_ft": 4.6,
-        "p_psf": 28.3,
+        "add_plf": 239.9,
+        "from_ft": 36.7,
+        "h_ft": 0.0,
+        "p_psf": 0.0,
+        "to_ft": 71.2
+      },
+      {
+        "add_plf": 188.5,
+        "from_ft": 71.2,
+        "h_ft": 0.0,
+        "p_psf": 0.0,
+        "to_ft": 83.5
+      },
+      {
+        "add_plf": 131.5,
+        "from_ft": 71.2,
+        "h_ft": 0.0,
+        "p_psf": 0.0,
         "to_ft": 83.5
       }
     ],
@@ -142,130 +208,130 @@
         "Design aid only. A licensed engineer must review before relying on these values."
       ],
       "chord_cap_lb": 9867.0,
-      "chord_force_lb": 889.572282110093,
-      "chord_governs_lb": 889.572282110093,
+      "chord_force_lb": 536.7683028516769,
+      "chord_governs_lb": 536.7683028516769,
       "collector_forces_lb": [
-        1190.0779610091745,
-        4514.346653072034,
-        3043.8006474820145,
-        496.9052158273382
+        908.8083858747714,
+        3526.626853665716,
+        2229.4904381768188,
+        547.1640293151073
       ],
-      "collector_left_lb": 1190.0779610091745,
-      "collector_right_lb": 496.9052158273382,
+      "collector_left_lb": 908.8083858747714,
+      "collector_right_lb": 547.1640293151073,
       "combos": [
         {
           "basis": "flexible",
-          "chord_lb": 889.572282110093,
+          "chord_lb": 536.7683028516769,
           "name": "0.6W",
-          "ratio": 0.35605487702860966,
+          "ratio": 0.2157901690361752,
           "reactions_lb": [
-            3016.7092500000003,
-            7805.02425,
-            5958.990000000001,
-            1170.675
+            3294.558472131147,
+            5702.2993871281105,
+            4092.4650367407417,
+            1199.9231039999986
           ],
-          "v_max_plf": 114.82769784172662
+          "v_max_plf": 69.59232951416651
         },
         {
           "basis": "flexible",
-          "chord_lb": 254.0205516055047,
+          "chord_lb": 452.24042449524967,
           "name": "0.7E",
-          "ratio": 0.14234184373431474,
+          "ratio": 0.25247324802029164,
           "reactions_lb": [
-            1029.7105,
-            2397.031,
-            1789.3329999999996,
-            422.01249999999993
+            2587.267651672131,
+            4877.85457855009,
+            3491.8216440177785,
+            1031.2650857599988
           ],
-          "v_max_plf": 32.789460431654646
+          "v_max_plf": 58.15901606181718
         }
       ],
       "deflection_cantilever_in": 0.0,
-      "deflection_simple_in": 0.10972618025385296,
-      "demand_capacity_ratio": 1.03540060850276,
+      "deflection_simple_in": 0.08265919360239873,
+      "demand_capacity_ratio": 0.9791407403867217,
       "distribution": "flexible",
       "drag_cap_lb": 9867.0,
       "ga_kip_in": 8.5,
-      "governing_combination": "0.6W",
+      "governing_combination": "0.7E",
       "joints": {
         "drag": "(8) A34, load F1",
         "drag_cap_lb": 4360.0,
-        "drag_lb": 4514.346653072034,
+        "drag_lb": 3526.626853665716,
         "drag_line": "2",
-        "drag_ratio": 1.03540060850276,
+        "drag_ratio": 0.8088593701068156,
         "edge": "8d common at 6 in. into the drag",
         "edge_cap_plf": 232.54808333435196,
-        "edge_plf": 165.36068326271186,
-        "edge_ratio": 0.7110816863838018,
-        "splice": "(21) 16d common each side of the joint",
-        "splice_cap_lb": 4727.305845335473,
-        "splice_from": "drag on line 2, 0.6W",
-        "splice_lb": 4514.346653072034,
-        "splice_ratio": 0.9549512556980907
+        "edge_plf": 129.180470830246,
+        "edge_ratio": 0.5555000453154175,
+        "splice": "(16) 16d common each side of the joint",
+        "splice_cap_lb": 3601.756834541313,
+        "splice_from": "drag on line 2, 0.7E",
+        "splice_lb": 3526.626853665716,
+        "splice_ratio": 0.9791407403867217
       },
       "lines": [
         {
-          "clips": 3.0,
+          "clips": 2.0,
           "collector_at_ft": 21.5,
-          "collector_lb": 1190.0779610091745,
+          "collector_lb": 908.8083858747714,
           "depth_ft": 54.5,
           "governing": "0.6W (flexible)",
           "label": "1",
-          "reaction_lb": 3016.7092500000003,
-          "rigidity": 26.0,
-          "seismic_lb": 1471.0149999999999,
-          "wall_length_ft": 26.0,
-          "wall_shear_plf": 116.02727884615386,
-          "wind_lb": 5027.848750000001,
+          "reaction_lb": 3294.558472131147,
+          "rigidity": 29.5,
+          "seismic_lb": 3696.0966452459015,
+          "wall_length_ft": 29.5,
+          "wall_shear_plf": 111.6799482078355,
+          "wind_lb": 5490.930786885246,
           "x_ft": 0.0
         },
         {
-          "clips": 9.0,
+          "clips": 7.0,
           "collector_at_ft": 27.3,
-          "collector_lb": 4514.346653072034,
+          "collector_lb": 3526.626853665716,
           "depth_ft": 47.2,
           "governing": "0.6W (flexible)",
           "label": "2",
-          "reaction_lb": 7805.02425,
+          "reaction_lb": 5702.2993871281105,
           "rigidity": 19.9,
-          "seismic_lb": 3424.33,
+          "seismic_lb": 6968.363683642986,
           "wall_length_ft": 19.9,
-          "wall_shear_plf": 392.2122738693468,
-          "wind_lb": 13008.37375,
+          "wall_shear_plf": 286.54770789588497,
+          "wind_lb": 9503.832311880185,
           "x_ft": 30.5
         },
         {
-          "clips": 6.0,
+          "clips": 5.0,
           "collector_at_ft": 21.3,
-          "collector_lb": 3043.8006474820145,
+          "collector_lb": 2229.4904381768188,
           "depth_ft": 41.7,
           "governing": "0.6W (flexible)",
           "label": "3",
-          "reaction_lb": 5958.990000000001,
+          "reaction_lb": 4092.4650367407417,
           "rigidity": 20.4,
-          "seismic_lb": 2556.1899999999996,
+          "seismic_lb": 4988.3166343111125,
           "wall_length_ft": 20.4,
-          "wall_shear_plf": 292.10735294117654,
-          "wind_lb": 9931.650000000001,
+          "wall_shear_plf": 200.61103121278146,
+          "wind_lb": 6820.77506123457,
           "x_ft": 71.0
         },
         {
-          "clips": 1.0,
+          "clips": 2.0,
           "collector_at_ft": 24.0,
-          "collector_lb": 496.9052158273382,
+          "collector_lb": 547.1640293151073,
           "depth_ft": 41.7,
           "governing": "0.6W (flexible)",
           "label": "4",
-          "reaction_lb": 1170.675,
+          "reaction_lb": 1199.9231039999986,
           "rigidity": 24.0,
-          "seismic_lb": 602.8749999999999,
+          "seismic_lb": 1473.2358367999984,
           "wall_length_ft": 24.0,
-          "wall_shear_plf": 48.778124999999996,
-          "wind_lb": 1951.125,
+          "wall_shear_plf": 49.99679599999994,
+          "wind_lb": 1999.8718399999977,
           "x_ft": 83.5
         }
       ],
-      "passes": false,
+      "passes": true,
       "schedule": "7/16 in OSB Rated Sheathing, unblocked, 8d common at 6/6/12 in",
       "steps": [
         {
@@ -305,8 +371,8 @@
               "title": "Load duration factor"
             }
           ],
-          "result": "wind 29919 lb, seismic 8054 lb, earth 0 lb, unfactored",
-          "subst": "83.5 ft long, W = 54.5 ft; wall lines 1 at 0.0, 2 at 30.5, 3 at 71.0, 4 at 83.5; wind: 28.3 psf × 11.65 ft + 0 = 329.7 plf; wind: 28.3 psf × 7.00 ft + 196 = 394.1 plf; wind: 28.3 psf × 4.60 ft + 182 = 312.2 plf; seismic: 0.104 × (15.0 psf × 54.5 ft + 110 plf) = 96.5 plf",
+          "result": "wind 23815 lb, seismic 17126 lb, earth 0 lb, unfactored",
+          "subst": "83.5 ft long, 54.5 ft deep; wall lines 1 at 0.0, 2 at 30.5, 3 at 71.0, 4 at 83.5; wind, 0 to 27.2 ft: w = 199.8 plf; wind, 0 to 30.5 ft: w = 162.6 plf; wind, 30.5 to 36.7 ft: w = 195.0 plf; wind, 36.7 to 71.2 ft: w = 239.9 plf; wind, 71.2 to 83.5 ft: w = 188.5 plf; wind, 71.2 to 83.5 ft: w = 131.5 plf; seismic: 0.104 × 1244 plf = 129.4 plf; seismic: 0.104 × 1100 plf = 114.4 plf; seismic: 0.104 × 1664 plf = 173.1 plf; seismic: 0.104 × 1403 plf = 145.9 plf; seismic: 0.104 × 2155 plf = 224.1 plf; seismic: 0.104 × 236 plf = 24.5 plf",
           "title": "Diaphragm geometry and loads"
         },
         {
@@ -334,8 +400,8 @@
               "title": "Accidental torsion"
             }
           ],
-          "result": "0.6W (flexible) governs, R in lb: line 1 3017, line 2 7805, line 3 5959, line 4 1171",
-          "subst": "Rigidity k: line 1 26.0, line 2 19.9, line 3 20.4, line 4 24.0; x_R = —",
+          "result": "0.7E (flexible) governs, R in lb: line 1 2587, line 2 4878, line 3 3492, line 4 1031",
+          "subst": "Rigidity k: line 1 29.5, line 2 19.9, line 3 20.4, line 4 24.0; x_R = —",
           "title": "Load to the wall lines"
         },
         {
@@ -351,8 +417,8 @@
               "title": "Sheathed wood-frame diaphragms — beam analogy"
             }
           ],
-          "result": "Chord force T = 890 lb (largest over combinations)",
-          "subst": "Wind 0.6W v = 114.8 plf; seismic 0.7E v = 32.8 plf; earth 1.0H v = 0.0 plf",
+          "result": "Chord force T = 537 lb (largest over combinations)",
+          "subst": "Wind 0.6W v = 69.6 plf; seismic 0.7E v = 58.2 plf; earth 1.0H v = 0.0 plf",
           "title": "Unit shear and chord force"
         },
         {
@@ -438,8 +504,8 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.35605487702860966,
-            "text": "114.8 / 322.5 = 0.36"
+            "ratio": 0.2157901690361752,
+            "text": "69.6 / 322.5 = 0.22"
           },
           "formula": "v_allow,wind = vn,adj / 2.0; demand from 0.6W",
           "n": "3.2",
@@ -452,15 +518,15 @@
               "title": "ASD reduction factor 2.0 for wind"
             }
           ],
-          "result": "D/C = 0.36",
-          "subst": "v_demand = 114.8 plf; v_allow = 322.5 plf",
+          "result": "D/C = 0.22",
+          "subst": "v_demand = 69.6 plf; v_allow = 322.5 plf",
           "title": "Wind unit shear (ASD)"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.14234184373431474,
-            "text": "32.8 / 230.4 = 0.14"
+            "ratio": 0.25247324802029164,
+            "text": "58.2 / 230.4 = 0.25"
           },
           "formula": "v_allow,seis = vn,adj / 2.8; demand from 0.7E",
           "n": "3.3",
@@ -473,8 +539,8 @@
               "title": "ASD reduction factor 2.8 for seismic"
             }
           ],
-          "result": "D/C = 0.14",
-          "subst": "v_demand = 32.8 plf; v_allow = 230.4 plf",
+          "result": "D/C = 0.25",
+          "subst": "v_demand = 58.2 plf; v_allow = 230.4 plf",
           "title": "Seismic unit shear (ASD)"
         },
         {
@@ -496,15 +562,15 @@
               "title": "25% more force for irregularities in SDC D to F"
             }
           ],
-          "result": "Governing collector force 4514 lb",
-          "subst": "line 1: 1190 lb at 21.5 of 54.5 ft, line 2: 4514 lb at 27.3 of 47.2 ft, line 3: 3044 lb at 21.3 of 41.7 ft, line 4: 497 lb at 24.0 of 41.7 ft; seismic × 1.25",
+          "result": "Governing collector force 3527 lb",
+          "subst": "line 1: 909 lb at 21.5 of 54.5 ft, line 2: 3527 lb at 27.3 of 47.2 ft, line 3: 2229 lb at 21.3 of 41.7 ft, line 4: 547 lb at 24.0 of 41.7 ft; seismic × 1.25",
           "title": "Collector forces"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.09015630709537784,
-            "text": "P / P' = 0.09"
+            "ratio": 0.05440035500675757,
+            "text": "P / P' = 0.05"
           },
           "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
           "n": "4.2",
@@ -530,14 +596,14 @@
             }
           ],
           "result": "P' = 9867 lb",
-          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; A = 8.25 in²; force = 890 lb",
+          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; A = 8.25 in²; force = 537 lb",
           "title": "Chord gross-section tension / compression"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.4575196770114558,
-            "text": "P / P' = 0.46"
+            "ratio": 0.35741632245522614,
+            "text": "P / P' = 0.36"
           },
           "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
           "n": "4.3",
@@ -563,18 +629,18 @@
             }
           ],
           "result": "P' = 9867 lb",
-          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; A = 8.25 in²; force = 4514 lb",
+          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; A = 8.25 in²; force = 3527 lb",
           "title": "Collector gross-section tension / compression"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.9549512556980907,
-            "text": "4514 / (21 × 225.1) = 0.95"
+            "ratio": 0.9791407403867217,
+            "text": "3527 / (16 × 225.1) = 0.98"
           },
           "formula": "Z = smallest yield mode; Z′ = Z CD; n = F / Z′, rounded up",
           "n": "4.4",
-          "note": "Counted on each side of the joint, one plate lapping 4 ft past it: two rows at 4.6 in. SDPWS 4.1 does not let the sheathing splice a chord.",
+          "note": "Counted on each side of the joint, one plate lapping 4 ft past it: two rows at 6.0 in. SDPWS 4.1 does not let the sheathing splice a chord.",
           "refs": [
             {
               "confirm": true,
@@ -595,15 +661,15 @@
               "title": "Load duration factor"
             }
           ],
-          "result": "(21) 16d common each side of the joint",
-          "subst": "F = 4514 lb (drag on line 2, 0.6W); 16d common: Z = 140.7 lb (mode IV); Z′ = 140.7 × 1.6 = 225.1 lb; needs 21",
+          "result": "(16) 16d common each side of the joint",
+          "subst": "F = 3527 lb (drag on line 2, 0.7E); 16d common: Z = 140.7 lb (mode IV); Z′ = 140.7 × 1.6 = 225.1 lb; needs 16",
           "title": "Top plate splice"
         },
         {
           "check": {
-            "ok": false,
-            "ratio": 1.03540060850276,
-            "text": "4514 / (8 × 545) = 1.04"
+            "ok": true,
+            "ratio": 0.8088593701068156,
+            "text": "3527 / (8 × 545) = 0.81"
           },
           "formula": "n = F / Z_clip, rounded up",
           "n": "4.5",
@@ -617,14 +683,14 @@
             }
           ],
           "result": "(8) A34, load F1",
-          "subst": "Line 2: F = 4514 lb; A34, load F1 = 545 lb each; needs 9",
+          "subst": "Line 2: F = 3527 lb; A34, load F1 = 545 lb each; needs 7",
           "title": "Drag to wall top plate"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.7110816863838018,
-            "text": "165.4 / 232.5 = 0.71"
+            "ratio": 0.5555000453154175,
+            "text": "129.2 / 232.5 = 0.56"
           },
           "formula": "v = R / ℓ_line; v_nails = Z CD × rows × 12 / s",
           "n": "4.6",
@@ -649,8 +715,8 @@
               "title": "Load duration factor"
             }
           ],
-          "result": "165.4 plf on 232.5 plf",
-          "subst": "Line 2: v = 7805 / 47.2 = 165.4 plf; Z = 72.7 lb (mode IIIs); v_nails = 72.7 × 1.6 × 1 × 12 / 6 = 232.5 plf",
+          "result": "129.2 plf on 232.5 plf",
+          "subst": "Line 2: v = 6097 / 47.2 = 129.2 plf; Z = 72.7 lb (mode IIIs); v_nails = 72.7 × 1.6 × 1 × 12 / 6 = 232.5 plf",
           "title": "Sheathing nails into the drag line"
         },
         {
@@ -666,7 +732,7 @@
               "title": "Diaphragm deflection equations"
             }
           ],
-          "result": "Bays: Δ_wind = 0.1097 in, Δ_seismic = 0.0448 in; overhangs: Δ_wind = 0.0000 in, Δ_seismic = 0.0000 in",
+          "result": "Bays: Δ_wind = 0.0665 in, Δ_seismic = 0.0827 in; overhangs: Δ_wind = 0.0000 in, Δ_seismic = 0.0000 in",
           "subst": "E = 1600000 psi; A = 8.25 in²; Ga = 8.5 kip/in",
           "title": "Diaphragm deflection (three-term)"
         },
@@ -690,7 +756,7 @@
             }
           ],
           "result": "This run uses: Flexible (tributary)",
-          "subst": "δ_MDD = 0.045 in; enter the walls' average drift to compare",
+          "subst": "δ_MDD = 0.083 in; enter the walls' average drift to compare",
           "title": "Flexible or rigid?"
         },
         {
@@ -715,20 +781,20 @@
       "v_allow_seismic_plf": 230.35714285714286,
       "v_allow_wind_plf": 322.5,
       "v_earth_plf": 0.0,
-      "v_seismic_plf": 32.789460431654646,
-      "v_wind_plf": 114.82769784172662,
+      "v_seismic_plf": 58.15901606181718,
+      "v_wind_plf": 69.59232951416651,
       "vn_plf": 645.0,
       "zone_a_required_ft": 0.0
     },
     "governing": [
       {
         "label": "Diaphragm",
-        "ratio": 1.03540060850276,
-        "ok": false
+        "ratio": 0.9791407403867217,
+        "ok": true
       },
       {
         "label": "Sheathing",
-        "ratio": 0.35605487702860966,
+        "ratio": 0.25247324802029164,
         "ok": true
       },
       {
@@ -738,25 +804,25 @@
       },
       {
         "label": "Chord",
-        "ratio": 0.09015630709537784,
+        "ratio": 0.05440035500675757,
         "ok": true
       },
       {
         "label": "Collector",
-        "ratio": 0.4575196770114558,
+        "ratio": 0.35741632245522614,
         "ok": true
       },
       {
         "label": "Splice",
-        "ratio": 0.9549512556980907,
+        "ratio": 0.9791407403867217,
         "ok": true
       },
       {
         "label": "Drag connection",
-        "ratio": 1.03540060850276,
-        "ok": false
+        "ratio": 0.8088593701068156,
+        "ok": true
       }
     ],
-    "passes": false
+    "passes": true
   }
 }

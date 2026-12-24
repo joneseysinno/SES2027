@@ -682,10 +682,10 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             }
             out.push(Case::new("three_lines_with_own_factors", to(own)));
             // The Bailey residence roof, S-2 drag trusses.
-            out.push(Case::new("bailey_roof", to(In::bailey_example())));
+            out.push(Case::new("bailey_roof", to(calc_wood_lateral::diaphragm::bailey())));
             // The same drag through a strap, with an opening beside the
             // most loaded line, in the 2021 IBC's edition.
-            let mut strap = In::bailey_example();
+            let mut strap = calc_wood_lateral::diaphragm::bailey();
             strap.splice = calc_wood_lateral::diaphragm::SpliceKind::Strap;
             strap.drag_clips = None;
             strap.asce7 = "asce-7-16".into();

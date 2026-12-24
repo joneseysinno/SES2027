@@ -224,7 +224,7 @@
             }
           ],
           "result": "wind 6000 lb, seismic 0 lb, earth 0 lb, unfactored",
-          "subst": "60.0 ft long, W = 30.0 ft; wall lines A at 0.0, B at 30.0, C at 60.0; wind: 0.0 psf × 0.00 ft + 100 = 100.0 plf",
+          "subst": "60.0 ft long, 30.0 ft deep; wall lines A at 0.0, B at 30.0, C at 60.0; wind, 0 to 60 ft: w = 100.0 plf",
           "title": "Diaphragm geometry and loads"
         },
         {

@@ -493,38 +493,53 @@ impl WoodDiaphragmInput {
     /// north-south. Four lines: garage west wall, west drag truss, east drag
     /// truss, east wall. Lengths along each line are scaled off the plans.
     ///
-    /// Wind is ASCE 7-22 MWFRS by hand, sheet 2's job in a project: 115 mph,
-    /// Exposure C, mean roof height 19 ft, Kh 0.89, Kd 0.85, Ke 1.0, G 0.85:
-    /// 28.3 psf on walls (0.8 + 0.5) and 19.6 psf on the roof's height
-    /// (0.3 + 0.6). Seismic is Cp = SDS / R = 0.667 / 6.5, under the 0.2
-    /// SDS floor of 12.10.1.1, so 0.2 × 0.52 = 0.104.
-    pub fn bailey_example() -> Self {
+    /// `w_ns` is the wind sheet's north-south load along the roof diaphragm,
+    /// plf at strength level, for the garage, master suite, link, great room,
+    /// east bedrooms and northeast bedroom. Each block counts in full, so
+    /// walls two blocks share count twice (conservative).
+    ///
+    /// Seismic is the seismic sheet's Fpx of each block (ASCE 7-22 12.10.1.1,
+    /// Cp 0.104 = 0.2 SDS), typed until that sheet is in this library. Snow is
+    /// in its weights, so it is provisional with the ground snow.
+    pub fn bailey_example(w_ns: [f64; 6]) -> Self {
         let on = |label: &str, x_ft: f64, depth: f64| WallLine { label: label.into(), x_ft, rigidity: None, depth_ft: Some(depth) };
         let wall = |line: &str, y_ft: f64, length_ft: f64| WallSegment { line: line.into(), y_ft, length_ft };
-        let wind = |h_ft: f64, add_plf: f64, a: f64, b: f64| WindLoad { p_psf: 28.3, h_ft, add_plf, from_ft: Some(a), to_ft: Some(b) };
+        // Where each block stands along the length, ft.
+        let (garage, wing, link, great, east) = ((0.0, 27.2), (0.0, 30.5), (30.5, 36.7), (36.7, 71.2), (71.2, 83.5));
+        let wind = |w: f64, (a, b): (f64, f64)| WindLoad { p_psf: 0.0, h_ft: 0.0, add_plf: w, from_ft: Some(a), to_ft: Some(b) };
+        let seismic = |fpx_kips: f64, (a, b): (f64, f64)| SeismicLoad {
+            coef: 0.104,
+            dead_psf: 0.0,
+            wall_plf: (fpx_kips * 1000.0 / 0.104 / (b - a)).round(),
+            from_ft: Some(a),
+            to_ft: Some(b),
+        };
         Self {
             depth_ft: 54.5,
             length_ft: 83.5,
             wall_lines: vec![on("1", 0.0, 54.5), on("2", 30.5, 47.2), on("3", 71.0, 41.7), on("4", 83.5, 41.7)],
-            // y from the south end of each line. Line 1 has the 18 ft garage
-            // door from 3.5 ft; line 2's wall is Bedroom 1's east wall; line
+            // y from the south end of each line. Line 1, from the foundation
+            // plan: a 3'-6" pier, the 18 ft garage door, 19'-7 1/2" of wall, a
+            // 7 ft bump-out off the line and 6'-4 1/2" of wall. Line 2's wall is Bedroom 1's east wall; line
             // 3's is Bedroom 3's west wall; line 4's has windows left out.
             wall_segments: vec![
-                wall("1", 21.5, 26.0),
+                wall("1", 0.0, 3.5),
+                wall("1", 21.5, 19.625),
+                wall("1", 48.125, 6.375),
                 wall("2", 27.3, 19.9),
                 wall("3", 21.3, 20.4),
                 wall("4", 0.0, 24.0),
             ],
-            wind: vec![
-                // Garage and bedroom wing: a gable end, half of the 12.6 ft rise.
-                wind(11.65, 0.0, 0.0, 30.5),
-                // Great room: 14 ft plate, 10 ft of roof.
-                wind(7.0, 196.0, 30.5, 71.0),
-                // East wing: 9 ft plate, 9.3 ft of roof.
-                wind(4.6, 182.0, 71.0, 83.5),
+            wind: w_ns.into_iter().zip([garage, wing, link, great, east, east]).map(|(w, at)| wind(w, at)).collect(),
+            seismic: vec![
+                seismic(3.52, garage),
+                seismic(3.49, wing),
+                seismic(1.073, link),
+                seismic(5.033, great),
+                seismic(2.757, east),
+                // The front porch roof.
+                seismic(1.254, (28.5, 79.6)),
             ],
-            // Cp = 0.2 SDS, SDS 0.52 (ASCE 7-22). Two 10 psf walls, half of 11 ft.
-            seismic: vec![SeismicLoad { coef: 0.104, dead_psf: 15.0, wall_plf: 110.0, from_ft: None, to_ft: None }],
             thickness: PanelThickness::T7_16,
             nail: CommonNail::N8d,
             blocked: false,
@@ -1163,9 +1178,17 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     let mut steps = Vec::new();
     let mut load_lines: Vec<String> = Vec::new();
     for w in &input.wind {
+        if w.p_psf * w.h_ft == 0.0 {
+            load_lines.push(format!("wind, {} to {} ft: w = {:.1} plf", short(w.from_ft.unwrap_or(0.0)), short(w.to_ft.unwrap_or(length)), w.w_plf()));
+            continue;
+        }
         load_lines.push(format!("wind: {:.1} psf × {:.2} ft + {:.0} = {:.1} plf", w.p_psf, w.h_ft, w.add_plf, w.w_plf()));
     }
     for s in &input.seismic {
+        if s.dead_psf == 0.0 {
+            load_lines.push(format!("seismic: {:.3} × {:.0} plf = {:.1} plf", s.coef, s.wall_plf, s.w_plf(depth)));
+            continue;
+        }
         load_lines.push(format!(
             "seismic: {:.3} × ({:.1} psf × {:.1} ft + {:.0} plf) = {:.1} plf",
             s.coef, s.dead_psf, depth, s.wall_plf, s.w_plf(depth)
@@ -1192,7 +1215,7 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         ],
         formula: "w_wind = p·h; w_seismic = Cp·(q_D·W + w_walls); w_earth = γh³/(6L) + qh²/(2L)".into(),
         subst: format!(
-            "{length:.1} ft long, W = {depth:.1} ft; wall lines {}; {}",
+            "{length:.1} ft long, {depth:.1} ft deep; wall lines {}; {}",
             sorted_labels.iter().zip(&xs).map(|(l, x)| format!("{l} at {x:.1}")).collect::<Vec<_>>().join(", "),
             if load_lines.is_empty() { "no loads".into() } else { load_lines.join("; ") }
         ),
@@ -1641,6 +1664,10 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     })
 }
 
+/// What the wind sheet gave the Bailey blocks on 2026-12-24.
+#[cfg(test)]
+pub(crate) const BAILEY_W: [f64; 6] = [200.0, 163.0, 195.0, 240.0, 189.0, 132.0];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1744,19 +1771,23 @@ mod tests {
         assert!(evaluate(&inp).is_err());
     }
 
-    /// Bailey S-2 by hand. Wind w = 329.7, 394.1, 312.2 plf. Line 2 takes
-    /// 329.7 × 30.5/2 + 394.1 × 40.5/2 = 13,008 lb, 0.6W = 7,805 lb. Its wall
-    /// starts 27.3 ft up a 47.2 ft line, so the drag is 7,805 × 27.3/47.2 =
-    /// 4,514 lb. Line 3: 394.1 × 40.5/2 + 312.2 × 12.5/2 = 9,932 lb, 0.6W =
-    /// 5,959 lb, × 21.3/41.7 = 3,044 lb. The plans give 3.9 k and 3.2 k.
+    /// Bailey line 2 at x = 30.5 ft, strength level, by hand. Wind: 200 ×
+    /// 27.2 × 13.6/30.5 + 163 × 30.5/2 + 195 × 6.2 × 37.4/40.5 + 240 × 34.3 ×
+    /// 17.15/40.5 = 9,514 lb. Seismic the same way 6,969 lb. The drag is at
+    /// the wall, 27.3 ft up a 47.2 ft line: 0.6W gives 5,708 × 27.3/47.2 =
+    /// 3,302 lb, and 0.7E with 25% more (12.3.3.4) 6,098 × 27.3/47.2 = 3,527
+    /// lb governs. Line 3: 0.6 × 6,829 = 4,097 lb; 0.7 × 1.25 × 4,988 × 21.3
+    /// /41.7 = 2,229 lb. The plans give 3.9 k and 3.2 k.
     #[test]
     fn bailey_drags_by_hand() {
-        let r = evaluate(&WoodDiaphragmInput::bailey_example()).unwrap();
+        let r = evaluate(&WoodDiaphragmInput::bailey_example(BAILEY_W)).unwrap();
         let near = |a: f64, b: f64| assert!((a - b).abs() < 3.0, "{a} against {b}");
-        near(r.lines[1].reaction_lb, 7805.0);
-        near(r.lines[1].collector_lb, 4514.0);
-        near(r.lines[2].reaction_lb, 5959.0);
-        near(r.lines[2].collector_lb, 3044.0);
+        near(r.lines[1].wind_lb, 9514.0);
+        near(r.lines[1].seismic_lb, 6969.0);
+        near(r.lines[1].reaction_lb, 5708.0);
+        near(r.lines[1].collector_lb, 3527.0);
+        near(r.lines[2].reaction_lb, 4097.0);
+        near(r.lines[2].collector_lb, 2229.0);
         assert!((r.lines[1].collector_at_ft - 27.3).abs() < 1e-9);
     }
 

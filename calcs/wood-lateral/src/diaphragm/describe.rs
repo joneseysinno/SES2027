@@ -331,6 +331,11 @@ fn wind_strip(i: &WoodDiaphragmInput) -> Sketch {
     let Some(first) = i.wind.first() else {
         return Sketch { items: vec![], warnings: vec!["No wind rows.".into()], ..Default::default() };
     };
+    // Line loads from the wind sheet: no wall strip to show.
+    if i.wind.iter().all(|r| r.p_psf * r.h_ft == 0.0) {
+        let rows = i.wind.iter().enumerate().map(|(k, r)| (format!("W{}: w = {} plf, {}", k + 1, n0(r.add_plf), span_text(r.from_ft, r.to_ft)), format!("/wind/{k}/add_plf")));
+        return plan_strip(i, "p", rows.collect(), "Strength-level W; the sheet applies 0.6W.");
+    }
     let h = first.h_ft.max(1.0);
     let t = 0.06 * h;
     let pw = 0.5 * h;
@@ -360,22 +365,37 @@ fn wind_strip(i: &WoodDiaphragmInput) -> Sketch {
 
 /// The plan with the seismic line load across it, and each row's w.
 fn seismic_strip(i: &WoodDiaphragmInput) -> Sketch {
+    let w = i.depth_ft.max(1.0);
+    let rows = i.seismic.iter().enumerate().map(|(k, r)| {
+        let w_line = r.coef * (r.dead_psf * w + r.wall_plf);
+        let weight = if r.dead_psf == 0.0 { format!("{} plf", n0(r.wall_plf)) } else { format!("({} × {} + {})", n0(r.dead_psf), ft(w), n0(r.wall_plf)) };
+        (format!("E{}: w = {:.3} × {weight} = {} plf, {}", k + 1, r.coef, n0(w_line), span_text(r.from_ft, r.to_ft)), format!("/seismic/{k}/coef"))
+    });
+    let level = if i.seismic.is_empty() { "No seismic rows." } else { "Strength-level E; the sheet applies 0.7E." };
+    plan_strip(i, "e", rows.collect(), level)
+}
+
+/// The plan with a line load across it. One or two rows are written on it;
+/// more go under it.
+fn plan_strip(i: &WoodDiaphragmInput, id: &str, rows: Vec<(String, String)>, level: &str) -> Sketch {
     let l = i.length_ft.max(1.0);
     let w = i.depth_ft.max(1.0);
     let s = l.max(w);
     let mut items = Vec::new();
+    let mut warnings = vec![level.to_string()];
     outline(&mut items, l, w, Stroke::Outline);
     for k in 0..5 {
         let x = l * (0.1 + 0.2 * k as f64);
-        items.push(Item::Arrow { id: format!("e{k}"), at: [x, 0.0], dir: [0.0, 0.08 * s], text: String::new(), input: None });
+        items.push(Item::Arrow { id: format!("{id}{k}"), at: [x, 0.0], dir: [0.0, 0.08 * s], text: String::new(), input: None });
     }
     items.push(Item::Dim { id: "W".into(), a: [0.0, w], b: [0.0, 0.0], offset: -0.06 * s, text: format!("W = {}", ft(w)), input: Some("/depth_ft".into()) });
-    for (k, r) in i.seismic.iter().enumerate() {
-        let w_line = r.coef * (r.dead_psf * w + r.wall_plf);
-        let text = format!("E{}: w = {:.3} × ({} × {} + {}) = {} plf, {}", k + 1, r.coef, n0(r.dead_psf), ft(w), n0(r.wall_plf), n0(w_line), span_text(r.from_ft, r.to_ft));
-        items.push(label(&format!("w{k}"), [l / 2.0, w * (0.75 - 0.18 * k as f64)], text, Some(format!("/seismic/{k}/coef"))));
+    if rows.len() > 2 {
+        warnings.extend(rows.into_iter().map(|r| r.0));
+    } else {
+        for (k, (text, input)) in rows.into_iter().enumerate() {
+            items.push(label(&format!("w{k}"), [l / 2.0, w * (0.75 - 0.18 * k as f64)], text, Some(input)));
+        }
     }
-    let warnings = if i.seismic.is_empty() { vec!["No seismic rows.".into()] } else { vec!["Strength-level E; the sheet applies 0.7E.".into()] };
     Sketch { items, warnings, ..Default::default() }
 }
 

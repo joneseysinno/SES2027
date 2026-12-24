@@ -6,8 +6,8 @@
 
 use serde_json::Value;
 use ses_calc::Outcome;
-use ses_calc::fbd::{Diagram, FreeBody, Role, num};
-use ses_calc::sketch::Fill;
+use ses_calc::fbd::{Diagram, FreeBody, On, Role, num};
+use ses_calc::sketch::{Fill, View};
 use ses_calc::work::Work;
 use ses_wood::diaphragm::{WoodDiaphragmInput, WoodDiaphragmResult, evaluate};
 
@@ -47,8 +47,10 @@ pub fn body(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult, which: &[Diagram]) 
             _ => runs.push((s[0], s[1], w)),
         }
     }
+    let many = runs.len() > 3;
     for (a, z, w) in runs {
-        b.line("m", a, z, w, w, [0.0, -1.0], format!("w, {} to {} ft", num(a), num(z)), Role::Applied);
+        let words = if many { String::new() } else { format!("w, {} to {} ft", num(a), num(z)) };
+        b.line("m", a, z, w, w, [0.0, -1.0], words, Role::Applied);
     }
     for (k, p) in fb.loads.points.iter().enumerate() {
         let id = format!("p{k}");
@@ -59,7 +61,7 @@ pub fn body(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult, which: &[Diagram]) 
         let label = fb.labels.get(k).cloned().unwrap_or_else(|| format!("{}", k + 1));
         let id = format!("line-{label}");
         b.node(id.clone(), [*x, 0.0]);
-        if b.force(&id, [0.0, *rx], format!("Line {label}"), Role::Reaction) {
+        if b.force(&id, [0.0, *rx], format!("R{label}"), Role::Reaction) {
             b.tag(&label);
         }
     }
@@ -89,6 +91,27 @@ pub fn body(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult, which: &[Diagram]) 
     b.note("Loads are drawn downward in plan: the direction they act across the diaphragm.");
     b.note("Drawn for the combination that governs demand / capacity; unit shears and chord force print their own worst combination in each step.");
     b.with_diagrams("m", which)
+}
+
+/// With many blocks of load, the short ones lose their words: step 1.2's
+/// table lists every load.
+fn uncrowd(mut v: View, b: &FreeBody, length: f64) -> View {
+    let lines: Vec<(usize, f64)> = b
+        .actions
+        .iter()
+        .enumerate()
+        .filter_map(|(k, a)| match a.on {
+            On::Member { from, to, .. } => Some((k, to - from)),
+            _ => None,
+        })
+        .collect();
+    if lines.len() > 3 {
+        for (k, _) in lines.iter().filter(|(_, l)| *l < 0.15 * length) {
+            let tag = format!("tag-{k}");
+            v.sketch.items.retain(|i| i.id() != Some(tag.as_str()));
+        }
+    }
+    v
 }
 
 /// The most loaded drag line along its own length: the diaphragm pushes at
@@ -205,6 +228,11 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         ("Drag to wall".into(), if r.joints.drag_lb > 0.0 { format!("{} on line {} ({} lb)", r.joints.drag, r.joints.drag_line, num(r.joints.drag_lb.round())) } else { r.joints.drag.clone() }),
         ("Chord force".into(), format!("±{} lb", num(r.chord_force_lb.round()))),
     ];
+    for f in &mut w.figures {
+        if let Some(b) = f.body.as_ref().filter(|b| b.id != "fbd-drag") {
+            f.view = uncrowd(f.view.clone(), b, i.length_ft);
+        }
+    }
     w.basis = opened::basis(&i);
     w.checks = opened::checks(&i, &r);
     w.passes_on = Some(opened::passes_on(&r));
@@ -214,7 +242,7 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         // The detailed results explain the picture; the one page has no room.
         let mut b = body(&i, &r, &[Diagram::Shear, Diagram::Moment]);
         b.notes.clear();
-        w.diagram = Some(b.view());
+        w.diagram = Some(uncrowd(b.view(), &b, i.length_ft));
     }
     w
 }

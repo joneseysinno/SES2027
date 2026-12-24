@@ -58,6 +58,17 @@ pub fn governing(result: &WoodDiaphragmResult) -> Vec<Governing> {
     out
 }
 
+/// The Bailey roof with the wind sheet's own loads: each block's
+/// `wind_building/{block}/w_ns`, for wind north-south.
+pub fn bailey() -> WoodDiaphragmInput {
+    let pods = ses_criteria::criteria_work(ses_criteria::WIND_BUILDING_ID, &ses_criteria::examples::bailey()).and_then(Result::ok).map(|w| w.pods).unwrap_or_default();
+    let w = |block: &str| {
+        let key = format!("wind_building/{block}/w_ns");
+        pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value).map_or(0.0, |v| (v * 10.0).round() / 10.0)
+    };
+    WoodDiaphragmInput::bailey_example(["garage", "master", "link", "great", "east", "northeast"].map(w))
+}
+
 /// The fields a nailing schedule is.
 const CHOICE: &[&str] = &["/blocked", "/nail", "/boundary_spacing", "/framing_face", "/zone_mode"];
 
@@ -583,7 +594,7 @@ mod tests {
     #[test]
     fn every_example_draws_its_pictures() {
         for i in [
-            WoodDiaphragmInput::bailey_example(),
+            bailey(),
             WoodDiaphragmInput::simple_example(),
             WoodDiaphragmInput::open_front_example(),
             WoodDiaphragmInput::three_lines_earth_example(),
@@ -618,7 +629,7 @@ mod tests {
             assert!(s.input(&format!("/own/{name}")).is_some(), "{name} has no box");
         }
         let envelope = WoodDiaphragmInput { distribution: Distribution::Envelope, ..WoodDiaphragmInput::three_lines_earth_example() };
-        for i in [WoodDiaphragmInput::bailey_example(), WoodDiaphragmInput::simple_example(), WoodDiaphragmInput::open_front_example(), envelope] {
+        for i in [bailey(), WoodDiaphragmInput::simple_example(), WoodDiaphragmInput::open_front_example(), envelope] {
             let ratios = |i: &WoodDiaphragmInput| governing(&evaluate_wood_diaphragm(i).unwrap());
             let base = ratios(&i);
             for a in assumed(&i) {

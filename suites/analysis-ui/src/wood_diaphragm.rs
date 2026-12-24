@@ -224,7 +224,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                         Button { onclick: move |_| inp.set(WoodDiaphragmInput::simple_example()), "Simple roof" }
                         Button { onclick: move |_| inp.set(WoodDiaphragmInput::three_lines_earth_example()), "Three lines, partial basement" }
                         Button { onclick: move |_| inp.set(WoodDiaphragmInput::open_front_example()), "Open front" }
-                        Button { onclick: move |_| inp.set(WoodDiaphragmInput::bailey_example()), "Bailey roof, drag trusses" }
+                        Button { onclick: move |_| inp.set(calc_wood_lateral::diaphragm::bailey()), "Bailey roof, drag trusses" }
                     }
                 }
             }
