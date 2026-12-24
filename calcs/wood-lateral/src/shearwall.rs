@@ -185,7 +185,9 @@ impl Method for WoodShearwall {
         // New: how far a corner strap runs into the pier (ADR 0168).
         // 5.0.0 (2026-12-24): the line's other walls are on the sheet, each of
         // its own kind, length and height, and all share its shear by equal
-        // deflection. A force-transfer wall deflects by the mean of its piers
+        // deflection. So do the piers inside a force-transfer wall, and a
+        // perforated wall shows that split beside the code's check. A
+        // force-transfer wall deflects by the mean of its piers
         // with the load each way (APA T555), not by its worst pier at full
         // height. A wall with a seismic load and no SDS does not pass
         // (ADR 0172).

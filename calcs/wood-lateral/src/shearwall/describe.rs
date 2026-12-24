@@ -87,7 +87,7 @@ pub fn transfer_view(i: &WoodShearwallInput, t: &Transfer) -> View {
         let head = (o.sill_ft + o.height_ft).min(h);
         let y = if h - head > 0.05 * s { (h + head) / 2.0 } else { o.sill_ft / 2.0 };
         label(format!("band{}", x.opening_index), [mid, y], format!("{:.0} plf", t.band_plf));
-        label(format!("strap{}", x.opening_index), [mid, (o.sill_ft + head) / 2.0], format!("strap {:.0} lb", x.left_lb.max(x.right_lb)));
+        label(format!("strap{}", x.opening_index), [mid, (o.sill_ft + head) / 2.0], format!("strap {:.0} lb", x.left_lb.abs().max(x.right_lb.abs())));
     }
     View {
         id: "transfer".into(),
@@ -110,7 +110,7 @@ pub fn share_view(i: &WoodShearwallInput, r: &WoodShearwallResult) -> View {
     }
     View {
         id: "shares".into(),
-        title: format!("Each pier's part of the {} shear (ASD); every pier moves {moved:.3} in{}", if wind { "wind" } else { "seismic" }, if wind { "" } else { " at strength level" }),
+        title: format!("Each pier's part of the {} shear (ASD) by stiffness{}; every pier moves {moved:.3} in{}", if wind { "wind" } else { "seismic" }, if i.method == ses_wood::shearwall::DesignMethod::Perforated { ", beside the code's uniform check" } else { "" }, if wind { "" } else { " at strength level" }),
         sketch: sketch.in_units(Unit::Feet),
     }
 }

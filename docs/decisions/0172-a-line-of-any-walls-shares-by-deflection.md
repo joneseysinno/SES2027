@@ -10,7 +10,9 @@ Context: piers of one segmented wall shared by equal deflection. A line made of 
 
 * **One sheet holds the line.** The wall on the sheet is the main wall. `line_walls` adds the others, each with its own kind, length, height and dead load, and `line_openings` their openings. They take the sheet's sheathing, posts, kind of hold-down and sill bolts. The loads are then the line's.
 * **Every wall is a mover** (`movers.rs`): springs with a weight and a part of its shear. Segmented walls go in pier by pier, on Eq. 4.3-1. A perforated wall is one length ΣLi under V / (Co ΣLi). A portal frame is TT-100's load over its deflection.
-* **A force-transfer wall moves by the mean of its piers with the load each way** (APA T555). A pier turning towards an opening stands on the sheathing below it, so it is as tall as from that sill to the top of the wall; towards a door or the wall's end it is the full height. Before, the sheet took the worst pier at full height, which made the wall too soft to share with others.
+* **A force-transfer wall moves by the mean with the load each way** (APA T555). A pier turning towards an opening stands on the sheathing below it, so it is as tall as from that sill to the top of the wall; towards a door or the wall's end it is the full height. Before, the sheet took the worst pier at full height, which made the wall too soft to share with others.
+* **Inside a force-transfer wall the piers share by stiffness too** (aj: "let's make perforated and FTAO walls distribute the force by stiffness"). Every pier moves alike. T555 splits by width; statics closes for any split (T_i = V_i L / V - b_i, strap F = v_band T_i), and SDPWS 4.3.5.2 asks only for a rational analysis. The corner straps, blocking, sill bolts and deflection all use the new shears, and T555's by-width shears print beside them.
+* **A perforated wall keeps the code's check.** Co goes with a uniform vmax = V / (Co ΣLi) from tests of whole walls, for shear, hold-downs and anchorage alike, so SDPWS leaves no split to choose. The stiffness split is worked beside it, each pier held to the sheathing's full allowable, and the larger ratio governs.
 * **Hold-downs and shares are found together.** Pick, share, pick again. A wall never goes back to a lighter hold-down, so it ends.
 * **Every wall is checked in full** under its part, by the same code as a wall alone, and one that fails fails the line. Its steps print after the main wall's as "W1-3.1", and on the one page its worst check speaks for it.
 * **A wall with a seismic load and no SDS does not pass**, unless both dead load factors SDS goes into are typed. The result says so first.
@@ -20,6 +22,7 @@ Context: piers of one segmented wall shared by equal deflection. A line made of 
 
 ## Left
 
+* The piers inside a perforated wall are given the wall's end hold-down each, for want of a published stiffness of an inner piece.
 * The published deflections are not of one kind: T555's mean is of narrow piers and comes out softer than the perforated equation for a like wall, so a force-transfer wall in a mixed line may be given too little. Its strength is seldom what governs; where it is, check it at its part by length too.
 * The walls take one sheathing. SDPWS 4.3.5.5.1 is for walls of the same materials and construction.
 * The hold-down in a force-transfer pier's deflection is the wall's own, stretched by v h of that pier less its dead load.

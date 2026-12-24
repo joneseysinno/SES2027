@@ -3,7 +3,8 @@
 //!
 //! Take the part `s` ft wide beside the opening. The wall beyond it carries
 //! what it would with no opening, v0 = V / L. The opening's share of the
-//! shear, v0 T (T the length of opening this pier answers for), goes through
+//! shear, v0 T (T the length of opening this pier answers for, from how the piers share the
+//! shear), goes through
 //! the part. Statics on it leaves one answer for each `s`:
 //!
 //!   beside the opening   v1 = v0 (1 + T / s)
@@ -35,7 +36,9 @@ pub struct StrapZone {
     pub base_plf: f64,
     /// What the sheathing may carry, plf.
     pub allow_plf: f64,
-    /// The length of opening this pier answers for, ft.
+    /// The length of opening this pier answers for, ft. Below zero where the
+    /// pier takes less than its own width's shear: the strap then works the
+    /// other way.
     pub share_ft: f64,
     /// The opening's height, and the sheathing above and below it, ft.
     pub height_ft: f64,
@@ -65,7 +68,8 @@ pub struct StrapZone {
     pub corner_plf: f64,
     pub nails_plf: f64,
     /// What the sheathing takes over the strap's length: this corner's force
-    /// and share of the opening, or both corners' where one strap runs across.
+    /// and share of the opening, or both corners' where one strap runs across
+    /// (below zero where the other corner's works against this one and is more).
     pub taken_lb: f64,
     pub taken_ft: f64,
     /// The least sheathing that would do with strap and blocking across the
@@ -106,17 +110,19 @@ impl StrapZone {
             pier_index: pier,
             left,
             load: load.name.into(),
-            force_lb: force,
+            force_lb: force.abs(),
             base_plf: v0,
             allow_plf: allow,
             share_ft: share,
             height_ft: tall,
             band_ft: band,
-            need_beside_ft: over(v0 * share, allow - v0),
-            need_corner_ft: over(v0 * share * tall / band, allow + v0),
-            need_nails_ft: over(force, allow),
+            // Whichever of the two the strap's force adds to v0 is up against
+            // va − v0; the other turns past zero first and has va + v0.
+            need_beside_ft: over(v0 * share.abs(), if share > 0.0 { allow - v0 } else { allow + v0 }),
+            need_corner_ft: over(v0 * share.abs() * tall / band, if share > 0.0 { allow + v0 } else { allow - v0 }),
+            need_nails_ft: over(force.abs(), allow),
             need_shape_ft: slim.map_or(0.0, |r| tall / r),
-            taken_lb: force,
+            taken_lb: force.abs(),
             taken_ft: share,
             pier_ft: piers[pier].width_ft,
             ..Self::default()
@@ -140,7 +146,7 @@ impl StrapZone {
     /// nails, were strap and blocking to stop `s` ft past the corner, plf.
     pub fn shears(&self, s: f64) -> [f64; 3] {
         let v0 = self.base_plf;
-        [v0 * (1.0 + self.taken_ft / s), v0 * (1.0 - self.taken_ft * self.height_ft / (self.band_ft * s)), self.taken_lb / s]
+        [v0 * (1.0 + self.taken_ft / s), v0 * (1.0 - self.taken_ft * self.height_ft / (self.band_ft * s)), self.taken_lb.abs() / s]
     }
 
     /// The worst of them: what the sheathing must carry, plf.
@@ -200,7 +206,7 @@ pub fn fit(zones: &mut [StrapZone], geom: &Geometry, ends_in: f64, most_in: Opti
         z.settle();
     }
     let sums: Vec<f64> = zones.iter().map(|z| zones.iter().filter(|x| x.pier_index == z.pier_index).map(|x| x.need_ft).sum()).collect();
-    let both: Vec<f64> = zones.iter().map(|z| zones.iter().filter(|x| x.pier_index == z.pier_index).map(|x| x.force_lb).sum()).collect();
+    let both: Vec<f64> = zones.iter().map(|z| zones.iter().filter(|x| x.pier_index == z.pier_index).map(|x| x.force_lb * x.share_ft.signum()).sum()).collect();
     let tee: Vec<f64> = zones.iter().map(|z| zones.iter().filter(|x| x.pier_index == z.pier_index).map(|x| x.share_ft).sum()).collect();
     let paired: Vec<bool> = zones.iter().map(|z| zones.iter().filter(|x| x.pier_index == z.pier_index).count() > 1).collect();
     for (k, z) in zones.iter_mut().enumerate() {
@@ -211,7 +217,7 @@ pub fn fit(zones: &mut [StrapZone], geom: &Geometry, ends_in: f64, most_in: Opti
             // pier hands both forces to all of it.
             z.across = true;
             z.reach_in = if has.is_finite() { has.min(b * 12.0) } else { b * 12.0 };
-            (z.taken_lb, z.taken_ft) = (both[k], tee[k]);
+            (z.taken_lb, z.taken_ft) = (both[k] * z.share_ft.signum(), tee[k]);
             [z.beside_plf, z.corner_plf, z.nails_plf] = z.shears(b);
             z.stud_lb = 0.0;
             let most = z.plf_at(b);
@@ -235,7 +241,7 @@ pub fn fit(zones: &mut [StrapZone], geom: &Geometry, ends_in: f64, most_in: Opti
 
 #[cfg(test)]
 mod tests {
-    use super::super::methods::{Opening, force_transfer};
+    use super::super::methods::{Opening, force_transfer, force_transfer_by};
     use super::*;
 
     fn wall(length_ft: f64, height_ft: f64, openings: &[(f64, f64, f64, f64)]) -> Geometry {
@@ -289,14 +295,20 @@ mod tests {
     /// and the strap's force is what the shears each side of it differ by.
     #[test]
     fn every_cut_balances() {
-        for s in [1.0, 2.5, 6.0] {
-            let g = window();
-            let z = zones(&g, 2700.0, 300.0);
+        let g = window();
+        // By width, and with the narrow pier taking less than its own width's.
+        let odd = force_transfer_by(&g, 2700.0, &[0.2, 0.8]).unwrap();
+        let odd = needs(&g, &g.piers().unwrap(), &[Load { name: "wind", transfer: &odd, base_plf: 168.75, allow: vec![300.0; 2] }], None);
+        assert!(odd[0].share_ft < 0.0 && odd[1].share_ft > 4.0);
+        for z in &odd {
+            assert!((z.plf_at(z.down_ft) - 300.0).abs() < 1e-9, "{z:?}");
+        }
+        for (s, z) in [1.0, 2.5, 6.0].into_iter().flat_map(|s| [(s, zones(&g, 2700.0, 300.0)), (s, odd.clone())]) {
             for mut z in z {
                 z.at(&g, s);
                 assert!((z.beside_plf * z.height_ft + z.corner_plf * z.band_ft - 2700.0 * 10.0 / 16.0).abs() < 1e-6);
-                assert!(((z.beside_plf - z.corner_plf) * s - z.force_lb).abs() < 1e-6);
-                assert!((z.beside_plf - z.corner_plf - z.nails_plf).abs() < 1e-6);
+                assert!(((z.beside_plf - z.corner_plf) * s - z.force_lb * z.share_ft.signum()).abs() < 1e-6);
+                assert!(((z.beside_plf - z.corner_plf).abs() - z.nails_plf).abs() < 1e-6);
             }
         }
     }

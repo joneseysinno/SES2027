@@ -58,7 +58,7 @@
   "bound": {},
   "outcome": {
     "result": {
-      "anchorage_ratio": 0.868035830613967,
+      "anchorage_ratio": 0.996039426309232,
       "aspect_ratio": 0.5,
       "assumptions": [
         "ASD: 0.6W and 0.7E with allowables vn/2.0 (wind) and vn/2.8 (seismic), SDPWS 2021 4.1.4. The factors are the same in ASCE 7-16 and 7-22.",
@@ -76,15 +76,15 @@
           2,
           3
         ],
-        "ratio": 0.868035830613967,
+        "ratio": 0.996039426309232,
         "sill_in": 1.5,
         "spacing_in": 48.0
       },
       "co": null,
       "compression_ratio": 0.529217894052611,
-      "deflection_seismic_in": 0.42715379075127324,
-      "deflection_wind_in": 0.35381886726464784,
-      "demand_capacity_ratio": 0.888052251789738,
+      "deflection_seismic_in": 0.36651200395935973,
+      "deflection_wind_in": 0.3064045503318567,
+      "demand_capacity_ratio": 0.996039426309232,
       "drift_ratio": null,
       "end_off_in": 3.500000000000014,
       "ga_kip_in": 18.0,
@@ -110,72 +110,72 @@
         {
           "height_ft": 7.0,
           "load": "wind",
-          "moves_in": 0.3034556451612903,
-          "slip_in": 0.11890322580645162,
-          "v_plf": 225.0,
+          "moves_in": 0.2088970586713653,
+          "slip_in": 0.08094326855721681,
+          "v_plf": 158.64142811693915,
           "what": "Pier 1, load to the right",
           "width_ft": 4.0
         },
         {
           "height_ft": 10.0,
           "load": "wind",
-          "moves_in": 0.58312047399605,
-          "slip_in": 0.17406451612903226,
-          "v_plf": 225.0,
+          "moves_in": 0.40391204199234826,
+          "slip_in": 0.11983600577298252,
+          "v_plf": 158.64142811693915,
+          "what": "Pier 1, load to the left",
+          "width_ft": 4.0
+        },
+        {
+          "height_ft": 7.0,
+          "load": "seismic",
+          "moves_in": 0.24793841522180055,
+          "slip_in": 0.09956777632690224,
+          "v_plf": 173.85406549082438,
+          "what": "Pier 1, load to the right",
+          "width_ft": 4.0
+        },
+        {
+          "height_ft": 10.0,
+          "load": "seismic",
+          "moves_in": 0.4850855926969189,
+          "slip_in": 0.14830391599728088,
+          "v_plf": 173.85406549082438,
           "what": "Pier 1, load to the left",
           "width_ft": 4.0
         },
         {
           "height_ft": 10.0,
           "load": "wind",
-          "moves_in": 0.34180217248189604,
-          "slip_in": 0.16425806451612907,
-          "v_plf": 225.00000000000003,
+          "moves_in": 0.39582074879991314,
+          "slip_in": 0.1913723196941539,
+          "v_plf": 258.1792859415304,
           "what": "Pier 2, load to the right",
           "width_ft": 8.0
         },
         {
           "height_ft": 7.0,
           "load": "wind",
-          "moves_in": 0.18689717741935485,
-          "slip_in": 0.10909677419354842,
-          "v_plf": 225.00000000000003,
+          "moves_in": 0.21698835186380033,
+          "slip_in": 0.12807675281816577,
+          "v_plf": 258.1792859415304,
           "what": "Pier 2, load to the left",
           "width_ft": 8.0
         },
         {
-          "height_ft": 7.0,
-          "load": "seismic",
-          "moves_in": 0.3673779599271403,
-          "slip_in": 0.1493747072599532,
-          "v_plf": 250.0,
-          "what": "Pier 1, load to the right",
-          "width_ft": 4.0
-        },
-        {
           "height_ft": 10.0,
           "load": "seismic",
-          "moves_in": 0.7130407791531914,
-          "slip_in": 0.21945667447306794,
-          "v_plf": 250.0,
-          "what": "Pier 1, load to the left",
-          "width_ft": 4.0
-        },
-        {
-          "height_ft": 10.0,
-          "load": "seismic",
-          "moves_in": 0.4082774803910636,
-          "slip_in": 0.2053067915690867,
-          "v_plf": 250.00000000000006,
+          "moves_in": 0.47584210124251713,
+          "slip_in": 0.24088317080698016,
+          "v_plf": 288.0729672545878,
           "what": "Pier 2, load to the right",
           "width_ft": 8.0
         },
         {
           "height_ft": 7.0,
           "load": "seismic",
-          "moves_in": 0.21991894353369768,
-          "slip_in": 0.13522482435597197,
-          "v_plf": 250.00000000000006,
+          "moves_in": 0.2571819066762024,
+          "slip_in": 0.16012828982249735,
+          "v_plf": 288.0729672545878,
           "what": "Pier 2, load to the left",
           "width_ft": 8.0
         }
@@ -236,14 +236,16 @@
           "compression_wind_lb": 2518.832891246685,
           "factor": 1.0,
           "index": 0,
-          "move_seismic_in": 0.0,
-          "move_wind_in": 0.0,
-          "share_seismic": 0.0,
-          "share_wind": 0.0,
-          "slip_seismic_in": 0.21945667447306794,
-          "slip_wind_in": 0.17406451612903226,
-          "stiff_seismic": 0.0,
-          "stiff_wind": 0.0,
+          "move_seismic_in": 0.36651200395935973,
+          "move_wind_in": 0.30640455033185676,
+          "share_seismic": 0.2318054206544325,
+          "share_wind": 0.23502433795102096,
+          "slip_seismic_in": 0.0,
+          "slip_wind_in": 0.0,
+          "stiff_seismic": 1897.3901385243796,
+          "stiff_wind": 2071.0061641724287,
+          "takes_seismic_lb": 486.7913833743082,
+          "takes_wind_lb": 634.5657124677566,
           "tension_lb": 1238.8328912466845,
           "tension_seismic_lb": 912.870026525199,
           "tension_wind_lb": 1238.8328912466845,
@@ -261,14 +263,16 @@
           "compression_wind_lb": 2518.832891246685,
           "factor": 1.0,
           "index": 1,
-          "move_seismic_in": 0.0,
-          "move_wind_in": 0.0,
-          "share_seismic": 0.0,
-          "share_wind": 0.0,
-          "slip_seismic_in": 0.21945667447306794,
-          "slip_wind_in": 0.17406451612903226,
-          "stiff_seismic": 0.0,
-          "stiff_wind": 0.0,
+          "move_seismic_in": 0.3665120039593598,
+          "move_wind_in": 0.30640455033185676,
+          "share_seismic": 0.7681945793455675,
+          "share_wind": 0.7649756620489789,
+          "slip_seismic_in": 0.0,
+          "slip_wind_in": 0.0,
+          "stiff_seismic": 6287.880650949275,
+          "stiff_wind": 6740.873414886426,
+          "takes_seismic_lb": 1613.2086166256915,
+          "takes_wind_lb": 2065.434287532243,
           "tension_lb": 1238.8328912466845,
           "tension_seismic_lb": 912.870026525199,
           "tension_wind_lb": 1238.8328912466845,
@@ -371,9 +375,32 @@
         },
         {
           "check": null,
-          "formula": "H = V h / L; band va = H / (ha + hb); pier Vi = (V / L)(b + its share of the openings beside it) / b; corner = Vi − strap force / b",
+          "formula": "δ = 8 Vi h³ / (E A bi²) + Vi h / (1000 Ga bi) + h Δai / bi; V = ΣVi; ki = Vi / δ",
           "n": "3.2",
-          "note": "The Diekmann method as APA T555 lays it out. An opening is shared by the piers beside it in proportion to their widths, so the two piers of a wall with one opening have the same unit shear and their panels move alike. The wall is one shear wall, held at its two ends, so SDPWS 4.3.5.5.1 shares nothing inside it.",
+          "note": "The piers beside the openings are tied along the top, so one δ for all: wind at ASD, seismic at strength. A wider pier is stiffer, so it takes more than its width's part. Each pier's δ is the mean with the load each way, hi being the wall's height, or from the sill up where the pier turns towards an opening (APA T555). T555 itself splits by width; SDPWS asks for a rational analysis and names no split.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.3.5.5.1",
+              "source": "Awc",
+              "title": "Shear distribution to shear walls in a line"
+            },
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Eq. 4.3-1",
+              "source": "Awc",
+              "title": "Shear wall deflection"
+            }
+          ],
+          "result": "V1,w = 635 lb; V2,w = 2065 lb; V1,e = 487 lb; V2,e = 1613 lb; δwind = 0.3064 in; δseis = 0.3665 in",
+          "subst": "Vwind = 2700 lb; Vseis = 2100 lb; b1 = 4.00 ft; b2 = 8.00 ft",
+          "title": "Shear shared by equal deflection"
+        },
+        {
+          "check": null,
+          "formula": "H = V h / L; band va = H / (ha + hb); pier vi = Vi / b; Ti = Vi L / V − b; strap F = va Ti; corner = vi − F / b",
+          "n": "3.3",
+          "note": "The Diekmann method as APA T555 lays it out, but with each pier's shear Vi by its stiffness, from the step before, where T555 goes by width. Statics settles the rest: Ti is the length of opening the pier answers for, and the corner's strap carries va Ti. Any split Vi balances every piece, so SDPWS 4.3.5.2's rational analysis is free to take this one. Where Ti is below zero the pier takes less than its own width's shear, and its strap works the other way.",
           "refs": [
             {
               "confirm": true,
@@ -382,7 +409,7 @@
               "title": "Force transfer around openings"
             }
           ],
-          "result": "Band 281 plf; piers 225, 225 plf; corners 131, 131 plf",
+          "result": "Band 281 plf; piers 159, 258 plf; corners 175, 109 plf",
           "subst": "V = 2700 lb (wind); H = 1688 lb; ha + hb = 6.00 ft at the tallest opening",
           "title": "Force-transfer: shear in every part of the wall"
         },
@@ -475,10 +502,10 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.8875739644970415,
-            "text": "750 / 845 = 0.89"
+            "ratio": 0.8703580140294932,
+            "text": "1192 / 1370 = 0.87"
           },
-          "formula": "F = va × opening width, shared by the piers beside it by width; F ≤ strap allowable",
+          "formula": "F = va Ti at each corner, Ti the length of opening its pier answers for; F ≤ strap allowable",
           "n": "5.1",
           "note": "At least half the nails each side of the corner. The strap follows the header above and the sill below.",
           "refs": [
@@ -489,19 +516,19 @@
               "title": "Force transfer around openings"
             }
           ],
-          "result": "CS22 at every corner, (10) 0.148 x 2 1/2 nails",
-          "subst": "opening 1: 375 lb left, 750 lb right; CS22 allowable = 845 lb",
+          "result": "CS18 at every corner, (16) 0.148 x 2 1/2 nails",
+          "subst": "opening 1: -67 lb left, 1192 lb right; CS18 allowable = 1370 lb",
           "title": "Force-transfer straps"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.169432918395574,
-            "text": "opening 1 right: 1.36 ft needed, nails into the sheathing = 0.17"
+            "ratio": 0.272645941658357,
+            "text": "opening 1 right: 2.18 ft needed, nails into the sheathing = 0.27"
           },
           "formula": "v0 = V / L; s1 = v0 T / (va − v0); s2 = v0 T ho / (hb (va + v0)); s3 = F / va; s4 = Lnails; s = max(s1, s2, s3, s4)",
           "n": "5.2",
-          "note": "Worked at opening 1 right under seismic. Strap and blocking past the corner: opening 1 left: 9 in; opening 1 right: 17 in. At the corner the strap and its blocking hold more than the sheathing can take, so both run on, nailed to the sheathing at the edge spacing, until the force is spread to va or less, or across the whole pier if it never is. The part of the pier beside them, s wide, takes the force; beyond it the wall carries v0, as if there were no opening. T is the length of opening this pier answers for. The equations are APA T555's own with s in place of the pier's width, so the strap's force is counted once. End the blocking on a stud. Below a door there is no strap: the sill plate does its work.",
+          "note": "Worked at opening 1 right under seismic. Strap and blocking past the corner: opening 1 left: 9 in; opening 1 right: 27 in. At the corner the strap and its blocking hold more than the sheathing can take, so both run on, nailed to the sheathing at the edge spacing, until the force is spread to va or less, or across the whole pier if it never is. The part of the pier beside them, s wide, takes the force; beyond it the wall carries v0, as if there were no opening. T is the length of opening this pier answers for. The equations are APA T555's own with s in place of the pier's width, so the strap's force is counted once. End the blocking on a stud. Below a door there is no strap: the sill plate does its work.",
           "refs": [
             {
               "confirm": true,
@@ -510,8 +537,8 @@
               "title": "Force transfer around openings"
             }
           ],
-          "result": "s1 = 1.17 ft; s2 = 0.42 ft; s3 = 1.36 ft; s4 = 0.50 ft; s = 1.36 ft",
-          "subst": "F = 583 lb; v0 = 131.2 plf; va = 430.4 plf; T = 2.67 ft; ho = 4.00 ft; hb = 6.00 ft; Lnails = 0.50 ft",
+          "result": "s1 = 1.88 ft; s2 = 0.67 ft; s3 = 2.18 ft; s4 = 0.75 ft; s = 2.18 ft",
+          "subst": "F = 939 lb; v0 = 131.2 plf; va = 430.4 plf; T = 4.29 ft; ho = 4.00 ft; hb = 6.00 ft; Lnails = 0.75 ft",
           "title": "Strap length into the pier"
         },
         {
@@ -609,8 +636,8 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.868035830613967,
-            "text": "225.0 / 259.2 = 0.87"
+            "ratio": 0.996039426309232,
+            "text": "258.2 / 259.2 = 1.00"
           },
           "formula": "v ≤ Z′ × 12 / s",
           "n": "6.5",
@@ -624,14 +651,14 @@
             }
           ],
           "result": "Z′ × 12 / s = 259 plf",
-          "subst": "v = 225.0 plf; Z′ = 1037 lb; s = 48 in",
+          "subst": "v = 258.2 plf; Z′ = 1037 lb; s = 48 in",
           "title": "Sill anchorage"
         },
         {
           "check": null,
-          "formula": "δi = 8vh³/(EAb) + vh/(1000 Ga) + h·Δa/b; δ = Σδi / n",
+          "formula": "δi = 8vh³/(EAb) + vh/(1000 Ga) + h·Δa/b; δ = (δright + δleft) / 2, the same for every pier",
           "n": "7.1",
-          "note": "The mean of every pier's movement with the load each way, as APA T555 has it: a pier turning towards an opening stands on the sheathing below it, so it is only as tall as from that sill to the top of the wall. Δa is the hold-down's own stretch at its load, from the maker's table; the largest is shown. Wind uses ASD shear; seismic uses strength-level shear.",
+          "note": "Every pier's movement is the mean with the load each way, and with the shear shared by stiffness it is the same for all of them, so it is also APA T555's mean of the piers. A pier turning towards an opening stands on the sheathing below it, so it is only as tall as from that sill to the top of the wall. Δa is the hold-down's own stretch at its load, from the maker's table; the largest is shown. Wind uses ASD shear; seismic uses strength-level shear.",
           "refs": [
             {
               "confirm": true,
@@ -646,19 +673,19 @@
               "title": "Shear wall deflection"
             }
           ],
-          "result": "δ_wind = 0.3538 in; δ_seis = 0.4272 in",
-          "subst": "E = 1600000 psi; A = 12.25 in²; Ga = 18.0; Δa = 0.174 in wind, 0.219 in seismic",
+          "result": "δ_wind = 0.3064 in; δ_seis = 0.3665 in",
+          "subst": "E = 1600000 psi; A = 12.25 in²; Ga = 18.0; Δa = 0.191 in wind, 0.241 in seismic",
           "title": "Shear wall deflection (Eq. 4.3-1)"
         }
       ],
       "strap": {
-        "allowable_lb": 845.0,
-        "fasteners": "(10) 0.148 x 2 1/2 nails",
-        "force_lb": 750.0000000000001,
-        "length_ratio": 0.169432918395574,
-        "model": "CS22",
-        "ratio": 0.8875739644970415,
-        "reach_in": 17.0
+        "allowable_lb": 1370.0,
+        "fasteners": "(16) 0.148 x 2 1/2 nails",
+        "force_lb": 1192.3904792204057,
+        "length_ratio": 0.272645941658357,
+        "model": "CS18",
+        "ratio": 0.8703580140294932,
+        "reach_in": 27.0
       },
       "strap_zones": [
         {
@@ -666,72 +693,72 @@
           "allow_plf": 430.3571428571429,
           "band_ft": 6.0,
           "base_plf": 131.25,
-          "beside_plf": 364.5833333333333,
+          "beside_plf": 80.30517783241098,
           "block_in": 9.0,
-          "corner_plf": -24.305555555555546,
-          "down_ft": 0.6777316735822958,
-          "force_lb": 291.66666666666663,
-          "full_plf": 175.0,
-          "governs": "nails into the sheathing",
+          "corner_plf": 165.21321477839268,
+          "down_ft": 0.1479725125199681,
+          "force_lb": 63.68102770948628,
+          "full_plf": 137.61810277094864,
+          "governs": "strap's own nails",
           "height_ft": 4.0,
           "left": true,
           "load": "seismic",
-          "nails_plf": 388.88888888888886,
-          "need_beside_ft": 0.5850746268656716,
-          "need_corner_ft": 0.2077371489136195,
-          "need_ft": 0.6777316735822958,
-          "need_nails_ft": 0.6777316735822958,
+          "nails_plf": 84.9080369459817,
+          "need_beside_ft": 0.06803442070075481,
+          "need_corner_ft": 0.08516149377268611,
+          "need_ft": 0.75,
+          "need_nails_ft": 0.1479725125199681,
           "need_shape_ft": 0.0,
-          "need_strap_ft": 0.5,
+          "need_strap_ft": 0.75,
           "opening_index": 0,
           "pier_ft": 4.0,
           "pier_index": 0,
-          "ratio": 0.16943291839557395,
+          "ratio": 0.1875,
           "reach_in": 9.0,
-          "share_ft": 1.3333333333333333,
-          "stud_lb": 466.66666666666663,
-          "taken_ft": 1.3333333333333333,
-          "taken_lb": 291.66666666666663
+          "share_ft": -0.2911132695290801,
+          "stud_lb": -101.88964433517805,
+          "taken_ft": -0.2911132695290801,
+          "taken_lb": 63.68102770948628
         },
         {
           "across": false,
           "allow_plf": 430.3571428571429,
           "band_ft": 6.0,
           "base_plf": 131.25,
-          "beside_plf": 378.3088235294118,
-          "block_in": 17.0,
-          "corner_plf": -33.4558823529412,
-          "down_ft": 1.355463347164592,
-          "force_lb": 583.3333333333334,
-          "full_plf": 175.00000000000003,
+          "beside_plf": 381.5649407225297,
+          "block_in": 27.0,
+          "corner_plf": -35.626627148353116,
+          "down_ft": 2.181167533266856,
+          "force_lb": 938.6810277094863,
+          "full_plf": 201.65107707821147,
           "governs": "nails into the sheathing",
           "height_ft": 4.0,
           "left": false,
           "load": "seismic",
-          "nails_plf": 411.7647058823529,
-          "need_beside_ft": 1.1701492537313434,
-          "need_corner_ft": 0.41547429782723905,
-          "need_ft": 1.355463347164592,
-          "need_nails_ft": 1.355463347164592,
+          "nails_plf": 417.1915678708828,
+          "need_beside_ft": 1.882966121256044,
+          "need_corner_ft": 0.6685677272080284,
+          "need_ft": 2.181167533266856,
+          "need_nails_ft": 2.181167533266856,
           "need_shape_ft": 0.0,
-          "need_strap_ft": 0.5,
+          "need_strap_ft": 0.75,
           "opening_index": 0,
           "pier_ft": 8.0,
           "pier_index": 1,
-          "ratio": 0.169432918395574,
-          "reach_in": 17.0,
-          "share_ft": 2.666666666666667,
-          "stud_lb": 494.11764705882365,
-          "taken_ft": 2.666666666666667,
-          "taken_lb": 583.3333333333334
+          "ratio": 0.272645941658357,
+          "reach_in": 27.0,
+          "share_ft": 4.29111326952908,
+          "stud_lb": 500.62988144505937,
+          "taken_ft": 4.29111326952908,
+          "taken_lb": 938.6810277094863
         }
       ],
       "straps": [
         {
           "force_lb": 1125.0,
-          "left_lb": 375.0,
+          "left_lb": -67.3904792204057,
           "opening_index": 0,
-          "right_lb": 750.0000000000001
+          "right_lb": 1192.3904792204057
         }
       ],
       "tension_ratio": 0.07328204029853207,
@@ -739,20 +766,20 @@
         "band_ft": 6.0,
         "band_plf": 281.25,
         "corner_plf": [
-          131.25,
-          131.25
+          175.48904792204058,
+          109.13047603897968
         ],
         "end_lb": 1687.5,
         "pier_plf": [
-          225.0,
-          225.00000000000003
+          158.64142811693915,
+          258.1792859415304
         ],
         "straps": [
           {
             "force_lb": 1125.0,
-            "left_lb": 375.0,
+            "left_lb": -67.3904792204057,
             "opening_index": 0,
-            "right_lb": 750.0000000000001
+            "right_lb": 1192.3904792204057
           }
         ]
       },
@@ -795,17 +822,17 @@
       },
       {
         "label": "Straps",
-        "ratio": 0.8875739644970415,
+        "ratio": 0.8703580140294932,
         "ok": true
       },
       {
         "label": "Strap length",
-        "ratio": 0.169432918395574,
+        "ratio": 0.272645941658357,
         "ok": true
       },
       {
         "label": "Anchorage",
-        "ratio": 0.868035830613967,
+        "ratio": 0.996039426309232,
         "ok": true
       }
     ],

@@ -236,8 +236,31 @@ pub fn perforated_adjustment(
     Ok((co, percent, max_ratio))
 }
 
-/// Shear in every part of a force-transfer wall under `v_lb` at its top.
+/// Shear in every part of a force-transfer wall under `v_lb` at its top, each
+/// opening shared by the piers beside it by width: APA T555's own split.
 pub fn force_transfer(geom: &Geometry, v_lb: f64) -> Result<Transfer, CalcError> {
+    let piers = geom.piers()?;
+    let mut openings: Vec<&Opening> = geom.openings.iter().collect();
+    openings.sort_by(|a, b| a.x_ft.total_cmp(&b.x_ft));
+    let mut takes: Vec<f64> = piers.iter().map(|p| p.width_ft).collect();
+    for (k, o) in openings.iter().enumerate().filter(|(k, _)| k + 1 < piers.len()) {
+        let (a, b) = (piers[k].width_ft, piers[k + 1].width_ft);
+        takes[k] += o.width_ft * a / (a + b);
+        takes[k + 1] += o.width_ft * b / (a + b);
+    }
+    let all: f64 = takes.iter().sum();
+    force_transfer_by(geom, v_lb, &takes.iter().map(|t| t / all).collect::<Vec<_>>())
+}
+
+/// The same with the part of the shear each pier takes (0 to 1, together 1)
+/// given. Statics leaves that split open and settles the rest: a pier taking
+/// V_i holds up V_i L / V of the wall's length, so what is more than its own
+/// width is its length of the openings beside it, worked from the wall's end.
+/// Each opening's strap force divides as its length does. A pier that takes
+/// less than its own width's shear has a length below zero: its strap works
+/// the other way, and the pier across the opening answers for more than all
+/// of it.
+pub fn force_transfer_by(geom: &Geometry, v_lb: f64, parts: &[f64]) -> Result<Transfer, CalcError> {
     let piers = geom.piers()?;
     let (l, h) = (geom.length_ft, geom.height_ft);
     let mut openings: Vec<(usize, &Opening)> = geom.openings.iter().enumerate().collect();
@@ -255,19 +278,17 @@ pub fn force_transfer(geom: &Geometry, v_lb: f64) -> Result<Transfer, CalcError>
     let end_lb = v_lb * h / l;
     let band_plf = end_lb / band_ft;
     let mut straps = Vec::new();
-    // Each pier takes the shear of its own width and its share of the
-    // openings beside it; the strap forces divide in the same shares.
-    let mut takes: Vec<f64> = piers.iter().map(|p| p.width_ft).collect();
+    let takes: Vec<f64> = parts.iter().map(|p| p * l).collect();
     let mut pulls = vec![0.0; piers.len()];
+    // The last opening's length that its right-hand pier answers for.
+    let mut before = 0.0;
     for (k, (index, o)) in openings.iter().enumerate() {
-        let (a, b) = (piers[k].width_ft, piers[k + 1].width_ft);
-        let left = a / (a + b);
-        let force = band_plf * o.width_ft;
-        takes[k] += left * o.width_ft;
-        takes[k + 1] += (1.0 - left) * o.width_ft;
-        pulls[k] += left * force;
-        pulls[k + 1] += (1.0 - left) * force;
-        straps.push(TransferStrap { opening_index: *index, force_lb: force, left_lb: left * force, right_lb: (1.0 - left) * force });
+        let left = takes[k] - piers[k].width_ft - before;
+        let right = o.width_ft - left;
+        before = right;
+        pulls[k] += left * band_plf;
+        pulls[k + 1] += right * band_plf;
+        straps.push(TransferStrap { opening_index: *index, force_lb: band_plf * o.width_ft, left_lb: left * band_plf, right_lb: right * band_plf });
     }
     let v = v_lb / l;
     let pier_plf: Vec<f64> = piers.iter().zip(&takes).map(|(p, t)| v * t / p.width_ft).collect();
@@ -327,6 +348,25 @@ mod tests {
         assert_eq!(of(&[3.0, 6.0], DesignMethod::Segmented), vec![0.875, 1.0]);
         // Its length in a perforated wall: 2b/h, alike or not.
         assert_eq!(of(&[3.0, 3.0], DesignMethod::Perforated), vec![2.0 / 3.0, 2.0 / 3.0]);
+    }
+
+    /// Any split of the shear leaves every piece in balance.
+    #[test]
+    fn any_split_closes() {
+        let o = |x_ft, width_ft| Opening { x_ft, width_ft, sill_ft: 3.0, height_ft: 5.0 };
+        let g = Geometry { length_ft: 20.0, height_ft: 10.0, openings: vec![o(2.0, 4.0), o(10.5, 6.0)] };
+        let (piers, by_width) = (g.piers().unwrap(), force_transfer(&g, 4000.0).unwrap());
+        for parts in [[0.1, 0.5, 0.4], [0.05, 0.75, 0.2], [0.3, 0.3, 0.4]] {
+            let t = force_transfer_by(&g, 4000.0, &parts).unwrap();
+            for (k, p) in piers.iter().enumerate() {
+                assert!((t.pier_plf[k] * p.width_ft - 4000.0 * parts[k]).abs() < 1e-6);
+                // Every cut down the wall carries V h / L.
+                assert!((t.pier_plf[k] * 5.0 + t.corner_plf[k] * t.band_ft - t.end_lb).abs() < 1e-6);
+            }
+            // A cut along the top band, through corners and openings, is V.
+            let over: f64 = piers.iter().zip(&t.corner_plf).map(|(p, v)| p.width_ft * v).sum::<f64>() + t.straps.iter().map(|s| s.left_lb + s.right_lb).sum::<f64>();
+            assert!((over - 4000.0).abs() < 1e-6 && t.band_plf == by_width.band_plf);
+        }
     }
 
     /// APA T555 by hand: V = 4000 lb, 16 x 10 ft wall, 4 ft of window 4 ft

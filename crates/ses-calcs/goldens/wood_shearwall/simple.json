@@ -181,6 +181,8 @@
           "slip_wind_in": 0.1276776093251892,
           "stiff_seismic": 13492.936546555355,
           "stiff_wind": 14314.228973245332,
+          "takes_seismic_lb": 2799.9999999999995,
+          "takes_wind_lb": 3000.0,
           "tension_lb": 1429.8143236074272,
           "tension_seismic_lb": 1358.4933687002651,
           "tension_wind_lb": 1429.8143236074272,

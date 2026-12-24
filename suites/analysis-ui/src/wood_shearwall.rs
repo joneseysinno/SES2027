@@ -355,7 +355,7 @@ fn share_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
                 format!("{:.2}", p.width_ft),
                 format!("{} / {}", n0(p.stiff_wind), n0(p.stiff_seismic)),
                 format!("{:.1}% / {:.1}%", p.share_wind * 100.0, p.share_seismic * 100.0),
-                format!("{} / {}", n0(p.unit_shear_wind_plf * p.width_ft), n0(p.unit_shear_seismic_plf * p.width_ft)),
+                format!("{} / {}", n0(p.takes_wind_lb), n0(p.takes_seismic_lb)),
                 format!("{:.3} / {:.3}", p.move_wind_in, p.move_seismic_in),
             ]
         })
@@ -392,7 +392,7 @@ fn line_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
         .collect()
 }
 
-const SHARE_TITLE: &str = "Shear shared by equal deflection (wind / seismic)";
+const SHARE_TITLE: &str = "Shear on each pier by stiffness: all move alike (wind / seismic)";
 const SHARE_HEAD: [&str; 6] = ["Pier", "Width, ft", "Stiffness, lb/in", "Share", "Shear (ASD), lb", "Movement, in"];
 
 /// Each corner's strap and the part of the pier that takes its force.

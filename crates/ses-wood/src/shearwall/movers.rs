@@ -4,8 +4,8 @@
 //!
 //! - Segmented: every pier is a wall of its own, on Eq. 4.3-1.
 //! - Perforated: one wall ΣLi long under vmax = V / (Co ΣLi) (SDPWS 4.3.4).
-//! - Force transfer: the mean of every pier's movement with the load each way
-//!   (APA T555). A pier turns about its far end. Where that end stands on the
+//! - Force transfer: every pier moves alike, each by the mean of its movement
+//!   with the load each way (APA T555 has the mean of them all). A pier turns about its far end. Where that end stands on the
 //!   sheathing below an opening the pier is only as tall as from that sill to
 //!   the top of the wall; at a door or the wall's end it is the full height.
 //! - Portal frame: APA TT-100's table load over its table deflection.
@@ -15,7 +15,7 @@ use ses_check::CalcError;
 
 use super::anchors::Holdown;
 use super::evaluate::{Tip, co_of};
-use super::methods::{Geometry, Pier, force_transfer};
+use super::methods::{Geometry, Pier};
 use super::own::{Factors, Post};
 use super::share::{Mover, Spring};
 use super::{DesignMethod, WoodShearwallInput, applied_story, combined, portal};
@@ -75,9 +75,20 @@ impl Unit {
     }
 }
 
-/// The units of a wall with this hold-down at its ends: its piers where they
-/// stand alone, or the wall whole. `input` is the live one.
+/// The units of a wall with this hold-down at its ends: its piers, or the
+/// wall whole where the code gives it one deflection. `input` is the live one.
 pub(super) fn units(input: &WoodShearwallInput, device: Option<&Holdown>) -> Result<Vec<Unit>, CalcError> {
+    springs(input, device, false)
+}
+
+/// The piers of a wall that share its shear among them, if any do. Those of a
+/// perforated wall are taken as piers of a line, for want of a published
+/// stiffness of their own: SDPWS gives such a wall as one length.
+pub(super) fn piers_of(input: &WoodShearwallInput, device: Option<&Holdown>) -> Result<Vec<Unit>, CalcError> {
+    if input.method == DesignMethod::PortalFrame { Ok(Vec::new()) } else { springs(input, device, true) }
+}
+
+fn springs(input: &WoodShearwallInput, device: Option<&Holdown>, split: bool) -> Result<Vec<Unit>, CalcError> {
     let geom = Geometry { length_ft: input.length_ft, height_ft: input.height_ft, openings: input.openings.clone() };
     let piers = geom.piers()?;
     let g = input.g_override.unwrap_or(values(input.framing_species, input.framing_grade).g);
@@ -116,6 +127,13 @@ pub(super) fn units(input: &WoodShearwallInput, device: Option<&Holdown>) -> Res
             };
             piers.iter().map(one).collect::<Result<_, _>>()?
         }
+        DesignMethod::Perforated if split => piers
+            .iter()
+            .map(|p| {
+                let b = p.width_ft;
+                Unit { by: [0, 1].map(|k| Mover::one(spring(k, h, b, down[k] * b * b / 2.0, b))), shapes: vec![shape(p, h)], up }
+            })
+            .collect(),
         DesignMethod::Perforated => {
             let c = co_of(input, &geom, &piers, &face)?;
             let sum: f64 = piers.iter().map(|p| p.width_ft).sum();
@@ -127,24 +145,18 @@ pub(super) fn units(input: &WoodShearwallInput, device: Option<&Holdown>) -> Res
             vec![Unit { by, shapes: vec![Shape { what: "Wall".into(), height: h, width: sum }], up }]
         }
         DesignMethod::ForceTransfer => {
-            // One pound at the top.
-            let t = force_transfer(&geom, 1.0)?;
             let mut openings: Vec<_> = geom.openings.iter().collect();
             openings.sort_by(|a, b| a.x_ft.total_cmp(&b.x_ft));
             let last = piers.len() - 1;
-            let mut shapes = Vec::new();
-            for (k, p) in piers.iter().enumerate() {
-                for (way, sill) in [("load to the right", (k < last).then(|| openings[k].sill_ft)), ("load to the left", (k > 0).then(|| openings[k - 1].sill_ft))] {
-                    let mut s = shape(p, h - sill.unwrap_or(0.0));
-                    s.what = format!("{}, {way}", s.what);
-                    shapes.push((k, s));
-                }
-            }
-            let mean = 1.0 / shapes.len() as f64;
-            let by = [0, 1].map(|n| {
-                Mover(shapes.iter().map(|(k, s)| (mean, t.pier_plf[*k] * s.width, spring(n, s.height, s.width, down[n] * s.width * s.width / 2.0, s.width))).collect())
-            });
-            vec![Unit { by, shapes: shapes.into_iter().map(|(_, s)| s).collect(), up }]
+            let one = |(k, p): (usize, &Pier)| {
+                let shapes: Vec<Shape> = [("load to the right", (k < last).then(|| openings[k].sill_ft)), ("load to the left", (k > 0).then(|| openings[k - 1].sill_ft))]
+                    .into_iter()
+                    .map(|(way, sill)| Shape { what: format!("Pier {}, {way}", p.index + 1), ..shape(p, h - sill.unwrap_or(0.0)) })
+                    .collect();
+                let by = [0, 1].map(|n| Mover(shapes.iter().map(|s| (0.5, 1.0, spring(n, s.height, s.width, down[n] * s.width * s.width / 2.0, s.width))).collect()));
+                Unit { by, shapes, up }
+            };
+            piers.iter().enumerate().map(one).collect()
         }
         DesignMethod::PortalFrame => {
             let k: f64 = portal::stiffness(input, &piers, f.species).iter().sum();
@@ -171,16 +183,16 @@ mod tests {
         let o = |x_ft, width_ft| Opening { x_ft, width_ft, sill_ft: 3.0, height_ft: 5.0 };
         let i = WoodShearwallInput { length_ft: 20.0, openings: vec![o(2.0, 4.0), o(10.5, 6.0)], delta_a_in: Some(0.0), dead_plf: 0.0, ..WoodShearwallInput::force_transfer_example() };
         let u = units(&i, None).unwrap();
-        assert_eq!(u.len(), 1);
-        let m = u[0].moved([4000.0, 0.0]);
-        let of: Vec<(f64, f64)> = m.iter().take(6).map(|m| (m.v_plf.round(), m.height_ft)).collect();
-        // The example prints 323, 473 and 350 plf.
-        assert_eq!(of, [(323.0, 7.0), (323.0, 10.0), (473.0, 7.0), (473.0, 7.0), (350.0, 10.0), (350.0, 7.0)]);
-        let mean = m.iter().take(6).map(|m| m.moves_in).sum::<f64>() / 6.0;
-        assert!((u[0].by[0].moves(4000.0) - mean).abs() < 1e-12);
+        assert_eq!(u.len(), 3);
+        let tall: Vec<f64> = u.iter().flat_map(|u| u.moved([1.0, 0.0])).filter(|m| m.load == "wind").map(|m| m.height_ft).collect();
+        assert_eq!(tall, [7.0, 10.0, 7.0, 7.0, 10.0, 7.0]);
+        // The three share the shear and move alike, the wide one the most.
+        let (v, by) = super::super::share::share(&u.iter().map(|u| u.by[0].clone()).collect::<Vec<_>>(), 4000.0);
+        assert!((v.iter().sum::<f64>() - 4000.0).abs() < 1e-6 && u.iter().zip(&v).all(|(u, v)| (u.by[0].moves(*v) - by).abs() < 1e-9));
+        assert!(v[1] / 4.5 > v[2] / 3.5 && v[2] / 3.5 > v[0] / 2.0, "{v:?}");
         // With doors for windows every pier is the wall's height both ways.
         let mut doors = i.clone();
         doors.openings.iter_mut().for_each(|o| (o.sill_ft, o.height_ft) = (0.0, 8.0));
-        assert!(units(&doors, None).unwrap()[0].moved([1.0, 0.0]).iter().all(|m| m.height_ft == 10.0));
+        assert!(units(&doors, None).unwrap().iter().flat_map(|u| u.moved([1.0, 0.0])).all(|m| m.height_ft == 10.0));
     }
 }

@@ -181,14 +181,16 @@
           "compression_wind_lb": 1948.3516483516482,
           "factor": 1.0,
           "index": 0,
-          "move_seismic_in": 0.0,
-          "move_wind_in": 0.0,
-          "share_seismic": 0.0,
-          "share_wind": 0.0,
+          "move_seismic_in": 0.24746228743842186,
+          "move_wind_in": 0.15602986449213924,
+          "share_seismic": 0.3010960940690254,
+          "share_wind": 0.3041691334391911,
           "slip_seismic_in": 0.13295319950068551,
           "slip_wind_in": 0.07856759227721707,
-          "stiff_seismic": 0.0,
-          "stiff_wind": 0.0,
+          "stiff_seismic": 4258.573458405552,
+          "stiff_wind": 4678.6294574449,
+          "takes_seismic_lb": 737.6854304691121,
+          "takes_wind_lb": 730.0059202540587,
           "tension_lb": 1523.6923076923076,
           "tension_seismic_lb": 1523.6923076923076,
           "tension_wind_lb": 1468.3516483516482,
@@ -206,14 +208,16 @@
           "compression_wind_lb": 2148.3516483516482,
           "factor": 1.0,
           "index": 1,
-          "move_seismic_in": 0.0,
-          "move_wind_in": 0.0,
-          "share_seismic": 0.0,
-          "share_wind": 0.0,
+          "move_seismic_in": 0.2474622874384218,
+          "move_wind_in": 0.15602986449213924,
+          "share_seismic": 0.6989039059309746,
+          "share_wind": 0.695830866560809,
           "slip_seismic_in": 0.13295319950068551,
           "slip_wind_in": 0.07856759227721707,
-          "stiff_seismic": 0.0,
-          "stiff_wind": 0.0,
+          "stiff_seismic": 9884.99579503447,
+          "stiff_wind": 10703.041274704661,
+          "takes_seismic_lb": 1712.3145695308879,
+          "takes_wind_lb": 1669.9940797459415,
           "tension_lb": 1417.6923076923076,
           "tension_seismic_lb": 1417.6923076923076,
           "tension_wind_lb": 1348.3516483516482,
@@ -224,7 +228,7 @@
       ],
       "plate_ratio": 0.28965777080062793,
       "portal": null,
-      "shear_ratio": 0.5415561450044208,
+      "shear_ratio": 0.551089746515688,
       "steps": [
         {
           "check": null,
@@ -372,6 +376,33 @@
           "result": "v / v_allow = 0.54",
           "subst": "Pier 2: v = 168.3 plf; v_allow = 310.7 plf",
           "title": "Seismic unit shear (ASD)"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.551089746515688,
+            "text": "171.2 / 310.7 = 0.55"
+          },
+          "formula": "δ1 = δ2 = δi; ΣVi = V; vi = Vi / bi ≤ v_allow × narrow-pier factor",
+          "n": "3.6",
+          "note": "SDPWS checks a perforated wall as one length at a uniform vmax = V / (Co ΣLi), and its hold-downs and anchorage at the same vmax: Co comes from tests of whole walls and leaves no choice of split. That check stands as written. This one is added: the piers taken as if in a line, sharing V by equal deflection. The stiffest pier's ratio is the larger here, so it governs over the code's.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Eq. 4.3-1",
+              "source": "Awc",
+              "title": "Shear wall deflection"
+            },
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.3.5.6",
+              "source": "Awc",
+              "title": "Shear capacity adjustment factor Co"
+            }
+          ],
+          "result": "Pier 2: v = 171.2 plf seismic; may carry 310.7 plf; the code's vmax = 168.3 plf",
+          "subst": "wind: V1 = 730 lb (30%); V2 = 1670 lb (70%); seismic: V1 = 738 lb (30%); V2 = 1712 lb (70%)",
+          "title": "Stiffness split beside the code's check"
         },
         {
           "check": null,
@@ -567,7 +598,7 @@
       },
       {
         "label": "Shear",
-        "ratio": 0.5415561450044208,
+        "ratio": 0.551089746515688,
         "ok": true
       },
       {

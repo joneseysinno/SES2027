@@ -189,7 +189,7 @@ fn of_wall(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Work {
             }
         } else if let (true, Some(tr)) = (has(&["Force-transfer"]), &r.transfer) {
             w.add_view(&n, transfer_view(i, tr));
-        } else if has(&["equal deflection", "Portal frame capacity"]) {
+        } else if has(&["equal deflection", "Portal frame capacity", "Stiffness split"]) {
             w.add_view(&n, share_view(i, r));
         } else if has(&["Holdown tension", "overturning", "hold-downs and posts"]) {
             w.add_body(&n, pier_body(i, r, &pulled, false));

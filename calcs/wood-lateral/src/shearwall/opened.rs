@@ -67,7 +67,7 @@ pub fn strap_lengths(r: &WoodShearwallResult) -> String {
 pub fn shares(r: &WoodShearwallResult) -> String {
     r.piers
         .iter()
-        .map(|p| format!("pier {}: {:.0} lb W ({:.0}%), {:.0} lb E ({:.0}%)", p.index + 1, p.unit_shear_wind_plf * p.width_ft, p.share_wind * 100.0, p.unit_shear_seismic_plf * p.width_ft, p.share_seismic * 100.0))
+        .map(|p| format!("pier {}: {:.0} lb W ({:.0}%), {:.0} lb E ({:.0}%)", p.index + 1, p.takes_wind_lb, p.share_wind * 100.0, p.takes_seismic_lb, p.share_seismic * 100.0))
         .collect::<Vec<_>>()
         .join("; ")
 }
@@ -112,6 +112,18 @@ pub fn checks(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<CheckRow> 
         if v > 0.0 {
             let code = if portal { "APA TT-100 Table 1".to_string() } else { format!("{SDPWS} 4.1.4, 4.3.3") };
             row(&format!("Shear, {name}"), ("v", v), ("v allow", allow), "plf", lf, code);
+        }
+    }
+
+    // Beside the code's uniform shear: a perforated wall's piers by stiffness.
+    if i.method == DesignMethod::Perforated && r.piers.len() > 1 {
+        let blocked = i.side_a.blocked() && i.side_b.as_ref().is_none_or(|b| b.blocked());
+        let split = r.piers.iter().flat_map(|p| {
+            let k = ses_wood::shearwall::strength_factor(i.side_a.kind(), blocked, i.height_ft / p.width_ft);
+            [(p.takes_wind_lb / p.width_ft, p.allow_wind_plf * k), (p.takes_seismic_lb / p.width_ft, p.allow_seismic_plf * k)].map(|(v, may)| (p.index + 1, v, may))
+        });
+        if let Some((pier, v, may)) = split.max_by(|a, b| over(a.1, a.2).total_cmp(&over(b.1, b.2))) {
+            row("Shear by stiffness", ("v", v), ("v allow", may), "plf", format!("pier {pier}, beyond the code's check"), format!("{SDPWS} Eq. 4.3-1"));
         }
     }
 
@@ -233,17 +245,21 @@ pub fn tables(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<(&'static 
                     format!("{:.1}%", p.width_ft / total * 100.0),
                     n0(p.stiff_wind),
                     format!("{:.1}%", p.share_wind * 100.0),
-                    n0(p.unit_shear_wind_plf * p.width_ft),
+                    n0(p.takes_wind_lb),
                     format!("{:.4}", p.move_wind_in),
                     n0(p.stiff_seismic),
                     format!("{:.1}%", p.share_seismic * 100.0),
-                    n0(p.unit_shear_seismic_plf * p.width_ft),
+                    n0(p.takes_seismic_lb),
                     format!("{:.4}", p.move_seismic_in),
                 ]
             })
             .collect();
         let head = ["Pier", "b, ft", "Part of the width", "k wind, lb/in", "share", "V wind, lb", "δ wind, in", "k seis, lb/in", "share", "V seis, lb", "δ seis, in"];
-        let at = if i.method == DesignMethod::PortalFrame { "Portal frame capacity" } else { "equal deflection" };
+        let at = match i.method {
+            DesignMethod::PortalFrame => "Portal frame capacity",
+            DesignMethod::Perforated => "Stiffness split",
+            _ => "equal deflection",
+        };
         out.push((at, table("Stiffness, share and movement of every pier (V at ASD; δ wind at ASD, seismic at strength)", &head, rows)));
     }
 
@@ -251,6 +267,7 @@ pub fn tables(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<(&'static 
     if let Some(t) = &r.transfer {
         let geom = Geometry { length_ft: i.length_ft, height_ft: i.height_ft, openings: i.openings.clone() };
         let v = t.pier_plf.iter().zip(&r.piers).map(|(v, p)| v * p.width_ft).sum::<f64>().max(1e-9);
+        let by_width = ses_wood::shearwall::force_transfer(&geom, v).ok();
         let rows = geom
             .piers()
             .unwrap_or_default()
@@ -258,11 +275,11 @@ pub fn tables(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<(&'static 
             .zip(&t.pier_plf)
             .map(|(p, plf)| {
                 let tall = geom.aspect_height(p, i.method);
-                vec![format!("{}", p.index + 1), d2(p.width_ft), d2(tall), format!("{plf:.1}"), n0(plf * p.width_ft), format!("{:.1}%", plf * p.width_ft / v * 100.0), if r.ga_kip_in > 0.0 { format!("{:.4}", plf * tall / (1000.0 * r.ga_kip_in)) } else { "—".into() }]
+                vec![format!("{}", p.index + 1), d2(p.width_ft), d2(tall), format!("{plf:.1}"), n0(plf * p.width_ft), format!("{:.1}%", plf * p.width_ft / v * 100.0), by_width.as_ref().and_then(|t| t.pier_plf.get(p.index)).map_or("—".into(), |v| format!("{v:.1}"))]
             })
             .collect();
-        let head = ["Pier", "b, ft", "Opening height, ft", "v, plf", "V, lb", "Part of V", "v ho / (1000 Ga), in"];
-        out.push(("shear in every part", table("How the piers beside the openings share the shear, and how far their panels move", &head, rows)));
+        let head = ["Pier", "b, ft", "Opening height, ft", "v, plf", "V, lb", "Part of V", "v if by width (T555), plf"];
+        out.push(("shear in every part", table("How the piers beside the openings share the shear, and what sharing by width would give", &head, rows)));
     }
     if !r.strap_zones.is_empty() {
         let name = |z: &StrapZone| format!("{} {}", z.opening_index + 1, if z.left { "left" } else { "right" });
@@ -510,16 +527,18 @@ pub fn second(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<SecondLook
             for (name, v, of) in [("wind", f.f_w * wind, (|p| p.unit_shear_wind_plf) as fn(&PierForces) -> f64), ("seismic", f.f_e * seismic, |p| p.unit_shear_seismic_plf)] {
                 look(format!("Story shear, {name}"), "the shear of every pier added up", v, r.piers.iter().map(|p| of(p) * p.width_ft).sum(), "lb", 1e-6);
             }
-            if i.method == DesignMethod::Segmented && r.piers.len() > 1 {
-                // The least movement of any pier against the most, each by
-                // adding up slices.
-                let ea = Post::of(i).e * post_areas(i).1.max(0.1);
-                for load in ["wind", "seismic"] {
-                    let by: Vec<f64> = r.moved.iter().filter(|m| m.load == load && m.v_plf > 0.0).map(|m| sliced(m, ea, r.ga_kip_in)).collect();
-                    if by.len() > 1 {
-                        look(format!("Piers move alike, {load}"), "the stiffest and the softest pier, 400 slices each", by.iter().copied().fold(0.0, f64::max), by.iter().copied().fold(f64::INFINITY, f64::min), "in", 1e-3);
-                    }
-                }
+        }
+    }
+    if matches!(i.method, DesignMethod::Segmented | DesignMethod::ForceTransfer) && r.piers.len() > 1 {
+        // The least movement of any pier against the most, each by adding up
+        // slices. In a force-transfer wall a pier has a line for each way.
+        let ways = if i.method == DesignMethod::ForceTransfer { 2 } else { 1 };
+        let ea = Post::of(i).e * post_areas(i).1.max(0.1);
+        for load in ["wind", "seismic"] {
+            let lines: Vec<f64> = r.moved.iter().filter(|m| m.load == load && m.v_plf > 0.0).map(|m| sliced(m, ea, r.ga_kip_in)).collect();
+            let by: Vec<f64> = lines.chunks(ways).map(|c| c.iter().sum::<f64>() / c.len() as f64).collect();
+            if by.len() > 1 {
+                look(format!("Piers move alike, {load}"), "the stiffest and the softest pier, 400 slices each", by.iter().copied().fold(0.0, f64::max), by.iter().copied().fold(f64::INFINITY, f64::min), "in", 1e-3);
             }
         }
     }
