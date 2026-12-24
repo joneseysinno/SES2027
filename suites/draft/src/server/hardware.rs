@@ -9,7 +9,7 @@ use ses_system::{Pose, ValueOf};
 use ses_system_store::protos;
 
 use super::DraftService;
-use crate::drawn::hardware::{self, Laid, Material, Under, Wall};
+use crate::drawn::hardware::{self, Laid, Material, Spot, Under, Wall};
 use crate::dto::HardwareDto;
 
 pub(super) struct Placed {
@@ -62,8 +62,7 @@ impl DraftService {
         Ok(())
     }
 
-    /// `checked`: also ask the walls' shear wall checks what each must hold.
-    pub(super) fn hardware_of(&self, project: NodeRef, sub: &ses_system::Model, solved: &ses_system::Solved, checked: bool) -> SesResult<Vec<Placed>> {
+    pub(super) fn hardware_of(&self, project: NodeRef, sub: &ses_system::Model, solved: &ses_system::Solved) -> SesResult<Vec<Placed>> {
         let all = self.protos_of(project)?;
         // The details that name a connector, first: most models have none.
         let mut details = Vec::new();
@@ -110,7 +109,7 @@ impl DraftService {
                 walls.insert(t.id.as_str().to_string(), (i, values));
             }
         }
-        let mut checks = checked.then(|| super::uplift::Checks::new(self, sub, solved, every));
+        let mut checks = super::uplift::Checks::new(self, sub, solved, every);
         let mut out = Vec::new();
         for (node, proto, table, values) in details {
             let joined = protos::connections_at(self.graph.as_ref(), node)?;
@@ -144,7 +143,7 @@ impl DraftService {
                 clear_in: None,
                 depth_in: stud,
                 wrong: Vec::new(),
-                uplift: checks.as_mut().map(|c| c.under(*i)).unwrap_or_default(),
+                uplift: checks.under(*i),
             };
             let mut site = match Site::of(values.iter().map(|v| (v.name.as_str(), v.text.as_str()))) {
                 Ok(s) => Site { depth: stud, ..s },
@@ -155,6 +154,12 @@ impl DraftService {
                 }
             };
             said.uplift.typed_lb = site.uplift;
+            // Nothing goes where the checks say nothing pulls up. A typed
+            // uplift is for every place.
+            if site.uplift.is_none() && said.uplift.checked_lb.is_some() {
+                said.uplift.places.retain(|p| p.lb.is_some_and(|lb| lb >= 0.5));
+            }
+            let spots: Vec<Spot> = said.uplift.places.iter().map(|p| Spot { x: p.along_in, ends: p.ends }).collect();
             match (site.uplift, said.uplift.checked_lb) {
                 (Some(t), Some(c)) if t + 0.5 < c => {
                     said.wrong.push(format!("{t:.0} lb of uplift is typed and the shear wall checks ask {c:.0} lb"));
@@ -176,7 +181,7 @@ impl DraftService {
                     Under { lo, hi, made: s.made }
                 })
                 .collect();
-            let laid = hardware::lay(product, &site, &wall, &under);
+            let laid = hardware::lay(product, &site, &wall, &under, &spots);
             said.clear_in = laid.clear;
             said.wrong.extend(laid.wrong.iter().cloned());
             match product.rate(&Site { clear: laid.clear, ..site.clone() }) {

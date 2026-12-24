@@ -529,12 +529,32 @@ pub struct HardwareDto {
 /// of the walls standing on it (ADR 0143).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct UpliftDto {
-    /// Pounds, allowable stress; `None` while any part is missing.
+    /// The most any place asks, pounds, allowable stress; `None` while any
+    /// part is missing.
     pub checked_lb: Option<f64>,
     /// The detail or the place says its own, which is the one used.
     pub typed_lb: Option<f64>,
     /// The wall itself, then those above it.
     pub from: Vec<UpliftFromDto>,
+    /// The method of the wall's own check, which says where it is held.
+    #[serde(default)]
+    pub method: String,
+    /// Where one goes, along the wall (ADR 0162). Empty when the checks need
+    /// none.
+    #[serde(default)]
+    pub places: Vec<UpliftPlaceDto>,
+}
+
+/// One place a wall is held down.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct UpliftPlaceDto {
+    /// Inches from the wall's start, and whether a length of wall ends there
+    /// or begins.
+    pub along_in: f64,
+    pub ends: bool,
+    /// "the wall's start", "6'-0\" from the wall's start".
+    pub at: String,
+    pub lb: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -545,10 +565,12 @@ pub struct UpliftFromDto {
     /// The sheet that gives its number, when it has one.
     pub sheet: Option<NodeRef>,
     pub title: String,
+    /// Its part of the pull at the place that asks most.
     pub lb: Option<f64>,
     /// Why there is no number, or what to know about it.
     pub says: Vec<String>,
-    /// A check would not settle it: it reaches past the wall below.
+    /// A check would not settle it: it pulls where the wall below has no
+    /// holdown.
     pub past: bool,
 }
 
