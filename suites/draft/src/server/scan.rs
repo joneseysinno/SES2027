@@ -1137,6 +1137,8 @@ impl DraftService {
             }
             (as_, types)
         };
+        // What each mark's schedule gives it, for a mark put right by hand.
+        let rows = crate::scan::scheduled(dto.views.iter().flat_map(|v| &v.finds).filter_map(|f| Some((f.prop("mark")?, f.props.as_slice()))));
         let mut tries = 0;
         loop {
             tries += 1;
@@ -1171,8 +1173,7 @@ impl DraftService {
                             let set = r.set_values();
                             let mut v: Vec<(String, String)> = from_notes.get(&f).cloned().unwrap_or_default();
                             v.extend(r.props.iter().map(|p| (p.key.clone(), p.value.clone())));
-                            v.retain(|(k, _)| !set.iter().any(|(x, _)| x == k));
-                            v.extend(set);
+                            crate::scan::settle_props(&mut v, &set, &rows);
                             v
                         },
                         made: self.others(f, kinds::MADE, "find", "thing")?.first().map(|(t, _)| ThingId::new(t.to_string())).filter(|t| exists(t.as_str())),
@@ -1434,11 +1435,13 @@ impl DraftService {
         };
         // Framing drawn on a plan goes in the structural layout, in its frame.
         let mut add = add;
-        let framing = add.plan.clone().filter(|_| add.host.is_none());
+        // With no layout yet it goes on the plan itself, as the framing an
+        // engineer's sheet shows does (ADR 0172).
+        let layout = tree.iter().any(|(_, v, _)| is_layout(&v.title));
+        let framed = add.plan.clone().filter(|_| add.host.is_none());
+        let framing = framed.clone().filter(|_| layout);
         let (vn, finds) = if framing.is_some() && !is_layout(&from_v.title) {
-            let Some((lv, _, lf)) = tree.iter().find(|(_, v, _)| is_layout(&v.title)) else {
-                return Err(bad("Propose the structure first (Propose structure): framing a person draws goes with it."));
-            };
+            let (lv, _, lf) = tree.iter().find(|(_, v, _)| is_layout(&v.title)).expect("checked above");
             let off = from_v.offset.unwrap_or_default();
             add.shape = match add.shape {
                 FindShape::Rect { x0, y0, x1, y1 } => FindShape::Rect { x0: x0 + off[0], y0: y0 + off[1], x1: x1 + off[0], y1: y1 + off[1] },
@@ -1449,7 +1452,11 @@ impl DraftService {
             let (_, _, f) = tree.iter().find(|(v, _, _)| v == from_vn).expect("found above");
             (from_vn, f)
         };
-        let key = match add.host {
+        if add.props.len() > 10 || add.props.iter().any(|(k, v)| k.len() > 40 || v.len() > 200) {
+            return Err(bad("Too many typed values on one find."));
+        }
+        let opening = ["filler", "void"].iter().any(|k| add.kind.starts_with(k));
+        let key = match add.host.filter(|_| opening) {
             Some(h) => {
                 let Some((_, host)) = finds.iter().find(|(n, _)| *n == h) else {
                     return Err(bad("An opening goes in a wall of the same view."));
@@ -1463,10 +1470,17 @@ impl DraftService {
                 // else OP1, OP2.
                 let pre = match add.kind.as_str() {
                     "wall" | "support/stem-wall" => "WN",
-                    k if framing.is_some() && k.contains("truss") => "TN",
-                    k if framing.is_some() && k.contains("rafter") => "RN",
-                    k if framing.is_some() && k.contains("joist") => "JN",
-                    _ if framing.is_some() => "BN",
+                    "support/footing" => "FN",
+                    "hardware/hold-down" => "HN",
+                    "floor/deck" => "KN",
+                    "floor" | "foundation" => "DN",
+                    "roof" => "RDN",
+                    k if k.starts_with("member/column") => "PN",
+                    k if k.contains("header") || k.contains("lintel") => "LN",
+                    k if k.contains("truss") => "TN",
+                    k if k.contains("rafter") => "RN",
+                    k if k.contains("joist") => "JN",
+                    k if k.starts_with("member/") => "BN",
                     _ => "OP",
                 };
                 let n = finds.iter().filter_map(|(_, f)| f.key.strip_prefix(pre).and_then(|k| k.parse::<u32>().ok())).max().unwrap_or(0) + 1;
@@ -1474,16 +1488,20 @@ impl DraftService {
             }
         };
         let mut props = vec![Prop { key: "added".into(), value: "true".into() }];
-        if let Some(plan) = &framing {
+        if let Some(plan) = &framed {
             let pitch = self.scan_rec(id)?.facts.map(|f| f.dto()).and_then(|f| frame::heights(&f, 1).pitch).unwrap_or(6.0);
-            props.extend(crate::scan::frame::drawn_framing(&add.kind, plan, &add.shape, pitch).into_iter().map(|(key, value)| Prop { key, value }));
+            props.extend(crate::scan::frame::drawn_framing(&add.kind, plan, &add.shape, pitch).into_iter().filter(|(k, _)| framing.is_some() || k != "plan").map(|(key, value)| Prop { key, value }));
         } else if let FindShape::Line { a, b, width } = &add.shape
-            && add.host.is_none()
+            && !opening
         {
             let thk = (width * 12.0 * 100.0).round() / 100.0;
             props.push(Prop { key: "thickness_in".into(), value: format!("{thk}") });
             props.push(Prop { key: "length_ft".into(), value: format!("{:.2}", ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()) });
             props.push(Prop { key: "exterior".into(), value: "false".into() });
+        }
+        for (key, value) in add.props.iter().filter(|(_, v)| !v.trim().is_empty()) {
+            props.retain(|p| p.key != *key);
+            props.push(Prop { key: key.clone(), value: value.trim().to_string() });
         }
         let (shape, numbers) = shape_numbers(&add.shape);
         let fnode = self.graph.alloc_node(spaces::SCAN_FIND)?;
@@ -1514,11 +1532,251 @@ impl DraftService {
         Ok(out)
     }
 
+    /// Split a find in two (ADR 0172). The first piece keeps its id, so what
+    /// is linked to it stays; the second takes the same kind, roles and
+    /// values, and the doors, windows and hardware on its side.
+    pub fn split_find(&self, p: &Principal, id: NodeRef, version: Option<u64>, s: crate::scan::SplitFind) -> SesResult<ReviewDto> {
+        use crate::scan::split::{self, SPLIT};
+        let project = self.scan_project(id)?;
+        self.edit_access(p, project)?;
+        let _lock = self.graph.command();
+        let now_v = self.at_version(id, version)?;
+        let tree = self.scan_tree(id)?;
+        let (vn, finds, rec) = tree.iter().find_map(|(vn, _, fs)| fs.iter().find(|(f, _)| *f == s.find).map(|(_, r)| (*vn, fs, r))).ok_or_else(|| SesError::NotFound("That is not in this drawing set.".into()))?;
+        let paths = self.kind_paths();
+        let shape = rec.shape();
+        let set: Vec<(String, String)> = rec.set_values();
+        let [one, two] = split::split(&shape, &set, s.at, s.across_x).map_err(bad)?;
+        // What is in or on it, by the side its middle is on.
+        let mut ops = vec![Op::Expect { node: id, version: now_v }];
+        let mut go = Vec::new();
+        for (f, r) in finds {
+            for (h, e) in self.others(*f, kinds::IN, "find", "host")? {
+                if h != s.find {
+                    continue;
+                }
+                let b = r.shape().bounds();
+                let kind = self.kind_of(*f, kinds::IS, &paths)?;
+                // A footing runs under both pieces and stays with the first.
+                if kind == "support/footing" {
+                    continue;
+                }
+                let past = |q: [f64; 2]| split::past(&shape, s.at, s.across_x, q);
+                let live = Status::from_code(r.status) != Status::Rejected;
+                if live && (kind.starts_with("filler") || kind.starts_with("void")) && shape.runs_x().is_some() && past([b[0] + 0.05, b[1] + 0.05]) != past([b[2] - 0.05, b[3] - 0.05]) {
+                    return Err(bad(format!("{} is there. Split {} beside it.", r.key, rec.key)));
+                }
+                if past([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]) {
+                    go.push((*f, e.id));
+                }
+            }
+        }
+        let keep = |set: Vec<(String, String)>| (!set.is_empty()).then(|| set.into_iter().map(|(key, value)| Prop { key, value }).collect::<Vec<_>>());
+        let numbers = |sh: &FindShape| -> Vec<f64> {
+            let (k, n) = shape_numbers(sh);
+            std::iter::once(f64::from(k)).chain(n).collect()
+        };
+        let first = rec.props.iter().find(|p| p.key == SPLIT).map(|p| p.value.clone()).unwrap_or_else(|| s.find.to_string());
+        let mut a = rec.clone();
+        a.moved = Some(numbers(&one.shape));
+        a.set = keep({
+            let mut v = one.set;
+            if !v.iter().any(|(k, _)| k == SPLIT) && !rec.props.iter().any(|p| p.key == SPLIT) {
+                v.push((SPLIT.into(), "true".into()));
+            }
+            v
+        });
+        let (code, nums) = shape_numbers(&two.shape);
+        // W3 becomes W3 and W3b, then W3c.
+        let stem = rec.key.trim_end_matches(|c: char| c.is_ascii_lowercase()).to_string();
+        let key = ('b'..='z').map(|c| format!("{stem}{c}")).find(|k| !finds.iter().any(|(_, r)| r.key == *k)).ok_or_else(|| bad("That has been split as often as it can be."))?;
+        let mut props: Vec<Prop> = rec.props.iter().filter(|p| p.key != SPLIT && p.key != "length_ft").cloned().collect();
+        props.push(Prop { key: SPLIT.into(), value: first });
+        if let FindShape::Line { a, b, .. } = &two.shape {
+            props.push(Prop { key: "length_ft".into(), value: format!("{:.2}", (b[0] - a[0]).hypot(b[1] - a[1])) });
+        }
+        let b = FindRec {
+            key,
+            confidence: 1000,
+            why: format!("Split off {} by hand.", rec.key),
+            shape: code,
+            numbers: nums,
+            props,
+            status: Status::Confirmed.code(),
+            roles: rec.roles,
+            moved: None,
+            set: keep(two.set.into_iter().filter(|(k, _)| k != SPLIT).collect()),
+        };
+        a.status = Status::Confirmed.code();
+        let new = self.graph.alloc_node(spaces::SCAN_FIND)?;
+        ops.push(Op::put_cbor(s.find, &a)?);
+        ops.push(Op::put_cbor(new, &b)?);
+        ops.push(Op::Link(edge(kinds::FIND, ("find", new), ("view", vn)).attr("order", format!("{:04}", finds.len()))));
+        for k in [kinds::IS, kinds::PROPOSED] {
+            ops.push(Op::Link(edge(k, ("find", new), ("kind", ses_system::kind_node(&self.kind_of(s.find, k, &paths)?)))));
+        }
+        for (h, _) in self.others(s.find, kinds::IN, "find", "host")? {
+            ops.push(Op::Link(edge(kinds::IN, ("find", new), ("host", h))));
+        }
+        for (f, e) in go {
+            ops.push(Op::Unlink(e));
+            ops.push(Op::Link(edge(kinds::IN, ("find", f), ("host", new))));
+        }
+        self.put_edit(id, &mut ops)?;
+        self.graph.apply(ops)?;
+        self.review_of(id)
+    }
+
+    /// Put a split piece back into the one beside it (ADR 0172): the piece
+    /// it joins keeps its values, and what was on this one goes with it.
+    pub fn join_find(&self, p: &Principal, id: NodeRef, version: Option<u64>, find: NodeRef) -> SesResult<ReviewDto> {
+        use crate::scan::split::{self, SPLIT};
+        let project = self.scan_project(id)?;
+        self.edit_access(p, project)?;
+        let _lock = self.graph.command();
+        let now_v = self.at_version(id, version)?;
+        let tree = self.scan_tree(id)?;
+        let family = |f: NodeRef, r: &FindRec| -> Option<String> {
+            r.props.iter().find(|p| p.key == SPLIT).map(|p| p.value.clone()).or_else(|| r.set_values().iter().any(|(k, _)| k == SPLIT).then(|| f.to_string()))
+        };
+        let (finds, rec) = tree.iter().find_map(|(_, _, fs)| fs.iter().find(|(f, _)| *f == find).map(|(_, r)| (fs, r))).ok_or_else(|| SesError::NotFound("That is not in this drawing set.".into()))?;
+        let fam = family(find, rec).ok_or_else(|| bad(format!("{} was not split.", rec.key)))?;
+        let mine = (rec.shape(), rec.set_values());
+        let others = finds.iter().filter(|(f, r)| *f != find && Status::from_code(r.status) != Status::Rejected && family(*f, r).as_ref() == Some(&fam));
+        let (gone, stays, whole) = others
+            .filter_map(|(f, r)| {
+                // The first piece stays: other suites may hold a link to it.
+                let theirs = (r.shape(), r.set_values());
+                let me_first = find.to_string() == fam;
+                let (a, b) = if me_first { (&mine, &theirs) } else { (&theirs, &mine) };
+                let whole = split::join((&a.0, &a.1), (&b.0, &b.1))?;
+                Some(if me_first { (*f, (find, rec), whole) } else { (find, (*f, r), whole) })
+            })
+            .next()
+            .ok_or_else(|| bad(format!("No other piece of the split meets {} any more.", rec.key)))?;
+        let mut a = stays.1.clone();
+        let left = finds.iter().filter(|(f, r)| *f != gone && Status::from_code(r.status) != Status::Rejected && family(*f, r).as_ref() == Some(&fam)).count();
+        let set: Vec<(String, String)> = whole.set.into_iter().filter(|(k, _)| k != SPLIT || left > 1).collect();
+        a.set = (!set.is_empty()).then(|| set.into_iter().map(|(key, value)| Prop { key, value }).collect());
+        a.moved = (whole.shape != a.read_shape()).then(|| {
+            let (k, n) = shape_numbers(&whole.shape);
+            std::iter::once(f64::from(k)).chain(n).collect()
+        });
+        let mut ops = vec![Op::Expect { node: id, version: now_v }, Op::put_cbor(stays.0, &a)?];
+        for (f, e) in self.others(gone, kinds::IN, "host", "find")? {
+            ops.push(Op::Unlink(e.id));
+            ops.push(Op::Link(edge(kinds::IN, ("find", f), ("host", stays.0))));
+        }
+        for e in self.graph.edges_at(&gone, None)? {
+            if !ops.iter().any(|o| matches!(o, Op::Unlink(x) if *x == e.id)) {
+                ops.push(Op::Unlink(e.id));
+            }
+        }
+        ops.push(Op::Delete { node: gone });
+        self.put_edit(id, &mut ops)?;
+        self.graph.apply(ops)?;
+        self.review_of(id)
+    }
+
+    /// The set's revision, refused when it is not the one the person saw.
+    fn at_version(&self, id: NodeRef, version: Option<u64>) -> SesResult<u64> {
+        let now = self.graph.version(&id)?;
+        match version {
+            Some(v) if v != now => Err(SesError::Conflict(format!("Someone changed this review since you opened it (revision {now}, yours {v})."))),
+            _ => Ok(now),
+        }
+    }
+
+    fn put_edit(&self, id: NodeRef, ops: &mut Vec<Op>) -> SesResult<()> {
+        let mut rec = self.scan_rec(id)?;
+        rec.edits += 1;
+        ops.push(Op::put_cbor(id, &rec)?);
+        Ok(())
+    }
+
+    /// The original sheets behind a view, drawn from the PDFs kept with the
+    /// project (ADR 0172): its own, and those of the same storey that were
+    /// combined into it, each where the set lines it up.
+    pub fn view_sheets(&self, p: &Principal, id: NodeRef, view: NodeRef) -> SesResult<Vec<crate::scan::SheetPicture>> {
+        use base64::Engine;
+        let project = self.scan_project(id)?;
+        self.access(p, project)?;
+        let tree = self.scan_tree(id)?;
+        let Some((_, v, _)) = tree.iter().find(|(n, _, _)| *n == view) else {
+            return Err(SesError::NotFound("That view is not in this drawing set.".into()));
+        };
+        if is_layout(&v.title) {
+            return Ok(Vec::new());
+        }
+        let docs = self.pdf_docs(id)?;
+        let known = format!("{view} {:?} {:?}", v.size, docs.values().collect::<Vec<_>>());
+        if let Some((_, had)) = self.sheets.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == known) {
+            return Ok(had.clone());
+        }
+        // Each kept PDF, its first page's place among the kept ones, and
+        // among all that were read (pages are numbered on from PDF to PDF).
+        let mut files: Vec<(String, Vec<u8>, u32, u32)> = Vec::new();
+        let (mut kept_pages, mut all_pages) = (0, 0);
+        for (name, pages) in self.scan_rec(id)?.files.unwrap_or_default() {
+            if let Some(d) = docs.get(&name) {
+                let bytes = self.files.bytes(p, project, *d)?;
+                files.push((name, bytes, kept_pages, all_pages));
+                kept_pages += pages;
+            }
+            all_pages += pages;
+        }
+        if files.is_empty() {
+            return Err(SesError::NotFound("The PDF was not kept with the project, so there is no sheet to show.".into()));
+        }
+        let read: Vec<(&str, &[u8])> = files.iter().map(|(n, b, ..)| (n.as_str(), b.as_slice())).collect();
+        let set = ses_plan_read::read_sets(&read).map_err(bad)?;
+        let file_of = |x: &ses_plan_read::ViewTakeoff| files.iter().find(|f| f.0 == x.file).unwrap_or(&files[0]);
+        let Some(base) = set.views.iter().find(|x| {
+            let f = file_of(x);
+            x.title == v.title && x.page - f.2 + f.3 == v.page && v.file.as_deref().is_none_or(|n| n.is_empty() || n.split(" + ").any(|n| n == f.0))
+        }) else {
+            return Err(SesError::NotFound("This view is not on the kept PDF.".into()));
+        };
+        // The other sheets of the storey: those joined into this view, and
+        // those that still stand beside it.
+        let storey = crate::scan::storey_of(&v.title);
+        let others = || set.views.iter().filter(|x| !std::ptr::eq(*x, base) && x.ft_per_pt > 0.0);
+        let mut same: Vec<&ses_plan_read::ViewTakeoff> = others().filter(|x| storey.is_some() && crate::scan::storey_of(&x.title) == storey).collect();
+        for sheet in v.sheet.split(" + ").skip(1) {
+            // Its largest plan, where the sheet has several.
+            if !same.iter().any(|x| x.sheet == sheet)
+                && let Some(x) = others().filter(|x| x.sheet == sheet).max_by(|a, b| (a.size[0] * a.size[1]).total_cmp(&(b.size[0] * b.size[1])))
+            {
+                same.push(x);
+            }
+        }
+        let pad = 6.0;
+        let mut out = Vec::new();
+        for x in std::iter::once(base).chain(same) {
+            if x.ft_per_pt <= 0.0 {
+                continue;
+            }
+            // This view's box in that one's frame.
+            let d = [base.offset[0] - x.offset[0], base.offset[1] - x.offset[1]];
+            let want = [-pad, -pad, v.size[0] + pad, v.size[1] + pad];
+            let pt = |k: usize| x.at_pt[k % 2] + (want[k] + d[k % 2]) / x.ft_per_pt;
+            let part = [pt(0), pt(1), pt(2), pt(3)];
+            let f = file_of(x);
+            let png = ses_plan_read::picture::page_png(&f.1, x.page - f.2, part, 150.0).map_err(bad)?;
+            out.push(crate::scan::SheetPicture { name: format!("{} {}", x.sheet, x.title).trim().to_string(), at: want, src: format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)) });
+        }
+        let mut kept = self.sheets.lock().unwrap_or_else(|e| e.into_inner());
+        kept.insert(0, (known, out.clone()));
+        kept.truncate(6);
+        Ok(out)
+    }
+
     /// The structural sheets: foundation, floor and roof framing, schedules
     /// (ADR 0052), drawn from the plans and the structural layout as checked.
     pub fn scan_sheets(&self, p: &Principal, id: NodeRef) -> SesResult<Vec<crate::scan::SheetSvg>> {
-        let dto = self.get_scan(p, id)?;
+        let mut dto = self.get_scan(p, id)?;
         let review = self.review_of(id)?.review;
+        crate::scan::settle(&mut dto.views, &review);
         let name = self.scan_rec(id)?.name;
         // Drawn in the style a profile learnt, when there is one (ADR 0059).
         let style = self.sheet_style(id)?;
@@ -1546,7 +1804,8 @@ impl DraftService {
         use ses_ports::Marked;
         let project = self.scan_project(id)?;
         self.edit_access(p, project)?;
-        let views = self.get_scan(p, id)?.views;
+        let mut views = self.get_scan(p, id)?.views;
+        crate::scan::settle(&mut views, &self.review_of(id)?.review);
         let drawn = self.drawn(p, id)?;
         let saved = self.system().load(p, project)?;
         let takeoff = self.others(id, kinds::BUILT, "scan", "thing")?.into_iter().next().map(|(t, _)| ThingId::new(t.to_string())).ok_or_else(|| bad("Press Build first."))?;

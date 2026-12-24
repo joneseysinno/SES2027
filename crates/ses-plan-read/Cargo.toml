@@ -12,6 +12,7 @@ ses-building = { workspace = true }
 lopdf = { workspace = true }
 image = { workspace = true }
 fax = { workspace = true }
+hayro = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]

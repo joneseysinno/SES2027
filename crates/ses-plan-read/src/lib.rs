@@ -8,6 +8,7 @@ pub mod elevation;
 pub mod facts;
 pub mod notes;
 pub mod pdf;
+pub mod picture;
 pub mod plan;
 pub mod raster;
 pub mod sample;

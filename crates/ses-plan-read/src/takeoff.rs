@@ -106,6 +106,11 @@ pub struct ViewTakeoff {
     /// Words on the plan that say what something is built of ("2x12 DF #2
     /// @ 16"OC", "ICF WALL"), where they sit, ft (ADR 0082).
     pub labels: Vec<crate::notes::Label>,
+    /// The view's south-west corner on its page, points from the page's own
+    /// bottom left corner, and how many feet a point is: where the original
+    /// sheet goes behind the finds (ADR 0172).
+    pub at_pt: [f64; 2],
+    pub ft_per_pt: f64,
 }
 
 /// A whole set: its plan views, lined up, and what the elevations,
@@ -992,7 +997,7 @@ fn view_takeoff(sheet: &Sheet, v: &PlanView, label: &str, scan: Option<&ScanInfo
             (near(at) && t.size < 16.0).then(|| crate::notes::label(&t.text).filter(|a| a.values.iter().any(|(k, _)| k != "framing")).map(|a| crate::notes::Label { text: t.text.trim().to_string(), at, assembly: a }))?
         })
         .collect();
-    ViewTakeoff { sheet: label.to_string(), page: sheet.page, title: if titled { v.title.clone() } else { String::new() }, scale_text: v.scale_text.clone(), source, size: [w, h], finds, lines, notes, offset: [0.0, 0.0], file: String::new(), labels }
+    ViewTakeoff { sheet: label.to_string(), page: sheet.page, title: if titled { v.title.clone() } else { String::new() }, scale_text: v.scale_text.clone(), source, size: [w, h], finds, lines, notes, offset: [0.0, 0.0], file: String::new(), labels, at_pt: v.origin_pt, ft_per_pt: k }
 }
 
 fn side(w: &PlanWall) -> &'static str {
@@ -1215,7 +1220,7 @@ mod tests {
             notes: vec![],
             offset: [0.0, 0.0],
             file: String::new(),
-            labels: vec![],
+            labels: vec![], at_pt: [0.0; 2], ft_per_pt: 0.0,
         };
         let mut v = vec![view("SECOND FLOOR PLAN", 4.5), view("MAIN FLOOR PLAN", 0.0)];
         line_up(&mut v);

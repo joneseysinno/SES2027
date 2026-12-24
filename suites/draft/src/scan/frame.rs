@@ -73,6 +73,9 @@ pub struct FrameWall {
     pub bears_why: String,
     /// It resists wind and earthquake along its length.
     pub shear: bool,
+    /// The wall it was split from, as one: where that starts and ends. Its
+    /// own ends when it was never split (ADR 0172).
+    pub whole: [f64; 2],
     pub shear_why: String,
     /// What a person said it does, over the guess.
     pub said: Option<Roles>,
@@ -280,11 +283,26 @@ pub fn storeys(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
                     }
                 }
                 openings.sort_by(|a, b| a.3.total_cmp(&b.3));
-                st.walls.push(FrameWall { id: f.id, key: f.key.clone(), storey: k, runs_x, at, s0, s1, thk_in, exterior, bearing: false, bears_why: String::new(), shear: false, shear_why: String::new(), said: pick(&f.id).and_then(|p| p.roles), openings });
+                st.walls.push(FrameWall { id: f.id, key: f.key.clone(), storey: k, runs_x, at, s0, s1, thk_in, exterior, bearing: false, bears_why: String::new(), shear: false, shear_why: String::new(), whole: [s0, s1], said: pick(&f.id).and_then(|p| p.roles), openings });
             } else if kind.starts_with("member/column") {
                 st.posts.push((f.id, f.key.clone(), b));
             } else if kind.starts_with("void") && matches!(fshape, FindShape::Rect { .. }) && b[2] - b[0] > 1.0 && b[3] - b[1] > 1.0 {
                 st.stairs.push((f.id, f.key.clone(), b));
+            }
+        }
+        // The pieces of a split wall that still stand end to end are judged
+        // as the one wall they are.
+        let family = |id: &NodeRef| v.finds.iter().find(|f| f.id == *id).and_then(|f| super::split::family_of(f, pick(id)));
+        let ends: Vec<(Option<NodeRef>, bool, f64, f64, f64)> = st.walls.iter().map(|w| (family(&w.id), w.runs_x, w.at, w.s0, w.s1)).collect();
+        for (w, own) in st.walls.iter_mut().zip(&ends) {
+            let Some(of) = own.0 else { continue };
+            let kin: Vec<_> = ends.iter().filter(|e| e.0 == Some(of) && e.1 == w.runs_x && (e.2 - w.at).abs() < 0.1).collect();
+            for _ in 0..kin.len() {
+                for e in &kin {
+                    if e.3 < w.whole[1] + 0.1 && e.4 > w.whole[0] - 0.1 {
+                        w.whole = [w.whole[0].min(e.3), w.whole[1].max(e.4)];
+                    }
+                }
             }
         }
         if st.outline[0] == f64::MAX {
@@ -323,14 +341,15 @@ pub fn mark_bearing(storeys: &mut [FrameStorey]) {
         let stems: Vec<FrameWall> = k.checked_sub(1).filter(|b| storeys[*b].foundation).map(|b| storeys[b].walls.iter().filter(|w| w.thk_in >= 6.0).cloned().collect()).unwrap_or_default();
         let above: Vec<FrameWall> = storeys.get(k + 1).map(|s| s.walls.clone()).unwrap_or_default();
         for w in &mut storeys[k].walls {
-            let carried: f64 = above.iter().filter(|a| a.runs_x == w.runs_x && (a.at - w.at).abs() < 0.5).map(|a| (a.s1.min(w.s1) - a.s0.max(w.s0)).max(0.0)).sum();
+            let carried: f64 = above.iter().filter(|a| a.runs_x == w.runs_x && (a.at - w.at).abs() < 0.5).map(|a| (a.s1.min(w.whole[1]) - a.s0.max(w.whole[0])).max(0.0)).sum();
+            let len = w.whole[1] - w.whole[0];
             let (b, why) = if w.thk_in < 3.5 {
                 (false, String::new())
             } else if w.exterior {
                 (true, "an exterior wall".to_string())
             } else if w.thk_in >= 7.0 {
                 (true, format!("a {}\" concrete or ICF wall", num(w.thk_in)))
-            } else if stems.iter().filter(|a| a.runs_x == w.runs_x && (a.at - w.at).abs() < 0.5).map(|a| (a.s1.min(w.s1) - a.s0.max(w.s0)).max(0.0)).sum::<f64>() >= 0.6 * (w.s1 - w.s0) {
+            } else if stems.iter().filter(|a| a.runs_x == w.runs_x && (a.at - w.at).abs() < 0.5).map(|a| (a.s1.min(w.whole[1]) - a.s0.max(w.whole[0])).max(0.0)).sum::<f64>() >= 0.6 * len {
                 (true, "a stem wall stands under it".to_string())
             } else if carried >= 4.0 {
                 (true, format!("it carries {} of wall above", ft(carried)))
@@ -339,13 +358,13 @@ pub fn mark_bearing(storeys: &mut [FrameStorey]) {
             };
             w.bearing = b;
             w.bears_why = why;
-            let long = w.s1 - w.s0 >= SHEAR_MIN_FT;
+            let long = len >= SHEAR_MIN_FT;
             (w.shear, w.shear_why) = if w.thk_in < 3.5 || !long {
                 (false, String::new())
             } else if w.thk_in >= 7.0 {
-                (true, format!("a {}\" concrete or ICF wall {} long", num(w.thk_in), ft(w.s1 - w.s0)))
+                (true, format!("a {}\" concrete or ICF wall {} long", num(w.thk_in), ft(len)))
             } else if w.exterior {
-                (true, format!("a sheathed exterior wall {} long", ft(w.s1 - w.s0)))
+                (true, format!("a sheathed exterior wall {} long", ft(len)))
             } else {
                 (false, String::new())
             };

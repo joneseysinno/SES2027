@@ -105,6 +105,9 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/scans/{id}", get(get_scan).delete(delete_scan))
         .route("/scans/{id}/pdfs", post(add_pdf).layer(axum::extract::DefaultBodyLimit::max(super::scan::MAX_PDF)))
         .route("/scans/{id}/review", get(get_review).put(save_review))
+        .route("/scans/{id}/split", post(split_find))
+        .route("/scans/{id}/join/{find}", post(join_find))
+        .route("/scans/{id}/views/{view}/sheets", get(view_sheets))
         .route("/scans/{id}/build", post(build_scan))
         .route("/scans/{id}/frame", post(frame_scan))
         .route("/scans/{id}/combine", post(combine_scan))
@@ -228,6 +231,33 @@ async fn add_find(
     Json(body): Json<crate::scan::AddFind>,
 ) -> Result<Json<crate::scan::ReviewDto>, SesError> {
     blocking(s, move |svc| svc.add_find(&p, id, v.version, body)).await
+}
+
+async fn split_find(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(v): Query<ses_ports::ExpectVersion>,
+    Json(body): Json<crate::scan::SplitFind>,
+) -> Result<Json<crate::scan::ReviewDto>, SesError> {
+    blocking(s, move |svc| svc.split_find(&p, id, v.version, body)).await
+}
+
+async fn join_find(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, find)): Path<(NodeRef, NodeRef)>,
+    Query(v): Query<ses_ports::ExpectVersion>,
+) -> Result<Json<crate::scan::ReviewDto>, SesError> {
+    blocking(s, move |svc| svc.join_find(&p, id, v.version, find)).await
+}
+
+async fn view_sheets(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, view)): Path<(NodeRef, NodeRef)>,
+) -> Result<Json<Vec<crate::scan::SheetPicture>>, SesError> {
+    blocking(s, move |svc| svc.view_sheets(&p, id, view)).await
 }
 
 async fn frame_scan(

@@ -324,12 +324,27 @@ pub async fn build_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<cr
     api.post_empty(&format!("{}/build?version={version}", scan(id))).await
 }
 
-/// Propose the structure (ADR 0052) as a view of finds to check.
-/// Add an opening a person drew (ADR 0060).
+/// Add what a person drew (ADR 0060, 0172).
 pub async fn add_find(api: &ApiClient, id: NodeRef, version: u64, body: &crate::scan::AddFind) -> Result<crate::scan::ReviewDto, ApiError> {
     api.post(&format!("{}/finds?version={version}", scan(id)), body).await
 }
 
+/// Split a find in two (ADR 0172).
+pub async fn split_find(api: &ApiClient, id: NodeRef, version: u64, body: &crate::scan::SplitFind) -> Result<crate::scan::ReviewDto, ApiError> {
+    api.post(&format!("{}/split?version={version}", scan(id)), body).await
+}
+
+/// Put a split piece back into the one beside it (ADR 0172).
+pub async fn join_find(api: &ApiClient, id: NodeRef, version: u64, find: NodeRef) -> Result<crate::scan::ReviewDto, ApiError> {
+    api.post_empty(&format!("{}/join/{find}?version={version}", scan(id))).await
+}
+
+/// Where a view's original sheets are (ADR 0172).
+pub fn view_sheets(id: NodeRef, view: NodeRef) -> String {
+    format!("{}/views/{view}/sheets", scan(id))
+}
+
+/// Propose the structure (ADR 0052) as a view of finds to check.
 pub async fn frame_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<crate::scan::BuildDto, ApiError> {
     api.post_empty(&format!("{}/frame?version={version}", scan(id))).await
 }

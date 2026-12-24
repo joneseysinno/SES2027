@@ -109,6 +109,17 @@ pub fn left(picks: &[FindPick], shown: &[NodeRef]) -> usize {
     picks.iter().filter(|p| p.status == Status::Unchecked && shown.contains(&p.id)).count()
 }
 
+/// What to pick when `now` is clicked again at `p` (ADR 0172): the next
+/// thing lying there, smallest first, then round again. A floor under its
+/// trusses is two clicks away.
+pub fn next_under(boxes: &[(NodeRef, [f64; 4])], now: NodeRef, p: [f64; 2], reach: f64) -> NodeRef {
+    let area = |b: &[f64; 4]| (b[2] - b[0]) * (b[3] - b[1]);
+    let mut here: Vec<&(NodeRef, [f64; 4])> = boxes.iter().filter(|(_, b)| p[0] > b[0] - reach && p[0] < b[2] + reach && p[1] > b[1] - reach && p[1] < b[3] + reach).collect();
+    here.sort_by(|a, b| area(&a.1).total_cmp(&area(&b.1)));
+    let at = here.iter().position(|x| x.0 == now).map_or(0, |i| i + 1);
+    here.get(at).or(here.first()).map_or(now, |x| x.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,5 +195,14 @@ mod tests {
         assert_eq!(with_openings(n(1), &finds), vec![n(1), n(2)]);
         let picks: Vec<FindPick> = finds.iter().map(|f| FindPick::new(f.id, Status::Unchecked, "wall")).collect();
         assert_eq!(left(&picks, &[n(1), n(2)]), 2);
+    }
+
+    #[test]
+    fn a_second_click_goes_to_what_lies_under() {
+        let id = |i: u128| NodeRef::new(54, i);
+        let boxes = [(id(1), [0.0, 0.0, 40.0, 30.0]), (id(2), [0.0, 0.0, 20.0, 30.0]), (id(3), [0.0, 9.8, 20.0, 10.2]), (id(4), [30.0, 0.0, 40.0, 30.0])];
+        let next = |now| next_under(&boxes, id(now), [5.0, 10.0], 0.3);
+        assert_eq!([next(3), next(2), next(1), next(4)], [id(2), id(1), id(3), id(3)]);
+        assert_eq!(next_under(&boxes, id(1), [90.0, 90.0], 0.3), id(1));
     }
 }

@@ -210,3 +210,5 @@ lopdf = { version = "0.31", default-features = false, features = ["pom_parser"] 
 # Scanned drawings (ses-plan-read raster): page images and CCITT fax pages.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 fax = "0.2"
+# The original sheet, drawn faintly behind what was read (ADR 0170).
+hayro = "0.10"
