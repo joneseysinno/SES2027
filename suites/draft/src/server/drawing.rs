@@ -6,13 +6,15 @@
 //! same pieces. The same edge says what keeps the piece there, each way
 //! along that face (ADR 0137). What its end runs up to (ADR 0140), a joint's
 //! other face and the detail it is made to (ADR 0134) are relationships too, and so is what it
-//! lines up with. A row, or pieces of one length, is one edge with them all. Nothing stores where a piece is in space. A save writes
+//! lines up with. A row, or pieces of one length, is one edge with them all.
+//! A kept view is a node too, with an edge to what it is held to (ADR 0145).
+//! Nothing stores where a piece is in space. A save writes
 //! only the pieces that changed.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use ses_draw::{Common, Detail, Drawing, FaceId, Keep, Kept, On, Part, Piece, Set};
+use ses_draw::{Common, Detail, Drawing, FaceId, Holds, Keep, Kept, On, Part, Piece, Set, View};
 use ses_units::Length;
 use ses_ports::{EdgeId, Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
 
@@ -42,6 +44,14 @@ struct DetailRec {
     detail: Detail,
 }
 
+/// A kept view without what it is held to (that is an edge).
+#[derive(Serialize, Deserialize, Clone)]
+struct ViewRec {
+    drawing: NodeRef,
+    #[serde(flatten)]
+    view: View,
+}
+
 /// A piece without the faces it is on and joins (those are edges).
 #[derive(Serialize, Deserialize, Clone)]
 struct PieceRec {
@@ -55,6 +65,12 @@ const PIECE_OF: Ref = r("drawing", kinds::PIECE_OF, "piece", "drawing", false);
 
 const DETAIL_OF: Ref = r("drawing", kinds::DETAIL_OF, "detail", "drawing", false);
 
+const VIEW_OF: Ref = r("drawing", kinds::VIEW_OF, "view", "drawing", false);
+
+impl Stored for ViewRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::PULL_VIEW;
+    const REFS: &'static [Ref] = &[VIEW_OF];
+}
 impl Stored for DetailRec {
     const SPACE: ses_ports::SpaceDecl = spaces::PULL_DETAIL;
     const REFS: &'static [Ref] = &[DETAIL_OF];
@@ -146,6 +162,13 @@ struct Held {
     ties: Vec<(EdgeId, Tie)>,
 }
 
+/// A kept view as stored, with its node and the edge to what it is held to.
+struct Seen {
+    node: NodeRef,
+    view: View,
+    edge: Option<EdgeId>,
+}
+
 /// A piece as its own record holds it.
 fn bare(p: &Piece) -> Piece {
     Piece { on: None, over: None, upto: None, kept: [None; 2], ..p.clone() }
@@ -218,18 +241,40 @@ impl DraftService {
         Ok(recs.into_iter().map(|(n, r)| (r.detail.id, (n, r.detail))).collect())
     }
 
+    /// By view id.
+    fn drawing_views(&self, id: NodeRef, held: &BTreeMap<u32, Held>, details: &BTreeMap<u32, (NodeRef, Detail)>) -> SesResult<BTreeMap<u32, Seen>> {
+        let recs = store::under::<ViewRec>(self.graph.as_ref(), id, &VIEW_OF)?;
+        let pieces: BTreeMap<NodeRef, u32> = held.iter().map(|(i, h)| (h.node, *i)).collect();
+        let mut out = BTreeMap::new();
+        for (node, r) in recs {
+            let mut view = r.view;
+            let edge = self.graph.edges_at(&node, Some(kinds::LOOKS_AT))?.into_iter().next();
+            if let Some(at) = edge.as_ref().and_then(|e| e.role("at")) {
+                let face = edge.as_ref().and_then(|e| face_from(e.attr("face")?));
+                view.to = match (pieces.get(&at), face) {
+                    (Some(&piece), Some(face)) => Holds::Face(On { piece, face }),
+                    _ => details.iter().find(|d| d.1.0 == at).map_or(Holds::Ground, |d| Holds::Detail(*d.0)),
+                };
+            }
+            out.insert(view.id, Seen { node, view, edge: edge.map(|e| e.id) });
+        }
+        Ok(out)
+    }
+
     fn drawing_dto(&self, p: &Principal, id: NodeRef) -> SesResult<DrawingDto> {
         let rec = self.load_drawing(id)?;
         let a = self.access(p, rec.project)?;
         let held = self.drawing_pieces(id)?;
+        let details = self.drawing_details(id)?;
         Ok(DrawingDto {
             id,
             project: rec.project,
             name: rec.name,
             drawing: Drawing {
                 sets: self.drawing_sets(&held)?.into_iter().map(|(_, s)| s).collect(),
+                views: self.drawing_views(id, &held, &details)?.into_values().map(|v| v.view).collect(),
                 pieces: held.into_values().map(|h| h.piece).collect(),
-                details: self.drawing_details(id)?.into_values().map(|(_, d)| d).collect(),
+                details: details.into_values().map(|(_, d)| d).collect(),
             },
             revision: rec.revision,
             updated_at: rec.updated_at,
@@ -333,6 +378,7 @@ impl DraftService {
                 details.insert(d.id, self.graph.alloc_node(spaces::PULL_DETAIL)?);
             }
         }
+        let seen = self.drawing_views(id, &held, &was)?;
         // The model's things a new piece may stand for.
         let known: BTreeSet<String> = if body.drawing.pieces.iter().any(|x| x.thing().is_some() && !held.contains_key(&x.id)) {
             let m = self.system().load(p, rec.project)?.model;
@@ -347,6 +393,7 @@ impl DraftService {
             .filter(|(i, _)| body.drawing.get(**i).is_none())
             .map(|(_, h)| h.node)
             .chain(was.iter().filter(|(i, _)| body.drawing.detail(**i).is_none()).map(|(_, d)| d.0))
+            .chain(seen.iter().filter(|(i, _)| body.drawing.view(**i).is_none()).map(|(_, v)| v.node))
             .collect();
         let mut cut: BTreeSet<EdgeId> = BTreeSet::new();
         for n in &gone {
@@ -401,6 +448,34 @@ impl DraftService {
             cut.extend(have.iter().filter(|(_, t)| !want.contains(t)).map(|(e, _)| *e));
             ops.extend(want.iter().filter(|t| !have.iter().any(|(_, h)| h == *t)).map(|t| Op::Link(t.edge(node))));
         }
+        for v in &body.drawing.views {
+            let old = seen.get(&v.id);
+            let node = match old {
+                Some(o) => o.node,
+                None => self.graph.alloc_node(spaces::PULL_VIEW)?,
+            };
+            let bare = |v: &View| View { to: Holds::Ground, ..v.clone() };
+            if old.is_none_or(|o| bare(&o.view) != bare(v)) {
+                ops.push(store::put(node, &ViewRec { drawing: id, view: bare(v) })?);
+            }
+            if old.is_none() {
+                ops.push(Op::Link(store::edge(&VIEW_OF, node, id)));
+            }
+            if old.is_some_and(|o| o.view.to == v.to) {
+                continue;
+            }
+            cut.extend(old.and_then(|o| o.edge));
+            let (at, face) = match v.to {
+                Holds::Ground => continue,
+                Holds::Face(on) => (nodes[&on.piece], Some(face_name(on.face))),
+                Holds::Detail(d) => (details[&d], None),
+            };
+            let e = NewEdge::new(kinds::LOOKS_AT, vec![Endpoint::new("view", node), Endpoint::new("at", at)]);
+            ops.push(Op::Link(match face {
+                Some(f) => e.attr("face", f),
+                None => e,
+            }));
+        }
         let had = self.drawing_sets(&held)?;
         cut.extend(had.iter().filter(|(_, s)| !body.drawing.sets.contains(s)).map(|(e, _)| *e));
         for s in body.drawing.sets.iter().filter(|s| !had.iter().any(|(e, h)| h == *s && !cut.contains(e))) {
@@ -439,8 +514,10 @@ impl DraftService {
         self.edit_access(p, rec.project)?;
         let mut edges = BTreeMap::new();
         let mut gone = vec![id];
-        gone.extend(self.drawing_pieces(id)?.into_values().map(|h| h.node));
-        gone.extend(self.drawing_details(id)?.into_values().map(|d| d.0));
+        let (held, details) = (self.drawing_pieces(id)?, self.drawing_details(id)?);
+        gone.extend(self.drawing_views(id, &held, &details)?.into_values().map(|v| v.node));
+        gone.extend(held.into_values().map(|h| h.node));
+        gone.extend(details.into_values().map(|d| d.0));
         for n in &gone {
             for e in self.graph.edges_at(n, None)? {
                 edges.insert(e.id, ());

@@ -12,8 +12,8 @@ use ses_calc::evaluate::{Kernels, Reads};
 use ses_calc::page::{CodeRef, Compute, Page};
 use ses_wood::beam::products;
 use ses_wood::column::{
-    ColumnCombo, ColumnFactors, ColumnKind, ColumnSection, WoodColumnInput, WoodColumnResult, by_case, combos_of,
-    section_and_factors,
+    ColumnFactors, ColumnKind, ColumnSection, WoodColumnInput, WoodColumnResult, base_pick, by_case, combos_of,
+    section_and_factors, uplift_of, worst_axial, worst_bearing, worst_bending, worst_pull,
 };
 use ses_wood::joist::NDS;
 
@@ -54,8 +54,10 @@ pub fn page(input: &Value, outcome: &Outcome) -> Option<Page> {
     Some(page_of(&i, &r))
 }
 
-fn worst<'a>(combos: &'a [ColumnCombo], pick: impl Fn(&ColumnCombo) -> bool) -> Option<&'a ColumnCombo> {
-    combos.iter().filter(|c| pick(c)).max_by(|a, b| a.ratio.total_cmp(&b.ratio))
+/// NDS Eq. 3.7-1 as an expression, held between 0 and 1.
+fn cp_expr(fce: &str, fcs: &str) -> String {
+    let a = format!("(1 + {fce}/{fcs})/(2*c)");
+    format!("max(0, min(1, {a} - sqrt(max(0, ({a})^2 - ({fce}/{fcs})/c))))")
 }
 
 pub fn page_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Page {
@@ -71,6 +73,7 @@ pub fn page_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Page {
         .pod("combined", "Compression and bending")
         .pod("bearing", "Bearing")
         .pod("uplift", "Uplift")
+        .pod("base", "Post base")
         .pod("result", "Result");
 
     // Length and bracing (NDS 3.7.1, Appendix G).
@@ -95,6 +98,12 @@ pub fn page_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Page {
     p.worked("section", "S", "S", "Section modulus, strong axis", sec.s, "in³");
     p.compute(Compute::formula("area", "Area", "section", "A", &["b", "d"], "b*d"));
     p.compute(Compute::formula("modulus", "Section modulus", "section", "S", &["b", "d"], "b*d^2/6"));
+    let two_way = r.combos.iter().any(|c| c.m_weak > 0.0);
+    if two_way {
+        p.worked("section", "S2", "S2", "Section modulus, weak axis (plies one by one)", sec.s_weak, "in³");
+        let n = if i.kind == ColumnKind::BuiltUp { i.plies.round().clamp(1.0, 5.0) } else { 1.0 };
+        p.compute(Compute::formula("modulus2", "Section modulus, weak axis", "section", "S2", &["b", "d"], &format!("d*b^2/6/{n}")));
+    }
 
     // Loads by case at the base.
     let ids = ["PD", "PL", "PS", "PLr", "PW", "PE"];
@@ -157,24 +166,30 @@ pub fn page_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Page {
 
     // Column stability (3.7.1).
     let fce_weak = if f.slender_weak > 0.0 { 0.822 * eminw_adj / (f.slender_weak * f.slender_weak) } else { f64::INFINITY };
-    p.worked("stability", "FcEs", "FcE,s", "Critical buckling value, strong axis", f.fce_strong, "psi");
-    p.compute(Compute::formula("fces", "Critical buckling value, strong axis", "stability", "FcEs", &["Eminp", "le", "d"], "0.822*Eminp/(le/d)^2").cite(nds("3.7.1")));
-    p.worked("stability", "FcEw", "FcE,w", "Critical buckling value, weak axis (∞: sheathed)", fce_weak, "psi");
-    p.compute(Compute::formula("fcew", "Critical buckling value, weak axis", "stability", "FcEw", &["Eminwp", "lew", "b"], "0.822*Eminwp/(lew/b)^2").cite(nds("3.7.1")));
-    p.worked("stability", "FcE", "FcE", &format!("Critical buckling value, {} axis governs", f.buckles), f.fce, "psi");
-    p.compute(Compute::formula("fce", "Axis that buckles first", "stability", "FcE", &["FcEs", "FcEw"], "min(FcEs, FcEw)"));
-    p.worked("stability", "Kf", "Kf", "Built-up factor, where buckling is across the plies", f.kf, "");
-    p.compute(Compute::formula("kf", "Built-up factor where it applies", "stability", "Kf", &["FcEw", "FcEs", "Kfb"], "if(FcEw < FcEs, Kfb, 1)").cite(nds("15.3.2")));
+    p.worked("stability", "FcE", "FcE,s", "Critical buckling value, strong axis", f.fce_strong, "psi");
+    p.compute(Compute::formula("fces", "Critical buckling value, strong axis", "stability", "FcE", &["Eminp", "le", "d"], "0.822*Eminp/(le/d)^2").cite(nds("3.7.1")));
+    let braced = f.fce_weak.is_none();
+    if !braced {
+        p.worked("stability", "FcEw", "FcE,w", "Critical buckling value, weak axis", fce_weak, "psi");
+        p.compute(Compute::formula("fcew", "Critical buckling value, weak axis", "stability", "FcEw", &["Eminwp", "lew", "b"], "0.822*Eminwp/(lew/b)^2").cite(nds("3.7.1")));
+    }
+    if let Some(fbe) = f.fbe {
+        p.worked("stability", "FbE", "FbE", "Critical buckling value for bending", fbe, "psi");
+        p.compute(
+            Compute::formula("fbe", "Critical buckling value for bending", "stability", "FbE", &["Eminwp", "lew", "Ke", "b", "d"], "1.2*Eminwp/(if(lew/Ke/d < 7, 2.06*lew/Ke, if(lew/Ke/d <= 14.3, 1.63*lew/Ke + 3*d, 1.84*lew/Ke))*d/b^2)")
+                .cite(nds("3.3.3")),
+        );
+    }
     p.worked("stability", "slender", "ℓe/d", "Largest slenderness", f.slender_strong.max(f.slender_weak), "");
     p.compute(Compute::formula("slender", "Largest slenderness", "stability", "slender", &["le", "d", "lew", "b"], "max(le/d, lew/b)").cite(nds("3.7.1.4")));
     p.result("stability", "slender_ratio", "(ℓe/d)/50", "Slenderness against the limit of 50", f.slender_strong.max(f.slender_weak) / 50.0, "");
     p.compute(Compute::formula("slender_ratio", "Slenderness limit", "stability", "slender_ratio", &["slender"], "slender/50").cite(nds("3.7.1.4")));
 
     // The combinations: which governs compression alone and with bending.
-    let axial = worst(&r.combos, |c| c.m == 0.0);
-    let bend = worst(&r.combos, |c| c.m > 0.0);
-    let heavy = r.combos.iter().max_by(|a, b| a.p.total_cmp(&b.p));
-    let mut makes = vec!["Pmax", "CDmax", "U"];
+    let axial = worst_axial(&r.combos);
+    let bend = worst_bending(&r.combos);
+    let bear_c = worst_bearing(&r.combos, f);
+    let mut makes = vec!["Pmax", "CDmax", "Pdown", "U"];
     if let Some(c) = axial {
         p.worked("compression", "P", "P", "Axial load", c.p, "lb").note(format!("{} governs compression", c.name));
         p.worked("compression", "CD", "CD", "Load duration factor", c.cd, "").note(c.name.clone());
@@ -182,22 +197,39 @@ pub fn page_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Page {
     }
     if let Some(c) = bend {
         p.worked("combined", "Pb", "P", "Axial load with bending", c.p, "lb").note(format!("{} governs compression and bending", c.name));
-        p.worked("combined", "Mb", "M", "Strong axis moment", c.m, "in·lb");
+        p.worked("combined", "Mb", "M", "Strong axis moment from wind", (c.fb - c.fe) * sec.s, "in·lb");
+        p.worked("combined", "Me", "P·e", "Strong axis moment from the load off centre", c.fe * sec.s, "in·lb");
         p.worked("combined", "CDb", "CD", "Load duration factor", c.cd, "").note(c.name.clone());
-        makes.extend(["Pb", "Mb", "CDb"]);
+        makes.extend(["Pb", "Mb", "Me", "CDb"]);
+        if two_way {
+            p.worked("combined", "Me2", "P·e2", "Weak axis moment from the load off centre", c.m_weak, "in·lb");
+            makes.push("Me2");
+        }
     }
-    if let Some(c) = heavy {
-        p.worked("bearing", "Pmax", "Pmax", "Largest axial load", c.p, "lb").note(c.name.clone());
-        p.worked("bearing", "CDmax", "CD", "Load duration factor of the largest load", c.cd, "");
+    if let Some(c) = bear_c {
+        p.worked("bearing", "Pmax", "P", "Axial load that bears hardest", c.p, "lb").note(c.name.clone());
+        p.worked("bearing", "CDmax", "CD", "Load duration factor with it", c.cd, "");
     } else {
-        p.worked("bearing", "Pmax", "Pmax", "Largest axial load", 0.0, "lb");
-        p.worked("bearing", "CDmax", "CD", "Load duration factor of the largest load", 0.9, "");
+        p.worked("bearing", "Pmax", "P", "Axial load that bears hardest", 0.0, "lb");
+        p.worked("bearing", "CDmax", "CD", "Load duration factor with it", 0.9, "");
+    }
+    p.worked("bearing", "Pdown", "Pmax", "Largest axial load", r.combos.iter().map(|c| c.p).fold(0.0, f64::max), "lb");
+    let pull = r.items.iter().find(|x| x.name == "Uplift tension");
+    if let Some(u) = pull {
+        p.worked("uplift", "Tu", "T", "Net tension that uses the post most", u.demand * sec.area, "lb").note(u.combo.clone());
+        p.worked("uplift", "fbu", "fb/Fb′", "Bending from wind in the same combination", u.ratio - u.demand / u.capacity, "");
+        makes.extend(["Tu", "fbu"]);
     }
     p.worked("uplift", "U", "U", "Net uplift", r.uplift_lb, "lb");
     let asce = ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone());
-    let combo_reads = times(&["PD", "PL", "PS", "PLr", "PW", "PE", "A", "S", "Fc", "CMc", "Ct", "CFc", "Cic", "c", "Kf", "FcE", "FcEs", "Fb", "CMb", "CFb"], &["Coc", "Cob", "CL", "CPo"]);
+    let mut combo_reads = times(&["PD", "PL", "PS", "PLr", "PW", "PE", "A", "S", "Fc", "CMc", "Ct", "CFc", "Cic", "c", "Kfb", "FcE", "Fb", "CMb", "CFb"], &["Coc", "Cob", "CL", "CPo"]);
+    for id in ["FcEw", "FbE", "S2"] {
+        if p.get(id).is_some() {
+            combo_reads.push(id);
+        }
+    }
     p.compute(
-        Compute::sealed("combos", "ASD load combinations", "loads", &makes, &combo_reads, "Runs every ASD combination of the adopted ASCE 7, each with the load duration of its shortest load and its moment (eccentricity and wind on the face). The worst by ratio without moment governs compression, the worst with moment governs the interaction, the heaviest governs bearing; 0.6D against wind or seismic gives the uplift.")
+        Compute::sealed("combos", "ASD load combinations", "loads", &makes, &combo_reads, "Runs every ASD combination of the adopted ASCE 7, each with the load duration of its shortest load and its moment (eccentricity and wind on the face). The largest fc/Fc′ governs compression, the worst with moment governs the interaction, the largest load for its duration governs end grain bearing (the heaviest on a plate); 0.6D against wind or seismic gives the uplift.")
             .uses("the adopted ASCE 7 edition")
             .uses("the eccentricity and the wind on the face")
             .cite(CodeRef::new(asce, "2.4.1"))
@@ -208,23 +240,32 @@ pub fn page_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Page {
     if let Some(c) = axial {
         p.worked("compression", "Fcs", "Fc*", "Fc with every factor but CP", c.fc_star, "psi");
         p.compute(Compute::formula("fcs", "Fc* (all factors but CP)", "compression", "Fcs", &times(&["Fc", "CD", "CMc", "Ct", "CFc", "Cic"], &["Coc"]), &times(&["Fc", "CD", "CMc", "Ct", "CFc", "Cic"], &["Coc"]).join("*")));
-        let cp0 = if f.kf > 0.0 { c.cp / f.kf } else { c.cp };
-        p.worked("compression", "CP", "CP", "Column stability factor (Eq. 3.7-1)", cp0, "");
-        if has("CPo") {
-            p.compute(Compute::formula("cp", "Column stability factor CP, set by the engineer", "compression", "CP", &["CPo"], "CPo").cite(nds("3.7.1")));
+        let (cps, cpw) = f.cp_axes(c.fc_star);
+        let library = |fce: &str| format!("(1 + {fce}/Fcs)/(2*c) - sqrt(((1 + {fce}/Fcs)/(2*c))^2 - ({fce}/Fcs)/c)");
+        p.worked("compression", "CP", "CP,s", "Column stability factor, strong axis (Eq. 3.7-1)", cps, "");
+        let set = |id: &str, title: &str, out: &str| Compute::formula(id, title, "compression", out, &["CPo"], "CPo").cite(nds("3.7.1"));
+        p.compute(if has("CPo") {
+            set("cps", "Column stability factor, set by the engineer", "CP")
         } else {
-            p.compute(
-            Compute::formula("cp", "Column stability factor CP", "compression", "CP", &["FcE", "Fcs", "c"], "(1 + FcE/Fcs)/(2*c) - sqrt(((1 + FcE/Fcs)/(2*c))^2 - (FcE/Fcs)/c)")
-                .implements(nds("Eq. 3.7-1")),
-            );
+            Compute::formula("cps", "Column stability factor, strong axis", "compression", "CP", &["FcE", "Fcs", "c"], &library("FcE")).implements(nds("Eq. 3.7-1"))
+        });
+        p.worked("compression", "CPk", "CP", "Column stability factor used, the lower of the two axes", c.cp, "");
+        if let Some(w) = cpw {
+            p.worked("compression", "CPw", "CP,w", "Column stability factor, weak axis (Eq. 3.7-1)", if f.kf_weak > 0.0 { w / f.kf_weak } else { w }, "");
+            p.compute(if has("CPo") {
+                set("cpw", "Column stability factor, set by the engineer", "CPw")
+            } else {
+                Compute::formula("cpw", "Column stability factor, weak axis", "compression", "CPw", &["FcEw", "Fcs", "c"], &library("FcEw")).cite(nds("Eq. 3.7-1"))
+            });
+            p.compute(Compute::formula("cpk", "The lower axis, Kf across the plies", "compression", "CPk", &["CP", "CPw", "Kfb"], "min(CP, Kfb*CPw)").cite(nds("15.3.2")));
+        } else {
+            p.compute(Compute::formula("cpk", "Weak axis braced: the strong axis", "compression", "CPk", &["CP"], "CP"));
         }
-        p.worked("compression", "CPk", "Kf·CP", "Column stability with the built-up factor", c.cp, "");
-        p.compute(Compute::formula("cpk", "Built-up factor on CP", "compression", "CPk", &["Kf", "CP"], "Kf*max(0, min(1, CP))").cite(nds("15.3.2")));
         p.worked("compression", "Fcp", "Fc′", "Adjusted compression value", c.fc_adj, "psi");
         p.compute(Compute::formula("fcp", "Adjusted compression value Fc′", "compression", "Fcp", &["Fcs", "CPk"], "Fcs*CPk"));
         p.worked("compression", "fc", "fc", "Compression stress", c.fc, "psi");
         p.compute(Compute::formula("fc", "Compression stress", "compression", "fc", &["P", "A"], "max(P, 0)/A"));
-        p.result("compression", "axial_ratio", "fc/Fc′", "Compression ratio", c.ratio, "");
+        p.result("compression", "axial_ratio", "fc/Fc′", "Compression ratio", c.axial_ratio(), "");
         p.compute(Compute::formula("axial_ratio", "Compression check", "compression", "axial_ratio", &["fc", "Fcp"], "fc/Fcp"));
     }
     // Compression and bending (3.9.2, Eq. 3.9-3).
@@ -232,25 +273,48 @@ pub fn page_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Page {
         p.worked("combined", "Fcsb", "Fc*", "Fc with every factor but CP", c.fc_star, "psi");
         p.compute(Compute::formula("fcsb", "Fc* (all factors but CP)", "combined", "Fcsb", &times(&["Fc", "CDb", "CMc", "Ct", "CFc", "Cic"], &["Coc"]), &times(&["Fc", "CDb", "CMc", "Ct", "CFc", "Cic"], &["Coc"]).join("*")));
         p.worked("combined", "Fcpb", "Fc′", "Adjusted compression value", c.fc_adj, "psi");
-        if has("CPo") {
-            p.compute(Compute::formula("fcpb", "Adjusted compression value Fc′", "combined", "Fcpb", &["Fcsb", "Kf", "CPo"], "Fcsb*Kf*CPo").cite(nds("3.7.1")));
-        } else {
-            p.compute(
-            Compute::formula("fcpb", "Adjusted compression value Fc′", "combined", "Fcpb", &["Fcsb", "FcE", "c", "Kf"], "Fcsb*Kf*max(0, min(1, (1 + FcE/Fcsb)/(2*c) - sqrt(max(0, ((1 + FcE/Fcsb)/(2*c))^2 - (FcE/Fcsb)/c))))")
-                .cite(nds("Eq. 3.7-1")),
-            );
-        }
+        let (reads, expr) = match (has("CPo"), braced) {
+            (true, true) => (vec!["Fcsb", "CPo"], "Fcsb*CPo".to_string()),
+            (true, false) => (vec!["Fcsb", "CPo", "Kfb"], "Fcsb*CPo*min(1, Kfb)".to_string()),
+            (false, true) => (vec!["Fcsb", "FcE", "c"], format!("Fcsb*{}", cp_expr("FcE", "Fcsb"))),
+            (false, false) => (vec!["Fcsb", "FcE", "FcEw", "c", "Kfb"], format!("Fcsb*min({}, Kfb*{})", cp_expr("FcE", "Fcsb"), cp_expr("FcEw", "Fcsb"))),
+        };
+        p.compute(Compute::formula("fcpb", "Adjusted compression value Fc′", "combined", "Fcpb", &reads, &expr).cite(nds("Eq. 3.7-1")));
         p.worked("combined", "fcb", "fc", "Compression stress", c.fc, "psi");
         p.compute(Compute::formula("fcb", "Compression stress", "combined", "fcb", &["Pb", "A"], "max(Pb, 0)/A"));
-        p.worked("combined", "fb", "fb", "Bending stress", c.fb, "psi");
-        p.compute(Compute::formula("fb", "Bending stress", "combined", "fb", &["Mb", "S"], "Mb/S"));
+        p.worked("combined", "fb", "a1", "Bending stress, the load off centre grown by 0.234 fc/FcE", c.fb_grown(f), "psi");
+        p.compute(Compute::formula("fb", "Bending stress, strong axis", "combined", "fb", &["Mb", "Me", "S", "fcb", "FcE"], "Mb/S + Me/S*(1 + 0.234*fcb/FcE)").cite(nds("15.4.1")));
         p.worked("combined", "Fbp", "Fb′", "Adjusted bending value", c.fb_adj, "psi");
         p.compute(Compute::formula("fbp", "Adjusted bending value Fb′", "combined", "Fbp", &times(&["Fb", "CDb", "CMb", "Ct", "CFb", "Cic"], &["Cob", "CL"]), &times(&["Fb", "CDb", "CMb", "Ct", "CFb", "Cic"], &["Cob", "CL"]).join("*")).cite(nds("4.4.1")));
         p.result("combined", "bend_ratio", "Eq. 3.9-3", "Compression and bending interaction", c.ratio, "");
-        p.compute(
-            Compute::formula("interaction", "Compression and bending interaction", "combined", "bend_ratio", &["fcb", "Fcpb", "fb", "Fbp", "FcEs"], "if(fcb >= FcEs, 1/0, (fcb/Fcpb)^2 + fb/(Fbp*(1 - fcb/FcEs)))")
-                .cite(nds("Eq. 3.9-3")),
-        );
+        if two_way {
+            // fc/FcE2 and (a1/FbE)², zero where that axis is held.
+            let weak = if braced { "0" } else { "fcb/FcEw" };
+            let roll = if f.fbe.is_some() { "(fb/FbE)^2" } else { "0" };
+            p.worked("combined", "Fbp2", "Fb2′", "Adjusted bending value, weak axis", c.fb_weak_adj, "psi");
+            p.worked("material", "Fb2", "Fb2", "Reference bending value, weak axis", f.fb_weak, "psi");
+            p.compute(Compute::sealed("reference2", "Bending value, weak axis", "material", &["Fb2"], &[], "Fb of the grade with no flat use increase, or the engineer's own.").uses("species, grade and size, or the product"));
+            let k = times(&["Fb2", "CDb", "CMb", "Ct", "CFb", "Cic"], &["Cob"]);
+            p.compute(Compute::formula("fbp2", "Adjusted bending value, weak axis", "combined", "Fbp2", &k, &k.join("*")));
+            let mut reads = vec!["fcb", "Fcpb", "fb", "Fbp", "FcE", "Me2", "S2", "Fbp2"];
+            if !braced {
+                reads.push("FcEw");
+            }
+            if f.fbe.is_some() {
+                reads.push("FbE");
+            }
+            p.compute(
+                Compute::formula("interaction", "Compression and bending about both axes", "combined", "bend_ratio", &reads,
+                    &format!("if(fcb >= FcE, 1/0, if({weak} + {roll} >= 1, 1/0, (fcb/Fcpb)^2 + fb/(Fbp*(1 - fcb/FcE)) + Me2/S2*(1 + 0.234*({weak} + {roll}))/(Fbp2*(1 - {weak} - {roll}))))"))
+                    .cite(nds("15.4.1"))
+                    .cite(nds("Eq. 3.9-3")),
+            );
+        } else {
+            p.compute(
+                Compute::formula("interaction", "Compression and bending interaction", "combined", "bend_ratio", &["fcb", "Fcpb", "fb", "Fbp", "FcE"], "if(fcb >= FcE, 1/0, (fcb/Fcpb)^2 + fb/(Fbp*(1 - fcb/FcE)))")
+                    .cite(nds("Eq. 3.9-3")),
+            );
+        }
     }
     // Bearing at the base (3.10).
     p.worked("bearing", "Fcpl", "Fc⊥", "Base plate bearing value (0: concrete, end grain governs)", f.fc_perp_base, "psi");
@@ -258,22 +322,29 @@ pub fn page_of(i: &WoodColumnInput, r: &WoodColumnResult) -> Page {
     let bear = r.items.iter().find(|x| x.name == "Bearing");
     if let Some(b) = bear {
         p.worked("bearing", "fbear", "fc", "Bearing stress at the base", b.demand, "psi");
-        p.compute(Compute::formula("fbear", "Bearing stress", "bearing", "fbear", &["Pmax", "A"], "Pmax/A"));
+        p.compute(Compute::formula("fbear", "Bearing stress", "bearing", "fbear", &["Pmax", "A"], "max(Pmax, 0)/A"));
         p.worked("bearing", "bear_cap", "Fc⊥ or Fc*", "Allowed bearing stress", b.capacity, "psi");
         p.compute(Compute::formula("bear_cap", "Allowed bearing stress", "bearing", "bear_cap", &times(&["Fcpl", "Fc", "CDmax", "CMc", "Ct", "CFc", "Cic"], &["Coc"]), &format!("if(Fcpl > 0, Fcpl, {})", times(&["Fc", "CDmax", "CMc", "Ct", "CFc", "Cic"], &["Coc"]).join("*"))).cite(nds("3.10.1")));
         p.result("bearing", "bear_ratio", "fc/Fc⊥", "Bearing ratio", b.ratio, "");
         p.compute(Compute::formula("bear_ratio", "Bearing check", "bearing", "bear_ratio", &["fbear", "bear_cap"], "fbear/bear_cap"));
     }
     // Uplift (only when there is any).
-    if let Some(u) = r.items.iter().find(|x| x.name == "Uplift tension") {
+    if let Some(u) = pull {
         p.worked("uplift", "Ftp", "Ft′", "Adjusted tension value (CD = 1.6)", u.capacity, "psi");
         p.compute(Compute::sealed("ft_adj", "Adjusted tension value", "uplift", &["Ftp"], &[], "Ft of the section with CD = 1.6 (ten minutes), wet service and incising.").uses("species, grade and size, or the product"));
         p.result("uplift", "uplift_ratio", "ft/Ft′", "Uplift tension ratio", u.ratio, "");
-        p.compute(Compute::formula("uplift_ratio", "Uplift check", "uplift", "uplift_ratio", &["U", "A", "Ftp"], "U/A/Ftp"));
+        p.compute(Compute::formula("uplift_ratio", "Uplift check", "uplift", "uplift_ratio", &["Tu", "A", "Ftp", "fbu"], "Tu/A/Ftp + fbu").cite(nds("3.9.1")));
+    }
+    if let Some(b) = &r.post_base {
+        p.worked("base", "Pa", "P_allow", &format!("{} load down", b.model), b.down_allow, "lb");
+        p.worked("base", "Ta", "T_allow", &format!("{} uplift", b.model), b.up_allow, "lb");
+        p.compute(Compute::sealed("post_base", "Post base", "base", &["Pa", "Ta"], &["Pdown", "U"], "The model picked, or the least one made for this post that holds the loads.").uses("the maker's table"));
+        p.result("base", "base_ratio", "P/P_allow", "Post base ratio", b.ratio, "");
+        p.compute(Compute::formula("base_ratio", "Post base check", "base", "base_ratio", &["Pdown", "Pa", "U", "Ta"], "max(max(Pdown, 0)/Pa, U/Ta)"));
     }
     // The answer.
     p.result("result", "ratio", "ratio", "Governing ratio", r.ratio, "");
-    let reads: Vec<&str> = ["slender_ratio", "axial_ratio", "bend_ratio", "bear_ratio", "uplift_ratio"]
+    let reads: Vec<&str> = ["slender_ratio", "axial_ratio", "bend_ratio", "bear_ratio", "uplift_ratio", "base_ratio"]
         .into_iter()
         .filter(|id| p.get(id).is_some())
         .collect();
@@ -297,36 +368,16 @@ fn set_factors(f: &ColumnFactors) -> Vec<(&'static str, &'static str, &'static s
     .collect()
 }
 
-/// Kf of a built-up column before the axis is known (1 otherwise).
+/// Kf across the plies of a built-up column (1 otherwise).
 fn built_up_kf(i: &WoodColumnInput) -> f64 {
-    if i.kind != ColumnKind::BuiltUp {
-        return 1.0;
-    }
-    if let Some(kf) = i.own_now().kf {
-        return kf;
-    }
-    section_and_factors(i)
-        .ok()
-        .map(|(_, f, _)| f.kf)
-        .filter(|k| *k != 1.0)
-        .unwrap_or_else(|| {
-            // Buckling about the strong axis left Kf at 1: read the table.
-            let key = match i.fastening {
-                ses_wood::column::Fastening::Nailed => "nailed",
-                ses_wood::column::Fastening::Bolted => "bolted",
-            };
-            ses_codes::catalog()
-                .edition(NDS)
-                .and_then(|e| e.provision("15.3.2"))
-                .and_then(|p| p.lookups.iter().find_map(|l| l.value(&[key], "Kfb")))
-                .unwrap_or(1.0)
-        })
+    section_and_factors(i).map_or(1.0, |(_, f, _)| f.kf_weak)
 }
 
 /// The section `i` names, resized to `b` by `d`.
 fn sized(i: &WoodColumnInput, b: f64, d: f64) -> Result<ColumnSection, String> {
     let (mut s, _, _) = section_and_factors(i)?;
     let per_in2 = if s.area > 0.0 { s.weight_plf / s.area } else { 0.0 };
+    s.s_weak *= d * b * b / (s.d * s.b * s.b).max(1e-9);
     s.b = b;
     s.d = d;
     s.area = b * d;
@@ -341,8 +392,9 @@ pub fn kernels(i: &WoodColumnInput, r: &WoodColumnResult) -> Kernels {
     let i = std::sync::Arc::new(i.clone());
     let base_fc = r.factors.fc_perp_base;
     let ftp = r.items.iter().find(|x| x.name == "Uplift tension").map(|x| x.capacity);
-    let has_axial = r.combos.iter().any(|c| c.m == 0.0);
-    let has_bend = r.combos.iter().any(|c| c.m > 0.0);
+    let has_axial = !r.combos.is_empty();
+    let has_bend = r.combos.iter().any(|c| c.bends());
+    let two_way = r.combos.iter().any(|c| c.m_weak > 0.0);
     {
         let i = i.clone();
         k.add("ke", move |_| Ok(vec![section_and_factors(&i)?.1.ke]));
@@ -383,9 +435,13 @@ pub fn kernels(i: &WoodColumnInput, r: &WoodColumnResult) -> Kernels {
             f.cf_fc = r.get("CFc")?;
             f.ci_fc = r.get("Cic")?;
             f.c = r.get("c")?;
-            f.kf = r.get("Kf")?;
-            f.fce = r.get("FcE")?;
-            f.fce_strong = r.get("FcEs")?;
+            f.kf_weak = r.get("Kfb")?;
+            f.fce_strong = r.get("FcE")?;
+            f.fce_weak = r.maybe("FcEw");
+            f.fbe = r.maybe("FbE");
+            if let Some(x) = r.maybe("S2") {
+                s.s_weak = x;
+            }
             f.fb = r.get("Fb")?;
             f.cm_fb = r.get("CMb")?;
             f.cf_fb = r.get("CFb")?;
@@ -395,21 +451,41 @@ pub fn kernels(i: &WoodColumnInput, r: &WoodColumnResult) -> Kernels {
             f.cl = r.maybe("CL");
             f.cp = r.maybe("CPo");
             let cases = [r.get("PD")?, r.get("PL")?, r.get("PS")?, r.get("PLr")?, r.get("PW")?, r.get("PE")?];
-            let (combos, up, _) = combos_of(&i, &s, &f, &cases)?;
-            let heavy = combos.iter().max_by(|a, b| a.p.total_cmp(&b.p));
-            let mut out = vec![heavy.map_or(0.0, |c| c.p), heavy.map_or(0.9, |c| c.cd), (-up).max(0.0)];
+            let run = combos_of(&i, &s, &f, &cases)?;
+            let combos = &run.combos;
+            let hard = worst_bearing(combos, &f);
+            let heavy = combos.iter().map(|c| c.p).fold(0.0, f64::max);
+            let mut out = vec![hard.map_or(0.0, |c| c.p), hard.map_or(0.9, |c| c.cd), heavy, uplift_of(&run.pulls)];
             if has_axial {
-                let c = worst(&combos, |c| c.m == 0.0).ok_or("no combination without moment")?;
+                let c = worst_axial(combos).ok_or("no combination")?;
                 out.extend([c.p, c.cd]);
             }
             if has_bend {
-                let c = worst(&combos, |c| c.m > 0.0).ok_or("no combination with moment")?;
-                out.extend([c.p, c.m, c.cd]);
+                let c = worst_bending(combos).ok_or("no combination with moment")?;
+                out.extend([c.p, (c.fb - c.fe) * s.s, c.fe * s.s, c.cd]);
+                if two_way {
+                    out.push(c.m_weak);
+                }
+            }
+            if let Some(ftp) = ftp {
+                let u = worst_pull(&run.pulls, s.area, ftp).ok_or("no net uplift")?;
+                out.extend([u.t, u.fb / u.fb_adj]);
             }
             Ok(out)
         });
     }
     k.add("base", move |_| Ok(vec![base_fc]));
+    {
+        let i = i.clone();
+        k.add("reference2", move |_| Ok(vec![section_and_factors(&i)?.1.fb_weak]));
+    }
+    {
+        let i = i.clone();
+        k.add("post_base", move |r| {
+            let b = base_pick(&i, r.get("Pdown")?, r.get("U")?).ok_or("no post base for this post")?;
+            Ok(vec![b.down_allow, b.up_allow])
+        });
+    }
     if let Some(ftp) = ftp {
         k.add("ft_adj", move |_| Ok(vec![ftp]));
     }

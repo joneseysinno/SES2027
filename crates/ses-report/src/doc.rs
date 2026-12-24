@@ -708,7 +708,7 @@ pub fn load_list_html(list: &ses_calc::loads::LoadList, value: &Value) -> String
             (None, None) => {}
         }
         if let Some(z) = l.height_ft {
-            acts.push(format!("{} ft up", num(z)));
+            acts.push(if list.runs { format!("over {} ft", num(z)) } else { format!("{} ft up", num(z)) });
         }
         let _ = write!(
             h,
