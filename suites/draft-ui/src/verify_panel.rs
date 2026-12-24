@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{use_action, use_api, use_principal};
 use suite_draft::client;
-use suite_draft::dto::{DrawnThingDto, ResizeThing, SizedDto, VerifyRequest};
+use suite_draft::dto::{DrawnThingDto, ResizeThing, SizedDto, VerifiedDto, VerifyRequest};
 use suite_draft::scan::PieceSizes;
 
 /// What a sheet says of the thing, in a line.
@@ -19,6 +19,11 @@ pub fn says(c: &SizedDto) -> String {
     let works = if c.passes == Some(true) { "" } else { " · does not work" };
     let old = if c.stale { " · out of date" } else { "" };
     format!("{size}{used}{works}{old}")
+}
+
+/// Whether the panel already says `note` in one of its sheets' own lines.
+fn shown(note: &str, v: Option<&VerifiedDto>) -> bool {
+    v.is_some_and(|v| v.sheets.iter().any(|s| note.starts_with(&format!("\"{}\"", s.title))))
 }
 
 #[component]
@@ -91,7 +96,7 @@ pub fn VerifyPanel(project: String, thing: DrawnThingDto, revision: u64, on_chan
                         button { class: "dw-chip", disabled: action.busy(),
                             title: "It keeps its sheets, but no drawing takes its size from them",
                             onclick: { let verify = verify.clone(); move |_| verify(false) },
-                            "Not verified"
+                            "Take it back"
                         }
                     }
                 }
@@ -104,9 +109,9 @@ pub fn VerifyPanel(project: String, thing: DrawnThingDto, revision: u64, on_chan
                     let open = offered().filter(|(id, _)| *id == target).map(|(_, s)| s);
                     let (ask, resize) = (ask.clone(), resize.clone());
                     rsx! {
-                        div { key: "{k}", class: "dw3-row", title: "{s.title}",
-                            span { "{s.title}" }
-                            span { class: if s.not_ready.is_some() || s.passes != Some(true) || s.stale { "dw3-flag" } else { "dw3-note" }, {says(&s)} }
+                        div { key: "{k}", title: "{s.title}",
+                            div { "{s.title}" }
+                            div { class: if s.not_ready.is_some() || s.passes != Some(true) || s.stale { "dw3-flag" } else { "dw3-note" }, {says(&s)} }
                             if engineer && s.not_ready.is_none() && open.is_none() {
                                 button { class: "dw-chip", disabled: action.busy(),
                                     onclick: { let target = target.clone(); move |_| ask(target.clone()) },
@@ -138,7 +143,7 @@ pub fn VerifyPanel(project: String, thing: DrawnThingDto, revision: u64, on_chan
                     }
                 }
             }
-            for (k, n) in said().iter().enumerate() {
+            for (k, n) in said().iter().filter(|n| !shown(n, v.as_ref())).enumerate() {
                 div { key: "n{k}", class: "dw3-note", "{n}" }
             }
             {action.error()}

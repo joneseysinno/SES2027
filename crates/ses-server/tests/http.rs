@@ -1310,7 +1310,9 @@ async fn a_workflow_reaches_from_approved_time_to_a_draft_invoice() {
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
             let (_, plan) = call(&h, Method::GET, &format!("/api/plan/projects/{pid}"), t, None).await;
             assert_eq!(plan["tasks"][0]["stage"], "done");
-            let log = plan["tasks"][0]["flow"]["log"].to_string();
+            // Its words only: a time in milliseconds can have a 100 in it.
+            let log: Vec<&str> = plan["tasks"][0]["flow"]["log"].as_array().unwrap().iter().filter_map(|l| l["says"].as_str()).collect();
+            let log = log.join("; ");
             assert!(log.contains("Draft invoice prepared") && !log.contains("100"), "{log}");
             return;
         }
