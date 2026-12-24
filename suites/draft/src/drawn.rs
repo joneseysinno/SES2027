@@ -21,7 +21,7 @@ pub mod size;
 
 pub mod sheet;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ses_system::{Body, Level, Made, Model, Place, Resolved, Thing, ThingId, ValueOf};
 use ses_units::Length;
@@ -39,6 +39,17 @@ pub fn may_join_system(kind: &str) -> bool {
         kind.split('/').next().unwrap_or(kind),
         "" | MODEL | LEVEL | "connection" | "void" | "filler" | "covering" | "takeoff"
     )
+}
+
+/// How a thing is drawn once its sheet has sized it, inches (ADR 0180).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sized {
+    /// Across and up.
+    Beam([f64; 2]),
+    /// Narrow and wide side.
+    Post([f64; 2]),
+    /// Across a wall, or both ways, and thick.
+    Footing { plan: (f64, Option<f64>), thick: f64 },
 }
 
 /// A level is a plate this thin; its top face is the datum. One quantum
@@ -300,6 +311,30 @@ pub fn contact_links(
             })
     };
     let mut out: Vec<(ThingId, Constraint)> = Vec::new();
+    // A beam's end follows its post and a post goes up to its beam. Said of
+    // the same two, neither could be placed: what is said first stands.
+    let mut placed_by: Vec<Vec<usize>> = sub
+        .things
+        .iter()
+        .map(|t| {
+            let on = t.place.iter().map(|p| &p.on);
+            let to = t.rels.iter().filter(|r| ses_system::places(r.meaning)).map(|r| &r.to);
+            on.chain(to).filter_map(|o| sub.index(o)).collect()
+        })
+        .collect();
+    let mut follow = |a: usize, b: usize| {
+        let (mut seen, mut todo) = (BTreeSet::new(), vec![b]);
+        while let Some(i) = todo.pop() {
+            if i == a {
+                return false;
+            }
+            if seen.insert(i) {
+                todo.extend(&placed_by[i]);
+            }
+        }
+        placed_by[a].push(b);
+        true
+    };
     for id in made {
         let Some(n) = sub.index(id) else { continue };
         let Some(nb) = boxed[n] else { continue };
@@ -333,6 +368,7 @@ pub fn contact_links(
                     if end >= s_lo - tol
                         && end <= s_hi + tol
                         && let (Some(own), Some(far)) = (face_along(n, d), face_along(s, d))
+                        && follow(n, s)
                     {
                         out.push((id.clone(), rel(Meaning::UpTo, other, own, far, end - s_hi)));
                     }
@@ -352,7 +388,9 @@ pub fn contact_links(
         }
         if let Some((_, s)) = above {
             let other = &sub.things[s].id;
-            out.push((id.clone(), rel(Meaning::UpTo, other, "top", "bottom", 0.0)));
+            if follow(n, s) {
+                out.push((id.clone(), rel(Meaning::UpTo, other, "top", "bottom", 0.0)));
+            }
             out.push((
                 other.clone(),
                 rel(Meaning::BearsOn, id, "bottom", "top", 0.0),

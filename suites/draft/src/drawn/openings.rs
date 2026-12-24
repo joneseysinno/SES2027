@@ -5,7 +5,7 @@
 //! is `along` from the wall's start whatever the wall does. The framing is
 //! worked out each time, like every member, and never saved.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ses_system::{Body, Made, Model, Thing, ThingId, ValueOf};
 use ses_units::Length;
@@ -63,7 +63,9 @@ pub fn in_wall(model: &Model, wall: &ThingId) -> Vec<Rough> {
     out
 }
 
-/// Write each wall's [`NOTE`] as its openings now are.
+/// Write each drawn wall's [`NOTE`] as its openings now are. A built set's
+/// walls are its builder's: a word more on one would put its sheets out of
+/// date.
 pub fn note(model: &mut Model) {
     let mut by: BTreeMap<ThingId, Vec<Rough>> = BTreeMap::new();
     for t in &model.things {
@@ -71,7 +73,9 @@ pub fn note(model: &mut Model) {
             by.entry(p.clone()).or_default().push(r);
         }
     }
-    for t in &mut model.things {
+    let in_set: BTreeSet<ThingId> = model.things.iter().filter(|t| crate::scan::TAKEOFF_KIND == t.kind.as_str()).map(|t| t.id.clone()).collect();
+    let theirs: BTreeSet<ThingId> = by.keys().filter(|w| in_set.iter().any(|s| model.within(w, s))).cloned().collect();
+    for t in model.things.iter_mut().filter(|t| !theirs.contains(&t.id)) {
         let Some(mut all) = by.remove(&t.id) else {
             t.props.remove(NOTE);
             continue;

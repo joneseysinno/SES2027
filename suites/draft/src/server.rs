@@ -7,6 +7,7 @@ mod drawn;
 mod hardware;
 mod learn;
 mod opening;
+mod members3d;
 mod propose;
 mod routes;
 mod scan;
@@ -16,6 +17,7 @@ mod systems;
 mod takedown;
 mod undo;
 mod uplift;
+mod verify;
 
 pub use legacy::converters;
 mod legacy;

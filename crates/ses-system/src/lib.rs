@@ -39,7 +39,7 @@ pub use kind::{Kind, KindRef, Library, RECT_FACES};
 pub use kindfile::parse;
 pub use layout::{MAX_MEMBERS, Made, Run, axis_of, generate, place_run, prism, runs};
 pub use level::Level;
-pub use place::{FaceFrame, I3, M3, Pose, Solved, face_frame, solve};
+pub use place::{places, FaceFrame, I3, M3, Pose, Solved, face_frame, solve};
 pub use proto::{
     Generator, Join, Param, PortDef, ProtoRef, Protos, Prototype, Resolved, Rule, Said, Source,
     Use, ValueOf, Worth, inner_overrides, read_text, values_of,

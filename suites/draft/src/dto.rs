@@ -909,6 +909,9 @@ pub struct DrawnThingDto {
     pub systems: Vec<SystemFunction>,
     #[serde(default)]
     pub can_join: bool,
+    /// Verified by an engineer (ADR 0180), with the sheets that size it.
+    #[serde(default)]
+    pub verified: Option<VerifiedDto>,
     /// The straps at its openings' corners, when its shear wall check is by
     /// force transfer (ADR 0165).
     #[serde(default)]
@@ -916,6 +919,51 @@ pub struct DrawnThingDto {
     /// What its shear wall check says of it, when it is a wood wall.
     #[serde(default)]
     pub check: Option<UpliftFromDto>,
+}
+
+/// An engineer verified a drawn thing in the 3D window (ADR 0180).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct VerifiedDto {
+    pub by: String,
+    /// Why an engineer has to look again; its size is not drawn until then.
+    pub again: Option<String>,
+    /// The sheets that size it, and its openings' headers.
+    pub sheets: Vec<SizedDto>,
+}
+
+/// What one sheet says a verified thing is.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SizedDto {
+    pub sheet: NodeRef,
+    pub title: String,
+    pub size: Option<String>,
+    pub ratio: Option<f64>,
+    pub passes: Option<bool>,
+    pub stale: bool,
+    pub not_ready: Option<String>,
+    /// The opening whose header it sizes.
+    #[serde(default)]
+    pub opening: Option<String>,
+    /// Inches: across and up; a footing's plan and thickness.
+    #[serde(default)]
+    pub section_in: Option<(f64, f64)>,
+    #[serde(default)]
+    pub plan_in: Option<(f64, Option<f64>)>,
+    #[serde(default)]
+    pub thick_in: Option<f64>,
+}
+
+/// Verify a drawn thing, or take that back.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct VerifyRequest {
+    pub revision: u64,
+    pub on: bool,
+}
+
+/// Give a verified thing a size; `None` follows the lightest that works.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ResizeThing {
+    pub size: Option<String>,
 }
 
 /// The corner straps of a force-transfer wall, as its sheet picked them.

@@ -3171,7 +3171,8 @@ dependencies = [
 [[package]]
 name = "infinite-db"
 version = "0.7.0"
-source = "git+https://github.com/joneseysinno/infinitedb?rev=0d0cf8795fc17f47abdb9de5508b6c0ec0c87d50#0d0cf8795fc17f47abdb9de5508b6c0ec0c87d50"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5da00ef092c271037a0f6d6e0ba3bcb5b6d737d3d4f89d8f64e6b3e43e70ed99"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -3190,7 +3191,8 @@ dependencies = [
 [[package]]
 name = "infinite-db-reader"
 version = "0.3.0"
-source = "git+https://github.com/joneseysinno/infinitedb?rev=0d0cf8795fc17f47abdb9de5508b6c0ec0c87d50#0d0cf8795fc17f47abdb9de5508b6c0ec0c87d50"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "122e04dcd512510f049f0bb2ab6b882c5c65259923e0bff7ffc7ba7d998a75f6"
 dependencies = [
  "infinite-db",
 ]
@@ -3198,7 +3200,8 @@ dependencies = [
 [[package]]
 name = "infinite-db-vkey"
 version = "0.6.1"
-source = "git+https://github.com/joneseysinno/infinitedb?rev=0d0cf8795fc17f47abdb9de5508b6c0ec0c87d50#0d0cf8795fc17f47abdb9de5508b6c0ec0c87d50"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "140ebb6de67e2594711fee356acc7b097cb07078eb37834d0e401cec10c7af70"
 
 [[package]]
 name = "inout"

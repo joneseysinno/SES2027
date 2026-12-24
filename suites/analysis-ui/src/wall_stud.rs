@@ -20,7 +20,7 @@ use suite_analysis::dto::RunDto;
 
 use super::history::HistoryRestore;
 use super::load_entry::{LoadEntries, load_list};
-use super::options::{OptionsPod, Ran, SizePicker, SizeRow, trade, use_picked};
+use super::options::{FollowNote, OptionsPod, Ran, SizePicker, SizeRow, trade, use_picked};
 use super::page_save::use_page_save;
 use super::ratios::chips;
 use super::report::{SheetDoc, work_steps};
@@ -107,6 +107,17 @@ pub fn WallStudWorkbench(seed: Option<RunDto>) -> Element {
     let ratio_chips = chips(gov.clone());
     let options = use_memo(move || size_options(&ready(inp(), asce7(), criteria)));
     let best = use_memo(move || optimize(&ready(inp(), asce7(), criteria)));
+    // A sheet that follows takes the smallest that works (ADR 0180).
+    {
+        let save = save.clone();
+        use_effect(move || {
+            let Some(o) = best() else { return };
+            let now = inp.peek().clone();
+            if now.follow && save.locked().is_empty() && now.pick() != o.pick {
+                inp.set(now.with_pick(&o.pick));
+            }
+        });
+    }
     let work = live.as_ref().map(|r| work_steps(&r.steps)).unwrap_or_default();
     let engineer = use_principal().name;
     let alts = super::alternates::use_alternates((save.run_id)());
@@ -141,8 +152,9 @@ pub fn WallStudWorkbench(seed: Option<RunDto>) -> Element {
             let alts = alts.clone();
             move |choice: Value| {
                 let before = serde_json::to_value(&*inp.peek()).unwrap_or_default();
-                let Ok(next) = serde_json::from_value::<StudInput>(WallStudCalc.with_choice(&before, &choice)) else { return };
+                let Ok(mut next) = serde_json::from_value::<StudInput>(WallStudCalc.with_choice(&before, &choice)) else { return };
                 trade(alts.as_ref(), WallStudCalc.choice(&before), choice);
+                next.follow = false;
                 inp.set(next);
                 bump_generation(generation);
             }
@@ -166,6 +178,13 @@ pub fn WallStudWorkbench(seed: Option<RunDto>) -> Element {
             })
             .collect();
         rsx! {
+            FollowNote {
+                following: i.follow,
+                on_follow: move |_| {
+                    inp.write().follow = true;
+                    bump_generation(generation);
+                },
+            }
             SizePicker {
                 head: ["Area, in² per ft", "Tallest, ft"].map(String::from).to_vec(),
                 rows,

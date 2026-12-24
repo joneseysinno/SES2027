@@ -432,12 +432,16 @@ pub fn DrawnPanel(
                     }
                 }
             }
+            // Verified, its sheets size it (ADR 0180).
+            if let Some(t) = chosen().and_then(|c| things.iter().find(|t| t.id == c && t.can_join).cloned()) {
+                crate::verify_panel::VerifyPanel { key: "ver-{t.id}", project: project_id.clone(), thing: t, revision, on_changed: move |_| on_changed.call(()) }
+            }
             // The systems it is in: bearing, lateral or both (ADR 0144).
             if let Some(t) = chosen().and_then(|c| things.iter().find(|t| t.id == c && t.can_join).cloned()) {
                 crate::systems_panel::SystemsPanel { key: "sys-{t.id}", project: project_id.clone(), thing: t, things: things.clone(), revision, on_changed: move |_| on_changed.call(()) }
             }
             if let Some(c) = chosen().filter(|c| things.iter().any(|t| &t.id == c && t.proto.is_some())) {
-                crate::thing_panel::ThingPanel { project: project_id.clone(), corners: things.iter().find(|t| t.id == c).and_then(|t| t.corners.clone()), check: things.iter().find(|t| t.id == c).and_then(|t| t.check.clone()), hardware: drawn.as_ref().and_then(|d| d.hardware.iter().find(|h| h.connection == c).cloned()), thing: c, revision, on_changed: move |_| on_changed.call(()) }
+                crate::thing_panel::ThingPanel { project: project_id.clone(), sheet_sizes: things.iter().any(|t| t.id == c && t.verified.as_ref().is_some_and(|v| !v.sheets.is_empty())), corners: things.iter().find(|t| t.id == c).and_then(|t| t.corners.clone()), check: things.iter().find(|t| t.id == c).and_then(|t| t.check.clone()), hardware: drawn.as_ref().and_then(|d| d.hardware.iter().find(|h| h.connection == c).cloned()), thing: c, revision, on_changed: move |_| on_changed.call(()) }
             }
             for t in things.iter().cloned() {
                 div { key: "{t.id}", class: "dw3-part",
@@ -451,6 +455,11 @@ pub fn DrawnPanel(
                     }
                     if let Some(p) = &t.proto {
                         div { class: "dw3-note", "from {p}" }
+                    }
+                    if let Some(v) = &t.verified {
+                        div { class: if v.again.is_some() { "dw3-flag" } else { "dw3-note" },
+                            if v.again.is_some() { "verified, look again" } else { "✓ verified" }
+                        }
                     }
                     if !t.systems.is_empty() {
                         div { class: "dw3-note", "in {crate::systems_panel::words(&t.systems)}" }

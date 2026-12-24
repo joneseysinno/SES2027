@@ -49,11 +49,22 @@ pub(super) fn by_thing(graph: &dyn Graph, project: NodeRef) -> SesResult<BTreeMa
     Ok(out)
 }
 
+/// The things in the project's bearing system, as the drawing names them.
+pub(super) fn bearing(graph: &dyn Graph, project: NodeRef) -> SesResult<BTreeSet<ThingId>> {
+    Ok(things_in(graph, project, SystemFunction::Bearing)?.into_iter().map(|n| ThingId::new(n.to_string())).collect())
+}
+
 impl DraftService {
+    /// The things in the project's bearing system.
+    pub(super) fn bearing_in(&self, project: NodeRef) -> SesResult<BTreeSet<ThingId>> {
+        bearing(self.graph.as_ref(), project)
+    }
+
     /// Put drawn things in a system, or take them out. One undo step for
     /// all of them; the other systems they are in stay.
     pub fn set_system(&self, p: &Principal, project: NodeRef, body: SetSystemRequest) -> SesResult<DrawnDto> {
-        self.journaled(p, project, || {
+        let mut notes = Vec::new();
+        let mut out = self.journaled(p, project, || {
             let graph = self.graph.as_ref();
             let saved = self.system().load(p, project)?;
             let model = Self::model_id(&saved).ok_or_else(|| SesError::Invalid("This project has no drawn model".into()))?;
@@ -69,13 +80,7 @@ impl DraftService {
             let system = system_node(project, body.function);
             let mut ops = Vec::new();
             if body.on {
-                let have = things_in(graph, project, body.function)?;
-                let new: Vec<NodeRef> = wanted.difference(&have).copied().collect();
-                if !new.is_empty() && graph.get(&system)?.is_none() {
-                    ops.push(Op::put_cbor(system, &SystemRec { function: body.function.id().into() })?);
-                    ops.push(Op::Link(NewEdge::new(kinds::SYSTEM_OF, vec![Endpoint::new("system", system), Endpoint::new("project", project)])));
-                }
-                ops.extend(new.into_iter().map(|t| Op::Link(NewEdge::new(kinds::IN_SYSTEM, vec![Endpoint::new("thing", t), Endpoint::new("system", system)]))));
+                ops = self.join_ops(project, body.function, &wanted)?;
             } else {
                 for e in graph.edges_at(&system, Some(kinds::IN_SYSTEM))? {
                     if e.role("thing").is_some_and(|t| wanted.contains(&t)) {
@@ -85,9 +90,33 @@ impl DraftService {
             }
             // Refused when the model moved since the window read it.
             self.system().commit(p, project, body.revision, ops)?;
+            // A verified thing gets the new system's sheet at once.
+            if body.on {
+                for t in &wanted {
+                    notes.extend(self.sheets_for(p, project, *t)?);
+                }
+            }
             let saved = self.system().load(p, project)?;
             self.drawn_of(project, &saved)
-        })
+        })?;
+        out.notes = notes;
+        Ok(out)
+    }
+
+    /// What puts `things` in the project's system of `function`, and makes
+    /// that when nothing was in it.
+    pub(super) fn join_ops(&self, project: NodeRef, function: SystemFunction, things: &BTreeSet<NodeRef>) -> SesResult<Vec<Op>> {
+        let graph = self.graph.as_ref();
+        let system = system_node(project, function);
+        let mut ops = Vec::new();
+        let have = things_in(graph, project, function)?;
+        let new: Vec<NodeRef> = things.difference(&have).copied().collect();
+        if !new.is_empty() && graph.get(&system)?.is_none() {
+            ops.push(Op::put_cbor(system, &SystemRec { function: function.id().into() })?);
+            ops.push(Op::Link(NewEdge::new(kinds::SYSTEM_OF, vec![Endpoint::new("system", system), Endpoint::new("project", project)])));
+        }
+        ops.extend(new.into_iter().map(|t| Op::Link(NewEdge::new(kinds::IN_SYSTEM, vec![Endpoint::new("thing", t), Endpoint::new("system", system)]))));
+        Ok(ops)
     }
 }
 

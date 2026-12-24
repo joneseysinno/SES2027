@@ -83,36 +83,43 @@ impl DraftService {
                 let s = model.suggest(&case(String::new(), group.clone(), kind, thick, guess));
                 (!s.agrees && s.sure >= LEARNT_SURE && s.lessons > 0).then_some(s.label)
             };
-            let plan = propose::plan(&dto.views, &picks, &dto.facts.floors(), &self.candidates(p, project)?, &is_a, &learnt);
+            // Members, framing and openings go where the set's own builder
+            // puts them, after the walls they stand on (ADR 0183).
+            let (mut placed, holds) = crate::scan::place::placed(&dto.views, &review, &dto.facts);
+            let theirs: std::collections::BTreeSet<NodeRef> = placed.iter().map(|x| x.find).collect();
+            let mut rest = dto.views.clone();
+            rest.iter_mut().for_each(|v| v.finds.retain(|f| !theirs.contains(&f.id)));
+            let plan = propose::plan(&rest, &picks, &dto.facts.floors(), &self.candidates(p, project)?, &is_a, &learnt);
             notes.extend(plan.notes.iter().cloned());
             let graph = self.graph.as_ref();
-            let drawn_of = |find: NodeRef| -> SesResult<Option<NodeRef>> {
-                Ok(graph
-                    .edges_at(&find, Some(DRAWN))?
-                    .into_iter()
-                    .filter(|e| e.role("find") == Some(find))
-                    .find_map(|e| e.role("thing")))
-            };
             let mut revision = body.revision;
             // What was proposed before: rejected since, or checked since.
             let saved = self.system().load(p, project)?;
             if saved.revision != revision {
                 return Err(SesError::Conflict(format!("The model changed since you opened it (revision {} is newer than {revision}). Reload.", saved.revision)));
             }
+            let before = saved.model.clone();
             let mut model = saved.model.clone();
             let mut gone: Vec<ThingId> = Vec::new();
             let mut kept: BTreeMap<NodeRef, ThingId> = BTreeMap::new();
             for v in &dto.views {
                 for f in &v.finds {
-                    let Some(node) = drawn_of(f.id)? else { continue };
-                    let id = ThingId::new(node.to_string());
-                    let Some(t) = model.things.iter_mut().find(|t| t.id == id) else { continue };
-                    let status = picks.get(&f.id).map(|x| x.status).unwrap_or(Status::Unchecked);
-                    if status == Status::Rejected {
-                        gone.push(id);
-                    } else {
-                        t.props.insert(PROPOSED.into(), status_word(status).into());
-                        kept.insert(f.id, id);
+                    let kind = picks.get(&f.id).map(|x| x.kind.as_str()).filter(|k| !k.is_empty()).unwrap_or(&f.proposed);
+                    for node in self.drawn_from(f.id)? {
+                        let id = ThingId::new(node.to_string());
+                        let Some(t) = model.things.iter_mut().find(|t| t.id == id) else { continue };
+                        // A header is its opening's: the opening's own find
+                        // says whether that is there.
+                        if kind.contains("header") && drawn::openings::rough(t).is_some() {
+                            continue;
+                        }
+                        let status = picks.get(&f.id).map(|x| x.status).unwrap_or(Status::Unchecked);
+                        if status == Status::Rejected {
+                            gone.push(id);
+                        } else {
+                            t.props.insert(PROPOSED.into(), status_word(status).into());
+                            kept.insert(f.id, id);
+                        }
                     }
                 }
             }
@@ -124,6 +131,8 @@ impl DraftService {
                         }
                     }
                 }
+                // What is in a wall goes with it.
+                gone.extend(model.things.iter().filter(|t| t.parent.as_ref().is_some_and(|w| gone.contains(w))).map(|t| t.id.clone()).collect::<Vec<_>>());
                 model.things.retain(|t| !gone.contains(&t.id));
                 notes.push(format!("Took out {} things whose finds were rejected.", gone.len()));
             }
@@ -214,6 +223,10 @@ impl DraftService {
                     .revision;
                 drawn_n += made.len();
             }
+            placed.retain(|x| x.status != Status::Rejected);
+            let stage = super::members3d::Stage { project, set: &dto.summary.name, levels: &level_of, shift_in: plan.shift_in };
+            drawn_n += self.draw_placed(p, &stage, &placed, &mut notes)?;
+            self.link_holds(p, project, &|t| before.get(t).is_none(), &holds)?;
             notes.insert(0, format!("Proposed {drawn_n} new things on {} levels from \"{}\"; {} were there already.", plan.levels.len(), dto.summary.name, kept.len()));
             let saved = self.system().load(p, project)?;
             self.drawn_of(project, &saved)
@@ -233,7 +246,11 @@ impl DraftService {
         right: bool,
         revision: u64,
     ) -> SesResult<DrawnDto> {
-        self.journaled(p, project, || {
+        self.journaled(p, project, || self.check_proposed_now(p, project, thing, right, revision))
+    }
+
+    pub(super) fn check_proposed_now(&self, p: &Principal, project: NodeRef, thing: &str, right: bool, revision: u64) -> SesResult<DrawnDto> {
+        {
             self.edit_access(p, project)?;
             let node: NodeRef = thing
                 .parse()
@@ -296,7 +313,7 @@ impl DraftService {
             } else {
                 self.delete_thing_now(p, project, thing, revision)
             }
-        })
+        }
     }
 }
 

@@ -88,6 +88,9 @@ pub fn beam(l: &Loads, ends: [End; 2]) -> Sizing {
     for u in &l.uniform {
         let mut t = TypedLoad::entered(&u.why);
         t.cases = vec![CaseAmount::new(&u.load, u.plf, "plf")];
+        if let Some([a, b]) = u.part.map(|p| p.map(|x| ((x - off_in) / 12.0).clamp(0.0, span_ft))) {
+            (t.from_ft, t.to_ft) = (Some(a), Some(b));
+        }
         loads.push(t);
     }
     for p in &l.points {
@@ -200,12 +203,16 @@ mod tests {
             length_in: 198.0,
             uniform: vec![
                 Uniform {
+                    area: None,
+                    part: None,
                     load: "dead".into(),
                     plf: plf * 0.25,
                     from: ThingId::new("f"),
                     why: "floor".into(),
                 },
                 Uniform {
+                    area: None,
+                    part: None,
                     load: "live".into(),
                     plf,
                     from: ThingId::new("f"),
@@ -239,6 +246,7 @@ mod tests {
             length_in: 108.0,
             points: vec![
                 Point {
+                    area: None,
                     load: "dead".into(),
                     lb: 2000.0,
                     at_in: 108.0,
@@ -246,6 +254,7 @@ mod tests {
                     why: "beam".into(),
                 },
                 Point {
+                    area: None,
                     load: "live".into(),
                     lb: 6000.0,
                     at_in: 108.0,

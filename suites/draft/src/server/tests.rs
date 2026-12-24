@@ -3312,7 +3312,7 @@ impl ses_ports::BuildingSource for OneFloor {
 fn a_drafted_floor_loads_what_it_bears_on_by_tributary_width() {
     use ses_view::lvec::LVec3;
     let mut w = world();
-    let (_eng, dft, project) = job(&w);
+    let (eng, dft, project) = job(&w);
     w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone()).with_building(Arc::new(OneFloor));
     ses_system::import_seeds(&*w.graph).unwrap();
     ses_system_store::protos::seed(&*w.graph).unwrap();
@@ -3350,6 +3350,17 @@ fn a_drafted_floor_loads_what_it_bears_on_by_tributary_width() {
     let la = w.draft.thing_props(&dft, project, &a).unwrap().loads.unwrap();
     assert!((plf(&la, "L") - 40.0 * 52.5 / 12.0).abs() < 1.0, "{la:?}");
 
+    // Only an engineer verifies (ADR 0180), and it puts the column in the
+    // bearing system.
+    let ask = |rev: u64| crate::dto::VerifyRequest { revision: rev, on: true };
+    assert!(matches!(w.draft.verify_thing(&dft, project, &col.id, ask(d.revision)), Err(SesError::Forbidden(_))));
+    let v = w.draft.verify_thing(&eng, project, &col.id, ask(d.revision)).unwrap();
+    let t = v.things.iter().find(|t| t.id == col.id).unwrap();
+    assert_eq!(t.systems, [ses_ports::SystemFunction::Bearing]);
+    assert_eq!(t.verified.as_ref().map(|v| (v.again.clone(), v.sheets.len())), Some((None, 0)));
+    assert!(v.notes[0].contains("has no sheet"), "{:?}", v.notes);
+    let d = v;
+
     // Step 4: the post calculator offers sections for the column's load;
     // keep two as builder options, draw the second.
     let z = w.draft.thing_props(&dft, project, &col.id).unwrap().sizing.expect("a column is sized");
@@ -3373,6 +3384,67 @@ fn a_drafted_floor_loads_what_it_bears_on_by_tributary_width() {
     let _d = w.draft.drag_handle(&dft, project, &b, DragRequest { revision: d.revision, handle: "move".into(), to_in: [mv[0] + 24.0, mv[1], mv[2]] }).unwrap();
     let z = w.draft.thing_props(&dft, project, &col.id).unwrap().sizing.unwrap();
     assert!(z.recheck, "{z:?}");
+}
+
+/// ADR 0182: a partition under a floor takes nothing off the walls and beams
+/// that hold it until someone says it bears, and then only where it stands.
+#[test]
+fn a_partition_takes_no_load_off_what_holds_the_floor() {
+    use ses_view::lvec::LVec3;
+    let mut w = world();
+    let (eng, dft, project) = job(&w);
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone()).with_building(Arc::new(OneFloor));
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let q = ses_units::length::Q_PER_IN as f64;
+    let flat = |z: f64| ses_view::DrawPlane { zero: LVec3::from_q(glam::DVec3::new(0.0, 0.0, z * q)), u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] };
+    let mut d = w.draft.drawn_model(&dft, project).unwrap();
+    let mut add = |proto: &str, points: Vec<[f64; 2]>, z: f64| -> String {
+        let old: Vec<String> = d.things.iter().map(|t| t.id.clone()).collect();
+        d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: proto.into(), on: String::new(), outline: proto == "generic/floor", points, plane: Some(flat(z)) }).unwrap();
+        d.things.iter().find(|t| t.proto.as_deref() == Some(proto) && !old.contains(&t.id)).unwrap().id.clone()
+    };
+    // Outer walls at x = 0 and 384, a beam between them at 192, one
+    // partition at 96 the whole way and a short one at 288.
+    let wall = |x: f64, to: f64| vec![[x, 0.0], [x, to]];
+    let a = add("generic/wall", wall(0.0, 144.0), 0.0);
+    add("generic/wall", wall(384.0, 144.0), 0.0);
+    let long = add("generic/wall", wall(96.0, 144.0), 0.0);
+    let short = add("generic/wall", wall(288.0, 36.0), 0.0);
+    let beam = add("generic/beam", wall(192.0, 144.0), 96.125);
+    add("generic/floor", vec![[-6.0, 0.0], [384.0, 0.0], [384.0, 144.0], [-6.0, 144.0]], 108.0);
+    let live = |id: &str| {
+        let l = w.draft.thing_props(&dft, project, id).unwrap().loads.unwrap();
+        (l.lines.iter().filter(|x| x.load == "L").filter_map(|x| x.plf).sum::<f64>() * 12.0 / 40.0, l.notes)
+    };
+    let near = |v: f64, want: f64| assert!((v - want).abs() < 6.0, "{v} in, not {want}");
+    // Half way to the outer walls, not to the partitions; and it says so.
+    let (b, notes) = live(&beam);
+    near(b, 192.0);
+    assert!(notes.iter().any(|n| n.contains("nobody said is bearing")), "{notes:?}");
+    near(live(&a).0, 99.0);
+    // Verifying says an outer wall bears, and does not say so of a partition.
+    let ask = |id: &str| {
+        let revision = w.draft.drawn_model(&dft, project).unwrap().revision;
+        let v = w.draft.verify_thing(&eng, project, id, crate::dto::VerifyRequest { revision, on: true }).unwrap();
+        (v.things.iter().find(|t| t.id == id).unwrap().systems.clone(), v.notes)
+    };
+    assert_eq!(ask(&a).0, [ses_ports::SystemFunction::Bearing]);
+    let (systems, notes) = ask(&long);
+    assert!(systems.is_empty() && notes[0].contains("may be a partition"), "{notes:?}");
+    ask(&beam);
+    let again = || w.draft.drawn_model(&dft, project).unwrap().things.into_iter().find(|t| t.id == beam).unwrap().verified.unwrap().again;
+    assert_eq!(again(), None);
+    near(live(&beam).0, 192.0);
+    // Said to bear, the long one halves that side. The short one stands
+    // under a part of the beam's length only, and the rest governs.
+    let rev = w.draft.drawn_model(&dft, project).unwrap().revision;
+    w.draft.set_system(&dft, project, SetSystemRequest { revision: rev, things: vec![long, short], function: ses_ports::SystemFunction::Bearing, on: true }).unwrap();
+    let (b, notes) = live(&beam);
+    near(b, 144.0);
+    assert!(!notes.iter().any(|n| n.contains("nobody said")), "{notes:?}");
+    near(live(&a).0, 51.0);
+    assert!(again().unwrap().contains("What it carries changed"));
 }
 
 /// Timing of a drafting session (run with --ignored --nocapture).

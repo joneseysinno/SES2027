@@ -151,6 +151,9 @@ pub struct FootingInput {
 
     /// Widest footing the sizing table may use, ft. Zero: any.
     pub max_width_ft: f64,
+    /// The sheet picks the size: the least concrete that works. Off once an engineer picks one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub follow: bool,
     /// ASCE 7 edition key of the load combinations (`asce-7-22`): the
     /// project's. Empty means the SES default.
     pub asce7: String,
@@ -207,6 +210,7 @@ impl Default for FootingInput {
             points: Vec::new(),
             top_bars: 1.0,
             max_width_ft: 0.0,
+            follow: false,
             asce7: String::new(),
             own: own::OwnValues::default(),
         }

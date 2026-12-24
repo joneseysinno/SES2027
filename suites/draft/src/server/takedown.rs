@@ -92,6 +92,94 @@ impl DrawnLoads {
         Store::trusted(self.graph.as_ref()).load(&nobody, project)
     }
 
+    /// What things drawn in the 3D window carry, from what bears on them
+    /// (ADR 0110, 0180). Of several on one sheet, the worst.
+    fn in_window(&self, project: NodeRef, model: &Model, root: &ThingId, things: &[NodeRef], what: &str) -> SesResult<Supplied> {
+        use crate::drawn::loads::{Area, Loads, Tributary, loads, over_opening, worst};
+        let sub = sub_model(model, root);
+        let lib = ses_system::load(self.graph.as_ref()).ok().filter(|l| !l.kinds.is_empty()).or_else(|| ses_system::builtin().ok()).unwrap_or_else(|| ses_system::Library::new(Vec::new()));
+        let solved = ses_system::solve(&sub, &lib);
+        let surfaces: Vec<Area> = self.building.surface_loads(project)?.into_iter().map(|a| Area { id: a.id, kind: a.kind, name: a.name, psf: a.psf }).collect();
+        let bearing = super::systems::bearing(self.graph.as_ref(), project)?;
+        let name = |id: &ThingId| sub.get(id).map_or_else(|| id.to_string(), |t| t.name.clone());
+        let beam = what.starts_with("beam/");
+        let mut all: Vec<Loads> = Vec::new();
+        let mut from = BTreeSet::new();
+        for id in things.iter().map(|n| ThingId::new(n.to_string())).filter(|i| sub.get(i).is_some()) {
+            let hole = sub.get(&id).is_some_and(|t| crate::scene::is_hole(t.kind.as_str()));
+            let l = if hole {
+                over_opening(&sub, &solved, &surfaces, &bearing, &id).ok_or_else(|| SesError::Invalid(format!("{} is not in a wall", name(&id))))?
+            } else {
+                loads(&sub, &solved, &surfaces, &bearing, &id)
+            };
+            if beam && !hole {
+                let n = l.places;
+                if n != 2 {
+                    return Err(SesError::Invalid(format!("{} bears on {n} things. SES sizes a beam between two supports: put one under each end, or split it over the middle one.", name(&id))));
+                }
+                let past = l.first_in.max(l.length_in - l.span_in - l.first_in);
+                if past > 12.0 {
+                    return Err(SesError::Invalid(format!("{} runs {:.1} ft past a support. Start its sheet by hand, with the overhang.", name(&id), past / 12.0)));
+                }
+            }
+            from.extend(l.read.iter().cloned());
+            all.push(if beam { l } else { l.heaviest_foot() });
+        }
+        // A beam's size is used at all of them; of the rest, the heaviest.
+        let l = if beam { worst(all) } else { all.into_iter().max_by(|a, b| a.totals().values().sum::<f64>().total_cmp(&b.totals().values().sum::<f64>())) };
+        let l = l.ok_or_else(|| SesError::Invalid("None of the members on this sheet can be found in the drawing.".into()))?;
+        let ft = |v: f64| (v / 12.0 * 1000.0).round() / 1000.0;
+        // Rows with the same source and area are one, a case for each load.
+        let mut rows: Vec<TypedLoad> = Vec::new();
+        let mut put = |from: &ThingId, area: Option<&Tributary>, load: &str, amount: f64, unit: &str, x_ft: Option<f64>, part: Option<[f64; 2]>| {
+            let mut r = TypedLoad { label: name(from), drawn: true, x_ft, from_ft: part.map(|p| p[0]), to_ft: part.map(|p| p[1]), ..Default::default() };
+            let (mut amount, mut unit) = (amount, unit);
+            if let Some(a) = area
+                && let Some(s) = surfaces.iter().find(|s| s.id == a.surface)
+            {
+                r.source = source_building().to_string();
+                r.surface_id = s.id.clone();
+                r.width_ft = ft(a.width_in);
+                r.height_ft = (a.length_in > 0.0).then(|| ft(a.length_in));
+                r.label = format!("{}: {}", r.label, s.name);
+                (amount, unit) = (s.psf.iter().find(|(l, _)| l == load).map_or(0.0, |p| p.1), "psf");
+            }
+            let key = |o: &TypedLoad| (o.label.clone(), o.surface_id.clone(), o.width_ft.to_bits(), [o.height_ft, o.x_ft, o.from_ft, o.to_ft].map(|v| v.map(f64::to_bits)));
+            match rows.iter_mut().find(|o| key(o) == key(&r) && o.amount(load).is_none()) {
+                Some(o) => o.cases.push(CaseAmount::new(load, amount, unit)),
+                None => {
+                    r.cases = vec![CaseAmount::new(load, amount, unit)];
+                    rows.push(r);
+                }
+            }
+        };
+        match what {
+            "beam/span_ft" => {}
+            "beam/loads" | "wall/areas" | "wall/top" => {
+                for u in &l.uniform {
+                    let part = u.part.map(|p| p.map(|x| ft((x - l.first_in).clamp(0.0, l.span_in))));
+                    if part.is_none_or(|[a, b]| b - a > 0.01) {
+                        put(&u.from, u.area.as_ref(), &u.load, u.plf, "plf", None, part);
+                    }
+                }
+                // A foot of a wall or a strip has no place for a point load;
+                // verifying it says so.
+                for q in l.points.iter().filter(|_| beam) {
+                    let x = ((q.at_in - l.first_in) / 12.0).clamp(0.0, l.span_in / 12.0);
+                    put(&q.from, None, &q.load, q.lb, "lb", Some((x * 1000.0).round() / 1000.0), None);
+                }
+            }
+            "post/areas" | "pad/areas" => {
+                for q in &l.points {
+                    put(&q.from, q.area.as_ref(), &q.load, q.lb, "lb", None, None);
+                }
+            }
+            _ => return Err(SesError::Invalid(format!("\"{PREFIX}{what}\" is not something the drawing works out"))),
+        }
+        let value = if what == "beam/span_ft" { ft(l.span_in).into() } else { serde_json::to_value(rows).map_err(|e| SesError::Internal(e.to_string()))? };
+        Ok(Supplied { value, from: nodes(&from)? })
+    }
+
     /// The openings drawn in `walls`. One sheet can only read them for
     /// walls that have the same ones: no wall of several is the worst.
     fn openings(&self, walls: &[NodeRef]) -> SesResult<Supplied> {
@@ -221,7 +309,11 @@ impl ThingReader for DrawnLoads {
         let Some(first) = things.first() else { return Ok(None) };
         let project = self.things.project_of(*first)?;
         let saved = self.load(project)?;
-        let sub = takeoff_of(&saved.model, &ThingId::new(first.to_string()))?;
+        let one = ThingId::new(first.to_string());
+        if let Some(m) = super::DraftService::model_id(&saved).filter(|m| saved.model.within(&one, m)) {
+            return self.in_window(project, &saved.model, &m, things, what).map(Some);
+        }
+        let sub = takeoff_of(&saved.model, &one)?;
         let lib = ses_system::load(self.graph.as_ref()).ok().filter(|l| !l.kinds.is_empty()).or_else(|| ses_system::builtin().ok()).unwrap_or_else(|| ses_system::Library::new(Vec::new()));
         let t = Takedown::new(&sub, &ses_system::solve(&sub, &lib));
         let surfaces = self.building.surface_loads(project)?;

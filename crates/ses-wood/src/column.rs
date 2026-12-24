@@ -287,6 +287,9 @@ pub struct WoodColumnInput {
     /// level, psf, over `wind_width_ft` of wall.
     pub wind_psf: f64,
     pub wind_width_ft: f64,
+    /// The sheet picks the size: the smallest post that works. Off once an engineer picks one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub follow: bool,
     /// ASCE 7 edition of the load combinations (`asce-7-22`): the project's.
     pub asce7: String,
 }
@@ -341,6 +344,7 @@ impl Default for WoodColumnInput {
             ecc_share: 1.0,
             wind_psf: 0.0,
             wind_width_ft: 0.0,
+            follow: false,
             asce7: crate::combos::DEFAULT_ASCE7.into(),
         }
     }

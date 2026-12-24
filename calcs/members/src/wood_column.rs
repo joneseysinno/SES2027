@@ -120,13 +120,15 @@ impl Method for WoodColumnCalc {
         ses_calc::schema::set(input, path, value)
     }
 
+    /// A sheet that follows takes the smallest post that works (ADR 0180).
+    fn follow(&self, inputs: Inputs<'_>, _tries: Option<&[Value]>) -> Option<Value> {
+        let input = with_project(&inputs).ok().filter(|i| i.follow)?;
+        let best = ses_wood::column::optimize(&input)?.pick;
+        (best != input.pick()).then(|| serde_json::to_value(input.with_pick(&best)).ok()).flatten()
+    }
+
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let mut input: WoodColumnInput = inputs.parse()?;
-        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
-            input.asce7 = k;
-        }
-        refresh(&mut input.areas, &inputs);
-        refresh(&mut input.axial, &inputs);
+        let input = with_project(&inputs)?;
         let result = check_and_optimize(&input).map_err(CalcError::Invalid)?;
         let gov = governing(&result);
         Ok(Outcome::of(&result)?.governing(gov).passes(result.passes))
@@ -181,6 +183,7 @@ impl Method for WoodColumnCalc {
     /// engineer's goes with the member it was typed for.
     fn edit(&self, input: &mut Value, path: &str, value: Value) {
         ses_calc::schema::set(input, path, value.clone());
+        crate::keep_typed(input, path, CHOICE);
         if path == "/kind" {
             match value.as_str() {
                 Some("glulam") => {
@@ -238,6 +241,16 @@ pub fn governing(r: &WoodColumnResult) -> Vec<Governing> {
             Governing::new("Uplift tension", up, up <= 1.0)
         }))
         .collect()
+}
+
+fn with_project(inputs: &Inputs<'_>) -> Result<WoodColumnInput, CalcError> {
+    let mut input: WoodColumnInput = inputs.parse()?;
+    if let Some(k) = ses_criteria::bound_asce7(inputs) {
+        input.asce7 = k;
+    }
+    refresh(&mut input.areas, inputs);
+    refresh(&mut input.axial, inputs);
+    Ok(input)
 }
 
 /// Tributary rows from a building surface or a diaphragm follow it.

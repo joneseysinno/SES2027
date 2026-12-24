@@ -362,6 +362,13 @@ impl DraftService {
             .collect())
     }
 
+    /// A value of a find: what a person set, else what was read.
+    pub(super) fn find_value(&self, find: NodeRef, key: &str) -> SesResult<Option<String>> {
+        let Some(r) = self.graph.get_cbor::<FindRec>(&find)? else { return Ok(None) };
+        let set = r.set_values().into_iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        Ok(set.or_else(|| r.props.iter().find(|p| p.key == key).map(|p| p.value.clone())).filter(|v| !v.is_empty()))
+    }
+
     /// The drawing set a find is in.
     pub(super) fn scan_of_find(&self, find: NodeRef) -> SesResult<NodeRef> {
         let view = self.others(find, kinds::FIND, "find", "view")?.first().map(|(v, _)| *v).ok_or_else(|| SesError::NotFound("That find is in no view".into()))?;
@@ -2007,7 +2014,12 @@ impl DraftService {
     /// The analysis sheet that sizes a piece, and the sizes it offers.
     fn sizing(&self, p: &Principal, id: NodeRef, piece: &str) -> SesResult<(ses_ports::MemberCheck, ses_ports::Sizes)> {
         let thing = self.built_piece(p, id, piece)?;
-        let checks = self.members.checks(thing)?;
+        let drawn = self.drawn(p, id)?;
+        let find = drawn.things.iter().find(|(_, t)| t.as_str() == piece).map(|(f, _)| *f);
+        let checks = match find.and_then(|f| drawn.checks.get(&f)) {
+            Some(c) => c.clone(),
+            None => self.members.checks(thing)?,
+        };
         if checks.is_empty() {
             return Err(bad("No analysis sheet sizes this piece yet. Press Run member checks first."));
         }
@@ -2135,8 +2147,8 @@ impl DraftService {
                     let wall = ids.iter().filter(header).filter_map(|i| Some(sub.get(i)?.body.sizes()[2].to_in_f64())).reduce(f64::min);
                     Marked::Beams { mark: mark.clone(), things: g.things.clone(), clear: ids.iter().any(|i| header(&i)), on_posts, fits_in: wall.or(on_posts.then_some(5.5)) }
                 }
-                1 => Marked::Posts { size: mark.clone(), things: g.things.clone() },
-                _ => Marked::Footings { mark: mark.clone(), things: g.things.clone(), pad: g.pad, width_in: num("width_in"), depth_in: num("depth_in"), bars: g.props.get("reinforcement").cloned().unwrap_or_default() },
+                1 => Marked::Posts { name: mark.clone(), size: Some(mark.clone()), things: g.things.clone() },
+                _ => Marked::Footings { mark: mark.clone(), things: g.things.clone(), pad: g.pad, flows: true, width_in: num("width_in"), depth_in: num("depth_in"), bars: g.props.get("reinforcement").cloned().unwrap_or_default() },
             };
             match self.members.start(p, project, &members) {
                 Ok(_) => started.push(mark.clone()),
@@ -2190,6 +2202,10 @@ impl DraftService {
         let model = crate::drawn::sub_model(&saved.model, &root);
         let solved = ses_system::solve(&model, &lib);
         let mut drawn = crate::scan::sheets::Drawn { made: BTreeMap::new(), checks: BTreeMap::new(), model, solved, things: BTreeMap::new(), picks: self.picks(id)?, preview: false, unchecked: Default::default() };
+        let verified = match Self::model_id(&saved) {
+            Some(m) => self.verified_in(project, &crate::drawn::sub_model(&saved.model, &m))?,
+            None => BTreeMap::new(),
+        };
         for (_, _, finds) in self.scan_tree(id)? {
             for (f, _) in finds {
                 let Some((t, _)) = self.others(f, kinds::MADE, "find", "thing")?.into_iter().next() else { continue };
@@ -2198,7 +2214,7 @@ impl DraftService {
                 let same = |x: &Thing| x.id != first.id && saved.model.within(&x.id, &root) && x.props.get("scan.key") == first.props.get("scan.key") && x.props.get("scan.sheet") == first.props.get("scan.sheet") && x.kind == first.kind;
                 let mut all = vec![first.props.clone()];
                 all.extend(saved.model.things.iter().filter(|x| same(x)).map(|x| x.props.clone()));
-                let checks = self.members.checks(t)?;
+                let checks = self.checks_of_find(f, &verified, t)?;
                 if !checks.is_empty() {
                     drawn.checks.insert(f, checks);
                 }

@@ -212,10 +212,3 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 fax = "0.2"
 # The original sheet, drawn faintly behind what was read (ADR 0173).
 hayro = "0.10"
-
-# The unpublished infinite-db 0.7.0 and reader 0.3.0, with encryption
-# (infinitedb PR 41). Remove once they are on crates.io.
-[patch.crates-io]
-infinite-db = { git = "https://github.com/joneseysinno/infinitedb", rev = "0d0cf8795fc17f47abdb9de5508b6c0ec0c87d50" }
-infinite-db-reader = { git = "https://github.com/joneseysinno/infinitedb", rev = "0d0cf8795fc17f47abdb9de5508b6c0ec0c87d50" }
-infinite-db-vkey = { git = "https://github.com/joneseysinno/infinitedb", rev = "0d0cf8795fc17f47abdb9de5508b6c0ec0c87d50" }
