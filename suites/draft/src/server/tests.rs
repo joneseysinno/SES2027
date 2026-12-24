@@ -1417,7 +1417,7 @@ fn a_read_set_proposes_its_structure_and_draws_sheets() {
     // The sheets are made from the drawing (ADR 0066): foundation, roof
     // framing, schedules; the stair was not checked, so not built, so it
     // has no sheet; R2 was not built, so the roof sheet does not show it.
-    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let sheets = w.draft.scan_sheets(&eng, id, false).unwrap();
     let names: Vec<&str> = sheets.iter().map(|s| s.title.as_str()).collect();
     assert_eq!(names, vec!["FOUNDATION PLAN", "ROOF FRAMING", "SCHEDULES & NOTES"]);
     assert!(sheets[0].svg.contains("FTG1<") || sheets[0].svg.contains(">FTG1"), "a built footing carries no ?");
@@ -1438,7 +1438,7 @@ fn framing_is_drawn_by_hand_and_the_sheets_follow_the_drawing() {
     let id = scan.summary.id;
     let plan = &scan.views[0];
     // Nothing built yet: no sheets, and it says why.
-    let err = w.draft.scan_sheets(&eng, id).unwrap_err();
+    let err = w.draft.scan_sheets(&eng, id, false).unwrap_err();
     assert!(format!("{err:?}").contains("Build first"), "{err:?}");
     let r = w.draft.get_review(&dft, id).unwrap();
     // Framing before a proposal is refused with what to do.
@@ -1474,7 +1474,7 @@ fn framing_is_drawn_by_hand_and_the_sheets_follow_the_drawing() {
     let sys = things_of(&w, &eng, project);
     assert!(sys.model.things.iter().any(|t| t.props.get("scan.key").map(String::as_str) == Some("RN1") && t.kind.as_str() == "member/beam/rafter"));
     assert!(sys.model.things.iter().any(|t| t.props.get("scan.key").map(String::as_str) == Some("BN1") && t.kind.as_str() == "member/beam"));
-    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let sheets = w.draft.scan_sheets(&eng, id, false).unwrap();
     let all: String = sheets.iter().map(|s| s.svg.as_str()).collect();
     assert!(all.contains(">RN1<") && all.contains(">BN1<"), "what was drawn is on the sheets");
     assert!(!all.contains(">R1<") && !all.contains("FTG1"), "unchecked proposals are not in the drawing, so not on the sheets");
@@ -1690,7 +1690,7 @@ fn the_learner_remembers_an_office() {
     }
     let saved = w.draft.save_review(&dft, two.summary.id, Some(r.revision), review).unwrap();
     w.draft.build_scan(&dft, two.summary.id, Some(saved.revision)).unwrap();
-    let sheets = w.draft.scan_sheets(&dft, two.summary.id).unwrap();
+    let sheets = w.draft.scan_sheets(&dft, two.summary.id, false).unwrap();
     assert!(!sheets.is_empty() && sheets[0].svg.contains(&pen), "{pen}");
     let pr = w.draft.edit_profile(&dft, office, None, EditProfile { name: Some("Anderson".into()), ours: Some(true) }).unwrap();
     assert!(pr.ours && pr.name == "Anderson");
@@ -1756,7 +1756,7 @@ fn an_added_opening_gets_a_header_and_plans_carry_their_framing() {
     }
     let saved = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
     w.draft.build_scan(&dft, id, Some(saved.revision)).unwrap();
-    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let sheets = w.draft.scan_sheets(&eng, id, false).unwrap();
     let roof = sheets.iter().find(|s| s.title == "ROOF FRAMING").unwrap();
     assert!(roof.svg.matches("class=\"rafter\"").count() + roof.svg.matches("class=\"truss\"").count() > 10, "members drawn one by one");
 }
@@ -3887,7 +3887,7 @@ fn an_engineers_framing_plan_is_used_as_drawn() {
     let gap = called("Beam B2-2").place.as_ref().unwrap().gap;
     assert_eq!(gap.to_in_f64(), crate::scan::WALL_HEIGHT * 12.0, "on top of the walls, not on the floor");
 
-    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let sheets = w.draft.scan_sheets(&eng, id, false).unwrap();
     let sheet = |t: &str| &sheets.iter().find(|s| s.title == t).unwrap().svg;
     let roof = sheet("ROOF FRAMING");
     assert!(roof.contains(">B2-1<") && roof.contains(">B2-2") && roof.contains("JOISTS @ 24"), "{roof}");

@@ -12,6 +12,7 @@ pub const STYLE: &str = r#"
 .ses-page { background: #fff; }
 .ses-page text { font-family: "Arial Narrow", Arial, Helvetica, sans-serif; fill: #111; }
 .ses-page path { fill: none; stroke: #111; stroke-width: 0.006; stroke-linejoin: miter; }
+.ses-page .label { stroke: #fff; stroke-width: 0.03; paint-order: stroke; }
 .ses-page .bearing { fill: #d9d9d9; stroke-width: 0.008; fill-rule: evenodd; }
 .ses-page .wall { fill: #fff; stroke-width: 0.008; }
 .ses-page .rim { stroke-width: 0.006; }
@@ -35,6 +36,11 @@ pub const STYLE: &str = r#"
 .ses-page .cutwall { fill: #fff; stroke-width: 0.016; }
 .ses-page .cutthin { fill: #fff; stroke-width: 0.01; }
 .ses-page .thin { stroke-width: 0.004; }
+.ses-page .above { stroke: #8a8a8a; stroke-width: 0.005; }
+.ses-page .ghost { stroke: #9db7d5; stroke-width: 0.006; }
+.ses-page .ghost.piece { fill: #dbe8f6; fill-opacity: 0.6; }
+.ses-page .hit { stroke: #000; stroke-opacity: 0; stroke-width: 0.12; stroke-dasharray: none; }
+.ses-page .ghost.hit { fill: #fff; fill-opacity: 0; stroke: none; pointer-events: all; }
 .ses-page .finish { stroke-width: 0.004; stroke-dasharray: 0.03 0.02; }
 .ses-page .beyond { stroke-width: 0.005; }
 .ses-page .truss-line, .ses-page .rafter-line { stroke-width: 0.012; }

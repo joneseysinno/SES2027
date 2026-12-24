@@ -1,31 +1,30 @@
 //! Structural sheets for a read drawing set (ADR 0052): a foundation plan,
-//! a framing plan for each floor above the lowest, a roof framing plan,
-//! and a sheet of schedules and notes, in the office style of the other
-//! drafting sheets (36" x 24", 1/4" = 1'-0").
+//! a framing plan for each floor that has framing, a roof framing plan,
+//! stairs, and a sheet of schedules and notes, in the office style of the
+//! other drafting sheets (36" x 24", 1/4" = 1'-0").
 //!
-//! Every line is drawn from the graph: the walls from the plans' finds as
-//! checked, the structure from the proposed finds (the structural layout
-//! view) with the kind a person settled on. Rejected finds are not drawn;
-//! unchecked ones are drawn with a `?` after their mark, and the sheets say
-//! how many are still unchecked.
+//! The plans are drawn from the built things where they stand in the model
+//! ([`super::plan`]), and what each shows is what holds its floor or roof up
+//! ([`super::holds`], ADR 0165). The stairs and schedules read the finds,
+//! with the built things' sizes over them (ADR 0066).
 //!
-//! The sheets a person gets are made from the drawing (ADR 0066): with a
-//! [`Drawn`], only what the takeoff built is drawn (the walls, openings,
-//! footings, joists, trusses, rafters and beams in the drafting window), at
-//! the sizes, spacing and pitch the built things carry. Without one (a
-//! preview, the tests) they show the whole proposal.
+//! [`preview`] builds a proposal nobody has checked, for the example tool
+//! and the tests: its pieces have a `?` after their mark.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::{MemberCheck, NodeRef};
+use ses_system::{Library, Model, Solved, ThingId, builtin, solve};
 
 use crate::tree::sheet::{Group, Page, Path, Text, View, page};
 
 use super::frame::{self, FrameStorey, Proposal};
-use super::{FindShape, ScanReview, ScanViewDto, SetFactsDto, Status, is_layout};
+use super::holds::{self, Pick, Sheet};
+use super::plan::Plans;
+use super::{BuildFind, BuildView, FindShape, LAYOUT_TITLE, ScanReview, ScanViewDto, SetFactsDto, Status, build, is_layout, storey_of};
 
 /// Paper text heights, in.
-const NOTE: f64 = 0.09;
+pub(super) const NOTE: f64 = 0.09;
 const LABEL: f64 = 0.11;
 
 /// A structural piece as drawn: the proposal with what a person decided.
@@ -39,12 +38,68 @@ pub struct Member {
 
 /// What the takeoff built: for each find that made things, the props of
 /// each thing it made, in piece order (a split roof makes one per piece).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Drawn {
     pub made: BTreeMap<NodeRef, Vec<BTreeMap<String, String>>>,
     /// What the analysis sheets say of the thing each find made, as they
     /// stand when the sheets are drawn (ADR 0158).
     pub checks: BTreeMap<NodeRef, Vec<MemberCheck>>,
+    /// The built things, and where each stands.
+    pub model: Model,
+    pub solved: Solved,
+    /// The thing each find made (its first piece).
+    pub things: BTreeMap<NodeRef, ThingId>,
+    /// What a person shows or hides, by the sheet's key.
+    pub picks: BTreeMap<String, Pick>,
+    /// A proposal, not the takeoff: nobody has checked these.
+    pub preview: bool,
+    pub unchecked: BTreeSet<ThingId>,
+}
+
+/// A sheet, and what a plan is about and shows (the stairs and the
+/// schedules follow no rule).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drawing {
+    pub page: Page,
+    pub about: Option<Sheet>,
+}
+
+/// The whole proposal built as a takeoff would be, with nothing saved.
+pub fn preview(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -> Drawn {
+    let roles = frame::wall_roles(views, review, facts);
+    let pick = |id| review.finds.iter().find(|p| p.id == id);
+    let mut unchecked = BTreeSet::new();
+    let mut set: Vec<BuildView> = views
+        .iter()
+        .filter(|v| !is_layout(&v.title))
+        .map(|v| {
+            let finds = v.finds.iter().filter(|f| pick(f.id).is_none_or(|p| p.status != Status::Rejected)).map(|f| {
+                let p = pick(f.id);
+                let mut props = f.props.clone();
+                props.extend(p.into_iter().flat_map(|p| p.set.clone()));
+                BuildFind { id: f.id, key: f.key.clone(), kind: p.map_or(&f.proposed, |p| &p.kind).clone(), shape: p.and_then(|p| p.moved.clone()).unwrap_or_else(|| f.shape.clone()), host: f.host, props, made: None, roles: roles.get(&f.id).map(|r| r.0) }
+            });
+            BuildView { title: v.title.clone(), sheet: v.sheet.clone(), size: v.size, finds: finds.collect(), offset: v.offset }
+        })
+        .collect();
+    // A proposal has no node yet; the build only tells its pieces apart.
+    let free = views.iter().flat_map(|v| &v.finds).map(|f| f.id.id).max().unwrap_or(0) + 1;
+    let finds = proposed(views, review, facts).0.into_iter().enumerate().map(|(i, m)| {
+        let id = NodeRef::new(ses_ports::spaces::SCAN_FIND.id, free + i as u128);
+        if m.status != Status::Confirmed {
+            unchecked.insert(ThingId::new(format!("new:scan:{id}")));
+        }
+        let mut props = m.p.props;
+        props.push(("plan".into(), m.p.plan));
+        BuildFind { id, key: m.p.key, kind: m.p.kind, shape: m.p.shape, host: m.p.host, props, made: None, roles: None }
+    });
+    set.push(BuildView { title: LAYOUT_TITLE.into(), sheet: String::new(), size: [0.0; 2], finds: finds.collect(), offset: [0.0; 2] });
+    let floors = set.iter().filter(|v| !is_layout(&v.title) && !v.finds.is_empty() && storey_of(&v.title).is_none_or(|s| s != 0 && s != 3)).count();
+    let built = build("Preview", ThingId::new("preview"), &ThingId::new("set"), &set, &frame::heights(facts, floors));
+    let mut model = Model { things: built.things };
+    model.things[0].parent = None;
+    let solved = solve(&model, &builtin().unwrap_or_else(|_| Library::new(Vec::new())));
+    Drawn { made: BTreeMap::new(), checks: BTreeMap::new(), solved, model, things: built.made.into_iter().collect(), picks: BTreeMap::new(), preview: true, unchecked }
 }
 
 /// What a built thing says about its framing wins over the find's own
@@ -159,25 +214,25 @@ fn proposed(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -> 
 }
 
 #[derive(Default)]
-struct Pen {
+pub(super) struct Pen {
     g: Group,
 }
 
 impl Pen {
-    fn new(node: &str) -> Self {
+    pub(super) fn new(node: &str) -> Self {
         Pen { g: Group { node: node.into(), ..Default::default() } }
     }
-    fn line(&mut self, a: [f64; 2], b: [f64; 2], class: &str) {
+    pub(super) fn line(&mut self, a: [f64; 2], b: [f64; 2], class: &str) {
         self.g.paths.push(Path { pts: vec![a, b], class: class.into(), closed: false });
     }
-    fn rect(&mut self, r: [f64; 4], class: &str) {
+    pub(super) fn rect(&mut self, r: [f64; 4], class: &str) {
         let [x0, y0, x1, y1] = r;
         self.g.paths.push(Path { pts: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], class: class.into(), closed: true });
     }
-    fn text(&mut self, at: [f64; 2], text: impl Into<String>, size: f64, rotate: f64, anchor: &'static str) {
+    pub(super) fn text(&mut self, at: [f64; 2], text: impl Into<String>, size: f64, rotate: f64, anchor: &'static str) {
         self.g.texts.push(Text { at, text: text.into(), size, rotate, anchor, class: "note".into() });
     }
-    fn done(self) -> Group {
+    pub(super) fn done(self) -> Group {
         self.g
     }
 }
@@ -186,7 +241,7 @@ fn ft(v: f64) -> String {
     crate::expr::ft_in(v * 12.0)
 }
 
-fn upper(s: &str) -> String {
+pub(super) fn upper(s: &str) -> String {
     s.to_uppercase()
 }
 
@@ -197,10 +252,10 @@ fn wall_rect(w: &frame::FrameWall) -> [f64; 4] {
     [a[0].min(b[0]) - if w.runs_x { 0.0 } else { h }, a[1].min(b[1]) - if w.runs_x { h } else { 0.0 }, a[0].max(b[0]) + if w.runs_x { 0.0 } else { h }, a[1].max(b[1]) + if w.runs_x { h } else { 0.0 }]
 }
 
-fn walls(st: &FrameStorey, groups: &mut Vec<Group>, only_bearing_grey: bool) {
+fn walls(st: &FrameStorey, groups: &mut Vec<Group>) {
     for w in &st.walls {
         let mut p = Pen::new(&w.key);
-        let class = if w.bearing || !only_bearing_grey { "bearing" } else { "wall" };
+        let class = if w.bearing { "bearing" } else { "wall" };
         // Openings break the wall.
         let mut s = w.s0 - w.thk_in / 24.0;
         let end = w.s1 + w.thk_in / 24.0;
@@ -215,22 +270,13 @@ fn walls(st: &FrameStorey, groups: &mut Vec<Group>, only_bearing_grey: bool) {
         if end > s {
             p.rect(piece(s, end), class);
         }
-        if w.shear {
-            // A shear wall: its line dash-dotted down the middle, tagged.
-            let (a, b) = w.line();
-            p.line(a, b, "beam");
-            let c = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
-            let off = w.thk_in / 24.0 + 0.45;
-            let at = if w.runs_x { [c[0], c[1] - off - 0.1] } else { [c[0] + off, c[1]] };
-            p.text(at, format!("SW-{}", w.key), NOTE, if w.runs_x { 0.0 } else { 90.0 }, "middle");
-        }
         groups.push(p.done());
     }
 }
 
 /// A flight of stairs: its outline, an arrow up the way it climbs from its
 /// foot, and its stringers.
-fn stair(m: &Member, groups: &mut Vec<Group>) {
+pub(super) fn stair(m: &Member, groups: &mut Vec<Group>) {
     let b = m.p.shape.bounds();
     let mut p = Pen::new(&m.p.key);
     p.rect(b, "finish");
@@ -312,32 +358,15 @@ fn stair_section(m: &Member) -> View {
     View { title: format!("STAIR {} SECTION", m.p.key), scale: "1/2\" = 1'-0\"".into(), groups: vec![p.done()] }
 }
 
-/// Draw a proposed member where it belongs on a framing plan.
-fn framed(m: &Member, groups: &mut Vec<Group>) {
-    if m.p.kind.ends_with("stringer") {
-        stair(m, groups);
-    } else if matches!(m.p.shape, FindShape::Line { .. }) {
-        let what = m.p.prop("what").map(upper).unwrap_or_default();
-        beam(m, groups, &what);
-    } else {
-        let mut lines = vec![framing_words(m)];
-        lines.push(format!("SPAN {}", m.p.prop("span_ft").unwrap_or("?")));
-        if m.p.prop("supported") == Some("false") {
-            lines.push("CANTILEVER OR BEAM: BY ENGINEER".into());
-        }
-        bay(m, groups, &lines);
-    }
-}
-
 /// The lowest and leftmost thing drawn so far: what goes round the plan
 /// goes outside it.
-fn edge(r: [f64; 4], groups: &[Group]) -> [f64; 2] {
+pub(super) fn edge(r: [f64; 4], groups: &[Group]) -> [f64; 2] {
     groups.iter().flat_map(|g| &g.paths).flat_map(|p| &p.pts).fold([r[0], r[1]], |m, p| [m[0].min(p[0]), m[1].min(p[1])])
 }
 
 /// An overall dimension along the bottom (x) or left (y) of `r`, clear of
 /// everything drawn.
-fn dims(r: [f64; 4], groups: &mut Vec<Group>) {
+pub(super) fn dims(r: [f64; 4], groups: &mut Vec<Group>) {
     // A plan read from a PDF is good to a sixteenth or so; its overall size
     // is said to the quarter inch.
     let ft = |v: f64| ft((v * 48.0).round() / 48.0);
@@ -370,19 +399,19 @@ fn line_of(shape: &FindShape) -> Option<([f64; 2], [f64; 2], f64)> {
 }
 
 /// A footing or pad, dashed (it is below the slab), with its mark.
-fn footing(m: &Member, groups: &mut Vec<Group>) {
+pub(super) fn footing(m: &Member, groups: &mut Vec<Group>) {
     let mut p = Pen::new(&m.p.key);
     let b = m.p.shape.bounds();
     p.rect(b, "hidden");
     let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
     let horizontal = b[2] - b[0] >= b[3] - b[1];
-    let at = if horizontal { [c[0], b[3] + 0.5] } else { [b[2] + 0.5, c[1]] };
+    let at = if horizontal { [c[0], b[3] + 0.5] } else { [b[0] - 0.35, c[1]] };
     p.text(at, m.mark(), NOTE, if horizontal { 0.0 } else { 90.0 }, "middle");
     groups.push(p.done());
 }
 
 /// A member drawn as a line (header, lintel, ridge beam) with its mark.
-fn beam(m: &Member, groups: &mut Vec<Group>, label: &str) {
+pub(super) fn beam(m: &Member, groups: &mut Vec<Group>, label: &str) {
     let Some((a, b, w)) = line_of(&m.p.shape) else { return };
     let mut p = Pen::new(&m.p.key);
     p.line(a, b, "beam");
@@ -396,7 +425,7 @@ fn beam(m: &Member, groups: &mut Vec<Group>, label: &str) {
 
 /// A bay of joists, trusses or rafters: its outline dashed, an arrow the
 /// way they span, and the callout.
-fn bay(m: &Member, groups: &mut Vec<Group>, lines: &[String]) {
+pub(super) fn bay(m: &Member, groups: &mut Vec<Group>, lines: &[String]) {
     let b = m.p.shape.bounds();
     let mut p = Pen::new(&m.p.key);
     p.rect(b, "finish");
@@ -433,7 +462,7 @@ fn bay(m: &Member, groups: &mut Vec<Group>, lines: &[String]) {
     groups.push(p.done());
 }
 
-fn framing_words(m: &Member) -> String {
+pub(super) fn framing_words(m: &Member) -> String {
     let what = m.p.prop("what").unwrap_or("joist");
     let spacing = m.p.prop("spacing_in").unwrap_or("?");
     let noun = match what {
@@ -455,7 +484,7 @@ fn framing_words(m: &Member) -> String {
 }
 
 /// A hold-down: a filled mark at the wall's end, and the product.
-fn hold_down(m: &Member, groups: &mut Vec<Group>) {
+pub(super) fn hold_down(m: &Member, groups: &mut Vec<Group>) {
     let mut p = Pen::new(&m.p.key);
     let b = m.p.shape.bounds();
     p.rect(b, "cut");
@@ -464,7 +493,7 @@ fn hold_down(m: &Member, groups: &mut Vec<Group>) {
 }
 
 /// The words beside a single truss: what it is, and the force it drags.
-fn truss_words(m: &Member) -> String {
+pub(super) fn truss_words(m: &Member) -> String {
     let what = m.p.prop("what").map(upper).unwrap_or_else(|| "TRUSS".into());
     match m.p.prop("drag_k") {
         Some(k) => format!("{what} (\u{00b1}{k} K)"),
@@ -513,11 +542,20 @@ fn state(checks: &[&MemberCheck]) -> String {
     }
 }
 
+/// A thing's own checks, for the card beside a sheet: the size they give
+/// and whether it works.
+pub fn check_words(checks: &[MemberCheck]) -> String {
+    let all: Vec<&MemberCheck> = checks.iter().collect();
+    let sizes: BTreeSet<&str> = checks.iter().filter_map(|c| c.size.as_deref()).collect();
+    let size: String = sizes.iter().map(|s| format!("{s}: ")).collect();
+    format!("{size}{}", state(&all))
+}
+
 /// What sizes a mark and whether it works. One mark is one size wherever
 /// it is used, so its worst sheet speaks for it; the set's own schedule
 /// stands when no sheet does.
-fn sized(ms: &[&Member], drawn: Option<&Drawn>) -> (String, String) {
-    let checks: Vec<&MemberCheck> = ms.iter().filter_map(|m| drawn?.checks.get(&m.find?)).flatten().collect();
+fn sized(ms: &[&Member], drawn: &Drawn) -> (String, String) {
+    let checks: Vec<&MemberCheck> = ms.iter().filter_map(|m| drawn.checks.get(&m.find?)).flatten().collect();
     let scheduled = ms.iter().find_map(|m| m.p.prop("size"));
     if checks.is_empty() {
         return (scheduled.unwrap_or("NOT SIZED").to_string(), "NO CHECK LINKED".into());
@@ -534,7 +572,7 @@ fn sized(ms: &[&Member], drawn: Option<&Drawn>) -> (String, String) {
     let state = state(&checks);
     // The longest of the mark is the one a check must cover.
     let long = |m: &Member| m.p.prop("span_ft").or(m.p.prop("length_ft")).and_then(feet).unwrap_or(0.0);
-    let checked = |m: &&&Member| m.find.is_some_and(|f| drawn.is_some_and(|d| d.checks.contains_key(&f)));
+    let checked = |m: &&&Member| m.find.is_some_and(|f| drawn.checks.contains_key(&f));
     let most = ms.iter().map(|m| long(m)).fold(0.0, f64::max);
     let covered = ms.iter().filter(checked).map(|m| long(m)).fold(0.0, f64::max);
     let short = if covered + 0.05 < most { format!("; LONGEST ({}) NOT CHECKED", ft(most)) } else { String::new() };
@@ -554,12 +592,6 @@ fn feet(t: &str) -> Option<f64> {
     Some(f.parse::<f64>().ok()? + inches / 12.0)
 }
 
-/// The box round a storey's outline and every wall of it (an outline read
-/// as one box leaves out the bump-outs).
-fn overall(s: &FrameStorey) -> [f64; 4] {
-    s.walls.iter().map(wall_rect).fold(s.outline, |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
-}
-
 /// A view of notes: rows of text, top down, at the paper's note size. A
 /// row's cells are split on `|` and set in columns at `cols` (ft).
 fn notes_view(title: &str, rows: &[(bool, String)], cols: &[f64]) -> View {
@@ -576,17 +608,18 @@ fn notes_view(title: &str, rows: &[(bool, String)], cols: &[f64]) -> View {
 }
 
 /// The sheets.
-pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto, drawn: Option<&Drawn>) -> Vec<Page> {
+/// `more` also draws, faintly, what a person could still show.
+pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto, drawn: &Drawn, more: bool) -> Vec<Drawing> {
     let mut st = frame::storeys(views, review, facts);
     frame::mark_bearing(&mut st);
     let h = frame::heights(facts, st.iter().filter(|s| !s.foundation).count());
     let (mut ms, from_layout) = members(views, review, facts);
-    if let Some(d) = drawn {
-        only_drawn_storeys(&mut st, d);
-        ms = only_drawn(ms, d);
+    if !drawn.preview {
+        only_drawn_storeys(&mut st, drawn);
+        ms = only_drawn(ms, drawn);
     }
     let unchecked = ms.iter().filter(|m| m.status != Status::Confirmed).count();
-    let status_line = if drawn.is_some() {
+    let status_line = if !drawn.preview {
         format!("DRAWN FROM THE BUILT TAKEOFF: {} MEMBERS; SIZES BY THE ENGINEER OF RECORD", ms.len())
     } else if !from_layout {
         "PRELIMINARY: THE STRUCTURE IS PROPOSED AND NOT CHECKED YET (PROPOSE IT ON THE REVIEW SCREEN TO CHECK EACH PIECE)".to_string()
@@ -600,131 +633,44 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         return pages;
     }
 
-    // S-1 Foundation plan: the lowest storey's walls, footings, pads.
-    {
-        let low = &st[0];
-        let mut g = Vec::new();
-        walls(low, &mut g, true);
-        let pads_and_ftgs: Vec<&Member> = ms.iter().filter(|m| m.p.kind == "support/footing").collect();
-        for m in &pads_and_ftgs {
-            footing(m, &mut g);
-        }
-        for m in ms.iter().filter(|m| m.p.kind == "hardware/hold-down") {
-            hold_down(m, &mut g);
-        }
-        for m in ms.iter().filter(|m| m.p.plan == "foundation" && m.p.kind.starts_with("member/beam")) {
-            framed(m, &mut g);
-        }
-        let around = overall(low);
-        dims(around, &mut g);
-        let mut n = Pen::new("");
-        let x = around[0];
-        let y = edge(around, &g)[1] - 1.5;
-        let ftop = h.footing_top.map(|t| format!("T.O. FOOTING ELEV. {}", ft(t))).unwrap_or_else(|| "T.O. FOOTING: SEE SECTIONS".into());
-        let floor = h.floors.first().map(|f| format!("FINISH FLOOR ELEV. {}", ft(*f))).unwrap_or_default();
-        for (i, t) in [ftop, floor, "GREY: BEARING WALLS. WHITE: NOT STRUCTURAL. SW: SHEAR WALL. DASHED: FOOTINGS (SEE SCHEDULE).".to_string()].iter().filter(|t| !t.is_empty()).enumerate() {
-            n.text([x, y - i as f64 * 0.7], t.clone(), NOTE, 0.0, "start");
-        }
-        g.push(n.done());
-        let title = if low.foundation { "FOUNDATION PLAN".to_string() } else { format!("FOUNDATION PLAN (UNDER {})", upper(&low.title)) };
-        let mut p = page("S-1", "FOUNDATION PLAN", project, vec![View { title, scale: "1/4\" = 1'-0\"".into(), groups: g }], (1, 1));
-        p.subtitle = status_line.clone();
-        pages.push(p);
-    }
-
-    // S-2...: a framing plan for each floor above the lowest.
-    // The storey the roof sits on: the one the set's roof framing plan
-    // shows (a loft inside the trusses is above it), else the top one.
-    let under_roof = {
-        let mut n = vec![0usize; st.len()];
-        for m in frame::read_members(views, review, &st).iter().filter(|m| m.p.plan == "roof") {
-            n[m.storey] += 1;
-        }
-        let most = n.iter().copied().max().unwrap_or(0);
-        if most > 0 { n.iter().rposition(|c| *c == most).unwrap_or(st.len() - 1) } else { st.len() - 1 }
-    };
-    let mut sheet_no = 2;
-    for k in 1..st.len() {
-        let name = frame::floor_name(&st, k);
-        // A slab on grade, or a floor the roof's own trusses make, has no
-        // framing of its own to draw.
-        let read = ms.iter().any(|m| m.p.plan == "foundation" && m.p.prop("size.assumed").is_none());
-        if (k > under_roof || read) && !ms.iter().any(|m| m.p.plan == format!("floor:{name}")) {
-            continue;
-        }
-        let mut g = Vec::new();
-        walls(&st[k - 1], &mut g, true);
-        let mut o = Pen::new("");
-        if st[k].pieces.is_empty() {
-            o.rect(st[k].outline, "thin");
-        } else {
-            for r in &st[k].pieces {
-                o.rect(*r, "thin");
+    // A plan for each floor and the roof: what holds it up (ADR 0165).
+    let plans = Plans::new(&drawn.model, &drawn.solved, &drawn.unchecked, views, &drawn.things);
+    let mut sheet_no = 1;
+    for sheet in holds::sheets(&drawn.model, &drawn.solved, &drawn.picks) {
+        let key = sheet.about.key();
+        let traces = drawn.picks.get(&key).map(|p| p.trace.as_slice()).unwrap_or_default();
+        let mut g = plans.draw(&sheet, traces, more);
+        let storey = |f: &ThingId| st.iter().find(|s| s.views.iter().any(|v| views.iter().any(|x| x.id == *v && x.finds.iter().any(|d| drawn.things.get(&d.id) == Some(f)))));
+        let name = |f: &ThingId| storey(f).map(|s| s.title.clone()).or_else(|| drawn.model.get(f).map(|t| t.name.clone())).unwrap_or_default();
+        let (title, head, mut notes): (&str, String, Vec<String>) = match &sheet.about {
+            holds::About::Foundation(f) => {
+                let footing = h.footing_top.map(|t| format!("T.O. FOOTING ELEV. {}", ft(t))).unwrap_or_else(|| "T.O. FOOTING: SEE SECTIONS".into());
+                let floor = h.floors.first().map(|f| format!("FINISH FLOOR ELEV. {}", ft(*f))).unwrap_or_default();
+                let title = if st[0].foundation { "FOUNDATION PLAN".to_string() } else { format!("FOUNDATION PLAN (UNDER {})", upper(&name(f))) };
+                ("FOUNDATION PLAN", title, vec![footing, floor, "GREY: BEARING WALLS. SW: SHEAR WALL. DASHED: FOOTINGS (SEE SCHEDULE).".to_string()])
             }
-        }
-        g.push(o.done());
-        for m in ms.iter().filter(|m| m.p.plan == format!("floor:{name}")) {
-            framed(m, &mut g);
-        }
-        let below_title = st[k - 1].title.clone();
-        for m in ms.iter().filter(|m| m.p.plan == format!("walls:{below_title}")) {
-            beam(m, &mut g, "");
-        }
-        dims(overall(&st[k]), &mut g);
-        let floor = st[k].floor_ft.map(|f| format!(" (FINISH FLOOR ELEV. {})", ft(f))).unwrap_or_default();
-        let base = upper(&name).replace(" PLAN", "").trim().to_string();
-        let mut p = page(&format!("S-{sheet_no}"), "FLOOR FRAMING", project, vec![View { title: format!("{base} FRAMING PLAN{floor}"), scale: "1/4\" = 1'-0\"".into(), groups: g }], (1, 1));
-        p.subtitle = status_line.clone();
-        pages.push(p);
-        sheet_no += 1;
-    }
-
-    // Roof framing over the top storey.
-    {
-        let top = &st[under_roof];
-        let mut g = Vec::new();
-        walls(top, &mut g, true);
-        for m in ms.iter().filter(|m| m.p.plan == "roof") {
-            if matches!(m.p.shape, FindShape::Rect { .. }) {
-                let mut lines = vec![framing_words(m)];
-                if let Some(pt) = m.p.prop("pitch") {
-                    lines.push(format!("{pt}:12 PITCH"));
-                }
-                let mut e = Pen::new("");
-                e.rect(m.p.shape.bounds(), "roof");
-                g.push(e.done());
-                bay(m, &mut g, &lines);
-            } else if m.p.kind == "member/truss" {
-                beam(m, &mut g, &truss_words(m));
-            } else {
-                let mut words = Vec::new();
-                if let Some(d) = m.p.prop("depth_in") {
-                    words.push(format!("{d}\" DEEP"));
-                }
-                if m.p.prop("material") == Some("glulam") {
-                    words.push("GLULAM".into());
-                }
-                words.push("RIDGE BEAM".into());
-                beam(m, &mut g, &words.join(" "));
+            holds::About::Floor(f) => {
+                let at = storey(f).and_then(|s| s.floor_ft).map(|f| format!(" (FINISH FLOOR ELEV. {})", ft(f))).unwrap_or_default();
+                let base = upper(&name(f)).replace(" PLAN", "").trim().to_string();
+                ("FLOOR FRAMING", format!("{base} FRAMING PLAN{at}"), vec!["SHOWN: WHAT HOLDS UP OR BRACES THIS FLOOR.".to_string()])
             }
-        }
-        for s in &st[under_roof..] {
-            for m in ms.iter().filter(|m| m.p.plan == format!("walls:{}", s.title)) {
-                beam(m, &mut g, "");
+            holds::About::Roof => {
+                let top = h.wall_top.map(|t| format!(" (TOP OF WALL ELEV. {})", ft(t))).unwrap_or_default();
+                ("ROOF FRAMING", format!("ROOF FRAMING PLAN{top}"), vec!["SHOWN: WHAT HOLDS UP OR BRACES THE ROOF.".to_string()])
             }
+        };
+        let named = |why: fn(&holds::Why) -> bool| sheet.shown.iter().filter(|s| why(&s.why)).filter_map(|s| drawn.model.get(&s.id)).map(|t| upper(&t.name)).collect::<Vec<_>>().join(", ");
+        if sheet.shown.iter().any(|s| matches!(s.why, holds::Why::Lands(_) | holds::Why::Asked)) || !traces.is_empty() {
+            notes.push("LIGHT: STANDS ON THE FLOOR ABOVE, OR SHOWN FOR REFERENCE.".into());
         }
-        for (_, key, r) in &top.posts {
-            let mut p = Pen::new(key);
-            p.rect(*r, "cut");
-            let size = views.iter().flat_map(|v| &v.finds).find(|f| f.key == *key && top.posts.iter().any(|x| x.0 == f.id)).and_then(|f| f.prop("size"));
-            p.text([r[2] + 0.3, r[1] - 0.6], size.map(|z| format!("{z} POST")).unwrap_or_else(|| "POST".into()), NOTE, 0.0, "start");
-            g.push(p.done());
+        let loose = named(|w| *w == holds::Why::Loose);
+        if !loose.is_empty() {
+            notes.push(format!("CHECK: NOTHING DRAWN BEARS ON {loose}."));
         }
-        dims(overall(top), &mut g);
-        let wt = h.wall_top.map(|t| format!(" (TOP OF WALL ELEV. {})", ft(t))).unwrap_or_default();
-        let mut p = page(&format!("S-{sheet_no}"), "ROOF FRAMING", project, vec![View { title: format!("ROOF FRAMING PLAN{wt}"), scale: "1/4\" = 1'-0\"".into(), groups: g }], (1, 1));
+        plans.notes(&mut g, &notes);
+        let mut p = page(&format!("S-{sheet_no}"), title, project, vec![View { title: head, scale: "1/4\" = 1'-0\"".into(), groups: g }], (1, 1));
         p.subtitle = status_line.clone();
-        pages.push(p);
+        pages.push(Drawing { page: p, about: Some(sheet) });
         sheet_no += 1;
     }
 
@@ -754,11 +700,10 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
                     let (lo, hi) = if w.runs_x { (win[0], win[2]) } else { (win[1], win[3]) };
                     w.s0 = w.s0.max(lo);
                     w.s1 = w.s1.min(hi);
-                    w.shear = false;
                     w.openings.retain(|o| o.4 > w.s0 && o.3 < w.s1);
                     w.s1 > w.s0
                 });
-                walls(&cut, &mut g, true);
+                walls(&cut, &mut g);
             }
             stair(f, &mut g);
             for m in ms.iter().filter(|m| near(m) && (m.p.key == format!("SH{n}") || m.p.key.starts_with(&format!("ST{n}.")) || m.p.key == format!("FTG-S{n}"))) {
@@ -774,7 +719,7 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         let rows = flights.len();
         let mut p = page(&format!("S-{sheet_no}"), "STAIR FRAMING", project, views, (2, rows));
         p.subtitle = status_line.clone();
-        pages.push(p);
+        pages.push(Drawing { page: p, about: None });
         sheet_no += 1;
     }
 
@@ -809,7 +754,7 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         if !posts.is_empty() {
             hdr.push((true, "POST SCHEDULE".into()));
             for (size, ids) in &posts {
-                let checks: Vec<&MemberCheck> = ids.iter().filter_map(|i| drawn?.checks.get(i)).flatten().collect();
+                let checks: Vec<&MemberCheck> = ids.iter().filter_map(|i| drawn.checks.get(i)).flatten().collect();
                 hdr.push((false, format!("{}|{} PLACES||||{}", upper(size), ids.len(), state(&checks))));
             }
             hdr.push((false, String::new()));
@@ -891,13 +836,13 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         lv.push((false, "1. THIS STRUCTURE WAS READ FROM THE SET, OR PROPOSED BY SES WHERE THE SET SHOWS NONE, AND CHECKED PIECE BY PIECE.".into()));
         lv.push((false, "2. SIZES MARKED AS STARTING SIZES ARE TYPICAL VALUES; THE ENGINEER OF RECORD SIZES EVERY MEMBER.".into()));
         lv.push((false, format!("3. {status_line}.")));
-        if drawn.is_some_and(|d| !d.checks.is_empty()) {
+        if !drawn.checks.is_empty() {
             lv.push((false, "4. LOADS ON THE CHECKS ARE READ FROM THE FRAMING DRAWN: DEAD, LIVE AND BALANCED SNOW. DRIFTING, SLIDING AND UNBALANCED SNOW,".into()));
             lv.push((false, "    WIND UPLIFT AND TRUSS MAKER REACTIONS COUNT ONLY WHERE THE ENGINEER ADDED THEM TO THE SHEET.".into()));
         }
         let mut p = page(&format!("S-{sheet_no}"), "SCHEDULES & NOTES", project, vec![notes_view("SCHEDULES", &hdr, &[0.0, 3.0, 15.0, 20.0, 27.0, 33.0]), notes_view("LEVELS AND NOTES", &lv, &[0.0, 9.0, 15.0])], (2, 1));
         p.subtitle = status_line;
-        pages.push(p);
+        pages.push(Drawing { page: p, about: None });
     }
     pages
 }
@@ -909,7 +854,8 @@ mod tests {
     #[test]
     fn a_set_gets_foundation_framing_roof_and_schedule_sheets() {
         let (views, facts) = super::super::frame::tests_support::set();
-        let pages = structural_sheets("Test", &views, &ScanReview::default(), &facts, None);
+        let pages = structural_sheets("Test", &views, &ScanReview::default(), &facts, &preview(&views, &ScanReview::default(), &facts), false);
+        let pages: Vec<Page> = pages.into_iter().map(|d| d.page).collect();
         let titles: Vec<String> = pages.iter().map(|p| format!("{} {}", p.number, p.title)).collect();
         assert_eq!(titles, vec!["S-1 FOUNDATION PLAN", "S-2 FLOOR FRAMING", "S-3 ROOF FRAMING", "S-4 SCHEDULES & NOTES"]);
         let svg = crate::tree::svg::page_svg(&pages[0], None);
