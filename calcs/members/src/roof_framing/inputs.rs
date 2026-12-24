@@ -231,12 +231,12 @@ fn snow() -> Vec<InputSpec> {
             .example("0 with pg on the leeward side, for a narrow roof.")
             .code(asce("7.6.1", "Unbalanced snow loads for hip and gable roofs"))
             .when(unbalanced()),
-        num("/surcharge_psf", "Leeward surcharge", g, "psf", Dim::Pressure)
-            .help("hd γ / √S, on top of the leeward snow, next to the ridge.")
+        blank("/surcharge_psf", "Leeward surcharge", g, "psf", Dim::Pressure)
+            .help("hd γ / √S, on top of the leeward snow, next to the ridge. Blank takes the project's, where it has one roof that gives it; a gable does not pass without one.")
             .example("28 from the snow criteria sheet.")
             .code(asce("7.6.1", "Unbalanced snow loads for hip and gable roofs"))
             .when(unbalanced()),
-        num("/surcharge_ft", "Surcharge width from the ridge", g, "ft", Dim::Length)
+        blank("/surcharge_ft", "Surcharge width from the ridge", g, "ft", Dim::Length)
             .help("8/3 hd √S, measured level from the ridge.")
             .example("7 from the snow criteria sheet.")
             .code(asce("7.6.1", "Unbalanced snow loads for hip and gable roofs"))

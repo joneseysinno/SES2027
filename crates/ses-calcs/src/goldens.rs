@@ -651,7 +651,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 allowable_pressure_psf: c.materials.soil_bearing_psf,
                 fc: c.materials.concrete_fc_psi,
                 frost_in: c.soil.frost_depth_in.expect("Bailey's frost depth"),
-                sds: c.motion().values.expect("Bailey's seismic").sds,
+                sds: Some(c.motion().values.expect("Bailey's seismic").sds),
                 stem_ft: 26.0 / 12.0,
                 areas: vec![],
                 ..FootingInput::default()
@@ -894,7 +894,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     areas,
                     wall_psf: 12.0,
                     wind_block: block.into(),
-                    sds: c.motion().values.map_or(0.0, |s| s.sds),
+                    sds: c.motion().values.map(|s| s.sds),
                     asce7: c.asce7_key(),
                     ..Default::default()
                 };
@@ -940,7 +940,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     incised: true,
                     wall_psf: 45.0,
                     wind_psf: 10.0,
-                    sds: 1.0,
+                    sds: Some(1.0),
                     ..Default::default()
                 }),
             ));
@@ -948,6 +948,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             let own = StudInput {
                 openings: vec![Opening { label: "window".into(), width_ft: 5.0, kings: 2.0, trimmers: 1.0, dead_lb: 300.0, snow_lb: 600.0, ..Default::default() }],
                 own: OwnValues { fc: Some(1300.0), cp: Some(0.7), cl: Some(0.9), cb: Some(1.25), cd_wind: Some(1.33), why: "Site-graded studs.".into(), ..Default::default() },
+                sds: Some(0.0),
                 ..Default::default()
             };
             out.push(Case::new("engineers_own_values", to(own)));
@@ -983,8 +984,8 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             let great = In {
                 span_ft: 37.6,
                 slope_in12: 6.0,
-                surcharge_psf: s22("roof/great/pu_sur"),
-                surcharge_ft: s22("roof/great/pu_w"),
+                surcharge_psf: Some(s22("roof/great/pu_sur")),
+                surcharge_ft: Some(s22("roof/great/pu_w")),
                 wind_up_psf: -29.4,
                 wind_up_overhang_psf: Some(74.5), wind_corner_psf: Some(-33.6), wind_corner_overhang_psf: Some(85.1),
                 ..bailey.clone()
@@ -994,14 +995,14 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             // 7-22 sheet's, so the two runs differ in snow alone.
             out.push(Case::new(
                 "bailey_great_room_truss_2021",
-                to(In { snow_psf: s16("roof/great/ps"), surcharge_psf: s16("roof/great/pu_sur"), surcharge_ft: s16("roof/great/pu_w"), asce7: "asce-7-16".into(), ..great.clone() }),
+                to(In { snow_psf: s16("roof/great/ps"), surcharge_psf: Some(s16("roof/great/pu_sur")), surcharge_ft: Some(s16("roof/great/pu_w")), asce7: "asce-7-16".into(), ..great.clone() }),
             ));
             // The first truss of the east wing, 2 ft off the great room's
             // wall and along it: all of it is in the drift.
             let east = In {
                 span_ft: 34.3,
-                surcharge_psf: s22("roof/east/pu_sur"),
-                surcharge_ft: s22("roof/east/pu_w"),
+                surcharge_psf: Some(s22("roof/east/pu_sur")),
+                surcharge_ft: Some(s22("roof/east/pu_w")),
                 wind_up_psf: -27.7,
                 wind_up_overhang_psf: Some(70.4), wind_corner_psf: Some(-31.8), wind_corner_overhang_psf: Some(80.4),
                 step_at: StepAt::Beside,
@@ -1036,9 +1037,9 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 }),
             ));
             // A drift that runs into the member, on a step tall enough.
-            out.push(Case::new("truss_into_a_drift", to(In { span_ft: 24.0, slope_in12: 4.0, step_at: StepAt::Low, drift_psf: 60.0, drift_ft: 11.0, ice_psf: 60.0, ..In::default() })));
+            out.push(Case::new("truss_into_a_drift", to(In { span_ft: 24.0, slope_in12: 4.0, step_at: StepAt::Low, drift_psf: 60.0, drift_ft: 11.0, ice_psf: 60.0, surcharge_psf: Some(0.0), ..In::default() })));
             // What a stick-framed roof needs: rafter, hanger, ridge beam.
-            let rafter = In { kind: RoofKind::Rafter, span_ft: 12.0, slope_in12: 6.0, spacing_in: 16.0, ridge_span_ft: 14.0, surcharge_psf: 25.0, surcharge_ft: 6.0, snow_psf: 40.0, ..In::default() };
+            let rafter = In { kind: RoofKind::Rafter, span_ft: 12.0, slope_in12: 6.0, spacing_in: 16.0, ridge_span_ft: 14.0, surcharge_psf: Some(25.0), surcharge_ft: Some(6.0), snow_psf: 40.0, ..In::default() };
             out.push(Case::new("rafter_and_ridge", to(rafter.clone())));
             out.push(Case::new("rafter_kept_too_small", to(In { kept: true, nominal: Nominal::N2x6, wind_up_psf: 60.0, ridge_both_sides: false, ..rafter.clone() })));
             let mut own = In { kind: RoofKind::Jack, span_ft: 10.0, slope_in12: 3.0, lateral_along_lb: 60.0, lateral_across_lb: 40.0, overbuild_psf: 7.0, overbuild_from_ft: 4.0, step_at: StepAt::High, sliding_psf: 25.0, sliding_ft: 15.0, wind_up_psf: 45.0, ..In::default() };

@@ -116,6 +116,11 @@ fn from_project(list: &[CriteriaValueDto], own: Option<&str>) -> Vec<FromProject
         .collect()
 }
 
+/// The page's inputs are the member's own, even where they match the example
+/// (ADR 0166). Read by the page's result document.
+#[derive(Clone, Copy)]
+pub struct OwnValues(pub Signal<bool>);
+
 /// Save state for one analysis page.
 #[derive(Clone)]
 pub struct PageSave {
@@ -139,6 +144,7 @@ pub struct PageSave {
     /// The run waits on an upgrade: the page shows its inputs as today's
     /// method reads them, and nothing typed is saved until it is accepted.
     pub paused: Signal<bool>,
+    own: Signal<bool>,
     pub(crate) doc: Option<Doc<RunDraft>>,
     calculator: &'static str,
     api: ApiClient,
@@ -317,6 +323,34 @@ impl PageSave {
         rsx! { super::calc_status::CalcStatus { save: self.clone() } }
     }
 
+    /// Whether the page still holds the example it opened with (ADR 0166).
+    pub fn is_example(&self) -> bool {
+        !(self.own)()
+            && self.exprs.exprs.read().is_empty()
+            && self
+                .doc
+                .and_then(|d| d.get())
+                .map(|d| d.input)
+                // Still loading: the inputs the page opened with.
+                .or_else(|| (self.live)())
+                .is_some_and(|i| super::report::is_example(self.calculator, &i))
+    }
+
+    /// The example values are this member's own: the mark goes away.
+    pub fn use_values(&self) {
+        let (Some(doc), Some(id)) = (self.doc, (self.run_id)()) else { return };
+        let mut own = self.own;
+        doc.command(move |api, _rev| {
+            let id = id.clone();
+            async move {
+                let n = ses_calc_store::client::use_values(&api, &id).await?;
+                own.set(true);
+                let revision = n.revision;
+                Ok(Stored { doc: RunDto::from(n).into(), revision })
+            }
+        });
+    }
+
     /// Status chip and Save button for the header.
     pub fn status_bar(&self) -> Element {
         match self.doc {
@@ -454,6 +488,7 @@ pub fn use_page_save(
     let scope = use_project_scope();
     let tree_tick = try_use_context::<AnalysisTreeTick>().map(|t| t.0);
     let mut title = use_signal(|| default_title.to_string());
+    let mut own = use_context_provider(|| OwnValues(Signal::new(false))).0;
     let mut run_id = use_signal(|| None::<String>);
     let picked = use_signal(String::new);
     let mut live = use_signal(|| None::<Value>);
@@ -472,12 +507,14 @@ pub fn use_page_save(
             title.set(run.title.clone());
             run_id.set(seed_id.clone());
             paused.set(run.needs_upgrade);
+            own.set(run.own);
             live.set(Some(run.input.clone()));
             exprs.exprs.set(run.exprs.clone());
         } else {
             title.set(default_title.to_string());
             run_id.set(None);
             paused.set(false);
+            own.set(false);
             live.set(None);
             exprs.exprs.set(BTreeMap::new());
         }
@@ -541,6 +578,7 @@ pub fn use_page_save(
         uses,
         exprs,
         paused,
+        own,
         doc,
         calculator,
         api,

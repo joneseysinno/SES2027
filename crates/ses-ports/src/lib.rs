@@ -54,8 +54,8 @@ pub use roles::{Principal, Role};
 pub use shared::{ExpectVersion, ProjectSummary};
 pub use suite::{NavItem, ProjectSection, SuiteMeta};
 pub use systems::{BuildingSystem, NoSystems, SystemFunction, SystemSource, SystemThing};
-pub use things::{FlowEdge, Slot, SlotFeed, ThingAbout, ThingRead, ThingReader};
-pub use members::{MarkedBeam, MarkedBeams, MemberCheck, MemberChecks, NoMemberChecks};
+pub use things::{FlowEdge, Slot, SlotFeed, ThingAbout, ThingRead, ThingReader, Supplied};
+pub use members::{Marked, MemberCheck, MemberChecks, NoMemberChecks};
 pub use walls::{CornerStraps, Hold, NoWallChecks, WallCheck, WallChecks, WallHole};
 pub use work::{
     CorrectTime, EditTimer, LogTime, NewWorkTask, Prepared, ProjectAccess, ProjectBasics, ProjectWork,

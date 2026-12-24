@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use serde::Serialize;
 use serde_json::Value;
+use ses_calc::example::untouched;
 use ses_calc::schema::Schema;
 use ses_calc::sketch::View;
 use ses_calc::work::{Work, WorkStep};
@@ -15,6 +16,14 @@ use ses_calc::{Governing, Method, Outcome, fingerprint};
 use ses_report::slice::Kind;
 use ses_report::{Meta, OptionSheet, Report, ResultGraph, Sheet, Slice};
 use suite_analysis::dto::BookView;
+
+static METHODS: LazyLock<ses_calc::Registry> = LazyLock::new(ses_calcs::registry);
+
+/// Whether a saved calculator sheet is still the example it opened as. A
+/// criteria sheet never is: it starts empty.
+pub fn is_example(calculator: &str, input: &Value) -> bool {
+    !ses_criteria::is_criteria_sheet(calculator) && METHODS.get(calculator).is_some_and(|m| untouched(m.as_ref(), input))
+}
 
 #[derive(Clone, PartialEq, Default)]
 pub struct SheetDoc {
@@ -28,6 +37,8 @@ pub struct SheetDoc {
     pub project: String,
     pub engineer: String,
     pub fingerprint: String,
+    /// Nobody has typed on the sheet yet (ADR 0166).
+    pub example: bool,
     pub schema: Option<Schema>,
     pub input: Value,
     pub views: Vec<View>,
@@ -59,7 +70,16 @@ impl SheetDoc {
         if let Some(sk) = method.sketch(&input) {
             views.insert(0, View { id: "sketch".into(), title: "Drawing".into(), sketch: sk });
         }
+        // The page's expressions, when it keeps them.
+        let exprs = dioxus::prelude::try_consume_context::<ses_calc_ui::ExprStore>()
+            .map(|s| {
+                use dioxus::prelude::*;
+                s.exprs.peek().clone()
+            })
+            .unwrap_or_default();
+        let own = dioxus::prelude::try_consume_context::<super::page_save::OwnValues>().is_some_and(|o| (o.0)());
         SheetDoc {
+            example: !own && exprs.is_empty() && untouched(method, &input),
             title: title.to_string(),
             method_name: method.name().to_string(),
             method: method.id().to_string(),
@@ -72,13 +92,7 @@ impl SheetDoc {
             in_use: method.in_use(&input),
             input,
             views,
-            // The page's expressions, when it keeps them.
-            exprs: dioxus::prelude::try_consume_context::<ses_calc_ui::ExprStore>()
-                .map(|s| {
-                    use dioxus::prelude::*;
-                    s.exprs.peek().clone()
-                })
-                .unwrap_or_default(),
+            exprs,
             governing: Vec::new(),
             passes: None,
             work: Work::default(),
@@ -92,7 +106,6 @@ impl SheetDoc {
     /// A design criteria sheet's document. Its values name their sources, so
     /// it lists no inputs of its own.
     pub fn criteria(id: &str, c: &DesignCriteria, engineer: &str) -> SheetDoc {
-        static METHODS: LazyLock<ses_calc::Registry> = LazyLock::new(ses_calcs::registry);
         let method = METHODS.get(id).expect("every criteria sheet is a method");
         let (name, version) = (method.name().to_string(), method.version());
         let input = serde_json::to_value(c).unwrap_or_default();
@@ -112,6 +125,12 @@ impl SheetDoc {
             d.warnings = w.notes;
         }
         d.engineer(engineer)
+    }
+
+    /// For a page whose document is not the input as typed.
+    pub fn example(mut self, on: bool) -> Self {
+        self.example = on;
+        self
     }
 
     pub fn governing(mut self, g: Vec<Governing>, passes: Option<bool>) -> Self {
@@ -166,6 +185,7 @@ impl SheetDoc {
             date: ses_ui::today(),
             sheet: String::new(),
             fingerprint: self.fingerprint.clone(),
+            example: self.example,
         }
     }
 
@@ -187,7 +207,7 @@ impl SheetDoc {
     /// (ADR 0148).
     pub fn audit_file(&self, book: Option<&BookView>) -> String {
         let record = self.with_sheet(book, ses_report::audit::record);
-        ses_report::audit::file(&record, &self.input)
+        ses_report::audit::file(&record, &self.input, self.example)
     }
 
     fn with_sheet<T>(&self, book: Option<&BookView>, f: impl FnOnce(&Sheet) -> T) -> T {

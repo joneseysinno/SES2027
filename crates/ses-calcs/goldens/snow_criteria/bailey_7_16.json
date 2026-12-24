@@ -1,6 +1,6 @@
 {
   "method": "snow_criteria",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "input": {
     "adoption": "ibc2021",
     "building": {
@@ -1725,7 +1725,7 @@
                 "loc": "7.6.1",
                 "verify": true
               },
-              "concept": null,
+              "concept": "snow.unbalanced_width",
               "key": "roof/great/pu_w",
               "label": "Surcharge width from the ridge",
               "source": "8 √S hd / 3",
@@ -1927,7 +1927,7 @@
                 "loc": "7.6.1",
                 "verify": true
               },
-              "concept": null,
+              "concept": "snow.unbalanced_width",
               "key": "roof/east/pu_w",
               "label": "Surcharge width from the ridge",
               "source": "8 √S hd / 3",
@@ -2129,7 +2129,7 @@
                 "loc": "7.6.1",
                 "verify": true
               },
-              "concept": null,
+              "concept": "snow.unbalanced_width",
               "key": "roof/link/pu_w",
               "label": "Surcharge width from the ridge",
               "source": "8 √S hd / 3",
@@ -2470,7 +2470,7 @@
                 "loc": "7.6.1",
                 "verify": true
               },
-              "concept": null,
+              "concept": "snow.unbalanced_width",
               "key": "roof/master/pu_w",
               "label": "Surcharge width from the ridge",
               "source": "8 √S hd / 3",
@@ -2672,7 +2672,7 @@
                 "loc": "7.6.1",
                 "verify": true
               },
-              "concept": null,
+              "concept": "snow.unbalanced_width",
               "key": "roof/northeast/pu_w",
               "label": "Surcharge width from the ridge",
               "source": "8 √S hd / 3",

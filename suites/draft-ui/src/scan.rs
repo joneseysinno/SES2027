@@ -916,7 +916,7 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
     let start = move |_| {
         let api = api.clone();
         action.run(async move {
-            said.set(client::start_beam_checks(&api, id).await?);
+            said.set(client::start_member_checks(&api, id).await?);
             sheets.restart();
             Ok(())
         });
@@ -928,7 +928,7 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
             }
             span { class: "sc-count", "{list.len()} sheets, made from the drawing: what was built, as the drafting window shows it. Build again to bring changes onto the sheets." }
             if can_edit {
-                Button { small: true, onclick: start, disabled: action.busy(), "Start beam checks" }
+                Button { small: true, onclick: start, disabled: action.busy(), "Run member checks" }
             }
         }
         {action.error()}

@@ -1417,7 +1417,7 @@ impl ses_ports::BuildingSource for CriteriaSource {
                     .ok()
                     .and_then(|v| v.as_str().map(str::to_ascii_lowercase))
                     .unwrap_or_default();
-                Some(ses_ports::SurfaceLoads { kind, name, psf })
+                Some(ses_ports::SurfaceLoads { id: s.id.clone(), kind, name, psf })
             })
             .collect())
     }

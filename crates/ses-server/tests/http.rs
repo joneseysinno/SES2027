@@ -1543,31 +1543,42 @@ async fn a_beam_marks_size_on_the_sheets_comes_from_its_check() {
     };
     assert!(schedule().await.contains("NO CHECK LINKED"));
 
-    // One sheet a mark, its span read from the drawing: the window's 3 ft,
-    // the beam's 14 ft. With no loads it sizes nothing.
-    let said = send(Method::POST, format!("{scan}/beam-checks"), None).await;
+    // One sheet a mark, its span and loads read from the drawing: the
+    // window's 3 ft, the beam's 14 ft. The criteria say no weights yet, so
+    // it sizes nothing.
+    let said = send(Method::POST, format!("{scan}/member-checks"), None).await;
     assert!(said[0].as_str().unwrap().contains("B2-1, B2-2"), "{said}");
     let runs = send(Method::GET, format!("/api/calc/projects/{project}/nodes"), None).await;
     let of = |t: &str| runs.as_array().unwrap().iter().find(|c| c["title"] == t).unwrap()["id"].as_str().unwrap().to_string();
     let get = async |t: &str| send(Method::GET, format!("/api/calc/nodes/{}", of(t)), None).await;
     let span = |c: &Value| c["input"]["supports"][1]["x_ft"].as_f64().unwrap();
     assert!((span(&get("Beam B2-1").await) - 3.0).abs() < 0.02);
-    let mut beam = get("Beam B2-2").await;
+    let beam = get("Beam B2-2").await;
     assert!((span(&beam) - 14.0).abs() < 0.02, "{beam}");
     let svg = schedule().await;
-    assert!(svg.contains("ITS SHEET HAS NO LOADS YET") && !svg.contains("NO CHECK LINKED"));
+    assert!(svg.contains("ITS SHEET HAS NO") && !svg.contains("NO CHECK LINKED"), "{svg}");
 
-    // Loads on the sheet: its section is the schedule's, and so is whether
-    // it works.
-    for (snow, word) in [(200.0, ">DOES NOT WORK 1.11<"), (100.0, ">OK 0.")] {
-        beam["input"]["loads"] = json!([{ "cases": [{ "load": "dead", "value": 100.0 }, { "load": "snow", "value": snow }] }]);
-        let path = format!("/api/calc/nodes/{}?version={}", of("Beam B2-2"), beam["revision"]);
-        beam = send(Method::PUT, path, Some(json!({ "title": beam["title"], "input": beam["input"] }))).await;
-        let size = beam["result"]["section"]["label"].as_str().unwrap().to_uppercase();
-        let svg = schedule().await.replace("&quot;", "\"");
-        assert!(svg.contains(&size) && svg.contains(word), "{size}: {svg}");
-    }
-    // Asked again, nothing is started twice.
-    let said = send(Method::POST, format!("{scan}/beam-checks"), None).await;
-    assert!(said[0].as_str().unwrap().contains("has its sheet already"));
+    // The criteria say what a square foot weighs. Asked again, nothing is
+    // started twice: the same sheets size their marks.
+    let criteria = format!("/api/analysis/projects/{project}/criteria");
+    let set = async |dead: f64| {
+        let dto = send(Method::GET, criteria.clone(), None).await;
+        let mut c = dto["criteria"].clone();
+        let surface = |id: &str, kind: &str, occupancy: &str| json!({ "id": id, "name": id, "kind": kind, "dead_psf": dead, "occupancy": occupancy, "live_override_psf": null, "serves": null });
+        c["surfaces"] = json!([surface("roof", "roof", "ordinary_roof"), surface("floor", "floor", "dwelling_other"), surface("wall", "wall", "no_live")]);
+        send(Method::PUT, criteria.clone(), Some(json!({ "expected_revision": c["revision"].as_u64().unwrap_or(0), "criteria": c }))).await;
+        send(Method::POST, format!("{scan}/member-checks"), None).await
+    };
+    set(15.0).await;
+    let light = get("Beam B2-2").await;
+    let size = |c: &Value| c["result"]["section"]["label"].as_str().unwrap().to_uppercase();
+    let svg = schedule().await.replace("&quot;", "\"");
+    assert!(svg.contains(&size(&light)) && svg.contains(">OK 0."), "{}: {svg}", size(&light));
+    // A heavier floor: a bigger beam, on the sheets as well.
+    set(90.0).await;
+    let heavy = get("Beam B2-2").await;
+    assert_ne!(size(&light), size(&heavy));
+    assert!(schedule().await.replace("&quot;", "\"").contains(&size(&heavy)));
+    let again = send(Method::GET, format!("/api/calc/projects/{project}/nodes"), None).await;
+    assert_eq!(again.as_array().unwrap().len(), runs.as_array().unwrap().len());
 }

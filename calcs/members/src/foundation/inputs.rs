@@ -87,7 +87,7 @@ fn size() -> Vec<InputSpec> {
             .code(ibc("1809.5", "Frost protection")),
         num("/frost_in", "Frost depth", g, "in", Dim::Length)
             .symbol("frost")
-            .help("From the building department. Follows the project when linked.")
+            .help("From the building department. Blank takes the project's; a footing with a seismic load does not pass without one. Zero leaves it out.")
             .example("30 in Sanpete County, Utah. 0 where the ground does not freeze.")
             .code(ibc("1809.5", "Frost protection")),
     ]
@@ -175,10 +175,10 @@ fn soil() -> Vec<InputSpec> {
 fn loads() -> Vec<InputSpec> {
     let g = "loads";
     vec![
-        num("/sds", "SDS", g, "", Dim::Ratio)
+        InputSpec::new("/sds", "SDS", g, Kind::optional(Dim::Ratio, ""))
             .symbol("SDS")
-            .help("Adds 0.2 SDS D up and down to the seismic rows of the concrete checks. Follows the project when linked.")
-            .example("0 where no seismic load reaches the footing.")
+            .help("Adds 0.2 SDS D up and down to the seismic rows of the concrete checks. Blank takes the project's; a footing with a seismic load does not pass without one. Zero leaves it out.")
+            .example("0.52 at the Bailey house.")
             .code(asce("12.4.2.2", "Vertical seismic load effect")),
         num("/near_ft", "Point load to the nearer end of the wall", g, "ft", Dim::Length)
             .symbol("a")

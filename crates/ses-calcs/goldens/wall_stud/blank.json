@@ -1,6 +1,6 @@
 {
   "method": "wall_stud",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "areas": [
       {
@@ -38,7 +38,7 @@
     "nominal": "N2x6",
     "openings": [],
     "plate": "same",
-    "sds": 0.0,
+    "sds": null,
     "sheathed": true,
     "spacing_in": 16.0,
     "species": "DougFirLarch",
@@ -323,13 +323,14 @@
         "wind_plf": 33.33333333333333
       },
       "max_height_ft": 17.40625,
+      "missing": "SDS is missing, so this sheet does not pass: the earthquake on the wall is not in these checks. Enter it on the criteria sheets, link it or type it here. Type 0 only to leave it out on purpose.",
       "notes": [
+        "SDS is missing, so this sheet does not pass: the earthquake on the wall is not in these checks. Enter it on the criteria sheets, link it or type it here. Type 0 only to leave it out on purpose.",
         "Sheathing braces the weak axis and the compression edge (CL = 1). Until it is nailed on, the wall does not have this strength.",
-        "SDS is zero, so the wall's own earthquake force out of plane is not checked. It can govern a wall with heavy veneer.",
         "Ct = 1.0: sustained temperatures up to 100 °F."
       ],
       "openings": [],
-      "passes": true,
+      "passes": false,
       "ratio": 0.39272727272727276,
       "section": {
         "area": 8.25,
@@ -734,6 +735,6 @@
         "ok": true
       }
     ],
-    "passes": true
+    "passes": false
   }
 }

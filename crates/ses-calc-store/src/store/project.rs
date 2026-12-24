@@ -347,7 +347,10 @@ impl CalcStore {
     fn run_again(&self, id: NodeRef, project: NodeRef, mut rec: Rec, version: u64) -> SesResult<Option<bool>> {
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
         pinned(method.as_ref(), &rec)?;
-        let ev = self.evaluate(method.as_ref(), project, Some(id), &rec.input, &rec.exprs, &self.links_of(id)?, &self.reads_of(id)?)?;
+        let reads = self.reads_of(id)?;
+        let had = self.links_of(id)?;
+        let links = self.fill_blanks(method.as_ref(), project, &rec.input, &rec.exprs, had.clone(), &reads)?;
+        let ev = self.evaluate(method.as_ref(), project, Some(id), &rec.input, &rec.exprs, &links, &reads)?;
         let mut ops: Vec<Op> = ExpectVersion { version: Some(version) }.op(id).into_iter().collect();
         // One history row per sitting, as when the engineer saves.
         if ev.input != rec.input || ev.outcome.result != rec.result {
@@ -360,6 +363,7 @@ impl CalcStore {
         rec.input = ev.input.clone();
         rec.apply(method.as_ref(), ev);
         ops.push(record::put(id, &rec)?);
+        link_edges(id, &added(&had, &links), &mut ops);
         self.unlink_inputs(id, &mut ops)?;
         input_links(id, &rec.bindings, &mut ops);
         self.gives_ops(id, project, method.as_ref(), &rec, &mut ops)?;

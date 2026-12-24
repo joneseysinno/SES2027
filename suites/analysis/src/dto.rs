@@ -121,6 +121,9 @@ pub struct RunDto {
     /// Issued runs are frozen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issued_at: Option<i64>,
+    /// The inputs are the member's own, not the example's (ADR 0166).
+    #[serde(default)]
+    pub own: bool,
     /// How many times this run has been saved (the graph's version of the
     /// run node). Send it back as `?version=` so a save on top of someone
     /// else's is refused.
@@ -154,6 +157,7 @@ impl From<ses_calc_store::dto::CalcNodeDto> for RunDto {
             governing: n.governing,
             passes: n.passes,
             issued_at: n.issued_at,
+            own: n.own,
             revision: n.revision,
             links: n.links,
         }

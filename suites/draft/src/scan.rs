@@ -29,12 +29,13 @@ pub mod frame;
 pub mod pieces;
 pub mod propose;
 pub mod sheets;
+pub mod takedown;
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use ses_ports::NodeRef;
-use ses_system::{Body, Constraint, Level, Meaning, Place, Thing, ThingId};
+use ses_system::{Body, Constraint, Flow, Level, Meaning, Place, Port, Quantity, Share, Thing, ThingId};
 use ses_units::Length;
 
 /// The kind of the thing that holds a built takeoff.
@@ -566,6 +567,8 @@ pub struct Built {
     pub things: Vec<Thing>,
     /// Which thing each built find is.
     pub made: Vec<(NodeRef, ThingId)>,
+    /// What passes its load on: each post to the pad under it.
+    pub flows: Vec<Flow>,
     pub notes: Vec<String>,
 }
 
@@ -1012,7 +1015,31 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
     if framing > 0 {
         notes.push(format!("{framing} checked framing finds have no storey to sit on (check the plan under them first); they are on the structural sheets."));
     }
-    Built { things, made, notes }
+    let flows = post_flows(views, &made);
+    Built { things, made, flows, notes }
+}
+
+/// Each post stands on the pad its middle is over, in the set's frame, and
+/// passes it its whole load (ADR 0164).
+fn post_flows(views: &[BuildView], made: &[(NodeRef, ThingId)]) -> Vec<Flow> {
+    let at = |post: bool| -> Vec<(ThingId, [f64; 4])> {
+        views
+            .iter()
+            .flat_map(|v| v.finds.iter().map(move |f| (v, f)))
+            .filter(|(_, f)| if post { f.kind.starts_with("member/column") } else { f.kind == "support/footing" && matches!(f.shape, FindShape::Rect { .. }) })
+            .filter_map(|(v, f)| Some((made.iter().find(|m| m.0 == f.id)?.1.clone(), combine::shifted(&f.shape, v.offset).bounds())))
+            .collect()
+    };
+    let pads = at(false);
+    let mut out: Vec<Flow> = Vec::new();
+    for (post, b) in at(true) {
+        let (x, y) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+        let under = pads.iter().find(|(_, p)| p[0] <= x && x <= p[2] && p[1] <= y && y <= p[3]);
+        if let Some((pad, _)) = under.filter(|_| !out.iter().any(|f| f.from.thing == post)) {
+            out.push(Flow { quantity: Quantity::new("force"), from: Port::new(post, "base"), to: vec![Port::new(pad.clone(), "in")], share: Share::Each });
+        }
+    }
+    out
 }
 
 /// The storey whose walls carry a proposal, by its `plan` (ADR 0060):
@@ -1230,6 +1257,40 @@ mod tests {
         // The pad sits under the slab at its plan corner.
         let pad = at("P1");
         assert!(near(pad, [10.0, 10.0, -PAD_DEPTH, 12.0, 12.0, 0.0]), "{pad:?}");
+    }
+
+    /// ADR 0164: the framing plan's posts stand on the foundation plan's
+    /// pads, wherever each plan's own corner is.
+    #[test]
+    fn a_post_passes_its_load_to_the_pad_under_it() {
+        let square = |x: f64, y: f64, half: f64| FindShape::Rect { x0: x - half, y0: y - half, x1: x + half, y1: y + half };
+        let ground = BuildView {
+            title: "FOUNDATION PLAN".into(),
+            sheet: "S-1".into(),
+            size: [30.0, 20.0],
+            finds: vec![
+                f(1, "D", "foundation", FindShape::Rect { x0: 0.0, y0: 0.0, x1: 30.0, y1: 20.0 }, None),
+                f(2, "P1", "support/footing", square(5.0, 5.0, 1.0), None),
+                f(3, "P2", "support/footing", square(20.0, 5.0, 1.0), None),
+            ],
+            offset: [0.0, 0.0],
+        };
+        let main = BuildView {
+            title: "MAIN FLOOR PLAN".into(),
+            sheet: "S-2".into(),
+            size: [30.0, 20.0],
+            finds: vec![
+                f(10, "D", "floor", FindShape::Rect { x0: 0.0, y0: 0.0, x1: 28.0, y1: 20.0 }, None),
+                f(11, "C1", "member/column/post", square(3.2, 5.0, 0.23), None),
+                f(12, "C2", "member/column/post", square(10.0, 5.0, 0.23), None),
+            ],
+            offset: [2.0, 0.0],
+        };
+        let built = build("Set", ThingId::new("new:takeoff"), &ThingId::new("root"), &[ground, main], &Default::default());
+        let id = |key: &str| built.things.iter().find(|t| t.props.get("scan.key").map(String::as_str) == Some(key)).unwrap().id.clone();
+        assert_eq!(built.flows.len(), 1, "the other post stands on no pad: {:?}", built.flows);
+        let flow = &built.flows[0];
+        assert_eq!((flow.quantity.as_str(), &flow.from.thing, &flow.to[0].thing), ("force", &id("C1"), &id("P1")));
     }
 
     #[test]

@@ -492,6 +492,27 @@ fn by_mark<'a>(ms: impl Iterator<Item = &'a Member>) -> Vec<(String, Vec<&'a Mem
     out.into_values().collect()
 }
 
+/// Whether a group's sheets say it works.
+fn state(checks: &[&MemberCheck]) -> String {
+    if checks.is_empty() {
+        return "NO CHECK LINKED".into();
+    }
+    if let Some(why) = checks.iter().find_map(|c| c.not_ready.as_ref()) {
+        return format!("ITS SHEET {}", upper(why));
+    }
+    let worst = checks.iter().filter_map(|c| c.ratio).reduce(f64::max);
+    let ratio = worst.map(|r| format!(" {r:.2}")).unwrap_or_default();
+    if checks.iter().any(|c| c.stale) {
+        "OUT OF DATE: RUN IT AGAIN".to_string()
+    } else if checks.iter().any(|c| c.passes == Some(false)) {
+        format!("DOES NOT WORK{ratio}")
+    } else if checks.iter().all(|c| c.passes == Some(true)) {
+        format!("OK{ratio}")
+    } else {
+        format!("NOT DECIDED{ratio}")
+    }
+}
+
 /// What sizes a mark and whether it works. One mark is one size wherever
 /// it is used, so its worst sheet speaks for it; the set's own schedule
 /// stands when no sheet does.
@@ -501,8 +522,8 @@ fn sized(ms: &[&Member], drawn: Option<&Drawn>) -> (String, String) {
     if checks.is_empty() {
         return (scheduled.unwrap_or("NOT SIZED").to_string(), "NO CHECK LINKED".into());
     }
-    if let Some(why) = checks.iter().find_map(|c| c.not_ready.as_ref()) {
-        return (scheduled.unwrap_or("NOT SIZED").to_string(), format!("ITS SHEET {}", upper(why)));
+    if checks.iter().any(|c| c.not_ready.is_some()) {
+        return (scheduled.unwrap_or("NOT SIZED").to_string(), state(&checks));
     }
     let sizes: BTreeSet<&str> = checks.iter().filter_map(|c| c.size.as_deref()).collect();
     let size = match sizes.len() {
@@ -510,17 +531,7 @@ fn sized(ms: &[&Member], drawn: Option<&Drawn>) -> (String, String) {
         1 => sizes.iter().next().unwrap().to_string(),
         _ => format!("SHEETS DIFFER: {}", sizes.iter().copied().collect::<Vec<_>>().join(" / ")),
     };
-    let worst = checks.iter().filter_map(|c| c.ratio).reduce(f64::max);
-    let ratio = worst.map(|r| format!(" {r:.2}")).unwrap_or_default();
-    let state = if checks.iter().any(|c| c.stale) {
-        "OUT OF DATE: RUN IT AGAIN".to_string()
-    } else if checks.iter().any(|c| c.passes == Some(false)) {
-        format!("DOES NOT WORK{ratio}")
-    } else if checks.iter().all(|c| c.passes == Some(true)) {
-        format!("OK{ratio}")
-    } else {
-        format!("NOT DECIDED{ratio}")
-    };
+    let state = state(&checks);
     // The longest of the mark is the one a check must cover.
     let long = |m: &Member| m.p.prop("span_ft").or(m.p.prop("length_ft")).and_then(feet).unwrap_or(0.0);
     let checked = |m: &&&Member| m.find.is_some_and(|f| drawn.is_some_and(|d| d.checks.contains_key(&f)));
@@ -788,6 +799,21 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
             }
             hdr.push((false, String::new()));
         }
+        // Posts by their size, each group one sheet.
+        let mut posts: BTreeMap<&str, Vec<NodeRef>> = BTreeMap::new();
+        for (id, _, _) in st.iter().flat_map(|s| &s.posts) {
+            if let Some(size) = views.iter().flat_map(|v| &v.finds).find(|f| f.id == *id).and_then(|f| f.prop("size")) {
+                posts.entry(size).or_default().push(*id);
+            }
+        }
+        if !posts.is_empty() {
+            hdr.push((true, "POST SCHEDULE".into()));
+            for (size, ids) in &posts {
+                let checks: Vec<&MemberCheck> = ids.iter().filter_map(|i| drawn?.checks.get(i)).flatten().collect();
+                hdr.push((false, format!("{}|{} PLACES||||{}", upper(size), ids.len(), state(&checks))));
+            }
+            hdr.push((false, String::new()));
+        }
         let loose = ms.iter().any(|m| (m.p.kind.contains("header") || m.p.kind.contains("lintel")) && m.p.prop("mark").is_none());
         if loose || beams.is_empty() {
             hdr.push((true, "HEADER AND LINTEL SCHEDULE".into()));
@@ -865,6 +891,10 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         lv.push((false, "1. THIS STRUCTURE WAS READ FROM THE SET, OR PROPOSED BY SES WHERE THE SET SHOWS NONE, AND CHECKED PIECE BY PIECE.".into()));
         lv.push((false, "2. SIZES MARKED AS STARTING SIZES ARE TYPICAL VALUES; THE ENGINEER OF RECORD SIZES EVERY MEMBER.".into()));
         lv.push((false, format!("3. {status_line}.")));
+        if drawn.is_some_and(|d| !d.checks.is_empty()) {
+            lv.push((false, "4. LOADS ON THE CHECKS ARE READ FROM THE FRAMING DRAWN: DEAD, LIVE AND BALANCED SNOW. DRIFTING, SLIDING AND UNBALANCED SNOW,".into()));
+            lv.push((false, "    WIND UPLIFT AND TRUSS MAKER REACTIONS COUNT ONLY WHERE THE ENGINEER ADDED THEM TO THE SHEET.".into()));
+        }
         let mut p = page(&format!("S-{sheet_no}"), "SCHEDULES & NOTES", project, vec![notes_view("SCHEDULES", &hdr, &[0.0, 3.0, 15.0, 20.0, 27.0, 33.0]), notes_view("LEVELS AND NOTES", &lv, &[0.0, 9.0, 15.0])], (2, 1));
         p.subtitle = status_line;
         pages.push(p);

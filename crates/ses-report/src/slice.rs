@@ -466,7 +466,13 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
     if slice.shows(Kind::Verdict) {
         // Values other sheets read pass or fail nothing.
         if s.passes.is_some() || !s.governing.is_empty() {
-            r.verdict(s.passes, &failing(s.governing));
+            // A missing site value comes before any ratio: they were worked
+            // without it. On example values there is no verdict at all.
+            let waits = s.passes == Some(false) && !s.meta.example;
+            match s.warnings.iter().find(|w| waits && ses_calc::own::says_missing(w)) {
+                Some(why) => r.not_complete(why),
+                None => r.verdict(s.passes, &failing(s.governing)),
+            };
         }
     }
     if slice.one_page || slice.shows(Kind::Electronic) {
@@ -810,6 +816,19 @@ mod tests {
         assert!(has("steps/2", Role::Decides, "checks/Bending"));
         assert!(!has("steps/2", Role::Decides, "checks/Shear"));
         assert_eq!(g.parts(Kind::Steps).len(), 3);
+    }
+
+    #[test]
+    fn a_missing_site_value_heads_the_print() {
+        let mut f = fixture();
+        f.warnings.insert(0, ses_calc::own::missing("SDS", "the earthquake is not in these checks"));
+        let (meta, none) = (Meta::default(), BTreeMap::new());
+        let failed = Sheet { passes: Some(false), ..sheet(&f, &meta, &none) };
+        let one = page(&failed, &Slice::one_page());
+        assert!(one.contains("NO PASS: SDS is missing") && !one.contains("FAILS"));
+        let example = Meta { example: true, ..Meta::default() };
+        let one = page(&Sheet { meta: &example, ..failed }, &Slice::one_page());
+        assert!(one.contains("NO VERDICT, EXAMPLE VALUES") && !one.contains("NO PASS"));
     }
 
     #[test]
