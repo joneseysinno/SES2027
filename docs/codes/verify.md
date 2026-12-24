@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1221 provisions, 266 equations (each with golden cases), 1433 table rows.
+Library: 15 editions, 1224 provisions, 266 equations (each with golden cases), 1433 table rows.
 
 ## ASCE 7-16
 
@@ -264,6 +264,9 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; di
 - **12.5.3** Diaphragm factor, Cdi: number or title
 - **15.3** Built-up columns: number or title
 - **15.3.2** Column stability factor for built-up columns: number or title
+- **15.3.3** Nailed built-up columns: number or title; note: nails driven from alternate sides, through every lamination and at least 3/4 of the outermost; end distance 15D to 18D; spacing in a row 20D to 6 tmin; rows 10D to 20D apart; edge distance 5D to 20D; two rows or more where the face is wider than 3 tmin
+- **15.3.4** Bolted built-up columns: number or title; note: washers and tight nuts; end distance 7D to 8.4D (softwood); spacing in a row 4D to 6 tmin; rows 1.5D to 10D apart; edge distance 1.5D to 10D; two rows or more where the face is wider than 3 tmin
+- **15.4.1** General equations, eccentric load with side loads: number or title; note: (fc/Fc')^2 + a1/[Fb1'(1 - fc/FcE1)] + a2/[Fb2'(1 - fc/FcE2 - (a1/FbE)^2)] <= 1.0, with a1 = fb1 + fc(6 e1/d1)(1 + 0.234 fc/FcE1) and a2 = fb2 + fc(6 e2/d2)[1 + 0.234 fc/FcE2 + 0.234 (a1/FbE)^2]; also fc/FcE2 + (a1/FbE)^2 < 1.0
 - **16** Fire design of wood members: change: fire design provisions revised
 - **Table 4A** Reference design values for visually graded dimension lumber: number or title; row `HF Const` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 975, 600, 150, 405, 1550, 1300000, 470000
 - **Table 4C** Reference design values for mechanically graded dimension lumber: number or title; row `1800f-1.5E` → Fb, Ft, Fc, E, Emin = 1800, 1300, 1750, 1500000, 760000; row `1800f-1.6E` → Fb, Ft, Fc, E, Emin = 1800, 1175, 1750, 1600000, 810000

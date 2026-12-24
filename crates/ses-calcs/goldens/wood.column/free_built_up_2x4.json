@@ -1,0 +1,536 @@
+{
+  "method": "wood.column",
+  "version": "4.0.0",
+  "input": {
+    "areas": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "psf",
+            "value": 15.0
+          },
+          {
+            "load": "snow",
+            "unit": "psf",
+            "value": 30.0
+          },
+          {
+            "load": "roof_live",
+            "unit": "psf",
+            "value": 20.0
+          }
+        ],
+        "height_ft": 10.0,
+        "label": "Roof",
+        "source": "entered",
+        "width_ft": 8.0
+      }
+    ],
+    "asce7": "asce-7-22",
+    "axial": [],
+    "base": "concrete",
+    "depth_in": 3.5,
+    "ecc_in": 0.0,
+    "ecc_share": 1.0,
+    "ecc_weak_in": 0.0,
+    "ends": "pinned",
+    "fastening": "nailed",
+    "glulam": "24F-V4",
+    "grade": "No2",
+    "grading": "visual",
+    "height_ft": 9.0,
+    "incised": false,
+    "ke": 1.0,
+    "kind": "built_up",
+    "loads": {
+      "loads": []
+    },
+    "max_width_in": 0.0,
+    "msr": "2100f-1.8E",
+    "plies": 3.0,
+    "ply": "P2x4",
+    "post": "P4x4",
+    "post_base": "auto",
+    "scl": "wy-tj-9020-2024/Parallam-1.8E",
+    "self_weight": true,
+    "sheathed": false,
+    "species": "DougFirLarch",
+    "temperature": "to100",
+    "weak_unbraced_ft": 0.0,
+    "wet": false,
+    "width_in": 3.5,
+    "wind_psf": 0.0,
+    "wind_width_ft": 0.0
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "by_case": [
+        1234.453125,
+        0.0,
+        2400.0,
+        1600.0,
+        0.0,
+        0.0
+      ],
+      "combos": [
+        {
+          "axis": "weak",
+          "cd": 0.9,
+          "cp": 0.29713034867013655,
+          "fb": 0.0,
+          "fb_adj": 1215.0,
+          "fb_weak_adj": 1215.0,
+          "fc": 78.37797619047619,
+          "fc_adj": 415.1653796793483,
+          "fc_star": 1397.25,
+          "fe": 0.0,
+          "fe_weak": 0.0,
+          "m": 0.0,
+          "m_weak": 0.0,
+          "name": "D",
+          "p": 1234.453125,
+          "ratio": 0.18878736047550781
+        },
+        {
+          "axis": "weak",
+          "cd": 1.25,
+          "cp": 0.22797079021741623,
+          "fb": 0.0,
+          "fb_adj": 1687.5,
+          "fb_weak_adj": 1687.5,
+          "fc": 179.96527777777777,
+          "fc_adj": 442.4058147656733,
+          "fc_star": 1940.6249999999998,
+          "fe": 0.0,
+          "fe_weak": 0.0,
+          "m": 0.0,
+          "m_weak": 0.0,
+          "name": "D + Lr",
+          "p": 2834.453125,
+          "ratio": 0.4067877766776167
+        },
+        {
+          "axis": "weak",
+          "cd": 1.15,
+          "cp": 0.24452278187125845,
+          "fb": 0.0,
+          "fb_adj": 1552.5,
+          "fb_weak_adj": 1552.5,
+          "fc": 185.04464285714286,
+          "fc_adj": 436.56486168339796,
+          "fc_star": 1785.3749999999995,
+          "fe": 0.0,
+          "fe_weak": 0.0,
+          "m": 0.0,
+          "m_weak": 0.0,
+          "name": "D + 0.7S",
+          "p": 2914.453125,
+          "ratio": 0.4238651781171968
+        },
+        {
+          "axis": "weak",
+          "cd": 1.25,
+          "cp": 0.22797079021741623,
+          "fb": 0.0,
+          "fb_adj": 1687.5,
+          "fb_weak_adj": 1687.5,
+          "fc": 154.56845238095238,
+          "fc_adj": 442.4058147656733,
+          "fc_star": 1940.6249999999998,
+          "fe": 0.0,
+          "fe_weak": 0.0,
+          "m": 0.0,
+          "m_weak": 0.0,
+          "name": "D + 0.75L + 0.75Lr",
+          "p": 2434.453125,
+          "ratio": 0.3493816021898849
+        },
+        {
+          "axis": "weak",
+          "cd": 1.15,
+          "cp": 0.24452278187125845,
+          "fb": 0.0,
+          "fb_adj": 1552.5,
+          "fb_weak_adj": 1552.5,
+          "fc": 158.3779761904762,
+          "fc_adj": 436.56486168339796,
+          "fc_star": 1785.3749999999995,
+          "fe": 0.0,
+          "fe_weak": 0.0,
+          "m": 0.0,
+          "m_weak": 0.0,
+          "name": "D + 0.75L + 0.525S",
+          "p": 2494.453125,
+          "ratio": 0.3627822348774689
+        }
+      ],
+      "factors": {
+        "buckles": "weak",
+        "c": 0.8,
+        "cf_fb": 1.5,
+        "cf_fc": 1.15,
+        "ci_e": 1.0,
+        "ci_fc": 1.0,
+        "cm_e": 1.0,
+        "cm_fb": 1.0,
+        "cm_fc": 1.0,
+        "e_min": 580000.0,
+        "e_min_adj": 580000.0,
+        "fb": 900.0,
+        "fb_weak": 900.0,
+        "fc": 1350.0,
+        "fc_perp_base": 0.0,
+        "fce": 827.7083333333334,
+        "fce_strong": 500.71244855967075,
+        "fce_weak": 827.7083333333334,
+        "ft": 575.0,
+        "ke": 1.0,
+        "kf": 0.6,
+        "kf_weak": 0.6,
+        "le_strong_in": 108.0,
+        "le_weak_in": 108.0,
+        "slender_strong": 30.857142857142858,
+        "slender_weak": 24.0,
+        "source": "Supplement Table 4A (2x plies)"
+      },
+      "items": [
+        {
+          "capacity": 50.0,
+          "combo": "strong axis",
+          "demand": 30.857142857142858,
+          "name": "Slenderness ℓe/d",
+          "ratio": 0.6171428571428571,
+          "unit": ""
+        },
+        {
+          "capacity": 436.56486168339796,
+          "combo": "D + 0.7S",
+          "demand": 185.04464285714286,
+          "name": "Compression",
+          "ratio": 0.4238651781171968,
+          "unit": "psi"
+        },
+        {
+          "capacity": 1.0,
+          "combo": "no moment",
+          "demand": 0.0,
+          "name": "Compression and bending",
+          "ratio": 0.0,
+          "unit": ""
+        },
+        {
+          "capacity": 1785.3749999999995,
+          "combo": "D + 0.7S, end grain Fc*",
+          "demand": 185.04464285714286,
+          "name": "Bearing",
+          "ratio": 0.10364469249157343,
+          "unit": "psi"
+        },
+        {
+          "capacity": 1.0,
+          "combo": "none",
+          "demand": 0.0,
+          "name": "Post base",
+          "ratio": 0.0,
+          "unit": "lb"
+        }
+      ],
+      "joined": {
+        "diameter": 0.207,
+        "edge": 1.75,
+        "end": 3.5,
+        "fastener": "30d common nails",
+        "row_gap": 0.0,
+        "rows": 1,
+        "spacing": 9.0,
+        "text": "30d common nails at 9 in o.c. most, first 3 1/2 in from each end, 1 row, staggered, driven from alternate sides"
+      },
+      "link": {
+        "loads": [
+          {
+            "axial": 1234.453125,
+            "case": "dead",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 2400.0,
+            "case": "snow",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 1600.0,
+            "case": "roof_live",
+            "moment": 0.0,
+            "shear": 0.0
+          }
+        ]
+      },
+      "max_height_ft": 14.375,
+      "notes": [
+        "Built-up column: 30d common nails at 9 in o.c. most, first 3 1/2 in from each end, 1 row, staggered, driven from alternate sides. That is what lets Kf = 0.6 apply across the plies. Every ply runs full height and bears at both ends.",
+        "Ct = 1.0: sustained temperatures up to 100 °F."
+      ],
+      "optimized": {
+        "area": 15.75,
+        "family": "Built-up",
+        "governs": "Slenderness ℓe/d",
+        "label": "(3) 2x4 DF-L No.2",
+        "passes": true,
+        "pick": {
+          "depth_in": 3.5,
+          "glulam": "24F-V4",
+          "grade": "No2",
+          "grading": "visual",
+          "kind": "built_up",
+          "msr": "2100f-1.8E",
+          "plies": 3.0,
+          "ply": "P2x4",
+          "post": "P4x4",
+          "scl": "wy-tj-9020-2024/Parallam-1.8E",
+          "species": "DougFirLarch",
+          "width_in": 3.5
+        },
+        "ratio": 0.6171428571428571
+      },
+      "p_allow_lb": 6696.973073724068,
+      "passes": true,
+      "ratio": 0.6171428571428571,
+      "section": {
+        "area": 15.75,
+        "b": 4.5,
+        "d": 3.5,
+        "label": "(3) 2x4 DF-L No.2",
+        "s": 9.1875,
+        "s_weak": 3.9375,
+        "weight_plf": 3.828125
+      },
+      "steps": [
+        {
+          "check": null,
+          "formula": "A = b·d;  S = b·d²/6",
+          "n": "1",
+          "note": "(3) 2x4 DF-L No.2 — Supplement Table 4A (2x plies)",
+          "refs": [],
+          "result": "A = 15.75 in², S = 9.19 in³, weight 3.8 plf",
+          "subst": "b = 4.500 in, d = 3.500 in",
+          "title": "Section"
+        },
+        {
+          "check": null,
+          "formula": "P = flow from above + tributary area × psf + typed loads (+ own weight)",
+          "n": "2",
+          "note": "Each combination below adds these by its own factors.",
+          "refs": [],
+          "result": "D 1,234 lb, L 0 lb, S 2,400 lb, Lr 1,600 lb, W 0 lb, E 0 lb",
+          "subst": "Dead 1,234 lb;  Snow 2,400 lb;  Roof live 1,600 lb",
+          "title": "Axial load by case (service)"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.6171428571428571,
+            "text": "30.9 ≤ 50"
+          },
+          "formula": "ℓe = Ke·ℓu;  slenderness = ℓe/d about each axis, ≤ 50",
+          "n": "3",
+          "note": "1 is the strong axis (depth d) and 2 the weak axis (width b). A column buckles about the axis with the larger ℓe/d, which is not always the weak axis: sheathing or blocking can brace it. Plies nailed together are also softer across the plies (Kf), so both axes are checked.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table G1",
+              "source": "Awc",
+              "title": "Buckling length coefficients"
+            },
+            {
+              "confirm": false,
+              "loc": "3.7.1",
+              "source": "Awc",
+              "title": "Column stability factor"
+            },
+            {
+              "confirm": false,
+              "loc": "3.7.1.4",
+              "source": "Awc",
+              "title": "Slenderness limit"
+            }
+          ],
+          "result": "ℓe1/d = 30.9, ℓe2/b = 24.0",
+          "subst": "Ke = 1.00;  ℓe1 = 108.0 in;  ℓe1/d = 108.0 in / 3.500 in;  ℓe2 = 108.0 in;  ℓe2/b = 108.0 in / 4.500 in",
+          "title": "Effective length and slenderness"
+        },
+        {
+          "check": null,
+          "formula": "Emin′ = Emin·CM·Ct·Ci;  FcE = 0.822·Emin′/(ℓe/d)²",
+          "n": "4",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Eq. 3.7-1",
+              "source": "Awc",
+              "title": "Column stability factor"
+            }
+          ],
+          "result": "FcE1 = 501 psi, FcE2 = 828 psi",
+          "subst": "Emin′ = 580,000 psi;  FcE1 = 0.822 × 580,000 psi / 30.86²;  FcE2 = 0.822 × 580,000 psi / 24.00²",
+          "title": "Euler buckling stress"
+        },
+        {
+          "check": null,
+          "formula": "Fc* = Fc·CD·CM·Ct·CF·Ci;  α = (1 + FcE/Fc*)/2c;  CP = Kf·[α − √(α² − (FcE/Fc*)/c)]",
+          "n": "5",
+          "note": "CP falls from 1 (a short column crushes) toward 0 (a long one buckles elastically). Kf is 1 about the strong axis, and the lower CP of the two axes is used.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            },
+            {
+              "confirm": false,
+              "loc": "4.3",
+              "source": "Awc",
+              "title": "Adjustment of reference design values"
+            },
+            {
+              "confirm": false,
+              "loc": "Eq. 3.7-1",
+              "source": "Awc",
+              "title": "Column stability factor"
+            },
+            {
+              "confirm": false,
+              "loc": "15.3.2",
+              "source": "Awc",
+              "title": "Column stability factor for built-up columns"
+            }
+          ],
+          "result": "Fc* = 1,785 psi, CP1 = 0.262, CP2 = 0.245, CP = 0.245, Fc′ = Fc*·CP = 437 psi",
+          "subst": "Fc* = 1,350 psi × 1.15 × 1.00 × 1.00 × 1.15 × 1.00;  c = 0.8;  FcE1/Fc* = 0.280;  FcE2/Fc* = 0.464;  Kf = 0.6",
+          "title": "Column stability factor, D + 0.7S"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.4238651781171968,
+            "text": "fc/Fc′ = 0.42"
+          },
+          "formula": "fc = P/A ≤ Fc′",
+          "n": "6",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.6",
+              "source": "Awc",
+              "title": "Compression members: general"
+            },
+            {
+              "confirm": false,
+              "loc": "3.7.1",
+              "source": "Awc",
+              "title": "Column stability factor"
+            }
+          ],
+          "result": "fc = 185 psi, Fc′ = 437 psi → 42%",
+          "subst": "P = 2,914 lb;  fc = 2,914 lb / 15.75 in²",
+          "title": "Compression, D + 0.7S"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.10364469249157343,
+            "text": "demand/capacity = 0.10"
+          },
+          "formula": "fc = P/A ≤ Fc* = Fc·CD·CM·Ct·CF·Ci",
+          "n": "7",
+          "note": "End grain on concrete or steel. CP does not apply: the end cannot buckle.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.10.1",
+              "source": "Awc",
+              "title": "Bearing parallel to grain"
+            }
+          ],
+          "result": "fc = 185 psi ≤ 1,785 psi → 10%",
+          "subst": "P = 2,914 lb;  fc = 2,914 lb / 15.75 in²",
+          "title": "Bearing at the base, D + 0.7S"
+        },
+        {
+          "check": null,
+          "formula": "length ≥ t(n − 1) + 3/4 t;  15D ≤ end ≤ 18D;  20D ≤ spacing ≤ 6t;  10D ≤ rows ≤ 20D;  5D ≤ edge ≤ 20D",
+          "n": "8",
+          "note": "Without this the plies are separate columns and Kf does not apply. A face wider than 3t takes two rows; with one row the fasteners stagger.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "15.3.3",
+              "source": "Awc",
+              "title": "Nailed built-up columns"
+            }
+          ],
+          "result": "30d common nails at 9 in o.c. most, first 3 1/2 in from each end, 1 row, staggered, driven from alternate sides",
+          "subst": "3 plies of t = 1.50 in, d = 3.50 in;  D = 0.207 in",
+          "title": "Plies joined by nails"
+        },
+        {
+          "check": null,
+          "formula": "P′ = Fc′·A",
+          "n": "9",
+          "note": "CD = 1.0, for comparison with post tables. The combinations above use their own CD.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.7.1",
+              "source": "Awc",
+              "title": "Column stability factor"
+            }
+          ],
+          "result": "P′ = 6,697 lb",
+          "subst": "Fc′ = 425 psi;  P′ = 425 psi × 15.75 in²",
+          "title": "Allowable axial load, D + L"
+        }
+      ],
+      "uplift_lb": 0.0
+    },
+    "governing": [
+      {
+        "label": "Slenderness ℓe/d",
+        "ratio": 0.6171428571428571,
+        "ok": true
+      },
+      {
+        "label": "Compression",
+        "ratio": 0.4238651781171968,
+        "ok": true
+      },
+      {
+        "label": "Compression and bending",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "Bearing",
+        "ratio": 0.10364469249157343,
+        "ok": true
+      },
+      {
+        "label": "Post base",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "Uplift tension",
+        "ratio": 0.0,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

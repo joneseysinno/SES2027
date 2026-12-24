@@ -11,4 +11,5 @@ description = "AWC NDS 2024 wood member checks and SDPWS 2021 diaphragms / shear
 ses-calc = { workspace = true }
 ses-check = { workspace = true }
 ses-codes = { workspace = true }
+ses-hardware = { workspace = true }
 serde = { workspace = true }
