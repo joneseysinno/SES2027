@@ -1104,9 +1104,9 @@ pub fn draw_at(
     Ok((done.revision, ids))
 }
 
-/// Put an opening made from `proto` in `wall` (ADR 0177), its left edge
-/// `along` from the wall's start. It hangs from its head on the wall's
-/// front face and goes right through, so it moves with the wall.
+/// Put an opening made from `proto` in `host` (ADR 0177), its left edge
+/// `along` from the host's start. It hangs from its head on the host's
+/// front face and goes right through, so it moves with the host.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_opening(
     store: &Store<'_>,
@@ -1115,7 +1115,7 @@ pub fn draw_opening(
     project: NodeRef,
     base: u64,
     proto: &ProtoRef,
-    wall: &ThingId,
+    host: &ThingId,
     along: Length,
 ) -> SesResult<(u64, ThingId)> {
     graph.declare(SPACES)?;
@@ -1124,17 +1124,17 @@ pub fn draw_opening(
     let saved = store.load(who, project)?;
     let on = saved
         .model
-        .get(wall)
-        .ok_or_else(|| invalid(format!("{wall} is not in this system")))?;
+        .get(host)
+        .ok_or_else(|| invalid(format!("{host} is not in this system")))?;
     let mut t = Thing::new("new:opening", r.kind.clone(), r.level.unwrap_or(Level::Element));
     t.name = r.name.clone();
-    t.parent = Some(wall.clone());
+    t.parent = Some(host.clone());
     let key = t.id.clone();
     let [_, thick, _] = on.body.sizes();
     let (width, height) = (length_value(&vals, "width", proto)?, length_value(&vals, "height", proto)?);
     t.body = ses_system::Body::new_box(width, height, thick);
     t.place = Some(ses_system::Place {
-        on: wall.clone(),
+        on: host.clone(),
         face: "front".into(),
         at: [along, sill_of(&vals)? + height],
         gap: Length::ZERO,
@@ -1154,7 +1154,7 @@ pub fn draw_opening(
     Ok((done.revision, ThingId::new(made.to_string())))
 }
 
-/// How far an opening's bottom is above its wall's; a door's is zero.
+/// How far an opening's bottom is above its host's; a door's is zero.
 fn sill_of(values: &[ValueOf]) -> SesResult<Length> {
     match values.iter().find(|v| v.name == "sill") {
         None => Ok(Length::ZERO),
@@ -1165,7 +1165,7 @@ fn sill_of(values: &[ValueOf]) -> SesResult<Length> {
     }
 }
 
-/// An opening in a wall is `draw-by opening` (ADR 0177).
+/// An opening in a host is `draw-by opening` (ADR 0177).
 pub const OPENING: &str = "opening";
 
 /// One end of a connection: the thing, and its port the connection takes.
@@ -1428,7 +1428,7 @@ pub fn fit(
     };
     let was = t.clone();
     if let Some(of) = opening {
-        // Its width and height lie in the wall's face, hung from the head.
+        // Its width and height lie in the host's face, hung from the head.
         let (w, h) = (length_value(&vals, "width", &of)?, length_value(&vals, "height", &of)?);
         t.body = t.body.resized(0, w).and_then(|b| b.resized(1, h)).map_err(invalid)?;
         if let Some(p) = t.place.as_mut() {
