@@ -21,6 +21,9 @@ pub fn ThingPanel(
     /// The maker's connector this is, when it is a detail that has one.
     #[props(default)]
     hardware: Option<suite_draft::dto::HardwareDto>,
+    /// The corner straps its shear wall check asks for, when it is a wall.
+    #[props(default)]
+    corners: Option<suite_draft::dto::CornersDto>,
     on_changed: EventHandler<()>,
 ) -> Element {
     let api = use_api();
@@ -291,6 +294,7 @@ pub fn ThingPanel(
                     button { class: "dw-chip", disabled: action.busy(), onclick: update, "Update" }
                 }
             }
+            if let Some(c) = corners.clone() { crate::hardware_panel::CornersFrom { project: project.clone(), corners: c } }
             if let Some(table) = table {
                 {
                     let h = hardware.clone();

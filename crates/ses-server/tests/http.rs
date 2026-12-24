@@ -1474,6 +1474,27 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
         assert_eq!(along(&high), [0.0, 144.0], "{high}");
         assert!(high["uplift"]["checked_lb"].as_f64().unwrap() > 0.0);
         assert_eq!(straps(&d).await, 2);
+        // Force transfer also straps the window's four corners (ADR 0165).
+        let upper_wall = d["things"].as_array().unwrap().iter().find(|t| t["id"] == walls[1].as_str()).unwrap().clone();
+        let scene = send(Method::GET, format!("{base}/scene"), None).await;
+        let drawn = |key: &str| {
+            let key = format!("{}/{key}", walls[1]);
+            scene["nodes"].as_array().unwrap().iter().find(|n| n["key"] == key.as_str()).map_or(0, |n| n["pieces"].as_array().unwrap().len())
+        };
+        if method == "force_transfer" {
+            let c = &upper_wall["corners"];
+            assert_eq!((drawn("straps"), drawn("blocking")), (4, 4), "{c}");
+            // The floor runs back from the wall, so they are on its front.
+            let key = format!("{}/straps", walls[1]);
+            let node = scene["nodes"].as_array().unwrap().iter().find(|n| n["key"] == key.as_str()).unwrap();
+            assert!(node["pieces"].as_array().unwrap().iter().all(|p| p["at"]["pos"]["y"].as_i64().unwrap() < 0), "{node}");
+            assert_eq!(c["openings"][0]["x_in"], json!([48.0, 84.0]));
+            // 4 ft and 5 ft beside it: the force is shared by width.
+            let lb = |k: &str| c["openings"][0][k].as_f64().unwrap();
+            assert!((lb("start_lb") / lb("end_lb") - 4.0 / 5.0).abs() < 1e-6, "{c}");
+        } else {
+            assert!(upper_wall["corners"].is_null() && drawn("straps") == 0);
+        }
         assert!(at(&d, "cast_strap")["uplift"]["checked_lb"].is_number());
     }
 

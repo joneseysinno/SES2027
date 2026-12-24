@@ -980,29 +980,42 @@ pub fn from_things(name: &str, model: &ses_system::Model, root: &ses_system::Thi
     from_things_with(name, model, root, library, &BTreeMap::new())
 }
 
+fn part_pieces(parts: &[crate::drawn::hardware::Part]) -> Vec<Piece> {
+    use crate::drawn::hardware::Part;
+    let len = Length::from_in_f64;
+    parts
+        .iter()
+        .map(|p| match *p {
+            Part::Plate { lo, hi } => {
+                let half = [0, 1, 2].map(|k| len((hi[k] - lo[k]) / 2.0));
+                let c = [0, 1, 2].map(|k| len((hi[k] + lo[k]) / 2.0));
+                Piece::add(Prim::Box { half }, Frame::new(DQuat::IDENTITY, LVec3::new(c[0], c[1], c[2])))
+            }
+            Part::Rod { at, radius, height } => {
+                Piece::add(Prim::Cylinder { r: len(radius), h: len(height) }, Frame::new(DQuat::IDENTITY, LVec3::new(len(at[0]), len(at[1]), len(at[2]))))
+            }
+        })
+        .collect()
+}
+
+/// The straps and blocking at a force-transfer wall's openings (ADR 0165).
+pub fn add_corners(scene: &mut Scene, wall: &str, laid: &crate::drawn::corners::Laid) {
+    let Some((frame, level, parent)) = scene.nodes.iter().find(|n| n.key == wall).map(|n| (n.frame, n.level, n.parent)) else {
+        return;
+    };
+    for (key, label, tone, parts) in [("straps", "Corner straps", Tone::Steel, &laid.straps), ("blocking", "Strap blocking", Tone::Wood, &laid.blocks)] {
+        if !parts.is_empty() {
+            scene.nodes.push(Node { key: format!("{wall}/{key}"), label: label.into(), level, tone, parent, frame, pieces: part_pieces(parts) });
+        }
+    }
+}
+
 /// Draw a detail's holdowns or straps on its wall (ADR 0135): steel as the
 /// connection itself, so a click picks the detail, and the end posts as
 /// wood.
 pub fn add_hardware(scene: &mut Scene, wall: &str, connection: &str, laid: &crate::drawn::hardware::Laid) {
-    use crate::drawn::hardware::Part;
     let Some((frame, level, parent)) = scene.nodes.iter().find(|n| n.key == wall).map(|n| (n.frame, n.level, n.parent)) else {
         return;
-    };
-    let len = Length::from_in_f64;
-    let pieces = |parts: &[Part]| -> Vec<Piece> {
-        parts
-            .iter()
-            .map(|p| match *p {
-                Part::Plate { lo, hi } => {
-                    let half = [0, 1, 2].map(|k| len((hi[k] - lo[k]) / 2.0));
-                    let c = [0, 1, 2].map(|k| len((hi[k] + lo[k]) / 2.0));
-                    Piece::add(Prim::Box { half }, Frame::new(DQuat::IDENTITY, LVec3::new(c[0], c[1], c[2])))
-                }
-                Part::Rod { at, radius, height } => {
-                    Piece::add(Prim::Cylinder { r: len(radius), h: len(height) }, Frame::new(DQuat::IDENTITY, LVec3::new(len(at[0]), len(at[1]), len(at[2]))))
-                }
-            })
-            .collect()
     };
     if !laid.posts.is_empty() {
         scene.nodes.push(Node {
@@ -1012,13 +1025,13 @@ pub fn add_hardware(scene: &mut Scene, wall: &str, connection: &str, laid: &crat
             tone: Tone::Wood,
             parent,
             frame,
-            pieces: pieces(&laid.posts),
+            pieces: part_pieces(&laid.posts),
         });
     }
     if let Some(n) = scene.nodes.iter_mut().find(|n| n.key == connection) {
         n.tone = Tone::Steel;
         n.frame = frame;
-        n.pieces = pieces(&laid.steel);
+        n.pieces = part_pieces(&laid.steel);
     }
 }
 

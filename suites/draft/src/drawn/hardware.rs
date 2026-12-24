@@ -85,7 +85,7 @@ fn sheet(gauge: u32) -> f64 {
     }
 }
 
-fn say(v: f64) -> String {
+pub(crate) fn say(v: f64) -> String {
     ses_units::Format::default_for(ses_units::System::Imperial).format(ses_units::Length::from_in_f64(v))
 }
 
