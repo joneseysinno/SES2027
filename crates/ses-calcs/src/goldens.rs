@@ -637,7 +637,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             // Detail K: the end of the same beam on a notched post, two
             // bolts. The notch carries it down, so the bolts take only the
             // net uplift, 710 lb in ASD.
-            add("bailey_beam_to_post_bolts", In { fastener: Fastener::Bolt, bolt: "1/2".into(), per_row: 2.0, spacing_in: 4.0, main_t_in: 3.5, side_t_in: 1.5, side_w_in: 11.25, end_in: 4.0, edge_in: 2.75, forces: forces(&[("wind", 710.0 / 0.6)]), ..In::default() });
+            add("bailey_beam_to_post_bolts", In { fastener: Fastener::Bolt, bolt: "1/2".into(), per_row: 2.0, spacing_in: 4.0, main_t_in: 3.5, side_t_in: 1.5, side_w_in: 11.25, end_in: 4.0, edge_in: 2.75, forces: forces(&[("wind", 1183.0)]), ..In::default() });
             // Detail A: three 16d toe-nails.
             add("bailey_toe_nails", In { nail: "16d common".into(), toe_nail: true, forces: forces(&[("wind", 400.0)]), pull: up(&[("wind", 120.0)]), ..In::default() });
 
