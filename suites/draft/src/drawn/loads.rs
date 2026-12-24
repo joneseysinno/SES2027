@@ -24,9 +24,20 @@ use super::{LEVEL, MODEL, level_thickness, world_box};
 /// `deck`) and its loads in psf by load type.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Area {
+    /// Its id in the criteria, for a sheet's row that follows it.
+    pub id: String,
     pub kind: String,
     pub name: String,
     pub psf: Vec<(String, f64)>,
+}
+
+/// The piece of a criteria surface a load comes from: psf over `width_in`
+/// (and `length_in` on a column).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tributary {
+    pub surface: String,
+    pub width_in: f64,
+    pub length_in: f64,
 }
 
 /// A load spread along the thing, pounds per foot.
@@ -36,6 +47,7 @@ pub struct Uniform {
     pub plf: f64,
     pub from: ThingId,
     pub why: String,
+    pub area: Option<Tributary>,
 }
 
 /// A load at one place along the thing, pounds, `at` inches from its
@@ -47,6 +59,7 @@ pub struct Point {
     pub at_in: f64,
     pub from: ThingId,
     pub why: String,
+    pub area: Option<Tributary>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -55,10 +68,14 @@ pub struct Loads {
     /// length when it bears on fewer than two things. A column: its height.
     pub span_in: f64,
     pub length_in: f64,
+    /// From its start to the middle of its first support, inches.
+    pub first_in: f64,
     pub supports: Vec<ThingId>,
     pub uniform: Vec<Uniform>,
     pub points: Vec<Point>,
     pub notes: Vec<String>,
+    /// Every thing these were worked out from, itself included.
+    pub read: BTreeSet<ThingId>,
 }
 
 impl Loads {
@@ -110,6 +127,25 @@ pub fn loads(sub: &Model, solved: &Solved, areas: &[Area], thing: &ThingId) -> L
     };
     let mut seen = BTreeSet::new();
     w.of(i, &mut seen)
+}
+
+/// What the header over `opening` carries from its wall: the wall's line
+/// loads, the wall over it, and the point loads that land on it. The span is
+/// the opening's width.
+pub fn over_opening(sub: &Model, solved: &Solved, areas: &[Area], opening: &ThingId) -> Option<Loads> {
+    let w = World::new(sub, solved, areas);
+    let i = sub.index(opening)?;
+    let wall = sub.index(sub.things[i].parent.as_ref()?)?;
+    let (hole, host) = (w.shapes[i]?, w.shapes[wall]?);
+    let axis = host.axis?;
+    let on = w.of(wall, &mut BTreeSet::new());
+    let from = (hole.lo[axis] - host.lo[axis]) / Q_PER_IN;
+    let span_in = (hole.hi[axis] - hole.lo[axis]) / Q_PER_IN;
+    let mut out = Loads { span_in, length_in: span_in, uniform: on.uniform, notes: on.notes, read: on.read, ..Loads::default() };
+    out.read.insert(opening.clone());
+    out.points = on.points.into_iter().map(|p| Point { at_in: p.at_in - from, ..p }).filter(|p| p.at_in >= 0.0 && p.at_in <= span_in).collect();
+    out.uniform.extend(w.own_weight(wall, (host.hi[2] - hole.hi[2]) / Q_PER_IN));
+    Some(out)
 }
 
 impl<'a> World<'a> {
@@ -193,6 +229,19 @@ impl<'a> World<'a> {
         })
     }
 
+    /// What `high_in` of wall `i` weighs, along it.
+    fn own_weight(&self, i: usize, high_in: f64) -> Vec<Uniform> {
+        let Some(area) = self.areas.iter().find(|a| a.kind == "wall").filter(|_| high_in > 0.0) else { return Vec::new() };
+        let one = |(load, psf): &(String, f64)| Uniform {
+            load: load.clone(),
+            plf: psf * high_in / 12.0,
+            from: self.sub.things[i].id.clone(),
+            why: format!("{} ({}), {} high × {psf} psf", self.name(i), area.name, ft_in(high_in)),
+            area: Some(Tributary { surface: area.id.clone(), width_in: high_in, length_in: 0.0 }),
+        };
+        area.psf.iter().filter(|(_, psf)| *psf != 0.0).map(one).collect()
+    }
+
     fn of(&self, i: usize, seen: &mut BTreeSet<usize>) -> Loads {
         let mut out = Loads::default();
         let Some(me) = self.shapes[i] else { return out };
@@ -201,6 +250,8 @@ impl<'a> World<'a> {
                 .push(format!("{} is carried in a circle; left out", self.name(i)));
             return out;
         }
+        out.read.insert(self.sub.things[i].id.clone());
+        out.read.extend(self.bears_on[i].iter().map(|&s| self.sub.things[s].id.clone()));
         let tol = level_thickness().quanta() as f64;
         // Its length and span along it.
         let axis = me.axis;
@@ -223,6 +274,7 @@ impl<'a> World<'a> {
                     let (lo, hi) = mids
                         .iter()
                         .fold((f64::MAX, f64::MIN), |(a, b), &m| (a.min(m), b.max(m)));
+                    out.first_in = (lo - me.lo[a]) / Q_PER_IN;
                     (hi - lo) / Q_PER_IN
                 } else {
                     out.length_in
@@ -241,6 +293,7 @@ impl<'a> World<'a> {
         for s in self.carried(i) {
             let Some(sh) = self.shapes[s] else { continue };
             let from = self.sub.things[s].id.clone();
+            out.read.insert(from.clone());
             if sh.area {
                 let Some(area) = self.area_of(s) else {
                     out.notes.push(format!(
@@ -249,6 +302,8 @@ impl<'a> World<'a> {
                     ));
                     continue;
                 };
+                // Its other supports share it.
+                out.read.extend(self.bears_on[s].iter().map(|&u| self.sub.things[u].id.clone()));
                 // Tributary across this support, from the area's other
                 // supports parallel to it (or its edges).
                 let trib = |k: usize| -> f64 {
@@ -298,6 +353,7 @@ impl<'a> World<'a> {
                                     area.name,
                                     ft_in(t_in)
                                 ),
+                                area: Some(Tributary { surface: area.id.clone(), width_in: t_in, length_in: 0.0 }),
                             });
                         }
                     }
@@ -320,6 +376,7 @@ impl<'a> World<'a> {
                                     ft_in(tx),
                                     ft_in(ty)
                                 ),
+                                area: Some(Tributary { surface: area.id.clone(), width_in: tx, length_in: ty }),
                             });
                         }
                     }
@@ -327,7 +384,11 @@ impl<'a> World<'a> {
                 continue;
             }
             // A member or wall on it: its own loads, shared.
-            let theirs = self.of(s, seen);
+            let mut theirs = self.of(s, seen);
+            if self.sub.things[s].kind.as_str().starts_with("wall") {
+                theirs.uniform.extend(self.own_weight(s, (sh.hi[2] - sh.lo[2]) / Q_PER_IN));
+            }
+            out.read.extend(theirs.read.iter().cloned());
             out.notes.extend(theirs.notes.iter().cloned());
             let parallel = matches!((axis, sh.axis), (Some(a), Some(b)) if a == b);
             if parallel && (sh.hi[2] - sh.lo[2]) > 0.0 && !sh.column {
@@ -369,6 +430,7 @@ impl<'a> World<'a> {
                         "{}: {load} {lb:.0} lb shared by its {n} supports",
                         self.name(s)
                     ),
+                    area: None,
                 });
             }
         }

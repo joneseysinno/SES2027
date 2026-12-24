@@ -206,6 +206,7 @@ impl DraftService {
         let solved = ses_system::solve(&sub, &self.kind_library());
         let in_systems = super::systems::by_thing(self.graph.as_ref(), project)?;
         let mut corners = self.corners_of(project, &sub, &solved)?;
+        let mut verified = self.verified_in(project, &sub)?;
         let mut things = Vec::new();
         for (i, t) in sub.things.iter().enumerate() {
             if t.id == model || t.kind.as_str() == LEVEL {
@@ -233,6 +234,7 @@ impl DraftService {
                 links: Self::links_of(&sub, i),
                 systems: t.id.as_str().parse::<NodeRef>().ok().and_then(|n| in_systems.get(&n).cloned()).unwrap_or_default(),
                 can_join: drawn::may_join_system(t.kind.as_str()),
+                verified: verified.remove(&t.id),
                 corners: corners.walls.remove(t.id.as_str()).map(|(said, _)| said),
                 check: corners.parts.remove(t.id.as_str()),
             });
@@ -544,6 +546,7 @@ impl DraftService {
     /// be drawn.
     fn members_of(&self, project: NodeRef, sub: &ses_system::Model) -> SesResult<Members> {
         let all = self.protos_of(project)?;
+        let verified = self.verified_in(project, sub)?;
         let mut out = BTreeMap::new();
         for t in &sub.things {
             let Ok(node) = t.id.as_str().parse::<NodeRef>() else {
@@ -557,7 +560,15 @@ impl DraftService {
             };
             let values = self.values_in(&r, node)?;
             let (mut made, mut flags) = drawn::members(&r, &values, &t.body);
-            let holes = self.framed_openings(sub, &t.id)?;
+            let mut holes = self.framed_openings(sub, &t.id)?;
+            // A header its sheet has sized is that size (ADR 0180).
+            if let Some(v) = verified.get(&t.id) {
+                for (o, f) in &mut holes {
+                    if let Some((b, d)) = v.header(&o.id) {
+                        f.header = format!("{} x {}", ses_units::exact(Length::from_in_f64(b)), ses_units::exact(Length::from_in_f64(d)));
+                    }
+                }
+            }
             if !holes.is_empty() {
                 flags.extend(drawn::openings::frame(&mut made, &holes, t.body.sizes()[0]));
             }
@@ -1005,6 +1016,7 @@ impl DraftService {
         let cut = if cut.is_finite() { cut } else { free.iter().map(|&i| boxes[i].1[2]).fold(f64::NEG_INFINITY, f64::max) };
         let top_el = top.map(|t| drawn::elevation_of(t).quanta()).unwrap_or(i64::MAX);
         let top_name = top.map(|t| t.name.clone()).unwrap_or_else(|| "Model".into());
+        let verified = self.verified_in(project, &sub)?;
         let mut plan = Vec::new();
         let mut used: Vec<ProtoRef> = Vec::new();
         let tol = drawn::level_thickness().quanta() as f64;
@@ -1025,7 +1037,10 @@ impl DraftService {
             }
             let pose = &solved.poses[i];
             let size = t.body.sizes().map(|v| v.quanta() as f64);
-            let (lo, hi) = drawn::world_box(pose, [0.0; 3], size);
+            let (mut lo, mut hi) = drawn::world_box(pose, [0.0; 3], size);
+            if let Some((_, d)) = verified.get(&t.id).and_then(|v| v.own(t)) {
+                (lo, hi) = plan_of(lo, hi, d);
+            }
             let flat = |lo: [f64; 3], hi: [f64; 3]| ([lo[0] / qin, lo[1] / qin], [hi[0] / qin, hi[1] / qin]);
             if framing {
                 let (l, h) = flat(lo, hi);
@@ -1087,11 +1102,12 @@ impl DraftService {
 
         let ids: Vec<NodeRef> = sub.things.iter().filter_map(|t| t.id.as_str().parse().ok()).collect();
         let name_of = |n: &NodeRef| sub.things.iter().find(|t| t.id.as_str() == n.to_string()).map(|t| t.name.clone()).unwrap_or_else(|| n.to_string());
-        let checks: Vec<[String; 3]> = ses_system_store::types::expected(graph, project)?
+        let mut checks: Vec<[String; 3]> = ses_system_store::types::expected(graph, project)?
             .into_iter()
             .filter(|x| ids.contains(&x.thing))
             .map(|x| [name_of(&x.thing), x.role, x.method])
             .collect();
+        checks.extend(sub.things.iter().filter_map(|t| Some((t, verified.get(&t.id)?))).flat_map(|(t, v)| v.sheets.iter().map(|c| [t.name.clone(), v.state(c), c.title.clone()])));
         let mut notes: Vec<String> = Vec::new();
         let mut unchecked = false;
         for pr in &used {
@@ -1105,6 +1121,13 @@ impl DraftService {
         }
         // Kept sizes (ADR 0110): the drawn one, then the builder's options.
         for t in &sub.things {
+            // The sheet's size stands, not one kept before there was a sheet.
+            let name_of = |o: &str| sub.get(&ThingId::new(o)).map_or_else(|| o.to_string(), |x| x.name.clone());
+            let lines = verified.get(&t.id).map(|v| v.lines(&t.name, &name_of)).unwrap_or_default();
+            if !lines.is_empty() {
+                notes.extend(lines);
+                continue;
+            }
             let kept = drawn::kept_sizes(&t.props);
             if kept.is_empty() {
                 continue;
@@ -1262,12 +1285,12 @@ impl DraftService {
         }))
     }
 
-    fn areas_of(&self, project: NodeRef) -> SesResult<Vec<drawn::loads::Area>> {
+    pub(super) fn areas_of(&self, project: NodeRef) -> SesResult<Vec<drawn::loads::Area>> {
         Ok(self
             .building
             .surface_loads(project)?
             .into_iter()
-            .map(|a| drawn::loads::Area { kind: a.kind, name: a.name, psf: a.psf })
+            .map(|a| drawn::loads::Area { id: a.id, kind: a.kind, name: a.name, psf: a.psf })
             .collect())
     }
 
@@ -1748,6 +1771,11 @@ impl DraftService {
             &members,
         );
         let solved = ses_system::solve(&sub, &self.kind_library());
+        // What its sheet sized is drawn at that size (ADR 0180).
+        for (id, v) in self.verified_in(project, &sub)? {
+            let Some(t) = sub.get(&id) else { continue };
+            crate::scene::add_verified(&mut scene, id.as_str(), &v, v.own(t).map(|(_, d)| d));
+        }
         // A joined detail is where its things meet; it is not lost.
         let details: Vec<&str> = sub.things.iter().filter(|t| t.kind.as_str().starts_with("connection")).map(|t| t.id.as_str()).collect();
         scene.notes.retain(|n| !(n.contains("is not related to any thing yet") && details.iter().any(|d| n.starts_with(d))));
@@ -1764,6 +1792,25 @@ impl DraftService {
 /// A generic element's prototype (ADR 0110): drafted with no system yet.
 pub(crate) fn is_generic(proto: &ProtoRef) -> bool {
     proto.as_str().starts_with("generic/")
+}
+
+/// A thing's box on plan (quanta) at the size its sheet settled on, about
+/// the middle it was drawn at.
+fn plan_of(mut lo: [f64; 3], mut hi: [f64; 3], size: drawn::Sized) -> ([f64; 3], [f64; 3]) {
+    let long = usize::from(hi[1] - lo[1] > hi[0] - lo[0]);
+    let mut want = [None, None];
+    match size {
+        drawn::Sized::Beam([b, _]) => want[1 - long] = Some(b),
+        drawn::Sized::Post([b, d]) => (want[1 - long], want[long]) = (Some(b), Some(d)),
+        drawn::Sized::Footing { plan: (w, l), .. } => (want[1 - long], want[long]) = (Some(w), l),
+    }
+    for k in 0..2 {
+        if let Some(v) = want[k] {
+            let (mid, half) = ((lo[k] + hi[k]) / 2.0, v * ses_units::length::Q_PER_IN as f64 / 2.0);
+            (lo[k], hi[k]) = (mid - half, mid + half);
+        }
+    }
+    (lo, hi)
 }
 
 /// A body as a box in the section's coordinates.

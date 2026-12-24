@@ -16,6 +16,7 @@ mod systems;
 mod takedown;
 mod undo;
 mod uplift;
+mod verify;
 
 pub use legacy::converters;
 mod legacy;

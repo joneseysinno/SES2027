@@ -564,6 +564,20 @@ pub async fn set_system(api: &ApiClient, project: NodeRef, body: &SetSystemReque
     api.post(&format!("{}/systems", drawn(project)), body).await
 }
 
+/// Verify a drawn thing, or take that back (ADR 0180).
+pub async fn verify_thing(api: &ApiClient, project: NodeRef, thing: &str, body: &VerifyRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/verify", drawn_thing(project, thing)), body).await
+}
+
+/// The sizes a verified thing can be, from its analysis sheet.
+pub async fn thing_sizes(api: &ApiClient, project: NodeRef, thing: &str) -> Result<crate::scan::PieceSizes, ApiError> {
+    api.get(&format!("{}/size", drawn_thing(project, thing))).await
+}
+
+pub async fn resize_thing(api: &ApiClient, project: NodeRef, thing: &str, body: &ResizeThing) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/size", drawn_thing(project, thing)), body).await
+}
+
 /// A drawn thing's properties (ADR 0093).
 pub async fn thing_props(api: &ApiClient, project: NodeRef, thing: &str) -> Result<ThingPropsDto, ApiError> {
     api.get(&drawn_thing(project, thing)).await

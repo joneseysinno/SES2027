@@ -50,13 +50,16 @@ fn same_as(t: &DrawnThingDto, others: &[DrawnThingDto]) -> Vec<(SystemFunction, 
 pub fn SystemsPanel(project: String, thing: DrawnThingDto, things: Vec<DrawnThingDto>, revision: u64, on_changed: EventHandler<()>) -> Element {
     let api = use_api();
     let action = use_action();
+    let mut said = use_signal(Vec::<String>::new);
     let send = move |sets: Vec<(SystemFunction, bool, Vec<String>)>| {
         let Ok(pid) = project.parse::<NodeRef>() else { return };
         let api = api.clone();
         action.run(async move {
             let mut revision = revision;
             for (function, on, things) in sets {
-                revision = client::set_system(&api, pid, &SetSystemRequest { revision, things, function, on }).await?.revision;
+                let d = client::set_system(&api, pid, &SetSystemRequest { revision, things, function, on }).await?;
+                revision = d.revision;
+                said.set(d.notes);
             }
             on_changed.call(());
             Ok(())
@@ -100,6 +103,9 @@ pub fn SystemsPanel(project: String, thing: DrawnThingDto, things: Vec<DrawnThin
                     if n == 1 { "Same for the other one of these" } else { "Same for the other {n} of these" }
                 }
             }
+            for (k, n) in said().iter().enumerate() {
+                div { key: "n{k}", class: "dw3-note", "{n}" }
+            }
             {action.error()}
         }
     }
@@ -114,6 +120,7 @@ mod tests {
         DrawnThingDto {
             corners: None,
             check: None,
+            verified: None,
             id: id.into(),
             name: id.into(),
             kind: "wall".into(),

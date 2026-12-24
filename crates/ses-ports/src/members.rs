@@ -27,6 +27,11 @@ pub struct MemberCheck {
     /// How big it is on plan, in: across it, then along it when it has a
     /// length of its own (a pad). `None` for what a plan draws by its mark.
     pub plan_in: Option<(f64, Option<f64>)>,
+    /// The member's section, in: across it and up it (a post: its narrow
+    /// and wide sides). `None` for what has no one section.
+    pub section_in: Option<(f64, f64)>,
+    /// How thick a footing is, in.
+    pub thick_in: Option<f64>,
 }
 
 /// One size a sheet can take, checked under the sheet's own loads.
@@ -46,8 +51,8 @@ pub struct Sizes {
     pub title: String,
     /// The one on it now.
     pub now: String,
-    /// `Some(true)`: the sheet follows the lightest that works. `None`: a
-    /// sheet of this kind holds the size it was given.
+    /// `Some(true)`: the sheet follows the lightest that works; `Some(false)`:
+    /// an engineer picked the size. `None`: it holds the size it was given.
     pub follows: Option<bool>,
     pub choices: Vec<SizeChoice>,
 }
@@ -68,10 +73,15 @@ pub enum Marked {
         /// The wall or post they must fit, in.
         fits_in: Option<f64>,
     },
-    /// Posts; `size` as the drawing words it ("6x6 DF#2").
-    Posts { size: String, things: Vec<NodeRef> },
-    /// Footings; pads under posts, or strips under walls.
-    Footings { mark: String, things: Vec<NodeRef>, pad: bool, width_in: Option<f64>, depth_in: Option<f64>, bars: String },
+    /// Posts; `size` as the drawing words it ("6x6 DF#2"), or `None` for the
+    /// smallest that works; `name` is what the sheet is called.
+    Posts { name: String, size: Option<String>, things: Vec<NodeRef> },
+    /// The studs of bearing walls, `thick_in` from face to face.
+    Studs { name: String, things: Vec<NodeRef>, thick_in: f64 },
+    /// Footings; pads under posts, or strips under walls. With no width the
+    /// sheet picks the least that works. `flows`: what stands on a pad hands
+    /// it its load by a force flow, not by the areas drawn.
+    Footings { mark: String, things: Vec<NodeRef>, pad: bool, flows: bool, width_in: Option<f64>, depth_in: Option<f64>, bars: String },
 }
 
 pub trait MemberChecks: Send + Sync {
@@ -84,6 +94,22 @@ pub trait MemberChecks: Send + Sync {
     /// puts on them. Its section is the lightest that works, until an
     /// engineer keeps one.
     fn start(&self, _p: &Principal, _project: NodeRef, _members: &Marked) -> SesResult<NodeRef> {
+        Err(SesError::Invalid("This server has no member checks.".into()))
+    }
+
+    /// Have `sheet`, which checks `like`, check `thing` as well: members
+    /// that repeat share one sheet, and the worst of them governs.
+    fn join(&self, _p: &Principal, _sheet: NodeRef, _like: NodeRef, _thing: NodeRef) -> SesResult<()> {
+        Err(SesError::Invalid("This server has no member checks.".into()))
+    }
+
+    /// Take `thing` off `sheet`, which goes on checking the others.
+    fn leave(&self, _p: &Principal, _sheet: NodeRef, _thing: NodeRef) -> SesResult<()> {
+        Err(SesError::Invalid("This server has no member checks.".into()))
+    }
+
+    /// Take back a sheet [`Self::start`] just made.
+    fn discard(&self, _p: &Principal, _sheet: NodeRef) -> SesResult<()> {
         Err(SesError::Invalid("This server has no member checks.".into()))
     }
 

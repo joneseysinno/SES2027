@@ -186,6 +186,9 @@ pub struct StudInput {
     pub incised: bool,
     pub temperature: Temperature,
     pub openings: Vec<Opening>,
+    /// The sheet picks the size: the lightest stud and spacing that work. Off once an engineer picks one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub follow: bool,
     /// ASCE 7 edition of the load combinations (`asce-7-22`): the project's.
     pub asce7: String,
     /// The engineer's own reference values and factors (ADR 0138).
@@ -224,6 +227,7 @@ impl Default for StudInput {
             incised: false,
             temperature: Temperature::To100,
             openings: Vec::new(),
+            follow: false,
             asce7: crate::combos::DEFAULT_ASCE7.into(),
             own: OwnValues::default(),
         }

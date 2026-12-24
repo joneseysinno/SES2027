@@ -1623,6 +1623,220 @@ async fn openings_are_drawn_in_walls_and_their_check_follows() {
     assert_eq!(c["input"]["openings"].as_array().unwrap().len(), 2);
 }
 
+/// ADR 0180: an engineer verifies what is drawn in the 3D window. It joins
+/// its system, its analysis sheet starts and sizes it, members that repeat
+/// share a sheet, and the 3D drawing and the sheet show the size.
+#[tokio::test]
+async fn verifying_a_drawn_thing_sizes_it_on_the_drawings() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let send = async |method: Method, path: String, body: Option<Value>| {
+        let (status, v) = call(&h, method, &path, Some(&token), body).await;
+        assert!(status.is_success(), "{path}: {status} {v}");
+        v
+    };
+    let client = send(Method::POST, "/api/project/clients".into(), Some(json!({ "name": "Homes", "code": "HM" }))).await;
+    let project = send(Method::POST, "/api/project/projects".into(), Some(json!({ "code": "2027-101", "name": "House", "description": "", "client": client["id"] }))).await;
+    let project = project["id"].as_str().unwrap();
+    let criteria = format!("/api/analysis/projects/{project}/criteria");
+    let dto = send(Method::GET, criteria.clone(), None).await;
+    let mut c = dto["criteria"].clone();
+    let surface = |id: &str, kind: &str, occupancy: &str| json!({ "id": id, "name": id, "kind": kind, "dead_psf": 15.0, "occupancy": occupancy, "live_override_psf": null, "serves": null });
+    c["surfaces"] = json!([surface("roof", "roof", "ordinary_roof"), surface("floor", "floor", "dwelling_other"), surface("wall", "wall", "no_live")]);
+    send(Method::PUT, criteria, Some(json!({ "expected_revision": c["revision"].as_u64().unwrap_or(0), "criteria": c }))).await;
+
+    let base = format!("/api/draft/projects/{project}/drawn");
+    let q = |inches: f64| (inches * 16_256.0) as i64;
+    let draw = async |d: &Value, proto: &str, points: Value, z: f64| {
+        let plane = json!({ "zero": { "x": 0, "y": 0, "z": q(z) }, "u": [1.0, 0.0, 0.0], "v": [0.0, 1.0, 0.0] });
+        let had: Vec<String> = d["things"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_string()).collect();
+        let body = json!({ "revision": d["revision"], "proto": proto, "on": "", "outline": proto.ends_with("floor"), "points": points, "plane": plane });
+        let d = send(Method::POST, format!("{base}/draw"), Some(body)).await;
+        let new = d["things"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_string()).find(|t| !had.contains(t)).unwrap();
+        (d, new)
+    };
+    let of = |d: &Value, id: &str| d["things"].as_array().unwrap().iter().find(|t| t["id"] == id).unwrap().clone();
+    let verify = async |d: &Value, id: &str| send(Method::POST, format!("{base}/things/{id}/verify"), Some(json!({ "revision": d["revision"], "on": true }))).await;
+    let sheets = async || send(Method::GET, format!("/api/calc/projects/{project}/nodes"), None).await.as_array().unwrap().iter().filter(|c| !c["title"].as_str().unwrap().contains("criteria")).cloned().collect::<Vec<_>>();
+    let half = async |id: &str| {
+        let scene = send(Method::GET, format!("{base}/scene"), None).await;
+        let node = scene["nodes"].as_array().unwrap().iter().find(|n| n["key"] == id).unwrap().clone();
+        let mut h: Vec<f64> = node["pieces"][0]["prim"]["Box"]["half"].as_array().unwrap_or_else(|| panic!("{node}")).iter().map(|v| v.as_f64().unwrap() / 16_256.0 * 2.0).collect();
+        h.sort_by(f64::total_cmp);
+        h
+    };
+
+    // A floor on a beam on two posts.
+    let d = send(Method::GET, base.clone(), None).await;
+    let (d, p1) = draw(&d, "generic/column", json!([[0.0, 0.0]]), 0.0).await;
+    let (d, p2) = draw(&d, "generic/column", json!([[0.0, 144.0]]), 0.0).await;
+    let (d, beam) = draw(&d, "generic/beam", json!([[0.0, 0.0], [0.0, 144.0]]), 108.0).await;
+    let (d, _) = draw(&d, "generic/floor", json!([[-48.0, 0.0], [48.0, 0.0], [48.0, 144.0], [-48.0, 144.0]]), 119.875).await;
+    let before = half(&beam).await;
+    let d = verify(&d, &beam).await;
+    let t = of(&d, &beam);
+    assert_eq!(t["systems"], json!(["bearing"]), "{t}");
+    let s = &t["verified"]["sheets"][0];
+    assert_eq!((&t["verified"]["again"], &s["passes"], &s["not_ready"]), (&Value::Null, &json!(true), &Value::Null), "{t} {}", d["notes"]);
+    // Drawn at the size the sheet settled on.
+    let (b, deep) = (s["section_in"][0].as_f64().unwrap(), s["section_in"][1].as_f64().unwrap());
+    let now = half(&beam).await;
+    assert!((now[0] - b).abs() < 0.01 && (now[1] - deep).abs() < 0.01 && now != before, "{now:?} {b} x {deep}");
+    let svg = {
+        let req = Request::builder().uri(format!("{base}/sheet.svg")).header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
+        let r = h.router.clone().oneshot(req).await.unwrap();
+        String::from_utf8(r.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap().replace("&quot;", "\"")
+    };
+    // Its notes wrap, so each word of the size is looked for by itself.
+    assert!(s["size"].as_str().unwrap().split(' ').all(|w| svg.contains(w)) && svg.contains("(works)"), "{svg}");
+
+    // The posts carry the same: one sheet for both, the smallest that works.
+    let d = verify(&d, &p1).await;
+    let d = verify(&d, &p2).await;
+    let (a, b) = (of(&d, &p1)["verified"]["sheets"][0].clone(), of(&d, &p2)["verified"]["sheets"][0].clone());
+    assert_eq!((&a["sheet"], &a["passes"]), (&b["sheet"], &json!(true)), "{}", d["notes"]);
+    assert_eq!(sheets().await.len(), 2, "one for the beam, one for the posts");
+    let post = send(Method::GET, format!("/api/calc/nodes/{}", a["sheet"].as_str().unwrap()), None).await;
+    assert_eq!(post["input"]["follow"], json!(true));
+
+    // Another size, from the window: the sheet keeps it and both posts take it.
+    let offered = send(Method::GET, format!("{base}/things/{p1}/size"), None).await;
+    assert_eq!((&offered["pieces"], &offered["follows"]), (&json!(2), &json!(true)));
+    let d = send(Method::POST, format!("{base}/things/{p1}/size"), Some(json!({ "size": "6x6 DF-L No.2" }))).await;
+    assert_eq!(of(&d, &p2)["verified"]["sheets"][0]["size"], "6x6 DF-L No.2");
+    assert!((half(&p2).await[0] - 5.5).abs() < 0.01);
+    let d = send(Method::POST, format!("{base}/things/{p1}/size"), Some(json!({ "size": null }))).await;
+    assert_eq!(of(&d, &p2)["verified"]["sheets"][0]["size"], a["size"]);
+
+    // Bearing walls: two alike share a stud sheet, which waits for its wind;
+    // a window and a narrower one that a 2x6 header holds over share theirs.
+    let (d, wa) = draw(&d, "wall/wood-2x6-16", json!([[400.0, 0.0], [400.0, 192.0]]), 0.0).await;
+    let (d, wb) = draw(&d, "wall/wood-2x6-16", json!([[592.0, 0.0], [592.0, 192.0]]), 0.0).await;
+    let top = 109.125;
+    let (d, _) = draw(&d, "generic/floor", json!([[396.0, 0.0], [596.0, 0.0], [596.0, 192.0], [396.0, 192.0]]), top).await;
+    let window = async |d: &Value, along: f64| {
+        let plane = json!({ "zero": { "x": q(397.0), "y": 0, "z": 0 }, "u": [0.0, 1.0, 0.0], "v": [0.0, 0.0, 1.0] });
+        let had = d["things"].as_array().unwrap().len();
+        let d = send(Method::POST, format!("{base}/draw"), Some(json!({ "revision": d["revision"], "proto": "opening/window-4040", "on": wa, "outline": false, "points": [[along, 60.0]], "plane": plane }))).await;
+        assert_eq!(d["things"].as_array().unwrap().len(), had + 1);
+        d
+    };
+    let d = window(&d, 50.0).await;
+    let d = window(&d, 140.0).await;
+    let holes: Vec<String> = d["things"].as_array().unwrap().iter().filter(|t| t["kind"] == "filler/window").map(|t| t["id"].as_str().unwrap().to_string()).collect();
+    let d = send(Method::POST, format!("{base}/things/{}/values", holes[1]), Some(json!({ "revision": d["revision"], "set": [["width", "3'"]] }))).await;
+    let d = verify(&d, &wa).await;
+    let d = verify(&d, &wb).await;
+    let of_wall = |d: &Value, w: &str| of(d, w)["verified"]["sheets"].as_array().unwrap().clone();
+    let studs = |v: &[Value]| v.iter().find(|s| s["opening"].is_null()).unwrap().clone();
+    let (a, b) = (of_wall(&d, &wa), of_wall(&d, &wb));
+    assert_eq!(studs(&a)["sheet"], studs(&b)["sheet"], "{a:?} {b:?}");
+    assert!(studs(&a)["not_ready"].as_str().unwrap().contains("wind"), "{a:?}");
+    let headers: Vec<&Value> = a.iter().filter(|s| !s["opening"].is_null()).collect();
+    assert_eq!((headers.len(), &headers[0]["passes"]), (2, &json!(true)), "{a:?}");
+    let same_size = headers[0]["size"] == headers[1]["size"];
+    assert!(same_size && headers[0]["sheet"] == headers[1]["sheet"], "{a:?}");
+    // The one sheet is worked for the 4 ft window.
+    let c = send(Method::GET, format!("/api/calc/nodes/{}", headers[0]["sheet"].as_str().unwrap()), None).await;
+    assert!((c["input"]["supports"][1]["x_ft"].as_f64().unwrap() - 4.0).abs() < 0.05, "{}", c["input"]["supports"]);
+    assert_eq!(sheets().await.len(), 4);
+
+    // The narrow one made the wider: its sheet is worked for it now.
+    let d = send(Method::POST, format!("{base}/things/{}/delete", holes[0]), Some(json!({ "revision": d["revision"] }))).await;
+    let d = send(Method::POST, format!("{base}/undo"), None).await["revision"].as_u64().map(|r| json!({ "revision": r, "things": d["things"] })).unwrap();
+    let d = send(Method::POST, format!("{base}/things/{}/values", holes[1]), Some(json!({ "revision": d["revision"], "set": [["width", "5'-6\""]] }))).await;
+    let a = of_wall(&d, &wa);
+    assert_eq!(of(&d, &wa)["verified"]["again"], Value::Null, "its sheets ran again with the edit");
+    let headers: Vec<&Value> = a.iter().filter(|s| !s["opening"].is_null()).collect();
+    assert_eq!(headers.len(), 2, "{a:?}");
+    let wide = headers.iter().find(|s| s["opening"] == holes[1].as_str()).unwrap();
+    let c = send(Method::GET, format!("/api/calc/nodes/{}", wide["sheet"].as_str().unwrap()), None).await;
+    assert!((c["input"]["supports"][1]["x_ft"].as_f64().unwrap() - 5.5).abs() < 0.05, "{}", c["input"]["supports"]);
+
+    // A verified thing that moves needs a new look, and is drawn as drawn.
+    let mv = of(&d, &beam)["handles"].as_array().unwrap().iter().find(|h| h["name"] == "move").unwrap()["at_in"].clone();
+    let to = json!([mv[0].as_f64().unwrap() + 1.0, mv[1], mv[2]]);
+    let d = send(Method::POST, format!("{base}/things/{beam}/handle"), Some(json!({ "revision": d["revision"], "handle": "move", "to_in": to }))).await;
+    assert!(of(&d, &beam)["verified"]["again"].as_str().unwrap().contains("moved"));
+    assert_eq!(half(&beam).await, before);
+    let d = verify(&d, &beam).await;
+    assert_eq!(of(&d, &beam)["verified"]["again"], Value::Null, "{}", d["notes"]);
+}
+
+/// ADR 0180: a thing drawn from a PDF find and verified in the 3D window
+/// gives its size to the structural set too. A set's beams are not proposed
+/// into the window yet, so the link to the find is made here by hand.
+#[tokio::test]
+async fn a_size_verified_in_the_window_is_on_the_structural_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let graph: Arc<GraphDb> = Arc::new(GraphDb::open(dir.path()).unwrap());
+    let app = ses_server::build(graph.clone(), ses_server::Company::default(), false).unwrap();
+    app.auth.ensure_admin("admin@ses.test", Some("admin password 1".into())).unwrap();
+    let h = Harness { router: app.router, _dir: dir };
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let send = async |method: Method, path: String, body: Option<Value>| {
+        let (status, v) = call(&h, method, &path, Some(&token), body).await;
+        assert!(status.is_success(), "{path}: {status} {v}");
+        v
+    };
+    let client = send(Method::POST, "/api/project/clients".into(), Some(json!({ "name": "Homes", "code": "HM" }))).await;
+    let project = send(Method::POST, "/api/project/projects".into(), Some(json!({ "code": "2027-101", "name": "House", "description": "", "client": client["id"] }))).await;
+    let project = project["id"].as_str().unwrap();
+    let req = Request::builder().method(Method::POST).uri(format!("/api/draft/projects/{project}/scans?name=Set")).header("authorization", format!("Bearer {token}")).body(Body::from(ses_plan_read::sample::framed_set_pdf())).unwrap();
+    let response = h.router.clone().oneshot(req).await.unwrap();
+    let set: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let id = set["summary"]["id"].as_str().unwrap().to_string();
+    let scan = format!("/api/draft/scans/{id}");
+    let mut r = send(Method::GET, format!("{scan}/review"), None).await;
+    for f in r["review"]["finds"].as_array_mut().unwrap() {
+        f["status"] = json!("confirmed");
+    }
+    let r = send(Method::PUT, format!("{scan}/review?version={}", r["revision"]), Some(r["review"].clone())).await;
+    send(Method::POST, format!("{scan}/build?version={}", r["revision"]), None).await;
+    let criteria = format!("/api/analysis/projects/{project}/criteria");
+    let mut c = send(Method::GET, criteria.clone(), None).await["criteria"].clone();
+    let surface = |id: &str, kind: &str, occupancy: &str| json!({ "id": id, "name": id, "kind": kind, "dead_psf": 15.0, "occupancy": occupancy, "live_override_psf": null, "serves": null });
+    c["surfaces"] = json!([surface("roof", "roof", "ordinary_roof"), surface("floor", "floor", "dwelling_other"), surface("wall", "wall", "no_live")]);
+    send(Method::PUT, criteria, Some(json!({ "expected_revision": c["revision"].as_u64().unwrap_or(0), "criteria": c }))).await;
+    send(Method::POST, format!("{scan}/member-checks"), None).await;
+    let schedule = async || {
+        let sheets = send(Method::GET, format!("{scan}/sheets"), None).await;
+        sheets.as_array().unwrap().iter().find(|s| s["title"] == "SCHEDULES & NOTES").unwrap()["svg"].as_str().unwrap().replace("&quot;", "\"")
+    };
+
+    // The beam, on two posts under a floor in the window.
+    let base = format!("/api/draft/projects/{project}/drawn");
+    let q = |inches: f64| (inches * 16_256.0) as i64;
+    let mut d = send(Method::GET, base.clone(), None).await;
+    for (proto, points, z) in [
+        ("generic/column", json!([[0.0, 0.0]]), 0.0),
+        ("generic/column", json!([[0.0, 168.0]]), 0.0),
+        ("generic/beam", json!([[0.0, 0.0], [0.0, 168.0]]), 108.0),
+        ("generic/floor", json!([[-48.0, 0.0], [48.0, 0.0], [48.0, 168.0], [-48.0, 168.0]]), 119.875),
+    ] {
+        let plane = json!({ "zero": { "x": 0, "y": 0, "z": q(z) }, "u": [1.0, 0.0, 0.0], "v": [0.0, 1.0, 0.0] });
+        d = send(Method::POST, format!("{base}/draw"), Some(json!({ "revision": d["revision"], "proto": proto, "on": "", "outline": proto == "generic/floor", "points": points, "plane": plane }))).await;
+    }
+    let beam = d["things"].as_array().unwrap().iter().find(|t| t["name"] == "Beam").unwrap()["id"].as_str().unwrap().to_string();
+    let find = r["review"]["finds"].as_array().unwrap().iter().find(|f| f["kind"] == "member/beam").unwrap()["id"].as_str().unwrap().to_string();
+    let ends = vec![ses_ports::Endpoint::new("find", find.parse().unwrap()), ses_ports::Endpoint::new("thing", beam.parse().unwrap())];
+    ses_ports::Graph::apply(graph.as_ref(), vec![ses_ports::Op::Link(ses_ports::NewEdge::new("scan.drawn", ends))]).unwrap();
+
+    // Verified and given a size no one else has: the set shows it.
+    let d = send(Method::POST, format!("{base}/things/{beam}/verify"), Some(json!({ "revision": d["revision"], "on": true }))).await;
+    let offered = send(Method::GET, format!("{base}/things/{beam}/size"), None).await;
+    let before = schedule().await;
+    let size = offered["sizes"].as_array().unwrap().iter().map(|s| s["size"].as_str().unwrap().to_string()).find(|s| !before.contains(&s.to_uppercase())).unwrap();
+    send(Method::POST, format!("{base}/things/{beam}/size"), Some(json!({ "size": size }))).await;
+    assert!(schedule().await.contains(&size.to_uppercase()), "{size} {}", d["notes"]);
+    // Taken back, the set is as it was.
+    let d = send(Method::GET, base.clone(), None).await;
+    send(Method::POST, format!("{base}/things/{beam}/verify"), Some(json!({ "revision": d["revision"], "on": false }))).await;
+    assert!(!schedule().await.contains(&size.to_uppercase()));
+}
+
 /// ADR 0158: a beam mark on the generated structural sheets is sized by the
 /// analysis sheet that checks it, over the span the drawing gives.
 #[tokio::test]

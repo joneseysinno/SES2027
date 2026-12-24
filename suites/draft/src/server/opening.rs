@@ -139,7 +139,8 @@ impl DraftService {
     /// answer has what they now say. What cannot be run stays stale and says
     /// so.
     pub(super) fn sheets_follow(&self, p: &Principal, project: NodeRef, done: DrawnDto) -> SesResult<DrawnDto> {
-        if !done.follows_checks || !self.walls.drawing_changed(p, project) {
+        let sized = self.size_again(p, project)?;
+        if !(done.follows_checks && self.walls.drawing_changed(p, project)) && !sized {
             return Ok(done);
         }
         let saved = self.system().load(p, project)?;

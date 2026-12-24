@@ -129,6 +129,23 @@ fn shown(rows: &[SizeRow], few: Option<usize>, own: &Value, ticked: &[Value]) ->
     out
 }
 
+/// Said over the sizing table of a sheet that picks its own size.
+#[component]
+pub fn FollowNote(following: bool, on_follow: EventHandler<()>) -> Element {
+    rsx! {
+        Wide {
+            p { class: "muted",
+                if following {
+                    "The sheet takes the smallest size that works, and changes it when the loads do, until you click Use on a row or type a size."
+                } else {
+                    "You picked this size, so the sheet keeps it. "
+                    Button { small: true, onclick: move |_| on_follow.call(()), "Follow the smallest that works" }
+                }
+            }
+        }
+    }
+}
+
 /// The sizing table, on the input page.
 #[component]
 pub fn SizePicker(
