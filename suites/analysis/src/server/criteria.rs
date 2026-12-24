@@ -490,6 +490,9 @@ struct PartRec {
     /// Post spacings, ft.
     #[n(17)]
     bays: Option<Vec<f64>>,
+    /// A roof open below, as a porch is.
+    #[n(18)]
+    open: Option<bool>,
 }
 
 const SIDES: [ses_criteria::Side; 4] = [
@@ -523,6 +526,7 @@ impl From<&ses_criteria::Part> for PartRec {
             form: None,
             pitch: None,
             ridge: None,
+            open: None,
             reversed: None,
             overhang: None,
             surface: None,
@@ -571,8 +575,10 @@ impl From<&ses_criteria::Part> for PartRec {
                 heel_ft,
                 overhang,
                 surface,
+                open,
             } => {
                 r.kind = 3;
+                r.open = open.then_some(true);
                 r.form = Some(ROOFS.iter().position(|x| x == form).unwrap_or(0) as u8);
                 r.pitch = Some(*pitch);
                 r.ridge = Some((*ridge == ses_criteria::Axis::Y) as u8);
@@ -659,6 +665,7 @@ impl From<PartRec> for ses_criteria::Part {
                         west: at(3),
                     },
                     surface: r.surface,
+                    open: r.open.unwrap_or(false),
                 }
             }
             5 => K::Footing {
@@ -1223,7 +1230,7 @@ pub(crate) fn value_ops_on(
     criteria: &DesignCriteria,
 ) -> SesResult<(Vec<Op>, ValuesOn)> {
     let (mut ops, on) = with_frame(graph, criteria, |frame| -> SesResult<(Vec<Op>, ValuesOn)> {
-        // A concept only the document library defines is skipped (not an
+        // A concept only the document library defines is left off (not an
         // error) until that library is seeded, so a save never fails on it.
         let values = ses_criteria::criteria_values_in(criteria, frame);
         let marks: std::collections::HashMap<String, Vec<String>> =
@@ -1231,17 +1238,6 @@ pub(crate) fn value_ops_on(
         let mut wanted: Vec<ses_codes::WantedValue> =
             values
                 .into_iter()
-                .filter(|v| {
-                    let known = index.quantity(&v.concept).is_some();
-                    if !known {
-                        tracing::debug!(
-                            "value {} skipped: quantity {} not seeded",
-                            v.key,
-                            v.concept
-                        );
-                    }
-                    known
-                })
                 .map(|v| ses_codes::WantedValue {
                     cites: v
                         .cite
@@ -1250,7 +1246,8 @@ pub(crate) fn value_ops_on(
                         .collect(),
                     key: v.key,
                     label: v.label,
-                    concept: v.concept,
+                    group: v.group,
+                    concept: if index.quantity(&v.concept).is_some() { v.concept } else { String::new() },
                     value: v.value,
                     unit: v.unit,
                     source: v.source,
@@ -1486,7 +1483,8 @@ impl PortSource for CriteriaSource {
     /// Projects whose criteria were saved before values were nodes get
     /// them now, so a new calc can link to them.
     fn publish_values(&self, project: NodeRef) -> SesResult<()> {
-        if !ses_codes::values_of(self.graph.as_ref(), &project)?.is_empty() {
+        // Values written before every number was one have no group.
+        if ses_codes::values_of(self.graph.as_ref(), &project)?.iter().any(|v| !v.group.is_empty()) {
             return Ok(());
         }
         let _lock = self.graph.command();
@@ -1551,7 +1549,20 @@ impl AnalysisService {
         Ok(out)
     }
 
+    /// Save the design criteria, then bring every sheet that reads them up to
+    /// date (in the background, where the server does that).
     pub fn save_criteria(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        body: SaveCriteria,
+    ) -> SesResult<CriteriaDto> {
+        let saved = self.keep_criteria(p, project, body)?;
+        self.calcs.changed(p, project);
+        Ok(saved)
+    }
+
+    fn keep_criteria(
         &self,
         p: &Principal,
         project: NodeRef,
@@ -1853,12 +1864,8 @@ impl AnalysisService {
     /// The ops that make the project's shared value nodes match `criteria`
     /// (see `ses_codes::values`). Unchanged values get no op, so only the
     /// calcs linked to a value that moved go stale.
-    fn value_ops(&self, project: NodeRef, criteria: &DesignCriteria) -> SesResult<Vec<Op>> {
-        value_ops(self.graph.as_ref(), &*self.library()?, project, criteria)
-    }
-
-    /// [`value_ops`] with the parts each value acts on, for a save that
-    /// also writes the building (`save_building` links them).
+    /// Also answers the parts each value acts on, for a save that writes the
+    /// building too (`save_building` links them).
     fn value_ops_on(&self, project: NodeRef, criteria: &DesignCriteria) -> SesResult<(Vec<Op>, ValuesOn)> {
         value_ops_on(self.graph.as_ref(), &*self.library()?, project, criteria)
     }
@@ -1869,19 +1876,18 @@ impl AnalysisService {
         project: NodeRef,
     ) -> SesResult<Vec<crate::dto::CriteriaValueDto>> {
         self.check_project_access(p, project, false)?;
-        let mut values = ses_codes::values_of(self.graph.as_ref(), &project)?;
-        if values.is_empty() {
-            let _lock = self.graph.command();
-            let criteria = self.load_criteria(project)?;
-            let ops = self.value_ops(project, &criteria)?;
-            if !ops.is_empty() {
-                self.graph.apply(ops)?;
-            }
-            values = ses_codes::values_of(self.graph.as_ref(), &project)?;
-        }
-        Ok(values
+        Ok(self
+            .calcs
+            .project_values(project)?
             .into_iter()
-            .map(|v| value_dto(self.graph.as_ref(), v))
+            .map(|e| {
+                let mut dto = value_dto(self.graph.as_ref(), e.value);
+                if let Some((calc, title)) = e.calc {
+                    dto.calc = Some(calc);
+                    dto.calc_title = title;
+                }
+                dto
+            })
             .collect())
     }
 
@@ -2032,6 +2038,9 @@ pub(crate) fn value_dto(
         id: v.node,
         key: v.key,
         label: v.label,
+        group: v.group,
+        calc: None,
+        calc_title: String::new(),
         concept: v.concept,
         concept_name,
         symbols,

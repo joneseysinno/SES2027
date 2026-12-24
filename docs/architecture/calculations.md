@@ -70,7 +70,8 @@ Rules the store enforces:
   `GET /api/calc/nodes/{id}/upgrade` (preview) and `POST` (accept). A node
   saved by a newer server is refused by an older one.
 * **Stale is a flag.** `stale` is true when a bound source is no longer the
-  current one, or has a new version. Nothing reruns on read.
+  current one, or has a new version. Nothing reruns on read; the server runs
+  what is stale after each save (ADR 0163).
 * **Issued is frozen.** `POST /nodes/{id}/issue {issued:true}` needs a
   current, non-stale calc; saves and deletes then answer 403 (not 409, so the
   client's save loop does not retry). Only admins reopen.
@@ -136,6 +137,28 @@ fn links(&self) -> &'static [LinkField] {
 
 A linked input overrides whatever the form sends for it; unlink to type a
 different number.
+
+**Any box, by name** (ADR 0163). `links` is for what should link by itself.
+Beyond it, every number box and load cell takes any value of the project as an
+expression: `seismic_sds`, `wind_building_garage_v_ns/(40 ft)`,
+`roof_beam_support_a_dead`. The name is the value's whole key with `_` for
+`/`; the last part alone works while it names one value. The chain button
+lists them (`ses-ui/src/fields/project_names.rs`). The values are:
+
+* every number of the criteria sheets, with a quantity or without;
+* what each sheet gives: `Method::gives` lists `Give { key, group, label,
+  value, unit }`, with `Gives::cases` for a reaction by load case. Give what
+  another sheet designs for, say in the label whether it is unfactored,
+  strength or ASD, and never rename a key once shipped.
+
+A last key part that is a load case (`support_a/dead`) means an unfactored
+load of that case: a load row can then take the whole reaction at once.
+
+`ses-calc-store/src/store/project.rs` records each name as binding
+`name:<name>` with a `calc.input` edge, refuses loops, and after a save runs
+the sheets downstream (`CalcStore::changed`, in the background; `POST
+/api/calc/projects/{id}/refresh` does it now and answers what moved). Issued
+sheets are never run.
 
 **Picks** (ADR 0047). A choice input can follow a project decision the
 same way a number follows a value: `LinkField::pick(path, label,

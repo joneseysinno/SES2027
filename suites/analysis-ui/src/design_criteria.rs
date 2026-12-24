@@ -202,6 +202,7 @@ pub(super) const SHEET_CSS: &str = r#"
 .sheet-pod td { padding: 4px 8px; border-bottom: 1px solid var(--line, #ddd); vertical-align: top; }
 .sheet-pod td.sym { width: 64px; font-style: italic; }
 .sheet-pod td.val { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
+.sheet-pod td.val.words { white-space: normal; width: 45%; }
 .sheet-pod td.src { color: var(--muted, #666); }
 .sheet-pod .cite { white-space: nowrap; }
 .sheet-pod .verify { color: var(--warn, #a60); font-weight: 600; margin-left: 4px; }
@@ -229,7 +230,7 @@ pub fn SheetPodView(pod: SheetPod) -> Element {
                                     div { class: "on", title: "The building parts this value acts on (graph links)", "on {line.on_label}" }
                                 }
                             }
-                            td { class: "val", "{line.display()}" }
+                            td { class: if line.value.is_some() { "val" } else { "val words" }, "{line.display()}" }
                             td { class: "src",
                                 "{line.source}"
                                 if let Some(c) = &line.cite {
@@ -251,6 +252,23 @@ pub fn SheetPodView(pod: SheetPod) -> Element {
                 }
             }
         }
+        }
+    }
+}
+
+/// The way out of a sheet that has no building to work on: the page where
+/// the building is typed as parts or simple boxes.
+#[component]
+pub fn TypeBuilding(needs: String, #[props(default)] instead: String) -> Element {
+    let scope = use_project_scope();
+    let Some(project) = scope.map(|s| s()) else { return rsx! {} };
+    rsx! {
+        Banner { tone: Tone::Info, message: format!("{needs} Type its sizes on Building parts, or start there from a ready-made house and change the sizes. {instead}") }
+        div { style: "margin: 8px 0 12px;",
+            Button {
+                onclick: move |_| { navigator().push(ses_ui::project_path(&project, "drafting/parts")); },
+                "Type the building"
+            }
         }
     }
 }
@@ -786,6 +804,9 @@ pub fn SnowCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
+            if c.building.blocks.is_empty() {
+                TypeBuilding { needs: "No building yet. Drift, sliding snow and the roof steps come from it." }
+            }
             Pod { collapsible: true, stack: true, title: "Roofs",
                 p { class: "muted",
                     "Type each roof. A roof that follows a part drawn in Drafting reads every number you leave blank from the drawing. "
@@ -1219,6 +1240,8 @@ pub fn BuildingLoadsWorkbench() -> Element {
     let c = save.criteria();
     let on_commit = move |_| save.save_now();
 
+    let no_dead = c.surfaces.iter().filter(|s| s.dead_psf == 0.0).map(|s| s.name.clone()).collect::<Vec<_>>().join(", ");
+
     let doc = super::report::SheetDoc::criteria(ses_criteria::BUILDING_LOADS_ID, &save.criteria(), &ses_ui::use_principal().name);
 
     rsx! {
@@ -1233,6 +1256,9 @@ pub fn BuildingLoadsWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
+            if !no_dead.is_empty() {
+                Banner { tone: Tone::Warn, message: format!("Dead load is 0 psf on {no_dead}. The totals leave it out until you type it.") }
+            }
             Pod { collapsible: true, stack: true, title: "Building surfaces",
                 Commands {
                     Button {

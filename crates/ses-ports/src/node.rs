@@ -431,8 +431,13 @@ pub mod spaces {
     // at and its lens, in the axes of what it is held to.
     // `draft.view_of` (view, drawing); `draft.looks_at` (view, at), attr
     // `face`: the piece or detail it is held to (none: the ground).
-    // Allocated. Next free id: 86.
+    // Allocated.
     pub const PULL_VIEW: SpaceDecl = SpaceDecl::new(85, "pull_view");
+
+    // One result a calculation gives the rest of its project (a reaction, a
+    // drag, a hold-down pull): the same record and edges as a criteria value,
+    // `value.of` its calc. Allocated. Next free id: 87.
+    pub const CALC_VALUE: SpaceDecl = SpaceDecl::new(86, "calc_value");
 }
 
 #[cfg(test)]

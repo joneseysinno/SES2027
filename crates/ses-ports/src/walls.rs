@@ -21,6 +21,27 @@ pub struct Hold {
     pub tension_lb: f64,
 }
 
+/// An opening as a sheet has it, feet from the wall's start and its bottom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WallHole {
+    pub x: [f64; 2],
+    pub z: [f64; 2],
+}
+
+/// The strap a force-transfer sheet puts at the corners of its openings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CornerStraps {
+    pub model: String,
+    pub allowable_lb: f64,
+    pub fasteners: String,
+    /// Inches; half the length is nailed each side of the corner.
+    pub length_in: f64,
+    pub width_in: f64,
+    /// What the corners on each opening's start side and end side pull with,
+    /// pounds, in the order of `WallCheck::openings`.
+    pub pulls: Vec<[f64; 2]>,
+}
+
 /// What one shear wall sheet says about a wall it checks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WallCheck {
@@ -35,8 +56,10 @@ pub struct WallCheck {
     /// The wall as the sheet has it.
     pub length_ft: f64,
     pub height_ft: f64,
-    /// The sheet's openings, start and end, feet from the wall's start.
-    pub openings: Vec<[f64; 2]>,
+    /// The sheet's openings, in order along the wall.
+    pub openings: Vec<WallHole>,
+    /// Only for force transfer around openings, with loads on the sheet.
+    pub corners: Option<CornerStraps>,
     /// Its inputs moved since it ran.
     pub stale: bool,
     /// Why its tension means nothing yet: no loads, or the example's.

@@ -85,9 +85,13 @@ impl AnalysisService {
             method: new.calculator,
             title: new.title,
             input: new.input,
+            exprs: new.exprs,
+            copy_of: new.copy_of,
             links: None,
         };
-        self.calcs.create(p, project, node).map(|n| self.run_dto(n))
+        let run = self.calcs.create(p, project, node).map(|n| self.run_dto(n))?;
+        self.calcs.changed(p, project);
+        Ok(run)
     }
 
     /// Re-run the method and overwrite the same node.
@@ -109,11 +113,17 @@ impl AnalysisService {
             input: save.input,
             exprs: save.exprs,
         };
-        self.calcs.save(p, run, body, expect).map(|n| self.run_dto(n))
+        let run = self.calcs.save(p, run, body, expect).map(|n| self.run_dto(n))?;
+        // What reads this sheet's results follows.
+        self.calcs.changed(p, run.project);
+        Ok(run)
     }
 
     pub fn delete_run(&self, p: &Principal, run: NodeRef) -> SesResult<()> {
-        self.calcs.delete(p, run)
+        let project = self.calcs.project_of_calc(run)?;
+        self.calcs.delete(p, run)?;
+        self.calcs.changed(p, project);
+        Ok(())
     }
 
     /// Prior saves of a run, newest first.

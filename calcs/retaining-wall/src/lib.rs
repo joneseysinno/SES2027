@@ -281,6 +281,15 @@ impl Method for RetainingWall {
         Ok(input)
     }
 
+    fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        g.read(result, "/sheet/r_top", "top", "Per foot of wall", "Reaction at the top, unfactored", "plf");
+        g.read(result, "/sheet/r_bot", "bottom", "Per foot of wall", "Reaction at the base, unfactored", "plf");
+        g.read(result, "/sheet/r_top_e", "top_seismic", "Per foot of wall", "Earthquake reaction at the top (E)", "plf");
+        g.read(result, "/sheet/r_bot_e", "bottom_seismic", "Per foot of wall", "Earthquake reaction at the base (E)", "plf");
+        g.list()
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(Inputs::cantilever_example().with_optimized_sizes())
             .unwrap_or(Value::Object(Default::default()))

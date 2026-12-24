@@ -34,6 +34,7 @@
 
 pub mod fbd;
 pub mod fingerprint;
+pub mod gives;
 pub mod golden;
 pub mod loads;
 mod method;
@@ -55,6 +56,7 @@ pub mod units;
 mod version;
 pub mod work;
 
+pub use gives::{Give, Gives};
 pub use fingerprint::{canonical, fingerprint};
 pub use method::{Inputs, Method, MethodInfo, pick_fields};
 pub use outcome::{Governing, Outcome, finite};

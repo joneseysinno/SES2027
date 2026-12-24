@@ -177,6 +177,15 @@ impl Method for WoodBeamCalc {
         }
     }
 
+    fn gives(&self, _input: &Value, result: &Value) -> Vec<ses_calc::Give> {
+        let mut g = ses_calc::Gives::new();
+        for (i, link) in result.pointer("/links").and_then(Value::as_array).into_iter().flatten().enumerate() {
+            let name = result.pointer(&format!("/geometry/names/{i}")).and_then(Value::as_str).unwrap_or("end");
+            g.cases(link, &format!("support_{name}"), &format!("Support {name}"), "lb");
+        }
+        g.list()
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(WoodBeamInput::default()).unwrap_or(Value::Object(Default::default()))
     }
