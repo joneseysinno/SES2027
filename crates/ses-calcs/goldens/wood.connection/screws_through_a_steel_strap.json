@@ -1,6 +1,6 @@
 {
   "method": "wood.connection",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "input": {
     "asce7": "asce-7-16",
     "base_bolts": false,

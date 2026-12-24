@@ -344,9 +344,18 @@ pub async fn start_member_checks(api: &ApiClient, id: NodeRef) -> Result<Vec<Str
     api.post_empty(&format!("{}/member-checks", scan(id))).await
 }
 
-/// The structural sheets, drawn.
+/// The structural sheets, drawn; `more` with what could still be shown.
+pub fn sheets(id: impl Display, more: bool) -> String {
+    format!("{}/sheets?more={more}", scan(id))
+}
+
 pub async fn scan_sheets(api: &ApiClient, id: NodeRef) -> Result<Vec<crate::scan::SheetSvg>, ApiError> {
-    api.get(&format!("{}/sheets", scan(id))).await
+    api.get(&sheets(id, false)).await
+}
+
+/// Show or hide a piece on one sheet, or put it back (ADR 0171).
+pub async fn pick_on_sheet(api: &ApiClient, id: NodeRef, body: &crate::scan::SheetPick) -> Result<(), ApiError> {
+    api.post(&format!("{}/sheets/pick", scan(id)), body).await
 }
 
 // --- the learner (ADR 0058) ---------------------------------------------------
