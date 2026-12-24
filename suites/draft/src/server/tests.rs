@@ -3350,7 +3350,7 @@ fn a_drafted_floor_loads_what_it_bears_on_by_tributary_width() {
     let la = w.draft.thing_props(&dft, project, &a).unwrap().loads.unwrap();
     assert!((plf(&la, "L") - 40.0 * 52.5 / 12.0).abs() < 1.0, "{la:?}");
 
-    // Only an engineer verifies (ADR 0179), and it puts the column in the
+    // Only an engineer verifies (ADR 0180), and it puts the column in the
     // bearing system.
     let ask = |rev: u64| crate::dto::VerifyRequest { revision: rev, on: true };
     assert!(matches!(w.draft.verify_thing(&dft, project, &col.id, ask(d.revision)), Err(SesError::Forbidden(_))));

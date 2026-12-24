@@ -92,7 +92,7 @@ pub fn FootingWorkbench(seed: Option<RunDto>) -> Element {
 
     let asce7 = super::criteria_save::use_project_asce7();
     let preview = use_sheet(generation, move || check_and_optimize(&FootingInput { asce7: asce7(), ..inp() }));
-    // A sheet that follows takes the smallest that works (ADR 0179).
+    // A sheet that follows takes the smallest that works (ADR 0180).
     {
         let save = save.clone();
         use_effect(move || {

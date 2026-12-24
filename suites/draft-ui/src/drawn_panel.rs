@@ -432,7 +432,7 @@ pub fn DrawnPanel(
                     }
                 }
             }
-            // Verified, its sheets size it (ADR 0179).
+            // Verified, its sheets size it (ADR 0180).
             if let Some(t) = chosen().and_then(|c| things.iter().find(|t| t.id == c && t.can_join).cloned()) {
                 crate::verify_panel::VerifyPanel { key: "ver-{t.id}", project: project_id.clone(), thing: t, revision, on_changed: move |_| on_changed.call(()) }
             }

@@ -107,7 +107,7 @@ pub fn WallStudWorkbench(seed: Option<RunDto>) -> Element {
     let ratio_chips = chips(gov.clone());
     let options = use_memo(move || size_options(&ready(inp(), asce7(), criteria)));
     let best = use_memo(move || optimize(&ready(inp(), asce7(), criteria)));
-    // A sheet that follows takes the smallest that works (ADR 0179).
+    // A sheet that follows takes the smallest that works (ADR 0180).
     {
         let save = save.clone();
         use_effect(move || {

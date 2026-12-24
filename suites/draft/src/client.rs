@@ -564,7 +564,7 @@ pub async fn set_system(api: &ApiClient, project: NodeRef, body: &SetSystemReque
     api.post(&format!("{}/systems", drawn(project)), body).await
 }
 
-/// Verify a drawn thing, or take that back (ADR 0179).
+/// Verify a drawn thing, or take that back (ADR 0180).
 pub async fn verify_thing(api: &ApiClient, project: NodeRef, thing: &str, body: &VerifyRequest) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{}/verify", drawn_thing(project, thing)), body).await
 }

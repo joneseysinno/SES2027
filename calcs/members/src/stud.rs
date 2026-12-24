@@ -105,7 +105,7 @@ impl Method for WallStudCalc {
         ses_calc::schema::set(input, path, value)
     }
 
-    /// A sheet that follows takes the lightest stud and spacing that work (ADR 0179).
+    /// A sheet that follows takes the lightest stud and spacing that work (ADR 0180).
     fn follow(&self, inputs: Inputs<'_>, _tries: Option<&[Value]>) -> Option<Value> {
         let input = with_project(&inputs).ok().filter(|i| i.follow)?;
         let best = ses_wood::stud::optimize(&input)?.pick;

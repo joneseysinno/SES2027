@@ -35,7 +35,7 @@ impl DrawnLoads {
     }
 
     /// What things drawn in the 3D window carry, from what bears on them
-    /// (ADR 0110, 0179). Of several on one sheet, the worst.
+    /// (ADR 0110, 0180). Of several on one sheet, the worst.
     fn in_window(&self, project: NodeRef, model: &Model, root: &ThingId, things: &[NodeRef], what: &str) -> SesResult<Supplied> {
         use crate::drawn::loads::{Area, Loads, Tributary, loads, over_opening};
         let sub = sub_model(model, root);

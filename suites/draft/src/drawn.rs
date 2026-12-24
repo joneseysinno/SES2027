@@ -41,7 +41,7 @@ pub fn may_join_system(kind: &str) -> bool {
     )
 }
 
-/// How a thing is drawn once its sheet has sized it, inches (ADR 0179).
+/// How a thing is drawn once its sheet has sized it, inches (ADR 0180).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sized {
     /// Across and up.

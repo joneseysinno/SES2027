@@ -166,11 +166,12 @@ pub mod kinds {
     /// One per system, so a wall may be in several.
     pub const IN_SYSTEM: &str = "draft.in_system";
     /// A drawn thing (tail, role `thing`) - the engineer who verified it
-    /// (role `person`), ADR 0179. Attrs `by` (their name), and `shape` and
+    /// (role `person`), ADR 0180. Attrs `by` (their name), and `shape` and
     /// `loads`: what it was and what it carried then.
     pub const VERIFIED: &str = "draft.verified";
-    /// A drawn thing, or an opening for its header (role `thing`): which
-    /// members may share its sheet, in attr `like`.
+    /// A drawn thing, or an opening for its header (role `thing`), in its
+    /// project (role `project`): which members may share its sheet, in attr
+    /// `like`.
     pub const SIZED_AS: &str = "draft.sized_as";
 }
 

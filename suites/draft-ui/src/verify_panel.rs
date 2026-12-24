@@ -1,4 +1,4 @@
-//! Verify the picked thing (ADR 0179). The 3D window is where an engineer
+//! Verify the picked thing (ADR 0180). The 3D window is where an engineer
 //! says a member or an assembly is right; its analysis sheets start from
 //! there, and the size they settle on is what every drawing shows.
 

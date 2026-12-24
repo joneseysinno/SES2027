@@ -1,4 +1,4 @@
-//! Things an engineer has verified in the 3D window (ADR 0179), and what
+//! Things an engineer has verified in the 3D window (ADR 0180), and what
 //! follows: they join their systems, get their analysis sheets, and are
 //! drawn at the size those sheets settle on.
 //!
@@ -150,6 +150,18 @@ impl VerifiedDto {
     /// The sheets whose size is drawn: none while the thing needs a look.
     fn settled(&self) -> impl Iterator<Item = &SizedDto> {
         self.sheets.iter().filter(|c| self.again.is_none() && c.not_ready.is_none() && !c.stale && c.size.is_some())
+    }
+
+    /// Where one of its sheets stands, in a word or two for the drawing.
+    pub(super) fn state(&self, c: &SizedDto) -> String {
+        match c.passes {
+            _ if self.again.is_some() => "to be verified again",
+            _ if c.stale => "out of date",
+            _ if c.not_ready.is_some() => "waiting for loads",
+            Some(true) => "works",
+            _ => "does not work",
+        }
+        .into()
     }
 
     /// What sizes the thing itself, and how it is drawn.
@@ -406,7 +418,7 @@ impl DraftService {
                 Err(e) => return Err(e),
             }
         }
-        self.remember_like(thing, like)?;
+        self.remember_like(project, thing, like)?;
         for c in self.member_sheets(thing)? {
             said.push(match (&c.not_ready, &c.size) {
                 (Some(why), _) => format!("\"{}\" {why}, so it sizes nothing yet.", c.title),
@@ -466,12 +478,12 @@ impl DraftService {
         Ok(self.graph.edges_at(&thing, Some(kinds::SIZED_AS))?.iter().find_map(|e| e.attr("like").map(str::to_string)))
     }
 
-    fn remember_like(&self, thing: NodeRef, like: &str) -> SesResult<()> {
+    fn remember_like(&self, project: NodeRef, thing: NodeRef, like: &str) -> SesResult<()> {
         if self.like_of(thing)?.as_deref() == Some(like) {
             return Ok(());
         }
         let mut ops: Vec<Op> = self.graph.edges_at(&thing, Some(kinds::SIZED_AS))?.into_iter().map(|e| Op::Unlink(e.id)).collect();
-        ops.push(Op::Link(NewEdge::new(kinds::SIZED_AS, vec![Endpoint::new("thing", thing)]).attr("like", like)));
+        ops.push(Op::Link(NewEdge::new(kinds::SIZED_AS, vec![Endpoint::new("thing", thing), Endpoint::new("project", project)]).attr("like", like)));
         self.graph.apply(ops)?;
         Ok(())
     }
@@ -559,7 +571,9 @@ impl DraftService {
             let Some(node) = e.role("thing") else { continue };
             let Some(v) = verified.get(&ThingId::new(node.to_string())) else { continue };
             let mut checks = self.member_sheets(node)?;
-            if !checks.is_empty() {
+            // One still waiting for its loads has no size to give: what the
+            // set worked out from the plans stays until it has.
+            if v.again.is_some() || checks.iter().any(|c| c.not_ready.is_none()) {
                 checks.iter_mut().for_each(|c| c.stale |= v.again.is_some());
                 return Ok(checks);
             }

@@ -18,7 +18,7 @@ pub fn ThingPanel(
     project: String,
     thing: String,
     revision: u64,
-    /// Its analysis sheets size it, so no other sizes are offered (ADR 0179).
+    /// Its analysis sheets size it, so no other sizes are offered (ADR 0180).
     sheet_sizes: bool,
     /// The maker's connector this is, when it is a detail that has one.
     #[props(default)]

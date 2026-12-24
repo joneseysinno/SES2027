@@ -1010,7 +1010,7 @@ pub fn add_corners(scene: &mut Scene, wall: &str, laid: &crate::drawn::corners::
     }
 }
 
-/// A verified thing (ADR 0179): who verified it and what its sheets say, and
+/// A verified thing (ADR 0180): who verified it and what its sheets say, and
 /// its box at the size they settled on. A beam keeps its bottom, a footing
 /// its top, and both keep the line they were drawn on.
 pub fn add_verified(scene: &mut Scene, key: &str, v: &crate::dto::VerifiedDto, size: Option<crate::drawn::Sized>) {

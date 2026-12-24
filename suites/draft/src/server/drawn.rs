@@ -561,7 +561,7 @@ impl DraftService {
             let values = self.values_in(&r, node)?;
             let (mut made, mut flags) = drawn::members(&r, &values, &t.body);
             let mut holes = self.framed_openings(sub, &t.id)?;
-            // A header its sheet has sized is that size (ADR 0179).
+            // A header its sheet has sized is that size (ADR 0180).
             if let Some(v) = verified.get(&t.id) {
                 for (o, f) in &mut holes {
                     if let Some((b, d)) = v.header(&o.id) {
@@ -1102,11 +1102,12 @@ impl DraftService {
 
         let ids: Vec<NodeRef> = sub.things.iter().filter_map(|t| t.id.as_str().parse().ok()).collect();
         let name_of = |n: &NodeRef| sub.things.iter().find(|t| t.id.as_str() == n.to_string()).map(|t| t.name.clone()).unwrap_or_else(|| n.to_string());
-        let checks: Vec<[String; 3]> = ses_system_store::types::expected(graph, project)?
+        let mut checks: Vec<[String; 3]> = ses_system_store::types::expected(graph, project)?
             .into_iter()
             .filter(|x| ids.contains(&x.thing))
             .map(|x| [name_of(&x.thing), x.role, x.method])
             .collect();
+        checks.extend(sub.things.iter().filter_map(|t| Some((t, verified.get(&t.id)?))).flat_map(|(t, v)| v.sheets.iter().map(|c| [t.name.clone(), v.state(c), c.title.clone()])));
         let mut notes: Vec<String> = Vec::new();
         let mut unchecked = false;
         for pr in &used {
@@ -1770,7 +1771,7 @@ impl DraftService {
             &members,
         );
         let solved = ses_system::solve(&sub, &self.kind_library());
-        // What its sheet sized is drawn at that size (ADR 0179).
+        // What its sheet sized is drawn at that size (ADR 0180).
         for (id, v) in self.verified_in(project, &sub)? {
             let Some(t) = sub.get(&id) else { continue };
             crate::scene::add_verified(&mut scene, id.as_str(), &v, v.own(t).map(|(_, d)| d));

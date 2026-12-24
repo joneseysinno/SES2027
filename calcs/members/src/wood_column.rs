@@ -120,7 +120,7 @@ impl Method for WoodColumnCalc {
         ses_calc::schema::set(input, path, value)
     }
 
-    /// A sheet that follows takes the smallest post that works (ADR 0179).
+    /// A sheet that follows takes the smallest post that works (ADR 0180).
     fn follow(&self, inputs: Inputs<'_>, _tries: Option<&[Value]>) -> Option<Value> {
         let input = with_project(&inputs).ok().filter(|i| i.follow)?;
         let best = ses_wood::column::optimize(&input)?.pick;

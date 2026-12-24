@@ -159,7 +159,7 @@ impl Method for FoundationCalc {
         g.list()
     }
 
-    /// A sheet that follows takes the least concrete that works (ADR 0179).
+    /// A sheet that follows takes the least concrete that works (ADR 0180).
     fn follow(&self, inputs: Inputs<'_>, _tries: Option<&[Value]>) -> Option<Value> {
         let input = with_project(&inputs).ok().filter(|i| i.follow)?;
         let best = ses_concrete::footing::optimize(&input)?.pick;

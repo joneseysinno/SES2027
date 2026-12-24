@@ -909,7 +909,7 @@ pub struct DrawnThingDto {
     pub systems: Vec<SystemFunction>,
     #[serde(default)]
     pub can_join: bool,
-    /// Verified by an engineer (ADR 0179), with the sheets that size it.
+    /// Verified by an engineer (ADR 0180), with the sheets that size it.
     #[serde(default)]
     pub verified: Option<VerifiedDto>,
     /// The straps at its openings' corners, when its shear wall check is by
@@ -921,7 +921,7 @@ pub struct DrawnThingDto {
     pub check: Option<UpliftFromDto>,
 }
 
-/// An engineer verified a drawn thing in the 3D window (ADR 0179).
+/// An engineer verified a drawn thing in the 3D window (ADR 0180).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct VerifiedDto {
     pub by: String,

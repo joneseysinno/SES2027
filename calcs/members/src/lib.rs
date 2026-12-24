@@ -22,7 +22,7 @@ pub mod wood_beam;
 pub mod wood_column;
 
 /// A size typed on a sheet that followed its own is the engineer's: the
-/// sheet keeps it (ADR 0179).
+/// sheet keeps it (ADR 0180).
 fn keep_typed(input: &mut serde_json::Value, path: &str, choice: &[&str]) {
     if choice.contains(&path) && input.get("follow").is_some() {
         input["follow"] = false.into();
