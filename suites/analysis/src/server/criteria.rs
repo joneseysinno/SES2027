@@ -490,6 +490,9 @@ struct PartRec {
     /// Post spacings, ft.
     #[n(17)]
     bays: Option<Vec<f64>>,
+    /// A roof open below, as a porch is.
+    #[n(18)]
+    open: Option<bool>,
 }
 
 const SIDES: [ses_criteria::Side; 4] = [
@@ -523,6 +526,7 @@ impl From<&ses_criteria::Part> for PartRec {
             form: None,
             pitch: None,
             ridge: None,
+            open: None,
             reversed: None,
             overhang: None,
             surface: None,
@@ -571,8 +575,10 @@ impl From<&ses_criteria::Part> for PartRec {
                 heel_ft,
                 overhang,
                 surface,
+                open,
             } => {
                 r.kind = 3;
+                r.open = open.then_some(true);
                 r.form = Some(ROOFS.iter().position(|x| x == form).unwrap_or(0) as u8);
                 r.pitch = Some(*pitch);
                 r.ridge = Some((*ridge == ses_criteria::Axis::Y) as u8);
@@ -659,6 +665,7 @@ impl From<PartRec> for ses_criteria::Part {
                         west: at(3),
                     },
                     surface: r.surface,
+                    open: r.open.unwrap_or(false),
                 }
             }
             5 => K::Footing {

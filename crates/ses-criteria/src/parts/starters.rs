@@ -4,7 +4,7 @@ use super::{FoundationForm, Link, Overhangs, PartKind, Porch, Structure};
 use crate::geometry::{Axis, RoofForm, Side};
 
 fn roof(form: RoofForm, pitch: f64, ridge: Axis) -> PartKind {
-    PartKind::Roof { form, pitch, ridge, reversed: false, heel_ft: 0.0, overhang: Overhangs::default(), surface: Some("roof".into()) }
+    PartKind::Roof { form, pitch, ridge, reversed: false, heel_ft: 0.0, overhang: Overhangs::default(), surface: Some("roof".into()), open: false }
 }
 
 /// Footing, foundation and first floor; returns (foundation, floor 1).
@@ -72,7 +72,7 @@ pub fn two_story_with_porches() -> Structure {
     for side in [Side::South, Side::North] {
         let host = w2.iter().find(|w| matches!(s.part(w).map(|p| &p.kind), Some(PartKind::Wall { side: x, .. }) if *x == side)).cloned().unwrap_or_default();
         let name = format!("{} porch", if side == Side::South { "South" } else { "North" });
-        let p = s.add(&format!("{name} roof"), PartKind::Roof { form: RoofForm::Mono, pitch: 5.0, ridge: Axis::X, reversed: false, heel_ft: 0.0, overhang: Overhangs::default(), surface: Some("roof".into()) });
+        let p = s.add(&format!("{name} roof"), PartKind::Roof { form: RoofForm::Mono, pitch: 5.0, ridge: Axis::X, reversed: false, heel_ft: 0.0, overhang: Overhangs::default(), surface: Some("roof".into()), open: false });
         s.links.push(Link::Attached { part: p.clone(), host, below_eave_ft: 0.0, depth_ft: 8.0, from_ft: 0.0, width_ft: 0.0 });
         let beam = s.add(&format!("{name} beam"), PartKind::Beam { depth_ft: 1.0 });
         s.links.push(Link::Held { part: p, support: beam.clone() });
@@ -104,7 +104,7 @@ pub fn rickert() -> Structure {
         s.sit_on(&f2, w);
     }
     let w2 = s.add_walls(&f2, 6.0, "Knee wall");
-    let r = s.add("Main roof", PartKind::Roof { form: RoofForm::Gable, pitch: 8.0, ridge: Axis::X, reversed: false, heel_ft: 0.5, overhang: Overhangs::default(), surface: Some("roof".into()) });
+    let r = s.add("Main roof", PartKind::Roof { form: RoofForm::Gable, pitch: 8.0, ridge: Axis::X, reversed: false, heel_ft: 0.5, overhang: Overhangs::default(), surface: Some("roof".into()), open: false });
     for w in &w2 {
         s.sit_on(&r, w);
     }
@@ -274,7 +274,7 @@ mod tests {
             s.remove(&id);
         }
         let wall = s.parts.iter().find(|p| p.name == "Knee wall south").unwrap().id.clone();
-        let roof = s.add("Front deck roof", PartKind::Roof { form: RoofForm::Mono, pitch: 5.0, ridge: Axis::X, reversed: false, heel_ft: 0.5, overhang: Overhangs::default(), surface: Some("roof".into()) });
+        let roof = s.add("Front deck roof", PartKind::Roof { form: RoofForm::Mono, pitch: 5.0, ridge: Axis::X, reversed: false, heel_ft: 0.5, overhang: Overhangs::default(), surface: Some("roof".into()), open: false });
         s.connect(&roof, Relation::AttachedTo, &wall).unwrap();
         s.set_past_beam(&roof, 1.5);
         s.set_porch_ends(&roof, 1.0);

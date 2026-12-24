@@ -15,9 +15,9 @@ use ses_calc::sketch::View;
 use ses_calc::work::Work;
 use ses_calc::{Inputs, Method, MethodVersion, Outcome};
 
-/// The two wind sheets are one ahead: it adds the push on sloped roofs to the shear, reads
-/// the building's own least dimension and gives sloped roofs their C&C.
-const WIND_VERSION: u32 = DESIGN_CRITERIA_VERSION + 1;
+/// The two wind sheets are ahead by one for ADR 0155 (the push on sloped
+/// roofs, sloped-roof C&C) and one for ADR 0163 (parapets in the shear).
+const WIND_VERSION: u32 = DESIGN_CRITERIA_VERSION + 2;
 
 fn blank() -> Value {
     serde_json::to_value(DesignCriteria::default()).unwrap_or(Value::Object(Default::default()))

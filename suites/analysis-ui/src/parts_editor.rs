@@ -211,6 +211,7 @@ fn add_part(s: &mut Structure, what: &str, sel: Option<&str>) -> Option<String> 
                 heel_ft: 0.0,
                 overhang: Overhangs::default(),
                 surface: Some("roof".into()),
+                open: false,
             },
         ),
         "porch" => s.add(
@@ -223,6 +224,7 @@ fn add_part(s: &mut Structure, what: &str, sel: Option<&str>) -> Option<String> 
                 heel_ft: 0.0,
                 overhang: Overhangs::default(),
                 surface: Some("roof".into()),
+                open: false,
             },
         ),
         "beam" => s.add("Beam", PartKind::Beam { depth_ft: 1.0 }),
