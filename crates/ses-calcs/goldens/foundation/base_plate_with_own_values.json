@@ -1,0 +1,1120 @@
+{
+  "method": "foundation",
+  "version": "3.0.0",
+  "input": {
+    "allowable_pressure_psf": 3000.0,
+    "areas": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "psf",
+            "value": 15.0
+          },
+          {
+            "load": "snow",
+            "unit": "psf",
+            "value": 30.0
+          }
+        ],
+        "height_ft": 10.0,
+        "label": "Porch roof",
+        "source": "entered",
+        "width_ft": 6.0
+      }
+    ],
+    "asce7": "",
+    "axial": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "lb",
+            "value": 25000.0
+          },
+          {
+            "load": "live",
+            "unit": "lb",
+            "value": 20000.0
+          }
+        ],
+        "label": "Post",
+        "source": "entered"
+      }
+    ],
+    "bar": "N5",
+    "bars_b": 7.0,
+    "bars_l": 8.0,
+    "both_ways": true,
+    "cross_spacing_in": 0.0,
+    "depth_in": 30.0,
+    "far_ft": 10.0,
+    "fc": 3000.0,
+    "frost_in": 30.0,
+    "fy": 60000.0,
+    "hooked": false,
+    "kind": "spot",
+    "length_ft": 5.0,
+    "lines": [],
+    "loads": {
+      "loads": []
+    },
+    "max_width_ft": 0.0,
+    "moments": [],
+    "near_ft": 10.0,
+    "net": true,
+    "offset_in": 3.0,
+    "own": {
+      "gamma_s": 120.0,
+      "lambda": 0.85,
+      "lambda_s": 0.9,
+      "ld_in": 18.0,
+      "mu": 0.35,
+      "phi_f": 0.85,
+      "phi_v": 0.7,
+      "stability": 1.5,
+      "why": "Soils report of 12/1; sand-lightweight concrete."
+    },
+    "plate_b_in": 12.0,
+    "plate_l_in": 12.0,
+    "sds": 0.0,
+    "shears": [],
+    "stem_ft": 0.0,
+    "support": "base_plate",
+    "support_b_in": 8.0,
+    "support_l_in": 8.0,
+    "thickness_in": 16.0,
+    "top_bars": 1.0,
+    "width_ft": 6.0
+  },
+  "bound": {
+    "criteria": {
+      "adoption": "ibc2024",
+      "building": {
+        "blocks": []
+      },
+      "building_criteria": {
+        "numbers": {},
+        "picks": {}
+      },
+      "code": "ibc",
+      "materials": {
+        "concrete_fc_psi": 2500.0,
+        "rebar_fy_psi": 60000.0,
+        "soil_bearing_psf": 1500.0
+      },
+      "rain_ice": {
+        "ice_thickness_in": null,
+        "ice_wind_mph": null,
+        "rain_intensity_in_hr": null
+      },
+      "revision": 0,
+      "roofs": [],
+      "seismic": null,
+      "seismic_building": {
+        "components": [],
+        "floor_surface": null,
+        "items": [],
+        "levels": [],
+        "partitions_psf": null,
+        "period_structure": "all_other",
+        "rho": null,
+        "system": "A.15_light_frame_wood_wsp",
+        "use_simplified": false,
+        "wall_surface": null,
+        "weight_from": "building"
+      },
+      "site": {
+        "address": "",
+        "elevation_ft": null,
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0,
+        "winter_wind_w2": null
+      },
+      "soil": {
+        "active_efp_pcf": null,
+        "at_rest_efp_pcf": null,
+        "expansive": false,
+        "friction": null,
+        "frost_depth_in": null,
+        "lateral_bearing_pcf": null,
+        "passive_efp_pcf": null,
+        "presumptive_class": "clay_silt_CL_ML_MH_CH",
+        "report": "",
+        "source": "presumptive",
+        "unit_weight_pcf": null
+      },
+      "surfaces": [],
+      "wind_building": {
+        "cc_area_ft2": 10.0,
+        "enclosure": "enclosed",
+        "method": "auto"
+      },
+      "wind_site": {
+        "kzt": 1.0,
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "across": {
+        "as_in2": 2.17,
+        "b_in": 60.0,
+        "d_in": 12.6875,
+        "dv_in": 12.6875,
+        "ell_ft": 2.8333333333333335,
+        "fs": 60000.0,
+        "ld_in": 18.0,
+        "phi": 0.85,
+        "phi_mn": 113086.38541666666,
+        "phi_mn_bars": 113086.38541666666,
+        "phi_mn_plain": 22812.64452009017,
+        "phi_vn": 25326.870974434623,
+        "reinforced": true,
+        "room_in": 25.0,
+        "short_ft": 2.3333333333333335,
+        "why": ""
+      },
+      "along": {
+        "as_in2": 2.48,
+        "b_in": 72.0,
+        "d_in": 12.0625,
+        "dv_in": 12.0625,
+        "ell_ft": 2.0833333333333335,
+        "fs": 60000.0,
+        "ld_in": 18.0,
+        "phi": 0.85,
+        "phi_mn": 122867.63888888889,
+        "phi_mn_bars": 122867.63888888889,
+        "phi_mn_plain": 27375.1734241082,
+        "phi_vn": 28911.715721989756,
+        "reinforced": true,
+        "room_in": 22.0,
+        "short_ft": 2.0833333333333335,
+        "why": ""
+      },
+      "asce7": "asce-7-22",
+      "grade": null,
+      "items": [
+        {
+          "capacity": 3000.0,
+          "combo": "D + L",
+          "demand": 1950.425925925926,
+          "name": "Bearing",
+          "ratio": 0.650141975308642,
+          "unit": "psf"
+        },
+        {
+          "capacity": 36037.77777777778,
+          "combo": "nothing acts",
+          "demand": 0.0,
+          "name": "Uplift",
+          "ratio": 0.0,
+          "unit": "lb"
+        },
+        {
+          "capacity": 168113.33333333334,
+          "combo": "D + L",
+          "demand": 17212.5,
+          "name": "Overturning",
+          "ratio": 0.10238628702859182,
+          "unit": "ft·lb"
+        },
+        {
+          "capacity": 13835.444444444445,
+          "combo": "nothing acts",
+          "demand": 0.0,
+          "name": "Sliding",
+          "ratio": 0.0,
+          "unit": "lb"
+        },
+        {
+          "capacity": 113086.38541666666,
+          "combo": "1.2D + 1.6L + 0.3S",
+          "demand": 35270.12838648835,
+          "name": "Bending",
+          "ratio": 0.3118866011725072,
+          "unit": "ft·lb"
+        },
+        {
+          "capacity": 22812.64452009017,
+          "combo": "nothing acts",
+          "demand": 0.0,
+          "name": "Bending, top",
+          "ratio": 0.0,
+          "unit": "ft·lb"
+        },
+        {
+          "capacity": 25326.870974434623,
+          "combo": "1.2D + 1.6L + 0.3S",
+          "demand": 16193.484741964461,
+          "name": "One-way shear",
+          "ratio": 0.6393796043068424,
+          "unit": "lb"
+        },
+        {
+          "capacity": 117.32217181760659,
+          "combo": "1.2D + 1.6L + 0.3S",
+          "demand": 50.78461909337531,
+          "name": "Two-way shear",
+          "ratio": 0.4328646351034736,
+          "unit": "psi"
+        },
+        {
+          "capacity": 477360.0,
+          "combo": "1.2D + 1.6L + 0.3S",
+          "demand": 63620.0,
+          "name": "Bearing on concrete",
+          "ratio": 0.13327467739232446,
+          "unit": "lb"
+        },
+        {
+          "capacity": 12.0625,
+          "combo": "d of the bars",
+          "demand": 6.0,
+          "name": "Thickness and steel",
+          "ratio": 0.49740932642487046,
+          "unit": "in"
+        },
+        {
+          "capacity": 30.0,
+          "combo": "frost depth",
+          "demand": 30.0,
+          "name": "Depth and width",
+          "ratio": 1.0,
+          "unit": "in"
+        },
+        {
+          "capacity": 0.0,
+          "combo": "wall footings only",
+          "demand": 0.0,
+          "name": "Point load on the soil",
+          "ratio": 0.0,
+          "unit": "ft"
+        },
+        {
+          "capacity": 0.0,
+          "combo": "wall footings only",
+          "demand": 0.0,
+          "name": "Hold-down",
+          "ratio": 0.0,
+          "unit": "lb"
+        },
+        {
+          "capacity": 0.0,
+          "combo": "wall footings only",
+          "demand": 0.0,
+          "name": "Grade beam",
+          "ratio": 0.0,
+          "unit": "ft·lb"
+        }
+      ],
+      "label": "72 × 60 × 16 in with (7) #5 along B, (8) along L",
+      "loads": {
+        "footing_lb": 6000.0,
+        "m": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "p": [
+          25900.0,
+          20000.0,
+          1800.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "point": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "soil_lb": 4137.777777777778,
+        "stem_lb": 0.0,
+        "v": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "notes": [
+        "Set by the engineer in place of the calculator's value: γs (Unit weight of the soil over the footing) = 120 pcf; FS (Extra factor on uplift, overturning and sliding) = 1.5; μ (Friction, footing on soil) = 0.35; φf (Strength reduction factor, bending with bars) = 0.85; φv (Strength reduction factor, shear with bars) = 0.7; λ (Lightweight concrete factor) = 0.85; λs (Size effect factor in shear) = 0.9; ld (Development length of the bottom bars) = 18 in. Reason: Soils report of 12/1; sand-lightweight concrete."
+      ],
+      "optimized": {
+        "governs": "Depth and width",
+        "label": "60 × 60 × 12 in with (7) #5 each way",
+        "passes": true,
+        "pick": {
+          "bar": "N5",
+          "bars_b": 7.0,
+          "bars_l": 7.0,
+          "cross_spacing_in": 0.0,
+          "length_ft": 5.0,
+          "thickness_in": 12.0,
+          "width_ft": 5.0
+        },
+        "ratio": 1.0,
+        "volume_cf": 25.0
+      },
+      "passes": true,
+      "punching": {
+        "applies": true,
+        "beta": 1.0,
+        "bo": 89.5,
+        "c1": 22.375,
+        "c2": 22.375,
+        "d_in": 12.375,
+        "gamma_v": 0.3999999999999999,
+        "jc": 99482.33093261719,
+        "phi_vc_psi": 117.32217181760659,
+        "reinforced": true
+      },
+      "ratio": 1.0,
+      "service": [
+        {
+          "contact_ft": 6.0,
+          "e_ft": 0.17967256582598506,
+          "hold": 36037.77777777778,
+          "m": 6475.0,
+          "n": 36037.77777777778,
+          "name": "D",
+          "over": 9712.5,
+          "q_allow": 3000.0,
+          "q_demand": 1117.0925925925926,
+          "q_max": 1417.0925925925926,
+          "q_min": 985.425925925926,
+          "resist": 108113.33333333334,
+          "slide": 0.0,
+          "slide_hold": 13835.444444444445,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 6.0,
+          "e_ft": 0.20477257405718363,
+          "hold": 36037.77777777778,
+          "m": 11475.0,
+          "n": 56037.77777777778,
+          "name": "D + L",
+          "over": 17212.5,
+          "q_allow": 3000.0,
+          "q_demand": 1950.425925925926,
+          "q_max": 2250.425925925926,
+          "q_min": 1485.425925925926,
+          "resist": 168113.33333333334,
+          "slide": 0.0,
+          "slide_hold": 20835.444444444445,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 6.0,
+          "e_ft": 0.1820483794089609,
+          "hold": 36037.77777777778,
+          "m": 6790.0,
+          "n": 37297.77777777778,
+          "name": "D + 0.7S",
+          "over": 10185.0,
+          "q_allow": 3000.0,
+          "q_demand": 1169.5925925925926,
+          "q_max": 1469.5925925925926,
+          "q_min": 1016.925925925926,
+          "resist": 111893.33333333334,
+          "slide": 0.0,
+          "slide_hold": 14276.444444444445,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 6.0,
+          "e_ft": 0.20034179474898767,
+          "hold": 36037.77777777778,
+          "m": 10225.0,
+          "n": 51037.77777777778,
+          "name": "D + 0.75L",
+          "over": 15337.5,
+          "q_allow": 3000.0,
+          "q_demand": 1742.0925925925926,
+          "q_max": 2042.0925925925926,
+          "q_min": 1360.4259259259259,
+          "resist": 153113.33333333334,
+          "slide": 0.0,
+          "slide_hold": 19085.444444444445,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 6.0,
+          "e_ft": 0.2012445361177313,
+          "hold": 36037.77777777778,
+          "m": 10461.25,
+          "n": 51982.77777777778,
+          "name": "D + 0.75L + 0.525S",
+          "over": 15691.875,
+          "q_allow": 3000.0,
+          "q_demand": 1781.4675925925926,
+          "q_max": 2081.4675925925926,
+          "q_min": 1384.050925925926,
+          "resist": 155948.33333333334,
+          "slide": 0.0,
+          "slide_hold": 19416.194444444445,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 6.0,
+          "e_ft": 0.2005163137799375,
+          "hold": 36037.77777777778,
+          "m": 10270.0,
+          "n": 51217.77777777778,
+          "name": "D + 0.75L + 0.1S",
+          "over": 15405.0,
+          "q_allow": 3000.0,
+          "q_demand": 1749.5925925925926,
+          "q_max": 2049.5925925925926,
+          "q_min": 1364.925925925926,
+          "resist": 153653.33333333334,
+          "slide": 0.0,
+          "slide_hold": 19148.444444444445,
+          "uplift": 0.0
+        }
+      ],
+      "steps": [
+        {
+          "check": null,
+          "formula": "A = B·L",
+          "n": "1",
+          "note": "72 × 60 × 16 in with (7) #5 along B, (8) along L. f′c = 3,000 psi, fy = 60,000 psi, 3 in of cover.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "1809.4",
+              "source": "Ibc",
+              "title": "Depth and width of footings"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 20.5.1.3.1",
+              "source": "Aci",
+              "title": "Specified concrete cover"
+            }
+          ],
+          "result": "A = 30.000 ft²",
+          "subst": "A = 6 ft × 5 ft",
+          "title": "Footing and its steel"
+        },
+        {
+          "check": null,
+          "formula": "each replaces the value the calculator would use",
+          "n": "2",
+          "note": "The steps below work with these.",
+          "refs": [],
+          "result": "Unit weight of the soil over the footing: γs = 120 pcf;  Extra factor on uplift, overturning and sliding: FS = 1.5;  Friction, footing on soil: μ = 0.35;  Strength reduction factor, bending with bars: φf = 0.85;  Strength reduction factor, shear with bars: φv = 0.7;  Lightweight concrete factor: λ = 0.85;  Size effect factor in shear: λs = 0.9;  Development length of the bottom bars: ld = 18 in;  reason: Soils report of 12/1; sand-lightweight concrete.",
+          "subst": "Unit weight of the soil over the footing: 110 pcf (loose backfill, on the light side for uplift);  Extra factor on uplift, overturning and sliding: 1 (none: 0.6D in ASCE 7 2.4.1 is the margin);  Friction, footing on soil: 0.25 (IBC Table 1806.2, sand or silty sand);  Strength reduction factor, bending with bars: 0.9 (ACI Table 21.2.2, where the steel yields first);  Strength reduction factor, shear with bars: 0.75 (ACI Table 21.2.1);  Lightweight concrete factor: 1 (ACI 19.2.4: normalweight concrete);  Size effect factor in shear: 1 (ACI 13.2.6.2: neglected for shallow footings);  Development length of the bottom bars: 16.4317 in (ACI 25.4.2.4, straight)",
+          "title": "Values set by the engineer"
+        },
+        {
+          "check": null,
+          "formula": "P = force flow + Σ psf × tributary area + Σ line loads + Σ point loads",
+          "n": "3",
+          "note": "Unfactored. Each check runs every row of the project's ASCE 7: 2.4.1 and 2.4.5 on the soil, 2.3.1 and 2.3.6 on the concrete.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Allowable stress combinations"
+            },
+            {
+              "confirm": false,
+              "loc": "2.3.1",
+              "source": "Asce",
+              "title": "Strength combinations"
+            }
+          ],
+          "result": "shear: none;  moment: none",
+          "subst": "P: D 25,900 lb, L 20,000 lb, S 1,800 lb",
+          "title": "Loads by case"
+        },
+        {
+          "check": null,
+          "formula": "Wf = A·t·γc;  W = Wf + Wstem + Wsoil",
+          "n": "4",
+          "note": "The stem or pedestal is 0 ft high. Soil fills from the footing's top to grade at 120 pcf.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.1",
+              "source": "Asce",
+              "title": "Dead loads"
+            }
+          ],
+          "result": "Wf = 6000.0 lb;  W = 10137.8 lb",
+          "subst": "Wf = 30.000 ft² × 1.3333 ft × 150 pcf;  W = 6000.0 lb + 0.0 lb + 4137.8 lb",
+          "title": "Weight of the footing and the soil on it"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.650141975308642,
+            "text": "1,950 ≤ 3,000 psf"
+          },
+          "formula": "e = M/N ≤ B/6;  q = N/(B·L)·(1 + 6e/B);  qnet = q − γs·D",
+          "n": "5",
+          "note": "D + L. N is every load on the soil, the footing's own weight and the soil on it too.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Allowable stress combinations"
+            },
+            {
+              "confirm": false,
+              "loc": "13.3.1.1",
+              "source": "Aci",
+              "title": "Base area from unfactored loads"
+            },
+            {
+              "confirm": false,
+              "loc": "1806.2",
+              "source": "Ibc",
+              "title": "Presumptive load-bearing values"
+            }
+          ],
+          "result": "e = 0.2048 ft;  q = 2250.4 psf;  qnet = 1950.4 psf",
+          "subst": "e = 11475.0 ft·lb / 56037.8 lb;  q = 56037.8 lb / (6 ft × 5 ft) × (1 + 6 × 0.2048 ft / 6 ft);  qnet = 2250.4 psf − 120 pcf × 2.500 ft",
+          "title": "Soil bearing"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.10238628702859182,
+            "text": "17,213 ≤ 168,113 ft·lb"
+          },
+          "formula": "Mo = M + T·B/2;  Mr = (N + T)·B/2",
+          "n": "6",
+          "note": "D + L, about the edge the load tips toward. M is at the underside of the footing: moment + shear × its height + load × its offset.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Allowable stress combinations"
+            }
+          ],
+          "result": "Mo = 17212.5 ft·lb;  Mr = 168113.3 ft·lb",
+          "subst": "Mo = 1.5 × (11475.0 ft·lb + 0.0 lb × 3.000 ft);  Mr = 56037.8 lb × 3.000 ft",
+          "title": "Overturning"
+        },
+        {
+          "check": null,
+          "formula": "qu = N/(B·L);  qnet = qu − w",
+          "n": "7",
+          "note": "1.2D + 1.6L + 0.3S. w is the footing and the soil on it: they press on the ground right below and bend nothing. With M = 15,905 ft·lb the pressure runs from 1,996 to 3,056 psf edge to edge.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.3.1",
+              "source": "Asce",
+              "title": "Strength combinations"
+            },
+            {
+              "confirm": false,
+              "loc": "13.2.6.1",
+              "source": "Aci",
+              "title": "Design for factored loads and induced reactions"
+            }
+          ],
+          "result": "qu = 2526.2 psf;  qnet = 2120.7 psf",
+          "subst": "qu = 75785.3 lb / 30.000 ft²;  qnet = 2526.2 psf − 405.5 psf",
+          "title": "Factored load and net soil pressure"
+        },
+        {
+          "check": null,
+          "formula": "ℓd = (3/40)(fy/λ√f′c)·ψs/((cb/db) ≤ 2.5)·db ≥ 12 in;  room = ℓ − cover",
+          "n": "8",
+          "note": "The bars reach yield at the critical section.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "25.4.2.4",
+              "source": "Aci",
+              "title": "Development length"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 25.4.2.5",
+              "source": "Aci",
+              "title": "Modification factors for development"
+            }
+          ],
+          "result": "room = 25.000 in;  needed 18.0 in for #5",
+          "subst": "room = 28.000 in − 3 in",
+          "title": "Development of the bars"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.3118866011725072,
+            "text": "Mu = 35,270 ≤ 113,086 ft·lb"
+          },
+          "formula": "Mu = L·ℓ²·(qe/3 + qs/6 − w/2);  a = As·fs/(0.85f′c·b);  φMn = φ·As·fs·(d − a/2)",
+          "n": "9",
+          "note": "1.2D + 1.6L + 0.3S. Mu is the net pressure on the 2.833 ft past the critical section, times its arm. Reinforced concrete.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 13.2.7.1",
+              "source": "Aci",
+              "title": "Location of the critical section"
+            },
+            {
+              "confirm": false,
+              "loc": "22.2",
+              "source": "Aci",
+              "title": "Flexural strength"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 21.2.2",
+              "source": "Aci",
+              "title": "Strength reduction factor"
+            }
+          ],
+          "result": "Mu = 35270.1 ft·lb;  a = 0.8510 in;  φMn = 113,086 ft·lb",
+          "subst": "Mu = 5 ft × (2.8333 ft)² × (1996.01 psf / 3 + 2496.72 psf / 6 − 405.51 psf / 2);  a = 2.170 in² × 60000 psi / (0.85 × 3,000 psi × 60 in);  φMn = 0.850 × 2.170 in² × 60000 psi × (12.688 in − 0.8510 in / 2)",
+          "title": "Bending across B"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.22473653332911325,
+            "text": "Mu = 27,613 ≤ 122,868 ft·lb"
+          },
+          "formula": "Mu = qnet·B·ℓ²/2;  a = As·fs/(0.85f′c·b);  φMn = φ·As·fs·(d − a/2)",
+          "n": "10",
+          "note": "1.2D + 1.6L + 0.3S. Mu is the net pressure on the 2.083 ft past the critical section, times its arm. Reinforced concrete.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 13.2.7.1",
+              "source": "Aci",
+              "title": "Location of the critical section"
+            },
+            {
+              "confirm": false,
+              "loc": "22.2",
+              "source": "Aci",
+              "title": "Flexural strength"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 21.2.2",
+              "source": "Aci",
+              "title": "Strength reduction factor"
+            }
+          ],
+          "result": "Mu = 27612.8 ft·lb;  a = 0.8105 in;  φMn = 122,868 ft·lb",
+          "subst": "Mu = 2120.67 psf × 6 ft × (2.0833 ft)² / 2;  a = 2.480 in² × 60000 psi / (0.85 × 3,000 psi × 72 in);  φMn = 0.850 × 2.480 in² × 60000 psi × (12.062 in − 0.8105 in / 2)",
+          "title": "Bending along L"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.6393796043068424,
+            "text": "Vu = 16,193 ≤ 25,327 lb"
+          },
+          "formula": "φVc = φ·8λs·λ·ρw^(1/3)·√f′c·b·d,  8λs·ρw^(1/3) ≤ 5",
+          "n": "11",
+          "note": "1.2D + 1.6L + 0.3S. Cut 12.69 in from the critical section for bending; the cantilever is 34.00 in.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "13.2.7.2",
+              "source": "Aci",
+              "title": "Critical section for shear"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 22.5.5.1",
+              "source": "Aci",
+              "title": "Vc for nonprestressed members"
+            },
+            {
+              "confirm": false,
+              "loc": "13.2.6.2",
+              "source": "Aci",
+              "title": "Size effect in shallow foundations"
+            }
+          ],
+          "result": "φVc = 25,327 lb",
+          "subst": "φVc = 0.7 × 1.0209 × 46.556 psi × 60 in × 12.688 in",
+          "title": "One-way shear"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.4328646351034736,
+            "text": "50.8 ≤ 117.3 psi"
+          },
+          "formula": "Vu = qnet·(B·L − c1·c2);  bo = 2(c1 + c2);  φvc = φ·min(4, 2 + 4/β, 2 + αs·d/bo)·λs·λ√f′c;  vu = Vu/(bo·d) + γv·M·(c1/2)/Jc",
+          "n": "12",
+          "note": "1.2D + 1.6L + 0.3S. The support pushes a pyramid through the footing; soil under the pyramid does not count in Vu.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 22.6.5.2",
+              "source": "Aci",
+              "title": "vc for two-way members"
+            },
+            {
+              "confirm": false,
+              "loc": "8.4.4.2",
+              "source": "Aci",
+              "title": "Moment transferred by eccentric shear"
+            }
+          ],
+          "result": "Vu = 56247.1 lb;  bo = 89.500 in;  φv = 117.3 psi;  vu = 50.78 psi",
+          "subst": "Vu = 2120.67 psf × (30.000 ft² − 3.4767 ft²);  bo = 2 × (22.375 in + 22.375 in);  φv = 0.63 × 4.0000 × 46.556 psi;  vu = 56247.1 lb / (89.500 in × 12.375 in) + 0.4000 × 0.0 in·lb × 11.1875 in / 99482.3 in⁴",
+          "title": "Two-way shear"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.13327467739232446,
+            "text": "Pu = 63,620 ≤ 477,360 lb"
+          },
+          "formula": "φBn = φ·0.85f′c·A1·(√(A2/A1) ≤ 2)",
+          "n": "13",
+          "note": "1.2D + 1.6L + 0.3S. A2 = 3,600 in²: the load spreads 2 to 1 through the footing until it meets an edge.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "22.8.3.2",
+              "source": "Aci",
+              "title": "Design bearing strength"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 21.2.1",
+              "source": "Aci",
+              "title": "Strength reduction factors"
+            }
+          ],
+          "result": "φBn = 477,360 lb",
+          "subst": "φBn = 0.65 × 0.85 × 3,000 psi × 144.00 in² × 2.0000",
+          "title": "Support bearing on the footing"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.49740932642487046,
+            "text": "d of the bars: 6 needed, 12.062 there"
+          },
+          "formula": "t ≥ 8 in plain;  d ≥ 6 in with bars",
+          "n": "14",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "14.3.2.1",
+              "source": "Aci",
+              "title": "Least thickness of plain footings"
+            },
+            {
+              "confirm": false,
+              "loc": "13.3.1.2",
+              "source": "Aci",
+              "title": "Overall depth for bottom reinforcement"
+            },
+            {
+              "confirm": false,
+              "loc": "7.6.1.1",
+              "source": "Aci",
+              "title": "Minimum flexural reinforcement"
+            }
+          ],
+          "result": "t = 16 in, d = 12.69 in",
+          "subst": "least thickness 8 in, plain;  least d = 6 in, bars",
+          "title": "Thickness and steel"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 1.0,
+            "text": "frost depth: 30 ≥ 30 in"
+          },
+          "formula": "D ≥ frost depth and 12 in;  B ≥ 12 in",
+          "n": "15",
+          "note": "D is from grade to the underside of the footing.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "1809.4",
+              "source": "Ibc",
+              "title": "Depth and width of footings"
+            },
+            {
+              "confirm": false,
+              "loc": "1809.5",
+              "source": "Ibc",
+              "title": "Frost protection"
+            }
+          ],
+          "result": "D = 30 in;  B = 72 in",
+          "subst": "frost 30 in;  least D 12 in;  least B 12 in",
+          "title": "Depth and width"
+        }
+      ],
+      "strength": [
+        {
+          "m": 9065.0,
+          "m_2": 0.0,
+          "mu_b": 20102.08826303155,
+          "mu_l": 15737.847222222224,
+          "mu_top": 0.0,
+          "n": 50452.88888888889,
+          "name": "1.4D",
+          "pu": 36260.0,
+          "q_left": 1379.5962962962963,
+          "q_right": 1983.9296296296295,
+          "vu_2": 32057.863642939818,
+          "vu_2_psi": 28.94451883567728,
+          "vu_b": 9229.420885627653,
+          "vu_l": 7818.562500000002,
+          "w_psf": 473.0962962962962
+        },
+        {
+          "m": 15770.0,
+          "m_2": 0.0,
+          "mu_b": 34970.75917352538,
+          "mu_l": 27378.47222222223,
+          "mu_top": 0.0,
+          "n": 75245.33333333334,
+          "name": "1.2D + 1.6L",
+          "pu": 63080.0,
+          "q_left": 1982.5111111111114,
+          "q_right": 3033.8444444444444,
+          "vu_2": 55769.719762731496,
+          "vu_2_psi": 50.35356448302601,
+          "vu_b": 16056.036113220973,
+          "vu_l": 13601.625000000005,
+          "w_psf": 405.51111111111106
+        },
+        {
+          "m": 15905.0,
+          "m_2": 0.0,
+          "mu_b": 35270.12838648835,
+          "mu_l": 27612.84722222223,
+          "mu_top": 0.0,
+          "n": 75785.33333333334,
+          "name": "1.2D + 1.6L + 0.3S",
+          "pu": 63620.0,
+          "q_left": 1996.0111111111114,
+          "q_right": 3056.3444444444444,
+          "vu_2": 56247.139684606496,
+          "vu_2_psi": 50.78461909337531,
+          "vu_b": 16193.484741964461,
+          "vu_l": 13718.062500000005,
+          "w_psf": 405.51111111111106
+        },
+        {
+          "m": 12770.0,
+          "m_2": 0.0,
+          "mu_b": 28318.109996570656,
+          "mu_l": 22170.138888888898,
+          "mu_top": 0.0,
+          "n": 63245.333333333336,
+          "name": "1.2D + L",
+          "pu": 51080.0,
+          "q_left": 1682.5111111111114,
+          "q_right": 2533.844444444445,
+          "vu_2": 45160.38816550927,
+          "vu_2_psi": 40.77457314193038,
+          "vu_b": 13001.622141143427,
+          "vu_l": 11014.125000000004,
+          "w_psf": 405.51111111111106
+        },
+        {
+          "m": 7770.0,
+          "m_2": 0.0,
+          "mu_b": 17230.361368312766,
+          "mu_l": 13489.583333333336,
+          "mu_top": 0.0,
+          "n": 43245.333333333336,
+          "name": "1.2D",
+          "pu": 31080.0,
+          "q_left": 1182.5111111111112,
+          "q_right": 1700.5111111111112,
+          "vu_2": 27478.16883680556,
+          "vu_2_psi": 24.809587573437668,
+          "vu_b": 7910.932187680846,
+          "vu_l": 6701.625000000002,
+          "w_psf": 405.51111111111106
+        },
+        {
+          "m": 13220.0,
+          "m_2": 0.0,
+          "mu_b": 29316.007373113862,
+          "mu_l": 22951.388888888898,
+          "mu_top": 0.0,
+          "n": 65045.333333333336,
+          "name": "1.2D + L + S",
+          "pu": 52880.0,
+          "q_left": 1727.5111111111112,
+          "q_right": 2608.8444444444444,
+          "vu_2": 46751.787905092606,
+          "vu_2_psi": 42.211421843094726,
+          "vu_b": 13459.784236955056,
+          "vu_l": 11402.250000000004,
+          "w_psf": 405.51111111111106
+        },
+        {
+          "m": 8220.0,
+          "m_2": 0.0,
+          "mu_b": 18228.25874485597,
+          "mu_l": 14270.833333333336,
+          "mu_top": 0.0,
+          "n": 45045.333333333336,
+          "name": "1.2D + S",
+          "pu": 32880.0,
+          "q_left": 1227.5111111111112,
+          "q_right": 1775.5111111111114,
+          "vu_2": 29069.56857638889,
+          "vu_2_psi": 26.24643627460201,
+          "vu_b": 8369.094283492483,
+          "vu_l": 7089.750000000002,
+          "w_psf": 405.51111111111106
+        },
+        {
+          "m": 12905.0,
+          "m_2": 0.0,
+          "mu_b": 28617.479209533616,
+          "mu_l": 22404.513888888898,
+          "mu_top": 0.0,
+          "n": 63785.333333333336,
+          "name": "1.2D + L + 0.3S",
+          "pu": 51620.0,
+          "q_left": 1696.0111111111112,
+          "q_right": 2556.3444444444444,
+          "vu_2": 45637.80808738427,
+          "vu_2_psi": 41.20562775227969,
+          "vu_b": 13139.070769886914,
+          "vu_l": 11130.562500000004,
+          "w_psf": 405.51111111111106
+        },
+        {
+          "m": 12837.5,
+          "m_2": 0.0,
+          "mu_b": 28467.794603052134,
+          "mu_l": 22287.326388888898,
+          "mu_top": 0.0,
+          "n": 63515.333333333336,
+          "name": "1.2D + L + 0.15S",
+          "pu": 51350.0,
+          "q_left": 1689.2611111111112,
+          "q_right": 2545.094444444445,
+          "vu_2": 45399.09812644677,
+          "vu_2_psi": 40.990100447105036,
+          "vu_b": 13070.346455515171,
+          "vu_l": 11072.343750000004,
+          "w_psf": 405.51111111111106
+        }
+      ]
+    },
+    "governing": [
+      {
+        "label": "Bearing",
+        "ratio": 0.650141975308642,
+        "ok": true
+      },
+      {
+        "label": "Uplift",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "Overturning",
+        "ratio": 0.10238628702859182,
+        "ok": true
+      },
+      {
+        "label": "Sliding",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "Bending",
+        "ratio": 0.3118866011725072,
+        "ok": true
+      },
+      {
+        "label": "Bending, top",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "One-way shear",
+        "ratio": 0.6393796043068424,
+        "ok": true
+      },
+      {
+        "label": "Two-way shear",
+        "ratio": 0.4328646351034736,
+        "ok": true
+      },
+      {
+        "label": "Bearing on concrete",
+        "ratio": 0.13327467739232446,
+        "ok": true
+      },
+      {
+        "label": "Thickness and steel",
+        "ratio": 0.49740932642487046,
+        "ok": true
+      },
+      {
+        "label": "Depth and width",
+        "ratio": 1.0,
+        "ok": true
+      },
+      {
+        "label": "Point load on the soil",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "Hold-down",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "Grade beam",
+        "ratio": 0.0,
+        "ok": true
+      }
+    ],
+    "passes": true,
+    "warnings": [
+      "Set by the engineer in place of the calculator's value: γs (Unit weight of the soil over the footing) = 120 pcf; FS (Extra factor on uplift, overturning and sliding) = 1.5; μ (Friction, footing on soil) = 0.35; φf (Strength reduction factor, bending with bars) = 0.85; φv (Strength reduction factor, shear with bars) = 0.7; λ (Lightweight concrete factor) = 0.85; λs (Size effect factor in shear) = 0.9; ld (Development length of the bottom bars) = 18 in. Reason: Soils report of 12/1; sand-lightweight concrete."
+    ]
+  }
+}

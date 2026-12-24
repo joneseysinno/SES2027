@@ -99,7 +99,7 @@ const PLACES: &[(&str, SheetGroup, bool)] = &[
     (calc_concrete_lateral::ID, SheetGroup::Lateral, true),
     (calc_crane_pad::ID, SheetGroup::Foundation, true),
     (calc_retaining_wall::ID, SheetGroup::Foundation, true),
-    (calc_members::foundation::ID, SheetGroup::Foundation, false),
+    (calc_members::foundation::ID, SheetGroup::Foundation, true),
 ];
 
 pub fn group_of(method: &str) -> Option<SheetGroup> {

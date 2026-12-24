@@ -95,6 +95,8 @@ sec 1803 | Geotechnical investigations
 sec 1803.5.12 | Seismic design categories D through F
   note item 1: dynamic seismic lateral earth pressure is required on foundation and retaining walls that support more than 6 ft of backfill
 sec 1806 | Presumptive load-bearing values of soils
+sec 1806.1 | Load combinations ?
+  note presumptive values go with allowable stress combinations; a one-third increase only where the alternative combinations allow it
 sec 1806.2 | Presumptive load-bearing values
 tab 1806.2 | Presumptive load-bearing values
   lookup material -> qa qlat mu
@@ -111,6 +113,11 @@ sec 1807.2.3 | Safety factor
   lookup case -> SF
   row static | 1.5
   row with_earthquake | 1.1
+sec 1809 | Shallow foundations
+sec 1809.4 | Depth and width of footings ?
+  note bottom at least 12 in below undisturbed ground; at least 12 in wide
+sec 1809.5 | Frost protection ?
+  note below the frost line of the locality, or built to ASCE 32, or on solid rock; exceptions for small free-standing buildings
 ch 19 | Concrete
 ch 22 | Steel
 ch 23 | Wood

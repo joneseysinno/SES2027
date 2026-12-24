@@ -18,6 +18,7 @@ use suite_analysis::dto::*;
 use super::building_criteria::BuildingCriteriaWorkbench;
 use super::concrete_beam::ConcreteBeamWorkbench;
 use super::concrete_column::ConcreteColumnWorkbench;
+use super::foundation::FootingWorkbench;
 use super::crane_pad::CranePadWorkbench;
 use super::design_criteria::{
     BuildingLoadsWorkbench, SiteCriteriaWorkbench, SnowCriteriaWorkbench,
@@ -454,6 +455,12 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { ConcreteColumnWorkbench { key: "{key}", seed } }
+        }
+        calc_members::foundation::ID if !opens::<calc_members::foundation::FootingInput>(seeded) => unreadable(seeded),
+        calc_members::foundation::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { FootingWorkbench { key: "{key}", seed } }
         }
         other => rsx! {
             Page { title: "Unknown calculator",

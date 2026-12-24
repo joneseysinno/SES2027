@@ -647,6 +647,8 @@ eq 12.4-3 | Horizontal seismic load effect
 eq 12.4-4a | Vertical seismic load effect
   expr Ev = 0.2*SDS*D
   golden SDS=1.0 D=50 -> Ev=10
+sec 12.4.2.2 | Vertical seismic load effect ?
+  note Ev may be taken as zero where the demand on the soil-structure interface of foundations is found
 sec 12.4.3 | Seismic load effect including overstrength
 eq 12.4-7 | Horizontal seismic load effect with overstrength
   expr Emh = Omega0*QE

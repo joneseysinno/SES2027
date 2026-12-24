@@ -10,6 +10,7 @@ mod crane_pad;
 mod criteria_save;
 mod design_criteria;
 mod floor_joist;
+mod foundation;
 mod framing_panel;
 mod building_criteria;
 mod geometry_criteria;
