@@ -220,9 +220,29 @@ pub fn UpliftFrom(project: String, uplift: UpliftDto, on_changed: EventHandler<(
             for f in uplift.from.iter().cloned() {
                 Part { key: "{f.wall}", project: project.clone(), part: f, sheets: sheets.clone(), busy: action.busy(), on_set: { let set = set.clone(); move |(wall, body)| set(wall, body) } }
             }
+            if let Some(w) = placed(&uplift) { p { class: "dw3-note", "{w}" } }
+            if uplift.places.len() > 2 || uplift.places.iter().any(|p| p.lb != uplift.checked_lb) {
+                for p in uplift.places.iter() {
+                    div { key: "{p.at}", class: "hw-sum",
+                        span { "At {p.at}" }
+                        if let Some(v) = p.lb { span { "{lb(v)}" } }
+                    }
+                }
+            }
             {action.error()}
         }
     }
+}
+
+/// Which places the check's method gives, in a sentence.
+fn placed(u: &UpliftDto) -> Option<String> {
+    let method = u.method.to_lowercase();
+    Some(match (u.method.is_empty(), u.places.len()) {
+        (true, _) => "Shown at the wall's two ends until a check says where they go.".into(),
+        (_, 0) => format!("Its check ({method}) needs none here, so none is drawn."),
+        (_, 1) => format!("Placed by its check ({method}): 1 place."),
+        (_, n) => format!("Placed by its check ({method}): {n} places."),
+    })
 }
 
 fn sentence(s: &str) -> String {
@@ -292,6 +312,16 @@ mod tests {
             assert!(ses_hardware::find(named).filter(|p| p.table == t).unwrap().rate(&site).is_ok(), "{id}");
         }
         assert_eq!(seen.len(), Table::ALL.len());
+    }
+
+    #[test]
+    fn the_panel_says_who_placed_them() {
+        let mut u = UpliftDto::default();
+        assert!(placed(&u).unwrap().contains("until a check"));
+        u.method = "Perforated".into();
+        assert!(placed(&u).unwrap().contains("needs none"));
+        u.places = [0.0, 144.0].map(|x| suite_draft::dto::UpliftPlaceDto { along_in: x, ends: x > 0.0, at: String::new(), lb: None }).into();
+        assert_eq!(placed(&u).unwrap(), "Placed by its check (perforated): 2 places.");
     }
 
     #[test]
