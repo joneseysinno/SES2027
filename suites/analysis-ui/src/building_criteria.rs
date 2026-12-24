@@ -244,11 +244,11 @@ pub fn BuildingCriteriaWorkbench() -> Element {
             }
             Pod { collapsible: true, stack: true, title: "Geometry",
                 p { class: "muted",
-                    "The building is drawn in Drafting. These sheets read its heights, stories and roofs from there; nothing about its shape is entered here."
+                    "The building is drawn in Drafting. These sheets read its heights, stories and roofs from there; to type its sizes instead, use Building parts."
                 }
                 Commands {
                     Button { onclick: move |_| { navigator().push(drafting.clone()); }, "Open the building in Drafting" }
-                    Button { onclick: move |_| { navigator().push(parts.clone()); }, "Edit building parts" }
+                    Button { onclick: move |_| { navigator().push(parts.clone()); }, "Type the building" }
                 }
             }
         }
