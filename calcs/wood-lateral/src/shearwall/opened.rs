@@ -460,6 +460,9 @@ pub fn passes_on(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Option<Step
             format!("± {}", n0(force * i.height_ft / p.arm_ft.max(0.1)))
         };
         rows.push(row("D", &|p| n0(dead * width(p) / 2.0)));
+        if i.uplift_plf > 0.0 {
+            rows.push(row("W, roof uplift", &|p| format!("-{}", n0(i.uplift_plf * width(p) / 2.0))));
+        }
         rows.push(row("W", &|p| couple(p.unit_shear_wind_plf, f.f_w, wind, p)));
         rows.push(row("E", &|p| couple(p.unit_shear_seismic_plf, f.f_e, seismic, p)));
     }

@@ -1,6 +1,6 @@
 {
   "method": "wood_diaphragm",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
@@ -42,6 +42,7 @@
         "coef": 0.104,
         "dead_psf": 0.0,
         "from_ft": 0.0,
+        "story_coef": 0.08,
         "to_ft": 27.2,
         "wall_plf": 1244.2
       },
@@ -49,6 +50,7 @@
         "coef": 0.104,
         "dead_psf": 0.0,
         "from_ft": 0.0,
+        "story_coef": 0.08,
         "to_ft": 30.5,
         "wall_plf": 1100.1
       },
@@ -56,6 +58,7 @@
         "coef": 0.104,
         "dead_psf": 0.0,
         "from_ft": 30.5,
+        "story_coef": 0.08,
         "to_ft": 36.7,
         "wall_plf": 1663.3
       },
@@ -63,6 +66,7 @@
         "coef": 0.104,
         "dead_psf": 0.0,
         "from_ft": 36.7,
+        "story_coef": 0.08,
         "to_ft": 71.2,
         "wall_plf": 1402.8
       },
@@ -70,6 +74,7 @@
         "coef": 0.104,
         "dead_psf": 0.0,
         "from_ft": 71.2,
+        "story_coef": 0.08,
         "to_ft": 83.5,
         "wall_plf": 2154.9
       },
@@ -77,6 +82,7 @@
         "coef": 0.104,
         "dead_psf": 0.0,
         "from_ft": 28.5,
+        "story_coef": 0.08,
         "to_ft": 79.6,
         "wall_plf": 235.9
       }
@@ -277,11 +283,13 @@
           "collector_at_ft": 21.5,
           "collector_lb": 908.8083858747714,
           "depth_ft": 54.5,
+          "diaphragm_reaction_lb": 3294.558472131147,
           "governing": "0.6W (flexible)",
           "label": "1",
           "reaction_lb": 3294.558472131147,
           "rigidity": 29.5,
-          "seismic_lb": 3696.5680499672126,
+          "seismic_fpx_lb": 3696.5680499672126,
+          "seismic_lb": 2843.5138845901633,
           "wall_length_ft": 29.5,
           "wall_shear_plf": 111.6799482078355,
           "wind_lb": 5490.930786885246,
@@ -292,11 +300,13 @@
           "collector_at_ft": 27.3,
           "collector_lb": 3526.354188384746,
           "depth_ft": 47.2,
+          "diaphragm_reaction_lb": 5702.2993871281105,
           "governing": "0.6W (flexible)",
           "label": "2",
           "reaction_lb": 5702.2993871281105,
           "rigidity": 19.9,
-          "seismic_lb": 6967.82491645254,
+          "seismic_fpx_lb": 6967.82491645254,
+          "seismic_lb": 5359.865320348108,
           "wall_length_ft": 19.9,
           "wall_shear_plf": 286.54770789588497,
           "wind_lb": 9503.832311880185,
@@ -307,11 +317,13 @@
           "collector_at_ft": 21.3,
           "collector_lb": 2229.140833748006,
           "depth_ft": 41.7,
+          "diaphragm_reaction_lb": 4092.4650367407417,
           "governing": "0.6W (flexible)",
           "label": "3",
           "reaction_lb": 4092.4650367407417,
           "rigidity": 20.4,
-          "seismic_lb": 4987.534420780247,
+          "seismic_fpx_lb": 4987.534420780247,
+          "seismic_lb": 3836.5649390617295,
           "wall_length_ft": 20.4,
           "wall_shear_plf": 200.61103121278146,
           "wind_lb": 6820.77506123457,
@@ -322,11 +334,13 @@
           "collector_at_ft": 24.0,
           "collector_lb": 547.1284548618698,
           "depth_ft": 41.7,
+          "diaphragm_reaction_lb": 1199.9231039999986,
           "governing": "0.6W (flexible)",
           "label": "4",
           "reaction_lb": 1199.9231039999986,
           "rigidity": 24.0,
-          "seismic_lb": 1473.1400527999983,
+          "seismic_fpx_lb": 1473.1400527999983,
+          "seismic_lb": 1133.184655999999,
           "wall_length_ft": 24.0,
           "wall_shear_plf": 49.99679599999994,
           "wind_lb": 1999.8718399999977,
@@ -340,7 +354,7 @@
           "check": null,
           "formula": "w_wind = p·h; w_seismic = Cp·(q_D·W + w_walls); w_earth = γh³/(6L) + qh²/(2L)",
           "n": "1.1",
-          "note": "83.5 ft long and 54.5 ft deep, wall lines at 1: 0.0, 2: 30.5, 3: 71.0, 4: 83.5 ft. Earth is the top reaction of a wall spanning from its base to the diaphragm. Combinations: 0.6W, 0.7E, 1.0H, 0.6W + 1.0H, 0.7E + 1.0H, and 0.6H − 0.6W or 0.6H − 0.7E where wind or seismic acts against the soil. CD = 0.9 for earth alone, 1.6 otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.",
+          "note": "83.5 ft long and 54.5 ft deep, wall lines at 1: 0.0, 2: 30.5, 3: 71.0, 4: 83.5 ft. Earth is the top reaction of a wall spanning from its base to the diaphragm. Combinations: 0.6W, 0.7E, 1.0H, 0.6W + 1.0H, 0.7E + 1.0H, and 0.6H − 0.6W or 0.6H − 0.7E where wind or seismic acts against the soil. CD = 0.9 for earth alone, 1.6 otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet. The shear walls take the story force Fx (12.8.3), w = (Fx/w)·(q_D·W + w_walls); the diaphragm, its chords and its drags take Fpx.",
           "refs": [
             {
               "confirm": true,
@@ -368,13 +382,19 @@
             },
             {
               "confirm": true,
+              "loc": "ASCE 7-22 12.8.3",
+              "source": "Awc",
+              "title": "Vertical distribution of seismic forces"
+            },
+            {
+              "confirm": true,
               "loc": "NDS 2024 Table 2.3.2",
               "source": "Awc",
               "title": "Load duration factor"
             }
           ],
           "result": "wind 23815 lb, seismic 17125 lb, earth 0 lb, unfactored",
-          "subst": "w_wind = 199.8 plf (0 to 27.2 ft); w_wind = 162.6 plf (0 to 30.5 ft); w_wind = 195.0 plf (30.5 to 36.7 ft); w_wind = 239.9 plf (36.7 to 71.2 ft); w_wind = 188.5 plf (71.2 to 83.5 ft); w_wind = 131.5 plf (71.2 to 83.5 ft); seismic: 0.104 × 1244 plf = 129.4 plf; seismic: 0.104 × 1100 plf = 114.4 plf; seismic: 0.104 × 1663 plf = 173.0 plf; seismic: 0.104 × 1403 plf = 145.9 plf; seismic: 0.104 × 2155 plf = 224.1 plf; seismic: 0.104 × 236 plf = 24.5 plf",
+          "subst": "w_wind = 199.8 plf (0 to 27.2 ft); w_wind = 162.6 plf (0 to 30.5 ft); w_wind = 195.0 plf (30.5 to 36.7 ft); w_wind = 239.9 plf (36.7 to 71.2 ft); w_wind = 188.5 plf (71.2 to 83.5 ft); w_wind = 131.5 plf (71.2 to 83.5 ft); seismic: 0.104 × 1244 plf = 129.4 plf; seismic: 0.104 × 1100 plf = 114.4 plf; seismic: 0.104 × 1663 plf = 173.0 plf; seismic: 0.104 × 1403 plf = 145.9 plf; seismic: 0.104 × 2155 plf = 224.1 plf; seismic: 0.104 × 236 plf = 24.5 plf; seismic to the walls: 0.080 / 0.104 × 129.4 = 99.5 plf; seismic to the walls: 0.080 / 0.104 × 114.4 = 88.0 plf; seismic to the walls: 0.080 / 0.104 × 173.0 = 133.1 plf; seismic to the walls: 0.080 / 0.104 × 145.9 = 112.2 plf; seismic to the walls: 0.080 / 0.104 × 224.1 = 172.4 plf; seismic to the walls: 0.080 / 0.104 × 24.5 = 18.9 plf",
           "title": "Diaphragm geometry and loads"
         },
         {

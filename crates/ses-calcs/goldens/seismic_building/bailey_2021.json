@@ -1,6 +1,6 @@
 {
   "method": "seismic_building",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "input": {
     "adoption": "ibc2021",
     "building": {
@@ -1415,6 +1415,7 @@
       "diaphragms": [
         {
           "cpx": 0.13340000000000002,
+          "cx": 0.10261538461538462,
           "elevation_ft": 20.0,
           "fpx_kips": 4.322201419366,
           "fx_kips": 3.3247703225892304,
@@ -1425,6 +1426,7 @@
         },
         {
           "cpx": 0.13340000000000002,
+          "cx": 0.10261538461538462,
           "elevation_ft": 20.0,
           "fpx_kips": 4.2324704723140005,
           "fx_kips": 3.2557465171646154,
@@ -1435,6 +1437,7 @@
         },
         {
           "cpx": 0.13340000000000002,
+          "cx": 0.1026153846153846,
           "elevation_ft": 20.0,
           "fpx_kips": 1.3015038320360004,
           "fx_kips": 1.0011567938738462,
@@ -1445,6 +1448,7 @@
         },
         {
           "cpx": 0.13340000000000002,
+          "cx": 0.10261538461538462,
           "elevation_ft": 20.0,
           "fpx_kips": 6.075958974590002,
           "fx_kips": 4.673814595838462,
@@ -1455,6 +1459,7 @@
         },
         {
           "cpx": 0.13340000000000002,
+          "cx": 0.10261538461538462,
           "elevation_ft": 20.0,
           "fpx_kips": 3.3624727321680004,
           "fx_kips": 2.586517486283077,
@@ -1465,6 +1470,7 @@
         },
         {
           "cpx": 0.13340000000000002,
+          "cx": 0.10261538461538462,
           "elevation_ft": 20.0,
           "fpx_kips": 1.4750186687640001,
           "fx_kips": 1.134629745203077,
@@ -2457,6 +2463,22 @@
               "cite": {
                 "edition": "ASCE 7-16",
                 "key": "asce-7-16",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/garage/cx",
+              "label": "Garage roof and loft at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.10261538461538462
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
                 "loc": "Eq. 12.10-2",
                 "verify": false
               },
@@ -2500,6 +2522,22 @@
               "text": null,
               "unit": "kips",
               "value": 3.2557465171646154
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/master/cx",
+              "label": "Master suite roof at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.10261538461538462
             },
             {
               "cite": {
@@ -2553,6 +2591,22 @@
               "cite": {
                 "edition": "ASCE 7-16",
                 "key": "asce-7-16",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/link/cx",
+              "label": "Pantry and mud room roof at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.1026153846153846
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
                 "loc": "Eq. 12.10-2",
                 "verify": false
               },
@@ -2596,6 +2650,22 @@
               "text": null,
               "unit": "kips",
               "value": 4.673814595838462
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/great/cx",
+              "label": "Great room and patio roof at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.10261538461538462
             },
             {
               "cite": {
@@ -2649,6 +2719,22 @@
               "cite": {
                 "edition": "ASCE 7-16",
                 "key": "asce-7-16",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/east/cx",
+              "label": "East bedrooms roof at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.10261538461538462
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
                 "loc": "Eq. 12.10-2",
                 "verify": false
               },
@@ -2692,6 +2778,22 @@
               "text": null,
               "unit": "kips",
               "value": 1.134629745203077
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/porch/cx",
+              "label": "Front porch roof at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.10261538461538462
             }
           ],
           "notes": [

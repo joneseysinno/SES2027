@@ -1,6 +1,6 @@
 {
   "method": "seismic_building",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -188,6 +188,7 @@
       "diaphragms": [
         {
           "cpx": 0.2,
+          "cx": 0.11354593682179888,
           "elevation_ft": 10.0,
           "fpx_kips": 4.859999999999999,
           "fx_kips": 2.7591662647697124,
@@ -198,6 +199,7 @@
         },
         {
           "cpx": 0.22709187364359776,
+          "cx": 0.22709187364359776,
           "elevation_ft": 20.0,
           "fpx_kips": 3.0362183506149023,
           "fx_kips": 3.0362183506149023,
@@ -984,6 +986,22 @@
               "cite": {
                 "edition": "ASCE 7-22",
                 "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/l1/cx",
+              "label": "Second floor at 10 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.11354593682179888
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
                 "loc": "Eq. 12.10-1",
                 "verify": false
               },
@@ -1027,6 +1045,22 @@
               "text": null,
               "unit": "kips",
               "value": 3.0362183506149023
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": "seismic.cx",
+              "key": "seismic_building/diaphragm/l2/cx",
+              "label": "Roof at 20 ft, story force coefficient for the shear walls",
+              "source": "Fx / wpx",
+              "symbol": "Fx/w",
+              "text": null,
+              "unit": "",
+              "value": 0.22709187364359776
             }
           ],
           "notes": [

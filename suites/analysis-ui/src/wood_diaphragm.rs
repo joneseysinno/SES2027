@@ -291,7 +291,7 @@ fn summary_rows(result: &WoodDiaphragmResult) -> Vec<(String, String)> {
 }
 
 fn line_rows(result: &WoodDiaphragmResult) -> (Vec<String>, Vec<Vec<String>>) {
-    let head = ["Line", "x, ft", "Rigidity", "Walls, ft", "Reaction, lb", "From", "Drag, lb", "at y, ft", "Clips", "Wall v, plf"]
+    let head = ["Line", "x, ft", "Rigidity", "Walls, ft", "To walls, lb", "From", "Drag, lb", "at y, ft", "Clips", "Wall v, plf"]
         .iter()
         .map(|s| s.to_string())
         .collect();

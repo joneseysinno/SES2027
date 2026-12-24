@@ -153,12 +153,12 @@ fn passes_on(s: &SeismicBuildingSheet) -> Option<StepTable> {
     (!s.diaphragms.is_empty()).then(|| StepTable {
         steps: Vec::new(),
         title: "Seismic forces, E at strength level, ρ not included".into(),
-        head: ["Diaphragm", "Height, ft", "Fx to the shear walls, kips", "Fpx for the diaphragm, kips", "Cp = Fpx/wpx"].map(String::from).to_vec(),
+        head: ["Diaphragm", "Height, ft", "Fx to the shear walls, kips", "Fx/wpx", "Fpx for the diaphragm, kips", "Cp = Fpx/wpx"].map(String::from).to_vec(),
         rows: s
             .diaphragms
             .iter()
             .enumerate()
-            .map(|(i, d)| vec![if d.name.is_empty() { format!("Level {}", i + 1) } else { d.name.clone() }, n(d.elevation_ft), n(d.fx_kips), n(d.fpx_kips), n(d.cpx)])
+            .map(|(i, d)| vec![if d.name.is_empty() { format!("Level {}", i + 1) } else { d.name.clone() }, n(d.elevation_ft), n(d.fx_kips), n(d.cx), n(d.fpx_kips), n(d.cpx)])
             .collect(),
     })
 }

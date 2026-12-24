@@ -104,10 +104,10 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
             if !s.diaphragms.is_empty() {
                 out.tables.push(table(
                     "Diaphragm design forces",
-                    &["Diaphragm", "Height, ft", "Weight wpx, kips", "Fx to walls, kips", "Fpx, kips", "Cp = Fpx/wpx", "Set by"],
+                    &["Diaphragm", "Height, ft", "Weight wpx, kips", "Fx to walls, kips", "Fx/wpx", "Fpx, kips", "Cp = Fpx/wpx", "Set by"],
                     s.diaphragms
                         .iter()
-                        .map(|d| vec![d.name.clone(), n(d.elevation_ft), n(d.wpx_kips), n(d.fx_kips), n(d.fpx_kips), n(d.cpx), d.governs.clone()])
+                        .map(|d| vec![d.name.clone(), n(d.elevation_ft), n(d.wpx_kips), n(d.fx_kips), n(d.cx), n(d.fpx_kips), n(d.cpx), d.governs.clone()])
                         .collect(),
                 ));
             }

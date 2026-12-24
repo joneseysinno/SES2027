@@ -192,6 +192,9 @@ pub struct DiaphragmForce {
     pub fpx_kips: f64,
     /// Fpx / wpx, the coefficient the diaphragm sheet asks for.
     pub cpx: f64,
+    /// Fx / wpx, the coefficient for the shear walls below it.
+    #[serde(default)]
+    pub cx: f64,
     /// Which rule sets it: `12.10-1`, `minimum`, `maximum` or `Fx`.
     pub governs: String,
 }
@@ -1063,6 +1066,7 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
         pl.push(SheetLine::num(&key("fpx"), "Fpx", &format!("{name}, diaphragm force"), d.fpx_kips, "kips", d.governs.clone()).cite(cite(loc)).value_of("seismic.fpx"));
         pl.push(SheetLine::num(&key("cpx"), "Cp", &format!("{name}, coefficient for the diaphragm sheet"), d.cpx, "", "Fpx / wpx").cite(cite("12.10.1.1")).value_of("seismic.cpx"));
         pl.push(SheetLine::num(&key("fx"), "Fx", &format!("{name}, share of the level force"), d.fx_kips, "kips", "by weight at that height").cite(cite("12.8.3")));
+        pl.push(SheetLine::num(&key("cx"), "Fx/w", &format!("{name}, story force coefficient for the shear walls"), d.cx, "", "Fx / wpx").cite(cite("12.8.3")).value_of("seismic.cx"));
     }
     if !pl.is_empty() {
         out.pods.push(SheetPod {
@@ -1177,7 +1181,8 @@ fn diaphragm_forces(c: &DesignCriteria, frame: &Frame, b: &DiaphragmBasis<'_>) -
                 }
             };
             hand(frame, "12.10.1.1", "Cp", "Cp = Fpx/wpx", format!("Cp = {}/{}", n(fpx), n(wpx)), fpx / wpx);
-            out.push(DiaphragmForce { id, name, elevation_ft: *elev, wpx_kips: wpx, fx_kips: share, fpx_kips: fpx, cpx: fpx / wpx, governs: governs.into() });
+            hand(frame, "12.8.3", "Fx/w", "Fx/w = Fx/wpx", format!("Fx/w = {}/{}", n(share), n(wpx)), share / wpx);
+            out.push(DiaphragmForce { id, name, elevation_ft: *elev, wpx_kips: wpx, fx_kips: share, fpx_kips: fpx, cpx: fpx / wpx, cx: share / wpx, governs: governs.into() });
         }
     }
     out

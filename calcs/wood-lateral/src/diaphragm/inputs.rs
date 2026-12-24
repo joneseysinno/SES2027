@@ -243,6 +243,10 @@ fn loads() -> Vec<InputSpec> {
             .help("Fpx/wpx from the seismic sheet, between 0.2 and 0.4 SDS·Ie.")
             .example("0.2.")
             .code(asce("12.10.1.1", "Diaphragm design forces")),
+        opt_col("/story_coef", "Fx/w", "", Dim::Ratio)
+            .help("The story force over the same weight, from the seismic sheet: what the shear walls take. Blank gives them Cp's force, which is usually more.")
+            .example("0.154.")
+            .code(asce("12.8.3", "Vertical distribution of seismic forces")),
         col("/dead_psf", "Dead", "psf", Dim::Pressure).help("Weight of the floor or roof.").example("15.").basis("The project's surface loads."),
         col("/wall_plf", "Walls", "plf", Dim::LineLoad)
             .help("Weight of the walls that move with this strip, per foot of length: usually half the height above and below.")
@@ -266,7 +270,7 @@ fn loads() -> Vec<InputSpec> {
             .help("One row for each strip of wall. w = p × h + the extra line load.")
             .example("p 20, h 6 is 120 plf.")
             .code(asce("2.4.1", "Basic combinations")),
-        table("/seismic", "Seismic", "seismic", seismic, json!({ "coef": 0.2, "dead_psf": 15.0, "wall_plf": 0.0, "from_ft": null, "to_ft": null }))
+        table("/seismic", "Seismic", "seismic", seismic, json!({ "coef": 0.2, "story_coef": null, "dead_psf": 15.0, "wall_plf": 0.0, "from_ft": null, "to_ft": null }))
             .help("One row for each strip. w = Cp × (dead × W + walls).")
             .example("Cp 0.2, 10 psf over 30 ft and 100 plf of wall is 80 plf.")
             .code(asce("12.10.1.1", "Diaphragm design forces"))
@@ -639,7 +643,7 @@ pub fn schema() -> Schema {
         ),
         Group::new("wind", "Wind").view("wind").note("Strength-level wind on the walls this diaphragm props: w = p × h. The sheet applies the ASD factor."),
         Group::new("seismic", "Seismic").view("seismic").note(
-            "Strength-level diaphragm force: w = Cp × (dead psf × W + wall plf). Cp is Fpx/wpx from the seismic sheet (between 0.2 and 0.4 SDS·Ie). The sheet applies 0.7E.",
+            "Strength-level diaphragm force: w = Cp × (dead psf × W + wall plf). Cp is Fpx/wpx from the seismic sheet (between 0.2 and 0.4 SDS·Ie). The shear walls take the story force instead, from Fx/w on the same weight. The sheet applies 0.7E.",
         ),
         Group::new("earth", "Earth").view("earth").note(
             "Soil against a wall that spans from its base up to this diaphragm (a basement wall). The diaphragm takes the wall's top reaction. Leave γ at 0 and use the extra plf to enter a known top reaction (a retaining wall run).",

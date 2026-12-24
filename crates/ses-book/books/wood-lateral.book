@@ -161,6 +161,7 @@ why
 assumes
   - Rigid-body rotation of each pier.
 limits
+  - Dead load and uplift are taken as uniform along the wall. What a header over an opening brings to the post beside it, down or up, is not added to that end.
   - Forces from a wall above are not added by themselves: enter them with the loads.
 hand
   V h ÷ arm for each pier end, less 0.6 of its dead load moment ÷ arm.
@@ -333,6 +334,9 @@ topic beam | The diaphragm as a deep beam
 steps Diaphragm geometry and loads; Load to the wall lines; Unit shear and chord force
 eq R = w L / 2;  v = R / W   (plf at the wall line)
 eq M = w L² / 8;  T = C = M / W   (chord force)
+eq w = (Fpx/w) × weight for the diaphragm;  w = (Fx/w) × weight for the walls
+cite asce-7-22 @ 12.10.1.1 | Diaphragm design force Fpx.
+cite asce-7-22 @ 12.8.3 | Story force Fx, which goes to the shear walls.
 cite sdpws-2021 @ 4.2 | Wood-frame diaphragms.
 cite breyer7 @ Ch. 9 ? | Horizontal diaphragms: the deep beam analogy.
 cite roark8 @ Ch. 8, Table 8.1 ? | Simple-span shear and moment.
@@ -342,9 +346,14 @@ derivation
   A uniform lateral load w over span L between wall lines gives reactions w L/2; spread over the diaphragm depth W that is v = w L / (2W) plf. The moment w L²/8 is resisted by a couple of chord forces M/W.
 why
   Each bay between wall lines is solved as a simple span for a flexible diaphragm; a rigid one distributes by wall stiffness (see flexible or rigid).
+
+  One floor alone can shake harder than its share of the base shear, so the diaphragm, its chords and its drags are designed for Fpx. The walls carry the building's shear, so they take the story force Fx. In a one-story house Fpx is usually the least allowed, 0.2 SDS, against Fx of SDS / 6.5: 1.3 times as much.
 assumes
   - Load per foot as entered for each source.
+  - With Fx/w blank the walls are given Fpx, which is usually more.
 limits
+  - A wall line hands down this level's force only. In a building of several stories, add the force from the walls above.
+  - A seismic point load goes to the diaphragm and to the walls as typed.
   - Beside an opening each strip is taken to bend with no moment at mid-opening, so its edges carry V (a/2) / (net depth) more, a being the opening's length. What the straps, blocking and sub-diaphragm around it do is in its own topic.
   - A plan of several depths uses one depth W for the chord force and each line's own length for shear and drag there.
 hand

@@ -72,13 +72,13 @@ pub fn pier_body(i: &WoodShearwallInput, r: &WoodShearwallResult, p: &PierForces
             let near = matches!(&a.on, On::Node { node } if node == "T");
             if f[0].abs() > f[1].abs() {
                 a.tag = "Vb".into();
-                a.what = "Base shear (sill bolts)".into();
+                a.what = "Sill bolts".into();
             } else if near && f[1] < 0.0 {
                 a.tag = "T".into();
-                a.what = "Hold-down tension, left end".into();
+                a.what = "Hold-down, left".into();
             } else if f[1] > 0.0 {
                 a.tag = if near { "C'".into() } else { "C".into() };
-                a.what = format!("Post compression, {} end", if near { "left" } else { "right" });
+                a.what = format!("Post, {}", if near { "left" } else { "right" });
             }
         }
     }

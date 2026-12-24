@@ -1,6 +1,6 @@
 {
   "method": "wood_diaphragm",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
@@ -139,10 +139,12 @@
           "collector_at_ft": 0.0,
           "collector_lb": 1000.0,
           "depth_ft": 30.0,
+          "diaphragm_reaction_lb": 2000.0,
           "governing": "1.0H (flexible)",
           "label": "A",
           "reaction_lb": 2000.0,
           "rigidity": 30.0,
+          "seismic_fpx_lb": 0.0,
           "seismic_lb": 0.0,
           "wall_length_ft": -0.0,
           "wall_shear_plf": null,
@@ -154,10 +156,12 @@
           "collector_at_ft": 0.0,
           "collector_lb": 1000.0,
           "depth_ft": 30.0,
+          "diaphragm_reaction_lb": 2000.0,
           "governing": "1.0H (flexible)",
           "label": "B",
           "reaction_lb": 2000.0,
           "rigidity": 30.0,
+          "seismic_fpx_lb": 0.0,
           "seismic_lb": 0.0,
           "wall_length_ft": -0.0,
           "wall_shear_plf": null,
@@ -197,6 +201,12 @@
               "loc": "ASCE 7-22 12.10.1.1",
               "source": "Awc",
               "title": "Diaphragm design forces"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-22 12.8.3",
+              "source": "Awc",
+              "title": "Vertical distribution of seismic forces"
             },
             {
               "confirm": true,
