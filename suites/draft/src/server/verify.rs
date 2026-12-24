@@ -297,6 +297,11 @@ impl DraftService {
         let Some(t) = look.sub.get(id) else { return Ok(Vec::new()) };
         let node: NodeRef = id.as_str().parse().map_err(|_| bad(format!("{id} is not a saved thing")))?;
         let name = t.name.clone();
+        // The set's own sheet for the same mark has the plain name.
+        let called = |word: &str| {
+            let short = name.strip_prefix(word).map_or(name.as_str(), str::trim_start);
+            if t.props.contains_key(super::propose::FROM) { format!("{short} (3D window)") } else if short.is_empty() { name.clone() } else { short.to_string() }
+        };
         let made = self.made_from(node)?.map(|m| m.proto.as_str().to_string()).unwrap_or_default();
         let chain = self.protos_of(project)?.resolve(&ses_system::ProtoRef::new(made.as_str())).map(|r| r.chain.iter().map(|c| c.as_str().to_string()).collect::<Vec<_>>().join(" ")).unwrap_or_default();
         let is = |w: &str| chain.contains(w) || t.kind.as_str().contains(w);
@@ -318,9 +323,9 @@ impl DraftService {
             let picked = t.props.get(drawn::SIZE_DRAWN).and_then(|x| x.parse::<usize>().ok()).and_then(|k| kept.get(k)).map(|o| o.label.clone());
             let new = if is_beam(t) {
                 let supports = look.supports(id);
-                Marked::Beams { mark: name.clone(), things: vec![node], clear: false, on_posts: !supports.is_empty() && supports.iter().all(|s| is_post(s)), fits_in: None }
+                Marked::Beams { mark: called("Beam"), things: vec![node], clear: false, on_posts: !supports.is_empty() && supports.iter().all(|s| is_post(s)), fits_in: None }
             } else {
-                Marked::Posts { name: name.clone(), size: self.read_size(node)?, things: vec![node] }
+                Marked::Posts { name: called("Column"), size: self.read_size(node)?, things: vec![node] }
             };
             let like = format!("{} {made}", if is_beam(t) { "beam" } else { "post" });
             self.one_sheet(p, project, look, node, &like, false, &new, picked.as_deref(), &mut said)?;
@@ -569,7 +574,9 @@ impl DraftService {
     pub(super) fn checks_of_find(&self, find: NodeRef, verified: &BTreeMap<ThingId, VerifiedDto>, built: NodeRef) -> SesResult<Vec<MemberCheck>> {
         for e in self.graph.edges_at(&find, Some(super::propose::DRAWN))? {
             let Some(node) = e.role("thing") else { continue };
-            let Some(v) = verified.get(&ThingId::new(node.to_string())) else { continue };
+            // A header's thing is its opening, which its wall was verified with.
+            let id = node.to_string();
+            let Some(v) = verified.get(&ThingId::new(id.as_str())).or_else(|| verified.values().find(|v| v.sheets.iter().any(|c| c.opening.as_deref() == Some(id.as_str())))) else { continue };
             let mut checks = self.member_sheets(node)?;
             // One still waiting for its loads has no size to give: what the
             // set worked out from the plans stays until it has.

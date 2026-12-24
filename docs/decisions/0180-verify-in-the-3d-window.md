@@ -20,7 +20,6 @@ aj: once a member or an assembly is verified by the engineer, SES makes it a sys
 
 ## Not done
 
-- The beams, posts and windows of a PDF set are not proposed into the 3D window (ADR 0096 draws walls and floors), so only what is drawn there can be verified. The structural set takes the size as soon as a thing in the window is linked to its find.
 - No sheet starts by itself for steel, concrete, joists, trusses and diaphragms. Verifying one says so.
 - A beam needs two supports and at most a foot of overhang. Kings and trimmers are not checked.
 - A wall's drawn thickness and stud layout do not change with its stud sheet.
