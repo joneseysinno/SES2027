@@ -41,7 +41,7 @@ const STATUS: &str = "ses-wgpu-status";
 
 pub(crate) const WINDOW_CSS: &str = r#"
 .dw3-wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-.dw3 { position: relative; height: calc(100vh - 250px); min-height: 420px; border-radius: 8px; overflow: hidden; background: #17191d; }
+.dw3 { position: relative; height: calc(var(--view-h, 100vh) - 250px); min-height: 420px; border-radius: 8px; overflow: hidden; background: #17191d; }
 .dw3 canvas { width: 100%; height: 100%; display: block; outline: none; cursor: crosshair; }
 .dw3-chip { position: absolute; display: none; pointer-events: none; white-space: pre; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: #eef2f8; background: rgba(10, 12, 16, 0.82); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; padding: 4px 8px; }
 .dw3-status { position: absolute; left: 10px; bottom: 8px; font-size: 12px; color: #9aa3b2; pointer-events: none; }
@@ -56,7 +56,7 @@ pub(crate) const WINDOW_CSS: &str = r#"
 .dw3-said { position: absolute; left: 10px; bottom: 28px; font-size: 12px; color: #f0c675; pointer-events: none; }
 .dw3-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: #cfd6e2; font-size: 14px; text-align: center; }
 .dw3-dev { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted, #7a8494); }
-.dw3-side { width: 340px; max-height: calc(100vh - 250px); overflow: auto; font-size: 12px; }
+.dw3-side { width: 340px; max-height: calc(var(--view-h, 100vh) - 250px); overflow: auto; font-size: 12px; }
 .dw3-undo { display: flex; gap: 6px; margin-bottom: 6px; }
 .dw3-side:focus { outline: none; }
 .dw3-side h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #7a8494); }

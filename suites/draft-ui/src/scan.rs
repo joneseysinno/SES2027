@@ -34,7 +34,7 @@ const CSS: &str = r#"
 .sc-notes summary { cursor: pointer; color: var(--muted, #667); padding: 2px 6px; }
 .sc-notes-body { position: absolute; z-index: 20; right: 0; width: min(640px, 80vw); max-height: 50vh; overflow: auto; background: var(--panel, #fff); border: 1px solid var(--line, #d0d5dc); border-radius: 6px; padding: 6px 10px; box-shadow: 0 4px 16px rgba(0,0,0,.15); white-space: normal; }
 .sc-notes-body p { margin: 4px 0; }
-.sc-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 8px; height: calc(100vh - 190px); min-height: 460px; }
+.sc-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 8px; height: calc(var(--view-h, 100vh) - 190px); min-height: 460px; }
 @media (max-width: 900px) { .sc-grid { grid-template-columns: 1fr; height: auto; } .sc-list { max-height: 50vh; } }
 .sc-left { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .sc-draw { flex: 1; min-height: 0; border: 1px solid var(--line, #d0d5dc); border-radius: 6px; background: #fff; }
@@ -54,7 +54,7 @@ const CSS: &str = r#"
 .sc-row select { width: 100%; font-size: 11px; }
 .sc-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 .sc-legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--muted, #667); margin-top: 4px; }
-.sc-sheet { border: 1px solid var(--line, #d0d5dc); border-radius: 6px; background: #fff; overflow: auto; height: calc(100vh - 190px); min-height: 460px; }
+.sc-sheet { border: 1px solid var(--line, #d0d5dc); border-radius: 6px; background: #fff; overflow: auto; height: calc(var(--view-h, 100vh) - 190px); min-height: 460px; }
 .sc-sheet svg { width: 100%; height: auto; display: block; }
 .sc-sheet [data-node] { cursor: pointer; }
 .sc-sheet [data-node]:hover path:not(.hit) { stroke: #2b6cb0; }

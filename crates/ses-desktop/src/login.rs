@@ -43,7 +43,7 @@ pub fn LoginPage(notice: Option<String>) -> Element {
     rsx! {
         div { class: "login-wrap",
             form { class: "login-card", onsubmit: submit,
-                h1 { "SES Suite" }
+                h1 { "SES" }
                 div { class: "sub", "Sign in with your company email." }
                 if let Some(message) = error() {
                     Banner { tone: Tone::Bad, message }

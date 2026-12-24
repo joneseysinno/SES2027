@@ -1,4 +1,4 @@
-# SES Suite
+# SES
 
 A desktop app (Dioxus) and server (Axum) for engineers, drafters, accountants and billing. Data lives in an embedded [infinite-db](https://crates.io/crates/infinite-db) 0.5 claim ledger (`<SES_DATA_DIR>/ledger`); there is no separate database to install. See [docs/architecture/storage.md](docs/architecture/storage.md).
 

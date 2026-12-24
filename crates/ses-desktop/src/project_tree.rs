@@ -10,6 +10,7 @@ use suite_project::client;
 
 use crate::departments::departments;
 use crate::routes::{Route, tree_branch};
+use crate::title_bar::{Bar, Open};
 
 /// The part of `GET /api/project/projects/:id` the tree's title needs.
 #[derive(Deserialize)]
@@ -32,10 +33,26 @@ pub fn ProjectTree(
 
     let id = project();
     let active = section();
-    let title = match &*head.read() {
-        Some(Ok(h)) => format!("{} · {}", h.project.code, h.project.name),
-        _ => "Project".to_string(),
-    };
+    let name = use_memo(move || match &*head.read() {
+        Some(Ok(h)) => Some(format!("{} · {}", h.project.code, h.project.name)),
+        _ => None,
+    });
+    let title = name().unwrap_or_else(|| "Project".to_string());
+
+    // The title bar names the project for as long as its tree is here.
+    let mut open = use_context::<Bar>().open;
+    use_effect(move || {
+        if let Some(title) = name() {
+            open.set(Some(Open { id: project(), title }));
+        }
+    });
+    let mine = id.clone();
+    use_drop(move || {
+        // The next project's tree may have named itself already.
+        if open.peek().as_ref().is_some_and(|o| o.id == mine) {
+            open.set(None);
+        }
+    });
 
     let branch = tree_branch(&active, project, path).unwrap_or_else(|| {
         let label = sections
