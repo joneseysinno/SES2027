@@ -1,5 +1,5 @@
 //! What the engineer enters for wind, shared by the MWFRS and C&C sheets
-//! (ADR 0163). Both read one `wind_building`, one site and one building, so
+//! (ADR 0167). Both read one `wind_building`, one site and one building, so
 //! an answer typed on either sheet is the answer on both.
 //!
 //! The building is here too, as a table of its blocks: without one neither
