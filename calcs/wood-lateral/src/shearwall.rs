@@ -76,12 +76,24 @@ fn usual_face(kind: &str) -> Option<SheathingFace> {
     })
 }
 
-/// Line 1 as the Bailey roof diaphragm passes it: strength level, without ρ
-/// (`wood_diaphragm`'s recorded case `bailey_roof`, pull request 179,
-/// 2026-12-24). Provisional: seismic counts snow weight, and the wind counts
-/// the garage and the master suite both in full.
+/// Line 1 as the Bailey roof diaphragm passes it: strength level, without ρ,
+/// from that sheet's own run, so ground snow carries through its seismic
+/// weight. The wind counts the garage and the master suite both in full.
 pub fn bailey_roof_lines() -> Value {
-    serde_json::json!({ "lines": [{ "label": "1", "wind_lb": 5490.93, "seismic_lb": 3696.10 }] })
+    roof_line(&crate::diaphragm::bailey(), "1")
+}
+
+/// One wall line of a diaphragm in the shape a load row reads, to 0.01 lb.
+pub(crate) fn roof_line(roof: &ses_wood::diaphragm::WoodDiaphragmInput, label: &str) -> Value {
+    let cents = |x: f64| (x * 100.0).round() / 100.0;
+    let lines: Vec<Value> = ses_wood::diaphragm::evaluate(roof)
+        .map(|r| r.lines)
+        .unwrap_or_default()
+        .iter()
+        .filter(|l| l.label == label)
+        .map(|l| serde_json::json!({ "label": l.label, "wind_lb": cents(l.wind_lb), "seismic_lb": cents(l.seismic_lb) }))
+        .collect();
+    serde_json::json!({ "lines": lines })
 }
 
 /// The west side of the Bailey house, line 1 of its roof diaphragm (sheets
@@ -90,13 +102,15 @@ pub fn bailey_roof_lines() -> Value {
 /// tub bump-out (off the line, so an opening here), and 6'-4 1/2". SW6 on
 /// 2x6 studs at 16 in., straps in a 6 in. stem.
 ///
-/// Wind and seismic are the diaphragm's own line 1. 0.7E carries ρ = 1.3;
-/// drift does not (ASCE 7 12.3.4.1). The dead load, 120 plf, is an estimate.
+/// Wind and seismic are the diaphragm's own line 1. Its seismic is Fpx
+/// (12.10.1.1), 1.3 times the story force Fx the walls need: on the safe
+/// side. 0.7E carries ρ = 1.3; drift does not (ASCE 7 12.3.4.1). The dead
+/// load, 120 plf, is an estimate.
 /// The plate is 9 ft at the garage and about 11 ft at the closet; the sheet
 /// takes one height, the garage's.
 pub fn bailey_line_1() -> WoodShearwallInput {
     use ses_calc::loads::{CaseAmount, TypedLoad, refresh_diaphragm, source_diaphragm};
-    let mut line = TypedLoad { label: "Roof diaphragm, line 1".into(), source: source_diaphragm().into(), line: "1".into(), ..TypedLoad::default() };
+    let mut line = TypedLoad { label: "Roof diaphragm, line 1 (E from Fpx)".into(), source: source_diaphragm().into(), line: "1".into(), ..TypedLoad::default() };
     refresh_diaphragm(&mut line, &bailey_roof_lines());
     let mut dead = TypedLoad::entered("Wall and roof, estimate");
     dead.cases = vec![CaseAmount::new("dead", 120.0, "plf")];

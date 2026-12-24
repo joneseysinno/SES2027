@@ -268,7 +268,7 @@ mod tests {
         alone.wind.clear();
         alone.seismic.clear();
         let corner = In { wind: Vec::new(), irregular: true, ..In::open_front_example() };
-        vec![corner, In::bailey_example(crate::diaphragm::BAILEY_W), In::simple_example(), In::open_front_example(), In::three_lines_earth_example(), alone, zones]
+        vec![corner, In::bailey_example(crate::diaphragm::BAILEY_W, crate::diaphragm::BAILEY_E), In::simple_example(), In::open_front_example(), In::three_lines_earth_example(), alone, zones]
     }
 
     fn numbers(r: &WoodDiaphragmResult) -> Vec<f64> {

@@ -58,15 +58,27 @@ pub fn governing(result: &WoodDiaphragmResult) -> Vec<Governing> {
     out
 }
 
-/// The Bailey roof with the wind sheet's own loads: each block's
-/// `wind_building/{block}/w_ns`, for wind north-south.
+/// The Bailey roof on the shared house ([`bailey_of`]).
 pub fn bailey() -> WoodDiaphragmInput {
-    let pods = ses_criteria::criteria_work(ses_criteria::WIND_BUILDING_ID, &ses_criteria::examples::bailey()).and_then(Result::ok).map(|w| w.pods).unwrap_or_default();
+    bailey_of(&ses_criteria::examples::bailey())
+}
+
+/// The Bailey roof with the wind and seismic sheets' own loads for `c`: each
+/// block's `wind_building/{block}/w_ns`, wind north-south, and each
+/// diaphragm's Cp and wpx. The seismic weight counts snow, so the drags
+/// follow the ground snow.
+pub fn bailey_of(c: &ses_criteria::DesignCriteria) -> WoodDiaphragmInput {
+    let pods = ses_criteria::criteria_work(ses_criteria::WIND_BUILDING_ID, c).and_then(Result::ok).map(|w| w.pods).unwrap_or_default();
     let w = |block: &str| {
         let key = format!("wind_building/{block}/w_ns");
         pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value).map_or(0.0, |v| (v * 10.0).round() / 10.0)
     };
-    WoodDiaphragmInput::bailey_example(["garage", "master", "link", "great", "east", "northeast"].map(w))
+    let forces = ses_criteria::evaluate_seismic_building(c).map(|s| s.diaphragms).unwrap_or_default();
+    let e = |id: &str| forces.iter().find(|d| d.id == id).map_or((0.0, 0.0), |d| ((d.cpx * 10_000.0).round() / 10_000.0, d.wpx_kips));
+    WoodDiaphragmInput::bailey_example(
+        ["garage", "master", "link", "great", "east", "northeast"].map(w),
+        ["garage", "master", "link", "great", "east", "porch"].map(e),
+    )
 }
 
 /// The fields a nailing schedule is.
@@ -730,5 +742,23 @@ mod tests {
         let step = r.steps.iter().find(|s| s.n == "3.5").unwrap();
         let c = step.check.as_ref().unwrap();
         assert!(!c.ok && c.text.contains("closer than Zone A"), "{}", c.text);
+    }
+
+    /// Ground snow is in the seismic weight, so it has to reach the drags
+    /// and, through line 1, the garage wall. No block may drop out by name.
+    #[test]
+    fn bailey_ground_snow_reaches_the_drags_and_the_garage_wall() {
+        let run = |pg: f64| {
+            let mut c = ses_criteria::examples::bailey();
+            c.snow.ground_snow_psf = pg;
+            let i = bailey_of(&c);
+            assert!(i.wind.iter().all(|w| w.add_plf > 0.0) && i.seismic.iter().all(|e| e.coef > 0.0 && e.wall_plf > 0.0));
+            let r = evaluate_wood_diaphragm(&i).unwrap();
+            let line = crate::shearwall::roof_line(&i, "1");
+            (r.lines[1].collector_lb, line["lines"][0]["seismic_lb"].as_f64().unwrap(), line["lines"][0]["wind_lb"].as_f64().unwrap())
+        };
+        let (now, more) = (run(64.0), run(100.0));
+        assert!(more.0 > 1.05 * now.0 && more.1 > 1.05 * now.1, "{now:?} {more:?}");
+        assert_eq!(now.2, more.2, "wind does not follow snow");
     }
 }
