@@ -24,7 +24,7 @@ const INFO: &[Info] = &[
     ("/cant/slab", "", "Garage slab poured against the stem: on.", "The floor plan and the pour sequence.", "Until the slab is in, the wall must slide on its own friction; the sheet shows that stage."),
     ("/wall/height", "", "12 ft for a full basement; or an expression such as h + 0.5.", "The architectural section.", ""),
     ("/wall/backfill", "", "11.5 ft with the grade 6 in. below the top. You can type H - 0.5.", "The grading plan.", "This drives the moment more than anything else: it grows with its cube."),
-    ("/wall/thickness", "Concrete thickness of the stem, the same over its height.", "8 in. for a low wall, 10 or 12 in. for a full basement.", "", "A common first guess is a tenth of the retained height."),
+    ("/wall/thickness", "Concrete thickness of the stem, the same over its height.", "8 in. for a house foundation wall (where a new sheet starts); 10 or 12 in. for a tall basement or retaining wall.", "", "A common first guess is a tenth of the retained height."),
     ("/footing/width", "Full width of the footing, toe to heel.", "0.6H for a cantilever wall: 7 ft for 12 ft retained. You can type 0.6*H.", "", ""),
     ("/footing/heel", "Footing past the soil face of the stem, under the backfill.", "48 in. You can type B*2/3 - t.", "Your layout.", "Soil on the heel is what holds a cantilever wall down, so a longer heel helps overturning and sliding."),
     ("/footing/thickness", "Depth of the footing.", "12 in., more where the stem bars need a deeper hook.", "", ""),
