@@ -1543,6 +1543,16 @@ async fn a_beam_marks_size_on_the_sheets_comes_from_its_check() {
     };
     assert!(schedule().await.contains("NO CHECK LINKED"));
 
+    // A person hides the header on the roof sheet, and it is off it (ADR 0169).
+    let roof = async || {
+        let sheets = send(Method::GET, format!("{scan}/sheets?more=true"), None).await;
+        sheets.as_array().unwrap().iter().find(|s| s["key"] == "roof").unwrap()["pieces"].as_array().unwrap().iter().find(|p| p["name"].as_str().unwrap().starts_with("Header B2-1")).unwrap().clone()
+    };
+    let header = roof().await;
+    assert_eq!(header["on"], "rule");
+    send(Method::POST, format!("{scan}/sheets/pick"), Some(json!({ "sheet": "roof", "piece": header["id"], "show": false }))).await;
+    assert_eq!(roof().await["on"], "hidden");
+
     // One sheet a mark, its span and loads read from the drawing: the
     // window's 3 ft, the beam's 14 ft. The criteria say no weights yet, so
     // it sizes nothing.

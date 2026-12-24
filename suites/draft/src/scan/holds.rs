@@ -8,7 +8,7 @@
 //! ([`Takedown::under`]) and keeps why each thing is there. A person can
 //! show anything else, or hide something ([`Pick`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use ses_ports::NodeRef;
 use ses_system::{Meaning, Model, Solved, Thing, ThingId};
@@ -195,11 +195,13 @@ impl Rule<'_> {
 
     /// Follow the loads down from `from`, through the things `keep` allows.
     fn follow(&self, sheet: &mut Sheet, from: &[ThingId], keep: impl Fn(&ThingId, &ThingId) -> bool) {
-        let mut next: Vec<ThingId> = from.to_vec();
-        while let Some(id) = next.pop() {
+        // Nearest first, so each says the framing it holds up over a beam
+        // that only runs into it.
+        let mut next: VecDeque<ThingId> = from.to_vec().into();
+        while let Some(id) = next.pop_front() {
             for u in &self.under[&id] {
                 if keep(&id, u) && sheet.add(u, Why::Holds(id.clone())) {
-                    next.push(u.clone());
+                    next.push_back(u.clone());
                 }
             }
         }
