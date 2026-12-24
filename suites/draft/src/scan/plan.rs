@@ -78,7 +78,7 @@ impl<'a> Plans<'a> {
     }
 
     /// A footing on plan at the size its sheet settled on, about the same
-    /// centre: a strip keeps the length of its wall (ADR 0172).
+    /// centre: a strip keeps the length of its wall (ADR 0175).
     fn footing_at(&self, id: &ThingId, at: &Plan) -> Plan {
         let Some((across, along)) = self.sized(id).and_then(|c| c.plan_in) else { return *at };
         let run = self.down.runs(id);
@@ -491,7 +491,7 @@ mod tests {
     }
 
     /// A pad and a strip are drawn at the size their sheets settled on, and
-    /// a post says its sheet's section (ADR 0172).
+    /// a post says its sheet's section (ADR 0175).
     #[test]
     fn analysis_sizes_show_on_the_plan() {
         use ses_system::{Body, Level, Model, Place, Thing};

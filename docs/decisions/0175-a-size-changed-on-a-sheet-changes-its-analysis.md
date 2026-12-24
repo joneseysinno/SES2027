@@ -1,4 +1,4 @@
-# 0172 A size changed on a structural sheet is changed on its analysis sheet
+# 0175 A size changed on a structural sheet is changed on its analysis sheet
 
 Status: Accepted 2026-12-23
 

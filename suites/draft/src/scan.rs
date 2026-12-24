@@ -499,7 +499,7 @@ pub struct SheetPick {
 }
 
 /// The sizes a piece can be, from the analysis sheet that sizes it
-/// (ADR 0172).
+/// (ADR 0175).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PieceSizes {
     /// The analysis sheet's title.

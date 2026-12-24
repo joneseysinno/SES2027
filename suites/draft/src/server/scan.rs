@@ -1633,7 +1633,7 @@ impl DraftService {
         Err(bad("The analysis sheet of this piece has no one size to change. Change it on that sheet."))
     }
 
-    /// The sizes a piece on a sheet can be (ADR 0172).
+    /// The sizes a piece on a sheet can be (ADR 0175).
     pub fn piece_sizes(&self, p: &Principal, id: NodeRef, piece: &str) -> SesResult<crate::scan::PieceSizes> {
         self.access(p, self.scan_project(id)?)?;
         let (check, s) = self.sizing(p, id, piece)?;
@@ -1644,7 +1644,7 @@ impl DraftService {
     }
 
     /// Change a piece's size on the sheet: it is changed on its analysis
-    /// sheet, which every drawing of it reads (ADR 0172).
+    /// sheet, which every drawing of it reads (ADR 0175).
     pub fn resize_piece(&self, p: &Principal, id: NodeRef, body: &crate::scan::PieceResize) -> SesResult<()> {
         self.edit_access(p, self.scan_project(id)?)?;
         let (check, _) = self.sizing(p, id, &body.piece)?;

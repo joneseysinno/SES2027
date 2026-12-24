@@ -1591,7 +1591,7 @@ async fn a_beam_marks_size_on_the_sheets_comes_from_its_check() {
     assert!(schedule().await.replace("&quot;", "\"").contains(&size(&heavy)));
 
     // Change the beam's size on the roof sheet: its analysis sheet takes it
-    // and keeps it when the loads move (ADR 0172).
+    // and keeps it when the loads move (ADR 0175).
     let sheets = send(Method::GET, format!("{scan}/sheets"), None).await;
     let beam = sheets.as_array().unwrap().iter().flat_map(|s| s["pieces"].as_array().unwrap()).find(|p| p["name"].as_str().unwrap().starts_with("Beam B2-2")).unwrap()["id"].as_str().unwrap().to_string();
     let offered = send(Method::GET, format!("{scan}/sheets/size?piece={beam}"), None).await;

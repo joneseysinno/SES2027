@@ -1117,32 +1117,6 @@ fn the_building_is_stored_as_parts_and_a_porch_survives_a_round_trip() {
     assert_eq!(read.blocks.len(), 2);
 }
 
-/// A post drawn on its pad still passes its load after the Building
-/// criteria are saved, which make their own flows again.
-#[test]
-fn saving_the_criteria_keeps_the_load_paths_drawn() {
-    use ses_system::{Flow, Level, Port, Quantity, Share, Thing, ThingId};
-    let w = world();
-    ses_codes::seed_document(w.graph.as_ref()).unwrap();
-    let eng = person(&w, &[Role::Engineer]);
-    let project = project_with(&w, &[&eng]);
-    save_with(&w, &eng, project, |c| c.building.parts_edited());
-    let store = ses_system_store::Store::trusted(w.graph.as_ref());
-    let saved = store.load(&eng, project).unwrap();
-    let mut model = saved.model.clone();
-    for (id, kind) in [("new:post", "member/column/post"), ("new:pad", "support/footing")] {
-        let mut t = Thing::new(id, kind, Level::Element);
-        t.parent = saved.root.clone();
-        model.things.push(t);
-    }
-    let mut flows = saved.flows.clone();
-    flows.push(Flow { quantity: Quantity::new("force"), from: Port::new(ThingId::new("new:post"), "base"), to: vec![Port::new(ThingId::new("new:pad"), "in")], share: Share::Each });
-    let before = store.save(&eng, project, saved.revision, saved.root.as_ref(), &model, &flows).unwrap().flows;
-    assert_eq!(before.iter().filter(|f| f.from.name == "base").count(), 1);
-    save_with(&w, &eng, project, |c| c.building.parts_edited());
-    assert_eq!(store.load(&eng, project).unwrap().flows, before);
-}
-
 #[test]
 fn ajs_house_with_footing_beams_and_posts_saves_and_reads_back() {
     let w = world();

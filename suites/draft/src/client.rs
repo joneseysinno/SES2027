@@ -353,7 +353,7 @@ pub async fn scan_sheets(api: &ApiClient, id: NodeRef) -> Result<Vec<crate::scan
     api.get(&sheets(id, false)).await
 }
 
-/// The sizes a piece can be, from its analysis sheet (ADR 0172).
+/// The sizes a piece can be, from its analysis sheet (ADR 0175).
 pub async fn piece_sizes(api: &ApiClient, id: NodeRef, piece: &str) -> Result<crate::scan::PieceSizes, ApiError> {
     api.get(&format!("{}/sheets/size?piece={piece}", scan(id))).await
 }

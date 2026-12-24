@@ -40,7 +40,7 @@ pub struct SizeChoice {
     pub passes: bool,
 }
 
-/// The sizes one sheet offers (ADR 0172).
+/// The sizes one sheet offers (ADR 0175).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sizes {
     pub title: String,
