@@ -98,8 +98,11 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             // footing (18 x 10 in.). The table gives no bar size (#4 taken)
             // and the notes no soil class (SM taken). Grade is 6 in. below the
             // top of the wall. The roof of the garage bears on it: 14.8 ft of
-            // tributary width; the snow is the provisional 2024 value.
+            // tributary width; the snow is the shared example's flat roof load.
             use calc_retaining_wall::{Curtain, WallType, rebar::Bar};
+            let site = ses_criteria::examples::bailey().snow;
+            let pf = 0.7 * site.snow_ce * site.snow_ct * site.snow_is * site.ground_snow_psf;
+            let snow = (pf * 14.8).round();
             let bailey = |kind: WallType, height: f64, thickness: f64, spacing: f64| {
                 let mut i = Inputs::default();
                 i.set_kind(kind);
@@ -117,7 +120,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                         LoadLine::new("Roof", LoadKind::Dead, LoadPlace::WallTop, 222.0),
                         LoadLine::new("Wall above", LoadKind::Dead, LoadPlace::WallTop, 120.0),
                         LoadLine::new("Roof live", LoadKind::RoofLive, LoadPlace::WallTop, 296.0),
-                        LoadLine::new("Snow", LoadKind::Snow, LoadPlace::WallTop, 796.0),
+                        LoadLine::new("Snow", LoadKind::Snow, LoadPlace::WallTop, snow),
                     ],
                 };
                 i.footing.width = 1.5;
@@ -137,8 +140,8 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             };
             let mut short = bailey(WallType::Cantilever, 4.0, 6.0, 24.0);
             short.own.h_min = Some(6.0);
-            out.push(Case::new("bailey_4ft_free", to(short)).bind("criteria", sdc_d()));
-            out.push(Case::new("bailey_6ft_held", to(bailey(WallType::Propped, 6.0, 8.0, 18.0))).bind("criteria", sdc_d()));
+            out.push(Case::new("bailey_4ft_free", to(short)).bind("criteria", to(ses_criteria::examples::bailey())));
+            out.push(Case::new("bailey_6ft_held", to(bailey(WallType::Propped, 6.0, 8.0, 18.0))).bind("criteria", to(ses_criteria::examples::bailey())));
         }
         "floor_joist" => {
             // Rickert main floor: 11 7/8" TJI at 16 in over the 17'-1 1/4" bay.

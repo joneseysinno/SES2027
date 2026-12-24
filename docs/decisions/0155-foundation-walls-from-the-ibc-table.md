@@ -1,4 +1,4 @@
-# 0151 House foundation walls: IBC soil loads, one centered curtain, and two checks that ask what the code asks
+# 0155 House foundation walls: IBC soil loads, one centered curtain, and two checks that ask what the code asks
 
 Status: Proposed 2026-12-23, for aj to confirm in the pull request (follows ADR
 0021, 0026, 0035 and 0138).
