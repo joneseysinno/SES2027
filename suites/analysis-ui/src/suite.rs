@@ -32,6 +32,7 @@ use super::wood_beam::WoodBeamWorkbench;
 use super::roof_framing::RoofFramingWorkbench;
 use super::wall_stud::WallStudWorkbench;
 use super::wood_column::WoodColumnWorkbench;
+use super::wood_connection::ConnectionWorkbench;
 use super::wood_diaphragm::WoodDiaphragmWorkbench;
 use super::wood_shearwall::WoodShearwallWorkbench;
 use super::{calculator_path, run_path};
@@ -441,6 +442,12 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { WallStudWorkbench { key: "{key}", seed } }
+        }
+        calc_members::connection::ID if !opens::<calc_members::connection::ConnectionInput>(seeded) => unreadable(seeded),
+        calc_members::connection::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { ConnectionWorkbench { key: "{key}", seed } }
         }
         calc_members::concrete_column::ID if !opens::<calc_members::concrete_column::ConcreteColumnInput>(seeded) => unreadable(seeded),
         calc_members::concrete_column::ID => {

@@ -16,6 +16,7 @@ const SETTLED: &[&str] = &[
     "wood_diaphragm",
     "wall_stud",
     "retaining_wall",
+    "wood.connection",
 ];
 
 /// Sheets of values other sheets read: they pass or fail nothing, so they

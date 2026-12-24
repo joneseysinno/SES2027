@@ -898,6 +898,79 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             own.own = ses_wood::roof::OwnValues { nail_z_lb: Some(405.0), lu_up_ft: Some(0.0), why: "5 in structural screws; gypsum on the soffit".into(), ..Default::default() };
             out.push(Case::new("porch_2x_jack_with_own_screws", to(own)));
         }
+        "wood.connection" => {
+            use ses_wood::connection::{ConnectionInput as In, Direction, Fastener, Kind, Layout, Main, Moisture, OwnValues, Side, typed};
+            use ses_wood::Species;
+            let forces = |cases: &[(&str, f64)]| vec![typed("Force on the joint", cases)];
+            let up = |cases: &[(&str, f64)]| vec![typed("Uplift", cases)];
+            let mut add = |name: &'static str, i: In| out.push(Case::new(name, to(i)));
+
+            // Bailey 12-16, the details of sheet S-3 (plan pages 10, 11).
+            // The plate nailing and the clips are asked to carry all of a
+            // 7/16 in, 8d at 6 in wall: 670 / 2.8 = 239 plf in ASD, so
+            // E = 239 × 10 ft / 0.7.
+            let wall = forces(&[("seismic", 670.0 / 2.8 * 10.0 / 0.7)]);
+            let line = In { layout: Layout::Line, run_ft: 10.0, forces: wall, ..In::default() };
+            add("bailey_plate_nailing_16d_box_at_8", In { nail: "16d box".into(), spacing_in: 8.0, main_t_in: 3.0, side_w_in: 5.5, ..line.clone() });
+            add("bailey_a34_at_24", In { kind: Kind::Angle, model: "A34".into(), direction: Direction::First, spacing_in: 24.0, ..line.clone() });
+            // Details G and H: a drag strap at a beam pocket, 3.9 kips on S-2.
+            add("bailey_drag_strap_mst37", In { kind: Kind::Strap, model: "MST37".into(), member_b_in: 3.5, forces: forces(&[("seismic", 3900.0)]), ..In::default() });
+            // Detail J: a floor joist on the flush beam, 16 ft at 16 in.
+            let joist = forces(&[("dead", 128.0), ("live", 427.0)]);
+            add("bailey_joist_hanger", In { kind: Kind::Hanger, forces: joist, i_joist: true, member_b_in: 2.5, member_d_in: 11.875, ..In::default() });
+            // The porch post between two bays of beam B2-11, twice the beam
+            // sheet's reaction at one end (`bailey_beams`, provisional
+            // snow): the cap over it and, on detail SD1-C, the base under
+            // it. The cap again if the great room trusses clear-span to
+            // the porch beam.
+            let bay = |v: f64| 2.0 * v;
+            let porch = In {
+                kind: Kind::PostCap,
+                member_b_in: 3.5,
+                forces: forces(&[("dead", bay(906.0)), ("snow", bay(2982.0)), ("roof_live", bay(1109.0))]),
+                pull: up(&[("wind", bay(2090.0))]),
+                ..In::default()
+            };
+            add("bailey_porch_post_cap", porch.clone());
+            add("bailey_post_base", In { kind: Kind::PostBase, model: "ABU66Z".into(), ..porch.clone() });
+            let clear = In { forces: forces(&[("dead", bay(2288.0)), ("snow", bay(8207.0)), ("roof_live", bay(2914.0))]), pull: up(&[("wind", bay(4832.0))]), ..porch };
+            add("bailey_porch_post_cap_clear_span", clear.clone());
+            add("bailey_post_base_clear_span", In { kind: Kind::PostBase, model: "ABU66Z".into(), ..clear });
+            // Detail K: the end of the same beam on a notched post, two
+            // bolts. The notch carries it down, so the bolts take only the
+            // net uplift, 710 lb in ASD.
+            add("bailey_beam_to_post_bolts", In { fastener: Fastener::Bolt, bolt: "1/2".into(), per_row: 2.0, spacing_in: 4.0, main_t_in: 3.5, side_t_in: 1.5, side_w_in: 11.25, end_in: 4.0, edge_in: 2.75, forces: forces(&[("wind", 1183.0)]), ..In::default() });
+            // Detail A: three 16d toe-nails.
+            add("bailey_toe_nails", In { nail: "16d common".into(), toe_nail: true, forces: forces(&[("wind", 400.0)]), pull: up(&[("wind", 120.0)]), ..In::default() });
+
+            add("post_cap_end_uplift_and_side", In { kind: Kind::PostCap, beam_ends: true, member_b_in: 5.5, forces: forces(&[("dead", 1200.0), ("snow", 3000.0)]), pull: up(&[("wind", 2800.0)]), lateral_w_lb: 600.0, lateral_e_lb: 350.0, ..In::default() });
+            add("hanger_on_a_single_2x", In { kind: Kind::Hanger, species: Species::HemFir, carrier_t_in: 1.5, pull: up(&[("wind", 500.0)]), ..In::default() });
+            // A wet deck ledger: two rows of lags, down and out.
+            add("deck_ledger_lags_wet", In { fastener: Fastener::Lag, lag: "1/2".into(), length_in: 5.0, rows: 2.0, per_row: 2.0, spacing_in: 4.0, row_spacing_in: 5.0, main_t_in: 3.0, main_w_in: 9.25, main_angle: 90.0, side_species: Species::HemFir, end_in: 4.0, edge_in: 2.0, toward_edge: true, moisture: Moisture::Wet, forces: forces(&[("dead", 200.0), ("live", 800.0)]), pull: up(&[("live", 300.0)]), ..In::default() });
+            add("sill_anchor_bolts", In { fastener: Fastener::Bolt, main: Main::Concrete, main_t_in: 7.0, main_w_in: 8.0, side_species: Species::HemFir, side_w_in: 5.5, side_angle: 0.0, spacing_in: 32.0, end_in: 7.0, edge_in: 2.75, ..line.clone() });
+            add("sheathing_in_suction", In { nail: "8d common".into(), side: Side::Osb, side_t_in: 0.4375, main_t_in: 5.5, layout: Layout::Line, spacing_in: 6.0, run_ft: 4.0, forces: forces(&[("wind", 100.0)]), pull: up(&[("wind", 250.0)]), ..In::default() });
+            add("screws_through_a_steel_strap", In { fastener: Fastener::WoodScrew, length_in: 1.5, side: Side::Steel, side_t_in: 0.06, per_row: 4.0, forces: forces(&[("dead", -200.0), ("snow", 500.0)]), asce7: "asce-7-16".into(), ..In::default() });
+            // Bolts in double shear with the engineer's own values, and
+            // another maker's hanger.
+            let mut own = In {
+                fastener: Fastener::Bolt,
+                bolt: "3/4".into(),
+                double_shear: true,
+                per_row: 3.0,
+                end_in: 5.5,
+                side_angle: 0.0,
+                forces: forces(&[("dead", 1500.0), ("live", 3000.0)]),
+                own: OwnValues { fyb: Some(92_000.0), fes: Some(5000.0), cg: Some(0.95), cd_live: Some(0.9), other: Some(0.9), why: "Bolt grade from the mill certificate".into(), ..OwnValues::default() },
+                ..In::default()
+            };
+            let mut hung = In { kind: Kind::Hanger, model: "Another maker's 28".into(), own: OwnValues { hw_down: Some(900.0), hw_up: Some(400.0), ..OwnValues::default() }, ..In::default() };
+            for (name, ..) in OwnValues::FIELDS {
+                own.claim(name);
+                hung.claim(name);
+            }
+            add("double_shear_bolts_own_values", own);
+            add("another_makers_hanger", hung);
+        }
         "wood_shearwall" => {
             use calc_wood_lateral::WoodShearwallInput as In;
             out.push(Case::new("simple", to(In::simple_example())));

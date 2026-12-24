@@ -19,7 +19,7 @@ fn every_input_says_what_it_is_with_a_code_and_an_example() {
 /// part in the sheet, and the names it offers can be typed.
 #[test]
 fn a_blank_box_of_the_engineers_has_an_answer() {
-    for id in ["wood.beam", "wood.column", "wall_stud", "concrete.beam", "concrete.column", "concrete.special_shearwall", "wood_diaphragm", "wood_shearwall", "retaining_wall", "floor_joist"] {
+    for id in ["wood.beam", "wood.column", "wood.connection", "wall_stud", "concrete.beam", "concrete.column", "concrete.special_shearwall", "wood_diaphragm", "wood_shearwall", "retaining_wall", "floor_joist"] {
         let m = crate::registry();
         let m = m.find(id).expect("registered");
         let (schema, blank) = (m.schema().expect("a schema"), m.blank());

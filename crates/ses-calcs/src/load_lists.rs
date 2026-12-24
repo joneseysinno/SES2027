@@ -75,5 +75,5 @@ fn every_load_list_keeps_expressions() {
             lists.push(at);
         }
     }
-    assert_eq!(lists.len(), 13, "{lists:?}");
+    assert_eq!(lists.len(), 15, "{lists:?}");
 }

@@ -1,0 +1,604 @@
+{
+  "method": "wood.connection",
+  "version": "1.0.0",
+  "input": {
+    "asce7": "asce-7-16",
+    "base_bolts": false,
+    "beam_ends": false,
+    "bolt": "5/8",
+    "carrier_t_in": 3.5,
+    "count": 1.0,
+    "direction": "least",
+    "double_shear": false,
+    "edge_in": 2.5,
+    "end_grain": false,
+    "end_in": 5.0,
+    "fastener": "wood_screw",
+    "forces": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "lb",
+            "value": -200.0
+          },
+          {
+            "load": "snow",
+            "unit": "lb",
+            "value": 500.0
+          }
+        ],
+        "label": "Force on the joint",
+        "source": "entered"
+      }
+    ],
+    "i_joist": false,
+    "kind": "fasteners",
+    "lag": "3/8",
+    "lateral_e_lb": 0.0,
+    "lateral_w_lb": 0.0,
+    "layout": "group",
+    "length_in": 1.5,
+    "loads": {
+      "loads": []
+    },
+    "main": "wood",
+    "main_angle": 0.0,
+    "main_t_in": 3.5,
+    "main_w_in": 5.5,
+    "member_b_in": 1.5,
+    "member_d_in": 9.25,
+    "model": "",
+    "moisture": "dry",
+    "nail": "10d common",
+    "per_row": 4.0,
+    "post_b_in": 5.5,
+    "post_d_in": 5.5,
+    "pull": [],
+    "row_spacing_in": 2.5,
+    "rows": 1.0,
+    "run_ft": 10.0,
+    "screw": "#10",
+    "side": "steel",
+    "side_angle": 90.0,
+    "side_species": "DougFirLarch",
+    "side_t_in": 0.06,
+    "side_w_in": 9.25,
+    "spacing_in": 3.0,
+    "species": "DougFirLarch",
+    "temperature": "to100",
+    "toe_nail": false,
+    "toward_edge": false,
+    "toward_end": true
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "combos": [
+        {
+          "capacity": [
+            416.3632019586585,
+            487.35,
+            0.0
+          ],
+          "cd": 0.9,
+          "cite": "ASCE 7-16 2.4.1 (1)",
+          "demand": [
+            200.0,
+            0.0,
+            0.0
+          ],
+          "name": "D",
+          "ratio": 0.48034984614192294
+        },
+        {
+          "capacity": [
+            462.625779954065,
+            541.5,
+            0.0
+          ],
+          "cd": 1.0,
+          "cite": "ASCE 7-16 2.4.1 (2)",
+          "demand": [
+            200.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + L",
+          "ratio": 0.43231486152773063
+        },
+        {
+          "capacity": [
+            578.2822249425813,
+            676.875,
+            0.0
+          ],
+          "cd": 1.25,
+          "cite": "ASCE 7-16 2.4.1 (3 Lr)",
+          "demand": [
+            200.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + Lr",
+          "ratio": 0.3458518892221845
+        },
+        {
+          "capacity": [
+            532.0196469471747,
+            622.7249999999999,
+            0.0
+          ],
+          "cd": 1.15,
+          "cite": "ASCE 7-16 2.4.1 (3 S)",
+          "demand": [
+            300.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + S",
+          "ratio": 0.5638889498187791
+        },
+        {
+          "capacity": [
+            578.2822249425813,
+            676.875,
+            0.0
+          ],
+          "cd": 1.25,
+          "cite": "ASCE 7-16 2.4.1 (4 Lr)",
+          "demand": [
+            200.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.75L + 0.75Lr",
+          "ratio": 0.3458518892221845
+        },
+        {
+          "capacity": [
+            532.0196469471747,
+            622.7249999999999,
+            0.0
+          ],
+          "cd": 1.15,
+          "cite": "ASCE 7-16 2.4.1 (4 S)",
+          "demand": [
+            175.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.75L + 0.75S",
+          "ratio": 0.32893522072762116
+        },
+        {
+          "capacity": [
+            740.201247926504,
+            866.4000000000001,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-16 2.4.1 (5)",
+          "demand": [
+            200.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.6W",
+          "ratio": 0.27019678845483164
+        },
+        {
+          "capacity": [
+            740.201247926504,
+            866.4000000000001,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-16 2.4.1 (6 Lr)",
+          "demand": [
+            200.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.75L + 0.75Lr + 0.45W",
+          "ratio": 0.27019678845483164
+        },
+        {
+          "capacity": [
+            740.201247926504,
+            866.4000000000001,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-16 2.4.1 (6 S)",
+          "demand": [
+            175.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.75L + 0.75S + 0.45W",
+          "ratio": 0.2364221898979777
+        },
+        {
+          "capacity": [
+            740.201247926504,
+            866.4000000000001,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-16 2.4.1 (7)",
+          "demand": [
+            120.0,
+            0.0,
+            0.0
+          ],
+          "name": "0.6D + 0.6W",
+          "ratio": 0.162118073072899
+        },
+        {
+          "capacity": [
+            740.201247926504,
+            866.4000000000001,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-16 2.4.5 (8)",
+          "demand": [
+            200.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.7E",
+          "ratio": 0.27019678845483164
+        },
+        {
+          "capacity": [
+            740.201247926504,
+            866.4000000000001,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-16 2.4.5 (9)",
+          "demand": [
+            175.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.75L + 0.75S + 0.525E",
+          "ratio": 0.2364221898979777
+        },
+        {
+          "capacity": [
+            740.201247926504,
+            866.4000000000001,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-16 2.4.5 (10)",
+          "demand": [
+            120.0,
+            0.0,
+            0.0
+          ],
+          "name": "0.6D + 0.7E",
+          "ratio": 0.162118073072899
+        }
+      ],
+      "fastener": {
+        "c_delta": 1.0,
+        "ceg": 1.0,
+        "ceg_w": 1.0,
+        "cg": 1.0,
+        "cm": 1.0,
+        "cm_w": 1.0,
+        "ct": 1.0,
+        "ctn": 1.0,
+        "ctn_w": 1.0,
+        "d": 0.19,
+        "distances": [],
+        "double": false,
+        "dr": 0.152,
+        "ea_main": 0.0,
+        "ea_side": 0.0,
+        "fem": 4636.7416229997125,
+        "fes": 61850.0,
+        "fyb": 80000.0,
+        "g_main": 0.5,
+        "g_side": 0.5,
+        "gamma": 0.0,
+        "governs": "IIIs",
+        "head": 0.0,
+        "head_all": 0.0,
+        "head_d": 0.0,
+        "k1": 0.6354487332308737,
+        "k2": 0.5315077183684735,
+        "k3": 12.48521685959681,
+        "k_theta": 1.0,
+        "label": "(4) #10 x 1.5 wood screws",
+        "lag": false,
+        "len": 1.5,
+        "lm": 1.25,
+        "ls": 0.06,
+        "m": 0.0,
+        "modes": [
+          [
+            "Im",
+            400.44586744088423
+          ],
+          [
+            "Is",
+            256.3963636363636
+          ],
+          [
+            "II",
+            162.9267444777297
+          ],
+          [
+            "IIIm",
+            185.08877360169106
+          ],
+          [
+            "IIIs",
+            115.65644498851626
+          ],
+          [
+            "IV",
+            159.2841763781758
+          ]
+        ],
+        "n": 4.0,
+        "no_pull": "",
+        "other": 1.0,
+        "p": 1.44,
+        "p_min": 1.1400000000000001,
+        "per_row": 4.0,
+        "pt": 1.0,
+        "rd": [
+          2.2,
+          2.2,
+          2.2
+        ],
+        "re": 0.07496752826191937,
+        "rows": 1.0,
+        "rt": 20.833333333333336,
+        "theta": 0.0,
+        "tip": 0.38,
+        "u": 0.0,
+        "w": 135.375,
+        "w_all": 135.375,
+        "z": 115.65644498851626,
+        "z_all": 115.65644498851626
+      },
+      "items": [
+        {
+          "capacity": 532.0196469471747,
+          "combo": "D + S",
+          "demand": 300.0,
+          "name": "Lateral load",
+          "ratio": 0.5638889498187791,
+          "unit": "lb"
+        },
+        {
+          "capacity": 1.44,
+          "combo": "every",
+          "demand": 1.1400000000000001,
+          "name": "Penetration",
+          "ratio": 0.7916666666666667,
+          "unit": "in"
+        }
+      ],
+      "label": "(4) #10 x 1.5 wood screws",
+      "main": [
+        -200.0,
+        0.0,
+        500.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "notes": [
+        "Space nails and screws so the wood does not split; predrill dense or dry pieces near an end. NDS gives no minimum distances under 1/4 in."
+      ],
+      "passes": true,
+      "pull": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ratio": 0.7916666666666667,
+      "steps": [
+        {
+          "check": null,
+          "formula": "V = |ΣkP gravity| + |ΣkP lateral|;  T = ΣkT",
+          "n": "1",
+          "note": "Wind and seismic push both ways, so they add to gravity. Pull is along the fastener.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "ASD load combinations"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factors"
+            }
+          ],
+          "result": "largest lateral load 300 lb (D + S)",
+          "subst": "force: D -200 lb, S 500 lb",
+          "title": "Forces on the connection"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.7916666666666667,
+            "text": "1.14 in needed, 1.44 in there"
+          },
+          "formula": "p = L − ℓs;  ℓm = p − E/2",
+          "n": "2",
+          "note": "The tapered point E holds about half as well as the shank, so half of it is left out.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "12.3.5",
+              "source": "Awc",
+              "title": "Dowel bearing length"
+            },
+            {
+              "confirm": true,
+              "loc": "12.1.6",
+              "source": "Awc",
+              "title": "Nails: penetration and toe-nails"
+            }
+          ],
+          "result": "penetration 1.44 in (needs 6D, 1.14 in);  ℓs = 0.06 in, ℓm = 1.25 in",
+          "subst": "p = 1.5 − 0.06 in;  E = 0.38 in",
+          "title": "Penetration and bearing lengths"
+        },
+        {
+          "check": null,
+          "formula": "Fe = 16,600 G^1.84;  Fyb by diameter",
+          "n": "3",
+          "note": "Under 1/4 in the grain direction makes no difference.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 12.3.3",
+              "source": "Awc",
+              "title": "Dowel bearing strengths"
+            },
+            {
+              "confirm": true,
+              "loc": "12.3.6",
+              "source": "Awc",
+              "title": "Dowel bending yield strength"
+            }
+          ],
+          "result": "Fem = 4,637 psi, Fes = 61,850 psi, Fyb = 80,000 psi",
+          "subst": "main: 16,600 × 0.5^1.84;  side: steel sheet",
+          "title": "Dowel bearing and fastener bending strength"
+        },
+        {
+          "check": null,
+          "formula": "Rd = KD = 2.2 for D ≤ 0.17 in, else 10D + 0.5",
+          "n": "4",
+          "note": "Rd turns the yield load into an allowable one. A thread's root diameter is used where there is one.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "Table 12.3.1B",
+              "source": "Awc",
+              "title": "Reduction term Rd"
+            }
+          ],
+          "result": "Rd = 2.2 for every mode",
+          "subst": "D = 0.152 in",
+          "title": "Reduction term"
+        },
+        {
+          "check": null,
+          "formula": "Im = Dℓm Fem/Rd;  Is = Dℓs Fes/Rd;  II = k1 Dℓs Fes/Rd;  IIIm = k2 Dℓm Fem/((1+2Re)Rd);  IIIs = k3 Dℓs Fem/((2+Re)Rd);  IV = (D²/Rd) × (2FemFyb/(3(1+Re)))^0.5",
+          "n": "5",
+          "note": "The fastener bends once near the shear plane and crushes the side member: a thicker side member helps most.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 12.3.1A",
+              "source": "Awc",
+              "title": "Yield limit equations"
+            }
+          ],
+          "result": "Z = 116 lb, mode IIIs",
+          "subst": "D = 0.152 in, Re = 0.075, Rt = 20.833, k1 = 0.635, k2 = 0.532, k3 = 12.485;  Im 400 lb, Is 256 lb, II 163 lb, IIIm 185 lb, IIIs 116 lb, IV 159 lb",
+          "title": "Yield modes"
+        },
+        {
+          "check": null,
+          "formula": "Z′ = Z × CM × Ct × Cg × CΔ × Ceg × Ctn × C;  CD comes with each combination",
+          "n": "6",
+          "note": "The diaphragm factor Cdi is not taken, which is the safe side.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 11.3.1",
+              "source": "Awc",
+              "title": "Adjustment factors for connections"
+            },
+            {
+              "confirm": true,
+              "loc": "Table 11.3.3",
+              "source": "Awc",
+              "title": "Wet service factors"
+            },
+            {
+              "confirm": true,
+              "loc": "Table 11.3.4",
+              "source": "Awc",
+              "title": "Temperature factors"
+            },
+            {
+              "confirm": true,
+              "loc": "12.5.2",
+              "source": "Awc",
+              "title": "End grain factor"
+            },
+            {
+              "confirm": true,
+              "loc": "12.5.4",
+              "source": "Awc",
+              "title": "Toe-nail factor"
+            }
+          ],
+          "result": "Z′ = 115.7 lb each, before CD",
+          "subst": "Z′ = 115.7 × 1 × 1 × 1 × 1 × 1 × 1 × 1",
+          "title": "Adjusted lateral value"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.5638889498187791,
+            "text": "300 ≤ 532 lb"
+          },
+          "formula": "capacity = n × CD × Z′;  V/capacity ≤ 1",
+          "n": "7",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "12.3",
+              "source": "Awc",
+              "title": "Lateral design values"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factors"
+            }
+          ],
+          "result": "V = 300 lb against 532 lb",
+          "subst": "n = 1 × 4 = 4;  4 × 1.15 × 115.7 lb = 532 lb",
+          "title": "Lateral load, D + S"
+        }
+      ]
+    },
+    "governing": [
+      {
+        "label": "Lateral load",
+        "ratio": 0.5638889498187791,
+        "ok": true
+      },
+      {
+        "label": "Penetration",
+        "ratio": 0.7916666666666667,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

@@ -27,8 +27,7 @@ fn cite(loc: &str) -> String {
 }
 
 /// A nail by its common name, with its shank diameter and length, in.,
-/// and bending yield strength Fyb, psi (NDS 2024 Table L4 note ?: 100 ksi to
-/// 0.099 in., 90 ksi to 0.142 in., 80 ksi to 0.177 in.).
+/// and bending yield strength Fyb, psi ([`fyb`]).
 pub fn nail(name: &str) -> Option<(f64, f64, f64)> {
     let key = name.trim().to_lowercase();
     let key = key.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
@@ -46,14 +45,18 @@ pub fn nail(name: &str) -> Option<(f64, f64, f64)> {
     Some((d, l, fyb(d)))
 }
 
-/// Bending yield strength of a nail of diameter `d`, psi.
+/// Bending yield strength of a nail or wood screw of diameter `d`, psi (NDS
+/// Tables 12N and 12L notes ?). The 90,000 of a 0.148 in nail is confirmed
+/// by the AWC worked example of a 10d common (mode IV = 118 lb).
 pub fn fyb(d: f64) -> f64 {
-    if d <= 0.099 {
+    if d <= 0.142 {
         100_000.0
-    } else if d <= 0.142 {
+    } else if d <= 0.177 {
         90_000.0
-    } else {
+    } else if d <= 0.236 {
         80_000.0
+    } else {
+        70_000.0
     }
 }
 
@@ -129,17 +132,14 @@ pub fn yield_modes(d: f64, ls: f64, lm: f64, fes: f64, fem: f64, fyb: f64) -> Yi
 
 /// A framing clip's allowable in-plane loads at the wind and seismic load
 /// duration (160 column), lb: (DF/SP, SPF/HF), the smaller of its two
-/// in-plane directions, with the directions named. Simpson Strong-Tie
-/// Wood Construction Connectors C-C-2026, nailed with 0.131 x 1 1/2 in.
-/// nails ?.
-pub fn clip(product: &str) -> Option<(f64, f64, &'static str)> {
-    match product.trim().to_uppercase().as_str() {
-        // A35, 12 nails: F1 650 / 560, F2 670 / 575.
-        "A35" => Some((650.0, 560.0, "A35, 12 nails, smaller of F1 and F2")),
-        // LTP4, 12 nails: G 715 / 615, H 525 / 450.
-        "LTP4" => Some((525.0, 450.0, "LTP4, 12 nails, smaller of G and H")),
-        _ => None,
-    }
+/// in-plane directions, with what it is (`ses_hardware::connectors`).
+pub fn clip(product: &str) -> Option<(f64, f64, String)> {
+    use ses_hardware::connectors::{Duration, angles};
+    let rows: Vec<_> = angles().iter().filter(|a| a.model.eq_ignore_ascii_case(product.trim())).collect();
+    let a = rows.first()?;
+    let least = |dense| rows.iter().map(|r| r.load(dense, Duration::Wind)).fold(f64::INFINITY, f64::min);
+    let names: Vec<&str> = rows.iter().map(|r| r.direction.as_str()).collect();
+    Some((least(true), least(false), format!("{}, {} nails, smaller of {}", a.model, a.nails, names.join(" and "))))
 }
 
 /// One wall line under a diaphragm edge.
@@ -282,7 +282,7 @@ pub fn check(i: &TransferInput) -> Result<TransferCheck, String> {
 
     let (df, spf, what) = clip(&i.clip).ok_or_else(|| {
         format!(
-            "\"{}\" is not a clip SES has values for (A35, LTP4)",
+            "\"{}\" is not a clip SES has values for (A34, A35, LTP4, LTP5)",
             i.clip
         )
     })?;
@@ -339,7 +339,7 @@ pub fn check(i: &TransferInput) -> Result<TransferCheck, String> {
         nails_per_ft,
         clip_lb,
         clips_per_ft,
-        clip_what: what.into(),
+        clip_what: what.clone(),
         items,
         ratio,
         passes: ratio <= 1.0,
@@ -354,7 +354,7 @@ mod tests {
     #[test]
     fn a_10d_common_through_23_32_plywood_into_df_matches_the_nds_table_value() {
         // 10d common through a 23/32 in. panel (G = 0.42) into G = 0.50
-        // framing: mode IIIs, Z = 83.5 lb (k3 = 1.258, Re = 1.378) by hand
+        // framing: mode IIIs, Z = 86.5 lb (Fyb = 90,000 psi, Re = 1.378) by hand
         // from Table 12.3.1A; compare NDS Table 12P ? before relying on it.
         let (d, l, fyb) = nail("10d common").unwrap();
         let y = yield_modes(
@@ -365,7 +365,7 @@ mod tests {
             fe_small(0.50),
             fyb,
         );
-        assert!((y.z - 83.49).abs() < 0.05, "{y:?}");
+        assert!((y.z - 86.49).abs() < 0.05, "{y:?}");
         assert_eq!(y.governs, "IIIs");
     }
 
