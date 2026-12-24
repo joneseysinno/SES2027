@@ -467,8 +467,9 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
         // Values other sheets read pass or fail nothing.
         if s.passes.is_some() || !s.governing.is_empty() {
             // A missing site value comes before any ratio: they were worked
-            // without it.
-            match s.warnings.iter().find(|w| s.passes == Some(false) && ses_calc::own::says_missing(w)) {
+            // without it. On example values there is no verdict at all.
+            let waits = s.passes == Some(false) && !s.meta.example;
+            match s.warnings.iter().find(|w| waits && ses_calc::own::says_missing(w)) {
                 Some(why) => r.not_complete(why),
                 None => r.verdict(s.passes, &failing(s.governing)),
             };
@@ -825,6 +826,9 @@ mod tests {
         let failed = Sheet { passes: Some(false), ..sheet(&f, &meta, &none) };
         let one = page(&failed, &Slice::one_page());
         assert!(one.contains("NO PASS: SDS is missing") && !one.contains("FAILS"));
+        let example = Meta { example: true, ..Meta::default() };
+        let one = page(&Sheet { meta: &example, ..failed }, &Slice::one_page());
+        assert!(one.contains("NO VERDICT, EXAMPLE VALUES") && !one.contains("NO PASS"));
     }
 
     #[test]
