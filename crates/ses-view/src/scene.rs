@@ -567,6 +567,19 @@ impl Scene {
             .unwrap_or(0.0)
     }
 
+    /// How deep `p` is inside what is drawn, quanta; None when it is in the
+    /// open.
+    pub fn depth_inside(&self, drawn: &[usize], p: LVec3) -> Option<f64> {
+        drawn
+            .iter()
+            .map(|&i| {
+                let n = &self.nodes[i];
+                -NodeField::new(n).distance(n.frame.rot.inverse() * p.rel(n.frame.pos))
+            })
+            .filter(|d| *d >= 0.0)
+            .reduce(f64::max)
+    }
+
     /// The nearest drawn node under the pixel, and where it was hit.
     pub fn pick(&self, cam: &Camera, px: (f64, f64), drawn: &[usize]) -> Option<ScenePick> {
         let fields: Vec<NodeField<'_>> = drawn

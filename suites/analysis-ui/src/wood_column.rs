@@ -310,9 +310,15 @@ fn summary_rows(r: &WoodColumnResult) -> Vec<(String, String)> {
         ("P′ (D + L)".into(), format!("{} lb", n0(r.p_allow_lb))),
         ("Tallest that passes".into(), format!("{:.2} ft", r.max_height_ft)),
     ];
-    for it in &r.items {
+    if let Some(b) = &r.post_base {
+        rows.push(("Post base".into(), format!("Simpson {}, {}, {}", b.model, b.fasteners, b.anchor)));
+    }
+    if let Some(j) = &r.joined {
+        rows.push(("Plies".into(), j.text.clone()));
+    }
+    for it in r.items.iter().filter(|x| x.combo != "none") {
         let text = match it.unit.as_str() {
-            "psi" => format!("{} / {} psi = {} ({})", n0(it.demand), n0(it.capacity), pct(it.ratio), it.combo),
+            "psi" | "lb" => format!("{} / {} psi = {} ({})", n0(it.demand), n0(it.capacity), pct(it.ratio), it.combo),
             _ => format!("{:.2} / {:.2} = {} ({})", it.demand, it.capacity, pct(it.ratio), it.combo),
         };
         rows.push((it.name.clone(), text));
@@ -346,11 +352,11 @@ fn Compare(yours: WoodColumnResult, optimized: Option<(ColumnOption, WoodColumnR
 }
 
 fn combo_rows(r: &WoodColumnResult) -> (Vec<String>, Vec<Vec<String>>, Option<usize>) {
-    let head = ["Combination", "CD", "P, lb", "M, in·lb", "CP", "fc / Fc′", "Ratio"].iter().map(|s| s.to_string()).collect();
+    let head = ["Combination", "CD", "P, lb", "M, in·lb", "CP", "Axis", "fc / Fc′", "Ratio"].iter().map(|s| s.to_string()).collect();
     let rows = r
         .combos
         .iter()
-        .map(|c| vec![c.name.clone(), format!("{:.2}", c.cd), n0(c.p), n0(c.m), format!("{:.3}", c.cp), format!("{} / {}", n0(c.fc), n0(c.fc_adj)), pct(c.ratio)])
+        .map(|c| vec![c.name.clone(), format!("{:.2}", c.cd), n0(c.p), n0(c.m), format!("{:.3}", c.cp), c.axis.clone(), format!("{} / {}", n0(c.fc), n0(c.fc_adj)), pct(c.ratio)])
         .collect();
     let strong = r.combos.iter().enumerate().max_by(|a, b| a.1.ratio.total_cmp(&b.1.ratio)).map(|x| x.0);
     (head, rows, strong)

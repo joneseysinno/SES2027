@@ -49,7 +49,6 @@ fn main() {
         grid: &grid,
         pivot: LVec3::ZERO,
         cursor: None,
-        loupe: None,
         dpr: 1.0,
         reach: Some(Length::feet(400)),
         theme,

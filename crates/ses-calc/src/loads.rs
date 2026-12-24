@@ -206,6 +206,10 @@ pub struct LoadList {
     /// method that reads both ends.
     #[serde(default)]
     pub tapers: bool,
+    /// `height` is how far the load runs, not how high it acts: a
+    /// tributary area is width × length.
+    #[serde(default)]
+    pub runs: bool,
 }
 
 /// One number of a load row.
@@ -229,7 +233,14 @@ impl LoadList {
                 .collect(),
             rows: RowRule::Same,
             tapers: false,
+            runs: false,
         }
+    }
+
+    /// Each row is an area, `height` its length.
+    pub fn runs(mut self) -> Self {
+        self.runs = true;
+        self
     }
 
     /// The method reads loads that taper.

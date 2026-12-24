@@ -473,6 +473,60 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 "southern_pine_6x6_wet",
                 to(WoodColumnInput { kind: ColumnKind::Sawn, post: Post::P6x6, species: ses_wood::Species::SouthernPine, wet: true, ..WoodColumnInput::default() }),
             ));
+            // A (3) 2x4 pack standing free: the depth is the slenderer way,
+            // and the plies' slip (Kf) still makes the other way govern.
+            out.push(Case::new(
+                "free_built_up_2x4",
+                to(WoodColumnInput { kind: ColumnKind::BuiltUp, plies: 3.0, ply: Ply::P2x4, ..WoodColumnInput::default() }),
+            ));
+            // The 6x6 DF-L No.2 posts of the Bailey house (S-1, S-2). Snow is
+            // read from its criteria, so it follows them. Wind lift is the
+            // net uplift of an open porch roof on the wind sheet, 37.7 psf,
+            // the same the porch beams B2-11 and B2-12 carry.
+            {
+                use ses_calc::loads::{CaseAmount, TypedLoad};
+                use ses_criteria::examples::{bailey, bailey_2021};
+                let of = |c: &DesignCriteria, key: &str| {
+                    let w = ses_criteria::criteria_work(ses_criteria::SNOW_ID, c).expect("a criteria sheet").expect("the snow sheet works");
+                    w.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value).unwrap_or_else(|| panic!("no {key}"))
+                };
+                let row = |label: &str, width: f64, depth: f64, cases: &[(&str, f64)]| TypedLoad {
+                    width_ft: width,
+                    height_ft: Some(depth),
+                    cases: cases.iter().map(|(k, v)| CaseAmount::new(k, (v * 100.0_f64).round() / 100.0, "psf")).collect(),
+                    ..TypedLoad::entered(label)
+                };
+                let post = |height_ft: f64, areas: Vec<TypedLoad>| WoodColumnInput { height_ft, kind: ColumnKind::Sawn, post: Post::P6x6, areas, ..WoodColumnInput::default() };
+                let (now, plans) = (bailey(), bailey_2021());
+                // The second front post: 10'-8" and 9'-9" beams. The jack
+                // trusses reach from the wall over the beam at 7'-0" to the
+                // eave at 8.4 ft: 8.4² / (2 × 7.0) on the beam.
+                let porch = |width: f64| {
+                    vec![
+                        row("Porch roof", width, 5.04, &[("dead", 15.0), ("roof_live", 20.0), ("snow", of(&now, "roof/porch/ps"))]),
+                        row("Snow sliding off the great room", width, 5.04, &[("snow", of(&now, "step/great-porch/sliding_psf"))]),
+                        row("Wind lift, open porch roof", width, 5.04, &[("wind", -37.7)]),
+                    ]
+                };
+                out.push(Case::new("bailey_front_porch_post", to(post(9.0, porch(10.21)))).bind("criteria", to(&now)));
+                // The corner: half of the 10'-8" beam and half of the 11 ft
+                // side return, each on its own half of the cap (d/6 off both
+                // ways).
+                out.push(Case::new("bailey_porch_corner_post", to(WoodColumnInput { ecc_in: 0.92, ecc_weak_in: 0.92, ..post(9.0, porch(10.83)) })).bind("criteria", to(&now)));
+                // The third patio post: 11'-11 1/2" and 14'-5 1/2" beams, 13 ft
+                // under a 14 ft plate. The great room trusses bear on the back
+                // wall 13'-6 1/2" in, or span clear to the front wall.
+                let patio = |c: &DesignCriteria, depth: f64, lift: bool| {
+                    let mut out = vec![row("Great room roof", 13.21, depth, &[("dead", 15.0), ("roof_live", 20.0), ("snow", of(c, "roof/great/ps"))])];
+                    if lift {
+                        out.push(row("Wind lift, open porch roof", 13.21, depth, &[("wind", -37.7)]));
+                    }
+                    out
+                };
+                out.push(Case::new("bailey_patio_post", to(WoodColumnInput { post_base: "ABU66Z".into(), ..post(13.0, patio(&now, 7.97, true)) })).bind("criteria", to(&now)));
+                out.push(Case::new("bailey_patio_post_clear_span_trusses", to(post(13.0, patio(&now, 20.05, true)))).bind("criteria", to(&now)));
+                out.push(Case::new("bailey_patio_post_clear_span_trusses_2021", to(WoodColumnInput { asce7: "asce-7-16".into(), ..post(13.0, patio(&plans, 20.05, false)) })).bind("criteria", to(&plans)));
+            }
         }
         "foundation" => {
             use calc_members::foundation::{FootingInput, FootingKind, Support};

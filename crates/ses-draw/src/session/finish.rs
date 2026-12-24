@@ -79,7 +79,9 @@ impl Session {
     /// shown moves; the drawing does not change.
     pub fn rock(&mut self, c: &mut Controls, blank: Blank, swing: Option<f64>) -> bool {
         let moved = swing.filter(|_| self.held.is_none()).and_then(|s| self.rocked(blank, s));
-        match moved {
+        // The window stays where it is while the model rocks.
+        let through = self.through.take();
+        let rocking = match moved {
             Some(d) => {
                 let was = std::mem::replace(&mut self.drawing, d);
                 self.show(c);
@@ -90,7 +92,9 @@ impl Session {
                 self.show(c);
                 false
             }
-        }
+        };
+        self.through = through;
+        rocking
     }
 
     /// The drawing with what answers `blank` moved a little.
