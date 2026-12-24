@@ -86,6 +86,17 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
                             bump_generation(generation);
                         },
                     }
+                    EngineerInput {
+                        label: "Least horizontal dimension", unit: "ft", value: wb.least_dimension_ft,
+                        optional: true, placeholder: "auto",
+                        summary: "The whole building's, not one wing's. It decides low-rise and the width a of the edge zones; the same answer is used on both wind sheets. Leave blank for the smaller side of the rectangle around the blocks that stand together.",
+                        refs: vec![Citation::new("ASCE 7", "26.2", "Low-rise building")],
+                        uses: save.uses("/wind_building/least_dimension_ft"),
+                        on_value: move |v: Option<f64>| {
+                            save.edit(|cr| cr.wind_building.least_dimension_ft = v.filter(|v| *v > 0.0));
+                            bump_generation(generation);
+                        },
+                    }
                 }
             }
         }
@@ -199,6 +210,17 @@ pub fn WindCcCriteriaWorkbench() -> Element {
                         uses: save.uses("/wind_building/roof_framing_ft2"),
                         on_value: move |v: Option<f64>| {
                             save.edit(|cr| cr.wind_building.roof_framing_ft2 = v.map(|v| v.max(1.0)));
+                            bump_generation(generation);
+                        },
+                    }
+                    EngineerInput {
+                        label: "Least horizontal dimension", unit: "ft", value: wb.least_dimension_ft,
+                        optional: true, placeholder: "auto",
+                        summary: "The whole building's, not one wing's. It decides low-rise and the width a of the edge zones; the same answer is used on both wind sheets. Leave blank for the smaller side of the rectangle around the blocks that stand together.",
+                        refs: vec![Citation::new("ASCE 7", "26.2", "Low-rise building")],
+                        uses: save.uses("/wind_building/least_dimension_ft"),
+                        on_value: move |v: Option<f64>| {
+                            save.edit(|cr| cr.wind_building.least_dimension_ft = v.filter(|v| *v > 0.0));
                             bump_generation(generation);
                         },
                     }

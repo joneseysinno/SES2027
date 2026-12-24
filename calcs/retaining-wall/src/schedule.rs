@@ -103,6 +103,8 @@ fn fixed(o: &LayerOverride) -> bool {
 /// The schedule for a wall as designed (`Results` are not needed: every
 /// length follows from the inputs and the development checks).
 pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
+    let inp = &crate::cantilever::centered(inp);
+    let one = crate::cantilever::single(inp);
     let (w, ft) = (&inp.wall, &inp.footing);
     let ov = &inp.design.overrides;
     let cant = inp.kind == WallType::Cantilever;
@@ -185,7 +187,7 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
         let dowel = embed + lap_b + tail;
         rows.push(ScheduleRow {
             mark: "D1",
-            location: "Dowels, footing to wall, interior face".into(),
+            location: if one { "Dowels, footing to wall, centered".into() } else { "Dowels, footing to wall, interior face".into() },
             bar: l.bar,
             qty: Quantity::Spacing(l.spacing),
             length: Some(dowel),
@@ -201,24 +203,25 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
             } else {
                 "Class B lap with V1 (conservative: the moment is zero at a pinned base). Ties the wall to the footing and carries the base shear into it.".into()
             },
-            overridden: fixed(&ov.stem_front),
+            overridden: fixed(if one { &ov.stem_soil } else { &ov.stem_front }),
             weight: spaced(l, dowel),
         });
         let base_note = "Laps with D1 at the base.";
         rows.push(ScheduleRow {
             mark: "V1",
-            location: "Wall vertical, interior face (span moment)".into(),
+            location: if one { "Wall vertical, single curtain at mid-thickness".into() } else { "Wall vertical, interior face (span moment)".into() },
             bar: w.vert_inside.bar,
             qty: Quantity::Spacing(w.vert_inside.spacing),
             length: Some(stem_len),
             shape: "Straight, top of footing to top of wall".into(),
             cover: w.cover_inside,
             note: base_note.into(),
-            overridden: fixed(&ov.stem_front),
+            overridden: fixed(if one { &ov.stem_soil } else { &ov.stem_front }),
             weight: spaced(w.vert_inside, stem_len),
         });
         let base_bars = w.base_bars.filter(|_| w.base == BaseFixity::Fixed);
-        rows.push(ScheduleRow {
+        if !one {
+            rows.push(ScheduleRow {
             mark: "V2",
             location: "Wall vertical, soil face (full height)".into(),
             bar: w.vert_outside.bar,
@@ -238,6 +241,7 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
             overridden: fixed(&ov.stem_soil),
             weight: spaced(w.vert_outside, stem_len),
         });
+        }
         if let Some(bb) = base_bars {
             let r = crate::calc::analyze(inp);
             let hk = hook_for(inp, bb);
@@ -272,7 +276,6 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
 
     let hs = w.horiz.spacing.max(1.0);
     let per_face = ((w.height * 12.0 - 2.0 * TOP_COVER).max(0.0) / hs).floor() as u32 + 1;
-    let one = crate::cantilever::single(inp);
     let faces = if one { 1 } else { 2 };
     rows.push(ScheduleRow {
         mark: "H1",
@@ -291,7 +294,7 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
         cover: w.cover_inside.min(w.cover_outside),
         note: if one {
             format!(
-                "{} total, tied to the exposed-face side of the curtain.",
+                "{} total, tied to the curtain on the side away from the soil.",
                 per_face
             )
         } else {

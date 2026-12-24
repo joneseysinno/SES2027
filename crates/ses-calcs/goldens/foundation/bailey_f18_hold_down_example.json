@@ -1,0 +1,2425 @@
+{
+  "method": "foundation",
+  "version": "3.0.0",
+  "input": {
+    "allowable_pressure_psf": 1500.0,
+    "areas": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "psf",
+            "value": 15.0
+          },
+          {
+            "load": "snow",
+            "unit": "psf",
+            "value": 53.76
+          }
+        ],
+        "label": "Truss roof",
+        "source": "entered",
+        "width_ft": 16.25
+      }
+    ],
+    "asce7": "",
+    "axial": [
+      {
+        "cases": [
+          {
+            "load": "seismic",
+            "unit": "lb",
+            "value": 3000.0
+          }
+        ],
+        "label": "Hold-down",
+        "source": "entered"
+      }
+    ],
+    "bar": "N4",
+    "bars_b": 3.0,
+    "bars_l": 2.0,
+    "both_ways": true,
+    "cross_spacing_in": 0.0,
+    "depth_in": 30.0,
+    "far_ft": 24.0,
+    "fc": 3000.0,
+    "frost_in": 30.0,
+    "fy": 60000.0,
+    "hooked": false,
+    "kind": "continuous",
+    "length_ft": 2.0,
+    "lines": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "plf",
+            "value": 120.0
+          }
+        ],
+        "label": "Wall",
+        "source": "entered"
+      }
+    ],
+    "loads": {
+      "loads": []
+    },
+    "max_width_ft": 0.0,
+    "moments": [],
+    "near_ft": 1.0,
+    "net": false,
+    "offset_in": 0.0,
+    "plate_b_in": 5.5,
+    "plate_l_in": 5.5,
+    "sds": 0.52,
+    "shears": [],
+    "stem_ft": 2.1666666666666665,
+    "support": "concrete",
+    "support_b_in": 6.0,
+    "support_l_in": 8.0,
+    "thickness_in": 10.0,
+    "top_bars": 1.0,
+    "width_ft": 1.5
+  },
+  "bound": {
+    "criteria": {
+      "adoption": "ibc2024",
+      "building": {
+        "blocks": [
+          {
+            "eave_ft": 15.15,
+            "id": "great",
+            "length": 34.5,
+            "name": "Great room",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "parapet_ft": 0.0,
+            "pitch": 6.0,
+            "ridge": "x",
+            "roof": "gable",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 37.6,
+            "x": 36.7,
+            "y": 1.6
+          },
+          {
+            "eave_ft": 9.98,
+            "id": "east",
+            "length": 12.4,
+            "name": "East bedrooms",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "parapet_ft": 0.0,
+            "pitch": 6.0,
+            "ridge": "x",
+            "roof": "gable",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 34.3,
+            "x": 71.2,
+            "y": 5.1
+          },
+          {
+            "eave_ft": 10.05,
+            "id": "link",
+            "length": 6.1,
+            "name": "Pantry and mud room",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "parapet_ft": 0.0,
+            "pitch": 6.0,
+            "ridge": "x",
+            "roof": "gable",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 34.0,
+            "x": 30.6,
+            "y": 5.1
+          },
+          {
+            "eave_ft": 11.97,
+            "id": "garage",
+            "length": 27.2,
+            "name": "Garage",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "parapet_ft": 0.0,
+            "pitch": 10.0,
+            "ridge": "y",
+            "roof": "gable",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 25.2,
+            "x": 0.0,
+            "y": 0.0
+          },
+          {
+            "eave_ft": 12.1,
+            "id": "master",
+            "length": 30.5,
+            "name": "Master suite",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "parapet_ft": 0.0,
+            "pitch": 6.0,
+            "ridge": "y",
+            "roof": "gable",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 27.2,
+            "x": 0.0,
+            "y": 25.3
+          },
+          {
+            "eave_ft": 10.5,
+            "id": "northeast",
+            "length": 12.4,
+            "name": "Northeast bedroom",
+            "overhang": {
+              "east": 1.0,
+              "north": 1.0,
+              "south": 1.0,
+              "west": 1.0
+            },
+            "parapet_ft": 0.0,
+            "pitch": 6.0,
+            "ridge": "y",
+            "roof": "gable",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 7.5,
+            "x": 71.2,
+            "y": 39.5
+          },
+          {
+            "eave_ft": 10.03,
+            "id": "porch",
+            "length": 51.1,
+            "name": "Front porch",
+            "parapet_ft": 0.0,
+            "pitch": 4.0,
+            "porch": true,
+            "ridge": "x",
+            "roof": "mono",
+            "roof_surface": "roof",
+            "stories": 1,
+            "width": 7.4,
+            "x": 28.5,
+            "y": -5.8
+          }
+        ],
+        "parts": {
+          "links": [
+            {
+              "lower": [
+                "great/fdn"
+              ],
+              "rel": "on",
+              "upper": "great/f1"
+            },
+            {
+              "lower": [
+                "great/f1"
+              ],
+              "rel": "on",
+              "upper": "great/w1s"
+            },
+            {
+              "lower": [
+                "great/f1"
+              ],
+              "rel": "on",
+              "upper": "great/w1e"
+            },
+            {
+              "lower": [
+                "great/f1"
+              ],
+              "rel": "on",
+              "upper": "great/w1n"
+            },
+            {
+              "lower": [
+                "great/f1"
+              ],
+              "rel": "on",
+              "upper": "great/w1w"
+            },
+            {
+              "lower": [
+                "great/w1s",
+                "great/w1e",
+                "great/w1n",
+                "great/w1w"
+              ],
+              "rel": "on",
+              "upper": "great"
+            },
+            {
+              "host": "great/fdn",
+              "offset_ft": 3.5,
+              "part": "east/fdn",
+              "rel": "beside",
+              "side": "east"
+            },
+            {
+              "lower": [
+                "east/fdn"
+              ],
+              "rel": "on",
+              "upper": "east/f1"
+            },
+            {
+              "lower": [
+                "east/f1"
+              ],
+              "rel": "on",
+              "upper": "east/w1s"
+            },
+            {
+              "lower": [
+                "east/f1"
+              ],
+              "rel": "on",
+              "upper": "east/w1e"
+            },
+            {
+              "lower": [
+                "east/f1"
+              ],
+              "rel": "on",
+              "upper": "east/w1n"
+            },
+            {
+              "lower": [
+                "east/f1"
+              ],
+              "rel": "on",
+              "upper": "east/w1w"
+            },
+            {
+              "lower": [
+                "east/w1s",
+                "east/w1e",
+                "east/w1n",
+                "east/w1w"
+              ],
+              "rel": "on",
+              "upper": "east"
+            },
+            {
+              "host": "great/fdn",
+              "offset_ft": 3.5,
+              "part": "link/fdn",
+              "rel": "beside",
+              "side": "west"
+            },
+            {
+              "lower": [
+                "link/fdn"
+              ],
+              "rel": "on",
+              "upper": "link/f1"
+            },
+            {
+              "lower": [
+                "link/f1"
+              ],
+              "rel": "on",
+              "upper": "link/w1s"
+            },
+            {
+              "lower": [
+                "link/f1"
+              ],
+              "rel": "on",
+              "upper": "link/w1e"
+            },
+            {
+              "lower": [
+                "link/f1"
+              ],
+              "rel": "on",
+              "upper": "link/w1n"
+            },
+            {
+              "lower": [
+                "link/f1"
+              ],
+              "rel": "on",
+              "upper": "link/w1w"
+            },
+            {
+              "lower": [
+                "link/w1s",
+                "link/w1e",
+                "link/w1n",
+                "link/w1w"
+              ],
+              "rel": "on",
+              "upper": "link"
+            },
+            {
+              "lower": [
+                "garage/fdn"
+              ],
+              "rel": "on",
+              "upper": "garage/f1"
+            },
+            {
+              "lower": [
+                "garage/f1"
+              ],
+              "rel": "on",
+              "upper": "garage/w1s"
+            },
+            {
+              "lower": [
+                "garage/f1"
+              ],
+              "rel": "on",
+              "upper": "garage/w1e"
+            },
+            {
+              "lower": [
+                "garage/f1"
+              ],
+              "rel": "on",
+              "upper": "garage/w1n"
+            },
+            {
+              "lower": [
+                "garage/f1"
+              ],
+              "rel": "on",
+              "upper": "garage/w1w"
+            },
+            {
+              "lower": [
+                "garage/w1s",
+                "garage/w1e",
+                "garage/w1n",
+                "garage/w1w"
+              ],
+              "rel": "on",
+              "upper": "garage"
+            },
+            {
+              "lower": [
+                "master/fdn"
+              ],
+              "rel": "on",
+              "upper": "master/f1"
+            },
+            {
+              "lower": [
+                "master/f1"
+              ],
+              "rel": "on",
+              "upper": "master/w1s"
+            },
+            {
+              "lower": [
+                "master/f1"
+              ],
+              "rel": "on",
+              "upper": "master/w1e"
+            },
+            {
+              "lower": [
+                "master/f1"
+              ],
+              "rel": "on",
+              "upper": "master/w1n"
+            },
+            {
+              "lower": [
+                "master/f1"
+              ],
+              "rel": "on",
+              "upper": "master/w1w"
+            },
+            {
+              "lower": [
+                "master/w1s",
+                "master/w1e",
+                "master/w1n",
+                "master/w1w"
+              ],
+              "rel": "on",
+              "upper": "master"
+            },
+            {
+              "lower": [
+                "northeast/fdn"
+              ],
+              "rel": "on",
+              "upper": "northeast/f1"
+            },
+            {
+              "lower": [
+                "northeast/f1"
+              ],
+              "rel": "on",
+              "upper": "northeast/w1s"
+            },
+            {
+              "lower": [
+                "northeast/f1"
+              ],
+              "rel": "on",
+              "upper": "northeast/w1e"
+            },
+            {
+              "lower": [
+                "northeast/f1"
+              ],
+              "rel": "on",
+              "upper": "northeast/w1n"
+            },
+            {
+              "lower": [
+                "northeast/f1"
+              ],
+              "rel": "on",
+              "upper": "northeast/w1w"
+            },
+            {
+              "lower": [
+                "northeast/w1s",
+                "northeast/w1e",
+                "northeast/w1n",
+                "northeast/w1w"
+              ],
+              "rel": "on",
+              "upper": "northeast"
+            },
+            {
+              "host": "great/fdn",
+              "offset_ft": -8.2,
+              "part": "porch/fdn",
+              "rel": "beside",
+              "side": "south"
+            },
+            {
+              "lower": [
+                "porch/fdn"
+              ],
+              "rel": "on",
+              "upper": "porch/f1"
+            },
+            {
+              "lower": [
+                "porch/f1"
+              ],
+              "rel": "on",
+              "upper": "porch/w1s"
+            },
+            {
+              "lower": [
+                "porch/f1"
+              ],
+              "rel": "on",
+              "upper": "porch/w1e"
+            },
+            {
+              "lower": [
+                "porch/f1"
+              ],
+              "rel": "on",
+              "upper": "porch/w1n"
+            },
+            {
+              "lower": [
+                "porch/f1"
+              ],
+              "rel": "on",
+              "upper": "porch/w1w"
+            },
+            {
+              "lower": [
+                "porch/w1s",
+                "porch/w1e",
+                "porch/w1n",
+                "porch/w1w"
+              ],
+              "rel": "on",
+              "upper": "porch"
+            }
+          ],
+          "parts": [
+            {
+              "at": [
+                36.7,
+                1.6
+              ],
+              "form": "slab",
+              "id": "great/fdn",
+              "kind": "foundation",
+              "length": 34.5,
+              "name": "Great room foundation",
+              "top_ft": 0.0,
+              "width": 37.6
+            },
+            {
+              "id": "great/f1",
+              "kind": "floor",
+              "name": "Great room floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 15.15,
+              "id": "great/w1s",
+              "kind": "wall",
+              "name": "Great room south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 15.15,
+              "id": "great/w1e",
+              "kind": "wall",
+              "name": "Great room east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 15.15,
+              "id": "great/w1n",
+              "kind": "wall",
+              "name": "Great room north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 15.15,
+              "id": "great/w1w",
+              "kind": "wall",
+              "name": "Great room west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "gable",
+              "heel_ft": 0.0,
+              "id": "great",
+              "kind": "roof",
+              "name": "Great room",
+              "overhang": {
+                "east": 1.0,
+                "north": 1.0,
+                "south": 1.0,
+                "west": 1.0
+              },
+              "pitch": 6.0,
+              "reversed": false,
+              "ridge": "x",
+              "surface": "roof"
+            },
+            {
+              "form": "slab",
+              "id": "east/fdn",
+              "kind": "foundation",
+              "length": 12.4,
+              "name": "East bedrooms foundation",
+              "top_ft": 0.0,
+              "width": 34.3
+            },
+            {
+              "id": "east/f1",
+              "kind": "floor",
+              "name": "East bedrooms floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 9.98,
+              "id": "east/w1s",
+              "kind": "wall",
+              "name": "East bedrooms south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 9.98,
+              "id": "east/w1e",
+              "kind": "wall",
+              "name": "East bedrooms east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 9.98,
+              "id": "east/w1n",
+              "kind": "wall",
+              "name": "East bedrooms north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 9.98,
+              "id": "east/w1w",
+              "kind": "wall",
+              "name": "East bedrooms west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "gable",
+              "heel_ft": 0.0,
+              "id": "east",
+              "kind": "roof",
+              "name": "East bedrooms",
+              "overhang": {
+                "east": 1.0,
+                "north": 1.0,
+                "south": 1.0,
+                "west": 1.0
+              },
+              "pitch": 6.0,
+              "reversed": false,
+              "ridge": "x",
+              "surface": "roof"
+            },
+            {
+              "form": "slab",
+              "id": "link/fdn",
+              "kind": "foundation",
+              "length": 6.1,
+              "name": "Pantry and mud room foundation",
+              "top_ft": 0.0,
+              "width": 34.0
+            },
+            {
+              "id": "link/f1",
+              "kind": "floor",
+              "name": "Pantry and mud room floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 10.05,
+              "id": "link/w1s",
+              "kind": "wall",
+              "name": "Pantry and mud room south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 10.05,
+              "id": "link/w1e",
+              "kind": "wall",
+              "name": "Pantry and mud room east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 10.05,
+              "id": "link/w1n",
+              "kind": "wall",
+              "name": "Pantry and mud room north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 10.05,
+              "id": "link/w1w",
+              "kind": "wall",
+              "name": "Pantry and mud room west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "gable",
+              "heel_ft": 0.0,
+              "id": "link",
+              "kind": "roof",
+              "name": "Pantry and mud room",
+              "overhang": {
+                "east": 1.0,
+                "north": 1.0,
+                "south": 1.0,
+                "west": 1.0
+              },
+              "pitch": 6.0,
+              "reversed": false,
+              "ridge": "x",
+              "surface": "roof"
+            },
+            {
+              "at": [
+                0.0,
+                0.0
+              ],
+              "form": "slab",
+              "id": "garage/fdn",
+              "kind": "foundation",
+              "length": 27.2,
+              "name": "Garage foundation",
+              "top_ft": 0.0,
+              "width": 25.2
+            },
+            {
+              "id": "garage/f1",
+              "kind": "floor",
+              "name": "Garage floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 11.97,
+              "id": "garage/w1s",
+              "kind": "wall",
+              "name": "Garage south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 11.97,
+              "id": "garage/w1e",
+              "kind": "wall",
+              "name": "Garage east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 11.97,
+              "id": "garage/w1n",
+              "kind": "wall",
+              "name": "Garage north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 11.97,
+              "id": "garage/w1w",
+              "kind": "wall",
+              "name": "Garage west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "gable",
+              "heel_ft": 0.0,
+              "id": "garage",
+              "kind": "roof",
+              "name": "Garage",
+              "overhang": {
+                "east": 1.0,
+                "north": 1.0,
+                "south": 1.0,
+                "west": 1.0
+              },
+              "pitch": 10.0,
+              "reversed": false,
+              "ridge": "y",
+              "surface": "roof"
+            },
+            {
+              "at": [
+                0.0,
+                25.3
+              ],
+              "form": "slab",
+              "id": "master/fdn",
+              "kind": "foundation",
+              "length": 30.5,
+              "name": "Master suite foundation",
+              "top_ft": 0.0,
+              "width": 27.2
+            },
+            {
+              "id": "master/f1",
+              "kind": "floor",
+              "name": "Master suite floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 12.1,
+              "id": "master/w1s",
+              "kind": "wall",
+              "name": "Master suite south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 12.1,
+              "id": "master/w1e",
+              "kind": "wall",
+              "name": "Master suite east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 12.1,
+              "id": "master/w1n",
+              "kind": "wall",
+              "name": "Master suite north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 12.1,
+              "id": "master/w1w",
+              "kind": "wall",
+              "name": "Master suite west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "gable",
+              "heel_ft": 0.0,
+              "id": "master",
+              "kind": "roof",
+              "name": "Master suite",
+              "overhang": {
+                "east": 1.0,
+                "north": 1.0,
+                "south": 1.0,
+                "west": 1.0
+              },
+              "pitch": 6.0,
+              "reversed": false,
+              "ridge": "y",
+              "surface": "roof"
+            },
+            {
+              "at": [
+                71.2,
+                39.5
+              ],
+              "form": "slab",
+              "id": "northeast/fdn",
+              "kind": "foundation",
+              "length": 12.4,
+              "name": "Northeast bedroom foundation",
+              "top_ft": 0.0,
+              "width": 7.5
+            },
+            {
+              "id": "northeast/f1",
+              "kind": "floor",
+              "name": "Northeast bedroom floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 10.5,
+              "id": "northeast/w1s",
+              "kind": "wall",
+              "name": "Northeast bedroom south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 10.5,
+              "id": "northeast/w1e",
+              "kind": "wall",
+              "name": "Northeast bedroom east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 10.5,
+              "id": "northeast/w1n",
+              "kind": "wall",
+              "name": "Northeast bedroom north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 10.5,
+              "id": "northeast/w1w",
+              "kind": "wall",
+              "name": "Northeast bedroom west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "gable",
+              "heel_ft": 0.0,
+              "id": "northeast",
+              "kind": "roof",
+              "name": "Northeast bedroom",
+              "overhang": {
+                "east": 1.0,
+                "north": 1.0,
+                "south": 1.0,
+                "west": 1.0
+              },
+              "pitch": 6.0,
+              "reversed": false,
+              "ridge": "y",
+              "surface": "roof"
+            },
+            {
+              "form": "slab",
+              "id": "porch/fdn",
+              "kind": "foundation",
+              "length": 51.1,
+              "name": "Front porch foundation",
+              "top_ft": 0.0,
+              "width": 7.4
+            },
+            {
+              "id": "porch/f1",
+              "kind": "floor",
+              "name": "Front porch floor 1",
+              "thickness_ft": 0.0
+            },
+            {
+              "height_ft": 10.03,
+              "id": "porch/w1s",
+              "kind": "wall",
+              "name": "Front porch south wall 1",
+              "parapet_ft": 0.0,
+              "side": "south"
+            },
+            {
+              "height_ft": 10.03,
+              "id": "porch/w1e",
+              "kind": "wall",
+              "name": "Front porch east wall 1",
+              "parapet_ft": 0.0,
+              "side": "east"
+            },
+            {
+              "height_ft": 10.03,
+              "id": "porch/w1n",
+              "kind": "wall",
+              "name": "Front porch north wall 1",
+              "parapet_ft": 0.0,
+              "side": "north"
+            },
+            {
+              "height_ft": 10.03,
+              "id": "porch/w1w",
+              "kind": "wall",
+              "name": "Front porch west wall 1",
+              "parapet_ft": 0.0,
+              "side": "west"
+            },
+            {
+              "form": "mono",
+              "heel_ft": 0.0,
+              "id": "porch",
+              "kind": "roof",
+              "name": "Front porch",
+              "overhang": {
+                "east": 0.0,
+                "north": 0.0,
+                "south": 0.0,
+                "west": 0.0
+              },
+              "pitch": 4.0,
+              "reversed": false,
+              "ridge": "x",
+              "surface": "roof"
+            }
+          ]
+        }
+      },
+      "building_criteria": {
+        "numbers": {},
+        "picks": {}
+      },
+      "code": "ibc",
+      "materials": {
+        "concrete_fc_psi": 3000.0,
+        "rebar_fy_psi": 60000.0,
+        "soil_bearing_psf": 1500.0
+      },
+      "rain_ice": {
+        "ice_thickness_in": null,
+        "ice_wind_mph": null,
+        "rain_intensity_in_hr": null
+      },
+      "revision": 0,
+      "roofs": [
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "great",
+          "members": "trusses",
+          "name": "Great room",
+          "overhang_ft": null,
+          "part": "great",
+          "pitch": null,
+          "r_value": 49.0,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "cold_ventilated",
+          "ventilated": true
+        },
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "east",
+          "members": "trusses",
+          "name": "East bedrooms",
+          "overhang_ft": null,
+          "part": "east",
+          "pitch": null,
+          "r_value": 49.0,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "cold_ventilated",
+          "ventilated": true
+        },
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "link",
+          "members": "trusses",
+          "name": "Pantry and mud room",
+          "overhang_ft": null,
+          "part": "link",
+          "pitch": null,
+          "r_value": 49.0,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "cold_ventilated",
+          "ventilated": true
+        },
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "garage",
+          "members": "trusses",
+          "name": "Garage",
+          "overhang_ft": null,
+          "part": "garage",
+          "pitch": null,
+          "r_value": 49.0,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "cold_ventilated",
+          "ventilated": true
+        },
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "master",
+          "members": "trusses",
+          "name": "Master suite",
+          "overhang_ft": null,
+          "part": "master",
+          "pitch": null,
+          "r_value": 49.0,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "cold_ventilated",
+          "ventilated": true
+        },
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "northeast",
+          "members": "trusses",
+          "name": "Northeast bedroom",
+          "overhang_ft": null,
+          "part": "northeast",
+          "pitch": null,
+          "r_value": 49.0,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "cold_ventilated",
+          "ventilated": true
+        },
+        {
+          "ce": null,
+          "ct": null,
+          "eave_to_ridge_ft": null,
+          "exposure": "building",
+          "id": "porch",
+          "members": "rafters",
+          "name": "Front porch",
+          "overhang_ft": null,
+          "part": "porch",
+          "pitch": null,
+          "r_value": null,
+          "shape": null,
+          "surface": "non_slippery",
+          "thermal": "unheated",
+          "ventilated": false
+        }
+      ],
+      "seismic": {
+        "pgam": 0.31,
+        "request_url": "https://earthquake.usgs.gov/ws/designmaps/asce7-22.json?latitude=39.44&longitude=-111.60&riskCategory=II&siteClass=D",
+        "response_date": "",
+        "s1": 0.17,
+        "sd1": 0.3,
+        "sdc": "D",
+        "sds": 0.52,
+        "sm1": 0.45,
+        "sms": 0.78,
+        "ss": 0.59,
+        "t0": 0.116,
+        "tl": 8.0,
+        "ts": 0.579
+      },
+      "seismic_building": {
+        "components": [],
+        "floor_surface": null,
+        "items": [
+          {
+            "area_ft2": 741.0,
+            "id": "garage-1",
+            "level": "garage",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 452.0,
+            "id": "garage-2",
+            "level": "garage",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 276.0,
+            "id": "garage-3",
+            "level": "garage",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 325.0,
+            "id": "garage-4",
+            "level": "garage",
+            "name": "Loft floor",
+            "psf": null,
+            "storage": false,
+            "surface": "main"
+          },
+          {
+            "area_ft2": 616.0,
+            "id": "garage-5",
+            "level": "garage",
+            "name": "Loft walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 939.0,
+            "id": "master-6",
+            "level": "master",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 594.0,
+            "id": "master-7",
+            "level": "master",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 550.0,
+            "id": "master-8",
+            "level": "master",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 286.0,
+            "id": "link-9",
+            "level": "link",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 75.0,
+            "id": "link-10",
+            "level": "link",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 338.0,
+            "id": "link-11",
+            "level": "link",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 1465.0,
+            "id": "great-12",
+            "level": "great",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 1018.0,
+            "id": "great-13",
+            "level": "great",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 227.0,
+            "id": "great-14",
+            "level": "great",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 668.0,
+            "id": "east-15",
+            "level": "east",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 609.0,
+            "id": "east-16",
+            "level": "east",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 441.0,
+            "id": "east-17",
+            "level": "east",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 514.0,
+            "id": "porch-18",
+            "level": "porch",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          }
+        ],
+        "levels": [
+          {
+            "elevation_ft": 20.0,
+            "id": "garage",
+            "name": "Garage roof and loft"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "master",
+            "name": "Master suite roof"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "link",
+            "name": "Pantry and mud room roof"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "great",
+            "name": "Great room and patio roof"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "east",
+            "name": "East bedrooms roof"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "porch",
+            "name": "Front porch roof"
+          }
+        ],
+        "partitions_psf": null,
+        "period_structure": "all_other",
+        "rho": null,
+        "system": "A.15_light_frame_wood_wsp",
+        "use_simplified": false,
+        "wall_surface": null,
+        "weight_from": "stories"
+      },
+      "site": {
+        "address": "39°26'23.8\"N 111°35'54.9\"W, Sanpete County, UT",
+        "elevation_ft": 5457.0,
+        "latitude": 39.439944,
+        "longitude": -111.598583,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "D"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 64.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.2,
+        "snow_is": 1.0,
+        "winter_wind_w2": 0.55
+      },
+      "soil": {
+        "active_efp_pcf": null,
+        "at_rest_efp_pcf": null,
+        "expansive": false,
+        "friction": null,
+        "frost_depth_in": 30.0,
+        "lateral_bearing_pcf": null,
+        "passive_efp_pcf": null,
+        "presumptive_class": "clay_silt_CL_ML_MH_CH",
+        "report": "",
+        "source": "presumptive",
+        "unit_weight_pcf": null
+      },
+      "surfaces": [
+        {
+          "dead_psf": 15.0,
+          "id": "roof",
+          "kind": "roof",
+          "live_override_psf": null,
+          "name": "Roof",
+          "occupancy": "ordinary_roof",
+          "serves": null
+        },
+        {
+          "dead_psf": 12.0,
+          "id": "main",
+          "kind": "floor",
+          "live_override_psf": null,
+          "name": "Main floor",
+          "occupancy": "dwelling_other",
+          "serves": null
+        },
+        {
+          "dead_psf": 12.0,
+          "id": "sleep",
+          "kind": "floor",
+          "live_override_psf": 40.0,
+          "name": "Sleeping",
+          "occupancy": "sleeping",
+          "serves": null
+        },
+        {
+          "dead_psf": 12.0,
+          "id": "deck",
+          "kind": "deck",
+          "live_override_psf": null,
+          "name": "Deck",
+          "occupancy": "deck",
+          "serves": "main"
+        },
+        {
+          "dead_psf": 12.0,
+          "id": "wall",
+          "kind": "wall",
+          "live_override_psf": null,
+          "name": "Exterior wall",
+          "occupancy": "no_live",
+          "serves": null
+        }
+      ],
+      "wind_building": {
+        "cc_area_ft2": 10.0,
+        "enclosure": "enclosed",
+        "method": "auto"
+      },
+      "wind_site": {
+        "kzt": 1.0,
+        "wind_exposure": "C",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "across": {
+        "as_in2": 0.0,
+        "b_in": 12.0,
+        "d_in": 6.75,
+        "dv_in": 8.0,
+        "ell_ft": 0.5,
+        "fs": 0.0,
+        "ld_in": 32.863353450309965,
+        "phi": 0.6,
+        "phi_mn": 1752.7121840165316,
+        "phi_mn_bars": 0.0,
+        "phi_mn_plain": 1752.7121840165316,
+        "phi_vn": 4206.509241639676,
+        "reinforced": false,
+        "room_in": 3.0,
+        "short_ft": 0.5,
+        "why": "no bars run this way"
+      },
+      "along": null,
+      "asce7": "asce-7-22",
+      "grade": {
+        "down": 2100.0,
+        "down_combo": "D + 0.7E (+)",
+        "h_in": 36.0,
+        "mu_bottom": 3301.829631202925,
+        "mu_combo": "0.9D + E (−)",
+        "mu_p": -3000.0,
+        "mu_top": 650.4183333333333,
+        "mu_w": 714.0783333333333,
+        "phi_mn_bottom": 56638.23529411765,
+        "phi_mn_top": 30257.352941176476,
+        "phi_vn": 9464.64579368927,
+        "spare_plf": 1352.9166666666667,
+        "spread_ft": 1.5522020326455188,
+        "spread_have_ft": 2.0,
+        "up": 2100.0,
+        "up_combo": "0.6D + 0.7E (−)",
+        "up_hold": 7008.463541666665,
+        "vu": 2285.9216666666666,
+        "weight_plf": 538.2499999999999
+      },
+      "items": [
+        {
+          "capacity": 1500.0,
+          "combo": "D + 0.7S",
+          "demand": 1005.7355555555555,
+          "name": "Bearing",
+          "ratio": 0.6704903703703703,
+          "unit": "psf"
+        },
+        {
+          "capacity": 897.0833333333333,
+          "combo": "nothing acts",
+          "demand": 0.0,
+          "name": "Uplift",
+          "ratio": 0.0,
+          "unit": "lb"
+        },
+        {
+          "capacity": 672.8125,
+          "combo": "nothing acts",
+          "demand": 0.0,
+          "name": "Overturning",
+          "ratio": 0.0,
+          "unit": "ft·lb"
+        },
+        {
+          "capacity": 397.8819444444444,
+          "combo": "nothing acts",
+          "demand": 0.0,
+          "name": "Sliding",
+          "ratio": 0.0,
+          "unit": "lb"
+        },
+        {
+          "capacity": 1752.7121840165316,
+          "combo": "1.2D + S",
+          "demand": 125.425,
+          "name": "Bending",
+          "ratio": 0.07156052268238068,
+          "unit": "ft·lb"
+        },
+        {
+          "capacity": 1752.7121840165316,
+          "combo": "nothing acts",
+          "demand": 0.0,
+          "name": "Bending, top",
+          "ratio": 0.0,
+          "unit": "ft·lb"
+        },
+        {
+          "capacity": 4206.509241639676,
+          "combo": "1.4D",
+          "demand": 0.0,
+          "name": "One-way shear",
+          "ratio": 0.0,
+          "unit": "lb"
+        },
+        {
+          "capacity": 0.0,
+          "combo": "a wall has one-way shear only",
+          "demand": 0.0,
+          "name": "Two-way shear",
+          "ratio": 0.0,
+          "unit": "psi"
+        },
+        {
+          "capacity": 206702.9433752698,
+          "combo": "1.2D + S",
+          "demand": 1505.1,
+          "name": "Bearing on concrete",
+          "ratio": 0.007281463802223108,
+          "unit": "lb"
+        },
+        {
+          "capacity": 0.4,
+          "combo": "two #4 or more lengthwise",
+          "demand": 0.36000000000000004,
+          "name": "Thickness and steel",
+          "ratio": 0.9,
+          "unit": "in²"
+        },
+        {
+          "capacity": 30.0,
+          "combo": "frost depth",
+          "demand": 30.0,
+          "name": "Depth and width",
+          "ratio": 1.0,
+          "unit": "in"
+        },
+        {
+          "capacity": 2.0,
+          "combo": "D + 0.7E (+)",
+          "demand": 1.5522020326455188,
+          "name": "Point load on the soil",
+          "ratio": 0.7761010163227594,
+          "unit": "ft"
+        },
+        {
+          "capacity": 7008.463541666665,
+          "combo": "0.6D + 0.7E (−)",
+          "demand": 2100.0,
+          "name": "Hold-down",
+          "ratio": 0.2996377148165351,
+          "unit": "lb"
+        },
+        {
+          "capacity": 9464.64579368927,
+          "combo": "0.9D + E (−)",
+          "demand": 2285.9216666666666,
+          "name": "Grade beam",
+          "ratio": 0.2415221569296178,
+          "unit": "lb"
+        }
+      ],
+      "label": "18 × 10 in continuous with (2) #4",
+      "loads": {
+        "footing_lb": 187.5,
+        "m": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "p": [
+          363.75,
+          0.0,
+          873.6,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "point": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          3000.0
+        ],
+        "soil_lb": 183.33333333333331,
+        "stem_lb": 162.5,
+        "v": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "notes": [
+        "Plain concrete footings are limited in Seismic Design Category D to F (ACI 14.1.4): they are allowed under detached one- and two-family dwellings of three stories or less with stud bearing walls."
+      ],
+      "optimized": {
+        "governs": "Thickness and steel",
+        "label": "16 × 8 in continuous with (2) #4",
+        "passes": true,
+        "pick": {
+          "bar": "N4",
+          "bars_b": 3.0,
+          "bars_l": 2.0,
+          "cross_spacing_in": 0.0,
+          "length_ft": 2.0,
+          "thickness_in": 8.0,
+          "width_ft": 1.3333333333333333
+        },
+        "ratio": 1.0,
+        "volume_cf": 0.8888888888888888
+      },
+      "passes": true,
+      "punching": null,
+      "ratio": 1.0,
+      "service": [
+        {
+          "contact_ft": 1.5,
+          "e_ft": 0.0,
+          "hold": 897.0833333333333,
+          "m": 0.0,
+          "n": 897.0833333333333,
+          "name": "D",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 598.0555555555555,
+          "q_max": 598.0555555555555,
+          "q_min": 598.0555555555555,
+          "resist": 672.8125,
+          "slide": 0.0,
+          "slide_hold": 397.8819444444444,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 1.5,
+          "e_ft": 0.0,
+          "hold": 897.0833333333333,
+          "m": 0.0,
+          "n": 1508.6033333333332,
+          "name": "D + 0.7S",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 1005.7355555555555,
+          "q_max": 1005.7355555555555,
+          "q_min": 1005.7355555555555,
+          "resist": 1131.4524999999999,
+          "slide": 0.0,
+          "slide_hold": 550.7619444444445,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 1.5,
+          "e_ft": 0.0,
+          "hold": 897.0833333333333,
+          "m": 0.0,
+          "n": 1355.7233333333334,
+          "name": "D + 0.525S",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 903.8155555555555,
+          "q_max": 903.8155555555555,
+          "q_min": 903.8155555555555,
+          "resist": 1016.7925,
+          "slide": 0.0,
+          "slide_hold": 512.5419444444444,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 1.5,
+          "e_ft": 0.0,
+          "hold": 897.0833333333333,
+          "m": 0.0,
+          "n": 897.0833333333333,
+          "name": "D + 0.7E (+)",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 598.0555555555555,
+          "q_max": 598.0555555555555,
+          "q_min": 598.0555555555555,
+          "resist": 672.8125,
+          "slide": 0.0,
+          "slide_hold": 397.8819444444444,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 1.5,
+          "e_ft": 0.0,
+          "hold": 897.0833333333333,
+          "m": 0.0,
+          "n": 897.0833333333333,
+          "name": "D + 0.7E (−)",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 598.0555555555555,
+          "q_max": 598.0555555555555,
+          "q_min": 598.0555555555555,
+          "resist": 672.8125,
+          "slide": 0.0,
+          "slide_hold": 397.8819444444444,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 1.5,
+          "e_ft": 0.0,
+          "hold": 897.0833333333333,
+          "m": 0.0,
+          "n": 984.4433333333333,
+          "name": "D + 0.1S + 0.525E (+)",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 656.2955555555556,
+          "q_max": 656.2955555555556,
+          "q_min": 656.2955555555556,
+          "resist": 738.3325,
+          "slide": 0.0,
+          "slide_hold": 419.7219444444444,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 1.5,
+          "e_ft": 0.0,
+          "hold": 897.0833333333333,
+          "m": 0.0,
+          "n": 984.4433333333333,
+          "name": "D + 0.1S + 0.525E (−)",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 656.2955555555556,
+          "q_max": 656.2955555555556,
+          "q_min": 656.2955555555556,
+          "resist": 738.3325,
+          "slide": 0.0,
+          "slide_hold": 419.7219444444444,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 1.5,
+          "e_ft": 0.0,
+          "hold": 538.2499999999999,
+          "m": 0.0,
+          "n": 538.2499999999999,
+          "name": "0.6D + 0.7E (+)",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 358.83333333333326,
+          "q_max": 358.83333333333326,
+          "q_min": 358.83333333333326,
+          "resist": 403.6874999999999,
+          "slide": 0.0,
+          "slide_hold": 308.1736111111111,
+          "uplift": 0.0
+        },
+        {
+          "contact_ft": 1.5,
+          "e_ft": 0.0,
+          "hold": 538.2499999999999,
+          "m": 0.0,
+          "n": 538.2499999999999,
+          "name": "0.6D + 0.7E (−)",
+          "over": 0.0,
+          "q_allow": 1500.0,
+          "q_demand": 358.83333333333326,
+          "q_max": 358.83333333333326,
+          "q_min": 358.83333333333326,
+          "resist": 403.6874999999999,
+          "slide": 0.0,
+          "slide_hold": 308.1736111111111,
+          "uplift": 0.0
+        }
+      ],
+      "steps": [
+        {
+          "check": null,
+          "formula": "A = B·L",
+          "n": "1",
+          "note": "18 × 10 in continuous with (2) #4. f′c = 3,000 psi, fy = 60,000 psi, 3 in of cover.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "1809.4",
+              "source": "Ibc",
+              "title": "Depth and width of footings"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 20.5.1.3.1",
+              "source": "Aci",
+              "title": "Specified concrete cover"
+            }
+          ],
+          "result": "A = 1.500 ft²",
+          "subst": "A = 1.5 ft × 1 ft",
+          "title": "Footing and its steel"
+        },
+        {
+          "check": null,
+          "formula": "P = force flow + Σ psf × tributary area + Σ line loads + Σ point loads",
+          "n": "2",
+          "note": "Unfactored. Each check runs every row of the project's ASCE 7: 2.4.1 and 2.4.5 on the soil, 2.3.1 and 2.3.6 on the concrete.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Allowable stress combinations"
+            },
+            {
+              "confirm": false,
+              "loc": "2.3.1",
+              "source": "Asce",
+              "title": "Strength combinations"
+            }
+          ],
+          "result": "shear: none;  moment: none;  point load: E 3,000 lb",
+          "subst": "P per ft of wall: D 364 lb, S 874 lb",
+          "title": "Loads by case"
+        },
+        {
+          "check": null,
+          "formula": "Wf = A·t·γc;  W = Wf + Wstem + Wsoil",
+          "n": "3",
+          "note": "The stem or pedestal is 2.167 ft high. Soil fills from the footing's top to grade at 110 pcf.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "3.1",
+              "source": "Asce",
+              "title": "Dead loads"
+            }
+          ],
+          "result": "Wf = 187.5 lb;  W = 533.3 lb",
+          "subst": "Wf = 1.500 ft² × 0.8333 ft × 150 pcf;  W = 187.5 lb + 162.5 lb + 183.3 lb",
+          "title": "Weight of the footing and the soil on it"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.6704903703703703,
+            "text": "1,006 ≤ 1,500 psf"
+          },
+          "formula": "e = M/N ≤ B/6;  q = N/(B·L)·(1 + 6e/B)",
+          "n": "4",
+          "note": "D + 0.7S. N is every load on the soil, the footing's own weight and the soil on it too.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Allowable stress combinations"
+            },
+            {
+              "confirm": false,
+              "loc": "13.3.1.1",
+              "source": "Aci",
+              "title": "Base area from unfactored loads"
+            },
+            {
+              "confirm": false,
+              "loc": "1806.2",
+              "source": "Ibc",
+              "title": "Presumptive load-bearing values"
+            }
+          ],
+          "result": "e = 0.0000 ft;  q = 1005.7 psf",
+          "subst": "e = 0.0 ft·lb / 1508.6 lb;  q = 1508.6 lb / (1.5 ft × 1 ft) × (1 + 6 × 0.0000 ft / 1.5 ft)",
+          "title": "Soil bearing"
+        },
+        {
+          "check": null,
+          "formula": "qu = N/(B·L);  qnet = qu − w",
+          "n": "5",
+          "note": "1.2D + S. w is the footing and the soil on it: they press on the ground right below and bend nothing.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.3.1",
+              "source": "Asce",
+              "title": "Strength combinations"
+            },
+            {
+              "confirm": false,
+              "loc": "13.2.6.1",
+              "source": "Aci",
+              "title": "Design for factored loads and induced reactions"
+            }
+          ],
+          "result": "qu = 1300.1 psf;  qnet = 1003.4 psf",
+          "subst": "qu = 1950.1 lb / 1.500 ft²;  qnet = 1300.1 psf − 296.7 psf",
+          "title": "Factored load and net soil pressure"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.07156052268238068,
+            "text": "Mu = 125 ≤ 1,753 ft·lb"
+          },
+          "formula": "Mu = qnet·L·ℓ²/2;  φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
+          "n": "6",
+          "note": "1.2D + S, per ft of wall. Mu is the net pressure on the 0.500 ft past the critical section, times its arm. Plain concrete: no bars run this way.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 13.2.7.1",
+              "source": "Aci",
+              "title": "Location of the critical section"
+            },
+            {
+              "confirm": false,
+              "loc": "14.5.2.1",
+              "source": "Aci",
+              "title": "Flexural strength of plain concrete"
+            },
+            {
+              "confirm": false,
+              "loc": "14.5.1.7",
+              "source": "Aci",
+              "title": "Thickness where cast against soil"
+            }
+          ],
+          "result": "Mu = 125.4 ft·lb;  φMn = 1,753 ft·lb",
+          "subst": "Mu = 1003.40 psf × 1 ft × (0.5000 ft)² / 2;  φMn = 0.6 × 5 × 54.772 psi × 12 in × (8 in)² / 6",
+          "title": "Bending across the footing"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.0,
+            "text": "Vu = 0 ≤ 4,207 lb"
+          },
+          "formula": "φVn = φ·(4/3)·λ√f′c·b·(t − 2 in)",
+          "n": "7",
+          "note": "1.4D. Cut 8.00 in from the critical section for bending; the cantilever is 6.00 in, so the cut is off the footing and nothing shears.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 14.5.5.1",
+              "source": "Aci",
+              "title": "Shear strength of plain concrete"
+            },
+            {
+              "confirm": false,
+              "loc": "14.4.3.2",
+              "source": "Aci",
+              "title": "Critical sections in plain footings"
+            }
+          ],
+          "result": "φVn = 4,207 lb",
+          "subst": "φVn = 0.6 × 4 / 3 × 54.772 psi × 12 in × 8 in",
+          "title": "One-way shear"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.007281463802223108,
+            "text": "Pu = 1,505 ≤ 206,703 lb"
+          },
+          "formula": "φBn = φ·0.85f′c·A1·(√(A2/A1) ≤ 2)",
+          "n": "8",
+          "note": "1.2D + S. A2 = 216 in²: the load spreads 2 to 1 through the footing until it meets an edge.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "22.8.3.2",
+              "source": "Aci",
+              "title": "Design bearing strength"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 21.2.1",
+              "source": "Aci",
+              "title": "Strength reduction factors"
+            }
+          ],
+          "result": "φBn = 206,703 lb",
+          "subst": "φBn = 0.65 × 0.85 × 3,000 psi × 72.00 in² × 1.7321",
+          "title": "Support bearing on the footing"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.9,
+            "text": "two #4 or more lengthwise: 0.36 needed, 0.4 there"
+          },
+          "formula": "As ≥ 0.002·B·t in two #4 or more;  t ≥ 8 in plain",
+          "n": "9",
+          "note": "Lengthwise bars carry the footing over soft spots and openings, and tie the corners.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "14.1.4",
+              "source": "Aci",
+              "title": "Plain concrete in Seismic Design Categories D to F"
+            },
+            {
+              "confirm": false,
+              "loc": "14.3.2.1",
+              "source": "Aci",
+              "title": "Least thickness of plain footings"
+            },
+            {
+              "confirm": false,
+              "loc": "13.3.1.2",
+              "source": "Aci",
+              "title": "Overall depth for bottom reinforcement"
+            }
+          ],
+          "result": "As,min = 0.360 in²;  (2) #4 give 0.40 in²",
+          "subst": "As,min = 0.002 × 18 in × 10 in",
+          "title": "Thickness and steel"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 1.0,
+            "text": "frost depth: 30 ≥ 30 in"
+          },
+          "formula": "D ≥ frost depth and 12 in;  B ≥ 12 in",
+          "n": "10",
+          "note": "D is from grade to the underside of the footing.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "1809.4",
+              "source": "Ibc",
+              "title": "Depth and width of footings"
+            },
+            {
+              "confirm": false,
+              "loc": "1809.5",
+              "source": "Ibc",
+              "title": "Frost protection"
+            }
+          ],
+          "result": "D = 30 in;  B = 18 in",
+          "subst": "frost 30 in;  least D 12 in;  least B 12 in",
+          "title": "Depth and width"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.7761010163227594,
+            "text": "1.55 ≤ 2 ft"
+          },
+          "formula": "spare = qa·B − w;  s = P/spare ≤ 2 × the wall to the nearer end",
+          "n": "11",
+          "note": "D + 0.7E (+). The wall already uses part of the soil; the point load takes what is left, over the length it needs.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Allowable stress combinations"
+            },
+            {
+              "confirm": false,
+              "loc": "1806.2",
+              "source": "Ibc",
+              "title": "Presumptive load-bearing values"
+            }
+          ],
+          "result": "s = 1.552 ft",
+          "subst": "s = 2100.0 lb / 1352.9 plf",
+          "title": "Point load spread along the wall"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.2996377148165351,
+            "text": "T = 2,100 ≤ 7,008 lb"
+          },
+          "formula": "T ≤ w(a + b)²/2b",
+          "n": "12",
+          "note": "0.6D + 0.7E (−). The wall turns about its far end as the hold-down lifts it, so at the very end of a wall only half its weight counts. Count the wall round a corner.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Allowable stress combinations"
+            }
+          ],
+          "result": "Tmax = 7,008 lb",
+          "subst": "Tmax = 538.2 plf × (1 ft + 24 ft)² / (2 × 24 ft)",
+          "title": "Hold-down lifting the wall"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.2415221569296178,
+            "text": "2,286 ≤ 9,465 lb"
+          },
+          "formula": "down: Mu = Pu·s/8;  up: Mu = Tu²/8w, or by statics near an end;  h = stem + t",
+          "n": "13",
+          "note": "0.9D + E (−). Bottom bars: (2) #4 in the footing. Top bars: (1) in the stem.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "13.3.2.1",
+              "source": "Aci",
+              "title": "Design per one-way slab and beam chapters"
+            },
+            {
+              "confirm": false,
+              "loc": "22.2",
+              "source": "Aci",
+              "title": "Flexural strength"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 22.5.5.1",
+              "source": "Aci",
+              "title": "Vc for nonprestressed members"
+            }
+          ],
+          "result": "h = 36.00 in;  bottom 3,302 of 56,638 ft·lb;  top 650 of 30,257 ft·lb;  shear 2,286 of 9,465 lb",
+          "subst": "h = 26.00 in + 10 in",
+          "title": "Stem and footing as a grade beam"
+        }
+      ],
+      "strength": [
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 61.395833333333314,
+          "mu_l": 0.0,
+          "mu_top": 0.0,
+          "n": 1255.9166666666665,
+          "name": "1.4D",
+          "pu": 736.75,
+          "q_left": 837.2777777777777,
+          "q_right": 837.2777777777777,
+          "vu_2": 0.0,
+          "vu_2_psi": 0.0,
+          "vu_b": 0.0,
+          "vu_l": 0.0,
+          "w_psf": 346.1111111111111
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 52.624999999999986,
+          "mu_l": 0.0,
+          "mu_top": 0.0,
+          "n": 1076.4999999999998,
+          "name": "1.2D",
+          "pu": 631.5,
+          "q_left": 717.6666666666665,
+          "q_right": 717.6666666666665,
+          "vu_2": 0.0,
+          "vu_2_psi": 0.0,
+          "vu_b": 0.0,
+          "vu_l": 0.0,
+          "w_psf": 296.66666666666663
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 74.46499999999997,
+          "mu_l": 0.0,
+          "mu_top": 0.0,
+          "n": 1338.5799999999997,
+          "name": "1.2D + 0.3S",
+          "pu": 893.5799999999999,
+          "q_left": 892.3866666666664,
+          "q_right": 892.3866666666664,
+          "vu_2": 0.0,
+          "vu_2_psi": 0.0,
+          "vu_b": 0.0,
+          "vu_l": 0.0,
+          "w_psf": 296.66666666666663
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 125.425,
+          "mu_l": 0.0,
+          "mu_top": 0.0,
+          "n": 1950.1,
+          "name": "1.2D + S",
+          "pu": 1505.1,
+          "q_left": 1300.0666666666666,
+          "q_right": 1300.0666666666666,
+          "vu_2": 0.0,
+          "vu_2_psi": 0.0,
+          "vu_b": 0.0,
+          "vu_l": 0.0,
+          "w_psf": 296.66666666666663
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 68.10583333333332,
+          "mu_l": 0.0,
+          "mu_top": 0.0,
+          "n": 1300.8366666666666,
+          "name": "1.2D + 0.15S + E (+)",
+          "pu": 817.27,
+          "q_left": 867.2244444444444,
+          "q_right": 867.2244444444444,
+          "vu_2": 0.0,
+          "vu_2_psi": 0.0,
+          "vu_b": 0.0,
+          "vu_l": 0.0,
+          "w_psf": 322.3777777777778
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 68.10583333333332,
+          "mu_l": 0.0,
+          "mu_top": 0.0,
+          "n": 1300.8366666666666,
+          "name": "1.2D + 0.15S + E (−)",
+          "pu": 817.27,
+          "q_left": 867.2244444444444,
+          "q_right": 867.2244444444444,
+          "vu_2": 0.0,
+          "vu_2_psi": 0.0,
+          "vu_b": 0.0,
+          "vu_l": 0.0,
+          "w_psf": 322.3777777777778
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 34.90791666666666,
+          "mu_l": 0.0,
+          "mu_top": 0.0,
+          "n": 714.0783333333333,
+          "name": "0.9D + E (+)",
+          "pu": 418.89500000000004,
+          "q_left": 476.05222222222216,
+          "q_right": 476.05222222222216,
+          "vu_2": 0.0,
+          "vu_2_psi": 0.0,
+          "vu_b": 0.0,
+          "vu_l": 0.0,
+          "w_psf": 196.7888888888889
+        },
+        {
+          "m": 0.0,
+          "m_2": 0.0,
+          "mu_b": 34.90791666666666,
+          "mu_l": 0.0,
+          "mu_top": 0.0,
+          "n": 714.0783333333333,
+          "name": "0.9D + E (−)",
+          "pu": 418.89500000000004,
+          "q_left": 476.05222222222216,
+          "q_right": 476.05222222222216,
+          "vu_2": 0.0,
+          "vu_2_psi": 0.0,
+          "vu_b": 0.0,
+          "vu_l": 0.0,
+          "w_psf": 196.7888888888889
+        }
+      ]
+    },
+    "governing": [
+      {
+        "label": "Bearing",
+        "ratio": 0.6704903703703703,
+        "ok": true
+      },
+      {
+        "label": "Uplift",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "Overturning",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "Sliding",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "Bending",
+        "ratio": 0.07156052268238068,
+        "ok": true
+      },
+      {
+        "label": "Bending, top",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "One-way shear",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "Two-way shear",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "Bearing on concrete",
+        "ratio": 0.007281463802223108,
+        "ok": true
+      },
+      {
+        "label": "Thickness and steel",
+        "ratio": 0.9,
+        "ok": true
+      },
+      {
+        "label": "Depth and width",
+        "ratio": 1.0,
+        "ok": true
+      },
+      {
+        "label": "Point load on the soil",
+        "ratio": 0.7761010163227594,
+        "ok": true
+      },
+      {
+        "label": "Hold-down",
+        "ratio": 0.2996377148165351,
+        "ok": true
+      },
+      {
+        "label": "Grade beam",
+        "ratio": 0.2415221569296178,
+        "ok": true
+      }
+    ],
+    "passes": true,
+    "warnings": [
+      "Plain concrete footings are limited in Seismic Design Category D to F (ACI 14.1.4): they are allowed under detached one- and two-family dwellings of three stories or less with stud bearing walls."
+    ]
+  }
+}

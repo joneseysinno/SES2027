@@ -8,8 +8,9 @@ use ses_calc::own_form;
 use ses_calc::schema::{Choice, ClauseRef, Group, InputSpec, Kind, Layout, Schema, SketchPlace, When};
 use ses_calc::units::Dim;
 use ses_wood::lumber::{grade_choices, species_choices};
+use ses_wood::shearwall::HoldownKind;
 
-const ALL: &[&str] = &["Shear", "Tension", "Compression", "Anchorage", "Drift"];
+const ALL: &[&str] = &["Aspect ratio", "Shear", "Hold-down", "Straps", "Tension", "Compression", "Plate bearing", "Anchorage", "Drift"];
 const DRAWINGS: &str = "The drawings.";
 
 fn sdpws(loc: &str, title: &str) -> ClauseRef {
@@ -69,13 +70,14 @@ fn method() -> Vec<InputSpec> {
         "/method",
         "Design method",
         "method",
-        &[("segmented", "Segmented"), ("perforated", "Perforated"), ("force_transfer", "Force transfer around openings")],
+        &[("segmented", "Segmented"), ("perforated", "Perforated"), ("force_transfer", "Force transfer around openings"), ("portal_frame", "Portal frame with hold-downs")],
     );
     if let Kind::Choice { options } = &mut m.kind {
         let about = [
             "Only full-height segments resist shear, each with its own hold-downs (SDPWS 4.3.5.1).",
             "The whole wall, openings and all, with the capacity reduced by Co for the openings; hold-downs at the wall ends only (SDPWS 4.3.5.3).",
             "Straps and blocking carry forces around each opening, so the piers and the sheathing above and below act together (SDPWS 4.3.5.2).",
+            "Narrow legs beside a garage door, sheathed up over a deep wood header and strapped to the concrete. A tested assembly: its capacity is a table (APA TT-100).",
         ];
         for (o, a) in options.iter_mut().zip(about) {
             o.about = a.into();
@@ -83,9 +85,19 @@ fn method() -> Vec<InputSpec> {
     }
     vec![
         m.help("How the wall resists shear around its openings. Perforated and force transfer need blocked wood structural panels.")
-            .example("Segmented for a wall with doors; perforated to save hold-downs where windows are few.")
+            .example("Segmented for a wall with doors; perforated to save hold-downs where windows are few; a portal frame where the legs are too narrow to stand alone.")
+            .note("The results show the wall worked all four ways.")
             .code(sdpws("4.3.5", "Shear wall types")),
     ]
+}
+
+/// Every way but the portal frame, which brings its own sheathing.
+fn panels() -> When {
+    When::is_not("/method", &[json!("portal_frame")])
+}
+
+fn portal() -> When {
+    When::is("/method", &[json!("portal_frame")])
 }
 
 fn geometry() -> Vec<InputSpec> {
@@ -116,7 +128,13 @@ fn geometry() -> Vec<InputSpec> {
         .help("The full-height pieces between openings are the piers.")
         .example("One row for each door and window.")
         .code(sdpws("4.3.5", "Shear wall types"))
-        .note("Segmented needs openings as tall as the wall. For a door under a header, use a height equal to the wall's, or another method."),
+        .note("The pieces above and below an opening count only in a perforated or force-transfer wall."),
+        opt("/portal_height_ft", "Portal frame height", g, "ft", Dim::Length)
+            .when(portal())
+            .symbol("hp")
+            .help("From the sill plate to the top of the header, where a short wall stands on the header. Blank: the wall's height.")
+            .example("9.")
+            .basis("APA Technical Topic TT-100, Table 1: 10 ft at most."),
     ]
 }
 
@@ -245,6 +263,14 @@ fn side(s: &str, group: &str) -> Vec<InputSpec> {
     ]
 }
 
+fn studs_16() -> InputSpec {
+    toggle("/studs_16", "Studs at 16 in or panels across the studs", "side_a")
+        .when(When::is("/side_a/kind", &[json!("wood_structural_panel")]))
+        .help("Lets 7/16 in panels with 8d nails, on either side, take the strength of 15/32 in ones.")
+        .example("Yes for a 2x6 wall at 16 in on centre.")
+        .code(table_a())
+}
+
 fn post() -> Vec<InputSpec> {
     let g = "post";
     vec![
@@ -268,35 +294,118 @@ fn post() -> Vec<InputSpec> {
             .help("Area the bolts take out of the post, for tension.")
             .example("3*0.6875 for a 5/8 in. bolt through two 2x plies; 0 for a screwed hold-down.")
             .code(nds("3.8", "Tension members")),
-        opt("/end_post_unbraced_ft", "Unbraced length", g, "ft", Dim::Length)
+        opt("/end_post_unbraced_ft", "Free length along the wall", g, "ft", Dim::Length)
             .symbol("lpost")
-            .help("Of the post, for buckling about its narrow side.")
-            .example("h/2 for a post with blocking at mid-height.")
+            .help("Of a post whose thin side no sheathing holds. Blank: the sheathing nailed to it holds it, and it can buckle only out of the wall, over the wall's height.")
+            .example("h for a post outside the sheathing.")
             .picks(&[("h", "Wall height"), ("h/2", "Braced at mid-height")])
-            .code(nds("3.7.1", "Column stability factor"))
-            .note("Nailed sheathing braces a stud's narrow side in most walls. The sheet does not count on it: type a short length if you do."),
+            .code(nds("3.7.1", "Column stability factor")),
     ]
+}
+
+const SIMPSON: &str = "Simpson Strong-Tie C-C-2026, ESR-2920 (cast-in straps) and ESR-2330 (HDU).";
+
+fn holdown() -> Vec<InputSpec> {
+    let g = "holdown";
+    let cast = || When::is_not("/holdown_kind", &[json!("screwed")]);
+    let mut out = vec![
+        choice("/holdown_kind", "Hold-down", g, &[("cast_strap", "Strap cast in the concrete"), ("rim_strap", "Cast-in strap past a rim joist"), ("screwed", "Bracket screwed to the post")])
+            .help("What holds the ends of the piers down.")
+            .example("A cast-in strap (STHD) on most houses; a bracket (HDUE) for more load or where the concrete is already there.")
+            .basis(SIMPSON),
+    ];
+    for (kind, value) in [(HoldownKind::CastStrap, "cast_strap"), (HoldownKind::RimStrap, "rim_strap"), (HoldownKind::Screwed, "screwed")] {
+        let mut m = choice("/holdown_model", "Model", g, &[])
+            .when(When::is("/holdown_kind", &[json!(value)]))
+            .help("The sheet picks the lightest that holds. Name one to check it.")
+            .example(match kind {
+                HoldownKind::CastStrap => "STHD14.",
+                HoldownKind::RimStrap => "STHD14RJ.",
+                HoldownKind::Screwed => "HDUE5-SDS3.",
+            })
+            .basis(SIMPSON);
+        if let Kind::Choice { options } = &mut m.kind {
+            options.push(Choice { value: Value::Null, label: "Sheet picks".into(), about: "The lightest of the table that holds the tension.".into() });
+            options.extend(kind.models().into_iter().map(|p| Choice {
+                value: json!(p.model),
+                label: p.model.clone(),
+                about: p.replaced_by.as_ref().map(|r| format!("An older model; the maker sells {r} in its place.")).unwrap_or_default(),
+            }));
+        }
+        out.push(m);
+    }
+    out.extend([
+        num("/stem_in", "Concrete thickness", g, "in", Dim::Length)
+            .symbol("tstem")
+            .when(cast())
+            .help("Of the foundation wall or stem the strap is cast into.")
+            .example("6 or 8.")
+            .basis(SIMPSON)
+            .note("Under 6 in. the table has no value. 8 in. holds far more at the end of a wall."),
+        choice("/holdown_place", "Where the strap stands", g, &[("end_of_wall", "End of the concrete"), ("corner", "Corner"), ("midwall", "Midwall")])
+            .when(cast())
+            .help("How much concrete stands beside the strap.")
+            .example("End of the concrete at a garage door where the stem stops; midwall where it runs on under the door.")
+            .basis(SIMPSON),
+        toggle("/cracked", "Cracked concrete", g)
+            .when(cast())
+            .help("Whether the concrete may crack at the strap.")
+            .example("Yes, unless you can show it stays in compression.")
+            .basis(SIMPSON),
+        choice("/strap_model", "Corner straps", g, &[])
+            .when(When::is("/method", &[json!("force_transfer")]))
+            .help("Straps across the corners of the openings. The sheet picks the lightest that holds.")
+            .example("MSTA30, 2,050 lb in Douglas fir-larch.")
+            .code(sdpws("4.3.5.2", "Force-transfer shear walls"))
+            .basis("Simpson straps, ICC-ES ESR-2105."),
+        opt("/delta_a_in", "Hold-down slip", g, "in", Dim::Length)
+            .symbol("Da")
+            .help("Stretch of the hold-down, its bolt and any crushing of the plate, at the load. For the deflection.")
+            .example("0.125. 0 leaves it out.")
+            .code(deflection()),
+    ]);
+    for i in out.iter_mut().filter(|i| i.path == "/strap_model") {
+        if let Kind::Choice { options } = &mut i.kind {
+            options.push(Choice { value: Value::Null, label: "Sheet picks".into(), about: "The lightest that holds.".into() });
+            options.extend(ses_wood::shearwall::anchors::strap_models().into_iter().map(|(model, load)| Choice { value: json!(model), label: model.clone(), about: format!("{load:.0} lb") }));
+        }
+    }
+    out
+}
+
+fn sized(path: &str, label: &str, group: &str, options: &[(f64, &str)]) -> InputSpec {
+    let mut i = choice(path, label, group, &[]);
+    if let Kind::Choice { options: list } = &mut i.kind {
+        list.extend(options.iter().map(|(v, l)| Choice { value: json!(v), label: l.to_string(), about: String::new() }));
+    }
+    i
 }
 
 fn anchorage() -> Vec<InputSpec> {
     let g = "anchorage";
+    let yields = || nds("Table 12.3.1A", "Yield limit equations");
     vec![
-        num("/delta_a_in", "Hold-down slip", g, "in", Dim::Length)
-            .symbol("Da")
-            .help("Stretch of the hold-down, its bolt and any crushing of the plate, at the load.")
-            .example("0.125. 0 leaves it out.")
-            .code(deflection()),
-        opt("/bolt_allowable_lb", "Allowable of one sill bolt", g, "lb", Dim::Force)
-            .symbol("Fbolt")
-            .help("ASD lateral value, adjusted for wind or seismic. Blank: the sill bolts are not checked.")
-            .example("860*1.6 for a 5/8 in. bolt in a DF-L 2x sill.")
-            .code(sdpws("4.3.6", "Construction requirements"))
-            .note("The example's 860 lb is NDS Table 12E, typed from memory. Read your own bolt's value."),
+        sized("/sill_bolt_dia_in", "Sill bolts", g, &[(0.5, "1/2 in"), (0.625, "5/8 in")])
+            .help("Cast-in anchor bolts through the sill plate.")
+            .example("1/2 in with 7 in of embedment; 5/8 in for more load.")
+            .code(yields()),
+        sized("/sill_in", "Sill plate", g, &[(1.5, "2x"), (2.5, "3x")])
+            .help("Thickness of the plate the bolts go through.")
+            .example("2x for walls sheathed on one side; 3x is usual with sheathing on both.")
+            .code(yields()),
         opt("/bolt_spacing_in", "Spacing of sill bolts", g, "in", Dim::Length)
             .symbol("sbolt")
-            .help("Centre to centre. Blank: the sill bolts are not checked.")
-            .example("4*12 for 4 ft.")
+            .help("Centre to centre. Blank: the widest usual spacing that holds, 48 in. at most.")
+            .example("32.")
             .code(sdpws("4.3.6", "Construction requirements")),
+        opt("/bolt_allowable_lb", "Allowable of one sill bolt", g, "lb", Dim::Force)
+            .symbol("Fbolt")
+            .help("ASD lateral value with CD in it. Blank: worked from the bolt, plate and concrete.")
+            .example("1,040 for a 1/2 in bolt in a 2x DF-L plate; or the value of a screw anchor from its report.")
+            .code(yields()),
+        own("embed", "lm", "Embedment", g, "in", Dim::Length).help("Of the sill bolts in the concrete.").example("7.").code(yields()),
+        own("fem", "Fem", "Concrete dowel bearing", g, "psi", Dim::Pressure).help("Bearing strength of the concrete against the bolt.").example("7500 for 2,500 psi concrete or stronger.").code(yields()),
+        own("fyb", "Fyb", "Bolt bending yield", g, "psi", Dim::Pressure).help("Bending yield strength of the bolt.").example("45000 for A307.").code(yields()),
     ]
 }
 
@@ -327,6 +436,7 @@ fn capacity() -> Vec<InputSpec> {
     const SHEATHING: &str = "It goes with the sheathing on the sheet when you type it. Other sheathing takes the table's value.";
     let asd = || sdpws("4.1.4", "Shear capacity");
     let slim = || sdpws("Table 4.3.4", "Maximum shear wall aspect ratios");
+    let narrow = || sdpws("4.3.3.2", "Aspect ratio factor");
     let two_sides = || When::is_not("/side_b/kind", &[Value::Null]);
     vec![
         own("vn_a", "vnA", "Nominal unit shear vn, side A", g, "plf", Dim::LineLoad)
@@ -367,12 +477,12 @@ fn capacity() -> Vec<InputSpec> {
         own("slim_w", "SlimW", "Narrow-pier factor, wind", g, "", Dim::Ratio)
             .help("On the wind capacity of piers taller than 2:1.")
             .example("1.25 - 0.125*3 for a pier of 3:1.")
-            .code(slim()),
+            .code(narrow())
+            .note("Piers alike take 1.25 − 0.125 h/b. Piers of different widths take 2b/h, which lets them share the shear by strength."),
         own("slim_e", "SlimE", "Narrow-pier factor, seismic", g, "", Dim::Ratio)
-            .help("On the seismic capacity of piers taller than 2:1. The sheet takes 2b/h of the narrowest pier.")
-            .example("2/3 for a pier of 3:1.")
-            .code(slim())
-            .note("SDPWS also has the factor 1.25 − 0.125 h/b. Compare both with your printed 4.3.3 and 4.3.4."),
+            .help("On the seismic capacity of piers taller than 2:1.")
+            .example("2/3 for a pier of 3:1 beside a wider one.")
+            .code(narrow()),
         own("co", "Co", "Perforated wall factor", g, "", Dim::Ratio)
             .when(When::is("/method", &[json!("perforated")]))
             .help("What the openings leave of the wall's capacity.")
@@ -382,11 +492,26 @@ fn capacity() -> Vec<InputSpec> {
             .help("The tallest a pier may be for its width.")
             .example("3.5 for blocked wood panels, 2 for gypsum.")
             .code(slim()),
-        own("zone_aspect", "Lhzone", "Force-transfer zone limit L/h", g, "", Dim::Ratio)
+        own("pier_min", "bmin", "Narrowest pier", g, "ft", Dim::Length)
             .when(When::is("/method", &[json!("force_transfer")]))
-            .help("Length over height of the sheathing above or below an opening.")
-            .example("3.5.")
+            .help("Of a force-transfer wall.")
+            .example("2.")
             .code(sdpws("4.3.5.2", "Force-transfer shear walls")),
+        own("portal_v", "Vleg", "Portal leg, seismic", g, "lb", Dim::Force)
+            .when(portal())
+            .help("ASD shear of each leg.")
+            .example("1125 for a 24 in. leg 10 ft tall.")
+            .basis("APA Technical Topic TT-100, Table 1."),
+        own("portal_w", "kWleg", "Portal factor for wind", g, "", Dim::Ratio)
+            .when(portal())
+            .help("On the leg's seismic value, for wind.")
+            .example("1.4.")
+            .basis("APA Technical Topic TT-100, Table 1 footnote."),
+        own("portal_t", "Tleg", "Portal hold-down", g, "lb", Dim::Force)
+            .when(portal())
+            .help("What the strap at each edge of each leg must hold.")
+            .example("3500.")
+            .basis("APA Technical Topic TT-100, Figure 1."),
     ]
 }
 
@@ -401,14 +526,43 @@ fn load_factors() -> Vec<InputSpec> {
             .help("Turns strength-level seismic into ASD.")
             .example("0.7*1.3 where redundancy ρ is 1.3.")
             .code(asce("2.4.5", "Basic combinations with seismic load effects")),
-        own("f_d", "fD", "Factor on dead load, resisting", g, "", Dim::Ratio)
+        own("f_d", "fD", "Dead resisting, with wind", g, "", Dim::Ratio)
             .help("On the dead load that holds the wall down.")
-            .example("0.6 - 0.14*1.0 for seismic uplift with SDS of 1.0; 0 to count no dead load.")
-            .code(asce("2.4.1", "Basic combinations"))
-            .note("The sheet does not take the vertical seismic part 0.14 SDS D by itself. Put it in here."),
-        own("f_dc", "fDc", "Factor on dead load, adding", g, "", Dim::Ratio)
+            .example("0.6; 0 to count no dead load.")
+            .code(asce("2.4.1", "Basic combinations")),
+        own("f_de", "fDe", "Dead resisting, with seismic", g, "", Dim::Ratio)
+            .help("The same, less the vertical seismic part.")
+            .example("0.6 - 0.14*1.0 for SDS of 1.0.")
+            .code(asce("2.4.5", "Basic combinations with seismic load effects")),
+        own("f_dc", "fDc", "Dead adding, with wind", g, "", Dim::Ratio)
             .help("On the dead load that adds to compression in the post.")
-            .example("1.0 + 0.14*1.0 for seismic with SDS of 1.0.")
+            .example("1.0.")
+            .code(asce("2.4.1", "Basic combinations")),
+        own("f_dce", "fDce", "Dead adding, with seismic", g, "", Dim::Ratio)
+            .help("The same, plus the vertical seismic part.")
+            .example("1.0 + 0.14*1.0 for SDS of 1.0.")
+            .code(asce("2.4.5", "Basic combinations with seismic load effects")),
+        own("end_off", "eoff", "Pier width less the arm", g, "in", Dim::Length)
+            .when(When::is("/method", &[json!("segmented"), json!("force_transfer")]))
+            .help("What the end posts and the hold-down take off the overturning arm.")
+            .example("6 for a bracket on a 3 in. post; 0 to use the whole width.")
+            .code(sdpws("4.3.6.1", "Framing requirements")),
+    ]
+}
+
+/// What acts on the wall beside the loads in the list.
+fn more_loads() -> Vec<InputSpec> {
+    let g = "loads";
+    vec![
+        opt("/sds", "SDS", g, "", Dim::Ratio)
+            .symbol("SDS")
+            .help("Design short-period acceleration. Vertical seismic takes 0.14 SDS off the dead load that holds the wall down.")
+            .example("0.667.")
+            .code(asce("2.4.5", "Basic combinations with seismic load effects")),
+        num("/uplift_plf", "Net roof uplift", g, "plf", Dim::LineLoad)
+            .symbol("wup")
+            .help("Wind uplift the roof framing puts on the wall, strength level, before any dead load is taken off.")
+            .example("0 where the roof is tied to other walls.")
             .code(asce("2.4.1", "Basic combinations")),
     ]
 }
@@ -420,6 +574,7 @@ fn post_factors() -> Vec<InputSpec> {
     vec![
         own("ft", "Ft", "Tension Ft", g, "psi", Dim::Pressure).help("Reference value, before the factors below.").example("575 for DF-L No.2.").code(t4a()).note(POST),
         own("fc", "Fc", "Compression Fc", g, "psi", Dim::Pressure).help("Along the grain, before the factors below.").example("1350 for DF-L No.2.").code(t4a()).note(POST),
+        own("fcp", "Fcp", "Plate bearing Fc⊥", g, "psi", Dim::Pressure).help("Of the sill plate under the end post.").example("625 for DF-L.").code(t4a()).note(POST),
         own("e", "E", "Modulus E", g, "psi", Dim::Pressure).help("Of the end posts, for the wall's deflection.").example("1600000 for DF-L No.2.").code(t4a()).note(POST),
         own("e_min", "Emin", "Modulus Emin", g, "psi", Dim::Pressure).help("For buckling.").example("580000 for DF-L No.2.").code(t4a()).note(POST),
         own("cd", "CD", "Load duration CD", g, "", Dim::Ratio).help("On Ft and Fc, for wind and seismic.").example("1.6 for ten minutes.").code(nds("Table 2.3.2", "Frequently used load duration factors")),
@@ -444,18 +599,27 @@ fn post_factors() -> Vec<InputSpec> {
 /// The checks an input moves.
 fn moves(path: &str, group: &str) -> &'static [&'static str] {
     let deflects = &["Drift"][..];
+    let ends = &["Hold-down", "Tension", "Compression", "Plate bearing", "Drift"][..];
     match path.strip_prefix("/own/").unwrap_or(path) {
-        "vn_a" | "vn_b" | "species" | "omega_w" | "omega_e" | "slim_w" | "slim_e" | "/g_override" => &["Shear"],
-        "ga_a" | "ga_b" | "/delta_a_in" => deflects,
-        "e" => deflects,
-        "f_d" | "ft" | "cm_t" | "cf_t" | "/end_post_hole_area_in2" => &["Tension"],
-        "f_dc" | "fc" | "e_min" | "cm_c" | "cf_c" | "c" | "cp" | "/end_post_unbraced_ft" => &["Compression"],
-        "cd" | "ct" => &["Tension", "Compression"],
-        "co" => &["Shear", "Compression", "Anchorage", "Drift"],
-        "aspect" | "zone_aspect" => &[],
+        "vn_a" | "vn_b" | "species" | "omega_w" | "omega_e" | "slim_w" | "slim_e" | "/g_override" | "/studs_16" => &["Shear"],
+        "portal_v" | "portal_w" => &["Shear", "Drift"],
+        "ga_a" | "ga_b" | "/delta_a_in" | "e" => deflects,
+        "f_d" | "f_de" | "/uplift_plf" => &["Hold-down", "Tension", "Drift"],
+        "/sds" => ends,
+        "end_off" | "portal_t" => ends,
+        "f_dc" | "f_dce" => &["Compression", "Plate bearing"],
+        "ft" | "cm_t" | "cf_t" | "/end_post_hole_area_in2" => &["Tension"],
+        "fc" | "e_min" | "cm_c" | "cf_c" | "c" | "cp" | "/end_post_unbraced_ft" => &["Compression"],
+        "fcp" => &["Plate bearing"],
+        "cd" => &["Tension", "Compression", "Anchorage"],
+        "ct" => &["Tension", "Compression"],
+        "co" => &["Shear", "Hold-down", "Tension", "Compression", "Plate bearing", "Anchorage", "Drift"],
+        "aspect" | "pier_min" | "/portal_height_ft" => &["Aspect ratio"],
+        "/strap_model" => &["Straps"],
         _ => match group {
             "side_a" | "side_b" => &["Shear", "Drift"],
-            "post" => &["Tension", "Compression", "Drift"],
+            "post" => &["Hold-down", "Tension", "Compression", "Plate bearing", "Drift"],
+            "holdown" => &["Hold-down", "Drift"],
             "anchorage" => &["Anchorage"],
             "drift" => deflects,
             _ => ALL,
@@ -470,10 +634,11 @@ pub fn schema() -> Schema {
         Group::new("loads", "Loads (strength level)").view("loads").note(
             "Wind and seismic are strength level, in pounds at the top of the wall. Dead is plf and resists overturning. Add a building surface, link a diaphragm line, or label the story and enter its load types.",
         ),
-        Group::new("side_a", "Side A sheathing"),
-        Group::new("side_b", "Side B sheathing"),
+        Group::new("side_a", "Side A sheathing").when(panels()),
+        Group::new("side_b", "Side B sheathing").when(panels()),
         Group::new("post", "End posts and framing"),
-        Group::new("anchorage", "Anchorage"),
+        Group::new("holdown", "Hold-downs and straps").note("The sheet picks the lightest of the maker's table that holds, and the results list the others."),
+        Group::new("anchorage", "Sill bolts"),
         Group::new("drift", "Seismic drift").note("The check runs once all three are filled in."),
         Group::new("capacity", "Sheathing capacity factors and limits")
             .folded()
@@ -485,9 +650,12 @@ pub fn schema() -> Schema {
     for card in [
         method(),
         geometry(),
+        more_loads(),
         side("a", "side_a"),
+        vec![studs_16()],
         side("b", "side_b"),
         post(),
+        holdown(),
         anchorage(),
         drift(),
         capacity(),
@@ -509,7 +677,7 @@ pub fn schema() -> Schema {
         layout: Some(Layout {
             columns: vec![
                 ids(&["method", "geometry", "side_a", "side_b", "capacity"]),
-                ids(&["loads", "post", "anchorage", "drift", "postfactors", "loadfactors"]),
+                ids(&["loads", "post", "holdown", "anchorage", "drift", "postfactors", "loadfactors"]),
             ],
             sketch: SketchPlace::Top,
         }),

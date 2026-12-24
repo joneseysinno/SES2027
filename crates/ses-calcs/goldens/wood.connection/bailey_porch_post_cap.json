@@ -1,0 +1,470 @@
+{
+  "method": "wood.connection",
+  "version": "1.0.0",
+  "input": {
+    "asce7": "asce-7-22",
+    "base_bolts": false,
+    "beam_ends": false,
+    "bolt": "5/8",
+    "carrier_t_in": 3.5,
+    "count": 1.0,
+    "direction": "least",
+    "double_shear": false,
+    "edge_in": 2.5,
+    "end_grain": false,
+    "end_in": 5.0,
+    "fastener": "nail",
+    "forces": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "lb",
+            "value": 1812.0
+          },
+          {
+            "load": "snow",
+            "unit": "lb",
+            "value": 5964.0
+          },
+          {
+            "load": "roof_live",
+            "unit": "lb",
+            "value": 2218.0
+          }
+        ],
+        "label": "Force on the joint",
+        "source": "entered"
+      }
+    ],
+    "i_joist": false,
+    "kind": "post_cap",
+    "lag": "3/8",
+    "lateral_e_lb": 0.0,
+    "lateral_w_lb": 0.0,
+    "layout": "group",
+    "length_in": 4.0,
+    "loads": {
+      "loads": []
+    },
+    "main": "wood",
+    "main_angle": 0.0,
+    "main_t_in": 3.5,
+    "main_w_in": 5.5,
+    "member_b_in": 3.5,
+    "member_d_in": 9.25,
+    "model": "",
+    "moisture": "dry",
+    "nail": "10d common",
+    "per_row": 3.0,
+    "post_b_in": 5.5,
+    "post_d_in": 5.5,
+    "pull": [
+      {
+        "cases": [
+          {
+            "load": "wind",
+            "unit": "lb",
+            "value": 4180.0
+          }
+        ],
+        "label": "Uplift",
+        "source": "entered"
+      }
+    ],
+    "row_spacing_in": 2.5,
+    "rows": 1.0,
+    "run_ft": 10.0,
+    "screw": "#10",
+    "side": "wood",
+    "side_angle": 90.0,
+    "side_species": "DougFirLarch",
+    "side_t_in": 1.5,
+    "side_w_in": 9.25,
+    "spacing_in": 3.0,
+    "species": "DougFirLarch",
+    "temperature": "to100",
+    "toe_nail": false,
+    "toward_edge": false,
+    "toward_end": true
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "combos": [
+        {
+          "capacity": [
+            24065.0,
+            3816.5625,
+            0.0
+          ],
+          "cd": 0.9,
+          "cite": "ASCE 7-22 2.4.1 (1)",
+          "demand": [
+            1812.0,
+            0.0,
+            0.0
+          ],
+          "name": "D",
+          "ratio": 0.07529607313525867
+        },
+        {
+          "capacity": [
+            24065.0,
+            4240.625,
+            0.0
+          ],
+          "cd": 1.0,
+          "cite": "ASCE 7-22 2.4.1 (2)",
+          "demand": [
+            1812.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + L",
+          "ratio": 0.07529607313525867
+        },
+        {
+          "capacity": [
+            24065.0,
+            5300.78125,
+            0.0
+          ],
+          "cd": 1.25,
+          "cite": "ASCE 7-22 2.4.1 (3 Lr)",
+          "demand": [
+            4030.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + Lr",
+          "ratio": 0.16746312071473093
+        },
+        {
+          "capacity": [
+            24065.0,
+            4876.718749999999,
+            0.0
+          ],
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (3 S)",
+          "demand": [
+            5986.8,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.7S",
+          "ratio": 0.24877623104093083
+        },
+        {
+          "capacity": [
+            24065.0,
+            5300.78125,
+            0.0
+          ],
+          "cd": 1.25,
+          "cite": "ASCE 7-22 2.4.1 (4 Lr)",
+          "demand": [
+            3475.5,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.75L + 0.75Lr",
+          "ratio": 0.14442135881986287
+        },
+        {
+          "capacity": [
+            24065.0,
+            4876.718749999999,
+            0.0
+          ],
+          "cd": 1.15,
+          "cite": "ASCE 7-22 2.4.1 (4 S)",
+          "demand": [
+            4943.1,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.75L + 0.525S",
+          "ratio": 0.20540619156451279
+        },
+        {
+          "capacity": [
+            24065.0,
+            6785.0,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (5)",
+          "demand": [
+            0.0,
+            696.0,
+            0.0
+          ],
+          "name": "D + 0.6W",
+          "ratio": 0.10257921886514369
+        },
+        {
+          "capacity": [
+            24065.0,
+            6785.0,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 Lr)",
+          "demand": [
+            1594.5,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.75L + 0.75Lr + 0.45W",
+          "ratio": 0.06625805111157282
+        },
+        {
+          "capacity": [
+            24065.0,
+            6785.0,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (6 S)",
+          "demand": [
+            3062.1000000000004,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.75L + 0.525S + 0.45W",
+          "ratio": 0.12724288385622273
+        },
+        {
+          "capacity": [
+            24065.0,
+            6785.0,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.1 (7)",
+          "demand": [
+            0.0,
+            1420.8,
+            0.0
+          ],
+          "name": "0.6D + 0.6W",
+          "ratio": 0.20940309506263816
+        },
+        {
+          "capacity": [
+            24065.0,
+            6785.0,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.5 (8)",
+          "demand": [
+            1812.0,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.7E",
+          "ratio": 0.07529607313525867
+        },
+        {
+          "capacity": [
+            24065.0,
+            6785.0,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.5 (9)",
+          "demand": [
+            2408.4,
+            0.0,
+            0.0
+          ],
+          "name": "D + 0.75L + 0.1S + 0.525E",
+          "ratio": 0.10007895283606898
+        },
+        {
+          "capacity": [
+            24065.0,
+            6785.0,
+            0.0
+          ],
+          "cd": 1.6,
+          "cite": "ASCE 7-22 2.4.5 (10)",
+          "demand": [
+            1087.2,
+            0.0,
+            0.0
+          ],
+          "name": "0.6D + 0.7E",
+          "ratio": 0.04517764388115521
+        }
+      ],
+      "hardware": {
+        "at": "",
+        "bears": false,
+        "facts": [
+          [
+            "Beam width inside",
+            "3.625 in"
+          ],
+          [
+            "Beam",
+            "runs over the post"
+          ]
+        ],
+        "fasteners": "(16) and (14) 1/4 x 2 1/2 SDS screws, beam and post",
+        "kept": 1.0,
+        "loads": [
+          [
+            24065.0,
+            3816.5625,
+            0.0
+          ],
+          [
+            24065.0,
+            4240.625,
+            0.0
+          ],
+          [
+            24065.0,
+            4876.718749999999,
+            0.0
+          ],
+          [
+            24065.0,
+            5300.78125,
+            0.0
+          ],
+          [
+            24065.0,
+            6785.0,
+            0.0
+          ]
+        ],
+        "model": "CCQ46SDS2.5",
+        "n": 1.0,
+        "picked": true,
+        "source": "Simpson Strong-Tie C-C-2026 p. 99"
+      },
+      "items": [
+        {
+          "capacity": 24065.0,
+          "combo": "D + 0.7S",
+          "demand": 5986.8,
+          "name": "Download",
+          "ratio": 0.24877623104093083,
+          "unit": "lb"
+        },
+        {
+          "capacity": 6785.0,
+          "combo": "0.6D + 0.6W",
+          "demand": 1420.8,
+          "name": "Uplift",
+          "ratio": 0.20940309506263816,
+          "unit": "lb"
+        }
+      ],
+      "label": "CCQ46SDS2.5",
+      "main": [
+        1812.0,
+        0.0,
+        5964.0,
+        2218.0,
+        0.0,
+        0.0
+      ],
+      "notes": [
+        "Loads are from Simpson Strong-Tie C-C-2026 p. 99. They hold with every fastener listed: (16) and (14) 1/4 x 2 1/2 SDS screws, beam and post.",
+        "The anchor into the concrete and the post itself must carry the uplift too."
+      ],
+      "passes": true,
+      "pull": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        4180.0,
+        0.0
+      ],
+      "ratio": 0.24877623104093083,
+      "steps": [
+        {
+          "check": null,
+          "formula": "P = Σk(download − uplift);  uplift where P < 0",
+          "n": "1",
+          "note": "Dead load works against uplift only by the 0.6 of its combination.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "ASD load combinations"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factors"
+            }
+          ],
+          "result": "largest download 5,987 lb (D + 0.7S);  largest uplift 1,421 lb (0.6D + 0.6W)",
+          "subst": "force: D 1,812 lb, S 5,964 lb, Lr 2,218 lb;  uplift: W 4,180 lb",
+          "title": "Forces on the connection"
+        },
+        {
+          "check": null,
+          "formula": "made for this post and beam size",
+          "n": "2",
+          "note": "Picked by the sheet: of the models that fit and hold every combination, the one with the least to spare.",
+          "refs": [],
+          "result": "CCQ46SDS2.5: (16) and (14) 1/4 x 2 1/2 SDS screws, beam and post;  Beam width inside: 3.625 in;  Beam: runs over the post",
+          "subst": "beam 3.5 in wide, post 5.5 × 5.5 in",
+          "title": "Connector"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.24877623104093083,
+            "text": "5,987 ≤ 24,065 lb"
+          },
+          "formula": "capacity = number × maker's load at this duration;  force/capacity ≤ 1",
+          "n": "3",
+          "note": "The maker allows no increase for a short load on a download.",
+          "refs": [],
+          "result": "5,987 lb against 24,065 lb",
+          "subst": "1 × 24,065 lb = 24,065 lb  (snow; Simpson Strong-Tie C-C-2026 p. 99)",
+          "title": "Download, D + 0.7S"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.20940309506263816,
+            "text": "1,421 ≤ 6,785 lb"
+          },
+          "formula": "capacity = number × maker's load at this duration;  force/capacity ≤ 1",
+          "n": "4",
+          "note": "The maker's load is for wind and seismic, with no further increase. A longer load takes CD/1.6 of it.",
+          "refs": [],
+          "result": "1,421 lb against 6,785 lb",
+          "subst": "1 × 6,785 lb = 6,785 lb  (wind or seismic; Simpson Strong-Tie C-C-2026 p. 99)",
+          "title": "Uplift, 0.6D + 0.6W"
+        }
+      ]
+    },
+    "governing": [
+      {
+        "label": "Download",
+        "ratio": 0.24877623104093083,
+        "ok": true
+      },
+      {
+        "label": "Uplift",
+        "ratio": 0.20940309506263816,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

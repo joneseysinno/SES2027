@@ -331,11 +331,14 @@ fn seismic_pod(c: &DesignCriteria, frame: &Frame) -> SheetPod {
                 .value_of("seismic.ie"),
         ),
     }
-    let mut notes = Vec::new();
-    match &c.seismic {
-        None => notes.push("Look up the USGS design values to fill this pod.".into()),
+    frame.at("Seismic");
+    let motion = c.motion_in(frame);
+    let mut notes = motion.notes;
+    match &motion.values {
+        None if c.seismic.is_none() => notes = vec!["Look up the USGS design values to fill this pod.".into()],
+        None => {}
         Some(s) => {
-            let src = "USGS";
+            let src = motion.source;
             let mapped = frame.cite("ASCE 7", "11.4.2");
             let mce = frame.cite("ASCE 7", "11.4.4");
             let design = frame.cite("ASCE 7", "11.4.5");
@@ -343,14 +346,29 @@ fn seismic_pod(c: &DesignCriteria, frame: &Frame) -> SheetPod {
             let n = |key: &str, sym: &str, label: &str, v: f64, unit: &str, cite: &Option<Cite>, concept: &str| {
                 SheetLine::num(key, sym, label, v, unit, src).cite(cite.clone()).value_of(concept)
             };
-            lines.push(n("seismic/ss", "SS", "Mapped short-period acceleration", s.ss, "g", &mapped, "seismic.ss"));
-            lines.push(n("seismic/s1", "S1", "Mapped 1-second acceleration", s.s1, "g", &mapped, "seismic.s1"));
+            // Zero is "not typed" for the values nothing else is worked from.
+            if s.ss > 0.0 {
+                lines.push(n("seismic/ss", "SS", "Mapped short-period acceleration", s.ss, "g", &mapped, "seismic.ss"));
+            }
+            if s.s1 > 0.0 {
+                lines.push(n("seismic/s1", "S1", "Mapped 1-second acceleration", s.s1, "g", &mapped, "seismic.s1"));
+            }
+            for (key, sym, label, v, table, concept) in [
+                ("seismic/fa", "Fa", "Short-period site coefficient", motion.fa, "Table 11.4-1", "seismic.fa"),
+                ("seismic/fv", "Fv", "1-second site coefficient", motion.fv, "Table 11.4-2", "seismic.fv"),
+            ] {
+                if let Some(v) = v {
+                    lines.push(SheetLine::num(key, sym, label, v, "", format!("Site Class {}", c.site.site_class.id())).cite(frame.cite("ASCE 7", table)).value_of(concept));
+                }
+            }
             lines.push(n("seismic/sms", "SMS", "MCER short-period acceleration", s.sms, "g", &mce, "seismic.sms"));
             lines.push(n("seismic/sm1", "SM1", "MCER 1-second acceleration", s.sm1, "g", &mce, "seismic.sm1"));
             lines.push(n("seismic/sds", "SDS", "Design short-period acceleration", s.sds, "g", &design, "seismic.sds"));
             lines.push(n("seismic/sd1", "SD1", "Design 1-second acceleration", s.sd1, "g", &design, "seismic.sd1"));
             lines.push(n("seismic/tl", "TL", "Long-period transition period", s.tl, "s", &spectrum, "seismic.tl"));
-            lines.push(n("seismic/pgam", "PGAM", "MCEG peak ground acceleration", s.pgam, "g", &frame.cite("ASCE 7", "Eq. 11.8-1"), "seismic.pgam"));
+            if s.pgam > 0.0 {
+                lines.push(n("seismic/pgam", "PGAM", "MCEG peak ground acceleration", s.pgam, "g", &frame.cite("ASCE 7", "Eq. 11.8-1"), "seismic.pgam"));
+            }
             for (loc, from, mapped, name, given) in [("Eq. 11.4-3", "SMS", s.sms, "SDS", s.sds), ("Eq. 11.4-4", "SM1", s.sm1, "SD1", s.sd1)] {
                 if let Ok(v) = frame.eval_at("ASCE 7", loc, &[(from, mapped)])
                     && (v.value - given).abs() > 0.01 * v.value.abs().max(given.abs())
@@ -358,7 +376,9 @@ fn seismic_pod(c: &DesignCriteria, frame: &Frame) -> SheetPod {
                     notes.push(format!("{name} {given:.3} g is not 2/3 of {from}: {loc} gives {:.3} g. Check where the values came from.", v.value));
                 }
             }
-            if let Some(sdc) = sdc_of(c, frame, s)
+            // A mapped value left blank is not a very low one.
+            let known = |v: f64| (v > 0.0).then_some(v);
+            if let Some(sdc) = crate::seismic_motion::design_category(frame, c.site.risk_category, known(s.ss), known(s.s1), s.sds, s.sd1)
                 && !s.sdc.trim().is_empty()
                 && sdc != s.sdc.trim()
             {
@@ -371,26 +391,6 @@ fn seismic_pod(c: &DesignCriteria, frame: &Frame) -> SheetPod {
         }
     }
     SheetPod { id: "seismic".into(), title: "Seismic".into(), lines, notes }
-}
-
-/// The seismic design category of 11.6: the more severe of Tables 11.6-1 and
-/// 11.6-2, or E (F in Risk Category IV) where S1 is 0.75 or more.
-fn sdc_of(c: &DesignCriteria, frame: &Frame, s: &crate::site::SeismicSnapshot) -> Option<&'static str> {
-    let iv = c.site.risk_category.id() == "IV";
-    if s.s1 >= 0.75 {
-        return Some(if iv { "F" } else { "E" });
-    }
-    let rank = |loc: &str, v: f64| {
-        let (_, t) = frame.table("ASCE 7", loc)?;
-        t.rows
-            .iter()
-            .filter(|r| r.keys.first().is_some_and(|k| (k == "IV") == iv))
-            .filter(|r| r.keys.get(1).and_then(|k| k.parse::<f64>().ok()).is_some_and(|from| v >= from))
-            .filter_map(|r| r.values.first().copied().flatten())
-            .reduce(f64::max)
-    };
-    let worst = rank("Table 11.6-1", s.sds)?.max(rank("Table 11.6-2", s.sd1)?);
-    ["A", "B", "C", "D"].get(worst as usize - 1).copied()
 }
 
 fn soil_pod(c: &DesignCriteria, frame: &Frame) -> SheetPod {

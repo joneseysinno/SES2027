@@ -1,6 +1,6 @@
 {
   "method": "wood.shear_transfer",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "input": {
     "asce7": "asce-7-22",
     "clip": "A35",
@@ -25,7 +25,7 @@
       "governs": "wind",
       "items": [
         {
-          "capacity": 267.16487845137715,
+          "capacity": 276.75365734931336,
           "cites": [
             "code:nds-2024/12.3",
             "code:nds-2024/Table 12.3.1A",
@@ -35,7 +35,7 @@
           ],
           "demand": 100.0,
           "name": "Sheathing to blocking, edge nails",
-          "ratio": 0.3743006961830111,
+          "ratio": 0.36133217157011893,
           "unit": "plf"
         },
         {
@@ -55,7 +55,7 @@
         "d": 0.148,
         "fem": 4636.7416229997125,
         "fes": 3364.238545240418,
-        "fyb": 80000.0,
+        "fyb": 90000.0,
         "governs": "IIIs",
         "lm": 2.28125,
         "ls": 0.71875,
@@ -74,19 +74,19 @@
           ],
           [
             "IIIm",
-            231.52578630119785
+            232.4935701903171
           ],
           [
             "IIIs",
-            83.48902451605535
+            86.48551792166042
           ],
           [
             "IV",
-            101.52625254692516
+            107.68485246658315
           ]
         ],
         "rd": 2.2,
-        "z": 83.48902451605535
+        "z": 86.48551792166042
       },
       "nails_per_ft": 2.0,
       "notes": [
@@ -95,18 +95,18 @@
         "Some ASCE 7 rows are still marked to verify in the code library."
       ],
       "passes": true,
-      "ratio": 0.3743006961830111,
+      "ratio": 0.36133217157011893,
       "row_e": "ASCE 7-22 2.4.5 (10)",
       "row_w": "ASCE 7-22 2.4.1 (7)",
       "v": 100.0,
       "v_e": 87.5,
       "v_w": 100.0,
-      "z_adj": 133.58243922568857
+      "z_adj": 138.37682867465668
     },
     "governing": [
       {
         "label": "Sheathing to blocking, edge nails",
-        "ratio": 0.3743006961830111,
+        "ratio": 0.36133217157011893,
         "ok": true
       },
       {

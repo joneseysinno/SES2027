@@ -177,6 +177,25 @@ impl WeightPiece {
     }
 }
 
+/// The design force of one diaphragm (12.10.1.1), strength level.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DiaphragmForce {
+    /// The story table's level id, or `level-1` from the drawn building.
+    pub id: String,
+    pub name: String,
+    pub elevation_ft: f64,
+    /// Weight that moves with the diaphragm, kips.
+    pub wpx_kips: f64,
+    /// Its share, by weight, of the force at its height, kips: what it
+    /// gives the shear walls below it.
+    pub fx_kips: f64,
+    pub fpx_kips: f64,
+    /// Fpx / wpx, the coefficient the diaphragm sheet asks for.
+    pub cpx: f64,
+    /// Which rule sets it: `12.10-1`, `minimum`, `maximum` or `Fx`.
+    pub governs: String,
+}
+
 /// One level of the building: elevation and seismic weight.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Level {
@@ -194,6 +213,9 @@ pub struct SeismicBuildingSheet {
     pub pods: Vec<SheetPod>,
     pub views: Vec<View>,
     pub levels: Vec<Level>,
+    /// Every diaphragm's design force, lowest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diaphragms: Vec<DiaphragmForce>,
     /// Every building part and added component as psf × area.
     #[serde(default)]
     pub pieces: Vec<WeightPiece>,
@@ -713,24 +735,14 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     let mut notes = Vec::new();
     let mut out = SeismicBuildingSheet::default();
     let from_stories = c.seismic_building.weight_from == WeightFrom::Stories;
-    if from_stories && c.seismic_building.levels.is_empty() {
-        notes.push("Add a level to the story table (or take the weight from the drawn building).".into());
-        out.notes = notes;
-        return out;
-    }
-    if !from_stories && c.building.blocks.is_empty() {
-        notes.push("Draw the building in Drafting (Building parts) to get seismic weights and forces.".into());
-        out.notes = notes;
-        return out;
-    }
-    let Some(sp) = c.seismic.as_ref() else {
-        notes.push("Look up the seismic values on Site criteria first.".into());
-        out.notes = notes;
-        return out;
-    };
+    frame.at("Ground motion");
+    let motion = c.motion_in(frame);
+    notes.extend(motion.notes);
+    let sp = motion.values;
     let sb = &c.seismic_building;
     let rc = c.site.risk_category.id();
     let cite = |loc: &str| frame.cite(F, loc);
+    frame.at("System");
     let ie = frame.lookup(F, "Ie", &[rc]).map_or(c.site.risk_category.seismic_importance(), |x| x.value);
     // The system is a project-wide pick on Building criteria (ADR 0047),
     // which also publishes R, Ω0 and Cd as values; here they are shown.
@@ -744,7 +756,10 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     let r = cited(factors.r);
     let om = factors.omega0_used.map(cited);
     let cd = factors.cd.map(cited);
-    let rho = sb.rho.unwrap_or_else(|| rho_default(&sp.sdc));
+    // The table row the factors come from, kept for the sheet's work.
+    let _ = frame.lookup_at(F, "Table 12.2-1", "Rsys", &[system.as_str()]);
+    let sdc = sp.as_ref().map(|s| s.sdc.clone()).unwrap_or_default();
+    let rho = sb.rho.unwrap_or_else(|| rho_default(&sdc));
     let mut sys_lines = vec![
         SheetLine::text("seismic_building/system", "Seismic force-resisting system", crate::definitions::library().criterion(crate::building_criteria::ids::SEISMIC_SYSTEM).map_or_else(|| system.replace('_', " "), |d| d.label_of(&system)), "Building criteria").cite(Some(r.cite.clone())),
         SheetLine::num("seismic_building/r", "R", "Response modification coefficient", r.value, "", "Table 12.2-1").cite(Some(r.cite.clone())),
@@ -756,14 +771,44 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
         sys_lines.push(SheetLine::num("seismic_building/cd", "Cd", "Deflection amplification factor", cd.value, "", "Table 12.2-1").cite(Some(cd.cite.clone())));
     }
     sys_lines.push(SheetLine::num("seismic_building/ie", "Ie", "Importance factor", ie, "", format!("Risk Category {rc}")));
-    sys_lines.push(
-        SheetLine::num("seismic_building/rho", "ρ", "Redundancy factor", rho, "", if sb.rho.is_some() { "entered".to_string() } else { format!("SDC {}", sp.sdc) })
-            .cite(cite("12.3.4"))
-            .value_of("seismic.rho"),
-    );
+    if sb.rho.is_some() || sp.is_some() {
+        sys_lines.push(
+            SheetLine::num("seismic_building/rho", "ρ", "Redundancy factor", rho, "", if sb.rho.is_some() { "entered".to_string() } else { format!("SDC {sdc}") })
+                .cite(cite("12.3.4"))
+                .value_of("seismic.rho"),
+        );
+    }
     out.pods.push(SheetPod { id: "system".into(), title: "System".into(), lines: sys_lines, notes: vec![] });
+    let mut missing = false;
+    if from_stories && sb.levels.is_empty() {
+        notes.push("Add a level to the story table (or take the weight from the drawn building).".into());
+        missing = true;
+    }
+    if !from_stories && c.building.blocks.is_empty() {
+        notes.push("Draw the building in Drafting (Building parts) to get seismic weights and forces.".into());
+        missing = true;
+    }
+    let Some(sp) = sp.filter(|_| !missing) else {
+        out.notes = notes;
+        return out;
+    };
+    // Shown again here so the sheet stands alone; Site criteria publishes them.
+    let gm = |key: &str, sym: &str, label: &str, v: f64, loc: &str| {
+        SheetLine::num(&format!("seismic_building/{key}"), sym, label, v, "g", "Site criteria").cite(cite(loc))
+    };
+    out.pods.push(SheetPod {
+        id: "motion".into(),
+        title: "Ground motion".into(),
+        lines: vec![
+            gm("sds", "SDS", "Design short-period acceleration", sp.sds, "Eq. 11.4-3"),
+            gm("sd1", "SD1", "Design 1-second acceleration", sp.sd1, "Eq. 11.4-4"),
+            SheetLine::text("seismic_building/sdc", "Seismic design category", sp.sdc.clone(), format!("Risk Category {rc}")).cite(cite("11.6")),
+        ],
+        notes: vec![],
+    });
 
     // Weight.
+    frame.at("Seismic weight");
     let pf = crate::sheet::flat_roof(c, frame).governing;
     let a = c.site.elevation_ft.unwrap_or(0.0) / 1000.0;
     // Bundle-wide so Utah §1613.1.1 overrides ASCE 12.7.2 for pws.
@@ -795,7 +840,13 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
             .map(|l| l.name.as_str())
             .filter(|n| !n.is_empty())
             .collect();
-        names.join(" / ")
+        // A slash would print as a fraction, and a list of roofs as a paragraph.
+        match names.as_slice() {
+            [] => String::new(),
+            [one] => one.to_string(),
+            [a, b] => format!("{a} and {b}"),
+            many => format!("{} diaphragms", many.len()),
+        }
     };
     let level_label = |i: usize, e: f64| -> String {
         let n = level_name(e);
@@ -803,6 +854,7 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     };
     let w_lb: f64 = lv.iter().map(|l| l.1).sum();
     let w = w_lb / 1000.0;
+    weight_steps(c, frame, &pieces, &out.items, &lv);
     let mut wl = Vec::new();
     if let Some(p) = &pws {
         let snow_src = if p.cite.edition.starts_with("Utah") {
@@ -831,6 +883,7 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
             vec![
                 "Each row is its component's effective psf times the area typed for it at that level. The effective psf is the Building loads dead load, plus the roof snow share on roof components, partitions on floor components, and 25% of live load on rows marked storage.".into(),
                 "Type a wall's area as its length times the height tributary to the level (usually half the story above and half the story below).".into(),
+                "Roofs of one story sit at one height. Give a 9 ft wing and a 14 ft great room the same height above the base (the mean roof height): two heights make them two stories in 12.8.3, which takes force off the lower roof. Keep them as two levels at that height to get each one's diaphragm force.".into(),
                 "Snow joins W only where the code says (ASCE 7-16: pf over 30 psf; ASCE 7-22: over 45 psf; Utah: the elevation formula above the same threshold). It is not added at a lower pf.".into(),
             ]
         } else {
@@ -842,6 +895,7 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     out.pieces = pieces;
 
     // 12.8 ELF.
+    frame.at("Equivalent lateral force (12.8)");
     let hn = lv.last().map_or(0.0, |l| l.0);
     let ps = |o: &str| frame.lookup_at(F, "Table 12.8-2", o, &[sb.period_structure.as_str()]).map(|x| x.value).unwrap_or(if o == "Ctp" { 0.02 } else { 0.75 });
     let t = frame.eval_at(F, "Eq. 12.8-7", &[("Ctp", ps("Ctp")), ("x", ps("x")), ("hn", hn)]).ok();
@@ -850,7 +904,18 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     let ev = |loc: &str| frame.eval_at(F, loc, &vars).ok();
     let mut cs = ev("Eq. 12.8-2");
     let mut cs_from = "SDS / (R/Ie)".to_string();
-    let upper = if tv <= sp.tl { ev("Eq. 12.8-3") } else { ev("Eq. 12.8-4") };
+    // 7-16 on Site Class D with S1 at 0.2 g or more (11.4.8, exception 2):
+    // the plateau runs to 1.5 TS, and 1.5 times the falling branch past it.
+    let long_plateau = crate::seismic_motion::has_site_coefficients(frame) && matches!(c.site.site_class, SiteClass::D | SiteClass::Default) && sp.s1 >= 0.2;
+    let upper = if long_plateau && tv <= 1.5 * sp.sd1 / sp.sds { None } else if tv <= sp.tl { ev("Eq. 12.8-3") } else { ev("Eq. 12.8-4") };
+    let upper = upper.map(|u| {
+        if !long_plateau {
+            return u;
+        }
+        let v = 1.5 * u.value;
+        hand(frame, "11.4.8", "Cs", "Cs = 1.5*Cs(12.8-3 or 12.8-4)", format!("Cs = 1.5*{}", ses_calc::page_sheet::fmt_num(u.value)), v);
+        crate::frame::Cited { value: v, ..u }
+    });
     if let (Some(c0), Some(u)) = (&cs, &upper) {
         if u.value < c0.value {
             cs = Some(u.clone());
@@ -913,10 +978,13 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
         id: "elf".into(),
         title: "Equivalent lateral force (12.8)".into(),
         lines: el,
-        notes: vec!["Period T is the approximate Ta (Cu Ta not used, which is conservative).".into()],
+        notes: std::iter::once("Period T is the approximate Ta (Cu Ta not used, which is conservative).".to_string())
+            .chain(long_plateau.then(|| "Site Class D with S1 at 0.2 g or more: Cs follows 11.4.8, exception 2, so no site hazard analysis is needed. The short-period plateau is used up to 1.5 TS.".to_string()))
+            .collect(),
     });
 
     // 12.14 simplified.
+    frame.at("Simplified alternative (12.14)");
     // The story table's levels in W are the stories; else Building criteria's count.
     let stories = if from_stories { (lv.len() as u32).max(1) } else { c.stories() };
     let why_not = simplified_limits(c, stories);
@@ -952,6 +1020,7 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     });
 
     // Design values.
+    frame.at("Design forces");
     let simple = sb.use_simplified && why_not.is_empty() && v_simple.is_some();
     let (v, fx, procedure) = if simple {
         (v_simple.clone(), fx_simple, "Simplified alternative (12.14)")
@@ -964,8 +1033,13 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     let mut dl = vec![SheetLine::text("seismic_building/procedure", "Procedure", procedure, if sb.use_simplified { "entered" } else { "default" })];
     if let Some(v) = &v {
         dl.push(SheetLine::num("seismic_building/v", "V", "Design base shear", v.value, "kips", procedure).cite(Some(v.cite.clone())).value_of("seismic.base_shear"));
-        hand(frame, "2.4.5", "0.7 V", "0.7 V = 0.7*V", format!("0.7 V = 0.7*{}", ses_calc::page_sheet::fmt_num(v.value)), 0.7 * v.value);
-        dl.push(SheetLine::num("seismic_building/v_asd", "0.7 V", "Base shear for ASD", 0.7 * v.value, "kips", "0.7E").cite(cite("2.4.5")));
+        // Simplified: 12.14.3.1.1 takes E = QE, with no redundancy factor.
+        let rho_v = if simple { 1.0 } else { rho };
+        let n = ses_calc::page_sheet::fmt_num;
+        hand(frame, "Eq. 12.4-3", "Eh", "Eh = ρ*V", format!("Eh = {}*{}", n(rho_v), n(v.value)), rho_v * v.value);
+        dl.push(SheetLine::num("seismic_building/eh", "Eh", "Horizontal seismic load effect at the base", rho_v * v.value, "kips", if simple { "ρ is 1.0 in 12.14" } else { "ρ V" }).cite(cite("Eq. 12.4-3")));
+        hand(frame, "2.4.5", "0.7 Eh", "0.7 Eh = 0.7*Eh", format!("0.7 Eh = 0.7*{}", n(rho_v * v.value)), 0.7 * rho_v * v.value);
+        dl.push(SheetLine::num("seismic_building/v_asd", "0.7 Eh", "Base shear for ASD, ρ included", 0.7 * rho_v * v.value, "kips", "0.7E").cite(cite("2.4.5")));
     }
     for (i, f) in fx.iter().enumerate() {
         dl.push(SheetLine::num(&format!("seismic_building/level/{}/fx", i + 1), "Fx", &level_label(i, lv[i].0), *f, "kips", "design").value_of("seismic.fx"));
@@ -974,11 +1048,138 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     dl.push(SheetLine::num("seismic_building/ev", "Ev", "Vertical seismic, per unit dead", 0.2 * sp.sds, "× D", "0.2 SDS").cite(frame.cite(F, "Eq. 12.4-4a")));
     out.pods.insert(0, SheetPod { id: "design".into(), title: "Design forces".into(), lines: dl, notes: vec![] });
 
+    frame.at("Diaphragm forces (12.10)");
+    out.diaphragms = diaphragm_forces(c, frame, &DiaphragmBasis { lv: &lv, fx: &fx, items: &out.items, sds: sp.sds, ie, simple });
+    let mut pl = Vec::new();
+    for d in &out.diaphragms {
+        let key = |k: &str| format!("seismic_building/diaphragm/{}/{k}", d.id);
+        let name = if d.name.is_empty() { format!("at {} ft", fmt(d.elevation_ft)) } else { format!("{} at {} ft", d.name, fmt(d.elevation_ft)) };
+        let loc = match d.governs.as_str() {
+            "minimum" => "Eq. 12.10-2",
+            "maximum" => "Eq. 12.10-3",
+            "Fx" => "12.14.7.4",
+            _ => "Eq. 12.10-1",
+        };
+        pl.push(SheetLine::num(&key("fpx"), "Fpx", &format!("{name}, diaphragm force"), d.fpx_kips, "kips", d.governs.clone()).cite(cite(loc)).value_of("seismic.fpx"));
+        pl.push(SheetLine::num(&key("cpx"), "Cp", &format!("{name}, coefficient for the diaphragm sheet"), d.cpx, "", "Fpx / wpx").cite(cite("12.10.1.1")).value_of("seismic.cpx"));
+        pl.push(SheetLine::num(&key("fx"), "Fx", &format!("{name}, share of the level force"), d.fx_kips, "kips", "by weight at that height").cite(cite("12.8.3")));
+    }
+    if !pl.is_empty() {
+        out.pods.push(SheetPod {
+            id: "diaphragm".into(),
+            title: "Diaphragm forces (12.10)".into(),
+            lines: pl,
+            notes: vec![
+                "Fpx designs the diaphragm, its chords and its nailing. Fx, not Fpx, goes down to the shear walls. Both are strength level, ρ not included: 12.3.4.1 lets ρ be 1.0 for Fpx, except for forces a diaphragm transfers between offset walls.".into(),
+                "wpx is the whole weight at the level. The walls parallel to the force may be left out of it, which this sheet does not do (conservative).".into(),
+            ],
+        });
+    }
+
     out.levels = lv.iter().zip(fx.iter()).map(|((e, w), f)| Level { name: level_name(*e), elevation_ft: *e, weight_kips: w / 1000.0, force_kips: *f }).collect();
     out.base_shear_kips = v.as_ref().map(|v| v.value);
     out.procedure = procedure.into();
     out.views.push(if from_stories { story_view(&out.levels, out.base_shear_kips) } else { force_view(c, &out.levels, out.base_shear_kips) });
     out.notes = notes;
+    out
+}
+
+/// The weight sums as worked steps: each diaphragm (or level of the drawn
+/// building), areas of one psf added together, then W.
+fn weight_steps(c: &DesignCriteria, frame: &Frame, pieces: &[WeightPiece], items: &[ItemWeight], lv: &[(f64, f64)]) {
+    let n = ses_calc::page_sheet::fmt_num;
+    let mut groups: Vec<(String, Vec<&WeightPiece>)> = Vec::new();
+    if items.is_empty() {
+        for (e, _) in lv {
+            groups.push((format!("Weight of the level at {} ft", fmt(*e)), pieces.iter().filter(|p| p.in_w && p.elevation_ft.is_some_and(|x| same_elev(x, *e))).collect()));
+        }
+    } else {
+        for l in &c.seismic_building.levels {
+            let mine = |p: &&WeightPiece| p.in_w && items.iter().any(|r| r.level == l.id && p.id.strip_prefix("story/") == Some(r.id.as_str()));
+            groups.push((format!("Weight of {}", if l.name.is_empty() { &l.id } else { &l.name }), pieces.iter().filter(mine).collect()));
+        }
+    }
+    let mut sums = Vec::new();
+    for (title, g) in groups.iter().filter(|g| !g.1.is_empty()) {
+        let mut by_psf: Vec<(f64, f64)> = Vec::new();
+        for p in g {
+            match by_psf.iter_mut().find(|(psf, _)| (*psf - p.psf).abs() < 1e-9) {
+                Some(b) => b.1 += p.area_ft2,
+                None => by_psf.push((p.psf, p.area_ft2)),
+            }
+        }
+        by_psf.retain(|b| b.0 * b.1 > 0.0);
+        let w: f64 = by_psf.iter().map(|b| b.0 * b.1).sum::<f64>() / 1000.0;
+        let sum = by_psf.iter().map(|b| format!("{}*{}", n(b.0), n(b.1))).collect::<Vec<_>>().join(" + ");
+        let sym = format!("w{}", sums.len() + 1);
+        crate::work::hand_titled(frame, "12.7.2", title, &sym, &format!("{sym} = (Σ psf*A)/1000"), format!("{sym} = ({sum})/1000"), w);
+        sums.push((sym, w));
+    }
+    let names = sums.iter().map(|s| s.0.as_str()).collect::<Vec<_>>().join(" + ");
+    let values = sums.iter().map(|s| n(s.1)).collect::<Vec<_>>().join(" + ");
+    if !sums.is_empty() {
+        hand(frame, "12.7.2", "W", &format!("W = {names}"), format!("W = {values}"), sums.iter().map(|s| s.1).sum());
+    }
+}
+
+struct DiaphragmBasis<'a> {
+    /// (height, weight in lb) of each level, lowest first.
+    lv: &'a [(f64, f64)],
+    fx: &'a [f64],
+    items: &'a [ItemWeight],
+    sds: f64,
+    ie: f64,
+    simple: bool,
+}
+
+/// Fpx of every diaphragm (12.10.1.1): the average acceleration of the levels
+/// at and above it on its own weight, between 0.2 and 0.4 SDS Ie wpx. Story
+/// levels at one height are separate diaphragms that share its force by weight.
+fn diaphragm_forces(c: &DesignCriteria, frame: &Frame, b: &DiaphragmBasis<'_>) -> Vec<DiaphragmForce> {
+    let n = ses_calc::page_sheet::fmt_num;
+    let mut out = Vec::new();
+    for (i, (elev, w_lb)) in b.lv.iter().enumerate() {
+        let sum_f: f64 = b.fx[i..].iter().sum();
+        let sum_w: f64 = b.lv[i..].iter().map(|l| l.1).sum::<f64>() / 1000.0;
+        let wx = w_lb / 1000.0;
+        if wx <= 0.0 {
+            continue;
+        }
+        let mut here: Vec<(String, String, f64)> = c
+            .seismic_building
+            .levels
+            .iter()
+            .filter(|l| l.elevation_ft.is_some_and(|e| same_elev(e, *elev)))
+            .map(|l| {
+                let w = b.items.iter().filter(|r| r.in_w && r.level == l.id).map(ItemWeight::weight_kips).sum();
+                (l.id.clone(), l.name.clone(), w)
+            })
+            .filter(|l| l.2 > 0.0)
+            .collect();
+        if b.items.is_empty() {
+            here = vec![(format!("level-{}", i + 1), String::new(), wx)];
+        }
+        for (id, name, wpx) in here {
+            let share = b.fx[i] * wpx / wx;
+            let (fpx, governs) = if b.simple {
+                hand(frame, "12.14.7.4", "Fpx", "Fpx = Fx*wpx/wx", format!("Fpx = {}*{}/{}", n(b.fx[i]), n(wpx), n(wx)), share);
+                (share, "Fx")
+            } else {
+                let vars = [("SFi", sum_f), ("Swi", sum_w), ("Wpx", wpx), ("SDS", b.sds), ("Ie", b.ie)];
+                let at = |loc: &str| frame.eval_at(F, loc, &vars).map_or(0.0, |v| v.value);
+                let (f, lo, hi) = (at("Eq. 12.10-1"), at("Eq. 12.10-2"), at("Eq. 12.10-3"));
+                if f < lo {
+                    (lo, "minimum")
+                } else if f > hi {
+                    (hi, "maximum")
+                } else {
+                    (f, "12.10-1")
+                }
+            };
+            hand(frame, "12.10.1.1", "Cp", "Cp = Fpx/wpx", format!("Cp = {}/{}", n(fpx), n(wpx)), fpx / wpx);
+            out.push(DiaphragmForce { id, name, elevation_ft: *elev, wpx_kips: wpx, fx_kips: share, fpx_kips: fpx, cpx: fpx / wpx, governs: governs.into() });
+        }
+    }
     out
 }
 
@@ -1080,6 +1281,7 @@ mod tests {
             t0: 0.12,
             request_url: String::new(),
             response_date: String::new(),
+            typed: None,
         });
         c.surfaces = vec![surface("roof", SurfaceKind::Roof, 15.0), surface("floor", SurfaceKind::Floor, 12.0), surface("wall", SurfaceKind::Wall, 10.0)];
         c.building = BuildingGeometry {

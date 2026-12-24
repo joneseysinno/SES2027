@@ -1,6 +1,6 @@
 {
   "method": "seismic_building",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -164,10 +164,94 @@
       "base_shear_kips": null,
       "levels": [],
       "notes": [
+        "No seismic values yet: look them up, or type them, on Site criteria.",
         "Draw the building in Drafting (Building parts) to get seismic weights and forces."
       ],
       "pieces": [],
-      "pods": [],
+      "pods": [
+        {
+          "id": "system",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/system",
+              "label": "Seismic force-resisting system",
+              "source": "Building criteria",
+              "symbol": "",
+              "text": "A.15 Light-frame (wood) walls sheathed with wood structural panels rated for shear resistance",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/r",
+              "label": "Response modification coefficient",
+              "source": "Table 12.2-1",
+              "symbol": "R",
+              "text": null,
+              "unit": "",
+              "value": 6.5
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/omega0",
+              "label": "Overstrength factor",
+              "source": "Table 12.2-1, footnote g",
+              "symbol": "Ω0",
+              "text": null,
+              "unit": "",
+              "value": 2.5
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic_building/cd",
+              "label": "Deflection amplification factor",
+              "source": "Table 12.2-1",
+              "symbol": "Cd",
+              "text": null,
+              "unit": "",
+              "value": 4.0
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "seismic_building/ie",
+              "label": "Importance factor",
+              "source": "Risk Category II",
+              "symbol": "Ie",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "notes": [],
+          "title": "System"
+        }
+      ],
       "procedure": "",
       "views": []
     },

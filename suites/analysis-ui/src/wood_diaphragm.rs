@@ -1,10 +1,11 @@
 //! Wood diaphragm calculator workbench.
 
 use calc_wood_lateral::diaphragm::{
-    ID, WoodDiaphragm, WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
-    schema as diaphragm_schema, views,
+    ID, Schedule, WoodDiaphragm, WoodDiaphragmInput, WoodDiaphragmResult, choice_of, evaluate_wood_diaphragm, governing,
+    schema as diaphragm_schema, size_options, views,
 };
 use dioxus::prelude::*;
+use serde_json::Value;
 use ses_calc::Method;
 use ses_calc_ui::CalcForm;
 use ses_report::pct;
@@ -15,6 +16,7 @@ use ses_ui::{
 use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
+use super::options::{OptionsPod, Ran, SizePicker, SizeRow, trade, use_picked};
 use super::page_save::use_page_save;
 use super::ratios::wood_diaphragm_ratios;
 use super::report::{SheetDoc, work_steps};
@@ -86,9 +88,18 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
         });
     }
 
+    let asce7 = super::criteria_save::use_project_asce7();
     let preview = use_sheet(generation, move || {
-        evaluate_wood_diaphragm(&inp()).map_err(|e| e.to_string())
+        evaluate_wood_diaphragm(&WoodDiaphragmInput { asce7: asce7(), ..inp() }).map_err(|e| e.to_string())
     });
+    let schedules = use_memo(move || size_options(&WoodDiaphragmInput { asce7: asce7(), ..inp() }));
+    let alts = super::alternates::use_alternates((save.run_id)());
+    let picked = use_picked(
+        &WoodDiaphragm,
+        alts.as_ref(),
+        move || serde_json::to_value(WoodDiaphragmInput { asce7: asce7(), ..inp() }).unwrap_or_default(),
+        run_diaphragm,
+    );
     let i = inp();
     let live_result: Option<WoodDiaphragmResult> = preview().ok();
     let preview_error = preview().err();
@@ -96,10 +107,11 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
         .as_ref()
         .map(wood_diaphragm_ratios)
         .unwrap_or_default();
-    let gov = live_result.as_ref().map(calc_wood_lateral::diaphragm::governing).unwrap_or_default();
+    let gov = live_result.as_ref().map(governing).unwrap_or_default();
     let work = live_result.as_ref().map(|r| work_steps(&r.steps)).unwrap_or_default();
     let engineer = use_principal().name;
-    let doc = SheetDoc::new(&WoodDiaphragm, &(save.title)(), serde_json::to_value(&i).unwrap_or_default())
+    let (own_option, options) = picked();
+    let doc = SheetDoc::new(&WoodDiaphragm, &(save.title)(), serde_json::to_value(WoodDiaphragmInput { asce7: asce7(), ..i.clone() }).unwrap_or_default())
         .governing(gov.clone(), live_result.as_ref().map(|r| r.passes))
         .work_from(&WoodDiaphragm, live_result.as_ref())
         .own(|rep| {
@@ -108,7 +120,54 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
             }
         })
         .warnings(live_result.as_ref().map(|r| r.assumptions.clone()).unwrap_or_default().into_iter().chain([REVIEW_NOTICE.to_string()]).collect())
-        .engineer(&engineer);
+        .engineer(&engineer)
+        .options(own_option, options);
+
+    // The nailing schedules that work, picked on the input page (ADR 0131).
+    let nailing = {
+        let on_sheet = Schedule {
+            blocked: i.blocked,
+            nail: i.nail,
+            boundary_spacing: i.boundary_spacing,
+            framing_face: i.framing_face,
+            zone_mode: i.zone_mode,
+        };
+        let mut suggested = false;
+        let rows: Vec<SizeRow> = schedules()
+            .iter()
+            .map(|o| {
+                let first = o.passes && !suggested;
+                suggested |= first;
+                SizeRow {
+                    group: String::new(),
+                    label: o.label.clone(),
+                    cells: vec![format!("{:.0}", o.v_wind_plf), format!("{:.0}", o.v_seismic_plf)],
+                    ratio: o.ratio,
+                    governs: o.governs.clone(),
+                    passes: o.passes,
+                    suggested: first,
+                    choice: choice_of(&i, &o.schedule),
+                }
+            })
+            .collect();
+        let used = alts.clone();
+        rsx! {
+            SizePicker {
+                head: ["Wind, plf", "Seismic, plf"].map(String::from).to_vec(),
+                rows,
+                own: choice_of(&i, &on_sheet),
+                alts: alts.clone(),
+                empty: "The tables list no nailing for this panel.",
+                on_use: move |choice: Value| {
+                    let before = serde_json::to_value(&*inp.peek()).unwrap_or_default();
+                    let Ok(next) = serde_json::from_value::<WoodDiaphragmInput>(WoodDiaphragm.with_choice(&before, &choice)) else { return };
+                    trade(used.as_ref(), WoodDiaphragm.choice(&before), choice);
+                    inp.set(next);
+                    bump_generation(generation);
+                },
+            }
+        }
+    };
 
     let on_commit = {
         let save = save.clone();
@@ -148,6 +207,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     governing: gov,
                     views: views(&i),
                     steps: work.clone(),
+                    after: vec![("sheathing".to_string(), nailing)],
                     on_edit: move |(path, val): (String, serde_json::Value)| {
                         let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                         WoodDiaphragm.edit(&mut v, &path, val);
@@ -164,6 +224,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                         Button { onclick: move |_| inp.set(WoodDiaphragmInput::simple_example()), "Simple roof" }
                         Button { onclick: move |_| inp.set(WoodDiaphragmInput::three_lines_earth_example()), "Three lines, partial basement" }
                         Button { onclick: move |_| inp.set(WoodDiaphragmInput::open_front_example()), "Open front" }
+                        Button { onclick: move |_| inp.set(calc_wood_lateral::diaphragm::bailey()), "Bailey roof, drag trusses" }
                     }
                 }
             }
@@ -182,6 +243,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
             }
+            OptionsPod { doc: doc.clone() }
             if !work.is_empty() {
                 Pod { collapsible: true, stack: true, title: "How it is checked",
                     Wide { StepList { steps: work.clone() } }
@@ -200,8 +262,19 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
     }
 }
 
+/// The sheet's check, for one ticked schedule.
+fn run_diaphragm(input: &Value) -> Result<Ran, String> {
+    let i: WoodDiaphragmInput = serde_json::from_value(input.clone()).map_err(|e| e.to_string())?;
+    let r = evaluate_wood_diaphragm(&i).map_err(|e| e.to_string())?;
+    Ok(Ran { governing: governing(&r), passes: r.passes, rows: summary_rows(&r), result: serde_json::to_value(&r).map_err(|e| e.to_string())? })
+}
+
 fn summary_rows(result: &WoodDiaphragmResult) -> Vec<(String, String)> {
     vec![
+        ("Sheathing".into(), result.schedule.clone()),
+        ("Plate splice".into(), format!("{} for {:.0} lb ({})", result.joints.splice, result.joints.splice_lb, result.joints.splice_from)),
+        ("Drag to wall".into(), format!("{} for {:.0} lb (line {})", result.joints.drag, result.joints.drag_lb, result.joints.drag_line)),
+        ("Drag nails".into(), result.joints.edge.clone()),
         ("Demand/capacity".into(), format!("{:.2}", result.demand_capacity_ratio)),
         ("Governing combo".into(), result.governing_combination.clone()),
         ("vn,adj".into(), format!("{:.0} plf", result.vn_plf)),
@@ -217,7 +290,7 @@ fn summary_rows(result: &WoodDiaphragmResult) -> Vec<(String, String)> {
 }
 
 fn line_rows(result: &WoodDiaphragmResult) -> (Vec<String>, Vec<Vec<String>>) {
-    let head = ["Line", "x, ft", "Rigidity", "Walls, ft", "Reaction, lb", "From", "Collector, lb", "Wall v, plf"]
+    let head = ["Line", "x, ft", "Rigidity", "Walls, ft", "Reaction, lb", "From", "Drag, lb", "at y, ft", "Clips", "Wall v, plf"]
         .iter()
         .map(|s| s.to_string())
         .collect();
@@ -232,7 +305,9 @@ fn line_rows(result: &WoodDiaphragmResult) -> (Vec<String>, Vec<Vec<String>>) {
                 if l.wall_length_ft > 0.0 { format!("{:.1}", l.wall_length_ft) } else { "—".into() },
                 format!("{:.0}", l.reaction_lb),
                 l.governing.clone(),
-                format!("{:.0}", l.collector_lb),
+                format!("±{:.0}", l.collector_lb),
+                format!("{:.1}", l.collector_at_ft),
+                format!("{:.0}", l.clips),
                 l.wall_shear_plf.map(|v| format!("{v:.0}")).unwrap_or_else(|| "—".into()),
             ]
         })

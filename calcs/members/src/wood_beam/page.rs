@@ -14,6 +14,7 @@
 use serde_json::Value;
 use ses_calc::Outcome;
 use ses_calc::evaluate::{Kernels, Reads};
+use ses_calc::loads::CaseAmount;
 use ses_calc::page::{CodeRef, Compute, Page};
 use ses_wood::beam::{
     BearsOn, Cite, ComboCheck, Factors, Geometry, Hogging, MemberKind, PositionsTo, Section, SpanRule,
@@ -45,7 +46,7 @@ fn span_id(supports: usize, k: usize) -> String {
 
 /// The lengths of beam on the page: every span, then the overhangs there
 /// are. What a sealed node reads to know where the beam is held.
-fn length_ids(g: &Geometry) -> Vec<String> {
+pub(crate) fn length_ids(g: &Geometry) -> Vec<String> {
     let n = g.line.supports.len();
     let mut out: Vec<String> = (0..n.saturating_sub(1)).map(|k| span_id(n, k)).collect();
     let segs = g.line.segments();
@@ -410,7 +411,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     }
     let wet = if i.wet { "wet" } else { "dry" };
     let inc = if i.incised { "incised" } else { "not incised" };
-    let rep = if i.repetitive {
+    let rep = if i.repetitive || i.shares_load() {
         "repetitive"
     } else {
         "single member"
@@ -987,7 +988,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
 
 /// The section `i` names, resized to `b` by `d` (the page's own numbers):
 /// what a kernel works with, so a what-if on `b` or `d` reaches it.
-fn sized(i: &WoodBeamInput, b: f64, d: f64) -> Result<(Section, Option<&'static Product>), String> {
+pub(crate) fn sized(i: &WoodBeamInput, b: f64, d: f64) -> Result<(Section, Option<&'static Product>), String> {
     let (mut s, p) = ses_wood::beam::section_of(i)?;
     let density_plf_per_in2 = if s.area > 0.0 { s.weight_plf / s.area } else { 0.0 };
     s.b = b;
@@ -1051,7 +1052,7 @@ fn factors_from(r: &Reads) -> Result<Factors, String> {
 
 /// The beam's geometry from the page's numbers: the settled layout with the
 /// spans, overhangs and faces the node reads.
-fn geometry_from(settled: &Geometry, r: &Reads) -> Result<Geometry, String> {
+pub(crate) fn geometry_from(settled: &Geometry, r: &Reads) -> Result<Geometry, String> {
     let mut g = settled.clone();
     let n = g.line.supports.len();
     let mut x = g.line.supports.first().copied().unwrap_or(0.0);
@@ -1066,6 +1067,18 @@ fn geometry_from(settled: &Geometry, r: &Reads) -> Result<Geometry, String> {
     }
     g.span_ft = g.line.supports.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
     Ok(g)
+}
+
+/// The loads a node works with. A sheet that runs on this engine may put
+/// the line loads of its first load row on the page (the floor joist's
+/// `wDj` and `wLj`, plf); then they are the page's, so a what-if on them
+/// reaches the node.
+fn loaded(i: &WoodBeamInput, r: &Reads) -> WoodBeamInput {
+    let mut i = i.clone();
+    if let (Some(d), Some(l), Some(row)) = (r.maybe("wDj"), r.maybe("wLj"), i.loads.first_mut()) {
+        row.cases = vec![CaseAmount::new("dead", d, "plf"), CaseAmount::new("live", l, "plf")];
+    }
+    i
 }
 
 /// The Rust inside the wood beam page's sealed nodes (ADR 0105). Each is
@@ -1102,6 +1115,7 @@ pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
     {
         let (i, g) = (i.clone(), g.clone());
         k.add("line_loads", move |r| {
+            let i = loaded(&i, r);
             let (sec, _) = sized(&i, r.get("b")?, r.get("d")?)?;
             let (_, uniform) = ses_wood::beam::case_loads(&i, &sec, &geometry_from(&g, r)?.line)?;
             Ok(uniform.to_vec())
@@ -1110,6 +1124,7 @@ pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
     {
         let (i, g) = (i.clone(), g.clone());
         k.add("combos", move |r| {
+            let i = loaded(&i, r);
             let (sec, _) = sized(&i, r.get("b")?, r.get("d")?)?;
             let f = factors_from(r)?;
             let g = geometry_from(&g, r)?;
@@ -1166,6 +1181,7 @@ pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
     {
         let (i, g) = (i.clone(), g.clone());
         k.add("reactions", move |r| {
+            let i = loaded(&i, r);
             let (sec, _) = sized(&i, r.get("b")?, r.get("d")?)?;
             Ok(end_reactions(&i, &sec, &geometry_from(&g, r)?)?.into_iter().map(|(r, _)| r).collect())
         });
@@ -1188,6 +1204,7 @@ pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
     {
         let (i, g) = (i.clone(), g.clone());
         k.add("shape", move |r| {
+            let i = loaded(&i, r);
             let (sec, p) = sized(&i, r.get("b")?, r.get("d")?)?;
             let (d, _, _) = deflection_of(&i, &sec, p, r.get("Kcr")?, r.get("EI")?, &geometry_from(&g, r)?)?;
             let mut out = vec![d.live_in, d.total_in];

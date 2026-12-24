@@ -35,6 +35,7 @@ q rebar.psi_c | | Concrete strength factor for hooks
 q rebar.rho | | Reinforcement ratio
 q rebar.fs | psi | Stress in reinforcement at service loads
 q rebar.spacing | in | Center-to-center spacing of reinforcement
+q rebar.count | | Number of bars
 q rebar.cc | in | Clear cover from the tension face to the nearest reinforcement
 # --- sections and members -----------------------------------------------------
 q section.b | in | Width of compression face
@@ -227,6 +228,9 @@ q wood.thickness | in | Dressed or nominal thickness (breadth) of a member
 q wood.fv_actual | psi | Actual shear stress parallel to grain
 q wood.shear | lb | Shear force
 q wood.kcr | | Time-dependent deformation (creep) factor
+q wood.fv_adj | psi | Adjusted shear design value parallel to grain
+q wood.vr_notch | lb | Adjusted shear capacity at a notch
+q wood.dn | in | Depth left at a notch
 q wood.cv | | Volume factor
 q wood.span | ft | Length of a bending member between points of zero moment
 q wood.cv_exponent | | Volume factor species exponent
@@ -234,6 +238,13 @@ q wood.g | | Specific gravity of a species group or product (oven-dry, for faste
 q wood.g_shear | psi | Shear modulus of a structural composite lumber product
 q wood.e_app | psi | Apparent modulus of elasticity (includes shear deflection)
 q wood.depth_exponent | | Exponent n of a maker's depth factor (12/d)^n on Fb
+q wood.depth | in | Overall depth of a joist
+q wood.joist_moment | lb-ft | Reference moment of a prefabricated I-joist
+q wood.joist_ei | lb-in² | Bending stiffness of a prefabricated I-joist
+q wood.joist_shear | lb | Reference shear of a prefabricated I-joist
+q wood.joist_reaction | lb | Reference end reaction of a prefabricated I-joist at a stated bearing length
+q wood.joist_weight | plf | Weight of a prefabricated I-joist
+q wood.joist_shear_coefficient | | Coefficient K of the maker's shear deflection term
 q wood.density | pcf | Density for self-weight
 q wood.use | | 1 when a product is offered for that use, 0 when not
 # --- wood lateral (SDPWS) -----------------------------------------------------------
@@ -283,6 +294,7 @@ q soil.efp_at_rest | pcf | At-rest lateral earth pressure as an equivalent fluid
 q soil.efp_passive | pcf | Passive lateral earth pressure as an equivalent fluid
 q soil.unit_weight | pcf | Unit weight of soil
 q soil.frost_depth | in | Frost depth
+q wall.thickness | in | Thickness of a wall
 # --- building geometry (2026-12-05) ----------------------------------------------
 q building.mean_roof_height | ft | Mean roof height of a building block
 q building.roof_slope | deg | Roof slope angle from horizontal
@@ -309,6 +321,11 @@ q seismic.fx | kips | Seismic force at a level
 q seismic.snow_psf | psf | Roof snow included in the effective seismic weight
 q seismic.partition_psf | psf | Partition weight included in the effective seismic weight
 q seismic.storage_psf | psf | Storage live load included in the effective seismic weight
+q seismic.fpx | kips | Diaphragm design force at a level
+q seismic.wpx | kips | Weight tributary to the diaphragm at a level
+q seismic.cpx | | Diaphragm design force over the diaphragm's weight
+q seismic.sum_f_above | kips | Seismic forces at and above a level
+q seismic.sum_w_above | kips | Seismic weights at and above a level
 q seismic.wx | kips | Portion of the effective seismic weight at a level
 q load.partition | psf | Partition load used in floor design
 q seismic.site_elevation_kft | | Site elevation above sea level in thousands of feet
@@ -320,6 +337,9 @@ q wind.edge_distance | ft | Edge zone width a
 q wind.effective_area | ft² | Effective wind area of a component
 q wind.p_min_wall | psf | Minimum MWFRS wind load on walls
 q wind.p_min_roof | psf | Minimum MWFRS wind load on roofs
+q wind.p_min_cc | psf | Minimum components and cladding pressure
+q wind.roof_uplift | psf | Net MWFRS uplift on a roof, external suction plus internal pressure (positive up)
+q wind.diaphragm_line_load | plf | MWFRS wind load along a roof diaphragm, normal to its span
 q wind.mwfrs_shear | kips | MWFRS wind base shear in one direction
 q snow.ice_dam | psf | Ice dam load on eave overhangs
 q snow.slippery | | Unobstructed slippery roof surface (1 yes, 0 no)

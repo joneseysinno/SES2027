@@ -174,10 +174,20 @@ struct Trace {
     worked: Vec<Worked>,
 }
 
+/// A symbol as an engineer writes it: `R[12]` is the library's R of Chapter
+/// 12, kept apart from other R's there, and prints as `R`. A zone (`GCpf[1]`)
+/// or a subscript (`p[sE]`) stays.
+fn printed(symbol: &str) -> &str {
+    match symbol.split_once('[') {
+        Some((s, chapter)) if chapter.trim_end_matches(']').parse::<f64>().is_ok_and(|n| n >= 7.0) => s,
+        _ => symbol,
+    }
+}
+
 impl Worked {
     /// The library's formula with the numbers it was evaluated at.
     fn of_formula(ed: &EditionDoc, p: &Provision, f: &ses_codes::expr::Formula, vars: &HashMap<String, f64>, value: f64) -> Worked {
-        let sym = |v: &str| ed.symbols.iter().find(|s| s.var == v).map(|s| s.text.clone()).unwrap_or_else(|| v.to_string());
+        let sym = |v: &str| ed.symbols.iter().find(|s| s.var == v).map(|s| printed(&s.text).to_string()).unwrap_or_else(|| v.to_string());
         let (formula, subst) = ses_calc::page_sheet::printed_formula(&f.expr, &sym, &|n| vars.get(n).copied());
         let lhs = sym(&f.output);
         Worked {
@@ -192,7 +202,7 @@ impl Worked {
     }
 
     fn of_row(ed: &EditionDoc, p: &Provision, output: &str, keys: &[&str], value: f64) -> Worked {
-        let lhs = ed.symbols.iter().find(|s| s.var == output).map(|s| s.text.as_str()).unwrap_or(output);
+        let lhs = ed.symbols.iter().find(|s| s.var == output).map(|s| printed(&s.text)).unwrap_or(output);
         Worked {
             cite: Frame::cite_of(ed, p, false),
             title: p.title.clone(),
@@ -470,6 +480,17 @@ impl<'a> Frame<'a> {
             .filter(|p| !p.formulas.is_empty())
             .ok_or_else(|| CalcError::Invalid(format!("{} {loc} has no formula in the code library", ed.id)))?;
         self.work_formula(ed, p, 0, vars)
+    }
+
+    /// Evaluate `output` at provision `loc`, where the provision has more
+    /// than one formula (the wall and roof minimums of 27.1.5).
+    pub fn eval_at_output(&self, family: &str, loc: &str, output: &str, vars: &[(&str, f64)]) -> Result<Cited, CalcError> {
+        let ed = self.edition(family).ok_or_else(|| CalcError::Invalid(format!("no {family} in the adoption")))?;
+        let (p, i) = ed
+            .provision(loc)
+            .and_then(|p| Some((p, p.formulas.iter().position(|f| f.formula.output == output)?)))
+            .ok_or_else(|| CalcError::Invalid(format!("{} {loc} has no formula for {output} in the code library", ed.id)))?;
+        self.work_formula(ed, p, i, vars)
     }
 
     /// Read `output` from the table at provision `loc` at `keys`.

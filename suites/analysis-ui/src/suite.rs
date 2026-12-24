@@ -18,6 +18,7 @@ use suite_analysis::dto::*;
 use super::building_criteria::BuildingCriteriaWorkbench;
 use super::concrete_beam::ConcreteBeamWorkbench;
 use super::concrete_column::ConcreteColumnWorkbench;
+use super::foundation::FootingWorkbench;
 use super::crane_pad::CranePadWorkbench;
 use super::design_criteria::{
     BuildingLoadsWorkbench, SiteCriteriaWorkbench, SnowCriteriaWorkbench,
@@ -27,8 +28,12 @@ use super::retaining_wall::RetainingWallWorkbench;
 use super::seismic_criteria::SeismicBuildingWorkbench;
 use super::special_shearwall::SpecialShearwallWorkbench;
 use super::wind_criteria::{WindBuildingCriteriaWorkbench, WindCcCriteriaWorkbench};
+use super::floor_joist::FloorJoistWorkbench;
 use super::wood_beam::WoodBeamWorkbench;
+use super::roof_framing::RoofFramingWorkbench;
+use super::wall_stud::WallStudWorkbench;
 use super::wood_column::WoodColumnWorkbench;
+use super::wood_connection::ConnectionWorkbench;
 use super::wood_diaphragm::WoodDiaphragmWorkbench;
 use super::wood_shearwall::WoodShearwallWorkbench;
 use super::{calculator_path, run_path};
@@ -409,6 +414,12 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
             let key = run_key(seeded);
             rsx! { ConcreteBeamWorkbench { key: "{key}", seed } }
         }
+        calc_members::joist::ID if !opens::<calc_members::joist::FloorJoistInput>(seeded) => unreadable(seeded),
+        calc_members::joist::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { FloorJoistWorkbench { key: "{key}", seed } }
+        }
         calc_members::wood_beam::ID if !opens::<ses_wood::beam::WoodBeamInput>(seeded) => unreadable(seeded),
         calc_members::wood_beam::ID => {
             let seed = seeded.cloned();
@@ -421,11 +432,35 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
             let key = run_key(seeded);
             rsx! { WoodColumnWorkbench { key: "{key}", seed } }
         }
+        calc_members::roof_framing::ID if !opens::<calc_members::roof_framing::RoofInput>(seeded) => unreadable(seeded),
+        calc_members::roof_framing::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { RoofFramingWorkbench { key: "{key}", seed } }
+        }
+        calc_members::stud::ID if !opens::<calc_members::stud::StudInput>(seeded) => unreadable(seeded),
+        calc_members::stud::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { WallStudWorkbench { key: "{key}", seed } }
+        }
+        calc_members::connection::ID if !opens::<calc_members::connection::ConnectionInput>(seeded) => unreadable(seeded),
+        calc_members::connection::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { ConnectionWorkbench { key: "{key}", seed } }
+        }
         calc_members::concrete_column::ID if !opens::<calc_members::concrete_column::ConcreteColumnInput>(seeded) => unreadable(seeded),
         calc_members::concrete_column::ID => {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { ConcreteColumnWorkbench { key: "{key}", seed } }
+        }
+        calc_members::foundation::ID if !opens::<calc_members::foundation::FootingInput>(seeded) => unreadable(seeded),
+        calc_members::foundation::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { FootingWorkbench { key: "{key}", seed } }
         }
         other => rsx! {
             Page { title: "Unknown calculator",

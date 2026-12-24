@@ -1,6 +1,6 @@
 {
   "method": "retaining_wall",
-  "version": "10.1.0",
+  "version": "11.0.0",
   "input": {
     "asce7": "",
     "cant": {
@@ -17,7 +17,8 @@
     },
     "design": {
       "max_bar": "N9",
-      "thickness": null
+      "thickness": null,
+      "utah_table": false
     },
     "footing": {
       "bars": {
@@ -77,7 +78,9 @@
       "cohesion": 0.0,
       "description": "Silty sand (SM)",
       "efp": 40.0,
+      "flexible_top": false,
       "gamma": 110.0,
+      "ibc_class": "SM",
       "inertia": false,
       "kh": 0.0,
       "lateral": "EquivalentFluid",
@@ -815,6 +818,32 @@
             ]
           ],
           "fixed": false,
+          "flex": [
+            {
+              "combo": "1.4D + 1.6H",
+              "delta": 1.0163910867997985,
+              "mu": 4.0640619860243135,
+              "mua": 3.9985218670309175,
+              "phi_mn": 5.8672774175577835,
+              "pu": 1642.5665549896148
+            },
+            {
+              "combo": "1.2D + 1.6L + 1.6H",
+              "delta": 1.0213672197563477,
+              "mu": 4.083959162464328,
+              "mua": 3.9985218670309175,
+              "phi_mn": 6.014007587633004,
+              "pu": 2175.9141899910983
+            },
+            {
+              "combo": "0.9D + 1.6H",
+              "delta": 1.0107311260633136,
+              "mu": 4.041430509252942,
+              "mua": 3.9985218670309175,
+              "phi_mn": 5.705492640539306,
+              "pu": 1055.935642493324
+            }
+          ],
           "k": 0.36363636363636365,
           "kind": "Propped",
           "m_base": 0.0,
@@ -826,7 +855,9 @@
           "q_heel": 1162.0,
           "q_toe": 1162.0,
           "r_bot": 1305.9621212121215,
+          "r_bot_e": 0.0,
           "r_top": 637.2196969696969,
+          "r_top_e": 0.0,
           "steps": [
             {
               "check": null,
@@ -1080,9 +1111,9 @@
               "refs": [
                 {
                   "confirm": false,
-                  "loc": "Table 5.3.1, Eq. (5.3.1f), 5.3.8",
+                  "loc": "Table 5.3.1",
                   "source": "Aci",
-                  "title": "Load combinations; load factor on H"
+                  "title": "Eq. (5.3.1f), 5.3.8; load factor on H"
                 },
                 {
                   "confirm": false,
@@ -1149,6 +1180,10 @@
             },
             {
               "check": {
+                "of": [
+                  48497.16611103531,
+                  68465.91168647166
+                ],
                 "ok": true,
                 "ratio": 0.708340324643891,
                 "text": "M_u = 4.04 ≤ φM_n = 5.71 kip-ft/ft"
@@ -1217,6 +1252,10 @@
             },
             {
               "check": {
+                "of": [
+                  0.06021280273635063,
+                  0.3333333333333333
+                ],
                 "ok": true,
                 "ratio": 0.1806384082090519,
                 "text": "Δ_s = 0.060 in. ≤ ℓc/360 = 0.333 in."
@@ -1299,6 +1338,10 @@
             },
             {
               "check": {
+                "of": [
+                  1769.4320707070715,
+                  2475.299749431766
+                ],
                 "ok": true,
                 "ratio": 0.7148354744160845,
                 "text": "V_u = 1,769 ≤ φV_c = 2,475 lb/ft"
@@ -1310,9 +1353,15 @@
               "refs": [
                 {
                   "confirm": false,
-                  "loc": "Eq. (5.3.1b), 5.3.8",
+                  "loc": "Table 5.3.1",
                   "source": "Aci",
-                  "title": "V_u = 1.6 V (H)"
+                  "title": "Load combinations: V_u = 1.6 V from H"
+                },
+                {
+                  "confirm": false,
+                  "loc": "5.3.8",
+                  "source": "Aci",
+                  "title": "Load factor on lateral earth pressure"
                 },
                 {
                   "confirm": false,
@@ -1333,6 +1382,10 @@
             },
             {
               "check": {
+                "of": [
+                  1019.0527777777778,
+                  2475.299749431766
+                ],
                 "ok": true,
                 "ratio": 0.4116886360981991,
                 "text": "V_u = 1,019 ≤ φV_c = 2,475 lb/ft"
@@ -1344,9 +1397,15 @@
               "refs": [
                 {
                   "confirm": false,
-                  "loc": "Eq. (5.3.1b), 5.3.8",
+                  "loc": "Table 5.3.1",
                   "source": "Aci",
-                  "title": "V_u = 1.6 V (H)"
+                  "title": "Load combinations: V_u = 1.6 V from H"
+                },
+                {
+                  "confirm": false,
+                  "loc": "5.3.8",
+                  "source": "Aci",
+                  "title": "Load factor on lateral earth pressure"
                 },
                 {
                   "confirm": false,
@@ -1367,6 +1426,10 @@
             },
             {
               "check": {
+                "of": [
+                  0.0012,
+                  0.0034722222222222225
+                ],
                 "ok": true,
                 "ratio": 0.34559999999999996,
                 "text": "ρ_ℓ = 0.0035 ≥ 0.0012"
@@ -1389,6 +1452,10 @@
             },
             {
               "check": {
+                "of": [
+                  0.002,
+                  0.0027777777777777783
+                ],
                 "ok": true,
                 "ratio": 0.7199999999999999,
                 "text": "ρ_t = 0.0028 ≥ 0.0020"
@@ -1411,6 +1478,10 @@
             },
             {
               "check": {
+                "of": [
+                  18.0,
+                  18.0
+                ],
                 "ok": true,
                 "ratio": 1.0,
                 "text": "s = 18.00 in. ≤ 18.00 in."
@@ -1439,6 +1510,10 @@
             },
             {
               "check": {
+                "of": [
+                  1.5,
+                  2.0
+                ],
                 "ok": true,
                 "ratio": 0.75,
                 "text": "cover 2.00 in. ≥ 1.50 in."
@@ -1483,6 +1558,10 @@
             },
             {
               "check": {
+                "of": [
+                  7.5,
+                  8.0
+                ],
                 "ok": true,
                 "ratio": 0.9375,
                 "text": "h = 8.00 in. ≥ 7.50 in."
@@ -1535,6 +1614,10 @@
             },
             {
               "check": {
+                "of": [
+                  1162.0,
+                  1500.0
+                ],
                 "ok": true,
                 "ratio": 0.7746666666666666,
                 "text": "q_max = 1,162 ≤ q_a = 1,500 psf"
@@ -1576,9 +1659,9 @@
               "refs": [
                 {
                   "confirm": false,
-                  "loc": "Table 5.3.1, Eq. (5.3.1b)",
+                  "loc": "Table 5.3.1",
                   "source": "Aci",
-                  "title": "Load combinations"
+                  "title": "Eq. (5.3.1b), load combinations"
                 },
                 {
                   "confirm": false,
@@ -1593,6 +1676,10 @@
             },
             {
               "check": {
+                "of": [
+                  3574.3999999999996,
+                  99473.64705882354
+                ],
                 "ok": true,
                 "ratio": 0.03593313511352696,
                 "text": "M_u = 0.30 ≤ φM_n = 8.29 kip-ft/ft"
@@ -1633,6 +1720,10 @@
             },
             {
               "check": {
+                "of": [
+                  153.58750000000003,
+                  2923.763108625317
+                ],
                 "ok": true,
                 "ratio": 0.052530760630676805,
                 "text": "V_u = 154 ≤ φV_c = 2,924 lb/ft"
@@ -1673,6 +1764,10 @@
             },
             {
               "check": {
+                "of": [
+                  3574.4000000000015,
+                  99473.64705882354
+                ],
                 "ok": true,
                 "ratio": 0.03593313511352698,
                 "text": "M_u = 0.30 ≤ φM_n = 8.29 kip-ft/ft"
@@ -1757,6 +1852,10 @@
             },
             {
               "check": {
+                "of": [
+                  0.43200000000000005,
+                  0.9299999999999999
+                ],
                 "ok": true,
                 "ratio": 0.46451612903225814,
                 "text": "n A_b = 0.930 ≥ 0.432 in²"
@@ -1805,7 +1904,8 @@
           },
           "design": {
             "max_bar": "N9",
-            "thickness": null
+            "thickness": null,
+            "utah_table": false
           },
           "footing": {
             "bars": {
@@ -1865,7 +1965,9 @@
             "cohesion": 0.0,
             "description": "Silty sand (SM)",
             "efp": 40.0,
+            "flexible_top": false,
             "gamma": 110.0,
+            "ibc_class": "SM",
             "inertia": false,
             "kh": 0.0,
             "lateral": "EquivalentFluid",
@@ -2517,6 +2619,32 @@
           ]
         ],
         "fixed": false,
+        "flex": [
+          {
+            "combo": "1.4D + 1.6H",
+            "delta": 1.0163910867997985,
+            "mu": 4.0640619860243135,
+            "mua": 3.9985218670309175,
+            "phi_mn": 5.8672774175577835,
+            "pu": 1642.5665549896148
+          },
+          {
+            "combo": "1.2D + 1.6L + 1.6H",
+            "delta": 1.0213672197563477,
+            "mu": 4.083959162464328,
+            "mua": 3.9985218670309175,
+            "phi_mn": 6.014007587633004,
+            "pu": 2175.9141899910983
+          },
+          {
+            "combo": "0.9D + 1.6H",
+            "delta": 1.0107311260633136,
+            "mu": 4.041430509252942,
+            "mua": 3.9985218670309175,
+            "phi_mn": 5.705492640539306,
+            "pu": 1055.935642493324
+          }
+        ],
         "k": 0.36363636363636365,
         "kind": "Propped",
         "m_base": 0.0,
@@ -2528,7 +2656,9 @@
         "q_heel": 841.3333333333334,
         "q_toe": 841.3333333333334,
         "r_bot": 1305.9621212121215,
+        "r_bot_e": 0.0,
         "r_top": 637.2196969696969,
+        "r_top_e": 0.0,
         "steps": [
           {
             "check": null,
@@ -2782,9 +2912,9 @@
             "refs": [
               {
                 "confirm": false,
-                "loc": "Table 5.3.1, Eq. (5.3.1f), 5.3.8",
+                "loc": "Table 5.3.1",
                 "source": "Aci",
-                "title": "Load combinations; load factor on H"
+                "title": "Eq. (5.3.1f), 5.3.8; load factor on H"
               },
               {
                 "confirm": false,
@@ -2851,6 +2981,10 @@
           },
           {
             "check": {
+              "of": [
+                48497.16611103531,
+                68465.91168647166
+              ],
               "ok": true,
               "ratio": 0.708340324643891,
               "text": "M_u = 4.04 ≤ φM_n = 5.71 kip-ft/ft"
@@ -2919,6 +3053,10 @@
           },
           {
             "check": {
+              "of": [
+                0.06021280273635063,
+                0.3333333333333333
+              ],
               "ok": true,
               "ratio": 0.1806384082090519,
               "text": "Δ_s = 0.060 in. ≤ ℓc/360 = 0.333 in."
@@ -3001,6 +3139,10 @@
           },
           {
             "check": {
+              "of": [
+                1769.4320707070715,
+                2475.299749431766
+              ],
               "ok": true,
               "ratio": 0.7148354744160845,
               "text": "V_u = 1,769 ≤ φV_c = 2,475 lb/ft"
@@ -3012,9 +3154,15 @@
             "refs": [
               {
                 "confirm": false,
-                "loc": "Eq. (5.3.1b), 5.3.8",
+                "loc": "Table 5.3.1",
                 "source": "Aci",
-                "title": "V_u = 1.6 V (H)"
+                "title": "Load combinations: V_u = 1.6 V from H"
+              },
+              {
+                "confirm": false,
+                "loc": "5.3.8",
+                "source": "Aci",
+                "title": "Load factor on lateral earth pressure"
               },
               {
                 "confirm": false,
@@ -3035,6 +3183,10 @@
           },
           {
             "check": {
+              "of": [
+                1019.0527777777778,
+                2475.299749431766
+              ],
               "ok": true,
               "ratio": 0.4116886360981991,
               "text": "V_u = 1,019 ≤ φV_c = 2,475 lb/ft"
@@ -3046,9 +3198,15 @@
             "refs": [
               {
                 "confirm": false,
-                "loc": "Eq. (5.3.1b), 5.3.8",
+                "loc": "Table 5.3.1",
                 "source": "Aci",
-                "title": "V_u = 1.6 V (H)"
+                "title": "Load combinations: V_u = 1.6 V from H"
+              },
+              {
+                "confirm": false,
+                "loc": "5.3.8",
+                "source": "Aci",
+                "title": "Load factor on lateral earth pressure"
               },
               {
                 "confirm": false,
@@ -3069,6 +3227,10 @@
           },
           {
             "check": {
+              "of": [
+                0.0012,
+                0.0034722222222222225
+              ],
               "ok": true,
               "ratio": 0.34559999999999996,
               "text": "ρ_ℓ = 0.0035 ≥ 0.0012"
@@ -3091,6 +3253,10 @@
           },
           {
             "check": {
+              "of": [
+                0.002,
+                0.0027777777777777783
+              ],
               "ok": true,
               "ratio": 0.7199999999999999,
               "text": "ρ_t = 0.0028 ≥ 0.0020"
@@ -3113,6 +3279,10 @@
           },
           {
             "check": {
+              "of": [
+                18.0,
+                18.0
+              ],
               "ok": true,
               "ratio": 1.0,
               "text": "s = 18.00 in. ≤ 18.00 in."
@@ -3141,6 +3311,10 @@
           },
           {
             "check": {
+              "of": [
+                1.5,
+                2.0
+              ],
               "ok": true,
               "ratio": 0.75,
               "text": "cover 2.00 in. ≥ 1.50 in."
@@ -3185,6 +3359,10 @@
           },
           {
             "check": {
+              "of": [
+                7.5,
+                8.0
+              ],
               "ok": true,
               "ratio": 0.9375,
               "text": "h = 8.00 in. ≥ 7.50 in."
@@ -3237,6 +3415,10 @@
           },
           {
             "check": {
+              "of": [
+                841.3333333333334,
+                1500.0
+              ],
               "ok": true,
               "ratio": 0.5608888888888889,
               "text": "q_max = 841 ≤ q_a = 1,500 psf"
@@ -3278,9 +3460,9 @@
             "refs": [
               {
                 "confirm": false,
-                "loc": "Table 5.3.1, Eq. (5.3.1b)",
+                "loc": "Table 5.3.1",
                 "source": "Aci",
-                "title": "Load combinations"
+                "title": "Eq. (5.3.1b), load combinations"
               },
               {
                 "confirm": false,
@@ -3295,6 +3477,10 @@
           },
           {
             "check": {
+              "of": [
+                7297.73333333333,
+                131153.64705882352
+              ],
               "ok": true,
               "ratio": 0.055642626011461464,
               "text": "M_u = 0.61 ≤ φM_n = 10.93 kip-ft/ft"
@@ -3335,6 +3521,10 @@
           },
           {
             "check": {
+              "of": [
+                400.2583333333314,
+                3485.9754911907307
+              ],
               "ok": true,
               "ratio": 0.11481960626080367,
               "text": "V_u = 400 ≤ φV_c = 3,486 lb/ft"
@@ -3375,6 +3565,10 @@
           },
           {
             "check": {
+              "of": [
+                7297.733333333337,
+                131153.64705882352
+              ],
               "ok": true,
               "ratio": 0.05564262601146152,
               "text": "M_u = 0.61 ≤ φM_n = 10.93 kip-ft/ft"
@@ -3459,6 +3653,10 @@
           },
           {
             "check": {
+              "of": [
+                0.7776,
+                0.9299999999999999
+              ],
               "ok": true,
               "ratio": 0.8361290322580646,
               "text": "n A_b = 0.930 ≥ 0.778 in²"
@@ -3507,7 +3705,8 @@
         },
         "design": {
           "max_bar": "N9",
-          "thickness": null
+          "thickness": null,
+          "utah_table": false
         },
         "footing": {
           "bars": {
@@ -3567,7 +3766,9 @@
           "cohesion": 0.0,
           "description": "Silty sand (SM)",
           "efp": 40.0,
+          "flexible_top": false,
           "gamma": 110.0,
+          "ibc_class": "SM",
           "inertia": false,
           "kh": 0.0,
           "lateral": "EquivalentFluid",

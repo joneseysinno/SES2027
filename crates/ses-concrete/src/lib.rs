@@ -5,6 +5,7 @@ pub mod beam;
 pub mod column;
 pub mod detailing;
 pub mod flexure;
+pub mod footing;
 pub mod rebar;
 pub mod shear;
 pub mod wall;
@@ -17,7 +18,7 @@ use ses_check::{
 
 pub use axial::phi_pn_max;
 pub use beam::{ConcreteBeamInput, ConcreteBeamResult, check_beam};
-pub use flexure::{RectSection, WhitneyResult, as_min, phi_mn_rect};
+pub use flexure::{RectSection, WhitneyResult, as_min, beta1, phi_mn_rect};
 pub use rebar::{Bar, Layer};
 pub use shear::{OneWayShear, OneWayShearResult, lambda_s, one_way_shear, phi_vc_one_way, phi_vc_punching};
 

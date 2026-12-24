@@ -614,6 +614,7 @@ dependencies = [
  "serde_json",
  "ses-calc",
  "ses-check",
+ "ses-codes",
  "ses-criteria",
  "ses-wood",
 ]
@@ -5801,6 +5802,7 @@ dependencies = [
  "ses-graph",
  "ses-graph3d",
  "ses-graphview",
+ "ses-plan-read",
  "ses-ports",
  "ses-system",
  "ses-system-store",

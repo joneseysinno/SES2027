@@ -140,6 +140,12 @@ pub fn work_of(inp: &Inputs, r: &Results) -> Work {
         }
     }
     w.key = key(inp, r);
+    w.basis = crate::opened::basis(inp);
+    w.checks = crate::opened::checks(inp, r);
+    w.tables = crate::opened::tables(inp, r, &w.steps);
+    w.passes_on = Some(crate::opened::passes_on(inp, r));
+    w.diagram = w.figures.iter().find(|f| f.body.as_ref().is_some_and(|b| b.id == "stem-propped" || b.id == "stem-service")).map(|f| f.view.clone());
+    w.second = crate::opened::second(inp, r);
     w
 }
 
@@ -175,7 +181,7 @@ fn key(inp: &Inputs, r: &Results) -> Vec<(String, String)> {
     let (wl, ft) = (&inp.wall, &inp.footing);
     let mut k = vec![
         ("Wall".to_string(), format!("{} ft high, {} in. stem", num(wl.height), num(wl.thickness))),
-        ("Stem bars, soil face".to_string(), wl.vert_outside.label()),
+        (if crate::cantilever::single(inp) && wl.curtain == crate::inputs::Curtain::Center { "Stem bars, centered" } else { "Stem bars, soil face" }.to_string(), wl.vert_outside.label()),
         ("Footing".to_string(), format!("{} ft wide × {} in.", num(ft.width), num(ft.thickness))),
         ("Footing bars".to_string(), ft.bars.label()),
     ];
@@ -327,7 +333,7 @@ impl CantStem {
         }
         let st = cantilever::stem(inp, &m);
         let service = {
-            let p = inp.loads.service(LoadPlace::WallTop);
+            let p = inp.service(LoadPlace::WallTop);
             let mut b = stem_body(inp, &m, "stem-service", "Stem fixed in the footing (service)", Lat::soil(1.0), m.p_top_service(), p, 0.0);
             b.note("Service loads: the earth pressure and surcharge as the sheet's step 4 takes them.");
             b
@@ -361,10 +367,10 @@ fn stem_body(inp: &Inputs, m: &Model, id: &str, title: &str, lat: Lat, p_side: f
     b.node("T", [0.0, m.l]);
     b.member("m", "B", "T", m.t, Fill::Concrete);
     let left = [-1.0, 0.0];
-    if b.line("m", 0.0, m.hs, lat.fh * m.kh_g * m.hs, 0.0, left, format!("Earth, {} pcf", num(m.kh_g)), Role::Applied) {
+    if b.line("m", 0.0, m.hs, lat.fh * m.kh_g * m.hs, 0.0, left, "Earth", Role::Applied) {
         b.tag("p");
     }
-    if b.line("m", 0.0, m.hs, lat.fq * m.kh_q * m.q, lat.fq * m.kh_q * m.q, left, format!("Surcharge, {} psf", num(m.kh_q * m.q)), Role::Applied) {
+    if b.line("m", 0.0, m.hs, lat.fq * m.kh_q * m.q, lat.fq * m.kh_q * m.q, left, "Surcharge", Role::Applied) {
         b.tag("q");
     }
     let fe = if m.delta_pah > 0.0 { lat.pe / m.delta_pah } else { 0.0 };
@@ -378,7 +384,7 @@ fn stem_body(inp: &Inputs, m: &Model, id: &str, title: &str, lat: Lat, p_side: f
     if b.force("T", [-p_side, 0.0], if p_side >= 0.0 { "Top load, to toe" } else { "Top load, to soil" }, Role::Applied) {
         b.tag("Pt");
     }
-    if b.force("T", [0.0, -p_top], "Load on top of the wall", Role::Applied) {
+    if b.force("T", [0.0, -p_top], "Top load", Role::Applied) {
         b.tag("P");
     }
     // The top load bears e toward the toe (−x): its moment about the
@@ -388,19 +394,15 @@ fn stem_body(inp: &Inputs, m: &Model, id: &str, title: &str, lat: Lat, p_side: f
     }
     if weight > 0.0 {
         b.node("G", [0.0, m.l / 2.0]);
-        if b.force("G", [0.0, -weight], "Stem self-weight", Role::Applied) {
+        if b.force("G", [0.0, -weight], "Stem weight", Role::Applied) {
             b.tag("W");
         }
     }
-    b.note("The earth label gives Kₕ γ, the surcharge label Kₕ q, both before the load factor.");
     let _ = inp;
     b.fix("B");
     retag(&mut b, "B", &["V", "N", "M"]);
-    // No axial force, no axial diagram.
-    if p_top == 0.0 && weight == 0.0 {
-        return b.with_diagrams("m", &[Diagram::Shear, Diagram::Moment]);
-    }
-    b.with_diagrams("m", &[Diagram::Axial, Diagram::Shear, Diagram::Moment])
+    // The axial force is a number the step prints, not worth a diagram.
+    b.with_diagrams("m", &[Diagram::Shear, Diagram::Moment])
 }
 
 /// The toe and heel cut at the face of the stem under the governing
@@ -440,7 +442,7 @@ impl Footings {
             let c = &foot.combos[k];
             let brg = m.bearing(&c.f, Lat::of(c, &m));
             let w_ftg = c.f.d * inp.wall.gamma_c * m.tf;
-            let downs = vec![(x_front, m.b, w_ftg, w_ftg, "Footing self-weight".to_string(), "wf")];
+            let downs = vec![(x_front, m.b, w_ftg, w_ftg, "Footing weight".to_string(), "wf")];
             let cut = if at_d { (x_front + d).min(m.b) } else { x_front };
             let what = if at_d { "toe cut at d from the stem" } else { "toe cut at the front face of the stem" };
             projection(&format!("toe-{}-{}", if at_d { "v" } else { "m" }, c.name), &format!("Toe, {what}: {}", c.name), &m_b(&m), &brg, cut, m.b, &downs, &[], true, m.tf)
@@ -454,9 +456,9 @@ impl Footings {
             let q_u = inp.loads.factored(LoadPlace::Backfill, &c.f);
             let wedge = c.f.d * inp.soil.gamma * m.beta.tan() * m.heel;
             let downs: Vec<Down> = vec![
-                (0.0, m.heel, w_ftg, w_ftg, "Footing self-weight".into(), "wf"),
-                (0.0, m.heel, soil, soil, format!("Soil over the heel, {} ft", num(m.hs)), "ws"),
-                (0.0, m.heel, q_u, q_u, "Surcharge on the backfill".into(), "wq"),
+                (0.0, m.heel, w_ftg, w_ftg, "Footing weight".into(), "wf"),
+                (0.0, m.heel, soil, soil, "Soil over heel".into(), "ws"),
+                (0.0, m.heel, q_u, q_u, "Surcharge".into(), "wq"),
                 (0.0, m.heel, wedge, 0.0, "Sloping backfill wedge".into(), "wβ"),
             ];
             let pts = [(0.0, lat.fh * m.pav, "Vertical earth thrust at the heel edge", "Pav")];
@@ -493,7 +495,7 @@ impl Footings {
         let toe = |k: usize, at_d: bool| {
             let c = &fst.combos[k];
             let w = c.f.d * inp.wall.gamma_c * tf;
-            let downs = vec![(x_face, bw, w, w, "Footing self-weight".to_string(), "wf")];
+            let downs = vec![(x_face, bw, w, w, "Footing weight".to_string(), "wf")];
             let cut = if at_d { (x_face + d).min(bw) } else { x_face };
             let what = if at_d { "interior projection cut at d from the wall" } else { "interior projection cut at the face of the wall" };
             projection(&format!("toe-{}-{}", if at_d { "v" } else { "m" }, c.name), &format!("Footing, {what}: {}", c.name), &geo, &bearing(c), cut, bw, &downs, &[], true, tf)
@@ -505,9 +507,9 @@ impl Footings {
             let soil = fs.gross * c.f.d * inp.soil.gamma * hs;
             let q_u = fs.gross * inp.loads.factored(LoadPlace::Backfill, &c.f);
             let downs: Vec<Down> = vec![
-                (0.0, fs.heel, w, w, "Footing self-weight".into(), "wf"),
-                (0.0, fs.heel, soil, soil, "Soil over the soil-side projection".into(), "ws"),
-                (0.0, fs.heel, q_u, q_u, "Surcharge over the soil-side projection".into(), "wq"),
+                (0.0, fs.heel, w, w, "Footing weight".into(), "wf"),
+                (0.0, fs.heel, soil, soil, "Soil".into(), "ws"),
+                (0.0, fs.heel, q_u, q_u, "Surcharge".into(), "wq"),
             ];
             projection(&format!("heel-{}", c.name), &format!("Footing, soil-side projection cut at the face of the wall: {}", c.name), &geo, &bearing(c), 0.0, fs.heel, &downs, &[], false, tf)
         };

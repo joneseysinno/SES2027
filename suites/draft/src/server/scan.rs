@@ -400,7 +400,7 @@ impl DraftService {
         }
         let mut all: Vec<(&str, &[u8])> = earlier.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
         all.push((file.as_str(), bytes));
-        let set = ses_plan_read::read_sets(&all).or_else(|e| if e.starts_with("No plan views") { Ok(ses_plan_read::SetTakeoff { views: Vec::new(), facts: Default::default(), notes: Vec::new() }) } else { Err(e) }).map_err(bad)?;
+        let set = ses_plan_read::read_sets(&all).or_else(|e| if e.starts_with("No plan views") { Ok(ses_plan_read::SetTakeoff { views: Vec::new(), facts: Default::default(), notes: Vec::new(), schedules: Vec::new() }) } else { Err(e) }).map_err(bad)?;
         // A PDF with no plans still has elevations and notes: read its
         // facts alone when the whole read found no plans at all.
         let facts_new = if set.views.is_empty() {
@@ -492,7 +492,8 @@ impl DraftService {
                 let (_, v, finds) = &tree[i];
                 let off = v.offset.unwrap_or_default();
                 let b = finds.iter().find(|(f, _)| combine::family(kinds_of.get(f).map(String::as_str).unwrap_or("")) == "outline").map(|(_, r)| r.shape().bounds()).unwrap_or([0.0, 0.0, v.size[0], v.size[1]]);
-                ViewKey { storey: crate::scan::storey_of(&v.title), outline: [b[0] + off[0], b[1] + off[1], b[2] + off[0], b[3] + off[1]], framing: v.title.to_ascii_uppercase().contains("FRAMING") }
+                let walls = finds.iter().filter(|(f, _)| combine::family(kinds_of.get(f).map(String::as_str).unwrap_or("")) == "wall").map(|(_, r)| combine::shifted(&r.shape(), off)).collect();
+                ViewKey { storey: crate::scan::storey_of(&v.title), outline: [b[0] + off[0], b[1] + off[1], b[2] + off[0], b[3] + off[1]], framing: v.title.to_ascii_uppercase().contains("FRAMING"), walls }
             })
             .collect();
         let groups = combine::groups(&keys);
@@ -1532,6 +1533,41 @@ impl DraftService {
             .collect())
     }
 
+    /// Start an analysis sheet for each beam mark that has none (ADR 0158):
+    /// one sheet a mark, checking every built beam and header of it.
+    pub fn start_beam_checks(&self, p: &Principal, id: NodeRef) -> SesResult<Vec<String>> {
+        let project = self.scan_project(id)?;
+        self.edit_access(p, project)?;
+        let views = self.get_scan(p, id)?.views;
+        let drawn = self.drawn(p, id)?;
+        let node = |f: &crate::scan::FindDto| f.made.as_deref().and_then(|t| t.parse::<NodeRef>().ok());
+        let finds: BTreeMap<NodeRef, &crate::scan::FindDto> = views.iter().flat_map(|v| &v.finds).map(|f| (f.id, f)).collect();
+        let mut marks: BTreeMap<String, (bool, Vec<ses_ports::MarkedBeam>)> = BTreeMap::new();
+        for f in finds.values().filter(|f| f.proposed.starts_with("member/beam")) {
+            let (Some(mark), Some(thing)) = (f.prop("mark"), node(f)) else { continue };
+            // A header's span is its opening's; a beam's is its own length.
+            let opening = f.host.and_then(|h| node(finds.get(&h)?));
+            let own = if f.shape.runs_x() == Some(false) { "size.y" } else { "size.x" };
+            let beam = ses_ports::MarkedBeam { thing, span_of: opening.unwrap_or(thing), span: if opening.is_some() { "size.x" } else { own }.into(), clear: opening.is_some() };
+            let e = marks.entry(mark.to_string()).or_default();
+            e.0 |= drawn.checks.contains_key(&f.id);
+            e.1.push(beam);
+        }
+        if marks.is_empty() {
+            return Err(bad("No built beam or header has a mark yet: check them on the framing plan and press Build first."));
+        }
+        let mut started = Vec::new();
+        for (mark, (_, beams)) in marks.into_iter().filter(|(_, (has, _))| !has) {
+            self.members.start(p, project, &ses_ports::MarkedBeams { mark: mark.clone(), beams })?;
+            started.push(mark);
+        }
+        Ok(vec![if started.is_empty() {
+            "Every beam mark has its sheet already.".to_string()
+        } else {
+            format!("Started a sheet for each of {}, over the longest span drawn. Put the loads on them in Analysis: the beam schedule takes its sizes from there.", started.join(", "))
+        }])
+    }
+
     /// What the takeoff built, by the find that made it (ADR 0066): the
     /// structural sheets are drawn from this, so they show what the
     /// drawing shows. A split bay's other pieces are the things with the
@@ -1553,6 +1589,10 @@ impl DraftService {
                 let same = |x: &Thing| x.id != first.id && saved.model.within(&x.id, &root) && x.props.get("scan.key") == first.props.get("scan.key") && x.props.get("scan.sheet") == first.props.get("scan.sheet") && x.kind == first.kind;
                 let mut all = vec![first.props.clone()];
                 all.extend(saved.model.things.iter().filter(|x| same(x)).map(|x| x.props.clone()));
+                let checks = self.members.checks(t)?;
+                if !checks.is_empty() {
+                    drawn.checks.insert(f, checks);
+                }
                 drawn.made.insert(f, all);
             }
         }

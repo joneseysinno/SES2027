@@ -1382,21 +1382,23 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
         c["input"]["wind_lb"] = json!(wind);
         send(Method::PUT, format!("{path}?version={}", c["revision"]), Some(json!({ "title": c["title"], "input": c["input"] }))).await;
     };
+    // Overturning is on the arm from the hold-down to the far post (ADR 0150).
+    let arm = 12.0 - 3.5 / 12.0;
     load(&part["sheet"], 5000.0).await;
     // The wall above is still unknown, so the total is.
     d = send(Method::GET, base.clone(), None).await;
     let low = at(&d, "cast_strap");
-    near(&low["uplift"]["from"][0]["lb"], 0.6 * 5000.0 / 12.0 * 9.09375);
+    near(&low["uplift"]["from"][0]["lb"], 0.6 * 5000.0 * 9.09375 / arm);
     assert!(low["uplift"]["checked_lb"].is_null(), "{low}");
 
     d = send(Method::POST, format!("{base}/things/{}/wall-check", walls[1]), Some(json!({ "sheet": null }))).await;
     let upper = at(&d, "floor_strap")["uplift"]["from"][0]["sheet"].clone();
     load(&upper, 2000.0).await;
     d = send(Method::GET, base.clone(), None).await;
-    near(&at(&d, "floor_strap")["uplift"]["checked_lb"], 909.4);
+    near(&at(&d, "floor_strap")["uplift"]["checked_lb"], 0.6 * 2000.0 * 9.09375 / arm);
     // Both stories, and the upper one's shear over the depth of the floor.
     let low = at(&d, "cast_strap");
-    near(&low["uplift"]["checked_lb"], 2273.4 + 909.4 + 100.0 * (121.71875 / 12.0 - 9.09375));
+    near(&low["uplift"]["checked_lb"], 0.6 * 7000.0 * 9.09375 / arm + 100.0 * (121.71875 / 12.0 - 9.09375));
     assert_eq!(low["wrong"], json!([]), "{low}");
 
     // More than the strap holds is said.
@@ -1421,7 +1423,7 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
     let titles: std::collections::BTreeSet<_> = sheets.as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap()).collect();
     assert_eq!(titles.len(), 2, "each sheet has a title of its own: {sheets}");
     d = send(Method::POST, wall.clone(), of_upper(false)).await;
-    near(&at(&d, "floor_strap")["uplift"]["checked_lb"], 3.0 * 909.4);
+    near(&at(&d, "floor_strap")["uplift"]["checked_lb"], 0.6 * 6000.0 * 9.09375 / arm);
 
     // Not a sheet still on the example loads, nor another project's.
     let runs = format!("/api/calc/projects/{}/nodes", other["id"].as_str().unwrap());
@@ -1434,4 +1436,72 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
     d = send(Method::POST, wall, Some(json!({ "sheet": blank["id"] }))).await;
     let part = at(&d, "floor_strap")["uplift"]["from"][0].clone();
     assert!(part["lb"].is_null() && part["says"][0].as_str().unwrap().contains("example loads"), "{part}");
+}
+
+/// ADR 0158: a beam mark on the generated structural sheets is sized by the
+/// analysis sheet that checks it, over the span the drawing gives.
+#[tokio::test]
+async fn a_beam_marks_size_on_the_sheets_comes_from_its_check() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let send = async |method: Method, path: String, body: Option<Value>| {
+        let (status, v) = call(&h, method, &path, Some(&token), body).await;
+        assert!(status.is_success(), "{path}: {status} {v}");
+        v
+    };
+    let client = send(Method::POST, "/api/project/clients".into(), Some(json!({ "name": "Homes", "code": "HM" }))).await;
+    let project = send(Method::POST, "/api/project/projects".into(), Some(json!({ "code": "2027-101", "name": "House", "description": "", "client": client["id"] }))).await;
+    let project = project["id"].as_str().unwrap();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/api/draft/projects/{project}/scans?name=Set"))
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::from(ses_plan_read::sample::framed_set_pdf()))
+        .unwrap();
+    let response = h.router.clone().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let scan: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let scan = format!("/api/draft/scans/{}", scan["summary"]["id"].as_str().unwrap());
+
+    // Check everything, build it.
+    let mut r = send(Method::GET, format!("{scan}/review"), None).await;
+    for f in r["review"]["finds"].as_array_mut().unwrap() {
+        f["status"] = json!("confirmed");
+    }
+    let r = send(Method::PUT, format!("{scan}/review?version={}", r["revision"]), Some(r["review"].clone())).await;
+    send(Method::POST, format!("{scan}/build?version={}", r["revision"]), None).await;
+    let schedule = async || {
+        let sheets = send(Method::GET, format!("{scan}/sheets"), None).await;
+        sheets.as_array().unwrap().iter().find(|s| s["title"] == "SCHEDULES & NOTES").unwrap()["svg"].as_str().unwrap().to_string()
+    };
+    assert!(schedule().await.contains("NO CHECK LINKED"));
+
+    // One sheet a mark, its span read from the drawing: the window's 3 ft,
+    // the beam's 14 ft. With no loads it sizes nothing.
+    let said = send(Method::POST, format!("{scan}/beam-checks"), None).await;
+    assert!(said[0].as_str().unwrap().contains("B2-1, B2-2"), "{said}");
+    let runs = send(Method::GET, format!("/api/calc/projects/{project}/nodes"), None).await;
+    let of = |t: &str| runs.as_array().unwrap().iter().find(|c| c["title"] == t).unwrap()["id"].as_str().unwrap().to_string();
+    let get = async |t: &str| send(Method::GET, format!("/api/calc/nodes/{}", of(t)), None).await;
+    let span = |c: &Value| c["input"]["supports"][1]["x_ft"].as_f64().unwrap();
+    assert!((span(&get("Beam B2-1").await) - 3.0).abs() < 0.02);
+    let mut beam = get("Beam B2-2").await;
+    assert!((span(&beam) - 14.0).abs() < 0.02, "{beam}");
+    let svg = schedule().await;
+    assert!(svg.contains("ITS SHEET HAS NO LOADS YET") && !svg.contains("NO CHECK LINKED"));
+
+    // Loads on the sheet: its section is the schedule's, and so is whether
+    // it works.
+    for (snow, word) in [(200.0, ">DOES NOT WORK 1.11<"), (100.0, ">OK 0.")] {
+        beam["input"]["loads"] = json!([{ "cases": [{ "load": "dead", "value": 100.0 }, { "load": "snow", "value": snow }] }]);
+        let path = format!("/api/calc/nodes/{}?version={}", of("Beam B2-2"), beam["revision"]);
+        beam = send(Method::PUT, path, Some(json!({ "title": beam["title"], "input": beam["input"] }))).await;
+        let size = beam["result"]["section"]["label"].as_str().unwrap().to_uppercase();
+        let svg = schedule().await.replace("&quot;", "\"");
+        assert!(svg.contains(&size) && svg.contains(word), "{size}: {svg}");
+    }
+    // Asked again, nothing is started twice.
+    let said = send(Method::POST, format!("{scan}/beam-checks"), None).await;
+    assert!(said[0].as_str().unwrap().contains("has its sheet already"));
 }

@@ -130,7 +130,8 @@ pub fn system_factors(c: &DesignCriteria, frame: &Frame, system: &str) -> Option
     let omega0 = col("Omega0").flatten();
     let omega0_used = omega0.map(|o| if o >= 2.5 && c.diaphragms_flexible() { o - 0.5 } else { o });
     let height_limit_ft = c
-        .seismic
+        .motion()
+        .values
         .as_ref()
         .and_then(|s| height_column(&s.sdc))
         .and_then(col);
@@ -292,7 +293,7 @@ fn system_lines(
     if let Some(cd) = f.cd {
         lines.push(SheetLine::num("seismic_building/cd", "Cd", "Deflection amplification factor", cd, "", TABLE).cite(cite.clone()).value_of("seismic.cd"));
     }
-    let sdc = c.seismic.as_ref().map(|s| s.sdc.clone()).unwrap_or_default();
+    let sdc = c.motion().values.map(|s| s.sdc).unwrap_or_default();
     let hn = structural_height(c);
     match f.height_limit_ft {
         None if sdc.is_empty() => notes.push("Look up the seismic values on Site criteria to check the system's height limit.".into()),
@@ -373,7 +374,7 @@ mod tests {
         SeismicSnapshot {
             ss: 1.5, s1: 0.6, sds: 1.0, sd1: 0.6, sms: 1.5, sm1: 0.9,
             sdc: letter.into(), pgam: 0.6, tl: 8.0, ts: 0.6, t0: 0.12,
-            request_url: String::new(), response_date: String::new(),
+            request_url: String::new(), response_date: String::new(), typed: None,
         }
     }
 

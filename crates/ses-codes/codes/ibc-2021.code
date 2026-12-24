@@ -8,6 +8,8 @@ sym qa qa soil.bearing_allowable
 sym qlat lateral soil.lateral_bearing
 sym mu μ soil.friction
 sym SF SF stability.sf
+sym active γ_active soil.efp_active
+sym at_rest γ_at_rest soil.efp_at_rest
 sym frame frame fire.rating
 sym ext_bearing ext.bearing fire.rating
 sym int_bearing int.bearing fire.rating
@@ -64,11 +66,30 @@ sec 1605 | Load combinations
 sec 1607 | Live loads
 sec 1608 | Snow loads
 sec 1609 | Wind loads
+sec 1610 | Soil loads and hydrostatic pressure
+sec 1610.1 | Lateral pressures
+  note a wall held at the top takes the at-rest load; one free to move and rotate at the top may take the active load. Exception: a foundation wall not more than 8 ft below grade and held at the top by a flexible diaphragm may take the active load ?
+tab 1610.1 | Lateral soil load
+  lookup soil_class -> active at_rest
+  row GW_GP | 30? 60?
+  row GM | 40? 60?
+  row GC | 45? 60?
+  row SW_SP | 30? 60?
+  row SM | 45? 60?
+  row SM_SC | 45? 100?
+  row SC | 60? 100?
+  row ML | 45? 100?
+  row ML_CL | 60? 100?
+  row CL | 60? 100?
+  note psf per foot of depth, moist soil at optimum density, drained; OL, MH, CH and OH are unsuitable as backfill. The least design load unless a geotechnical investigation gives another ?
 sec 1613 | Earthquake loads
 ch 18 | Soils and foundations
 sec 1803 | Geotechnical investigations
 sec 1803.5.12 | Seismic design categories D through F
+  note item 1: dynamic seismic lateral earth pressure is required on foundation and retaining walls that support more than 6 ft of backfill
 sec 1806 | Presumptive load-bearing values of soils
+sec 1806.1 | Load combinations ?
+  note presumptive values go with allowable stress combinations; a one-third increase only where the alternative combinations allow it
 sec 1806.2 | Presumptive load-bearing values
 tab 1806.2 | Presumptive load-bearing values
   lookup material -> qa qlat mu
@@ -79,11 +100,19 @@ tab 1806.2 | Presumptive load-bearing values
   row clay_silt_CL_ML_MH_CH | 1500 100 -
   note clay and silt sliding uses cohesion 130 psf instead of a friction coefficient ?
 sec 1807 | Foundation walls, retaining walls and embedded posts and poles
+sec 1807.1.6 | Prescriptive design of concrete and masonry foundation walls
 sec 1807.2 | Retaining walls
 sec 1807.2.3 | Safety factor
   lookup case -> SF
   row static | 1.5
   row with_earthquake | 1.1
+sec 1809 | Shallow foundations
+sec 1809.4 | Depth and width of footings ?
+  note bottom at least 12 in below undisturbed ground; at least 12 in wide
+sec 1809.5 | Frost protection ?
+  note below the frost line of the locality, or built to ASCE 32, or on solid rock; exceptions for small free-standing buildings
 ch 19 | Concrete
 ch 22 | Steel
 ch 23 | Wood
+sec 2308.8.1 | Floor joists: bearing ?
+  note ends of joists bear at least 1 1/2 in. on wood or metal, 3 in. on masonry ?

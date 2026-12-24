@@ -11,19 +11,25 @@ use crate::lumber::{Stock, size_factors, tension_size_factor, values};
 use crate::own::{Assumed, Replaced, own_values};
 use crate::section::SawnSection;
 
-use super::tables::lookup_face;
-use super::{DesignMethod, Geometry, MaterialKind, WoodShearwallInput, perforated_adjustment, seismic_aspect_factor};
+use super::face_row;
+use super::{DesignMethod, Geometry, MaterialKind, WoodShearwallInput, perforated_adjustment, pier_factors, portal};
 
-/// Widest force-transfer zone, length over height.
-pub const ZONE_ASPECT: f64 = 3.5;
+/// Narrowest pier of a force-transfer wall, ft (SDPWS 4.3.5.2).
+pub const PIER_MIN: f64 = 2.0;
+/// Sill bolts: embedment (in.), concrete dowel bearing and bolt yield (psi).
+pub const EMBED: f64 = 7.0;
+pub const FEM: f64 = 7_500.0;
+pub const FYB: f64 = 45_000.0;
 /// Buckling coefficient c for sawn lumber (NDS 3.7.1).
 pub const SAWN_C: f64 = 0.8;
 
 own_values! {
     f_w: Any, "W factor", "ASD factor on wind", "";
     f_e: Any, "E factor", "ASD factor on seismic", "";
-    f_d: Any, "D resisting", "Factor on dead load that resists overturning", "";
-    f_dc: Any, "D adding", "Factor on dead load that adds to compression", "";
+    f_d: Any, "D resisting, wind", "Factor on dead load that resists overturning, with wind", "";
+    f_de: Any, "D resisting, seismic", "Factor on dead load that resists overturning, with seismic", "";
+    f_dc: Any, "D adding, wind", "Factor on dead load that adds to compression, with wind", "";
+    f_dce: Any, "D adding, seismic", "Factor on dead load that adds to compression, with seismic", "";
     vn_a: Section, "vn,A", "Nominal unit shear capacity, side A", "plf";
     ga_a: Section, "Ga,A", "Apparent shear stiffness, side A", "kips/in";
     vn_b: Section, "vn,B", "Nominal unit shear capacity, side B", "plf";
@@ -35,7 +41,15 @@ own_values! {
     slim_e: Any, "Slender, seismic", "Narrow-pier factor on seismic capacity", "";
     co: Any, "Co", "Perforated wall factor", "";
     aspect: Any, "h/b", "Pier aspect ratio limit", "";
-    zone_aspect: Any, "Zone L/h", "Force-transfer zone aspect ratio limit", "";
+    pier_min: Any, "b min", "Narrowest pier of a force-transfer wall", "ft";
+    end_off: Any, "b − arm", "Pier width less the overturning arm", "in";
+    portal_v: Any, "Portal leg", "ASD seismic shear of one portal leg", "lb";
+    portal_w: Any, "Portal wind", "Portal frame factor for wind", "";
+    portal_t: Any, "Portal T", "Hold-down each side of a portal leg must hold", "lb";
+    fcp: Stock, "Fc⊥", "Bearing value of the sill plate under the end post", "psi";
+    embed: Any, "Embedment", "Embedment of the sill bolts", "in";
+    fem: Any, "Fem", "Dowel bearing strength of the concrete", "psi";
+    fyb: Any, "Fyb", "Bending yield strength of the sill bolts", "psi";
     ft: Stock, "Ft", "Reference tension value of the end post", "psi";
     fc: Stock, "Fc", "Reference compression value of the end post", "psi";
     e: Stock, "E", "Modulus of elasticity of the end post", "psi";
@@ -60,19 +74,25 @@ pub struct Factors {
     pub f_w: f64,
     pub f_e: f64,
     pub f_d: f64,
+    pub f_de: f64,
     pub f_dc: f64,
+    pub f_dce: f64,
     pub species: f64,
     pub omega_w: f64,
     pub omega_e: f64,
 }
 
 impl Factors {
-    pub fn of(o: &OwnValues, g: f64) -> Self {
+    /// `sds` adds the vertical seismic effect 0.7 (0.2 SDS D).
+    pub fn of(o: &OwnValues, g: f64, sds: f64) -> Self {
+        let ev = 0.7 * 0.2 * sds;
         Self {
             f_w: o.f_w.unwrap_or(0.6),
             f_e: o.f_e.unwrap_or(0.7),
             f_d: o.f_d.unwrap_or(0.6),
+            f_de: o.f_de.unwrap_or(0.6 - ev),
             f_dc: o.f_dc.unwrap_or(1.0),
+            f_dce: o.f_dce.unwrap_or(1.0 + ev),
             species: o.species.unwrap_or_else(|| species_factor(g)),
             omega_w: o.omega_w.unwrap_or(2.0),
             omega_e: o.omega_e.unwrap_or(2.8),
@@ -97,6 +117,7 @@ pub struct Post {
     pub fc_star: f64,
     pub le_d: f64,
     pub cp: f64,
+    pub fcp: f64,
 }
 
 impl Post {
@@ -109,10 +130,13 @@ impl Post {
         let (ft, fc, e_min) = (o.ft.unwrap_or(v.ft), o.fc.unwrap_or(v.fc), o.e_min.unwrap_or(v.e_min));
         let cf_c = o.cf_c.unwrap_or(1.0);
         let fc_star = fc * cd * cm_c * ct * cf_c;
-        // One ply's lesser dimension: plies are not a composite section.
-        let d = sec.b.min(sec.d);
-        let le = i.end_post_unbraced_ft.unwrap_or(i.height_ft).max(0.1) * 12.0;
-        let le_d = if d > 0.0 { le / d } else { 999.0 };
+        // Out of the wall the post buckles over its depth and the wall's
+        // height. Along the wall the sheathing nailed to it holds it (NDS
+        // A.11.3), unless the engineer gives a length it is free over; then
+        // each ply bends on its own thickness.
+        let across = if sec.d > 0.0 { i.height_ft.max(0.1) * 12.0 / sec.d } else { 999.0 };
+        let along = i.end_post_unbraced_ft.map_or(0.0, |l| l.max(0.0) * 12.0 / sec.b.max(0.1));
+        let le_d = across.max(along);
         let fc_e = 0.822 * e_min / (le_d * le_d);
         let c = o.c.unwrap_or(SAWN_C);
         let ratio = if fc_star > 0.0 { fc_e / fc_star } else { 0.0 };
@@ -132,6 +156,7 @@ impl Post {
             fc_star,
             le_d,
             cp,
+            fcp: o.fcp.unwrap_or(v.fc_perp),
         }
     }
 }
@@ -144,7 +169,7 @@ fn table_cf_c(i: &WoodShearwallInput) -> Option<f64> {
 }
 
 /// Pier aspect ratio limit (Table 4.3.4).
-pub(super) fn aspect_of(kind: MaterialKind, blocked: bool) -> f64 {
+pub fn aspect_of(kind: MaterialKind, blocked: bool) -> f64 {
     match kind {
         MaterialKind::WoodStructuralPanel if blocked => 3.5,
         MaterialKind::Fiberboard => 3.5,
@@ -166,7 +191,8 @@ impl WoodShearwallInput {
         format!("{} {} {}", self.end_post_nominal.label(), self.framing_species.label(), self.framing_grade.label())
     }
 
-    pub(super) fn live(&self) -> Self {
+    /// The wall as checked: without values typed for another member.
+    pub fn live(&self) -> Self {
         let mut i = self.clone();
         i.own = self.own.live(&self.post(), &self.sheathing());
         i
@@ -186,7 +212,7 @@ impl WoodShearwallInput {
 }
 
 /// Values that may be zero.
-const FROM_ZERO: &[&str] = &["f_d", "f_dc"];
+const FROM_ZERO: &[&str] = &["f_d", "f_de", "f_dc", "f_dce", "end_off"];
 
 /// A value no check can work with.
 pub(super) fn refuse(o: &OwnValues) -> Result<(), String> {
@@ -209,7 +235,7 @@ pub fn assumed(i: &WoodShearwallInput) -> Vec<Assumed> {
     let mut out = Vec::new();
     let bare = WoodShearwallInput { own: OwnValues::default(), ..i.clone() };
     let g = i.g_override.unwrap_or_else(|| values(i.framing_species, i.framing_grade).g);
-    let f = Factors::of(&bare.own, g);
+    let f = Factors::of(&bare.own, g, i.sds.unwrap_or(0.0));
     let mut add = |name: &'static str, value: f64, why: &str| {
         if value.is_finite() {
             out.push(Assumed { name, value, why: why.into() });
@@ -218,8 +244,14 @@ pub fn assumed(i: &WoodShearwallInput) -> Vec<Assumed> {
     add("f_w", f.f_w, "ASCE 7 2.4.1: 0.6W");
     add("f_e", f.f_e, "ASCE 7 2.4.5: 0.7E");
     add("f_d", f.f_d, "ASCE 7 2.4.1: 0.6D");
+    let sds = match i.sds {
+        Some(s) => format!("with SDS = {}", short(s)),
+        None => "with no SDS given".into(),
+    };
+    add("f_de", f.f_de, &format!("ASCE 7 2.4.5: 0.6D − 0.7 (0.2 SDS D), {sds}"));
     add("f_dc", f.f_dc, "ASCE 7 2.4.1: D");
-    let (a, b) = (lookup_face(&i.side_a).ok(), i.side_b.as_ref().and_then(|b| lookup_face(b).ok()));
+    add("f_dce", f.f_dce, &format!("ASCE 7 2.4.5: D + 0.7 (0.2 SDS D), {sds}"));
+    let (a, b) = (face_row(&i.side_a, i.studs_16).ok(), i.side_b.as_ref().and_then(|b| face_row(b, i.studs_16).ok()));
     if let Some(a) = &a {
         add("vn_a", a.vn, a.table);
         add("ga_a", a.ga, a.table);
@@ -235,25 +267,51 @@ pub fn assumed(i: &WoodShearwallInput) -> Vec<Assumed> {
     let kinds = || [Some(i.side_a.kind()), i.side_b.as_ref().map(|b| b.kind())].into_iter().flatten();
     let blocked = i.side_a.blocked() && i.side_b.as_ref().is_none_or(|b| b.blocked());
     let panel = kinds().any(|k| k.is_wsp());
-    if let Ok(piers) = geom.piers() {
-        let slim = piers.iter().map(|p| seismic_aspect_factor(i.height_ft, p.width_ft, panel && blocked)).fold(1.0, f64::min);
-        add("slim_w", 1.0, "no reduction is taken for wind");
-        add("slim_e", slim, "2b/h of the narrowest pier over 2:1");
+    let portal = i.method == DesignMethod::PortalFrame;
+    if let Ok(piers) = geom.piers()
+        && !portal
+    {
+        let kind = if panel { MaterialKind::WoodStructuralPanel } else { i.side_a.kind() };
+        let (factors, share) = pier_factors(&geom, &piers, i.method, kind, blocked);
+        let slim = factors.iter().copied().fold(1.0, f64::min);
+        let why = if share { "2b/h of the narrowest pier" } else { "1.25 − 0.125 h/b of the narrowest pier over 2:1" };
+        add("slim_w", slim, why);
+        add("slim_e", slim, why);
+        if i.method == DesignMethod::Perforated {
+            let widths: Vec<f64> = piers.iter().zip(&factors).map(|(p, f)| p.width_ft * f).collect();
+            if let Ok((co, ..)) = perforated_adjustment(&geom, &widths) {
+                add("co", co, "SDPWS Table 4.3.5.6");
+            }
+        }
     }
-    if i.method == DesignMethod::Perforated && let Ok((co, ..)) = perforated_adjustment(&geom) {
-        add("co", co, "SDPWS Table 4.3.5.6");
-    }
-    if let Ok(r) = super::combined(&bare) {
+    if let Ok(r) = super::combined(&bare)
+        && !portal
+    {
         add("aspect", aspect_of(r.0.material_kind, r.0.blocked), "SDPWS Table 4.3.4");
     }
     if i.method == DesignMethod::ForceTransfer {
-        add("zone_aspect", ZONE_ASPECT, "SDPWS 4.3.5.2");
+        add("pier_min", PIER_MIN, "SDPWS 4.3.5.2");
     }
+    if portal {
+        if let Ok(piers) = geom.piers() {
+            let least = piers.iter().filter_map(|p| portal::leg(p.width_ft, i.portal_height_ft.unwrap_or(i.height_ft))).map(|l| l.0).fold(f64::INFINITY, f64::min);
+            add("portal_v", least, "APA TT-100 Table 1, the narrowest leg");
+        }
+        add("portal_w", portal::WIND, "APA TT-100 Table 1 footnote");
+        add("portal_t", portal::HOLDOWN_LB, "APA TT-100 Figure 1");
+    }
+    if let Ok(r) = super::evaluate(&bare) {
+        add("end_off", r.end_off_in, "half the end post at the far end, and to the hold-down's centre at the near one");
+    }
+    add("embed", EMBED, "ACI and IBC practice for sill bolts, 7 in.");
+    add("fem", FEM, "NDS Table 12E, concrete of 2,500 psi or more");
+    add("fyb", FYB, "NDS Table 12E, ASTM A307 bolts");
     let p = Post::of(&bare);
     let post = i.post();
     let t4a = format!("NDS Table 4A, {post}");
     add("ft", p.ft, &t4a);
     add("fc", p.fc, &t4a);
+    add("fcp", p.fcp, &t4a);
     add("e", p.e, &t4a);
     add("e_min", p.e_min, &t4a);
     add("cd", p.cd, "NDS Table 2.3.2, ten minutes");
@@ -308,7 +366,12 @@ mod tests {
         both.seismic_lb = 1500.0;
         both.side_b = Some(both.side_a.clone());
         both.g_override = Some(0.42);
-        vec![In::simple_example(), In::perforated_example(), In::force_transfer_example(), both]
+        both.sds = Some(0.8);
+        let portal = In { method: super::super::DesignMethod::PortalFrame, ..In::garage_door_example() };
+        // A light bolt schedule and a short, heavily loaded pier.
+        let mut tight = In { dead_plf: 400.0, seismic_lb: 0.0, wind_lb: 9000.0, ..In::simple_example() };
+        tight.bolt_spacing_in = Some(24.0);
+        vec![In::simple_example(), In::perforated_example(), In::force_transfer_example(), both, portal, tight]
     }
 
     fn numbers(r: &WoodShearwallResult) -> Vec<f64> {
@@ -335,11 +398,12 @@ mod tests {
 
     #[test]
     fn every_value_reaches_a_check() {
+        // A sill bolt's embedment matters only when it is very short.
         let mut seen = Vec::new();
         for i in cases() {
             let base = numbers(&evaluate(&i).unwrap());
             for a in assumed(&i) {
-                let r = numbers(&evaluate(&set(&i, a.name, a.value * 0.7)).unwrap());
+                let r = numbers(&evaluate(&set(&i, a.name, a.value * if a.name == "embed" { 0.1 } else { 0.7 })).unwrap());
                 if r.iter().zip(&base).any(|(x, y)| (x - y).abs() > 1e-9) {
                     seen.push(a.name);
                 }
@@ -373,7 +437,7 @@ mod tests {
         i.own.why = "tested wall".into();
         let r = evaluate(&i).unwrap();
         assert!(r.steps.iter().any(|s| s.title == crate::own::OWN_STEP && s.result.contains("2.5") && s.result.contains("tested wall")));
-        assert!(r.steps.iter().any(|s| s.n == "3.4" && s.formula.contains("2.5")));
+        assert!(r.steps.iter().any(|s| s.title.contains("Seismic unit shear") && s.formula.contains("2.5")));
         assert!(evaluate(&set(&i, "omega_e", 0.0)).is_err());
         assert!(evaluate(&set(&i, "cp", 1.2)).is_err());
         assert!(evaluate(&set(&i, "f_d", 0.0)).is_ok());

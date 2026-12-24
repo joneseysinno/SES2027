@@ -280,9 +280,11 @@ fn input_views(schema: Option<&Schema>, value: &Value) -> BTreeSet<String> {
         .collect()
 }
 
-/// The view that stands for the whole sheet, when its method names one.
+/// The view that stands for the whole sheet, when its method names one. A
+/// criteria sheet has no schema to name it in: its work puts that one first.
 fn one_picture<'a>(s: &Sheet<'a>) -> Option<&'a View> {
-    let id = s.schema?.one_picture.as_deref()?;
+    let Some(schema) = s.schema else { return s.work.figures.first().map(|f| &f.view) };
+    let id = schema.one_picture.as_deref()?;
     s.views.iter().find(|v| v.id == id)
 }
 
@@ -697,6 +699,17 @@ fn key_columns(rows: &[(String, String)], most: usize) -> String {
     h
 }
 
+/// The table without the columns that are blank or zero in every row: they
+/// say nothing is there, and the detailed view lists them.
+fn used_columns(spec: &ses_calc::schema::InputSpec, v: Option<&Value>) -> ses_calc::schema::InputSpec {
+    let rows = v.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let mut out = spec.clone();
+    if let InputKind::Table { columns, .. } = &mut out.kind {
+        columns.retain(|c| rows.iter().any(|r| r.pointer(&c.path).is_some_and(|x| !x.is_null() && x.as_f64() != Some(0.0) && x.as_str() != Some(""))));
+    }
+    out
+}
+
 /// The everyday inputs in columns, each group's tables under them.
 fn short_inputs(schema: &Schema, value: &Value) -> String {
     let mut cells = String::new();
@@ -706,6 +719,7 @@ fn short_inputs(schema: &Schema, value: &Value) -> String {
             let v = value.pointer(&spec.path);
             if matches!(spec.kind, InputKind::Table { .. }) {
                 if v.and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+                    let spec = &used_columns(spec, v);
                     let cols = match &spec.kind {
                         InputKind::Table { columns, .. } => columns.len(),
                         _ => 0,

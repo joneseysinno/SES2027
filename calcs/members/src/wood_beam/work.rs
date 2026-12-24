@@ -14,7 +14,7 @@ use ses_wood::beam::{BearsOn, ComboCheck, WoodBeamInput, WoodBeamResult, combo_s
 
 use super::describe::{self, diagrams, free_body, section, shear_body};
 
-pub(crate) fn n0(x: f64) -> String {
+pub fn n0(x: f64) -> String {
     let r = x.round() as i64;
     let s = r.abs().to_string();
     let mut out = String::new();
@@ -91,9 +91,15 @@ fn inside_of(node: &str) -> &'static [&'static str] {
 /// sealed node's step is followed by the method's own steps that show its
 /// inside.
 pub fn page_steps(i: &WoodBeamInput, r: &WoodBeamResult) -> Vec<WorkStep> {
-    let page = super::page::page_of(i, r);
     let mut rust = work_steps(r);
     rust.extend(super::opened::opened(i, r).steps);
+    steps_from(&super::page::page_of(i, r), rust)
+}
+
+/// The steps of a page made from this check: the beam's own, or one a sheet
+/// that runs on the beam's engine (the floor joist) adds its nodes to.
+/// `rust` holds the steps that open the sealed ones.
+pub fn steps_from(page: &ses_calc::page::Page, rust: Vec<WorkStep>) -> Vec<WorkStep> {
     let mut out = Vec::new();
     let ids: Vec<(String, bool)> = {
         // The page's steps come pod by pod in run order; recover which node
@@ -125,7 +131,11 @@ pub fn page_steps(i: &WoodBeamInput, r: &WoodBeamResult) -> Vec<WorkStep> {
 }
 
 pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
-    let steps = page_steps(i, r);
+    work_with(i, r, page_steps(i, r))
+}
+
+/// `steps` with the picture each works from, and the beam's key results.
+pub fn work_with(i: &WoodBeamInput, r: &WoodBeamResult, steps: Vec<WorkStep>) -> Work {
     let inputs = describe::views(i);
     let find = |id: &str| inputs.iter().find(|v| v.id == id).cloned();
     let combo = |name: &str| r.combos.iter().find(|c| c.name == name);

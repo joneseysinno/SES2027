@@ -11,6 +11,9 @@ pub enum LateralMode {
     Active,
     /// Equivalent fluid pressure given directly by the geotechnical report, pcf.
     EquivalentFluid,
+    /// The least lateral soil load of IBC Table 1610.1 for the soil class:
+    /// at rest where the top is held, active where it is free.
+    IbcTable,
 }
 
 /// Seismic earth-pressure method (IBC 1803.5.12 for Seismic Design Category D, E, F).
@@ -318,6 +321,23 @@ pub struct Soil {
     /// over the heel), AASHTO LRFD 11.6.5.1. Off for runs saved before it existed.
     #[serde(default)]
     pub inertia: bool,
+    /// Backfill class of IBC Table 1610.1 (used when `lateral` is IbcTable).
+    #[serde(default = "default_ibc_class")]
+    pub ibc_class: String,
+    /// The floor that holds the top of a propped wall is a flexible
+    /// diaphragm (wood sheathing), so IBC 1610.1 lets a wall no more than
+    /// 8 ft below grade take active pressure.
+    #[serde(default)]
+    pub flexible_top: bool,
+}
+
+pub const DEFAULT_IBC_CLASS: &str = "SM";
+/// Depth below grade up to which IBC 1610.1 lets a wall under a flexible
+/// diaphragm take active pressure, ft.
+pub const FLEXIBLE_TOP_MAX: f64 = 8.0;
+
+fn default_ibc_class() -> String {
+    DEFAULT_IBC_CLASS.into()
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -439,13 +459,13 @@ pub struct Wall {
     /// before this option existed load unchanged.
     #[serde(default)]
     pub base: BaseFixity,
-    /// Vertical reinforcement layout of a cantilever stem. A propped wall is
-    /// always two layers. Defaults to two layers so saved walls load unchanged.
+    /// Vertical reinforcement layout. A propped wall has two layers or one
+    /// centered; one at the soil face would miss its span moment. Defaults to two layers so saved walls load unchanged.
     #[serde(default, skip_serializing_if = "Curtain::is_double")]
     pub curtain: Curtain,
 }
 
-/// How the vertical bars of a cantilever stem are laid out. ACI 318-19
+/// How the vertical bars of the wall are laid out. ACI 318-19
 /// 11.7.2.3 asks for two layers only in walls thicker than 10 in., and exempts
 /// cantilever retaining walls at any thickness.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -769,12 +789,6 @@ impl Loads {
             .map(|&k| f.of(k) * self.total(place, k))
             .sum()
     }
-    /// D + L + the larger of Lr and S at one place: roof live and snow are
-    /// alternatives in ACI 318-19 5.3.1, never added together.
-    pub fn service(&self, place: LoadPlace) -> f64 {
-        let t = |k| self.total(place, k);
-        t(LoadKind::Dead) + t(LoadKind::Live) + t(LoadKind::RoofLive).max(t(LoadKind::Snow))
-    }
     pub fn has(&self, kind: LoadKind) -> bool {
         self.lines
             .iter()
@@ -841,6 +855,10 @@ pub struct DesignBrief {
     /// passes (ignores `curtain`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub curtain_cheapest: bool,
+    /// Compare the wall with Utah's empirical foundation wall table (IBC
+    /// 1807.1.6.4 as amended by Utah Code 15A-3-108). It changes no check.
+    #[serde(default)]
+    pub utah_table: bool,
 }
 
 impl Default for DesignBrief {
@@ -851,6 +869,7 @@ impl Default for DesignBrief {
             overrides: BarOverrides::default(),
             curtain: None,
             curtain_cheapest: false,
+            utah_table: false,
         }
     }
 }
@@ -1054,6 +1073,8 @@ impl Default for Inputs {
                 seismic_coef: 0.0,
                 seismic_psf: 0.0,
                 inertia: false,
+                ibc_class: default_ibc_class(),
+                flexible_top: false,
             },
             loads: Loads::legacy(516.0, 480.0, 40.0),
             footing: Footing {
@@ -1080,6 +1101,48 @@ impl Default for Inputs {
 }
 
 impl Inputs {
+    /// Does IBC 1610.1 let this propped wall take active pressure: a flexible
+    /// diaphragm at the top and no more than 8 ft below grade?
+    pub fn active_allowed(&self) -> bool {
+        self.kind == WallType::Propped && self.soil.flexible_top && self.wall.backfill <= FLEXIBLE_TOP_MAX + 1e-9
+    }
+
+    /// Which column of IBC Table 1610.1 the wall takes: true for active.
+    pub fn table_active(&self) -> bool {
+        self.kind == WallType::Cantilever || self.active_allowed()
+    }
+
+    /// Lateral soil load of IBC Table 1610.1 for the backfill class, psf per
+    /// ft of depth. `None` when the class is not in the table.
+    pub fn table_pcf(&self) -> Option<f64> {
+        // The project's edition; both print the same table.
+        let key = if self.asce7 == "asce-7-16" { "ibc-2021" } else { "ibc-2024" };
+        let column = if self.table_active() { "active" } else { "at_rest" };
+        ses_codes::catalog()
+            .edition_by_key(key)?
+            .provision("Table 1610.1")?
+            .lookups
+            .first()?
+            .value(&[self.soil.ibc_class.as_str()], column)
+    }
+
+    /// The lateral pressure where it is given as a fluid weight, pcf: the
+    /// report's, or the IBC table's.
+    pub(crate) fn fluid_pcf(&self) -> f64 {
+        match self.soil.lateral {
+            LateralMode::IbcTable => self.table_pcf().unwrap_or(0.0),
+            _ => self.soil.efp,
+        }
+    }
+
+    /// D + L + the larger of Lr and S at one place: roof live and snow are
+    /// alternatives, never added together. Snow takes the service factor of
+    /// the edition (0.7 in ASCE 7-22, where snow is at strength level).
+    pub fn service(&self, place: LoadPlace) -> f64 {
+        let t = |k| self.loads.total(place, k);
+        t(LoadKind::Dead) + t(LoadKind::Live) + t(LoadKind::RoofLive).max(crate::own::service_snow(self) * t(LoadKind::Snow))
+    }
+
     /// Switch the wall type and the defaults that go with it: a propped wall
     /// cannot yield (at-rest pressure) and is checked on a net bearing basis
     /// (q_a from a report is net; the soil over the projection is overburden);

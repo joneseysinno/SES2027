@@ -70,70 +70,109 @@ sec 4.2.5.2 | Unblocked diaphragm limits ?
 sec 4.2.6 | Diaphragm aspect ratios and design ?
 sec 4.2.6.1 | Diaphragm aspect ratio limits ?
 sec 4.2.7 | Wood structural panel diaphragms ?
-tab 4.2A | Nominal unit shear capacities for wood-frame diaphragms, blocked and unblocked ?
-  lookup thickness nail face spacing -> vn Ga_osb Ga_ply
-  row 3/8 6d 2in 6in | 530? 14? 10?
-  row 3/8 6d 2in 4in | 700? 18? 12?
-  row 3/8 6d 3in 6in | 530? 14? 10?
-  row 3/8 6d 3in 4in | 700? 18? 12?
-  row 3/8 6d 3in 2.5in | 890? 24? 16?
-  row 3/8 6d 3in 2in | 1020? 28? 18?
-  row 7/16 8d 2in 6in | 800? 11? 9?
-  row 7/16 8d 2in 4in | 1065? 7? 6?
-  row 7/16 8d 3in 6in | 800? 11? 9?
-  row 7/16 8d 3in 4in | 1065? 7? 6?
-  row 7/16 8d 3in 2.5in | 1595? 10? 8?
-  row 7/16 8d 3in 2in | 1805? 17? 12?
-  row 15/32 8d 2in 6in | 840? 10? 8.5?
-  row 15/32 8d 2in 4in | 1120? 6? 5.5?
-  row 15/32 8d 3in 6in | 840? 10? 8.5?
-  row 15/32 8d 3in 4in | 1120? 6? 5.5?
-  row 15/32 8d 3in 2.5in | 1680? 9? 7.5?
-  row 15/32 8d 3in 2in | 1890? 15? 11?
-  row 15/32 10d 2in 6in | 810? 25? 15?
-  row 15/32 10d 2in 4in | 1080? 15? 11?
-  row 15/32 10d 3in 6in | 895? 21? 14?
-  row 15/32 10d 3in 4in | 1190? 13? 9.5?
-  row 15/32 10d 3in 2.5in | 1790? 18? 12?
-  row 15/32 10d 3in 2in | 2045? 28? 17?
-  row 19/32 10d 2in 6in | 910? 21? 14?
-  row 19/32 10d 2in 4in | 1205? 12? 9.5?
-  row 19/32 10d 3in 6in | 1010? 17? 12?
-  row 19/32 10d 3in 4in | 1345? 10? 8?
-  row 19/32 10d 3in 2.5in | 2015? 14? 11?
-  row 19/32 10d 3in 2in | 2295? 24? 15?
-  lookup thickness nail case_group -> vn Ga_osb Ga_ply
-  row 3/8 6d case1 | 420? 11? 8?
-  row 3/8 6d cases2-6 | 320? 8? 6?
-  row 7/16 8d case1 | 640? 9? 7.5?
-  row 7/16 8d cases2-6 | 480? 7? 5.5?
-  row 15/32 8d case1 | 670? 8.5? 7?
-  row 15/32 8d cases2-6 | 505? 6.5? 5?
-  row 15/32 10d case1 | 715? 15? 12?
-  row 15/32 10d cases2-6 | 530? 10? 8?
-  row 19/32 10d case1 | 765? 14? 11?
-  row 19/32 10d cases2-6 | 575? 9? 7?
-  note calculator subset for blocked and unblocked wood-panel diaphragms; grade not split; 2 in and 2.5 in spacing need 3 in face; unblocked at 6 in only ?
-tab 4.2B | Nominal unit shear capacities for high-load blocked diaphragms ?
-tab 4.2C | Nominal unit shear capacities for diaphragms with other sheathing ?
-  lookup thickness nail spacing -> vn Ga_osb Ga_ply
-  row 15/32 10d 4in | 1870? 26? 18?
-  row 15/32 10d 2.5in | 2480? 34? 24?
-  row 19/32 10d 4in | 2010? 24? 16?
-  row 19/32 10d 2.5in | 2660? 32? 22?
-  note calculator high-load two-row subset cited as Table 4.2C; blocked on 3 in face; table lettering vs 4.2B still to verify ?
+tab 4.2A | Nominal unit shear capacities for wood-frame diaphragms, blocked ?
+  lookup grade thickness nail face spacing -> vn Ga_osb Ga_ply
+  row str1 3/8 8d 2in 6in | 755? 14? 11?
+  row str1 3/8 8d 2in 4in | 1010? 9? 7.5?
+  row str1 3/8 8d 3in 6in | 840? 12? 10?
+  row str1 3/8 8d 3in 4in | 1120? 7.5? 6.5?
+  row str1 3/8 8d 3in 2.5in | 1680? 10? 9?
+  row str1 3/8 8d 3in 2in | 1890? 18? 13?
+  row str1 15/32 10d 2in 6in | 895? 24? 17?
+  row str1 15/32 10d 2in 4in | 1190? 15? 12?
+  row str1 15/32 10d 3in 6in | 1010? 20? 15?
+  row str1 15/32 10d 3in 4in | 1345? 12? 9.5?
+  row str1 15/32 10d 3in 2.5in | 2015? 16? 13?
+  row str1 15/32 10d 3in 2in | 2295? 26? 18?
+  row sheathing 3/8 6d 2in 6in | 520? 13? 9.5?
+  row sheathing 3/8 6d 2in 4in | 700? 7? 6?
+  row sheathing 3/8 6d 3in 6in | 590? 10? 8?
+  row sheathing 3/8 6d 3in 4in | 785? 5.5? 5?
+  row sheathing 3/8 6d 3in 2.5in | 1175? 8.5? 7?
+  row sheathing 3/8 6d 3in 2in | 1330? 14? 10?
+  row sheathing 3/8 8d 2in 6in | 670? 15? 11?
+  row sheathing 3/8 8d 2in 4in | 895? 9.5? 7.5?
+  row sheathing 3/8 8d 3in 6in | 755? 12? 9.5?
+  row sheathing 3/8 8d 3in 4in | 1010? 7.5? 6?
+  row sheathing 3/8 8d 3in 2.5in | 1510? 11? 8.5?
+  row sheathing 3/8 8d 3in 2in | 1710? 18? 12?
+  row sheathing 7/16 8d 2in 6in | 715? 14? 10?
+  row sheathing 7/16 8d 2in 4in | 950? 8.5? 7?
+  row sheathing 7/16 8d 3in 6in | 800? 11? 9?
+  row sheathing 7/16 8d 3in 4in | 1065? 7? 6?
+  row sheathing 7/16 8d 3in 2.5in | 1595? 10? 8?
+  row sheathing 7/16 8d 3in 2in | 1805? 17? 12?
+  row sheathing 15/32 8d 2in 6in | 755? 13? 9.5?
+  row sheathing 15/32 8d 2in 4in | 1010? 7.5? 6.5?
+  row sheathing 15/32 8d 3in 6in | 840? 10? 8.5?
+  row sheathing 15/32 8d 3in 4in | 1120? 6? 5.5?
+  row sheathing 15/32 8d 3in 2.5in | 1680? 9? 7.5?
+  row sheathing 15/32 8d 3in 2in | 1890? 15? 11?
+  row sheathing 15/32 10d 2in 6in | 810? 25? 15?
+  row sheathing 15/32 10d 2in 4in | 1080? 15? 11?
+  row sheathing 15/32 10d 3in 6in | 910? 21? 14?
+  row sheathing 15/32 10d 3in 4in | 1205? 12? 9.5?
+  row sheathing 15/32 10d 3in 2.5in | 1820? 17? 12?
+  row sheathing 15/32 10d 3in 2in | 2060? 28? 16?
+  row sheathing 19/32 10d 2in 6in | 895? 21? 14?
+  row sheathing 19/32 10d 2in 4in | 1190? 13? 9.5?
+  row sheathing 19/32 10d 3in 6in | 1010? 17? 12?
+  row sheathing 19/32 10d 3in 4in | 1345? 10? 8?
+  row sheathing 19/32 10d 3in 2.5in | 2015? 14? 11?
+  row sheathing 19/32 10d 3in 2in | 2295? 24? 15?
+  note blocked wood-panel diaphragms, single-line nailing; vn is the 2015 wind column, which 2021 keeps as its one nominal value; 2.5 in and 2 in spacing need 3 in face; compare with the printed 2021 table ?
+tab 4.2B | Nominal unit shear capacities for wood-frame diaphragms, blocked, high load ?
+  note by lines of nails and nailed face width; not transcribed
+tab 4.2C | Nominal unit shear capacities for wood-frame diaphragms, unblocked ?
+  lookup grade thickness nail face case_group -> vn Ga_osb Ga_ply
+  row str1 3/8 8d 2in case1 | 670? 8.5? 7?
+  row str1 3/8 8d 2in cases2-6 | 505? 6? 4.5?
+  row str1 3/8 8d 3in case1 | 740? 7.5? 6?
+  row str1 3/8 8d 3in cases2-6 | 560? 5? 4?
+  row str1 15/32 10d 2in case1 | 800? 14? 10?
+  row str1 15/32 10d 2in cases2-6 | 600? 9.5? 7?
+  row str1 15/32 10d 3in case1 | 895? 12? 9?
+  row str1 15/32 10d 3in cases2-6 | 670? 8? 6?
+  row sheathing 3/8 6d 2in case1 | 460? 7.5? 5.5?
+  row sheathing 3/8 6d 2in cases2-6 | 350? 5? 4?
+  row sheathing 3/8 6d 3in case1 | 520? 6? 4.5?
+  row sheathing 3/8 6d 3in cases2-6 | 390? 4? 3?
+  row sheathing 3/8 8d 2in case1 | 600? 9? 6.5?
+  row sheathing 3/8 8d 2in cases2-6 | 450? 6? 4.5?
+  row sheathing 3/8 8d 3in case1 | 670? 7.5? 5.5?
+  row sheathing 3/8 8d 3in cases2-6 | 505? 5? 3.5?
+  row sheathing 7/16 8d 2in case1 | 645? 8.5? 6?
+  row sheathing 7/16 8d 2in cases2-6 | 475? 5.5? 4?
+  row sheathing 7/16 8d 3in case1 | 715? 7? 5.5?
+  row sheathing 7/16 8d 3in cases2-6 | 530? 4.5? 3.5?
+  row sheathing 15/32 8d 2in case1 | 670? 7.5? 5.5?
+  row sheathing 15/32 8d 2in cases2-6 | 505? 5? 4?
+  row sheathing 15/32 8d 3in case1 | 740? 6.5? 5?
+  row sheathing 15/32 8d 3in cases2-6 | 560? 4? 3.5?
+  row sheathing 15/32 10d 2in case1 | 715? 15? 9?
+  row sheathing 15/32 10d 2in cases2-6 | 530? 10? 6?
+  row sheathing 15/32 10d 3in case1 | 810? 12? 8?
+  row sheathing 15/32 10d 3in cases2-6 | 600? 8? 5.5?
+  row sheathing 19/32 10d 2in case1 | 800? 13? 8.5?
+  row sheathing 19/32 10d 2in cases2-6 | 600? 8.5? 5.5?
+  row sheathing 19/32 10d 3in case1 | 895? 10? 7.5?
+  row sheathing 19/32 10d 3in cases2-6 | 670? 7? 5?
+  note unblocked wood-panel diaphragms, 6 in at boundaries and supported edges ?
 sec 4.3 | Wood-frame shear walls
 sec 4.3.2 | Deflection
 eq 4.3-1 | Shear wall deflection
   expr delta = 8*v*h^3/(E*A*bs) + v*h/(1000*Ga) + h*da/bs !ip
   golden v=500 h=8 E=1600000 A=16.5 bs=4 Ga=20 da=0.15 -> delta=0.519394
 sec 4.3.3 | Unit shear capacities
+sec 4.3.3.2 | Aspect ratio factor on shear capacity ?
+  note wood structural panel walls with h/b over 2: 1.25 - 0.125 h/b, for wind and seismic since the 2021 edition ?
+  note structural fiberboard walls with h/b over 1: 1.09 - 0.09 h/b ?
 sec 4.3.4 | Shear wall aspect ratios ?
 tab 4.3.4 | Maximum shear wall aspect ratios ?
   expr aspect = if(h/bs > 2, 1.25 - 0.125*h/bs, 1.0)
   golden h=8 bs=3 -> aspect=0.916667
   golden h=8 bs=4 -> aspect=1.0
-  note 2021 factor for wood structural panel walls with h/b over 2 (seismic) ?
+  note 2021 factor of 4.3.3.2 for wood structural panel walls with h/b over 2, wind and seismic ?
 sec 4.3.5 | Shear wall types
 sec 4.3.5.1 | Segmented shear walls
 sec 4.3.5.2 | Force-transfer shear walls
@@ -152,11 +191,16 @@ tab 4.3.5.6 | Shear capacity adjustment factor Co for perforated walls ?
   row 90 | 1.00? 0.95? 0.91? 0.87? 0.83?
   row 100 | 1.00? 1.00? 1.00? 1.00? 1.00?
   note calculator Co grid; columns are max opening height h/3, h/2, 2h/3, 5h/6, h; interpolation stays in ses-wood ?
+sec 4.3.5.5.1 | Shear distribution to shear walls in a line ?
+  note equal deflection; for blocked panel walls the 2 b/h factor on narrow piers, in place of 4.3.3.2, allows sharing by length ?
 sec 4.3.6 | Construction requirements
 sec 4.3.6.1 | Framing requirements ?
 sec 4.3.6.1.2 | Boundary member and end post requirements ?
 sec 4.3.6.1.3 | Tension and compression chords ?
 sec 4.3.6.4.1 | Anchorage for in-plane shear ?
+sec 4.3.6.4.2 | Uplift anchorage at shear wall ends ?
+sec 4.3.6.4.3 | Sill bolts and plate washers ?
+  note 3 x 3 x 0.229 in. plate washers, edge within 1/2 in. of the sheathed edge of the plate ?
 tab 4.3A | Nominal unit shear capacities for wood-frame shear walls, wood-based panels ?
   lookup grade thickness nail spacing blocked -> vn Ga_osb Ga_ply
   row rated 7/16 8d 6in blocked | 670? 15? 12?

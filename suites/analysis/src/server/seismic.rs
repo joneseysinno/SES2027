@@ -1,6 +1,12 @@
-//! Geocode an address and pull ASCE 7-22 design values from USGS.
+//! Geocode an address and pull the adopted edition's values from USGS.
+//!
+//! ASCE 7-22: the service answers SDS and SD1 for the site class, frozen as
+//! they came. ASCE 7-16: only the mapped SS, S1 and TL are kept (they do not
+//! depend on the soil) and the sheet works the rest with Fa and Fv, since the
+//! service leaves SD1 blank where 11.4.8 applies.
 
 use serde::Deserialize;
+use ses_criteria::seismic_motion::TypedMotion;
 use ses_criteria::{RiskCategory, SeismicSnapshot, SiteClass};
 use ses_ports::{SesError, SesResult};
 
@@ -8,7 +14,7 @@ use crate::dto::SeismicLookupRequest;
 use crate::dto::SeismicLookupResponse;
 
 const CENSUS_URL: &str = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress";
-const USGS_URL: &str = "https://earthquake.usgs.gov/ws/building-codes/asce7-22/calculate";
+const USGS_URL: &str = "https://earthquake.usgs.gov/ws/building-codes";
 
 /// HTTP GET that returns response body text. Tests inject a stub.
 pub trait HttpGet: Send + Sync {
@@ -96,7 +102,16 @@ struct UsgsRequest {
 
 #[derive(Debug, Deserialize)]
 struct UsgsResponse {
-    data: UsgsData,
+    data: serde_json::Value,
+}
+
+/// The values of a 7-16 answer that do not depend on the soil.
+#[derive(Debug, Deserialize)]
+struct MappedData {
+    ss: f64,
+    s1: f64,
+    #[serde(default)]
+    tl: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,8 +152,12 @@ pub fn lookup(http: &dyn HttpGet, req: &SeismicLookupRequest) -> SesResult<Seism
         geocode(http, &req.address)?
     };
 
+    let older = req.edition == "asce-7-16";
+    let edition = if older { "asce7-16" } else { "asce7-22" };
+    // SS and S1 are the same for every class; C is one 7-16 always accepts.
+    let site_param = if older { "C" } else { site_param };
     let url = format!(
-        "{USGS_URL}?latitude={latitude}&longitude={longitude}&siteClass={site_param}&riskCategory={}&title={}",
+        "{USGS_URL}/{edition}/calculate?latitude={latitude}&longitude={longitude}&siteClass={site_param}&riskCategory={}&title={}",
         risk.id(),
         urlencoding_lite(&req.address)
     );
@@ -154,15 +173,18 @@ pub fn lookup(http: &dyn HttpGet, req: &SeismicLookupRequest) -> SesResult<Seism
         .response
         .ok_or_else(|| SesError::Internal("USGS response had no data.".into()))?
         .data;
-
-    Ok(SeismicLookupResponse {
-        address: req.address.clone(),
-        matched_address,
-        latitude,
-        longitude,
-        risk_category: risk.id().to_string(),
-        site_class: site.id().to_string(),
-        seismic: SeismicSnapshot {
+    let unread = |e: serde_json::Error| SesError::Internal(format!("USGS response could not be read: {e}"));
+    let date = parsed.request.date.unwrap_or_default();
+    let seismic = if older {
+        let d: MappedData = serde_json::from_value(data).map_err(unread)?;
+        SeismicSnapshot {
+            request_url: url,
+            response_date: date,
+            ..SeismicSnapshot::typed(TypedMotion { ss: Some(d.ss), s1: Some(d.s1), tl: d.tl, ..Default::default() })
+        }
+    } else {
+        let data: UsgsData = serde_json::from_value(data).map_err(unread)?;
+        SeismicSnapshot {
             ss: data.ss,
             s1: data.s1,
             sds: data.sds,
@@ -175,8 +197,19 @@ pub fn lookup(http: &dyn HttpGet, req: &SeismicLookupRequest) -> SesResult<Seism
             ts: data.ts,
             t0: data.t0,
             request_url: url,
-            response_date: parsed.request.date.unwrap_or_default(),
-        },
+            response_date: date,
+            typed: None,
+        }
+    };
+
+    Ok(SeismicLookupResponse {
+        address: req.address.clone(),
+        matched_address,
+        latitude,
+        longitude,
+        risk_category: risk.id().to_string(),
+        site_class: site.id().to_string(),
+        seismic,
     })
 }
 
@@ -271,11 +304,37 @@ mod tests {
                 latitude: None,
                 longitude: None,
                 matched_address: None,
+                edition: "asce-7-22".into(),
             },
         )
         .unwrap();
         assert!((out.latitude - 41.7).abs() < 1e-9);
         assert_eq!(out.seismic.sdc, "D");
         assert!((out.seismic.sds - 0.6).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_7_16_project_asks_for_7_16_and_keeps_the_mapped_values() {
+        // Where 11.4.8 applies the service answers no SD1 and no SDC.
+        let usgs = r#"{
+            "request": { "status": "success", "date": "2026-01-01T00:00:00Z" },
+            "response": { "data": { "ss": 0.8, "s1": 0.26, "sds": 0.64, "sd1": null, "sdc": null, "tl": 8 } }
+        }"#;
+        let stub = Stub { map: Mutex::new(HashMap::from([("/asce7-16/calculate".into(), usgs.into())])) };
+        let req = SeismicLookupRequest {
+            address: String::new(),
+            risk_category: "II".into(),
+            site_class: "Default".into(),
+            latitude: Some(39.0),
+            longitude: Some(-111.0),
+            matched_address: None,
+            edition: "asce-7-16".into(),
+        };
+        let seismic = lookup(&stub, &req).unwrap().seismic;
+        let c = ses_criteria::DesignCriteria { adoption: ses_criteria::Adoption::Ibc2021, seismic: Some(seismic), ..Default::default() };
+        let m = c.motion();
+        assert_eq!(m.source, "USGS");
+        assert!((m.values.unwrap().sds - 0.64).abs() < 1e-9);
+        assert!(m.notes.is_empty(), "{:?}", m.notes);
     }
 }

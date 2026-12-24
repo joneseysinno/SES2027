@@ -312,7 +312,7 @@ fn BeamVerdict(result: WoodBeamResult, chips: Vec<RatioChip>) -> Element {
 }
 
 #[component]
-fn ComboTable(result: WoodBeamResult) -> Element {
+pub(super) fn ComboTable(result: WoodBeamResult) -> Element {
     let (head, rows, strong) = combo_rows(&result);
     rsx! {
         ResultTable { head, rows, strong }
@@ -322,7 +322,7 @@ fn ComboTable(result: WoodBeamResult) -> Element {
     }
 }
 
-fn combo_rows(r: &WoodBeamResult) -> (Vec<String>, Vec<Vec<String>>, Option<usize>) {
+pub(super) fn combo_rows(r: &WoodBeamResult) -> (Vec<String>, Vec<Vec<String>>, Option<usize>) {
     let head = ["Combination", "CD", "CL", "M, ft·lb", "fb / Fb′", "V at d, lb", "fv / Fv′", "R max, lb"]
         .iter()
         .map(|s| s.to_string())
@@ -377,7 +377,7 @@ fn ReactionTable(result: WoodBeamResult) -> Element {
 }
 
 /// Deflection of every span and overhang against its own limits.
-fn deflection_rows(r: &WoodBeamResult) -> (Vec<String>, Vec<Vec<String>>) {
+pub(super) fn deflection_rows(r: &WoodBeamResult) -> (Vec<String>, Vec<Vec<String>>) {
     let head = ["Length", "L for limit, ft", "Δ transient, in", "Limit, in", "Δ total, in", "Limit, in"].map(String::from).to_vec();
     let rows = r
         .deflection
@@ -391,7 +391,7 @@ fn deflection_rows(r: &WoodBeamResult) -> (Vec<String>, Vec<Vec<String>>) {
 }
 
 #[component]
-fn DeflectionTable(result: WoodBeamResult) -> Element {
+pub(super) fn DeflectionTable(result: WoodBeamResult) -> Element {
     let (head, rows) = deflection_rows(&result);
     rsx! {
         ResultTable { head, rows }
@@ -431,7 +431,7 @@ fn run_beam(input: &Value) -> Result<Ran, String> {
     Ok(Ran { governing: governing(&r), passes: r.passes, rows: summary_rows(&r), result: serde_json::to_value(&r).map_err(|e| e.to_string())? })
 }
 
-fn n0(x: f64) -> String {
+pub(super) fn n0(x: f64) -> String {
     let r = x.round() as i64;
     let s = r.abs().to_string();
     let mut out = String::new();
@@ -444,7 +444,7 @@ fn n0(x: f64) -> String {
     if r < 0 { format!("-{out}") } else { out }
 }
 
-fn pct(r: f64) -> String {
+pub(super) fn pct(r: f64) -> String {
     if r.is_finite() { format!("{:.0}%", r * 100.0) } else { "—".into() }
 }
 
@@ -499,12 +499,12 @@ fn summary_rows(r: &WoodBeamResult) -> Vec<(String, String)> {
 
 /// A drawn member feeds its span as `/opening_ft` (ADR 0127): on this form
 /// that is the second support's position, in the table of supports.
-fn at_support(paths: Vec<(String, String)>, to: &str) -> Vec<(String, String)> {
+pub(super) fn at_support(paths: Vec<(String, String)>, to: &str) -> Vec<(String, String)> {
     paths.into_iter().map(|(p, v)| (if p == "/opening_ft" { to.to_string() } else { p }, v)).collect()
 }
 
 /// What the picture calls each load, in row order.
-fn load_tags(i: &WoodBeamInput, line: &ses_calc::continuous::Line) -> Vec<String> {
+pub(super) fn load_tags(i: &WoodBeamInput, line: &ses_calc::continuous::Line) -> Vec<String> {
     let drawn = ses_wood::beam::entered_loads(i, line);
     let mut tags = vec![String::new(); i.loads.len()];
     let named = drawn.points.into_iter().map(|p| (p.row, p.label)).chain(drawn.bands.into_iter().map(|b| (b.row, b.label)));
@@ -689,7 +689,7 @@ fn tries_spec(run: String) -> DocSpec<TriesState> {
 }
 
 /// The families the saved run `run` tries (None until the sheet is saved).
-fn use_tries(run: Option<String>) -> Option<Doc<TriesState>> {
+pub(super) fn use_tries(run: Option<String>) -> Option<Doc<TriesState>> {
     let key = run.as_ref().map(ses_calc_store::keys::tries);
     use_doc(key, move || tries_spec(run.unwrap_or_default()))
 }

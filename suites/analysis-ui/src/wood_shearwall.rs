@@ -1,13 +1,17 @@
-//! Wood shear wall calculator workbench.
+//! Wood shear wall workbench. Inputs: the wall, its loads, and the schedule
+//! of wall types worked on it, each with its hold-down and bolts (ADR 0131).
+//! Results: the verdict, every ticked type in full, the four ways past the
+//! openings, the hold-downs that could be used, and the worked steps.
 
 use calc_wood_lateral::shearwall::{
     ID, WoodShearwall, WoodShearwallInput, WoodShearwallResult, evaluate_wood_shearwall,
-    schema as shearwall_schema, views,
+    governing, schema as shearwall_schema, sizing::{WallType, Way, wall_types, ways}, views,
 };
 use dioxus::prelude::*;
 use ses_calc::Method;
 use ses_calc::loads::{CaseAmount, TypedLoad};
 use ses_calc_ui::CalcForm;
+use serde_json::Value;
 use ses_ui::{
     Banner, Button, Commands, KeyValue, Page, Pod, Tone, Wide, bump_generation,
     use_page_generation, use_principal, use_sheet,
@@ -16,6 +20,7 @@ use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
 use super::load_entry::{LoadEntries, load_list};
+use super::options::{OptionsPod, Ran, SizePicker, SizeRow, trade, use_picked};
 use super::page_save::use_page_save;
 use super::ratios::wood_shearwall_ratios;
 use super::report::{SheetDoc, work_steps};
@@ -23,7 +28,7 @@ use super::result_views::{
     ResultsPage, AnalysisCommands, AnalysisTitle, RatioChips, ResultTable, StepList, Verdict,
 };
 
-const REVIEW_NOTICE: &str = "Design aid only. Confirm tabulated values and citations against the printed SDPWS / NDS before relying on these results.";
+const REVIEW_NOTICE: &str = "Design aid only. Check the SDPWS table values, the hold-down and strap loads and the portal frame table against your printed SDPWS, the maker's current catalog and APA TT-100 before relying on these results.";
 
 #[component]
 pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
@@ -97,19 +102,47 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
         .as_ref()
         .map(wood_shearwall_ratios)
         .unwrap_or_default();
-    let gov = live_result.as_ref().map(calc_wood_lateral::shearwall::governing).unwrap_or_default();
+    let gov = live_result.as_ref().map(governing).unwrap_or_default();
     let work = live_result.as_ref().map(|r| work_steps(&r.steps)).unwrap_or_default();
     let engineer = use_principal().name;
+    // The schedule on this wall (ADR 0131). It never picks for the engineer:
+    // a wall type is the whole line's, not one sheet's.
+    let types = use_memo(move || wall_types(&inp()));
+    let four = use_memo(move || ways(&inp()));
+    let alts = super::alternates::use_alternates((save.run_id)());
+    let own_choice = WoodShearwall.choice(&serde_json::to_value(&i).unwrap_or_default());
+    let picked = use_picked(&WoodShearwall, alts.as_ref(), move || serde_json::to_value(inp()).unwrap_or_default(), run_wall);
+    let (own_sheet, option_sheets) = picked();
+    let sizing = {
+        let alts = alts.clone();
+        rsx! {
+            SizePicker {
+                head: TYPE_HEAD.map(String::from).to_vec(),
+                rows: types().iter().map(type_row).collect::<Vec<_>>(),
+                own: own_choice.clone(),
+                alts: alts.clone(),
+                empty: "Nothing to show: the wall does not work out yet.",
+                on_use: move |choice: Value| {
+                    let Ok(before) = serde_json::to_value(&*inp.peek()) else { return };
+                    let Ok(next) = serde_json::from_value(WoodShearwall.with_choice(&before, &choice)) else { return };
+                    trade(alts.as_ref(), WoodShearwall.choice(&before), choice);
+                    inp.set(next);
+                    bump_generation(generation);
+                },
+            }
+        }
+    };
     let doc = SheetDoc::new(&WoodShearwall, &(save.title)(), serde_json::to_value(&i).unwrap_or_default())
         .governing(gov.clone(), live_result.as_ref().map(|r| r.passes))
         .work_from(&WoodShearwall, live_result.as_ref())
         .own(|rep| {
             if let Some(result) = live_result.as_ref() {
-                report_body(rep, result);
+                report_body(rep, result, &four());
             }
         })
         .warnings(live_result.as_ref().map(|r| r.assumptions.clone()).unwrap_or_default().into_iter().chain([REVIEW_NOTICE.to_string()]).collect())
-        .engineer(&engineer);
+        .engineer(&engineer)
+        .options(own_sheet, option_sheets);
 
     let on_commit = {
         let save = save.clone();
@@ -158,6 +191,7 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                             on_change: move |loads: Vec<TypedLoad>| { inp.write().loads = Some(loads); },
                         }
                     })],
+                    after: vec![("side_a".to_string(), sizing)],
                     on_edit: move |(path, val): (String, serde_json::Value)| {
                         let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                         WoodShearwall.edit(&mut v, &path, val);
@@ -183,6 +217,14 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                             onclick: move |_| inp.set(WoodShearwallInput::force_transfer_example()),
                             "Force-transfer example"
                         }
+                        Button {
+                            onclick: move |_| inp.set(WoodShearwallInput::garage_door_example()),
+                            "Garage door wall"
+                        }
+                        Button {
+                            onclick: move |_| inp.set(calc_wood_lateral::shearwall::bailey_line_1()),
+                            "Bailey west side, line 1"
+                        }
                     }
                 }
             }
@@ -198,6 +240,23 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                     if let Some(result) = live_result.clone() {
                         WoodShearwallResultView { result }
+                    }
+                }
+            }
+            OptionsPod { doc: doc.clone() }
+            if !four().is_empty() {
+                Pod { collapsible: true, stack: true, title: "Four ways past the openings",
+                    Wide {
+                        ResultTable { head: strings(&WAY_HEAD), rows: way_rows(&four()) }
+                        p { class: "muted", "The same wall, loads and sheathing by each method. A portal frame has its own sheathing and details (APA TT-100). Pick one under Method." }
+                    }
+                }
+            }
+            if let Some(result) = live_result.clone().filter(|r| !r.offers.is_empty()) {
+                Pod { collapsible: true, stack: true, title: "Hold-downs that could be used",
+                    Wide {
+                        ResultTable { head: strings(&OFFER_HEAD), rows: offer_rows(&result) }
+                        p { class: "muted", "At the end posts, concrete and place entered. Name one under Hold-downs and straps to keep it." }
                     }
                 }
             }
@@ -219,48 +278,40 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
     }
 }
 
-fn summary_rows(result: &WoodShearwallResult) -> Vec<(String, String)> {
-    let mut rows = vec![
-        ("Method".into(), result.method.label().into()),
-        (
-            "Demand/capacity".into(),
-            format!("{:.2}", result.demand_capacity_ratio),
-        ),
-        ("vn,adj".into(), format!("{:.0} plf", result.vn_plf)),
-        (
-            "Wind unit shear".into(),
-            format!(
-                "{:.1} / {:.1} plf",
-                result.v_wind_plf, result.v_allow_wind_plf
-            ),
-        ),
-        (
-            "Seismic unit shear".into(),
-            format!(
-                "{:.1} / {:.1} plf",
-                result.v_seismic_plf, result.v_allow_seismic_plf
-            ),
-        ),
-        (
-            "Holdown tension".into(),
-            format!("{:.0} lb", result.governing_tension_lb),
-        ),
-        (
-            "Chord compression".into(),
-            format!("{:.0} lb", result.governing_compression_lb),
-        ),
-        (
-            "δ wind / seismic".into(),
-            format!(
-                "{:.4} / {:.4} in",
-                result.deflection_wind_in, result.deflection_seismic_in
-            ),
-        ),
-    ];
-    if let Some(c) = result.co {
-        rows.insert(2, ("Co".into(), format!("{c:.3}")));
+/// Everything the wall schedule and the details take from the sheet.
+fn summary_rows(r: &WoodShearwallResult) -> Vec<(String, String)> {
+    let row = |k: &str, v: String| (k.to_string(), v);
+    let mut rows = vec![row("Method", r.method.label().into()), row("Demand/capacity", format!("{:.2}", r.demand_capacity_ratio))];
+    if let Some(c) = r.co {
+        rows.push(row("Co", format!("{c:.3}")));
     }
+    match &r.portal {
+        Some(p) => rows.push(row("Portal frame, wind / seismic (ASD)", format!("{} / {} lb", n0(p.allow_wind_lb), n0(p.allow_seismic_lb)))),
+        None => {
+            rows.push(row("Nominal unit shear", format!("{} plf", n0(r.vn_plf))));
+            rows.push(row("Wind unit shear", format!("{:.1} of {:.1} plf", r.v_wind_plf, r.v_allow_wind_plf)));
+            rows.push(row("Seismic unit shear", format!("{:.1} of {:.1} plf", r.v_seismic_plf, r.v_allow_seismic_plf)));
+        }
+    }
+    rows.push(row("Hold-down tension", format!("{} lb", n0(r.governing_tension_lb))));
+    rows.push(match &r.holdown {
+        Some(h) => row("Hold-down", format!("{} ({:.2}), {}", h.device.model, h.ratio, h.device.fasteners)),
+        None => row("Hold-down", "none needed: the dead load holds the wall down".into()),
+    });
+    if let Some(s) = &r.strap {
+        rows.push(row("Corner straps", format!("{} ({:.2}), {} lb each", s.model, s.ratio, n0(s.force_lb))));
+    }
+    rows.push(row("End post compression", format!("{} lb (post {:.2}, plate {:.2})", n0(r.governing_compression_lb), r.compression_ratio, r.plate_ratio)));
+    if let Some(b) = &r.bolts {
+        let each = b.per_pier.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+        rows.push(row("Sill bolts", format!("{} in dia. at {} in ({:.2}); {each} in each length of plate", b.dia_in, b.spacing_in, b.ratio)));
+    }
+    rows.push(row("Deflection, wind / seismic", format!("{:.3} / {:.3} in", r.deflection_wind_in, r.deflection_seismic_in)));
     rows
+}
+
+fn n0(x: f64) -> String {
+    format!("{x:.0}")
 }
 
 fn pier_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
@@ -270,40 +321,94 @@ fn pier_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
             vec![
                 format!("{}", p.index + 1),
                 format!("{:.2}", p.width_ft),
+                format!("{:.2}", p.aspect),
+                format!("{:.3}", p.factor),
                 format!("{:.1}", p.unit_shear_wind_plf),
                 format!("{:.1}", p.unit_shear_seismic_plf),
-                format!("{:.0}", p.tension_lb),
-                format!("{:.0}", p.compression_lb),
-                format!("{:.2}", p.aspect),
+                format!("{:.2}", p.arm_ft),
+                format!("{} / {}", n0(p.tension_wind_lb), n0(p.tension_seismic_lb)),
+                format!("{} / {}", n0(p.compression_wind_lb), n0(p.compression_seismic_lb)),
             ]
         })
         .collect()
 }
 
-const PIER_HEAD: [&str; 7] = ["#", "Width, ft", "v wind, plf", "v seis, plf", "Tension, lb", "Compression, lb", "h/b"];
+const PIER_HEAD: [&str; 9] = ["#", "Width, ft", "h/b", "Factor", "v wind, plf", "v seis, plf", "Arm, ft", "T wind / seis, lb", "C wind / seis, lb"];
 
 fn strap_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
     r.straps
         .iter()
-        .map(|s| {
+        .map(|s| vec![format!("{}", s.opening_index + 1), n0(s.force_lb), n0(s.left_lb), n0(s.right_lb)])
+        .collect()
+}
+
+const STRAP_HEAD: [&str; 4] = ["Opening", "Across it, lb", "Left corners, lb", "Right corners, lb"];
+
+const OFFER_HEAD: [&str; 6] = ["Model", "Wind, lb", "Seismic, lb", "Stretch, in", "Fasteners", "D/C"];
+
+fn offer_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
+    r.offers
+        .iter()
+        .map(|o| {
+            let d = &o.device;
             vec![
-                format!("{}", s.opening_index + 1),
-                s.zone.label().to_string(),
-                format!("{:.0}", s.vertical_lb),
-                format!("{:.0}", s.horizontal_lb),
+                if d.old { format!("{} (superseded)", d.model) } else { d.model.clone() },
+                n0(d.allow_wind_lb),
+                n0(d.allow_seismic_lb),
+                format!("{:.3}", d.stretch_in),
+                d.fasteners.clone(),
+                format!("{:.2}", o.ratio),
             ]
         })
         .collect()
 }
 
-const STRAP_HEAD: [&str; 4] = ["Opening", "Zone", "Vertical, lb", "Horizontal, lb"];
+const WAY_HEAD: [&str; 6] = ["Method", "Hold-downs", "Tension, lb", "Worst", "Governs", ""];
+
+fn way_rows(ways: &[Way]) -> Vec<Vec<String>> {
+    ways.iter()
+        .map(|w| match &w.error {
+            Some(e) => vec![w.method.label().into(), "—".into(), "—".into(), "—".into(), e.clone(), "not here".into()],
+            None => vec![
+                w.method.label().into(),
+                if w.holdowns == 0 { "none".into() } else { format!("{} × {}", w.holdowns, w.holdown) },
+                n0(w.tension_lb),
+                format!("{:.2}", w.ratio),
+                w.governs.clone(),
+                if w.passes { "passes" } else { "fails" }.into(),
+            ],
+        })
+        .collect()
+}
+
+const TYPE_HEAD: [&str; 4] = ["Wind, plf", "Seismic, plf", "Hold-down", "Sill bolts"];
+
+fn type_row(t: &WallType) -> SizeRow {
+    SizeRow {
+        group: String::new(),
+        label: t.label.clone(),
+        cells: vec![n0(t.allow_wind_plf), n0(t.allow_seismic_plf), t.holdown.clone(), t.bolts.clone()],
+        ratio: t.ratio,
+        governs: t.governs.clone(),
+        passes: t.passes,
+        suggested: t.suggested,
+        choice: t.choice.clone(),
+    }
+}
+
+/// The sheet's whole check for one ticked wall type.
+fn run_wall(input: &Value) -> Result<Ran, String> {
+    let i: WoodShearwallInput = serde_json::from_value(input.clone()).map_err(|e| e.to_string())?;
+    let r = evaluate_wood_shearwall(&i).map_err(|e| e.to_string())?;
+    Ok(Ran { governing: governing(&r), passes: r.passes, rows: summary_rows(&r), result: serde_json::to_value(&r).map_err(|e| e.to_string())? })
+}
 
 fn strings(head: &[&str]) -> Vec<String> {
     head.iter().map(|s| s.to_string()).collect()
 }
 
 /// The sheet's own part of the printed report.
-fn report_body(rep: &mut ses_report::Report, r: &WoodShearwallResult) {
+fn report_body(rep: &mut ses_report::Report, r: &WoodShearwallResult, ways: &[Way]) {
     rep.h2("Summary");
     rep.kv(&summary_rows(r));
     if !r.piers.is_empty() {
@@ -313,6 +418,15 @@ fn report_body(rep: &mut ses_report::Report, r: &WoodShearwallResult) {
     if !r.straps.is_empty() {
         rep.h2("Force-transfer straps");
         rep.table(&STRAP_HEAD, &strap_rows(r), None);
+    }
+    if !r.offers.is_empty() {
+        rep.h2("Hold-downs that could be used");
+        let on = r.holdown.as_ref().and_then(|h| r.offers.iter().position(|o| o.device.model == h.device.model));
+        rep.table(&OFFER_HEAD, &offer_rows(r), on);
+    }
+    if !ways.is_empty() {
+        rep.h2("Four ways past the openings");
+        rep.table(&WAY_HEAD, &way_rows(ways), ways.iter().position(|w| w.method == r.method));
     }
 }
 
