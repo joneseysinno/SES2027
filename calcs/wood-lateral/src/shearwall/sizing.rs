@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(rows.len(), 7);
         assert_eq!(rows.iter().find(|r| r.suggested).unwrap().mark, "SW6");
         assert!(rows.windows(2).take(3).all(|w| w[1].allow_wind_plf > w[0].allow_wind_plf));
-        i.studs_16 = false;
+        (i.studs_16, i.wind_lb) = (false, 4000.0);
         assert_eq!(wall_types(&i).iter().find(|r| r.suggested).unwrap().mark, "SW4");
         // The row on the sheet is one of the table's.
         let own = WoodShearwall.choice(&serde_json::to_value(&i).unwrap());

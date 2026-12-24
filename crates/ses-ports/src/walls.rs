@@ -34,12 +34,15 @@ pub struct CornerStraps {
     pub model: String,
     pub allowable_lb: f64,
     pub fasteners: String,
-    /// Inches; half the length is nailed each side of the corner.
+    /// Inches; half the length is what its nails take each side of the corner.
     pub length_in: f64,
     pub width_in: f64,
     /// What the corners on each opening's start side and end side pull with,
     /// pounds, in the order of `WallCheck::openings`.
     pub pulls: Vec<[f64; 2]>,
+    /// How far each runs past the corner into the wall beside the opening,
+    /// inches, in the same order: what hands its force to the sheathing.
+    pub reach_in: Vec<[f64; 2]>,
 }
 
 /// What one shear wall sheet says about a wall it checks.

@@ -1,6 +1,6 @@
 {
   "method": "wood_shearwall",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "allowable_drift_in": null,
     "bolt_allowable_lb": null,
@@ -43,6 +43,7 @@
     "sill_in": 1.5,
     "stem_in": 6.0,
     "strap_model": null,
+    "strap_reach_in": null,
     "studs_16": false,
     "uplift_plf": 0.0,
     "wind_lb": 5000.0
@@ -153,6 +154,14 @@
           "compression_wind_lb": 2709.8143236074275,
           "factor": 1.0,
           "index": 0,
+          "move_seismic_in": 0.29136429722306206,
+          "move_wind_in": 0.20958166909354936,
+          "share_seismic": 1.0,
+          "share_wind": 1.0,
+          "slip_seismic_in": 0.18931212725757962,
+          "slip_wind_in": 0.1276776093251892,
+          "stiff_seismic": 13728.518003486502,
+          "stiff_wind": 14314.228973245332,
           "tension_lb": 1429.8143236074272,
           "tension_seismic_lb": 1302.4933687002654,
           "tension_wind_lb": 1429.8143236074272,
@@ -239,7 +248,7 @@
             "text": "187.5 / 335.0 = 0.56"
           },
           "formula": "v ≤ v_allow = vn,adj / 2.0; v from 0.6W",
-          "n": "3.3",
+          "n": "3.4",
           "note": "",
           "refs": [
             {
@@ -260,7 +269,7 @@
             "text": "175.0 / 239.3 = 0.73"
           },
           "formula": "v ≤ v_allow = vn,adj / 2.8; v from 0.7E",
-          "n": "3.4",
+          "n": "3.5",
           "note": "",
           "refs": [
             {
@@ -435,7 +444,7 @@
           "check": null,
           "formula": "δ = 8vh³/(EAb) + vh/(1000 Ga) + h·Δa/b",
           "n": "7.1",
-          "note": "Δa is the hold-down's own stretch at its load, from the maker's table. Wind uses ASD shear; seismic uses strength-level shear.",
+          "note": "Δa is the hold-down's own stretch at its load, from the maker's table; the largest is shown. Wind uses ASD shear; seismic uses strength-level shear.",
           "refs": [
             {
               "confirm": true,
@@ -456,6 +465,7 @@
         }
       ],
       "strap": null,
+      "strap_zones": [],
       "straps": [],
       "tension_ratio": 0.08457937436305396,
       "transfer": null,

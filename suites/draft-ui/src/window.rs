@@ -197,7 +197,7 @@ fn placed_by_checks(d: &DrawnDto) -> PlacedByChecks {
         .things
         .iter()
         .filter_map(|t| Some((t.id.clone(), t.corners.as_ref()?)))
-        .map(|(id, c)| (id, c.product.clone(), c.openings.iter().flat_map(|o| [o.x_in, o.z_in].concat()).collect()));
+        .map(|(id, c)| (id, c.product.clone(), c.openings.iter().flat_map(|o| [o.x_in, o.z_in, [o.start_in, o.end_in]].concat()).collect()));
     holds.chain(corners).collect()
 }
 

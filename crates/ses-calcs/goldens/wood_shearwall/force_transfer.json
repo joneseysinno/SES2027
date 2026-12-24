@@ -1,6 +1,6 @@
 {
   "method": "wood_shearwall",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "allowable_drift_in": null,
     "bolt_allowable_lb": null,
@@ -50,6 +50,7 @@
     "sill_in": 1.5,
     "stem_in": 6.0,
     "strap_model": null,
+    "strap_reach_in": null,
     "studs_16": false,
     "uplift_plf": 0.0,
     "wind_lb": 4500.0
@@ -162,6 +163,14 @@
           "compression_wind_lb": 2518.832891246685,
           "factor": 1.0,
           "index": 0,
+          "move_seismic_in": 0.0,
+          "move_wind_in": 0.0,
+          "share_seismic": 0.0,
+          "share_wind": 0.0,
+          "slip_seismic_in": 0.11438311829493289,
+          "slip_wind_in": 0.10123795670403013,
+          "stiff_seismic": 0.0,
+          "stiff_wind": 0.0,
           "tension_lb": 1238.8328912466845,
           "tension_seismic_lb": 856.870026525199,
           "tension_wind_lb": 1238.8328912466845,
@@ -179,6 +188,14 @@
           "compression_wind_lb": 2518.832891246685,
           "factor": 1.0,
           "index": 1,
+          "move_seismic_in": 0.0,
+          "move_wind_in": 0.0,
+          "share_seismic": 0.0,
+          "share_wind": 0.0,
+          "slip_seismic_in": 0.11438311829493289,
+          "slip_wind_in": 0.10123795670403013,
+          "stiff_seismic": 0.0,
+          "stiff_wind": 0.0,
           "tension_lb": 1238.8328912466845,
           "tension_seismic_lb": 856.870026525199,
           "tension_wind_lb": 1238.8328912466845,
@@ -283,7 +300,7 @@
           "check": null,
           "formula": "H = V h / L; band va = H / (ha + hb); pier Vi = (V / L)(b + its share of the openings beside it) / b; corner = Vi − strap force / b",
           "n": "3.2",
-          "note": "The Diekmann method as APA T555 lays it out. An opening is shared by the piers beside it in proportion to their widths.",
+          "note": "The Diekmann method as APA T555 lays it out. An opening is shared by the piers beside it in proportion to their widths, so the two piers of a wall with one opening have the same unit shear and their panels move alike. The wall is one shear wall, held at its two ends, so SDPWS 4.3.5.5.1 shares nothing inside it.",
           "refs": [
             {
               "confirm": true,
@@ -303,7 +320,7 @@
             "text": "281.2 / 602.5 = 0.47"
           },
           "formula": "v ≤ v_allow = vn,adj / 2.0; v from 0.6W",
-          "n": "3.3",
+          "n": "3.4",
           "note": "",
           "refs": [
             {
@@ -324,7 +341,7 @@
             "text": "218.8 / 430.4 = 0.51"
           },
           "formula": "v ≤ v_allow = vn,adj / 2.8; v from 0.7E",
-          "n": "3.4",
+          "n": "3.5",
           "note": "",
           "refs": [
             {
@@ -390,7 +407,7 @@
           },
           "formula": "F = va × opening width, shared by the piers beside it by width; F ≤ strap allowable",
           "n": "5.1",
-          "note": "Half the nails each side of the corner, into blocking as long as the strap runs into the pier. The strap follows the header above and the sill below.",
+          "note": "At least half the nails each side of the corner. The strap follows the header above and the sill below.",
           "refs": [
             {
               "confirm": true,
@@ -402,6 +419,27 @@
           "result": "CS22 at every corner, (10) 0.148 x 2 1/2 nails",
           "subst": "opening 1: 375 lb left, 750 lb right; CS22 allowable = 845 lb",
           "title": "Force-transfer straps"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.2857142857142857,
+            "text": "opening 1 left: 1.14 ft needed, shape of the sub-region = 0.29"
+          },
+          "formula": "v0 = V / L; s1 = v0 T / (va − v0); s2 = v0 T ho / (hb (va + v0)); s3 = F / va; s4 = ho / 3.5; s5 = Lnails; s = max(s1, s2, s3, s4, s5)",
+          "n": "5.2",
+          "note": "Worked at opening 1 left under seismic. Past the corner: opening 1 left: 14 in; opening 1 right: 17 in. The sub-region is the part of the pier, s wide, that takes the strap's force into the sheathing. Beyond it the wall carries v0, as if there were no opening. T is the length of opening this pier answers for. The equations are APA T555's own with s in place of the pier's width, so the strap's force is counted once. Run flat blocking the same length, nailed to the sheathing at the edge spacing, and end it on a stud. Below a door there is no strap: the sill plate does its work.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.3.5.2",
+              "source": "Awc",
+              "title": "Force transfer around openings"
+            }
+          ],
+          "result": "s1 = 0.59 ft; s2 = 0.21 ft; s3 = 0.68 ft; s4 = 1.14 ft; s5 = 0.50 ft; s = 1.14 ft",
+          "subst": "F = 292 lb; v0 = 131.2 plf; va = 430.4 plf; T = 1.33 ft; ho = 4.00 ft; hb = 6.00 ft; Lnails = 0.50 ft",
+          "title": "Strap length into the pier"
         },
         {
           "check": {
@@ -520,7 +558,7 @@
           "check": null,
           "formula": "δ = 8vh³/(EAb) + vh/(1000 Ga) + h·Δa/b",
           "n": "7.1",
-          "note": "Δa is the hold-down's own stretch at its load, from the maker's table. Wind uses ASD shear; seismic uses strength-level shear.",
+          "note": "Δa is the hold-down's own stretch at its load, from the maker's table; the largest is shown. Wind uses ASD shear; seismic uses strength-level shear.",
           "refs": [
             {
               "confirm": true,
@@ -544,9 +582,67 @@
         "allowable_lb": 845.0,
         "fasteners": "(10) 0.148 x 2 1/2 nails",
         "force_lb": 750.0000000000001,
+        "length_ratio": 0.2857142857142857,
         "model": "CS22",
-        "ratio": 0.8875739644970415
+        "ratio": 0.8875739644970415,
+        "reach_in": 17.0
       },
+      "strap_zones": [
+        {
+          "across": false,
+          "allow_plf": 430.3571428571429,
+          "band_ft": 6.0,
+          "base_plf": 131.25,
+          "beside_plf": 281.25,
+          "corner_plf": 31.250000000000007,
+          "force_lb": 291.66666666666663,
+          "governs": "shape of the sub-region",
+          "height_ft": 4.0,
+          "left": true,
+          "load": "seismic",
+          "nails_plf": 249.99999999999994,
+          "need_beside_ft": 0.5850746268656716,
+          "need_corner_ft": 0.2077371489136195,
+          "need_ft": 1.1428571428571428,
+          "need_nails_ft": 0.6777316735822958,
+          "need_shape_ft": 1.1428571428571428,
+          "need_strap_ft": 0.5,
+          "opening_index": 0,
+          "pier_ft": 4.0,
+          "pier_index": 0,
+          "ratio": 0.2857142857142857,
+          "reach_in": 14.0,
+          "share_ft": 1.3333333333333333,
+          "stud_lb": 300.0
+        },
+        {
+          "across": false,
+          "allow_plf": 430.3571428571429,
+          "band_ft": 6.0,
+          "base_plf": 131.25,
+          "beside_plf": 378.3088235294118,
+          "corner_plf": -33.4558823529412,
+          "force_lb": 583.3333333333334,
+          "governs": "nails into the sheathing",
+          "height_ft": 4.0,
+          "left": false,
+          "load": "seismic",
+          "nails_plf": 411.7647058823529,
+          "need_beside_ft": 1.1701492537313434,
+          "need_corner_ft": 0.41547429782723905,
+          "need_ft": 1.355463347164592,
+          "need_nails_ft": 1.355463347164592,
+          "need_shape_ft": 1.1428571428571428,
+          "need_strap_ft": 0.5,
+          "opening_index": 0,
+          "pier_ft": 8.0,
+          "pier_index": 1,
+          "ratio": 0.169432918395574,
+          "reach_in": 17.0,
+          "share_ft": 2.666666666666667,
+          "stud_lb": 494.11764705882365
+        }
+      ],
       "straps": [
         {
           "force_lb": 1125.0,
@@ -617,6 +713,11 @@
       {
         "label": "Straps",
         "ratio": 0.8875739644970415,
+        "ok": true
+      },
+      {
+        "label": "Strap length",
+        "ratio": 0.2857142857142857,
         "ok": true
       },
       {
