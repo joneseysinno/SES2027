@@ -461,7 +461,7 @@ pub struct SheetSvg {
     /// follows no rule (stairs, schedules).
     #[serde(default)]
     pub key: String,
-    /// What is on it and why, then what a person hid from it (ADR 0165).
+    /// What is on it and why, then what a person hid from it (ADR 0169).
     #[serde(default)]
     pub pieces: Vec<SheetPiece>,
 }

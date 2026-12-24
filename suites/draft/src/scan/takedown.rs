@@ -214,16 +214,23 @@ impl<'a> Takedown<'a> {
         for _ in 0..8 {
             t = self.model.get(t.parent.as_ref()?)?;
             if is_floor(t) {
-                return Some(&t.id);
+                return Some(self.main(&t.id));
             }
         }
         None
     }
 
+    /// The whole floor that `floor` is a piece of, split where it steps;
+    /// itself when it is not one.
+    pub fn main<'b>(&'b self, floor: &'b ThingId) -> &'b ThingId {
+        self.model.get(floor).and_then(|t| prop(t, "piece_of")).and_then(|m| self.model.get(&ThingId::new(m))).map_or(floor, |t| &t.id)
+    }
+
     /// The floor under a floor: the one whose walls it stands on.
     pub fn below(&self, floor: &ThingId) -> Option<&ThingId> {
+        let floor = self.main(floor);
         let on = &self.model.get(floor)?.place.as_ref()?.on;
-        self.model.get(on).filter(|t| is_floor(t)).map(|t| &t.id)
+        self.model.get(on).filter(|t| is_floor(t)).map(|t| self.main(&t.id))
     }
 
     /// The way a thing runs: as it was drawn, else the longer way.
@@ -235,7 +242,7 @@ impl<'a> Takedown<'a> {
         }
     }
 
-    /// What holds `id` up, one step down (ADR 0165): a bay's walls, beams
+    /// What holds `id` up, one step down (ADR 0169): a bay's walls, beams
     /// and girders; what a beam or a single truss ends on or runs over; a
     /// header's wall; the wall, beam or footing under a wall or a post.
     pub fn under(&self, id: &ThingId) -> BTreeSet<ThingId> {

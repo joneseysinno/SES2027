@@ -45,7 +45,7 @@ pub mod kinds {
     /// A label (role `note`) drawn on a plan view (role `view`).
     pub const ON: &str = "note.on";
     /// What a person shows or hides on one of a set's structural sheets
-    /// (ADR 0165): roles `scan` and `piece` (a built thing), attrs `sheet`
+    /// (ADR 0169): roles `scan` and `piece` (a built thing), attrs `sheet`
     /// and `show`. A plan's linework is `scan` and `view`, with the box on
     /// it in `at`.
     pub const PICK: &str = "sheet.pick";
@@ -1520,7 +1520,7 @@ impl DraftService {
     }
 
     /// The structural sheets: foundation, floor and roof framing, schedules
-    /// (ADR 0052, 0165), drawn from what the takeoff built. `more` also
+    /// (ADR 0052, 0169), drawn from what the takeoff built. `more` also
     /// draws, faintly, what a person could still show on each.
     pub fn scan_sheets(&self, p: &Principal, id: NodeRef, more: bool) -> SesResult<Vec<crate::scan::SheetSvg>> {
         use crate::scan::{OnSheet, SheetPiece, holds, plan};
@@ -1561,7 +1561,7 @@ impl DraftService {
     }
 
     /// Show or hide one thing on one sheet, or put it back to what the rule
-    /// says (ADR 0165). Each pick is its own edge, so two people picking at
+    /// says (ADR 0169). Each pick is its own edge, so two people picking at
     /// once both keep theirs.
     pub fn pick_on_sheet(&self, p: &Principal, id: NodeRef, pick: &crate::scan::SheetPick) -> SesResult<()> {
         let project = self.scan_project(id)?;

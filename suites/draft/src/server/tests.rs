@@ -3894,3 +3894,64 @@ fn an_engineers_framing_plan_is_used_as_drawn() {
     let schedule = sheet("SCHEDULES & NOTES");
     assert!(schedule.contains("BEAM AND HEADER SCHEDULE") && schedule.contains("NOT SIZED") && schedule.contains("NO CHECK LINKED"));
 }
+
+/// aj 2026-12-23: no cut lines. A sheet shows what holds its floor or roof
+/// up, a person can show or hide anything, and a piece moved in 3D moves on
+/// the sheet (ADR 0169).
+#[test]
+fn a_person_shows_and_hides_pieces_and_a_moved_one_moves_on_the_sheet() {
+    use crate::scan::{OnSheet, SheetPick, SheetSvg, Status};
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    let id = w.draft.create_scan(&dft, project, "Framed set", &ses_plan_read::sample::framed_set_pdf()).unwrap().summary.id;
+    let r = w.draft.get_review(&dft, id).unwrap();
+    let (r, _) = w.draft.frame_scan(&dft, id, Some(r.revision)).unwrap();
+    let mut review = r.review.clone();
+    review.finds.iter_mut().for_each(|p| p.status = Status::Confirmed);
+    let r = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+    w.draft.build_scan(&dft, id, Some(r.revision)).unwrap();
+
+    let roof = |more: bool| -> SheetSvg { w.draft.scan_sheets(&eng, id, more).unwrap().into_iter().find(|s| s.key == "roof").unwrap() };
+    let on = |s: &SheetSvg, piece: &str| s.pieces.iter().find(|p| p.id == piece).map(|p| p.on);
+    let drawn = |s: &SheetSvg, piece: &str| s.svg.contains(&format!("data-node=\"{piece}\""));
+    let first = roof(false);
+    let header = first.pieces.iter().find(|p| p.name.contains("Header B2-1")).unwrap().clone();
+    assert!(header.why.contains("which is on this sheet"), "{header:?}");
+    let pick = |piece: &str, show: Option<bool>| SheetPick { sheet: "roof".into(), piece: piece.into(), show };
+
+    // Hide it, and it stays hidden when the set is built again.
+    w.draft.pick_on_sheet(&dft, id, &pick(&header.id, Some(false))).unwrap();
+    w.draft.build_scan(&dft, id, None).unwrap();
+    let s = roof(false);
+    assert_eq!(on(&s, &header.id), Some(OnSheet::Hidden));
+    assert!(!drawn(&s, &header.id));
+    w.draft.pick_on_sheet(&dft, id, &pick(&header.id, None)).unwrap();
+    assert_eq!(on(&roof(false), &header.id), Some(OnSheet::Rule));
+
+    // What the rule leaves off is there to click, and shows when asked for,
+    // on that sheet only.
+    let ghost = roof(true).svg.split("data-node=\"").skip(1).map(|s| s.split('"').next().unwrap().to_string()).find(|n| on(&first, n).is_none()).unwrap();
+    assert!(!drawn(&first, &ghost));
+    w.draft.pick_on_sheet(&dft, id, &pick(&ghost, Some(true))).unwrap();
+    assert_eq!(on(&roof(false), &ghost), Some(OnSheet::Shown));
+    assert!(drawn(&roof(false), &ghost));
+
+    // Only people who can edit, only sheets and pieces of this set.
+    let outsider = person(&w, "Olive", &[Role::Engineer]);
+    assert!(matches!(w.draft.pick_on_sheet(&outsider, id, &pick(&header.id, None)), Err(SesError::Forbidden(_))));
+    assert!(matches!(w.draft.pick_on_sheet(&dft, id, &pick("44.1", Some(true))), Err(SesError::Invalid(_))));
+    let nowhere = SheetPick { sheet: "attic".into(), ..pick(&header.id, Some(true)) };
+    assert!(matches!(w.draft.pick_on_sheet(&dft, id, &nowhere), Err(SesError::Invalid(_))));
+
+    // Move the beam a foot in the model: the sheet draws it a foot over.
+    let beam = first.pieces.iter().find(|p| p.name.contains("Beam B2-2")).unwrap().id.clone();
+    let path = |s: &SheetSvg| s.svg.split(&format!("data-node=\"{beam}\"")).nth(1).unwrap().split("</g>").next().unwrap().to_string();
+    let before = path(&first);
+    let sys = things_of(&w, &eng, project);
+    let mut model = sys.model.clone();
+    let t = model.things.iter_mut().find(|t| t.id.as_str() == beam).unwrap();
+    let place = t.place.as_mut().unwrap();
+    place.at = place.at.map(|a| a + ses_units::Length::feet(1));
+    ses_system_store::Store::trusted(w.graph.as_ref()).save(&dft, project, sys.revision, sys.root.as_ref(), &model, &sys.flows).unwrap();
+    assert_ne!(path(&roof(false)), before);
+}

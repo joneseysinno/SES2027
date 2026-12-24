@@ -898,7 +898,7 @@ fn facts_line(scan: &ScanDto) -> String {
 /// The structural sheets, made from the built drawing (ADR 0052, 0066).
 /// Each plan shows what holds up its floor or roof; a click says why a piece
 /// is there and hides it, and "Show more" offers everything else, the
-/// architect's linework included (ADR 0165).
+/// architect's linework included (ADR 0169).
 #[component]
 fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
     let api = use_api();

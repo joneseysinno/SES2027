@@ -5,7 +5,7 @@
 //!
 //! The plans are drawn from the built things where they stand in the model
 //! ([`super::plan`]), and what each shows is what holds its floor or roof up
-//! ([`super::holds`], ADR 0165). The stairs and schedules read the finds,
+//! ([`super::holds`], ADR 0169). The stairs and schedules read the finds,
 //! with the built things' sizes over them (ADR 0066).
 //!
 //! [`preview`] builds a proposal nobody has checked, for the example tool
@@ -633,7 +633,7 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         return pages;
     }
 
-    // A plan for each floor and the roof: what holds it up (ADR 0165).
+    // A plan for each floor and the roof: what holds it up (ADR 0169).
     let plans = Plans::new(&drawn.model, &drawn.solved, &drawn.unchecked, views, &drawn.things);
     let mut sheet_no = 1;
     for sheet in holds::sheets(&drawn.model, &drawn.solved, &drawn.picks) {
@@ -643,13 +643,15 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         let storey = |f: &ThingId| st.iter().find(|s| s.views.iter().any(|v| views.iter().any(|x| x.id == *v && x.finds.iter().any(|d| drawn.things.get(&d.id) == Some(f)))));
         let name = |f: &ThingId| storey(f).map(|s| s.title.clone()).or_else(|| drawn.model.get(f).map(|t| t.name.clone())).unwrap_or_default();
         let (title, head, mut notes): (&str, String, Vec<String>) = match &sheet.about {
-            holds::About::Foundation(f) => {
+            holds::About::Foundation(parts) => {
+                let f = &parts[0];
                 let footing = h.footing_top.map(|t| format!("T.O. FOOTING ELEV. {}", ft(t))).unwrap_or_else(|| "T.O. FOOTING: SEE SECTIONS".into());
                 let floor = h.floors.first().map(|f| format!("FINISH FLOOR ELEV. {}", ft(*f))).unwrap_or_default();
                 let title = if st[0].foundation { "FOUNDATION PLAN".to_string() } else { format!("FOUNDATION PLAN (UNDER {})", upper(&name(f))) };
                 ("FOUNDATION PLAN", title, vec![footing, floor, "GREY: BEARING WALLS. SW: SHEAR WALL. DASHED: FOOTINGS (SEE SCHEDULE).".to_string()])
             }
-            holds::About::Floor(f) => {
+            holds::About::Floor { parts, .. } => {
+                let f = &parts[0];
                 let at = storey(f).and_then(|s| s.floor_ft).map(|f| format!(" (FINISH FLOOR ELEV. {})", ft(f))).unwrap_or_default();
                 let base = upper(&name(f)).replace(" PLAN", "").trim().to_string();
                 ("FLOOR FRAMING", format!("{base} FRAMING PLAN{at}"), vec!["SHOWN: WHAT HOLDS UP OR BRACES THIS FLOOR.".to_string()])

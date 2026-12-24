@@ -1,4 +1,4 @@
-//! A structural plan drawn from the built things (ADR 0165): each kind of
+//! A structural plan drawn from the built things (ADR 0169): each kind of
 //! member and system has one symbol, set where the thing stands in the
 //! model, so a thing that moves in 3D moves on every sheet it is on.
 //! [`super::holds`] says which things a plan shows.
@@ -183,7 +183,8 @@ impl<'a> Plans<'a> {
     }
 
     fn framed(&self, t: &Thing, m: &Member, out: &mut Vec<Group>) {
-        let what = || prop(t, "what").map(upper).unwrap_or_default();
+        // The mark is enough for a plain beam.
+        let what = || prop(t, "what").map(upper).filter(|w| w != "BEAM").unwrap_or_default();
         if t.kind.as_str().ends_with("stringer") {
             stair(m, out);
         } else if matches!(m.p.shape, FindShape::Rect { .. }) {
@@ -212,8 +213,8 @@ impl<'a> Plans<'a> {
     /// its structure stands in.
     fn floors(&self, about: &About, shown: &Sheet) -> BTreeSet<ThingId> {
         match about {
-            About::Foundation(f) => [f.clone()].into(),
-            About::Floor(f) => self.down.below(f).into_iter().chain([f]).cloned().collect(),
+            About::Foundation(parts) => parts.iter().cloned().collect(),
+            About::Floor { on, parts } => parts.iter().chain([on]).cloned().collect(),
             About::Roof => shown.shown.iter().filter_map(|s| self.down.storey(&s.id).cloned()).collect(),
         }
     }
@@ -290,17 +291,17 @@ impl<'a> Plans<'a> {
         let mut shown: Vec<&Shown> = sheet.shown.iter().collect();
         shown.sort_by_key(|s| order(s));
         let mut g: Vec<Group> = traces.iter().filter_map(|t| self.trace(t, "above")).collect();
-        if let About::Floor(f) = &sheet.about
-            && let Some(at) = self.down.plan(f)
-        {
+        if let About::Floor { parts, .. } = &sheet.about {
             let mut p = Pen::new("");
-            // Split on the review (an L, a pop-out), or its one box.
-            let split: Vec<[f64; 4]> = self.model.get(f).and_then(|t| prop(t, "pieces")).into_iter().flat_map(|v| v.split(';')).filter_map(|r| r.split_whitespace().map(|x| x.parse().ok()).collect::<Option<Vec<f64>>>()?.try_into().ok()).collect();
-            for r in &split {
-                p.rect([r[0] + at.lo[0], r[1] + at.lo[1], r[2] + at.lo[0], r[3] + at.lo[1]], "thin");
-            }
-            if split.is_empty() {
-                p.rect(at.flat(), "thin");
+            for (f, at) in parts.iter().filter_map(|f| Some((f, self.down.plan(f)?))) {
+                // Split on the review (an L, a pop-out), or its one box.
+                let split: Vec<[f64; 4]> = self.model.get(f).and_then(|t| prop(t, "pieces")).into_iter().flat_map(|v| v.split(';')).filter_map(|r| r.split_whitespace().map(|x| x.parse().ok()).collect::<Option<Vec<f64>>>()?.try_into().ok()).collect();
+                for r in &split {
+                    p.rect([r[0] + at.lo[0], r[1] + at.lo[1], r[2] + at.lo[0], r[3] + at.lo[1]], "thin");
+                }
+                if split.is_empty() {
+                    p.rect(at.flat(), "thin");
+                }
             }
             g.push(p.done());
         }
@@ -442,5 +443,46 @@ fn settle(groups: &mut [Group]) {
                 set.push(letters(t, t.at));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linework_is_cut_into_the_things_it_draws() {
+        let rect = |x: f64, y: f64, w: f64, h: f64| [[[x, y], [x + w, y]], [[x + w, y], [x + w, y + h]], [[x + w, y + h], [x, y + h]], [[x, y + h], [x, y]]];
+        let mut lines = Vec::new();
+        lines.extend(rect(0.0, 0.0, 60.0, 40.0)); // the building
+        lines.extend(rect(10.0, 10.0, 7.0, 3.0)); // an island
+        lines.extend(rect(12.0, 11.0, 2.0, 1.5)); // the sink in it
+        lines.extend(rect(30.0, 10.0, 5.0, 2.5)); // a tub
+        lines.extend(rect(40.0, 10.0, 0.2, 0.2)); // a tick
+        let mut found = pieces(&lines);
+        found.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        assert_eq!(found, [[10.0, 10.0, 17.0, 13.0], [30.0, 10.0, 35.0, 12.5]]);
+    }
+
+    #[test]
+    fn a_trace_reads_back_from_its_name() {
+        let t = Trace { view: NodeRef::new(44, 7), at: [1.25, 2.5, 8.0, 5.75] };
+        assert_eq!(trace_of(&trace_name(&t)), Some(t));
+        assert_eq!(trace_of("trace:nowhere:1,2,3,4"), None);
+        assert_eq!(trace_of(&trace_name(&t).replace("8.00", "NaN")), None);
+    }
+
+    #[test]
+    fn labels_slide_apart_and_stay_near() {
+        let label = |x: f64| {
+            let mut p = Pen::new("");
+            p.text([x, 0.0], "2-2X10", NOTE, 0.0, "middle");
+            p.done()
+        };
+        let mut g = vec![label(0.0), label(0.4)];
+        settle(&mut g);
+        let at = |i: usize| letters(&g[i].texts[0], g[i].texts[0].at);
+        assert_eq!(shared(at(0), at(1)), 0.0);
+        assert!(g[1].texts[0].at[1].abs() < 2.0);
     }
 }
