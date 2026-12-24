@@ -1,6 +1,6 @@
 {
   "method": "wood_shearwall",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "input": {
     "allowable_drift_in": 2.7,
     "bolt_allowable_lb": null,
@@ -16,6 +16,7 @@
     "framing_grade": "No2",
     "framing_species": "DougFirLarch",
     "g_override": null,
+    "header_dead_plf": null,
     "height_ft": 9.0,
     "holdown_kind": "cast_strap",
     "holdown_model": null,
@@ -198,6 +199,8 @@
           "compression_seismic_lb": 1898.4566133652759,
           "compression_wind_lb": 3339.7852150890144,
           "factor": 0.98,
+          "header_seismic_lb": 0.0,
+          "header_wind_lb": 0.0,
           "index": 0,
           "move_seismic_in": 0.44126576776726634,
           "move_wind_in": 0.5505042793238479,
@@ -225,6 +228,8 @@
           "compression_seismic_lb": 1672.312081329026,
           "compression_wind_lb": 2966.4126895081104,
           "factor": 0.9285714285714286,
+          "header_seismic_lb": 0.0,
+          "header_wind_lb": 0.0,
           "index": 1,
           "move_seismic_in": 0.4412657677672662,
           "move_wind_in": 0.550504279323848,

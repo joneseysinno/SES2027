@@ -627,6 +627,12 @@ fn more_loads() -> Vec<InputSpec> {
             .help("Wind uplift the roof framing puts on the wall, strength level, before any dead load is taken off.")
             .example("0 where the roof is tied to other walls.")
             .code(asce("2.4.1", "Basic combinations")),
+        opt("/header_dead_plf", "Dead on the headers", g, "plf", Dim::LineLoad)
+            .symbol("wH")
+            .when(When::is("/method", &[json!("segmented")]))
+            .help("Dead load over the openings, on the headers. It is taken off the roof uplift each header brings to the posts beside it. Blank: nothing is taken off.")
+            .example("219 for 15 psf on 14.6 ft of roof.")
+            .code(asce("2.4.1", "Basic combinations")),
     ]
 }
 
@@ -667,7 +673,7 @@ fn moves(path: &str, group: &str) -> &'static [&'static str] {
     match path.strip_prefix("/own/").unwrap_or(path) {
         "vn_a" | "vn_b" | "species" | "omega_w" | "omega_e" | "slim_w" | "slim_e" | "/g_override" | "/studs_16" => &["Shear", "Strap length"],
         "portal_v" | "portal_w" => &["Shear", "Drift"],
-        "ga_a" | "ga_b" | "/delta_a_in" | "e" | "f_d" | "f_de" | "/uplift_plf" | "/sds" | "end_off" => shares,
+        "ga_a" | "ga_b" | "/delta_a_in" | "e" | "f_d" | "f_de" | "/uplift_plf" | "/header_dead_plf" | "/sds" | "end_off" => shares,
         "portal_t" => &["Hold-down", "Tension", "Compression", "Plate bearing"],
         "f_dc" | "f_dce" => &["Compression", "Plate bearing"],
         "ft" | "cm_t" | "cf_t" | "/end_post_hole_area_in2" => &["Tension"],

@@ -134,6 +134,8 @@ pub fn bailey_line_1() -> WoodShearwallInput {
         holdown_model: Some("STHD14".into()),
         loads: Some(vec![line, roof, wall]),
         uplift_plf: bailey_line_1_uplift(&ses_criteria::examples::bailey()),
+        // The roof alone: the wall over the headers is left out.
+        header_dead_plf: Some(219.0),
         ..WoodShearwallInput::garage_door_example()
     };
     // 0.7 × 1.3. Written out: the product is not quite 0.91, and does not
@@ -215,7 +217,10 @@ impl Method for WoodShearwall {
         // with the load each way (APA T555), not by its worst pier at full
         // height. A wall with a seismic load and no SDS does not pass
         // (ADR 0172).
-        MethodVersion::new(5, 0, 0)
+        // 6.0.0 (2026-12-24): a header brings its roof uplift, less the dead
+        // load typed for it, to the hold-down beside the opening (ADR 0186).
+        // A wall with no opening or no uplift is unchanged.
+        MethodVersion::new(6, 0, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -407,7 +412,8 @@ mod tests {
             r.piers[2].clone()
         };
         let (with, without) = (run(up), run(0.0));
-        let hand = with.takes_wind_lb * 9.0 / with.arm_ft + 0.6 * (up - 327.0) * 6.375 / 2.0;
+        // The tub's header: 0.6 x (371 - 219) x 7 / 2 = 319 lb.
+        let hand = with.takes_wind_lb * 9.0 / with.arm_ft + 0.6 * (up - 327.0) * 6.375 / 2.0 + 0.6 * (up - 219.0) * 7.0 / 2.0;
         assert!((with.tension_wind_lb - hand).abs() < 1.0, "{} by hand {hand}", with.tension_wind_lb);
         assert!(with.tension_wind_lb > 700.0 && without.tension_wind_lb < 300.0 && with.tension_seismic_lb < 160.0, "{with:?} {without:?}");
     }

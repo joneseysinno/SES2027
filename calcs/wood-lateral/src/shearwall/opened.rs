@@ -336,6 +336,7 @@ pub fn tables(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<(&'static 
                 ("seismic", if whole { f.f_e * seismic } else { p.unit_shear_seismic_plf * b }, f.f_de * dead, f.f_dce * dead, p.tension_seismic_lb, p.compression_seismic_lb),
             ];
             for (by, v, down, add, t, c) in lines {
+                let header = if by == "wind" { p.header_wind_lb } else { p.header_seismic_lb };
                 rows.push(vec![
                     if whole { format!("Wall, {by}") } else { format!("{}, {by}", p.index + 1) },
                     n0(v),
@@ -343,12 +344,13 @@ pub fn tables(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<(&'static 
                     format!("{down:.1}"),
                     format!("{add:.1}"),
                     format!("{:.3}", p.arm_ft),
+                    n0(header),
                     n0(t),
                     n0(c),
                 ]);
             }
         }
-        let head = ["Pier, load", "V, lb", "V h, lb·ft", "D holding down, plf", "D adding, plf", "Arm, ft", "T, lb", "C, lb"];
+        let head = ["Pier, load", "V, lb", "V h, lb·ft", "D holding down, plf", "D adding, plf", "Arm, ft", "Header, net up, lb", "T, lb", "C, lb"];
         out.push(("Holdown tension", table("Overturning of every pier (ASD)", &head, rows)));
     }
 
@@ -465,6 +467,20 @@ pub fn passes_on(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Option<Step
         }
         rows.push(row("W", &|p| couple(p.unit_shear_wind_plf, f.f_w, wind, p)));
         rows.push(row("E", &|p| couple(p.unit_shear_seismic_plf, f.f_e, seismic, p)));
+    }
+    if i.method == DesignMethod::Segmented {
+        // The wider opening's header, at the end beside it.
+        let wide = |p: &PierForces| {
+            let piers = Geometry { length_ft: i.length_ft, height_ft: i.height_ft, openings: i.openings.clone() }.piers().unwrap_or_default();
+            let ends = piers.iter().find(|q| q.index == p.index).map_or([0.0; 2], |q| [q.x_ft, q.x_ft + q.width_ft]);
+            i.openings.iter().filter(|o| (o.right_ft() - ends[0]).abs() < 1e-6 || (o.x_ft - ends[1]).abs() < 1e-6).map(|o| o.width_ft).fold(0.0, f64::max)
+        };
+        if !i.openings.is_empty() && i.uplift_plf > 0.0 {
+            rows.push(row("W, uplift by the header beside it", &|p| format!("-{}", n0(i.uplift_plf * wide(p) / 2.0))));
+        }
+        if let Some(d) = i.header_dead_plf.filter(|d| *d > 0.0 && !i.openings.is_empty()) {
+            rows.push(row("D, by the header beside it", &|p| n0(d * wide(p) / 2.0)));
+        }
     }
     rows.push(row("Largest pull, ASD", &|p| n0(p.tension_lb)));
     rows.push(row("Largest push, ASD", &|p| n0(p.compression_lb)));

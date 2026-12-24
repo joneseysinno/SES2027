@@ -65,6 +65,14 @@ pub fn pier_body(i: &WoodShearwallInput, r: &WoodShearwallResult, p: &PierForces
     if fb.line("top", 0.0, b, uplift, uplift, [0.0, 1.0], format!("Roof uplift × {}", num(f.f_w)), Role::Applied) {
         fb.tag("wup");
     }
+    // The header's pull, on the line of the hold-down.
+    let header = if full { 0.0 } else if by_wind { p.header_wind_lb } else { p.header_seismic_lb };
+    if header != 0.0 {
+        fb.node("H", [e_rod, h]);
+        if fb.force("H", [0.0, header], "Header beside it, net", Role::Applied) {
+            fb.tag("H");
+        }
+    }
     fb.hold("T", "C", [0.0, 1.0]);
     // Name the reactions as a designer reads them.
     for a in fb.actions.iter_mut().filter(|a| a.role == Role::Reaction) {
@@ -248,11 +256,13 @@ mod tests {
     /// The picture and the check are the same statics.
     #[test]
     fn the_free_body_gives_the_sheets_t_and_c() {
+        let headers = WoodShearwallInput { uplift_plf: 300.0, header_dead_plf: Some(100.0), ..WoodShearwallInput::garage_door_example() };
         let bracket = WoodShearwallInput { holdown_kind: ses_wood::shearwall::HoldownKind::Screwed, uplift_plf: 80.0, ..WoodShearwallInput::garage_door_example() };
         for i in [
             WoodShearwallInput::simple_example(),
             WoodShearwallInput::garage_door_example(),
             bracket,
+            headers,
             WoodShearwallInput::perforated_example(),
             WoodShearwallInput::force_transfer_example(),
         ] {
