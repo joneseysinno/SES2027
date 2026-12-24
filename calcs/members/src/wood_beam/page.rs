@@ -99,6 +99,9 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         .pod("bearing", "Bearing")
         .pod("deflection", "Deflection")
         .pod("result", "Result");
+    if r.wind.is_some() {
+        p.pod("wind", "Wind");
+    }
 
     // Span and bearing (NDS 3.2.1).
     let n = g.line.supports.len();
@@ -265,7 +268,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         p.worked(
             "loads",
             "CDv",
-            "CD",
+            "CD,v",
             "Load duration factor for shear",
             cv.cd,
             "",
@@ -274,15 +277,21 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     }
     let asce = ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone());
     let has_cv = !matches!(i.member, MemberKind::Sawn | MemberKind::Timber);
+    // The table or section that says which factors apply to this material.
+    let adjusts = match i.member {
+        MemberKind::Sawn | MemberKind::Timber => "Table 4.3.1",
+        MemberKind::Glulam => "5.3",
+        MemberKind::Scl => "8.3",
+    };
     let braced = f.le_in <= 0.0;
     let own = i.own_now();
     let own_fb = has_top_fb(i, continuous);
     // Factors only the engineer brings: on the page when they are set.
     let set: Vec<(&str, &str, &str, f64)> = [
-        ("CtE", "Ct", "Temperature factor, E", f.ct_e),
+        ("CtE", "Ct,E", "Temperature factor, E", f.ct_e),
         ("Cb", "Cb", "Bearing area factor", f.cb),
-        ("Cob", "C", "Other factor on Fb", f.other_fb),
-        ("Cov", "C", "Other factor on Fv", f.other_fv),
+        ("Cob", "Cother,b", "Other factor on Fb", f.other_fb),
+        ("Cov", "Cother,v", "Other factor on Fv", f.other_fv),
     ]
     .into_iter()
     .filter_map(|(id, sym, label, v)| v.map(|v| (id, sym, label, v)))
@@ -379,18 +388,18 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     );
     let factors: [(&str, &str, &str, f64); 9] = [
         ("CMb", "CM", "Wet service factor, bending", f.cm_fb),
-        ("CMv", "CM", "Wet service factor, shear", f.cm_fv),
+        ("CMv", "CM,v", "Wet service factor, shear", f.cm_fv),
         (
             "CMc",
-            "CM",
+            "CM,c",
             "Wet service factor, compression perpendicular",
             f.cm_fc_perp,
         ),
-        ("CMe", "CM", "Wet service factor, E", f.cm_e),
+        ("CMe", "CM,E", "Wet service factor, E", f.cm_e),
         ("Ct", "Ct", "Temperature factor", f.ct),
         ("CF", "CF", "Size factor", f.cf),
         ("Cib", "Ci", "Incising factor, bending and shear", f.ci_fb),
-        ("Cie", "Ci", "Incising factor, E", f.ci_e),
+        ("Cie", "Ci,E", "Incising factor, E", f.ci_e),
         ("Cr", "Cr", "Repetitive member factor", f.cr),
     ];
     for (id, sym, label, v) in factors {
@@ -614,7 +623,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                     &[&id("Fbs"), &id("CL")],
                     &format!("{}*{}", id("Fbs"), id("CL")),
                 )
-                .cite(nds("4.3.1")),
+                .cite(nds(adjusts)),
             );
         }
         p.worked("bending", &id("fb"), "fb", &format!("Bending stress{edge}"), bend.fb_actual, "psi");
@@ -663,7 +672,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
                 if has("Cov") { &["Fv", "CDv", "CMv", "Ct", "Cib", "Cov"] } else { &["Fv", "CDv", "CMv", "Ct", "Cib"] },
                 if has("Cov") { "Fv*CDv*CMv*Ct*Cib*Cov" } else { "Fv*CDv*CMv*Ct*Cib" },
             )
-            .cite(nds("4.3.1")),
+            .cite(nds(adjusts)),
         );
         p.worked("shear", "fv", "fv", "Shear stress", cv.fv_actual, "psi");
         p.compute(
@@ -706,18 +715,18 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
             format!("bear{x}"),
             format!("lb{x}"),
         );
-        p.worked("bearing", &rid, &format!("R,{x}"), &format!("Largest reaction at {x}"), be.reaction, "lb")
+        p.worked("bearing", &rid, &format!("R{x}"), &format!("Largest reaction at {x}"), be.reaction, "lb")
             .note(be.combo.clone());
         p.worked(
             "bearing",
             &fid,
-            "Fc⊥′",
+            &format!("Fc⊥′,{x}"),
             &format!("Allowed bearing stress at {x}, beam or {}", be.on),
             be.fc_perp,
             "psi",
         );
-        p.worked("bearing", &lid, "ℓb,req", &format!("Bearing length required at {x}"), be.required_in, "in");
-        p.worked("bearing", &qid, "ℓreq/ℓb", &format!("Bearing ratio at {x}"), be.ratio(), "");
+        p.worked("bearing", &lid, &format!("ℓreq,{x}"), &format!("Bearing length required at {x}"), be.required_in, "in");
+        p.worked("bearing", &qid, &format!("ratio,{x}"), &format!("Bearing ratio at {x}"), be.ratio(), "");
         p.compute(
             Compute::sealed(
                 &format!("fc_perp{x}"),
@@ -824,7 +833,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     p.input(
         "deflection",
         "nL",
-        "n",
+        "nL",
         "Transient limit L/n",
         i.live_limit,
         "",
@@ -832,7 +841,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     p.input(
         "deflection",
         "nT",
-        "n",
+        "nT",
         "Total limit L/n",
         i.total_limit,
         "",
@@ -910,6 +919,28 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "dT/dTa",
     ));
 
+    // Wind (ASCE 7 2.4.1), on a beam that has any.
+    if let Some(w) = &r.wind {
+        p.worked("wind", "wind_bend", "fb/Fb′,W", "Bending ratio with wind", w.bending().bending_ratio, "").note(w.bending().name.clone());
+        p.worked("wind", "wind_shear", "fv/Fv′,W", "Shear ratio with wind", w.shear().shear_ratio, "").note(w.shear().name.clone());
+        p.worked("wind", "wind_bear", "ℓreq/ℓb,W", "Bearing ratio with wind", w.bearing.ratio(), "").note(w.bearing.combo.clone());
+        p.compute(
+            Compute::sealed(
+                "wind",
+                "Wind combinations",
+                "wind",
+                &["wind_bend", "wind_shear", "wind_bear"],
+                &combo_reads,
+                "Runs every ASD combination that has wind in it, up or down, with every load on the whole beam. Upward bending puts the bottom edge in compression, so it has its own unbraced length and CL.",
+            )
+            .uses("the entered loads")
+            .uses("the unbraced length of the bottom edge")
+            .cite(CodeRef::new(ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone()), "2.4.1"))
+            .cite(nds("Table 2.3.2"))
+            .cite(nds("3.3.3")),
+        );
+    }
+
     // The answer.
     p.result("result", "ratio", "ratio", "Governing ratio", r.ratio, "");
     if !braced {
@@ -935,6 +966,9 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "total_ratio",
         "stab_ratio",
         "stab_ration",
+        "wind_bend",
+        "wind_shear",
+        "wind_bear",
     ]
     .into_iter()
     .filter(|id| p.get(id).is_some())
@@ -1134,6 +1168,21 @@ pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
         k.add("reactions", move |r| {
             let (sec, _) = sized(&i, r.get("b")?, r.get("d")?)?;
             Ok(end_reactions(&i, &sec, &geometry_from(&g, r)?)?.into_iter().map(|(r, _)| r).collect())
+        });
+    }
+    if r.wind.is_some() {
+        let (i, g, bearings) = (i.clone(), g.clone(), r.bearings.clone());
+        k.add("wind", move |r| {
+            let (sec, p) = sized(&i, r.get("b")?, r.get("d")?)?;
+            let g = geometry_from(&g, r)?;
+            let mut f = factors_from(r)?;
+            if !g.is_continuous() {
+                // The page has no bottom edge on a simple span: the check
+                // finds it.
+                f.hogging = None;
+            }
+            let w = ses_wood::beam::wind::wind_check(&i, &sec, p, &f, &g, &bearings)?.ok_or("no wind")?;
+            Ok(vec![w.bending().bending_ratio, w.shear().shear_ratio, w.bearing.ratio()])
         });
     }
     {

@@ -17,6 +17,11 @@ fn to<T: serde::Serialize>(v: T) -> Value {
 }
 
 /// A project in Seismic Design Category D.
+fn bailey(out: &mut Vec<Case>) {
+    out.push(Case::new("bailey", to(ses_criteria::examples::bailey())));
+    out.push(Case::new("bailey_7_16", to(ses_criteria::examples::bailey_2021())));
+}
+
 fn sdc_d() -> Value {
     let mut c = DesignCriteria::default();
     c.seismic = Some(SeismicSnapshot {
@@ -198,6 +203,10 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             ));
         }
         "wood.beam" => {
+            // The Bailey house, S-2: the place that governs each beam tag.
+            for (name, i) in crate::bailey_beams::cases() {
+                out.push(Case::new(name, to(i)).bind("criteria", to(ses_criteria::examples::bailey())));
+            }
             use ses_calc::loads::{CaseAmount, TypedLoad};
             use ses_wood::beam::{BearsOn, MemberKind, PositionsTo, Support, TotalBasis, WoodBeamInput};
             let rows = |label: &str, width: f64, unit: &str, cases: &[(&str, f64)]| TypedLoad {
@@ -672,7 +681,10 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             }
             out.push(Case::new("three_lines_with_own_factors", to(own)));
         }
+        // The Bailey house, on the office's code and on its plans' code.
+        "site_criteria" | "building_loads" => bailey(&mut out),
         "snow_criteria" => {
+            bailey(&mut out);
             // A two-story block with a gable roof sliding onto a flat
             // one-story wing, in each adopted edition.
             for (name, adoption) in [("step_7_16", ses_criteria::Adoption::Ibc2021), ("step_7_22", ses_criteria::Adoption::Ibc2024)] {
@@ -875,6 +887,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             out.push(Case::new("storage_floor_with_own_factors", to(storage)));
         }
         "building_criteria" => {
+            bailey(&mut out);
             // SDC D, light-frame wood with flexible diaphragms: footnote g.
             out.push(Case::new("sdc_d_wood_flexible", sdc_d()));
             let mut c: DesignCriteria = serde_json::from_value(sdc_d()).unwrap();

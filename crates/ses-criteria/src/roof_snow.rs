@@ -206,6 +206,53 @@ impl RoofSurface {
     }
 }
 
+/// What carries the roof from eave to ridge. It decides the unbalanced case
+/// of a narrow roof (7.6.1): the uniform leeward load is only for simply
+/// supported prismatic members from ridge to eave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoofMembers {
+    /// Not said: a narrow roof shows both cases.
+    #[default]
+    NotSaid,
+    /// Rafters from a ridge beam or ridge board to the wall.
+    Rafters,
+    /// Trusses, or any other framing that is not a simple ridge-to-eave span.
+    Trusses,
+}
+
+impl RoofMembers {
+    pub const ALL: [RoofMembers; 3] = [RoofMembers::NotSaid, RoofMembers::Rafters, RoofMembers::Trusses];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            RoofMembers::NotSaid => "not_said",
+            RoofMembers::Rafters => "rafters",
+            RoofMembers::Trusses => "trusses",
+        }
+    }
+
+    pub fn from_id(s: &str) -> Self {
+        Self::ALL.into_iter().find(|t| t.id() == s).unwrap_or_default()
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            RoofMembers::NotSaid => "Not decided yet",
+            RoofMembers::Rafters => "Rafters, ridge to eave",
+            RoofMembers::Trusses => "Trusses",
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            RoofMembers::NotSaid => "A roof with 20 ft or less from eave to ridge shows both unbalanced cases until you choose.",
+            RoofMembers::Rafters => "Simply supported rafters of one size from the ridge to the eave. With 20 ft or less from eave to ridge, the leeward side takes one uniform load and the windward side none.",
+            RoofMembers::Trusses => "Trusses are not simple ridge-to-eave spans, so the drift-shaped case applies at any width: 0.3 ps windward, and ps plus a surcharge beside the ridge leeward.",
+        }
+    }
+}
+
 /// One roof as the engineer typed it (ADR 0073). Blank numbers are read
 /// from the building part it follows, or take a plain default.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -238,6 +285,8 @@ pub struct SnowRoof {
     pub exposure: RoofExposure,
     #[serde(default)]
     pub surface: RoofSurface,
+    #[serde(default)]
+    pub members: RoofMembers,
     /// Typed thermal factor; wins over `thermal`.
     #[serde(default)]
     pub ct: Option<f64>,
@@ -262,6 +311,7 @@ impl SnowRoof {
             ventilated: false,
             exposure: RoofExposure::Building,
             surface: RoofSurface::NonSlippery,
+            members: RoofMembers::NotSaid,
             ct: None,
             ce: None,
         }
@@ -391,7 +441,9 @@ pub struct StepSnow {
     /// None where hc/hb < 0.2 or W2 is missing.
     pub leeward: Option<Drift>,
     pub windward: Option<Drift>,
-    /// Sliding load on the lower roof, plf and psf over `sliding_width`.
+    /// Sliding load that lands on the lower roof, plf and psf over
+    /// `sliding_width`. A lower roof narrower than 15 ft takes its share of
+    /// 0.4 pf W (7.9), the rest falls past it.
     pub sliding_plf: Option<f64>,
     pub sliding_psf: Option<f64>,
     pub sliding_width: f64,
@@ -421,6 +473,9 @@ pub struct BlockSnow {
     /// Low-slope minimum when it applies (a separate uniform case), psf.
     pub pm: Option<f64>,
     pub unbalanced: Option<Unbalanced>,
+    /// The case a narrow roof takes if it is built of trusses, while the
+    /// engineer has not said what it is built of.
+    pub if_trusses: Option<Unbalanced>,
     pub parapet: Option<Drift>,
     /// Slippery and unobstructed, and the edition gives it a curve.
     pub slippery: bool,
@@ -615,6 +670,24 @@ impl Ctx<'_> {
         Some((Drift { lu, hd, height, width: w, pd }, hd0.cite))
     }
 
+    /// The unbalanced case with a surcharge beside the ridge (7.6.1): every
+    /// gable and hip but the narrow ones on simple rafters. `None` when the
+    /// drift height needs W2 and there is none.
+    fn drifted(&self, b: &Block, run: f64, ps: f64) -> Option<(Unbalanced, Cite)> {
+        let hd = self.hd(run)?;
+        let sr = 12.0 / b.pitch.max(0.01);
+        let vars = [("hd", hd.value), ("gamma", self.gamma.value), ("Sr", sr), ("ps", ps)];
+        let u = Unbalanced {
+            narrow: false,
+            windward: self.eval("pwu", &vars)?.value,
+            leeward: ps,
+            surcharge: self.eval("pus", &vars)?.value,
+            surcharge_width: self.eval("wus", &vars)?.value.min(run),
+            run,
+        };
+        Some((u, hd.cite))
+    }
+
     fn block(&self, b: &Block, f: &RoofFactors, r: &SnowRoof) -> (BlockSnow, Option<Cite>, Option<Cite>) {
         let theta = b.slope_deg();
         let cs = self.cs_at(theta, f.ct.value, if f.slippery { 1.0 } else { 0.0 }, r);
@@ -623,28 +696,20 @@ impl Ctx<'_> {
         let ps = self.eval("ps", &[("Cs", cs_v), ("pf", pf)]).map_or(cs_v * pf, |c| c.value);
         let pm = if theta < LOW_SLOPE_DEG { self.pm } else { None };
         let mut hd_cite = None;
-        let unbalanced = (matches!(b.roof, RoofForm::Gable | RoofForm::Hip)
-            && (UNBALANCED_MIN_DEG..=UNBALANCED_MAX_DEG).contains(&theta))
-        .then(|| {
+        let (mut unbalanced, mut if_trusses) = (None, None);
+        if matches!(b.roof, RoofForm::Gable | RoofForm::Hip) && (UNBALANCED_MIN_DEG..=UNBALANCED_MAX_DEG).contains(&theta) {
             let run = b.run_ft();
-            if run <= NARROW_W_FT {
+            if run <= NARROW_W_FT && r.members != RoofMembers::Trusses {
                 let lee = self.eval("pun", &[("Is", self.is), ("pg", self.pg)]).map_or(self.pg, |c| c.value);
-                return Some(Unbalanced { narrow: true, windward: 0.0, leeward: lee, surcharge: 0.0, surcharge_width: 0.0, run });
+                unbalanced = Some(Unbalanced { narrow: true, windward: 0.0, leeward: lee, surcharge: 0.0, surcharge_width: 0.0, run });
+                if r.members == RoofMembers::NotSaid {
+                    if_trusses = self.drifted(b, run, ps).map(|(u, _)| u);
+                }
+            } else if let Some((u, cite)) = self.drifted(b, run, ps) {
+                hd_cite = Some(cite);
+                unbalanced = Some(u);
             }
-            let hd = self.hd(run)?;
-            hd_cite = Some(hd.cite.clone());
-            let sr = 12.0 / b.pitch.max(0.01);
-            let vars = [("hd", hd.value), ("gamma", self.gamma.value), ("Sr", sr), ("ps", ps)];
-            Some(Unbalanced {
-                narrow: false,
-                windward: self.eval("pwu", &vars)?.value,
-                leeward: ps,
-                surcharge: self.eval("pus", &vars)?.value,
-                surcharge_width: self.eval("wus", &vars)?.value.min(run),
-                run,
-            })
-        })
-        .flatten();
+        }
         let parapet = (b.parapet_ft > 0.0 && theta < LOW_SLOPE_DEG)
             .then(|| {
                 let hb = self.eval("hb", &[("ps", ps), ("gamma", self.gamma.value)])?.value;
@@ -658,7 +723,7 @@ impl Ctx<'_> {
                 })
             })
             .flatten();
-        (BlockSnow { id: b.id.clone(), cs: cs_v, pf, ps, pm, unbalanced, parapet, slippery: f.slippery }, cs.map(|c| c.cite), hd_cite)
+        (BlockSnow { id: b.id.clone(), cs: cs_v, pf, ps, pm, unbalanced, if_trusses, parapet, slippery: f.slippery }, cs.map(|c| c.cite), hd_cite)
     }
 
     fn step(&self, s: &Step, upper: &Block, upper_snow: Option<&BlockSnow>, lower: &BlockSnow) -> StepSnow {
@@ -673,7 +738,19 @@ impl Ctx<'_> {
         let pf = upper_snow.map_or(lower.pf, |u| u.pf);
         let sliding_plf = slides
             .then(|| self.eval("psl", &[("pf", pf), ("Wr", upper.run_ft())]).map(|c| c.value))
-            .flatten();
+            .flatten()
+            .map(|all| {
+                if width >= SLIDING_WIDTH_FT {
+                    return all;
+                }
+                let share = all * width / SLIDING_WIDTH_FT;
+                crate::work::hand(self.frame, "7.9", "psl", "psl = 0.4 pf W × width / 15", format!("psl = {} × {} / 15", fmt2(all), fmt2(width)), share);
+                share
+            });
+        let sliding_psf = sliding_plf.map(|p| if width > 0.0 { p / width } else { 0.0 });
+        if let (Some(plf), Some(psf)) = (sliding_plf, sliding_psf) {
+            crate::work::hand(self.frame, "7.9", "psf", "psf = plf / width", format!("psf = {} / {}", fmt2(plf), fmt2(width)), psf);
+        }
         StepSnow {
             step: s.clone(),
             hb,
@@ -681,7 +758,7 @@ impl Ctx<'_> {
             leeward,
             windward,
             sliding_plf,
-            sliding_psf: sliding_plf.map(|p| if width > 0.0 { p / width } else { 0.0 }),
+            sliding_psf,
             sliding_width: width,
         }
     }
@@ -883,6 +960,14 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
             Some(u) if u.narrow => {
                 lines.push(SheetLine::num(&k("pu_lee"), "pu", "Unbalanced, leeward (uniform)", u.leeward, "psf", format!("W = {} ft, narrow roof", fmt(u.run))).cite(cx.cite("7.6.1")));
                 lines.push(SheetLine::num(&k("pu_wind"), "pu", "Unbalanced, windward", 0.0, "psf", "narrow roof").cite(cx.cite("7.6.1")));
+                if let Some(t) = &bs.if_trusses {
+                    lines.push(SheetLine::num(&k("tr_wind"), "pu", "Unbalanced if trusses, windward", t.windward, "psf", "0.3 ps").cite(cx.cite("7.6.1")));
+                    lines.push(SheetLine::num(&k("tr_lee"), "pu", "Unbalanced if trusses, leeward base", t.leeward, "psf", "ps").cite(cx.cite("7.6.1")));
+                    lines.push(SheetLine::num(&k("tr_sur"), "pu", "Unbalanced if trusses, leeward surcharge at the ridge", t.surcharge, "psf", format!("hd γ / √S over {} ft", fmt(t.surcharge_width))).cite(cx.cite("7.6.1")));
+                }
+                if r.members == RoofMembers::NotSaid {
+                    pod_notes.push("The uniform unbalanced load is only for simple rafters from ridge to eave (7.6.1). A truss roof takes the case with a surcharge beside the ridge. Say which this roof is.".into());
+                }
             }
             Some(u) => {
                 lines.push(SheetLine::num(&k("pu_wind"), "pu", "Unbalanced, windward", u.windward, "psf", "0.3 ps").cite(cx.cite("7.6.1")));
@@ -952,8 +1037,13 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
         }
         if let (Some(plf), Some(psf)) = (ss.sliding_plf, ss.sliding_psf) {
             let pf_up = by_block.get(&s.upper).map_or(lower.pf, |x| x.pf);
-            lines.push(SheetLine::num(&k("sliding"), "", "Sliding snow onto the lower roof", plf, "plf", format!("0.4 pf W, pf {} psf, W = {} ft", fmt(pf_up), fmt(u.run_ft()))).cite(cx.cite("7.9")).value_of("snow.sliding"));
+            lines.push(SheetLine::num(&k("sliding"), "", "Sliding snow onto the lower roof", plf, "plf", if ss.sliding_width < SLIDING_WIDTH_FT {
+                format!("0.4 pf W × {} / 15, pf {} psf, W = {} ft: the lower roof is under 15 ft wide", fmt(ss.sliding_width), fmt(pf_up), fmt(u.run_ft()))
+            } else {
+                format!("0.4 pf W, pf {} psf, W = {} ft", fmt(pf_up), fmt(u.run_ft()))
+            }).cite(cx.cite("7.9")).value_of("snow.sliding"));
             lines.push(SheetLine::num(&k("sliding_psf"), "", "Sliding snow, spread", psf, "psf", format!("over {} ft from the step", fmt(ss.sliding_width))).cite(cx.cite("7.9")));
+            notes.push("Sliding snow is added to ps alone, not to the drift (7.9).".into());
         }
         if let Some(v) = drift_view(&s, u, l, &ss, cx.gamma.value) {
             views.push(v);
@@ -962,6 +1052,31 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
     }
     notes.push("Drawings show snow at its depth (load ÷ γ) on a section of the building.".into());
     RoofSnow { roofs: summary, pods, views, notes }
+}
+
+/// The ground snow beside a flat roof carrying pf (or pm where it is
+/// more): the picture of the sheet's own factors, before any one roof.
+pub(crate) fn flat_view(c: &DesignCriteria, frame: &Frame) -> View {
+    let f = crate::sheet::flat_roof(c, frame);
+    let pg = c.snow.ground_snow_psf;
+    // Drawn to one scale, the deeper of the two at 3 ft.
+    let depth = |p: f64| 3.0 * p / pg.max(f.governing).max(1e-9);
+    let bar = |id: &str, x: [f64; 2], y: f64, p: f64| Item::Region {
+        id: id.into(),
+        points: vec![[x[0], y], [x[1], y], [x[1], y + depth(p)], [x[0], y + depth(p)]],
+        fill: Fill::Snow,
+    };
+    let mut items = vec![
+        Item::Line { a: [-14.0, 0.0], b: [24.0, 0.0], stroke: Stroke::Ground },
+        Item::Region { id: "house".into(), points: vec![[0.0, 0.0], [20.0, 0.0], [20.0, 9.0], [0.0, 9.0]], fill: Fill::Structure },
+    ];
+    if pg > 0.0 {
+        items.push(bar("ground", [-13.0, -1.0], 0.0, pg));
+        items.push(bar("roof", [0.0, 20.0], 9.0, f.governing));
+    }
+    items.push(Item::Label { id: "pg".into(), at: [-7.0, depth(pg) + 1.5], text: format!("pg {} psf", fmt(pg)), input: None });
+    items.push(Item::Label { id: "pf".into(), at: [10.0, 9.0 + depth(f.governing) + 1.5], text: format!("flat roof snow {} psf", fmt(f.governing)), input: None });
+    View { id: "flat-roof".into(), title: "Ground snow and flat roof snow".into(), sketch: Sketch { items, warnings: vec![], ..Default::default() } }
 }
 
 /// A section across a block's ridge (gable or hip) with balanced snow and,

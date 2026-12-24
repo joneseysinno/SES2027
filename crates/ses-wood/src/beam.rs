@@ -24,6 +24,7 @@
 
 pub mod own;
 pub mod products;
+pub mod wind;
 
 use serde::{Deserialize, Serialize};
 use ses_calc::loads::{CaseAmount, TAPER_LOAD, TypedLoad, taper_of};
@@ -946,6 +947,9 @@ pub struct WoodBeamResult {
     /// flow to the post, trimmer or footing under any of them.
     #[serde(default)]
     pub link: CaseLoads,
+    /// The combinations with wind, on a beam that has a wind load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind: Option<wind::WindCheck>,
     pub ratio: f64,
     pub passes: bool,
     pub notes: Vec<String>,
@@ -1723,14 +1727,25 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
         let ratio = if capacity > 0.0 { demand / capacity } else { f64::INFINITY };
         BeamItem { name: name.into(), demand, capacity, unit: unit.into(), ratio, combo: combo.into() }
     };
-    let items = vec![
+    let wind = wind::wind_check(i, &sec, product, &f, g, &bearings)?;
+    let mut items = vec![
         item("Bending", cb.fb_actual, cb.fb_adj, "psi", &cb.name),
         item("Shear", cv_.fv_actual, cv_.fv_adj, "psi", &cv_.name),
         item("Bearing", bearing.required_in, bearing.provided_in, "in", &bearing.combo),
         item("Live deflection", live_in, deflection.live_limit_in, "in", &live_combo),
         item("Total deflection", total_in, deflection.total_limit_in, "in", &total_combo),
     ];
+    if let Some(w) = &wind {
+        let (m, v, b) = (w.bending(), w.shear(), &w.bearing);
+        items.push(item("Bending with wind", m.fb_actual, m.fb_adj, "psi", &m.name));
+        items.push(item("Shear with wind", v.fv_actual, v.fv_adj, "psi", &v.name));
+        items.push(item("Bearing with wind", b.required_in, b.provided_in, "in", &b.combo));
+    }
     let mut ratio = items.iter().map(|x| x.ratio).fold(0.0, f64::max);
+    if let Some(w) = wind.as_ref().filter(|w| w.rb > 50.0 && w.combos.iter().any(|c| c.hogging)) {
+        notes.push(format!("RB = {:.1} of the bottom edge is over 50 (3.3.3.7) where wind lifts the beam: brace the bottom edge.", w.rb));
+        ratio = ratio.max(w.rb / 50.0);
+    }
     if f.rb > 50.0 {
         notes.push(format!("RB = {:.1} is over 50 (3.3.3.7): brace the compression edge closer.", f.rb));
         ratio = ratio.max(f.rb / 50.0);
@@ -1742,8 +1757,12 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
         ratio = ratio.max(h.rb / 50.0);
     }
 
-    let reactions = case_reactions(&blocks);
-    let lc = [LoadCase::Dead, LoadCase::Live, LoadCase::Snow, LoadCase::RoofLive];
+    let mut reactions = case_reactions(&blocks);
+    if let Some(w) = &wind {
+        // Wind is on the whole beam: one placing.
+        reactions.push(CaseReaction { case: "Wind".into(), all: w.reactions.clone(), max: w.reactions.clone(), min: w.reactions.clone() });
+    }
+    let lc = [LoadCase::Dead, LoadCase::Live, LoadCase::Snow, LoadCase::RoofLive, LoadCase::Wind];
     let links: Vec<CaseLoads> = (0..blocks.supports())
         .map(|s| CaseLoads::new(reactions.iter().zip(lc).map(|(r, c)| CaseLoad::new(c, r.max[s], 0.0, 0.0)).collect()))
         .collect();
@@ -1768,6 +1787,17 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
                 n0(-low.r_min[s]),
                 low.name
             ));
+        }
+    }
+    if let Some(w) = &wind {
+        for (name, (up, combo)) in g.names.iter().zip(&w.uplift).filter(|(_, u)| u.0 > 0.5) {
+            notes.push(format!("Wind lifts the beam off support {name}: {} lb net under {combo}. Tie it down for at least that, with a connector rated for wind.", n0(*up)));
+        }
+        if w.combos.iter().any(|c| c.hogging) && i.bottom_unbraced_ft.is_none() && w.lu_ft > 0.0 {
+            notes.push(format!("Where wind bends the beam upward the bottom edge is taken as unbraced for {} ft; enter its real unbraced length if something holds it.", trim2(w.lu_ft)));
+        }
+        if continuous {
+            notes.push("The combinations with wind have every load on the whole beam; live and snow load are placed for the worst effect in the gravity combinations only.".into());
         }
     }
     notes.extend(crate::own::left_out_notes(&i.left_out(), &sec.label));
@@ -1820,8 +1850,9 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
     if entered.bands.iter().any(|b| b.amounts.iter().any(|a| a.case == "L" && a.unit == "psf")) {
         notes.push("Floor live load is not reduced (ASCE 7 4.7 would allow it for large tributary areas).".into());
     }
-    if entered.bands.iter().chain([]).any(|b| b.amounts.iter().any(|a| a.not_gravity)) || entered.points.iter().any(|p| p.amounts.iter().any(|a| a.not_gravity)) {
-        notes.push("Wind, seismic and other non-gravity loads are shown on the picture but are not in the gravity combinations checked here.".into());
+    let other = |a: &EnteredAmount| a.not_gravity && a.case != "W";
+    if entered.bands.iter().any(|b| b.amounts.iter().any(other)) || entered.points.iter().any(|p| p.amounts.iter().any(other)) {
+        notes.push("Seismic and other loads that are neither gravity nor wind are shown on the picture but are not checked here.".into());
     }
     if i.temperature == Temperature::To100 && i.own.ct.is_none() {
         notes.push("Temperature factor Ct = 1.0: sustained temperatures up to 100 °F.".into());
@@ -1859,6 +1890,7 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
         steps,
         links,
         link,
+        wind,
         ratio,
         passes: ratio <= 1.0,
         notes,
@@ -2101,7 +2133,9 @@ pub fn bearings_at(i: &WoodBeamInput, sec: &Section, f: &Factors, combos: &[Comb
 
 /// G for shear deflection: the engineer's, or the maker's for SCL. None: E
 /// is apparent and no shear term is added.
-fn shear_modulus(i: &WoodBeamInput, product: Option<&Product>) -> Option<f64> {
+/// The shear modulus deflection counts, psi: the maker's for SCL, or the
+/// engineer's own. `None`: no shear deflection is added.
+pub fn shear_modulus(i: &WoodBeamInput, product: Option<&Product>) -> Option<f64> {
     let maker = product.filter(|_| i.member == MemberKind::Scl).map(|p| p.g_shear);
     i.own_now().g_shear.or(maker).filter(|g| *g > 0.0)
 }
@@ -3012,7 +3046,7 @@ mod tests {
         let d = &r.reactions[0];
         let want = 60.0 * 12.0 + 120.0 * 3.0 + 500.0;
         assert!((d.all[0] + d.all[1] - want).abs() < 1e-6);
-        assert!(r.notes.iter().any(|n| n.contains("not in the gravity combinations")));
+        assert!(r.wind.is_some(), "wind has its own combinations");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 {
   "method": "wind_site_criteria",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {

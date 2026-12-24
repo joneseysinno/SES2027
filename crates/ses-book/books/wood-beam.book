@@ -1,5 +1,5 @@
 # Wood beam and header (method wood.beam, engine ses_wood::beam).
-# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0; reactions, free bodies and alternates for 4.0.0; opening, bearing per end, one load list and sizing first for 5.0.0; a table of supports, several spans and overhangs, and x/d for point loads in shear for 6.0.0; tapered loads for 6.1.0; the engineer's own values, temperature and the analysis choices for 6.2.0. Every topic says what the code
+# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0; reactions, free bodies and alternates for 4.0.0; opening, bearing per end, one load list and sizing first for 5.0.0; a table of supports, several spans and overhangs, and x/d for point loads in shear for 6.0.0; tapered loads for 6.1.0; the engineer's own values, temperature and the analysis choices for 6.2.0; wind for 7.0.0. Every topic says what the code
 # does today; where SES differs from the textbook way, the "why" says so.
 # Textbook locations are chapters, never pages, and all end in `?` until
 # aj has checked them against the office copy.
@@ -97,7 +97,7 @@ hand
   Multiply each load width by the psf of each case and add the line loads and self-weight. The printed D, L, S and Lr plf should match within rounding. For a tapered load, work W and its place from the two ends and compare them with the tapered loads step. Then read each band and arrow against what you meant to enter: a load in the wrong case or at the wrong x shows there first.
 
 topic combos | ASD load combinations and load duration (CD)
-steps Adjustment factors; Loads, ASD load combinations
+steps Adjustment factors; Loads, ASD load combinations; Every load combination
 cite asce-7-22 @ 2.4.1 | The basic ASD combinations with gravity loads: D; D + L; D + (Lr or 0.7S); D + 0.75L + 0.75(Lr or 0.7S).
 cite asce-7-16 @ 2.4.1 | The same rows under IBC 2021, with snow at 1.0S and 0.75S.
 cite nds-2024 @ 2.3.2 | Load duration factor: wood carries a short load better than a long one; use the CD of the shortest load in the combination.
@@ -130,7 +130,7 @@ hand
   For each combination, add the factored cases and note the shortest load in it. Compare (D + L)/1.0 with D/0.9 and (D + 0.7S)/1.15: the largest of these "load over CD" values is the combination that governs bending and shear when the beam is uniformly loaded.
 
 topic statics | Reactions, shear and moment on a simple span
-steps Reactions; Bending; Shear; Bearing, Largest reaction
+steps Reactions; Moment; Design shear; Bending; Shear; Bearing, Largest reaction
 views elevation diagrams
 eq R_A = Σ P_i (L − a_i) / L
 eq dV/dx = −w;  dM/dx = V
@@ -512,6 +512,33 @@ limits
   - When part of the live load is sustained (storage, heavy furniture) add it to the long-term part by hand.
 hand
   Take the printed dead and live deflections, form factor × D + live, and compare with L × 12 / limit.
+
+topic wind | Wind on the beam: uplift and the combinations with wind
+steps Wind
+views elevation
+eq w = 0.6 D + 0.6 W  (W negative: up)
+eq R_up = 0.6 |W| − 0.6 D
+eq M = w L² / 8  (upward: the bottom edge is in compression)
+cite asce-7-22 @ 2.4.1 | The ASD combinations with wind, and dead load at 0.6 where it holds the beam down.
+cite nds-2024 @ Table 2.3.2 | CD = 1.6 for wind.
+cite nds-2024 @ 3.3.3 | Beam stability with the bottom edge in compression.
+idea
+  Wind over a roof sucks it upward. Over a porch, which is open below, it also pushes up from underneath. A light roof can weigh less than the wind lifts, and then the beam bends the wrong way up and pulls on its posts instead of pressing on them.
+derivation
+  A load typed as wind is positive down and negative up. Every combination of ASCE 7 2.4.1 that has W in it is worked with every load on the whole beam. In 0.6D + 0.6W only the dead load that is sure to be there holds the beam down, so it counts at 0.6. On a simple span with uniform load
+
+    w = 0.6 D + 0.6 W,  M = w L² / 8,  R = w L / 2
+
+  and a negative R is a pull on the support.
+why
+  Gravity combinations place live and snow load for the worst effect; those with wind do not, because the uplift row has neither and the others share CD = 1.6. The bottom edge is taken as unbraced for the whole span when wind lifts the beam, because joists and sheathing hold the top edge only.
+assumes
+  - The wind load typed is the strength-level load of ASCE 7-16 or 7-22; the 0.6 is in the combination.
+  - Self-weight is in the dead load.
+limits
+  - The connector is not chosen here: the sheet gives the net uplift to pick a post cap, strap or tie for.
+hand
+  Multiply the dead and wind line loads by 0.6 each and add them with their signs. Half of that times the span is the pull at each end of a simple span.
 
 topic sizing | Sizing first: the families tried and the Suggested section
 cite breyer7 @ Ch. 5 ? | Choosing among sawn lumber, glulam and structural composite lumber.

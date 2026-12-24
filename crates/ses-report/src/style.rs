@@ -65,6 +65,24 @@ h2.tight{margin-top:10px}
 .pb{break-before:page}
 @media screen{body{background:#e9e9e9}.page{background:#fff;margin:12px auto;box-shadow:0 1px 4px rgba(0,0,0,.2);padding:.5in .55in}}
 .detail{border-left:3px solid #ccd;padding-left:8px;margin:10px 0}
+.beside{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items:start}
+.beside>div{min-width:0}
+.steps2{columns:2;column-gap:12px}
+.beside .step:first-child,.steps2 .step:first-child{margin-top:0}
+.figbox{break-inside:avoid;margin:0 0 8px}
+.figs-of{font-size:9.5px;color:#444;margin:-3px 0 6px 8px}
+.opened{break-inside:auto;margin:6px 0 10px}
+.opened table{font-size:9.5px}
+tr{break-inside:avoid}
+thead{display:table-header-group}
+.inputs2{columns:2;column-gap:14px}
+.inputs2 h3{margin-top:4px}
+.inputs2 .across{column-span:all}
+.inputs2 table.kv td:first-child{width:48%}
+.basis{margin:-4px 0 6px;font-size:10px;color:#333}
+.audited{font-size:9.5px;margin:2px 0 0}
+table.audit td:first-child{width:30%}
+table.audit td.look{color:#1a4f8a;font-weight:700}
 .figcap{font-size:10.5px;font-weight:600;margin:6px 0 2px;break-after:avoid}
 "#;
 
