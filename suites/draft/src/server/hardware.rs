@@ -47,7 +47,7 @@ fn framed(size: [f64; 3], values: &[ValueOf]) -> Wall {
     Wall { size, stud, plate: number(values, "plate").unwrap_or(1.5) }
 }
 
-/// The corner straps of the model's force-transfer walls (ADR 0163).
+/// The corner straps of the model's force-transfer walls (ADR 0165).
 #[derive(Default)]
 pub(super) struct Corners {
     /// By wall.

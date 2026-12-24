@@ -277,7 +277,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         }
     });
     // The checks also say where the holdowns (ADR 0162) and the corner
-    // straps (ADR 0163) go, so when that changes the scene is drawn again.
+    // straps (ADR 0165) go, so when that changes the scene is drawn again.
     let held = use_memo(move || match &*drawn.read() {
         Some(Ok(d)) => Some(placed_by_checks(d)),
         _ => None,

@@ -1474,7 +1474,7 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
         assert_eq!(along(&high), [0.0, 144.0], "{high}");
         assert!(high["uplift"]["checked_lb"].as_f64().unwrap() > 0.0);
         assert_eq!(straps(&d).await, 2);
-        // Force transfer also straps the window's four corners (ADR 0163).
+        // Force transfer also straps the window's four corners (ADR 0165).
         let upper_wall = d["things"].as_array().unwrap().iter().find(|t| t["id"] == walls[1].as_str()).unwrap().clone();
         let scene = send(Method::GET, format!("{base}/scene"), None).await;
         let drawn = |key: &str| {

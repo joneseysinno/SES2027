@@ -1,4 +1,4 @@
-# 0163 Corner straps come from the shear wall check
+# 0165 Corner straps come from the shear wall check
 
 Status: Accepted 2026-12-23 (aj: "yes", to drawing the force transfer corner
 straps and blocking from the sheet). Follows ADR 0150 and 0162.

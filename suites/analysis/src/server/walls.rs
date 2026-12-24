@@ -45,7 +45,7 @@ fn holes(i: &WoodShearwallInput) -> Vec<(usize, WallHole)> {
     all
 }
 
-/// The strap the sheet picked for its force-transfer corners (ADR 0163).
+/// The strap the sheet picked for its force-transfer corners (ADR 0165).
 fn corners(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Option<CornerStraps> {
     let (pick, t) = (r.strap.as_ref()?, r.transfer.as_ref()?);
     // The same table the sheet picked from.

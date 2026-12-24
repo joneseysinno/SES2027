@@ -899,7 +899,7 @@ pub struct DrawnThingDto {
     #[serde(default)]
     pub can_join: bool,
     /// The straps at its openings' corners, when its shear wall check is by
-    /// force transfer (ADR 0163).
+    /// force transfer (ADR 0165).
     #[serde(default)]
     pub corners: Option<CornersDto>,
 }

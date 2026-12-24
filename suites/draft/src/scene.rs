@@ -998,7 +998,7 @@ fn part_pieces(parts: &[crate::drawn::hardware::Part]) -> Vec<Piece> {
         .collect()
 }
 
-/// The straps and blocking at a force-transfer wall's openings (ADR 0163).
+/// The straps and blocking at a force-transfer wall's openings (ADR 0165).
 pub fn add_corners(scene: &mut Scene, wall: &str, laid: &crate::drawn::corners::Laid) {
     let Some((frame, level, parent)) = scene.nodes.iter().find(|n| n.key == wall).map(|n| (n.frame, n.level, n.parent)) else {
         return;

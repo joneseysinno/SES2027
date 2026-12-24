@@ -83,7 +83,7 @@ impl<'a> Checks<'a> {
         openings_fit(&sheet, &drawn, c.length_ft * 12.0)
     }
 
-    /// The corner straps wall `i`'s check asks for (ADR 0163), and whether
+    /// The corner straps wall `i`'s check asks for (ADR 0165), and whether
     /// it has a check at all.
     pub(super) fn corners(&mut self, i: usize, wall: &Wall) -> (bool, Option<(CornersDto, Laid)>) {
         let Ok(Some(c)) = self.check(i) else { return (false, None) };

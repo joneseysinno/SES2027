@@ -246,7 +246,7 @@ fn placed(u: &UpliftDto) -> Option<String> {
 }
 
 /// The straps at a force-transfer wall's openings, as its sheet picked them
-/// (ADR 0163). They are changed on the sheet, not here.
+/// (ADR 0165). They are changed on the sheet, not here.
 #[component]
 pub fn CornersFrom(project: String, corners: CornersDto) -> Element {
     let c = corners;

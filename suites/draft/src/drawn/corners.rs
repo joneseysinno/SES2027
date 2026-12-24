@@ -1,5 +1,5 @@
 //! Where the straps and blocking go at the corners of a force-transfer
-//! wall's openings (ADR 0163). The wall's shear wall sheet says which strap;
+//! wall's openings (ADR 0165). The wall's shear wall sheet says which strap;
 //! this lays it out. Inches in the wall's own frame: x along it, y across, z
 //! up from its bottom. Nothing here is saved.
 
