@@ -973,7 +973,7 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
                 lines.push(SheetLine::num(&k("pu_wind"), "pu", "Unbalanced, windward", u.windward, "psf", "0.3 ps").cite(cx.cite("7.6.1")));
                 lines.push(SheetLine::num(&k("pu_lee"), "pu", "Unbalanced, leeward base", u.leeward, "psf", "ps").cite(cx.cite("7.6.1")));
                 lines.push(SheetLine::num(&k("pu_sur"), "pu", "Unbalanced leeward surcharge at the ridge", u.surcharge, "psf", format!("hd γ / √S, lu = W = {} ft", fmt(u.run))).cite(hd_cite.clone()).value_of("snow.unbalanced_surcharge"));
-                lines.push(SheetLine::num(&k("pu_w"), "", "Surcharge width from the ridge", u.surcharge_width, "ft", "8 √S hd / 3").cite(cx.cite("7.6.1")));
+                lines.push(SheetLine::num(&k("pu_w"), "", "Surcharge width from the ridge", u.surcharge_width, "ft", "8 √S hd / 3").cite(cx.cite("7.6.1")).value_of("snow.unbalanced_width"));
             }
             None if matches!(b.roof, RoofForm::Gable | RoofForm::Hip) => {
                 pod_notes.push(format!("No unbalanced case: slope {}° is outside 1/2 to 7 on 12 (or W2 is missing).", fmt(b.slope_deg())));

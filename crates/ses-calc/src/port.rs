@@ -122,6 +122,10 @@ pub struct LinkField {
     /// its options to the input's own choice id (`semi_rigid` ->
     /// `envelope`). An option with no pair leaves the input as typed.
     pub choices: &'static [(&'static str, &'static str)],
+    /// The input is a value of the site or the building that the method
+    /// cannot do without, so blank is never read as zero (see
+    /// [`Self::needed`]).
+    pub needed: bool,
 }
 
 impl LinkField {
@@ -138,6 +142,7 @@ impl LinkField {
             unit,
             auto: true,
             choices: &[],
+            needed: false,
         }
     }
 
@@ -156,6 +161,7 @@ impl LinkField {
             unit: "",
             auto: true,
             choices,
+            needed: false,
         }
     }
 
@@ -171,6 +177,16 @@ impl LinkField {
     /// Offer the link, but only make it when the engineer asks.
     pub const fn manual(mut self) -> Self {
         self.auto = false;
+        self
+    }
+
+    /// Whenever this input is left blank and the project has exactly one
+    /// value of the concept, the store links it, also on a sheet that is
+    /// older than the value (ADR 0169). The input must be optional, and
+    /// where the project has no value the method says it is missing and does
+    /// not pass. Zero is a number the engineer typed.
+    pub const fn needed(mut self) -> Self {
+        self.needed = true;
         self
     }
 }

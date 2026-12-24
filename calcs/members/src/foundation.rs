@@ -32,7 +32,7 @@ const LINKS: &[LinkField] = &[
     LinkField::new("/frost_in", "Frost depth", "soil.frost_depth", "in"),
     LinkField::new("/fc", "f′c", "concrete.fc", "psi"),
     LinkField::new("/fy", "fy", "rebar.fy", "psi"),
-    LinkField::new("/sds", "SDS", "seismic.sds", "g"),
+    LinkField::new("/sds", "SDS", "seismic.sds", "g").needed(),
 ];
 
 /// The inputs that name a size and its steel.
@@ -70,7 +70,8 @@ impl Method for FoundationCalc {
         // inputs; moment, uplift, overturning, sliding, two-way shear and
         // continuous footings are new. One-way shear uses ACI 318-19 Table
         // 22.5.5.1(c), not 2√f′c, and bars count only where developed.
-        MethodVersion::new(3, 0, 0)
+        // 4.0.0 (2026-12-24): a blank SDS is missing, not zero (ADR 0169).
+        MethodVersion::new(4, 0, 0)
     }
 
     /// The project's design criteria pick the ASCE 7 edition of the load
@@ -89,7 +90,7 @@ impl Method for FoundationCalc {
     /// #5 at 12 in, 3,000 psi concrete and no soil over it.
     fn migrate(&self, from: MethodVersion, input: Value) -> Result<Value, CalcError> {
         if from.major >= 3 {
-            return Ok(input);
+            return Ok(if from.major < 4 { ses_calc::schema::zero_is_blank(input, &["/sds"]) } else { input });
         }
         let num = |k: &str, or: f64| input.get(k).and_then(Value::as_f64).unwrap_or(or);
         let (l, b, t) = (num("length_ft", 4.0), num("width_ft", 4.0), num("thickness_in", 12.0));

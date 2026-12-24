@@ -254,7 +254,7 @@ mod tests {
         let s = schema();
         let base = StudInput {
             wet: true,
-            sds: 0.8,
+            sds: Some(0.8),
             sheathed: false,
             weak_unbraced_ft: 3.0,
             openings: vec![Opening { kings: 3.0, trimmers: 2.0, ..Default::default() }],
