@@ -40,6 +40,11 @@ pub struct Camera {
     /// Camera-to-focus rotation.
     pub orient: DQuat,
     pub projection: Projection,
+    /// How far the lens is slid off the middle, right and up, as tangents
+    /// (perspective only). A narrowed lens slid like this shows a crop of the
+    /// wide picture: nothing turns, and uprights stay upright (ADR 0145).
+    #[serde(default)]
+    pub shift: (f64, f64),
     /// Viewport size in pixels.
     pub size: (f64, f64),
     /// The up direction: from a relationship (a building's vertical, a
@@ -49,6 +54,8 @@ pub struct Camera {
 
 /// Closest the orbit may tilt to straight up or down, as a cosine.
 const POLE: f64 = 0.999;
+/// The narrowest lens: from 3 ft it shows about an eighth of an inch.
+const NARROWEST: f64 = 0.2 * std::f64::consts::PI / 180.0;
 
 impl Camera {
     /// A camera at `eye` looking at `target`.
@@ -67,6 +74,7 @@ impl Camera {
             eye,
             orient: DQuat::from_mat3(&m).normalize(),
             projection,
+            shift: (0.0, 0.0),
             size,
             up: up.normalize(),
         }
@@ -106,7 +114,7 @@ impl Camera {
             }
             Projection::Perspective { fov_y } => {
                 let t = (fov_y / 2.0).tan();
-                let local = DVec3::new(x * t * self.aspect(), y * t, -1.0).normalize();
+                let local = DVec3::new(x * t * self.aspect() + self.shift.0, y * t + self.shift.1, -1.0).normalize();
                 Ray {
                     origin: DVec3::ZERO,
                     dir: self.orient * local,
@@ -133,7 +141,7 @@ impl Camera {
                     return None;
                 }
                 let t = (fov_y / 2.0).tan();
-                (c.x / (-c.z * t * self.aspect()), c.y / (-c.z * t))
+                ((c.x / -c.z - self.shift.0) / (t * self.aspect()), (c.y / -c.z - self.shift.1) / t)
             }
         };
         Some(((x + 1.0) / 2.0 * self.size.0, (1.0 - y) / 2.0 * self.size.1))
@@ -190,6 +198,59 @@ impl Camera {
         }
     }
 
+    /// Where the middle of the window looks: forward, but for a slid lens.
+    /// As long as it is one unit forward.
+    pub fn middle(&self) -> DVec3 {
+        self.forward() + self.right() * self.shift.0 + self.cam_up() * self.shift.1
+    }
+
+    /// Zoom in by `factor` (> 1) toward the pixel `px`, `depth` quanta off:
+    /// travel there, but stop `radius` short of it, and let the lens do
+    /// the rest. `factor` < 1 goes back the same way: the lens opens to
+    /// `widest` first. Perspective only. What is under `px` stays there.
+    pub fn approach(&mut self, px: (f64, f64), factor: f64, depth: f64, radius: f64, widest: f64) {
+        let Projection::Perspective { fov_y } = self.projection else { return };
+        let dir = self.ray(px).dir;
+        if factor > 1.0 {
+            let go = (depth * (1.0 - 1.0 / factor)).min(depth - radius).max(0.0);
+            self.eye = self.eye + LVec3::from_q(dir * go);
+            self.lens(px, factor * (depth - go) / depth, widest);
+        } else {
+            let open = factor.max((fov_y / 2.0).tan() / (widest / 2.0).tan()).min(1.0);
+            self.lens(px, open, widest);
+            let back = factor / open;
+            self.eye = self.eye + LVec3::from_q(dir * (depth * (1.0 - 1.0 / back)));
+        }
+    }
+
+    /// Narrow the lens by `factor` (< 1 widens it) about the pixel `px`. The
+    /// picture stays inside what the `widest` lens would show.
+    pub fn lens(&mut self, px: (f64, f64), factor: f64, widest: f64) {
+        let Projection::Perspective { fov_y } = self.projection else { return };
+        let (x, y) = self.ndc(px);
+        let was = (fov_y / 2.0).tan();
+        let most = (widest / 2.0).tan().max(was);
+        let t = (was / factor).clamp((NARROWEST / 2.0).tan(), most);
+        let a = self.aspect();
+        let slid = |s: f64, n: f64, a: f64| {
+            let room = (most - t) * a;
+            (s + n * a * (was - t)).clamp(-room, room)
+        };
+        self.shift = (slid(self.shift.0, x, a), slid(self.shift.1, y, 1.0));
+        self.projection = Projection::Perspective { fov_y: 2.0 * t.atan() };
+    }
+
+    /// The same camera with its lens slid back to the middle, turned to look
+    /// at what was there.
+    pub fn centred(&self) -> Camera {
+        let dir = self.middle();
+        if dir.normalize().dot(self.up).abs() > POLE {
+            return Camera { shift: (0.0, 0.0), ..*self };
+        }
+        let ahead = self.eye + LVec3::from_q(dir * 1.0e7);
+        Camera::looking_at(self.eye, ahead, self.up, self.projection, self.size)
+    }
+
     /// Pan so the point `grabbed` follows the cursor from `from` to `to`.
     pub fn pan(&mut self, grabbed: LVec3, from: (f64, f64), to: (f64, f64)) {
         let pp = match self.projection {
@@ -210,6 +271,10 @@ impl Camera {
         let depth = focus.rel(self.eye).dot(self.forward()).max(1.0);
         match (self.projection, to) {
             (Projection::Perspective { fov_y }, Projection::Ortho { .. }) => {
+                // The middle of the picture stays in the middle.
+                let side = self.right() * self.shift.0 + self.cam_up() * self.shift.1;
+                self.eye = self.eye + LVec3::from_q(side * depth);
+                self.shift = (0.0, 0.0);
                 self.projection = Projection::Ortho {
                     height: 2.0 * depth * (fov_y / 2.0).tan(),
                 };
@@ -248,7 +313,7 @@ impl Camera {
                 Mat4::from_cols(
                     Vec4::new(f / aspect, 0.0, 0.0, 0.0),
                     Vec4::new(0.0, f, 0.0, 0.0),
-                    Vec4::new(0.0, 0.0, 0.0, -1.0),
+                    Vec4::new(self.shift.0 as f32 * f / aspect, self.shift.1 as f32 * f, 0.0, -1.0),
                     Vec4::new(0.0, 0.0, 1.0, 0.0),
                 )
             }
@@ -311,6 +376,51 @@ mod tests {
             cam.zoom_at(px, 1.5, Some(hit));
             assert!(close(cam.project(hit).unwrap(), px), "{:?}", cam.projection);
         }
+    }
+
+    const WIDE: f64 = 50.0 * std::f64::consts::PI / 180.0;
+
+    #[test]
+    fn approaching_stops_at_the_radius_and_the_lens_goes_on() {
+        let mut cam = persp();
+        let start = cam;
+        let px = (760.0, 300.0);
+        let r = Length::feet(3).quanta() as f64;
+        let hit = cam.eye + LVec3::from_q(cam.ray(px).at(Length::feet(30).quanta() as f64));
+        let beside = hit + LVec3::from_q(cam.right() * 1000.0);
+        let size = |c: &Camera| c.project(beside).unwrap().0 - c.project(hit).unwrap().0;
+        for i in 0..24 {
+            let was = size(&cam);
+            cam.approach(px, 1.2, hit.rel(cam.eye).length(), r, WIDE);
+            // To a fifth of a pixel: the eye moves in whole quanta.
+            let (x, y) = cam.project(hit).unwrap();
+            assert!((x - px.0).hypot(y - px.1) < 0.2, "step {i}: {x} {y}");
+            // Each notch enlarges what is there alike, travelling or not.
+            assert!((size(&cam) / was - 1.2).abs() < 0.03, "step {i}: {}", size(&cam) / was);
+        }
+        assert!((hit.rel(cam.eye).length() - r).abs() < 10.0);
+        assert_eq!(cam.orient, start.orient, "nothing turned");
+        for _ in 0..24 {
+            cam.approach(px, 1.0 / 1.2, hit.rel(cam.eye).length(), r, WIDE);
+        }
+        assert!(cam.eye.rel(start.eye).length() < 100.0, "back where it was");
+        assert!(cam.shift.0.abs() < 1e-9 && cam.shift.1.abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_slid_lens_is_the_same_on_the_gpu_and_in_ortho() {
+        let mut cam = persp();
+        cam.lens((900.0, 200.0), 4.0, WIDE);
+        let p = cam.eye + LVec3::from_q(cam.ray((250.0, 700.0)).at(1.0e7));
+        assert!(close(cam.project(p).unwrap(), (250.0, 700.0)));
+        let clip = cam.view_proj() * p.rte_mm(cam.eye).extend(1.0);
+        let px = ((clip.x / clip.w + 1.0) as f64 * 600.0, (1.0 - clip.y / clip.w) as f64 * 400.0);
+        assert!((px.0 - 250.0).abs() < 0.05 && (px.1 - 700.0).abs() < 0.05, "{px:?}");
+        let mid = cam.eye + LVec3::from_q(cam.middle() * 1.0e7);
+        assert!(close(cam.project(mid).unwrap(), (600.0, 400.0)));
+        assert!(close(cam.centred().project(mid).unwrap(), (600.0, 400.0)));
+        cam.set_projection(Projection::Ortho { height: 0.0 }, mid);
+        assert!(close(cam.project(mid).unwrap(), (600.0, 400.0)));
     }
 
     #[test]

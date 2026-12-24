@@ -81,6 +81,7 @@ fn inside_of(node: &str) -> &'static [&'static str] {
         "combos" => &["Every load combination", "Reactions,", "Moment, ", "Design shear, "],
         "factors" => &["Values set by the engineer", "Adjustment factors"],
         "shape" => &["Deflection"],
+        "wind" => &["Every wind combination", "Reactions with wind"],
         _ => &[],
     }
 }
@@ -198,6 +199,7 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
                 }
             }
             "Deflection" => add(&n, find("deflected")),
+            "Wind" => add(&n, find("elevation")),
             _ => {
                 add(&n, find("elevation"));
                 add(&n, Some(view("diagrams", "Shear, moment, and deflection", diagrams(i, Some(r)))));
@@ -224,6 +226,10 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
             format!("{}: {:.2} in needed of {:.2} in{jacks}", b.on, b.required_in, b.provided_in),
         ));
     }
+    if let Some(w) = r.wind.as_ref().filter(|w| w.lifts()) {
+        let ties: Vec<String> = g.names.iter().zip(&w.uplift).filter(|(_, u)| u.0 > 0.5).map(|(n, u)| format!("{} lb at {n}", n0(u.0))).collect();
+        key.push(("Tie down for wind (ASD, net)".into(), ties.join(", ")));
+    }
     // The tables go with the steps they open.
     let mut tables = super::opened::opened(i, r).tables;
     for (starts, t) in &mut tables {
@@ -248,6 +254,7 @@ pub(super) fn short(case: &str) -> &str {
         "Live" => "L",
         "Snow" => "S",
         "Roof live" => "Lr",
+        "Wind" => "W",
         other => other,
     }
 }

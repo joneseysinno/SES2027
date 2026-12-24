@@ -33,6 +33,12 @@ pub fn project_systems(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/systems")
 }
 
+/// Start a shear wall sheet for every wood wall in the lateral system that
+/// has no lateral check (ADR 0147).
+pub async fn start_lateral_checks(api: &ApiClient, project: impl Display) -> Result<StartedChecksDto, ApiError> {
+    api.post(&format!("{}/lateral/start-checks", project_systems(project)), &serde_json::json!({})).await
+}
+
 /// The code library (verify screen).
 pub fn code_library() -> String {
     format!("{BASE}/codes")

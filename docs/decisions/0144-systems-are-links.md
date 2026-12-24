@@ -16,7 +16,7 @@ Context: ADR 0136 settled the words. A wall is an assembly; bearing and lateral 
 
 ## Not yet
 
-* Starting the missing checks of a system from that list.
+* Starting the missing checks of a system from that list: built since for wood walls in the lateral system, ADR 0147.
 * Reading a scanned wall's bearing and shear ticks (ADR 0054) into its systems.
 * More systems (gravity framing apart from bearing walls, uplift). One more `SystemFunction` each.
 * Systems of pieces made by pulling (ADR 0128), which are not things of the model.
