@@ -2,13 +2,13 @@
 
 use serde_json::Value;
 use ses_calc::loads::{DRAWN_LOADS, TypedLoad};
-use ses_calc_store::dto::{CalcNodeDto, CheckOf, NewCheck, ThingInput};
+use ses_calc_store::dto::{CalcNodeDto, CheckOf, NewCheck, SaveNode, ThingInput};
 use ses_concrete::Bar;
 use ses_concrete::footing::{FootingInput, FootingKind};
-use ses_ports::{ExpectVersion, Marked, MemberCheck, MemberChecks, NodeRef, Principal, SesError, SesResult};
+use ses_ports::{ExpectVersion, Marked, MemberCheck, MemberChecks, NodeRef, Principal, SesError, SesResult, SizeChoice, Sizes};
 use ses_wood::Species;
-use ses_wood::beam::{BearsOn, PositionsTo, Support, WoodBeamInput};
-use ses_wood::column::{ColumnKind, Post, WoodColumnInput};
+use ses_wood::beam::{BearsOn, PositionsTo, SizeOption, SizeTry, Support, WoodBeamInput, size_options};
+use ses_wood::column::{ColumnKind, ColumnPick, Post, WoodColumnInput, check_column};
 
 use super::AnalysisService;
 
@@ -39,7 +39,10 @@ fn not_ready(c: &CalcNodeDto) -> Option<String> {
 /// `section`: words, or a record with a `label`. A method with no one
 /// section has neither.
 fn read(c: CalcNodeDto) -> MemberCheck {
-    let size = ["/section/label", "/section"].iter().find_map(|at| c.result.pointer(at)?.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
+    // A footing's size is in the words the plans use for it.
+    let footing = (c.method == FOOTING).then(|| serde_json::from_value::<FootingInput>(c.input.clone()).ok()).flatten();
+    let words: &[&str] = if footing.is_some() { &["/label"] } else { &["/section/label", "/section"] };
+    let size = words.iter().find_map(|at| c.result.pointer(at)?.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
     MemberCheck {
         sheet: c.id,
         size,
@@ -47,6 +50,7 @@ fn read(c: CalcNodeDto) -> MemberCheck {
         passes: c.passes,
         stale: c.stale || c.needs_upgrade,
         not_ready: not_ready(&c),
+        plan_in: footing.map(|f| (f.width_ft * 12.0, (f.kind == FootingKind::Spot).then_some(f.length_ft * 12.0))),
         title: c.title,
     }
 }
@@ -76,6 +80,65 @@ fn bars(t: &str) -> Option<(f64, Bar)> {
 
 fn json<T: serde::Serialize>(v: &T) -> SesResult<Value> {
     serde_json::to_value(v).map_err(|e| SesError::Internal(e.to_string()))
+}
+
+/// A sheet with each size it can take on it.
+struct Offer {
+    now: String,
+    follows: Option<bool>,
+    choices: Vec<(SizeChoice, Value)>,
+}
+
+impl AnalysisService {
+    fn beam_options(&self, p: &Principal, c: &CalcNodeDto, i: &WoodBeamInput) -> SesResult<Vec<SizeOption>> {
+        let mine = self.calcs.tries(p, c.id)?;
+        let tries: Vec<SizeTry> = if mine.set { mine.tries.into_iter().filter_map(|t| serde_json::from_value(t).ok()).collect() } else { SizeTry::defaults() };
+        Ok(size_options(i, &tries))
+    }
+
+    /// The same sizes the sheet's own page lists.
+    fn offer(&self, p: &Principal, c: &CalcNodeDto) -> SesResult<Option<Offer>> {
+        let asce7 = self.load_criteria(c.project)?.asce7_key();
+        let parse = |e: serde_json::Error| SesError::Internal(e.to_string());
+        let input = c.input.clone();
+        let choice = |size: &str, ratio: f64, governs: &str, passes: bool| SizeChoice { size: size.into(), ratio, governs: governs.into(), passes };
+        let now = read(c.clone()).size.unwrap_or_default();
+        let mut offer = match c.method.as_str() {
+            BEAM => {
+                let i = WoodBeamInput { asce7, ..serde_json::from_value(input).map_err(parse)? };
+                let choices = self.beam_options(p, c, &i)?.iter().map(|o| Ok((choice(&o.label, o.ratio, &o.governs, o.passes), json(&WoodBeamInput { kept: true, ..i.with_option(o) })?))).collect::<SesResult<_>>()?;
+                Some(Offer { now, follows: Some(!i.kept), choices })
+            }
+            COLUMN => {
+                let i = WoodColumnInput { asce7, ..serde_json::from_value(input).map_err(parse)? };
+                let mut choices = ses_wood::column::size_options(&i).iter().map(|o| Ok((choice(&o.label, o.ratio, &o.governs, o.passes), json(&i.with_pick(&o.pick))?))).collect::<SesResult<Vec<_>>>()?;
+                // Every sawn post, not only the smallest that work: a post is
+                // often picked to match its beam.
+                for post in Post::ALL {
+                    let next = i.with_pick(&ColumnPick { kind: ColumnKind::Sawn, post, ..i.pick() });
+                    let Ok(r) = check_column(&next) else { continue };
+                    if !choices.iter().any(|(c, _)| c.size == r.section.label) {
+                        let governs = r.items.iter().max_by(|a, b| a.ratio.total_cmp(&b.ratio)).map(|g| g.name.as_str()).unwrap_or_default();
+                        choices.push((choice(&r.section.label, r.ratio, governs, r.passes), json(&next)?));
+                    }
+                }
+                Some(Offer { now, follows: None, choices })
+            }
+            FOOTING => {
+                let i = FootingInput { asce7, ..serde_json::from_value(input).map_err(parse)? };
+                let choices = ses_concrete::footing::size_options(&i, 6).iter().map(|o| Ok((choice(&o.label, o.ratio, &o.governs, o.passes), json(&i.with_pick(&o.pick))?))).collect::<SesResult<_>>()?;
+                Some(Offer { now, follows: None, choices })
+            }
+            _ => None,
+        };
+        // The one on it now, when the page lists only others.
+        if let Some(o) = offer.as_mut().filter(|o| !o.now.is_empty() && !o.choices.iter().any(|(c, _)| c.size == o.now)) {
+            let worst = c.governing.iter().max_by(|a, b| a.ratio.total_cmp(&b.ratio));
+            let (ratio, governs) = worst.map_or((0.0, ""), |g| (g.ratio, g.label.as_str()));
+            o.choices.insert(0, (choice(&o.now, ratio, governs, c.passes == Some(true)), c.input.clone()));
+        }
+        Ok(offer)
+    }
 }
 
 impl MemberChecks for AnalysisService {
@@ -143,6 +206,33 @@ impl MemberChecks for AnalysisService {
         // A beam takes the lightest section that works.
         self.calcs.rerun(p, id)?;
         Ok(id)
+    }
+
+    fn sizes(&self, p: &Principal, sheet: NodeRef) -> SesResult<Option<Sizes>> {
+        let c = self.calcs.get(p, sheet)?;
+        if let Some(why) = not_ready(&c) {
+            return Err(SesError::Invalid(format!("\"{}\" {why}.", c.title)));
+        }
+        Ok(self.offer(p, &c)?.map(|o| Sizes { title: c.title, now: o.now, follows: o.follows, choices: o.choices.into_iter().map(|(c, _)| c).collect() }))
+    }
+
+    fn resize(&self, p: &Principal, sheet: NodeRef, size: Option<&str>) -> SesResult<()> {
+        let c = self.calcs.get(p, sheet)?;
+        let save = |input: Value| self.calcs.save(p, sheet, SaveNode { title: c.title.clone(), input, exprs: c.exprs.clone() }, ExpectVersion::default());
+        let none = || SesError::Invalid(format!("\"{}\" does not offer that size.", c.title));
+        let offer = self.offer(p, &c)?.ok_or_else(none)?;
+        let Some(size) = size else {
+            if offer.follows.is_none() {
+                return Err(none());
+            }
+            let mut input = c.input.clone();
+            input["kept"] = Value::Bool(false);
+            save(input)?;
+            // Nobody keeps one now, so it takes the lightest that works (ADR 0174).
+            return self.calcs.rerun(p, sheet);
+        };
+        let (_, input) = offer.choices.into_iter().find(|(o, _)| o.size == size).ok_or_else(none)?;
+        save(input).map(|_| ())
     }
 
     fn refresh(&self, p: &Principal, sheet: NodeRef) -> SesResult<()> {
