@@ -15,12 +15,16 @@
 //! Diekmann method on a shorter length, not another one. v1 and v2 already
 //! hold the strap's force: it is not added to the pier's shear again.
 //!
+//! These are [`crate::around_opening`]'s, the statics a diaphragm's openings
+//! use too, with p = ho / hb, q = T / s and v0 everywhere.
+//!
 //! So strap and blocking run on until the worst of the three is down to what
 //! the sheathing may carry, or across the whole pier if it never is.
 
 use serde::{Deserialize, Serialize};
 
 use super::methods::{Geometry, Pier, Transfer};
+use crate::around_opening;
 
 /// One corner's strap and the part of the pier it hands its force to.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -146,7 +150,8 @@ impl StrapZone {
     /// nails, were strap and blocking to stop `s` ft past the corner, plf.
     pub fn shears(&self, s: f64) -> [f64; 3] {
         let v0 = self.base_plf;
-        [v0 * (1.0 + self.taken_ft / s), v0 * (1.0 - self.taken_ft * self.height_ft / (self.band_ft * s)), self.taken_lb.abs() / s]
+        let (p, q) = (self.height_ft / self.band_ft, self.taken_ft / s);
+        [around_opening::beside(v0, q), around_opening::corner(v0, v0, p, q), self.taken_lb.abs() / s]
     }
 
     /// The worst of them: what the sheathing must carry, plf.
@@ -158,7 +163,12 @@ impl StrapZone {
     /// the pier ends with the next opening's force, the other way.
     pub fn left_in_strap(&self, x: f64) -> f64 {
         let s = self.reach_in / 12.0;
-        if s <= 0.0 { self.force_lb } else { self.force_lb - self.taken_lb * (x / s).min(1.0) }
+        if s <= 0.0 {
+            return self.force_lb;
+        }
+        // What is taken over the strap's length falls to nothing; the rest,
+        // the next opening's, is there from end to end.
+        self.force_lb - self.taken_lb + around_opening::left_in_strap(self.taken_lb, s, x)
     }
 
     /// Whether the sheathing holds what comes in over the strap's length.
