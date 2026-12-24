@@ -86,7 +86,7 @@ impl Method for WoodBeamCalc {
     }
 
     fn description(&self) -> &'static str {
-        "NDS (ASD) wood beam or header on any number of supports, with overhangs: 2x plies, glulam, LVL, PSL, or LSL. Bending with CL and size or volume factors, shear at d, bearing at each support, live and total deflection. Live and snow load are placed for the worst effect on a beam of several spans. Each ASD combination gets its own load duration factor. A sizing table lists the lightest sections that work."
+        "NDS (ASD) wood beam or header on any number of supports, with overhangs: 2x plies, glulam, LVL, PSL, or LSL. Bending with CL and size or volume factors, shear at d, bearing at each support, live and total deflection. Live and snow load are placed for the worst effect on a beam of several spans. Wind is checked up and down, with the net uplift at each support. Each ASD combination gets its own load duration factor. A sizing table lists the lightest sections that work."
     }
 
     fn version(&self) -> MethodVersion {
@@ -126,7 +126,11 @@ impl Method for WoodBeamCalc {
         // may be replaced by the engineer's own (`own`), and the sustained
         // temperature, shear near supports, patterned loads and the overhang
         // limit are inputs. Left alone, no number changes (ADR 0138).
-        MethodVersion::new(6, 2, 0)
+        // 7.0.0 (2026-12-23): wind on the beam is checked, up and down, in
+        // every ASD combination that has it, with the net uplift at each
+        // support (ADR 0148). A beam with no wind load checks to the same
+        // numbers.
+        MethodVersion::new(7, 0, 0)
     }
 
     /// The largest reaction by case, unfactored, for the post, trimmer or
@@ -293,6 +297,8 @@ fn in_use(i: &WoodBeamInput) -> Vec<InUse> {
     if line.supports.len() > 2 || line.segments().iter().any(|s| s.overhang) {
         let longest = line.segments().iter().map(|s| s.length()).fold(0.0, f64::max);
         out.push(InUse::new("/bottom_unbraced_ft", longest, "the longest span or overhang, with nothing holding the bottom edge between supports"));
+    } else if i.loads.iter().any(|l| l.cases.iter().any(|c| c.load == "wind" && (c.value < 0.0 || c.to.is_some_and(|v| v < 0.0)))) {
+        out.push(InUse::new("/bottom_unbraced_ft", line.length(), "the whole span, where wind bends the beam upward"));
     }
     out
 }
