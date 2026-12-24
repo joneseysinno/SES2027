@@ -178,3 +178,17 @@ fn each_own_value_reaches_the_answer() {
         assert!(now.notes.iter().any(|n| n.starts_with("Set by the engineer")), "{}", a.name);
     }
 }
+
+/// The maker prints post base and cap loads for dense wood alone, and the
+/// lower of its catalog and ESR-1622 is used.
+#[test]
+fn post_hardware_is_for_dense_wood_at_the_lower_load() {
+    for kind in [Kind::PostBase, Kind::PostCap] {
+        let i = ConnectionInput { kind, ..Default::default() };
+        assert!(check(&i).is_ok());
+        let e = check(&ConnectionInput { species: Species::HemFir, ..i }).unwrap_err();
+        assert!(e.contains("Douglas Fir-Larch and Southern Pine only"), "{e}");
+    }
+    let big = ConnectionInput { kind: Kind::PostBase, model: "ABU88Z".into(), post_b_in: 7.5, post_d_in: 7.5, ..Default::default() };
+    assert_eq!(check(&big).unwrap().hardware.unwrap().at("ten_minutes")[1], 2570.0);
+}

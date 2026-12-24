@@ -77,6 +77,9 @@ fn fact(k: &str, v: String) -> (String, String) {
     (k.into(), v)
 }
 
+/// The maker prints post base and cap loads for dense wood alone.
+const DENSE_ONLY: &str = "has loads for Douglas Fir-Larch and Southern Pine only: type the loads you have for this wood";
+
 /// Every model of the kind on the sheet, with what stops it from fitting.
 fn all(i: &ConnectionInput) -> Vec<(HardwareCalc, Option<String>)> {
     let wood = dense(i.species);
@@ -158,7 +161,7 @@ fn all(i: &ConnectionInput) -> Vec<(HardwareCalc, Option<String>)> {
                     source: source(&b.page),
                     ..base.clone()
                 };
-                let why = b.misfit(post).or_else(|| (i.base_bolts && b.uplift_bolts.is_none()).then(|| "has no bolted load".into()));
+                let why = (!wood).then(|| DENSE_ONLY.into()).or_else(|| b.misfit(post)).or_else(|| (i.base_bolts && b.uplift_bolts.is_none()).then(|| "has no bolted load".into()));
                 (c, why)
             })
             .collect(),
@@ -174,7 +177,7 @@ fn all(i: &ConnectionInput) -> Vec<(HardwareCalc, Option<String>)> {
                     bears: p.down.is_none(),
                     ..base.clone()
                 };
-                (c, p.misfit(i.member_b_in, post, i.beam_ends))
+                (c, (!wood).then(|| DENSE_ONLY.into()).or_else(|| p.misfit(i.member_b_in, post, i.beam_ends)))
             })
             .collect(),
     }
@@ -227,6 +230,9 @@ pub fn fitting(i: &ConnectionInput) -> Result<Vec<HardwareCalc>, String> {
         return if fits.is_empty() { Err(format!("{name} {}", why.unwrap_or_default())) } else { Ok(fits) };
     }
     let fits: Vec<_> = every.into_iter().filter(|(h, w)| w.is_none() && (!sideways || h.loads[4][2] > 0.0)).map(|(h, _)| finish(h, true)).collect();
+    if fits.is_empty() && matches!(i.kind, Kind::PostBase | Kind::PostCap) && !dense(i.species) {
+        return Err(format!("Every {} in the table {DENSE_ONLY}", i.kind.label().to_lowercase()));
+    }
     if fits.is_empty() {
         return Err(format!(
             "No {} in the table fits {}. Type a model and its loads to use another maker's",

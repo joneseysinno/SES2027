@@ -187,7 +187,7 @@ pub fn angles() -> &'static [Angle] {
 pub fn post_bases() -> &'static [PostBase] {
     static ALL: OnceLock<Vec<PostBase>> = OnceLock::new();
     ALL.get_or_init(|| {
-        read(include_str!("../data/post_bases.csv"))
+        read(include_str!("../data/catalog_post_bases.csv"))
             .iter()
             .map(|r| PostBase {
                 model: text(r, "model"),
