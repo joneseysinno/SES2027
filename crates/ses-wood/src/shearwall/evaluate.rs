@@ -5,13 +5,14 @@
 use ses_check::{CalcError, Check, CodeRef, Step, awc_confirm};
 
 use super::anchors::{Holdown, HoldownSite, SillBolt, holdowns, rate, spacing_for};
-use super::checks::{EndPostInput, check_end_post, deflection_eq_4_3_1};
-use super::methods::{Transfer, force_transfer, perforated_adjustment, pier_factors};
+use super::checks::{EndPostInput, check_end_post};
+use super::methods::{Transfer, force_transfer, force_transfer_by, perforated_adjustment, pier_factors, strength_factor};
 use super::own::{self, Factors, Post};
 use super::portal::{self, Portal};
-use super::share::{Spring, share};
+use super::movers::{Unit, piers_of, units};
+use super::share::{Mover, share};
 use super::strap_zone::{self, StrapZone};
-use super::{AnchorBolts, DesignMethod, Geometry, HoldownPick, Pier, PierForces, StrapPick, WoodShearwallInput, WoodShearwallResult, applied_story, combined};
+use super::{Moved, AnchorBolts, DesignMethod, Geometry, HoldownPick, Pier, PierForces, StrapPick, WoodShearwallInput, WoodShearwallResult, applied_story, combined};
 use crate::diaphragm::own::{factor, short};
 use crate::lumber::values;
 use crate::section::SawnSection;
@@ -87,18 +88,18 @@ impl Sheet {
 
 /// Overturning of one pier: moments about the far end post's centre for the
 /// hold-down, and about the hold-down for the far post.
-struct Tip {
+pub(super) struct Tip {
     b: f64,
     h: f64,
     /// To the centre of the post in compression, ft.
-    to_post: f64,
+    pub to_post: f64,
     /// To the hold-down's centre, ft.
     to_rod: f64,
-    arm: f64,
+    pub arm: f64,
 }
 
 impl Tip {
-    fn new(b: f64, h: f64, post_in: f64, rod_in: f64, off_in: Option<f64>) -> Result<Self, CalcError> {
+    pub fn new(b: f64, h: f64, post_in: f64, rod_in: f64, off_in: Option<f64>) -> Result<Self, CalcError> {
         let (mut to_post, mut to_rod) = (post_in / 24.0, rod_in / 12.0);
         if let Some(off) = off_in {
             // The engineer's own arm, shared between the ends as before.
@@ -124,7 +125,9 @@ impl Tip {
     }
 }
 
-pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcError> {
+/// One wall by itself. `keep` is the hold-down its line was shared with; left
+/// out, the sheet picks.
+pub(super) fn wall(typed: &WoodShearwallInput, keep: Option<&Holdown>) -> Result<WoodShearwallResult, CalcError> {
     own::refuse(&typed.own).map_err(CalcError::Invalid)?;
     let input = &typed.live();
     let set = own::replaced(input);
@@ -203,14 +206,15 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
     let vn_w = combined.vn * f.species;
     let vn_e = if combined.wind_only { 0.0 } else { vn_e_raw * f.species };
     let allow = Both { w: vn_w / f.omega_w, e: vn_e / f.omega_e };
-    let mut wall = Wall { v: vec![Both::default(); piers.len()], allow: vec![allow; piers.len()], factors: vec![1.0; piers.len()], co: None, transfer: None, portal: None };
+    let mut wall = Wall { v: vec![Both::default(); piers.len()], allow: vec![allow; piers.len()], factors: vec![1.0; piers.len()], co: None, transfer: None, portal: None, parts: Default::default() };
     let basis = Post::of(input);
     let ga = combined.ga;
     let post_net = (post_section.area * input.end_post_plies.max(1) as f64 - input.end_post_hole_area_in2).max(0.1);
     // Seismic movement is at strength level, its shear at ASD.
     let up = if v_asd.e > 0.0 { seismic_lb / v_asd.e } else { 1.0 };
     let segmented = method == DesignMethod::Segmented;
-    if segmented {
+    let whole = method == DesignMethod::ForceTransfer;
+    if segmented || whole {
         // How the piers share waits for the hold-down: its stretch is part
         // of their stiffness.
         narrow_piers(&mut wall, input, &geom, &piers, allow, &combined);
@@ -226,34 +230,12 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
         let rod_in = device.map_or(post_in / 2.0, |d| d.from_end_in);
         let mut out = Vec::new();
         let mut off = 0.0_f64;
-        // Piers that stand alone share the shear so that they move alike.
-        let springs: Vec<[Spring; 2]> = if segmented {
-            let one = |p: &Pier| -> Result<[Spring; 2], CalcError> {
-                let tip = Tip::new(p.width_ft, h, post_in, rod_in, input.own.end_off)?;
-                let b = p.width_ft;
-                let give = 8.0 * h.powi(3) / (basis.e * post_net * b * b) + if ga > 0.0 { h / (1000.0 * ga * b) } else { 0.0 };
-                let slip = |allow_lb: Option<f64>| match (input.delta_a_in, device, allow_lb) {
-                    (None, Some(d), Some(a)) if a > 0.0 => h / b * d.stretch_in / a,
-                    _ => 0.0,
-                };
-                let of = |k: f64, allow_lb, down: f64| Spring {
-                    give: give * k,
-                    turn: slip(allow_lb) * k,
-                    fixed: input.delta_a_in.map_or(0.0, |d| h * d / b),
-                    height: h,
-                    held: down * b * (b / 2.0 - tip.to_post),
-                    arm: tip.arm,
-                };
-                Ok([of(1.0, device.map(|d| d.allow_wind_lb), f.f_d * dead_plf - f.f_w * uplift_plf), of(up, device.map(|d| d.allow_seismic_lb), f.f_de * dead_plf)])
-            };
-            piers.iter().map(one).collect::<Result<_, _>>()?
-        } else {
-            Vec::new()
-        };
-        let shares = [(0, v_asd.w), (1, v_asd.e)].map(|(k, v)| share(&springs.iter().map(|s| s[k]).collect::<Vec<_>>(), v).0);
+        // The piers share the shear so that they move alike.
+        let springs: Vec<Unit> = piers_of(input, device)?;
+        let shares = [(0, v_asd.w), (1, v_asd.e)].map(|(k, v)| share(&springs.iter().map(|s| s.by[k].clone()).collect::<Vec<Mover>>(), v).0);
         for (k, p) in piers.iter().enumerate() {
             let aspect = geom.aspect_height(p, method) / p.width_ft;
-            let v = if segmented { Both { w: shares[0][k] / p.width_ft, e: shares[1][k] / p.width_ft } } else { wall.v[k] };
+            let v = if segmented || whole { Both { w: shares[0][k] / p.width_ft, e: shares[1][k] / p.width_ft } } else { wall.v[k] };
             let mut at = PierForces {
                 index: p.index,
                 width_ft: p.width_ft,
@@ -309,14 +291,16 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
             (at.tension_wind_lb, at.tension_seismic_lb) = (t.w, t.e);
             (at.compression_wind_lb, at.compression_seismic_lb) = (c.w, c.e);
             (at.tension_lb, at.compression_lb) = (t.max(), c.max());
-            if let Some([w, e]) = springs.get(k) {
+            if let Some(unit) = springs.get(k) {
                 let (vw, ve) = (shares[0][k], shares[1][k]);
                 let part = |v: f64, all: f64| if all > 0.0 { v / all } else { 0.0 };
+                (at.takes_wind_lb, at.takes_seismic_lb) = (vw, ve);
                 (at.share_wind, at.share_seismic) = (part(vw, v_asd.w), part(ve, v_asd.e));
-                (at.move_wind_in, at.move_seismic_in) = (w.moves(vw), e.moves(ve));
+                (at.move_wind_in, at.move_seismic_in) = (unit.by[0].moves(vw), unit.by[1].moves(ve));
                 (at.stiff_wind, at.stiff_seismic) = (part(vw, at.move_wind_in), part(ve * up, at.move_seismic_in));
-                let slip = |s: &Spring, v: f64| if v > 0.0 { (s.turn * s.pull(v) + s.fixed) * p.width_ft / h } else { 0.0 };
-                (at.slip_wind_in, at.slip_seismic_in) = (slip(w, vw), slip(e, ve));
+                if let [w, e] = unit.moved([vw, ve]).as_slice() {
+                    (at.slip_wind_in, at.slip_seismic_in) = (w.slip_in, e.slip_in);
+                }
             }
             out.push(at);
         }
@@ -348,14 +332,31 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
         }
         // The strongest stands in when none holds, so the sheet says by how
         // much.
+        None if keep.is_some() => keep.and_then(|d| offers.iter().find(|o| o.device.model == d.model)).cloned(),
         None => best.map(|k| offers[k].clone()).or_else(|| offers.last().cloned()),
     };
     let (mut forces, end_off_in) = ends(picked.as_ref().map(|p| &p.device))?;
     if segmented {
         wall.v = forces.iter().map(|p| Both { w: p.unit_shear_wind_plf, e: p.unit_shear_seismic_plf }).collect();
         panel_shear(&mut sh, &mut wall, input, &geom, &piers, v_asd, allow, &f, &combined, vn_e_raw, &combine_note)?;
-        share_step(&mut sh, &forces, v_asd, input.delta_a_in);
+        share_step(&mut sh, "3.3", method, &forces, v_asd, input.delta_a_in);
         shear_ratios(&mut sh, input, &wall, &f);
+    } else if whole {
+        let parts = [forces.iter().map(|p| p.share_wind).collect(), forces.iter().map(|p| p.share_seismic).collect()];
+        wall.parts = parts;
+        // The first step of the two that need the shares says how they came.
+        let from = sh.steps.len();
+        panel_shear(&mut sh, &mut wall, input, &geom, &piers, v_asd, allow, &f, &combined, vn_e_raw, &combine_note)?;
+        let after = sh.steps[from..].iter().position(|s| s.n == "3.3").map_or(sh.steps.len(), |k| from + k);
+        let mut shared = Sheet::default();
+        share_step(&mut shared, "3.2", method, &forces, v_asd, input.delta_a_in);
+        sh.steps.splice(after..after, shared.steps);
+        // The worst of each pier's strip: beside, over and under openings.
+        for (p, v) in forces.iter_mut().zip(&wall.v) {
+            (p.unit_shear_wind_plf, p.unit_shear_seismic_plf) = (v.w, v.e);
+        }
+    } else if method == DesignMethod::Perforated {
+        split_step(&mut sh, input, &forces, &wall, allow, combined.material_kind, combined.blocked);
     }
     let t = pull(&forces);
     let c = Both {
@@ -457,30 +458,25 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
     let bolts = bolt_steps(&mut sh, input, &wall, &piers, g, is_portal);
 
     // Deflection.
-    let area = post_net;
-    let stretch = |t_lb: f64, allow_lb: f64| match (input.delta_a_in, &picked) {
-        (Some(d), _) => d,
-        (None, Some(p)) if allow_lb > 0.0 => p.device.stretch_in * t_lb / allow_lb,
-        _ => 0.0,
+    let held = picked.as_ref().map(|p| &p.device);
+    let moved: Vec<Moved> = if is_portal {
+        Vec::new()
+    } else if segmented || whole {
+        units(input, held)?.iter().zip(&forces).flat_map(|(u, p)| u.moved([p.takes_wind_lb, p.takes_seismic_lb])).collect()
+    } else {
+        units(input, held)?.iter().flat_map(|u| u.moved([v_asd.w, v_asd.e])).collect()
     };
-    let (da_w, da_e) = match &picked {
-        Some(p) => (stretch(t.w, p.device.allow_wind_lb), stretch(t.e * up, p.device.allow_seismic_lb)),
-        None => (stretch(0.0, 0.0), stretch(0.0, 0.0)),
-    };
-    let defl = |v: f64, b: f64, da: f64| deflection_eq_4_3_1(v, h, b, basis.e, area, ga, da);
-    let (defl_w, defl_e) = match (&wall.portal, method) {
-        (Some(p), _) => {
+    let of = |load: &'static str| moved.iter().filter(move |m| m.load == load);
+    let (da_w, da_e) = (of("wind").map(|m| m.slip_in).fold(0.0, f64::max), of("seismic").map(|m| m.slip_in).fold(0.0, f64::max));
+    let (defl_w, defl_e) = match &wall.portal {
+        Some(p) => {
             let k: f64 = p.stiff.iter().sum();
             (over(v_asd.w, k), over(seismic_lb, k))
         }
-        (_, DesignMethod::Perforated) => {
-            let v = wall.v[0];
-            (defl(v.w, sum_b, da_w), defl(v.e * up, sum_b, da_e))
-        }
-        (_, DesignMethod::Segmented) => (forces.iter().map(|p| p.move_wind_in).fold(0.0, f64::max), forces.iter().map(|p| p.move_seismic_in).fold(0.0, f64::max)),
-        _ => piers.iter().zip(&wall.v).fold((0.0_f64, 0.0_f64), |(a, b), (p, v)| (a.max(defl(v.w, p.width_ft, da_w)), b.max(defl(v.e * up, p.width_ft, da_e)))),
+        // The mean of the piers, each way (APA T555); else the most of any.
+        None => ["wind", "seismic"].map(|load| if method == DesignMethod::ForceTransfer { of(load).map(|m| m.moves_in).sum::<f64>() / of(load).count().max(1) as f64 } else { of(load).map(|m| m.moves_in).fold(0.0, f64::max) }).into(),
     };
-    if !segmented {
+    if !segmented && !whole {
         for p in &mut forces {
             (p.slip_wind_in, p.slip_seismic_in) = (da_w, da_e);
         }
@@ -489,6 +485,7 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
         let k: f64 = p.stiff.iter().sum();
         for (leg, own) in forces.iter_mut().zip(&p.stiff) {
             (leg.share_wind, leg.share_seismic) = (own / k, own / k);
+            (leg.takes_wind_lb, leg.takes_seismic_lb) = (v_asd.w * own / k, v_asd.e * own / k);
             (leg.stiff_wind, leg.stiff_seismic) = (*own, *own);
             (leg.move_wind_in, leg.move_seismic_in) = (defl_w, defl_e);
         }
@@ -512,13 +509,14 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
             "Shear wall deflection (Eq. 4.3-1)".into(),
             vec![sdpws("4.3.2", "Shear wall deflection"), sdpws("Eq. 4.3-1", "Shear wall deflection")],
             [
-                "δ = 8vh³/(EAb) + vh/(1000 Ga) + h·Δa/b".into(),
-                format!("E = {:.0} psi; A = {area:.2} in²; Ga = {ga:.1}; Δa = {da_w:.3} in wind, {da_e:.3} in seismic", basis.e),
+                if method == DesignMethod::ForceTransfer { "δi = 8vh³/(EAb) + vh/(1000 Ga) + h·Δa/b; δ = (δright + δleft) / 2, the same for every pier" } else { "δ = 8vh³/(EAb) + vh/(1000 Ga) + h·Δa/b" }.into(),
+                format!("E = {:.0} psi; A = {post_net:.2} in²; Ga = {ga:.1}; Δa = {da_w:.3} in wind, {da_e:.3} in seismic", basis.e),
                 format!("δ_wind = {defl_w:.4} in; δ_seis = {defl_e:.4} in"),
             ],
             None,
             &format!(
-                "{} Wind uses ASD shear; seismic uses strength-level shear.",
+                "{}{} Wind uses ASD shear; seismic uses strength-level shear.",
+                if method == DesignMethod::ForceTransfer { "Every pier's movement is the mean with the load each way, and with the shear shared by stiffness it is the same for all of them, so it is also APA T555's mean of the piers. A pier turning towards an opening stands on the sheathing below it, so it is only as tall as from that sill to the top of the wall. " } else { "" },
                 match input.delta_a_in {
                     Some(0.0) => "Δa = 0: anchorage slip is ignored.",
                     Some(_) => "Δa as entered.",
@@ -558,14 +556,20 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
             .unwrap_or_default()
     };
     let ((v_wind_plf, v_allow_wind_plf), (v_seismic_plf, v_allow_seismic_plf)) = (lead(|b| b.w), lead(|b| b.e));
-    let mut assumptions = notes(input, &f, combined.vn);
+    // Without SDS the vertical seismic part is unknown, unless the engineer
+    // typed both dead load factors it goes into.
+    let missing = (input.sds.is_none() && seismic_lb > 0.0 && (input.own.f_de.is_none() || input.own.f_dce.is_none()))
+        .then(|| crate::own::missing("SDS", "the vertical seismic part 0.7 (0.2 SDS D) is left out and the hold-down tension is low"));
+    let mut assumptions: Vec<String> = missing.iter().cloned().collect();
+    assumptions.extend(notes(input, &f, combined.vn));
     if !set.is_empty() {
         assumptions.push(crate::own::own_note(&set, &input.own.why));
     }
     assumptions.extend(crate::own::left_out_notes(&typed.left_out(), "this wall"));
     let transfer = wall.transfer.map(|t| if t.by_wind { t.wind } else { t.seismic });
     Ok(WoodShearwallResult {
-        passes: worst <= 1.0 + 1e-9,
+        passes: worst <= 1.0 + 1e-9 && missing.is_none(),
+        missing,
         demand_capacity_ratio: worst,
         method,
         vn_plf: vn_w,
@@ -594,6 +598,8 @@ pub fn evaluate(typed: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcE
         deflection_wind_in: defl_w,
         deflection_seismic_in: defl_e,
         drift_ratio: sh.of("Drift"),
+        moved,
+        line: None,
         piers: forces,
         straps: transfer.as_ref().map(|t| t.straps.clone()).unwrap_or_default(),
         transfer,
@@ -614,6 +620,8 @@ struct Wall {
     co: Option<f64>,
     transfer: Option<Transfers>,
     portal: Option<Portal>,
+    /// Each pier's part of a force-transfer wall's shear, wind and seismic.
+    parts: [Vec<f64>; 2],
 }
 
 /// A force-transfer wall under wind and under seismic, ASD.
@@ -688,10 +696,7 @@ fn panel_shear(
 
     match method {
         DesignMethod::Perforated => {
-            let cut: Vec<f64> = piers.iter().zip(&factors).map(|(p, k)| p.width_ft * k).collect();
-            let sum: f64 = cut.iter().sum();
-            let (table, percent, max_ho) = perforated_adjustment(geom, &cut)?;
-            let co = input.own.co.unwrap_or(table);
+            let Co { co, sum_ft: sum, percent, max_ho } = co_of(input, geom, piers, combined)?;
             wall.co = Some(co);
             sh.step(
                 "3.2".into(),
@@ -712,25 +717,26 @@ fn panel_shear(
             wall.allow = vec![allow; piers.len()];
         }
         DesignMethod::ForceTransfer => {
-            let (tw, te) = (force_transfer(geom, v_asd.w)?, force_transfer(geom, v_asd.e)?);
+            let part = |k: usize, v: f64| if v > 0.0 { force_transfer_by(geom, v, &wall.parts[k]) } else { force_transfer(geom, 0.0) };
+            let (tw, te) = (part(0, v_asd.w)?, part(1, v_asd.e)?);
             // One unit of shear tells every part's worst.
-            let most = |t: &Transfer, k: usize| t.pier_plf[k].max(t.corner_plf[k].abs()).max(t.band_plf);
+            let most = |t: &Transfer, k: usize| t.pier_plf[k].abs().max(t.corner_plf[k].abs()).max(t.band_plf);
             wall.v = (0..piers.len()).map(|k| Both { w: most(&tw, k), e: most(&te, k) }).collect();
             // Strap loads are not cut by 2.0 or 2.8: the larger ASD load.
             let by_wind = v_asd.w >= v_asd.e;
             let (name, t) = if by_wind { ("wind", &tw) } else { ("seismic", &te) };
             let list = |v: &[f64]| v.iter().map(|x| format!("{x:.0}")).collect::<Vec<_>>().join(", ");
             sh.step(
-                "3.2".into(),
+                "3.3".into(),
                 "Force-transfer: shear in every part of the wall".into(),
                 vec![sdpws("4.3.5.2", "Force transfer around openings")],
                 [
-                    "H = V h / L; band va = H / (ha + hb); pier Vi = (V / L)(b + its share of the openings beside it) / b; corner = Vi − strap force / b".into(),
+                    "H = V h / L; band va = H / (ha + hb); pier vi = Vi / b; Ti = Vi L / V − b; strap F = va Ti; corner = vi − F / b".into(),
                     format!("V = {:.0} lb ({name}); H = {:.0} lb; ha + hb = {:.2} ft at the tallest opening", v_asd.max(), t.end_lb, t.band_ft),
                     format!("Band {:.0} plf; piers {} plf; corners {} plf", t.band_plf, list(&t.pier_plf), list(&t.corner_plf)),
                 ],
                 None,
-                "The Diekmann method as APA T555 lays it out. An opening is shared by the piers beside it in proportion to their widths, so the two piers of a wall with one opening have the same unit shear and their panels move alike. The wall is one shear wall, held at its two ends, so SDPWS 4.3.5.5.1 shares nothing inside it.",
+                "The Diekmann method as APA T555 lays it out, but with each pier's shear Vi by its stiffness, from the step before, where T555 goes by width. Statics settles the rest: Ti is the length of opening the pier answers for, and the corner's strap carries va Ti. Any split Vi balances every piece, so SDPWS 4.3.5.2's rational analysis is free to take this one. Where Ti is below zero the pier takes less than its own width's shear, and its strap works the other way.",
             );
             let base = Both { w: v_asd.w / geom.length_ft, e: v_asd.e / geom.length_ft };
             wall.transfer = Some(Transfers { wind: tw, seismic: te, base, by_wind });
@@ -754,30 +760,85 @@ fn panel_shear(
     Ok(())
 }
 
+/// A perforated wall's Co, with the lengths and heights it comes from.
+pub(super) struct Co {
+    pub co: f64,
+    pub sum_ft: f64,
+    percent: f64,
+    max_ho: f64,
+}
+
+pub(super) fn co_of(input: &WoodShearwallInput, geom: &Geometry, piers: &[Pier], face: &super::FaceCapacity) -> Result<Co, CalcError> {
+    let cut: Vec<f64> = piers.iter().zip(own_factors(input, geom, piers, face)).map(|(p, k)| p.width_ft * k.w.min(k.e)).collect();
+    let (table, percent, max_ho) = perforated_adjustment(geom, &cut)?;
+    Ok(Co { co: input.own.co.unwrap_or(table), sum_ft: cut.iter().sum(), percent, max_ho })
+}
+
 /// What each pier's sheathing may carry, with the narrow-pier factor on it.
 fn narrow_piers(wall: &mut Wall, input: &WoodShearwallInput, geom: &Geometry, piers: &[Pier], allow: Both, combined: &super::FaceCapacity) {
-    let method = input.method;
-    let factors = pier_factors(geom, piers, method, combined.material_kind, combined.blocked);
-    let slender: Vec<bool> = piers.iter().zip(&factors).map(|(p, k)| *k < 1.0 - 1e-9 || geom.aspect_height(p, method) / p.width_ft > 2.0 + 1e-9).collect();
-    let own_factor = |given: Option<f64>, k: usize| given.filter(|_| slender[k] || !slender.iter().any(|s| *s)).unwrap_or(factors[k]);
-    let both: Vec<Both> = (0..piers.len()).map(|k| Both { w: own_factor(input.own.slim_w, k), e: own_factor(input.own.slim_e, k) }).collect();
+    let both = own_factors(input, geom, piers, combined);
     // A perforated wall counts them in its length instead.
-    if method != DesignMethod::Perforated {
+    if input.method != DesignMethod::Perforated {
         wall.allow = both.iter().map(|k| Both { w: allow.w * k.w, e: allow.e * k.e }).collect();
     }
     wall.factors = both.iter().map(|k| k.w.min(k.e)).collect();
 }
 
-/// How piers that stand alone share the line's shear.
-fn share_step(sh: &mut Sheet, forces: &[PierForces], v_asd: Both, typed: Option<f64>) {
+/// Each pier's narrow-pier factor, or the engineer's own.
+fn own_factors(input: &WoodShearwallInput, geom: &Geometry, piers: &[Pier], combined: &super::FaceCapacity) -> Vec<Both> {
+    let method = input.method;
+    let factors = pier_factors(geom, piers, method, combined.material_kind, combined.blocked);
+    let slender: Vec<bool> = piers.iter().zip(&factors).map(|(p, k)| *k < 1.0 - 1e-9 || geom.aspect_height(p, method) / p.width_ft > 2.0 + 1e-9).collect();
+    let own_factor = |given: Option<f64>, k: usize| given.filter(|_| slender[k] || !slender.iter().any(|s| *s)).unwrap_or(factors[k]);
+    (0..piers.len()).map(|k| Both { w: own_factor(input.own.slim_w, k), e: own_factor(input.own.slim_e, k) }).collect()
+}
+
+/// A perforated wall's shear by its piers' stiffness, beside the uniform
+/// shear the code checks. Co was found from tests of whole walls and goes with
+/// vmax = V / (Co ΣLi), so the split does not change that check. It is held to
+/// the sheathing's full allowable, which is more than the code asks.
+fn split_step(sh: &mut Sheet, input: &WoodShearwallInput, forces: &[PierForces], wall: &Wall, allow: Both, kind: super::MaterialKind, blocked: bool) {
+    if forces.len() < 2 {
+        return;
+    }
+    let of = |p: &PierForces| Both { w: p.takes_wind_lb / p.width_ft, e: p.takes_seismic_lb / p.width_ft };
+    let may = |p: &PierForces| {
+        let k = strength_factor(kind, blocked, input.height_ft / p.width_ft);
+        Both { w: allow.w * k, e: allow.e * k }
+    };
+    let ratio = |p: &PierForces| over(of(p).w, may(p).w).max(over(of(p).e, may(p).e));
+    let Some(p) = forces.iter().max_by(|a, b| ratio(a).total_cmp(&ratio(b))) else { return };
+    let r = ratio(p);
+    let by_wind = over(of(p).w, may(p).w) >= over(of(p).e, may(p).e);
+    let (load, v, a, code) = if by_wind { ("wind", of(p).w, may(p).w, over(wall.v[0].w, allow.w)) } else { ("seismic", of(p).e, may(p).e, over(wall.v[0].e, allow.e)) };
+    let vmax = if by_wind { wall.v[0].w } else { wall.v[0].e };
+    let each = |of: fn(&PierForces) -> (f64, f64)| forces.iter().map(|p| format!("V{} = {:.0} lb ({:.0}%)", p.index + 1, of(p).0, of(p).1 * 100.0)).collect::<Vec<_>>().join("; ");
+    let governs = if r > code + 1e-9 { "The stiffest pier's ratio is the larger here, so it governs over the code's." } else { "The code's ratio is the larger here, so it governs." };
+    sh.step(
+        "3.6".into(),
+        "Stiffness split beside the code's check".into(),
+        vec![sdpws("Eq. 4.3-1", "Shear wall deflection"), sdpws("Table 4.3.5.6", "Shear capacity adjustment factor Co")],
+        [
+            "δ1 = δ2 = δi; ΣVi = V; vi = Vi / bi ≤ v_allow × narrow-pier factor".into(),
+            format!("wind: {}; seismic: {}", each(|p| (p.takes_wind_lb, p.share_wind)), each(|p| (p.takes_seismic_lb, p.share_seismic))),
+            format!("Pier {}: v = {v:.1} plf {load}; may carry {a:.1} plf; the code's vmax = {vmax:.1} plf", p.index + 1),
+        ],
+        check(r, format!("{v:.1} / {a:.1} = {r:.2}")),
+        &format!("SDPWS checks a perforated wall as one length at a uniform vmax = V / (Co ΣLi), and its hold-downs and anchorage at the same vmax: Co comes from tests of whole walls and leaves no choice of split. That check stands as written. This one is added: the piers taken as if in a line, sharing V by equal deflection. {governs}"),
+    );
+    sh.ratio("Shear", r);
+}
+
+/// How the piers share the shear.
+fn share_step(sh: &mut Sheet, n: &str, method: DesignMethod, forces: &[PierForces], v_asd: Both, typed: Option<f64>) {
     if forces.len() < 2 {
         return;
     }
     let most = |of: fn(&PierForces) -> f64| forces.iter().map(of).fold(0.0, f64::max);
-    let each = |load: &str, of: fn(&PierForces) -> f64| forces.iter().map(|p| format!("V{},{load} = {:.0} lb", p.index + 1, of(p) * p.width_ft)).collect::<Vec<_>>().join("; ");
+    let each = |load: &str, of: fn(&PierForces) -> f64| forces.iter().map(|p| format!("V{},{load} = {:.0} lb", p.index + 1, of(p))).collect::<Vec<_>>().join("; ");
     let widths: Vec<String> = forces.iter().map(|p| format!("b{} = {:.2} ft", p.index + 1, p.width_ft)).collect();
     sh.step(
-        "3.3".into(),
+        n.into(),
         "Shear shared by equal deflection".into(),
         vec![sdpws("4.3.5.5.1", "Shear distribution to shear walls in a line"), sdpws("Eq. 4.3-1", "Shear wall deflection")],
         [
@@ -785,14 +846,15 @@ fn share_step(sh: &mut Sheet, forces: &[PierForces], v_asd: Both, typed: Option<
             format!("Vwind = {:.0} lb; Vseis = {:.0} lb; {}", v_asd.w, v_asd.e, widths.join("; ")),
             format!(
                 "{}; {}; δwind = {:.4} in; δseis = {:.4} in",
-                each("w", |p| p.unit_shear_wind_plf),
-                each("e", |p| p.unit_shear_seismic_plf),
+                each("w", |p| p.takes_wind_lb),
+                each("e", |p| p.takes_seismic_lb),
                 most(|p| p.move_wind_in),
                 most(|p| p.move_seismic_in),
             ),
         ],
         None,
         match typed {
+            _ if method == DesignMethod::ForceTransfer => "The piers beside the openings are tied along the top, so one δ for all: wind at ASD, seismic at strength. A wider pier is stiffer, so it takes more than its width's part. Each pier's δ is the mean with the load each way, hi being the wall's height, or from the sill up where the pier turns towards an opening (APA T555). T555 itself splits by width; SDPWS asks for a rational analysis and names no split.",
             Some(d) if d > 0.0 => "A wider pier is stiffer, so it takes more. The hold-down slip typed is taken at every pier.",
             _ => "One δ for every pier: wind at ASD, seismic at strength. A wider pier is stiffer, so it takes more than its width's part. Each hold-down stretches with its own pull, and only once the dead load no longer holds the pier down, so the sharing is found by trial until every pier moves the same. The hold-down is picked with its own stretch in the sharing.",
         },
@@ -866,7 +928,7 @@ fn portal_shear(sh: &mut Sheet, wall: &mut Wall, input: &WoodShearwallInput, geo
     let allow_w = allow_e * input.own.portal_w.unwrap_or(portal::WIND);
     // The legs move together under one header, so each takes shear by its
     // stiffness: its table load over its table deflection.
-    let stiff: Vec<f64> = piers.iter().zip(&legs).map(|(p, l)| portal::leg(p.width_ft, height).map_or(0.0, |t| l.1 / t.1)).collect();
+    let stiff = portal::stiffness(input, piers, species);
     let sum_k: f64 = stiff.iter().sum();
     let wind = input.own.portal_w.unwrap_or(portal::WIND);
     let part = |k: usize| if sum_k > 0.0 { stiff[k] / sum_k } else { legs[k].0 / sum_b };
@@ -953,12 +1015,12 @@ fn overturning_step(sh: &mut Sheet, input: &WoodShearwallInput, forces: &[PierFo
 /// The strap at every corner, and how far it runs into the pier.
 fn strap_steps(sh: &mut Sheet, input: &WoodShearwallInput, geom: &Geometry, piers: &[Pier], t: &Transfers, allow: &[Both], dense: bool) -> Result<(Option<StrapPick>, Vec<StrapZone>), CalcError> {
     let lead = if t.by_wind { &t.wind } else { &t.seismic };
-    let force = lead.straps.iter().map(|s| s.left_lb.max(s.right_lb)).fold(0.0, f64::max);
+    let force = lead.straps.iter().map(|s| s.left_lb.abs().max(s.right_lb.abs())).fold(0.0, f64::max);
     let loads = [
         strap_zone::Load { name: "wind", transfer: &t.wind, base_plf: t.base.w, allow: allow.iter().map(|a| a.w).collect() },
         strap_zone::Load { name: "seismic", transfer: &t.seismic, base_plf: t.base.e, allow: allow.iter().map(|a| a.e).collect() },
     ];
-    let slim = input.own.strap_slim.unwrap_or(strap_zone::SLIM);
+    let slim = input.own.strap_slim;
     let bare = strap_zone::needs(geom, piers, &loads, slim);
     let fitted = |s: &ses_hardware::OpeningStrap| {
         let mut z = bare.clone();
@@ -985,7 +1047,7 @@ fn strap_steps(sh: &mut Sheet, input: &WoodShearwallInput, geom: &Geometry, pier
         "Force-transfer straps".into(),
         vec![sdpws("4.3.5.2", "Force transfer around openings")],
         [
-            "F = va × opening width, shared by the piers beside it by width; F ≤ strap allowable".into(),
+            "F = va Ti at each corner, Ti the length of opening its pier answers for; F ≤ strap allowable".into(),
             format!("{}; {} allowable = {:.0} lb", each.join("; "), s.model, s.allowable),
             format!("{} at every corner, {}", s.model, s.fasteners),
         ],
@@ -1003,33 +1065,57 @@ fn strap_steps(sh: &mut Sheet, input: &WoodShearwallInput, geom: &Geometry, pier
             "Strap length into the pier".into(),
             vec![sdpws("4.3.5.2", "Force transfer around openings")],
             [
-                format!("v0 = V / L; s1 = v0 T / (va − v0); s2 = v0 T ho / (hb (va + v0)); s3 = F / va; s4 = ho / {}; s5 = Lnails; s = max(s1, s2, s3, s4, s5)", short(slim)),
+                match slim {
+                    Some(r) => format!("v0 = V / L; s1 = v0 T / (va − v0); s2 = v0 T ho / (hb (va + v0)); s3 = F / va; s4 = Lnails; s5 = ho / {}; s = max(s1, s2, s3, s4, s5)", short(r)),
+                    None => "v0 = V / L; s1 = v0 T / (va − v0); s2 = v0 T ho / (hb (va + v0)); s3 = F / va; s4 = Lnails; s = max(s1, s2, s3, s4)".into(),
+                },
                 format!(
                     "F = {:.0} lb; v0 = {:.1} plf; va = {:.1} plf; T = {:.2} ft; ho = {:.2} ft; hb = {:.2} ft; Lnails = {:.2} ft",
                     z.force_lb, z.base_plf, z.allow_plf, z.share_ft, z.height_ft, z.band_ft, z.need_strap_ft
                 ),
-                format!("s1 = {:.2} ft; s2 = {:.2} ft; s3 = {:.2} ft; s4 = {:.2} ft; s5 = {:.2} ft; s = {:.2} ft", z.need_beside_ft, z.need_corner_ft, z.need_nails_ft, z.need_shape_ft, z.need_strap_ft, z.need_ft),
+                format!(
+                    "s1 = {:.2} ft; s2 = {:.2} ft; s3 = {:.2} ft; s4 = {:.2} ft; {}s = {:.2} ft",
+                    z.need_beside_ft,
+                    z.need_corner_ft,
+                    z.need_nails_ft,
+                    z.need_strap_ft,
+                    if slim.is_some() { format!("s5 = {:.2} ft; ", z.need_shape_ft) } else { String::new() },
+                    z.need_ft
+                ),
             ],
             check(worst, format!("{}: {:.2} ft needed, {} = {worst:.2}", side(z), z.need_ft, z.governs)),
-            &format!("Worked at {} under {}. Past the corner: {}. {}", side(z), z.load, all.join("; "), zone_note(z, worst)),
+            &format!("Worked at {} under {}. Strap and blocking past the corner: {}. {}", side(z), z.load, all.join("; "), zone_note(z, worst)),
         );
         sh.ratio("Strap length", worst);
     }
     let reach_in = zones.iter().map(|z| z.reach_in).fold(0.0, f64::max);
-    let pick = StrapPick { model: s.model.clone(), allowable_lb: s.allowable, force_lb: force, fasteners: s.fasteners.clone(), ratio: r, reach_in, length_ratio: worst };
+    let trouble = zones.iter().max_by(|a, b| a.ratio.total_cmp(&b.ratio)).and_then(|z| zone_trouble(z, worst));
+    let pick = StrapPick { model: s.model.clone(), allowable_lb: s.allowable, force_lb: force, fasteners: s.fasteners.clone(), ratio: r, reach_in, length_ratio: worst, trouble };
     Ok((Some(pick), zones))
 }
 
 fn zone_note(z: &StrapZone, worst: f64) -> String {
-    let how = "The sub-region is the part of the pier, s wide, that takes the strap's force into the sheathing. Beyond it the wall carries v0, as if there were no opening. T is the length of opening this pier answers for. The equations are APA T555's own with s in place of the pier's width, so the strap's force is counted once. Run flat blocking the same length, nailed to the sheathing at the edge spacing, and end it on a stud. Below a door there is no strap: the sill plate does its work.";
-    let cure = if worst <= 1.0 + 1e-9 {
-        ""
-    } else if z.across {
-        " It does not fit: the straps from both sides need more than this pier. Run one strap across it, and nail the sheathing closer or sheathe both faces."
+    let how = "At the corner the strap and its blocking hold more than the sheathing can take, so both run on, nailed to the sheathing at the edge spacing, until the force is spread to va or less, or across the whole pier if it never is. The part of the pier beside them, s wide, takes the force; beyond it the wall carries v0, as if there were no opening. T is the length of opening this pier answers for. The equations are APA T555's own with s in place of the pier's width, so the strap's force is counted once. End the blocking on a stud. Below a door there is no strap: the sill plate does its work.";
+    format!("{how}{}", zone_trouble(z, worst).map_or(String::new(), |t| format!(" {t}")))
+}
+
+/// What is wrong at the worst corner, and what would put it right.
+fn zone_trouble(z: &StrapZone, worst: f64) -> Option<String> {
+    if worst <= 1.0 + 1e-9 {
+        return None;
+    }
+    let (va, b) = (z.allow_plf, z.pier_ft);
+    let full = z.reach_in >= b * 12.0 - 1e-6;
+    Some(if full && !z.is_down() {
+        format!(
+            "Strap and blocking across the full {b:.2} ft pier are not enough: the sheathing would carry {:.0} plf and may carry {va:.0}. Nail closer or sheathe both faces so that it may carry at least {:.0} plf, widen the pier, make the opening shorter, or design the piers as separate walls.",
+            z.full_plf, z.full_plf
+        )
+    } else if !z.is_down() {
+        format!("Stopped at {:.0} in, the sheathing would carry {:.0} plf and may carry {va:.0}. Run a longer strap and its blocking {:.0} in past the corner.", z.reach_in, z.plf_at(z.reach_in / 12.0), (z.need_ft * 12.0 - 1e-6).ceil())
     } else {
-        " It does not fit: use closer nailing or sheathe both faces, which shortens s, or a longer strap; if the pier itself is too short, widen it, or design the wall as separate piers."
-    };
-    format!("{how}{cure}")
+        format!("The sheathing holds, but {} asks for {:.2} ft and there is {:.2} ft.", z.governs, z.need_ft, z.need_ft / z.ratio.max(1e-9))
+    })
 }
 
 fn bolt_steps(sh: &mut Sheet, input: &WoodShearwallInput, wall: &Wall, piers: &[Pier], g: f64, is_portal: bool) -> Option<AnchorBolts> {
@@ -1108,9 +1194,6 @@ fn notes(input: &WoodShearwallInput, f: &Factors, vn: f64) -> Vec<String> {
         "Table vn and Ga values, and the SDPWS section numbers marked ? in the code library, are to be checked against the printed SDPWS.".into(),
         "Connector values are Simpson's published loads typed into the library. No engineer has checked them against the printed pages yet.".into(),
     ];
-    if input.sds.is_none() && applied_story(input).1 > 0.0 {
-        out.push("SDS is blank, so the vertical seismic part 0.7 (0.2 SDS D) is left out and the hold-down tension is low. Type SDS or link it to the seismic criteria.".into());
-    }
     if applied_story(input).1 > 0.0 {
         out.push("E is used as entered: multiply it by the redundancy factor ρ first (ASCE 7 12.3.4, 1.3 in SDC D to F unless shown to be 1.0).".into());
     }

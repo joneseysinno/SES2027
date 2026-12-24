@@ -91,12 +91,32 @@ why
   The hold-down is picked with its own stretch in the sharing: a stiffer strap changes who takes what. Shear shared by width alone puts too little on the wide pier's hold-down and sheathing.
 assumes
   - The top plate or a drag strut carries the shear from one pier to the next without stretching.
-  - The same sheathing, posts, hold-down and height at every pier of the sheet.
+  - The same sheathing, posts, hold-down and height at every pier of one wall.
 limits
-  - A force-transfer or a perforated wall is one shear wall held at its two ends, so nothing is shared inside it. With one opening, a force-transfer wall's piers have the same unit shear, so their panels move alike already.
-  - A line made of several such walls, or of piers of different heights, needs a sheet for each and the split between them typed.
+  - The piers inside a force-transfer wall share the same way, each moving by the mean with the load each way. A perforated wall is checked by the code as one length at a uniform shear, so the split inside it is shown and checked beside that, not in its place.
+  - A line made of several such walls, or of walls of different heights, shares among the walls first: see the next topic.
 hand
   Take the printed V_i for one pier, work its three terms, and compare with the next pier's: they agree.
+
+topic line | A line of several walls
+steps Line shear shared among its walls
+eq V = Σ V_k;  δ_1 = δ_2 = δ_k;  k_k = V_k / δ
+cite sdpws-2021 @ 4.3.5.5.1 ? | Shear distribution to shear walls in a line.
+cite sdpws-2021 @ Eq. 4.3-1 | Shear wall deflection.
+idea
+  A line can hold a perforated wall, a force-transfer wall, a plain pier and a garage portal, at different heights. The roof ties them together, so they still all move the same. Each only needs its own answer to one question: how far does it move under a given shear?
+derivation
+  A plain pier moves by its three terms. Height counts for much: the posts' part grows with h³, and the hold-down's with h² since the pull grows with h too. A perforated wall moves as one wall as long as its full-height pieces together, under V / (C_o Σ L_i). A portal frame moves by its tested load and deflection. A force-transfer wall moves by the mean of all its piers, with the load to the right and then to the left. A pier leaning towards an opening stands on the sheathing below that opening, so it is only as tall as from the sill to the top of the wall. The sheet then guesses a movement and adds up what every wall takes at it, until the sum is V.
+why
+  Shear shared by length gives a tall wall too much and a low one too little. The hold-down is part of the stiffness and its pull part of the share, so the sheet picks one, shares, and picks again until nothing changes.
+assumes
+  - The walls are tied together along the top.
+  - The same sheathing and nailing on every wall of the line, as the code asks for this sharing.
+limits
+  - The equations are not all of one kind. T555 treats a force-transfer wall as narrow piers, so it comes out softer than the perforated equation makes a like wall, and may be given too little shear.
+  - The tie between the walls is not designed here. It is the drag on the diaphragm sheet.
+hand
+  Put a wall's part of the shear in its own deflection equation, and compare with the next wall's: they agree.
 
 topic capacity | Nominal unit shear and the ASD allowable
 steps Nominal unit shear capacity; Wind unit shear; Seismic unit shear
@@ -177,12 +197,12 @@ why
 assumes
   - The hold-down's stretch from the maker's table at its load, unless a slip is typed.
 limits
-  - Each pier is treated alone.
+  - Each pier is treated alone. A force-transfer wall takes the mean of its piers with the load each way, as APA T555 does: a pier leaning towards an opening is only as tall as from the sill to the top of the wall.
 hand
   Three terms with the printed v, h, b, E, A, G_a and Δa.
 
 topic perforated | Perforated shear walls
-steps Perforated shear capacity adjustment; Perforated overturning
+steps Perforated shear capacity adjustment; Perforated overturning; Stiffness split beside
 eq V_allow = C_o v_allow Σb;  v_max = V / (C_o Σb);  T = V h / (C_o Σb) less the dead load's share
 cite sdpws-2021 @ Table 4.3.5.6 | The shear capacity adjustment factor Co.
 cite sdpws-2021 @ 4.3.5.3 | When a wall may be designed as perforated.
@@ -192,6 +212,7 @@ idea
 derivation
   Co is read from the share of the wall that is full height, Σb / L, and the tallest opening as a share of the wall height. Between two tabulated shares it is a straight line; between two tabulated opening heights the taller row is used.
 why
+  Co comes from tests of whole walls and goes with one uniform shear, so SDPWS leaves no choice of how the pieces share. The sheet keeps that check as written. Beside it, it shares V among the pieces by equal deflection, as if they stood in a line, and holds each to the sheathing's own allowable. The larger ratio governs.
   Only two hold-downs are needed, but each pulls harder than V h / L would say, because the openings make the wall act as if it were only Co Σb long.
 assumes
   - A full-height piece at each end of the wall.
@@ -205,42 +226,44 @@ hand
 topic transfer | Force transfer around openings
 steps Force-transfer
 eq T_end = V h / L;  v_band = T_end / (sheathing above + below)
-eq F = v_band × opening width;  F_left = F b_left / (b_left + b_right)
+eq δ_1 = δ_2 = … = δ;  T_i = V_i L / V − b_i;  F_i = v_band T_i
 cite sdpws-2021 @ 4.3.5.2 | Force-transfer shear walls.
 idea
   Straps and blocking at the corners of an opening let the wall act as one panel with a hole, so the panels above and below the opening carry shear too.
 derivation
-  This is the Diekmann method, as APA Technical Note T555 lays it out. The end hold-down force V h / L also passes down through the sheathing above and below the opening, which gives the shear there. That shear times the opening's width is the force the straps carry past it, and the piers each side take it by width. The shear in the corners, above and below each pier, is what keeps every piece in balance.
+  This is the Diekmann method, as APA Technical Note T555 lays it out. The end hold-down force V h / L also passes down through the sheathing above and below the opening, which gives the shear there. The piers beside the openings share V so that they all move alike, a wide one being stiffer. A pier that takes V_i answers for V_i L / V of the wall's length, so T_i more than its own width is its part of the opening beside it, and v_band T_i is the force its corner straps hand to it. T555 splits the opening by the piers' widths instead; with that split every number here is T555's. The shear in the corners, above and below each pier, is what keeps every piece in balance.
 why
-  Every part of the wall is checked, because the bands above and below an opening are often the most heavily loaded.
+  Statics closes for any split of V, so the split has to come from how stiff the piers are. SDPWS asks for a rational analysis and names no split. A stiffness split puts more on the wide pier's straps than T555 and less on the narrow pier. Every part of the wall is checked, because the bands above and below an opening are often the most heavily loaded.
 assumes
   - The same sheathing over the whole wall, blocked at the straps.
   - Straps continuous across the pier, or long enough to hand their force to it.
 limits
+  - T_i can come out below zero beside a very narrow pier. Its strap then works the other way, and the wide pier answers for more than the whole opening.
   - Wind and seismic only; dead load and the wall's own bending are left out, as in T555.
 hand
-  V h ÷ L; ÷ the height of sheathing above and below; × the opening width; split by pier width.
+  V h ÷ L; ÷ the height of sheathing above and below; × T_i, with T_i = V_i L ÷ V − b_i from the printed V_i. The T_i of one opening's two sides add up to its width.
 
 topic straplength | How far a corner strap runs into the wall
 steps Strap length into the pier
 eq v_1 = v_0 (1 + T / s) ≤ v_allow;  v_0 = V / L
 eq v_2 = v_1 − F / s ≥ −v_allow;  F / s ≤ v_allow
-eq s ≥ v_0 T / (v_allow − v_0);  s ≥ F / v_allow;  s ≥ h_o / 3.5
+eq s ≥ v_0 T / (v_allow − v_0);  s ≥ F / v_allow
 cite sdpws-2021 @ 4.3.5.2 | Force-transfer shear walls.
 idea
-  A strap can only let go of its force as fast as the sheathing can take it. Mark off a part of the pier beside the opening, s wide, and ask how wide it must be for the sheathing in it to carry everything the opening cannot. That width is how far the strap and its blocking run past the corner.
+  At the corner the strap and its blocking hold more than the sheathing can take. So both run on until the force has spread out to a shear the sheathing may carry, or across the whole pier if it never does. A strap can only let go of its force as fast as the sheathing can take it. Mark off a part of the pier beside the opening, s wide, and ask how wide it must be for the sheathing in it to carry everything the opening cannot. That width is how far the strap and its blocking run past the corner.
 derivation
   T is the length of opening this pier answers for. Beyond the sub-region the wall is as if there were no opening, at v_0 = V / L. The shear of the opening's length, v_0 T, comes down through the sub-region on top of its own v_0, so v_1 = v_0 (1 + T / s). Above and below the opening the strap's force F has not come in yet, so the shear there is v_2 = v_1 − F / s. Any cut down the sub-region then carries v_1 h_o + v_2 (h − h_o) = V h / L, the same as every other cut down the wall, which proves the two shears. With s the whole pier, v_1 and v_2 are the shears APA T555 prints for the pier and its corners. So this is the same method on a shorter length.
 why
   It is tempting to add F / s to the pier's own shear. That counts the strap twice, since the pier's shear in T555 already holds it. The spare strength is what is left above v_0, not above the pier's shear. The nails from the sheathing to the blocking are the other limit, and often the one that governs: they pass the whole of F along one row.
 assumes
   - Flat blocking behind the strap over the whole length, nailed to the sheathing at its edge spacing, ending on a stud.
-  - The sub-region is no taller than 3.5 times its width, as the code limits a pier beside an opening. Malone prefers the same limit for the part of a wall that takes a collector's force. It is a judgment, not a clause.
+  - The strap lets go of its force evenly along its length, so the force left falls in a straight line to zero at its end.
+  - Statics alone sets the length. A shape limit for the sub-region, such as h_o / s of 3.5, is used only when the engineer types one.
 limits
   - SDPWS asks for a rational analysis and gives no equation for this length. T555 says only that straps are long enough to develop the corner forces and need not cross the pier.
-  - Where the parts from two openings need more than the pier between them, the sheet runs one strap across it and checks the whole pier. If a pier at the wall's end is too short, nail closer, sheathe both faces or widen it.
+  - Where the parts from two openings need more than the pier between them, the sheet runs one strap across it and checks the whole pier. If the shear is still over at the far edge of the pier, a longer strap does nothing more: nail closer, sheathe both faces, widen the pier or make the opening shorter.
 hand
-  v_0 T ÷ (v_allow − v_0), F ÷ v_allow and h_o ÷ 3.5: the longest is s. Then check the cut.
+  v_0 T ÷ (v_allow − v_0) and F ÷ v_allow: the longer is s, for the strap and for the blocking. Then check the cut.
 
 topic portal | Portal frame at a garage door
 steps Portal frame

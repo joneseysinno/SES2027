@@ -7,11 +7,11 @@ use serde_json::Value;
 use ses_calc::Outcome;
 use ses_calc::fbd::{FreeBody, Load, On, Role, num};
 use ses_calc::sketch::Fill;
-use ses_calc::work::Work;
+use ses_calc::work::{StepTable, Work};
 use ses_wood::shearwall::own::Factors;
-use ses_wood::shearwall::{DesignMethod, PierForces, WoodShearwallInput, WoodShearwallResult, applied_story};
+use ses_wood::shearwall::{wall_name, DesignMethod, PierForces, WoodShearwallInput, WoodShearwallResult, applied_story};
 
-use super::describe::{built, share_view, strap_view, transfer_view};
+use super::describe::{built, line_view, share_view, strap_fall_view, strap_view, transfer_view};
 
 /// The pier with the most tension under its governing load: the uplift case
 /// (`full` false) or the compression case.
@@ -96,7 +96,79 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
     ) else {
         return Work::from_result(&outcome.result);
     };
-    let i = typed.live();
+    let own = |k| typed.wall_of_line(&r, k).live();
+    let mut w = of_wall(&own(0), &r);
+    let Some(line) = &r.line else { return w };
+    for (k, o) in line.others.iter().enumerate() {
+        join(&mut w, of_wall(&own(k + 1), o), k + 1, &format!("Wall {}: {}, {} ft long, {} ft high", k + 1, o.method.label(), num(own(k + 1).length_ft), num(own(k + 1).height_ft)));
+    }
+    // The line's shears hold the main wall's.
+    w.key.retain(|(k, _)| k != "Loads, strength level");
+    w.key.truncate(ses_calc::work::SUMMARY_KEY_ROWS - 1);
+    let at = |f: fn(&ses_wood::shearwall::WallOfLine) -> f64| line.walls.iter().enumerate().map(|(k, p)| format!("{}: {} lb", wall_name(k).to_lowercase(), num(f(p)))).collect::<Vec<_>>().join(", ");
+    w.key.insert(1, ("Line shear, strength level".into(), format!("W {}; E {}", at(|p| p.wind_lb), at(|p| p.seismic_lb))));
+    let shares = line_view(&typed, Some(&r));
+    let steps: Vec<String> = w.titles().into_iter().filter(|(_, t)| t.contains("shared among its walls")).map(|(n, _)| n).collect();
+    for n in &steps {
+        w.figures.retain_mut(|f| {
+            f.steps.retain(|s| s != n);
+            !f.steps.is_empty()
+        });
+        w.add_view(n, shares.clone());
+    }
+    w.tables.push(StepTable { steps, ..super::opened::line_table(line) });
+    w.diagram = Some(shares);
+    w.second.extend(super::opened::line_second(&typed, line));
+    w
+}
+
+/// Another wall's working after the first's, its steps numbered "W1-3.1".
+fn join(w: &mut Work, mut o: Work, wall: usize, group: &str) {
+    let named = |n: &str| format!("W{wall}-{n}");
+    for s in &mut o.steps {
+        s.n = named(&s.n);
+        s.group = group.into();
+    }
+    for f in &mut o.figures {
+        f.steps.iter_mut().for_each(|n| *n = named(n));
+        f.view.id = format!("wall{wall}-{}", f.view.id);
+        f.view.title = format!("Wall {wall}: {}", f.view.title);
+        if let Some(b) = &mut f.body {
+            (b.id, b.title) = (f.view.id.clone(), f.view.title.clone());
+        }
+    }
+    for t in &mut o.tables {
+        t.steps.iter_mut().for_each(|n| *n = named(n));
+        t.title = format!("Wall {wall}: {}", t.title);
+    }
+    // One row speaks for the wall, or a line would not fit its page; its
+    // steps hold every check.
+    if let Some(mut c) = o.checks.into_iter().max_by(|a, b| a.ratio.total_cmp(&b.ratio)) {
+        c.label = format!("Wall {wall}, its worst: {}", c.label.to_lowercase());
+        w.checks.push(c);
+    }
+    for s in &mut o.second {
+        s.what = format!("Wall {wall}: {}", s.what);
+    }
+    let of = |what: &str| o.key.iter().find(|(k, _)| k == what).map(|(_, v)| v.clone()).unwrap_or_default();
+    // What the drawings need of it.
+    w.key.push((format!("Wall {wall} ends"), format!("T {}; {}; sill bolts {}", of("Hold-down tension T"), of("Hold-down"), of("Sill bolts"))));
+    w.steps.extend(o.steps);
+    w.figures.extend(o.figures);
+    w.tables.extend(o.tables);
+    w.second.extend(o.second);
+    // One column for each pier of the line, under the same rows.
+    if let (Some(a), Some(b)) = (&mut w.passes_on, o.passes_on) {
+        a.head.extend(b.head.into_iter().skip(1).map(|h| format!("Wall {wall}, {}", h.to_lowercase())));
+        for row in &mut a.rows {
+            let from = b.rows.iter().find(|r| r.first() == row.first());
+            row.extend((1..b.rows.first().map_or(1, Vec::len)).map(|k| from.and_then(|r| r.get(k)).cloned().unwrap_or_else(|| "—".into())));
+        }
+    }
+}
+
+/// The working of one wall under its own loads. `i` is the live input.
+fn of_wall(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Work {
     let mut w = Work::of_steps(&r.steps);
     // "AWC NDS SDPWS 2021 4.3.4": the edition alone, as the library has it,
     // so the electronic audit can look each one up.
@@ -105,31 +177,34 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
             cite.drain(..at);
         }
     }
-    let (wind, seismic, dead) = applied_story(&i);
+    let (wind, seismic, dead) = applied_story(i);
     let most = |of: fn(&PierForces) -> f64| r.piers.iter().max_by(|a, b| of(a).total_cmp(&of(b))).cloned().unwrap_or_default();
     let (pulled, pressed) = (most(|p| p.tension_lb), most(|p| p.compression_lb));
     for (n, t) in w.titles() {
         let has = |list: &[&str]| list.iter().any(|x| t.contains(x));
         if has(&["Strap length"]) {
-            w.add_view(&n, strap_view(&i, &r));
+            w.add_view(&n, strap_view(i, r));
+            if let Some(v) = strap_fall_view(r) {
+                w.add_view(&n, v);
+            }
         } else if let (true, Some(tr)) = (has(&["Force-transfer"]), &r.transfer) {
-            w.add_view(&n, transfer_view(&i, tr));
-        } else if has(&["equal deflection", "Portal frame capacity"]) {
-            w.add_view(&n, share_view(&i, &r));
+            w.add_view(&n, transfer_view(i, tr));
+        } else if has(&["equal deflection", "Portal frame capacity", "Stiffness split"]) {
+            w.add_view(&n, share_view(i, r));
         } else if has(&["Holdown tension", "overturning", "hold-downs and posts"]) {
-            w.add_body(&n, pier_body(&i, &r, &pulled, false));
-            w.add_body(&n, pier_body(&i, &r, &pressed, true));
+            w.add_body(&n, pier_body(i, r, &pulled, false));
+            w.add_body(&n, pier_body(i, r, &pressed, true));
         } else if has(&["End-post compression", "Sill plate bearing"]) {
-            w.add_body(&n, pier_body(&i, &r, &pressed, true));
+            w.add_body(&n, pier_body(i, r, &pressed, true));
         } else if has(&["Hold-down device", "End-post tension", "Sill anchorage", "unit shear (ASD)"]) {
-            w.add_body(&n, pier_body(&i, &r, &pulled, false));
+            w.add_body(&n, pier_body(i, r, &pulled, false));
         } else {
-            w.add_view(&n, built(&i));
+            w.add_view(&n, built(i));
         }
     }
     let ends = |h: Option<&ses_wood::shearwall::HoldownPick>| h.map_or("none needed".to_string(), |h| format!("{}, {}", h.device.model, h.device.fasteners));
     w.key = vec![
-        ("Wall".into(), if i.method == DesignMethod::PortalFrame { i.method.label().into() } else { format!("{}; {}", super::sizing::type_label(&i), i.method.label()) }),
+        ("Wall".into(), if i.method == DesignMethod::PortalFrame { i.method.label().into() } else { format!("{}; {}", super::sizing::type_label(i), i.method.label()) }),
         ("Loads, strength level".into(), format!("W {} lb, E {} lb, D {} plf", num(wind), num(seismic), num(dead))),
         ("End posts".into(), format!("({}) {}", i.end_post_plies.max(1), i.post())),
         ("Hold-down tension T".into(), format!("{} lb", num(r.governing_tension_lb))),
@@ -139,26 +214,29 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
     ];
     if let Some(s) = &r.strap {
         w.key.push(("Corner straps".into(), format!("{} for {} lb", s.model, num(s.force_lb))));
-        w.key.push(("Straps past the corner".into(), super::opened::strap_lengths(&r)));
+        w.key.push(("Strap and blocking past the corner".into(), super::opened::strap_lengths(r)));
+        if let Some(why) = &s.trouble {
+            w.key.push(("Strap length does not do".into(), why.clone()));
+        }
     }
     if r.piers.len() > 1 && r.piers.iter().any(|p| p.share_wind + p.share_seismic > 0.0) {
-        w.key.push(("Shear on each pier (ASD)".into(), super::opened::shares(&r)));
+        w.key.push(("Shear on each pier (ASD)".into(), super::opened::shares(r)));
     }
-    for (starts, mut t) in super::opened::tables(&i, &r) {
+    for (starts, mut t) in super::opened::tables(i, r) {
         t.steps = w.titles().into_iter().filter(|(_, title)| title.contains(starts)).map(|(n, _)| n).collect();
         if !t.steps.is_empty() {
             w.tables.push(t);
         }
     }
     w.basis = super::opened::basis();
-    w.checks = super::opened::checks(&i, &r);
-    w.passes_on = super::opened::passes_on(&i, &r);
+    w.checks = super::opened::checks(i, r);
+    w.passes_on = super::opened::passes_on(i, r);
     w.diagram = Some(match &r.transfer {
-        Some(_) => strap_view(&i, &r),
-        None if r.piers.len() > 1 => share_view(&i, &r),
-        None => pier_body(&i, &r, &pulled, false).view(),
+        Some(_) => strap_view(i, r),
+        None if r.piers.len() > 1 => share_view(i, r),
+        None => pier_body(i, r, &pulled, false).view(),
     });
-    w.second = super::opened::second(&i, &r);
+    w.second = super::opened::second(i, r);
     w
 }
 
