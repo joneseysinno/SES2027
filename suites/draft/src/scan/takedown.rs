@@ -229,6 +229,11 @@ fn num(t: &Thing, k: &str) -> Option<f64> {
     prop(t, k)?.trim().parse().ok()
 }
 
+/// A member's name from its mark on: "B2-5 (W1.O1.O1)", to fit a table.
+fn short(name: &str) -> &str {
+    ["Header ", "Beam ", "Lintel "].iter().find_map(|k| name.strip_prefix(k)).unwrap_or(name)
+}
+
 /// The storey `t` stands on: a floor split where its elevation steps is one
 /// storey still, called by its main piece (ADR 0173).
 fn storey_of(model: &Model, t: &Thing) -> Option<ThingId> {
@@ -237,11 +242,6 @@ fn storey_of(model: &Model, t: &Thing) -> Option<ThingId> {
         Some(main) => Some(ThingId::new(main.clone())),
         None => Some(on),
     }
-}
-
-/// A member's name from its mark on: "B2-5 (W1.O1.O1)", to fit a table.
-fn short(name: &str) -> &str {
-    ["Header ", "Beam ", "Lintel "].iter().find_map(|k| name.strip_prefix(k)).unwrap_or(name)
 }
 
 pub(crate) fn is_header(t: &Thing) -> bool {
@@ -1225,28 +1225,6 @@ mod tests {
         assert_eq!(ends(&m)[0], (5.0, 29.0), "24 ft more round the corner");
     }
 
-    /// A floor split at a step is one storey (ADR 0173): what stands on its
-    /// other piece still lands on the footing, once (ADR 0179).
-    #[test]
-    fn a_beam_on_the_other_piece_of_a_split_floor_still_lands_on_the_footing() {
-        let beam = |on: &str| thing("cross", "member/beam", on, [7.9, 0.0, 8.1, 24.0], [8.0, 9.0], &[]);
-        let post = |on: &str| thing("king", "member/column/post", on, [7.8, 23.8, 8.2, 24.2], [0.0, 9.0], &[]);
-        let mut m = founded();
-        let mut piece = m.get(&ThingId::new("f")).unwrap().clone();
-        piece.id = ThingId::new("f2");
-        piece.props.insert(PIECE_OF.into(), "f".into());
-        m.things.push(piece);
-        let lands = |more: Vec<Thing>| {
-            let mut m = m.clone();
-            m.things.extend(more);
-            with(&m, |t| t.along(&ThingId::new("strip"), &|p| p.len() as f64, &|_| 1.0)).into_iter().map(|l| ((l.at * 100.0).round(), l.down.patches)).collect::<Vec<_>>()
-        };
-        let whole = lands(vec![beam("f")]);
-        assert_eq!(whole.len(), 1);
-        assert_eq!(lands(vec![beam("f2")]), whole);
-        assert_eq!(lands(vec![beam("f2"), post("f")]), whole, "the post and the beam end on it are one load");
-    }
-
     #[test]
     fn a_post_in_a_wall_lands_on_its_footing_unless_a_pad_takes_it() {
         let mut m = founded();
@@ -1261,6 +1239,27 @@ mod tests {
         assert_eq!((posted.len(), &posted[0].down.patches), (1, &one[0].down.patches));
         m.things.push(thing("pad", "support/footing", "ground", [7.0, 23.0, 9.0, 25.0], [-3.0, -2.0], &[]));
         assert!(with(&m, |t| t.along(&id, &|p| p.len() as f64, &|_| 1.0)).is_empty(), "the pad has it");
+    }
+
+    /// A floor split where it steps is one storey (ADR 0173): what stands on
+    /// a piece of it lands on the footing as if it were whole.
+    #[test]
+    fn a_split_floor_puts_its_beams_on_the_footing_too() {
+        let id = ThingId::new("strip");
+        let landings = |floor: &str| {
+            let mut m = founded();
+            let mut piece = m.things.iter().find(|t| t.id == ThingId::new("f")).unwrap().clone();
+            piece.id = ThingId::new("f2");
+            piece.props.insert(PIECE_OF.into(), "f".into());
+            m.things.push(piece);
+            m.things.push(thing("cross", "member/beam", floor, [4.9, 0.0, 5.1, 24.0], [8.0, 9.0], &[]));
+            m.things.push(thing("posted", "member/beam", floor, [14.9, 0.0, 15.1, 24.0], [8.0, 9.0], &[]));
+            m.things.push(thing("king", "member/column/post", "f", [14.8, 23.8, 15.2, 24.2], [0.0, 9.0], &[]));
+            with(&m, |t| t.along(&id, &|p| p.len() as f64, &|_| 1.0)).into_iter().map(|l| (l.label, l.near, l.far, l.down.patches)).collect::<Vec<_>>()
+        };
+        let whole = landings("f");
+        assert_eq!(whole.len(), 2, "{whole:#?}");
+        assert_eq!(landings("f2"), whole);
     }
 
     #[test]
