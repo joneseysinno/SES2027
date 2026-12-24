@@ -1,4 +1,5 @@
 mod account;
+mod corner;
 mod departments;
 mod home;
 mod login;
@@ -172,6 +173,7 @@ fn SignedIn(principal: Principal) -> Element {
     save_before_closing(docs, Some(opened));
     // One timer for the whole app (the server keeps it; see suite-plan-ui).
     suite_plan_ui::provide_timer();
+    corner::provide(principal);
     rsx! { Router::<Route> {} }
 }
 

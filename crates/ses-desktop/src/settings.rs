@@ -1,4 +1,5 @@
-//! The one value the desktop keeps on this machine: which server to talk to.
+//! What the desktop keeps on this machine: which server to talk to, and where
+//! the corner timer sits on its screens (`corner.txt`, ADR 0161).
 //!
 //! Everything else lives in the graph on the server (ADR 0036). The server
 //! URL cannot: the app needs it before it can reach any database. It is kept
@@ -22,6 +23,70 @@ const LEGACY_DONE: &str = "settings.json.old";
 fn dir() -> Option<PathBuf> {
     let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("HOME"))?;
     Some(PathBuf::from(base).join("SES"))
+}
+
+/// Where the corner timer sits, in physical pixels: its left side, and its
+/// top when it is in the upper half of a screen, otherwise its bottom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub left: i32,
+    pub edge: i32,
+    pub upper: bool,
+}
+
+impl Spot {
+    /// The top of a window this tall.
+    pub fn top(self, tall: i32) -> i32 {
+        if self.upper { self.edge } else { self.edge - tall }
+    }
+}
+
+/// Whether the corner timer is shown on this computer, and where. Kept as
+/// `shown 1604 bottom 1020`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CornerPlace {
+    pub shown: bool,
+    pub at: Option<Spot>,
+}
+
+const CORNER_FILE: &str = "corner.txt";
+
+pub fn corner() -> Option<CornerPlace> {
+    read_corner(&std::fs::read_to_string(dir()?.join(CORNER_FILE)).ok()?)
+}
+
+pub fn save_corner(c: CornerPlace) {
+    if let Some(d) = dir() {
+        let _ = std::fs::create_dir_all(&d);
+        let _ = std::fs::write(d.join(CORNER_FILE), write_corner(c));
+    }
+}
+
+fn read_corner(text: &str) -> Option<CornerPlace> {
+    let mut words = text.split_whitespace();
+    let shown = match words.next()? {
+        "shown" => true,
+        "hidden" => false,
+        _ => return None,
+    };
+    let mut spot = || {
+        let left = words.next()?.parse().ok()?;
+        let upper = match words.next()? {
+            "top" => true,
+            "bottom" => false,
+            _ => return None,
+        };
+        Some(Spot { left, edge: words.next()?.parse().ok()?, upper })
+    };
+    Some(CornerPlace { shown, at: spot() })
+}
+
+fn write_corner(c: CornerPlace) -> String {
+    let at = c
+        .at
+        .map(|s| format!(" {} {} {}", s.left, if s.upper { "top" } else { "bottom" }, s.edge))
+        .unwrap_or_default();
+    format!("{}{at}\n", if c.shown { "shown" } else { "hidden" })
 }
 
 fn normalize_url(url: &str) -> String {
@@ -120,6 +185,19 @@ mod legacy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_corner_timers_place_reads_back() {
+        for c in [
+            CornerPlace { shown: true, at: Some(Spot { left: -1200, edge: 1020, upper: false }) },
+            CornerPlace { shown: true, at: Some(Spot { left: 5, edge: 0, upper: true }) },
+            CornerPlace { shown: false, at: None },
+        ] {
+            assert_eq!(read_corner(&write_corner(c)), Some(c));
+        }
+        assert_eq!(read_corner("nonsense"), None);
+        assert_eq!(read_corner("shown 12"), Some(CornerPlace { shown: true, at: None }));
+    }
 
     #[test]
     fn old_settings_json_converts_once_and_is_never_written_again() {

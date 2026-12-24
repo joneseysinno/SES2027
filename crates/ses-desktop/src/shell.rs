@@ -50,6 +50,12 @@ pub fn Shell() -> Element {
     // Inside a project the sidebar is that project's tree; everywhere else it
     // is the usual navigation list.
     let in_project = project_context(&current);
+    // The corner timer guesses from the project page in front of the person.
+    if let Some(project) = in_project.as_ref().and_then(|(p, _)| p.parse().ok()) {
+        suite_plan_ui::now_on(project, &current);
+    }
+    let corner = use_context::<crate::corner::CornerSwitch>();
+    let corner_shown = (corner.shown)();
     let sidebar_class = if in_project.is_some() {
         "sidebar wide"
     } else {
@@ -105,6 +111,11 @@ pub fn Shell() -> Element {
                             });
                         },
                         "Sign out"
+                    }
+                    " "
+                    Button { ghost: true, small: true,
+                        onclick: move |_| corner.flip(),
+                        if corner_shown { "Hide timer" } else { "Corner timer" }
                     }
                 }
             }

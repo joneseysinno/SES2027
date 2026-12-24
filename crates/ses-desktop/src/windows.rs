@@ -60,10 +60,10 @@ pub fn provide(principal: Principal) -> Opened {
 }
 
 #[derive(Props, Clone)]
-struct WindowRootProps {
-    api: ApiClient,
-    principal: Principal,
-    req: WindowRequest,
+pub(crate) struct WindowRootProps {
+    pub api: ApiClient,
+    pub principal: Principal,
+    pub req: WindowRequest,
 }
 
 impl PartialEq for WindowRootProps {
@@ -74,7 +74,7 @@ impl PartialEq for WindowRootProps {
 
 /// The root of a second window: the shell's providers, then the screen.
 #[allow(non_snake_case)]
-fn WindowRoot(p: WindowRootProps) -> Element {
+pub(crate) fn WindowRoot(p: WindowRootProps) -> Element {
     use_context_provider(|| p.api.clone());
     use_context_provider(|| p.principal.clone());
     ses_ui::provide_directory();
