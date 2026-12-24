@@ -1,8 +1,8 @@
 //! Shear wall sheets as drafting asks for them (ADR 0143).
 
 use ses_calc_store::dto::{CalcNodeDto, CheckOf, NewCheck, ThingInput};
-use ses_ports::{NodeRef, Principal, SesError, SesResult, WallCheck, WallChecks};
-use ses_wood::shearwall::{DesignMethod, WoodShearwallInput, WoodShearwallResult};
+use ses_ports::{Hold, NodeRef, Principal, SesError, SesResult, WallCheck, WallChecks};
+use ses_wood::shearwall::{DesignMethod, Geometry, WoodShearwallInput, WoodShearwallResult};
 
 use super::AnalysisService;
 
@@ -14,6 +14,26 @@ const ROLE: &str = "wall";
 fn example_loads(i: &WoodShearwallInput) -> bool {
     let e = WoodShearwallInput::default();
     i.loads.is_none() && (i.wind_lb, i.seismic_lb, i.dead_plf) == (e.wind_lb, e.seismic_lb, e.dead_plf)
+}
+
+/// Where the sheet's method holds the wall down (ADR 0162). Perforated and
+/// force-transfer walls act as one length, held at the wall's two ends.
+/// Otherwise each full-height length stands alone, held at both of its own.
+fn holds(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Vec<Hold> {
+    let geom = Geometry { length_ft: i.length_ft, height_ft: i.height_ft, openings: i.openings.clone() };
+    // The sheet ran, so it has lengths of wall.
+    let piers = geom.piers().unwrap_or_default();
+    let pair = |from: f64, to: f64, tension_lb: f64| [Hold { x_ft: from, ends: false, tension_lb }, Hold { x_ft: to, ends: true, tension_lb }];
+    match (i.method, piers.first(), piers.last()) {
+        (DesignMethod::Perforated | DesignMethod::ForceTransfer, Some(a), Some(b)) => pair(a.x_ft, b.x_ft + b.width_ft, r.governing_tension_lb).into(),
+        _ => piers
+            .iter()
+            .flat_map(|p| {
+                let own = r.piers.iter().find(|f| f.index == p.index).map_or(r.governing_tension_lb, |f| f.tension_lb);
+                pair(p.x_ft, p.x_ft + p.width_ft, own)
+            })
+            .collect(),
+    }
 }
 
 fn read(c: CalcNodeDto) -> SesResult<WallCheck> {
@@ -31,11 +51,16 @@ fn read(c: CalcNodeDto) -> SesResult<WallCheck> {
     Ok(WallCheck {
         sheet: c.id,
         title: c.title,
-        tension_lb: r.governing_tension_lb,
+        method: r.method.label().into(),
+        holds: holds(&input, &r),
         shear_plf: shear,
         length_ft: input.length_ft,
         height_ft: input.height_ft,
-        segments: if r.method == DesignMethod::Segmented { r.piers.len() } else { 1 },
+        openings: {
+            let mut all: Vec<[f64; 2]> = input.openings.iter().map(|o| [o.x_ft, o.right_ft()]).collect();
+            all.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            all
+        },
         stale: c.stale || c.needs_upgrade,
         not_ready,
     })
@@ -76,5 +101,32 @@ impl WallChecks for AnalysisService {
 
     fn unlink(&self, p: &Principal, _project: NodeRef, wall: NodeRef, sheet: NodeRef) -> SesResult<()> {
         self.calcs.uncover(p, sheet, wall)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ses_wood::shearwall::{Opening, evaluate};
+
+    fn at(i: &WoodShearwallInput) -> Vec<(f64, bool, f64)> {
+        holds(i, &evaluate(i).unwrap()).iter().map(|h| (h.x_ft, h.ends, h.tension_lb.round())).collect()
+    }
+
+    #[test]
+    fn the_method_says_where_a_wall_is_held_down() {
+        // One length with a hole in it: the wall's two ends, whichever way.
+        for i in [WoodShearwallInput::perforated_example(), WoodShearwallInput::force_transfer_example()] {
+            let t = evaluate(&i).unwrap().governing_tension_lb.round();
+            assert!(t > 0.0);
+            assert_eq!(at(&i), [(0.0, false, t), (i.length_ft, true, t)]);
+        }
+        // Each length on its own: both ends of each, with its own pull.
+        let door = Opening { x_ft: 4.0, width_ft: 4.0, sill_ft: 0.0, height_ft: 10.0 };
+        let i = WoodShearwallInput { openings: vec![door], ..WoodShearwallInput::default() };
+        let r = evaluate(&i).unwrap();
+        let (a, b) = (r.piers[0].tension_lb.round(), r.piers[1].tension_lb.round());
+        assert_ne!(a, b, "each length pulls up with its own");
+        assert_eq!(at(&i), [(0.0, false, a), (4.0, true, a), (8.0, false, b), (16.0, true, b)]);
     }
 }

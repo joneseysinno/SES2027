@@ -1,7 +1,7 @@
 //! Where a detail's holdowns or straps sit on its wall (ADR 0135), worked
 //! out from the wall, what is under it and the product picked from the
-//! maker's table. One goes at each end of the wall. Inches in the wall's own
-//! frame: x along it, y across, z up from its bottom. Nothing here is saved.
+//! maker's table. They go where the wall's shear wall check holds it down
+//! (ADR 0162), or at its two ends. Inches in the wall's own frame: x along it, y across, z up from its bottom. Nothing here is saved.
 
 use ses_hardware::{Make, Product, Site, Table};
 
@@ -32,6 +32,20 @@ pub struct Wall {
     pub plate: f64,
 }
 
+/// One end of a length of wall that is held down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    /// Inches from the wall's start.
+    pub x: f64,
+    /// The length ends here, so its end post is on the start's side of `x`.
+    pub ends: bool,
+}
+
+/// The two ends of a wall this long.
+pub fn both_ends(long: f64) -> [Spot; 2] {
+    [Spot { x: 0.0, ends: false }, Spot { x: long, ends: true }]
+}
+
 /// One solid piece in the wall's frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Part {
@@ -45,7 +59,7 @@ pub struct Laid {
     pub steel: Vec<Part>,
     /// The rest of each end post past the wall's own end stud.
     pub posts: Vec<Part>,
-    /// The longer of the clear spans at its two ends.
+    /// The longest of the clear spans where they sit.
     pub clear: Option<f64>,
     /// What does not fit, in words.
     pub wrong: Vec<String>,
@@ -75,34 +89,55 @@ fn say(v: f64) -> String {
     ses_units::Format::default_for(ses_units::System::Imperial).format(ses_units::Length::from_in_f64(v))
 }
 
-/// Lay `product` at both ends of `wall`.
-pub fn lay(product: &Product, site: &Site, wall: &Wall, under: &[Under]) -> Laid {
+/// Where a spot is, as a person would say it.
+pub fn place_name(s: Spot, long: f64) -> String {
+    if s.x < 0.5 {
+        "the wall's start".into()
+    } else if s.x > long - 0.5 {
+        "the wall's end".into()
+    } else {
+        format!("{} from the wall's start", say(s.x))
+    }
+}
+
+/// Lay `product` at each of `spots`, in order along `wall`.
+pub fn lay(product: &Product, site: &Site, wall: &Wall, under: &[Under], spots: &[Spot]) -> Laid {
     let mut out = Laid::default();
     let long = wall.size[0];
     let base = match product.make {
         Make::Holdown { base, .. } => base,
         _ => 0.0,
     };
-    if long < 2.0 * (site.post + base) {
-        out.wrong.push(format!("The wall is {} long: too short for one at each end", say(long)));
+    for w in spots.windows(2).filter(|w| !w[0].ends && w[1].ends) {
+        let piece = w[1].x - w[0].x;
+        if piece < 2.0 * (site.post + base) {
+            let what = if spots.len() > 2 { format!("The length of wall at {}", place_name(w[0], long)) } else { "The wall".into() };
+            out.wrong.push(format!("{what} is {} long: too short for one at each end", say(piece)));
+        }
+    }
+    if !out.wrong.is_empty() {
         return out;
     }
-    let mut ends: Vec<(&str, String)> = Vec::new();
-    for far in [false, true] {
-        // Along the wall from this end, whichever end it is.
-        let x = |a: f64, b: f64| if far { (long - b, long - a) } else { (a, b) };
-        let end = if far { "end" } else { "start" };
-        if site.post > END_STUD {
-            let (a, b) = x(END_STUD, site.post);
+    let mut wrong: Vec<(String, String)> = Vec::new();
+    for s in spots {
+        // Along the wall from this edge, into the length it holds.
+        let x = |a: f64, b: f64| if s.ends { (s.x - b, s.x - a) } else { (s.x + a, s.x + b) };
+        // The wall is drawn with a stud at each end; at an opening the whole
+        // post is drawn.
+        let stud = if s.x < 0.5 || s.x > long - 0.5 { END_STUD } else { 0.0 };
+        if site.post > stud {
+            let (a, b) = x(stud, site.post);
             out.posts.push(Part::Plate { lo: [a, 0.0, wall.plate], hi: [b, wall.stud, wall.size[2] - 2.0 * wall.plate] });
         }
         if let Err(why) = one(product, site, wall, under, &x, &mut out) {
-            ends.push((end, why));
+            wrong.push((place_name(*s, long), why));
         }
     }
-    match ends.as_slice() {
-        [(_, a), (_, b)] if a == b => out.wrong.push(format!("At both ends: {a}")),
-        _ => out.wrong.extend(ends.iter().map(|(end, why)| format!("At the wall's {end}: {why}"))),
+    match wrong.as_slice() {
+        [(_, why), rest @ ..] if !rest.is_empty() && wrong.len() == spots.len() && rest.iter().all(|(_, w)| w == why) => {
+            out.wrong.push(format!("{}: {why}", if spots.len() == 2 { "At both ends" } else { "Everywhere it goes" }));
+        }
+        _ => out.wrong.extend(wrong.iter().map(|(at, why)| format!("At {at}: {why}"))),
     }
     out
 }
@@ -204,7 +239,22 @@ mod tests {
     }
 
     fn put(model: &str, site: &Site, u: &[Under]) -> Laid {
-        lay(ses_hardware::find(model).unwrap(), site, &WALL, u)
+        lay(ses_hardware::find(model).unwrap(), site, &WALL, u, &both_ends(WALL.size[0]))
+    }
+
+    #[test]
+    fn each_length_beside_an_opening_is_held_where_the_check_says() {
+        let at = |x: f64, ends: bool| Spot { x, ends };
+        let hdu5 = ses_hardware::find("HDU5").unwrap();
+        let l = lay(hdu5, &Site::default(), &WALL, &[], &[at(0.0, false), at(36.0, true), at(60.0, false), at(96.0, true)]);
+        assert!(l.wrong.is_empty() && l.posts.len() == 4 && l.steel.len() == 12, "{:?}", l.wrong);
+        // Each post is in its length of wall, not in the opening.
+        let along: Vec<[f64; 2]> = l.posts.iter().map(|p| match p { Part::Plate { lo, hi } => [lo[0], hi[0]], _ => panic!() }).collect();
+        assert_eq!(along, [[1.5, 3.0], [33.0, 36.0], [60.0, 63.0], [93.0, 94.5]]);
+        // One place alone, and a length too short for its two.
+        assert_eq!(lay(hdu5, &Site::default(), &WALL, &[], &[at(96.0, true)]).posts.len(), 1);
+        let l = lay(hdu5, &Site::default(), &WALL, &[], &[at(0.0, false), at(8.0, true), at(60.0, false), at(96.0, true)]);
+        assert!(l.steel.is_empty() && l.wrong[0].contains("too short"), "{:?}", l.wrong);
     }
 
     #[test]

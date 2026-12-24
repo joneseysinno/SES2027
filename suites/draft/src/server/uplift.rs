@@ -5,17 +5,19 @@
 use std::collections::BTreeMap;
 
 use ses_ports::{NodeRef, Principal, SesError, SesResult, WallCheck};
+use ses_system::{Model, Pose, Solved};
 
 use super::DraftService;
 use super::hardware::seen_from;
-use crate::drawn::uplift::{Stands, over, through_floor};
-use crate::dto::{DrawnDto, UpliftDto, UpliftFromDto, WallCheckRequest, WallSheetDto};
+use crate::drawn::hardware::{Spot, both_ends, place_name};
+use crate::drawn::uplift::{Fit, Place, Stands, carried, openings_fit, over, through_floor};
+use crate::dto::{DrawnDto, UpliftDto, UpliftFromDto, UpliftPlaceDto, WallCheckRequest, WallSheetDto};
 
 /// The walls of a model and what their checks say, each asked once.
 pub(super) struct Checks<'a> {
     draft: &'a DraftService,
-    sub: &'a ses_system::Model,
-    solved: &'a ses_system::Solved,
+    sub: &'a Model,
+    solved: &'a Solved,
     /// Every drawn wall, by its place in the model.
     walls: Vec<usize>,
     asked: BTreeMap<usize, Result<Option<WallCheck>, String>>,
@@ -25,8 +27,28 @@ fn feet(v: f64) -> String {
     ses_units::Format::default_for(ses_units::System::Imperial).format(ses_units::Length::from_in_f64(v * 12.0))
 }
 
+/// Thing `k` as a box in the frame of `pose`, inches.
+fn seen(sub: &Model, solved: &Solved, pose: &Pose, k: usize) -> Option<Stands> {
+    let size = solved.bodies.get(k).unwrap_or(&sub.things[k].body).sizes().map(|l| l.quanta() as f64);
+    let (lo, hi) = seen_from(pose, crate::drawn::world_box(solved.poses.get(k)?, [0.0; 3], size));
+    Some(Stands { lo, hi })
+}
+
+/// The openings drawn in wall `i`, along it from its start, inches.
+fn openings(sub: &Model, solved: &Solved, i: usize) -> Vec<[f64; 2]> {
+    let Some(pose) = solved.poses.get(i) else { return Vec::new() };
+    let wall = &sub.things[i].id;
+    let mut out: Vec<[f64; 2]> = (0..sub.things.len())
+        .filter(|k| sub.things[*k].parent.as_ref() == Some(wall) && crate::scene::is_hole(sub.things[*k].kind.as_str()))
+        .filter_map(|k| seen(sub, solved, pose, k))
+        .map(|b| [b.lo[0], b.hi[0]])
+        .collect();
+    out.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    out
+}
+
 impl<'a> Checks<'a> {
-    pub(super) fn new(draft: &'a DraftService, sub: &'a ses_system::Model, solved: &'a ses_system::Solved, walls: Vec<usize>) -> Self {
+    pub(super) fn new(draft: &'a DraftService, sub: &'a Model, solved: &'a Solved, walls: Vec<usize>) -> Self {
         Checks { draft, sub, solved, walls, asked: BTreeMap::new() }
     }
 
@@ -43,10 +65,35 @@ impl<'a> Checks<'a> {
                 let node: NodeRef = sub.things[i].id.as_str().parse().map_err(|_| "it is not a saved wall".to_string())?;
                 let all = draft.walls.checks(node).map_err(|e| format!("its check could not be read: {e}"))?;
                 Ok(all.into_iter().max_by(|a, b| {
-                    (a.not_ready.is_none(), a.tension_lb).partial_cmp(&(b.not_ready.is_none(), b.tension_lb)).unwrap_or(std::cmp::Ordering::Equal)
+                    (a.not_ready.is_none(), a.tension_lb()).partial_cmp(&(b.not_ready.is_none(), b.tension_lb())).unwrap_or(std::cmp::Ordering::Equal)
                 }))
             })
             .clone()
+    }
+
+    fn fit(&self, i: usize, c: &WallCheck) -> Fit {
+        let sheet: Vec<[f64; 2]> = c.openings.iter().map(|o| o.map(|v| v * 12.0)).collect();
+        openings_fit(&sheet, &openings(self.sub, self.solved, i), c.length_ft * 12.0)
+    }
+
+    /// Where wall `i`'s check holds it down, inches from the wall's start.
+    fn holds(&self, i: usize, c: &WallCheck) -> Vec<Place> {
+        let long = self.size(i)[0];
+        let turned = self.fit(i, c) == Fit::Turned;
+        let mut out: Vec<Place> = c
+            .holds
+            .iter()
+            .map(|h| {
+                // A sheet for a group has the shortest of its walls; the
+                // sheet's end is still this wall's.
+                let last = h.ends && h.x_ft > c.length_ft - 0.01;
+                let x = if last { long } else { (h.x_ft * 12.0).min(long) };
+                let at = if turned { Spot { x: long - x, ends: !h.ends } } else { Spot { x, ends: h.ends } };
+                Place { at, lb: h.tension_lb }
+            })
+            .collect();
+        out.sort_by(|a, b| a.at.x.total_cmp(&b.at.x));
+        out
     }
 
     /// One wall's own part, and its check when that has a number.
@@ -69,7 +116,7 @@ impl<'a> Checks<'a> {
             from.says.push(format!("its check {why}"));
             return (from, None);
         }
-        from.lb = Some(c.tension_lb);
+        from.lb = Some(c.tension_lb());
         if c.stale {
             from.says.push("something its check reads has changed since it ran; open it to run it again".into());
         }
@@ -78,54 +125,109 @@ impl<'a> Checks<'a> {
         if c.length_ft > long + 0.1 || c.height_ft < tall - 0.1 {
             from.says.push(format!("its check is for a wall {} long and {} high; this one is {} by {}", feet(c.length_ft), feet(c.height_ft), feet(long), feet(tall)));
         }
-        if c.segments > 1 {
-            from.says.push(format!("its check has {} separate lengths of wall; the ones inside need holdowns at the openings too, which are not drawn", c.segments));
+        if self.fit(i, &c) == Fit::Differ {
+            let n = |k: usize| match k {
+                0 => "no openings".to_string(),
+                1 => "1 opening".to_string(),
+                k => format!("{k} openings"),
+            };
+            let (sheet, drawn) = (c.openings.len(), openings(self.sub, self.solved, i).len());
+            from.says.push(if sheet == drawn {
+                "its check has the openings in other places than the drawing".into()
+            } else {
+                format!("its check has {} and the drawing has {}", n(sheet), n(drawn))
+            });
         }
         (from, Some(c))
     }
 
-    /// The uplift at the bottom of wall `i`.
+    /// The uplift at the bottom of wall `i`, place by place.
     pub(super) fn under(&mut self, i: usize) -> UpliftDto {
         let (Some(pose), Some(at)) = (self.solved.poses.get(i), self.walls.iter().position(|w| *w == i)) else {
             return UpliftDto::default();
         };
-        let boxes: Vec<Stands> = self
-            .walls
-            .iter()
-            .map(|w| {
-                let size = self.solved.bodies.get(*w).unwrap_or(&self.sub.things[*w].body).sizes().map(|l| l.quanta() as f64);
-                let (lo, hi) = seen_from(pose, crate::drawn::world_box(&self.solved.poses[*w], [0.0; 3], size));
-                Stands { lo, hi }
-            })
-            .collect();
+        let boxes: Vec<Stands> = self.walls.iter().filter_map(|w| seen(self.sub, self.solved, pose, *w)).collect();
+        if boxes.len() != self.walls.len() {
+            return UpliftDto::default();
+        }
+        let long = self.size(i)[0];
         let (mut own, check) = self.part(i);
         // Drawn walls mostly share a name, so each is said by where it is.
         own.name = "This wall".into();
+        // The method places them, before there are loads too. With no check
+        // they are shown at the wall's ends.
+        let held = match self.check(i) {
+            Ok(Some(c)) => self.holds(i, &c),
+            _ => both_ends(long).map(|at| Place { at, lb: 0.0 }).into(),
+        };
+        let method = self.check(i).ok().flatten().map(|c| c.method).unwrap_or_default();
+        let spots: Vec<Spot> = held.iter().map(|p| p.at).collect();
         // Each wall's own sheet height: the arm its check already counts.
         let mut heights = BTreeMap::from([(at, check.as_ref().map(|c| c.height_ft))]);
         let mut from = vec![own];
+        // What each wall adds at each place.
+        let mut adds = vec![held.iter().map(|p| p.lb).collect::<Vec<f64>>()];
         let stack = over(at, &boxes);
         let mut up = BTreeMap::from([(at, 0)]);
         for o in &stack {
-            let (mut part, check) = self.part(self.walls[o.wall]);
+            let k = self.walls[o.wall];
+            let (mut part, check) = self.part(k);
             let stories = up.get(&o.on).copied().unwrap_or(0) + 1;
             up.insert(o.wall, stories);
             part.name = if stories == 1 { "The wall above".into() } else { format!("The wall {stories} stories up") };
             heights.insert(o.wall, check.as_ref().map(|c| c.height_ft));
+            let mut add = vec![0.0; spots.len()];
             if o.past {
                 part.past = true;
                 part.lb = None;
                 part.says = vec!["it reaches past the wall below, so its pull is not at that wall's ends; work it out by hand and type the uplift".into()];
             } else if let (Some(c), Some(Some(below))) = (&check, heights.get(&o.on)) {
                 let more = through_floor(c.shear_plf, boxes[o.wall].lo[2] - boxes[o.on].lo[2], *below);
-                if more >= 0.5 {
-                    part.lb = part.lb.map(|lb| lb + more);
-                    part.says.push(format!("{more:.0} lb of it is its shear crossing the floor"));
+                // Drawn from its other end, it runs the other way.
+                let same = (0..3).map(|a| pose.rot[0][a] as i64 * self.solved.poses[k].rot[0][a] as i64).sum::<i64>() > 0;
+                let pulls: Vec<Place> = self
+                    .holds(k, c)
+                    .into_iter()
+                    .map(|p| {
+                        let at = if same { Spot { x: boxes[o.wall].lo[0] + p.at.x, ..p.at } } else { Spot { x: boxes[o.wall].hi[0] - p.at.x, ends: !p.at.ends } };
+                        Place { at, lb: p.lb + more }
+                    })
+                    .collect();
+                match carried(&pulls, &spots) {
+                    Ok(a) => {
+                        add = a;
+                        if more >= 0.5 {
+                            part.says.push(format!("{more:.0} lb of it is its shear crossing the floor"));
+                        }
+                    }
+                    Err(p) => {
+                        part.past = true;
+                        part.lb = None;
+                        part.says.push(format!(
+                            "it pulls up with {:.0} lb {} along, where this wall's check has no holdown under it; work out how that gets down and type the uplift",
+                            p.lb,
+                            feet(p.at.x / 12.0)
+                        ));
+                    }
                 }
             }
+            adds.push(add);
             from.push(part);
         }
-        UpliftDto { checked_lb: from.iter().map(|f| f.lb).sum(), typed_lb: None, from }
+        let known = from.iter().all(|f| f.lb.is_some());
+        let totals: Vec<f64> = (0..spots.len()).map(|k| adds.iter().map(|a| a[k]).sum()).collect();
+        // Each wall's part is the one at the place that asks most, so the
+        // parts add up to the number shown.
+        let most = (0..spots.len()).max_by(|a, b| totals[*a].total_cmp(&totals[*b]));
+        for (f, add) in from.iter_mut().zip(&adds) {
+            f.lb = f.lb.and(most.map(|k| add[k]));
+        }
+        let places = spots
+            .iter()
+            .zip(&totals)
+            .map(|(s, lb)| UpliftPlaceDto { along_in: s.x, ends: s.ends, at: place_name(*s, long), lb: known.then_some(*lb) })
+            .collect();
+        UpliftDto { checked_lb: most.filter(|_| known).map(|k| totals[k]), typed_lb: None, from, method, places }
     }
 }
 
@@ -158,5 +260,31 @@ impl DraftService {
         let mut dto = self.drawn_of(project, &saved)?;
         (dto.undo, dto.redo) = self.steps(p, project);
         Ok(dto)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ses_system::{Level, Thing, ThingId};
+
+    #[test]
+    fn a_drawn_opening_is_measured_from_its_walls_start() {
+        let inch = |v: f64| ses_units::Length::from_in_f64(v);
+        let mut wall = Thing::new(ThingId::new("wall"), "wall", Level::Assembly);
+        wall.body = ses_system::Body::Box { x: inch(144.0), y: inch(6.0), z: inch(109.0) };
+        let mut door = Thing::new(ThingId::new("door"), "filler/door", Level::Element);
+        door.body = ses_system::Body::Box { x: inch(36.0), y: inch(6.0), z: inch(80.0) };
+        door.parent = Some(wall.id.clone());
+        let mut other = Thing::new(ThingId::new("other"), "void/opening", Level::Element);
+        other.body = door.body.clone();
+        let sub = Model { things: vec![wall, door, other] };
+        let mut solved = ses_system::solve(&sub, &ses_system::builtin().unwrap());
+        // The wall runs up the page from (100, 50); its door is 4 ft along.
+        let q = |v: f64| inch(v).quanta();
+        let up = [[0, 1, 0], [-1, 0, 0], [0, 0, 1]];
+        solved.poses[0] = Pose { rot: up, pos: [q(100.0), q(50.0), 0] };
+        solved.poses[1] = Pose { rot: up, pos: [q(100.0), q(98.0), 0] };
+        assert_eq!(openings(&sub, &solved, 0), [[48.0, 84.0]]);
     }
 }

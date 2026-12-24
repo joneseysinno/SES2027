@@ -892,7 +892,7 @@ const LINTEL_OPEN_PX: f64 = 48.0;
 /// Half a #5 bar's size (5/8"), quanta.
 const BAR_Q: i64 = ses_units::length::Q_PER_IN * 5 / 16;
 
-fn is_hole(kind: &str) -> bool {
+pub(crate) fn is_hole(kind: &str) -> bool {
     kind.starts_with("void") || kind.starts_with("filler")
 }
 
