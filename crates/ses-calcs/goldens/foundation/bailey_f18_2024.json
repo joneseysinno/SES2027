@@ -1180,15 +1180,209 @@
       "seismic_building": {
         "components": [],
         "floor_surface": null,
-        "items": [],
-        "levels": [],
+        "items": [
+          {
+            "area_ft2": 741.0,
+            "id": "garage-1",
+            "level": "garage",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 452.0,
+            "id": "garage-2",
+            "level": "garage",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 276.0,
+            "id": "garage-3",
+            "level": "garage",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 325.0,
+            "id": "garage-4",
+            "level": "garage",
+            "name": "Loft floor",
+            "psf": null,
+            "storage": false,
+            "surface": "main"
+          },
+          {
+            "area_ft2": 616.0,
+            "id": "garage-5",
+            "level": "garage",
+            "name": "Loft walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 939.0,
+            "id": "master-6",
+            "level": "master",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 594.0,
+            "id": "master-7",
+            "level": "master",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 550.0,
+            "id": "master-8",
+            "level": "master",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 286.0,
+            "id": "link-9",
+            "level": "link",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 75.0,
+            "id": "link-10",
+            "level": "link",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 338.0,
+            "id": "link-11",
+            "level": "link",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 1465.0,
+            "id": "great-12",
+            "level": "great",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 1018.0,
+            "id": "great-13",
+            "level": "great",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 227.0,
+            "id": "great-14",
+            "level": "great",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 668.0,
+            "id": "east-15",
+            "level": "east",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          },
+          {
+            "area_ft2": 609.0,
+            "id": "east-16",
+            "level": "east",
+            "name": "Outside walls",
+            "psf": null,
+            "storage": false,
+            "surface": "wall"
+          },
+          {
+            "area_ft2": 441.0,
+            "id": "east-17",
+            "level": "east",
+            "name": "Inside walls",
+            "psf": 8.0,
+            "storage": false,
+            "surface": null
+          },
+          {
+            "area_ft2": 514.0,
+            "id": "porch-18",
+            "level": "porch",
+            "name": "Roof and ceiling",
+            "psf": null,
+            "storage": false,
+            "surface": "roof"
+          }
+        ],
+        "levels": [
+          {
+            "elevation_ft": 20.0,
+            "id": "garage",
+            "name": "Garage roof and loft"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "master",
+            "name": "Master suite roof"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "link",
+            "name": "Pantry and mud room roof"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "great",
+            "name": "Great room and patio roof"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "east",
+            "name": "East bedrooms roof"
+          },
+          {
+            "elevation_ft": 20.0,
+            "id": "porch",
+            "name": "Front porch roof"
+          }
+        ],
         "partitions_psf": null,
         "period_structure": "all_other",
         "rho": null,
         "system": "A.15_light_frame_wood_wsp",
         "use_simplified": false,
         "wall_surface": null,
-        "weight_from": "building"
+        "weight_from": "stories"
       },
       "site": {
         "address": "39°26'23.8\"N 111°35'54.9\"W, Sanpete County, UT",

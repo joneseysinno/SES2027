@@ -578,19 +578,19 @@
           "unit": "lb"
         },
         {
-          "capacity": 457.6329194019577,
+          "capacity": 485.39301090498157,
           "combo": "D + 0.7S (sliding from the upper roof)",
           "demand": 351.90666261741086,
           "name": "Ledger nails, down",
-          "ratio": 0.7689714784445323,
+          "ratio": 0.7249932625962318,
           "unit": "lb"
         },
         {
-          "capacity": 636.706670472289,
+          "capacity": 675.3294064764962,
           "combo": "0.6D + 0.6W (wind up at a corner)",
           "demand": 206.57966297009403,
           "name": "Ledger nails, uplift",
-          "ratio": 0.3244502885714386,
+          "ratio": 0.3058946656090619,
           "unit": "lb"
         }
       ],
@@ -603,7 +603,7 @@
           "d": 0.162,
           "fem": 4636.7416229997125,
           "fes": 4636.7416229997125,
-          "fyb": 80000.0,
+          "fyb": 90000.0,
           "governs": "IV",
           "lm": 1.5625,
           "ls": 1.5,
@@ -622,26 +622,26 @@
             ],
             [
               "IIIm",
-              193.9548039193737
+              195.92154299973575
             ],
             [
               "IIIs",
-              187.48262974723912
+              189.52354606674336
             ],
             [
               "IV",
-              132.6472230150602
+              140.69362634927003
             ]
           ],
           "rd": 2.2,
-          "z": 132.6472230150602
+          "z": 140.69362634927003
         },
         "nail": "16d common",
         "need": 5.5,
         "nominal": "2x6",
         "per_stud": 3.0,
         "up": 206.57966297009403,
-        "z": 132.6472230150602
+        "z": 140.69362634927003
       },
       "link": {
         "loads": [
@@ -794,7 +794,7 @@
         "Carry the uplift on past the plate: plate to stud, stud to floor, down to the footing."
       ],
       "passes": true,
-      "ratio": 0.7689714784445323,
+      "ratio": 0.7462453421511425,
       "sets": [
         {
           "case": "D",
@@ -972,12 +972,12 @@
       },
       {
         "label": "Ledger nails, down",
-        "ratio": 0.7689714784445323,
+        "ratio": 0.7249932625962318,
         "ok": true
       },
       {
         "label": "Ledger nails, uplift",
-        "ratio": 0.3244502885714386,
+        "ratio": 0.3058946656090619,
         "ok": true
       }
     ],

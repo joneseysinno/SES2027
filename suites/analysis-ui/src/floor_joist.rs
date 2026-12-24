@@ -526,6 +526,7 @@ fn SizeThese(tries: Vec<JoistTry>, on_change: EventHandler<Vec<JoistTry>>) -> El
 #[cfg(test)]
 mod tests {
     use super::*;
+    use calc_members::joist::JoistKind;
 
     #[test]
     fn using_a_row_puts_that_joist_on_the_sheet() {

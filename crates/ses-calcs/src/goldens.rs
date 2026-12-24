@@ -634,7 +634,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 allowable_pressure_psf: c.materials.soil_bearing_psf,
                 fc: c.materials.concrete_fc_psi,
                 frost_in: c.soil.frost_depth_in.expect("Bailey's frost depth"),
-                sds: c.seismic.as_ref().expect("Bailey's seismic").sds,
+                sds: c.motion().values.expect("Bailey's seismic").sds,
                 stem_ft: 26.0 / 12.0,
                 areas: vec![],
                 ..FootingInput::default()
@@ -877,7 +877,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     areas,
                     wall_psf: 12.0,
                     wind_block: block.into(),
-                    sds: c.seismic.as_ref().map_or(0.0, |s| s.sds),
+                    sds: c.motion().values.map_or(0.0, |s| s.sds),
                     asce7: c.asce7_key(),
                     ..Default::default()
                 };

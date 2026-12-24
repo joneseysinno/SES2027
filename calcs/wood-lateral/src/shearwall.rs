@@ -108,7 +108,9 @@ pub fn bailey_line_1() -> WoodShearwallInput {
         loads: Some(vec![line, dead]),
         ..WoodShearwallInput::garage_door_example()
     };
-    i.own.f_e = Some(0.7 * 1.3);
+    // 0.7 × 1.3. Written out: the product is not quite 0.91, and does not
+    // come back from a saved sheet as the same number.
+    i.own.f_e = Some(0.91);
     i.own.why = "redundancy factor 1.3, ASCE 7 12.3.4".into();
     i
 }

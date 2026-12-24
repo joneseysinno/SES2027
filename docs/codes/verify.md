@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1236 provisions, 281 equations (each with golden cases), 1477 table rows.
+Library: 16 editions, 1333 provisions, 288 equations (each with golden cases), 1565 table rows.
 
 ## ASCE 7-16
 
@@ -36,8 +36,14 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **12.3.1.1** Flexible diaphragm condition: number or title
 - **12.3.1.2** Rigid diaphragm condition: number or title
 - **12.3.1.3** Calculated flexible diaphragm condition: number or title
+- **12.3.3.4** Increase in forces caused by irregularities for SDC D through F: number or title
+- **12.4.2.2** Vertical seismic load effect: number or title
 - **12.7.2** Effective seismic weight: number or title
+- **12.8.4** Horizontal distribution of forces: number or title
+- **12.8.4.1** Inherent torsion: number or title
+- **12.8.4.2** Accidental torsion: number or title
 - **12.14.1.1** Simplified design procedure limitations: number or title
+- **12.14.7.4** Diaphragms: number or title
 - **12.14.8.1** Seismic base shear: number or title
 - **12.14.8.2** Vertical distribution: number or title
 - **26.2** Definitions (mean roof height, low-rise building): number or title
@@ -95,6 +101,8 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **12.3.1.1** Flexible diaphragm condition: number or title
 - **12.3.1.2** Rigid diaphragm condition: number or title
 - **12.3.1.3** Calculated flexible diaphragm condition: number or title
+- **12.3.3.4** Increase in forces caused by irregularities for SDC D through F: number or title
+- **12.4.2.2** Vertical seismic load effect: number or title
 - **12.7.2** Effective seismic weight: number or title; change: 15 percent of snow where pf exceeds 45 psf (was 20 percent over 30 psf), snow now strength level
 - **12.8.1** Seismic base shear: number or title
 - **12.8.1.1** Calculation of seismic response coefficient: number or title
@@ -103,6 +111,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **12.8.4.2** Accidental torsion: number or title
 - **12.12.1** Story drift limit: number or title
 - **12.14.1.1** Simplified design procedure limitations: number or title
+- **12.14.7.4** Diaphragms: number or title
 - **12.14.8.1** Seismic base shear: number or title
 - **12.14.8.2** Vertical distribution: number or title
 - **Table 20.2-1** Site classification: number or title
@@ -161,6 +170,8 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **7.7.3.3** Extension of d or 12db past the point where reinforcement is no longer required: number or title
 - **7.7.3.4** Continuing reinforcement embedded ld past the point where bars are terminated: number or title
 - **7.7.3.5** Termination of flexural tension reinforcement in a tension zone: number or title
+- **8.4.4.2** Factored two-way shear stress due to shear and moment transfer: number or title
+- **8.6.1.1** Minimum flexural reinforcement in nonprestressed two-way slabs: number or title
 - **9.3.3.1** Net tensile strain in a beam: number or title
 - **9.4.3.2** Critical section for shear: number or title
 - **9.6.1.2** Minimum flexural reinforcement: number or title
@@ -179,8 +190,13 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **Eq. 11.8.3.1d** Factored moment including second-order deflection: number or title
 - **13.3.7** Walls as grade beams and retaining walls: number or title
 - **13.3.7.3** Stem reinforcement development into the footing: number or title
+- **14.1.4** Plain concrete in Seismic Design Categories D, E and F: number or title
+- **14.3.2.1** Footing thickness: number or title
+- **14.4.3.2** Critical sections for shear in plain footings: number or title
+- **14.5.1.7** Overall thickness where cast against soil: number or title
 - **14.5.2.1** Nominal flexural strength of plain concrete: number or title
 - **Eq. 14.5.2.1a** Flexure, tension face controls: number or title
+- **Table 14.5.5.1** Nominal shear strength of plain concrete: number or title
 - **18.2.5** Concrete in special moment frames and special structural walls: number or title
 - **18.2.6** Reinforcement in special seismic systems: number or title
 - **18.7.5.2** Configuration of transverse reinforcement: number or title
@@ -214,6 +230,8 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **22.5.1.2** Upper limit on shear reinforcement: number or title
 - **22.5.2.2** Effective depth of round sections in shear: number or title
 - **22.5.8.5.3** Shear strength from perpendicular stirrups: number or title
+- **22.6.4.1** Critical section for two-way shear: number or title
+- **22.6.5.3** Column location factor alpha_s: number or title
 - **22.8.3.2** Design bearing strength: number or title
 - **23.2.7** Angle between a strut and a tie: number or title
 - **Eq. 23.4.3** Effective compressive strength of a strut: number or title
@@ -271,16 +289,48 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; di
 - **3.2.1** Span of bending members: note: continuous beams: centre to centre of the bearings
 - **3.3.3.7** Limit on the slenderness ratio: number or title
 - **3.4.3** Shear design at supports: note: uniform load within d of the support face may be left out of V; a point load there at x from the face may be taken as x/d of itself (3.4.3.1(a))
+- **Eq. 3.4-3** Shear capacity at a notch on the tension face: number or title
 - **3.5.2** Long-term loading: note: dry: seasoned lumber, glulam, SCL in dry service; wet: unseasoned lumber or wet service
+- **4.4.3** Notches: number or title
 - **5.3.10** Shear reduction factor (glulam): number or title
 - **8.3.6** Volume factor: number or title
 - **8.3.7** Repetitive member factor: number or title
+- **Table 11.3.3** Wet service factors CM for connections: number or title; note: lateral, dowel type: 1.0 dry; 0.7 wet in service; installed green then dried 0.7 under 1/4 in, 0.4 at 1/4 in or more (1.0 for one fastener or one row along the grain); withdrawal: lag and wood screws 0.7 wet in service, nails 0.25 where the wood wets and dries
+- **Table 11.3.4** Temperature factors Ct for connections: number or title
+- **11.3.6** Group action factor Cg: number or title
+- **Eq. 11.3-1** Group action factor: number or title
+- **12.1.3** Bolts: number or title
+- **12.1.4** Lag screws: number or title
+- **12.1.5** Wood screws: number or title
+- **12.1.6** Nails and spikes: penetration and toe-nails: number or title
+- **12.2.1** Lag screws in withdrawal: number or title
+- **12.2.2** Wood screws in withdrawal: number or title
+- **12.2.3** Nails and spikes in withdrawal: number or title
+- **12.2.5** Head pull-through: number or title
+- **12.3.5** Dowel bearing length: number or title
+- **12.3.6** Dowel bending yield strength: number or title
 - **Table 12.3.1B** Reduction term, Rd: number or title
 - **Table 12.3.3B** Specific gravity of wood structural panels for dowel bearing: number or title
+- **12.4.1** Lag screws under lateral and withdrawal loads: number or title
+- **12.4.2** Nails and wood screws under lateral and withdrawal loads: number or title
+- **12.5.1** Geometry factor: number or title
+- **Table 12.5.1A** End distance requirements: number or title
+- **Table 12.5.1B** Spacing requirements for fasteners in a row: number or title
+- **Table 12.5.1C** Edge distance requirements: number or title
+- **Table 12.5.1D** Spacing requirements between rows: number or title
+- **12.5.2** End grain factor, Ceg: number or title
 - **12.5.3** Diaphragm factor, Cdi: number or title
+- **12.5.4** Toe-nail factor, Ctn: number or title
 - **15.3** Built-up columns: number or title
 - **15.3.2** Column stability factor for built-up columns: number or title
+- **15.3.3** Nailed built-up columns: number or title; note: nails driven from alternate sides, through every lamination and at least 3/4 of the outermost; end distance 15D to 18D; spacing in a row 20D to 6 tmin; rows 10D to 20D apart; edge distance 5D to 20D; two rows or more where the face is wider than 3 tmin
+- **15.3.4** Bolted built-up columns: number or title; note: washers and tight nuts; end distance 7D to 8.4D (softwood); spacing in a row 4D to 6 tmin; rows 1.5D to 10D apart; edge distance 1.5D to 10D; two rows or more where the face is wider than 3 tmin
+- **15.4.1** General equations, eccentric load with side loads: number or title; note: (fc/Fc')^2 + a1/[Fb1'(1 - fc/FcE1)] + a2/[Fb2'(1 - fc/FcE2 - (a1/FbE)^2)] <= 1.0, with a1 = fb1 + fc(6 e1/d1)(1 + 0.234 fc/FcE1) and a2 = fb2 + fc(6 e2/d2)[1 + 0.234 fc/FcE2 + 0.234 (a1/FbE)^2]; also fc/FcE2 + (a1/FbE)^2 < 1.0
 - **16** Fire design of wood members: change: fire design provisions revised
+- **Appendix L** Typical dimensions for dowel-type fasteners: number or title
+- **Table L2** Hex lag screw sizes: number or title
+- **Table L3** Wood screw sizes: number or title
+- **Table L4** Common, box and sinker nail sizes: number or title
 - **Table 4A** Reference design values for visually graded dimension lumber: number or title; row `HF Const` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 975, 600, 150, 405, 1550, 1300000, 470000
 - **Table 4C** Reference design values for mechanically graded dimension lumber: number or title; row `1800f-1.5E` → Fb, Ft, Fc, E, Emin = 1800, 1300, 1750, 1500000, 760000; row `1800f-1.6E` → Fb, Ft, Fc, E, Emin = 1800, 1175, 1750, 1600000, 810000
 - **Table 4D** Reference design values for visually graded timbers: row `SPF SS BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 1100, 650, 125, 425, 775, 1300000, 470000; row `SPF No1 BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 900, 450, 125, 425, 625, 1300000, 470000; row `SPF No2 BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 600, 300, 125, 425, 425, 1000000, 370000; row `SPF SS PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 1050, 700, 125, 425, 800, 1300000, 470000; row `SPF No1 PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 850, 550, 125, 425, 700, 1300000, 470000; row `SPF No2 PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 500, 325, 125, 425, 500, 1000000, 370000
@@ -302,17 +352,21 @@ Scope: chapters outlined; 4.1-4.3 in depth.
 - **4.2.6** Diaphragm aspect ratios and design: number or title
 - **4.2.6.1** Diaphragm aspect ratio limits: number or title
 - **4.2.7** Wood structural panel diaphragms: number or title
-- **Table 4.2A** Nominal unit shear capacities for wood-frame diaphragms, blocked and unblocked: number or title; row `3/8 6d 2in 6in` → vn, Ga_osb, Ga_ply = 530, 14, 10; row `3/8 6d 2in 4in` → vn, Ga_osb, Ga_ply = 700, 18, 12; row `3/8 6d 3in 6in` → vn, Ga_osb, Ga_ply = 530, 14, 10; row `3/8 6d 3in 4in` → vn, Ga_osb, Ga_ply = 700, 18, 12; row `3/8 6d 3in 2.5in` → vn, Ga_osb, Ga_ply = 890, 24, 16; row `3/8 6d 3in 2in` → vn, Ga_osb, Ga_ply = 1020, 28, 18; row `7/16 8d 2in 6in` → vn, Ga_osb, Ga_ply = 800, 11, 9; row `7/16 8d 2in 4in` → vn, Ga_osb, Ga_ply = 1065, 7, 6; row `7/16 8d 3in 6in` → vn, Ga_osb, Ga_ply = 800, 11, 9; row `7/16 8d 3in 4in` → vn, Ga_osb, Ga_ply = 1065, 7, 6; row `7/16 8d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1595, 10, 8; row `7/16 8d 3in 2in` → vn, Ga_osb, Ga_ply = 1805, 17, 12; row `15/32 8d 2in 6in` → vn, Ga_osb, Ga_ply = 840, 10, 8.5; row `15/32 8d 2in 4in` → vn, Ga_osb, Ga_ply = 1120, 6, 5.5; row `15/32 8d 3in 6in` → vn, Ga_osb, Ga_ply = 840, 10, 8.5; row `15/32 8d 3in 4in` → vn, Ga_osb, Ga_ply = 1120, 6, 5.5; row `15/32 8d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1680, 9, 7.5; row `15/32 8d 3in 2in` → vn, Ga_osb, Ga_ply = 1890, 15, 11; row `15/32 10d 2in 6in` → vn, Ga_osb, Ga_ply = 810, 25, 15; row `15/32 10d 2in 4in` → vn, Ga_osb, Ga_ply = 1080, 15, 11; row `15/32 10d 3in 6in` → vn, Ga_osb, Ga_ply = 895, 21, 14; row `15/32 10d 3in 4in` → vn, Ga_osb, Ga_ply = 1190, 13, 9.5; row `15/32 10d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1790, 18, 12; row `15/32 10d 3in 2in` → vn, Ga_osb, Ga_ply = 2045, 28, 17; row `19/32 10d 2in 6in` → vn, Ga_osb, Ga_ply = 910, 21, 14; row `19/32 10d 2in 4in` → vn, Ga_osb, Ga_ply = 1205, 12, 9.5; row `19/32 10d 3in 6in` → vn, Ga_osb, Ga_ply = 1010, 17, 12; row `19/32 10d 3in 4in` → vn, Ga_osb, Ga_ply = 1345, 10, 8; row `19/32 10d 3in 2.5in` → vn, Ga_osb, Ga_ply = 2015, 14, 11; row `19/32 10d 3in 2in` → vn, Ga_osb, Ga_ply = 2295, 24, 15; row `3/8 6d case1` → vn, Ga_osb, Ga_ply = 420, 11, 8; row `3/8 6d cases2-6` → vn, Ga_osb, Ga_ply = 320, 8, 6; row `7/16 8d case1` → vn, Ga_osb, Ga_ply = 640, 9, 7.5; row `7/16 8d cases2-6` → vn, Ga_osb, Ga_ply = 480, 7, 5.5; row `15/32 8d case1` → vn, Ga_osb, Ga_ply = 670, 8.5, 7; row `15/32 8d cases2-6` → vn, Ga_osb, Ga_ply = 505, 6.5, 5; row `15/32 10d case1` → vn, Ga_osb, Ga_ply = 715, 15, 12; row `15/32 10d cases2-6` → vn, Ga_osb, Ga_ply = 530, 10, 8; row `19/32 10d case1` → vn, Ga_osb, Ga_ply = 765, 14, 11; row `19/32 10d cases2-6` → vn, Ga_osb, Ga_ply = 575, 9, 7; note: calculator subset for blocked and unblocked wood-panel diaphragms; grade not split; 2 in and 2.5 in spacing need 3 in face; unblocked at 6 in only
-- **Table 4.2B** Nominal unit shear capacities for high-load blocked diaphragms: number or title
-- **Table 4.2C** Nominal unit shear capacities for diaphragms with other sheathing: number or title; row `15/32 10d 4in` → vn, Ga_osb, Ga_ply = 1870, 26, 18; row `15/32 10d 2.5in` → vn, Ga_osb, Ga_ply = 2480, 34, 24; row `19/32 10d 4in` → vn, Ga_osb, Ga_ply = 2010, 24, 16; row `19/32 10d 2.5in` → vn, Ga_osb, Ga_ply = 2660, 32, 22; note: calculator high-load two-row subset cited as Table 4.2C; blocked on 3 in face; table lettering vs 4.2B still to verify
+- **Table 4.2A** Nominal unit shear capacities for wood-frame diaphragms, blocked: number or title; row `str1 3/8 8d 2in 6in` → vn, Ga_osb, Ga_ply = 755, 14, 11; row `str1 3/8 8d 2in 4in` → vn, Ga_osb, Ga_ply = 1010, 9, 7.5; row `str1 3/8 8d 3in 6in` → vn, Ga_osb, Ga_ply = 840, 12, 10; row `str1 3/8 8d 3in 4in` → vn, Ga_osb, Ga_ply = 1120, 7.5, 6.5; row `str1 3/8 8d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1680, 10, 9; row `str1 3/8 8d 3in 2in` → vn, Ga_osb, Ga_ply = 1890, 18, 13; row `str1 15/32 10d 2in 6in` → vn, Ga_osb, Ga_ply = 895, 24, 17; row `str1 15/32 10d 2in 4in` → vn, Ga_osb, Ga_ply = 1190, 15, 12; row `str1 15/32 10d 3in 6in` → vn, Ga_osb, Ga_ply = 1010, 20, 15; row `str1 15/32 10d 3in 4in` → vn, Ga_osb, Ga_ply = 1345, 12, 9.5; row `str1 15/32 10d 3in 2.5in` → vn, Ga_osb, Ga_ply = 2015, 16, 13; row `str1 15/32 10d 3in 2in` → vn, Ga_osb, Ga_ply = 2295, 26, 18; row `sheathing 3/8 6d 2in 6in` → vn, Ga_osb, Ga_ply = 520, 13, 9.5; row `sheathing 3/8 6d 2in 4in` → vn, Ga_osb, Ga_ply = 700, 7, 6; row `sheathing 3/8 6d 3in 6in` → vn, Ga_osb, Ga_ply = 590, 10, 8; row `sheathing 3/8 6d 3in 4in` → vn, Ga_osb, Ga_ply = 785, 5.5, 5; row `sheathing 3/8 6d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1175, 8.5, 7; row `sheathing 3/8 6d 3in 2in` → vn, Ga_osb, Ga_ply = 1330, 14, 10; row `sheathing 3/8 8d 2in 6in` → vn, Ga_osb, Ga_ply = 670, 15, 11; row `sheathing 3/8 8d 2in 4in` → vn, Ga_osb, Ga_ply = 895, 9.5, 7.5; row `sheathing 3/8 8d 3in 6in` → vn, Ga_osb, Ga_ply = 755, 12, 9.5; row `sheathing 3/8 8d 3in 4in` → vn, Ga_osb, Ga_ply = 1010, 7.5, 6; row `sheathing 3/8 8d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1510, 11, 8.5; row `sheathing 3/8 8d 3in 2in` → vn, Ga_osb, Ga_ply = 1710, 18, 12; row `sheathing 7/16 8d 2in 6in` → vn, Ga_osb, Ga_ply = 715, 14, 10; row `sheathing 7/16 8d 2in 4in` → vn, Ga_osb, Ga_ply = 950, 8.5, 7; row `sheathing 7/16 8d 3in 6in` → vn, Ga_osb, Ga_ply = 800, 11, 9; row `sheathing 7/16 8d 3in 4in` → vn, Ga_osb, Ga_ply = 1065, 7, 6; row `sheathing 7/16 8d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1595, 10, 8; row `sheathing 7/16 8d 3in 2in` → vn, Ga_osb, Ga_ply = 1805, 17, 12; row `sheathing 15/32 8d 2in 6in` → vn, Ga_osb, Ga_ply = 755, 13, 9.5; row `sheathing 15/32 8d 2in 4in` → vn, Ga_osb, Ga_ply = 1010, 7.5, 6.5; row `sheathing 15/32 8d 3in 6in` → vn, Ga_osb, Ga_ply = 840, 10, 8.5; row `sheathing 15/32 8d 3in 4in` → vn, Ga_osb, Ga_ply = 1120, 6, 5.5; row `sheathing 15/32 8d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1680, 9, 7.5; row `sheathing 15/32 8d 3in 2in` → vn, Ga_osb, Ga_ply = 1890, 15, 11; row `sheathing 15/32 10d 2in 6in` → vn, Ga_osb, Ga_ply = 810, 25, 15; row `sheathing 15/32 10d 2in 4in` → vn, Ga_osb, Ga_ply = 1080, 15, 11; row `sheathing 15/32 10d 3in 6in` → vn, Ga_osb, Ga_ply = 910, 21, 14; row `sheathing 15/32 10d 3in 4in` → vn, Ga_osb, Ga_ply = 1205, 12, 9.5; row `sheathing 15/32 10d 3in 2.5in` → vn, Ga_osb, Ga_ply = 1820, 17, 12; row `sheathing 15/32 10d 3in 2in` → vn, Ga_osb, Ga_ply = 2060, 28, 16; row `sheathing 19/32 10d 2in 6in` → vn, Ga_osb, Ga_ply = 895, 21, 14; row `sheathing 19/32 10d 2in 4in` → vn, Ga_osb, Ga_ply = 1190, 13, 9.5; row `sheathing 19/32 10d 3in 6in` → vn, Ga_osb, Ga_ply = 1010, 17, 12; row `sheathing 19/32 10d 3in 4in` → vn, Ga_osb, Ga_ply = 1345, 10, 8; row `sheathing 19/32 10d 3in 2.5in` → vn, Ga_osb, Ga_ply = 2015, 14, 11; row `sheathing 19/32 10d 3in 2in` → vn, Ga_osb, Ga_ply = 2295, 24, 15; note: blocked wood-panel diaphragms, single-line nailing; vn is the 2015 wind column, which 2021 keeps as its one nominal value; 2.5 in and 2 in spacing need 3 in face; compare with the printed 2021 table
+- **Table 4.2B** Nominal unit shear capacities for wood-frame diaphragms, blocked, high load: number or title
+- **Table 4.2C** Nominal unit shear capacities for wood-frame diaphragms, unblocked: number or title; row `str1 3/8 8d 2in case1` → vn, Ga_osb, Ga_ply = 670, 8.5, 7; row `str1 3/8 8d 2in cases2-6` → vn, Ga_osb, Ga_ply = 505, 6, 4.5; row `str1 3/8 8d 3in case1` → vn, Ga_osb, Ga_ply = 740, 7.5, 6; row `str1 3/8 8d 3in cases2-6` → vn, Ga_osb, Ga_ply = 560, 5, 4; row `str1 15/32 10d 2in case1` → vn, Ga_osb, Ga_ply = 800, 14, 10; row `str1 15/32 10d 2in cases2-6` → vn, Ga_osb, Ga_ply = 600, 9.5, 7; row `str1 15/32 10d 3in case1` → vn, Ga_osb, Ga_ply = 895, 12, 9; row `str1 15/32 10d 3in cases2-6` → vn, Ga_osb, Ga_ply = 670, 8, 6; row `sheathing 3/8 6d 2in case1` → vn, Ga_osb, Ga_ply = 460, 7.5, 5.5; row `sheathing 3/8 6d 2in cases2-6` → vn, Ga_osb, Ga_ply = 350, 5, 4; row `sheathing 3/8 6d 3in case1` → vn, Ga_osb, Ga_ply = 520, 6, 4.5; row `sheathing 3/8 6d 3in cases2-6` → vn, Ga_osb, Ga_ply = 390, 4, 3; row `sheathing 3/8 8d 2in case1` → vn, Ga_osb, Ga_ply = 600, 9, 6.5; row `sheathing 3/8 8d 2in cases2-6` → vn, Ga_osb, Ga_ply = 450, 6, 4.5; row `sheathing 3/8 8d 3in case1` → vn, Ga_osb, Ga_ply = 670, 7.5, 5.5; row `sheathing 3/8 8d 3in cases2-6` → vn, Ga_osb, Ga_ply = 505, 5, 3.5; row `sheathing 7/16 8d 2in case1` → vn, Ga_osb, Ga_ply = 645, 8.5, 6; row `sheathing 7/16 8d 2in cases2-6` → vn, Ga_osb, Ga_ply = 475, 5.5, 4; row `sheathing 7/16 8d 3in case1` → vn, Ga_osb, Ga_ply = 715, 7, 5.5; row `sheathing 7/16 8d 3in cases2-6` → vn, Ga_osb, Ga_ply = 530, 4.5, 3.5; row `sheathing 15/32 8d 2in case1` → vn, Ga_osb, Ga_ply = 670, 7.5, 5.5; row `sheathing 15/32 8d 2in cases2-6` → vn, Ga_osb, Ga_ply = 505, 5, 4; row `sheathing 15/32 8d 3in case1` → vn, Ga_osb, Ga_ply = 740, 6.5, 5; row `sheathing 15/32 8d 3in cases2-6` → vn, Ga_osb, Ga_ply = 560, 4, 3.5; row `sheathing 15/32 10d 2in case1` → vn, Ga_osb, Ga_ply = 715, 15, 9; row `sheathing 15/32 10d 2in cases2-6` → vn, Ga_osb, Ga_ply = 530, 10, 6; row `sheathing 15/32 10d 3in case1` → vn, Ga_osb, Ga_ply = 810, 12, 8; row `sheathing 15/32 10d 3in cases2-6` → vn, Ga_osb, Ga_ply = 600, 8, 5.5; row `sheathing 19/32 10d 2in case1` → vn, Ga_osb, Ga_ply = 800, 13, 8.5; row `sheathing 19/32 10d 2in cases2-6` → vn, Ga_osb, Ga_ply = 600, 8.5, 5.5; row `sheathing 19/32 10d 3in case1` → vn, Ga_osb, Ga_ply = 895, 10, 7.5; row `sheathing 19/32 10d 3in cases2-6` → vn, Ga_osb, Ga_ply = 670, 7, 5; note: unblocked wood-panel diaphragms, 6 in at boundaries and supported edges
+- **4.3.3.2** Aspect ratio factor on shear capacity: number or title; note: structural fiberboard walls with h/b over 1: 1.09 - 0.09 h/b
 - **4.3.4** Shear wall aspect ratios: number or title
-- **Table 4.3.4** Maximum shear wall aspect ratios: number or title; note: 2021 factor for wood structural panel walls with h/b over 2 (seismic)
+- **Table 4.3.4** Maximum shear wall aspect ratios: number or title; note: 2021 factor of 4.3.3.2 for wood structural panel walls with h/b over 2, wind and seismic
 - **4.3.5.4** Summing shear capacities: number or title
 - **Table 4.3.5.6** Shear capacity adjustment factor Co for perforated walls: number or title; row `10` → Co_h3, Co_h2, Co_2h3, Co_5h6, Co_h = 1, 0.69, 0.53, 0.43, 0.36; row `20` → Co_h3, Co_h2, Co_2h3, Co_5h6, Co_h = 1, 0.71, 0.56, 0.45, 0.38; row `30` → Co_h3, Co_h2, Co_2h3, Co_5h6, Co_h = 1, 0.74, 0.59, 0.49, 0.42; row `40` → Co_h3, Co_h2, Co_2h3, Co_5h6, Co_h = 1, 0.77, 0.63, 0.53, 0.45; row `50` → Co_h3, Co_h2, Co_2h3, Co_5h6, Co_h = 1, 0.8, 0.67, 0.57, 0.5; row `60` → Co_h3, Co_h2, Co_2h3, Co_5h6, Co_h = 1, 0.83, 0.71, 0.63, 0.56; row `70` → Co_h3, Co_h2, Co_2h3, Co_5h6, Co_h = 1, 0.87, 0.77, 0.69, 0.63; row `80` → Co_h3, Co_h2, Co_2h3, Co_5h6, Co_h = 1, 0.91, 0.83, 0.77, 0.71; row `90` → Co_h3, Co_h2, Co_2h3, Co_5h6, Co_h = 1, 0.95, 0.91, 0.87, 0.83; row `100` → Co_h3, Co_h2, Co_2h3, Co_5h6, Co_h = 1, 1, 1, 1, 1; note: calculator Co grid; columns are max opening height h/3, h/2, 2h/3, 5h/6, h; interpolation stays in ses-wood
+- **4.3.5.5.1** Shear distribution to shear walls in a line: number or title; note: equal deflection; for blocked panel walls the 2 b/h factor on narrow piers, in place of 4.3.3.2, allows sharing by length
 - **4.3.6.1** Framing requirements: number or title
 - **4.3.6.1.2** Boundary member and end post requirements: number or title
 - **4.3.6.1.3** Tension and compression chords: number or title
 - **4.3.6.4.1** Anchorage for in-plane shear: number or title
+- **4.3.6.4.2** Uplift anchorage at shear wall ends: number or title
+- **4.3.6.4.3** Sill bolts and plate washers: number or title; note: 3 x 3 x 0.229 in. plate washers, edge within 1/2 in. of the sheathed edge of the plate
 - **Table 4.3A** Nominal unit shear capacities for wood-frame shear walls, wood-based panels: number or title; row `rated 7/16 8d 6in blocked` → vn, Ga_osb, Ga_ply = 670, 15, 12; row `rated 7/16 8d 4in blocked` → vn, Ga_osb, Ga_ply = 980, 22, 17; row `rated 7/16 8d 3in blocked` → vn, Ga_osb, Ga_ply = 1260, 28, 22; row `rated 7/16 8d 2in blocked` → vn, Ga_osb, Ga_ply = 1640, 42, 32; row `rated 7/16 8d 6in unblocked` → vn, Ga_osb, Ga_ply = 470, 10, 8; row `rated 15/32 8d 6in blocked` → vn, Ga_osb, Ga_ply = 730, 14, 11; row `rated 15/32 8d 4in blocked` → vn, Ga_osb, Ga_ply = 1065, 20, 15; row `rated 15/32 8d 3in blocked` → vn, Ga_osb, Ga_ply = 1370, 26, 19; row `rated 15/32 8d 2in blocked` → vn, Ga_osb, Ga_ply = 1790, 38, 28; row `rated 15/32 8d 6in unblocked` → vn, Ga_osb, Ga_ply = 510, 9, 7; row `rated 15/32 10d 6in blocked` → vn, Ga_osb, Ga_ply = 870, 22, 16; row `rated 15/32 10d 4in blocked` → vn, Ga_osb, Ga_ply = 1290, 30, 22; row `rated 15/32 10d 3in blocked` → vn, Ga_osb, Ga_ply = 1680, 40, 29; row `rated 15/32 10d 2in blocked` → vn, Ga_osb, Ga_ply = 2155, 52, 38; row `rated 15/32 10d 6in unblocked` → vn, Ga_osb, Ga_ply = 610, 14, 10; row `rated 19/32 10d 6in blocked` → vn, Ga_osb, Ga_ply = 960, 20, 15; row `rated 19/32 10d 4in blocked` → vn, Ga_osb, Ga_ply = 1420, 28, 20; row `rated 19/32 10d 3in blocked` → vn, Ga_osb, Ga_ply = 1850, 36, 26; row `rated 19/32 10d 2in blocked` → vn, Ga_osb, Ga_ply = 2370, 48, 35; row `rated 19/32 10d 6in unblocked` → vn, Ga_osb, Ga_ply = 670, 13, 10; row `rated 3/8 6d 6in blocked` → vn, Ga_osb, Ga_ply = 440, 12, 9; row `rated 3/8 6d 4in blocked` → vn, Ga_osb, Ga_ply = 645, 16, 12; row `rated 3/8 6d 3in blocked` → vn, Ga_osb, Ga_ply = 830, 21, 15; row `rated 3/8 6d 2in blocked` → vn, Ga_osb, Ga_ply = 1080, 28, 20; row `rated 3/8 6d 6in unblocked` → vn, Ga_osb, Ga_ply = 310, 8, 6; row `struct_I 15/32 8d 6in blocked` → vn, Ga_osb, Ga_ply = 820, 14, 12; row `struct_I 15/32 8d 4in blocked` → vn, Ga_osb, Ga_ply = 1205, 18, 16; row `struct_I 15/32 8d 3in blocked` → vn, Ga_osb, Ga_ply = 1540, 24, 20; row `struct_I 15/32 8d 2in blocked` → vn, Ga_osb, Ga_ply = 2015, 36, 28; row `struct_I 15/32 8d 6in unblocked` → vn, Ga_osb, Ga_ply = 575, 9, 8; row `struct_I 7/16 8d 6in blocked` → vn, Ga_osb, Ga_ply = 785, 14, 13; row `struct_I 7/16 8d 4in blocked` → vn, Ga_osb, Ga_ply = 1145, 19, 16; row `struct_I 7/16 8d 3in blocked` → vn, Ga_osb, Ga_ply = 1470, 25, 20; row `struct_I 7/16 8d 2in blocked` → vn, Ga_osb, Ga_ply = 1920, 38, 29; row `struct_I 7/16 8d 6in unblocked` → vn, Ga_osb, Ga_ply = 550, 9, 8; row `struct_I 15/32 10d 6in blocked` → vn, Ga_osb, Ga_ply = 950, 22, 17; row `struct_I 15/32 10d 4in blocked` → vn, Ga_osb, Ga_ply = 1410, 30, 23; row `struct_I 15/32 10d 3in blocked` → vn, Ga_osb, Ga_ply = 1840, 40, 30; row `struct_I 15/32 10d 2in blocked` → vn, Ga_osb, Ga_ply = 2355, 52, 39; row `struct_I 15/32 10d 6in unblocked` → vn, Ga_osb, Ga_ply = 665, 14, 11; row `struct_I 3/8 6d 6in blocked` → vn, Ga_osb, Ga_ply = 490, 13, 11; row `struct_I 3/8 6d 4in blocked` → vn, Ga_osb, Ga_ply = 720, 17, 14; row `struct_I 3/8 6d 3in blocked` → vn, Ga_osb, Ga_ply = 925, 22, 17; row `struct_I 3/8 6d 2in blocked` → vn, Ga_osb, Ga_ply = 1210, 30, 22; row `struct_I 3/8 6d 6in unblocked` → vn, Ga_osb, Ga_ply = 345, 8.5, 7; row `struct_I 19/32 10d 6in blocked` → vn, Ga_osb, Ga_ply = 1050, 20, 16; row `struct_I 19/32 10d 4in blocked` → vn, Ga_osb, Ga_ply = 1555, 28, 21; row `struct_I 19/32 10d 3in blocked` → vn, Ga_osb, Ga_ply = 2030, 36, 27; row `struct_I 19/32 10d 2in blocked` → vn, Ga_osb, Ga_ply = 2600, 48, 36; row `struct_I 19/32 10d 6in unblocked` → vn, Ga_osb, Ga_ply = 735, 13, 10; row `1/2 4in` → vn, Ga, wind_only = 340, 6, 1; row `1/2 3in` → vn, Ga, wind_only = 420, 7.5, 1; row `1/2 2in` → vn, Ga, wind_only = 520, 9, 0; row `25/32 4in` → vn, Ga, wind_only = 380, 7, 1; row `25/32 3in` → vn, Ga, wind_only = 470, 8.5, 0; row `25/32 2in` → vn, Ga, wind_only = 580, 10, 0; note: calculator subset for wood structural panels and structural fiberboard; 3 in and 2 in edge spacing need 3 in face; unblocked WSP at 6 in only; inside-face hold-down 0.92 factor for 10d stays in ses-wood; wind_only 1 = wind only
 - **Table 4.3B** Nominal unit shear capacities for wood structural panels applied over gypsum: number or title
 - **Table 4.3C** Nominal unit shear capacities for gypsum and portland cement plaster walls: number or title; row `1/2 nail 7in unblocked` → vn, Ga = 150, 4; row `1/2 nail 4in unblocked` → vn, Ga = 220, 6; row `1/2 nail 7in blocked` → vn, Ga = 200, 5; row `1/2 nail 4in blocked` → vn, Ga = 350, 8; row `1/2 screw 7in unblocked` → vn, Ga = 120, 3.5; row `1/2 screw 4in blocked` → vn, Ga = 310, 7; row `5/8 nail 7in unblocked` → vn, Ga = 175, 4.5; row `5/8 nail 4in blocked` → vn, Ga = 400, 9; row `5/8 screw 7in blocked` → vn, Ga = 140, 4; row `5/8 screw 4in blocked` → vn, Ga = 320, 7.5; row `no11 6in` → vn, Ga = 360, 8; row `no11 4in` → vn, Ga = 540, 11; row `no12 6in` → vn, Ga = 400, 9; row `no12 4in` → vn, Ga = 600, 12; note: calculator gypsum and plaster subset
@@ -325,7 +379,13 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 
 - **Table 601** Fire-resistance rating requirements for building elements (hours): number or title; row `I-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 3, 3, 3, 0, 2, 1.5; row `I-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `II-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 1, 1, 0, 1, 1; row `II-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 0, 0, 0, 0, 0; row `III-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 2, 1, 0, 1, 1; row `III-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 2, 0, 0, 0, 0; row `IV-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 3, 3, 3, 0, 2, 1.5; row `IV-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `IV-C` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 2, 2, 2, 0, 2, 1; row `IV-HT` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = -, 2, 1, -, -, -; row `V-A` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 1, 1, 1, 0, 1, 1; row `V-B` → frame, ext_bearing, int_bearing, int_nonbearing, floor, roof = 0, 0, 0, 0, 0, 0; note: footnotes (paraphrase, verify): a frame and bearing walls may drop 1 h where they carry a roof only; b roof framing in most groups (not F-1, H, M, S-1) need not be protected where every part is 20 ft or more above the floor below; c heavy timber may be used where 1 h or less is required; d interior nonbearing walls per 703 and the separation provisions of ch. 7; e and f exterior bearing walls also at least the rating from Table 602 for fire separation distance; g IV-HT interior bearing walls 1 h, or heavy timber per 2304.11
 - **Table 602** Fire-resistance rating requirements for exterior walls based on fire separation distance (hours): number or title; row `X_lt_5 all` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 I-A` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 others` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 I-A_I-B` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 II-B_V-B` → rH, rFMS, rOther = 1, 0, 0; row `10_le_X_lt_30 others` → rH, rFMS, rOther = 1, 1, 1; row `X_ge_30 all` → rH, rFMS, rOther = 0, 0, 0; note: load-bearing exterior walls also meet Table 601; group R-3 and U under 10 ft to 30 ft and some group B and R rows have footnote reductions; open-parking and fire-wall cases excluded
+- **1610.1** Lateral pressures: note: a wall held at the top takes the at-rest load; one free to move and rotate at the top may take the active load. Exception: a foundation wall not more than 8 ft below grade and held at the top by a flexible diaphragm may take the active load
+- **Table 1610.1** Lateral soil load: row `GW_GP` → active, at_rest = 30, 60; row `GM` → active, at_rest = 40, 60; row `GC` → active, at_rest = 45, 60; row `SW_SP` → active, at_rest = 30, 60; row `SM` → active, at_rest = 45, 60; row `SM_SC` → active, at_rest = 45, 100; row `SC` → active, at_rest = 60, 100; row `ML` → active, at_rest = 45, 100; row `ML_CL` → active, at_rest = 60, 100; row `CL` → active, at_rest = 60, 100; note: psf per foot of depth, moist soil at optimum density, drained; OL, MH, CH and OH are unsuitable as backfill. The least design load unless a geotechnical investigation gives another
+- **1806.1** Load combinations: number or title
 - **Table 1806.2** Presumptive load-bearing values: note: clay and silt sliding uses cohesion 130 psf instead of a friction coefficient
+- **1809.4** Depth and width of footings: number or title
+- **1809.5** Frost protection: number or title
+- **2308.8.1** Floor joists: bearing: number or title; note: ends of joists bear at least 1 1/2 in. on wood or metal, 3 in. on masonry
 
 ## IBC 2024
 
@@ -335,8 +395,14 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 - **Table 705.5** Fire-resistance rating requirements for exterior walls based on fire separation distance (hours): number or title; row `X_lt_5 all` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 I-A` → rH, rFMS, rOther = 3, 2, 1; row `5_le_X_lt_10 others` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 I-A_I-B` → rH, rFMS, rOther = 2, 1, 1; row `10_le_X_lt_30 II-B_V-B` → rH, rFMS, rOther = 1, 0, 0; row `10_le_X_lt_30 others` → rH, rFMS, rOther = 1, 1, 1; row `X_ge_30 all` → rH, rFMS, rOther = 0, 0, 0; note: load-bearing exterior walls also meet Table 601; group R-3 and U under 10 ft to 30 ft and some group B and R rows have footnote reductions; open-parking and fire-wall cases excluded
 - **Table 1604.3** Deflection limits: note: floors L/360 live, L/240 dead + live; roofs L/240 snow or roof live (L/360 plaster ceiling), L/180 total; note d: dry wood may use 0.5D in place of D; for a cantilever L is twice its length
 - **1605** Load combinations: change: refers to ASCE 7 combinations; IBC alternative allowable stress combinations dropped
+- **1610.1** Lateral pressures: note: a wall held at the top takes the at-rest load; one free to move and rotate at the top may take the active load. Exception: a foundation wall not more than 8 ft below grade and held at the top by a flexible diaphragm may take the active load
+- **Table 1610.1** Lateral soil load: row `GW_GP` → active, at_rest = 30, 60; row `GM` → active, at_rest = 40, 60; row `GC` → active, at_rest = 45, 60; row `SW_SP` → active, at_rest = 30, 60; row `SM` → active, at_rest = 45, 60; row `SM_SC` → active, at_rest = 45, 100; row `SC` → active, at_rest = 60, 100; row `ML` → active, at_rest = 45, 100; row `ML_CL` → active, at_rest = 60, 100; row `CL` → active, at_rest = 60, 100; note: psf per foot of depth, moist soil at optimum density, drained; OL, MH, CH and OH are unsuitable as backfill. The least design load unless a geotechnical investigation gives another
+- **1806.1** Load combinations: number or title
 - **Table 1806.2** Presumptive load-bearing values: note: clay and silt sliding uses cohesion 130 psf instead of a friction coefficient
+- **1809.4** Depth and width of footings: number or title
+- **1809.5** Frost protection: number or title
 - **2304.10** Connectors and fasteners: number or title
+- **2308.8.1** Floor joists: bearing: number or title; note: ends of joists bear at least 1 1/2 in. on wood or metal, 3 in. on masonry
 
 Computed differences from IBC 2021:
 
@@ -352,7 +418,7 @@ Scope: sections 1608.2.1 Utah ground snow loads and 1613.1.1 effective seismic w
 
 ## Utah IBC 2024
 
-Scope: section 1613.1.1 effective seismic weight snow; other Utah amendments outline later.
+Scope: section 1613.1.1 effective seismic weight snow; table 1807.1.6.4 empirical foundation walls; other Utah amendments outline later.
 
 - **1613.1.1** Effective seismic weight: number or title; note: where pf exceeds 45 psf, snow in W is (0.15 + 0.016(A-5)) pf, at least 0.15 pf; A is site elevation in thousands of feet; uniform on the plan, no drift or sliding; Risk Category II may be used for pf in this formula
 - withdrawn **1608.2.1**: Utah ground snow loads struck by H.B. 65 (2026): pg is the risk-targeted ASCE 7-22 value (ASCE Hazard Tool)
@@ -376,6 +442,12 @@ Scope: design stresses of Microllam LVL, Parallam PSL and TimberStrand LSL; make
 - **Table LVL** Microllam LVL design stresses, 100% load duration, dry service: row `Microllam-2.0E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 2600, 1895, 2510, 750, 285, 2000000, 1016535, 125000, 0.5, 0.136, 42, 1, 1
 - **Table PSL** Parallam PSL design stresses, 100% load duration, dry service: row `Parallam-2.2E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 2900, 2300, 2900, 625, 290, 2200000, 1118190, 137500, 0.5, 0.111, 45, 1, 1; row `Parallam-1.8E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 2400, 1995, 2500, 545, 190, 1800000, 914880, 112500, 0.5, 0.111, 45, 0, 1
 - **Table LSL** TimberStrand LSL design stresses, 100% load duration, dry service: row `TimberStrand-1.3E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 1700, 1300, 1835, 710, 425, 1300000, 660750, 81250, 0.5, 0.092, 42, 1, 1; row `TimberStrand-1.55E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 2325, 1290, 2170, 900, 310, 1550000, 787815, 96875, 0.5, 0.092, 42, 1, 0
+
+## Weyerhaeuser ESR-1153 2025
+
+Scope: reference design values of TJI 110, 210, 230, 360 and 560 joists, 9 1/2 to 16 in. deep; maker values, not a code.
+
+- **Table 3** TJI joist reference design values, normal load duration, dry service, no web stiffeners: row `tji110-0950` → d, bf, wt, M, EI, V, R175, R350, K = 9.5, 1.75, 2.3, 2500, 157000000, 1220, 910, 1220, 4.5; row `tji110-1178` → d, bf, wt, M, EI, V, R175, R350, K = 11.875, 1.75, 2.5, 3160, 267000000, 1560, 910, 1375, 4.5; row `tji110-1400` → d, bf, wt, M, EI, V, R175, R350, K = 14, 1.75, 2.8, 3740, 392000000, 1860, 910, 1375, 4.5; row `tji110-1600` → d, bf, wt, M, EI, V, R175, R350, K = 16, 1.75, 3, 4280, 535000000, 2145, 910, 1375, 4.5; row `tji210-0950` → d, bf, wt, M, EI, V, R175, R350, K = 9.5, 2.08, 2.6, 3000, 186000000, 1330, 1005, 1330, 4.5; row `tji210-1178` → d, bf, wt, M, EI, V, R175, R350, K = 11.875, 2.08, 2.8, 3795, 315000000, 1655, 1005, 1460, 4.5; row `tji210-1400` → d, bf, wt, M, EI, V, R175, R350, K = 14, 2.08, 3.1, 4490, 462000000, 1945, 1005, 1460, 4.5; row `tji210-1600` → d, bf, wt, M, EI, V, R175, R350, K = 16, 2.08, 3.3, 5140, 629000000, 2190, 1005, 1460, 4.5; row `tji230-0950` → d, bf, wt, M, EI, V, R175, R350, K = 9.5, 2.3, 2.7, 3330, 206000000, 1330, 1060, 1330, 4.5; row `tji230-1178` → d, bf, wt, M, EI, V, R175, R350, K = 11.875, 2.3, 3, 4215, 347000000, 1655, 1060, 1485, 4.5; row `tji230-1400` → d, bf, wt, M, EI, V, R175, R350, K = 14, 2.3, 3.3, 4990, 509000000, 1945, 1060, 1485, 4.5; row `tji230-1600` → d, bf, wt, M, EI, V, R175, R350, K = 16, 2.3, 3.5, 5710, 691000000, 2190, 1060, 1485, 4.5; row `tji360-0950` → d, bf, wt, M, EI, V, R175, R350, K = 9.5, 2.3, 2.7, 4790, 249000000, 1425, 1080, 1425, 4.5; row `tji360-1178` → d, bf, wt, M, EI, V, R175, R350, K = 11.875, 2.3, 3, 6180, 419000000, 1705, 1080, 1505, 4.5; row `tji360-1400` → d, bf, wt, M, EI, V, R175, R350, K = 14, 2.3, 3.3, 7335, 612000000, 1955, 1080, 1505, 4.5; row `tji360-1600` → d, bf, wt, M, EI, V, R175, R350, K = 16, 2.3, 3.5, 8405, 830000000, 2190, 1080, 1505, 4.5; row `tji560-0950` → d, bf, wt, M, EI, V, R175, R350, K = 9.5, 3.5, 3.6, 7355, 378000000, 1670, 1265, 1670, 5.3; row `tji560-1178` → d, bf, wt, M, EI, V, R175, R350, K = 11.875, 3.5, 4, 9500, 636000000, 2050, 1265, 1725, 5.3; row `tji560-1400` → d, bf, wt, M, EI, V, R175, R350, K = 14, 3.5, 4.2, 11275, 926000000, 2390, 1265, 1725, 5.3; row `tji560-1600` → d, bf, wt, M, EI, V, R175, R350, K = 16, 3.5, 4.5, 12925, 1252000000, 2710, 1265, 1725, 5.3
 
 ## Boise ESR-1040 2023
 

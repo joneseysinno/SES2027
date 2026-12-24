@@ -73,7 +73,7 @@
       }
     ],
     "own": {
-      "f_e": 0.9099999999999999,
+      "f_e": 0.91,
       "why": "redundancy factor 1.3, ASCE 7 12.3.4"
     },
     "portal_height_ft": null,
@@ -112,7 +112,7 @@
   },
   "outcome": {
     "result": {
-      "anchorage_ratio": 0.4517750069654743,
+      "anchorage_ratio": 0.45177500696547435,
       "aspect_ratio": 0.7346938775510204,
       "assumptions": [
         "ASD: 0.6W and 0.91E with allowables vn/2.0 (wind) and vn/2.8 (seismic), SDPWS 2021 4.1.4. The factors are the same in ASCE 7-16 and 7-22.",
@@ -131,7 +131,7 @@
           6,
           3
         ],
-        "ratio": 0.4517750069654743,
+        "ratio": 0.45177500696547435,
         "sill_in": 1.5,
         "spacing_in": 48.0
       },
@@ -144,7 +144,7 @@
       "end_off_in": 3.0,
       "ga_kip_in": 15.0,
       "governing_compression_lb": 2330.745712909465,
-      "governing_tension_lb": 895.2880187897207,
+      "governing_tension_lb": 895.2880187897209,
       "holdown": {
         "device": {
           "allow_seismic_lb": 1220.0,
@@ -156,10 +156,10 @@
           "old": false,
           "stretch_in": 0.114
         },
-        "ratio": 0.7338426383522301,
+        "ratio": 0.7338426383522303,
         "typed": false
       },
-      "holdown_ratio": 0.7338426383522301,
+      "holdown_ratio": 0.7338426383522303,
       "method": "segmented",
       "offers": [
         {
@@ -173,7 +173,7 @@
             "old": false,
             "stretch_in": 0.114
           },
-          "ratio": 0.7338426383522301,
+          "ratio": 0.7338426383522303,
           "typed": false
         },
         {
@@ -187,7 +187,7 @@
             "old": false,
             "stretch_in": 0.146
           },
-          "ratio": 0.6238940897489342,
+          "ratio": 0.6238940897489345,
           "typed": false
         },
         {
@@ -201,7 +201,7 @@
             "old": false,
             "stretch_in": 0.164
           },
-          "ratio": 0.33344060290119953,
+          "ratio": 0.3334406029011996,
           "typed": false
         }
       ],
@@ -212,15 +212,15 @@
           "allow_wind_plf": 283.88888888888886,
           "arm_ft": 3.25,
           "aspect": 2.5714285714285716,
-          "compression_lb": 1108.0625222437134,
-          "compression_seismic_lb": 1108.0625222437134,
+          "compression_lb": 1108.0625222437136,
+          "compression_seismic_lb": 1108.0625222437136,
           "compression_wind_lb": 1074.6928004761196,
           "factor": 0.7777777777777777,
           "index": 0,
-          "tension_lb": 772.0625222437136,
-          "tension_seismic_lb": 772.0625222437136,
+          "tension_lb": 772.0625222437138,
+          "tension_seismic_lb": 772.0625222437138,
           "tension_wind_lb": 738.6928004761195,
-          "unit_shear_seismic_plf": 91.07991102514505,
+          "unit_shear_seismic_plf": 91.07991102514507,
           "unit_shear_wind_plf": 89.21433655705995,
           "width_ft": 3.5
         },
@@ -234,10 +234,10 @@
           "compression_wind_lb": 2223.1578046047293,
           "factor": 1.0,
           "index": 1,
-          "tension_lb": 446.7457129094652,
-          "tension_seismic_lb": 446.7457129094652,
+          "tension_lb": 446.7457129094654,
+          "tension_seismic_lb": 446.7457129094654,
           "tension_wind_lb": 339.15780460472956,
-          "unit_shear_seismic_plf": 117.10274274661508,
+          "unit_shear_seismic_plf": 117.10274274661509,
           "unit_shear_wind_plf": 114.70414700193425,
           "width_ft": 19.625
         },
@@ -251,17 +251,17 @@
           "compression_wind_lb": 1456.9735402834249,
           "factor": 1.0,
           "index": 2,
-          "tension_lb": 895.2880187897207,
-          "tension_seismic_lb": 895.2880187897207,
+          "tension_lb": 895.2880187897209,
+          "tension_seismic_lb": 895.2880187897209,
           "tension_wind_lb": 844.9735402834249,
-          "unit_shear_seismic_plf": 117.10274274661508,
+          "unit_shear_seismic_plf": 117.10274274661509,
           "unit_shear_wind_plf": 114.70414700193425,
           "width_ft": 6.375
         }
       ],
       "plate_ratio": 0.22601170549425115,
       "portal": null,
-      "shear_ratio": 0.4491612050555099,
+      "shear_ratio": 0.44916120505550994,
       "steps": [
         {
           "check": null,
@@ -436,7 +436,7 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.4491612050555099,
+            "ratio": 0.44916120505550994,
             "text": "117.1 / 260.7 = 0.45"
           },
           "formula": "v ≤ v_allow = vn,adj / 2.8 × narrow-pier factor; v from 0.91E",
@@ -480,7 +480,7 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.7338426383522301,
+            "ratio": 0.7338426383522303,
             "text": "T / allowable = 0.73"
           },
           "formula": "T_wind ≤ allowable for wind; T_seis ≤ allowable for seismic",
@@ -501,7 +501,7 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.04536779258081082,
+            "ratio": 0.04536779258081083,
             "text": "T / T' = 0.05"
           },
           "formula": "Ft' = Ft CD CM Ct CF; T' = Ft' A_net",
@@ -593,7 +593,7 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.4517750069654743,
+            "ratio": 0.45177500696547435,
             "text": "117.1 / 259.2 = 0.45"
           },
           "formula": "v ≤ Z′ × 12 / s",
@@ -658,11 +658,11 @@
       ],
       "strap": null,
       "straps": [],
-      "tension_ratio": 0.04536779258081082,
+      "tension_ratio": 0.04536779258081083,
       "transfer": null,
       "v_allow_seismic_plf": 260.7142857142857,
       "v_allow_wind_plf": 365.0,
-      "v_seismic_plf": 117.10274274661508,
+      "v_seismic_plf": 117.10274274661509,
       "v_wind_plf": 114.70414700193425,
       "vn_plf": 730.0
     },
@@ -674,12 +674,12 @@
       },
       {
         "label": "Shear",
-        "ratio": 0.4491612050555099,
+        "ratio": 0.44916120505550994,
         "ok": true
       },
       {
         "label": "Tension",
-        "ratio": 0.04536779258081082,
+        "ratio": 0.04536779258081083,
         "ok": true
       },
       {
@@ -694,12 +694,12 @@
       },
       {
         "label": "Hold-down",
-        "ratio": 0.7338426383522301,
+        "ratio": 0.7338426383522303,
         "ok": true
       },
       {
         "label": "Anchorage",
-        "ratio": 0.4517750069654743,
+        "ratio": 0.45177500696547435,
         "ok": true
       },
       {

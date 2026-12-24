@@ -1382,21 +1382,23 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
         c["input"]["wind_lb"] = json!(wind);
         send(Method::PUT, format!("{path}?version={}", c["revision"]), Some(json!({ "title": c["title"], "input": c["input"] }))).await;
     };
+    // Overturning is on the arm from the hold-down to the far post (ADR 0150).
+    let arm = 12.0 - 3.5 / 12.0;
     load(&part["sheet"], 5000.0).await;
     // The wall above is still unknown, so the total is.
     d = send(Method::GET, base.clone(), None).await;
     let low = at(&d, "cast_strap");
-    near(&low["uplift"]["from"][0]["lb"], 0.6 * 5000.0 / 12.0 * 9.09375);
+    near(&low["uplift"]["from"][0]["lb"], 0.6 * 5000.0 * 9.09375 / arm);
     assert!(low["uplift"]["checked_lb"].is_null(), "{low}");
 
     d = send(Method::POST, format!("{base}/things/{}/wall-check", walls[1]), Some(json!({ "sheet": null }))).await;
     let upper = at(&d, "floor_strap")["uplift"]["from"][0]["sheet"].clone();
     load(&upper, 2000.0).await;
     d = send(Method::GET, base.clone(), None).await;
-    near(&at(&d, "floor_strap")["uplift"]["checked_lb"], 909.4);
+    near(&at(&d, "floor_strap")["uplift"]["checked_lb"], 0.6 * 2000.0 * 9.09375 / arm);
     // Both stories, and the upper one's shear over the depth of the floor.
     let low = at(&d, "cast_strap");
-    near(&low["uplift"]["checked_lb"], 2273.4 + 909.4 + 100.0 * (121.71875 / 12.0 - 9.09375));
+    near(&low["uplift"]["checked_lb"], 0.6 * 7000.0 * 9.09375 / arm + 100.0 * (121.71875 / 12.0 - 9.09375));
     assert_eq!(low["wrong"], json!([]), "{low}");
 
     // More than the strap holds is said.
@@ -1421,7 +1423,7 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
     let titles: std::collections::BTreeSet<_> = sheets.as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap()).collect();
     assert_eq!(titles.len(), 2, "each sheet has a title of its own: {sheets}");
     d = send(Method::POST, wall.clone(), of_upper(false)).await;
-    near(&at(&d, "floor_strap")["uplift"]["checked_lb"], 3.0 * 909.4);
+    near(&at(&d, "floor_strap")["uplift"]["checked_lb"], 0.6 * 6000.0 * 9.09375 / arm);
 
     // Not a sheet still on the example loads, nor another project's.
     let runs = format!("/api/calc/projects/{}/nodes", other["id"].as_str().unwrap());
