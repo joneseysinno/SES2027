@@ -28,4 +28,4 @@ corners of its openings. The sheet sizes the strap; nothing drew it.
 ## Not yet
 
 * Blocking is drawn as one board through the studs, not cut between them.
-* Openings are drawn in walls since ADR 0176.
+* Openings are drawn in walls since ADR 0177.

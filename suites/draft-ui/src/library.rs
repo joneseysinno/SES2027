@@ -119,7 +119,7 @@ pub struct Taken {
 /// The pictures after [`GENERIC`]'s: a door, a window, a plain opening.
 const DOOR: usize = GENERIC.len();
 
-/// A door, window or plain opening as the window places it (ADR 0176);
+/// A door, window or plain opening as the window places it (ADR 0177);
 /// None when its sizes are not plain lengths.
 fn opening(p: &ProtoDto) -> Option<Opening> {
     let text = |n: &str| p.values.iter().find(|v| v.name == n).map(|v| v.text.as_str());

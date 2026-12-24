@@ -1,4 +1,4 @@
-//! The opening tool (ADR 0176): a door or window follows the cursor along
+//! The opening tool (ADR 0177): a door or window follows the cursor along
 //! the wall it points at, with its distance to each end of the wall. A
 //! click puts it there; a typed distance puts it that far from the end it
 //! is nearer to.

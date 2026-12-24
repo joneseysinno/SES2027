@@ -183,7 +183,7 @@ pub fn HardwarePicker(
 }
 
 /// A drawn wall's own shear wall check: opened, started, or told to read the
-/// wall's openings (ADR 0176).
+/// wall's openings (ADR 0177).
 #[component]
 pub fn CheckOf(project: String, part: UpliftFromDto, on_changed: EventHandler<()>) -> Element {
     let api = use_api();

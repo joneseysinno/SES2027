@@ -569,7 +569,7 @@ impl DraftWindow {
         true
     }
 
-    /// What the opening tool places, and the walls it can go in (ADR 0176):
+    /// What the opening tool places, and the walls it can go in (ADR 0177):
     /// a [`ses_view::opening::Opening`] as JSON.
     pub fn set_opening(&self, json: &str) -> Result<(), JsValue> {
         let o = serde_json::from_str(json).map_err(|e| err(format!("opening did not read: {e}")))?;

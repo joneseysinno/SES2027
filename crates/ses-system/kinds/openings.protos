@@ -1,4 +1,4 @@
-# Doors, windows and plain openings, put in a drawn wall (ADR 0176).
+# Doors, windows and plain openings, put in a drawn wall (ADR 0177).
 #
 # `draw-by opening`: one click on a wall. `width`, `height` and `sill` are
 # the rough opening, between trimmers and up from the wall's bottom. The

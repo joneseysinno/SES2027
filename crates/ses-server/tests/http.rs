@@ -1504,7 +1504,7 @@ async fn a_shear_wall_check_fills_in_the_uplift_at_its_holdowns() {
     assert_eq!(straps(&d).await, 0);
 }
 
-/// ADR 0176: a door goes in a wall by one click, the wall frames itself
+/// ADR 0177: a door goes in a wall by one click, the wall frames itself
 /// round it, and the wall's shear wall sheet has the drawn openings.
 #[tokio::test]
 async fn openings_are_drawn_in_walls_and_their_check_follows() {

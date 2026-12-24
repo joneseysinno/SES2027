@@ -259,7 +259,7 @@ pub fn ThingPanel(
                     },
                 }
             }
-            // A door or window is by its wall's ends (ADR 0176). Its width,
+            // A door or window is by its wall's ends (ADR 0177). Its width,
             // height and sill are values of its own, below.
             if let (Some(long), Some(wide)) = (p.in_wall_in, p.length_in) {
                 for (label, now, start) in [("From the wall's start", at[0], true), ("To the wall's end", long - at[0] - wide, false)] {

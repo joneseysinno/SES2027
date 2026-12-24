@@ -59,7 +59,7 @@ fn corners(i: &WoodShearwallInput, r: &WoodShearwallResult) -> Option<CornerStra
 }
 
 /// What a sheet reads from its drawn wall: its size, and the openings in it
-/// (ADR 0176), which mean nothing without the size.
+/// (ADR 0177), which mean nothing without the size.
 fn reads_of(wall: NodeRef) -> Vec<ThingInput> {
     [("/length_ft", "size.x", true), ("/height_ft", "size.z", false), ("/openings", ses_ports::OPENINGS, false)]
         .map(|(field, reading, low)| ThingInput { field: field.into(), thing: wall, reading: reading.into(), unit: "ft".into(), low })

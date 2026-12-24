@@ -1,4 +1,4 @@
-//! Doors, windows and plain openings put in a drawn wall (ADR 0176).
+//! Doors, windows and plain openings put in a drawn wall (ADR 0177).
 
 use ses_ports::{NodeRef, Principal, SesError, SesResult};
 use ses_system::{Model, Thing, ThingId};

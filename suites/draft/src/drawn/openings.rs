@@ -1,4 +1,4 @@
-//! Doors, windows and plain openings in drawn walls (ADR 0176): where they
+//! Doors, windows and plain openings in drawn walls (ADR 0177): where they
 //! are in the wall, what their framing is, and the wall framed round them.
 //!
 //! An opening is placed on its wall's front face, hung from its head, so it

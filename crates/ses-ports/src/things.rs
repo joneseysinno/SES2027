@@ -67,7 +67,7 @@ pub struct Supplied {
 }
 
 /// The reading of a wall's openings, as a table of `x_ft`, `width_ft`,
-/// `sill_ft` and `height_ft` from the wall's start and bottom (ADR 0176).
+/// `sill_ft` and `height_ft` from the wall's start and bottom (ADR 0177).
 pub const OPENINGS: &str = "openings";
 
 /// Reads things for checks. The system store implements it.

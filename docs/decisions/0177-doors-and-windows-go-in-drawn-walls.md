@@ -1,4 +1,4 @@
-# 0176 Doors and windows go in drawn walls
+# 0177 Doors and windows go in drawn walls
 
 Status: Accepted 2026-12-23 (aj: "go", to placing a door or window in a wall,
 framing round it, and sending its size to the shear wall sheet). Follows

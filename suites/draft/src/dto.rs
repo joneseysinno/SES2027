@@ -631,7 +631,7 @@ pub struct ThingPropsDto {
     pub length_in: Option<f64>,
     #[serde(default)]
     pub turn: u8,
-    /// How long its wall is, for a door or window (ADR 0176): `at_in` is
+    /// How long its wall is, for a door or window (ADR 0177): `at_in` is
     /// then along the wall from its start, and the head's height.
     #[serde(default)]
     pub in_wall_in: Option<f64>,

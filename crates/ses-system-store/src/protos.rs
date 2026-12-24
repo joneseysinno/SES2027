@@ -1104,7 +1104,7 @@ pub fn draw_at(
     Ok((done.revision, ids))
 }
 
-/// Put an opening made from `proto` in `wall` (ADR 0176), its left edge
+/// Put an opening made from `proto` in `wall` (ADR 0177), its left edge
 /// `along` from the wall's start. It hangs from its head on the wall's
 /// front face and goes right through, so it moves with the wall.
 #[allow(clippy::too_many_arguments)]
@@ -1165,7 +1165,7 @@ fn sill_of(values: &[ValueOf]) -> SesResult<Length> {
     }
 }
 
-/// An opening in a wall is `draw-by opening` (ADR 0176).
+/// An opening in a wall is `draw-by opening` (ADR 0177).
 pub const OPENING: &str = "opening";
 
 /// One end of a connection: the thing, and its port the connection takes.
