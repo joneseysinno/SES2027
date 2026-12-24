@@ -16,7 +16,7 @@ use ses_ui::{
 use suite_draft::client;
 use suite_draft::scan::{
     AddFind, FindDto, FindPick, FindShape, KindChoice, Roles, ScanDto, ScanReview, ScanSummary,
-    OnSheet, ScanViewDto, SheetPick, SheetPiece, SheetSvg, Status, is_layout,
+    OnSheet, ScanViewDto, PieceResize, PieceSizes, SheetPick, SheetPiece, SheetSvg, Status, is_layout,
 };
 use suite_draft::scan::{chips, frame, notes, pieces};
 
@@ -906,6 +906,8 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
     let mut said = use_signal(Vec::<String>::new);
     let mut more = use_signal(|| false);
     let mut picked = use_signal(|| None::<String>);
+    // The sizes the picked piece can be, once asked for.
+    let mut sizes = use_signal(|| None::<(String, PieceSizes)>);
     let mut sheets = use_get::<Vec<SheetSvg>>(move || client::sheets(id, more()));
     let mut at = use_signal(|| 0usize);
     let list: Vec<SheetSvg> = match &*sheets.read() {
@@ -933,12 +935,36 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
         }
     };
     let pick = {
-        let key = sheet.key.clone();
+        let (api, key) = (api.clone(), sheet.key.clone());
         move |piece: String, show: Option<bool>| {
             let (api, sheet) = (api.clone(), key.clone());
             action.run(async move {
                 client::pick_on_sheet(&api, id, &SheetPick { sheet, piece, show }).await?;
                 picked.set(None);
+                sheets.restart();
+                Ok(())
+            });
+        }
+    };
+    let ask_sizes = {
+        let api = api.clone();
+        move |piece: String| {
+            let api = api.clone();
+            action.run(async move {
+                let s = client::piece_sizes(&api, id, &piece).await?;
+                sizes.set(Some((piece, s)));
+                Ok(())
+            });
+        }
+    };
+    let resize = {
+        let api = api.clone();
+        move |piece: String, size: Option<String>| {
+            let api = api.clone();
+            action.run(async move {
+                client::resize_piece(&api, id, &PieceResize { piece: piece.clone(), size }).await?;
+                let s = client::piece_sizes(&api, id, &piece).await?;
+                sizes.set(Some((piece, s)));
                 sheets.restart();
                 Ok(())
             });
@@ -965,6 +991,7 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
     };
     let hidden: Vec<SheetPiece> = sheet.pieces.iter().filter(|p| p.on == OnSheet::Hidden).cloned().collect();
     let card = picked().and_then(|n| sheet.pieces.iter().find(|p| p.id == n && p.on != OnSheet::Hidden).cloned());
+    let offered = card.as_ref().and_then(|c| sizes().filter(|(p, _)| *p == c.id));
     rsx! {
         div { class: "sc-tabs",
             for (k, s) in list.iter().enumerate() {
@@ -1000,6 +1027,41 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
                         // One a person showed goes back to not being there.
                         move |_| pick(c.id.clone(), if c.on == OnSheet::Shown { None } else { Some(false) })
                     }, "Hide on this sheet" }
+                    if !c.check.is_empty() && offered.is_none() {
+                        Button { small: true, disabled: action.busy(), onclick: {
+                            let (ask, id) = (ask_sizes.clone(), c.id.clone());
+                            move |_| ask(id.clone())
+                        }, "Change size" }
+                    }
+                }
+            }
+        }
+        if let Some((piece, s)) = offered {
+            p { class: "muted",
+                "Changes the analysis sheet \"{s.sheet}\""
+                if s.pieces > 1 { ", so all {s.pieces} pieces it sizes change" }
+                "."
+                if s.follows == Some(true) { " It follows the lightest that works until you pick one." }
+                if s.stale { " The drawing has moved since it ran: press Run member checks for the ratios as drawn." }
+            }
+            div { class: "sc-tools",
+                if s.follows == Some(false) {
+                    button { class: "dw-chip", disabled: action.busy(), onclick: {
+                        let (resize, piece) = (resize.clone(), piece.clone());
+                        move |_| resize(piece.clone(), None)
+                    }, "Lightest that works" }
+                }
+                for o in s.sizes.iter().filter(|o| o.works || o.size == s.now) {
+                    button { key: "{o.size}", class: if o.size == s.now { "dw-chip on" } else { "dw-chip" }, disabled: action.busy(), onclick: {
+                        let (resize, piece, size) = (resize.clone(), piece.clone(), o.size.clone());
+                        move |_| resize(piece.clone(), Some(size.clone()))
+                    },
+                        if o.works { "{o.size}: {o.ratio:.2} {o.governs.to_lowercase()}" } else { "{o.size}: {o.ratio:.2} {o.governs.to_lowercase()}, does not work" }
+                    }
+                }
+                {
+                    let fail = s.sizes.iter().filter(|o| !o.works && o.size != s.now).count();
+                    rsx! { if fail > 0 { span { class: "muted", "Sizes tried that do not work: {fail}" } } }
                 }
             }
         }

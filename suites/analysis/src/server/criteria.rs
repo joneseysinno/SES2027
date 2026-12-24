@@ -965,7 +965,12 @@ fn save_building(
     // Force flows follow the relationships (the library's flow rules), so a
     // post that bears on a footing passes its load to it.
     let rules = ses_system::builtin_flow_rules().map_err(SesError::Internal)?;
-    let flows = ses_system::derive_flows(&model, &rules);
+    let mut flows = ses_system::derive_flows(&model, &rules);
+    // The rules' flows leave by `out`. The rest were drawn (a post on its
+    // pad, ADR 0164) and stay as they are.
+    let stays = |f: &ses_system::Flow| f.from.name != "out" && model.get(&f.from.thing).is_some() && f.to.iter().all(|t| model.get(&t.thing).is_some());
+    let drawn: Vec<ses_system::Flow> = saved.flows.iter().filter(|f| stays(f) && !flows.iter().any(|d| d.from.thing == f.from.thing && d.quantity == f.quantity)).cloned().collect();
+    flows.extend(drawn);
     store.save_then(&who, project, saved.revision, Some(&root), &model, &flows, |ids| {
         let mut ops = ops;
         let node_of = |mark: &str| {

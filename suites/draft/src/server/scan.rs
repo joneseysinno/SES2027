@@ -1582,13 +1582,7 @@ impl DraftService {
                 ("view", t.view)
             }
             None => {
-                let built = self.others(id, kinds::BUILT, "scan", "thing")?.first().map(|(t, _)| ThingId::new(t.to_string()));
-                let model = self.system().load(p, project)?.model;
-                let thing = ThingId::new(pick.piece.clone());
-                if !built.is_some_and(|b| model.get(&thing).is_some() && model.within(&thing, &b)) {
-                    return Err(bad("That is not a piece of what this drawing set built."));
-                }
-                ("piece", pick.piece.parse().map_err(|_| bad("That is not a piece of what this drawing set built."))?)
+                ("piece", self.built_piece(p, id, &pick.piece)?)
             }
         };
         let mut ops: Vec<Op> = self
@@ -1608,6 +1602,58 @@ impl DraftService {
         }
         if !ops.is_empty() {
             self.graph.apply(ops)?;
+        }
+        Ok(())
+    }
+
+    /// A piece named on a sheet, when this set built it.
+    fn built_piece(&self, p: &Principal, id: NodeRef, piece: &str) -> SesResult<NodeRef> {
+        let no = || bad("That is not a piece of what this drawing set built.");
+        let built = self.others(id, kinds::BUILT, "scan", "thing")?.first().map(|(t, _)| ThingId::new(t.to_string())).ok_or_else(no)?;
+        let model = self.system().load(p, self.scan_project(id)?)?.model;
+        let thing = ThingId::new(piece);
+        if model.get(&thing).is_none() || !model.within(&thing, &built) {
+            return Err(no());
+        }
+        piece.parse().map_err(|_| no())
+    }
+
+    /// The analysis sheet that sizes a piece, and the sizes it offers.
+    fn sizing(&self, p: &Principal, id: NodeRef, piece: &str) -> SesResult<(ses_ports::MemberCheck, ses_ports::Sizes)> {
+        let thing = self.built_piece(p, id, piece)?;
+        let checks = self.members.checks(thing)?;
+        if checks.is_empty() {
+            return Err(bad("No analysis sheet sizes this piece yet. Press Run member checks first."));
+        }
+        for c in checks {
+            if let Some(s) = self.members.sizes(p, c.sheet)? {
+                return Ok((c, s));
+            }
+        }
+        Err(bad("The analysis sheet of this piece has no one size to change. Change it on that sheet."))
+    }
+
+    /// The sizes a piece on a sheet can be (ADR 0172).
+    pub fn piece_sizes(&self, p: &Principal, id: NodeRef, piece: &str) -> SesResult<crate::scan::PieceSizes> {
+        self.access(p, self.scan_project(id)?)?;
+        let (check, s) = self.sizing(p, id, piece)?;
+        let drawn = self.drawn(p, id)?;
+        let pieces = drawn.checks.values().filter(|c| c.iter().any(|c| c.sheet == check.sheet)).count();
+        let sizes = s.choices.into_iter().map(|c| crate::scan::PieceSize { size: c.size, ratio: c.ratio, governs: c.governs, works: c.passes }).collect();
+        Ok(crate::scan::PieceSizes { sheet: s.title, pieces, now: s.now, follows: s.follows, stale: check.stale, sizes })
+    }
+
+    /// Change a piece's size on the sheet: it is changed on its analysis
+    /// sheet, which every drawing of it reads (ADR 0172).
+    pub fn resize_piece(&self, p: &Principal, id: NodeRef, body: &crate::scan::PieceResize) -> SesResult<()> {
+        self.edit_access(p, self.scan_project(id)?)?;
+        let (check, _) = self.sizing(p, id, &body.piece)?;
+        let stale = |s: &Self| -> SesResult<std::collections::BTreeSet<NodeRef>> { Ok(s.drawn(p, id)?.checks.values().flatten().filter(|c| c.stale).map(|c| c.sheet).collect()) };
+        let before = stale(self)?;
+        self.members.resize(p, check.sheet, body.size.as_deref())?;
+        // What it passes its load to runs again: the pad under a post.
+        for sheet in stale(self)?.difference(&before) {
+            self.members.refresh(p, *sheet)?;
         }
         Ok(())
     }
