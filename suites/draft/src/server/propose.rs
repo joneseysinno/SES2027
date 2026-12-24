@@ -233,7 +233,11 @@ impl DraftService {
         right: bool,
         revision: u64,
     ) -> SesResult<DrawnDto> {
-        self.journaled(p, project, || {
+        self.journaled(p, project, || self.check_proposed_now(p, project, thing, right, revision))
+    }
+
+    pub(super) fn check_proposed_now(&self, p: &Principal, project: NodeRef, thing: &str, right: bool, revision: u64) -> SesResult<DrawnDto> {
+        {
             self.edit_access(p, project)?;
             let node: NodeRef = thing
                 .parse()
@@ -296,7 +300,7 @@ impl DraftService {
             } else {
                 self.delete_thing_now(p, project, thing, revision)
             }
-        })
+        }
     }
 }
 

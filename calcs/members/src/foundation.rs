@@ -159,14 +159,15 @@ impl Method for FoundationCalc {
         g.list()
     }
 
+    /// A sheet that follows takes the least concrete that works (ADR 0179).
+    fn follow(&self, inputs: Inputs<'_>, _tries: Option<&[Value]>) -> Option<Value> {
+        let input = with_project(&inputs).ok().filter(|i| i.follow)?;
+        let best = ses_concrete::footing::optimize(&input)?.pick;
+        (best != input.pick()).then(|| serde_json::to_value(input.with_pick(&best)).ok()).flatten()
+    }
+
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let mut input: FootingInput = inputs.parse()?;
-        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
-            input.asce7 = k;
-        }
-        for rows in [&mut input.areas, &mut input.lines, &mut input.axial, &mut input.shears, &mut input.moments] {
-            crate::wood_column::refresh(rows, &inputs);
-        }
+        let input = with_project(&inputs)?;
         let result = check_and_optimize(&input).map_err(CalcError::Invalid)?;
         let gov = governing(&result);
         let mut out = Outcome::of(&result)?.governing(gov).passes(result.passes);
@@ -219,6 +220,7 @@ impl Method for FoundationCalc {
     fn edit(&self, input: &mut Value, path: &str, value: Value) {
         let was = input.pointer(path).cloned();
         ses_calc::schema::set(input, path, value.clone());
+        crate::keep_typed(input, path, CHOICE);
         if path != "/kind" || was.as_ref() == Some(&value) {
             return;
         }
@@ -231,6 +233,17 @@ impl Method for FoundationCalc {
             ses_calc::schema::set(input, p, json!(v));
         }
     }
+}
+
+fn with_project(inputs: &Inputs<'_>) -> Result<FootingInput, CalcError> {
+    let mut input: FootingInput = inputs.parse()?;
+    if let Some(k) = ses_criteria::bound_asce7(inputs) {
+        input.asce7 = k;
+    }
+    for rows in [&mut input.areas, &mut input.lines, &mut input.axial, &mut input.shears, &mut input.moments] {
+        crate::wood_column::refresh(rows, inputs);
+    }
+    Ok(input)
 }
 
 /// What each blank box means, and what the sheet works out.

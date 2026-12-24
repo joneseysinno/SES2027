@@ -24,7 +24,7 @@ use suite_analysis::dto::RunDto;
 
 use super::history::HistoryRestore;
 use super::load_entry::{LoadEntries, load_list};
-use super::options::{OptionsPod, Ran, SizePicker, SizeRow, trade, use_picked};
+use super::options::{FollowNote, OptionsPod, Ran, SizePicker, SizeRow, trade, use_picked};
 use super::page_save::use_page_save;
 use super::ratios::chips;
 use super::report::{SheetDoc, work_steps};
@@ -92,6 +92,17 @@ pub fn FootingWorkbench(seed: Option<RunDto>) -> Element {
 
     let asce7 = super::criteria_save::use_project_asce7();
     let preview = use_sheet(generation, move || check_and_optimize(&FootingInput { asce7: asce7(), ..inp() }));
+    // A sheet that follows takes the smallest that works (ADR 0179).
+    {
+        let save = save.clone();
+        use_effect(move || {
+            let Some(o) = preview().ok().and_then(|r| r.optimized) else { return };
+            let now = inp.peek().clone();
+            if now.follow && save.locked().is_empty() && now.pick() != o.pick {
+                inp.set(now.with_pick(&o.pick));
+            }
+        });
+    }
     let i = inp();
     let live: Option<FootingResult> = preview().ok();
     let preview_error = preview().err();
@@ -133,8 +144,9 @@ pub fn FootingWorkbench(seed: Option<RunDto>) -> Element {
             let alts = alts.clone();
             move |choice: Value| {
                 let before = serde_json::to_value(&*inp.peek()).unwrap_or_default();
-                let Ok(next) = serde_json::from_value::<FootingInput>(FoundationCalc.with_choice(&before, &choice)) else { return };
+                let Ok(mut next) = serde_json::from_value::<FootingInput>(FoundationCalc.with_choice(&before, &choice)) else { return };
                 trade(alts.as_ref(), FoundationCalc.choice(&before), choice);
+                next.follow = false;
                 inp.set(next);
                 bump_generation(generation);
             }
@@ -158,6 +170,13 @@ pub fn FootingWorkbench(seed: Option<RunDto>) -> Element {
             })
             .collect();
         rsx! {
+            FollowNote {
+                following: i.follow,
+                on_follow: move |_| {
+                    inp.write().follow = true;
+                    bump_generation(generation);
+                },
+            }
             SizePicker {
                 head: ["Concrete, ft³"].map(String::from).to_vec(),
                 rows,

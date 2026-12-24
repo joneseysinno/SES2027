@@ -200,12 +200,14 @@ mod tests {
             length_in: 198.0,
             uniform: vec![
                 Uniform {
+                    area: None,
                     load: "dead".into(),
                     plf: plf * 0.25,
                     from: ThingId::new("f"),
                     why: "floor".into(),
                 },
                 Uniform {
+                    area: None,
                     load: "live".into(),
                     plf,
                     from: ThingId::new("f"),
@@ -239,6 +241,7 @@ mod tests {
             length_in: 108.0,
             points: vec![
                 Point {
+                    area: None,
                     load: "dead".into(),
                     lb: 2000.0,
                     at_in: 108.0,
@@ -246,6 +249,7 @@ mod tests {
                     why: "beam".into(),
                 },
                 Point {
+                    area: None,
                     load: "live".into(),
                     lb: 6000.0,
                     at_in: 108.0,

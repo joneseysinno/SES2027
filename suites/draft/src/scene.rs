@@ -1010,6 +1010,70 @@ pub fn add_corners(scene: &mut Scene, wall: &str, laid: &crate::drawn::corners::
     }
 }
 
+/// A verified thing (ADR 0179): who verified it and what its sheets say, and
+/// its box at the size they settled on. A beam keeps its bottom, a footing
+/// its top, and both keep the line they were drawn on.
+pub fn add_verified(scene: &mut Scene, key: &str, v: &crate::dto::VerifiedDto, size: Option<crate::drawn::Sized>) {
+    use crate::drawn::Sized;
+    if let Some(a) = scene.about.iter_mut().find(|a| a.key == key) {
+        a.facts.push(("verified".into(), v.again.clone().unwrap_or_else(|| format!("by {}", v.by))));
+        for c in &v.sheets {
+            a.facts.push((c.title.clone(), c.not_ready.clone().or_else(|| c.size.clone()).unwrap_or_default()));
+        }
+    }
+    let (Some(size), Some(n)) = (size, scene.nodes.iter_mut().find(|n| n.key == key)) else { return };
+    // Its box as drawn, in its own frame.
+    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for p in n.pieces.iter().filter(|p| !p.cut) {
+        if let Prim::Box { half } = &p.prim {
+            let c = p.at.pos.q().to_array();
+            for k in 0..3 {
+                let h = half[k].quanta() as f64;
+                (lo[k], hi[k]) = (lo[k].min(c[k] - h), hi[k].max(c[k] + h));
+            }
+        }
+    }
+    if lo[0] > hi[0] {
+        return;
+    }
+    let up_in = (n.frame.rot.inverse() * DVec3::Z).to_array();
+    let up = (0..3).max_by(|a, b| up_in[*a].abs().total_cmp(&up_in[*b].abs())).unwrap_or(2);
+    let (a, b) = ((up + 1) % 3, (up + 2) % 3);
+    let (long, across) = if hi[a] - lo[a] >= hi[b] - lo[b] { (a, b) } else { (b, a) };
+    let q = |v: f64| v * Length::inches(1).quanta() as f64;
+    // One direction: about its middle, or holding its top or its bottom.
+    let mut set = |k: usize, v: f64, top: Option<bool>| match top.map(|top| top == (up_in[k] > 0.0)) {
+        None => {
+            let mid = (lo[k] + hi[k]) / 2.0;
+            (lo[k], hi[k]) = (mid - q(v) / 2.0, mid + q(v) / 2.0);
+        }
+        Some(true) => lo[k] = hi[k] - q(v),
+        Some(false) => hi[k] = lo[k] + q(v),
+    };
+    match size {
+        Sized::Beam([b, d]) => {
+            set(across, b, None);
+            set(up, d, Some(false));
+        }
+        Sized::Post([b, d]) => {
+            set(across, b, None);
+            set(long, d, None);
+        }
+        Sized::Footing { plan: (w, l), thick } => {
+            set(across, w, None);
+            if let Some(l) = l {
+                set(long, l, None);
+            }
+            set(up, thick, Some(true));
+        }
+    }
+    let half = [0, 1, 2].map(|k| len_q((hi[k] - lo[k]) / 2.0));
+    let mid = DVec3::from_array([0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0));
+    n.pieces = vec![Piece::add(Prim::Box { half }, Frame::new(DQuat::IDENTITY, LVec3::from_q(mid)))];
+    // Sized, it is no longer see-through.
+    n.tone = if matches!(size, Sized::Footing { .. }) { Tone::Concrete } else { Tone::Wood };
+}
+
 /// Draw a detail's holdowns or straps on its wall (ADR 0135): steel as the
 /// connection itself, so a click picks the detail, and the end posts as
 /// wood.

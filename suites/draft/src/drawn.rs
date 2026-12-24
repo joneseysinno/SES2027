@@ -41,6 +41,17 @@ pub fn may_join_system(kind: &str) -> bool {
     )
 }
 
+/// How a thing is drawn once its sheet has sized it, inches (ADR 0179).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sized {
+    /// Across and up.
+    Beam([f64; 2]),
+    /// Narrow and wide side.
+    Post([f64; 2]),
+    /// Across a wall, or both ways, and thick.
+    Footing { plan: (f64, Option<f64>), thick: f64 },
+}
+
 /// A level is a plate this thin; its top face is the datum. One quantum
 /// would do, but a sixteenth reads in a list of sizes.
 pub fn level_thickness() -> Length {

@@ -64,6 +64,8 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/things/{thing}/delete", post(delete_thing))
         .route("/projects/{id}/drawn/things/{thing}/handle", post(drag_handle))
         .route("/projects/{id}/drawn/things/{thing}/sizes", post(keep_sizes))
+        .route("/projects/{id}/drawn/things/{thing}/verify", post(verify_thing))
+        .route("/projects/{id}/drawn/things/{thing}/size", get(thing_sizes).post(resize_thing))
         .route("/projects/{id}/drawn/undo", post(drawn_undo))
         .route("/projects/{id}/drawn/propose", post(propose_scan))
         .route("/projects/{id}/drawn/underlay", get(drawn_underlay))
@@ -590,6 +592,32 @@ async fn keep_sizes(
     Json(body): Json<crate::dto::KeepSizesRequest>,
 ) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.keep_sizes(&p, project, &thing, body)).await
+}
+
+async fn verify_thing(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<crate::dto::VerifyRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.verify_thing(&p, project, &thing, body)).await
+}
+
+async fn thing_sizes(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+) -> Result<Json<crate::scan::PieceSizes>, SesError> {
+    blocking(s, move |svc| svc.thing_sizes(&p, project, &thing)).await
+}
+
+async fn resize_thing(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<crate::dto::ResizeThing>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.resize_thing(&p, project, &thing, body.size.as_deref())).await
 }
 
 async fn set_system(

@@ -515,7 +515,7 @@ mod tests {
             ],
         };
         let solved = ses_system::solve(&model, &ses_system::builtin().unwrap());
-        let check = |size: &str, plan_in| MemberCheck { sheet: NodeRef::new(1, 1), title: String::new(), size: Some(size.into()), ratio: Some(0.5), passes: Some(true), stale: false, not_ready: None, plan_in };
+        let check = |size: &str, plan_in| MemberCheck { sheet: NodeRef::new(1, 1), title: String::new(), size: Some(size.into()), ratio: Some(0.5), passes: Some(true), stale: false, not_ready: None, plan_in, section_in: None, thick_in: None };
         let of = |n: u128, id: &str, c: MemberCheck| ((NodeRef::new(2, n), ThingId::new(id)), (NodeRef::new(2, n), vec![c]));
         let (things, checks) = [of(1, "pad", check("", Some((36.0, Some(36.0))))), of(2, "strip", check("", Some((24.0, None)))), of(3, "post", check("6x8 DF-L No.2", None))].into_iter().unzip();
         let drawn = Drawn { made: BTreeMap::new(), checks, model, solved, things, picks: BTreeMap::new(), preview: false, unchecked: BTreeSet::new() };

@@ -329,6 +329,21 @@ impl CalcStore {
         Ok(())
     }
 
+    /// Have a sheet check `thing` as it checks `like`: in the same role and
+    /// reading the same of it. A sheet that cannot run on both keeps `like`.
+    pub fn cover_like(&self, p: &Principal, id: NodeRef, like: NodeRef, thing: NodeRef) -> SesResult<()> {
+        if !self.covering(id, thing)?.is_empty() {
+            return Ok(());
+        }
+        let edges = self.graph.edges_at(&id, Some(kinds::CHECK_OF))?;
+        let role = edges.iter().find(|e| e.role("check") == Some(id) && e.role("thing") == Some(like)).and_then(|e| e.attr("role")).unwrap_or_default().to_string();
+        let reads: Vec<ThingInput> = self.reads_of(id)?.into_iter().filter(|r| r.thing == like).map(|r| ThingInput { thing, ..r }).collect();
+        self.cover(p, id, &CheckOf { thing, role })?;
+        self.read_also(p, id, thing, reads).inspect_err(|_| {
+            let _ = self.uncover(p, id, thing);
+        })
+    }
+
     /// Take `thing` off a sheet, with what the sheet reads from it.
     pub fn uncover(&self, p: &Principal, id: NodeRef, thing: NodeRef) -> SesResult<()> {
         let rec = self.may_cover(p, id, thing)?;

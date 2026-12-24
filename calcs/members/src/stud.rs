@@ -97,16 +97,23 @@ impl Method for WallStudCalc {
         serde_json::to_value(StudInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
+    /// What the drawing works out goes in with the typed areas.
+    fn fill(&self, input: &mut Value, path: &str, value: Value) -> bool {
+        if path == ses_calc::loads::DRAWN_LOADS {
+            return ses_calc::loads::put_drawn(input, "/areas", value);
+        }
+        ses_calc::schema::set(input, path, value)
+    }
+
+    /// A sheet that follows takes the lightest stud and spacing that work (ADR 0179).
+    fn follow(&self, inputs: Inputs<'_>, _tries: Option<&[Value]>) -> Option<Value> {
+        let input = with_project(&inputs).ok().filter(|i| i.follow)?;
+        let best = ses_wood::stud::optimize(&input)?.pick;
+        (best != ses_wood::stud::StudPick { nominal: input.nominal, spacing_in: input.spacing_in }).then(|| serde_json::to_value(input.with_pick(&best)).ok()).flatten()
+    }
+
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let mut input: StudInput = inputs.parse()?;
-        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
-            input.asce7 = k;
-        }
-        if !input.wind_block.is_empty() && inputs.bound.get("criteria").is_some_and(|c| !c.is_null()) {
-            follow_wind(&mut input, &inputs.port::<ses_criteria::DesignCriteria>("criteria")?).map_err(CalcError::Invalid)?;
-        }
-        crate::wood_column::refresh(&mut input.areas, &inputs);
-        crate::wood_column::refresh(&mut input.lines, &inputs);
+        let input = with_project(&inputs)?;
         let r = check_stud(&input).map_err(CalcError::Invalid)?;
         let gov = governing(&r);
         Ok(Outcome::of(&r)?.governing(gov).passes(r.passes))
@@ -167,6 +174,7 @@ impl Method for WallStudCalc {
     /// A value of the engineer's goes with the stud it was typed for.
     fn edit(&self, input: &mut Value, path: &str, value: Value) {
         ses_calc::schema::set(input, path, value);
+        crate::keep_typed(input, path, CHOICE);
         if let Some(field) = path.strip_prefix("/own/")
             && let Ok(mut i) = serde_json::from_value::<StudInput>(input.clone())
         {
@@ -176,6 +184,19 @@ impl Method for WallStudCalc {
             }
         }
     }
+}
+
+fn with_project(inputs: &Inputs<'_>) -> Result<StudInput, CalcError> {
+    let mut input: StudInput = inputs.parse()?;
+    if let Some(k) = ses_criteria::bound_asce7(inputs) {
+        input.asce7 = k;
+    }
+    if !input.wind_block.is_empty() && inputs.bound.get("criteria").is_some_and(|c| !c.is_null()) {
+        follow_wind(&mut input, &inputs.port::<ses_criteria::DesignCriteria>("criteria")?).map_err(CalcError::Invalid)?;
+    }
+    crate::wood_column::refresh(&mut input.areas, inputs);
+    crate::wood_column::refresh(&mut input.lines, inputs);
+    Ok(input)
 }
 
 /// A stored run: its input, with the wind line its result was worked with.

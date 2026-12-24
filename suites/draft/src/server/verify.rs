@@ -1,0 +1,612 @@
+//! Things an engineer has verified in the 3D window (ADR 0179), and what
+//! follows: they join their systems, get their analysis sheets, and are
+//! drawn at the size those sheets settle on.
+//!
+//! The 3D window is the source of truth: a find accepted on the PDF check
+//! screen is read right, not verified. The mark is an edge from the thing to
+//! the engineer, so the thing's own record does not change and no check goes
+//! stale. It keeps what the thing was: moved since, it is no longer the
+//! thing the engineer looked at, and its size is not drawn until they look
+//! again. Sizes are read from the sheets each time and never copied.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ses_ports::{Edge, Endpoint, Marked, MemberCheck, NewEdge, NodeRef, Op, Principal, SesError, SesResult, SystemFunction};
+use ses_system::{Meaning, Model, Solved, Thing, ThingId};
+
+use super::DraftService;
+use crate::drawn::loads::{Area, Loads, loads, over_opening};
+use crate::drawn::{self, Sized, openings};
+use crate::dto::{DrawnDto, SizedDto, VerifiedDto, VerifyRequest};
+use crate::kinds;
+use crate::scan::{PieceSize, PieceSizes};
+
+fn bad(m: impl Into<String>) -> SesError {
+    SesError::Invalid(m.into())
+}
+
+fn kind_is(t: &Thing, words: &[&str]) -> bool {
+    words.iter().any(|w| t.kind.as_str().contains(w))
+}
+
+fn is_beam(t: &Thing) -> bool {
+    kind_is(t, &["beam", "header"])
+}
+
+fn is_post(t: &Thing) -> bool {
+    kind_is(t, &["column", "post"])
+}
+
+fn is_footing(t: &Thing) -> bool {
+    kind_is(t, &["footing"])
+}
+
+fn is_wall(t: &Thing) -> bool {
+    t.kind.as_str().split('/').next() == Some("wall")
+}
+
+/// Where a thing is and how long, as text. Not its section: that is the
+/// sheet's to pick.
+fn shape_text(t: &Thing) -> String {
+    let s = t.body.sizes();
+    let size = if is_beam(t) || is_post(t) {
+        format!("{}", s.iter().max().map_or(0, |l| l.quanta()))
+    } else if is_footing(t) {
+        String::new()
+    } else {
+        s.map(|l| l.quanta().to_string()).join(",")
+    };
+    let at = t.place.as_ref().map(|p| format!("{} {} {},{} {} {} {}", p.on, p.face, p.at[0].quanta(), p.at[1].quanta(), p.gap.quanta(), p.turn, p.flip)).unwrap_or_default();
+    format!("{}|{at}|{size}", t.kind)
+}
+
+/// The drawn model, solved once.
+struct Look<'a> {
+    sub: &'a Model,
+    solved: Solved,
+    /// One pound a square foot of each surface, by its id: what a thing
+    /// carries as drawn, whatever the criteria weigh it at.
+    unit: Vec<Area>,
+}
+
+impl Look<'_> {
+    fn new<'a>(s: &DraftService, project: NodeRef, sub: &'a Model) -> SesResult<Look<'a>> {
+        let unit = s.areas_of(project)?.into_iter().map(|a| Area { psf: vec![(a.id.clone(), 1.0)], ..a }).collect();
+        Ok(Look { sub, solved: ses_system::solve(sub, &s.kind_library()), unit })
+    }
+
+    fn loads(&self, id: &ThingId) -> Loads {
+        let hole = self.sub.get(id).is_some_and(|t| crate::scene::is_hole(t.kind.as_str()));
+        if hole { over_opening(self.sub, &self.solved, &self.unit, id).unwrap_or_default() } else { loads(self.sub, &self.solved, &self.unit, id) }
+    }
+
+    /// Whether a calculation for `b` holds for `a`: no longer, and no more
+    /// of any load anywhere.
+    fn covers(&self, b: &ThingId, a: &ThingId) -> bool {
+        let sums = |l: &Loads| {
+            let mut spread: BTreeMap<String, f64> = BTreeMap::new();
+            let mut spots: BTreeMap<(i64, String), f64> = BTreeMap::new();
+            for u in &l.uniform {
+                *spread.entry(u.load.clone()).or_default() += u.plf;
+            }
+            for q in &l.points {
+                *spots.entry(((q.at_in - l.first_in).round() as i64, q.load.clone())).or_default() += q.lb;
+            }
+            (spread, spots)
+        };
+        let (la, lb) = (self.loads(a), self.loads(b));
+        let ((sa, pa), (sb, pb)) = (sums(&la), sums(&lb));
+        let post = self.sub.get(a).is_some_and(|t| is_post(t) || is_footing(t));
+        // A point load covers only one at the same place on the same span; on
+        // a post every load is at its top.
+        let spots = if post {
+            let all = |p: &BTreeMap<(i64, String), f64>, k: &str| p.iter().filter(|((_, l), _)| l == k).map(|(_, v)| v).sum::<f64>();
+            pa.keys().all(|(_, k)| all(&pa, k) <= all(&pb, k) * 1.001 + 0.5)
+        } else {
+            pa.is_empty() || ((la.span_in - lb.span_in).abs() < 0.1 && pa.iter().all(|(k, v)| *v <= pb.get(k).copied().unwrap_or(0.0) * 1.001 + 0.5))
+        };
+        let high = |l: &Loads| if post { l.length_in } else { l.span_in };
+        let wall = self.sub.get(a).is_some_and(is_wall);
+        (wall || high(&la) <= high(&lb) + 0.1) && spots && sa.iter().all(|(k, v)| *v <= sb.get(k).copied().unwrap_or(0.0) * 1.001 + 0.05)
+    }
+
+    fn one_covers(&self, all: &[ThingId]) -> bool {
+        all.iter().any(|b| all.iter().all(|a| a == b || self.covers(b, a)))
+    }
+
+    fn all_same(&self, all: &[ThingId]) -> bool {
+        all.iter().all(|b| all.iter().all(|a| a == b || self.covers(b, a)))
+    }
+
+    /// What `id` carries, as text: when it differs, its sheets run again.
+    fn load_text(&self, id: &ThingId) -> String {
+        let l = self.loads(id);
+        let mut out = vec![format!("{:.0} {:.0} {:.0}", l.span_in, l.length_in, l.first_in)];
+        out.extend(l.uniform.iter().map(|u| format!("{} {:.1}", u.from, u.plf)));
+        out.extend(l.points.iter().map(|p| format!("{} {:.0} at {:.0}", p.from, p.lb, p.at_in)));
+        out.extend(self.unit.iter().map(|a| a.id.clone()));
+        out.extend(self.sub.get(id).and_then(|t| t.props.get(openings::NOTE)).cloned());
+        out.join("; ")
+    }
+
+    fn supports(&self, id: &ThingId) -> Vec<&Thing> {
+        self.loads(id).supports.iter().filter_map(|s| self.sub.get(s)).collect()
+    }
+}
+
+fn drawn_as(t: &Thing, c: &SizedDto) -> Option<Sized> {
+    if is_footing(t) {
+        return Some(Sized::Footing { plan: c.plan_in?, thick: c.thick_in? });
+    }
+    let (b, d) = c.section_in?;
+    if is_post(t) {
+        Some(Sized::Post([b.min(d), b.max(d)]))
+    } else {
+        is_beam(t).then_some(Sized::Beam([b, d]))
+    }
+}
+
+impl VerifiedDto {
+    /// The sheets whose size is drawn: none while the thing needs a look.
+    fn settled(&self) -> impl Iterator<Item = &SizedDto> {
+        self.sheets.iter().filter(|c| self.again.is_none() && c.not_ready.is_none() && !c.stale && c.size.is_some())
+    }
+
+    /// What sizes the thing itself, and how it is drawn.
+    pub(super) fn own(&self, t: &Thing) -> Option<(&SizedDto, Sized)> {
+        self.settled().filter(|c| c.opening.is_none()).find_map(|c| Some((c, drawn_as(t, c)?)))
+    }
+
+    /// The header over one of a wall's openings, inches.
+    pub(super) fn header(&self, opening: &ThingId) -> Option<(f64, f64)> {
+        self.settled().find(|c| c.opening.as_deref() == Some(opening.as_str()))?.section_in
+    }
+
+    /// One line a sheet for the drawing: what it is, its size, whose word.
+    pub(super) fn lines(&self, name: &str, name_of: &dyn Fn(&str) -> String) -> Vec<String> {
+        self.settled()
+            .map(|c| {
+                let what = c.opening.as_deref().map_or(name.to_string(), |o| format!("header at {} in {name}", name_of(o)));
+                let works = match c.passes {
+                    Some(true) => String::new(),
+                    _ => ". IT DOES NOT WORK".into(),
+                };
+                format!("{what}: {} (sheet \"{}\"{works}).", c.size.as_deref().unwrap_or_default(), c.title)
+            })
+            .collect()
+    }
+}
+
+impl DraftService {
+    fn mark_of(&self, thing: NodeRef) -> SesResult<Option<Edge>> {
+        Ok(self.graph.edges_at(&thing, Some(kinds::VERIFIED))?.into_iter().find(|e| e.role("thing") == Some(thing)))
+    }
+
+    /// Every verified thing of the drawn model, with what its sheets say.
+    pub(super) fn verified_in(&self, project: NodeRef, sub: &Model) -> SesResult<BTreeMap<ThingId, VerifiedDto>> {
+        let mut out = BTreeMap::new();
+        let mut look = None;
+        for t in &sub.things {
+            let Ok(node) = t.id.as_str().parse::<NodeRef>() else { continue };
+            let Some(mark) = self.mark_of(node)? else { continue };
+            if look.is_none() {
+                look = Some(Look::new(self, project, sub)?);
+            }
+            let look = look.as_ref().expect("made above");
+            let again = if mark.attr("shape") != Some(shape_text(t).as_str()) {
+                Some("It moved or changed length since it was verified. Look at it again.".to_string())
+            } else if mark.attr("loads") != Some(look.load_text(&t.id).as_str()) {
+                Some("What it carries changed and its sheet has not run since. An engineer has to verify it again.".to_string())
+            } else {
+                None
+            };
+            let mut sheets: Vec<SizedDto> = self.member_sheets(node)?.into_iter().map(|c| sized(c, None)).collect();
+            for o in openings::in_wall(sub, &t.id) {
+                if let Ok(n) = o.id.as_str().parse::<NodeRef>() {
+                    sheets.extend(self.member_sheets(n)?.into_iter().map(|c| sized(c, Some(o.id.as_str().into()))));
+                }
+            }
+            out.insert(t.id.clone(), VerifiedDto { by: mark.attr("by").unwrap_or_default().into(), again, sheets });
+        }
+        Ok(out)
+    }
+
+    /// The sheets that size `thing`: not a wall's shear wall sheets, which
+    /// have their own place.
+    fn member_sheets(&self, thing: NodeRef) -> SesResult<Vec<MemberCheck>> {
+        let all = self.members.checks(thing)?;
+        if all.is_empty() {
+            return Ok(all);
+        }
+        let shear: BTreeSet<NodeRef> = self.walls.checks(thing)?.into_iter().map(|c| c.sheet).collect();
+        Ok(all.into_iter().filter(|c| !shear.contains(&c.sheet)).collect())
+    }
+
+    /// Verify a drawn thing, or take that back. Verified, it joins the
+    /// systems it is plainly part of and gets its sheets. One undo step.
+    pub fn verify_thing(&self, p: &Principal, project: NodeRef, thing: &str, body: VerifyRequest) -> SesResult<DrawnDto> {
+        self.edit_access(p, project)?;
+        if !p.can_run_analysis() {
+            return Err(SesError::Forbidden("Only an engineer can verify what is drawn.".into()));
+        }
+        let mut notes = Vec::new();
+        let mut out = self.journaled(p, project, || {
+            let node: NodeRef = thing.parse().map_err(|_| bad(format!("{thing} is not a saved thing")))?;
+            let id = ThingId::new(thing);
+            let mut revision = body.revision;
+            let mut saved = self.system().load(p, project)?;
+            let mark = self.mark_of(node)?;
+            if !body.on {
+                let ops = mark.iter().map(|e| Op::Unlink(e.id)).collect();
+                self.system().commit(p, project, revision, ops)?;
+                notes.push("No longer verified. Its systems and its sheets are left as they are.".into());
+                return self.drawn_of(project, &self.system().load(p, project)?);
+            }
+            // Verifying a proposed thing says it was read right, too.
+            if saved.model.get(&id).and_then(|t| t.props.get(super::propose::PROPOSED)).is_some_and(|s| s == "unchecked") {
+                revision = self.check_proposed_now(p, project, thing, true, revision)?.revision;
+                saved = self.system().load(p, project)?;
+            }
+            let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
+            let sub = drawn::sub_model(&saved.model, &model);
+            let t = sub.get(&id).ok_or_else(|| SesError::NotFound(format!("{thing} is not drawn in this project")))?;
+            if !drawn::may_join_system(t.kind.as_str()) {
+                return Err(bad(format!("{} is not a member or an assembly. Verify the wall, floor, roof, beam, post or footing it belongs to.", t.name)));
+            }
+            let look = Look::new(self, project, &sub)?;
+            let mut ops = Vec::new();
+            for f in functions(&look, t) {
+                ops.extend(self.join_ops(project, f, &[node].into())?);
+            }
+            ops.extend(mark.iter().map(|e| Op::Unlink(e.id)));
+            ops.push(verified_edge(node, p, &shape_text(t), &look.load_text(&id)));
+            self.system().commit(p, project, revision, ops)?;
+            notes.extend(self.size_up(p, project, &look, &id)?);
+            self.drawn_of(project, &self.system().load(p, project)?)
+        })?;
+        out.notes = notes;
+        Ok(out)
+    }
+
+    /// Start or run again the sheets of verified `id`, and answer what the
+    /// engineer has to know. A sheet that cannot start says why; the thing
+    /// stays verified.
+    pub(super) fn sheets_for(&self, p: &Principal, project: NodeRef, thing: NodeRef) -> SesResult<Vec<String>> {
+        let saved = self.system().load(p, project)?;
+        let Some(model) = Self::model_id(&saved).filter(|_| p.can_run_analysis()) else { return Ok(Vec::new()) };
+        let sub = drawn::sub_model(&saved.model, &model);
+        if self.mark_of(thing)?.is_none() {
+            return Ok(Vec::new());
+        }
+        self.size_up(p, project, &Look::new(self, project, &sub)?, &ThingId::new(thing.to_string()))
+    }
+
+    fn size_up(&self, p: &Principal, project: NodeRef, look: &Look<'_>, id: &ThingId) -> SesResult<Vec<String>> {
+        let Some(t) = look.sub.get(id) else { return Ok(Vec::new()) };
+        let node: NodeRef = id.as_str().parse().map_err(|_| bad(format!("{id} is not a saved thing")))?;
+        let name = t.name.clone();
+        let made = self.made_from(node)?.map(|m| m.proto.as_str().to_string()).unwrap_or_default();
+        let chain = self.protos_of(project)?.resolve(&ses_system::ProtoRef::new(made.as_str())).map(|r| r.chain.iter().map(|c| c.as_str().to_string()).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+        let is = |w: &str| chain.contains(w) || t.kind.as_str().contains(w);
+        let systems = super::systems::by_thing(self.graph.as_ref(), project)?.remove(&node).unwrap_or_default();
+        let on = look.loads(id);
+        let mut said = Vec::new();
+
+        if is_beam(t) || is_post(t) {
+            if is("steel") {
+                said.push(format!("{name} is steel, and SES has no steel sheet yet: size it by hand and link its sheet."));
+                return Ok(said);
+            }
+            if is("concrete") {
+                said.push(format!("{name} is concrete: start its concrete sheet from Analysis. SES sizes only wood by itself here."));
+                return Ok(said);
+            }
+            // The engineer's own pick, else what the plans say, is kept.
+            let kept = drawn::kept_sizes(&t.props);
+            let picked = t.props.get(drawn::SIZE_DRAWN).and_then(|x| x.parse::<usize>().ok()).and_then(|k| kept.get(k)).map(|o| o.label.clone());
+            let new = if is_beam(t) {
+                let supports = look.supports(id);
+                Marked::Beams { mark: name.clone(), things: vec![node], clear: false, on_posts: !supports.is_empty() && supports.iter().all(|s| is_post(s)), fits_in: None }
+            } else {
+                Marked::Posts { name: name.clone(), size: self.read_size(node)?, things: vec![node] }
+            };
+            let like = format!("{} {made}", if is_beam(t) { "beam" } else { "post" });
+            self.one_sheet(p, project, look, node, &like, false, &new, picked.as_deref(), &mut said)?;
+        } else if is_footing(t) {
+            let new = Marked::Footings { mark: name.clone(), things: vec![node], pad: on.uniform.is_empty(), flows: false, width_in: None, depth_in: None, bars: String::new() };
+            let like = format!("footing {made} {}", on.uniform.is_empty());
+            self.one_sheet(p, project, look, node, &like, false, &new, None, &mut said)?;
+            if !on.uniform.is_empty() && !on.points.is_empty() {
+                said.push(format!("{name} also carries a point load from {}. Its sheet has only the line loads: add it there.", names(look, on.points.iter().map(|q| &q.from))));
+            }
+        } else if is_wall(t) {
+            let wood = !["concrete", "icf", "cmu", "masonry", "brick"].iter().any(|w| is(w));
+            if systems.is_empty() {
+                said.push(format!("Nothing bears on {name} and it is in no system: click Bearing or Lateral if it holds or braces something."));
+            }
+            if !wood && !systems.is_empty() {
+                said.push(format!("{name} is not wood framed: start its concrete sheet from Analysis."));
+            }
+            if wood && systems.contains(&SystemFunction::Bearing) {
+                let [_, thick, high] = t.body.sizes().map(|l| l.to_in_f64());
+                let new = Marked::Studs { name: name.clone(), things: vec![node], thick_in: thick };
+                // One stud speaks for every wall like this one.
+                self.one_sheet(p, project, look, node, &format!("studs {made} {thick:.1} {high:.0}"), true, &new, None, &mut said)?;
+                if !on.points.is_empty() {
+                    said.push(format!("{} on {name} at one place: the studs' sheet does not have that load. Put a post under it.", names(look, on.points.iter().map(|q| &q.from))));
+                }
+                for o in openings::in_wall(look.sub, id) {
+                    let Ok(hole) = o.id.as_str().parse::<NodeRef>() else { continue };
+                    let fits = if thick < 5.25 { 3.5 } else if thick < 7.0 { 5.5 } else { 7.25 };
+                    let new = Marked::Beams { mark: format!("Header: {} in {name}", o.name), things: vec![hole], clear: true, on_posts: false, fits_in: Some(fits) };
+                    self.one_sheet(p, project, look, hole, &format!("header {fits}"), false, &new, None, &mut said)?;
+                }
+            }
+            if wood && systems.contains(&SystemFunction::Lateral) && self.walls.checks(node)?.is_empty() {
+                match self.walls.start(p, project, node, &name) {
+                    Ok(_) => said.push(format!("Started a shear wall sheet for {name}. Enter its wind and seismic load there.")),
+                    Err(SesError::Invalid(why)) => said.push(format!("{name} has no shear wall sheet: {why}")),
+                    Err(e) => return Err(e),
+                }
+            }
+        } else {
+            said.push(format!("{name} is verified. SES does not start joist, truss or diaphragm sheets by itself yet, so size it from Analysis."));
+        }
+        Ok(said)
+    }
+
+    /// Run `thing`'s sheet again, or put it on the sheet of a member like
+    /// it, or start one. Members share a sheet when one of them covers the
+    /// rest (no shorter, no lighter), so the sheet's one calculation holds
+    /// for all of them; and, unless `repeats`, only when it is the size the
+    /// smaller one would get by itself.
+    #[allow(clippy::too_many_arguments)]
+    fn one_sheet(&self, p: &Principal, project: NodeRef, look: &Look<'_>, thing: NodeRef, like: &str, repeats: bool, new: &Marked, picked: Option<&str>, said: &mut Vec<String>) -> SesResult<()> {
+        let id = ThingId::new(thing.to_string());
+        let name = look.sub.get(&id).map(|t| t.name.clone()).unwrap_or_default();
+        let mut have = self.member_sheets(thing)?;
+        // One that no longer fits the calculation it shares gets its own.
+        if let [c] = have.as_slice()
+            && self.like_of(thing)?.is_some()
+            && let with = self.on_sheet(look, c.sheet)?
+            && with.len() > 1
+            && with.contains(&id)
+            && !look.one_covers(&with)
+        {
+            self.members.leave(p, c.sheet, thing)?;
+            said.push(format!("{name} no longer fits \"{}\", so it has a sheet of its own.", c.title));
+            have.clear();
+        }
+        if !have.is_empty() {
+            for c in &have {
+                self.members.refresh(p, c.sheet)?;
+            }
+        } else if !(repeats && picked.is_none() && self.share(p, look, thing, like, None, said)?) {
+            match self.members.start(p, project, new) {
+                Ok(sheet) => {
+                    let own = match picked {
+                        // A size the engineer drew it at stays.
+                        Some(size) => {
+                            if self.members.resize(p, sheet, Some(size)).is_err() {
+                                said.push(format!("{size}, drawn for {name}, is not a size its sheet offers: check the size there."));
+                            }
+                            None
+                        }
+                        None if repeats => None,
+                        None => self.member_sheets(thing)?.into_iter().find(|c| c.sheet == sheet),
+                    };
+                    if let Some(own) = own
+                        && self.share(p, look, thing, like, Some(&own), said)?
+                    {
+                        // Nobody has seen it yet: the shared one stands for it.
+                        self.members.discard(p, sheet)?;
+                    }
+                }
+                Err(SesError::Invalid(why)) => said.push(format!("{name} has no sheet: {why}")),
+                Err(e) => return Err(e),
+            }
+        }
+        self.remember_like(thing, like)?;
+        for c in self.member_sheets(thing)? {
+            said.push(match (&c.not_ready, &c.size) {
+                (Some(why), _) => format!("\"{}\" {why}, so it sizes nothing yet.", c.title),
+                (None, Some(size)) if c.passes == Some(true) => format!("\"{}\": {size}{}.", c.title, c.ratio.map(|r| format!(", {:.0}% used", r * 100.0)).unwrap_or_default()),
+                (None, Some(size)) => format!("\"{}\": {size} does not work. Open the sheet.", c.title),
+                (None, None) => format!("\"{}\" has not settled on a size.", c.title),
+            });
+        }
+        Ok(())
+    }
+
+    /// Put `thing` on the sheet of a member like it that covers it, or that
+    /// it covers. `own` is what a sheet of its own says: the size has to be
+    /// the same. Answers whether it did.
+    fn share(&self, p: &Principal, look: &Look<'_>, thing: NodeRef, like: &str, own: Option<&MemberCheck>, said: &mut Vec<String>) -> SesResult<bool> {
+        let id = ThingId::new(thing.to_string());
+        let mut seen = BTreeSet::new();
+        for t in &look.sub.things {
+            let Some(node) = t.id.as_str().parse::<NodeRef>().ok().filter(|n| *n != thing) else { continue };
+            if self.like_of(node)?.as_deref() != Some(like) {
+                continue;
+            }
+            for c in self.member_sheets(node)?.into_iter().filter(|c| own.is_none_or(|o| o.sheet != c.sheet)) {
+                if !seen.insert(c.sheet) || own.is_some_and(|o| o.not_ready != c.not_ready || o.size != c.size) {
+                    continue;
+                }
+                let mut with = self.on_sheet(look, c.sheet)?;
+                with.push(id.clone());
+                // With no loads yet every size is the starting one, so only
+                // members that are the same share.
+                let fits = if own.is_some_and(|o| o.not_ready.is_some()) { look.all_same(&with) } else { look.one_covers(&with) };
+                if fits && self.members.join(p, c.sheet, node, thing).is_ok() {
+                    let name = look.sub.get(&id).map(|t| t.name.clone()).unwrap_or_default();
+                    said.push(format!("{name} fits \"{}\", so it is linked to that sheet with {}.", c.title, if with.len() > 2 { format!("{} others", with.len() - 1) } else { t.name.clone() }));
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// The drawn things `sheet` checks.
+    fn on_sheet(&self, look: &Look<'_>, sheet: NodeRef) -> SesResult<Vec<ThingId>> {
+        let mut out = Vec::new();
+        for t in &look.sub.things {
+            if let Ok(n) = t.id.as_str().parse::<NodeRef>()
+                && self.members.checks(n)?.iter().any(|c| c.sheet == sheet)
+            {
+                out.push(t.id.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    /// What a thing was sized as.
+    fn like_of(&self, thing: NodeRef) -> SesResult<Option<String>> {
+        Ok(self.graph.edges_at(&thing, Some(kinds::SIZED_AS))?.iter().find_map(|e| e.attr("like").map(str::to_string)))
+    }
+
+    fn remember_like(&self, thing: NodeRef, like: &str) -> SesResult<()> {
+        if self.like_of(thing)?.as_deref() == Some(like) {
+            return Ok(());
+        }
+        let mut ops: Vec<Op> = self.graph.edges_at(&thing, Some(kinds::SIZED_AS))?.into_iter().map(|e| Op::Unlink(e.id)).collect();
+        ops.push(Op::Link(NewEdge::new(kinds::SIZED_AS, vec![Endpoint::new("thing", thing)]).attr("like", like)));
+        self.graph.apply(ops)?;
+        Ok(())
+    }
+
+    /// After an edit: the sheets of verified things that now carry
+    /// something else run again. Answers whether any did.
+    pub(super) fn size_again(&self, p: &Principal, project: NodeRef) -> SesResult<bool> {
+        if !p.can_run_analysis() {
+            return Ok(false);
+        }
+        let saved = self.system().load(p, project)?;
+        let Some(model) = Self::model_id(&saved) else { return Ok(false) };
+        let sub = drawn::sub_model(&saved.model, &model);
+        let mut marks = Vec::new();
+        for t in &sub.things {
+            if let Ok(node) = t.id.as_str().parse::<NodeRef>()
+                && let Some(e) = self.mark_of(node)?
+            {
+                marks.push((node, t.id.clone(), e));
+            }
+        }
+        if marks.is_empty() {
+            return Ok(false);
+        }
+        let look = Look::new(self, project, &sub)?;
+        let mut any = false;
+        for (node, id, e) in marks {
+            let now = look.load_text(&id);
+            if e.attr("loads") == Some(now.as_str()) || self.size_up(p, project, &look, &id).is_err() {
+                continue;
+            }
+            let person = e.role("person").unwrap_or(p.person);
+            let kept = NewEdge::new(kinds::VERIFIED, vec![Endpoint::new("thing", node), Endpoint::new("person", person)])
+                .attr("by", e.attr("by").unwrap_or_default())
+                .attr("shape", e.attr("shape").unwrap_or_default())
+                .attr("loads", now);
+            self.graph.apply(vec![Op::Unlink(e.id), Op::Link(kept)])?;
+            any = true;
+        }
+        Ok(any)
+    }
+
+    /// The sheet that sizes a verified thing (or a header, by its opening).
+    fn sizing_sheet(&self, thing: &str) -> SesResult<MemberCheck> {
+        let node: NodeRef = thing.parse().map_err(|_| bad(format!("{thing} is not a saved thing")))?;
+        self.member_sheets(node)?.into_iter().next().ok_or_else(|| bad("No analysis sheet sizes this yet: verify it first."))
+    }
+
+    fn is_in(&self, p: &Principal, project: NodeRef, thing: &str) -> SesResult<()> {
+        let there = self.system().load(p, project)?.model.get(&ThingId::new(thing)).is_some();
+        there.then_some(()).ok_or_else(|| SesError::NotFound(format!("{thing} is not in this project")))
+    }
+
+    /// The sizes a verified thing can be.
+    pub fn thing_sizes(&self, p: &Principal, project: NodeRef, thing: &str) -> SesResult<PieceSizes> {
+        self.access(p, project)?;
+        self.is_in(p, project, thing)?;
+        let check = self.sizing_sheet(thing)?;
+        let s = self.members.sizes(p, check.sheet)?.ok_or_else(|| bad("Its sheet has no one size to change. Change it there."))?;
+        let saved = self.system().load(p, project)?;
+        let mut pieces = 0;
+        for t in &saved.model.things {
+            if let Ok(n) = t.id.as_str().parse::<NodeRef>() {
+                pieces += usize::from(self.members.checks(n)?.iter().any(|c| c.sheet == check.sheet));
+            }
+        }
+        let sizes = s.choices.into_iter().map(|c| PieceSize { size: c.size, ratio: c.ratio, governs: c.governs, works: c.passes }).collect();
+        Ok(PieceSizes { sheet: s.title, pieces, now: s.now, follows: s.follows, stale: check.stale, sizes })
+    }
+
+    /// Change a verified thing's size on its sheet, which every drawing of
+    /// it reads.
+    pub fn resize_thing(&self, p: &Principal, project: NodeRef, thing: &str, size: Option<&str>) -> SesResult<DrawnDto> {
+        self.edit_access(p, project)?;
+        self.is_in(p, project, thing)?;
+        self.members.resize(p, self.sizing_sheet(thing)?.sheet, size)?;
+        self.drawn_model(p, project)
+    }
+
+    /// What sizes a find on the structural sheets: the sheets of the thing
+    /// drawn from it once that is verified, because the 3D window is the
+    /// source of truth; else those of what the set itself built.
+    pub(super) fn checks_of_find(&self, find: NodeRef, verified: &BTreeMap<ThingId, VerifiedDto>, built: NodeRef) -> SesResult<Vec<MemberCheck>> {
+        for e in self.graph.edges_at(&find, Some(super::propose::DRAWN))? {
+            let Some(node) = e.role("thing") else { continue };
+            let Some(v) = verified.get(&ThingId::new(node.to_string())) else { continue };
+            let mut checks = self.member_sheets(node)?;
+            if !checks.is_empty() {
+                checks.iter_mut().for_each(|c| c.stale |= v.again.is_some());
+                return Ok(checks);
+            }
+        }
+        self.members.checks(built)
+    }
+
+    /// What the plans call the size of a post drawn from a find.
+    fn read_size(&self, thing: NodeRef) -> SesResult<Option<String>> {
+        for e in self.graph.edges_at(&thing, Some(super::propose::DRAWN))? {
+            if let Some(find) = e.role("find")
+                && let Some(size) = self.find_value(find, "size")?
+            {
+                return Ok(Some(size));
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn names<'a>(look: &Look<'_>, ids: impl Iterator<Item = &'a ThingId>) -> String {
+    let set: BTreeSet<String> = ids.map(|i| look.sub.get(i).map_or_else(|| i.to_string(), |t| t.name.clone())).collect();
+    set.into_iter().collect::<Vec<_>>().join(", ")
+}
+
+/// The systems a thing is plainly part of. A wall nothing bears on may be a
+/// partition or a shear wall: that is the engineer's to say.
+fn functions(look: &Look<'_>, t: &Thing) -> Vec<SystemFunction> {
+    if !is_wall(t) {
+        return vec![SystemFunction::Bearing];
+    }
+    let holds = look.sub.things.iter().any(|o| o.rels.iter().any(|r| r.meaning == Meaning::BearsOn && r.to == t.id));
+    let says = |k: &str| t.props.get(k).is_some_and(|v| v == "yes" || v == "true");
+    let mut out = Vec::new();
+    if holds || says("bearing") {
+        out.push(SystemFunction::Bearing);
+    }
+    if says("shear") {
+        out.push(SystemFunction::Lateral);
+    }
+    out
+}
+
+fn verified_edge(thing: NodeRef, p: &Principal, shape: &str, loads: &str) -> Op {
+    Op::Link(NewEdge::new(kinds::VERIFIED, vec![Endpoint::new("thing", thing), Endpoint::new("person", p.person)]).attr("by", p.name.clone()).attr("shape", shape).attr("loads", loads))
+}
+
+fn sized(c: MemberCheck, opening: Option<String>) -> SizedDto {
+    SizedDto { sheet: c.sheet, title: c.title, size: c.size, ratio: c.ratio, passes: c.passes, stale: c.stale, not_ready: c.not_ready, opening, section_in: c.section_in, plan_in: c.plan_in, thick_in: c.thick_in }
+}

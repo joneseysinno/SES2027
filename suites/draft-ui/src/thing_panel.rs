@@ -18,6 +18,8 @@ pub fn ThingPanel(
     project: String,
     thing: String,
     revision: u64,
+    /// Its analysis sheets size it, so no other sizes are offered (ADR 0179).
+    sheet_sizes: bool,
     /// The maker's connector this is, when it is a detail that has one.
     #[props(default)]
     hardware: Option<suite_draft::dto::HardwareDto>,
@@ -274,7 +276,7 @@ pub fn ThingPanel(
                         } }
                     }
                 }
-                p { class: "dw3-note", "Width, height and sill are the rough opening. The header, kings and trimmers are starting sizes; nothing checks them yet." }
+                p { class: "dw3-note", "Width, height and sill are the rough opening. The header, kings and trimmers are starting sizes. Verify the wall and a sheet sizes the header; nothing checks the kings and trimmers yet." }
             }
             if !fixed { div { class: "dw3-row",
                 span { "Corner at" }
@@ -386,7 +388,7 @@ pub fn ThingPanel(
             if p.family.len() > 1 {
                 div { class: "dw3-note", "Family: {p.family.join(\" · \")}" }
             }
-            if let Some(z) = p.sizing.as_ref() {
+            if let Some(z) = p.sizing.as_ref().filter(|_| !sheet_sizes) {
                 div { class: "dw3-head", span { "Size" } span { class: "dw3-note", if z.method.is_empty() { "by hand" } else { "{z.method}" } } }
                 if z.recheck {
                     div { class: "dw3-flag", "What bears on it changed since these were kept: check them again" }
