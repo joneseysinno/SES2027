@@ -5,14 +5,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ses_ports::NodeRef;
-use ses_system::{Model, Solved, Thing, ThingId};
+use ses_ports::MemberCheck;
+use ses_system::{Model, Thing, ThingId};
 
 use crate::tree::sheet::{Group, Path, Text};
 
 use super::frame::Proposal;
 use super::holds::{About, Sheet, Shown, Trace, Why, structural};
-use super::sheets::{Member, NOTE, Pen, bay, beam, dims, edge, framing_words, footing, hold_down, stair, truss_words, upper};
+use super::sheets::{Drawn, Member, NOTE, Pen, bay, beam, dims, edge, framing_words, footing, hold_down, stair, truss_words, upper};
 use super::takedown::{Plan, Takedown, any_wall, is_floor, is_header, is_member, is_post, prop};
 use super::{FindShape, ScanViewDto, Status};
 
@@ -27,6 +27,8 @@ pub struct Plans<'a> {
     model: &'a Model,
     down: Takedown<'a>,
     unchecked: &'a BTreeSet<ThingId>,
+    /// What analysis says of each thing.
+    checks: BTreeMap<&'a ThingId, &'a [MemberCheck]>,
     /// Each floor's own plan view.
     views: BTreeMap<ThingId, &'a ScanViewDto>,
 }
@@ -56,8 +58,8 @@ pub fn trace_of(name: &str) -> Option<Trace> {
 }
 
 impl<'a> Plans<'a> {
-    /// `made` is the thing each find made.
-    pub fn new(model: &'a Model, solved: &Solved, unchecked: &'a BTreeSet<ThingId>, views: &'a [ScanViewDto], made: &BTreeMap<NodeRef, ThingId>) -> Self {
+    pub fn new(drawn: &'a Drawn, views: &'a [ScanViewDto]) -> Self {
+        let (model, made) = (&drawn.model, &drawn.things);
         let mut on: BTreeMap<ThingId, &ScanViewDto> = BTreeMap::new();
         for v in views {
             for t in v.finds.iter().filter_map(|f| made.get(&f.id)) {
@@ -66,7 +68,28 @@ impl<'a> Plans<'a> {
                 }
             }
         }
-        Plans { model, down: Takedown::new(model, solved), unchecked, views: on }
+        let checks = drawn.checks.iter().filter_map(|(f, c)| Some((made.get(f)?, c.as_slice()))).collect();
+        Plans { model, down: Takedown::new(model, &drawn.solved), unchecked: &drawn.unchecked, checks, views: on }
+    }
+
+    /// The one sheet that sizes a thing, once it says something.
+    fn sized(&self, id: &ThingId) -> Option<&MemberCheck> {
+        self.checks.get(id)?.iter().find(|c| c.not_ready.is_none())
+    }
+
+    /// A footing on plan at the size its sheet settled on, about the same
+    /// centre: a strip keeps the length of its wall (ADR 0175).
+    fn footing_at(&self, id: &ThingId, at: &Plan) -> Plan {
+        let Some((across, along)) = self.sized(id).and_then(|c| c.plan_in) else { return *at };
+        let run = self.down.runs(id);
+        let mut out = *at;
+        for (axis, size) in [(1 - run, Some(across)), (run, along)] {
+            if let Some(half) = size.map(|s| s / 24.0) {
+                let mid = at.mid(axis);
+                (out.lo[axis], out.hi[axis]) = (mid - half, mid + half);
+            }
+        }
+        out
     }
 
     /// A built thing as the sheets' own symbols take one.
@@ -143,7 +166,7 @@ impl<'a> Plans<'a> {
         let mut p = Pen::new("");
         let r = at.flat();
         p.rect(r, if light { "above" } else { "cut" });
-        let size = prop(t, "size").map(|s| format!("{s} ")).unwrap_or_default();
+        let size = self.sized(&t.id).and_then(|c| c.size.as_deref()).or(prop(t, "size")).map(|s| format!("{s} ")).unwrap_or_default();
         p.text([r[2] + 0.3, r[1] - 0.6], format!("{size}POST{}", if light { " ABOVE" } else { "" }), NOTE, 0.0, "start");
         p.done()
     }
@@ -164,7 +187,7 @@ impl<'a> Plans<'a> {
         } else if any_wall(t) {
             out.push(self.wall(t, &at, sheet));
         } else if k == "support/footing" {
-            footing(&self.member(t, &at), &mut out);
+            footing(&self.member(t, &self.footing_at(&t.id, &at)), &mut out);
         } else if k == "hardware/hold-down" {
             hold_down(&self.member(t, &at), &mut out);
         } else if is_member(t) {
@@ -174,7 +197,7 @@ impl<'a> Plans<'a> {
             g.node = t.id.to_string();
         }
         // A line is thin to click on: a wide one nobody sees lies over it.
-        if let Some(g) = out.first_mut().filter(|_| is_member(t) && prop(t, "span").is_none())
+        if let Some(g) = out.first_mut().filter(|_| is_member(t) && prop(t, "span").is_none() || is_post(t) || matches!(k, "support/footing" | "hardware/hold-down"))
             && let Some(p) = g.paths.first().cloned()
         {
             g.paths.push(Path { class: "hit".into(), ..p });
@@ -451,6 +474,7 @@ fn settle(groups: &mut [Group]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ses_ports::NodeRef;
 
     #[test]
     fn linework_is_cut_into_the_things_it_draws() {
@@ -464,6 +488,45 @@ mod tests {
         let mut found = pieces(&lines);
         found.sort_by(|a, b| a[0].total_cmp(&b[0]));
         assert_eq!(found, [[10.0, 10.0, 17.0, 13.0], [30.0, 10.0, 35.0, 12.5]]);
+    }
+
+    /// A pad and a strip are drawn at the size their sheets settled on, and
+    /// a post says its sheet's section (ADR 0175).
+    #[test]
+    fn analysis_sizes_show_on_the_plan() {
+        use ses_system::{Body, Level, Model, Place, Thing};
+        use ses_units::Length;
+        let l = |v: f64| Length::from_in_f64(v * 12.0);
+        let thing = |id: &str, kind: &str, on: Option<&str>, at: [f64; 4], z: [f64; 2]| {
+            let mut t = Thing::new(id, kind, Level::Element);
+            t.body = Body::new_box(l(at[2] - at[0]), l(at[3] - at[1]), l(z[1] - z[0]));
+            t.parent = on.map(ThingId::new);
+            t.place = on.map(|on| Place { on: ThingId::new(on), face: "top".into(), at: [l(at[0]), l(at[1])], gap: l(z[0]), turn: 0, flip: false, locked: false });
+            t
+        };
+        let mut post = thing("post", "member/column/post", Some("f"), [9.75, 9.75, 10.25, 10.25], [0.0, 8.0]);
+        post.props.insert("size".into(), "6x6 DF#2".into());
+        let model = Model {
+            things: vec![
+                thing("f", "floor", None, [0.0, 0.0, 20.0, 20.0], [0.0, 1.0]),
+                thing("pad", "support/footing", Some("f"), [9.0, 9.0, 11.0, 11.0], [-2.0, -1.0]),
+                thing("strip", "support/footing", Some("f"), [0.0, 0.0, 20.0, 1.5], [-2.0, -1.0]),
+                post,
+            ],
+        };
+        let solved = ses_system::solve(&model, &ses_system::builtin().unwrap());
+        let check = |size: &str, plan_in| MemberCheck { sheet: NodeRef::new(1, 1), title: String::new(), size: Some(size.into()), ratio: Some(0.5), passes: Some(true), stale: false, not_ready: None, plan_in };
+        let of = |n: u128, id: &str, c: MemberCheck| ((NodeRef::new(2, n), ThingId::new(id)), (NodeRef::new(2, n), vec![c]));
+        let (things, checks) = [of(1, "pad", check("", Some((36.0, Some(36.0))))), of(2, "strip", check("", Some((24.0, None)))), of(3, "post", check("6x8 DF-L No.2", None))].into_iter().unzip();
+        let drawn = Drawn { made: BTreeMap::new(), checks, model, solved, things, picks: BTreeMap::new(), preview: false, unchecked: BTreeSet::new() };
+        let plans = Plans::new(&drawn, &[]);
+        let flat = |id: &str| plans.footing_at(&ThingId::new(id), &plans.down.plan(&ThingId::new(id)).unwrap()).flat();
+        let near = |a: [f64; 4], b: [f64; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
+        assert!(near(flat("pad"), [8.5, 8.5, 11.5, 11.5]), "{:?}", flat("pad"));
+        assert!(near(flat("strip"), [0.0, -0.25, 20.0, 1.75]), "{:?}", flat("strip"));
+        let id = ThingId::new("post");
+        let post = plans.post(plans.model.get(&id).unwrap(), &plans.down.plan(&id).unwrap(), false);
+        assert_eq!(post.texts[0].text, "6x8 DF-L No.2 POST");
     }
 
     #[test]

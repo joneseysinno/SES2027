@@ -634,7 +634,7 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
     }
 
     // A plan for each floor and the roof: what holds it up (ADR 0171).
-    let plans = Plans::new(&drawn.model, &drawn.solved, &drawn.unchecked, views, &drawn.things);
+    let plans = Plans::new(drawn, views);
     let mut sheet_no = 1;
     for sheet in holds::sheets(&drawn.model, &drawn.solved, &drawn.picks) {
         let key = sheet.about.key();
@@ -780,7 +780,10 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         for (mark, list) in by_mark(ms.iter().filter(|m| m.p.kind == "support/footing" && m.p.prop("mark").is_some())) {
             let (size, check) = sized(&list, drawn);
             let bars = list.iter().find_map(|m| m.p.prop("reinforcement")).unwrap_or("-");
-            hdr.push((false, format!("{mark}|{} PLACES|{}|{bars}||{check}", list.len(), upper(&size))));
+            // A sheet's size has its bars in it.
+            let size = upper(&size);
+            let (size, bars) = size.split_once(" WITH ").unwrap_or((&size, bars));
+            hdr.push((false, format!("{mark}|{} PLACES|{size}|{bars}||{check}", list.len())));
         }
         for m in ms.iter().filter(|m| m.p.kind == "support/footing" && m.p.prop("mark").is_none()) {
             let form = m.p.prop("form").unwrap_or("continuous");

@@ -1589,6 +1589,26 @@ async fn a_beam_marks_size_on_the_sheets_comes_from_its_check() {
     let heavy = get("Beam B2-2").await;
     assert_ne!(size(&light), size(&heavy));
     assert!(schedule().await.replace("&quot;", "\"").contains(&size(&heavy)));
+
+    // Change the beam's size on the roof sheet: its analysis sheet takes it
+    // and keeps it when the loads move (ADR 0175).
+    let sheets = send(Method::GET, format!("{scan}/sheets"), None).await;
+    let beam = sheets.as_array().unwrap().iter().flat_map(|s| s["pieces"].as_array().unwrap()).find(|p| p["name"].as_str().unwrap().starts_with("Beam B2-2")).unwrap()["id"].as_str().unwrap().to_string();
+    let offered = send(Method::GET, format!("{scan}/sheets/size?piece={beam}"), None).await;
+    assert_eq!((&offered["follows"], offered["now"].as_str().unwrap().to_uppercase()), (&json!(true), size(&heavy)));
+    let other = offered["sizes"].as_array().unwrap().iter().rfind(|s| s["works"] == true && s["size"] != offered["now"]).unwrap()["size"].as_str().unwrap().to_string();
+    let resize = async |to: Value| send(Method::POST, format!("{scan}/sheets/size"), Some(json!({ "piece": beam, "size": to }))).await;
+    resize(json!(other)).await;
+    let kept = get("Beam B2-2").await;
+    assert_eq!((size(&kept), &kept["input"]["kept"]), (other.to_uppercase(), &json!(true)));
+    set(15.0).await;
+    assert_eq!(size(&get("Beam B2-2").await), other.to_uppercase());
+    assert!(schedule().await.replace("&quot;", "\"").contains(&other.to_uppercase()));
+    // Back to the lightest that works.
+    resize(Value::Null).await;
+    assert_eq!(size(&get("Beam B2-2").await), size(&light));
+    let (status, _) = call(&h, Method::POST, &format!("{scan}/sheets/size"), Some(&token), Some(json!({ "piece": beam, "size": "a twig" }))).await;
+    assert!(status.is_client_error());
     let again = send(Method::GET, format!("/api/calc/projects/{project}/nodes"), None).await;
     assert_eq!(again.as_array().unwrap().len(), runs.as_array().unwrap().len());
 }

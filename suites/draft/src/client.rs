@@ -387,6 +387,15 @@ pub async fn scan_sheets(api: &ApiClient, id: NodeRef) -> Result<Vec<crate::scan
     api.get(&sheets(id, false)).await
 }
 
+/// The sizes a piece can be, from its analysis sheet (ADR 0175).
+pub async fn piece_sizes(api: &ApiClient, id: NodeRef, piece: &str) -> Result<crate::scan::PieceSizes, ApiError> {
+    api.get(&format!("{}/sheets/size?piece={piece}", scan(id))).await
+}
+
+pub async fn resize_piece(api: &ApiClient, id: NodeRef, body: &crate::scan::PieceResize) -> Result<(), ApiError> {
+    api.post(&format!("{}/sheets/size", scan(id)), body).await
+}
+
 /// Show or hide a piece on one sheet, or put it back (ADR 0171).
 pub async fn pick_on_sheet(api: &ApiClient, id: NodeRef, body: &crate::scan::SheetPick) -> Result<(), ApiError> {
     api.post(&format!("{}/sheets/pick", scan(id)), body).await
