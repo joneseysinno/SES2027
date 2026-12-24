@@ -17,6 +17,7 @@ The 3D window is the source of truth (0180), but proposing a set drew only its w
 - A girder or drag truss brings nothing by itself. It is named on what holds it, for its maker's reaction.
 - A carried member brings each of two supports its reaction, not half. Walls that meet at a corner under a beam's end are one support.
 - A post goes up to its beam or the beam's end follows the post, never both: said of the same two, neither has a place.
+- **One size per mark.** Beams and headers the plans give one mark share one sheet in the window, and the worst of them governs, by the set's rule for a mark (0164). Without it the schedule printed several sizes for one mark. A size the engineer picked for one beam keeps that beam on its own sheet.
 - A header is not drawn on its own: its opening frames it. The header's find is linked to that opening.
 - A sheet started in the window for a thing from a set says "(3D window)" in its title, because the set may already have a sheet for the same mark.
 

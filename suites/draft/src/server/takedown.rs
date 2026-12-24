@@ -95,14 +95,14 @@ impl DrawnLoads {
     /// What things drawn in the 3D window carry, from what bears on them
     /// (ADR 0110, 0180). Of several on one sheet, the worst.
     fn in_window(&self, project: NodeRef, model: &Model, root: &ThingId, things: &[NodeRef], what: &str) -> SesResult<Supplied> {
-        use crate::drawn::loads::{Area, Loads, Tributary, loads, over_opening};
+        use crate::drawn::loads::{Area, Loads, Tributary, loads, over_opening, worst};
         let sub = sub_model(model, root);
         let lib = ses_system::load(self.graph.as_ref()).ok().filter(|l| !l.kinds.is_empty()).or_else(|| ses_system::builtin().ok()).unwrap_or_else(|| ses_system::Library::new(Vec::new()));
         let solved = ses_system::solve(&sub, &lib);
         let surfaces: Vec<Area> = self.building.surface_loads(project)?.into_iter().map(|a| Area { id: a.id, kind: a.kind, name: a.name, psf: a.psf }).collect();
         let name = |id: &ThingId| sub.get(id).map_or_else(|| id.to_string(), |t| t.name.clone());
         let beam = what.starts_with("beam/");
-        let mut worst: Option<(f64, Loads)> = None;
+        let mut all: Vec<Loads> = Vec::new();
         let mut from = BTreeSet::new();
         for id in things.iter().map(|n| ThingId::new(n.to_string())).filter(|i| sub.get(i).is_some()) {
             let hole = sub.get(&id).is_some_and(|t| crate::scene::is_hole(t.kind.as_str()));
@@ -121,14 +121,12 @@ impl DrawnLoads {
                     return Err(SesError::Invalid(format!("{} runs {:.1} ft past a support. Start its sheet by hand, with the overhang.", name(&id), past / 12.0)));
                 }
             }
-            let l = if beam { l } else { l.heaviest_foot() };
-            let weight = l.totals().values().sum::<f64>() * if beam { l.span_in } else { 1.0 };
             from.extend(l.read.iter().cloned());
-            if worst.as_ref().is_none_or(|(w, _)| weight > *w) {
-                worst = Some((weight, l));
-            }
+            all.push(if beam { l } else { l.heaviest_foot() });
         }
-        let (_, l) = worst.ok_or_else(|| SesError::Invalid("None of the members on this sheet can be found in the drawing.".into()))?;
+        // A beam's size is used at all of them; of the rest, the heaviest.
+        let l = if beam { worst(all) } else { all.into_iter().max_by(|a, b| a.totals().values().sum::<f64>().total_cmp(&b.totals().values().sum::<f64>())) };
+        let l = l.ok_or_else(|| SesError::Invalid("None of the members on this sheet can be found in the drawing.".into()))?;
         let ft = |v: f64| (v / 12.0 * 1000.0).round() / 1000.0;
         // Rows with the same source and area are one, a case for each load.
         let mut rows: Vec<TypedLoad> = Vec::new();

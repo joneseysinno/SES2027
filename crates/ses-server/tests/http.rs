@@ -1838,8 +1838,8 @@ async fn a_size_verified_in_the_window_is_on_the_structural_set() {
     send(Method::POST, format!("{base}/things/{beam}/verify"), Some(json!({ "revision": d["revision"], "on": false }))).await;
     assert!(!schedule().await.contains(&size.to_uppercase()));
 }
-/// The sample set with `posts` and `beams` added along its beam's line (ft),
-/// checked and built: the token, the project and the set's address.
+/// The sample set with `posts` and `beams` added along its beam's line (ft)
+/// under the same mark, checked and built: the token, the project and the set's address.
 async fn built_sample(h: &Harness, posts: &[f64], beams: &[[f64; 2]]) -> (String, String, String) {
     let admin = login(h, "admin@ses.test", "admin password 1").await;
     let token = admin["tokens"]["access"].as_str().unwrap().to_string();
@@ -1875,6 +1875,9 @@ async fn built_sample(h: &Harness, posts: &[f64], beams: &[[f64; 2]]) -> (String
     let mut r = send(Method::GET, format!("{scan}/review"), None).await;
     for f in r["review"]["finds"].as_array_mut().unwrap() {
         f["status"] = json!("confirmed");
+        if f["kind"] == "member/beam" {
+            f["set"] = json!([["mark", "B2-2"]]);
+        }
     }
     let r = send(Method::PUT, format!("{scan}/review?version={}", r["revision"]), Some(r["review"].clone())).await;
     send(Method::POST, format!("{scan}/build?version={}", r["revision"]), None).await;
@@ -1945,7 +1948,8 @@ async fn a_pdf_sets_beams_and_headers_are_verified_in_the_window() {
 
 /// ADR 0181: in a row of beams on posts, each post goes up to its beams and
 /// none is left without a place; what a beam carries is what the set's own
-/// sheets say, and drawing it leaves those sheets as they were.
+/// sheets say, and drawing it leaves those sheets as they were. Beams of one
+/// mark are one size, on one sheet.
 #[tokio::test]
 async fn beams_in_a_row_carry_in_the_window_what_they_do_in_the_set() {
     let h = harness();
@@ -1972,6 +1976,11 @@ async fn beams_in_a_row_carry_in_the_window_what_they_do_in_the_set() {
         let t = d["things"].as_array().unwrap().iter().find(|t| t["id"] == b["id"]).unwrap();
         assert_eq!(t["verified"]["sheets"][0]["passes"], json!(true), "{t} {}", d["notes"]);
     }
+    let sheet = |b: &Value| d["things"].as_array().unwrap().iter().find(|t| t["id"] == b["id"]).unwrap()["verified"]["sheets"].clone();
+    assert_eq!(sheet(&beams[0]), sheet(&beams[1]), "{}", d["notes"]);
+    assert_eq!(sheet(&beams[0]).as_array().unwrap().len(), 1);
+    let sheets = send(Method::GET, format!("{scan}/sheets"), None).await.to_string();
+    assert!(!sheets.contains("SHEETS DIFFER"));
     // The strips of framing on the marked beam, width and place, on both sheets.
     let strips = |r: &Value| -> Vec<(i64, i64, i64)> {
         let tenth = |v: &Value| (v.as_f64().unwrap_or(0.0) * 10.0).round() as i64;

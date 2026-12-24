@@ -129,15 +129,51 @@ impl Loads {
     }
 }
 
+/// The loads that govern a size used at all of `places`, as a drawing set
+/// works out a mark ([`takedown::worst`]). One that is worst for shear, moment
+/// and deflection speaks for all; otherwise the longest of the worst carries
+/// the widest strip of each surface on them, end to end.
+pub fn worst(places: Vec<Loads>) -> Option<Loads> {
+    let heavy = |l: &Loads, k: i32| l.totals().values().sum::<f64>() * l.span_in.powi(k);
+    let top = |k: i32| (0..places.len()).max_by(|&a, &b| heavy(&places[a], k).total_cmp(&heavy(&places[b], k)).then(places[a].span_in.total_cmp(&places[b].span_in)));
+    let picks: BTreeSet<usize> = (0..3).filter_map(top).collect();
+    let mut out = places.get(*picks.first()?)?.clone();
+    if picks.len() > 1 {
+        let span = picks.iter().map(|&i| places[i].span_in).fold(0.0, f64::max);
+        let surfaces: BTreeSet<&str> = picks.iter().flat_map(|&i| &places[i].uniform).filter_map(|u| Some(u.area.as_ref()?.surface.as_str())).collect();
+        let mut uniform = Vec::new();
+        for s in surfaces {
+            let mut widest: (f64, Vec<Uniform>) = (0.0, Vec::new());
+            for l in picks.iter().map(|&i| &places[i]) {
+                for x in l.stretches() {
+                    let here: Vec<Uniform> = l.uniform.iter().filter(|u| u.area.as_ref().is_some_and(|a| a.surface == s) && u.part.is_none_or(|[a, b]| a <= x && x <= b)).map(|u| Uniform { part: None, ..u.clone() }).collect();
+                    let plf = here.iter().map(|u| u.plf).sum::<f64>();
+                    if plf > widest.0 {
+                        widest = (plf, here);
+                    }
+                }
+            }
+            uniform.extend(widest.1);
+        }
+        out = Loads { span_in: span, length_in: span, first_in: 0.0, uniform, ..out };
+    }
+    out.read = places.into_iter().flat_map(|l| l.read).collect();
+    Some(out)
+}
+
 impl Uniform {
     fn length_in(&self, whole: f64) -> f64 {
         self.part.map_or(whole, |[a, b]| b - a)
     }
 
     /// The same load seen by something `length` long that starts `from`
-    /// inches along; `None` when it does not reach it.
-    fn seen(&self, from: f64, length: f64) -> Option<Uniform> {
-        let Some([a, b]) = self.part else { return Some(self.clone()) };
+    /// inches along the `own` length it is on; `None` when it does not
+    /// reach it.
+    fn seen(&self, own: f64, from: f64, length: f64) -> Option<Uniform> {
+        if self.part.is_none() && from >= -0.1 && from + length <= own + 0.1 {
+            return Some(self.clone());
+        }
+        let [a, b] = self.part.unwrap_or([0.0, own]);
         let part = [(a - from).max(0.0), (b - from).min(length)];
         (part[1] - part[0] > 0.1).then(|| Uniform { part: Some(part), ..self.clone() })
     }
@@ -197,7 +233,7 @@ pub fn over_opening(sub: &Model, solved: &Solved, areas: &[Area], opening: &Thin
     let on = w.of(wall, &mut BTreeSet::new());
     let from = (hole.lo[axis] - host.lo[axis]) / Q_PER_IN;
     let span_in = (hole.hi[axis] - hole.lo[axis]) / Q_PER_IN;
-    let mut out = Loads { span_in, length_in: span_in, uniform: on.uniform.iter().filter_map(|u| u.seen(from, span_in)).collect(), notes: on.notes, read: on.read, ..Loads::default() };
+    let mut out = Loads { span_in, length_in: span_in, uniform: on.uniform.iter().filter_map(|u| u.seen(on.length_in, from, span_in)).collect(), notes: on.notes, read: on.read, ..Loads::default() };
     out.read.insert(opening.clone());
     out.points = on.points.into_iter().map(|p| Point { at_in: p.at_in - from, ..p }).filter(|p| p.at_in >= 0.0 && p.at_in <= span_in).collect();
     out.uniform.extend(w.own_weight(wall, (host.hi[2] - hole.hi[2]) / Q_PER_IN));
@@ -528,11 +564,13 @@ impl<'a> World<'a> {
             }
             out.read.extend(theirs.read.iter().cloned());
             out.notes.extend(theirs.notes.iter().cloned());
-            let parallel = matches!((axis, sh.axis), (Some(a), Some(b)) if a == b);
+            // One that runs the same way but only ends on it brings its end's
+            // reaction.
+            let parallel = matches!((axis, sh.axis), (Some(a), Some(b)) if a == b && me.hi[a].min(sh.hi[a]) - me.lo[a].max(sh.lo[a]) > (sh.hi[a] - sh.lo[a]).min(me.hi[a] - me.lo[a]) / 2.0);
             if parallel && (sh.hi[2] - sh.lo[2]) > 0.0 && !sh.column {
                 // Lengthwise on it: its line loads come straight down.
                 let ahead = (start - sh.axis.map_or(0.0, |b| sh.lo[b])) / Q_PER_IN;
-                for u in theirs.uniform.iter().filter_map(|u| u.seen(ahead, out.length_in)) {
+                for u in theirs.uniform.iter().filter_map(|u| u.seen(theirs.length_in, ahead, out.length_in)) {
                     out.uniform.push(Uniform {
                         why: format!("from {}: {}", self.name(s), u.why),
                         from: from.clone(),
@@ -584,4 +622,50 @@ impl<'a> World<'a> {
 
 fn ft_in(inches: f64) -> String {
     ses_units::Format::default_for(ses_units::System::Imperial).format(Length::from_in_f64(inches))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ses_system::{Body, Constraint, Level, Place, Thing};
+
+    /// A box standing in the model at `at` (in), `size` big, that bears on `on`.
+    fn thing(id: &str, kind: &str, at: [f64; 3], size: [f64; 3], on: &[&str]) -> Thing {
+        let l = Length::from_in_f64;
+        let mut t = Thing::new(ThingId::new(id), kind, Level::System);
+        t.body = Body::new_box(l(size[0]), l(size[1]), l(size[2]));
+        if id != "m" {
+            t.parent = Some(ThingId::new("m"));
+            t.place = Some(Place { on: ThingId::new("m"), face: "bottom".into(), at: [l(at[0]), l(at[1])], gap: l(at[2]), turn: 0, flip: true, locked: false });
+        }
+        let bears = |to: &&str| Constraint { meaning: Meaning::BearsOn, own_face: "bottom".into(), to: ThingId::new(*to), face: "top".into(), offset: Length::ZERO, locked: false, said: BTreeMap::new() };
+        t.rels = on.iter().map(bears).collect();
+        t
+    }
+
+    /// A beam in line with a wall that only ends on it is a load at that
+    /// end; one lying along part of it loads that part.
+    #[test]
+    fn a_beam_that_ends_on_a_wall_in_line_with_it_loads_only_its_end() {
+        let look = |beam: [f64; 2]| {
+            let sub = Model {
+                things: vec![
+                    thing("m", MODEL, [0.0; 3], [400.0, 100.0, 1.0], &[]),
+                    thing("w", "wall", [0.0; 3], [120.0, 5.5, 108.0], &[]),
+                    thing("p", "system/column", [beam[1] - 5.5, 0.0, 0.0], [5.5, 5.5, 108.0], &[]),
+                    thing("b", "system/beam", [beam[0], 0.0, 108.0], [beam[1] - beam[0], 5.5, 12.0], &["w", "p"]),
+                    thing("r", "roof", [beam[0], 0.0, 120.0], [beam[1] - beam[0], 24.0, 6.0], &["b"]),
+                ],
+            };
+            let solved = ses_system::solve(&sub, &ses_system::builtin().unwrap());
+            let area = Area { id: "r".into(), kind: "roof".into(), name: "Roof".into(), psf: vec![("dead".into(), 15.0)] };
+            loads(&sub, &solved, &[area], &ThingId::new("w"))
+        };
+        let end = look([116.0, 216.0]);
+        assert!(end.uniform.is_empty() && end.points.len() == 1, "{end:?}");
+        assert!(end.points[0].at_in > 110.0 && end.points[0].lb > 0.0, "{end:?}");
+        let along = look([60.0, 130.0]);
+        assert!(along.points.is_empty(), "{along:?}");
+        assert_eq!(along.uniform[0].part.map(|p| p.map(|x| x.round())), Some([60.0, 120.0]), "{along:?}");
+    }
 }
