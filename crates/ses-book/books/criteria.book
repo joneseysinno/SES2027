@@ -349,29 +349,52 @@ why
 assumes
   - The windward wall pressure of the directional procedure is taken at qh over the full height (conservative below h).
 limits
-  - Directional roof coefficients are encoded only for slopes under 10°.
+  - Directional roof coefficients for wind across the ridge are encoded only for slopes under 10°; the sheet says where a steeper roof is missing its share.
   - Torsional load cases (Fig. 27.3-8) are not generated.
 hand
   Pick the case from the ridge direction, read GCpf for each zone at the roof slope, multiply by qh Kd. For a net surface load add ± qh Kd GCpi.
 
-topic mwfrs | MWFRS shear
-eq V = Σ (p windward − p leeward) × wall area
+topic mwfrs | MWFRS shear and the load along the roof diaphragm
+eq p[wall] = [p(zones 1−4) (B − 2a) + p(zones 1E−4E) 2a] / B
+eq p[roof] = [p(zones 2−3) (B − 2a) + p(zones 2E−3E) 2a] / B
+eq V = max(p[wall] A[wall] + p[roof] A[roof], 16 A[wall] + 8 A[roof])
+eq w = max(p[wall] A[top] + p[roof] A[roof], 16 A[top] + 8 A[roof]) / B
 cite asce-7-22 @ 28.1 ? | Envelope procedure scope (low-rise: h ≤ 60 ft and h ≤ least width).
+cite asce-7-22 @ 26.2 ? | Low-rise building: the least horizontal dimension is the building's.
 cite asce-7-22 @ Fig. 28.3-1 | GCpf for low-rise buildings.
 cite asce-7-22 @ 26.11.1 | Gust-effect factor G = 0.85 for rigid buildings.
 cite asce-7-22 @ 27.1.5 | Minimum 16 psf on walls and 8 psf on roofs.
 idea
-  The wind pushes on the windward wall and sucks on the leeward wall; both add to the shear the building must resist. Internal pressure acts equally on opposite walls and cancels in the shear.
+  The wind pushes on the windward wall and sucks on the leeward wall; both add to the shear the building must resist. A steep roof is a sail too: the wind pushes its windward slope and pulls its leeward slope, both the same way. Internal pressure acts equally on opposite faces and cancels in the shear.
 derivation
-  Shear in one direction = (windward pressure − leeward pressure) × wall area projected on the plane normal to the wind, summed over the height. The envelope coefficients GCpf already include the gust factor and are the worst of many wind directions measured in wind tunnels, including the end zone of width 2a. The shear is linked to the roof (the diaphragm that collects it) and to the walls running with the wind (the walls that take it to the ground).
+  A pressure p on a slope of length s acts square to it. Its horizontal part is p s sin θ, and s sin θ is the roof's rise, so the push on a sloped roof is its pressure times its upright projection A[roof], whatever the slope. Zones 1 and 4 act on the wall area A[wall] = B × wall height (plus the gable triangle where the wind blows on a gable end), zones 2 and 3 on A[roof] = B × rise. The end zones, 2a wide, are averaged in over the width B.
+
+  Only part of V goes through the roof diaphragm: the bottom half of the lowest wall carries its wind straight to the foundation or floor below. The load along the diaphragm w takes the top half of the top story, any parapet or gable, and the whole roof, over B.
 why
-  The envelope procedure is simpler and usually governs small buildings; SES picks it for blocks that qualify and the directional procedure otherwise. The minimum load case of 27.1.5 is checked.
+  On a low roof zones 2 and 3 nearly cancel or pull back, so leaving the roof out is safe. From 30° up zone 2 turns into a push and leaving it out is not: on a 10:12 garage the roof is more than a third of the shear. The code asks for the larger of the two, so a roof that pulls back is left out.
+
+  The envelope procedure is simpler and usually governs small buildings; SES picks it for blocks that qualify and the directional procedure otherwise. Whether a wing is low-rise is judged by the whole house's least dimension, not the wing's.
 assumes
   - Enclosed or partially enclosed as picked.
+  - Each block takes the wind on its whole face, also where another block shelters it (conservative).
 limits
-  - Horizontal roof components are left out of the shear.
+  - Case B gives a hip's end slope no push of its own; the hip end is worked as case A as well and the larger is kept.
 hand
-  qh × (GCpf windward − GCpf leeward) × area, plus the end zone.
+  Average each pair of zones over B, multiply by its area, add, and compare with 16 and 8 psf.
+
+topic uplift | Net uplift on a roof, an overhang and a porch
+eq p up = qh Kd (−GCpf + GCpi)         (roof over a room)
+eq p up = qh Kd (0.7 − GCpf)           (eave overhang and open porch roof)
+cite asce-7-22 @ Eq. 28.3-1 | Envelope design pressure.
+cite asce-7-22 @ 28.3.3 | Roof overhangs: positive pressure underneath.
+idea
+  Suction on top lifts a roof. Over a room the inside pressure pushes up as well. Under an overhang or an open porch there is no inside; instead the wind that hits the wall turns and pushes up on the underside.
+derivation
+  The roof line takes the lowest GCpf of zones 2 and 3 in either wind direction, with + GCpi inside. An open porch roof is an extension of the house's roof, so it is loaded as one long overhang and sees the velocity pressure at the house's mean roof height, not at its own low eave.
+why
+  This is what the truss clips, the porch beams and the porch posts hold down. It is wind alone, at strength level: the member's own sheet takes 0.6D + 0.6W (or 0.9D + 1.0W).
+hand
+  At qh Kd = 21.3 psf and zone 2 at −0.69: 21.3 × (0.69 + 0.18) = 18.5 psf over a room, 21.3 × (0.69 + 0.7) = 29.6 psf on a porch.
 
 book wind_cc_criteria | Wind on components and cladding (C&C)
 intro
@@ -412,16 +435,38 @@ hand
 topic zones | Wall and roof zones
 cite asce-7-22 @ Fig. 30.3-1 | GCp for walls, zones 4 (field) and 5 (corners), h ≤ 60 ft.
 cite asce-7-22 @ Fig. 30.3-2A | GCp for roofs up to 7°, zones 1′, 1, 2 and 3.
+cite asce-7-22 @ Fig. 30.3-2B ? | GCp for gable roofs over 7° to 20° (2C to 27°, 2D to 45°).
+cite asce-7-22 @ Fig. 30.3-2E ? | GCp for hip roofs over 7° to 20° (2F to 27°, 2G at 45°).
 cite asce-7-22 @ Fig. 28.3-1 | Edge zone width a.
+cite asce-7-22 @ 30.2.2 ? | Not less than 16 psf either way.
+eq GCp = GCp1 + (GCp2 − GCp1) ln(Ae/A1) / ln(A2/A1)
 idea
   Flow separates at the building's corners and edges, so suctions peak there. Walls have a field (zone 4) and corner strips of width a (zone 5). Flat and low-slope roofs have an interior (1′), a field (1), edges (2) and corners (3).
 derivation
   a = 10% of the least horizontal dimension or 0.4h, whichever is smaller, but not less than 4% of the least dimension or 3 ft. Inward pressure is the same in zones 4 and 5.
 limits
-  - Roofs steeper than 7° (Fig. 30.3-2B and on) are not in the library yet; those roofs show no C&C pressure and the sheet says so.
-  - Overhang C&C zones and the 10% wall reduction for roofs of 10° or less are not taken.
+  - Single-slope roofs over 7° (Fig. 30.3-5A and 5B), slopes over 45°, and 7-16 hips over 27° are not in the library yet; those roofs show no C&C pressure and the sheet says so.
+  - The 10% wall reduction for roofs of 10° or less is not taken.
+why
+  Each curve of a figure is flat up to a first area A1, falls in a straight line on a log scale to A2, and is flat after it. Four numbers hold a curve. Gables up to 27° peak at the rakes and along the ridge, worst at the ridge ends (zone 3). Steeper gables peak at the corners and the ridge joins the field. Hips peak along the eaves. Between 27° and 45° a hip reads between two figures.
 hand
-  For each zone, GCp from the figure at Ae, then the pressure equation.
+  For each zone, GCp from the figure at Ae, then the pressure equation, then not less than 16 psf.
+
+topic overhangs | Overhangs and open porch roofs
+eq p up = qh Kd [GCp(wall, +) − GCp(roof zone)]
+cite asce-7-22 @ 30.7 ? | Roof overhangs: the roof zone above plus the wall pressure below.
+idea
+  A piece of roof past the wall is pulled from above like the roof zone it is in and pushed from below like the wall next to it. Both lift it.
+derivation
+  The top takes GCp of its roof zone, the underside the positive GCp of the wall, both at the piece's own effective area. Inside pressure does not reach it, so GCpi is left out.
+why
+  This is the 7-22 rule for roofs over 7°. 7-16 prints net overhang curves instead; the sum used here came out slightly higher than those in the one case compared (23°, 50 ft²). An open porch roof is worked the same way, as an overhang as deep as the porch, at the house's mean roof height.
+assumes
+  - A single-slope porch reads the gable figure at its slope for its top: no figure covers a sloped, open, attached roof. The engineer confirms it.
+limits
+  - Overhangs on roofs of 7° or less (the overhang curves of Fig. 30.3-2A) are not in the library yet.
+hand
+  At qh Kd = 21.3 psf, a 10 ft² piece in zone 3 of a 6:12 gable: 21.3 × (1.0 + 3.0) = 85 psf up.
 
 book seismic_criteria | Seismic (legacy)
 intro

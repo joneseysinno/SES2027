@@ -15,17 +15,23 @@ use ses_calc::sketch::View;
 use ses_calc::work::Work;
 use ses_calc::{Inputs, Method, MethodVersion, Outcome};
 
+/// The two wind sheets are one ahead: it adds the push on sloped roofs to the shear, reads
+/// the building's own least dimension and gives sloped roofs their C&C.
+const WIND_VERSION: u32 = DESIGN_CRITERIA_VERSION + 1;
+
 fn blank() -> Value {
     serde_json::to_value(DesignCriteria::default()).unwrap_or(Value::Object(Default::default()))
 }
 
 macro_rules! criteria_calc {
     ($ty:ident, $id:expr, $name:expr, $desc:expr, $eval:ident) => {
-        criteria_calc!($ty, $id, $name, $desc, $eval, DESIGN_CRITERIA_VERSION, DesignCriteria::default);
+        criteria_calc!($ty, $id, $name, $desc, $eval, DesignCriteria::default);
     };
-    // `$version`: a sheet that moves on its own. `$start`: the criteria a new
-    // sheet opens with.
-    ($ty:ident, $id:expr, $name:expr, $desc:expr, $eval:ident, $version:expr, $start:path) => {
+    ($ty:ident, $id:expr, $name:expr, $desc:expr, $eval:ident, $start:path) => {
+        criteria_calc!($ty, $id, $name, $desc, $eval, $start, DESIGN_CRITERIA_VERSION);
+    };
+    // `$start`: the criteria a new sheet opens with.
+    ($ty:ident, $id:expr, $name:expr, $desc:expr, $eval:ident, $start:path, $version:expr) => {
         pub struct $ty;
 
         impl Method for $ty {
@@ -103,8 +109,8 @@ criteria_calc!(
     "Seismic (building)",
     "Seismic weight by level from the blocks and surface dead loads, then base shear and level forces by the equivalent lateral force procedure (12.8) and, where the building qualifies, the simplified alternative (12.14), and the design force of each diaphragm (12.10), in the adopted ASCE 7 edition.",
     evaluate_seismic_building,
-    SEISMIC_BUILDING_VERSION,
-    DesignCriteria::default
+    DesignCriteria::default,
+    SEISMIC_BUILDING_VERSION
 );
 
 criteria_calc!(
@@ -136,15 +142,19 @@ criteria_calc!(
     WIND_BUILDING_ID,
     "Wind (MWFRS)",
     "Main wind force resisting system in the adopted ASCE 7 edition: velocity pressure at each block's mean roof height, the pressure on each face (walls by side, roof zones) in each wind direction, internal pressure, and wind shear, by the envelope procedure (Ch. 28) for low-rise blocks and the directional procedure (Ch. 27) otherwise. Each pressure and force is linked to the building parts it acts on.",
-    evaluate_wind_building
+    evaluate_wind_building,
+    DesignCriteria::default,
+    WIND_VERSION
 );
 
 criteria_calc!(
     WindCcCriteriaCalc,
     WIND_CC_ID,
     "Wind (C&C)",
-    "Components and cladding (ASCE 7 Ch. 30, low-rise) in the adopted edition: zone pressures on walls and roofs for wall framing, wall cladding, roof framing and roof cladding, each at its own effective wind area (framing from the parts' spans, 26.2). Each pressure is linked to the walls or roof it acts on.",
-    evaluate_wind_cc
+    "Components and cladding (ASCE 7 Ch. 30, low-rise) in the adopted edition: zone pressures on walls, flat and sloped roofs, overhangs and open porch roofs for wall framing, wall cladding, roof framing and roof cladding, each at its own effective wind area (framing from the parts' spans, 26.2). Each pressure is linked to the walls or roof it acts on.",
+    evaluate_wind_cc,
+    DesignCriteria::default,
+    WIND_VERSION
 );
 
 criteria_calc!(
@@ -153,7 +163,6 @@ criteria_calc!(
     "Building loads",
     "Building surfaces with their dead load, Table 4.3-1 live load and every other load, then the governing allowable stress and strength totals in the adopted ASCE 7 edition. Opens with the surfaces of a house.",
     evaluate_building_loads,
-    DESIGN_CRITERIA_VERSION,
     DesignCriteria::residential_preset
 );
 

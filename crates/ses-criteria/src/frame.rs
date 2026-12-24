@@ -482,6 +482,17 @@ impl<'a> Frame<'a> {
         self.work_formula(ed, p, 0, vars)
     }
 
+    /// Evaluate `output` at provision `loc`, where the provision has more
+    /// than one formula (the wall and roof minimums of 27.1.5).
+    pub fn eval_at_output(&self, family: &str, loc: &str, output: &str, vars: &[(&str, f64)]) -> Result<Cited, CalcError> {
+        let ed = self.edition(family).ok_or_else(|| CalcError::Invalid(format!("no {family} in the adoption")))?;
+        let (p, i) = ed
+            .provision(loc)
+            .and_then(|p| Some((p, p.formulas.iter().position(|f| f.formula.output == output)?)))
+            .ok_or_else(|| CalcError::Invalid(format!("{} {loc} has no formula for {output} in the code library", ed.id)))?;
+        self.work_formula(ed, p, i, vars)
+    }
+
     /// Read `output` from the table at provision `loc` at `keys`.
     pub fn lookup_at(&self, family: &str, loc: &str, output: &str, keys: &[&str]) -> Result<Cited, CalcError> {
         let (cite, l) = self
