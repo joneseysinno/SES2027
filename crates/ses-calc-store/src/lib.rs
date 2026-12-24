@@ -78,7 +78,7 @@ pub fn register_documents(docs: &ses_ports::Documents) {
 }
 #[cfg(feature = "server")]
 pub use store::{
-    CalcStore, PortSource, ProjectEntry, Resolved, check_project_access, converters, default_rule, dependents,
+    CalcStore, PortSource, ProjectEntry, Resolved, SheetReader, check_project_access, converters, default_rule, dependents,
     rule_node, used_as_input,
 };
 

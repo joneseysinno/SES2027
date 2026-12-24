@@ -269,6 +269,7 @@ impl MemberChecks for AnalysisService {
             let (field, on) = if c.method == BEAM { ("kept", false) } else { ("follow", true) };
             input[field] = Value::Bool(on);
             save(input)?;
+            // Nobody keeps one now, so it takes the lightest that works (ADR 0174).
             return self.calcs.rerun(p, sheet);
         };
         let (_, input) = offer.choices.into_iter().find(|(o, _)| o.size == size).ok_or_else(none)?;

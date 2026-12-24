@@ -344,3 +344,81 @@ fn a_footing_nothing_stands_on_does_not_pass() {
     let r = check_footing(&FootingInput { areas: vec![], axial: vec![t], ..FootingInput::default() }).unwrap();
     assert!(r.passes && r.missing.is_none());
 }
+
+/// The wall load over an opening went to its header's ends (ADR 0179): it is
+/// not on the soil under the opening as well.
+#[test]
+fn beside_an_opening_the_soil_carries_no_wall_load() {
+    let mut i = f18();
+    i.axial = vec![load(&[("dead", 2000.0), ("snow", 4000.0)], "lb")];
+    let both = check_footing(&i).unwrap();
+    i.open_ft = 12.0;
+    let r = check_footing(&i).unwrap();
+    let g = r.grade.clone().unwrap();
+    let b = g.beside.clone().unwrap();
+    // The footing, the stem and the soil on it; not the wall.
+    let own = 533.333;
+    near(g.spare_plf, both.grade.as_ref().unwrap().spare_plf, 1e-9);
+    near(b.open_spare_plf, 2250.0 - own, 1e-3);
+    // Statics: the soil holds the load up, and turns it neither way.
+    near(g.spare_plf * b.wall_ft + b.open_spare_plf * b.open_ft, 4800.0, 1e-6);
+    near(g.spare_plf * b.wall_ft.powi(2), b.open_spare_plf * b.open_ft.powi(2), 1e-6);
+    assert!(b.wall_ft + b.open_ft < both.grade.unwrap().spread_ft, "less load on the soil, less of it needed");
+    near(ratio(&r, "Point load on the soil"), (b.wall_ft / 10.0).max(b.open_ft / 6.0), 1e-9);
+    // Either side cantilevers from the load with the same moment.
+    let [(la, qa), (lb, qb)] = g.sides(1000.0);
+    near(qa * la + qb * lb, 1000.0, 1e-9);
+    near(qa * la * la, qb * lb * lb, 1e-6);
+    // With no wall load the two sides are the same, as with wall both ways.
+    i.areas = vec![];
+    i.lines = vec![];
+    let bare = check_footing(&i).unwrap().grade.unwrap();
+    let whole = check_footing(&FootingInput { open_ft: 0.0, ..i.clone() }).unwrap().grade.unwrap();
+    near(bare.spread_ft, whole.spread_ft, 1e-9);
+    near(bare.mu_bottom, whole.mu_bottom, 1e-6);
+    // A pull at the jamb is held by what runs past the opening only.
+    i.axial = vec![load(&[("wind", 5000.0)], "lb")];
+    near(check_footing(&i).unwrap().grade.unwrap().weight_plf, 0.6 * own, 1e-3);
+}
+
+#[test]
+fn each_point_load_along_a_wall_is_checked_where_it_stands() {
+    let mut i = f18();
+    let at = |label: &str, dead: f64, near_ft: f64, open_ft: f64| WallPoint { label: label.into(), dead, near_ft, far_ft: 10.0, open_ft, ..Default::default() };
+    i.points = vec![at("window", 1500.0, 4.0, 3.0), at("garage door", 6000.0, 8.0, 18.0), at("", 0.0, 0.0, 0.0)];
+    let r = check_footing(&i).unwrap();
+    assert_eq!((r.points.len(), r.place), (2, Some(1)));
+    // The same as that one load typed by itself.
+    let one = FootingInput { points: vec![], axial: vec![load(&[("dead", 6000.0)], "lb")], near_ft: 8.0, far_ft: 10.0, open_ft: 18.0, ..i.clone() };
+    let alone = check_footing(&one).unwrap();
+    assert_eq!((r.ratio, &r.items), (alone.ratio, &alone.items));
+    let worked = check_footing(&i.worked(&r)).unwrap();
+    assert_eq!(worked.grade, r.grade);
+    assert!(r.steps.iter().any(|s| s.title == "Point loads along the wall" && s.subst.contains("window")));
+    // One typed as well stands with them, and governs when it is worse.
+    i.axial = vec![load(&[("dead", 20_000.0)], "lb")];
+    let r = check_footing(&i).unwrap();
+    assert_eq!((r.points.len(), r.place), (3, None));
+}
+
+/// A pier between two openings, by statics: the soil over s holds the point
+/// load and the wall on the pier, and no wall past it.
+#[test]
+fn a_narrow_pier_spreads_under_both_openings() {
+    let mut i = f18();
+    i.axial = vec![load(&[("dead", 1000.0), ("snow", 3000.0)], "lb")];
+    (i.near_ft, i.far_ft) = (3.0, 3.0);
+    let wide = check_footing(&FootingInput { pier_ft: 500.0, ..i.clone() }).unwrap().grade.unwrap();
+    let plain = check_footing(&i).unwrap().grade.unwrap();
+    near(wide.spread_ft, plain.spread_ft, 1e-9);
+    near(wide.mu_bottom, plain.mu_bottom, 1e-6);
+    i.pier_ft = 2.0;
+    let g = check_footing(&i).unwrap().grade.unwrap();
+    let k = g.pier.unwrap();
+    near(g.spare_plf * g.spread_ft, g.down + k.wall_plf * 2.0, 1e-6);
+    assert!(g.spread_ft < plain.spread_ft);
+    // The wall at its own place, not the worst foot, when it is given.
+    let light = check_footing(&FootingInput { wall_here: Some([0.0; 6]), ..i.clone() }).unwrap();
+    near(light.grade.as_ref().unwrap().spread_ft, 3100.0 / g.spare_plf, 1e-9);
+    assert_eq!(light.item("Bearing"), check_footing(&i).unwrap().item("Bearing"));
+}

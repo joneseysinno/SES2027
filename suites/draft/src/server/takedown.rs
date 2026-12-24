@@ -6,27 +6,85 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use ses_calc::loads::{CaseAmount, TypedLoad, source_building};
-use ses_ports::{BuildingSource, FlowEdge, Graph, NodeRef, Principal, SesError, SesResult, Slot, Supplied, SurfaceLoads, ThingAbout, ThingRead, ThingReader};
+use ses_concrete::footing::{LoadCase, WallPoint};
+use ses_ports::{BuildingSource, FlowEdge, Graph, MemberSheets, NodeRef, Principal, SesError, SesResult, Slot, Supplied, SurfaceLoads, ThingAbout, ThingRead, ThingReader};
 use ses_system::{Model, ThingId};
 use ses_system_store::{Store, SystemGraph};
+use ses_wood::beam::{WoodBeamInput, check_beam};
 
 use crate::drawn::sub_model;
 use crate::scan::TAKEOFF_KIND;
-use crate::scan::takedown::{self, Carried, Takedown};
+use crate::scan::takedown::{self, Carried, Down, End, Landing, Takedown};
 
 /// `carried.beam/span_ft`, `carried.beam/loads`, `carried.post/areas`,
-/// `carried.wall/areas`.
+/// `carried.wall/areas`: the areas and, on a wall, the point loads along it.
 const PREFIX: &str = "carried.";
 
 pub struct DrawnLoads {
     graph: Arc<dyn Graph>,
     things: SystemGraph,
     building: Arc<dyn BuildingSource>,
+    sheets: Option<Arc<dyn MemberSheets>>,
 }
 
 impl DrawnLoads {
     pub fn new(graph: Arc<dyn Graph>, building: Arc<dyn BuildingSource>) -> Self {
-        Self { things: SystemGraph::new(graph.clone(), "drafting"), graph, building }
+        Self { things: SystemGraph::new(graph.clone(), "drafting"), graph, building, sheets: None }
+    }
+
+    /// Where the sheets on the members are read.
+    pub fn with_sheets(mut self, sheets: Arc<dyn MemberSheets>) -> Self {
+        self.sheets = Some(sheets);
+        self
+    }
+
+    /// What a beam's own sheet adds to one end of it, lb by case: its weight
+    /// and the loads an engineer typed there. The drawn rows are left out,
+    /// because the drawing brings them itself. `None`: no sheet yet.
+    fn own_end(&self, end: &End, from: &mut BTreeSet<NodeRef>) -> SesResult<Option<TypedLoad>> {
+        let Some(sheets) = &self.sheets else { return Ok(None) };
+        let mut worst: Option<TypedLoad> = None;
+        for s in sheets.sheets_on(node(&end.beam)?)?.into_iter().filter(|s| s.method == "wood.beam") {
+            let unread = |e: String| SesError::Invalid(format!("The sheet of {} cannot say what it puts on its supports: {e}. Open it and run it again.", end.name));
+            let mut i: WoodBeamInput = serde_json::from_value(s.input).map_err(|e| unread(e.to_string()))?;
+            i.loads.retain(|l| !l.drawn);
+            // The sheet is for the worst place of its mark; this one's span
+            // may differ.
+            let mut here = i.clone();
+            if let [_, last] = here.supports.as_mut_slice() {
+                last.x_ft = end.span;
+            }
+            let r = check_beam(&here).or_else(|_| check_beam(&i)).map_err(unread)?;
+            from.insert(s.sheet);
+            let Some(link) = (if end.first { r.links.first() } else { r.links.last() }) else { continue };
+            let load = TypedLoad {
+                label: format!("{}: its own weight and the loads typed on its sheet", end.name),
+                drawn: true,
+                cases: CASES
+                    .into_iter()
+                    .zip([LoadCase::Dead, LoadCase::Live, LoadCase::Snow, LoadCase::RoofLive, LoadCase::Wind, LoadCase::Seismic])
+                    .map(|(id, case)| CaseAmount::new(id, (link.get(case).axial * end.part * 10.0).round() / 10.0, "lb"))
+                    .filter(|a| a.value != 0.0)
+                    .collect(),
+                ..Default::default()
+            };
+            let dead = |l: &TypedLoad| l.amount("dead").map_or(0.0, |a| a.value);
+            if worst.as_ref().is_none_or(|w| dead(&load) > dead(w)) {
+                worst = Some(load);
+            }
+        }
+        Ok(worst)
+    }
+
+    /// The rows of what comes down at one place: its areas, and what the
+    /// beams' own sheets add.
+    fn rows(&self, d: Down, surfaces: &[SurfaceLoads], from: &mut BTreeSet<NodeRef>) -> SesResult<Vec<TypedLoad>> {
+        let mut out: Vec<TypedLoad> = d.patches.iter().map(|p| TypedLoad { height_ft: Some((p.length * 100.0).round() / 100.0), ..row(p.label.clone(), p.surface, p.width, surfaces) }).collect();
+        for e in &d.ends {
+            out.extend(self.own_end(e, from)?);
+        }
+        from.extend(nodes(&d.from)?);
+        Ok(out)
     }
 
     fn load(&self, project: NodeRef) -> SesResult<ses_system_store::Saved> {
@@ -168,6 +226,12 @@ fn row(label: String, kind: &str, width_ft: f64, surfaces: &[SurfaceLoads]) -> T
     }
 }
 
+/// Dead with the larger of live, roof live and snow, lb: only to rank posts.
+fn service(rows: &[TypedLoad]) -> f64 {
+    let of = |id: &str| rows.iter().map(|r| r.in_unit(id, "lb", r.height_ft.unwrap_or(0.0))).sum::<f64>();
+    of("dead") + of("live").max(of("roof_live")).max(of("snow"))
+}
+
 fn beam_rows(c: &Carried, surfaces: &[SurfaceLoads]) -> Vec<TypedLoad> {
     c.strips
         .iter()
@@ -182,8 +246,55 @@ fn beam_rows(c: &Carried, surfaces: &[SurfaceLoads]) -> Vec<TypedLoad> {
         .collect()
 }
 
+const CASES: [&str; 6] = ["dead", "live", "snow", "roof_live", "wind", "seismic"];
+
+/// What a foot of wall weighs by case, plf.
+fn plf(strips: &[takedown::Strip], surfaces: &[SurfaceLoads]) -> [f64; 6] {
+    let rows: Vec<TypedLoad> = strips.iter().map(|s| row(String::new(), s.surface, s.width, surfaces)).collect();
+    CASES.map(|id| (rows.iter().map(|r| r.in_unit(id, "plf", 1.0)).sum::<f64>() * 10.0).round() / 10.0)
+}
+
+/// The point loads along a wall in pounds, without those that another one
+/// beats in every way: no less load, no more wall or opening beside it. One
+/// that brings less than a foot of the wall beside it is no point load.
+fn points(all: Vec<(Landing, Vec<TypedLoad>)>, surfaces: &[SurfaceLoads]) -> Vec<WallPoint> {
+    let mut out: Vec<WallPoint> = Vec::new();
+    for (l, rows) in all {
+        let two = |v: f64| (v * 100.0).round() / 100.0;
+        let mut p = WallPoint { label: l.label, drawn: true, near_ft: two(l.near), far_ft: two(l.far), open_ft: two(l.open), pier_ft: two(l.pier), wall_here: Some(plf(&l.wall, surfaces)), ..Default::default() };
+        for (id, lb) in CASES.into_iter().map(|id| (id, rows.iter().map(|r| r.in_unit(id, "lb", r.height_ft.unwrap_or(0.0))).sum::<f64>())) {
+            if let Some(to) = p.case_mut(id) {
+                *to = lb.round();
+            }
+        }
+        let down = |c: &[f64; 6]| c[0] + c[1].max(c[2]).max(c[3]);
+        if p.by_case().iter().any(|v| *v < 0.0) || down(&p.by_case()) >= p.wall_here.as_ref().map_or(0.0, down) {
+            out.push(p);
+        }
+    }
+    let beats = |a: &WallPoint, b: &WallPoint| {
+        let (x, y) = (a.by_case(), b.by_case());
+        // Uplift goes by more than these: only equals stand for each other.
+        let loads = if x.iter().chain(&y).any(|v| *v < 0.0) { x == y && a.far_ft == b.far_ft } else { x.iter().zip(&y).all(|(x, y)| x >= y) };
+        let wall = a.wall_here.iter().flatten().zip(b.wall_here.iter().flatten()).all(|(x, y)| x >= y);
+        loads && wall && a.pier_ft == b.pier_ft && a.near_ft <= b.near_ft && (a.open_ft > 0.0) == (b.open_ft > 0.0) && a.open_ft <= b.open_ft
+    };
+    let mut kept: Vec<WallPoint> = Vec::new();
+    for p in out {
+        if !kept.iter().any(|k| beats(k, &p)) {
+            kept.retain(|k| !beats(&p, k));
+            kept.push(p);
+        }
+    }
+    kept
+}
+
+fn node(t: &ThingId) -> SesResult<NodeRef> {
+    t.as_str().parse().map_err(|_| SesError::Internal(format!("{t} is not a node")))
+}
+
 fn nodes(ids: &BTreeSet<ThingId>) -> SesResult<Vec<NodeRef>> {
-    ids.iter().map(|t| t.as_str().parse().map_err(|_| SesError::Internal(format!("{t} is not a node")))).collect()
+    ids.iter().map(node).collect()
 }
 
 impl ThingReader for DrawnLoads {
@@ -214,18 +325,27 @@ impl ThingReader for DrawnLoads {
                 (v, c.from)
             }
             "post/areas" => {
-                let all: Vec<_> = ids.filter_map(|i| t.post(&i)).collect();
-                let from = all.iter().flat_map(|p| p.1.iter().cloned()).collect();
-                let (patches, _) = all.into_iter().max_by(|a, b| takedown::patches(&a.0, &surfaces).total_cmp(&takedown::patches(&b.0, &surfaces))).ok_or_else(gone)?;
-                let rows = patches.into_iter().map(|p| TypedLoad { height_ft: Some((p.length * 100.0).round() / 100.0), ..row(p.label, p.surface, p.width, &surfaces) }).collect();
-                (json(rows)?, from)
+                let mut read = BTreeSet::new();
+                let all = ids.filter_map(|i| t.post(&i)).map(|d| self.rows(d, &surfaces, &mut read)).collect::<SesResult<Vec<_>>>()?;
+                let rows = all.into_iter().max_by(|a, b| service(a).total_cmp(&service(b))).ok_or_else(gone)?;
+                return Ok(Some(Supplied { value: json(rows)?, from: read.into_iter().collect() }));
             }
             "wall/areas" => {
                 let weigh = |s: &[takedown::Strip]| takedown::weight(s, &surfaces);
-                let all: Vec<Carried> = ids.filter_map(|i| t.under_wall(&i, &weigh)).collect();
-                let from = all.iter().flat_map(|c| c.from.iter().cloned()).collect();
-                let c = all.into_iter().max_by(|a, b| weigh(&a.strips).total_cmp(&weigh(&b.strips))).ok_or_else(gone)?;
-                (json(c.strips.iter().map(|s| row(s.label.clone(), s.surface, s.width, &surfaces)).collect())?, from)
+                let heavy = |p: &[takedown::Patch]| takedown::patches(p, &surfaces);
+                let ids: Vec<ThingId> = ids.collect();
+                let all: Vec<Carried> = ids.iter().filter_map(|i| t.under_wall(i, &weigh)).collect();
+                let mut read: BTreeSet<NodeRef> = nodes(&all.iter().flat_map(|c| c.from.iter().cloned()).collect())?.into_iter().collect();
+                let along = ids.iter().flat_map(|i| t.along(i, &heavy, &weigh)).map(|mut l| Ok((l.clone(), self.rows(std::mem::take(&mut l.down), &surfaces, &mut read)?))).collect::<SesResult<Vec<_>>>()?;
+                // Of a mark's feet, the heaviest; its point loads are each
+                // checked against it.
+                let c = all.into_iter().max_by(|a, b| weigh(&a.strips).total_cmp(&weigh(&b.strips)));
+                if c.is_none() && along.is_empty() {
+                    return Err(gone());
+                }
+                let areas: Vec<TypedLoad> = c.iter().flat_map(|c| &c.strips).map(|s| row(s.label.clone(), s.surface, s.width, &surfaces)).collect();
+                let points = serde_json::to_value(points(along, &surfaces)).map_err(|e| SesError::Internal(e.to_string()))?;
+                return Ok(Some(Supplied { value: serde_json::json!({ "areas": areas, "points": points }), from: read.into_iter().collect() }));
             }
             _ => return Err(SesError::Invalid(format!("\"{reading}\" is not something the drawing works out"))),
         };
@@ -249,5 +369,64 @@ impl ThingReader for DrawnLoads {
     }
     fn flows(&self, project: NodeRef) -> SesResult<Vec<FlowEdge>> {
         self.things.flows(project)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ses_ports::{MemberSheet, spaces};
+
+    fn lb(cases: &[(&str, f64)]) -> TypedLoad {
+        TypedLoad { cases: cases.iter().map(|(c, v)| CaseAmount::new(c, *v, "lb")).collect(), ..Default::default() }
+    }
+
+    fn landing(near: f64, open: f64) -> Landing {
+        Landing { label: format!("{near} {open}"), down: Down::default(), at: 0.0, near, far: 9.0, open, pier: 0.0, wall: Vec::new() }
+    }
+
+    struct One(serde_json::Value);
+    impl MemberSheets for One {
+        fn sheets_on(&self, _: NodeRef) -> SesResult<Vec<MemberSheet>> {
+            Ok(vec![MemberSheet { sheet: NodeRef::new(spaces::ANALYSIS_RUN.id, 7), method: "wood.beam".into(), input: self.0.clone() }])
+        }
+    }
+
+    /// The drawn rows stay out: the drawing brings those itself (ADR 0179).
+    #[test]
+    fn a_beams_sheet_adds_its_weight_and_typed_loads_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let graph = Arc::new(ses_graph::GraphDb::open(dir.path()).unwrap());
+        let mut i = WoodBeamInput::default();
+        let plf = |v: f64, drawn: bool| TypedLoad { drawn, cases: vec![CaseAmount::new("dead", v, "plf")], ..Default::default() };
+        let end = |i: &WoodBeamInput, span: f64, part: f64| {
+            let r = DrawnLoads::new(graph.clone(), Arc::new(ses_ports::NoBuilding)).with_sheets(Arc::new(One(serde_json::to_value(i).unwrap())));
+            let mut from = BTreeSet::new();
+            let e = End { beam: ThingId::new(NodeRef::new(spaces::ANALYSIS_RUN.id, 9).to_string()), name: "B1".into(), first: true, span, part };
+            let l = r.own_end(&e, &mut from).unwrap().unwrap();
+            assert_eq!(from.len(), 1, "the post runs again when the beam's sheet does");
+            l.amount("dead").unwrap().value
+        };
+        i.loads = vec![plf(500.0, true)];
+        let weight = end(&i, 10.0, 1.0);
+        assert!(weight > 0.0 && weight < 500.0, "no drawn load in it: {weight}");
+        i.loads.push(plf(100.0, false));
+        let both = end(&i, 10.0, 1.0);
+        // The design span is a little over the clear one.
+        assert!((both - weight - 500.0).abs() < 25.0, "{both} and {weight}");
+        assert!((end(&i, 10.0, 0.25) - both / 4.0).abs() < 0.1);
+        assert!(end(&i, 20.0, 1.0) > 1.9 * both, "at this place's own span");
+    }
+
+    #[test]
+    fn a_point_load_another_beats_is_left_out_and_no_other() {
+        let all = vec![
+            (landing(3.0, 6.0), vec![lb(&[("dead", 1000.0), ("snow", 2000.0)])]),
+            (landing(5.0, 8.0), vec![lb(&[("dead", 900.0), ("snow", 2000.0)])]),
+            (landing(2.0, 6.0), vec![lb(&[("dead", 500.0)])]),
+            (landing(3.0, 0.0), vec![lb(&[("dead", 400.0)])]),
+        ];
+        let kept: Vec<String> = points(all, &[]).into_iter().map(|p| p.label).collect();
+        assert_eq!(kept, ["3 6", "2 6", "3 0"]);
     }
 }

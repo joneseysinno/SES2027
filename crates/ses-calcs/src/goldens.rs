@@ -631,7 +631,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             }
         }
         "foundation" => {
-            use calc_members::foundation::{FootingInput, FootingKind, Support};
+            use calc_members::foundation::{FootingInput, FootingKind, Support, WallPoint};
             use ses_calc::loads::{CaseAmount, TypedLoad};
             use ses_concrete::Bar;
             use ses_concrete::footing::own::OwnValues;
@@ -710,9 +710,15 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     );
                     // A post beside an opening: made up too.
                     out.push(
-                        Case::new("bailey_f18_post_example", to(FootingInput { axial: vec![load("Post beside an opening", "lb", &[("dead", 1_500.0), ("snow", 5_000.0)])], near_ft: 4.0, far_ft: 20.0, ..f18 }))
+                        Case::new("bailey_f18_post_example", to(FootingInput { axial: vec![load("Post beside an opening", "lb", &[("dead", 1_500.0), ("snow", 5_000.0)])], near_ft: 4.0, far_ft: 20.0, ..f18.clone() }))
                             .bind("criteria", to(&c)),
                     );
+                    // The garage door header's ends and a pier between two
+                    // windows, as the drawing gives them (ADR 0179).
+                    let at = |label: &str, [dead, live, snow, roof_live]: [f64; 4], near_ft: f64, open_ft: f64| WallPoint { label: label.into(), dead, live, snow, roof_live, near_ft, far_ft: 38.0, open_ft, ..Default::default() };
+                    let pier = WallPoint { pier_ft: 3.3, wall_here: Some([389.0, 0.0, 1_007.0, 375.0, 0.0, 0.0]), ..at("Pier between two windows", [1_359.0, 0.0, 4_279.0, 1_592.0], 3.14, 0.0) };
+                    let points = vec![at("Garage door header, each end", [3_183.0, 2_657.0, 7_054.0, 2_624.0], 11.12, 18.0), pier];
+                    out.push(Case::new("bailey_f18_header_ends_2024", to(FootingInput { points, ..f18 })).bind("criteria", to(&c)));
                 }
             }
             // A carport post held up by its pedestal: wind across and up.
