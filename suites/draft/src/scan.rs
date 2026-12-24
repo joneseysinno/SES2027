@@ -502,7 +502,7 @@ pub fn storey_of(title: &str) -> Option<u8> {
         Some(3)
     } else if has(&["FOUNDATION", "BASEMENT", "LOWER"]) {
         Some(0)
-    } else if has(&["SECOND", "UPPER", "2ND"]) {
+    } else if has(&["SECOND", "UPPER", "2ND", "LOFT"]) {
         Some(2)
     } else if has(&["MAIN", "FIRST", "1ST", "GROUND"]) {
         Some(1)
@@ -521,6 +521,8 @@ pub const SLAB_DEPTH: f64 = 4.0 / 12.0;
 pub const ROOF_DEPTH: f64 = 1.0;
 pub const FOOTING_DEPTH: f64 = 10.0 / 12.0;
 pub const PAD_DEPTH: f64 = 1.0;
+/// How tall a hold-down strap is drawn above the concrete, ft.
+pub const HOLD_DOWN_HEIGHT: f64 = 2.0;
 pub const DOOR_HEIGHT: f64 = 80.0 / 12.0;
 pub const WINDOW_HEAD: f64 = 80.0 / 12.0;
 pub const WINDOW_HEIGHT: f64 = 4.0;
@@ -832,7 +834,9 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
             made.push((f.id, id.clone()));
             things.push(thing(id, &f.kind, format!("Opening {}", f.key), &did, [b[2] - b[0], b[3] - b[1], depth], Some(place(&did, "top", [b[0], b[3]], 0.0, true)), p));
         }
-        for (v, f) in all.iter().filter(|(_, f)| f.kind.starts_with("member/")) {
+        // Posts stand on this floor; the framing read on the plan sits on
+        // its walls, after every storey is built.
+        for (v, f) in all.iter().filter(|(_, f)| f.kind.starts_with("member/column")) {
             let b = f.shape.bounds();
             let mut p = read_props(f, v);
             p.insert("height.assumed".into(), "true".into());
@@ -856,7 +860,15 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
             made.push((f.id, id.clone()));
             things.push(thing(id, &f.kind, format!("Deck {}", f.key), &did, [b[2] - b[0], b[3] - b[1], typed.unwrap_or(FLOOR_DEPTH)], Some(place(&did, "top", [b[0], b[1]], 0.0, false)), p));
         }
-        for (_, f) in all.iter().filter(|(_, f)| !(is_diaphragm(&f.kind) || is_wall(&f.kind) || is_opening(&f.kind) || f.kind == "support/footing" || f.kind == "floor/deck" || f.kind.starts_with("member/"))) {
+        // Hold-downs, at the top of the walls that hold their anchors.
+        for (v, f) in all.iter().filter(|(_, f)| f.kind == "hardware/hold-down") {
+            let b = f.shape.bounds();
+            let id = id_for(f);
+            made.push((f.id, id.clone()));
+            let name = format!("Hold-down {} {}", f.props.iter().find(|(k, _)| k == "product").map(|(_, v)| v.as_str()).unwrap_or(""), f.key);
+            things.push(thing(id, &f.kind, name, &did, [b[2] - b[0], b[3] - b[1], HOLD_DOWN_HEIGHT], Some(place(&did, "top", [b[0], b[1]], storey_height, false)), read_props(f, v)));
+        }
+        for (_, f) in all.iter().filter(|(_, f)| !(f.kind == "hardware/hold-down" || is_diaphragm(&f.kind) || is_wall(&f.kind) || is_opening(&f.kind) || f.kind == "support/footing" || f.kind == "floor/deck" || f.kind.starts_with("member/"))) {
             notes.push(format!("{} ({}) is not built yet: SES places floors, walls, openings, footings and posts from a scan.", f.key, f.kind));
         }
         if lowest.is_none() {
@@ -893,8 +905,22 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
     let mut framing = 0;
     let mut framing_built = 0;
     let mut members_built = 0;
-    for v in views.iter().filter(|v| is_layout(&v.title)) {
-        for f in &v.finds {
+    // The framing an engineer's plan shows (ADR 0158) sits like the proposed
+    // framing does, on the walls of the storey it is drawn over.
+    let read: Vec<(&BuildView, BuildFind)> = views
+        .iter()
+        .filter(|v| !is_layout(&v.title))
+        .flat_map(|v| v.finds.iter().filter(|f| f.kind.starts_with("member/") && !f.kind.starts_with("member/column")).map(move |f| (v, f)))
+        .map(|(v, f)| {
+            let mut f = f.clone();
+            f.shape = combine::shifted(&f.shape, v.offset);
+            f.props.push(("plan".into(), format!("walls:{}", v.title)));
+            (v, f)
+        })
+        .collect();
+    let proposed = views.iter().filter(|v| is_layout(&v.title)).flat_map(|v| v.finds.iter().map(move |f| (v, f)));
+    for (v, f) in proposed.chain(read.iter().map(|(v, f)| (*v, f))) {
+        {
             if f.kind == "support/footing" {
                 let Some((low, loff)) = &lowest else {
                     notes.push(format!("{} is not built: footings hang under the lowest floor, so check that plan's outline first.", f.key));
@@ -925,7 +951,7 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
                 p.insert("bearing_in".into(), format!("{:.0}", bearing * 12.0));
                 let id = id_for(f);
                 made.push((f.id, id.clone()));
-                things.push(thing(id, &f.kind, format!("{} {}", kind_word(&f.kind), f.key), &wid, [width + 2.0 * bearing, depth, core], Some(place(&wid, face, [along - bearing, head + depth], -(thk - core) / 2.0, true)), p));
+                things.push(thing(id, &f.kind, called(f), &wid, [width + 2.0 * bearing, depth, core], Some(place(&wid, face, [along - bearing, head + depth], -(thk - core) / 2.0, true)), p));
                 framing_built += 1;
             } else if f.kind.starts_with("member/") || f.kind == "system/beam" {
                 // Joists, trusses, rafters and beams sit on the walls that
@@ -968,7 +994,7 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
                     if k == 0 {
                         made.push((f.id, id.clone()));
                     }
-                    let name = if many { format!("{} {}{}", kind_word(&f.kind), f.key, (b'a' + k as u8) as char) } else { format!("{} {}", kind_word(&f.kind), f.key) };
+                    let name = if many { format!("{} {}{}", kind_word(&f.kind), f.key, (b'a' + k as u8) as char) } else { called(f) };
                     things.push(thing(id, &f.kind, name, &sid, [b[2] - b[0], b[3] - b[1], depth], Some(place(&sid, "top", [b[0], b[1]], sh, false)), p));
                     members_built += 1;
                 }
@@ -1040,6 +1066,14 @@ fn kind_word(kind: &str) -> String {
     let w = kind.rsplit('/').next().unwrap_or(kind);
     let mut c = w.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+/// What a built member is called: its mark first, where it has one.
+fn called(f: &BuildFind) -> String {
+    match f.props.iter().find(|(k, _)| k == "mark") {
+        Some((_, m)) => format!("{} {m} ({})", kind_word(&f.kind), f.key),
+        None => format!("{} {}", kind_word(&f.kind), f.key),
+    }
 }
 
 fn title_case(t: &str) -> String {

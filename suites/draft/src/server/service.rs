@@ -103,6 +103,8 @@ pub struct DraftService {
     pub(super) building: Arc<dyn ses_ports::BuildingSource>,
     /// The shear wall sheets of drawn walls (ADR 0143).
     pub(super) walls: Arc<dyn ses_ports::WallChecks>,
+    /// What the analysis sheets say of built members (ADR 0158).
+    pub(super) members: Arc<dyn ses_ports::MemberChecks>,
     /// Where PDFs read into drawing sets are kept (the project's files).
     pub(super) files: Arc<dyn ses_ports::ProjectFiles>,
     /// Undo and redo of drawn-model edits, by project and person (ADR 0094).
@@ -130,6 +132,7 @@ impl DraftService {
             options: Options::default(),
             building: Arc::new(ses_ports::NoBuilding),
             walls: Arc::new(ses_ports::NoWallChecks),
+            members: Arc::new(ses_ports::NoMemberChecks),
             files: Arc::new(ses_ports::NoFiles),
             journals: Mutex::new(HashMap::new()),
         }
@@ -138,6 +141,12 @@ impl DraftService {
     /// Who checks drawn walls, for the uplift at their holdowns.
     pub fn with_wall_checks(mut self, walls: Arc<dyn ses_ports::WallChecks>) -> Self {
         self.walls = walls;
+        self
+    }
+
+    /// Who checks built members, for the sizes on the structural sheets.
+    pub fn with_member_checks(mut self, members: Arc<dyn ses_ports::MemberChecks>) -> Self {
+        self.members = members;
         self
     }
 

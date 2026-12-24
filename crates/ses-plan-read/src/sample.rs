@@ -20,16 +20,23 @@ fn line(c: &mut String, a: [f64; 2], b: [f64; 2]) {
 /// The sample plan as a CAD export: layers A-WALL, A-DOOR, A-GLAZ,
 /// A-FLOR-STAR, a title and a scale.
 pub fn cad_plan_pdf() -> Vec<u8> {
-    plan_pdf(false)
+    save(vec![plan(false, false)])
+}
+
+/// The sample plan and, on a second sheet, the engineer's roof framing over
+/// it: layers BEAM and JOIST, header B2-1 over the window, beam B2-2 under
+/// the joists, joists at 24".
+pub fn framed_set_pdf() -> Vec<u8> {
+    save(vec![plan(false, false), plan(false, true)])
 }
 
 /// The same sheet printed through a print driver: no layers, only pen
 /// weights (walls 0.5 pt, doors, glazing and treads 0.25 pt).
 pub fn flat_plan_pdf() -> Vec<u8> {
-    plan_pdf(true)
+    save(vec![plan(true, false)])
 }
 
-fn plan_pdf(flat: bool) -> Vec<u8> {
+fn plan(flat: bool, framing: bool) -> String {
     let t6 = 5.5 / 12.0;
     let t4 = 3.5 / 12.0;
     let mut c = String::from("q 0.5 w\n/OC /oc1 BDC\n");
@@ -57,7 +64,25 @@ fn plan_pdf(flat: bool) -> Vec<u8> {
         let y = 8.0 + i as f64 * 10.0 / 12.0;
         line(&mut c, [10.0, y], [13.0, y]);
     }
+    if framing {
+        c.push_str("EMC\n/OC /oc5 BDC\n");
+        line(&mut c, [4.0, t6 / 2.0], [7.0, t6 / 2.0]);
+        line(&mut c, [3.0, 10.0], [17.0, 10.0]);
+        c.push_str("EMC\n/OC /oc6 BDC\n");
+        for i in 0..14 {
+            let x = 2.0 + 2.0 * i as f64;
+            line(&mut c, [x, -1.0], [x, 21.0]);
+        }
+    }
     c.push_str("EMC\nQ\n");
+    if framing {
+        for (x, y, t) in [(4.5, -1.5, "B2-1"), (8.5, 10.6, "B2-2")] {
+            c.push_str(&format!("BT /F1 7 Tf {} Td ({t}) Tj ET\n", pt(x, y)));
+        }
+        c.push_str("BT /F1 18 Tf 300 60 Td (ROOF FRAMING PLAN) Tj ET\n");
+        c.push_str("BT /F1 13 Tf 300 40 Td (SCALE: 1/4\" = 1'-0\") Tj ET\n");
+        return c;
+    }
     if flat {
         c = c.replace("EMC\n/OC /oc2 BDC\n", "0.25 w\n");
         for k in ["/OC /oc1 BDC\n", "EMC\n/OC /oc3 BDC\n", "EMC\n/OC /oc4 BDC\n", "EMC\n"] {
@@ -70,24 +95,33 @@ fn plan_pdf(flat: bool) -> Vec<u8> {
     for (x, y, t) in [(760.0, 700.0, "WOOD FRAMING"), (775.0, 685.0, "1."), (795.0, 685.0, "EXTERIOR WALLS SHALL BE 2x6 STUDS @ 16\" O.C."), (795.0, 674.0, "WITH 7/16\" OSB SHEATHING."), (775.0, 663.0, "2."), (795.0, 663.0, "INTERIOR WALLS SHALL BE 2x4 STUDS @ 16\" O.C.")] {
         c.push_str(&format!("BT /F1 9 Tf {x} {y} Td ({t}) Tj ET\n"));
     }
+    c
+}
 
+fn save(pages: Vec<String>) -> Vec<u8> {
     let mut doc = Document::with_version("1.5");
     let pages_id = doc.new_object_id();
     let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
     let oc = |doc: &mut Document, name: &str| doc.add_object(dictionary! { "Type" => "OCG", "Name" => Object::string_literal(name) });
     let (o1, o2, o3, o4) = (oc(&mut doc, "A-WALL"), oc(&mut doc, "A-DOOR"), oc(&mut doc, "A-GLAZ"), oc(&mut doc, "A-FLOR-STAR"));
-    let content = doc.add_object(Stream::new(dictionary! {}, c.into_bytes()));
-    let page = doc.add_object(dictionary! {
+    let (o5, o6) = (oc(&mut doc, "BEAM"), oc(&mut doc, "JOIST"));
+    let mut kids: Vec<Object> = Vec::new();
+    for c in pages {
+        let content = doc.add_object(Stream::new(dictionary! {}, c.into_bytes()));
+        let page = doc.add_object(dictionary! {
         "Type" => "Page",
         "Parent" => pages_id,
         "MediaBox" => vec![0.into(), 0.into(), 1224.into(), 792.into()],
         "Contents" => content,
         "Resources" => dictionary! {
             "Font" => dictionary! { "F1" => font },
-            "Properties" => dictionary! { "oc1" => o1, "oc2" => o2, "oc3" => o3, "oc4" => o4 },
+            "Properties" => dictionary! { "oc1" => o1, "oc2" => o2, "oc3" => o3, "oc4" => o4, "oc5" => o5, "oc6" => o6 },
         },
     });
-    doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 }));
+        kids.push(page.into());
+    }
+    let count = kids.len() as i64;
+    doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => count }));
     let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
     doc.trailer.set("Root", catalog);
     let mut out = Vec::new();

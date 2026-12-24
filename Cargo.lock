@@ -5801,6 +5801,7 @@ dependencies = [
  "ses-graph",
  "ses-graph3d",
  "ses-graphview",
+ "ses-plan-read",
  "ses-ports",
  "ses-system",
  "ses-system-store",

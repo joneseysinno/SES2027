@@ -339,6 +339,11 @@ pub async fn combine_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<
     api.post_empty(&format!("{}/combine?version={version}", scan(id))).await
 }
 
+/// Start an analysis sheet for each beam mark without one (ADR 0158).
+pub async fn start_beam_checks(api: &ApiClient, id: NodeRef) -> Result<Vec<String>, ApiError> {
+    api.post_empty(&format!("{}/beam-checks", scan(id))).await
+}
+
 /// The structural sheets, drawn.
 pub async fn scan_sheets(api: &ApiClient, id: NodeRef) -> Result<Vec<crate::scan::SheetSvg>, ApiError> {
     api.get(&format!("{}/sheets", scan(id))).await

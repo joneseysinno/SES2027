@@ -227,6 +227,7 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         suite_draft::server::DraftService::new(graph.clone(), project.clone(), project.clone())
             .with_building(analysis.clone())
             .with_wall_checks(analysis.clone())
+            .with_member_checks(analysis.clone())
             .with_files(library.clone()),
     );
     // Buildings saved before system-core step 5 are copied into their
