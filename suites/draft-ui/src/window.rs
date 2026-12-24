@@ -262,6 +262,22 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             has_hardware.set(now);
         }
     });
+    // The checks also say where the holdowns go (ADR 0162), so when that
+    // changes the scene is drawn again.
+    let held = use_memo(move || match &*drawn.read() {
+        Some(Ok(d)) => Some(d.hardware.iter().map(|h| (h.connection.clone(), h.uplift.places.iter().map(|p| (p.along_in.to_bits(), p.ends)).collect::<Vec<_>>())).collect::<Vec<_>>()),
+        _ => None,
+    });
+    let mut shown = use_signal(|| None::<Vec<(String, Vec<(u64, bool)>)>>);
+    use_effect(move || {
+        let now = held();
+        if now.is_some() && now != *shown.peek() {
+            if shown.peek().is_some() {
+                model_scene.restart();
+            }
+            shown.set(now);
+        }
+    });
     // The drawing sets hung in the model (ADR 0103): plans under the
     // levels they were proposed on, elevations hinged on the plan edge
     // they look at. Their lines are the window's underlay.
