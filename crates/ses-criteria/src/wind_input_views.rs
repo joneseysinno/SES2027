@@ -331,7 +331,7 @@ fn body(b: &Block, pods: &[SheetPod]) -> Vec<View> {
             let along = if dir == "ns" { b.width } else { b.length };
             let shear = of(&format!("v_{dir}"))?;
             let low = -(b.ridge_ft() * 0.16).max(2.5);
-            v.sketch.items.push(Item::Arrow { id: format!("shear-{dir}"), at: [along * 0.38, low], dir: [-along * 0.24, 0.0], text: format!("V = {} kips", fmt(shear)), input: None });
+            v.sketch.items.push(Item::Arrow { id: format!("shear-{dir}"), at: [along * 0.08, low], dir: [-along * 0.24, 0.0], text: format!("V = {} kips", fmt(shear)), input: None });
             v.sketch.loads.insert(format!("shear-{dir}"), LoadKind::Reaction);
             if let Some(pi) = of("pi") {
                 v.sketch.items.push(label(&format!("pi-{dir}"), [along * 0.5, b.eave_ft * 0.2], format!("inside ±{} psf", fmt(pi)), Some(p::GCPI)));
