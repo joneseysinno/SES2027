@@ -4836,3 +4836,106 @@ mod built {
         assert_eq!(w.draft.get_drawing(&dft, loose.id).unwrap().drawing.pieces.len(), 1);
     }
 }
+
+/// A floor or a roof a person adds on the plans is filled with its members
+/// (ADR 0201): joists the way its bearing walls let them span, trusses at the
+/// set's spacing on the walls, and again when what it is made of changes.
+#[test]
+fn an_added_floor_and_roof_are_filled_with_their_members() {
+    use crate::scan::{AddFind, FindShape, assembly};
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let scan = w.draft.create_scan(&dft, project, "Sample set", &ses_plan_read::sample::cad_plan_pdf()).unwrap();
+    let id = scan.summary.id;
+    let v = &scan.views[0];
+    let b = v.finds.iter().find(|f| f.proposed == "floor").unwrap().shape.bounds();
+    let shape = FindShape::Rect { x0: b[0] + 0.2, y0: b[1] + 0.2, x1: b[2], y1: b[3] };
+    for kind in ["floor", "roof"] {
+        w.draft.add_find(&dft, id, None, AddFind { view: v.id, kind: kind.into(), host: None, shape: shape.clone(), plan: None, props: vec![] }).unwrap();
+    }
+    let dto = w.draft.get_scan(&dft, id).unwrap();
+    let review = w.draft.get_review(&dft, id).unwrap().review;
+    let key = |k: &str| dto.views[0].finds.iter().find(|f| f.key == k).unwrap().id;
+    let filled = assembly::filled(&dto.views, &review, &dto.facts);
+    assert_eq!(filled.len(), 2, "only what a person added");
+    let (floor, roof) = (&filled[&key("DN1")][0], &filled[&key("RDN1")][0]);
+    assert_eq!((floor.proto.as_str(), roof.proto.as_str()), (assembly::JOISTS, assembly::TRUSSES));
+    assert_eq!(roof.spacing_in, Some(24.0));
+    assert!(floor.why.contains("D is here too"), "{}", floor.why);
+    let short_x = b[2] - b[0] <= b[3] - b[1];
+    assert_eq!((floor.run_x, roof.run_x), (short_x, short_x), "the short way");
+
+    let mut d = w.draft.drawn_model(&dft, project).unwrap();
+    let again = |d: &DrawnDto| w.draft.propose_scan(&dft, project, ProposeRequest { revision: d.revision, scan: id }).unwrap();
+    d = again(&d);
+    let of = |d: &DrawnDto, k: &str| d.things.iter().find(|t| t.proposed_from.as_deref() == Some(&format!("Sample set {k}"))).unwrap_or_else(|| panic!("no {k}: {:?}", d.notes)).clone();
+    let (f, r) = (of(&d, "DN1"), of(&d, "RDN1"));
+    assert_eq!((f.proto.as_deref(), r.proto.as_deref()), (Some(assembly::JOISTS), Some(assembly::TRUSSES)));
+    // One joist every 16 in along the long side, one truss every 24.
+    let long = (b[2] - b[0]).max(b[3] - b[1]) * 12.0;
+    assert!(f.members as f64 >= (long / 16.0).floor(), "{} joists in {long} in", f.members);
+    assert!(r.members as f64 >= 5.0 * (long / 24.0).floor(), "{} truss members in {long} in", r.members);
+    // The roof stands on the walls: they are what bears it.
+    let saved = w.draft.system().load(&dft, project).unwrap();
+    let model = &saved.model;
+    let thing = model.things.iter().find(|t| t.id.as_str() == r.id).unwrap();
+    assert!(thing.rels.iter().filter(|r| model.get(&r.to).is_some_and(|t| t.kind.as_str().starts_with("wall"))).count() >= 2, "{:?}", thing.rels);
+    // Its joists run the short way in the model as on the plan.
+    let vals = ses_system_store::protos::values(&*w.graph, f.id.parse().unwrap(), Some(model.get(&ses_system::ThingId::new(f.id.clone())).unwrap().body.sizes())).unwrap();
+    assert_eq!(vals.iter().find(|v| v.name == "along").unwrap().text, "shorter");
+
+    // The roof framing sheet draws them, by their name.
+    let sheets = w.draft.scan_sheets(&dft, id, false).unwrap();
+    let roof_sheet = sheets.iter().find(|s| s.title.contains("ROOF")).unwrap();
+    assert!(roof_sheet.svg.contains(&r.id) && roof_sheet.svg.contains("TRUSSES @ 24"), "{}", roof_sheet.svg);
+
+    // Nothing new said: they stay. Made of something else: drawn again.
+    let same = again(&d);
+    assert_eq!((of(&same, "DN1").id, of(&same, "RDN1").id), (f.id.clone(), r.id.clone()));
+    let say = |k: &str, name: &str, to: &str| {
+        let mut review = w.draft.get_review(&dft, id).unwrap().review;
+        review.finds.iter_mut().find(|p| p.id == key(k)).unwrap().set.push((name.into(), to.into()));
+        w.draft.save_review(&dft, id, None, review).unwrap();
+    };
+    say("DN1", "members", assembly::SLAB);
+    say("RDN1", "members", assembly::RAFTERS);
+    say("RDN1", "spacing_in", "12");
+    d = again(&same);
+    let now = of(&d, "RDN1");
+    assert_eq!((of(&d, "DN1").proto.as_deref(), now.proto.as_deref()), (Some(assembly::SLAB), Some(assembly::RAFTERS)));
+    assert!(now.members as f64 >= 2.0 * (long / 12.0).floor(), "{}", now.members);
+
+    // On the plan at once: a line for each joist, a tick for each stud.
+    let line = FindShape::Line { a: [b[0] + 4.0, b[1] + 3.0], b: [b[0] + 14.0, b[1] + 3.0], width: 5.5 / 12.0 };
+    w.draft.add_find(&dft, id, None, AddFind { view: v.id, kind: "wall".into(), host: None, shape: line, plan: None, props: vec![] }).unwrap();
+    let dto = w.draft.get_scan(&dft, id).unwrap();
+    let key = |k: &str| dto.views[0].finds.iter().find(|f| f.key == k).unwrap().id;
+    let review = w.draft.get_review(&dft, id).unwrap().review;
+    let marks = assembly::marks(&dto.views[0], &review, &assembly::filled(&dto.views, &review, &dto.facts));
+    assert_eq!(marks.len(), 3);
+    assert_eq!(marks[&key("WN1")].len(), 9, "ten feet at 16 in, and its end");
+    assert!(marks[&key("DN1")].is_empty(), "a slab has none to draw");
+    // Its height and stud spacing are the typed ones, now and once changed.
+    let say = |name: &str, to: &str| {
+        let mut review = w.draft.get_review(&dft, id).unwrap().review;
+        let p = review.finds.iter_mut().find(|p| p.id == key("WN1")).unwrap();
+        p.set.retain(|s| s.0 != name);
+        p.set.push((name.into(), to.into()));
+        w.draft.save_review(&dft, id, None, review).unwrap();
+    };
+    let tall = |d: &DrawnDto| {
+        let id = ses_system::ThingId::new(of(d, "WN1").id);
+        w.draft.system().load(&dft, project).unwrap().model.get(&id).unwrap().body.sizes()[2].to_in_f64()
+    };
+    say("plate_ft", "10");
+    d = again(&d);
+    let first = of(&d, "WN1");
+    assert_eq!(tall(&d), 120.0);
+    say("plate_ft", "8");
+    say("stud_spacing_in", "24");
+    d = again(&d);
+    assert_eq!(tall(&d), 96.0);
+    assert!(of(&d, "WN1").members < first.members, "fewer studs");
+}
