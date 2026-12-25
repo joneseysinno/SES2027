@@ -58,6 +58,9 @@ pub struct Wanted {
     pub kind: String,
     pub thick_in: Option<f64>,
     pub guess: String,
+    /// What a person typed that its assembly has a value for: a wall's
+    /// height and stud spacing.
+    pub values: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -162,6 +165,7 @@ pub fn plan(
         kind: String,
         thick_in: Option<f64>,
         guess: String,
+        values: Vec<(String, String)>,
     }
     let mut raw: Vec<Raw> = Vec::new();
     let mut misses: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -241,6 +245,7 @@ pub fn plan(
                             kind: kind.to_string(),
                             thick_in: thick,
                             guess,
+                            values: pick.map(|p| typed(kind, p)).unwrap_or_default(),
                         });
                         // Centre a path on the line read (applied below).
                         if let (false, Some(t)) = (outline, c.thickness_in) {
@@ -358,9 +363,19 @@ pub fn plan(
             kind: r.kind,
             thick_in: r.thick_in,
             guess: r.guess,
+            values: r.values,
         });
     }
     out
+}
+
+/// What a person typed of a wall, as its assembly's values.
+fn typed(kind: &str, p: &FindPick) -> Vec<(String, String)> {
+    if kind != "wall" {
+        return Vec::new();
+    }
+    let inches = |key: &str, by: f64| p.value(key)?.trim().parse::<f64>().ok().map(|v| v * by).filter(|v| *v > 3.0).map(|v| format!("{}\"", (v * 1000.0).round() / 1000.0));
+    [("height", inches("plate_ft", 12.0)), ("spacing", inches("stud_spacing_in", 1.0))].into_iter().filter_map(|(k, v)| Some((k.to_string(), v?))).collect()
 }
 
 fn title_case(t: &str) -> String {

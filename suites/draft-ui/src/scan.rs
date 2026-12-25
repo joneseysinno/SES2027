@@ -7,6 +7,8 @@
 //! it really is (and ticks it); "Not structural" sets it aside. The finds
 //! are drawn in the 3D model, and the structural sheets from that.
 
+use std::collections::BTreeMap;
+
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{
@@ -18,7 +20,7 @@ use suite_draft::scan::{
     AddFind, FindDto, FindPick, FindShape, KindChoice, Roles, ScanDto, ScanReview, ScanSummary,
     OnSheet, ScanViewDto, PieceResize, PieceSizes, SheetPick, SheetPiece, SheetSvg, Status, is_layout,
 };
-use suite_draft::scan::{PictureAbout, SheetPicture, SplitFind, add, chips, fields, frame, notes, pieces, split};
+use suite_draft::scan::{PictureAbout, SheetPicture, SplitFind, add, chips, assembly, fields, frame, notes, pieces, split};
 
 pub(crate) mod hung;
 pub(crate) mod overlay;
@@ -411,6 +413,8 @@ pub(crate) fn ScanReviewScreen(
     // plan the roof framing plan. The proposed framing those walls hold up
     // is drawn on it, moved into the plan's own frame.
     let storeys = frame::storeys(&scan.views, &review, &scan.facts);
+    let filled = assembly::filled(&scan.views, &review, &scan.facts);
+    let members = assembly::marks(&view, &review, &filled);
     let here = if is_layout(&view.title) {
         None
     } else {
@@ -885,7 +889,7 @@ pub(crate) fn ScanReviewScreen(
     let plan = rsx! {
         div { class: "sc-draw", tabindex: "0", onkeydown: on_key,
             span { class: "sc-left-count", "{left_list.len()} left to check here" }
-            PlanPicture { view: view.clone(), review: review.clone(), picked: picked(), piece: piece(), can_edit, lifted: lifted.clone(), off: view.offset,
+            PlanPicture { view: view.clone(), review: review.clone(), members: members.clone(), picked: picked(), piece: piece(), can_edit, lifted: lifted.clone(), off: view.offset,
                 many: many(),
                 on_pick: move |f: NodeRef| { many.set(Vec::new()); if *picked.peek() != Some(f) { piece.set(0); } picked.set(Some(f)); },
                 on_status: move |(ids, st): (Vec<NodeRef>, Status)| set_status(ids, st),
@@ -933,6 +937,7 @@ pub(crate) fn ScanReviewScreen(
                 let f = chosen.first().copied();
                 move |r: Option<Roles>| if let Some(f) = f { set_pick(f, Box::new(move |p: &mut FindPick| p.roles = r)) }
             },
+            made: chosen.first().and_then(|c| filled.get(c)?.get(piece().min(filled[c].len() - 1)).cloned()),
             words: sel_all.first().and_then(|(_, p)| fields::words_for(&p.kind)).map(|w| words(w.key)).unwrap_or_default(),
             on_word: {
                 let ids = chosen.clone();
@@ -1733,7 +1738,7 @@ fn SelTools(
     let ps = pieces::shape_pieces(&find, Some(&pick));
     let n = ps.len();
     let at = piece.min(n.saturating_sub(1));
-    let roof = find.prop("pitch").is_some();
+    let roof = find.prop("pitch").is_some() || pick.kind == "roof" && assembly::fills(&find, &pick);
     let outline = matches!(pick.kind.as_str(), "floor" | "foundation" | "roof");
     let own = find
         .prop("pitch")
@@ -2158,6 +2163,11 @@ fn focus_plan() {
     document::eval("const h = document.querySelector('.sc-draw'); if (h) h.focus({ preventScroll: true });");
 }
 
+/// Members as one path, `y` turning plan feet to the picture's.
+fn lines_of(marks: &[assembly::Mark], y: impl Fn(f64) -> f64) -> String {
+    marks.iter().map(|(a, b)| format!("M{:.2} {:.2}L{:.2} {:.2}", a[0], y(a[1]), b[0], y(b[1]))).collect()
+}
+
 /// What the pointer does on the plan (ADR 0173).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Mode {
@@ -2182,6 +2192,8 @@ fn PlanPicture(
     /// drawn `off` back into the plan's own.
     lifted: Vec<NodeRef>,
     off: [f64; 2],
+    /// The members of what a person added (ADR 0201), by find.
+    members: BTreeMap<NodeRef, Vec<assembly::Mark>>,
     on_pick: EventHandler<NodeRef>,
     on_piece: EventHandler<usize>,
     on_move: EventHandler<(NodeRef, FindShape)>,
@@ -2206,6 +2218,7 @@ fn PlanPicture(
     #[props(default)]
     clear: bool,
 ) -> Element {
+    let members_of = members;
     let mut drawing = use_signal(|| None::<([f64; 2], [f64; 2])>);
     let mut drag = use_signal(|| None::<Drag>);
     // A wall under the pointer shows its openings' chips.
@@ -2580,6 +2593,7 @@ return [q.x, q.y];"#,
                                     onmouseleave: move |_| if is_wall && *hover.peek() == Some(id) { hover.set(None) },
                                     oncontextmenu: move |e: MouseEvent| { e.prevent_default(); on_pick.call(id); },
                                     line { x1: "{a[0]}", y1: "{y(a[1])}", x2: "{b[0]}", y2: "{y(b[1])}", stroke: c, stroke_width: "{sw}", stroke_opacity: opacity, stroke_dasharray: dash }
+                                    if let Some(own) = members_of.get(&id) { path { d: "{lines_of(own, y)}", stroke: "#fff", stroke_width: "0.12", fill: "none", pointer_events: "none" } }
                                     if on { text { x: "{mx}", y: "{y(my) - sw}", font_size: "{font}", fill: c, "{f.key}" } }
                                 }
                                 if handles {
@@ -2619,7 +2633,9 @@ return [q.x, q.y];"#,
                             // draws it.
                             let spacing = f.prop("spacing_in").and_then(|v| v.parse::<f64>().ok());
                             let mut members = String::new();
-                            if let Some(sp) = spacing {
+                            if let Some(own) = members_of.get(&id) {
+                                members = lines_of(own, y);
+                            } else if let Some(sp) = spacing {
                                 for q in &ps {
                                     for (a, e) in frame::member_lines(*q, f.prop("span") == Some("x"), sp) {
                                         members.push_str(&format!("M{:.2} {:.2}L{:.2} {:.2}", a[0], y(a[1]), e[0], y(e[1])));

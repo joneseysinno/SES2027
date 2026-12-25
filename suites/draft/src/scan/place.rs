@@ -12,6 +12,7 @@ use ses_ports::NodeRef;
 use ses_system::{Model, ThingId, builtin, solve};
 use ses_units::length::Q_PER_FT;
 
+use super::assembly::{self, Filled};
 use super::model::Said;
 use super::takedown::{Takedown, any_wall};
 use super::{BuildFind, BuildView, FindPick, FindShape, ScanReview, ScanViewDto, SetFactsDto, Status, build, frame, is_layout, storey_of};
@@ -31,6 +32,8 @@ pub enum What {
     Header { opening: NodeRef },
     /// Joists, rafters or trusses over a bay, spanning along x or y.
     Bay { at: [f64; 4], roof: bool, span_x: Option<bool> },
+    /// A floor or a roof a person added, with the members it is made of.
+    Filled(Box<Filled>),
     /// Something the library has no prototype for (a pad, a foundation
     /// wall, a hold-down, a hole in a floor, a stair): a plain box, its
     /// heights above the storey's foot. `up`: nobody gave its height, so a
@@ -252,12 +255,37 @@ pub fn placed(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -
             }
         }
     }
+    // The floors and roofs a person added, filled. The sheets draw a roof
+    // from its members, so what is said of it is a bay of them.
+    let storeys: Vec<u32> = {
+        let own = views.iter().enumerate().filter(|(_, v)| !is_layout(&v.title)).map(|(i, v)| storey_of(&v.title).map_or(10 + i as u32, u32::from)).filter(|s| *s != 3);
+        own.collect::<BTreeSet<_>>().into_iter().collect()
+    };
+    let filled = assembly::filled(views, review, facts);
+    for f in views.iter().flat_map(|v| &v.finds) {
+        let (Some(pieces), Some(pick)) = (filled.get(&f.id), picks.get(&f.id)) else { continue };
+        if pieces.iter().any(|x| x.roof) {
+            told.remove(&f.id);
+        }
+        for x in pieces {
+            let Some(storey) = storeys.get(x.storey) else { continue };
+            let mut said = Said { name: format!("{} {}", if x.roof { "Roof" } else { "Floor" }, f.key), kind: pick.kind.clone(), props: BTreeMap::new() };
+            if let Some(spacing) = x.spacing_in.filter(|_| x.roof) {
+                let trusses = x.proto.contains("truss");
+                said.kind = if trusses { "member/truss" } else { "member/beam/rafter" }.into();
+                said.props = [("what", if trusses { "truss" } else { "rafter" }.to_string()), ("spacing_in", format!("{spacing}")), ("span", if x.run_x { "x" } else { "y" }.into()), ("plan", "roof".into())].map(|(k, v)| (k.to_string(), v)).into();
+                said.props.extend(x.values.iter().filter(|(k, _)| k == "pitch").cloned());
+                told.entry(f.id).or_default().push((said.clone(), x.at));
+            }
+            out.push(Placed { find: f.id, key: f.key.clone(), mark: None, kind: pick.kind.clone(), storey: *storey, status: pick.status, bears: x.up_ft, what: What::Filled(Box::new(x.clone())), said });
+        }
+    }
     out.sort_by_key(|p| match p.what {
         What::Box { .. } | What::Post { .. } => 0,
         What::Opening { .. } => 1,
         What::Header { .. } => 2,
         What::Beam { .. } => 3,
-        What::Bay { .. } => 4,
+        What::Bay { .. } | What::Filled(_) => 4,
     });
     let find: BTreeMap<&str, NodeRef> = made.iter().map(|(f, t)| (t.as_str(), *f)).collect();
     let find = |t: &ThingId| find.get(t.as_str().split('#').next().unwrap_or_default()).copied();
@@ -268,5 +296,7 @@ pub fn placed(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -
             holds.entry(f).or_default().extend(down.under(&t.id).iter().filter_map(find).filter(|h| *h != f));
         }
     }
+    // These are on what they touch.
+    holds.retain(|f, _| !filled.contains_key(f));
     Set { placed: out, holds, told }
 }
