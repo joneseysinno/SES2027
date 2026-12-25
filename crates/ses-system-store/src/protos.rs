@@ -1381,8 +1381,10 @@ pub fn fitted_body(body: &ses_system::Body, values: &[ValueOf]) -> SesResult<ses
         let Some(v) = values.iter().find(|v| v.name == name) else { return Ok(None) };
         match v.number() {
             Some(n) if n > 0.0 => Ok(Some(Length::from_in_f64(n))),
-            _ if let ses_system::Worth::Bad(why) = &v.worth => Err(invalid(format!("{name}: {why}"))),
-            _ => Err(invalid(format!("{name} must be a length more than zero, not \"{}\"", v.text))),
+            _ => match &v.worth {
+                ses_system::Worth::Bad(why) => Err(invalid(format!("{name}: {why}"))),
+                _ => Err(invalid(format!("{name} must be a length more than zero, not \"{}\"", v.text))),
+            },
         }
     };
     let mut b = body.clone();
