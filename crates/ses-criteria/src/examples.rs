@@ -18,9 +18,11 @@ use crate::{Adoption, BuildingCode};
 /// On IBC 2024 and ASCE 7-22, the office's main code. The plans give their
 /// site values on ASCE 7-16, so three of these are not the plans':
 ///
-/// - `pg` 64 psf is provisional: the plans' 40 psf times 1.6, the snow load
-///   factor ASCE 7-22 moved into its maps. Read it from the ASCE Hazard Tool.
-/// - `W2` 0.55 is provisional, for the same reason.
+/// - `pg` 46 psf (strength level, Risk Category II) and `W2` 0.35 are the
+///   ASCE Hazard Tool's for ASCE 7-22 at 39.44, -111.60, read 2026-12-25.
+///   Utah law has no ground snow of its own for the IBC since H.B. 65
+///   (2026), so the map governs unless the county asks for more: the plans'
+///   40 psf is an allowable-stress value, 64 psf at strength level.
 /// - The seismic values are the USGS service's for ASCE 7-22, Site Class D.
 ///
 /// Sizes are scaled from sheets S-2, A-3 and A-4 (1/4 in. = 1 ft), good to
@@ -29,8 +31,8 @@ pub fn bailey() -> DesignCriteria {
     let mut c = house();
     c.code = BuildingCode::Ibc;
     c.adoption = Adoption::Ibc2024;
-    c.snow.ground_snow_psf = 64.0;
-    c.snow.winter_wind_w2 = Some(0.55);
+    c.snow.ground_snow_psf = 46.0;
+    c.snow.winter_wind_w2 = Some(0.35);
     c.snow.snow_ct = 1.2;
     c.seismic = Some(SeismicSnapshot {
         ss: 0.59,
@@ -209,19 +211,19 @@ mod tests {
     #[test]
     fn bailey_snow_on_asce_7_22_matches_the_hand_calculation() {
         let v = snow(bailey());
-        // 0.7 × 1.0 × 1.2 × 64, and Cs 1.0 at 26.6° on a cold roof.
-        near(v("roof/great/ps"), 53.76);
-        // hd = 1.5 √(64^0.74 × 18.8^0.7 × 0.55^1.7 / 22.32) = 2.485 ft;
-        // 2.485 × 22.32 / √2 and 8 × √2 × 2.485 / 3.
-        near(v("roof/great/pu_wind"), 16.13);
-        near(v("roof/great/pu_sur"), 39.22);
-        near(v("roof/great/pu_w"), 9.37);
-        // lu 34.5 ft: hd 3.073 ft, w = 4 hd, pd = 22.32 hd.
-        near(v("step/great-east/pd"), 68.6);
-        near(v("step/great-east/w"), 12.29);
-        // 0.4 × 53.76 × 18.8 = 404.3 plf over 15 ft; the porch is 7.4 ft.
-        near(v("step/great-porch/sliding"), 199.4);
-        near(v("step/great-porch/sliding_psf"), 26.95);
+        // 0.7 × 1.0 × 1.2 × 46, and Cs 1.0 at 26.6° on a cold roof.
+        near(v("roof/great/ps"), 38.64);
+        // hd = 1.5 √(46^0.74 × 18.8^0.7 × 0.35^1.7 / 19.98) = 1.583 ft;
+        // 1.583 × 19.98 / √2 and 8 × √2 × 1.583 / 3.
+        near(v("roof/great/pu_wind"), 11.59);
+        near(v("roof/great/pu_sur"), 22.36);
+        near(v("roof/great/pu_w"), 5.969);
+        // lu 34.5 ft: hd 1.958 ft, w = 4 hd, pd = 19.98 hd.
+        near(v("step/great-east/pd"), 39.11);
+        near(v("step/great-east/w"), 7.830);
+        // 0.4 × 38.64 × 18.8 = 290.6 plf over 15 ft; the porch is 7.4 ft.
+        near(v("step/great-porch/sliding"), 143.3);
+        near(v("step/great-porch/sliding_psf"), 19.37);
     }
 
     /// Worked by hand from ASCE 7-16: the plans round 30.8 psf to 30.
@@ -240,21 +242,21 @@ mod tests {
     fn bailey_seismic_forces_match_the_hand_calculation() {
         let of = |c: DesignCriteria| crate::evaluate_seismic_building(&c).expect("the sheet works");
         let v = |s: &crate::SeismicBuildingSheet, k: &str| crate::seismic_building::line(s, &format!("seismic_building/{k}")).and_then(|l| l.value).unwrap_or_else(|| panic!("no {k}"));
-        // Snow in W: (0.15 + 0.016 x 0.457) x 53.76 = 8.457 psf.
+        // Roof snow is 38.64 psf, not over Utah's 45 psf: none in W.
         let s = of(bailey());
-        near(v(&s, "snow"), 8.457);
-        near(v(&s, "w"), 164.68);
+        near(v(&s, "snow"), 0.0);
+        near(v(&s, "w"), 125.66);
         near(v(&s, "t"), 0.189);
         near(v(&s, "cs"), 0.0800);
-        near(v(&s, "v"), 13.17);
-        // 0.7 x 1.3 x 13.17.
-        near(v(&s, "v_asd"), 11.99);
-        // Great room: 1,465 x 23.457 + 1,018 x 12 + 227 x 8 = 48.40 kips.
+        near(v(&s, "v"), 10.05);
+        // 0.7 x 1.3 x 10.05.
+        near(v(&s, "v_asd"), 9.148);
+        // Great room: 1,465 x 15 + 1,018 x 12 + 227 x 8 = 36.01 kips.
         let great = s.diaphragms.iter().find(|d| d.id == "great").expect("great room");
-        near(great.wpx_kips, 48.40);
-        near(great.fx_kips, 3.872);
+        near(great.wpx_kips, 36.01);
+        near(great.fx_kips, 2.881);
         // 0.2 x 0.52 = 0.104 is more than Cs 0.080.
-        near(great.fpx_kips, 5.033);
+        near(great.fpx_kips, 3.745);
         assert_eq!(great.governs, "minimum");
         assert!((s.diaphragms.iter().map(|d| d.fx_kips).sum::<f64>() - v(&s, "v")).abs() < 1e-9);
         // As printed on the plans: (0.20 + 0.025 x 0.457) x 30.8 = 6.512 psf.

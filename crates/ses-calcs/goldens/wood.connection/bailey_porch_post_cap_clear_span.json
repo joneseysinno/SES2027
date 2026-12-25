@@ -20,12 +20,12 @@
           {
             "load": "dead",
             "unit": "lb",
-            "value": 4576.0
+            "value": 4490.0
           },
           {
             "load": "snow",
             "unit": "lb",
-            "value": 16414.0
+            "value": 11262.0
           },
           {
             "load": "roof_live",
@@ -101,12 +101,12 @@
           "cd": 0.9,
           "cite": "ASCE 7-22 2.4.1 (1)",
           "demand": [
-            4576.0,
+            4490.0,
             0.0,
             0.0
           ],
           "name": "D",
-          "ratio": 0.19015167255350093
+          "ratio": 0.18657801786827344
         },
         {
           "capacity": [
@@ -117,12 +117,12 @@
           "cd": 1.0,
           "cite": "ASCE 7-22 2.4.1 (2)",
           "demand": [
-            4576.0,
+            4490.0,
             0.0,
             0.0
           ],
           "name": "D + L",
-          "ratio": 0.19015167255350093
+          "ratio": 0.18657801786827344
         },
         {
           "capacity": [
@@ -133,12 +133,12 @@
           "cd": 1.25,
           "cite": "ASCE 7-22 2.4.1 (3 Lr)",
           "demand": [
-            10404.0,
+            10318.0,
             0.0,
             0.0
           ],
           "name": "D + Lr",
-          "ratio": 0.4323291086640349
+          "ratio": 0.4287554539788074
         },
         {
           "capacity": [
@@ -149,12 +149,12 @@
           "cd": 1.15,
           "cite": "ASCE 7-22 2.4.1 (3 S)",
           "demand": [
-            16065.8,
+            12373.4,
             0.0,
             0.0
           ],
           "name": "D + 0.7S",
-          "ratio": 0.6676002493247455
+          "ratio": 0.5141658009557448
         },
         {
           "capacity": [
@@ -165,12 +165,12 @@
           "cd": 1.25,
           "cite": "ASCE 7-22 2.4.1 (4 Lr)",
           "demand": [
-            8947.0,
+            8861.0,
             0.0,
             0.0
           ],
           "name": "D + 0.75L + 0.75Lr",
-          "ratio": 0.3717847496364014
+          "ratio": 0.3682110949511739
         },
         {
           "capacity": [
@@ -181,12 +181,12 @@
           "cd": 1.15,
           "cite": "ASCE 7-22 2.4.1 (4 S)",
           "demand": [
-            13193.35,
+            10402.55,
             0.0,
             0.0
           ],
           "name": "D + 0.75L + 0.525S",
-          "ratio": 0.5482381051319344
+          "ratio": 0.432268855183877
         },
         {
           "capacity": [
@@ -198,11 +198,11 @@
           "cite": "ASCE 7-22 2.4.1 (5)",
           "demand": [
             0.0,
-            1222.3999999999996,
+            1308.3999999999996,
             0.0
           ],
           "name": "D + 0.6W",
-          "ratio": 0.18016212232866613
+          "ratio": 0.192837140751658
         },
         {
           "capacity": [
@@ -213,12 +213,12 @@
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 Lr)",
           "demand": [
-            4598.2,
+            4512.2,
             0.0,
             0.0
           ],
           "name": "D + 0.75L + 0.75Lr + 0.45W",
-          "ratio": 0.1910741741117806
+          "ratio": 0.18750051942655308
         },
         {
           "capacity": [
@@ -229,12 +229,12 @@
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 S)",
           "demand": [
-            8844.55,
+            6053.749999999999,
             0.0,
             0.0
           ],
           "name": "D + 0.75L + 0.525S + 0.45W",
-          "ratio": 0.3675275296073135
+          "ratio": 0.25155827965925615
         },
         {
           "capacity": [
@@ -246,11 +246,11 @@
           "cite": "ASCE 7-22 2.4.1 (7)",
           "demand": [
             0.0,
-            3052.7999999999997,
+            3104.3999999999996,
             0.0
           ],
           "name": "0.6D + 0.6W",
-          "ratio": 0.449933677229182
+          "ratio": 0.4575386882829771
         },
         {
           "capacity": [
@@ -261,12 +261,12 @@
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.5 (8)",
           "demand": [
-            4576.0,
+            4490.0,
             0.0,
             0.0
           ],
           "name": "D + 0.7E",
-          "ratio": 0.19015167255350093
+          "ratio": 0.18657801786827344
         },
         {
           "capacity": [
@@ -277,12 +277,12 @@
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.5 (9)",
           "demand": [
-            6217.4,
+            5616.2,
             0.0,
             0.0
           ],
           "name": "D + 0.75L + 0.1S + 0.525E",
-          "ratio": 0.25835861209225014
+          "ratio": 0.23337627259505506
         },
         {
           "capacity": [
@@ -293,12 +293,12 @@
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.5 (10)",
           "demand": [
-            2745.6,
+            2694.0,
             0.0,
             0.0
           ],
           "name": "0.6D + 0.7E",
-          "ratio": 0.11409100353210055
+          "ratio": 0.11194681072096406
         }
       ],
       "hardware": {
@@ -352,25 +352,25 @@
         {
           "capacity": 24065.0,
           "combo": "D + 0.7S",
-          "demand": 16065.8,
+          "demand": 12373.4,
           "name": "Download",
-          "ratio": 0.6676002493247455,
+          "ratio": 0.5141658009557448,
           "unit": "lb"
         },
         {
           "capacity": 6785.0,
           "combo": "0.6D + 0.6W",
-          "demand": 3052.7999999999997,
+          "demand": 3104.3999999999996,
           "name": "Uplift",
-          "ratio": 0.449933677229182,
+          "ratio": 0.4575386882829771,
           "unit": "lb"
         }
       ],
       "label": "CCQ46SDS2.5",
       "main": [
-        4576.0,
+        4490.0,
         0.0,
-        16414.0,
+        11262.0,
         5828.0,
         0.0,
         0.0
@@ -388,7 +388,7 @@
         9664.0,
         0.0
       ],
-      "ratio": 0.6676002493247455,
+      "ratio": 0.5141658009557448,
       "steps": [
         {
           "check": null,
@@ -409,8 +409,8 @@
               "title": "Load duration factors"
             }
           ],
-          "result": "largest download 16,066 lb (D + 0.7S);  largest uplift 3,053 lb (0.6D + 0.6W)",
-          "subst": "force: D 4,576 lb, S 16,414 lb, Lr 5,828 lb;  uplift: W 9,664 lb",
+          "result": "largest download 12,373 lb (D + 0.7S);  largest uplift 3,104 lb (0.6D + 0.6W)",
+          "subst": "force: D 4,490 lb, S 11,262 lb, Lr 5,828 lb;  uplift: W 9,664 lb",
           "title": "Forces on the connection"
         },
         {
@@ -426,28 +426,28 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.6676002493247455,
-            "text": "16,066 ≤ 24,065 lb"
+            "ratio": 0.5141658009557448,
+            "text": "12,373 ≤ 24,065 lb"
           },
           "formula": "capacity = number × maker's load at this duration;  force/capacity ≤ 1",
           "n": "3",
           "note": "The maker allows no increase for a short load on a download.",
           "refs": [],
-          "result": "16,066 lb against 24,065 lb",
+          "result": "12,373 lb against 24,065 lb",
           "subst": "1 × 24,065 lb = 24,065 lb  (snow; Simpson Strong-Tie C-C-2026 p. 99)",
           "title": "Download, D + 0.7S"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.449933677229182,
-            "text": "3,053 ≤ 6,785 lb"
+            "ratio": 0.4575386882829771,
+            "text": "3,104 ≤ 6,785 lb"
           },
           "formula": "capacity = number × maker's load at this duration;  force/capacity ≤ 1",
           "n": "4",
           "note": "The maker's load is for wind and seismic, with no further increase. A longer load takes CD/1.6 of it.",
           "refs": [],
-          "result": "3,053 lb against 6,785 lb",
+          "result": "3,104 lb against 6,785 lb",
           "subst": "1 × 6,785 lb = 6,785 lb  (wind or seismic; Simpson Strong-Tie C-C-2026 p. 99)",
           "title": "Uplift, 0.6D + 0.6W"
         }
@@ -456,12 +456,12 @@
     "governing": [
       {
         "label": "Download",
-        "ratio": 0.6676002493247455,
+        "ratio": 0.5141658009557448,
         "ok": true
       },
       {
         "label": "Uplift",
-        "ratio": 0.449933677229182,
+        "ratio": 0.4575386882829771,
         "ok": true
       }
     ],

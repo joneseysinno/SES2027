@@ -3512,6 +3512,126 @@ fn a_partition_takes_no_load_off_what_holds_the_floor() {
     assert!(again().unwrap().contains("What it carries changed"));
 }
 
+/// Building criteria with a roof (15 psf dead, 40 psf snow) and a floor.
+struct RoofAndFloor;
+
+impl ses_ports::BuildingSource for RoofAndFloor {
+    fn building(&self, _: NodeRef) -> ses_ports::SesResult<Option<serde_json::Value>> {
+        Ok(None)
+    }
+    fn surface_loads(&self, _: NodeRef) -> ses_ports::SesResult<Vec<ses_ports::SurfaceLoads>> {
+        let of = |id: &str, psf: &[(&str, f64)]| ses_ports::SurfaceLoads { id: id.into(), kind: id.into(), name: id.into(), psf: psf.iter().map(|(l, p)| (l.to_string(), *p)).collect() };
+        Ok(vec![of("roof", &[("D", 15.0), ("S", 40.0)]), of("floor", &[("D", 12.0), ("L", 30.0)])])
+    }
+}
+
+/// ADR 0189: a sloped roof drawn on its walls shows its members, and brings
+/// them its span, its eaves and the attic room's floor.
+#[test]
+fn a_sloped_roof_draws_its_members_and_loads_its_walls() {
+    use ses_view::lvec::LVec3;
+    let mut w = world();
+    let (_eng, dft, project) = job(&w);
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone()).with_building(Arc::new(RoofAndFloor));
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let q = ses_units::length::Q_PER_IN as f64;
+    let flat = |z: f64| ses_view::DrawPlane { zero: LVec3::from_q(glam::DVec3::new(0.0, 0.0, z * q)), u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] };
+    let add = |proto: &str, points: Vec<[f64; 2]>, z: f64| -> String {
+        let d = w.draft.drawn_model(&dft, project).unwrap();
+        let old: Vec<String> = d.things.iter().map(|t| t.id.clone()).collect();
+        let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: proto.into(), on: String::new(), outline: proto.starts_with("roof"), points, plane: Some(flat(z)) }).unwrap();
+        d.things.iter().find(|t| t.proto.as_deref() == Some(proto) && !old.contains(&t.id)).unwrap().id.clone()
+    };
+    // A house 24 ft wide (x) and 40 ft long (y), walls 9 ft.
+    let (west, east) = (add("generic/wall", vec![[0.0, 0.0], [0.0, 480.0]], 0.0), add("generic/wall", vec![[288.0, 0.0], [288.0, 480.0]], 0.0));
+    let south = add("generic/wall", vec![[0.0, 0.0], [282.0, 0.0]], 0.0);
+    let outline = vec![[-6.0, 0.0], [288.0, 0.0], [288.0, 480.0], [-6.0, 480.0]];
+    let roof = add("roof/gable-trusses", outline, 108.0);
+    let plf = |id: &str, load: &str| {
+        let l = w.draft.thing_props(&dft, project, id).unwrap().loads.unwrap_or_default();
+        l.lines.iter().filter(|x| x.load == load).filter_map(|x| x.plf).sum::<f64>()
+    };
+    let near = |v: f64, want: f64| assert!((v - want).abs() < want * 0.02 + 0.5, "{v} plf, not {want}");
+    // Half of 24 ft 6 in and the 18 in eave; the gable wall, one 24 in space.
+    for wall in [&west, &east] {
+        near(plf(wall, "S"), 40.0 * (12.25 + 1.5));
+        assert_eq!(plf(wall, "L"), 0.0);
+    }
+    near(plf(&south, "S"), 40.0 * 2.0);
+
+    // Members show on a slope, up to the peak: 10 in heel and 12.25 ft at 6 in 12.
+    let scene = w.draft.drawn_scene(&dft, project).unwrap();
+    let node = scene.nodes.iter().find(|n| n.key == roof).unwrap();
+    let sloped = node.pieces.iter().filter(|p| matches!(p.prim, ses_view::Prim::Extrusion { .. })).count();
+    assert!(sloped > 21 * 4, "{sloped} sloped members");
+    let height = |id: &str| w.draft.system().load(&dft, project).unwrap().model.get(&ses_system::ThingId::new(id)).unwrap().body.sizes()[2].to_in_f64();
+    assert!((height(&roof) - 83.5).abs() < 0.1, "{}", height(&roof));
+
+    // A pitch typed the way it is said raises the roof.
+    let set = |id: &str, name: &str, text: &str| {
+        let revision = w.draft.drawn_model(&dft, project).unwrap().revision;
+        w.draft.set_thing_values(&dft, project, id, SetValuesRequest { revision, set: vec![(name.into(), Some(text.into()))] }).unwrap()
+    };
+    set(&roof, "pitch", "8/12");
+    assert!((height(&roof) - 108.0).abs() < 0.1, "{}", height(&roof));
+
+    // Ridge the other way: the gable walls carry it now.
+    set(&roof, "along", "shorter");
+    near(plf(&west, "S"), 40.0 * 2.0);
+    assert!(plf(&south, "S") > 40.0 * 20.0);
+    set(&roof, "along", "longer");
+
+    // Attic trusses: 11 ft of room, half of its floor to each side wall.
+    let revision = w.draft.drawn_model(&dft, project).unwrap().revision;
+    w.draft.change_thing_proto(&dft, project, &roof, ChangeProtoRequest { revision, proto: "roof/gable-attic-trusses".into() }).unwrap();
+    for wall in [&west, &east] {
+        near(plf(wall, "L"), 30.0 * 5.5);
+        near(plf(wall, "S"), 40.0 * (12.25 + 1.5));
+        near(plf(wall, "D"), 15.0 * (12.25 + 1.5) + 12.0 * 5.5);
+    }
+    let facts = w.draft.thing_props(&dft, project, &roof).unwrap().facts;
+    assert!(facts.iter().any(|f| f.starts_with("Room 11'")), "{facts:?}");
+    let issues = |d: &DrawnDto| format!("{:?}", d);
+    assert!(issues(&set(&roof, "room_height", "14'")).contains("does not fit under this roof"));
+    assert!(w.draft.sheet(&dft, project).unwrap().contains("framing plan"));
+    let gone = w.draft.drawn_model(&dft, project).unwrap();
+    assert!(gone.things.iter().any(|t| t.id == roof));
+}
+
+/// ADR 0189: a shed roof sits on its low wall, and the high wall drawn up
+/// under its rafters is linked to it and takes its half.
+#[test]
+fn a_shed_roof_bears_on_the_high_wall_under_it() {
+    use ses_view::lvec::LVec3;
+    let mut w = world();
+    let (_eng, dft, project) = job(&w);
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone()).with_building(Arc::new(RoofAndFloor));
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let q = ses_units::length::Q_PER_IN as f64;
+    let flat = |z: f64| ses_view::DrawPlane { zero: LVec3::from_q(glam::DVec3::new(0.0, 0.0, z * q)), u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] };
+    let add = |proto: &str, points: Vec<[f64; 2]>, z: f64| -> String {
+        let d = w.draft.drawn_model(&dft, project).unwrap();
+        let old: Vec<String> = d.things.iter().map(|t| t.id.clone()).collect();
+        let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: proto.into(), on: String::new(), outline: proto.starts_with("roof"), points, plane: Some(flat(z)) }).unwrap();
+        d.things.iter().find(|t| t.proto.as_deref() == Some(proto) && !old.contains(&t.id)).unwrap().id.clone()
+    };
+    let low = add("generic/wall", vec![[0.0, 0.0], [0.0, 480.0]], 0.0);
+    let roof = add("roof/shed-rafters", vec![[-6.0, 0.0], [192.0, 0.0], [192.0, 480.0], [-6.0, 480.0]], 108.0);
+    // 16 ft at 3 in 12 up: the high wall is 4 ft taller.
+    let high = add("generic/wall", vec![[192.0, 0.0], [192.0, 480.0]], 48.0);
+    let props = |id: &str| w.draft.thing_props(&dft, project, id).unwrap();
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    let links = &d.things.iter().find(|t| t.id == roof).unwrap().links;
+    assert!(links.iter().any(|l| l.word == "Bears on" && l.to == high), "{links:?} {:?}", props(&roof).facts);
+    let snow = |id: &str| props(id).loads.unwrap_or_default().lines.iter().filter(|x| x.load == "S").filter_map(|x| x.plf).sum::<f64>();
+    for wall in [&low, &high] {
+        assert!((snow(wall) - 40.0 * (8.25 + 1.5)).abs() < 8.0, "{}", snow(wall));
+    }
+    assert!(props(&roof).facts[0].contains("4'"), "{:?}", props(&roof).facts);
+}
+
 /// Timing of a drafting session (run with --ignored --nocapture).
 #[test]
 #[ignore]

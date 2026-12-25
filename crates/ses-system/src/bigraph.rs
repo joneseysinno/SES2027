@@ -185,6 +185,9 @@ fn add_proto(
             ("at", &x.at),
             ("length", &x.length),
             ("section", &x.section),
+            ("starts", &x.starts),
+            ("ends", &x.ends),
+            ("lies", &x.lies()),
         ] {
             if !v.is_empty() {
                 n = n.field(k, v.clone());
@@ -199,6 +202,8 @@ fn add_proto(
             x.at.replace(';', " "),
             x.length.clone(),
             x.section.replace(" by ", " "),
+            x.starts.clone(),
+            x.ends.clone(),
         ]
         .join(" ");
         let i = g.add(n, Some(root));

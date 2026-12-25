@@ -62,6 +62,8 @@ pub fn UsageButton(on: bool, onclick: EventHandler<()>) -> Element {
             class: if on { "eng-graph on" } else { "eng-graph" },
             r#type: "button",
             title: "Where this input is used",
+            // Tab goes from box to box (F1 in the box opens its info).
+            tabindex: "-1",
             aria_label: "Where this input is used",
             onclick: move |_| onclick.call(()),
             svg { view_box: "0 0 12 12", fill: "none", stroke: "currentColor", stroke_width: "1.3",

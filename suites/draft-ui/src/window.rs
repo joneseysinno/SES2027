@@ -128,11 +128,13 @@ enum Source {
     Drawn,
 }
 
-/// The commands that draw a generic member or assembly.
-const BUILDS: [(&str, &str); 6] = [
+/// The commands that draw a member or an assembly: generic ones, and roofs
+/// with a pitch.
+const BUILDS: [(&str, &str); 7] = [
     ("WA", "generic/wall"),
     ("FL", "generic/floor"),
-    ("RF", "generic/roof"),
+    ("RF", "roof/gable-trusses"),
+    ("AT", "roof/gable-attic-trusses"),
     ("BM", "generic/beam"),
     ("CL", "generic/column"),
     ("FT", "generic/footing"),
@@ -1050,7 +1052,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         let id = run_thing.as_ref().map(|t| t.id.clone()).unwrap_or_default();
         let key = |k: &str| { document::eval(&win_js(&format!("key('{k}')"))); };
         if let Some((_, proto)) = BUILDS.iter().find(|b| b.0 == code) {
-            if let Some(t) = crate::library::generic(proto) {
+            if let Some(t) = crate::library::built(proto) {
                 take.call(t);
             }
             return;

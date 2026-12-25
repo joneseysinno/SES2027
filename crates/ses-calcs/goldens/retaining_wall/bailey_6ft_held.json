@@ -75,7 +75,7 @@
           "kind": "Snow",
           "place": "WallTop",
           "title": "Snow",
-          "value": 796.0
+          "value": 572.0
         }
       ]
     },
@@ -1458,11 +1458,11 @@
       },
       "snow": {
         "flat_roof_snow_psf": null,
-        "ground_snow_psf": 64.0,
+        "ground_snow_psf": 46.0,
         "snow_ce": 1.0,
         "snow_ct": 1.2,
         "snow_is": 1.0,
-        "winter_wind_w2": 0.55
+        "winter_wind_w2": 0.35
       },
       "soil": {
         "active_efp_pcf": null,
@@ -1539,10 +1539,10 @@
   "outcome": {
     "result": {
       "designed": true,
-      "message": "Your design passes every check: 8 in. wall, pinned base: one centered curtain #4 @ 18 in. o.c., horizontal #4 @ 12 in. o.c.. Footing 1.5 ft wide × 10 in. thick, 5 in. past the soil face, bottom bars #6 @ 18 in. o.c. 3 longitudinal #5. Criteria: qₐ = 1,500 psf, f′c = 3,000 psi, f_y = 60,000 psi; surcharge 0 psf; on top of wall D = 342, Lr = 296, S = 796 plf; #9 bars or lighter; net bearing.",
+      "message": "Your design passes every check: 8 in. wall, pinned base: one centered curtain #4 @ 18 in. o.c., horizontal #4 @ 12 in. o.c.. Footing 1.5 ft wide × 10 in. thick, 5 in. past the soil face, bottom bars #6 @ 18 in. o.c. 3 longitudinal #5. Criteria: qₐ = 1,500 psf, f′c = 3,000 psi, f_y = 60,000 psi; surcharge 0 psf; on top of wall D = 342, Lr = 296, S = 572 plf; #9 bars or lighter; net bearing.",
       "optimized": {
         "designed": true,
-        "message": "Designed a 8 in. wall, pinned base: one centered curtain #4 @ 18 in. o.c., horizontal #4 @ 12 in. o.c.. Footing 1.5 ft wide × 10 in. thick, 5 in. past the soil face, bottom bars #6 @ 18 in. o.c. 3 longitudinal #5. Criteria: qₐ = 1,500 psf, f′c = 3,000 psi, f_y = 60,000 psi; surcharge 0 psf; on top of wall D = 342, Lr = 296, S = 796 plf; #9 bars or lighter; net bearing.",
+        "message": "Designed a 8 in. wall, pinned base: one centered curtain #4 @ 18 in. o.c., horizontal #4 @ 12 in. o.c.. Footing 1.5 ft wide × 10 in. thick, 5 in. past the soil face, bottom bars #6 @ 18 in. o.c. 3 longitudinal #5. Criteria: qₐ = 1,500 psf, f′c = 3,000 psi, f_y = 60,000 psi; surcharge 0 psf; on top of wall D = 342, Lr = 296, S = 572 plf; #9 bars or lighter; net bearing.",
         "sheet": {
           "all_ok": true,
           "base_bar_top": 0.0,
@@ -2177,11 +2177,11 @@
             },
             {
               "combo": "1.2D + 1.6L + 0.3S + 1.6H",
-              "delta": 1.0023583456228191,
-              "mu": 1.1237124515516526,
+              "delta": 1.0022104621093428,
+              "mu": 1.1235466639905491,
               "mua": 1.1210685843628405,
-              "phi_mn": 2.621304209580116,
-              "pu": 1074.028726939094
+              "phi_mn": 2.6026332213704353,
+              "pu": 1006.828726939094
             },
             {
               "combo": "1.2D + 1.6Lr + 1.0L + 1.6H",
@@ -2193,11 +2193,11 @@
             },
             {
               "combo": "1.2D + 1.0S + 1.0L + 1.6H",
-              "delta": 1.0035862296685865,
-              "mu": 1.1250889937806028,
+              "delta": 1.0030922465245606,
+              "mu": 1.1245352047966306,
               "mua": 1.1210685843628405,
-              "phi_mn": 2.7756914528971497,
-              "pu": 1631.228726939094
+              "phi_mn": 2.713717696119782,
+              "pu": 1407.228726939094
             },
             {
               "combo": "0.9D + 1.6H",
@@ -2216,8 +2216,8 @@
           "mu_span": 1122.6090917528843,
           "p_soil": 330.0,
           "p_sur": -0.0,
-          "q_heel": 1124.466666666666,
-          "q_toe": 1124.466666666667,
+          "q_heel": 1019.9333333333338,
+          "q_toe": 1019.9333333333329,
           "r_bot": 630.2083333333333,
           "r_bot_e": 0.0,
           "r_top": 277.2916666666667,
@@ -2315,7 +2315,7 @@
               "formula": "P = Σ P_i by class on top of the wall ;  q = q_D + q_L + max(q_Lr, q_S) on the backfill",
               "group": "Loads",
               "n": "2.1",
-              "note": "Each line keeps its own class and so its own load factor. Roof live and snow are never added together: the larger governs the service checks (on the wall top that is S = 796 plf), and each is run in its own strength combination. Surcharge on the backfill is lateral earth pressure (H) on the wall and vertical load on the soil-side footing projection. Wall and footing self-weight are computed and added as dead load.",
+              "note": "Each line keeps its own class and so its own load factor. Roof live and snow are never added together: the larger governs the service checks (on the wall top that is S = 572 plf), and each is run in its own strength combination. Surcharge on the backfill is lateral earth pressure (H) on the wall and vertical load on the soil-side footing projection. Wall and footing self-weight are computed and added as dead load.",
               "refs": [
                 {
                   "confirm": false,
@@ -2336,8 +2336,8 @@
                   "title": "H included with factor 1.6 where it adds to the primary effect"
                 }
               ],
-              "result": "Top of wall: D = 342, L = 0, Lr = 296, S = 796 plf ;  backfill: D = 0, L = 0, Lr = 0, S = 0 psf ;  service surcharge q = 0 psf",
-              "subst": "Roof (D, top of wall) = 222 plf ;  Wall above (D, top of wall) = 120 plf ;  Roof live (Lr, top of wall) = 296 plf ;  Snow (S, top of wall) = 796 plf",
+              "result": "Top of wall: D = 342, L = 0, Lr = 296, S = 572 plf ;  backfill: D = 0, L = 0, Lr = 0, S = 0 psf ;  service surcharge q = 0 psf",
+              "subst": "Roof (D, top of wall) = 222 plf ;  Wall above (D, top of wall) = 120 plf ;  Roof live (Lr, top of wall) = 296 plf ;  Snow (S, top of wall) = 572 plf",
               "title": "Applied loads"
             },
             {
@@ -2671,11 +2671,11 @@
             {
               "check": {
                 "of": [
-                  0.0028416178133712235,
+                  0.0028414672356479854,
                   0.48
                 ],
                 "ok": true,
-                "ratio": 0.005920037111190049,
+                "ratio": 0.005919723407599969,
                 "text": "Δ_s = 0.003 in. ≤ ℓc/150 = 0.480 in."
               },
               "formula": "M_a = M_sa + P_s Δ_s ;  Δ_s = (M_a/M_cr) Δ_cr  for M_a ≤ ⅔M_cr, otherwise Δ_s = ⅔Δ_cr + (M_a − ⅔M_cr)/(M_n − ⅔M_cr) × (Δ_n − ⅔Δ_cr)",
@@ -2709,7 +2709,7 @@
                 }
               ],
               "result": "M_a = 0.70 kip-ft/ft ;  Δ_s = 0.003 in. ;  ℓc/150 = 0.480 in.",
-              "subst": "M_sa = 0.70 kip-ft/ft ;  P_s = 1,253 lb/ft ;  Δ_cr = 0.018 in. ;  Δ_n = 0.318 in. ;  ⅔M_cr = 2.92 kip-ft/ft",
+              "subst": "M_sa = 0.70 kip-ft/ft ;  P_s = 1,096 lb/ft ;  Δ_cr = 0.018 in. ;  Δ_n = 0.318 in. ;  ⅔M_cr = 2.92 kip-ft/ft",
               "title": "Service out-of-plane deflection"
             },
             {
@@ -3044,19 +3044,19 @@
                   "title": "Base area from unfactored loads and permissible bearing pressure"
                 }
               ],
-              "result": "ΣV = 1,687 lb/ft ;  x̄ = 0.750 ft ;  e = 0.000 ft (concentric)   [service: D + L + 0.7S]",
-              "subst": "Roof (D) = 222 lb/ft at x = 0.75 ft ;  Wall above (D) = 120 lb/ft at x = 0.75 ft ;  Snow (S) = 796 lb/ft at x = 0.75 ft ;  Wall self-weight (D) = 600 lb/ft at x = 0.75 ft ;  Footing self-weight (D) = 188 lb/ft at x = 0.75 ft",
+              "result": "ΣV = 1,530 lb/ft ;  x̄ = 0.750 ft ;  e = 0.000 ft (concentric)   [service: D + L + 0.7S]",
+              "subst": "Roof (D) = 222 lb/ft at x = 0.75 ft ;  Wall above (D) = 120 lb/ft at x = 0.75 ft ;  Snow (S) = 572 lb/ft at x = 0.75 ft ;  Wall self-weight (D) = 600 lb/ft at x = 0.75 ft ;  Footing self-weight (D) = 188 lb/ft at x = 0.75 ft",
               "title": "Service vertical loads and eccentricity"
             },
             {
               "check": {
                 "of": [
-                  1124.466666666667,
+                  1019.9333333333338,
                   1500.0
                 ],
                 "ok": true,
-                "ratio": 0.7496444444444447,
-                "text": "q_max = 1,124 ≤ q_a = 1,500 psf"
+                "ratio": 0.6799555555555559,
+                "text": "q_max = 1,020 ≤ q_a = 1,500 psf"
               },
               "formula": "q = (ΣV/B)(1 ± 6e/B)   for e ≤ B/6",
               "group": "Footing",
@@ -3082,8 +3082,8 @@
                   "title": "Bearing pressure not to exceed permissible value"
                 }
               ],
-              "result": "q at soil-side edge = 1,124 psf ;  q at interior edge = 1,124 psf ;  q_a = 1,500 psf (general value)",
-              "subst": "q = (1,687/1.50)(1 ± 6 × 0.000/1.50) ;  B/6 = 0.250 ft",
+              "result": "q at soil-side edge = 1,020 psf ;  q at interior edge = 1,020 psf ;  q_a = 1,500 psf (general value)",
+              "subst": "q = (1,530/1.50)(1 ± 6 × 0.000/1.50) ;  B/6 = 0.250 ft",
               "title": "Soil bearing pressure"
             },
             {
@@ -3106,19 +3106,19 @@
                   "title": "Foundations designed for factored loads and induced reactions"
                 }
               ],
-              "result": "q_u at soil-side edge = 1,434 psf ;  q_u at interior edge = 1,434 psf",
+              "result": "q_u at soil-side edge = 1,285 psf ;  q_u at interior edge = 1,285 psf",
               "subst": "Governing combination 1.2D + 1.0S + 1.0L",
               "title": "Factored bearing pressure"
             },
             {
               "check": {
                 "of": [
-                  1337.7777777777778,
+                  1182.2222222222224,
                   100384.70588235294
                 ],
                 "ok": true,
-                "ratio": 0.013326509910240735,
-                "text": "M_u = 0.11 ≤ φM_n = 8.37 kip-ft/ft"
+                "ratio": 0.01177691573463135,
+                "text": "M_u = 0.10 ≤ φM_n = 8.37 kip-ft/ft"
               },
               "formula": "M_u = ∫ q_u(x)(x − x_face) dx − γ_D w_ftg a²/2 ;  φM_n = φ A_s f_y (d − a/2)",
               "group": "Footing",
@@ -3150,7 +3150,7 @@
                   "title": "φ for flexure"
                 }
               ],
-              "result": "M_u = 0.11 kip-ft/ft ;  φM_n = 0.90 × 9.29 = 8.37 kip-ft/ft",
+              "result": "M_u = 0.10 kip-ft/ft ;  φM_n = 0.90 × 9.29 = 8.37 kip-ft/ft",
               "subst": "projection a = 0.42 ft ;  d = 10.00 − 3.00 − 0.750/2 = 6.62 in. ;  A_s = 0.293 in²/ft (#6 @ 18 in. o.c., bottom)",
               "title": "Flexure in the interior projection"
             },
@@ -3201,12 +3201,12 @@
             {
               "check": {
                 "of": [
-                  1337.7777777777785,
+                  1182.2222222222229,
                   100384.70588235294
                 ],
                 "ok": true,
-                "ratio": 0.013326509910240742,
-                "text": "M_u = 0.11 ≤ φM_n = 8.37 kip-ft/ft"
+                "ratio": 0.011776915734631353,
+                "text": "M_u = 0.10 ≤ φM_n = 8.37 kip-ft/ft"
               },
               "formula": "M_u = ∫ q_u(x)(a_h − x) dx − (γ_D w_ftg + γ_D γ Hₛ + Σ γ_i q_i) a_h²/2",
               "group": "Footing",
@@ -3220,7 +3220,7 @@
                   "title": "Critical section for M_u at face of concrete wall"
                 }
               ],
-              "result": "M_u = 0.11 kip-ft/ft (bottom tension)",
+              "result": "M_u = 0.10 kip-ft/ft (bottom tension)",
               "subst": "projection a_h = 0.42 ft",
               "title": "Flexure in the soil-side projection"
             },
@@ -3388,7 +3388,7 @@
                 "kind": "Snow",
                 "place": "WallTop",
                 "title": "Snow",
-                "value": 796.0
+                "value": 572.0
               }
             ]
           },
@@ -4081,11 +4081,11 @@
           },
           {
             "combo": "1.2D + 1.6L + 0.3S + 1.6H",
-            "delta": 1.0023583456228191,
-            "mu": 1.1237124515516526,
+            "delta": 1.0022104621093428,
+            "mu": 1.1235466639905491,
             "mua": 1.1210685843628405,
-            "phi_mn": 2.621304209580116,
-            "pu": 1074.028726939094
+            "phi_mn": 2.6026332213704353,
+            "pu": 1006.828726939094
           },
           {
             "combo": "1.2D + 1.6Lr + 1.0L + 1.6H",
@@ -4097,11 +4097,11 @@
           },
           {
             "combo": "1.2D + 1.0S + 1.0L + 1.6H",
-            "delta": 1.0035862296685865,
-            "mu": 1.1250889937806028,
+            "delta": 1.0030922465245606,
+            "mu": 1.1245352047966306,
             "mua": 1.1210685843628405,
-            "phi_mn": 2.7756914528971497,
-            "pu": 1631.228726939094
+            "phi_mn": 2.713717696119782,
+            "pu": 1407.228726939094
           },
           {
             "combo": "0.9D + 1.6H",
@@ -4120,8 +4120,8 @@
         "mu_span": 1122.6090917528843,
         "p_soil": 330.0,
         "p_sur": -0.0,
-        "q_heel": 1124.466666666666,
-        "q_toe": 1124.466666666667,
+        "q_heel": 1019.9333333333338,
+        "q_toe": 1019.9333333333329,
         "r_bot": 630.2083333333333,
         "r_bot_e": 0.0,
         "r_top": 277.2916666666667,
@@ -4219,7 +4219,7 @@
             "formula": "P = Σ P_i by class on top of the wall ;  q = q_D + q_L + max(q_Lr, q_S) on the backfill",
             "group": "Loads",
             "n": "2.1",
-            "note": "Each line keeps its own class and so its own load factor. Roof live and snow are never added together: the larger governs the service checks (on the wall top that is S = 796 plf), and each is run in its own strength combination. Surcharge on the backfill is lateral earth pressure (H) on the wall and vertical load on the soil-side footing projection. Wall and footing self-weight are computed and added as dead load.",
+            "note": "Each line keeps its own class and so its own load factor. Roof live and snow are never added together: the larger governs the service checks (on the wall top that is S = 572 plf), and each is run in its own strength combination. Surcharge on the backfill is lateral earth pressure (H) on the wall and vertical load on the soil-side footing projection. Wall and footing self-weight are computed and added as dead load.",
             "refs": [
               {
                 "confirm": false,
@@ -4240,8 +4240,8 @@
                 "title": "H included with factor 1.6 where it adds to the primary effect"
               }
             ],
-            "result": "Top of wall: D = 342, L = 0, Lr = 296, S = 796 plf ;  backfill: D = 0, L = 0, Lr = 0, S = 0 psf ;  service surcharge q = 0 psf",
-            "subst": "Roof (D, top of wall) = 222 plf ;  Wall above (D, top of wall) = 120 plf ;  Roof live (Lr, top of wall) = 296 plf ;  Snow (S, top of wall) = 796 plf",
+            "result": "Top of wall: D = 342, L = 0, Lr = 296, S = 572 plf ;  backfill: D = 0, L = 0, Lr = 0, S = 0 psf ;  service surcharge q = 0 psf",
+            "subst": "Roof (D, top of wall) = 222 plf ;  Wall above (D, top of wall) = 120 plf ;  Roof live (Lr, top of wall) = 296 plf ;  Snow (S, top of wall) = 572 plf",
             "title": "Applied loads"
           },
           {
@@ -4575,11 +4575,11 @@
           {
             "check": {
               "of": [
-                0.0028416178133712235,
+                0.0028414672356479854,
                 0.48
               ],
               "ok": true,
-              "ratio": 0.005920037111190049,
+              "ratio": 0.005919723407599969,
               "text": "Δ_s = 0.003 in. ≤ ℓc/150 = 0.480 in."
             },
             "formula": "M_a = M_sa + P_s Δ_s ;  Δ_s = (M_a/M_cr) Δ_cr  for M_a ≤ ⅔M_cr, otherwise Δ_s = ⅔Δ_cr + (M_a − ⅔M_cr)/(M_n − ⅔M_cr) × (Δ_n − ⅔Δ_cr)",
@@ -4613,7 +4613,7 @@
               }
             ],
             "result": "M_a = 0.70 kip-ft/ft ;  Δ_s = 0.003 in. ;  ℓc/150 = 0.480 in.",
-            "subst": "M_sa = 0.70 kip-ft/ft ;  P_s = 1,253 lb/ft ;  Δ_cr = 0.018 in. ;  Δ_n = 0.318 in. ;  ⅔M_cr = 2.92 kip-ft/ft",
+            "subst": "M_sa = 0.70 kip-ft/ft ;  P_s = 1,096 lb/ft ;  Δ_cr = 0.018 in. ;  Δ_n = 0.318 in. ;  ⅔M_cr = 2.92 kip-ft/ft",
             "title": "Service out-of-plane deflection"
           },
           {
@@ -4948,19 +4948,19 @@
                 "title": "Base area from unfactored loads and permissible bearing pressure"
               }
             ],
-            "result": "ΣV = 1,687 lb/ft ;  x̄ = 0.750 ft ;  e = 0.000 ft (concentric)   [service: D + L + 0.7S]",
-            "subst": "Roof (D) = 222 lb/ft at x = 0.75 ft ;  Wall above (D) = 120 lb/ft at x = 0.75 ft ;  Snow (S) = 796 lb/ft at x = 0.75 ft ;  Wall self-weight (D) = 600 lb/ft at x = 0.75 ft ;  Footing self-weight (D) = 188 lb/ft at x = 0.75 ft",
+            "result": "ΣV = 1,530 lb/ft ;  x̄ = 0.750 ft ;  e = 0.000 ft (concentric)   [service: D + L + 0.7S]",
+            "subst": "Roof (D) = 222 lb/ft at x = 0.75 ft ;  Wall above (D) = 120 lb/ft at x = 0.75 ft ;  Snow (S) = 572 lb/ft at x = 0.75 ft ;  Wall self-weight (D) = 600 lb/ft at x = 0.75 ft ;  Footing self-weight (D) = 188 lb/ft at x = 0.75 ft",
             "title": "Service vertical loads and eccentricity"
           },
           {
             "check": {
               "of": [
-                1124.466666666667,
+                1019.9333333333338,
                 1500.0
               ],
               "ok": true,
-              "ratio": 0.7496444444444447,
-              "text": "q_max = 1,124 ≤ q_a = 1,500 psf"
+              "ratio": 0.6799555555555559,
+              "text": "q_max = 1,020 ≤ q_a = 1,500 psf"
             },
             "formula": "q = (ΣV/B)(1 ± 6e/B)   for e ≤ B/6",
             "group": "Footing",
@@ -4986,8 +4986,8 @@
                 "title": "Bearing pressure not to exceed permissible value"
               }
             ],
-            "result": "q at soil-side edge = 1,124 psf ;  q at interior edge = 1,124 psf ;  q_a = 1,500 psf (general value)",
-            "subst": "q = (1,687/1.50)(1 ± 6 × 0.000/1.50) ;  B/6 = 0.250 ft",
+            "result": "q at soil-side edge = 1,020 psf ;  q at interior edge = 1,020 psf ;  q_a = 1,500 psf (general value)",
+            "subst": "q = (1,530/1.50)(1 ± 6 × 0.000/1.50) ;  B/6 = 0.250 ft",
             "title": "Soil bearing pressure"
           },
           {
@@ -5010,19 +5010,19 @@
                 "title": "Foundations designed for factored loads and induced reactions"
               }
             ],
-            "result": "q_u at soil-side edge = 1,434 psf ;  q_u at interior edge = 1,434 psf",
+            "result": "q_u at soil-side edge = 1,285 psf ;  q_u at interior edge = 1,285 psf",
             "subst": "Governing combination 1.2D + 1.0S + 1.0L",
             "title": "Factored bearing pressure"
           },
           {
             "check": {
               "of": [
-                1337.7777777777778,
+                1182.2222222222224,
                 100384.70588235294
               ],
               "ok": true,
-              "ratio": 0.013326509910240735,
-              "text": "M_u = 0.11 ≤ φM_n = 8.37 kip-ft/ft"
+              "ratio": 0.01177691573463135,
+              "text": "M_u = 0.10 ≤ φM_n = 8.37 kip-ft/ft"
             },
             "formula": "M_u = ∫ q_u(x)(x − x_face) dx − γ_D w_ftg a²/2 ;  φM_n = φ A_s f_y (d − a/2)",
             "group": "Footing",
@@ -5054,7 +5054,7 @@
                 "title": "φ for flexure"
               }
             ],
-            "result": "M_u = 0.11 kip-ft/ft ;  φM_n = 0.90 × 9.29 = 8.37 kip-ft/ft",
+            "result": "M_u = 0.10 kip-ft/ft ;  φM_n = 0.90 × 9.29 = 8.37 kip-ft/ft",
             "subst": "projection a = 0.42 ft ;  d = 10.00 − 3.00 − 0.750/2 = 6.62 in. ;  A_s = 0.293 in²/ft (#6 @ 18 in. o.c., bottom)",
             "title": "Flexure in the interior projection"
           },
@@ -5105,12 +5105,12 @@
           {
             "check": {
               "of": [
-                1337.7777777777785,
+                1182.2222222222229,
                 100384.70588235294
               ],
               "ok": true,
-              "ratio": 0.013326509910240742,
-              "text": "M_u = 0.11 ≤ φM_n = 8.37 kip-ft/ft"
+              "ratio": 0.011776915734631353,
+              "text": "M_u = 0.10 ≤ φM_n = 8.37 kip-ft/ft"
             },
             "formula": "M_u = ∫ q_u(x)(a_h − x) dx − (γ_D w_ftg + γ_D γ Hₛ + Σ γ_i q_i) a_h²/2",
             "group": "Footing",
@@ -5124,7 +5124,7 @@
                 "title": "Critical section for M_u at face of concrete wall"
               }
             ],
-            "result": "M_u = 0.11 kip-ft/ft (bottom tension)",
+            "result": "M_u = 0.10 kip-ft/ft (bottom tension)",
             "subst": "projection a_h = 0.42 ft",
             "title": "Flexure in the soil-side projection"
           },
@@ -5302,7 +5302,7 @@
               "kind": "Snow",
               "place": "WallTop",
               "title": "Snow",
-              "value": 796.0
+              "value": 572.0
             }
           ]
         },
@@ -5374,7 +5374,7 @@
       },
       {
         "label": "Bearing",
-        "ratio": 0.7496444444444447,
+        "ratio": 0.6799555555555559,
         "ok": true
       }
     ],

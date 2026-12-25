@@ -24,6 +24,7 @@ use ses_units::{Length, System};
 
 use crate::formula;
 use crate::kind::{KindRef, Library};
+use crate::layout::{ALONG, HOST_SIZES, Lay, Side};
 use crate::level::Level;
 use crate::spec::Role;
 
@@ -156,6 +157,61 @@ pub struct Generator {
     /// names. Empty: from `size` (ADR 0098).
     #[serde(default)]
     pub section: String,
+    /// A member that does not run square to its host goes from `starts` to
+    /// `ends`, each an axis word and a formula, several joined by `;`
+    /// (`across 0 - eave; up heel`, ADR 0189). An axis left out is where the
+    /// row is. The formulas may use `here`, how far along its row it is.
+    #[serde(default)]
+    pub starts: String,
+    #[serde(default)]
+    pub ends: String,
+    /// Which side of that line it lies.
+    #[serde(default)]
+    pub side: Side,
+    /// Its ends are cut upright.
+    #[serde(default)]
+    pub plumb: bool,
+    /// It is only made while its end is past its start, the way it runs.
+    #[serde(default)]
+    pub one_way: bool,
+}
+
+impl Generator {
+    /// The words a file and a stored pattern say `side`, `plumb` and
+    /// `one_way` with.
+    pub fn lies(&self) -> String {
+        let side = match self.side {
+            Side::On => "",
+            Side::Above => "above",
+            Side::Below => "below",
+        };
+        [side, if self.plumb { "plumb" } else { "" }, if self.one_way { "one-way" } else { "" }]
+            .into_iter()
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    pub fn set_lies(&mut self, text: &str) -> Result<(), String> {
+        (self.side, self.plumb, self.one_way) = (Side::On, false, false);
+        for w in text.split_whitespace() {
+            match w {
+                "on" => self.side = Side::On,
+                "above" => self.side = Side::Above,
+                "below" => self.side = Side::Below,
+                "plumb" => self.plumb = true,
+                "one-way" => self.one_way = true,
+                _ => return Err(format!("lies takes on, above or below its line, plumb and one-way, not {w}")),
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `text` names an end of a sloped member: axis words, each with
+    /// a formula that reads.
+    pub fn check_end(text: &str) -> Result<(), String> {
+        crate::layout::end_of(text).map(|_| ())
+    }
 }
 
 /// A prototype held inside another, under `name` (a `$name`), with values
@@ -637,6 +693,18 @@ pub fn inner_overrides(outer: &[ValueOf], use_: &Use) -> BTreeMap<String, String
 
 /// [`Protos::values`] for an already resolved prototype.
 pub fn values_of(r: &Resolved, overrides: &BTreeMap<String, String>) -> Vec<ValueOf> {
+    values_in(r, overrides, None)
+}
+
+/// [`values_of`] inside a host this big: a value may then be a formula over
+/// `host_length` and `host_width` (a height that follows from a span,
+/// ADR 0189). `host_height` is left out, because a height is what such a
+/// value sets.
+pub fn values_in(
+    r: &Resolved,
+    overrides: &BTreeMap<String, String>,
+    host: Option<[Length; 3]>,
+) -> Vec<ValueOf> {
     let typed: Vec<(String, String, Source)> = r
         .params
         .iter()
@@ -650,6 +718,13 @@ pub fn values_of(r: &Resolved, overrides: &BTreeMap<String, String>) -> Vec<Valu
         })
         .collect();
     let mut env = formula::Env::new();
+    if let Some(host) = host {
+        let along = typed.iter().find(|t| t.0 == ALONG).map(|t| t.1.as_str());
+        let own = Lay::read(along, host).sizes(host);
+        for (name, size) in HOST_SIZES.iter().zip(own).take(2) {
+            env.insert((*name).to_string(), size.to_in_f64());
+        }
+    }
     let mut worth: BTreeMap<String, Worth> = BTreeMap::new();
     for (name, text, _) in &typed {
         if !text.trim_start().starts_with('=') {

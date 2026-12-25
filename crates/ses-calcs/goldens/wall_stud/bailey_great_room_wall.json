@@ -13,7 +13,7 @@
           {
             "load": "snow",
             "unit": "psf",
-            "value": 53.76
+            "value": 38.64
           },
           {
             "load": "roof_live",
@@ -21,7 +21,7 @@
             "value": 20.0
           }
         ],
-        "label": "Roof trusses (snow provisional)",
+        "label": "Roof trusses",
         "source": "entered",
         "width_ft": 19.8
       }
@@ -45,7 +45,7 @@
         "live_lb": 0.0,
         "roof_live_lb": 0.0,
         "snow_lb": 0.0,
-        "trimmers": 2.0,
+        "trimmers": 1.0,
         "width_ft": 6.0,
         "wind_psf": null
       },
@@ -57,7 +57,7 @@
         "live_lb": 0.0,
         "roof_live_lb": 0.0,
         "snow_lb": 0.0,
-        "trimmers": 3.0,
+        "trimmers": 2.0,
         "width_ft": 14.0,
         "wind_psf": null
       }
@@ -124,15 +124,15 @@
           "cp": 0.29166120408781004,
           "fb": 0.0,
           "fb_adj": 1547.3249999999998,
-          "fc": 194.8563393939394,
+          "fc": 160.9875393939394,
           "fc_adj": 498.0844212809576,
           "fc_star": 1707.75,
           "fv": 0.0,
           "fv_adj": 206.99999999999997,
           "m_in_lb": 0.0,
           "name": "D + 0.7S",
-          "p_lb": 1607.5648,
-          "ratio": 0.3912114715268831,
+          "p_lb": 1328.1471999999999,
+          "ratio": 0.32321336005634704,
           "w_plf": 0.0
         },
         {
@@ -243,9 +243,9 @@
         {
           "capacity": 498.0844212809576,
           "combo": "D + 0.7S",
-          "demand": 194.8563393939394,
+          "demand": 160.9875393939394,
           "name": "Compression",
-          "ratio": 0.3912114715268831,
+          "ratio": 0.32321336005634704,
           "unit": "psi"
         },
         {
@@ -267,9 +267,9 @@
         {
           "capacity": 625.0,
           "combo": "D + 0.7S",
-          "demand": 194.8563393939394,
+          "demand": 160.9875393939394,
           "name": "Bearing on the plate",
-          "ratio": 0.31177014303030304,
+          "ratio": 0.257580063030303,
           "unit": "psi"
         },
         {
@@ -283,17 +283,17 @@
         {
           "capacity": 1.0,
           "combo": "(2) each side of entry, deflection",
-          "demand": 0.8293739771680186,
+          "demand": 0.804492757852978,
           "name": "King studs",
-          "ratio": 0.8293739771680186,
+          "ratio": 0.804492757852978,
           "unit": ""
         },
         {
           "capacity": 1.0,
-          "combo": "(3) each side of slider, bearing on the plate",
-          "demand": 0.5176140800000001,
+          "combo": "(2) each side of slider, bearing on the plate",
+          "demand": 0.6159321600000001,
           "name": "Trimmer studs",
-          "ratio": 0.5176140800000001,
+          "ratio": 0.6159321600000001,
           "unit": ""
         }
       ],
@@ -301,7 +301,7 @@
         "axial": [
           614.0799999999999,
           0.0,
-          1419.2640000000001,
+          1020.096,
           528.0
         ],
         "seismic_plf": 3.3280000000000003,
@@ -317,51 +317,51 @@
       "openings": [
         {
           "head_ft": 8.0,
-          "header_ft": 6.5,
+          "header_ft": 6.25,
           "king": {
             "cd": 1.6,
             "cl": 1.0,
             "cp": 0.2151046894053804,
-            "fb": 1274.9346677634358,
+            "fb": 1236.6866277305328,
             "fb_adj": 1872.0,
             "fc": 25.586666666666666,
             "fc_adj": 511.08874202718386,
             "fc_star": 2376.0,
-            "fv": 42.871977700531275,
+            "fv": 41.58581836951534,
             "fv_adj": 288.0,
-            "m_in_lb": 9641.693424960982,
+            "m_in_lb": 9352.442622212155,
             "name": "D + 0.6W",
             "p_lb": 211.09,
-            "ratio": 0.717495722803383,
-            "w_plf": 34.599541797934265
+            "ratio": 0.696046040420396,
+            "w_plf": 33.56155554399624
           },
-          "king_bearing": 66.98186666666668,
+          "king_bearing": 55.339466666666674,
           "king_cr": 1.0,
-          "king_defl_in": 0.5652183654400047,
+          "king_defl_in": 0.5482618144768046,
           "king_defl_limit_in": 0.6815,
           "king_governs": "deflection",
           "king_loads": {
             "axial": [
               211.09,
               0.0,
-              487.872,
+              350.658,
               181.5
             ],
-            "seismic_plf": 5.200000000000001,
-            "wind_plf": 57.665902996557115
+            "seismic_plf": 5.044000000000001,
+            "wind_plf": 55.9359259066604
           },
-          "king_ratio": 0.8293739771680186,
-          "king_shear": 0.14886103368240025,
+          "king_ratio": 0.804492757852978,
+          "king_shear": 0.14439520267192826,
           "king_top_ft": 0.9166666666666666,
-          "king_wind_ft": 4.166666666666667,
+          "king_wind_ft": 4.041666666666667,
           "kings": 2,
           "kings_auto": true,
           "label": "entry",
           "reaction": [
-            1184.82,
+            1139.25,
             0.0,
-            3459.456,
-            1287.0
+            2390.85,
+            1237.5
           ],
           "trimmer": {
             "cd": 1.15,
@@ -369,73 +369,73 @@
             "cp": 0.6600428691120921,
             "fb": 0.0,
             "fb_adj": 1345.5,
-            "fc": 218.5720727272727,
+            "fc": 340.9509090909091,
             "fc_adj": 1127.1882097261753,
             "fc_star": 1707.75,
             "fv": 0.0,
             "fv_adj": 206.99999999999997,
             "m_in_lb": 0.0,
             "name": "D + 0.7S",
-            "p_lb": 1803.2196,
-            "ratio": 0.19390911902846272,
+            "p_lb": 2812.845,
+            "ratio": 0.30247913005915433,
             "w_plf": 0.0
           },
-          "trimmer_bearing": 218.5720727272727,
+          "trimmer_bearing": 340.9509090909091,
           "trimmer_governs": "bearing on the plate",
-          "trimmer_ratio": 0.34971531636363634,
+          "trimmer_ratio": 0.5455214545454545,
           "trimmer_slender": 17.454545454545453,
-          "trimmers": 2,
+          "trimmers": 1,
           "trimmers_auto": false,
           "width_ft": 6.0,
           "wind_psf": 27.679633438347413
         },
         {
           "head_ft": 10.0,
-          "header_ft": 14.75,
+          "header_ft": 14.5,
           "king": {
             "cd": 1.6,
             "cl": 1.0,
             "cp": 0.2151046894053804,
-            "fb": 1209.5030897765828,
+            "fb": 1194.0420989515187,
             "fb_adj": 2152.7999999999997,
             "fc": 16.28242424242424,
             "fc_adj": 511.08874202718386,
             "fc_star": 2376.0,
-            "fv": 40.671722877055544,
+            "fv": 40.15181917481874,
             "fv_adj": 288.0,
-            "m_in_lb": 9146.867116435407,
+            "m_in_lb": 9029.94337332086,
             "name": "D + 0.6W",
             "p_lb": 134.32999999999998,
-            "ratio": 0.5803401232578612,
-            "w_plf": 32.82384091325099
+            "ratio": 0.5729346513468933,
+            "w_plf": 32.404256120543366
           },
-          "king_bearing": 42.62482424242424,
+          "king_bearing": 35.21602424242424,
           "king_cr": 1.15,
-          "king_defl_in": 0.5362105029251614,
+          "king_defl_in": 0.5293561627121403,
           "king_defl_limit_in": 0.6815,
           "king_governs": "deflection",
           "king_loads": {
             "axial": [
               134.32999999999998,
               0.0,
-              310.464,
+              223.146,
               115.49999999999999
             ],
-            "seismic_plf": 5.330000000000001,
-            "wind_plf": 54.70640152208499
+            "seismic_plf": 5.252000000000001,
+            "wind_plf": 54.00709353423895
           },
-          "king_ratio": 0.7868092486062529,
-          "king_shear": 0.1412212599897762,
+          "king_ratio": 0.7767515226883936,
+          "king_shear": 0.13941603880145395,
           "king_top_ft": 1.1666666666666665,
-          "king_wind_ft": 8.541666666666666,
+          "king_wind_ft": 8.416666666666666,
           "kings": 4,
           "kings_auto": true,
           "label": "slider",
           "reaction": [
-            2511.63,
+            2469.06,
             0.0,
-            7850.304000000001,
-            2920.5
+            5546.772,
+            2871.0
           ],
           "trimmer": {
             "cd": 1.15,
@@ -443,29 +443,29 @@
             "cp": 0.49146589804471896,
             "fb": 0.0,
             "fb_adj": 1345.5,
-            "fc": 323.50880000000006,
+            "fc": 384.9576,
             "fc_adj": 839.3008873858688,
             "fc_star": 1707.75,
             "fv": 0.0,
             "fv_adj": 206.99999999999997,
             "m_in_lb": 0.0,
             "name": "D + 0.7S",
-            "p_lb": 2668.9476000000004,
-            "ratio": 0.3854503252196215,
+            "p_lb": 3175.9002,
+            "ratio": 0.45866459309844104,
             "w_plf": 0.0
           },
-          "trimmer_bearing": 323.50880000000006,
+          "trimmer_bearing": 384.9576,
           "trimmer_governs": "bearing on the plate",
-          "trimmer_ratio": 0.5176140800000001,
+          "trimmer_ratio": 0.6159321600000001,
           "trimmer_slender": 21.818181818181817,
-          "trimmers": 3,
+          "trimmers": 2,
           "trimmers_auto": false,
           "width_ft": 14.0,
-          "wind_psf": 25.618607542049556
+          "wind_psf": 25.666737521222473
         }
       ],
       "passes": true,
-      "ratio": 0.8293739771680186,
+      "ratio": 0.804492757852978,
       "section": {
         "area": 8.25,
         "b": 1.5,
@@ -520,8 +520,8 @@
               "title": "Load combinations, allowable stress design"
             }
           ],
-          "result": "D 614 lb, S 1,419 lb, Lr 528 lb",
-          "subst": "s = 16 in = 1.333 ft;  top plate: D 297 plf, S 1,064 plf, Lr 396 plf;  wall 12 psf × 13.63 ft",
+          "result": "D 614 lb, S 1,020 lb, Lr 528 lb",
+          "subst": "s = 16 in = 1.333 ft;  top plate: D 297 plf, S 765 plf, Lr 396 plf;  wall 12 psf × 13.63 ft",
           "title": "Load on one stud"
         },
         {
@@ -658,8 +658,8 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.3912114715268831,
-            "text": "fc/Fc′ = 0.39"
+            "ratio": 0.32321336005634704,
+            "text": "fc/Fc′ = 0.32"
           },
           "formula": "fc = P/A ≤ Fc′",
           "n": "8",
@@ -678,8 +678,8 @@
               "title": "Column stability factor"
             }
           ],
-          "result": "fc = 195 psi ≤ Fc′ = 498 psi",
-          "subst": "fc = 1,608 lb / 8.25 in²",
+          "result": "fc = 161 psi ≤ Fc′ = 498 psi",
+          "subst": "fc = 1,328 lb / 8.25 in²",
           "title": "Compression, D + 0.7S"
         },
         {
@@ -797,8 +797,8 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.31177014303030304,
-            "text": "fc⊥/Fc⊥′ = 0.31"
+            "ratio": 0.257580063030303,
+            "text": "fc⊥/Fc⊥′ = 0.26"
           },
           "formula": "fc⊥ = P/A ≤ Fc⊥′ = Fc⊥·CM·Ct·Cb",
           "n": "13",
@@ -817,8 +817,8 @@
               "title": "Bearing area factor"
             }
           ],
-          "result": "fc⊥ = 195 psi ≤ Fc⊥′ = 625 psi",
-          "subst": "fc⊥ = 1,608 lb / 8.25 in²;  Fc⊥′ = 625 psi × 1.00 × 1.00 × 1.000",
+          "result": "fc⊥ = 161 psi ≤ Fc⊥′ = 625 psi",
+          "subst": "fc⊥ = 1,328 lb / 8.25 in²;  Fc⊥′ = 625 psi × 1.00 × 1.00 × 1.000",
           "title": "Bearing on the plate, D + 0.7S"
         },
         {
@@ -861,15 +861,15 @@
               "title": "Load combinations, allowable stress design"
             }
           ],
-          "result": "B = 4.167 ft, w_W = 57.7 plf, P = 211 lb, M = 9,642 in·lb (D + 0.6W)",
-          "subst": "B = 6.500 ft / 2 + 2 × 1.500 in + 1.333 ft / 2;  w_W = 27.68 psf × 4.167 ft / 2;  M = 34.60 plf × 13.63² ft² / 8",
+          "result": "B = 4.042 ft, w_W = 55.9 plf, P = 211 lb, M = 9,352 in·lb (D + 0.6W)",
+          "subst": "B = 6.250 ft / 2 + 2 × 1.500 in + 1.333 ft / 2;  w_W = 27.68 psf × 4.042 ft / 2;  M = 33.56 plf × 13.63² ft² / 8",
           "title": "King stud loads, entry"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.8293739771680186,
-            "text": "deflection governs at 0.83"
+            "ratio": 0.804492757852978,
+            "text": "deflection governs at 0.80"
           },
           "formula": "(fc/Fc′)² + fb/[Fb′·(1 − fc/FcE1)] ≤ 1.0;  Δ ≤ h/n",
           "n": "16",
@@ -894,15 +894,15 @@
               "title": "Deflection limits"
             }
           ],
-          "result": "(2) kings each side: interaction 0.72, deflection 0.83",
-          "subst": "Cr = 1.00;  fc = 211 lb / 8.25 in² = 25.6 psi;  fb = 9,642 in·lb / 7.562 in³ = 1,275 psi;  Fb′ = 1,872 psi;  Δ = 0.565 in, limit 0.681 in;  shear 15%, bearing 11%",
+          "result": "(2) kings each side: interaction 0.70, deflection 0.80",
+          "subst": "Cr = 1.00;  fc = 211 lb / 8.25 in² = 25.6 psi;  fb = 9,352 in·lb / 7.562 in³ = 1,237 psi;  Fb′ = 1,872 psi;  Δ = 0.548 in, limit 0.681 in;  shear 14%, bearing 9%",
           "title": "King studs, entry"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.34971531636363634,
-            "text": "bearing on the plate governs at 0.35"
+            "ratio": 0.5455214545454545,
+            "text": "bearing on the plate governs at 0.55"
           },
           "formula": "R = (top load + wall over the header) × header/2 + loads typed;  one trimmer: fc = R/(m·A) ≤ Fc′ and ≤ Fc⊥′ on the plate",
           "n": "17",
@@ -921,15 +921,15 @@
               "title": "Bearing perpendicular to grain"
             }
           ],
-          "result": "(2) trimmers each side: fc = 219 psi, compression 0.19, bearing 0.35 (D + 0.7S)",
-          "subst": "header = 6 ft + 2 × 2 × 1.500 in = 6.500 ft;  R: D 1,185 lb, S 3,459 lb, Lr 1,287 lb;  fc = 1,803 lb / 8.25 in²;  ℓe/d = 17.5;  CP = 0.660;  Fc′ = 1,127 psi;  Fc⊥′ = 625 psi",
+          "result": "(1) trimmer each side: fc = 341 psi, compression 0.30, bearing 0.55 (D + 0.7S)",
+          "subst": "header = 6 ft + 2 × 1 × 1.500 in = 6.250 ft;  R: D 1,139 lb, S 2,391 lb, Lr 1,238 lb;  fc = 2,813 lb / 8.25 in²;  ℓe/d = 17.5;  CP = 0.660;  Fc′ = 1,127 psi;  Fc⊥′ = 625 psi",
           "title": "Trimmer studs, entry"
         },
         {
           "check": null,
           "formula": "B = header/2 + kings + s/2;  one king: w = p·B/n;  P = top load on (kings + s/2)/n",
           "n": "18",
-          "note": "The kings hold half the opening's wind and half a stud space. Taken uniform over the height, it gives the same moment below the header as the header's own side reaction does. Their pressure is the wind sheet's at 116 ft².",
+          "note": "The kings hold half the opening's wind and half a stud space. Taken uniform over the height, it gives the same moment below the header as the header's own side reaction does. Their pressure is the wind sheet's at 115 ft².",
           "refs": [
             {
               "confirm": false,
@@ -938,15 +938,15 @@
               "title": "Load combinations, allowable stress design"
             }
           ],
-          "result": "B = 8.542 ft, w_W = 54.7 plf, P = 134 lb, M = 9,147 in·lb (D + 0.6W)",
-          "subst": "B = 14.750 ft / 2 + 4 × 1.500 in + 1.333 ft / 2;  w_W = 25.62 psf × 8.542 ft / 4;  M = 32.82 plf × 13.63² ft² / 8",
+          "result": "B = 8.417 ft, w_W = 54.0 plf, P = 134 lb, M = 9,030 in·lb (D + 0.6W)",
+          "subst": "B = 14.500 ft / 2 + 4 × 1.500 in + 1.333 ft / 2;  w_W = 25.67 psf × 8.417 ft / 4;  M = 32.40 plf × 13.63² ft² / 8",
           "title": "King stud loads, slider"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.7868092486062529,
-            "text": "deflection governs at 0.79"
+            "ratio": 0.7767515226883936,
+            "text": "deflection governs at 0.78"
           },
           "formula": "(fc/Fc′)² + fb/[Fb′·(1 − fc/FcE1)] ≤ 1.0;  Δ ≤ h/n",
           "n": "19",
@@ -971,15 +971,15 @@
               "title": "Deflection limits"
             }
           ],
-          "result": "(4) kings each side: interaction 0.58, deflection 0.79",
-          "subst": "Cr = 1.15;  fc = 134 lb / 8.25 in² = 16.3 psi;  fb = 9,147 in·lb / 7.562 in³ = 1,210 psi;  Fb′ = 2,153 psi;  Δ = 0.536 in, limit 0.681 in;  shear 14%, bearing 7%",
+          "result": "(4) kings each side: interaction 0.57, deflection 0.78",
+          "subst": "Cr = 1.15;  fc = 134 lb / 8.25 in² = 16.3 psi;  fb = 9,030 in·lb / 7.562 in³ = 1,194 psi;  Fb′ = 2,153 psi;  Δ = 0.529 in, limit 0.681 in;  shear 14%, bearing 6%",
           "title": "King studs, slider"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.5176140800000001,
-            "text": "bearing on the plate governs at 0.52"
+            "ratio": 0.6159321600000001,
+            "text": "bearing on the plate governs at 0.62"
           },
           "formula": "R = (top load + wall over the header) × header/2 + loads typed;  one trimmer: fc = R/(m·A) ≤ Fc′ and ≤ Fc⊥′ on the plate",
           "n": "20",
@@ -998,15 +998,15 @@
               "title": "Bearing perpendicular to grain"
             }
           ],
-          "result": "(3) trimmers each side: fc = 324 psi, compression 0.39, bearing 0.52 (D + 0.7S)",
-          "subst": "header = 14 ft + 2 × 3 × 1.500 in = 14.750 ft;  R: D 2,512 lb, S 7,850 lb, Lr 2,920 lb;  fc = 2,669 lb / 8.25 in²;  ℓe/d = 21.8;  CP = 0.491;  Fc′ = 839 psi;  Fc⊥′ = 625 psi",
+          "result": "(2) trimmers each side: fc = 385 psi, compression 0.46, bearing 0.62 (D + 0.7S)",
+          "subst": "header = 14 ft + 2 × 2 × 1.500 in = 14.500 ft;  R: D 2,469 lb, S 5,547 lb, Lr 2,871 lb;  fc = 3,176 lb / 8.25 in²;  ℓe/d = 21.8;  CP = 0.491;  Fc′ = 839 psi;  Fc⊥′ = 625 psi",
           "title": "Trimmer studs, slider"
         }
       ],
       "top_plf": [
         297.0,
         0.0,
-        1064.448,
+        765.072,
         396.0
       ],
       "wind_line": {
@@ -1023,7 +1023,7 @@
       },
       {
         "label": "Compression",
-        "ratio": 0.3912114715268831,
+        "ratio": 0.32321336005634704,
         "ok": true
       },
       {
@@ -1038,7 +1038,7 @@
       },
       {
         "label": "Bearing on the plate",
-        "ratio": 0.31177014303030304,
+        "ratio": 0.257580063030303,
         "ok": true
       },
       {
@@ -1048,12 +1048,12 @@
       },
       {
         "label": "King studs",
-        "ratio": 0.8293739771680186,
+        "ratio": 0.804492757852978,
         "ok": true
       },
       {
         "label": "Trimmer studs",
-        "ratio": 0.5176140800000001,
+        "ratio": 0.6159321600000001,
         "ok": true
       }
     ],

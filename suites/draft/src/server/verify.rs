@@ -15,7 +15,7 @@ use ses_ports::{Edge, Endpoint, Marked, MemberCheck, NewEdge, NodeRef, Op, Princ
 use ses_system::{Model, Solved, Thing, ThingId};
 
 use super::DraftService;
-use crate::drawn::loads::{Area, Loads, loads, over_opening, surely_bears};
+use crate::drawn::loads::{Area, Loads, Roofs, loads, over_opening, surely_bears};
 use crate::drawn::{self, Sized, openings};
 use crate::dto::{DrawnDto, SizedDto, VerifiedDto, VerifyRequest};
 use crate::kinds;
@@ -92,17 +92,21 @@ struct Look<'a> {
     unit: Vec<Area>,
     /// What is in the bearing system.
     bearing: BTreeSet<ThingId>,
+    /// The sloped roofs.
+    roofs: Roofs,
 }
 
 impl Look<'_> {
     fn new<'a>(s: &DraftService, project: NodeRef, sub: &'a Model) -> SesResult<Look<'a>> {
         let unit = s.areas_of(project)?.into_iter().map(|a| Area { psf: vec![(a.id.clone(), 1.0)], ..a }).collect();
-        Ok(Look { sub, solved: ses_system::solve(sub, &s.kind_library()), unit, bearing: s.bearing_in(project)? })
+        let solved = ses_system::solve(sub, &s.kind_library());
+        let (roofs, _) = super::drawn::sloped(s.graph.as_ref(), project, sub, &solved)?;
+        Ok(Look { sub, solved, unit, bearing: s.bearing_in(project)?, roofs })
     }
 
     fn loads(&self, id: &ThingId) -> Loads {
         let hole = self.sub.get(id).is_some_and(|t| crate::scene::is_hole(t.kind.as_str()));
-        if hole { over_opening(self.sub, &self.solved, &self.unit, &self.bearing, id).unwrap_or_default() } else { loads(self.sub, &self.solved, &self.unit, &self.bearing, id) }
+        if hole { over_opening(self.sub, &self.solved, &self.unit, &self.bearing, &self.roofs, id).unwrap_or_default() } else { loads(self.sub, &self.solved, &self.unit, &self.bearing, &self.roofs, id) }
     }
 
     /// Whether a calculation for `b` holds for `a`: no longer, and no more
@@ -711,7 +715,7 @@ fn functions(look: &Look<'_>, t: &Thing) -> Vec<SystemFunction> {
     }
     let says = |k: &str| t.props.get(k).is_some_and(|v| v == "yes" || v == "true");
     let mut out = Vec::new();
-    if surely_bears(look.sub, &look.solved, &t.id) || says("bearing") {
+    if surely_bears(look.sub, &look.solved, &look.roofs, &t.id) || says("bearing") {
         out.push(SystemFunction::bearing());
     }
     if says("shear") {

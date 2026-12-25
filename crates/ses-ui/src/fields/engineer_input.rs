@@ -691,6 +691,10 @@ pub fn EngineerInput(
                     }
                 }
             }
+            if e.key() == Key::F1 && !compact {
+                e.prevent_default();
+                open.toggle();
+            }
             if e.key() == Key::Enter {
                 if let Some(h) = on_enter {
                     h.call(());
@@ -1137,7 +1141,9 @@ pub fn EngineerInput(
                         button {
                             class: if open() { "eng-info on" } else { "eng-info" },
                             r#type: "button",
-                            title: "About this input",
+                            title: "About this input (F1 in the box)",
+                            // Tab goes from box to box; F1 opens this.
+                            tabindex: "-1",
                             onclick: move |_| open.toggle(),
                             "i"
                         }

@@ -641,8 +641,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 t
             };
             // Bailey's roof on a footing: dead from the plans, snow from the
-            // shared example on its own edition, never typed. The 2024
-            // ground snow is provisional.
+            // shared example on its own edition, never typed.
             let roof = |c: &DesignCriteria, width: f64, length: Option<f64>| {
                 let sheet = ses_criteria::criteria_work(ses_criteria::SNOW_ID, c).expect("a criteria sheet").expect("the sheet works");
                 let ps = sheet.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == "roof/great/ps").and_then(|l| l.value).expect("Bailey's great room roof");
@@ -675,10 +674,10 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 // the roof alone: 13.21 ft of beam by 7.97 or 20.05 ft.
                 if main {
                     for (name, [d, s, lr, w]) in [
-                        (s24, [1_675.0, 5_660.0, 2_106.0, -3_969.0]),
-                        (s24_clear, [4_068.0, 14_239.0, 5_297.0, -9_985.0]),
-                        ("bailey_s24_front_porch_2024", [838.0, 4_153.0, 1_029.0, -1_940.0]),
-                        ("bailey_s24_porch_corner_2024", [885.0, 4_405.0, 1_092.0, -2_058.0]),
+                        (s24, [1_675.0, 4_068.0, 2_106.0, -3_969.0]),
+                        (s24_clear, [4_068.0, 10_234.0, 5_297.0, -9_985.0]),
+                        ("bailey_s24_front_porch_2024", [838.0, 2_985.0, 1_029.0, -1_940.0]),
+                        ("bailey_s24_porch_corner_2024", [885.0, 3_166.0, 1_092.0, -2_058.0]),
                     ] {
                         let axial = vec![load("6x6 post, from the post sheet", "lb", &[("dead", d), ("snow", s), ("roof_live", lr), ("wind", w)])];
                         // The wind given is the lift; it does not reverse.
@@ -716,8 +715,8 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     // The garage door header's ends and a pier between two
                     // windows, as the drawing gives them (ADR 0179).
                     let at = |label: &str, [dead, live, snow, roof_live]: [f64; 4], near_ft: f64, open_ft: f64| WallPoint { label: label.into(), dead, live, snow, roof_live, near_ft, far_ft: 38.0, open_ft, ..Default::default() };
-                    let pier = WallPoint { pier_ft: 3.3, wall_here: Some([389.0, 0.0, 1_007.0, 375.0, 0.0, 0.0]), ..at("Pier between two windows", [1_359.0, 0.0, 4_279.0, 1_592.0], 3.14, 0.0) };
-                    let points = vec![at("Garage door header, each end", [3_183.0, 2_657.0, 7_054.0, 2_624.0], 11.12, 18.0), pier];
+                    let pier = WallPoint { pier_ft: 3.3, wall_here: Some([389.0, 0.0, 724.0, 375.0, 0.0, 0.0]), ..at("Pier between two windows", [1_359.0, 0.0, 3_076.0, 1_592.0], 3.14, 0.0) };
+                    let points = vec![at("Garage door header, each end", [3_183.0, 2_657.0, 5_070.0, 2_624.0], 11.12, 18.0), pier];
                     out.push(Case::new("bailey_f18_header_ends_2024", to(FootingInput { points, ..f18 })).bind("criteria", to(&c)));
                 }
             }
@@ -890,14 +889,13 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             // Bailey house, garage side wall: 2x6 DF-L No.2 at 16 in, 13 ft,
             // with the 18 ft door. Attic trusses span the 27.2 ft, and the
             // 13 ft loft hangs in the middle of them. Wind comes from
-            // the wind sheet, zone 5. The snow is the example's, so it is
-            // provisional on IBC 2024. Trimmer counts are the jack studs the
+            // the wind sheet, zone 5. The snow is the example's. Trimmer counts are the jack studs the
             // beam sheet gives these headers (bailey_b2_2, 4 and 5).
             let bailey = |c: &ses_criteria::DesignCriteria, block: &str, roof_ft: f64, floor_ft: f64| {
                 let w = ses_criteria::criteria_work(ses_criteria::SNOW_ID, c).expect("a criteria sheet").expect("the sheet works");
                 let key = format!("roof/{block}/ps");
                 let ps = w.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value).expect("a roof snow");
-                let mut areas = vec![load(if c.adoption == ses_criteria::Adoption::Ibc2024 { "Roof trusses (snow provisional)" } else { "Roof trusses" }, roof_ft, "psf", &[("dead", 15.0), ("snow", ps), ("roof_live", 20.0)])];
+                let mut areas = vec![load("Roof trusses", roof_ft, "psf", &[("dead", 15.0), ("snow", ps), ("roof_live", 20.0)])];
                 if floor_ft > 0.0 {
                     areas.push(load("Attic loft", floor_ft, "psf", &[("dead", 12.0), ("live", 40.0)]));
                 }
@@ -933,8 +931,8 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 to(StudInput {
                     height_ft: 13.63,
                     openings: vec![
-                        Opening { label: "entry".into(), width_ft: 6.0, head_ft: 8.0, trimmers: 2.0, ..Default::default() },
-                        Opening { label: "slider".into(), width_ft: 14.0, head_ft: 10.0, trimmers: 3.0, ..Default::default() },
+                        Opening { label: "entry".into(), width_ft: 6.0, head_ft: 8.0, trimmers: 1.0, ..Default::default() },
+                        Opening { label: "slider".into(), width_ft: 14.0, head_ft: 10.0, trimmers: 2.0, ..Default::default() },
                     ],
                     ..bailey(&new, "great", 19.8, 0.0)
                 }),
@@ -978,8 +976,8 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             use calc_members::roof_framing::{RoofInput as In, RoofKind};
             use ses_wood::roof::StepAt;
             use ses_wood::{Nominal, Species};
-            // The Bailey house (S-2). Snow is read from its criteria sheet,
-            // so it is provisional as they are. Wind is the wind sheet's
+            // The Bailey house (S-2). Snow is read from its criteria sheet.
+            // Wind is the wind sheet's
             // for ASCE 7-22: zone 2 for a truss close to a gable end, and
             // zone 3 at the roof corners.
             let snow = |c: ses_criteria::DesignCriteria| {
@@ -1079,21 +1077,20 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             let joist = forces(&[("dead", 128.0), ("live", 427.0)]);
             add("bailey_joist_hanger", In { kind: Kind::Hanger, forces: joist, i_joist: true, member_b_in: 2.5, member_d_in: 11.875, ..In::default() });
             // The porch post between two bays of beam B2-11, twice the beam
-            // sheet's reaction at one end (`bailey_beams`, provisional
-            // snow): the cap over it and, on detail SD1-C, the base under
-            // it. The cap again if the great room trusses clear-span to
-            // the porch beam.
+            // sheet's reaction at one end (`bailey_beams`): the cap over it and,
+            // on detail SD1-C, the base under it. The cap again if the great
+            // room trusses clear-span to the porch beam.
             let bay = |v: f64| 2.0 * v;
             let porch = In {
                 kind: Kind::PostCap,
                 member_b_in: 3.5,
-                forces: forces(&[("dead", bay(906.0)), ("snow", bay(2982.0)), ("roof_live", bay(1109.0))]),
+                forces: forces(&[("dead", bay(906.0)), ("snow", bay(2143.0)), ("roof_live", bay(1109.0))]),
                 pull: up(&[("wind", bay(2090.0))]),
                 ..In::default()
             };
             add("bailey_porch_post_cap", porch.clone());
             add("bailey_post_base", In { kind: Kind::PostBase, model: "ABU66Z".into(), ..porch.clone() });
-            let clear = In { forces: forces(&[("dead", bay(2288.0)), ("snow", bay(8207.0)), ("roof_live", bay(2914.0))]), pull: up(&[("wind", bay(4832.0))]), ..porch };
+            let clear = In { forces: forces(&[("dead", bay(2245.0)), ("snow", bay(5631.0)), ("roof_live", bay(2914.0))]), pull: up(&[("wind", bay(4832.0))]), ..porch };
             add("bailey_porch_post_cap_clear_span", clear.clone());
             add("bailey_post_base_clear_span", In { kind: Kind::PostBase, model: "ABU66Z".into(), ..clear });
             // Detail K: the end of the same beam on a notched post, two
