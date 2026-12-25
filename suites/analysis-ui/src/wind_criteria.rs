@@ -19,7 +19,7 @@ use super::criteria_save::use_project_criteria;
 use super::design_criteria::{
     SHEET_CSS, SheetPodView, project_picker, status_commands, use_history_restore,
 };
-use super::wind_inputs::{Entry, areas_pod, blocks_pod, building_pod, components_pod, enclosure_pod, method_inputs, override_pod, site_pod};
+use super::wind_inputs::{Entry, areas_pod, blocks_pod, building_pod, components_pod, method_inputs, rare_site_pods, wind_pod};
 
 #[component]
 pub fn WindBuildingCriteriaWorkbench() -> Element {
@@ -33,6 +33,7 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
     let c = save.criteria();
     let asce = c.frame().edition_id("ASCE 7");
     let entry = Entry { save, generation };
+    let code = ses_criteria::wind_inputs::code_values(&c);
     let on_commit = move |_| save.save_now();
 
     let doc = super::report::SheetDoc::criteria(ses_criteria::WIND_BUILDING_ID, &save.criteria(), &ses_ui::use_principal().name);
@@ -50,11 +51,10 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            {building_pod(entry, &c)}
-            {site_pod(entry, &c)}
-            {enclosure_pod(entry, &c)}
-            {method_inputs(entry, &c)}
-            {override_pod(entry, &c, &["kd_cc"])}
+            {wind_pod(entry, &c, &code, &["gcpi", "kd", "gust", "ke", "edge_a_ft"])}
+            {building_pod(entry, &c, &code)}
+            {method_inputs(entry, &c, &code)}
+            {rare_site_pods(entry, &c)}
             {blocks_pod(entry, &c, true)}
         }
         super::result_views::ResultsPage {
@@ -62,7 +62,7 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
             sheet: Some(save.project_id()).filter(|p| !p.is_empty()),
             title: "Sheet",
             match sheet {
-                None => rsx! { EmptyState { message: "Type the building in the Building table to see its wind." } },
+                None => rsx! { EmptyState { message: "Type the length, width and eave height to see its wind." } },
                 Some(s) => rsx! {
                     if !s.notes.is_empty() {
                         Banner { tone: Tone::Warn, message: s.notes.join(" ") }
@@ -99,6 +99,7 @@ pub fn WindCcCriteriaWorkbench() -> Element {
     let c = save.criteria();
     let asce = c.frame().edition_id("ASCE 7");
     let entry = Entry { save, generation };
+    let code = ses_criteria::wind_inputs::code_values(&c);
     let on_commit = move |_| save.save_now();
 
     let doc = super::report::SheetDoc::criteria(ses_criteria::WIND_CC_ID, &save.criteria(), &ses_ui::use_principal().name);
@@ -116,12 +117,11 @@ pub fn WindCcCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            {building_pod(entry, &c)}
+            {wind_pod(entry, &c, &code, &["gcpi", "kd_cc", "ke", "edge_a_ft"])}
+            {building_pod(entry, &c, &code)}
             {components_pod(entry, &c)}
-            {areas_pod(entry, &c)}
-            {site_pod(entry, &c)}
-            {enclosure_pod(entry, &c)}
-            {override_pod(entry, &c, &["kd", "gust"])}
+            {areas_pod(entry, &c, &code, sheet.as_ref().map(|s| s.pods.as_slice()).unwrap_or_default())}
+            {rare_site_pods(entry, &c)}
             {blocks_pod(entry, &c, false)}
         }
         super::result_views::ResultsPage {
@@ -129,7 +129,7 @@ pub fn WindCcCriteriaWorkbench() -> Element {
             sheet: Some(save.project_id()).filter(|p| !p.is_empty()),
             title: "Sheet",
             match sheet {
-                None => rsx! { EmptyState { message: "Type the building in the Building table to see its pressures." } },
+                None => rsx! { EmptyState { message: "Type the length, width and eave height to see its pressures." } },
                 Some(s) => rsx! {
                     if !s.notes.is_empty() {
                         Banner { tone: Tone::Warn, message: s.notes.join(" ") }
