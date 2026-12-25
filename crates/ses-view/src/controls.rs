@@ -98,6 +98,9 @@ pub struct Controls {
     pub scene: Option<Scene>,
     /// The node last clicked (an index into the scene).
     pub picked: Option<usize>,
+    /// Nodes the host lights up in gold, by key: one step of a
+    /// system being followed (ADR 0188).
+    pub lit: BTreeSet<String>,
     /// Only these nodes, by key, and what is inside them are drawn and can
     /// be clicked. None for all of the scene.
     pub only: Option<BTreeSet<String>>,
@@ -137,6 +140,7 @@ impl Controls {
             reach: home_camera(size).eye.q().length(),
             scene: None,
             picked: None,
+            lit: BTreeSet::new(),
             only: None,
             maker: Maker::default(),
             nodes_view: false,
@@ -715,6 +719,16 @@ impl Controls {
         let coarse = self.grid.levels(&self.camera, self.pivot())[2];
         let size = (hi - lo).length() * 1.15 + coarse.quanta() as f64;
         Some(Length::from_quanta(size.round() as i64))
+    }
+
+    /// The nodes drawn in another colour, with what is inside them: 1 for
+    /// the picked one, 2 for the lit.
+    pub fn marked(&self) -> Vec<(usize, u32)> {
+        let mut out: Vec<(usize, u32)> = self.picked.map(|i| (i, 1)).into_iter().collect();
+        if let (Some(s), false) = (&self.scene, self.lit.is_empty()) {
+            out.extend(s.nodes.iter().enumerate().filter(|(_, n)| self.lit.contains(&n.key)).map(|(i, _)| (i, 2)));
+        }
+        out
     }
 
     /// The clicked node's name.

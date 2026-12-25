@@ -259,7 +259,7 @@ fn Systems(project: String) -> Element {
     show(systems, move |systems| rsx! {
         {action.error()}
         for s in systems.iter() {
-            Pod { key: "{s.function.id()}", title: "{s.function.word()} system", collapsible: true, stack: true,
+            Pod { key: "{s.function.id()}", title: "{s.name} system", collapsible: true, stack: true,
                 note: system_note(s),
                 commands: rsx! {
                     if let n @ 1.. = s.things.iter().filter(|t| t.can_start).count() {
@@ -270,7 +270,7 @@ fn Systems(project: String) -> Element {
                     }
                 },
                 if s.things.is_empty() {
-                    EmptyState { message: "Nothing is in it yet. Pick a wall in the 3D model in Drafting and press {s.function.word()} under Systems." }
+                    EmptyState { message: "Nothing is in it yet. Pick a wall in the 3D model in Drafting and press {s.name} under Systems." }
                 } else {
                     Wide {
                         table { class: "compact",
@@ -303,11 +303,11 @@ fn Systems(project: String) -> Element {
 fn system_note(s: &SystemDto) -> String {
     let n = s.things.len();
     if n == 0 {
-        return s.function.about().to_string();
+        return s.about.clone();
     }
     let open = s.things.iter().filter(|t| t.checks.is_empty()).count();
     let checked = if open == 0 { "all with a check".to_string() } else { format!("{open} not checked yet") };
-    format!("{}. {n} in it, {checked}.", s.function.about())
+    format!("{}. {n} in it, {checked}.", s.about)
 }
 
 fn check_badge(c: &SystemCheckDto) -> Element {

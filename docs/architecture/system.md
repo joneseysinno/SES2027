@@ -356,6 +356,7 @@ finds each covers (`scan::notes`).
 | Pictures, hand drawings, the architect's sheets | `ses_plan_read::{photo, sketch}` (`picture_pdf`, `squared`), `suite_draft::scan::{PictureAbout, overlay}`, `DraftService::{squared_picture, overlay_scan}`, routes `/pictures/squared` and `/scans/{id}/overlay`; `suite_draft_ui` `scan::overlay` (ADR 0178) |
 | Drawing sets in 3D | `DraftService::{drawn_sheets, move_sheet}` (`suite_draft::server::propose`, prop `sheet.<id>` on the level), `SheetDto`/`MoveSheetRequest`, routes `/projects/{id}/drawn/sheets{,/move}`; `ses_view::Controls::look_square` + wasm `look_square`; Model panel Read a PDF set here, Sheets in the model (ADR 0103) |
 | Draft first, system after | `kinds/generic.protos`, `Gesture::Point`, `drawn::contact_links`, `drawn::loads`, `drawn::size`, `BuildingSource::surface_loads`; `DrawnThingDto.links`, `ThingPropsDto.{loads,sizing}`, `POST /drawn/things/{t}/sizes`; `Maker::{path_max, snap_to_things}`, `Tone::Generic*` + `glass_instances`; Draft ribbon group (ADR 0110) |
+| Kinds of system, named systems, assemblies in assemblies, Follow | `kinds/*.systems`, `ses_system::{parse_systems, follow}`, `vocab::declare`; `suite_draft::server::systems`; `/drawn/{systems/new,assemblies/new,assemblies/move,named/{node},delete,follow}` (ADR 0188) |
 | The members a prototype makes | `ses_system::generate` (in the host's frame; give it the features and a size lookup) |
 | Join things | `protos::connect` (a `conn.joins` hyperedge and the connection's own thing); `protos::connections_at` |
 
@@ -382,7 +383,8 @@ backward: the other thing supports this one.
 
 ## Adding a domain
 
-Add kinds, types and view styles as data. Do not add a word for that
+Add kinds, types, systems (`.systems`), the relationships they pass and view
+styles as data; `crates/ses-system/tests/machine/` is an example. Do not add a word for that
 domain to `ses-system`. A method lives in `calcs/`. When a later step
 attaches one to a kind, it applies to that kind and to anything that
 [`is_a`](../../crates/ses-system/src/kind.rs) that kind.

@@ -31,6 +31,9 @@ Rules:
 | What a list holds | `nest::groups(tree, things, pulled)`; `nest::role` says what a thing is |
 | What a click means | `nest::meant`: the thing, or the member while members are open or one assembly is gone into |
 | Show only some of it | `win.show_only(json keys)` (an empty list for all); `Controls::only`, `Scene::kept`, `Scene::visible_of` |
+| Follow a system | `draft-ui/src/follow.rs` over `GET /drawn/follow`; `win.light(json keys)` turns a step gold (`Controls::lit`) |
+| Make an assembly or a system from picks | `Gather` in `follow.rs`: pick, name, make |
+| Delete what is picked | command `DE` in `window.rs`; a pulled shape goes through the drawing session, the rest through `POST /drawn/delete` |
 | Pick without moving the camera | `win.pick(key)`; `win.focus(key)` also goes there |
 | Icons, lists, dock, wheel, search | `draft-ui/src/docks.rs`: these show and ask, the window does |
 | Keys and touch over it | `DOCK_JS` in `window.rs`: Alt+1 to 8, Ctrl+K, two letters, Enter again, hold for the wheel |

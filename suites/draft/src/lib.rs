@@ -159,12 +159,18 @@ pub mod kinds {
     /// A drawing's piece that is a thing of the project's model (a wall
     /// something was drawn on): `piece` stands for `thing`.
     pub const STANDS_FOR: &str = "draft.stands_for";
-    /// One of a project's systems, bearing or lateral (tail, role
-    /// `system`) - its project (ADR 0144).
+    /// One of a project's systems (tail, role `system`) - its project (ADR
+    /// 0144).
     pub const SYSTEM_OF: &str = "draft.system_of";
-    /// A drawn thing (tail, role `thing`) - a system it is in (`system`).
-    /// One per system, so a wall may be in several.
+    /// A drawn thing or a pulled piece (tail, role `thing`) - a system it is
+    /// in (`system`). One per system, so a wall may be in several.
     pub const IN_SYSTEM: &str = "draft.in_system";
+    /// An assembly a person made (tail, role `assembly`) - its project (ADR
+    /// 0188).
+    pub const DRAWN_ASSEMBLY_OF: &str = "draft.drawn_assembly_of";
+    /// A drawn thing, a pulled piece or an assembly (tail, role `thing`) -
+    /// the assembly it is part of (`assembly`). One at most.
+    pub const IN_ASSEMBLY: &str = "draft.in_assembly";
     /// A drawn thing (tail, role `thing`) - the engineer who verified it
     /// (role `person`), ADR 0180. Attrs `by` (their name), and `shape` and
     /// `loads`: what it was and what it carried then.

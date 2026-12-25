@@ -109,6 +109,11 @@ pub struct DraftService {
     pub(super) files: Arc<dyn ses_ports::ProjectFiles>,
     /// Undo and redo of drawn-model edits, by project and person (ADR 0094).
     pub(super) journals: Mutex<HashMap<(NodeRef, NodeRef), super::undo::Journal>>,
+    /// Pieces deleted from a drawing, by its node and their id, for when an
+    /// undo brings one back.
+    pub(super) lost: Mutex<HashMap<(NodeRef, u32), super::drawing::Gone>>,
+    /// The systems things can be in (ADR 0188).
+    pub(super) systems: ses_system::SystemLibrary,
     /// The original sheets behind the last few views looked at, by the view
     /// and the PDFs they came from (ADR 0173).
     pub(super) sheets: Mutex<Vec<(String, Vec<crate::scan::SheetPicture>)>>,
@@ -138,8 +143,16 @@ impl DraftService {
             members: Arc::new(ses_ports::NoMemberChecks),
             files: Arc::new(ses_ports::NoFiles),
             journals: Mutex::new(HashMap::new()),
+            lost: Default::default(),
+            systems: ses_system::builtin_systems().expect("the shipped systems parse"),
             sheets: Default::default(),
         }
+    }
+
+    /// Use other systems than the shipped ones.
+    pub fn with_systems(mut self, systems: ses_system::SystemLibrary) -> Self {
+        self.systems = systems;
+        self
     }
 
     /// Who checks drawn walls, for the uplift at their holdowns.

@@ -20,9 +20,12 @@ struct Inst {
     lo: vec4f,
     hi: vec4f,
     color: vec4f,
-    // first piece, piece count, flags (1 = picked), node index
+    // first piece, piece count, flags (1 = picked, 2 = lit), node index
     info: vec4u,
 };
+
+// A step of a system being followed.
+const GOLD: vec3f = vec3f(0.96, 0.66, 0.16);
 
 struct Piece {
     // kind (0 box, 1 cylinder, 2 sphere, 3 extrusion, 4 section), cut, first vertex, vertex count
@@ -234,6 +237,9 @@ fn fs(in: VsOut) -> FsOut {
     let sky = 0.5 + 0.5 * dot(nw, normalize(f.up.xyz + f.fwd.xyz * -0.3));
     var c = n.color.rgb * (0.30 + 0.55 * facing + 0.15 * sky);
     c *= 1.0 - 0.45 * pow(1.0 - facing, 4.0);
+    if ((n.info.z & 2u) != 0u) {
+        c = mix(c, GOLD * (0.35 + 0.65 * facing), 0.75);
+    }
     if ((n.info.z & 1u) != 0u) {
         c = mix(c, f.zero_color.rgb, 0.45);
     }
@@ -318,6 +324,10 @@ fn fs_hull(in: VsOut) -> FsOut {
     let rim = pow(1.0 - facing, 2.5);
     var c = mix(n.color.rgb, vec3f(1.0), 0.25 + 0.35 * rim);
     var a = n.hi.w + (1.0 - n.hi.w) * 0.55 * n.color.w * rim;
+    if ((n.info.z & 2u) != 0u) {
+        c = mix(c, GOLD, 0.8);
+        a = min(1.0, a * 2.2 + 0.12);
+    }
     if ((n.info.z & 1u) != 0u) {
         c = mix(c, f.zero_color.rgb, 0.5);
         a = min(1.0, a * 1.8 + 0.08);

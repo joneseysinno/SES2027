@@ -206,7 +206,7 @@ impl ScenePack {
         scene: &Scene,
         cam: &Camera,
         drawn: &[usize],
-        picked: Option<usize>,
+        marked: &[(usize, u32)],
     ) -> Vec<InstGpu> {
         drawn
             .iter()
@@ -227,7 +227,7 @@ impl ScenePack {
                     info: [
                         first,
                         count,
-                        u32::from(picked.is_some_and(|p| under(scene, i, p))),
+                        marks(scene, i, marked),
                         i as u32,
                     ],
                 }
@@ -239,7 +239,7 @@ impl ScenePack {
 impl ScenePack {
     /// Generic elements' see-through boxes (ADR 0110): the glass pass, in
     /// their type's colour, a faint fill and bright edges, not grown.
-    pub fn glass_instances(&self, scene: &Scene, cam: &Camera, drawn: &[usize], picked: Option<usize>) -> Vec<InstGpu> {
+    pub fn glass_instances(&self, scene: &Scene, cam: &Camera, drawn: &[usize], marked: &[(usize, u32)]) -> Vec<InstGpu> {
         drawn
             .iter()
             .filter(|&&i| scene.nodes[i].tone.glass() && self.nodes[i].1 > 0)
@@ -260,7 +260,7 @@ impl ScenePack {
                     info: [
                         first,
                         count,
-                        u32::from(picked.is_some_and(|p| under(scene, i, p))),
+                        marks(scene, i, marked),
                         i as u32,
                     ],
                 }
@@ -317,6 +317,11 @@ impl ScenePack {
             })
             .collect()
     }
+}
+
+/// The marks node `i` is under, together.
+fn marks(scene: &Scene, i: usize, marked: &[(usize, u32)]) -> u32 {
+    marked.iter().filter(|(top, _)| under(scene, i, *top)).fold(0, |all, (_, mark)| all | mark)
 }
 
 /// Is node `i` the node `top`, or inside it? (A picked group lights up

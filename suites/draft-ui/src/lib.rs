@@ -20,6 +20,7 @@ mod draw_view;
 mod learn;
 mod library;
 mod library_panel;
+mod follow;
 mod ledger;
 mod nest;
 mod node_card;

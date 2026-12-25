@@ -33,7 +33,9 @@ use crate::design_panel::DesignPanel;
 use crate::docks::{AllCommands, Checks, CommandDock, DOCKS_CSS, Dock, Finder, Icon, InsideList, LoadPath, Rails, TreeList, Wheel};
 use crate::drawn_panel::{DrawnPanel, PDF_INPUT, Part};
 use crate::library::{Library, Shelf, Taken, ViewAsk};
+use crate::follow::{FollowBar, FollowList, Gather, GatherBar, Walking, after};
 use crate::nest::{Nest, groups, meant, thing_of};
+use crate::systems_panel::{NamedPanel, SystemsPanel, saved, subject, within};
 use crate::node_card::{CARD_CSS, Context, NodeCard};
 use crate::view::{DraftView, view_path};
 
@@ -329,6 +331,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     // Gone inside this thing, and what is shown while the rest is hidden.
     let mut inside = use_signal(|| None::<String>);
     let mut only = use_signal(Vec::<String>::new);
+    // A system being followed, or a new one or an assembly being gathered.
+    let mut walking = use_signal(|| None::<Walking>);
+    let mut gather = use_signal(|| None::<Gather>);
+    let making = use_action();
     let mut first = use_signal(|| None::<char>);
     let mut last_run = use_signal(|| None::<&'static str>);
     let mut read_notes = use_signal(Vec::<String>::new);
@@ -535,8 +541,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
 
     // Only what is asked for is drawn: a set picked out, or the thing gone
     // into. Leaving the model shows everything again.
+    let so_far = walking().filter(|w| w.alone).map(|w| w.so_far()).unwrap_or_default();
     let keep: (Vec<String>, bool) = (
         match (source() == Source::Drawn, only().is_empty(), inside()) {
+            (true, _, _) if !so_far.is_empty() => so_far,
             (true, false, _) => only(),
             (true, true, Some(i)) => vec![i],
             _ => Vec::new(),
@@ -547,6 +555,24 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         if keep.1 {
             let lit = serde_json::to_string(&serde_json::to_string(&keep.0).unwrap_or_default()).unwrap_or_default();
             document::eval(&win_js(&format!("show_only({lit})")));
+        }
+    }));
+
+    // One step of a system, what is gathered, or all of a picked assembly is
+    // lit like the picked piece.
+    let lights: (Vec<String>, bool) = (
+        match (source() == Source::Drawn, walking(), gather(), &*drawn.read()) {
+            (true, Some(w), None, _) => w.lit(),
+            (true, _, Some(g), Some(Ok(d))) => g.things.iter().flat_map(|(id, _)| if d.assemblies.iter().any(|a| a.id == *id) { within(d, id) } else { vec![id.clone()] }).collect(),
+            (true, _, _, Some(Ok(d))) if d.assemblies.iter().any(|a| a.id == picked()) => within(d, &picked()),
+            _ => Vec::new(),
+        },
+        running,
+    );
+    use_effect(use_reactive!(|lights| {
+        if lights.1 {
+            let lit = serde_json::to_string(&serde_json::to_string(&lights.0).unwrap_or_default()).unwrap_or_default();
+            document::eval(&win_js(&format!("light({lit})")));
         }
     }));
 
@@ -775,10 +801,65 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         tool.set(name.to_string());
         said.set(String::new());
     });
+    let no_node = use_callback(move |key: String| !key.is_empty() && !key.starts_with("piece-") && nest.peek().label(&key).is_none());
+    // While something is gathered, what is clicked goes in it.
+    let gathered = use_callback(move |key: String| {
+        let Some(mut g) = gather.peek().clone() else { return };
+        let Some(id) = thing_of(&nest.peek(), &ids.peek(), &key).or(Some(key)).filter(|k| !k.is_empty()) else { return };
+        let one = match &*drawn.peek() {
+            Some(Ok(d)) => subject(d, &id).map(|s| s.name),
+            _ => None,
+        };
+        // A shape pulled since the model was read is only in its drawing.
+        let one = one.or_else(|| pulled.and_then(|d| d.peek())?.drawing.pieces.iter().find(|p| ses_draw::drawing::key(p.id) == id).map(|p| p.name()));
+        match one {
+            Some(name) if g.things.iter().all(|t| t.0 != id) => {
+                g.things.push((id, name));
+                gather.set(Some(g));
+            }
+            Some(_) => {}
+            None => said.set("That goes with what it is part of. Pick the member or assembly itself".into()),
+        }
+    });
     let pick = use_callback(move |key: String| {
-        let lit = serde_json::to_string(&key).unwrap_or_default();
+        // An assembly has no node of its own in the picture: nothing there is
+        // picked, and what is in it is lit.
+        let there = if no_node.call(key.clone()) { String::new() } else { key.clone() };
+        let lit = serde_json::to_string(&there).unwrap_or_default();
         document::eval(&win_js(&format!("pick({lit})")));
+        gathered.call(key.clone());
         picked.set(key);
+    });
+    // Read a system's steps and go to the first.
+    let walk_api = api.clone();
+    let walk_to = use_callback(move |system: ses_ports::SystemFunction| {
+        let Ok(pid) = project.peek().parse::<NodeRef>() else { return };
+        let api = walk_api.clone();
+        action.run(async move {
+            saved(pulled).await?;
+            let path = client::follow_system(&api, pid, &system).await?;
+            let alone = walking.peek().as_ref().is_some_and(|w| w.alone);
+            pick.call(String::new());
+            gather.set(None);
+            walking.set(Some(Walking { system, path, at: 0, alone }));
+            Ok(())
+        });
+    });
+    let step = use_callback(move |by: isize| {
+        let Some(mut w) = walking.peek().clone() else { return };
+        let to = w.at.saturating_add_signed(by);
+        if by > 0 && to >= w.path.steps.len() {
+            let next = match &*drawn.peek() {
+                Some(Ok(d)) => after(&d.systems, &w.system).map(|s| s.id.clone()),
+                _ => None,
+            };
+            if let Some(s) = next {
+                walk_to.call(s);
+            }
+            return;
+        }
+        w.at = to;
+        walking.set(Some(w));
     });
     let open_tree = use_callback(move |t: Option<Tree>| {
         if t.is_some() {
@@ -816,19 +897,27 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         Some(Ok(d)) if in_model => d.things.clone(),
         _ => Vec::new(),
     };
+    let model_now = match &*drawn.read() {
+        Some(Ok(d)) if in_model => with_pulled(d, pulled.and_then(|p| p.get()).as_ref()),
+        _ => DrawnDto::default(),
+    };
+    let chosen = subject(&model_now, &picked());
     let whole = thing_of(&nest.read(), &ids.read(), &picked()).and_then(|id| things.iter().find(|t| t.id == id).cloned());
     let held = match &whole {
         _ if picked().is_empty() => Held::Nothing,
         Some(t) if t.proposed.as_deref() == Some("unchecked") => Held::Proposed,
         Some(_) => Held::Thing,
         None if picked().starts_with("piece-") => Held::Pulled,
+        None if chosen.is_some() => Held::Group,
         None => Held::Nothing,
     };
     let sheet_of = |t: &suite_draft::dto::DrawnThingDto| {
         let own = t.verified.as_ref().and_then(|v| v.sheets.first()).map(|s| s.sheet);
         own.or_else(|| t.check.as_ref().and_then(|c| c.sheet))
     };
-    let showing_part = !only().is_empty() || inside().is_some();
+    let showing_part = !only().is_empty() || inside().is_some() || walking().is_some_and(|w| w.alone);
+    // What joins a system: the whole wall when a stud of it is picked.
+    let joins = whole.as_ref().and_then(|t| subject(&model_now, &t.id)).or(chosen.clone());
     // Commands that would do nothing now.
     let off: Vec<&'static str> = {
         let t = whole.as_ref();
@@ -839,8 +928,9 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             ("OC", t.and_then(sheet_of).is_some()),
             ("CS", t.is_some_and(|t| t.verified.as_ref().is_some_and(|v| !v.sheets.is_empty()))),
             ("CT", t.is_some()),
-            ("BE", t.is_some_and(|t| t.can_join)),
-            ("LA", t.is_some_and(|t| t.can_join)),
+            ("BE", joins.is_some() && model_now.systems.iter().any(|s| s.id == ses_ports::SystemFunction::bearing())),
+            ("LA", joins.is_some() && model_now.systems.iter().any(|s| s.id == ses_ports::SystemFunction::lateral())),
+            ("FO", !model_now.systems.is_empty()),
             ("DE", held != Held::Nothing),
             ("YE", unchecked),
             ("NO", unchecked),
@@ -862,9 +952,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             }
         }
         l.extend([("PT", tool() == "point"), ("PF", tool() == "profile"), ("ND", nodes_on()), ("HI", !only().is_empty())].into_iter().filter(|c| c.1).map(|c| c.0));
-        if let Some(t) = &whole {
-            use ses_ports::SystemFunction::{Bearing, Lateral};
-            l.extend([("BE", Bearing), ("LA", Lateral)].into_iter().filter(|(_, f)| t.systems.contains(f)).map(|c| c.0));
+        l.extend([("FO", walking().is_some()), ("MA", gather().is_some_and(|g| g.like.is_none())), ("NS", gather().is_some_and(|g| g.like.is_some()))].into_iter().filter(|c| c.1).map(|c| c.0));
+        if let Some(t) = &joins {
+            use ses_ports::SystemFunction;
+            l.extend([("BE", SystemFunction::bearing()), ("LA", SystemFunction::lateral())].into_iter().filter(|(_, f)| t.systems.contains(f)).map(|c| c.0));
         }
         l
     };
@@ -872,6 +963,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     // One place every command goes through, however it was asked for.
     let run_api = api.clone();
     let run_thing = whole.clone();
+    let run_joins = joins.clone();
+    let run_systems = model_now.systems.clone();
+    let run_group = match (held, &*drawn.read()) {
+        (Held::Group, Some(Ok(d))) => within(d, &picked()),
+        _ => Vec::new(),
+    };
     let verified = whole.as_ref().is_some_and(|t| t.verified.is_some());
     let run_off = off.clone();
     let revision = match &*drawn.read() { Some(Ok(d)) => d.revision, _ => 0 };
@@ -949,16 +1046,41 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             "DE" => {
                 if picked.peek().starts_with("piece-") {
                     key("Delete");
+                    pick.call(String::new());
+                } else if held == Held::Group {
+                    let group = picked.peek().clone();
+                    let name = run_joins.as_ref().map(|t| t.name.clone()).unwrap_or_default();
+                    // Its pulled shapes go in their own drawing, first, so
+                    // that an undo finds the assembly they were in.
+                    let shapes: Vec<&String> = run_group.iter().filter(|k| k.starts_with("piece-")).collect();
+                    let lit = serde_json::to_string(&shapes).unwrap_or_default();
+                    let n = shapes.len();
+                    let mut ask = document::eval(&format!(
+                        "const w = window.sesWgpu && window.sesWgpu['{CANVAS}']; if (w) for (const k of {lit}) if (w.pick(k)) w.key('Delete'); setTimeout(function () {{ dioxus.send('ok'); }}, 60);"
+                    ));
+                    action.run(async move {
+                        if n > 0 {
+                            let _ = ask.recv::<String>().await;
+                            saved(pulled).await?;
+                        }
+                        client::delete_drawn(&api, pid, &suite_draft::dto::DeleteDrawn { revision, things: vec![group] }).await?;
+                        said.set(if n == 0 { format!("Deleted {name} and all that was in it. Undo puts it back") } else { format!("Deleted {name} and all that was in it. Each shape in it is one more undo") });
+                        pick.call(String::new());
+                        refresh.call(());
+                        Ok(())
+                    });
                 } else if id != *picked.peek() {
                     let name = run_thing.as_ref().map(|t| t.name.clone()).unwrap_or_default();
                     said.set(format!("This is part of {name}, whose type lays it out. Change the type, or pick {name} to delete all of it"));
                 } else {
+                    let name = run_thing.as_ref().map(|t| t.name.clone()).unwrap_or_default();
                     action.run(async move {
                         client::delete_thing(&api, pid, &id, revision).await?;
                         if inside.peek().as_ref() == Some(&id) {
                             inside.set(None);
                         }
                         only.set(Vec::new());
+                        said.set(format!("Deleted {name}. Undo puts it back"));
                         pick.call(String::new());
                         refresh.call(());
                         Ok(())
@@ -986,11 +1108,13 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 }
             }
             "BE" | "LA" => {
-                let function = if code == "BE" { ses_ports::SystemFunction::Bearing } else { ses_ports::SystemFunction::Lateral };
-                let on = !run_thing.as_ref().is_some_and(|t| t.systems.contains(&function));
+                let function = if code == "BE" { ses_ports::SystemFunction::bearing() } else { ses_ports::SystemFunction::lateral() };
+                let Some(t) = run_joins.clone() else { return };
+                let on = !t.systems.contains(&function);
                 action.run(async move {
-                    let d = client::set_system(&api, pid, &suite_draft::dto::SetSystemRequest { revision, things: vec![id], function, on }).await?;
-                    let word = function.word().to_lowercase();
+                    saved(pulled).await?;
+                    let d = client::set_system(&api, pid, &suite_draft::dto::SetSystemRequest { revision, things: vec![t.id], function, on }).await?;
+                    let word = c.name.to_lowercase();
                     said.set(d.notes.first().cloned().unwrap_or_else(|| if on { format!("In the {word} system") } else { format!("Out of the {word} system") }));
                     refresh.call(());
                     Ok(())
@@ -1021,8 +1145,28 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 said.set(format!("Saved {}", saved.display()));
                 Ok(())
             }),
+            "FO" => {
+                if walking.peek().is_some() {
+                    walking.set(None);
+                } else if let Some(s) = run_systems.first() {
+                    walk_to.call(s.id.clone());
+                }
+            }
+            "MA" | "NS" => {
+                let g = Gather { like: (code == "NS").then(|| run_systems.first().map(|s| s.id.clone())).flatten(), ..Gather::default() };
+                walking.set(None);
+                gather.set(Some(g));
+                // What is picked is the first of it.
+                if let Some(t) = &run_joins {
+                    gathered.call(t.id.clone());
+                }
+            }
             "HI" => {
-                let now = if only.peek().is_empty() { vec![picked.peek().clone()] } else { Vec::new() };
+                let now = match (only.peek().is_empty(), run_group.is_empty()) {
+                    (true, true) => vec![picked.peek().clone()],
+                    (true, false) => run_group.clone(),
+                    _ => Vec::new(),
+                };
                 only.set(now);
             }
             "GI" => {
@@ -1032,6 +1176,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 }
             }
             "GO" => {
+                let walk = walking.peek().clone();
+                if let Some(w) = walk {
+                    walking.set(Some(Walking { alone: false, ..w }));
+                }
                 only.set(Vec::new());
                 inside.set(None);
                 key("f");
@@ -1053,6 +1201,81 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             "KV" => key("v"),
             _ => {}
         }
+    });
+    let make_api = api.clone();
+    let make = use_callback(move |_: ()| {
+        let Some(g) = gather.peek().clone() else { return };
+        let Ok(pid) = project.peek().parse::<NodeRef>() else { return };
+        let api = make_api.clone();
+        making.run(async move {
+            saved(pulled).await?;
+            let things = g.things.into_iter().map(|t| t.0).collect();
+            let d = match g.like {
+                Some(like) => client::new_system(&api, pid, &suite_draft::dto::NewSystem { revision, name: g.name.clone(), like, things }).await?,
+                None => client::new_assembly(&api, pid, &suite_draft::dto::NewDrawnAssembly { revision, name: g.name.clone(), things }).await?,
+            };
+            said.set(format!("Made {}", g.name.trim()));
+            gather.set(None);
+            let made = d.assemblies.iter().find(|a| a.name == g.name.trim()).map(|a| a.id.clone());
+            pick.call(made.unwrap_or_default());
+            refresh.call(());
+            Ok(())
+        });
+    });
+    // A shape that was saved since the model was read: ask what it is in. An
+    // undo may have brought it back into a system.
+    let saved_at = pulled.filter(|_| in_model).map(|d| d.revision()).unwrap_or_default();
+    use_effect(use_reactive!(|saved_at| {
+        let _ = saved_at;
+        let Some(p) = pulled.and_then(|d| d.peek()) else { return };
+        let unknown = match &*drawn.peek() {
+            Some(Ok(d)) => p.drawing.pieces.iter().any(|x| x.thing().is_none() && d.pieces.iter().all(|o| o.id != ses_draw::drawing::key(x.id))),
+            _ => false,
+        };
+        if unknown {
+            drawn.restart();
+        }
+    }));
+    // The model changed while it is followed: read the steps again.
+    let follow_api = api.clone();
+    use_effect(use_reactive!(|revision| {
+        let _ = revision;
+        let (Some(w), Ok(pid)) = (walking.peek().clone(), project.peek().parse::<NodeRef>()) else { return };
+        let api = follow_api.clone();
+        spawn(async move {
+            let Ok(path) = client::follow_system(&api, pid, &w.system).await else { return };
+            // Unless it moved on meanwhile.
+            let now = walking.peek().clone().filter(|n| n.system == w.system);
+            if let Some(n) = now {
+                walking.set(Some(n.again(path)));
+            }
+        });
+    }));
+
+    // A named system goes; a shipped one is only emptied. What was in it
+    // stays in the model either way.
+    let drop_api = api.clone();
+    let drop_system = use_callback(move |id: ses_ports::SystemFunction| {
+        let Ok(pid) = project.peek().parse::<NodeRef>() else { return };
+        let Some(Ok(d)) = drawn.peek().clone() else { return };
+        let Some(s) = d.systems.iter().find(|s| s.id == id).cloned() else { return };
+        let api = drop_api.clone();
+        action.run(async move {
+            if s.named() {
+                client::change_named(&api, pid, id.id(), &suite_draft::dto::ChangeNamed { revision: d.revision, name: None }).await?;
+                said.set(format!("Deleted the system {}. What was in it stays in the model", s.name));
+            } else {
+                let mut things: Vec<String> = d.things.iter().filter(|t| t.systems.contains(&id)).map(|t| t.id.clone()).collect();
+                things.extend(d.pieces.iter().filter(|p| p.systems.contains(&id)).map(|p| p.id.clone()));
+                client::set_system(&api, pid, &suite_draft::dto::SetSystemRequest { revision: d.revision, things, function: id.clone(), on: false }).await?;
+                said.set(format!("Nothing is in {} now. Undo puts it back", s.name));
+            }
+            if walking.peek().as_ref().is_some_and(|w| w.system == id) {
+                walking.set(None);
+            }
+            refresh.call(());
+            Ok(())
+        });
     });
     // Keys and touches the page heard over the window.
     let asked = use_callback(move |ask: String| match ask.as_str() {
@@ -1077,6 +1300,13 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             if inside.peek().is_none() && !key.is_empty() {
                 go_in.call(key);
             }
+        }
+        "delete" => run.call("DE"),
+        "back" => step.call(-1),
+        "next" => step.call(1),
+        "leave" => {
+            walking.set(None);
+            gather.set(None);
         }
         "wide" => wide.set(true),
         "narrow" => {
@@ -1174,6 +1404,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         .unwrap_or_default();
     let picked_name = match held {
         Held::Nothing => None,
+        Held::Group => chosen.as_ref().map(|c| c.name.clone()),
         Held::Pulled => pieces.iter().find(|p| p.0 == picked()).map(|p| p.1.clone()),
         _ if whole.as_ref().is_some_and(|t| t.id == picked()) => whole.as_ref().map(|t| t.name.clone()),
         _ => nest.read().label(&picked()).map(String::from),
@@ -1373,7 +1604,11 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                     } else {
                                         key.to_string()
                                     };
-                                    if *picked.peek() != key {
+                                    // The picture has no node for a picked assembly,
+                                    // so it says nothing is picked whatever is done.
+                                    let kept = key.is_empty() && *source.peek() == Source::Drawn && no_node.call(picked.peek().clone());
+                                    if *picked.peek() != key && !kept {
+                                        gathered.call(key.clone());
                                         picked.set(key);
                                     }
                                 } else if let Some(json) = m.strip_prefix("drawing:") {
@@ -1458,7 +1693,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     div { class: "dw3-said", "{said}" }
                 }
                 if in_model {
-                    div { class: "dk-err", {action.error()} {reader.error()} }
+                    div { class: "dk-err", {action.error()} {reader.error()} if gather().is_some() { {making.error()} } }
                 }
                 if in_model {
                     input { id: PDF_INPUT, r#type: "file", accept: ".pdf", multiple: true, style: "display:none", onchange: move |e| read_files.call(e.files()) }
@@ -1486,13 +1721,13 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         button { "aria-label": "Find a command", title: "Find a command (Ctrl+K)", onclick: move |_| asked.call("find".into()), Icon { d: "M10 4a6.500 6.500 0 1 0 .1 0M15 15l6 6" } }
                     }
                     Rails {
-                        tree: tree(), live: work(), side: side(),
+                        tree: tree(), live: work(), side: side(), words: model_now.words.clone(),
                         on_tree: toggle_tree,
                         on_side: toggle_side,
                     }
                     if let Some(t) = tree() {
                         Dock { key: "{t.name()}", left: true,
-                            title: match inside() { Some(i) if t != Tree::Sheets => nest.read().label(&i).unwrap_or("Inside").to_string(), _ => t.name().to_string() },
+                            title: match inside() { Some(i) if t != Tree::Sheets => nest.read().label(&i).unwrap_or("Inside").to_string(), _ => t.called(&model_now.words) },
                             on_close: move |_| open_tree.call(None),
                             if t == Tree::Sheets {
                                 {about(Part::Sheets)}
@@ -1500,8 +1735,9 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                 InsideList { key: "{i}", nest: nest(), of: i, picked: picked(), on_pick: pick, on_go: focus }
                             } else {
                                 TreeList {
-                                    groups: groups(t, &things, &pieces), picked: picked(), only: only(),
+                                    groups: groups(t, &model_now), picked: picked(), only: only(),
                                     on_pick: pick, on_go: focus, on_enter: go_in, on_only: move |k| only.set(k),
+                                    on_delete: move |_| run.call("DE"), on_drop: drop_system,
                                 }
                             }
                         }
@@ -1511,6 +1747,30 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                             match (s, work()) {
                                 (Side::What, w) => rsx! {
                                     div { class: "dw3-side",
+                                        if w == Some(Tree::Systems) {
+                                            div { class: "dw3-pick",
+                                                for s in model_now.systems.iter().cloned() {
+                                                    {
+                                                        let on = walking().is_some_and(|w| w.system == s.id);
+                                                        rsx! {
+                                                            button { key: "f{s.id.id()}", class: if on { "dw-chip on" } else { "dw-chip" }, title: "{s.about}", "aria-pressed": if on { "true" } else { "false" }, disabled: action.busy(),
+                                                                onclick: move |_| if on { walking.set(None) } else { walk_to.call(s.id.clone()) }, "Follow {s.name}" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if let Some(w) = walking() {
+                                                FollowList { walk: w, on_pick: pick, on_go: move |i: usize| if let Some(w) = walking.write().as_mut() { w.at = i; } }
+                                            }
+                                            if model_now.systems.iter().any(|s| s.named()) {
+                                                details {
+                                                    summary { "Systems you named" }
+                                                    for s in model_now.systems.iter().filter(|s| s.named()).cloned() {
+                                                        NamedPanel { key: "{s.id.id()}{s.name}", project: project(), id: s.id.id().to_string(), name: s.name, revision, what: "system", on_changed: refresh }
+                                                    }
+                                                }
+                                            }
+                                        }
                                         if let Some(n) = &picked_name {
                                             h4 { style: "color: #ffd98d; font-size: 15px; font-weight: 600", "{n}" }
                                         } else {
@@ -1525,8 +1785,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                             }
                                             if w == Some(Tree::Systems) {
                                                 LoadPath { thing: t.clone(), on_pick: pick }
-                                                if t.can_join {
-                                                    crate::systems_panel::SystemsPanel { key: "sys-{t.id}", project: project(), thing: t.clone(), things: things.clone(), revision, on_changed: refresh }
+                                                if let Some(j) = joins.clone() {
+                                                    SystemsPanel { key: "sys-{t.id}", project: project(), drawn: model_now.clone(), picked: j, on_changed: refresh }
                                                 }
                                                 if t.can_join {
                                                     crate::verify_panel::VerifyPanel { key: "ver-{t.id}", project: project(), thing: t, revision, on_changed: refresh }
@@ -1534,6 +1794,11 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                             } else {
                                                 {about(Part::Thing)}
                                             }
+                                        } else if let Some(j) = joins.clone() {
+                                            if held == Held::Group {
+                                                NamedPanel { key: "{j.id}{j.name}", project: project(), id: j.id.clone(), name: j.name.clone(), revision, what: "assembly", on_changed: refresh }
+                                            }
+                                            SystemsPanel { project: project(), drawn: model_now.clone(), picked: j, pulled, on_changed: refresh }
                                         }
                                     }
                                 },
@@ -1544,7 +1809,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                 (Side::Add, None) => library(vec![Shelf::Assemblies, Shelf::Members, Shelf::Profiles, Shelf::Details]),
                                 (Side::Checks, w) => rsx! {
                                     Checks {
-                                        things: things.clone(), tree: w, notes: notes.clone(), on_pick: pick,
+                                        things: things.clone(), systems: model_now.systems.clone(), tree: w, notes: notes.clone(), on_pick: pick,
                                         on_open: move |sheet: String| { navigator().push(format!("/projects/{}/engineering/runs/{sheet}", project.peek())); },
                                     }
                                     if w != Some(Tree::Sheets) {
@@ -1558,9 +1823,25 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                             }
                         }
                     }
+                    if let Some(g) = gather() {
+                        GatherBar {
+                            systems: model_now.systems.iter().filter(|s| !s.named()).cloned().collect::<Vec<_>>(),
+                            assemblies: model_now.words.assembly.clone(), busy: making.busy(), gather: g,
+                            on_change: move |g| gather.set(Some(g)),
+                            on_make: make,
+                            on_close: move |_| gather.set(None),
+                        }
+                    } else if let Some(w) = walking() {
+                        FollowBar {
+                            then: after(&model_now.systems, &w.system).map(|s| s.name.clone()), walk: w,
+                            on_step: step,
+                            on_alone: move |_| if let Some(w) = walking.write().as_mut() { w.alone = !w.alone; },
+                            on_close: move |_| walking.set(None),
+                        }
+                    }
                     CommandDock {
-                        who: picked_name.clone().or_else(|| work().map(|t| t.name().to_string())),
-                        codes: as_it_stands(at_hand(work(), held), held, verified, showing_part).to_vec(), lit: lit.clone(), off: off.clone(), all: all(),
+                        who: picked_name.clone().or_else(|| work().map(|t| t.called(&model_now.words))),
+                        codes: as_it_stands(at_hand(work(), held), held, verified, showing_part).to_vec(), lit: lit.clone(), off: off.clone(), all: all(), can_delete: held != Held::Nothing,
                         on_run: run, on_all: move |_| all.toggle(),
                         on_drop: move |_| if picked.peek().is_empty() { work.set(tree()) } else { pick.call(String::new()) },
                     }
@@ -1639,6 +1920,32 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             }
         }
     }
+}
+
+/// The model with the shapes as they are pulled now: the server's say of
+/// them (their systems, their assembly) may be a save behind.
+fn with_pulled(d: &DrawnDto, pulled: Option<&suite_draft::dto::DrawingDto>) -> DrawnDto {
+    let mut d = d.clone();
+    let Some(p) = pulled else { return d };
+    let was = std::mem::take(&mut d.pieces);
+    d.pieces = p
+        .drawing
+        .pieces
+        .iter()
+        .filter(|x| x.thing().is_none())
+        .map(|x| {
+            let id = ses_draw::drawing::key(x.id);
+            let old = was.iter().find(|o| o.id == id);
+            suite_draft::dto::DrawnPieceDto {
+                name: x.name(),
+                systems: old.map(|o| o.systems.clone()).unwrap_or_default(),
+                part_of: old.and_then(|o| o.part_of.clone()),
+                on: old.and_then(|o| o.on.clone()),
+                id,
+            }
+        })
+        .collect();
+    d
 }
 
 /// What the window asked of the drawn model besides drawing.
@@ -1730,8 +2037,11 @@ const DOCK_JS: &str = r#"
       if (Date.now() - digits < 4000) { digits = Date.now(); return; }
       return take("key:" + e.key);
     }
+    if (e.key === "Delete" && /^(pull|look|)$/.test(out() || "")) return take("ask:delete");
+    if (/^Arrow(Left|Right)$/.test(e.key) && over.querySelector("[data-follow]")) return take(e.key === "ArrowLeft" ? "ask:back" : "ask:next");
     if (e.key === "Escape") {
       digits = 0;
+      if (over.querySelector(".dk-follow") && /^(pull|look|)$/.test(out() || "")) return take("ask:leave");
       const used = w.key("Escape");
       take("");
       // Say the tool even if it is the one last said: a button may have set

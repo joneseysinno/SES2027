@@ -445,6 +445,19 @@ pub struct DrawnDto {
     #[serde(default)]
     pub tops: Vec<TopDto>,
     pub things: Vec<DrawnThingDto>,
+    /// The systems things can be in: the shipped ones, then the named (ADR
+    /// 0188).
+    #[serde(default)]
+    pub systems: Vec<DrawnSystemDto>,
+    /// The assemblies people made, by name.
+    #[serde(default)]
+    pub assemblies: Vec<DrawnAssemblyDto>,
+    /// What is pulled in the model, except what only stands for a thing.
+    #[serde(default)]
+    pub pieces: Vec<DrawnPieceDto>,
+    /// What the window calls the levels below a system.
+    #[serde(default)]
+    pub words: LevelWordsDto,
     /// Where two drawn things' ports meet and the details that could
     /// join them there (ADR 0089).
     #[serde(default)]
@@ -909,6 +922,12 @@ pub struct DrawnThingDto {
     pub systems: Vec<SystemFunction>,
     #[serde(default)]
     pub can_join: bool,
+    /// The assembly a person put it in.
+    #[serde(default)]
+    pub part_of: Option<String>,
+    /// What its library calls its kind.
+    #[serde(default)]
+    pub kind_name: String,
     /// Verified by an engineer (ADR 0180), with the sheets that size it.
     #[serde(default)]
     pub verified: Option<VerifiedDto>,
@@ -1004,6 +1023,122 @@ pub struct SetSystemRequest {
     pub things: Vec<String>,
     pub function: SystemFunction,
     pub on: bool,
+}
+
+/// A system things can be in.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DrawnSystemDto {
+    pub id: SystemFunction,
+    pub name: String,
+    pub about: String,
+    /// The shipped system it works as: itself, unless a person named it.
+    pub like: SystemFunction,
+}
+
+impl DrawnSystemDto {
+    /// A person named it, so it can be renamed or taken away.
+    pub fn named(&self) -> bool {
+        self.id != self.like
+    }
+}
+
+/// An assembly a person made.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DrawnAssemblyDto {
+    pub id: String,
+    pub name: String,
+    /// The assembly it is itself part of.
+    pub part_of: Option<String>,
+}
+
+/// A piece pulled in the model, as the lists see it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DrawnPieceDto {
+    /// `piece-4`, as the scene calls it.
+    pub id: String,
+    pub name: String,
+    pub systems: Vec<SystemFunction>,
+    pub part_of: Option<String>,
+    /// What it sits on: a thing or another piece.
+    pub on: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct LevelWordsDto {
+    pub member: String,
+    pub assembly: String,
+}
+
+impl Default for LevelWordsDto {
+    fn default() -> Self {
+        Self { member: "Members".into(), assembly: "Assemblies".into() }
+    }
+}
+
+/// Name a system of the project's own (ADR 0188), with `things` in it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NewSystem {
+    pub revision: u64,
+    pub name: String,
+    /// The shipped system it works as.
+    pub like: SystemFunction,
+    pub things: Vec<String>,
+}
+
+/// Make an assembly of things, pieces and assemblies. When they are all in
+/// one assembly already, the new one is inside that.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NewDrawnAssembly {
+    pub revision: u64,
+    pub name: String,
+    pub things: Vec<String>,
+}
+
+/// Move things, pieces and assemblies into an assembly, or out of theirs.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct MoveIntoAssembly {
+    pub revision: u64,
+    pub things: Vec<String>,
+    /// None: into no assembly.
+    pub into: Option<String>,
+}
+
+/// Rename a named system or an assembly, or take it away (no name). What was
+/// in it stays; an assembly's things go to the one around it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ChangeNamed {
+    pub revision: u64,
+    pub name: Option<String>,
+}
+
+/// Delete drawn things, and assemblies with every drawn thing in them. One
+/// undo step. Pulled pieces are deleted in their own drawing.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DeleteDrawn {
+    pub revision: u64,
+    pub things: Vec<String>,
+}
+
+/// A system in the order something passes through it (ADR 0188).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct FollowDto {
+    pub name: String,
+    /// Where it starts first. Things side by side are one step.
+    pub steps: Vec<Vec<FollowedDto>>,
+    /// They pass it round to each other, so none of them comes first.
+    pub loops: Vec<FollowedDto>,
+    /// In the system, and linked to nothing it passes through.
+    pub loose: Vec<FollowedDto>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FollowedDto {
+    pub id: String,
+    pub name: String,
+    /// It is in the system. One that is not is only on the way.
+    pub inside: bool,
+    /// What it hands on to, by name.
+    pub to: Vec<String>,
 }
 
 /// One link of a drawn thing (ADR 0110), read from its side: `Bears on
