@@ -765,7 +765,7 @@ pub struct Several {
     pub things: Vec<String>,
 }
 
-/// What several drawn things have in common (ADR 0200).
+/// What several drawn things have in common (ADR 0201).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct SeveralDto {
     pub revision: u64,

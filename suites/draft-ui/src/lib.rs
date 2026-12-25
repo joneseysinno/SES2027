@@ -29,6 +29,7 @@ mod node_editor;
 mod graph_panel;
 mod scan;
 mod sections;
+mod several;
 mod systems_panel;
 mod verify_panel;
 mod thing_panel;

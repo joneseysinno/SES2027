@@ -54,6 +54,11 @@ impl Nest {
         std::iter::successors(Some(key), |k| self.at.get(*k)?.parent.as_deref())
     }
 
+    /// Whether `key` is `of`, or somewhere inside it.
+    pub fn is_in(&self, key: &str, of: &str) -> bool {
+        self.chain(key).any(|k| k == of)
+    }
+
     /// What is straight inside `key`.
     pub fn inside(&self, key: &str) -> Vec<(&str, &str)> {
         self.order

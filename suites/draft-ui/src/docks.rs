@@ -86,7 +86,7 @@ pub(crate) const DOCKS_CSS: &str = r#"
 .dk-cmd.on { background: var(--hot); color: #17191d; opacity: 1; text-shadow: none; } .dk-cmd.on svg { filter: none; }
 .dk-cmd:disabled { opacity: .34; cursor: default; background: rgba(24,28,35,.34); }
 .dk-cmd.all { color: var(--hot); border-color: rgba(240,181,69,.55); }
-.dk-who { display: flex; align-items: center; gap: 4px; max-width: 226px; padding: 0 4px 0 12px; height: 64px; border-radius: 14px; background: rgba(24,28,35,.34); color: #ffd98d; font-weight: 600; text-shadow: 0 1px 3px #000; }
+.dk-who { display: flex; align-items: center; gap: 4px; max-width: 250px; padding: 0 4px 0 12px; height: 64px; border-radius: 14px; background: rgba(24,28,35,.34); color: #ffd98d; font-weight: 600; text-shadow: 0 1px 3px #000; }
 .dk-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dk-who button { border: 0; background: none; color: var(--soft); width: 32px; height: 40px; border-radius: 8px; cursor: pointer; flex: none; }
 .dk-who button:hover { background: rgba(255,255,255,.12); color: #fff; }
@@ -115,6 +115,14 @@ pub(crate) const DOCKS_CSS: &str = r#"
 .dk-follow .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--soft); max-height: 110px; overflow: auto; }
 .dk-follow .dw-chip { color: #e9eef5; background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.18); }
 .dk-follow .dw-chip.on { background: var(--hot); border-color: var(--hot); color: #17191d; }
+.dk-follow.sv { top: 58px; padding: 3px 3px 3px 12px; }
+.dk-follow.sv > button { height: 34px; min-width: 34px; }
+.dk-follow.sv > button.kind { background: rgba(255,255,255,.08); white-space: nowrap; }
+.dk-follow.sv > button.make { background: var(--hot); color: #17191d; font-weight: 600; padding: 0 14px; }
+.dk-follow.sv .what { flex: 0 1 auto; white-space: nowrap; }
+.dk-band { position: absolute; z-index: 3; pointer-events: none; border: 1px solid var(--hot); background: rgba(240,181,69,.12); }
+.dk-band.left { border-style: dashed; }
+.dw3-side .sv-row:has(> button) { grid-template-columns: 64px minmax(0, 1fr) auto; }
 .dk-line { display: flex; align-items: center; }
 .dk-line > .dk-row { flex: 1; min-width: 0; }
 .dk-line > button.fold { flex: none; width: 24px; height: 28px; border: 0; background: none; color: var(--soft); cursor: pointer; padding: 0; }
@@ -151,6 +159,7 @@ pub(crate) const DOCKS_CSS: &str = r#"
   .dk-box { bottom: 126px; }
   .dk-follow, .dk-follow.gather, .dw3:has(.dk-box.l):has(.dk-box.r) .dk-follow { margin-left: 0; width: calc(100% - 16px); max-width: none; }
   .dk-follow .what { flex: 1; }
+  .dk-follow.sv { overflow-x: auto; }
   .app:has(.dk-follow) .dk-box { top: 128px; }
   .app:has(.dk-follow.gather) .dk-box { top: 180px; }
 }
@@ -218,6 +227,11 @@ pub fn Dock(left: bool, title: String, on_close: EventHandler<()>, children: Ele
 pub fn TreeList(
     groups: Vec<Group>,
     picked: String,
+    /// Several picked at once (ADR 0201), or none.
+    several: Vec<String>,
+    /// Each click adds one.
+    adding: bool,
+    on_several: EventHandler<Vec<String>>,
     /// What is shown while the rest is hidden.
     only: Vec<String>,
     on_pick: EventHandler<String>,
@@ -236,6 +250,21 @@ pub fn TreeList(
     let many = groups.iter().map(|g| g.rows.len()).sum::<usize>() > 12;
     let looking = !typed.read().trim().is_empty();
     let shown = crate::nest::matching(groups, &typed());
+    // What Shift runs along: the rows as they are listed.
+    let rows: Vec<String> = shown
+        .iter()
+        .filter(|g| looking || !shut.read().contains(&g.name))
+        .flat_map(|g| if looking { g.rows.clone() } else { unfolded(&g.rows, &folded.read()) })
+        .map(|r| r.key)
+        .collect();
+    let now = if several.is_empty() { Vec::from_iter((!picked.is_empty()).then(|| picked.clone())) } else { several.clone() };
+    let from = picked.clone();
+    let many_of = now.clone();
+    let clicked = move |(key, how): (String, Click)| match how {
+        Click::Plain if !adding => on_pick.call(key),
+        Click::Range => on_several.call(crate::several::joined(many_of.iter().filter(|k| **k != key).cloned().collect(), crate::several::between(&rows, &from, &key))),
+        _ => on_several.call(crate::several::toggled(many_of.clone(), &key)),
+    };
     rsx! {
         if many || looking {
             ses_ui::EngineerInput { compact: true, placeholder: "Find in this list", text: typed(), on_text: move |t: String| typed.set(t) }
@@ -263,6 +292,19 @@ pub fn TreeList(
                             span { if open { "▾" } else { "▸" } }
                             span { "{g.name}" }
                             i { "{keys.len()}" }
+                        }
+                        if keys.len() > 1 {
+                            {
+                                let (all, was) = (keys.iter().all(|k| several.contains(k)), several.clone());
+                                let these = keys.clone();
+                                rsx! {
+                                    button { class: if all { "eye on" } else { "eye" }, "aria-pressed": if all { "true" } else { "false" },
+                                        title: if all { "Let go of these" } else { "Pick all of these, to change them together" }, "aria-label": "Pick all {g.name}",
+                                        onclick: move |_| on_several.call(if all { was.iter().filter(|k| !these.contains(k)).cloned().collect() } else { crate::several::joined(was.clone(), these.iter().cloned()) }),
+                                        Icon { d: "M3 7l2 2 3-4M3 17l2 2 3-4M12 7h9M12 17h9" }
+                                    }
+                                }
+                            }
                         }
                         if !g.rows.is_empty() {
                             button { class: if alone { "eye on" } else { "eye" }, "aria-pressed": if alone { "true" } else { "false" },
@@ -297,8 +339,8 @@ pub fn TreeList(
                                                 }
                                             }, if open { "▾" } else { "▸" } }
                                         }
-                                        TreeRow { on: r.key == picked, row: r.clone(), on_pick, on_go, on_enter }
-                                        if r.key == picked {
+                                        TreeRow { on: r.key == picked || several.contains(&r.key), row: r.clone(), on_click: clicked.clone(), many: !several.is_empty() || adding, on_go, on_enter }
+                                        if r.key == picked && several.is_empty() {
                                             button { class: "bin", title: "Delete {r.name} (Delete key)", "aria-label": "Delete {r.name}", onclick: move |_| on_delete.call(()), Icon { d: BIN } }
                                         }
                                     }
@@ -327,8 +369,16 @@ fn unfolded(rows: &[Row], folded: &[String]) -> Vec<Row> {
         .collect()
 }
 
+/// How a row was clicked: alone, with Ctrl (or Cmd), or with Shift.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Click {
+    Plain,
+    Add,
+    Range,
+}
+
 #[component]
-fn TreeRow(row: Row, on: bool, on_pick: EventHandler<String>, on_go: EventHandler<String>, on_enter: EventHandler<String>) -> Element {
+fn TreeRow(row: Row, on: bool, on_click: EventHandler<(String, Click)>, #[props(default)] many: bool, on_go: EventHandler<String>, on_enter: EventHandler<String>) -> Element {
     let (key, inner) = (row.key.clone(), row.key.clone());
     let class = match (on, row.flag) {
         (true, true) => "dk-row on flag",
@@ -338,8 +388,12 @@ fn TreeRow(row: Row, on: bool, on_pick: EventHandler<String>, on_go: EventHandle
     };
     rsx! {
         button { class, title: if on { "Click again to go to it, double-click to go inside" } else { "{row.name}" },
-            onclick: move |_| if on { on_go.call(key.clone()) } else { on_pick.call(key.clone()) },
-            ondoubleclick: move |_| on_enter.call(inner.clone()),
+            onclick: move |e: MouseEvent| {
+                let m = e.modifiers();
+                let how = if m.shift() { Click::Range } else if m.ctrl() || m.meta() { Click::Add } else { Click::Plain };
+                if on && !many && how == Click::Plain { on_go.call(key.clone()) } else { on_click.call((key.clone(), how)) }
+            },
+            ondoubleclick: move |e: MouseEvent| if !many && e.modifiers().is_empty() { on_enter.call(inner.clone()) },
             span { "{row.name}" }
             i { "{row.note}" }
         }
@@ -357,7 +411,7 @@ pub fn InsideList(nest: Nest, of: String, picked: String, on_pick: EventHandler<
     rsx! {
         p { if rows.is_empty() { "Its type lays out its members, so they are not listed one by one. Change type (CT) to change them." } else { "{rows.len()} members" } }
         for r in rows {
-            TreeRow { key: "{r.key}", on: r.key == picked, row: r, on_pick, on_go, on_enter: on_go }
+            TreeRow { key: "{r.key}", on: r.key == picked, row: r, on_click: move |(k, _): (String, Click)| on_pick.call(k), on_go, on_enter: on_go }
         }
     }
 }
@@ -459,6 +513,9 @@ pub fn CommandDock(
     all: bool,
     /// What is picked can be deleted, whatever commands are at hand.
     can_delete: bool,
+    /// Clicks add to what is picked now; None where only one is picked.
+    #[props(default)]
+    adding: Option<bool>,
     on_run: EventHandler<&'static str>,
     on_all: EventHandler<()>,
     /// Let go of it.
@@ -468,6 +525,9 @@ pub fn CommandDock(
         div { class: "dk-dock", role: "toolbar", "aria-label": "Commands",
             if let Some(w) = who {
                 div { class: "dk-who", title: "{w}", b { "{w}" }
+                    if let Some(on) = adding {
+                        button { style: if on { "color: var(--hot)" } else { "" }, "aria-label": "Pick several", "aria-pressed": if on { "true" } else { "false" }, title: "Pick several (SE): each click adds one", onclick: move |_| on_run.call("SE"), Icon { d: "M3 7l2 2 3-4M3 17l2 2 3-4M12 7h9M12 17h9" } }
+                    }
                     if can_delete {
                         button { class: "bin", "aria-label": "Delete {w}", title: "Delete {w} (Delete key)", onclick: move |_| on_run.call("DE"), Icon { d: BIN } }
                     }
