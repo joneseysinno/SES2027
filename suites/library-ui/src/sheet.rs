@@ -4,6 +4,7 @@
 //! stroke becomes. Every finished mark goes into the [`outbox`](crate::outbox)
 //! at once. Other people's arrive by the change feed, as every document does.
 
+mod history;
 mod scale;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,7 +15,7 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use ses_ports::{NodeRef, spaces};
 use ses_ui::{
-    Banner, Button, Doc, DocSpec, EmptyState, Page, SaveState, Stored, TextEntry, Tone, person_name, project_path, show, stamp,
+    Banner, Button, Doc, DocSpec, EmptyState, Page, PersonName, SaveState, Stored, TextEntry, Tone, person_name, project_path, show, stamp,
     use_api, use_directory, use_doc, use_doc_store, use_get, use_principal,
 };
 use suite_library::client;
@@ -23,6 +24,7 @@ use suite_library::keys;
 use suite_library::markup::*;
 
 use crate::outbox::{Outbox, Standing, use_outbox};
+use history::{History, Removed};
 use scale::{Calibrate, ScalePanel, length, scales_doc};
 
 const JS: &str = include_str!("../assets/sheet.js");
@@ -60,6 +62,10 @@ const CSS: &str = r#"
 .sh-row i { width: 10px; height: 10px; border-radius: 50%; margin-top: 3px; }
 .sh-row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sh-row .w { color: var(--muted); font-size: 11px; font-weight: 400; }
+.sh-was { padding: 6px 0 6px 8px; border-left: 2px solid var(--line); overflow-wrap: anywhere; }
+.sh-was p { margin: 0 0 2px; }
+.sh-gone { padding: 8px; }
+.sh-gone summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
 @media (max-width: 900px) { .sh-grid { grid-template-columns: 70px minmax(0, 1fr) 200px; } }
 "#;
 
@@ -115,8 +121,11 @@ struct Drawn {
     /// A dimension's length.
     label: String,
     by: String,
-    /// This person may move it.
-    mine: bool,
+    /// This person may change it.
+    can: bool,
+    /// The last change was someone else's: who, and which one.
+    news: Option<String>,
+    rev: i64,
 }
 
 fn js(call: &str, args: &[serde_json::Value]) {
@@ -225,14 +234,11 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
     let loaded = stored.is_some();
     let can_work = stored.as_ref().is_some_and(|m| m.can_work);
     let revision = stored.as_ref().map_or(0, |m| m.revision);
-    let shown = outbox.over(filing, n, stored.as_ref().map_or(&[][..], |m| &m.marks), revision);
+    let all = outbox.over(filing, n, stored.as_ref().map_or(&[][..], |m| &m.marks), revision);
+    let (removed, shown): (Vec<MarkDto>, Vec<MarkDto>) = all.into_iter().partition(|m| m.removed);
     let views = scales.get().unwrap_or_default().views;
     use_effect(use_reactive!(|n, revision| outbox.settle(filing, n, revision)));
 
-    let may_change = {
-        let (admin, person) = (me.is_admin(), me.person);
-        move |m: &MarkDto| can_work && (admin || m.author == person)
-    };
     let drawn: Vec<Drawn> = shown
         .iter()
         .map(|m| Drawn {
@@ -240,7 +246,9 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
             label: if m.shape.kind == MarkKind::Dimension { length(&views, &m.shape.points) } else { String::new() },
             shape: m.shape.clone(),
             by: person_name(&directory, &m.author),
-            mine: may_change(m),
+            can: can_work,
+            news: (m.changed_by != me.person).then(|| person_name(&directory, &m.changed_by)),
+            rev: if m.changed_by == me.person { 0 } else { m.changed_ms },
         })
         .collect();
 
@@ -266,7 +274,7 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
             Act::Remove => {
                 let n = *page.peek();
                 let Some(id) = *picked.peek() else { return };
-                if page_marks(n).iter().any(|m| m.id == id && may_change(m)) {
+                if can_work && page_marks(n).iter().any(|m| m.id == id && !m.removed) {
                     hand.make(n, Change { mark: id, what: What::Remove }, &page_marks(n));
                     picked.set(None);
                 }
@@ -422,7 +430,7 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
                 div { id: HOST, class: "sh-view", tabindex: 0 }
                 div { class: "sh-side",
                     if let Some(m) = open {
-                        MarkPanel { key: "{m.id}", mark: m.clone(), by: person_name(&directory, &m.author), can_change: may_change(&m),
+                        MarkPanel { key: "{m.id}", mark: m.clone(), filing, page: n, can_change: can_work,
                             on_edit: move |e: MarkEdit| act.call(Act::Change(n, Change { mark: m.id, what: What::Edit(e) })),
                             on_remove: move |_| act.call(Act::Remove) }
                     }
@@ -441,6 +449,8 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
                             span { class: "t", {row_words(&d)} br {} span { class: "w", "{d.by} · {stamp(m.made_ms)}" } }
                         }
                     }
+                    Removed { marks: removed, can_work,
+                        on_restore: move |mark| act.call(Act::Change(n, Change { mark, what: What::Restore })) }
                 }
             }
         }
@@ -483,7 +493,7 @@ fn SavedChip() -> Element {
 }
 
 #[component]
-fn MarkPanel(mark: MarkDto, by: String, can_change: bool, on_edit: EventHandler<MarkEdit>, on_remove: EventHandler<()>) -> Element {
+fn MarkPanel(mark: MarkDto, filing: NodeRef, page: u32, can_change: bool, on_edit: EventHandler<MarkEdit>, on_remove: EventHandler<()>) -> Element {
     let mut typed = use_signal(|| None::<String>);
     let mut keys = use_signal(|| 0u32);
     // Hand over what was typed: after a pause, on leaving the box, and when
@@ -498,7 +508,7 @@ fn MarkPanel(mark: MarkDto, by: String, can_change: bool, on_edit: EventHandler<
     rsx! {
         h4 { "{mark.shape.kind.label()}" }
         div { class: "sh-box",
-            p { class: "muted", "{by} · {stamp(mark.made_ms)}" }
+            p { class: "muted", "Drawn by " PersonName { id: mark.author } " · {stamp(mark.made_ms)}" }
             if can_change {
                 div { class: "sh-note",
                     TextEntry { text: says, placeholder: "Write a note", multiline: true,
@@ -526,6 +536,7 @@ fn MarkPanel(mark: MarkDto, by: String, can_change: bool, on_edit: EventHandler<
             } else if !mark.shape.text.is_empty() {
                 p { "{mark.shape.text}" }
             }
+            History { mark: mark.clone(), filing, page, can_change, on_edit }
         }
     }
 }

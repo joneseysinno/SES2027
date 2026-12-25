@@ -53,8 +53,45 @@ pub struct Shape {
 pub struct MarkDto {
     pub id: NodeRef,
     pub shape: Shape,
+    /// Who drew it.
     pub author: NodeRef,
     pub made_ms: i64,
+    /// Who changed it last, and when.
+    pub changed_by: NodeRef,
+    pub changed_ms: i64,
+    /// Taken off the sheet; it can be put back.
+    #[serde(default)]
+    pub removed: bool,
+}
+
+/// One stored version of a mark.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MarkVersion {
+    pub shape: Shape,
+    pub removed: bool,
+    pub by: NodeRef,
+    pub at_ms: i64,
+}
+
+impl MarkVersion {
+    /// What this version did, to follow the name of who did it.
+    pub fn did(&self, before: Option<&MarkVersion>) -> String {
+        let Some(was) = before else { return "drew it".into() };
+        let mut did = Vec::new();
+        if self.removed != was.removed {
+            did.push(if self.removed { "removed it" } else { "put it back" }.to_string());
+        }
+        if self.shape.points != was.shape.points {
+            did.push("moved it".into());
+        }
+        if self.shape.text != was.shape.text {
+            did.push(if self.shape.text.is_empty() { "cleared the note".into() } else { format!("wrote \u{201c}{}\u{201d}", self.shape.text) });
+        }
+        if self.shape.color != was.shape.color {
+            did.push("changed the color".into());
+        }
+        did.join(", ")
+    }
 }
 
 /// The marks on one page of a filing.
@@ -64,6 +101,7 @@ pub struct PageMarks {
     pub revision: u64,
     /// The caller may draw here.
     pub can_work: bool,
+    /// Removed ones too, marked so.
     pub marks: Vec<MarkDto>,
 }
 
@@ -152,20 +190,25 @@ pub fn scale_at(views: &[ScaleView], at: [f64; 2]) -> Option<f64> {
 }
 
 /// Stored marks with the changes still on their way laid over them, as
-/// `me` should see the page now.
+/// `me` should see the page now. Removed ones stay in the list, marked so.
 pub fn lay_over<'a>(stored: &[MarkDto], waiting: impl IntoIterator<Item = &'a Change>, me: NodeRef, now_ms: i64) -> Vec<MarkDto> {
-    let mut out: Vec<(MarkDto, bool)> = stored.iter().map(|m| (m.clone(), true)).collect();
+    let mut out = stored.to_vec();
     for c in waiting {
-        let have = out.iter_mut().find(|(m, _)| m.id == c.mark);
+        let have = out.iter_mut().find(|m| m.id == c.mark);
         match (&c.what, have) {
-            (What::Add(shape), None) => out.push((MarkDto { id: c.mark, shape: shape.clone(), author: me, made_ms: now_ms }, true)),
-            (What::Edit(e), Some((m, _))) => e.change(&mut m.shape),
-            (What::Remove, Some((_, shown))) => *shown = false,
-            (What::Restore, Some((_, shown))) => *shown = true,
-            _ => {}
+            (What::Add(shape), None) => out.push(MarkDto { id: c.mark, shape: shape.clone(), author: me, made_ms: now_ms, changed_by: me, changed_ms: now_ms, removed: false }),
+            (What::Add(_), Some(_)) | (_, None) => {}
+            (what, Some(m)) => {
+                match what {
+                    What::Edit(e) => e.change(&mut m.shape),
+                    What::Remove => m.removed = true,
+                    _ => m.removed = false,
+                }
+                (m.changed_by, m.changed_ms) = (me, now_ms);
+            }
         }
     }
-    out.into_iter().filter(|(_, shown)| *shown).map(|(m, _)| m).collect()
+    out
 }
 
 /// The change that takes `change` back, given the marks before it.
@@ -197,7 +240,7 @@ mod tests {
     fn changes_on_their_way_show_at_once_and_undo_takes_them_back() {
         let me = NodeRef::new(1, 1);
         let id = NodeRef::new(90, 5);
-        let stored = vec![MarkDto { id, shape: arrow(1.0), author: me, made_ms: 0 }];
+        let stored = vec![MarkDto { id, shape: arrow(1.0), author: me, made_ms: 0, changed_by: me, changed_ms: 1, removed: false }];
         let moved = Change { mark: id, what: What::Edit(MarkEdit { points: Some(arrow(7.0).points), ..Default::default() }) };
         let red = Change { mark: id, what: What::Edit(MarkEdit { color: Some("#000000".into()), ..Default::default() }) };
         let added = Change { mark: NodeRef::new(90, 6), what: What::Add(arrow(3.0)) };
@@ -208,11 +251,20 @@ mod tests {
         let back = undo_of(&moved, &stored).unwrap();
         assert_eq!(lay_over(&stored, [&moved, &back], me, 1), stored);
         let gone = Change { mark: id, what: What::Remove };
-        assert!(lay_over(&stored, [&gone], me, 1).is_empty());
+        assert!(lay_over(&stored, [&gone], me, 1)[0].removed);
         assert_eq!(lay_over(&stored, [&gone, &undo_of(&gone, &stored).unwrap()], me, 1), stored);
         // Already stored and still waiting for the answer: one mark.
         let again = Change { mark: id, what: What::Add(arrow(1.0)) };
         assert_eq!(lay_over(&stored, [&again], me, 1), stored);
+    }
+
+    #[test]
+    fn a_version_says_what_it_did() {
+        let v = |shape: Shape, removed| MarkVersion { shape, removed, by: NodeRef::new(1, 1), at_ms: 0 };
+        let (one, two) = (v(arrow(1.0), false), v(Shape { text: "B2-3".into(), ..arrow(5.0) }, false));
+        assert_eq!(one.did(None), "drew it");
+        assert_eq!(two.did(Some(&one)), "moved it, wrote \u{201c}B2-3\u{201d}");
+        assert_eq!(v(arrow(1.0), true).did(Some(&one)), "removed it");
     }
 
     #[test]

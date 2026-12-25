@@ -138,16 +138,16 @@ window.sesSheet = (() => {
       if (drag && drag.m && drag.m.id === m.id) m = { ...m, points: drag.points };
       const n = paint(m, g), title = el('title', {}, n);
       title.textContent = m.by;
-      const fresh = (known.get(m.id) || 0) - now;
+      const fresh = (known.get(m.id + ':' + m.rev) || 0) - now;
       const frame = (cls) => { const b = n.getBBox(), o = 4 / z; return el('rect', { x: b.x - o, y: b.y - o, width: b.width + 2 * o, height: b.height + 2 * o, class: cls, 'stroke-width': 1.5 / z, 'stroke-dasharray': cls === 'sh-picked' ? `${5 / z} ${3 / z}` : 'none' }, g); };
       if (fresh > 0) {
         frame('sh-new');
-        const b = n.getBBox(), t = el('text', { x: b.x, y: b.y - 8 / z, 'font-size': 12 / z, class: 'sh-who' }, g); t.textContent = m.by;
+        const b = n.getBBox(), t = el('text', { x: b.x, y: b.y - 8 / z, 'font-size': 12 / z, class: 'sh-who' }, g); t.textContent = m.news;
         setTimeout(move, fresh + 30);
       }
       if (m.id === picked) {
         frame('sh-picked');
-        if (m.mine && !['pen', 'highlight'].includes(m.kind)) m.points.forEach((q, i) => el('circle', { cx: q[0], cy: q[1], r: 5 / z, class: 'sh-grip', 'stroke-width': 1.5 / z, 'data-grip': i }, g));
+        if (m.can && !['pen', 'highlight'].includes(m.kind)) m.points.forEach((q, i) => el('circle', { cx: q[0], cy: q[1], r: 5 / z, class: 'sh-grip', 'stroke-width': 1.5 / z, 'data-grip': i }, g));
       }
     }
     if (draft) paint(draft, g);
@@ -166,7 +166,7 @@ window.sesSheet = (() => {
       if (grip !== null && grip !== '') { const m = marks.find((m) => m.id === picked); if (m) return start(e, { m, grip: +grip, from: p, points: m.points }); }
       const n = e.target.closest && e.target.closest('[data-mark]'), m = n && marks.find((m) => m.id === n.getAttribute('data-mark'));
       picked = m ? m.id : null; send({ t: 'pick', id: picked }); draw();
-      return start(e, m && m.mine ? { m, from: p, points: m.points } : { pan: [e.clientX - tx, e.clientY - ty] });
+      return start(e, m && m.can ? { m, from: p, points: m.points } : { pan: [e.clientX - tx, e.clientY - ty] });
     }
     const free = tool === 'pen' || tool === 'highlight';
     draft = { kind: { area: 'cloud', line: 'dimension' }[tool] || tool, points: free ? [p] : [p, p], text: '', color: tool === 'highlight' ? '#fdd835' : tool === 'area' || tool === 'line' ? '#2f6fed' : color, width: kindOf[tool] || 1.5 };
@@ -250,7 +250,7 @@ window.sesSheet = (() => {
       given = [page, list, loaded];
       if (!sheet || page !== sheet.page) return;
       const till = Date.now() + 4000, old = known;
-      known = new Map(list.map((m) => [m.id, old.has(m.id) ? old.get(m.id) : primed && !m.mine ? till : 0]));
+      known = new Map(list.map((m) => { const k = m.id + ':' + m.rev; return [k, old.has(k) ? old.get(k) : primed && m.news ? till : 0]; }));
       primed = primed || loaded;
       marks = list; draw();
     },

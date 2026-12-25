@@ -26,8 +26,12 @@ Decision:
   They are read through it, so other people's arrive by the change feed (0002).
 * **A mark taken off stays, marked removed.** It can be put back, and a
   page's revision (the sum of its marks' versions) only goes up.
-* **Anyone who works on the project may draw. Only the author or an admin
-  changes a mark.** A filing with marks cannot be removed.
+* **Anyone who works on the project may draw, and change any mark** (aj,
+  2026-12-25: keep history, and those with permission can change). The ledger
+  keeps every version. `mark.last` is relinked in the same commit, so each
+  version, read as of its commit, names who stored it. Going back to an
+  earlier version is a new change and loses nothing.
+* A filing with marks cannot be removed.
 * **A scale belongs to an area of a page**, and the smallest area round a
   place gives its scale. A detail inside a plan has its own. Dimensions store
   their ends, not their length, so a corrected scale corrects them all.

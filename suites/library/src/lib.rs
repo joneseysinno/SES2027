@@ -73,6 +73,9 @@ pub mod kinds {
     pub const MARK_ON: &str = "mark.on";
     /// Mark (tail) — person who drew it.
     pub const MARK_BY: &str = "mark.by";
+    /// Mark (tail) — person who stored its current version. Relinked with
+    /// each one, so a past version read as of its commit names its own.
+    pub const MARK_LAST: &str = "mark.last";
     /// A page's scales (tail) — filing. Attribute `page`.
     pub const SCALES_ON: &str = "scales.on";
 

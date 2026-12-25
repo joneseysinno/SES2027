@@ -37,6 +37,7 @@ Edges, all written by this suite:
 | `value.of` | value, product | one published number |
 | `mark.on` | mark, filing (attr `page`) | the page a mark is on |
 | `mark.by` | mark, person | who drew it |
+| `mark.last` | mark, person | who stored its current version |
 | `scales.on` | scales, filing (attr `page`) | the page the scales are for |
 | `sizing.uses` | use, thing, product | this thing is sized from this product |
 
@@ -152,7 +153,8 @@ The project's Files page is `/projects/{id}/files`. The office catalog is
   how changes on their way lie over stored marks. Shared by server and screen.
 * `suites/library/src/server/markup.rs`: who may draw, and the records.
   `GET|POST /api/library/files/{filing}/marks/{page}`; a POST is a list of
-  changes, each answered on its own.
+  changes, each answered on its own. `GET .../{mark}/history` is every
+  version, with who and when.
 * `suites/library-ui/src/outbox.rs`: keeps each change on disk
   (`ses_ui::kept`) and sends it until the server answers. Provided above the
   router.

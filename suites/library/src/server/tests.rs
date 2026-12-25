@@ -624,10 +624,6 @@ mod markup {
         Change { mark: NodeRef::new(spaces::SHEET_MARK.id, id), what: What::Add(cloud(x)) }
     }
 
-    fn edit(id: u128, e: MarkEdit) -> Change {
-        Change { mark: NodeRef::new(spaces::SHEET_MARK.id, id), what: What::Edit(e) }
-    }
-
     /// Ada and Bea on one project, with a plan filed on it.
     fn job(w: &World) -> (Principal, Principal, NodeRef) {
         let ada = person(w, "ada", &[Role::Engineer]);
@@ -659,27 +655,47 @@ mod markup {
     }
 
     #[test]
-    fn a_mark_is_its_authors_and_one_refusal_does_not_stop_the_rest() {
+    fn anyone_on_the_project_changes_a_mark_and_every_version_is_kept() {
+        let w = world();
+        let (ada, bea, f) = job(&w);
+        let mark = add(1, 0.0).mark;
+        let change = |p: &Principal, what| w.library.change_marks(p, f, 1, &[Change { mark, what }]).unwrap();
+        change(&ada, What::Add(cloud(0.0)));
+        change(&bea, What::Edit(MarkEdit { points: Some(cloud(40.0).points), ..Default::default() }));
+        change(&ada, What::Edit(MarkEdit { color: Some("#1565c0".into()), ..Default::default() }));
+        change(&bea, What::Remove);
+        // Sent again after a lost answer: no new version.
+        change(&bea, What::Remove);
+
+        let page = w.library.marks(&ada, f, 1).unwrap();
+        let m = &page.marks[0];
+        assert!(m.removed && m.author == ada.person && m.changed_by == bea.person);
+        assert_eq!((m.shape.points[0][0], m.shape.color.as_str()), (40.0, "#1565c0"), "a place and a color sent apart both stay");
+
+        let past = w.library.mark_history(&ada, f, 1, mark).unwrap();
+        let by: Vec<NodeRef> = past.iter().map(|v| v.by).collect();
+        assert_eq!(by, [ada.person, bea.person, ada.person, bea.person]);
+        let did: Vec<String> = (0..4).map(|i| past[i].did(i.checked_sub(1).map(|b| &past[b]))).collect();
+        assert_eq!(did, ["drew it", "moved it", "changed the color", "removed it"]);
+        assert_eq!(past[0].shape, cloud(0.0), "the first version is still there");
+
+        change(&ada, What::Restore);
+        let after = w.library.marks(&ada, f, 1).unwrap();
+        assert!(!after.marks[0].removed && after.revision > page.revision);
+
+        let eve = person(&w, "eve", &[Role::Engineer]);
+        assert!(w.library.mark_history(&eve, f, 1, mark).is_err());
+        assert!(w.library.mark_history(&ada, f, 2, mark).is_err());
+    }
+
+    #[test]
+    fn one_refusal_does_not_stop_the_rest() {
         let w = world();
         let (ada, bea, f) = job(&w);
         w.library.change_marks(&ada, f, 1, &[add(1, 0.0)]).unwrap();
-        let gone = Change { mark: add(1, 0.0).mark, what: What::Remove };
-        let out = w.library.change_marks(&bea, f, 1, &[gone.clone(), add(1, 5.0), add(2, 0.0)]).unwrap();
+        let lost = Change { mark: add(7, 0.0).mark, what: What::Remove };
+        let out = w.library.change_marks(&bea, f, 1, &[lost, add(1, 5.0), add(2, 0.0)]).unwrap();
         assert!(out.refused[0].is_some() && out.refused[1].is_some() && out.refused[2].is_none());
-
-        // A new place and a new color, sent apart, both stay.
-        w.library.change_marks(&ada, f, 1, &[edit(1, MarkEdit { points: Some(cloud(40.0).points), ..Default::default() })]).unwrap();
-        w.library.change_marks(&ada, f, 1, &[edit(1, MarkEdit { color: Some("#1565c0".into()), ..Default::default() })]).unwrap();
-        let m = w.library.marks(&ada, f, 1).unwrap().marks.into_iter().find(|m| m.author == ada.person).unwrap();
-        assert_eq!((m.shape.points[0][0], m.shape.color.as_str()), (40.0, "#1565c0"));
-
-        let before = w.library.marks(&ada, f, 1).unwrap().revision;
-        w.library.change_marks(&ada, f, 1, &[gone.clone()]).unwrap();
-        assert_eq!(w.library.marks(&ada, f, 1).unwrap().marks.len(), 1);
-        w.library.change_marks(&ada, f, 1, &[Change { what: What::Restore, ..gone }]).unwrap();
-        let after = w.library.marks(&ada, f, 1).unwrap();
-        assert_eq!(after.marks.len(), 2);
-        assert!(after.revision > before, "taking off and putting back both move the page on");
     }
 
     #[test]

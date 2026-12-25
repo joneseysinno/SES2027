@@ -20,7 +20,8 @@ const FAR: f64 = 100_000.0;
 const PAGE: &str = "page";
 
 /// A mark. Taken off, it stays with `removed` set: it can be put back, and
-/// the page's revision never goes down.
+/// the page's revision never goes down. The ledger keeps every version;
+/// `mark.last` in the same commit says whose each one is.
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
 struct MarkNode {
     #[n(0)]
@@ -38,6 +39,9 @@ struct MarkNode {
     made_ms: i64,
     #[n(6)]
     removed: bool,
+    /// When this version was stored.
+    #[n(7)]
+    changed_ms: i64,
 }
 
 impl Record for MarkNode {}
@@ -65,7 +69,7 @@ const KINDS: [MarkKind; 6] = [MarkKind::Pen, MarkKind::Highlight, MarkKind::Clou
 
 impl MarkNode {
     fn of(shape: &Shape, made_ms: i64) -> Self {
-        let mut node = Self { kind: 0, points: vec![], text: String::new(), color: String::new(), width: 0.0, made_ms, removed: false };
+        let mut node = Self { kind: 0, points: vec![], text: String::new(), color: String::new(), width: 0.0, made_ms, removed: false, changed_ms: made_ms };
         node.set(shape);
         node
     }
@@ -177,11 +181,9 @@ impl LibraryService {
         for (id, bytes) in ids.iter().zip(g.get_many(&ids)?) {
             let Some(bytes) = bytes else { continue };
             let node: MarkNode = ses_ports::cbor::decode(&bytes)?;
-            if node.removed {
-                continue;
-            }
             let author = g.follow(id, kinds::MARK_BY, "person")?.unwrap_or(p.person);
-            marks.push(MarkDto { id: *id, shape: node.shape(), author, made_ms: node.made_ms });
+            let changed_by = g.follow(id, kinds::MARK_LAST, "person")?.unwrap_or(author);
+            marks.push(MarkDto { id: *id, shape: node.shape(), author, made_ms: node.made_ms, changed_by, changed_ms: node.changed_ms, removed: node.removed });
         }
         marks.sort_by_key(|m| (m.made_ms, m.id));
         Ok(PageMarks { revision: page_revision(g.as_ref(), &ids)?, can_work, marks })
@@ -216,8 +218,8 @@ impl LibraryService {
         }
         let stored: Option<MarkNode> = self.graph.get_record(&c.mark)?;
         let here = stored.is_some() && placed(self.graph.as_ref(), &c.mark, kinds::MARK_ON)? == Some((filing, page));
-        let author = self.graph.follow(&c.mark, kinds::MARK_BY, "person")?;
         if let What::Add(shape) = &c.what {
+            let author = self.graph.follow(&c.mark, kinds::MARK_BY, "person")?;
             return match stored {
                 Some(_) if here && author == Some(p.person) => Ok(()),
                 Some(_) => Err(SesError::Conflict("Another mark has that id".into())),
@@ -225,7 +227,8 @@ impl LibraryService {
                     check(shape).map_err(SesError::Invalid)?;
                     let on = store::edge_attr(kinds::MARK_ON, &[("mark", c.mark), ("filing", filing)], PAGE, &page.to_string());
                     let by = store::edge(kinds::MARK_BY, &[("mark", c.mark), ("person", p.person)]);
-                    self.graph.apply(vec![Op::put_record(c.mark, &MarkNode::of(shape, now_ms()))?, Op::LinkAs(on), Op::LinkAs(by)])?;
+                    let last = store::edge(kinds::MARK_LAST, &[("mark", c.mark), ("person", p.person)]);
+                    self.graph.apply(vec![Op::put_record(c.mark, &MarkNode::of(shape, now_ms()))?, Op::LinkAs(on), Op::LinkAs(by), Op::LinkAs(last)])?;
                     Ok(())
                 }
             };
@@ -233,9 +236,6 @@ impl LibraryService {
         let Some(mut node) = stored.filter(|_| here) else {
             return Err(SesError::NotFound("That mark is not on this sheet".into()));
         };
-        if author != Some(p.person) && !p.is_admin() {
-            return Err(SesError::Forbidden("Only the person who drew a mark can change it".into()));
-        }
         let before = node.clone();
         match &c.what {
             What::Edit(e) => {
@@ -249,9 +249,29 @@ impl LibraryService {
             What::Add(_) => {}
         }
         if node != before {
-            self.graph.apply(vec![Op::put_record(c.mark, &node)?])?;
+            node.changed_ms = now_ms();
+            let mut ops = vec![Op::put_record(c.mark, &node)?];
+            let last = store::edge(kinds::MARK_LAST, &[("mark", c.mark), ("person", p.person)]);
+            ops.extend(store::relink(&self.graph.edges_at(&c.mark, Some(kinds::MARK_LAST))?, last));
+            self.graph.apply(ops)?;
         }
         Ok(())
+    }
+
+    /// Every version of a mark, oldest first.
+    pub fn mark_history(&self, p: &Principal, filing: NodeRef, page: u32, mark: NodeRef) -> SesResult<Vec<MarkVersion>> {
+        self.may_draw(p, filing, page)?;
+        if mark.space != spaces::SHEET_MARK.id || placed(self.graph.as_ref(), &mark, kinds::MARK_ON)? != Some((filing, page)) {
+            return Err(SesError::NotFound("That mark is not on this sheet".into()));
+        }
+        let mut out = Vec::new();
+        for copy in self.graph.history_claims(&mark)? {
+            let node: MarkNode = ses_ports::cbor::decode(&copy.payload)?;
+            let by = self.graph.as_of(&copy)?.follow(&mark, kinds::MARK_LAST, "person")?;
+            let by = by.ok_or_else(|| SesError::Internal(format!("{mark}: a version with no author")))?;
+            out.push(MarkVersion { shape: node.shape(), removed: node.removed, by, at_ms: node.changed_ms });
+        }
+        Ok(out)
     }
 
     /// Pages with marks, and how many each has.

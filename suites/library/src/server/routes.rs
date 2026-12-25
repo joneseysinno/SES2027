@@ -18,7 +18,7 @@ use super::{Incoming, LibraryService};
 use super::store;
 use crate::MAX_DIRECT_BYTES;
 use crate::dto::*;
-use crate::markup::{Change, Changed, PageMarks, ScalesDto, SheetScales};
+use crate::markup::{Change, Changed, MarkVersion, PageMarks, ScalesDto, SheetScales};
 
 type S = State<Arc<LibraryService>>;
 type Who = Extension<Principal>;
@@ -53,6 +53,7 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         )
         .route("/files/{id}/marks", get(mark_counts))
         .route("/files/{id}/marks/{page}", get(marks).post(change_marks))
+        .route("/files/{id}/marks/{page}/{mark}/history", get(mark_history))
         .route("/files/{id}/scales/{page}", get(scales).put(save_scales))
         .route("/files/{id}/scales/{page}/written", get(written_scales))
         .route(
@@ -389,6 +390,14 @@ async fn marks(
     Path((id, page)): Path<(NodeRef, u32)>,
 ) -> Result<Json<PageMarks>, SesError> {
     blocking(s, move |svc| svc.marks(&p, id, page)).await
+}
+
+async fn mark_history(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, page, mark)): Path<(NodeRef, u32, NodeRef)>,
+) -> Result<Json<Vec<MarkVersion>>, SesError> {
+    blocking(s, move |svc| svc.mark_history(&p, id, page, mark)).await
 }
 
 async fn change_marks(
