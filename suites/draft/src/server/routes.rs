@@ -60,6 +60,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/delete", post(delete_drawn))
         .route("/projects/{id}/drawn/bring", post(bring))
         .route("/projects/{id}/drawn/built", post(new_built))
+        .route("/projects/{id}/drawn/edit", post(edit_drawn))
         .route("/projects/{id}/drawn/follow", get(follow_system))
         .route("/projects/{id}/drawn/things/{thing}", get(thing_props))
         .route("/projects/{id}/drawn/things/{thing}/values", post(set_thing_values))
@@ -654,6 +655,10 @@ async fn bring(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Jso
 
 async fn new_built(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::NewBuilt>) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.new_built(&p, project, body)).await
+}
+
+async fn edit_drawn(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::EditRequest>) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.edit_drawn(&p, project, body)).await
 }
 
 #[derive(serde::Deserialize)]

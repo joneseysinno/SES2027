@@ -65,6 +65,19 @@ in `commands.rs`, their tools and panels in `built.rs`. Inside one the path is
 | Keep the box round it | `built::fit`, from every save of its document |
 | Whether a kind has its own document | `drawn::is_built` |
 
+## Mirror, array, offset, align, trim and extend (ADR 0202)
+
+One route does them all: `POST /projects/{id}/drawn/edit` with an `Edit`
+(`Service::edit_drawn`, `draft/src/server/edits.rs`). Each is one undo step.
+
+| Need | Use |
+|---|---|
+| Where an edit leaves a thing | `drawn::edits`: a `Stand` (a box in the model's frame, and the way it runs); `seat` makes it a place on a face again |
+| What it then stands on | `Work::host`: what it stood on while it is still over it, or else a level |
+| Copy type and values too | `protos::save_copies` |
+| The bar, and what it sends | `draft-ui/src/cad.rs` (`Editing`, `EditBar`); the window holds one as `editing` |
+| A click that is for the edit | `for_edit` in `window.rs`, before anything is picked |
+
 ## Structural sheets from the model (ADR 0192)
 
 | Need | Use |
