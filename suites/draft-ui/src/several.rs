@@ -412,7 +412,7 @@ pub fn SeveralPanel(
             }
         }
         {action.error()}
-        crate::alike::AlikePanel { drawn: drawn.clone(), picks: picks.clone(), on_picks }
+        crate::alike::AlikePanel { drawn: drawn.clone(), picks: picks.clone(), on_picks, on_system: move |_| on_run.call("NS") }
         details {
             summary { "What is picked ({picks.len()})" }
             for id in picks.iter().cloned() {

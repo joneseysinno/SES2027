@@ -57,6 +57,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/assemblies/new", post(new_assembly))
         .route("/projects/{id}/drawn/assemblies/move", post(move_into_assembly))
         .route("/projects/{id}/drawn/named/{node}", post(change_named))
+        .route("/projects/{id}/drawn/named/{node}/takes", post(system_takes))
         .route("/projects/{id}/drawn/delete", post(delete_drawn))
         .route("/projects/{id}/drawn/several", post(edit_several))
         .route("/projects/{id}/drawn/several/shared", post(several))
@@ -644,6 +645,15 @@ async fn change_named(
     Json(body): Json<crate::dto::ChangeNamed>,
 ) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.change_named(&p, project, node, body)).await
+}
+
+async fn system_takes(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, node)): Path<(NodeRef, NodeRef)>,
+    Json(body): Json<crate::dto::SystemTakes>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.system_takes(&p, project, node, body)).await
 }
 
 async fn delete_drawn(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::DeleteDrawn>) -> Result<Json<DrawnDto>, SesError> {

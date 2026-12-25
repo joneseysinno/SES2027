@@ -1555,7 +1555,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 }
             }
             "MA" | "NS" => {
-                let g = Gather { like: (code == "NS").then(|| run_systems.first().map(|s| s.id.clone())).flatten(), ..Gather::default() };
+                // One family of alike pieces gives the system its name, and
+                // it goes on taking in more of them.
+                let family = (code == "NS" && held == Held::Many).then(|| alike::one_family(&run_model, &run_many)).flatten();
+                let g = Gather { like: (code == "NS").then(|| run_systems.first().map(|s| s.id.clone())).flatten(), alike: family.is_some(), name: family.unwrap_or_default(), ..Gather::default() };
                 walking.set(None);
                 gather.set(Some(g));
                 // What is picked is the first of it.
@@ -1617,12 +1620,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         let api = make_api.clone();
         making.run(async move {
             saved(pulled).await?;
-            let things = g.things.into_iter().map(|t| t.0).collect();
+            let things: Vec<String> = g.things.into_iter().map(|t| t.0).collect();
             let d = match g.like {
-                Some(like) => client::new_system(&api, pid, &suite_draft::dto::NewSystem { revision, name: g.name.clone(), like, things }).await?,
+                Some(like) => client::new_system(&api, pid, &suite_draft::dto::NewSystem { revision, name: g.name.clone(), like, takes_alike: g.alike && !things.is_empty(), things }).await?,
                 None => client::new_assembly(&api, pid, &suite_draft::dto::NewDrawnAssembly { revision, name: g.name.clone(), things }).await?,
             };
-            said.set(format!("Made {}", g.name.trim()));
+            said.set([format!("Made {}", g.name.trim())].into_iter().chain(d.notes.iter().take(1).cloned()).collect::<Vec<_>>().join(". "));
             gather.set(None);
             let made = d.assemblies.iter().find(|a| a.name == g.name.trim()).map(|a| a.id.clone());
             pick.call(made.unwrap_or_default());
@@ -2106,7 +2109,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                             match client::draw(&draw_api, pid, &body).await {
                                                 Ok(d) => {
                                                     let n = d.things.len();
-                                                    said.set(if n == 1 { "Drawn: 1 thing in the model".into() } else { format!("Drawn: {n} things in the model") });
+                                                    let more: String = d.notes.iter().take(2).map(|n| format!(". {}", n.trim_end_matches('.'))).collect();
+                                                    said.set(if n == 1 { format!("Drawn: 1 thing in the model{more}") } else { format!("Drawn: {n} things in the model{more}") });
                                                     drawn.restart();
                                                     model_scene.restart();
                                                 }
@@ -2269,7 +2273,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                                 details {
                                                     summary { "Systems you named" }
                                                     for s in model_now.systems.iter().filter(|s| s.named()).cloned() {
-                                                        NamedPanel { key: "{s.id.id()}{s.name}", project: project(), id: s.id.id().to_string(), name: s.name, revision, what: "system", on_changed: refresh }
+                                                        NamedPanel { key: "{s.id.id()}{s.name}", project: project(), id: s.id.id().to_string(), name: s.name, revision, what: "system", takes: Some(model_now.takes.iter().find(|t| t.system == s.id).map(|t| t.what.clone()).unwrap_or_default()), on_changed: refresh }
                                                     }
                                                 }
                                             }

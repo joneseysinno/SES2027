@@ -48,7 +48,8 @@ impl DraftService {
         self.edit_access(p, project)?;
         let before = self.system().snapshot(p, project, &OWNED)?;
         let groups = self.keep_groups(project)?;
-        let mut out = self.sheets_follow(p, project, edit()?)?;
+        let done = self.take_alike(p, project, edit()?)?;
+        let mut out = self.sheets_follow(p, project, done)?;
         let after = self.system().load(p, project)?.revision;
         if after != before.revision {
             let mut all = self.journals.lock().expect("journal lock");

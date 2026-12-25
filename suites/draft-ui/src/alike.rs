@@ -103,6 +103,13 @@ fn parted(d: &DrawnDto, picks: &[String]) -> Vec<(String, Vec<String>)> {
     out
 }
 
+/// What the picks are all called, when they are one family.
+pub fn one_family(d: &DrawnDto, picks: &[String]) -> Option<String> {
+    let of = families(d);
+    let first = of.get(picks.first()?)?;
+    picks.iter().all(|p| of.get(p) == Some(first)).then(|| first.called())
+}
+
 /// `groups` with a row over each two or more that are alike, and one over the
 /// families of a type. What a row over others stands for is in its `of`.
 pub fn gathered(groups: Vec<Group>, d: &DrawnDto) -> Vec<Group> {
@@ -173,11 +180,18 @@ pub fn meant(rows: &[Row], keys: Vec<String>) -> Vec<String> {
 /// How the picks are alike: the families among them, to keep one, and a
 /// button that takes in more like them.
 #[component]
-pub fn AlikePanel(drawn: DrawnDto, picks: Vec<String>, on_picks: EventHandler<Vec<String>>) -> Element {
+pub fn AlikePanel(
+    drawn: DrawnDto,
+    picks: Vec<String>,
+    on_picks: EventHandler<Vec<String>>,
+    /// Make a system of them.
+    #[props(default)]
+    on_system: Option<EventHandler<()>>,
+) -> Element {
     let l = parted(&drawn, &picks);
     let more = wider(&drawn, &picks);
     rsx! {
-        if l.len() > 1 || more.is_some() {
+        if l.len() > 1 || more.is_some() || on_system.is_some() {
             div { class: "dw3-part",
                 div { class: "dw3-head", strong { "Alike" } }
                 if l.len() > 1 {
@@ -187,6 +201,9 @@ pub fn AlikePanel(drawn: DrawnDto, picks: Vec<String>, on_picks: EventHandler<Ve
                 }
                 if let Some((ids, name)) = more {
                     button { class: "dw-chip", title: "Pick these together (SA)", onclick: move |_| on_picks.call(ids.clone()), "Pick all {name}" }
+                }
+                if let Some(make) = on_system {
+                    button { class: "dw-chip", title: "Name a system of these. It can take in others like them as they are drawn (NS)", onclick: move |_| make.call(()), "Make a system of these" }
                 }
             }
         }

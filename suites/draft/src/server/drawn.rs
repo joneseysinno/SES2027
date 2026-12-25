@@ -298,6 +298,7 @@ impl DraftService {
             things,
             systems: groups.systems,
             assemblies: groups.assemblies,
+            takes: self.takes_of(project)?,
             pieces,
             words,
             junctions,
@@ -623,10 +624,7 @@ impl DraftService {
             }
             flags.extend(drawn::apply_splits(&mut made, &drawn::splits_of(t)));
             // 9' and 108" are one height.
-            let said = |v: ses_system::ValueOf| match v.worth {
-                ses_system::Worth::Length(l) => (v.name, ses_units::exact(l)),
-                _ => (v.name, v.text.trim().to_string()),
-            };
+            let said = |v: ses_system::ValueOf| (v.name, super::takes::plain(&v.text));
             let laid = Laid { proto, name: r.name.clone(), values: values.into_iter().map(said).collect(), members: made, flags };
             out.insert(t.id.as_str().to_string(), laid);
         }

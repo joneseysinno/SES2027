@@ -195,7 +195,7 @@ impl DraftService {
                 self.note_openings(p, project, revision)
             })
         })?;
-        out.notes = notes;
+        out.notes.splice(0..0, notes);
         Ok(out)
     }
 

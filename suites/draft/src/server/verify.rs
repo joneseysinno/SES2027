@@ -287,7 +287,7 @@ impl DraftService {
             notes = self.verify_now(p, project, &ThingId::new(thing), body.on, body.revision)?;
             self.drawn_of(project, &self.system().load(p, project)?)
         })?;
-        out.notes = notes;
+        out.notes.splice(0..0, notes);
         Ok(out)
     }
 

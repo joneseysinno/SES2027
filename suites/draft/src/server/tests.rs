@@ -4153,7 +4153,7 @@ mod pulled {
         assert!(matches!(into(d.revision, vec![porch.clone()], Some(&base.id)), Err(SesError::Invalid(_))), "never inside itself");
 
         // A system of their own, by the outer assembly: all that is in it.
-        d = w.draft.new_system(&dft, project, NewSystem { revision: d.revision, name: "Porch lateral".into(), like: SystemFunction::lateral(), things: vec![porch.clone()] }).unwrap();
+        d = w.draft.new_system(&dft, project, NewSystem { revision: d.revision, name: "Porch lateral".into(), like: SystemFunction::lateral(), things: vec![porch.clone()], takes_alike: false }).unwrap();
         let own = d.systems[2].clone();
         assert!(own.named() && own.about.starts_with("Works as lateral"));
         assert_eq!(has(&d, &wall).systems, [own.id.clone()]);
@@ -4162,7 +4162,7 @@ mod pulled {
         assert_eq!(w.draft.works_as(project, node).unwrap(), [SystemFunction::lateral()].into());
         let seen = super::super::DrawnSystems::new(w.graph.clone()).systems(project).unwrap();
         assert_eq!((seen.len(), seen[2].like.id(), seen[2].things.len()), (3, "lateral", 3));
-        assert!(w.draft.new_system(&dft, project, NewSystem { revision: d.revision, name: "bearing".into(), like: bearing.clone(), things: vec![] }).is_err(), "one of each name");
+        assert!(w.draft.new_system(&dft, project, NewSystem { revision: d.revision, name: "bearing".into(), like: bearing.clone(), things: vec![], takes_alike: false }).is_err(), "one of each name");
 
         // Undo all four and redo them.
         for _ in 0..4 {
@@ -4923,4 +4923,94 @@ fn several_things_change_together_and_what_rests_on_them_goes_with_them() {
     d = edit(&eng, d.revision, &[&porch, &walls[0]], SeveralChange::Verify(true)).unwrap();
     assert!(walls.iter().all(|id| d.things.iter().find(|t| t.id == *id).unwrap().verified.is_some()));
     assert_eq!(d.undo, 1, "the engineer's one step");
+}
+
+#[test]
+fn a_named_system_takes_in_what_is_alike_and_lets_go_of_what_is_not() {
+    use crate::dto::{EditSeveral, NewSystem, SetSystemRequest, SeveralChange, SystemTakes};
+    let w = world();
+    let (_, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    let d = std::cell::RefCell::new(w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: "One".into(), elevation_in: 0.0 }).unwrap());
+    let one = d.borrow().levels[0].id.clone();
+    let rev = || d.borrow().revision;
+    // Draws a wall, and answers its id.
+    let draw = |proto: &str, y: f64| {
+        let had: Vec<String> = d.borrow().things.iter().map(|t| t.id.clone()).collect();
+        let now = w.draft.draw(&dft, project, DrawRequest { revision: rev(), proto: proto.into(), on: one.clone(), outline: false, points: vec![[0.0, y], [120.0, y]], plane: None }).unwrap();
+        *d.borrow_mut() = now;
+        d.borrow().things.iter().find(|t| !had.contains(&t.id)).unwrap().id.clone()
+    };
+    let height = |ids: &[&String], to: &str| {
+        let change = SeveralChange::Values(vec![("height".into(), Some(to.into()))]);
+        let now = w.draft.edit_several(&dft, project, EditSeveral { revision: rev(), things: ids.iter().map(|s| s.to_string()).collect(), change }).unwrap();
+        *d.borrow_mut() = now;
+    };
+    let (a, b, c) = (draw("wall/wood-2x6-16", 0.0), draw("wall/wood-2x6-16", 200.0), draw("wall/wood-2x4-16", 400.0));
+    // Made of one, it takes in the other like it, and not the 2x4 wall.
+    let now = w.draft.new_system(&dft, project, NewSystem { revision: rev(), name: "Outer".into(), like: ses_ports::SystemFunction::lateral(), things: vec![a.clone()], takes_alike: true }).unwrap();
+    *d.borrow_mut() = now;
+    let own = d.borrow().systems[2].id.clone();
+    let inside = || {
+        let d = d.borrow();
+        [&a, &b, &c].map(|id| d.things.iter().find(|t| t.id == *id).unwrap().systems.contains(&own))
+    };
+    let count = || d.borrow().things.iter().filter(|t| t.systems.contains(&own)).count();
+    let what = || d.borrow().takes.iter().flat_map(|t| t.what.clone()).collect::<Vec<_>>();
+    assert_eq!((inside(), d.borrow().undo), ([true, true, false], 5), "one step with the system");
+    assert_eq!(what(), ["Wall, 2x6 @ 16, at the type's own sizes"]);
+
+    // One drawn later joins, and one undo takes both back.
+    draw("wall/wood-2x6-16", 600.0);
+    assert_eq!(count(), 3);
+    assert!(d.borrow().notes.iter().any(|n| n.contains("joined Outer")), "{:?}", d.borrow().notes);
+    *d.borrow_mut() = w.draft.undo(&dft, project).unwrap();
+    assert_eq!((count(), d.borrow().things.len()), (2, 3));
+
+    // One that changes leaves. Changed back, it is in again.
+    height(&[&b], "10'");
+    assert_eq!(inside(), [true, false, false]);
+    assert!(d.borrow().notes.iter().any(|n| n.contains("left Outer")), "{:?}", d.borrow().notes);
+    height(&[&b], "9'-1 1/8\"");
+    assert_eq!(inside(), [true, true, false]);
+    // When all of them change, the system goes with them.
+    height(&[&a, &b], "10'");
+    assert_eq!((inside(), what()), ([true, true, false], vec!["Wall, 2x6 @ 16, height 10'-0\"".to_string()]));
+    *d.borrow_mut() = w.draft.undo(&dft, project).unwrap();
+    assert_eq!((inside(), what()), ([true, true, false], vec!["Wall, 2x6 @ 16, at the type's own sizes".to_string()]));
+
+    // What a person takes out stays out, and what a person puts in stays in.
+    let set = |id: &String, on: bool| {
+        let now = w.draft.set_system(&dft, project, SetSystemRequest { revision: rev(), things: vec![id.clone()], function: own.clone(), on }).unwrap();
+        *d.borrow_mut() = now;
+    };
+    set(&b, false);
+    set(&c, true);
+    height(&[&c], "8'");
+    draw("wall/wood-2x4-16", 800.0);
+    assert_eq!((inside(), count()), ([true, false, true], 2));
+    set(&b, true);
+    assert_eq!(inside(), [true, true, true]);
+
+    // Renamed, it keeps its rule. In any size, a tall one is in too.
+    let node: NodeRef = own.id().parse().unwrap();
+    let now = w.draft.change_named(&dft, project, node, crate::dto::ChangeNamed { revision: rev(), name: Some("Shell".into()) }).unwrap();
+    *d.borrow_mut() = now;
+    assert_eq!(what().len(), 1);
+    let takes = |revision, any_size| w.draft.system_takes(&dft, project, node, SystemTakes { revision, any_size });
+    let now = takes(rev(), Some(true)).unwrap();
+    *d.borrow_mut() = now;
+    assert_eq!(what(), ["Wall, 2x6 @ 16, in any size", "Wood stud wall, 2x4 @ 16\", in any size"]);
+    assert_eq!(count(), 4, "the other 2x4 wall came in");
+    height(&[&a], "12'");
+    assert!(inside()[0]);
+    // Stopped, what is in it stays and nothing more comes.
+    let now = takes(rev(), None).unwrap();
+    *d.borrow_mut() = now;
+    draw("wall/wood-2x6-16", 1000.0);
+    height(&[&a], "9'");
+    assert_eq!((count(), what().len()), (4, 0));
+    assert!(matches!(takes(rev() - 1, Some(false)), Err(SesError::Conflict(_))));
 }

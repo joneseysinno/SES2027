@@ -358,7 +358,7 @@ impl DraftService {
             out = self.drawn_of(project, &saved)?;
             notes.extend(joined);
         }
-        out.notes = notes;
+        out.notes.splice(0..0, notes);
         Ok(out)
     }
 

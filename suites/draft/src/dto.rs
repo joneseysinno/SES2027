@@ -461,6 +461,9 @@ pub struct DrawnDto {
     /// The assemblies people made, by name.
     #[serde(default)]
     pub assemblies: Vec<DrawnAssemblyDto>,
+    /// The named systems that take in what is alike by themselves.
+    #[serde(default)]
+    pub takes: Vec<SystemTakesDto>,
     /// What is pulled in the model, except what only stands for a thing.
     #[serde(default)]
     pub pieces: Vec<DrawnPieceDto>,
@@ -1191,6 +1194,25 @@ pub struct NewSystem {
     /// The shipped system it works as.
     pub like: SystemFunction,
     pub things: Vec<String>,
+    /// It takes in every other thing alike to these, now and later (ADR
+    /// 0207).
+    #[serde(default)]
+    pub takes_alike: bool,
+}
+
+/// Have a named system take in all that is alike to what is in it, now and
+/// later. `any_size`: the type is enough; none stops it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SystemTakes {
+    pub revision: u64,
+    pub any_size: Option<bool>,
+}
+
+/// What a named system takes in by itself: "Wall, 2x6 @ 16, height 10'".
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SystemTakesDto {
+    pub system: SystemFunction,
+    pub what: Vec<String>,
 }
 
 /// Make an assembly of things, pieces and assemblies. When they are all in

@@ -582,6 +582,11 @@ pub async fn change_named(api: &ApiClient, project: NodeRef, id: &str, body: &Ch
     api.post(&format!("{}/named/{id}", drawn(project)), body).await
 }
 
+/// Have a named system take in what is alike by itself, or stop that.
+pub async fn system_takes(api: &ApiClient, project: NodeRef, id: &str, body: &SystemTakes) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/named/{id}/takes", drawn(project)), body).await
+}
+
 /// Delete drawn things, and assemblies with what is in them.
 pub async fn delete_drawn(api: &ApiClient, project: NodeRef, body: &DeleteDrawn) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{}/delete", drawn(project)), body).await
