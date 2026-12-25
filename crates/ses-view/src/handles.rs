@@ -10,7 +10,7 @@ use glam::DVec3;
 use serde::{Deserialize, Serialize};
 use ses_units::Length;
 
-use crate::controls::Controls;
+use crate::controls::{CLICK_SLOP_PX, Controls};
 use crate::lvec::LVec3;
 use crate::make::{Made, Seg};
 
@@ -38,6 +38,9 @@ impl Handle {
 pub struct Grab {
     pub handle: usize,
     pub to: LVec3,
+    /// Where the press was, until the cursor has gone far enough from it to
+    /// be a drag.
+    pub pressed: Option<(f64, f64)>,
 }
 
 /// How near (CSS px) a press must be to take a handle.
@@ -98,10 +101,11 @@ impl Controls {
     }
 
     /// Start dragging handle `i`.
-    pub(crate) fn grab_handle(&mut self, i: usize) {
+    pub(crate) fn grab_handle(&mut self, i: usize, px: (f64, f64)) {
         self.grab = Some(Grab {
             handle: i,
             to: self.handles[i].at(),
+            pressed: Some(px),
         });
     }
 
@@ -152,17 +156,24 @@ impl Controls {
     /// Follow the cursor while a handle is held. True when held.
     pub(crate) fn drag_handle(&mut self, px: (f64, f64)) -> bool {
         let Some(g) = self.grab else { return false };
+        if g.pressed.is_some_and(|at| (px.0 - at.0).hypot(px.1 - at.1) <= CLICK_SLOP_PX) {
+            return true;
+        }
         if let Some(to) = self.handle_target(g.handle, px) {
-            self.grab = Some(Grab { to, ..g });
+            self.grab = Some(Grab { to, pressed: None, ..g });
         }
         true
     }
 
-    /// Let go: the host gets a [`Made::Handle`] when it moved.
+    /// Let go: the host gets a [`Made::Handle`] when it moved. False when it
+    /// was only clicked: the click is for what is under it (ADR 0200).
     pub(crate) fn drop_handle(&mut self) -> bool {
         let Some(g) = self.grab.take() else {
             return false;
         };
+        if g.pressed.is_some() {
+            return false;
+        }
         let h = &self.handles[g.handle];
         if g.to != h.at() {
             let q = ses_units::length::Q_PER_IN as f64;
@@ -331,5 +342,19 @@ mod tests {
         assert!(c.handle_said().unwrap().starts_with("end "));
         c.pointer_up((end.0 + 30.0, end.1 + 30.0));
         assert!(!c.handle_overlay().is_empty());
+    }
+
+    #[test]
+    fn a_click_on_a_handle_is_a_click_on_what_is_under_it() {
+        let mut c = controls_with_a_run();
+        c.picked = Some(0);
+        let end = c.camera.project(c.handles[1].at()).unwrap();
+        let at = (end.0 + 1.0, end.1 + 1.0);
+        let under = c.pick(at).map(|h| h.node);
+        c.pointer_down(end, Button::Left, Mods::default());
+        c.pointer_move(at);
+        c.pointer_up(at);
+        assert!(c.take_made().is_empty(), "nothing moved");
+        assert_eq!(c.picked, under);
     }
 }

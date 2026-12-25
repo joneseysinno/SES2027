@@ -1,25 +1,22 @@
-//! Accept and discard on the drawing itself (ADR 0081): where each find's
-//! chip sits, which chips fold into one "N to check" badge, what is next
-//! to check, what a dragged box takes in, and which openings go with a
-//! wall. Plain geometry in the view's own frame (ft, y up), so the review
+//! Checking on the drawing itself (ADR 0081, 0200): what is next to check,
+//! what lies beside or under what is picked, what a dragged box takes in,
+//! and which openings go with a wall. Plain geometry in the view's own frame (ft, y up), so the review
 //! screen only draws what these say.
 
-use super::{FindDto, FindPick, FindShape, Status};
+use super::{FindDto, FindPick, Status};
+use crate::beside::{self, Way};
 use ses_ports::NodeRef;
 
-/// What a find is, for where its chip goes.
+/// What a find is, for what goes with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sort {
-    /// A wall or stem wall: its chip sits off its middle, outside the
-    /// building line.
+    /// A wall or stem wall.
     Wall,
-    /// A door, window or hole: its chip shows only with its wall.
+    /// A door, window or hole.
     Opening,
-    /// A floor, roof, foundation or deck outline: inside its top-left
-    /// corner.
+    /// A floor, roof, foundation or deck outline.
     Outline,
-    /// A framing bay, footing, beam or anything else: at its middle,
-    /// where its label is.
+    /// A framing bay, footing, beam or anything else.
     Other,
 }
 
@@ -33,41 +30,6 @@ pub fn sort_of(kind: &str) -> Sort {
     }
 }
 
-/// Where the chip for a find of `kind` with shape `g` goes. `inside` is a
-/// point inside the building (the middle of the outlines), so a wall's
-/// chip goes on the side away from it; `gap` is how far off the line.
-pub fn chip_at(kind: &str, g: &FindShape, inside: [f64; 2], gap: f64) -> [f64; 2] {
-    let b = g.bounds();
-    let mid = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-    match (sort_of(kind), g) {
-        (Sort::Wall, FindShape::Line { a, b: e, width }) => {
-            let len = ((e[0] - a[0]).powi(2) + (e[1] - a[1]).powi(2)).sqrt().max(1e-9);
-            let (nx, ny) = (-(e[1] - a[1]) / len, (e[0] - a[0]) / len);
-            // The normal that points away from the inside.
-            let s = if (mid[0] - inside[0]) * nx + (mid[1] - inside[1]) * ny >= 0.0 { 1.0 } else { -1.0 };
-            let off = width / 2.0 + gap;
-            [mid[0] + nx * s * off, mid[1] + ny * s * off]
-        }
-        (Sort::Outline, _) => [b[0] + gap, b[3] - gap],
-        _ => mid,
-    }
-}
-
-/// Chips closer than `near` fold into one badge. Returns groups of
-/// indices into `at`, each with the place to draw it (the first chip's).
-/// Greedy and in order, so the same picture folds the same way.
-pub fn fold(at: &[[f64; 2]], near: f64) -> Vec<(Vec<usize>, [f64; 2])> {
-    let mut out: Vec<(Vec<usize>, [f64; 2])> = Vec::new();
-    for (i, p) in at.iter().enumerate() {
-        let hit = out.iter_mut().find(|(_, q)| (p[0] - q[0]).abs() < near && (p[1] - q[1]).abs() < near);
-        match hit {
-            Some((g, _)) => g.push(i),
-            None => out.push((vec![i], *p)),
-        }
-    }
-    out
-}
-
 /// The next find to check after `now`: in `order` (least sure first, as
 /// the learner ranks them), the first unchecked one after `now`, going
 /// round to the start.
@@ -75,6 +37,31 @@ pub fn next_to_check(order: &[NodeRef], picks: &[FindPick], now: Option<NodeRef>
     let open = |id: &NodeRef| picks.iter().any(|p| p.id == *id && p.status == Status::Unchecked);
     let from = now.and_then(|n| order.iter().position(|x| *x == n)).map(|i| i + 1).unwrap_or(0);
     order[from.min(order.len())..].iter().chain(order[..from.min(order.len())].iter()).find(|id| open(id)).copied()
+}
+
+/// What a find goes with when they are gone along one by one: walls with
+/// walls, posts with posts, doors with windows.
+pub fn like(kind: &str) -> String {
+    match sort_of(kind) {
+        Sort::Wall => "wall".into(),
+        Sort::Opening => "opening".into(),
+        _ => kind.split('/').take(2).collect::<Vec<_>>().join("/"),
+    }
+}
+
+/// The unchecked find nearest to `now` once it is judged: one like it
+/// while there is one, so a run of walls is gone along wall by wall.
+pub fn next_beside(places: &[(NodeRef, String, [f64; 4])], picks: &[FindPick], now: NodeRef) -> Option<NodeRef> {
+    let (_, like, from) = places.iter().find(|p| p.0 == now)?;
+    let open = |id: NodeRef| id != now && picks.iter().any(|p| p.id == id && p.status == Status::Unchecked);
+    let of = |same: bool| beside::nearest(from, places.iter().filter(|p| open(p.0) && (p.1 == *like) == same).map(|p| (p.0, p.2)));
+    of(true).or_else(|| of(false))
+}
+
+/// The find like it that lies that `way` from `now`.
+pub fn toward(places: &[(NodeRef, String, [f64; 4])], now: NodeRef, way: Way) -> Option<NodeRef> {
+    let (_, like, from) = places.iter().find(|p| p.0 == now)?;
+    beside::toward(from, way, places.iter().filter(|p| p.0 != now && p.1 == *like).map(|p| (p.0, p.2)))
 }
 
 /// Least sure first, then by mark: the order Tab walks.
@@ -122,6 +109,7 @@ pub fn next_under(boxes: &[(NodeRef, [f64; 4])], now: NodeRef, p: [f64; 2], reac
 
 #[cfg(test)]
 mod tests {
+    use super::super::FindShape;
     use super::*;
 
     fn n(i: u128) -> NodeRef {
@@ -134,34 +122,6 @@ mod tests {
 
     fn find(i: u128, kind: &str, host: Option<NodeRef>, sure: f64) -> FindDto {
         FindDto { id: n(i), key: format!("K{i}"), proposed: kind.into(), confidence: sure, why: String::new(), shape: line([0.0, 0.0], [10.0, 0.0]), host, props: vec![], made: None }
-    }
-
-    #[test]
-    fn a_wall_chip_sits_outside_the_building() {
-        // South wall of a box centred at (5, 5): chip below it.
-        let c = chip_at("wall", &line([0.0, 0.0], [10.0, 0.0]), [5.0, 5.0], 1.0);
-        assert!((c[0] - 5.0).abs() < 1e-9 && c[1] < -1.0, "{c:?}");
-        // North wall: above it.
-        let c = chip_at("wall", &line([10.0, 10.0], [0.0, 10.0]), [5.0, 5.0], 1.0);
-        assert!(c[1] > 11.0, "{c:?}");
-        // East wall: to the right.
-        let c = chip_at("support/stem-wall", &line([10.0, 0.0], [10.0, 10.0]), [5.0, 5.0], 1.0);
-        assert!(c[0] > 11.0, "{c:?}");
-    }
-
-    #[test]
-    fn an_outline_chip_sits_in_its_top_left_corner() {
-        let r = FindShape::Rect { x0: 0.0, y0: 0.0, x1: 30.0, y1: 20.0 };
-        assert_eq!(chip_at("floor/deck", &r, [0.0, 0.0], 1.0), [1.0, 19.0]);
-        assert_eq!(chip_at("member/truss", &r, [0.0, 0.0], 1.0), [15.0, 10.0]);
-    }
-
-    #[test]
-    fn close_chips_fold_into_one_badge() {
-        let g = fold(&[[0.0, 0.0], [0.5, 0.2], [10.0, 0.0], [0.2, 0.9]], 1.0);
-        assert_eq!(g.len(), 2);
-        assert_eq!(g[0].0, vec![0, 1, 3]);
-        assert_eq!(g[1].0, vec![2]);
     }
 
     #[test]
@@ -181,6 +141,24 @@ mod tests {
         assert_eq!(next_to_check(&order, &picks, Some(n(1))), None);
         // The learner's order comes first.
         assert_eq!(check_order(&finds, &[n(1)])[0], n(1));
+    }
+
+    #[test]
+    fn after_a_wall_comes_the_wall_beside_it() {
+        // Walls 1, 2, 3 in a row, a window in 1, wall 4 far off.
+        let places = [(n(1), like("wall"), [0.0, 0.0, 10.0, 0.5]), (n(2), like("wall"), [10.0, 0.0, 20.0, 0.5]), (n(3), like("wall"), [20.0, 0.0, 30.0, 0.5]), (n(4), like("wall"), [90.0, 0.0, 99.0, 0.5]), (n(5), like("filler/window"), [3.0, 0.0, 6.0, 0.5])];
+        let mut picks: Vec<FindPick> = places.iter().map(|p| FindPick::new(p.0, Status::Unchecked, "wall")).collect();
+        assert_eq!(next_beside(&places, &picks, n(1)), Some(n(2)));
+        picks[1].status = Status::Confirmed;
+        assert_eq!(next_beside(&places, &picks, n(1)), Some(n(3)));
+        for p in &mut picks[..4] {
+            p.status = Status::Confirmed;
+        }
+        assert_eq!(next_beside(&places, &picks, n(4)), Some(n(5)), "no wall is left, so the window");
+        assert_eq!(toward(&places, n(1), Way::Right), Some(n(2)), "checked or not");
+        assert_eq!(toward(&places, n(1), Way::Left), None);
+        assert_ne!(like("member/column/post"), like("member/truss"));
+        assert_eq!(like("filler/door"), like("void/opening"));
     }
 
     #[test]
