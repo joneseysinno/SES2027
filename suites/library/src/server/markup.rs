@@ -9,7 +9,7 @@ use super::service::LibraryService;
 use super::store;
 use crate::kinds;
 use crate::markup::*;
-use crate::symbol::Placed;
+use crate::symbol::{Placed, Symbols};
 
 pub(super) const MAX_POINTS: usize = 5000;
 const MAX_WORDS: usize = 2000;
@@ -151,7 +151,7 @@ pub(super) fn is_color(s: &str) -> bool {
     s.strip_prefix('#').is_some_and(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-fn check(s: &Shape) -> Result<(), String> {
+fn check(s: &Shape, known: &Symbols) -> Result<(), String> {
     let n = s.points.len();
     let fits = match s.kind {
         MarkKind::Pen | MarkKind::Highlight => (2..=MAX_POINTS).contains(&n),
@@ -159,7 +159,7 @@ fn check(s: &Shape) -> Result<(), String> {
         MarkKind::Text | MarkKind::Symbol => n == 1 || n == 2,
     };
     match &s.symbol {
-        Some(p) if s.kind == MarkKind::Symbol => p.check()?,
+        Some(p) if s.kind == MarkKind::Symbol => p.check(known)?,
         None if s.kind != MarkKind::Symbol => {}
         _ => return Err("A symbol says which one it is".into()),
     }
@@ -213,7 +213,8 @@ impl LibraryService {
             marks.push(MarkDto { id: *id, shape: node.shape(), author, made_ms: node.made_ms, changed_by, changed_ms: node.changed_ms, removed: node.removed });
         }
         marks.sort_by_key(|m| (m.made_ms, m.id));
-        Ok(PageMarks { revision: page_revision(g.as_ref(), &ids)?, can_work, marks })
+        let symbols = self.symbols_of(marks.iter().map(|m: &MarkDto| &m.shape))?.0;
+        Ok(PageMarks { revision: page_revision(g.as_ref(), &ids)?, can_work, marks, symbols })
     }
 
     /// Take a list of changes, in order. One that is refused does not hold
@@ -251,7 +252,7 @@ impl LibraryService {
                 Some(_) if here && author == Some(p.person) => Ok(()),
                 Some(_) => Err(SesError::Conflict("Another mark has that id".into())),
                 None => {
-                    check(shape).map_err(SesError::Invalid)?;
+                    check(shape, &self.symbols_of([shape])?).map_err(SesError::Invalid)?;
                     let on = store::edge_attr(kinds::MARK_ON, &[("mark", c.mark), ("filing", filing)], PAGE, &page.to_string());
                     let by = store::edge(kinds::MARK_BY, &[("mark", c.mark), ("person", p.person)]);
                     let last = store::edge(kinds::MARK_LAST, &[("mark", c.mark), ("person", p.person)]);
@@ -268,7 +269,7 @@ impl LibraryService {
             What::Edit(e) => {
                 let mut shape = node.shape();
                 e.change(&mut shape);
-                check(&shape).map_err(SesError::Invalid)?;
+                check(&shape, &self.symbols_of([&shape])?).map_err(SesError::Invalid)?;
                 node.set(&shape);
             }
             What::Remove => node.removed = true,

@@ -19,6 +19,7 @@ use super::store;
 use crate::MAX_DIRECT_BYTES;
 use crate::dto::*;
 use crate::live::{Live, Seat, Taken};
+use crate::symbol::{Kept, SaveSymbol, SymbolVersion};
 use crate::markup::{Change, Changed, MarkVersion, PageMarks, ScalesDto, SheetScales};
 
 type S = State<Arc<LibraryService>>;
@@ -46,6 +47,9 @@ pub fn router(service: Arc<LibraryService>) -> Router {
             axum::routing::put(update_product).delete(delete_product),
         )
         .route("/projects/{id}/files", get(project_files).post(file_on))
+        .route("/projects/{id}/symbols", get(symbols))
+        .route("/projects/{id}/symbols/{symbol}", axum::routing::put(save_symbol))
+        .route("/projects/{id}/symbols/{symbol}/history", get(symbol_history))
         .route("/projects/{id}/uploads", post(upload_to_project))
         .route("/projects/{id}/products", get(project_products))
         .route(
@@ -393,6 +397,28 @@ async fn marks(
     Path((id, page)): Path<(NodeRef, u32)>,
 ) -> Result<Json<PageMarks>, SesError> {
     blocking(s, move |svc| svc.marks(&p, id, page)).await
+}
+
+async fn symbols(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<Vec<Kept>>, SesError> {
+    blocking(s, move |svc| svc.symbols(&p, id)).await
+}
+
+async fn symbol_history(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, symbol)): Path<(NodeRef, NodeRef)>,
+) -> Result<Json<Vec<SymbolVersion>>, SesError> {
+    blocking(s, move |svc| svc.symbol_history(&p, project, symbol)).await
+}
+
+async fn save_symbol(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, symbol)): Path<(NodeRef, NodeRef)>,
+    Query(v): Query<ExpectVersion>,
+    Json(body): Json<SaveSymbol>,
+) -> Result<Json<Kept>, SesError> {
+    blocking(s, move |svc| svc.save_symbol(&p, project, symbol, v.version.unwrap_or(0), body)).await
 }
 
 #[derive(Deserialize)]

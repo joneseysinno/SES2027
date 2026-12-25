@@ -8,6 +8,7 @@ mod service;
 mod signals;
 mod store;
 mod stored;
+mod symbols;
 mod tiles;
 
 pub use routes::router;
@@ -26,6 +27,7 @@ pub fn register_documents(docs: &ses_ports::Documents) {
     });
     docs.register_node(ses_ports::spaces::LIBRARY_DOC, |n| crate::keys::doc(n));
     markup::register_documents(docs);
+    symbols::register_documents(docs);
 }
 
 #[cfg(test)]

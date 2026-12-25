@@ -459,6 +459,12 @@ pub mod spaces {
     // (filing, page): do not `alloc_node`. `scales.on` (scales, filing;
     // attribute `page`).
     pub const SHEET_SCALES: SpaceDecl = SpaceDecl::new(91, "sheet_scales");
+
+    // An engineering symbol someone made (ADR 0206). The screen picks the
+    // random id. `symbol.by` and `symbol.last` (symbol, person), and `symbol.for` (symbol,
+    // project) when it is kept for one project. Never deleted: placed
+    // symbols name the version they were made from.
+    pub const SHEET_SYMBOL: SpaceDecl = SpaceDecl::new(94, "sheet_symbol");
 }
 
 #[cfg(test)]

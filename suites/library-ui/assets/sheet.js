@@ -137,15 +137,24 @@ window.sesSheet = (() => {
     const pull = k.pulls && b ? far(a, b) / k.tip : 1;
     const put = ([x, y]) => [a[0] + x * pull * cos - y * sin, a[1] + x * pull * sin + y * cos];
     let deg = u * 180 / Math.PI; if (deg >= 89.5) deg -= 180; else if (deg < -90.5) deg += 180;
-    for (const p of k.parts) {
+    const top = n;
+    k.parts.forEach((p, i) => {
+      const n = el('g', { 'data-part': i }, top);
       if (p.line) {
         const d = line(p.line.points.map(put)) + (p.line.closed ? 'Z' : '');
         el('path', { ...stroke, d, fill: p.line.closed ? c : 'none', 'fill-opacity': 0.08 }, n);
+        if (p.line.arrow) { const [q, r] = p.line.points.slice(-2).map(put); el('path', { d: head(q, r, 6 + m.width * 2.5), fill: c }, n); }
         el('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': Math.max(m.width, 12 / z), 'pointer-events': 'stroke' }, n);
-        continue;
+        return;
+      }
+      if (p.circle) {
+        const o = put(p.circle.at), at = { cx: o[0], cy: o[1], r: p.circle.r * pull };
+        el('circle', { ...stroke, ...at, fill: c, 'fill-opacity': 0.08 }, n);
+        el('circle', { ...at, fill: 'none', stroke: 'transparent', 'stroke-width': Math.max(m.width, 12 / z), 'pointer-events': 'stroke' }, n);
+        return;
       }
       const w = p.words, at = put(w.at), high = w.size * 1.25, tall = high * w.rows.length;
-      if (!w.rows.length) continue;
+      if (!w.rows.length) return;
       const t = el('g', { transform: `translate(${at[0]} ${at[1]}) rotate(${deg})` }, n), back = el('rect', { fill: '#fff', 'fill-opacity': w.boxed ? 1 : 0.85 }, t);
       let wide = w.size;
       w.rows.forEach((r, i) => { const s = el('text', { x: 0, y: -tall / 2 + high * (i + 0.78), 'font-size': w.size, fill: c, 'text-anchor': 'middle', 'font-family': 'Arial, sans-serif', 'font-weight': 600 }, t); s.textContent = r; wide = Math.max(wide, s.getComputedTextLength()); });
@@ -156,7 +165,7 @@ window.sesSheet = (() => {
         const from = [Math.max(at[0] + l, Math.min(at[0] - l, b[0])), Math.max(at[1] - h / 2, Math.min(at[1] + h / 2, b[1]))];
         el('path', { ...stroke, d: line([from, b]) }, n); el('path', { d: head(from, b, 6 + m.width * 2.5), fill: c }, n);
       }
-    }
+    });
   }
   function draw() {
     if (!g) return;
@@ -196,7 +205,7 @@ window.sesSheet = (() => {
       if (!host.isConnected || !sheet) return;
       const now = { seat: 0, page: sheet.page, at: mouse, view: [-tx / z, -ty / z, (host.clientWidth - tx) / z, (host.clientHeight - ty) / z].map(r2), doing: null };
       if (drag && drag.m && drag.going) now.doing = drag.grip === undefined ? { move: { mark: drag.m.id, by: drag.by } } : { stretch: { mark: drag.m.id, points: drag.points } };
-      else if (draft && !['area', 'line', 'symbol'].includes(tool)) {
+      else if (draft && !['area', 'line', 'symbol', 'gather'].includes(tool)) {
         const from = drag && drag.free ? drag.sent || 0 : 0;
         now.doing = { draw: { n: strokes, kind: draft.kind, color: draft.color, width: draft.width, from, points: draft.points.slice(from) } };
         if (drag && drag.free) drag.sent = draft.points.length;
@@ -275,7 +284,7 @@ window.sesSheet = (() => {
     }
     const free = tool === 'pen' || tool === 'highlight';
     strokes++;
-    draft = { kind: { area: 'cloud', line: 'dimension', symbol: 'arrow' }[tool] || tool, points: free ? [p] : [p, p], text: '', color: tool === 'highlight' ? '#fdd835' : tool === 'area' || tool === 'line' ? '#2f6fed' : color, width: kindOf[tool] || 1.5 };
+    draft = { kind: { area: 'cloud', line: 'dimension', symbol: 'arrow', gather: 'cloud' }[tool] || tool, points: free ? [p] : [p, p], text: '', color: tool === 'highlight' ? '#fdd835' : ['area', 'line', 'gather'].includes(tool) ? '#2f6fed' : color, width: kindOf[tool] || 1.5 };
     start(e, { free, from: p });
   }
   function start(e, d) { drag = d; drag.pid = e.pointerId; e.preventDefault(); host.classList.toggle('panning', !!d.pan); }
@@ -331,7 +340,11 @@ window.sesSheet = (() => {
     if (!ctrl && k === 'f') { steer(); fit(); }
   }
 
+  // A mark painted anywhere, as the sheet would at `zoom`.
+  function sample(parent, m, zoom) { const was = z; z = zoom; try { return paint(m, parent); } finally { z = was; } }
+
   return {
+    sample,
     // Calls can arrive out of order: one that sets something is dropped
     // when a later one has already set it.
     take(call, turn, args) {

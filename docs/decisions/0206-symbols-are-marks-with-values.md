@@ -29,12 +29,34 @@ Decision:
   version ever shipped stays in the file and a new one never changes a sheet.
 * The first four, from aj's own sets: beam tag, size callout, snow drift,
   square footing.
+* **An engineer makes the rest.** A definition is one ledger record (space
+  94) in the same form as the file. It is for its maker, one project, or the
+  office. The maker, those who work on the project, and any engineer may
+  change it, in that order (aj: "keep history and those with permission can
+  change").
+* **Each save is a version, and a sheet keeps the one it was drawn with.**
+  The mark then offers the newer one, and taking it is a change to the mark
+  with its own history and undo. A symbol is never deleted, only no longer
+  offered. Saving is a button here, not automatic: every save is a version
+  that sheets may name.
+* **Two people saving one symbol**: the second is told, and chooses to save
+  theirs as the newest or as another symbol. The first stays in the history.
+* **A sheet carries its definitions.** Whoever may read a sheet sees its
+  symbols, even one kept for its maker alone.
+* **No formula has to be typed.** Parts are drawn at real or paper size, and
+  a part's width or height can be set by a value from a list. Words stand a
+  fixed distance on paper past the edge they follow. The formulas this writes
+  can be read and changed.
+* **Marks already on a sheet can become a symbol**, real size where the sheet
+  has a scale there.
 
 Consequences:
 
-* A symbol an engineer makes needs a home in the ledger with the same fields,
-  and a screen to draw it. The file then becomes what a new install starts
-  with. That is the next step, and it changes no placed symbol.
+* The four that come with SES are changed by copying them. They stay in the
+  file, so a sheet never waits for an install to be filled.
+* A value removed in a newer version stays with the mark, unseen, so going
+  back brings it back.
+* A symbol being made is not kept until it is saved. Leaving the page loses it.
 * These are not yet prototypes (0083): a prototype describes a thing in the
   building, and a symbol how something looks on paper. A symbol that places
   or names a real beam should point at one.

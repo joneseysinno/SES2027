@@ -24,6 +24,7 @@ The read port is `ses_ports::CatalogRead`.
 | 60 `catalog_use` | the choice | content address of the thing |
 | 90 `sheet_mark` | one mark: kind, points, words, color, width, removed | picked at random by the screen |
 | 91 `sheet_scales` | the scaled areas of one page | content address of (filing, page) |
+| 94 `sheet_symbol` | a symbol someone made: its definition, who it is for, retired | picked at random by the screen |
 
 Edges, all written by this suite:
 
@@ -39,6 +40,9 @@ Edges, all written by this suite:
 | `mark.by` | mark, person | who drew it |
 | `mark.last` | mark, person | who stored its current version |
 | `scales.on` | scales, filing (attr `page`) | the page the scales are for |
+| `symbol.by` | symbol, person | who made it |
+| `symbol.last` | symbol, person | who saved its current version |
+| `symbol.for` | symbol, project | the project it is kept for, when it is for one |
 | `sizing.uses` | use, thing, product | this thing is sized from this product |
 
 `system.has` (thing, project) is how a sizing choice finds its project. The
@@ -159,6 +163,11 @@ The project's Files page is `/projects/{id}/files`. The office catalog is
   and how one is worked out at a scale
   ([0206](../decisions/0206-symbols-are-marks-with-values.md)). To add one, add
   it to the file; to change one, add a version. The tests draw them all.
+* `suites/library/src/server/symbols.rs`: the symbols people make.
+  `GET /api/library/projects/{project}/symbols`, `PUT .../symbols/{symbol}`
+  and `GET .../symbols/{symbol}/history`. `src/symbol/make.rs` is what the
+  screen does to a definition; `library-ui/src/sheet/maker.rs` and
+  `assets/maker.js` are that screen. Its board is painted by `sheet.js`.
 * `suites/library/src/live.rs`, `server/live.rs` and
   `library-ui/src/sheet/live.rs`: who has a set open, their pointers, strokes
   as they are drawn, and following someone. In memory only
