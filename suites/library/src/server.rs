@@ -1,13 +1,16 @@
 //! Server side of the library: rules, records, and routes.
 
+mod range;
 mod routes;
 mod service;
 mod signals;
 mod store;
+mod stored;
 mod tiles;
 
 pub use routes::router;
-pub use service::LibraryService;
+pub use service::{Incoming, LibraryService, OpenFile};
+pub use stored::{StoredFile, TakenOut, stored_files, take_out};
 
 /// A filing and a stored document are each a document of their own (ADR 0120).
 pub fn register_documents(docs: &ses_ports::Documents) {

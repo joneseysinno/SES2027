@@ -1,10 +1,12 @@
 //! Typed calls to this suite's HTTP API (feature `client`).
 
 use std::fmt::Display;
+use std::time::Duration;
 
 use ses_ports::client::{ApiClient, ApiError};
 use ses_ports::{CatalogProduct, ExpectVersion, NodeRef};
 
+use crate::PIECE_BYTES;
 use crate::dto::*;
 
 pub const BASE: &str = "/api/library";
@@ -51,31 +53,72 @@ pub fn sizing(thing: impl Display) -> String {
     format!("{BASE}/things/{thing}/sizing")
 }
 
+/// Send a file in pieces, so a large one is never all in memory and a lost
+/// connection costs one piece. `read` gives the bytes at an offset, `wait`
+/// sleeps between tries, `progress` hears how much is held. Answers the
+/// transfer to name in [`upload_to_project`] or [`upload_shared`].
+pub async fn send_file(
+    api: &ApiClient,
+    size: u64,
+    mut read: impl AsyncFnMut(u64, usize) -> Result<Vec<u8>, ApiError>,
+    wait: impl AsyncFn(Duration),
+    mut progress: impl FnMut(u64),
+) -> Result<String, ApiError> {
+    let start: TransferDto = api.post(&format!("{BASE}/transfers"), &TransferStart { size }).await?;
+    let path = format!("{BASE}/transfers/{}", start.id);
+    let mut held = start.held;
+    let mut failed = 0;
+    let gave_up = loop {
+        if held == size {
+            return Ok(start.id);
+        }
+        let want = (size - held).min(PIECE_BYTES as u64) as usize;
+        let piece = match read(held, want).await {
+            Ok(piece) if piece.len() == want => piece,
+            Ok(_) => break ApiError { status: 0, message: "The file changed while it was being sent. Choose it again.".into() },
+            Err(e) => break e,
+        };
+        match api.patch_bytes::<TransferDto>(&format!("{path}?offset={held}"), piece).await {
+            Ok(now) => {
+                (held, failed) = (now.held, 0);
+                progress(held);
+            }
+            // The server was out of reach, or holds more than we heard of:
+            // ask it where to go on.
+            Err(e) if (matches!(e.status, 0 | 409) || e.status >= 500) && failed < TRIES => {
+                failed += 1;
+                wait(Duration::from_secs(1 << failed)).await;
+                if let Ok(now) = api.get::<TransferDto>(&path).await {
+                    held = now.held;
+                }
+            }
+            Err(e) => break e,
+        }
+    };
+    let _ = api.delete(&path).await;
+    Err(gave_up)
+}
+
+/// About a minute in all.
+const TRIES: u32 = 5;
+
 pub async fn upload_to_project(
     api: &ApiClient,
     project: NodeRef,
     meta: &UploadMeta,
-    bytes: Vec<u8>,
+    transfer: &str,
 ) -> Result<ProjectFile, ApiError> {
-    api.post_raw(
-        &upload_path(&format!("{BASE}/projects/{project}/uploads"), meta),
-        "application/octet-stream",
-        bytes,
-    )
-    .await
+    let path = upload_path(&format!("{BASE}/projects/{project}/uploads"), meta);
+    api.post_raw(&format!("{path}&transfer={transfer}"), "application/octet-stream", Vec::new()).await
 }
 
 pub async fn upload_shared(
     api: &ApiClient,
     meta: &UploadMeta,
-    bytes: Vec<u8>,
+    transfer: &str,
 ) -> Result<DocDto, ApiError> {
-    api.post_raw(
-        &upload_path(&format!("{BASE}/uploads"), meta),
-        "application/octet-stream",
-        bytes,
-    )
-    .await
+    let path = upload_path(&format!("{BASE}/uploads"), meta);
+    api.post_raw(&format!("{path}&transfer={transfer}"), "application/octet-stream", Vec::new()).await
 }
 
 pub async fn file_on(

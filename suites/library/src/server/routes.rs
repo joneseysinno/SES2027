@@ -2,20 +2,21 @@
 
 use std::sync::Arc;
 
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
-use axum::http::header;
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use serde::Deserialize;
 use ses_ports::http::{blocking, blocking_raw};
+use ses_ports::blobs::UploadId;
 use ses_ports::{CatalogProduct, ExpectVersion, NodeRef, Principal, SesError};
 
-use super::LibraryService;
+use super::range::{self, Wanted};
+use super::{Incoming, LibraryService};
 use super::store;
-use crate::MAX_FILE_BYTES;
+use crate::MAX_DIRECT_BYTES;
 use crate::dto::*;
 
 type S = State<Arc<LibraryService>>;
@@ -25,6 +26,11 @@ pub fn router(service: Arc<LibraryService>) -> Router {
     Router::new()
         .route("/docs", get(list_docs))
         .route("/uploads", post(upload_shared))
+        .route("/transfers", post(begin_transfer))
+        .route(
+            "/transfers/{id}",
+            get(get_transfer).patch(append_transfer).delete(cancel_transfer),
+        )
         .route("/docs/{id}", get(get_doc).patch(update_doc))
         .route("/docs/{id}/file", get(open_doc))
         .route("/docs/{id}/sheets", get(doc_sheets))
@@ -48,7 +54,7 @@ pub fn router(service: Arc<LibraryService>) -> Router {
             "/things/{id}/sizing",
             get(get_sizing).put(set_sizing).delete(clear_sizing),
         )
-        .layer(axum::extract::DefaultBodyLimit::max(MAX_FILE_BYTES))
+        .layer(axum::extract::DefaultBodyLimit::max(MAX_DIRECT_BYTES))
         .with_state(service)
 }
 
@@ -76,9 +82,18 @@ struct UploadQuery {
     file_tags: String,
     #[serde(default)]
     note: String,
+    /// The bytes came in pieces before; the body is empty.
+    transfer: Option<String>,
 }
 
 impl UploadQuery {
+    fn incoming(&self, body: Bytes) -> Result<Incoming, SesError> {
+        match &self.transfer {
+            Some(id) => Ok(Incoming::Transfer(id.parse()?)),
+            None => Ok(Incoming::Bytes(body.to_vec())),
+        }
+    }
+
     fn meta(&self) -> UploadMeta {
         UploadMeta {
             filename: self.filename.clone(),
@@ -107,8 +122,8 @@ async fn upload_shared(
     body: Bytes,
 ) -> Result<(StatusCode, Json<DocDto>), SesError> {
     let meta = q.meta();
-    let bytes = body.to_vec();
-    let out = blocking_raw(s, move |svc| svc.upload_shared(&p, &meta, bytes)).await?;
+    let from = q.incoming(body)?;
+    let out = blocking_raw(s, move |svc| svc.upload_shared(&p, &meta, from)).await?;
     Ok((StatusCode::CREATED, Json(out)))
 }
 
@@ -135,16 +150,99 @@ async fn open_doc(
     State(s): S,
     Extension(p): Who,
     Path(id): Path<NodeRef>,
+    asked: HeaderMap,
 ) -> Result<Response, SesError> {
-    let (name, media, bytes) = blocking_raw(s, move |svc| svc.open(&p, id)).await?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, media),
-            (header::CONTENT_DISPOSITION, store::disposition(&name)),
-        ],
-        bytes,
-    )
-        .into_response())
+    let file = blocking_raw(s.clone(), move |svc| svc.open(&p, id)).await?;
+    // The bytes under one hash never change, so the hash is the tag.
+    let tag = format!("\"{}\"", file.sha256);
+    let (status, part) = match range::wanted(&asked, &tag, file.size) {
+        Wanted::Unchanged => {
+            return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, tag)]).into_response());
+        }
+        Wanted::Nowhere => {
+            let size = format!("bytes */{}", file.size);
+            return Ok((StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, size)]).into_response());
+        }
+        Wanted::Whole => (StatusCode::OK, 0..file.size),
+        Wanted::Part(part) => (StatusCode::PARTIAL_CONTENT, part),
+    };
+    let mut answer = Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, &file.media)
+        .header(header::CONTENT_DISPOSITION, store::disposition(&file.filename))
+        // The type is what the uploader said. A browser must not guess
+        // another and run it.
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::ETAG, tag)
+        .header(header::CONTENT_LENGTH, part.end - part.start);
+    if status == StatusCode::PARTIAL_CONTENT {
+        let place = format!("bytes {}-{}/{}", part.start, part.end - 1, file.size);
+        answer = answer.header(header::CONTENT_RANGE, place);
+    }
+    // A piece at a time, so a large file is never all in memory.
+    let file = Arc::new(file);
+    let pieces = futures_util::stream::try_unfold(part, move |left| {
+        let (s, file) = (s.clone(), file.clone());
+        async move {
+            if left.is_empty() {
+                return Ok(None);
+            }
+            let (from, len) = (left.start, (left.end - left.start).min(1 << 20));
+            let piece = blocking_raw(s, move |svc| svc.read_part(&file, from, len)).await?;
+            if piece.len() as u64 != len {
+                return Err(SesError::Internal("the stored file is shorter than its record".into()));
+            }
+            Ok(Some((Bytes::from(piece), from + len..left.end)))
+        }
+    });
+    answer
+        .body(Body::from_stream(pieces))
+        .map_err(|e| SesError::Internal(e.to_string()))
+}
+
+async fn begin_transfer(
+    State(s): S,
+    Extension(p): Who,
+    Json(body): Json<TransferStart>,
+) -> Result<(StatusCode, Json<TransferDto>), SesError> {
+    let out = blocking_raw(s, move |svc| svc.begin_transfer(&p, body.size)).await?;
+    Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn get_transfer(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<String>,
+) -> Result<Json<TransferDto>, SesError> {
+    let id: UploadId = id.parse()?;
+    blocking(s, move |svc| svc.transfer(&p, id)).await
+}
+
+#[derive(Deserialize)]
+struct Offset {
+    offset: u64,
+}
+
+async fn append_transfer(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<String>,
+    Query(at): Query<Offset>,
+    body: Bytes,
+) -> Result<Json<TransferDto>, SesError> {
+    let id: UploadId = id.parse()?;
+    blocking(s, move |svc| svc.append_transfer(&p, id, at.offset, &body)).await
+}
+
+async fn cancel_transfer(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<String>,
+) -> Result<StatusCode, SesError> {
+    let id: UploadId = id.parse()?;
+    blocking_raw(s, move |svc| svc.cancel_transfer(&p, id)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn doc_sheets(
@@ -230,8 +328,8 @@ async fn upload_to_project(
     body: Bytes,
 ) -> Result<(StatusCode, Json<ProjectFile>), SesError> {
     let meta = q.meta();
-    let bytes = body.to_vec();
-    let out = blocking_raw(s, move |svc| svc.upload_to_project(&p, id, &meta, bytes)).await?;
+    let from = q.incoming(body)?;
+    let out = blocking_raw(s, move |svc| svc.upload_to_project(&p, id, &meta, from)).await?;
     Ok((StatusCode::CREATED, Json(out)))
 }
 

@@ -4,16 +4,17 @@
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
-use ses_graph::LEDGER_DIR;
+use ses_graph::{GraphDb, LEDGER_DIR};
 use ses_graph::keys::{self, LedgerKey, RecoveryCode, Replaced};
 
 use crate::config::Config;
+use crate::files;
 
 const HELP: &str = "\
 ses-server keys <command>, with the server stopped and SES_KEY_FILE set:
   new              write a new key to SES_KEY_FILE
-  encrypt          encrypt the ledger with it and print a recovery code
-  decrypt          turn the ledger back into a plain one
+  encrypt          encrypt the ledger and the files with it and print a recovery code
+  decrypt          turn the ledger and the files back into plain ones
   change OLD_FILE  lock the ledger with SES_KEY_FILE in place of OLD_FILE
   recovery-code    make and print a new recovery code
   recover          the key file is lost: type the recovery code, and lock the
@@ -45,29 +46,41 @@ pub fn run(config: &Config, args: &[String], input: &mut dyn BufRead) -> Result<
         .map_err(|e| format!("stop the server first: {} is in use ({e})", config.addr))?;
     let key = LedgerKey::read(key_path(config)?).map_err(text)?;
     match args.as_slice() {
+        // The ledger is done and the files perhaps not: a run was stopped, or
+        // the ledger was encrypted before there was a file store.
+        ["encrypt"] if data_dir.join(LEDGER_DIR).exists() && GraphDb::open_with(data_dir, Some(&key)).is_ok() => {
+            Ok(match files::seal(data_dir, &key)? {
+                none if none.is_empty() => "The ledger and its files are encrypted already.\n".into(),
+                did => format!("The ledger was encrypted already.\n{did}"),
+            })
+        }
         ["encrypt"] => match keys::encrypt(data_dir, &key).map_err(text)? {
+            // The code goes out even when the files fail: it is shown once.
             Replaced::Done { kept, code } => Ok(format!(
                 "The ledger is encrypted, and every record matches the old one.\n{}\
                  The old ledger is still readable by anyone, at {}.\n\
                  Start the server, check your work, then delete that folder and old backups.\n",
                 code.map(|code| keep(&code)).unwrap_or_default(),
                 kept.display()
-            )),
+            ) + &sealed(data_dir, &key)),
             Replaced::Finished => Ok("Finished what an earlier run began: the new ledger is in \
                  place.\nIts recovery code was never shown. Make one with: \
                  ses-server keys recovery-code\n"
-                .into()),
+                .to_string()
+                + &sealed(data_dir, &key)),
         },
-        ["decrypt"] => match keys::decrypt(data_dir, &key).map_err(text)? {
-            Replaced::Done { kept, .. } => Ok(format!(
-                "The ledger is plain again. Unset SES_KEY_FILE before you start the server.\n\
-                 The encrypted one is kept at {}.\n",
-                kept.display()
-            )),
-            Replaced::Finished => {
-                Ok("Finished what an earlier run began: the new ledger is in place.\n".into())
-            }
-        },
+        ["decrypt"] => {
+            // The files first: their key is in the ledger.
+            let files = if data_dir.join(LEDGER_DIR).exists() { files::unseal(data_dir, &key)? } else { String::new() };
+            Ok(match keys::decrypt(data_dir, &key).map_err(text)? {
+                Replaced::Done { kept, .. } => format!(
+                    "{files}The ledger is plain again. Unset SES_KEY_FILE before you start the server.\n\
+                     The encrypted one is kept at {}.\n",
+                    kept.display()
+                ),
+                Replaced::Finished => "Finished what an earlier run began: the new ledger is in place.\n".into(),
+            })
+        }
         ["change", old] => {
             let old = LedgerKey::read(Path::new(old)).map_err(text)?;
             keys::change(data_dir, &old, &key).map_err(text)?;
@@ -91,6 +104,13 @@ pub fn run(config: &Config, args: &[String], input: &mut dyn BufRead) -> Result<
     }
 }
 
+/// What became of the files once the ledger is encrypted.
+fn sealed(data_dir: &Path, key: &LedgerKey) -> String {
+    files::seal(data_dir, key).unwrap_or_else(|e| {
+        format!("The FILES are not all encrypted yet: {e}\nRun ses-server keys encrypt again to go on.\n")
+    })
+}
+
 /// The code, and what it is for.
 pub fn keep(code: &RecoveryCode) -> String {
     format!(
@@ -101,13 +121,20 @@ pub fn keep(code: &RecoveryCode) -> String {
     )
 }
 
+/// The key in `SES_KEY_FILE`, if that is set.
+pub(crate) fn read(config: &Config) -> Result<Option<LedgerKey>, String> {
+    if config.key_file.is_none() {
+        return Ok(None);
+    }
+    LedgerKey::read(key_path(config)?).map(Some).map_err(text)
+}
+
 /// The key the server starts with. A ledger that does not exist yet gets a
 /// recovery code, to be shown once it does.
 pub fn for_start(config: &Config) -> Result<(Option<LedgerKey>, Option<RecoveryCode>), String> {
-    if config.key_file.is_none() {
+    let Some(key) = read(config)? else {
         return Ok((None, None));
-    }
-    let key = LedgerKey::read(key_path(config)?).map_err(text)?;
+    };
     if config.data_dir.join(LEDGER_DIR).exists() {
         return Ok((Some(key), None));
     }
@@ -128,7 +155,7 @@ fn key_path(config: &Config) -> Result<&Path, String> {
 }
 
 /// `path` without links, also when its last part does not exist yet.
-fn absolute(path: &Path) -> PathBuf {
+pub(crate) fn absolute(path: &Path) -> PathBuf {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     if let Ok(found) = path.canonicalize() {
         return found;
@@ -146,7 +173,6 @@ fn text(error: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ses_graph::GraphDb;
     use ses_ports::{Graph as _, NodeRef, Op, SpaceDecl};
 
     struct Setup {
