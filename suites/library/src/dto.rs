@@ -20,6 +20,17 @@ pub struct DocDto {
     pub can_edit: bool,
 }
 
+/// The pages of a PDF, and how to ask for them in tiles (ADR 0195).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SheetsDto {
+    /// Width and height of each page in points (1/72 in), as shown.
+    pub pages: Vec<[f64; 2]>,
+    /// A tile's side, pixels.
+    pub tile: u32,
+    /// Dots per inch of paper at each zoom level.
+    pub dpi: Vec<f64>,
+}
+
 /// One document as a project has it filed, plus the project's own tags.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectFile {

@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use ses_plan_read::tiles as sheet_tiles;
 use ses_ports::blobs::{BlobHash, BlobStore, StoredBlob, UploadId};
 use ses_ports::{
     CatalogProduct, CatalogQuantity, CatalogRead, Graph, GraphExt, NodeRef,
@@ -15,6 +16,7 @@ use ses_ports::{
 };
 
 use super::store::{self, BlobNode, DocNode, FilingNode, ProductNode, UseNode, ValueNode};
+use super::tiles::TileCache;
 use crate::dto::*;
 use crate::filter::{query_matches, tags_match};
 use crate::kinds;
@@ -23,6 +25,7 @@ pub struct LibraryService {
     pub(super) graph: Arc<dyn Graph>,
     work: Arc<dyn ProjectWork>,
     blobs: Arc<dyn BlobStore>,
+    pub(super) tiles: TileCache,
 }
 
 /// Where the bytes of a new file come from.
@@ -55,7 +58,7 @@ enum Held {
 
 impl LibraryService {
     pub fn new(graph: Arc<dyn Graph>, work: Arc<dyn ProjectWork>, blobs: Arc<dyn BlobStore>) -> Self {
-        Self { graph, work, blobs }
+        Self { graph, work, blobs, tiles: TileCache::default() }
     }
 
     /// Begin to send a file in pieces.
@@ -299,24 +302,57 @@ impl LibraryService {
     /// The original, to be read in parts with [`Self::read_part`].
     pub fn open(&self, p: &Principal, id: NodeRef) -> SesResult<OpenFile> {
         let doc = self.require_doc(p, id)?;
-        let blob = self
-            .graph
-            .follow(&id, kinds::STORES, "blob")?
-            .ok_or_else(|| SesError::NotFound("That document has no file".into()))?;
-        let stored: BlobNode = self
-            .graph
-            .get_record(&blob)?
-            .ok_or_else(|| SesError::NotFound("That document has no file".into()))?;
-        let held = match stored.bytes {
-            Some(bytes) => Held::Ledger(bytes),
-            None => Held::Store(stored.sha256.parse()?),
-        };
+        let held = self.held(self.blob_of(id)?)?;
         Ok(OpenFile {
             filename: doc.filename,
             media: doc.media,
             sha256: doc.sha256,
             size: doc.byte_len,
             held,
+        })
+    }
+
+    /// The pages of a PDF, for a screen that draws them in tiles (ADR 0195).
+    pub fn sheets(&self, p: &Principal, id: NodeRef) -> SesResult<SheetsDto> {
+        self.require_doc(p, id)?;
+        let bytes = self.blob_bytes(self.blob_of(id)?)?;
+        Ok(SheetsDto {
+            pages: sheet_tiles::page_sizes(&bytes).map_err(SesError::Invalid)?,
+            tile: sheet_tiles::TILE,
+            dpi: (0..sheet_tiles::LEVELS).map(sheet_tiles::dpi).collect(),
+        })
+    }
+
+    /// One tile of a page as a PNG. Who may read is asked every time, also
+    /// for a tile already drawn.
+    pub fn tile(&self, p: &Principal, id: NodeRef, page: u32, level: u32, at: [u32; 2]) -> SesResult<Arc<Vec<u8>>> {
+        self.require_doc(p, id)?;
+        let blob = self.blob_of(id)?;
+        self.tiles.tile(blob, page, level, at, || self.blob_bytes(blob))
+    }
+
+    fn blob_of(&self, doc: NodeRef) -> SesResult<NodeRef> {
+        self.graph
+            .follow(&doc, kinds::STORES, "blob")?
+            .ok_or_else(|| SesError::NotFound("That document has no file".into()))
+    }
+
+    /// The whole file at once, for the reader that draws it.
+    fn blob_bytes(&self, blob: NodeRef) -> SesResult<Vec<u8>> {
+        match self.held(blob)? {
+            Held::Store(hash) => self.blobs.read_all(&hash),
+            Held::Ledger(bytes) => Ok(bytes),
+        }
+    }
+
+    fn held(&self, blob: NodeRef) -> SesResult<Held> {
+        let stored: BlobNode = self
+            .graph
+            .get_record(&blob)?
+            .ok_or_else(|| SesError::NotFound("That document has no file".into()))?;
+        Ok(match stored.bytes {
+            Some(bytes) => Held::Ledger(bytes),
+            None => Held::Store(stored.sha256.parse()?),
         })
     }
 

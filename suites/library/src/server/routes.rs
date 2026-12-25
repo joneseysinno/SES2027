@@ -33,6 +33,8 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         )
         .route("/docs/{id}", get(get_doc).patch(update_doc))
         .route("/docs/{id}/file", get(open_doc))
+        .route("/docs/{id}/sheets", get(doc_sheets))
+        .route("/docs/{id}/sheets/{page}/{level}/{x}/{y}", get(doc_tile))
         .route(
             "/docs/{id}/products",
             get(doc_products).post(create_product),
@@ -241,6 +243,23 @@ async fn cancel_transfer(
     let id: UploadId = id.parse()?;
     blocking_raw(s, move |svc| svc.cancel_transfer(&p, id)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn doc_sheets(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<SheetsDto>, SesError> {
+    blocking(s, move |svc| svc.sheets(&p, id)).await
+}
+
+async fn doc_tile(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, page, level, x, y)): Path<(NodeRef, u32, u32, u32, u32)>,
+) -> Result<Response, SesError> {
+    let png = blocking_raw(s, move |svc| svc.tile(&p, id, page, level, [x, y])).await?;
+    Ok(([(header::CONTENT_TYPE, "image/png")], png.as_ref().clone()).into_response())
 }
 
 async fn doc_products(

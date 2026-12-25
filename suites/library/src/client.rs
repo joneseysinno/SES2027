@@ -23,6 +23,16 @@ pub fn doc_file(id: impl Display) -> String {
     format!("{BASE}/docs/{id}/file")
 }
 
+/// The pages of a PDF: `SheetsDto`.
+pub fn doc_sheets(id: impl Display) -> String {
+    format!("{BASE}/docs/{id}/sheets")
+}
+
+/// One tile of a page as a PNG. Pages count from 1, tiles from the top left.
+pub fn doc_tile(id: impl Display, page: u32, level: u32, x: u32, y: u32) -> String {
+    format!("{BASE}/docs/{id}/sheets/{page}/{level}/{x}/{y}")
+}
+
 pub fn doc_products(id: impl Display) -> String {
     format!("{BASE}/docs/{id}/products")
 }

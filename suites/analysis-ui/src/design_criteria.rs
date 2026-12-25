@@ -202,6 +202,18 @@ pub fn DesignCriteriaWorkbench() -> Element {
 }
 
 pub(super) const SHEET_CSS: &str = r#"
+.in-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 8px; }
+.in-figs figure { margin: 0; min-width: 0; }
+.in-figs figcaption { font-size: 11px; line-height: 1.45; color: var(--muted); text-align: center; margin-top: 2px; }
+.in-pair { container: pair / inline-size; }
+.in-row { display: flex; flex-direction: column; gap: 10px; }
+@container pair (min-width: 600px) {
+  .in-row { flex-direction: row; align-items: flex-start; }
+  .in-row > .pod-wide { flex: 1 1 0; position: sticky; top: 0; }
+  .in-row > .pod-inputs { flex: 0 0 21.5rem; margin: 0; }
+}
+.at { border-radius: 6px; transition: background .12s; }
+.at.lit { background: var(--accent-tint, rgba(43,108,176,.10)); }
 /* A figure's table has a column for every surface: twelve in load case B. */
 .code-table { overflow-x: auto; }
 .code-table table { font-size: 11px; }
@@ -341,6 +353,8 @@ pub fn SiteCriteriaWorkbench() -> Element {
     };
 
     let preview = use_sheet(generation, move || evaluate_site_sheet(&save.criteria()));
+    let wind_entry = super::wind_inputs::use_entry(save, generation);
+    let wind_pictures = use_sheet(generation, move || ses_criteria::wind_input_views::input_pictures(&save.criteria(), ses_criteria::WIND_BUILDING_ID, ""));
     let c_now = save.criteria();
     let proposals = data_sheet
         .as_ref()
@@ -579,7 +593,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                     }
                 }
             }
-            {super::wind_inputs::site_wind_pod(super::wind_inputs::Entry { save, generation }, &c, &ses_criteria::wind_inputs::code_values(&c), false)}
+            {super::wind_inputs::site_wind_pod(wind_entry, &c, &ses_criteria::wind_inputs::code_values(&c), &wind_pictures(), false)}
             Pod { collapsible: true, stack: true, title: "Seismic",
                 p { class: "muted", "Look the values up for the address, Risk Category and site class above in the adopted edition, or type them. A lookup replaces what is typed. ASCE 7-16 works SDS and SD1 from SS and S1; ASCE 7-22 needs SDS and SD1 (or SMS and SM1) from the ASCE Hazard Tool." }
                 Commands {

@@ -6,6 +6,7 @@ mod service;
 mod signals;
 mod store;
 mod stored;
+mod tiles;
 
 pub use routes::router;
 pub use service::{Incoming, LibraryService, OpenFile};

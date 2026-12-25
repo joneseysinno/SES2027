@@ -63,6 +63,9 @@ is the same document.
 * A product's kind, when set, must be a kind already in the library
   (`member/joist`). The path is an attribute of `product.is`; the edge is
   the reference. A quantity stores the amount as text (`9.50` stays `9.50`).
+* A PDF is shown in tiles: `GET /api/library/docs/{id}/sheets` gives the page
+  sizes and `.../sheets/{page}/{level}/{x}/{y}` one PNG
+  ([ADR 0195](../decisions/0195-sheets-are-served-in-tiles.md)).
 * Incomplete is allowed: a product may have no page and no quantities yet.
   A missing designation, a quantity without a number, or a kind that is not
   in the library is refused.

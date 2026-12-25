@@ -6913,6 +6913,7 @@ dependencies = [
  "serde_json",
  "ses-blobs",
  "ses-graph",
+ "ses-plan-read",
  "ses-ports",
  "ses-system",
  "suite-project",

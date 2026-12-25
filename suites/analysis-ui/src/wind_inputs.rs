@@ -8,13 +8,16 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
+use ses_calc::sketch::View;
+use ses_calc_ui::{SketchView, go_to_input};
 use ses_criteria::geometry::{Axis, Block, RoofForm};
 use ses_criteria::topo::Shape;
+use ses_criteria::wind_input_views::{InputPictures, paths as p};
 use ses_criteria::wind_inputs::{BlockWindEntry, Collects, Place, Topography, Torsion, WindComponent, WindEntered};
 use ses_criteria::{DesignCriteria, WindExposure, WindMethod};
 use ses_ui::{
     Button, CellKind, CellValue, Choice, Citation, Commands, EngineerInput, InputTable, InfoMore, Inputs, Pod, SLOPE_UNIT, TableCell, TableColumn, TableEdit,
-    TableRow, Wide, bump_generation, project_path, use_project_scope,
+    TableRow, Wide, bump_generation, input_id, project_path, use_project_scope,
 };
 
 use super::criteria_save::ProjectCriteriaSave;
@@ -25,6 +28,12 @@ use super::geometry_criteria::new_block;
 pub(super) struct Entry {
     pub save: ProjectCriteriaSave,
     pub generation: Signal<u64>,
+    /// The input in hand: its box and its place on the picture light up.
+    lit: Signal<Option<String>>,
+}
+
+pub(super) fn use_entry(save: ProjectCriteriaSave, generation: Signal<u64>) -> Entry {
+    Entry { save, generation, lit: use_signal(|| None) }
 }
 
 impl Entry {
@@ -36,6 +45,81 @@ impl Entry {
     /// A blank clears it; a number is kept when it is more than zero.
     fn above_zero(self, set: fn(&mut DesignCriteria, Option<f64>)) -> EventHandler<Option<f64>> {
         EventHandler::new(move |v: Option<f64>| self.edit(|c| set(c, v.filter(|v| *v > 0.0))))
+    }
+}
+
+/// The box of the input at `path`: the pictures light the item that shows it.
+#[component]
+fn At(path: String, lit: Signal<Option<String>>, children: Element) -> Element {
+    let on = lit.read().as_deref() == Some(path.as_str());
+    let (enter, focus) = (path.clone(), path.clone());
+    rsx! {
+        div { id: input_id(&path), class: if on { "at lit" } else { "at" },
+            onmouseenter: move |_| lit.set(Some(enter.clone())),
+            onfocusin: move |_| lit.set(Some(focus.clone())),
+            {children}
+        }
+    }
+}
+
+/// The pictures of a group of inputs, over its boxes. A click on a size goes
+/// to its box.
+#[component]
+fn Figures(views: Vec<View>, lit: Signal<Option<String>>) -> Element {
+    rsx! {
+        Wide {
+            div { class: "in-figs",
+                for v in views {
+                    figure { key: "{v.id}",
+                        SketchView {
+                            sketch: v.sketch,
+                            highlight: lit(),
+                            on_pick: move |path: String| {
+                                lit.set(Some(path.clone()));
+                                go_to_input(&path);
+                            },
+                            on_point: move |path: Option<String>| if path.is_some() { lit.set(path) },
+                        }
+                        figcaption { "{v.title}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The pictures of a group beside its boxes where the page has the width, and
+/// over them where it has not. Beside, they stay in sight down a long list.
+#[component]
+fn Pictured(views: Vec<View>, lit: Signal<Option<String>>, children: Element) -> Element {
+    rsx! {
+        div { class: "in-pair",
+            div { class: "in-row",
+                Figures { views, lit }
+                {children}
+            }
+        }
+    }
+}
+
+/// The loaded building beside the sizes that make it, for a screen that has
+/// no room for the results: every face's pressure, or every zone's.
+pub(super) fn body_pod(e: Entry, pics: &InputPictures, mut part: Signal<String>, title: &str) -> Element {
+    if pics.body.is_empty() {
+        return rsx! {};
+    }
+    let parts: Vec<Choice> = pics.parts.iter().map(|(id, name)| Choice::new(id.clone(), name.clone())).collect();
+    rsx! {
+        Pod { collapsible: true, stack: true, title: title.to_string(),
+            if parts.len() > 1 {
+                Inputs {
+                    EngineerInput { label: "Part shown", choice: Some(pics.part.clone()), choices: parts,
+                        summary: "Which part of the building the drawing is of. It changes nothing in the calculation.",
+                        on_choice: move |v: String| part.set(v) }
+                }
+            }
+            Figures { views: pics.body.clone(), lit: e.lit }
+        }
     }
 }
 
@@ -188,7 +272,7 @@ fn edit_blocks(c: &mut DesignCriteria, edit: TableEdit) {
 
 /// The building. A simple house is a list of boxes; one with several roof
 /// heights is a table of its parts.
-pub(super) fn building_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>) -> Element {
+pub(super) fn building_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, pics: &InputPictures) -> Element {
     let project = use_project_scope().map(|s| s()).unwrap_or_default();
     let parts = project_path(&project, "drafting/parts");
     // Heels and sides that differ live only in the parts; retyping blocks
@@ -202,8 +286,11 @@ pub(super) fn building_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String,
     rsx! {
         Pod { collapsible: true, stack: true, title: "Building",
             if simple {
-                OnePart { e, block: one, h, h_code }
+                Pictured { views: pics.building.clone(), lit: e.lit,
+                    OnePart { e, block: one, h, h_code }
+                }
             } else {
+                Figures { views: pics.building.clone(), lit: e.lit }
                 {parts_table(e, c, typed)}
             }
             if !typed {
@@ -296,22 +383,22 @@ fn OnePart(e: Entry, block: Option<Block>, h: Option<f64>, h_code: Option<f64>) 
     let flat = b.roof == RoofForm::Flat;
     rsx! {
         Inputs {
-            EngineerInput { label: "Length, east-west", unit: "ft", value: size(b.length), placeholder: "needed", on_value: number("length") }
-            EngineerInput { label: "Width, north-south", unit: "ft", value: size(b.width), placeholder: "needed", on_value: number("width") }
-            EngineerInput { label: "Eave height", unit: "ft", value: size(b.eave_ft), placeholder: "needed", summary: "Above grade.", on_value: number("eave") }
+            At { path: "/building/blocks/0/length", lit: e.lit, EngineerInput { label: "Length, east-west", unit: "ft", value: size(b.length), placeholder: "needed", on_value: number("length") } }
+            At { path: "/building/blocks/0/width", lit: e.lit, EngineerInput { label: "Width, north-south", unit: "ft", value: size(b.width), placeholder: "needed", on_value: number("width") } }
+            At { path: "/building/blocks/0/eave_ft", lit: e.lit, EngineerInput { label: "Eave height", unit: "ft", value: size(b.eave_ft), placeholder: "needed", summary: "Above grade.", on_value: number("eave") } }
             EngineerInput { label: "Roof", choice: Some(b.roof.id().to_string()), choices: RoofForm::ALL.iter().map(|r| Choice::new(r.id(), r.label())).collect::<Vec<_>>(), on_choice: choice("roof") }
             if !flat {
-                EngineerInput { label: "Pitch", unit: SLOPE_UNIT, value: Some(b.pitch), summary: "Rise in 12: 6:12, 6, or an angle like 26.57deg.", on_value: number("pitch") }
+                At { path: "/building/blocks/0/pitch", lit: e.lit, EngineerInput { label: "Pitch", unit: SLOPE_UNIT, value: Some(b.pitch), summary: "Rise in 12: 6:12, 6, or an angle like 26.57deg.", on_value: number("pitch") } }
                 EngineerInput { label: "Ridge runs", choice: Some(if b.ridge == Axis::X { "x" } else { "y" }.to_string()), choices: vec![Choice::new("x", "East-west"), Choice::new("y", "North-south")], summary: "For a single slope, its high edge.", on_choice: choice("ridge") }
             }
-            EngineerInput { label: "Mean roof height h", unit: "ft", value: h, optional: true, disabled: !exists,
+            At { path: p::H, lit: e.lit, EngineerInput { label: "Mean roof height h", unit: "ft", value: h, optional: true, disabled: !exists,
                 placeholder: h_code.map(shown).unwrap_or_else(|| "auto".into()),
                 summary: "Blank: worked from the eave, pitch and span. Type one to use it instead.",
                 refs: asce("26.2", "Mean roof height"),
-                on_value: move |v: Option<f64>| e.edit(|c| set_block_wind(c, 0, "h", CellValue::Number(v))) }
-            EngineerInput { label: "Stories", value: Some(b.stories as f64), integer: true, plain: true, on_value: number("stories") }
-            EngineerInput { label: "Roof overhang", unit: "ft", value: Some(b.eave_overhang()), summary: "The same on all sides here. Draw the building for sides that differ.", on_value: number("overhang") }
-            EngineerInput { label: "Parapet height", unit: "ft", value: Some(b.parapet_ft), on_value: number("parapet") }
+                on_value: move |v: Option<f64>| e.edit(|c| set_block_wind(c, 0, "h", CellValue::Number(v))) } }
+            At { path: "/building/blocks/0/stories", lit: e.lit, EngineerInput { label: "Stories", value: Some(b.stories as f64), integer: true, plain: true, on_value: number("stories") } }
+            At { path: "/building/blocks/0/overhang", lit: e.lit, EngineerInput { label: "Roof overhang", unit: "ft", value: Some(b.eave_overhang()), summary: "The same on all sides here. Draw the building for sides that differ.", on_value: number("overhang") } }
+            At { path: "/building/blocks/0/parapet_ft", lit: e.lit, EngineerInput { label: "Parapet height", unit: "ft", value: Some(b.parapet_ft), on_value: number("parapet") } }
         }
     }
 }
@@ -323,13 +410,13 @@ fn shown(v: f64) -> String {
 
 // ---- the site ----
 
-fn exposure_side(e: Entry, label: &'static str, now: Option<WindExposure>, set: fn(&mut DesignCriteria, Option<WindExposure>)) -> Element {
+fn exposure_side(e: Entry, path: &'static str, label: &'static str, now: Option<WindExposure>, set: fn(&mut DesignCriteria, Option<WindExposure>)) -> Element {
     rsx! {
-        EngineerInput {
+        At { path, lit: e.lit, EngineerInput {
             label, choice: Some(now.map(|x| x.id().to_string()).unwrap_or_default()), choices: exposures(Some("site's")),
             refs: asce("26.7.4", "Exposure requirements"),
             on_choice: move |v: String| e.edit(|c| set(c, (!v.is_empty()).then(|| WindExposure::from_id(&v)))),
-        }
+        } }
     }
 }
 
@@ -337,69 +424,73 @@ fn exposure_side(e: Entry, label: &'static str, now: Option<WindExposure>, set: 
 /// for any building there. Site criteria and both wind sheets show this one
 /// list, and it is one set of values. `elevation` is left out where the page
 /// asks for it elsewhere.
-pub(super) fn site_wind_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, elevation: bool) -> Element {
+pub(super) fn site_wind_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, pics: &InputPictures, elevation: bool) -> Element {
     let save = e.save;
     let hill = c.wind_building.topography;
     rsx! {
         Pod { collapsible: true, stack: true, title: "Wind at the site (ASCE 7 Ch. 26)",
-            Inputs {
-                EngineerInput { label: "Basic wind speed V", unit: "mph", value: Some(c.wind_site.wind_speed_mph),
-                    summary: "3-second gust at 33 ft for this Risk Category, from the adopted edition's map.",
-                    refs: asce("26.5", "Basic wind speed"),
-                    uses: save.uses("/wind_site/wind_speed_mph"),
-                    on_value: move |v: Option<f64>| if let Some(v) = v { e.edit(|c| c.wind_site.wind_speed_mph = v) } }
-                EngineerInput { label: "Exposure category",
-                    choice: Some(c.wind_site.wind_exposure.id().to_string()), choices: exposures(None),
-                    summary: "The ground roughness upwind of the site. Use the one that gives the highest wind loads, or give each direction its own below.",
-                    refs: asce("26.7", "Exposure"),
-                    uses: save.uses_choice("/wind_site/wind_exposure", &exposures(None)),
-                    on_choice: move |v: String| e.edit(|c| c.wind_site.wind_exposure = WindExposure::from_id(&v)) }
-                EngineerInput { label: "Topographic factor Kzt", value: Some(c.wind_site.kzt), disabled: hill.is_some(),
-                    summary: "1.0 unless the site is on a hill, ridge or escarpment. A hill entered below is worked instead; Fill from coordinates on Site criteria proposes one from the terrain.",
-                    refs: asce("26.8", "Topographic effects"),
-                    uses: save.uses("/wind_site/kzt"),
-                    on_value: move |v: Option<f64>| if let Some(v) = v { e.edit(|c| c.wind_site.kzt = v) } }
-                if elevation {
-                    EngineerInput { label: "Ground elevation", unit: "ft", value: c.site.elevation_ft, optional: true, placeholder: "sea level",
-                        summary: "Above sea level. Thinner air lowers the pressure through Ke.",
-                        refs: asce("26.9", "Ground elevation factor"),
-                        uses: save.uses("/site/elevation_ft"),
-                        on_value: move |v: Option<f64>| e.edit(|c| c.site.elevation_ft = v) }
+            Pictured { views: pics.site.clone(), lit: e.lit,
+                Inputs {
+                    At { path: p::V, lit: e.lit, EngineerInput { label: "Basic wind speed V", unit: "mph", value: Some(c.wind_site.wind_speed_mph),
+                        summary: "3-second gust at 33 ft for this Risk Category, from the adopted edition's map.",
+                        refs: asce("26.5", "Basic wind speed"),
+                        uses: save.uses("/wind_site/wind_speed_mph"),
+                        on_value: move |v: Option<f64>| if let Some(v) = v { e.edit(|c| c.wind_site.wind_speed_mph = v) } } }
+                    At { path: p::EXPOSURE, lit: e.lit, EngineerInput { label: "Exposure category",
+                        choice: Some(c.wind_site.wind_exposure.id().to_string()), choices: exposures(None),
+                        summary: "The ground roughness upwind of the site. Use the one that gives the highest wind loads, or give each direction its own below.",
+                        refs: asce("26.7", "Exposure"),
+                        uses: save.uses_choice("/wind_site/wind_exposure", &exposures(None)),
+                        on_choice: move |v: String| e.edit(|c| c.wind_site.wind_exposure = WindExposure::from_id(&v)) } }
+                    At { path: p::KZT, lit: e.lit, EngineerInput { label: "Topographic factor Kzt", value: Some(c.wind_site.kzt), disabled: hill.is_some(),
+                        summary: "1.0 unless the site is on a hill, ridge or escarpment. A hill entered below is worked instead; Fill from coordinates on Site criteria proposes one from the terrain.",
+                        refs: asce("26.8", "Topographic effects"),
+                        uses: save.uses("/wind_site/kzt"),
+                        on_value: move |v: Option<f64>| if let Some(v) = v { e.edit(|c| c.wind_site.kzt = v) } } }
+                    if elevation {
+                        At { path: p::ELEVATION, lit: e.lit, EngineerInput { label: "Ground elevation", unit: "ft", value: c.site.elevation_ft, optional: true, placeholder: "sea level",
+                            summary: "Above sea level. Thinner air lowers the pressure through Ke.",
+                            refs: asce("26.9", "Ground elevation factor"),
+                            uses: save.uses("/site/elevation_ft"),
+                            on_value: move |v: Option<f64>| e.edit(|c| c.site.elevation_ft = v) } }
+                    }
+                    {factor(e, c, code, "ke")}
                 }
-                {factor(e, c, code, "ke")}
             }
         }
-        {rare_site_pods(e, c)}
+        {rare_site_pods(e, c, pics)}
     }
 }
 
 /// The end of Chapter 26, which is about the building: how it is shaped,
 /// how stiff it is and how open. `factors` are the ones this sheet uses.
-pub(super) fn building_wind_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, factors: &[&'static str]) -> Element {
+pub(super) fn building_wind_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, pics: &InputPictures, factors: &[&'static str]) -> Element {
     let save = e.save;
     let wb = &c.wind_building;
     let kinds = enclosures(c);
     rsx! {
         Pod { collapsible: true, stack: true, title: "Building wind factors (end of Ch. 26)",
             p { class: "muted", "Grey values come from the code. Type over any of them." }
-            Inputs {
-                EngineerInput { label: "Enclosure", choice: Some(wb.enclosure.clone()), choices: kinds.clone(),
-                    summary: "How open the building's walls are. It sets the internal pressure coefficient GCpi on both wind sheets.",
-                    refs: vec![Citation::new("ASCE 7", "26.12", "Enclosure classification"), Citation::new("ASCE 7", "Table 26.13-1", "Internal pressure coefficient")],
-                    uses: save.uses_choice("/wind_building/enclosure", &kinds),
-                    on_choice: move |v: String| e.edit(|c| c.wind_building.enclosure = v) }
-                if wb.enclosure == "partially_enclosed" {
-                    EngineerInput { label: "Total area of openings Aog", unit: "ft²", value: wb.openings_ft2, optional: true, placeholder: "not used",
-                        summary: "All openings in walls and roof. With the volume it lowers GCpi for one large open space.",
-                        refs: asce("26.13.1", "Reduction factor for large-volume buildings"),
-                        on_value: e.above_zero(|c, v| c.wind_building.openings_ft2 = v) }
-                    EngineerInput { label: "Unpartitioned volume Vi", unit: "ft³", value: wb.volume_ft3, optional: true, placeholder: "not used",
-                        summary: "The one open space inside.",
-                        refs: asce("26.13.1", "Reduction factor for large-volume buildings"),
-                        on_value: e.above_zero(|c, v| c.wind_building.volume_ft3 = v) }
-                }
-                for f in factors.iter().copied() {
-                    {factor(e, c, code, f)}
+            Pictured { views: pics.inside.clone(), lit: e.lit,
+                Inputs {
+                    At { path: p::ENCLOSURE, lit: e.lit, EngineerInput { label: "Enclosure", choice: Some(wb.enclosure.clone()), choices: kinds.clone(),
+                        summary: "How open the building's walls are. It sets the internal pressure coefficient GCpi on both wind sheets.",
+                        refs: vec![Citation::new("ASCE 7", "26.12", "Enclosure classification"), Citation::new("ASCE 7", "Table 26.13-1", "Internal pressure coefficient")],
+                        uses: save.uses_choice("/wind_building/enclosure", &kinds),
+                        on_choice: move |v: String| e.edit(|c| c.wind_building.enclosure = v) } }
+                    if wb.enclosure == "partially_enclosed" {
+                        EngineerInput { label: "Total area of openings Aog", unit: "ft²", value: wb.openings_ft2, optional: true, placeholder: "not used",
+                            summary: "All openings in walls and roof. With the volume it lowers GCpi for one large open space.",
+                            refs: asce("26.13.1", "Reduction factor for large-volume buildings"),
+                            on_value: e.above_zero(|c, v| c.wind_building.openings_ft2 = v) }
+                        EngineerInput { label: "Unpartitioned volume Vi", unit: "ft³", value: wb.volume_ft3, optional: true, placeholder: "not used",
+                            summary: "The one open space inside.",
+                            refs: asce("26.13.1", "Reduction factor for large-volume buildings"),
+                            on_value: e.above_zero(|c, v| c.wind_building.volume_ft3 = v) }
+                    }
+                    for f in factors.iter().copied() {
+                        {factor(e, c, code, f)}
+                    }
                 }
             }
         }
@@ -422,11 +513,11 @@ fn factor(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, field: &'s
     let why = now.why.get(field).cloned().unwrap_or_default();
     let blank = own.clone().map(|v| format!("{v}, worked from the code.")).unwrap_or_default();
     rsx! {
-        EngineerInput { key: "{field}", label: label.to_string(), unit: if field == "edge_a_ft" { "ft" } else { "" }, value: typed, optional: true,
+        At { key: "{field}", path: format!("/wind_building/entered/{field}"), lit: e.lit, EngineerInput { label: label.to_string(), unit: if field == "edge_a_ft" { "ft" } else { "" }, value: typed, optional: true,
             placeholder: own.clone().unwrap_or_else(|| "auto".into()),
             refs: asce(section, title),
             more: InfoMore { blank, ..Default::default() },
-            on_value: move |v: Option<f64>| e.edit(|c| c.wind_building.entered.set(field, v)) }
+            on_value: move |v: Option<f64>| e.edit(|c| c.wind_building.entered.set(field, v)) } }
         if typed.is_some() {
             EngineerInput { key: "{field}-why", label: "Reason", text: why,
                 placeholder: own.map(|v| format!("why not the code's {v}?")).unwrap_or_else(|| "say why".into()),
@@ -437,7 +528,7 @@ fn factor(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, field: &'s
 }
 
 /// Site conditions few projects have, folded until one is used.
-fn rare_site_pods(e: Entry, c: &DesignCriteria) -> Element {
+fn rare_site_pods(e: Entry, c: &DesignCriteria, pics: &InputPictures) -> Element {
     let from = c.wind_building.exposure_from;
     let hill = c.wind_building.topography;
     let t = hill.unwrap_or_default();
@@ -450,30 +541,34 @@ fn rare_site_pods(e: Entry, c: &DesignCriteria) -> Element {
     rsx! {
         Pod { collapsible: true, stack: true, closed: from.is_blank(), title: "Exposure by direction",
             p { class: "muted", "For a site with a lake or a field on one side only. The directional method uses the worse side along each wind direction; the envelope method and C&C use the worst of all four." }
-            Inputs {
-                {exposure_side(e, "Wind from the north", from.north, |c, v| c.wind_building.exposure_from.north = v)}
-                {exposure_side(e, "Wind from the south", from.south, |c, v| c.wind_building.exposure_from.south = v)}
-                {exposure_side(e, "Wind from the east", from.east, |c, v| c.wind_building.exposure_from.east = v)}
-                {exposure_side(e, "Wind from the west", from.west, |c, v| c.wind_building.exposure_from.west = v)}
+            Pictured { views: pics.sides.clone(), lit: e.lit,
+                Inputs {
+                    {exposure_side(e, p::FROM[0], "Wind from the north", from.north, |c, v| c.wind_building.exposure_from.north = v)}
+                    {exposure_side(e, p::FROM[1], "Wind from the south", from.south, |c, v| c.wind_building.exposure_from.south = v)}
+                    {exposure_side(e, p::FROM[2], "Wind from the east", from.east, |c, v| c.wind_building.exposure_from.east = v)}
+                    {exposure_side(e, p::FROM[3], "Wind from the west", from.west, |c, v| c.wind_building.exposure_from.west = v)}
+                }
             }
         }
         Pod { collapsible: true, stack: true, closed: hill.is_none(), title: "Hill, ridge or escarpment",
-            Inputs {
-                EngineerInput { label: "Shape", choice: Some(hill.map(|t| t.shape.id().to_string()).unwrap_or_default()), choices: shapes,
-                    summary: "Pick one and give its sizes to have Kzt worked from K1, K2 and K3. A hill too low or too gentle to count gives 1.0.",
-                    refs: asce("Fig. 26.8-1", "Topographic factor"),
-                    on_choice: move |v: String| e.edit(|c| {
-                        let shape = [Shape::Ridge2d, Shape::Escarpment2d, Shape::Hill3d].into_iter().find(|s| s.id() == v);
-                        let old = c.wind_building.topography.unwrap_or_default();
-                        c.wind_building.topography = shape.map(|shape| Topography { shape, ..old });
-                    }) }
-                if hill.is_some() {
-                    EngineerInput { label: "Height H", unit: "ft", value: Some(t.height_ft), summary: "Height of the hill above the ground upwind.", on_value: on_hill(|t, v| t.height_ft = v) }
-                    EngineerInput { label: "Half length Lh", unit: "ft", value: Some(t.half_length_ft), summary: "From the crest upwind to where the ground is half the hill's height.", on_value: on_hill(|t, v| t.half_length_ft = v) }
-                    EngineerInput { label: "Distance from the crest x", unit: "ft", value: Some(t.crest_ft), summary: "0 at the crest, the worst place.", on_value: on_hill(|t, v| t.crest_ft = v) }
-                    EngineerInput { label: "Side of the crest", choice: Some(if t.downwind { "down" } else { "up" }.to_string()),
-                        choices: vec![Choice::new("up", "Upwind"), Choice::new("down", "Downwind")],
-                        on_choice: move |v: String| e.edit(|c| if let Some(t) = &mut c.wind_building.topography { t.downwind = v == "down" }) }
+            Pictured { views: pics.hill.clone(), lit: e.lit,
+                Inputs {
+                    EngineerInput { label: "Shape", choice: Some(hill.map(|t| t.shape.id().to_string()).unwrap_or_default()), choices: shapes,
+                        summary: "Pick one and give its sizes to have Kzt worked from K1, K2 and K3. A hill too low or too gentle to count gives 1.0.",
+                        refs: asce("Fig. 26.8-1", "Topographic factor"),
+                        on_choice: move |v: String| e.edit(|c| {
+                            let shape = [Shape::Ridge2d, Shape::Escarpment2d, Shape::Hill3d].into_iter().find(|s| s.id() == v);
+                            let old = c.wind_building.topography.unwrap_or_default();
+                            c.wind_building.topography = shape.map(|shape| Topography { shape, ..old });
+                        }) }
+                    if hill.is_some() {
+                        At { path: p::HILL_H, lit: e.lit, EngineerInput { label: "Height H", unit: "ft", value: Some(t.height_ft), summary: "Height of the hill above the ground upwind.", on_value: on_hill(|t, v| t.height_ft = v) } }
+                        At { path: p::HILL_LH, lit: e.lit, EngineerInput { label: "Half length Lh", unit: "ft", value: Some(t.half_length_ft), summary: "From the crest upwind to where the ground is half the hill's height.", on_value: on_hill(|t, v| t.half_length_ft = v) } }
+                        At { path: p::HILL_X, lit: e.lit, EngineerInput { label: "Distance from the crest x", unit: "ft", value: Some(t.crest_ft), summary: "0 at the crest, the worst place.", on_value: on_hill(|t, v| t.crest_ft = v) } }
+                        EngineerInput { label: "Side of the crest", choice: Some(if t.downwind { "down" } else { "up" }.to_string()),
+                            choices: vec![Choice::new("up", "Upwind"), Choice::new("down", "Downwind")],
+                            on_choice: move |v: String| e.edit(|c| if let Some(t) = &mut c.wind_building.topography { t.downwind = v == "down" }) }
+                    }
                 }
             }
         }
@@ -482,7 +577,7 @@ fn rare_site_pods(e: Entry, c: &DesignCriteria) -> Element {
 
 // ---- enclosure, method and factors ----
 
-pub(super) fn method_inputs(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>) -> Element {
+pub(super) fn method_inputs(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, pics: &InputPictures) -> Element {
     let save = e.save;
     let wb = &c.wind_building;
     let methods = vec![
@@ -501,20 +596,22 @@ pub(super) fn method_inputs(e: Entry, c: &DesignCriteria, code: &BTreeMap<String
     };
     rsx! {
         Pod { collapsible: true, stack: true, title: "Procedure (Ch. 27 and 28)",
-            Inputs {
-                EngineerInput { label: "MWFRS method", choice: Some(if wb.method == WindMethod::Directional { "directional" } else { "auto" }.to_string()), choices: methods.clone(),
-                    uses: save.uses_choice("/wind_building/method", &methods),
-                    on_choice: move |v: String| e.edit(|c| c.wind_building.method = if v == "directional" { WindMethod::Directional } else { WindMethod::Auto }) }
-                EngineerInput { label: "Torsional load cases", choice: Some(now.to_string()), choices: torsions,
-                    summary: "Wind that pushes harder on one end of the building than the other.",
-                    refs: vec![Citation::new("ASCE 7", "27.3.5", "Design wind load cases"), Citation::new("ASCE 7", "Fig. 28.3-1", "Envelope load cases")],
-                    on_choice: move |v: String| e.edit(|c| c.wind_building.torsion = match v.as_str() {
-                        "include" => Torsion::Include,
-                        "exempt" => Torsion::Exempt,
-                        _ => Torsion::Auto,
-                    }) }
-                {factor(e, c, code, "edge_a_ft")}
-                {least_dimension(e, c, code)}
+            Pictured { views: pics.edges.clone(), lit: e.lit,
+                Inputs {
+                    EngineerInput { label: "MWFRS method", choice: Some(if wb.method == WindMethod::Directional { "directional" } else { "auto" }.to_string()), choices: methods.clone(),
+                        uses: save.uses_choice("/wind_building/method", &methods),
+                        on_choice: move |v: String| e.edit(|c| c.wind_building.method = if v == "directional" { WindMethod::Directional } else { WindMethod::Auto }) }
+                    EngineerInput { label: "Torsional load cases", choice: Some(now.to_string()), choices: torsions,
+                        summary: "Wind that pushes harder on one end of the building than the other.",
+                        refs: vec![Citation::new("ASCE 7", "27.3.5", "Design wind load cases"), Citation::new("ASCE 7", "Fig. 28.3-1", "Envelope load cases")],
+                        on_choice: move |v: String| e.edit(|c| c.wind_building.torsion = match v.as_str() {
+                            "include" => Torsion::Include,
+                            "exempt" => Torsion::Exempt,
+                            _ => Torsion::Auto,
+                        }) }
+                    {factor(e, c, code, "edge_a_ft")}
+                    {least_dimension(e, c, code)}
+                }
             }
         }
     }
@@ -533,11 +630,11 @@ fn one_value(values: impl Iterator<Item = f64>) -> String {
 fn least_dimension(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>) -> Element {
     let own = one_value(code.iter().filter(|(k, _)| k.starts_with("lmin/")).map(|(_, v)| *v));
     rsx! {
-        EngineerInput { label: "Least horizontal dimension", unit: "ft", value: c.wind_building.least_dimension_ft, optional: true, placeholder: own,
+        At { path: p::LEAST, lit: e.lit, EngineerInput { label: "Least horizontal dimension", unit: "ft", value: c.wind_building.least_dimension_ft, optional: true, placeholder: own,
             summary: "The whole building's, not one wing's. It decides low-rise and the width a of the edge zones on both wind sheets. Leave blank for the smaller side of the rectangle around the blocks that stand together.",
             refs: asce("26.2", "Low-rise building"),
             uses: e.save.uses("/wind_building/least_dimension_ft"),
-            on_value: e.above_zero(|c, v| c.wind_building.least_dimension_ft = v) }
+            on_value: e.above_zero(|c, v| c.wind_building.least_dimension_ft = v) } }
     }
 }
 
@@ -601,7 +698,7 @@ fn set_block_wind(c: &mut DesignCriteria, row: usize, col: &str, v: CellValue) {
 
 // ---- components and cladding ----
 
-pub(super) fn areas_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, pods: &[ses_criteria::SheetPod]) -> Element {
+pub(super) fn areas_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, pics: &InputPictures, pods: &[ses_criteria::SheetPod]) -> Element {
     let area = |group: &str| {
         let end = format!("/{group}/ae");
         one_value(pods.iter().flat_map(|p| &p.lines).filter(|l| l.key.ends_with(&end)).filter_map(|l| l.value))
@@ -613,29 +710,31 @@ pub(super) fn areas_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f6
     rsx! {
         Pod { collapsible: true, stack: true, title: "Framing and cladding (Ch. 30)",
             p { class: "muted", "Walls, roof and overhangs are worked for every part in every zone. These set the areas they are averaged over." }
-            Inputs {
-                EngineerInput { label: "Cladding effective wind area", unit: "ft²", value: Some(wb.cc_area_ft2),
-                    summary: "Sheathing, siding, roofing and their fasteners. 10 ft² (the smallest the figures read) gives the highest pressure.",
-                    refs: refs(), uses: save.uses("/wind_building/cc_area_ft2"),
-                    on_value: move |v: Option<f64>| if let Some(v) = v { e.edit(|c| c.wind_building.cc_area_ft2 = v.max(1.0)) } }
-                EngineerInput { label: "Stud spacing", unit: "in", value: wb.stud_spacing_in, optional: true, placeholder: "16",
-                    refs: refs(), on_value: e.above_zero(|c, v| c.wind_building.stud_spacing_in = v) }
-                EngineerInput { label: "Wall framing effective wind area", unit: "ft²", value: wb.wall_framing_ft2, optional: true, placeholder: wall_own,
-                    summary: "One stud's area. Leave blank for span × the larger of its spacing and span/3, from the tallest story of wall.",
-                    refs: refs(), uses: save.uses("/wind_building/wall_framing_ft2"),
-                    on_value: e.above_zero(|c, v| c.wind_building.wall_framing_ft2 = v.map(|v| v.max(1.0))) }
-                EngineerInput { label: "Truss or rafter spacing", unit: "in", value: wb.roof_spacing_in, optional: true, placeholder: "24",
-                    refs: refs(), on_value: e.above_zero(|c, v| c.wind_building.roof_spacing_in = v) }
-                EngineerInput { label: "Roof framing effective wind area", unit: "ft²", value: wb.roof_framing_ft2, optional: true, placeholder: roof_own,
-                    summary: "One truss or rafter's area. Leave blank for span × the larger of its spacing and span/3, the span following the Roof framing pick on Building criteria.",
-                    refs: refs(), uses: save.uses("/wind_building/roof_framing_ft2"),
-                    on_value: e.above_zero(|c, v| c.wind_building.roof_framing_ft2 = v.map(|v| v.max(1.0))) }
-                EngineerInput { label: "Wall pressure where the roof is 10° or less", choice: Some(if wb.wall_reduction { "cut" } else { "full" }.to_string()),
-                    choices: vec![Choice::new("full", "Full").about("Conservative."), Choice::new("cut", "10% lower").about("The wall figure's note for roofs of 10° or less.")],
-                    refs: asce("Fig. 30.3-1", "Walls, h ≤ 60 ft"),
-                    on_choice: move |v: String| e.edit(|c| c.wind_building.wall_reduction = v == "cut") }
-                {factor(e, c, code, "edge_a_ft")}
-                {least_dimension(e, c, code)}
+            Pictured { views: pics.areas.iter().chain(&pics.edges).cloned().collect::<Vec<_>>(), lit: e.lit,
+                Inputs {
+                    At { path: p::CLADDING, lit: e.lit, EngineerInput { label: "Cladding effective wind area", unit: "ft²", value: Some(wb.cc_area_ft2),
+                        summary: "Sheathing, siding, roofing and their fasteners. 10 ft² (the smallest the figures read) gives the highest pressure.",
+                        refs: refs(), uses: save.uses("/wind_building/cc_area_ft2"),
+                        on_value: move |v: Option<f64>| if let Some(v) = v { e.edit(|c| c.wind_building.cc_area_ft2 = v.max(1.0)) } } }
+                    At { path: p::STUDS, lit: e.lit, EngineerInput { label: "Stud spacing", unit: "in", value: wb.stud_spacing_in, optional: true, placeholder: "16",
+                        refs: refs(), on_value: e.above_zero(|c, v| c.wind_building.stud_spacing_in = v) } }
+                    At { path: p::WALL_AREA, lit: e.lit, EngineerInput { label: "Wall framing effective wind area", unit: "ft²", value: wb.wall_framing_ft2, optional: true, placeholder: wall_own,
+                        summary: "One stud's area. Leave blank for span × the larger of its spacing and span/3, from the tallest story of wall.",
+                        refs: refs(), uses: save.uses("/wind_building/wall_framing_ft2"),
+                        on_value: e.above_zero(|c, v| c.wind_building.wall_framing_ft2 = v.map(|v| v.max(1.0))) } }
+                    At { path: p::TRUSSES, lit: e.lit, EngineerInput { label: "Truss or rafter spacing", unit: "in", value: wb.roof_spacing_in, optional: true, placeholder: "24",
+                        refs: refs(), on_value: e.above_zero(|c, v| c.wind_building.roof_spacing_in = v) } }
+                    At { path: p::ROOF_AREA, lit: e.lit, EngineerInput { label: "Roof framing effective wind area", unit: "ft²", value: wb.roof_framing_ft2, optional: true, placeholder: roof_own,
+                        summary: "One truss or rafter's area. Leave blank for span × the larger of its spacing and span/3, the span following the Roof framing pick on Building criteria.",
+                        refs: refs(), uses: save.uses("/wind_building/roof_framing_ft2"),
+                        on_value: e.above_zero(|c, v| c.wind_building.roof_framing_ft2 = v.map(|v| v.max(1.0))) } }
+                    EngineerInput { label: "Wall pressure where the roof is 10° or less", choice: Some(if wb.wall_reduction { "cut" } else { "full" }.to_string()),
+                        choices: vec![Choice::new("full", "Full").about("Conservative."), Choice::new("cut", "10% lower").about("The wall figure's note for roofs of 10° or less.")],
+                        refs: asce("Fig. 30.3-1", "Walls, h ≤ 60 ft"),
+                        on_choice: move |v: String| e.edit(|c| c.wind_building.wall_reduction = v == "cut") }
+                    {factor(e, c, code, "edge_a_ft")}
+                    {least_dimension(e, c, code)}
+                }
             }
         }
     }
@@ -727,7 +826,7 @@ const USUAL: [(&str, f64, f64); 5] = [
     ("Garage door, two cars", 16.0, 7.0),
 ];
 
-pub(super) fn components_pod(e: Entry, c: &DesignCriteria) -> Element {
+pub(super) fn components_pod(e: Entry, c: &DesignCriteria, pics: &InputPictures) -> Element {
     let list = &c.wind_building.components;
     let empty = list.is_empty();
     let own_used = list.iter().any(|k| k.area_ft2.is_some() || k.gcp_in.is_some() || k.gcp_out.is_some());
@@ -745,6 +844,9 @@ pub(super) fn components_pod(e: Entry, c: &DesignCriteria) -> Element {
                     path: "/wind_building/components",
                     on_edit: move |t: TableEdit| e.edit(|c| edit_components(&mut c.wind_building.components, t)),
                 }
+            }
+            if !pics.components.is_empty() {
+                Figures { views: pics.components.clone(), lit: e.lit }
             }
             if empty {
                 Commands {
