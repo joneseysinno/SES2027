@@ -1,5 +1,6 @@
 //! A project's files: what it has filed, and the products those documents state.
 
+use dioxus::html::FileData;
 use dioxus::prelude::*;
 use ses_ports::client::ApiError;
 use ses_ports::{CatalogProduct, NodeRef};
@@ -14,6 +15,24 @@ use suite_library::dto::*;
 use suite_library::filter::query_matches;
 use suite_library::keys;
 
+/// Send a picked file and answer its transfer. `sent` shows the percentage.
+pub(crate) async fn send(api: &ses_ui::ApiClient, file: &FileData, mut sent: Signal<Option<u64>>) -> Result<String, ApiError> {
+    let size = file.size();
+    sent.set(Some(0));
+    let done = client::send_file(
+        api,
+        size,
+        async |offset, len| {
+            files::read_piece(file, offset, len).await.map_err(|message| ApiError { status: 0, message })
+        },
+        ses_ui::time::sleep,
+        |held| sent.set(Some(held * 100 / size.max(1))),
+    )
+    .await;
+    sent.set(None);
+    done
+}
+
 pub(crate) fn media_of(name: &str) -> &'static str {
     let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {
@@ -23,6 +42,18 @@ pub(crate) fn media_of(name: &str) -> &'static str {
         "webp" => "image/webp",
         "txt" => "text/plain",
         "csv" => "text/csv",
+        "tif" | "tiff" => "image/tiff",
+        "heic" => "image/heic",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "doc" => "application/msword",
+        "xls" => "application/vnd.ms-excel",
+        "dwg" => "image/vnd.dwg",
+        "dxf" => "image/vnd.dxf",
+        "ifc" => "application/x-step",
+        "eml" => "message/rfc822",
+        "msg" => "application/vnd.ms-outlook",
+        "zip" => "application/zip",
         _ => "application/octet-stream",
     }
 }
@@ -119,7 +150,8 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
     let mut file_tags = use_signal(String::new);
     let mut note = use_signal(String::new);
     let mut shared = use_signal(|| false);
-    let mut picked = use_signal(|| None::<(String, Vec<u8>)>);
+    let mut picked = use_signal(|| None::<FileData>);
+    let sent = use_signal(|| None::<u64>);
 
     let Ok(project) = id().parse::<NodeRef>() else {
         return rsx! {
@@ -127,27 +159,21 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
         };
     };
 
-    let read_files = move |list: Vec<dioxus::html::FileData>| {
-        let Some(file) = list.into_iter().next() else {
-            return;
-        };
-        spawn(async move {
-            let name = file.name();
-            match file.read_bytes().await {
-                Ok(bytes) => picked.set(Some((name, bytes.to_vec()))),
-                Err(e) => action.fail(format!("Could not read the file: {e}")),
-            }
-        });
+    let mut read_files = move |list: Vec<FileData>| {
+        if let Some(file) = list.into_iter().next() {
+            picked.set(Some(file));
+        }
     };
 
     let upload = {
         let api = api.clone();
         move |_| {
             let api = api.clone();
-            let Some((name, bytes)) = picked.peek().clone() else {
+            let Some(file) = picked.peek().clone() else {
                 action.fail("Choose a file first.");
                 return;
             };
+            let name = file.name();
             let meta = UploadMeta {
                 media: media_of(&name).to_string(),
                 filename: name,
@@ -158,7 +184,8 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                 note: note.peek().clone(),
             };
             action.run(async move {
-                let filed = client::upload_to_project(&api, project, &meta, bytes).await?;
+                let transfer = send(&api, &file, sent).await?;
+                let filed = client::upload_to_project(&api, project, &meta, &transfer).await?;
                 picked.set(None);
                 title.set(String::new());
                 library_tags.set(String::new());
@@ -184,7 +211,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                 let filed: Vec<NodeRef> = list.files.iter().map(|f| f.doc.id).collect();
                 rsx! {
                     Pod { title: "Add a file",
-                        p { class: "muted", "Up to 32 MB. Leave the catalog box unchecked and the file stays on this project. Check it when other projects should be able to file the same PDF." }
+                        p { class: "muted", "Any kind of file, up to 1 GB. Leave the catalog box unchecked and the file stays on this project. Check it when other projects should be able to file the same one." }
                         if list.can_work {
                             EngineerInput { label: "Title", text: title(),
                                 placeholder: "Uses the file name if you leave this blank",
@@ -204,10 +231,12 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                             }
                             Commands {
                                 input { r#type: "file",
-                                    accept: ".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv",
                                     onchange: move |e| read_files(e.files()) }
-                                if let Some((name, _)) = picked() {
-                                    span { class: "muted", "{name}" }
+                                if let Some(file) = picked() {
+                                    span { class: "muted", "{file.name()} · {size_of(file.size())}" }
+                                }
+                                if let Some(percent) = sent() {
+                                    span { class: "muted", "Sending, {percent}%" }
                                 }
                                 Button { primary: true, busy: action.busy(), onclick: upload, "Add to this project" }
                             }

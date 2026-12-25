@@ -4,7 +4,11 @@ Outside documents (a manufacturer PDF, a soils report, a cut sheet) live in
 one library. A project files a document. It does not keep a second copy of
 the bytes. Why: [ADR 0053](../decisions/0053-project-files-and-a-document-library.md).
 
+The bytes are not in the ledger. They are in a file store beside it:
+[ADR 0198](../decisions/0198-file-bytes-live-beside-the-ledger.md).
+
 Code: `suites/library` (records, rules, `/api/library`),
+`crates/ses-blobs` (the file store, behind `ses_ports::blobs::BlobStore`),
 `suites/library-ui` (the project's Files page and the Library page).
 The read port is `ses_ports::CatalogRead`.
 
@@ -13,7 +17,7 @@ The read port is `ses_ports::CatalogRead`.
 | Space | Node | Identity |
 | --- | --- | --- |
 | 55 `library_doc` | title, file name, media type, size, sha256, shared flag, library tags | content address of the sha256 |
-| 56 `library_blob` | the bytes | content address of the sha256. Never list this space; open it by id |
+| 56 `library_blob` | sha256, media type, size. A record from before the file store holds the bytes until `files move` has run | content address of the sha256. Never list this space; open it by id |
 | 57 `library_filing` | this project's tags and note | content address of (project, document) |
 | 58 `catalog_product` | designation, page | content address of (document, designation) |
 | 59 `catalog_value` | name, amount, unit | content address of (product, name) |
@@ -45,7 +49,7 @@ is the same document.
 
 ## Rules
 
-* A file is at most 32 MB and is not empty. The bytes are written once. A
+* A file is of any kind, at most 1 GB, and not empty. The bytes are written once. A
   later upload of the same sha256 leaves the blob and the document as they
   are, then files the document on the project.
 * A private document is readable by an admin, by the person who added it,
@@ -74,6 +78,60 @@ is the same document.
   project has filed) and `CatalogRead::sizing_of` (the product chosen for a
   thing). The port does not check who is asking; the HTTP routes do.
   Opening the original is `GET /api/library/docs/{id}/file`.
+* Opening a file that would run (`.exe`, `.bat`, a script) shows its folder
+  instead. A copy saved to Documents never replaces one that differs: it
+  becomes `name (2)`.
+
+## The file store
+
+```text
+<SES_DATA_DIR>/files/lock              held while a server or a command has the store open
+<SES_DATA_DIR>/files/incoming/<id>     an upload under way, <id>.about beside it
+<SES_DATA_DIR>/files/ab/cd/<sha256>    a plain file
+<SES_DATA_DIR>/files/ab/cd/<name>.ses  a sealed file; its name is a keyed hash
+```
+
+* Bytes first, record second, and the graph's command lock only for the
+  record. Written aside, flushed, read back, hashed, then renamed.
+* A file is never changed. An edited one is a new file with a new hash.
+* A sealed file is cut into 256 KiB units, each encrypted by itself (AES-256-GCM),
+  so any part can be read without the rest. The format is in
+  `crates/ses-blobs/src/form.rs`.
+* An upload nobody adds to for a week is dropped when the server starts.
+
+| Call under `/api/library` | Does |
+| --- | --- |
+| `POST /transfers` `{"size": n}` | starts an upload; answers its `id` |
+| `PATCH /transfers/{id}?offset=n` | adds a piece. Every piece but the last is a whole number of 256 KiB; the client sends 4 MB |
+| `GET /transfers/{id}` | how much is `held`: where to go on after a lost connection |
+| `DELETE /transfers/{id}` | drops it |
+| `POST /uploads?transfer={id}`, `POST /projects/{id}/uploads?transfer={id}` | makes the document from it. Without `transfer` the body is the file, up to 64 MB |
+| `GET /docs/{id}/file` | the file, or the part in a `Range` header. `ETag` is its sha256 |
+
+A reader in the same process uses `ses_ports::ProjectFiles`: `about` for name,
+type and size, `part` for bytes from anywhere in the file. ses-pdf is meant to
+read this way.
+
+Drawing sets still read a whole PDF in memory, so they stop at 64 MB. When the
+project's files do not keep one, the set says so and the activity says why.
+
+## Looking after the files
+
+All with the server stopped, and the same environment variables.
+
+| Command | Does |
+| --- | --- |
+| `ses-server files move --dry-run` | makes and checks the new ledger, then removes it |
+| `ses-server files move` | takes the files out of a ledger from before the store. The old ledger is kept as `ledger.with-files-<time>`. An encrypted ledger gets a new recovery code |
+| `ses-server files check` | reads every file and compares it with its record |
+| `ses-server files clean [--dry-run]` | deletes files no record names, a week after they were stored |
+| `ses-server backup <folder>` | copies the ledger as `ledger-<UTC time>`, and the files `<folder>` does not have yet |
+| `ses-server restore <folder> --check` | opens the newest backup there and reads every file it names. Changes nothing in the data folder |
+| `ses-server restore <folder>` | the same, then puts it back. The ledger that was there is kept as `ledger.before-restore-<time>` |
+
+The backup folder belongs on another disk. It keeps every backup made to it and
+each file once; delete a `ledger-<time>` folder to drop that backup. The key
+file and the recovery code are not in it.
 
 ## Screens
 

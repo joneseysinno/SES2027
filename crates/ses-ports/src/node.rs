@@ -442,9 +442,12 @@ pub mod spaces {
     // An assembly a person made of drawn things, pulled pieces and other
     // assemblies, to any depth (ADR 0188). `draft.drawn_assembly_of`
     // (assembly, project); `draft.in_assembly` (thing, assembly), at most one for each
-    // thing. Allocated. Next free id: 92. (88 is the file store's key, ADR
-    // 0198; 89 was never used.)
+    // thing. Allocated. Next free id: 92. (89 was never used.)
     pub const DRAWN_ASSEMBLY: SpaceDecl = SpaceDecl::new(87, "drawn_assembly");
+
+    // The key the file store seals files with, in an encrypted ledger
+    // (ADR 0198). One node, id 1. The server alone reads it.
+    pub const FILES_KEY: SpaceDecl = SpaceDecl::new(88, "files_key");
 
     // One mark a person drew over a filed PDF (ADR 0199). `mark.on` (mark,
     // filing; attribute `page`), `mark.by` (mark, person). The screen picks

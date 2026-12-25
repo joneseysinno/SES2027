@@ -26,7 +26,7 @@ mod icons;
 pub mod kept;
 mod layout;
 mod scope;
-mod time;
+pub mod time;
 mod tree;
 mod windows;
 

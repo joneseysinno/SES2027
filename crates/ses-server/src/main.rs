@@ -42,6 +42,14 @@ async fn run() -> Result<(), String> {
         print!("{out}");
         return Ok(());
     }
+    if let Some("files" | "backup" | "restore") = args.first().map(String::as_str) {
+        // Also with the server stopped.
+        let out = tokio::task::spawn_blocking(move || ses_server::files::run(&config, &args))
+            .await
+            .map_err(|e| e.to_string())??;
+        print!("{out}");
+        return Ok(());
+    }
     std::fs::create_dir_all(&config.data_dir).map_err(|e| {
         format!(
             "cannot create data directory {}: {e}",
@@ -72,8 +80,16 @@ async fn run() -> Result<(), String> {
         println!("\n  First run: the ledger is encrypted.\n{}", ses_server::keys::keep(&code));
     }
 
+    let graph = Arc::new(graph);
+    let blobs = {
+        let (graph, config) = (graph.clone(), config.clone());
+        tokio::task::spawn_blocking(move || ses_server::files::for_start(&graph, &config))
+            .await
+            .map_err(|e| e.to_string())??
+    };
     let app = ses_server::build(
-        Arc::new(graph),
+        graph,
+        Arc::new(blobs),
         config.company.clone(),
         config.auth_disabled,
     )

@@ -24,9 +24,11 @@
 
 mod claims;
 mod feed;
+pub mod backup;
 pub mod keys;
 mod lens;
 pub mod migrate;
+pub mod rewrite;
 mod pinned;
 mod tx;
 

@@ -28,6 +28,24 @@ pub trait ProjectFiles: Send + Sync {
 
     /// The bytes of a document kept on `project`.
     fn bytes(&self, p: &Principal, project: NodeRef, doc: NodeRef) -> SesResult<Vec<u8>>;
+
+    /// The name, type and size of a document kept on `project`.
+    fn about(&self, p: &Principal, project: NodeRef, doc: NodeRef) -> SesResult<FileAbout>;
+
+    /// `len` bytes from `offset`, fewer at the end: for a reader that opens
+    /// one page of a large file.
+    fn part(&self, p: &Principal, project: NodeRef, doc: NodeRef, offset: u64, len: u64) -> SesResult<Vec<u8>>;
+}
+
+/// What a reader needs to know before it asks for parts of a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileAbout {
+    pub filename: String,
+    pub media: String,
+    pub size: u64,
+    /// SHA-256 in hex. The bytes under one hash never change, so anything
+    /// worked out from them can be kept by it.
+    pub sha256: String,
 }
 
 /// No file store (tests, or a server without the library suite).
@@ -38,6 +56,12 @@ impl ProjectFiles for NoFiles {
         Err(SesError::NotFound("There is no file library on this server.".into()))
     }
     fn bytes(&self, _: &Principal, _: NodeRef, _: NodeRef) -> SesResult<Vec<u8>> {
+        Err(SesError::NotFound("There is no file library on this server.".into()))
+    }
+    fn about(&self, _: &Principal, _: NodeRef, _: NodeRef) -> SesResult<FileAbout> {
+        Err(SesError::NotFound("There is no file library on this server.".into()))
+    }
+    fn part(&self, _: &Principal, _: NodeRef, _: NodeRef, _: u64, _: u64) -> SesResult<Vec<u8>> {
         Err(SesError::NotFound("There is no file library on this server.".into()))
     }
 }

@@ -1,0 +1,22 @@
+[package]
+name = "ses-blobs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The bytes of outside files, in a folder beside the ledger"
+
+[dependencies]
+ses-ports = { workspace = true }
+aes-gcm = { workspace = true }
+blake3 = { workspace = true }
+sha2 = { workspace = true }
+zeroize = { workspace = true }
+fs4 = { workspace = true }
+rand = { workspace = true }
+parking_lot = "0.12"
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

@@ -59,6 +59,7 @@ never published and ship inside these.
 | F-21 | core | Subscribe to the feed by scope and kind | A workflow watcher wakes for the few kinds it waits on, not for every drafting save | P3 | 0.7.0, not used yet |
 | F-22 | core | Several open databases share one I/O pool and one memory budget | One server can host one ledger per company | P2 | 0.7.0, not used yet |
 | F-23 | core | Find the revision of an id that carried a tag, without reading them all | A job opens the workflow version it was laid out from in one read | P3 | 0.7.0, not used yet |
+| F-24 | core | Copy an open database, and import claims with the saves they came in | A backup runs while people work; old records can be changed without losing the past | P2 | open |
 | R-12 | reader | Close a set of claims from its roots, and list what it points to outside | A workflow (or a prototype) travels between companies as one checked package | P2 | 0.3.0, not used yet |
 | R-13 | reader | A standing rule over the feed that says what started and stopped matching | "Every beam has an issued calc" is kept current instead of recomputed on each save | P2 | 0.3.0, not used yet |
 | R-14 | reader | `EndScopeSource` reads a branch, not only a sealed cut | `Graph::higraph` answers "what if?" like every other read | P3 | 0.3.0, used by `Graph::higraph` |
@@ -511,6 +512,24 @@ that yields revisions lazily, newest first, would already do most of it.
 SES works better because: opening "what changed between your version and this
 one" costs two reads, however often a workflow has been edited, and criteria
 and code revisions could use the same call.
+
+### F-24 A database cannot be copied while it is open (P2)
+
+Evidence (`crates/ses-server/src/files.rs`, `backup`): `copy_database` wants
+"nothing else" to have the database open, so SES copies the folder of a closed
+ledger and the server has to stop for a backup. Second, `merge_claims` keeps
+revisions but records one commit for each session, so `as_of` would show the
+whole session at every past save. `crates/ses-graph/src/rewrite.rs` works
+around it: it deletes `meta/commits.bin`, calls `repair_commit_log_with`, and
+gives the real spans to `record_past_commits`. That took 9 s for 8,000 saves on
+a dev build. It also has to give an encrypted copy a new recovery key.
+
+Proposal: a copy of an open database at a sealed cut. And
+`import(claims, spans)`, which records the commits it is given; or a
+`copy_database` that takes a function from a claim's payload to a new one.
+
+SES works better because: a nightly backup needs no stop, and a record can
+change shape without its history moving to today.
 
 ## Reader (infinite-db-reader)
 
