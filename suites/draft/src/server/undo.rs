@@ -12,6 +12,7 @@ use ses_ports::{NodeRef, Principal, SesError, SesResult, spaces};
 use ses_system_store::Snapshot;
 
 use super::DraftService;
+use super::systems::GroupsKept;
 use crate::dto::DrawnDto;
 
 /// The most edits one person can take back on one project.
@@ -21,6 +22,8 @@ pub(super) const DEPTH: usize = 50;
 #[derive(Clone)]
 pub(super) struct Step {
     before: Snapshot,
+    /// The named systems and assemblies then.
+    groups: GroupsKept,
     after: u64,
 }
 
@@ -44,6 +47,7 @@ impl DraftService {
     ) -> SesResult<DrawnDto> {
         self.edit_access(p, project)?;
         let before = self.system().snapshot(p, project, &OWNED)?;
+        let groups = self.keep_groups(project)?;
         let mut out = self.sheets_follow(p, project, edit()?)?;
         let after = self.system().load(p, project)?.revision;
         if after != before.revision {
@@ -53,7 +57,7 @@ impl DraftService {
             if j.undo.last().is_some_and(|s| s.after != before.revision) {
                 j.undo.clear();
             }
-            j.undo.push(Step { before, after });
+            j.undo.push(Step { before, groups, after });
             if j.undo.len() > DEPTH {
                 j.undo.remove(0);
             }
@@ -95,10 +99,15 @@ impl DraftService {
                 "The model was changed by someone else since your last edit, so undo starts again from here.".into(),
             ));
         }
+        let groups = self.keep_groups(project)?;
+        let guard = self.graph.command();
+        self.restore_groups(project, &step.groups)?;
         let rev = store.restore(p, project, now.revision, &step.before, &OWNED)?;
+        drop(guard);
         from.pop();
         to.push(Step {
             before: now,
+            groups,
             after: rev,
         });
         // The system is now what it was at `step.before.revision`, so the

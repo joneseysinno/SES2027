@@ -305,7 +305,13 @@ fn the_grid_lies_on_the_face_being_drawn_on() {
     assert_eq!(h.c.grid.plane.zero.z, ft(3.0));
     h.pull(h.px(2.0, 1.0, 3.0), h.px(2.0, 1.0, 4.0));
     assert_eq!(h.c.grid.plane.zero.z, h.only().pull);
-    // It does not stay in the air when the piece goes.
+    // It does not stay in the air when the piece goes. Picked in a list or
+    // clicked, it is the one that goes.
+    h.s.select("another thing");
+    h.s.key(&mut h.c, "Delete");
+    assert_eq!(h.s.drawing().pieces.len(), 1);
+    let name = key(h.s.drawing().pieces[0].id);
+    h.s.select(&name);
     h.s.key(&mut h.c, "Delete");
     assert_eq!(h.c.grid.plane, ground());
 }

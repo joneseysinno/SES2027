@@ -91,14 +91,15 @@ impl State {
         let mut hulls = Vec::new();
         let mut lines: Vec<LineGpu> = Vec::new();
         if let (Some(pack), Some(scene)) = (&self.pack, &c.scene) {
-            insts = pack.instances(scene, camera, drawn, c.picked);
+            let marked = c.marked();
+            insts = pack.instances(scene, camera, drawn, &marked);
             // The nodes view: glass around every node above what is drawn,
             // and its dots, threads and wires.
             if !shown.is_empty() {
                 hulls = pack.hull_instances(scene, camera, shown, c.picked);
             }
             // Generic elements as see-through boxes (ADR 0110), in any view.
-            hulls.extend(pack.glass_instances(scene, camera, drawn, c.picked));
+            hulls.extend(pack.glass_instances(scene, camera, drawn, &marked));
         }
         if let (Some(scene), false) = (&c.scene, shown.is_empty()) {
             for seg in scene.node_lines(shown, c.picked) {
@@ -658,7 +659,15 @@ impl DraftWindow {
 
     /// Pick a node by its key without moving the camera; "" lets go.
     pub fn pick(&self, key: &str) -> bool {
-        let found = self.state.borrow_mut().controls.pick_key(key);
+        let found = {
+            let mut st = self.state.borrow_mut();
+            let st = &mut *st;
+            let found = st.controls.pick_key(key);
+            if let (true, Some(s)) = (found, &mut st.session) {
+                s.select(key);
+            }
+            found
+        };
         if found {
             queue(&self.state);
         }
@@ -671,6 +680,15 @@ impl DraftWindow {
         let keys: std::collections::BTreeSet<String> =
             serde_json::from_str(json).map_err(|e| err(format!("keys did not read: {e}")))?;
         self.state.borrow_mut().controls.only = (!keys.is_empty()).then_some(keys);
+        queue(&self.state);
+        Ok(())
+    }
+
+    /// Light up the nodes with these keys (a JSON list), and what is inside
+    /// them, in gold. An empty list lights none.
+    pub fn light(&self, json: &str) -> Result<(), JsValue> {
+        let keys = serde_json::from_str(json).map_err(|e| err(format!("keys did not read: {e}")))?;
+        self.state.borrow_mut().controls.lit = keys;
         queue(&self.state);
         Ok(())
     }

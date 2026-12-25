@@ -69,10 +69,10 @@ impl GraphSource for SystemGraph {
     }
 
     fn link_kinds(&self) -> Vec<LinkDecl> {
-        let mut out: Vec<LinkDecl> = Meaning::ALL
-            .iter()
+        let mut out: Vec<LinkDecl> = Meaning::all()
+            .into_iter()
             .map(|m| {
-                let to = if *m == Meaning::Mates { "on" } else { "to" };
+                let to = if m == Meaning::Mates { "on" } else { "to" };
                 LinkDecl::new(m.id(), self.suite, m.word(), "thing", to)
             })
             .collect();

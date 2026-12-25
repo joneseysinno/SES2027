@@ -1,0 +1,30 @@
+# A made-up machine, only to prove the base (ADR 0188).
+kind machine
+  name Machine
+  level system
+  is thing
+
+kind module
+  name Module
+  level assembly
+  is thing
+
+kind rotor
+  name Rotor
+  level element
+  is thing
+
+kind bearing-housing
+  name Bearing housing
+  level element
+  is thing
+
+kind pump
+  name Pump
+  level element
+  is thing
+
+kind blade
+  name Blade
+  level part
+  is thing

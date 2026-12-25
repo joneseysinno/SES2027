@@ -1,0 +1,30 @@
+# The systems a building's drawn things can be in (ADR 0188), and what the
+# window calls the two levels below a system. A new system is a few lines
+# here, never code. Follow walks a system by the relationships it `passes`:
+#
+#   passes <relationship> own>to   from the thing that says it to the other
+#   passes <relationship> to>own   the other way
+#   through all      it goes through anything the model links
+#   through joined   only into and out of things that are in the system
+
+words
+  member Members
+  assembly Assemblies
+
+system bearing
+  name Bearing
+  about Carries gravity load down
+  through all
+  passes rel.bears_on own>to
+  passes rel.attached own>to
+  passes rel.supports to>own
+
+# A floor hands its load to the shear walls and they take it to what is
+# under them. A beam it also rests on is not part of that.
+system lateral
+  name Lateral
+  about Resists wind and earthquake
+  through joined
+  passes rel.braces to>own
+  passes rel.bears_on own>to
+  passes rel.attached own>to

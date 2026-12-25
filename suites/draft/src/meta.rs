@@ -34,6 +34,7 @@ const SPACES: &[SpaceDecl] = &[
     spaces::PULL_VIEW,
     // What the drawn assemblies do together (ADR 0144).
     spaces::BUILDING_SYSTEM,
+    spaces::DRAWN_ASSEMBLY,
 ];
 
 /// The people who draft: they get the Drafting department on a project.

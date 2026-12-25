@@ -1,0 +1,15 @@
+words
+  member Parts
+  assembly Modules
+
+system torque
+  name Torque path
+  about Turns the load
+  through all
+  passes rel.drives own>to
+
+system lube
+  name Lube oil
+  about Oils and cools the bearings
+  through joined
+  passes rel.feeds own>to

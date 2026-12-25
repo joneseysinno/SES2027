@@ -4,8 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use ses_ports::SystemFunction;
-use suite_draft::dto::DrawnThingDto;
+use suite_draft::dto::{DrawnDto, DrawnPieceDto, DrawnSystemDto, DrawnThingDto};
 
 use crate::commands::Tree;
 
@@ -136,23 +135,35 @@ pub struct Row {
     pub note: String,
     /// Something about it asks for a person.
     pub flag: bool,
+    /// How many assemblies of its group it is inside.
+    pub depth: usize,
+    /// It is an assembly itself, with the rows after it that are deeper.
+    pub holds: bool,
+}
+
+impl Row {
+    pub fn plain(key: impl Into<String>, name: impl Into<String>, note: impl Into<String>) -> Row {
+        Row { key: key.into(), name: name.into(), note: note.into(), flag: false, depth: 0, holds: false }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Group {
     pub name: String,
-    /// The system it is, when it is one.
-    pub system: Option<SystemFunction>,
+    /// The system it is, when it is one a person can delete or empty.
+    pub system: Option<ses_ports::SystemFunction>,
+    /// What it is for, for a tip.
+    pub about: String,
     pub rows: Vec<Row>,
 }
 
 impl Group {
     pub fn keys(&self) -> Vec<String> {
-        self.rows.iter().map(|r| r.key.clone()).collect()
+        self.rows.iter().filter(|r| !r.holds).map(|r| r.key.clone()).collect()
     }
 }
 
-fn row(t: &DrawnThingDto) -> Row {
+fn row(t: &DrawnThingDto, systems: &[DrawnSystemDto]) -> Row {
     let unchecked = t.proposed.as_deref() == Some("unchecked");
     let again = t.verified.as_ref().is_some_and(|v| v.again.is_some());
     let note = if unchecked {
@@ -164,9 +175,9 @@ fn row(t: &DrawnThingDto) -> Row {
     } else if t.verified.is_some() {
         "verified".to_string()
     } else {
-        crate::systems_panel::words(&t.systems)
+        crate::systems_panel::words(&t.systems, systems)
     };
-    Row { key: t.id.clone(), name: t.name.clone(), note, flag: unchecked || again }
+    Row { flag: unchecked || again, ..Row::plain(&t.id, &t.name, note) }
 }
 
 /// A name to sort by, its numbers as numbers: W9 comes before W30.
@@ -185,46 +196,91 @@ fn counted(name: &str) -> Vec<(u64, String)> {
     out
 }
 
-fn by_role<'a>(things: impl Iterator<Item = &'a DrawnThingDto>) -> Vec<Group> {
-    let mut l: Vec<(Role, Row)> = things.map(|t| (role(t), row(t))).collect();
-    l.sort_by_cached_key(|(r, row)| (*r, counted(&row.name)));
+/// What a group of these is called: what they are to a building, or else
+/// what their library calls them.
+fn group_name(r: Role, t: &DrawnThingDto) -> String {
+    if r == Role::Other && !t.kind_name.is_empty() { t.kind_name.clone() } else { r.name().into() }
+}
+
+fn by_role<'a>(things: impl Iterator<Item = &'a DrawnThingDto>, systems: &[DrawnSystemDto]) -> Vec<Group> {
+    let mut l: Vec<(Role, String, Row)> = things.map(|t| (role(t), group_name(role(t), t), row(t, systems))).collect();
+    l.sort_by_cached_key(|(r, g, row)| (*r, g.clone(), counted(&row.name)));
     let mut out: Vec<Group> = Vec::new();
-    for (r, row) in l {
-        match out.last_mut().filter(|g| g.name == r.name()) {
+    for (_, name, row) in l {
+        match out.last_mut().filter(|g| g.name == name) {
             Some(g) => g.rows.push(row),
-            None => out.push(Group { name: r.name().into(), system: None, rows: vec![row] }),
+            None => out.push(Group { name, system: None, about: String::new(), rows: vec![row] }),
         }
     }
     out
 }
 
-/// What `tree` lists of the model. `pulled` are the shapes pulled in it (key
-/// and name). In the systems each thing is under every system it is in.
-pub fn groups(tree: Tree, things: &[DrawnThingDto], pulled: &[(String, String)]) -> Vec<Group> {
+fn piece_row(p: &DrawnPieceDto, systems: &[DrawnSystemDto]) -> Row {
+    Row::plain(&p.id, &p.name, crate::systems_panel::words(&p.systems, systems))
+}
+
+/// What is in assembly `of` (none: what is in no other), each assembly
+/// followed by what it holds.
+fn nested(d: &DrawnDto, of: Option<&str>, depth: usize, out: &mut Vec<Row>) {
+    // Never deeper than there are assemblies: a circle would hang here.
+    if depth > d.assemblies.len() {
+        return;
+    }
+    for a in d.assemblies.iter().filter(|a| a.part_of.as_deref() == of) {
+        let at = out.len();
+        out.push(Row { depth, holds: true, ..Row::plain(&a.id, &a.name, "") });
+        nested(d, Some(&a.id), depth + 1, out);
+        let n = out[at + 1..].iter().filter(|r| !r.holds).count();
+        out[at].note = n.to_string();
+    }
+    if of.is_some() {
+        let mut rows: Vec<Row> = by_role(d.things.iter().filter(|t| t.part_of.as_deref() == of), &d.systems).into_iter().flat_map(|g| g.rows).collect();
+        rows.extend(d.pieces.iter().filter(|p| p.part_of.as_deref() == of).map(|p| piece_row(p, &d.systems)));
+        out.extend(rows.into_iter().map(|r| Row { depth, ..r }));
+    }
+}
+
+/// What `tree` lists of the model. In the systems each thing is under every
+/// system it is in. A thing in an assembly someone made is listed in that,
+/// not again beside it.
+pub fn groups(tree: Tree, d: &DrawnDto) -> Vec<Group> {
+    let of = |name: &str, about: &str, rows: Vec<Row>| Group { name: name.into(), system: None, about: about.into(), rows };
     match tree {
         Tree::Systems => {
             // In the order load comes down, so the list reads like the path.
             let down = |f: &dyn Fn(&DrawnThingDto) -> bool| -> Vec<Row> {
-                by_role(things.iter().filter(|t| f(t))).into_iter().flat_map(|g| g.rows).collect()
+                by_role(d.things.iter().filter(|t| f(t)), &d.systems).into_iter().flat_map(|g| g.rows).collect()
             };
-            let mut out: Vec<Group> = SystemFunction::ALL
-                .into_iter()
-                .map(|f| Group { name: f.word().to_string(), system: Some(f), rows: down(&|t| t.systems.contains(&f)) })
+            let mut out: Vec<Group> = d
+                .systems
+                .iter()
+                .map(|s| {
+                    let mut rows = down(&|t| t.systems.contains(&s.id));
+                    rows.extend(d.pieces.iter().filter(|p| p.systems.contains(&s.id)).map(|p| piece_row(p, &d.systems)));
+                    Group { system: (s.named() || !rows.is_empty()).then(|| s.id.clone()), ..of(&s.name, &s.about, rows) }
+                })
                 .collect();
             let none = down(&|t| t.can_join && t.systems.is_empty());
             if !none.is_empty() {
-                out.push(Group { name: "In no system yet".into(), system: None, rows: none });
+                out.push(of("In no system yet", "", none));
             }
             out
         }
-        Tree::Assemblies => by_role(things.iter().filter(|t| role(t).level() == Tree::Assemblies)),
+        Tree::Assemblies => {
+            let mut own = Vec::new();
+            nested(d, None, 0, &mut own);
+            let mut out = by_role(d.things.iter().filter(|t| role(t).level() == Tree::Assemblies && t.part_of.is_none()), &d.systems);
+            if !own.is_empty() {
+                out.insert(0, of("Made here", "Assemblies put together in this model", own));
+            }
+            out
+        }
         Tree::Members => {
-            let mut out = by_role(things.iter().filter(|t| role(t).level() == Tree::Members));
+            let mut out = by_role(d.things.iter().filter(|t| role(t).level() == Tree::Members), &d.systems);
             // There are the most of these, and they push the beams off the list.
             out.sort_by_key(|g| g.name == Role::Opening.name());
-            if !pulled.is_empty() {
-                let rows = pulled.iter().map(|(key, name)| Row { key: key.clone(), name: name.clone(), note: String::new(), flag: false }).collect();
-                out.push(Group { name: "Shapes you pulled".into(), system: None, rows });
+            if !d.pieces.is_empty() {
+                out.push(of("Shapes you pulled", "", d.pieces.iter().map(|p| piece_row(p, &d.systems)).collect()));
             }
             out
         }
@@ -272,6 +328,8 @@ pub fn thing_of(nest: &Nest, things: &BTreeSet<String>, key: &str) -> Option<Str
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use ses_ports::SystemFunction;
+    use suite_draft::dto::DrawnAssemblyDto;
 
     pub(crate) fn thing(id: &str, kind: &str, proto: &str) -> DrawnThingDto {
         serde_json::from_value(serde_json::json!({
@@ -317,21 +375,40 @@ pub(crate) mod tests {
     #[test]
     fn each_thing_is_on_one_level_and_in_all_its_systems() {
         let mut wall = thing("W1", "wall", "wall/wood-2x6-16");
-        wall.systems = SystemFunction::ALL.to_vec();
-        let all = [
+        let systems: Vec<DrawnSystemDto> = [("bearing", "Bearing"), ("lateral", "Lateral")]
+            .map(|(id, name)| DrawnSystemDto { id: SystemFunction::new(id), name: name.into(), about: String::new(), like: SystemFunction::new(id) })
+            .into();
+        wall.systems = systems.iter().map(|s| s.id.clone()).collect();
+        let things = vec![
             thing("F", "support/footing", "generic/footing"),
             wall,
             thing("R", "floor", "generic/roof"),
             thing("B", "system/beam", "generic/beam"),
             thing("D", "filler/door", "opening/door-3068"),
         ];
-        let names = |t| groups(t, &all, &[("piece-1".into(), "W10x22".into())]).into_iter().map(|g| (g.name.clone(), g.keys().join(" "))).collect::<Vec<_>>();
+        let piece = DrawnPieceDto { id: "piece-1".into(), name: "W10x22".into(), systems: vec![], part_of: None, on: None };
+        let mut all = DrawnDto { things, systems, pieces: vec![piece], ..DrawnDto::default() };
+        let names = |t| groups(t, &all).into_iter().map(|g| (g.name.clone(), g.keys().join(" "))).collect::<Vec<_>>();
         let two = |l: &[(&str, &str)]| l.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
         assert_eq!(names(Tree::Assemblies), two(&[("Roofs", "R"), ("Walls", "W1")]));
         assert_eq!(names(Tree::Members), two(&[("Beams", "B"), ("Footings", "F"), ("Doors and windows", "D"), ("Shapes you pulled", "piece-1")]));
         // Down the load path: roof, opening, beam, footing.
         assert_eq!(names(Tree::Systems), two(&[("Bearing", "W1"), ("Lateral", "W1"), ("In no system yet", "R D B F")]));
-        let few = matching(groups(Tree::Members, &all, &[]), "b");
+        let few = matching(groups(Tree::Members, &all), "b");
         assert_eq!(few.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Beams"]);
+
+        // An assembly in an assembly, with a wall and a pulled shape. A thing
+        // of another library is grouped by what that calls it.
+        let made = |id: &str, of: Option<&str>| DrawnAssemblyDto { id: id.into(), name: id.into(), part_of: of.map(String::from) };
+        all.assemblies = vec![made("Frame", Some("Porch")), made("Porch", None)];
+        all.things[1].part_of = Some("Porch".into());
+        all.pieces[0].part_of = Some("Frame".into());
+        let mut rotor = thing("Disk", "rotor", "");
+        rotor.kind_name = "Rotor".into();
+        all.things.push(rotor);
+        let l = groups(Tree::Assemblies, &all);
+        assert_eq!(l.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Made here", "Roofs"], "the wall is in the porch only");
+        assert_eq!(l[0].rows.iter().map(|r| (r.name.as_str(), r.depth, r.note.as_str())).collect::<Vec<_>>(), [("Porch", 0, "2"), ("Frame", 1, "1"), ("W10x22", 2, ""), ("W1", 1, "Bearing, Lateral")]);
+        assert!(groups(Tree::Members, &all).iter().any(|g| g.name == "Rotor"));
     }
 }

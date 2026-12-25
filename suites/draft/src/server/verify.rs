@@ -305,7 +305,7 @@ impl DraftService {
             let look = Look::new(self, project, &sub)?;
             let mut ops = Vec::new();
             for f in functions(&look, t) {
-                ops.extend(self.join_ops(project, f, &[node].into())?);
+                ops.extend(self.join_ops(project, &f, &[node].into())?);
             }
             ops.extend(mark.iter().map(|e| Op::Unlink(e.id)));
             ops.push(verified_edge(node, p, &shape_text(t), &look.load_text(&id)));
@@ -342,7 +342,7 @@ impl DraftService {
         let made = self.made_from(node)?.map(|m| m.proto.as_str().to_string()).unwrap_or_default();
         let chain = self.protos_of(project)?.resolve(&ses_system::ProtoRef::new(made.as_str())).map(|r| r.chain.iter().map(|c| c.as_str().to_string()).collect::<Vec<_>>().join(" ")).unwrap_or_default();
         let is = |w: &str| chain.contains(w) || t.kind.as_str().contains(w);
-        let systems = super::systems::by_thing(self.graph.as_ref(), project)?.remove(&node).unwrap_or_default();
+        let systems = self.works_as(project, node)?;
         let on = look.loads(id);
         let mut said = Vec::new();
 
@@ -385,7 +385,7 @@ impl DraftService {
             if !wood && !systems.is_empty() {
                 said.push(format!("{name} is not wood framed: start its concrete sheet from Analysis."));
             }
-            if wood && systems.contains(&SystemFunction::Bearing) {
+            if wood && systems.contains(&SystemFunction::bearing()) {
                 let [_, thick, high] = t.body.sizes().map(|l| l.to_in_f64());
                 let new = Marked::Studs { name: name.clone(), things: vec![node], thick_in: thick };
                 // One stud speaks for every wall like this one.
@@ -404,7 +404,7 @@ impl DraftService {
                     self.one_sheet(p, project, look, hole, &format!("header {fits}"), Shares::Alike, &new, None, &mut said)?;
                 }
             }
-            if wood && systems.contains(&SystemFunction::Lateral) && self.walls.checks(node)?.is_empty() {
+            if wood && systems.contains(&SystemFunction::lateral()) && self.walls.checks(node)?.is_empty() {
                 match self.walls.start(p, project, node, &name) {
                     Ok(_) => said.push(format!("Started a shear wall sheet for {name}. Enter its wind and seismic load there.")),
                     Err(SesError::Invalid(why)) => said.push(format!("{name} has no shear wall sheet: {why}")),
@@ -707,15 +707,15 @@ fn names<'a>(look: &Look<'_>, ids: impl Iterator<Item = &'a ThingId>) -> String 
 /// engineer's to say.
 fn functions(look: &Look<'_>, t: &Thing) -> Vec<SystemFunction> {
     if !is_wall(t) {
-        return vec![SystemFunction::Bearing];
+        return vec![SystemFunction::bearing()];
     }
     let says = |k: &str| t.props.get(k).is_some_and(|v| v == "yes" || v == "true");
     let mut out = Vec::new();
     if surely_bears(look.sub, &look.solved, &t.id) || says("bearing") {
-        out.push(SystemFunction::Bearing);
+        out.push(SystemFunction::bearing());
     }
     if says("shear") {
-        out.push(SystemFunction::Lateral);
+        out.push(SystemFunction::lateral());
     }
     out
 }

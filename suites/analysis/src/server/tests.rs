@@ -1912,14 +1912,21 @@ fn a_criteria_sheets_check_is_for_its_own_values() {
     assert!(w.svc.sheet_audit(&kim, "crane_pad", project).is_err());
 }
 
+fn both() -> [ses_ports::SystemFunction; 2] {
+    [ses_ports::SystemFunction::bearing(), ses_ports::SystemFunction::lateral()]
+}
+
 /// One wall in both systems, as drafting would say it.
 struct OneWall(NodeRef);
 
 impl ses_ports::SystemSource for OneWall {
     fn systems(&self, _: NodeRef) -> SesResult<Vec<ses_ports::BuildingSystem>> {
-        Ok(ses_ports::SystemFunction::ALL
+        Ok(both()
             .into_iter()
             .map(|function| ses_ports::BuildingSystem {
+                name: function.id().into(),
+                about: String::new(),
+                like: function.clone(),
                 function,
                 things: vec![ses_ports::SystemThing { thing: self.0, name: "Wall 1".into(), kind: "wall".into() }],
             })
@@ -1947,8 +1954,8 @@ fn a_shear_wall_check_counts_for_lateral_and_not_for_bearing() {
     w.graph.apply(vec![Op::Link(of)]).unwrap();
     let found = w.svc.systems(&eng, project).unwrap();
     let checks = |f| found.iter().find(|s| s.function == f).unwrap().things[0].checks.iter().map(|c| c.title.clone()).collect::<Vec<_>>();
-    assert_eq!(checks(ses_ports::SystemFunction::Lateral), ["SW1"]);
-    assert!(checks(ses_ports::SystemFunction::Bearing).is_empty());
+    assert_eq!(checks(ses_ports::SystemFunction::lateral()), ["SW1"]);
+    assert!(checks(ses_ports::SystemFunction::bearing()).is_empty());
     assert!(matches!(w.svc.systems(&outsider, project), Err(SesError::Forbidden(_))));
 }
 
@@ -1961,7 +1968,7 @@ struct ThreeWalls {
 impl ses_ports::SystemSource for ThreeWalls {
     fn systems(&self, _: NodeRef) -> SesResult<Vec<ses_ports::BuildingSystem>> {
         let things: Vec<_> = self.walls.iter().map(|w| ses_ports::SystemThing { thing: *w, name: "Wall".into(), kind: "wall".into() }).collect();
-        Ok(ses_ports::SystemFunction::ALL.into_iter().map(|function| ses_ports::BuildingSystem { function, things: things.clone() }).collect())
+        Ok(both().into_iter().map(|function| ses_ports::BuildingSystem { name: function.id().into(), about: String::new(), like: function.clone(), function, things: things.clone() }).collect())
     }
 }
 
@@ -1984,7 +1991,7 @@ impl ses_ports::ThingReader for ThreeWalls {
 
 #[test]
 fn the_missing_lateral_checks_start_once_for_wood_walls_only_and_say_they_have_no_loads() {
-    use ses_ports::SystemFunction::{Bearing, Lateral};
+    let [bearing, lateral] = both();
     let mut w = world();
     let eng = person(&w, &[Role::Engineer]);
     let drafter = person(&w, &[Role::Drafter]);
@@ -2002,20 +2009,20 @@ fn the_missing_lateral_checks_start_once_for_wood_walls_only_and_say_they_have_n
             .with_source(Arc::new(super::CriteriaSource::new(w.graph.clone())))
             .with_things(said),
     );
-    let of = |f| w.svc.systems(&eng, project).unwrap().into_iter().find(|s| s.function == f).unwrap().things;
-    let can = |f| of(f).iter().map(|t| t.can_start).collect::<Vec<_>>();
-    assert_eq!(can(Lateral), [true, true, false], "a concrete wall is not offered a wood sheet");
-    assert_eq!(can(Bearing), [false; 3]);
+    let of = |f: &ses_ports::SystemFunction| w.svc.systems(&eng, project).unwrap().into_iter().find(|s| s.function == *f).unwrap().things;
+    let can = |f: &ses_ports::SystemFunction| of(f).iter().map(|t| t.can_start).collect::<Vec<_>>();
+    assert_eq!(can(&lateral), [true, true, false], "a concrete wall is not offered a wood sheet");
+    assert_eq!(can(&bearing), [false; 3]);
 
     assert!(matches!(w.svc.start_lateral_checks(&drafter, project), Err(SesError::Forbidden(_))));
     assert_eq!(w.svc.start_lateral_checks(&eng, project).unwrap().sheets.len(), 2);
-    let lateral = of(Lateral);
-    for t in &lateral[..2] {
+    let checked = of(&lateral);
+    for t in &checked[..2] {
         assert_eq!(t.checks.len(), 1);
         assert!(t.checks[0].not_ready.as_deref().unwrap().contains("no wind or seismic load"), "no loads is not a pass");
     }
-    assert_ne!(lateral[0].checks[0].title, lateral[1].checks[0].title);
-    assert!(lateral[2].checks.is_empty());
-    assert!(of(Bearing).iter().all(|t| t.checks.is_empty()));
+    assert_ne!(checked[0].checks[0].title, checked[1].checks[0].title);
+    assert!(checked[2].checks.is_empty());
+    assert!(of(&bearing).iter().all(|t| t.checks.is_empty()));
     assert!(w.svc.start_lateral_checks(&eng, project).unwrap().sheets.is_empty(), "a second press starts nothing");
 }

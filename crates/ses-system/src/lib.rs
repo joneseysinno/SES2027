@@ -24,12 +24,13 @@ mod proto;
 mod protofile;
 mod reading;
 mod spec;
+mod systems;
 mod thing;
 mod typefile;
 mod vocab;
 
 pub use catalog::{
-    IS_A, builtin, builtin_flow_rules, builtin_protos, builtin_types, import, import_seeds,
+    IS_A, builtin, builtin_flow_rules, builtin_protos, builtin_systems, builtin_types, import, import_seeds,
     kind_node, load,
 };
 pub use flow::{Flow, Port, Quantity, Share, WavePlan, waves};
@@ -47,6 +48,7 @@ pub use proto::{
 pub use protofile::parse_protos;
 pub use reading::{Read, Reading, read};
 pub use spec::{Feed, Role, Type, ViewQuery, Worst, select};
+pub use systems::{LevelWords, Pass, SystemKind, SystemLibrary, Walk, follow, parse_systems};
 pub use thing::{Body, Constraint, Flag, Model, Place, Thing, ThingId};
 pub use typefile::parse_types;
-pub use vocab::{Legacy, Meaning, legacy, lookup};
+pub use vocab::{Legacy, Meaning, Word, declare, legacy, lookup};
