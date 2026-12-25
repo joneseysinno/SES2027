@@ -680,18 +680,22 @@ impl DraftService {
                 return Err(bad(format!("{started} is not in the drawn model")));
             }
             // How the prototype is drawn: a column by one point (ADR 0110).
-            let draw_by = self
-                .protos_of(project)?
-                .resolve(&ses_system::ProtoRef::new(body.proto.as_str()))
-                .ok()
-                .and_then(|r| r.draw_by)
-                .unwrap_or_default();
+            let of = self.protos_of(project)?.resolve(&ses_system::ProtoRef::new(body.proto.as_str())).ok();
+            let sloped = of.as_ref().is_some_and(drawn::roof::is_sloped);
+            let draw_by = of.and_then(|r| r.draw_by).unwrap_or_default();
             if draw_by == super::opening::DRAW_BY {
                 return self.draw_opening(p, project, &saved, &model, &body);
             }
             let need = if draw_by == "point" { 1 } else { 2 };
             if body.points.len() < need || body.points.iter().flatten().any(|v| !v.is_finite()) {
                 return Err(bad(if need == 1 { "Click where it stands" } else { "Draw at least two points" }));
+            }
+            // A roof is as wide as its walls, not as the hand was steady.
+            if sloped {
+                let solved = ses_system::solve(&sub, &self.kind_library());
+                let holds = |k: &str| k.starts_with("wall") || k.contains("beam");
+                let walls: Vec<_> = sub.things.iter().zip(&solved.poses).filter(|(t, _)| holds(t.kind.as_str())).map(|(t, pose)| drawn::world_box(pose, [0.0; 3], t.body.sizes().map(|v| v.quanta() as f64))).collect();
+                body.points = drawn::roof::squared(std::mem::take(&mut body.points), body.plane.as_ref(), &walls);
             }
             let points: Vec<[Length; 2]> = body
                 .points

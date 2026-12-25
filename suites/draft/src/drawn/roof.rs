@@ -72,6 +72,43 @@ pub fn pitch(text: &str) -> String {
     }
 }
 
+/// How near a click has to be to a corner, or to the outside of a wall, to
+/// mean it, inches.
+const NEAR_IN: f64 = 12.0;
+
+/// The outline of a sloped roof as it was meant: `points` clicked by hand on
+/// `plane` (inches), made square, with each side on the outside of the wall
+/// it was drawn along. `walls`: the boxes of what it could sit on. An outline
+/// that is no rectangle is left as drawn.
+pub fn squared(points: Vec<[f64; 2]>, plane: Option<&ses_view::DrawPlane>, walls: &[([f64; 3], [f64; 3])]) -> Vec<[f64; 2]> {
+    let end = |k: usize, high: bool| points.iter().map(|p| p[k]).fold(if high { f64::NEG_INFINITY } else { f64::INFINITY }, if high { f64::max } else { f64::min });
+    let (mut lo, mut hi) = ([end(0, false), end(1, false)], [end(0, true), end(1, true)]);
+    let close = |p: &[f64; 2]| (0..2).all(|k| (p[k] - lo[k]).min(hi[k] - p[k]) <= NEAR_IN);
+    // One click or more by each of the four corners, and none elsewhere.
+    let corner = |p: &[f64; 2]| [0, 1].map(|k| p[k] - lo[k] > hi[k] - p[k]);
+    let all = [[false, false], [true, false], [true, true], [false, true]];
+    if !points.iter().all(close) || !all.iter().all(|c| points.iter().any(|p| corner(p) == *c)) {
+        return points;
+    }
+    if let Some(plane) = plane {
+        let zero = [plane.zero.x, plane.zero.y, plane.zero.z].map(|v| v.to_in_f64());
+        for (k, way) in [plane.u, plane.v].into_iter().enumerate() {
+            // Which of the model's axes this side is square to.
+            let Some(m) = (0..2).find(|m| way[*m].abs() > 0.999) else { continue };
+            let sides = [lo[k], hi[k]].map(|at| {
+                let here = zero[m] + way[m] * at;
+                // The low side sits on a wall's low face, the high on its high one.
+                let up = (at == hi[k]) == (way[m] > 0.0);
+                let faces = walls.iter().filter(|(a, b)| (b[2] / Q - zero[2]).abs() <= UNDER_IN && b[m] - a[m] < b[1 - m] - a[1 - m]);
+                let face = faces.map(|(a, b)| if up { b[m] / Q } else { a[m] / Q }).min_by(|a, b| (a - here).abs().total_cmp(&(b - here).abs()));
+                face.filter(|f| (f - here).abs() <= NEAR_IN).map_or(at, |f| (f - zero[m]) * way[m])
+            });
+            (lo[k], hi[k]) = (sides[0], sides[1]);
+        }
+    }
+    vec![lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]]
+}
+
 /// How near a rafter's underside a wall's top is under it, inches.
 const UNDER_IN: f64 = 3.0;
 
@@ -200,4 +237,35 @@ pub fn notes(r: &Resolved, values: &[ValueOf], body: &ses_system::Body) -> (Vec<
 
 fn ft_in(inches: f64) -> String {
     ses_units::Format::default_for(ses_units::System::Imperial).format(Length::from_in_f64((inches * 4.0).round() / 4.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pitch_reads_the_way_it_is_said() {
+        for said in ["6", "6/12", "6:12", "6 in 12", "3/6"] {
+            assert_eq!(pitch(said), "6", "{said}");
+        }
+        assert_eq!(pitch("5.5/12"), "5.5");
+        assert_eq!(pitch("= heel / 2"), "= heel / 2");
+        assert_eq!(pitch("steep"), "steep");
+    }
+
+    #[test]
+    fn corners_clicked_by_hand_come_out_square_on_the_walls() {
+        let plane = ses_view::DrawPlane { zero: ses_view::lvec::LVec3 { x: Length::ZERO, y: Length::ZERO, z: Length::from_in_f64(108.0) }, u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] };
+        let wall = |lo: [f64; 2], hi: [f64; 2]| ([lo[0], lo[1], 0.0].map(|v| v * Q), [hi[0], hi[1], 109.0].map(|v| v * Q));
+        let walls = [wall([0.0, 0.0], [5.5, 240.0]), wall([294.5, 0.0], [300.0, 240.0]), wall([0.0, 0.0], [300.0, 5.5]), wall([140.0, 0.0], [145.5, 240.0])];
+        // One wall is not drawn yet: that side stays as clicked.
+        let by_hand = vec![[4.0, -1.0], [297.0, 3.0], [301.0, 239.0], [1.0, 236.0]];
+        assert_eq!(squared(by_hand.clone(), Some(&plane), &walls), [[0.0, 0.0], [300.0, 0.0], [300.0, 239.0], [0.0, 239.0]]);
+        // Below the plane, the walls are another floor's.
+        let up = ses_view::DrawPlane { zero: ses_view::lvec::LVec3 { z: Length::from_in_f64(220.0), ..plane.zero }, ..plane };
+        assert_eq!(squared(by_hand, Some(&up), &walls)[0], [1.0, -1.0]);
+        // An L is left for its flag to speak of.
+        let l = vec![[0.0, 0.0], [300.0, 0.0], [300.0, 120.0], [150.0, 120.0], [150.0, 240.0], [0.0, 240.0]];
+        assert_eq!(squared(l.clone(), Some(&plane), &walls), l);
+    }
 }

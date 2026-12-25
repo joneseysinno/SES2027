@@ -513,7 +513,9 @@ pub fn ThingPanel(
             }
             if let Some(l) = p.loads.as_ref() {
                 div { class: "dw3-head", span { "Loads (from what bears on it)" } }
-                div { class: "dw3-note", "Span {ft(l.span_in)} · length {ft(l.length_in)}" }
+                if !roof && !p.kind.starts_with("floor") {
+                    div { class: "dw3-note", "Span {ft(l.span_in)} · length {ft(l.length_in)}" }
+                }
                 if !l.supports.is_empty() {
                     div { class: "dw3-note", "Bears on {l.supports.join(\", \")}" }
                 }
