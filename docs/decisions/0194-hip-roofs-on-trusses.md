@@ -1,4 +1,4 @@
-# 0191 Hip roofs on trusses
+# 0194 Hip roofs on trusses
 
 Status: Proposed 2026-12-25 (aj: "on a hip roof, we usually have a hip girder truss at approx 8' in with jack trusses to it with the corners handstacked out").
 

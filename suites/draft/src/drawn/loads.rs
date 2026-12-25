@@ -19,7 +19,7 @@
 //! them share its span and its eaves, a wall under its first member takes one
 //! space of it, and the floor of an attic truss's room comes down with it.
 //!
-//! A hip on trusses (ADR 0191) has a girder truss in from each end. An end
+//! A hip on trusses (ADR 0194) has a girder truss in from each end. An end
 //! wall takes half the jacks and their eave. A wall across the trusses takes
 //! its share of the span between the girders, half a jack's length in the
 //! corners, and at each girder the load of the hip end that hangs on it.

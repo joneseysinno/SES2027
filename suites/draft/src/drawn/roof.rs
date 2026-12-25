@@ -23,7 +23,7 @@ pub struct Runs {
     /// The width of the room in the middle of its span, of attic trusses.
     pub room_in: Option<f64>,
     /// How far in from each end a girder truss stands, with jacks from the
-    /// end wall hung on it (ADR 0191).
+    /// end wall hung on it (ADR 0194).
     pub girder_in: Option<f64>,
 }
 

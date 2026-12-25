@@ -3599,7 +3599,7 @@ fn a_sloped_roof_draws_its_members_and_loads_its_walls() {
     assert!(gone.things.iter().any(|t| t.id == roof));
 }
 
-/// ADR 0191: a hip on trusses brings its walls the span between the girders,
+/// ADR 0194: a hip on trusses brings its walls the span between the girders,
 /// half a jack at the ends, and each girder's end as a point load.
 #[test]
 fn a_hip_on_trusses_lands_its_girders_on_the_side_walls() {
