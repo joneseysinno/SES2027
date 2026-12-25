@@ -656,6 +656,25 @@ impl DraftWindow {
         found
     }
 
+    /// Pick a node by its key without moving the camera; "" lets go.
+    pub fn pick(&self, key: &str) -> bool {
+        let found = self.state.borrow_mut().controls.pick_key(key);
+        if found {
+            queue(&self.state);
+        }
+        found
+    }
+
+    /// Draw only the nodes with these keys (a JSON list) and what is inside
+    /// them; an empty list draws everything again.
+    pub fn show_only(&self, json: &str) -> Result<(), JsValue> {
+        let keys: std::collections::BTreeSet<String> =
+            serde_json::from_str(json).map_err(|e| err(format!("keys did not read: {e}")))?;
+        self.state.borrow_mut().controls.only = (!keys.is_empty()).then_some(keys);
+        queue(&self.state);
+        Ok(())
+    }
+
     /// Hook the grid onto the top of node `key` (a level) and pick it:
     /// tools then draw on it (ADR 0088).
     pub fn hook(&self, key: &str) -> bool {

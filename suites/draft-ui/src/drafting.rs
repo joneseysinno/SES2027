@@ -20,13 +20,12 @@ use crate::view::{DraftView, view_path};
 use crate::sections::Sections;
 use crate::{CSS, FIELD_CANVAS, FIELD_JS};
 
-/// The Drafting department's home: the building's sheets. Every other
-/// screen has its own path (`/drafting/{view}`, see [`DraftView`]) and is
-/// opened from the project tree, which is the department's navigation;
-/// the top of each screen holds its commands.
+/// The Drafting department's home: the model, in the one 3D window
+/// (ADR 0187). Every other screen has its own path (`/drafting/{view}`, see
+/// [`DraftView`]) and is opened from the project tree.
 #[component]
 pub fn ProjectDraftingPage(id: ReadSignal<String>) -> Element {
-    rsx! { DraftingScreen { project: id(), view: DraftView::Sheets.to_string() } }
+    rsx! { DraftingScreen { project: id(), view: DraftView::Model.to_string() } }
 }
 
 /// One drafting screen, named by the last segment of its path.

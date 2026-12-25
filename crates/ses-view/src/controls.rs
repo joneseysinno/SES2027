@@ -17,6 +17,8 @@
 //! | L                            | second camera: closer, see through, angle   |
 //! | F, Home                      | back to the zero                            |
 
+use std::collections::BTreeSet;
+
 use glam::DVec3;
 use ses_units::{Format, Length, System};
 
@@ -96,6 +98,9 @@ pub struct Controls {
     pub scene: Option<Scene>,
     /// The node last clicked (an index into the scene).
     pub picked: Option<usize>,
+    /// Only these nodes, by key, and what is inside them are drawn and can
+    /// be clicked. None for all of the scene.
+    pub only: Option<BTreeSet<String>>,
     /// The tool a left click uses, and what it has drawn so far.
     pub maker: Maker,
     /// The nodes view: what is drawn sits inside translucent boundaries of
@@ -132,6 +137,7 @@ impl Controls {
             reach: home_camera(size).eye.q().length(),
             scene: None,
             picked: None,
+            only: None,
             maker: Maker::default(),
             nodes_view: false,
             context: None,
@@ -181,7 +187,10 @@ impl Controls {
     pub fn drawn(&self) -> Vec<usize> {
         self.scene
             .as_ref()
-            .map(|s| s.visible(&self.camera))
+            .map(|s| match &self.only {
+                Some(keys) => s.visible_of(&self.camera, Some(&s.kept(keys))),
+                None => s.visible(&self.camera),
+            })
             .unwrap_or_default()
     }
 
@@ -249,6 +258,16 @@ impl Controls {
         true
     }
 
+    /// Pick a node by key, leaving the camera where it is. "" lets go.
+    pub fn pick_key(&mut self, key: &str) -> bool {
+        let found = self.scene.as_ref().and_then(|s| s.find(key));
+        if found.is_none() && !key.is_empty() {
+            return false;
+        }
+        self.picked = found;
+        true
+    }
+
     /// Hook the grid onto the top face of node `key`, whether or not the
     /// zero follows picks (ADR 0088: drawing on a level). A tool then
     /// draws on that plane, named after that node, even where the node has
@@ -299,9 +318,15 @@ impl Controls {
         true
     }
 
-    /// Back to the start: all of the scene in view, or the zero.
+    /// Back to the start: all that is shown in view, or the zero.
     fn home(&mut self) {
-        let extent = self.scene.as_ref().and_then(|s| s.extent());
+        let extent = self.scene.as_ref().and_then(|s| match &self.only {
+            Some(keys) => keys
+                .iter()
+                .filter_map(|k| s.subtree_extent(s.find(k)?))
+                .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))),
+            None => s.extent(),
+        });
         self.look_at(extent);
     }
 
