@@ -4802,3 +4802,106 @@ mod built {
         assert_eq!(w.draft.get_drawing(&dft, loose.id).unwrap().drawing.pieces.len(), 1);
     }
 }
+
+/// ADR 0200: walls of different types, all changed at once.
+#[test]
+fn several_things_change_together_and_what_rests_on_them_goes_with_them() {
+    use crate::dto::{EditSeveral, NewDrawnAssembly, Several, SeveralChange};
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let mut d = w.draft.drawn_model(&dft, project).unwrap();
+    for (name, el) in [("One", 0.0), ("Two", 109.125)] {
+        d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: name.into(), elevation_in: el }).unwrap();
+    }
+    let (one, two) = (d.levels[0].id.clone(), d.levels[1].id.clone());
+    // Draws one, and answers its id.
+    let mut draw = |proto: &str, on: &str, points: Vec<[f64; 2]>| {
+        let had: Vec<String> = d.things.iter().map(|t| t.id.clone()).collect();
+        d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: proto.into(), on: on.into(), outline: points.len() > 2, points, plane: None }).unwrap();
+        d.things.iter().find(|t| !had.contains(&t.id)).unwrap().id.clone()
+    };
+    let a = draw("wall/wood-2x6-16", &one, vec![[0.0, 0.0], [288.0, 0.0]]);
+    let b = draw("wall/wood-2x4-16", &one, vec![[0.0, 186.0], [288.0, 186.0]]);
+    // Read from a plan, a floor and the wall on it stand on their level.
+    let floor = draw("floor/wood-diaphragm", &two, vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]]);
+    let walls = vec![a, b, draw("wall/wood-2x4-16", &one, vec![[400.0, 0.0], [500.0, 0.0]])];
+    // The bottom of the floor and the tops of the first two walls, inches.
+    let at = || {
+        let m = w.draft.drawn_model(&dft, project).unwrap();
+        let sub = w.draft.system().load(&dft, project).unwrap().model;
+        let solved = ses_system::solve(&sub, &ses_system::builtin().unwrap());
+        let q = ses_units::length::Q_PER_IN as f64;
+        let z = |id: &str, top: usize| {
+            let i = sub.index(&ses_system::ThingId::new(id)).unwrap();
+            let b = crate::drawn::world_box(&solved.poses[i], [0.0; 3], solved.bodies[i].sizes().map(|l| l.quanta() as f64));
+            [b.0[2], b.1[2]][top] / q
+        };
+        (z(&floor, 0), z(&walls[0], 1), z(&walls[1], 1), m.undo)
+    };
+    let (z, a, b, undo) = at();
+    assert_eq!((z, a, b), (109.125, 109.125, 109.125));
+
+    let shared = |things: &[&String]| w.draft.several(&dft, project, Several { things: things.iter().map(|s| s.to_string()).collect() }).unwrap();
+    let edit = |who: &Principal, revision, things: &[&String], change| w.draft.edit_several(who, project, EditSeveral { revision, things: things.iter().map(|s| s.to_string()).collect(), change });
+    let height = |to: Option<&str>| SeveralChange::Values(vec![("height".into(), to.map(String::from))]);
+    let two_walls = [&walls[0], &walls[1]];
+
+    let s = shared(&two_walls);
+    let value = |s: &crate::dto::SeveralDto, n: &str| s.values.iter().find(|v| v.name == n).cloned();
+    let h = value(&s, "height").unwrap();
+    assert_eq!((h.texts.len(), h.here, h.number), (1, 0, true));
+    assert_eq!(value(&s, "thickness").unwrap().texts.len(), 2, "a 2x6 and a 2x4 wall");
+    assert_eq!(s.made_from.len(), 2);
+    assert!(s.alternatives.iter().any(|x| x.proto == "wall/wood-2x6-24"));
+    assert!(value(&shared(&[&walls[0], &floor]), "height").is_none(), "a floor has no height");
+
+    // One height for both: the floor, on its level, goes with them.
+    d = edit(&dft, d.revision, &two_walls, height(Some("10'"))).unwrap();
+    assert_eq!(at(), (120.0, 120.0, 120.0, undo + 1));
+    assert!(d.notes[0].contains("went with what it rests on"), "{:?}", d.notes);
+    // One more undo step each, not one for each wall.
+    d = w.draft.undo(&dft, project).unwrap();
+    assert_eq!(at(), (109.125, 109.125, 109.125, undo));
+    assert_eq!(value(&shared(&two_walls), "height").unwrap().here, 0);
+
+    // Up by an amount, from what each has.
+    d = edit(&dft, d.revision, &[&walls[2]], height(Some("9'"))).unwrap();
+    d = edit(&dft, d.revision, &[&walls[0], &walls[1], &walls[2]], height(Some("+6\""))).unwrap();
+    assert_eq!(at().0, 115.125);
+    let h = value(&shared(&[&walls[0], &walls[1], &walls[2]]), "height").unwrap();
+    assert_eq!(h.texts, [("9'-7 1/8\"".to_string(), 2), ("9'-6\"".to_string(), 1)]);
+
+    // Only one of the two under the floor: it stays, and that is said.
+    d = edit(&dft, d.revision, &[&walls[0]], height(Some("+6\""))).unwrap();
+    assert_eq!((at().0, at().1), (115.125, 121.125));
+    assert!(d.notes.iter().any(|n| n.contains("was left where it is")), "{:?}", d.notes);
+
+    // One of them cannot: none changes, and it is named.
+    let why = |r: ses_ports::SesResult<DrawnDto>| match r { Err(SesError::Invalid(why)) => why, o => panic!("{o:?}") };
+    let was = w.draft.drawn_model(&dft, project).unwrap();
+    let e = why(edit(&dft, d.revision, &[&walls[0], &walls[2]], height(Some("-9'-8\""))));
+    let short = &d.things.iter().find(|t| t.id == walls[2]).unwrap().name;
+    assert!(e.starts_with(short.as_str()) && e.contains("cannot go down"), "{e}");
+    why(edit(&dft, d.revision, &two_walls, height(Some("tall"))));
+    // A type that suits the wall and not the floor, which comes second.
+    why(edit(&dft, d.revision, &[&walls[0], &floor], SeveralChange::Type("wall/wood-2x6-24".into())));
+    let now = w.draft.drawn_model(&dft, project).unwrap();
+    assert_eq!((now.things, now.undo), (was.things, was.undo));
+
+    // A type for all of an assembly; back to what the library says.
+    d = w.draft.new_assembly(&dft, project, NewDrawnAssembly { revision: now.revision, name: "Porch".into(), things: walls[1..].to_vec() }).unwrap();
+    let porch = d.assemblies[0].id.clone();
+    assert_eq!(shared(&[&porch, &walls[1]]).things.len(), 2, "once each");
+    d = edit(&dft, d.revision, &[&porch], SeveralChange::Type("wall/wood-2x6-24".into())).unwrap();
+    assert!(walls[1..].iter().all(|id| d.things.iter().find(|t| t.id == *id).unwrap().proto.as_deref() == Some("wall/wood-2x6-24")));
+    d = edit(&dft, d.revision, &[&porch], height(None)).unwrap();
+    assert_eq!(value(&shared(&[&porch]), "height").unwrap().here, 0);
+
+    // Verified together, by an engineer, in one step.
+    assert!(matches!(edit(&dft, d.revision, &[&porch], SeveralChange::Verify(true)), Err(SesError::Forbidden(_))));
+    d = edit(&eng, d.revision, &[&porch, &walls[0]], SeveralChange::Verify(true)).unwrap();
+    assert!(walls.iter().all(|id| d.things.iter().find(|t| t.id == *id).unwrap().verified.is_some()));
+    assert_eq!(d.undo, 1, "the engineer's one step");
+}

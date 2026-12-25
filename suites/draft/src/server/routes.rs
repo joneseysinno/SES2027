@@ -58,6 +58,8 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/assemblies/move", post(move_into_assembly))
         .route("/projects/{id}/drawn/named/{node}", post(change_named))
         .route("/projects/{id}/drawn/delete", post(delete_drawn))
+        .route("/projects/{id}/drawn/several", post(edit_several))
+        .route("/projects/{id}/drawn/several/shared", post(several))
         .route("/projects/{id}/drawn/bring", post(bring))
         .route("/projects/{id}/drawn/built", post(new_built))
         .route("/projects/{id}/drawn/follow", get(follow_system))
@@ -646,6 +648,14 @@ async fn change_named(
 
 async fn delete_drawn(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::DeleteDrawn>) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.delete_drawn(&p, project, body)).await
+}
+
+async fn several(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<Several>) -> Result<Json<SeveralDto>, SesError> {
+    blocking(s, move |svc| svc.several(&p, project, body)).await
+}
+
+async fn edit_several(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<EditSeveral>) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.edit_several(&p, project, body)).await
 }
 
 async fn bring(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::Bring>) -> Result<Json<DrawnDto>, SesError> {

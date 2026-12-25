@@ -587,6 +587,16 @@ pub async fn delete_drawn(api: &ApiClient, project: NodeRef, body: &DeleteDrawn)
     api.post(&format!("{}/delete", drawn(project)), body).await
 }
 
+/// What several drawn things have in common.
+pub async fn several(api: &ApiClient, project: NodeRef, body: &Several) -> Result<SeveralDto, ApiError> {
+    api.post(&format!("{}/several/shared", drawn(project)), body).await
+}
+
+/// One change to several drawn things.
+pub async fn edit_several(api: &ApiClient, project: NodeRef, body: &EditSeveral) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/several", drawn(project)), body).await
+}
+
 /// Bring a design, a loose drawing or a field assembly into the model.
 pub async fn bring(api: &ApiClient, project: NodeRef, body: &Bring) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{}/bring", drawn(project)), body).await

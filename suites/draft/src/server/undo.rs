@@ -67,6 +67,23 @@ impl DraftService {
         Ok(out)
     }
 
+    /// Run an edit of several steps: when one fails, what the others did is
+    /// put back.
+    pub(super) fn all_or_none(&self, p: &Principal, project: NodeRef, edit: impl FnOnce() -> SesResult<DrawnDto>) -> SesResult<DrawnDto> {
+        let _guard = self.graph.command();
+        let before = self.system().snapshot(p, project, &OWNED)?;
+        let groups = self.keep_groups(project)?;
+        let done = edit();
+        if done.is_err() {
+            let now = self.system().revision(project)?;
+            if now != before.revision {
+                self.restore_groups(project, &groups)?;
+                self.system().restore(p, project, now, &before, &OWNED)?;
+            }
+        }
+        done
+    }
+
     /// Take back this person's last edit to the project.
     pub fn undo(&self, p: &Principal, project: NodeRef) -> SesResult<DrawnDto> {
         self.step(p, project, true)

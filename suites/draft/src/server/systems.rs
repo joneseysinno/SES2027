@@ -181,7 +181,7 @@ impl DraftService {
             .ok_or_else(|| SesError::NotFound("That system is not in this project any more".into()))
     }
 
-    fn assembly_nodes(&self, project: NodeRef) -> SesResult<BTreeSet<NodeRef>> {
+    pub(super) fn assembly_nodes(&self, project: NodeRef) -> SesResult<BTreeSet<NodeRef>> {
         Ok(self.graph.edges_at(&project, Some(kinds::DRAWN_ASSEMBLY_OF))?.iter().filter_map(|e| e.role("assembly")).collect())
     }
 
@@ -246,7 +246,7 @@ impl DraftService {
 
     /// `members` with each assembly replaced by all that is in it, however
     /// deep.
-    fn opened(&self, project: NodeRef, members: BTreeSet<NodeRef>) -> SesResult<BTreeSet<NodeRef>> {
+    pub(super) fn opened(&self, project: NodeRef, members: BTreeSet<NodeRef>) -> SesResult<BTreeSet<NodeRef>> {
         let assemblies = self.assembly_nodes(project)?;
         let mut next: Vec<NodeRef> = members.into_iter().collect();
         let mut seen = BTreeSet::new();
