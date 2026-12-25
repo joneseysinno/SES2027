@@ -132,7 +132,14 @@ impl DraftService {
     /// What each system takes in, for the window.
     pub(super) fn takes_of(&self, project: NodeRef) -> SesResult<Vec<SystemTakesDto>> {
         let l = self.taking(project)?;
-        Ok(l.into_iter().map(|(n, r)| SystemTakesDto { system: ses_ports::SystemFunction::new(n.to_string()), what: r.takes().iter().map(Rule::said).collect() }).collect())
+        Ok(l.into_iter()
+            .map(|(n, r)| {
+                // By name: rules are made in the order of node ids, which are random.
+                let mut what: Vec<String> = r.takes().iter().map(Rule::said).collect();
+                what.sort();
+                SystemTakesDto { system: ses_ports::SystemFunction::new(n.to_string()), what }
+            })
+            .collect())
     }
 
     /// The rules for what is alike to `things`, each once. Those with no type
