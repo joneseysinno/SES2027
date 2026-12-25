@@ -77,6 +77,12 @@ fn all_pictures() -> Vec<(String, View)> {
         let Some(m) = g["method"].as_str().and_then(|id| reg.get(id)) else { continue };
         let name = format!("{}/{}", m.id(), f.file_stem().unwrap().to_string_lossy());
         out.extend(m.views(&g["input"]).into_iter().map(|v| (name.clone(), v)));
+        // The wind pages' own pictures, beside their boxes.
+        if m.id().starts_with("wind_")
+            && let Ok(c) = serde_json::from_value::<ses_criteria::DesignCriteria>(g["input"].clone())
+        {
+            out.extend(ses_criteria::wind_input_views::input_pictures(&c, m.id(), "").all().into_iter().map(|v| (name.clone(), v)));
+        }
         if let Ok(o) = serde_json::from_value::<Outcome>(g["outcome"].clone()) {
             out.extend(m.work(&g["input"], &o).figures.into_iter().map(|s| (name.clone(), s.view)));
         }

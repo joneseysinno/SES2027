@@ -12,7 +12,7 @@ mod sketch_view;
 mod slices;
 
 pub use exprs::{ExprStore, FromProject, MethodRef, name_values, use_expr_store, use_exprs};
-pub use form::CalcForm;
+pub use form::{CalcForm, go_to_input};
 pub use lab::ComponentLab;
 pub use sketch_view::SketchView;
 pub use slices::{Parts, SliceEditor, SliceFrame};

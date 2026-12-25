@@ -378,7 +378,7 @@ pub(crate) fn building_sections(c: &DesignCriteria, s: &WindBuildingSheet, frame
 }
 
 /// Fig. 30.3-1's wall zones on the block's long wall.
-fn wall_zones(b: &Block, a: f64, edition: &str) -> View {
+pub(crate) fn wall_zones(b: &Block, a: f64, edition: &str) -> View {
     let (len, e) = (b.length.max(b.width), b.eave_ft);
     let a5 = a.min(len / 2.0);
     let rect = |x0: f64, x1: f64| vec![[x0, 0.0], [x1, 0.0], [x1, e], [x0, e]];
