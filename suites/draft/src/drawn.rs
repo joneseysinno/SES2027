@@ -13,6 +13,7 @@ pub mod handles;
 pub mod corners;
 pub mod hardware;
 pub mod uplift;
+pub mod lift;
 pub mod loads;
 pub mod openings;
 pub mod roof;
