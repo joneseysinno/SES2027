@@ -36,8 +36,8 @@ pub struct Member {
     pub find: Option<NodeRef>,
 }
 
-/// What the takeoff built: for each find that made things, the props of
-/// each thing it made, in piece order (a split roof makes one per piece).
+/// What is drawn: for each find that made things, the props of each thing it
+/// made, in piece order (a split roof makes one per piece).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drawn {
     pub made: BTreeMap<NodeRef, Vec<BTreeMap<String, String>>>,
@@ -54,6 +54,22 @@ pub struct Drawn {
     /// A proposal, not the takeoff: nobody has checked these.
     pub preview: bool,
     pub unchecked: BTreeSet<ThingId>,
+    /// Members drawn in the 3D window and in no set, by their own nodes,
+    /// which stand for a find in the maps above.
+    pub own: Vec<NodeRef>,
+    /// The floor each plan view lies on, and where the set's frame starts in
+    /// the model, ft; none: each floor's corner is its view's.
+    pub lies_on: BTreeMap<NodeRef, ThingId>,
+    pub frame: Option<[f64; 2]>,
+    /// The set's pieces that are not in the model, by key.
+    pub missing: Vec<String>,
+}
+
+impl Drawn {
+    /// Only where things stand.
+    pub fn of(model: Model, solved: Solved) -> Self {
+        Drawn { made: BTreeMap::new(), checks: BTreeMap::new(), model, solved, things: BTreeMap::new(), picks: BTreeMap::new(), preview: false, unchecked: BTreeSet::new(), own: Vec::new(), lies_on: BTreeMap::new(), frame: None, missing: Vec::new() }
+    }
 }
 
 /// A sheet, and what a plan is about and shows (the stairs and the
@@ -99,12 +115,12 @@ pub fn preview(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
     let mut model = Model { things: built.things };
     model.things[0].parent = None;
     let solved = solve(&model, &builtin().unwrap_or_else(|_| Library::new(Vec::new())));
-    Drawn { made: BTreeMap::new(), checks: BTreeMap::new(), solved, model, things: built.made.into_iter().collect(), picks: BTreeMap::new(), preview: true, unchecked }
+    Drawn { things: built.made.into_iter().collect(), preview: true, unchecked, ..Drawn::of(model, solved) }
 }
 
 /// What a built thing says about its framing wins over the find's own
 /// read values: the sheet shows the drawing.
-const DRAWN_KEYS: [&str; 7] = ["pitch", "spacing_in", "depth_in", "what", "span", "material", "rise"];
+const DRAWN_KEYS: [&str; 9] = ["pitch", "spacing_in", "depth_in", "what", "span", "material", "rise", "length_ft", "span_ft"];
 
 /// Keep only what was built, with the built things' sizes.
 fn only_drawn(ms: Vec<Member>, drawn: &Drawn) -> Vec<Member> {
@@ -123,7 +139,7 @@ fn only_drawn(ms: Vec<Member>, drawn: &Drawn) -> Vec<Member> {
                 }
             }
             *k += 1;
-            m.status = Status::Confirmed;
+            m.status = if drawn.things.get(&f).is_some_and(|t| drawn.unchecked.contains(t)) { Status::Unchecked } else { Status::Confirmed };
             Some(m)
         })
         .collect()
@@ -580,7 +596,7 @@ fn sized(ms: &[&Member], drawn: &Drawn) -> (String, String) {
 }
 
 /// `11'-2 3/4"` in ft.
-fn feet(t: &str) -> Option<f64> {
+pub(super) fn feet(t: &str) -> Option<f64> {
     let (f, rest) = t.trim().split_once('\'')?;
     let mut inches = 0.0;
     for w in rest.trim_start_matches('-').trim_end_matches('"').split_whitespace() {
@@ -620,7 +636,9 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
     }
     let unchecked = ms.iter().filter(|m| m.status != Status::Confirmed).count();
     let status_line = if !drawn.preview {
-        format!("DRAWN FROM THE BUILT TAKEOFF: {} MEMBERS; SIZES BY THE ENGINEER OF RECORD", ms.len())
+        let left = if unchecked > 0 { format!("PRELIMINARY: {unchecked} NOT CHECKED YET (MARKED ?); ") } else { String::new() };
+        let from = if drawn.frame.is_some() { "THE 3D MODEL" } else { "AN OLDER COPY, NOT THE 3D MODEL" };
+        format!("{left}DRAWN FROM {from}: {} MEMBERS; SIZES BY THE ENGINEER OF RECORD", ms.len() + drawn.own.len())
     } else if !from_layout {
         "PRELIMINARY: THE STRUCTURE IS PROPOSED AND NOT CHECKED YET (PROPOSE IT ON THE REVIEW SCREEN TO CHECK EACH PIECE)".to_string()
     } else if unchecked > 0 {
@@ -628,6 +646,8 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
     } else {
         format!("ALL {} MEMBERS CHECKED; SIZES BY THE ENGINEER OF RECORD", ms.len())
     };
+    // The title block has room for the one thing that has to be seen there.
+    let subtitle = if !drawn.preview && unchecked > 0 { format!("PRELIMINARY: {unchecked} NOT CHECKED YET (MARKED ?)") } else { status_line.clone() };
     let mut pages = Vec::new();
     if st.is_empty() {
         return pages;
@@ -671,7 +691,7 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         }
         plans.notes(&mut g, &notes);
         let mut p = page(&format!("S-{sheet_no}"), title, project, vec![View { title: head, scale: "1/4\" = 1'-0\"".into(), groups: g }], (1, 1));
-        p.subtitle = status_line.clone();
+        p.subtitle = subtitle.clone();
         pages.push(Drawing { page: p, about: Some(sheet) });
         sheet_no += 1;
     }
@@ -720,7 +740,7 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         }
         let rows = flights.len();
         let mut p = page(&format!("S-{sheet_no}"), "STAIR FRAMING", project, views, (2, rows));
-        p.subtitle = status_line.clone();
+        p.subtitle = subtitle.clone();
         pages.push(Drawing { page: p, about: None });
         sheet_no += 1;
     }
@@ -776,6 +796,19 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
             hdr.push((false, format!("{}|{} / {}|{}|{head}|{ty}|BY ENGINEER", m.mark(), m.p.prop("wall").unwrap_or("?"), upper(m.p.prop("storey").unwrap_or("")), m.p.prop("span_ft").unwrap_or("?"))));
         }
         hdr.push((false, String::new()));
+        if !drawn.own.is_empty() {
+            hdr.push((true, "ALSO DRAWN IN THE 3D MODEL".into()));
+            hdr.push((false, "PIECE||LENGTH|SIZE||CHECK".into()));
+            for id in &drawn.own {
+                let props = drawn.made.get(id).and_then(|m| m.first());
+                let prop = |k: &str| props.and_then(|p| p.get(k)).map(String::as_str);
+                let name = drawn.things.get(id).and_then(|t| drawn.model.get(t)).map(|t| upper(&t.name)).unwrap_or_default();
+                let checks: Vec<&MemberCheck> = drawn.checks.get(id).into_iter().flatten().collect();
+                let size = checks.iter().find_map(|c| c.size.as_deref()).unwrap_or("NOT SIZED");
+                hdr.push((false, format!("{name}||{}|{}||{}", prop("span_ft").or(prop("length_ft")).unwrap_or("-"), upper(size), state(&checks))));
+            }
+            hdr.push((false, String::new()));
+        }
         hdr.push((true, "FOOTING SCHEDULE".into()));
         for (mark, list) in by_mark(ms.iter().filter(|m| m.p.kind == "support/footing" && m.p.prop("mark").is_some())) {
             let (size, check) = sized(&list, drawn);
@@ -841,12 +874,16 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         lv.push((false, "1. THIS STRUCTURE WAS READ FROM THE SET, OR PROPOSED BY SES WHERE THE SET SHOWS NONE, AND CHECKED PIECE BY PIECE.".into()));
         lv.push((false, "2. SIZES MARKED AS STARTING SIZES ARE TYPICAL VALUES; THE ENGINEER OF RECORD SIZES EVERY MEMBER.".into()));
         lv.push((false, format!("3. {status_line}.")));
+        if !drawn.missing.is_empty() {
+            lv.push((false, "NOT ON THESE SHEETS, BECAUSE THEY ARE NOT IN THE 3D MODEL (DELETED THERE, OR NOT DRAWN YET):".into()));
+            lv.extend(drawn.missing.chunks(12).map(|c| (false, format!("    {}", c.join(", ")))));
+        }
         if !drawn.checks.is_empty() {
             lv.push((false, "4. LOADS ON THE CHECKS ARE READ FROM THE FRAMING DRAWN: DEAD, LIVE AND BALANCED SNOW. DRIFTING, SLIDING AND UNBALANCED SNOW,".into()));
             lv.push((false, "    WIND UPLIFT AND TRUSS MAKER REACTIONS COUNT ONLY WHERE THE ENGINEER ADDED THEM TO THE SHEET.".into()));
         }
         let mut p = page(&format!("S-{sheet_no}"), "SCHEDULES & NOTES", project, vec![notes_view("SCHEDULES", &hdr, &[0.0, 3.0, 15.0, 20.0, 27.0, 33.0]), notes_view("LEVELS AND NOTES", &lv, &[0.0, 9.0, 15.0])], (2, 1));
-        p.subtitle = status_line;
+        p.subtitle = subtitle;
         pages.push(Drawing { page: p, about: None });
     }
     pages

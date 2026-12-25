@@ -3,7 +3,7 @@
 //! rejected, each marked with where it came from and whether a person
 //! has checked it. One edit: undo takes all of it back.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::{Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult};
 use ses_system::{Constraint, KindRef, Model, ThingId};
@@ -14,7 +14,8 @@ use super::DraftService;
 use crate::drawn::{self, LEVEL};
 use crate::dto::{DrawnDto, MoveSheetRequest, NewLevel, ProposeRequest, SheetDto};
 use crate::kinds;
-use crate::scan::place::Placed;
+use crate::scan::model::{HEADER, SAID, Said};
+use crate::scan::place::{self, Placed, What, over_opening};
 use crate::scan::propose::{self, Candidate};
 use crate::scan::{FindPick, Status};
 
@@ -41,7 +42,7 @@ impl DrawnAs {
     /// Whether the find says something else now than when it was drawn.
     fn changed(&self, pick: Option<&FindPick>, kind: &str, now: Option<&String>) -> bool {
         // A header is its opening's, and is drawn by it.
-        if kind.contains("header") {
+        if over_opening(kind) {
             return false;
         }
         match (&self.sign, now) {
@@ -93,6 +94,17 @@ fn keep_shift(plan: &mut propose::Plan, model: &Model, scan: NodeRef) {
         }
     }
     plan.shift_in = had;
+}
+
+/// Where the things drawn as plain boxes are, by storey.
+fn boxes_on(placed: &[Placed]) -> BTreeMap<u32, [f64; 4]> {
+    let mut out: BTreeMap<u32, [f64; 4]> = BTreeMap::new();
+    for x in placed.iter().filter(|x| x.status != Status::Rejected) {
+        if let What::Box { at, .. } = x.what {
+            out.entry(x.storey).and_modify(|b| *b = [b[0].min(at[0]), b[1].min(at[1]), b[2].max(at[2]), b[3].max(at[3])]).or_insert(at);
+        }
+    }
+    out
 }
 
 fn bad(m: impl Into<String>) -> SesError {
@@ -154,11 +166,13 @@ impl DraftService {
             };
             // Members, framing and openings go where the set's own builder
             // puts them, after the walls they stand on (ADR 0183).
-            let (mut placed, holds) = crate::scan::place::placed(&dto.views, &review, &dto.facts);
+            let mut read = dto.views.clone();
+            crate::scan::settle(&mut read, &review);
+            let place::Set { mut placed, holds, told } = place::placed(&read, &review, &dto.facts);
             let theirs: std::collections::BTreeSet<NodeRef> = placed.iter().map(|x| x.find).collect();
             let mut rest = dto.views.clone();
             rest.iter_mut().for_each(|v| v.finds.retain(|f| !theirs.contains(&f.id)));
-            let mut plan = propose::plan(&rest, &picks, &dto.facts.floors(), &self.candidates(p, project)?, &is_a, &learnt);
+            let mut plan = propose::plan(&rest, &picks, &dto.facts.floors(), &self.candidates(p, project)?, &is_a, &learnt, &boxes_on(&placed));
             notes.extend(plan.notes.iter().cloned());
             let graph = self.graph.as_ref();
             let mut revision = body.revision;
@@ -185,7 +199,7 @@ impl DraftService {
                         let Some(t) = model.things.iter_mut().find(|t| t.id == id) else { continue };
                         // A header is its opening's: the opening's own find
                         // says whether that is there.
-                        if kind.contains("header") && drawn::openings::rough(t).is_some() {
+                        if over_opening(kind) && drawn::openings::rough(t).is_some() {
                             continue;
                         }
                         let status = picks.get(&f.id).map(|x| x.status).unwrap_or(Status::Unchecked);
@@ -330,12 +344,64 @@ impl DraftService {
             drawn_n += self.draw_placed(p, &stage, &placed, &mut notes)?;
             self.link_holds(p, project, &|t| before.get(t).is_none(), &holds)?;
             self.join_again(p, project, &again)?;
+            self.tell(p, project, &told)?;
             notes.insert(0, format!("Proposed {drawn_n} new things on {} levels from \"{}\"; {} were there already.", plan.levels.len(), dto.summary.name, kept.len()));
             let saved = self.system().load(p, project)?;
             self.drawn_of(project, &saved)
         })?;
+        // The copy an earlier version built beside the model joins it. This
+        // moves calculations, so undo starts again from here.
+        let joined = self.bring_in(p, project, scan)?;
+        if !joined.is_empty() {
+            self.journals.lock().expect("journal lock").remove(&(project, p.person));
+            let saved = self.system().load(p, project)?;
+            out = self.drawn_of(project, &saved)?;
+            notes.extend(joined);
+        }
         out.notes = notes;
         Ok(out)
+    }
+
+    /// Keep on each thing what the set says of it, for the sheets that are
+    /// drawn from the model (ADR 0192). A header's is on its opening.
+    fn tell(&self, p: &Principal, project: NodeRef, told: &BTreeMap<NodeRef, Vec<(Said, [f64; 4])>>) -> SesResult<()> {
+        let saved = self.system().load(p, project)?;
+        let mut model = saved.model.clone();
+        let mut say: BTreeMap<(ThingId, &str), String> = BTreeMap::new();
+        for (find, all) in told {
+            let things: Vec<ThingId> = self.drawn_from(*find)?.into_iter().map(|n| ThingId::new(n.to_string())).filter(|t| model.get(t).is_some()).collect();
+            let mut left: Vec<&Said> = all.iter().map(|x| &x.0).collect();
+            for id in things {
+                let t = model.get(&id).expect("only what is there");
+                // The pieces of a split bay are told apart by the letter on
+                // their names.
+                let last = |n: &str| n.rsplit(' ').next().unwrap_or_default().to_string();
+                let k = left.iter().position(|s| last(&s.name) == last(&t.name)).unwrap_or(0);
+                if left.is_empty() {
+                    continue;
+                }
+                let s = if left.len() > 1 { left.remove(k) } else { left[0] };
+                let at = if over_opening(&s.kind) { HEADER } else { SAID };
+                say.insert((id, at), serde_json::to_string(s).map_err(|e| SesError::Internal(e.to_string()))?);
+            }
+        }
+        let mut new = false;
+        // A header taken off the plan since is no longer over its opening.
+        let ids: BTreeSet<&ThingId> = say.keys().map(|k| &k.0).collect();
+        for t in model.things.iter_mut().filter(|t| ids.contains(&t.id) && !say.contains_key(&(t.id.clone(), HEADER))) {
+            new |= t.props.remove(HEADER).is_some();
+        }
+        for ((id, at), text) in say {
+            let t = model.things.iter_mut().find(|t| t.id == id).expect("only what is there");
+            if t.props.get(at) != Some(&text) {
+                t.props.insert(at.into(), text);
+                new = true;
+            }
+        }
+        if new {
+            self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
+        }
+        Ok(())
     }
 
     /// The things find `find` is drawn as, and what it said when it was.

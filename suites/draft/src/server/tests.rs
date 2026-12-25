@@ -1423,7 +1423,7 @@ fn a_read_set_proposes_its_structure_and_draws_sheets() {
     assert!(sheets[0].svg.contains("FTG1<") || sheets[0].svg.contains(">FTG1"), "a built footing carries no ?");
     assert!(sheets[1].svg.contains(">R1<"), "the built truss bay is drawn");
     assert!(!sheets[1].svg.contains(">R2"), "R2 is not in the drawing, so not on the sheet");
-    assert!(sheets[0].svg.contains("DRAWN FROM THE BUILT TAKEOFF"));
+    assert!(sheets[0].svg.contains("DRAWN FROM AN OLDER COPY"));
 }
 
 /// aj 2026-12-15: the sheets are made from the drawing, and a person draws
@@ -1439,7 +1439,7 @@ fn framing_is_drawn_by_hand_and_the_sheets_follow_the_drawing() {
     let plan = &scan.views[0];
     // Nothing built yet: no sheets, and it says why.
     let err = w.draft.scan_sheets(&eng, id, false).unwrap_err();
-    assert!(format!("{err:?}").contains("Build first"), "{err:?}");
+    assert!(format!("{err:?}").contains("not drawn in the 3D model yet"), "{err:?}");
     let r = w.draft.get_review(&dft, id).unwrap();
     let bay = AddFind { view: plan.id, kind: "member/beam/rafter".into(), host: None, shape: FindShape::Rect { x0: 1.0, y0: 1.0, x1: 9.0, y1: 21.0 }, plan: Some("roof".into()), props: vec![] };
     let (r, _) = w.draft.frame_scan(&dft, id, Some(r.revision)).unwrap();
@@ -4428,25 +4428,43 @@ fn a_person_shows_and_hides_pieces_and_a_moved_one_moves_on_the_sheet() {
     use crate::scan::{OnSheet, SheetPick, SheetSvg, Status};
     let w = world();
     let (eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
     let id = w.draft.create_scan(&dft, project, "Framed set", &ses_plan_read::sample::framed_set_pdf()).unwrap().summary.id;
     let r = w.draft.get_review(&dft, id).unwrap();
     let (r, _) = w.draft.frame_scan(&dft, id, Some(r.revision)).unwrap();
     let mut review = r.review.clone();
     review.finds.iter_mut().for_each(|p| p.status = Status::Confirmed);
     let r = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
-    w.draft.build_scan(&dft, id, Some(r.revision)).unwrap();
+    let propose = || {
+        let d = w.draft.drawn_model(&dft, project).unwrap();
+        w.draft.propose_scan(&dft, project, ProposeRequest { revision: d.revision, scan: id }).unwrap()
+    };
+    assert!(r.review.finds.iter().all(|p| p.status == Status::Confirmed));
 
     let roof = |more: bool| -> SheetSvg { w.draft.scan_sheets(&eng, id, more).unwrap().into_iter().find(|s| s.key == "roof").unwrap() };
     let on = |s: &SheetSvg, piece: &str| s.pieces.iter().find(|p| p.id == piece).map(|p| p.on);
     let drawn = |s: &SheetSvg, piece: &str| s.svg.contains(&format!("data-node=\"{piece}\""));
+    // What was hidden on the copy an earlier version drew the sheets from is
+    // hidden on the ones drawn from the 3D model, and the copy goes (ADR 0192).
+    w.draft.build_scan(&dft, id, None).unwrap();
+    let old = roof(false).pieces.into_iter().find(|p| p.name.contains("Header B2-1")).unwrap();
+    w.draft.pick_on_sheet(&dft, id, &SheetPick { sheet: "roof".into(), piece: old.id.clone(), show: Some(false) }).unwrap();
+    let d = propose();
+    assert!(d.notes.iter().any(|n| n.contains("came along")) && d.undo == 0, "{:?}", d.notes);
+    assert!(!things_of(&w, &eng, project).model.things.iter().any(|t| t.kind.as_str() == crate::scan::TAKEOFF_KIND));
+    assert!(!w.draft.list_scans(&eng, project).unwrap()[0].built);
+
     let first = roof(false);
-    let header = first.pieces.iter().find(|p| p.name.contains("Header B2-1")).unwrap().clone();
+    assert!(first.svg.contains("DRAWN FROM THE 3D MODEL"));
+    let header = first.pieces.iter().find(|p| p.name.contains("Header B2-1")).unwrap_or_else(|| panic!("{:?} {:?}", d.notes, first.pieces)).clone();
+    assert_eq!((header.on, header.id == old.id), (OnSheet::Hidden, false));
     assert!(header.why.contains("which is on this sheet"), "{header:?}");
     let pick = |piece: &str, show: Option<bool>| SheetPick { sheet: "roof".into(), piece: piece.into(), show };
 
-    // Hide it, and it stays hidden when the set is built again.
+    // Hide it, and it stays hidden when the set is proposed again.
     w.draft.pick_on_sheet(&dft, id, &pick(&header.id, Some(false))).unwrap();
-    w.draft.build_scan(&dft, id, None).unwrap();
+    propose();
     let s = roof(false);
     assert_eq!(on(&s, &header.id), Some(OnSheet::Hidden));
     assert!(!drawn(&s, &header.id));
@@ -4479,6 +4497,23 @@ fn a_person_shows_and_hides_pieces_and_a_moved_one_moves_on_the_sheet() {
     place.at = place.at.map(|a| a + ses_units::Length::feet(1));
     ses_system_store::Store::trusted(w.graph.as_ref()).save(&dft, project, sys.revision, sys.root.as_ref(), &model, &sys.flows).unwrap();
     assert_ne!(path(&roof(false)), before);
+
+    // One drawn by hand is on the sheet too, by its own name, and one taken
+    // out of the model is off it.
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    let on_level = d.levels[0].id.clone();
+    let had: Vec<String> = d.things.iter().map(|t| t.id.clone()).collect();
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), on: on_level, outline: false, points: vec![[60.0, 60.0], [60.0, 160.0]], plane: None }).unwrap();
+    let new = d.things.iter().find(|t| t.kind == "wall" && !had.contains(&t.id)).unwrap().id.clone();
+    let all = |more: bool| w.draft.scan_sheets(&eng, id, more).unwrap().into_iter().map(|s| s.svg).collect::<String>();
+    assert!(all(true).contains(&format!("data-node=\"{new}\"")));
+    let d = w.draft.delete_thing(&dft, project, &new, d.revision).unwrap();
+    assert!(!all(true).contains(&format!("data-node=\"{new}\"")));
+    w.draft.delete_thing(&dft, project, &beam, d.revision).unwrap();
+    assert_eq!(on(&roof(true), &beam), None);
+    assert!(!all(true).contains(&format!("data-node=\"{beam}\"")));
+    assert!(w.draft.undo(&dft, project).is_ok());
+    assert!(on(&roof(false), &beam).is_some(), "undo puts it back on the sheet");
 }
 
 /// ADR 0178: a picture of a plan is read like a PDF of it, sized by the

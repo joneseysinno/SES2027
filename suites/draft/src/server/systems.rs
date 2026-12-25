@@ -98,10 +98,19 @@ fn held_by(graph: &dyn Graph, node: NodeRef, kind: &str) -> SesResult<BTreeSet<N
 /// The things in the project's bearing system, and in any named one that
 /// works as it, as the drawing names them.
 pub(super) fn bearing(graph: &dyn Graph, project: NodeRef) -> SesResult<BTreeSet<ThingId>> {
+    works(graph, project, SystemFunction::bearing())
+}
+
+pub(super) fn lateral(graph: &dyn Graph, project: NodeRef) -> SesResult<BTreeSet<ThingId>> {
+    works(graph, project, SystemFunction::lateral())
+}
+
+/// What is in the systems that work as `like`.
+fn works(graph: &dyn Graph, project: NodeRef, like: SystemFunction) -> SesResult<BTreeSet<ThingId>> {
     let mut out = BTreeSet::new();
     let library = SystemLibrary { words: ses_system::LevelWords { member: String::new(), assembly: String::new() }, systems: Vec::new() };
-    let own = known(graph, &library, project)?.into_iter().filter(|k| k.said.like == SystemFunction::bearing()).map(|k| k.node);
-    for node in own.chain([shipped_node(project, SystemFunction::bearing().id())]) {
+    let own = known(graph, &library, project)?.into_iter().filter(|k| k.said.like == like).map(|k| k.node);
+    for node in own.chain([shipped_node(project, like.id())]) {
         out.extend(held_by(graph, node, kinds::IN_SYSTEM)?.into_iter().map(|n| ThingId::new(n.to_string())));
     }
     Ok(out)

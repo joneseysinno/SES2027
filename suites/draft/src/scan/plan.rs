@@ -31,6 +31,7 @@ pub struct Plans<'a> {
     checks: BTreeMap<&'a ThingId, &'a [MemberCheck]>,
     /// Each floor's own plan view.
     views: BTreeMap<ThingId, &'a ScanViewDto>,
+    frame: Option<[f64; 2]>,
 }
 
 fn size(r: [f64; 4]) -> [f64; 2] {
@@ -62,6 +63,9 @@ impl<'a> Plans<'a> {
         let (model, made) = (&drawn.model, &drawn.things);
         let mut on: BTreeMap<ThingId, &ScanViewDto> = BTreeMap::new();
         for v in views {
+            if let Some(f) = drawn.lies_on.get(&v.id) {
+                on.entry(f.clone()).or_insert(v);
+            }
             for t in v.finds.iter().filter_map(|f| made.get(&f.id)) {
                 if model.get(t).is_some_and(is_floor) {
                     on.entry(t.clone()).or_insert(v);
@@ -69,7 +73,7 @@ impl<'a> Plans<'a> {
             }
         }
         let checks = drawn.checks.iter().filter_map(|(f, c)| Some((made.get(f)?, c.as_slice()))).collect();
-        Plans { model, down: Takedown::new(model, &drawn.solved), unchecked: &drawn.unchecked, checks, views: on }
+        Plans { model, down: Takedown::new(model, &drawn.solved), unchecked: &drawn.unchecked, checks, views: on, frame: drawn.frame }
     }
 
     /// The one sheet that sizes a thing, once it says something.
@@ -242,16 +246,24 @@ impl<'a> Plans<'a> {
         }
     }
 
+    /// Where a view's own corner is.
+    fn corner(&self, floor: &ThingId, v: &ScanViewDto) -> Option<[f64; 2]> {
+        match self.frame {
+            Some(f) => Some([f[0] + v.offset[0], f[1] + v.offset[1]]),
+            None => self.down.plan(floor).map(|p| [p.lo[0], p.lo[1]]),
+        }
+    }
+
     /// A view's lines set where its floor is.
     fn lines(&self, floor: &ThingId, v: &ScanViewDto) -> Vec<[[f64; 2]; 2]> {
-        let Some(at) = self.down.plan(floor) else { return Vec::new() };
-        v.lines.iter().map(|l| [[l[0] as f64 + at.lo[0], l[1] as f64 + at.lo[1]], [l[2] as f64 + at.lo[0], l[3] as f64 + at.lo[1]]]).collect()
+        let Some([x, y]) = self.corner(floor, v) else { return Vec::new() };
+        v.lines.iter().map(|l| [[l[0] as f64 + x, l[1] as f64 + y], [l[2] as f64 + x, l[3] as f64 + y]]).collect()
     }
 
     /// The linework inside a trace, light.
     fn trace(&self, t: &Trace, class: &str) -> Option<Group> {
         let (floor, v) = self.views.iter().find(|(_, v)| v.id == t.view)?;
-        let o = self.down.plan(floor)?.lo;
+        let o = self.corner(floor, v)?;
         let r = [t.at[0] + o[0], t.at[1] + o[1], t.at[2] + o[0], t.at[3] + o[1]];
         let mut p = Pen::new(&trace_name(t));
         for [a, b] in self.lines(floor, v) {
@@ -275,7 +287,7 @@ impl<'a> Plans<'a> {
         let mut out = Vec::new();
         for f in &floors {
             let Some(v) = self.views.get(f) else { continue };
-            let Some(o) = self.down.plan(f).map(|p| p.lo) else { continue };
+            let Some(o) = self.corner(f, v) else { continue };
             let mut found = pieces(&self.lines(f, v));
             found.sort_by(|a, b| (size(*b)[0] * size(*b)[1]).total_cmp(&(size(*a)[0] * size(*a)[1])));
             for r in found {
@@ -518,7 +530,7 @@ mod tests {
         let check = |size: &str, plan_in| MemberCheck { sheet: NodeRef::new(1, 1), title: String::new(), size: Some(size.into()), ratio: Some(0.5), passes: Some(true), stale: false, not_ready: None, plan_in, section_in: None, thick_in: None };
         let of = |n: u128, id: &str, c: MemberCheck| ((NodeRef::new(2, n), ThingId::new(id)), (NodeRef::new(2, n), vec![c]));
         let (things, checks) = [of(1, "pad", check("", Some((36.0, Some(36.0))))), of(2, "strip", check("", Some((24.0, None)))), of(3, "post", check("6x8 DF-L No.2", None))].into_iter().unzip();
-        let drawn = Drawn { made: BTreeMap::new(), checks, model, solved, things, picks: BTreeMap::new(), preview: false, unchecked: BTreeSet::new() };
+        let drawn = Drawn { checks, things, ..Drawn::of(model, solved) };
         let plans = Plans::new(&drawn, &[]);
         let flat = |id: &str| plans.footing_at(&ThingId::new(id), &plans.down.plan(&ThingId::new(id)).unwrap()).flat();
         let near = |a: [f64; 4], b: [f64; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);

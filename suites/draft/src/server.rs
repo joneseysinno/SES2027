@@ -1,5 +1,6 @@
 //! Server side of the drafting suite.
 
+mod bring_in;
 mod building;
 mod design;
 mod drawing;

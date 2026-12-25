@@ -43,12 +43,23 @@ Rules:
 | Need | Use |
 | --- | --- |
 | Open it | `DraftView::Check(set)`, path `check-<id>`; command `CK`, and after `RP` has read one |
-| The screen | `ScanReviewScreen` in `draft-ui/src/scan.rs`, given a `hung::Hung`; without one it is the flat screen for the structural sheets. A new check tool goes in the shared pieces, so both have it |
+| The screen | `ScanReviewScreen` in `draft-ui/src/scan.rs`, given a `hung::Hung`; without one it is the flat screen. A new check tool goes in the shared pieces, so both have it |
 | Where a plan lies | `hung::lies(view, views, sheets)`: its hung sheet (`SheetDto::zero_in`, `u`, `v`), else lined up with one that hangs |
 | Keep it under the camera | `hung::follow_camera`: each frame `win.to_screen(points)` places `g#sc-plan-in`; the wheel, middle and right buttons go on to the canvas |
 | Turn the camera to it | `hung::look`, `hung::tip`; `win.turn(dx, dy)` |
 | Two fingers | `hung::PINCH_JS` on the sheet and on the canvas; `win.pinch(x0, y0, x1, y1, apart)`, `Controls::pinch` |
 | Bring the model up to the check | `DraftService::propose_scan`: a find that was corrected is drawn again (edge attribute `as` says what it was drawn as), a verified one is left and named in the notes |
+
+## Structural sheets from the model (ADR 0192)
+
+| Need | Use |
+| --- | --- |
+| Open them | command `SS`; `StructuralSheets` in `draft-ui/src/scan.rs`, over the window |
+| The model in the sheets' words | `scan::model::for_sheets`, worked out at each read and never saved |
+| What a set says of a drawn thing | prop `scan.said` (`scan::model::Said`); its header's is `scan.header` on the opening |
+| A header on a sheet | `model::header_id(opening)`; `model::drawn_id` goes back |
+| Draw a new kind from a set | a line in `scan/place.rs`; without a library part it is a `What::Box` |
+| A copy an earlier version built | `server/bring_in.rs` moves its picks and calculations over and deletes it |
 
 ## Drawing it (ADR 0025)
 

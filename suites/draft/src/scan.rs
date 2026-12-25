@@ -28,6 +28,7 @@ pub mod fields;
 pub mod notes;
 pub mod frame;
 pub mod holds;
+pub mod model;
 pub mod overlay;
 pub mod pieces;
 pub mod place;
@@ -455,7 +456,8 @@ pub struct ScanSummary {
     pub finds: usize,
     pub confirmed: usize,
     pub unchecked: usize,
-    /// It has built a takeoff (the drafting window can show it).
+    /// An earlier version's copy of it is still beside the 3D model, and
+    /// its sheets are drawn from that (ADR 0192).
     #[serde(default)]
     pub built: bool,
 }
@@ -467,7 +469,7 @@ pub struct ScanDto {
     /// Levels, pitches and notes read off the set.
     #[serde(default)]
     pub facts: SetFactsDto,
-    /// The takeoff thing, once built.
+    /// The copy an earlier version built, while it is there.
     pub built: Option<String>,
     pub can_edit: bool,
     /// The PDFs the set was read from, in order (ADR 0064).
@@ -780,7 +782,7 @@ fn prop_ft(f: &BuildFind, key: &str) -> Option<f64> {
     f.props.iter().rev().find(|(k, _)| k == key).and_then(|(_, v)| v.trim().parse::<f64>().ok())
 }
 
-fn is_diaphragm(kind: &str) -> bool {
+pub fn is_diaphragm(kind: &str) -> bool {
     matches!(kind, "floor" | "roof" | "foundation")
 }
 
