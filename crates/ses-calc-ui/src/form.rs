@@ -52,6 +52,24 @@ const CSS: &str = r#"
 .cf-view figcaption { font-size: 11px; color: var(--muted); text-align: center; margin-top: 2px; }
 "#;
 
+/// Put the cursor in the box of the input at `path` and bring it into view:
+/// the cell, else its row, else the whole list, the first that is there.
+pub fn go_to_input(path: &str) {
+    let mut ids = vec![input_id(path)];
+    let mut rest = path;
+    while let Some(cut) = rest.rfind('/').filter(|c| *c > 0) {
+        rest = &rest[..cut];
+        ids.push(input_id(rest));
+    }
+    let ids = serde_json::to_string(&ids).unwrap_or_default();
+    let script = format!(
+        "await new Promise((r) => setTimeout(r, 60)); const r = {ids}.map((i) => document.getElementById(i)).find((e) => e); if (r) {{ r.scrollIntoView({{block: 'center', behavior: 'smooth'}}); const c = r.querySelector('input, select'); if (c) c.focus(); }}"
+    );
+    spawn(async move {
+        let _ = document::eval(&script).await;
+    });
+}
+
 fn worst(governing: &[Governing], label: &str) -> Option<Governing> {
     governing
         .iter()
@@ -210,21 +228,7 @@ pub fn CalcForm(
         let n = revealed.peek().1 + 1;
         revealed.set((group, n));
         focused.set(Some(path.clone()));
-        // The cell, else its row, else the whole list: the first that is there.
-        let mut ids = vec![input_id(&path)];
-        let mut rest = path.as_str();
-        while let Some(cut) = rest.rfind('/').filter(|c| *c > 0) {
-            rest = &rest[..cut];
-            ids.push(input_id(rest));
-        }
-        let ids = serde_json::to_string(&ids).unwrap_or_default();
-        // Focus the first control in the row and bring it into view.
-        let script = format!(
-            "await new Promise((r) => setTimeout(r, 60)); const r = {ids}.map((i) => document.getElementById(i)).find((e) => e); if (r) {{ r.scrollIntoView({{block: 'center', behavior: 'smooth'}}); const c = r.querySelector('input, select'); if (c) c.focus(); }}"
-        );
-        spawn(async move {
-            let _ = document::eval(&script).await;
-        });
+        go_to_input(&path);
     };
 
     // Pointing at an item lights its field, as pointing at a field lights its item.

@@ -12,6 +12,7 @@
 use dioxus::prelude::*;
 use ses_calc::work::WorkSection;
 use ses_calc_ui::SketchView;
+use ses_criteria::wind_input_views::input_pictures;
 use ses_criteria::{SheetPod, evaluate_wind_building, evaluate_wind_cc};
 use ses_ui::{Banner, EmptyState, Page, Pod, Tone, Wide, use_action, use_page_generation, use_project_scope, use_sheet};
 use suite_analysis::dto::REVIEW_NOTICE;
@@ -21,7 +22,7 @@ use super::design_criteria::{
     SHEET_CSS, SheetPodView, project_picker, status_commands, use_history_restore,
 };
 use super::result_views::ResultTable;
-use super::wind_inputs::{Entry, areas_pod, blocks_pod, building_pod, components_pod, building_wind_pod, method_inputs, site_wind_pod};
+use super::wind_inputs::{areas_pod, blocks_pod, body_pod, use_entry, building_pod, components_pod, building_wind_pod, method_inputs, site_wind_pod};
 
 #[component]
 pub fn WindBuildingCriteriaWorkbench() -> Element {
@@ -35,7 +36,9 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
     let sheet = preview().ok();
     let c = save.criteria();
     let asce = c.frame().edition_id("ASCE 7");
-    let entry = Entry { save, generation };
+    let entry = use_entry(save, generation);
+    let part = use_signal(String::new);
+    let pics = use_sheet(generation, move || input_pictures(&save.criteria(), ses_criteria::WIND_BUILDING_ID, &part()))();
     let code = ses_criteria::wind_inputs::code_values(&c);
     let on_commit = move |_| save.save_now();
 
@@ -54,10 +57,11 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            {site_wind_pod(entry, &c, &code, true)}
-            {building_pod(entry, &c, &code)}
-            {building_wind_pod(entry, &c, &code, &["gcpi", "kd", "gust"])}
-            {method_inputs(entry, &c, &code)}
+            {site_wind_pod(entry, &c, &code, &pics, true)}
+            {building_pod(entry, &c, &code, &pics)}
+            {body_pod(entry, &pics, part, "Free body: wind on the building")}
+            {building_wind_pod(entry, &c, &code, &pics, &["gcpi", "kd", "gust"])}
+            {method_inputs(entry, &c, &code, &pics)}
             {blocks_pod(entry, &c, true)}
         }
         super::result_views::ResultsPage {
@@ -132,7 +136,9 @@ pub fn WindCcCriteriaWorkbench() -> Element {
     let sheet = preview().ok();
     let c = save.criteria();
     let asce = c.frame().edition_id("ASCE 7");
-    let entry = Entry { save, generation };
+    let entry = use_entry(save, generation);
+    let part = use_signal(String::new);
+    let pics = use_sheet(generation, move || input_pictures(&save.criteria(), ses_criteria::WIND_CC_ID, &part()))();
     let code = ses_criteria::wind_inputs::code_values(&c);
     let on_commit = move |_| save.save_now();
 
@@ -151,11 +157,12 @@ pub fn WindCcCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            {site_wind_pod(entry, &c, &code, true)}
-            {building_pod(entry, &c, &code)}
-            {building_wind_pod(entry, &c, &code, &["gcpi", "kd_cc"])}
-            {components_pod(entry, &c)}
-            {areas_pod(entry, &c, &code, sheet.as_ref().map(|s| s.pods.as_slice()).unwrap_or_default())}
+            {site_wind_pod(entry, &c, &code, &pics, true)}
+            {building_pod(entry, &c, &code, &pics)}
+            {body_pod(entry, &pics, part, "Zones and what the framing takes")}
+            {building_wind_pod(entry, &c, &code, &pics, &["gcpi", "kd_cc"])}
+            {components_pod(entry, &c, &pics)}
+            {areas_pod(entry, &c, &code, &pics, sheet.as_ref().map(|s| s.pods.as_slice()).unwrap_or_default())}
             {blocks_pod(entry, &c, false)}
         }
         super::result_views::ResultsPage {

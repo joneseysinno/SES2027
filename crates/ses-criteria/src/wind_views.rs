@@ -56,7 +56,20 @@ pub(crate) fn inside(c: &DesignCriteria, pods: &[SheetPod], sheet: &str) -> Opti
     for (x, sign, name) in [(0.0, 1.0, "out"), (34.0, -1.0, "in")] {
         let at = |u: f64, v: f64| [x + u, v];
         items.push(Item::Region { id: format!("house-{name}"), points: vec![at(0.0, 0.0), at(26.0, 0.0), at(26.0, 11.0), at(13.0, 17.0), at(0.0, 11.0)], fill: Fill::Structure });
-        items.push(label(&format!("gcpi-{name}"), at(13.0, 5.5), format!("GCpi {}{}", if sign > 0.0 { "+" } else { "−" }, fmt(gcpi))));
+        // How much of each wall is open, as a picture of the class.
+        let (near, far) = match c.wind_building.enclosure.as_str() {
+            "open" => (0.9, 0.9),
+            "partially_enclosed" => (0.6, 0.0),
+            "partially_open" => (0.35, 0.35),
+            _ => (0.0, 0.0),
+        };
+        for (side, u, part) in [("near", 0.0, near), ("far", 25.0, far)] {
+            if part > 0.0 {
+                items.push(Item::Region { id: format!("gap-{side}-{name}"), points: vec![at(u, 0.0), at(u + 1.0, 0.0), at(u + 1.0, 11.0 * part), at(u, 11.0 * part)], fill: Fill::Opening });
+            }
+        }
+        items.push(Item::Label { id: format!("gcpi-{name}"), at: at(13.0, 6.5), text: format!("GCpi {}{}", if sign > 0.0 { "+" } else { "−" }, fmt(gcpi)), input: Some(crate::wind_input_views::paths::GCPI.into()) });
+        items.push(Item::Label { id: format!("class-{name}"), at: at(13.0, 2.5), text: kind.clone(), input: Some(crate::wind_input_views::paths::ENCLOSURE.into()) });
         // From inside, each arrow ends (or starts) at the surface.
         for (i, (u, v, nu, nv)) in [(0.0, 8.5, -1.0, 0.0), (26.0, 8.5, 1.0, 0.0), (6.5, 14.0, -0.42, 0.91), (19.5, 14.0, 0.42, 0.91)].into_iter().enumerate() {
             let (len, inner) = (3.0, at(u - nu * 3.0, v - nv * 3.0));
@@ -179,7 +192,7 @@ pub(crate) fn building_pictures(c: &DesignCriteria, s: &WindBuildingSheet, frame
 
 /// Components drawn to one scale, a few to a picture, each with its size
 /// and its two pressures.
-fn openings(c: &DesignCriteria, pods: &[SheetPod]) -> Vec<View> {
+pub(crate) fn openings(c: &DesignCriteria, pods: &[SheetPod]) -> Vec<View> {
     const IN_A_PICTURE: usize = 3;
     let listed: Vec<_> = c.wind_building.components.iter().filter(|k| value(pods, &format!("wind_cc/component/{}/ae", k.id)).is_some()).collect();
     listed
