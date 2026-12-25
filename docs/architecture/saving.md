@@ -1,7 +1,8 @@
 # Saving data
 
 **Rule: share the plumbing, keep the rules local.** Every screen in every
-suite saves through one path, `ses_ui::Doc`. What counts as valid, who may
+suite saves through one path, `ses_ui::Doc`. (Marks on a PDF are
+the one exception: [0199](../decisions/0199-marks-are-records-kept-until-stored.md).) What counts as valid, who may
 edit, and how history is kept stay with each suite's server.
 
 Code: `crates/ses-ui/src/doc.rs` (client store), `crates/ses-ui/src/action.rs`

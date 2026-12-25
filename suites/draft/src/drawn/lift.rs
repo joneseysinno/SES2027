@@ -1,5 +1,5 @@
 //! What rests on things that got taller or shorter goes up or down with
-//! them (ADR 0201). A floor drawn on one wall's top follows that wall by
+//! them (ADR 0204). A floor drawn on one wall's top follows that wall by
 //! itself; one read from a plan stands on its level, and only says it bears
 //! on the walls under it. When all that something bears on moved by the same
 //! amount it moves by that too, and then what rests on it. When they did not,

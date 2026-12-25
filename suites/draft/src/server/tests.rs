@@ -4809,7 +4809,7 @@ mod built {
     }
 }
 
-/// ADR 0201: walls of different types, all changed at once.
+/// ADR 0204: walls of different types, all changed at once.
 #[test]
 fn several_things_change_together_and_what_rests_on_them_goes_with_them() {
     use crate::dto::{EditSeveral, NewDrawnAssembly, Several, SeveralChange};

@@ -1,4 +1,4 @@
-//! Several drawn things at once (ADR 0201): what they have in common, and
+//! Several drawn things at once (ADR 0204): what they have in common, and
 //! one change to all of them. Each change is one undo step, and when one of
 //! them cannot take it none does, and the answer names that one.
 

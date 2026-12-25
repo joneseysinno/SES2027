@@ -1,4 +1,4 @@
-# 0201 Several things are picked and changed together
+# 0204 Several things are picked and changed together
 
 Status: Proposed 2026-12-25 (aj, 2026-12-25: "we need to be able to multi select and edit members assemblies and systems in bulk. change the height of multiple walls at once for example"). Extends 0093, 0094, 0180, 0187 and 0188.
 
