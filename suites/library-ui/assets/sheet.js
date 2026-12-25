@@ -123,9 +123,40 @@ window.sesSheet = (() => {
       for (const [k, v] of Object.entries({ stroke: c, 'stroke-width': w * 0.6 })) b.back.setAttribute(k, v);
       if (p[1]) { const q = p[1], from = [Math.max(b.l, Math.min(b.r, q[0])), Math.max(b.t, Math.min(b.b, q[1]))]; const a = el('g', {}, n); el('path', { ...stroke, d: line([from, q]) }, a); el('path', { d: head(from, q, 6 + w * 2), fill: c }, a); }
     }
+    if (m.kind === 'symbol') symbol(m, n, stroke);
     // Easy to catch with the pointer, at any zoom.
     if (d) el('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': Math.max(w, 12 / z), 'pointer-events': 'stroke' }, n);
     return n;
+  }
+  // Rust worked the symbol out at its scale; here it is only set in place.
+  function symbol(m, n, stroke) {
+    const [a, b] = m.points, c = m.color, k = m.sketch;
+    if (!k) { label(n, m.problem || '?', a[0], a[1], m, 'middle'); return; }
+    const u = k.tip && b ? Math.atan2(b[1] - a[1], b[0] - a[0]) : 0, cos = Math.cos(u), sin = Math.sin(u);
+    // While its handle is pulled, what follows the scale follows the hand.
+    const pull = k.pulls && b ? far(a, b) / k.tip : 1;
+    const put = ([x, y]) => [a[0] + x * pull * cos - y * sin, a[1] + x * pull * sin + y * cos];
+    let deg = u * 180 / Math.PI; if (deg >= 89.5) deg -= 180; else if (deg < -90.5) deg += 180;
+    for (const p of k.parts) {
+      if (p.line) {
+        const d = line(p.line.points.map(put)) + (p.line.closed ? 'Z' : '');
+        el('path', { ...stroke, d, fill: p.line.closed ? c : 'none', 'fill-opacity': 0.08 }, n);
+        el('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': Math.max(m.width, 12 / z), 'pointer-events': 'stroke' }, n);
+        continue;
+      }
+      const w = p.words, at = put(w.at), high = w.size * 1.25, tall = high * w.rows.length;
+      if (!w.rows.length) continue;
+      const t = el('g', { transform: `translate(${at[0]} ${at[1]}) rotate(${deg})` }, n), back = el('rect', { fill: '#fff', 'fill-opacity': w.boxed ? 1 : 0.85 }, t);
+      let wide = w.size;
+      w.rows.forEach((r, i) => { const s = el('text', { x: 0, y: -tall / 2 + high * (i + 0.78), 'font-size': w.size, fill: c, 'text-anchor': 'middle', 'font-family': 'Arial, sans-serif', 'font-weight': 600 }, t); s.textContent = r; wide = Math.max(wide, s.getComputedTextLength()); });
+      const pad = w.boxed ? w.size * 0.4 : 2, l = -wide / 2 - pad, h = tall + (w.boxed ? w.size * 0.3 : 0);
+      for (const [key, v] of Object.entries({ x: l, y: -h / 2, width: wide + 2 * pad, height: h })) back.setAttribute(key, v);
+      if (w.boxed) for (const [key, v] of Object.entries({ stroke: c, 'stroke-width': m.width })) back.setAttribute(key, v);
+      if (!k.tip && b) {
+        const from = [Math.max(at[0] + l, Math.min(at[0] - l, b[0])), Math.max(at[1] - h / 2, Math.min(at[1] + h / 2, b[1]))];
+        el('path', { ...stroke, d: line([from, b]) }, n); el('path', { d: head(from, b, 6 + m.width * 2.5), fill: c }, n);
+      }
+    }
   }
   function draw() {
     if (!g) return;
@@ -165,7 +196,7 @@ window.sesSheet = (() => {
       if (!host.isConnected || !sheet) return;
       const now = { seat: 0, page: sheet.page, at: mouse, view: [-tx / z, -ty / z, (host.clientWidth - tx) / z, (host.clientHeight - ty) / z].map(r2), doing: null };
       if (drag && drag.m && drag.going) now.doing = drag.grip === undefined ? { move: { mark: drag.m.id, by: drag.by } } : { stretch: { mark: drag.m.id, points: drag.points } };
-      else if (draft && tool !== 'area' && tool !== 'line') {
+      else if (draft && !['area', 'line', 'symbol'].includes(tool)) {
         const from = drag && drag.free ? drag.sent || 0 : 0;
         now.doing = { draw: { n: strokes, kind: draft.kind, color: draft.color, width: draft.width, from, points: draft.points.slice(from) } };
         if (drag && drag.free) drag.sent = draft.points.length;
@@ -244,7 +275,7 @@ window.sesSheet = (() => {
     }
     const free = tool === 'pen' || tool === 'highlight';
     strokes++;
-    draft = { kind: { area: 'cloud', line: 'dimension' }[tool] || tool, points: free ? [p] : [p, p], text: '', color: tool === 'highlight' ? '#fdd835' : tool === 'area' || tool === 'line' ? '#2f6fed' : color, width: kindOf[tool] || 1.5 };
+    draft = { kind: { area: 'cloud', line: 'dimension', symbol: 'arrow' }[tool] || tool, points: free ? [p] : [p, p], text: '', color: tool === 'highlight' ? '#fdd835' : tool === 'area' || tool === 'line' ? '#2f6fed' : color, width: kindOf[tool] || 1.5 };
     start(e, { free, from: p });
   }
   function start(e, d) { drag = d; drag.pid = e.pointerId; e.preventDefault(); host.classList.toggle('panning', !!d.pan); }
@@ -286,7 +317,8 @@ window.sesSheet = (() => {
     }
     let p = draft.points; drag = null; draft = null; words = '';
     const long = d.free ? p.length > 1 : far(p[0], p[1]) * z > 5;
-    if (tool === 'text') p = long ? [p[1], p[0]] : [p[0]];
+    if (tool === 'symbol') p = long ? p : [p[0]];
+    else if (tool === 'text') p = long ? [p[1], p[0]] : [p[0]];
     else if (!long) return draw();
     send({ t: 'draw', page: sheet.page, tool, points: p, width: kindOf[tool] || 1.5 });
     draw();

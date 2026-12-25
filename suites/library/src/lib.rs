@@ -13,6 +13,7 @@ pub mod filter;
 pub mod live;
 pub mod markup;
 mod meta;
+pub mod symbol;
 
 #[cfg(feature = "client")]
 pub mod client;

@@ -33,7 +33,7 @@ fn Versions(mark: MarkDto, filing: NodeRef, page: u32, can_change: bool, on_edit
                     p { class: "muted", "{stamp(v.at_ms)}" }
                     if can_change && !v.removed && v.shape != mark.shape {
                         Button { small: true,
-                            onclick: { let s = v.shape.clone(); move |_| on_edit.call(MarkEdit { points: Some(s.points.clone()), text: Some(s.text.clone()), color: Some(s.color.clone()) }) },
+                            onclick: { let s = v.shape.clone(); move |_| on_edit.call(s.as_edit()) },
                             "Go back to this" }
                     }
                 }
@@ -53,7 +53,7 @@ pub(super) fn Removed(marks: Vec<MarkDto>, can_work: bool, on_restore: EventHand
             summary { "Removed ({marks.len()})" }
             for m in marks.into_iter().rev() {
                 div { key: "{m.id}", class: "sh-was",
-                    p { "{m.shape.kind.label()} {m.shape.text}" }
+                    p { "{m.shape.title()} {m.shape.text}" }
                     p { class: "muted", "Removed by " PersonName { id: m.changed_by } " · {stamp(m.changed_ms)}" }
                     if can_work {
                         Button { small: true, onclick: move |_| on_restore.call(m.id), "Put back" }

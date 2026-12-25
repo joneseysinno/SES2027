@@ -617,7 +617,7 @@ mod markup {
     use ses_ports::{Documents, Scope};
 
     fn cloud(x: f64) -> Shape {
-        Shape { kind: MarkKind::Cloud, points: vec![[x, 10.0], [x + 90.0, 60.0]], text: String::new(), color: "#d32f2f".into(), width: 1.5 }
+        Shape { kind: MarkKind::Cloud, points: vec![[x, 10.0], [x + 90.0, 60.0]], text: String::new(), color: "#d32f2f".into(), width: 1.5, symbol: None }
     }
 
     fn add(id: u128, x: f64) -> Change {
@@ -705,6 +705,27 @@ mod markup {
         let far = Seat { at: Some([f64::NAN, 0.0]), ..now };
         assert!(w.library.say_live(&ada, f, far).is_err());
         assert_eq!(w.library.marks(&ada, f, 1).unwrap().revision, 0, "nothing is stored");
+    }
+
+    #[test]
+    fn a_symbol_keeps_its_values_and_refuses_what_does_not_fit() {
+        let w = world();
+        let (ada, bea, f) = job(&w);
+        let mark = add(1, 0.0).mark;
+        let drift = crate::symbol::all().find(|s| s.id == "snow-drift").map(crate::symbol::Symbol::fresh);
+        let shape = Shape { kind: MarkKind::Symbol, symbol: drift, points: vec![[100.0, 100.0]], ..cloud(0.0) };
+        let set = |p: &Principal, k: &str, v: &str| {
+            let what = What::Edit(MarkEdit { values: [(k.to_string(), v.to_string())].into(), ..Default::default() });
+            w.library.change_marks(p, f, 1, &[Change { mark, what }]).unwrap().refused[0].clone()
+        };
+        w.library.change_marks(&ada, f, 1, &[Change { mark, what: What::Add(shape) }]).unwrap();
+        assert_eq!((set(&ada, "high", "60"), set(&bea, "width", "12")), (None, None));
+        assert_eq!(set(&bea, "width", "-3").as_deref(), Some("invalid: Drift width must be from 0.5 to 200 ft"));
+        assert!(set(&bea, "wind", "115").is_some());
+        let m = &w.library.marks(&ada, f, 1).unwrap().marks[0];
+        let v = &m.shape.symbol.as_ref().unwrap().values;
+        assert_eq!((v["high"].as_str(), v["low"].as_str(), v["width"].as_str()), ("60", "0", "12"));
+        assert_eq!(w.library.mark_history(&ada, f, 1, mark).unwrap().len(), 3);
     }
 
     #[test]

@@ -155,6 +155,10 @@ The project's Files page is `/projects/{id}/files`. The office catalog is
   `GET|POST /api/library/files/{filing}/marks/{page}`; a POST is a list of
   changes, each answered on its own. `GET .../{mark}/history` is every
   version, with who and when.
+* `suites/library/symbols.json` and `src/symbol.rs`: the engineering symbols
+  and how one is worked out at a scale
+  ([0206](../decisions/0206-symbols-are-marks-with-values.md)). To add one, add
+  it to the file; to change one, add a version. The tests draw them all.
 * `suites/library/src/live.rs`, `server/live.rs` and
   `library-ui/src/sheet/live.rs`: who has a set open, their pointers, strokes
   as they are drawn, and following someone. In memory only
