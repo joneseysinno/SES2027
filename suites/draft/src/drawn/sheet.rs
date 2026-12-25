@@ -12,6 +12,8 @@ pub struct PlanBox {
     pub lo: [f64; 2],
     pub hi: [f64; 2],
     pub style: PlanStyle,
+    /// The corners of a member that runs across the plan (a hip).
+    pub turned: Option<[[f64; 2]; 4]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,6 +253,11 @@ pub fn svg(s: &Sheet) -> String {
                     "fill=\"none\" stroke=\"#000\" stroke-width=\"0.8\" stroke-dasharray=\"8 4\""
                 }
             };
+            if let Some(corners) = &b.turned {
+                let points: Vec<String> = corners.iter().map(|p| format!("{:.2},{:.2}", x(p[0]), y(p[1]))).collect();
+                o += &format!("<polygon points=\"{}\" {style}/>", points.join(" "));
+                continue;
+            }
             o += &format!(
                 "<rect x=\"{x0:.2}\" y=\"{y0:.2}\" width=\"{:.2}\" height=\"{:.2}\" {style}/>",
                 (x1 - x0).max(0.3),
@@ -327,8 +334,8 @@ mod tests {
             title: "Framing plan and details".into(),
             plan_title: "Level 2 framing plan".into(),
             plan: vec![
-                PlanBox { lo: [0.0, 0.0], hi: [288.0, 5.5], style: PlanStyle::WallBelow },
-                PlanBox { lo: [0.0, 0.0], hi: [288.0, 192.0], style: PlanStyle::Outline },
+                PlanBox { lo: [0.0, 0.0], hi: [288.0, 5.5], style: PlanStyle::WallBelow, turned: None },
+                PlanBox { lo: [0.0, 0.0], hi: [288.0, 192.0], style: PlanStyle::Outline, turned: None },
             ],
             callouts: vec![Callout { at: [144.0, 0.0], mark: "1".into() }],
             details: vec![Detail { mark: "1".into(), title: "Floor to wall".into(), svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\" width=\"640\" height=\"400\"><rect width=\"10\" height=\"10\"/></svg>".into() }],

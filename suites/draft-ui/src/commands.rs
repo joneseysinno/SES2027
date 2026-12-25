@@ -125,10 +125,11 @@ const fn c(code: &'static str, name: &'static str, tab: Tab, icon: &'static str,
     Cmd { code, name, icon, tip, tab }
 }
 
-pub const CMDS: [Cmd; 40] = [
+pub const CMDS: [Cmd; 41] = [
     c("WA", "Wall", Tab::Build, "M4 8l12-4v13L4 21zM16 4l4 2v13l-4-2M8 7v13M12 5.500v13", "Click its corners; Enter finishes"),
     c("FL", "Floor", Tab::Build, "M2 13l10-5 10 5-10 5zM2 13v3l10 5 10-5v-3", "Click its corners; back on the first closes it"),
-    c("RF", "Roof", Tab::Build, "M2 14L12 5l10 9M5 12v7h14v-7", "Click its corners; back on the first closes it"),
+    c("RF", "Roof", Tab::Build, "M2 14L12 5l10 9M5 12v7h14v-7", "A gable roof on trusses: click the corners of its walls. Change type has the others"),
+    c("AT", "Attic trusses", Tab::Build, "M2 19L12 4l10 15zM8 19v-6l2-2h4l2 2v6", "A gable roof with a room in it: click the corners of its walls"),
     c("BM", "Beam", Tab::Build, "M3 7h18M3 17h18M12 7v10M3 7v2h18V7M3 17v-2h18v2", "Click where it starts and where it ends"),
     c("CL", "Column", Tab::Build, "M8 3h8M8 21h8M10 3v18M14 3v18", "Click where it stands; it reaches up to what is above"),
     c("FT", "Footing", Tab::Build, "M9 4h6v10h6v6H3v-6h6z", "Click along it; Enter finishes"),

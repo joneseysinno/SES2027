@@ -96,9 +96,14 @@ pub(crate) const GENERIC: [(&str, &str, &str, &str); 6] = [
     ("generic/beam", "Beam", "line", "Click where the beam starts and where it ends: on wall tops, column tops, anywhere"),
     ("generic/column", "Column", "point", "Click where the column stands; it reaches up to what is above it"),
     ("generic/floor", "Floor", "outline", "Click the floor's corners; back to the first closes it"),
-    ("generic/roof", "Roof", "outline", "Click the roof's corners; back to the first closes it (pitch comes later)"),
+    ("generic/roof", "Roof", "outline", "A flat roof: click its corners; back to the first closes it"),
     ("generic/footing", "Footing", "path", "Click along the footing; click the last again or Enter to finish"),
 ];
+
+/// The sloped roofs with a command of their own (ADR 0188).
+const SLOPED: [(&str, &str); 2] = [("roof/gable-trusses", "Gable roof, trusses"), ("roof/gable-attic-trusses", "Gable roof, attic trusses")];
+
+const SLOPED_HINT: &str = "Click the corners of the walls it sits on, at their tops; back to the first closes it. Its ridge runs the longer way";
 
 /// A member or assembly taken off the shelf, and how it is drawn.
 #[derive(Clone, PartialEq, Debug)]
@@ -113,14 +118,22 @@ pub struct Taken {
     pub opening: Option<Opening>,
 }
 
-/// The generic one with this id, as taken off its shelf.
-pub(crate) fn generic(id: &str) -> Option<Taken> {
+/// The one a command draws, as taken off its shelf: a generic one or a
+/// sloped roof.
+pub(crate) fn built(id: &str) -> Option<Taken> {
+    if let Some((id, label)) = SLOPED.into_iter().find(|s| s.0 == id) {
+        return Some(Taken { proto: id.into(), label: label.into(), tool: "outline", hint: SLOPED_HINT, opening: None });
+    }
     let (id, label, tool, hint) = GENERIC.into_iter().find(|g| g.0 == id)?;
     Some(Taken { proto: id.into(), label: label.into(), tool, hint, opening: None })
 }
 
 /// The pictures after [`GENERIC`]'s: a door, a window, a plain opening.
 const DOOR: usize = GENERIC.len();
+
+/// The pictures of roofs with a pitch, after the openings': attic trusses,
+/// hip, gable rafters, gable trusses, shed.
+const ATTIC: usize = DOOR + 3;
 
 /// A door, window or plain opening as the window places it (ADR 0177);
 /// None when its sizes are not plain lengths.
@@ -153,6 +166,20 @@ fn generic_of(kind: &str) -> usize {
         .unwrap_or(0)
 }
 
+/// Which picture a prototype has: its group's, or its shape's when it is a
+/// roof with a pitch.
+fn picture_of(p: &ProtoDto) -> usize {
+    let has = |n: &str| p.values.iter().any(|v| v.name == n);
+    match generic_of(&p.kind) {
+        g if g >= DOOR || !has("pitch") => g,
+        _ if has("room_width") => ATTIC,
+        _ if has("hip") => ATTIC + 1,
+        _ if has("ridge") => ATTIC + 2,
+        _ if has("top_chord") => ATTIC + 3,
+        _ => ATTIC + 4,
+    }
+}
+
 /// Which shelf a generic one is on: one piece is a member, pieces that act
 /// together are an assembly.
 fn shelf_of(generic: usize) -> Shelf {
@@ -181,7 +208,7 @@ fn taken(p: &ProtoDto) -> Option<Taken> {
         proto: p.id.clone(),
         label: p.name.clone(),
         tool,
-        hint: if tool == g.2 { g.3 } else { "Click its corners; Enter finishes" },
+        hint: if p.values.iter().any(|v| v.name == "pitch") { SLOPED_HINT } else if tool == g.2 { g.3 } else { "Click its corners; Enter finishes" },
         opening: None,
     })
 }
@@ -260,6 +287,11 @@ fn pictogram(i: usize) -> &'static str {
         6 => r#"<path class="side" d="M12 58V6H52V58H46V12H18V58Z"/><path class="top" d="M18 12H46V58H18Z"/><path class="line" d="M41 35V39M23 17H41V31H23ZM23 38H36V53H23Z"/>"#,
         7 => r#"<path class="side" d="M8 10H56V54H8ZM14 16V48H50V16Z" fill-rule="evenodd"/><path class="line" d="M32 16V48M14 32H50M19 27L26 20M37 27L44 20"/>"#,
         8 => r#"<path class="side" d="M4 6H60V58H46V16H18V58H4Z"/><path class="line" d="M18 58H46"/>"#,
+        9 => r#"<path class="side" d="M2 50L32 12L62 50V54H2Z"/><path class="top" d="M20 49V33L25 27H39L44 33V49Z"/><path class="line" d="M32 12V27M20 49L11 40M44 49L53 40"/>"#,
+        10 => r#"<path class="side" d="M4 46L24 20L38 52Z"/><path class="top" d="M24 20L46 16L62 38L38 52Z"/>"#,
+        11 => r#"<path class="side" d="M4 46L18 18L34 54Z"/><path class="top" d="M18 18L46 10L62 44L34 54Z"/><path class="line" d="M25 16L41 52M32 14L48 49M39 12L55 46"/>"#,
+        12 => r#"<path class="side" d="M2 48L32 18L62 48V52H2Z"/><path class="line" d="M2 48H62M17 33L22 48L32 18L42 48L47 33"/>"#,
+        13 => r#"<path class="side" d="M6 52V44L42 26V52Z"/><path class="top" d="M4 42L42 23L60 30L22 49Z"/>"#,
         _ => r#"<path class="side" d="M4 34L44 50V58L4 42Z"/><path class="top" d="M4 34L18 28L58 44L44 50Z"/><path class="side" d="M44 50L58 44V52L44 58Z"/><path class="line" d="M11 31V20L51 36V47"/>"#,
     }
 }
@@ -745,12 +777,12 @@ pub fn Library(
 ) -> Element {
     let mut show = show;
     let open = if shelves.contains(&show()) { show() } else { shelves.first().copied().unwrap_or(Shelf::Profiles) };
-    let own: Vec<(usize, Taken, String)> = protos
+    let own: Vec<(usize, Taken, String, usize)> = protos
         .iter()
         .filter(|p| !p.connection && !p.id.starts_with("generic/"))
         .filter_map(|p| {
             let note = if p.own { "this project" } else { "office" };
-            Some((generic_of(&p.kind), taken(p)?, note.to_string()))
+            Some((generic_of(&p.kind), taken(p)?, note.to_string(), picture_of(p)))
         })
         .collect();
     rsx! {
@@ -774,7 +806,7 @@ pub fn Library(
                     p { class: "dw3-note", "A see-through box at the office's usual size. Say what it is made of later." }
                     div { class: "lib-grid",
                         for (i, (id, label, tool, hint)) in GENERIC.into_iter().enumerate().filter(|(i, _)| shelf_of(*i) == shelf) {
-                            LibraryCard { key: "{id}", picture: i, note: "", on: system.as_deref() == Some(id), disabled: !ready, on_take: on_system,
+                            LibraryCard { key: "{id}", picture: i, note: if id == "generic/roof" { "flat" } else { "" }, on: system.as_deref() == Some(id), disabled: !ready, on_take: on_system,
                                 take: Taken { proto: id.to_string(), label: label.to_string(), tool, hint, opening: None } }
                         }
                     }
@@ -782,8 +814,8 @@ pub fn Library(
                         if own.iter().any(|o| o.0 == i) {
                             h4 { key: "{label}", "{label}s" }
                             div { class: "lib-grid",
-                                for (_, t, note) in own.iter().filter(|o| o.0 == i) {
-                                    LibraryCard { key: "{t.proto}", picture: i, note: note.clone(), on: system.as_deref() == Some(t.proto.as_str()), disabled: !ready, on_take: on_system, take: t.clone() }
+                                for (_, t, note, picture) in own.iter().filter(|o| o.0 == i) {
+                                    LibraryCard { key: "{t.proto}", picture: *picture, note: note.clone(), on: system.as_deref() == Some(t.proto.as_str()), disabled: !ready, on_take: on_system, take: t.clone() }
                                 }
                             }
                         }
@@ -792,7 +824,7 @@ pub fn Library(
                         h4 { "Doors and windows" }
                         p { class: "dw3-note", "They go in a wall you have drawn. Its framing fits around them." }
                         div { class: "lib-grid",
-                            for (i, t, note) in own.iter().filter(|o| o.0 >= DOOR) {
+                            for (i, t, note, _) in own.iter().filter(|o| o.0 >= DOOR) {
                                 LibraryCard { key: "{t.proto}", picture: *i, note: note.clone(), on: system.as_deref() == Some(t.proto.as_str()), disabled: !ready, on_take: on_system, take: t.clone() }
                             }
                         }
@@ -915,5 +947,35 @@ mod tests {
             assert!(o.width_in >= 34.0 && (o.sill_in + o.height_in - 82.5).abs() < 1e-6 && o.pack_in >= 3.0, "{o:?}");
         }
         assert_eq!(seen, 7);
+    }
+
+    #[test]
+    fn a_roof_with_a_pitch_shows_its_shape_and_a_command_draws_the_usual_two() {
+        let all = ses_system::builtin_protos().unwrap();
+        let dto = |id: &str| {
+            let r = all.resolve(&ses_system::ProtoRef::new(id)).unwrap();
+            ProtoDto {
+                own: false,
+                came_from: None,
+                office_changed: false,
+                id: id.into(),
+                name: r.name.clone(),
+                kind: r.kind.as_str().into(),
+                draw_by: r.draw_by.clone().unwrap(),
+                from: None,
+                connection: false,
+                checked: true,
+                values: r.params.iter().map(|p| suite_draft::dto::ProtoValueDto { name: p.item.name.clone(), text: p.item.text.clone(), from: String::new() }).collect(),
+                ports: Vec::new(),
+            }
+        };
+        let shapes = ["gable-attic-trusses", "hip-rafters", "gable-rafters", "gable-trusses", "shed-rafters"];
+        for (i, shape) in shapes.into_iter().enumerate() {
+            assert_eq!(picture_of(&dto(&format!("roof/{shape}"))), ATTIC + i, "{shape}");
+        }
+        for (id, label) in SLOPED {
+            let (p, b) = (dto(id), built(id).unwrap());
+            assert_eq!((b.label.as_str(), b.tool, b.hint), (p.name.as_str(), "outline", taken(&p).unwrap().hint), "{label}");
+        }
     }
 }

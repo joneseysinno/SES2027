@@ -449,6 +449,11 @@ pub fn edit(graph: &dyn Graph, project: NodeRef, base_id: &ProtoRef, edit: &Edit
                 "at" => g.at = text,
                 "length" => g.length = text,
                 "section" => g.section = text,
+                "starts" | "ends" => {
+                    Generator::check_end(&text).map_err(invalid)?;
+                    *(if field == "starts" { &mut g.starts } else { &mut g.ends }) = text;
+                }
+                "lies" => g.set_lies(&text).map_err(invalid)?,
                 "role" => g.role = text,
                 "flat" => g.flat = !text.is_empty() && text != "false",
                 "kind" => g.kind = KindRef::new(text),

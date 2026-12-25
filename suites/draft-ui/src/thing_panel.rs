@@ -13,6 +13,39 @@ use suite_draft::dto::{
     ChangeProtoRequest, PlaceRequest, SetValuesRequest, ThingPropsDto, VariationRequest,
 };
 
+/// What a roof's value is called beside its box (ADR 0188); None shows its
+/// own name.
+fn roof_label(name: &str, shed: bool) -> Option<&'static str> {
+    Some(match name {
+        "pitch" => "Pitch in 12",
+        "along" if shed => "Slopes up",
+        "along" => "Ridge runs",
+        "heel" => "Heel height",
+        "overhang" => "Eave overhang",
+        "rake" => "Gable overhang",
+        "depth" => "Plate to peak",
+        "room_width" => "Room width",
+        "room_height" => "Room height",
+        "top_chord" => "Top chord",
+        "bottom_chord" => "Bottom chord",
+        "floor_chord" => "Floor chord",
+        "ceiling_tie" => "Ceiling tie",
+        "side_wall" => "Side wall",
+        _ => return None,
+    })
+}
+
+/// The ways a roof can lie on its walls. Only a shed is not the same from
+/// both sides.
+fn ways(shed: bool) -> Vec<ses_ui::Choice> {
+    let all: &[(&str, &str)] = if shed {
+        &[("longer", "Across the short way"), ("longer turned", "Across the short way, other side"), ("shorter", "Along the long way"), ("shorter turned", "Along the long way, other end")]
+    } else {
+        &[("longer", "The longer way"), ("shorter", "The shorter way")]
+    };
+    all.iter().map(|(id, label)| ses_ui::Choice { id: (*id).into(), label: (*label).into(), about: String::new(), group: String::new() }).collect()
+}
+
 #[component]
 pub fn ThingPanel(
     project: String,
@@ -242,6 +275,9 @@ pub fn ThingPanel(
     let pairs: Vec<(String, String)> = p.values.iter().map(|v| (v.name.clone(), v.text.clone())).collect();
     let table = crate::hardware_panel::table_of(&pairs);
 
+    let roof = p.kind.starts_with("roof");
+    let shed = !p.values.iter().any(|v| v.name == "ridge" || v.name == "top_chord");
+
     rsx! {
         div { class: "dw3-part picked",
             div { class: "dw3-head",
@@ -342,6 +378,7 @@ pub fn ThingPanel(
                     }
                 }
             }
+            for f in p.facts.iter() { p { key: "{f}", class: "dw3-note", "{f}" } }
             for v in p.values.iter().filter(|v| table.is_none_or(|t| !crate::hardware_panel::is_picked(t, &v.name))) {
                 {
                     let name = v.name.clone();
@@ -351,14 +388,26 @@ pub fn ThingPanel(
                     let send_one = send.clone();
                     let reset = send.clone();
                     let reset_name = name.clone();
+                    let label = if roof { roof_label(&name, shed) } else { None }.unwrap_or(&v.name).to_string();
+                    let ways = if roof && name == ses_system::ALONG { ways(shed) } else { Vec::new() };
+                    let way = v.text.clone();
                     rsx! {
                         div { key: "{name}", class: "dw3-row", title: "{from}",
-                            span { class: if here { "dw3-changed" } else { "" }, "{name}" }
-                            ses_ui::EngineerInput {
-                                compact: true,
-                                live: false,
-                                text: v.text.clone(),
-                                on_text: move |t: String| send_one(vec![(name.clone(), Some(t))]),
+                            span { class: if here { "dw3-changed" } else { "" }, "{label}" }
+                            if ways.is_empty() {
+                                ses_ui::EngineerInput {
+                                    compact: true,
+                                    live: false,
+                                    text: v.text.clone(),
+                                    on_text: move |t: String| send_one(vec![(name.clone(), Some(t))]),
+                                }
+                            } else {
+                                ses_ui::EngineerInput {
+                                    compact: true,
+                                    choice: way.clone(),
+                                    choices: ways,
+                                    on_choice: move |id: String| if id != way { send_one(vec![(name.clone(), Some(id))]) },
+                                }
                             }
                             if formula && !v.worth.is_empty() {
                                 span { class: "dw3-note", "{v.worth}" }

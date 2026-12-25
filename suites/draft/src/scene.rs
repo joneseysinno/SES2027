@@ -958,6 +958,17 @@ fn member_pieces(props: &BTreeMap<String, String>, half: [Length; 3]) -> Option<
     Some(out)
 }
 
+/// A sloped member (ADR 0188): its upright outline, as thick as it is wide.
+fn upright_piece(u: &ses_system::Upright) -> Piece {
+    let way = DVec3::new(u.way[0], u.way[1], 0.0);
+    let side = way.cross(DVec3::Z);
+    let rot = DQuat::from_mat3(&DMat3::from_cols(way, DVec3::Z, side)).normalize();
+    Piece::add(
+        Prim::Extrusion { outer: u.outline.map(|p| p.map(len_q)).to_vec(), holes: vec![], depth: len_q(u.w) },
+        Frame::new(rot, LVec3::from_q(DVec3::from_array(u.origin) - side * (u.w / 2.0))),
+    )
+}
+
 /// A level (ADR 0088) as the frame round its edge, 6" wide, so what is
 /// below it stays in sight; the window hooks its grid to the level's top.
 fn level_frame(half: [Length; 3]) -> Vec<Piece> {
@@ -1171,6 +1182,9 @@ pub fn from_things_with(
         } else if let Some(made) = members.get(t.id.as_str()).filter(|m| !m.is_empty()) {
             made.iter()
                 .map(|m| {
+                    if let Some(u) = m.upright() {
+                        return upright_piece(&u);
+                    }
                     let h = m.body.sizes().map(|s| Length::from_quanta(s.quanta() / 2));
                     let c = [0, 1, 2].map(|k| Length::from_quanta(m.at[k].quanta() + h[k].quanta()));
                     Piece::add(Prim::Box { half: h }, Frame::new(DQuat::IDENTITY, LVec3::new(c[0], c[1], c[2])))

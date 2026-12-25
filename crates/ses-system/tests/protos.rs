@@ -295,3 +295,124 @@ fn a_path_becomes_square_runs() {
     assert_eq!(r[2].at, [ft(20), ft(12)]);
     assert!(runs(&[[ft(0), ft(0)], [ft(3), ft(4)]]).is_err());
 }
+
+/// ADR 0188: the lines a sloped member follows are formulas in the library,
+/// read inside the outline it was drawn on.
+mod sloped {
+    use super::*;
+    use ses_system::{Body, Made, Upright, Worth, generate, prism, values_in};
+    use ses_units::Length;
+
+    fn sized(text: &str) -> Option<(Length, Length)> {
+        let deep = [("2x4", 7), ("2x6", 11), ("2x10", 0), ("2x12", 0)];
+        let d = match deep.iter().find(|(n, _)| text.split(' ').next() == Some(n))? {
+            ("2x10", _) => Length::inch_fraction(37, 4),
+            ("2x12", _) => Length::inch_fraction(45, 4),
+            (_, n) => Length::inch_fraction(*n, 2),
+        };
+        Some((Length::inch_fraction(3, 2), d))
+    }
+
+    fn lay(id: &str, x: f64, y: f64, set: &[(&str, &str)]) -> (Vec<Made>, Vec<String>, f64) {
+        let r = builtin_protos().unwrap().resolve(&p(id)).unwrap();
+        let l = Length::from_in_f64;
+        let flat = Body::new_box(l(x * 12.0), l(y * 12.0), l(1.0));
+        let set = set.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let vals = values_in(&r, &set, Some(flat.sizes()));
+        for v in &vals {
+            assert!(!matches!(v.worth, Worth::Bad(_)), "{id} {}: {:?}", v.name, v.worth);
+        }
+        let depth = vals.iter().find(|v| v.name == "depth").and_then(|v| v.number()).unwrap();
+        let corners = [[0.0, 0.0], [x, 0.0], [x, y], [0.0, y]].map(|p| p.map(|v| l(v * 12.0)));
+        let (_, host) = prism(&corners, l(depth)).unwrap();
+        let (made, flags) = generate(&r, &vals, &host, &BTreeMap::new(), &sized);
+        (made, flags, depth)
+    }
+
+    fn of<'a>(m: &'a [Made], maker: &str) -> Vec<&'a Made> {
+        m.iter().filter(|m| m.maker == maker).collect()
+    }
+
+    fn ends(m: &Made) -> [[f64; 3]; 2] {
+        let l = m.line.as_ref().unwrap();
+        [l.from, l.to].map(|p| p.map(|v| (v.to_in_f64() * 100.0).round() / 100.0))
+    }
+
+    #[test]
+    fn a_gable_rises_from_the_eave_to_the_ridge_at_its_pitch() {
+        let (m, flags, depth) = lay("roof/gable-trusses", 40.0, 24.0, &[]);
+        assert!(flags.is_empty(), "{flags:?}");
+        // 6 in 12 over 12 ft is 6 ft, on a 10" heel.
+        assert_eq!(depth, 82.0);
+        let a = of(&m, "top_chords_a");
+        // 40 ft at 24" o.c.: 20, and one at the far end.
+        assert_eq!(a.len(), 21);
+        assert_eq!(ends(a[1]), [[24.75, -18.0, 1.0], [24.75, 144.0, 82.0]]);
+        let b = of(&m, "top_chords_b");
+        assert_eq!(ends(b[1]), [[24.75, 306.0, 1.0], [24.75, 144.0, 82.0]]);
+        // Cut upright at the ridge, its depth below the roof line.
+        let Upright { outline, w, .. } = a[1].upright().unwrap();
+        let q = Length::inches(1).quanta() as f64;
+        assert!((outline[1][0] - outline[2][0]).abs() < 1.0 && (w / q - 1.5).abs() < 1e-6);
+        assert!(((outline[2][1] - outline[1][1]) / q - 3.5 * 1.25_f64.sqrt()).abs() < 0.01);
+        assert!((a[1].bounds().1[2].to_in_f64() - 82.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_ridge_runs_the_longer_way_unless_told_otherwise() {
+        // Drawn 24 ft by 40 ft: the ridge runs the host's y.
+        let (m, _, depth) = lay("roof/gable-trusses", 24.0, 40.0, &[]);
+        assert_eq!(depth, 82.0);
+        assert_eq!(ends(of(&m, "top_chords_a")[1]), [[-18.0, 24.75, 1.0], [144.0, 24.75, 82.0]]);
+        let chord = of(&m, "bottom_chords")[1];
+        assert_eq!(chord.body.sizes().map(|l| l.to_in_f64()), [288.0, 1.5, 3.5]);
+        assert_eq!(chord.at.map(|l| l.to_in_f64()), [0.0, 24.0, 0.0]);
+        let (_, _, tall) = lay("roof/gable-trusses", 24.0, 40.0, &[("along", "shorter")]);
+        assert_eq!(tall, 130.0);
+        // Turned end for end, a shed's low side is the other one.
+        let (m, ..) = lay("roof/shed-rafters", 30.0, 12.0, &[("along", "longer turned")]);
+        let [low, high] = ends(of(&m, "rafters")[0]);
+        assert!(low[1] == 162.0 && high[1] == -18.0 && low[2] < high[2], "{low:?} {high:?}");
+    }
+
+    #[test]
+    fn a_hips_rafters_stop_at_the_hips() {
+        let (m, flags, depth) = lay("roof/hip-rafters", 40.0, 24.0, &[]);
+        assert!(flags.is_empty(), "{flags:?}");
+        assert_eq!(depth, 81.0);
+        for m in of(&m, "rafters_a") {
+            let [_, top] = ends(m);
+            let want = top[0].min(480.0 - top[0]).min(143.25);
+            assert!((top[1] - want).abs() < 0.02 && (top[2] - 9.0 - want / 2.0).abs() < 0.02, "{top:?}");
+        }
+        assert_eq!(ends(of(&m, "ridge")[0]), [[144.0, 144.0, 81.0], [336.0, 144.0, 81.0]]);
+        assert_eq!(ends(of(&m, "hip_far_b")[0])[1], [336.0, 144.0, 81.0]);
+        // A square one comes to a point: no ridge.
+        let (m, ..) = lay("roof/hip-rafters", 24.0, 24.0, &[]);
+        assert!(of(&m, "ridge").is_empty());
+    }
+
+    #[test]
+    fn an_attic_truss_leaves_the_room_clear() {
+        let (m, flags, depth) = lay("roof/gable-attic-trusses", 40.0, 28.0, &[("room_width", "12'"), ("room_height", "8'")]);
+        assert!(flags.is_empty(), "{flags:?}");
+        assert_eq!(depth, 152.0);
+        let (a, b) = (of(&m, "side_walls_a")[1].bounds(), of(&m, "side_walls_b")[1].bounds());
+        assert!(((b.0[1] - a.1[1]).to_in_f64() - 144.0).abs() < 0.01, "12 ft between its walls");
+        let tie = of(&m, "ceiling_ties")[1];
+        assert!((tie.bounds().0[2].to_in_f64() - 9.25 - 96.0).abs() < 0.01, "8 ft over the floor chord");
+        // The ceiling ends under the roof line, the same each side.
+        let [l, r] = ends(tie);
+        assert!((l[1] - (9.25 + 96.0 + 5.5 - 12.0) * 1.2).abs() < 0.02 && (l[1] + r[1] - 336.0).abs() < 0.02, "{l:?} {r:?}");
+        // Nothing but the end wall's studs is inside the room.
+        let inside = |m: &&Made| {
+            let (lo, hi) = m.bounds();
+            hi[1].to_in_f64() > 97.0 && lo[1].to_in_f64() < 239.0 && hi[2].to_in_f64() > 10.0 && lo[2].to_in_f64() < 100.0
+        };
+        let through: Vec<&str> = m.iter().filter(|m| m.line.as_ref().is_some_and(|l| l.from[0].to_in_f64() > 2.0 && l.from[0].to_in_f64() < 478.0)).filter(inside).map(|m| m.maker.as_str()).filter(|m| !m.starts_with("top_chords")).collect();
+        assert!(through.is_empty(), "{through:?}");
+        // Too high for the roof: no ceiling is drawn.
+        let (m, ..) = lay("roof/gable-attic-trusses", 40.0, 28.0, &[("room_height", "12'")]);
+        assert!(of(&m, "ceiling_ties").is_empty());
+    }
+}

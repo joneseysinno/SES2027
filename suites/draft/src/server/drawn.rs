@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use ses_ports::{NodeRef, Principal, SesError, SesResult};
+use ses_ports::{Graph, NodeRef, Principal, SesError, SesResult};
 use ses_system::{Level, Made, ProtoRef, Thing, ThingId};
 use ses_system_store::Saved;
 use ses_system_store::library;
@@ -84,9 +84,10 @@ impl DraftService {
     }
 
     /// Every value of drawn thing `node`, each saying which prototype (by
-    /// plain id) or the thing itself set it.
-    pub(super) fn values_of(&self, node: NodeRef) -> SesResult<Vec<ses_system::ValueOf>> {
-        Ok(protos::values(self.graph.as_ref(), node)?
+    /// plain id) or the thing itself set it. `host`: how big it is, for a
+    /// value worked out from that (a roof's depth).
+    pub(super) fn values_of(&self, node: NodeRef, host: Option<[Length; 3]>) -> SesResult<Vec<ses_system::ValueOf>> {
+        Ok(protos::values(self.graph.as_ref(), node, host)?
             .into_iter()
             .map(|mut v| {
                 if let ses_system::Source::Proto(p) = &v.source {
@@ -99,8 +100,8 @@ impl DraftService {
 
     /// Every value of drawn thing `node` made from `r` (already resolved
     /// from the project's library): no library read per thing.
-    pub(super) fn values_in(&self, r: &ses_system::Resolved, node: NodeRef) -> SesResult<Vec<ses_system::ValueOf>> {
-        Ok(ses_system::values_of(r, &protos::overrides(self.graph.as_ref(), node)?)
+    pub(super) fn values_in(&self, r: &ses_system::Resolved, node: NodeRef, host: Option<[Length; 3]>) -> SesResult<Vec<ses_system::ValueOf>> {
+        Ok(ses_system::values_in(r, &protos::overrides(self.graph.as_ref(), node)?, host)
             .into_iter()
             .map(|mut v| {
                 if let ses_system::Source::Proto(p) = &v.source {
@@ -558,8 +559,9 @@ impl DraftService {
             let Ok(r) = all.resolve(&made.proto) else {
                 continue;
             };
-            let values = self.values_in(&r, node)?;
+            let values = self.values_in(&r, node, Some(t.body.sizes()))?;
             let (mut made, mut flags) = drawn::members(&r, &values, &t.body);
+            flags.extend(drawn::roof::notes(&r, &values, &t.body).0);
             let mut holes = self.framed_openings(sub, &t.id)?;
             // A header its sheet has sized is that size (ADR 0180).
             if let Some(v) = verified.get(&t.id) {
@@ -793,7 +795,8 @@ impl DraftService {
         let Some(model) = Self::model_id(&saved) else { return Ok(saved) };
         let sub = drawn::sub_model(&saved.model, &model);
         let solved = ses_system::solve(&sub, &self.kind_library());
-        let links = drawn::contact_links(&sub, &solved, made);
+        let mut links = drawn::contact_links(&sub, &solved, made);
+        links.extend(drawn::roof::rests(&sub, &solved, &sloped(self.graph.as_ref(), project, &sub, &solved)?.1, made));
         if links.is_empty() {
             return Ok(saved);
         }
@@ -848,16 +851,17 @@ impl DraftService {
             faces.push(face);
             let size = t.body.sizes().map(|v| v.quanta() as f64);
             let (lo, hi) = drawn::world_box(pose, [0.0; 3], size);
-            bodies.push(Piece { thing: id.clone(), label: t.name.clone(), lo, hi });
+            bodies.push(Piece { thing: id.clone(), label: t.name.clone(), lo, hi, corners: None });
             for m in members.get(id.as_str()).map(|(m, _)| m.as_slice()).unwrap_or(&[]) {
-                let at = m.at.map(|v| v.quanta() as f64);
-                let s = m.body.sizes().map(|v| v.quanta() as f64);
-                let (lo, hi) = drawn::world_box(pose, at, [0, 1, 2].map(|k| at[k] + s[k]));
+                let (lo, hi) = m.bounds();
+                let q = |c: [Length; 3]| c.map(|v| v.quanta() as f64);
+                let (lo, hi) = drawn::world_box(pose, q(lo), q(hi));
+                let corners = m.upright().map(|u| u.corners().map(|p| drawn::world_box(pose, p, p).0));
                 let label = match &m.body {
                     ses_system::Body::Section { shape, .. } => format!("{shape} {}", m.role.trim_start_matches('$')),
                     _ => m.role.trim_start_matches('$').to_string(),
                 };
-                parts.push(Piece { thing: id.clone(), label, lo, hi });
+                parts.push(Piece { thing: id.clone(), label, lo, hi, corners });
             }
         }
         let along = if faces[0].any || faces[1].any {
@@ -874,7 +878,7 @@ impl DraftService {
         let (detail, values): (Option<ProtoRef>, Vec<(String, String)>) = match &here.connected {
             Some(c) => {
                 let vals = match c.id.parse::<NodeRef>() {
-                    Ok(n) => self.values_of(n)?.into_iter().map(|v| (v.name, v.text)).collect(),
+                    Ok(n) => self.values_of(n, None)?.into_iter().map(|v| (v.name, v.text)).collect(),
                     Err(_) => Vec::new(),
                 };
                 (c.proto.as_deref().map(ProtoRef::new), vals)
@@ -928,6 +932,7 @@ impl DraftService {
                     shown: Shown::Detail,
                     lo,
                     hi,
+                    outline: None,
                 });
             }
             for u in r.uses.iter().map(|u| &u.item) {
@@ -1044,17 +1049,24 @@ impl DraftService {
             let flat = |lo: [f64; 3], hi: [f64; 3]| ([lo[0] / qin, lo[1] / qin], [hi[0] / qin, hi[1] / qin]);
             if framing {
                 let (l, h) = flat(lo, hi);
-                plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::Outline });
+                plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::Outline, turned: None });
                 for m in members.get(t.id.as_str()).map(|(m, _)| m.as_slice()).unwrap_or(&[]) {
-                    let at = m.at.map(|v| v.quanta() as f64);
-                    let s = m.body.sizes().map(|v| v.quanta() as f64);
-                    let (mlo, mhi) = drawn::world_box(pose, at, [0, 1, 2].map(|k| at[k] + s[k]));
+                    let (mlo, mhi) = m.bounds();
+                    let q = |c: [Length; 3]| c.map(|v| v.quanta() as f64);
+                    let (mlo, mhi) = drawn::world_box(pose, q(mlo), q(mhi));
                     let (l, h) = flat(mlo, mhi);
-                    plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::Member });
+                    // A hip runs across the plan: its own four corners.
+                    let turned = m.upright().filter(|u| u.way.iter().all(|w| w.abs() > 1e-6)).map(|u| {
+                        u.footprint().map(|p| {
+                            let w = drawn::world_box(pose, p, p).0;
+                            [w[0] / qin, w[1] / qin]
+                        })
+                    });
+                    plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::Member, turned });
                 }
             } else {
                 let (l, h) = flat(lo, hi);
-                plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::WallBelow });
+                plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::WallBelow, turned: None });
             }
         }
         // Walls first so the framing draws over them.
@@ -1174,7 +1186,9 @@ impl DraftService {
         let all = self.protos_of(project)?;
         let r = all.resolve(&made.proto).map_err(bad)?;
         let mine = protos::overrides(graph, node)?;
-        let values = self.values_of(node)?
+        let values = self.values_of(node, Some(t.body.sizes()))?;
+        let facts = drawn::roof::notes(&r, &values, &t.body).1;
+        let values = values
             .into_iter()
             .map(|v| {
                 let here = matches!(v.source, ses_system::Source::Here);
@@ -1226,6 +1240,7 @@ impl DraftService {
             out_of_date: made.pinned < now,
             checked: r.checked,
             values,
+            facts,
             alternatives,
             family,
             loads: self.loads_on(project, &saved, thing)?,
@@ -1248,7 +1263,7 @@ impl DraftService {
         }
         let solved = ses_system::solve(&sub, &self.kind_library());
         let areas = self.areas_of(project)?;
-        let l = drawn::loads::loads(&sub, &solved, &areas, &self.bearing_in(project)?, &t.id);
+        let l = drawn::loads::loads(&sub, &solved, &areas, &self.bearing_in(project)?, &sloped(self.graph.as_ref(), project, &sub, &solved)?.0, &t.id);
         let steel = r.chain.iter().any(|c| c.as_str().contains("steel"));
         let mut s = if steel {
             size::Sizing { notes: vec!["Steel has no calculator yet: size it by hand and keep it here".into()], ..Default::default() }
@@ -1313,7 +1328,7 @@ impl DraftService {
             let t0 = sub.get(&id).ok_or_else(|| bad(format!("{thing} is not drawn")))?;
             let column = t0.kind.as_str().contains("column") || t0.kind.as_str().contains("post");
             let solved = ses_system::solve(&sub, &self.kind_library());
-            let l = drawn::loads::loads(&sub, &solved, &self.areas_of(project)?, &self.bearing_in(project)?, &id);
+            let l = drawn::loads::loads(&sub, &solved, &self.areas_of(project)?, &self.bearing_in(project)?, &sloped(self.graph.as_ref(), project, &sub, &solved)?.0, &id);
             let mut model = saved.model.clone();
             let t = model.things.iter_mut().find(|t| t.id == id).ok_or_else(|| bad("Not drawn"))?;
             t.props.retain(|k, _| !k.starts_with(drawn::SIZE));
@@ -1327,7 +1342,7 @@ impl DraftService {
             let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
             let Some(o) = body.keep.get(body.drawn) else { return self.drawn_of(project, &done) };
             let node: NodeRef = thing.parse().map_err(|_| bad(format!("{thing} is not a saved thing")))?;
-            let names: Vec<String> = self.values_of(node)?.into_iter().map(|v| v.name).collect();
+            let names: Vec<String> = self.values_of(node, None)?.into_iter().map(|v| v.name).collect();
             let inch = |x: f64| format!("{x:.3}\"");
             let mut set: Vec<(String, Option<String>)> = Vec::new();
             for (name, v) in [("thickness", o.width_in), (if column { "width" } else { "height" }, o.depth_in)] {
@@ -1352,7 +1367,7 @@ impl DraftService {
             return Ok(None);
         }
         let solved = ses_system::solve(&sub, &self.kind_library());
-        let l = drawn::loads::loads(&sub, &solved, &self.areas_of(project)?, &self.bearing_in(project)?, &ThingId::new(thing));
+        let l = drawn::loads::loads(&sub, &solved, &self.areas_of(project)?, &self.bearing_in(project)?, &sloped(self.graph.as_ref(), project, &sub, &solved)?.0, &ThingId::new(thing));
         if l.supports.is_empty() && l.uniform.is_empty() && l.points.is_empty() {
             return Ok(None);
         }
@@ -1381,6 +1396,7 @@ impl DraftService {
                 .set
                 .into_iter()
                 .map(|(n, t)| (n, t.map(|x| x.trim().to_string()).filter(|x| !x.is_empty())))
+                .map(|(n, t)| if n == "pitch" { (n, t.map(|x| drawn::roof::pitch(&x))) } else { (n, t) })
                 .collect();
             self.give_connector_values(project, thing, &set)?;
             let rev = protos::set_values_and_fit(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &set)?;
@@ -1620,7 +1636,7 @@ impl DraftService {
         let mut g = ses_system::bigraph::of_proto(&all, &made.proto, 2).map_err(bad)?;
         g.nodes[0].id = thing.to_string();
         g.nodes[0].label = t.name.clone();
-        for v in self.values_of(node)? {
+        for v in self.values_of(node, Some(t.body.sizes()))? {
             if let Some(i) = g.find(&format!("value:{}", v.name)) {
                 g.nodes[i].fields.insert("text".into(), v.text.clone());
                 if matches!(v.source, ses_system::Source::Here) {
@@ -1629,7 +1645,7 @@ impl DraftService {
             }
         }
         let r = all.resolve(&made.proto).map_err(bad)?;
-        let values = self.values_of(node)?;
+        let values = self.values_of(node, Some(t.body.sizes()))?;
         let (mut members, _) = drawn::members(&r, &values, &t.body);
         let holes = self.framed_openings(&saved.model, &t.id)?;
         if !holes.is_empty() {
@@ -1787,6 +1803,33 @@ impl DraftService {
         }
         Ok(scene)
     }
+}
+
+/// The sloped roofs of a drawn model (ADR 0188): how each that spans one way
+/// spans, and every one's members, by its id.
+pub(super) fn sloped(graph: &dyn Graph, project: NodeRef, sub: &ses_system::Model, solved: &ses_system::Solved) -> SesResult<(drawn::loads::Roofs, BTreeMap<String, Vec<Made>>)> {
+    let mut out = (drawn::loads::Roofs::new(), BTreeMap::new());
+    let mut lib = None;
+    for (i, t) in sub.things.iter().enumerate().filter(|(_, t)| t.kind.as_str().starts_with("roof")) {
+        let (Ok(node), Some(pose)) = (t.id.as_str().parse::<NodeRef>(), solved.poses.get(i)) else { continue };
+        let Some(from) = protos::made_from(graph, node)? else { continue };
+        let protos = &match &mut lib {
+            Some(l) => l,
+            none => none.insert(library::library(graph, project)?),
+        }
+        .protos;
+        let Ok(r) = protos.resolve(&library::base(&from.proto)) else { continue };
+        if !drawn::roof::is_sloped(&r) {
+            continue;
+        }
+        let values = ses_system::values_in(&r, &protos::overrides(graph, node)?, Some(t.body.sizes()));
+        let made = drawn::members(&r, &values, &t.body).0;
+        if let Some(runs) = drawn::roof::runs(&r, &values, &made, pose) {
+            out.0.insert(t.id.clone(), runs);
+        }
+        out.1.insert(t.id.as_str().to_string(), made);
+    }
+    Ok(out)
 }
 
 /// A generic element's prototype (ADR 0110): drafted with no system yet.

@@ -96,7 +96,7 @@ impl DraftService {
             if !r.ports.iter().any(|p| kinds.is_a(&p.item.kind, &foot)) {
                 continue;
             }
-            let wall = framed(checks.size(i), &self.values_in(&r, node)?);
+            let wall = framed(checks.size(i), &self.values_in(&r, node, None)?);
             let (checked, corners) = checks.corners(i, &wall);
             out.checked |= checked;
             out.parts.insert(t.id.as_str().to_string(), checks.own(i));
@@ -116,7 +116,7 @@ impl DraftService {
             let Some(made) = self.made_from(node)? else { continue };
             let Ok(r) = all.resolve(&made.proto) else { continue };
             let Some(table) = Table::of_values(r.params.iter().map(|p| p.item.name.as_str())) else { continue };
-            details.push((node, made.proto.as_str().to_string(), table, self.values_in(&r, node)?));
+            details.push((node, made.proto.as_str().to_string(), table, self.values_in(&r, node, None)?));
         }
         if details.is_empty() {
             return Ok(Vec::new());
@@ -136,7 +136,7 @@ impl DraftService {
                 every.push(i);
             }
             let has = |kind: &str| r.ports.iter().any(|p| kinds.is_a(&p.item.kind, &ses_system::KindRef::new(kind)));
-            let values = self.values_in(&r, node)?;
+            let values = self.values_in(&r, node, None)?;
             let made = if has("port/wood-top") {
                 Some(Material::Wood { plates: number(&values, "top_plates").unwrap_or(2.0) * number(&values, "plate").unwrap_or(1.5) })
             } else if has("port/concrete-top") || has("port/foundation-top") {

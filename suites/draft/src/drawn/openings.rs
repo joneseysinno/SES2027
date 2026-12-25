@@ -126,7 +126,7 @@ pub fn frame(made: &mut Vec<Made>, openings: &[(Rough, Framing)], long: Length) 
     let mut add: Vec<Made> = Vec::new();
     let mut put = |maker: &'static str, role: &str, kind: &str, at: [Length; 3], body: Body| {
         let n = count.entry(maker).or_default();
-        add.push(Made { maker: maker.into(), role: role.into(), kind: kind.into(), index: *n, at, body });
+        add.push(Made { maker: maker.into(), role: role.into(), kind: kind.into(), index: *n, at, body, line: None });
         *n += 1;
     };
     let up = |x: Length, z: [Length; 2]| ([x, first.at[1], z[0]], Body::Section { shape: shape.clone(), w: t, d: deep, length: z[1] - z[0], along: 2 });

@@ -16,6 +16,9 @@ pub struct Piece {
     pub label: String,
     pub lo: [f64; 3],
     pub hi: [f64; 3],
+    /// A sloped member's own eight corners, one side then the other
+    /// ([`ses_system::Upright::corners`]); `lo` and `hi` are around them.
+    pub corners: Option<[[f64; 3]; 8]>,
 }
 
 /// How a piece shows in the section.
@@ -39,6 +42,8 @@ pub struct Drawn {
     pub shown: Shown,
     pub lo: [f64; 2],
     pub hi: [f64; 2],
+    /// What of a sloped member shows, where that is not the whole box.
+    pub outline: Option<Vec<[f64; 2]>>,
 }
 
 /// The plane: square to axis `normal` at `at` (quanta); `u` and `v` the
@@ -92,6 +97,7 @@ pub fn slice(plane: &Plane, members: &[Piece], envelopes: &[Piece], depth: f64) 
                 shown: Shown::Envelope,
                 lo,
                 hi,
+                outline: None,
             });
         }
     }
@@ -103,12 +109,18 @@ pub fn slice(plane: &Plane, members: &[Piece], envelopes: &[Piece], depth: f64) 
         } else {
             continue;
         };
-        let (lo, hi) = plane.flat(&m.lo, &m.hi);
+        let (mut lo, mut hi) = plane.flat(&m.lo, &m.hi);
+        let outline = m.corners.as_ref().map(|c| sloped(plane, c, shown == Shown::Cut)).filter(|o| o.len() > 2);
+        if let Some(o) = &outline {
+            lo = [0, 1].map(|k| o.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min));
+            hi = [0, 1].map(|k| o.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
+        }
         out.push(Drawn {
             label: m.label.clone(),
             shown,
             lo,
             hi,
+            outline,
         });
     }
     // Beyond first, so what is cut draws over it.
@@ -118,6 +130,45 @@ pub fn slice(plane: &Plane, members: &[Piece], envelopes: &[Piece], depth: f64) 
         Shown::Cut => 2,
         Shown::Detail => 3,
     });
+    out
+}
+
+/// What shows of a sloped member with these `corners`: where the plane goes
+/// through it when `cut`, else all of it as seen past the plane.
+fn sloped(plane: &Plane, corners: &[[f64; 3]; 8], cut: bool) -> Vec<[f64; 2]> {
+    let flat = |p: [f64; 3]| [p[plane.u], p[plane.v]];
+    if !cut {
+        return hull(corners.map(flat).to_vec());
+    }
+    let edges = (0..4).flat_map(|i| [(i, (i + 1) % 4), (i + 4, (i + 1) % 4 + 4), (i, i + 4)]);
+    let through = edges.filter_map(|(a, b)| {
+        let (a, b) = (corners[a], corners[b]);
+        let (da, db) = (a[plane.normal] - plane.at, b[plane.normal] - plane.at);
+        (da * db < 0.0).then(|| flat([0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * da / (da - db))))
+    });
+    hull(through.collect())
+}
+
+/// The outline around `points`, in order.
+fn hull(mut points: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+    points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    points.dedup();
+    let half = |points: &mut dyn Iterator<Item = [f64; 2]>| {
+        let mut out: Vec<[f64; 2]> = Vec::new();
+        for p in points {
+            while let [.., a, b] = out[..] {
+                if (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0.0 {
+                    break;
+                }
+                out.pop();
+            }
+            out.push(p);
+        }
+        out.pop();
+        out
+    };
+    let mut out = half(&mut points.iter().copied());
+    out.extend(half(&mut points.iter().rev().copied()));
     out
 }
 
@@ -185,6 +236,11 @@ pub fn svg(
             Shown::Cut => "fill=\"#f4ead8\" stroke=\"#222\" stroke-width=\"1.2\"",
             Shown::Detail => "fill=\"#dcebf7\" stroke=\"#0b5394\" stroke-width=\"1.4\"",
         };
+        if let Some(outline) = &d.outline {
+            let points: Vec<String> = outline.iter().map(|p| format!("{:.2},{:.2}", x(p[0]), y(p[1]))).collect();
+            o += &format!("<polygon points=\"{}\" {style}/>", points.join(" "));
+            continue;
+        }
         o += &format!(
             "<rect x=\"{x0:.2}\" y=\"{y0:.2}\" width=\"{w:.2}\" height=\"{hh:.2}\" {style}/>"
         );
@@ -279,6 +335,7 @@ mod tests {
             label: label.into(),
             lo: lo.map(|v| v * Q),
             hi: hi.map(|v| v * Q),
+            corners: None,
         }
     }
 
