@@ -6894,9 +6894,15 @@ dependencies = [
 name = "suite-library-ui"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "dioxus",
+ "futures-util",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
  "ses-ports",
  "ses-ui",
+ "ses-units",
  "suite-library",
 ]
 

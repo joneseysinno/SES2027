@@ -45,6 +45,7 @@ pub fn router(service: Arc<LibraryService>) -> Router {
             "/files/{id}",
             get(get_filing).patch(update_filing).delete(unfile),
         )
+        .route("/files/{id}/marks", get(mark_counts))
         .route("/files/{id}/marks/{page}", get(marks).post(change_marks))
         .route("/files/{id}/scales/{page}", get(scales).put(save_scales))
         .route("/files/{id}/scales/{page}/written", get(written_scales))
@@ -274,6 +275,14 @@ async fn unfile(
 ) -> Result<StatusCode, SesError> {
     blocking_raw(s, move |svc| svc.unfile(&p, id, expect.version)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn mark_counts(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<Vec<(u32, usize)>>, SesError> {
+    blocking(s, move |svc| svc.mark_counts(&p, id)).await
 }
 
 async fn marks(

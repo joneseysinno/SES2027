@@ -571,6 +571,7 @@ mod markup {
         assert_eq!(seen.revision, two.revision);
         assert_eq!(seen.marks.iter().filter(|m| m.author == bea.person).count(), 1);
         assert!(w.library.marks(&ada, f, 2).unwrap().marks.is_empty(), "another page has its own");
+        assert_eq!(w.library.mark_counts(&bea, f).unwrap(), [(1, 3)]);
     }
 
     #[test]

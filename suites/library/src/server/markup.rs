@@ -1,6 +1,6 @@
 //! Marks on a filed PDF: who may draw, and one record a mark (ADR 0196).
 
-use std::collections::HashSet;
+use std::collections::BTreeMap;
 
 use ses_ports::migrate::content_id;
 use ses_ports::{Edge, Graph, GraphExt, GraphResult, NodeRef, Op, Principal, Record, SesError, SesResult, now_ms, spaces};
@@ -254,15 +254,34 @@ impl LibraryService {
         Ok(())
     }
 
-    /// Whether anyone's marks would lose their sheet with this filing.
-    pub(super) fn has_marks(&self, filing: NodeRef) -> SesResult<bool> {
-        let marks: HashSet<NodeRef> = self.graph.edges_at(&filing, Some(kinds::MARK_ON))?.iter().filter_map(|e| e.role("mark")).collect();
-        for m in marks {
-            if self.graph.get_record::<MarkNode>(&m)?.is_some_and(|m| !m.removed) {
-                return Ok(true);
+    /// Pages with marks, and how many each has.
+    pub fn mark_counts(&self, p: &Principal, filing: NodeRef) -> SesResult<Vec<(u32, usize)>> {
+        self.may_draw(p, filing, 1)?;
+        self.counts(filing)
+    }
+
+    fn counts(&self, filing: NodeRef) -> SesResult<Vec<(u32, usize)>> {
+        let on: Vec<(NodeRef, u32)> = self
+            .graph
+            .edges_at(&filing, Some(kinds::MARK_ON))?
+            .iter()
+            .filter_map(|e| Some((e.role("mark")?, e.attr(PAGE)?.parse().ok()?)))
+            .collect();
+        let ids: Vec<NodeRef> = on.iter().map(|(m, _)| *m).collect();
+        let mut counts = BTreeMap::new();
+        for ((_, page), bytes) in on.iter().zip(self.graph.get_many(&ids)?) {
+            if let Some(b) = bytes
+                && !ses_ports::cbor::decode::<MarkNode>(&b)?.removed
+            {
+                *counts.entry(*page).or_insert(0) += 1;
             }
         }
-        Ok(false)
+        Ok(counts.into_iter().collect())
+    }
+
+    /// Whether anyone's marks would lose their sheet with this filing.
+    pub(super) fn has_marks(&self, filing: NodeRef) -> SesResult<bool> {
+        Ok(!self.counts(filing)?.is_empty())
     }
 
     pub fn scales(&self, p: &Principal, filing: NodeRef, page: u32) -> SesResult<ScalesDto> {

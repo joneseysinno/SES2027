@@ -51,6 +51,11 @@ pub fn marks(filing: impl Display, page: u32) -> String {
     format!("{BASE}/files/{filing}/marks/{page}")
 }
 
+/// How many marks each marked page has.
+pub fn mark_counts(filing: impl Display) -> String {
+    format!("{BASE}/files/{filing}/marks")
+}
+
 pub fn scales(filing: impl Display, page: u32) -> String {
     format!("{BASE}/files/{filing}/scales/{page}")
 }

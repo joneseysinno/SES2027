@@ -405,6 +405,7 @@ fn FileDetail(file: ProjectFile, can_work: bool, on_changed: EventHandler<()>) -
             on_changed.call(());
         }
     }));
+    let project = ses_ui::use_project_scope().map(|p| p()).unwrap_or_default();
     let api = use_api();
     let action = use_action();
     let name = file.doc.filename.clone();
@@ -434,6 +435,9 @@ fn FileDetail(file: ProjectFile, can_work: bool, on_changed: EventHandler<()>) -
     rsx! {
         Pod { title: file.doc.title.clone(),
             Commands {
+                if file.doc.media == "application/pdf" {
+                    Link { class: "btn small primary", to: crate::sheet::path(&project, file.filing), "Mark up" }
+                }
                 Button { small: true, busy: action.busy(), onclick: open, "Open original" }
                 if can_work {
                     ConfirmButton { label: "Remove from project".to_string(),
