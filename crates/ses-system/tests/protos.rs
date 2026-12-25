@@ -304,6 +304,11 @@ mod sloped {
     use ses_units::Length;
 
     fn sized(text: &str) -> Option<(Length, Length)> {
+        // `(2) 2x6`: plies side by side.
+        if let Some((n, one)) = text.strip_prefix('(').and_then(|t| t.split_once(") ")) {
+            let (w, d) = sized(one)?;
+            return Some((Length::from_quanta(w.quanta() * n.parse::<i64>().ok()?), d));
+        }
         let deep = [("2x4", 7), ("2x6", 11), ("2x10", 0), ("2x12", 0)];
         let d = match deep.iter().find(|(n, _)| text.split(' ').next() == Some(n))? {
             ("2x10", _) => Length::inch_fraction(37, 4),
@@ -390,6 +395,58 @@ mod sloped {
         // A square one comes to a point: no ridge.
         let (m, ..) = lay("roof/hip-rafters", 24.0, 24.0, &[]);
         assert!(of(&m, "ridge").is_empty());
+    }
+
+    /// A girder 8 ft in from each end, jacks hung on it, stepped trusses
+    /// between, and the corners stick framed.
+    #[test]
+    fn a_hip_on_trusses_has_a_girder_in_from_each_end() {
+        for (x, y, set) in [(48.0, 28.0, vec![]), (47.3, 30.6, vec![("pitch", "5")]), (28.0, 48.0, vec![("girder_in", "7'")])] {
+            let (m, flags, depth) = lay("roof/hip-trusses", x, y, &set);
+            assert!(flags.is_empty(), "{flags:?}");
+            let turned = y > x;
+            let (l, w) = (x.max(y) * 12.0, x.min(y) * 12.0);
+            let g = if turned { 84.0 } else { 96.0 };
+            let slope = (depth - 10.0) / (w / 2.0);
+            // Read along the ridge, across it, and up.
+            let own = |p: [f64; 3]| if turned { [p[1], p[0], p[2]] } else { p };
+            let at = |n: &str| of(&m, n).iter().map(|m| ends(m).map(own)).collect::<Vec<_>>();
+            let near = |a: f64, b: f64| (a - b).abs() < 0.03;
+            let girders = at("girder_bottom_chords");
+            assert_eq!(girders.len(), 2);
+            assert!(near(girders[0][0][0], g) && near(girders[1][0][0], l - g), "{girders:?}");
+            assert!(near(of(&m, "girder_flat_chords")[0].bounds().1[2].to_in_f64(), 10.0 + g * slope));
+            // Nothing pokes out of the roof: every member's top is under the
+            // nearest eave's plane.
+            for one in m.iter().filter(|m| m.role != "$fascia") {
+                for p in one.line.as_ref().map(|l| [l.from, l.to]).into_iter().flatten() {
+                    let p = own(p.map(|v| v.to_in_f64()));
+                    let from_eave = p[0].min(l - p[0]).min(p[1]).min(w - p[1]);
+                    assert!(p[2] <= 10.0 + from_eave * slope + 0.05, "{} {p:?}", one.maker);
+                }
+            }
+            // Trusses no further apart than their spacing, girder to girder,
+            // and no two in one place.
+            let mut row: Vec<f64> = at("bottom_chords").iter().chain(&girders).map(|e| e[0][0]).collect();
+            row.sort_by(f64::total_cmp);
+            assert!(row.windows(2).all(|w| w[1] - w[0] > 5.0 && w[1] - w[0] < 24.1), "{row:?}");
+            // Those that are clear of the hips come to the ridge.
+            let flat = at("flat_chords").len();
+            assert_eq!(flat, row.iter().filter(|x| x.min(l - **x) < w / 2.0 - 0.5).count() - 2);
+            for end in ["start", "far"] {
+                let (jacks, corner) = (at(&format!("jack_tops_{end}")), at(&format!("corner_rafters_{end}")));
+                assert!(jacks.len() > 3 && corner.len() >= 6, "{} {}", jacks.len(), corner.len());
+                assert!(jacks.iter().all(|j| j[0][1] > g && j[0][1] < w - g));
+                let mut row: Vec<f64> = jacks.iter().chain(&corner).map(|e| e[0][1]).collect();
+                row.sort_by(f64::total_cmp);
+                assert!(row.windows(2).all(|w| near(w[1] - w[0], 24.0)) && near(row[0], w - row[row.len() - 1]), "even about the middle: {row:?}");
+                assert_eq!(at(&format!("jack_bottoms_{end}")).len(), jacks.len());
+                assert_eq!(at(&format!("corner_joists_{end}")).len(), corner.len());
+                // The same corner on both sides.
+                assert_eq!(at(&format!("side_rafters_{end}_a")).len(), at("side_rafters_start_b").len());
+            }
+            assert!(near(at("hip_start_a")[0][1][0], g - 1.5));
+        }
     }
 
     #[test]

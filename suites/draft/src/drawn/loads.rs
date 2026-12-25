@@ -19,6 +19,11 @@
 //! them share its span and its eaves, a wall under its first member takes one
 //! space of it, and the floor of an attic truss's room comes down with it.
 //!
+//! A hip on trusses (ADR 0191) has a girder truss in from each end. An end
+//! wall takes half the jacks and their eave. A wall across the trusses takes
+//! its share of the span between the girders, half a jack's length in the
+//! corners, and at each girder the load of the hip end that hangs on it.
+//!
 //! Framing that says which way it spans is taken down as a drawing set's is (ADR 0164): foot by foot along what holds it,
 //! with the loft floor inside attic trusses. A carried member brings each of two
 //! supports its reaction, and more than two an equal share. An engineer reads
@@ -509,6 +514,75 @@ impl<'a> World<'a> {
         most
     }
 
+    /// Whether something at `me` is under an end of area `sh` along `k`.
+    fn at_an_end(&self, me: Shape, sh: Shape, k: usize) -> bool {
+        let near = OUTER_IN * Q_PER_IN;
+        me.mid(k) <= sh.lo[k] + near || me.mid(k) >= sh.hi[k] - near
+    }
+
+    /// Says which walls area `s` passes over because nobody said they bear.
+    fn passed_over(&self, out: &mut Loads, s: usize, passed: &BTreeSet<usize>) {
+        if !passed.is_empty() {
+            let walls = passed.iter().map(|&u| self.name(u)).collect::<Vec<_>>().join(", ");
+            out.notes.push(format!("{} also passes over {walls}, which nobody said is bearing, so it takes no load off this. If it holds {0} up, click Bearing on it.", self.name(s)));
+        }
+    }
+
+    /// What roof `s`, a hip with a girder truss `g` in from each end, brings
+    /// to `i`, which runs along `a`: under one end of it, or with a `share`
+    /// of its span (and the next support each way) across its trusses.
+    #[allow(clippy::too_many_arguments)]
+    fn hip(&self, out: &mut Loads, i: usize, s: usize, area: &Area, r: &Runs, g: f64, a: usize, share: Option<(f64, [Option<f64>; 2])>) {
+        let (Some(me), Some(sh)) = (self.shapes[i], self.shapes[s]) else { return };
+        let from = &self.sub.things[s].id;
+        // The roof's ends as seen along `i`, inches from its start.
+        let (lo, hi) = ((sh.lo[a] - me.lo[a]) / Q_PER_IN, (sh.hi[a] - me.lo[a]) / Q_PER_IN);
+        let whole = out.length_in;
+        let corner = g / 2.0 + r.past_in;
+        let half = format!("half of {} jacks and the eave", ft_in(g));
+        let outer = share.is_none_or(|(_, next)| next.iter().any(Option::is_none));
+        // Each stretch: from, to, how wide a strip, and of what.
+        let strips = match share {
+            // The corner rafters get shorter toward the corner; taken as full.
+            None => vec![(0.0, whole, corner, half)],
+            Some((t, _)) if outer => vec![(0.0, lo + g, corner, format!("{half} in the corner")), (lo + g, hi - g, t, "tributary".into()), (hi - g, whole, corner, format!("{half} in the corner"))],
+            Some((t, _)) => vec![(lo + g, hi - g, t, "tributary".into())],
+        };
+        for (load, psf) in area.psf.iter().filter(|(_, psf)| *psf != 0.0) {
+            for (x0, x1, wide, way) in &strips {
+                let (x0, x1) = (x0.max(0.0), x1.min(whole));
+                if x1 - x0 < 0.1 || *wide <= 0.0 {
+                    continue;
+                }
+                let part = (x0 > 0.1 || x1 < whole - 0.1).then_some([x0, x1]);
+                let place = part.map(|[a, b]| format!(", from {} to {}", ft_in(a), ft_in(b))).unwrap_or_default();
+                out.uniform.push(Uniform {
+                    load: load.clone(),
+                    plf: psf * wide / 12.0,
+                    from: from.clone(),
+                    why: format!("{} ({}), {} {way} × {psf} psf{place}", self.name(s), area.name, ft_in(*wide)),
+                    area: Some(Tributary { surface: area.id.clone(), width_in: *wide, length_in: 0.0 }),
+                    part,
+                });
+            }
+            let Some((t, next)) = share else { continue };
+            // A girder shares its load as the trusses beside it do.
+            let across = (sh.hi[1 - a] - sh.lo[1 - a]) / Q_PER_IN;
+            let eaves = next.iter().filter(|n| n.is_none()).count() as f64 * r.past_in;
+            let sf = super::roof::girder_sf(g, across) * ((t - eaves) / across).clamp(0.0, 1.0);
+            for at_in in [lo + g, hi - g].into_iter().filter(|x| (0.0..=whole).contains(x)) {
+                out.points.push(Point {
+                    load: load.clone(),
+                    lb: psf * sf,
+                    at_in,
+                    from: from.clone(),
+                    why: format!("{} ({}), a girder truss's end: {sf:.0} sf of the hip end × {psf} psf", self.name(s), area.name),
+                    area: None,
+                });
+            }
+        }
+    }
+
     fn of(&self, i: usize, seen: &mut BTreeSet<usize>) -> Loads {
         let mut out = Loads::default();
         let Some(me) = self.shapes[i] else { return out };
@@ -594,6 +668,15 @@ impl<'a> World<'a> {
                     (share.width_in, share.next)
                 };
                 let runs = self.roofs.get(&from);
+                if let (Some(a), Some(r), Some(g)) = (axis, runs, runs.and_then(|r| r.girder_in)) {
+                    let end = r.axis == a && self.at_an_end(me, sh, 1 - a);
+                    if end || r.axis != a {
+                        let share = (!end).then(|| trib(1 - a));
+                        self.hip(&mut out, i, s, area, r, g, a, share);
+                        self.passed_over(&mut out, s, &passed);
+                        continue;
+                    }
+                }
                 match axis {
                     Some(a) => {
                         let across = 1 - a;
@@ -654,10 +737,7 @@ impl<'a> World<'a> {
                         }
                     }
                 }
-                if !passed.is_empty() {
-                    let walls = passed.iter().map(|&u| self.name(u)).collect::<Vec<_>>().join(", ");
-                    out.notes.push(format!("{} also passes over {walls}, which nobody said is bearing, so it takes no load off this. If it holds {0} up, click Bearing on it.", self.name(s)));
-                }
+                self.passed_over(&mut out, s, &passed);
                 continue;
             }
             // A member or wall on it: its own loads, shared.
