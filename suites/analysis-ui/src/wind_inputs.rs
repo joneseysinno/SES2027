@@ -8,8 +8,6 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use ses_calc::sketch::View;
-use ses_calc_ui::{SketchView, go_to_input};
 use ses_criteria::geometry::{Axis, Block, RoofForm};
 use ses_criteria::topo::Shape;
 use ses_criteria::wind_input_views::{InputPictures, paths as p};
@@ -17,11 +15,12 @@ use ses_criteria::wind_inputs::{BlockWindEntry, Collects, Place, Topography, Tor
 use ses_criteria::{DesignCriteria, WindExposure, WindMethod};
 use ses_ui::{
     Button, CellKind, CellValue, Choice, Citation, Commands, EngineerInput, InputTable, InfoMore, Inputs, Pod, SLOPE_UNIT, TableCell, TableColumn, TableEdit,
-    TableRow, Wide, bump_generation, input_id, project_path, use_project_scope,
+    TableRow, Wide, bump_generation, project_path, use_project_scope,
 };
 
 use super::criteria_save::ProjectCriteriaSave;
 use super::geometry_criteria::new_block;
+use super::pictured::{At, Figures, Lit, Pictured};
 
 /// The page's save and its redraw counter.
 #[derive(Clone, Copy, PartialEq)]
@@ -29,7 +28,7 @@ pub(super) struct Entry {
     pub save: ProjectCriteriaSave,
     pub generation: Signal<u64>,
     /// The input in hand: its box and its place on the picture light up.
-    lit: Signal<Option<String>>,
+    lit: Lit,
 }
 
 pub(super) fn use_entry(save: ProjectCriteriaSave, generation: Signal<u64>) -> Entry {
@@ -45,60 +44,6 @@ impl Entry {
     /// A blank clears it; a number is kept when it is more than zero.
     fn above_zero(self, set: fn(&mut DesignCriteria, Option<f64>)) -> EventHandler<Option<f64>> {
         EventHandler::new(move |v: Option<f64>| self.edit(|c| set(c, v.filter(|v| *v > 0.0))))
-    }
-}
-
-/// The box of the input at `path`: the pictures light the item that shows it.
-#[component]
-fn At(path: String, lit: Signal<Option<String>>, children: Element) -> Element {
-    let on = lit.read().as_deref() == Some(path.as_str());
-    let (enter, focus) = (path.clone(), path.clone());
-    rsx! {
-        div { id: input_id(&path), class: if on { "at lit" } else { "at" },
-            onmouseenter: move |_| lit.set(Some(enter.clone())),
-            onfocusin: move |_| lit.set(Some(focus.clone())),
-            {children}
-        }
-    }
-}
-
-/// The pictures of a group of inputs, over its boxes. A click on a size goes
-/// to its box.
-#[component]
-fn Figures(views: Vec<View>, lit: Signal<Option<String>>) -> Element {
-    rsx! {
-        Wide {
-            div { class: "in-figs",
-                for v in views {
-                    figure { key: "{v.id}",
-                        SketchView {
-                            sketch: v.sketch,
-                            highlight: lit(),
-                            on_pick: move |path: String| {
-                                lit.set(Some(path.clone()));
-                                go_to_input(&path);
-                            },
-                            on_point: move |path: Option<String>| if path.is_some() { lit.set(path) },
-                        }
-                        figcaption { "{v.title}" }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The pictures of a group beside its boxes where the page has the width, and
-/// over them where it has not. Beside, they stay in sight down a long list.
-#[component]
-fn Pictured(views: Vec<View>, lit: Signal<Option<String>>, children: Element) -> Element {
-    rsx! {
-        div { class: "in-pair",
-            div { class: "in-row",
-                Figures { views, lit }
-                {children}
-            }
-        }
     }
 }
 
