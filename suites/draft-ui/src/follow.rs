@@ -72,6 +72,8 @@ pub struct Gather {
     pub name: String,
     /// Ids, and what each is called.
     pub things: Vec<(String, String)>,
+    /// A system: it takes in every other one like these, now and later.
+    pub alike: bool,
 }
 
 const BACK: &str = "M15 4l-8 8 8 8";
@@ -190,6 +192,14 @@ pub fn GatherBar(
                             let on = gather.like.as_ref() == Some(&s.id);
                             rsx! { button { key: "{s.id.id()}", class: if on { "dw-chip on" } else { "dw-chip" }, title: "{s.about}", "aria-pressed": if on { "true" } else { "false" }, onclick: move |_| on_change.call(Gather { like: Some(s.id.clone()), ..g.clone() }), "{s.name}" } }
                         }
+                    }
+                }
+            }
+            if system && !gather.things.is_empty() {
+                div { class: "chips",
+                    button { class: if gather.alike { "dw-chip on" } else { "dw-chip" }, title: "Same type and same sizes, wherever it is drawn", "aria-pressed": if gather.alike { "true" } else { "false" },
+                        onclick: { let g = g.clone(); move |_| on_change.call(Gather { alike: !g.alike, ..g.clone() }) },
+                        if gather.alike { "✓ And every other one like these, now and later" } else { "And every other one like these, now and later" }
                     }
                 }
             }
