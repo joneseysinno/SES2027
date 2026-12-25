@@ -4457,6 +4457,7 @@ fn a_person_shows_and_hides_pieces_and_a_moved_one_moves_on_the_sheet() {
 
     let first = roof(false);
     assert!(first.svg.contains("DRAWN FROM THE 3D MODEL"));
+    assert_eq!(first.missing, 0, "all that was read is in the model");
     let header = first.pieces.iter().find(|p| p.name.contains("Header B2-1")).unwrap_or_else(|| panic!("{:?} {:?}", d.notes, first.pieces)).clone();
     assert_eq!((header.on, header.id == old.id), (OnSheet::Hidden, false));
     assert!(header.why.contains("which is on this sheet"), "{header:?}");
@@ -4511,6 +4512,7 @@ fn a_person_shows_and_hides_pieces_and_a_moved_one_moves_on_the_sheet() {
     assert!(!all(true).contains(&format!("data-node=\"{new}\"")));
     w.draft.delete_thing(&dft, project, &beam, d.revision).unwrap();
     assert_eq!(on(&roof(true), &beam), None);
+    assert_eq!(roof(false).missing, 1, "the sheet says that one is not in the model");
     assert!(!all(true).contains(&format!("data-node=\"{beam}\"")));
     assert!(w.draft.undo(&dft, project).is_ok());
     assert!(on(&roof(false), &beam).is_some(), "undo puts it back on the sheet");

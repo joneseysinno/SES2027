@@ -566,6 +566,10 @@ pub struct SheetSvg {
     /// What is on it and why, then what a person hid from it (ADR 0171).
     #[serde(default)]
     pub pieces: Vec<SheetPiece>,
+    /// How many of the set's finds are not in the 3D model, so are on no
+    /// sheet: not drawn there yet, or deleted there.
+    #[serde(default)]
+    pub missing: usize,
 }
 
 /// One thing on a sheet, by the name its drawing carries (`data-node`).

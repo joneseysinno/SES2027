@@ -1950,7 +1950,7 @@ impl DraftService {
                 if !pens.is_empty() {
                     svg = svg.replacen("</style>", &format!("{pens}</style>"), 1);
                 }
-                let mut out = crate::scan::SheetSvg { number: pg.number.clone(), title: pg.title.clone(), svg, key: String::new(), pieces: Vec::new() };
+                let mut out = crate::scan::SheetSvg { number: pg.number.clone(), title: pg.title.clone(), svg, key: String::new(), pieces: Vec::new(), missing: drawn.missing.len() };
                 if let Some(sheet) = about {
                     out.key = sheet.about.key();
                     out.pieces = sheet.shown.iter().map(|s| piece(s, if s.why == holds::Why::Asked { OnSheet::Shown } else { OnSheet::Rule })).collect();
@@ -2273,8 +2273,9 @@ impl DraftService {
                 there |= put(&mut out, f.id, if over_opening(&f.proposed) { header_id(&t) } else { t }, node)?;
             }
             any |= there;
-            // A floor's outline may stand for its level.
-            if !there && !crate::scan::is_diaphragm(&f.proposed) {
+            // A floor's outline may stand for its level, and a stair is drawn
+            // on its own sheet from what was read.
+            if !there && !crate::scan::is_diaphragm(&f.proposed) && !f.proposed.contains("stringer") {
                 out.missing.push(f.key.clone());
             }
         }

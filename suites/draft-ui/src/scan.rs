@@ -1498,6 +1498,11 @@ fn SheetsPanel(
                 span { "These are drawn from a copy an earlier version made, so what changes in the 3D model does not show here." }
                 if can_edit { Button { small: true, primary: true, onclick: draw, disabled: action.busy(), if action.busy() { "Drawing…" } else { "Draw them from the 3D model" } } }
             }
+        } else if sheet.missing > 0 {
+            div { class: "sc-tools",
+                span { "{sheet.missing} things read from this set are not in the 3D model (not drawn yet, or deleted there), so they are not on these sheets." }
+                if can_edit { Button { small: true, primary: true, onclick: draw, disabled: action.busy(), if action.busy() { "Drawing…" } else { "Draw them in the 3D model" } } }
+            }
         }
         for s in said() {
             p { class: "muted", "{s}" }
