@@ -1,6 +1,6 @@
 {
   "method": "wind_building_criteria",
-  "version": "9.0.0",
+  "version": "10.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -134,7 +134,7 @@
       "notes": [],
       "pods": [
         {
-          "id": "common",
+          "id": "site",
           "lines": [
             {
               "cite": {
@@ -204,6 +204,45 @@
               "cite": {
                 "edition": "ASCE 7-22",
                 "key": "asce-7-22",
+                "loc": "Table 26.9-1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/ke",
+              "label": "Ground elevation factor",
+              "source": "sea level",
+              "symbol": "Ke",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.8",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/kzt",
+              "label": "Topographic factor",
+              "source": "Site criteria",
+              "symbol": "Kzt",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "notes": [],
+          "title": "Wind at the site (Ch. 26)"
+        },
+        {
+          "id": "common",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
                 "loc": "Table 26.6-1",
                 "verify": false
               },
@@ -268,7 +307,7 @@
           "notes": [
             "Components and cladding (studs, sheathing, roof framing) are on their own sheet: Wind C&C."
           ],
-          "title": "Wind on the building"
+          "title": "Building wind factors (end of Ch. 26)"
         },
         {
           "id": "totals",
@@ -417,12 +456,12 @@
               },
               "concept": null,
               "key": "wind_building/b1/dir_ns",
-              "label": "Wind north-south, directional: walls 18.5 / -11.6 psf",
-              "source": "Cp 0.8 and -0.50 (L/B 0.67), wall area 1200 ft²",
+              "label": "Wind north-south, directional: walls 18.5 and -11.6 psf",
+              "source": "Cp 0.8 and -0.50 (L/B 0.67), wall area 1200 ft²; roof Cp 0.17 and -0.60 on 600 ft²",
               "symbol": "",
               "text": null,
               "unit": "kips",
-              "value": 36.04802244748191
+              "value": 46.663478922573866
             },
             {
               "cite": {
@@ -491,7 +530,7 @@
               },
               "concept": null,
               "key": "wind_building/b1/dir_ew",
-              "label": "Wind east-west, directional: walls 18.5 / -9.24 psf",
+              "label": "Wind east-west, directional: walls 18.5 and -9.24 psf",
               "source": "Cp 0.8 and -0.40 (L/B 1.50), wall area 1000 ft²",
               "symbol": "",
               "text": null,
@@ -1151,7 +1190,7 @@
               },
               "concept": null,
               "key": "wind_building/b2/dir_ns",
-              "label": "Wind north-south, directional: walls 20.8 / -13.0 psf",
+              "label": "Wind north-south, directional: walls 20.8 and -13.0 psf",
               "source": "Cp 0.8 and -0.50 (L/B 1), wall area 900 ft²",
               "symbol": "",
               "text": null,
@@ -1209,7 +1248,7 @@
               },
               "concept": null,
               "key": "wind_building/b2/dir_ew",
-              "label": "Wind east-west, directional: walls 20.8 / -13.0 psf",
+              "label": "Wind east-west, directional: walls 20.8 and -13.0 psf",
               "source": "Cp 0.8 and -0.50 (L/B 1), wall area 900 ft²",
               "symbol": "",
               "text": null,

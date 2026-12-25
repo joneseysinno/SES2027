@@ -146,6 +146,18 @@ impl Report {
         self
     }
 
+    pub(crate) fn h3(&mut self, title: &str) -> &mut Self {
+        let _ = write!(self.h, "<h3>{}</h3>", esc(title));
+        self
+    }
+
+    /// What `build` writes, without a page round it.
+    pub(crate) fn fragment(build: impl FnOnce(&mut Report)) -> String {
+        let mut r = Report { h: String::new(), heads: Vec::new(), after: String::new(), example: false };
+        build(&mut r);
+        r.h
+    }
+
     /// Text already escaped or built by this crate.
     pub fn raw(&mut self, html: &str) -> &mut Self {
         self.h.push_str(html);

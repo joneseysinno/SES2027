@@ -1883,35 +1883,6 @@
             "Enter rain and ice from the ASCE Hazard Tool where they apply."
           ],
           "title": "Rain and ice"
-        },
-        {
-          "id": "materials",
-          "lines": [
-            {
-              "cite": null,
-              "concept": "concrete.fc",
-              "key": "material/fc",
-              "label": "Concrete strength",
-              "source": "entered",
-              "symbol": "f′c",
-              "text": null,
-              "unit": "psi",
-              "value": 3000.0
-            },
-            {
-              "cite": null,
-              "concept": "rebar.fy",
-              "key": "material/fy",
-              "label": "Reinforcement yield strength",
-              "source": "office default (Grade 60)",
-              "symbol": "fy",
-              "text": null,
-              "unit": "psi",
-              "value": 60000.0
-            }
-          ],
-          "notes": [],
-          "title": "Materials"
         }
       ]
     },

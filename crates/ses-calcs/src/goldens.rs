@@ -1303,6 +1303,12 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             out.push(Case::new("main_and_tower", to(c)));
             out.push(Case::new("bailey", to(ses_criteria::examples::bailey())));
             out.push(Case::new("bailey_2021", to(ses_criteria::examples::bailey_2021())));
+            // A steep gable by the directional procedure (Fig. 27.3-1).
+            let mut c = DesignCriteria::default();
+            c.wind_site.wind_speed_mph = 115.0;
+            c.wind_building.method = ses_criteria::WindMethod::Directional;
+            c.building.blocks = vec![ses_criteria::Block { length: 48.0, width: 32.0, eave_ft: 18.0, pitch: 6.0, stories: 2, ridge: ses_criteria::Axis::X, ..ses_criteria::Block::new("b1", "House") }];
+            out.push(Case::new("gable_directional", to(c)));
         }
         "wind_cc_criteria" => {
             // The same main block and tower: a 6:12 gable and a flat roof.

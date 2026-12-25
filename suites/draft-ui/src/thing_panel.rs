@@ -31,6 +31,13 @@ fn roof_label(name: &str, shed: bool) -> Option<&'static str> {
         "floor_chord" => "Floor chord",
         "ceiling_tie" => "Ceiling tie",
         "side_wall" => "Side wall",
+        "girder_in" => "Girder set in",
+        "girder_top" => "Girder top chord",
+        "girder_bottom" => "Girder bottom chord",
+        "girder_web" => "Girder webs",
+        "hip" => "Hip rafter",
+        "corner_rafter" => "Corner rafters",
+        "corner_joist" => "Corner joists",
         _ => return None,
     })
 }

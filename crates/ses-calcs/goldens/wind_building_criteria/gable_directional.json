@@ -1,0 +1,1028 @@
+{
+  "method": "wind_building_criteria",
+  "version": "10.0.0",
+  "input": {
+    "adoption": "ibc2024",
+    "building": {
+      "blocks": [
+        {
+          "eave_ft": 18.0,
+          "id": "b1",
+          "length": 48.0,
+          "name": "House",
+          "parapet_ft": 0.0,
+          "pitch": 6.0,
+          "ridge": "x",
+          "roof": "gable",
+          "roof_surface": "roof",
+          "stories": 2,
+          "width": 32.0,
+          "x": 0.0,
+          "y": 0.0
+        }
+      ]
+    },
+    "building_criteria": {
+      "numbers": {},
+      "picks": {}
+    },
+    "code": "ibc",
+    "materials": {
+      "concrete_fc_psi": 2500.0,
+      "rebar_fy_psi": 60000.0,
+      "soil_bearing_psf": 1500.0
+    },
+    "rain_ice": {
+      "ice_thickness_in": null,
+      "ice_wind_mph": null,
+      "rain_intensity_in_hr": null
+    },
+    "revision": 0,
+    "roofs": [],
+    "seismic": null,
+    "seismic_building": {
+      "components": [],
+      "floor_surface": null,
+      "items": [],
+      "levels": [],
+      "partitions_psf": null,
+      "period_structure": "all_other",
+      "rho": null,
+      "system": "A.15_light_frame_wood_wsp",
+      "use_simplified": false,
+      "wall_surface": null,
+      "weight_from": "building"
+    },
+    "site": {
+      "address": "",
+      "elevation_ft": null,
+      "latitude": null,
+      "longitude": null,
+      "matched_address": "",
+      "risk_category": "II",
+      "site_class": "Default"
+    },
+    "snow": {
+      "flat_roof_snow_psf": null,
+      "ground_snow_psf": 0.0,
+      "snow_ce": 1.0,
+      "snow_ct": 1.0,
+      "snow_is": 1.0,
+      "winter_wind_w2": null
+    },
+    "soil": {
+      "active_efp_pcf": null,
+      "at_rest_efp_pcf": null,
+      "expansive": false,
+      "friction": null,
+      "frost_depth_in": null,
+      "lateral_bearing_pcf": null,
+      "passive_efp_pcf": null,
+      "presumptive_class": "clay_silt_CL_ML_MH_CH",
+      "report": "",
+      "source": "presumptive",
+      "unit_weight_pcf": null
+    },
+    "surfaces": [],
+    "wind_building": {
+      "cc_area_ft2": 10.0,
+      "enclosure": "enclosed",
+      "method": "directional"
+    },
+    "wind_site": {
+      "kzt": 1.0,
+      "wind_exposure": "B",
+      "wind_speed_mph": 115.0
+    }
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "blocks": [
+        {
+          "envelope": false,
+          "h": 22.0,
+          "id": "b1",
+          "qh": 21.48155480643026,
+          "shear_ew": 13.111653644091223,
+          "shear_ns": 21.893337243395376
+        }
+      ],
+      "notes": [],
+      "pods": [
+        {
+          "id": "site",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.5",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/v",
+              "label": "Basic wind speed",
+              "source": "Site criteria",
+              "symbol": "V",
+              "text": null,
+              "unit": "mph",
+              "value": 115.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.7",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/exposure",
+              "label": "Exposure",
+              "source": "Site criteria",
+              "symbol": "",
+              "text": "B",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.11-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "wind_building/alpha",
+              "label": "Terrain exponent",
+              "source": "exposure B",
+              "symbol": "α",
+              "text": null,
+              "unit": "",
+              "value": 7.5
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.11-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "wind_building/zg",
+              "label": "Gradient height",
+              "source": "exposure B",
+              "symbol": "zg",
+              "text": null,
+              "unit": "ft",
+              "value": 3280.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.9-1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/ke",
+              "label": "Ground elevation factor",
+              "source": "sea level",
+              "symbol": "Ke",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.8",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/kzt",
+              "label": "Topographic factor",
+              "source": "Site criteria",
+              "symbol": "Kzt",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "notes": [],
+          "title": "Wind at the site (Ch. 26)"
+        },
+        {
+          "id": "common",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.6-1",
+                "verify": false
+              },
+              "concept": "wind.kd",
+              "key": "wind_building/kd",
+              "label": "Directionality factor, MWFRS",
+              "source": "buildings",
+              "symbol": "Kd",
+              "text": null,
+              "unit": "",
+              "value": 0.85
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.6-1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/kd_cc",
+              "label": "Directionality factor, components and cladding",
+              "source": "buildings",
+              "symbol": "Kd",
+              "text": null,
+              "unit": "",
+              "value": 0.85
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.13-1",
+                "verify": false
+              },
+              "concept": "wind.gcpi",
+              "key": "wind_building/gcpi",
+              "label": "Internal pressure coefficient (±)",
+              "source": "enclosed",
+              "symbol": "GCpi",
+              "text": null,
+              "unit": "",
+              "value": 0.18
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.11.1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/g",
+              "label": "Gust-effect factor",
+              "source": "rigid building",
+              "symbol": "G",
+              "text": null,
+              "unit": "",
+              "value": 0.85
+            }
+          ],
+          "notes": [
+            "Components and cladding (studs, sheathing, roof framing) are on their own sheet: Wind C&C."
+          ],
+          "title": "Building wind factors (end of Ch. 26)"
+        },
+        {
+          "id": "totals",
+          "lines": [
+            {
+              "cite": null,
+              "concept": "wind.mwfrs_shear",
+              "key": "wind_building/v_ns",
+              "label": "Wind north-south, all blocks",
+              "source": "sum of blocks",
+              "symbol": "V",
+              "text": null,
+              "unit": "kips",
+              "value": 21.893337243395376
+            },
+            {
+              "cite": null,
+              "concept": "wind.mwfrs_shear",
+              "key": "wind_building/v_ew",
+              "label": "Wind east-west, all blocks",
+              "source": "sum of blocks",
+              "symbol": "V",
+              "text": null,
+              "unit": "kips",
+              "value": 13.111653644091223
+            }
+          ],
+          "notes": [
+            "Strength-level wind (1.0W in strength combinations, 0.6W in ASD)."
+          ],
+          "title": "Building wind shear"
+        },
+        {
+          "id": "mwfrs-b1",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.2",
+                "verify": true
+              },
+              "concept": "wind.mean_roof_height",
+              "key": "wind_building/b1/h",
+              "label": "Mean roof height for wind",
+              "source": "mean roof",
+              "symbol": "h",
+              "text": null,
+              "unit": "ft",
+              "value": 22.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.10-1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_building/b1/kz",
+              "label": "Exposure coefficient at h",
+              "source": "exposure B",
+              "symbol": "Kh",
+              "text": null,
+              "unit": "",
+              "value": 0.634497719944183
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 26.10-1",
+                "verify": false
+              },
+              "concept": "wind.qz",
+              "key": "wind_building/b1/qh",
+              "label": "Velocity pressure at h",
+              "source": "0.00256 Kh Kzt Ke V²",
+              "symbol": "qh",
+              "text": null,
+              "unit": "psf",
+              "value": 21.48155480643026
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.2",
+                "verify": true
+              },
+              "concept": "wind.least_dimension",
+              "key": "wind_building/b1/lmin",
+              "label": "Least horizontal dimension of the building",
+              "source": "smaller plan side",
+              "symbol": "Lmin",
+              "text": null,
+              "unit": "ft",
+              "value": 32.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "28.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "wind_building/b1/method",
+              "label": "MWFRS method",
+              "source": "low-rise check",
+              "symbol": "",
+              "text": "Directional (Ch. 27), chosen",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.13-1",
+                "verify": false
+              },
+              "concept": "wind.internal_pressure",
+              "key": "wind_building/b1/pi",
+              "label": "Internal pressure, on every wall and the roof (±)",
+              "on": [
+                "b1/w2s",
+                "b1/w2e",
+                "b1/w2n",
+                "b1/w2w",
+                "b1/w1s",
+                "b1/w1e",
+                "b1/w1n",
+                "b1/w1w",
+                "b1"
+              ],
+              "on_label": "all walls (8) and roof (House)",
+              "source": "qh Kd GCpi, GCpi ±0.18",
+              "symbol": "pi",
+              "text": null,
+              "unit": "psf",
+              "value": 3.2866778853838294
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "wind_building/b1/dir_ns",
+              "label": "Wind north-south, directional: walls 12.4 and -7.76 psf",
+              "source": "Cp 0.8 and -0.50 (L/B 0.67), wall area 864 ft²; roof Cp 0.15 and -0.60 on 384 ft²",
+              "symbol": "",
+              "text": null,
+              "unit": "kips",
+              "value": 21.893337243395376
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 28.3-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "wind_building/b1/env_ns",
+              "label": "Wind north-south, envelope",
+              "source": "case A: zones 1−4 17.2 psf, 1E−4E 23.1 psf; roof 2−3 6.35 psf, 2E−3E 7.21 psf on 384 ft²; a = 3.20 ft",
+              "symbol": "",
+              "text": null,
+              "unit": "kips",
+              "value": 17.99638579790451
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "27.1.5",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_shear",
+              "key": "wind_building/b1/v_ns",
+              "label": "MWFRS wind shear, wind north-south",
+              "on": [
+                "b1",
+                "b1/w2e",
+                "b1/w2w",
+                "b1/w1e",
+                "b1/w1w"
+              ],
+              "on_label": "roof (House) to the east and west walls (4)",
+              "source": "directional",
+              "symbol": "V",
+              "text": null,
+              "unit": "kips",
+              "value": 21.893337243395376
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "27.1.5",
+                "verify": true
+              },
+              "concept": "wind.diaphragm_line_load",
+              "key": "wind_building/b1/w_ns",
+              "label": "Load along the roof diaphragm, wind north-south",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (House)",
+              "source": "top 4.50 ft of wall and the roof, over 48 ft",
+              "symbol": "w",
+              "text": null,
+              "unit": "plf",
+              "value": 183.7277628195521
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "wind_building/b1/dir_ew",
+              "label": "Wind east-west, directional: walls 12.4 and -6.21 psf",
+              "source": "Cp 0.8 and -0.40 (L/B 1.50), wall area 704 ft²",
+              "symbol": "",
+              "text": null,
+              "unit": "kips",
+              "value": 13.111653644091223
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 28.3-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "wind_building/b1/env_ew",
+              "label": "Wind east-west, envelope",
+              "source": "case B: zones 5−6 12.6 psf, 5E−6E 19.0 psf; a = 3.20 ft",
+              "symbol": "",
+              "text": null,
+              "unit": "kips",
+              "value": 11.264
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "27.1.5",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_shear",
+              "key": "wind_building/b1/v_ew",
+              "label": "MWFRS wind shear, wind east-west",
+              "on": [
+                "b1",
+                "b1/w2s",
+                "b1/w2n",
+                "b1/w1s",
+                "b1/w1n"
+              ],
+              "on_label": "roof (House) to the north and south walls (4)",
+              "source": "directional",
+              "symbol": "V",
+              "text": null,
+              "unit": "kips",
+              "value": 13.111653644091223
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "27.1.5",
+                "verify": true
+              },
+              "concept": "wind.diaphragm_line_load",
+              "key": "wind_building/b1/w_ew",
+              "label": "Load along the roof diaphragm, wind east-west",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (House)",
+              "source": "top 4.50 ft of wall and the roof, over 32 ft",
+              "symbol": "w",
+              "text": null,
+              "unit": "plf",
+              "value": 158.3083181459878
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 27.3-1",
+                "verify": false
+              },
+              "concept": "wind.roof_uplift",
+              "key": "wind_building/b1/up",
+              "label": "Roof, largest net uplift",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (House)",
+              "source": "Cp -0.90, GCpi +0.18; positive is up",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": 17.255058898265105
+            }
+          ],
+          "notes": [
+            "The horizontal push on the sloped roof is included where it adds; not less than 16 psf on the walls and 8 psf on the roof's upright projection.",
+            "V is the whole face, down to the ground. The load along the diaphragm is what reaches the roof: half the top story, and all above it.",
+            "Each block is taken as standing alone: a wall shared with another block still counts.",
+            "Torsional cases need not be checked: two stories or less with flexible diaphragms (Fig. 28.3-1 notes, Appendix D)."
+          ],
+          "title": "House: main wind force resisting system"
+        },
+        {
+          "id": "faces-b1-ns",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ns/ww",
+              "label": "Windward wall (at qh)",
+              "on": [
+                "b1/w2s",
+                "b1/w2n",
+                "b1/w1s",
+                "b1/w1n"
+              ],
+              "on_label": "north and south walls (4)",
+              "source": "Cp 0.80",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": 12.41633867811669
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ns/lw",
+              "label": "Leeward wall",
+              "on": [
+                "b1/w2s",
+                "b1/w2n",
+                "b1/w1s",
+                "b1/w1n"
+              ],
+              "on_label": "north and south walls (4)",
+              "source": "Cp -0.50",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -7.760211673822931
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ns/sw",
+              "label": "Side wall",
+              "on": [
+                "b1/w2e",
+                "b1/w2w",
+                "b1/w1e",
+                "b1/w1w"
+              ],
+              "on_label": "east and west walls (4)",
+              "source": "Cp -0.70",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -10.864296343352102
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ns/rw",
+              "label": "Windward roof, pushing",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (House)",
+              "source": "Cp 0.15, θ 26.6°, h/L 0.69",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": 2.304406770890461
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ns/rwn",
+              "label": "Windward roof, lifting",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (House)",
+              "source": "Cp -0.33, θ 26.6°, h/L 0.69",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -5.152176692570197
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ns/rl",
+              "label": "Leeward roof",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (House)",
+              "source": "Cp -0.60, θ 26.6°, h/L 0.69",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -9.312254008587516
+            }
+          ],
+          "notes": [
+            "External pressure (+ toward the surface); add the internal pressure pi of either sign for the net load on a surface."
+          ],
+          "title": "House: pressures on each face, wind north-south"
+        },
+        {
+          "id": "faces-b1-ew",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ew/ww",
+              "label": "Windward wall (at qh)",
+              "on": [
+                "b1/w2e",
+                "b1/w2w",
+                "b1/w1e",
+                "b1/w1w"
+              ],
+              "on_label": "east and west walls (4)",
+              "source": "Cp 0.80",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": 12.41633867811669
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ew/lw",
+              "label": "Leeward wall",
+              "on": [
+                "b1/w2e",
+                "b1/w2w",
+                "b1/w1e",
+                "b1/w1w"
+              ],
+              "on_label": "east and west walls (4)",
+              "source": "Cp -0.40",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -6.208169339058345
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ew/sw",
+              "label": "Side wall",
+              "on": [
+                "b1/w2s",
+                "b1/w2n",
+                "b1/w1s",
+                "b1/w1n"
+              ],
+              "on_label": "north and south walls (4)",
+              "source": "Cp -0.70",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -10.864296343352102
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ew/r0",
+              "label": "Roof, 0 to h/2 from the windward edge",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (House)",
+              "source": "Cp -0.90 (h/L 0.46)",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -13.968381012881276
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ew/r1",
+              "label": "Roof, h/2 to h",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (House)",
+              "source": "Cp -0.90 (h/L 0.46)",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -13.968381012881276
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ew/r2",
+              "label": "Roof, h to 2h",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (House)",
+              "source": "Cp -0.50 (h/L 0.46)",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -7.760211673822931
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Fig. 27.3-1",
+                "verify": true
+              },
+              "concept": "wind.mwfrs_pressure",
+              "key": "wind_building/b1/ew/r3",
+              "label": "Roof, beyond 2h",
+              "on": [
+                "b1"
+              ],
+              "on_label": "roof (House)",
+              "source": "Cp -0.30 (h/L 0.46)",
+              "symbol": "p",
+              "text": null,
+              "unit": "psf",
+              "value": -4.656127004293758
+            }
+          ],
+          "notes": [
+            "External pressure (+ toward the surface); add the internal pressure pi of either sign for the net load on a surface."
+          ],
+          "title": "House: pressures on each face, wind east-west"
+        }
+      ],
+      "shear_ew": 13.111653644091223,
+      "shear_ns": 21.893337243395376,
+      "views": [
+        {
+          "id": "wind-shear-ns",
+          "sketch": {
+            "items": [
+              {
+                "fill": "structure",
+                "id": "block-b1",
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    48.0,
+                    0.0
+                  ],
+                  [
+                    48.0,
+                    32.0
+                  ],
+                  [
+                    0.0,
+                    32.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "at": [
+                  24.0,
+                  0.0
+                ],
+                "dir": [
+                  0.0,
+                  1.0
+                ],
+                "id": "wns-b1",
+                "text": "",
+                "type": "arrow"
+              },
+              {
+                "at": [
+                  24.0,
+                  16.0
+                ],
+                "id": "vns-b1",
+                "text": "House 21.9 k",
+                "type": "label"
+              }
+            ],
+            "warnings": [
+              "Wind acts either way along the arrows; shown one way."
+            ]
+          },
+          "title": "Wind shear by block, wind north-south, plan"
+        },
+        {
+          "id": "wind-shear-ew",
+          "sketch": {
+            "items": [
+              {
+                "fill": "structure",
+                "id": "block-b1",
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    48.0,
+                    0.0
+                  ],
+                  [
+                    48.0,
+                    32.0
+                  ],
+                  [
+                    0.0,
+                    32.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "at": [
+                  0.0,
+                  16.0
+                ],
+                "dir": [
+                  1.0,
+                  0.0
+                ],
+                "id": "wew-b1",
+                "text": "",
+                "type": "arrow"
+              },
+              {
+                "at": [
+                  24.0,
+                  16.0
+                ],
+                "id": "vew-b1",
+                "text": "House 13.1 k",
+                "type": "label"
+              }
+            ],
+            "warnings": [
+              "Wind acts either way along the arrows; shown one way."
+            ]
+          },
+          "title": "Wind shear by block, wind east-west, plan"
+        }
+      ]
+    },
+    "governing": []
+  }
+}

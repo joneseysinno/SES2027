@@ -221,15 +221,14 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
             l
         })
         .collect();
-    out.pods.push(SheetPod {
-        id: "common".into(),
-        title: "Wind on components and cladding".into(),
-        lines: common,
-        notes: vec![
+    out.pods.extend(crate::wind_building::factor_pods(
+        common,
+        "Building factors for cladding (end of Ch. 26)",
+        vec![
             "Pressures are the worst sign of internal pressure: + pushes on the surface, − pulls it off.".into(),
             "The whole building (shear, overturning, the roof diaphragm) is on Wind (MWFRS).".into(),
         ],
-    });
+    ));
     if c.building.blocks.is_empty() {
         out.notes.push(NO_BUILDING.into());
         return out;

@@ -337,7 +337,7 @@ eq p = qh Kd G Cp                      (directional, external, 7-22)
 eq pi = ± qh Kd (GCpi)                 (internal, on every wall and the roof)
 cite asce-7-22 @ Fig. 28.3-1 | GCpf by zone for low-rise buildings, load cases A and B.
 cite asce-7-22 @ Eq. 28.3-1 | Envelope design pressure.
-cite asce-7-22 @ Fig. 27.3-1 | Cp for windward, leeward and side walls and flat roofs.
+cite asce-7-22 @ Fig. 27.3-1 | Cp for walls, for roofs along the ridge or under 10°, and for the two slopes across a ridge.
 cite asce-7-22 @ Eq. 27.3-1 | Directional design pressure.
 cite asce-7-22 @ Table 26.13-1 | Internal pressure GCpi.
 idea
@@ -349,7 +349,8 @@ why
 assumes
   - The windward wall pressure of the directional procedure is taken at qh over the full height (conservative below h).
 limits
-  - Directional roof coefficients for wind across the ridge are encoded only for slopes under 10°; for a steeper roof the engineer reads them from the figure and types them in "Part by part", or the sheet says the roof's share is missing.
+  - A gable or hip at 10° or more reads both windward values of Fig. 27.3-1 for wind across the ridge: the pushing one goes in the shear, the lifting one in the uplift. A single slope is all windward or all leeward by which way the wind comes, so the engineer types its Cp in "Part by part", or the sheet says the roof's share is missing.
+  - The −1.3 beside the windward edge is not reduced for area (conservative).
 hand
   Pick the case from the ridge direction, read GCpf for each zone at the roof slope, multiply by qh Kd. For a net surface load add ± qh Kd GCpi.
 
@@ -723,6 +724,20 @@ limits
   - Allowable height and area (Chapter 5) are not checked.
 hand
   Find the picked type's column in Table 601 and read each element's hours; for exterior walls also read Table 705.5 (602) at the wall's fire separation distance.
+
+topic materials | Concrete and reinforcement strengths
+cite aci-318-19 @ Table 19.2.1.1 | Limits for f'c by use.
+cite aci-318-19 @ Table 20.2.2.4a | Reinforcement grades and the largest fy by use.
+idea
+  The strengths are a choice for the building, not a property of the ground, so they are set once here. Footings, foundation walls and concrete members link to them, and a change here reaches each of those sheets.
+why
+  f'c starts at 2500 psi, the least 19.2.1.1 allows for ordinary concrete, so a project nobody filled in is not designed for more than it may get. fy starts at 60,000 psi, Grade 60.
+limits
+  - Allowable soil bearing is on Site criteria, with the rest of the soil values.
+  - Wood species and grades are picked on each member's own sheet.
+  - The strengths are not checked against the limits here.
+hand
+  Compare both with the general notes on the structural drawings.
 
 book building_geometry | Building parts (blocks; legacy)
 intro
