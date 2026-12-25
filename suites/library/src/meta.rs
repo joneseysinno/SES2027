@@ -6,6 +6,8 @@ const SPACES: &[SpaceDecl] = &[
     spaces::LIBRARY_DOC,
     spaces::LIBRARY_BLOB,
     spaces::LIBRARY_FILING,
+    spaces::LIBRARY_EDITION,
+    spaces::LIBRARY_OFFER,
     spaces::CATALOG_PRODUCT,
     spaces::CATALOG_VALUE,
     spaces::CATALOG_USE,

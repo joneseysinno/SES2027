@@ -32,24 +32,35 @@ pub fn router(service: Arc<LibraryService>) -> Router {
             get(get_transfer).patch(append_transfer).delete(cancel_transfer),
         )
         .route("/docs/{id}", get(get_doc).patch(update_doc))
-        .route("/docs/{id}/file", get(open_doc))
-        .route("/docs/{id}/sheets", get(doc_sheets))
-        .route("/docs/{id}/sheets/{page}/{level}/{x}/{y}", get(doc_tile))
-        .route(
-            "/docs/{id}/products",
-            get(doc_products).post(create_product),
-        )
+        .route("/docs/{id}/editions", get(doc_editions).post(add_edition))
+        // Under a document: its latest edition.
+        .route("/docs/{id}/file", get(open_file))
+        .route("/docs/{id}/sheets", get(sheets))
+        .route("/docs/{id}/sheets/{page}/{level}/{x}/{y}", get(tile))
+        .route("/docs/{id}/products", get(products).post(create_product))
+        .route("/editions/{id}", get(get_edition).patch(update_edition))
+        .route("/editions/{id}/file", get(open_file))
+        .route("/editions/{id}/sheets", get(sheets))
+        .route("/editions/{id}/sheets/{page}/{level}/{x}/{y}", get(tile))
+        .route("/editions/{id}/products", get(products).post(create_product))
+        .route("/offers", get(list_offers).post(make_offer))
+        .route("/offers/{id}/file", get(open_file))
+        .route("/offers/{id}/answer", post(answer_offer))
         .route(
             "/products/{id}",
             axum::routing::put(update_product).delete(delete_product),
         )
-        .route("/projects/{id}/files", get(project_files).post(file_on))
+        .route("/projects/{id}/files", get(project_files))
+        .route("/projects/{id}/copies", post(copy_to_project))
         .route("/projects/{id}/uploads", post(upload_to_project))
         .route("/projects/{id}/products", get(project_products))
         .route(
             "/files/{id}",
             get(get_filing).patch(update_filing).delete(unfile),
         )
+        .route("/files/{id}/editions", get(filing_editions).post(save_edition))
+        .route("/files/{id}/edition", axum::routing::put(use_edition))
+        .route("/files/{id}/offer", post(offer_filing))
         .route(
             "/things/{id}/sizing",
             get(get_sizing).put(set_sizing).delete(clear_sizing),
@@ -82,18 +93,29 @@ struct UploadQuery {
     file_tags: String,
     #[serde(default)]
     note: String,
-    /// The bytes came in pieces before; the body is empty.
+    #[serde(default)]
+    edition: String,
+    #[serde(default)]
+    issued: String,
+}
+
+/// How the bytes of a request come.
+#[derive(Deserialize)]
+struct Sent {
+    /// They came in pieces before; the body is empty.
     transfer: Option<String>,
 }
 
-impl UploadQuery {
+impl Sent {
     fn incoming(&self, body: Bytes) -> Result<Incoming, SesError> {
         match &self.transfer {
             Some(id) => Ok(Incoming::Transfer(id.parse()?)),
             None => Ok(Incoming::Bytes(body.to_vec())),
         }
     }
+}
 
+impl UploadQuery {
     fn meta(&self) -> UploadMeta {
         UploadMeta {
             filename: self.filename.clone(),
@@ -103,6 +125,8 @@ impl UploadQuery {
             tags: self.tags.clone(),
             file_tags: self.file_tags.clone(),
             note: self.note.clone(),
+            edition: self.edition.clone(),
+            issued: self.issued.clone(),
         }
     }
 }
@@ -119,10 +143,11 @@ async fn upload_shared(
     State(s): S,
     Extension(p): Who,
     Query(q): Query<UploadQuery>,
+    Query(sent): Query<Sent>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<DocDto>), SesError> {
     let meta = q.meta();
-    let from = q.incoming(body)?;
+    let from = sent.incoming(body)?;
     let out = blocking_raw(s, move |svc| svc.upload_shared(&p, &meta, from)).await?;
     Ok((StatusCode::CREATED, Json(out)))
 }
@@ -146,7 +171,7 @@ async fn update_doc(
     blocking(s, move |svc| svc.update_doc(&p, id, version, &body)).await
 }
 
-async fn open_doc(
+async fn open_file(
     State(s): S,
     Extension(p): Who,
     Path(id): Path<NodeRef>,
@@ -245,7 +270,7 @@ async fn cancel_transfer(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn doc_sheets(
+async fn sheets(
     State(s): S,
     Extension(p): Who,
     Path(id): Path<NodeRef>,
@@ -253,7 +278,7 @@ async fn doc_sheets(
     blocking(s, move |svc| svc.sheets(&p, id)).await
 }
 
-async fn doc_tile(
+async fn tile(
     State(s): S,
     Extension(p): Who,
     Path((id, page, level, x, y)): Path<(NodeRef, u32, u32, u32, u32)>,
@@ -262,12 +287,12 @@ async fn doc_tile(
     Ok(([(header::CONTENT_TYPE, "image/png")], png.as_ref().clone()).into_response())
 }
 
-async fn doc_products(
+async fn products(
     State(s): S,
     Extension(p): Who,
     Path(id): Path<NodeRef>,
 ) -> Result<Json<Vec<CatalogProduct>>, SesError> {
-    blocking(s, move |svc| svc.products_of_doc(&p, id)).await
+    blocking(s, move |svc| svc.products_of(&p, id)).await
 }
 
 async fn create_product(
@@ -310,14 +335,111 @@ async fn project_files(
     blocking(s, move |svc| svc.files_of(&p, id, &q.q, &q.tags)).await
 }
 
-async fn file_on(
+async fn copy_to_project(
     State(s): S,
     Extension(p): Who,
     Path(id): Path<NodeRef>,
-    Json(body): Json<FileOn>,
-) -> Result<(StatusCode, Json<ProjectFile>), SesError> {
-    let out = blocking_raw(s, move |svc| svc.file_on(&p, id, &body)).await?;
+    Json(body): Json<CopyTo>,
+) -> Result<(StatusCode, Json<Vec<ProjectFile>>), SesError> {
+    let out = blocking_raw(s, move |svc| svc.copy_to_project(&p, id, &body)).await?;
     Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn doc_editions(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<Vec<EditionDto>>, SesError> {
+    blocking(s, move |svc| svc.editions(&p, id)).await
+}
+
+async fn add_edition(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(meta): Query<NewEdition>,
+    Query(sent): Query<Sent>,
+    body: Bytes,
+) -> Result<(StatusCode, Json<DocDto>), SesError> {
+    let from = sent.incoming(body)?;
+    let out = blocking_raw(s, move |svc| svc.add_edition(&p, id, &meta, from)).await?;
+    Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn get_edition(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<EditionDto>, SesError> {
+    blocking(s, move |svc| svc.edition(&p, id)).await
+}
+
+async fn update_edition(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
+    Json(body): Json<EditionDraft>,
+) -> Result<Json<EditionDto>, SesError> {
+    let version = expect.version.unwrap_or(0);
+    blocking(s, move |svc| svc.update_edition(&p, id, version, &body)).await
+}
+
+async fn filing_editions(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<Vec<EditionDto>>, SesError> {
+    blocking(s, move |svc| svc.editions_of_filing(&p, id)).await
+}
+
+async fn save_edition(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(meta): Query<NewEdition>,
+    Query(sent): Query<Sent>,
+    body: Bytes,
+) -> Result<(StatusCode, Json<ProjectFile>), SesError> {
+    let from = sent.incoming(body)?;
+    let out = blocking_raw(s, move |svc| svc.save_edition(&p, id, &meta, from)).await?;
+    Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn use_edition(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
+    Json(body): Json<UseEdition>,
+) -> Result<Json<ProjectFile>, SesError> {
+    let version = expect.version.unwrap_or(0);
+    blocking(s, move |svc| svc.use_edition(&p, id, version, body.edition)).await
+}
+
+async fn list_offers(State(s): S, Extension(p): Who) -> Result<Json<Vec<OfferDto>>, SesError> {
+    blocking(s, move |svc| svc.offers(&p)).await
+}
+
+async fn make_offer(
+    State(s): S,
+    Extension(p): Who,
+    Query(offer): Query<NewOffer>,
+    Query(sent): Query<Sent>,
+    body: Bytes,
+) -> Result<(StatusCode, Json<OfferDto>), SesError> {
+    let from = sent.incoming(body)?;
+    let out = blocking_raw(s, move |svc| svc.offer(&p, &offer, from)).await?;
+    Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn offer_filing(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<NewOffer>,
+) -> Result<(StatusCode, Json<OfferDto>), SesError> {
+    let out = blocking_raw(s, move |svc| svc.offer_filing(&p, id, &body)).await?;
+    Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn answer_offer(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
+    Json(body): Json<OfferAnswer>,
+) -> Result<Json<OfferDto>, SesError> {
+    let version = expect.version.unwrap_or(0);
+    blocking(s, move |svc| svc.answer_offer(&p, id, version, &body)).await
 }
 
 async fn upload_to_project(
@@ -325,10 +447,11 @@ async fn upload_to_project(
     Extension(p): Who,
     Path(id): Path<NodeRef>,
     Query(q): Query<UploadQuery>,
+    Query(sent): Query<Sent>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<ProjectFile>), SesError> {
     let meta = q.meta();
-    let from = q.incoming(body)?;
+    let from = sent.incoming(body)?;
     let out = blocking_raw(s, move |svc| svc.upload_to_project(&p, id, &meta, from)).await?;
     Ok((StatusCode::CREATED, Json(out)))
 }

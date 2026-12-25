@@ -442,12 +442,21 @@ pub mod spaces {
     // An assembly a person made of drawn things, pulled pieces and other
     // assemblies, to any depth (ADR 0188). `draft.drawn_assembly_of`
     // (assembly, project); `draft.in_assembly` (thing, assembly), at most one for each
-    // thing. Allocated. Next free id: 89.
+    // thing. Allocated. Next free id: 91.
     pub const DRAWN_ASSEMBLY: SpaceDecl = SpaceDecl::new(87, "drawn_assembly");
 
     // The key the file store seals files with, in an encrypted ledger
     // (ADR 0198). One node, id 1. The server alone reads it.
     pub const FILES_KEY: SpaceDecl = SpaceDecl::new(88, "files_key");
+
+    // One edition of a library document: its label and which file it is
+    // (ADR 0203). Content address of the document, the project that made it
+    // if one did, and the sha256.
+    pub const LIBRARY_EDITION: SpaceDecl = SpaceDecl::new(89, "library_edition");
+
+    // A file someone offers to the shared library, and what a keeper
+    // answered (ADR 0203). Allocated.
+    pub const LIBRARY_OFFER: SpaceDecl = SpaceDecl::new(90, "library_offer");
 }
 
 #[cfg(test)]

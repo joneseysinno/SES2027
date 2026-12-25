@@ -1,7 +1,8 @@
 # 0053 Outside documents are filed from one library
 
 Status: Accepted 2026-12-14. The bytes have since moved out of the ledger:
-[ADR 0198](0198-file-bytes-live-beside-the-ledger.md).
+[ADR 0198](0198-file-bytes-live-beside-the-ledger.md). A document has editions and
+a project's copy is fixed to one: [ADR 0203](0203-editions-and-project-copies.md).
 
 Context: a project collects PDFs the office did not draw: manufacturer
 catalogs, soils reports, cut sheets. Some of those catalogs are used on

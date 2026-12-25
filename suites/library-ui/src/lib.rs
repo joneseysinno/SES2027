@@ -1,5 +1,6 @@
 //! Project files and the office document library.
 
+mod editions;
 mod files;
 mod library;
 mod tree;

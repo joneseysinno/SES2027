@@ -19,22 +19,39 @@ pub fn doc(id: impl Display) -> String {
     format!("{BASE}/docs/{id}")
 }
 
+/// The file of a document's latest edition.
 pub fn doc_file(id: impl Display) -> String {
     format!("{BASE}/docs/{id}/file")
 }
 
-/// The pages of a PDF: `SheetsDto`.
-pub fn doc_sheets(id: impl Display) -> String {
-    format!("{BASE}/docs/{id}/sheets")
+pub fn doc_editions(id: impl Display) -> String {
+    format!("{BASE}/docs/{id}/editions")
+}
+
+pub fn edition(id: impl Display) -> String {
+    format!("{BASE}/editions/{id}")
+}
+
+pub fn edition_products(id: impl Display) -> String {
+    format!("{BASE}/editions/{id}/products")
+}
+
+pub fn filing_editions(id: impl Display) -> String {
+    format!("{BASE}/files/{id}/editions")
+}
+
+pub fn offers() -> String {
+    format!("{BASE}/offers")
+}
+
+/// The pages of a PDF, an edition: `SheetsDto`.
+pub fn sheets(edition: impl Display) -> String {
+    format!("{BASE}/editions/{edition}/sheets")
 }
 
 /// One tile of a page as a PNG. Pages count from 1, tiles from the top left.
-pub fn doc_tile(id: impl Display, page: u32, level: u32, x: u32, y: u32) -> String {
-    format!("{BASE}/docs/{id}/sheets/{page}/{level}/{x}/{y}")
-}
-
-pub fn doc_products(id: impl Display) -> String {
-    format!("{BASE}/docs/{id}/products")
+pub fn tile(edition: impl Display, page: u32, level: u32, x: u32, y: u32) -> String {
+    format!("{BASE}/editions/{edition}/sheets/{page}/{level}/{x}/{y}")
 }
 
 pub fn project_files(project: impl Display) -> String {
@@ -108,8 +125,7 @@ pub async fn upload_to_project(
     meta: &UploadMeta,
     transfer: &str,
 ) -> Result<ProjectFile, ApiError> {
-    let path = upload_path(&format!("{BASE}/projects/{project}/uploads"), meta);
-    api.post_raw(&format!("{path}&transfer={transfer}"), "application/octet-stream", Vec::new()).await
+    post_file(api, &upload_path(&format!("{BASE}/projects/{project}/uploads"), meta), transfer).await
 }
 
 pub async fn upload_shared(
@@ -117,16 +133,62 @@ pub async fn upload_shared(
     meta: &UploadMeta,
     transfer: &str,
 ) -> Result<DocDto, ApiError> {
-    let path = upload_path(&format!("{BASE}/uploads"), meta);
+    post_file(api, &upload_path(&format!("{BASE}/uploads"), meta), transfer).await
+}
+
+/// The bytes of `transfer`, an upload sent before.
+async fn post_file<T: serde::de::DeserializeOwned>(api: &ApiClient, path: &str, transfer: &str) -> Result<T, ApiError> {
     api.post_raw(&format!("{path}&transfer={transfer}"), "application/octet-stream", Vec::new()).await
 }
 
-pub async fn file_on(
-    api: &ApiClient,
-    project: NodeRef,
-    body: &FileOn,
-) -> Result<ProjectFile, ApiError> {
-    api.post(&project_files(project), body).await
+pub async fn copy_to_project(api: &ApiClient, project: NodeRef, body: &CopyTo) -> Result<Vec<ProjectFile>, ApiError> {
+    api.post(&format!("{BASE}/projects/{project}/copies"), body).await
+}
+
+/// A new edition of a document.
+pub async fn add_edition(api: &ApiClient, doc: NodeRef, meta: &NewEdition, transfer: &str) -> Result<DocDto, ApiError> {
+    post_file(api, &edition_path(&doc_editions(doc), meta), transfer).await
+}
+
+/// Save a changed file on a project.
+pub async fn save_edition(api: &ApiClient, filing: NodeRef, meta: &NewEdition, transfer: &str) -> Result<ProjectFile, ApiError> {
+    post_file(api, &edition_path(&filing_editions(filing), meta), transfer).await
+}
+
+pub async fn use_edition(api: &ApiClient, id: NodeRef, version: u64, edition: NodeRef) -> Result<ProjectFile, ApiError> {
+    api.put(&format!("{}/edition?{}", filing(id), ExpectVersion::query(version)), &UseEdition { edition }).await
+}
+
+pub async fn update_edition(api: &ApiClient, id: NodeRef, version: u64, draft: &EditionDraft) -> Result<EditionDto, ApiError> {
+    api.patch(&format!("{}?{}", edition(id), ExpectVersion::query(version)), draft).await
+}
+
+/// Offer an uploaded file to the shared library.
+pub async fn offer(api: &ApiClient, offer: &NewOffer, transfer: &str) -> Result<OfferDto, ApiError> {
+    let mut path = format!(
+        "{}?filename={}&media={}&title={}&tags={}&name={}&issued={}&note={}",
+        offers(),
+        escape(&offer.filename),
+        escape(&offer.media),
+        escape(&offer.title),
+        escape(&offer.tags),
+        escape(&offer.name),
+        escape(&offer.issued),
+        escape(&offer.note),
+    );
+    if let Some(doc) = offer.doc {
+        path.push_str(&format!("&doc={doc}"));
+    }
+    post_file(api, &path, transfer).await
+}
+
+/// Offer a project's file to the shared library.
+pub async fn offer_filing(api: &ApiClient, id: NodeRef, offer: &NewOffer) -> Result<OfferDto, ApiError> {
+    api.post(&format!("{}/offer", filing(id)), offer).await
+}
+
+pub async fn answer_offer(api: &ApiClient, id: NodeRef, version: u64, answer: &OfferAnswer) -> Result<OfferDto, ApiError> {
+    api.post(&format!("{}/{id}/answer?{}", offers(), ExpectVersion::query(version)), answer).await
 }
 
 pub async fn update_filing(
@@ -164,12 +226,20 @@ pub async fn open_doc(api: &ApiClient, id: NodeRef) -> Result<Vec<u8>, ApiError>
     api.get_bytes(&doc_file(id)).await
 }
 
+pub async fn open_edition(api: &ApiClient, id: NodeRef) -> Result<Vec<u8>, ApiError> {
+    api.get_bytes(&format!("{}/file", edition(id))).await
+}
+
+pub async fn open_offer(api: &ApiClient, id: NodeRef) -> Result<Vec<u8>, ApiError> {
+    api.get_bytes(&format!("{}/{id}/file", offers())).await
+}
+
 pub async fn create_product(
     api: &ApiClient,
-    doc: NodeRef,
+    edition: NodeRef,
     body: &ProductBody,
 ) -> Result<CatalogProduct, ApiError> {
-    api.post(&doc_products(doc), body).await
+    api.post(&edition_products(edition), body).await
 }
 
 pub async fn delete_product(api: &ApiClient, id: NodeRef, version: u64) -> Result<(), ApiError> {
@@ -180,9 +250,24 @@ pub async fn delete_product(api: &ApiClient, id: NodeRef, version: u64) -> Resul
     .await
 }
 
+fn edition_path(path: &str, meta: &NewEdition) -> String {
+    let mut path = format!(
+        "{path}?filename={}&media={}&name={}&issued={}&copy_products={}",
+        escape(&meta.filename),
+        escape(&meta.media),
+        escape(&meta.name),
+        escape(&meta.issued),
+        meta.copy_products,
+    );
+    if let Some(from) = meta.from {
+        path.push_str(&format!("&from={from}"));
+    }
+    path
+}
+
 fn upload_path(path: &str, meta: &UploadMeta) -> String {
     format!(
-        "{path}?filename={}&title={}&media={}&shared={}&tags={}&file_tags={}&note={}",
+        "{path}?filename={}&title={}&media={}&shared={}&tags={}&file_tags={}&note={}&edition={}&issued={}",
         escape(&meta.filename),
         escape(&meta.title),
         escape(&meta.media),
@@ -190,6 +275,8 @@ fn upload_path(path: &str, meta: &UploadMeta) -> String {
         escape(&meta.tags),
         escape(&meta.file_tags),
         escape(&meta.note),
+        escape(&meta.edition),
+        escape(&meta.issued),
     )
 }
 

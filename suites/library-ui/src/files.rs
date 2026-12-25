@@ -15,6 +15,8 @@ use suite_library::dto::*;
 use suite_library::filter::query_matches;
 use suite_library::keys;
 
+use crate::editions::{EditionForm, EditionList, SendTo, open_file};
+
 /// Send a picked file and answer its transfer. `sent` shows the percentage.
 pub(crate) async fn send(api: &ses_ui::ApiClient, file: &FileData, mut sent: Signal<Option<u64>>) -> Result<String, ApiError> {
     let size = file.size();
@@ -69,7 +71,7 @@ pub(crate) fn size_of(bytes: u64) -> String {
 }
 
 pub(crate) fn matches_doc(doc: &DocDto, query: &str) -> bool {
-    let hay = format!("{} {} {}", doc.title, doc.filename, doc.tags.join(" "));
+    let hay = format!("{} {} {}", doc.title, doc.edition.filename, doc.tags.join(" "));
     query_matches(&hay, query)
 }
 
@@ -77,7 +79,7 @@ fn matches_file(file: &ProjectFile, query: &str) -> bool {
     let hay = format!(
         "{} {} {} {} {}",
         file.doc.title,
-        file.doc.filename,
+        file.edition.filename,
         file.note,
         file.doc.tags.join(" "),
         file.tags.join(" ")
@@ -110,7 +112,7 @@ fn filing_spec(id: NodeRef) -> DocSpec<FilingDraft> {
     )
 }
 
-fn doc_spec(id: NodeRef) -> DocSpec<DocDraft> {
+pub(crate) fn doc_spec(id: NodeRef) -> DocSpec<DocDraft> {
     DocSpec::new(
         move |api| async move {
             let doc: DocDto = api.get(&client::doc(id)).await?;
@@ -182,6 +184,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                 tags: library_tags.peek().clone(),
                 file_tags: file_tags.peek().clone(),
                 note: note.peek().clone(),
+                ..Default::default()
             };
             action.run(async move {
                 let transfer = send(&api, &file, sent).await?;
@@ -202,7 +205,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
 
     rsx! {
         Page { title: "Files",
-            subtitle: "Documents filed on this project. A shared catalog is the same file on every project that uses it. Tags narrow the list.".to_string(),
+            subtitle: "This project's own copies. Each one stays at its edition until someone here takes a newer one. Tags narrow the list.".to_string(),
             {action.error()}
             {show(files_of, move |list| {
                 let q = query();
@@ -211,7 +214,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                 let filed: Vec<NodeRef> = list.files.iter().map(|f| f.doc.id).collect();
                 rsx! {
                     Pod { title: "Add a file",
-                        p { class: "muted", "Any kind of file, up to 1 GB. Leave the catalog box unchecked and the file stays on this project. Check it when other projects should be able to file the same one." }
+                        p { class: "muted", "Any kind of file, up to 1 GB. It stays on this project unless it is shared." }
                         if list.can_work {
                             EngineerInput { label: "Title", text: title(),
                                 placeholder: "Uses the file name if you leave this blank",
@@ -224,10 +227,12 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                                 on_text: move |t| file_tags.set(t) }
                             EngineerInput { label: "Note", text: note(),
                                 on_text: move |t| note.set(t) }
-                            label { class: "field",
-                                input { r#type: "checkbox", checked: shared(),
-                                    onchange: move |e| shared.set(e.checked()) }
-                                " Every project can file this"
+                            if list.can_keep {
+                                label { class: "field",
+                                    input { r#type: "checkbox", checked: shared(),
+                                        onchange: move |e| shared.set(e.checked()) }
+                                    " Put it in the shared library too"
+                                }
                             }
                             Commands {
                                 input { r#type: "file",
@@ -253,7 +258,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                             EmptyState { message: "No files match.".to_string() }
                         } else {
                             Table {
-                                head: rsx! { tr { th { "Document" } th { "Tags" } th { "Size" } th {} } },
+                                head: rsx! { tr { th { "Document" } th { "Edition" } th { "Tags" } th { "Size" } th {} } },
                                 body: rsx! {
                                     for file in shown {
                                         FileRow {
@@ -267,25 +272,25 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                             }
                         }
                     }
-                    if list.can_work {
-                        CatalogPick {
-                            generation,
-                            filed,
-                            project,
-                            on_filed: move |filing| {
-                                selected.set(Some(filing));
-                                let next = *generation.peek() + 1;
-                                generation.set(next);
-                                reload(files_of);
-                            },
-                        }
-                    }
                     if let Some(file) = open {
                         FileDetail {
                             key: "{file.filing}",
                             file,
                             can_work: list.can_work,
+                            can_keep: list.can_keep,
                             on_changed: move |_| reload(files_of),
+                        }
+                    }
+                    if list.can_work {
+                        CatalogPick {
+                            generation,
+                            filed,
+                            project,
+                            on_filed: move |_| {
+                                let next = *generation.peek() + 1;
+                                generation.set(next);
+                                reload(files_of);
+                            },
                         }
                     }
                 }
@@ -303,24 +308,28 @@ fn BannerMissing() -> Element {
 
 #[component]
 fn FileRow(file: ProjectFile, selected: bool, on_select: EventHandler<()>) -> Element {
-    let label = if selected { "Open" } else { "Details" };
     rsx! {
         tr {
             td { "{file.doc.title}" }
+            td {
+                "{file.edition.label()} "
+                if file.newer.is_some() {
+                    Badge { text: "Update available".to_string(), tone: Tone::Warn }
+                }
+            }
             td {
                 if file.doc.shared {
                     Badge { text: "Shared".to_string(), tone: Tone::Info }
                     " "
                 }
                 "{file.tags.join(\", \")}"
-                if !file.doc.tags.is_empty() {
-                    span { class: "muted", " · {file.doc.tags.join(\", \")}" }
-                }
+                if !file.tags.is_empty() && !file.doc.tags.is_empty() { " · " }
+                span { class: "muted", "{file.doc.tags.join(\", \")}" }
             }
-            td { "{size_of(file.doc.byte_len)}" }
+            td { "{size_of(file.edition.byte_len)}" }
             td {
                 Button { small: true, primary: selected, onclick: move |_| on_select.call(()),
-                    "{label}"
+                    "Details"
                 }
             }
         }
@@ -332,91 +341,91 @@ fn CatalogPick(
     generation: Signal<u64>,
     filed: Vec<NodeRef>,
     project: NodeRef,
-    on_filed: EventHandler<NodeRef>,
+    on_filed: EventHandler<()>,
 ) -> Element {
     let api = use_api();
     let action = use_action();
     let mut tags = use_signal(String::new);
+    let mut query = use_signal(String::new);
+    let mut chosen = use_signal(Vec::<NodeRef>::new);
     let catalog = use_get::<Vec<DocDto>>(move || {
         let _ = generation();
         client::docs("")
     });
+    let copy = move |_| {
+        let api = api.clone();
+        let body = CopyTo { docs: chosen.peek().clone(), tags: tags.peek().clone(), note: String::new() };
+        action.run(async move {
+            client::copy_to_project(&api, project, &body).await?;
+            chosen.set(Vec::new());
+            on_filed.call(());
+            Ok(())
+        });
+    };
     rsx! {
-        Pod { title: "File a library document",
-            p { class: "muted", "The same bytes stay in the library. This project gets its own tags." }
+        Pod { title: "Copy from the library",
+            p { class: "muted", "Each copy is fixed to the edition the library has now, with this project's own tags. The disk holds the file once." }
             {action.error()}
-            EngineerInput { label: "Project tags", text: tags(),
-                placeholder: "roof",
-                on_text: move |t| tags.set(t) }
+            EngineerInput { label: "Filter", kind: "search", compact: true, class: "search",
+                text: query(),
+                placeholder: "Tag, manufacturer, or file name",
+                on_text: move |t| query.set(t) }
             {show(catalog, move |docs| {
-                let available: Vec<DocDto> = docs.iter().filter(|d| !filed.contains(&d.id)).cloned().collect();
+                let q = query();
+                let available: Vec<DocDto> = docs.iter().filter(|d| !filed.contains(&d.id) && matches_doc(d, &q)).cloned().collect();
                 if available.is_empty() {
-                    return rsx! { EmptyState { message: "Every library document you can see is already filed here.".to_string() } };
+                    return rsx! { EmptyState { message: "Nothing in the library to copy here.".to_string() } };
                 }
-                let api = api.clone();
-                let tags = tags();
+                let shown: Vec<NodeRef> = available.iter().map(|d| d.id).collect();
+                let all = shown.iter().all(|id| chosen.read().contains(id));
                 rsx! {
                     Table {
-                        head: rsx! { tr { th { "Document" } th { "Tags" } th {} } },
+                        head: rsx! { tr {
+                            th { input { r#type: "checkbox", checked: all, title: "All that are shown",
+                                onchange: move |e| {
+                                    let mut now = chosen.write();
+                                    now.retain(|id| !shown.contains(id));
+                                    if e.checked() {
+                                        now.extend(&shown);
+                                    }
+                                } } }
+                            th { "Document" } th { "Edition" } th { "Tags" } th { "Size" }
+                        } },
                         body: rsx! {
                             for doc in available {
-                                FileExisting {
-                                    key: "{doc.id}",
-                                    doc: doc.clone(),
-                                    api: api.clone(),
-                                    project,
-                                    tags: tags.clone(),
-                                    on_filed,
+                                tr { key: "{doc.id}",
+                                    td { input { r#type: "checkbox", checked: chosen.read().contains(&doc.id),
+                                        onchange: move |e| {
+                                            let mut now = chosen.write();
+                                            now.retain(|id| *id != doc.id);
+                                            if e.checked() {
+                                                now.push(doc.id);
+                                            }
+                                        } } }
+                                    td { "{doc.title}" }
+                                    td { "{doc.edition.label()}" }
+                                    td { "{doc.tags.join(\", \")}" }
+                                    td { "{size_of(doc.edition.byte_len)}" }
                                 }
                             }
                         }
                     }
                 }
             })}
+            EngineerInput { label: "Project tags", text: tags(),
+                placeholder: "roof",
+                on_text: move |t| tags.set(t) }
+            Commands {
+                if !chosen.read().is_empty() {
+                    Button { primary: true, busy: action.busy(), onclick: copy, "Copy {chosen.read().len()} to this project" }
+                }
+            }
         }
     }
 }
 
 #[component]
-fn FileExisting(
-    doc: DocDto,
-    api: ses_ui::ApiClient,
-    project: NodeRef,
-    tags: String,
-    on_filed: EventHandler<NodeRef>,
-) -> Element {
-    let action = use_action();
-    let id = doc.id;
-    let api_for_file = api.clone();
-    let file_it = move |_| {
-        let api = api_for_file.clone();
-        let tags = tags.clone();
-        action.run(async move {
-            let filed = client::file_on(
-                &api,
-                project,
-                &FileOn {
-                    doc: id,
-                    tags,
-                    note: String::new(),
-                },
-            )
-            .await?;
-            on_filed.call(filed.filing);
-            Ok(())
-        });
-    };
-    rsx! {
-        tr {
-            td { "{doc.title}" }
-            td { "{doc.tags.join(\", \")}" }
-            td { Button { small: true, busy: action.busy(), onclick: file_it, "File here" } }
-        }
-    }
-}
-
-#[component]
-fn FileDetail(file: ProjectFile, can_work: bool, on_changed: EventHandler<()>) -> Element {
+fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: EventHandler<()>) -> Element {
     let filing = use_doc(Some(keys::filing(file.filing)), move || {
         filing_spec(file.filing)
     });
@@ -425,8 +434,9 @@ fn FileDetail(file: ProjectFile, can_work: bool, on_changed: EventHandler<()>) -
     let Some(document) = document else {
         return rsx! {};
     };
-    let revision = filing.revision();
-    let mut seen = use_signal(|| None::<u64>);
+    // The document too: a new edition of it is news here.
+    let revision = (filing.revision(), document.revision());
+    let mut seen = use_signal(|| None::<(u64, u64)>);
     use_effect(use_reactive!(|revision| {
         let before = *seen.peek();
         seen.set(Some(revision));
@@ -436,20 +446,40 @@ fn FileDetail(file: ProjectFile, can_work: bool, on_changed: EventHandler<()>) -
     }));
     let api = use_api();
     let action = use_action();
-    let name = file.doc.filename.clone();
-    let doc_id = file.doc.id;
+    let name = file.edition.filename.clone();
+    let edition_id = file.edition.id;
     let api_for_open = api.clone();
     let open = move |_| {
         let api = api_for_open.clone();
         let name = name.clone();
         action.run(async move {
-            let bytes = client::open_doc(&api, doc_id).await?;
-            files::save_and_open("SES Files", &name, &bytes)
-                .map_err(|message| ApiError { status: 0, message })?;
-            Ok(())
+            open_file(&name, &client::open_edition(&api, edition_id).await?)
         });
     };
     let filing_id = file.filing;
+    let api_for_use = api.clone();
+    let use_edition = use_callback(move |edition: NodeRef| {
+        let api = api_for_use.clone();
+        let version = filing.revision();
+        action.run(async move {
+            client::use_edition(&api, filing_id, version, edition).await?;
+            on_changed.call(());
+            Ok(())
+        });
+    });
+    let mut offered = use_signal(|| false);
+    let api_for_offer = api.clone();
+    let offer = move |_| {
+        let api = api_for_offer.clone();
+        action.run(async move {
+            client::offer_filing(&api, filing_id, &NewOffer::default()).await?;
+            offered.set(true);
+            Ok(())
+        });
+    };
+    let mut adding = use_signal(|| false);
+    // A keeper shares the project's own document with the box below.
+    let can_offer = can_work && (file.edition.own || !(file.doc.shared || can_keep));
     let api_for_unfile = api.clone();
     let unfile = move |_| {
         let api = api_for_unfile.clone();
@@ -463,17 +493,45 @@ fn FileDetail(file: ProjectFile, can_work: bool, on_changed: EventHandler<()>) -
     rsx! {
         Pod { title: file.doc.title.clone(),
             Commands {
-                Button { small: true, busy: action.busy(), onclick: open, "Open original" }
+                Button { small: true, busy: action.busy(), onclick: open, "Open" }
+                if can_work {
+                    Button { small: true, onclick: move |_| adding.toggle(), "Add an edition" }
+                }
+                if offered() {
+                    span { class: "muted", "Offered. The answer shows under Documents." }
+                } else if can_offer {
+                    Button { small: true, busy: action.busy(), onclick: offer, "Offer to the library" }
+                }
                 if can_work {
                     ConfirmButton { label: "Remove from project".to_string(),
                         confirm_label: "Remove".to_string(),
-                        prompt: Some("The library keeps the file. This project stops listing it.".to_string()),
+                        prompt: Some("The file is kept. This project stops listing it.".to_string()),
                         danger: true, small: true, busy: action.busy(),
                         on_confirm: unfile }
                 }
                 {action.error()}
             }
-            p { class: "muted", "{file.doc.filename} · {size_of(file.doc.byte_len)}" }
+            p { class: "muted", "{file.edition.label()} · {file.edition.filename} · {size_of(file.edition.byte_len)}" }
+            if let Some(newer) = file.newer.clone() {
+                Banner { tone: Tone::Warn, message: format!("{} is available. This project stays at {} until someone takes it. Members sized from this file keep their numbers until they are chosen again.", newer.label(), file.edition.label()) }
+                if can_work {
+                    Commands {
+                        Button { small: true, primary: true, busy: action.busy(),
+                            onclick: move |_| use_edition.call(newer.id), "Use {newer.label()}" }
+                    }
+                }
+            }
+            if adding() {
+                if file.doc.shared {
+                    p { class: "muted", "The new edition is for this project only. The library's file stays as it is." }
+                }
+                EditionForm { to: SendTo::Project { filing: filing_id, from: edition_id },
+                    on_sent: move |_| { adding.set(false); on_changed.call(()); } }
+            }
+            h3 { "Editions" }
+            EditionList { path: client::filing_editions(filing_id), in_use: Some(edition_id),
+                on_use: can_work.then_some(use_edition),
+                changed: file.version + file.doc.version }
             if can_work {
                 h3 { "On this project" }
                 {filing.status_bar()}
@@ -482,13 +540,16 @@ fn FileDetail(file: ProjectFile, can_work: bool, on_changed: EventHandler<()>) -
                 }
             }
             if file.doc.can_edit {
-                h3 { "In the library" }
+                h3 { if file.doc.shared { "In the library" } else { "This document" } }
                 {document.status_bar()}
                 if document.get().is_some() {
-                    DocFields { doc: document }
+                    DocFields { doc: document, can_keep }
                 }
             }
-            Products { doc_id, can_edit: file.doc.can_edit }
+            // A loop of one: another edition is another list.
+            for edition in [edition_id] {
+                Products { key: "{edition}", edition, can_edit: file.edition.can_edit }
+            }
         }
     }
 }
@@ -508,7 +569,7 @@ fn FilingFields(doc: Doc<FilingDraft>) -> Element {
 }
 
 #[component]
-fn DocFields(doc: Doc<DocDraft>) -> Element {
+pub(crate) fn DocFields(doc: Doc<DocDraft>, can_keep: bool) -> Element {
     let mut form = use_doc_form(doc);
     rsx! {
         EngineerInput { label: "Title", text: form.value.read().title.clone(),
@@ -518,22 +579,24 @@ fn DocFields(doc: Doc<DocDraft>) -> Element {
             placeholder: "Simpson, hanger",
             on_text: move |t| form.value.write().tags = t,
             on_commit: move |_| form.commit() }
-        label { class: "field",
-            input { r#type: "checkbox", checked: form.value.read().shared,
-                onchange: move |e| {
-                    form.value.write().shared = e.checked();
-                    form.commit();
-                } }
-            " Every project can file this"
+        if can_keep {
+            label { class: "field",
+                input { r#type: "checkbox", checked: form.value.read().shared,
+                    onchange: move |e| {
+                        form.value.write().shared = e.checked();
+                        form.commit();
+                    } }
+                " In the shared library, for every project"
+            }
         }
     }
 }
 
 #[component]
-fn Products(doc_id: NodeRef, can_edit: bool) -> Element {
+pub(crate) fn Products(edition: NodeRef, can_edit: bool) -> Element {
     let api = use_api();
     let action = use_action();
-    let products = use_get::<Vec<CatalogProduct>>(move || client::doc_products(doc_id));
+    let products = use_get::<Vec<CatalogProduct>>(move || client::edition_products(edition));
     let mut designation = use_signal(String::new);
     let mut kind = use_signal(String::new);
     let mut page = use_signal(String::new);
@@ -557,7 +620,7 @@ fn Products(doc_id: NodeRef, can_edit: bool) -> Element {
                 quantities,
             };
             action.run(async move {
-                client::create_product(&api, doc_id, &body).await?;
+                client::create_product(&api, edition, &body).await?;
                 designation.set(String::new());
                 kind.set(String::new());
                 page.set(String::new());
@@ -574,7 +637,7 @@ fn Products(doc_id: NodeRef, can_edit: bool) -> Element {
         {action.error()}
         {show(products, |list| {
             if list.is_empty() {
-                rsx! { EmptyState { message: "No products recorded on this document yet.".to_string() } }
+                rsx! { EmptyState { message: "No products recorded for this edition yet.".to_string() } }
             } else {
                 rsx! {
                     Table {

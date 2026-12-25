@@ -1,8 +1,8 @@
 //! Outside documents, filed onto projects from one library.
 //!
-//! A manufacturer PDF is stored once. Each project that uses it files that
-//! same document (an edge, not a second copy). Tags on the filing and on
-//! the document filter a project's list. The numbers an element is sized
+//! A manufacturer PDF is stored once. Each project that uses it has its own
+//! copy: a filing with its own tags, fixed to one edition of the document.
+//! Tags on the filing and on the document filter a project's list. The numbers an element is sized
 //! from are catalog rows linked to the document; the original file is
 //! opened only when someone asks for it.
 //!
@@ -39,13 +39,44 @@ pub mod keys {
     pub fn doc(id: impl Display) -> String {
         format!("library/doc/{id}")
     }
+
+    pub fn edition(id: impl Display) -> String {
+        format!("library/edition/{id}")
+    }
+
+    pub fn offer(id: impl Display) -> String {
+        format!("library/offer/{id}")
+    }
 }
 
 /// Relationship kinds this suite writes. Other suites may read them.
 pub mod kinds {
     /// Filing (tail) — project — document.
     pub const FILED: &str = "file.on";
-    /// Document (tail) — blob.
+    /// Filing (tail) — the edition of its document the project is fixed to.
+    pub const FILED_AT: &str = "file.at";
+    /// Edition (tail) — document.
+    pub const EDITION_OF: &str = "edition.of";
+    /// Edition (tail) — blob.
+    pub const EDITION_STORES: &str = "edition.stores";
+    /// Edition (tail) — person who added it.
+    pub const EDITION_BY: &str = "edition.by";
+    /// Edition (tail) — before: the edition it was made from.
+    pub const EDITION_AFTER: &str = "edition.after";
+    /// Edition (tail) — the project it belongs to. Absent on an edition
+    /// everyone who may read the document sees.
+    pub const EDITION_IN: &str = "edition.in";
+    /// Product (tail) — the edition that states it.
+    pub const STATED_AT: &str = "product.at";
+    /// Offer (tail) — person who made it.
+    pub const OFFER_BY: &str = "offer.by";
+    /// Offer (tail) — blob.
+    pub const OFFER_STORES: &str = "offer.stores";
+    /// Offer (tail) — the shared document it is a new edition of, if it is.
+    pub const OFFER_FOR: &str = "offer.for";
+    /// Offer (tail) — the edition it became.
+    pub const OFFER_BECAME: &str = "offer.became";
+    /// Document (tail) — blob. Written before editions (ADR 0203); only read.
     pub const STORES: &str = "doc.stores";
     /// Document (tail) — person who added it.
     pub const ADDED: &str = "doc.added";

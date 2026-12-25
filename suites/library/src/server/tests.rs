@@ -105,11 +105,21 @@ fn upload(
                 shared,
                 tags: tags.into(),
                 file_tags: file_tags.into(),
-                note: String::new(),
+                ..Default::default()
             },
             bytes.to_vec(),
         )
         .unwrap()
+}
+
+const KEEPER: &[Role] = &[Role::Engineer, Role::Librarian];
+
+fn new_edition(name: &str) -> NewEdition {
+    NewEdition { filename: "cat.pdf".into(), media: "application/pdf".into(), name: name.into(), ..Default::default() }
+}
+
+fn copy(w: &World, p: &Principal, project: NodeRef, docs: &[NodeRef]) -> Vec<ProjectFile> {
+    w.library.copy_to_project(p, project, &CopyTo { docs: docs.to_vec(), ..Default::default() }).unwrap()
 }
 
 fn whole(w: &World, p: &Principal, doc: NodeRef) -> Vec<u8> {
@@ -147,9 +157,9 @@ fn a_large_file_comes_in_pieces_and_its_bytes_stay_out_of_the_ledger() {
     assert!(w.library.upload_to_project(&a, project, &long, Incoming::Transfer(id)).is_err());
     let file = w.library.upload_to_project(&a, project, &meta, Incoming::Transfer(id)).unwrap();
 
-    assert_eq!(file.doc.byte_len, bytes.len() as u64);
+    assert_eq!(file.edition.byte_len, bytes.len() as u64);
     assert_eq!(whole(&w, &a, file.doc.id), bytes);
-    let record = blob_record(&w, &file.doc.sha256);
+    let record = blob_record(&w, &file.edition.sha256);
     assert_eq!((record.bytes, record.size), (None, Some(bytes.len() as u64)));
     let port: &dyn ses_ports::ProjectFiles = &w.library;
     assert_eq!(port.part(&a, project, file.doc.id, 10, 5).unwrap(), &bytes[10..15]);
@@ -177,11 +187,11 @@ fn a_file_the_ledger_still_holds_opens_as_before() {
     let project = project(&w, &a, "ADA8");
     let file = upload(&w, &a, project, "old.pdf", b"from before", false, "", "");
     let old = OldBlobNode {
-        sha256: file.doc.sha256.clone(),
+        sha256: file.edition.sha256.clone(),
         media: "application/pdf".into(),
         bytes: b"from before".to_vec(),
     };
-    let node = store::blob_id(&file.doc.sha256);
+    let node = store::blob_id(&file.edition.sha256);
     w.graph.apply(vec![Op::put_cbor(node, &old).unwrap()]).unwrap();
     for found in w.blobs.found().unwrap() {
         w.blobs.delete(&found).unwrap();
@@ -194,8 +204,8 @@ fn a_file_the_ledger_still_holds_opens_as_before() {
 #[test]
 fn the_same_pdf_is_one_document_filed_on_many_projects() {
     let w = world();
-    let a = person(&w, "ada", &[Role::Engineer]);
-    let b = person(&w, "bea", &[Role::Engineer]);
+    let a = person(&w, "ada", KEEPER);
+    let b = person(&w, "bea", KEEPER);
     let pa = project(&w, &a, "ADA1");
     let pb = project(&w, &b, "BEA1");
     let bytes = b"%PDF-1.4 hanger catalog";
@@ -253,62 +263,220 @@ fn a_private_file_stays_with_the_projects_that_filed_it() {
     let w = world();
     let a = person(&w, "ada", &[Role::Engineer]);
     let b = person(&w, "bea", &[Role::Engineer]);
+    let k = person(&w, "kim", &[Role::Admin]);
     let pa = project(&w, &a, "ADA2");
     let pb = project(&w, &b, "BEA2");
     let bytes = b"geotech report";
     let file = upload(&w, &a, pa, "report.pdf", bytes, false, "soils", "site");
 
     assert!(w.library.docs(&b, "").unwrap().is_empty());
-    let err = w.library.open(&b, file.doc.id).err().unwrap();
-    assert!(matches!(err, SesError::NotFound(_)));
-    let err = w
-        .library
-        .upload_to_project(
-            &b,
-            pb,
-            &UploadMeta {
-                filename: "report.pdf".into(),
-                media: "application/pdf".into(),
-                ..UploadMeta::blank()
-            },
-            bytes.to_vec(),
-        )
-        .unwrap_err();
-    assert!(matches!(err, SesError::Conflict(_)));
+    for id in [file.doc.id, file.edition.id] {
+        assert!(matches!(w.library.open(&b, id).err().unwrap(), SesError::NotFound(_)));
+    }
+    // The same file on another project is a document of its own, stored once.
+    let theirs = upload(&w, &b, pb, "report.pdf", bytes, false, "", "");
+    assert_ne!(theirs.doc.id, file.doc.id);
+    assert_eq!(store_blob(&theirs), store_blob(&file));
+    assert_eq!(w.graph.version(&store_blob(&file)).unwrap(), 1);
+    assert_eq!(w.library.docs(&b, "").unwrap().len(), 1);
+    // Taken off and added again, it is the same document.
+    w.library.unfile(&b, theirs.filing, Some(theirs.version)).unwrap();
+    assert_eq!(upload(&w, &b, pb, "report.pdf", bytes, false, "", "").doc.id, theirs.doc.id);
 
-    w.library
-        .update_doc(
-            &a,
-            file.doc.id,
-            file.doc.version,
-            &DocDraft {
-                title: "Soils report".into(),
-                tags: "soils".into(),
-                shared: true,
-            },
-        )
-        .unwrap();
-    let filed = w
-        .library
-        .file_on(
-            &b,
-            pb,
-            &FileOn {
-                doc: file.doc.id,
-                tags: "foundation".into(),
-                note: String::new(),
-            },
-        )
-        .unwrap();
-    assert_eq!(filed.doc.id, file.doc.id);
-    assert_eq!(w.library.files_of(&a, pa, "", "").unwrap().files.len(), 1);
+    // Sharing is a keeper's to do.
+    let share = DocDraft { title: "Soils report".into(), tags: "soils".into(), shared: true };
+    let err = w.library.update_doc(&a, file.doc.id, file.doc.version, &share).unwrap_err();
+    assert!(matches!(err, SesError::Forbidden(_)));
+    w.library.update_doc(&k, file.doc.id, file.doc.version, &share).unwrap();
+    let filed = copy(&w, &b, pb, &[file.doc.id]);
+    assert_eq!(filed[0].doc.id, file.doc.id);
     assert_eq!(whole(&w, &b, file.doc.id), bytes);
+}
+
+#[test]
+fn projects_hold_different_editions_of_one_catalog() {
+    let w = world();
+    let k = person(&w, "kim", KEEPER);
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let (pa, pb) = (project(&w, &a, "ADA1"), project(&w, &a, "ADA2"));
+    let meta = UploadMeta { filename: "cat.pdf".into(), edition: "C-2023".into(), ..Default::default() };
+    let doc = w.library.upload_shared(&k, &meta, b"2023".to_vec()).unwrap();
+    let old = copy(&w, &a, pa, &[doc.id]).remove(0);
+    let tji = |amount: &str| ProductBody {
+        designation: "TJI 230".into(),
+        page: "42".into(),
+        kind: String::new(),
+        quantities: vec![QuantityInput { name: "moment".into(), amount: amount.into(), unit: "lb-ft".into() }],
+    };
+    w.library.create_product(&k, doc.id, &tji("4000")).unwrap();
+
+    assert!(matches!(w.library.add_edition(&a, doc.id, &new_edition("C-2024"), b"2024".to_vec()), Err(SesError::Forbidden(_))));
+    let body = NewEdition { copy_products: true, ..new_edition("C-2024") };
+    let now = w.library.add_edition(&k, doc.id, &body, b"2024".to_vec()).unwrap();
+    assert_eq!((now.edition.number, now.edition.label().as_str()), (2, "C-2024"));
+    assert!(now.version > doc.version, "screens showing the document hear of it");
+    let new = copy(&w, &a, pb, &[doc.id]).remove(0);
+
+    // Nothing changed for the first project. It is told.
+    let old_now = w.library.filing(&a, old.filing).unwrap();
+    assert_eq!((old_now.edition.label().as_str(), old_now.version), ("C-2023", old.version));
+    assert_eq!(old_now.newer.as_ref().unwrap().id, now.edition.id);
+    assert_eq!((new.edition.label().as_str(), &new.newer), ("C-2024", &None));
+    assert_eq!((whole(&w, &a, old_now.edition.id), whole(&w, &a, new.edition.id)), (b"2023".to_vec(), b"2024".to_vec()));
+
+    // Numbers go with the edition: a change to the new one leaves the old.
+    let copied = w.library.products_of(&k, now.edition.id).unwrap().remove(0);
+    assert_eq!((copied.page.as_str(), copied.quantities[0].amount.as_str()), ("", "4000"));
+    w.library.update_product(&k, copied.id, copied.version, &tji("3900")).unwrap();
+    let moment = |project| w.library.products_for(project).unwrap()[0].quantities[0].amount.clone();
+    assert_eq!((moment(pa), moment(pb)), ("4000".into(), "3900".into()));
+
+    // Taking the update, and going back. A stale screen is refused.
+    let took = w.library.use_edition(&a, old.filing, old.version, now.edition.id).unwrap();
+    assert_eq!((took.edition.id, &took.newer, moment(pa)), (now.edition.id, &None, "3900".into()));
+    assert!(matches!(w.library.use_edition(&a, old.filing, old.version, old.edition.id), Err(SesError::Conflict(_))));
+    let back = w.library.use_edition(&a, old.filing, took.version, old.edition.id).unwrap();
+    assert!(back.newer.is_some());
+    // An edition of some other document is not one of this file's.
+    let other = upload(&w, &a, pa, "x.pdf", b"x", false, "", "");
+    assert!(w.library.use_edition(&a, old.filing, back.version, other.edition.id).is_err());
+
+    assert!(matches!(w.library.add_edition(&k, doc.id, &new_edition("again"), b"2023".to_vec()), Err(SesError::Conflict(_))));
+    // An old edition sent again is that edition, not a new document.
+    assert_eq!(w.library.upload_shared(&k, &meta, b"2023".to_vec()).unwrap().id, doc.id);
+    assert_eq!(w.library.editions(&a, doc.id).unwrap().len(), 2);
+}
+
+#[test]
+fn a_shared_file_changed_on_a_project_stays_there() {
+    let w = world();
+    let k = person(&w, "kim", KEEPER);
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let b = person(&w, "bea", &[Role::Engineer]);
+    let (pa, pb) = (project(&w, &a, "ADA1"), project(&w, &b, "BEA1"));
+    let doc = w.library.upload_shared(&k, &UploadMeta { filename: "cat.pdf".into(), ..Default::default() }, b"one".to_vec()).unwrap();
+    let mine = copy(&w, &a, pa, &[doc.id]).remove(0);
+    let theirs = copy(&w, &b, pb, &[doc.id]).remove(0);
+
+    let saved = w.library.save_edition(&a, mine.filing, &new_edition("marked up"), b"one, marked".to_vec()).unwrap();
+    assert!(saved.edition.own && saved.edition.can_edit && saved.newer.is_none());
+    assert_eq!(whole(&w, &a, saved.edition.id), b"one, marked");
+    assert_eq!(w.library.doc(&k, doc.id).unwrap().edition.id, doc.edition.id, "the library's file is as it was");
+    assert_eq!(w.library.editions(&k, doc.id).unwrap().len(), 1);
+    assert_eq!(w.library.editions_of_filing(&b, theirs.filing).unwrap().len(), 1);
+    assert_eq!(w.library.editions_of_filing(&a, mine.filing).unwrap().len(), 2);
+    assert!(matches!(w.library.open(&b, saved.edition.id), Err(SesError::NotFound(_))));
+    assert!(w.library.use_edition(&b, theirs.filing, theirs.version, saved.edition.id).is_err());
+
+    // Two saves from the same start: both are kept, the copy stays put.
+    let late = NewEdition { from: Some(mine.edition.id), ..new_edition("late") };
+    let after = w.library.save_edition(&a, mine.filing, &late, b"one, other".to_vec()).unwrap();
+    assert_eq!(after.edition.id, saved.edition.id);
+    assert_eq!(w.library.editions_of_filing(&a, mine.filing).unwrap().len(), 3);
+
+    // A library edition after that is offered to the project all the same.
+    w.library.add_edition(&k, doc.id, &new_edition("two"), b"two".to_vec()).unwrap();
+    assert_eq!(w.library.filing(&a, mine.filing).unwrap().newer.unwrap().name, "two");
+
+    // A project's own document gets a plain next edition.
+    let own = upload(&w, &a, pa, "calc.docx", b"v1", false, "", "");
+    let next = w.library.save_edition(&a, own.filing, &new_edition(""), b"v2".to_vec()).unwrap();
+    assert_eq!((next.edition.number, next.edition.own), (2, false));
+}
+
+#[test]
+fn others_offer_and_a_keeper_decides() {
+    let w = world();
+    let k = person(&w, "kim", KEEPER);
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let b = person(&w, "bea", &[Role::Engineer]);
+    let job = project(&w, &a, "ADA1");
+    let meta = UploadMeta { filename: "cat.pdf".into(), ..Default::default() };
+    assert!(matches!(w.library.upload_shared(&a, &meta, b"new".to_vec()), Err(SesError::Forbidden(_))));
+    let shared = UploadMeta { shared: true, ..meta.clone() };
+    assert!(matches!(w.library.upload_to_project(&a, job, &shared, b"new".to_vec()), Err(SesError::Forbidden(_))));
+
+    let offer = w.library.offer(&a, &NewOffer { filename: "cat.pdf".into(), title: "Hangers".into(), ..Default::default() }, b"new".to_vec()).unwrap();
+    assert_eq!((offer.state, offer.by.as_str()), (OfferState::Open, "ada"));
+    assert!(w.library.docs(&a, "").unwrap().is_empty());
+    assert_eq!(whole(&w, &k, offer.id), b"new");
+    assert!(matches!(w.library.open(&b, offer.id), Err(SesError::NotFound(_))));
+    assert!(w.library.offers(&b).unwrap().is_empty());
+    let yes = OfferAnswer { accept: true, answer: "Thanks".into() };
+    assert!(matches!(w.library.answer_offer(&a, offer.id, offer.version, &yes), Err(SesError::Forbidden(_))));
+    w.library.answer_offer(&k, offer.id, offer.version, &yes).unwrap();
+    assert!(w.library.answer_offer(&k, offer.id, offer.version, &yes).is_err());
+    let doc = w.library.docs(&b, "hangers").unwrap().remove(0);
+    assert!(doc.shared && !doc.can_edit);
+    assert_eq!(w.library.offers(&a).unwrap()[0].state, OfferState::Accepted);
+    assert!(w.library.offers(&k).unwrap().is_empty());
+
+    // A project's change to it, offered back as the next edition.
+    let mine = copy(&w, &a, job, &[doc.id]).remove(0);
+    assert!(matches!(w.library.offer_filing(&a, mine.filing, &NewOffer::default()), Err(SesError::Conflict(_))));
+    w.library.save_edition(&a, mine.filing, &new_edition("fixed"), b"newer".to_vec()).unwrap();
+    let offer = w.library.offer_filing(&a, mine.filing, &NewOffer::default()).unwrap();
+    assert_eq!(offer.doc, Some(doc.id));
+    w.library.answer_offer(&k, offer.id, offer.version, &yes).unwrap();
+    let doc = w.library.doc(&b, doc.id).unwrap();
+    assert_eq!((doc.edition.number, doc.edition.name.as_str()), (2, "fixed"));
+
+    // Declined: the file stays with the offer, and the library as it was.
+    let own = upload(&w, &a, job, "soils.pdf", b"soils", false, "", "");
+    let offer = w.library.offer_filing(&a, own.filing, &NewOffer::default()).unwrap();
+    w.library.answer_offer(&k, offer.id, offer.version, &OfferAnswer { accept: false, answer: "One job only".into() }).unwrap();
+    assert_eq!(w.library.offers(&a).unwrap().iter().filter(|o| o.answer == "One job only").count(), 1);
+    assert_eq!(w.library.docs(&b, "").unwrap().len(), 1);
+    assert_eq!(super::stored_files(w.graph.as_ref()).unwrap().len(), 3);
+}
+
+/// Take a document back to what a server before editions wrote.
+fn age(w: &World, file: &ProjectFile) {
+    let mut ops = Vec::new();
+    for node in [file.edition.id, file.filing, file.doc.id] {
+        for edge in w.graph.edges_at(&node, None).unwrap() {
+            let new = edge.kind.starts_with("edition.") || matches!(edge.kind.as_str(), "file.at" | "product.at");
+            if new && !ops.iter().any(|op| matches!(op, Op::Unlink(id) if *id == edge.id)) {
+                ops.push(Op::Unlink(edge.id));
+            }
+        }
+    }
+    ops.push(Op::Delete { node: file.edition.id });
+    ops.push(Op::LinkAs(store::edge(crate::kinds::STORES, &[("doc", file.doc.id), ("blob", store_blob(file))])));
+    w.graph.apply(ops).unwrap();
+}
+
+#[test]
+fn documents_from_before_editions_get_their_first_one() {
+    use ses_ports::ProjectFiles;
+    let w = world();
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let job = project(&w, &a, "ADA1");
+    let file = upload(&w, &a, job, "old.pdf", b"old", false, "", "");
+    let body = ProductBody { designation: "LUS28".into(), page: "9".into(), kind: String::new(), quantities: vec![] };
+    let product = w.library.create_product(&a, file.edition.id, &body).unwrap();
+    age(&w, &file);
+    assert_eq!(super::stored_files(w.graph.as_ref()).unwrap().len(), 1, "a backup finds its file");
+    assert!(w.library.filing(&a, file.filing).is_err());
+
+    assert_eq!(super::adopt_editions(w.graph.as_ref()).unwrap(), 1);
+    assert_eq!(super::adopt_editions(w.graph.as_ref()).unwrap(), 0);
+    let now = w.library.filing(&a, file.filing).unwrap();
+    assert_eq!((now.edition.label().as_str(), now.version), ("Edition 1", file.version));
+    assert_eq!(w.library.products_for(job).unwrap(), vec![product]);
+    // The same name twice is refused, whatever the first one's id was made of.
+    assert!(matches!(w.library.create_product(&a, file.edition.id, &body), Err(SesError::Conflict(_))));
+
+    // A drawing set linked to the document keeps the file it was read from.
+    w.library.save_edition(&a, file.filing, &new_edition("two"), b"new".to_vec()).unwrap();
+    assert_eq!(w.library.bytes(&a, job, file.doc.id).unwrap(), b"old");
+    assert_eq!(whole(&w, &a, file.doc.id), b"new");
 }
 
 #[test]
 fn products_are_what_a_project_sizes_from_and_the_file_stays_put() {
     let w = world();
-    let a = person(&w, "ada", &[Role::Engineer]);
+    let a = person(&w, "ada", KEEPER);
     let project = project(&w, &a, "ADA3");
     let file = upload(
         &w,
@@ -409,7 +577,7 @@ fn products_are_what_a_project_sizes_from_and_the_file_stays_put() {
         .unfile(&a, file.filing, Some(file.version))
         .unwrap();
     assert!(w.library.products_for(project).unwrap().is_empty());
-    assert_eq!(w.library.products_of_doc(&a, file.doc.id).unwrap().len(), 1);
+    assert_eq!(w.library.products_of(&a, file.doc.id).unwrap().len(), 1);
 
     let thing = w.graph.alloc_node(spaces::SYSTEM_THING).unwrap();
     w.graph
@@ -492,20 +660,12 @@ fn kind_ids_match_the_system_catalog() {
 }
 
 fn store_blob(file: &ProjectFile) -> NodeRef {
-    super::store::blob_id(&file.doc.sha256)
+    super::store::blob_id(&file.edition.sha256)
 }
 
 impl UploadMeta {
     fn blank() -> Self {
-        Self {
-            filename: String::new(),
-            title: String::new(),
-            media: String::new(),
-            shared: false,
-            tags: String::new(),
-            file_tags: String::new(),
-            note: String::new(),
-        }
+        Self::default()
     }
 }
 
@@ -522,11 +682,13 @@ fn another_suite_keeps_a_file_through_the_port() {
     let a = w.library.keep(&eng, job, "plans.pdf", "application/pdf", &tags, b"%PDF-1.5 plans".to_vec()).unwrap();
     let b = w.library.keep(&eng, job, "plans.pdf", "application/pdf", &tags, b"%PDF-1.5 plans".to_vec()).unwrap();
     assert_eq!(a, b);
-    assert_eq!(w.library.bytes(&eng, job, a.doc).unwrap(), b"%PDF-1.5 plans".to_vec());
+    for file in [a.doc, a.edition] {
+        assert_eq!(w.library.bytes(&eng, job, file).unwrap(), b"%PDF-1.5 plans".to_vec());
+    }
     let list = w.library.files_of(&eng, job, "", "drawing set").unwrap();
     assert_eq!(list.files.len(), 1);
     assert_eq!(list.files[0].tags, tags);
-    assert_eq!(list.files[0].doc.filename, "plans.pdf");
+    assert_eq!(list.files[0].edition.filename, "plans.pdf");
 }
 
 #[test]
