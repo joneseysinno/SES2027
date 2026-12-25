@@ -1,5 +1,5 @@
 //! The file store: the bytes of outside files, in `<data>/files` beside the
-//! ledger (ADR 0196). See `docs/architecture/files.md`.
+//! ledger (ADR 0198). See `docs/architecture/files.md`.
 //!
 //! ```text
 //! files/lock               held by whoever has the store open

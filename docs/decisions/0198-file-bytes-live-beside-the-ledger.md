@@ -1,4 +1,4 @@
-# 0196 The bytes of outside files live beside the ledger
+# 0198 The bytes of outside files live beside the ledger
 
 Status: Accepted 2026-12-25 (aj: "lets build this with the recommendations").
 Changes [ADR 0004](0004-all-data-through-infinite-db.md) (all data goes through

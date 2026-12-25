@@ -1374,7 +1374,7 @@ fn ses_reads_answer_on_a_branch_and_leave_main_alone() {
     assert!(g.get(&gone).unwrap().is_none(), "a merge keeps main's deletes");
 }
 
-/// Moving bytes out of records must not move the past (ADR 0196).
+/// Moving bytes out of records must not move the past (ADR 0198).
 #[test]
 fn a_rewrite_changes_what_it_is_told_to_and_keeps_every_past_save() {
     use crate::keys::LedgerKey;

@@ -4,8 +4,8 @@
 //! back as the drawing's own lines with the finds drawn over them: the
 //! floor's outline, walls, openings, foundation walls, footings, pads. A
 //! tick says the reader was right; a kind picked from the library says what
-//! it really is (and ticks it); "Not structural" sets it aside. Build makes
-//! the checked finds into things in the project's system.
+//! it really is (and ticks it); "Not structural" sets it aside. The finds
+//! are drawn in the 3D model, and the structural sheets from that.
 
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
@@ -245,7 +245,7 @@ pub fn ScanDrawings(project: String) -> Element {
                     "A photo or a picture of a plan (JPG, PNG) works too, even one drawn by hand: get the whole sheet in with some table round it. "
                     "SES proposes each floor outline, wall, opening, foundation wall, footing and pad, and reads the levels, roof pitch and framing notes off the elevations and sections. Tick what it got right, pick the right kind where it did not. "
                     "An architect's set with no structural plans? Propose structure adds footings, joists, headers, the ridge beam and rafters to check the same way, and Structural sheets draws them. "
-                    "Nothing goes into the building until you build."
+                    "Read here, a set is drawn in the 3D model once you press Done on it there."
                 }
                 Commands {
                     input { r#type: "file", accept: overlay::ACCEPT, multiple: true, onchange: move |e| read_files.call(e.files()) }
@@ -273,7 +273,7 @@ pub fn ScanDrawings(project: String) -> Element {
         }
         {setup}
         if let Some(id) = current.filter(|_| waiting.read().is_empty()) {
-            ScanReviewScreen { key: "{id}", id, on_changed: move |_| version += 1 }
+            ScanReviewScreen { key: "{id}", id, project: pid, on_changed: move |_| version += 1 }
         }
     }
 }
@@ -282,6 +282,7 @@ pub fn ScanDrawings(project: String) -> Element {
 #[component]
 pub(crate) fn ScanReviewScreen(
     id: NodeRef,
+    project: NodeRef,
     on_changed: EventHandler<()>,
     /// Over the 3D window, on the sheets hung in the model (ADR 0190).
     #[props(default)]
@@ -588,25 +589,6 @@ pub(crate) fn ScanReviewScreen(
             let done = done.clone();
             async move {
                 let b = client::combine_scan(&api, id, rev).await?;
-                done.send(b.notes.clone());
-                on_changed.call(());
-                Ok(Stored {
-                    revision: b.review.revision,
-                    doc: b.review.review,
-                })
-            }
-        });
-    };
-    let build = move |_| {
-        doc.flush();
-        let done = resume_here(move |n: Vec<String>| {
-            notes.set(n);
-            refresh += 1;
-        });
-        doc.command(move |api, rev| {
-            let done = done.clone();
-            async move {
-                let b = client::build_scan(&api, id, rev).await?;
                 done.send(b.notes.clone());
                 on_changed.call(());
                 Ok(Stored {
@@ -1006,9 +988,6 @@ pub(crate) fn ScanReviewScreen(
         }
     };
     let about_set = rsx! {
-        if let Some(b) = scan.built.clone() {
-            p { "Built as takeoff {b}. Building again replaces it; things keep their ids where their finds made them before." }
-        }
         if !scan.files.is_empty() {
             p { {files_line(&scan)} }
             if let Some(message) = not_kept(&scan) {
@@ -1112,7 +1091,6 @@ pub(crate) fn ScanReviewScreen(
         let plan_here = can_edit && !is_layout(&view.title);
         let ready = h.ready;
         let canvas = h.canvas;
-        let read_path = crate::view::view_path(&project.to_string(), crate::view::DraftView::Read);
         return rsx! {
             div { "data-check": "true",
                 if ready {
@@ -1170,8 +1148,7 @@ pub(crate) fn ScanReviewScreen(
                                     button { title: "Plans of one storey on more than one sheet become one", onclick: combine, "Combine plans of one storey" }
                                 }
                                 button { title: "Footings, joists, headers, beams and rafters the plans do not show, to check the same way", onclick: propose, "Propose structure" }
-                                button { disabled: checked == 0, title: "Make the sheets that go out from what is checked", onclick: build, "Make the structural sheets" }
-                                button { onclick: move |_| { doc.flush(); navigator().push(read_path.clone()); }, "Open the structural sheets" }
+                                button { title: "What is on these plans now is drawn in the model first", onclick: move |_| { let mut lay_flat = lay_flat; lay_flat(); put.call(false); overlay_on.set(false); sheets_on.set(true); }, "Open the structural sheets" }
                                 button { onclick: move |_| { doc.flush(); overlay_on.set(true); }, "Compare with the architect" }
                             }
                         }
@@ -1208,6 +1185,11 @@ pub(crate) fn ScanReviewScreen(
                         Button { small: true, onclick: move |_| overlay_on.set(false), "Back to checking" }
                         overlay::OverlayPanel { id }
                     }
+                } else if sheets_on() && !putting() {
+                    div { class: "ck-flat",
+                        Button { small: true, onclick: move |_| sheets_on.set(false), "Back to checking" }
+                        SheetsPanel { key: "{in_model():?}", id, project, can_edit, older: scan.built.is_some() }
+                    }
                 }
             }
         };
@@ -1228,7 +1210,6 @@ pub(crate) fn ScanReviewScreen(
                     Button { small: true, onclick: combine, "Combine into one drawing" }
                 }
                 Button { small: true, onclick: propose, "Propose structure" }
-                Button { small: true, primary: true, onclick: build, disabled: checked == 0, "Build checked" }
             }
         }
         {learn}
@@ -1263,7 +1244,7 @@ pub(crate) fn ScanReviewScreen(
         if overlay_on() {
             overlay::OverlayPanel { id }
         } else if sheets_on() {
-            SheetsPanel { key: "{refresh}-{checked}-{unchecked}", id, can_edit }
+            SheetsPanel { key: "{refresh}-{checked}-{unchecked}", id, project, can_edit, older: scan.built.is_some() }
         } else {
             div { class: "sc-grid",
                 div { class: "sc-left",
@@ -1363,13 +1344,45 @@ fn facts_line(scan: &ScanDto) -> String {
     )
 }
 
-/// The structural sheets, made from the built drawing (ADR 0052, 0066).
+/// The structural sheets over the 3D window, from the set they came with.
+#[component]
+pub(crate) fn StructuralSheets(project: NodeRef, sets: Vec<ScanSummary>, can_edit: bool, on_changed: EventHandler<Vec<String>>, on_close: EventHandler<()>) -> Element {
+    let mut open = use_signal(|| None::<NodeRef>);
+    let set = open().and_then(|o| sets.iter().find(|s| s.id == o)).or(sets.last()).cloned();
+    rsx! {
+        div { class: "ck-flat", "data-pop": "sheets", role: "dialog", "aria-label": "Structural sheets",
+            div { class: "sc-tabs",
+                Button { small: true, onclick: move |_| on_close.call(()), "Back to the model" }
+                if sets.len() > 1 {
+                    for s in sets.iter().cloned() {
+                        button { key: "{s.id}", class: if set.as_ref().is_some_and(|x| x.id == s.id) { "dw-chip on" } else { "dw-chip" }, onclick: move |_| open.set(Some(s.id)), "{s.name}" }
+                    }
+                }
+            }
+            if let Some(s) = set {
+                SheetsPanel { key: "{s.id}", id: s.id, project, can_edit, older: s.built, on_changed }
+            }
+        }
+    }
+}
+
+/// The structural sheets, drawn from the 3D model (ADR 0052, 0192).
 /// Each plan shows what holds up its floor or roof; a click says why a piece
 /// is there and hides it, and "Show more" offers everything else, the
 /// architect's linework included (ADR 0171).
 #[component]
-fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
+fn SheetsPanel(
+    id: NodeRef,
+    project: NodeRef,
+    can_edit: bool,
+    /// They are still drawn from the copy an earlier version made.
+    older: bool,
+    /// The set was drawn in the model from here: what there is to know.
+    #[props(default)]
+    on_changed: EventHandler<Vec<String>>,
+) -> Element {
     let api = use_api();
+    let mut older = use_signal(move || older);
     let action = use_action();
     let mut said = use_signal(Vec::<String>::new);
     let mut more = use_signal(|| false);
@@ -1378,13 +1391,33 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
     let mut sizes = use_signal(|| None::<(String, PieceSizes)>);
     let mut sheets = use_get::<Vec<SheetSvg>>(move || client::sheets(id, more()));
     let mut at = use_signal(|| 0usize);
+    // Draw what the set says in the model, as Done does.
+    let draw = {
+        let api = api.clone();
+        move |_| {
+            let api = api.clone();
+            action.run(async move {
+                let d = client::drawn_model(&api, project).await?;
+                let d = client::propose_scan(&api, project, &suite_draft::dto::ProposeRequest { revision: d.revision, scan: id }).await?;
+                older.set(false);
+                said.set(d.notes.clone());
+                sheets.restart();
+                on_changed.call(d.notes);
+                Ok(())
+            });
+        }
+    };
     let list: Vec<SheetSvg> = match &*sheets.read() {
         Some(Ok(v)) => v.clone(),
-        Some(Err(e)) => return rsx! { Banner { tone: Tone::Bad, message: e.to_string() } },
+        Some(Err(e)) => return rsx! {
+            Banner { tone: Tone::Bad, message: e.to_string() }
+            if can_edit { Button { small: true, primary: true, onclick: draw, disabled: action.busy(), "Draw this set in the 3D model" } }
+            {action.error()}
+        },
         None => return rsx! { p { class: "muted", "Drawing the sheets..." } },
     };
     if list.is_empty() {
-        return rsx! { p { class: "muted", "Nothing built to draw yet: check the walls and framing, then Build." } };
+        return rsx! { p { class: "muted", "Nothing drawn to show yet: check the walls and framing, then press Done." } };
     }
     let i = at().min(list.len() - 1);
     let sheet = list[i].clone();
@@ -1465,7 +1498,7 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
             for (k, s) in list.iter().enumerate() {
                 button { key: "{s.number}", class: if k == i { "dw-chip on" } else { "dw-chip" }, onclick: move |_| { at.set(k); picked.set(None); }, "{s.number} {s.title}" }
             }
-            span { class: "sc-count", "{list.len()} sheets, made from the drawing" }
+            span { class: "sc-count", if older() { "{list.len()} sheets, from an older copy" } else { "{list.len()} sheets, drawn from the 3D model" } }
             if can_edit && !sheet.key.is_empty() {
                 button { class: if more() { "dw-chip on" } else { "dw-chip" }, onclick: move |_| more.toggle(), "Show more" }
             }
@@ -1474,6 +1507,17 @@ fn SheetsPanel(id: NodeRef, can_edit: bool) -> Element {
             }
         }
         {action.error()}
+        if older() {
+            div { class: "sc-tools",
+                span { "These are drawn from a copy an earlier version made, so what changes in the 3D model does not show here." }
+                if can_edit { Button { small: true, primary: true, onclick: draw, disabled: action.busy(), if action.busy() { "Drawing…" } else { "Draw them from the 3D model" } } }
+            }
+        } else if sheet.missing > 0 {
+            div { class: "sc-tools",
+                span { "{sheet.missing} things read from this set are not in the 3D model (not drawn yet, or deleted there), so they are not on these sheets." }
+                if can_edit { Button { small: true, primary: true, onclick: draw, disabled: action.busy(), if action.busy() { "Drawing…" } else { "Draw them in the 3D model" } } }
+            }
+        }
         for s in said() {
             p { class: "muted", "{s}" }
         }

@@ -108,6 +108,13 @@ pub trait MemberChecks: Send + Sync {
         Err(SesError::Invalid("This server has no member checks.".into()))
     }
 
+    /// Have `sheet` check other things in place of these: each is taken off
+    /// it, and what stands for it (if anything) is checked the same way. The
+    /// sheet runs again once, on all of them.
+    fn swap(&self, _p: &Principal, _sheet: NodeRef, _things: &[(NodeRef, Option<NodeRef>)]) -> SesResult<()> {
+        Err(SesError::Invalid("This server has no member checks.".into()))
+    }
+
     /// Take back a sheet [`Self::start`] just made.
     fn discard(&self, _p: &Principal, _sheet: NodeRef) -> SesResult<()> {
         Err(SesError::Invalid("This server has no member checks.".into()))

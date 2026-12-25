@@ -1,5 +1,5 @@
 //! What the ledger says the file store holds, for the server's `files`,
-//! `backup` and `restore` commands (ADR 0196).
+//! `backup` and `restore` commands (ADR 0198).
 
 use ses_ports::blobs::BlobHash;
 use ses_ports::{Graph, GraphExt, NodeRef, SesError, SesResult, cbor, spaces};

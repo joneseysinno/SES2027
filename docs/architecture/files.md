@@ -5,7 +5,7 @@ one library. A project files a document. It does not keep a second copy of
 the bytes. Why: [ADR 0053](../decisions/0053-project-files-and-a-document-library.md).
 
 The bytes are not in the ledger. They are in a file store beside it:
-[ADR 0196](../decisions/0196-file-bytes-live-beside-the-ledger.md).
+[ADR 0198](../decisions/0198-file-bytes-live-beside-the-ledger.md).
 
 Code: `suites/library` (records, rules, `/api/library`),
 `crates/ses-blobs` (the file store, behind `ses_ports::blobs::BlobStore`),

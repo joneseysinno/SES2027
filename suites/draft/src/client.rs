@@ -339,10 +339,6 @@ pub async fn save_review(api: &ApiClient, id: NodeRef, version: u64, body: &crat
     api.put(&format!("{}/review?version={version}", scan(id)), body).await
 }
 
-pub async fn build_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<crate::scan::BuildDto, ApiError> {
-    api.post_empty(&format!("{}/build?version={version}", scan(id))).await
-}
-
 /// Add what a person drew (ADR 0060, 0173).
 pub async fn add_find(api: &ApiClient, id: NodeRef, version: u64, body: &crate::scan::AddFind) -> Result<crate::scan::ReviewDto, ApiError> {
     api.post(&format!("{}/finds?version={version}", scan(id)), body).await

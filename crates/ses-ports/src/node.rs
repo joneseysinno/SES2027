@@ -446,7 +446,7 @@ pub mod spaces {
     pub const DRAWN_ASSEMBLY: SpaceDecl = SpaceDecl::new(87, "drawn_assembly");
 
     // The key the file store seals files with, in an encrypted ledger
-    // (ADR 0196). One node, id 1. The server alone reads it.
+    // (ADR 0198). One node, id 1. The server alone reads it.
     pub const FILES_KEY: SpaceDecl = SpaceDecl::new(88, "files_key");
 }
 

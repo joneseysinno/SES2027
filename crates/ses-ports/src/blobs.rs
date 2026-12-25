@@ -1,7 +1,7 @@
 //! Where the bytes of outside files live, apart from the ledger.
 //!
 //! The ledger holds records: who filed what, and the hash and size of each
-//! file. The bytes sit in a store named by that hash (ADR 0196). A suite
+//! file. The bytes sit in a store named by that hash (ADR 0198). A suite
 //! talks to the store through [`BlobStore`] and never sees a path, a key or
 //! a disk layout, so the store can move without a suite changing.
 //!

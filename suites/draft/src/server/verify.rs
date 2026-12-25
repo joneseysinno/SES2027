@@ -378,7 +378,7 @@ impl DraftService {
             let new = Marked::Footings { mark: name.clone(), things: vec![node], pad: on.uniform.is_empty(), flows: false, width_in: None, depth_in: None, bars: String::new() };
             let like = format!("footing {made} {}", on.uniform.is_empty());
             self.one_sheet(p, project, look, node, &like, Shares::Alike, &new, None, &mut said)?;
-            if !on.uniform.is_empty() && !on.points.is_empty() {
+            if !on.uniform.is_empty() && !on.points.is_empty() && !t.props.contains_key(crate::scan::model::SAID) {
                 said.push(format!("{name} also carries a point load from {}. Its sheet has only the line loads: add it there.", names(look, on.points.iter().map(|q| &q.from))));
             }
         } else if is_wall(t) {
@@ -685,6 +685,17 @@ impl DraftService {
             }
         }
         self.members.checks(built)
+    }
+
+    /// What sizes a drawn thing on the structural sheets: its own sheets
+    /// (an opening's are its header's), out of date while it has to be
+    /// verified again.
+    pub(super) fn checks_drawn(&self, verified: &BTreeMap<ThingId, VerifiedDto>, node: NodeRef) -> SesResult<Vec<MemberCheck>> {
+        let id = node.to_string();
+        let v = verified.get(&ThingId::new(id.as_str())).or_else(|| verified.values().find(|v| v.sheets.iter().any(|c| c.opening.as_deref() == Some(id.as_str()))));
+        let mut checks = self.member_sheets(node)?;
+        checks.iter_mut().for_each(|c| c.stale |= v.is_some_and(|v| v.again.is_some()));
+        Ok(checks)
     }
 
     /// What the plans call the size of a post drawn from a find.

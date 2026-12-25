@@ -133,6 +133,9 @@ pub fn plan(
     candidates: &[Candidate],
     is_a: &dyn Fn(&str, &str) -> bool,
     learnt: &dyn Fn(&str, Option<f64>, &str) -> Option<String>,
+    // Storeys that need a level for what is drawn another way, and the box
+    // of that on plan in the set's frame, ft.
+    others: &BTreeMap<u32, [f64; 4]>,
 ) -> Plan {
     let mut out = Plan::default();
     // Storeys by title (roof plans and the proposal's own layout aside),
@@ -256,6 +259,8 @@ pub fn plan(
                             }
                         }
                     }
+                    // The level drawn for its storey stands for it.
+                    Err(_) if kind == "foundation" => {}
                     Err(why) => misses.entry(why).or_default().push(f.key.clone()),
                 }
             }
@@ -265,7 +270,8 @@ pub fn plan(
         out.notes
             .push(format!("Not proposed ({why}): {}", keys.join(", ")));
     }
-    if raw.is_empty() {
+    used.extend(others.keys().filter(|s| storeys.contains_key(s) && !used.contains(s)).copied().collect::<Vec<_>>());
+    if used.is_empty() {
         return out;
     }
     // Levels: finish floors, lowest first, to the storeys that have things.
@@ -326,6 +332,9 @@ pub fn plan(
         .fold([f64::MIN; 2], |m, p| [m[0].max(p[0]), m[1].max(p[1])]);
     // A little room past the corner for a run's other side.
     let pad = 1.0;
+    let boxes = || others.values().filter(|_| raw.is_empty());
+    let lo = boxes().fold(lo, |m, b| [m[0].min(b[0]), m[1].min(b[1])]);
+    let hi = boxes().fold(hi, |m, b| [m[0].max(b[2]), m[1].max(b[3])]);
     out.extent_in = [
         (hi[0] - lo[0] + 2.0 * pad) * 12.0,
         (hi[1] - lo[1] + 2.0 * pad) * 12.0,
@@ -563,6 +572,7 @@ mod tests {
             &library(),
             &is_a,
             &|_, _, _| None,
+            &BTreeMap::new(),
         );
         assert_eq!(p.levels.len(), 2);
         assert_eq!(
@@ -635,7 +645,7 @@ mod tests {
                 ),
             ],
         );
-        let p = plan(&[main2], &BTreeMap::new(), &[], &library(), &is_a, &learnt);
+        let p = plan(&[main2], &BTreeMap::new(), &[], &library(), &is_a, &learnt, &BTreeMap::new());
         assert_eq!(p.wanted[1].proto, "wall/wood-2x4-16");
         assert!(p.notes.iter().any(|n| n.contains("as before")));
         // Centred for the 2x4's thickness.

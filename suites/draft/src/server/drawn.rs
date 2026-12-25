@@ -1199,7 +1199,7 @@ impl DraftService {
         let saved = self.system().load(p, project)?;
         let t = saved.model.get(&ThingId::new(thing)).ok_or_else(|| SesError::NotFound(format!("{thing} is not in this project")))?;
         let node: NodeRef = thing.parse().map_err(|_| bad(format!("{thing} is not a saved thing")))?;
-        let made = self.made_from(node)?.ok_or_else(|| bad(format!("{} is not made from a prototype", t.name)))?;
+        let made = self.made_from(node)?.ok_or_else(|| bad(format!("{} is a plain shape, at the size it was read. The library has no part for it yet, so it has no values to change here.", t.name)))?;
         let all = self.protos_of(project)?;
         let r = all.resolve(&made.proto).map_err(bad)?;
         let mine = protos::overrides(graph, node)?;

@@ -1,6 +1,6 @@
 //! Change what some records hold, in the whole history of a ledger, and keep
 //! everything else: ids, revisions, the time of every save, relationships,
-//! and what each past save saw (ADR 0196).
+//! and what each past save saw (ADR 0198).
 //!
 //! `migrate` replays a ledger through `apply`, which gives every record the
 //! time of the move. That is right for a one-time change of form, and wrong

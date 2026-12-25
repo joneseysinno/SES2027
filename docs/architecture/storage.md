@@ -2,7 +2,7 @@
 
 The ledger is the only store of records. The bytes of outside files are in
 `<SES_DATA_DIR>/files`, named by hash ([files.md](files.md),
-[ADR 0196](../decisions/0196-file-bytes-live-beside-the-ledger.md)). JSON is a generated view (API bodies,
+[ADR 0198](../decisions/0198-file-bytes-live-beside-the-ledger.md)). JSON is a generated view (API bodies,
 exports), never stored ([ADR 0036](../decisions/0036-json-is-never-a-store.md)).
 The desktop keeps one value outside it, the server URL, in
 `%APPDATA%\SES\server.url`.

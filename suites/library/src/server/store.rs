@@ -364,7 +364,7 @@ impl Record for DocNode {
 }
 
 /// That a file is held. Its bytes are in the file store under `sha256`
-/// (ADR 0196). Records from before that hold the bytes themselves until
+/// (ADR 0198). Records from before that hold the bytes themselves until
 /// `ses-server files move` has run.
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
 pub(super) struct BlobNode {

@@ -1,4 +1,4 @@
-//! The file store beside the ledger (ADR 0196): opening it, and
+//! The file store beside the ledger (ADR 0198): opening it, and
 //! `ses-server files …`, `backup` and `restore`. The commands run with the
 //! server stopped.
 

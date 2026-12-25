@@ -1,7 +1,7 @@
 # 0004 All SES data goes through infinite-db
 
 Status: Accepted 2026-12-04 (aj). Phase 1 done 2026-12-04. The bytes of
-outside files have since moved out: [ADR 0196](0196-file-bytes-live-beside-the-ledger.md).
+outside files have since moved out: [ADR 0198](0198-file-bytes-live-beside-the-ledger.md).
 
 Context: SES stored its graph in ruvector-graph (in-memory maps plus one
 redb commit per write, so `apply` was only atomic while the process lived,
