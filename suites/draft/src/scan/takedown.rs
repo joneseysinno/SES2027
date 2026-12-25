@@ -533,6 +533,23 @@ impl<'a> Takedown<'a> {
         out
     }
 
+    /// The longest span of a bay's members, between the middles of what holds
+    /// them up, ft; `None` when more than a tenth of them lack a support at
+    /// either end.
+    pub(crate) fn span_ft(&self, id: &ThingId) -> Option<f64> {
+        let bay = self.bays.iter().find(|b| b.id == *id)?;
+        let a = 1 - bay.span;
+        let n = ((bay.at.hi[a] - bay.at.lo[a]) / STEP).ceil().max(1.0) as usize;
+        let spans: Vec<f64> = (0..n)
+            .filter_map(|k| {
+                let h = self.holds(bay, bay.at.lo[a] + (k as f64 + 0.5) * (bay.at.hi[a] - bay.at.lo[a]) / n as f64);
+                let ends = h.first()?.0 - bay.at.lo[bay.span] <= EAVE && bay.at.hi[bay.span] - h.last()?.0 <= EAVE;
+                h.windows(2).map(|w| w[1].0 - w[0].0).reduce(f64::max).filter(|_| ends)
+            })
+            .collect();
+        (spans.len() * 10 >= n * 9).then(|| spans.into_iter().reduce(f64::max)).flatten()
+    }
+
     /// The lines that hold `bay` up at `t` across it, in order along its
     /// span, each a group of lines that are one support.
     fn holds(&self, bay: &Bay, t: f64) -> Vec<(f64, Vec<&Line>)> {

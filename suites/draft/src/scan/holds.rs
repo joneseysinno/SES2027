@@ -173,7 +173,12 @@ impl Rule<'_> {
     fn framing(&self, f: Option<&ThingId>) -> Vec<ThingId> {
         let below = f.and_then(|f| self.down.below(f));
         // Joists make a roof too, up on walls that no floor stands on.
-        let roof = |t: &Thing| prop(t, "plan") == Some("roof") || !is_header(t) && self.open_above(&t.id);
+        let roof = |t: &Thing| match prop(t, "plan") {
+            Some("roof") => true,
+            // A floor's own joists.
+            Some("floor") => false,
+            _ => !is_header(t) && self.open_above(&t.id),
+        };
         let bay = |t: &Thing| self.down.bays.iter().find(|b| b.id == t.id);
         self.model
             .things

@@ -1988,7 +1988,7 @@ impl DraftService {
             }
             None => ("piece", self.built_piece(p, id, &pick.piece)?),
         };
-        let part = crate::scan::model::drawn_id(&pick.piece).1.then_some("header");
+        let part = crate::scan::model::part_of(&pick.piece).1;
         let mut ops: Vec<Op> = self
             .graph
             .edges_at(&id, Some(kinds::PICK))?
@@ -2085,7 +2085,7 @@ impl DraftService {
                 if model.get(&t).is_none() {
                     continue;
                 }
-                let t = if e.attr("part") == Some("header") { crate::scan::model::header_id(&t) } else { t };
+                let t = crate::scan::model::piece_id(t, e.attr("part"));
                 if e.attr("show") == Some("true") { p.show.insert(t) } else { p.hide.insert(t) };
             }
         }
@@ -2241,7 +2241,7 @@ impl DraftService {
     }
 
     pub(super) fn drawn_from_model(&self, p: &Principal, project: NodeRef, id: NodeRef, saved: &ses_system_store::Saved) -> SesResult<crate::scan::sheets::Drawn> {
-        use crate::scan::model::{HEADER, SAID, header_id};
+        use crate::scan::model::{HEADER, SAID, header_id, joists_id};
         use crate::scan::place::over_opening;
         let none = || SesError::NotFound(format!("\"{}\" is not drawn in the 3D model yet, and the structural sheets are drawn from that. Check its finds and press Done.", self.scan_rec(id).map(|r| r.name).unwrap_or_default()));
         let root = Self::model_id(saved).ok_or_else(none)?;
@@ -2250,7 +2250,7 @@ impl DraftService {
         let verified = self.verified_in(project, &sub)?;
         let (model, solved) = super::takedown::for_sheets(self.graph.as_ref(), project, &sub, &at)?;
         let mut out = crate::scan::sheets::Drawn { picks: self.picks(id, &saved.model)?, ..crate::scan::sheets::Drawn::of(model, solved) };
-        out.unchecked = sub.things.iter().filter(|t| t.props.get(super::propose::PROPOSED).is_some_and(|s| s == "unchecked") && !verified.contains_key(&t.id)).flat_map(|t| [t.id.clone(), header_id(&t.id)]).collect();
+        out.unchecked = sub.things.iter().filter(|t| t.props.get(super::propose::PROPOSED).is_some_and(|s| s == "unchecked") && !verified.contains_key(&t.id)).flat_map(|t| [t.id.clone(), header_id(&t.id), joists_id(&t.id)]).collect();
         let review = self.review_of(id)?.review;
         let gone: std::collections::BTreeSet<NodeRef> = review.finds.iter().filter(|f| f.status == Status::Rejected).map(|f| f.id).collect();
         let put = |out: &mut crate::scan::sheets::Drawn, key: NodeRef, tid: ThingId, node: NodeRef| -> SesResult<bool> {

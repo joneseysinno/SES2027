@@ -1871,6 +1871,28 @@ pub(super) fn sloped(graph: &dyn Graph, project: NodeRef, sub: &ses_system::Mode
     Ok(out)
 }
 
+/// The joists each floor of a drawn model is made of (ADR 0208), read from
+/// the members its assembly lays out.
+pub(super) fn joists(graph: &dyn Graph, project: NodeRef, sub: &ses_system::Model, solved: &ses_system::Solved) -> SesResult<BTreeMap<ThingId, crate::scan::model::Joists>> {
+    let mut out = BTreeMap::new();
+    let mut lib = None;
+    for (i, t) in sub.things.iter().enumerate().filter(|(_, t)| t.kind.as_str().starts_with("floor") && t.kind.as_str() != "floor/deck") {
+        let (Ok(node), Some(pose)) = (t.id.as_str().parse::<NodeRef>(), solved.poses.get(i)) else { continue };
+        let Some(from) = protos::made_from(graph, node)? else { continue };
+        let protos = &match &mut lib {
+            Some(l) => l,
+            none => none.insert(library::library(graph, project)?),
+        }
+        .protos;
+        let Ok(r) = protos.resolve(&library::base(&from.proto)) else { continue };
+        let values = ses_system::values_in(&r, &protos::overrides(graph, node)?, Some(t.body.sizes()));
+        if let Some(j) = drawn::floor_joists(&r, &values, &t.body, pose) {
+            out.insert(t.id.clone(), j);
+        }
+    }
+    Ok(out)
+}
+
 /// A generic element's prototype (ADR 0110): drafted with no system yet.
 pub(crate) fn is_generic(proto: &ProtoRef) -> bool {
     proto.as_str().starts_with("generic/")
