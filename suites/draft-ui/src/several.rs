@@ -1,4 +1,4 @@
-//! Several things picked at once (ADR 0204): which ones a click, a dragged
+//! Several things picked at once (ADR 0205): which ones a click, a dragged
 //! box or a list means, the bar that says what is picked, and the panel that
 //! changes what they share. The window holds the picks and runs the commands.
 

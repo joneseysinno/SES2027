@@ -227,7 +227,7 @@ pub fn Dock(left: bool, title: String, on_close: EventHandler<()>, children: Ele
 pub fn TreeList(
     groups: Vec<Group>,
     picked: String,
-    /// Several picked at once (ADR 0204), or none.
+    /// Several picked at once (ADR 0205), or none.
     several: Vec<String>,
     /// Each click adds one.
     adding: bool,

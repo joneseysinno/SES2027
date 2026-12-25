@@ -336,7 +336,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     // A system being followed, or a new one or an assembly being gathered.
     let mut walking = use_signal(|| None::<Walking>);
     let mut gather = use_signal(|| None::<Gather>);
-    // Several picked at once (ADR 0204): two or more, or none. `picked` is
+    // Several picked at once (ADR 0205): two or more, or none. `picked` is
     // then the last of them. `adding`: each click adds one, without a key.
     let mut several = use_signal(Vec::<String>::new);
     let mut adding = use_signal(|| false);
@@ -2684,7 +2684,7 @@ const DOCK_JS: &str = r#"
     if (one) c.dispatchEvent(new PointerEvent("pointerup", { clientX: one.x, clientY: one.y, pointerId: 0 }));
   });
   const full = function () { return c.closest(".dw3-full"); };
-  // Several at once (ADR 0204): with Shift or Ctrl held, or while picking
+  // Several at once (ADR 0205): with Shift or Ctrl held, or while picking
   // several is on, a click adds what it lands on and a drag draws a box.
   let band = null, tap = null;
   const picks = function () { const at = c.closest("[data-several]"); return at && /^(pull|look|)$/.test(out() || "") ? at.dataset.several : ""; };
