@@ -8,7 +8,7 @@ use serde::Deserialize;
 use ses_calc_ui::SketchView;
 use ses_criteria::{
     Adoption, BuildingSurface, SeismicSnapshot, DesignCriteria, LiveLoadOccupancy, LoadType, RiskCategory, SheetPod,
-    SiteClass, SoilSource, SurfaceKind, SurfaceLoad, WindExposure, apply_presumptive_soil,
+    SiteClass, SoilSource, SurfaceKind, SurfaceLoad, apply_presumptive_soil,
     evaluate_building_loads, evaluate_site_sheet, evaluate_snow, soil_class_label,
 };
 use ses_criteria::seismic_motion::TypedMotion;
@@ -143,15 +143,6 @@ fn site_class_choices() -> Vec<Choice> {
     ]
 }
 
-/// ASCE 7 26.7.3 exposure categories.
-fn exposure_choices() -> Vec<Choice> {
-    vec![
-        Choice::new("B", "B").about("Urban and suburban areas, wooded areas, or other terrain with many closely spaced obstructions the size of houses or larger."),
-        Choice::new("C", "C").about("Open terrain with scattered obstructions, generally under 30 ft high, and every site that is not B or D."),
-        Choice::new("D", "D").about("Flat, unobstructed areas and water surfaces: mud flats, salt flats, unbroken ice, shorelines."),
-    ]
-}
-
 pub(super) fn status_commands(save: ProjectCriteriaSave) -> Element {
     save.status_bar()
 }
@@ -166,11 +157,24 @@ pub(super) fn project_picker(
     rsx! {
         Pod { collapsible: true, stack: true, title: "Project",
             ProjectSelect { value: save.picked, active_only: true }
+            if save.project_id().is_empty() {
+                p { class: "muted", "Choose a project first. What you type below is kept in it, and nothing is worked until then." }
+            }
         }
     }
 }
 
+/// Work the sheet again when its criteria are swapped as a whole: another
+/// project picked on the page, or an old revision restored.
 pub(super) fn use_history_restore(save: ProjectCriteriaSave, generation: Signal<u64>) {
+    let project = save.project_id();
+    // The sheet's memo still holds the last project's document until it runs
+    // again, and picking a project is not an edit that would run it.
+    use_effect(use_reactive!(|project| {
+        if !project.is_empty() {
+            bump_generation(generation);
+        }
+    }));
     if let Some(HistoryRestore(mut restore)) = try_use_context::<HistoryRestore>() {
         use_effect(move || {
             let Some(entry) = restore() else {
@@ -198,6 +202,10 @@ pub fn DesignCriteriaWorkbench() -> Element {
 }
 
 pub(super) const SHEET_CSS: &str = r#"
+/* A figure's table has a column for every surface: twelve in load case B. */
+.code-table { overflow-x: auto; }
+.code-table table { font-size: 11px; }
+.code-table table th, .code-table table td { padding: 2px 3px; white-space: nowrap; }
 .sheet-pod table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .sheet-pod td { padding: 4px 8px; border-bottom: 1px solid var(--line, #ddd); vertical-align: top; }
 .sheet-pod td.sym { width: 64px; font-style: italic; }
@@ -571,29 +579,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                     }
                 }
             }
-            Pod { collapsible: true, stack: true, title: "Wind",
-                Inputs {
-                    EngineerInput { label: "Basic wind speed V", unit: "mph", value: Some(c.wind_site.wind_speed_mph),
-                        uses: save.uses("/wind_site/wind_speed_mph"),
-                        on_value: num(|cr, v| cr.wind_site.wind_speed_mph = v) }
-                    EngineerInput {
-                        label: "Exposure category",
-                        choice: Some(c.wind_site.wind_exposure.id().to_string()),
-                        choices: exposure_choices(),
-                        summary: "The ground roughness upwind of the site, in each wind direction; use the one that gives the highest wind loads.",
-                        refs: vec![Citation::new("ASCE 7", "26.7", "Exposure")],
-                        uses: save.uses_choice("/wind_site/wind_exposure", &exposure_choices()),
-                        on_choice: move |v: String| {
-                            save.edit(|cr| cr.wind_site.wind_exposure = WindExposure::from_id(&v));
-                            bump_generation(generation);
-                        },
-                    }
-                    EngineerInput { label: "Topographic factor Kzt", value: Some(c.wind_site.kzt),
-                        uses: save.uses("/wind_site/kzt"),
-                        summary: "1.0 unless the site is on a hill, ridge or escarpment. Fill from coordinates proposes it from the terrain.",
-                        on_value: num(|cr, v| cr.wind_site.kzt = v) }
-                }
-            }
+            {super::wind_inputs::site_wind_pod(super::wind_inputs::Entry { save, generation }, &c, &ses_criteria::wind_inputs::code_values(&c), false)}
             Pod { collapsible: true, stack: true, title: "Seismic",
                 p { class: "muted", "Look the values up for the address, Risk Category and site class above in the adopted edition, or type them. A lookup replaces what is typed. ASCE 7-16 works SDS and SD1 from SS and S1; ASCE 7-22 needs SDS and SD1 (or SMS and SM1) from the ASCE Hazard Tool." }
                 Commands {

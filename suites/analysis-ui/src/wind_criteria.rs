@@ -10,8 +10,9 @@
 //! Each pressure names the building parts it acts on (shown under its label).
 
 use dioxus::prelude::*;
+use ses_calc::work::WorkSection;
 use ses_calc_ui::SketchView;
-use ses_criteria::{evaluate_wind_building, evaluate_wind_cc};
+use ses_criteria::{SheetPod, evaluate_wind_building, evaluate_wind_cc};
 use ses_ui::{Banner, EmptyState, Page, Pod, Tone, Wide, use_action, use_page_generation, use_project_scope, use_sheet};
 use suite_analysis::dto::REVIEW_NOTICE;
 
@@ -19,7 +20,8 @@ use super::criteria_save::use_project_criteria;
 use super::design_criteria::{
     SHEET_CSS, SheetPodView, project_picker, status_commands, use_history_restore,
 };
-use super::wind_inputs::{Entry, areas_pod, blocks_pod, building_pod, components_pod, method_inputs, rare_site_pods, wind_pod};
+use super::result_views::ResultTable;
+use super::wind_inputs::{Entry, areas_pod, blocks_pod, building_pod, components_pod, building_wind_pod, method_inputs, site_wind_pod};
 
 #[component]
 pub fn WindBuildingCriteriaWorkbench() -> Element {
@@ -29,6 +31,7 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
     let generation = use_page_generation();
     use_history_restore(save, generation);
     let preview = use_sheet(generation, move || evaluate_wind_building(&save.criteria()));
+    let sections = use_sheet(generation, move || ses_criteria::wind_sections(ses_criteria::WIND_BUILDING_ID, &save.criteria()))();
     let sheet = preview().ok();
     let c = save.criteria();
     let asce = c.frame().edition_id("ASCE 7");
@@ -51,10 +54,10 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            {wind_pod(entry, &c, &code, &["gcpi", "kd", "gust", "ke", "edge_a_ft"])}
+            {site_wind_pod(entry, &c, &code, true)}
             {building_pod(entry, &c, &code)}
+            {building_wind_pod(entry, &c, &code, &["gcpi", "kd", "gust"])}
             {method_inputs(entry, &c, &code)}
-            {rare_site_pods(entry, &c)}
             {blocks_pod(entry, &c, true)}
         }
         super::result_views::ResultsPage {
@@ -75,11 +78,41 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
                         }
                     }
                     for pod in s.pods.iter() {
-                        Pod { collapsible: true, stack: true, key: "{pod.id}", title: pod.title.clone(),
-                            SheetPodView { pod: pod.clone() }
-                        }
+                        WindPod { key: "{pod.id}", pod: pod.clone(), section: sections.iter().find(|x| x.pod == pod.id).cloned() }
                     }
                 },
+            }
+        }
+    }
+}
+
+/// One pod of a wind sheet: the code's figure and tables, then its values.
+#[component]
+fn WindPod(pod: SheetPod, section: Option<WorkSection>) -> Element {
+    rsx! {
+        Pod { collapsible: true, stack: true, title: pod.title.clone(),
+            if let Some(section) = section {
+                CodeFigure { section }
+            }
+            SheetPodView { pod }
+        }
+    }
+}
+
+/// The code's figure and tables for one pod, over its values.
+#[component]
+fn CodeFigure(section: WorkSection) -> Element {
+    rsx! {
+        Wide {
+            for v in section.views.iter() {
+                p { class: "muted", key: "{v.id}", "{v.title}" }
+                SketchView { sketch: v.sketch.clone() }
+            }
+            for t in section.tables.iter() {
+                p { class: "muted", "{t.title}" }
+                div { class: "code-table",
+                    ResultTable { head: t.head.clone(), rows: t.rows.clone() }
+                }
             }
         }
     }
@@ -95,6 +128,7 @@ pub fn WindCcCriteriaWorkbench() -> Element {
     let generation = use_page_generation();
     use_history_restore(save, generation);
     let preview = use_sheet(generation, move || evaluate_wind_cc(&save.criteria()));
+    let sections = use_sheet(generation, move || ses_criteria::wind_sections(ses_criteria::WIND_CC_ID, &save.criteria()))();
     let sheet = preview().ok();
     let c = save.criteria();
     let asce = c.frame().edition_id("ASCE 7");
@@ -117,11 +151,11 @@ pub fn WindCcCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            {wind_pod(entry, &c, &code, &["gcpi", "kd_cc", "ke", "edge_a_ft"])}
+            {site_wind_pod(entry, &c, &code, true)}
             {building_pod(entry, &c, &code)}
+            {building_wind_pod(entry, &c, &code, &["gcpi", "kd_cc"])}
             {components_pod(entry, &c)}
             {areas_pod(entry, &c, &code, sheet.as_ref().map(|s| s.pods.as_slice()).unwrap_or_default())}
-            {rare_site_pods(entry, &c)}
             {blocks_pod(entry, &c, false)}
         }
         super::result_views::ResultsPage {
@@ -134,17 +168,8 @@ pub fn WindCcCriteriaWorkbench() -> Element {
                     if !s.notes.is_empty() {
                         Banner { tone: Tone::Warn, message: s.notes.join(" ") }
                     }
-                    for v in s.views.iter() {
-                        Pod { collapsible: true, stack: true, key: "{v.id}", title: v.title.clone(),
-                            Wide {
-                                SketchView { sketch: v.sketch.clone() }
-                            }
-                        }
-                    }
                     for pod in s.pods.iter() {
-                        Pod { collapsible: true, stack: true, key: "{pod.id}", title: pod.title.clone(),
-                            SheetPodView { pod: pod.clone() }
-                        }
+                        WindPod { key: "{pod.id}", pod: pod.clone(), section: sections.iter().find(|x| x.pod == pod.id).cloned() }
                     }
                 },
             }

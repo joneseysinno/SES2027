@@ -246,6 +246,7 @@ pub fn work_with(i: &WoodBeamInput, r: &WoodBeamResult, steps: Vec<WorkStep>) ->
         t.steps = steps.iter().enumerate().filter(|(_, s)| s.title.starts_with(starts.as_str())).map(|(k, s)| s.number(k)).collect();
     }
     Work {
+        sections: Vec::new(),
         steps,
         figures: figs,
         key,

@@ -27,7 +27,7 @@ use ses_calc::work::{SUMMARY_KEY_ROWS, Work, WorkStep};
 use crate::audit;
 use crate::doc::{HALF, Meta, Report, label_of, shown_value, load_list_html, table_input_html, worst_each};
 use crate::textbook::{Textbook, commentary, sources_html, step_matches};
-use crate::svg::view_html_for;
+use crate::svg::{view_html, view_html_for};
 use crate::{OptionSheet, esc, math};
 
 /// What a node of the result graph is. In reading order.
@@ -448,7 +448,14 @@ const FIT: &str = r#"<style>@page{size:letter;margin:.45in .5in}
 .one-page.tight .fig .cap,.one-page.tight .fig figcaption{display:inline;margin-right:.6em}
 .one-page.tight .in3{grid-template-columns:repeat(4,1fr)}
 .top2{display:grid;grid-template-columns:2fr 3fr;gap:0 14px}
-.one-page h2{margin:9px 0 4px}</style><script>(function(){
+.one-page h2{margin:9px 0 4px}
+.more{break-before:page;max-width:7.5in}
+@media print{.more{padding:0!important}}
+.code-fig{break-inside:avoid}
+.code-fig .fig svg{max-height:2.15in;width:auto;max-width:100%}
+.code-fig table{font-size:9.5px;margin:2px 0}
+.code-fig h2{margin-top:10px}.code-fig h3{margin:5px 0 2px}.code-fig .fig{margin:3px 0}
+.code-fig td,.code-fig th{padding:1.5px 4px}</style><script>(function(){
 var p=document.querySelector('.one-page');if(!p)return;
 var tall=10*96,wide=7.5*96;
 p.style.boxSizing='border-box';p.style.minHeight='0';p.style.padding='0';
@@ -658,9 +665,52 @@ pub fn page(s: &Sheet, slice: &Slice) -> String {
         r.notes("Notes", s.warnings);
     }
     if slice.one_page {
+        r.after(&more_pages(s, &work, slice));
         r.after(FIT);
+    } else if slice.shows(Kind::Tables) {
+        // The pictures print with the steps that use them.
+        for x in work.sections.iter().filter(|x| !x.tables.is_empty()) {
+            r.h2(&x.title);
+            for t in &x.tables {
+                r.h3(&t.title);
+                r.step_table(t);
+            }
+        }
     }
     r.finish()
+}
+
+/// The code's figures and tables, on pages after the summary. Each figure
+/// stays with its tables; as many go on a page as fit.
+fn more_pages(s: &Sheet, work: &Work, slice: &Slice) -> String {
+    if work.sections.is_empty() || !slice.shows(Kind::Figures) {
+        return String::new();
+    }
+    let body = Report::fragment(|r| {
+        for x in &work.sections {
+            r.raw(r#"<section class="code-fig">"#).h2(&x.title);
+            if !x.note.is_empty() {
+                r.para(&x.note);
+            }
+            let two = x.views.len() > 1;
+            if two {
+                r.raw(r#"<div class="pair">"#);
+            }
+            for v in &x.views {
+                r.raw(&if two { view_html_for(v, &HALF) } else { view_html(v) });
+            }
+            if two {
+                r.raw("</div>");
+            }
+            for t in &x.tables {
+                r.h3(&t.title);
+                r.step_table(t);
+            }
+            r.raw("</section>");
+        }
+    });
+    let title = if s.meta.title.is_empty() { &s.meta.method } else { &s.meta.title };
+    format!(r#"<div class="page more"><h1>{}</h1><p class="sub">{} — figures and tables of the code</p>{}</div>"#, esc(title), esc(&s.meta.method), body)
 }
 
 fn parts<'a>(r: &mut Report, list: impl Iterator<Item = &'a (String, String)>) {

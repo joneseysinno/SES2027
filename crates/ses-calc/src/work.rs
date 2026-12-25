@@ -316,6 +316,22 @@ pub struct StepTable {
     pub rows: Vec<Vec<String>>,
 }
 
+/// A figure of the code drawn for this sheet, with the table that goes with
+/// it. They follow the summary on pages of their own, and stand with their
+/// pod on the screen.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct WorkSection {
+    /// The sheet pod it belongs to.
+    pub pod: String,
+    pub title: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub views: Vec<crate::sketch::View>,
+    #[serde(default)]
+    pub tables: Vec<StepTable>,
+}
+
 /// One check as the calc package prints it: what is there, what is allowed,
 /// the combination that governs and the clause it comes from (ADR 0148).
 /// Numbers, not text, so the electronic audit can divide them again.
@@ -392,6 +408,10 @@ pub struct Work {
     /// (shear, moment and deflection).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagram: Option<View>,
+    /// The code's figures and tables for this sheet. The summary is one page
+    /// and these follow it: only a criteria sheet has them (aj, 2026-12-25).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<WorkSection>,
     /// Numbers worked out again another way, for the electronic audit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub second: Vec<SecondLook>,
