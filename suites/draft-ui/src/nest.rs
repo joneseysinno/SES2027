@@ -73,10 +73,10 @@ pub enum Role {
     Roof,
     Floor,
     Wall,
+    Opening,
     Beam,
     Post,
     Footing,
-    Opening,
     Detail,
     Other,
 }
@@ -220,6 +220,8 @@ pub fn groups(tree: Tree, things: &[DrawnThingDto], pulled: &[(String, String)])
         Tree::Assemblies => by_role(things.iter().filter(|t| role(t).level() == Tree::Assemblies)),
         Tree::Members => {
             let mut out = by_role(things.iter().filter(|t| role(t).level() == Tree::Members));
+            // There are the most of these, and they push the beams off the list.
+            out.sort_by_key(|g| g.name == Role::Opening.name());
             if !pulled.is_empty() {
                 let rows = pulled.iter().map(|(key, name)| Row { key: key.clone(), name: name.clone(), note: String::new(), flag: false }).collect();
                 out.push(Group { name: "Shapes you pulled".into(), system: None, rows });
@@ -326,7 +328,7 @@ pub(crate) mod tests {
         let names = |t| groups(t, &all, &[("piece-1".into(), "W10x22".into())]).into_iter().map(|g| (g.name.clone(), g.keys().join(" "))).collect::<Vec<_>>();
         let two = |l: &[(&str, &str)]| l.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
         assert_eq!(names(Tree::Assemblies), two(&[("Roofs", "R"), ("Walls", "W1")]));
-        assert_eq!(names(Tree::Members), two(&[("Doors and windows", "D"), ("Beams", "B"), ("Footings", "F"), ("Shapes you pulled", "piece-1")]));
+        assert_eq!(names(Tree::Members), two(&[("Beams", "B"), ("Footings", "F"), ("Doors and windows", "D"), ("Shapes you pulled", "piece-1")]));
         // Down the load path: roof, opening, beam, footing.
         assert_eq!(names(Tree::Systems), two(&[("Bearing", "W1"), ("Lateral", "W1"), ("In no system yet", "R D B F")]));
         let few = matching(groups(Tree::Members, &all, &[]), "b");
