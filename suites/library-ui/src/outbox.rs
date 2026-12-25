@@ -237,7 +237,7 @@ mod tests {
     fn a_batch_is_one_page_in_the_order_drawn() {
         let s = |name: &str, page, state| Sending {
             name: name.into(),
-            item: Item { filing: NodeRef::new(57, 1), page, change: Change { mark: NodeRef::new(88, 1), what: What::Remove } },
+            item: Item { filing: NodeRef::new(57, 1), page, change: Change { mark: NodeRef::new(90, 1), what: What::Remove } },
             state,
         };
         let items = [s("a", 1, State::Landed(3)), s("b", 2, State::Waiting), s("c", 1, State::Waiting), s("d", 2, State::Refused("no".into())), s("e", 2, State::Waiting)];

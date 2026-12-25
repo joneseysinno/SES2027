@@ -18,8 +18,8 @@ The read port is `ses_ports::CatalogRead`.
 | 58 `catalog_product` | designation, page | content address of (document, designation) |
 | 59 `catalog_value` | name, amount, unit | content address of (product, name) |
 | 60 `catalog_use` | the choice | content address of the thing |
-| 88 `sheet_mark` | one mark: kind, points, words, color, width, removed | picked at random by the screen |
-| 89 `sheet_scales` | the scaled areas of one page | content address of (filing, page) |
+| 90 `sheet_mark` | one mark: kind, points, words, color, width, removed | picked at random by the screen |
+| 91 `sheet_scales` | the scaled areas of one page | content address of (filing, page) |
 
 Edges, all written by this suite:
 

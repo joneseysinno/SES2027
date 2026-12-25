@@ -196,11 +196,11 @@ mod tests {
     #[test]
     fn changes_on_their_way_show_at_once_and_undo_takes_them_back() {
         let me = NodeRef::new(1, 1);
-        let id = NodeRef::new(88, 5);
+        let id = NodeRef::new(90, 5);
         let stored = vec![MarkDto { id, shape: arrow(1.0), author: me, made_ms: 0 }];
         let moved = Change { mark: id, what: What::Edit(MarkEdit { points: Some(arrow(7.0).points), ..Default::default() }) };
         let red = Change { mark: id, what: What::Edit(MarkEdit { color: Some("#000000".into()), ..Default::default() }) };
-        let added = Change { mark: NodeRef::new(88, 6), what: What::Add(arrow(3.0)) };
+        let added = Change { mark: NodeRef::new(90, 6), what: What::Add(arrow(3.0)) };
         let seen = lay_over(&stored, [&moved, &red, &added], me, 1);
         assert_eq!(seen.len(), 2);
         assert_eq!((seen[0].shape.points[0][0], seen[0].shape.color.as_str()), (7.0, "#000000"));
