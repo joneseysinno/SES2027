@@ -128,6 +128,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
                 passes_on: crate::wind_views::building_table(c, &s),
                 diagram: own_items(s.views.clone()).into_iter().next(),
                 second: crate::wind_audit::building_second(c, &s, &plain),
+                sections: crate::wind_figures::building_sections(c, &s, &plain),
                 ..Default::default()
             };
             (out.pods, out.views, out.notes) = (s.pods, own_items(s.views), s.notes);
@@ -147,6 +148,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
                 passes_on: crate::wind_views::components_table(c, &s).or_else(|| crate::wind_audit::cc_passes_on(c, &s)),
                 diagram: s.views.first().cloned(),
                 second: crate::wind_audit::cc_second(c, &s, &plain),
+                sections: crate::wind_figures::cc_sections(c, &s, &plain),
                 ..Default::default()
             };
             (out.pods, out.views, out.notes) = (s.pods, own_items(s.views), s.notes);
@@ -231,7 +233,7 @@ pub fn criteria_work(method: &str, c: &DesignCriteria) -> Option<Result<Criteria
         let wind = matches!(method, crate::WIND_BUILDING_ID | crate::WIND_CC_ID);
         if wind {
             (out.work.basis, out.work.checks, out.work.passes_on) = (settled.basis, settled.checks, settled.passes_on);
-            out.work.second = settled.second;
+            (out.work.second, out.work.sections) = (settled.second, settled.sections);
         }
         // The second picture of the one page: the spectrum, or the deepest drift.
         let deepest = out

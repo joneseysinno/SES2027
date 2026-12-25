@@ -12,7 +12,7 @@ use crate::site::DesignCriteria;
 use crate::wind_building::{WindBuildingSheet, fmt, setup};
 use crate::wind_cc::WindCcSheet;
 
-fn value(pods: &[SheetPod], key: &str) -> Option<f64> {
+pub(crate) fn value(pods: &[SheetPod], key: &str) -> Option<f64> {
     pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key).and_then(|l| l.value)
 }
 
@@ -47,6 +47,26 @@ pub(crate) fn profile(c: &DesignCriteria, frame: &Frame) -> Option<View> {
     Some(View { id: "wind-profile".into(), title: "Velocity pressure with height at this site".into(), sketch: Sketch { items, ..Default::default() } })
 }
 
+/// The house cut open: inside pressure on every wall and the roof, all out
+/// or all in, as Table 26.13-1 gives it with both signs.
+pub(crate) fn inside(c: &DesignCriteria, pods: &[SheetPod], sheet: &str) -> Option<View> {
+    let gcpi = value(pods, &format!("{sheet}/gcpi"))?;
+    let kind = c.wind_building.enclosure.replace('_', " ");
+    let mut items = vec![Item::Line { a: [-4.0, 0.0], b: [64.0, 0.0], stroke: Stroke::Ground }];
+    for (x, sign, name) in [(0.0, 1.0, "out"), (34.0, -1.0, "in")] {
+        let at = |u: f64, v: f64| [x + u, v];
+        items.push(Item::Region { id: format!("house-{name}"), points: vec![at(0.0, 0.0), at(26.0, 0.0), at(26.0, 11.0), at(13.0, 17.0), at(0.0, 11.0)], fill: Fill::Structure });
+        items.push(label(&format!("gcpi-{name}"), at(13.0, 5.5), format!("GCpi {}{}", if sign > 0.0 { "+" } else { "−" }, fmt(gcpi))));
+        // From inside, each arrow ends (or starts) at the surface.
+        for (i, (u, v, nu, nv)) in [(0.0, 8.5, -1.0, 0.0), (26.0, 8.5, 1.0, 0.0), (6.5, 14.0, -0.42, 0.91), (19.5, 14.0, 0.42, 0.91)].into_iter().enumerate() {
+            let (len, inner) = (3.0, at(u - nu * 3.0, v - nv * 3.0));
+            let (tip, dir) = if sign > 0.0 { (at(u, v), [nu * len, nv * len]) } else { (inner, [-nu * len, -nv * len]) };
+            items.push(Item::Arrow { id: format!("in-{name}-{i}"), at: tip, dir, text: String::new(), input: None });
+        }
+    }
+    Some(View { id: "wind-inside".into(), title: format!("Inside pressure, {kind}: both signs are tried"), sketch: Sketch { items, ..Default::default() } })
+}
+
 /// One face pressure: the arrow points at the surface when it pushes and
 /// away from it when it pulls. `n` is the way out of the surface.
 fn push(id: &str, at: [f64; 2], n: [f64; 2], p: f64, reach: f64, name: &str) -> Item {
@@ -60,7 +80,7 @@ fn push(id: &str, at: [f64; 2], n: [f64; 2], p: f64, reach: f64, name: &str) -> 
 }
 
 /// A block cut along the wind, with the pressure on each face.
-fn faces(b: &Block, pods: &[SheetPod], dir: &str) -> Option<View> {
+pub(crate) fn faces(b: &Block, pods: &[SheetPod], dir: &str) -> Option<View> {
     let p = |zone: &str| value(pods, &format!("wind_building/{}/{dir}/{zone}", b.id));
     let along = if dir == "ns" { b.width } else { b.length };
     let (e, r) = (b.eave_ft, b.ridge_ft());
@@ -76,19 +96,28 @@ fn faces(b: &Block, pods: &[SheetPod], dir: &str) -> Option<View> {
     let pick = |a: &str, b: &str| p(a).map(|v| (v, a.to_string())).or_else(|| p(b).map(|v| (v, b.to_string())));
     let word = |k: &str| match k {
         "ww" | "lw" => "wall".to_string(),
-        "r0" => "roof, to h/2".to_string(),
-        "r1" => "roof, h/2 to h".to_string(),
         z => format!("zone {}", z.trim_start_matches('z')),
     };
     let (ww, lw) = if p("z5").is_some() { (pick("z5", "z5"), pick("z6", "z6")) } else { (pick("z1", "ww"), pick("z4", "lw")) };
-    for (id, at, n, v) in [
-        ("ww", [0.0, e * 0.5], [-1.0, 0.0], ww),
-        ("lw", [along, e * 0.5], [1.0, 0.0], lw),
-        ("rw", [along * 0.25, roof_y], [-nx, ny], pick("z2", "r0")),
-        ("rl", [along * 0.75, roof_y], [nx, ny], pick("z3", "r1")),
-    ] {
-        if let Some((v, k)) = v {
-            items.push(push(&format!("{id}-{}-{dir}", b.id), at, n, v, reach, &word(&k)));
+    let mut on = vec![("ww", [0.0, e * 0.5], [-1.0, 0.0], ww.map(|(v, k)| (v, word(&k)))), ("lw", [along, e * 0.5], [1.0, 0.0], lw.map(|(v, k)| (v, word(&k))))];
+    if p("r0").is_some() {
+        // Strips by distance from the windward edge.
+        let h = value(pods, &format!("wind_building/{}/h", b.id)).unwrap_or(r);
+        for (k, name, from, to) in [("r0", "0 to h/2", 0.0, 0.5 * h), ("r1", "h/2 to h", 0.5 * h, h), ("r2", "h to 2h", h, 2.0 * h), ("r3", "beyond 2h", 2.0 * h, f64::MAX)] {
+            let at = (from + to.min(along)) / 2.0;
+            let y = if gable { e + (r - e) * at.min(along - at) / mid } else { r };
+            let n = if at < mid { [-nx, ny] } else { [nx, ny] };
+            on.push((k, [at, y], n, p(k).map(|v| (v, name.to_string()))));
+        }
+    } else {
+        let windward = p("rw").map(|v| (v, "slope, pushing".to_string())).or_else(|| p("z2").map(|v| (v, word("z2"))));
+        let leeward = p("rl").map(|v| (v, "slope".to_string())).or_else(|| p("z3").map(|v| (v, word("z3"))));
+        on.push(("rw", [along * 0.25, roof_y], [-nx, ny], windward));
+        on.push(("rl", [along * 0.75, roof_y], [nx, ny], leeward));
+    }
+    for (id, at, n, v) in on {
+        if let Some((v, name)) = v {
+            items.push(push(&format!("{id}-{}-{dir}", b.id), at, n, v, reach, &name));
         }
     }
     let name = if dir == "ns" { "north-south" } else { "east-west" };
@@ -100,7 +129,7 @@ fn faces(b: &Block, pods: &[SheetPod], dir: &str) -> Option<View> {
 }
 
 /// An open porch roof: suction above, the wall's push below.
-fn porch(b: &Block, net: Option<f64>) -> View {
+pub(crate) fn porch(b: &Block, net: Option<f64>) -> View {
     let (e, r) = (b.eave_ft, b.ridge_ft());
     let run = b.run_ft().max(1.0);
     let h = r + run * 0.35;
@@ -121,8 +150,10 @@ fn porch(b: &Block, net: Option<f64>) -> View {
 pub(crate) fn building_pictures(c: &DesignCriteria, s: &WindBuildingSheet, frame: &Frame) -> Vec<(String, View)> {
     let mut out = Vec::new();
     for pod in &s.pods {
-        if pod.id == "common" {
+        if pod.id == "site" {
             out.extend(profile(c, frame).map(|v| (pod.title.clone(), v)));
+        } else if pod.id == "common" {
+            out.extend(inside(c, &s.pods, "wind_building").map(|v| (pod.title.clone(), v)));
         } else if pod.id == "totals" {
             out.extend(s.views.iter().map(|v| (pod.title.clone(), v.clone())));
         }
@@ -182,8 +213,12 @@ fn openings(c: &DesignCriteria, pods: &[SheetPod]) -> Vec<View> {
 pub(crate) fn cc_pictures(c: &DesignCriteria, s: &WindCcSheet, frame: &Frame) -> Vec<(String, View)> {
     let mut out = Vec::new();
     for pod in &s.pods {
-        if pod.id == "common" {
+        if pod.id == "site" {
             out.extend(profile(c, frame).map(|v| (pod.title.clone(), v)));
+            continue;
+        }
+        if pod.id == "common" {
+            out.extend(inside(c, &s.pods, "wind_cc").map(|v| (pod.title.clone(), v)));
             continue;
         }
         if pod.id == "components" {

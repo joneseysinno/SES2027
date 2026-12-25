@@ -1,6 +1,6 @@
 {
   "method": "wind_cc_criteria",
-  "version": "9.0.0",
+  "version": "10.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -116,7 +116,7 @@
       "notes": [],
       "pods": [
         {
-          "id": "common",
+          "id": "site",
           "lines": [
             {
               "cite": {
@@ -186,6 +186,45 @@
               "cite": {
                 "edition": "ASCE 7-22",
                 "key": "asce-7-22",
+                "loc": "Table 26.9-1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_cc/ke",
+              "label": "Ground elevation factor",
+              "source": "sea level",
+              "symbol": "Ke",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.8",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind_cc/kzt",
+              "label": "Topographic factor",
+              "source": "Site criteria",
+              "symbol": "Kzt",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "notes": [],
+          "title": "Wind at the site (Ch. 26)"
+        },
+        {
+          "id": "common",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
                 "loc": "Table 26.6-1",
                 "verify": false
               },
@@ -219,7 +258,7 @@
             "Pressures are the worst sign of internal pressure: + pushes on the surface, − pulls it off.",
             "The whole building (shear, overturning, the roof diaphragm) is on Wind (MWFRS)."
           ],
-          "title": "Wind on components and cladding"
+          "title": "Building factors for cladding (end of Ch. 26)"
         },
         {
           "id": "cc-b1",

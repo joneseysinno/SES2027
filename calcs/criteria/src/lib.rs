@@ -16,8 +16,9 @@ use ses_calc::work::Work;
 use ses_calc::{Inputs, Method, MethodVersion, Outcome};
 
 /// The two wind sheets are ahead by one for ADR 0155 (the push on sloped
-/// roofs, sloped-roof C&C) and one for ADR 0167 (parapets in the shear).
-const WIND_VERSION: u32 = DESIGN_CRITERIA_VERSION + 2;
+/// roofs, sloped-roof C&C) and one for ADR 0167 (parapets in the shear)
+/// and one for the steep-roof Cp of Fig. 27.3-1 in the directional shear.
+const WIND_VERSION: u32 = DESIGN_CRITERIA_VERSION + 3;
 
 /// The snow sheet names the width of the leeward surcharge as a quantity, so
 /// roof framing can follow it (ADR 0169). No number changes.

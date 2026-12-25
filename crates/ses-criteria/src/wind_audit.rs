@@ -61,10 +61,14 @@ const LOW_RISE_FT: f64 = 60.0;
 /// Steepest roof the low-rise C&C figures cover, degrees (Fig. 30.3-2).
 const STEEPEST_DEG: f64 = 45.0;
 
-/// The limits of the envelope procedure, for the blocks that use it.
+/// The limits of the envelope procedure for the blocks that use it, and the
+/// least shear of the directional one, which has no height limit.
 pub(crate) fn building_checks(c: &DesignCriteria, s: &WindBuildingSheet, frame: &Frame) -> Vec<CheckRow> {
     let low: Vec<(&Block, f64)> = s.blocks.iter().filter(|w| w.envelope).filter_map(|w| c.building.blocks.iter().find(|b| b.id == w.id && !b.porch).map(|b| (b, w.h))).collect();
+    let floor = s.blocks.iter().filter(|w| !w.envelope).filter_map(|w| c.building.blocks.iter().find(|b| b.id == w.id && !b.porch).map(|b| (b, w)));
+    let floor = floor.flat_map(|(b, w)| [(w.least[0], w.shear_ns, "north-south"), (w.least[1], w.shear_ew, "east-west")].map(|(least, v, dir)| (least, v, format!("{}, {dir}", b.name))));
     [
+        limit(frame, "Directional: least shear of the code", "Vmin", "V", "kips", "27.1.5", floor),
         limit(frame, "Low-rise: mean roof height", "h", "limit", "ft", "26.2", low.iter().map(|(b, h)| (*h, LOW_RISE_FT, b.name.clone()))),
         limit(frame, "Low-rise: height against least width", "h", "Lmin", "ft", "26.2", low.iter().map(|(b, h)| (*h, least_dimension(c, b).0, b.name.clone()))),
     ]
@@ -150,7 +154,7 @@ pub(crate) fn building_second(c: &DesignCriteria, s: &WindBuildingSheet, frame: 
         for (dir, name, wind, sheet) in [("ns", "north-south", Axis::Y, w.shear_ns), ("ew", "east-west", Axis::X, w.shear_ew)] {
             let p = |z: &str| value(&s.pods, &k(&format!("{dir}/{z}")));
             let p_line = |f: &str| value(&s.pods, &k(f));
-            for z in ["rw", "rl", "z2", "z3", "z2E", "z3E", "r0", "r1", "r2", "r3"] {
+            for z in ["rw", "rwn", "rl", "z2", "z3", "z2E", "z3E", "r0", "r1", "r2", "r3"] {
                 worst = worst.min(p(z).unwrap_or(0.0));
             }
             let (wall, roof) = seen(b, wind);

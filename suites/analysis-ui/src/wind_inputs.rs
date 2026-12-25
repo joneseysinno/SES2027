@@ -333,17 +333,15 @@ fn exposure_side(e: Entry, label: &'static str, now: Option<WindExposure>, set: 
     }
 }
 
-/// Every wind value in one list, in the order a hand calculation takes
-/// them. A factor the code gives shows in its box, and is typed straight
-/// over. `factors` are the ones this sheet uses.
-pub(super) fn wind_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, factors: &[&'static str]) -> Element {
+/// The site's wind values, the first part of Chapter 26: what is the same
+/// for any building there. Site criteria and both wind sheets show this one
+/// list, and it is one set of values. `elevation` is left out where the page
+/// asks for it elsewhere.
+pub(super) fn site_wind_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, elevation: bool) -> Element {
     let save = e.save;
     let hill = c.wind_building.topography;
-    let wb = &c.wind_building;
-    let kinds = enclosures(c);
     rsx! {
-        Pod { collapsible: true, stack: true, title: "Wind inputs",
-            p { class: "muted", "Grey values come from the code. Type over any of them." }
+        Pod { collapsible: true, stack: true, title: "Wind at the site (ASCE 7 Ch. 26)",
             Inputs {
                 EngineerInput { label: "Basic wind speed V", unit: "mph", value: Some(c.wind_site.wind_speed_mph),
                     summary: "3-second gust at 33 ft for this Risk Category, from the adopted edition's map.",
@@ -352,19 +350,39 @@ pub(super) fn wind_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64
                     on_value: move |v: Option<f64>| if let Some(v) = v { e.edit(|c| c.wind_site.wind_speed_mph = v) } }
                 EngineerInput { label: "Exposure category",
                     choice: Some(c.wind_site.wind_exposure.id().to_string()), choices: exposures(None),
+                    summary: "The ground roughness upwind of the site. Use the one that gives the highest wind loads, or give each direction its own below.",
                     refs: asce("26.7", "Exposure"),
                     uses: save.uses_choice("/wind_site/wind_exposure", &exposures(None)),
                     on_choice: move |v: String| e.edit(|c| c.wind_site.wind_exposure = WindExposure::from_id(&v)) }
-                EngineerInput { label: "Ground elevation", unit: "ft", value: c.site.elevation_ft, optional: true, placeholder: "sea level",
-                    summary: "Above sea level. Thinner air lowers the pressure through Ke.",
-                    refs: asce("26.9", "Ground elevation factor"),
-                    uses: save.uses("/site/elevation_ft"),
-                    on_value: move |v: Option<f64>| e.edit(|c| c.site.elevation_ft = v) }
                 EngineerInput { label: "Topographic factor Kzt", value: Some(c.wind_site.kzt), disabled: hill.is_some(),
-                    summary: "1.0 unless the site is on a hill, ridge or escarpment. A hill entered below is worked instead.",
+                    summary: "1.0 unless the site is on a hill, ridge or escarpment. A hill entered below is worked instead; Fill from coordinates on Site criteria proposes one from the terrain.",
                     refs: asce("26.8", "Topographic effects"),
                     uses: save.uses("/wind_site/kzt"),
                     on_value: move |v: Option<f64>| if let Some(v) = v { e.edit(|c| c.wind_site.kzt = v) } }
+                if elevation {
+                    EngineerInput { label: "Ground elevation", unit: "ft", value: c.site.elevation_ft, optional: true, placeholder: "sea level",
+                        summary: "Above sea level. Thinner air lowers the pressure through Ke.",
+                        refs: asce("26.9", "Ground elevation factor"),
+                        uses: save.uses("/site/elevation_ft"),
+                        on_value: move |v: Option<f64>| e.edit(|c| c.site.elevation_ft = v) }
+                }
+                {factor(e, c, code, "ke")}
+            }
+        }
+        {rare_site_pods(e, c)}
+    }
+}
+
+/// The end of Chapter 26, which is about the building: how it is shaped,
+/// how stiff it is and how open. `factors` are the ones this sheet uses.
+pub(super) fn building_wind_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, factors: &[&'static str]) -> Element {
+    let save = e.save;
+    let wb = &c.wind_building;
+    let kinds = enclosures(c);
+    rsx! {
+        Pod { collapsible: true, stack: true, title: "Building wind factors (end of Ch. 26)",
+            p { class: "muted", "Grey values come from the code. Type over any of them." }
+            Inputs {
                 EngineerInput { label: "Enclosure", choice: Some(wb.enclosure.clone()), choices: kinds.clone(),
                     summary: "How open the building's walls are. It sets the internal pressure coefficient GCpi on both wind sheets.",
                     refs: vec![Citation::new("ASCE 7", "26.12", "Enclosure classification"), Citation::new("ASCE 7", "Table 26.13-1", "Internal pressure coefficient")],
@@ -419,7 +437,7 @@ fn factor(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, field: &'s
 }
 
 /// Site conditions few projects have, folded until one is used.
-pub(super) fn rare_site_pods(e: Entry, c: &DesignCriteria) -> Element {
+fn rare_site_pods(e: Entry, c: &DesignCriteria) -> Element {
     let from = c.wind_building.exposure_from;
     let hill = c.wind_building.topography;
     let t = hill.unwrap_or_default();
@@ -482,7 +500,7 @@ pub(super) fn method_inputs(e: Entry, c: &DesignCriteria, code: &BTreeMap<String
         Torsion::Exempt => "exempt",
     };
     rsx! {
-        Pod { collapsible: true, stack: true, title: "Method",
+        Pod { collapsible: true, stack: true, title: "Procedure (Ch. 27 and 28)",
             Inputs {
                 EngineerInput { label: "MWFRS method", choice: Some(if wb.method == WindMethod::Directional { "directional" } else { "auto" }.to_string()), choices: methods.clone(),
                     uses: save.uses_choice("/wind_building/method", &methods),
@@ -495,6 +513,7 @@ pub(super) fn method_inputs(e: Entry, c: &DesignCriteria, code: &BTreeMap<String
                         "exempt" => Torsion::Exempt,
                         _ => Torsion::Auto,
                     }) }
+                {factor(e, c, code, "edge_a_ft")}
                 {least_dimension(e, c, code)}
             }
         }
@@ -534,7 +553,7 @@ pub(super) fn blocks_pod(e: Entry, c: &DesignCriteria, mwfrs: bool) -> Element {
         TableColumn::new("enclosure", "Enclosure", CellKind::Choice(kinds)).about("For a part unlike the rest, such as a carport or a barn bay."),
     ];
     if mwfrs {
-        columns.push(TableColumn::new("cpw", "Roof Cp, windward", CellKind::optional()).about("Directional method, wind across a ridge at 10° or more. Read it from Fig. 27.3-1: positive pushes down, negative lifts. Those rows are not in the code library yet."));
+        columns.push(TableColumn::new("cpw", "Roof Cp, windward", CellKind::optional()).about("Directional method, wind across a ridge at 10° or more. Blank: read from Fig. 27.3-1 for a gable or hip. A single slope needs yours. Positive pushes down, negative lifts."));
         columns.push(TableColumn::new("cpl", "Roof Cp, leeward", CellKind::optional()).about("The same figure's leeward slope, usually negative."));
     }
     let blank = BlockWindEntry::default();
@@ -592,7 +611,7 @@ pub(super) fn areas_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f6
     let wb = &c.wind_building;
     let refs = || asce("26.2", "Effective wind area");
     rsx! {
-        Pod { collapsible: true, stack: true, title: "Framing and cladding",
+        Pod { collapsible: true, stack: true, title: "Framing and cladding (Ch. 30)",
             p { class: "muted", "Walls, roof and overhangs are worked for every part in every zone. These set the areas they are averaged over." }
             Inputs {
                 EngineerInput { label: "Cladding effective wind area", unit: "ft²", value: Some(wb.cc_area_ft2),
@@ -615,6 +634,7 @@ pub(super) fn areas_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f6
                     choices: vec![Choice::new("full", "Full").about("Conservative."), Choice::new("cut", "10% lower").about("The wall figure's note for roofs of 10° or less.")],
                     refs: asce("Fig. 30.3-1", "Walls, h ≤ 60 ft"),
                     on_choice: move |v: String| e.edit(|c| c.wind_building.wall_reduction = v == "cut") }
+                {factor(e, c, code, "edge_a_ft")}
                 {least_dimension(e, c, code)}
             }
         }
