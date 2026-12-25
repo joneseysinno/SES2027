@@ -1,6 +1,8 @@
 # Storage: SES on the infinite-db ledger
 
-The ledger is the only store. JSON is a generated view (API bodies,
+The ledger is the only store of records. The bytes of outside files are in
+`<SES_DATA_DIR>/files`, named by hash ([files.md](files.md),
+[ADR 0198](../decisions/0198-file-bytes-live-beside-the-ledger.md)). JSON is a generated view (API bodies,
 exports), never stored ([ADR 0036](../decisions/0036-json-is-never-a-store.md)).
 The desktop keeps one value outside it, the server URL, in
 `%APPDATA%\SES\server.url`.
@@ -100,3 +102,11 @@ Two body encodings (both behind the same CBOR envelope):
   owned by `ses-criteria`, `ses-calc` and calculators that keep growing:
   the record carries its key names once, values refer to them by number,
   and serde defaults read older copies.
+
+## Changing old records and keeping their time
+
+`migrate` gives every record the time of the move. `ses_graph::rewrite` does
+not: it carries every claim over with its own revision, then records each past
+save again, so `history` and `as_of` answer as before. It compares the new
+ledger with the old, claim by claim and save by save, before it takes the old
+one's place. `ses-server files move` uses it.

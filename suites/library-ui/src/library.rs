@@ -1,5 +1,6 @@
 //! The office catalog: documents any project can file.
 
+use dioxus::html::FileData;
 use dioxus::prelude::*;
 use ses_ports::client::ApiError;
 use ses_ui::{
@@ -10,7 +11,7 @@ use ses_ui::{
 use suite_library::client;
 use suite_library::dto::*;
 
-use crate::files::{matches_doc, media_of, size_of};
+use crate::files::{matches_doc, media_of, send, size_of};
 
 #[component]
 pub fn LibraryPage() -> Element {
@@ -20,29 +21,24 @@ pub fn LibraryPage() -> Element {
     let mut title = use_signal(String::new);
     let mut tags = use_signal(String::new);
     let mut query = use_signal(String::new);
-    let mut picked = use_signal(|| None::<(String, Vec<u8>)>);
+    let mut picked = use_signal(|| None::<FileData>);
+    let sent = use_signal(|| None::<u64>);
 
-    let read_files = move |list: Vec<dioxus::html::FileData>| {
-        let Some(file) = list.into_iter().next() else {
-            return;
-        };
-        spawn(async move {
-            let name = file.name();
-            match file.read_bytes().await {
-                Ok(bytes) => picked.set(Some((name, bytes.to_vec()))),
-                Err(e) => action.fail(format!("Could not read the file: {e}")),
-            }
-        });
+    let mut read_files = move |list: Vec<FileData>| {
+        if let Some(file) = list.into_iter().next() {
+            picked.set(Some(file));
+        }
     };
 
     let upload = {
         let api = api.clone();
         move |_| {
             let api = api.clone();
-            let Some((name, bytes)) = picked.peek().clone() else {
+            let Some(file) = picked.peek().clone() else {
                 action.fail("Choose a file first.");
                 return;
             };
+            let name = file.name();
             let meta = UploadMeta {
                 media: media_of(&name).to_string(),
                 filename: name,
@@ -53,7 +49,8 @@ pub fn LibraryPage() -> Element {
                 note: String::new(),
             };
             action.run(async move {
-                client::upload_shared(&api, &meta, bytes).await?;
+                let transfer = send(&api, &file, sent).await?;
+                client::upload_shared(&api, &meta, &transfer).await?;
                 picked.set(None);
                 title.set(String::new());
                 tags.set(String::new());
@@ -68,7 +65,7 @@ pub fn LibraryPage() -> Element {
             subtitle: "Manufacturer catalogs and other files live here once. A project files the same document instead of keeping its own copy.".to_string(),
             {action.error()}
             Pod { title: "Add a catalog",
-                p { class: "muted", "Up to 32 MB. The file is shared, so any project can file it and size from its products." }
+                p { class: "muted", "Any kind of file, up to 1 GB. The file is shared, so any project can file it and size from its products." }
                 EngineerInput { label: "Title", text: title(),
                     placeholder: "Uses the file name if you leave this blank",
                     on_text: move |t| title.set(t) }
@@ -77,10 +74,12 @@ pub fn LibraryPage() -> Element {
                     on_text: move |t| tags.set(t) }
                 Commands {
                     input { r#type: "file",
-                        accept: ".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv",
                         onchange: move |e| read_files(e.files()) }
-                    if let Some((name, _)) = picked() {
-                        span { class: "muted", "{name}" }
+                    if let Some(file) = picked() {
+                        span { class: "muted", "{file.name()} · {size_of(file.size())}" }
+                    }
+                    if let Some(percent) = sent() {
+                        span { class: "muted", "Sending, {percent}%" }
                     }
                     Button { primary: true, busy: action.busy(), onclick: upload, "Add to library" }
                 }

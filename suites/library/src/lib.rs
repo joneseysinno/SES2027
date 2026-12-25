@@ -20,7 +20,13 @@ pub mod server;
 pub use meta::LibrarySuite;
 
 /// The largest file the library will store.
-pub const MAX_FILE_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// The largest file one request may carry. A larger one goes in pieces.
+pub const MAX_DIRECT_BYTES: usize = 64 * 1024 * 1024;
+
+/// The pieces a client sends. A whole number of [`ses_ports::blobs::PIECE_UNIT`].
+pub const PIECE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Change-feed keys. Screens open a filing or a document under these.
 pub mod keys {
