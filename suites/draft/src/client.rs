@@ -597,6 +597,11 @@ pub async fn new_built(api: &ApiClient, project: NodeRef, body: &NewBuilt) -> Re
     api.post(&format!("{}/built", drawn(project)), body).await
 }
 
+/// Mirror, array, align, trim or extend what is drawn.
+pub async fn edit_drawn(api: &ApiClient, project: NodeRef, body: &EditRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/edit", drawn(project)), body).await
+}
+
 /// A system in the order something passes through it.
 pub async fn follow_system(api: &ApiClient, project: NodeRef, system: &ses_ports::SystemFunction) -> Result<FollowDto, ApiError> {
     api.get(&format!("{}/follow?system={}", drawn(project), enc(system.id()))).await

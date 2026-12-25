@@ -38,7 +38,7 @@ use ses_system::{
     ThingId, Type, Use, ValueOf, kind_node, values_in, values_of,
 };
 
-use crate::Store;
+use crate::{Saved, Store};
 use ses_units::Length;
 
 use crate::types::{load_type, save_type, type_node};
@@ -699,6 +699,48 @@ pub(crate) fn of_edge(thing: NodeRef, proto: &ProtoRef, version: u64) -> Edge {
     }
 }
 
+/// Save `model`, where some things are new copies of saved ones: each is
+/// made from the same prototype, at the same version, with the same values
+/// set. `copies`: a copy's id in `model`, and what it is a copy of. Answers
+/// what was saved and each copy's node, in that order.
+#[allow(clippy::too_many_arguments)]
+pub fn save_copies(
+    store: &Store<'_>,
+    graph: &dyn Graph,
+    who: &Principal,
+    project: NodeRef,
+    saved: &Saved,
+    model: &ses_system::Model,
+    copies: &[(ThingId, NodeRef)],
+) -> SesResult<(Saved, Vec<NodeRef>)> {
+    graph.declare(SPACES)?;
+    let mut from = Vec::new();
+    for (_, of) in copies {
+        from.push((made_from(graph, *of)?, overrides(graph, *of)?));
+    }
+    let mut nodes = Vec::new();
+    let done = store.save_then(who, project, saved.revision, saved.root.as_ref(), model, &saved.flows, |ids| {
+        let mut ops = Vec::new();
+        for ((key, _), (made, set)) in copies.iter().zip(&from) {
+            let node = *ids.get(key).ok_or_else(|| invalid(format!("{key} was not saved")))?;
+            nodes.push(node);
+            ops.extend(made.iter().map(|m| Op::LinkAs(of_edge(node, &m.proto, m.pinned))));
+            for (name, text) in set {
+                ops.extend(set_value(node, name, text)?);
+            }
+        }
+        Ok(ops)
+    })?;
+    Ok((done, nodes))
+}
+
+/// The ops that set value `name` on the thing at `node`.
+fn set_value(node: NodeRef, name: &str, text: &str) -> SesResult<[Op; 2]> {
+    let v = value_node(node, name);
+    let e = edge(kinds::VALUE_ON, vec![Endpoint::new("value", v), Endpoint::new("thing", node)], &[("name", name.to_string())]);
+    Ok([Op::put_cbor(v, &ValueRec { name: name.to_string(), text: text.to_string() })?, Op::LinkAs(e)])
+}
+
 /// The values set on thing `thing` (its overrides), by name.
 pub fn overrides(graph: &dyn Graph, thing: NodeRef) -> SesResult<BTreeMap<String, String>> {
     let mut out = BTreeMap::new();
@@ -809,25 +851,12 @@ pub fn set_values(
         if r.param(name).is_none() {
             return Err(invalid(format!("{} has no value {name}", made.proto)));
         }
-        let v = value_node(node, name);
-        let e = edge(
-            kinds::VALUE_ON,
-            vec![Endpoint::new("value", v), Endpoint::new("thing", node)],
-            &[("name", name.clone())],
-        );
         match text {
-            Some(text) => {
-                ops.push(Op::put_cbor(
-                    v,
-                    &ValueRec {
-                        name: name.clone(),
-                        text: text.clone(),
-                    },
-                )?);
-                ops.push(Op::LinkAs(e));
-            }
+            Some(text) => ops.extend(set_value(node, name, text)?),
             None => {
+                let v = value_node(node, name);
                 if graph.get(&v)?.is_some() {
+                    let e = edge(kinds::VALUE_ON, vec![Endpoint::new("value", v), Endpoint::new("thing", node)], &[("name", name.clone())]);
                     ops.push(Op::Unlink(e.id));
                     ops.push(Op::Delete { node: v });
                 }

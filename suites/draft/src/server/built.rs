@@ -81,6 +81,30 @@ pub(super) fn take_out(t: &mut Thing, root: Option<ThingId>) {
     t.props.remove(BROUGHT);
 }
 
+/// The design `t` of `model` again, as a new one named `name` whose thing is
+/// `id`: a document of its own from here on.
+pub(super) fn again(model: &Model, t: &Thing, id: &ThingId, name: String) -> SesResult<Vec<Thing>> {
+    let mut design = things::from_things(&t.id, model).map_err(SesError::Internal)?;
+    design.name = name;
+    let mut l = things::to_things(&design, id, t.parent.as_ref(), &Default::default());
+    super::design::stamp_new(&mut l[0]);
+    l[0].props.extend(t.props.get_key_value(LOW).map(|(k, v)| (k.clone(), v.clone())));
+    // Its parts are named by their marks, and so are the next copy's.
+    let own: std::collections::BTreeSet<ThingId> = l.iter().skip(1).map(|t| t.id.clone()).collect();
+    let rename = |x: &mut ThingId| {
+        if own.contains(x) {
+            *x = ThingId::new(format!("{id}:{}", x.as_str().trim_start_matches("new:")));
+        }
+    };
+    for t in &mut l {
+        rename(&mut t.id);
+        t.parent.iter_mut().for_each(rename);
+        t.place.iter_mut().for_each(|p| rename(&mut p.on));
+        t.rels.iter_mut().for_each(|r| rename(&mut r.to));
+    }
+    Ok(l)
+}
+
 impl DraftService {
     /// Its document, and the picture of it.
     fn built_scene(&self, model: &Model, t: &Thing) -> SesResult<Scene> {

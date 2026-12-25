@@ -23,4 +23,4 @@ Context: designs made with Block, Rod, Sketch, Member, Hole and Relate, drawings
 ## Not done
 
 * A load goes to such an assembly as one body. Its parts have no calculations of their own.
-* Mirror, array, align, offset, trim and extend.
+* Mirror, array, align, offset, trim and extend: see 0202.

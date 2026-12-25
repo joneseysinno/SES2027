@@ -4809,6 +4809,301 @@ mod built {
     }
 }
 
+/// Mirror, array, align, trim and extend (ADR 0202).
+mod edits {
+    use super::*;
+    use crate::drawn::openings;
+    use ses_ports::SystemFunction;
+    use ses_system::ThingId;
+
+    struct Job {
+        w: World,
+        p: Principal,
+        project: NodeRef,
+    }
+
+    impl Job {
+        fn new() -> Job {
+            let w = world();
+            ses_system::import_seeds(&*w.graph).unwrap();
+            ses_system_store::protos::seed(&*w.graph).unwrap();
+            let (_, p, project) = job(&w);
+            Job { w, p, project }
+        }
+
+        fn now(&self) -> DrawnDto {
+            self.w.draft.drawn_model(&self.p, self.project).unwrap()
+        }
+
+        /// Draw flat at `z`; answers the new thing.
+        fn add(&self, proto: &str, points: &[[f64; 2]], z: f64) -> String {
+            use ses_view::lvec::LVec3;
+            let q = ses_units::length::Q_PER_IN as f64;
+            let plane = ses_view::DrawPlane { zero: LVec3::from_q(glam::DVec3::new(0.0, 0.0, z * q)), u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] };
+            self.drawn(DrawRequest { revision: 0, proto: proto.into(), on: String::new(), outline: proto.starts_with("roof"), points: points.to_vec(), plane: Some(plane) })
+        }
+
+        fn drawn(&self, body: DrawRequest) -> String {
+            let had = self.now();
+            let d = self.w.draft.draw(&self.p, self.project, DrawRequest { revision: had.revision, ..body }).unwrap();
+            d.things.iter().find(|t| had.things.iter().all(|o| o.id != t.id)).unwrap().id.clone()
+        }
+
+        fn door(&self, wall: &str, along: f64) -> String {
+            self.drawn(DrawRequest { revision: 0, proto: "opening/door-3068".into(), on: wall.into(), outline: false, points: vec![[along, 0.0]], plane: None })
+        }
+
+        fn edit(&self, things: &[&str], edit: Edit) -> Result<DrawnDto, String> {
+            let body = EditRequest { revision: self.now().revision, things: things.iter().map(|s| s.to_string()).collect(), edit };
+            self.w.draft.edit_drawn(&self.p, self.project, body).map_err(|e| e.to_string())
+        }
+
+        /// The edit, and the ids it made.
+        fn made(&self, things: &[&str], edit: Edit) -> (DrawnDto, Vec<String>) {
+            let had = self.now();
+            let d = self.edit(things, edit).unwrap();
+            let new = d.things.iter().filter(|t| had.things.iter().all(|o| o.id != t.id)).map(|t| t.id.clone()).collect();
+            (d, new)
+        }
+
+        /// Low and high corner of a thing in the model, inches.
+        fn at(&self, id: &str) -> ([f64; 3], [f64; 3]) {
+            let saved = self.w.draft.system().load(&self.p, self.project).unwrap();
+            let sub = crate::drawn::sub_model(&saved.model, &DraftService::model_id(&saved).unwrap());
+            let s = ses_system::solve(&sub, &self.w.draft.kind_library());
+            assert!(s.flags.is_empty(), "{:?}", s.flags);
+            let i = sub.index(&ThingId::new(id)).unwrap();
+            let q = ses_units::length::Q_PER_IN as f64;
+            let (lo, hi) = crate::drawn::world_box(&s.poses[i], [0.0; 3], s.bodies[i].sizes().map(|l| l.quanta() as f64));
+            (lo.map(|v| (v / q * 100.0).round() / 100.0), hi.map(|v| (v / q * 100.0).round() / 100.0))
+        }
+
+        fn doors(&self, wall: &str) -> Vec<f64> {
+            let saved = self.w.draft.system().load(&self.p, self.project).unwrap();
+            openings::in_wall(&saved.model, &ThingId::new(wall)).iter().map(|o| o.x[0].to_in_f64()).collect()
+        }
+
+        fn undo(&self) -> DrawnDto {
+            self.w.draft.undo(&self.p, self.project).unwrap()
+        }
+    }
+
+    const WALL: &str = "wall/wood-2x6-16";
+
+    fn thing(id: &str) -> Across {
+        Across::Thing(id.into())
+    }
+
+    #[test]
+    fn a_mirror_image_is_a_wall_of_its_own_with_its_door_the_other_way_round() {
+        let j = Job::new();
+        let wall = j.add(WALL, &[[0.0, 0.0], [240.0, 0.0]], 0.0);
+        j.door(&wall, 40.0);
+        let from = j.doors(&wall)[0];
+        let party = j.add("generic/wall", &[[300.0, -60.0], [300.0, 200.0]], 0.0);
+        let mid = (j.at(&party).0[0] + j.at(&party).1[0]) / 2.0;
+        let was = j.at(&wall);
+        let p = j.now().revision;
+        let set = SetValuesRequest { revision: p, set: vec![("height".into(), Some("10'".into()))] };
+        j.w.draft.set_thing_values(&j.p, j.project, &wall, set).unwrap();
+
+        let (d, new) = j.made(&[&wall], Edit::Mirror { across: thing(&party), keep: true });
+        assert_eq!(new.len(), 2, "the wall and its door");
+        let copy = d.things.iter().find(|t| new.contains(&t.id) && t.proto.as_deref() == Some(WALL)).expect("made from the same type").id.clone();
+        let there = j.at(&copy);
+        assert!((there.0[0] - (2.0 * mid - was.1[0])).abs() < 0.02 && (there.1[0] - (2.0 * mid - was.0[0])).abs() < 0.02, "{there:?}");
+        assert_eq!((there.0[1], there.1[1]), (was.0[1], was.1[1]));
+        assert_eq!(there.1[2], 120.0, "its own height came too");
+        assert_eq!(j.doors(&copy), [240.0 - from - 38.0]);
+        assert_eq!(j.doors(&wall), [from]);
+        // On its own: the first can go, and one undo takes back one edit.
+        assert!(d.notes[0].contains("mirror"), "{:?}", d.notes);
+        assert_eq!(j.undo().things.len(), 3);
+        assert_eq!(j.w.draft.redo(&j.p, j.project).unwrap().things.len(), 5);
+
+        // Across a line beside it, moved: the other face out, so the door is
+        // still where it was seen.
+        let door = |id: &str| j.now().things.iter().find(|t| t.kind == "filler/door" && t.on.as_deref() == Some(id)).map(|t| j.at(&t.id)).unwrap();
+        let seen = door(&wall);
+        j.edit(&[&wall], Edit::Mirror { across: Across::Line([[0.0, 100.0], [200.0, 101.0]]), keep: false }).unwrap();
+        let now = door(&wall);
+        assert_eq!((now.0[0], now.1[0]), (seen.0[0], seen.1[0]));
+        assert!((j.at(&wall).0[1] - (201.0 - was.1[1])).abs() < 0.02);
+        assert!(j.edit(&[&wall], Edit::Mirror { across: thing(&wall), keep: true }).unwrap_err().contains("land on"));
+    }
+
+    #[test]
+    fn an_array_goes_along_across_and_up_to_the_next_level() {
+        let j = Job::new();
+        let wall = j.add(WALL, &[[0.0, 0.0], [0.0, 240.0]], 0.0);
+        let was = j.at(&wall);
+        let (_, new) = j.made(&[&wall], Edit::Array { copies: 3, spacing_in: -48.0, way: Way::Across });
+        let mut x: Vec<f64> = new.iter().map(|id| j.at(id).0[0] - was.0[0]).collect();
+        x.sort_by(f64::total_cmp);
+        assert_eq!(x, [48.0, 96.0, 144.0]);
+        assert_eq!(j.undo().things.len(), 1, "one step");
+
+        let rev = j.now().revision;
+        let d = j.w.draft.add_level(&j.p, j.project, NewLevel { revision: rev, name: "Second".into(), elevation_in: 120.0 }).unwrap();
+        let second = d.levels.iter().find(|l| l.name == "Second").unwrap().id.clone();
+        let (_, new) = j.made(&[&wall], Edit::Array { copies: 1, spacing_in: 120.0, way: Way::Up });
+        assert_eq!(j.at(&new[0]).0, [was.0[0], was.0[1], 120.0]);
+        let _ = second;
+
+        // A door goes along its wall, as far as there is room.
+        let door = j.door(&wall, 30.0);
+        let first = j.doors(&wall)[0];
+        j.edit(&[&door], Edit::Array { copies: 2, spacing_in: 60.0, way: Way::Along }).unwrap();
+        assert_eq!(j.doors(&wall), [first, first + 60.0, first + 120.0]);
+        assert!(j.edit(&[&door], Edit::Array { copies: 1, spacing_in: 200.0, way: Way::Along }).unwrap_err().contains("past the end"));
+        assert!(j.edit(&[&door], Edit::Array { copies: 1, spacing_in: 60.0, way: Way::Up }).is_err());
+        assert!(j.edit(&[&wall], Edit::Array { copies: 0, spacing_in: 60.0, way: Way::Up }).is_err());
+        assert!(j.edit(&[&wall], Edit::Array { copies: 1, spacing_in: 0.0, way: Way::Up }).is_err());
+    }
+
+    #[test]
+    fn a_copied_assembly_is_an_assembly_and_what_stands_on_a_copy_stands_on_the_copy() {
+        let j = Job::new();
+        let wall = j.add(WALL, &[[0.0, 0.0], [120.0, 0.0]], 0.0);
+        let top = j.at(&wall).1[2];
+        // Drawn on the wall's own top.
+        let beam = j.add("generic/beam", &[[0.0, 2.0], [120.0, 2.0]], top);
+        let rev = j.now().revision;
+        let d = j.w.draft.new_assembly(&j.p, j.project, NewDrawnAssembly { revision: rev, name: "Bay".into(), things: vec![wall.clone(), beam.clone()] }).unwrap();
+        let bay = d.assemblies[0].id.clone();
+        let (d, new) = j.made(&[&bay], Edit::Array { copies: 2, spacing_in: 144.0, way: Way::Up });
+        assert_eq!(new.len(), 4);
+        let mut names: Vec<&str> = d.assemblies.iter().map(|a| a.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["Bay", "Bay 2", "Bay 3"]);
+        for a in &d.assemblies {
+            let l: Vec<_> = d.things.iter().filter(|t| t.part_of.as_ref() == Some(&a.id)).collect();
+            assert_eq!(l.len(), 2, "{}", a.name);
+            let (beam, wall) = (l.iter().find(|t| t.kind.contains("beam")).unwrap(), l.iter().find(|t| t.kind.contains("wall")).unwrap());
+            assert!(beam.links.iter().any(|l| l.word == "Bears on" && l.to == wall.id), "{}: {:?}", a.name, beam.links);
+        }
+        let d = j.undo();
+        assert_eq!((d.assemblies.len(), d.things.len()), (1, 2));
+
+        // One of its members stays with the rest.
+        let (d, new) = j.made(&[&wall], Edit::Array { copies: 1, spacing_in: 60.0, way: Way::Across });
+        assert_eq!(d.things.iter().find(|t| t.id == new[0]).unwrap().part_of.as_deref(), Some(bay.as_str()));
+        // And not in a system nobody put it in.
+        assert!(d.things.iter().all(|t| !t.systems.contains(&SystemFunction::bearing())));
+    }
+
+    #[test]
+    fn a_thing_lines_up_and_takes_its_links_as_they_are_there() {
+        let j = Job::new();
+        let a = j.add(WALL, &[[0.0, 0.0], [240.0, 0.0]], 0.0);
+        let b = j.add("generic/wall", &[[0.0, 7.0], [100.0, 7.0]], 0.0);
+        j.edit(&[&b], Edit::Align { to: a.clone(), by: Stop::Near }).unwrap();
+        let (wa, wb) = (j.at(&a), j.at(&b));
+        assert!(wa.0[1] == wb.0[1] || wa.1[1] == wb.1[1], "{wa:?} {wb:?}");
+        assert_eq!(wb.0[0], 0.0, "a wall only goes across itself");
+        j.edit(&[&b], Edit::Align { to: a.clone(), by: Stop::Middle }).unwrap();
+        let (wa, wb) = (j.at(&a), j.at(&b));
+        assert!((wa.0[1] + wa.1[1] - wb.0[1] - wb.1[1]).abs() < 0.05);
+        assert!(j.edit(&[&b], Edit::Align { to: a.clone(), by: Stop::Middle }).unwrap_err().contains("already"));
+        assert!(j.edit(&[&b], Edit::Align { to: b.clone(), by: Stop::Middle }).is_err());
+
+        // A beam on the wall, lined up with something away from it, is not
+        // on the wall any more, and stays as high.
+        let beam = j.add("generic/beam", &[[0.0, 2.0], [100.0, 2.0]], wa.1[2]);
+        let on = |id: &str| j.now().things.iter().find(|t| t.id == id).unwrap().links.iter().filter(|l| l.own && l.word == "Bears on").map(|l| l.to.clone()).collect::<Vec<_>>();
+        assert!(on(&beam).contains(&a));
+        let far = j.add("generic/wall", &[[0.0, 400.0], [100.0, 400.0]], 0.0);
+        let z = j.at(&beam).0[2];
+        j.edit(&[&beam], Edit::Align { to: far.clone(), by: Stop::Middle }).unwrap();
+        assert_eq!(j.at(&beam).0[2], z);
+        assert!(!on(&beam).contains(&a), "{:?}", on(&beam));
+    }
+
+    #[test]
+    fn a_wall_is_cut_back_and_taken_on() {
+        let j = Job::new();
+        let wall = j.add(WALL, &[[0.0, 0.0], [240.0, 0.0]], 0.0);
+        let cross = j.add("generic/wall", &[[180.0, -100.0], [180.0, 100.0]], 0.0);
+        let door = j.door(&wall, 120.0);
+        let (x0, x1) = (j.at(&cross).0[0], j.at(&cross).1[0]);
+        let stands = j.at(&door);
+        let (trim, extend) = (|stop, shorter| Edit::Trim { to: cross.clone(), stop, shorter }, |to: &str, stop| Edit::Extend { to: to.into(), stop });
+
+        assert!(j.edit(&[&wall], extend(&cross, None)).unwrap_err().contains("already"));
+        assert!(j.edit(&[&wall], trim(None, true)).unwrap_err().contains("cut off"), "the door is on the other side");
+        j.edit(&[&wall], trim(None, false)).unwrap();
+        assert_eq!((j.at(&wall).0[0], j.at(&wall).1[0]), (0.0, x0));
+        assert!(j.edit(&[&wall], trim(Some(Stop::Near), false)).unwrap_err().contains("does not reach"));
+        j.edit(&[&wall], extend(&cross, Some(Stop::Far))).unwrap();
+        assert_eq!(j.at(&wall).1[0], x1);
+        j.undo();
+
+        // From its start: the door stays where it stands.
+        let west = j.add("generic/wall", &[[-50.0, -100.0], [-50.0, 100.0]], 0.0);
+        j.edit(&[&wall], extend(&west, None)).unwrap();
+        assert_eq!((j.at(&wall).0[0], j.at(&wall).1[0]), (j.at(&west).1[0], x0));
+        assert_eq!(j.at(&door), stands);
+        // A column has no length to take on.
+        let post = j.add("generic/column", &[[400.0, 0.0]], 0.0);
+        assert!(j.edit(&[&post], extend(&west, None)).unwrap_err().contains("no length"));
+    }
+
+    #[test]
+    fn a_beam_is_taken_on_over_what_holds_it() {
+        let j = Job::new();
+        let post = j.add("generic/column", &[[200.0, 0.0]], 0.0);
+        let top = j.at(&post).1[2];
+        let beam = j.add("generic/beam", &[[0.0, 0.0], [100.0, 0.0]], top);
+        j.edit(&[&beam], Edit::Extend { to: post.clone(), stop: None }).unwrap();
+        assert_eq!(j.at(&beam).1[0], j.at(&post).1[0], "over it, to bear");
+        let d = j.now();
+        assert!(d.things.iter().find(|t| t.id == beam).unwrap().links.iter().any(|l| l.word == "Bears on" && l.to == post));
+        // Cut back again, it no longer follows the post.
+        let short = j.add("generic/wall", &[[60.0, -50.0], [60.0, 50.0]], 0.0);
+        j.edit(&[&beam], Edit::Trim { to: short.clone(), stop: Some(Stop::Near), shorter: true }).unwrap();
+        assert_eq!((j.at(&beam).0[0], j.at(&beam).1[0]), (0.0, j.at(&short).0[0]));
+        assert!(j.now().things.iter().find(|t| t.id == beam).unwrap().links.iter().all(|l| l.to != post), "{:?}", j.at(&beam));
+    }
+
+    #[test]
+    fn a_design_is_copied_with_a_document_of_its_own() {
+        let j = Job::new();
+        let d = j.w.draft.new_built(&j.p, j.project, NewBuilt { revision: j.now().revision, name: "Lug".into() }).unwrap();
+        let id = d.things[0].id.clone();
+        let of = d.things[0].built.unwrap().id;
+        let mut dto = j.w.draft.get_design(&j.p, of).unwrap();
+        for k in 1..=2 {
+            let r = crate::design::Part {
+                id: format!("P{k}"),
+                name: format!("P{k}"),
+                role: String::new(),
+                material: String::new(),
+                group: None,
+                body: crate::design::Body::Block { x: "24\"".into(), y: "8\"".into(), z: "2\"".into() },
+                holes: vec![],
+                place: None,
+                repeat: None,
+                rels: vec![],
+            };
+            dto.design.parts.push(r);
+        }
+        j.w.draft.save_design(&j.p, of, SaveDesign { revision: dto.revision, design: dto.design }).unwrap();
+        let (d, new) = j.made(&[&id], Edit::Array { copies: 2, spacing_in: 60.0, way: Way::Along });
+        assert_eq!(new.len(), 2);
+        let mut names: Vec<String> = d.things.iter().map(|t| t.name.clone()).collect();
+        names.sort();
+        assert_eq!(names, ["Lug", "Lug 2", "Lug 3"]);
+        let was = j.at(&id);
+        for t in d.things.iter().filter(|t| new.contains(&t.id)) {
+            let b = t.built.unwrap();
+            assert!(b.id != of && b.parts == 2, "{b:?}");
+            assert_eq!(j.w.draft.get_design(&j.p, b.id).unwrap().design.parts.len(), 2);
+            assert!([60.0, 120.0].contains(&(j.at(&t.id).0[0] - was.0[0])));
+        }
+        assert!(j.edit(&[&id], Edit::Mirror { across: Across::Line([[0.0, 0.0], [0.0, 90.0]]), keep: true }).unwrap_err().contains("part by part"));
+    }
+}
+
 /// A floor or a roof a person adds on the plans is filled with its members
 /// (ADR 0201): joists the way its bearing walls let them span, trusses at the
 /// set's spacing on the walls, and again when what it is made of changes.
