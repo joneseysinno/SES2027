@@ -1326,11 +1326,11 @@
     },
     "snow": {
       "flat_roof_snow_psf": null,
-      "ground_snow_psf": 64.0,
+      "ground_snow_psf": 46.0,
       "snow_ce": 1.0,
       "snow_ct": 1.2,
       "snow_is": 1.0,
-      "winter_wind_w2": 0.55
+      "winter_wind_w2": 0.35
     },
     "soil": {
       "active_efp_pcf": null,

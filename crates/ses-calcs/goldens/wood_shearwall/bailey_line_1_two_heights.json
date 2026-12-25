@@ -42,7 +42,7 @@
           {
             "load": "seismic",
             "unit": "lb",
-            "value": 2843.51
+            "value": 2247.7
           },
           {
             "load": "earth",
@@ -142,10 +142,10 @@
       },
       "co": null,
       "compression_ratio": 0.2589478171082422,
-      "deflection_seismic_in": 0.06850767862823037,
+      "deflection_seismic_in": 0.052356626819762477,
       "deflection_wind_in": 0.12029627912623647,
       "demand_capacity_ratio": 0.7581924451393963,
-      "drift_ratio": 0.10149285722700796,
+      "drift_ratio": 0.07756537306631478,
       "end_off_in": 3.0,
       "ga_kip_in": 15.0,
       "governing_compression_lb": 4452.697344352249,
@@ -182,14 +182,14 @@
               "spacing_in": 48.0
             },
             "co": null,
-            "compression_ratio": 0.16380348339514056,
-            "deflection_seismic_in": 0.0685076786282304,
+            "compression_ratio": 0.15767451752874145,
+            "deflection_seismic_in": 0.05235662681976245,
             "deflection_wind_in": 0.12029627912623646,
             "demand_capacity_ratio": 0.49299719887955185,
-            "drift_ratio": 0.10149285722700799,
+            "drift_ratio": 0.07756537306631474,
             "end_off_in": 3.0,
             "ga_kip_in": 15.0,
-            "governing_compression_lb": 2022.6397262231535,
+            "governing_compression_lb": 1946.9594684832118,
             "governing_tension_lb": 738.8969684832118,
             "holdown": {
               "device": {
@@ -220,9 +220,9 @@
               {
                 "height_ft": 11.0,
                 "load": "seismic",
-                "moves_in": 0.0685076786282304,
-                "slip_in": 0.007050367364723509,
-                "v_plf": 70.72840372359899,
+                "moves_in": 0.05235662681976245,
+                "slip_in": 0.001412261714808771,
+                "v_plf": 62.665956766607636,
                 "what": "Pier 1",
                 "width_ft": 6.375
               }
@@ -278,34 +278,34 @@
                 "allow_wind_plf": 365.0,
                 "arm_ft": 6.125,
                 "aspect": 1.7254901960784315,
-                "compression_lb": 2022.6397262231535,
-                "compression_seismic_lb": 2022.6397262231535,
+                "compression_lb": 1946.9594684832118,
+                "compression_seismic_lb": 1938.6405467126706,
                 "compression_wind_lb": 1946.9594684832118,
                 "factor": 1.0,
                 "header_seismic_lb": 0.0,
                 "header_wind_lb": 0.0,
                 "index": 0,
-                "move_seismic_in": 0.0685076786282304,
+                "move_seismic_in": 0.05235662681976245,
                 "move_wind_in": 0.12029627912623646,
                 "share_seismic": 1.0,
                 "share_wind": 1.0,
-                "slip_seismic_in": 0.007050367364723509,
+                "slip_seismic_in": 0.001412261714808771,
                 "slip_wind_in": 0.03953641201671998,
-                "stiff_seismic": 6581.650156105872,
+                "stiff_seismic": 7630.275261284228,
                 "stiff_wind": 3464.4117293776776,
-                "takes_seismic_lb": 410.31315210152866,
+                "takes_seismic_lb": 363.5408816922826,
                 "takes_wind_lb": 416.7558404054247,
                 "tension_lb": 738.8969684832118,
-                "tension_seismic_lb": 105.03972622315358,
+                "tension_seismic_lb": 21.040546712670796,
                 "tension_wind_lb": 738.8969684832118,
-                "unit_shear_seismic_plf": 64.36284738847509,
+                "unit_shear_seismic_plf": 57.02602065761295,
                 "unit_shear_wind_plf": 65.37346516163525,
                 "width_ft": 6.375
               }
             ],
-            "plate_ratio": 0.19613476133073005,
+            "plate_ratio": 0.18879606967109933,
             "portal": null,
-            "shear_ratio": 0.24687119546264416,
+            "shear_ratio": 0.21872994224837844,
             "steps": [
               {
                 "check": null,
@@ -332,8 +332,8 @@
                     "title": "ASD combinations with 0.7E"
                   }
                 ],
-                "result": "V_wind = 417 lb; V_seis = 410 lb",
-                "subst": "Method = Segmented; L = 6.38 ft; h = 11.00 ft; W = 695 lb; E = 451 lb; Σb = 6.38 ft",
+                "result": "V_wind = 417 lb; V_seis = 364 lb",
+                "subst": "Method = Segmented; L = 6.38 ft; h = 11.00 ft; W = 695 lb; E = 399 lb; Σb = 6.38 ft",
                 "title": "Wall geometry and ASD story shear"
               },
               {
@@ -415,8 +415,8 @@
               {
                 "check": {
                   "ok": true,
-                  "ratio": 0.24687119546264416,
-                  "text": "64.4 / 260.7 = 0.25"
+                  "ratio": 0.21872994224837844,
+                  "text": "57.0 / 260.7 = 0.22"
                 },
                 "formula": "v ≤ v_allow = vn,adj / 2.8; v from 0.91E",
                 "n": "3.5",
@@ -429,8 +429,8 @@
                     "title": "ASD reduction factor"
                   }
                 ],
-                "result": "v / v_allow = 0.25",
-                "subst": "Pier 1: v = 64.4 plf; v_allow = 260.7 plf",
+                "result": "v / v_allow = 0.22",
+                "subst": "Pier 1: v = 57.0 plf; v_allow = 260.7 plf",
                 "title": "Seismic unit shear (ASD)"
               },
               {
@@ -452,8 +452,8 @@
                     "title": "0.6D − 0.7Ev and D + 0.7Ev"
                   }
                 ],
-                "result": "T = 739 lb wind, 105 lb seismic; C = 1947 lb wind, 2023 lb seismic",
-                "subst": "Pier 1: v = 65.4 plf wind, 64.4 plf seismic; b = 6.38 ft; h = 11.00 ft; arm = 6.12 ft; D = 376 plf; roof uplift = 371 plf",
+                "result": "T = 739 lb wind, 21 lb seismic; C = 1947 lb wind, 1939 lb seismic",
+                "subst": "Pier 1: v = 65.4 plf wind, 57.0 plf seismic; b = 6.38 ft; h = 11.00 ft; arm = 6.12 ft; D = 376 plf; roof uplift = 371 plf",
                 "title": "Holdown tension and chord compression (each pier end)"
               },
               {
@@ -474,7 +474,7 @@
                   }
                 ],
                 "result": "STHD14 holds",
-                "subst": "T_wind = 739 lb; T_seis = 105 lb; allowable_wind = 3065 lb; allowable_seis = 2685 lb",
+                "subst": "T_wind = 739 lb; T_seis = 21 lb; allowable_wind = 3065 lb; allowable_seis = 2685 lb",
                 "title": "Hold-down device"
               },
               {
@@ -507,7 +507,7 @@
               {
                 "check": {
                   "ok": true,
-                  "ratio": 0.16380348339514056,
+                  "ratio": 0.15767451752874145,
                   "text": "C / C' = 0.16"
                 },
                 "formula": "Fc' = Fc CD CM Ct Cp; C' = Fc' A_gross",
@@ -522,14 +522,14 @@
                   }
                 ],
                 "result": "C' = 12348 lb",
-                "subst": "Fc = 1350 psi; le/d = 24.0; Cp = 0.346; plies = 2; C = 2023 lb",
+                "subst": "Fc = 1350 psi; le/d = 24.0; Cp = 0.346; plies = 2; C = 1947 lb",
                 "title": "End-post compression"
               },
               {
                 "check": {
                   "ok": true,
-                  "ratio": 0.19613476133073005,
-                  "text": "C / (Fc⊥ A) = 0.20"
+                  "ratio": 0.18879606967109933,
+                  "text": "C / (Fc⊥ A) = 0.19"
                 },
                 "formula": "C ≤ Fc⊥ A",
                 "n": "6.3",
@@ -543,7 +543,7 @@
                   }
                 ],
                 "result": "Fc⊥ A = 10312 lb",
-                "subst": "Fc⊥ = 625 psi; A = 16.50 in²; C = 2023 lb",
+                "subst": "Fc⊥ = 625 psi; A = 16.50 in²; C = 1947 lb",
                 "title": "Sill plate bearing under the end post"
               },
               {
@@ -609,15 +609,15 @@
                     "title": "Shear wall deflection"
                   }
                 ],
-                "result": "δ_wind = 0.1203 in; δ_seis = 0.0685 in",
-                "subst": "E = 1600000 psi; A = 16.50 in²; Ga = 15.0; Δa = 0.040 in wind, 0.007 in seismic",
+                "result": "δ_wind = 0.1203 in; δ_seis = 0.0524 in",
+                "subst": "E = 1600000 psi; A = 16.50 in²; Ga = 15.0; Δa = 0.040 in wind, 0.001 in seismic",
                 "title": "Shear wall deflection (Eq. 4.3-1)"
               },
               {
                 "check": {
                   "ok": true,
-                  "ratio": 0.10149285722700799,
-                  "text": "0.2740 / 2.700 = 0.10"
+                  "ratio": 0.07756537306631474,
+                  "text": "0.2094 / 2.700 = 0.08"
                 },
                 "formula": "Δ = Cd · δ / Ie",
                 "n": "7.2",
@@ -630,8 +630,8 @@
                     "title": "Allowable story drift"
                   }
                 ],
-                "result": "Δ = 0.2740 in",
-                "subst": "Cd = 4; Ie = 1; δ = 0.0685 in; limit = 2.700 in",
+                "result": "Δ = 0.2094 in",
+                "subst": "Cd = 4; Ie = 1; δ = 0.0524 in; limit = 2.700 in",
                 "title": "Seismic story drift"
               }
             ],
@@ -642,29 +642,29 @@
             "transfer": null,
             "v_allow_seismic_plf": 260.7142857142857,
             "v_allow_wind_plf": 365.0,
-            "v_seismic_plf": 64.36284738847509,
+            "v_seismic_plf": 57.02602065761295,
             "v_wind_plf": 65.37346516163525,
             "vn_plf": 730.0
           }
         ],
         "walls": [
           {
-            "move_seismic_in": 0.06850767862823036,
+            "move_seismic_in": 0.052356626819762477,
             "move_wind_in": 0.12029627912623649,
-            "seismic_lb": 2392.616426262057,
-            "share_seismic": 0.8414306354688595,
+            "seismic_lb": 1848.204525612876,
+            "share_seismic": 0.8222647709271149,
             "share_wind": 0.8735017442687533,
-            "stiff_seismic": 34924.7919966174,
+            "stiff_seismic": 35300.2979350697,
             "stiff_wind": 23922.619888971527,
             "wind_lb": 4796.336932657626
           },
           {
-            "move_seismic_in": 0.06850767862823036,
+            "move_seismic_in": 0.052356626819762477,
             "move_wind_in": 0.12029627912623649,
-            "seismic_lb": 450.89357373794354,
-            "share_seismic": 0.15856936453114057,
+            "seismic_lb": 399.49547438712375,
+            "share_seismic": 0.17773522907288508,
             "share_wind": 0.1264982557312467,
-            "stiff_seismic": 6581.650156105876,
+            "stiff_seismic": 7630.275261284224,
             "stiff_wind": 3464.411729377677,
             "wind_lb": 694.5930673423745
           }
@@ -684,9 +684,9 @@
         {
           "height_ft": 9.0,
           "load": "seismic",
-          "moves_in": 0.06850767862823037,
-          "slip_in": 0.01241366484616472,
-          "v_plf": 55.17402300887434,
+          "moves_in": 0.052356626819762477,
+          "slip_in": 0.0080385184186514,
+          "v_plf": 47.78365879805589,
           "what": "Pier 1",
           "width_ft": 3.5
         },
@@ -702,9 +702,9 @@
         {
           "height_ft": 9.0,
           "load": "seismic",
-          "moves_in": 0.06850767862823036,
+          "moves_in": 0.052356626819762477,
           "slip_in": 0.0,
-          "v_plf": 112.07680742578326,
+          "v_plf": 85.65410037297734,
           "what": "Pier 2",
           "width_ft": 19.625
         }
@@ -761,26 +761,26 @@
           "arm_ft": 3.25,
           "aspect": 2.5714285714285716,
           "compression_lb": 1125.3357544696426,
-          "compression_seismic_lb": 1100.5446829382718,
+          "compression_seismic_lb": 1035.361670598853,
           "compression_wind_lb": 1125.3357544696426,
           "factor": 0.9285714285714286,
           "header_seismic_lb": 0.0,
           "header_wind_lb": 820.8,
           "index": 0,
-          "move_seismic_in": 0.06850767862823037,
+          "move_seismic_in": 0.052356626819762477,
           "move_wind_in": 0.12029627912623647,
-          "share_seismic": 0.08071042161687035,
+          "share_seismic": 0.0904893389641154,
           "share_wind": 0.06940206458264565,
-          "slip_seismic_in": 0.01241366484616472,
+          "slip_seismic_in": 0.0080385184186514,
           "slip_wind_in": 0.03206618718858773,
-          "stiff_seismic": 2818.794686928489,
+          "stiff_seismic": 3194.300625380785,
           "stiff_wind": 1660.2792105204853,
-          "takes_seismic_lb": 175.7292632832648,
+          "takes_seismic_lb": 152.19095327180804,
           "takes_wind_lb": 199.72541133625984,
           "tension_lb": 1420.0857544696428,
-          "tension_seismic_lb": 184.94468293827174,
+          "tension_seismic_lb": 119.76167059885302,
           "tension_wind_lb": 1420.0857544696428,
-          "unit_shear_seismic_plf": 50.20836093807566,
+          "unit_shear_seismic_plf": 43.48312950623087,
           "unit_shear_wind_plf": 57.064403238931384,
           "width_ft": 3.5
         },
@@ -790,33 +790,33 @@
           "arm_ft": 19.375,
           "aspect": 0.4585987261146497,
           "compression_lb": 4452.697344352249,
-          "compression_seismic_lb": 4372.03299059545,
+          "compression_seismic_lb": 4152.83873633926,
           "compression_wind_lb": 4452.697344352249,
           "factor": 1.0,
           "header_seismic_lb": 0.0,
           "header_wind_lb": 820.8,
           "index": 1,
-          "move_seismic_in": 0.06850767862823036,
+          "move_seismic_in": 0.052356626819762477,
           "move_wind_in": 0.12029627912623644,
-          "share_seismic": 0.9192895783831296,
+          "share_seismic": 0.9095106610358846,
           "share_wind": 0.9305979354173542,
           "slip_seismic_in": 0.0,
           "slip_wind_in": 0.08042473555424762,
-          "stiff_seismic": 32105.99730968891,
+          "stiff_seismic": 32105.997309688915,
           "stiff_wind": 22262.340678451048,
-          "takes_seismic_lb": 2001.551684615207,
+          "takes_seismic_lb": 1529.6751650359092,
           "takes_wind_lb": 2678.076748258315,
           "tension_lb": 2323.8598443522496,
           "tension_seismic_lb": 0.0,
           "tension_wind_lb": 2323.8598443522496,
-          "unit_shear_seismic_plf": 101.98989475746278,
+          "unit_shear_seismic_plf": 77.94523133940939,
           "unit_shear_wind_plf": 136.46250946539186,
           "width_ft": 19.625
         }
       ],
       "plate_ratio": 0.43177671217961205,
       "portal": null,
-      "shear_ratio": 0.3911941168779394,
+      "shear_ratio": 0.3738698889462791,
       "steps": [
         {
           "check": null,
@@ -843,8 +843,8 @@
               "title": "ASD combinations with 0.7E"
             }
           ],
-          "result": "V_wind = 2878 lb; V_seis = 2177 lb",
-          "subst": "Method = Segmented; L = 41.12 ft; h = 9.00 ft; W = 4796 lb; E = 2393 lb; Σb = 23.12 ft",
+          "result": "V_wind = 2878 lb; V_seis = 1682 lb",
+          "subst": "Method = Segmented; L = 41.12 ft; h = 9.00 ft; W = 4796 lb; E = 1848 lb; Σb = 23.12 ft",
           "title": "Wall geometry and ASD story shear"
         },
         {
@@ -887,8 +887,8 @@
               "title": "Shear wall deflection"
             }
           ],
-          "result": "V0,w = 2878 lb; V1,w = 417 lb; V0,e = 2177 lb; V1,e = 410 lb; δwind = 0.1203 in; δseis = 0.0685 in",
-          "subst": "Vwind = 3295 lb; Vseis = 2588 lb; L0 = 41.12 ft; h0 = 9.00 ft; L1 = 6.38 ft; h1 = 11.00 ft",
+          "result": "V0,w = 2878 lb; V1,w = 417 lb; V0,e = 1682 lb; V1,e = 364 lb; δwind = 0.1203 in; δseis = 0.0524 in",
+          "subst": "Vwind = 3295 lb; Vseis = 2045 lb; L0 = 41.12 ft; h0 = 9.00 ft; L1 = 6.38 ft; h1 = 11.00 ft",
           "title": "Line shear shared among its walls"
         },
         {
@@ -986,8 +986,8 @@
               "title": "Shear wall deflection"
             }
           ],
-          "result": "V1,w = 200 lb; V2,w = 2678 lb; V1,e = 176 lb; V2,e = 2002 lb; δwind = 0.1203 in; δseis = 0.0685 in",
-          "subst": "Vwind = 2878 lb; Vseis = 2177 lb; b1 = 3.50 ft; b2 = 19.62 ft",
+          "result": "V1,w = 200 lb; V2,w = 2678 lb; V1,e = 152 lb; V2,e = 1530 lb; δwind = 0.1203 in; δseis = 0.0524 in",
+          "subst": "Vwind = 2878 lb; Vseis = 1682 lb; b1 = 3.50 ft; b2 = 19.62 ft",
           "title": "Shear shared by equal deflection"
         },
         {
@@ -1014,8 +1014,8 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.3911941168779394,
-            "text": "102.0 / 260.7 = 0.39"
+            "ratio": 0.2989680106169127,
+            "text": "77.9 / 260.7 = 0.30"
           },
           "formula": "v ≤ v_allow = vn,adj / 2.8 × narrow-pier factor; v from 0.91E",
           "n": "3.5",
@@ -1028,8 +1028,8 @@
               "title": "ASD reduction factor"
             }
           ],
-          "result": "v / v_allow = 0.39",
-          "subst": "Pier 2: v = 102.0 plf; v_allow = 260.7 plf",
+          "result": "v / v_allow = 0.30",
+          "subst": "Pier 2: v = 77.9 plf; v_allow = 260.7 plf",
           "title": "Seismic unit shear (ASD)"
         },
         {
@@ -1051,8 +1051,8 @@
               "title": "0.6D − 0.7Ev and D + 0.7Ev"
             }
           ],
-          "result": "T = 2324 lb wind, 185 lb seismic; C = 4453 lb wind, 4372 lb seismic",
-          "subst": "Pier 2: v = 136.5 plf wind, 102.0 plf seismic; b = 19.62 ft; h = 9.00 ft; arm = 19.38 ft; D = 327 plf; roof uplift = 371 plf; H = 821 lb wind, 0 lb seismic",
+          "result": "T = 2324 lb wind, 120 lb seismic; C = 4453 lb wind, 4153 lb seismic",
+          "subst": "Pier 2: v = 136.5 plf wind, 77.9 plf seismic; b = 19.62 ft; h = 9.00 ft; arm = 19.38 ft; D = 327 plf; roof uplift = 371 plf; H = 821 lb wind, 0 lb seismic",
           "title": "Holdown tension and chord compression (each pier end)"
         },
         {
@@ -1073,7 +1073,7 @@
             }
           ],
           "result": "STHD14 holds",
-          "subst": "T_wind = 2324 lb; T_seis = 185 lb; allowable_wind = 3065 lb; allowable_seis = 2685 lb",
+          "subst": "T_wind = 2324 lb; T_seis = 120 lb; allowable_wind = 3065 lb; allowable_seis = 2685 lb",
           "title": "Hold-down device"
         },
         {
@@ -1208,15 +1208,15 @@
               "title": "Shear wall deflection"
             }
           ],
-          "result": "δ_wind = 0.1203 in; δ_seis = 0.0685 in",
-          "subst": "E = 1600000 psi; A = 16.50 in²; Ga = 15.0; Δa = 0.080 in wind, 0.012 in seismic",
+          "result": "δ_wind = 0.1203 in; δ_seis = 0.0524 in",
+          "subst": "E = 1600000 psi; A = 16.50 in²; Ga = 15.0; Δa = 0.080 in wind, 0.008 in seismic",
           "title": "Shear wall deflection (Eq. 4.3-1)"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.10149285722700796,
-            "text": "0.2740 / 2.700 = 0.10"
+            "ratio": 0.07756537306631478,
+            "text": "0.2094 / 2.700 = 0.08"
           },
           "formula": "Δ = Cd · δ / Ie",
           "n": "7.2",
@@ -1229,8 +1229,8 @@
               "title": "Allowable story drift"
             }
           ],
-          "result": "Δ = 0.2740 in",
-          "subst": "Cd = 4; Ie = 1; δ = 0.0685 in; limit = 2.700 in",
+          "result": "Δ = 0.2094 in",
+          "subst": "Cd = 4; Ie = 1; δ = 0.0524 in; limit = 2.700 in",
           "title": "Seismic story drift"
         }
       ],
@@ -1241,7 +1241,7 @@
       "transfer": null,
       "v_allow_seismic_plf": 260.7142857142857,
       "v_allow_wind_plf": 365.0,
-      "v_seismic_plf": 101.98989475746278,
+      "v_seismic_plf": 77.94523133940939,
       "v_wind_plf": 136.46250946539186,
       "vn_plf": 730.0
     },
@@ -1253,7 +1253,7 @@
       },
       {
         "label": "Shear",
-        "ratio": 0.3911941168779394,
+        "ratio": 0.3738698889462791,
         "ok": true
       },
       {
@@ -1283,7 +1283,7 @@
       },
       {
         "label": "Drift",
-        "ratio": 0.10149285722700796,
+        "ratio": 0.07756537306631478,
         "ok": true
       },
       {

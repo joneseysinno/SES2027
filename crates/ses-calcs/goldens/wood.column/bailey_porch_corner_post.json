@@ -18,7 +18,7 @@
           {
             "load": "snow",
             "unit": "psf",
-            "value": 53.76
+            "value": 38.64
           }
         ],
         "height_ft": 5.04,
@@ -31,7 +31,7 @@
           {
             "load": "snow",
             "unit": "psf",
-            "value": 26.95
+            "value": 19.37
           }
         ],
         "height_ft": 5.04,
@@ -1415,11 +1415,11 @@
       },
       "snow": {
         "flat_roof_snow_psf": null,
-        "ground_snow_psf": 64.0,
+        "ground_snow_psf": 46.0,
         "snow_ce": 1.0,
         "snow_ct": 1.2,
         "snow_is": 1.0,
-        "winter_wind_w2": 0.55
+        "winter_wind_w2": 0.35
       },
       "soil": {
         "active_efp_pcf": null,
@@ -1498,7 +1498,7 @@
       "by_case": [
         884.9198749999999,
         0.0,
-        4405.410072,
+        3166.3714320000004,
         1091.664,
         -2057.7866400000003,
         0.0
@@ -1544,19 +1544,19 @@
           "axis": "strong",
           "cd": 1.15,
           "cp": 0.7607772453159001,
-          "fb": 131.674002874278,
+          "fb": 102.89777264161081,
           "fb_adj": 862.4999999999999,
           "fb_weak_adj": 862.4999999999999,
-          "fc": 131.196923153719,
+          "fc": 102.5249546247934,
           "fc_adj": 612.4256824792994,
           "fc_star": 804.9999999999999,
-          "fe": 131.674002874278,
-          "fe_weak": 131.674002874278,
-          "m": 3651.210371368,
-          "m_weak": 3651.210371368,
+          "fe": 102.89777264161081,
+          "fe_weak": 102.89777264161081,
+          "m": 2853.269487208,
+          "m_weak": 2853.269487208,
           "name": "D + 0.7S",
-          "p": 3968.7069254,
-          "ratio": 0.4079926236431058
+          "p": 3101.3798774,
+          "ratio": 0.3001915186009906
         },
         {
           "axis": "strong",
@@ -1580,19 +1580,19 @@
           "axis": "strong",
           "cd": 1.15,
           "cp": 0.7607772453159001,
-          "fb": 106.09548368839067,
+          "fb": 84.51331101389032,
           "fb_adj": 862.4999999999999,
           "fb_weak_adj": 862.4999999999999,
-          "fc": 105.71107976198347,
+          "fc": 84.20710336528927,
           "fc_adj": 612.4256824792994,
           "fc_star": 804.9999999999999,
-          "fe": 106.09548368839067,
-          "fe_weak": 106.09548368839067,
-          "m": 2941.9393497759997,
-          "m_weak": 2941.9393497759997,
+          "fe": 84.51331101389032,
+          "fe_weak": 84.51331101389032,
+          "m": 2343.4836866560004,
+          "m_weak": 2343.4836866560004,
           "name": "D + 0.75L + 0.525S",
-          "p": 3197.7601627999998,
-          "ratio": 0.3116207131022332
+          "p": 2547.2648768000004,
+          "ratio": 0.2370674785430376
         },
         {
           "axis": "strong",
@@ -1634,19 +1634,19 @@
           "axis": "strong",
           "cd": 1.6,
           "cp": 0.6513009646136348,
-          "fb": 75.37246632544553,
+          "fb": 53.79029365094516,
           "fb_adj": 1200.0,
           "fb_weak_adj": 1200.0,
-          "fc": 75.09937767933884,
+          "fc": 53.59540128264464,
           "fc_adj": 729.457080367271,
           "fc_star": 1120.0,
-          "fe": 75.37246632544553,
-          "fe_weak": 75.37246632544553,
-          "m": 2090.015680816,
-          "m_weak": 2090.015680816,
+          "fe": 53.79029365094516,
+          "fe_weak": 53.79029365094516,
+          "m": 1491.5600176960002,
+          "m_weak": 1491.5600176960002,
           "name": "D + 0.75L + 0.525S + 0.45W",
-          "p": 2271.7561748,
-          "ratio": 0.148780325968153
+          "p": 1621.2608888000002,
+          "ratio": 0.10130082968516374
         }
       ],
       "factors": {
@@ -1690,25 +1690,25 @@
         {
           "capacity": 612.4256824792994,
           "combo": "D + 0.7S",
-          "demand": 131.196923153719,
+          "demand": 102.5249546247934,
           "name": "Compression",
-          "ratio": 0.2142250511483956,
+          "ratio": 0.16740799342336338,
           "unit": "psi"
         },
         {
           "capacity": 1.0,
           "combo": "D + 0.7S",
-          "demand": 0.4079926236431058,
+          "demand": 0.3001915186009906,
           "name": "Compression and bending",
-          "ratio": 0.4079926236431058,
+          "ratio": 0.3001915186009906,
           "unit": ""
         },
         {
           "capacity": 804.9999999999999,
           "combo": "D + 0.7S, end grain Fc*",
-          "demand": 131.196923153719,
+          "demand": 102.5249546247934,
           "name": "Bearing",
-          "ratio": 0.1629775442903342,
+          "ratio": 0.1273601920804887,
           "unit": "psi"
         },
         {
@@ -1737,7 +1737,7 @@
             "shear": 0.0
           },
           {
-            "axial": 4405.410072,
+            "axial": 3166.3714320000004,
             "case": "snow",
             "moment": 0.0,
             "shear": 0.0
@@ -1756,7 +1756,7 @@
           }
         ]
       },
-      "max_height_ft": 17.510416666666668,
+      "max_height_ft": 20.885416666666668,
       "notes": [
         "Net uplift 704 lb under 0.6D + 0.6W (wind/seismic acting up): the ABA66Z and its anchor hold it at the base, and the beam needs a cap or strap rated for it at the top. The anchor in the concrete is not designed here.",
         "Eccentric moment is taken whole along the column (conservative against NDS 15.4).",
@@ -1782,13 +1782,13 @@
           "species": "DougFirLarch",
           "width_in": 3.5
         },
-        "ratio": 0.8593996569498911
+        "ratio": 0.849890602366864
       },
       "p_allow_lb": 16908.260558473954,
       "passes": true,
       "post_base": {
         "anchor": "5/8 in anchor bolt",
-        "down": 3968.7069254,
+        "down": 3101.3798774,
         "down_allow": 10245.0,
         "fasteners": "(8) 0.162 x 3 1/2 in nails",
         "model": "ABA66Z",
@@ -1823,8 +1823,8 @@
           "n": "2",
           "note": "Each combination below adds these by its own factors.",
           "refs": [],
-          "result": "D 885 lb, L 0 lb, S 4,405 lb, Lr 1,092 lb, W -2,058 lb, E 0 lb",
-          "subst": "Dead 885 lb;  Snow 4,405 lb;  Roof live 1,092 lb;  Wind -2,058 lb",
+          "result": "D 885 lb, L 0 lb, S 3,166 lb, Lr 1,092 lb, W -2,058 lb, E 0 lb",
+          "subst": "Dead 885 lb;  Snow 3,166 lb;  Roof live 1,092 lb;  Wind -2,058 lb",
           "title": "Axial load by case (service)"
         },
         {
@@ -1909,8 +1909,8 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.2142250511483956,
-            "text": "fc/Fc′ = 0.21"
+            "ratio": 0.16740799342336338,
+            "text": "fc/Fc′ = 0.17"
           },
           "formula": "fc = P/A ≤ Fc′",
           "n": "6",
@@ -1929,15 +1929,15 @@
               "title": "Column stability factor"
             }
           ],
-          "result": "fc = 131 psi, Fc′ = 612 psi → 21%",
-          "subst": "P = 3,969 lb;  fc = 3,969 lb / 30.25 in²",
+          "result": "fc = 103 psi, Fc′ = 612 psi → 17%",
+          "subst": "P = 3,101 lb;  fc = 3,101 lb / 30.25 in²",
           "title": "Compression, D + 0.7S"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.4079926236431058,
-            "text": "interaction = 0.41"
+            "ratio": 0.3001915186009906,
+            "text": "interaction = 0.30"
           },
           "formula": "(fc/Fc′)² + a1/[Fb1′(1 − fc/FcE1)] + a2/[Fb2′(1 − fc/FcE2 − (a1/FbE)²)] ≤ 1.0;  a1 = fb1 + fe1(1 + 0.234 fc/FcE1);  a2 = fe2[1 + 0.234 fc/FcE2 + 0.234 (a1/FbE)²]",
           "n": "7",
@@ -1962,15 +1962,15 @@
               "title": "General equations, eccentric load with side loads"
             }
           ],
-          "result": "a1 = 136 psi, ratio = 0.408",
-          "subst": "fb1 = 0 psi (wind 0 psf × 0 ft);  fe1 = 132 psi;  e1 = 0.92 in;  Fb1′ = 862 psi;  FcE1 = 1,002 psi;  fe2 = 132 psi;  e2 = 0.92 in;  Fb2′ = 862 psi;  FcE2 = 1,002 psi;  cannot roll over",
+          "result": "a1 = 105 psi, ratio = 0.300",
+          "subst": "fb1 = 0 psi (wind 0 psf × 0 ft);  fe1 = 103 psi;  e1 = 0.92 in;  Fb1′ = 862 psi;  FcE1 = 1,002 psi;  fe2 = 103 psi;  e2 = 0.92 in;  Fb2′ = 862 psi;  FcE2 = 1,002 psi;  cannot roll over",
           "title": "Compression and bending, D + 0.7S"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.1629775442903342,
-            "text": "demand/capacity = 0.16"
+            "ratio": 0.1273601920804887,
+            "text": "demand/capacity = 0.13"
           },
           "formula": "fc = P/A ≤ Fc* = Fc·CD·CM·Ct·CF·Ci",
           "n": "8",
@@ -1983,8 +1983,8 @@
               "title": "Bearing parallel to grain"
             }
           ],
-          "result": "fc = 131 psi ≤ 805 psi → 16%",
-          "subst": "P = 3,969 lb;  fc = 3,969 lb / 30.25 in²",
+          "result": "fc = 103 psi ≤ 805 psi → 13%",
+          "subst": "P = 3,101 lb;  fc = 3,101 lb / 30.25 in²",
           "title": "Bearing at the base, D + 0.7S"
         },
         {
@@ -2036,7 +2036,7 @@
           "note": "Simpson C-C-2026 p. 77 and ICC-ES ESR-1622 (January 2026), the lower of the two. DF-L or Southern Pine post. Load duration does not raise the load down; the uplift already has the 1.6 of wind and earthquake.",
           "refs": [],
           "result": "ABA66Z: (8) 0.162 x 3 1/2 in nails, 5/8 in anchor bolt → 83%",
-          "subst": "P = 3,969 lb;  P_allow = 10,245 lb;  T = 704 lb;  T_allow = 850 lb",
+          "subst": "P = 3,101 lb;  P_allow = 10,245 lb;  T = 704 lb;  T_allow = 850 lb",
           "title": "Post base, ABA66Z"
         }
       ],
@@ -2050,17 +2050,17 @@
       },
       {
         "label": "Compression",
-        "ratio": 0.2142250511483956,
+        "ratio": 0.16740799342336338,
         "ok": true
       },
       {
         "label": "Compression and bending",
-        "ratio": 0.4079926236431058,
+        "ratio": 0.3001915186009906,
         "ok": true
       },
       {
         "label": "Bearing",
-        "ratio": 0.1629775442903342,
+        "ratio": 0.1273601920804887,
         "ok": true
       },
       {

@@ -4,7 +4,7 @@
 //! good to about 0.2 ft, except where a door size is scheduled.
 //!
 //! Snow and wind come from the shared house (`ses_criteria::examples`), so
-//! they follow it when its provisional values change.
+//! they follow it when its values change.
 
 use ses_calc::loads::{CaseAmount, TypedLoad};
 use ses_criteria::examples::bailey;
@@ -40,13 +40,15 @@ impl Site {
     /// What unbalanced snow (ASCE 7 7.6.1) adds to the balanced snow at the
     /// outside support of a gable truss: the windward slope loses load and
     /// the leeward one gains the surcharge at the ridge. `a` ft from the
-    /// support to the ridge, truss span `l` ft. plf.
+    /// support to the ridge, truss span `l` ft. plf. Never less than nothing:
+    /// uniform snow is a case of its own, and governs a support the
+    /// unbalanced case puts less on.
     fn unbalanced(&self, roof: &str, a: f64, l: f64) -> f64 {
         let v = |k: &str| self.get(&format!("roof/{roof}/{k}"));
         let (ps, wind, sur, w) = (v("ps"), v("pu_wind"), v("pu_sur"), v("pu_w").min(a));
         let b = l - a;
         let lee = ps * a * (l - a / 2.0) / l + sur * w * (l - a + w / 2.0) / l;
-        lee + wind * b * (b / 2.0) / l - ps * l / 2.0
+        (lee + wind * b * (b / 2.0) / l - ps * l / 2.0).max(0.0)
     }
 
     /// The same at the rear wall of the great room, where the truss (span
@@ -60,7 +62,7 @@ impl Site {
         let past = w - on;
         let truss = wind * a * (a / 2.0) / l + ps * b * (a + b / 2.0) / l + sur * on * (a + on / 2.0) / l;
         let end = ps * porch / 2.0 + sur * past * (porch - past / 2.0) / porch;
-        truss + end - ps * (l + porch) / 2.0
+        (truss + end - ps * (l + porch) / 2.0).max(0.0)
     }
 
     /// Drift on a truss line `x` ft from the step, psf.
@@ -251,6 +253,19 @@ fn clear_span() -> Vec<(&'static str, WoodBeamInput)> {
         ("B2-3", header(6.0, vec![wall_over(6.0)])),
         ("B2-4", header(14.0, vec![wall_over(6.0)])),
     ]
+}
+
+/// Uniform snow and unbalanced snow are two cases, and a beam carries the
+/// larger: never less than uniform snow on all it holds up.
+#[test]
+fn unbalanced_snow_never_takes_uniform_snow_off_a_beam() {
+    let s = Site::new();
+    assert!(s.unbalanced("great", 18.86, 24.9) >= 0.0 && s.unbalanced("great", 18.9, 37.8) >= 0.0);
+    assert!(s.unbalanced("master", 15.25, 30.5) >= 0.0 && s.unbalanced_rear(18.86, 24.9, 12.9) >= 0.0);
+    // Clear span: 0.7 x 1.2 x 46 psf on 20.1 ft of truss, half of 14.5 ft.
+    let beam = clear_span().into_iter().find(|(tag, _)| *tag == "B2-11").expect("the porch beam").1;
+    let snow = check_beam(&beam).expect("the beam runs").reactions.into_iter().find(|r| r.case == "Snow").expect("snow").all[0];
+    assert!((snow - 38.64 * 20.1 * 7.25).abs() < 1.0, "{snow}");
 }
 
 /// The scheduled porch beam only works when the trusses bear on the back
