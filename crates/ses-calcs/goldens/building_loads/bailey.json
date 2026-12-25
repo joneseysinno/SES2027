@@ -1326,11 +1326,11 @@
     },
     "snow": {
       "flat_roof_snow_psf": null,
-      "ground_snow_psf": 64.0,
+      "ground_snow_psf": 46.0,
       "snow_ce": 1.0,
       "snow_ct": 1.2,
       "snow_is": 1.0,
-      "winter_wind_w2": 0.55
+      "winter_wind_w2": 0.35
     },
     "soil": {
       "active_efp_pcf": null,
@@ -1416,14 +1416,14 @@
         "Totals add gravity loads (D, L, Lr, S, R) by the basic combinations 2.3.1 and 2.4.1. Ice, wind and seismic are left to the member sheets, as are drift, unbalanced and sliding snow.",
         "Dead load is on the horizontal projection. Enter a sloped roof's weight that way."
       ],
-      "flat_roof_psf": 53.76,
+      "flat_roof_psf": 38.64,
       "surfaces": [
         {
           "asd": {
             "cite": "ASCE 7-22 2.4.1 (3 S)",
             "name": "D + 0.7S",
-            "psf": 52.632,
-            "subst": "15 + 0.7 × 53.76"
+            "psf": 42.048,
+            "subst": "15 + 0.7 × 38.64"
           },
           "concentrated_note": null,
           "dead_psf": 15.0,
@@ -1442,7 +1442,7 @@
             {
               "label": "Snow",
               "load": "snow",
-              "psf": 53.76,
+              "psf": 38.64,
               "source": "flat roof snow pf, ASCE 7-22 Eq. 7.3-1",
               "symbol": "S"
             },
@@ -1466,8 +1466,8 @@
           "strength": {
             "cite": "ASCE 7-22 2.3.1 (3 S+L)",
             "name": "1.2D + S",
-            "psf": 71.75999999999999,
-            "subst": "1.2 × 15 + 53.76"
+            "psf": 56.64,
+            "subst": "1.2 × 15 + 38.64"
           }
         },
         {
@@ -1520,8 +1520,8 @@
           "asd": {
             "cite": "ASCE 7-22 2.4.1 (4 S)",
             "name": "D + 0.75L + 0.525S",
-            "psf": 85.224,
-            "subst": "12 + 0.75 × 60 + 0.525 × 53.76"
+            "psf": 77.286,
+            "subst": "12 + 0.75 × 60 + 0.525 × 38.64"
           },
           "concentrated_note": null,
           "dead_psf": 12.0,
@@ -1533,7 +1533,7 @@
             {
               "label": "Snow",
               "load": "snow",
-              "psf": 53.76,
+              "psf": 38.64,
               "source": "flat roof snow pf, ASCE 7-22 Eq. 7.3-1",
               "symbol": "S"
             }
@@ -1541,10 +1541,10 @@
           "name": "Deck",
           "occupancy_label": "Balconies and decks",
           "strength": {
-            "cite": "ASCE 7-22 2.3.1 (3 S+L)",
-            "name": "1.2D + L + S",
-            "psf": 128.16,
-            "subst": "1.2 × 12 + 60 + 53.76"
+            "cite": "ASCE 7-22 2.3.1 (2 S)",
+            "name": "1.2D + 1.6L + 0.3S",
+            "psf": 121.99199999999999,
+            "subst": "1.2 × 12 + 1.6 × 60 + 0.3 × 38.64"
           }
         },
         {

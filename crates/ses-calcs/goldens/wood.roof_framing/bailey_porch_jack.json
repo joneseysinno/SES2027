@@ -44,9 +44,9 @@
     "roof_live_psf": 20.0,
     "seat_in": 5.5,
     "sliding_ft": 7.4,
-    "sliding_psf": 26.95,
+    "sliding_psf": 19.37,
     "slope_in12": 4.0,
-    "snow_psf": 53.76,
+    "snow_psf": 38.64,
     "spacing_in": 24.0,
     "span_ft": 7.4,
     "species": "DougFirLarch",
@@ -136,7 +136,7 @@
         {
           "cd": 1.15,
           "cite": "ASCE 7-22 2.4.1 (3 S)",
-          "high": 388.2589939261163,
+          "high": 311.36766419638656,
           "k": [
             1.0,
             0.0,
@@ -144,7 +144,7 @@
             0.0,
             0.0
           ],
-          "low": 509.5899295280276,
+          "low": 408.6700592577573,
           "name": "D + 0.7S (balanced)",
           "sets": [
             0,
@@ -157,7 +157,7 @@
         {
           "cd": 1.15,
           "cite": "ASCE 7-22 2.4.1 (3 S)",
-          "high": 527.8599939261163,
+          "high": 411.7042641963866,
           "k": [
             1.0,
             0.0,
@@ -165,7 +165,7 @@
             0.0,
             0.0
           ],
-          "low": 649.1909295280276,
+          "low": 509.0066592577574,
           "name": "D + 0.7S (sliding from the upper roof)",
           "sets": [
             0,
@@ -199,7 +199,7 @@
         {
           "cd": 1.15,
           "cite": "ASCE 7-22 2.4.1 (4 S)",
-          "high": 319.91114527746765,
+          "high": 262.2426479801703,
           "k": [
             1.0,
             0.75,
@@ -207,7 +207,7 @@
             0.0,
             0.0
           ],
-          "low": 419.8833781766763,
+          "low": 344.1934754739736,
           "name": "D + 0.75L + 0.525S (balanced)",
           "sets": [
             0,
@@ -220,7 +220,7 @@
         {
           "cd": 1.15,
           "cite": "ASCE 7-22 2.4.1 (4 S)",
-          "high": 424.6118952774676,
+          "high": 337.4950979801704,
           "k": [
             1.0,
             0.75,
@@ -228,7 +228,7 @@
             0.0,
             0.0
           ],
-          "low": 524.5841281766762,
+          "low": 419.4459254739736,
           "name": "D + 0.75L + 0.525S (sliding from the upper roof)",
           "sets": [
             0,
@@ -367,7 +367,7 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 S)",
-          "high": 89.43330743962983,
+          "high": 31.764810142332493,
           "k": [
             1.0,
             0.75,
@@ -375,7 +375,7 @@
             0.0,
             0.45
           ],
-          "low": 117.38121601451405,
+          "low": 41.69131331181137,
           "name": "D + 0.75L + 0.525S + 0.45W (balanced, wind up)",
           "sets": [
             0,
@@ -388,7 +388,7 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 S)",
-          "high": 35.81860473692706,
+          "high": -21.84989256037028,
           "k": [
             1.0,
             0.75,
@@ -396,7 +396,7 @@
             0.0,
             0.45
           ],
-          "low": 47.011918717216815,
+          "low": -28.677983985485866,
           "name": "D + 0.75L + 0.525S + 0.45W (balanced, wind up at a corner)",
           "sets": [
             0,
@@ -409,7 +409,7 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 S)",
-          "high": 372.2181723044947,
+          "high": 314.5496750071974,
           "k": [
             1.0,
             0.75,
@@ -417,7 +417,7 @@
             0.0,
             0.45
           ],
-          "low": 488.53635114964925,
+          "low": 412.84644844694657,
           "name": "D + 0.75L + 0.525S + 0.45W (balanced, wind down)",
           "sets": [
             0,
@@ -430,7 +430,7 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 S)",
-          "high": 194.1340574396298,
+          "high": 107.01726014233256,
           "k": [
             1.0,
             0.75,
@@ -438,7 +438,7 @@
             0.0,
             0.45
           ],
-          "low": 222.08196601451402,
+          "low": 116.94376331181138,
           "name": "D + 0.75L + 0.525S + 0.45W (sliding from the upper roof, wind up)",
           "sets": [
             0,
@@ -451,7 +451,7 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 S)",
-          "high": 140.51935473692703,
+          "high": 53.40255743962979,
           "k": [
             1.0,
             0.75,
@@ -459,7 +459,7 @@
             0.0,
             0.45
           ],
-          "low": 151.7126687172168,
+          "low": 46.574466014514144,
           "name": "D + 0.75L + 0.525S + 0.45W (sliding from the upper roof, wind up at a corner)",
           "sets": [
             0,
@@ -472,7 +472,7 @@
         {
           "cd": 1.6,
           "cite": "ASCE 7-22 2.4.1 (6 S)",
-          "high": 476.9189223044947,
+          "high": 389.80212500719745,
           "k": [
             1.0,
             0.75,
@@ -480,7 +480,7 @@
             0.0,
             0.45
           ],
-          "low": 593.2371011496492,
+          "low": 488.0988984469466,
           "name": "D + 0.75L + 0.525S + 0.45W (sliding from the upper roof, wind down)",
           "sets": [
             0,
@@ -564,9 +564,9 @@
         {
           "capacity": 625.0,
           "combo": "D + 0.7S (sliding from the upper roof)",
-          "demand": 78.68980963976092,
+          "demand": 61.69777687972817,
           "name": "Bearing on the plate",
-          "ratio": 0.12590369542361748,
+          "ratio": 0.09871644300756506,
           "unit": "psi"
         },
         {
@@ -578,19 +578,19 @@
           "unit": "lb"
         },
         {
-          "capacity": 485.39301090498157,
+          "capacity": 323.59534060332106,
           "combo": "D + 0.7S (sliding from the upper roof)",
-          "demand": 351.90666261741086,
+          "demand": 274.4695094642577,
           "name": "Ledger nails, down",
-          "ratio": 0.7249932625962318,
+          "ratio": 0.8481874583006306,
           "unit": "lb"
         },
         {
-          "capacity": 675.3294064764962,
+          "capacity": 450.2196043176641,
           "combo": "0.6D + 0.6W (wind up at a corner)",
           "demand": 206.57966297009403,
           "name": "Ledger nails, uplift",
-          "ratio": 0.3058946656090619,
+          "ratio": 0.45884199841359286,
           "unit": "lb"
         }
       ],
@@ -598,7 +598,7 @@
       "ledger": {
         "cd": 1.15,
         "d": 5.5,
-        "down": 351.90666261741086,
+        "down": 274.4695094642577,
         "modes": {
           "d": 0.162,
           "fem": 4636.7416229997125,
@@ -639,7 +639,7 @@
         "nail": "16d common",
         "need": 5.5,
         "nominal": "2x6",
-        "per_stud": 3.0,
+        "per_stud": 2.0,
         "up": 206.57966297009403,
         "z": 140.69362634927003
       },
@@ -652,7 +652,7 @@
             "shear": 0.0
           },
           {
-            "axial": 712.0388648648649,
+            "axial": 511.77562162162167,
             "case": "snow",
             "moment": 0.0,
             "shear": 0.0
@@ -681,7 +681,7 @@
               "shear": 0.0
             },
             {
-              "axial": 712.0388648648649,
+              "axial": 511.77562162162167,
               "case": "snow",
               "moment": 0.0,
               "shear": 0.0
@@ -709,7 +709,7 @@
               "shear": 0.0
             },
             {
-              "axial": 589.9891351351351,
+              "axial": 424.0523783783784,
               "case": "snow",
               "moment": 0.0,
               "shear": 0.0
@@ -739,7 +739,7 @@
               "shear": 0.0
             },
             {
-              "axial": 356.01943243243244,
+              "axial": 255.88781081081083,
               "case": "snow",
               "moment": 0.0,
               "shear": 0.0
@@ -767,7 +767,7 @@
               "shear": 0.0
             },
             {
-              "axial": 294.9945675675676,
+              "axial": 212.0261891891892,
               "case": "snow",
               "moment": 0.0,
               "shear": 0.0
@@ -788,13 +788,13 @@
         }
       ],
       "notes": [
-        "The jack truss maker supplies the hanger at the ledger: 528 lb down, 310 lb up (ASD).",
+        "The jack truss maker supplies the hanger at the ledger: 412 lb down, 310 lb up (ASD).",
         "Rafters need a ridge beam or a ledger that carries their top ends. With ceiling ties and no ridge beam they push the walls out, and this check does not cover that.",
         "The corner zone's uplift is put on the whole member, which is on the safe side. It sizes the tie, hanger and rafter here. The wind passed on to the beam or wall is the uplift away from the corners.",
         "Carry the uplift on past the plate: plate to stud, stud to floor, down to the footing."
       ],
       "passes": true,
-      "ratio": 0.7462453421511425,
+      "ratio": 0.8481874583006306,
       "sets": [
         {
           "case": "D",
@@ -843,37 +843,37 @@
         },
         {
           "case": "S",
-          "high": 390.55913513513514,
-          "low": 512.6088648648649,
+          "high": 280.7143783783784,
+          "low": 368.43762162162164,
           "name": "balanced",
           "strips": [
             {
               "from": -1.0,
               "to": 7.4,
-              "w0": 107.52,
-              "w1": 107.52,
+              "w0": 77.28,
+              "w1": 77.28,
               "what": "Balanced snow"
             }
           ]
         },
         {
           "case": "S",
-          "high": 589.9891351351351,
-          "low": 712.0388648648649,
+          "high": 424.0523783783784,
+          "low": 511.77562162162167,
           "name": "sliding from the upper roof",
           "strips": [
             {
               "from": -1.0,
               "to": 7.4,
-              "w0": 107.52,
-              "w1": 107.52,
+              "w0": 77.28,
+              "w1": 77.28,
               "what": "Balanced snow"
             },
             {
               "from": 0.0,
               "to": 7.4,
-              "w0": 53.9,
-              "w1": 53.9,
+              "w0": 38.74,
+              "w1": 38.74,
               "what": "Sliding snow"
             }
           ]
@@ -962,7 +962,7 @@
     "governing": [
       {
         "label": "Bearing on the plate",
-        "ratio": 0.12590369542361748,
+        "ratio": 0.09871644300756506,
         "ok": true
       },
       {
@@ -972,12 +972,12 @@
       },
       {
         "label": "Ledger nails, down",
-        "ratio": 0.7249932625962318,
+        "ratio": 0.8481874583006306,
         "ok": true
       },
       {
         "label": "Ledger nails, uplift",
-        "ratio": 0.3058946656090619,
+        "ratio": 0.45884199841359286,
         "ok": true
       }
     ],

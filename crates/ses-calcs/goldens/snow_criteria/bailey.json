@@ -1326,11 +1326,11 @@
     },
     "snow": {
       "flat_roof_snow_psf": null,
-      "ground_snow_psf": 64.0,
+      "ground_snow_psf": 46.0,
       "snow_ce": 1.0,
       "snow_ct": 1.2,
       "snow_is": 1.0,
-      "winter_wind_w2": 0.55
+      "winter_wind_w2": 0.35
     },
     "soil": {
       "active_efp_pcf": null,
@@ -1416,9 +1416,9 @@
         "ASCE 7-22: no snow importance factor; ground snow is risk-targeted.",
         "ASCE 7-22: every snow load here is strength level. It enters strength combinations at 1.0S and allowable stress combinations at 0.7S."
       ],
-      "flat_roof_psf": 53.76,
+      "flat_roof_psf": 38.64,
       "flat_roof_source": "ASCE 7-22 Eq. 7.3-1",
-      "ground_snow_psf": 64.0,
+      "ground_snow_psf": 46.0,
       "lines": [
         {
           "cite": {
@@ -1466,7 +1466,7 @@
           "symbol": "pf",
           "text": null,
           "unit": "psf",
-          "value": 53.76
+          "value": 38.64
         },
         {
           "cite": {
@@ -1514,7 +1514,7 @@
           "symbol": "pf",
           "text": null,
           "unit": "psf",
-          "value": 53.76
+          "value": 38.64
         }
       ],
       "pods": [
@@ -1531,11 +1531,11 @@
               "concept": "snow.density",
               "key": "snow/gamma",
               "label": "Snow density",
-              "source": "from pg 64 psf",
+              "source": "from pg 46 psf",
               "symbol": "γ",
               "text": null,
               "unit": "pcf",
-              "value": 22.32
+              "value": 19.98
             },
             {
               "cite": null,
@@ -1621,7 +1621,7 @@
               "symbol": "pf",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": null,
@@ -1660,11 +1660,11 @@
               "concept": "snow.sloped_roof",
               "key": "roof/great/ps",
               "label": "Sloped roof snow",
-              "source": "Cs pf = 1 × 53.8",
+              "source": "Cs pf = 1 × 38.6",
               "symbol": "ps",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": {
@@ -1680,7 +1680,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 16.128
+              "value": 11.592
             },
             {
               "cite": {
@@ -1696,7 +1696,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": {
@@ -1712,7 +1712,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 39.21691980019815
+              "value": 22.361837429586075
             },
             {
               "cite": {
@@ -1728,7 +1728,7 @@
               "symbol": "",
               "text": null,
               "unit": "ft",
-              "value": 9.37082910399
+              "value": 5.969125773663284
             }
           ],
           "notes": [
@@ -1823,7 +1823,7 @@
               "symbol": "pf",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": null,
@@ -1862,11 +1862,11 @@
               "concept": "snow.sloped_roof",
               "key": "roof/east/ps",
               "label": "Sloped roof snow",
-              "source": "Cs pf = 1 × 53.8",
+              "source": "Cs pf = 1 × 38.6",
               "symbol": "ps",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": {
@@ -1882,7 +1882,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 16.128
+              "value": 11.592
             },
             {
               "cite": {
@@ -1898,7 +1898,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": {
@@ -1914,7 +1914,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 37.976127459089774
+              "value": 21.65432657057158
             },
             {
               "cite": {
@@ -1930,7 +1930,7 @@
               "symbol": "",
               "text": null,
               "unit": "ft",
-              "value": 9.0743434788745
+              "value": 5.780267352838593
             }
           ],
           "notes": [
@@ -2025,7 +2025,7 @@
               "symbol": "pf",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": null,
@@ -2064,11 +2064,11 @@
               "concept": "snow.sloped_roof",
               "key": "roof/link/ps",
               "label": "Sloped roof snow",
-              "source": "Cs pf = 1 × 53.8",
+              "source": "Cs pf = 1 × 38.6",
               "symbol": "ps",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": {
@@ -2084,7 +2084,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 16.128
+              "value": 11.592
             },
             {
               "cite": {
@@ -2100,7 +2100,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": {
@@ -2116,7 +2116,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 37.85954195068529
+              "value": 21.58784847390133
             },
             {
               "cite": {
@@ -2132,7 +2132,7 @@
               "symbol": "",
               "text": null,
               "unit": "ft",
-              "value": 9.046485531824443
+              "value": 5.762522115155512
             }
           ],
           "notes": [
@@ -2227,7 +2227,7 @@
               "symbol": "pf",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": null,
@@ -2266,11 +2266,11 @@
               "concept": "snow.sloped_roof",
               "key": "roof/garage/ps",
               "label": "Sloped roof snow",
-              "source": "Cs pf = 1 × 53.8",
+              "source": "Cs pf = 1 × 38.6",
               "symbol": "ps",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             }
           ],
           "notes": [
@@ -2366,7 +2366,7 @@
               "symbol": "pf",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": null,
@@ -2405,11 +2405,11 @@
               "concept": "snow.sloped_roof",
               "key": "roof/master/ps",
               "label": "Sloped roof snow",
-              "source": "Cs pf = 1 × 53.8",
+              "source": "Cs pf = 1 × 38.6",
               "symbol": "ps",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": {
@@ -2425,7 +2425,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 16.128
+              "value": 11.592
             },
             {
               "cite": {
@@ -2441,7 +2441,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": {
@@ -2457,7 +2457,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 36.447074800748
+              "value": 20.78244710779586
             },
             {
               "cite": {
@@ -2473,7 +2473,7 @@
               "symbol": "",
               "text": null,
               "unit": "ft",
-              "value": 8.708978447012665
+              "value": 5.547533428841071
             }
           ],
           "notes": [
@@ -2568,7 +2568,7 @@
               "symbol": "pf",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": null,
@@ -2607,11 +2607,11 @@
               "concept": "snow.sloped_roof",
               "key": "roof/northeast/ps",
               "label": "Sloped roof snow",
-              "source": "Cs pf = 1 × 53.8",
+              "source": "Cs pf = 1 × 38.6",
               "symbol": "ps",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": {
@@ -2627,7 +2627,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 16.128
+              "value": 11.592
             },
             {
               "cite": {
@@ -2643,7 +2643,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": {
@@ -2659,7 +2659,7 @@
               "symbol": "pu",
               "text": null,
               "unit": "psf",
-              "value": 26.598388440359333
+              "value": 15.166638308735603
             },
             {
               "cite": {
@@ -2675,7 +2675,7 @@
               "symbol": "",
               "text": null,
               "unit": "ft",
-              "value": 6.2
+              "value": 4.048485367697192
             }
           ],
           "notes": [
@@ -2759,7 +2759,7 @@
               "symbol": "pf",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             },
             {
               "cite": null,
@@ -2798,11 +2798,11 @@
               "concept": "snow.sloped_roof",
               "key": "roof/porch/ps",
               "label": "Sloped roof snow",
-              "source": "Cs pf = 1 × 53.8",
+              "source": "Cs pf = 1 × 38.6",
               "symbol": "ps",
               "text": null,
               "unit": "psf",
-              "value": 53.76
+              "value": 38.64
             }
           ],
           "notes": [],
@@ -2825,7 +2825,7 @@
               "symbol": "hb",
               "text": null,
               "unit": "ft",
-              "value": 2.4086021505376345
+              "value": 1.9339339339339339
             },
             {
               "cite": {
@@ -2841,7 +2841,7 @@
               "symbol": "hc",
               "text": null,
               "unit": "ft",
-              "value": 3.5863978494623665
+              "value": 4.061066066066067
             },
             {
               "cite": {
@@ -2857,7 +2857,7 @@
               "symbol": "hd",
               "text": null,
               "unit": "ft",
-              "value": 3.073093143479592
+              "value": 1.9575300417976258
             },
             {
               "cite": {
@@ -2873,7 +2873,7 @@
               "symbol": "w",
               "text": null,
               "unit": "ft",
-              "value": 12.292372573918367
+              "value": 7.830120167190503
             },
             {
               "cite": {
@@ -2889,7 +2889,7 @@
               "symbol": "hd",
               "text": null,
               "unit": "ft",
-              "value": 1.6110087289365866
+              "value": 1.026196681081014
             },
             {
               "cite": {
@@ -2905,7 +2905,7 @@
               "symbol": "w",
               "text": null,
               "unit": "ft",
-              "value": 12.888069831492693
+              "value": 8.209573448648111
             },
             {
               "cite": {
@@ -2921,7 +2921,7 @@
               "symbol": "pd",
               "text": null,
               "unit": "psf",
-              "value": 68.5914389624645
+              "value": 39.111450235116564
             },
             {
               "cite": {
@@ -2937,7 +2937,7 @@
               "symbol": "w",
               "text": null,
               "unit": "ft",
-              "value": 12.292372573918367
+              "value": 7.830120167190503
             }
           ],
           "notes": [],
@@ -2960,7 +2960,7 @@
               "symbol": "hb",
               "text": null,
               "unit": "ft",
-              "value": 2.4086021505376345
+              "value": 1.9339339339339339
             },
             {
               "cite": {
@@ -2976,7 +2976,7 @@
               "symbol": "hc",
               "text": null,
               "unit": "ft",
-              "value": 3.5913978494623655
+              "value": 4.066066066066066
             },
             {
               "cite": {
@@ -2992,7 +2992,7 @@
               "symbol": "hd",
               "text": null,
               "unit": "ft",
-              "value": 3.073093143479592
+              "value": 1.9575300417976258
             },
             {
               "cite": {
@@ -3008,7 +3008,7 @@
               "symbol": "w",
               "text": null,
               "unit": "ft",
-              "value": 12.292372573918367
+              "value": 7.830120167190503
             },
             {
               "cite": {
@@ -3024,7 +3024,7 @@
               "symbol": "hd",
               "text": null,
               "unit": "ft",
-              "value": 1.2567987671477954
+              "value": 0.8005684267676888
             },
             {
               "cite": {
@@ -3040,7 +3040,7 @@
               "symbol": "w",
               "text": null,
               "unit": "ft",
-              "value": 10.054390137182363
+              "value": 6.40454741414151
             },
             {
               "cite": {
@@ -3056,7 +3056,7 @@
               "symbol": "pd",
               "text": null,
               "unit": "psf",
-              "value": 68.5914389624645
+              "value": 39.111450235116564
             },
             {
               "cite": {
@@ -3072,7 +3072,7 @@
               "symbol": "w",
               "text": null,
               "unit": "ft",
-              "value": 12.292372573918367
+              "value": 7.830120167190503
             }
           ],
           "notes": [
@@ -3097,7 +3097,7 @@
               "symbol": "hb",
               "text": null,
               "unit": "ft",
-              "value": 2.4086021505376345
+              "value": 1.9339339339339339
             },
             {
               "cite": {
@@ -3113,7 +3113,103 @@
               "symbol": "hc",
               "text": null,
               "unit": "ft",
-              "value": 0.24473118279569972
+              "value": 0.7193993993994003
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "step/great-porch/leeward_hd",
+              "label": "Drift height, leeward",
+              "source": "lu 37.6 ft (upper roof); limited to hc",
+              "symbol": "hd",
+              "text": null,
+              "unit": "ft",
+              "value": 0.7193993993994003
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "step/great-porch/leeward_w",
+              "label": "Drift width, leeward",
+              "source": "",
+              "symbol": "w",
+              "text": null,
+              "unit": "ft",
+              "value": 5.755195195195203
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "step/great-porch/windward_hd",
+              "label": "Drift height, windward",
+              "source": "lu 7.4 ft (lower roof); limited to hc",
+              "symbol": "hd",
+              "text": null,
+              "unit": "ft",
+              "value": 0.7193993993994003
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "step/great-porch/windward_w",
+              "label": "Drift width, windward",
+              "source": "",
+              "symbol": "w",
+              "text": null,
+              "unit": "ft",
+              "value": 8.159210764467971
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": "snow.drift_load",
+              "key": "step/great-porch/pd",
+              "label": "Drift surcharge at the step (windward governs)",
+              "source": "γ hd, triangular",
+              "symbol": "pd",
+              "text": null,
+              "unit": "psf",
+              "value": 14.37360000000002
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": "snow.drift_width",
+              "key": "step/great-porch/w",
+              "label": "Drift width",
+              "source": "",
+              "symbol": "w",
+              "text": null,
+              "unit": "ft",
+              "value": 8.159210764467971
             },
             {
               "cite": {
@@ -3125,11 +3221,11 @@
               "concept": "snow.sliding",
               "key": "step/great-porch/sliding",
               "label": "Sliding snow onto the lower roof",
-              "source": "0.4 pf W × 7.4 / 15, pf 53.8 psf, W = 18.8 ft: the lower roof is under 15 ft wide",
+              "source": "0.4 pf W × 7.4 / 15, pf 38.6 psf, W = 18.8 ft: the lower roof is under 15 ft wide",
               "symbol": "",
               "text": null,
               "unit": "plf",
-              "value": 199.44243200000003
+              "value": 143.34924800000002
             },
             {
               "cite": {
@@ -3145,11 +3241,11 @@
               "symbol": "",
               "text": null,
               "unit": "psf",
-              "value": 26.951680000000003
+              "value": 19.37152
             }
           ],
           "notes": [
-            "hc/hb is under 0.2: no drift needs to be considered.",
+            "The drift is wider than the lower roof (7.4 ft): truncate it at the far edge.",
             "Sliding snow is added to ps alone, not to the drift (7.9)."
           ],
           "title": "Great room over Front porch"
@@ -3163,14 +3259,14 @@
           "from": "typed, follows Great room",
           "id": "great",
           "name": "Great room",
-          "pf": 53.76,
+          "pf": 38.64,
           "pitch": 6.0,
           "pm": null,
-          "ps": 53.76,
+          "ps": 38.64,
           "shape": "gable",
           "slippery": false,
           "slope_deg": 26.56505117707799,
-          "uniform": 53.76
+          "uniform": 38.64
         },
         {
           "ce": 1.0,
@@ -3179,14 +3275,14 @@
           "from": "typed, follows East bedrooms",
           "id": "east",
           "name": "East bedrooms",
-          "pf": 53.76,
+          "pf": 38.64,
           "pitch": 6.0,
           "pm": null,
-          "ps": 53.76,
+          "ps": 38.64,
           "shape": "gable",
           "slippery": false,
           "slope_deg": 26.56505117707799,
-          "uniform": 53.76
+          "uniform": 38.64
         },
         {
           "ce": 1.0,
@@ -3195,14 +3291,14 @@
           "from": "typed, follows Pantry and mud room",
           "id": "link",
           "name": "Pantry and mud room",
-          "pf": 53.76,
+          "pf": 38.64,
           "pitch": 6.0,
           "pm": null,
-          "ps": 53.76,
+          "ps": 38.64,
           "shape": "gable",
           "slippery": false,
           "slope_deg": 26.56505117707799,
-          "uniform": 53.76
+          "uniform": 38.64
         },
         {
           "ce": 1.0,
@@ -3211,14 +3307,14 @@
           "from": "typed, follows Garage",
           "id": "garage",
           "name": "Garage",
-          "pf": 53.76,
+          "pf": 38.64,
           "pitch": 10.0,
           "pm": null,
-          "ps": 53.76,
+          "ps": 38.64,
           "shape": "gable",
           "slippery": false,
           "slope_deg": 39.8055710922652,
-          "uniform": 53.76
+          "uniform": 38.64
         },
         {
           "ce": 1.0,
@@ -3227,14 +3323,14 @@
           "from": "typed, follows Master suite",
           "id": "master",
           "name": "Master suite",
-          "pf": 53.76,
+          "pf": 38.64,
           "pitch": 6.0,
           "pm": null,
-          "ps": 53.76,
+          "ps": 38.64,
           "shape": "gable",
           "slippery": false,
           "slope_deg": 26.56505117707799,
-          "uniform": 53.76
+          "uniform": 38.64
         },
         {
           "ce": 1.0,
@@ -3243,14 +3339,14 @@
           "from": "typed, follows Northeast bedroom",
           "id": "northeast",
           "name": "Northeast bedroom",
-          "pf": 53.76,
+          "pf": 38.64,
           "pitch": 6.0,
           "pm": null,
-          "ps": 53.76,
+          "ps": 38.64,
           "shape": "gable",
           "slippery": false,
           "slope_deg": 26.56505117707799,
-          "uniform": 53.76
+          "uniform": 38.64
         },
         {
           "ce": 1.0,
@@ -3259,14 +3355,14 @@
           "from": "typed, follows Front porch",
           "id": "porch",
           "name": "Front porch",
-          "pf": 53.76,
+          "pf": 38.64,
           "pitch": 4.0,
           "pm": null,
-          "ps": 53.76,
+          "ps": 38.64,
           "shape": "mono",
           "slippery": false,
           "slope_deg": 18.43494882292201,
-          "uniform": 53.76
+          "uniform": 38.64
         }
       ],
       "snow_ce": 1.0,
@@ -3534,115 +3630,115 @@
                   ],
                   [
                     38.6,
-                    17.058602150537634
+                    16.58393393393393
                   ],
                   [
                     37.6,
-                    17.558602150537634
+                    17.083933933933935
                   ],
                   [
                     36.03333333333334,
-                    18.341935483870966
+                    17.867267267267263
                   ],
                   [
                     34.46666666666667,
-                    19.125268817204304
+                    18.6506006006006
                   ],
                   [
                     32.9,
-                    19.90860215053764
+                    19.433933933933936
                   ],
                   [
                     31.333333333333332,
-                    20.69193548387097
+                    20.217267267267268
                   ],
                   [
                     29.766666666666666,
-                    21.475268817204302
+                    21.0006006006006
                   ],
                   [
                     28.200000000000003,
-                    22.258602150537637
+                    21.783933933933934
                   ],
                   [
                     26.633333333333336,
-                    24.798965940869092
+                    22.567267267267265
                   ],
                   [
                     25.066666666666666,
-                    25.582299274202427
+                    23.3506006006006
                   ],
                   [
                     23.5,
-                    26.365632607535762
+                    25.253145016495804
                   ],
                   [
                     21.933333333333334,
-                    27.148965940869093
+                    26.036478349829135
                   ],
                   [
                     20.366666666666667,
-                    27.932299274202425
+                    26.819811683162467
                   ],
                   [
                     18.8,
-                    28.71563260753576
+                    27.6031450164958
                   ],
                   [
                     18.8,
-                    25.27258064516129
+                    25.13018018018018
                   ],
                   [
                     17.233333333333334,
-                    24.489247311827956
+                    24.346846846846844
                   ],
                   [
                     15.666666666666666,
-                    23.705913978494625
+                    23.563513513513513
                   ],
                   [
                     14.100000000000001,
-                    22.922580645161293
+                    22.78018018018018
                   ],
                   [
                     12.533333333333333,
-                    22.13924731182796
+                    21.996846846846847
                   ],
                   [
                     10.966666666666667,
-                    21.355913978494623
+                    21.21351351351351
                   ],
                   [
                     9.4,
-                    20.572580645161292
+                    20.43018018018018
                   ],
                   [
                     7.833333333333333,
-                    19.789247311827957
+                    19.646846846846845
                   ],
                   [
                     6.266666666666667,
-                    19.005913978494622
+                    18.86351351351351
                   ],
                   [
                     4.7,
-                    18.22258064516129
+                    18.08018018018018
                   ],
                   [
                     3.1333333333333333,
-                    17.43924731182796
+                    17.296846846846847
                   ],
                   [
                     1.5666666666666667,
-                    16.655913978494624
+                    16.513513513513512
                   ],
                   [
                     0.0,
-                    15.87258064516129
+                    15.73018018018018
                   ],
                   [
                     -1.0,
-                    15.37258064516129
+                    15.23018018018018
                   ]
                 ],
                 "type": "region"
@@ -3650,10 +3746,10 @@
               {
                 "at": [
                   18.8,
-                  28.958602150537637
+                  28.483933933933933
                 ],
                 "id": "snowlabel-great",
-                "text": "windward 16.1 psf · leeward 53.8 + 39.2 psf over 9.4 ft",
+                "text": "windward 11.6 psf · leeward 38.6 + 22.4 psf over 6.0 ft",
                 "type": "label"
               }
             ]
@@ -3921,115 +4017,115 @@
                   ],
                   [
                     35.3,
-                    11.888602150537633
+                    11.413933933933933
                   ],
                   [
                     34.3,
-                    12.388602150537634
+                    11.913933933933935
                   ],
                   [
                     32.87083333333333,
-                    13.103185483870968
+                    12.628517267267268
                   ],
                   [
                     31.441666666666663,
-                    13.817768817204302
+                    13.343100600600602
                   ],
                   [
                     30.0125,
-                    14.532352150537635
+                    14.057683933933935
                   ],
                   [
                     28.583333333333332,
-                    15.246935483870967
+                    14.772267267267267
                   ],
                   [
                     27.154166666666665,
-                    15.961518817204302
+                    15.486850600600603
                   ],
                   [
                     25.724999999999998,
-                    18.377541552826603
+                    16.201433933933934
                   ],
                   [
                     24.29583333333333,
-                    19.092124886159937
+                    16.916017267267264
                   ],
                   [
                     22.866666666666664,
-                    19.80670821949327
+                    18.71440072925784
                   ],
                   [
                     21.4375,
-                    20.521291552826604
+                    19.42898406259117
                   ],
                   [
                     20.00833333333333,
-                    21.235874886159934
+                    20.143567395924503
                   ],
                   [
                     18.579166666666666,
-                    21.95045821949327
+                    20.858150729257837
                   ],
                   [
                     17.15,
-                    22.6650415528266
+                    21.57273406259117
                   ],
                   [
                     17.15,
-                    19.27758064516129
+                    19.13518018018018
                   ],
                   [
                     15.720833333333331,
-                    18.562997311827957
+                    18.420596846846845
                   ],
                   [
                     14.291666666666666,
-                    17.848413978494623
+                    17.70601351351351
                   ],
                   [
                     12.862499999999999,
-                    17.13383064516129
+                    16.991430180180178
                   ],
                   [
                     11.433333333333332,
-                    16.419247311827956
+                    16.276846846846844
                   ],
                   [
                     10.004166666666665,
-                    15.704663978494622
+                    15.562263513513512
                   ],
                   [
                     8.575,
-                    14.99008064516129
+                    14.84768018018018
                   ],
                   [
                     7.145833333333333,
-                    14.275497311827959
+                    14.133096846846849
                   ],
                   [
                     5.716666666666666,
-                    13.560913978494623
+                    13.418513513513513
                   ],
                   [
                     4.2875,
-                    12.846330645161292
+                    12.703930180180182
                   ],
                   [
                     2.858333333333333,
-                    12.131747311827958
+                    11.989346846846848
                   ],
                   [
                     1.4291666666666665,
-                    11.417163978494624
+                    11.274763513513514
                   ],
                   [
                     0.0,
-                    10.70258064516129
+                    10.560180180180181
                   ],
                   [
                     -1.0,
-                    10.20258064516129
+                    10.060180180180181
                   ]
                 ],
                 "type": "region"
@@ -4037,10 +4133,10 @@
               {
                 "at": [
                   17.15,
-                  24.6650415528266
+                  22.488933933933932
                 ],
                 "id": "snowlabel-east",
-                "text": "windward 16.1 psf · leeward 53.8 + 38.0 psf over 9.1 ft",
+                "text": "windward 11.6 psf · leeward 38.6 + 21.7 psf over 5.8 ft",
                 "type": "label"
               }
             ]
@@ -4308,115 +4404,115 @@
                   ],
                   [
                     35.0,
-                    11.958602150537637
+                    11.483933933933937
                   ],
                   [
                     34.0,
-                    12.458602150537635
+                    11.983933933933935
                   ],
                   [
                     32.583333333333336,
-                    13.166935483870967
+                    12.692267267267267
                   ],
                   [
                     31.166666666666668,
-                    13.8752688172043
+                    13.400600600600601
                   ],
                   [
                     29.75,
-                    14.583602150537635
+                    14.108933933933935
                   ],
                   [
                     28.333333333333332,
-                    15.29193548387097
+                    14.81726726726727
                   ],
                   [
                     26.916666666666668,
-                    16.0002688172043
+                    15.5256006006006
                   ],
                   [
                     25.5,
-                    18.404818187754717
+                    16.233933933933933
                   ],
                   [
                     24.083333333333332,
-                    19.113151521088053
+                    16.94226726726727
                   ],
                   [
                     22.666666666666668,
-                    19.82148485442138
+                    18.731073497192256
                   ],
                   [
                     21.25,
-                    20.529818187754717
+                    19.43940683052559
                   ],
                   [
                     19.833333333333332,
-                    21.238151521088053
+                    20.147740163858927
                   ],
                   [
                     18.416666666666668,
-                    21.94648485442138
+                    20.856073497192256
                   ],
                   [
                     17.0,
-                    22.654818187754717
+                    21.56440683052559
                   ],
                   [
                     17.0,
-                    19.27258064516129
+                    19.13018018018018
                   ],
                   [
                     15.583333333333334,
-                    18.56424731182796
+                    18.421846846846847
                   ],
                   [
                     14.166666666666666,
-                    17.855913978494623
+                    17.71351351351351
                   ],
                   [
                     12.75,
-                    17.14758064516129
+                    17.00518018018018
                   ],
                   [
                     11.333333333333334,
-                    16.43924731182796
+                    16.296846846846847
                   ],
                   [
                     9.916666666666666,
-                    15.730913978494623
+                    15.588513513513513
                   ],
                   [
                     8.5,
-                    15.022580645161291
+                    14.880180180180181
                   ],
                   [
                     7.083333333333333,
-                    14.314247311827957
+                    14.171846846846847
                   ],
                   [
                     5.666666666666667,
-                    13.605913978494625
+                    13.463513513513515
                   ],
                   [
                     4.25,
-                    12.897580645161291
+                    12.755180180180181
                   ],
                   [
                     2.8333333333333335,
-                    12.189247311827959
+                    12.046846846846849
                   ],
                   [
                     1.4166666666666667,
-                    11.480913978494625
+                    11.338513513513515
                   ],
                   [
                     0.0,
-                    10.772580645161291
+                    10.630180180180181
                   ],
                   [
                     -1.0,
-                    10.272580645161291
+                    10.130180180180181
                   ]
                 ],
                 "type": "region"
@@ -4424,10 +4520,10 @@
               {
                 "at": [
                   17.0,
-                  24.654818187754717
+                  22.483933933933933
                 ],
                 "id": "snowlabel-link",
-                "text": "windward 16.1 psf · leeward 53.8 + 37.9 psf over 9.0 ft",
+                "text": "windward 11.6 psf · leeward 38.6 + 21.6 psf over 5.8 ft",
                 "type": "label"
               }
             ]
@@ -4695,111 +4791,111 @@
                   ],
                   [
                     28.2,
-                    13.545268817204299
+                    13.0706006006006
                   ],
                   [
                     27.2,
-                    14.378602150537635
+                    13.903933933933935
                   ],
                   [
                     26.066666666666666,
-                    15.323046594982078
+                    14.848378378378378
                   ],
                   [
                     24.933333333333334,
-                    16.267491039426524
+                    15.792822822822822
                   ],
                   [
                     23.799999999999997,
-                    17.21193548387097
+                    16.73726726726727
                   ],
                   [
                     22.666666666666668,
-                    18.156379928315413
+                    17.68171171171171
                   ],
                   [
                     21.53333333333333,
-                    19.10082437275986
+                    18.626156156156156
                   ],
                   [
                     20.4,
-                    20.045268817204303
+                    19.5706006006006
                   ],
                   [
                     19.266666666666666,
-                    20.98971326164875
+                    20.515045045045046
                   ],
                   [
                     18.133333333333333,
-                    21.934157706093192
+                    21.45948948948949
                   ],
                   [
                     17.0,
-                    22.878602150537635
+                    22.40393393393393
                   ],
                   [
                     15.866666666666667,
-                    23.82304659498208
+                    23.348378378378378
                   ],
                   [
                     14.733333333333333,
-                    24.767491039426528
+                    24.292822822822824
                   ],
                   [
                     13.6,
-                    25.71193548387097
+                    25.237267267267267
                   ],
                   [
                     12.466666666666667,
-                    24.767491039426528
+                    24.292822822822824
                   ],
                   [
                     11.333333333333334,
-                    23.82304659498208
+                    23.348378378378378
                   ],
                   [
                     10.2,
-                    22.878602150537635
+                    22.40393393393393
                   ],
                   [
                     9.066666666666666,
-                    21.934157706093192
+                    21.45948948948949
                   ],
                   [
                     7.933333333333334,
-                    20.98971326164875
+                    20.515045045045046
                   ],
                   [
                     6.8,
-                    20.045268817204303
+                    19.5706006006006
                   ],
                   [
                     5.666666666666667,
-                    19.10082437275986
+                    18.626156156156156
                   ],
                   [
                     4.533333333333333,
-                    18.156379928315413
+                    17.68171171171171
                   ],
                   [
                     3.4,
-                    17.21193548387097
+                    16.737267267267267
                   ],
                   [
                     2.2666666666666666,
-                    16.267491039426524
+                    15.792822822822824
                   ],
                   [
                     1.1333333333333333,
-                    15.32304659498208
+                    14.84837837837838
                   ],
                   [
                     0.0,
-                    14.378602150537635
+                    13.903933933933935
                   ],
                   [
                     -1.0,
-                    13.545268817204303
+                    13.070600600600603
                   ]
                 ],
                 "type": "region"
@@ -4807,10 +4903,10 @@
               {
                 "at": [
                   13.6,
-                  27.71193548387097
+                  27.237267267267267
                 ],
                 "id": "snowlabel-garage",
-                "text": "ps 53.8 psf",
+                "text": "ps 38.6 psf",
                 "type": "label"
               }
             ]
@@ -5078,115 +5174,115 @@
                   ],
                   [
                     31.5,
-                    14.008602150537634
+                    13.533933933933934
                   ],
                   [
                     30.5,
-                    14.508602150537634
+                    14.033933933933934
                   ],
                   [
                     29.229166666666668,
-                    15.1440188172043
+                    14.6693506006006
                   ],
                   [
                     27.958333333333332,
-                    15.779435483870968
+                    15.304767267267268
                   ],
                   [
                     26.6875,
-                    16.414852150537634
+                    15.940183933933934
                   ],
                   [
                     25.416666666666668,
-                    17.0502688172043
+                    16.5756006006006
                   ],
                   [
                     24.145833333333332,
-                    17.68568548387097
+                    17.211017267267266
                   ],
                   [
                     22.875,
-                    19.95403560935251
+                    17.846433933933934
                   ],
                   [
                     21.604166666666668,
-                    20.589452276019173
+                    18.4818506006006
                   ],
                   [
                     20.333333333333332,
-                    21.22486894268584
+                    20.15742978517497
                   ],
                   [
                     19.0625,
-                    21.86028560935251
+                    20.792846451841637
                   ],
                   [
                     17.791666666666668,
-                    22.495702276019173
+                    21.4282631185083
                   ],
                   [
                     16.520833333333332,
-                    23.131118942685845
+                    22.063679785174973
                   ],
                   [
                     15.25,
-                    23.76653560935251
+                    22.699096451841637
                   ],
                   [
                     15.25,
-                    20.447580645161292
+                    20.30518018018018
                   ],
                   [
                     13.979166666666666,
-                    19.812163978494624
+                    19.669763513513512
                   ],
                   [
                     12.708333333333334,
-                    19.17674731182796
+                    19.034346846846848
                   ],
                   [
                     11.4375,
-                    18.541330645161292
+                    18.39893018018018
                   ],
                   [
                     10.166666666666666,
-                    17.905913978494624
+                    17.763513513513512
                   ],
                   [
                     8.895833333333334,
-                    17.270497311827956
+                    17.128096846846844
                   ],
                   [
                     7.625,
-                    16.635080645161292
+                    16.49268018018018
                   ],
                   [
                     6.354166666666667,
-                    15.999663978494624
+                    15.857263513513514
                   ],
                   [
                     5.083333333333333,
-                    15.364247311827956
+                    15.221846846846846
                   ],
                   [
                     3.8125,
-                    14.72883064516129
+                    14.58643018018018
                   ],
                   [
                     2.5416666666666665,
-                    14.093413978494624
+                    13.951013513513514
                   ],
                   [
                     1.2708333333333333,
-                    13.457997311827958
+                    13.315596846846848
                   ],
                   [
                     0.0,
-                    12.82258064516129
+                    12.68018018018018
                   ],
                   [
                     -1.0,
-                    12.32258064516129
+                    12.18018018018018
                   ]
                 ],
                 "type": "region"
@@ -5194,10 +5290,10 @@
               {
                 "at": [
                   15.25,
-                  25.76653560935251
+                  23.658933933933934
                 ],
                 "id": "snowlabel-master",
-                "text": "windward 16.1 psf · leeward 53.8 + 36.4 psf over 8.7 ft",
+                "text": "windward 11.6 psf · leeward 38.6 + 20.8 psf over 5.5 ft",
                 "type": "label"
               }
             ]
@@ -5465,115 +5561,115 @@
                   ],
                   [
                     13.4,
-                    12.408602150537634
+                    11.933933933933934
                   ],
                   [
                     12.4,
-                    14.100286220446208
+                    12.433933933933934
                   ],
                   [
                     11.883333333333333,
-                    14.35861955377954
+                    12.692267267267267
                   ],
                   [
                     11.366666666666667,
-                    14.616952887112873
+                    12.950600600600602
                   ],
                   [
                     10.850000000000001,
-                    14.875286220446206
+                    13.208933933933933
                   ],
                   [
                     10.333333333333334,
-                    15.133619553779539
+                    13.467267267267268
                   ],
                   [
                     9.816666666666666,
-                    15.391952887112872
+                    14.484691607043823
                   ],
                   [
                     9.3,
-                    15.650286220446208
+                    14.743024940377158
                   ],
                   [
                     8.783333333333333,
-                    15.908619553779541
+                    15.00135827371049
                   ],
                   [
                     8.266666666666667,
-                    16.166952887112874
+                    15.259691607043823
                   ],
                   [
                     7.75,
-                    16.425286220446207
+                    15.518024940377156
                   ],
                   [
                     7.233333333333333,
-                    16.68361955377954
+                    15.776358273710489
                   ],
                   [
                     6.716666666666668,
-                    16.941952887112873
+                    16.034691607043822
                   ],
                   [
                     6.2,
-                    17.200286220446205
+                    16.29302494037716
                   ],
                   [
                     6.2,
-                    14.32258064516129
+                    14.18018018018018
                   ],
                   [
                     5.683333333333334,
-                    14.064247311827957
+                    13.921846846846847
                   ],
                   [
                     5.166666666666667,
-                    13.805913978494623
+                    13.663513513513513
                   ],
                   [
                     4.65,
-                    13.54758064516129
+                    13.40518018018018
                   ],
                   [
                     4.133333333333334,
-                    13.289247311827957
+                    13.146846846846847
                   ],
                   [
                     3.6166666666666667,
-                    13.030913978494624
+                    12.888513513513514
                   ],
                   [
                     3.1,
-                    12.772580645161291
+                    12.630180180180181
                   ],
                   [
                     2.5833333333333335,
-                    12.514247311827956
+                    12.371846846846847
                   ],
                   [
                     2.066666666666667,
-                    12.255913978494624
+                    12.113513513513514
                   ],
                   [
                     1.55,
-                    11.99758064516129
+                    11.85518018018018
                   ],
                   [
                     1.0333333333333334,
-                    11.739247311827958
+                    11.596846846846848
                   ],
                   [
                     0.5166666666666667,
-                    11.480913978494623
+                    11.338513513513513
                   ],
                   [
                     0.0,
-                    11.22258064516129
+                    11.08018018018018
                   ],
                   [
                     -1.0,
-                    10.72258064516129
+                    10.58018018018018
                   ]
                 ],
                 "type": "region"
@@ -5581,10 +5677,10 @@
               {
                 "at": [
                   6.2,
-                  19.200286220446205
+                  18.29302494037716
                 ],
                 "id": "snowlabel-northeast",
-                "text": "windward 16.1 psf · leeward 53.8 + 26.6 psf over 6.2 ft",
+                "text": "windward 11.6 psf · leeward 38.6 + 15.2 psf over 4.0 ft",
                 "type": "label"
               }
             ]
@@ -5832,103 +5928,103 @@
                   ],
                   [
                     7.400000000000001,
-                    14.9052688172043
+                    14.4306006006006
                   ],
                   [
                     7.091666666666668,
-                    14.802491039426522
+                    14.327822822822823
                   ],
                   [
                     6.783333333333334,
-                    14.699713261648744
+                    14.225045045045045
                   ],
                   [
                     6.4750000000000005,
-                    14.596935483870967
+                    14.122267267267267
                   ],
                   [
                     6.166666666666667,
-                    14.494157706093189
+                    14.019489489489489
                   ],
                   [
                     5.858333333333333,
-                    14.391379928315411
+                    13.916711711711711
                   ],
                   [
                     5.550000000000001,
-                    14.288602150537633
+                    13.813933933933933
                   ],
                   [
                     5.241666666666667,
-                    14.185824372759855
+                    13.711156156156155
                   ],
                   [
                     4.933333333333334,
-                    14.083046594982077
+                    13.608378378378378
                   ],
                   [
                     4.625,
-                    13.9802688172043
+                    13.5056006006006
                   ],
                   [
                     4.316666666666667,
-                    13.877491039426522
+                    13.402822822822822
                   ],
                   [
                     4.008333333333334,
-                    13.774713261648744
+                    13.300045045045044
                   ],
                   [
                     3.7000000000000006,
-                    13.671935483870968
+                    13.197267267267268
                   ],
                   [
                     3.391666666666667,
-                    13.56915770609319
+                    13.09448948948949
                   ],
                   [
                     3.0833333333333335,
-                    13.466379928315412
+                    12.991711711711712
                   ],
                   [
                     2.7750000000000004,
-                    13.363602150537634
+                    12.888933933933934
                   ],
                   [
                     2.466666666666667,
-                    13.260824372759856
+                    12.786156156156157
                   ],
                   [
                     2.1583333333333337,
-                    13.158046594982078
+                    12.683378378378379
                   ],
                   [
                     1.8500000000000003,
-                    13.0552688172043
+                    12.5806006006006
                   ],
                   [
                     1.5416666666666667,
-                    12.952491039426523
+                    12.477822822822823
                   ],
                   [
                     1.2333333333333334,
-                    12.849713261648745
+                    12.375045045045045
                   ],
                   [
                     0.9250000000000002,
-                    12.746935483870967
+                    12.272267267267267
                   ],
                   [
                     0.6166666666666667,
-                    12.64415770609319
+                    12.16948948948949
                   ],
                   [
                     0.30833333333333335,
-                    12.541379928315411
+                    12.066711711711712
                   ],
                   [
                     0.0,
-                    12.438602150537633
+                    11.963933933933934
                   ]
                 ],
                 "type": "region"
@@ -5936,10 +6032,10 @@
               {
                 "at": [
                   3.7,
-                  16.905268817204302
+                  16.4306006006006
                 ],
                 "id": "snowlabel-porch",
-                "text": "ps 53.8 psf",
+                "text": "ps 38.6 psf",
                 "type": "label"
               }
             ]
@@ -6082,11 +6178,11 @@
                   ],
                   [
                     12.4,
-                    20.963602150537636
+                    20.488933933933932
                   ],
                   [
                     0.0,
-                    20.963602150537636
+                    20.488933933933932
                   ]
                 ],
                 "type": "region"
@@ -6097,19 +6193,19 @@
                 "points": [
                   [
                     0.0,
-                    20.963602150537636
+                    20.488933933933932
                   ],
                   [
                     0.0,
-                    24.03669529401723
+                    22.446463975731557
                   ],
                   [
-                    12.292372573918367,
-                    20.963602150537636
+                    7.830120167190503,
+                    20.488933933933932
                   ],
                   [
-                    12.292372573918367,
-                    20.963602150537636
+                    7.830120167190503,
+                    20.488933933933932
                   ]
                 ],
                 "type": "region"
@@ -6117,24 +6213,24 @@
               {
                 "a": [
                   0.0,
-                  24.03669529401723
+                  22.446463975731557
                 ],
                 "b": [
-                  12.292372573918367,
-                  20.963602150537636
+                  7.830120167190503,
+                  20.488933933933932
                 ],
                 "id": "dw-great-east",
                 "offset": 1.5,
-                "text": "w 12.3 ft",
+                "text": "w 7.8 ft",
                 "type": "dim"
               },
               {
                 "at": [
-                  8.146186286959184,
-                  26.53669529401723
+                  5.915060083595252,
+                  24.946463975731557
                 ],
                 "id": "dl-great-east",
-                "text": "leeward drift pd 68.6 psf",
+                "text": "leeward drift pd 39.1 psf",
                 "type": "label"
               }
             ],
@@ -6280,11 +6376,11 @@
                   ],
                   [
                     6.1,
-                    20.958602150537637
+                    20.483933933933933
                   ],
                   [
                     0.0,
-                    20.958602150537637
+                    20.483933933933933
                   ]
                 ],
                 "type": "region"
@@ -6295,19 +6391,19 @@
                 "points": [
                   [
                     0.0,
-                    20.958602150537637
+                    20.483933933933933
                   ],
                   [
                     0.0,
-                    24.03169529401723
+                    22.44146397573156
                   ],
                   [
                     6.1,
-                    22.506695294017227
+                    20.91646397573156
                   ],
                   [
                     6.1,
-                    20.958602150537637
+                    20.483933933933933
                   ]
                 ],
                 "type": "region"
@@ -6315,24 +6411,24 @@
               {
                 "a": [
                   0.0,
-                  24.03169529401723
+                  22.44146397573156
                 ],
                 "b": [
                   6.1,
-                  22.506695294017227
+                  20.91646397573156
                 ],
                 "id": "dw-great-link",
                 "offset": 1.5,
-                "text": "w 12.3 ft",
+                "text": "w 7.8 ft",
                 "type": "dim"
               },
               {
                 "at": [
                   5.05,
-                  26.53169529401723
+                  24.94146397573156
                 ],
                 "id": "dl-great-link",
-                "text": "leeward drift pd 68.6 psf",
+                "text": "leeward drift pd 39.1 psf",
                 "type": "label"
               }
             ],
@@ -6478,14 +6574,60 @@
                   ],
                   [
                     7.4,
-                    14.9052688172043
+                    14.4306006006006
                   ],
                   [
                     0.0,
-                    14.9052688172043
+                    14.4306006006006
                   ]
                 ],
                 "type": "region"
+              },
+              {
+                "fill": "snow",
+                "id": "drift-great-porch",
+                "points": [
+                  [
+                    0.0,
+                    14.4306006006006
+                  ],
+                  [
+                    0.0,
+                    15.15
+                  ],
+                  [
+                    7.4,
+                    14.497540379917776
+                  ],
+                  [
+                    7.4,
+                    14.4306006006006
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "a": [
+                  0.0,
+                  15.15
+                ],
+                "b": [
+                  7.4,
+                  14.497540379917776
+                ],
+                "id": "dw-great-porch",
+                "offset": 1.5,
+                "text": "w 8.2 ft",
+                "type": "dim"
+              },
+              {
+                "at": [
+                  5.7,
+                  17.65
+                ],
+                "id": "dl-great-porch",
+                "text": "windward drift pd 14.4 psf",
+                "type": "label"
               },
               {
                 "fill": "snow",
@@ -6493,19 +6635,19 @@
                 "points": [
                   [
                     0.0,
-                    14.9052688172043
+                    14.4306006006006
                   ],
                   [
                     7.4,
-                    14.9052688172043
+                    14.4306006006006
                   ],
                   [
                     7.4,
-                    16.11278136200717
+                    15.400146146146145
                   ],
                   [
                     0.0,
-                    16.11278136200717
+                    15.400146146146145
                   ]
                 ],
                 "type": "region"
@@ -6513,14 +6655,14 @@
               {
                 "at": [
                   3.7,
-                  16.11278136200717
+                  15.400146146146145
                 ],
                 "dir": [
                   0.0,
                   -1.0
                 ],
                 "id": "sa-great-porch",
-                "text": "sliding 27.0 psf",
+                "text": "sliding 19.4 psf",
                 "type": "arrow"
               }
             ],

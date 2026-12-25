@@ -18,7 +18,7 @@
           {
             "load": "snow",
             "unit": "psf",
-            "value": 53.76
+            "value": 38.64
           }
         ],
         "height_ft": 20.05,
@@ -1402,11 +1402,11 @@
       },
       "snow": {
         "flat_roof_snow_psf": null,
-        "ground_snow_psf": 64.0,
+        "ground_snow_psf": 46.0,
         "snow_ce": 1.0,
         "snow_ct": 1.2,
         "snow_is": 1.0,
-        "winter_wind_w2": 0.55
+        "winter_wind_w2": 0.35
       },
       "soil": {
         "active_efp_pcf": null,
@@ -1485,7 +1485,7 @@
       "by_case": [
         4068.4890972222224,
         0.0,
-        14238.900480000002,
+        10234.20972,
         5297.210000000001,
         -9985.240850000002,
         0.0
@@ -1534,7 +1534,7 @@
           "fb": 0.0,
           "fb_adj": 862.4999999999999,
           "fb_weak_adj": 862.4999999999999,
-          "fc": 463.99072506519747,
+          "fc": 371.32019508172635,
           "fc_adj": 400.7626466080571,
           "fc_star": 804.9999999999999,
           "fe": 0.0,
@@ -1542,8 +1542,8 @@
           "m": 0.0,
           "m_weak": 0.0,
           "name": "D + 0.7S",
-          "p": 14035.719433222223,
-          "ratio": 1.1577693904167097
+          "p": 11232.435901222223,
+          "ratio": 0.9265339427825338
         },
         {
           "axis": "strong",
@@ -1570,7 +1570,7 @@
           "fb": 0.0,
           "fb_adj": 862.4999999999999,
           "fb_weak_adj": 862.4999999999999,
-          "fc": 381.6169206354454,
+          "fc": 312.1140231478421,
           "fc_adj": 400.7626466080571,
           "fc_star": 804.9999999999999,
           "fe": 0.0,
@@ -1578,8 +1578,8 @@
           "m": 0.0,
           "m_weak": 0.0,
           "name": "D + 0.75L + 0.525S",
-          "p": 11543.911849222224,
-          "ratio": 0.9522267702974423
+          "p": 9441.449200222223,
+          "ratio": 0.7788001845718104
         },
         {
           "axis": "strong",
@@ -1624,7 +1624,7 @@
           "fb": 0.0,
           "fb_adj": 1200.0,
           "fb_weak_adj": 1200.0,
-          "fc": 233.07614766023877,
+          "fc": 163.57325017263543,
           "fc_adj": 427.45814407181564,
           "fc_star": 1120.0,
           "fe": 0.0,
@@ -1632,8 +1632,8 @@
           "m": 0.0,
           "m_weak": 0.0,
           "name": "D + 0.75L + 0.525S + 0.45W",
-          "p": 7050.553466722223,
-          "ratio": 0.5452607486666122
+          "p": 4948.090817722222,
+          "ratio": 0.3826649519751672
         }
       ],
       "factors": {
@@ -1677,9 +1677,9 @@
         {
           "capacity": 400.7626466080571,
           "combo": "D + 0.7S",
-          "demand": 463.99072506519747,
+          "demand": 371.32019508172635,
           "name": "Compression",
-          "ratio": 1.1577693904167097,
+          "ratio": 0.9265339427825338,
           "unit": "psi"
         },
         {
@@ -1693,9 +1693,9 @@
         {
           "capacity": 804.9999999999999,
           "combo": "D + 0.7S, end grain Fc*",
-          "demand": 463.99072506519747,
+          "demand": 371.32019508172635,
           "name": "Bearing",
-          "ratio": 0.5763859938698106,
+          "ratio": 0.4612673230828899,
           "unit": "psi"
         },
         {
@@ -1724,7 +1724,7 @@
             "shear": 0.0
           },
           {
-            "axial": 14238.900480000002,
+            "axial": 10234.20972,
             "case": "snow",
             "moment": 0.0,
             "shear": 0.0
@@ -1743,7 +1743,7 @@
           }
         ]
       },
-      "max_height_ft": 11.71875,
+      "max_height_ft": 13.645833333333334,
       "notes": [
         "Net uplift 3,550 lb under 0.6D + 0.6W (wind/seismic acting up): more than the ABU66Z holds (2,475 lb). The post needs a hold-down each way, or a base rated for it.",
         "Ct = 1.0: sustained temperatures up to 100 °F."
@@ -1768,13 +1768,13 @@
           "species": "DougFirLarch",
           "width_in": 3.5
         },
-        "ratio": 0.8511333591775576
+        "ratio": 0.6815606975791622
       },
       "p_allow_lb": 11665.098603132126,
       "passes": false,
       "post_base": {
         "anchor": "5/8 in anchor bolt",
-        "down": 14035.719433222223,
+        "down": 11232.435901222223,
         "down_allow": 18205.0,
         "fasteners": "(12) 0.162 x 3 1/2 in nails",
         "model": "ABU66Z",
@@ -1809,8 +1809,8 @@
           "n": "2",
           "note": "Each combination below adds these by its own factors.",
           "refs": [],
-          "result": "D 4,068 lb, L 0 lb, S 14,239 lb, Lr 5,297 lb, W -9,985 lb, E 0 lb",
-          "subst": "Dead 4,068 lb;  Snow 14,239 lb;  Roof live 5,297 lb;  Wind -9,985 lb",
+          "result": "D 4,068 lb, L 0 lb, S 10,234 lb, Lr 5,297 lb, W -9,985 lb, E 0 lb",
+          "subst": "Dead 4,068 lb;  Snow 10,234 lb;  Roof live 5,297 lb;  Wind -9,985 lb",
           "title": "Axial load by case (service)"
         },
         {
@@ -1894,9 +1894,9 @@
         },
         {
           "check": {
-            "ok": false,
-            "ratio": 1.1577693904167097,
-            "text": "fc/Fc′ = 1.16"
+            "ok": true,
+            "ratio": 0.9265339427825338,
+            "text": "fc/Fc′ = 0.93"
           },
           "formula": "fc = P/A ≤ Fc′",
           "n": "6",
@@ -1915,15 +1915,15 @@
               "title": "Column stability factor"
             }
           ],
-          "result": "fc = 464 psi, Fc′ = 401 psi → 116%",
-          "subst": "P = 14,036 lb;  fc = 14,036 lb / 30.25 in²",
+          "result": "fc = 371 psi, Fc′ = 401 psi → 93%",
+          "subst": "P = 11,232 lb;  fc = 11,232 lb / 30.25 in²",
           "title": "Compression, D + 0.7S"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.5763859938698106,
-            "text": "demand/capacity = 0.58"
+            "ratio": 0.4612673230828899,
+            "text": "demand/capacity = 0.46"
           },
           "formula": "fc = P/A ≤ Fc* = Fc·CD·CM·Ct·CF·Ci",
           "n": "7",
@@ -1936,8 +1936,8 @@
               "title": "Bearing parallel to grain"
             }
           ],
-          "result": "fc = 464 psi ≤ 805 psi → 58%",
-          "subst": "P = 14,036 lb;  fc = 14,036 lb / 30.25 in²",
+          "result": "fc = 371 psi ≤ 805 psi → 46%",
+          "subst": "P = 11,232 lb;  fc = 11,232 lb / 30.25 in²",
           "title": "Bearing at the base, D + 0.7S"
         },
         {
@@ -1989,7 +1989,7 @@
           "note": "Simpson C-C-2026 p. 77 and ICC-ES ESR-1622 (January 2026), the lower of the two. DF-L or Southern Pine post. Load duration does not raise the load down; the uplift already has the 1.6 of wind and earthquake.",
           "refs": [],
           "result": "ABU66Z: (12) 0.162 x 3 1/2 in nails, 5/8 in anchor bolt → 143%",
-          "subst": "P = 14,036 lb;  P_allow = 18,205 lb;  T = 3,550 lb;  T_allow = 2,475 lb",
+          "subst": "P = 11,232 lb;  P_allow = 18,205 lb;  T = 3,550 lb;  T_allow = 2,475 lb",
           "title": "Post base, ABU66Z"
         }
       ],
@@ -2003,8 +2003,8 @@
       },
       {
         "label": "Compression",
-        "ratio": 1.1577693904167097,
-        "ok": false
+        "ratio": 0.9265339427825338,
+        "ok": true
       },
       {
         "label": "Compression and bending",
@@ -2013,7 +2013,7 @@
       },
       {
         "label": "Bearing",
-        "ratio": 0.5763859938698106,
+        "ratio": 0.4612673230828899,
         "ok": true
       },
       {

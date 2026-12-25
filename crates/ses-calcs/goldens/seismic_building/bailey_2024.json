@@ -1326,11 +1326,11 @@
     },
     "snow": {
       "flat_roof_snow_psf": null,
-      "ground_snow_psf": 64.0,
+      "ground_snow_psf": 46.0,
       "snow_ce": 1.0,
       "snow_ct": 1.2,
       "snow_is": 1.0,
-      "winter_wind_w2": 0.55
+      "winter_wind_w2": 0.35
     },
     "soil": {
       "active_efp_pcf": null,
@@ -1406,73 +1406,73 @@
   "bound": {},
   "outcome": {
     "result": {
-      "base_shear_kips": 13.1734056450048,
+      "base_shear_kips": 10.0524,
       "diaphragms": [
         {
           "cpx": 0.10400000000000001,
-          "cx": 0.08,
+          "cx": 0.08000000000000002,
           "elevation_ft": 20.0,
-          "fpx_kips": 3.51953742419968,
-          "fx_kips": 2.7073364801535997,
+          "fpx_kips": 2.8678000000000003,
+          "fx_kips": 2.2060000000000004,
           "governs": "minimum",
           "id": "garage",
           "name": "Garage roof and loft",
-          "wpx_kips": 33.841706001919995
+          "wpx_kips": 27.575
         },
         {
           "cpx": 0.10400000000000001,
-          "cx": 0.08,
+          "cx": 0.08000000000000003,
           "elevation_ft": 20.0,
-          "fpx_kips": 3.48963788572672,
-          "fx_kips": 2.6843368351744,
+          "fpx_kips": 2.663752,
+          "fx_kips": 2.0490400000000006,
           "governs": "minimum",
           "id": "master",
           "name": "Master suite roof",
-          "wpx_kips": 33.55421043968
+          "wpx_kips": 25.613
         },
         {
           "cpx": 0.10400000000000001,
-          "cx": 0.08000000000000002,
+          "cx": 0.08000000000000003,
           "elevation_ft": 20.0,
-          "fpx_kips": 1.07252377776128,
-          "fx_kips": 0.8250182905856001,
+          "fpx_kips": 0.820976,
+          "fx_kips": 0.6315200000000002,
           "governs": "minimum",
           "id": "link",
           "name": "Pantry and mud room roof",
-          "wpx_kips": 10.312728632319999
-        },
-        {
-          "cpx": 0.10400000000000001,
-          "cx": 0.08,
-          "elevation_ft": 20.0,
-          "fpx_kips": 5.0332507077632,
-          "fx_kips": 3.8717313136639997,
-          "governs": "minimum",
-          "id": "great",
-          "name": "Great room and patio roof",
-          "wpx_kips": 48.396641420799995
+          "wpx_kips": 7.894
         },
         {
           "cpx": 0.10400000000000001,
           "cx": 0.08000000000000002,
           "elevation_ft": 20.0,
-          "fpx_kips": 2.75655517323264,
-          "fx_kips": 2.1204270563328,
+          "fpx_kips": 3.7447280000000007,
+          "fx_kips": 2.880560000000001,
           "governs": "minimum",
-          "id": "east",
-          "name": "East bedrooms roof",
-          "wpx_kips": 26.505338204159997
+          "id": "great",
+          "name": "Great room and patio roof",
+          "wpx_kips": 36.007000000000005
         },
         {
           "cpx": 0.104,
           "cx": 0.08000000000000002,
           "elevation_ft": 20.0,
-          "fpx_kips": 1.2539223698227198,
-          "fx_kips": 0.9645556690943999,
+          "fpx_kips": 2.169024,
+          "fx_kips": 1.6684800000000002,
+          "governs": "minimum",
+          "id": "east",
+          "name": "East bedrooms roof",
+          "wpx_kips": 20.855999999999998
+        },
+        {
+          "cpx": 0.10400000000000001,
+          "cx": 0.08000000000000002,
+          "elevation_ft": 20.0,
+          "fpx_kips": 0.8018400000000001,
+          "fx_kips": 0.6168000000000001,
           "governs": "minimum",
           "id": "porch",
           "name": "Front porch roof",
-          "wpx_kips": 12.056945863679998
+          "wpx_kips": 7.71
         }
       ],
       "items": [
@@ -1484,7 +1484,7 @@
           "in_w": true,
           "level": "garage",
           "partition_psf": 0.0,
-          "snow_psf": 8.457093119999998,
+          "snow_psf": 0.0,
           "storage_psf": 0.0,
           "why_out": ""
         },
@@ -1544,7 +1544,7 @@
           "in_w": true,
           "level": "master",
           "partition_psf": 0.0,
-          "snow_psf": 8.457093119999998,
+          "snow_psf": 0.0,
           "storage_psf": 0.0,
           "why_out": ""
         },
@@ -1580,7 +1580,7 @@
           "in_w": true,
           "level": "link",
           "partition_psf": 0.0,
-          "snow_psf": 8.457093119999998,
+          "snow_psf": 0.0,
           "storage_psf": 0.0,
           "why_out": ""
         },
@@ -1616,7 +1616,7 @@
           "in_w": true,
           "level": "great",
           "partition_psf": 0.0,
-          "snow_psf": 8.457093119999998,
+          "snow_psf": 0.0,
           "storage_psf": 0.0,
           "why_out": ""
         },
@@ -1652,7 +1652,7 @@
           "in_w": true,
           "level": "east",
           "partition_psf": 0.0,
-          "snow_psf": 8.457093119999998,
+          "snow_psf": 0.0,
           "storage_psf": 0.0,
           "why_out": ""
         },
@@ -1688,7 +1688,7 @@
           "in_w": true,
           "level": "porch",
           "partition_psf": 0.0,
-          "snow_psf": 8.457093119999998,
+          "snow_psf": 0.0,
           "storage_psf": 0.0,
           "why_out": ""
         }
@@ -1696,9 +1696,9 @@
       "levels": [
         {
           "elevation_ft": 20.0,
-          "force_kips": 13.1734056450048,
+          "force_kips": 10.052400000000002,
           "name": "6 diaphragms",
-          "weight_kips": 164.66757056256
+          "weight_kips": 125.655
         }
       ],
       "notes": [],
@@ -1711,8 +1711,8 @@
           "in_w": true,
           "kind": "story",
           "name": "Roof and ceiling (Roof)",
-          "psf": 23.457093119999996,
-          "source": "Garage roof and loft: D 15 + snow 8.457"
+          "psf": 15.0,
+          "source": "Garage roof and loft: D 15"
         },
         {
           "added": false,
@@ -1766,8 +1766,8 @@
           "in_w": true,
           "kind": "story",
           "name": "Roof and ceiling (Roof)",
-          "psf": 23.457093119999996,
-          "source": "Master suite roof: D 15 + snow 8.457"
+          "psf": 15.0,
+          "source": "Master suite roof: D 15"
         },
         {
           "added": false,
@@ -1799,8 +1799,8 @@
           "in_w": true,
           "kind": "story",
           "name": "Roof and ceiling (Roof)",
-          "psf": 23.457093119999996,
-          "source": "Pantry and mud room roof: D 15 + snow 8.457"
+          "psf": 15.0,
+          "source": "Pantry and mud room roof: D 15"
         },
         {
           "added": false,
@@ -1832,8 +1832,8 @@
           "in_w": true,
           "kind": "story",
           "name": "Roof and ceiling (Roof)",
-          "psf": 23.457093119999996,
-          "source": "Great room and patio roof: D 15 + snow 8.457"
+          "psf": 15.0,
+          "source": "Great room and patio roof: D 15"
         },
         {
           "added": false,
@@ -1865,8 +1865,8 @@
           "in_w": true,
           "kind": "story",
           "name": "Roof and ceiling (Roof)",
-          "psf": 23.457093119999996,
-          "source": "East bedrooms roof: D 15 + snow 8.457"
+          "psf": 15.0,
+          "source": "East bedrooms roof: D 15"
         },
         {
           "added": false,
@@ -1898,8 +1898,8 @@
           "in_w": true,
           "kind": "story",
           "name": "Roof and ceiling (Roof)",
-          "psf": 23.457093119999996,
-          "source": "Front porch roof: D 15 + snow 8.457"
+          "psf": 15.0,
+          "source": "Front porch roof: D 15"
         }
       ],
       "pods": [
@@ -1931,7 +1931,7 @@
               "symbol": "V",
               "text": null,
               "unit": "kips",
-              "value": 13.1734056450048
+              "value": 10.0524
             },
             {
               "cite": {
@@ -1947,7 +1947,7 @@
               "symbol": "Eh",
               "text": null,
               "unit": "kips",
-              "value": 17.125427338506242
+              "value": 13.06812
             },
             {
               "cite": {
@@ -1963,7 +1963,7 @@
               "symbol": "0.7 Eh",
               "text": null,
               "unit": "kips",
-              "value": 11.987799136954367
+              "value": 9.147684
             },
             {
               "cite": null,
@@ -1974,7 +1974,7 @@
               "symbol": "Fx",
               "text": null,
               "unit": "kips",
-              "value": 13.1734056450048
+              "value": 10.052400000000002
             },
             {
               "cite": {
@@ -2162,11 +2162,11 @@
               "concept": null,
               "key": "seismic_building/snow",
               "label": "Roof snow in W",
-              "source": "pf 53.8 psf, A 5.457 (elev 5457 ft)",
+              "source": "pf 38.6 psf, A 5.457 (elev 5457 ft)",
               "symbol": "",
               "text": null,
               "unit": "psf",
-              "value": 8.457093119999998
+              "value": 0.0
             },
             {
               "cite": {
@@ -2182,7 +2182,7 @@
               "symbol": "wx",
               "text": null,
               "unit": "kips",
-              "value": 164.66757056256
+              "value": 125.655
             },
             {
               "cite": {
@@ -2198,7 +2198,7 @@
               "symbol": "W",
               "text": null,
               "unit": "kips",
-              "value": 164.66757056256
+              "value": 125.655
             }
           ],
           "notes": [
@@ -2269,7 +2269,7 @@
               "symbol": "V",
               "text": null,
               "unit": "kips",
-              "value": 13.1734056450048
+              "value": 10.0524
             },
             {
               "cite": {
@@ -2301,7 +2301,7 @@
               "symbol": "Cvx",
               "text": null,
               "unit": "",
-              "value": 1.0
+              "value": 1.0000000000000002
             },
             {
               "cite": {
@@ -2317,7 +2317,7 @@
               "symbol": "Fx",
               "text": null,
               "unit": "kips",
-              "value": 13.1734056450048
+              "value": 10.052400000000002
             }
           ],
           "notes": [
@@ -2374,7 +2374,7 @@
               "symbol": "V",
               "text": null,
               "unit": "kips",
-              "value": 13.173405645004802
+              "value": 10.052400000000002
             },
             {
               "cite": {
@@ -2390,7 +2390,7 @@
               "symbol": "Fx",
               "text": null,
               "unit": "kips",
-              "value": 13.173405645004804
+              "value": 10.052400000000004
             }
           ],
           "notes": [
@@ -2416,7 +2416,7 @@
               "symbol": "Fpx",
               "text": null,
               "unit": "kips",
-              "value": 3.51953742419968
+              "value": 2.8678000000000003
             },
             {
               "cite": {
@@ -2448,7 +2448,7 @@
               "symbol": "Fx",
               "text": null,
               "unit": "kips",
-              "value": 2.7073364801535997
+              "value": 2.2060000000000004
             },
             {
               "cite": {
@@ -2464,7 +2464,7 @@
               "symbol": "Fx/w",
               "text": null,
               "unit": "",
-              "value": 0.08
+              "value": 0.08000000000000002
             },
             {
               "cite": {
@@ -2480,7 +2480,7 @@
               "symbol": "Fpx",
               "text": null,
               "unit": "kips",
-              "value": 3.48963788572672
+              "value": 2.663752
             },
             {
               "cite": {
@@ -2512,7 +2512,7 @@
               "symbol": "Fx",
               "text": null,
               "unit": "kips",
-              "value": 2.6843368351744
+              "value": 2.0490400000000006
             },
             {
               "cite": {
@@ -2528,7 +2528,7 @@
               "symbol": "Fx/w",
               "text": null,
               "unit": "",
-              "value": 0.08
+              "value": 0.08000000000000003
             },
             {
               "cite": {
@@ -2544,7 +2544,7 @@
               "symbol": "Fpx",
               "text": null,
               "unit": "kips",
-              "value": 1.07252377776128
+              "value": 0.820976
             },
             {
               "cite": {
@@ -2576,7 +2576,7 @@
               "symbol": "Fx",
               "text": null,
               "unit": "kips",
-              "value": 0.8250182905856001
+              "value": 0.6315200000000002
             },
             {
               "cite": {
@@ -2592,7 +2592,7 @@
               "symbol": "Fx/w",
               "text": null,
               "unit": "",
-              "value": 0.08000000000000002
+              "value": 0.08000000000000003
             },
             {
               "cite": {
@@ -2608,7 +2608,7 @@
               "symbol": "Fpx",
               "text": null,
               "unit": "kips",
-              "value": 5.0332507077632
+              "value": 3.7447280000000007
             },
             {
               "cite": {
@@ -2640,7 +2640,7 @@
               "symbol": "Fx",
               "text": null,
               "unit": "kips",
-              "value": 3.8717313136639997
+              "value": 2.880560000000001
             },
             {
               "cite": {
@@ -2656,7 +2656,7 @@
               "symbol": "Fx/w",
               "text": null,
               "unit": "",
-              "value": 0.08
+              "value": 0.08000000000000002
             },
             {
               "cite": {
@@ -2672,7 +2672,7 @@
               "symbol": "Fpx",
               "text": null,
               "unit": "kips",
-              "value": 2.75655517323264
+              "value": 2.169024
             },
             {
               "cite": {
@@ -2688,7 +2688,7 @@
               "symbol": "Cp",
               "text": null,
               "unit": "",
-              "value": 0.10400000000000001
+              "value": 0.104
             },
             {
               "cite": {
@@ -2704,7 +2704,7 @@
               "symbol": "Fx",
               "text": null,
               "unit": "kips",
-              "value": 2.1204270563328
+              "value": 1.6684800000000002
             },
             {
               "cite": {
@@ -2736,7 +2736,7 @@
               "symbol": "Fpx",
               "text": null,
               "unit": "kips",
-              "value": 1.2539223698227198
+              "value": 0.8018400000000001
             },
             {
               "cite": {
@@ -2752,7 +2752,7 @@
               "symbol": "Cp",
               "text": null,
               "unit": "",
-              "value": 0.104
+              "value": 0.10400000000000001
             },
             {
               "cite": {
@@ -2768,7 +2768,7 @@
               "symbol": "Fx",
               "text": null,
               "unit": "kips",
-              "value": 0.9645556690943999
+              "value": 0.6168000000000001
             },
             {
               "cite": {
@@ -2854,7 +2854,7 @@
                   20.8
                 ],
                 "id": "lvl-1",
-                "text": "6 diaphragms: wx 164.7 k, hx 20 ft",
+                "text": "6 diaphragms: wx 125.7 k, hx 20 ft",
                 "type": "label"
               },
               {
@@ -2867,7 +2867,7 @@
                   0.0
                 ],
                 "id": "fx-1",
-                "text": "F1 = 13.2 k",
+                "text": "F1 = 10.1 k",
                 "type": "arrow"
               },
               {
@@ -2880,7 +2880,7 @@
                   0.0
                 ],
                 "id": "v",
-                "text": "V = 13.2 k",
+                "text": "V = 10.1 k",
                 "type": "arrow"
               }
             ],

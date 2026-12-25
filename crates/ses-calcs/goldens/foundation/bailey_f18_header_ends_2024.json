@@ -14,7 +14,7 @@
           {
             "load": "snow",
             "unit": "psf",
-            "value": 53.76
+            "value": 38.64
           }
         ],
         "label": "Truss roof",
@@ -73,7 +73,7 @@
         "pier_ft": 0.0,
         "roof_live": 2624.0,
         "seismic": 0.0,
-        "snow": 7054.0,
+        "snow": 5070.0,
         "wind": 0.0
       },
       {
@@ -86,11 +86,11 @@
         "pier_ft": 3.3,
         "roof_live": 1592.0,
         "seismic": 0.0,
-        "snow": 4279.0,
+        "snow": 3076.0,
         "wall_here": [
           389.0,
           0.0,
-          1007.0,
+          724.0,
           375.0,
           0.0,
           0.0
@@ -1434,11 +1434,11 @@
       },
       "snow": {
         "flat_roof_snow_psf": null,
-        "ground_snow_psf": 64.0,
+        "ground_snow_psf": 46.0,
         "snow_ce": 1.0,
         "snow_ct": 1.2,
         "snow_is": 1.0,
-        "winter_wind_w2": 0.55
+        "winter_wind_w2": 0.35
       },
       "soil": {
         "active_efp_pcf": null,
@@ -1536,39 +1536,39 @@
       "asce7": "asce-7-22",
       "grade": {
         "beside": {
-          "open_ft": 2.85459140952972,
+          "open_ft": 2.576396870474794,
           "open_have_ft": 9.0,
           "open_spare_plf": 1716.6666666666667,
-          "wall_ft": 4.343718046085065,
+          "wall_ft": 3.3370353408331987,
           "wall_have_ft": 11.12
         },
-        "down": 8120.799999999999,
-        "down_combo": "D + 0.7S",
+        "down": 7837.5,
+        "down_combo": "D + 0.75L + 0.525S",
         "h_in": 36.0,
-        "mu_bottom": 11653.654231744913,
+        "mu_bottom": 8393.78946362653,
         "mu_combo": "1.2D + L + S",
-        "mu_p": 13530.6,
+        "mu_p": 11546.6,
         "mu_top": 0.0,
-        "mu_w": 1950.1,
+        "mu_w": 1704.3999999999996,
         "phi_mn_bottom": 56638.23529411765,
         "phi_mn_top": 30257.352941176476,
         "phi_vn": 9464.64579368927,
-        "spare_plf": 741.3966666666668,
-        "spread_ft": 7.198309455614785,
+        "spare_plf": 1023.2691666666667,
+        "spread_ft": 5.913432211307993,
         "spread_have_ft": 20.119999999999997,
         "up": 0.0,
         "up_combo": "",
         "up_hold": 0.0,
-        "vu": 8164.849226996584,
+        "vu": 6515.913413665706,
         "weight_plf": 0.0
       },
       "items": [
         {
           "capacity": 1500.0,
           "combo": "D + 0.7S",
-          "demand": 1005.7355555555555,
+          "demand": 891.0755555555555,
           "name": "Bearing",
-          "ratio": 0.6704903703703703,
+          "ratio": 0.5940503703703703,
           "unit": "psf"
         },
         {
@@ -1598,9 +1598,9 @@
         {
           "capacity": 1752.7121840165316,
           "combo": "1.2D + L + S",
-          "demand": 125.425,
+          "demand": 104.94999999999997,
           "name": "Bending",
-          "ratio": 0.07156052268238068,
+          "ratio": 0.0598786275105908,
           "unit": "ft·lb"
         },
         {
@@ -1630,9 +1630,9 @@
         {
           "capacity": 206702.9433752698,
           "combo": "1.2D + L + S",
-          "demand": 1505.1,
+          "demand": 1259.4,
           "name": "Bearing on concrete",
-          "ratio": 0.007281463802223108,
+          "ratio": 0.006092801483303292,
           "unit": "lb"
         },
         {
@@ -1653,10 +1653,10 @@
         },
         {
           "capacity": 11.12,
-          "combo": "D + 0.7S",
-          "demand": 4.343718046085065,
+          "combo": "D + 0.75L + 0.525S",
+          "demand": 3.3370353408331987,
           "name": "Point load on the soil",
-          "ratio": 0.39062212644649863,
+          "ratio": 0.3000931061900359,
           "unit": "ft"
         },
         {
@@ -1670,9 +1670,9 @@
         {
           "capacity": 9464.64579368927,
           "combo": "1.2D + L + S",
-          "demand": 8164.849226996584,
+          "demand": 6515.913413665706,
           "name": "Grade beam",
-          "ratio": 0.8626682292157886,
+          "ratio": 0.6884476773563268,
           "unit": "lb"
         }
       ],
@@ -1690,7 +1690,7 @@
         "p": [
           363.75,
           0.0,
-          873.6,
+          627.9,
           0.0,
           0.0,
           0.0
@@ -1698,7 +1698,7 @@
         "point": [
           3183.0,
           2657.0,
-          7054.0,
+          5070.0,
           2624.0,
           0.0,
           0.0
@@ -1719,7 +1719,7 @@
       ],
       "optimized": {
         "governs": "Thickness and steel",
-        "label": "14 × 8 in continuous with (2) #4",
+        "label": "12 × 8 in continuous with (2) #4",
         "passes": true,
         "pick": {
           "bar": "N4",
@@ -1728,10 +1728,10 @@
           "cross_spacing_in": 0.0,
           "length_ft": 2.0,
           "thickness_in": 8.0,
-          "width_ft": 1.1666666666666667
+          "width_ft": 1.0
         },
         "ratio": 1.0,
-        "volume_cf": 0.7777777777777778
+        "volume_cf": 0.6666666666666666
       },
       "passes": true,
       "place": 0,
@@ -1742,7 +1742,7 @@
           "load": [
             3183.0,
             2657.0,
-            7054.0,
+            5070.0,
             2624.0,
             0.0,
             0.0
@@ -1750,11 +1750,11 @@
           "near_ft": 11.12,
           "open_ft": 18.0,
           "pier_ft": 0.0,
-          "ratio": 0.8626682292157886,
+          "ratio": 0.6884476773563268,
           "wall": [
             363.75,
             0.0,
-            873.6,
+            627.9,
             0.0,
             0.0,
             0.0
@@ -1766,7 +1766,7 @@
           "load": [
             1359.0,
             0.0,
-            4279.0,
+            3076.0,
             1592.0,
             0.0,
             0.0
@@ -1774,11 +1774,11 @@
           "near_ft": 3.14,
           "open_ft": 0.0,
           "pier_ft": 3.3,
-          "ratio": 0.7387455939645042,
+          "ratio": 0.5999944344814792,
           "wall": [
             389.0,
             0.0,
-            1007.0,
+            724.0,
             375.0,
             0.0,
             0.0
@@ -1844,16 +1844,16 @@
           "e_ft": 0.0,
           "hold": 897.0833333333333,
           "m": 0.0,
-          "n": 1508.6033333333332,
+          "n": 1336.6133333333332,
           "name": "D + 0.7S",
           "over": 0.0,
           "q_allow": 1500.0,
-          "q_demand": 1005.7355555555555,
-          "q_max": 1005.7355555555555,
-          "q_min": 1005.7355555555555,
-          "resist": 1131.4524999999999,
+          "q_demand": 891.0755555555555,
+          "q_max": 891.0755555555555,
+          "q_min": 891.0755555555555,
+          "resist": 1002.4599999999999,
           "slide": 0.0,
-          "slide_hold": 550.7619444444445,
+          "slide_hold": 507.7644444444444,
           "uplift": 0.0
         },
         {
@@ -1878,16 +1878,16 @@
           "e_ft": 0.0,
           "hold": 897.0833333333333,
           "m": 0.0,
-          "n": 1355.7233333333334,
+          "n": 1226.7308333333333,
           "name": "D + 0.75L + 0.525S",
           "over": 0.0,
           "q_allow": 1500.0,
-          "q_demand": 903.8155555555555,
-          "q_max": 903.8155555555555,
-          "q_min": 903.8155555555555,
-          "resist": 1016.7925,
+          "q_demand": 817.8205555555555,
+          "q_max": 817.8205555555555,
+          "q_min": 817.8205555555555,
+          "resist": 920.048125,
           "slide": 0.0,
-          "slide_hold": 512.5419444444444,
+          "slide_hold": 480.2938194444444,
           "uplift": 0.0
         },
         {
@@ -1895,16 +1895,16 @@
           "e_ft": 0.0,
           "hold": 897.0833333333333,
           "m": 0.0,
-          "n": 984.4433333333333,
+          "n": 959.8733333333332,
           "name": "D + 0.75L + 0.1S",
           "over": 0.0,
           "q_allow": 1500.0,
-          "q_demand": 656.2955555555556,
-          "q_max": 656.2955555555556,
-          "q_min": 656.2955555555556,
-          "resist": 738.3325,
+          "q_demand": 639.9155555555554,
+          "q_max": 639.9155555555554,
+          "q_min": 639.9155555555554,
+          "resist": 719.905,
           "slide": 0.0,
-          "slide_hold": 419.7219444444444,
+          "slide_hold": 413.5794444444444,
           "uplift": 0.0
         }
       ],
@@ -1951,8 +1951,8 @@
               "title": "Strength combinations"
             }
           ],
-          "result": "shear: none;  moment: none;  point load: D 3,183 lb, L 2,657 lb, S 7,054 lb, Lr 2,624 lb",
-          "subst": "P per ft of wall: D 364 lb, S 874 lb",
+          "result": "shear: none;  moment: none;  point load: D 3,183 lb, L 2,657 lb, S 5,070 lb, Lr 2,624 lb",
+          "subst": "P per ft of wall: D 364 lb, S 628 lb",
           "title": "Loads by case"
         },
         {
@@ -1975,8 +1975,8 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.6704903703703703,
-            "text": "1,006 ≤ 1,500 psf"
+            "ratio": 0.5940503703703703,
+            "text": "891 ≤ 1,500 psf"
           },
           "formula": "e = M/N ≤ B/6;  q = N/(B·L)·(1 + 6e/B)",
           "n": "4",
@@ -2001,8 +2001,8 @@
               "title": "Presumptive load-bearing values"
             }
           ],
-          "result": "e = 0.0000 ft;  q = 1005.7 psf",
-          "subst": "e = 0.0 ft·lb / 1508.6 lb;  q = 1508.6 lb / (1.5 ft × 1 ft) × (1 + 6 × 0.0000 ft / 1.5 ft)",
+          "result": "e = 0.0000 ft;  q = 891.1 psf",
+          "subst": "e = 0.0 ft·lb / 1336.6 lb;  q = 1336.6 lb / (1.5 ft × 1 ft) × (1 + 6 × 0.0000 ft / 1.5 ft)",
           "title": "Soil bearing"
         },
         {
@@ -2024,15 +2024,15 @@
               "title": "Design for factored loads and induced reactions"
             }
           ],
-          "result": "qu = 1300.1 psf;  qnet = 1003.4 psf",
-          "subst": "qu = 1950.1 lb / 1.500 ft²;  qnet = 1300.1 psf − 296.7 psf",
+          "result": "qu = 1136.3 psf;  qnet = 839.6 psf",
+          "subst": "qu = 1704.4 lb / 1.500 ft²;  qnet = 1136.3 psf − 296.7 psf",
           "title": "Factored load and net soil pressure"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.07156052268238068,
-            "text": "Mu = 125 ≤ 1,753 ft·lb"
+            "ratio": 0.0598786275105908,
+            "text": "Mu = 105 ≤ 1,753 ft·lb"
           },
           "formula": "Mu = qnet·L·ℓ²/2;  φMn = φ·5λ√f′c·b·(t − 2 in)²/6",
           "n": "6",
@@ -2057,8 +2057,8 @@
               "title": "Thickness where cast against soil"
             }
           ],
-          "result": "Mu = 125.4 ft·lb;  φMn = 1,753 ft·lb",
-          "subst": "Mu = 1003.40 psf × 1 ft × (0.5000 ft)² / 2;  φMn = 0.6 × 5 × 54.772 psi × 12 in × (8 in)² / 6",
+          "result": "Mu = 104.9 ft·lb;  φMn = 1,753 ft·lb",
+          "subst": "Mu = 839.60 psf × 1 ft × (0.5000 ft)² / 2;  φMn = 0.6 × 5 × 54.772 psi × 12 in × (8 in)² / 6",
           "title": "Bending across the footing"
         },
         {
@@ -2091,8 +2091,8 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.007281463802223108,
-            "text": "Pu = 1,505 ≤ 206,703 lb"
+            "ratio": 0.006092801483303292,
+            "text": "Pu = 1,259 ≤ 206,703 lb"
           },
           "formula": "φBn = φ·0.85f′c·A1·(√(A2/A1) ≤ 2)",
           "n": "8",
@@ -2178,7 +2178,7 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.8626682292157886,
+            "ratio": 0.6884476773563268,
             "text": "Grade beam governs"
           },
           "formula": "every point load is checked where it stands; the worst is worked below",
@@ -2192,19 +2192,19 @@
               "title": "Design per one-way slab and beam chapters"
             }
           ],
-          "result": "Garage door header, each end: D 3,183 lb, L 2,657 lb, S 7,054 lb, Lr 2,624 lb",
-          "subst": "Garage door header, each end 86%;  Pier between two windows 74%",
+          "result": "Garage door header, each end: D 3,183 lb, L 2,657 lb, S 5,070 lb, Lr 2,624 lb",
+          "subst": "Garage door header, each end 69%;  Pier between two windows 60%",
           "title": "Point loads along the wall"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.39062212644649863,
+            "ratio": 0.3000931061900359,
             "text": "a ≤ 11.12 ft of wall;  b ≤ 9 ft, half the opening"
           },
           "formula": "ra = qa·B − w;  rb = qa·B − w0;  a = P/(ra + √(ra·rb));  b = P/(rb + √(ra·rb))",
           "n": "12",
-          "note": "D + 0.7S. The load on the wall over the opening is in P, through the header, so none of it is on the soil there: w0 is the footing, the stem and the soil on it. The stem and footing act as one stiff beam, so the soil left pushes back evenly on each side, and ra·a² = rb·b² keeps it balanced about P. The stem is taken to run on under the opening; where it is cut down, enter the lower stem height.",
+          "note": "D + 0.75L + 0.525S. The load on the wall over the opening is in P, through the header, so none of it is on the soil there: w0 is the footing, the stem and the soil on it. The stem and footing act as one stiff beam, so the soil left pushes back evenly on each side, and ra·a² = rb·b² keeps it balanced about P. The stem is taken to run on under the opening; where it is cut down, enter the lower stem height.",
           "refs": [
             {
               "confirm": false,
@@ -2225,15 +2225,15 @@
               "title": "Design per one-way slab and beam chapters"
             }
           ],
-          "result": "a = 4.344 ft under the wall;  b = 2.855 ft under the opening",
-          "subst": "P = 8120.8 lb;  ra = 741.4 plf under the wall;  rb = 1716.7 plf under the opening",
+          "result": "a = 3.337 ft under the wall;  b = 2.576 ft under the opening",
+          "subst": "P = 7837.5 lb;  ra = 1023.3 plf under the wall;  rb = 1716.7 plf under the opening",
           "title": "Point load spread along the wall"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.8626682292157886,
-            "text": "8,165 ≤ 9,465 lb"
+            "ratio": 0.6884476773563268,
+            "text": "6,516 ≤ 9,465 lb"
           },
           "formula": "down: Mu = Pa·a/2 = Pb·b/2;  up: Mu = Tu²/8w, or by statics near an end;  h = stem + t",
           "n": "13",
@@ -2258,7 +2258,7 @@
               "title": "Vc for nonprestressed members"
             }
           ],
-          "result": "h = 36.00 in;  bottom 11,654 of 56,638 ft·lb;  top 0 of 30,257 ft·lb;  shear 8,165 of 9,465 lb",
+          "result": "h = 36.00 in;  bottom 8,394 of 56,638 ft·lb;  top 0 of 30,257 ft·lb;  shear 6,516 of 9,465 lb",
           "subst": "h = 26.00 in + 10 in",
           "title": "Stem and footing as a grade beam"
         }
@@ -2301,14 +2301,14 @@
         {
           "m": 0.0,
           "m_2": 0.0,
-          "mu_b": 74.46499999999997,
+          "mu_b": 68.32249999999998,
           "mu_l": 0.0,
           "mu_top": 0.0,
-          "n": 1338.5799999999997,
+          "n": 1264.8699999999997,
           "name": "1.2D + 1.6L + 0.3S",
-          "pu": 893.5799999999999,
-          "q_left": 892.3866666666664,
-          "q_right": 892.3866666666664,
+          "pu": 819.87,
+          "q_left": 843.2466666666664,
+          "q_right": 843.2466666666664,
           "vu_2": 0.0,
           "vu_2_psi": 0.0,
           "vu_b": 0.0,
@@ -2352,14 +2352,14 @@
         {
           "m": 0.0,
           "m_2": 0.0,
-          "mu_b": 125.425,
+          "mu_b": 104.94999999999997,
           "mu_l": 0.0,
           "mu_top": 0.0,
-          "n": 1950.1,
+          "n": 1704.3999999999996,
           "name": "1.2D + L + S",
-          "pu": 1505.1,
-          "q_left": 1300.0666666666666,
-          "q_right": 1300.0666666666666,
+          "pu": 1259.4,
+          "q_left": 1136.2666666666664,
+          "q_right": 1136.2666666666664,
           "vu_2": 0.0,
           "vu_2_psi": 0.0,
           "vu_b": 0.0,
@@ -2369,14 +2369,14 @@
         {
           "m": 0.0,
           "m_2": 0.0,
-          "mu_b": 125.425,
+          "mu_b": 104.94999999999997,
           "mu_l": 0.0,
           "mu_top": 0.0,
-          "n": 1950.1,
+          "n": 1704.3999999999996,
           "name": "1.2D + S",
-          "pu": 1505.1,
-          "q_left": 1300.0666666666666,
-          "q_right": 1300.0666666666666,
+          "pu": 1259.4,
+          "q_left": 1136.2666666666664,
+          "q_right": 1136.2666666666664,
           "vu_2": 0.0,
           "vu_2_psi": 0.0,
           "vu_b": 0.0,
@@ -2403,14 +2403,14 @@
         {
           "m": 0.0,
           "m_2": 0.0,
-          "mu_b": 74.46499999999997,
+          "mu_b": 68.32249999999998,
           "mu_l": 0.0,
           "mu_top": 0.0,
-          "n": 1338.5799999999997,
+          "n": 1264.8699999999997,
           "name": "1.2D + L + 0.3S",
-          "pu": 893.5799999999999,
-          "q_left": 892.3866666666664,
-          "q_right": 892.3866666666664,
+          "pu": 819.87,
+          "q_left": 843.2466666666664,
+          "q_right": 843.2466666666664,
           "vu_2": 0.0,
           "vu_2_psi": 0.0,
           "vu_b": 0.0,
@@ -2420,14 +2420,14 @@
         {
           "m": 0.0,
           "m_2": 0.0,
-          "mu_b": 63.54499999999997,
+          "mu_b": 60.47374999999998,
           "mu_l": 0.0,
           "mu_top": 0.0,
-          "n": 1207.5399999999997,
+          "n": 1170.6849999999997,
           "name": "1.2D + L + 0.15S",
-          "pu": 762.54,
-          "q_left": 805.0266666666665,
-          "q_right": 805.0266666666665,
+          "pu": 725.685,
+          "q_left": 780.4566666666665,
+          "q_right": 780.4566666666665,
           "vu_2": 0.0,
           "vu_2_psi": 0.0,
           "vu_b": 0.0,
@@ -2439,7 +2439,7 @@
     "governing": [
       {
         "label": "Bearing",
-        "ratio": 0.6704903703703703,
+        "ratio": 0.5940503703703703,
         "ok": true
       },
       {
@@ -2459,7 +2459,7 @@
       },
       {
         "label": "Bending",
-        "ratio": 0.07156052268238068,
+        "ratio": 0.0598786275105908,
         "ok": true
       },
       {
@@ -2479,7 +2479,7 @@
       },
       {
         "label": "Bearing on concrete",
-        "ratio": 0.007281463802223108,
+        "ratio": 0.006092801483303292,
         "ok": true
       },
       {
@@ -2494,7 +2494,7 @@
       },
       {
         "label": "Point load on the soil",
-        "ratio": 0.39062212644649863,
+        "ratio": 0.3000931061900359,
         "ok": true
       },
       {
@@ -2504,7 +2504,7 @@
       },
       {
         "label": "Grade beam",
-        "ratio": 0.8626682292157886,
+        "ratio": 0.6884476773563268,
         "ok": true
       }
     ],
