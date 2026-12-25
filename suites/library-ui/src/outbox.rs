@@ -1,4 +1,4 @@
-//! Marks on their way to the server (ADR 0196).
+//! Marks on their way to the server (ADR 0199).
 //!
 //! A change is on this computer's disk before the screen says it is made,
 //! and stays there until the server answers. The server takes the same

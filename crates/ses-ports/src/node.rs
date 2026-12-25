@@ -445,13 +445,13 @@ pub mod spaces {
     // thing. Allocated. Next free id: 90.
     pub const DRAWN_ASSEMBLY: SpaceDecl = SpaceDecl::new(87, "drawn_assembly");
 
-    // One mark a person drew over a filed PDF (ADR 0196). `mark.on` (mark,
+    // One mark a person drew over a filed PDF (ADR 0199). `mark.on` (mark,
     // filing; attribute `page`), `mark.by` (mark, person). The screen picks
     // the random id, so a mark sent twice is one mark. Never deleted: one
     // taken off says so.
     pub const SHEET_MARK: SpaceDecl = SpaceDecl::new(88, "sheet_mark");
 
-    // The scales of one page of a filing (ADR 0196). A content address of
+    // The scales of one page of a filing (ADR 0199). A content address of
     // (filing, page): do not `alloc_node`. `scales.on` (scales, filing;
     // attribute `page`).
     pub const SHEET_SCALES: SpaceDecl = SpaceDecl::new(89, "sheet_scales");

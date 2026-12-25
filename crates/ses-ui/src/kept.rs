@@ -1,4 +1,4 @@
-//! Work kept on this computer until the server confirms it (ADR 0196).
+//! Work kept on this computer until the server confirms it (ADR 0199).
 //! One small file an item, so two SES windows never write over each other.
 //! In a browser there is no such folder and [`Kept::open`] answers `None`.
 

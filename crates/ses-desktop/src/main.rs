@@ -191,7 +191,7 @@ fn SignedIn(principal: Principal) -> Element {
     // One timer for the whole app (the server keeps it; see suite-plan-ui).
     suite_plan_ui::provide_timer();
     // Marks on their way to the server, kept on this computer until they
-    // arrive (ADR 0196).
+    // arrive (ADR 0199).
     suite_library_ui::provide_outbox();
     corner::provide(principal);
     rsx! { Router::<Route> {} }
