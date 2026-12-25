@@ -441,6 +441,7 @@ const FIT: &str = r#"<style>@page{size:letter;margin:.45in .5in}
 .one-page.lead .fig svg{max-height:4.4in}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
 .pair>div{min-width:0}
+.one-page th.r{white-space:normal}
 .one-page.tight .tb2{grid-template-columns:repeat(3,1fr)}
 .one-page.tight .fig{text-align:center}
 .one-page.tight .fig svg{max-height:2.5in}
