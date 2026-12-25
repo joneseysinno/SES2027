@@ -93,6 +93,11 @@ if (c && w) {{
     ));
 }
 
+/// Bring what is picked into the picture, if it is not.
+pub fn bring() {
+    document::eval("const h = document.getElementById('ck-paper'); if (h && h.bring) h.bring();");
+}
+
 /// Tip the sheet back, to see what stands on it.
 pub fn tip(canvas: &str) {
     document::eval(&format!("const w = window.sesWgpu && window.sesWgpu['{canvas}']; if (w) w.turn(-90, -170);"));
@@ -137,15 +142,23 @@ pub(crate) const PINCH_JS: &str = r#"
 "#;
 
 /// Lay the plan under the camera on every frame, and pass on what moves the
-/// camera: the wheel, the middle and right buttons, two fingers.
-pub fn follow_camera(canvas: &str) {
+/// camera: the wheel, the middle and right buttons, two fingers. Sends how
+/// many ft of the plan a pixel is, each time it changes by much.
+pub fn follow_camera(canvas: &str) -> document::Eval {
     document::eval(&format!(
         r#"{PINCH_JS}
 const c = document.getElementById("{canvas}"), host = document.getElementById("ck-paper");
 if (c && host && !host.dataset.tied) {{
   host.dataset.tied = "1";
   const w = window.sesWgpu["{canvas}"];
-  let was = "";
+  let was = "", said = 0, soon = null;
+  // The buttons and handles keep their size at once; where they go waits
+  // until the zoom rests.
+  const near = function (ft) {{
+    host.style.setProperty("--ft-px", ft);
+    clearTimeout(soon);
+    if (Math.abs(ft / said - 1) > 0.05) soon = setTimeout(function () {{ said = ft; dioxus.send(ft); }}, 120);
+  }};
   const lay = function () {{
     if (!host.isConnected || !window.sesWgpu || window.sesWgpu["{canvas}"] !== w) return;
     const g = document.getElementById("sc-plan-in");
@@ -154,13 +167,27 @@ if (c && host && !host.dataset.tied) {{
       if (p.length === 6) {{
         const ux = (p[2] - p[0]) / 100, uy = (p[3] - p[1]) / 100, vx = (p[4] - p[0]) / 100, vy = (p[5] - p[1]) / 100;
         const m = "matrix(" + [ux, uy, -vx, -vy, p[0] + k * vx, p[1] + k * vy].join(" ") + ")";
-        if (m !== was || g.getAttribute("transform") !== m) {{ g.setAttribute("transform", m); was = m; }}
+        if (m !== was || g.getAttribute("transform") !== m) {{ g.setAttribute("transform", m); was = m; near(1 / Math.max(Math.hypot(ux, uy), 1e-6)); }}
         host.style.visibility = "visible";
       }}
     }}
     requestAnimationFrame(lay);
   }};
   lay();
+  // What was picked by a key or a button is carried into the picture when
+  // it is out of it or under a panel.
+  host.bring = function () {{
+    setTimeout(function () {{
+      const b = host.querySelector(".sc-chip");
+      if (!b) return;
+      const p = b.getBoundingClientRect(), r = c.getBoundingClientRect(), x = p.x + p.width / 2 - r.left, y = p.y + p.height / 2 - r.top;
+      const box = function (s) {{ const e = document.querySelector(s); return e && e.getBoundingClientRect(); }};
+      const l = box(".dk-box.l"), k = box(".dk-box.r"), x0 = l ? l.right - r.left : 0, x1 = k ? k.left - r.left : r.width;
+      if (x1 - x0 < 160) return;
+      if (x > x0 + 40 && x < x1 - 40 && y > 120 && y < r.height - 100) return;
+      w.pinch(x, y, (x0 + x1) / 2, r.height / 2, 1);
+    }}, 60);
+  }};
   host.addEventListener("wheel", function (e) {{
     e.preventDefault();
     c.dispatchEvent(new WheelEvent("wheel", {{ deltaY: e.deltaY, deltaMode: e.deltaMode, clientX: e.clientX, clientY: e.clientY }}));
@@ -179,8 +206,9 @@ if (c && host && !host.dataset.tied) {{
     // What the first finger had begun ends where it began.
     if (at) window.dispatchEvent(new PointerEvent("pointerup", {{ clientX: at.clientX, clientY: at.clientY, pointerId: 0 }}));
   }});
+  await new Promise(function () {{}});
 }}"#
-    ));
+    ))
 }
 
 /// The plan in hand, how much of it is left, and the way to the next.

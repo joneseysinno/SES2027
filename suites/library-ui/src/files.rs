@@ -304,6 +304,7 @@ fn BannerMissing() -> Element {
 #[component]
 fn FileRow(file: ProjectFile, selected: bool, on_select: EventHandler<()>) -> Element {
     let label = if selected { "Open" } else { "Details" };
+    let project = ses_ui::use_project_scope().map(|p| p()).unwrap_or_default();
     rsx! {
         tr {
             td { "{file.doc.title}" }
@@ -319,6 +320,10 @@ fn FileRow(file: ProjectFile, selected: bool, on_select: EventHandler<()>) -> El
             }
             td { "{size_of(file.doc.byte_len)}" }
             td {
+                if file.doc.media == "application/pdf" {
+                    Link { class: "btn small primary", to: crate::sheet::path(&project, file.filing), "Mark up" }
+                    " "
+                }
                 Button { small: true, primary: selected, onclick: move |_| on_select.call(()),
                     "{label}"
                 }

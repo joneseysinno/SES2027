@@ -11,4 +11,10 @@ description = "Dioxus screens for project files and the document library"
 ses-ports = { workspace = true }
 ses-ui = { workspace = true }
 suite-library = { workspace = true, features = ["client"] }
-dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "router"] }
+dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "router", "document"] }
+ses-units = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = { workspace = true }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+rand = { workspace = true }

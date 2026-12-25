@@ -15,6 +15,7 @@ use ses_ui::{
     Banner, Button, Commands, DocSpec, Pod, Stored, Tone, resume_here, use_action, use_api,
     use_doc, use_get, use_get_when,
 };
+use suite_draft::beside::{self, Way};
 use suite_draft::client;
 use suite_draft::scan::{
     AddFind, FindDto, FindPick, FindShape, KindChoice, Roles, ScanDto, ScanReview, ScanSummary,
@@ -69,8 +70,7 @@ pub(crate) const CSS: &str = r#"
 .sc-draw:focus-visible { box-shadow: 0 0 0 2px var(--info-tint, #bcd4f5); }
 .sc-left-count { position: absolute; top: 6px; right: 8px; font-size: 11px; color: var(--muted, #667); background: rgba(255,255,255,.85); padding: 1px 6px; border-radius: 8px; pointer-events: none; }
 .sc-chip { cursor: pointer; }
-.sc-chip .ok:hover rect, .sc-chip .no:hover rect { stroke-width: 0.25; }
-.sc-chip.done { opacity: 0.8; }
+.sc-chip .ok:hover rect, .sc-chip .no:hover rect { stroke-width: 3; }
 .sc-props { padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line, #e6e9ee); }
 .sc-props p { margin: 0; }
 .sc-props-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -316,6 +316,8 @@ pub(crate) fn ScanReviewScreen(
     let flat = hung.is_none();
     let mut sheets_on = use_signal(move || flat);
     let mut standing = use_signal(|| false);
+    // What a pixel is on the plan now, ft: the camera's to say.
+    let mut ft_px = use_signal(|| 0.0f64);
     let mut putting = use_signal(|| false);
     let mut adding = use_signal(|| false);
     let mut set_open = use_signal(|| false);
@@ -763,9 +765,19 @@ pub(crate) fn ScanReviewScreen(
             many.set(Vec::new());
             piece.set(0);
             picked.set(Some(n));
+            hung::bring();
         }
     });
-    // Say what is in hand is right or not, and go on to the next to check.
+    // Where each find lies on this plan and what sort it is, for what is
+    // beside what (ADR 0200).
+    let places: Vec<(NodeRef, String, [f64; 4])> = drawn
+        .iter()
+        .filter(|(_, p)| p.status != Status::Rejected)
+        .map(|(f, p)| (f.id, chips::like(&p.kind), p.moved.as_ref().unwrap_or(&f.shape).bounds()))
+        .collect();
+    let places_k = places.clone();
+    // Say what is in hand is right or not, and go on to the nearest one like
+    // it that is still to check.
     // `with`: a wall's doors and windows with it (aj).
     let judge = use_callback(move |(s, with): (Status, bool)| {
         if chosen_k.is_empty() {
@@ -782,14 +794,27 @@ pub(crate) fn ScanReviewScreen(
             p.status = s;
         }
         let now = *picked.peek();
-        if s != Status::Unchecked && let Some(n) = chips::next_to_check(&order, &after, now) {
+        let near = now.and_then(|n| chips::next_beside(&places_k, &after, n)).or_else(|| chips::next_to_check(&order, &after, now));
+        if s != Status::Unchecked && let Some(n) = near {
             many.set(Vec::new());
             piece.set(0);
             picked.set(Some(n));
+            hung::bring();
         }
     });
     let on_key = move |e: KeyboardEvent| {
         if !can_edit {
+            return;
+        }
+        let now = *picked.peek();
+        if let (Some(way), Some(now)) = (Way::key(&e.key().to_string()), now) {
+            e.prevent_default();
+            if let Some(n) = chips::toward(&places, now, way) {
+                many.set(Vec::new());
+                piece.set(0);
+                picked.set(Some(n));
+                hung::bring();
+            }
             return;
         }
         match e.key() {
@@ -891,8 +916,23 @@ pub(crate) fn ScanReviewScreen(
             span { class: "sc-left-count", "{left_list.len()} left to check here" }
             PlanPicture { view: view.clone(), review: review.clone(), members: members.clone(), picked: picked(), piece: piece(), can_edit, lifted: lifted.clone(), off: view.offset,
                 many: many(),
-                on_pick: move |f: NodeRef| { many.set(Vec::new()); if *picked.peek() != Some(f) { piece.set(0); } picked.set(Some(f)); },
-                on_status: move |(ids, st): (Vec<NodeRef>, Status)| set_status(ids, st),
+                on_pick: move |(f, more): (NodeRef, bool)| {
+                    if more {
+                        let mut now = many.peek().clone();
+                        if now.is_empty() {
+                            now.extend(*picked.peek());
+                        }
+                        if now.contains(&f) { now.retain(|x| *x != f) } else { now.push(f) }
+                        piece.set(0);
+                        picked.set(now.last().copied());
+                        many.set(if now.len() > 1 { now } else { Vec::new() });
+                        return;
+                    }
+                    many.set(Vec::new());
+                    if *picked.peek() != Some(f) { piece.set(0); }
+                    picked.set(Some(f));
+                },
+                on_judge: judge, ft_px: ft_px(),
                 on_box: move |ids: Vec<NodeRef>| { picked.set(ids.first().copied()); many.set(if ids.len() > 1 { ids } else { Vec::new() }); },
                 on_piece: move |i: usize| piece.set(i),
                 on_move: move |(f, shape): (NodeRef, FindShape)| {
@@ -1099,7 +1139,15 @@ pub(crate) fn ScanReviewScreen(
         return rsx! {
             div { "data-check": "true",
                 if ready {
-                    div { id: "ck-paper", onmounted: move |_| { hung::follow_camera(canvas); focus_plan(); }, {plan} }
+                    div { id: "ck-paper", onmounted: move |_| {
+                        focus_plan();
+                        let mut said = hung::follow_camera(canvas);
+                        spawn(async move {
+                            while let Ok(v) = said.recv::<f64>().await {
+                                ft_px.set(v);
+                            }
+                        });
+                    }, {plan} }
                 }
                 hung::SheetBar { title: views[vi].0.clone(), left: left_list.len(), at: vi, of: views.len(), standing: standing(), busy: putting(),
                     on_go: go_to,
@@ -1265,7 +1313,7 @@ pub(crate) fn ScanReviewScreen(
                             span { key: "{kind}", i { style: "background: {colour(kind)}" } "{label}" }
                         }
                         span { "Dashed: to check. Solid: accepted. Faint: discarded." }
-                        if can_edit { span { "✓ or A accepts, ✕ or D discards, Shift+A takes a wall's doors and windows too, Tab goes to the next to check. Drag a box on an empty part to take in several. Drag a selected find's blue handles to move it; it snaps to the drawing. Click again to pick what lies under." } }
+                        if can_edit { span { "✓ or A accepts, ✕ or D discards, Shift+A takes a wall's doors and windows too, an arrow key goes to the one beside, Tab to the least sure. Shift+click picks several. Drag a box on an empty part to take in several. Drag a selected find's blue handles to move it; it snaps to the drawing. Click again to pick what lies under." } }
                     }
                 }
                 div { class: "sc-list",
@@ -2168,6 +2216,12 @@ fn lines_of(marks: &[assembly::Mark], y: impl Fn(f64) -> f64) -> String {
     marks.iter().map(|(a, b)| format!("M{:.2} {:.2}L{:.2} {:.2}", a[0], y(a[1]), b[0], y(b[1]))).collect()
 }
 
+/// Shift, or Ctrl, on a click adds to what is picked.
+fn adds(e: &MouseEvent) -> bool {
+    let m = e.modifiers();
+    m.shift() || m.ctrl() || m.meta()
+}
+
 /// What the pointer does on the plan (ADR 0173).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Mode {
@@ -2194,14 +2248,18 @@ fn PlanPicture(
     off: [f64; 2],
     /// The members of what a person added (ADR 0201), by find.
     members: BTreeMap<NodeRef, Vec<assembly::Mark>>,
-    on_pick: EventHandler<NodeRef>,
+    /// A click on a find, and whether it adds to what is picked (Shift).
+    on_pick: EventHandler<(NodeRef, bool)>,
     on_piece: EventHandler<usize>,
     on_move: EventHandler<(NodeRef, FindShape)>,
     on_pieces: EventHandler<(NodeRef, Vec<[f64; 4]>)>,
     /// Finds taken in by a dragged box (ADR 0081).
     many: Vec<NodeRef>,
-    /// Accept, discard or undo from a chip.
-    on_status: EventHandler<(Vec<NodeRef>, Status)>,
+    /// Right, not there or neither, of what is picked; `true`: with a wall's
+    /// doors and windows.
+    on_judge: EventHandler<(Status, bool)>,
+    /// How many ft of the plan a pixel is, when the camera says.
+    ft_px: f64,
     /// What a box dragged on an empty part took in.
     on_box: EventHandler<Vec<NodeRef>>,
     mode: Mode,
@@ -2221,8 +2279,6 @@ fn PlanPicture(
     let members_of = members;
     let mut drawing = use_signal(|| None::<([f64; 2], [f64; 2])>);
     let mut drag = use_signal(|| None::<Drag>);
-    // A wall under the pointer shows its openings' chips.
-    let mut hover = use_signal(|| None::<NodeRef>);
     // A box being dragged on an empty part: its corners, plan ft.
     let mut boxing = use_signal(|| None::<[f64; 4]>);
     // Into the plan's frame (by -off) for lifted finds, and back.
@@ -2311,10 +2367,45 @@ fn PlanPicture(
         k if k.starts_with("void") || k.starts_with("filler") => 3,
         _ => 2,
     };
-    order.sort_by_key(|f| rank(f));
+    // What was said not there is under everything, then outlines, footings
+    // and framing bays: what lies on them is picked first.
+    let depth = |f: &FindDto| match (rank(f), f.prop("spacing_in").is_some()) {
+        (r @ (0 | 1), _) => r,
+        (_, true) => 1,
+        (r, _) => r,
+    };
+    let across = |f: &FindDto| { let b = f.shape.bounds(); (b[2] - b[0]) * (b[3] - b[1]) };
+    order.sort_by(|a, b| {
+        let back = |f: &FindDto| status(f.id).0 != Status::Rejected;
+        back(a).cmp(&back(b)).then(depth(a).cmp(&depth(b))).then(across(b).total_cmp(&across(a)))
+    });
     let font = (vw.max(vh) / 90.0).max(0.4);
-    let r = (vw.max(vh) / 150.0).max(0.35);
+    // Buttons and handles keep one size on the screen, however near the
+    // sheet is.
+    let u = if ft_px > 0.0 { ft_px } else { font / 14.0 };
+    let r = 6.0 * u;
     let tol = (vw.max(vh) / 60.0).clamp(0.3, 1.5);
+    let bounds_of = |g: &Geom| match g {
+        Geom::Line(a, b, w) => [a[0].min(b[0]) - w / 2.0, a[1].min(b[1]) - w / 2.0, a[0].max(b[0]) + w / 2.0, a[1].max(b[1]) + w / 2.0],
+        Geom::Pieces(ps) => pieces::bounds(ps),
+    };
+    // Clicked again where it is already picked: what lies under it.
+    let all_u: Vec<(NodeRef, [f64; 4])> = all.iter().map(|(id, g)| (*id, bounds_of(g))).collect();
+    let pick_under = use_callback(move |(now, client): (NodeRef, (f64, f64))| {
+        let all_u = all_u.clone();
+        spawn(async move {
+            let js = format!(
+                r#"const svg = document.getElementById('sc-plan');
+const p = svg.createSVGPoint(); p.x = {}; p.y = {};
+const q = p.matrixTransform(document.getElementById('sc-plan-in').getScreenCTM().inverse());
+return [q.x, q.y];"#,
+                client.0, client.1
+            );
+            if let Ok(q) = document::eval(&js).join::<[f64; 2]>().await {
+                on_pick.call((chips::next_under(&all_u, now, [q[0], bb[3] + bb[1] - q[1]], 0.3), false));
+            }
+        });
+    });
     // Start a drag: the page follows the pointer (even off the picture)
     // and sends it here in the picture's own units until the button comes
     // up.
@@ -2337,6 +2428,7 @@ fn PlanPicture(
             spawn(async move {
                 let js = follow_pointer(client);
                 let mut ev = document::eval(&js);
+                let mut far = false;
                 while let Ok(msg) = ev.recv::<Vec<f64>>().await {
                     let (kind, sx, sy) = (
                         msg.first().copied().unwrap_or(9.0) as i64,
@@ -2353,6 +2445,16 @@ fn PlanPicture(
                             drag.set(Some(dr));
                         }
                         0 | 1 => {
+                            // A click on a handle is a click on what is under it.
+                            far = far || dr.grab.is_none_or(|a| (p[0] - a[0]).hypot(p[1] - a[1]) > 4.0 * u);
+                            if !far {
+                                if kind == 1 {
+                                    drag.set(None);
+                                    pick_under.call((id, client));
+                                    break;
+                                }
+                                continue;
+                            }
                             let (g, ok) = dragged(&view, &all, &dr, p, tol);
                             dr.now = g;
                             dr.snapped = ok;
@@ -2392,21 +2494,6 @@ fn PlanPicture(
         format!("{what}{}", if dr.snapped { " (snapped)" } else { "" })
     });
     let handle_fill = "#fff";
-    // Accept and discard chips beside each find (ADR 0081): walls off
-    // their middle outside the building, outlines in their top-left
-    // corner, openings only with their wall. Chips too close together fold
-    // into a badge that selects them all.
-    let bounds_of = |g: &Geom| match g {
-        Geom::Line(a, b, w) => [a[0].min(b[0]) - w / 2.0, a[1].min(b[1]) - w / 2.0, a[0].max(b[0]) + w / 2.0, a[1].max(b[1]) + w / 2.0],
-        Geom::Pieces(ps) => pieces::bounds(ps),
-    };
-    let shape_of = |g: &Geom| match g {
-        Geom::Line(a, b, w) => FindShape::Line { a: *a, b: *b, width: *w },
-        Geom::Pieces(ps) => {
-            let b = pieces::bounds(ps);
-            FindShape::Rect { x0: b[0], y0: b[1], x1: b[2], y1: b[3] }
-        }
-    };
     let inside = {
         let outs: Vec<[f64; 4]> = view.finds.iter().filter(|f| rank(f) == 0).map(|f| bounds_of(&geom_of(f))).collect();
         if outs.is_empty() {
@@ -2416,33 +2503,21 @@ fn PlanPicture(
             [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]
         }
     };
-    let hovered = hover();
-    let host_on = |f: &FindDto| f.host.is_some_and(|h| picked == Some(h) || hovered == Some(h) || many.contains(&h));
-    let mut chip_list: Vec<(NodeRef, Status, String, [f64; 2])> = Vec::new();
-    for f in &view.finds {
-        let (st, kind) = status(f.id);
-        let sort = chips::sort_of(&kind);
-        if sort == chips::Sort::Opening && !(host_on(f) || picked == Some(f.id) || many.contains(&f.id)) {
-            continue;
-        }
-        let at = chips::chip_at(&kind, &shape_of(&geom_of(f)), inside, font * 1.4);
-        chip_list.push((f.id, st, kind, at));
-    }
-    // The picked and boxed ones always show their own chips.
-    let (alone, rest): (Vec<_>, Vec<_>) = chip_list.into_iter().partition(|c| picked == Some(c.0) || many.contains(&c.0));
-    let folded = chips::fold(&rest.iter().map(|c| c.3).collect::<Vec<_>>(), font * 2.4);
-    let mut singles: Vec<(NodeRef, Status, String, [f64; 2])> = alone;
-    let mut badges: Vec<(Vec<NodeRef>, usize, [f64; 2])> = Vec::new();
-    for (g, at) in folded {
-        if g.len() == 1 {
-            singles.push(rest[g[0]].clone());
-        } else {
-            let open = g.iter().filter(|i| rest[**i].1 == Status::Unchecked).count();
-            badges.push((g.iter().map(|i| rest[*i].0).collect(), open, at));
-        }
-    }
+    // The buttons are for what is picked, and go where they lie over nothing
+    // else, so what is beside it can always be clicked (ADR 0200).
+    let in_hand: Vec<NodeRef> = if many.is_empty() { picked.into_iter().collect() } else { many.clone() };
+    let buttons = {
+        let of: Vec<(Status, String, [f64; 4])> = view.finds.iter().filter(|f| in_hand.contains(&f.id)).map(|f| { let (st, kind) = status(f.id); (st, kind, bounds_of(&geom_of(f))) }).collect();
+        let open = of.iter().any(|o| o.0 == Status::Unchecked);
+        let wall = of.iter().any(|o| chips::sort_of(&o.1) == chips::Sort::Wall);
+        let around: Vec<[f64; 4]> = view.finds.iter().filter(|f| !in_hand.contains(&f.id) && status(f.id).0 != Status::Rejected && depth(f) > 1).map(|f| bounds_of(&geom_of(f))).collect();
+        (can_edit && !of.is_empty() && dragging.is_none() && mode == Mode::Check).then(|| {
+            let about = pieces::bounds(&of.iter().map(|o| o.2).collect::<Vec<_>>());
+            let wide = if open { 62.0 } else { 28.0 };
+            (beside::clear_spot(&about, [wide * u, 28.0 * u], 12.0 * u, inside, &around), open, wall, of[0].0)
+        })
+    };
     let s = font;
-    let finds_all = view.finds.clone();
     let boxed = boxing();
     // Drag a box on an empty part of the drawing: what lies wholly inside
     // is taken in. A click without a drag clears the selection.
@@ -2477,23 +2552,6 @@ fn PlanPicture(
                         break;
                     }
                 }
-            }
-        });
-    });
-    // Clicked again where it is already picked: what lies under it.
-    let all_u: Vec<(NodeRef, [f64; 4])> = all.iter().map(|(id, g)| (*id, bounds_of(g))).collect();
-    let pick_under = use_callback(move |(now, client): (NodeRef, (f64, f64))| {
-        let all_u = all_u.clone();
-        spawn(async move {
-            let js = format!(
-                r#"const svg = document.getElementById('sc-plan');
-const p = svg.createSVGPoint(); p.x = {}; p.y = {};
-const q = p.matrixTransform(document.getElementById('sc-plan-in').getScreenCTM().inverse());
-return [q.x, q.y];"#,
-                client.0, client.1
-            );
-            if let Ok(q) = document::eval(&js).join::<[f64; 2]>().await {
-                on_pick.call(chips::next_under(&all_u, now, [q[0], bb[3] + bb[1] - q[1]], 0.3));
             }
         });
     });
@@ -2575,7 +2633,6 @@ return [q.x, q.y];"#,
                     let opacity = match st { Status::Rejected => "0.15", Status::Confirmed => "0.85", Status::Unchecked => "0.6" };
                     let dash = if st == Status::Unchecked { "0.5 0.35" } else { "none" };
                     let handles = can_edit && picked == Some(id) && st != Status::Rejected;
-                    let is_wall = chips::sort_of(&kind) == chips::Sort::Wall;
                     let g = geom_of(f);
                     match g.clone() {
                         Geom::Line(a, b, width) => {
@@ -2587,14 +2644,13 @@ return [q.x, q.y];"#,
                                 g { key: "{id}", class: "sc-find",
                                     onclick: move |e: MouseEvent| {
                                         let c = e.client_coordinates();
-                                        if picked == Some(id) { pick_under.call((id, (c.x, c.y))) } else { on_pick.call(id) }
+                                        let more = adds(&e);
+                                        if picked == Some(id) && !more { pick_under.call((id, (c.x, c.y))) } else { on_pick.call((id, more)) }
                                     },
-                                    onmouseenter: move |_| if is_wall { hover.set(Some(id)) },
-                                    onmouseleave: move |_| if is_wall && *hover.peek() == Some(id) { hover.set(None) },
-                                    oncontextmenu: move |e: MouseEvent| { e.prevent_default(); on_pick.call(id); },
+                                    oncontextmenu: move |e: MouseEvent| { e.prevent_default(); on_pick.call((id, false)); },
                                     line { x1: "{a[0]}", y1: "{y(a[1])}", x2: "{b[0]}", y2: "{y(b[1])}", stroke: c, stroke_width: "{sw}", stroke_opacity: opacity, stroke_dasharray: dash }
                                     if let Some(own) = members_of.get(&id) { path { d: "{lines_of(own, y)}", stroke: "#fff", stroke_width: "0.12", fill: "none", pointer_events: "none" } }
-                                    if on { text { x: "{mx}", y: "{y(my) - sw}", font_size: "{font}", fill: c, "{f.key}" } }
+                                    if on { text { x: "{mx}", y: "{y(my) - sw}", font_size: "{font}", fill: c, pointer_events: "none", "{f.key}" } }
                                 }
                                 if handles {
                                     for (end, q) in [(0usize, a), (1usize, b)] {
@@ -2656,17 +2712,18 @@ return [q.x, q.y];"#,
                                             pointer_events: if outline { "stroke" } else { "auto" },
                                             onclick: move |e: MouseEvent| {
                                                 let c = e.client_coordinates();
-                                                if picked == Some(id) && (!many || i == piece) {
+                                                let more = adds(&e);
+                                                if picked == Some(id) && !more && (!many || i == piece) {
                                                     pick_under.call((id, (c.x, c.y)));
                                                 } else {
-                                                    on_pick.call(id);
+                                                    on_pick.call((id, more));
                                                     on_piece.call(i);
                                                 }
                                             },
-                                            oncontextmenu: move |e: MouseEvent| { e.prevent_default(); on_pick.call(id); on_piece.call(i); },
+                                            oncontextmenu: move |e: MouseEvent| { e.prevent_default(); on_pick.call((id, false)); on_piece.call(i); },
                                         }
                                     }
-                                    if on { text { x: "{bx[0]}", y: "{y(bx[3]) - 0.3}", font_size: "{font}", fill: c, "{f.key}" } }
+                                    if on { text { x: "{bx[0]}", y: "{y(bx[3]) - 0.3}", font_size: "{font}", fill: c, pointer_events: "none", "{f.key}" } }
                                 }
                                 if handles {
                                     for (i, q) in ps.iter().copied().enumerate() {
@@ -2710,68 +2767,27 @@ return [q.x, q.y];"#,
                 }
             }
             if can_edit {
-                for (id, st, kind, at) in singles {
-                    {
-                        let wall = chips::sort_of(&kind) == chips::Sort::Wall;
-                        let finds_c = finds_all.clone();
-                        let (cx, cy) = (at[0], y(at[1]));
-                        match st {
-                            Status::Unchecked => rsx! {
-                                g { key: "c{id}", class: "sc-chip",
-                                    g { class: "ok",
-                                        onpointerdown: move |e: PointerEvent| e.stop_propagation(),
-                                        onclick: move |e: MouseEvent| {
-                                            e.stop_propagation();
-                                            let ids = if wall && e.modifiers().shift() { chips::with_openings(id, &finds_c) } else { vec![id] };
-                                            on_status.call((ids, Status::Confirmed));
-                                        },
-                                        rect { x: "{cx - 1.35 * s}", y: "{cy - 0.6 * s}", width: "{1.2 * s}", height: "{1.2 * s}", rx: "{0.25 * s}", fill: "#e6f4ea", stroke: "#2f855a", stroke_width: "{0.08 * s}" }
-                                        text { x: "{cx - 0.75 * s}", y: "{cy}", font_size: "{0.95 * s}", fill: "#2f855a", text_anchor: "middle", dominant_baseline: "central", "✓" }
-                                        title { if wall { "Accept (A). Shift: with its doors and windows." } else { "Accept (A)" } }
-                                    }
-                                    g { class: "no",
-                                        onpointerdown: move |e: PointerEvent| e.stop_propagation(),
-                                        onclick: move |e: MouseEvent| { e.stop_propagation(); on_status.call((vec![id], Status::Rejected)); },
-                                        rect { x: "{cx + 0.15 * s}", y: "{cy - 0.6 * s}", width: "{1.2 * s}", height: "{1.2 * s}", rx: "{0.25 * s}", fill: "#fdecea", stroke: "#c53030", stroke_width: "{0.08 * s}" }
-                                        text { x: "{cx + 0.75 * s}", y: "{cy}", font_size: "{0.95 * s}", fill: "#c53030", text_anchor: "middle", dominant_baseline: "central", "✕" }
-                                        title { "Discard (D): not there, or not structural" }
-                                    }
-                                }
-                            },
-                            Status::Confirmed => rsx! {
-                                g { key: "c{id}", class: "sc-chip done",
-                                    onpointerdown: move |e: PointerEvent| e.stop_propagation(),
-                                    onclick: move |e: MouseEvent| { e.stop_propagation(); on_status.call((vec![id], Status::Unchecked)); },
-                                    circle { cx: "{cx}", cy: "{cy}", r: "{0.5 * s}", fill: "#2f855a" }
-                                    text { x: "{cx}", y: "{cy}", font_size: "{0.7 * s}", fill: "#fff", text_anchor: "middle", dominant_baseline: "central", "✓" }
-                                    title { "Accepted. Click to undo." }
-                                }
-                            },
-                            Status::Rejected => rsx! {
-                                g { key: "c{id}", class: "sc-chip done",
-                                    onpointerdown: move |e: PointerEvent| e.stop_propagation(),
-                                    onclick: move |e: MouseEvent| { e.stop_propagation(); on_status.call((vec![id], Status::Unchecked)); },
-                                    circle { cx: "{cx}", cy: "{cy}", r: "{0.5 * s}", fill: "#fff", stroke: "#8a94a3", stroke_width: "{0.08 * s}" }
-                                    text { x: "{cx}", y: "{cy}", font_size: "{0.7 * s}", fill: "#8a94a3", text_anchor: "middle", dominant_baseline: "central", "↶" }
-                                    title { "Discarded. Click to bring it back." }
-                                }
-                            },
-                        }
-                    }
-                }
-                for (ids, open, at) in badges {
-                    {
-                        let n = ids.len();
-                        let first = ids.first().copied();
-                        let (cx, cy) = (at[0], y(at[1]));
-                        let label = if open > 0 { format!("{open}") } else { "✓".to_string() };
-                        rsx! {
-                            g { key: "b{first:?}", class: "sc-chip badge",
-                                onpointerdown: move |e: PointerEvent| e.stop_propagation(),
-                                onclick: move |e: MouseEvent| { e.stop_propagation(); on_box.call(ids.clone()); },
-                                circle { cx: "{cx}", cy: "{cy}", r: "{0.75 * s}", fill: if open > 0 { "#1a56db" } else { "#2f855a" }, stroke: "#fff", stroke_width: "{0.1 * s}" }
-                                text { x: "{cx}", y: "{cy}", font_size: "{0.8 * s}", fill: "#fff", text_anchor: "middle", dominant_baseline: "central", "{label}" }
-                                title { "{n} here, {open} to check. Click to select them all." }
+                if let Some((at, open, wall, st)) = buttons {
+                    g { class: "sc-chip", style: "transform: translate({at[0]}px, {y(at[1])}px) scale(var(--ft-px, {u}))",
+                        onpointerdown: move |e: PointerEvent| e.stop_propagation(),
+                        if open {
+                            g { class: "ok",
+                                onclick: move |e: MouseEvent| { e.stop_propagation(); on_judge.call((Status::Confirmed, e.modifiers().shift())); },
+                                rect { x: "-31", y: "-14", width: "28", height: "28", rx: "7", fill: "#e6f4ea", stroke: "#2f855a", stroke_width: "2" }
+                                path { d: "M-24 1l5 5 9-11", fill: "none", stroke: "#2f855a", stroke_width: "3" }
+                                title { if wall { "Right (A). Shift: with its doors and windows." } else { "Right (A)" } }
+                            }
+                            g { class: "no",
+                                onclick: move |e: MouseEvent| { e.stop_propagation(); on_judge.call((Status::Rejected, false)); },
+                                rect { x: "3", y: "-14", width: "28", height: "28", rx: "7", fill: "#fdecea", stroke: "#c53030", stroke_width: "2" }
+                                path { d: "M12 -5l10 10M22 -5l-10 10", fill: "none", stroke: "#c53030", stroke_width: "3" }
+                                title { "Not there (D), or not structural" }
+                            }
+                        } else {
+                            g { onclick: move |e: MouseEvent| { e.stop_propagation(); on_judge.call((Status::Unchecked, false)); },
+                                rect { x: "-14", y: "-14", width: "28", height: "28", rx: "7", fill: "#fff", stroke: "#5b6675", stroke_width: "2" }
+                                path { d: "M-3 -7l-5 5 5 5M-8 -2h10a5 5 0 0 1 0 10h-3", fill: "none", stroke: "#5b6675", stroke_width: "2.5" }
+                                title { if st == Status::Rejected { "Said not there. Put it back to check (U)" } else { "Said right. Put it back to check (U)" } }
                             }
                         }
                     }
