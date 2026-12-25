@@ -7,6 +7,7 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use ses_blobs::LocalBlobs;
 use ses_graph::GraphDb;
 use tower::ServiceExt;
 
@@ -23,7 +24,8 @@ fn harness() -> Harness {
 fn harness_on() -> (Harness, Arc<GraphDb>) {
     let dir = tempfile::tempdir().unwrap();
     let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
-    let app = ses_server::build(graph.clone(), ses_server::Company::default(), false).unwrap();
+    let blobs = Arc::new(LocalBlobs::open(dir.path(), None).unwrap());
+    let app = ses_server::build(graph.clone(), blobs, ses_server::Company::default(), false).unwrap();
     app.auth
         .ensure_admin("admin@ses.test", Some("admin password 1".into()))
         .unwrap();
@@ -631,7 +633,8 @@ async fn approved_time_becomes_an_invoice_with_payments_and_a_pdf() {
 async fn dev_bypass_admits_requests_as_the_first_administrator() {
     let dir = tempfile::tempdir().unwrap();
     let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
-    let app = ses_server::build(graph, ses_server::Company::default(), true).unwrap();
+    let blobs = Arc::new(LocalBlobs::open(dir.path(), None).unwrap());
+    let app = ses_server::build(graph, blobs, ses_server::Company::default(), true).unwrap();
     app.auth
         .ensure_admin("admin@ses.test", Some("admin password 1".into()))
         .unwrap();
@@ -1174,7 +1177,8 @@ async fn a_restart_keeps_the_feed_cursor() {
     let dir = tempfile::tempdir().unwrap();
     let open = |dir: &std::path::Path| {
         let graph = Arc::new(GraphDb::open(dir).unwrap());
-        let app = ses_server::build(graph, ses_server::Company::default(), false).unwrap();
+        let blobs = Arc::new(LocalBlobs::open(dir, None).unwrap());
+        let app = ses_server::build(graph, blobs, ses_server::Company::default(), false).unwrap();
         app.auth
             .ensure_admin("admin@ses.test", Some("admin password 1".into()))
             .unwrap();
@@ -1775,7 +1779,8 @@ async fn verifying_a_drawn_thing_sizes_it_on_the_drawings() {
 async fn a_size_verified_in_the_window_is_on_the_structural_set() {
     let dir = tempfile::tempdir().unwrap();
     let graph: Arc<GraphDb> = Arc::new(GraphDb::open(dir.path()).unwrap());
-    let app = ses_server::build(graph.clone(), ses_server::Company::default(), false).unwrap();
+    let blobs = Arc::new(LocalBlobs::open(dir.path(), None).unwrap());
+    let app = ses_server::build(graph.clone(), blobs, ses_server::Company::default(), false).unwrap();
     app.auth.ensure_admin("admin@ses.test", Some("admin password 1".into())).unwrap();
     let h = Harness { router: app.router, _dir: dir };
     let admin = login(&h, "admin@ses.test", "admin password 1").await;
@@ -2168,4 +2173,77 @@ async fn a_beam_marks_size_on_the_sheets_comes_from_its_check() {
     send(Method::PUT, format!("/api/calc/nodes/{}", of("Beam B2-2")), Some(json!({ "title": "Beam B2-2", "input": input }))).await;
     let kept = weigh(90.0).await;
     assert_eq!((size(&kept), &kept["passes"]), (size(&light), &json!(false)), "the engineer's section stays, and says it fails");
+}
+
+/// A large file goes in over a real connection in pieces, one of which is
+/// stored though its answer is lost, and comes back in parts (ADR 0198).
+#[tokio::test]
+async fn a_file_is_sent_in_pieces_and_read_in_parts() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use suite_library::client;
+    use suite_library::dto::UploadMeta;
+
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let pieces = Arc::new(AtomicUsize::new(0));
+    let seen = pieces.clone();
+    let router = h.router.clone().layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            let seen = seen.clone();
+            async move {
+                let piece = request.method() == Method::PATCH;
+                let answer = next.run(request).await;
+                if piece && seen.fetch_add(1, Ordering::SeqCst) == 1 {
+                    return axum::response::IntoResponse::into_response(StatusCode::BAD_GATEWAY);
+                }
+                answer
+            }
+        },
+    ));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+    let api = ses_ports::client::ApiClient::new(base);
+    api.login("admin@ses.test", "admin password 1").await.unwrap();
+    let bytes: Vec<u8> = (0..10_000_000u32).map(|i| (i / 5) as u8).collect();
+    let mut heard = Vec::new();
+    let transfer = client::send_file(
+        &api,
+        bytes.len() as u64,
+        async |at, len| Ok(bytes[at as usize..at as usize + len].to_vec()),
+        async |_| {},
+        |held| heard.push(held),
+    )
+    .await
+    .unwrap();
+    assert_eq!(pieces.load(Ordering::SeqCst), 3, "the piece that was stored is not sent again");
+    assert_eq!(heard.last(), Some(&(bytes.len() as u64)));
+    let meta = UploadMeta { filename: "tower & crane.dwg".into(), media: "image/vnd.dwg".into(), ..Default::default() };
+    let doc = client::upload_shared(&api, &meta, &transfer).await.unwrap();
+    assert_eq!(doc.byte_len, bytes.len() as u64);
+    assert_eq!(client::open_doc(&api, doc.id).await.unwrap(), bytes);
+
+    let get = |name: &'static str, value: String| {
+        let request = Request::builder()
+            .uri(client::doc_file(doc.id))
+            .header("authorization", format!("Bearer {token}"))
+            .header(name, value)
+            .body(Body::empty())
+            .unwrap();
+        h.router.clone().oneshot(request)
+    };
+    let part = get("range", "bytes=5000000-6999999".into()).await.unwrap();
+    assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part.headers()["content-range"], "bytes 5000000-6999999/10000000");
+    assert_eq!(part.headers()["content-length"], "2000000");
+    assert_eq!(part.headers()["x-content-type-options"], "nosniff");
+    let tag = part.headers()["etag"].to_str().unwrap().to_string();
+    assert_eq!(part.into_body().collect().await.unwrap().to_bytes(), &bytes[5_000_000..7_000_000]);
+    assert_eq!(get("if-none-match", tag).await.unwrap().status(), StatusCode::NOT_MODIFIED);
+    let past = get("range", "bytes=10000000-".into()).await.unwrap();
+    assert_eq!(past.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    let (status, _) = call(&h, Method::POST, "/api/library/transfers", None, Some(json!({"size": 5}))).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

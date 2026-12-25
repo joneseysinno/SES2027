@@ -188,6 +188,15 @@ impl ApiClient {
         .await
     }
 
+    /// PATCH raw bytes: one piece of a file.
+    pub async fn patch_bytes<T: DeserializeOwned>(&self, path: &str, bytes: Vec<u8>) -> Result<T, ApiError> {
+        decode(
+            self.send_typed(Method::PATCH, path, Some(bytes), Some("application/octet-stream"))
+                .await?,
+        )
+        .await
+    }
+
     /// POST for endpoints that answer `204 No Content`.
     pub async fn post_unit<B: Serialize>(&self, path: &str, body: &B) -> Result<(), ApiError> {
         self.send(Method::POST, path, Some(encode(body)?))

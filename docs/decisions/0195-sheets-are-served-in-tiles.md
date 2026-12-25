@@ -40,5 +40,7 @@ Consequences:
 
 * Markups already in a PDF are part of the picture. Import has to lift them
   out before they can be edited.
-* The bytes are read from the ledger once a block. Files stay at 32 MB.
+* The whole file is read once a block, from the file store since
+  [ADR 0198](0198-file-bytes-live-beside-the-ledger.md). Files may now be 1 GB,
+  so a very large PDF costs its size in memory while a block is drawn.
 * Not measured: a real scan, many people at once, and a slow network.
