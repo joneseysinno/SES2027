@@ -272,7 +272,7 @@ mod parts {
         assert!(drawn.len() == 11 && !drawn.contains(&0), "{drawn:?}");
         gpu.renderer.set_scene(&pack);
         gpu.renderer
-            .set_instances(&pack.instances(&s, &cam, &drawn, None));
+            .set_instances(&pack.instances(&s, &cam, &drawn, &[]));
         let shot = draw(&mut gpu, "parts", inputs(&cam, &grid, p(5.0, 4.0, 0.0)));
 
         // A joist's top: wood (red over blue).
@@ -327,7 +327,7 @@ mod parts {
         assert_eq!(shown, vec![0], "the floor holds what is drawn");
         gpu.renderer.set_scene(&pack);
         gpu.renderer
-            .set_instances(&pack.instances(&s, &cam, &drawn, None));
+            .set_instances(&pack.instances(&s, &cam, &drawn, &[]));
         let bare = draw(&mut gpu, "nodes-off", inputs(&cam, &grid, p(5.0, 4.0, 0.0)));
         gpu.renderer
             .set_hulls(&pack.hull_instances(&s, &cam, &shown, None));
@@ -497,7 +497,7 @@ fn a_library_profile_draws_its_flanges_web_and_pockets() {
     let mut shot = |name: &str, cam: &Camera| {
         gpu.renderer.set_scene(&pack);
         gpu.renderer
-            .set_instances(&pack.instances(&s, cam, &s.visible(cam), None));
+            .set_instances(&pack.instances(&s, cam, &s.visible(cam), &[]));
         draw(&mut gpu, name, inputs(cam, &grid, LVec3::ZERO))
     };
     let cam = plan(LVec3::ZERO, 2);
@@ -562,7 +562,7 @@ fn the_grid_draws_on_the_face_it_is_hooked_to() {
     ] {
         let grid = floor(LVec3::new(o, o, ft(1)), System::Imperial);
         gpu.renderer.set_scene(&pack);
-        gpu.renderer.set_instances(&pack.instances(&s, &cam, &s.visible(&cam), None));
+        gpu.renderer.set_instances(&pack.instances(&s, &cam, &s.visible(&cam), &[]));
         let mut i = inputs(&cam, &grid, over);
         i.reach = Some(ft(12));
         let shot = draw(&mut gpu, name, i);
@@ -583,7 +583,7 @@ fn the_grid_draws_on_the_face_it_is_hooked_to() {
         gpu.renderer.set_scene(&pack);
         gpu.renderer.set_instances(&[]);
         let mut mean = |glass: bool| {
-            gpu.renderer.set_hulls(&if glass { pack.glass_instances(&g, &cam, &g.visible(&cam), None) } else { Vec::new() });
+            gpu.renderer.set_hulls(&if glass { pack.glass_instances(&g, &cam, &g.visible(&cam), &[]) } else { Vec::new() });
             let mut i = inputs(&cam, &grid, over);
             i.reach = Some(ft(12));
             let shot = draw(&mut gpu, &format!("{name}-glass-{glass}"), i);

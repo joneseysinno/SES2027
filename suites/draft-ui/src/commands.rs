@@ -4,6 +4,8 @@
 //! this one list, so a command is added in one place. Only what works in
 //! the window is here.
 
+use suite_draft::dto::LevelWordsDto;
+
 /// What the left side lists, and so what a click in the model picks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tree {
@@ -22,6 +24,15 @@ impl Tree {
             Tree::Assemblies => "Assemblies",
             Tree::Members => "Members",
             Tree::Sheets => "Drawing set",
+        }
+    }
+
+    /// Its name in the words of the project's library.
+    pub fn called(self, words: &LevelWordsDto) -> String {
+        match self {
+            Tree::Assemblies => words.assembly.clone(),
+            Tree::Members => words.member.clone(),
+            _ => self.name().into(),
         }
     }
 
@@ -125,7 +136,7 @@ const fn c(code: &'static str, name: &'static str, tab: Tab, icon: &'static str,
     Cmd { code, name, icon, tip, tab }
 }
 
-pub const CMDS: [Cmd; 41] = [
+pub const CMDS: [Cmd; 44] = [
     c("WA", "Wall", Tab::Build, "M4 8l12-4v13L4 21zM16 4l4 2v13l-4-2M8 7v13M12 5.500v13", "Click its corners; Enter finishes"),
     c("FL", "Floor", Tab::Build, "M2 13l10-5 10 5-10 5zM2 13v3l10 5 10-5v-3", "Click its corners; back on the first closes it"),
     c("RF", "Roof", Tab::Build, "M2 14L12 5l10 9M5 12v7h14v-7", "A gable roof on trusses: click the corners of its walls. Change type has the others"),
@@ -136,19 +147,22 @@ pub const CMDS: [Cmd; 41] = [
     c("DR", "Door", Tab::Build, "M6 21V3h12v18M3 21h18M15 12h.1", "Pick one in the library, then point at a wall"),
     c("WN", "Window", Tab::Build, "M4 4h16v16H4zM12 4v16M4 12h16", "Pick one in the library, then point at a wall"),
     c("DT", "Detail", Tab::Build, "M4 4h16v5H4zM9 9v11M15 9v11M7 6.500h.1M17 6.500h.1", "Join every place a detail fits"),
+    c("MA", "New assembly", Tab::Build, "M4 4h10v10H4zM10 10h10v10H10zM15 12.500v5M12.500 15h5", "Click what goes in it. An assembly can hold others"),
     c("PU", "Pull", Tab::Draw, "M4 14l8-4 8 4-8 5zM12 12V3M9 6l3-3 3 3", "A point into a line, a line into a face, a face into a solid"),
     c("PT", "Point", Tab::Draw, "M12 8a4 4 0 1 0 .1 0M12 2v3M12 19v3M2 12h3M19 12h3", "Put a point on a face or the ground"),
     c("PF", "Profile", Tab::Draw, "M5 4h14v3h-5v10h5v3H5v-3h5V7H5z", "Pick an AISC or lumber shape and stand it"),
     c("UD", "Undo", Tab::Edit, "M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3", "Take back the last change (Ctrl+Z)"),
     c("RD", "Redo", Tab::Edit, "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3", "Put back what was undone (Ctrl+Y)"),
     c("CT", "Change type", Tab::Edit, "M4 8h13M14 5l3 3-3 3M20 16H7M10 13l-3 3 3 3", "What it is made of, its size and its place"),
-    c("DE", "Delete", Tab::Edit, "M5 7h14M9 7V4h6v3M7 7l1 14h8l1-14", "Take the picked thing out. Undo puts it back"),
+    c("DE", "Delete", Tab::Edit, "M5 7h14M9 7V4h6v3M7 7l1 14h8l1-14", "Take what is picked out of the model (Delete key). Undo puts it back"),
     c("VE", "Verify", Tab::Analyze, "M12 2l8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM8 12l3 3 5-6", "It is right: start or link its calc sheet, which sizes it"),
     c("TB", "Take back", Tab::Analyze, "M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 9", "Not verified after all. Its sheets stay"),
     c("OC", "Open calc", Tab::Analyze, "M5 3h14v18H5zM8 6h8v3H8zM8 13h.1M12 13h.1M16 13h.1M8 17h.1M12 17h.1M16 17h.1", "Open the sheet that sizes it"),
     c("CS", "Change size", Tab::Analyze, "M4 20V10h5v10M9 20V6h5v14M14 20V3h5v17M2 20h20", "Pick another size its sheet says works"),
     c("BE", "Bearing", Tab::Analyze, "M12 2v13M7 10l5 5 5-5M4 20h16", "Put it in the bearing system, or take it out"),
     c("LA", "Lateral", Tab::Analyze, "M2 12h13M10 7l5 5-5 5M20 4v16", "Put it in the lateral system, or take it out"),
+    c("FO", "Follow", Tab::Analyze, "M5 4a2 2 0 1 0 .1 0M7 5h9a4 4 0 0 1 0 8H8a4 4 0 0 0 0 8h8M14 18l3 3-3 3", "Walk a system one step at a time: bearing, then lateral"),
+    c("NS", "New system", Tab::Analyze, "M9 3h6v5H9zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM19 15v7M15.500 18.500h7", "Name one of your own, and say how it works"),
     c("RP", "Read a PDF", Tab::Sheets, "M6 3h8l4 4v14H6zM14 3v4h4M12 10v7M9 14l3 3 3-3", "Hang plan sheets in the model and propose what they show"),
     c("CK", "Check the PDF", Tab::Sheets, "M6 3h12v18H6zM9 8l1.500 1.500L13 7M9 14l1.500 1.500L13 13M15 9h.1M15 15h.1", "Go over what was read, sheet by sheet"),
     c("YE", "Right", Tab::Sheets, "M4 13l5 5L20 6", "What was proposed is there: keep it"),
@@ -183,6 +197,8 @@ pub enum Held {
     Proposed,
     /// A shape that was pulled.
     Pulled,
+    /// An assembly someone made.
+    Group,
 }
 
 /// The commands at hand, in the dock's order and round the wheel from the
@@ -191,15 +207,17 @@ pub enum Held {
 pub fn at_hand(tree: Option<Tree>, held: Held) -> [&'static str; 7] {
     match (held, tree) {
         (Held::Nothing, None) => ["RP", "WA", "BM", "CL", "DT", "PU", "ZF"],
-        (Held::Nothing, Some(Tree::Systems)) => ["ND", "WA", "BM", "CL", "DT", "FT", "LL"],
-        (Held::Nothing, Some(Tree::Assemblies)) => ["LL", "WA", "FL", "RF", "DT", "DR", "WN"],
+        (Held::Nothing, Some(Tree::Systems)) => ["FO", "WA", "BM", "CL", "DT", "NS", "LL"],
+        (Held::Nothing, Some(Tree::Assemblies)) => ["MA", "WA", "FL", "RF", "DT", "DR", "WN"],
         (Held::Nothing, Some(Tree::Members)) => ["PF", "BM", "CL", "FT", "DT", "PU", "PT"],
         (Held::Nothing, Some(Tree::Sheets)) => ["RP", "CK", "WA", "FL", "DT", "PR", "ZF"],
+        (Held::Group, _) => ["FO", "BE", "LA", "HI", "DT", "MA", "DE"],
+        (Held::Pulled, Some(Tree::Systems)) => ["FO", "BE", "LA", "HI", "DT", "DE", "PF"],
         (Held::Pulled, _) => ["PF", "HI", "PT", "BA", "DT", "DE", "KV"],
         // Right is to the right and Not there to the left.
         (Held::Proposed, _) => ["VE", "HI", "YE", "CT", "DT", "OC", "NO"],
         (Held::Thing, None) => ["VE", "BE", "CT", "HI", "DT", "OC", "DE"],
-        (Held::Thing, Some(Tree::Systems)) => ["VE", "BE", "LA", "HI", "DT", "OC", "ND"],
+        (Held::Thing, Some(Tree::Systems)) => ["VE", "BE", "LA", "HI", "DT", "OC", "FO"],
         (Held::Thing, Some(Tree::Assemblies)) => ["VE", "GI", "CT", "DR", "DT", "OC", "HI"],
         (Held::Thing, Some(Tree::Members)) => ["VE", "CS", "CT", "HI", "DT", "OC", "DE"],
         (Held::Thing, Some(Tree::Sheets)) => ["VE", "HI", "CT", "CK", "DT", "OC", "PR"],
@@ -299,7 +317,7 @@ mod tests {
     #[test]
     fn what_is_at_hand_exists_once_and_keeps_its_place() {
         for tree in [None].into_iter().chain(Tree::ALL.map(Some)) {
-            for held in [Held::Nothing, Held::Thing, Held::Proposed, Held::Pulled] {
+            for held in [Held::Nothing, Held::Thing, Held::Proposed, Held::Pulled, Held::Group] {
                 let l = at_hand(tree, held);
                 for (i, code) in l.iter().enumerate() {
                     assert!(cmd(code).is_some(), "{code}");

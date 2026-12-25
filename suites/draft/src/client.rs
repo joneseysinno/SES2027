@@ -525,20 +525,22 @@ pub async fn connect(
     api.post(&format!("{}/connect", drawn(project)), body).await
 }
 
+/// Text as it goes in a query.
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
 /// A detail's section cut at a junction (ADR 0090).
 pub async fn section(
     api: &ApiClient,
     project: NodeRef,
     q: &JunctionQuery,
 ) -> Result<SectionDto, ApiError> {
-    let enc = |s: &str| {
-        s.bytes()
-            .map(|b| match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-                _ => format!("%{b:02X}"),
-            })
-            .collect::<String>()
-    };
     api.get(&format!(
         "{}/section?a={}&a_port={}&b={}&b_port={}",
         drawn(project),
@@ -562,6 +564,36 @@ fn drawn_thing(project: NodeRef, thing: &str) -> String {
 /// Put drawn things in a system, or take them out (ADR 0144).
 pub async fn set_system(api: &ApiClient, project: NodeRef, body: &SetSystemRequest) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{}/systems", drawn(project)), body).await
+}
+
+/// Name a system of the project's own (ADR 0188).
+pub async fn new_system(api: &ApiClient, project: NodeRef, body: &NewSystem) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/systems/new", drawn(project)), body).await
+}
+
+/// Make an assembly of things, pieces and assemblies.
+pub async fn new_assembly(api: &ApiClient, project: NodeRef, body: &NewDrawnAssembly) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/assemblies/new", drawn(project)), body).await
+}
+
+/// Move things into an assembly, or out of theirs.
+pub async fn move_into_assembly(api: &ApiClient, project: NodeRef, body: &MoveIntoAssembly) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/assemblies/move", drawn(project)), body).await
+}
+
+/// Rename a named system or an assembly, or take it away.
+pub async fn change_named(api: &ApiClient, project: NodeRef, id: &str, body: &ChangeNamed) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/named/{id}", drawn(project)), body).await
+}
+
+/// Delete drawn things, and assemblies with what is in them.
+pub async fn delete_drawn(api: &ApiClient, project: NodeRef, body: &DeleteDrawn) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/delete", drawn(project)), body).await
+}
+
+/// A system in the order something passes through it.
+pub async fn follow_system(api: &ApiClient, project: NodeRef, system: &ses_ports::SystemFunction) -> Result<FollowDto, ApiError> {
+    api.get(&format!("{}/follow?system={}", drawn(project), enc(system.id()))).await
 }
 
 /// Verify a drawn thing, or take that back (ADR 0180).

@@ -14,7 +14,7 @@ as this page says, and add the same path to the kind file.
 | Word | What it is |
 | --- | --- |
 | Criteria | The site and the building specifics that determine the forces: location, ground snow, wind speed, exposure, seismic hazard, site class, risk category, enclosure, the seismic force-resisting choice, materials, and the dead and live load of a surface. |
-| System | A function shared across assemblies, as IFC uses the word: gravity (bearing), lateral. An assembly is in a system when it is linked to it, and may be in several (ADR 0144). The building as a whole also has this rank. |
+| System | A function shared across assemblies, as IFC uses the word: gravity (bearing), lateral. An assembly is in a system when it is linked to it, and may be in several (ADR 0144). The kinds of system are data (`kinds/building.systems`), and a person can name more of each kind (ADR 0188). The building as a whole also has this rank. |
 | Assembly | Elements that act together: a wall, a floor, a roof, a foundation, a post line. A template fills an assembly. |
 | Element | One member: a beam, a column, a footing, a header, a trimmer, a king, a joist, a window, a door, a stud. |
 | Part | One piece of an element: a ply. |

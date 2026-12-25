@@ -293,6 +293,15 @@ impl Session {
         self.selected
     }
 
+    /// The host picked node `name` (a list beside the window): the piece it
+    /// is, is the one in hand, so Delete takes that one out. Anything else
+    /// lets go of the piece.
+    pub fn select(&mut self, name: &str) {
+        if self.held.is_none() {
+            self.selected = self.drawing.pieces.iter().map(|p| p.id).find(|id| key(*id) == name);
+        }
+    }
+
     /// Show a drawing from the host. The camera frames it when `fit`.
     /// What this session already shows is left alone, so its own save
     /// coming back does not interrupt a pull or lose undo.

@@ -45,7 +45,7 @@ fn main() {
     let drawn = c.drawn_solid();
     gpu.renderer.set_scene(&pack);
     gpu.renderer
-        .set_instances(&pack.instances(s, &c.camera, &drawn, c.picked));
+        .set_instances(&pack.instances(s, &c.camera, &drawn, &c.marked()));
     let shown = c.boundaries();
     gpu.renderer
         .set_hulls(&pack.hull_instances(s, &c.camera, &shown, c.picked));

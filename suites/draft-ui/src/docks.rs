@@ -4,7 +4,7 @@
 //! window does.
 
 use dioxus::prelude::*;
-use suite_draft::dto::DrawnThingDto;
+use suite_draft::dto::{DrawnSystemDto, DrawnThingDto, LevelWordsDto};
 
 use crate::commands::{CMDS, Cmd, Side, Tab, Tree, cmd, find};
 use crate::nest::{Group, Nest, Row};
@@ -85,7 +85,7 @@ pub(crate) const DOCKS_CSS: &str = r#"
 .dk-cmd.on { background: var(--hot); color: #17191d; opacity: 1; text-shadow: none; } .dk-cmd.on svg { filter: none; }
 .dk-cmd:disabled { opacity: .34; cursor: default; background: rgba(24,28,35,.34); }
 .dk-cmd.all { color: var(--hot); border-color: rgba(240,181,69,.55); }
-.dk-who { display: flex; align-items: center; gap: 4px; max-width: 190px; padding: 0 4px 0 12px; height: 64px; border-radius: 14px; background: rgba(24,28,35,.34); color: #ffd98d; font-weight: 600; text-shadow: 0 1px 3px #000; }
+.dk-who { display: flex; align-items: center; gap: 4px; max-width: 226px; padding: 0 4px 0 12px; height: 64px; border-radius: 14px; background: rgba(24,28,35,.34); color: #ffd98d; font-weight: 600; text-shadow: 0 1px 3px #000; }
 .dk-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dk-who button { border: 0; background: none; color: var(--soft); width: 32px; height: 40px; border-radius: 8px; cursor: pointer; flex: none; }
 .dk-who button:hover { background: rgba(255,255,255,.12); color: #fff; }
@@ -94,6 +94,33 @@ pub(crate) const DOCKS_CSS: &str = r#"
 .dk-wheel button svg { width: 25px; height: 25px; filter: none; }
 .dk-wheel button:disabled { opacity: .34; }
 .dk-wheel button.hub { left: 50%; top: 50%; width: 86px; height: 86px; margin: -43px 0 0 -43px; border-radius: 50%; border: 1px solid var(--hot); background: #17191d; color: #ffd98d; font: inherit; font-size: 12px; font-weight: 600; line-height: 1.15; padding: 6px; overflow: hidden; cursor: pointer; }
+.dk-follow { position: absolute; left: 50%; top: 62px; transform: translateX(-50%); z-index: 5; display: flex; gap: 4px; align-items: center; max-width: calc(100% - 150px); padding: 5px; border-radius: 16px; background: rgba(24,28,35,.86); border: 1px solid rgba(240,181,69,.55); }
+.dw3:has(.dk-box.l):has(.dk-box.r) .dk-follow { max-width: calc(100% - 806px); margin-left: -15px; }
+.dw3:has(.dk-follow) .dk-err { top: 130px; }
+.dw3:has(.dk-follow.gather) .dk-err { top: 220px; }
+.dk-follow > button, .dk-follow .line > button { flex: none; min-width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 8px; border: 0; border-radius: 11px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.dk-follow > button:not(:disabled):hover, .dk-follow .line > button:not(:disabled):hover { background: rgba(255,255,255,.12); }
+.dk-follow button:disabled { opacity: .35; cursor: default; }
+.dk-follow > button svg { width: 22px; height: 22px; }
+.dk-follow > button.on { background: var(--hot); color: #17191d; }
+.dk-follow .what { flex: 0 1 300px; min-width: 0; text-align: center; display: grid; gap: 1px; }
+.dk-follow .what b { color: #ffd98d; font-weight: 600; }
+.dk-follow .what span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.dk-follow.gather { display: grid; gap: 8px; width: 460px; padding: 10px; }
+.dk-follow .line { display: flex; gap: 6px; align-items: center; }
+.dk-follow .line > :first-child { flex: 1; min-width: 0; }
+.dk-follow .line > button.make { background: var(--hot); color: #17191d; font-weight: 600; padding: 0 16px; }
+.dk-follow input { width: 100%; height: 38px; background: #12151a; color: #e9eef5; border: 1px solid rgba(255,255,255,.2); border-radius: 8px; }
+.dk-follow .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--soft); max-height: 110px; overflow: auto; }
+.dk-follow .dw-chip { color: #e9eef5; background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.18); }
+.dk-follow .dw-chip.on { background: var(--hot); border-color: var(--hot); color: #17191d; }
+.dk-line { display: flex; align-items: center; }
+.dk-line > .dk-row { flex: 1; min-width: 0; }
+.dk-line > button.fold { flex: none; width: 24px; height: 28px; border: 0; background: none; color: var(--soft); cursor: pointer; padding: 0; }
+.dk-line > button.fold + .dk-row { padding-left: 4px; font-weight: 600; }
+.dk-line > button.bin { flex: none; width: 36px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--soft); cursor: pointer; display: grid; place-items: center; }
+.dk-line > button.bin svg, .dk-who button svg { width: 18px; height: 18px; }
+.dk-line > button.bin:hover, .dk-who button.bin:hover { background: rgba(255,120,90,.22); color: #ffb59f; }
 .dk-sheet { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); width: min(780px, calc(100% - 150px)); max-height: calc(100% - 160px); display: flex; flex-direction: column; background: rgba(24,28,35,.97); border: 1px solid var(--edge); border-radius: 16px; z-index: 9; overflow: hidden; }
 .dk-sheet .grid { overflow: auto; padding: 4px 12px 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 2px; }
 .dk-sheet h4 { grid-column: 1 / -1; margin: 10px 4px 2px; font-size: 13px; font-weight: 500; color: var(--soft); }
@@ -116,6 +143,10 @@ pub(crate) const DOCKS_CSS: &str = r#"
   .dw3-full .dw3-status { display: none; }
   .dw3-full .dw3-said { bottom: 128px; }
   .dk-box { bottom: 126px; }
+  .dk-follow, .dk-follow.gather, .dw3:has(.dk-box.l):has(.dk-box.r) .dk-follow { margin-left: 0; width: calc(100% - 16px); max-width: none; }
+  .dk-follow .what { flex: 1; }
+  .app:has(.dk-follow) .dk-box { top: 128px; }
+  .app:has(.dk-follow.gather) .dk-box { top: 180px; }
 }
 @media (max-width: 599px) {
   .dk-dock .dk-cmd.far { display: none; }
@@ -134,7 +165,7 @@ pub fn Icon(d: &'static str) -> Element {
 /// The icons down both edges. `live` is the tree whose commands are out,
 /// open or not.
 #[component]
-pub fn Rails(tree: Option<Tree>, live: Option<Tree>, side: Option<Side>, on_tree: EventHandler<Tree>, on_side: EventHandler<Side>) -> Element {
+pub fn Rails(tree: Option<Tree>, live: Option<Tree>, side: Option<Side>, words: LevelWordsDto, on_tree: EventHandler<Tree>, on_side: EventHandler<Side>) -> Element {
     let class = |on: bool, live: bool| match (on, live) {
         (true, _) => "on",
         (_, true) => "live",
@@ -144,10 +175,10 @@ pub fn Rails(tree: Option<Tree>, live: Option<Tree>, side: Option<Side>, on_tree
         nav { class: "dk-rail l", "aria-label": "What is in the model",
             for (i, t) in Tree::ALL.into_iter().enumerate() {
                 button { key: "{i}", class: class(tree == Some(t), live == Some(t)),
-                    "aria-label": t.name(), "aria-expanded": if tree == Some(t) { "true" } else { "false" },
+                    "aria-label": t.called(&words), "aria-expanded": if tree == Some(t) { "true" } else { "false" },
                     onclick: move |_| on_tree.call(t),
                     Icon { d: t.icon() }
-                    span { class: "tip", "{t.name()}" kbd { "Alt+{i + 1}" } }
+                    span { class: "tip", "{t.called(&words)}" kbd { "Alt+{i + 1}" } }
                 }
             }
         }
@@ -187,9 +218,14 @@ pub fn TreeList(
     on_go: EventHandler<String>,
     on_enter: EventHandler<String>,
     on_only: EventHandler<Vec<String>>,
+    /// Delete what is picked.
+    on_delete: EventHandler<()>,
+    /// Delete a system someone named, or empty a shipped one.
+    on_drop: EventHandler<ses_ports::SystemFunction>,
 ) -> Element {
     let mut typed = use_signal(String::new);
     let mut shut = use_signal(Vec::<String>::new);
+    let mut folded = use_signal(Vec::<String>::new);
     let many = groups.iter().map(|g| g.rows.len()).sum::<usize>() > 12;
     let looking = !typed.read().trim().is_empty();
     let shown = crate::nest::matching(groups, &typed());
@@ -209,7 +245,7 @@ pub fn TreeList(
                 rsx! {
                     div { key: "{g.name}", class: "dk-grp",
                         button { "aria-expanded": if open { "true" } else { "false" },
-                            title: g.system.map(|f| f.about()).unwrap_or_default(),
+                            title: "{g.about}",
                             onclick: move |_| {
                                 let mut l = shut.write();
                                 match l.iter().position(|n| *n == name) {
@@ -219,7 +255,7 @@ pub fn TreeList(
                             },
                             span { if open { "▾" } else { "▸" } }
                             span { "{g.name}" }
-                            i { "{g.rows.len()}" }
+                            i { "{keys.len()}" }
                         }
                         if !g.rows.is_empty() {
                             button { class: if alone { "eye on" } else { "eye" }, "aria-pressed": if alone { "true" } else { "false" },
@@ -228,16 +264,60 @@ pub fn TreeList(
                                 Icon { d: "M2 12c5-7 15-7 20 0-5 7-15 7-20 0M12 9a3 3 0 1 0 .1 0" }
                             }
                         }
+                        if let Some(s) = g.system.clone() {
+                            {
+                                let named = s.id().parse::<ses_ports::NodeRef>().is_ok();
+                                let does = if named { "Delete this system" } else { "Take everything out of this system" };
+                                rsx! {
+                                    button { class: "eye", title: "{does}. What is in it stays in the model", "aria-label": "{does}: {g.name}", onclick: move |_| on_drop.call(s.clone()), Icon { d: BIN } }
+                                }
+                            }
+                        }
                     }
                     if open {
-                        for r in g.rows.iter().cloned() {
-                            TreeRow { key: "{g.name}{r.key}", on: r.key == picked, row: r, on_pick, on_go, on_enter }
+                        for r in unfolded(&g.rows, &folded.read()) {
+                            {
+                                let (key, open) = (r.key.clone(), looking || !folded.read().contains(&r.key));
+                                let step = r.depth * 14;
+                                rsx! {
+                                    div { key: "{g.name}{r.key}", class: "dk-line", style: "padding-left: {step}px",
+                                        if r.holds {
+                                            button { class: "fold", "aria-expanded": if open { "true" } else { "false" }, "aria-label": "What is in {r.name}", onclick: move |_| {
+                                                let mut l = folded.write();
+                                                match l.iter().position(|n| *n == key) {
+                                                    Some(i) => { l.remove(i); }
+                                                    None => l.push(key.clone()),
+                                                }
+                                            }, if open { "▾" } else { "▸" } }
+                                        }
+                                        TreeRow { on: r.key == picked, row: r.clone(), on_pick, on_go, on_enter }
+                                        if r.key == picked {
+                                            button { class: "bin", title: "Delete {r.name} (Delete key)", "aria-label": "Delete {r.name}", onclick: move |_| on_delete.call(()), Icon { d: BIN } }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+/// The rows not inside a folded assembly.
+fn unfolded(rows: &[Row], folded: &[String]) -> Vec<Row> {
+    let mut under = None;
+    rows.iter()
+        .filter(|r| {
+            if under.is_some_and(|d| r.depth > d) {
+                return false;
+            }
+            under = folded.contains(&r.key).then_some(r.depth);
+            true
+        })
+        .cloned()
+        .collect()
 }
 
 #[component]
@@ -265,7 +345,7 @@ pub fn InsideList(nest: Nest, of: String, picked: String, on_pick: EventHandler<
     let rows: Vec<Row> = nest
         .inside(&of)
         .into_iter()
-        .map(|(k, l)| Row { key: k.into(), name: l.into(), note: nest.facts(k).iter().find(|f| f.0.eq_ignore_ascii_case("size")).map(|f| f.1.clone()).unwrap_or_default(), flag: false })
+        .map(|(k, l)| Row::plain(k, l, nest.facts(k).iter().find(|f| f.0.eq_ignore_ascii_case("size")).map(|f| f.1.clone()).unwrap_or_default()))
         .collect();
     rsx! {
         p { if rows.is_empty() { "Its type lays out its members, so they are not listed one by one. Change type (CT) to change them." } else { "{rows.len()} members" } }
@@ -297,11 +377,11 @@ pub fn LoadPath(thing: DrawnThingDto, on_pick: EventHandler<String>) -> Element 
 
 /// What waits for a person, and every sheet that sizes something.
 #[component]
-pub fn Checks(things: Vec<DrawnThingDto>, tree: Option<Tree>, notes: Vec<String>, on_pick: EventHandler<String>, on_open: EventHandler<String>) -> Element {
+pub fn Checks(things: Vec<DrawnThingDto>, systems: Vec<DrawnSystemDto>, tree: Option<Tree>, notes: Vec<String>, on_pick: EventHandler<String>, on_open: EventHandler<String>) -> Element {
     let list = |f: &dyn Fn(&DrawnThingDto) -> bool| things.iter().filter(|t| f(t)).map(|t| (t.id.clone(), t.name.clone())).collect::<Vec<_>>();
     let to_check = list(&|t| t.proposed.as_deref() == Some("unchecked"));
     let again = list(&|t| t.verified.as_ref().is_some_and(|v| v.again.is_some()));
-    let loose = if tree == Some(Tree::Systems) { list(&|t| crate::systems_panel::looks_bearing(t).is_some()) } else { Vec::new() };
+    let loose = if tree == Some(Tree::Systems) { list(&|t| crate::systems_panel::looks_bearing(t, &systems).is_some()) } else { Vec::new() };
     // One sheet can size many things.
     let mut sheets: Vec<(String, String, String, usize)> = Vec::new();
     for s in things.iter().filter_map(|t| t.verified.as_ref()).flat_map(|v| &v.sheets) {
@@ -359,6 +439,8 @@ fn CmdButton(c: &'static Cmd, on: bool, off: bool, class: String, #[props(defaul
     }
 }
 
+const BIN: &str = "M5 7h14M9 7V4h6v3M7 7l1 14h8l1-14";
+
 /// The commands at hand, and All.
 #[component]
 pub fn CommandDock(
@@ -368,6 +450,8 @@ pub fn CommandDock(
     lit: Vec<&'static str>,
     off: Vec<&'static str>,
     all: bool,
+    /// What is picked can be deleted, whatever commands are at hand.
+    can_delete: bool,
     on_run: EventHandler<&'static str>,
     on_all: EventHandler<()>,
     /// Let go of it.
@@ -376,7 +460,11 @@ pub fn CommandDock(
     rsx! {
         div { class: "dk-dock", role: "toolbar", "aria-label": "Commands",
             if let Some(w) = who {
-                div { class: "dk-who", title: "{w}", b { "{w}" } button { "aria-label": "Let go of {w}", title: "Back to the everyday commands", onclick: move |_| on_drop.call(()), "✕" } }
+                div { class: "dk-who", title: "{w}", b { "{w}" }
+                    if can_delete {
+                        button { class: "bin", "aria-label": "Delete {w}", title: "Delete {w} (Delete key)", onclick: move |_| on_run.call("DE"), Icon { d: BIN } }
+                    }
+                    button { "aria-label": "Let go of {w}", title: "Back to the everyday commands", onclick: move |_| on_drop.call(()), "✕" } }
             }
             for (i, c) in codes.iter().filter_map(|c| cmd(c)).enumerate() {
                 // A phone has room for five and All.

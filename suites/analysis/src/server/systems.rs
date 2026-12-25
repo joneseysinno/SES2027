@@ -1,4 +1,4 @@
-//! Everything in the project's bearing and lateral systems, with the
+//! Everything in the project's systems, with the
 //! checks each thing has for that system (ADR 0144). The drafting suite
 //! owns the systems; a check covers a thing by its `check.of` edge.
 
@@ -15,9 +15,9 @@ use crate::dto::{StartedChecksDto, SystemCheckDto, SystemDto, SystemThingDto};
 /// both.
 fn about(method: &str) -> Option<SystemFunction> {
     match method {
-        "wood_shearwall" | "wood_diaphragm" | "wood.shear_transfer" | "concrete.special_shearwall" => Some(SystemFunction::Lateral),
+        "wood_shearwall" | "wood_diaphragm" | "wood.shear_transfer" | "concrete.special_shearwall" => Some(SystemFunction::lateral()),
         "beam" | "wood.beam" | "concrete.beam" | "column" | "wood.column" | "concrete.column" | "wall_stud" | "floor_joist"
-        | "wood.roof_framing" | "foundation" | "crane_pad_bearing" | "retaining_wall" => Some(SystemFunction::Bearing),
+        | "wood.roof_framing" | "foundation" | "crane_pad_bearing" | "retaining_wall" => Some(SystemFunction::bearing()),
         _ => None,
     }
 }
@@ -41,24 +41,24 @@ impl AnalysisService {
                 let mut mine: Vec<SystemCheckDto> = Vec::new();
                 for check in edges.iter().filter_map(|e| e.role("check")) {
                     if let Some((f, said)) = checks.get(&check)
-                        && f.is_none_or(|f| f == s.function)
+                        && f.as_ref().is_none_or(|f| *f == s.like)
                         && !mine.iter().any(|m| m.id == check)
                     {
                         mine.push(said.clone());
                     }
                 }
                 mine.sort_by_key(|c| c.id);
-                if s.function == SystemFunction::Lateral && !mine.is_empty() {
+                if s.like == SystemFunction::lateral() && !mine.is_empty() {
                     for w in self.checks(t.thing)? {
                         if let Some(c) = mine.iter_mut().find(|c| c.id == w.sheet) {
                             c.not_ready = w.not_ready;
                         }
                     }
                 }
-                let can_start = s.function == SystemFunction::Lateral && mine.is_empty() && wood.contains(&t.thing);
+                let can_start = s.like == SystemFunction::lateral() && mine.is_empty() && wood.contains(&t.thing);
                 things.push(SystemThingDto { thing: t.thing, name: t.name, kind: t.kind, checks: mine, can_start });
             }
-            out.push(SystemDto { function: s.function, things });
+            out.push(SystemDto { function: s.function, name: s.name, about: s.about, things });
         }
         Ok(out)
     }
@@ -68,8 +68,10 @@ impl AnalysisService {
     /// starts what is still missing.
     pub fn start_lateral_checks(&self, p: &Principal, project: NodeRef) -> SesResult<StartedChecksDto> {
         let mut sheets = Vec::new();
+        // A wall may be in more than one system that works as lateral.
+        let mut started = BTreeSet::new();
         for s in self.systems(p, project)? {
-            for t in s.things.iter().filter(|t| t.can_start) {
+            for t in s.things.iter().filter(|t| t.can_start && started.insert(t.thing)) {
                 sheets.push(self.start(p, project, t.thing, &t.name)?);
             }
         }

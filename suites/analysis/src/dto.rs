@@ -32,6 +32,8 @@ pub struct NewRun {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SystemDto {
     pub function: SystemFunction,
+    pub name: String,
+    pub about: String,
     pub things: Vec<SystemThingDto>,
 }
 

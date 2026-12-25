@@ -53,6 +53,12 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/connect", post(connect))
         .route("/projects/{id}/drawn/section", get(section))
         .route("/projects/{id}/drawn/systems", post(set_system))
+        .route("/projects/{id}/drawn/systems/new", post(new_system))
+        .route("/projects/{id}/drawn/assemblies/new", post(new_assembly))
+        .route("/projects/{id}/drawn/assemblies/move", post(move_into_assembly))
+        .route("/projects/{id}/drawn/named/{node}", post(change_named))
+        .route("/projects/{id}/drawn/delete", post(delete_drawn))
+        .route("/projects/{id}/drawn/follow", get(follow_system))
         .route("/projects/{id}/drawn/things/{thing}", get(thing_props))
         .route("/projects/{id}/drawn/things/{thing}/values", post(set_thing_values))
         .route("/projects/{id}/drawn/wall-sheets", get(wall_sheets))
@@ -627,6 +633,40 @@ async fn set_system(
     Json(body): Json<SetSystemRequest>,
 ) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.set_system(&p, project, body)).await
+}
+
+async fn new_system(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::NewSystem>) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.new_system(&p, project, body)).await
+}
+
+async fn new_assembly(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::NewDrawnAssembly>) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.new_assembly(&p, project, body)).await
+}
+
+async fn move_into_assembly(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::MoveIntoAssembly>) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.move_into_assembly(&p, project, body)).await
+}
+
+async fn change_named(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, node)): Path<(NodeRef, NodeRef)>,
+    Json(body): Json<crate::dto::ChangeNamed>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.change_named(&p, project, node, body)).await
+}
+
+async fn delete_drawn(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::DeleteDrawn>) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.delete_drawn(&p, project, body)).await
+}
+
+#[derive(serde::Deserialize)]
+struct FollowQuery {
+    system: ses_ports::SystemFunction,
+}
+
+async fn follow_system(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Query(q): Query<FollowQuery>) -> Result<Json<crate::dto::FollowDto>, SesError> {
+    blocking(s, move |svc| svc.follow_system(&p, project, &q.system)).await
 }
 
 async fn set_thing_values(

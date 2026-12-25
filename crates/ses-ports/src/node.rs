@@ -421,10 +421,10 @@ pub mod spaces {
     // `plan.look` (look, item, person). Read by that person only. Do not
     // `alloc_node`.
     pub const PLAN_LOOK: SpaceDecl = SpaceDecl::new(83, "plan_look");
-    // Drafting: one of the systems a project's drawn assemblies are in,
-    // bearing or lateral (ADR 0144). Content-addressed by (project,
-    // function). `draft.system_of` (system, project), `draft.in_system`
-    // (thing, system). Do not `alloc_node`.
+    // Drafting: one of the systems a project's drawn assemblies are in
+    // (ADR 0144). A shipped one is content-addressed by (project, id); one a
+    // person named is allocated (ADR 0188). `draft.system_of` (system,
+    // project), `draft.in_system` (thing, system).
     pub const BUILDING_SYSTEM: SpaceDecl = SpaceDecl::new(84, "building_system");
 
     // A camera kept in a pulled drawing (ADR 0145): the eye, what it looks
@@ -436,8 +436,14 @@ pub mod spaces {
 
     // One result a calculation gives the rest of its project (a reaction, a
     // drag, a hold-down pull): the same record and edges as a criteria value,
-    // `value.of` its calc. Allocated. Next free id: 87.
+    // `value.of` its calc. Allocated.
     pub const CALC_VALUE: SpaceDecl = SpaceDecl::new(86, "calc_value");
+
+    // An assembly a person made of drawn things, pulled pieces and other
+    // assemblies, to any depth (ADR 0188). `draft.drawn_assembly_of`
+    // (assembly, project); `draft.in_assembly` (thing, assembly), at most one for each
+    // thing. Allocated. Next free id: 88.
+    pub const DRAWN_ASSEMBLY: SpaceDecl = SpaceDecl::new(87, "drawn_assembly");
 }
 
 #[cfg(test)]

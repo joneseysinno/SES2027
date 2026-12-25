@@ -16,7 +16,7 @@ use super::design::PROJECT_ROOT;
 use crate::drawn::section::{self, Piece, Plane, Shown};
 use crate::drawn::{self, LEVEL, MODEL};
 use crate::dto::{
-    ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnThingDto, LinkDto,
+    ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnPieceDto, DrawnThingDto, LevelWordsDto, LinkDto,
     ChangeProtoRequest, JunctionDto, JunctionQuery, SetValuesRequest, ThingPropsDto, ThingValueDto,
     NewVariation, ProtoAction, ProtoEditRequest, ProtoSourceDto, SplitRequest, PlaceRequest, DragRequest, HandleDto, VariationRequest, LevelDto, NewLevel, TopDto, ProtoDto, ProtoValueDto, SectionDto,
 };
@@ -185,9 +185,20 @@ impl DraftService {
     }
 
     pub(super) fn drawn_of(&self, project: NodeRef, saved: &Saved) -> SesResult<DrawnDto> {
+        let groups = self.groups_of(project)?;
+        let pieces = self
+            .pulled_pieces(project)?
+            .into_iter()
+            .map(|x| DrawnPieceDto { systems: groups.systems_of(&x.node), part_of: groups.assembly_of(&x.node), id: x.key, name: x.name, on: x.on })
+            .collect();
+        let words = LevelWordsDto { member: self.systems.words.member.clone(), assembly: self.systems.words.assembly.clone() };
         let Some(model) = Self::model_id(saved) else {
             return Ok(DrawnDto {
                 revision: saved.revision,
+                systems: groups.systems,
+                assemblies: groups.assemblies,
+                pieces,
+                words,
                 ..DrawnDto::default()
             });
         };
@@ -204,8 +215,8 @@ impl DraftService {
             .collect();
         levels.sort_by(|a, b| a.elevation_in.total_cmp(&b.elevation_in));
         let members = self.members_of(project, &sub)?;
-        let solved = ses_system::solve(&sub, &self.kind_library());
-        let in_systems = super::systems::by_thing(self.graph.as_ref(), project)?;
+        let library = self.kind_library();
+        let solved = ses_system::solve(&sub, &library);
         let mut corners = self.corners_of(project, &sub, &solved)?;
         let mut verified = self.verified_in(project, &sub)?;
         let mut things = Vec::new();
@@ -213,9 +224,10 @@ impl DraftService {
             if t.id == model || t.kind.as_str() == LEVEL {
                 continue;
             }
-            let made = match t.id.as_str().parse::<NodeRef>() {
-                Ok(n) => self.made_from(n)?,
-                Err(_) => None,
+            let node = t.id.as_str().parse::<NodeRef>().ok();
+            let made = match node {
+                Some(n) => self.made_from(n)?,
+                None => None,
             };
             let (count, flags) = members
                 .get(t.id.as_str())
@@ -233,7 +245,9 @@ impl DraftService {
                 proposed: t.props.get(super::propose::PROPOSED).cloned(),
                 proposed_from: t.props.get(super::propose::FROM).cloned(),
                 links: Self::links_of(&sub, i),
-                systems: t.id.as_str().parse::<NodeRef>().ok().and_then(|n| in_systems.get(&n).cloned()).unwrap_or_default(),
+                systems: node.map(|n| groups.systems_of(&n)).unwrap_or_default(),
+                part_of: node.and_then(|n| groups.assembly_of(&n)),
+                kind_name: library.get(&t.kind).map(|k| k.name.clone()).unwrap_or_default(),
                 can_join: drawn::may_join_system(t.kind.as_str()),
                 verified: verified.remove(&t.id),
                 corners: corners.walls.remove(t.id.as_str()).map(|(said, _)| said),
@@ -256,6 +270,10 @@ impl DraftService {
             levels,
             tops,
             things,
+            systems: groups.systems,
+            assemblies: groups.assemblies,
+            pieces,
+            words,
             junctions,
             follows_checks: corners.checked || !hardware.is_empty(),
             hardware,
@@ -762,7 +780,6 @@ impl DraftService {
     /// relationships, then other things' relationships to it (a thing that
     /// bears on it is one it carries).
     fn links_of(sub: &ses_system::Model, i: usize) -> Vec<LinkDto> {
-        use ses_system::Meaning;
         let t = &sub.things[i];
         let name = |id: &ThingId| sub.get(id).map(|x| if x.name.is_empty() { x.id.as_str().to_string() } else { x.name.clone() }).unwrap_or_else(|| id.as_str().to_string());
         let mut out: Vec<LinkDto> = t
@@ -779,11 +796,7 @@ impl DraftService {
             .collect();
         for o in &sub.things {
             for r in o.rels.iter().filter(|r| r.to == t.id) {
-                let word = match r.meaning {
-                    Meaning::BearsOn => "Carries".to_string(),
-                    Meaning::UpTo => "Reached by".to_string(),
-                    m => format!("{} (from)", m.word()),
-                };
+                let word = r.meaning.back().to_string();
                 out.push(LinkDto { meaning: r.meaning.id().into(), word, to: o.id.as_str().into(), to_name: name(&o.id), own: false, face: r.own_face.clone() });
             }
         }
@@ -1503,21 +1516,29 @@ impl DraftService {
 
     /// Delete without journaling (the caller's edit is).
     pub(super) fn delete_thing_now(&self, p: &Principal, project: NodeRef, thing: &str, revision: u64) -> SesResult<DrawnDto> {
+        self.delete_things_now(p, project, &[thing.to_string()], revision)
+    }
+
+    /// Delete several without journaling.
+    pub(super) fn delete_things_now(&self, p: &Principal, project: NodeRef, things: &[String], revision: u64) -> SesResult<DrawnDto> {
         self.edit_access(p, project)?;
         let graph = self.graph.as_ref();
         let saved = self.system().load(p, project)?;
         if saved.revision != revision {
             return Err(SesError::Conflict(format!("The model changed since you opened it (revision {} is newer than {revision}). Reload.", saved.revision)));
         }
-        let id = ThingId::new(thing);
-        let t = saved.model.get(&id).ok_or_else(|| bad(format!("{thing} is not in this project")))?;
-        if matches!(t.kind.as_str(), MODEL | LEVEL) {
-            return Err(bad("Levels and the model itself are not deleted here"));
-        }
-        let mut gone: Vec<ThingId> = vec![id.clone()];
-        if let Ok(node) = thing.parse::<NodeRef>() {
-            for j in protos::connections_at(graph, node)? {
-                gone.push(ThingId::new(j.conn.to_string()));
+        let mut gone: Vec<ThingId> = Vec::new();
+        for thing in things {
+            let id = ThingId::new(thing.as_str());
+            let t = saved.model.get(&id).ok_or_else(|| bad(format!("{thing} is not in this project")))?;
+            if matches!(t.kind.as_str(), MODEL | LEVEL) {
+                return Err(bad("Levels and the model itself are not deleted here"));
+            }
+            gone.push(id);
+            if let Ok(node) = thing.parse::<NodeRef>() {
+                for j in protos::connections_at(graph, node)? {
+                    gone.push(ThingId::new(j.conn.to_string()));
+                }
             }
         }
         // And everything inside what goes.

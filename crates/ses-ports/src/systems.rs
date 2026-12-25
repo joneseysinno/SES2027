@@ -11,41 +11,29 @@ use serde::{Deserialize, Serialize};
 use crate::error::SesResult;
 use crate::node::NodeRef;
 
-/// What a system is for. A project has at most one system of each.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SystemFunction {
-    /// Carries gravity load down.
-    Bearing,
-    /// Resists wind and earthquake.
-    Lateral,
-}
+/// Which system: the id of one the libraries ship (`bearing`), or the node
+/// of one a person named (ADR 0188). Never shown.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SystemFunction(String);
 
 impl SystemFunction {
-    pub const ALL: [SystemFunction; 2] = [SystemFunction::Bearing, SystemFunction::Lateral];
-
-    /// The stored id, never shown.
-    pub const fn id(self) -> &'static str {
-        match self {
-            SystemFunction::Bearing => "bearing",
-            SystemFunction::Lateral => "lateral",
-        }
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
     }
 
-    /// The word a screen shows.
-    pub const fn word(self) -> &'static str {
-        match self {
-            SystemFunction::Bearing => "Bearing",
-            SystemFunction::Lateral => "Lateral",
-        }
+    /// Carries gravity load down.
+    pub fn bearing() -> Self {
+        Self::new("bearing")
     }
 
-    /// What it does, for a tip.
-    pub const fn about(self) -> &'static str {
-        match self {
-            SystemFunction::Bearing => "Carries gravity load down",
-            SystemFunction::Lateral => "Resists wind and earthquake",
-        }
+    /// Resists wind and earthquake.
+    pub fn lateral() -> Self {
+        Self::new("lateral")
+    }
+
+    pub fn id(&self) -> &str {
+        &self.0
     }
 }
 
@@ -62,13 +50,18 @@ pub struct SystemThing {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildingSystem {
     pub function: SystemFunction,
+    pub name: String,
+    /// What it does, for a tip.
+    pub about: String,
+    /// The shipped system it works as: itself, unless a person named it.
+    pub like: SystemFunction,
     pub things: Vec<SystemThing>,
 }
 
 /// Reads a project's systems. The caller checks who may see the project.
 pub trait SystemSource: Send + Sync {
-    /// Every system, in the order of [`SystemFunction::ALL`]; one nothing
-    /// is in comes back empty.
+    /// Every system, the shipped ones first; one nothing is in comes back
+    /// empty.
     fn systems(&self, project: NodeRef) -> SesResult<Vec<BuildingSystem>>;
 }
 

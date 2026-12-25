@@ -84,6 +84,44 @@ impl Stored for PieceRec {
     const REFS: &'static [Ref] = &[PIECE_OF];
 }
 
+/// A piece pulled in the project's model, as systems and assemblies see it.
+pub(super) struct PulledPiece {
+    pub node: NodeRef,
+    /// `piece-4`, as the scene calls it.
+    pub key: String,
+    pub name: String,
+    /// What it sits on: a thing of the model or another piece.
+    pub on: Option<String>,
+}
+
+/// What is pulled in the project's model, except the pieces that only stand
+/// for a wall or a floor something was drawn on.
+pub(super) fn pulled_pieces(graph: &dyn ses_ports::Graph, project: NodeRef) -> SesResult<Vec<PulledPiece>> {
+    let Some((id, _)) = store::under::<DrawingRec>(graph, project, &PULLED_FOR)?.into_iter().find(|(_, r)| r.model) else {
+        return Ok(Vec::new());
+    };
+    let recs = store::under::<PieceRec>(graph, id, &PIECE_OF)?;
+    let key = |p: &Piece| p.thing().map_or_else(|| ses_draw::drawing::key(p.id), String::from);
+    let keys: BTreeMap<NodeRef, String> = recs.iter().map(|(n, r)| (*n, key(&r.piece))).collect();
+    let mut out = Vec::new();
+    for (node, r) in recs.iter().filter(|(_, r)| r.piece.thing().is_none()) {
+        let on = graph.edges_at(node, Some(kinds::ON_FACE))?.iter().find(|e| e.role("piece") == Some(*node)).and_then(|e| e.role("on"));
+        out.push(PulledPiece { node: *node, key: key(&r.piece), name: r.piece.name(), on: on.and_then(|n| keys.get(&n).cloned()) });
+    }
+    out.sort_by(|a, b| (a.key.len(), &a.key).cmp(&(b.key.len(), &b.key)));
+    Ok(out)
+}
+
+/// A piece that was deleted, and what it was in. The window's own undo saves
+/// it again as a new node, and it goes back where it was.
+pub(super) struct Gone {
+    piece: Piece,
+    was_in: Vec<(&'static str, &'static str, NodeRef)>,
+}
+
+/// What a piece can be in: the edge and the role at its other end.
+const IN: [(&str, &str); 2] = [(kinds::IN_SYSTEM, "system"), (kinds::IN_ASSEMBLY, "assembly")];
+
 fn face_name(f: FaceId) -> String {
     match f {
         FaceId::Start => "start".into(),
@@ -175,6 +213,10 @@ fn bare(p: &Piece) -> Piece {
 }
 
 impl DraftService {
+    pub(super) fn pulled_pieces(&self, project: NodeRef) -> SesResult<Vec<PulledPiece>> {
+        pulled_pieces(self.graph.as_ref(), project)
+    }
+
     fn load_drawing(&self, id: NodeRef) -> SesResult<DrawingRec> {
         if id.space != spaces::PULL_DRAWING.id {
             return Err(SesError::Invalid("That is not a drawing".into()));
@@ -395,6 +437,20 @@ impl DraftService {
             .chain(was.iter().filter(|(i, _)| body.drawing.detail(**i).is_none()).map(|(_, d)| d.0))
             .chain(seen.iter().filter(|(i, _)| body.drawing.view(**i).is_none()).map(|(_, v)| v.node))
             .collect();
+        {
+            let mut lost = self.lost.lock().expect("lost pieces lock");
+            for (i, h) in held.iter().filter(|(i, _)| body.drawing.get(**i).is_none()) {
+                let mut was_in = Vec::new();
+                for (kind, role) in IN {
+                    was_in.extend(self.graph.edges_at(&h.node, Some(kind))?.iter().filter_map(|e| Some((kind, role, e.role(role)?))));
+                }
+                if was_in.is_empty() {
+                    lost.remove(&(id, *i));
+                } else {
+                    lost.insert((id, *i), Gone { piece: bare(&h.piece), was_in });
+                }
+            }
+        }
         let mut cut: BTreeSet<EdgeId> = BTreeSet::new();
         for n in &gone {
             cut.extend(self.graph.edges_at(n, None)?.into_iter().map(|e| e.id));
@@ -417,6 +473,12 @@ impl DraftService {
             }
             if old.is_none() {
                 ops.push(Op::Link(store::edge(&PIECE_OF, node, id)));
+                let back = self.lost.lock().expect("lost pieces lock").remove(&(id, piece.id));
+                for (kind, role, to) in back.filter(|b| b.piece == bare(piece)).map(|b| b.was_in).unwrap_or_default() {
+                    if self.graph.get(&to)?.is_some() {
+                        ops.push(Op::Link(NewEdge::new(kind, vec![Endpoint::new("thing", node), Endpoint::new(role, to)])));
+                    }
+                }
                 // The wall it stands for, when that is still there.
                 if let Some(thing) = piece.thing().filter(|k| known.contains(*k)).and_then(|k| k.parse::<NodeRef>().ok()) {
                     ops.push(Op::Link(NewEdge::new(

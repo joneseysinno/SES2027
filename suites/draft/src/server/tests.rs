@@ -3356,7 +3356,7 @@ fn a_drafted_floor_loads_what_it_bears_on_by_tributary_width() {
     assert!(matches!(w.draft.verify_thing(&dft, project, &col.id, ask(d.revision)), Err(SesError::Forbidden(_))));
     let v = w.draft.verify_thing(&eng, project, &col.id, ask(d.revision)).unwrap();
     let t = v.things.iter().find(|t| t.id == col.id).unwrap();
-    assert_eq!(t.systems, [ses_ports::SystemFunction::Bearing]);
+    assert_eq!(t.systems, [ses_ports::SystemFunction::bearing()]);
     assert_eq!(t.verified.as_ref().map(|v| (v.again.clone(), v.sheets.len())), Some((None, 0)));
     assert!(v.notes[0].contains("has no sheet"), "{:?}", v.notes);
     let d = v;
@@ -3429,7 +3429,7 @@ fn a_partition_takes_no_load_off_what_holds_the_floor() {
         let v = w.draft.verify_thing(&eng, project, id, crate::dto::VerifyRequest { revision, on: true }).unwrap();
         (v.things.iter().find(|t| t.id == id).unwrap().systems.clone(), v.notes)
     };
-    assert_eq!(ask(&a).0, [ses_ports::SystemFunction::Bearing]);
+    assert_eq!(ask(&a).0, [ses_ports::SystemFunction::bearing()]);
     let (systems, notes) = ask(&long);
     assert!(systems.is_empty() && notes[0].contains("may be a partition"), "{notes:?}");
     ask(&beam);
@@ -3439,7 +3439,7 @@ fn a_partition_takes_no_load_off_what_holds_the_floor() {
     // Said to bear, the long one halves that side. The short one stands
     // under a part of the beam's length only, and the rest governs.
     let rev = w.draft.drawn_model(&dft, project).unwrap().revision;
-    w.draft.set_system(&dft, project, SetSystemRequest { revision: rev, things: vec![long, short], function: ses_ports::SystemFunction::Bearing, on: true }).unwrap();
+    w.draft.set_system(&dft, project, SetSystemRequest { revision: rev, things: vec![long, short], function: ses_ports::SystemFunction::bearing(), on: true }).unwrap();
     let (b, notes) = live(&beam);
     near(b, 144.0);
     assert!(!notes.iter().any(|n| n.contains("nobody said")), "{notes:?}");
@@ -3972,6 +3972,163 @@ mod pulled {
         w.draft.delete_drawing(&dft, d.id).unwrap();
         assert!(w.graph.list(spaces::PULL_VIEW).unwrap().is_empty());
     }
+
+    fn has<'a>(d: &'a DrawnDto, id: &str) -> &'a DrawnThingDto {
+        d.things.iter().find(|t| t.id == id).unwrap()
+    }
+
+    /// ADR 0188: things, pieces and assemblies are put in systems and
+    /// assemblies the same way, to any depth, and undo takes it back.
+    #[test]
+    fn pieces_and_assemblies_join_like_drawn_things() {
+        use ses_ports::{SystemFunction, SystemSource};
+        let w = world();
+        let (_, dft, project) = job(&w);
+        ses_system::import_seeds(&*w.graph).unwrap();
+        ses_system_store::protos::seed(&*w.graph).unwrap();
+        let strings = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+        // Pieces alone, before anything is drawn from the library.
+        let model = w.draft.model_drawing(&dft, project).unwrap();
+        let model = save(&w, &dft, &model, frame()).unwrap();
+        let mut d = w.draft.drawn_model(&dft, project).unwrap();
+        assert_eq!((d.words.member.as_str(), d.words.assembly.as_str()), ("Members", "Assemblies"));
+        assert_eq!(d.systems.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Bearing", "Lateral"]);
+        let (low, high) = (d.pieces.iter().find(|x| x.on.is_none()).unwrap().id.clone(), d.pieces.iter().find(|x| x.on.is_some()).unwrap().clone());
+        let bearing = SystemFunction::bearing();
+        d = w.draft.set_system(&dft, project, SetSystemRequest { revision: d.revision, things: vec![low.clone()], function: bearing.clone(), on: true }).unwrap();
+        assert_eq!(d.pieces.iter().find(|x| x.id == low).unwrap().systems, [bearing.clone()]);
+
+        // A wall, an assembly of it and a piece, and one inside that.
+        for (name, el) in [("Level 1", 0.0)] {
+            d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: name.into(), elevation_in: el }).unwrap();
+        }
+        let l1 = d.levels[0].id.clone();
+        d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), on: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None }).unwrap();
+        let wall = d.things.iter().find(|t| t.kind == "wall").unwrap().id.clone();
+        assert_eq!(has(&d, &wall).kind_name, "Wall");
+        let steps = d.undo;
+        let make = |rev, name: &str, things: Vec<String>| w.draft.new_assembly(&dft, project, NewDrawnAssembly { revision: rev, name: name.into(), things });
+        d = make(d.revision, "Porch", vec![wall.clone(), low.clone(), high.id.clone()]).unwrap();
+        let porch = d.assemblies[0].id.clone();
+        d = make(d.revision, "Frame", vec![low.clone(), high.id.clone()]).unwrap();
+        let frame_id = d.assemblies.iter().find(|a| a.name == "Frame").unwrap().id.clone();
+        d = make(d.revision, "Base", vec![low.clone()]).unwrap();
+        let base = d.assemblies.iter().find(|a| a.name == "Base").unwrap().clone();
+        assert_eq!(base.part_of.as_deref(), Some(frame_id.as_str()), "made from what is in it, so inside it");
+        assert_eq!(d.assemblies.iter().find(|a| a.id == frame_id).unwrap().part_of.as_deref(), Some(porch.as_str()));
+        assert_eq!(has(&d, &wall).part_of.as_deref(), Some(porch.as_str()));
+        assert_eq!(d.undo, steps + 3);
+        let into = |rev, things: Vec<String>, into: Option<&str>| w.draft.move_into_assembly(&dft, project, MoveIntoAssembly { revision: rev, things, into: into.map(String::from) });
+        assert!(matches!(into(d.revision, vec![porch.clone()], Some(&base.id)), Err(SesError::Invalid(_))), "never inside itself");
+
+        // A system of their own, by the outer assembly: all that is in it.
+        d = w.draft.new_system(&dft, project, NewSystem { revision: d.revision, name: "Porch lateral".into(), like: SystemFunction::lateral(), things: vec![porch.clone()] }).unwrap();
+        let own = d.systems[2].clone();
+        assert!(own.named() && own.about.starts_with("Works as lateral"));
+        assert_eq!(has(&d, &wall).systems, [own.id.clone()]);
+        assert!(d.pieces.iter().filter(|x| [&low, &high.id].contains(&&x.id)).all(|x| x.systems.contains(&own.id)));
+        let node: NodeRef = wall.parse().unwrap();
+        assert_eq!(w.draft.works_as(project, node).unwrap(), [SystemFunction::lateral()].into());
+        let seen = super::super::DrawnSystems::new(w.graph.clone()).systems(project).unwrap();
+        assert_eq!((seen.len(), seen[2].like.id(), seen[2].things.len()), (3, "lateral", 3));
+        assert!(w.draft.new_system(&dft, project, NewSystem { revision: d.revision, name: "bearing".into(), like: bearing.clone(), things: vec![] }).is_err(), "one of each name");
+
+        // Undo all four and redo them.
+        for _ in 0..4 {
+            d = w.draft.undo(&dft, project).unwrap();
+        }
+        assert_eq!((d.assemblies.len(), d.systems.len(), has(&d, &wall).systems.len()), (0, 2, 0));
+        assert_eq!(d.pieces.iter().find(|x| x.id == low).unwrap().systems, [bearing.clone()], "from before those steps");
+        for _ in 0..4 {
+            d = w.draft.redo(&dft, project).unwrap();
+        }
+        assert_eq!((d.assemblies.len(), d.systems.len()), (3, 3));
+        assert_eq!(has(&d, &wall).systems, [own.id.clone()]);
+        assert_eq!(d.pieces.iter().find(|x| x.id == low).unwrap().part_of.as_deref(), Some(base.id.as_str()));
+
+        // The wall is deleted and comes back in both.
+        w.draft.delete_thing(&dft, project, &wall, d.revision).unwrap();
+        d = w.draft.undo(&dft, project).unwrap();
+        assert_eq!((has(&d, &wall).part_of.as_deref(), has(&d, &wall).systems.len()), (Some(porch.as_str()), 1));
+
+        // So does a piece the window deletes and saves again.
+        let whole = model.drawing.clone();
+        let model = save(&w, &dft, &model, Drawing::default()).unwrap();
+        assert!(w.draft.drawn_model(&dft, project).unwrap().pieces.is_empty());
+        save(&w, &dft, &model, whole).unwrap();
+        d = w.draft.drawn_model(&dft, project).unwrap();
+        let back = d.pieces.iter().find(|x| x.id == low).unwrap();
+        assert_eq!((back.systems.len(), back.part_of.as_deref()), (2, Some(base.id.as_str())));
+
+        // An undo of an older step still knows it.
+        d = w.draft.undo(&dft, project).unwrap();
+        assert_eq!((d.systems.len(), d.pieces.iter().find(|x| x.id == low).unwrap().part_of.as_deref()), (2, Some(base.id.as_str())));
+        d = w.draft.redo(&dft, project).unwrap();
+        assert_eq!(d.pieces.iter().find(|x| x.id == low).unwrap().systems.len(), 2);
+
+        // Follow: what sits on the low piece comes first.
+        let f = w.draft.follow_system(&dft, project, &bearing).unwrap();
+        let at = |id: &str| f.steps.iter().position(|s| s.iter().any(|t| t.id == id)).unwrap();
+        assert!(at(&high.id) < at(&low));
+
+        // Deleting an assembly takes the drawn things in it along, and one
+        // undo brings all of it back.
+        let (n, undo) = (d.assemblies.len(), d.undo);
+        d = w.draft.delete_drawn(&dft, project, DeleteDrawn { revision: d.revision, things: vec![porch.clone()] }).unwrap();
+        assert!(d.assemblies.is_empty() && d.things.iter().all(|t| t.id != wall));
+        assert_eq!((d.undo, d.pieces.len()), (undo + 1, 2), "pieces go in their own drawing");
+        d = w.draft.undo(&dft, project).unwrap();
+        assert_eq!((d.assemblies.len(), has(&d, &wall).part_of.as_deref()), (n, Some(porch.as_str())));
+        assert_eq!(d.pieces.iter().find(|x| x.id == low).unwrap().part_of.as_deref(), Some(base.id.as_str()));
+
+        // Taking the middle assembly away leaves its things in the outer.
+        let change = |rev, id: &str, name: Option<&str>| w.draft.change_named(&dft, project, id.parse().unwrap(), ChangeNamed { revision: rev, name: name.map(String::from) });
+        d = change(d.revision, &frame_id, None).unwrap();
+        assert_eq!(d.assemblies.iter().find(|a| a.id == base.id).unwrap().part_of.as_deref(), Some(porch.as_str()));
+        d = change(d.revision, own.id.id(), Some("Porch wind")).unwrap();
+        assert_eq!(d.systems[2].name, "Porch wind");
+        d = change(d.revision, own.id.id(), None).unwrap();
+        assert!(d.systems.len() == 2 && has(&d, &wall).systems.is_empty());
+        assert!(change(d.revision, &wall, None).is_err(), "a wall is not one of these");
+        d = into(d.revision, strings(&[&wall]), None).unwrap();
+        assert_eq!(has(&d, &wall).part_of, None);
+        w.draft.undo(&dft, project).unwrap();
+    }
+
+    /// The base is right when a machine's systems need data files only.
+    #[test]
+    fn a_made_up_machine_is_drawn_joined_and_followed_from_data() {
+        use ses_system::{Constraint, Level, Meaning, Thing, ThingId};
+        ses_system::declare("rel.spins  Spins | Spun by").unwrap();
+        let mut w = world();
+        let systems = ses_system::parse_systems("words\n  member Parts\n  assembly Modules\nsystem torque\n  name Torque path\n  about Turns the load\n  through all\n  passes rel.spins own>to\n").unwrap();
+        w.draft = w.draft.with_systems(systems);
+        let (_, dft, project) = job(&w);
+        let d = w.draft.add_level(&dft, project, NewLevel { revision: 0, name: "Base".into(), elevation_in: 0.0 }).unwrap();
+        let store = ses_system_store::Store::trusted(w.graph.as_ref());
+        let saved = store.load(&dft, project).unwrap();
+        let mut model = saved.model.clone();
+        for (id, to) in [("disk", Some("shaft")), ("shaft", Some("generator")), ("generator", None)] {
+            let mut t = Thing::new(id, "thing", Level::Element);
+            t.name = id.into();
+            t.parent = Some(ThingId::new(d.model.clone().unwrap()));
+            t.rels = to.map(|to| Constraint { meaning: Meaning::from_id("rel.spins").unwrap(), own_face: String::new(), to: to.into(), face: String::new(), offset: ses_units::Length::ZERO, locked: false, said: Default::default() }).into_iter().collect();
+            model.things.push(t);
+        }
+        store.save(&dft, project, saved.revision, saved.root.as_ref(), &model, &saved.flows).unwrap();
+        let d = w.draft.drawn_model(&dft, project).unwrap();
+        assert_eq!((d.words.member.as_str(), d.words.assembly.as_str()), ("Parts", "Modules"));
+        let shaft = d.things.iter().find(|t| t.name == "shaft").unwrap();
+        let words: Vec<_> = shaft.links.iter().map(|l| (l.word.as_str(), l.to_name.as_str())).collect();
+        assert_eq!(words, [("Spins", "generator"), ("Spun by", "disk")]);
+        let torque = ses_ports::SystemFunction::new("torque");
+        let d = w.draft.set_system(&dft, project, SetSystemRequest { revision: d.revision, things: vec![shaft.id.clone()], function: torque.clone(), on: true }).unwrap();
+        assert_eq!(d.things.iter().find(|t| t.name == "shaft").unwrap().systems, [torque.clone()]);
+        let f = w.draft.follow_system(&dft, project, &torque).unwrap();
+        assert_eq!(f.steps.iter().map(|s| s[0].name.as_str()).collect::<Vec<_>>(), ["disk", "shaft", "generator"]);
+        assert_eq!(f.steps.iter().map(|s| s[0].inside).collect::<Vec<_>>(), [false, true, false]);
+    }
 }
 
 /// ADR 0135: holdowns and straps picked from the maker's table: joined,
@@ -4077,17 +4234,18 @@ fn holdowns_and_straps_come_from_the_makers_table() {
 
 #[test]
 fn a_wall_is_in_the_bearing_and_the_lateral_system_and_its_record_does_not_change() {
-    use ses_ports::{SystemFunction::{self, Bearing, Lateral}, SystemSource};
+    use ses_ports::{SystemFunction, SystemSource};
+    let (bearing, lateral) = (SystemFunction::bearing(), SystemFunction::lateral());
     let w = world();
     let (_eng, dft, project) = job(&w);
     let outsider = person(&w, "Olga", &[Role::Drafter]);
     ses_system::import_seeds(&*w.graph).unwrap();
     ses_system_store::protos::seed(&*w.graph).unwrap();
     let systems = super::DrawnSystems::new(w.graph.clone());
-    let inside = |f: SystemFunction| -> Vec<String> {
-        systems.systems(project).unwrap().into_iter().find(|s| s.function == f).unwrap().things.into_iter().map(|t| t.thing.to_string()).collect()
+    let inside = |f: &SystemFunction| -> Vec<String> {
+        systems.systems(project).unwrap().into_iter().find(|s| s.function == *f).unwrap().things.into_iter().map(|t| t.thing.to_string()).collect()
     };
-    assert!(inside(Bearing).is_empty() && inside(Lateral).is_empty(), "both are there before anything is drawn");
+    assert!(inside(&bearing).is_empty() && inside(&lateral).is_empty(), "both are there before anything is drawn");
 
     let mut d = w.draft.drawn_model(&dft, project).unwrap();
     for (name, el) in [("Level 1", 0.0), ("Level 2", 109.125)] {
@@ -4105,28 +4263,28 @@ fn a_wall_is_in_the_bearing_and_the_lateral_system_and_its_record_does_not_chang
     let floor = d.things.iter().find(|t| t.kind.starts_with("floor")).unwrap().id.clone();
     let node: NodeRef = walls[0].parse().unwrap();
     let said = |d: &DrawnDto, id: &str| d.things.iter().find(|t| t.id == id).unwrap().systems.clone();
-    let set = |revision, things: &[&String], function, on| {
-        w.draft.set_system(&dft, project, SetSystemRequest { revision, things: things.iter().map(|s| s.to_string()).collect(), function, on })
+    let set = |revision, things: &[&String], function: &SystemFunction, on| {
+        w.draft.set_system(&dft, project, SetSystemRequest { revision, things: things.iter().map(|s| s.to_string()).collect(), function: function.clone(), on })
     };
 
     // Two walls and the floor at once, one step to undo; then one wall in both.
     let (version, undo, before) = (w.graph.version(&node).unwrap(), d.undo, d.revision);
-    d = set(d.revision, &[&walls[0], &walls[1], &floor], Lateral, true).unwrap();
+    d = set(d.revision, &[&walls[0], &walls[1], &floor], &lateral, true).unwrap();
     assert_eq!(d.undo, undo + 1);
-    d = set(d.revision, &[&walls[0]], Bearing, true).unwrap();
-    assert_eq!(said(&d, &walls[0]), [Bearing, Lateral]);
-    assert_eq!(said(&d, &walls[1]), [Lateral]);
-    assert_eq!((inside(Bearing).len(), inside(Lateral).len()), (1, 3));
+    d = set(d.revision, &[&walls[0]], &bearing, true).unwrap();
+    assert_eq!(said(&d, &walls[0]), [bearing.clone(), lateral.clone()]);
+    assert_eq!(said(&d, &walls[1]), [lateral.clone()]);
+    assert_eq!((inside(&bearing).len(), inside(&lateral).len()), (1, 3));
     assert_eq!(w.graph.version(&node).unwrap(), version, "the wall's record is untouched, so its checks stay good");
 
     // Again is not a second link, and not a new revision.
-    let again = set(d.revision, &[&walls[0]], Bearing, true).unwrap();
-    assert_eq!((again.revision, inside(Bearing).len()), (d.revision, 1));
+    let again = set(d.revision, &[&walls[0]], &bearing, true).unwrap();
+    assert_eq!((again.revision, inside(&bearing).len()), (d.revision, 1));
 
     // Refused: an old revision, a connection, someone not on the project.
-    assert!(matches!(set(before, &[&walls[1]], Bearing, true), Err(SesError::Conflict(_))));
-    assert!(matches!(set(d.revision, &[&conn], Lateral, true), Err(SesError::Invalid(_))));
-    assert!(w.draft.set_system(&outsider, project, SetSystemRequest { revision: d.revision, things: vec![walls[0].clone()], function: Lateral, on: false }).is_err());
+    assert!(matches!(set(before, &[&walls[1]], &bearing, true), Err(SesError::Conflict(_))));
+    assert!(matches!(set(d.revision, &[&conn], &lateral, true), Err(SesError::Invalid(_))));
+    assert!(w.draft.set_system(&outsider, project, SetSystemRequest { revision: d.revision, things: vec![walls[0].clone()], function: lateral.clone(), on: false }).is_err());
 
     // A drawn wood wall says which method checks it: what the analysis list
     // starts the missing checks from (ADR 0147).
@@ -4137,20 +4295,20 @@ fn a_wall_is_in_the_bearing_and_the_lateral_system_and_its_record_does_not_chang
 
     // Changing what it is made of keeps its systems.
     d = w.draft.change_thing_proto(&dft, project, &walls[0], ChangeProtoRequest { revision: d.revision, proto: "wall/wood-2x6-24".into() }).unwrap();
-    assert_eq!(said(&d, &walls[0]), [Bearing, Lateral]);
+    assert_eq!(said(&d, &walls[0]), [bearing.clone(), lateral.clone()]);
 
     // Out of one leaves the other; undo puts it back.
-    d = set(d.revision, &[&walls[0]], Lateral, false).unwrap();
-    assert_eq!(said(&d, &walls[0]), [Bearing]);
+    d = set(d.revision, &[&walls[0]], &lateral, false).unwrap();
+    assert_eq!(said(&d, &walls[0]), [bearing.clone()]);
     d = w.draft.undo(&dft, project).unwrap();
-    assert_eq!(said(&d, &walls[0]), [Bearing, Lateral]);
+    assert_eq!(said(&d, &walls[0]), [bearing.clone(), lateral.clone()]);
 
     // A deleted wall is in nothing, and comes back in both.
     d = w.draft.delete_thing(&dft, project, &walls[0], d.revision).unwrap();
-    assert_eq!((inside(Bearing).len(), inside(Lateral).len()), (0, 2));
+    assert_eq!((inside(&bearing).len(), inside(&lateral).len()), (0, 2));
     assert!(d.things.iter().all(|t| t.id != walls[0]));
     d = w.draft.undo(&dft, project).unwrap();
-    assert_eq!(said(&d, &walls[0]), [Bearing, Lateral]);
+    assert_eq!(said(&d, &walls[0]), [bearing.clone(), lateral.clone()]);
 }
 
 /// ADR 0158: a set with the engineer's own framing plan is drawn from it.
