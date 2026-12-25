@@ -5,6 +5,7 @@
 
 use dioxus::prelude::*;
 use serde::Deserialize;
+use ses_calc::sketch::View;
 use ses_calc_ui::SketchView;
 use ses_criteria::{
     Adoption, BuildingSurface, SeismicSnapshot, DesignCriteria, LiveLoadOccupancy, LoadType, RiskCategory, SheetPod,
@@ -12,6 +13,7 @@ use ses_criteria::{
     evaluate_building_loads, evaluate_site_sheet, evaluate_snow, soil_class_label,
 };
 use ses_criteria::seismic_motion::TypedMotion;
+use ses_criteria::snow_input_views::{factors as snow_factors, paths as p, snow_pictures};
 use ses_ports::NodeRef;
 use ses_ui::{
     Banner, Button, Choice, Citation, Commands, EmptyState, EngineerInput, Inputs, Page, Pod, ProjectSelect, Stat, Stats, Tone,
@@ -23,6 +25,7 @@ use suite_analysis::dto::*;
 
 use super::criteria_save::{ProjectCriteriaSave, use_project_criteria};
 use super::history::HistoryRestore;
+use super::pictured::{At, Figures, Lit, Pictured};
 
 #[derive(Deserialize)]
 struct ProjectDetailHead {
@@ -580,16 +583,22 @@ pub fn SiteCriteriaWorkbench() -> Element {
                 }
             }
             Pod { collapsible: true, stack: true, title: "Snow",
-                Inputs {
-                    EngineerInput { label: "Ground snow pg", unit: "psf", value: Some(c.snow.ground_snow_psf),
-                        uses: save.uses("/snow/ground_snow_psf"),
-                        summary: if uses_w2 { "Risk-targeted: read it for this Risk Category from the ASCE Hazard Tool.".to_string() } else { String::new() },
-                        on_value: num(|cr, v| cr.snow.ground_snow_psf = v) }
-                    if uses_w2 {
-                        EngineerInput { label: "Winter wind parameter W2", value: c.snow.winter_wind_w2, optional: true,
-                            uses: save.uses("/snow/winter_wind_w2"),
-                            summary: "From the ASCE Hazard Tool; drift heights use it.",
-                            on_value: opt(|cr, v| cr.snow.winter_wind_w2 = v) }
+                Pictured { views: vec![snow_factors(&c)], lit: wind_entry.lit,
+                    Inputs {
+                        At { path: p::PG, lit: wind_entry.lit,
+                            EngineerInput { label: "Ground snow pg", unit: "psf", value: Some(c.snow.ground_snow_psf),
+                                uses: save.uses(p::PG),
+                                summary: if uses_w2 { "Risk-targeted: read it for this Risk Category from the ASCE Hazard Tool.".to_string() } else { String::new() },
+                                on_value: num(|cr, v| cr.snow.ground_snow_psf = v) }
+                        }
+                        if uses_w2 {
+                            At { path: p::W2, lit: wind_entry.lit,
+                                EngineerInput { label: "Winter wind parameter W2", value: c.snow.winter_wind_w2, optional: true,
+                                    uses: save.uses(p::W2),
+                                    summary: "From the ASCE Hazard Tool; drift heights use it.",
+                                    on_value: opt(|cr, v| cr.snow.winter_wind_w2 = v) }
+                            }
+                        }
                     }
                 }
             }
@@ -779,6 +788,11 @@ pub fn SnowCriteriaWorkbench() -> Element {
         .cloned()
         .collect();
 
+    let lit: Lit = use_signal(|| None);
+    let mut step = use_signal(String::new);
+    let pics = use_sheet(generation, move || snow_pictures(&save.criteria(), &step()))();
+    let steps: Vec<Choice> = pics.steps.iter().map(|(id, name)| Choice::new(id.clone(), name.clone())).collect();
+
     let doc = super::report::SheetDoc::criteria(ses_criteria::SNOW_ID, &save.criteria(), &ses_ui::use_principal().name);
 
     rsx! {
@@ -836,48 +850,73 @@ pub fn SnowCriteriaWorkbench() -> Element {
                     }
                 }
                 for (i, roof) in c.roofs.iter().cloned().enumerate() {
-                    {roof_card(save, generation, i, roof, c.clone())}
+                    {roof_card(save, generation, i, roof, c.clone(), pics.roofs.get(i).cloned().unwrap_or_default(), lit)}
+                }
+            }
+            if !pics.steps.is_empty() {
+                Pod { collapsible: true, stack: true, title: "Drift and sliding snow where a roof steps down",
+                    if let Some(m) = pics.missing.clone() {
+                        Banner { tone: Tone::Warn, message: m }
+                    }
+                    if steps.len() > 1 {
+                        Inputs {
+                            EngineerInput { label: "Step shown", choice: Some(pics.shown.clone()), choices: steps,
+                                summary: "Which roof step the drawing is of. It changes nothing in the calculation.",
+                                on_choice: move |v: String| step.set(v) }
+                        }
+                    }
+                    Figures { views: pics.step.clone(), lit }
                 }
             }
             Pod { collapsible: true, stack: true, title: "Factors for every roof",
                 p { class: "muted", "A roof uses these unless it names its own thermal condition, exposure or typed Ce and Ct." }
-                Inputs {
-                    EngineerInput {
-                        label: "Exposure factor Ce", value: Some(c.snow.snow_ce), uses: save.uses("/snow/snow_ce"),
-                        summary: "Table 7.3-1: wind scours exposed roofs (smaller Ce) and leaves sheltered ones loaded (larger Ce). 1.0 is a partially exposed roof in exposure B or C.",
-                        refs: vec![Citation::new("ASCE 7", "Table 7.3-1", "Exposure factor Ce")],
-                        on_value: move |v: Option<f64>| if let Some(v) = v {
-                            save.edit(|cr| cr.snow.snow_ce = v);
-                            bump_generation(generation);
-                        },
-                    }
-                    EngineerInput {
-                        label: "Thermal factor Ct", value: Some(c.snow.snow_ct), uses: save.uses("/snow/snow_ct"),
-                        summary: "Table 7.3-2: warm roofs melt snow (Ct 1.0), cold and unheated ones keep it (1.1 to 1.3). Under ASCE 7-22 a heated roof's Ct comes from its R-value: give the roof a thermal condition to use that.",
-                        refs: vec![Citation::new("ASCE 7", "Table 7.3-2", "Thermal factor Ct")],
-                        on_value: move |v: Option<f64>| if let Some(v) = v {
-                            save.edit(|cr| cr.snow.snow_ct = v);
-                            bump_generation(generation);
-                        },
-                    }
-                    if uses_is {
-                        EngineerInput {
-                            label: "Importance factor Is", value: Some(c.snow.snow_is), uses: save.uses("/snow/snow_is"),
-                            summary: "ASCE 7-16 only (Table 1.5-2, by Risk Category). ASCE 7-22 maps pg by Risk Category instead.",
-                            on_value: move |v: Option<f64>| if let Some(v) = v {
-                                save.edit(|cr| cr.snow.snow_is = v);
-                                bump_generation(generation);
-                            },
+                Pictured { views: pics.factors.clone(), lit,
+                    Inputs {
+                        At { path: p::CE, lit,
+                            EngineerInput {
+                                label: "Exposure factor Ce", value: Some(c.snow.snow_ce), uses: save.uses("/snow/snow_ce"),
+                                summary: "Table 7.3-1: wind scours exposed roofs (smaller Ce) and leaves sheltered ones loaded (larger Ce). 1.0 is a partially exposed roof in exposure B or C.",
+                                refs: vec![Citation::new("ASCE 7", "Table 7.3-1", "Exposure factor Ce")],
+                                on_value: move |v: Option<f64>| if let Some(v) = v {
+                                    save.edit(|cr| cr.snow.snow_ce = v);
+                                    bump_generation(generation);
+                                },
+                            }
                         }
-                    }
-                    EngineerInput {
-                        label: "Flat roof snow (override)", unit: "psf", value: c.snow.flat_roof_snow_psf, optional: true, uses: save.uses("/snow/flat_roof_snow_psf"),
-                        placeholder: "computed",
-                        summary: "Typed, it is pf for every roof (their own Ce and Ct are then not used). Leave blank to compute pf per roof.",
-                        on_value: move |v: Option<f64>| {
-                            save.edit(|cr| cr.snow.flat_roof_snow_psf = v);
-                            bump_generation(generation);
-                        },
+                        At { path: p::CT, lit,
+                            EngineerInput {
+                                label: "Thermal factor Ct", value: Some(c.snow.snow_ct), uses: save.uses("/snow/snow_ct"),
+                                summary: "Table 7.3-2: warm roofs melt snow (Ct 1.0), cold and unheated ones keep it (1.1 to 1.3). Under ASCE 7-22 a heated roof's Ct comes from its R-value: give the roof a thermal condition to use that.",
+                                refs: vec![Citation::new("ASCE 7", "Table 7.3-2", "Thermal factor Ct")],
+                                on_value: move |v: Option<f64>| if let Some(v) = v {
+                                    save.edit(|cr| cr.snow.snow_ct = v);
+                                    bump_generation(generation);
+                                },
+                            }
+                        }
+                        if uses_is {
+                            At { path: p::IS, lit,
+                                EngineerInput {
+                                    label: "Importance factor Is", value: Some(c.snow.snow_is), uses: save.uses("/snow/snow_is"),
+                                    summary: "ASCE 7-16 only (Table 1.5-2, by Risk Category). ASCE 7-22 maps pg by Risk Category instead.",
+                                    on_value: move |v: Option<f64>| if let Some(v) = v {
+                                        save.edit(|cr| cr.snow.snow_is = v);
+                                        bump_generation(generation);
+                                    },
+                                }
+                            }
+                        }
+                        At { path: p::PF, lit,
+                            EngineerInput {
+                                label: "Flat roof snow (override)", unit: "psf", value: c.snow.flat_roof_snow_psf, optional: true, uses: save.uses("/snow/flat_roof_snow_psf"),
+                                placeholder: "computed",
+                                summary: "Typed, it is pf for every roof (their own Ce and Ct are then not used). Leave blank to compute pf per roof.",
+                                on_value: move |v: Option<f64>| {
+                                    save.edit(|cr| cr.snow.flat_roof_snow_psf = v);
+                                    bump_generation(generation);
+                                },
+                            }
+                        }
                     }
                 }
             }
@@ -1058,7 +1097,7 @@ fn yes_no_choices() -> Vec<Choice> {
 
 /// One typed roof: what it follows, its geometry (blank: from the
 /// drawing), and what only the roof knows.
-fn roof_card(save: ProjectCriteriaSave, generation: Signal<u64>, i: usize, roof: ses_criteria::SnowRoof, c: DesignCriteria) -> Element {
+fn roof_card(save: ProjectCriteriaSave, generation: Signal<u64>, i: usize, roof: ses_criteria::SnowRoof, c: DesignCriteria, views: Vec<View>, lit: Lit) -> Element {
     let change = move |f: Box<dyn FnOnce(&mut ses_criteria::SnowRoof)>| {
         save.edit(|cr| {
             if let Some(r) = cr.roofs.get_mut(i) {
@@ -1101,124 +1140,148 @@ fn roof_card(save: ProjectCriteriaSave, generation: Signal<u64>, i: usize, roof:
                     "Remove"
                 }
             }
-            Inputs {
-                EngineerInput {
-                    label: "Name",
-                    text: roof.name.clone(),
-                    on_text: move |v: String| change(Box::new(move |r| r.name = v)),
-                }
-                EngineerInput {
-                    label: "Follows drawn part",
-                    choice: Some(roof.part.clone().unwrap_or_else(|| "none".into())),
-                    choices: parts.clone(),
-                    summary: "Link this roof to a roof drawn in Drafting. What you leave blank below (slope, shape, eave to ridge, overhang) is then read from the drawing.",
-                    on_choice: move |v: String| {
-                        save.edit(|cr| {
-                            let blocks = &cr.building.blocks;
-                            let Some(r) = cr.roofs.get_mut(i) else { return };
-                            let was = r.part.as_deref().and_then(|p| blocks.iter().find(|b| b.id == p));
-                            r.follow(blocks.iter().find(|b| b.id == v), was);
-                        });
-                        bump_generation(generation);
-                    },
-                }
-                EngineerInput {
-                    label: "Roof shape",
-                    choice: Some(shape),
-                    choices: shape_choices(drawn.is_some()),
-                    summary: "The shape decides the unbalanced case (gable and hip) and where snow slides off.",
-                    refs: vec![Citation::new("ASCE 7", "7.6.1", "Unbalanced snow on hip and gable roofs")],
-                    uses: save.uses_choice(&at("shape"), &shape_choices(false)),
-                    on_choice: move |v: String| change(Box::new(move |r| r.shape = shape_from(&v))),
-                }
-                EngineerInput {
-                    label: "Slope (rise in 12)", unit: "in/12", value: roof.pitch, optional: true,
-                    placeholder: from(drawn.as_ref().map(|b| num2(b.pitch)), "6"),
-                    summary: "Rise in 12 of run. The slope angle θ sets Cs: snow slides off steeper roofs.",
-                    refs: vec![Citation::new("ASCE 7", "Fig. 7.4-1", "Roof slope factor Cs")],
-                    uses: save.uses(&at("pitch")),
-                    on_value: move |v: Option<f64>| change(Box::new(move |r| r.pitch = v)),
-                }
-                EngineerInput {
-                    label: "Eave to ridge, horizontal", unit: "ft", value: roof.eave_to_ridge_ft, optional: true,
-                    placeholder: from(drawn.as_ref().map(|b| num1(b.run_ft())), "15"),
-                    summary: "W in 7.6.1: 20 ft or less is a narrow roof (uniform leeward load); wider roofs get a drift-shaped surcharge at the ridge. For a mono-slope, the full width.",
-                    refs: vec![Citation::new("ASCE 7", "7.6.1", "Unbalanced snow on hip and gable roofs")],
-                    uses: save.uses(&at("eave_to_ridge_ft")),
-                    on_value: move |v: Option<f64>| change(Box::new(move |r| r.eave_to_ridge_ft = v)),
-                }
-                EngineerInput {
-                    label: "Eave overhang", unit: "ft", value: roof.overhang_ft, optional: true,
-                    placeholder: from(drawn.as_ref().map(|b| num1(b.eave_overhang())), "none"),
-                    summary: "Horizontal overhang past the wall at the eaves. Warm roofs carry an ice dam load of 2 pf on it.",
-                    refs: vec![Citation::new("ASCE 7", "7.4.5", "Ice dams and icicles along eaves")],
-                    uses: save.uses(&at("overhang_ft")),
-                    on_value: move |v: Option<f64>| change(Box::new(move |r| r.overhang_ft = v)),
-                }
-                EngineerInput {
-                    label: "Thermal condition",
-                    choice: Some(roof.thermal.id().to_string()),
-                    choices: thermal_choices(),
-                    summary: "Sets Ct (Table 7.3-2). Cold roofs keep more snow and get a steeper Cs curve.",
-                    refs: vec![Citation::new("ASCE 7", "Table 7.3-2", "Thermal factor Ct")],
-                    uses: save.uses_choice(&at("thermal"), &thermal_choices()),
-                    on_choice: move |v: String| change(Box::new(move |r| r.thermal = ses_criteria::Thermal::from_id(&v))),
-                }
-                EngineerInput {
-                    label: "Roof R-value", unit: "ft² h °F/Btu", value: roof.r_value, optional: true,
-                    placeholder: if r_needed { "enter".to_string() } else { "not needed".to_string() },
-                    summary: "Thermal resistance of the roof (insulation and assembly). ASCE 7-22 heated roofs: sets Ct (Table 7.3-3; more insulation, colder roof, more snow). ASCE 7-16 warm roofs: R of 30 or more (20 if ventilated) allows the slippery line and removes the ice dam load. Blank counts as poorly insulated for ice dams and as the most insulated row for 7-22 Ct, the safe side of each.",
-                    refs: vec![Citation::new("ASCE 7", "7.4.1", "Warm roof slope factor")],
-                    uses: save.uses(&at("r_value")),
-                    on_value: move |v: Option<f64>| change(Box::new(move |r| r.r_value = v)),
-                }
-                EngineerInput {
-                    label: "Ventilation",
-                    choice: Some(if roof.ventilated { "yes" } else { "no" }.to_string()),
-                    choices: yes_no_choices(),
-                    uses: save.uses(&at("ventilated")),
-                    on_choice: move |v: String| change(Box::new(move |r| r.ventilated = v == "yes")),
-                }
-                EngineerInput {
-                    label: "Exposure",
-                    choice: Some(roof.exposure.id().to_string()),
-                    choices: roof_exposure_choices(),
-                    summary: format!("Sets Ce from Table 7.3-1 for the site's terrain (wind exposure {}).", c.wind_site.wind_exposure.id()),
-                    refs: vec![Citation::new("ASCE 7", "Table 7.3-1", "Exposure factor Ce")],
-                    uses: save.uses_choice(&at("exposure"), &roof_exposure_choices()),
-                    on_choice: move |v: String| change(Box::new(move |r| r.exposure = ses_criteria::RoofExposure::from_id(&v))),
-                }
-                EngineerInput {
-                    label: "Surface",
-                    choice: Some(roof.surface.id().to_string()),
-                    choices: surface_choices(),
-                    summary: "Slippery and unobstructed roofs shed snow at lower slopes (dashed lines of Fig. 7.4-1), and slide snow onto a lower roof from 1/4 on 12.",
-                    refs: vec![Citation::new("ASCE 7", "Fig. 7.4-1", "Roof slope factor Cs")],
-                    uses: save.uses_choice(&at("surface"), &surface_choices()),
-                    on_choice: move |v: String| change(Box::new(move |r| r.surface = ses_criteria::RoofSurface::from_id(&v))),
-                }
-                EngineerInput {
-                    label: "Framed with",
-                    choice: Some(roof.members.id().to_string()),
-                    choices: members_choices(),
-                    summary: "Decides the unbalanced snow of a roof with 20 ft or less from eave to ridge: one uniform leeward load for simple rafters, a surcharge beside the ridge for trusses.",
-                    refs: vec![Citation::new("ASCE 7", "7.6.1", "Unbalanced snow on hip and gable roofs")],
-                    uses: save.uses_choice(&at("members"), &members_choices()),
-                    on_choice: move |v: String| change(Box::new(move |r| r.members = ses_criteria::RoofMembers::from_id(&v))),
-                }
-                EngineerInput {
-                    label: "Ct (typed)", value: roof.ct, optional: true,
-                    placeholder: "from thermal condition",
-                    summary: "Typed, it wins over the thermal condition.",
-                    uses: save.uses(&at("ct")),
-                    on_value: move |v: Option<f64>| change(Box::new(move |r| r.ct = v)),
-                }
-                EngineerInput {
-                    label: "Ce (typed)", value: roof.ce, optional: true,
-                    placeholder: "from exposure",
-                    summary: "Typed, it wins over the exposure.",
-                    uses: save.uses(&at("ce")),
-                    on_value: move |v: Option<f64>| change(Box::new(move |r| r.ce = v)),
+            Pictured { views, lit,
+                Inputs {
+                    EngineerInput {
+                        label: "Name",
+                        text: roof.name.clone(),
+                        on_text: move |v: String| change(Box::new(move |r| r.name = v)),
+                    }
+                    EngineerInput {
+                        label: "Follows drawn part",
+                        choice: Some(roof.part.clone().unwrap_or_else(|| "none".into())),
+                        choices: parts.clone(),
+                        summary: "Link this roof to a roof drawn in Drafting. What you leave blank below (slope, shape, eave to ridge, overhang) is then read from the drawing.",
+                        on_choice: move |v: String| {
+                            save.edit(|cr| {
+                                let blocks = &cr.building.blocks;
+                                let Some(r) = cr.roofs.get_mut(i) else { return };
+                                let was = r.part.as_deref().and_then(|p| blocks.iter().find(|b| b.id == p));
+                                r.follow(blocks.iter().find(|b| b.id == v), was);
+                            });
+                            bump_generation(generation);
+                        },
+                    }
+                    At { path: at("shape"), lit,
+                        EngineerInput {
+                            label: "Roof shape",
+                            choice: Some(shape),
+                            choices: shape_choices(drawn.is_some()),
+                            summary: "The shape decides the unbalanced case (gable and hip) and where snow slides off.",
+                            refs: vec![Citation::new("ASCE 7", "7.6.1", "Unbalanced snow on hip and gable roofs")],
+                            uses: save.uses_choice(&at("shape"), &shape_choices(false)),
+                            on_choice: move |v: String| change(Box::new(move |r| r.shape = shape_from(&v))),
+                        }
+                    }
+                    At { path: at("pitch"), lit,
+                        EngineerInput {
+                            label: "Slope (rise in 12)", unit: "in/12", value: roof.pitch, optional: true,
+                            placeholder: from(drawn.as_ref().map(|b| num2(b.pitch)), "6"),
+                            summary: "Rise in 12 of run. The slope angle θ sets Cs: snow slides off steeper roofs.",
+                            refs: vec![Citation::new("ASCE 7", "Fig. 7.4-1", "Roof slope factor Cs")],
+                            uses: save.uses(&at("pitch")),
+                            on_value: move |v: Option<f64>| change(Box::new(move |r| r.pitch = v)),
+                        }
+                    }
+                    At { path: at("eave_to_ridge_ft"), lit,
+                        EngineerInput {
+                            label: "Eave to ridge, horizontal", unit: "ft", value: roof.eave_to_ridge_ft, optional: true,
+                            placeholder: from(drawn.as_ref().map(|b| num1(b.run_ft())), "15"),
+                            summary: "W in 7.6.1: 20 ft or less is a narrow roof (uniform leeward load); wider roofs get a drift-shaped surcharge at the ridge. For a mono-slope, the full width.",
+                            refs: vec![Citation::new("ASCE 7", "7.6.1", "Unbalanced snow on hip and gable roofs")],
+                            uses: save.uses(&at("eave_to_ridge_ft")),
+                            on_value: move |v: Option<f64>| change(Box::new(move |r| r.eave_to_ridge_ft = v)),
+                        }
+                    }
+                    At { path: at("overhang_ft"), lit,
+                        EngineerInput {
+                            label: "Eave overhang", unit: "ft", value: roof.overhang_ft, optional: true,
+                            placeholder: from(drawn.as_ref().map(|b| num1(b.eave_overhang())), "none"),
+                            summary: "Horizontal overhang past the wall at the eaves. Warm roofs carry an ice dam load of 2 pf on it.",
+                            refs: vec![Citation::new("ASCE 7", "7.4.5", "Ice dams and icicles along eaves")],
+                            uses: save.uses(&at("overhang_ft")),
+                            on_value: move |v: Option<f64>| change(Box::new(move |r| r.overhang_ft = v)),
+                        }
+                    }
+                    At { path: at("thermal"), lit,
+                        EngineerInput {
+                            label: "Thermal condition",
+                            choice: Some(roof.thermal.id().to_string()),
+                            choices: thermal_choices(),
+                            summary: "Sets Ct (Table 7.3-2). Cold roofs keep more snow and get a steeper Cs curve.",
+                            refs: vec![Citation::new("ASCE 7", "Table 7.3-2", "Thermal factor Ct")],
+                            uses: save.uses_choice(&at("thermal"), &thermal_choices()),
+                            on_choice: move |v: String| change(Box::new(move |r| r.thermal = ses_criteria::Thermal::from_id(&v))),
+                        }
+                    }
+                    At { path: at("r_value"), lit,
+                        EngineerInput {
+                            label: "Roof R-value", unit: "ft² h °F/Btu", value: roof.r_value, optional: true,
+                            placeholder: if r_needed { "enter".to_string() } else { "not needed".to_string() },
+                            summary: "Thermal resistance of the roof (insulation and assembly). ASCE 7-22 heated roofs: sets Ct (Table 7.3-3; more insulation, colder roof, more snow). ASCE 7-16 warm roofs: R of 30 or more (20 if ventilated) allows the slippery line and removes the ice dam load. Blank counts as poorly insulated for ice dams and as the most insulated row for 7-22 Ct, the safe side of each.",
+                            refs: vec![Citation::new("ASCE 7", "7.4.1", "Warm roof slope factor")],
+                            uses: save.uses(&at("r_value")),
+                            on_value: move |v: Option<f64>| change(Box::new(move |r| r.r_value = v)),
+                        }
+                    }
+                    EngineerInput {
+                        label: "Ventilation",
+                        choice: Some(if roof.ventilated { "yes" } else { "no" }.to_string()),
+                        choices: yes_no_choices(),
+                        uses: save.uses(&at("ventilated")),
+                        on_choice: move |v: String| change(Box::new(move |r| r.ventilated = v == "yes")),
+                    }
+                    At { path: at("exposure"), lit,
+                        EngineerInput {
+                            label: "Exposure",
+                            choice: Some(roof.exposure.id().to_string()),
+                            choices: roof_exposure_choices(),
+                            summary: format!("Sets Ce from Table 7.3-1 for the site's terrain (wind exposure {}).", c.wind_site.wind_exposure.id()),
+                            refs: vec![Citation::new("ASCE 7", "Table 7.3-1", "Exposure factor Ce")],
+                            uses: save.uses_choice(&at("exposure"), &roof_exposure_choices()),
+                            on_choice: move |v: String| change(Box::new(move |r| r.exposure = ses_criteria::RoofExposure::from_id(&v))),
+                        }
+                    }
+                    At { path: at("surface"), lit,
+                        EngineerInput {
+                            label: "Surface",
+                            choice: Some(roof.surface.id().to_string()),
+                            choices: surface_choices(),
+                            summary: "Slippery and unobstructed roofs shed snow at lower slopes (dashed lines of Fig. 7.4-1), and slide snow onto a lower roof from 1/4 on 12.",
+                            refs: vec![Citation::new("ASCE 7", "Fig. 7.4-1", "Roof slope factor Cs")],
+                            uses: save.uses_choice(&at("surface"), &surface_choices()),
+                            on_choice: move |v: String| change(Box::new(move |r| r.surface = ses_criteria::RoofSurface::from_id(&v))),
+                        }
+                    }
+                    At { path: at("members"), lit,
+                        EngineerInput {
+                            label: "Framed with",
+                            choice: Some(roof.members.id().to_string()),
+                            choices: members_choices(),
+                            summary: "Decides the unbalanced snow of a roof with 20 ft or less from eave to ridge: one uniform leeward load for simple rafters, a surcharge beside the ridge for trusses.",
+                            refs: vec![Citation::new("ASCE 7", "7.6.1", "Unbalanced snow on hip and gable roofs")],
+                            uses: save.uses_choice(&at("members"), &members_choices()),
+                            on_choice: move |v: String| change(Box::new(move |r| r.members = ses_criteria::RoofMembers::from_id(&v))),
+                        }
+                    }
+                    At { path: at("ct"), lit,
+                        EngineerInput {
+                            label: "Ct (typed)", value: roof.ct, optional: true,
+                            placeholder: "from thermal condition",
+                            summary: "Typed, it wins over the thermal condition.",
+                            uses: save.uses(&at("ct")),
+                            on_value: move |v: Option<f64>| change(Box::new(move |r| r.ct = v)),
+                        }
+                    }
+                    At { path: at("ce"), lit,
+                        EngineerInput {
+                            label: "Ce (typed)", value: roof.ce, optional: true,
+                            placeholder: "from exposure",
+                            summary: "Typed, it wins over the exposure.",
+                            uses: save.uses(&at("ce")),
+                            on_value: move |v: Option<f64>| change(Box::new(move |r| r.ce = v)),
+                        }
+                    }
                 }
             }
         }

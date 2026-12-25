@@ -83,10 +83,26 @@ fn all_pictures() -> Vec<(String, View)> {
         {
             out.extend(ses_criteria::wind_input_views::input_pictures(&c, m.id(), "").all().into_iter().map(|v| (name.clone(), v)));
         }
+        // Roof snow's and building criteria's too.
+        if [ses_criteria::SNOW_ID, ses_criteria::BUILDING_CRITERIA_ID].contains(&m.id())
+            && let Ok(c) = serde_json::from_value::<ses_criteria::DesignCriteria>(g["input"].clone())
+        {
+            let views = if m.id() == ses_criteria::SNOW_ID { every_step(&c) } else { ses_criteria::building_input_views::all(&c) };
+            out.extend(views.into_iter().map(|v| (name.clone(), v)));
+        }
         if let Ok(o) = serde_json::from_value::<Outcome>(g["outcome"].clone()) {
             out.extend(m.work(&g["input"], &o).figures.into_iter().map(|s| (name.clone(), s.view)));
         }
     }
+    out
+}
+
+/// The snow page's pictures with each roof step shown in turn.
+fn every_step(c: &ses_criteria::DesignCriteria) -> Vec<View> {
+    let first = ses_criteria::snow_input_views::snow_pictures(c, "");
+    let steps = first.steps.clone();
+    let mut out = first.all();
+    out.extend(steps.iter().flat_map(|(id, _)| ses_criteria::snow_input_views::snow_pictures(c, id).step));
     out
 }
 
