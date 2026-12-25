@@ -9,6 +9,7 @@
 //! values each time the scene is drawn.
 
 pub mod bearing;
+pub mod edits;
 pub mod handles;
 pub mod corners;
 pub mod hardware;

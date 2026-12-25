@@ -6,6 +6,7 @@ mod built;
 mod design;
 mod drawing;
 mod drawn;
+mod edits;
 mod hardware;
 mod learn;
 mod opening;

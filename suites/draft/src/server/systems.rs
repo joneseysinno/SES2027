@@ -89,7 +89,7 @@ fn known(graph: &dyn Graph, library: &SystemLibrary, project: NodeRef) -> SesRes
 }
 
 /// What is in the system or assembly `node`.
-fn held_by(graph: &dyn Graph, node: NodeRef, kind: &str) -> SesResult<BTreeSet<NodeRef>> {
+pub(super) fn held_by(graph: &dyn Graph, node: NodeRef, kind: &str) -> SesResult<BTreeSet<NodeRef>> {
     let role = if kind == kinds::IN_SYSTEM { "system" } else { "assembly" };
     let edges = graph.edges_at(&node, Some(kind))?;
     Ok(edges.iter().filter(|e| e.role(role) == Some(node)).filter_map(|e| e.role("thing")).collect())
@@ -120,12 +120,19 @@ fn in_system(thing: NodeRef, system: NodeRef) -> Op {
     Op::Link(NewEdge::new(kinds::IN_SYSTEM, vec![Endpoint::new("thing", thing), Endpoint::new("system", system)]))
 }
 
-fn in_assembly(thing: NodeRef, assembly: NodeRef) -> Op {
+pub(super) fn in_assembly(thing: NodeRef, assembly: NodeRef) -> Op {
     Op::Link(NewEdge::new(kinds::IN_ASSEMBLY, vec![Endpoint::new("thing", thing), Endpoint::new("assembly", assembly)]))
 }
 
+/// A new assembly of `project`, empty, and what makes it.
+pub(super) fn new_assembly_ops(graph: &dyn Graph, project: NodeRef, name: String) -> SesResult<(NodeRef, Vec<Op>)> {
+    let node = graph.alloc_node(spaces::DRAWN_ASSEMBLY)?;
+    let of = NewEdge::new(kinds::DRAWN_ASSEMBLY_OF, vec![Endpoint::new("assembly", node), Endpoint::new("project", project)]);
+    Ok((node, vec![Op::put_cbor(node, &AssemblyRec { name })?, Op::Link(of)]))
+}
+
 /// The assembly `thing` is straight in, and the edge that says so.
-fn around(graph: &dyn Graph, thing: NodeRef) -> SesResult<Option<(NodeRef, Edge)>> {
+pub(super) fn around(graph: &dyn Graph, thing: NodeRef) -> SesResult<Option<(NodeRef, Edge)>> {
     let edges = graph.edges_at(&thing, Some(kinds::IN_ASSEMBLY))?;
     Ok(edges.into_iter().find(|e| e.role("thing") == Some(thing)).and_then(|e| Some((e.role("assembly")?, e))))
 }
@@ -181,7 +188,7 @@ impl DraftService {
             .ok_or_else(|| SesError::NotFound("That system is not in this project any more".into()))
     }
 
-    fn assembly_nodes(&self, project: NodeRef) -> SesResult<BTreeSet<NodeRef>> {
+    pub(super) fn assembly_nodes(&self, project: NodeRef) -> SesResult<BTreeSet<NodeRef>> {
         Ok(self.graph.edges_at(&project, Some(kinds::DRAWN_ASSEMBLY_OF))?.iter().filter_map(|e| e.role("assembly")).collect())
     }
 
@@ -219,7 +226,7 @@ impl DraftService {
 
     /// The nodes `ids` name: things of the model, pulled pieces
     /// (`piece-4`) and assemblies.
-    fn members_named(&self, p: &Principal, project: NodeRef, ids: &[String]) -> SesResult<BTreeSet<NodeRef>> {
+    pub(super) fn members_named(&self, p: &Principal, project: NodeRef, ids: &[String]) -> SesResult<BTreeSet<NodeRef>> {
         let saved = self.system().load(p, project)?;
         let sub = Self::model_id(&saved).map(|m| drawn::sub_model(&saved.model, &m));
         let pieces = self.pulled_pieces(project)?;
@@ -246,7 +253,7 @@ impl DraftService {
 
     /// `members` with each assembly replaced by all that is in it, however
     /// deep.
-    fn opened(&self, project: NodeRef, members: BTreeSet<NodeRef>) -> SesResult<BTreeSet<NodeRef>> {
+    pub(super) fn opened(&self, project: NodeRef, members: BTreeSet<NodeRef>) -> SesResult<BTreeSet<NodeRef>> {
         let assemblies = self.assembly_nodes(project)?;
         let mut next: Vec<NodeRef> = members.into_iter().collect();
         let mut seen = BTreeSet::new();
@@ -259,8 +266,12 @@ impl DraftService {
         Ok(seen)
     }
 
+    pub(super) fn assembly_name(&self, node: NodeRef) -> SesResult<String> {
+        Ok(self.graph.get_cbor::<AssemblyRec>(&node)?.map(|r| r.name).unwrap_or_default())
+    }
+
     /// Commit `ops` and answer the model with it.
-    fn grouped(&self, p: &Principal, project: NodeRef, revision: u64, ops: Vec<Op>) -> SesResult<DrawnDto> {
+    pub(super) fn grouped(&self, p: &Principal, project: NodeRef, revision: u64, ops: Vec<Op>) -> SesResult<DrawnDto> {
         // Refused when the model moved since the window read it.
         self.system().commit(p, project, revision, ops)?;
         self.drawn_of(project, &self.system().load(p, project)?)
@@ -346,9 +357,7 @@ impl DraftService {
             if members.is_empty() {
                 return Err(bad("Pick what goes in it first"));
             }
-            let node = graph.alloc_node(spaces::DRAWN_ASSEMBLY)?;
-            let mut ops = vec![Op::put_cbor(node, &AssemblyRec { name })?];
-            ops.push(Op::Link(NewEdge::new(kinds::DRAWN_ASSEMBLY_OF, vec![Endpoint::new("assembly", node), Endpoint::new("project", project)])));
+            let (node, mut ops) = new_assembly_ops(graph, project, name)?;
             let mut were = BTreeSet::new();
             for m in members {
                 let had = around(graph, m)?;
