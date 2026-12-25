@@ -1,4 +1,4 @@
-# Sloped roofs and trusses (ADR 0188). A roof is drawn as the outline of the
+# Sloped roofs and trusses (ADR 0189). A roof is drawn as the outline of the
 # walls it sits on, at their tops, and its members follow lines from one end
 # to the other in the roof's own frame: `along` the ridge, `across` it, and
 # `up` from the plate. Change the pitch, the overhang or the attic room and

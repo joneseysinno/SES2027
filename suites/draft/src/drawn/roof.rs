@@ -1,4 +1,4 @@
-//! What a sloped roof says about itself (ADR 0188), read from the members its
+//! What a sloped roof says about itself (ADR 0189), read from the members its
 //! prototype lays out: which way it spans, how far it goes past its walls,
 //! the room inside it, and the wall under the high side.
 //!

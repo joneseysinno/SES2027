@@ -958,7 +958,7 @@ fn member_pieces(props: &BTreeMap<String, String>, half: [Length; 3]) -> Option<
     Some(out)
 }
 
-/// A sloped member (ADR 0188): its upright outline, as thick as it is wide.
+/// A sloped member (ADR 0189): its upright outline, as thick as it is wide.
 fn upright_piece(u: &ses_system::Upright) -> Piece {
     let way = DVec3::new(u.way[0], u.way[1], 0.0);
     let side = way.cross(DVec3::Z);

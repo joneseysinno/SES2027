@@ -1809,7 +1809,7 @@ impl DraftService {
     }
 }
 
-/// The sloped roofs of a drawn model (ADR 0188): how each that spans one way
+/// The sloped roofs of a drawn model (ADR 0189): how each that spans one way
 /// spans, and every one's members, by its id.
 pub(super) fn sloped(graph: &dyn Graph, project: NodeRef, sub: &ses_system::Model, solved: &ses_system::Solved) -> SesResult<(drawn::loads::Roofs, BTreeMap<String, Vec<Made>>)> {
     let mut out = (drawn::loads::Roofs::new(), BTreeMap::new());

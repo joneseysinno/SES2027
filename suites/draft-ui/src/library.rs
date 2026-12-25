@@ -100,7 +100,7 @@ pub(crate) const GENERIC: [(&str, &str, &str, &str); 6] = [
     ("generic/footing", "Footing", "path", "Click along the footing; click the last again or Enter to finish"),
 ];
 
-/// The sloped roofs with a command of their own (ADR 0188).
+/// The sloped roofs with a command of their own (ADR 0189).
 const SLOPED: [(&str, &str); 2] = [("roof/gable-trusses", "Gable roof, trusses"), ("roof/gable-attic-trusses", "Gable roof, attic trusses")];
 
 const SLOPED_HINT: &str = "Click the corners of the walls it sits on, at their tops; back to the first closes it. Its ridge runs the longer way";

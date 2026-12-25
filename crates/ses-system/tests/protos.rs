@@ -296,7 +296,7 @@ fn a_path_becomes_square_runs() {
     assert!(runs(&[[ft(0), ft(0)], [ft(3), ft(4)]]).is_err());
 }
 
-/// ADR 0188: the lines a sloped member follows are formulas in the library,
+/// ADR 0189: the lines a sloped member follows are formulas in the library,
 /// read inside the outline it was drawn on.
 mod sloped {
     use super::*;

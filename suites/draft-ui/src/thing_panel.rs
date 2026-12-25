@@ -13,7 +13,7 @@ use suite_draft::dto::{
     ChangeProtoRequest, PlaceRequest, SetValuesRequest, ThingPropsDto, VariationRequest,
 };
 
-/// What a roof's value is called beside its box (ADR 0188); None shows its
+/// What a roof's value is called beside its box (ADR 0189); None shows its
 /// own name.
 fn roof_label(name: &str, shed: bool) -> Option<&'static str> {
     Some(match name {

@@ -15,7 +15,7 @@
 //! (ADR 0182): it is in the bearing system, or it is the outermost wall
 //! under that floor. Any other wall may be a partition.
 //!
-//! A sloped roof (ADR 0188) says which way its members run. The walls across
+//! A sloped roof (ADR 0189) says which way its members run. The walls across
 //! them share its span and its eaves, a wall under its first member takes one
 //! space of it, and the floor of an attic truss's room comes down with it.
 //!

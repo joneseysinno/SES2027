@@ -644,7 +644,7 @@ pub struct ThingPropsDto {
     pub out_of_date: bool,
     pub checked: bool,
     pub values: Vec<ThingValueDto>,
-    /// What its values come to, in words (a sloped roof's room, ADR 0188).
+    /// What its values come to, in words (a sloped roof's room, ADR 0189).
     #[serde(default)]
     pub facts: Vec<String>,
     /// Prototypes of the same kind, drawn the same way.

@@ -159,7 +159,7 @@ pub struct Generator {
     pub section: String,
     /// A member that does not run square to its host goes from `starts` to
     /// `ends`, each an axis word and a formula, several joined by `;`
-    /// (`across 0 - eave; up heel`, ADR 0188). An axis left out is where the
+    /// (`across 0 - eave; up heel`, ADR 0189). An axis left out is where the
     /// row is. The formulas may use `here`, how far along its row it is.
     #[serde(default)]
     pub starts: String,
@@ -698,7 +698,7 @@ pub fn values_of(r: &Resolved, overrides: &BTreeMap<String, String>) -> Vec<Valu
 
 /// [`values_of`] inside a host this big: a value may then be a formula over
 /// `host_length` and `host_width` (a height that follows from a span,
-/// ADR 0188). `host_height` is left out, because a height is what such a
+/// ADR 0189). `host_height` is left out, because a height is what such a
 /// value sets.
 pub fn values_in(
     r: &Resolved,

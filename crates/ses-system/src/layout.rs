@@ -108,7 +108,7 @@ pub struct Made {
     pub at: [Length; 3],
     pub body: Body,
     /// The line it follows when it does not run square to its host
-    /// (ADR 0188). Its body then says its section and its true length, and
+    /// (ADR 0189). Its body then says its section and its true length, and
     /// `at` only where that line is lowest; [`Made::bounds`] is its box.
     pub line: Option<Line>,
 }
@@ -326,7 +326,7 @@ pub const MAX_MEMBERS: usize = 2000;
 
 /// The names a generator's formulas may use for the host's own sizes, in
 /// inches, besides the thing's values (ADR 0098): its x, y and z. `here` is
-/// how far along its row a repeated member is, to its middle (ADR 0188).
+/// how far along its row a repeated member is, to its middle (ADR 0189).
 pub const HOST_SIZES: [&str; 3] = ["host_length", "host_width", "host_height"];
 
 fn number_of(text: &str, values: &[ValueOf], host: [Length; 3]) -> Result<f64, String> {

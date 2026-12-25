@@ -1,4 +1,4 @@
-# 0188 Sloped roofs and attic trusses
+# 0189 Sloped roofs and attic trusses
 
 Status: Proposed 2026-12-24 (aj: "we need to be able to do sloped roof systems and attic truss systems. right now we can only do flat roofs").
 

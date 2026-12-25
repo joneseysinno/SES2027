@@ -3460,7 +3460,7 @@ impl ses_ports::BuildingSource for RoofAndFloor {
     }
 }
 
-/// ADR 0188: a sloped roof drawn on its walls shows its members, and brings
+/// ADR 0189: a sloped roof drawn on its walls shows its members, and brings
 /// them its span, its eaves and the attic room's floor.
 #[test]
 fn a_sloped_roof_draws_its_members_and_loads_its_walls() {
@@ -3534,7 +3534,7 @@ fn a_sloped_roof_draws_its_members_and_loads_its_walls() {
     assert!(gone.things.iter().any(|t| t.id == roof));
 }
 
-/// ADR 0188: a shed roof sits on its low wall, and the high wall drawn up
+/// ADR 0189: a shed roof sits on its low wall, and the high wall drawn up
 /// under its rafters is linked to it and takes its half.
 #[test]
 fn a_shed_roof_bears_on_the_high_wall_under_it() {
