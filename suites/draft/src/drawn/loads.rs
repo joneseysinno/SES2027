@@ -15,6 +15,10 @@
 //! (ADR 0182): it is in the bearing system, or it is the outermost wall
 //! under that floor. Any other wall may be a partition.
 //!
+//! A sloped roof (ADR 0189) says which way its members run. The walls across
+//! them share its span and its eaves, a wall under its first member takes one
+//! space of it, and the floor of an attic truss's room comes down with it.
+//!
 //! Framing that says which way it spans is taken down as a drawing set's is (ADR 0164): foot by foot along what holds it,
 //! with the loft floor inside attic trusses. A carried member brings each of two
 //! supports its reaction, and more than two an equal share. An engineer reads
@@ -27,7 +31,11 @@ use ses_units::Length;
 
 use crate::scan::takedown::{self, Takedown, is_one_truss};
 
+use super::roof::Runs;
 use super::{LEVEL, MODEL, level_thickness, world_box};
+
+/// The sloped roofs in the model that span one way.
+pub type Roofs = BTreeMap<ThingId, Runs>;
 
 /// One surface of the Building criteria: its kind (`roof`, `floor`,
 /// `deck`) and its loads in psf by load type.
@@ -201,6 +209,16 @@ impl Shape {
     }
 }
 
+/// What of an area one support takes.
+#[derive(Default)]
+struct Share {
+    width_in: f64,
+    /// Walls it passes over because nobody said they bear.
+    passed: BTreeSet<usize>,
+    /// The middle of the next support each way, where it takes most.
+    next: [Option<f64>; 2],
+}
+
 struct World<'a> {
     sub: &'a Model,
     shapes: Vec<Option<Shape>>,
@@ -211,6 +229,7 @@ struct World<'a> {
     /// The framing as a drawing set would say it, when there is any.
     framing: Option<Model>,
     bearing: &'a BTreeSet<ThingId>,
+    roofs: &'a Roofs,
 }
 
 /// Supports this close along a member are at one place, in.
@@ -224,8 +243,8 @@ const STEP_IN: f64 = 12.0;
 
 /// The loads on `thing` from its links. `bearing`: the things in the
 /// project's bearing system.
-pub fn loads(sub: &Model, solved: &Solved, areas: &[Area], bearing: &BTreeSet<ThingId>, thing: &ThingId) -> Loads {
-    let w = World::new(sub, solved, areas, bearing);
+pub fn loads(sub: &Model, solved: &Solved, areas: &[Area], bearing: &BTreeSet<ThingId>, roofs: &Roofs, thing: &ThingId) -> Loads {
+    let w = World::new(sub, solved, areas, bearing, roofs);
     let Some(i) = sub.index(thing) else {
         return Loads::default();
     };
@@ -235,9 +254,9 @@ pub fn loads(sub: &Model, solved: &Solved, areas: &[Area], bearing: &BTreeSet<Th
 
 /// Whether wall `id` surely holds something up: framing that says it is on
 /// it, or a floor or roof it is an outermost wall under.
-pub fn surely_bears(sub: &Model, solved: &Solved, id: &ThingId) -> bool {
+pub fn surely_bears(sub: &Model, solved: &Solved, roofs: &Roofs, id: &ThingId) -> bool {
     let nobody = BTreeSet::new();
-    let w = World::new(sub, solved, &[], &nobody);
+    let w = World::new(sub, solved, &[], &nobody, roofs);
     let Some((i, axis)) = sub.index(id).and_then(|i| Some((i, w.shapes[i]?.axis?))) else { return false };
     let on = |s: &usize| w.bears_on[*s].contains(&i);
     let sure = |s: usize| !w.shapes[s].is_some_and(|s| s.area) || sub.things[s].props.contains_key("span") || is_one_truss(&sub.things[s]) || w.holds(i, s, 1 - axis);
@@ -247,8 +266,8 @@ pub fn surely_bears(sub: &Model, solved: &Solved, id: &ThingId) -> bool {
 /// What the header over `opening` carries from its wall: the wall's line
 /// loads, the wall over it, and the point loads that land on it. The span is
 /// the opening's width.
-pub fn over_opening(sub: &Model, solved: &Solved, areas: &[Area], bearing: &BTreeSet<ThingId>, opening: &ThingId) -> Option<Loads> {
-    let w = World::new(sub, solved, areas, bearing);
+pub fn over_opening(sub: &Model, solved: &Solved, areas: &[Area], bearing: &BTreeSet<ThingId>, roofs: &Roofs, opening: &ThingId) -> Option<Loads> {
+    let w = World::new(sub, solved, areas, bearing, roofs);
     let i = sub.index(opening)?;
     let wall = sub.index(sub.things[i].parent.as_ref()?)?;
     let (hole, host) = (w.shapes[i]?, w.shapes[wall]?);
@@ -263,8 +282,21 @@ pub fn over_opening(sub: &Model, solved: &Solved, areas: &[Area], bearing: &BTre
     Some(out)
 }
 
+/// How much of a room `wide_in` wide about `mid` a support at `c` takes, in:
+/// between it and the `next` one each way, by the lever.
+fn room_share(c: f64, next: [Option<f64>; 2], mid: f64, wide_in: f64) -> f64 {
+    let (lo, hi) = (mid - wide_in * Q_PER_IN / 2.0, mid + wide_in * Q_PER_IN / 2.0);
+    next.into_iter()
+        .flatten()
+        .map(|far| {
+            let (a, b) = (c.min(far).max(lo), c.max(far).min(hi));
+            if b > a { (b - a) * ((a + b) / 2.0 - far).abs() / (c - far).abs() / Q_PER_IN } else { 0.0 }
+        })
+        .sum()
+}
+
 impl<'a> World<'a> {
-    fn new(sub: &'a Model, solved: &'a Solved, areas: &'a [Area], bearing: &'a BTreeSet<ThingId>) -> Self {
+    fn new(sub: &'a Model, solved: &'a Solved, areas: &'a [Area], bearing: &'a BTreeSet<ThingId>, roofs: &'a Roofs) -> Self {
         let shapes = sub
             .things
             .iter()
@@ -311,6 +343,7 @@ impl<'a> World<'a> {
             solved,
             framing: takedown::window(sub, solved),
             bearing,
+            roofs,
         }
     }
 
@@ -441,8 +474,10 @@ impl<'a> World<'a> {
     /// to the next support that holds it each way, else to its edge, where
     /// along `i` that is most. With it, the walls passed over because nobody
     /// said they bear.
-    fn tributary(&self, i: usize, s: usize, k: usize) -> (f64, BTreeSet<usize>) {
-        let (Some(me), Some(sh)) = (self.shapes[i], self.shapes[s]) else { return (0.0, BTreeSet::new()) };
+    fn tributary(&self, i: usize, s: usize, k: usize) -> Share {
+        let (Some(me), Some(sh)) = (self.shapes[i], self.shapes[s]) else { return Share::default() };
+        // An eave brings its own to the wall it is past.
+        let past = self.roofs.get(&self.sub.things[s].id).filter(|r| r.axis == k).map_or(0.0, |r| r.past_in * Q_PER_IN);
         let tol = level_thickness().quanta() as f64;
         let c = me.mid(k);
         let others: Vec<(usize, Shape, bool)> = self.bears_on[s].iter().filter(|&&u| u != i).filter_map(|&u| Some((u, self.shapes[u]?))).filter(|(_, u)| u.axis.is_none_or(|a| a != k)).map(|(u, o)| (u, o, self.holds(u, s, k))).collect();
@@ -450,7 +485,7 @@ impl<'a> World<'a> {
         let along = 1 - k;
         let (a, b) = (me.lo[along].max(sh.lo[along]), me.hi[along].min(sh.hi[along]));
         let n = ((b - a) / (STEP_IN * Q_PER_IN)).ceil().max(1.0) as usize;
-        let mut most = (0.0, BTreeSet::new());
+        let mut most = Share::default();
         for j in 0..n {
             let at = if b > a { a + (j as f64 + 0.5) * (b - a) / n as f64 } else { me.mid(along) };
             let (mut left, mut right) = (None::<f64>, None::<f64>);
@@ -463,15 +498,15 @@ impl<'a> World<'a> {
                     right = Some(right.map_or(m, |r| r.min(m)));
                 }
             }
-            let l = left.map_or(c - sh.lo[k], |l| (c - l) / 2.0).max(0.0);
-            let r = right.map_or(sh.hi[k] - c, |r| (r - c) / 2.0).max(0.0);
-            if l + r > most.0 {
+            let l = left.map_or(c - sh.lo[k] + past, |l| (c - l) / 2.0).max(0.0);
+            let r = right.map_or(sh.hi[k] - c + past, |r| (r - c) / 2.0).max(0.0);
+            if (l + r) / Q_PER_IN > most.width_in {
                 let (lo, hi) = (left.unwrap_or(sh.lo[k]), right.unwrap_or(sh.hi[k]));
                 let passed = others.iter().filter(|(_, o, sure)| !sure && here(o) && o.mid(k) > lo && o.mid(k) < hi && (o.mid(k) - c).abs() > tol).map(|(u, ..)| *u).collect();
-                most = (l + r, passed);
+                most = Share { width_in: (l + r) / Q_PER_IN, passed, next: [left, right] };
             }
         }
-        (most.0 / Q_PER_IN, most.1)
+        most
     }
 
     fn of(&self, i: usize, seen: &mut BTreeSet<usize>) -> Loads {
@@ -554,35 +589,49 @@ impl<'a> World<'a> {
                 out.read.extend(self.bears_on[s].iter().map(|&u| self.sub.things[u].id.clone()));
                 let mut passed = BTreeSet::new();
                 let mut trib = |k: usize| {
-                    let (width, over) = self.tributary(i, s, k);
-                    passed.extend(over);
-                    width
+                    let share = self.tributary(i, s, k);
+                    passed.extend(share.passed);
+                    (share.width_in, share.next)
                 };
+                let runs = self.roofs.get(&from);
                 match axis {
                     Some(a) => {
                         let across = 1 - a;
-                        let t_in = trib(across);
-                        for (load, psf) in &area.psf {
-                            if *psf == 0.0 {
-                                continue;
+                        // A wall that runs with a sloped roof's members is
+                        // under the first of them.
+                        let with = runs.filter(|r| r.axis == a);
+                        let (t_in, next) = match with {
+                            Some(r) => (r.spacing_in, [None, None]),
+                            None => trib(across),
+                        };
+                        let way = if with.is_some() { "one space" } else { "tributary" };
+                        let mut strip = |area: &Area, what: &str, t_in: f64, way: &str| {
+                            for (load, psf) in area.psf.iter().filter(|(_, psf)| *psf != 0.0) {
+                                out.uniform.push(Uniform {
+                                    load: load.clone(),
+                                    plf: psf * t_in / 12.0,
+                                    from: from.clone(),
+                                    why: format!("{what} ({}), {} {way} × {psf} psf", area.name, ft_in(t_in)),
+                                    area: Some(Tributary { surface: area.id.clone(), width_in: t_in, length_in: 0.0 }),
+                                    part: None,
+                                });
                             }
-                            out.uniform.push(Uniform {
-                                load: load.clone(),
-                                plf: psf * t_in / 12.0,
-                                from: from.clone(),
-                                why: format!(
-                                    "{} ({}), {} tributary × {psf} psf",
-                                    self.name(s),
-                                    area.name,
-                                    ft_in(t_in)
-                                ),
-                                area: Some(Tributary { surface: area.id.clone(), width_in: t_in, length_in: 0.0 }),
-                                part: None,
-                            });
+                        };
+                        strip(area, &self.name(s), t_in, way);
+                        if let Some(room) = runs.and_then(|r| r.room_in) {
+                            let t_in = match with {
+                                Some(r) => r.spacing_in,
+                                None => room_share(me.mid(across), next, sh.mid(across), room),
+                            };
+                            match self.areas.iter().find(|a| a.kind == "floor") {
+                                Some(floor) if t_in > 0.5 => strip(floor, &format!("{}, the room in it", self.name(s)), t_in, way),
+                                Some(_) => {}
+                                None => out.notes.push(format!("{} has a room in it, but the Building criteria have no floor for it", self.name(s))),
+                            }
                         }
                     }
                     None => {
-                        let (tx, ty) = (trib(0), trib(1));
+                        let (tx, ty) = (trib(0).0, trib(1).0);
                         let sf = tx * ty / 144.0;
                         for (load, psf) in &area.psf {
                             if *psf == 0.0 {
@@ -713,7 +762,7 @@ mod tests {
             };
             let solved = ses_system::solve(&sub, &ses_system::builtin().unwrap());
             let area = Area { id: "r".into(), kind: "roof".into(), name: "Roof".into(), psf: vec![("dead".into(), 15.0)] };
-            loads(&sub, &solved, &[area], &BTreeSet::new(), &ThingId::new("w"))
+            loads(&sub, &solved, &[area], &BTreeSet::new(), &Roofs::new(), &ThingId::new("w"))
         };
         let end = look([116.0, 216.0]);
         assert!(end.uniform.is_empty() && end.points.len() == 1, "{end:?}");

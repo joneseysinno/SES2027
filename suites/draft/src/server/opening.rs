@@ -85,7 +85,7 @@ impl DraftService {
         openings::in_wall(sub, wall)
             .into_iter()
             .map(|o| {
-                let values = o.id.as_str().parse::<NodeRef>().ok().map(|n| self.values_of(n)).transpose()?.unwrap_or_default();
+                let values = o.id.as_str().parse::<NodeRef>().ok().map(|n| self.values_of(n, None)).transpose()?.unwrap_or_default();
                 Ok((o, Framing::of(&values)))
             })
             .collect()

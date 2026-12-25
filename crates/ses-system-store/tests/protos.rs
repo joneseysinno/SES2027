@@ -155,7 +155,7 @@ fn a_thing_from_a_prototype_holds_only_its_own_values() {
     )
     .unwrap();
     assert_eq!(overrides(&w.graph, node).unwrap().len(), 1);
-    let vals = values(&w.graph, node).unwrap();
+    let vals = values(&w.graph, node, None).unwrap();
     let h = vals.iter().find(|v| v.name == "height").unwrap();
     assert_eq!(h.source, Source::Here);
     assert_eq!(
@@ -366,7 +366,7 @@ fn a_tweak_on_a_project_saves_to_the_library_as_a_variation() {
         p("wall/wood-2x6-12")
     );
     assert!(overrides(&w.graph, node).unwrap().is_empty());
-    let vals = values(&w.graph, node).unwrap();
+    let vals = values(&w.graph, node, None).unwrap();
     let s = vals.iter().find(|v| v.name == "spacing").unwrap();
     assert_eq!(s.text, "12\"");
     assert_eq!(s.source, Source::Proto(p("wall/wood-2x6-12")));

@@ -14,6 +14,7 @@ pub mod hardware;
 pub mod uplift;
 pub mod loads;
 pub mod openings;
+pub mod roof;
 #[cfg(feature = "server")]
 pub mod pdf;
 pub mod section;

@@ -35,7 +35,7 @@ use ses_ports::{
 };
 use ses_system::{
     Generator, Join, KindRef, Level, Param, PortDef, ProtoRef, Protos, Prototype, Rule, Thing,
-    ThingId, Type, Use, ValueOf, kind_node, values_of,
+    ThingId, Type, Use, ValueOf, kind_node, values_in, values_of,
 };
 
 use crate::Store;
@@ -215,11 +215,14 @@ fn items_of(p: &Prototype) -> Vec<Item> {
         );
     }
     for x in &p.gens {
+        // Said only by a sloped one, so the others keep their versions.
+        let line = [x.starts.clone(), x.ends.clone(), x.lies()];
+        let line = if line.iter().all(String::is_empty) { Vec::new() } else { line.to_vec() };
         add(
             GEN,
             x.name.clone(),
             x.rule.text(),
-            vec![
+            [vec![
                 x.role.clone(),
                 x.size.clone(),
                 x.runs.clone(),
@@ -227,7 +230,7 @@ fn items_of(p: &Prototype) -> Vec<Item> {
                 x.at.clone(),
                 x.length.clone(),
                 x.section.clone(),
-            ],
+            ], line].concat(),
             vec![(kinds::ITEM_IS, "kind", kind_node(x.kind.as_str()))],
         );
     }
@@ -523,7 +526,8 @@ fn load_proto_with(
                 at: r.text,
                 carries: r.more,
             }),
-            GEN => p.gens.push(Generator {
+            GEN => {
+                let mut g = Generator {
                 name: r.name,
                 role: r.more.first().cloned().unwrap_or_default(),
                 kind: kind_of().ok_or_else(|| invalid("a generator lost its kind"))?,
@@ -534,7 +538,15 @@ fn load_proto_with(
                 at: r.more.get(4).cloned().unwrap_or_default(),
                 length: r.more.get(5).cloned().unwrap_or_default(),
                 section: r.more.get(6).cloned().unwrap_or_default(),
-            }),
+                starts: r.more.get(7).cloned().unwrap_or_default(),
+                ends: r.more.get(8).cloned().unwrap_or_default(),
+                side: Default::default(),
+                plumb: false,
+                one_way: false,
+                };
+                g.set_lies(r.more.get(9).map_or("", String::as_str)).map_err(invalid)?;
+                p.gens.push(g);
+            }
             USE => {
                 let to = links
                     .iter()
@@ -702,13 +714,14 @@ pub fn overrides(graph: &dyn Graph, thing: NodeRef) -> SesResult<BTreeMap<String
 }
 
 /// Every value of thing `thing`: its own first, then its prototype's
-/// chain, each with where it came from and what it is worth.
-pub fn values(graph: &dyn Graph, thing: NodeRef) -> SesResult<Vec<ValueOf>> {
+/// chain, each with where it came from and what it is worth. `host`: how big
+/// it is, for the values that follow from that.
+pub fn values(graph: &dyn Graph, thing: NodeRef, host: Option<[Length; 3]>) -> SesResult<Vec<ValueOf>> {
     let made = made_from(graph, thing)?
         .ok_or_else(|| invalid(format!("{thing} is not made from a prototype")))?;
     let protos = load_protos(graph)?;
     let r = protos.resolve(&made.proto).map_err(invalid)?;
-    Ok(values_of(&r, &overrides(graph, thing)?))
+    Ok(values_in(&r, &overrides(graph, thing)?, host))
 }
 
 fn node_of(id: &ThingId) -> SesResult<NodeRef> {
@@ -1058,6 +1071,9 @@ pub fn draw_at(
             made.push(t);
         }
         Gesture::Outline(points) => {
+            // Its height may follow from how big it was drawn.
+            let (_, flat) = ses_system::prism(points, Length::inches(1)).map_err(invalid)?;
+            let vals = values_in(&r, &BTreeMap::new(), Some(flat.sizes()));
             let depth = length_value(&vals, "depth", proto)?;
             let (at, body) = ses_system::prism(points, depth).map_err(invalid)?;
             let mut t = new(0);
@@ -1365,6 +1381,7 @@ pub fn fitted_body(body: &ses_system::Body, values: &[ValueOf]) -> SesResult<ses
         let Some(v) = values.iter().find(|v| v.name == name) else { return Ok(None) };
         match v.number() {
             Some(n) if n > 0.0 => Ok(Some(Length::from_in_f64(n))),
+            _ if let ses_system::Worth::Bad(why) = &v.worth => Err(invalid(format!("{name}: {why}"))),
             _ => Err(invalid(format!("{name} must be a length more than zero, not \"{}\"", v.text))),
         }
     };
@@ -1414,8 +1431,8 @@ pub fn fit(
     thing: &ThingId,
 ) -> SesResult<u64> {
     let node = node_of(thing)?;
-    let vals = values(graph, node)?;
     let saved = store.load(who, project)?;
+    let vals = values(graph, node, saved.model.get(thing).map(|t| t.body.sizes()))?;
     let mut model = saved.model.clone();
     let t = model
         .things

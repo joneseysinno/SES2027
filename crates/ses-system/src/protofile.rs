@@ -19,6 +19,9 @@
 //!     makes <rule>                 # once | repeat along <path> every <value>
 //!     size <value>                 #   | run along <path> | at each <feature>
 //!     runs <up | across | along>     # which way each member runs
+//!     starts <axis> <formula>; ...   # a sloped member: its two ends
+//!     ends <axis> <formula>; ...
+//!     lies <above | below> [plumb] [one-way]
 //!   use <$name> <prototype id>
 //!     set <value name> <value>
 //!     end <$join> <$other or $other.port>
@@ -160,6 +163,11 @@ pub fn parse_protos(text: &str) -> Result<Vec<Prototype>, String> {
                     at: String::new(),
                     length: String::new(),
                     section: String::new(),
+                    starts: String::new(),
+                    ends: String::new(),
+                    side: Default::default(),
+                    plumb: false,
+                    one_way: false,
                 });
                 last = Last::Gen;
             }
@@ -186,6 +194,18 @@ pub fn parse_protos(text: &str) -> Result<Vec<Prototype>, String> {
                 } else {
                     g.length = rest.to_string();
                 }
+            }
+            "starts" | "ends" if last == Last::Gen => {
+                Generator::check_end(rest).map_err(|e| format!("line {at}: {key}: {e}"))?;
+                let g = p.gens.last_mut().expect("a generator");
+                let end = if key == "starts" { &mut g.starts } else { &mut g.ends };
+                if !end.is_empty() {
+                    end.push_str("; ");
+                }
+                end.push_str(rest);
+            }
+            "lies" if last == Last::Gen => {
+                p.gens.last_mut().expect("a generator").set_lies(rest).map_err(|e| format!("line {at}: {e}"))?;
             }
             "section" if last == Last::Gen => {
                 let g = p.gens.last_mut().expect("a generator");

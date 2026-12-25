@@ -1,0 +1,595 @@
+# Sloped roofs and trusses (ADR 0189). A roof is drawn as the outline of the
+# walls it sits on, at their tops, and its members follow lines from one end
+# to the other in the roof's own frame: `along` the ridge, `across` it, and
+# `up` from the plate. Change the pitch, the overhang or the attic room and
+# every member moves, because only the values are stored.
+#
+# The roof line is the top of the rafters or top chords: `heel` above the
+# plate at the outside of the wall, rising `pitch` inches in 12. `depth` is
+# the whole height, plate to peak.
+#
+# Sizes are starting sizes, not engineered. A truss's own design comes from
+# its maker.
+
+proto roof/gable-rafters
+  name Gable roof, rafters
+  kind roof
+  level assembly
+  draw-by polygon
+  source Office starting sizes, not engineered
+  param pitch 6
+  param along longer
+  param heel 9"
+  param overhang 18"
+  param rake 12"
+  param spacing 16"
+  param rafter 2x10 DF-L No. 2
+  param ridge 2x12 DF-L No. 2
+  param tie 2x6 DF-L No. 2
+  param fascia 2x6
+  param stud 2x4
+  param sheathing 7/16" OSB
+  param depth = heel + (host_width / 2) * pitch / 12
+  port edge port/plane-edge at each edge
+    carries shear
+  port bearing port/plane-bearing at underside
+    carries force
+  gen rafters_a $rafter member/beam/rafter
+    makes repeat along path every spacing
+    size rafter
+    runs across
+    starts across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends across host_width / 2 - 0.75; up heel + (host_width / 2 - 0.75) * pitch / 12
+    lies below plumb
+  gen rafters_b $rafter member/beam/rafter
+    makes repeat along path every spacing
+    size rafter
+    runs across
+    starts across host_width - (0 - overhang); up heel + (0 - overhang) * pitch / 12
+    ends across host_width - (host_width / 2 - 0.75); up heel + (host_width / 2 - 0.75) * pitch / 12
+    lies below plumb
+  gen ridge $ridge member/beam
+    makes once
+    size ridge
+    runs along
+    starts along 0 - rake; across host_width / 2; up depth
+    ends along host_length + rake; across host_width / 2; up depth
+    lies below
+  gen ties $tie member/beam/joist
+    makes repeat along path every spacing
+    size tie
+    runs across
+    starts along if(here > host_length - 3, here - 1.5, here + 1.5); across 0
+    ends along if(here > host_length - 3, here - 1.5, here + 1.5); across host_width
+    lies above
+  gen fascia_a $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs along
+    starts along 0 - rake; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen fascia_b $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs along
+    starts along 0 - rake; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen rake_start_a $rake member/beam/rafter
+    makes once
+    size rafter
+    runs across
+    starts along 0.75 - rake; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along 0.75 - rake; across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen rake_start_b $rake member/beam/rafter
+    makes once
+    size rafter
+    runs across
+    starts along 0.75 - rake; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along 0.75 - rake; across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen rake_far_a $rake member/beam/rafter
+    makes once
+    size rafter
+    runs across
+    starts along host_length + rake - 0.75; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake - 0.75; across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen rake_far_b $rake member/beam/rafter
+    makes once
+    size rafter
+    runs across
+    starts along host_length + rake - 0.75; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake - 0.75; across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen gable_start $gable member/column/stud
+    makes repeat along span every 24"
+    size stud
+    runs up
+    starts along 0.75; up 1.75
+    ends along 0.75; up heel + min(here, host_width - here) * pitch / 12 - 3
+    lies one-way
+  gen gable_far $gable member/column/stud
+    makes repeat along span every 24"
+    size stud
+    runs up
+    starts along host_length - 0.75; up 1.75
+    ends along host_length - 0.75; up heel + min(here, host_width - here) * pitch / 12 - 3
+    lies one-way
+  note The ridge is a board, not a beam: the ties across the plates hold the rafters in. Under 3 in 12, or without the ties, it has to be a ridge beam.
+  note Roof framing sizes are starting sizes until an engineer checks them.
+
+proto roof/hip-rafters
+  name Hip roof, rafters
+  kind roof
+  level assembly
+  draw-by polygon
+  source Office starting sizes, not engineered
+  param pitch 6
+  param along longer
+  param heel 9"
+  param overhang 18"
+  param spacing 16"
+  param rafter 2x10 DF-L No. 2
+  param hip 2x12 DF-L No. 2
+  param ridge 2x12 DF-L No. 2
+  param tie 2x6 DF-L No. 2
+  param fascia 2x6
+  param sheathing 7/16" OSB
+  param depth = heel + (host_width / 2) * pitch / 12
+  port edge port/plane-edge at each edge
+    carries shear
+  port bearing port/plane-bearing at underside
+    carries force
+  gen rafters_a $rafter member/beam/rafter
+    makes repeat along path every spacing
+    size rafter
+    runs across
+    starts across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends across min(host_width / 2 - 0.75, here, host_length - here); up heel + (min(host_width / 2 - 0.75, here, host_length - here)) * pitch / 12
+    lies below plumb
+  gen rafters_b $rafter member/beam/rafter
+    makes repeat along path every spacing
+    size rafter
+    runs across
+    starts across host_width - (0 - overhang); up heel + (0 - overhang) * pitch / 12
+    ends across host_width - (min(host_width / 2 - 0.75, here, host_length - here)); up heel + (min(host_width / 2 - 0.75, here, host_length - here)) * pitch / 12
+    lies below plumb
+  gen end_rafters_start $rafter member/beam/rafter
+    makes repeat along span every spacing
+    size rafter
+    runs along
+    starts along 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along min(host_width / 2 - 0.75, here, host_width - here); up heel + (min(host_width / 2 - 0.75, here, host_width - here)) * pitch / 12
+    lies below plumb
+  gen end_rafters_far $rafter member/beam/rafter
+    makes repeat along span every spacing
+    size rafter
+    runs along
+    starts along host_length + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length - min(host_width / 2 - 0.75, here, host_width - here); up heel + (min(host_width / 2 - 0.75, here, host_width - here)) * pitch / 12
+    lies below plumb
+  gen hip_start_a $hip member/beam/rafter
+    makes once
+    size hip
+    runs along
+    starts along 0 - overhang; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_width / 2; across host_width / 2; up depth
+    lies below plumb
+  gen hip_start_b $hip member/beam/rafter
+    makes once
+    size hip
+    runs along
+    starts along 0 - overhang; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_width / 2; across host_width / 2; up depth
+    lies below plumb
+  gen hip_far_a $hip member/beam/rafter
+    makes once
+    size hip
+    runs along
+    starts along host_length + overhang; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length - host_width / 2; across host_width / 2; up depth
+    lies below plumb
+  gen hip_far_b $hip member/beam/rafter
+    makes once
+    size hip
+    runs along
+    starts along host_length + overhang; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length - host_width / 2; across host_width / 2; up depth
+    lies below plumb
+  gen ridge $ridge member/beam
+    makes once
+    size ridge
+    runs along
+    starts along host_width / 2; across host_width / 2; up depth
+    ends along host_length - host_width / 2; across host_width / 2; up depth
+    lies below one-way
+  gen ties $tie member/beam/joist
+    makes repeat along path every spacing
+    size tie
+    runs across
+    starts along if(here > host_length - 3, here - 1.5, here + 1.5); across 0
+    ends along if(here > host_length - 3, here - 1.5, here + 1.5); across host_width
+    lies above
+  gen fascia_a $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs along
+    starts along 0 - overhang; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + overhang; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen fascia_b $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs along
+    starts along 0 - overhang; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + overhang; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen end_fascia_start $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs across
+    starts along 0 - overhang; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along 0 - overhang; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen end_fascia_far $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs across
+    starts along host_length + overhang; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + overhang; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  note The ridge and hips are boards, not beams: the ties across the plates hold the rafters in. Under 3 in 12 they have to be beams.
+  note Roof framing sizes are starting sizes until an engineer checks them.
+
+proto roof/shed-rafters
+  name Shed roof, rafters
+  kind roof
+  level assembly
+  draw-by polygon
+  source Office starting sizes, not engineered
+  param pitch 3
+  param along longer
+  param heel 9"
+  param overhang 18"
+  param rake 12"
+  param spacing 16"
+  param rafter 2x10 DF-L No. 2
+  param fascia 2x6
+  param sheathing 7/16" OSB
+  param depth = heel + (host_width) * pitch / 12
+  port edge port/plane-edge at each edge
+    carries shear
+  port bearing port/plane-bearing at underside
+    carries force
+  gen rafters $rafter member/beam/rafter
+    makes repeat along path every spacing
+    size rafter
+    runs across
+    starts across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends across host_width + overhang; up heel + (host_width + overhang) * pitch / 12
+    lies below plumb
+  gen rake_start $rake member/beam/rafter
+    makes once
+    size rafter
+    runs across
+    starts along 0.75 - rake; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along 0.75 - rake; across host_width + overhang; up heel + (host_width + overhang) * pitch / 12
+    lies below plumb
+  gen rake_far $rake member/beam/rafter
+    makes once
+    size rafter
+    runs across
+    starts along host_length + rake - 0.75; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake - 0.75; across host_width + overhang; up heel + (host_width + overhang) * pitch / 12
+    lies below plumb
+  gen fascia_low $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs along
+    starts along 0 - rake; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen fascia_high $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs along
+    starts along 0 - rake; across host_width + overhang; up heel + (host_width + overhang) * pitch / 12
+    ends along host_length + rake; across host_width + overhang; up heel + (host_width + overhang) * pitch / 12
+    lies below
+  note Draw it at the top of the low wall. The high wall comes up under the rafters.
+  note Roof framing sizes are starting sizes until an engineer checks them.
+
+proto roof/gable-trusses
+  name Gable roof, trusses
+  kind roof
+  level assembly
+  draw-by polygon
+  source Office starting sizes, not engineered
+  param pitch 6
+  param along longer
+  param heel 10"
+  param overhang 18"
+  param rake 12"
+  param spacing 24"
+  param top_chord 2x4
+  param bottom_chord 2x4
+  param web 2x4
+  param fascia 2x6
+  param sheathing 7/16" OSB
+  param depth = heel + (host_width / 2) * pitch / 12
+  port edge port/plane-edge at each edge
+    carries shear
+  port bearing port/plane-bearing at underside
+    carries force
+  gen top_chords_a $top_chord member/truss
+    makes repeat along path every spacing
+    size top_chord
+    runs across
+    starts across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen top_chords_b $top_chord member/truss
+    makes repeat along path every spacing
+    size top_chord
+    runs across
+    starts across host_width - (0 - overhang); up heel + (0 - overhang) * pitch / 12
+    ends across host_width - (host_width / 2); up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen bottom_chords $bottom_chord member/truss
+    makes repeat along path every spacing
+    size bottom_chord
+    runs across
+  gen outer_webs_a $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs across
+    starts across host_width / 3; up 1.75
+    ends across host_width / 4; up heel + (host_width / 4) * pitch / 12 - 2.5
+  gen outer_webs_b $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs across
+    starts across host_width - (host_width / 3); up 1.75
+    ends across host_width - (host_width / 4); up heel + (host_width / 4) * pitch / 12 - 2.5
+  gen inner_webs_a $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs across
+    starts across host_width / 3; up 1.75
+    ends across host_width / 2; up heel + (host_width / 2) * pitch / 12 - 3
+  gen inner_webs_b $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs across
+    starts across host_width - (host_width / 3); up 1.75
+    ends across host_width - (host_width / 2); up heel + (host_width / 2) * pitch / 12 - 3
+  gen heel_post_a $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    starts across 1.75; up 1.75
+    ends across 1.75; up heel + (1.75) * pitch / 12 - 3
+    lies one-way
+  gen heel_post_b $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    starts across host_width - (1.75); up 1.75
+    ends across host_width - (1.75); up heel + (1.75) * pitch / 12 - 3
+    lies one-way
+  gen fascia_a $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs along
+    starts along 0 - rake; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen fascia_b $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs along
+    starts along 0 - rake; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen rake_start_a $rake member/beam/rafter
+    makes once
+    size top_chord
+    runs across
+    starts along 0.75 - rake; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along 0.75 - rake; across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen rake_start_b $rake member/beam/rafter
+    makes once
+    size top_chord
+    runs across
+    starts along 0.75 - rake; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along 0.75 - rake; across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen rake_far_a $rake member/beam/rafter
+    makes once
+    size top_chord
+    runs across
+    starts along host_length + rake - 0.75; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake - 0.75; across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen rake_far_b $rake member/beam/rafter
+    makes once
+    size top_chord
+    runs across
+    starts along host_length + rake - 0.75; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake - 0.75; across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen gable_start $gable member/column/stud
+    makes repeat along span every 24"
+    size web
+    runs up
+    starts along 0.75; up 1.75
+    ends along 0.75; up heel + min(here, host_width - here) * pitch / 12 - 3
+    lies one-way
+  gen gable_far $gable member/column/stud
+    makes repeat along span every 24"
+    size web
+    runs up
+    starts along host_length - 0.75; up 1.75
+    ends along host_length - 0.75; up heel + min(here, host_width - here) * pitch / 12 - 3
+    lies one-way
+  note Trusses by the truss maker, designed and sealed. The webs drawn are a usual layout, not the maker's.
+
+proto roof/gable-attic-trusses
+  name Gable roof, attic trusses
+  kind roof
+  level assembly
+  draw-by polygon
+  source Office starting sizes, not engineered
+  param pitch 10
+  param room_width = 12 * floor(host_width * 0.45 / 12)
+  param room_height = min(8 * 12, heel + (host_width / 2) * pitch / 12 - 36)
+  param along longer
+  param heel 12"
+  param overhang 18"
+  param rake 12"
+  param spacing 24"
+  param top_chord 2x6
+  param floor_chord 2x10
+  param ceiling_tie 2x6
+  param side_wall 2x4
+  param web 2x4
+  param fascia 2x6
+  param sheathing 7/16" OSB
+  param depth = heel + (host_width / 2) * pitch / 12
+  port edge port/plane-edge at each edge
+    carries shear
+  port bearing port/plane-bearing at underside
+    carries force
+  gen top_chords_a $top_chord member/truss
+    makes repeat along path every spacing
+    size top_chord
+    runs across
+    starts across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen top_chords_b $top_chord member/truss
+    makes repeat along path every spacing
+    size top_chord
+    runs across
+    starts across host_width - (0 - overhang); up heel + (0 - overhang) * pitch / 12
+    ends across host_width - (host_width / 2); up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen floor_chords $floor_chord member/truss
+    makes repeat along path every spacing
+    size floor_chord
+    runs across
+  gen side_walls_a $side_wall member/truss
+    makes repeat along path every spacing
+    size side_wall
+    runs up
+    starts across (host_width - room_width) / 2 - 1.75; up 1.75
+    ends across (host_width - room_width) / 2 - 1.75; up heel + ((host_width - room_width) / 2 - 1.75) * pitch / 12 - 3
+    lies one-way
+  gen side_walls_b $side_wall member/truss
+    makes repeat along path every spacing
+    size side_wall
+    runs up
+    starts across host_width - ((host_width - room_width) / 2 - 1.75); up 1.75
+    ends across host_width - ((host_width - room_width) / 2 - 1.75); up heel + ((host_width - room_width) / 2 - 1.75) * pitch / 12 - 3
+    lies one-way
+  gen ceiling_ties $ceiling_tie member/truss
+    makes repeat along path every spacing
+    size ceiling_tie
+    runs across
+    starts across (floor_chord_d + room_height + ceiling_tie_d - heel) * 12 / pitch; up floor_chord_d + room_height
+    ends across host_width - (floor_chord_d + room_height + ceiling_tie_d - heel) * 12 / pitch; up floor_chord_d + room_height
+    lies above one-way
+  gen king_posts $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    starts across host_width / 2; up floor_chord_d + room_height + ceiling_tie_d / 2
+    ends across host_width / 2; up depth - 3
+    lies one-way
+  gen webs_a $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs across
+    starts across (host_width - room_width) / 2 - 1.75; up 4
+    ends across (host_width - room_width) / 2 / 2; up heel + ((host_width - room_width) / 2 / 2) * pitch / 12 - 3
+  gen webs_b $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs across
+    starts across host_width - ((host_width - room_width) / 2 - 1.75); up 4
+    ends across host_width - ((host_width - room_width) / 2 / 2); up heel + ((host_width - room_width) / 2 / 2) * pitch / 12 - 3
+  gen heel_post_a $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    starts across 1.75; up 1.75
+    ends across 1.75; up heel + (1.75) * pitch / 12 - 3
+    lies one-way
+  gen heel_post_b $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    starts across host_width - (1.75); up 1.75
+    ends across host_width - (1.75); up heel + (1.75) * pitch / 12 - 3
+    lies one-way
+  gen fascia_a $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs along
+    starts along 0 - rake; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen fascia_b $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs along
+    starts along 0 - rake; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen rake_start_a $rake member/beam/rafter
+    makes once
+    size top_chord
+    runs across
+    starts along 0.75 - rake; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along 0.75 - rake; across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen rake_start_b $rake member/beam/rafter
+    makes once
+    size top_chord
+    runs across
+    starts along 0.75 - rake; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along 0.75 - rake; across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen rake_far_a $rake member/beam/rafter
+    makes once
+    size top_chord
+    runs across
+    starts along host_length + rake - 0.75; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake - 0.75; across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen rake_far_b $rake member/beam/rafter
+    makes once
+    size top_chord
+    runs across
+    starts along host_length + rake - 0.75; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + rake - 0.75; across host_width / 2; up heel + (host_width / 2) * pitch / 12
+    lies below plumb
+  gen gable_start $gable member/column/stud
+    makes repeat along span every 24"
+    size web
+    runs up
+    starts along 0.75; up 1.75
+    ends along 0.75; up heel + min(here, host_width - here) * pitch / 12 - 3
+    lies one-way
+  gen gable_far $gable member/column/stud
+    makes repeat along span every 24"
+    size web
+    runs up
+    starts along host_length - 0.75; up 1.75
+    ends along host_length - 0.75; up heel + min(here, host_width - here) * pitch / 12 - 3
+    lies one-way
+  note Attic trusses by the truss maker, designed and sealed for the room's floor load. The webs drawn are a usual layout, not the maker's.
