@@ -6,13 +6,15 @@
 use std::collections::BTreeMap;
 
 use ses_ports::{Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult};
-use ses_system::{KindRef, ThingId};
+use ses_system::{Constraint, KindRef, Model, ThingId};
 use ses_system_store::protos::{self, Gesture};
 use ses_units::Length;
 
 use super::DraftService;
 use crate::drawn::{self, LEVEL};
 use crate::dto::{DrawnDto, MoveSheetRequest, NewLevel, ProposeRequest, SheetDto};
+use crate::kinds;
+use crate::scan::place::Placed;
 use crate::scan::propose::{self, Candidate};
 use crate::scan::{FindPick, Status};
 
@@ -25,6 +27,73 @@ pub const FROM: &str = "proposed.from";
 /// A level's prop: `scan|view,view|shift_x,shift_y` (inches): the drawing
 /// set's lines under it.
 pub const UNDERLAY: &str = "underlay";
+
+/// On the edge from a find to its thing: what the find said as it was drawn.
+pub const AS: &str = "as";
+
+struct DrawnAs {
+    /// `None` for what was drawn before this was kept.
+    sign: Option<String>,
+    kind: String,
+}
+
+impl DrawnAs {
+    /// Whether the find says something else now than when it was drawn.
+    fn changed(&self, pick: Option<&FindPick>, kind: &str, now: Option<&String>) -> bool {
+        // A header is its opening's, and is drawn by it.
+        if kind.contains("header") {
+            return false;
+        }
+        match (&self.sign, now) {
+            (Some(was), Some(now)) => was != now,
+            // Not known: what a person did to it is what may not be drawn.
+            (None, Some(_)) => kind != self.kind || pick.is_some_and(|p| p.moved.is_some() || p.value("pieces").is_some()),
+            (_, None) => kind != self.kind,
+        }
+    }
+}
+
+/// What finds that are drawn again were part of.
+#[derive(Default)]
+struct Again {
+    /// A thing that stays, the find it was linked to, and how.
+    rels: Vec<(ThingId, NodeRef, Constraint)>,
+    /// Find, edge kind, the group's role, the group.
+    groups: Vec<(NodeRef, &'static str, &'static str, NodeRef)>,
+    /// The kind it was read as and the prototype it was drawn with.
+    protos: BTreeMap<NodeRef, (String, String)>,
+}
+
+/// What each find says of the thing to draw, in the set's own frame, so it
+/// is the same until a person (or a better reading) changes it.
+fn signatures(plan: &propose::Plan, placed: &[Placed]) -> BTreeMap<NodeRef, String> {
+    let walls = plan.wanted.iter().map(|w| {
+        let at: Vec<String> = w.points_ft.iter().map(|p| format!("{:.2},{:.2}", p[0], p[1])).collect();
+        (w.find, format!("{}|{:.1}|{}", w.kind, w.thick_in.unwrap_or(0.0), at.join(" ")))
+    });
+    walls.chain(placed.iter().map(|x| (x.find, super::members3d::signature(x)))).collect()
+}
+
+/// A set already hung in the model stays where it hangs, whatever was added
+/// or taken off its edges since: new things go by the same shift.
+fn keep_shift(plan: &mut propose::Plan, model: &Model, scan: NodeRef) {
+    let had = model.things.iter().find_map(|t| {
+        let mut parts = t.props.get(UNDERLAY)?.split('|');
+        if parts.next()? != scan.to_string() {
+            return None;
+        }
+        let at: Vec<f64> = parts.nth(1)?.split(',').filter_map(|v| v.parse().ok()).collect();
+        <[f64; 2]>::try_from(at).ok()
+    });
+    let Some(had) = had else { return };
+    let by = [had[0] - plan.shift_in[0], had[1] - plan.shift_in[1]];
+    for q in plan.wanted.iter_mut().flat_map(|w| &mut w.points_in) {
+        for k in 0..2 {
+            q[k] = ((q[k] + by[k]) * 16.0).round() / 16.0;
+        }
+    }
+    plan.shift_in = had;
+}
 
 fn bad(m: impl Into<String>) -> SesError {
     SesError::Invalid(m.into())
@@ -89,7 +158,7 @@ impl DraftService {
             let theirs: std::collections::BTreeSet<NodeRef> = placed.iter().map(|x| x.find).collect();
             let mut rest = dto.views.clone();
             rest.iter_mut().for_each(|v| v.finds.retain(|f| !theirs.contains(&f.id)));
-            let plan = propose::plan(&rest, &picks, &dto.facts.floors(), &self.candidates(p, project)?, &is_a, &learnt);
+            let mut plan = propose::plan(&rest, &picks, &dto.facts.floors(), &self.candidates(p, project)?, &is_a, &learnt);
             notes.extend(plan.notes.iter().cloned());
             let graph = self.graph.as_ref();
             let mut revision = body.revision;
@@ -100,12 +169,18 @@ impl DraftService {
             }
             let before = saved.model.clone();
             let mut model = saved.model.clone();
+            keep_shift(&mut plan, &model, scan);
             let mut gone: Vec<ThingId> = Vec::new();
             let mut kept: BTreeMap<NodeRef, ThingId> = BTreeMap::new();
+            // A find put right on its sheet since it was drawn is drawn
+            // again, so the model follows the check (ADR 0190).
+            let said = signatures(&plan, &placed);
+            let mut corrected: Vec<(NodeRef, ThingId)> = Vec::new();
+            let mut held: Vec<String> = Vec::new();
             for v in &dto.views {
                 for f in &v.finds {
                     let kind = picks.get(&f.id).map(|x| x.kind.as_str()).filter(|k| !k.is_empty()).unwrap_or(&f.proposed);
-                    for node in self.drawn_from(f.id)? {
+                    for (node, drawn_as) in self.drawn_as(f.id)? {
                         let id = ThingId::new(node.to_string());
                         let Some(t) = model.things.iter_mut().find(|t| t.id == id) else { continue };
                         // A header is its opening's: the opening's own find
@@ -118,11 +193,20 @@ impl DraftService {
                             gone.push(id);
                         } else {
                             t.props.insert(PROPOSED.into(), status_word(status).into());
-                            kept.insert(f.id, id);
+                            kept.insert(f.id, id.clone());
+                            if drawn_as.changed(picks.get(&f.id), kind, said.get(&f.id)) {
+                                match self.verified_there(&model, &id)? {
+                                    true => held.push(f.key.clone()),
+                                    false => corrected.push((f.id, id)),
+                                }
+                            }
                         }
                     }
                 }
             }
+            let rejected = gone.len();
+            gone.extend(corrected.iter().map(|c| c.1.clone()));
+            let mut again = Again::default();
             if !gone.is_empty() {
                 for g in gone.clone() {
                     if let Ok(n) = g.as_str().parse::<NodeRef>() {
@@ -133,8 +217,23 @@ impl DraftService {
                 }
                 // What is in a wall goes with it.
                 gone.extend(model.things.iter().filter(|t| t.parent.as_ref().is_some_and(|w| gone.contains(w))).map(|t| t.id.clone()).collect::<Vec<_>>());
+                // An opening of a wall that is drawn again is too.
+                let with: Vec<(NodeRef, ThingId)> = kept.iter().filter(|(_, id)| gone.contains(id)).map(|(f, id)| (*f, id.clone())).collect();
+                kept.retain(|_, id| !gone.contains(id));
+                again = self.again(&model, &with, &gone)?;
                 model.things.retain(|t| !gone.contains(&t.id));
-                notes.push(format!("Took out {} things whose finds were rejected.", gone.len()));
+                for t in &mut model.things {
+                    t.rels.retain(|r| !gone.contains(&r.to));
+                }
+                if rejected > 0 {
+                    notes.push(format!("Took out {rejected} things whose finds were rejected."));
+                }
+                if !corrected.is_empty() {
+                    notes.push(format!("Drew {} again as corrected on the sheet.", corrected.len()));
+                }
+            }
+            if !held.is_empty() {
+                notes.push(format!("Corrected on the sheet but verified in the model, so left as drawn: {}. Take the verification back to have them follow.", held.join(", ")));
             }
             revision = self.system().save(p, project, revision, saved.root.as_ref(), &model, &saved.flows)?.revision;
             // Levels: one per storey, matched by elevation, else added.
@@ -177,12 +276,14 @@ impl DraftService {
             // The finds not drawn yet.
             let mut drawn_n = 0;
             for w in plan.wanted.iter().filter(|w| !kept.contains_key(&w.find)) {
+                // Its type, where a person had changed it.
+                let typed = again.protos.get(&w.find).filter(|(k, _)| *k == w.kind).map(|(_, p)| p.as_str());
                 let Some(level) = level_of.get(&w.storey) else { continue };
                 let saved = self.system().load(p, project)?;
                 let parent = saved.model.get(level).and_then(|t| t.parent.clone());
                 let pts: Vec<[Length; 2]> = w.points_in.iter().map(|[x, y]| [Length::from_in_f64(*x), Length::from_in_f64(*y)]).collect();
                 let gesture = if w.outline { Gesture::Outline(pts) } else { Gesture::Path(pts) };
-                let proto = self.own(project, w.proto.as_str())?;
+                let proto = self.own(project, typed.unwrap_or(w.proto.as_str()))?;
                 let (rev, made) = match protos::draw(&self.system(), graph, p, project, revision, &proto, level, "top", parent, &gesture) {
                     Ok(x) => x,
                     Err(SesError::Invalid(why)) => {
@@ -210,7 +311,8 @@ impl DraftService {
                     .map(|n| {
                         let mut e = NewEdge::new(DRAWN, vec![Endpoint::new("find", w.find), Endpoint::new("thing", n)])
                             .attr("kind", w.kind.clone())
-                            .attr("guess", w.guess.clone());
+                            .attr("guess", w.guess.clone())
+                            .attr(AS, said.get(&w.find).cloned().unwrap_or_default());
                         if let Some(t) = w.thick_in {
                             e = e.attr("thick_in", format!("{t}"));
                         }
@@ -227,12 +329,87 @@ impl DraftService {
             let stage = super::members3d::Stage { project, set: &dto.summary.name, levels: &level_of, shift_in: plan.shift_in };
             drawn_n += self.draw_placed(p, &stage, &placed, &mut notes)?;
             self.link_holds(p, project, &|t| before.get(t).is_none(), &holds)?;
+            self.join_again(p, project, &again)?;
             notes.insert(0, format!("Proposed {drawn_n} new things on {} levels from \"{}\"; {} were there already.", plan.levels.len(), dto.summary.name, kept.len()));
             let saved = self.system().load(p, project)?;
             self.drawn_of(project, &saved)
         })?;
         out.notes = notes;
         Ok(out)
+    }
+
+    /// The things find `find` is drawn as, and what it said when it was.
+    fn drawn_as(&self, find: NodeRef) -> SesResult<Vec<(NodeRef, DrawnAs)>> {
+        Ok(self
+            .graph
+            .edges_at(&find, Some(DRAWN))?
+            .into_iter()
+            .filter(|e| e.role("find") == Some(find))
+            .filter_map(|e| Some((e.role("thing")?, DrawnAs { sign: e.attr(AS).map(String::from), kind: e.attr("kind").unwrap_or_default().into() })))
+            .collect())
+    }
+
+    /// Whether `id`, or something in it, is verified.
+    fn verified_there(&self, model: &Model, id: &ThingId) -> SesResult<bool> {
+        for t in model.things.iter().filter(|t| t.id == *id || t.parent.as_ref() == Some(id)) {
+            if let Ok(n) = t.id.as_str().parse::<NodeRef>() && self.mark_of(n)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// What `with` were in and what stood on them, before they go.
+    fn again(&self, model: &Model, with: &[(NodeRef, ThingId)], gone: &[ThingId]) -> SesResult<Again> {
+        let mut out = Again::default();
+        let find_of = |id: &ThingId| with.iter().find(|w| w.1 == *id).map(|w| w.0);
+        for t in model.things.iter().filter(|t| !gone.contains(&t.id)) {
+            out.rels.extend(t.rels.iter().filter_map(|r| Some((t.id.clone(), find_of(&r.to)?, r.clone()))));
+        }
+        for (find, id) in with {
+            let Ok(node) = id.as_str().parse::<NodeRef>() else { continue };
+            for (kind, group) in [(kinds::IN_SYSTEM, "system"), (kinds::IN_ASSEMBLY, "assembly")] {
+                for e in self.graph.edges_at(&node, Some(kind))? {
+                    if let (true, Some(g)) = (e.role("thing") == Some(node), e.role(group)) {
+                        out.groups.push((*find, kind, group, g));
+                    }
+                }
+            }
+            if let (Some(made), Some((_, was))) = (protos::made_from(self.graph.as_ref(), node)?, self.drawn_as(*find)?.into_iter().find(|d| d.0 == node)) {
+                out.protos.insert(*find, (was.kind, made.proto.as_str().to_string()));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Put what was drawn again back where it was: in its systems and its
+    /// assembly, and under what stood on it.
+    fn join_again(&self, p: &Principal, project: NodeRef, again: &Again) -> SesResult<()> {
+        if again.rels.is_empty() && again.groups.is_empty() {
+            return Ok(());
+        }
+        let saved = self.system().load(p, project)?;
+        let mut model = saved.model.clone();
+        let now = |find: NodeRef| -> SesResult<Option<ThingId>> {
+            Ok(self.drawn_from(find)?.into_iter().map(|n| ThingId::new(n.to_string())).find(|t| saved.model.get(t).is_some()))
+        };
+        for (t, find, rel) in &again.rels {
+            let (Some(to), Some(t)) = (now(*find)?, model.things.iter_mut().find(|x| x.id == *t)) else { continue };
+            if !t.rels.iter().any(|r| r.meaning == rel.meaning && r.to == to) {
+                t.rels.push(Constraint { to, ..rel.clone() });
+            }
+        }
+        let mut ops = Vec::new();
+        for (find, kind, role, group) in &again.groups {
+            if let Some(n) = now(*find)?.and_then(|t| t.as_str().parse::<NodeRef>().ok()) {
+                let there = self.graph.edges_at(&n, Some(kind))?.iter().any(|e| e.role(role) == Some(*group));
+                if !there {
+                    ops.push(Op::Link(NewEdge::new(*kind, vec![Endpoint::new("thing", n), Endpoint::new(*role, *group)])));
+                }
+            }
+        }
+        self.system().save_then(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows, move |_| Ok(ops))?;
+        Ok(())
     }
 
     /// Say a proposed thing is right (it stays, no longer proposed) or not
@@ -412,6 +589,10 @@ impl DraftService {
                     title: format!("{} ({})", v.title, v.sheet),
                     kind: "plan".into(),
                     corner_in: corner,
+                    zero_in: {
+                        let z = [0, 1].map(|k| v.offset[k] * 12.0 + shift[k] + nudge[k]);
+                        world([z[0], z[1], top / q])
+                    },
                     u: [0, 1, 2].map(|k| ux[k] - o[k]),
                     v: [0, 1, 2].map(|k| vy[k] - o[k]),
                     size_in: [b[2] - b[0], b[3] - b[1]],
@@ -539,6 +720,7 @@ impl DraftService {
                     title: format!("{name} elevation ({})", dto.summary.name),
                     kind: "elevation".into(),
                     corner_in: corner,
+                    zero_in: corner,
                     u: unit(ux),
                     v: unit(up),
                     size_in: [len, (high - base) * 12.0],

@@ -12,7 +12,7 @@ use ses_units::Length;
 use ses_units::length::Q_PER_IN;
 
 use super::DraftService;
-use super::propose::{DRAWN, FROM, PROPOSED, status_word};
+use super::propose::{AS, DRAWN, FROM, PROPOSED, status_word};
 use crate::drawn::{self, openings};
 use crate::scan::place::{Holds, Placed, What};
 
@@ -331,7 +331,20 @@ impl DraftService {
 }
 
 fn drawn_edge(x: &Placed, thing: NodeRef) -> NewEdge {
-    NewEdge::new(DRAWN, vec![Endpoint::new("find", x.find), Endpoint::new("thing", thing)]).attr("kind", x.kind.clone())
+    NewEdge::new(DRAWN, vec![Endpoint::new("find", x.find), Endpoint::new("thing", thing)]).attr("kind", x.kind.clone()).attr(AS, signature(x))
+}
+
+/// What a find says of the member, bay or opening to draw (ADR 0190).
+pub(super) fn signature(x: &Placed) -> String {
+    let at = |p: &[f64]| p.iter().map(|v| format!("{v:.2}")).collect::<Vec<_>>().join(",");
+    let what = match &x.what {
+        What::Beam { a, b } => format!("beam {}", at(&[a[0], a[1], b[0], b[1]])),
+        What::Post { at: p } => format!("post {}", at(p)),
+        What::Opening { wall, mid, width, height, head } => format!("in {wall} {}", at(&[mid[0], mid[1], *width, *height, *head])),
+        What::Header { opening } => format!("over {opening}"),
+        What::Bay { at: r, roof, span_x } => format!("bay {} {roof} {span_x:?}", at(r)),
+    };
+    format!("{}|{}|{}|{what}", x.kind, x.mark.as_deref().unwrap_or(""), x.bears.map_or(String::new(), |b| at(&[b])))
 }
 
 /// Where a post stands in the wall under the end of beam `id`, the post

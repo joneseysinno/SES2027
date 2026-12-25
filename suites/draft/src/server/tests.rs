@@ -2660,6 +2660,71 @@ fn a_drawing_set_is_proposed_into_the_drawn_model_and_checked_there() {
     }
 }
 
+/// A find corrected on its sheet moves its thing in the model, in the
+/// systems it was in; a verified one stays, and the note says so (ADR 0190).
+#[test]
+fn a_correction_on_the_sheet_is_drawn_again_in_the_model() {
+    use crate::scan::{FindShape, Status};
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let scan = w.draft.create_scan(&dft, project, "Sample set", &ses_plan_read::sample::cad_plan_pdf()).unwrap();
+    let id = scan.summary.id;
+    let again = |d: &DrawnDto| w.draft.propose_scan(&dft, project, ProposeRequest { revision: d.revision, scan: id }).unwrap();
+    let mut d = w.draft.drawn_model(&dft, project).unwrap();
+    d = again(&d);
+    let v = &scan.views[0];
+    // The wall furthest left, so the set's own corner moves with it.
+    let find = v.finds.iter().filter(|f| f.proposed == "wall").min_by(|a, b| a.shape.bounds()[0].total_cmp(&b.shape.bounds()[0])).unwrap();
+    let from = format!("Sample set {}", find.key);
+    let of = |d: &DrawnDto, from: &str| d.things.iter().find(|t| t.proposed_from.as_deref() == Some(from)).unwrap().clone();
+    let mid = |d: &DrawnDto, from: &str| of(d, from).handles.iter().find(|h| h.name == "move").unwrap().at_in;
+    let (was, at) = (of(&d, &from), mid(&d, &from));
+    let others: Vec<_> = d.things.iter().filter(|t| t.kind == "wall" && t.id != was.id).map(|t| (t.id.clone(), t.handles.clone())).collect();
+    d = w.draft.set_system(&dft, project, SetSystemRequest { revision: d.revision, things: vec![was.id.clone()], function: ses_ports::SystemFunction::lateral(), on: true }).unwrap();
+    let sheet = w.draft.drawn_sheets(&dft, project).unwrap()[0].clone();
+
+    let correct = |by: f64| {
+        let mut review = w.draft.get_review(&dft, id).unwrap().review;
+        let p = review.finds.iter_mut().find(|p| p.id == find.id).unwrap();
+        let FindShape::Line { a, b, width } = find.shape else { panic!() };
+        p.moved = Some(FindShape::Line { a: [a[0] - by, a[1]], b: [b[0] - by, b[1]], width });
+        p.status = Status::Confirmed;
+        w.draft.save_review(&dft, id, None, review).unwrap();
+    };
+    correct(2.0);
+    d = again(&d);
+    assert!(d.notes.iter().any(|n| n.contains("again as corrected")), "{:?}", d.notes);
+    let now = of(&d, &from);
+    let to = mid(&d, &from);
+    assert!((to[0] - at[0] + 24.0).abs() < 0.1 && (to[1] - at[1]).abs() < 0.1, "{at:?} -> {to:?}");
+    assert_eq!(now.proposed.as_deref(), Some("checked"));
+    assert_eq!(now.systems, vec![ses_ports::SystemFunction::lateral()], "still in its system");
+    // Nothing else moved, and neither did the sheet.
+    for (id, h) in &others {
+        let t = d.things.iter().find(|t| t.id == *id).unwrap();
+        assert_eq!(&t.handles, h, "{}", t.name);
+    }
+    assert_eq!(w.draft.drawn_sheets(&dft, project).unwrap()[0].lines, sheet.lines);
+    // The sheet says where its own zero is.
+    let l = v.lines[0];
+    let z = sheet.zero_in;
+    assert!((z[0] + l[0] as f64 * 12.0 - sheet.lines[0][0]).abs() < 1e-3 && (z[1] + l[1] as f64 * 12.0 - sheet.lines[0][1]).abs() < 1e-3);
+
+    // Asked again with nothing new, it stays the thing it is.
+    d = again(&d);
+    assert_eq!(of(&d, &from).id, now.id);
+    assert!(!d.notes.iter().any(|n| n.contains("again")), "{:?}", d.notes);
+
+    // Verified, it stays where the engineer looked at it.
+    d = w.draft.verify_thing(&eng, project, &now.id, VerifyRequest { revision: d.revision, on: true }).unwrap();
+    correct(4.0);
+    d = again(&d);
+    assert_eq!(mid(&d, &from), to);
+    assert!(d.notes.iter().any(|n| n.contains("verified in the model, so left as drawn")), "{:?}", d.notes);
+}
+
 #[test]
 fn the_prototype_people_chose_for_finds_is_proposed_next_time() {
     let w = world();

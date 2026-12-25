@@ -714,6 +714,27 @@ impl DraftWindow {
         done
     }
 
+    /// Where points of the scene (`x, y, z, x, y, z, ..`, inches) are on the
+    /// canvas: `x, y, ..` px. Empty when one is behind the eye.
+    pub fn to_screen(&self, at: &[f64]) -> Vec<f64> {
+        let st = self.state.borrow();
+        let px: Option<Vec<(f64, f64)>> = at.chunks_exact(3).map(|p| st.controls.to_screen([p[0], p[1], p[2]])).collect();
+        px.unwrap_or_default().into_iter().flat_map(|(x, y)| [x, y]).collect()
+    }
+
+    /// Two fingers moved: what was at the first point is at the second, and
+    /// `apart` times as big.
+    pub fn pinch(&self, x0: f64, y0: f64, x1: f64, y1: f64, apart: f64) {
+        self.state.borrow_mut().controls.pinch((x0, y0), (x1, y1), apart);
+        queue(&self.state);
+    }
+
+    /// Turn about the middle of the view, by px of a drag.
+    pub fn turn(&self, dx: f64, dy: f64) {
+        self.state.borrow_mut().controls.turn(dx, dy);
+        queue(&self.state);
+    }
+
     /// The points that can be dragged (ADR 0095): JSON
     /// `[{key, name, at_in: [x, y, z], along?: [x, y, z]}]`, inches in the
     /// scene's frame. A drag ends as a `made: "handle"` for `on_made`.

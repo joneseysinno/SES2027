@@ -231,7 +231,7 @@ impl VerifiedDto {
 }
 
 impl DraftService {
-    fn mark_of(&self, thing: NodeRef) -> SesResult<Option<Edge>> {
+    pub(super) fn mark_of(&self, thing: NodeRef) -> SesResult<Option<Edge>> {
         Ok(self.graph.edges_at(&thing, Some(kinds::VERIFIED))?.into_iter().find(|e| e.role("thing") == Some(thing)))
     }
 

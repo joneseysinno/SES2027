@@ -322,6 +322,29 @@ impl Controls {
         true
     }
 
+    /// Where a point of the scene is on the canvas, px.
+    pub fn to_screen(&self, at_in: [f64; 3]) -> Option<(f64, f64)> {
+        self.camera.project(LVec3::from_q(DVec3::from_array(at_in) * ses_units::length::Q_PER_IN as f64))
+    }
+
+    /// Two fingers: what was between them at `from` is now at `to`, and
+    /// `apart` times as big.
+    pub fn pinch(&mut self, from: (f64, f64), to: (f64, f64), apart: f64) {
+        self.pointer_down(from, Button::Middle, Mods { shift: true, ..Mods::default() });
+        self.pointer_move(to);
+        self.drag = None;
+        if apart.is_finite() && apart > 0.0 {
+            self.zoom(to, apart);
+        }
+    }
+
+    /// Turn about the middle of the view, px of a drag.
+    pub fn turn(&mut self, dx: f64, dy: f64) {
+        let (w, h) = self.camera.size;
+        let pivot = self.under((w / 2.0, h / 2.0));
+        self.camera.orbit(pivot, -dx * ORBIT_RATE, -dy * ORBIT_RATE);
+    }
+
     /// Back to the start: all that is shown in view, or the zero.
     fn home(&mut self) {
         let extent = self.scene.as_ref().and_then(|s| match &self.only {
@@ -783,6 +806,21 @@ mod tests {
         assert!((x - 500.0).abs() < 1.0 && (y - 400.0).abs() < 1.0);
         let pivot = c.pivot();
         assert!(pivot.rel(LVec3::ZERO).length() < 640.0, "{pivot:?}");
+    }
+
+    #[test]
+    fn two_fingers_carry_what_is_between_them() {
+        let mut c = controls();
+        assert!(c.look_square([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [480.0, 240.0]));
+        let at = [120.0, 60.0, 0.0];
+        let from = c.to_screen(at).unwrap();
+        let other = c.to_screen([240.0, 60.0, 0.0]).unwrap();
+        let to = (from.0 + 50.0, from.1 - 30.0);
+        c.pinch(from, to, 2.0);
+        let now = c.to_screen(at).unwrap();
+        assert!((now.0 - to.0).abs() < 0.5 && (now.1 - to.1).abs() < 0.5, "{now:?} {to:?}");
+        let far = c.to_screen([240.0, 60.0, 0.0]).unwrap();
+        assert!(((far.0 - now.0) / (other.0 - from.0) - 2.0).abs() < 0.01);
     }
 
     #[test]

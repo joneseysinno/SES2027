@@ -25,7 +25,12 @@ use crate::{CSS, FIELD_CANVAS, FIELD_JS};
 /// [`DraftView`]) and is opened from the project tree.
 #[component]
 pub fn ProjectDraftingPage(id: ReadSignal<String>) -> Element {
-    rsx! { DraftingScreen { project: id(), view: DraftView::Model.to_string() } }
+    // The model has one path. Under a path of its own here, opening a set to
+    // check would start the window again (ADR 0190).
+    use_effect(move || {
+        navigator().replace(view_path(&id(), DraftView::Model));
+    });
+    rsx! {}
 }
 
 /// One drafting screen, named by the last segment of its path.

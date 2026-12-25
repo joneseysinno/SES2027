@@ -66,6 +66,9 @@ pub fn DrawnPanel(
     /// Look square at a hung sheet.
     #[props(default)]
     on_look: EventHandler<SheetDto>,
+    /// Go over what was read from this set, on its sheets.
+    #[props(default)]
+    on_check: EventHandler<NodeRef>,
 ) -> Element {
     let api = use_api();
     let action = use_action();
@@ -251,6 +254,7 @@ pub fn DrawnPanel(
             for (sid, sname) in sets.iter().cloned() {
                 div { key: "{sid}", class: "dw3-row",
                     span { class: "dw3-note", "{sname}" }
+                    button { class: "dw-chip", title: "Go over what was read from this set, on its sheets", onclick: move |_| on_check.call(sid), "Check it" }
                     button { class: "dw-chip",
                         title: "Draw each wall and floor read from this set with the nearest prototype in the library, pale until you check it. Proposing again keeps what is there and takes out what was rejected.",
                         disabled: action.busy(),
