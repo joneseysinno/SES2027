@@ -8,12 +8,14 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use ses_plan_read::tiles as sheet_tiles;
 use ses_ports::{
     CatalogProduct, CatalogQuantity, CatalogRead, Graph, GraphExt, NodeRef,
     Op, Principal, ProjectAccess, ProjectWork, Role, SesError, SesResult, now_ms, spaces,
 };
 
 use super::store::{self, BlobNode, DocNode, FilingNode, ProductNode, UseNode, ValueNode};
+use super::tiles::TileCache;
 use crate::dto::*;
 use crate::filter::{query_matches, tags_match};
 use crate::kinds;
@@ -21,6 +23,7 @@ use crate::kinds;
 pub struct LibraryService {
     pub(super) graph: Arc<dyn Graph>,
     work: Arc<dyn ProjectWork>,
+    pub(super) tiles: TileCache,
 }
 
 impl LibraryService {
@@ -28,6 +31,7 @@ impl LibraryService {
         Self {
             graph,
             work,
+            tiles: TileCache::default(),
         }
     }
 
@@ -222,15 +226,41 @@ impl LibraryService {
     /// The original bytes, the filename, and the media type.
     pub fn open(&self, p: &Principal, id: NodeRef) -> SesResult<(String, String, Vec<u8>)> {
         let doc = self.require_doc(p, id)?;
-        let blob = self
-            .graph
-            .follow(&id, kinds::STORES, "blob")?
-            .ok_or_else(|| SesError::NotFound("That document has no file".into()))?;
+        let bytes = self.blob_bytes(self.blob_of(id)?)?;
+        Ok((doc.filename, doc.media, bytes))
+    }
+
+    /// The pages of a PDF, for a screen that draws them in tiles (ADR 0195).
+    pub fn sheets(&self, p: &Principal, id: NodeRef) -> SesResult<SheetsDto> {
+        self.require_doc(p, id)?;
+        let bytes = self.blob_bytes(self.blob_of(id)?)?;
+        Ok(SheetsDto {
+            pages: sheet_tiles::page_sizes(&bytes).map_err(SesError::Invalid)?,
+            tile: sheet_tiles::TILE,
+            dpi: (0..sheet_tiles::LEVELS).map(sheet_tiles::dpi).collect(),
+        })
+    }
+
+    /// One tile of a page as a PNG. Who may read is asked every time, also
+    /// for a tile already drawn.
+    pub fn tile(&self, p: &Principal, id: NodeRef, page: u32, level: u32, at: [u32; 2]) -> SesResult<Arc<Vec<u8>>> {
+        self.require_doc(p, id)?;
+        let blob = self.blob_of(id)?;
+        self.tiles.tile(blob, page, level, at, || self.blob_bytes(blob))
+    }
+
+    fn blob_of(&self, doc: NodeRef) -> SesResult<NodeRef> {
+        self.graph
+            .follow(&doc, kinds::STORES, "blob")?
+            .ok_or_else(|| SesError::NotFound("That document has no file".into()))
+    }
+
+    fn blob_bytes(&self, blob: NodeRef) -> SesResult<Vec<u8>> {
         let stored: BlobNode = self
             .graph
             .get_record(&blob)?
             .ok_or_else(|| SesError::NotFound("That document has no file".into()))?;
-        Ok((doc.filename, doc.media, stored.bytes))
+        Ok(stored.bytes)
     }
 
     pub fn products_of_doc(&self, p: &Principal, doc: NodeRef) -> SesResult<Vec<CatalogProduct>> {

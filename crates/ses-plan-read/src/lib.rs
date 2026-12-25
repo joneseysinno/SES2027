@@ -16,6 +16,7 @@ pub mod sample;
 mod sketch;
 pub mod structural;
 pub mod takeoff;
+pub mod tiles;
 
 pub use elevation::{ElevOpening, Elevation, RoofEdge, elevations};
 pub use facts::{FramingNote, LevelMark, RoofSeen, SetFacts, roofs_seen, set_facts};
