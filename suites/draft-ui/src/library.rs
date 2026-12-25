@@ -973,6 +973,7 @@ mod tests {
         for (i, shape) in shapes.into_iter().enumerate() {
             assert_eq!(picture_of(&dto(&format!("roof/{shape}"))), ATTIC + i, "{shape}");
         }
+        assert_eq!(picture_of(&dto("roof/hip-trusses")), ATTIC + 1);
         for (id, label) in SLOPED {
             let (p, b) = (dto(id), built(id).unwrap());
             assert_eq!((b.label.as_str(), b.tool, b.hint), (p.name.as_str(), "outline", taken(&p).unwrap().hint), "{label}");

@@ -3599,6 +3599,65 @@ fn a_sloped_roof_draws_its_members_and_loads_its_walls() {
     assert!(gone.things.iter().any(|t| t.id == roof));
 }
 
+/// ADR 0194: a hip on trusses brings its walls the span between the girders,
+/// half a jack at the ends, and each girder's end as a point load.
+#[test]
+fn a_hip_on_trusses_lands_its_girders_on_the_side_walls() {
+    use ses_view::lvec::LVec3;
+    let mut w = world();
+    let (_eng, dft, project) = job(&w);
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone()).with_building(Arc::new(RoofAndFloor));
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let q = ses_units::length::Q_PER_IN as f64;
+    let flat = |z: f64| ses_view::DrawPlane { zero: LVec3::from_q(glam::DVec3::new(0.0, 0.0, z * q)), u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] };
+    let add = |proto: &str, points: Vec<[f64; 2]>, z: f64| -> String {
+        let d = w.draft.drawn_model(&dft, project).unwrap();
+        let old: Vec<String> = d.things.iter().map(|t| t.id.clone()).collect();
+        let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: proto.into(), on: String::new(), outline: proto.starts_with("roof"), points, plane: Some(flat(z)) }).unwrap();
+        d.things.iter().find(|t| t.proto.as_deref() == Some(proto) && !old.contains(&t.id)).unwrap().id.clone()
+    };
+    // 28 ft 5 1/2 in wide (x) and 48 ft long (y), to the outsides of its walls.
+    let sides = [add("generic/wall", vec![[0.0, 0.0], [0.0, 576.0]], 0.0), add("generic/wall", vec![[336.0, 0.0], [336.0, 576.0]], 0.0)];
+    let roof = add("roof/hip-trusses", vec![[-6.0, 0.0], [336.0, 0.0], [336.0, 576.0], [-6.0, 576.0]], 108.0);
+    let ends = [add("generic/wall", vec![[0.0, 0.0], [336.0, 0.0]], 0.0), add("generic/wall", vec![[0.0, 576.0], [336.0, 576.0]], 0.0)];
+    let snow = |id: &str| {
+        let l = w.draft.thing_props(&dft, project, id).unwrap().loads.unwrap_or_default();
+        l.lines.into_iter().filter(|x| x.load == "S").collect::<Vec<_>>()
+    };
+    let near = |v: f64, want: f64| assert!((v - want).abs() < want * 0.02 + 0.5, "{v}, not {want}");
+    let long = |id: &str| w.draft.system().load(&dft, project).unwrap().model.get(&ses_system::ThingId::new(id)).unwrap().body.sizes()[1].to_in_f64();
+    assert_eq!(long(&roof), 576.0);
+    for wall in &sides {
+        let on = snow(wall);
+        let plf: Vec<f64> = on.iter().filter_map(|x| x.plf).collect();
+        assert_eq!(plf.len(), 3, "{on:?}");
+        // Half of an 8 ft jack and the eave in the corners; half its width and
+        // the eave between the girders.
+        near(plf[0], 40.0 * 5.5);
+        near(plf[1], 40.0 * 15.73);
+        near(plf[2], 40.0 * 5.5);
+        // Half of 49.8 + 42.7 sf, 8 ft in from each end.
+        let points: Vec<(f64, f64)> = on.iter().filter_map(|x| Some((x.lb?, x.at_in?))).collect();
+        assert_eq!(points.len(), 2, "{on:?}");
+        for ((lb, at), want) in points.into_iter().zip([96.0, 480.0]) {
+            assert!((lb - 40.0 * 46.25).abs() < 5.0, "{lb}");
+            assert!((at - want).abs() < 0.1, "{at}");
+        }
+    }
+    for wall in &ends {
+        let on = snow(wall);
+        assert!(on.len() == 1 && on[0].lb.is_none(), "{on:?}");
+        near(on[0].plf.unwrap(), 40.0 * 5.5);
+    }
+    let facts = w.draft.thing_props(&dft, project, &roof).unwrap().facts;
+    assert!(facts.iter().any(|f| f.contains("46 sf")), "{facts:?}");
+    // Too far in for this roof: it says so.
+    let revision = w.draft.drawn_model(&dft, project).unwrap().revision;
+    let d = w.draft.set_thing_values(&dft, project, &roof, SetValuesRequest { revision, set: vec![("girder_in".into(), Some("15'".into()))] }).unwrap();
+    assert!(format!("{d:?}").contains("does not fit a hip"));
+}
+
 /// ADR 0189: a shed roof sits on its low wall, and the high wall drawn up
 /// under its rafters is linked to it and takes its half.
 #[test]

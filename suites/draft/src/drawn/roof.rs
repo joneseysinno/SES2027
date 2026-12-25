@@ -22,6 +22,9 @@ pub struct Runs {
     pub past_in: f64,
     /// The width of the room in the middle of its span, of attic trusses.
     pub room_in: Option<f64>,
+    /// How far in from each end a girder truss stands, with jacks from the
+    /// end wall hung on it (ADR 0194).
+    pub girder_in: Option<f64>,
 }
 
 const Q: f64 = ses_units::length::Q_PER_IN as f64;
@@ -35,14 +38,22 @@ pub fn is_sloped(r: &Resolved) -> bool {
     r.kind.as_str().starts_with("roof") && r.gens.iter().any(|g| !g.item.starts.is_empty())
 }
 
+const GIRDER: &str = "$girder";
+
+fn has_girders(r: &Resolved) -> bool {
+    r.gens.iter().any(|g| g.item.role == GIRDER)
+}
+
 /// How the sloped roof made from `r` spans; `None` when it is not one, or
-/// spans both ways (a hip).
+/// spans both ways (a hip on rafters). One with girder trusses spans the way
+/// they do.
 pub fn runs(r: &Resolved, values: &[ValueOf], made: &[Made], pose: &Pose) -> Option<Runs> {
     if !is_sloped(r) {
         return None;
     }
     // Its rows of sloped members: one way, or two.
-    let rows: Vec<&str> = r.gens.iter().map(|g| &g.item).filter(|g| g.plumb && matches!(g.rule, Rule::Repeat { .. })).map(|g| g.name.as_str()).collect();
+    let girders = has_girders(r);
+    let rows: Vec<&str> = r.gens.iter().map(|g| &g.item).filter(|g| g.plumb && matches!(g.rule, Rule::Repeat { .. }) && (!girders || g.role == GIRDER)).map(|g| g.name.as_str()).collect();
     let mut axis = None;
     for m in made.iter().filter(|m| rows.contains(&m.maker.as_str())) {
         let way = m.upright()?.way;
@@ -58,6 +69,7 @@ pub fn runs(r: &Resolved, values: &[ValueOf], made: &[Made], pose: &Pose) -> Opt
         spacing_in: value(values, "spacing").filter(|s| *s > 0.0)?,
         past_in: value(values, "overhang").unwrap_or(0.0).max(0.0),
         room_in: value(values, "room_width").filter(|w| *w > 0.0),
+        girder_in: value(values, "girder_in").filter(|w| girders && *w > 0.0),
     })
 }
 
@@ -195,9 +207,26 @@ pub fn notes(r: &Resolved, values: &[ValueOf], body: &ses_system::Body) -> (Vec<
     if board && pitch < 3.0 {
         wrong.push("Under 3 in 12 a ridge board does not hold the rafters up (IRC R802.4.4): it needs a ridge beam.".into());
     }
-    let shed = !board && r.gens.iter().any(|g| g.item.role == "$rafter");
     let slope = pitch / 12.0;
     let secant = slope.hypot(1.0);
+    if let (true, Some(g)) = (has_girders(r), v("girder_in")) {
+        let long = sizes[0].max(sizes[1]);
+        if g < 24.0 || g > across / 2.0 - 12.0 {
+            wrong.push(format!("A girder {} in does not fit a hip {} wide: put it between 2' and {}", ft(g), ft(across), ft(across / 2.0 - 12.0)));
+        } else if long - 2.0 * g < 24.0 {
+            wrong.push(format!("The girders are {} apart: move them out, or frame it as one", ft(long - 2.0 * g)));
+        } else {
+            facts.push(format!("Girder trusses {} in from each end, each holding {} jacks up and the tops of two hip rafters", ft(g), ft(g)));
+            facts.push(format!("Each end of a girder brings {:.0} sf of the hip end to its wall", girder_sf(g, across) / 2.0));
+        }
+        if let Some(d) = size("corner_rafter") {
+            let gap = heel - d * secant;
+            if gap > 1.0 {
+                facts.push(format!("The corner rafters are {} over the plate at the outside of the wall: block them up to the trusses' heel", ft(gap)));
+            }
+        }
+    }
+    let shed = !board && r.gens.iter().any(|g| g.item.role == "$rafter");
     if shed {
         if let Some(d) = size("rafter") {
             // At the middle of a 2x6 wall.
@@ -235,6 +264,14 @@ pub fn notes(r: &Resolved, values: &[ValueOf], body: &ses_system::Body) -> (Vec<
     (wrong, facts)
 }
 
+/// What of a hip end one girder truss holds up, square feet: half of each
+/// jack hung on it, and from each hand framed corner two thirds of what its
+/// hip rafter carries. That is half the corner, and grows toward the girder.
+pub fn girder_sf(girder_in: f64, across: f64) -> f64 {
+    let (g, w) = (girder_in / 12.0, across / 12.0);
+    g / 2.0 * (w - 2.0 * g).max(0.0) + 2.0 * (g * g / 3.0)
+}
+
 fn ft_in(inches: f64) -> String {
     ses_units::Format::default_for(ses_units::System::Imperial).format(Length::from_in_f64((inches * 4.0).round() / 4.0))
 }
@@ -251,6 +288,12 @@ mod tests {
         assert_eq!(pitch("5.5/12"), "5.5");
         assert_eq!(pitch("= heel / 2"), "= heel / 2");
         assert_eq!(pitch("steep"), "steep");
+    }
+
+    #[test]
+    fn a_girder_holds_half_its_jacks_and_most_of_the_hips() {
+        // 8 ft in on 28 ft: 12 ft of jacks half on it, and 21.3 sf a corner.
+        assert!((girder_sf(96.0, 336.0) - (4.0 * 12.0 + 2.0 * 64.0 / 3.0)).abs() < 1e-9);
     }
 
     #[test]

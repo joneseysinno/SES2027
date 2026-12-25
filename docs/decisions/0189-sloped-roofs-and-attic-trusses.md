@@ -24,7 +24,7 @@ Context: members a prototype lays out were boxes square to the thing they are in
 ## Not done
 
 * Valleys, dormers and roofs over an L. Each wing is drawn as a roof of its own, and they do not cut each other.
-* Hip trusses, and scissor or vaulted trusses.
+* Scissor or vaulted trusses. (Hip trusses are decision 0194.)
 * Trusses are not engineered: webs are a usual layout, and the truss maker designs them. Rafters, ridges and hips have starting sizes, and no sheet is started for them.
 * A hip roof brings its load to all four walls by the distance to the next wall, as a flat one does, which is more than it brings, and without its eaves.
 * Wind and snow still read the roof shape typed in the Building sizes, not the drawn roof. No drift or unbalanced snow comes from the drawing.

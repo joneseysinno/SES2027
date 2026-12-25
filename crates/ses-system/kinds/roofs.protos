@@ -438,6 +438,430 @@ proto roof/gable-trusses
     lies one-way
   note Trusses by the truss maker, designed and sealed. The webs drawn are a usual layout, not the maker's.
 
+proto roof/hip-trusses
+  name Hip roof, trusses
+  kind roof
+  level assembly
+  draw-by polygon
+  source Office starting sizes, not engineered
+  param pitch 6
+  param along longer
+  param girder_in 8'
+  param heel 10"
+  param overhang 18"
+  param spacing 24"
+  param top_chord 2x4
+  param bottom_chord 2x4
+  param web 2x4
+  param girder_top (2) 2x4
+  param girder_bottom (2) 2x6
+  param girder_web (2) 2x4
+  param hip 2x12 DF-L No. 2
+  param corner_rafter 2x6 DF-L No. 2
+  param corner_joist 2x4 DF-L No. 2
+  param fascia 2x6
+  param sheathing 7/16" OSB
+  param depth = heel + (host_width / 2) * pitch / 12
+  port edge port/plane-edge at each edge
+    carries shear
+  port bearing port/plane-bearing at underside
+    carries force
+  gen top_chords_a $top_chord member/truss
+    makes repeat along path every spacing
+    size top_chord
+    runs across
+    at along girder_in + spacing - 0.75
+    starts across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends across if(here < host_length - girder_in - 6, min(here, host_length - here, host_width / 2), 0 - overhang); up heel + min(here, host_length - here, host_width / 2) * pitch / 12
+    lies below plumb one-way
+  gen top_chords_b $top_chord member/truss
+    makes repeat along path every spacing
+    size top_chord
+    runs across
+    at along girder_in + spacing - 0.75
+    starts across if(here < host_length - girder_in - 6, host_width - min(here, host_length - here, host_width / 2), host_width + overhang); up heel + min(here, host_length - here, host_width / 2) * pitch / 12
+    ends across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below plumb one-way
+  gen flat_chords $top_chord member/truss
+    makes repeat along path every spacing
+    size top_chord
+    runs across
+    at along girder_in + spacing - 0.75
+    starts across min(here, host_length - here, host_width / 2); up heel + min(here, host_length - here, host_width / 2) * pitch / 12
+    ends across if(here < host_length - girder_in - 6, host_width - min(here, host_length - here, host_width / 2), 0); up heel + min(here, host_length - here, host_width / 2) * pitch / 12
+    lies below one-way
+  gen bottom_chords $bottom_chord member/truss
+    makes repeat along path every spacing
+    size bottom_chord
+    runs across
+    at along girder_in + spacing - 0.75
+    starts across 0
+    ends across if(here < host_length - girder_in - 6, host_width, 0)
+    lies above one-way
+  gen outer_webs_a $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    at along girder_in + spacing - 0.75
+    starts across host_width / 3; up 1.75
+    ends across min(here, host_length - here, host_width / 2) / 2; up if(here < host_length - girder_in - 6, heel + min(here, host_length - here, host_width / 2) / 2 * pitch / 12 - 3, 0)
+    lies one-way
+  gen inner_webs_a $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    at along girder_in + spacing - 0.75
+    starts across host_width / 3; up 1.75
+    ends across min(here, host_length - here, host_width / 2); up if(here < host_length - girder_in - 6, heel + min(here, host_length - here, host_width / 2) * pitch / 12 - 3, 0)
+    lies one-way
+  gen middle_webs_a $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    at along girder_in + spacing - 0.75
+    starts across host_width / 3; up 1.75
+    ends across host_width / 2; up if(min(here, host_length - here, host_width / 2) < host_width / 2 - 12, if(here < host_length - girder_in - 6, heel + min(here, host_length - here, host_width / 2) * pitch / 12 - 3, 0), 0)
+    lies one-way
+  gen heel_posts_a $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    at along girder_in + spacing - 0.75
+    starts across 1.75; up 1.75
+    ends across 1.75; up if(here < host_length - girder_in - 6, heel + 1.75 * pitch / 12 - 3, 0)
+    lies one-way
+  gen outer_webs_b $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    at along girder_in + spacing - 0.75
+    starts across host_width - host_width / 3; up 1.75
+    ends across host_width - min(here, host_length - here, host_width / 2) / 2; up if(here < host_length - girder_in - 6, heel + min(here, host_length - here, host_width / 2) / 2 * pitch / 12 - 3, 0)
+    lies one-way
+  gen inner_webs_b $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    at along girder_in + spacing - 0.75
+    starts across host_width - host_width / 3; up 1.75
+    ends across host_width - min(here, host_length - here, host_width / 2); up if(here < host_length - girder_in - 6, heel + min(here, host_length - here, host_width / 2) * pitch / 12 - 3, 0)
+    lies one-way
+  gen middle_webs_b $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    at along girder_in + spacing - 0.75
+    starts across host_width - host_width / 3; up 1.75
+    ends across host_width - host_width / 2; up if(min(here, host_length - here, host_width / 2) < host_width / 2 - 12, if(here < host_length - girder_in - 6, heel + min(here, host_length - here, host_width / 2) * pitch / 12 - 3, 0), 0)
+    lies one-way
+  gen heel_posts_b $web member/truss
+    makes repeat along path every spacing
+    size web
+    runs up
+    at along girder_in + spacing - 0.75
+    starts across host_width - 1.75; up 1.75
+    ends across host_width - 1.75; up if(here < host_length - girder_in - 6, heel + 1.75 * pitch / 12 - 3, 0)
+    lies one-way
+  gen girder_top_chords_a $girder member/truss
+    makes repeat along path every host_length - 2 * girder_in
+    size girder_top
+    runs across
+    at along girder_in - 1.5
+    starts across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends across if(here < host_length - girder_in + 1, girder_in, 0 - overhang); up heel + girder_in * pitch / 12
+    lies below plumb one-way
+  gen girder_top_chords_b $girder member/truss
+    makes repeat along path every host_length - 2 * girder_in
+    size girder_top
+    runs across
+    at along girder_in - 1.5
+    starts across if(here < host_length - girder_in + 1, host_width - girder_in, host_width + overhang); up heel + girder_in * pitch / 12
+    ends across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below plumb one-way
+  gen girder_flat_chords $girder member/truss
+    makes repeat along path every host_length - 2 * girder_in
+    size girder_top
+    runs across
+    at along girder_in - 1.5
+    starts across girder_in; up heel + girder_in * pitch / 12
+    ends across if(here < host_length - girder_in + 1, host_width - girder_in, 0); up heel + girder_in * pitch / 12
+    lies below one-way
+  gen girder_bottom_chords $girder member/truss
+    makes repeat along path every host_length - 2 * girder_in
+    size girder_bottom
+    runs across
+    at along girder_in - 1.5
+    starts across 0
+    ends across if(here < host_length - girder_in + 1, host_width, 0)
+    lies above one-way
+  gen girder_outer_webs_a $girder member/truss
+    makes repeat along path every host_length - 2 * girder_in
+    size girder_web
+    runs up
+    at along girder_in - 1.5
+    starts across host_width / 3; up 1.75
+    ends across girder_in / 2; up if(here < host_length - girder_in + 1, heel + girder_in / 2 * pitch / 12 - 3, 0)
+    lies one-way
+  gen girder_inner_webs_a $girder member/truss
+    makes repeat along path every host_length - 2 * girder_in
+    size girder_web
+    runs up
+    at along girder_in - 1.5
+    starts across host_width / 3; up 1.75
+    ends across girder_in; up if(here < host_length - girder_in + 1, heel + girder_in * pitch / 12 - 3, 0)
+    lies one-way
+  gen girder_middle_webs_a $girder member/truss
+    makes repeat along path every host_length - 2 * girder_in
+    size girder_web
+    runs up
+    at along girder_in - 1.5
+    starts across host_width / 3; up 1.75
+    ends across host_width / 2; up if(girder_in < host_width / 2 - 12, if(here < host_length - girder_in + 1, heel + girder_in * pitch / 12 - 3, 0), 0)
+    lies one-way
+  gen girder_heel_posts_a $girder member/truss
+    makes repeat along path every host_length - 2 * girder_in
+    size girder_web
+    runs up
+    at along girder_in - 1.5
+    starts across 1.75; up 1.75
+    ends across 1.75; up if(here < host_length - girder_in + 1, heel + 1.75 * pitch / 12 - 3, 0)
+    lies one-way
+  gen girder_outer_webs_b $girder member/truss
+    makes repeat along path every host_length - 2 * girder_in
+    size girder_web
+    runs up
+    at along girder_in - 1.5
+    starts across host_width - host_width / 3; up 1.75
+    ends across host_width - girder_in / 2; up if(here < host_length - girder_in + 1, heel + girder_in / 2 * pitch / 12 - 3, 0)
+    lies one-way
+  gen girder_inner_webs_b $girder member/truss
+    makes repeat along path every host_length - 2 * girder_in
+    size girder_web
+    runs up
+    at along girder_in - 1.5
+    starts across host_width - host_width / 3; up 1.75
+    ends across host_width - girder_in; up if(here < host_length - girder_in + 1, heel + girder_in * pitch / 12 - 3, 0)
+    lies one-way
+  gen girder_middle_webs_b $girder member/truss
+    makes repeat along path every host_length - 2 * girder_in
+    size girder_web
+    runs up
+    at along girder_in - 1.5
+    starts across host_width - host_width / 3; up 1.75
+    ends across host_width - host_width / 2; up if(girder_in < host_width / 2 - 12, if(here < host_length - girder_in + 1, heel + girder_in * pitch / 12 - 3, 0), 0)
+    lies one-way
+  gen girder_heel_posts_b $girder member/truss
+    makes repeat along path every host_length - 2 * girder_in
+    size girder_web
+    runs up
+    at along girder_in - 1.5
+    starts across host_width - 1.75; up 1.75
+    ends across host_width - 1.75; up if(here < host_length - girder_in + 1, heel + 1.75 * pitch / 12 - 3, 0)
+    lies one-way
+  gen jack_tops_start $jack member/truss
+    makes repeat along span every spacing
+    size top_chord
+    runs along
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along if(min(here, host_width - here) > girder_in, girder_in - 1.5, 0 - overhang); up heel + (girder_in - 1.5) * pitch / 12
+    lies below plumb one-way
+  gen jack_bottoms_start $jack member/truss
+    makes repeat along span every spacing
+    size bottom_chord
+    runs along
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along 0; up 0
+    ends along if(min(here, host_width - here) > girder_in, girder_in - 1.5, 0); up 0
+    lies above one-way
+  gen jack_posts_start $jack member/truss
+    makes repeat along span every spacing
+    size web
+    runs up
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along girder_in - 3.25; up 1.75
+    ends along girder_in - 3.25; up if(min(here, host_width - here) > girder_in, heel + (girder_in - 3.25) * pitch / 12 - 3, 0)
+    lies one-way
+  gen jack_webs_start $jack member/truss
+    makes repeat along span every spacing
+    size web
+    runs up
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along girder_in - 5; up 1.75
+    ends along girder_in / 2; up if(min(here, host_width - here) > girder_in, heel + (girder_in / 2) * pitch / 12 - 3, 0)
+    lies one-way
+  gen jack_heels_start $jack member/truss
+    makes repeat along span every spacing
+    size web
+    runs up
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along 1.75; up 1.75
+    ends along 1.75; up if(min(here, host_width - here) > girder_in, heel + (1.75) * pitch / 12 - 3, 0)
+    lies one-way
+  gen corner_rafters_start $jack_rafter member/beam/rafter
+    makes repeat along span every spacing
+    size corner_rafter
+    runs along
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along if(min(here, host_width - here) > 2, if(min(here, host_width - here) < girder_in, min(here, host_width - here), 0 - overhang), 0 - overhang); up heel + min(here, host_width - here) * pitch / 12
+    lies below plumb one-way
+  gen corner_joists_start $corner_joist member/beam/joist
+    makes repeat along span every spacing
+    size corner_joist
+    runs along
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along 0; across here + 1.5; up 0
+    ends along if(min(here, host_width - here) > 2, if(min(here, host_width - here) < girder_in, girder_in - 1.5, 0), 0); across here + 1.5; up 0
+    lies above one-way
+  gen side_rafters_start_a $jack_rafter member/beam/rafter
+    makes repeat along path every spacing
+    size corner_rafter
+    runs across
+    at along girder_in - spacing * floor((girder_in - 3) / spacing) - 0.75
+    starts across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends across if(here < girder_in - 1, here, 0 - overhang); up heel + (here) * pitch / 12
+    lies below plumb one-way
+  gen side_rafters_start_b $jack_rafter member/beam/rafter
+    makes repeat along path every spacing
+    size corner_rafter
+    runs across
+    at along girder_in - spacing * floor((girder_in - 3) / spacing) - 0.75
+    starts across if(here < girder_in - 1, host_width - (here), host_width + overhang); up heel + (here) * pitch / 12
+    ends across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below plumb one-way
+  gen hip_start_a $hip member/beam/rafter
+    makes once
+    size hip
+    runs along
+    starts along 0 - overhang; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along girder_in - 1.5; across girder_in - 1.5; up heel + (girder_in - 1.5) * pitch / 12
+    lies below plumb
+  gen hip_start_b $hip member/beam/rafter
+    makes once
+    size hip
+    runs along
+    starts along 0 - overhang; across host_width - (0 - overhang); up heel + (0 - overhang) * pitch / 12
+    ends along girder_in - 1.5; across host_width - (girder_in - 1.5); up heel + (girder_in - 1.5) * pitch / 12
+    lies below plumb
+  gen jack_tops_far $jack member/truss
+    makes repeat along span every spacing
+    size top_chord
+    runs along
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along if(min(here, host_width - here) > girder_in, host_length - (girder_in - 1.5), host_length - (0 - overhang)); up heel + (girder_in - 1.5) * pitch / 12
+    ends along host_length - (0 - overhang); up heel + (0 - overhang) * pitch / 12
+    lies below plumb one-way
+  gen jack_bottoms_far $jack member/truss
+    makes repeat along span every spacing
+    size bottom_chord
+    runs along
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along if(min(here, host_width - here) > girder_in, host_length - (girder_in - 1.5), host_length - (0)); up 0
+    ends along host_length - (0); up 0
+    lies above one-way
+  gen jack_posts_far $jack member/truss
+    makes repeat along span every spacing
+    size web
+    runs up
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along host_length - (girder_in - 3.25); up 1.75
+    ends along host_length - (girder_in - 3.25); up if(min(here, host_width - here) > girder_in, heel + (girder_in - 3.25) * pitch / 12 - 3, 0)
+    lies one-way
+  gen jack_webs_far $jack member/truss
+    makes repeat along span every spacing
+    size web
+    runs up
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along host_length - (girder_in - 5); up 1.75
+    ends along host_length - (girder_in / 2); up if(min(here, host_width - here) > girder_in, heel + (girder_in / 2) * pitch / 12 - 3, 0)
+    lies one-way
+  gen jack_heels_far $jack member/truss
+    makes repeat along span every spacing
+    size web
+    runs up
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along host_length - (1.75); up 1.75
+    ends along host_length - (1.75); up if(min(here, host_width - here) > girder_in, heel + (1.75) * pitch / 12 - 3, 0)
+    lies one-way
+  gen corner_rafters_far $jack_rafter member/beam/rafter
+    makes repeat along span every spacing
+    size corner_rafter
+    runs along
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along if(min(here, host_width - here) > 2, if(min(here, host_width - here) < girder_in, host_length - (min(here, host_width - here)), host_length - (0 - overhang)), host_length - (0 - overhang)); up heel + min(here, host_width - here) * pitch / 12
+    ends along host_length - (0 - overhang); up heel + (0 - overhang) * pitch / 12
+    lies below plumb one-way
+  gen corner_joists_far $corner_joist member/beam/joist
+    makes repeat along span every spacing
+    size corner_joist
+    runs along
+    at across (host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - spacing * floor(((host_width - floor((host_width - 2 * girder_in - 6) / spacing) * spacing) / 2 - 3) / spacing) - 0.75
+    starts along if(min(here, host_width - here) > 2, if(min(here, host_width - here) < girder_in, host_length - (girder_in - 1.5), host_length - (0)), host_length - (0)); across here + 1.5; up 0
+    ends along host_length - (0); across here + 1.5; up 0
+    lies above one-way
+  gen side_rafters_far_a $jack_rafter member/beam/rafter
+    makes repeat along path every spacing
+    size corner_rafter
+    runs across
+    at along host_length - girder_in + spacing - 0.75
+    starts across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends across if(here < host_length - 2, host_length - here, 0 - overhang); up heel + (host_length - here) * pitch / 12
+    lies below plumb one-way
+  gen side_rafters_far_b $jack_rafter member/beam/rafter
+    makes repeat along path every spacing
+    size corner_rafter
+    runs across
+    at along host_length - girder_in + spacing - 0.75
+    starts across if(here < host_length - 2, host_width - (host_length - here), host_width + overhang); up heel + (host_length - here) * pitch / 12
+    ends across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below plumb one-way
+  gen hip_far_a $hip member/beam/rafter
+    makes once
+    size hip
+    runs along
+    starts along host_length - (0 - overhang); across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length - (girder_in - 1.5); across girder_in - 1.5; up heel + (girder_in - 1.5) * pitch / 12
+    lies below plumb
+  gen hip_far_b $hip member/beam/rafter
+    makes once
+    size hip
+    runs along
+    starts along host_length - (0 - overhang); across host_width - (0 - overhang); up heel + (0 - overhang) * pitch / 12
+    ends along host_length - (girder_in - 1.5); across host_width - (girder_in - 1.5); up heel + (girder_in - 1.5) * pitch / 12
+    lies below plumb
+  gen fascia_a $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs along
+    starts along 0 - overhang; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + overhang; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen fascia_b $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs along
+    starts along 0 - overhang; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + overhang; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen end_fascia_start $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs across
+    starts along 0 - overhang; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along 0 - overhang; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  gen end_fascia_far $fascia member/beam/rafter
+    makes once
+    size fascia
+    runs across
+    starts along host_length + overhang; across 0 - overhang; up heel + (0 - overhang) * pitch / 12
+    ends along host_length + overhang; across host_width + overhang; up heel + (0 - overhang) * pitch / 12
+    lies below
+  note A girder truss stands in from each end, with jack trusses from the end wall hung on it. The trusses between the girders step up to the ridge with flat tops, and the corners are framed by hand: a hip rafter, its jack rafters and ceiling joists.
+  note Trusses by the truss maker, designed and sealed. The webs and the girder's plies drawn are a usual layout, not the maker's. The hip rafter lands on the girder, so the maker needs its load.
+  note Corner framing sizes are starting sizes until an engineer checks them.
+
 proto roof/gable-attic-trusses
   name Gable roof, attic trusses
   kind roof
