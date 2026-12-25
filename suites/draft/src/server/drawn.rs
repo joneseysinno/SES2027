@@ -2,7 +2,7 @@
 //! levels to draw on, drawing with a prototype, and the scene with each
 //! thing's members laid out.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::{Graph, NodeRef, Principal, SesError, SesResult};
 use ses_system::{Level, Made, ProtoRef, Thing, ThingId};
@@ -21,8 +21,32 @@ use crate::dto::{
     NewVariation, ProtoAction, ProtoEditRequest, ProtoSourceDto, SplitRequest, PlaceRequest, DragRequest, HandleDto, VariationRequest, LevelDto, NewLevel, TopDto, ProtoDto, ProtoValueDto, SectionDto,
 };
 
-/// Each thing's members and what could not be drawn, by thing id.
-type Members = BTreeMap<String, (Vec<Made>, Vec<String>)>;
+/// What a thing's prototype comes to with the thing's own values.
+struct Laid {
+    /// The prototype, by plain id, and what it is called.
+    proto: ProtoRef,
+    name: String,
+    /// The thing's values, a length always written the same way.
+    values: Vec<(String, String)>,
+    members: Vec<Made>,
+    /// What could not be drawn.
+    flags: Vec<String>,
+}
+
+/// What each thing with a prototype comes to, by thing id.
+type Members = BTreeMap<String, Laid>;
+
+/// For each prototype, the names of the values its things do not all agree on.
+fn differing(members: &Members) -> BTreeMap<&ProtoRef, BTreeSet<&str>> {
+    let mut first: BTreeMap<&ProtoRef, &Laid> = BTreeMap::new();
+    let mut out: BTreeMap<&ProtoRef, BTreeSet<&str>> = BTreeMap::new();
+    for l in members.values() {
+        let f = *first.entry(&l.proto).or_insert(l);
+        let names = l.values.iter().filter(|v| !f.values.contains(v)).chain(f.values.iter().filter(|v| !l.values.contains(v))).map(|v| v.0.as_str());
+        out.entry(&l.proto).or_default().extend(names);
+    }
+    out
+}
 
 /// Ports closer than this (quanta: one inch) touch.
 const TOUCH_Q: f64 = ses_units::length::Q_PER_IN as f64;
@@ -215,6 +239,7 @@ impl DraftService {
             .collect();
         levels.sort_by(|a, b| a.elevation_in.total_cmp(&b.elevation_in));
         let members = self.members_of(project, &sub)?;
+        let apart = differing(&members);
         let library = self.kind_library();
         let solved = ses_system::solve(&sub, &library);
         let mut corners = self.corners_of(project, &sub, &solved)?;
@@ -229,18 +254,16 @@ impl DraftService {
                 Some(n) => self.made_from(n)?,
                 None => None,
             };
-            let (count, flags) = members
-                .get(t.id.as_str())
-                .map(|(m, f)| (m.len(), f.clone()))
-                .unwrap_or_default();
+            let laid = members.get(t.id.as_str());
+            let differs = |l: &Laid| l.values.iter().filter(|v| apart[&l.proto].contains(v.0.as_str())).cloned().collect();
             things.push(DrawnThingDto {
                 id: t.id.as_str().to_string(),
                 name: t.name.clone(),
                 kind: t.kind.as_str().to_string(),
                 proto: made.map(|m| m.proto.as_str().to_string()),
                 on: t.place.as_ref().map(|pl| pl.on.as_str().to_string()),
-                members: count,
-                flags,
+                members: laid.map(|l| l.members.len()).unwrap_or_default(),
+                flags: laid.map(|l| l.flags.clone()).unwrap_or_default(),
                 handles: Self::handles_at(&sub, &solved, i),
                 proposed: t.props.get(super::propose::PROPOSED).cloned(),
                 proposed_from: t.props.get(super::propose::FROM).cloned(),
@@ -248,6 +271,8 @@ impl DraftService {
                 systems: node.map(|n| groups.systems_of(&n)).unwrap_or_default(),
                 part_of: node.and_then(|n| groups.assembly_of(&n)),
                 kind_name: library.get(&t.kind).map(|k| k.name.clone()).unwrap_or_default(),
+                type_name: laid.map(|l| l.name.clone()).unwrap_or_default(),
+                differs: laid.map(differs).unwrap_or_default(),
                 can_join: drawn::may_join_system(t.kind.as_str()),
                 verified: verified.remove(&t.id),
                 corners: corners.walls.remove(t.id.as_str()).map(|(said, _)| said),
@@ -273,6 +298,7 @@ impl DraftService {
             things,
             systems: groups.systems,
             assemblies: groups.assemblies,
+            takes: self.takes_of(project)?,
             pieces,
             words,
             junctions,
@@ -581,6 +607,7 @@ impl DraftService {
                 continue;
             };
             let values = self.values_in(&r, node, Some(t.body.sizes()))?;
+            let proto = made.proto;
             let (mut made, mut flags) = drawn::members(&r, &values, &t.body);
             flags.extend(drawn::roof::notes(&r, &values, &t.body).0);
             let mut holes = self.framed_openings(sub, &t.id)?;
@@ -596,7 +623,10 @@ impl DraftService {
                 flags.extend(drawn::openings::frame(&mut made, &holes, t.body.sizes()[0]));
             }
             flags.extend(drawn::apply_splits(&mut made, &drawn::splits_of(t)));
-            out.insert(t.id.as_str().to_string(), (made, flags));
+            // 9' and 108" are one height.
+            let said = |v: ses_system::ValueOf| (v.name, super::takes::plain(&v.text));
+            let laid = Laid { proto, name: r.name.clone(), values: values.into_iter().map(said).collect(), members: made, flags };
+            out.insert(t.id.as_str().to_string(), laid);
         }
         Ok(out)
     }
@@ -873,7 +903,7 @@ impl DraftService {
             let size = t.body.sizes().map(|v| v.quanta() as f64);
             let (lo, hi) = drawn::world_box(pose, [0.0; 3], size);
             bodies.push(Piece { thing: id.clone(), label: t.name.clone(), lo, hi, corners: None });
-            for m in members.get(id.as_str()).map(|(m, _)| m.as_slice()).unwrap_or(&[]) {
+            for m in members.get(id.as_str()).map(|l| l.members.as_slice()).unwrap_or(&[]) {
                 let (lo, hi) = m.bounds();
                 let q = |c: [Length; 3]| c.map(|v| v.quanta() as f64);
                 let (lo, hi) = drawn::world_box(pose, q(lo), q(hi));
@@ -1071,7 +1101,7 @@ impl DraftService {
             if framing {
                 let (l, h) = flat(lo, hi);
                 plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::Outline, turned: None });
-                for m in members.get(t.id.as_str()).map(|(m, _)| m.as_slice()).unwrap_or(&[]) {
+                for m in members.get(t.id.as_str()).map(|l| l.members.as_slice()).unwrap_or(&[]) {
                     let (mlo, mhi) = m.bounds();
                     let q = |c: [Length; 3]| c.map(|v| v.quanta() as f64);
                     let (mlo, mhi) = drawn::world_box(pose, q(mlo), q(mhi));
@@ -1812,7 +1842,7 @@ impl DraftService {
         let members: BTreeMap<String, Vec<Made>> = self
             .members_of(project, &sub)?
             .into_iter()
-            .map(|(k, (m, _))| (k, m))
+            .map(|(k, l)| (k, l.members))
             .collect();
         let name = self
             .work

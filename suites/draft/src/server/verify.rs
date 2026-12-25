@@ -284,41 +284,44 @@ impl DraftService {
         }
         let mut notes = Vec::new();
         let mut out = self.journaled(p, project, || {
-            let node: NodeRef = thing.parse().map_err(|_| bad(format!("{thing} is not a saved thing")))?;
-            let id = ThingId::new(thing);
-            let mut revision = body.revision;
-            let mut saved = self.system().load(p, project)?;
-            let mark = self.mark_of(node)?;
-            if !body.on {
-                let ops = mark.iter().map(|e| Op::Unlink(e.id)).collect();
-                self.system().commit(p, project, revision, ops)?;
-                notes.push("No longer verified. Its systems and its sheets are left as they are.".into());
-                return self.drawn_of(project, &self.system().load(p, project)?);
-            }
-            // Verifying a proposed thing says it was read right, too.
-            if saved.model.get(&id).and_then(|t| t.props.get(super::propose::PROPOSED)).is_some_and(|s| s == "unchecked") {
-                revision = self.check_proposed_now(p, project, thing, true, revision)?.revision;
-                saved = self.system().load(p, project)?;
-            }
-            let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
-            let sub = drawn::sub_model(&saved.model, &model);
-            let t = sub.get(&id).ok_or_else(|| SesError::NotFound(format!("{thing} is not drawn in this project")))?;
-            if !drawn::may_join_system(t.kind.as_str()) {
-                return Err(bad(format!("{} is not a member or an assembly. Verify the wall, floor, roof, beam, post or footing it belongs to.", t.name)));
-            }
-            let look = Look::new(self, project, &sub)?;
-            let mut ops = Vec::new();
-            for f in functions(&look, t) {
-                ops.extend(self.join_ops(project, &f, &[node].into())?);
-            }
-            ops.extend(mark.iter().map(|e| Op::Unlink(e.id)));
-            ops.push(verified_edge(node, p, &shape_text(t), &look.load_text(&id)));
-            self.system().commit(p, project, revision, ops)?;
-            notes.extend(self.size_up(p, project, &look, &id)?);
+            notes = self.verify_now(p, project, &ThingId::new(thing), body.on, body.revision)?;
             self.drawn_of(project, &self.system().load(p, project)?)
         })?;
-        out.notes = notes;
+        out.notes.splice(0..0, notes);
         Ok(out)
+    }
+
+    /// Verify one, or take that back, without journaling (the caller's edit
+    /// is). Answers what the engineer has to know.
+    pub(super) fn verify_now(&self, p: &Principal, project: NodeRef, id: &ThingId, on: bool, mut revision: u64) -> SesResult<Vec<String>> {
+        let node: NodeRef = id.as_str().parse().map_err(|_| bad(format!("{id} is not a saved thing")))?;
+        let mut saved = self.system().load(p, project)?;
+        let mark = self.mark_of(node)?;
+        if !on {
+            let ops = mark.iter().map(|e| Op::Unlink(e.id)).collect();
+            self.system().commit(p, project, revision, ops)?;
+            return Ok(vec!["No longer verified. Its systems and its sheets are left as they are.".into()]);
+        }
+        // Verifying a proposed thing says it was read right, too.
+        if saved.model.get(id).and_then(|t| t.props.get(super::propose::PROPOSED)).is_some_and(|s| s == "unchecked") {
+            revision = self.check_proposed_now(p, project, id.as_str(), true, revision)?.revision;
+            saved = self.system().load(p, project)?;
+        }
+        let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
+        let sub = drawn::sub_model(&saved.model, &model);
+        let t = sub.get(id).ok_or_else(|| SesError::NotFound(format!("{id} is not drawn in this project")))?;
+        if !drawn::may_join_system(t.kind.as_str()) {
+            return Err(bad(format!("{} is not a member or an assembly. Verify the wall, floor, roof, beam, post or footing it belongs to.", t.name)));
+        }
+        let look = Look::new(self, project, &sub)?;
+        let mut ops = Vec::new();
+        for f in functions(&look, t) {
+            ops.extend(self.join_ops(project, &f, &[node].into())?);
+        }
+        ops.extend(mark.iter().map(|e| Op::Unlink(e.id)));
+        ops.push(verified_edge(node, p, &shape_text(t), &look.load_text(id)));
+        self.system().commit(p, project, revision, ops)?;
+        self.size_up(p, project, &look, id)
     }
 
     /// Start or run again the sheets of verified `id`, and answer what the

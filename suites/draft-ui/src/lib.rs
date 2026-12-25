@@ -5,6 +5,7 @@
 //!
 //! What is built is drawn in one 3D window ([`DraftWindow`], ADR 0187).
 
+mod alike;
 mod built;
 mod cad;
 mod commands;
@@ -24,6 +25,7 @@ mod node_card;
 mod graph_panel;
 mod scan;
 mod sections;
+mod several;
 mod systems_panel;
 mod verify_panel;
 mod thing_panel;

@@ -36,6 +36,8 @@ use crate::design_panel::DesignPanel;
 use crate::docks::{AllCommands, Checks, CommandDock, DOCKS_CSS, Dock, Finder, Icon, InsideList, LoadPath, Rails, TreeList, Wheel};
 use crate::drawn_panel::{DrawnPanel, PDF_INPUT, Part};
 use crate::library::{Library, Shelf, Taken, ViewAsk};
+use crate::alike::{self, AlikePanel};
+use crate::several::{self, Dragged, SeveralBar, SeveralPanel};
 use crate::follow::{FollowBar, FollowList, Gather, GatherBar, Walking, after};
 use crate::nest::{Nest, groups, meant, thing_of};
 use crate::systems_panel::{NamedPanel, SystemsPanel, saved, subject, within};
@@ -339,6 +341,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     // A system being followed, or a new one or an assembly being gathered.
     let mut walking = use_signal(|| None::<Walking>);
     let mut gather = use_signal(|| None::<Gather>);
+    // Several picked at once (ADR 0205): two or more, or none. `picked` is
+    // then the last of them. `adding`: each click adds one, without a key.
+    let mut several = use_signal(Vec::<String>::new);
+    let mut adding = use_signal(|| false);
     let making = use_action();
     // An edit that waits for a click or a number.
     let mut editing = use_signal(|| None::<Editing>);
@@ -406,6 +412,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     if *checked_last.peek() != checking {
         checked_last.set(checking);
         stand.set(None);
+        several.set(Vec::new());
+        adding.set(false);
         wheel.set(None);
         all.set(false);
         finding.set(false);
@@ -453,7 +461,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     // lets them be dragged (ADR 0095).
     use_effect(move || {
         let running = status() == Status::Running;
-        let on = source() == Source::Drawn;
+        // Several are not dragged by one's handles.
+        let on = source() == Source::Drawn && several.read().is_empty();
         let handles: Vec<ses_view::Handle> = match (&*drawn.read(), on) {
             (Some(Ok(d)), true) => d
                 .things
@@ -610,6 +619,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         match (source() == Source::Drawn, walking(), gather(), &*drawn.read()) {
             (true, Some(w), None, _) => w.lit(),
             (true, _, Some(g), Some(Ok(d))) => g.things.iter().flat_map(|(id, _)| if d.assemblies.iter().any(|a| a.id == *id) { within(d, id) } else { vec![id.clone()] }).collect(),
+            (true, _, _, Some(Ok(d))) if !several.read().is_empty() => several::opened(d, &several.read()),
             (true, _, _, Some(Ok(d))) if d.assemblies.iter().any(|a| a.id == picked()) => within(d, &picked()),
             _ => Vec::new(),
         },
@@ -769,6 +779,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         walking.set(None);
         gather.set(None);
         editing.set(None);
+        several.set(Vec::new());
+        adding.set(false);
         side.set((*wide.peek()).then_some(Side::What));
         navigator().push(view_path(&project.peek(), DraftView::Design(id)));
     });
@@ -966,10 +978,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         document::eval(&win_js(&format!("pick({lit})")));
         true
     });
-    let pick = use_callback(move |key: String| {
-        if for_edit.call(key.clone()) {
-            return;
-        }
+    // The one that is picked, or the last of several.
+    let pick_one = use_callback(move |key: String| {
         // An assembly has no node of its own in the picture: nothing there is
         // picked, and what is in it is lit.
         let there = if no_node.call(key.clone()) { String::new() } else { key.clone() };
@@ -984,6 +994,103 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         if sent() == Some(Source::Drawn) && shown_model.read().1.contains(&key) {
             fit_to.set(None);
             document::eval(&win_js("key('f')"));
+        }
+    });
+    let pick = use_callback(move |key: String| {
+        if for_edit.call(key.clone()) {
+            return;
+        }
+        several.set(Vec::new());
+        pick_one.call(key);
+    });
+    // These are picked, the last of them last. One is an ordinary pick, and
+    // while something is gathered they all go in it.
+    let pick_all = use_callback(move |keys: Vec<String>| {
+        if gather.peek().is_some() {
+            several.set(Vec::new());
+            for k in keys {
+                gathered.call(k);
+            }
+            return;
+        }
+        // An edit is of one thing (ADR 0202): one more may be what it waits
+        // for, and several end it.
+        if keys.len() > 1 {
+            editing.set(None);
+        } else if keys.first().is_some_and(|k| for_edit.call(k.clone())) {
+            return;
+        }
+        let last = keys.last().cloned().unwrap_or_default();
+        several.set(if keys.len() > 1 { keys } else { Vec::new() });
+        pick_one.call(last);
+    });
+    // The same from a list or a panel: what was said of the last pick is over.
+    let pick_these = use_callback(move |keys: Vec<String>| {
+        said.set(String::new());
+        pick_all.call(keys);
+    });
+    // What is picked now, one or several, as whole things.
+    let picks_now = use_callback(move |_: ()| -> Vec<String> {
+        let l = several.peek().clone();
+        if !l.is_empty() {
+            return l;
+        }
+        let one = picked.peek().clone();
+        thing_of(&nest.peek(), &ids.peek(), &one).or(Some(one).filter(|k| no_node.call(k.clone()) || k.starts_with("piece-"))).into_iter().collect()
+    });
+    // A click that adds: what was clicked goes in, or out when it was in.
+    let add = use_callback(move |key: String| {
+        let id = thing_of(&nest.peek(), &ids.peek(), &key).or_else(|| key.starts_with("piece-").then_some(key));
+        match id {
+            Some(id) => pick_all.call(several::toggled(picks_now.call(()), &id)),
+            // Nothing there: what was picked stays, also in the picture.
+            None => {
+                let was = picked.peek().clone();
+                pick_one.call(was);
+            }
+        }
+    });
+    // A box was dragged: ask the picture where things are, and pick those.
+    let boxed = use_callback(move |json: String| {
+        let Some(b) = Dragged::read(&json) else { return };
+        let Some(Ok(d)) = drawn.peek().clone() else { return };
+        let d = with_pulled(&d, pulled.and_then(|p| p.peek()).as_ref());
+        let scene = match &*model_scene.peek() {
+            Some(Ok(Some(v))) => serde_json::from_value::<ses_view::Scene>(v.clone()).unwrap_or_default(),
+            _ => Default::default(),
+        };
+        let shapes = pulled.and_then(|p| p.peek()).map(|p| p.drawing.scene()).unwrap_or_default();
+        // Only what shows can be meant.
+        let only = several::opened(&d, &only.peek());
+        let within = inside.peek().clone();
+        let (keys, at): (Vec<String>, Vec<Vec<f64>>) = several::boxable(&d, *work.peek())
+            .into_iter()
+            .filter(|k| only.is_empty() || only.contains(k))
+            .filter(|k| within.as_ref().is_none_or(|w| nest.peek().is_in(k, w)))
+            .filter_map(|k| several::corners(if k.starts_with("piece-") { &shapes } else { &scene }, &k).map(|c| (k, c)))
+            .unzip();
+        let at = serde_json::to_string(&at).unwrap_or_default();
+        let mut ask = document::eval(&format!(
+            "const w = window.sesWgpu && window.sesWgpu['{CANVAS}']; dioxus.send(w ? {at}.map(function (p) {{ return Array.from(w.to_screen(new Float64Array(p))); }}) : []);"
+        ));
+        spawn(async move {
+            let Ok(px) = ask.recv::<Vec<Vec<f64>>>().await else { return };
+            let took: Vec<String> = keys.into_iter().zip(px).filter(|(_, p)| b.takes(p)).map(|(k, _)| k).collect();
+            if took.is_empty() {
+                said.set(if b.touching { "Nothing there".into() } else { "Nothing is all inside that box. Drag it to the left to take what it touches".into() });
+                return;
+            }
+            said.set(String::new());
+            pick_all.call(several::joined(picks_now.call(()), took));
+        });
+    });
+    // What was taken out of the model is not picked any more.
+    use_effect(move || {
+        let Some(Ok(d)) = &*drawn.read() else { return };
+        let was = several.peek().clone();
+        let now = several::still(&with_pulled(d, pulled.and_then(|p| p.peek()).as_ref()), &was);
+        if now.len() < was.len() {
+            pick_all.call(now);
         }
     });
     // What was asked for is there now: pick it.
@@ -1079,9 +1186,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         Some(Ok(d)) if in_model => with_pulled(d, pulled.and_then(|p| p.get()).as_ref()),
         _ => DrawnDto::default(),
     };
-    let chosen = subject(&model_now, &picked());
-    let whole = thing_of(&nest.read(), &ids.read(), &picked()).and_then(|id| things.iter().find(|t| t.id == id).cloned());
+    let many = if in_model { several() } else { Vec::new() };
+    let one = many.is_empty();
+    let chosen = subject(&model_now, &picked()).filter(|_| one);
+    let whole = thing_of(&nest.read(), &ids.read(), &picked()).filter(|_| one).and_then(|id| things.iter().find(|t| t.id == id).cloned());
     let held = match &whole {
+        _ if !one => Held::Many,
         _ if picked().is_empty() => Held::Nothing,
         Some(t) if t.proposed.as_deref() == Some("unchecked") => Held::Proposed,
         Some(_) => Held::Thing,
@@ -1096,6 +1206,13 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let showing_part = !only().is_empty() || inside().is_some() || walking().is_some_and(|w| w.alone);
     // What joins a system: the whole wall when a stud of it is picked.
     let joins = whole.as_ref().and_then(|t| subject(&model_now, &t.id)).or(chosen.clone());
+    // Of several: those that can be in a system, all in them, and whether
+    // each command that goes for one goes for all of them.
+    let many_join: Vec<_> = many.iter().filter_map(|k| subject(&model_now, k)).collect();
+    let many_open: Vec<String> = several::opened(&model_now, &many);
+    let many_things: Vec<_> = things.iter().filter(|t| many_open.contains(&t.id)).cloned().collect();
+    let many_all = |f: &dyn Fn(&suite_draft::dto::DrawnThingDto) -> bool| !many_things.is_empty() && many_things.iter().filter(|t| t.can_join).all(f);
+    let many_verified = many_all(&|t| t.verified.is_some());
     // One that is built part by part takes the part tools.
     let parts_of = whole.as_ref().and_then(|t| t.built).filter(|b| !b.measured);
     // Inside one, what is picked is a part.
@@ -1125,14 +1242,15 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         let t = whole.as_ref();
         let unchecked = held == Held::Proposed;
         [
-            ("VE", t.is_some_and(|t| t.can_join)),
+            ("VE", t.is_some_and(|t| t.can_join) || many_things.iter().any(|t| t.can_join)),
             ("NX", next_like.is_some()),
-            ("TB", t.is_some_and(|t| t.verified.is_some())),
+            ("TB", t.is_some_and(|t| t.verified.is_some()) || many_things.iter().any(|t| t.verified.is_some())),
             ("OC", t.and_then(sheet_of).is_some()),
             ("CS", t.is_some_and(|t| t.verified.as_ref().is_some_and(|v| !v.sheets.is_empty()))),
-            ("CT", t.is_some()),
-            ("BE", joins.is_some() && model_now.systems.iter().any(|s| s.id == ses_ports::SystemFunction::bearing())),
-            ("LA", joins.is_some() && model_now.systems.iter().any(|s| s.id == ses_ports::SystemFunction::lateral())),
+            ("CT", t.is_some() || !one),
+            ("SA", t.is_some() || !one || held == Held::Pulled),
+            ("BE", (joins.is_some() || !many_join.is_empty()) && model_now.systems.iter().any(|s| s.id == ses_ports::SystemFunction::bearing())),
+            ("LA", (joins.is_some() || !many_join.is_empty()) && model_now.systems.iter().any(|s| s.id == ses_ports::SystemFunction::lateral())),
             ("FO", !model_now.systems.is_empty()),
             ("DE", held != Held::Nothing),
             ("MI", joins.is_some() && held != Held::Pulled),
@@ -1141,8 +1259,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             ("AL", joins.is_some() && held != Held::Pulled),
             ("TR", t.is_some_and(|t| t.can_join && t.built.is_none())),
             ("EX", t.is_some_and(|t| t.can_join && t.built.is_none())),
-            ("YE", unchecked),
-            ("NO", unchecked),
+            ("YE", unchecked || many_things.iter().any(|t| t.proposed.as_deref() == Some("unchecked"))),
+            ("NO", unchecked || many_things.iter().any(|t| t.proposed.as_deref() == Some("unchecked"))),
             ("HI", held != Held::Nothing || !only().is_empty()),
             ("GI", t.is_some()),
             ("GO", showing_part),
@@ -1166,6 +1284,13 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         l.extend([("PT", tool() == "point"), ("PF", tool() == "profile"), ("ND", nodes_on()), ("HI", !only().is_empty())].into_iter().filter(|c| c.1).map(|c| c.0));
         l.extend([("FO", walking().is_some()), ("MA", gather().is_some_and(|g| g.like.is_none())), ("NS", gather().is_some_and(|g| g.like.is_some()))].into_iter().filter(|c| c.1).map(|c| c.0));
         l.extend(editing().map(|e| e.code));
+        if adding() {
+            l.push("SE");
+        }
+        if !many_join.is_empty() {
+            let all_in = |f: ses_ports::SystemFunction| many_join.iter().all(|j| j.systems.contains(&f));
+            l.extend([("BE", ses_ports::SystemFunction::bearing()), ("LA", ses_ports::SystemFunction::lateral())].into_iter().filter(|(_, f)| all_in(f.clone())).map(|c| c.0));
+        }
         if let Some(t) = &joins {
             use ses_ports::SystemFunction;
             l.extend([("BE", SystemFunction::bearing()), ("LA", SystemFunction::lateral())].into_iter().filter(|(_, f)| t.systems.contains(f)).map(|c| c.0));
@@ -1180,9 +1305,16 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let run_systems = model_now.systems.clone();
     let run_group = match (held, &*drawn.read()) {
         (Held::Group, Some(Ok(d))) => within(d, &picked()),
+        (Held::Many, _) => many_open.clone(),
         _ => Vec::new(),
     };
-    let verified = whole.as_ref().is_some_and(|t| t.verified.is_some());
+    let verified = whole.as_ref().is_some_and(|t| t.verified.is_some()) || many_verified;
+    let run_many = many.clone();
+    let run_many_join = many_join.clone();
+    let run_many_things = many_things.clone();
+    let run_model = model_now.clone();
+    let many_name = several::called(&model_now, &many);
+    let run_many_name = many_name.clone();
     let run_next = next_like.clone();
     let run_things = things.clone();
     let run_off = off.clone();
@@ -1318,14 +1450,33 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     Ok(())
                 });
             }
+            "SE" => {
+                let on = !*adding.peek();
+                adding.set(on);
+                if on {
+                    key("Escape");
+                }
+            }
+            "SA" => {
+                // Again takes in more: the type in any size, then the kind.
+                match alike::wider(&run_model, &picks_now.call(())) {
+                    Some((now, name)) => {
+                        let next = alike::wider(&run_model, &now).map(|n| format!(". Again takes {}", n.1)).unwrap_or_default();
+                        said.set(format!("Picked {name}{next}"));
+                        pick_all.call(now);
+                    }
+                    None => said.set("There is no other one like it".into()),
+                }
+            }
             "CT" | "CS" => open_side.call(Some(Side::What)),
             "DE" => {
-                if picked.peek().starts_with("piece-") {
+                if held == Held::Pulled {
                     key("Delete");
                     pick.call(String::new());
-                } else if held == Held::Group {
-                    let group = picked.peek().clone();
-                    let name = run_joins.as_ref().map(|t| t.name.clone()).unwrap_or_default();
+                } else if matches!(held, Held::Group | Held::Many) {
+                    let many = held == Held::Many;
+                    let gone: Vec<String> = if many { run_many.iter().filter(|k| !k.starts_with("piece-")).cloned().collect() } else { vec![picked.peek().clone()] };
+                    let name = if many { run_many_name.clone() } else { run_joins.as_ref().map(|t| format!("{} and all that was in it", t.name)).unwrap_or_default() };
                     // Its pulled shapes go in their own drawing, first, so
                     // that an undo finds the assembly they were in.
                     let shapes: Vec<&String> = run_group.iter().filter(|k| k.starts_with("piece-")).collect();
@@ -1339,8 +1490,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                             let _ = ask.recv::<String>().await;
                             saved(pulled).await?;
                         }
-                        client::delete_drawn(&api, pid, &suite_draft::dto::DeleteDrawn { revision, things: vec![group] }).await?;
-                        said.set(if n == 0 { format!("Deleted {name} and all that was in it. Undo puts it back") } else { format!("Deleted {name} and all that was in it. Each shape in it is one more undo") });
+                        if !gone.is_empty() {
+                            client::delete_drawn(&api, pid, &suite_draft::dto::DeleteDrawn { revision, things: gone }).await?;
+                        }
+                        said.set(if n == 0 { format!("Deleted {name}. Undo puts {} back", if many { "them" } else { "it" }) } else { format!("Deleted {name}. Each shape you pulled is an undo of its own") });
                         pick.call(String::new());
                         refresh.call(());
                         Ok(())
@@ -1367,6 +1520,35 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 }
             }
             "VE" | "TB" if !engineer => said.set("An engineer verifies it".into()),
+            "VE" | "TB" | "YE" | "NO" if held == Held::Many => {
+                use suite_draft::dto::{EditSeveral, SeveralChange};
+                let unchecked = |t: &suite_draft::dto::DrawnThingDto| t.proposed.as_deref() == Some("unchecked");
+                let (change, of): (_, Vec<String>) = match code {
+                    // A door is verified with its wall, a detail not at all.
+                    "VE" => (SeveralChange::Verify(true), run_many_things.iter().filter(|t| t.can_join).map(|t| t.id.clone()).collect()),
+                    "TB" => (SeveralChange::Verify(false), run_many_things.iter().filter(|t| t.verified.is_some()).map(|t| t.id.clone()).collect()),
+                    _ => (SeveralChange::Right(code == "YE"), run_many_things.iter().filter(|t| unchecked(t)).map(|t| t.id.clone()).collect()),
+                };
+                let n = of.len();
+                action.run(async move {
+                    let d = client::edit_several(&api, pid, &EditSeveral { revision, things: of, change }).await?;
+                    let done = match code {
+                        "VE" => format!("Verified {n}"),
+                        "TB" => format!("{n} not verified any more. Their sheets stay"),
+                        "YE" => format!("Kept {n}"),
+                        _ => format!("Took out {n}. Undo puts them back"),
+                    };
+                    let rest = d.notes.len().saturating_sub(1);
+                    // The one said for taking one back is said above for all.
+                    said.set(match d.notes.first().filter(|_| code != "TB") {
+                        Some(note) if rest > 0 => format!("{done}. {note} And {rest} more like that"),
+                        Some(note) => format!("{done}. {note}"),
+                        None => done,
+                    });
+                    refresh.call(());
+                    Ok(())
+                });
+            }
             "VE" | "TB" => {
                 let on = code == "VE";
                 action.run(async move {
@@ -1406,11 +1588,14 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             }
             "BE" | "LA" => {
                 let function = if code == "BE" { ses_ports::SystemFunction::bearing() } else { ses_ports::SystemFunction::lateral() };
-                let Some(t) = run_joins.clone() else { return };
-                let on = !t.systems.contains(&function);
+                let of = if held == Held::Many { run_many_join.clone() } else { run_joins.clone().into_iter().collect() };
+                if of.is_empty() { return }
+                // Out only when every one is in.
+                let on = !of.iter().all(|t| t.systems.contains(&function));
+                let things: Vec<String> = of.into_iter().map(|t| t.id).collect();
                 action.run(async move {
                     saved(pulled).await?;
-                    let d = client::set_system(&api, pid, &suite_draft::dto::SetSystemRequest { revision, things: vec![t.id], function, on }).await?;
+                    let d = client::set_system(&api, pid, &suite_draft::dto::SetSystemRequest { revision, things, function, on }).await?;
                     let word = c.name.to_lowercase();
                     said.set(d.notes.first().cloned().unwrap_or_else(|| if on { format!("In the {word} system") } else { format!("Out of the {word} system") }));
                     refresh.call(());
@@ -1462,11 +1647,20 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 }
             }
             "MA" | "NS" => {
-                let g = Gather { like: (code == "NS").then(|| run_systems.first().map(|s| s.id.clone())).flatten(), ..Gather::default() };
+                // One family of alike pieces gives the system its name, and
+                // it goes on taking in more of them.
+                let family = (code == "NS" && held == Held::Many).then(|| alike::one_family(&run_model, &run_many)).flatten();
+                let g = Gather { like: (code == "NS").then(|| run_systems.first().map(|s| s.id.clone())).flatten(), alike: family.is_some(), name: family.unwrap_or_default(), ..Gather::default() };
                 walking.set(None);
                 gather.set(Some(g));
                 // What is picked is the first of it.
-                if let Some(t) = &run_joins {
+                if held == Held::Many {
+                    several.set(Vec::new());
+                    adding.set(false);
+                    for t in &run_many_join {
+                        gathered.call(t.id.clone());
+                    }
+                } else if let Some(t) = &run_joins {
                     gathered.call(t.id.clone());
                 }
             }
@@ -1518,12 +1712,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         let api = make_api.clone();
         making.run(async move {
             saved(pulled).await?;
-            let things = g.things.into_iter().map(|t| t.0).collect();
+            let things: Vec<String> = g.things.into_iter().map(|t| t.0).collect();
             let d = match g.like {
-                Some(like) => client::new_system(&api, pid, &suite_draft::dto::NewSystem { revision, name: g.name.clone(), like, things }).await?,
+                Some(like) => client::new_system(&api, pid, &suite_draft::dto::NewSystem { revision, name: g.name.clone(), like, takes_alike: g.alike && !things.is_empty(), things }).await?,
                 None => client::new_assembly(&api, pid, &suite_draft::dto::NewDrawnAssembly { revision, name: g.name.clone(), things }).await?,
             };
-            said.set(format!("Made {}", g.name.trim()));
+            said.set([format!("Made {}", g.name.trim())].into_iter().chain(d.notes.iter().take(1).cloned()).collect::<Vec<_>>().join(". "));
             gather.set(None);
             let made = d.assemblies.iter().find(|a| a.name == g.name.trim()).map(|a| a.id.clone());
             pick.call(made.unwrap_or_default());
@@ -1656,10 +1850,22 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         }
         "back" => step.call(-1),
         "next" => step.call(1),
+        // The last bar opened is the first to go.
+        "leave" if gather.peek().is_none() && walking.peek().is_none() && editing.peek().is_none() => {
+            adding.set(false);
+            pick.call(String::new());
+        }
         "leave" => {
             walking.set(None);
             gather.set(None);
             editing.set(None);
+        }
+        "every" => {
+            let all = match &*drawn.peek() {
+                Some(Ok(d)) => several::boxable(&with_pulled(d, pulled.and_then(|p| p.peek()).as_ref()), *work.peek()),
+                _ => Vec::new(),
+            };
+            pick_all.call(all);
         }
         "wide" => wide.set(true),
         "narrow" => {
@@ -1770,6 +1976,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let picked_name = match held {
         _ if is_design => part_name.clone(),
         Held::Nothing => None,
+        Held::Many => Some(many_name.clone()),
         Held::Group => chosen.as_ref().map(|c| c.name.clone()),
         Held::Pulled => pieces.iter().find(|p| p.0 == picked()).map(|p| p.1.clone()),
         _ if whole.as_ref().is_some_and(|t| t.id == picked()) => whole.as_ref().map(|t| t.name.clone()),
@@ -1865,7 +2072,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         }
         }
         div { class: match (docked, menu()) { (true, true) => "dw3-wrap dw3-full menu", (true, false) => "dw3-wrap dw3-full", _ => "dw3-wrap" },
-            div { class: "dw3",
+            div { class: "dw3", "data-several": (in_model && checking.is_none() && !editing().is_some_and(|e| e.by_click())).then(|| if adding() { "on" } else { "held" }),
                 canvas {
                     id: CANVAS,
                     onmounted: move |_| {
@@ -1923,7 +2130,19 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                     }
                                 } else if let Some(on) = m.strip_prefix("nodes:") {
                                     nodes_on.set(on == "true");
-                                } else if let Some(key) = m.strip_prefix("pick:") {
+                                } else if let Some(json) = m.strip_prefix("box:") {
+                                    boxed.call(json.to_string());
+                                } else if let Some(key) = m.strip_prefix("add:") {
+                                    add.call(meant(&nest.peek(), &ids.peek(), *work.peek(), inside.peek().as_deref(), key));
+                                } else if let Some(key) = m.strip_prefix("pick:").or_else(|| m.strip_prefix("tap:")) {
+                                    // A click by itself lets go of several; the end
+                                    // of a turn of the camera does not.
+                                    if m.starts_with("tap:") && !several.peek().is_empty() {
+                                        several.set(Vec::new());
+                                        if key.is_empty() {
+                                            pick_one.call(String::new());
+                                        }
+                                    }
                                     let key = if *source.peek() == Source::Drawn && !key.is_empty() {
                                         let k = meant(&nest.peek(), &ids.peek(), *work.peek(), inside.peek().as_deref(), key);
                                         if k != key {
@@ -1939,7 +2158,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                     if for_edit.call(key.clone()) {
                                         continue;
                                     }
-                                    let kept = key.is_empty() && *source.peek() == Source::Drawn && no_node.call(picked.peek().clone());
+                                    // Nor does it know of the others of several.
+                                    let kept = !several.peek().is_empty() || key.is_empty() && *source.peek() == Source::Drawn && no_node.call(picked.peek().clone());
                                     if *picked.peek() != key && !kept {
                                         gathered.call(key.clone());
                                         picked.set(key);
@@ -2001,7 +2221,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                             match client::draw(&draw_api, pid, &body).await {
                                                 Ok(d) => {
                                                     let n = d.things.len();
-                                                    said.set(if n == 1 { "Drawn: 1 thing in the model".into() } else { format!("Drawn: {n} things in the model") });
+                                                    let more: String = d.notes.iter().take(2).map(|n| format!(". {}", n.trim_end_matches('.'))).collect();
+                                                    said.set(if n == 1 { format!("Drawn: 1 thing in the model{more}") } else { format!("Drawn: {n} things in the model{more}") });
                                                     drawn.restart();
                                                     model_scene.restart();
                                                 }
@@ -2133,7 +2354,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                 InsideList { key: "{i}", nest: nest(), of: i, picked: picked(), on_pick: pick, on_go: focus }
                             } else {
                                 TreeList {
-                                    groups: groups(t, &model_now), picked: picked(), only: only(),
+                                    groups: groups(t, &model_now), drawn: model_now.clone(), picked: picked(), only: only(), several: many.clone(), adding: adding(), on_several: pick_these,
                                     on_pick: pick, on_go: focus, on_enter: go_in, on_only: move |k| only.set(k),
                                     on_delete: move |_| run.call("DE"), on_drop: drop_system,
                                 }
@@ -2164,17 +2385,28 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                                 details {
                                                     summary { "Systems you named" }
                                                     for s in model_now.systems.iter().filter(|s| s.named()).cloned() {
-                                                        NamedPanel { key: "{s.id.id()}{s.name}", project: project(), id: s.id.id().to_string(), name: s.name, revision, what: "system", on_changed: refresh }
+                                                        NamedPanel { key: "{s.id.id()}{s.name}", project: project(), id: s.id.id().to_string(), name: s.name, revision, what: "system", takes: Some(model_now.takes.iter().find(|t| t.system == s.id).map(|t| t.what.clone()).unwrap_or_default()), on_changed: refresh }
                                                     }
                                                 }
                                             }
                                         }
-                                        if let Some(n) = &picked_name {
+                                        if held == Held::Many {
+                                            h4 { style: "color: #ffd98d; font-size: 15px; font-weight: 600", "{many_name}" }
+                                            SeveralPanel { project: project(), drawn: model_now.clone(), picks: many.clone(), pulled, on_picks: pick_these, on_run: run,
+                                                on_changed: move |notes: Vec<String>| {
+                                                    said.set(notes.iter().take(2).cloned().collect::<Vec<_>>().join(" "));
+                                                    refresh.call(());
+                                                },
+                                            }
+                                        } else if let Some(n) = &picked_name {
                                             h4 { style: "color: #ffd98d; font-size: 15px; font-weight: 600", "{n}" }
                                         } else {
                                             p { "Pick something in the model or in a list, and what it is shows here." }
                                         }
-                                        for (k, v) in nest.read().facts(&picked()).iter().filter(|f| f.0 != "kind" || whole.as_ref().is_none_or(|t| t.built.is_none())).cloned() {
+                                        if let Some(id) = whole.as_ref().map(|t| t.id.clone()).or(chosen.as_ref().map(|c| c.id.clone())) {
+                                            AlikePanel { drawn: model_now.clone(), picks: vec![id], on_picks: pick_these }
+                                        }
+                                        for (k, v) in nest.read().facts(&picked()).iter().filter(|f| one && (f.0 != "kind" || whole.as_ref().is_none_or(|t| t.built.is_none()))).cloned() {
                                             div { key: "{k}", class: "dw3-row", span { "{k}" } span { "{v}" } }
                                         }
                                         if let Some(t) = whole.clone() {
@@ -2259,8 +2491,14 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                             on_alone: move |_| if let Some(w) = walking.write().as_mut() { w.alone = !w.alone; },
                             on_close: move |_| walking.set(None),
                         }
+                    } else if !one || adding() {
+                        SeveralBar { drawn: model_now.clone(), picks: many.clone(), adding: adding(), editing: side() == Some(Side::What),
+                            on_picks: pick_these, on_edit: move |_| open_side.call(Some(Side::What)),
+                            on_close: move |_| { adding.set(false); pick.call(String::new()); },
+                        }
                     }
                     CommandDock {
+                        adding: Some(adding()),
                         who: picked_name.clone().or_else(|| work().map(|t| t.called(&model_now.words))),
                         codes: as_it_stands(at_hand(work(), held), held, verified, next_like.is_some(), showing_part).to_vec(), lit: lit.clone(), off: off.clone(), all: all(), can_delete: held != Held::Nothing,
                         on_run: run, on_all: move |_| all.toggle(),
@@ -2589,11 +2827,57 @@ const DOCK_JS: &str = r#"
   c.addEventListener("pointerdown", function (e) { if (e.isTrusted && e.isPrimary) one = { x: e.clientX, y: e.clientY }; }, true);
   pinches(c, c, w, function () {
     drop();
+    unband();
     // What the first finger had begun is given up.
     if (w.draw_tool() && w.draw_tool() !== "pull") w.key("Escape");
     if (one) c.dispatchEvent(new PointerEvent("pointerup", { clientX: one.x, clientY: one.y, pointerId: 0 }));
   });
   const full = function () { return c.closest(".dw3-full"); };
+  // Several at once (ADR 0205): with Shift or Ctrl held, or while picking
+  // several is on, a click adds what it lands on and a drag draws a box.
+  let band = null, tap = null;
+  const picks = function () { const at = c.closest("[data-several]"); return at && /^(pull|look|)$/.test(out() || "") ? at.dataset.several : ""; };
+  const adds = function (e) { const on = picks(); return on && (e.shiftKey || e.ctrlKey || e.metaKey || on === "on"); };
+  const unband = function () { if (band && band.el) band.el.remove(); band = null; };
+  c.addEventListener("pointerdown", function (e) {
+    if (!e.isTrusted) return;
+    tap = null;
+    if (e.button !== 0 || !e.isPrimary) return;
+    if (!adds(e)) { if (picks()) tap = { x: e.clientX, y: e.clientY }; return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+    try { c.setPointerCapture(e.pointerId); } catch (_) {}
+    c.focus();
+    unband();
+    band = { id: e.pointerId, x: e.clientX, y: e.clientY, el: null };
+  }, true);
+  c.addEventListener("pointermove", function (e) {
+    if (!band || !e.isTrusted || e.pointerId !== band.id) return;
+    e.stopImmediatePropagation();
+    const dx = e.clientX - band.x, dy = e.clientY - band.y;
+    if (!band.el) {
+      if (Math.hypot(dx, dy) < 6) return;
+      band.el = c.parentElement.appendChild(document.createElement("div"));
+    }
+    const r = c.getBoundingClientRect(), s = band.el.style;
+    band.el.className = dx < 0 ? "dk-band left" : "dk-band";
+    s.left = Math.min(band.x, e.clientX) - r.left + "px"; s.top = Math.min(band.y, e.clientY) - r.top + "px";
+    s.width = Math.abs(dx) + "px"; s.height = Math.abs(dy) + "px";
+  }, true);
+  c.addEventListener("pointerup", function (e) {
+    if (!e.isTrusted) return;
+    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) how = "tap:";
+    tap = null;
+    if (!band || e.pointerId !== band.id) return;
+    e.stopImmediatePropagation();
+    const b = band, r = c.getBoundingClientRect();
+    unband();
+    if (b.el) return dioxus.send("box:" + JSON.stringify([b.x - r.left, b.y - r.top, e.clientX - r.left, e.clientY - r.top]));
+    const o = { button: 0, clientX: b.x, clientY: b.y, bubbles: true, pointerType: "mouse", pointerId: 0 };
+    c.dispatchEvent(new PointerEvent("pointerdown", Object.assign({ buttons: 1 }, o)));
+    how = "add:";
+    c.dispatchEvent(new PointerEvent("pointerup", o));
+  }, true);
+  c.addEventListener("pointercancel", unband, true);
   let digits = 0;
   const keys = function (e) {
     if (!window.sesWgpu || window.sesWgpu[c.id] !== w) { window.removeEventListener("keydown", keys, true); return; }
@@ -2620,6 +2904,7 @@ const DOCK_JS: &str = r#"
     if (e.altKey && !mod && /^Digit[1-8]$/.test(e.code)) return take("ask:dock" + e.code[5]);
     if (e.key === "Escape" && over.querySelector("[data-pop]")) return take("ask:shut");
     const at = e.target && e.target.closest ? e.target : document.body;
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a" && picks() && !at.closest("input,textarea,select,[contenteditable]")) return take("ask:every");
     if (mod || e.altKey || at.closest("input,textarea,select,[contenteditable]")) return;
     if (/^[0-9.'"]$/.test(e.key)) { digits = Date.now(); return; }
     if (/^[a-zA-Z]$/.test(e.key)) {
@@ -2631,6 +2916,7 @@ const DOCK_JS: &str = r#"
     if (/^Arrow/.test(e.key) && !at.closest(".dk-box,[data-pop]") && w.picked() && /^(pull|look|)$/.test(out() || "")) return take("ask:" + e.key);
     if (e.key === "Escape") {
       digits = 0;
+      if (band) { unband(); return take(""); }
       if (over.querySelector(".dk-follow") && /^(pull|look|)$/.test(out() || "")) return take("ask:leave");
       const used = w.key("Escape");
       take("");
@@ -2648,7 +2934,7 @@ const DOCK_JS: &str = r#"
     }
   };
   window.addEventListener("keydown", keys, true);
-  c.addEventListener("dblclick", function () { if (full() && w.draw_tool() === "pull") dioxus.send("ask:inside"); });
+  c.addEventListener("dblclick", function (e) { if (!adds(e) && full() && w.draw_tool() === "pull") dioxus.send("ask:inside"); });
   let hold = null;
   const drop = function () { if (hold) clearTimeout(hold.t); hold = null; };
   c.addEventListener("pointerdown", function (e) {
@@ -2716,10 +3002,14 @@ if (w) {{
   const c = document.getElementById("{CANVAS}");
   const out = function () {{ return w.draw_tool() || w.tool(); }};
   let tool = out();
+  // What the next click says it is: "tap:" alone, "add:" to add to several.
+  let how = "pick:";
   const watch = function () {{
+    const say = how;
+    how = "pick:";
     setTimeout(function () {{
       if (!window.sesWgpu || window.sesWgpu["{CANVAS}"] !== w) return;
-      dioxus.send("pick:" + w.picked());
+      dioxus.send(say + w.picked());
       const t = out();
       if (t !== tool) {{ tool = t; dioxus.send("tool:" + t); }}
       const nv = w.nodes_view();
@@ -2727,7 +3017,8 @@ if (w) {{
     }}, 0);
   }};
   c.addEventListener("pointerup", watch);
-  window.addEventListener("keydown", watch);
+  // Shift or Ctrl alone picks nothing, and a click may be right behind it.
+  window.addEventListener("keydown", function (e) {{ if (!/^(Shift|Control|Meta|Alt)$/.test(e.key)) watch(); }});
 {dock_js}
   dioxus.send("ok");
   await new Promise(function () {{}});
