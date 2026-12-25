@@ -23,6 +23,7 @@
 //! Everything outside `server` and `client` is pure Rust with no I/O, so
 //! the server, the desktop and tests all use it as is.
 
+pub mod beside;
 pub mod cloud;
 pub mod design;
 pub mod drawn;
