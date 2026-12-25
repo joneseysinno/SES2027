@@ -1888,6 +1888,12 @@ impl ses_ports::ProjectFiles for MemFiles {
     fn bytes(&self, _: &Principal, _: NodeRef, doc: NodeRef) -> ses_ports::SesResult<Vec<u8>> {
         self.kept.lock().unwrap().iter().find(|k| k.0 == doc).map(|k| k.3.clone()).ok_or_else(|| SesError::NotFound("no such file".into()))
     }
+    fn about(&self, _: &Principal, _: NodeRef, _: NodeRef) -> ses_ports::SesResult<ses_ports::FileAbout> {
+        unimplemented!("a drawing set reads whole files")
+    }
+    fn part(&self, _: &Principal, _: NodeRef, _: NodeRef, _: u64, _: u64) -> ses_ports::SesResult<Vec<u8>> {
+        unimplemented!("a drawing set reads whole files")
+    }
 }
 
 /// ADR 0064: a PDF printed through a print driver (no layers) still reads;

@@ -9,7 +9,7 @@ description = "Outside documents filed on projects, and the catalog rows project
 
 [features]
 default = []
-server = ["ses-ports/server", "dep:axum", "dep:sha2"]
+server = ["ses-ports/server", "dep:axum", "dep:futures-util"]
 client = ["ses-ports/client"]
 
 [dependencies]
@@ -17,10 +17,11 @@ ses-ports = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 minicbor = { workspace = true }
-sha2 = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }
 
 [dev-dependencies]
+ses-blobs = { workspace = true }
 ses-graph = { workspace = true }
 ses-system = { workspace = true }
 suite-project = { workspace = true, features = ["server"] }

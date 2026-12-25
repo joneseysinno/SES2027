@@ -1373,3 +1373,75 @@ fn ses_reads_answer_on_a_branch_and_leave_main_alone() {
     assert_eq!(g.edges_at(&a, Some("has")).unwrap(), vec![link]);
     assert!(g.get(&gone).unwrap().is_none(), "a merge keeps main's deletes");
 }
+
+/// Moving bytes out of records must not move the past (ADR 0196).
+#[test]
+fn a_rewrite_changes_what_it_is_told_to_and_keeps_every_past_save() {
+    use crate::keys::LedgerKey;
+    use crate::rewrite::{Outcome, rewrite};
+    let outside = tempfile::tempdir().unwrap();
+    let key = LedgerKey::create(&outside.path().join("key")).unwrap();
+    for key in [None, Some(&key)] {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || {
+            let g = GraphDb::open_with(dir.path(), key).unwrap();
+            g.declare(&[THING, OTHER]).unwrap();
+            g
+        };
+        let mut nodes = Vec::new();
+        // Three server starts: three sessions.
+        for start in 0..3 {
+            let g = open();
+            if nodes.is_empty() {
+                nodes.push(g.alloc_node(THING).unwrap());
+                nodes.extend((0..3).map(|_| g.alloc_node(OTHER).unwrap()));
+            }
+            for save in 0..5 {
+                let mut ops = vec![Op::put_test(nodes[0], &format!("hub {start} {save}")).unwrap()];
+                for part in &nodes[1..1 + save % 4] {
+                    ops.push(Op::Put { node: *part, payload: vec![b'x'; 10_000 + save], tags: Vec::new() });
+                    ops.push(Op::Link(NewEdge::new(
+                        "has",
+                        vec![Endpoint::new("whole", nodes[0]), Endpoint::new("part", *part)],
+                    )));
+                }
+                if save == 4 {
+                    ops.push(Op::Delete { node: nodes[1] });
+                }
+                g.apply(ops).unwrap();
+            }
+        }
+        let small = |node: &NodeRef, payload: &[u8]| -> GraphResult<Option<Vec<u8>>> {
+            Ok((node.space == OTHER.id).then(|| payload.len().to_string().into_bytes()))
+        };
+        let read = || {
+            let g = open();
+            let stamps: Vec<_> =
+                nodes.iter().flat_map(|n| Graph::history_claims(&g, n).unwrap()).map(|c| (c.session, c.revision)).collect();
+            (past(&g, &nodes), stamps)
+        };
+        let (mut then, stamps) = read();
+        for (payloads, _) in &mut then {
+            for (node, payload) in nodes.iter().zip(payloads) {
+                if let Some(p) = payload && let Some(new) = small(node, p).unwrap() {
+                    *p = new;
+                }
+            }
+        }
+        let Outcome::Unchanged(would) = rewrite(dir.path(), key, "big", true, small).unwrap() else { panic!() };
+        assert!(would.changed > 0 && would.after * 10 < would.before, "{would:?}");
+        assert_ne!(read().0, then, "a dry run changes nothing");
+
+        let Outcome::Done { did, kept, code } = rewrite(dir.path(), key, "big", false, small).unwrap() else { panic!() };
+        assert_eq!((did.changed, did.saves), (would.changed, 15));
+        assert!(kept.exists());
+        assert_eq!(code.is_some(), key.is_some());
+        assert_eq!(read(), (then.clone(), stamps.clone()));
+        // Work goes on, and the past stays as it was.
+        open().apply(vec![Op::put_test(nodes[0], &"after").unwrap()]).unwrap();
+        let (now, _) = read();
+        assert_eq!(now.len(), then.len() + 1);
+        let Outcome::Unchanged(none) = rewrite(dir.path(), key, "big", false, |_, _| Ok(None)).unwrap() else { panic!() };
+        assert_eq!(none.changed, 0);
+    }
+}

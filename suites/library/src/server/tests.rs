@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
+use ses_blobs::LocalBlobs;
 use ses_graph::GraphDb;
+use ses_ports::blobs::UploadId;
 use ses_ports::{
-    CatalogRead, Graph, NodeRef, Op, Principal, ProjectBasics, ProjectWork, Role, SesError,
+    CatalogRead, Graph, GraphExt as _, NodeRef, Op, Principal, ProjectBasics, ProjectWork, Role, SesError,
     SuiteMeta, spaces,
 };
 use suite_project::server::ProjectService;
 
-use super::LibraryService;
+use super::{Incoming, LibraryService, store};
 use crate::LibrarySuite;
 use crate::dto::*;
 
@@ -15,6 +17,7 @@ struct World {
     library: LibraryService,
     projects: Arc<ProjectService>,
     graph: Arc<GraphDb>,
+    blobs: Arc<LocalBlobs>,
     _dir: tempfile::TempDir,
 }
 
@@ -27,11 +30,13 @@ fn world() -> World {
     graph.declare(suite_project::ProjectSuite.spaces()).unwrap();
     graph.declare(LibrarySuite.spaces()).unwrap();
     let projects = Arc::new(ProjectService::new(graph.clone()));
-    let library = LibraryService::new(graph.clone(), projects.clone());
+    let blobs = Arc::new(LocalBlobs::open(dir.path(), None).unwrap());
+    let library = LibraryService::new(graph.clone(), projects.clone(), blobs.clone());
     World {
         library,
         projects,
         graph,
+        blobs,
         _dir: dir,
     }
 }
@@ -107,6 +112,85 @@ fn upload(
         .unwrap()
 }
 
+fn whole(w: &World, p: &Principal, doc: NodeRef) -> Vec<u8> {
+    let file = w.library.open(p, doc).unwrap();
+    w.library.read_part(&file, 0, file.size).unwrap()
+}
+
+/// The ledger's record of a file, as it is stored.
+fn blob_record(w: &World, sha: &str) -> store::BlobNode {
+    w.graph.get_record(&store::blob_id(sha)).unwrap().unwrap()
+}
+
+#[test]
+fn a_large_file_comes_in_pieces_and_its_bytes_stay_out_of_the_ledger() {
+    let w = world();
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let b = person(&w, "bea", &[Role::Engineer]);
+    let project = project(&w, &a, "ADA9");
+    let unit = ses_ports::blobs::PIECE_UNIT as usize;
+    let bytes: Vec<u8> = (0..unit * 2 + 9).map(|i| (i / 7) as u8).collect();
+
+    let sending = w.library.begin_transfer(&a, bytes.len() as u64).unwrap();
+    let id: UploadId = sending.id.parse().unwrap();
+    let now = w.library.append_transfer(&a, id, 0, &bytes[..unit]).unwrap();
+    assert_eq!(now.held, unit as u64);
+    // Nobody else can see it, add to it, stop it or claim it.
+    assert!(matches!(w.library.transfer(&b, id), Err(SesError::NotFound(_))));
+    assert!(w.library.append_transfer(&b, id, now.held, b"x").is_err());
+    w.library.cancel_transfer(&b, id).unwrap();
+    let meta = UploadMeta { filename: "tower.dwg".into(), ..UploadMeta::blank() };
+    assert!(w.library.upload_shared(&b, &meta, Incoming::Transfer(id)).is_err());
+    // A name that is refused does not cost the upload.
+    let long = UploadMeta { title: "x".repeat(300), ..meta.clone() };
+    w.library.append_transfer(&a, id, now.held, &bytes[unit..]).unwrap();
+    assert!(w.library.upload_to_project(&a, project, &long, Incoming::Transfer(id)).is_err());
+    let file = w.library.upload_to_project(&a, project, &meta, Incoming::Transfer(id)).unwrap();
+
+    assert_eq!(file.doc.byte_len, bytes.len() as u64);
+    assert_eq!(whole(&w, &a, file.doc.id), bytes);
+    let record = blob_record(&w, &file.doc.sha256);
+    assert_eq!((record.bytes, record.size), (None, Some(bytes.len() as u64)));
+    let port: &dyn ses_ports::ProjectFiles = &w.library;
+    assert_eq!(port.part(&a, project, file.doc.id, 10, 5).unwrap(), &bytes[10..15]);
+    assert_eq!(port.about(&a, project, file.doc.id).unwrap().filename, "tower.dwg");
+    assert!(port.part(&b, project, file.doc.id, 10, 5).is_err());
+    let too_large = w.library.begin_transfer(&a, crate::MAX_FILE_BYTES + 1).unwrap_err();
+    assert!(too_large.message().contains("1 GB"), "{too_large}");
+}
+
+/// The record as it was written before the file store.
+#[derive(minicbor::Encode)]
+struct OldBlobNode {
+    #[n(0)]
+    sha256: String,
+    #[n(1)]
+    media: String,
+    #[n(2)]
+    bytes: Vec<u8>,
+}
+
+#[test]
+fn a_file_the_ledger_still_holds_opens_as_before() {
+    let w = world();
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let project = project(&w, &a, "ADA8");
+    let file = upload(&w, &a, project, "old.pdf", b"from before", false, "", "");
+    let old = OldBlobNode {
+        sha256: file.doc.sha256.clone(),
+        media: "application/pdf".into(),
+        bytes: b"from before".to_vec(),
+    };
+    let node = store::blob_id(&file.doc.sha256);
+    w.graph.apply(vec![Op::put_cbor(node, &old).unwrap()]).unwrap();
+    for found in w.blobs.found().unwrap() {
+        w.blobs.delete(&found).unwrap();
+    }
+    assert_eq!(whole(&w, &a, file.doc.id), b"from before");
+    let opened = w.library.open(&a, file.doc.id).unwrap();
+    assert_eq!(w.library.read_part(&opened, 5, 100).unwrap(), b"before");
+}
+
 #[test]
 fn the_same_pdf_is_one_document_filed_on_many_projects() {
     let w = world();
@@ -158,10 +242,10 @@ fn the_same_pdf_is_one_document_filed_on_many_projects() {
         1
     );
 
-    let (name, media, opened) = w.library.open(&b, first.doc.id).unwrap();
-    assert_eq!(name, "LUS.pdf");
-    assert_eq!(media, "application/pdf");
-    assert_eq!(opened, bytes);
+    let opened = w.library.open(&b, first.doc.id).unwrap();
+    assert_eq!(opened.filename, "LUS.pdf");
+    assert_eq!(opened.media, "application/pdf");
+    assert_eq!(whole(&w, &b, first.doc.id), bytes);
 }
 
 #[test]
@@ -175,7 +259,7 @@ fn a_private_file_stays_with_the_projects_that_filed_it() {
     let file = upload(&w, &a, pa, "report.pdf", bytes, false, "soils", "site");
 
     assert!(w.library.docs(&b, "").unwrap().is_empty());
-    let err = w.library.open(&b, file.doc.id).unwrap_err();
+    let err = w.library.open(&b, file.doc.id).err().unwrap();
     assert!(matches!(err, SesError::NotFound(_)));
     let err = w
         .library
@@ -218,7 +302,7 @@ fn a_private_file_stays_with_the_projects_that_filed_it() {
         .unwrap();
     assert_eq!(filed.doc.id, file.doc.id);
     assert_eq!(w.library.files_of(&a, pa, "", "").unwrap().files.len(), 1);
-    assert_eq!(w.library.open(&b, file.doc.id).unwrap().2, bytes);
+    assert_eq!(whole(&w, &b, file.doc.id), bytes);
 }
 
 #[test]
@@ -345,9 +429,9 @@ fn products_are_what_a_project_sizes_from_and_the_file_stays_put() {
     let sizing = w.library.set_sizing(&a, thing, product.id, 0).unwrap();
     assert_eq!(sizing.product.designation, "TJI 230");
     assert_eq!(sizing.filename, "TJI.pdf");
-    let (name, _, bytes) = w.library.open(&a, sizing.product.document).unwrap();
-    assert_eq!(name, "TJI.pdf");
-    assert_eq!(bytes, b"span tables");
+    let opened = w.library.open(&a, sizing.product.document).unwrap();
+    assert_eq!(opened.filename, "TJI.pdf");
+    assert_eq!(whole(&w, &a, sizing.product.document), b"span tables");
     assert_eq!(w.library.sizing_of(thing).unwrap().unwrap().id, product.id);
 
     let err = w

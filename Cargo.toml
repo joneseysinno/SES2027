@@ -15,6 +15,7 @@ members = [
     "crates/ses-wgpu",
     "crates/ses-wgpu-web",
     "crates/ses-graph",
+    "crates/ses-blobs",
     "crates/ses-check",
     "crates/ses-calc",
     "crates/ses-figure",
@@ -117,6 +118,7 @@ ses-view = { path = "crates/ses-view" }
 ses-draw = { path = "crates/ses-draw" }
 ses-wgpu = { path = "crates/ses-wgpu" }
 ses-graph = { path = "crates/ses-graph" }
+ses-blobs = { path = "crates/ses-blobs" }
 ses-check = { path = "crates/ses-check" }
 ses-calc = { path = "crates/ses-calc" }
 ses-figure = { path = "crates/ses-figure" }
@@ -201,6 +203,12 @@ argon2 = "0.5"
 rand = "0.8"
 base64 = "0.22"
 sha2 = "0.10"
+# The file store (ses-blobs): sealed pieces, names and keys, room on the disk.
+aes-gcm = "0.10"
+blake3 = "1"
+zeroize = "1"
+fs4 = "0.13"
+futures-util = "0.3"
 subtle = "2"
 printpdf = { version = "0.7", default-features = false }
 krilla = "0.8"

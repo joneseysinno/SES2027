@@ -7,6 +7,7 @@ pub mod api;
 pub mod assets;
 pub mod auth;
 pub mod config;
+pub mod files;
 mod graph_view;
 pub mod keys;
 pub mod migrate;
@@ -17,6 +18,7 @@ use axum::middleware::from_fn_with_state;
 use axum::routing::get;
 use axum::{Json, Router};
 use ses_graph::GraphDb;
+use ses_ports::blobs::BlobStore;
 use ses_ports::{Graph, SesResult, SuiteMeta, spaces};
 use tower_http::trace::TraceLayer;
 
@@ -47,6 +49,7 @@ pub fn all_spaces() -> Vec<ses_ports::SpaceDecl> {
         spaces::SESSION,
         spaces::PERSON_PREFS,
         spaces::KIND_LIBRARY,
+        spaces::FILES_KEY,
     ];
     // Calc nodes are not a suite's: they are shared by every suite that
     // shows calculations. Things are not a suite's either (ADR 0037).
@@ -77,7 +80,12 @@ pub fn converters() -> Vec<ses_ports::migrate::Converter> {
 }
 
 /// `auth_disabled` is the development bypass; see `Config::auth_disabled`.
-pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesResult<App> {
+pub fn build(
+    graph: Arc<GraphDb>,
+    blobs: Arc<dyn BlobStore>,
+    company: Company,
+    auth_disabled: bool,
+) -> SesResult<App> {
     graph.declare(&all_spaces())?;
     let moved: Vec<_> = converters().iter().map(|c| c.space).collect();
     let left = ses_graph::migrate::json_left(graph.as_ref(), &moved)?;
@@ -208,7 +216,7 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
     // Outside documents live once. A project files a document; it does not
     // keep a second copy of the bytes.
     let library = Arc::new(
-        suite_library::server::LibraryService::new(graph.clone(), project.clone()),
+        suite_library::server::LibraryService::new(graph.clone(), project.clone(), blobs),
     );
 
     // Planning drives projects and tasks through the project suite's rules

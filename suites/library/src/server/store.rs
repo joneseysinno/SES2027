@@ -75,21 +75,6 @@ pub(super) fn kind_node(path: &str) -> NodeRef {
     )
 }
 
-pub(super) fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    hex_encode(Sha256::digest(bytes).as_slice())
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push(HEX[(byte >> 4) as usize] as char);
-        out.push(HEX[(byte & 0xf) as usize] as char);
-    }
-    out
-}
-
 pub(super) fn edge(kind: &str, ends: &[(&str, NodeRef)]) -> ses_ports::Edge {
     let new = NewEdge::new(
         kind,
@@ -134,14 +119,14 @@ pub(super) fn unlink_all(existing: &[ses_ports::Edge]) -> Vec<Op> {
     existing.iter().map(|e| Op::Unlink(e.id)).collect()
 }
 
-pub(super) fn check_size(len: usize) -> Result<(), String> {
+pub(super) fn check_size(len: u64) -> Result<(), String> {
     if len == 0 {
         return Err("The file is empty".into());
     }
     if len > crate::MAX_FILE_BYTES {
         return Err(format!(
-            "A file can be at most {} MB",
-            crate::MAX_FILE_BYTES / 1024 / 1024
+            "A file can be at most {} GB",
+            crate::MAX_FILE_BYTES >> 30
         ));
     }
     Ok(())
@@ -378,6 +363,9 @@ impl Record for DocNode {
     }
 }
 
+/// That a file is held. Its bytes are in the file store under `sha256`
+/// (ADR 0196). Records from before that hold the bytes themselves until
+/// `ses-server files move` has run.
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
 pub(super) struct BlobNode {
     #[n(0)]
@@ -385,7 +373,9 @@ pub(super) struct BlobNode {
     #[n(1)]
     pub(super) media: String,
     #[n(2)]
-    pub(super) bytes: Vec<u8>,
+    pub(super) bytes: Option<Vec<u8>>,
+    #[n(3)]
+    pub(super) size: Option<u64>,
 }
 
 impl Record for BlobNode {}

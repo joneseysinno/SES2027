@@ -1011,6 +1011,9 @@ pub(crate) fn ScanReviewScreen(
         }
         if !scan.files.is_empty() {
             p { {files_line(&scan)} }
+            if let Some(message) = not_kept(&scan) {
+                Banner { tone: Tone::Warn, message }
+            }
         }
         if !scan.facts.levels.is_empty() || !scan.facts.notes.is_empty() {
             p { {facts_line(&scan)} }
@@ -1301,12 +1304,23 @@ fn files_line(scan: &ScanDto) -> String {
                 if f.doc.is_some() {
                     ", in the project's files"
                 } else {
-                    ""
+                    ", not kept"
                 }
             )
         })
         .collect();
     format!("Read from {}.", each.join(", "))
+}
+
+/// The PDFs the project does not have, and what to do about it.
+fn not_kept(scan: &ScanDto) -> Option<String> {
+    let names: Vec<&str> = scan.files.iter().filter(|f| f.doc.is_none()).map(|f| f.name.as_str()).collect();
+    (!names.is_empty()).then(|| {
+        format!(
+            "SES read this set, but the project's files do not have {}. The project's activity says why. Add it on the Files page so the original is not lost.",
+            names.join(", ")
+        )
+    })
 }
 
 /// What the elevations and sections said, in one line.

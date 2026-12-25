@@ -21,7 +21,7 @@ use ses_ports::{GraphError, GraphResult};
 use crate::{LEDGER_DIR, storage};
 
 /// Holds a finished copy until it takes the ledger's place.
-const COPY_DIR: &str = "ledger.copy";
+pub(crate) const COPY_DIR: &str = "ledger.copy";
 const PREFIX: &str = "ses-key-1:";
 
 /// The master key, read from its file.
@@ -150,7 +150,7 @@ pub(crate) fn explain(error: EngineError) -> GraphError {
 pub(crate) fn check_no_swap_under_way(data_dir: &Path) -> GraphResult<()> {
     if !data_dir.join(LEDGER_DIR).exists() && data_dir.join(COPY_DIR).exists() {
         return Err(invalid(format!(
-            "encrypting or decrypting the ledger was interrupted at its last step; \
+            "putting a new copy of the ledger in place was interrupted at its last step; \
              run the same command again to finish it ({} holds the ledger)",
             data_dir.join(COPY_DIR).display()
         )));
@@ -166,6 +166,19 @@ fn replace(
     to: Option<&LedgerKey>,
     kept_as: &str,
 ) -> GraphResult<PathBuf> {
+    let (ledger, copy) = clear_for_copy(data_dir)?;
+    copy_database(
+        &ledger,
+        from.map(LedgerKey::encryption),
+        &copy,
+        to.map(LedgerKey::encryption),
+    )
+    .map_err(|e| invalid(format!("nothing changed: {e}")))?;
+    swap_in(data_dir, kept_as)
+}
+
+/// The ledger, and where a copy of it goes, with nothing there.
+pub(crate) fn clear_for_copy(data_dir: &Path) -> GraphResult<(PathBuf, PathBuf)> {
     let ledger = data_dir.join(LEDGER_DIR);
     if !ledger.exists() {
         return Err(invalid(format!("no database at {}", ledger.display())));
@@ -178,13 +191,12 @@ fn replace(
             std::fs::remove_dir_all(&left).map_err(storage)?;
         }
     }
-    copy_database(
-        &ledger,
-        from.map(LedgerKey::encryption),
-        &copy,
-        to.map(LedgerKey::encryption),
-    )
-    .map_err(|e| invalid(format!("nothing changed: {e}")))?;
+    Ok((ledger, copy))
+}
+
+/// Put the finished copy in the ledger's place. Returns where the old one is.
+pub(crate) fn swap_in(data_dir: &Path, kept_as: &str) -> GraphResult<PathBuf> {
+    let (ledger, copy) = (data_dir.join(LEDGER_DIR), data_dir.join(COPY_DIR));
     let time = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
@@ -199,8 +211,8 @@ fn replace(
     Ok(kept)
 }
 
-/// Finish a [`replace`] that was stopped between its two renames.
-fn finish(data_dir: &Path) -> io::Result<bool> {
+/// Finish a [`swap_in`] that was stopped between its two renames.
+pub(crate) fn finish(data_dir: &Path) -> io::Result<bool> {
     let (ledger, copy) = (data_dir.join(LEDGER_DIR), data_dir.join(COPY_DIR));
     if ledger.exists() || !copy.exists() {
         return Ok(false);

@@ -1114,6 +1114,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a"
 dependencies = [
  "generic-array",
+ "rand_core 0.6.4",
  "typenum",
 ]
 
@@ -2149,6 +2150,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
 dependencies = [
  "percent-encoding",
+]
+
+[[package]]
+name = "fs4"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8640e34b88f7652208ce9e88b1a37a2ae95227d84abec377ccd3c5cfeb141ed4"
+dependencies = [
+ "rustix",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5872,6 +5883,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-blobs"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "blake3",
+ "fs4",
+ "parking_lot",
+ "rand 0.8.8",
+ "ses-ports",
+ "sha2",
+ "tempfile",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
 name = "ses-book"
 version = "0.1.0"
 dependencies = [
@@ -6209,6 +6236,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "ses-blobs",
  "ses-book",
  "ses-calc-store",
  "ses-calcs",
@@ -6229,6 +6257,7 @@ dependencies = [
  "suite-plan",
  "suite-project",
  "tempfile",
+ "time",
  "tokio",
  "tower",
  "tower-http",
@@ -6878,13 +6907,14 @@ name = "suite-library"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "futures-util",
  "minicbor",
  "serde",
  "serde_json",
+ "ses-blobs",
  "ses-graph",
  "ses-ports",
  "ses-system",
- "sha2",
  "suite-project",
  "tempfile",
 ]

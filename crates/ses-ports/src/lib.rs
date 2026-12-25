@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod billing;
+pub mod blobs;
 pub mod building;
 pub mod catalog;
 pub mod cbor;
@@ -44,7 +45,7 @@ pub use changes::{Change, ChangesDto, Doc, DocsOf, Documents, Scope};
 pub use directory::{PersonDirectory, ProjectInfo, ProjectLookup};
 pub use error::{SesError, SesResult};
 pub use evidence::{Piece, Proof, RequestDecl, RequestTarget, SignalDecl, SignalSource, SignalState};
-pub use files::{KeptFile, NoFiles, ProjectFiles};
+pub use files::{FileAbout, KeptFile, NoFiles, ProjectFiles};
 pub use graph::{
     Edge, EdgeId, Endpoint, Graph, GraphError, GraphExt, GraphResult, Guard, HistoryClaim, NewEdge,
     Commits, Op, Record, Stamp, Derived, Tag, at_one_moment,

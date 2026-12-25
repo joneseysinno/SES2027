@@ -61,7 +61,7 @@ pub struct FileOn {
 }
 
 /// What the upload form sends besides the bytes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadMeta {
     pub filename: String,
     pub title: String,
@@ -72,6 +72,20 @@ pub struct UploadMeta {
     /// Tags on this project's filing, comma-separated.
     pub file_tags: String,
     pub note: String,
+}
+
+/// Say how large a file will be, to send it in pieces.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferStart {
+    pub size: u64,
+}
+
+/// A file on its way in. The next piece starts at `held`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferDto {
+    pub id: String,
+    pub size: u64,
+    pub held: u64,
 }
 
 /// One number typed for a product.

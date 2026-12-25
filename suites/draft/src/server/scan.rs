@@ -865,7 +865,8 @@ impl DraftService {
 
     /// Keep the PDF in the project's files, tagged "drawing set" and the
     /// project's code, and link the set to it. A file store that is missing
-    /// or refuses does not lose the read.
+    /// or refuses does not lose the read: the set shows the PDF as not kept,
+    /// and the project's activity says why.
     fn keep_pdf(&self, p: &Principal, project: NodeRef, scan: NodeRef, order: usize, file: &str, bytes: &[u8]) {
         let mut tags = vec!["drawing set".to_string()];
         if let Ok(s) = self.work.summary(project)
@@ -880,6 +881,7 @@ impl DraftService {
         };
         if let Err(e) = run() {
             tracing::warn!("drawing set PDF not kept in the project's files: {e}");
+            self.note(project, p, &format!("{file} was read, but the project's files did not keep it: {}", e.message()));
         }
     }
 

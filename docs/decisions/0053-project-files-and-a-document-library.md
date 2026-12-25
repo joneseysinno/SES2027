@@ -1,6 +1,7 @@
 # 0053 Outside documents are filed from one library
 
-Status: Accepted 2026-12-14
+Status: Accepted 2026-12-14. The bytes have since moved out of the ledger:
+[ADR 0196](0196-file-bytes-live-beside-the-ledger.md).
 
 Context: a project collects PDFs the office did not draw: manufacturer
 catalogs, soils reports, cut sheets. Some of those catalogs are used on

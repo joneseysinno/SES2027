@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use ses_ports::blobs::{BlobHash, BlobStore, StoredBlob, UploadId};
 use ses_ports::{
     CatalogProduct, CatalogQuantity, CatalogRead, Graph, GraphExt, NodeRef,
     Op, Principal, ProjectAccess, ProjectWork, Role, SesError, SesResult, now_ms, spaces,
@@ -21,27 +22,103 @@ use crate::kinds;
 pub struct LibraryService {
     pub(super) graph: Arc<dyn Graph>,
     work: Arc<dyn ProjectWork>,
+    blobs: Arc<dyn BlobStore>,
+}
+
+/// Where the bytes of a new file come from.
+pub enum Incoming {
+    Bytes(Vec<u8>),
+    /// Sent in pieces before, with [`LibraryService::append_transfer`].
+    Transfer(UploadId),
+}
+
+impl From<Vec<u8>> for Incoming {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self::Bytes(bytes)
+    }
+}
+
+/// A document someone may read, ready to be read in parts.
+pub struct OpenFile {
+    pub filename: String,
+    pub media: String,
+    pub sha256: String,
+    pub size: u64,
+    held: Held,
+}
+
+enum Held {
+    Store(BlobHash),
+    /// A record from before the file store.
+    Ledger(Vec<u8>),
 }
 
 impl LibraryService {
-    pub fn new(graph: Arc<dyn Graph>, work: Arc<dyn ProjectWork>) -> Self {
-        Self {
-            graph,
-            work,
+    pub fn new(graph: Arc<dyn Graph>, work: Arc<dyn ProjectWork>, blobs: Arc<dyn BlobStore>) -> Self {
+        Self { graph, work, blobs }
+    }
+
+    /// Begin to send a file in pieces.
+    pub fn begin_transfer(&self, p: &Principal, size: u64) -> SesResult<TransferDto> {
+        store::check_size(size).map_err(invalid)?;
+        let id = self.blobs.begin(&p.person.to_string(), size)?;
+        Ok(TransferDto { id: id.to_string(), size, held: 0 })
+    }
+
+    pub fn transfer(&self, p: &Principal, id: UploadId) -> SesResult<TransferDto> {
+        let state = self.blobs.upload(id)?;
+        if state.owner != p.person.to_string() {
+            return Err(SesError::NotFound("That upload is not here".into()));
+        }
+        Ok(TransferDto { id: id.to_string(), size: state.size, held: state.held })
+    }
+
+    pub fn append_transfer(&self, p: &Principal, id: UploadId, offset: u64, piece: &[u8]) -> SesResult<TransferDto> {
+        self.transfer(p, id)?;
+        let state = self.blobs.append(id, offset, piece)?;
+        Ok(TransferDto { id: id.to_string(), size: state.size, held: state.held })
+    }
+
+    pub fn cancel_transfer(&self, p: &Principal, id: UploadId) -> SesResult<()> {
+        match self.transfer(p, id) {
+            // Gone already, or never theirs: the same answer either way.
+            Err(SesError::NotFound(_)) => Ok(()),
+            Err(e) => Err(e),
+            Ok(_) => self.blobs.cancel(id),
         }
     }
 
+    /// Put the bytes in the file store. Nothing in the ledger names them
+    /// yet, so a stop here leaves a file nobody uses and loses nothing.
+    /// Never call this with the graph's command lock held: a large file
+    /// would hold up everybody's saves.
+    fn store_bytes(&self, p: &Principal, from: Incoming) -> SesResult<StoredBlob> {
+        match from {
+            Incoming::Bytes(bytes) => {
+                store::check_size(bytes.len() as u64).map_err(invalid)?;
+                self.blobs.put(&p.person.to_string(), &bytes)
+            }
+            Incoming::Transfer(id) => {
+                self.transfer(p, id)?;
+                self.blobs.finish(id)
+            }
+        }
+    }
 
     pub fn upload_to_project(
         &self,
         p: &Principal,
         project: NodeRef,
         meta: &UploadMeta,
-        bytes: Vec<u8>,
+        from: impl Into<Incoming>,
     ) -> SesResult<ProjectFile> {
         self.work_project(p, project)?;
+        let named = Named::of(meta)?;
+        store::tags_of(&meta.file_tags).map_err(invalid)?;
+        store::clean_note(&meta.note).map_err(invalid)?;
+        let stored = self.store_bytes(p, from.into())?;
         let _lock = self.graph.command();
-        let doc = self.ensure_doc(p, meta, bytes)?;
+        let doc = self.ensure_doc(p, named, stored)?;
         let id = self.write_filing(project, doc, &meta.file_tags, &meta.note, None)?;
         drop(_lock);
         self.file_dto(p, id)
@@ -52,17 +129,17 @@ impl LibraryService {
         &self,
         p: &Principal,
         meta: &UploadMeta,
-        bytes: Vec<u8>,
+        from: impl Into<Incoming>,
     ) -> SesResult<DocDto> {
         if !Self::can_keep(p) {
             return Err(SesError::Forbidden(
                 "Only an engineer, drafter, or admin can add a catalog document".into(),
             ));
         }
-        let mut meta = meta.clone();
-        meta.shared = true;
+        let named = Named { shared: true, ..Named::of(meta)? };
+        let stored = self.store_bytes(p, from.into())?;
         let _lock = self.graph.command();
-        let doc = self.ensure_doc(p, &meta, bytes)?;
+        let doc = self.ensure_doc(p, named, stored)?;
         drop(_lock);
         self.doc_dto(p, doc)
     }
@@ -219,8 +296,8 @@ impl LibraryService {
         self.doc_dto(p, id)
     }
 
-    /// The original bytes, the filename, and the media type.
-    pub fn open(&self, p: &Principal, id: NodeRef) -> SesResult<(String, String, Vec<u8>)> {
+    /// The original, to be read in parts with [`Self::read_part`].
+    pub fn open(&self, p: &Principal, id: NodeRef) -> SesResult<OpenFile> {
         let doc = self.require_doc(p, id)?;
         let blob = self
             .graph
@@ -230,7 +307,29 @@ impl LibraryService {
             .graph
             .get_record(&blob)?
             .ok_or_else(|| SesError::NotFound("That document has no file".into()))?;
-        Ok((doc.filename, doc.media, stored.bytes))
+        let held = match stored.bytes {
+            Some(bytes) => Held::Ledger(bytes),
+            None => Held::Store(stored.sha256.parse()?),
+        };
+        Ok(OpenFile {
+            filename: doc.filename,
+            media: doc.media,
+            sha256: doc.sha256,
+            size: doc.byte_len,
+            held,
+        })
+    }
+
+    /// `len` bytes from `offset`, fewer at the end.
+    pub fn read_part(&self, file: &OpenFile, offset: u64, len: u64) -> SesResult<Vec<u8>> {
+        match &file.held {
+            Held::Store(hash) => self.blobs.read(hash, offset, len),
+            Held::Ledger(bytes) => {
+                let from = offset.min(bytes.len() as u64);
+                let to = offset.saturating_add(len).min(bytes.len() as u64);
+                Ok(bytes[from as usize..to as usize].to_vec())
+            }
+        }
     }
 
     pub fn products_of_doc(&self, p: &Principal, doc: NodeRef) -> SesResult<Vec<CatalogProduct>> {
@@ -381,14 +480,11 @@ impl LibraryService {
         Ok(())
     }
 
-    fn ensure_doc(&self, p: &Principal, meta: &UploadMeta, bytes: Vec<u8>) -> SesResult<NodeRef> {
-        store::check_size(bytes.len()).map_err(invalid)?;
-        let filename = store::clean_filename(&meta.filename);
-        let title = store::clean_title(&meta.title, &filename).map_err(invalid)?;
-        let media = store::clean_media(&meta.media);
-        let tags = store::tags_of(&meta.tags).map_err(invalid)?;
-        let byte_len = bytes.len() as u64;
-        let sha = store::sha256_hex(&bytes);
+    /// The record of a stored file, and its document. Quick: the bytes are
+    /// in the store already.
+    fn ensure_doc(&self, p: &Principal, named: Named, stored: StoredBlob) -> SesResult<NodeRef> {
+        let Named { title, filename, media, tags, shared } = named;
+        let sha = stored.hash.to_string();
         let blob = store::blob_id(&sha);
         if self.graph.version(&blob)? == 0 {
             self.graph.apply(vec![Op::put_record(
@@ -396,7 +492,8 @@ impl LibraryService {
                 &BlobNode {
                     sha256: sha.clone(),
                     media: media.clone(),
-                    bytes,
+                    bytes: None,
+                    size: Some(stored.size),
                 },
             )?])?;
         }
@@ -406,9 +503,9 @@ impl LibraryService {
                 title,
                 filename,
                 media,
-                byte_len,
+                byte_len: stored.size,
                 sha256: sha,
-                shared: meta.shared,
+                shared,
                 tags,
                 added_at: now_ms(),
             };
@@ -872,6 +969,28 @@ fn invalid(message: String) -> SesError {
 
 /// Other suites keep the files they are handed here (a drawing set read
 /// into finds shows in the project's files too).
+/// What a new document is called, checked before its bytes are taken in.
+struct Named {
+    title: String,
+    filename: String,
+    media: String,
+    tags: Vec<String>,
+    shared: bool,
+}
+
+impl Named {
+    fn of(meta: &UploadMeta) -> SesResult<Self> {
+        let filename = store::clean_filename(&meta.filename);
+        Ok(Self {
+            title: store::clean_title(&meta.title, &filename).map_err(invalid)?,
+            media: store::clean_media(&meta.media),
+            tags: store::tags_of(&meta.tags).map_err(invalid)?,
+            shared: meta.shared,
+            filename,
+        })
+    }
+}
+
 impl ses_ports::ProjectFiles for LibraryService {
     fn keep(
         &self,
@@ -900,6 +1019,16 @@ impl ses_ports::ProjectFiles for LibraryService {
     }
 
     fn bytes(&self, p: &Principal, _project: NodeRef, doc: NodeRef) -> SesResult<Vec<u8>> {
-        self.open(p, doc).map(|(_, _, b)| b)
+        let file = self.open(p, doc)?;
+        self.read_part(&file, 0, file.size)
+    }
+
+    fn about(&self, p: &Principal, _project: NodeRef, doc: NodeRef) -> SesResult<ses_ports::FileAbout> {
+        let OpenFile { filename, media, size, sha256, .. } = self.open(p, doc)?;
+        Ok(ses_ports::FileAbout { filename, media, size, sha256 })
+    }
+
+    fn part(&self, p: &Principal, _project: NodeRef, doc: NodeRef, offset: u64, len: u64) -> SesResult<Vec<u8>> {
+        self.read_part(&self.open(p, doc)?, offset, len)
     }
 }
