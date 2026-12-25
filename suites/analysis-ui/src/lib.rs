@@ -14,6 +14,7 @@ mod foundation;
 mod framing_panel;
 mod building_criteria;
 mod geometry_criteria;
+mod pictured;
 mod parts_editor;
 mod groups;
 mod history;
