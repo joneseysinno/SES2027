@@ -1,4 +1,4 @@
-//! The usual CAD edits on what is drawn in the 3D model (ADR 0200): mirror,
+//! The usual CAD edits on what is drawn in the 3D model (ADR 0202): mirror,
 //! array and offset make copies, align moves, trim and extend stretch. Each
 //! is one edit: one step to undo, and one read of what now touches what.
 //!

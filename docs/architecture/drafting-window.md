@@ -65,7 +65,7 @@ in `commands.rs`, their tools and panels in `built.rs`. Inside one the path is
 | Keep the box round it | `built::fit`, from every save of its document |
 | Whether a kind has its own document | `drawn::is_built` |
 
-## Mirror, array, offset, align, trim and extend (ADR 0200)
+## Mirror, array, offset, align, trim and extend (ADR 0202)
 
 One route does them all: `POST /projects/{id}/drawn/edit` with an `Edit`
 (`Service::edit_drawn`, `draft/src/server/edits.rs`). Each is one undo step.

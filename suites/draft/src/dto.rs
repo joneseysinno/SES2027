@@ -1015,7 +1015,7 @@ pub enum Way {
     Up,
 }
 
-/// One of the usual CAD edits, on what is drawn in the model (ADR 0200).
+/// One of the usual CAD edits, on what is drawn in the model (ADR 0202).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "edit", rename_all = "snake_case")]
 pub enum Edit {

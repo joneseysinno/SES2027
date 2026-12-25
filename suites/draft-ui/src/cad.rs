@@ -1,4 +1,4 @@
-//! The usual CAD edits in the 3D window (ADR 0200): mirror, array, offset,
+//! The usual CAD edits in the 3D window (ADR 0202): mirror, array, offset,
 //! align, trim and extend. Each opens a bar over the model that says what to
 //! click and holds the few choices there are; the window sends it.
 

@@ -4809,7 +4809,7 @@ mod built {
     }
 }
 
-/// Mirror, array, align, trim and extend (ADR 0200).
+/// Mirror, array, align, trim and extend (ADR 0202).
 mod edits {
     use super::*;
     use crate::drawn::openings;

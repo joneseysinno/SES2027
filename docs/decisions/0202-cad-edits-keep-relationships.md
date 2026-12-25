@@ -1,4 +1,4 @@
-# 0200 The usual CAD edits work on what is drawn, and store no positions of their own
+# 0202 The usual CAD edits work on what is drawn, and store no positions of their own
 
 Status: Proposed 2026-12-25 (aj, 2026-12-24: one 3D window, with the commands a full CAD needs). Extends 0095, 0110, 0177, 0187, 0188 and 0196.
 

@@ -1,4 +1,4 @@
-//! Where the usual CAD edits leave a drawn thing (ADR 0200): mirrored,
+//! Where the usual CAD edits leave a drawn thing (ADR 0202): mirrored,
 //! repeated, lined up, cut back or stretched to another. Everything here is
 //! in the model's frame, in quanta; [`seat`] turns the answer back into a
 //! place on a face, so what is stored is still a relationship.
