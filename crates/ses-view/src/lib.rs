@@ -57,7 +57,7 @@ pub use lvec::LVec3;
 pub use make::{DrawPlane, Made, Outline, RelMode, Seg, Tool};
 pub use pick::{BoxField, Field, Hit, PartRef};
 pub use readout::Readout;
-pub use scene::{About, Level, Node, Piece, Pocket, Prim, Scene, SceneLink, ScenePick, Section2, Tone};
+pub use scene::{About, Kept, Level, Node, Piece, Pocket, Prim, Scene, SceneLink, ScenePick, Section2, Tone};
 pub use sixdof::SixDof;
 pub use snap::{Candidate, FaceRef, Proposal, SnapKind};
 

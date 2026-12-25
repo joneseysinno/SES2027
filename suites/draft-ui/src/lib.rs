@@ -9,7 +9,9 @@
 
 mod building;
 mod canvas_view;
+mod commands;
 mod design_panel;
+mod docks;
 mod drafting;
 mod drawn_panel;
 mod detail_art;
@@ -19,6 +21,7 @@ mod learn;
 mod library;
 mod library_panel;
 mod ledger;
+mod nest;
 mod node_card;
 mod node_editor;
 mod graph_panel;

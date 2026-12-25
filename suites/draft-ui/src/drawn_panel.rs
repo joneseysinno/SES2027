@@ -1,7 +1,7 @@
-//! What is in the drawn model (ADR 0086, 0088), the library's last tab: its
-//! levels, the drawing sets it can read, what is drawn so far and what the
-//! picked thing is. Members are never edited here: they come from the
-//! prototype's values.
+//! What the drawn model knows of itself (ADR 0086, 0088), a part at a time
+//! for the 3D window's docks (ADR 0187): its levels, the drawing sets it can
+//! read, the sheets hung in it, the picked thing, and where things meet.
+//! Members are never edited here: they come from the prototype's values.
 //!
 //! Junctions (ADR 0089) are where two drawn things' ports touch; each
 //! lists the library's details that fit, and one click joins them.
@@ -18,13 +18,33 @@ fn feet(inches: f64) -> String {
         .format(ses_units::Length::from_in_f64(inches))
 }
 
+/// Which part a dock shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    Levels,
+    /// Read a PDF set, and propose one into the model.
+    Sets,
+    /// The sheets hung in the model.
+    Sheets,
+    /// The picked thing.
+    Thing,
+    /// Where drawn things meet, and what joins them.
+    Joints,
+}
+
+/// The file box "Read a PDF" opens.
+pub(crate) const PDF_INPUT: &str = "dw3-read-pdf";
+
 #[component]
 pub fn DrawnPanel(
+    part: Part,
     project: String,
     drawn: Option<DrawnDto>,
     /// The level the window draws on.
+    #[props(default)]
     active: Option<String>,
     /// A level picked to draw on.
+    #[props(default)]
     on_level: EventHandler<String>,
     /// A level was added: reload the model and the scene.
     on_changed: EventHandler<()>,
@@ -37,20 +57,21 @@ pub fn DrawnPanel(
     /// The sets' sheets hung in the model (ADR 0103).
     #[props(default)]
     sheets: Vec<SheetDto>,
+    /// A PDF is being read into the model.
+    #[props(default)]
+    reading: bool,
+    /// What reading it had to say.
+    #[props(default)]
+    read_notes: Vec<String>,
     /// Look square at a hung sheet.
+    #[props(default)]
     on_look: EventHandler<SheetDto>,
 ) -> Element {
     let api = use_api();
     let action = use_action();
     let mut name = use_signal(String::new);
-    // The drawn thing whose properties show: picked in the list, or in the window.
-    let mut chosen: Signal<Option<String>> = use_signal(|| None);
-    let picked_thing = picked.clone();
-    use_effect(use_reactive!(|picked_thing| {
-        if !picked_thing.is_empty() {
-            chosen.set(Some(picked_thing));
-        }
-    }));
+    // The drawn thing whose properties show.
+    let chosen = || Some(picked.clone()).filter(|p| !p.is_empty());
     let mut elevation = use_signal(String::new);
     let revision = drawn.as_ref().map(|d| d.revision).unwrap_or(0);
     let levels = drawn.as_ref().map(|d| d.levels.clone()).unwrap_or_default();
@@ -76,9 +97,6 @@ pub fn DrawnPanel(
     let project_id = project.clone();
     let join_api = api.clone();
     let cut_api = api.clone();
-    let sheet_api = api.clone();
-    let nothing_drawn = things.is_empty();
-    let (can_undo, can_redo) = drawn.as_ref().map(|d| (d.undo, d.redo)).unwrap_or((0, 0));
     // Undo (back = true) or redo the last edit (ADR 0094).
     let step = {
         let api = api.clone();
@@ -97,52 +115,15 @@ pub fn DrawnPanel(
             });
         }
     };
-    let step_key = step.clone();
-    let step_undo = step.clone();
-    let step_redo = step;
-    let mut sheet_note: Signal<Option<String>> = use_signal(|| None);
+    let step_key = step;
     // What the last proposal had to say (ADR 0096).
     let mut propose_notes: Signal<Vec<String>> = use_signal(Vec::new);
     let propose_api = api.clone();
-    let check_api = api.clone();
     let top_check_api = api.clone();
     let link_api = api.clone();
     let move_api = api.clone();
     // How far a sheet's nudge buttons move it, typed (inches).
     let mut nudge = use_signal(|| "12".to_string());
-    // Read one PDF or several straight into the model (ADR 0103): the
-    // first makes a set, the rest are read into it, then it is proposed.
-    let pid_now = use_signal(|| project.clone());
-    let read_api = api.clone();
-    let read_files = use_callback(move |files: Vec<dioxus::html::FileData>| {
-        if files.is_empty() {
-            return;
-        }
-        let Ok(pid) = pid_now.peek().parse::<NodeRef>() else { return };
-        let api = read_api.clone();
-        action.run(async move {
-            let mut id = None;
-            for file in files {
-                let fname = file.name();
-                let bytes = file.read_bytes().await.map_err(|e| ses_ui::ApiError { status: 0, message: format!("Could not read {fname}: {e}") })?;
-                match id {
-                    None => {
-                        let set = fname.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
-                        id = Some(client::create_scan_from(&api, pid, &set, &fname, bytes.to_vec(), Default::default()).await?.summary.id);
-                    }
-                    Some(i) => {
-                        client::add_pdf(&api, i, None, &fname, bytes.to_vec(), Default::default()).await?;
-                    }
-                }
-            }
-            let Some(scan) = id else { return Ok(()) };
-            let d = client::drawn_model(&api, pid).await?;
-            let d = client::propose_scan(&api, pid, &ProposeRequest { revision: d.revision, scan }).await?;
-            propose_notes.set(d.notes);
-            on_changed.call(());
-            Ok(())
-        });
-    });
     let unchecked = things.iter().filter(|t| t.proposed.as_deref() == Some("unchecked")).count();
     // The section shown, with the junction it was cut at.
     let mut shown: Signal<Option<(String, SectionDto)>> = use_signal(|| None);
@@ -198,18 +179,7 @@ pub fn DrawnPanel(
                     _ => {}
                 }
             },
-            div { class: "dw3-undo",
-                button { class: "dw-chip", title: "Take back your last edit (Ctrl+Z)",
-                    disabled: action.busy() || can_undo == 0,
-                    onclick: move |_| step_undo(true),
-                    "↶ Undo ({can_undo})"
-                }
-                button { class: "dw-chip", title: "Put back what you undid (Ctrl+Y)",
-                    disabled: action.busy() || can_redo == 0,
-                    onclick: move |_| step_redo(false),
-                    "↷ Redo ({can_redo})"
-                }
-            }
+            if part == Part::Levels {
             h4 { "Levels (from the drawing)" }
             if tops.is_empty() {
                 p { class: "dw3-note", "Nothing drawn yet. Draw anywhere: levels are read from the tops of what you draw." }
@@ -263,16 +233,20 @@ pub fn DrawnPanel(
                 ses_ui::EngineerInput { compact: true, placeholder: "0, or 9'-1 1/8\"", text: elevation(), on_text: move |t: String| elevation.set(t) }
             }
             button { class: "dw-chip", disabled: action.busy(), onclick: add, "+ Add reference plane" }
+            }
             {action.error()}
 
-            h4 { "From drawing sets" }
+            if part == Part::Sets {
+            p { class: "dw3-note", "A set of PDFs hangs in the model where its sheets belong, and what it shows is proposed for you to check." }
             div { class: "dw3-undo",
-                label { class: "dw-chip sc-add",
+                label { class: "dw-chip sc-add", r#for: PDF_INPUT,
                     title: "Read a PDF set (or several PDFs of one set: plans, elevations, a structural set) and propose its walls and floors into this model. Its sheets hang in the model where they belong.",
                     "Read a PDF set here"
-                    input { r#type: "file", accept: ".pdf", multiple: true, style: "display:none", onchange: move |e| read_files.call(e.files()) }
                 }
-                if action.busy() { span { class: "dw3-note", "Reading…" } }
+                if reading { span { class: "dw3-note", "Reading…" } }
+            }
+            for n in read_notes.iter() {
+                div { class: "dw3-note", "{n}" }
             }
             for (sid, sname) in sets.iter().cloned() {
                 div { key: "{sid}", class: "dw3-row",
@@ -304,7 +278,11 @@ pub fn DrawnPanel(
             if unchecked > 0 {
                 p { class: "dw3-note", "{unchecked} proposed things to check: ✓ if right, ✗ if not there." }
             }
-            if !sheets.is_empty() {
+            }
+            if part == Part::Sheets {
+            if sheets.is_empty() {
+                p { class: "dw3-note", "No sheets yet. Read a PDF set and its plans and elevations hang here." }
+            } else {
                 h4 { "Sheets in the model" }
                 p { class: "dw3-note", "Each sheet hangs where it belongs: a plan on its level, an elevation on the plan edge it looks at. Nudge one if it sits off; it stays relative to what it hangs from." }
                 div { class: "dw3-row",
@@ -347,10 +325,8 @@ pub fn DrawnPanel(
                 }
             }
 
-            h4 { "Drawn" }
-            if things.is_empty() {
-                p { class: "dw3-note", "Nothing drawn yet." }
             }
+            if part == Part::Thing {
             // A proposed thing picked in the window is checked right here,
             // where it is seen in place (ADR 0103).
             if let Some(t) = chosen().and_then(|c| things.iter().find(|t| t.id == c && t.proposed.as_deref() == Some("unchecked")).cloned()) {
@@ -443,65 +419,10 @@ pub fn DrawnPanel(
             if let Some(c) = chosen().filter(|c| things.iter().any(|t| &t.id == c && t.proto.is_some())) {
                 crate::thing_panel::ThingPanel { project: project_id.clone(), sheet_sizes: things.iter().any(|t| t.id == c && t.verified.as_ref().is_some_and(|v| !v.sheets.is_empty())), corners: things.iter().find(|t| t.id == c).and_then(|t| t.corners.clone()), check: things.iter().find(|t| t.id == c).and_then(|t| t.check.clone()), hardware: drawn.as_ref().and_then(|d| d.hardware.iter().find(|h| h.connection == c).cloned()), thing: c, revision, on_changed: move |_| on_changed.call(()) }
             }
-            for t in things.iter().cloned() {
-                div { key: "{t.id}", class: "dw3-part",
-                    onclick: {
-                        let id = t.id.clone();
-                        move |_| chosen.set(Some(id.clone()))
-                    },
-                    div { class: "dw3-head",
-                        strong { "{t.name}" }
-                        span { class: "dw3-note", "{t.members} members" }
-                    }
-                    if let Some(p) = &t.proto {
-                        div { class: "dw3-note", "from {p}" }
-                    }
-                    if let Some(v) = &t.verified {
-                        div { class: if v.again.is_some() { "dw3-flag" } else { "dw3-note" },
-                            if v.again.is_some() { "verified, look again" } else { "✓ verified" }
-                        }
-                    }
-                    if !t.systems.is_empty() {
-                        div { class: "dw3-note", "in {crate::systems_panel::words(&t.systems)}" }
-                    }
-                    if let (Some(st), Some(from)) = (&t.proposed, &t.proposed_from) {
-                        div { class: "dw3-row",
-                            span { class: if st == "unchecked" { "dw3-flag" } else { "dw3-note" }, "{from} ({st})" }
-                            if st == "unchecked" {
-                                span {
-                                    for (right, label, tip) in [(true, "✓", "Right: keep it and mark its find checked"), (false, "✗", "Not there: take it out and reject its find")] {
-                                        button { class: "dw-chip", title: tip,
-                                            disabled: action.busy(),
-                                            onclick: {
-                                                let api = check_api.clone();
-                                                let project = project_id.clone();
-                                                let id = t.id.clone();
-                                                move |e: MouseEvent| {
-                                                    e.stop_propagation();
-                                                    let Ok(pid) = project.parse::<NodeRef>() else { return };
-                                                    let api = api.clone();
-                                                    let id = id.clone();
-                                                    action.run(async move {
-                                                        client::check_proposed(&api, pid, &id, &CheckProposedRequest { revision, right }).await?;
-                                                        on_changed.call(());
-                                                        Ok(())
-                                                    });
-                                                }
-                                            },
-                                            "{label}"
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    for f in t.flags.iter() {
-                        div { class: "dw3-flag", "{f}" }
-                    }
-                }
             }
 
-            h4 { "Junctions ({joined} of {junctions.len()} joined)" }
+            if part == Part::Joints {
+            h4 { "Joints ({joined} of {junctions.len()} joined)" }
             if junctions.is_empty() {
                 p { class: "dw3-note", "Where drawn things touch (a floor on a wall's top, two walls at a corner), the details that fit show here." }
             }
@@ -589,30 +510,6 @@ pub fn DrawnPanel(
                 }
             }
 
-            h4 { "Sheet" }
-            p { class: "dw3-note", "S1: the framing plan of the highest level, a detail for each kind of joined junction, the checks and the notes, in one PDF." }
-            {
-                let api = sheet_api.clone();
-                let project = project_id.clone();
-                rsx! {
-                    button { class: "dw-chip",
-                        disabled: action.busy() || nothing_drawn,
-                        onclick: move |_| {
-                            let Ok(pid) = project.parse::<NodeRef>() else { return };
-                            let api = api.clone();
-                            action.run(async move {
-                                let bytes = client::sheet_pdf(&api, pid).await?;
-                                let saved = ses_ui::files::save_and_open("SES Sheets", "S1.pdf", &bytes).map_err(anyhow_like)?;
-                                sheet_note.set(Some(format!("Saved {}", saved.display())));
-                                Ok(())
-                            });
-                        },
-                        "Print sheet (PDF)"
-                    }
-                    if let Some(n) = sheet_note() {
-                        div { class: "dw3-note", "{n}" }
-                    }
-                }
             }
         }
     }

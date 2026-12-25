@@ -51,17 +51,14 @@ pub enum Shelf {
     Details,
     /// Kept cameras.
     Views,
-    /// What is in the model so far.
-    Model,
 }
 
-const SHELVES: [(Shelf, &str); 6] = [
+const SHELVES: [(Shelf, &str); 5] = [
     (Shelf::Profiles, "Profiles"),
     (Shelf::Members, "Members"),
     (Shelf::Assemblies, "Assemblies"),
     (Shelf::Details, "Details"),
     (Shelf::Views, "Views"),
-    (Shelf::Model, "Model"),
 ];
 
 /// Which sections are on a shelf.
@@ -114,6 +111,12 @@ pub struct Taken {
     /// What the opening tool places, for a door or window. The window adds
     /// the walls.
     pub opening: Option<Opening>,
+}
+
+/// The generic one with this id, as taken off its shelf.
+pub(crate) fn generic(id: &str) -> Option<Taken> {
+    let (id, label, tool, hint) = GENERIC.into_iter().find(|g| g.0 == id)?;
+    Some(Taken { proto: id.into(), label: label.into(), tool, hint, opening: None })
 }
 
 /// The pictures after [`GENERIC`]'s: a door, a window, a plain opening.
@@ -667,7 +670,7 @@ fn Views(pulled: Drawing, disabled: bool, on_edit: EventHandler<Edit>, on_view: 
     let mut fitted = pulled;
     fitted.fit();
     rsx! {
-        button { class: "dw-chip", disabled, onclick: move |_| on_view.call(ViewAsk::Keep(None)), "Keep this view (V)" }
+        button { class: "dw-chip", disabled, onclick: move |_| on_view.call(ViewAsk::Keep(None)), "Keep this view" }
         p { class: "dw3-note", "A view is held to what is in the middle of the picture. When that moves, the view goes along." }
         for v in fitted.views.clone() {
             KeptView { key: "{v.id}", view: v, pulled: fitted.clone(), disabled, on_edit, on_view }
@@ -708,8 +711,7 @@ async fn join_all(api: &ses_ui::ApiClient, project: NodeRef, detail: &str) -> Re
     Ok(())
 }
 
-/// The shelves, and the one open. The children are the last tab's content; a
-/// drawing outside the model has only profiles and details.
+/// The shelves, and the one open.
 #[component]
 pub fn Library(
     project: String,
@@ -736,13 +738,13 @@ pub fn Library(
     /// Look at a piece.
     on_focus: EventHandler<String>,
     on_changed: EventHandler<()>,
-    /// Something was picked in the window: show what it is.
+    /// The shelf open.
     show: Signal<Shelf>,
-    children: Element,
+    /// Which shelves there are here, in order.
+    shelves: Vec<Shelf>,
 ) -> Element {
     let mut show = show;
-    let shelved_here = move |s: Shelf| in_model || matches!(s, Shelf::Profiles | Shelf::Details | Shelf::Views);
-    let open = if shelved_here(show()) { show() } else { Shelf::Profiles };
+    let open = if shelves.contains(&show()) { show() } else { shelves.first().copied().unwrap_or(Shelf::Profiles) };
     let own: Vec<(usize, Taken, String)> = protos
         .iter()
         .filter(|p| !p.connection && !p.id.starts_with("generic/"))
@@ -756,9 +758,11 @@ pub fn Library(
         style { {ART_CSS} }
         style { {crate::hardware_panel::HARDWARE_CSS} }
         div { class: "dw3-side",
-            div { class: "lib-tabs",
-                for (s, label) in SHELVES.into_iter().filter(|(s, _)| shelved_here(*s)) {
-                    button { key: "{label}", class: if open == s { "on" } else { "" }, onclick: move |_| show.set(s), "{label}" }
+            if shelves.len() > 1 {
+                div { class: "lib-tabs",
+                    for (s, label) in SHELVES.into_iter().filter(|(s, _)| shelves.contains(s)) {
+                        button { key: "{label}", class: if open == s { "on" } else { "" }, onclick: move |_| show.set(s), "{label}" }
+                    }
                 }
             }
             match open {
@@ -810,7 +814,6 @@ pub fn Library(
                 Shelf::Views => rsx! {
                     Views { pulled: pulled.clone().unwrap_or_default(), disabled: !ready, on_edit, on_view }
                 },
-                Shelf::Model => children,
             }
         }
     }

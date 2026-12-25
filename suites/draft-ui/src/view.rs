@@ -14,13 +14,14 @@ use ses_ports::NodeRef;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DraftView {
-    /// The building's sheets (the drafting home).
+    /// The building's sheets, from before the model was drawn in 3D. Kept,
+    /// and out of the project tree (ADR 0187).
     Sheets,
     /// Read a PDF drawing set.
     Read,
     /// The building in the 3D window.
     Building,
-    /// The model drawn from library prototypes on levels.
+    /// The model: everything drawn, in one window (the drafting home).
     Model,
     /// What a read drawing set built, in the 3D window.
     Set(NodeRef),
@@ -71,10 +72,10 @@ impl FromStr for DraftView {
     fn from_str(s: &str) -> Result<Self, ()> {
         let node = |rest: &str| rest.parse::<NodeRef>().map_err(|_| ());
         Ok(match s {
-            "" | "sheets" => Self::Sheets,
+            "sheets" => Self::Sheets,
             "read" => Self::Read,
             "building" => Self::Building,
-            "model" => Self::Model,
+            "" | "model" => Self::Model,
             "assemblies" => Self::Assemblies,
             _ => {
                 if let Some(r) = s.strip_prefix("set-") {

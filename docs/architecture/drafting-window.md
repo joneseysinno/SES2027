@@ -22,6 +22,19 @@ Rules:
 * Keep `ses-view` free of GPU and UI crates so it stays testable and
   reusable by a native window.
 
+## The docks over it (ADR 0187)
+
+| Need | Use |
+| --- | --- |
+| Add a command | one line in `draft-ui/src/commands.rs` (`CMDS`) and one arm of `run` in `window.rs`; the dock, wheel, search and full list follow |
+| What is at hand | `commands::at_hand(tree, held)`: seven codes, in the dock's order and round the wheel from the top |
+| What a list holds | `nest::groups(tree, things, pulled)`; `nest::role` says what a thing is |
+| What a click means | `nest::meant`: the thing, or the member while members are open or one assembly is gone into |
+| Show only some of it | `win.show_only(json keys)` (an empty list for all); `Controls::only`, `Scene::kept`, `Scene::visible_of` |
+| Pick without moving the camera | `win.pick(key)`; `win.focus(key)` also goes there |
+| Icons, lists, dock, wheel, search | `draft-ui/src/docks.rs`: these show and ask, the window does |
+| Keys and touch over it | `DOCK_JS` in `window.rs`: Alt+1 to 8, Ctrl+K, two letters, Enter again, hold for the wheel |
+
 ## Drawing it (ADR 0025)
 
 | Need | Use |
@@ -34,7 +47,7 @@ Rules:
 | The second camera | `Controls::glass`, `glass_view()`; `Renderer::render_glass` with its own instances and lines set, then the window's |
 | The best angle | `ses_view::best_angle(scene, drawn, &Subject, from, size)` |
 | Draw to memory | `ses_wgpu::Offscreen::render(size, &frame, bg)` returns RGBA8 |
-| In the desktop app | `suite_draft_ui::DraftWindow { project }` ("Drafting window (preview)" tab; Building or one field assembly) |
+| In the desktop app | `suite_draft_ui::DraftWindow { project, view }`; the model is Drafting's home |
 
 ## Drawing by pulling (ADR 0128)
 

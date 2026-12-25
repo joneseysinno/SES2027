@@ -11,6 +11,8 @@
 //! floor's joists fold into the floor's slab when they would be thinner
 //! than a couple of pixels). Zooming out hides inner levels.
 
+use std::collections::BTreeSet;
+
 use glam::{DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use ses_units::Length;
@@ -237,6 +239,15 @@ pub struct SceneLink {
 
 fn up_z() -> [f64; 3] {
     [0.0, 0.0, 1.0]
+}
+
+/// Whether a node is drawn while only some of the scene is shown.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kept {
+    Out,
+    /// Holds something kept, and is not kept itself.
+    Around,
+    In,
 }
 
 /// A node smaller than this across (its thinnest side) folds into its
@@ -515,6 +526,29 @@ impl Scene {
     /// children opens into them while any child's thinnest side is at
     /// least [`FOLD_PX`] on screen, or when it has no field of its own.
     pub fn visible(&self, cam: &Camera) -> Vec<usize> {
+        self.visible_of(cam, None)
+    }
+
+    /// Which nodes stay when only `keys` (and all inside them) are shown.
+    pub fn kept(&self, keys: &BTreeSet<String>) -> Vec<Kept> {
+        let mut out = vec![Kept::Out; self.nodes.len()];
+        for (i, n) in self.nodes.iter().enumerate() {
+            // A parent comes before its children.
+            let above = n.parent.is_some_and(|p| out[p as usize] == Kept::In);
+            if above || keys.contains(&n.key) {
+                out[i] = Kept::In;
+                let mut up = n.parent.map(|p| p as usize);
+                while let Some(p) = up.filter(|&p| out[p] == Kept::Out) {
+                    out[p] = Kept::Around;
+                    up = self.nodes[p].parent.map(|p| p as usize);
+                }
+            }
+        }
+        out
+    }
+
+    /// [`Scene::visible`], of the nodes `kept` leaves.
+    pub fn visible_of(&self, cam: &Camera, kept: Option<&[Kept]>) -> Vec<usize> {
         let kids = self.children();
         let thin_px = |i: usize| -> f64 {
             let n = &self.nodes[i];
@@ -544,6 +578,15 @@ impl Scene {
             .rev()
             .collect();
         while let Some(i) = stack.pop() {
+            match kept.and_then(|k| k.get(i)) {
+                Some(Kept::Out) => continue,
+                // What is kept is inside it, however small it is.
+                Some(Kept::Around) => {
+                    stack.extend(kids[i].iter().rev());
+                    continue;
+                }
+                _ => {}
+            }
             let n = &self.nodes[i];
             let open = !kids[i].is_empty()
                 && (n.pieces.is_empty() || kids[i].iter().any(|&k| thin_px(k) >= FOLD_PX))
@@ -772,6 +815,21 @@ mod tests {
         assert_eq!(near.len(), 8, "joists while near: {near:?}");
         let far = s.visible(&cam(400.0));
         assert_eq!(far, vec![1], "the floor slab when far");
+    }
+
+    #[test]
+    fn only_what_is_kept_is_drawn_however_small() {
+        let s = floor();
+        let keys = |l: &[&str]| l.iter().map(|k| k.to_string()).collect::<BTreeSet<_>>();
+        let one = s.kept(&keys(&["j3"]));
+        // The floor around it would hide it from far off.
+        assert_eq!(s.visible_of(&cam(15.0), Some(&one)), vec![5]);
+        assert_eq!(s.visible_of(&cam(400.0), Some(&one)), vec![5]);
+        // Keeping the floor keeps what is in it, folded as ever.
+        let floor = s.kept(&keys(&[&s.nodes[1].key]));
+        assert_eq!(s.visible_of(&cam(15.0), Some(&floor)), s.visible(&cam(15.0)));
+        assert_eq!(s.visible_of(&cam(400.0), Some(&floor)), vec![1]);
+        assert!(s.visible_of(&cam(15.0), Some(&s.kept(&keys(&["gone"])))).is_empty());
     }
 
     #[test]

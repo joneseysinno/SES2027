@@ -16,7 +16,7 @@ pub fn words(systems: &[SystemFunction]) -> String {
 
 /// What bears on a thing that is not in the bearing system yet: a reason
 /// to put it there. Never done for the engineer.
-fn looks_bearing(t: &DrawnThingDto) -> Option<String> {
+pub fn looks_bearing(t: &DrawnThingDto) -> Option<String> {
     if t.systems.contains(&SystemFunction::Bearing) {
         return None;
     }

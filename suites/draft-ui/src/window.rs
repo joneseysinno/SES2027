@@ -18,7 +18,7 @@ use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{
     DocSpec, DocStore, Ribbon, RibbonButton, RibbonGroup, Stored, use_action, use_api, use_doc,
-    use_doc_store, use_get,
+    use_doc_store, use_get, use_principal,
 };
 use ses_view::make::Made;
 use suite_draft::client;
@@ -28,11 +28,17 @@ use suite_draft::dto::{
     NewDesign, ProtoDto, SaveDesign, SaveDrawing,
 };
 
+use crate::commands::{Held, Side, Tree, Typed, as_it_stands, at_hand, cmd, letter};
 use crate::design_panel::DesignPanel;
-use crate::drawn_panel::DrawnPanel;
+use crate::docks::{AllCommands, Checks, CommandDock, DOCKS_CSS, Dock, Finder, Icon, InsideList, LoadPath, Rails, TreeList, Wheel};
+use crate::drawn_panel::{DrawnPanel, PDF_INPUT, Part};
 use crate::library::{Library, Shelf, Taken, ViewAsk};
+use crate::nest::{Nest, groups, meant, thing_of};
 use crate::node_card::{CARD_CSS, Context, NodeCard};
 use crate::view::{DraftView, view_path};
+
+/// Wide enough for a dock on each side at once.
+const WIDE_PX: u32 = 1200;
 
 const CANVAS: &str = "ses-wgpu-canvas";
 const LABELS: &str = "ses-wgpu-labels";
@@ -119,6 +125,16 @@ enum Source {
     /// The model drawn from library prototypes on levels (ADR 0086, 0088).
     Drawn,
 }
+
+/// The commands that draw a generic member or assembly.
+const BUILDS: [(&str, &str); 6] = [
+    ("WA", "generic/wall"),
+    ("FL", "generic/floor"),
+    ("RF", "generic/roof"),
+    ("BM", "generic/beam"),
+    ("CL", "generic/column"),
+    ("FT", "generic/footing"),
+];
 
 const TOOLS: [(&str, &str, &str); 8] = [
     ("look", "Look", "Esc"),
@@ -298,6 +314,34 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let mut underlay = use_get::<Vec<suite_draft::dto::SheetDto>>(move || client::drawn_sheets(project()));
     let mut protos = use_get::<Vec<ProtoDto>>(move || client::project_protos(project()));
     let mut drawing = use_signal(|| None::<String>);
+    // The model's docks (ADR 0187). `tree` is the list open on the left,
+    // `work` the one whose commands are out: closing a list to see more
+    // keeps them.
+    let mut tree = use_signal(|| None::<Tree>);
+    let mut work = use_signal(|| None::<Tree>);
+    let mut side = use_signal(|| None::<Side>);
+    let mut wide = use_signal(|| true);
+    let mut menu = use_signal(|| false);
+    let mut all = use_signal(|| false);
+    let mut finding = use_signal(|| false);
+    // Where the wheel is, and whether something was under the click.
+    let mut wheel = use_signal(|| None::<Context>);
+    // Gone inside this thing, and what is shown while the rest is hidden.
+    let mut inside = use_signal(|| None::<String>);
+    let mut only = use_signal(Vec::<String>::new);
+    let mut first = use_signal(|| None::<char>);
+    let mut last_run = use_signal(|| None::<&'static str>);
+    let mut read_notes = use_signal(Vec::<String>::new);
+    let reader = use_action();
+    let engineer = use_principal().can_run_analysis();
+    let nest = use_memo(move || match &*model_scene.read() {
+        Some(Ok(Some(v))) => serde_json::from_value::<ses_view::Scene>(v.clone()).map(|s| Nest::of(&s)).unwrap_or_default(),
+        _ => Nest::default(),
+    });
+    let ids = use_memo(move || match &*drawn.read() {
+        Some(Ok(d)) => d.things.iter().map(|t| t.id.clone()).collect::<std::collections::BTreeSet<_>>(),
+        _ => Default::default(),
+    });
     let mut active_level = use_signal(|| None::<String>);
     let mut takeoffs = use_get::<Vec<suite_draft::scan::ScanSummary>>(move || client::scans(project()));
     // Whether the open thing is this project's: `None` while its list
@@ -489,6 +533,23 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         sent.set(Some(Source::Drawn));
     }));
 
+    // Only what is asked for is drawn: a set picked out, or the thing gone
+    // into. Leaving the model shows everything again.
+    let keep: (Vec<String>, bool) = (
+        match (source() == Source::Drawn, only().is_empty(), inside()) {
+            (true, false, _) => only(),
+            (true, true, Some(i)) => vec![i],
+            _ => Vec::new(),
+        },
+        running,
+    );
+    use_effect(use_reactive!(|keep| {
+        if keep.1 {
+            let lit = serde_json::to_string(&serde_json::to_string(&keep.0).unwrap_or_default()).unwrap_or_default();
+            document::eval(&win_js(&format!("show_only({lit})")));
+        }
+    }));
+
     // Ctrl+Z in the window takes back pulls and system edits in one order.
     let steps = (
         match &*drawn.read() {
@@ -600,12 +661,13 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         });
     };
 
+    let new_api = api.clone();
     let start_design = move |_: ()| {
         let name = new_name.peek().trim().to_string();
         let Ok(pid) = project.peek().parse::<NodeRef>() else {
             return;
         };
-        let api = api.clone();
+        let api = new_api.clone();
         action.run(async move {
             let d = client::create_design(
                 &api,
@@ -651,9 +713,479 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         document::eval(&win_js(&format!("focus({lit})")));
     };
 
+
+    let refresh = use_callback(move |_: ()| {
+        drawn.restart();
+        protos.restart();
+        model_scene.restart();
+        underlay.restart();
+        takeoffs.restart();
+    });
+    // Read one PDF or several straight into the model (ADR 0103): the
+    // first makes a set, the rest are read into it, then it is proposed.
+    let read_api = api.clone();
+    let read_files = use_callback(move |files: Vec<dioxus::html::FileData>| {
+        if files.is_empty() {
+            return;
+        }
+        let Ok(pid) = project.peek().parse::<NodeRef>() else { return };
+        let api = read_api.clone();
+        reader.run(async move {
+            let mut id = None;
+            for file in files {
+                let fname = file.name();
+                let bytes = file.read_bytes().await.map_err(|e| ses_ui::ApiError { status: 0, message: format!("Could not read {fname}: {e}") })?;
+                match id {
+                    None => {
+                        let set = fname.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
+                        id = Some(client::create_scan_from(&api, pid, &set, &fname, bytes.to_vec(), Default::default()).await?.summary.id);
+                    }
+                    Some(i) => {
+                        client::add_pdf(&api, i, None, &fname, bytes.to_vec(), Default::default()).await?;
+                    }
+                }
+            }
+            let Some(scan) = id else { return Ok(()) };
+            let d = client::drawn_model(&api, pid).await?;
+            let d = client::propose_scan(&api, pid, &suite_draft::dto::ProposeRequest { revision: d.revision, scan }).await?;
+            read_notes.set(d.notes);
+            refresh.call(());
+            Ok(())
+        });
+    });
+
+    // Something is taken off the shelf to draw with.
+    let take = use_callback(move |t: Taken| {
+        if let Some(mut o) = t.opening {
+            // It goes in the walls that are drawn.
+            if let Some(Ok(d)) = &*drawn.peek() {
+                o.walls = d.things.iter().filter(|t| t.kind.split('/').next() == Some("wall")).map(|t| t.id.clone()).collect();
+            }
+            let lit = serde_json::to_string(&serde_json::to_string(&o).unwrap_or_default()).unwrap_or_default();
+            document::eval(&win_js(&format!("set_opening({lit})")));
+        }
+        document::eval(&win_js(&format!("set_tool('{}')", t.tool)));
+        // `line` and `point` are the path tool's modes.
+        tool.set(match t.tool { "line" | "point" => "path", own => own }.to_string());
+        said.set(format!("{}: {}. Esc ends.", t.label, t.hint));
+        drawing.set(Some(t.proto));
+    });
+    let pull_with = use_callback(move |name: &'static str| {
+        document::eval(&win_js(&format!("set_draw_tool('{name}')")));
+        tool.set(name.to_string());
+        said.set(String::new());
+    });
+    let pick = use_callback(move |key: String| {
+        let lit = serde_json::to_string(&key).unwrap_or_default();
+        document::eval(&win_js(&format!("pick({lit})")));
+        picked.set(key);
+    });
+    let open_tree = use_callback(move |t: Option<Tree>| {
+        if t.is_some() {
+            work.set(t);
+            if !*wide.peek() {
+                side.set(None);
+            }
+        }
+        tree.set(t);
+    });
+    let open_side = use_callback(move |s: Option<Side>| {
+        if s.is_some() && !*wide.peek() {
+            tree.set(None);
+        }
+        side.set(s);
+    });
+    let toggle_tree = use_callback(move |t: Tree| {
+        let open = *tree.peek() == Some(t);
+        open_tree.call((!open).then_some(t));
+    });
+    let toggle_side = use_callback(move |s: Side| {
+        let open = *side.peek() == Some(s);
+        open_side.call((!open).then_some(s));
+    });
+    let go_in = use_callback(move |key: String| {
+        let Some(id) = thing_of(&nest.peek(), &ids.peek(), &key) else { return };
+        only.set(Vec::new());
+        inside.set(Some(id.clone()));
+        pick.call(id.clone());
+        focus(id);
+    });
+
+    // The picked thing of the model: itself, or what it is part of.
+    let things = match &*drawn.read() {
+        Some(Ok(d)) if in_model => d.things.clone(),
+        _ => Vec::new(),
+    };
+    let whole = thing_of(&nest.read(), &ids.read(), &picked()).and_then(|id| things.iter().find(|t| t.id == id).cloned());
+    let held = match &whole {
+        _ if picked().is_empty() => Held::Nothing,
+        Some(t) if t.proposed.as_deref() == Some("unchecked") => Held::Proposed,
+        Some(_) => Held::Thing,
+        None if picked().starts_with("piece-") => Held::Pulled,
+        None => Held::Nothing,
+    };
+    let sheet_of = |t: &suite_draft::dto::DrawnThingDto| {
+        let own = t.verified.as_ref().and_then(|v| v.sheets.first()).map(|s| s.sheet);
+        own.or_else(|| t.check.as_ref().and_then(|c| c.sheet))
+    };
+    let showing_part = !only().is_empty() || inside().is_some();
+    // Commands that would do nothing now.
+    let off: Vec<&'static str> = {
+        let t = whole.as_ref();
+        let unchecked = held == Held::Proposed;
+        [
+            ("VE", t.is_some_and(|t| t.can_join)),
+            ("TB", t.is_some_and(|t| t.verified.is_some())),
+            ("OC", t.and_then(sheet_of).is_some()),
+            ("CS", t.is_some_and(|t| t.verified.as_ref().is_some_and(|v| !v.sheets.is_empty()))),
+            ("CT", t.is_some()),
+            ("BE", t.is_some_and(|t| t.can_join)),
+            ("LA", t.is_some_and(|t| t.can_join)),
+            ("DE", held != Held::Nothing),
+            ("YE", unchecked),
+            ("NO", unchecked),
+            ("HI", held != Held::Nothing || !only().is_empty()),
+            ("GI", t.is_some()),
+            ("GO", showing_part),
+            ("PR", !things.is_empty()),
+        ]
+        .into_iter()
+        .filter(|(_, can)| !can || !running)
+        .map(|(c, _)| c)
+        .collect()
+    };
+    let lit: Vec<&'static str> = {
+        let mut l = Vec::new();
+        if tool() == "path" || tool() == "outline" {
+            if let Some(c) = drawing().and_then(|p| BUILDS.iter().find(|b| b.1 == p).map(|b| b.0)) {
+                l.push(c);
+            }
+        }
+        l.extend([("PT", tool() == "point"), ("PF", tool() == "profile"), ("ND", nodes_on()), ("HI", !only().is_empty())].into_iter().filter(|c| c.1).map(|c| c.0));
+        if let Some(t) = &whole {
+            use ses_ports::SystemFunction::{Bearing, Lateral};
+            l.extend([("BE", Bearing), ("LA", Lateral)].into_iter().filter(|(_, f)| t.systems.contains(f)).map(|c| c.0));
+        }
+        l
+    };
+
+    // One place every command goes through, however it was asked for.
+    let run_api = api.clone();
+    let run_thing = whole.clone();
+    let verified = whole.as_ref().is_some_and(|t| t.verified.is_some());
+    let run_off = off.clone();
+    let revision = match &*drawn.read() { Some(Ok(d)) => d.revision, _ => 0 };
+    let run = use_callback(move |code: &'static str| {
+        wheel.set(None);
+        all.set(false);
+        finding.set(false);
+        first.set(None);
+        let Some(c) = cmd(code) else { return };
+        if run_off.contains(&code) {
+            said.set(match (code, held) {
+                ("YE" | "NO", _) => format!("{} is for something proposed from a PDF", c.name),
+                ("OC" | "CS", Held::Thing | Held::Proposed) => format!("{} needs a calc sheet. Verify it first", c.name),
+                ("GO", _) => "All of the model is shown".into(),
+                (_, Held::Nothing) => format!("{}: pick something first", c.name),
+                _ => format!("{} does not go with what is picked", c.name),
+            });
+            return;
+        }
+        last_run.set(Some(code));
+        said.set(String::new());
+        let Ok(pid) = project.peek().parse::<NodeRef>() else { return };
+        let api = run_api.clone();
+        let id = run_thing.as_ref().map(|t| t.id.clone()).unwrap_or_default();
+        let key = |k: &str| { document::eval(&win_js(&format!("key('{k}')"))); };
+        if let Some((_, proto)) = BUILDS.iter().find(|b| b.0 == code) {
+            if let Some(t) = crate::library::generic(proto) {
+                take.call(t);
+            }
+            return;
+        }
+        match code {
+            "DR" | "WN" => {
+                shelf.set(Shelf::Assemblies);
+                if *work.peek() == Some(Tree::Members) || *work.peek() == Some(Tree::Sheets) {
+                    work.set(Some(Tree::Assemblies));
+                }
+                open_side.call(Some(Side::Add));
+                said.set("Pick a door or window on the right, then point at a wall".into());
+            }
+            "DT" => {
+                shelf.set(Shelf::Details);
+                if *work.peek() == Some(Tree::Sheets) {
+                    work.set(None);
+                }
+                open_side.call(Some(Side::Add));
+            }
+            "PU" => pull_with.call("pull"),
+            "PT" => pull_with.call("point"),
+            "PF" => {
+                pull_with.call("profile");
+                shelf.set(Shelf::Profiles);
+                if matches!(*work.peek(), Some(Tree::Systems | Tree::Assemblies | Tree::Sheets)) {
+                    work.set(Some(Tree::Members));
+                }
+                open_side.call(Some(Side::Add));
+                said.set("Pick a shape on the right, then click where it stands".into());
+            }
+            "UD" | "RD" => {
+                let redo = code == "RD";
+                let mut ask = document::eval(&format!(
+                    "const w = window.sesWgpu && window.sesWgpu['{CANVAS}']; dioxus.send(String(!!(w && w.undo_drawing({redo}))));"
+                ));
+                action.run(async move {
+                    // The drawing's own step, or else the model's.
+                    if ask.recv::<String>().await.is_ok_and(|a| a == "true") {
+                        return Ok(());
+                    }
+                    if redo { client::redo(&api, pid).await? } else { client::undo(&api, pid).await? };
+                    refresh.call(());
+                    Ok(())
+                });
+            }
+            "CT" | "CS" => open_side.call(Some(Side::What)),
+            "DE" => {
+                if picked.peek().starts_with("piece-") {
+                    key("Delete");
+                } else if id != *picked.peek() {
+                    let name = run_thing.as_ref().map(|t| t.name.clone()).unwrap_or_default();
+                    said.set(format!("This is part of {name}, whose type lays it out. Change the type, or pick {name} to delete all of it"));
+                } else {
+                    action.run(async move {
+                        client::delete_thing(&api, pid, &id, revision).await?;
+                        if inside.peek().as_ref() == Some(&id) {
+                            inside.set(None);
+                        }
+                        only.set(Vec::new());
+                        pick.call(String::new());
+                        refresh.call(());
+                        Ok(())
+                    });
+                }
+            }
+            "VE" | "TB" if !engineer => said.set("An engineer verifies it".into()),
+            "VE" | "TB" => {
+                let on = code == "VE";
+                action.run(async move {
+                    let d = client::verify_thing(&api, pid, &id, &suite_draft::dto::VerifyRequest { revision, on }).await?;
+                    let sized = d.things.iter().find(|t| t.id == id).and_then(|t| t.verified.as_ref()?.sheets.first().map(crate::verify_panel::says));
+                    said.set(match (on, sized) {
+                        (false, _) => "Not verified any more. Its sheets stay".into(),
+                        (_, Some(s)) => format!("Verified. {s}"),
+                        _ => d.notes.first().cloned().unwrap_or_else(|| "Verified".into()),
+                    });
+                    refresh.call(());
+                    Ok(())
+                });
+            }
+            "OC" => {
+                if let Some(sheet) = run_thing.as_ref().and_then(sheet_of) {
+                    navigator().push(format!("/projects/{}/engineering/runs/{sheet}", project.peek()));
+                }
+            }
+            "BE" | "LA" => {
+                let function = if code == "BE" { ses_ports::SystemFunction::Bearing } else { ses_ports::SystemFunction::Lateral };
+                let on = !run_thing.as_ref().is_some_and(|t| t.systems.contains(&function));
+                action.run(async move {
+                    let d = client::set_system(&api, pid, &suite_draft::dto::SetSystemRequest { revision, things: vec![id], function, on }).await?;
+                    let word = function.word().to_lowercase();
+                    said.set(d.notes.first().cloned().unwrap_or_else(|| if on { format!("In the {word} system") } else { format!("Out of the {word} system") }));
+                    refresh.call(());
+                    Ok(())
+                });
+            }
+            "RP" => {
+                open_tree.call(Some(Tree::Sheets));
+                if *wide.peek() {
+                    open_side.call(Some(Side::Add));
+                }
+                document::eval(&format!("document.getElementById('{PDF_INPUT}')?.click();"));
+            }
+            "CK" => { navigator().push(view_path(&project.peek(), DraftView::Read)); }
+            "YE" | "NO" => {
+                let right = code == "YE";
+                action.run(async move {
+                    client::check_proposed(&api, pid, &id, &suite_draft::dto::CheckProposedRequest { revision, right }).await?;
+                    if !right {
+                        pick.call(String::new());
+                    }
+                    refresh.call(());
+                    Ok(())
+                });
+            }
+            "PR" => action.run(async move {
+                let bytes = client::sheet_pdf(&api, pid).await?;
+                let saved = ses_ui::files::save_and_open("SES Sheets", "S1.pdf", &bytes).map_err(|message| ses_ui::ApiError { status: 400, message })?;
+                said.set(format!("Saved {}", saved.display()));
+                Ok(())
+            }),
+            "HI" => {
+                let now = if only.peek().is_empty() { vec![picked.peek().clone()] } else { Vec::new() };
+                only.set(now);
+            }
+            "GI" => {
+                go_in.call(id);
+                if *wide.peek() && tree.peek().is_none() {
+                    open_tree.call(Some(Tree::Assemblies));
+                }
+            }
+            "GO" => {
+                only.set(Vec::new());
+                inside.set(None);
+                key("f");
+            }
+            "ND" => {
+                let on = !*nodes_on.peek();
+                document::eval(&win_js(&format!("set_nodes_view({on})")));
+                nodes_on.set(on);
+            }
+            "LL" => open_side.call(Some(Side::Looks)),
+            // What the window does itself, by its own keys.
+            "ZF" => key("f"),
+            "VT" => key("t"),
+            "VO" => key("o"),
+            "GD" => key("g"),
+            "UN" => key("u"),
+            "SC" => key("l"),
+            "BA" => key("b"),
+            "KV" => key("v"),
+            _ => {}
+        }
+    });
+    // Keys and touches the page heard over the window.
+    let asked = use_callback(move |ask: String| match ask.as_str() {
+        "find" => {
+            wheel.set(None);
+            all.set(false);
+            finding.toggle();
+        }
+        "shut" => {
+            wheel.set(None);
+            all.set(false);
+            finding.set(false);
+        }
+        "again" => {
+            let last = *last_run.peek();
+            if let Some(c) = last {
+                run.call(c);
+            }
+        }
+        "inside" => {
+            let key = picked.peek().clone();
+            if inside.peek().is_none() && !key.is_empty() {
+                go_in.call(key);
+            }
+        }
+        "wide" => wide.set(true),
+        "narrow" => {
+            wide.set(false);
+            if tree.peek().is_some() {
+                side.set(None);
+            }
+        }
+        dock => {
+            let Some(n) = dock.strip_prefix("dock").and_then(|n| n.parse::<usize>().ok()) else { return };
+            if let Some(t) = n.checked_sub(1).and_then(|i| Tree::ALL.get(i)).copied() {
+                toggle_tree.call(t);
+            } else if let Some(s) = n.checked_sub(5).and_then(|i| Side::ALL.get(i)).copied() {
+                toggle_side.call(s);
+            }
+        }
+    });
+
+    let ask_window = move |call: String| {
+        let mut ask = document::eval(&format!(
+            "const w = window.sesWgpu && window.sesWgpu['{CANVAS}']; let done = ''; try {{ done = (w && w.{call}) || ''; }} catch (e) {{ done = String(e && e.message || e); }} dioxus.send(done);"
+        ));
+        spawn(async move {
+            if let Ok(done) = ask.recv::<String>().await {
+                said.set(done);
+            }
+        });
+    };
+    let library = |shelves: Vec<Shelf>| rsx! {
+        Library {
+            project: project(),
+            ready: running,
+            in_model,
+            shelves,
+            profile: (tool() == "profile").then(|| profile()),
+            used: used.clone(),
+            pulled: pulled.and_then(|d| d.get()).map(|d| d.drawing),
+            system: (in_model && !pulling).then(|| drawing()).flatten(),
+            drawn: match &*drawn.read() { Some(Ok(d)) => Some(d.clone()), _ => None },
+            protos: match &*protos.read() { Some(Ok(p)) => p.clone(), _ => Vec::new() },
+            show: shelf,
+            on_profile: move |name: String| {
+                let lit = serde_json::to_string(&name).unwrap_or_default();
+                document::eval(&win_js(&format!("set_profile({lit})")));
+                pull_with.call("profile");
+                profile.set(name);
+            },
+            on_system: move |t: Taken| take.call(t),
+            on_edit: move |e: ses_draw::Edit| {
+                let Ok(json) = serde_json::to_string(&e) else { return };
+                let lit = serde_json::to_string(&json).unwrap_or_default();
+                ask_window(format!("edit_drawing({lit})"));
+            },
+            on_view: move |ask: ViewAsk| ask_window(match ask {
+                ViewAsk::Look(id) => format!("look_at_view({id})"),
+                ViewAsk::Keep(id) => format!("keep_view({})", id.unwrap_or(0)),
+            }),
+            on_focus: focus,
+            on_changed: refresh,
+        }
+    };
+    let about = |part: Part| rsx! {
+        DrawnPanel {
+            part,
+            project: project(),
+            drawn: match &*drawn.read() { Some(Ok(d)) => Some(d.clone()), _ => None },
+            active: active_level(),
+            on_level: move |id: String| {
+                let lit = serde_json::to_string(&id).unwrap_or_default();
+                document::eval(&win_js(&format!("hook({lit})")));
+                active_level.set(Some(id));
+            },
+            on_changed: refresh,
+            picked: whole.as_ref().map(|t| t.id.clone()).unwrap_or_default(),
+            reading: reader.busy(),
+            read_notes: read_notes(),
+            sheets: match &*underlay.read() { Some(Ok(v)) => v.clone(), _ => Vec::new() },
+            on_look: move |sh: suite_draft::dto::SheetDto| {
+                let [c, u, v, z] = [sh.corner_in, sh.u, sh.v, [sh.size_in[0], sh.size_in[1], 0.0]];
+                document::eval(&win_js(&format!(
+                    "look_square({},{},{},{},{},{},{},{},{},{},{})",
+                    c[0], c[1], c[2], u[0], u[1], u[2], v[0], v[1], v[2], z[0], z[1]
+                )));
+                active_level.set(None);
+            },
+            sets: match &*takeoffs.read() {
+                Some(Ok(v)) => v.iter().map(|s| (s.id, s.name.clone())).collect(),
+                _ => Vec::new(),
+            },
+        }
+    };
+    let pieces: Vec<(String, String)> = pulled
+        .and_then(|d| d.get())
+        .map(|d| d.drawing.pieces.iter().map(|p| (ses_draw::drawing::key(p.id), p.name())).collect())
+        .unwrap_or_default();
+    let picked_name = match held {
+        Held::Nothing => None,
+        Held::Pulled => pieces.iter().find(|p| p.0 == picked()).map(|p| p.1.clone()),
+        _ if whole.as_ref().is_some_and(|t| t.id == picked()) => whole.as_ref().map(|t| t.name.clone()),
+        _ => nest.read().label(&picked()).map(String::from),
+    };
+
     rsx! {
         style { {WINDOW_CSS} }
         style { {CARD_CSS} }
+        if in_model {
+            style { {DOCKS_CSS} }
+        }
+        if !in_model {
         Ribbon {
             if !is_drawing {
             RibbonGroup { label: "New",
@@ -761,16 +1293,19 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 }
             }
         }
+        }
+        if !in_model {
         div { class: "dw3-src",
             if belongs(source()) == Some(false) {
                 span { class: "dw3-note", "That is not in this project. Pick something in the project tree." }
             }
-            for n in notes {
+            for n in notes.iter() {
                 span { class: "dw3-note", "{n}" }
             }
             {action.error()}
         }
-        div { class: "dw3-wrap",
+        }
+        div { class: match (in_model, menu()) { (true, true) => "dw3-wrap dw3-full menu", (true, false) => "dw3-wrap dw3-full", _ => "dw3-wrap" },
             div { class: "dw3",
                 canvas {
                     id: CANVAS,
@@ -799,16 +1334,48 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                             // window goes away.
                             while let Ok(m) = ev.recv::<String>().await {
                                 if let Some(json) = m.strip_prefix("ctx:") {
-                                    ctx.set(serde_json::from_str::<Context>(json).ok().filter(|c| !c.chain.is_empty()));
+                                    let at = serde_json::from_str::<Context>(json).ok();
+                                    if *source.peek() == Source::Drawn {
+                                        ctx.set(None);
+                                        wheel.set(at);
+                                    } else {
+                                        ctx.set(at.filter(|c| !c.chain.is_empty()));
+                                    }
+                                } else if let Some(ask) = m.strip_prefix("ask:") {
+                                    asked.call(ask.to_string());
+                                } else if let Some(k) = m.strip_prefix("key:") {
+                                    let Some(k) = k.chars().next() else { continue };
+                                    let was = *first.peek();
+                                    match letter(was, k) {
+                                        Typed::Run(code) => {
+                                            first.set(None);
+                                            run.call(code);
+                                        }
+                                        Typed::Wait(c) => {
+                                            first.set(Some(c));
+                                            said.set(format!("{c}, and one more letter"));
+                                        }
+                                        Typed::Nothing => {
+                                            first.set(None);
+                                            said.set(String::new());
+                                        }
+                                    }
                                 } else if let Some(on) = m.strip_prefix("nodes:") {
                                     nodes_on.set(on == "true");
                                 } else if let Some(key) = m.strip_prefix("pick:") {
-                                    // Something of the model was picked: show what it is.
-                                    // Not while placing doors: the next is on the shelf that is open.
-                                    if *tool.peek() != "opening" && *source.peek() == Source::Drawn && !key.is_empty() && !key.starts_with("piece-") && *picked.peek() != key {
-                                        shelf.set(Shelf::Model);
+                                    let key = if *source.peek() == Source::Drawn && !key.is_empty() {
+                                        let k = meant(&nest.peek(), &ids.peek(), *work.peek(), inside.peek().as_deref(), key);
+                                        if k != key {
+                                            let lit = serde_json::to_string(&k).unwrap_or_default();
+                                            document::eval(&win_js(&format!("pick({lit})")));
+                                        }
+                                        k
+                                    } else {
+                                        key.to_string()
+                                    };
+                                    if *picked.peek() != key {
+                                        picked.set(key);
                                     }
-                                    picked.set(key.to_string());
                                 } else if let Some(json) = m.strip_prefix("drawing:") {
                                     let id = match *source.peek() {
                                         Source::Drawing(id) => id,
@@ -829,6 +1396,9 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                     }
                                     d.edit(|d| d.drawing = new);
                                 } else if let Some(t) = m.strip_prefix("tool:") {
+                                    if matches!(t, "pull" | "look") && said.peek().ends_with("Esc ends.") {
+                                        said.set(String::new());
+                                    }
                                     tool.set(t.to_string());
                                 } else if *source.peek() == Source::Drawn {
                                     let rev = match &*drawn.peek() {
@@ -847,9 +1417,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                             Ok(t) => said.set(t),
                                             Err(e) => said.set(e.message),
                                         }
-                                        drawn.restart();
-                                        model_scene.restart();
-                                        underlay.restart();
+                                        refresh.call(());
                                         continue;
                                     }
                                     match draw_request(&m, drawing.peek().clone(), rev) {
@@ -889,21 +1457,154 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 if !said().is_empty() {
                     div { class: "dw3-said", "{said}" }
                 }
-                if is_drawing {
+                if in_model {
+                    div { class: "dk-err", {action.error()} {reader.error()} }
+                }
+                if in_model {
+                    input { id: PDF_INPUT, r#type: "file", accept: ".pdf", multiple: true, style: "display:none", onchange: move |e| read_files.call(e.files()) }
+                    div { class: "dk-top",
+                        button { "aria-label": "Menu", title: "This project's other screens", onclick: move |_| menu.toggle(), Icon { d: "M4 6h16M4 12h16M4 18h16" } }
+                        span { class: "name", {match &*model_scene.read() { Some(Ok(Some(v))) => v["name"].as_str().unwrap_or("3D model").to_string(), _ => "3D model".into() }} }
+                        button { "aria-label": "Undo", title: "Undo (Ctrl+Z)", onclick: move |_| run.call("UD"), Icon { d: "M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3" } }
+                        button { "aria-label": "Redo", title: "Redo (Ctrl+Y)", onclick: move |_| run.call("RD"), Icon { d: "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3" } }
+                        if showing_part {
+                            div { class: "crumb",
+                                span { {match inside() { Some(i) => format!("Inside {}", nest.read().label(&i).unwrap_or("it")), None => "The rest is hidden".to_string() }} }
+                                button { onclick: move |_| run.call("GO"), "Show all" }
+                            }
+                        }
+                        span { class: "gap" }
+                        if let Some(d) = pulled {
+                            ses_ui::SaveStatus {
+                                state: d.status(),
+                                revision: d.revision(),
+                                on_save: move |_| d.flush(),
+                                on_keep_mine: move |_| d.keep_mine(),
+                                on_take_theirs: move |_| d.take_theirs(),
+                            }
+                        }
+                        button { "aria-label": "Find a command", title: "Find a command (Ctrl+K)", onclick: move |_| asked.call("find".into()), Icon { d: "M10 4a6.500 6.500 0 1 0 .1 0M15 15l6 6" } }
+                    }
+                    Rails {
+                        tree: tree(), live: work(), side: side(),
+                        on_tree: toggle_tree,
+                        on_side: toggle_side,
+                    }
+                    if let Some(t) = tree() {
+                        Dock { key: "{t.name()}", left: true,
+                            title: match inside() { Some(i) if t != Tree::Sheets => nest.read().label(&i).unwrap_or("Inside").to_string(), _ => t.name().to_string() },
+                            on_close: move |_| open_tree.call(None),
+                            if t == Tree::Sheets {
+                                {about(Part::Sheets)}
+                            } else if let Some(i) = inside() {
+                                InsideList { key: "{i}", nest: nest(), of: i, picked: picked(), on_pick: pick, on_go: focus }
+                            } else {
+                                TreeList {
+                                    groups: groups(t, &things, &pieces), picked: picked(), only: only(),
+                                    on_pick: pick, on_go: focus, on_enter: go_in, on_only: move |k| only.set(k),
+                                }
+                            }
+                        }
+                    }
+                    if let Some(s) = side() {
+                        Dock { left: false, title: s.name(work()).to_string(), on_close: move |_| open_side.call(None),
+                            match (s, work()) {
+                                (Side::What, w) => rsx! {
+                                    div { class: "dw3-side",
+                                        if let Some(n) = &picked_name {
+                                            h4 { style: "color: #ffd98d; font-size: 15px; font-weight: 600", "{n}" }
+                                        } else {
+                                            p { "Pick something in the model or in a list, and what it is shows here." }
+                                        }
+                                        for (k, v) in nest.read().facts(&picked()).iter().cloned() {
+                                            div { key: "{k}", class: "dw3-row", span { "{k}" } span { "{v}" } }
+                                        }
+                                        if let Some(t) = whole.clone() {
+                                            if t.id != picked() {
+                                                button { class: "dk-row", onclick: { let id = t.id.clone(); move |_| pick.call(id.clone()) }, span { "Part of {t.name}" } i { "pick it" } }
+                                            }
+                                            if w == Some(Tree::Systems) {
+                                                LoadPath { thing: t.clone(), on_pick: pick }
+                                                if t.can_join {
+                                                    crate::systems_panel::SystemsPanel { key: "sys-{t.id}", project: project(), thing: t.clone(), things: things.clone(), revision, on_changed: refresh }
+                                                }
+                                                if t.can_join {
+                                                    crate::verify_panel::VerifyPanel { key: "ver-{t.id}", project: project(), thing: t, revision, on_changed: refresh }
+                                                }
+                                            } else {
+                                                {about(Part::Thing)}
+                                            }
+                                        }
+                                    }
+                                },
+                                (Side::Add, Some(Tree::Sheets)) => rsx! { div { class: "dw3-side", {about(Part::Sets)} } },
+                                (Side::Add, Some(Tree::Systems)) => library(vec![Shelf::Members, Shelf::Assemblies, Shelf::Details]),
+                                (Side::Add, Some(Tree::Assemblies)) => library(vec![Shelf::Assemblies, Shelf::Details]),
+                                (Side::Add, Some(Tree::Members)) => library(vec![Shelf::Profiles, Shelf::Members, Shelf::Details]),
+                                (Side::Add, None) => library(vec![Shelf::Assemblies, Shelf::Members, Shelf::Profiles, Shelf::Details]),
+                                (Side::Checks, w) => rsx! {
+                                    Checks {
+                                        things: things.clone(), tree: w, notes: notes.clone(), on_pick: pick,
+                                        on_open: move |sheet: String| { navigator().push(format!("/projects/{}/engineering/runs/{sheet}", project.peek())); },
+                                    }
+                                    if w != Some(Tree::Sheets) {
+                                        div { class: "dw3-side", {about(Part::Joints)} }
+                                    }
+                                },
+                                (Side::Looks, _) => rsx! {
+                                    {library(vec![Shelf::Views])}
+                                    div { class: "dw3-side", {about(Part::Levels)} }
+                                },
+                            }
+                        }
+                    }
+                    CommandDock {
+                        who: picked_name.clone().or_else(|| work().map(|t| t.name().to_string())),
+                        codes: as_it_stands(at_hand(work(), held), held, verified, showing_part).to_vec(), lit: lit.clone(), off: off.clone(), all: all(),
+                        on_run: run, on_all: move |_| all.toggle(),
+                        on_drop: move |_| if picked.peek().is_empty() { work.set(tree()) } else { pick.call(String::new()) },
+                    }
+                    if all() {
+                        AllCommands { lit: lit.clone(), off: off.clone(), on_run: run, on_close: move |_| all.set(false) }
+                    }
+                    if finding() {
+                        Finder { off: off.clone(), on_run: run, on_close: move |_| finding.set(false) }
+                    }
+                    if let Some(at) = wheel() {
+                        {
+                            let on = !at.chain.is_empty();
+                            rsx! {
+                                Wheel {
+                                    x: at.x, y: at.y,
+                                    name: if on { picked_name.clone().or_else(|| at.chain.first().map(|c| c.label.clone())) } else { None },
+                                    codes: {
+                                        let held = if on { held } else { Held::Nothing };
+                                        as_it_stands(at_hand(work(), held), held, verified, showing_part).to_vec()
+                                    }, lit: lit.clone(), off: off.clone(),
+                                    on_run: run,
+                                    on_about: move |_| { ctx.set(wheel()); wheel.set(None); },
+                                    on_all: move |_| { wheel.set(None); all.set(true); },
+                                    on_close: move |_| wheel.set(None),
+                                }
+                            }
+                        }
+                    }
+                    if menu() {
+                        button { class: "dk-veil", "aria-label": "Close the menu", onclick: move |_| menu.set(false) }
+                    }
+                }
+                if is_loose {
                 div { class: "dw3-keys",
                     "Pull a point into a line, a line into a face, a face into a solid · type a length, Enter · drag a shape's side to move it"
                     br {}
-                    if in_model {
-                        "What lights up is kept (Shift: just put it there) · Tab: the next answer · point at a piece to line up with it · type 6 or 6, 1'-6 to place from the edges"
-                    } else {
-                        "back on the first point closes an outline"
-                    }
+                    "back on the first point closes an outline"
                     br {}
                     "Delete · Ctrl+Z · middle-drag orbit · right-drag pan · wheel zoom · F fit"
                     br {}
                     "B best angle on the picked joint, again for the next · V keep this view · L second camera: closer, see through, best angle"
                 }
-                } else {
+                }
+                if !is_drawing {
                 div { class: "dw3-keys",
                     "middle-drag orbit · shift+middle or right-drag pan · wheel zoom"
                     br {}
@@ -918,8 +1619,6 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     "N nodes view (see-through boundaries, names, relationship wires) · right-click a node for its relationships"
                     br {}
                     "Member (W): pick a shape, click the start and the end (or type a length) · V: a standing column, click and type its height"
-                    br {}
-                    "Model: Draw here on a level, Draw a wall or floor · click corners (runs stay square), type lengths · click the last corner again or Enter to finish"
                 }
                 }
                 match status() {
@@ -935,107 +1634,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             if let Some(doc) = doc {
                 DesignPanel { doc, picked: picked() }
             }
-            if is_drawing {
-                Library {
-                    project: project(),
-                    ready: running,
-                    in_model,
-                    profile: (tool() == "profile").then(|| profile()),
-                    used,
-                    pulled: pulled.and_then(|d| d.get()).map(|d| d.drawing),
-                    system: (in_model && !pulling).then(|| drawing()).flatten(),
-                    drawn: match &*drawn.read() { Some(Ok(d)) => Some(d.clone()), _ => None },
-                    protos: match &*protos.read() { Some(Ok(p)) => p.clone(), _ => Vec::new() },
-                    show: shelf,
-                    on_profile: move |name: String| {
-                        let lit = serde_json::to_string(&name).unwrap_or_default();
-                        document::eval(&win_js(&format!("set_profile({lit})")));
-                        document::eval(&win_js("set_draw_tool('profile')"));
-                        tool.set("profile".to_string());
-                        said.set(String::new());
-                        profile.set(name);
-                    },
-                    on_system: move |t: Taken| {
-                        if let Some(mut o) = t.opening {
-                            // It goes in the walls that are drawn.
-                            if let Some(Ok(d)) = &*drawn.peek() {
-                                o.walls = d.things.iter().filter(|t| t.kind.split('/').next() == Some("wall")).map(|t| t.id.clone()).collect();
-                            }
-                            let lit = serde_json::to_string(&serde_json::to_string(&o).unwrap_or_default()).unwrap_or_default();
-                            document::eval(&win_js(&format!("set_opening({lit})")));
-                        }
-                        document::eval(&win_js(&format!("set_tool('{}')", t.tool)));
-                        // `line` and `point` are the path tool's modes.
-                        tool.set(match t.tool { "line" | "point" => "path", own => own }.to_string());
-                        said.set(format!("{}: {}. Esc ends.", t.label, t.hint));
-                        drawing.set(Some(t.proto));
-                    },
-                    on_edit: move |e: ses_draw::Edit| {
-                        let Ok(json) = serde_json::to_string(&e) else { return };
-                        let lit = serde_json::to_string(&json).unwrap_or_default();
-                        let mut ask = document::eval(&format!(
-                            "const w = window.sesWgpu && window.sesWgpu['{CANVAS}']; let done = ''; try {{ done = w ? w.edit_drawing({lit}) : ''; }} catch (e) {{ done = String(e && e.message || e); }} dioxus.send(done);"
-                        ));
-                        spawn(async move {
-                            if let Ok(done) = ask.recv::<String>().await {
-                                said.set(done);
-                            }
-                        });
-                    },
-                    on_view: move |ask: ViewAsk| {
-                        let call = match ask {
-                            ViewAsk::Look(id) => format!("look_at_view({id})"),
-                            ViewAsk::Keep(id) => format!("keep_view({})", id.unwrap_or(0)),
-                        };
-                        let mut ask = document::eval(&format!(
-                            "const w = window.sesWgpu && window.sesWgpu['{CANVAS}']; let done = ''; try {{ done = (w && w.{call}) || ''; }} catch (e) {{ done = String(e && e.message || e); }} dioxus.send(done);"
-                        ));
-                        spawn(async move {
-                            if let Ok(done) = ask.recv::<String>().await {
-                                said.set(done);
-                            }
-                        });
-                    },
-                    on_focus: focus,
-                    on_changed: move |_| {
-                        drawn.restart();
-                        protos.restart();
-                        model_scene.restart();
-                        underlay.restart();
-                        takeoffs.restart();
-                    },
-                    DrawnPanel {
-                        project: project(),
-                        drawn: match &*drawn.read() { Some(Ok(d)) => Some(d.clone()), _ => None },
-                        active: active_level(),
-                        on_level: move |id: String| {
-                            let lit = serde_json::to_string(&id).unwrap_or_default();
-                            document::eval(&win_js(&format!("hook({lit})")));
-                            active_level.set(Some(id));
-                        },
-                        on_changed: move |_| {
-                            drawn.restart();
-                            protos.restart();
-                            model_scene.restart();
-                            underlay.restart();
-                            takeoffs.restart();
-                        },
-                        picked: picked(),
-                        sheets: match &*underlay.read() { Some(Ok(v)) => v.clone(), _ => Vec::new() },
-                        on_look: move |sh: suite_draft::dto::SheetDto| {
-                            let [c, u, v, z] = [sh.corner_in, sh.u, sh.v, [sh.size_in[0], sh.size_in[1], 0.0]];
-                            document::eval(&win_js(&format!(
-                                "look_square({},{},{},{},{},{},{},{},{},{},{})",
-                                c[0], c[1], c[2], u[0], u[1], u[2], v[0], v[1], v[2], z[0], z[1]
-                            )));
-                            active_level.set(None);
-                        },
-                        sets: match &*takeoffs.read() {
-                            Some(Ok(v)) => v.iter().map(|s| (s.id, s.name.clone())).collect(),
-                            _ => Vec::new(),
-                        },
-                    }
-                }
+            if is_loose {
+                {library(vec![Shelf::Profiles, Shelf::Details, Shelf::Views])}
             }
         }
     }
@@ -1067,9 +1667,9 @@ fn draw_request(json: &str, proto: Option<String>, revision: u64) -> Result<Draw
     let (on, plane, pts, outline) = match made {
         Made::Path { on, plane, pts } => (on, plane, pts, false),
         Made::Outline { on, plane, pts } => (on, plane, pts, true),
-        _ => return Err("Take a wall, floor or roof from Assemblies on the right, then draw it".into()),
+        _ => return Err("Take a wall, floor or roof first (WA, FL, RF), then draw it".into()),
     };
-    let proto = proto.ok_or("Take a wall, floor or roof from Assemblies on the right first")?;
+    let proto = proto.ok_or("Take a wall, floor or roof first (WA, FL, RF)")?;
     // On the face it was started on, or free on the work plane (ADR 0099).
     // A pulled piece is not one of the model's things: what is drawn on it
     // is placed there, free.
@@ -1107,12 +1707,92 @@ fn apply_made(json: &str, source: Source, store: &DocStore) -> String {
     answer
 }
 
+/// The model's keys and touches (ADR 0187). Two letters are a command, so
+/// letters do not reach the window's own one-letter keys; the ones right
+/// after a digit do, for `300mm`. A finger held still is a right click, and
+/// sliding it from there picks from the wheel.
+const DOCK_JS: &str = r#"
+  const full = function () { return c.closest(".dw3-full"); };
+  let digits = 0;
+  const keys = function (e) {
+    if (!window.sesWgpu || window.sesWgpu[c.id] !== w) { window.removeEventListener("keydown", keys, true); return; }
+    const over = full();
+    if (!over) return;
+    const take = function (m) { e.preventDefault(); e.stopImmediatePropagation(); if (m) dioxus.send(m); };
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.altKey && e.key.toLowerCase() === "k") return take("ask:find");
+    if (e.altKey && !mod && /^Digit[1-8]$/.test(e.code)) return take("ask:dock" + e.code[5]);
+    if (e.key === "Escape" && over.querySelector("[data-pop]")) return take("ask:shut");
+    const at = e.target && e.target.closest ? e.target : document.body;
+    if (mod || e.altKey || at.closest("input,textarea,select,[contenteditable]")) return;
+    if (/^[0-9.'"]$/.test(e.key)) { digits = Date.now(); return; }
+    if (/^[a-zA-Z]$/.test(e.key)) {
+      if (Date.now() - digits < 4000) { digits = Date.now(); return; }
+      return take("key:" + e.key);
+    }
+    if (e.key === "Escape") {
+      digits = 0;
+      const used = w.key("Escape");
+      take("");
+      // Say the tool even if it is the one last said: a button may have set
+      // another since.
+      tool = null;
+      if (used) watch();
+      return;
+    }
+    if (e.key === "Enter" && !at.closest("button,a,summary")) {
+      digits = 0;
+      const used = w.key("Enter");
+      take(used ? "" : "ask:again");
+      if (used) watch();
+    }
+  };
+  window.addEventListener("keydown", keys, true);
+  c.addEventListener("dblclick", function () { if (full() && w.draw_tool() === "pull") dioxus.send("ask:inside"); });
+  let hold = null;
+  const drop = function () { if (hold) clearTimeout(hold.t); hold = null; };
+  c.addEventListener("pointerdown", function (e) {
+    digits = 0;
+    if (!e.isTrusted || e.pointerType !== "touch" || !full()) return;
+    if (hold) return drop();
+    const h = { x: e.clientX, y: e.clientY, open: false };
+    h.t = setTimeout(function () {
+      h.open = true;
+      if (w.draw_tool()) w.key("Escape");
+      const o = { button: 2, buttons: 2, clientX: h.x, clientY: h.y, bubbles: true, pointerType: "mouse", pointerId: 1 };
+      c.dispatchEvent(new PointerEvent("pointerdown", o));
+      c.dispatchEvent(new PointerEvent("pointerup", o));
+    }, 450);
+    hold = h;
+  });
+  c.addEventListener("pointermove", function (e) {
+    if (hold && !hold.open && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 8) drop();
+  });
+  c.addEventListener("pointercancel", drop);
+  c.addEventListener("pointerup", function (e) {
+    if (!e.isTrusted || !hold) return;
+    const h = hold;
+    drop();
+    const dx = e.clientX - h.x, dy = e.clientY - h.y;
+    if (!h.open || Math.hypot(dx, dy) < 36) return;
+    const spoke = (Math.round(Math.atan2(dx, -dy) / (Math.PI / 4)) + 8) % 8;
+    const b = full() && full().querySelector('[data-spoke="' + spoke + '"]');
+    if (b) b.click();
+  });
+  let roomy = null;
+  new ResizeObserver(function () {
+    const now = c.clientWidth >= WIDE;
+    if (now !== roomy) { roomy = now; dioxus.send(now ? "ask:wide" : "ask:narrow"); }
+  }).observe(c);
+"#;
+
 /// Import the package from the server and start it on the canvas. Answers
 /// "ok" or the reason it could not start; after "ok", sends each proposal a
 /// tool makes (JSON), "pick:<key>" after each click and "tool:<name>" when
 /// a key changes the tool.
 fn start_js(base: &str) -> String {
     let base = base.trim_end_matches('/');
+    let dock_js = DOCK_JS.replace("WIDE", &WIDE_PX.to_string());
     format!(
         r#"
 let w;
@@ -1148,6 +1828,7 @@ if (w) {{
   }};
   c.addEventListener("pointerup", watch);
   window.addEventListener("keydown", watch);
+{dock_js}
   dioxus.send("ok");
   await new Promise(function () {{}});
 }}

@@ -193,7 +193,7 @@ pub fn BuildingCriteriaWorkbench() -> Element {
     let asce = frame.edition_id("ASCE 7");
     let on_commit = move |_| save.save_now();
     let project = scope.map(|s| s()).unwrap_or_default();
-    let drafting = project_path(&project, "drafting");
+    let drafting = project_path(&project, "drafting/sheets");
     let parts = project_path(&project, "drafting/parts");
     let risk = c.site.risk_category;
 
