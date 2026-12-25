@@ -1,7 +1,7 @@
 //! Criteria sheets as lines in pods, each line cited to the code library.
 //!
 //! The site sheet is one sheet of pods (location and code, snow, wind,
-//! seismic, soil, rain and ice, materials). A line with a `concept` is also
+//! seismic, soil, rain and ice). A line with a `concept` is also
 //! a shared value node (see [`crate::values`]): the sheet and the graph's
 //! values are the same list, so they cannot drift apart.
 
@@ -460,7 +460,8 @@ fn rain_ice_pod(c: &DesignCriteria, frame: &Frame) -> SheetPod {
     SheetPod { id: "rain_ice".into(), title: "Rain and ice".into(), lines, notes }
 }
 
-fn materials_pod(c: &DesignCriteria) -> SheetPod {
+/// The strengths every calculator links to: a pod of the building sheet.
+pub(crate) fn materials_pod(c: &DesignCriteria) -> SheetPod {
     let m = &c.materials;
     let lines = vec![
         SheetLine::num("material/fc", "f′c", "Concrete strength", m.concrete_fc_psi, "psi", if (m.concrete_fc_psi - 2500.0).abs() < 1e-9 { "office default" } else { "entered" })
@@ -489,7 +490,6 @@ pub fn evaluate_site_sheet_in(c: &DesignCriteria, frame: &Frame) -> Result<SiteC
             at("Seismic", seismic_pod),
             at("Soil", soil_pod),
             rain_ice_pod(c, frame),
-            materials_pod(c),
         ],
         assumptions: vec![
             "Design aid only. A licensed engineer must review before relying on these values.".into(),
@@ -550,7 +550,7 @@ mod tests {
         let c = site(Adoption::Ibc2024, RiskCategory::II, 30.0);
         let s = evaluate_site_sheet(&c).unwrap();
         let ids: Vec<_> = s.pods.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["location", "snow", "wind", "seismic", "soil", "rain_ice", "materials"]);
+        assert_eq!(ids, ["location", "snow", "wind", "seismic", "soil", "rain_ice"]);
         assert_eq!(s.line("snow/pg").unwrap().cite.as_ref().unwrap().label(), "ASCE 7-22 7.2");
         assert_eq!(s.line("material/q_allow").unwrap().cite.as_ref().unwrap().label(), "IBC 2024 Table 1806.2");
         assert_eq!(s.line("seismic/ie").unwrap().value, Some(1.0));

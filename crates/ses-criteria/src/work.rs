@@ -312,8 +312,6 @@ const SITE_KEY: &[&str] = &[
     "seismic/sdc",
     "material/q_allow",
     "soil/frost_depth",
-    "material/fc",
-    "material/fy",
 ];
 
 fn pick(pods: &[SheetPod], keys: &[&str]) -> Vec<(String, String)> {

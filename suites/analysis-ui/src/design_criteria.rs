@@ -1,5 +1,5 @@
 //! Design-criteria screens: one Site criteria sheet (pods for location,
-//! snow, wind, seismic, soil, rain and ice, materials) and the building
+//! snow, wind, seismic, soil, rain and ice) and the building
 //! sheets (roof snow, wind, building loads).
 //! All share one project criteria store via [`super::criteria_save`].
 
@@ -697,15 +697,6 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         on_value: opt(|cr, v| cr.rain_ice.ice_thickness_in = v) }
                     EngineerInput { label: "Wind with ice", uses: save.uses("/rain_ice/ice_wind_mph"), unit: "mph", value: c.rain_ice.ice_wind_mph, optional: true,
                         on_value: opt(|cr, v| cr.rain_ice.ice_wind_mph = v) }
-                }
-            }
-            Pod { collapsible: true, stack: true, title: "Materials (shared with every calculator)",
-                Inputs {
-                    EngineerInput { label: "Concrete f′c", uses: save.uses("/materials/concrete_fc_psi"), unit: "psi", value: Some(c.materials.concrete_fc_psi),
-                        summary: "Office default 2500 psi for everything unless the project calls for more.",
-                        on_value: num(|cr, v| cr.materials.concrete_fc_psi = v) }
-                    EngineerInput { label: "Reinforcement fy", uses: save.uses("/materials/rebar_fy_psi"), unit: "psi", value: Some(c.materials.rebar_fy_psi),
-                        on_value: num(|cr, v| cr.materials.rebar_fy_psi = v) }
                 }
             }
         }

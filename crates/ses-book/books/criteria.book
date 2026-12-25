@@ -725,6 +725,20 @@ limits
 hand
   Find the picked type's column in Table 601 and read each element's hours; for exterior walls also read Table 705.5 (602) at the wall's fire separation distance.
 
+topic materials | Concrete and reinforcement strengths
+cite aci-318-19 @ Table 19.2.1.1 | Limits for f'c by use.
+cite aci-318-19 @ Table 20.2.2.4a | Reinforcement grades and the largest fy by use.
+idea
+  The strengths are a choice for the building, not a property of the ground, so they are set once here. Footings, foundation walls and concrete members link to them, and a change here reaches each of those sheets.
+why
+  f'c starts at 2500 psi, the least 19.2.1.1 allows for ordinary concrete, so a project nobody filled in is not designed for more than it may get. fy starts at 60,000 psi, Grade 60.
+limits
+  - Allowable soil bearing is on Site criteria, with the rest of the soil values.
+  - Wood species and grades are picked on each member's own sheet.
+  - The strengths are not checked against the limits here.
+hand
+  Compare both with the general notes on the structural drawings.
+
 book building_geometry | Building parts (blocks; legacy)
 intro
   This entry is kept for older links; the building is drawn in Drafting. It shows the building as plan blocks (size, eave height, roof form, parapet) and finds every roof step where a high roof meets a lower one. The snow, wind and seismic sheets read these numbers.
