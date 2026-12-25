@@ -54,6 +54,11 @@ impl Nest {
         std::iter::successors(Some(key), |k| self.at.get(*k)?.parent.as_deref())
     }
 
+    /// Whether `key` is `of`, or somewhere inside it.
+    pub fn is_in(&self, key: &str, of: &str) -> bool {
+        self.chain(key).any(|k| k == of)
+    }
+
     /// What is straight inside `key`.
     pub fn inside(&self, key: &str) -> Vec<(&str, &str)> {
         self.order
@@ -144,11 +149,13 @@ pub struct Row {
     pub depth: usize,
     /// It is an assembly itself, with the rows after it that are deeper.
     pub holds: bool,
+    /// It is no thing, but stands for these, which are alike (ADR 0206).
+    pub of: Vec<String>,
 }
 
 impl Row {
     pub fn plain(key: impl Into<String>, name: impl Into<String>, note: impl Into<String>) -> Row {
-        Row { key: key.into(), name: name.into(), note: note.into(), flag: false, depth: 0, holds: false }
+        Row { key: key.into(), name: name.into(), note: note.into(), flag: false, depth: 0, holds: false, of: Vec::new() }
     }
 }
 
