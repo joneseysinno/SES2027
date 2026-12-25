@@ -191,6 +191,14 @@ pub fn BuildingCriteriaWorkbench() -> Element {
     let frame = c.frame();
     let lib = library();
     let asce = frame.edition_id("ASCE 7");
+    let strength = move |set: fn(&mut DesignCriteria, f64)| {
+        move |v: Option<f64>| {
+            if let Some(v) = v {
+                save.edit(|cr| set(cr, v));
+                bump_generation(generation);
+            }
+        }
+    };
     let on_commit = move |_| save.save_now();
     let project = scope.map(|s| s()).unwrap_or_default();
     let drafting = project_path(&project, "drafting/sheets");
@@ -204,7 +212,7 @@ pub fn BuildingCriteriaWorkbench() -> Element {
         style { {CSS} }
         Page {
             title: "Building criteria",
-            subtitle: Some(format!("Project-wide decisions in {asce}: stories, diaphragms, the seismic system, framing")),
+            subtitle: Some(format!("Project-wide decisions in {asce}: stories, diaphragms, the seismic system, framing, materials")),
             commands: status_commands(save),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
@@ -240,6 +248,15 @@ pub fn BuildingCriteriaWorkbench() -> Element {
                             }
                         }
                     }
+                }
+            }
+            Pod { collapsible: true, stack: true, title: "Materials (shared with every calculator)",
+                Inputs {
+                    EngineerInput { label: "Concrete f′c", uses: save.uses("/materials/concrete_fc_psi"), unit: "psi", value: Some(c.materials.concrete_fc_psi),
+                        summary: "Office default 2500 psi for everything unless the project calls for more.",
+                        on_value: strength(|cr, v| cr.materials.concrete_fc_psi = v) }
+                    EngineerInput { label: "Reinforcement fy", uses: save.uses("/materials/rebar_fy_psi"), unit: "psi", value: Some(c.materials.rebar_fy_psi),
+                        on_value: strength(|cr, v| cr.materials.rebar_fy_psi = v) }
                 }
             }
             Pod { collapsible: true, stack: true, title: "Geometry",

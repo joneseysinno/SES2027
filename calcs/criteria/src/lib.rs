@@ -87,7 +87,7 @@ criteria_calc!(
     SiteCriteriaCalc,
     SITE_ID,
     "Site criteria",
-    "One sheet of site values in pods: location and adopted code, snow, wind, seismic, soil, rain and ice, materials. Each line cites the adopted edition in the code library.",
+    "One sheet of site values in pods: location and adopted code, snow, wind, seismic, soil, rain and ice. Each line cites the adopted edition in the code library.",
     evaluate_site_sheet
 );
 
@@ -103,7 +103,7 @@ criteria_calc!(
     BuildingCriteriaCalc,
     BUILDING_CRITERIA_ID,
     "Building criteria",
-    "Project-wide building criteria: stories, occupancy, construction type, roof and floor diaphragm flexibility, the seismic force-resisting system from Table 12.2-1 (R, Ω0, Cd and the height limit for the project's SDC), and framing. Geometry is drawn in Drafting and read back here.",
+    "Project-wide building criteria: stories, occupancy, construction type, roof and floor diaphragm flexibility, the seismic force-resisting system from Table 12.2-1 (R, Ω0, Cd and the height limit for the project's SDC), framing, and the concrete and reinforcement strengths every calculator links to. Geometry is drawn in Drafting and read back here.",
     evaluate_building_criteria
 );
 

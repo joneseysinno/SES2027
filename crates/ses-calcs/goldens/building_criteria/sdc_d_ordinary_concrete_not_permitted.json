@@ -344,6 +344,35 @@
           "title": "Framing and foundation"
         },
         {
+          "id": "materials",
+          "lines": [
+            {
+              "cite": null,
+              "concept": "concrete.fc",
+              "key": "material/fc",
+              "label": "Concrete strength",
+              "source": "office default",
+              "symbol": "f′c",
+              "text": null,
+              "unit": "psi",
+              "value": 2500.0
+            },
+            {
+              "cite": null,
+              "concept": "rebar.fy",
+              "key": "material/fy",
+              "label": "Reinforcement yield strength",
+              "source": "office default (Grade 60)",
+              "symbol": "fy",
+              "text": null,
+              "unit": "psi",
+              "value": 60000.0
+            }
+          ],
+          "notes": [],
+          "title": "Materials"
+        },
+        {
           "id": "geometry",
           "lines": [],
           "notes": [

@@ -229,6 +229,7 @@ pub fn building_criteria(c: &DesignCriteria, frame: &Frame) -> BuildingCriteriaS
         }
         out.pods.push(SheetPod { id: group.clone(), title: title.clone(), lines, notes });
     }
+    out.pods.push(crate::sheet::materials_pod(c));
     out.pods.push(geometry_pod(c));
     out
 }
@@ -394,6 +395,19 @@ mod tests {
         c.building_criteria.picks.insert(ids::ROOF_DIAPHRAGM.into(), "rigid".into());
         let s = evaluate_building_criteria(&c).unwrap();
         assert_eq!(line(&s, "seismic_building/omega0").unwrap().value, Some(3.0), "rigid: as tabulated");
+    }
+
+    #[test]
+    fn material_strengths_are_on_this_sheet_and_not_on_the_site_sheet() {
+        let mut c = DesignCriteria::default();
+        c.materials.concrete_fc_psi = 3000.0;
+        let s = evaluate_building_criteria(&c).unwrap();
+        // The keys other sheets link to stay as they were.
+        assert_eq!(line(&s, "material/fc").unwrap().value, Some(3000.0));
+        assert_eq!(line(&s, "material/fy").unwrap().value, Some(60_000.0));
+        let site = crate::evaluate_site_sheet(&c).unwrap();
+        assert!(site.line("material/fc").is_none() && site.line("material/fy").is_none());
+        assert!(site.line("material/q_allow").is_some(), "bearing belongs to the ground");
     }
 
     #[test]
