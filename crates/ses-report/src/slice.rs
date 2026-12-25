@@ -430,7 +430,9 @@ impl ResultGraph {
 }
 
 /// Scales a one-page view down until it fits its sheet of paper, no further
-/// than type an engineer can still read. Runs on screen and in print.
+/// than type an engineer can still read. A page still too long then sets its
+/// inputs closer together and its pictures smaller. Runs on screen and in
+/// print.
 const FIT: &str = r#"<style>@page{size:letter;margin:.45in .5in}
 .one-page{width:7.5in!important;max-width:none!important}
 @media print{.one-page{padding:0!important}}
@@ -439,12 +441,18 @@ const FIT: &str = r#"<style>@page{size:letter;margin:.45in .5in}
 .one-page.lead .fig svg{max-height:4.4in}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
 .pair>div{min-width:0}
+.one-page.tight .tb2{grid-template-columns:repeat(3,1fr)}
+.one-page.tight .fig{text-align:center}
+.one-page.tight .fig svg{max-height:2.5in}
+.one-page.tight .fig .cap,.one-page.tight .fig figcaption{display:inline;margin-right:.6em}
+.one-page.tight .in3{grid-template-columns:repeat(4,1fr)}
 .top2{display:grid;grid-template-columns:2fr 3fr;gap:0 14px}
 .one-page h2{margin:9px 0 4px}</style><script>(function(){
 var p=document.querySelector('.one-page');if(!p)return;
 var tall=10*96,wide=7.5*96;
 p.style.boxSizing='border-box';p.style.minHeight='0';p.style.padding='0';
-var z=1;for(;z>0.6;z-=0.02){p.style.zoom=z;p.style.setProperty('width',(wide/z)+'px','important');if(p.getBoundingClientRect().height<=tall-2)break;}
+var z;function fit(){for(z=1;z>0.6;z-=0.02){p.style.zoom=z;p.style.setProperty('width',(wide/z)+'px','important');if(p.getBoundingClientRect().height<=tall-2)return true;}return false;}
+if(!fit()){p.classList.add('tight');fit();}
 p.style.padding='';p.style.minHeight='';p.setAttribute('data-zoom',z.toFixed(2));
 })();</script>"#;
 
@@ -730,7 +738,8 @@ fn short_inputs(schema: &Schema, value: &Value) -> String {
                         InputKind::Table { columns, .. } => columns.len(),
                         _ => 0,
                     };
-                    let _ = write!(tables, r#"<div{}>{}</div>"#, if cols > 4 { r#" class="wide""# } else { "" }, table_input_html(spec, v));
+                    // Up to five columns read at half the page's width.
+                    let _ = write!(tables, r#"<div{}>{}</div>"#, if cols > 5 { r#" class="wide""# } else { "" }, table_input_html(spec, v));
                 }
                 continue;
             }
@@ -829,6 +838,21 @@ mod tests {
         let example = Meta { example: true, ..Meta::default() };
         let one = page(&Sheet { meta: &example, ..failed }, &Slice::one_page());
         assert!(one.contains("NO VERDICT, EXAMPLE VALUES") && !one.contains("NO PASS"));
+    }
+
+    /// Six input tables of a roof share the page only while each keeps to
+    /// its half: a five-column one does, a six-column one takes the width.
+    #[test]
+    fn a_table_of_five_columns_keeps_to_half_the_page() {
+        use ses_calc::schema::{Group, InputSpec};
+        let wide = |n: usize| {
+            let row: serde_json::Map<String, Value> = (0..n).map(|k| (format!("c{k}"), Value::from(k + 1))).collect();
+            let columns = (0..n).map(|k| InputSpec::new(&format!("/c{k}"), &format!("C{k}"), "", InputKind::number(ses_calc::units::Dim::Ratio, ""))).collect();
+            let table = InputSpec::new("/rows", "Rows", "g", InputKind::Table { columns, blank: Value::Null });
+            let schema = Schema { groups: vec![Group::new("g", "G")], inputs: vec![table], ..Default::default() };
+            short_inputs(&schema, &serde_json::json!({ "rows": [row] })).contains(r#"class="wide""#)
+        };
+        assert!(!wide(5) && wide(6));
     }
 
     #[test]
