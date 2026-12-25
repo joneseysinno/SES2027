@@ -4876,6 +4876,11 @@ fn several_things_change_together_and_what_rests_on_them_goes_with_them() {
     d = edit(&dft, d.revision, &[&walls[2]], height(Some("9'"))).unwrap();
     d = edit(&dft, d.revision, &[&walls[0], &walls[1], &walls[2]], height(Some("+6\""))).unwrap();
     assert_eq!(at().0, 115.125);
+    // Two of one type now differ in height, and only that is said of them.
+    let differs = |d: &DrawnDto, id: &str| d.things.iter().find(|t| t.id == id).map(|t| (t.type_name.clone(), t.differs.clone())).unwrap();
+    let said = |h: &str| vec![("height".to_string(), h.to_string())];
+    assert_eq!((differs(&d, &walls[1]).1, differs(&d, &walls[2]).1), (said("9'-7 1/8\""), said("9'-6\"")));
+    assert_eq!(differs(&d, &walls[0]), ("Wall, 2x6 @ 16".into(), vec![]), "the only one of its type");
     let h = value(&shared(&[&walls[0], &walls[1], &walls[2]]), "height").unwrap();
     assert_eq!(h.texts, [("9'-7 1/8\"".to_string(), 2), ("9'-6\"".to_string(), 1)]);
 
@@ -4902,6 +4907,14 @@ fn several_things_change_together_and_what_rests_on_them_goes_with_them() {
     assert_eq!(shared(&[&porch, &walls[1]]).things.len(), 2, "once each");
     d = edit(&dft, d.revision, &[&porch], SeveralChange::Type("wall/wood-2x6-24".into())).unwrap();
     assert!(walls[1..].iter().all(|id| d.things.iter().find(|t| t.id == *id).unwrap().proto.as_deref() == Some("wall/wood-2x6-24")));
+    d = edit(&dft, d.revision, &[&porch], height(None)).unwrap();
+    assert!(walls[1..].iter().all(|id| differs(&d, id).1.is_empty()), "alike again");
+    // Typed another way, or typed as its type has it, it is the same height.
+    for (one, other) in [("10'", "120\""), ("9'-1 1/8\"", "")] {
+        d = edit(&dft, d.revision, &[&walls[1]], height(Some(one))).unwrap();
+        d = edit(&dft, d.revision, &[&walls[2]], height(Some(other).filter(|t| !t.is_empty()))).unwrap();
+        assert!(walls[1..].iter().all(|id| differs(&d, id).1.is_empty()), "{one} and {other}");
+    }
     d = edit(&dft, d.revision, &[&porch], height(None)).unwrap();
     assert_eq!(value(&shared(&[&porch]), "height").unwrap().here, 0);
 

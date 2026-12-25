@@ -4,7 +4,7 @@
 //! window does.
 
 use dioxus::prelude::*;
-use suite_draft::dto::{DrawnSystemDto, DrawnThingDto, LevelWordsDto};
+use suite_draft::dto::{DrawnDto, DrawnSystemDto, DrawnThingDto, LevelWordsDto};
 
 use crate::commands::{CMDS, Cmd, Side, Tab, Tree, cmd, find};
 use crate::nest::{Group, Nest, Row};
@@ -226,6 +226,8 @@ pub fn Dock(left: bool, title: String, on_close: EventHandler<()>, children: Ele
 #[component]
 pub fn TreeList(
     groups: Vec<Group>,
+    /// The model, to say which of them are alike.
+    drawn: DrawnDto,
     picked: String,
     /// Several picked at once (ADR 0205), or none.
     several: Vec<String>,
@@ -246,24 +248,38 @@ pub fn TreeList(
 ) -> Element {
     let mut typed = use_signal(String::new);
     let mut shut = use_signal(Vec::<String>::new);
-    let mut folded = use_signal(Vec::<String>::new);
+    // Which rows are turned from how they start: an assembly open, and one
+    // over things that are alike shut.
+    let mut turned = use_signal(Vec::<String>::new);
     let many = groups.iter().map(|g| g.rows.len()).sum::<usize>() > 12;
     let looking = !typed.read().trim().is_empty();
-    let shown = crate::nest::matching(groups, &typed());
+    let shown = crate::alike::gathered(crate::nest::matching(groups, &typed()), &drawn);
+    // The one that is picked is never hidden among its like.
+    let alone = if several.is_empty() { picked.clone() } else { String::new() };
+    let open = move |r: &Row| looking || if r.of.is_empty() { !turned.read().contains(&r.key) } else { turned.read().contains(&r.key) || r.of.contains(&alone) };
     // What Shift runs along: the rows as they are listed.
+    let listed: Vec<Row> = shown.iter().flat_map(|g| g.rows.clone()).collect();
     let rows: Vec<String> = shown
         .iter()
         .filter(|g| looking || !shut.read().contains(&g.name))
-        .flat_map(|g| if looking { g.rows.clone() } else { unfolded(&g.rows, &folded.read()) })
+        .flat_map(|g| unfolded(&g.rows, &open))
         .map(|r| r.key)
         .collect();
     let now = if several.is_empty() { Vec::from_iter((!picked.is_empty()).then(|| picked.clone())) } else { several.clone() };
     let from = picked.clone();
     let many_of = now.clone();
     let clicked = move |(key, how): (String, Click)| match how {
-        Click::Plain if !adding => on_pick.call(key),
-        Click::Range => on_several.call(crate::several::joined(many_of.iter().filter(|k| **k != key).cloned().collect(), crate::several::between(&rows, &from, &key))),
-        _ => on_several.call(crate::several::toggled(many_of.clone(), &key)),
+        Click::Range => {
+            let to = crate::alike::meant(&listed, crate::several::between(&rows, &from, &key));
+            on_several.call(crate::several::joined(many_of.iter().filter(|k| !to.contains(k)).cloned().collect(), to));
+        }
+        how => match (listed.iter().find(|r| r.key == key && !r.of.is_empty()), how) {
+            (Some(r), Click::Plain) if !adding => on_several.call(r.of.clone()),
+            (Some(r), _) if r.of.iter().all(|k| many_of.contains(k)) => on_several.call(many_of.iter().filter(|k| !r.of.contains(k)).cloned().collect()),
+            (Some(r), _) => on_several.call(crate::several::joined(many_of.clone(), r.of.clone())),
+            (None, Click::Plain) if !adding => on_pick.call(key),
+            (None, _) => on_several.call(crate::several::toggled(many_of.clone(), &key)),
+        },
     };
     rsx! {
         if many || looking {
@@ -276,11 +292,11 @@ pub fn TreeList(
             {
                 let keys = g.keys();
                 let alone = !keys.is_empty() && only == keys;
-                let open = looking || !shut.read().contains(&g.name);
+                let shows = looking || !shut.read().contains(&g.name);
                 let name = g.name.clone();
                 rsx! {
                     div { key: "{g.name}", class: "dk-grp",
-                        button { "aria-expanded": if open { "true" } else { "false" },
+                        button { "aria-expanded": if shows { "true" } else { "false" },
                             title: "{g.about}",
                             onclick: move |_| {
                                 let mut l = shut.write();
@@ -289,7 +305,7 @@ pub fn TreeList(
                                     None => l.push(name.clone()),
                                 }
                             },
-                            span { if open { "▾" } else { "▸" } }
+                            span { if shows { "▾" } else { "▸" } }
                             span { "{g.name}" }
                             i { "{keys.len()}" }
                         }
@@ -323,23 +339,24 @@ pub fn TreeList(
                             }
                         }
                     }
-                    if open {
-                        for r in unfolded(&g.rows, &folded.read()) {
+                    if shows {
+                        for r in unfolded(&g.rows, &open) {
                             {
-                                let (key, open) = (r.key.clone(), looking || !folded.read().contains(&r.key));
+                                let (key, open) = (r.key.clone(), open(&r));
+                                let on = if r.of.is_empty() { r.key == picked || several.contains(&r.key) } else { r.of.iter().all(|k| several.contains(k)) };
                                 let step = r.depth * 14;
                                 rsx! {
                                     div { key: "{g.name}{r.key}", class: "dk-line", style: "padding-left: {step}px",
                                         if r.holds {
                                             button { class: "fold", "aria-expanded": if open { "true" } else { "false" }, "aria-label": "What is in {r.name}", onclick: move |_| {
-                                                let mut l = folded.write();
+                                                let mut l = turned.write();
                                                 match l.iter().position(|n| *n == key) {
                                                     Some(i) => { l.remove(i); }
                                                     None => l.push(key.clone()),
                                                 }
                                             }, if open { "▾" } else { "▸" } }
                                         }
-                                        TreeRow { on: r.key == picked || several.contains(&r.key), row: r.clone(), on_click: clicked.clone(), many: !several.is_empty() || adding, on_go, on_enter }
+                                        TreeRow { on, row: r.clone(), on_click: clicked.clone(), many: !several.is_empty() || adding, on_go, on_enter }
                                         if r.key == picked && several.is_empty() {
                                             button { class: "bin", title: "Delete {r.name} (Delete key)", "aria-label": "Delete {r.name}", onclick: move |_| on_delete.call(()), Icon { d: BIN } }
                                         }
@@ -354,15 +371,15 @@ pub fn TreeList(
     }
 }
 
-/// The rows not inside a folded assembly.
-fn unfolded(rows: &[Row], folded: &[String]) -> Vec<Row> {
+/// The rows not inside one that is not `open`.
+fn unfolded(rows: &[Row], open: &impl Fn(&Row) -> bool) -> Vec<Row> {
     let mut under = None;
     rows.iter()
         .filter(|r| {
             if under.is_some_and(|d| r.depth > d) {
                 return false;
             }
-            under = folded.contains(&r.key).then_some(r.depth);
+            under = (r.holds && !open(r)).then_some(r.depth);
             true
         })
         .cloned()
@@ -386,14 +403,15 @@ fn TreeRow(row: Row, on: bool, on_click: EventHandler<(String, Click)>, #[props(
         (false, true) => "dk-row flag",
         _ => "dk-row",
     };
+    let of = row.of.len();
     rsx! {
-        button { class, title: if on { "Click again to go to it, double-click to go inside" } else { "{row.name}" },
+        button { class, title: if of > 0 { "Pick all {of} of these: {row.name}" } else if on { "Click again to go to it, double-click to go inside" } else { "{row.name}" },
             onclick: move |e: MouseEvent| {
                 let m = e.modifiers();
                 let how = if m.shift() { Click::Range } else if m.ctrl() || m.meta() { Click::Add } else { Click::Plain };
                 if on && !many && how == Click::Plain { on_go.call(key.clone()) } else { on_click.call((key.clone(), how)) }
             },
-            ondoubleclick: move |e: MouseEvent| if !many && e.modifiers().is_empty() { on_enter.call(inner.clone()) },
+            ondoubleclick: move |e: MouseEvent| if !many && of == 0 && e.modifiers().is_empty() { on_enter.call(inner.clone()) },
             span { "{row.name}" }
             i { "{row.note}" }
         }

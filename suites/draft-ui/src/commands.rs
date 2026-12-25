@@ -162,7 +162,7 @@ pub const CMDS: [Cmd; 56] = [
     c("UD", "Undo", Tab::Edit, "M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3", "Take back the last change (Ctrl+Z)"),
     c("RD", "Redo", Tab::Edit, "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3", "Put back what was undone (Ctrl+Y)"),
     c("SE", "Pick several", Tab::Edit, "M3 7l2 2 3-4M3 17l2 2 3-4M12 7h9M12 17h9", "Each click adds one, and a drag draws a box round more. Shift or Ctrl does the same without this"),
-    c("SA", "All like it", Tab::Edit, "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", "Pick every one made from the same type as what is picked"),
+    c("SA", "All like it", Tab::Edit, "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", "Pick every one of the same type and size. Again takes the type in any size, then all of that kind"),
     c("CT", "Change type", Tab::Edit, "M4 8h13M14 5l3 3-3 3M20 16H7M10 13l-3 3 3 3", "What it is made of, its size and its place"),
     c("DE", "Delete", Tab::Edit, "M5 7h14M9 7V4h6v3M7 7l1 14h8l1-14", "Take what is picked out of the model (Delete key). Undo puts it back"),
     c("VE", "Verify", Tab::Analyze, "M12 2l8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM8 12l3 3 5-6", "It is right: start or link its calc sheet, which sizes it"),

@@ -15,7 +15,7 @@ use crate::nest::{Role, role};
 use crate::systems_panel::{saved, subject, within};
 
 /// What a picked id is, for counting and narrowing: "Walls".
-fn sort_of(d: &DrawnDto, id: &str) -> Option<String> {
+pub fn sort_of(d: &DrawnDto, id: &str) -> Option<String> {
     if let Some(t) = d.things.iter().find(|t| t.id == id) {
         let r = role(t);
         return Some(if r == Role::Other && !t.kind_name.is_empty() { t.kind_name.clone() } else { r.name().into() });
@@ -40,7 +40,7 @@ pub fn kinds(d: &DrawnDto, picks: &[String]) -> Vec<(String, Vec<String>)> {
 }
 
 /// "6 walls", "1 floor".
-fn counted(n: usize, kind: &str) -> String {
+pub fn counted(n: usize, kind: &str) -> String {
     let k = kind.to_lowercase();
     let one = match k.as_str() {
         _ if n != 1 => None,
@@ -59,7 +59,7 @@ pub fn called(d: &DrawnDto, picks: &[String]) -> String {
     }
 }
 
-fn name_of(d: &DrawnDto, id: &str) -> String {
+pub fn name_of(d: &DrawnDto, id: &str) -> String {
     let thing = d.things.iter().find(|t| t.id == id).map(|t| &t.name);
     let piece = || d.pieces.iter().find(|p| p.id == id).map(|p| &p.name);
     let made = || d.assemblies.iter().find(|a| a.id == id).map(|a| &a.name);
@@ -99,17 +99,6 @@ pub fn between(rows: &[String], from: &str, to: &str) -> Vec<String> {
         (Some(a), Some(b)) => rows[b..=a].iter().rev().cloned().collect(),
         _ => vec![to.into()],
     }
-}
-
-/// Every one like the picks: made from the same design, or, for what has
-/// none, of the same kind; a pulled shape of the same profile.
-pub fn like(d: &DrawnDto, picks: &[String]) -> Vec<String> {
-    let things: Vec<&DrawnThingDto> = d.things.iter().filter(|t| picks.contains(&t.id)).collect();
-    let pieces: BTreeSet<&str> = d.pieces.iter().filter(|p| picks.contains(&p.id)).map(|p| p.name.as_str()).collect();
-    let same = |t: &DrawnThingDto| things.iter().any(|o| if o.proto.is_some() { o.proto == t.proto } else { t.proto.is_none() && o.kind == t.kind });
-    let more = d.things.iter().filter(|t| same(t)).map(|t| t.id.clone());
-    let more = more.chain(d.pieces.iter().filter(|p| pieces.contains(p.name.as_str())).map(|p| p.id.clone()));
-    joined(picks.to_vec(), more)
 }
 
 /// What a dragged box can pick while `tree` is open.
@@ -423,6 +412,7 @@ pub fn SeveralPanel(
             }
         }
         {action.error()}
+        crate::alike::AlikePanel { drawn: drawn.clone(), picks: picks.clone(), on_picks }
         details {
             summary { "What is picked ({picks.len()})" }
             for id in picks.iter().cloned() {
@@ -487,13 +477,6 @@ mod tests {
         assert_eq!(kinds(&d, &ids(&["B1", "W1", "porch", "W2"])), [("Beams".to_string(), ids(&["B1"])), ("Walls".into(), ids(&["W1", "W2"])), ("Assemblies".into(), ids(&["porch"]))]);
         assert_eq!([counted(1, "Floors"), counted(1, "Assemblies"), counted(2, "Floors"), counted(1, "Built part by part")], ["1 floor", "1 assembly", "2 floors", "1 built part by part"]);
         assert_eq!(still(&d, &ids(&["W1", "gone", "porch"])), ["W1", "porch"]);
-    }
-
-    #[test]
-    fn all_like_it_are_made_from_the_same() {
-        let d = model();
-        assert_eq!(like(&d, &ids(&["W2"])), ["W2", "W1"]);
-        assert_eq!(like(&d, &ids(&["W3", "piece-2"])), ["W3", "piece-2", "piece-1"]);
     }
 
     #[test]

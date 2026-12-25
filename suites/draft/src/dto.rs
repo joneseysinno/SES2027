@@ -999,6 +999,12 @@ pub struct DrawnThingDto {
     /// What its library calls its kind.
     #[serde(default)]
     pub kind_name: String,
+    /// What its prototype is called, and its values that some other thing of
+    /// that prototype has different (ADR 0206): what says which are alike.
+    #[serde(default)]
+    pub type_name: String,
+    #[serde(default)]
+    pub differs: Vec<(String, String)>,
     /// Verified by an engineer (ADR 0180), with the sheets that size it.
     #[serde(default)]
     pub verified: Option<VerifiedDto>,

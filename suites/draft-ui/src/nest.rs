@@ -149,11 +149,13 @@ pub struct Row {
     pub depth: usize,
     /// It is an assembly itself, with the rows after it that are deeper.
     pub holds: bool,
+    /// It is no thing, but stands for these, which are alike (ADR 0206).
+    pub of: Vec<String>,
 }
 
 impl Row {
     pub fn plain(key: impl Into<String>, name: impl Into<String>, note: impl Into<String>) -> Row {
-        Row { key: key.into(), name: name.into(), note: note.into(), flag: false, depth: 0, holds: false }
+        Row { key: key.into(), name: name.into(), note: note.into(), flag: false, depth: 0, holds: false, of: Vec::new() }
     }
 }
 

@@ -34,8 +34,9 @@ Rules:
 | Follow a system | `draft-ui/src/follow.rs` over `GET /drawn/follow`; `win.light(json keys)` turns a step gold (`Controls::lit`) |
 | Make an assembly or a system from picks | `Gather` in `follow.rs`: pick, name, make |
 | Delete what is picked | command `DE` in `window.rs`; a pulled shape goes through the drawing session, the rest through `POST /drawn/delete` |
-| Pick several | `several` in `window.rs` (two or more ids, or none; `picked` is the last of them), set only by `pick_all`; `draft-ui/src/several.rs` says what a box, a range, or "all like it" means |
+| Pick several | `several` in `window.rs` (two or more ids, or none; `picked` is the last of them), set only by `pick_all`; `draft-ui/src/several.rs` says what a box or a range means |
 | Change several | `SeveralPanel` in `several.rs` over `POST /drawn/several` (`EditSeveral`: values, type, verify, right) and `/drawn/several/shared` (what they have in common); systems, assemblies and delete already take a list |
+| Say what is alike | `draft-ui/src/alike.rs`: `families` (type and sizes, from the server's `type_name` and `differs`), `gathered` puts a row over them in any list, `wider` is "all like it" one step wider. Worked out, never stored (ADR 0206) |
 | Make a command go for several | `Held::Many` in `commands::at_hand`, its line in `off` and its arm of `run` in `window.rs` |
 | Pick without moving the camera | `win.pick(key)`; `win.focus(key)` also goes there |
 | Icons, lists, dock, wheel, search | `draft-ui/src/docks.rs`: these show and ask, the window does |

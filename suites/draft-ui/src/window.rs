@@ -35,6 +35,7 @@ use crate::design_panel::DesignPanel;
 use crate::docks::{AllCommands, Checks, CommandDock, DOCKS_CSS, Dock, Finder, Icon, InsideList, LoadPath, Rails, TreeList, Wheel};
 use crate::drawn_panel::{DrawnPanel, PDF_INPUT, Part};
 use crate::library::{Library, Shelf, Taken, ViewAsk};
+use crate::alike::{self, AlikePanel};
 use crate::several::{self, Dragged, SeveralBar, SeveralPanel};
 use crate::follow::{FollowBar, FollowList, Gather, GatherBar, Walking, after};
 use crate::nest::{Nest, groups, meant, thing_of};
@@ -951,6 +952,11 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         several.set(if keys.len() > 1 { keys } else { Vec::new() });
         pick_one.call(last);
     });
+    // The same from a list or a panel: what was said of the last pick is over.
+    let pick_these = use_callback(move |keys: Vec<String>| {
+        said.set(String::new());
+        pick_all.call(keys);
+    });
     // What is picked now, one or several, as whole things.
     let picks_now = use_callback(move |_: ()| -> Vec<String> {
         let l = several.peek().clone();
@@ -1360,11 +1366,15 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 }
             }
             "SA" => {
-                let now = several::like(&run_model, &picks_now.call(()));
-                if now.len() < 2 {
-                    said.set("There is no other one like it".into());
+                // Again takes in more: the type in any size, then the kind.
+                match alike::wider(&run_model, &picks_now.call(())) {
+                    Some((now, name)) => {
+                        let next = alike::wider(&run_model, &now).map(|n| format!(". Again takes {}", n.1)).unwrap_or_default();
+                        said.set(format!("Picked {name}{next}"));
+                        pick_all.call(now);
+                    }
+                    None => said.set("There is no other one like it".into()),
                 }
-                pick_all.call(now);
             }
             "CT" | "CS" => open_side.call(Some(Side::What)),
             "DE" => {
@@ -2228,7 +2238,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                 InsideList { key: "{i}", nest: nest(), of: i, picked: picked(), on_pick: pick, on_go: focus }
                             } else {
                                 TreeList {
-                                    groups: groups(t, &model_now), picked: picked(), only: only(), several: many.clone(), adding: adding(), on_several: pick_all,
+                                    groups: groups(t, &model_now), drawn: model_now.clone(), picked: picked(), only: only(), several: many.clone(), adding: adding(), on_several: pick_these,
                                     on_pick: pick, on_go: focus, on_enter: go_in, on_only: move |k| only.set(k),
                                     on_delete: move |_| run.call("DE"), on_drop: drop_system,
                                 }
@@ -2266,7 +2276,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                         }
                                         if held == Held::Many {
                                             h4 { style: "color: #ffd98d; font-size: 15px; font-weight: 600", "{many_name}" }
-                                            SeveralPanel { project: project(), drawn: model_now.clone(), picks: many.clone(), pulled, on_picks: pick_all, on_run: run,
+                                            SeveralPanel { project: project(), drawn: model_now.clone(), picks: many.clone(), pulled, on_picks: pick_these, on_run: run,
                                                 on_changed: move |notes: Vec<String>| {
                                                     said.set(notes.iter().take(2).cloned().collect::<Vec<_>>().join(" "));
                                                     refresh.call(());
@@ -2276,6 +2286,9 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                             h4 { style: "color: #ffd98d; font-size: 15px; font-weight: 600", "{n}" }
                                         } else {
                                             p { "Pick something in the model or in a list, and what it is shows here." }
+                                        }
+                                        if let Some(id) = whole.as_ref().map(|t| t.id.clone()).or(chosen.as_ref().map(|c| c.id.clone())) {
+                                            AlikePanel { drawn: model_now.clone(), picks: vec![id], on_picks: pick_these }
                                         }
                                         for (k, v) in nest.read().facts(&picked()).iter().filter(|f| one && (f.0 != "kind" || whole.as_ref().is_none_or(|t| t.built.is_none()))).cloned() {
                                             div { key: "{k}", class: "dw3-row", span { "{k}" } span { "{v}" } }
@@ -2349,7 +2362,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         }
                     } else if !one || adding() {
                         SeveralBar { drawn: model_now.clone(), picks: many.clone(), adding: adding(), editing: side() == Some(Side::What),
-                            on_picks: pick_all, on_edit: move |_| open_side.call(Some(Side::What)),
+                            on_picks: pick_these, on_edit: move |_| open_side.call(Some(Side::What)),
                             on_close: move |_| { adding.set(false); pick.call(String::new()); },
                         }
                     }

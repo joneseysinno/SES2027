@@ -7,6 +7,7 @@
 //! ([`BuildingSheets`]) are drawn from it, and it is edited in the node
 //! editor ([`NodeEditorWindow`]), which opens in its own window.
 
+mod alike;
 mod building;
 mod built;
 mod canvas_view;
