@@ -199,7 +199,7 @@ const FTG_STUD: (f64, f64) = (20.0, 10.0);
 const PAD: (f64, f64) = (24.0, 12.0);
 const OVERHANG_FT: f64 = 1.5;
 
-fn ft(v: f64) -> String {
+pub(super) fn ft(v: f64) -> String {
     let neg = v < 0.0;
     let q = (v.abs() * 48.0).round() as i64;
     let (f, rest) = (q / 48, q % 48);
@@ -491,7 +491,7 @@ pub fn spec(facts: &SetFactsDto, roof: bool, h: &Heights) -> Spec {
 
 /// The joist size a span calls for, as a starting point (depth in,
 /// what): I-joists to 21 ft, floor trusses past it.
-fn typical_floor(span: f64) -> (f64, &'static str) {
+pub(super) fn typical_floor(span: f64) -> (f64, &'static str) {
     if span <= 15.0 {
         (11.875, "TJI")
     } else if span <= 18.5 {
@@ -538,6 +538,27 @@ fn worst(region: [f64; 4], rows: &[(f64, Vec<f64>)], along_x: bool) -> (f64, f64
         cant = cant.max(sup[0] - s0).max(s1 - sup[sup.len() - 1]);
     }
     (span, cant)
+}
+
+/// The longest clear span of members that run along x (`along_x`) or y over
+/// `region` on these walls; `None` where the walls do not hold them up from
+/// end to end.
+pub(super) fn clear_span(region: [f64; 4], walls: &[&FrameWall], along_x: bool) -> Option<f64> {
+    let rows = rows(region, walls, along_x);
+    let (span, past) = worst(region, &rows, along_x);
+    let held = rows.iter().filter(|r| r.1.len() > 1).count();
+    (span > 1.0 && past <= 2.0 && held * 5 >= rows.len() * 4).then_some(span)
+}
+
+/// Whether the floor of storey `k` is a slab on the ground: the foundation
+/// plan's own, or the first over a foundation in a set whose engineer drew
+/// the framing above and none for it.
+pub(super) fn on_ground(views: &[ScanViewDto], review: &ScanReview, st: &[FrameStorey], k: usize) -> bool {
+    if st[k].foundation {
+        return true;
+    }
+    let read = read_members(views, review, st);
+    k == 1 && st[0].foundation && !st[0].title.to_ascii_uppercase().contains("BASEMENT") && read.iter().any(|m| m.p.kind == "support/footing") && read.iter().any(ReadMember::is_bay) && !read.iter().any(|m| m.p.plan == format!("floor:{}", floor_name(st, k)))
 }
 
 /// Propose the structure.

@@ -87,6 +87,7 @@ const DECK: &[Field] = &[
 ];
 
 const ROOF: &[Field] = &[
+    f("spacing_in", "Member spacing", "in", None, "On center, of a roof you added. Blank: what the set's notes say, else 24 in for trusses and 16 in for rafters."),
     f("elev_ft", "Roof diaphragm elevation", "ft", None, "Its underside, on the same datum as the finish floors. Blank: the top of the walls under it. Split the roof where its plate steps."),
     f("eave_ft", "Eave overhang", "ft", None, "Past the wall at the low edge. The proposed roof is redrawn with it."),
     f("rake_ft", "Rake overhang", "ft", None, "Past the wall at the gable ends."),
@@ -111,6 +112,25 @@ const FOOTING: &[Field] = &[
     shape("width_in", "Width", "in", "Measured on the plan."),
     f("depth_in", "Depth", "in", Some(10.0), "Footing thickness. Build makes the footing this deep."),
 ];
+
+/// What a floor or a roof is made of (ADR 0201): the pick's key, and the
+/// library's assemblies to choose from.
+pub const MADE_OF: &str = "members";
+
+pub fn made_of(kind: &str) -> &'static [(&'static str, &'static str)] {
+    match kind {
+        "floor" => &[("floor/wood-joists", "Joists and sheathing"), ("floor/concrete-slab-6", "Concrete slab")],
+        "roof" => &[
+            ("roof/gable-trusses", "Gable, trusses"),
+            ("roof/hip-trusses", "Hip, trusses"),
+            ("roof/gable-attic-trusses", "Gable, attic trusses"),
+            ("roof/gable-rafters", "Gable, rafters"),
+            ("roof/hip-rafters", "Hip, rafters"),
+            ("roof/shed-rafters", "Shed, rafters"),
+        ],
+        _ => &[],
+    }
+}
 
 /// The values a find of `kind` needs.
 pub fn fields_for(kind: &str) -> &'static [Field] {

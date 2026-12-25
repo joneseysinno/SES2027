@@ -6,6 +6,7 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{Badge, Button, Choice, Tone};
+use suite_draft::scan::assembly::{self, Filled};
 use suite_draft::scan::fields::{self, Source};
 use suite_draft::scan::{FindDto, FindPick, KindChoice, Roles, Status};
 
@@ -39,6 +40,9 @@ pub fn PropsPanel(
     /// The marks (or sizes, or products) already in the set.
     words: Vec<String>,
     on_word: EventHandler<(String, String)>,
+    /// What fills the floor or roof picked (ADR 0201).
+    #[props(default)]
+    made: Option<Filled>,
 ) -> Element {
     if sel.is_empty() {
         return rsx! {
@@ -73,6 +77,15 @@ pub fn PropsPanel(
                 let vals: Vec<(Option<f64>, Source)> = sel.iter().map(|(f, p)| fields::value_of(fd, f, Some(p), None)).collect();
                 let v = fields::shared(&vals.iter().map(|x| x.0).collect::<Vec<_>>());
                 let src = if vals.iter().all(|x| x.1 == vals[0].1) { vals[0].1.clone() } else { Source::Read };
+                // What was worked out for it, over the office's usual.
+                let own = made.as_ref().filter(|_| !many && matches!(src, Source::Assumed | Source::Missing)).and_then(|m| match fd.key {
+                    "spacing_in" => m.spacing_in,
+                    "depth_in" => m.depth_in,
+                    _ => None,
+                });
+                if own.is_some() {
+                    return (*fd, own, Source::Assumed);
+                }
                 (*fd, v.or(if many { None } else { vals[0].0 }), src)
             })
             .collect()
@@ -144,6 +157,33 @@ pub fn PropsPanel(
                             span { class: "sc-src {word}", title: "{why}", "{word}" }
                         }
                         datalist { id: "sc-words", for w in words { option { key: "{w}", value: "{w}" } } }
+                    }
+                }
+            }
+            // What a floor or a roof is made of, and which way it goes.
+            if same && !fields::made_of(&p0.kind).is_empty() {
+                {
+                    let all = fields::made_of(&p0.kind);
+                    let one = |id: &str, label: &str| Choice::new(id.to_string(), label.to_string());
+                    let theirs = made.as_ref().and_then(|m| all.iter().find(|(id, _)| *id == m.proto)).map_or("As the set shows it".to_string(), |(_, l)| format!("{l} (worked out)"));
+                    let mut of = vec![one("", &theirs)];
+                    of.extend(all.iter().map(|(id, l)| one(id, l)));
+                    let runs = made.as_ref().filter(|m| m.spacing_in.is_some());
+                    let way = |x: bool| if x { "Left to right" } else { "Up and down" };
+                    let mut ways = vec![one("", &runs.map_or(String::new(), |m| format!("{} (worked out)", way(m.run_x))))];
+                    ways.extend([one("x", way(true)), one("y", way(false))]);
+                    rsx! {
+                        ses_ui::EngineerInput { key: "{f0.id}-made", label: "Made of".to_string(), choice: Some(p0.value(fields::MADE_OF).unwrap_or("").to_string()), choices: of,
+                            locked: (!can_edit).then(|| "Read only.".to_string()),
+                            summary: "Its members are laid out from this, here and in the 3D model.".to_string(),
+                            on_choice: move |k: String| on_word.call((fields::MADE_OF.to_string(), k)) }
+                        if runs.is_some() {
+                            ses_ui::EngineerInput { key: "{f0.id}-run", label: "Members run".to_string(), choice: Some(p0.value(assembly::RUN).unwrap_or("").to_string()), choices: ways,
+                                locked: (!can_edit).then(|| "Read only.".to_string()),
+                                summary: "Which way on the plan the joists, trusses or rafters go.".to_string(),
+                                on_choice: move |k: String| on_word.call((assembly::RUN.to_string(), k)) }
+                        }
+                        if let Some(m) = &made { p { class: "sc-why", "{m.why}" } }
                     }
                 }
             }
