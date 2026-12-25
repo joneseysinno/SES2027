@@ -10,6 +10,7 @@
 
 pub mod dto;
 pub mod filter;
+pub mod markup;
 mod meta;
 
 #[cfg(feature = "client")]
@@ -33,6 +34,16 @@ pub mod keys {
     pub fn doc(id: impl Display) -> String {
         format!("library/doc/{id}")
     }
+
+    /// The marks on one page of a filing.
+    pub fn marks(filing: impl Display, page: u32) -> String {
+        format!("library/marks/{filing}/{page}")
+    }
+
+    /// The scales of one page of a filing.
+    pub fn scales(filing: impl Display, page: u32) -> String {
+        format!("library/scales/{filing}/{page}")
+    }
 }
 
 /// Relationship kinds this suite writes. Other suites may read them.
@@ -51,6 +62,13 @@ pub mod kinds {
     pub const VALUE_OF: &str = "value.of";
     /// Use (tail) — thing — product. The thing is sized from the product.
     pub const SIZES: &str = "sizing.uses";
+
+    /// Mark (tail) — filing. Attribute `page` is the page it is on.
+    pub const MARK_ON: &str = "mark.on";
+    /// Mark (tail) — person who drew it.
+    pub const MARK_BY: &str = "mark.by";
+    /// A page's scales (tail) — filing. Attribute `page`.
+    pub const SCALES_ON: &str = "scales.on";
 
     /// `ses_system_store` writes this: thing (tail) — project.
     pub const SYSTEM_HAS: &str = "system.has";

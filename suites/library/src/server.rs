@@ -1,5 +1,6 @@
 //! Server side of the library: rules, records, and routes.
 
+mod markup;
 mod routes;
 mod service;
 mod signals;
@@ -20,6 +21,7 @@ pub fn register_documents(docs: &ses_ports::Documents) {
         })
     });
     docs.register_node(ses_ports::spaces::LIBRARY_DOC, |n| crate::keys::doc(n));
+    markup::register_documents(docs);
 }
 
 #[cfg(test)]

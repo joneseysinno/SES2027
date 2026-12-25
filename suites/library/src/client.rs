@@ -47,6 +47,18 @@ pub fn filing(id: impl Display) -> String {
     format!("{BASE}/files/{id}")
 }
 
+pub fn marks(filing: impl Display, page: u32) -> String {
+    format!("{BASE}/files/{filing}/marks/{page}")
+}
+
+pub fn scales(filing: impl Display, page: u32) -> String {
+    format!("{BASE}/files/{filing}/scales/{page}")
+}
+
+pub fn written_scales(filing: impl Display, page: u32) -> String {
+    format!("{BASE}/files/{filing}/scales/{page}/written")
+}
+
 pub fn sizing(thing: impl Display) -> String {
     format!("{BASE}/things/{thing}/sizing")
 }

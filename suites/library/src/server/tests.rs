@@ -526,3 +526,137 @@ fn many_people_on_one_sheet_share_one_drawing_and_old_ones_go() {
     });
     assert_eq!(reads.load(Ordering::SeqCst), 1);
 }
+
+mod markup {
+    use super::*;
+    use crate::markup::*;
+    use ses_ports::{Documents, Scope};
+
+    fn cloud(x: f64) -> Shape {
+        Shape { kind: MarkKind::Cloud, points: vec![[x, 10.0], [x + 90.0, 60.0]], text: String::new(), color: "#d32f2f".into(), width: 1.5 }
+    }
+
+    fn add(id: u128, x: f64) -> Change {
+        Change { mark: NodeRef::new(spaces::SHEET_MARK.id, id), what: What::Add(cloud(x)) }
+    }
+
+    fn edit(id: u128, e: MarkEdit) -> Change {
+        Change { mark: NodeRef::new(spaces::SHEET_MARK.id, id), what: What::Edit(e) }
+    }
+
+    /// Ada and Bea on one project, with a plan filed on it.
+    fn job(w: &World) -> (Principal, Principal, NodeRef) {
+        let ada = person(w, "ada", &[Role::Engineer]);
+        let bea = person(w, "bea", &[Role::Drafter]);
+        let id = project(w, &ada, "ADA1");
+        w.projects.add_member(&ada, id, suite_project::dto::NewMember { person: bea.person, manager: false }).unwrap();
+        let filing = upload(w, &ada, id, "S-2.pdf", &ses_plan_read::sample::cad_plan_pdf(), false, "", "").filing;
+        (ada, bea, filing)
+    }
+
+    #[test]
+    fn two_people_mark_one_sheet_and_nothing_is_lost_or_doubled() {
+        let w = world();
+        let (ada, bea, f) = job(&w);
+        let one = w.library.change_marks(&ada, f, 1, &[add(1, 0.0), add(2, 100.0)]).unwrap();
+        assert_eq!(one.refused, [None, None]);
+        let two = w.library.change_marks(&bea, f, 1, &[add(3, 200.0)]).unwrap();
+        assert!(two.revision > one.revision);
+        // Ada's answer was lost and her computer sends both again.
+        let again = w.library.change_marks(&ada, f, 1, &[add(1, 0.0), add(2, 100.0)]).unwrap();
+        assert_eq!((again.refused, again.revision), (vec![None, None], two.revision));
+
+        let seen = w.library.marks(&bea, f, 1).unwrap();
+        assert_eq!(seen.marks.len(), 3);
+        assert_eq!(seen.revision, two.revision);
+        assert_eq!(seen.marks.iter().filter(|m| m.author == bea.person).count(), 1);
+        assert!(w.library.marks(&ada, f, 2).unwrap().marks.is_empty(), "another page has its own");
+    }
+
+    #[test]
+    fn a_mark_is_its_authors_and_one_refusal_does_not_stop_the_rest() {
+        let w = world();
+        let (ada, bea, f) = job(&w);
+        w.library.change_marks(&ada, f, 1, &[add(1, 0.0)]).unwrap();
+        let gone = Change { mark: add(1, 0.0).mark, what: What::Remove };
+        let out = w.library.change_marks(&bea, f, 1, &[gone.clone(), add(1, 5.0), add(2, 0.0)]).unwrap();
+        assert!(out.refused[0].is_some() && out.refused[1].is_some() && out.refused[2].is_none());
+
+        // A new place and a new color, sent apart, both stay.
+        w.library.change_marks(&ada, f, 1, &[edit(1, MarkEdit { points: Some(cloud(40.0).points), ..Default::default() })]).unwrap();
+        w.library.change_marks(&ada, f, 1, &[edit(1, MarkEdit { color: Some("#1565c0".into()), ..Default::default() })]).unwrap();
+        let m = w.library.marks(&ada, f, 1).unwrap().marks.into_iter().find(|m| m.author == ada.person).unwrap();
+        assert_eq!((m.shape.points[0][0], m.shape.color.as_str()), (40.0, "#1565c0"));
+
+        let before = w.library.marks(&ada, f, 1).unwrap().revision;
+        w.library.change_marks(&ada, f, 1, &[gone.clone()]).unwrap();
+        assert_eq!(w.library.marks(&ada, f, 1).unwrap().marks.len(), 1);
+        w.library.change_marks(&ada, f, 1, &[Change { what: What::Restore, ..gone }]).unwrap();
+        let after = w.library.marks(&ada, f, 1).unwrap();
+        assert_eq!(after.marks.len(), 2);
+        assert!(after.revision > before, "taking off and putting back both move the page on");
+    }
+
+    #[test]
+    fn outsiders_see_no_marks_and_nonsense_is_refused() {
+        let w = world();
+        let (ada, _, f) = job(&w);
+        let eve = person(&w, "eve", &[Role::Engineer]);
+        assert!(w.library.marks(&eve, f, 1).is_err());
+        assert!(w.library.change_marks(&eve, f, 1, &[add(1, 0.0)]).is_err());
+        assert!(w.library.scales(&eve, f, 1).is_err());
+        let bad = |change: &dyn Fn(&mut Shape)| {
+            let mut s = cloud(0.0);
+            change(&mut s);
+            w.library.change_marks(&ada, f, 1, &[Change { mark: NodeRef::new(spaces::SHEET_MARK.id, 9), what: What::Add(s) }]).unwrap().refused[0].is_some()
+        };
+        assert!(bad(&|s| s.points[0][0] = f64::NAN));
+        assert!(bad(&|s| s.points.push([0.0, 0.0])));
+        assert!(bad(&|s| s.color = "red;}".into()));
+        assert!(bad(&|s| s.width = 0.0));
+        // An id of some other record is not a mark.
+        let stolen = Change { mark: f, what: What::Remove };
+        assert!(w.library.change_marks(&ada, f, 1, &[stolen]).unwrap().refused[0].is_some());
+        assert!(w.library.marks(&ada, f, 1).unwrap().marks.is_empty());
+    }
+
+    #[test]
+    fn open_screens_hear_of_a_mark_at_the_revision_they_will_read() {
+        let w = world();
+        let (ada, _, f) = job(&w);
+        let docs = Documents::default();
+        crate::server::register_documents(&docs);
+        let from = w.graph.commits_after(None).unwrap().cursor;
+        w.library.change_marks(&ada, f, 3, &[add(1, 0.0), add(2, 0.0)]).unwrap();
+        let news = w.graph.commits_after(Some(&from)).unwrap();
+        let heard = docs.changes_of(w.graph.as_ref(), &news.touched, news.at_ms);
+        let page = heard.iter().find(|d| d.key == crate::keys::marks(f, 3)).unwrap();
+        assert_eq!(page.revision, w.library.marks(&ada, f, 3).unwrap().revision);
+        assert!(matches!(page.scope, Scope::Project(_)));
+    }
+
+    #[test]
+    fn a_file_with_marks_stays_filed_until_they_are_gone() {
+        let w = world();
+        let (ada, _, f) = job(&w);
+        w.library.change_marks(&ada, f, 1, &[add(1, 0.0)]).unwrap();
+        assert!(matches!(w.library.unfile(&ada, f, None), Err(SesError::Conflict(_))));
+        w.library.change_marks(&ada, f, 1, &[Change { mark: add(1, 0.0).mark, what: What::Remove }]).unwrap();
+        w.library.unfile(&ada, f, None).unwrap();
+    }
+
+    #[test]
+    fn scales_are_read_from_the_sheet_and_kept_by_area() {
+        let w = world();
+        let (ada, bea, f) = job(&w);
+        assert_eq!(w.library.written_scales(&ada, f, 1).unwrap(), [4.0]);
+        assert_eq!(w.library.scales(&ada, f, 1).unwrap().version, 0);
+        let plan = SheetScales { views: vec![ScaleView { name: "Plan".into(), rect: [0.0, 0.0, 500.0, 400.0], ft_per_in: 4.0 }] };
+        let saved = w.library.save_scales(&ada, f, 1, 0, &plan).unwrap();
+        assert_eq!((saved.version, &saved.scales), (1, &plan));
+        assert!(w.library.save_scales(&bea, f, 1, 0, &SheetScales::default()).is_err(), "made from an old copy");
+        let mut flat = plan.clone();
+        flat.views[0].rect[2] = 0.0;
+        assert!(w.library.save_scales(&ada, f, 1, 1, &flat).is_err());
+    }
+}

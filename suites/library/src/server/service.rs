@@ -163,6 +163,9 @@ impl LibraryService {
         let project = self.filing_project(id)?;
         self.work_project(p, project)?;
         let _lock = self.graph.command();
+        if self.has_marks(id)? {
+            return Err(SesError::Conflict("People have marked up this file. Remove the marks first.".into()));
+        }
         let mut ops = Vec::new();
         if let Some(version) = version {
             ops.push(Op::Expect { node: id, version });
@@ -249,13 +252,13 @@ impl LibraryService {
         self.tiles.tile(blob, page, level, at, || self.blob_bytes(blob))
     }
 
-    fn blob_of(&self, doc: NodeRef) -> SesResult<NodeRef> {
+    pub(super) fn blob_of(&self, doc: NodeRef) -> SesResult<NodeRef> {
         self.graph
             .follow(&doc, kinds::STORES, "blob")?
             .ok_or_else(|| SesError::NotFound("That document has no file".into()))
     }
 
-    fn blob_bytes(&self, blob: NodeRef) -> SesResult<Vec<u8>> {
+    pub(super) fn blob_bytes(&self, blob: NodeRef) -> SesResult<Vec<u8>> {
         let stored: BlobNode = self
             .graph
             .get_record(&blob)?
@@ -739,7 +742,7 @@ impl LibraryService {
         })
     }
 
-    fn read_project(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
+    pub(super) fn read_project(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
         let access = self.work.access(p, project)?;
         if access.read {
             Ok(access)
@@ -838,7 +841,7 @@ impl LibraryService {
         Ok(out)
     }
 
-    fn filing_project(&self, id: NodeRef) -> SesResult<NodeRef> {
+    pub(super) fn filing_project(&self, id: NodeRef) -> SesResult<NodeRef> {
         if id.space != spaces::LIBRARY_FILING.id {
             return Err(SesError::NotFound("No such filing".into()));
         }

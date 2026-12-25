@@ -17,6 +17,7 @@ use super::LibraryService;
 use super::store;
 use crate::MAX_FILE_BYTES;
 use crate::dto::*;
+use crate::markup::{Change, Changed, PageMarks, ScalesDto, SheetScales};
 
 type S = State<Arc<LibraryService>>;
 type Who = Extension<Principal>;
@@ -44,6 +45,9 @@ pub fn router(service: Arc<LibraryService>) -> Router {
             "/files/{id}",
             get(get_filing).patch(update_filing).delete(unfile),
         )
+        .route("/files/{id}/marks/{page}", get(marks).post(change_marks))
+        .route("/files/{id}/scales/{page}", get(scales).put(save_scales))
+        .route("/files/{id}/scales/{page}/written", get(written_scales))
         .route(
             "/things/{id}/sizing",
             get(get_sizing).put(set_sizing).delete(clear_sizing),
@@ -270,6 +274,50 @@ async fn unfile(
 ) -> Result<StatusCode, SesError> {
     blocking_raw(s, move |svc| svc.unfile(&p, id, expect.version)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn marks(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, page)): Path<(NodeRef, u32)>,
+) -> Result<Json<PageMarks>, SesError> {
+    blocking(s, move |svc| svc.marks(&p, id, page)).await
+}
+
+async fn change_marks(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, page)): Path<(NodeRef, u32)>,
+    Json(body): Json<Vec<Change>>,
+) -> Result<Json<Changed>, SesError> {
+    blocking(s, move |svc| svc.change_marks(&p, id, page, &body)).await
+}
+
+async fn scales(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, page)): Path<(NodeRef, u32)>,
+) -> Result<Json<ScalesDto>, SesError> {
+    blocking(s, move |svc| svc.scales(&p, id, page)).await
+}
+
+async fn save_scales(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, page)): Path<(NodeRef, u32)>,
+    Query(expect): Query<ExpectVersion>,
+    Json(body): Json<SheetScales>,
+) -> Result<Json<ScalesDto>, SesError> {
+    let version = expect.version.unwrap_or(0);
+    blocking(s, move |svc| svc.save_scales(&p, id, page, version, &body)).await
+}
+
+async fn written_scales(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, page)): Path<(NodeRef, u32)>,
+) -> Result<Json<Vec<f64>>, SesError> {
+    blocking(s, move |svc| svc.written_scales(&p, id, page)).await
 }
 
 async fn get_sizing(
