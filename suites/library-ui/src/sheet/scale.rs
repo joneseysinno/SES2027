@@ -22,6 +22,13 @@ fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-6 * a.abs().max(b.abs())
 }
 
+/// A scale found from a drawn line, off by no more than the pointer is, is
+/// the usual scale next to it.
+fn usual(found: f64) -> f64 {
+    let all = TO_A_FOOT.iter().map(|(_, i)| 1.0 / i).chain(TO_AN_INCH);
+    all.min_by(|a, b| (a / found - 1.0).abs().total_cmp(&(b / found - 1.0).abs())).filter(|s| (s / found - 1.0).abs() < 0.01).unwrap_or(found)
+}
+
 pub(super) fn label(ft_per_in: f64) -> String {
     if let Some((says, _)) = TO_A_FOOT.iter().find(|(_, i)| same(1.0 / i, ft_per_in)) {
         return format!("{says} = 1'-0\"");
@@ -158,11 +165,11 @@ pub(super) fn ScalePanel(doc: Doc<SheetScales>, filing: NodeRef, page: u32, size
 pub(super) fn Calibrate(doc: Doc<SheetScales>, line: [[f64; 2]; 2], size: [f64; 2], on_done: EventHandler<()>) -> Element {
     let mut feet = use_signal(|| None::<f64>);
     let paper = paper_in(&line[0], &line[1]);
-    let found = feet().filter(|f| *f > 0.0 && paper > 0.0).map(|f| f / paper);
+    let found = feet().filter(|f| *f > 0.0 && paper > 0.0).map(|f| usual(f / paper));
     rsx! {
         h4 { "How long is that line?" }
         div { class: "sh-box",
-            NumberEntry { label: "Length", value: feet(), unit: "ft", placeholder: "24'-6\"", on_value: move |v| feet.set(v) }
+            NumberEntry { compact: true, value: feet(), unit: "ft", placeholder: "24'-6\"", on_value: move |v| feet.set(v) }
             if let Some(s) = found {
                 p { class: "muted", "That makes the scale {label(s)}." }
             }
@@ -190,6 +197,8 @@ mod tests {
         assert_eq!(label(1.0 / 0.09375), "3/32\" = 1'-0\"");
         assert_eq!(label(20.0), "1\" = 20'");
         assert_eq!(label(4.05), "1\" = 4.05'");
+        // A line drawn a hair short, and a sheet printed at an odd size.
+        assert_eq!((usual(4.02), usual(4.2)), (4.0, 4.2));
     }
 
     #[test]
