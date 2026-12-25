@@ -1,4 +1,4 @@
-# 0208 A floor's own joists are on its framing sheet
+# 0209 A floor's own joists are on its framing sheet
 
 Status: Proposed 2026-12-25 (follows ADR 0201, which left them off)
 

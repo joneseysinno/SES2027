@@ -1871,7 +1871,7 @@ pub(super) fn sloped(graph: &dyn Graph, project: NodeRef, sub: &ses_system::Mode
     Ok(out)
 }
 
-/// The joists each floor of a drawn model is made of (ADR 0208), read from
+/// The joists each floor of a drawn model is made of (ADR 0209), read from
 /// the members its assembly lays out.
 pub(super) fn joists(graph: &dyn Graph, project: NodeRef, sub: &ses_system::Model, solved: &ses_system::Solved) -> SesResult<BTreeMap<ThingId, crate::scan::model::Joists>> {
     let mut out = BTreeMap::new();

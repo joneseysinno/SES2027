@@ -491,7 +491,7 @@ pub(super) fn framing_words(m: &Member) -> String {
         _ if m.p.kind.contains("rafter") => "RAFTERS",
         _ => "JOISTS",
     };
-    // A floor's own joists are called by their size (ADR 0208).
+    // A floor's own joists are called by their size (ADR 0209).
     if let Some(size) = m.p.prop("joist") {
         return format!("{} {noun} @ {spacing}\" O.C.", upper(size));
     }

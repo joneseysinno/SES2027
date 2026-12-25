@@ -62,7 +62,7 @@ pub fn header_id(opening: &ThingId) -> ThingId {
     ThingId::new(format!("{opening}{OVER}"))
 }
 
-/// The id on the sheets of the joists floor `floor` is made of (ADR 0208).
+/// The id on the sheets of the joists floor `floor` is made of (ADR 0209).
 pub fn joists_id(floor: &ThingId) -> ThingId {
     ThingId::new(format!("{floor}{UNDER}"))
 }
