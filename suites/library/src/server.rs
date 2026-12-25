@@ -1,5 +1,6 @@
 //! Server side of the library: rules, records, and routes.
 
+mod live;
 mod markup;
 mod range;
 mod routes;

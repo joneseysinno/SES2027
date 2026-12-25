@@ -42,4 +42,4 @@ Consequences:
   marks, not the drawing, and only until they are sent.
 * A change the server refuses is kept and shown, to try again or discard.
 * The change feed carries finished marks only. Names, pointers and strokes
-  as they are drawn need another way to travel, and a decision of their own.
+  as they are drawn travel apart from it (0204).

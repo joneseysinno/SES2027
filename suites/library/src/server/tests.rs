@@ -688,6 +688,25 @@ mod markup {
         assert!(w.library.mark_history(&ada, f, 2, mark).is_err());
     }
 
+    #[tokio::test]
+    async fn only_people_on_the_project_see_who_is_there() {
+        use crate::live::{Doing, Seat};
+        let w = world();
+        let (ada, bea, f) = job(&w);
+        let mark = add(1, 0.0).mark;
+        let now = Seat { seat: 7, page: 1, at: Some([5.0, 6.0]), doing: Some(Doing::Move { mark, by: [1.0, 0.0] }), ..Default::default() };
+        w.library.say_live(&ada, f, now.clone()).unwrap();
+        let seen = w.library.hear_live(&bea, f, 1, 0).await;
+        assert_eq!((seen.here[0].person, &seen.here[0].now), (ada.person, &now));
+
+        let eve = person(&w, "eve", &[Role::Engineer]);
+        assert!(w.library.may_hear(&eve, f).is_err());
+        assert!(w.library.say_live(&eve, f, now.clone()).is_err());
+        let far = Seat { at: Some([f64::NAN, 0.0]), ..now };
+        assert!(w.library.say_live(&ada, f, far).is_err());
+        assert_eq!(w.library.marks(&ada, f, 1).unwrap().revision, 0, "nothing is stored");
+    }
+
     #[test]
     fn one_refusal_does_not_stop_the_rest() {
         let w = world();

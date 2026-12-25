@@ -155,6 +155,10 @@ The project's Files page is `/projects/{id}/files`. The office catalog is
   `GET|POST /api/library/files/{filing}/marks/{page}`; a POST is a list of
   changes, each answered on its own. `GET .../{mark}/history` is every
   version, with who and when.
+* `suites/library/src/live.rs`, `server/live.rs` and
+  `library-ui/src/sheet/live.rs`: who has a set open, their pointers, strokes
+  as they are drawn, and following someone. In memory only
+  ([0204](../decisions/0204-live-marks-over-held-requests.md)).
 * `suites/library-ui/src/outbox.rs`: keeps each change on disk
   (`ses_ui::kept`) and sends it until the server answers. Provided above the
   router.

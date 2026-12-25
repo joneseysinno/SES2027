@@ -5,6 +5,7 @@
 //! at once. Other people's arrive by the change feed, as every document does.
 
 mod history;
+mod live;
 mod scale;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,10 +22,12 @@ use ses_ui::{
 use suite_library::client;
 use suite_library::dto::{ProjectFile, SheetsDto};
 use suite_library::keys;
+use suite_library::live::Seat;
 use suite_library::markup::*;
 
 use crate::outbox::{Outbox, Standing, use_outbox};
 use history::{History, Removed};
+use live::{OthersBar, use_together};
 use scale::{Calibrate, ScalePanel, length, scales_doc};
 
 const JS: &str = include_str!("../assets/sheet.js");
@@ -33,7 +36,7 @@ const HOST: &str = "ses-sheet";
 const TYPED: Duration = Duration::from_millis(900);
 
 const CSS: &str = r#"
-.sh-grid { display: grid; grid-template-columns: 116px minmax(0, 1fr) 270px; gap: 8px; height: calc(var(--view-h, 100vh) - 124px); min-height: 420px; }
+.sh-grid { display: grid; grid-template-columns: 116px minmax(0, 1fr) 270px; gap: 8px; height: calc(var(--view-h, 100vh) - 154px); min-height: 420px; }
 .sh-list, .sh-side { overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-size: 12px; }
 .sh-page { display: flex; justify-content: space-between; width: 100%; padding: 6px 8px; border: 0; border-bottom: 1px solid var(--line-soft); background: none; font: inherit; cursor: pointer; text-align: left; }
 .sh-page:hover, .sh-row:hover { background: var(--row-hover); }
@@ -62,6 +65,14 @@ const CSS: &str = r#"
 .sh-row i { width: 10px; height: 10px; border-radius: 50%; margin-top: 3px; }
 .sh-row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sh-row .w { color: var(--muted); font-size: 11px; font-weight: 400; }
+.sh-page { align-items: center; gap: 3px; }
+.sh-page .grow, .sh-here .grow { flex: 1; }
+.sh-page i, .sh-who-chip i { width: 8px; height: 8px; border-radius: 50%; }
+.sh-here { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 26px; margin-bottom: 4px; font-size: 12px; }
+.sh-who-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font: inherit; cursor: pointer; }
+.sh-who-chip.on { border-color: var(--accent); background: var(--info-tint); }
+.sh-away { opacity: .15; }
+.sh-live, .sh-live * { pointer-events: none !important; }
 .sh-was { padding: 6px 0 6px 8px; border-left: 2px solid var(--line); overflow-wrap: anywhere; }
 .sh-was p { margin: 0 0 2px; }
 .sh-gone { padding: 8px; }
@@ -110,6 +121,9 @@ enum Heard {
     Pick { id: Option<NodeRef> },
     Measure { points: Vec<[f64; 2]> },
     Key { key: String },
+    Live { now: Seat },
+    /// They moved the sheet themselves.
+    Steer,
 }
 
 /// A mark as `sheet.js` draws it.
@@ -217,6 +231,7 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
     // A line drawn to find a scale from, waiting for its length.
     let mut known = use_signal(|| None::<[[f64; 2]; 2]>);
     let (undo, redo) = (use_signal(Vec::new), use_signal(Vec::new));
+    let mut together = use_together(filing, page, ready);
     let mut hand = Hand { outbox, filing, undo, redo };
 
     let counts = use_get::<Vec<(u32, usize)>>({
@@ -323,6 +338,8 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
             }
         }
         Heard::Move { page, id, points } => act.call(Act::Change(page, Change { mark: id, what: What::Edit(MarkEdit { points: Some(points), ..Default::default() }) })),
+        Heard::Live { now } => together.say(now),
+        Heard::Steer => together.stop_following(),
         Heard::Pick { id } => picked.set(id),
         Heard::Measure { points } => js("says", &[length(&scales.peek().unwrap_or_default().views, &points).into()]),
         Heard::Key { key } => match key.as_str() {
@@ -366,6 +383,12 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
             js("views", &[named.into()]);
         }
     }));
+    let follow = (together.following)().map(|(person, seat)| format!("{person}:{seat}"));
+    use_effect(use_reactive!(|on, follow| {
+        if on {
+            js("follow", &[follow.into()]);
+        }
+    }));
     let (with, ink) = (tool(), color());
     use_effect(use_reactive!(|on, with, ink| {
         if on {
@@ -386,6 +409,7 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
         _ => 0,
     };
     let mut turn_to = move |p: u32| {
+        together.stop_following();
         picked.set(None);
         known.set(None);
         page.set(p);
@@ -418,11 +442,16 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
                 Button { small: true, onclick: move |_| js("fit", &[]), "Fit" }
                 Button { small: true, onclick: move |_| js("zoom", &[1.4.into()]), "+" }
             }
+            OthersBar { together }
             div { class: "sh-grid",
                 div { class: "sh-list",
                     for p in 1..=sheets.pages.len() as u32 {
                         button { key: "{p}", r#type: "button", class: if p == n { "sh-page on" } else { "sh-page" }, onclick: move |_| turn_to(p),
                             span { "Sheet {p}" }
+                            span { class: "grow" }
+                            for o in together.others.read().iter().filter(|o| o.page == p) {
+                                i { key: "{o.person}:{o.seat}", style: "background:{live::color_of(&o.person)}", title: person_name(&directory, &o.person) }
+                            }
                             if counted(p) > 0 { span { class: "n", title: "Marks on this sheet", "{counted(p)}" } }
                         }
                     }

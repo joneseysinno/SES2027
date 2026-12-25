@@ -16,6 +16,7 @@ use ses_ports::{
 };
 
 use super::store::{self, BlobNode, DocNode, FilingNode, ProductNode, UseNode, ValueNode};
+use super::live::Rooms;
 use super::tiles::TileCache;
 use crate::dto::*;
 use crate::filter::{query_matches, tags_match};
@@ -26,6 +27,7 @@ pub struct LibraryService {
     work: Arc<dyn ProjectWork>,
     blobs: Arc<dyn BlobStore>,
     pub(super) tiles: TileCache,
+    pub(super) rooms: Rooms,
 }
 
 /// Where the bytes of a new file come from.
@@ -58,7 +60,7 @@ enum Held {
 
 impl LibraryService {
     pub fn new(graph: Arc<dyn Graph>, work: Arc<dyn ProjectWork>, blobs: Arc<dyn BlobStore>) -> Self {
-        Self { graph, work, blobs, tiles: TileCache::default() }
+        Self { graph, work, blobs, tiles: TileCache::default(), rooms: Rooms::default() }
     }
 
     /// Begin to send a file in pieces.
