@@ -5,12 +5,18 @@
 //! nothing from another project shows here.
 
 use dioxus::prelude::*;
+use ses_ports::NodeRef;
 use ses_ui::{TreeEmpty, TreeGroup, TreeLeaf, project_path, use_get};
 use suite_draft::client;
 use suite_draft::dto::{AssemblySummary, DesignSummary, DrawingSummary};
 use suite_draft::scan::ScanSummary;
 
 use crate::view::{DraftView, view_path};
+
+/// The set to go on checking: the first with something left, else the first.
+pub(crate) fn to_check(sets: &[ScanSummary]) -> Option<NodeRef> {
+    sets.iter().find(|s| s.unchecked > 0).or(sets.first()).map(|s| s.id)
+}
 
 #[component]
 pub fn DraftTree(project: ReadSignal<String>, current: ReadSignal<String>) -> Element {
@@ -83,7 +89,13 @@ pub fn DraftTree(project: ReadSignal<String>, current: ReadSignal<String>) -> El
         }
 
         TreeGroup { label: "Drawing sets" }
-        TreeLeaf { to: to(DraftView::Read), label: "Check a PDF set".to_string(), depth: 1, current: here.clone() }
+        match &*sets.read() {
+            Some(Ok(l)) if !l.is_empty() => rsx! {
+                TreeLeaf { to: to(DraftView::Check(to_check(l).unwrap_or(l[0].id))), label: "Check a PDF set".to_string(), depth: 1, current: here.clone() }
+                TreeLeaf { to: to(DraftView::Read), label: "Structural sheets".to_string(), depth: 1, current: here.clone() }
+            },
+            _ => rsx! {},
+        }
         match &*sets.read() {
             Some(Ok(l)) => rsx! {
                 for s in l.iter().filter(|s| s.built) {

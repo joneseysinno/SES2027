@@ -17,8 +17,10 @@ pub enum DraftView {
     /// The building's sheets, from before the model was drawn in 3D. Kept,
     /// and out of the project tree (ADR 0187).
     Sheets,
-    /// Read a PDF drawing set.
+    /// The structural sheets a drawing set makes, and the set flat.
     Read,
+    /// Check a drawing set where its sheets hang in the model (ADR 0190).
+    Check(NodeRef),
     /// The building in the 3D window.
     Building,
     /// The model: everything drawn, in one window (the drafting home).
@@ -44,7 +46,7 @@ impl DraftView {
     pub fn in_window(self) -> bool {
         matches!(
             self,
-            Self::Building | Self::Model | Self::Set(_) | Self::Design(_) | Self::Drawing(_) | Self::AssemblyIn3d(_)
+            Self::Building | Self::Model | Self::Check(_) | Self::Set(_) | Self::Design(_) | Self::Drawing(_) | Self::AssemblyIn3d(_)
         )
     }
 }
@@ -56,6 +58,7 @@ impl fmt::Display for DraftView {
             Self::Read => write!(f, "read"),
             Self::Building => write!(f, "building"),
             Self::Model => write!(f, "model"),
+            Self::Check(id) => write!(f, "check-{id}"),
             Self::Set(id) => write!(f, "set-{id}"),
             Self::Design(id) => write!(f, "design-{id}"),
             Self::Drawing(id) => write!(f, "drawing-{id}"),
@@ -78,7 +81,9 @@ impl FromStr for DraftView {
             "" | "model" => Self::Model,
             "assemblies" => Self::Assemblies,
             _ => {
-                if let Some(r) = s.strip_prefix("set-") {
+                if let Some(r) = s.strip_prefix("check-") {
+                    Self::Check(node(r)?)
+                } else if let Some(r) = s.strip_prefix("set-") {
                     Self::Set(node(r)?)
                 } else if let Some(r) = s.strip_prefix("design-") {
                     Self::Design(node(r)?)
@@ -115,6 +120,7 @@ mod tests {
             DraftView::Model,
             DraftView::Assemblies,
             DraftView::Set(n),
+            DraftView::Check(n),
             DraftView::Design(n),
             DraftView::Drawing(n),
             DraftView::Assembly(n),

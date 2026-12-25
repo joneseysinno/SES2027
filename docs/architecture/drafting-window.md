@@ -38,6 +38,18 @@ Rules:
 | Icons, lists, dock, wheel, search | `draft-ui/src/docks.rs`: these show and ask, the window does |
 | Keys and touch over it | `DOCK_JS` in `window.rs`: Alt+1 to 8, Ctrl+K, two letters, Enter again, hold for the wheel |
 
+## Checking a PDF set over it (ADR 0190)
+
+| Need | Use |
+| --- | --- |
+| Open it | `DraftView::Check(set)`, path `check-<id>`; command `CK`, and after `RP` has read one |
+| The screen | `ScanReviewScreen` in `draft-ui/src/scan.rs`, given a `hung::Hung`; without one it is the flat screen for the structural sheets. A new check tool goes in the shared pieces, so both have it |
+| Where a plan lies | `hung::lies(view, views, sheets)`: its hung sheet (`SheetDto::zero_in`, `u`, `v`), else lined up with one that hangs |
+| Keep it under the camera | `hung::follow_camera`: each frame `win.to_screen(points)` places `g#sc-plan-in`; the wheel, middle and right buttons go on to the canvas |
+| Turn the camera to it | `hung::look`, `hung::tip`; `win.turn(dx, dy)` |
+| Two fingers | `hung::PINCH_JS` on the sheet and on the canvas; `win.pinch(x0, y0, x1, y1, apart)`, `Controls::pinch` |
+| Bring the model up to the check | `DraftService::propose_scan`: a find that was corrected is drawn again (edge attribute `as` says what it was drawn as), a verified one is left and named in the notes |
+
 ## Drawing it (ADR 0025)
 
 | Need | Use |

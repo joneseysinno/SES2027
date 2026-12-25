@@ -20,10 +20,11 @@ use suite_draft::scan::{
 };
 use suite_draft::scan::{PictureAbout, SheetPicture, SplitFind, add, chips, fields, frame, notes, pieces, split};
 
-mod overlay;
+pub(crate) mod hung;
+pub(crate) mod overlay;
 mod props;
 
-const CSS: &str = r#"
+pub(crate) const CSS: &str = r#"
 .sc-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; font-size: 12px; }
 .sc-head .ses-status { font-size: 12px; }
 .sc-grow { flex: 1; }
@@ -279,7 +280,21 @@ pub fn ScanDrawings(project: String) -> Element {
 
 /// One set: its views, the finds over each, and the checks.
 #[component]
-fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
+pub(crate) fn ScanReviewScreen(
+    id: NodeRef,
+    on_changed: EventHandler<()>,
+    /// Over the 3D window, on the sheets hung in the model (ADR 0190).
+    #[props(default)]
+    hung: Option<hung::Hung>,
+    /// The model was brought up to the checks; what was said of it.
+    #[props(default)]
+    on_model: EventHandler<Vec<String>>,
+    /// Show what stands on this level (`None`: on any), or nothing.
+    #[props(default)]
+    on_stand: EventHandler<Option<Option<String>>>,
+    #[props(default)]
+    on_done: EventHandler<()>,
+) -> Element {
     let mut refresh = use_signal(|| 0u32);
     let data = use_get::<ScanDto>(move || {
         let _ = refresh();
@@ -293,7 +308,34 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     // Finds taken in by a dragged box, or picked with Shift (ADR 0081).
     let mut many = use_signal(Vec::<NodeRef>::new);
     let mut notes = use_signal(Vec::<String>::new);
-    let mut sheets_on = use_signal(|| false);
+    // The flat screen is for the sheets that go out: checking is done in
+    // the model.
+    let flat = hung.is_none();
+    let mut sheets_on = use_signal(move || flat);
+    let mut standing = use_signal(|| false);
+    let mut putting = use_signal(|| false);
+    let mut adding = use_signal(|| false);
+    let mut set_open = use_signal(|| false);
+    let roomy = hung.as_ref().is_some_and(|h| h.wide);
+    let mut about_open = use_signal(move || roomy);
+    // Which revision of the checks the model has.
+    let mut in_model = use_signal(|| None::<u64>);
+    let mut aim = use_signal(|| None::<Aim>);
+    use_effect(move || {
+        let Some(a) = aim() else { return };
+        hung::look(a.canvas, &a.on, a.size, if a.wide { [74.0, 424.0] } else { [12.0, 12.0] });
+        if *standing.peek() {
+            hung::tip(a.canvas);
+            on_stand.call(Some(a.level));
+        }
+    });
+    // The panels open and shut with the room there is.
+    let mut was_roomy = use_signal(move || roomy);
+    if *was_roomy.peek() != roomy {
+        was_roomy.set(roomy);
+        about_open.set(roomy);
+        set_open.set(false);
+    }
     let mut overlay_on = use_signal(|| false);
     // The learner's second opinion (ADR 0059), filled by `LearnPanel`.
     let learned = use_signal(|| None::<suite_draft::learn::LearnedDto>);
@@ -310,6 +352,8 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
 
     let Some(Ok(scan)) = &*data.read() else {
         return match &*data.read() {
+            Some(Err(e)) if !flat => rsx! { hung::Waiting { message: e.to_string(), on_done } },
+            None if !flat => rsx! { hung::Waiting { message: "Loading the drawings…", on_done } },
             Some(Err(e)) => rsx! { Banner { tone: Tone::Bad, message: e.to_string() } },
             _ => rsx! { p { class: "muted", "Loading the drawings..." } },
         };
@@ -317,7 +361,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let mut scan = scan.clone();
     let Some(doc) = doc else { return rsx! {} };
     let Some(review) = doc.get() else {
-        return rsx! { p { class: "muted", "Loading the review..." } };
+        return if flat { rsx! { p { class: "muted", "Loading the review..." } } } else { rsx! { hung::Waiting { message: "Loading the drawings…", on_done } } };
     };
     // What the notes say each find is built of (ADR 0082), with the notes
     // as accepted or discarded now: the server's answer is redone here so a
@@ -351,7 +395,8 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let pick_of = |f: NodeRef| review.finds.iter().find(|p| p.id == f).cloned();
     let vi = view_at().min(scan.views.len().saturating_sub(1));
     let Some(mut view) = scan.views.get(vi).cloned() else {
-        return rsx! { p { class: "muted", "This set has no plan views." } };
+        let message = "This set has no plan views.";
+        return if flat { rsx! { p { class: "muted", "{message}" } } } else { rsx! { hung::Waiting { message, on_done } } };
     };
     if *view_now.peek() != Some(view.id) {
         view_now.set(Some(view.id));
@@ -725,30 +770,55 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let notes_rows: Vec<(notes::NoteDto, Status, usize)> = scan.notes.iter().map(|n| (n.clone(), n.status, covered.get(&n.id).map(Vec::len).unwrap_or(0))).collect();
     let view_ids_all: Vec<NodeRef> = view.finds.iter().map(|f| f.id).collect();
     let chosen_k = chosen.clone();
+    let (order_n, picks_n) = (order.clone(), picks_now.clone());
+    let next = use_callback(move |_: ()| {
+        let now = *picked.peek();
+        if let Some(n) = chips::next_to_check(&order_n, &picks_n, now) {
+            many.set(Vec::new());
+            piece.set(0);
+            picked.set(Some(n));
+        }
+    });
+    // Say what is in hand is right or not, and go on to the next to check.
+    // `with`: a wall's doors and windows with it (aj).
+    let judge = use_callback(move |(s, with): (Status, bool)| {
+        if chosen_k.is_empty() {
+            return;
+        }
+        let ids: Vec<NodeRef> = if with && s == Status::Confirmed {
+            chosen_k.iter().flat_map(|w| chips::with_openings(*w, &view_finds)).collect()
+        } else {
+            chosen_k.clone()
+        };
+        set_status(ids, s);
+        let mut after = picks_now.clone();
+        for p in after.iter_mut().filter(|p| chosen_k.contains(&p.id)) {
+            p.status = s;
+        }
+        let now = *picked.peek();
+        if s != Status::Unchecked && let Some(n) = chips::next_to_check(&order, &after, now) {
+            many.set(Vec::new());
+            piece.set(0);
+            picked.set(Some(n));
+        }
+    });
     let on_key = move |e: KeyboardEvent| {
         if !can_edit {
             return;
         }
-        let key = e.key();
-        let shift = e.modifiers().shift();
-        let ids = chosen_k.clone();
-        match key {
+        match e.key() {
             Key::Tab => {
                 e.prevent_default();
-                let now = *picked.peek();
-                if let Some(n) = chips::next_to_check(&order, &picks_now, now) {
-                    many.set(Vec::new());
-                    piece.set(0);
-                    picked.set(Some(n));
-                }
+                next.call(());
             }
             Key::Escape => {
                 mode.set(Mode::Check);
+                adding.set(false);
                 trouble.set(None);
                 many.set(Vec::new());
                 picked.set(None);
             }
-            Key::Character(c) if !ids.is_empty() => {
+            Key::Character(c) => {
                 let s = match c.to_ascii_lowercase().as_str() {
                     "a" => Status::Confirmed,
                     "d" => Status::Rejected,
@@ -756,24 +826,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                     _ => return,
                 };
                 e.prevent_default();
-                // Shift+A: a wall's doors and windows with it (aj).
-                let ids: Vec<NodeRef> = if shift && s == Status::Confirmed {
-                    ids.iter().flat_map(|w| chips::with_openings(*w, &view_finds)).collect()
-                } else {
-                    ids
-                };
-                set_status(ids, s);
-                // On to the next one to check.
-                let mut after = picks_now.clone();
-                for p in after.iter_mut().filter(|p| chosen_k.contains(&p.id)) {
-                    p.status = s;
-                }
-                let now = *picked.peek();
-                if s != Status::Unchecked && let Some(n) = chips::next_to_check(&order, &after, now) {
-                    many.set(Vec::new());
-                    piece.set(0);
-                    picked.set(Some(n));
-                }
+                judge.call((s, e.modifiers().shift()));
             }
             _ => {}
         }
@@ -783,6 +836,379 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         + view.notes.len()
         + usize::from(!scan.facts.levels.is_empty() || !scan.facts.notes.is_empty());
 
+    // Over the 3D window the plan lies on its sheet, and the camera looks
+    // square at it when it is turned to.
+    let laid = hung.as_ref().map(|h| hung::lies(&view, &scan.views, &h.sheets));
+    if let (Some(h), Some(on)) = (hung.as_ref().filter(|h| h.ready), laid) {
+        let now = Aim { canvas: h.canvas, view: view.id, on, size: view.size, wide: h.wide, level: hung::level_of(&view, &h.sheets), again: aim.peek().as_ref().map_or(0, |a| a.again) };
+        if aim.peek().as_ref() != Some(&now) {
+            aim.set(Some(now));
+        }
+    }
+    let learn = rsx! {
+        crate::learn::LearnPanel { id, revision: doc.revision(), can_edit, learned,
+            on_pick: move |f: NodeRef| {
+                if let Some(i) = learn_views.iter().position(|ids| ids.contains(&f)) {
+                    view_at.set(i);
+                }
+                sheets_on.set(false); overlay_on.set(false);
+                picked.set(Some(f));
+            },
+        }
+    };
+    let setup = rsx! {
+        if let Some(p) = waiting().first().cloned() {
+            overlay::PictureSetup { key: "{p.0}", picture: p.clone(), known: true, busy: reading(), go: "Read it into this set",
+                on_read: move |about| send.call((vec![(p.clone(), about)], true)),
+                on_cancel: move |_| waiting.with_mut(|w| { w.remove(0); })
+            }
+        }
+    };
+    let sheet_behind = rsx! {
+        if !behind.is_empty() || under().is_none() {
+            div { class: "sc-palette",
+                span { class: "grp",
+                    span { class: "muted", "Original sheet behind" }
+                    for (i, b) in behind.iter().enumerate() {
+                        button { key: "{i}", class: if under() == Some(i) { "dw-chip on" } else { "dw-chip" }, onclick: move |_| under.set(Some(i)), "{b.name}" }
+                    }
+                    if under().is_some() {
+                        button { class: "dw-chip", onclick: move |_| under.set(None), "Hide" }
+                    } else {
+                        button { class: "dw-chip", onclick: move |_| under.set(Some(0)), "Show" }
+                    }
+                }
+            }
+        }
+    };
+    let tools = rsx! {
+        SelTools { sel: sel.clone(), piece: piece(), can_edit, facts_pitch: scan.facts.main_pitch(), view_id: view.id, framing: framing.clone(),
+            on_add: move |a: AddFind| run(Change::Add(a)),
+            on_split: move |c: SplitFind| run(Change::Split(c)),
+            on_join: move |f: NodeRef| { picked.set(None); run(Change::Join(f)); },
+            on_pieces: set_pieces,
+            on_piece: move |i: usize| piece.set(i),
+            on_pitches: move |(f, v): (NodeRef, String)| {
+                set_pick(f, Box::new(move |p: &mut FindPick| {
+                    p.set.retain(|(k, _)| k != "pitches");
+                    if !v.trim_matches(';').is_empty() {
+                        p.set.push(("pitches".into(), v));
+                    }
+                }));
+            },
+            on_reset: move |f: NodeRef| set_pick(f, Box::new(move |p: &mut FindPick| { p.moved = None; p.set.retain(|(k, _)| k != "pieces" && k != "pitches"); })),
+            on_delete: move |f: NodeRef| { set_pick(f, Box::new(move |p: &mut FindPick| p.status = Status::Rejected)); picked.set(None); },
+        }
+    };
+    let plan = rsx! {
+        div { class: "sc-draw", tabindex: "0", onkeydown: on_key,
+            span { class: "sc-left-count", "{left_list.len()} left to check here" }
+            PlanPicture { view: view.clone(), review: review.clone(), picked: picked(), piece: piece(), can_edit, lifted: lifted.clone(), off: view.offset,
+                many: many(),
+                on_pick: move |f: NodeRef| { many.set(Vec::new()); if *picked.peek() != Some(f) { piece.set(0); } picked.set(Some(f)); },
+                on_status: move |(ids, st): (Vec<NodeRef>, Status)| set_status(ids, st),
+                on_box: move |ids: Vec<NodeRef>| { picked.set(ids.first().copied()); many.set(if ids.len() > 1 { ids } else { Vec::new() }); },
+                on_piece: move |i: usize| piece.set(i),
+                on_move: move |(f, shape): (NodeRef, FindShape)| {
+                    picked.set(Some(f));
+                    reshape.call((f, shape));
+                },
+                on_pieces: move |(f, ps): (NodeRef, Vec<[f64; 4]>)| {
+                    if let [r] = ps[..] {
+                        reshape.call((f, FindShape::Rect { x0: r[0], y0: r[1], x1: r[2], y1: r[3] }));
+                    } else {
+                        set_pieces((f, ps));
+                    }
+                },
+                mode: mode(),
+                under: under().and_then(|i| behind.get(i).or(behind.first()).cloned()),
+                on_draw,
+                hung: laid.map(|l| l.marks()), clear: standing(),
+            }
+        }
+    };
+    let panel = rsx! {
+        props::PropsPanel { key: "{chosen.len()}-{chosen.first().map(|c| c.to_string()).unwrap_or_default()}", sel: sel_all.clone(), kinds: kinds.clone(), can_edit,
+            roles: chosen.first().and_then(|c| roles_of.get(c).cloned()),
+            learned: chosen.first().and_then(|c| learned.read().as_ref().and_then(|l| l.find(*c).cloned())),
+            on_status: {
+                let ids = chosen.clone();
+                move |st: Status| set_status(ids.clone(), st)
+            },
+            on_kind: {
+                let ids = chosen.clone();
+                move |k: String| {
+                    let ids = ids.clone();
+                    doc.edit(move |r: &mut ScanReview| {
+                        for p in r.finds.iter_mut().filter(|p| ids.contains(&p.id)) {
+                            p.kind = k.clone();
+                            p.status = Status::Confirmed;
+                        }
+                    });
+                }
+            },
+            on_roles: {
+                let f = chosen.first().copied();
+                move |r: Option<Roles>| if let Some(f) = f { set_pick(f, Box::new(move |p: &mut FindPick| p.roles = r)) }
+            },
+            words: sel_all.first().and_then(|(_, p)| fields::words_for(&p.kind)).map(|w| words(w.key)).unwrap_or_default(),
+            on_word: {
+                let ids = chosen.clone();
+                move |(k, t): (String, String)| {
+                    let ids = ids.clone();
+                    doc.edit(move |r: &mut ScanReview| {
+                        for p in r.finds.iter_mut().filter(|p| ids.contains(&p.id)) {
+                            p.set.retain(|(x, _)| *x != k);
+                            if !t.trim().is_empty() {
+                                p.set.push((k.clone(), t.trim().to_string()));
+                                p.status = Status::Confirmed;
+                            }
+                        }
+                    });
+                }
+            },
+            on_value: {
+                let ids = chosen.clone();
+                move |(k, v): (String, Option<f64>)| {
+                    let ids = ids.clone();
+                    let redraw = k == "eave_ft" || k == "rake_ft";
+                    doc.edit(move |r: &mut ScanReview| {
+                        for p in r.finds.iter_mut().filter(|p| ids.contains(&p.id)) {
+                            p.set.retain(|(x, _)| *x != k);
+                            if let Some(v) = v {
+                                p.set.push((k.clone(), format!("{v}")));
+                            }
+                        }
+                    });
+                    // The roof is redrawn with the new overhang.
+                    if redraw {
+                        repropose();
+                    }
+                }
+            },
+        }
+        props::ToCheck { left: left_list.clone(),
+            on_pick: move |id: NodeRef| { many.set(Vec::new()); piece.set(0); picked.set(Some(id)); },
+        }
+        props::NotesList { notes: notes_rows.clone(), read: scan.notes_read, can_edit,
+            on_status: move |(n, st): (NodeRef, Status)| {
+                doc.edit(move |r: &mut ScanReview| {
+                    if let Some(p) = r.notes.iter_mut().find(|p| p.id == n) {
+                        p.status = st;
+                    }
+                });
+            },
+            on_show: move |n: NodeRef| {
+                let here: Vec<NodeRef> = covered.get(&n).map(|v| v.iter().copied().filter(|f| view_ids_all.contains(f)).collect()).unwrap_or_default();
+                picked.set(here.first().copied());
+                many.set(if here.len() > 1 { here } else { Vec::new() });
+            },
+        }
+    };
+    let about_set = rsx! {
+        if let Some(b) = scan.built.clone() {
+            p { "Built as takeoff {b}. Building again replaces it; things keep their ids where their finds made them before." }
+        }
+        if !scan.files.is_empty() {
+            p { {files_line(&scan)} }
+        }
+        if !scan.facts.levels.is_empty() || !scan.facts.notes.is_empty() {
+            p { {facts_line(&scan)} }
+        }
+        for n in notes_now.clone() {
+            p { "{n}" }
+        }
+        for n in view.notes.clone() {
+            p { "{n}" }
+        }
+    };
+    let palette = rsx! {
+        Palette { mode: mode(),
+            on_mode: move |m: Mode| { trouble.set(None); word.set(String::new()); mode.set(m); adding.set(false); focus_plan(); },
+        }
+    };
+    let doing = rsx! {
+        Doing { key: "{mode():?}", mode: mode(), word: word(), trouble: trouble(),
+            words: match mode() { Mode::Add(i) => fields::words_for(add::TOOLS[i].kind).map(|w| words(w.key)).unwrap_or_default(), _ => Vec::new() },
+            on_word: move |t: String| word.set(t),
+            on_done: move |_| { trouble.set(None); mode.set(Mode::Check); focus_plan(); },
+        }
+    };
+    if let Some(h) = hung {
+        let project = h.project;
+        // Put what was checked in the model: what was corrected is drawn
+        // again, what is not there goes, what was added is drawn.
+        let put = use_callback(move |leave: bool| {
+            let then = move || {
+                if leave {
+                    on_done.call(());
+                } else {
+                    standing.set(true);
+                    aim.with_mut(|a| if let Some(a) = a { a.again += 1 });
+                }
+            };
+            let mut then = then;
+            if !can_edit || (*in_model.peek() == Some(doc.revision()) && !doc.dirty()) {
+                return then();
+            }
+            putting.set(true);
+            doc.flush();
+            let done = resume_here(move |r: Option<(u64, Vec<String>)>| {
+                putting.set(false);
+                let Some((rev, said)) = r else { return };
+                in_model.set(Some(rev));
+                on_model.call(said);
+                then();
+            });
+            doc.command(move |api, _| {
+                let done = done.clone();
+                async move {
+                    let go = async {
+                        let d = client::drawn_model(&api, project).await?;
+                        let d = client::propose_scan(&api, project, &suite_draft::dto::ProposeRequest { revision: d.revision, scan: id }).await?;
+                        let r = client::get_review(&api, id).await?;
+                        Ok((d.notes, r))
+                    };
+                    match go.await {
+                        Ok((said, r)) => {
+                            done.send(Some((r.revision, said)));
+                            Ok(Stored { revision: r.revision, doc: r.review })
+                        }
+                        Err(e) => {
+                            done.send(None);
+                            Err(e)
+                        }
+                    }
+                }
+            });
+        });
+        let lay_flat = move || {
+            if *standing.peek() {
+                standing.set(false);
+                on_stand.call(None);
+                aim.with_mut(|a| if let Some(a) = a { a.again += 1 });
+            }
+        };
+        let mut go_to = move |i: usize| {
+            let mut lay_flat = lay_flat;
+            lay_flat();
+            view_at.set(i);
+            many.set(Vec::new());
+            picked.set(None);
+            mode.set(Mode::Check);
+            focus_plan();
+        };
+        let left_in = |v: &ScanViewDto| v.finds.iter().filter(|f| pick_of(f.id).is_some_and(|p| p.status == Status::Unchecked)).count();
+        let views: Vec<(String, usize)> = scan.views.iter().map(|v| (hung::short(v), left_in(v))).collect();
+        let who = match (&sel, chosen.len()) {
+            (_, n) if n > 1 => Some(format!("{n} selected")),
+            (Some((f, _)), _) => Some(f.key.clone()),
+            _ => None,
+        };
+        let none = chosen.is_empty() || !can_edit;
+        let plan_here = can_edit && !is_layout(&view.title);
+        let ready = h.ready;
+        let canvas = h.canvas;
+        let read_path = crate::view::view_path(&project.to_string(), crate::view::DraftView::Read);
+        return rsx! {
+            div { "data-check": "true",
+                if ready {
+                    div { id: "ck-paper", onmounted: move |_| { hung::follow_camera(canvas); focus_plan(); }, {plan} }
+                }
+                hung::SheetBar { title: views[vi].0.clone(), left: left_list.len(), at: vi, of: views.len(), standing: standing(), busy: putting(),
+                    on_go: go_to,
+                    on_stand: move |_| { let mut lay_flat = lay_flat; if *standing.peek() { lay_flat() } else { put.call(false) } },
+                    on_done: move |_| put.call(true),
+                }
+                div { class: "ck-save", {doc.status_bar()} }
+                if mode() != Mode::Check { {doing} }
+                nav { class: "dk-rail l", "aria-label": "The set",
+                    button { class: if set_open() { "on" } else { "" }, "aria-label": "This set", "aria-expanded": if set_open() { "true" } else { "false" },
+                        onclick: move |_| { set_open.toggle(); if !roomy { about_open.set(false); } },
+                        crate::docks::Icon { d: crate::commands::Tree::Sheets.icon() }
+                        span { class: "tip", "This set" }
+                    }
+                }
+                nav { class: "dk-rail r", "aria-label": "What is picked",
+                    button { class: if about_open() { "on" } else { "" }, "aria-label": "What was read", "aria-expanded": if about_open() { "true" } else { "false" },
+                        onclick: move |_| { about_open.toggle(); if !roomy { set_open.set(false); } },
+                        crate::docks::Icon { d: crate::commands::Side::What.icon(None) }
+                        span { class: "tip", "What was read" }
+                    }
+                }
+                if set_open() {
+                    crate::docks::Dock { left: true, title: scan.summary.name.clone(), on_close: move |_| set_open.set(false),
+                        if h.sets.len() > 1 {
+                            h4 { "Sets" }
+                            for (sid, sname) in h.sets.iter().cloned() {
+                                button { key: "{sid}", class: if sid == id { "dk-row on" } else { "dk-row" },
+                                    onclick: move |_| { doc.flush(); navigator().push(crate::view::view_path(&project.to_string(), crate::view::DraftView::Check(sid))); },
+                                    span { "{sname}" }
+                                }
+                            }
+                        }
+                        h4 { "Plans" }
+                        for (i, (name, left)) in views.iter().cloned().enumerate() {
+                            button { key: "v{i}", class: if i == vi { "dk-row on" } else { "dk-row" }, onclick: move |_| go_to(i),
+                                span { "{name}" }
+                                i { if left == 0 { "checked" } else { "{left} left" } }
+                            }
+                        }
+                        if can_edit {
+                            h4 { "This set" }
+                            div { class: "ck-acts",
+                                label { class: "sc-add", title: "Elevations, sections or another set of plans, as a PDF or a picture. What it shows joins this set; your checks stay.",
+                                    if reading() { "Reading…" } else { "Add a PDF or picture" }
+                                    input { r#type: "file", accept: overlay::ACCEPT, multiple: true, onchange: move |e| add_files(e.files()) }
+                                }
+                                button { onclick: check_sure, title: "Everything the reader is at least 80% sure of, on every plan", "All it is 80% sure of is right" }
+                                button { onclick: check_view, "The rest of this plan is right" }
+                                if apart {
+                                    button { title: "Plans of one storey on more than one sheet become one", onclick: combine, "Combine plans of one storey" }
+                                }
+                                button { title: "Footings, joists, headers, beams and rafters the plans do not show, to check the same way", onclick: propose, "Propose structure" }
+                                button { disabled: checked == 0, title: "Make the sheets that go out from what is checked", onclick: build, "Make the structural sheets" }
+                                button { onclick: move |_| { doc.flush(); navigator().push(read_path.clone()); }, "Open the structural sheets" }
+                                button { onclick: move |_| { doc.flush(); overlay_on.set(true); }, "Compare with the architect" }
+                            }
+                        }
+                        {sheet_behind}
+                        {learn}
+                        h4 { "Notes" }
+                        {about_set}
+                    }
+                }
+                if about_open() {
+                    crate::docks::Dock { left: false, title: "What was read".to_string(), on_close: move |_| about_open.set(false),
+                        if !chosen.is_empty() { {tools} }
+                        {panel}
+                    }
+                }
+                div { class: "dk-dock", role: "toolbar", "aria-label": "Checking",
+                    if let Some(w) = who {
+                        div { class: "dk-who", b { "{w}" } button { "aria-label": "Let go of it", onclick: move |_| { many.set(Vec::new()); picked.set(None); focus_plan(); }, "✕" } }
+                    }
+                    hung::Do { name: "Right", icon: "M4 13l5 5L20 6", tip: "It is there, as drawn (A). With Shift, a wall's doors and windows too", off: none, onclick: move |_| { judge.call((Status::Confirmed, false)); focus_plan(); } }
+                    hung::Do { name: "Not there", icon: "M5 5l14 14M19 5L5 19", tip: "It is not there, or not structural (D)", off: none, onclick: move |_| { judge.call((Status::Rejected, false)); focus_plan(); } }
+                    hung::Do { name: "Next", icon: "M5 12h13M13 6l6 6-6 6", tip: "The next one to check, least sure first (Tab)", off: left_list.is_empty(), onclick: move |_| { next.call(()); focus_plan(); } }
+                    hung::Do { name: "Add", icon: "M12 5v14M5 12h14", tip: "Draw what was missed", on: adding() || matches!(mode(), Mode::Add(_)), off: !plan_here, onclick: move |_| adding.toggle() }
+                    hung::Do { name: "Split", icon: "M12 3v5M12 16v5M4 9h6v6H4zM14 9h6v6h-6z", tip: "Split a wall, beam, floor or bay where its height or span changes", on: mode() == Mode::Split, off: !plan_here,
+                        onclick: move |_| { trouble.set(None); adding.set(false); let now = *mode.peek(); mode.set(if now == Mode::Split { Mode::Check } else { Mode::Split }); focus_plan(); } }
+                }
+                if adding() && plan_here {
+                    div { class: "dk-sheet ck-add", role: "dialog", "aria-label": "Add what was missed", {palette} }
+                }
+                if !waiting.read().is_empty() {
+                    div { class: "ck-flat", {setup} }
+                } else if overlay_on() {
+                    div { class: "ck-flat",
+                        Button { small: true, onclick: move |_| overlay_on.set(false), "Back to checking" }
+                        overlay::OverlayPanel { id }
+                    }
+                }
+            }
+        };
+    }
     rsx! {
         div { class: "sc-head",
             span { class: "sc-count", "{checked} of {total} checked, {unchecked} to check" }
@@ -802,21 +1228,8 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                 Button { small: true, primary: true, onclick: build, disabled: checked == 0, "Build checked" }
             }
         }
-        crate::learn::LearnPanel { id, revision: doc.revision(), can_edit, learned,
-            on_pick: move |f: NodeRef| {
-                if let Some(i) = learn_views.iter().position(|ids| ids.contains(&f)) {
-                    view_at.set(i);
-                }
-                sheets_on.set(false); overlay_on.set(false);
-                picked.set(Some(f));
-            },
-        }
-        if let Some(p) = waiting().first().cloned() {
-            overlay::PictureSetup { key: "{p.0}", picture: p.clone(), known: true, busy: reading(), go: "Read it into this set",
-                on_read: move |about| send.call((vec![(p.clone(), about)], true)),
-                on_cancel: move |_| waiting.with_mut(|w| { w.remove(0); })
-            }
-        }
+        {learn}
+        {setup}
         div { class: "sc-tabs",
             for (i, v) in scan.views.iter().enumerate() {
                 button { key: "{v.id}",
@@ -839,21 +1252,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                 details { class: "sc-notes",
                     summary { "Notes ({note_count})" }
                     div { class: "sc-notes-body",
-                        if let Some(b) = scan.built.clone() {
-                            p { "Built as takeoff {b}. Building again replaces it; things keep their ids where their finds made them before." }
-                        }
-                        if !scan.files.is_empty() {
-                            p { {files_line(&scan)} }
-                        }
-                        if !scan.facts.levels.is_empty() || !scan.facts.notes.is_empty() {
-                            p { {facts_line(&scan)} }
-                        }
-                        for n in notes_now.clone() {
-                            p { "{n}" }
-                        }
-                        for n in view.notes.clone() {
-                            p { "{n}" }
-                        }
+                        {about_set}
                     }
                 }
             }
@@ -866,75 +1265,12 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
             div { class: "sc-grid",
                 div { class: "sc-left",
                     if can_edit && !is_layout(&view.title) {
-                        Palette { mode: mode(),
-                            on_mode: move |m: Mode| { trouble.set(None); word.set(String::new()); mode.set(m); focus_plan(); },
-                        }
-                        {
-                            rsx! {
-                                Doing { key: "{mode():?}", mode: mode(), word: word(), trouble: trouble(),
-                                    words: match mode() { Mode::Add(i) => fields::words_for(add::TOOLS[i].kind).map(|w| words(w.key)).unwrap_or_default(), _ => Vec::new() },
-                                    on_word: move |t: String| word.set(t),
-                                    on_done: move |_| { trouble.set(None); mode.set(Mode::Check); focus_plan(); },
-                                }
-                            }
-                        }
+                        {palette}
+                        {doing}
                     }
-                    if !behind.is_empty() || under().is_none() {
-                        div { class: "sc-palette",
-                            span { class: "grp",
-                                span { class: "muted", "Original sheet behind" }
-                                for (i, b) in behind.iter().enumerate() {
-                                    button { key: "{i}", class: if under() == Some(i) { "dw-chip on" } else { "dw-chip" }, onclick: move |_| under.set(Some(i)), "{b.name}" }
-                                }
-                                if under().is_some() {
-                                    button { class: "dw-chip", onclick: move |_| under.set(None), "Hide" }
-                                } else {
-                                    button { class: "dw-chip", onclick: move |_| under.set(Some(0)), "Show" }
-                                }
-                            }
-                        }
-                    }
-                    SelTools { sel: sel.clone(), piece: piece(), can_edit, facts_pitch: scan.facts.main_pitch(), view_id: view.id, framing: framing.clone(),
-                        on_add: move |a: AddFind| run(Change::Add(a)),
-                        on_split: move |c: SplitFind| run(Change::Split(c)),
-                        on_join: move |f: NodeRef| { picked.set(None); run(Change::Join(f)); },
-                        on_pieces: set_pieces,
-                        on_piece: move |i: usize| piece.set(i),
-                        on_pitches: move |(f, v): (NodeRef, String)| {
-                            set_pick(f, Box::new(move |p: &mut FindPick| {
-                                p.set.retain(|(k, _)| k != "pitches");
-                                if !v.trim_matches(';').is_empty() {
-                                    p.set.push(("pitches".into(), v));
-                                }
-                            }));
-                        },
-                        on_reset: move |f: NodeRef| set_pick(f, Box::new(move |p: &mut FindPick| { p.moved = None; p.set.retain(|(k, _)| k != "pieces" && k != "pitches"); })),
-                        on_delete: move |f: NodeRef| { set_pick(f, Box::new(move |p: &mut FindPick| p.status = Status::Rejected)); picked.set(None); },
-                    }
-                    div { class: "sc-draw", tabindex: "0", onkeydown: on_key,
-                        span { class: "sc-left-count", "{left_list.len()} left to check here" }
-                        PlanPicture { view: view.clone(), review: review.clone(), picked: picked(), piece: piece(), can_edit, lifted: lifted.clone(), off: view.offset,
-                            many: many(),
-                            on_pick: move |f: NodeRef| { many.set(Vec::new()); if *picked.peek() != Some(f) { piece.set(0); } picked.set(Some(f)); },
-                            on_status: move |(ids, st): (Vec<NodeRef>, Status)| set_status(ids, st),
-                            on_box: move |ids: Vec<NodeRef>| { picked.set(ids.first().copied()); many.set(if ids.len() > 1 { ids } else { Vec::new() }); },
-                            on_piece: move |i: usize| piece.set(i),
-                            on_move: move |(f, shape): (NodeRef, FindShape)| {
-                                picked.set(Some(f));
-                                reshape.call((f, shape));
-                            },
-                            on_pieces: move |(f, ps): (NodeRef, Vec<[f64; 4]>)| {
-                                if let [r] = ps[..] {
-                                    reshape.call((f, FindShape::Rect { x0: r[0], y0: r[1], x1: r[2], y1: r[3] }));
-                                } else {
-                                    set_pieces((f, ps));
-                                }
-                            },
-                            mode: mode(),
-                            under: under().and_then(|i| behind.get(i).or(behind.first()).cloned()),
-                            on_draw,
-                        }
-                    }
+                    {sheet_behind}
+                    {tools}
+                    {plan}
                     div { class: "sc-legend",
                         for (label, kind) in [("Outline", "floor"), ("Wall", "wall"), ("Foundation wall", "support/stem-wall"), ("Footing", "support/footing"), ("Opening", "void/opening"), ("Framing", "member/beam")] {
                             span { key: "{kind}", i { style: "background: {colour(kind)}" } "{label}" }
@@ -944,82 +1280,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                     }
                 }
                 div { class: "sc-list",
-                    props::PropsPanel { key: "{chosen.len()}-{chosen.first().map(|c| c.to_string()).unwrap_or_default()}", sel: sel_all.clone(), kinds: kinds.clone(), can_edit,
-                        roles: chosen.first().and_then(|c| roles_of.get(c).cloned()),
-                        learned: chosen.first().and_then(|c| learned.read().as_ref().and_then(|l| l.find(*c).cloned())),
-                        on_status: {
-                            let ids = chosen.clone();
-                            move |st: Status| set_status(ids.clone(), st)
-                        },
-                        on_kind: {
-                            let ids = chosen.clone();
-                            move |k: String| {
-                                let ids = ids.clone();
-                                doc.edit(move |r: &mut ScanReview| {
-                                    for p in r.finds.iter_mut().filter(|p| ids.contains(&p.id)) {
-                                        p.kind = k.clone();
-                                        p.status = Status::Confirmed;
-                                    }
-                                });
-                            }
-                        },
-                        on_roles: {
-                            let f = chosen.first().copied();
-                            move |r: Option<Roles>| if let Some(f) = f { set_pick(f, Box::new(move |p: &mut FindPick| p.roles = r)) }
-                        },
-                        words: sel_all.first().and_then(|(_, p)| fields::words_for(&p.kind)).map(|w| words(w.key)).unwrap_or_default(),
-                        on_word: {
-                            let ids = chosen.clone();
-                            move |(k, t): (String, String)| {
-                                let ids = ids.clone();
-                                doc.edit(move |r: &mut ScanReview| {
-                                    for p in r.finds.iter_mut().filter(|p| ids.contains(&p.id)) {
-                                        p.set.retain(|(x, _)| *x != k);
-                                        if !t.trim().is_empty() {
-                                            p.set.push((k.clone(), t.trim().to_string()));
-                                            p.status = Status::Confirmed;
-                                        }
-                                    }
-                                });
-                            }
-                        },
-                        on_value: {
-                            let ids = chosen.clone();
-                            move |(k, v): (String, Option<f64>)| {
-                                let ids = ids.clone();
-                                let redraw = k == "eave_ft" || k == "rake_ft";
-                                doc.edit(move |r: &mut ScanReview| {
-                                    for p in r.finds.iter_mut().filter(|p| ids.contains(&p.id)) {
-                                        p.set.retain(|(x, _)| *x != k);
-                                        if let Some(v) = v {
-                                            p.set.push((k.clone(), format!("{v}")));
-                                        }
-                                    }
-                                });
-                                // The roof is redrawn with the new overhang.
-                                if redraw {
-                                    repropose();
-                                }
-                            }
-                        },
-                    }
-                    props::ToCheck { left: left_list.clone(),
-                        on_pick: move |id: NodeRef| { many.set(Vec::new()); piece.set(0); picked.set(Some(id)); },
-                    }
-                    props::NotesList { notes: notes_rows.clone(), read: scan.notes_read, can_edit,
-                        on_status: move |(n, st): (NodeRef, Status)| {
-                            doc.edit(move |r: &mut ScanReview| {
-                                if let Some(p) = r.notes.iter_mut().find(|p| p.id == n) {
-                                    p.status = st;
-                                }
-                            });
-                        },
-                        on_show: move |n: NodeRef| {
-                            let here: Vec<NodeRef> = covered.get(&n).map(|v| v.iter().copied().filter(|f| view_ids_all.contains(f)).collect()).unwrap_or_default();
-                            picked.set(here.first().copied());
-                            many.set(if here.len() > 1 { here } else { Vec::new() });
-                        },
-                    }
+                    {panel}
                 }
             }
         }
@@ -1305,6 +1566,19 @@ fn short_title(t: &str) -> String {
     t.trim_end_matches(" PLAN")
         .trim_end_matches(" Plan")
         .to_string()
+}
+
+/// What the 3D window's camera is square to.
+#[derive(Clone, PartialEq)]
+struct Aim {
+    canvas: &'static str,
+    view: NodeRef,
+    on: hung::Lies,
+    size: [f64; 2],
+    wide: bool,
+    level: Option<String>,
+    /// Counts up to look again.
+    again: u32,
 }
 
 /// One change made on the server, then read back.
@@ -1804,15 +2078,16 @@ fn follow_pointer(client: (f64, f64)) -> String {
         r#"const svg = document.getElementById('sc-plan');
 if (!svg) {{ dioxus.send([9, 0, 0]); return; }}
 const host = svg.closest('.sc-draw'); if (host) host.focus({{ preventScroll: true }});
-const m = svg.getScreenCTM().inverse();
+const m = document.getElementById('sc-plan-in').getScreenCTM().inverse();
 const pt = (x, y) => {{ const p = svg.createSVGPoint(); p.x = x; p.y = y; const q = p.matrixTransform(m); return [q.x, q.y]; }};
 dioxus.send([2].concat(pt({cx}, {cy})));
 const mv = (e) => {{ e.preventDefault(); dioxus.send([0].concat(pt(e.clientX, e.clientY))); }};
 let done;
 const fin = new Promise((r) => {{ done = r; }});
-const up = (e) => {{ window.removeEventListener('mousemove', mv, true); window.removeEventListener('mouseup', up, true); dioxus.send([1].concat(pt(e.clientX, e.clientY))); setTimeout(done, 2000); }};
-window.addEventListener('mousemove', mv, true);
-window.addEventListener('mouseup', up, true);
+const up = (e) => {{ window.removeEventListener('pointermove', mv, true); window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', up, true); dioxus.send([1].concat(pt(e.clientX, e.clientY))); setTimeout(done, 2000); }};
+window.addEventListener('pointermove', mv, true);
+window.addEventListener('pointerup', up, true);
+window.addEventListener('pointercancel', up, true);
 await fin;"#,
         cx = client.0,
         cy = client.1
@@ -1865,6 +2140,13 @@ fn PlanPicture(
     /// A drag (or a click: twice the same point) with a tool in hand, on
     /// the plan, snapped.
     on_draw: EventHandler<([f64; 2], [f64; 2])>,
+    /// Over the 3D window (ADR 0190): where the plan's zero, a point 100 ft
+    /// across and one 100 ft up are in the model. The window's camera then
+    /// places the plan, and `clear` lets the model show through it.
+    #[props(default)]
+    hung: Option<[f64; 9]>,
+    #[props(default)]
+    clear: bool,
 ) -> Element {
     let mut drawing = use_signal(|| None::<([f64; 2], [f64; 2])>);
     let mut drag = use_signal(|| None::<Drag>);
@@ -2135,7 +2417,7 @@ fn PlanPicture(
             let js = format!(
                 r#"const svg = document.getElementById('sc-plan');
 const p = svg.createSVGPoint(); p.x = {}; p.y = {};
-const q = p.matrixTransform(svg.getScreenCTM().inverse());
+const q = p.matrixTransform(document.getElementById('sc-plan-in').getScreenCTM().inverse());
 return [q.x, q.y];"#,
                 client.0, client.1
             );
@@ -2186,9 +2468,22 @@ return [q.x, q.y];"#,
     });
     let ghost = drawing();
     rsx! {
-        svg { id: "sc-plan", view_box: "{bb[0]} {bb[1]} {vw} {vh}", xmlns: "http://www.w3.org/2000/svg", preserve_aspect_ratio: "xMidYMid meet",
-            rect { x: "{bb[0]}", y: "{bb[1]}", width: "{vw}", height: "{vh}", fill: "#fff",
-                onmousedown: move |e: MouseEvent| {
+        svg { id: "sc-plan", view_box: hung.is_none().then(|| format!("{} {} {vw} {vh}", bb[0], bb[1])), xmlns: "http://www.w3.org/2000/svg", preserve_aspect_ratio: "xMidYMid meet",
+            g { id: "sc-plan-in", "data-at": hung.map(|h| format!("{h:?}")), "data-flip": "{bb[3] + bb[1]}",
+            // Over the window a box may start beside the paper too.
+            if hung.is_some() {
+                rect { x: "{bb[0] - 500.0}", y: "{bb[1] - 500.0}", width: "{vw + 1000.0}", height: "{vh + 1000.0}", fill: "#fff", fill_opacity: "0",
+                    onpointerdown: move |e: PointerEvent| {
+                        if e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Primary) {
+                            e.prevent_default();
+                            let c = e.client_coordinates();
+                            start_box.call((c.x, c.y));
+                        }
+                    },
+                }
+            }
+            rect { x: "{bb[0]}", y: "{bb[1]}", width: "{vw}", height: "{vh}", fill: "#fff", fill_opacity: if clear { "0" } else { "1" },
+                onpointerdown: move |e: PointerEvent| {
                     if e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Primary) {
                         e.prevent_default();
                         let c = e.client_coordinates();
@@ -2235,7 +2530,7 @@ return [q.x, q.y];"#,
                                             let g0 = g_end.clone();
                                             rsx! {
                                                 circle { key: "{id}-{end}", class: "sc-handle", cx: "{q[0]}", cy: "{y(q[1])}", r: "{r}", fill: handle_fill, stroke: "#1a56db", stroke_width: "{r / 3.0}",
-                                                    onmousedown: move |e: MouseEvent| {
+                                                    onpointerdown: move |e: PointerEvent| {
                                                         e.stop_propagation();
                                                         e.prevent_default();
                                                         let c = e.client_coordinates();
@@ -2246,7 +2541,7 @@ return [q.x, q.y];"#,
                                         }
                                     }
                                     rect { class: "sc-handle move", x: "{mx - r}", y: "{y(my) - r}", width: "{2.0 * r}", height: "{2.0 * r}", fill: "#1a56db", stroke: "#fff", stroke_width: "{r / 4.0}",
-                                        onmousedown: move |e: MouseEvent| {
+                                        onpointerdown: move |e: PointerEvent| {
                                             e.stop_propagation();
                                             e.prevent_default();
                                             let c = e.client_coordinates();
@@ -2307,7 +2602,7 @@ return [q.x, q.y];"#,
                                                 let g0 = g.clone();
                                                 rsx! {
                                                     circle { key: "{id}-{i}-{side}", class: "sc-handle", cx: "{hx}", cy: "{y(hy)}", r: "{r}", fill: handle_fill, stroke: "#1a56db", stroke_width: "{r / 3.0}",
-                                                        onmousedown: move |e: MouseEvent| {
+                                                        onpointerdown: move |e: PointerEvent| {
                                                             e.stop_propagation();
                                                             e.prevent_default();
                                                             on_piece.call(i);
@@ -2323,7 +2618,7 @@ return [q.x, q.y];"#,
                                             let (cx, cy) = ((q[0] + q[2]) / 2.0, (q[1] + q[3]) / 2.0);
                                             rsx! {
                                                 rect { key: "{id}-{i}-mv", class: "sc-handle move", x: "{cx - r}", y: "{y(cy) - r}", width: "{2.0 * r}", height: "{2.0 * r}", fill: "#1a56db", stroke: "#fff", stroke_width: "{r / 4.0}",
-                                                    onmousedown: move |e: MouseEvent| {
+                                                    onpointerdown: move |e: PointerEvent| {
                                                         e.stop_propagation();
                                                         e.prevent_default();
                                                         on_piece.call(i);
@@ -2350,7 +2645,7 @@ return [q.x, q.y];"#,
                             Status::Unchecked => rsx! {
                                 g { key: "c{id}", class: "sc-chip",
                                     g { class: "ok",
-                                        onmousedown: move |e: MouseEvent| e.stop_propagation(),
+                                        onpointerdown: move |e: PointerEvent| e.stop_propagation(),
                                         onclick: move |e: MouseEvent| {
                                             e.stop_propagation();
                                             let ids = if wall && e.modifiers().shift() { chips::with_openings(id, &finds_c) } else { vec![id] };
@@ -2361,7 +2656,7 @@ return [q.x, q.y];"#,
                                         title { if wall { "Accept (A). Shift: with its doors and windows." } else { "Accept (A)" } }
                                     }
                                     g { class: "no",
-                                        onmousedown: move |e: MouseEvent| e.stop_propagation(),
+                                        onpointerdown: move |e: PointerEvent| e.stop_propagation(),
                                         onclick: move |e: MouseEvent| { e.stop_propagation(); on_status.call((vec![id], Status::Rejected)); },
                                         rect { x: "{cx + 0.15 * s}", y: "{cy - 0.6 * s}", width: "{1.2 * s}", height: "{1.2 * s}", rx: "{0.25 * s}", fill: "#fdecea", stroke: "#c53030", stroke_width: "{0.08 * s}" }
                                         text { x: "{cx + 0.75 * s}", y: "{cy}", font_size: "{0.95 * s}", fill: "#c53030", text_anchor: "middle", dominant_baseline: "central", "✕" }
@@ -2371,7 +2666,7 @@ return [q.x, q.y];"#,
                             },
                             Status::Confirmed => rsx! {
                                 g { key: "c{id}", class: "sc-chip done",
-                                    onmousedown: move |e: MouseEvent| e.stop_propagation(),
+                                    onpointerdown: move |e: PointerEvent| e.stop_propagation(),
                                     onclick: move |e: MouseEvent| { e.stop_propagation(); on_status.call((vec![id], Status::Unchecked)); },
                                     circle { cx: "{cx}", cy: "{cy}", r: "{0.5 * s}", fill: "#2f855a" }
                                     text { x: "{cx}", y: "{cy}", font_size: "{0.7 * s}", fill: "#fff", text_anchor: "middle", dominant_baseline: "central", "✓" }
@@ -2380,7 +2675,7 @@ return [q.x, q.y];"#,
                             },
                             Status::Rejected => rsx! {
                                 g { key: "c{id}", class: "sc-chip done",
-                                    onmousedown: move |e: MouseEvent| e.stop_propagation(),
+                                    onpointerdown: move |e: PointerEvent| e.stop_propagation(),
                                     onclick: move |e: MouseEvent| { e.stop_propagation(); on_status.call((vec![id], Status::Unchecked)); },
                                     circle { cx: "{cx}", cy: "{cy}", r: "{0.5 * s}", fill: "#fff", stroke: "#8a94a3", stroke_width: "{0.08 * s}" }
                                     text { x: "{cx}", y: "{cy}", font_size: "{0.7 * s}", fill: "#8a94a3", text_anchor: "middle", dominant_baseline: "central", "↶" }
@@ -2398,7 +2693,7 @@ return [q.x, q.y];"#,
                         let label = if open > 0 { format!("{open}") } else { "✓".to_string() };
                         rsx! {
                             g { key: "b{first:?}", class: "sc-chip badge",
-                                onmousedown: move |e: MouseEvent| e.stop_propagation(),
+                                onpointerdown: move |e: PointerEvent| e.stop_propagation(),
                                 onclick: move |e: MouseEvent| { e.stop_propagation(); on_box.call(ids.clone()); },
                                 circle { cx: "{cx}", cy: "{cy}", r: "{0.75 * s}", fill: if open > 0 { "#1a56db" } else { "#2f855a" }, stroke: "#fff", stroke_width: "{0.1 * s}" }
                                 text { x: "{cx}", y: "{cy}", font_size: "{0.8 * s}", fill: "#fff", text_anchor: "middle", dominant_baseline: "central", "{label}" }
@@ -2415,7 +2710,7 @@ return [q.x, q.y];"#,
             // is picked or dragged.
             if can_edit && mode != Mode::Check {
                 rect { x: "{bb[0]}", y: "{bb[1]}", width: "{vw}", height: "{vh}", fill: "#fff", fill_opacity: "0", style: "cursor: crosshair",
-                    onmousedown: move |e: MouseEvent| {
+                    onpointerdown: move |e: PointerEvent| {
                         if e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Primary) {
                             e.prevent_default();
                             let c = e.client_coordinates();
@@ -2445,6 +2740,7 @@ return [q.x, q.y];"#,
             }
             if let Some(t) = drag_note {
                 text { x: "{bb[0] + 1.0}", y: "{bb[1] + font * 1.6}", font_size: "{font * 1.3}", fill: "#1a56db", "{t}" }
+            }
             }
         }
     }

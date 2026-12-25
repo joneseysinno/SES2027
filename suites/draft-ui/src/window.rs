@@ -92,7 +92,7 @@ enum Status {
 impl Source {
     fn of(view: DraftView) -> Self {
         match view {
-            DraftView::Model => Source::Drawn,
+            DraftView::Model | DraftView::Check(_) => Source::Drawn,
             DraftView::Set(id) => Source::Takeoff(id),
             DraftView::Design(id) => Source::Design(id),
             DraftView::Drawing(id) => Source::Drawing(id),
@@ -387,6 +387,26 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         drawing_spec(drawing_id.expect("a drawing is open"))
     });
     let running = status() == Status::Running;
+    // A set being checked on its sheets (ADR 0190). Its own bars stand in
+    // for the window's, and the model is out of the way unless asked for.
+    let checking = match view() {
+        DraftView::Check(id) => Some(id),
+        _ => None,
+    };
+    let mut stand = use_signal(|| None::<Option<String>>);
+    let mut checked_last = use_signal(|| None::<NodeRef>);
+    if *checked_last.peek() != checking {
+        checked_last.set(checking);
+        stand.set(None);
+        wheel.set(None);
+        all.set(false);
+        finding.set(false);
+        if checking.is_some() {
+            said.set(String::new());
+            walking.set(None);
+            gather.set(None);
+        }
+    }
 
     // The building or an assembly: hand each scene to the window once it
     // is running.
@@ -450,6 +470,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     use_effect(move || {
         let running = status() == Status::Running;
         let on = source() == Source::Drawn;
+        // The sheet being checked is drawn over the window, not under it.
+        let on = on && !matches!(view(), DraftView::Check(_));
         let lines: Vec<[f64; 6]> = match (&*underlay.read(), on) {
             (Some(Ok(v)), true) => v.iter().flat_map(|s| s.lines.iter().copied()).collect(),
             _ => Vec::new(),
@@ -544,6 +566,14 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let so_far = walking().filter(|w| w.alone).map(|w| w.so_far()).unwrap_or_default();
     let keep: (Vec<String>, bool) = (
         match (source() == Source::Drawn, only().is_empty(), inside()) {
+            // No key is "-": nothing shows but the sheet.
+            _ if checking.is_some() => match (stand(), &*drawn.read()) {
+                (Some(level), Some(Ok(d))) => match standing_on(d, level.as_deref()) {
+                    v if v.is_empty() => vec!["-".into()],
+                    v => v,
+                },
+                _ => vec!["-".into()],
+            },
             (true, _, _) if !so_far.is_empty() => so_far,
             (true, false, _) => only(),
             (true, true, Some(i)) => vec![i],
@@ -747,8 +777,34 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         underlay.restart();
         takeoffs.restart();
     });
-    // Read one PDF or several straight into the model (ADR 0103): the
-    // first makes a set, the rest are read into it, then it is proposed.
+    // Read PDFs or pictures straight into the model (ADR 0103): the first
+    // makes a set, the rest are read into it, then it is proposed and opens
+    // to be checked on its sheets (ADR 0190). A picture waits for a person
+    // to box the building and say how wide it is (ADR 0178).
+    let mut pictures = use_signal(Vec::<crate::scan::overlay::Picked>::new);
+    let mut into = use_signal(|| None::<NodeRef>);
+    let read_one = move |api: ses_ui::ApiClient, pid: NodeRef, (fname, bytes): crate::scan::overlay::Picked, about: suite_draft::scan::PictureAbout| async move {
+        let had = *into.peek();
+        match had {
+            None => {
+                let set = fname.rsplit_once('.').map_or(fname.as_str(), |(stem, _)| stem).to_string();
+                into.set(Some(client::create_scan_from(&api, pid, &set, &fname, bytes.to_vec(), about).await?.summary.id));
+            }
+            Some(i) => {
+                client::add_pdf(&api, i, None, &fname, bytes.to_vec(), about).await?;
+            }
+        }
+        Ok::<(), ses_ui::ApiError>(())
+    };
+    let hang = move |api: ses_ui::ApiClient, pid: NodeRef| async move {
+        let Some(scan) = *into.peek() else { return Ok(()) };
+        let d = client::drawn_model(&api, pid).await?;
+        let d = client::propose_scan(&api, pid, &suite_draft::dto::ProposeRequest { revision: d.revision, scan }).await?;
+        read_notes.set(d.notes);
+        refresh.call(());
+        navigator().push(view_path(&project.peek(), DraftView::Check(scan)));
+        Ok::<(), ses_ui::ApiError>(())
+    };
     let read_api = api.clone();
     let read_files = use_callback(move |files: Vec<dioxus::html::FileData>| {
         if files.is_empty() {
@@ -757,29 +813,28 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         let Ok(pid) = project.peek().parse::<NodeRef>() else { return };
         let api = read_api.clone();
         reader.run(async move {
-            let mut id = None;
-            for file in files {
-                let fname = file.name();
-                let bytes = file.read_bytes().await.map_err(|e| ses_ui::ApiError { status: 0, message: format!("Could not read {fname}: {e}") })?;
-                match id {
-                    None => {
-                        let set = fname.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
-                        id = Some(client::create_scan_from(&api, pid, &set, &fname, bytes.to_vec(), Default::default()).await?.summary.id);
-                    }
-                    Some(i) => {
-                        client::add_pdf(&api, i, None, &fname, bytes.to_vec(), Default::default()).await?;
-                    }
-                }
+            let (pdfs, waiting) = crate::scan::overlay::sorted(files).await?;
+            into.set(None);
+            let last = waiting.is_empty();
+            pictures.set(waiting);
+            for f in pdfs {
+                read_one(api.clone(), pid, f, Default::default()).await?;
             }
-            let Some(scan) = id else { return Ok(()) };
-            let d = client::drawn_model(&api, pid).await?;
-            let d = client::propose_scan(&api, pid, &suite_draft::dto::ProposeRequest { revision: d.revision, scan }).await?;
-            read_notes.set(d.notes);
-            refresh.call(());
-            Ok(())
+            if last { hang(api, pid).await } else { Ok(()) }
         });
     });
-
+    let picture_api = api.clone();
+    let read_picture = use_callback(move |about: suite_draft::scan::PictureAbout| {
+        let Some(p) = pictures.peek().first().cloned() else { return };
+        let Ok(pid) = project.peek().parse::<NodeRef>() else { return };
+        let api = picture_api.clone();
+        reader.run(async move {
+            read_one(api.clone(), pid, p, about).await?;
+            pictures.with_mut(|w| { w.remove(0); });
+            if pictures.peek().is_empty() { hang(api, pid).await } else { Ok(()) }
+        });
+    });
+    let to_model = move |_: ()| { navigator().push(view_path(&project.peek(), DraftView::Model)); };
     // Something is taken off the shelf to draw with.
     let take = use_callback(move |t: Taken| {
         if let Some(mut o) = t.opening {
@@ -1127,7 +1182,15 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 }
                 document::eval(&format!("document.getElementById('{PDF_INPUT}')?.click();"));
             }
-            "CK" => { navigator().push(view_path(&project.peek(), DraftView::Read)); }
+            "CK" => {
+                // The set the picked thing was read from is not kept with it,
+                // so this is the one with something left to check.
+                let id = match &*takeoffs.peek() { Some(Ok(l)) => crate::tree::to_check(l), _ => None };
+                match id {
+                    Some(id) => { navigator().push(view_path(&project.peek(), DraftView::Check(id))); }
+                    None => said.set("There is no PDF to check yet. Read one first (RP)".into()),
+                }
+            }
             "YE" | "NO" => {
                 let right = code == "YE";
                 action.run(async move {
@@ -1392,6 +1455,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 )));
                 active_level.set(None);
             },
+            on_check: move |id: NodeRef| { navigator().push(view_path(&project.peek(), DraftView::Check(id))); },
             sets: match &*takeoffs.read() {
                 Some(Ok(v)) => v.iter().map(|s| (s.id, s.name.clone())).collect(),
                 _ => Vec::new(),
@@ -1415,6 +1479,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         style { {CARD_CSS} }
         if in_model {
             style { {DOCKS_CSS} }
+            style { {crate::scan::hung::CSS} }
         }
         if !in_model {
         Ribbon {
@@ -1568,7 +1633,9 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                     let at = serde_json::from_str::<Context>(json).ok();
                                     if *source.peek() == Source::Drawn {
                                         ctx.set(None);
-                                        wheel.set(at);
+                                        if !matches!(*view.peek(), DraftView::Check(_)) {
+                                            wheel.set(at);
+                                        }
                                     } else {
                                         ctx.set(at.filter(|c| !c.chain.is_empty()));
                                     }
@@ -1696,20 +1763,22 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     div { class: "dk-err", {action.error()} {reader.error()} if gather().is_some() { {making.error()} } }
                 }
                 if in_model {
-                    input { id: PDF_INPUT, r#type: "file", accept: ".pdf", multiple: true, style: "display:none", onchange: move |e| read_files.call(e.files()) }
+                    input { id: PDF_INPUT, r#type: "file", accept: crate::scan::overlay::ACCEPT, multiple: true, style: "display:none", onchange: move |e| read_files.call(e.files()) }
                     div { class: "dk-top",
                         button { "aria-label": "Menu", title: "This project's other screens", onclick: move |_| menu.toggle(), Icon { d: "M4 6h16M4 12h16M4 18h16" } }
                         span { class: "name", {match &*model_scene.read() { Some(Ok(Some(v))) => v["name"].as_str().unwrap_or("3D model").to_string(), _ => "3D model".into() }} }
+                        if checking.is_none() {
                         button { "aria-label": "Undo", title: "Undo (Ctrl+Z)", onclick: move |_| run.call("UD"), Icon { d: "M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3" } }
                         button { "aria-label": "Redo", title: "Redo (Ctrl+Y)", onclick: move |_| run.call("RD"), Icon { d: "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3" } }
-                        if showing_part {
+                        }
+                        if showing_part && checking.is_none() {
                             div { class: "crumb",
                                 span { {match inside() { Some(i) => format!("Inside {}", nest.read().label(&i).unwrap_or("it")), None => "The rest is hidden".to_string() }} }
                                 button { onclick: move |_| run.call("GO"), "Show all" }
                             }
                         }
                         span { class: "gap" }
-                        if let Some(d) = pulled {
+                        if let Some(d) = pulled.filter(|_| checking.is_none()) {
                             ses_ui::SaveStatus {
                                 state: d.status(),
                                 revision: d.revision(),
@@ -1718,8 +1787,52 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                 on_take_theirs: move |_| d.take_theirs(),
                             }
                         }
-                        button { "aria-label": "Find a command", title: "Find a command (Ctrl+K)", onclick: move |_| asked.call("find".into()), Icon { d: "M10 4a6.500 6.500 0 1 0 .1 0M15 15l6 6" } }
+                        if checking.is_none() {
+                            button { "aria-label": "Find a command", title: "Find a command (Ctrl+K)", onclick: move |_| asked.call("find".into()), Icon { d: "M10 4a6.500 6.500 0 1 0 .1 0M15 15l6 6" } }
+                        }
                     }
+                    if let Some(p) = pictures().first().cloned() {
+                        // A photo waits for its box and width (ADR 0178).
+                        style { {crate::scan::CSS} }
+                        div { class: "ck-flat", "data-pop": "true",
+                            crate::scan::overlay::PictureSetup { key: "{p.0}", picture: p, known: into().is_some(), busy: reader.busy(), go: "Read it",
+                                on_read: move |about| read_picture.call(about),
+                                on_cancel: move |_| pictures.with_mut(|w| { w.remove(0); })
+                            }
+                        }
+                    }
+                    if reader.busy() && pictures().is_empty() {
+                        div { class: "dk-follow ck-bar", role: "status", div { class: "what", b { "Reading the drawings…" } span { "The sheets open here when they are read" } } }
+                    }
+                    if let Some(set) = checking {
+                        style { {crate::scan::CSS} }
+                        style { {crate::learn::CSS} }
+                        if belongs(Source::Takeoff(set)) == Some(false) {
+                            crate::scan::hung::Waiting { message: "That set is not in this project.", on_done: to_model }
+                        } else {
+                            crate::scan::ScanReviewScreen { key: "{set}", id: set,
+                                on_changed: move |_| takeoffs.restart(),
+                                hung: crate::scan::hung::Hung {
+                                    project: project().parse().unwrap_or(set),
+                                    canvas: CANVAS,
+                                    ready: running && sent() == Some(Source::Drawn) && matches!(&*underlay.read(), Some(Ok(_))),
+                                    sheets: match &*underlay.read() { Some(Ok(v)) => v.clone(), _ => Vec::new() },
+                                    wide: wide(),
+                                    sets: match &*takeoffs.read() { Some(Ok(v)) => v.iter().map(|s| (s.id, s.name.clone())).collect(), _ => Vec::new() },
+                                },
+                                on_model: move |notes: Vec<String>| {
+                                    // What it did not follow is said out loud.
+                                    let told: Vec<String> = notes.iter().filter(|n| n.contains("again as corrected") || n.contains("left as drawn")).cloned().collect();
+                                    said.set(told.join(" "));
+                                    read_notes.set(notes);
+                                    refresh.call(());
+                                },
+                                on_stand: move |s| stand.set(s),
+                                on_done: to_model,
+                            }
+                        }
+                    }
+                    if checking.is_none() {
                     Rails {
                         tree: tree(), live: work(), side: side(), words: model_now.words.clone(),
                         on_tree: toggle_tree,
@@ -1870,6 +1983,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                             }
                         }
                     }
+                    }
                     if menu() {
                         button { class: "dk-veil", "aria-label": "Close the menu", onclick: move |_| menu.set(false) }
                     }
@@ -1948,6 +2062,25 @@ fn with_pulled(d: &DrawnDto, pulled: Option<&suite_draft::dto::DrawingDto>) -> D
     d
 }
 
+/// Everything standing on `level`, on what stands there too; on any level
+/// when there is none.
+fn standing_on(d: &DrawnDto, level: Option<&str>) -> Vec<String> {
+    let mut there: std::collections::BTreeSet<&str> = Default::default();
+    loop {
+        let more: Vec<&str> = d
+            .things
+            .iter()
+            .filter(|t| !there.contains(t.id.as_str()))
+            .filter(|t| level.is_none() || t.on.as_deref().is_some_and(|on| Some(on) == level || there.contains(on)))
+            .map(|t| t.id.as_str())
+            .collect();
+        if more.is_empty() {
+            return there.into_iter().map(String::from).collect();
+        }
+        there.extend(more);
+    }
+}
+
 /// What the window asked of the drawn model besides drawing.
 enum DrawnEdit {
     /// A thing's handle let go somewhere (ADR 0095).
@@ -2019,14 +2152,36 @@ fn apply_made(json: &str, source: Source, store: &DocStore) -> String {
 /// after a digit do, for `300mm`. A finger held still is a right click, and
 /// sliding it from there picks from the wheel.
 const DOCK_JS: &str = r#"
+  let one = null;
+  c.addEventListener("pointerdown", function (e) { if (e.isTrusted && e.isPrimary) one = { x: e.clientX, y: e.clientY }; }, true);
+  pinches(c, c, w, function () {
+    drop();
+    // What the first finger had begun is given up.
+    if (w.draw_tool() && w.draw_tool() !== "pull") w.key("Escape");
+    if (one) c.dispatchEvent(new PointerEvent("pointerup", { clientX: one.x, clientY: one.y, pointerId: 0 }));
+  });
   const full = function () { return c.closest(".dw3-full"); };
   let digits = 0;
   const keys = function (e) {
     if (!window.sesWgpu || window.sesWgpu[c.id] !== w) { window.removeEventListener("keydown", keys, true); return; }
     const over = full();
-    if (!over) return;
+    if (!over || !e.isTrusted) return;
     const take = function (m) { e.preventDefault(); e.stopImmediatePropagation(); if (m) dioxus.send(m); };
     const mod = e.ctrlKey || e.metaKey;
+    // A set is being checked: its keys work wherever the pointer is.
+    if (over.querySelector("[data-check]")) {
+      const t = e.target && e.target.closest ? e.target : document.body;
+      if (t.closest("input,textarea,select,[contenteditable]")) return;
+      if (mod && /^[zy]$/i.test(e.key)) return take("");
+      if (mod || e.altKey || t.closest(".sc-draw") || !/^([adu]|Tab|Escape)$/i.test(e.key)) return;
+      if (e.key === "Tab" && t.closest("button,a,label,summary")) return;
+      const plan = over.querySelector(".sc-draw");
+      if (!plan) return;
+      take("");
+      plan.focus({ preventScroll: true });
+      plan.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, shiftKey: e.shiftKey, bubbles: true, cancelable: true }));
+      return;
+    }
     if (mod && !e.altKey && e.key.toLowerCase() === "k") return take("ask:find");
     if (e.altKey && !mod && /^Digit[1-8]$/.test(e.code)) return take("ask:dock" + e.code[5]);
     if (e.key === "Escape" && over.querySelector("[data-pop]")) return take("ask:shut");
@@ -2102,7 +2257,7 @@ const DOCK_JS: &str = r#"
 /// a key changes the tool.
 fn start_js(base: &str) -> String {
     let base = base.trim_end_matches('/');
-    let dock_js = DOCK_JS.replace("WIDE", &WIDE_PX.to_string());
+    let dock_js = format!("{}{}", crate::scan::hung::PINCH_JS, DOCK_JS.replace("WIDE", &WIDE_PX.to_string()));
     format!(
         r#"
 let w;

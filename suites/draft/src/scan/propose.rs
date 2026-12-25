@@ -50,6 +50,8 @@ pub struct Wanted {
     /// Inches on the level from its corner. A path is the run's side, so
     /// the drawn thing sits centred on the line that was read.
     pub points_in: Vec<[f64; 2]>,
+    /// The same in the set's frame, ft, whatever else is in the set.
+    pub points_ft: Vec<[f64; 2]>,
     pub status: Status,
     /// What was read: its kind and thickness, and the prototype nearest
     /// by thickness (the learner's lesson, once a person answers).
@@ -342,6 +344,7 @@ pub fn plan(
                 .iter()
                 .map(|p| [inch(p[0] - lo[0] + pad), inch(p[1] - lo[1] + pad)])
                 .collect(),
+            points_ft: r.pts_ft,
             status: r.status,
             kind: r.kind,
             thick_in: r.thick_in,

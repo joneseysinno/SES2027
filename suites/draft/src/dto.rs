@@ -808,6 +808,9 @@ pub struct SheetDto {
     pub kind: String,
     /// Its lower left corner and its across and up directions.
     pub corner_in: [f64; 3],
+    /// Where a plan's own zero is (what its finds are measured from).
+    #[serde(default)]
+    pub zero_in: [f64; 3],
     pub u: [f64; 3],
     pub v: [f64; 3],
     pub size_in: [f64; 2],
