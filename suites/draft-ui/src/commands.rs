@@ -136,7 +136,7 @@ const fn c(code: &'static str, name: &'static str, tab: Tab, icon: &'static str,
     Cmd { code, name, icon, tip, tab }
 }
 
-pub const CMDS: [Cmd; 44] = [
+pub const CMDS: [Cmd; 45] = [
     c("WA", "Wall", Tab::Build, "M4 8l12-4v13L4 21zM16 4l4 2v13l-4-2M8 7v13M12 5.500v13", "Click its corners; Enter finishes"),
     c("FL", "Floor", Tab::Build, "M2 13l10-5 10 5-10 5zM2 13v3l10 5 10-5v-3", "Click its corners; back on the first closes it"),
     c("RF", "Roof", Tab::Build, "M2 14L12 5l10 9M5 12v7h14v-7", "A gable roof on trusses: click the corners of its walls. Change type has the others"),
@@ -165,6 +165,7 @@ pub const CMDS: [Cmd; 44] = [
     c("NS", "New system", Tab::Analyze, "M9 3h6v5H9zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM19 15v7M15.500 18.500h7", "Name one of your own, and say how it works"),
     c("RP", "Read a PDF", Tab::Sheets, "M6 3h8l4 4v14H6zM14 3v4h4M12 10v7M9 14l3 3 3-3", "Hang plan sheets in the model and propose what they show"),
     c("CK", "Check the PDF", Tab::Sheets, "M6 3h12v18H6zM9 8l1.500 1.500L13 7M9 14l1.500 1.500L13 13M15 9h.1M15 15h.1", "Go over what was read, sheet by sheet"),
+    c("SS", "Structural sheets", Tab::Sheets, "M3 4h18v16H3zM16 4v16M16 15h5M6 8h7v8H6zM6 12h7", "The foundation, floor and roof sheets, drawn from the 3D model"),
     c("YE", "Right", Tab::Sheets, "M4 13l5 5L20 6", "What was proposed is there: keep it"),
     c("NO", "Not there", Tab::Sheets, "M5 5l14 14M19 5L5 19", "What was proposed is not there: take it out"),
     c("PR", "Print PDF", Tab::Sheets, "M7 8V3h10v5M4 8h16v8H4zM7 13h10v8H7z", "Sheet S1 of what is drawn, as a PDF"),
@@ -210,7 +211,7 @@ pub fn at_hand(tree: Option<Tree>, held: Held) -> [&'static str; 7] {
         (Held::Nothing, Some(Tree::Systems)) => ["FO", "WA", "BM", "CL", "DT", "NS", "LL"],
         (Held::Nothing, Some(Tree::Assemblies)) => ["MA", "WA", "FL", "RF", "DT", "DR", "WN"],
         (Held::Nothing, Some(Tree::Members)) => ["PF", "BM", "CL", "FT", "DT", "PU", "PT"],
-        (Held::Nothing, Some(Tree::Sheets)) => ["RP", "CK", "WA", "FL", "DT", "PR", "ZF"],
+        (Held::Nothing, Some(Tree::Sheets)) => ["RP", "CK", "SS", "WA", "DT", "PR", "ZF"],
         (Held::Group, _) => ["FO", "BE", "LA", "HI", "DT", "MA", "DE"],
         (Held::Pulled, Some(Tree::Systems)) => ["FO", "BE", "LA", "HI", "DT", "DE", "PF"],
         (Held::Pulled, _) => ["PF", "HI", "PT", "BA", "DT", "DE", "KV"],

@@ -127,6 +127,12 @@ pub fn structural(t: &Thing) -> bool {
     is_member(t) || is_post(t) || is_footing(t) || k == "support/stem-wall" || k == "hardware/hold-down" || (any_wall(t) && (bears(t) || prop(t, "shear") == Some("true")))
 }
 
+/// A piece a schedule gives a line of its own: a beam, a header, a post, a
+/// footing, not a bay.
+pub fn is_single(t: &Thing) -> bool {
+    (is_member(t) && prop(t, "span").is_none()) || is_post(t) || is_footing(t)
+}
+
 struct Rule<'a> {
     model: &'a Model,
     down: Takedown<'a>,

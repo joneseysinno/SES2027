@@ -345,6 +345,13 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
+/// What the copy under `root` has of one find: `first`, then the other
+/// pieces of a split bay.
+pub(super) fn split_pieces<'a>(model: &'a ses_system::Model, root: &ThingId, first: &'a Thing) -> Vec<&'a Thing> {
+    let same = |x: &&Thing| x.id != first.id && x.kind == first.kind && ["scan.key", "scan.sheet"].iter().all(|k| x.props.get(*k) == first.props.get(*k)) && model.within(&x.id, root);
+    std::iter::once(first).chain(model.things.iter().filter(same)).collect()
+}
+
 impl DraftService {
     fn declare_scan(&self) -> SesResult<()> {
         self.graph.declare(&[spaces::SCAN, spaces::SCAN_VIEW, spaces::SCAN_FIND, spaces::SCAN_NOTE, spaces::KIND_LIBRARY])?;
@@ -1231,7 +1238,10 @@ impl DraftService {
         Ok(out)
     }
 
-    /// Make (or remake) the takeoff from the checked finds.
+    /// Make (or remake) the takeoff from the checked finds, as earlier
+    /// versions did. Nothing in SES asks for it any more: it makes the copies
+    /// the tests bring in ([`Self::bring_in`]).
+    #[doc(hidden)]
     pub fn build_scan(&self, p: &Principal, id: NodeRef, version: Option<u64>) -> SesResult<(ReviewDto, Vec<String>)> {
         let project = self.scan_project(id)?;
         self.edit_access(p, project)?;
@@ -1940,7 +1950,7 @@ impl DraftService {
                 if !pens.is_empty() {
                     svg = svg.replacen("</style>", &format!("{pens}</style>"), 1);
                 }
-                let mut out = crate::scan::SheetSvg { number: pg.number.clone(), title: pg.title.clone(), svg, key: String::new(), pieces: Vec::new() };
+                let mut out = crate::scan::SheetSvg { number: pg.number.clone(), title: pg.title.clone(), svg, key: String::new(), pieces: Vec::new(), missing: drawn.missing.len() };
                 if let Some(sheet) = about {
                     out.key = sheet.about.key();
                     out.pieces = sheet.shown.iter().map(|s| piece(s, if s.why == holds::Why::Asked { OnSheet::Shown } else { OnSheet::Rule })).collect();
@@ -1974,15 +1984,14 @@ impl DraftService {
                 }
                 ("view", t.view)
             }
-            None => {
-                ("piece", self.built_piece(p, id, &pick.piece)?)
-            }
+            None => ("piece", self.built_piece(p, id, &pick.piece)?),
         };
+        let part = crate::scan::model::drawn_id(&pick.piece).1.then_some("header");
         let mut ops: Vec<Op> = self
             .graph
             .edges_at(&id, Some(kinds::PICK))?
             .into_iter()
-            .filter(|e| e.role(role) == Some(node) && e.attr("sheet") == Some(pick.sheet.as_str()) && (trace.is_none() || e.attr("piece") == Some(pick.piece.as_str())))
+            .filter(|e| e.role(role) == Some(node) && e.attr("sheet") == Some(pick.sheet.as_str()) && e.attr("part") == part && (trace.is_none() || e.attr("piece") == Some(pick.piece.as_str())))
             .map(|e| Op::Unlink(e.id))
             .collect();
         // Linework is only ever shown: hiding it puts it back.
@@ -1990,6 +1999,9 @@ impl DraftService {
             let mut e = edge(kinds::PICK, ("scan", id), (role, node)).attr("sheet", pick.sheet.clone()).attr("show", show.to_string());
             if trace.is_some() {
                 e = e.attr("piece", pick.piece.clone());
+            }
+            if let Some(part) = part {
+                e = e.attr("part", part);
             }
             ops.push(Op::Link(e));
         }
@@ -1999,16 +2011,17 @@ impl DraftService {
         Ok(())
     }
 
-    /// A piece named on a sheet, when this set built it.
+    /// The drawn thing a piece named on a sheet is; a header's is its
+    /// opening.
     fn built_piece(&self, p: &Principal, id: NodeRef, piece: &str) -> SesResult<NodeRef> {
-        let no = || bad("That is not a piece of what this drawing set built.");
-        let built = self.others(id, kinds::BUILT, "scan", "thing")?.first().map(|(t, _)| ThingId::new(t.to_string())).ok_or_else(no)?;
-        let model = self.system().load(p, self.scan_project(id)?)?.model;
-        let thing = ThingId::new(piece);
-        if model.get(&thing).is_none() || !model.within(&thing, &built) {
+        let no = || bad("That is not a piece of what these sheets are drawn from.");
+        let saved = self.system().load(p, self.scan_project(id)?)?;
+        let root = self.old_copy(id, &saved.model)?.or_else(|| Self::model_id(&saved)).ok_or_else(no)?;
+        let (node, _) = Self::piece_in(&saved.model, piece).ok_or_else(no)?;
+        if !saved.model.within(&ThingId::new(node.to_string()), &root) {
             return Err(no());
         }
-        piece.parse().map_err(|_| no())
+        Ok(node)
     }
 
     /// The analysis sheet that sizes a piece, and the sizes it offers.
@@ -2057,7 +2070,7 @@ impl DraftService {
     }
 
     /// What people picked on this set's sheets, by the sheet's key.
-    fn picks(&self, id: NodeRef) -> SesResult<BTreeMap<String, crate::scan::holds::Pick>> {
+    fn picks(&self, id: NodeRef, model: &ses_system::Model) -> SesResult<BTreeMap<String, crate::scan::holds::Pick>> {
         let mut out: BTreeMap<String, crate::scan::holds::Pick> = BTreeMap::new();
         for e in self.graph.edges_at(&id, Some(kinds::PICK))? {
             let Some(sheet) = e.attr("sheet") else { continue };
@@ -2066,6 +2079,11 @@ impl DraftService {
                 p.trace.push(t);
             } else if let Some(n) = e.role("piece") {
                 let t = ThingId::new(n.to_string());
+                // One of a piece that is only in the other copy.
+                if model.get(&t).is_none() {
+                    continue;
+                }
+                let t = if e.attr("part") == Some("header") { crate::scan::model::header_id(&t) } else { t };
                 if e.attr("show") == Some("true") { p.show.insert(t) } else { p.hide.insert(t) };
             }
         }
@@ -2082,15 +2100,16 @@ impl DraftService {
         let mut views = self.get_scan(p, id)?.views;
         crate::scan::settle(&mut views, &self.review_of(id)?.review);
         let drawn = self.drawn(p, id)?;
-        let saved = self.system().load(p, project)?;
-        let takeoff = self.others(id, kinds::BUILT, "scan", "thing")?.into_iter().next().map(|(t, _)| ThingId::new(t.to_string())).ok_or_else(|| bad("Press Build first."))?;
-        let sub = crate::drawn::sub_model(&saved.model, &takeoff);
-        let t = crate::scan::takedown::Takedown::new(&sub, &ses_system::solve(&sub, &self.kind_library()));
+        let copy = self.old_copy(id, &self.system().load(p, project)?.model)?.is_some();
+        let sub = &drawn.model;
+        let t = crate::scan::takedown::Takedown::new(sub, &drawn.solved);
 
         #[derive(Default)]
         struct Group {
             finds: Vec<NodeRef>,
             things: Vec<NodeRef>,
+            /// The same, as the sheets name them.
+            ids: Vec<ThingId>,
             pad: bool,
             props: BTreeMap<String, String>,
         }
@@ -2099,7 +2118,15 @@ impl DraftService {
         let mut groups: BTreeMap<(u8, String), Group> = BTreeMap::new();
         let mut seen = std::collections::BTreeSet::new();
         for f in views.iter().flat_map(|v| &v.finds) {
-            let Some(thing) = f.made.as_deref().and_then(|t| t.parse::<NodeRef>().ok()) else { continue };
+            let header = !copy && crate::scan::place::over_opening(&f.proposed);
+            let mut things: Vec<(NodeRef, ThingId)> = Vec::new();
+            for n in if copy { f.made.iter().filter_map(|t| t.parse().ok()).collect() } else { self.drawn_from(f.id)? } {
+                let t = ThingId::new(n.to_string());
+                let t = if header { crate::scan::model::header_id(&t) } else { t };
+                if sub.get(&t).is_some() {
+                    things.push((n, t));
+                }
+            }
             let key = if f.proposed.starts_with("member/beam") {
                 f.prop("mark").map(|m| (0, m.to_string()))
             } else if f.proposed.starts_with("member/column") {
@@ -2109,17 +2136,21 @@ impl DraftService {
             } else {
                 None
             };
-            let Some(key) = key.filter(|_| seen.insert(thing)) else { continue };
+            things.retain(|t| key.is_some() && seen.insert(t.1.clone()));
+            let Some(key) = key.filter(|_| !things.is_empty()) else { continue };
             let g = groups.entry(key).or_default();
             g.finds.push(f.id);
-            g.things.push(thing);
+            for (n, t) in things {
+                g.things.push(n);
+                g.ids.push(t);
+            }
             g.pad |= matches!(f.shape, crate::scan::FindShape::Rect { .. });
             if g.props.is_empty() {
                 g.props = f.props.iter().cloned().collect();
             }
         }
         if groups.is_empty() {
-            return Err(bad("Nothing built has a mark yet: check the beams, posts and footings on the structural plans and press Build first."));
+            return Err(bad("Nothing drawn from this set has a mark yet: check the beams, posts and footings on its plans and press Done."));
         }
 
         let mut out = Vec::new();
@@ -2137,7 +2168,7 @@ impl DraftService {
                 }
                 continue;
             }
-            let ids: Vec<ThingId> = g.things.iter().map(|t| ThingId::new(t.to_string())).collect();
+            let ids = &g.ids;
             let num = |k: &str| g.props.get(k).and_then(|v| v.parse::<f64>().ok());
             let members = match order {
                 0 => {
@@ -2173,12 +2204,11 @@ impl DraftService {
             said.push(format!("{bay} crosses {} supports ({}) and is taken as bearing on each. If those trusses clear-span between the outer two, the outer two carry more.", holds.len(), holds.join(", ")));
         }
         for ((_, mark), g) in groups.iter().filter(|((o, _), _)| *o == 0) {
-            let ids = || g.things.iter().map(|t| ThingId::new(t.to_string()));
-            let on: std::collections::BTreeSet<String> = ids().flat_map(|i| t.trusses_on(&i)).collect();
+            let on: std::collections::BTreeSet<String> = g.ids.iter().flat_map(|i| t.trusses_on(i)).collect();
             if !on.is_empty() {
                 said.push(format!("On {mark}: {}. Add the reaction from the truss maker.", on.into_iter().collect::<Vec<_>>().join(", ")));
             }
-            let bare = ids().filter(|i| t.beam(i).is_some_and(|c| c.strips.iter().all(|s| s.surface == crate::scan::takedown::WALL))).count();
+            let bare = g.ids.iter().filter(|i| t.beam(i).is_some_and(|c| c.strips.iter().all(|s| s.surface == crate::scan::takedown::WALL))).count();
             if bare > 0 {
                 said.push(format!("{bare} of the {} members marked {mark} have no trusses or joists drawn on them.", g.things.len()));
             }
@@ -2186,23 +2216,113 @@ impl DraftService {
         Ok(said)
     }
 
-    /// What the takeoff built, by the find that made it (ADR 0066): the
-    /// structural sheets are drawn from this, so they show what the
-    /// drawing shows. A split bay's other pieces are the things with the
-    /// same mark from the same sheet.
+    /// Every find of a set.
+    pub(super) fn finds_of(&self, id: NodeRef) -> SesResult<Vec<NodeRef>> {
+        Ok(self.scan_tree(id)?.into_iter().flat_map(|(_, _, finds)| finds).map(|(f, _)| f).collect())
+    }
+
+    /// The copy an earlier version built of this set, beside the drawn model.
+    pub(super) fn old_copy(&self, id: NodeRef, model: &ses_system::Model) -> SesResult<Option<ThingId>> {
+        Ok(self.others(id, kinds::BUILT, "scan", "thing")?.into_iter().map(|(t, _)| ThingId::new(t.to_string())).find(|t| model.get(t).is_some()))
+    }
+
+    /// What the structural sheets of this set are drawn from: the 3D model
+    /// (ADR 0192). A set whose earlier built copy has not been brought into
+    /// the model is drawn from that, until it is.
     fn drawn(&self, p: &Principal, id: NodeRef) -> SesResult<crate::scan::sheets::Drawn> {
         let project = self.scan_project(id)?;
-        let rec = self.scan_rec(id)?;
-        let Some((built, _)) = self.others(id, kinds::BUILT, "scan", "thing")?.into_iter().next() else {
-            return Err(SesError::NotFound(format!("\"{}\" has not been built yet: the structural sheets are drawn from the drawing, so check its finds and press Build first.", rec.name)));
-        };
         let saved = self.system().load(p, project)?;
-        let root = ThingId::new(built.to_string());
+        match self.old_copy(id, &saved.model)? {
+            Some(root) => self.drawn_from_copy(project, id, &saved, &root),
+            None => self.drawn_from_model(p, project, id, &saved),
+        }
+    }
+
+    pub(super) fn drawn_from_model(&self, p: &Principal, project: NodeRef, id: NodeRef, saved: &ses_system_store::Saved) -> SesResult<crate::scan::sheets::Drawn> {
+        use crate::scan::model::{HEADER, SAID, header_id};
+        use crate::scan::place::over_opening;
+        let none = || SesError::NotFound(format!("\"{}\" is not drawn in the 3D model yet, and the structural sheets are drawn from that. Check its finds and press Done.", self.scan_rec(id).map(|r| r.name).unwrap_or_default()));
+        let root = Self::model_id(saved).ok_or_else(none)?;
+        let sub = crate::drawn::sub_model(&saved.model, &root);
+        let at = ses_system::solve(&sub, &self.kind_library());
+        let verified = self.verified_in(project, &sub)?;
+        let (model, solved) = super::takedown::for_sheets(self.graph.as_ref(), project, &sub, &at)?;
+        let mut out = crate::scan::sheets::Drawn { picks: self.picks(id, &saved.model)?, ..crate::scan::sheets::Drawn::of(model, solved) };
+        out.unchecked = sub.things.iter().filter(|t| t.props.get(super::propose::PROPOSED).is_some_and(|s| s == "unchecked") && !verified.contains_key(&t.id)).flat_map(|t| [t.id.clone(), header_id(&t.id)]).collect();
+        let review = self.review_of(id)?.review;
+        let gone: std::collections::BTreeSet<NodeRef> = review.finds.iter().filter(|f| f.status == Status::Rejected).map(|f| f.id).collect();
+        let put = |out: &mut crate::scan::sheets::Drawn, key: NodeRef, tid: ThingId, node: NodeRef| -> SesResult<bool> {
+            let Some(props) = out.model.get(&tid).map(|t| t.props.clone()) else { return Ok(false) };
+            out.made.entry(key).or_default().push(props);
+            out.things.entry(key).or_insert(tid);
+            if let std::collections::btree_map::Entry::Vacant(e) = out.checks.entry(key) {
+                let checks = self.checks_drawn(&verified, node)?;
+                if !checks.is_empty() {
+                    e.insert(checks);
+                }
+            }
+            Ok(true)
+        };
+        let mut any = false;
+        let mut views = self.get_scan(p, id)?.views;
+        crate::scan::settle(&mut views, &review);
+        for f in views.iter().flat_map(|v| &v.finds).filter(|f| !gone.contains(&f.id)) {
+            let mut there = false;
+            for node in self.drawn_from(f.id)? {
+                let t = ThingId::new(node.to_string());
+                there |= put(&mut out, f.id, if over_opening(&f.proposed) { header_id(&t) } else { t }, node)?;
+            }
+            any |= there;
+            // A floor's outline may stand for its level, and a stair is drawn
+            // on its own sheet from what was read.
+            if !there && !crate::scan::is_diaphragm(&f.proposed) && !f.proposed.contains("stringer") {
+                out.missing.push(f.key.clone());
+            }
+        }
+        if !any {
+            return Err(none());
+        }
+        // What was drawn by hand.
+        let told: std::collections::BTreeSet<ThingId> = sub.things.iter().flat_map(|t| [(SAID, t.id.clone()), (HEADER, header_id(&t.id))].into_iter().filter(|(k, _)| t.props.contains_key(*k)).map(|x| x.1).collect::<Vec<_>>()).collect();
+        let by_hand: Vec<ThingId> = out.model.things.iter().filter(|t| crate::scan::holds::is_single(t) && !told.contains(&t.id)).map(|t| t.id.clone()).collect();
+        for tid in by_hand {
+            let (drawn, header) = crate::scan::model::drawn_id(tid.as_str());
+            let Ok(node) = drawn.parse::<NodeRef>() else { continue };
+            // An opening and its header are one node: a header's is told
+            // apart by a number no node has.
+            let key = if header { NodeRef { id: !node.id, ..node } } else { node };
+            if put(&mut out, key, tid, node)? {
+                out.own.push(key);
+            }
+        }
+        // Where each plan of the set lies.
+        for t in sub.things.iter().filter(|t| t.kind.as_str() == crate::drawn::LEVEL) {
+            let Some((scan, rest)) = t.props.get(super::propose::UNDERLAY).and_then(|u| u.split_once('|')) else { continue };
+            let Some((under, shift)) = rest.split_once('|').filter(|_| scan == id.to_string()) else { continue };
+            let shift: Vec<f64> = shift.split(',').filter_map(|v| v.parse().ok()).collect();
+            if let [x, y] = shift[..] {
+                out.frame = Some([x / 12.0, y / 12.0]);
+            }
+            let slab = out.model.things.iter().find(|f| crate::scan::takedown::is_floor(f) && !f.props.contains_key(crate::scan::PIECE_OF) && (f.id == t.id || sub.get(&f.id).and_then(|s| s.place.as_ref()).is_some_and(|p| p.on == t.id))).map(|f| f.id.clone());
+            for v in under.split(',').filter_map(|v| v.parse::<NodeRef>().ok()) {
+                let Some(floor) = &slab else { continue };
+                out.lies_on.insert(v, floor.clone());
+                for f in views.iter().filter(|x| x.id == v).flat_map(|x| &x.finds).filter(|f| crate::scan::is_diaphragm(&f.proposed)) {
+                    out.things.entry(f.id).or_insert_with(|| floor.clone());
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The sheets of the older copy. A split bay's other pieces are the
+    /// things with the same mark from the same sheet.
+    fn drawn_from_copy(&self, project: NodeRef, id: NodeRef, saved: &ses_system_store::Saved, root: &ThingId) -> SesResult<crate::scan::sheets::Drawn> {
         let lib = ses_system::load(self.graph.as_ref()).ok().filter(|l| !l.kinds.is_empty()).or_else(|| ses_system::builtin().ok()).unwrap_or_else(|| ses_system::Library::new(Vec::new()));
-        let model = crate::drawn::sub_model(&saved.model, &root);
+        let model = crate::drawn::sub_model(&saved.model, root);
         let solved = ses_system::solve(&model, &lib);
-        let mut drawn = crate::scan::sheets::Drawn { made: BTreeMap::new(), checks: BTreeMap::new(), model, solved, things: BTreeMap::new(), picks: self.picks(id)?, preview: false, unchecked: Default::default() };
-        let verified = match Self::model_id(&saved) {
+        let mut drawn = crate::scan::sheets::Drawn { picks: self.picks(id, &saved.model)?, ..crate::scan::sheets::Drawn::of(model, solved) };
+        let verified = match Self::model_id(saved) {
             Some(m) => self.verified_in(project, &crate::drawn::sub_model(&saved.model, &m))?,
             None => BTreeMap::new(),
         };
@@ -2210,10 +2330,8 @@ impl DraftService {
             for (f, _) in finds {
                 let Some((t, _)) = self.others(f, kinds::MADE, "find", "thing")?.into_iter().next() else { continue };
                 let tid = ThingId::new(t.to_string());
-                let Some(first) = saved.model.get(&tid).filter(|x| saved.model.within(&x.id, &root)) else { continue };
-                let same = |x: &Thing| x.id != first.id && saved.model.within(&x.id, &root) && x.props.get("scan.key") == first.props.get("scan.key") && x.props.get("scan.sheet") == first.props.get("scan.sheet") && x.kind == first.kind;
-                let mut all = vec![first.props.clone()];
-                all.extend(saved.model.things.iter().filter(|x| same(x)).map(|x| x.props.clone()));
+                let Some(first) = saved.model.get(&tid).filter(|x| saved.model.within(&x.id, root)) else { continue };
+                let all = split_pieces(&saved.model, root, first).into_iter().map(|x| x.props.clone()).collect();
                 let checks = self.checks_of_find(f, &verified, t)?;
                 if !checks.is_empty() {
                     drawn.checks.insert(f, checks);

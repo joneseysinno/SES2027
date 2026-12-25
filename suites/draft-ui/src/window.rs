@@ -328,6 +328,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let mut menu = use_signal(|| false);
     let mut all = use_signal(|| false);
     let mut finding = use_signal(|| false);
+    // The structural sheets are open over the model.
+    let mut structural = use_signal(|| false);
     // Where the wheel is, and whether something was under the click.
     let mut wheel = use_signal(|| None::<Context>);
     // Gone inside this thing, and what is shown while the rest is hidden.
@@ -1193,6 +1195,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     None => said.set("There is no PDF to check yet. Read one first (RP)".into()),
                 }
             }
+            "SS" => {
+                let any = matches!(&*takeoffs.peek(), Some(Ok(l)) if !l.is_empty());
+                if any { structural.set(true) } else { said.set("The structural sheets start from a PDF set. Read one first (RP)".into()) }
+            }
             "YE" | "NO" => {
                 let right = code == "YE";
                 action.run(async move {
@@ -1353,6 +1359,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             wheel.set(None);
             all.set(false);
             finding.set(false);
+            structural.set(false);
         }
         "again" => {
             let last = *last_run.peek();
@@ -1812,7 +1819,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         if belongs(Source::Takeoff(set)) == Some(false) {
                             crate::scan::hung::Waiting { message: "That set is not in this project.", on_done: to_model }
                         } else {
-                            crate::scan::ScanReviewScreen { key: "{set}", id: set,
+                            crate::scan::ScanReviewScreen { key: "{set}", id: set, project: project().parse().unwrap_or(set),
                                 on_changed: move |_| takeoffs.restart(),
                                 hung: crate::scan::hung::Hung {
                                     project: project().parse().unwrap_or(set),
@@ -1824,7 +1831,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                 },
                                 on_model: move |notes: Vec<String>| {
                                     // What it did not follow is said out loud.
-                                    let told: Vec<String> = notes.iter().filter(|n| n.contains("again as corrected") || n.contains("left as drawn")).cloned().collect();
+                                    let told: Vec<String> = notes.iter().filter(|n| ["again as corrected", "left as drawn", "older", "checks nothing drawn", "Have an engineer"].iter().any(|w| n.contains(w))).cloned().collect();
                                     said.set(told.join(" "));
                                     read_notes.set(notes);
                                     refresh.call(());
@@ -1832,6 +1839,16 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                 on_stand: move |s| stand.set(s),
                                 on_done: to_model,
                             }
+                        }
+                    }
+                    if let Some(pid) = project().parse::<NodeRef>().ok().filter(|_| structural() && checking.is_none()) {
+                        style { {crate::scan::CSS} }
+                        crate::scan::StructuralSheets {
+                            project: pid,
+                            sets: match &*takeoffs.read() { Some(Ok(v)) => v.clone(), _ => Vec::new() },
+                            can_edit: pulled.and_then(|d| d.get()).is_some_and(|d| d.can_edit),
+                            on_changed: move |notes: Vec<String>| { read_notes.set(notes); takeoffs.restart(); refresh.call(()); },
+                            on_close: move |_| structural.set(false),
                         }
                     }
                     if checking.is_none() {

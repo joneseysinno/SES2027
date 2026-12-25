@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::{Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult};
-use ses_system::{Constraint, Meaning, Model, ProtoRef, Solved, ThingId};
+use ses_system::{Body, Constraint, Flow, Level, Meaning, Model, Place, Port, ProtoRef, Quantity, Share, Solved, Thing, ThingId};
 use ses_system_store::protos::{self, Gesture};
 use ses_units::Length;
 use ses_units::length::Q_PER_IN;
@@ -113,6 +113,7 @@ impl DraftService {
                 What::Opening { .. } => self.put_opening(p, stage, x),
                 What::Header { opening } => self.put_header(x, *opening),
                 What::Post { at } => self.put_run(p, stage, x, level, "generic/column", &[*at]),
+                What::Box { .. } => self.put_box(p, stage, x, level),
                 What::Beam { a, b } => self.put_run(p, stage, x, level, "generic/beam", &[*a, *b]),
                 What::Bay { at, .. } => {
                     let proto = if matches!(x.what, What::Bay { roof: true, .. }) { "generic/roof" } else { "generic/floor" };
@@ -189,7 +190,7 @@ impl DraftService {
         for id in &made {
             if let What::Bay { span_x, .. } = x.what {
                 if let Some(t) = model.things.iter_mut().find(|t| t.id == *id) {
-                    t.props.extend(x.said.iter().cloned());
+                    t.props.extend(["what", "spacing_in"].into_iter().filter_map(|k| Some((k.to_string(), x.says(k)?.clone()))));
                     if let Some(sx) = span_x {
                         t.props.insert("span".into(), if sx { "x" } else { "y" }.into());
                     }
@@ -199,7 +200,7 @@ impl DraftService {
             }
             if let Some(t) = model.things.iter_mut().find(|t| t.id == *id) {
                 t.name = match (&x.what, &x.mark) {
-                    (What::Bay { .. }, m) => format!("{} {}", t.name, m.as_ref().unwrap_or(&x.key)),
+                    (What::Bay { .. }, None) => format!("{} {}", t.name, x.said.name.rsplit(' ').next().unwrap_or(&x.key)),
                     (_, Some(m)) => format!("{} {m}", t.name),
                     _ => format!("{} {}", t.name, x.key),
                 };
@@ -207,6 +208,37 @@ impl DraftService {
         }
         self.mark_proposed(p, stage, x, &saved, model, &made)?;
         Ok(made.len())
+    }
+
+    /// Something the library has no prototype for: a plain box where the set
+    /// has it.
+    fn put_box(&self, p: &Principal, stage: &Stage<'_>, x: &Placed, level: &ThingId) -> SesResult<usize> {
+        let What::Box { at, z, up } = &x.what else { return Ok(0) };
+        let (saved, now) = self.now(p, stage.project)?;
+        let foot = now.boxed(level).map_or(0.0, |b| b.1[2]);
+        let above = stage.levels.values().filter_map(|l| now.boxed(l)).map(|b| b.0[2]).filter(|h| *h > foot + 12.0).reduce(f64::min);
+        let sixteenth = |v: f64| Length::from_in_f64((v * 16.0).round() / 16.0);
+        let [mut low, mut high] = z.map(|v| v * 12.0);
+        if let Some(h) = above.filter(|_| *up).map(|h| h - foot) {
+            if x.kind.contains("wall") { high = high.max(h) } else { (low, high) = (h, h + high - low) }
+        }
+        let one = Length::inches(1);
+        let size = |k: usize| sixteenth((at[k + 2] - at[k]) * 12.0).max(one);
+        let mut t = Thing::new(ThingId::new(format!("new:box:{}", x.find)), x.kind.as_str(), if x.kind.contains("wall") { Level::Assembly } else { Level::Element });
+        t.name = x.said.name.clone();
+        t.parent = saved.model.get(level).and_then(|l| l.parent.clone());
+        t.body = Body::new_box(size(0), size(1), sixteenth(high - low).max(one));
+        t.place = Some(Place { on: level.clone(), face: "top".into(), at: [0, 1].map(|k| sixteenth(at[k] * 12.0 + stage.shift_in[k])), gap: sixteenth(low), turn: 0, flip: false, locked: false });
+        t.props.insert(PROPOSED.into(), status_word(x.status).into());
+        t.props.insert(FROM.into(), format!("{} {}", stage.set, x.key));
+        let mut model = saved.model.clone();
+        let id = t.id.clone();
+        model.things.push(t);
+        self.system().save_then(p, stage.project, saved.revision, saved.root.as_ref(), &model, &saved.flows, move |ids| {
+            let n = ids.get(&id).ok_or_else(|| SesError::Internal("a new thing was not saved".into()))?;
+            Ok(vec![Op::Link(drawn_edge(x, *n))])
+        })?;
+        Ok(1)
     }
 
     /// Say what holds up each bay, beam and wall that is `new`, as the set
@@ -222,9 +254,20 @@ impl DraftService {
             }
         }
         let is = |t: &ThingId, w: &str| now.sub.get(t).is_some_and(|t| t.kind.as_str().contains(w));
-        let mut model = saved.model.clone();
+        let (mut model, mut flows) = (saved.model.clone(), saved.flows.clone());
         for (f, on) in holds {
             let under: Vec<&ThingId> = on.iter().flat_map(|h| &drawn[h]).collect();
+            // A post hands its load to the pad it stands on (ADR 0164).
+            for post in drawn[f].iter().filter(|t| is(t, "column")) {
+                let Some(pad) = under.iter().find(|u| is(u, "footing")).filter(|_| !flows.iter().any(|x| x.from.thing == *post)) else { continue };
+                flows.push(Flow { quantity: Quantity::new("force"), from: Port::new(post.clone(), "base"), to: vec![Port::new((*pad).clone(), "in")], share: Share::Each });
+                if !new(post)
+                    && let (Some(t), Some(me), Some(b)) = (model.things.iter_mut().find(|t| t.id == *post), now.boxed(post), now.boxed(pad))
+                    && !t.rels.iter().any(|r| r.meaning == Meaning::BearsOn && r.to == **pad)
+                {
+                    t.rels.push(bears_on(pad, "top", me.0[2] - b.1[2]));
+                }
+            }
             for id in drawn[f].iter().filter(|t| new(t)) {
                 let (Some(t), Some(me)) = (model.things.iter_mut().find(|t| t.id == *id), now.boxed(id)) else { continue };
                 if is(id, "beam") {
@@ -241,13 +284,13 @@ impl DraftService {
                 }
                 for &u in &under {
                     let Some(b) = now.boxed(u).filter(|b| (0..2).all(|k| overlap(&me, b, k) > -18.0)) else { continue };
-                    if (is(u, "wall") || !wall && (is(u, "beam") || is(u, "roof"))) && !t.rels.iter().any(|r| r.meaning == Meaning::BearsOn && r.to == *u) {
+                    if (is(u, "wall") || is(u, "footing") || !wall && (is(u, "beam") || is(u, "roof"))) && !t.rels.iter().any(|r| r.meaning == Meaning::BearsOn && r.to == *u) {
                         t.rels.push(bears_on(u, "top", me.0[2] - b.1[2]));
                     }
                 }
             }
         }
-        self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
+        self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &flows)?;
         Ok(())
     }
 
@@ -342,6 +385,7 @@ pub(super) fn signature(x: &Placed) -> String {
         What::Post { at: p } => format!("post {}", at(p)),
         What::Opening { wall, mid, width, height, head } => format!("in {wall} {}", at(&[mid[0], mid[1], *width, *height, *head])),
         What::Header { opening } => format!("over {opening}"),
+        What::Box { at: r, z, up } => format!("box {} {} {up}", at(r), at(z)),
         What::Bay { at: r, roof, span_x } => format!("bay {} {roof} {span_x:?}", at(r)),
     };
     format!("{}|{}|{}|{what}", x.kind, x.mark.as_deref().unwrap_or(""), x.bears.map_or(String::new(), |b| at(&[b])))

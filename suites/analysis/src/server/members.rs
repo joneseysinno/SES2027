@@ -240,6 +240,18 @@ impl MemberChecks for AnalysisService {
         self.calcs.rerun(p, sheet)
     }
 
+    fn swap(&self, p: &Principal, sheet: NodeRef, things: &[(NodeRef, Option<NodeRef>)]) -> SesResult<()> {
+        for (old, new) in things {
+            if let Some(new) = new {
+                self.calcs.cover_like(p, sheet, *old, *new)?;
+            }
+        }
+        for (old, _) in things {
+            self.calcs.uncover(p, sheet, *old)?;
+        }
+        self.calcs.rerun(p, sheet)
+    }
+
     fn discard(&self, p: &Principal, sheet: NodeRef) -> SesResult<()> {
         self.calcs.delete(p, sheet)
     }

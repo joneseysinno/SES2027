@@ -16,16 +16,18 @@ struct Harness {
 }
 
 fn harness() -> Harness {
+    harness_on().0
+}
+
+/// A server, and the database under it.
+fn harness_on() -> (Harness, Arc<GraphDb>) {
     let dir = tempfile::tempdir().unwrap();
     let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
-    let app = ses_server::build(graph, ses_server::Company::default(), false).unwrap();
+    let app = ses_server::build(graph.clone(), ses_server::Company::default(), false).unwrap();
     app.auth
         .ensure_admin("admin@ses.test", Some("admin password 1".into()))
         .unwrap();
-    Harness {
-        router: app.router,
-        _dir: dir,
-    }
+    (Harness { router: app.router, _dir: dir }, graph)
 }
 
 async fn call(
@@ -1796,7 +1798,7 @@ async fn a_size_verified_in_the_window_is_on_the_structural_set() {
         f["status"] = json!("confirmed");
     }
     let r = send(Method::PUT, format!("{scan}/review?version={}", r["revision"]), Some(r["review"].clone())).await;
-    send(Method::POST, format!("{scan}/build?version={}", r["revision"]), None).await;
+    draw_set(&h, &token, project, &scan).await;
     let criteria = format!("/api/analysis/projects/{project}/criteria");
     let mut c = send(Method::GET, criteria.clone(), None).await["criteria"].clone();
     let surface = |id: &str, kind: &str, occupancy: &str| json!({ "id": id, "name": id, "kind": kind, "dead_psf": 15.0, "occupancy": occupancy, "live_override_psf": null, "serves": null });
@@ -1833,10 +1835,27 @@ async fn a_size_verified_in_the_window_is_on_the_structural_set() {
     let size = offered["sizes"].as_array().unwrap().iter().map(|s| s["size"].as_str().unwrap().to_string()).find(|s| !before.contains(&s.to_uppercase())).unwrap();
     send(Method::POST, format!("{base}/things/{beam}/size"), Some(json!({ "size": size }))).await;
     assert!(schedule().await.contains(&size.to_uppercase()), "{size} {}", d["notes"]);
-    // Taken back, the set is as it was.
+    // Taken back, its sheet still checks it, so the set still gives its size.
     let d = send(Method::GET, base.clone(), None).await;
     send(Method::POST, format!("{base}/things/{beam}/verify"), Some(json!({ "revision": d["revision"], "on": false }))).await;
-    assert!(!schedule().await.contains(&size.to_uppercase()));
+    assert!(schedule().await.contains(&size.to_uppercase()));
+}
+
+/// Draw a checked set in the 3D model, which its sheets are drawn from.
+async fn draw_set(h: &Harness, token: &str, project: &str, scan: &str) -> Value {
+    let base = format!("/api/draft/projects/{project}/drawn");
+    let (_, d) = call(h, Method::GET, &base, Some(token), None).await;
+    let (status, d) = call(h, Method::POST, &format!("{base}/propose"), Some(token), Some(json!({ "revision": d["revision"], "scan": scan.rsplit('/').next().unwrap() }))).await;
+    assert!(status.is_success(), "{status} {d}");
+    d
+}
+
+/// Give a checked set the second copy earlier versions drew its sheets from.
+fn old_copy(graph: &Arc<GraphDb>, scan: &str) {
+    let project = Arc::new(suite_project::server::ProjectService::new(graph.clone()));
+    let p = ses_ports::Principal { person: ses_ports::NodeRef::new(ses_ports::spaces::PERSON.id, 0), name: String::new(), email: String::new(), roles: vec![ses_ports::Role::Admin] };
+    let id = scan.rsplit('/').next().unwrap().parse().unwrap();
+    suite_draft::server::DraftService::new(graph.clone(), project.clone(), project).build_scan(&p, id, None).unwrap();
 }
 /// The sample set with `posts` and `beams` added along its beam's line (ft)
 /// under the same mark, checked and built: the token, the project and the set's address.
@@ -1879,8 +1898,7 @@ async fn built_sample(h: &Harness, posts: &[f64], beams: &[[f64; 2]]) -> (String
             f["set"] = json!([["mark", "B2-2"]]);
         }
     }
-    let r = send(Method::PUT, format!("{scan}/review?version={}", r["revision"]), Some(r["review"].clone())).await;
-    send(Method::POST, format!("{scan}/build?version={}", r["revision"]), None).await;
+    send(Method::PUT, format!("{scan}/review?version={}", r["revision"]), Some(r["review"].clone())).await;
     (token, project, scan)
 }
 
@@ -1947,25 +1965,47 @@ async fn a_pdf_sets_beams_and_headers_are_verified_in_the_window() {
 }
 
 /// ADR 0183: in a row of beams on posts, each post goes up to its beams and
-/// none is left without a place; what a beam carries is what the set's own
-/// sheets say, and drawing it leaves those sheets as they were. Beams of one
-/// mark are one size, on one sheet.
+/// none is left without a place. The copy an earlier version drew the sheets
+/// from joins the model (ADR 0192): its calculations give the same loads
+/// there, and what was picked on its sheets stays picked. Beams of one mark
+/// are one size, on one sheet.
 #[tokio::test]
 async fn beams_in_a_row_carry_in_the_window_what_they_do_in_the_set() {
-    let h = harness();
+    let (h, graph) = harness_on();
     let (token, project, scan) = built_sample(&h, &[3.0, 17.0, 25.0], &[[17.0, 25.0]]).await;
     let send = async |method: Method, path: String, body: Option<Value>| {
         let (status, v) = call(&h, method, &path, Some(&token), body).await;
         assert!(status.is_success(), "{path}: {status} {v}");
         v
     };
+    old_copy(&graph, &scan);
     send(Method::POST, format!("{scan}/member-checks"), None).await;
+    // The strips of framing on the marked beam, width and place.
+    let strips = |r: &Value| -> Vec<(i64, i64, i64)> {
+        let tenth = |v: &Value| (v.as_f64().unwrap_or(0.0) * 10.0).round() as i64;
+        r["input"]["loads"].as_array().unwrap().iter().map(|l| (tenth(&l["width_ft"]), tenth(&l["from_ft"]), tenth(&l["to_ft"]))).collect()
+    };
+    let runs = async || send(Method::GET, format!("/api/analysis/projects/{project}/runs"), None).await.as_array().unwrap().clone();
+    let of = |all: &[Value], t: &str| all.iter().find(|r| r["title"] == t).unwrap_or_else(|| panic!("no {t}")).clone();
+    let was = runs().await;
+    // A person hides a post on the roof sheet.
+    let on_roof = async || {
+        let sheets = send(Method::GET, format!("{scan}/sheets?more=true"), None).await;
+        let roof = sheets.as_array().unwrap().iter().find(|s| s["key"] == "roof").unwrap().clone();
+        roof["pieces"].as_array().unwrap().iter().find(|p| p["name"].as_str().unwrap().ends_with("PN1")).unwrap_or_else(|| panic!("{}", roof["pieces"])).clone()
+    };
+    let post = on_roof().await;
+    send(Method::POST, format!("{scan}/sheets/pick"), Some(json!({ "sheet": "roof", "piece": post["id"], "show": false }))).await;
     let base = format!("/api/draft/projects/{project}/drawn");
     let mut d = send(Method::GET, base.clone(), None).await;
     d = send(Method::POST, format!("{base}/propose"), Some(json!({ "revision": d["revision"], "scan": scan.rsplit('/').next().unwrap() }))).await;
+    // The older copy is gone; its sheets and what was picked came along.
+    assert!(d["notes"].to_string().contains("came along"), "{}", d["notes"]);
+    let moved = on_roof().await;
+    assert_eq!(moved["on"], "hidden");
+    assert_ne!(moved["id"], post["id"]);
     let scene = send(Method::GET, format!("{base}/scene"), None).await;
     assert_eq!(scene["notes"], json!([]));
-    let runs = async || send(Method::GET, format!("/api/analysis/projects/{project}/runs"), None).await.as_array().unwrap().clone();
     let set = runs().await;
     assert!(set.len() > 1 && set.iter().all(|r| r["stale"] == json!(false)), "{set:?}");
 
@@ -1981,15 +2021,10 @@ async fn beams_in_a_row_carry_in_the_window_what_they_do_in_the_set() {
     assert_eq!(sheet(&beams[0]).as_array().unwrap().len(), 1);
     let sheets = send(Method::GET, format!("{scan}/sheets"), None).await.to_string();
     assert!(!sheets.contains("SHEETS DIFFER"));
-    // The strips of framing on the marked beam, width and place, on both sheets.
-    let strips = |r: &Value| -> Vec<(i64, i64, i64)> {
-        let tenth = |v: &Value| (v.as_f64().unwrap_or(0.0) * 10.0).round() as i64;
-        r["input"]["loads"].as_array().unwrap().iter().map(|l| (tenth(&l["width_ft"]), tenth(&l["from_ft"]), tenth(&l["to_ft"]))).collect()
-    };
     let all = runs().await;
-    let of = |t: &str| all.iter().find(|r| r["title"] == t).unwrap_or_else(|| panic!("no {t}"));
-    assert!(!strips(of("Beam B2-2")).is_empty());
-    assert_eq!(strips(of("Beam B2-2 (3D window)")), strips(of("Beam B2-2")));
+    assert_eq!(all.len(), was.len(), "each of them has its sheet already");
+    assert!(!strips(&of(&was, "Beam B2-2")).is_empty());
+    assert_eq!(strips(&of(&all, "Beam B2-2")), strips(&of(&was, "Beam B2-2")));
 }
 
 /// ADR 0158: a beam mark on the generated structural sheets is sized by the
@@ -2018,13 +2053,20 @@ async fn a_beam_marks_size_on_the_sheets_comes_from_its_check() {
     let scan: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
     let scan = format!("/api/draft/scans/{}", scan["summary"]["id"].as_str().unwrap());
 
-    // Check everything, build it.
+    // The sample's beam ends on nothing: posts under both ends. Check
+    // everything and draw it.
+    let set = send(Method::GET, scan.clone(), None).await;
+    let plan = set["views"].as_array().unwrap().iter().find(|v| v["title"] == "MAIN FLOOR PLAN").unwrap()["id"].clone();
+    for x in [3.0, 17.0] {
+        let shape = json!({ "shape": "rect", "x0": x - 0.23, "y0": 9.77, "x1": x + 0.23, "y1": 10.23 });
+        send(Method::POST, format!("{scan}/finds"), Some(json!({ "view": plan, "kind": "member/column/post", "shape": shape }))).await;
+    }
     let mut r = send(Method::GET, format!("{scan}/review"), None).await;
     for f in r["review"]["finds"].as_array_mut().unwrap() {
         f["status"] = json!("confirmed");
     }
-    let r = send(Method::PUT, format!("{scan}/review?version={}", r["revision"]), Some(r["review"].clone())).await;
-    send(Method::POST, format!("{scan}/build?version={}", r["revision"]), None).await;
+    send(Method::PUT, format!("{scan}/review?version={}", r["revision"]), Some(r["review"].clone())).await;
+    draw_set(&h, &token, project, &scan).await;
     let schedule = async || {
         let sheets = send(Method::GET, format!("{scan}/sheets"), None).await;
         sheets.as_array().unwrap().iter().find(|s| s["title"] == "SCHEDULES & NOTES").unwrap()["svg"].as_str().unwrap().to_string()

@@ -118,7 +118,6 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/scans/{id}/split", post(split_find))
         .route("/scans/{id}/join/{find}", post(join_find))
         .route("/scans/{id}/views/{view}/sheets", get(view_sheets))
-        .route("/scans/{id}/build", post(build_scan))
         .route("/scans/{id}/frame", post(frame_scan))
         .route("/scans/{id}/combine", post(combine_scan))
         .route("/scans/{id}/finds", post(add_find))
@@ -266,19 +265,6 @@ async fn save_review(
     Json(body): Json<crate::scan::ScanReview>,
 ) -> Result<Json<crate::scan::ReviewDto>, SesError> {
     blocking(s, move |svc| svc.save_review(&p, id, v.version, body)).await
-}
-
-async fn build_scan(
-    State(s): S,
-    Extension(p): Who,
-    Path(id): Path<NodeRef>,
-    Query(v): Query<ses_ports::ExpectVersion>,
-) -> Result<Json<crate::scan::BuildDto>, SesError> {
-    blocking(s, move |svc| {
-        svc.build_scan(&p, id, v.version)
-            .map(|(review, notes)| crate::scan::BuildDto { review, notes })
-    })
-    .await
 }
 
 async fn add_find(

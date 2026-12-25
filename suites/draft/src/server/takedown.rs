@@ -203,6 +203,17 @@ impl DrawnLoads {
     }
 }
 
+/// The drawn model `sub` as the structural sheets read it (ADR 0192).
+pub(super) fn for_sheets(graph: &dyn Graph, project: NodeRef, sub: &Model, solved: &ses_system::Solved) -> SesResult<(Model, ses_system::Solved)> {
+    let (roofs, _) = super::drawn::sloped(graph, project, sub, solved)?;
+    let known = crate::scan::model::Known {
+        bearing: super::systems::bearing(graph, project)?,
+        lateral: super::systems::lateral(graph, project)?,
+        slopes: roofs.into_iter().map(|(id, r)| (id, r.axis)).collect(),
+    };
+    Ok(crate::scan::model::for_sheets(sub, solved, &known))
+}
+
 /// The built set `things` are in, on its own.
 fn takeoff_of(model: &Model, thing: &ThingId) -> SesResult<Model> {
     let mut at = model.get(thing);
@@ -294,7 +305,8 @@ fn points(all: Vec<(Landing, Vec<TypedLoad>)>, surfaces: &[SurfaceLoads]) -> Vec
 }
 
 fn node(t: &ThingId) -> SesResult<NodeRef> {
-    t.as_str().parse().map_err(|_| SesError::Internal(format!("{t} is not a node")))
+    // A header over an opening is that opening.
+    crate::scan::model::drawn_id(t.as_str()).0.parse().map_err(|_| SesError::Internal(format!("{t} is not a node")))
 }
 
 fn nodes(ids: &BTreeSet<ThingId>) -> SesResult<Vec<NodeRef>> {
@@ -311,12 +323,29 @@ impl ThingReader for DrawnLoads {
         let project = self.things.project_of(*first)?;
         let saved = self.load(project)?;
         let one = ThingId::new(first.to_string());
+        let mut drawn_in = None;
         if let Some(m) = super::DraftService::model_id(&saved).filter(|m| saved.model.within(&one, m)) {
-            return self.in_window(project, &saved.model, &m, things, what).map(Some);
+            // Under a wall or a post of a drawing set, what lands along it
+            // and what the beams' own sheets add count too.
+            let from_a_set = saved.model.get(&one).is_some_and(|t| t.props.contains_key(crate::scan::model::SAID));
+            if !matches!(what, "wall/areas" | "post/areas") || !from_a_set {
+                return self.in_window(project, &saved.model, &m, things, what).map(Some);
+            }
+            drawn_in = Some(m);
         }
-        let sub = takeoff_of(&saved.model, &one)?;
         let lib = ses_system::load(self.graph.as_ref()).ok().filter(|l| !l.kinds.is_empty()).or_else(|| ses_system::builtin().ok()).unwrap_or_else(|| ses_system::Library::new(Vec::new()));
-        let t = Takedown::new(&sub, &ses_system::solve(&sub, &lib));
+        let (sub, solved) = match &drawn_in {
+            Some(m) => {
+                let sub = sub_model(&saved.model, m);
+                for_sheets(self.graph.as_ref(), project, &sub, &ses_system::solve(&sub, &lib))?
+            }
+            None => {
+                let sub = takeoff_of(&saved.model, &one)?;
+                let solved = ses_system::solve(&sub, &lib);
+                (sub, solved)
+            }
+        };
+        let t = Takedown::new(&sub, &solved);
         let surfaces = self.building.surface_loads(project)?;
         let ids = things.iter().map(|n| ThingId::new(n.to_string()));
         let json = |v: Vec<TypedLoad>| serde_json::to_value(v).map_err(|e| SesError::Internal(e.to_string()));

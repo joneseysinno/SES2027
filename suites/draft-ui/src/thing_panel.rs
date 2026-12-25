@@ -92,7 +92,8 @@ pub fn ThingPanel(
     };
     let p: Option<ThingPropsDto> = match &*props.read() {
         Some(Ok(p)) => Some(p.clone()),
-        _ => None,
+        Some(Err(why)) => return rsx! { div { class: "dw3-note", "{why}" } },
+        None => None,
     };
     let Some(p) = p else {
         return rsx! { div { class: "dw3-note", "Reading its properties…" } };
