@@ -5,7 +5,7 @@
 
 use std::fmt::Write;
 
-use super::sheet::{Group, Page, View};
+use super::{Group, Page, View};
 
 /// Line work by class. Widths are paper inches.
 pub const STYLE: &str = r#"
@@ -270,21 +270,6 @@ pub fn page_svg(p: &Page, picked: Option<&str>) -> String {
     for (v, cell) in &p.views {
         view(&mut out, v, *cell, p.scale, picked);
     }
-    out.push_str("</svg>");
-    out
-}
-
-/// One view alone (for the editor's preview), fitted to its own bounds.
-pub fn view_svg(v: &View, picked: Option<&str>) -> String {
-    let [x0, y0, x1, y1] = v.bounds();
-    let scale = 4.0;
-    let (w, h) = ((x1 - x0) / scale + 1.0, (y1 - y0) / scale + 1.2);
-    let mut out = String::new();
-    let _ = write!(
-        out,
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"ses-page\" viewBox=\"0 0 {w:.3} {h:.3}\" preserveAspectRatio=\"xMidYMid meet\"><style>{STYLE}</style><rect x=\"0\" y=\"0\" width=\"{w:.3}\" height=\"{h:.3}\" fill=\"#fff\"/>"
-    );
-    view(&mut out, v, [0.0, 0.0, w, h], scale, picked);
     out.push_str("</svg>");
     out
 }

@@ -1948,7 +1948,7 @@ impl DraftService {
                 if let Some(s) = &style {
                     crate::learn::restyle(&mut pg, s);
                 }
-                let mut svg = crate::tree::svg::page_svg(&pg, None);
+                let mut svg = crate::page::svg::page_svg(&pg, None);
                 if !pens.is_empty() {
                     svg = svg.replacen("</style>", &format!("{pens}</style>"), 1);
                 }

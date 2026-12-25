@@ -371,7 +371,7 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
             notes.push("h is over 60 ft: the low-rise C&C figures do not apply, and Ch. 30 Part 3 (h > 60 ft) is not in the library yet.".into());
         }
         if walls.is_empty() {
-            notes.push("No walls are under this roof in Building parts, so wall pressures link to nothing.".into());
+            notes.push("No walls are under this roof on Building sizes, so wall pressures link to nothing.".into());
         }
         out.pods.push(SheetPod { id: format!("cc-{}", b.id), title: format!("{}: components and cladding", b.name), lines, notes });
         out.views.push(zones_view(b, a, zones_at.as_ref()));

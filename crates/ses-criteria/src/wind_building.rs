@@ -379,7 +379,7 @@ pub(crate) fn across(axis: Axis) -> Axis {
 
 /// Said by both sheets while there is no building: the site's own wind
 /// numbers still show.
-pub(crate) const NO_BUILDING: &str = "Type the building in the Building table, or draw it in Drafting, to get wind pressures and forces.";
+pub(crate) const NO_BUILDING: &str = "Type the building in the Building table, or on Building sizes, to get wind pressures and forces.";
 
 /// What both wind sheets start from: the velocity-pressure context and the
 /// lines that say where its numbers come from.
@@ -856,7 +856,7 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
                 notes.push(format!("A single slope of {}° is all windward or all leeward in Fig. 27.3-1, by which way the wind comes, so the roof has no pressure here and V holds the walls and the 27.1.5 minimum only. Type the roof's Cp in Part by part to add its share.", fmt(theta)));
             }
             if faces.walls.is_empty() {
-                notes.push("No walls are under this roof in Building parts, so wall pressures link to nothing.".into());
+                notes.push("No walls are under this roof on Building sizes, so wall pressures link to nothing.".into());
             }
             out.pods.push(SheetPod { id: format!("faces-{}-{dk}", b.id), title: format!("{}: pressures on each face, wind {dname}", b.name), lines: faces_lines, notes });
         }

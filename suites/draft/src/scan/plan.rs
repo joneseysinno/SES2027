@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ses_ports::MemberCheck;
 use ses_system::{Model, Thing, ThingId};
 
-use crate::tree::sheet::{Group, Path, Text};
+use crate::page::{Group, Path, Text};
 
 use super::frame::Proposal;
 use super::holds::{About, Sheet, Shown, Trace, Why, structural};

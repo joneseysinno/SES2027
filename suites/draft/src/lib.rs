@@ -30,18 +30,22 @@ pub mod drawn;
 pub mod dto;
 pub mod expr;
 pub mod fingerprint;
+#[cfg(feature = "server")]
+mod framed;
 pub mod geom;
+#[cfg(feature = "server")]
+mod house;
 pub mod index;
 pub mod learn;
 mod meta;
 pub mod model;
+pub mod page;
 pub mod relate;
 pub mod scan;
 pub mod scene;
 pub mod sdf;
 pub mod slice;
 pub mod starters;
-pub mod tree;
 pub mod view;
 
 #[cfg(feature = "client")]
@@ -57,11 +61,6 @@ pub mod keys {
     pub fn assembly(id: impl std::fmt::Display) -> String {
         format!("draft/assembly/{id}")
     }
-    /// A project's building tree (ADR 0018).
-    pub fn tree(project: impl std::fmt::Display) -> String {
-        format!("draft/tree/{project}")
-    }
-    pub const LIBRARY: &str = "draft/library";
     /// A design made from scratch in the drafting window (ADR 0027).
     pub fn design(id: impl std::fmt::Display) -> String {
         format!("draft/design/{id}")
@@ -91,20 +90,6 @@ pub mod kinds {
     /// face as `node@face` (a part id or a node id), its numbers, and
     /// locked / source / touches_only.
     pub const REL: &str = "draft.rel";
-    /// tree node (tail) - the company template it came from.
-    pub const PLACED_FROM: &str = "draft.placed_from";
-    /// A higraph region (tail, role `region`) and its members that are tree
-    /// nodes (role `member`). Attr `members`: every member id, assemblies
-    /// (part ids) included.
-    pub const REGION: &str = "draft.region";
-    /// A value link: the node or function node whose formula reads a value
-    /// (`reader`, tail) and the node or function node it reads (`source`).
-    /// Attrs `key` (the reader's field) and `name`. Written from the
-    /// formulas on every save; the formulas are the record.
-    pub const READS: &str = "draft.reads";
-    /// A detail node (tail, role `detail`) and the members it joins that
-    /// are tree nodes (role `member`). Attr `at`: every member id.
-    pub const DETAIL_AT: &str = "draft.detail_at";
     /// design (tail) - project.
     pub const DESIGN_OF: &str = "draft.design_of";
     /// design part or element (tail, role `node`) - its design. Attr

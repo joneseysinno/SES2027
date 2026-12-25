@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ses_ports::{MemberCheck, NodeRef};
 use ses_system::{Library, Model, Solved, ThingId, builtin, solve};
 
-use crate::tree::sheet::{Group, Page, Path, Text, View, page};
+use crate::page::{Group, Page, Path, Text, View, page};
 
 use super::frame::{self, FrameStorey, Proposal};
 use super::holds::{self, Pick, Sheet};
@@ -900,12 +900,12 @@ mod tests {
         let pages: Vec<Page> = pages.into_iter().map(|d| d.page).collect();
         let titles: Vec<String> = pages.iter().map(|p| format!("{} {}", p.number, p.title)).collect();
         assert_eq!(titles, vec!["S-1 FOUNDATION PLAN", "S-2 FLOOR FRAMING", "S-3 ROOF FRAMING", "S-4 SCHEDULES & NOTES"]);
-        let svg = crate::tree::svg::page_svg(&pages[0], None);
+        let svg = crate::page::svg::page_svg(&pages[0], None);
         assert!(svg.contains("FTG1"), "footings are marked");
         assert!(pages[0].subtitle.contains("PRELIMINARY"));
-        let s2 = crate::tree::svg::page_svg(&pages[1], None);
+        let s2 = crate::page::svg::page_svg(&pages[1], None);
         assert!(s2.contains("18&quot; FLOOR TRUSSES @ 19.2&quot; O.C."));
-        let s3 = crate::tree::svg::page_svg(&pages[2], None);
+        let s3 = crate::page::svg::page_svg(&pages[2], None);
         assert!(s3.contains("30&quot; DEEP GLULAM RIDGE BEAM"));
         assert!(s3.contains("10:12 PITCH"));
     }

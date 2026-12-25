@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{use_action, use_api, use_get};
 use suite_draft::client;
-use suite_draft::dto::{AssemblySummary, Bring, BuiltDto, DesignDto, DesignSummary, DrawingSummary, DrawnDto, DrawnThingDto, PlaceRequest};
+use suite_draft::dto::{AssemblySummary, Bring, BringHouse, BuiltDto, DesignDto, DesignSummary, DrawingSummary, DrawnDto, DrawnThingDto, HouseDto, PlaceRequest};
 
 use crate::commands::Side;
 use crate::docks::Icon;
@@ -164,7 +164,7 @@ fn parts(n: usize, one: &str) -> String {
 /// What was drawn before the model held it, brought in one at a time and
 /// only when a person asks.
 #[component]
-pub fn BringIn(project: ReadSignal<String>, revision: u64, on_in: EventHandler<(String, String)>, on_close: EventHandler<()>) -> Element {
+pub fn BringIn(project: ReadSignal<String>, revision: u64, on_in: EventHandler<(String, String)>, on_house: EventHandler<Option<String>>, on_close: EventHandler<()>) -> Element {
     let api = use_api();
     let action = use_action();
     let designs = use_get::<Vec<DesignSummary>>(move || client::designs(project()));
@@ -180,9 +180,31 @@ pub fn BringIn(project: ReadSignal<String>, revision: u64, on_in: EventHandler<(
     if let Some(Ok(l)) = &*fields.read() {
         groups.push(("Field assemblies", l.iter().filter(|a| !a.in_model).map(|a| Offer { id: a.id, name: a.name.clone(), note: parts(a.parts, "part"), look: DraftView::Assembly(a.id) }).collect()));
     }
-    let loading = groups.len() < 3;
+    let house = use_get::<Option<HouseDto>>(move || client::typed_building(project()));
+    let typed = match &*house.read() {
+        Some(Ok(h)) => h.clone().filter(|h| !h.in_model),
+        _ => None,
+    };
+    let loading = groups.len() < 3 || house.read().is_none();
     groups.retain(|g| !g.1.is_empty());
-    let failed = [designs.read().as_ref().is_some_and(|r| r.is_err()), drawings.read().as_ref().is_some_and(|r| r.is_err()), fields.read().as_ref().is_some_and(|r| r.is_err())].contains(&true);
+    let failed = [designs.read().as_ref().is_some_and(|r| r.is_err()), drawings.read().as_ref().is_some_and(|r| r.is_err()), fields.read().as_ref().is_some_and(|r| r.is_err()), house.read().as_ref().is_some_and(|r| r.is_err())].contains(&true);
+    // What the typed building has that was not drawn, once it was.
+    let mut left_out = use_signal(Vec::<String>::new);
+    let draw_api = api.clone();
+    let draw = use_callback(move |_: ()| {
+        let api = draw_api.clone();
+        let Ok(pid) = project.peek().parse::<NodeRef>() else { return };
+        action.run(async move {
+            let d = client::bring_house(&api, pid, &BringHouse { revision }).await?;
+            on_house.call(d.things.last().map(|t| t.id.clone()));
+            if d.notes.is_empty() {
+                on_close.call(());
+            } else {
+                left_out.set(d.notes);
+            }
+            Ok(())
+        });
+    });
     let bring = use_callback(move |o: Offer| {
         let api = api.clone();
         let Ok(pid) = project.peek().parse::<NodeRef>() else { return };
@@ -196,11 +218,23 @@ pub fn BringIn(project: ReadSignal<String>, revision: u64, on_in: EventHandler<(
         button { class: "dk-veil", style: "background: none; z-index: 7", tabindex: "-1", "aria-label": "Close the list", onpointerdown: move |_| on_close.call(()) }
         div { class: "dk-find dk-bring", "data-pop": "bring", role: "dialog", "aria-label": "Bring in what was drawn before",
             h3 { "Bring into the model" }
-            p { "Each comes in as an assembly beside what is already drawn. Undo takes it back out." }
+            p { "Each comes in beside what is already drawn. Undo takes it back out." }
             {action.error()}
             if failed { p { "A list could not be loaded. Close this and try again." } }
-            if groups.is_empty() && !failed {
+            if !left_out().is_empty() {
+                p { role: "status", b { "The typed building is drawn beside what was there." } " Look at these before you use it:" }
+                ul { for n in left_out() { li { "{n}" } } }
+            }
+            if left_out().is_empty() && groups.is_empty() && typed.is_none() && !failed {
                 p { if loading { "Looking…" } else { "Everything drawn in this project is in the model already." } }
+            }
+            if let Some(h) = typed.filter(|_| left_out().is_empty()) {
+                h4 { "Typed building" }
+                div { class: "bring",
+                    span { b { "The building typed for this project" }
+                        i { {if h.framed { format!("{} pieces: floors, walls, roofs, beams and posts", h.things) } else { format!("{} pieces: floors, walls and roofs", h.things) }} } }
+                    button { class: "dw-chip on", disabled: action.busy(), "aria-label": "Draw the typed building", onclick: move |_| draw.call(()), "Draw it" }
+                }
             }
             for (name, l) in groups {
                 h4 { key: "{name}", "{name}" }

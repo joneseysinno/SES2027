@@ -148,7 +148,7 @@ pub const CMDS: [Cmd; 60] = [
     c("WN", "Window", Tab::Build, "M4 4h16v16H4zM12 4v16M4 12h16", "Pick one in the library, then point at a wall"),
     c("DT", "Detail", Tab::Build, "M4 4h16v5H4zM9 9v11M15 9v11M7 6.500h.1M17 6.500h.1", "Join every place a detail fits"),
     c("MA", "New assembly", Tab::Build, "M4 4h10v10H4zM10 10h10v10H10zM15 12.500v5M12.500 15h5", "Click what goes in it. An assembly can hold others"),
-    c("BR", "Bring in", Tab::Build, "M3 12h11M10 8l4 4-4 4M14 4h6v16h-6", "A design, loose drawing or field assembly from before, as an assembly in the model"),
+    c("BR", "Bring in", Tab::Build, "M3 12h11M10 8l4 4-4 4M14 4h6v16h-6", "What was drawn or typed before the model held it: a building, a design, a loose drawing or a field assembly"),
     c("BL", "Block", Tab::Draw, "M4 8l8-4 8 4-8 4zM4 8v8l8 4 8-4V8M12 12v8", "A solid part on a face or the grid, by its size. It starts a new assembly, or goes in the picked one"),
     c("RO", "Rod", Tab::Draw, "M12 3a6 2.500 0 1 0 .1 0M6 5.500v13a6 2.500 0 0 0 12 0v-13", "A round part: how wide, how long"),
     c("SK", "Sketch", Tab::Draw, "M4 18L8 5l8 3 4 10zM4 18h.1M8 5h.1M16 8h.1M20 18h.1", "Draw a part's outline, then its depth"),
