@@ -31,6 +31,9 @@ struct DrawingRec {
     /// The one drawn in the project's model, with its walls and floors.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     model: bool,
+    /// The pieces of the model it was brought in as (ADR 0196).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    into: Vec<NodeRef>,
     #[serde(default)]
     updated_by: Option<NodeRef>,
     updated_at: i64,
@@ -332,7 +335,12 @@ impl DraftService {
             if r.model {
                 continue;
             }
+            let mut in_model = false;
+            for n in &r.into {
+                in_model |= self.graph.get(n)?.is_some();
+            }
             out.push(DrawingSummary {
+                in_model,
                 id,
                 name: r.name,
                 pieces: self.graph.edges_at(&id, Some(kinds::PIECE_OF))?.len(),
@@ -369,6 +377,34 @@ impl DraftService {
         self.drawing_dto(p, id)
     }
 
+    /// Bring a loose drawing into the model: its shapes go into the model's
+    /// own drawing, where they were, as one assembly. The drawing stays.
+    pub(super) fn bring_drawing(&self, p: &Principal, project: NodeRef, body: Bring) -> SesResult<DrawnDto> {
+        let mut rec = self.load_drawing(body.id)?;
+        if rec.project != project || rec.model {
+            return Err(SesError::NotFound("That drawing is not in this project".into()));
+        }
+        for n in &rec.into {
+            if self.graph.get(n)?.is_some() {
+                return Err(SesError::Invalid(format!("{} is in the model already", rec.name)));
+            }
+        }
+        let from = self.drawing_dto(p, body.id)?.drawing;
+        if from.pieces.iter().all(|x| x.thing().is_some()) {
+            return Err(SesError::Invalid(format!("Nothing is drawn in {}", rec.name)));
+        }
+        let model = self.model_drawing(p, project)?;
+        let had: BTreeSet<u32> = model.drawing.pieces.iter().map(|x| x.id).collect();
+        let mut drawing = model.drawing;
+        drawing.append(&from);
+        self.save_drawing(p, model.id, SaveDrawing { revision: model.revision, name: model.name, drawing })?;
+        let new: Vec<(u32, NodeRef)> = self.drawing_pieces(model.id)?.into_iter().filter(|(id, h)| !had.contains(id) && h.piece.thing().is_none()).map(|(id, h)| (id, h.node)).collect();
+        rec.into = new.iter().map(|x| x.1).collect();
+        self.graph.apply(vec![store::put(body.id, &rec)?])?;
+        let things = new.iter().map(|x| ses_draw::drawing::key(x.0)).collect();
+        self.new_assembly(p, project, NewDrawnAssembly { revision: body.revision, name: rec.name, things })
+    }
+
     fn start_drawing(&self, p: &Principal, project: NodeRef, name: &str, model: bool) -> SesResult<NodeRef> {
         let id = self.graph.alloc_node(spaces::PULL_DRAWING)?;
         let rec = DrawingRec {
@@ -376,6 +412,7 @@ impl DraftService {
             name: name.into(),
             revision: 1,
             model,
+            into: Vec::new(),
             updated_by: Some(p.person),
             updated_at: now_ms(),
         };

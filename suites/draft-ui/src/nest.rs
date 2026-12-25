@@ -77,6 +77,8 @@ pub enum Role {
     Post,
     Footing,
     Detail,
+    /// It has a document of its own (ADR 0196).
+    Built,
     Other,
 }
 
@@ -91,6 +93,7 @@ impl Role {
             Role::Post => "Columns",
             Role::Footing => "Footings",
             Role::Detail => "Details",
+            Role::Built => "Built part by part",
             Role::Other => "Other",
         }
     }
@@ -98,7 +101,7 @@ impl Role {
     /// The level of the tree it is listed in, beside its systems.
     pub fn level(self) -> Tree {
         match self {
-            Role::Roof | Role::Floor | Role::Wall | Role::Detail => Tree::Assemblies,
+            Role::Roof | Role::Floor | Role::Wall | Role::Detail | Role::Built => Tree::Assemblies,
             _ => Tree::Members,
         }
     }
@@ -107,7 +110,9 @@ impl Role {
 pub fn role(t: &DrawnThingDto) -> Role {
     let proto = t.proto.as_deref().unwrap_or_default();
     let is = |w: &str| t.kind.split('/').any(|p| p == w);
-    if proto.contains("roof") || is("roof") {
+    if t.built.is_some() {
+        Role::Built
+    } else if proto.contains("roof") || is("roof") {
         Role::Roof
     } else if is("floor") || is("deck") {
         Role::Floor

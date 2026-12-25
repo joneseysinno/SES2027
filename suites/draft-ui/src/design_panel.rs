@@ -90,7 +90,7 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
     let mut level = use_signal(|| GroupLevel::Element);
     let mut said = use_signal(|| None::<String>);
     let Some(dto) = doc.get() else {
-        return rsx! { div { class: "dw3-side", "Loading the design…" } };
+        return rsx! { div { class: "dw3-side", "Loading its parts…" } };
     };
     let d: Design = dto.design.clone();
     let solved = d.solve();
@@ -116,11 +116,10 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
         div { class: "dw3-side",
             div { class: "dw3-head",
                 ses_ui::EngineerInput { compact: true, text: format!("{}", d.name), disabled: !can, style: "font-weight: 600; width: 180px;", live: false, on_text: move |__t: String| { let v = __t.clone(); edit(Box::new(move |d| d.name = v)); } }
-                {doc.status_bar()}
             }
             if d.parts.is_empty() {
                 p { class: "dw3-note",
-                    "Empty. Pick Block, Rod or Sketch over the window, click the grid, type sizes (4'-6, 300mm) and Enter. The first part is where the design starts; every other part sits on a face of another."
+                    "Nothing in it yet. Take Block, Rod, Sketch or Member, click the grid, type sizes (4'-6, 300mm) and Enter. The first part is where it starts; every other part sits on a face of another."
                 }
             }
             for f in solved.flags.iter() {
@@ -213,7 +212,7 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
                             }
                             RepeatRow { doc, of: p.id.clone(), repeat: rep, can }
                             match place {
-                                None => rsx! { div { class: "dw3-note", "Starts the design (everything else is related to it)." } },
+                                None => rsx! { div { class: "dw3-note", "The first part (everything else is related to it)." } },
                                 Some(pl) => rsx! {
                                     PlaceRow { doc, index: i, place: pl, others: others.clone(), can }
                                     RelRows { doc, index: i, rels: p.rels.clone(), others, can }
@@ -365,7 +364,7 @@ fn RepeatRow(doc: Doc<DesignDto>, of: String, repeat: Option<Repeat>, can: bool)
         Some(r) => rsx! {
             div { class: "dw3-row",
                 span { "repeat" }
-                div { style: "display: flex; gap: 4px; align-items: center;",
+                div { style: "display: flex; flex-wrap: wrap; gap: 4px; align-items: center;",
                     ses_ui::EngineerInput { compact: true, integer: true, value: Some(r.count as f64), disabled: !can, style: "width: 56px;", live: false,
                         on_value: move |v: Option<f64>| { let Some(v) = v else { return }; let n = v.max(1.0) as u32; edit(Box::new(move |r| if let Some(r) = r { r.count = n })); } }
                     span { class: "dw3-note", "×" }

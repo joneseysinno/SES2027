@@ -102,8 +102,11 @@ fn may_hold<'a>(d: &'a DrawnDto, id: &str) -> Vec<&'a DrawnAssemblyDto> {
 }
 
 /// Wait until what was pulled is saved, so the server knows the piece.
-pub async fn saved(pulled: Option<ses_ui::Doc<DrawingDto>>) -> Result<(), ses_ui::ApiError> {
-    let Some(d) = pulled else { return Ok(()) };
+pub async fn saved<T>(doc: Option<ses_ui::Doc<T>>) -> Result<(), ses_ui::ApiError>
+where
+    T: Clone + PartialEq + serde::Serialize + serde::de::DeserializeOwned + 'static,
+{
+    let Some(d) = doc else { return Ok(()) };
     if d.pending() {
         d.flush();
     }
@@ -113,7 +116,7 @@ pub async fn saved(pulled: Option<ses_ui::Doc<DrawingDto>>) -> Result<(), ses_ui
         }
         ses_ui::sleep(std::time::Duration::from_millis(50)).await;
     }
-    Err(ses_ui::ApiError { status: 0, message: "What was pulled is not saved yet. Try again in a moment".into() })
+    Err(ses_ui::ApiError { status: 0, message: "The last change is not saved yet. Try again in a moment".into() })
 }
 
 #[component]

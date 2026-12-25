@@ -587,6 +587,16 @@ pub async fn delete_drawn(api: &ApiClient, project: NodeRef, body: &DeleteDrawn)
     api.post(&format!("{}/delete", drawn(project)), body).await
 }
 
+/// Bring a design, a loose drawing or a field assembly into the model.
+pub async fn bring(api: &ApiClient, project: NodeRef, body: &Bring) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/bring", drawn(project)), body).await
+}
+
+/// Start an assembly in the model that is built part by part.
+pub async fn new_built(api: &ApiClient, project: NodeRef, body: &NewBuilt) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/built", drawn(project)), body).await
+}
+
 /// A system in the order something passes through it.
 pub async fn follow_system(api: &ApiClient, project: NodeRef, system: &ses_ports::SystemFunction) -> Result<FollowDto, ApiError> {
     api.get(&format!("{}/follow?system={}", drawn(project), enc(system.id()))).await

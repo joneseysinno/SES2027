@@ -136,7 +136,7 @@ const fn c(code: &'static str, name: &'static str, tab: Tab, icon: &'static str,
     Cmd { code, name, icon, tip, tab }
 }
 
-pub const CMDS: [Cmd; 45] = [
+pub const CMDS: [Cmd; 53] = [
     c("WA", "Wall", Tab::Build, "M4 8l12-4v13L4 21zM16 4l4 2v13l-4-2M8 7v13M12 5.500v13", "Click its corners; Enter finishes"),
     c("FL", "Floor", Tab::Build, "M2 13l10-5 10 5-10 5zM2 13v3l10 5 10-5v-3", "Click its corners; back on the first closes it"),
     c("RF", "Roof", Tab::Build, "M2 14L12 5l10 9M5 12v7h14v-7", "A gable roof on trusses: click the corners of its walls. Change type has the others"),
@@ -148,6 +148,14 @@ pub const CMDS: [Cmd; 45] = [
     c("WN", "Window", Tab::Build, "M4 4h16v16H4zM12 4v16M4 12h16", "Pick one in the library, then point at a wall"),
     c("DT", "Detail", Tab::Build, "M4 4h16v5H4zM9 9v11M15 9v11M7 6.500h.1M17 6.500h.1", "Join every place a detail fits"),
     c("MA", "New assembly", Tab::Build, "M4 4h10v10H4zM10 10h10v10H10zM15 12.500v5M12.500 15h5", "Click what goes in it. An assembly can hold others"),
+    c("BR", "Bring in", Tab::Build, "M3 12h11M10 8l4 4-4 4M14 4h6v16h-6", "A design, loose drawing or field assembly from before, as an assembly in the model"),
+    c("BL", "Block", Tab::Draw, "M4 8l8-4 8 4-8 4zM4 8v8l8 4 8-4V8M12 12v8", "A solid part on a face or the grid, by its size. It starts a new assembly, or goes in the picked one"),
+    c("RO", "Rod", Tab::Draw, "M12 3a6 2.500 0 1 0 .1 0M6 5.500v13a6 2.500 0 0 0 12 0v-13", "A round part: how wide, how long"),
+    c("SK", "Sketch", Tab::Draw, "M4 18L8 5l8 3 4 10zM4 18h.1M8 5h.1M16 8h.1M20 18h.1", "Draw a part's outline, then its depth"),
+    c("ME", "Member", Tab::Draw, "M3 17L17 5l4 3L8 20zM3 17l5 3M17 5v0", "A W, HSS or 2x10 from one click to the next, in an assembly built part by part"),
+    c("HO", "Hole", Tab::Draw, "M4 4h16v16H4zM12 8a4 4 0 1 0 .1 0", "Through a part of the picked assembly"),
+    c("RE", "Relate", Tab::Draw, "M4 4h7v7H4zM13 13h7v7h-7zM11 7.500h5v5.500", "Keep a part's face flush with, up to or centered on another's"),
+    c("PL", "Place", Tab::Draw, "M8 3h8v7H8zM12 10v6M9 13l3 3 3-3M3 20h18", "Move a part onto another face"),
     c("PU", "Pull", Tab::Draw, "M4 14l8-4 8 4-8 5zM12 12V3M9 6l3-3 3 3", "A point into a line, a line into a face, a face into a solid"),
     c("PT", "Point", Tab::Draw, "M12 8a4 4 0 1 0 .1 0M12 2v3M12 19v3M2 12h3M19 12h3", "Put a point on a face or the ground"),
     c("PF", "Profile", Tab::Draw, "M5 4h14v3h-5v10h5v3H5v-3h5V7H5z", "Pick an AISC or lumber shape and stand it"),

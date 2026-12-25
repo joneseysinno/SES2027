@@ -77,6 +77,7 @@ impl AssemblyRec {
             revision: self.revision,
             starter: self.starter.clone(),
             updated_at: self.updated_at,
+            in_model: false,
         }
     }
 }
@@ -217,7 +218,7 @@ impl DraftService {
 
     // --- storage ----------------------------------------------------------
 
-    fn load(&self, id: NodeRef) -> SesResult<AssemblyRec> {
+    pub(super) fn load(&self, id: NodeRef) -> SesResult<AssemblyRec> {
         if id.space != spaces::DRAFT_ASSEMBLY.id {
             return Err(SesError::Invalid("That is not an assembly".into()));
         }
@@ -273,10 +274,11 @@ impl DraftService {
     pub fn list(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<AssemblySummary>> {
         self.access(p, project)?;
         let mut out = Vec::new();
+        let model = self.system().load(p, project)?.model;
         for (id, rec) in
             store::under::<AssemblyRec>(self.graph.as_ref(), project, &AssemblyRec::REFS[0])?
         {
-            out.push(rec.summary(id));
+            out.push(AssemblySummary { in_model: Self::shows(&model, id), ..rec.summary(id) });
         }
         out.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
         Ok(out)
@@ -372,6 +374,7 @@ impl DraftService {
         rec.updated_at = now_ms();
         self.graph.apply(vec![store::put(id, &rec)?])?;
         self.forget(id);
+        self.refit(p, rec.project, id)?;
         let a = self.access(p, rec.project)?;
         Ok(self.dto(p, id, rec, a))
     }
@@ -446,6 +449,9 @@ impl DraftService {
         let _guard = self.graph.command();
         let rec = self.load(id)?;
         self.edit_access(p, rec.project)?;
+        if Self::shows(&self.system().load(p, rec.project)?.model, id) {
+            return Err(super::built::still_shown(&rec.assembly.name));
+        }
         let mut ops: Vec<Op> = self
             .graph
             .edges_at(&id, Some(kinds::ASSEMBLY_OF))?

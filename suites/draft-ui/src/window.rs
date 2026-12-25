@@ -25,10 +25,11 @@ use suite_draft::client;
 use suite_draft::design::Design;
 use suite_draft::dto::{
     AssemblySummary, DesignDto, DesignSummary, DrawRequest, DrawingDto, DrawingSummary, DrawnDto,
-    NewDesign, ProtoDto, SaveDesign, SaveDrawing,
+    ProtoDto, SaveDesign, SaveDrawing,
 };
 
-use crate::commands::{Held, Side, Tree, Typed, as_it_stands, at_hand, cmd, letter};
+use crate::built::{self, BringIn, BuiltPanel, ToolBar};
+use crate::commands::{CMDS, Held, Side, Tree, Typed, as_it_stands, at_hand, cmd, letter};
 use crate::design_panel::DesignPanel;
 use crate::docks::{AllCommands, Checks, CommandDock, DOCKS_CSS, Dock, Finder, Icon, InsideList, LoadPath, Rails, TreeList, Wheel};
 use crate::drawn_panel::{DrawnPanel, PDF_INPUT, Part};
@@ -140,17 +141,6 @@ const BUILDS: [(&str, &str); 7] = [
     ("FT", "generic/footing"),
 ];
 
-const TOOLS: [(&str, &str, &str); 8] = [
-    ("look", "Look", "Esc"),
-    ("block", "Block", "B"),
-    ("rod", "Rod", "R"),
-    ("sketch", "Sketch", "S"),
-    ("hole", "Hole", "H"),
-    ("place", "Place", "P"),
-    ("relate", "Relate", "A"),
-    ("member", "Member", "W"),
-];
-
 /// The tools of a drawing made by pulling (ADR 0128).
 const PULLS: [(&str, &str); 3] = [
     ("pull", "Pull (Esc)"),
@@ -243,14 +233,18 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let mut device = use_signal(|| None::<String>);
     let mut speed = use_signal(|| 1.0f64);
     let mut turn = use_signal(|| 1.0f64);
-    let mut new_name = use_signal(String::new);
+    // The part tool to take once the assembly it was asked for is open.
+    let mut then_tool = use_signal(|| None::<&'static str>);
+    // What to pick once the model shows it, and whether to go to it.
+    let mut go_to = use_signal(|| None::<(String, bool)>);
+    let mut bringing = use_signal(|| false);
     let mut sent = use_signal(|| None::<Source>);
     let mut nodes_on = use_signal(|| false);
     let mut ctx = use_signal(|| None::<Context>);
     let action = use_action();
     let assemblies = use_get::<Vec<AssemblySummary>>(move || client::assemblies(project()));
     let mut designs = use_get::<Vec<DesignSummary>>(move || client::designs(project()));
-    let drawings = use_get::<Vec<DrawingSummary>>(move || client::drawings(project()));
+    let mut drawings = use_get::<Vec<DrawingSummary>>(move || client::drawings(project()));
     let scene = use_get::<serde_json::Value>(move || match source() {
         Source::Building | Source::Design(_) | Source::Drawing(_) | Source::Drawn => client::building_scene(project()),
         Source::Assembly(id) => client::assembly_scene(id),
@@ -501,6 +495,13 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         let same = *sent.peek() == Some(Source::Design(id));
         let call = if same { "update_scene" } else { "set_scene" };
         document::eval(&win_js(&format!("{call}({lit})")));
+        if !same {
+            let t = then_tool.take().unwrap_or("look");
+            document::eval(&win_js(&format!("set_tool('{t}')")));
+            tool.set(t.to_string());
+            picked.set(String::new());
+            said.set(String::new());
+        }
         sent.set(Some(Source::Design(id)));
     }));
 
@@ -691,65 +692,31 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         ));
     });
 
-    // A drawing made outside the model goes into it; the drawing itself stays.
+    // What was drawn outside the model comes into it (ADR 0196).
     let into_api = api.clone();
-    let into_store = store.clone();
-    let into_model = move |_: ()| {
-        let Ok(pid) = project.peek().parse::<NodeRef>() else {
-            return;
-        };
-        let Some(from) = pulled.and_then(|d| d.peek()).map(|d| d.drawing) else {
-            return;
-        };
-        let (api, store) = (into_api.clone(), into_store.clone());
+    let into_model = use_callback(move |id: NodeRef| {
+        let Ok(pid) = project.peek().parse::<NodeRef>() else { return };
+        let api = into_api.clone();
         action.run(async move {
-            let id = client::model_drawing(&api, pid).await?.id;
-            let d = store.open(&suite_draft::keys::drawing(id), move || drawing_spec(id));
-            for _ in 0..100 {
-                if d.peek().is_some() {
-                    break;
-                }
-                ses_ui::sleep(Duration::from_millis(50)).await;
-            }
-            if !d.peek().is_some_and(|d| d.can_edit) {
-                return Err(ses_ui::ApiError { status: 0, message: "The model did not open for changes, so nothing was put in it. Try again".into() });
-            }
-            d.edit(|d| d.drawing.append(&from));
-            d.flush();
+            saved(pulled).await?;
+            saved(doc).await?;
+            let revision = client::drawn_model(&api, pid).await?.revision;
+            let d = client::bring(&api, pid, &suite_draft::dto::Bring { revision, id }).await?;
+            go_to.set(Some((built::came(&d, id, ""), true)));
+            designs.restart();
+            drawings.restart();
+            drawn.restart();
             navigator().push(view_path(&project.peek(), DraftView::Model));
             Ok(())
         });
-    };
-
-    let new_api = api.clone();
-    let start_design = move |_: ()| {
-        let name = new_name.peek().trim().to_string();
-        let Ok(pid) = project.peek().parse::<NodeRef>() else {
-            return;
-        };
-        let api = new_api.clone();
-        action.run(async move {
-            let d = client::create_design(
-                &api,
-                pid,
-                &NewDesign {
-                    name,
-                    metric: false,
-                },
-            )
-            .await?;
-            new_name.set(String::new());
-            designs.restart();
-            // The new design is opened from its path, like any other.
-            navigator().push(view_path(&project.peek(), DraftView::Design(d.id)));
-            Ok(())
-        });
-    };
+    });
 
     let is_design = matches!(source(), Source::Design(_));
     let in_model = source() == Source::Drawn;
     let is_loose = matches!(source(), Source::Drawing(_));
     let is_drawing = is_loose || in_model;
+    // Both have the docks; the rest are looked at under the old ribbon.
+    let docked = in_model || is_design;
     // A pull tool is out, or one of the systems is in hand.
     let pulling = PULLS.iter().any(|(n, _)| *n == tool());
     let used: Vec<String> = pulled
@@ -780,6 +747,68 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         model_scene.restart();
         underlay.restart();
         takeoffs.restart();
+    });
+    // Into an assembly built part by part, to change its parts.
+    let open_built = use_callback(move |(id, t): (NodeRef, Option<&'static str>)| {
+        then_tool.set(t);
+        inside.set(None);
+        only.set(Vec::new());
+        walking.set(None);
+        gather.set(None);
+        side.set((*wide.peek()).then_some(Side::What));
+        navigator().push(view_path(&project.peek(), DraftView::Design(id)));
+    });
+    let start_api = api.clone();
+    let start_built = use_callback(move |(t, revision): (&'static str, u64)| {
+        let Ok(pid) = project.peek().parse::<NodeRef>() else { return };
+        let api = start_api.clone();
+        action.run(async move {
+            let had: Vec<String> = match &*drawn.peek() {
+                Some(Ok(d)) => d.things.iter().map(|t| t.id.clone()).collect(),
+                _ => Vec::new(),
+            };
+            let d = client::new_built(&api, pid, &suite_draft::dto::NewBuilt { revision, name: String::new() }).await?;
+            let new = d.things.iter().find(|t| !had.contains(&t.id)).and_then(|t| t.built);
+            designs.restart();
+            drawn.restart();
+            if let Some(b) = new {
+                open_built.call((b.id, Some(t)));
+            }
+            Ok(())
+        });
+    });
+    // Back out to the model. One with nothing in it was only a try.
+    let leave_api = api.clone();
+    let leave_built = use_callback(move |_: ()| {
+        let (Some(id), Ok(pid)) = (design_id, project.peek().parse::<NodeRef>()) else {
+            navigator().push(view_path(&project.peek(), DraftView::Model));
+            return;
+        };
+        let api = leave_api.clone();
+        action.run(async move {
+            saved(doc).await?;
+            let d = client::drawn_model(&api, pid).await?;
+            let at = d.things.iter().find(|t| t.built.is_some_and(|b| b.id == id));
+            match at {
+                Some(t) if t.built.is_some_and(|b| b.parts == 0) => {
+                    // Take back its start, when that was the last step, so no
+                    // undo brings back something that cannot be seen.
+                    let gone = |d: &DrawnDto| d.things.iter().all(|x| x.id != t.id);
+                    let back = client::undo(&api, pid).await;
+                    if !back.as_ref().is_ok_and(gone) {
+                        let revision = if back.is_ok() { client::redo(&api, pid).await?.revision } else { d.revision };
+                        client::delete_thing(&api, pid, &t.id, revision).await?;
+                    }
+                }
+                Some(t) => go_to.set(Some((t.id.clone(), false))),
+                None => {}
+            }
+            designs.restart();
+            picked.set(String::new());
+            refresh.call(());
+            navigator().push(view_path(&project.peek(), DraftView::Model));
+            Ok(())
+        });
     });
     // Read PDFs or pictures straight into the model (ADR 0103): the first
     // makes a set, the rest are read into it, then it is proposed and opens
@@ -889,6 +918,19 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         gathered.call(key.clone());
         picked.set(key);
     });
+    // What was asked for is there now: pick it.
+    use_effect(move || {
+        let Some((key, go)) = go_to() else { return };
+        // The window has it, not only the page.
+        let there = sent() == Some(Source::Drawn) && (shown_model.read().1.contains(&key) || matches!(&*drawn.read(), Some(Ok(d)) if d.assemblies.iter().any(|a| a.id == key)));
+        if there {
+            go_to.set(None);
+            pick.call(key.clone());
+            if go {
+                focus(key);
+            }
+        }
+    });
     // Read a system's steps and go to the first.
     let walk_api = api.clone();
     let walk_to = use_callback(move |system: ses_ports::SystemFunction| {
@@ -945,6 +987,14 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     });
     let go_in = use_callback(move |key: String| {
         let Some(id) = thing_of(&nest.peek(), &ids.peek(), &key) else { return };
+        let own = match &*drawn.peek() {
+            Some(Ok(d)) => d.things.iter().find(|t| t.id == id).and_then(|t| t.built).filter(|b| !b.measured),
+            _ => None,
+        };
+        if let Some(b) = own {
+            open_built.call((b.id, None));
+            return;
+        }
         only.set(Vec::new());
         inside.set(Some(id.clone()));
         pick.call(id.clone());
@@ -977,8 +1027,31 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let showing_part = !only().is_empty() || inside().is_some() || walking().is_some_and(|w| w.alone);
     // What joins a system: the whole wall when a stud of it is picked.
     let joins = whole.as_ref().and_then(|t| subject(&model_now, &t.id)).or(chosen.clone());
+    // One that is built part by part takes the part tools.
+    let parts_of = whole.as_ref().and_then(|t| t.built).filter(|b| !b.measured);
+    // Inside one, what is picked is a part.
+    let open_now = doc.and_then(|d| d.get());
+    let part = (is_design && !picked().is_empty()).then(|| picked());
+    let part_name = part.as_ref().and_then(|p| built::called(open_now.as_ref()?, p));
+    let not_in_model = design_id.filter(|id| matches!(&*designs.read(), Some(Ok(l)) if l.iter().any(|d| d.id == *id && !d.in_model)));
     // Commands that would do nothing now.
-    let off: Vec<&'static str> = {
+    let off: Vec<&'static str> = if is_design {
+        let can = open_now.as_ref().is_some_and(|d| d.can_edit) && running;
+        let some = open_now.as_ref().is_some_and(|d| !d.design.parts.is_empty());
+        CMDS.iter()
+            .map(|c| c.code)
+            .filter(|c| match *c {
+                c if !built::works(c) => true,
+                "DE" => !can || part_name.is_none(),
+                "UD" | "RD" => !can || not_in_model.is_some(),
+                "RE" | "PL" => !can || open_now.as_ref().is_none_or(|d| d.design.parts.len() < 2),
+                "HO" => !can || !some,
+                c if built::tool(c).is_some() => !can,
+                "GO" => false,
+                _ => !running,
+            })
+            .collect()
+    } else {
         let t = whole.as_ref();
         let unchecked = held == Held::Proposed;
         [
@@ -997,6 +1070,9 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             ("GI", t.is_some()),
             ("GO", showing_part),
             ("PR", !things.is_empty()),
+            ("HO", parts_of.is_some_and(|b| b.parts > 0)),
+            ("RE", parts_of.is_some_and(|b| b.parts > 1)),
+            ("PL", parts_of.is_some_and(|b| b.parts > 1)),
         ]
         .into_iter()
         .filter(|(_, can)| !can || !running)
@@ -1004,7 +1080,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         .collect()
     };
     let lit: Vec<&'static str> = {
-        let mut l = Vec::new();
+        let mut l: Vec<&'static str> = built::code_of(&tool()).into_iter().collect();
         if tool() == "path" || tool() == "outline" {
             if let Some(c) = drawing().and_then(|p| BUILDS.iter().find(|b| b.1 == p).map(|b| b.0)) {
                 l.push(c);
@@ -1035,10 +1111,17 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         wheel.set(None);
         all.set(false);
         finding.set(false);
+        bringing.set(false);
         first.set(None);
         let Some(c) = cmd(code) else { return };
         if run_off.contains(&code) {
             said.set(match (code, held) {
+                ("HO" | "RE" | "PL", _) if is_design => format!("{} needs parts to work on. Draw them first", c.name),
+                ("DE", _) if is_design => "Delete: pick a part first".into(),
+                ("UD" | "RD", _) if is_design => "Undo works once it is in the model".into(),
+                _ if is_design && !built::works(code) => format!("{} works in the model. Go back to it first (GO)", c.name),
+                _ if is_design => "You can look at this but not change it".into(),
+                ("HO" | "RE" | "PL", _) => format!("{} works on the parts of an assembly built with Block, Rod, Sketch or Member. Pick one first", c.name),
                 ("YE" | "NO", _) => format!("{} is for something proposed from a PDF", c.name),
                 ("OC" | "CS", Held::Thing | Held::Proposed) => format!("{} needs a calc sheet. Verify it first", c.name),
                 ("GO", _) => "All of the model is shown".into(),
@@ -1059,7 +1142,48 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             }
             return;
         }
+        if let Some(t) = built::tool(code) {
+            if is_design {
+                document::eval(&win_js(&format!("set_tool('{t}')")));
+                tool.set(t.to_string());
+            } else if let Some(b) = parts_of {
+                open_built.call((b.id, Some(t)));
+            } else if built::starts(code) {
+                start_built.call((t, revision));
+            }
+            return;
+        }
+        if let (true, Some(d)) = (is_design, doc) {
+            match code {
+                "GO" => return leave_built.call(()),
+                "DE" => {
+                    let key = picked.peek().clone();
+                    d.edit(|dto| built::take_out(&mut dto.design, &key));
+                    picked.set(String::new());
+                    return;
+                }
+                "UD" | "RD" => {
+                    let Some(id) = design_id else { return };
+                    action.run(async move {
+                        saved(doc).await?;
+                        let m = if code == "RD" { client::redo(&api, pid).await? } else { client::undo(&api, pid).await? };
+                        if m.things.iter().any(|t| t.built.is_some_and(|b| b.id == id)) {
+                            d.reload();
+                        } else {
+                            // That step was its first: it is not there now.
+                            designs.restart();
+                            refresh.call(());
+                            navigator().push(view_path(&project.peek(), DraftView::Model));
+                        }
+                        Ok(())
+                    });
+                    return;
+                }
+                _ => {}
+            }
+        }
         match code {
+            "BR" => bringing.set(true),
             "DR" | "WN" => {
                 shelf.set(Shelf::Assemblies);
                 if *work.peek() == Some(Tree::Members) || *work.peek() == Some(Tree::Sheets) {
@@ -1128,6 +1252,9 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         refresh.call(());
                         Ok(())
                     });
+                } else if parts_of.is_some() && id != *picked.peek() {
+                    let name = run_thing.as_ref().map(|t| t.name.clone()).unwrap_or_default();
+                    said.set(format!("This is part of {name}. Go inside (GI) to change its parts, or pick {name} to delete all of it"));
                 } else if id != *picked.peek() {
                     let name = run_thing.as_ref().map(|t| t.name.clone()).unwrap_or_default();
                     said.set(format!("This is part of {name}, whose type lays it out. Change the type, or pick {name} to delete all of it"));
@@ -1359,6 +1486,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             wheel.set(None);
             all.set(false);
             finding.set(false);
+            bringing.set(false);
             structural.set(false);
         }
         "again" => {
@@ -1389,6 +1517,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         }
         dock => {
             let Some(n) = dock.strip_prefix("dock").and_then(|n| n.parse::<usize>().ok()) else { return };
+            if matches!(*source.peek(), Source::Design(_)) {
+                if n == 5 {
+                    toggle_side.call(Side::What);
+                }
+                return;
+            }
             if let Some(t) = n.checked_sub(1).and_then(|i| Tree::ALL.get(i)).copied() {
                 toggle_tree.call(t);
             } else if let Some(s) = n.checked_sub(5).and_then(|i| Side::ALL.get(i)).copied() {
@@ -1471,11 +1605,16 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             },
         }
     };
+    // Drawn in this project, and not in its model.
+    let outside = match &*designs.read() { Some(Ok(l)) => l.iter().filter(|d| !d.in_model).count(), _ => 0 }
+        + match &*drawings.read() { Some(Ok(l)) => l.iter().filter(|d| !d.in_model && d.pieces > 0).count(), _ => 0 }
+        + match &*assemblies.read() { Some(Ok(l)) => l.iter().filter(|a| !a.in_model).count(), _ => 0 };
     let pieces: Vec<(String, String)> = pulled
         .and_then(|d| d.get())
         .map(|d| d.drawing.pieces.iter().map(|p| (ses_draw::drawing::key(p.id), p.name())).collect())
         .unwrap_or_default();
     let picked_name = match held {
+        _ if is_design => part_name.clone(),
         Held::Nothing => None,
         Held::Group => chosen.as_ref().map(|c| c.name.clone()),
         Held::Pulled => pieces.iter().find(|p| p.0 == picked()).map(|p| p.1.clone()),
@@ -1486,18 +1625,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     rsx! {
         style { {WINDOW_CSS} }
         style { {CARD_CSS} }
-        if in_model {
+        if docked {
             style { {DOCKS_CSS} }
             style { {crate::scan::hung::CSS} }
         }
-        if !in_model {
+        if !docked {
         Ribbon {
-            if !is_drawing {
-            RibbonGroup { label: "New",
-                ses_ui::EngineerInput { compact: true, placeholder: "Name", text: format!("{}", new_name), style: "width: 150px; font-size: 12px;", on_text: move |__t: String| new_name.set(__t.clone()) }
-                RibbonButton { label: "+ New design".to_string(), disabled: action.busy(), onclick: start_design }
-            }
-            }
             if is_drawing {
                 RibbonGroup { label: "Draw",
                     for (name, label) in PULLS {
@@ -1512,8 +1645,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                             },
                         }
                     }
-                    if is_loose {
-                        RibbonButton { label: "Put in the model".to_string(), disabled: action.busy() || pulled.is_none(), onclick: into_model }
+                    if let Some(id) = drawing_id.filter(|_| is_loose) {
+                        RibbonButton { label: "Bring into the model".to_string(), disabled: action.busy() || pulled.is_none(), onclick: move |_| into_model.call(id) }
                     }
                     if let Some(d) = pulled {
                         ses_ui::SaveStatus {
@@ -1525,39 +1658,6 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         }
                     }
                 }
-            }
-            if is_design {
-            RibbonGroup { label: "Tools",
-                for (name, label, key) in TOOLS {
-                    RibbonButton {
-                        key: "{name}",
-                        label: format!("{label} ({key})"),
-                        active: tool() == name,
-                        disabled: !running || !(is_design || name == "look"),
-                        onclick: move |_| {
-                            document::eval(&win_js(&format!("set_tool('{name}')")));
-                            tool.set(name.to_string());
-                        },
-                    }
-                }
-                if tool() == "member" {
-                    {
-                        let known = ses_shapes::find(&shape()).is_some();
-                        let hints = ses_shapes::suggest(&shape(), 40);
-                        rsx! {
-                            ses_ui::EngineerInput { compact: true, class: "dw3-shape", list: ("dw3-shapes").to_string(), text: format!("{}", shape), title: if known { "W, HP, S, M, C, MC, L, HSS, Pipe (AISC) or lumber (2x10, 6x6)" } else { "Not a shape SES knows" }, style: if known { "" } else { "border-color: #e0605a;" }, on_text: move |__t: String| {
-                                    let v = __t.clone();
-                                    let lit = serde_json::to_string(&v).unwrap_or_default();
-                                    document::eval(&win_js(&format!("set_shape({lit})")));
-                                    shape.set(v);
-                                } }
-                            datalist { id: "dw3-shapes",
-                                for h in hints { option { value: "{h}" } }
-                            }
-                        }
-                    }
-                }
-            }
             }
             RibbonGroup { label: "View",
                 RibbonButton {
@@ -1599,7 +1699,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             }
         }
         }
-        if !in_model {
+        if !docked {
         div { class: "dw3-src",
             if belongs(source()) == Some(false) {
                 span { class: "dw3-note", "That is not in this project. Pick something in the project tree." }
@@ -1610,7 +1710,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             {action.error()}
         }
         }
-        div { class: match (in_model, menu()) { (true, true) => "dw3-wrap dw3-full menu", (true, false) => "dw3-wrap dw3-full", _ => "dw3-wrap" },
+        div { class: match (docked, menu()) { (true, true) => "dw3-wrap dw3-full menu", (true, false) => "dw3-wrap dw3-full", _ => "dw3-wrap" },
             div { class: "dw3",
                 canvas {
                     id: CANVAS,
@@ -1640,7 +1740,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                             while let Ok(m) = ev.recv::<String>().await {
                                 if let Some(json) = m.strip_prefix("ctx:") {
                                     let at = serde_json::from_str::<Context>(json).ok();
-                                    if *source.peek() == Source::Drawn {
+                                    if matches!(*source.peek(), Source::Drawn | Source::Design(_)) {
                                         ctx.set(None);
                                         if !matches!(*view.peek(), DraftView::Check(_)) {
                                             wheel.set(at);
@@ -1746,6 +1846,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                         }
                                         Err(e) => said.set(e),
                                     }
+                                } else if let (Some(DrawnEdit::Undo(redo)), Source::Design(_)) = (drawn_edit(&m, 0), *source.peek()) {
+                                    run.call(if redo { "RD" } else { "UD" });
                                 } else {
                                     said.set(apply_made(&m, *source.peek(), &store));
                                 }
@@ -1768,7 +1870,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 if !said().is_empty() {
                     div { class: "dw3-said", "{said}" }
                 }
-                if in_model {
+                if docked {
                     div { class: "dk-err", {action.error()} {reader.error()} if gather().is_some() { {making.error()} } }
                 }
                 if in_model {
@@ -1908,7 +2010,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                         } else {
                                             p { "Pick something in the model or in a list, and what it is shows here." }
                                         }
-                                        for (k, v) in nest.read().facts(&picked()).iter().cloned() {
+                                        for (k, v) in nest.read().facts(&picked()).iter().filter(|f| f.0 != "kind" || whole.as_ref().is_none_or(|t| t.built.is_none())).cloned() {
                                             div { key: "{k}", class: "dw3-row", span { "{k}" } span { "{v}" } }
                                         }
                                         if let Some(t) = whole.clone() {
@@ -1924,6 +2026,9 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                                     crate::verify_panel::VerifyPanel { key: "ver-{t.id}", project: project(), thing: t, revision, on_changed: refresh }
                                                 }
                                             } else {
+                                                if let Some(b) = t.built {
+                                                    BuiltPanel { key: "built-{t.id}", project: project(), thing: t.clone(), built: b, revision, on_inside: { let id = t.id.clone(); move |_| go_in.call(id.clone()) }, on_changed: refresh }
+                                                }
                                                 {about(Part::Thing)}
                                             }
                                         } else if let Some(j) = joins.clone() {
@@ -1936,7 +2041,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                 },
                                 (Side::Add, Some(Tree::Sheets)) => rsx! { div { class: "dw3-side", {about(Part::Sets)} } },
                                 (Side::Add, Some(Tree::Systems)) => library(vec![Shelf::Members, Shelf::Assemblies, Shelf::Details]),
-                                (Side::Add, Some(Tree::Assemblies)) => library(vec![Shelf::Assemblies, Shelf::Details]),
+                                (Side::Add, Some(Tree::Assemblies)) => rsx! {
+                                    if outside > 0 {
+                                        button { class: "dk-row", onclick: move |_| run.call("BR"), span { "Bring in what was drawn before" } i { "{outside}" } }
+                                    }
+                                    {library(vec![Shelf::Assemblies, Shelf::Details])}
+                                },
                                 (Side::Add, Some(Tree::Members)) => library(vec![Shelf::Profiles, Shelf::Members, Shelf::Details]),
                                 (Side::Add, None) => library(vec![Shelf::Assemblies, Shelf::Members, Shelf::Profiles, Shelf::Details]),
                                 (Side::Checks, w) => rsx! {
@@ -2003,6 +2113,92 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         }
                     }
                     }
+                    if bringing() {
+                        BringIn { project, revision,
+                            on_in: move |(key, name): (String, String)| {
+                                bringing.set(false);
+                                said.set(format!("Brought in {name}. Undo takes it back out"));
+                                go_to.set((!key.is_empty()).then_some((key, true)));
+                                designs.restart();
+                                drawings.restart();
+                                refresh.call(());
+                            },
+                            on_close: move |_| bringing.set(false),
+                        }
+                    }
+                    if menu() {
+                        button { class: "dk-veil", "aria-label": "Close the menu", onclick: move |_| menu.set(false) }
+                    }
+                }
+                if is_design {
+                    div { class: "dk-top",
+                        button { "aria-label": "Menu", title: "This project's other screens", onclick: move |_| menu.toggle(), Icon { d: "M4 6h16M4 12h16M4 18h16" } }
+                        button { "aria-label": "Undo", title: "Undo (Ctrl+Z)", onclick: move |_| run.call("UD"), Icon { d: "M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3" } }
+                        button { "aria-label": "Redo", title: "Redo (Ctrl+Y)", onclick: move |_| run.call("RD"), Icon { d: "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3" } }
+                        div { class: "crumb",
+                            span { {match (&open_now, not_in_model) { (Some(d), None) => format!("Inside {}", d.design.name), (Some(d), _) => format!("{}, not in the model", d.design.name), _ => "Opening…".to_string() }} }
+                            if let Some(id) = not_in_model {
+                                button { disabled: action.busy(), onclick: move |_| into_model.call(id), "Bring in" }
+                            }
+                            button { disabled: action.busy(), title: "Back to the model (GO)", onclick: move |_| leave_built.call(()), "Back" }
+                        }
+                        span { class: "gap" }
+                        if let Some(d) = doc {
+                            ses_ui::SaveStatus {
+                                state: d.status(),
+                                revision: d.revision(),
+                                on_save: move |_| d.flush(),
+                                on_keep_mine: move |_| d.keep_mine(),
+                                on_take_theirs: move |_| d.take_theirs(),
+                            }
+                        }
+                        button { "aria-label": "Find a command", title: "Find a command (Ctrl+K)", onclick: move |_| asked.call("find".into()), Icon { d: "M10 4a6.500 6.500 0 1 0 .1 0M15 15l6 6" } }
+                    }
+                    if belongs(source()) == Some(false) {
+                        div { class: "dw3-msg", "That is not in this project." }
+                    }
+                    ToolBar { tool: tool(), shape: shape(),
+                        on_shape: move |v: String| {
+                            let lit = serde_json::to_string(&v).unwrap_or_default();
+                            document::eval(&win_js(&format!("set_shape({lit})")));
+                            shape.set(v);
+                        },
+                        on_key: move |k: &'static str| {
+                            document::eval(&win_js(&format!("key('{k}')")));
+                            if k == "Escape" {
+                                document::eval(&win_js("set_tool('look')"));
+                                tool.set("look".into());
+                            }
+                        },
+                    }
+                    built::Rail { open: side().is_some(), on_toggle: move |_| toggle_side.call(Side::What) }
+                    if let (Some(doc), Some(_)) = (doc, side()) {
+                        Dock { left: false, title: "Parts and sizes".to_string(), on_close: move |_| open_side.call(None),
+                            DesignPanel { doc, picked: picked().split('#').next().unwrap_or_default().to_string() }
+                        }
+                    }
+                    CommandDock {
+                        who: part_name.clone(), codes: built::at_hand(part.is_some()).to_vec(), lit: lit.clone(), off: off.clone(), all: all(), can_delete: part.is_some(),
+                        on_run: run, on_all: move |_| all.toggle(),
+                        on_drop: move |_| pick.call(String::new()),
+                    }
+                    if all() {
+                        AllCommands { lit: lit.clone(), off: off.clone(), on_run: run, on_close: move |_| all.set(false) }
+                    }
+                    if finding() {
+                        Finder { off: off.clone(), on_run: run, on_close: move |_| finding.set(false) }
+                    }
+                    if let Some(at) = wheel() {
+                        Wheel {
+                            x: at.x, y: at.y,
+                            name: if at.chain.is_empty() { None } else { part_name.clone().or_else(|| at.chain.first().map(|c| c.label.clone())) },
+                            codes: built::at_hand(!at.chain.is_empty() && part.is_some()).to_vec(), lit: lit.clone(), off: off.clone(),
+                            on_run: run,
+                            on_about: move |_| { ctx.set(wheel()); wheel.set(None); },
+                            on_all: move |_| { wheel.set(None); all.set(true); },
+                            on_close: move |_| wheel.set(None),
+                        }
+                    }
                     if menu() {
                         button { class: "dk-veil", "aria-label": "Close the menu", onclick: move |_| menu.set(false) }
                     }
@@ -2018,21 +2214,13 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     "B best angle on the picked joint, again for the next · V keep this view · L second camera: closer, see through, best angle"
                 }
                 }
-                if !is_drawing {
+                if !docked && !is_loose {
                 div { class: "dw3-keys",
                     "middle-drag orbit · shift+middle or right-drag pan · wheel zoom"
                     br {}
-                    "tools: click a face (or the grid), type sizes like 4'-6 or 300mm, Enter"
-                    br {}
                     "G grid · Z zero follows/pinned · U units · O ortho · T top · L second camera: closer, see through, square on · F home"
                     br {}
-                    "Tab picks the element, assembly, system a part is in · C copies what is picked · Place moves it"
-                    br {}
-                    "Relate (A): click a face, then a face of another part · M flush / up to / centred · type an offset first"
-                    br {}
                     "N nodes view (see-through boundaries, names, relationship wires) · right-click a node for its relationships"
-                    br {}
-                    "Member (W): pick a shape, click the start and the end (or type a length) · V: a standing column, click and type its height"
                 }
                 }
                 match status() {
@@ -2044,9 +2232,6 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         }
                     },
                 }
-            }
-            if let Some(doc) = doc {
-                DesignPanel { doc, picked: picked() }
             }
             if is_loose {
                 {library(vec![Shelf::Profiles, Shelf::Details, Shelf::Views])}
@@ -2150,11 +2335,11 @@ fn apply_made(json: &str, source: Source, store: &DocStore) -> String {
         return String::new();
     };
     let Source::Design(id) = source else {
-        return "Start or open a design (above) to draw parts".into();
+        return "Go inside an assembly to draw its parts".into();
     };
     let d = store.open(&suite_draft::keys::design(id), move || design_spec(id));
     if d.peek().is_none() {
-        return "The design is still loading".into();
+        return "Its parts are still loading".into();
     }
     let mut answer = String::new();
     d.edit(|dto| {

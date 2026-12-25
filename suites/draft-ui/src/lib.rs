@@ -8,6 +8,7 @@
 //! editor ([`NodeEditorWindow`]), which opens in its own window.
 
 mod building;
+mod built;
 mod canvas_view;
 mod commands;
 mod design_panel;
