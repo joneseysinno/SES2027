@@ -460,3 +460,69 @@ fn a_workflow_can_wait_for_a_tagged_document() {
     assert_eq!(w.library.title(f.filing).unwrap(), Some(f.doc.title));
     assert!(w.library.read(job, "library.other", "").is_err());
 }
+
+#[test]
+fn a_sheet_is_served_in_tiles_to_those_who_may_read_it() {
+    let w = world();
+    let ada = person(&w, "ada", &[Role::Engineer]);
+    let bea = person(&w, "bea", &[Role::Engineer]);
+    let job = project(&w, &ada, "ADA1");
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    let doc = upload(&w, &ada, job, "S-2.pdf", &pdf, false, "", "").doc.id;
+
+    let sheets = w.library.sheets(&ada, doc).unwrap();
+    assert_eq!(sheets.pages, ses_plan_read::tiles::page_sizes(&pdf).unwrap());
+    assert_eq!(sheets.dpi, [25.0, 50.0, 100.0, 200.0, 400.0]);
+
+    let png = w.library.tile(&ada, doc, 1, 0, [0, 0]).unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+    let again = w.library.tile(&ada, doc, 1, 0, [0, 0]).unwrap();
+    assert!(Arc::ptr_eq(&png, &again), "drawn once");
+
+    // Drawn already, and still not for someone off the project.
+    assert!(matches!(w.library.tile(&bea, doc, 1, 0, [0, 0]), Err(SesError::NotFound(_))));
+    assert!(matches!(w.library.sheets(&bea, doc), Err(SesError::NotFound(_))));
+
+    assert!(w.library.tile(&ada, doc, 1, 0, [9999, 0]).is_err());
+    assert!(w.library.tile(&ada, doc, 99, 0, [0, 0]).is_err());
+    assert_eq!(w.library.tiles.blocks(), 1, "a refusal is not kept");
+
+    let text = upload(&w, &ada, job, "note.txt", b"not a drawing", false, "", "").doc.id;
+    assert!(matches!(w.library.sheets(&ada, text), Err(SesError::Invalid(_))));
+}
+
+#[test]
+fn many_people_on_one_sheet_share_one_drawing_and_old_ones_go() {
+    use super::tiles::TileCache;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    let blob = NodeRef::new(spaces::LIBRARY_BLOB.id, 7);
+    let cache = TileCache::new(1);
+    let reads = AtomicUsize::new(0);
+    let read = || {
+        reads.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        Ok(pdf.clone())
+    };
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                start.wait();
+                cache.tile(blob, 1, 0, [0, 0], read).unwrap()
+            });
+        }
+    });
+    // The limit is one byte, so a drawing may go as soon as it is answered.
+    assert!(reads.load(Ordering::SeqCst) < 8);
+    assert_eq!(cache.blocks(), 0);
+
+    let roomy = TileCache::default();
+    reads.store(0, Ordering::SeqCst);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| roomy.tile(blob, 1, 0, [0, 0], read).unwrap());
+        }
+    });
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+}

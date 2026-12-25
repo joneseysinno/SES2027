@@ -6882,6 +6882,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ses-graph",
+ "ses-plan-read",
  "ses-ports",
  "ses-system",
  "sha2",

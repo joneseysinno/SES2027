@@ -4,6 +4,7 @@ mod routes;
 mod service;
 mod signals;
 mod store;
+mod tiles;
 
 pub use routes::router;
 pub use service::LibraryService;
