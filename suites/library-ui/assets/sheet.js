@@ -5,7 +5,7 @@ window.sesSheet = (() => {
   const NS = 'http://www.w3.org/2000/svg', MAX_TILES = 320, ASK = 8, MAX_POINTS = 4000;
   let host, world, svg, g, send = () => {}, sheet = null;
   let z = 1, tx = 0, ty = 0, tool = 'select', color = '#d32f2f', picked = null;
-  let marks = [], views = [], known = new Map(), primed = false, drag = null, draft = null, words = '', sentAt = 0;
+  let marks = [], views = [], known = new Map(), primed = false, given = null, latest = {}, drag = null, draft = null, words = '', sentAt = 0;
   let tiles = new Map(), asked = 0, seen = 0, raf = 0;
   const el = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; };
   const r2 = (v) => Math.round(v * 100) / 100;
@@ -91,8 +91,10 @@ window.sesSheet = (() => {
     const u = Math.atan2(b[1] - a[1], b[0] - a[0]), w = (o) => (b[0] - s * Math.cos(u + o)) + ' ' + (b[1] - s * Math.sin(u + o));
     return `M${b[0]} ${b[1]}L${w(0.4)}L${w(-0.4)}Z`;
   }
+  // On paper 14 points; larger when zoomed out, so words can still be read.
+  const type = () => Math.min(42, Math.max(14, 8 / z));
   function label(parent, text, x, y, m, anchor) {
-    const size = 11, n = el('g', {}, parent), back = el('rect', { fill: '#fff', 'fill-opacity': 0.9, rx: 2 }, n);
+    const size = type(), n = el('g', {}, parent), back = el('rect', { fill: '#fff', 'fill-opacity': 0.9, rx: 2 }, n);
     const rows = text.split('\n').flatMap((r) => r.match(/.{1,48}(\s|$)|\S{48}/g) || ['']);
     rows.forEach((row, i) => { const t = el('text', { x, y: y + size * (1 + i * 1.25), 'font-size': size, fill: m.color, 'text-anchor': anchor, 'font-family': 'Arial, sans-serif', 'font-weight': 600 }, n); t.textContent = row; });
     const wide = Math.max(8, ...[...n.querySelectorAll('text')].map((t) => t.getComputedTextLength())), tall = size * (rows.length * 1.25 + 0.15);
@@ -101,7 +103,7 @@ window.sesSheet = (() => {
     return { n, back, l: left - 3, t: y - 2, r: left + wide + 3, b: y + tall + 2 };
   }
   function paint(m, parent) {
-    const n = el('g', { 'data-mark': m.id || '', class: 'sh-mark' }, parent), p = m.points, c = m.color, w = m.width;
+    const n = el('g', { 'data-mark': m.id || '', class: 'sh-mark' }, parent), p = m.points, c = m.color, w = Math.max(m.width, 1.6 / z);
     const stroke = { fill: 'none', stroke: c, 'stroke-width': w, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
     let d = '';
     if (m.kind === 'pen') el('path', { ...stroke, d: d = line(p) }, n);
@@ -112,7 +114,7 @@ window.sesSheet = (() => {
       const u = Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]), k = 5, tick = (q) => `M${q[0] - k * Math.cos(u + 0.8)} ${q[1] - k * Math.sin(u + 0.8)}L${q[0] + k * Math.cos(u + 0.8)} ${q[1] + k * Math.sin(u + 0.8)}`;
       d = line(p); el('path', { ...stroke, d: d + tick(p[0]) + tick(p[1]) }, n);
       const says = [m.label, m.text].filter(Boolean).join('  ');
-      if (says) label(n, says, (p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2 - 7, m, 'middle');
+      if (says) label(n, says, (p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2 - type() / 2, m, 'middle');
     }
     if (m.kind === 'text') {
       const b = label(n, m.text || '…', p[0][0], p[0][1], m, 'start');
@@ -137,7 +139,7 @@ window.sesSheet = (() => {
       const n = paint(m, g), title = el('title', {}, n);
       title.textContent = m.by;
       const fresh = (known.get(m.id) || 0) - now;
-      const frame = (cls) => { const b = n.getBBox(), o = 4 / z; return el('rect', { x: b.x - o, y: b.y - o, width: b.width + 2 * o, height: b.height + 2 * o, class: cls, 'stroke-width': 1.5 / z }, g); };
+      const frame = (cls) => { const b = n.getBBox(), o = 4 / z; return el('rect', { x: b.x - o, y: b.y - o, width: b.width + 2 * o, height: b.height + 2 * o, class: cls, 'stroke-width': 1.5 / z, 'stroke-dasharray': cls === 'sh-picked' ? `${5 / z} ${3 / z}` : 'none' }, g); };
       if (fresh > 0) {
         frame('sh-new');
         const b = n.getBBox(), t = el('text', { x: b.x, y: b.y - 8 / z, 'font-size': 12 / z, class: 'sh-who' }, g); t.textContent = m.by;
@@ -221,9 +223,15 @@ window.sesSheet = (() => {
   }
 
   return {
+    // Calls can arrive out of order: one that sets something is dropped
+    // when a later one has already set it.
+    take(call, turn, args) {
+      if (['page', 'marks', 'views', 'tool', 'pick'].includes(call)) { if (turn < (latest[call] || 0)) return; latest[call] = turn; }
+      this[call](...args);
+    },
     open(id, to) {
       send = to; host = document.getElementById(id); host.replaceChildren();
-      tiles = new Map(); asked = 0; sheet = null; marks = []; known = new Map(); picked = null; draft = drag = null;
+      tiles = new Map(); asked = 0; sheet = null; marks = []; known = new Map(); picked = null; draft = drag = null; given = null; latest = {};
       world = document.createElement('div'); world.className = 'sh-world'; host.appendChild(world);
       svg = el('svg', { class: 'sh-over' }, host); g = el('g', {}, svg);
       host.addEventListener('pointerdown', down);
@@ -236,9 +244,10 @@ window.sesSheet = (() => {
       new ResizeObserver(() => move()).observe(host);
       send({ t: 'ready' });
     },
-    page(s) { sheet = s; world.replaceChildren(); tiles = new Map(); asked = 0; marks = []; known = new Map(); primed = false; draft = drag = null; picked = null; fit(); },
+    page(s) { sheet = s; world.replaceChildren(); world.style.width = s.w + 'px'; world.style.height = s.h + 'px'; tiles = new Map(); asked = 0; marks = []; known = new Map(); primed = false; draft = drag = null; if (given) this.marks(...given); fit(); },
     // `loaded`: these are the page's marks, not just this person's own.
     marks(page, list, loaded) {
+      given = [page, list, loaded];
       if (!sheet || page !== sheet.page) return;
       const till = Date.now() + 4000, old = known;
       known = new Map(list.map((m) => [m.id, old.has(m.id) ? old.get(m.id) : primed && !m.mine ? till : 0]));

@@ -128,7 +128,7 @@ pub(super) fn ScalePanel(doc: Doc<SheetScales>, filing: NodeRef, page: u32, size
                                     doc.edit(|d| if let Some(v) = d.views.get_mut(i) { v.ft_per_in = *s });
                                 }
                             } } }
-                        Button { small: true, ghost: true, onclick: move |_| doc.edit(|d| { if i < d.views.len() { d.views.remove(i); } }), "Remove" }
+                        Button { small: true, onclick: move |_| doc.edit(|d| { if i < d.views.len() { d.views.remove(i); } }), "Remove" }
                     } else {
                         p { "{v.name}: {label(v.ft_per_in)}" }
                     }

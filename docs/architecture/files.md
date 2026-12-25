@@ -18,6 +18,8 @@ The read port is `ses_ports::CatalogRead`.
 | 58 `catalog_product` | designation, page | content address of (document, designation) |
 | 59 `catalog_value` | name, amount, unit | content address of (product, name) |
 | 60 `catalog_use` | the choice | content address of the thing |
+| 88 `sheet_mark` | one mark: kind, points, words, color, width, removed | picked at random by the screen |
+| 89 `sheet_scales` | the scaled areas of one page | content address of (filing, page) |
 
 Edges, all written by this suite:
 
@@ -29,6 +31,9 @@ Edges, all written by this suite:
 | `product.from` | product, doc | the document that states the product |
 | `product.is` | product, kind (attr `path`) | the kind, when it is one |
 | `value.of` | value, product | one published number |
+| `mark.on` | mark, filing (attr `page`) | the page a mark is on |
+| `mark.by` | mark, person | who drew it |
+| `scales.on` | scales, filing (attr `page`) | the page the scales are for |
 | `sizing.uses` | use, thing, product | this thing is sized from this product |
 
 `system.has` (thing, project) is how a sizing choice finds its project. The
@@ -79,6 +84,25 @@ removing a product are buttons (`Action::run`).
 
 The project's Files page is `/projects/{id}/files`. The office catalog is
 `/library`.
+
+### Marking up a sheet
+
+*Mark up* on a filed PDF opens `/projects/{id}/files/{filing}`
+([ADR 0196](../decisions/0196-marks-are-records-kept-until-stored.md)).
+
+* `suites/library/src/markup.rs`: what a mark, a change and a scale are, and
+  how changes on their way lie over stored marks. Shared by server and screen.
+* `suites/library/src/server/markup.rs`: who may draw, and the records.
+  `GET|POST /api/library/files/{filing}/marks/{page}`; a POST is a list of
+  changes, each answered on its own.
+* `suites/library-ui/src/outbox.rs`: keeps each change on disk
+  (`ses_ui::kept`) and sends it until the server answers. Provided above the
+  router.
+* `suites/library-ui/assets/sheet.js`: tiles, pan and zoom, the pointer.
+  `sheet.rs` decides what a stroke becomes.
+* The scales of a page are a `ses_ui::Doc`, `library/scales/{filing}/{page}`.
+  The marks are read as `library/marks/{filing}/{page}` and never saved
+  through it.
 
 ## What is next
 

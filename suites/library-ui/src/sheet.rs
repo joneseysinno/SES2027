@@ -6,6 +6,7 @@
 
 mod scale;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use base64::Engine;
@@ -30,7 +31,7 @@ const HOST: &str = "ses-sheet";
 const TYPED: Duration = Duration::from_millis(900);
 
 const CSS: &str = r#"
-.sh-grid { display: grid; grid-template-columns: 116px minmax(0, 1fr) 270px; gap: 8px; height: calc(var(--view-h, 100vh) - 172px); min-height: 420px; }
+.sh-grid { display: grid; grid-template-columns: 116px minmax(0, 1fr) 270px; gap: 8px; height: calc(var(--view-h, 100vh) - 124px); min-height: 420px; }
 .sh-list, .sh-side { overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-size: 12px; }
 .sh-page { display: flex; justify-content: space-between; width: 100%; padding: 6px 8px; border: 0; border-bottom: 1px solid var(--line-soft); background: none; font: inherit; cursor: pointer; text-align: left; }
 .sh-page:hover, .sh-row:hover { background: var(--row-hover); }
@@ -40,12 +41,12 @@ const CSS: &str = r#"
 .sh-view[data-tool=select] { cursor: grab; }
 .sh-view.panning { cursor: grabbing !important; }
 .sh-view[data-tool=select] .sh-mark { cursor: pointer; }
-.sh-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.sh-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; overflow: hidden; }
 .sh-world img { position: absolute; max-width: none; pointer-events: none; }
 .sh-over { position: absolute; inset: 0; width: 100%; height: 100%; }
-.sh-picked { fill: none; stroke: #2f6fed; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+.sh-picked { fill: none; stroke: #2f6fed; pointer-events: none; }
 .sh-new { fill: #f59e0b; fill-opacity: .18; stroke: #f59e0b; pointer-events: none; }
-.sh-who { fill: #b45309; font: 600 12px Arial, sans-serif; }
+.sh-who { fill: #b45309; font-family: Arial, sans-serif; font-weight: 600; }
 .sh-grip { fill: #fff; stroke: #2f6fed; cursor: move; }
 .sh-tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
 .sh-tools .gap { width: 10px; }
@@ -119,8 +120,10 @@ struct Drawn {
 }
 
 fn js(call: &str, args: &[serde_json::Value]) {
+    static TURN: AtomicU64 = AtomicU64::new(1);
+    let turn = TURN.fetch_add(1, Ordering::Relaxed);
     let args: Vec<String> = args.iter().map(ToString::to_string).collect();
-    document::eval(&format!("window.sesSheet && window.sesSheet.{call}({});", args.join(",")));
+    document::eval(&format!("window.sesSheet && window.sesSheet.take('{call}', {turn}, [{}]);", args.join(",")));
 }
 
 pub(crate) fn path(project: &str, filing: NodeRef) -> String {
@@ -498,7 +501,7 @@ fn MarkPanel(mark: MarkDto, by: String, can_change: bool, on_edit: EventHandler<
             p { class: "muted", "{by} · {stamp(mark.made_ms)}" }
             if can_change {
                 div { class: "sh-note",
-                    TextEntry { label: "Note", text: says, multiline: true,
+                    TextEntry { text: says, placeholder: "Write a note", multiline: true,
                         on_text: move |t: String| {
                             typed.set(Some(t));
                             keys += 1;
