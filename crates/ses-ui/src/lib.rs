@@ -23,6 +23,7 @@ mod fields;
 pub mod files;
 mod gallery;
 mod icons;
+pub mod kept;
 mod layout;
 mod scope;
 pub mod time;

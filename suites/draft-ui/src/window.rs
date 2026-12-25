@@ -21,10 +21,11 @@ use ses_ui::{
     use_doc_store, use_get, use_principal,
 };
 use ses_view::make::Made;
+use suite_draft::beside::{self, Way};
 use suite_draft::client;
 use suite_draft::design::Design;
 use suite_draft::dto::{
-    AssemblySummary, DesignDto, DesignSummary, DrawRequest, DrawingDto, DrawingSummary, DrawnDto,
+    AssemblySummary, DesignDto, DesignSummary, DrawRequest, DrawingDto, DrawingSummary, DrawnDto, DrawnThingDto,
     ProtoDto, SaveDesign, SaveDrawing,
 };
 
@@ -47,6 +48,8 @@ const WIDE_PX: u32 = 1200;
 const CANVAS: &str = "ses-wgpu-canvas";
 const LABELS: &str = "ses-wgpu-labels";
 const CHIP: &str = "ses-wgpu-chip";
+/// Things this near in height stand on one level, in.
+const SAME_LEVEL_IN: f64 = 48.0;
 const STATUS: &str = "ses-wgpu-status";
 
 pub(crate) const WINDOW_CSS: &str = r#"
@@ -1087,6 +1090,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let part = (is_design && !picked().is_empty()).then(|| picked());
     let part_name = part.as_ref().and_then(|p| built::called(open_now.as_ref()?, p));
     let not_in_model = design_id.filter(|id| matches!(&*designs.read(), Some(Ok(l)) if l.iter().any(|d| d.id == *id && !d.in_model)));
+    let next_like = whole.as_ref().and_then(|t| next_like(&things, t));
     // Commands that would do nothing now.
     let off: Vec<&'static str> = if is_design {
         let can = open_now.as_ref().is_some_and(|d| d.can_edit) && running;
@@ -1109,6 +1113,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         let unchecked = held == Held::Proposed;
         [
             ("VE", t.is_some_and(|t| t.can_join)),
+            ("NX", next_like.is_some()),
             ("TB", t.is_some_and(|t| t.verified.is_some())),
             ("OC", t.and_then(sheet_of).is_some()),
             ("CS", t.is_some_and(|t| t.verified.as_ref().is_some_and(|v| !v.sheets.is_empty()))),
@@ -1165,6 +1170,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         _ => Vec::new(),
     };
     let verified = whole.as_ref().is_some_and(|t| t.verified.is_some());
+    let run_next = next_like.clone();
+    let run_things = things.clone();
     let run_off = off.clone();
     let revision = match &*drawn.read() { Some(Ok(d)) => d.revision, _ => 0 };
     let run = use_callback(move |code: &'static str| {
@@ -1184,6 +1191,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 ("HO" | "RE" | "PL", _) => format!("{} works on the parts of an assembly built with Block, Rod, Sketch or Member. Pick one first", c.name),
                 ("YE" | "NO", _) => format!("{} is for something proposed from a PDF", c.name),
                 ("OC" | "CS", Held::Thing | Held::Proposed) => format!("{} needs a calc sheet. Verify it first", c.name),
+                ("NX", Held::Thing | Held::Proposed) => "Every one like it is verified".into(),
                 ("GO", _) => "All of the model is shown".into(),
                 (_, Held::Nothing) => format!("{}: pick something first", c.name),
                 _ => format!("{} does not go with what is picked", c.name),
@@ -1358,6 +1366,24 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     });
                     refresh.call(());
                     Ok(())
+                });
+            }
+            "NX" => {
+                let Some(id) = run_next.clone() else { return };
+                // What was left on show may hide it.
+                if !only.peek().is_empty() || inside.peek().is_some() {
+                    only.set(Vec::new());
+                    inside.set(None);
+                }
+                pick.call(id.clone());
+                // The camera stays unless it is out of the picture.
+                let at = things_at(&run_things, &id);
+                let mut ask = on_screen(&at);
+                spawn(async move {
+                    let seen = ask.recv::<Vec<[f64; 3]>>().await.is_ok_and(|p| p.iter().any(|p| p[2] > 0.0));
+                    if !seen {
+                        focus(id);
+                    }
                 });
             }
             "OC" => {
@@ -1582,6 +1608,39 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             }
         }
         "delete" => run.call("DE"),
+        way if way.starts_with("Arrow") => {
+            let (Some(way), Some(Ok(d))) = (Way::key(way), drawn.peek().clone()) else { return };
+            if gather.peek().is_some() || !matches!(*source.peek(), Source::Drawn) {
+                return;
+            }
+            let Some(now) = thing_of(&nest.peek(), &ids.peek(), &picked.peek()).and_then(|id| d.things.iter().find(|t| t.id == id).cloned()) else { return };
+            // The picked one, then those like it that show.
+            let like: Vec<(String, usize)> = {
+                let part = only.peek();
+                std::iter::once(&now)
+                    .chain(d.things.iter().filter(|t| t.id != now.id && kin(t) == kin(&now) && (part.is_empty() || part.contains(&t.id))))
+                    .map(|t| (t.id.clone(), t.handles.len()))
+                    .collect()
+            };
+            let at: Vec<[f64; 3]> = like.iter().flat_map(|(id, _)| things_at(&d.things, id)).collect();
+            let mut ask = on_screen(&at);
+            spawn(async move {
+                let Ok(px) = ask.recv::<Vec<[f64; 3]>>().await else { return };
+                let mut px = px.into_iter();
+                let mut boxes: Vec<(usize, [f64; 4])> = Vec::new();
+                for (i, (_, n)) in like.iter().enumerate() {
+                    // Up the screen is up, and what is out of the picture is not beside.
+                    let own: Vec<[f64; 3]> = px.by_ref().take(*n).filter(|p| i == 0 || p[2] > 0.0).collect();
+                    if let Some(b) = around(own.iter().map(|p| [p[0], -p[1]])) {
+                        boxes.push((i, b));
+                    }
+                }
+                let Some((0, from)) = boxes.first().copied() else { return };
+                if let Some(i) = beside::toward(&from, way, boxes.into_iter().skip(1)) {
+                    pick.call(like[i].0.clone());
+                }
+            });
+        }
         "back" => step.call(-1),
         "next" => step.call(1),
         "leave" => {
@@ -2189,7 +2248,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     }
                     CommandDock {
                         who: picked_name.clone().or_else(|| work().map(|t| t.called(&model_now.words))),
-                        codes: as_it_stands(at_hand(work(), held), held, verified, showing_part).to_vec(), lit: lit.clone(), off: off.clone(), all: all(), can_delete: held != Held::Nothing,
+                        codes: as_it_stands(at_hand(work(), held), held, verified, next_like.is_some(), showing_part).to_vec(), lit: lit.clone(), off: off.clone(), all: all(), can_delete: held != Held::Nothing,
                         on_run: run, on_all: move |_| all.toggle(),
                         on_drop: move |_| if picked.peek().is_empty() { work.set(tree()) } else { pick.call(String::new()) },
                     }
@@ -2208,7 +2267,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                     name: if on { picked_name.clone().or_else(|| at.chain.first().map(|c| c.label.clone())) } else { None },
                                     codes: {
                                         let held = if on { held } else { Held::Nothing };
-                                        as_it_stands(at_hand(work(), held), held, verified, showing_part).to_vec()
+                                        as_it_stands(at_hand(work(), held), held, verified, next_like.is_some(), showing_part).to_vec()
                                     }, lit: lit.clone(), off: off.clone(),
                                     on_run: run,
                                     on_about: move |_| { ctx.set(wheel()); wheel.set(None); },
@@ -2344,6 +2403,51 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             }
         }
     }
+}
+
+/// What a thing is like: its kind up to what it is made of.
+fn kin(t: &DrawnThingDto) -> &str {
+    if t.kind.starts_with("system/") { &t.kind } else { t.kind.split('/').next().unwrap_or_default() }
+}
+
+/// The points that say where a thing is, inches.
+fn things_at(things: &[DrawnThingDto], id: &str) -> Vec<[f64; 3]> {
+    things.iter().find(|t| t.id == id).map(|t| t.handles.iter().map(|h| h.at_in).collect()).unwrap_or_default()
+}
+
+fn around(at: impl Iterator<Item = [f64; 2]>) -> Option<[f64; 4]> {
+    at.fold(None, |b: Option<[f64; 4]>, p| {
+        let [x0, y0, x1, y1] = b.unwrap_or([p[0], p[1], p[0], p[1]]);
+        Some([x0.min(p[0]), y0.min(p[1]), x1.max(p[0]), y1.max(p[1])])
+    })
+}
+
+/// The nearest thing like `t` that can be verified and is not (ADR 0200):
+/// at its own height while there is one.
+fn next_like(things: &[DrawnThingDto], t: &DrawnThingDto) -> Option<String> {
+    let place = |t: &DrawnThingDto| Some((around(t.handles.iter().map(|h| [h.at_in[0], h.at_in[1]]))?, t.handles.first()?.at_in[2]));
+    let (from, z) = place(t)?;
+    let left: Vec<(usize, [f64; 4], f64)> = things
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.id != t.id && kin(o) == kin(t) && o.can_join && o.verified.is_none())
+        .filter_map(|(i, o)| place(o).map(|(b, z)| (i, b, z)))
+        .collect();
+    let of = |level: bool| beside::nearest(&from, left.iter().filter(|o| ((o.2 - z).abs() < SAME_LEVEL_IN) == level).map(|o| (o.0, o.1)));
+    of(true).or_else(|| of(false)).map(|i| things[i].id.clone())
+}
+
+/// Where points of the model are in the picture: `x`, `y`, and 1 when it is
+/// in sight or 0.
+fn on_screen(at: &[[f64; 3]]) -> document::Eval {
+    document::eval(&format!(
+        r#"const w = window.sesWgpu && window.sesWgpu["{CANVAS}"], c = document.getElementById("{CANVAS}"), at = {at:?};
+dioxus.send(at.map(function (p) {{
+  const q = w && c ? w.to_screen(new Float64Array(p)) : [];
+  if (q.length !== 2) return [0, 0, 0];
+  return [q[0], q[1], q[0] > 0 && q[1] > 0 && q[0] < c.clientWidth && q[1] < c.clientHeight ? 1 : 0];
+}}));"#
+    ))
 }
 
 /// The model with the shapes as they are pulled now: the server's say of
@@ -2483,7 +2587,8 @@ const DOCK_JS: &str = r#"
       const t = e.target && e.target.closest ? e.target : document.body;
       if (t.closest("input,textarea,select,[contenteditable]")) return;
       if (mod && /^[zy]$/i.test(e.key)) return take("");
-      if (mod || e.altKey || t.closest(".sc-draw") || !/^([adu]|Tab|Escape)$/i.test(e.key)) return;
+      if (mod || e.altKey || t.closest(".sc-draw") || !/^([adu]|Tab|Escape|Arrow(Left|Right|Up|Down))$/i.test(e.key)) return;
+      if (/^Arrow/.test(e.key) && t.closest(".dk-box")) return;
       if (e.key === "Tab" && t.closest("button,a,label,summary")) return;
       const plan = over.querySelector(".sc-draw");
       if (!plan) return;
@@ -2504,6 +2609,7 @@ const DOCK_JS: &str = r#"
     }
     if (e.key === "Delete" && /^(pull|look|)$/.test(out() || "")) return take("ask:delete");
     if (/^Arrow(Left|Right)$/.test(e.key) && over.querySelector("[data-follow]")) return take(e.key === "ArrowLeft" ? "ask:back" : "ask:next");
+    if (/^Arrow/.test(e.key) && !at.closest(".dk-box,[data-pop]") && w.picked() && /^(pull|look|)$/.test(out() || "")) return take("ask:" + e.key);
     if (e.key === "Escape") {
       digits = 0;
       if (over.querySelector(".dk-follow") && /^(pull|look|)$/.test(out() || "")) return take("ask:leave");

@@ -136,7 +136,7 @@ const fn c(code: &'static str, name: &'static str, tab: Tab, icon: &'static str,
     Cmd { code, name, icon, tip, tab }
 }
 
-pub const CMDS: [Cmd; 59] = [
+pub const CMDS: [Cmd; 60] = [
     c("WA", "Wall", Tab::Build, "M4 8l12-4v13L4 21zM16 4l4 2v13l-4-2M8 7v13M12 5.500v13", "Click its corners; Enter finishes"),
     c("FL", "Floor", Tab::Build, "M2 13l10-5 10 5-10 5zM2 13v3l10 5 10-5v-3", "Click its corners; back on the first closes it"),
     c("RF", "Roof", Tab::Build, "M2 14L12 5l10 9M5 12v7h14v-7", "A gable roof on trusses: click the corners of its walls. Change type has the others"),
@@ -171,6 +171,7 @@ pub const CMDS: [Cmd; 59] = [
     c("DE", "Delete", Tab::Edit, "M5 7h14M9 7V4h6v3M7 7l1 14h8l1-14", "Take what is picked out of the model (Delete key). Undo puts it back"),
     c("VE", "Verify", Tab::Analyze, "M12 2l8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM8 12l3 3 5-6", "It is right: start or link its calc sheet, which sizes it"),
     c("TB", "Take back", Tab::Analyze, "M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 9", "Not verified after all. Its sheets stay"),
+    c("NX", "Next like it", Tab::Analyze, "M5 12h13M13 6l6 6-6 6", "The nearest one like it that is not verified yet. An arrow key goes to the one beside"),
     c("OC", "Open calc", Tab::Analyze, "M5 3h14v18H5zM8 6h8v3H8zM8 13h.1M12 13h.1M16 13h.1M8 17h.1M12 17h.1M16 17h.1", "Open the sheet that sizes it"),
     c("CS", "Change size", Tab::Analyze, "M4 20V10h5v10M9 20V6h5v14M14 20V3h5v17M2 20h20", "Pick another size its sheet says works"),
     c("BE", "Bearing", Tab::Analyze, "M12 2v13M7 10l5 5 5-5M4 20h16", "Put it in the bearing system, or take it out"),
@@ -239,11 +240,13 @@ pub fn at_hand(tree: Option<Tree>, held: Held) -> [&'static str; 7] {
     }
 }
 
-/// The same places once `verified`, or with `part` of the model shown: what
-/// was done gives its place to what takes it back.
-pub fn as_it_stands(mut codes: [&'static str; 7], held: Held, verified: bool, part: bool) -> [&'static str; 7] {
+/// The same places once `verified`, or with `part` of the model shown.
+/// Verify gives its place to the next one like it, so a run of walls is
+/// verified without moving the hand (ADR 0200), and to Take back when there
+/// is no `next`. What hides the rest gives its place to what shows it.
+pub fn as_it_stands(mut codes: [&'static str; 7], held: Held, verified: bool, next: bool, part: bool) -> [&'static str; 7] {
     if let Some(c) = codes.iter_mut().find(|c| verified && **c == "VE") {
-        *c = "TB";
+        *c = if next { "NX" } else { "TB" };
     }
     if part && held == Held::Nothing {
         let at = codes.iter().position(|c| matches!(*c, "LL" | "ZF")).unwrap_or(6);
@@ -310,11 +313,12 @@ mod tests {
     #[test]
     fn what_was_done_gives_its_place_to_what_takes_it_back() {
         let wall = at_hand(Some(Tree::Assemblies), Held::Thing);
-        assert_eq!(as_it_stands(wall, Held::Thing, false, false), wall);
-        let done = as_it_stands(wall, Held::Thing, true, true);
+        assert_eq!(as_it_stands(wall, Held::Thing, false, true, false), wall);
+        let done = as_it_stands(wall, Held::Thing, true, false, true);
         assert_eq!((done[0], done[1]), ("TB", "GO"));
+        assert_eq!(as_it_stands(wall, Held::Thing, true, true, false)[0], "NX");
         for tree in [None, Some(Tree::Systems), Some(Tree::Assemblies), Some(Tree::Members), Some(Tree::Sheets)] {
-            let l = as_it_stands(at_hand(tree, Held::Nothing), Held::Nothing, false, true);
+            let l = as_it_stands(at_hand(tree, Held::Nothing), Held::Nothing, false, false, true);
             assert!(l.contains(&"GO"), "no way back out in {tree:?}");
         }
     }
