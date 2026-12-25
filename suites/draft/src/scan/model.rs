@@ -235,7 +235,10 @@ impl Words<'_> {
             if let Some(axis) = self.known.slopes.get(&t.id) {
                 out.props.entry("span".into()).or_insert_with(|| if *axis == 0 { "x" } else { "y" }.into());
             }
-            out.props.entry("what".into()).or_insert_with(|| if joists { "joist" } else { "roof framing" }.into());
+            // What the set calls them is told below.
+            if said.as_ref().is_none_or(|s| !s.props.contains_key("what")) {
+                out.props.entry("what".into()).or_insert_with(|| if joists { "joist" } else { "roof framing" }.into());
+            }
         } else if is_floor(t) {
             out.parent = None;
             out.props.insert(PIECE_OF.into(), storey.to_string());

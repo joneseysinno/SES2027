@@ -9,11 +9,13 @@ use ses_ports::{Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult};
 use ses_system::{Body, Constraint, Flow, Level, Meaning, Model, Place, Port, ProtoRef, Quantity, Share, Solved, Thing, ThingId};
 use ses_system_store::protos::{self, Gesture};
 use ses_units::Length;
+use ses_view::LVec3;
 use ses_units::length::Q_PER_IN;
 
 use super::DraftService;
 use super::propose::{AS, DRAWN, FROM, PROPOSED, status_word};
 use crate::drawn::{self, openings};
+use crate::scan::assembly::Filled;
 use crate::scan::place::{Holds, Placed, What};
 
 /// Room beside an opening for its king and trimmer.
@@ -115,6 +117,7 @@ impl DraftService {
                 What::Post { at } => self.put_run(p, stage, x, level, "generic/column", &[*at]),
                 What::Box { .. } => self.put_box(p, stage, x, level),
                 What::Beam { a, b } => self.put_run(p, stage, x, level, "generic/beam", &[*a, *b]),
+                What::Filled(f) => self.put_filled(p, stage, x, level, f, notes),
                 What::Bay { at, .. } => {
                     let proto = if matches!(x.what, What::Bay { roof: true, .. }) { "generic/roof" } else { "generic/floor" };
                     self.put_run(p, stage, x, level, proto, &[[at[0], at[1]], [at[2], at[1]], [at[2], at[3]], [at[0], at[3]]])
@@ -205,6 +208,72 @@ impl DraftService {
                     _ => format!("{} {}", t.name, x.key),
                 };
             }
+        }
+        self.mark_proposed(p, stage, x, &saved, model, &made)?;
+        Ok(made.len())
+    }
+
+    /// A floor or a roof a person added: the library's assembly of it, its
+    /// members laid out by the values the set gives. A roof goes on the
+    /// walls under it, a floor on those of the storey below, else with its
+    /// top at its level.
+    fn put_filled(&self, p: &Principal, stage: &Stage<'_>, x: &Placed, level: &ThingId, f: &Filled, notes: &mut Vec<String>) -> SesResult<usize> {
+        let project = stage.project;
+        let graph = self.graph.as_ref();
+        let (saved, now) = self.now(p, project)?;
+        let foot = now.boxed(level).map_or(0.0, |b| b.1[2]);
+        let own = self.own(project, &f.proto)?;
+        let all = protos::load_protos(graph)?;
+        let r = all.resolve(&own).map_err(SesError::Invalid)?;
+        let inch = |v: f64| (v * 16.0).round() / 16.0;
+        let [x0, y0, x1, y1] = [0, 1, 2, 3].map(|k| inch(f.at[k] * 12.0 + stage.shift_in[k % 2]));
+        let mut at = vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+        let print: Box3 = ([x0 + 1.0, y0 + 1.0, 0.0], [x1 - 1.0, y1 - 1.0, 0.0]);
+        // The tops of the walls it could sit on.
+        let level_walls = |l: &ThingId| now.walls(l).into_iter().filter(|(_, b)| (0..2).all(|k| overlap(&print, b, k) > 0.0)).map(|(_, b)| b).collect::<Vec<Box3>>();
+        let walls: Vec<Box3> = if f.roof { level_walls(level) } else { stage.levels.values().filter(|l| *l != level && now.boxed(l).is_some_and(|b| b.1[2] < foot - 12.0)).flat_map(level_walls).filter(|b| (foot - 48.0..=foot + 1.0).contains(&b.1[2])).collect() };
+        let top = walls.iter().map(|b| b.1[2]).reduce(f64::max);
+        // A roof is as wide as its walls, not as the hand was steady.
+        if f.roof && drawn::roof::is_sloped(&r) {
+            let q = |v: f64| v * Q_PER_IN as f64;
+            let boxes: Vec<Box3> = walls.iter().map(|b| (b.0.map(q), b.1.map(q))).collect();
+            let zero = now.boxed(level).map_or([0.0; 3], |b| [b.0[0], b.0[1], top.unwrap_or(foot)]);
+            let plane = ses_view::DrawPlane { zero: LVec3::new(Length::from_in_f64(zero[0]), Length::from_in_f64(zero[1]), Length::from_in_f64(zero[2])), u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] };
+            at = drawn::roof::squared(at, Some(&plane), &boxes);
+        }
+        let size = [0, 1].map(|k| (at[2][k] - at[0][k]).abs());
+        let mut set: Vec<(String, Option<String>)> = f.values.iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect();
+        set.push((ses_system::ALONG.into(), Some(f.along(size).into())));
+        set.retain(|(k, _)| r.param(k).is_some());
+        let texts: BTreeMap<String, String> = set.iter().filter_map(|(k, v)| Some((k.clone(), v.clone()?))).collect();
+        let deep = ses_system::values_of(&r, &texts).iter().find(|v| v.name == "depth").and_then(|v| v.number()).unwrap_or(12.0);
+        let low = match (f.up_ft, top) {
+            (Some(up), _) if f.roof => foot + up * 12.0,
+            (Some(up), _) => foot + up * 12.0 - deep,
+            (None, Some(top)) => top,
+            (None, None) if f.roof => foot + crate::scan::WALL_HEIGHT * 12.0,
+            (None, None) => foot - deep,
+        };
+        if !f.roof && (low + deep - foot).abs() > 1.0 && f.up_ft.is_none() {
+            notes.push(format!("{} sits on the walls below it, which puts its top {:.1}\" {} its level: check the depth or the wall heights.", x.key, (low + deep - foot).abs(), if low + deep > foot { "above" } else { "below" }));
+        }
+        let pts: Vec<[Length; 2]> = at.iter().map(|q| q.map(Length::from_in_f64)).collect();
+        let parent = saved.model.get(level).and_then(|t| t.parent.clone());
+        let (mut rev, made) = protos::draw_at(&self.system(), graph, p, project, saved.revision, &own, level, "top", Length::from_in_f64(low - foot), parent, &Gesture::Outline(pts))?;
+        for t in &made {
+            rev = protos::set_values_and_fit(&self.system(), graph, p, project, rev, t, &set)?;
+            if let Some(r) = protos::play_own_role(&self.system(), graph, p, project, rev, t, &own)? {
+                rev = r;
+            }
+        }
+        let (mut saved, _) = self.now(p, project)?;
+        // Where the set's own members are there, those bring the load down.
+        if !f.proto.starts_with("generic/") {
+            saved = self.link_contacts(p, project, saved, &made)?;
+        }
+        let mut model = saved.model.clone();
+        for t in model.things.iter_mut().filter(|t| made.contains(&t.id)) {
+            t.name = format!("{} {}", t.name, x.key);
         }
         self.mark_proposed(p, stage, x, &saved, model, &made)?;
         Ok(made.len())
@@ -386,6 +455,7 @@ pub(super) fn signature(x: &Placed) -> String {
         What::Opening { wall, mid, width, height, head } => format!("in {wall} {}", at(&[mid[0], mid[1], *width, *height, *head])),
         What::Header { opening } => format!("over {opening}"),
         What::Box { at: r, z, up } => format!("box {} {} {up}", at(r), at(z)),
+        What::Filled(f) => format!("{} {} {} {:?}", f.proto, at(&f.at), if f.run_x { "x" } else { "y" }, f.values),
         What::Bay { at: r, roof, span_x } => format!("bay {} {roof} {span_x:?}", at(r)),
     };
     format!("{}|{}|{}|{what}", x.kind, x.mark.as_deref().unwrap_or(""), x.bears.map_or(String::new(), |b| at(&[b])))
