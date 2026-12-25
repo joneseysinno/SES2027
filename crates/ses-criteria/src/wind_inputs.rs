@@ -365,3 +365,61 @@ pub(crate) fn hill_kzt(c: &DesignCriteria, frame: &Frame) -> Option<HillKzt> {
 pub(crate) fn asd_factor(c: &DesignCriteria) -> f64 {
     ses_codes::combos::combos(&c.asce7_key(), ses_codes::combos::Set::Asd).map(|v| v.iter().map(|r| r.w.abs()).fold(0.0, f64::max)).ok().filter(|f| *f > 0.0).unwrap_or(1.0)
 }
+
+/// The code's own value of everything that may be typed over, by the names
+/// of [`WindEntered::FIELDS`] and `h/{block}`: what a blank box stands for.
+/// Shown in the box, and beside a value typed in its place.
+pub fn code_values(c: &DesignCriteria) -> BTreeMap<String, f64> {
+    let mut c = c.clone();
+    c.wind_building.entered = WindEntered::default();
+    c.wind_building.least_dimension_ft = None;
+    for b in c.wind_building.blocks.values_mut() {
+        b.h_ft = None;
+    }
+    let frame = c.frame();
+    let mut out = BTreeMap::new();
+    if let Ok((cx, _)) = crate::wind_building::setup(&c, &frame) {
+        for (k, v) in [("gcpi", cx.gcpi), ("kd", cx.kd), ("kd_cc", cx.kd_cc), ("gust", cx.g), ("ke", cx.ke)] {
+            out.insert(k.to_string(), v);
+        }
+    }
+    let mut widest = None::<f64>;
+    for b in &c.building.blocks {
+        let h = block_height(&c, b);
+        out.insert(format!("h/{}", b.id), h);
+        if !b.porch {
+            let (l, _) = crate::wind_building::least_dimension(&c, b);
+            out.insert(format!("lmin/{}", b.id), l);
+            let a = crate::wind_building::edge_width(&c, &frame, l, h);
+            widest = Some(widest.map_or(a, |x| x.max(a)));
+        }
+    }
+    // Blocks may differ: the widest strip is the one shown.
+    if let Some(a) = widest {
+        out.insert("edge_a_ft".into(), a);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometry::Block;
+
+    #[test]
+    fn the_codes_value_stays_known_under_a_typed_one() {
+        let mut c = DesignCriteria::default();
+        assert_eq!(code_values(&c)["kd"], 0.85, "known before there is a building");
+        // 40 × 30 ft, eave 10 ft, 6:12: the mean roof is 3.75 ft over it.
+        c.building.blocks = vec![Block::new("b1", "House")];
+        c.building.blocks_edited();
+        let before = code_values(&c);
+        assert!((before["h/b1"] - 13.75).abs() < 1e-9);
+        assert!((before["edge_a_ft"] - 3.0).abs() < 1e-9);
+        for (f, _) in WindEntered::FIELDS {
+            c.wind_building.entered.set(f, Some(0.5));
+        }
+        c.wind_building.blocks.insert("b1".into(), BlockWindEntry { h_ft: Some(25.0), ..Default::default() });
+        assert_eq!(code_values(&c), before);
+    }
+}

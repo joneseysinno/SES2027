@@ -32,6 +32,17 @@ C&C answered only for studs, trusses and sheathing.
 
 Everything is blank by default. A blank project stores none of it.
 
+## Entry, changed 2026-12-25
+
+aj found the sheets clunky to type in. Both now open with one list of every
+wind value. A factor the code gives shows grey in its own box and is typed
+straight over; the reason box opens under it. A house with one roof height is
+a list of boxes, with mean roof height among them, and joins the project only
+once length, width and eave height are typed: no size is assumed. A part added
+after it starts at sizes shown in its row, to be typed over. Several
+roof heights are the table as before. Rare inputs start folded. On every
+sheet Tab now goes from box to box, and F1 opens a box's info.
+
 ## Consequences
 
 * No recorded pressure or force of an existing case moves; a building with
