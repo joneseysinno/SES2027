@@ -11,6 +11,8 @@ const SPACES: &[SpaceDecl] = &[
     spaces::CATALOG_PRODUCT,
     spaces::CATALOG_VALUE,
     spaces::CATALOG_USE,
+    spaces::SHEET_MARK,
+    spaces::SHEET_SCALES,
 ];
 
 impl SuiteMeta for LibrarySuite {

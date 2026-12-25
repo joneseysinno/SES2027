@@ -48,6 +48,10 @@ Consequences:
 * Another suite reads a file it kept by its edition (`KeptFile::edition`). A
   drawing set linked before this names the document, which is read as its first
   edition: the file the set was read from.
-* Anything placed on a sheet, such as ses-pdf's markups, must name the edition.
+* Marks and scales ([ADR 0199](0199-marks-are-records-kept-until-stored.md))
+  belong to a filing, an edition and a page. A newer edition starts clean, and
+  going back shows them again. A screen says which edition it has open, so a
+  mark sent after the project moved on lands where it was drawn. The first
+  start puts older marks on the first edition.
 * A project has one copy of a document, so it cannot hold two editions of one
   catalog at once.

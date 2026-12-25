@@ -258,6 +258,9 @@ impl LibraryService {
         let project = self.filing_project(id)?;
         self.work_project(p, project)?;
         let _lock = self.graph.command();
+        if self.has_marks(id)? {
+            return Err(SesError::Conflict("People have marked up this file. Remove the marks first.".into()));
+        }
         let mut ops = Vec::new();
         if let Some(version) = version {
             ops.push(Op::Expect { node: id, version });
@@ -360,12 +363,12 @@ impl LibraryService {
         self.tiles.tile(blob, page, level, at, || self.blob_bytes(blob))
     }
 
-    fn blob_for(&self, p: &Principal, id: NodeRef) -> SesResult<NodeRef> {
+    pub(super) fn blob_for(&self, p: &Principal, id: NodeRef) -> SesResult<NodeRef> {
         Ok(store::blob_id(&self.edition_for(p, id)?.node.sha256))
     }
 
     /// The whole file at once, for the reader that draws it.
-    fn blob_bytes(&self, blob: NodeRef) -> SesResult<Vec<u8>> {
+    pub(super) fn blob_bytes(&self, blob: NodeRef) -> SesResult<Vec<u8>> {
         match self.held(blob)? {
             Held::Store(hash) => self.blobs.read_all(&hash),
             Held::Ledger(bytes) => Ok(bytes),
@@ -1020,7 +1023,7 @@ impl LibraryService {
         Ok(out)
     }
 
-    fn filing_project(&self, id: NodeRef) -> SesResult<NodeRef> {
+    pub(super) fn filing_project(&self, id: NodeRef) -> SesResult<NodeRef> {
         if id.space != spaces::LIBRARY_FILING.id {
             return Err(SesError::NotFound("No such filing".into()));
         }

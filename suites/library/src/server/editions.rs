@@ -80,7 +80,7 @@ pub(super) fn fix(graph: &dyn Graph, filing: NodeRef, edition: NodeRef) -> SesRe
 }
 
 /// Give every document from before editions its first one, and fix the
-/// project copies and products it has to it. Answers how many documents.
+/// project copies, marks and products it has to it. Answers how many documents.
 /// Does nothing the second time.
 pub fn adopt_editions(graph: &dyn Graph) -> SesResult<usize> {
     let _lock = graph.command();
@@ -106,6 +106,7 @@ pub fn adopt_editions(graph: &dyn Graph) -> SesResult<usize> {
         for filed in graph.edges_at(&doc, Some(kinds::FILED))? {
             if let Some(filing) = filed.role("filing") {
                 ops.extend(fix(graph, filing, id)?);
+                ops.extend(super::markup::adopt(graph, filing, id)?);
             }
         }
         for stated in graph.edges_at(&doc, Some(kinds::STATES))? {
@@ -265,14 +266,20 @@ impl LibraryService {
         self.file_dto(p, filing)
     }
 
-    /// Fix a project's file to another edition: a newer one, or back.
-    pub fn use_edition(&self, p: &Principal, filing: NodeRef, version: u64, edition: NodeRef) -> SesResult<ProjectFile> {
+    /// An edition this filing can be at.
+    pub(super) fn edition_on(&self, filing: NodeRef, id: NodeRef) -> SesResult<Edition> {
         let (project, doc) = self.filing_ends(filing)?;
-        self.work_project(p, project)?;
-        let chosen = load(self.graph.as_ref(), edition)?;
-        if chosen.doc != doc || chosen.project.is_some_and(|own| own != project) {
+        let edition = load(self.graph.as_ref(), id)?;
+        if edition.doc != doc || edition.project.is_some_and(|own| own != project) {
             return Err(no_edition());
         }
+        Ok(edition)
+    }
+
+    /// Fix a project's file to another edition: a newer one, or back.
+    pub fn use_edition(&self, p: &Principal, filing: NodeRef, version: u64, edition: NodeRef) -> SesResult<ProjectFile> {
+        self.work_project(p, self.filing_project(filing)?)?;
+        self.edition_on(filing, edition)?;
         let _lock = self.graph.command();
         let mut ops = vec![Op::Expect { node: filing, version }];
         ops.extend(self.refile(filing)?);

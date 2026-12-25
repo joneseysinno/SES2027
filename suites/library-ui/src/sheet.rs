@@ -1,0 +1,549 @@
+//! One filed PDF, marked up by everyone at once (ADR 0199).
+//!
+//! `sheet.js` draws the sheet and follows the pointer; this decides what a
+//! stroke becomes. Every finished mark goes into the [`outbox`](crate::outbox)
+//! at once. Other people's arrive by the change feed, as every document does.
+
+mod history;
+mod scale;
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use base64::Engine;
+use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
+use ses_ports::{NodeRef, spaces};
+use ses_ui::{
+    Banner, Button, Doc, DocSpec, EmptyState, Page, PersonName, SaveState, Stored, TextEntry, Tone, person_name, project_path, show, stamp,
+    use_api, use_directory, use_doc, use_doc_store, use_get, use_principal,
+};
+use suite_library::client;
+use suite_library::dto::{ProjectFile, SheetsDto};
+use suite_library::keys;
+use suite_library::markup::*;
+
+use crate::outbox::{Outbox, Sheet, Standing, use_outbox};
+use history::{History, Removed};
+use scale::{Calibrate, ScalePanel, length, scales_doc};
+
+const JS: &str = include_str!("../assets/sheet.js");
+const HOST: &str = "ses-sheet";
+/// A note is sent this long after the last key.
+const TYPED: Duration = Duration::from_millis(900);
+
+const CSS: &str = r#"
+.sh-grid { display: grid; grid-template-columns: 116px minmax(0, 1fr) 270px; gap: 8px; height: calc(var(--view-h, 100vh) - 124px); min-height: 420px; }
+.sh-list, .sh-side { overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-size: 12px; }
+.sh-page { display: flex; justify-content: space-between; width: 100%; padding: 6px 8px; border: 0; border-bottom: 1px solid var(--line-soft); background: none; font: inherit; cursor: pointer; text-align: left; }
+.sh-page:hover, .sh-row:hover { background: var(--row-hover); }
+.sh-page.on, .sh-row.on { background: var(--info-tint); font-weight: 600; }
+.sh-page .n { background: var(--info-bg); color: var(--info-text); border-radius: 8px; padding: 0 6px; }
+.sh-view { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #8a93a3; outline: none; touch-action: none; user-select: none; cursor: crosshair; }
+.sh-view[data-tool=select] { cursor: grab; }
+.sh-view.panning { cursor: grabbing !important; }
+.sh-view[data-tool=select] .sh-mark { cursor: pointer; }
+.sh-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; overflow: hidden; }
+.sh-world img { position: absolute; max-width: none; pointer-events: none; }
+.sh-over { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sh-picked { fill: none; stroke: #2f6fed; pointer-events: none; }
+.sh-new { fill: #f59e0b; fill-opacity: .18; stroke: #f59e0b; pointer-events: none; }
+.sh-who { fill: #b45309; font-family: Arial, sans-serif; font-weight: 600; }
+.sh-grip { fill: #fff; stroke: #2f6fed; cursor: move; }
+.sh-tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
+.sh-tools .gap { width: 10px; }
+.sh-tools .grow { flex: 1; }
+.sh-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--input-line); cursor: pointer; padding: 0; }
+.sh-dot.on { box-shadow: 0 0 0 2px var(--accent); }
+.sh-side h4 { margin: 0; padding: 8px 8px 4px; font-size: 12px; }
+.sh-box { padding: 4px 8px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.sh-box p { margin: 0; }
+.sh-row { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 6px; width: 100%; padding: 5px 8px; border: 0; border-bottom: 1px solid var(--line-soft); background: none; font: inherit; text-align: left; cursor: pointer; }
+.sh-row i { width: 10px; height: 10px; border-radius: 50%; margin-top: 3px; }
+.sh-row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-row .w { color: var(--muted); font-size: 11px; font-weight: 400; }
+.sh-was { padding: 6px 0 6px 8px; border-left: 2px solid var(--line); overflow-wrap: anywhere; }
+.sh-was p { margin: 0 0 2px; }
+.sh-gone { padding: 8px; }
+.sh-gone summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+@media (max-width: 900px) { .sh-grid { grid-template-columns: 70px minmax(0, 1fr) 200px; } }
+"#;
+
+const COLORS: [(&str, &str); 5] = [("#d32f2f", "Red"), ("#1565c0", "Blue"), ("#2e7d32", "Green"), ("#e65100", "Orange"), ("#212121", "Black")];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Tool {
+    Select,
+    Draw(MarkKind),
+    /// A box round one view of the sheet, to give it a scale.
+    Area,
+    /// A line of known length, to find the scale from.
+    Line,
+}
+
+impl Tool {
+    const DRAWING: [MarkKind; 6] = [MarkKind::Pen, MarkKind::Cloud, MarkKind::Arrow, MarkKind::Text, MarkKind::Highlight, MarkKind::Dimension];
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Select => "select",
+            Self::Area => "area",
+            Self::Line => "line",
+            Self::Draw(MarkKind::Pen) => "pen",
+            Self::Draw(MarkKind::Highlight) => "highlight",
+            Self::Draw(MarkKind::Cloud) => "cloud",
+            Self::Draw(MarkKind::Arrow) => "arrow",
+            Self::Draw(MarkKind::Text) => "text",
+            Self::Draw(MarkKind::Dimension) => "dimension",
+        }
+    }
+}
+
+/// What `sheet.js` tells us.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "t", rename_all = "lowercase")]
+enum Heard {
+    Ready,
+    Need { page: u32, level: u32, x: u32, y: u32 },
+    Draw { page: u32, tool: String, points: Vec<[f64; 2]>, width: f64 },
+    Move { page: u32, id: NodeRef, points: Vec<[f64; 2]> },
+    Pick { id: Option<NodeRef> },
+    Measure { points: Vec<[f64; 2]> },
+    Key { key: String },
+}
+
+/// A mark as `sheet.js` draws it.
+#[derive(Clone, PartialEq, Serialize)]
+struct Drawn {
+    id: String,
+    #[serde(flatten)]
+    shape: Shape,
+    /// A dimension's length.
+    label: String,
+    by: String,
+    /// This person may change it.
+    can: bool,
+    /// The last change was someone else's: who, and which one.
+    news: Option<String>,
+    rev: i64,
+}
+
+fn js(call: &str, args: &[serde_json::Value]) {
+    static TURN: AtomicU64 = AtomicU64::new(1);
+    let turn = TURN.fetch_add(1, Ordering::Relaxed);
+    let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+    document::eval(&format!("window.sesSheet && window.sesSheet.take('{call}', {turn}, [{}]);", args.join(",")));
+}
+
+pub(crate) fn path(project: &str, filing: NodeRef) -> String {
+    project_path(project, &format!("files/{filing}"))
+}
+
+/// Read-only: marks are changed one at a time, through the outbox.
+fn marks_doc(sheet: Sheet) -> DocSpec<PageMarks> {
+    DocSpec::new(
+        move |api| async move {
+            let m: PageMarks = api.get(&client::marks(sheet.filing, Some(sheet.edition), sheet.page)).await?;
+            Ok(Stored { revision: m.revision, doc: m })
+        },
+        |_, doc: PageMarks, revision| async move { Ok(Stored { doc, revision }) },
+    )
+}
+
+#[component]
+pub fn SheetPage(id: ReadSignal<String>, filing: ReadSignal<String>) -> Element {
+    let _ = id;
+    let file = use_get::<ProjectFile>(move || client::filing(filing()));
+    show(file, |file| rsx! { SheetSet { key: "{file.edition.id}", file: file.clone() } })
+}
+
+#[component]
+fn SheetSet(file: ProjectFile) -> Element {
+    let edition = file.edition.id;
+    let sheets = use_get::<SheetsDto>(move || client::sheets(edition));
+    show(sheets, |sheets| {
+        if sheets.pages.is_empty() {
+            return rsx! { EmptyState { message: "This PDF has no pages.".to_string() } };
+        }
+        rsx! { Viewer { file: file.clone(), sheets: sheets.clone() } }
+    })
+}
+
+/// What this person did here, to take back and do again.
+#[derive(Clone, Copy)]
+struct Hand {
+    outbox: Outbox,
+    filing: NodeRef,
+    edition: NodeRef,
+    undo: Signal<Vec<(u32, Change)>>,
+    redo: Signal<Vec<(u32, Change)>>,
+}
+
+impl Hand {
+    fn send(&self, page: u32, change: Change) {
+        self.outbox.send(Sheet { filing: self.filing, edition: self.edition, page }, change);
+    }
+
+    fn make(&mut self, page: u32, change: Change, before: &[MarkDto]) {
+        if let Some(back) = undo_of(&change, before) {
+            self.undo.write().push((page, back));
+        }
+        self.redo.write().clear();
+        self.send(page, change);
+    }
+
+    /// Take the last change back (or make it again). Answers the page it
+    /// was on, for the screen to go to. `marks` reads a page as it stands.
+    fn step(&mut self, back: bool, marks: impl Fn(u32) -> Vec<MarkDto>) -> Option<u32> {
+        let (mut from, mut to) = if back { (self.undo, self.redo) } else { (self.redo, self.undo) };
+        let (page, change) = from.write().pop()?;
+        if let Some(other) = undo_of(&change, &marks(page)) {
+            to.write().push((page, other));
+        }
+        self.send(page, change);
+        Some(page)
+    }
+}
+
+#[component]
+fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
+    let filing = file.filing;
+    // The sheet stays at this edition also when the project takes another.
+    let edition = file.edition.id;
+    let sheet = move |page: u32| Sheet { filing, edition, page };
+    let api = use_api();
+    let me = use_principal();
+    let directory = use_directory();
+    let store = use_doc_store();
+    let outbox = use_outbox();
+    let mut page = use_signal(|| 1u32);
+    let mut tool = use_signal(|| Tool::Select);
+    let mut color = use_signal(|| COLORS[0].0.to_string());
+    let mut picked = use_signal(|| None::<NodeRef>);
+    let mut ready = use_signal(|| false);
+    // A line drawn to find a scale from, waiting for its length.
+    let mut known = use_signal(|| None::<[[f64; 2]; 2]>);
+    let (undo, redo) = (use_signal(Vec::new), use_signal(Vec::new));
+    let mut hand = Hand { outbox, filing, edition, undo, redo };
+
+    let counts = use_get::<Vec<(u32, usize)>>({
+        let store = store.clone();
+        move || {
+            let _ = store.changes();
+            client::mark_counts(filing, edition)
+        }
+    });
+
+    let n = page();
+    let Some(marks) = use_doc(Some(keys::marks(filing, edition, n)), move || marks_doc(sheet(n))) else { return rsx! {} };
+    let Some(scales) = use_doc(Some(keys::scales(filing, edition, n)), move || scales_doc(filing, edition, n)) else { return rsx! {} };
+    let stored = marks.get();
+    let loaded = stored.is_some();
+    let can_work = stored.as_ref().is_some_and(|m| m.can_work);
+    let revision = stored.as_ref().map_or(0, |m| m.revision);
+    let all = outbox.over(sheet(n), stored.as_ref().map_or(&[][..], |m| &m.marks), revision);
+    let (removed, shown): (Vec<MarkDto>, Vec<MarkDto>) = all.into_iter().partition(|m| m.removed);
+    let views = scales.get().unwrap_or_default().views;
+    use_effect(use_reactive!(|n, revision| outbox.settle(sheet(n), revision)));
+
+    let drawn: Vec<Drawn> = shown
+        .iter()
+        .map(|m| Drawn {
+            id: m.id.to_string(),
+            label: if m.shape.kind == MarkKind::Dimension { length(&views, &m.shape.points) } else { String::new() },
+            shape: m.shape.clone(),
+            by: person_name(&directory, &m.author),
+            can: can_work,
+            news: (m.changed_by != me.person).then(|| person_name(&directory, &m.changed_by)),
+            rev: if m.changed_by == me.person { 0 } else { m.changed_ms },
+        })
+        .collect();
+
+    // A page's marks as this person sees them, for undo.
+    let page_marks = {
+        let store = store.clone();
+        move |n: u32| {
+            let doc: Doc<PageMarks> = store.open(&keys::marks(filing, edition, n), || marks_doc(sheet(n)));
+            let m = doc.peek();
+            outbox.over(sheet(n), m.as_ref().map_or(&[][..], |m| &m.marks), m.as_ref().map_or(0, |m| m.revision))
+        }
+    };
+
+    let act = use_callback({
+        let page_marks = page_marks.clone();
+        move |what: Act| match what {
+            Act::Change(n, change) => hand.make(n, change, &page_marks(n)),
+            Act::Step(back) => {
+                if let Some(n) = hand.step(back, &page_marks) {
+                    page.set(n);
+                }
+            }
+            Act::Remove => {
+                let n = *page.peek();
+                let Some(id) = *picked.peek() else { return };
+                if can_work && page_marks(n).iter().any(|m| m.id == id && !m.removed) {
+                    hand.make(n, Change { mark: id, what: What::Remove }, &page_marks(n));
+                    picked.set(None);
+                }
+            }
+        }
+    });
+
+    let hear = use_callback(move |heard: Heard| match heard {
+        Heard::Ready => ready.set(true),
+        Heard::Need { page, level, x, y } => {
+            let api = api.clone();
+            spawn(async move {
+                let png = api.get_bytes(&client::tile(edition, page, level, x, y)).await;
+                let data = png.ok().map(|b| base64::engine::general_purpose::STANDARD.encode(b));
+                js("tile", &[page.into(), level.into(), x.into(), y.into(), data.into()]);
+            });
+        }
+        Heard::Draw { page: on, tool: with, points, width } => {
+            let now = *tool.peek();
+            if now.id() != with || !can_work {
+                return;
+            }
+            match (now, points.as_slice()) {
+                (Tool::Draw(kind), _) => {
+                    let color = if kind == MarkKind::Highlight { "#fdd835".to_string() } else { color.peek().clone() };
+                    let mark = NodeRef::new(spaces::SHEET_MARK.id, rand::random());
+                    act.call(Act::Change(on, Change { mark, what: What::Add(Shape { kind, points, text: String::new(), color, width }) }));
+                    if kind == MarkKind::Text {
+                        picked.set(Some(mark));
+                        tool.set(Tool::Select);
+                        // The note's box is drawn a moment from now.
+                        document::eval("let n = 0; const go = () => { const b = document.querySelector('.sh-note textarea'); if (b) b.focus(); else if (n++ < 40) setTimeout(go, 50); }; go();");
+                    }
+                }
+                (Tool::Area, [a, b]) => {
+                    let rect = [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])];
+                    if rect[2] > rect[0] && rect[3] > rect[1] {
+                        scales.edit(|s| {
+                            let like = s.views.last().map_or(4.0, |v| v.ft_per_in);
+                            s.views.push(ScaleView { name: format!("View {}", s.views.len() + 1), rect, ft_per_in: like });
+                        });
+                    }
+                }
+                (Tool::Line, [a, b]) => known.set(Some([*a, *b])),
+                _ => {}
+            }
+        }
+        Heard::Move { page, id, points } => act.call(Act::Change(page, Change { mark: id, what: What::Edit(MarkEdit { points: Some(points), ..Default::default() }) })),
+        Heard::Pick { id } => picked.set(id),
+        Heard::Measure { points } => js("says", &[length(&scales.peek().unwrap_or_default().views, &points).into()]),
+        Heard::Key { key } => match key.as_str() {
+            "undo" => act.call(Act::Step(true)),
+            "redo" => act.call(Act::Step(false)),
+            "remove" => act.call(Act::Remove),
+            _ => {
+                tool.set(Tool::Select);
+                picked.set(None);
+            }
+        },
+    });
+
+    use_effect(move || {
+        let mut ev = document::eval(&format!("{JS}\nwindow.sesSheet.open('{HOST}', (m) => dioxus.send(m));\nawait new Promise(() => {{}});"));
+        spawn(async move {
+            while let Ok(heard) = ev.recv::<Heard>().await {
+                hear.call(heard);
+            }
+        });
+    });
+
+    // Each effect sends one thing the drawing needs, once it is listening.
+    let on = ready();
+    let size = sheets.pages.get(n as usize - 1).copied().unwrap_or([1.0, 1.0]);
+    let (tile, dpi) = (sheets.tile, sheets.dpi.clone());
+    use_effect(use_reactive!(|on, n| {
+        if on {
+            js("page", &[serde_json::json!({ "page": n, "w": size[0], "h": size[1], "tile": tile, "dpi": dpi })]);
+        }
+    }));
+    use_effect(use_reactive!(|on, n, drawn, loaded| {
+        if on {
+            js("marks", &[n.into(), serde_json::to_value(&drawn).unwrap_or_default(), loaded.into()]);
+        }
+    }));
+    let named: Vec<_> = views.iter().map(|v| serde_json::json!({ "rect": v.rect, "says": format!("{}  {}", v.name, scale::label(v.ft_per_in)) })).collect();
+    use_effect(use_reactive!(|on, n, named| {
+        let _ = n;
+        if on {
+            js("views", &[named.into()]);
+        }
+    }));
+    let (with, ink) = (tool(), color());
+    use_effect(use_reactive!(|on, with, ink| {
+        if on {
+            js("tool", &[with.id().into(), ink.into()]);
+        }
+    }));
+    let chosen = picked().map(|id| id.to_string());
+    use_effect(use_reactive!(|on, n, chosen| {
+        let _ = n;
+        if on {
+            js("pick", &[chosen.into()]);
+        }
+    }));
+
+    let open = picked().and_then(|id| shown.iter().find(|m| m.id == id).cloned());
+    let counted = move |p: u32| match &*counts.read() {
+        Some(Ok(c)) => c.iter().find(|(q, _)| *q == p).map_or(0, |(_, n)| *n),
+        _ => 0,
+    };
+    let mut turn_to = move |p: u32| {
+        picked.set(None);
+        known.set(None);
+        page.set(p);
+    };
+
+    rsx! {
+        style { {CSS} }
+        Page { title: format!("{}, {}", file.doc.title, file.edition.label()), commands: rsx! { SavedChip {} },
+            if let SaveState::Failed(message) = marks.status() {
+                Banner { tone: Tone::Bad, message }
+            }
+            div { class: "sh-tools",
+                Button { small: true, primary: with == Tool::Select, onclick: move |_| tool.set(Tool::Select), "Select" }
+                if can_work {
+                    for kind in Tool::DRAWING {
+                        Button { key: "{kind:?}", small: true, primary: with == Tool::Draw(kind),
+                            onclick: move |_| { picked.set(None); tool.set(Tool::Draw(kind)); }, {kind.label()} }
+                    }
+                    span { class: "gap" }
+                    for (hex, name) in COLORS {
+                        button { key: "{hex}", r#type: "button", class: if color() == hex { "sh-dot on" } else { "sh-dot" }, style: "background:{hex}", title: name, "aria-label": name,
+                            onclick: move |_| color.set(hex.to_string()) }
+                    }
+                    span { class: "gap" }
+                    Button { small: true, disabled: undo.read().is_empty(), onclick: move |_| act.call(Act::Step(true)), "Undo" }
+                    Button { small: true, disabled: redo.read().is_empty(), onclick: move |_| act.call(Act::Step(false)), "Redo" }
+                }
+                span { class: "grow" }
+                Button { small: true, onclick: move |_| js("zoom", &[(1.0 / 1.4).into()]), "−" }
+                Button { small: true, onclick: move |_| js("fit", &[]), "Fit" }
+                Button { small: true, onclick: move |_| js("zoom", &[1.4.into()]), "+" }
+            }
+            div { class: "sh-grid",
+                div { class: "sh-list",
+                    for p in 1..=sheets.pages.len() as u32 {
+                        button { key: "{p}", r#type: "button", class: if p == n { "sh-page on" } else { "sh-page" }, onclick: move |_| turn_to(p),
+                            span { "Sheet {p}" }
+                            if counted(p) > 0 { span { class: "n", title: "Marks on this sheet", "{counted(p)}" } }
+                        }
+                    }
+                }
+                div { id: HOST, class: "sh-view", tabindex: 0 }
+                div { class: "sh-side",
+                    if let Some(m) = open {
+                        MarkPanel { key: "{m.id}", mark: m.clone(), filing, page: n, can_change: can_work,
+                            on_edit: move |e: MarkEdit| act.call(Act::Change(n, Change { mark: m.id, what: What::Edit(e) })),
+                            on_remove: move |_| act.call(Act::Remove) }
+                    }
+                    if let Some(line) = known() {
+                        Calibrate { doc: scales, line, size, on_done: move |_| { known.set(None); tool.set(Tool::Select); } }
+                    }
+                    ScalePanel { key: "scale-{n}", doc: scales, filing, edition, page: n, size, can_work, tool }
+                    h4 { "Marks on this sheet ({shown.len()})" }
+                    if shown.is_empty() {
+                        p { class: "muted", style: "padding: 0 8px", if can_work { "Pick a tool above and draw. Each mark saves by itself." } else { "Nobody has marked this sheet." } }
+                    }
+                    for (m, d) in shown.iter().rev().cloned().zip(drawn.iter().rev().cloned()) {
+                        button { key: "{m.id}", r#type: "button", class: if picked() == Some(m.id) { "sh-row on" } else { "sh-row" },
+                            onclick: move |_| { tool.set(Tool::Select); picked.set(Some(m.id)); js("show", &[m.id.to_string().into()]); },
+                            i { style: "background:{m.shape.color}" }
+                            span { class: "t", {row_words(&d)} br {} span { class: "w", "{d.by} · {stamp(m.made_ms)}" } }
+                        }
+                    }
+                    Removed { marks: removed, can_work,
+                        on_restore: move |mark| act.call(Act::Change(n, Change { mark, what: What::Restore })) }
+                }
+            }
+        }
+    }
+}
+
+enum Act {
+    Change(u32, Change),
+    /// Undo (`true`) or redo.
+    Step(bool),
+    Remove,
+}
+
+fn row_words(d: &Drawn) -> String {
+    let said: Vec<&str> = [d.label.as_str(), d.shape.text.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
+    if said.is_empty() { d.shape.kind.label().to_string() } else { format!("{}: {}", d.shape.kind.label(), said.join(" ")) }
+}
+
+/// Where every mark stands, in words.
+#[component]
+fn SavedChip() -> Element {
+    let outbox = use_outbox();
+    let marks = |n: usize| if n == 1 { "1 change".to_string() } else { format!("{n} changes") };
+    rsx! {
+        match outbox.standing() {
+            Standing::Saved => rsx! { span { class: "save-status ok", "All marks saved" } },
+            Standing::Sending(_) => rsx! { span { class: "save-status muted", "Saving…" } },
+            Standing::Offline(n) if outbox.unkept().is_none() => rsx! { span { class: "save-status warn", "Offline: {marks(n)} kept on this computer, will send" } },
+            Standing::Offline(n) => rsx! { span { class: "save-status bad", "Offline: {marks(n)} not sent. Keep SES open." } },
+            Standing::Refused(n, why) => rsx! {
+                span { class: "save-status bad", title: "{why}", "{marks(n)} not saved: {why}" }
+                Button { small: true, onclick: move |_| outbox.try_again(), "Try again" }
+                Button { small: true, danger: true, onclick: move |_| outbox.drop_refused(), "Discard" }
+            },
+        }
+        if let Some(why) = outbox.unkept() {
+            span { class: "save-status warn", "Could not keep a copy on this computer: {why}" }
+        }
+    }
+}
+
+#[component]
+fn MarkPanel(mark: MarkDto, filing: NodeRef, page: u32, can_change: bool, on_edit: EventHandler<MarkEdit>, on_remove: EventHandler<()>) -> Element {
+    let mut typed = use_signal(|| None::<String>);
+    let mut keys = use_signal(|| 0u32);
+    // Hand over what was typed: after a pause, on leaving the box, and when
+    // another mark is picked.
+    let hand_over = use_callback(move |()| {
+        if let Some(text) = typed.take() {
+            on_edit.call(MarkEdit { text: Some(text), ..Default::default() });
+        }
+    });
+    use_drop(move || hand_over.call(()));
+    let says = typed().unwrap_or_else(|| mark.shape.text.clone());
+    rsx! {
+        h4 { "{mark.shape.kind.label()}" }
+        div { class: "sh-box",
+            p { class: "muted", "Drawn by " PersonName { id: mark.author } " · {stamp(mark.made_ms)}" }
+            if can_change {
+                div { class: "sh-note",
+                    TextEntry { text: says, placeholder: "Write a note", multiline: true,
+                        on_text: move |t: String| {
+                            typed.set(Some(t));
+                            keys += 1;
+                            let now = *keys.peek();
+                            spawn(async move {
+                                ses_ui::sleep(TYPED).await;
+                                if *keys.peek() == now {
+                                    hand_over.call(());
+                                }
+                            });
+                        },
+                        on_commit: move |_| hand_over.call(()) }
+                }
+                div { class: "sh-tools",
+                    for (hex, name) in COLORS {
+                        button { key: "{hex}", r#type: "button", class: if mark.shape.color == hex { "sh-dot on" } else { "sh-dot" }, style: "background:{hex}", title: name, "aria-label": name,
+                            onclick: move |_| on_edit.call(MarkEdit { color: Some(hex.to_string()), ..Default::default() }) }
+                    }
+                    span { class: "grow" }
+                    Button { small: true, danger: true, onclick: move |_| on_remove.call(()), "Remove" }
+                }
+            } else if !mark.shape.text.is_empty() {
+                p { "{mark.shape.text}" }
+            }
+            History { mark: mark.clone(), filing, page, can_change, on_edit }
+        }
+    }
+}

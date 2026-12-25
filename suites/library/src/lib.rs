@@ -10,6 +10,7 @@
 
 pub mod dto;
 pub mod filter;
+pub mod markup;
 mod meta;
 
 #[cfg(feature = "client")]
@@ -46,6 +47,16 @@ pub mod keys {
 
     pub fn offer(id: impl Display) -> String {
         format!("library/offer/{id}")
+    }
+
+    /// The marks on one page of an edition, on a filing.
+    pub fn marks(filing: impl Display, edition: impl Display, page: u32) -> String {
+        format!("library/marks/{filing}/{edition}/{page}")
+    }
+
+    /// The scales of one page of an edition, on a filing.
+    pub fn scales(filing: impl Display, edition: impl Display, page: u32) -> String {
+        format!("library/scales/{filing}/{edition}/{page}")
     }
 }
 
@@ -88,6 +99,16 @@ pub mod kinds {
     pub const VALUE_OF: &str = "value.of";
     /// Use (tail) — thing — product. The thing is sized from the product.
     pub const SIZES: &str = "sizing.uses";
+
+    /// Mark (tail) — filing — edition. Attribute `page` is the page it is on.
+    pub const MARK_ON: &str = "mark.on";
+    /// Mark (tail) — person who drew it.
+    pub const MARK_BY: &str = "mark.by";
+    /// Mark (tail) — person who stored its current version. Relinked with
+    /// each one, so a past version read as of its commit names its own.
+    pub const MARK_LAST: &str = "mark.last";
+    /// A page's scales (tail) — filing — edition. Attribute `page`.
+    pub const SCALES_ON: &str = "scales.on";
 
     /// `ses_system_store` writes this: thing (tail) — project.
     pub const SYSTEM_HAS: &str = "system.has";

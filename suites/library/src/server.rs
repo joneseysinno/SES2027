@@ -1,6 +1,7 @@
 //! Server side of the library: rules, records, and routes.
 
 mod editions;
+mod markup;
 mod offers;
 mod range;
 mod routes;
@@ -35,6 +36,7 @@ pub fn register_documents(docs: &ses_ports::Documents) {
         }])
     });
     docs.register_node(ses_ports::spaces::LIBRARY_OFFER, |n| crate::keys::offer(n));
+    markup::register_documents(docs);
 }
 
 #[cfg(test)]

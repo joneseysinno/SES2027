@@ -72,7 +72,7 @@ const WHEEL_RATE: f64 = 0.0015;
 /// the eye never runs into what it looks at (ADR 0145). 3 ft.
 pub const RADIUS: f64 = 36.0 * ses_units::length::Q_PER_IN as f64;
 /// A press that moves less than this is a click.
-const CLICK_SLOP_PX: f64 = 4.0;
+pub(crate) const CLICK_SLOP_PX: f64 = 4.0;
 
 /// The window's interactive state. Pure: no GPU, no DOM.
 #[derive(Clone, Debug)]
@@ -453,8 +453,8 @@ impl Controls {
             && self.maker.tool == Tool::Look
             && let Some(i) = self.handle_at(px)
         {
-            self.drag = None;
-            self.grab_handle(i);
+            self.drag = Some(Drag::Click { at: px });
+            self.grab_handle(i, px);
             return true;
         }
         self.drag = Some(match (button, mods.shift, mods.alt) {
@@ -520,6 +520,7 @@ impl Controls {
 
     pub fn pointer_up(&mut self, px: (f64, f64)) -> bool {
         if self.drop_handle() {
+            self.drag = None;
             return true;
         }
         let click = matches!(self.drag, Some(Drag::Click { .. }));

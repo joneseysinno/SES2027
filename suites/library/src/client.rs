@@ -66,6 +66,30 @@ pub fn filing(id: impl Display) -> String {
     format!("{BASE}/files/{id}")
 }
 
+/// The marks on a page of an edition. Without one, of the edition the
+/// project is at.
+pub fn marks(filing: impl Display, edition: Option<NodeRef>, page: u32) -> String {
+    let path = format!("{BASE}/files/{filing}/marks/{page}");
+    edition.map_or(path.clone(), |e| format!("{path}?edition={e}"))
+}
+
+pub fn mark_history(filing: impl Display, page: u32, mark: impl Display) -> String {
+    format!("{BASE}/files/{filing}/marks/{page}/{mark}/history")
+}
+
+/// How many marks each marked page of an edition has.
+pub fn mark_counts(filing: impl Display, edition: impl Display) -> String {
+    format!("{BASE}/files/{filing}/marks?edition={edition}")
+}
+
+pub fn scales(filing: impl Display, edition: impl Display, page: u32) -> String {
+    format!("{BASE}/files/{filing}/scales/{page}?edition={edition}")
+}
+
+pub fn written_scales(filing: impl Display, edition: impl Display, page: u32) -> String {
+    format!("{BASE}/files/{filing}/scales/{page}/written?edition={edition}")
+}
+
 pub fn sizing(thing: impl Display) -> String {
     format!("{BASE}/things/{thing}/sizing")
 }

@@ -25,7 +25,9 @@ The read port is `ses_ports::CatalogRead`.
 | 59 `catalog_value` | name, amount, unit | content address of (product, name) |
 | 60 `catalog_use` | the choice | content address of the thing |
 | 89 `library_edition` | number, name, issue date, file name, media type, size, sha256 | content address of (document, the project that made it if one did, sha256) |
-| 90 `library_offer` | a file offered to the shared library, and the answer | allocated |
+| 90 `sheet_mark` | one mark: kind, points, words, color, width, removed | picked at random by the screen |
+| 91 `sheet_scales` | the scaled areas of one page | content address of (filing, edition, page) |
+| 92 `library_offer` | a file offered to the shared library, and the answer | allocated |
 
 Edges, all written by this suite:
 
@@ -44,6 +46,10 @@ Edges, all written by this suite:
 | `product.at` | product, edition | the edition that states it |
 | `product.is` | product, kind (attr `path`) | the kind, when it is one |
 | `value.of` | value, product | one published number |
+| `mark.on` | mark, filing, edition (attr `page`) | the page a mark is on |
+| `mark.by` | mark, person | who drew it |
+| `mark.last` | mark, person | who stored its current version |
+| `scales.on` | scales, filing, edition (attr `page`) | the page the scales are for |
 | `sizing.uses` | use, thing, product | this thing is sized from this product |
 | `offer.by`, `offer.stores` | offer, person or blob | who offered it, and its bytes |
 | `offer.for` | offer, doc | the shared document it is an edition of |
@@ -162,6 +168,28 @@ removing a product are buttons (`Action::run`).
 
 The project's Files page is `/projects/{id}/files`. The office catalog is
 `/library`.
+
+### Marking up a sheet
+
+*Mark up* on a filed PDF opens `/projects/{id}/files/{filing}`
+([ADR 0199](../decisions/0199-marks-are-records-kept-until-stored.md)).
+
+* `suites/library/src/markup.rs`: what a mark, a change and a scale are, and
+  how changes on their way lie over stored marks. Shared by server and screen.
+* `suites/library/src/server/markup.rs`: who may draw, and the records.
+  `GET|POST /api/library/files/{filing}/marks/{page}`; a POST is a list of
+  changes, each answered on its own. `?edition=` says which edition the
+  screen has open; without it, the one the project is at.
+  `GET .../{mark}/history` is every
+  version, with who and when.
+* `suites/library-ui/src/outbox.rs`: keeps each change on disk
+  (`ses_ui::kept`) and sends it until the server answers. Provided above the
+  router.
+* `suites/library-ui/assets/sheet.js`: tiles, pan and zoom, the pointer.
+  `sheet.rs` decides what a stroke becomes.
+* The scales of a page are a `ses_ui::Doc`, `library/scales/{filing}/{edition}/{page}`.
+  The marks are read as `library/marks/{filing}/{edition}/{page}` and never saved
+  through it.
 
 ## What is next
 

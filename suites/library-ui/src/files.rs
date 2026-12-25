@@ -308,6 +308,7 @@ fn BannerMissing() -> Element {
 
 #[component]
 fn FileRow(file: ProjectFile, selected: bool, on_select: EventHandler<()>) -> Element {
+    let project = ses_ui::use_project_scope().map(|p| p()).unwrap_or_default();
     rsx! {
         tr {
             td { "{file.doc.title}" }
@@ -328,6 +329,10 @@ fn FileRow(file: ProjectFile, selected: bool, on_select: EventHandler<()>) -> El
             }
             td { "{size_of(file.edition.byte_len)}" }
             td {
+                if file.edition.media == "application/pdf" {
+                    Link { class: "btn small primary", to: crate::sheet::path(&project, file.filing), "Mark up" }
+                    " "
+                }
                 Button { small: true, primary: selected, onclick: move |_| on_select.call(()),
                     "Details"
                 }
@@ -513,7 +518,7 @@ fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: Eve
             }
             p { class: "muted", "{file.edition.label()} · {file.edition.filename} · {size_of(file.edition.byte_len)}" }
             if let Some(newer) = file.newer.clone() {
-                Banner { tone: Tone::Warn, message: format!("{} is available. This project stays at {} until someone takes it. Members sized from this file keep their numbers until they are chosen again.", newer.label(), file.edition.label()) }
+                Banner { tone: Tone::Warn, message: format!("{} is available. This project stays at {} until someone takes it. Members sized from this file keep their numbers until they are chosen again. Marks stay with the edition they were drawn on.", newer.label(), file.edition.label()) }
                 if can_work {
                     Commands {
                         Button { small: true, primary: true, busy: action.busy(),
