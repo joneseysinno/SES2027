@@ -136,7 +136,7 @@ const fn c(code: &'static str, name: &'static str, tab: Tab, icon: &'static str,
     Cmd { code, name, icon, tip, tab }
 }
 
-pub const CMDS: [Cmd; 53] = [
+pub const CMDS: [Cmd; 59] = [
     c("WA", "Wall", Tab::Build, "M4 8l12-4v13L4 21zM16 4l4 2v13l-4-2M8 7v13M12 5.500v13", "Click its corners; Enter finishes"),
     c("FL", "Floor", Tab::Build, "M2 13l10-5 10 5-10 5zM2 13v3l10 5 10-5v-3", "Click its corners; back on the first closes it"),
     c("RF", "Roof", Tab::Build, "M2 14L12 5l10 9M5 12v7h14v-7", "A gable roof on trusses: click the corners of its walls. Change type has the others"),
@@ -162,6 +162,12 @@ pub const CMDS: [Cmd; 53] = [
     c("UD", "Undo", Tab::Edit, "M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3", "Take back the last change (Ctrl+Z)"),
     c("RD", "Redo", Tab::Edit, "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3", "Put back what was undone (Ctrl+Y)"),
     c("CT", "Change type", Tab::Edit, "M4 8h13M14 5l3 3-3 3M20 16H7M10 13l-3 3 3 3", "What it is made of, its size and its place"),
+    c("MI", "Mirror", Tab::Edit, "M12 3v18M9 7L3 18h6zM15 7l6 11h-6z", "Its image across a wall, a beam or a line you draw: a copy, or moved"),
+    c("AR", "Array", Tab::Edit, "M3 4h5v5H3zM10 4h5v5h-5zM17 4h4v5h-4M3 13h5v5H3zM10 13h5v5h-5zM17 13h4v5h-4", "Copies of it, evenly apart: along it, beside it or up"),
+    c("OF", "Offset", Tab::Edit, "M4 20V8h10M9 20v-7h10M16 4l3 3-3 3", "A copy beside it, a set distance away"),
+    c("AL", "Align", Tab::Edit, "M4 3v18M7 6h13v4H7zM7 14h8v4H7z", "Move it to line up with another: sides or middles"),
+    c("TR", "Trim", Tab::Edit, "M14 3v18M3 12h11M17 12h1M20 12h1", "Cut a wall or beam back to another"),
+    c("EX", "Extend", Tab::Edit, "M20 3v18M3 12h14M13 8l4 4-4 4", "Take a wall or beam on to another"),
     c("DE", "Delete", Tab::Edit, "M5 7h14M9 7V4h6v3M7 7l1 14h8l1-14", "Take what is picked out of the model (Delete key). Undo puts it back"),
     c("VE", "Verify", Tab::Analyze, "M12 2l8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM8 12l3 3 5-6", "It is right: start or link its calc sheet, which sizes it"),
     c("TB", "Take back", Tab::Analyze, "M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 9", "Not verified after all. Its sheets stay"),

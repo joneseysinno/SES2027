@@ -986,6 +986,61 @@ pub struct NewBuilt {
     pub name: String,
 }
 
+/// Which side of what was clicked an edit goes by.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Stop {
+    Near,
+    Middle,
+    Far,
+}
+
+/// What a mirror stands on.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Across {
+    /// The middle of a thing.
+    Thing(String),
+    /// A line between two points, inches in the model's frame. It is taken
+    /// square to the model, the way it mostly runs.
+    Line([[f64; 2]; 2]),
+}
+
+/// Which way copies go, from the way the first of what is copied runs.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Way {
+    Along,
+    Across,
+    Up,
+}
+
+/// One of the usual CAD edits, on what is drawn in the model (ADR 0200).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "edit", rename_all = "snake_case")]
+pub enum Edit {
+    /// `keep`: the first stays, and the image is a copy.
+    Mirror { across: Across, keep: bool },
+    /// `copies` more, each `spacing_in` past the one before (below zero: the
+    /// other way).
+    Array { copies: u32, spacing_in: f64, way: Way },
+    /// Move it level until it lines up with `to`.
+    Align { to: String, by: Stop },
+    /// Cut a run back to `to`. No stop: past what it rests on, or else its
+    /// near face.
+    Trim { to: String, stop: Option<Stop>, shorter: bool },
+    /// Take a run's nearer end on to `to`.
+    Extend { to: String, stop: Option<Stop> },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct EditRequest {
+    pub revision: u64,
+    /// Things and assemblies.
+    pub things: Vec<String>,
+    pub edit: Edit,
+}
+
 /// An engineer verified a drawn thing in the 3D window (ADR 0180).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct VerifiedDto {

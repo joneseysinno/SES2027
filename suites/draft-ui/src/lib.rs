@@ -9,6 +9,7 @@
 
 mod building;
 mod built;
+mod cad;
 mod canvas_view;
 mod commands;
 mod design_panel;

@@ -28,8 +28,9 @@ use suite_draft::dto::{
     ProtoDto, SaveDesign, SaveDrawing,
 };
 
+use crate::cad::{self, EditBar, Editing};
 use crate::built::{self, BringIn, BuiltPanel, ToolBar};
-use crate::commands::{CMDS, Held, Side, Tree, Typed, as_it_stands, at_hand, cmd, letter};
+use crate::commands::{CMDS, Held, Side, Tab, Tree, Typed, as_it_stands, at_hand, cmd, letter};
 use crate::design_panel::DesignPanel;
 use crate::docks::{AllCommands, Checks, CommandDock, DOCKS_CSS, Dock, Finder, Icon, InsideList, LoadPath, Rails, TreeList, Wheel};
 use crate::drawn_panel::{DrawnPanel, PDF_INPUT, Part};
@@ -333,6 +334,9 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let mut walking = use_signal(|| None::<Walking>);
     let mut gather = use_signal(|| None::<Gather>);
     let making = use_action();
+    // An edit that waits for a click or a number.
+    let mut editing = use_signal(|| None::<Editing>);
+    let changing = use_action();
     let mut first = use_signal(|| None::<char>);
     let mut last_run = use_signal(|| None::<&'static str>);
     let mut read_notes = use_signal(Vec::<String>::new);
@@ -403,6 +407,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             said.set(String::new());
             walking.set(None);
             gather.set(None);
+            editing.set(None);
         }
     }
 
@@ -755,6 +760,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         only.set(Vec::new());
         walking.set(None);
         gather.set(None);
+        editing.set(None);
         side.set((*wide.peek()).then_some(Side::What));
         navigator().push(view_path(&project.peek(), DraftView::Design(id)));
     });
@@ -909,7 +915,53 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             None => said.set("That goes with what it is part of. Pick the member or assembly itself".into()),
         }
     });
+    let edit_api = api.clone();
+    let do_edit = use_callback(move |edit: suite_draft::dto::Edit| {
+        let (Some(e), Ok(pid)) = (editing.peek().clone(), project.peek().parse::<NodeRef>()) else { return };
+        if changing.busy() {
+            return;
+        }
+        let api = edit_api.clone();
+        changing.run(async move {
+            saved(pulled).await?;
+            let revision = match &*drawn.peek() { Some(Ok(d)) => d.revision, _ => 0 };
+            let d = client::edit_drawn(&api, pid, &suite_draft::dto::EditRequest { revision, things: vec![e.id], edit }).await?;
+            said.set(d.notes.first().cloned().unwrap_or_default());
+            editing.set(None);
+            refresh.call(());
+            Ok(())
+        });
+    });
+    // While an edit waits for a click, what is clicked is for it, and what
+    // is being edited stays picked.
+    let for_edit = use_callback(move |key: String| -> bool {
+        let Some(e) = editing.peek().clone().filter(Editing::by_click) else { return false };
+        // The window says so too when it is picked again below.
+        if key == e.id {
+            return true;
+        }
+        // Clicks for the mirror line, or one more while it is being done,
+        // pick nothing.
+        let idle = *tool.peek() != "path" && !changing.busy();
+        let to = thing_of(&nest.peek(), &ids.peek(), &key).or_else(|| match &*drawn.peek() {
+            Some(Ok(d)) => d.assemblies.iter().find(|a| a.id == key).map(|a| a.id.clone()),
+            _ => None,
+        });
+        if !idle {
+        } else if let Some(edit) = to.filter(|to| *to != e.id).and_then(|to| e.clicked(to)) {
+            do_edit.call(edit);
+        } else if !key.is_empty() {
+            said.set("Click another wall, beam or thing that is drawn".into());
+        }
+        let there = if no_node.call(e.id.clone()) { String::new() } else { e.id };
+        let lit = serde_json::to_string(&there).unwrap_or_default();
+        document::eval(&win_js(&format!("pick({lit})")));
+        true
+    });
     let pick = use_callback(move |key: String| {
+        if for_edit.call(key.clone()) {
+            return;
+        }
         // An assembly has no node of its own in the picture: nothing there is
         // picked, and what is in it is lit.
         let there = if no_node.call(key.clone()) { String::new() } else { key.clone() };
@@ -942,6 +994,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             let alone = walking.peek().as_ref().is_some_and(|w| w.alone);
             pick.call(String::new());
             gather.set(None);
+            editing.set(None);
             walking.set(Some(Walking { system, path, at: 0, alone }));
             Ok(())
         });
@@ -1064,6 +1117,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             ("LA", joins.is_some() && model_now.systems.iter().any(|s| s.id == ses_ports::SystemFunction::lateral())),
             ("FO", !model_now.systems.is_empty()),
             ("DE", held != Held::Nothing),
+            ("MI", joins.is_some() && held != Held::Pulled),
+            ("AR", (t.is_some() || joins.is_some()) && held != Held::Pulled),
+            ("OF", joins.is_some() && held != Held::Pulled),
+            ("AL", joins.is_some() && held != Held::Pulled),
+            ("TR", t.is_some_and(|t| t.can_join && t.built.is_none())),
+            ("EX", t.is_some_and(|t| t.can_join && t.built.is_none())),
             ("YE", unchecked),
             ("NO", unchecked),
             ("HI", held != Held::Nothing || !only().is_empty()),
@@ -1088,6 +1147,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         }
         l.extend([("PT", tool() == "point"), ("PF", tool() == "profile"), ("ND", nodes_on()), ("HI", !only().is_empty())].into_iter().filter(|c| c.1).map(|c| c.0));
         l.extend([("FO", walking().is_some()), ("MA", gather().is_some_and(|g| g.like.is_none())), ("NS", gather().is_some_and(|g| g.like.is_some()))].into_iter().filter(|c| c.1).map(|c| c.0));
+        l.extend(editing().map(|e| e.code));
         if let Some(t) = &joins {
             use ses_ports::SystemFunction;
             l.extend([("BE", SystemFunction::bearing()), ("LA", SystemFunction::lateral())].into_iter().filter(|(_, f)| t.systems.contains(f)).map(|c| c.0));
@@ -1132,6 +1192,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         }
         last_run.set(Some(code));
         said.set(String::new());
+        // Looking around does not end an edit that waits for a click.
+        if c.tab != Tab::View {
+            editing.set(None);
+        }
         let Ok(pid) = project.peek().parse::<NodeRef>() else { return };
         let api = run_api.clone();
         let id = run_thing.as_ref().map(|t| t.id.clone()).unwrap_or_default();
@@ -1183,6 +1247,14 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             }
         }
         match code {
+            c if cad::is_edit(c) => {
+                let what = run_thing.as_ref().map(|t| (t.id.clone(), t.name.clone())).or(run_joins.as_ref().map(|s| (s.id.clone(), s.name.clone())));
+                let Some((id, name)) = what else { return };
+                walking.set(None);
+                gather.set(None);
+                changing.clear();
+                editing.set(Some(Editing::new(code, id, name)));
+            }
             "BR" => bringing.set(true),
             "DR" | "WN" => {
                 shelf.set(Shelf::Assemblies);
@@ -1490,6 +1562,14 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             structural.set(false);
         }
         "again" => {
+            let waits = editing.peek().clone().filter(|e| !e.by_click());
+            if let Some(e) = waits {
+                match e.typed() {
+                    Ok(edit) => do_edit.call(edit),
+                    Err(why) => said.set(why),
+                }
+                return;
+            }
             let last = *last_run.peek();
             if let Some(c) = last {
                 run.call(c);
@@ -1507,6 +1587,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         "leave" => {
             walking.set(None);
             gather.set(None);
+            editing.set(None);
         }
         "wide" => wide.set(true),
         "narrow" => {
@@ -1782,6 +1863,9 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                     };
                                     // The picture has no node for a picked assembly,
                                     // so it says nothing is picked whatever is done.
+                                    if for_edit.call(key.clone()) {
+                                        continue;
+                                    }
                                     let kept = key.is_empty() && *source.peek() == Source::Drawn && no_node.call(picked.peek().clone());
                                     if *picked.peek() != key && !kept {
                                         gathered.call(key.clone());
@@ -1831,6 +1915,13 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                         refresh.call(());
                                         continue;
                                     }
+                                    let line = editing.peek().as_ref().and_then(|e| e.drew(&m));
+                                    if let Some(edit) = line {
+                                        document::eval(&win_js("set_tool('look')"));
+                                        tool.set("look".into());
+                                        do_edit.call(edit);
+                                        continue;
+                                    }
                                     match draw_request(&m, drawing.peek().clone(), rev) {
                                         Ok(body) => {
                                             let Ok(pid) = project.peek().parse::<NodeRef>() else { continue };
@@ -1871,7 +1962,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                     div { class: "dw3-said", "{said}" }
                 }
                 if docked {
-                    div { class: "dk-err", {action.error()} {reader.error()} if gather().is_some() { {making.error()} } }
+                    div { class: "dk-err", {action.error()} {reader.error()} if gather().is_some() { {making.error()} } if editing().is_some() { {changing.error()} } }
                 }
                 if in_model {
                     input { id: PDF_INPUT, r#type: "file", accept: crate::scan::overlay::ACCEPT, multiple: true, style: "display:none", onchange: move |e| read_files.call(e.files()) }
@@ -2072,6 +2163,21 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                             on_change: move |g| gather.set(Some(g)),
                             on_make: make,
                             on_close: move |_| gather.set(None),
+                        }
+                    } else if let Some(e) = editing() {
+                        EditBar {
+                            busy: changing.busy(), edit: e.clone(),
+                            on_change: move |e| editing.set(Some(e)),
+                            on_make: move |_| match e.typed() {
+                                Ok(edit) => do_edit.call(edit),
+                                Err(why) => said.set(why),
+                            },
+                            on_line: move |_| {
+                                document::eval(&win_js("set_tool('line')"));
+                                tool.set("path".into());
+                                said.set("Click two points for the mirror line. Esc ends.".into());
+                            },
+                            on_close: move |_| editing.set(None),
                         }
                     } else if let Some(w) = walking() {
                         FollowBar {
