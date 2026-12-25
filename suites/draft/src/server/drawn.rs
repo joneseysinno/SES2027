@@ -252,6 +252,7 @@ impl DraftService {
                 verified: verified.remove(&t.id),
                 corners: corners.walls.remove(t.id.as_str()).map(|(said, _)| said),
                 check: corners.parts.remove(t.id.as_str()),
+                built: self.built_of(&saved.model, t),
             });
         }
         let junctions = self.junctions_of(project, &sub)?;
@@ -294,6 +295,8 @@ impl DraftService {
         let q = ses_units::length::Q_PER_IN as f64;
         drawn::handles::handles(body, pose)
             .into_iter()
+            // Its own document says how long it is.
+            .filter(|h| h.name == "move" || !drawn::is_built(t.kind.as_str()))
             .map(|h| HandleDto {
                 name: h.name.to_string(),
                 at_in: h.at.map(|v| v / q),
@@ -690,7 +693,8 @@ impl DraftService {
             // On the face of the thing it was started on, or free on a
             // work plane anywhere, placed off the model (ADR 0099).
             // A piece of a drawn thing (a stud of a wall) stands for the thing.
-            let started = body.on.split('#').next().unwrap_or_default().to_string();
+            // So does a part of what has its own document.
+            let started = body.on.split(['#', '/']).next().unwrap_or_default().to_string();
             let sub = drawn::sub_model(&saved.model, &model);
             let free = started.is_empty();
             let mut on = if free { model.clone() } else { ThingId::new(started.clone()) };
@@ -1494,6 +1498,9 @@ impl DraftService {
                 pl.turn = turn % 4;
             }
             if let Some(l) = body.length_in {
+                if drawn::is_built(t.kind.as_str()) {
+                    return Err(bad(format!("Go inside {} to change its sizes", t.name)));
+                }
                 if !(l.is_finite() && l > 0.0) {
                     return Err(bad("A length must be more than zero"));
                 }
@@ -1528,13 +1535,15 @@ impl DraftService {
             return Err(SesError::Conflict(format!("The model changed since you opened it (revision {} is newer than {revision}). Reload.", saved.revision)));
         }
         let mut gone: Vec<ThingId> = Vec::new();
+        // What was brought in has a document from before: it goes back there.
+        let mut back: Vec<ThingId> = Vec::new();
         for thing in things {
             let id = ThingId::new(thing.as_str());
             let t = saved.model.get(&id).ok_or_else(|| bad(format!("{thing} is not in this project")))?;
             if matches!(t.kind.as_str(), MODEL | LEVEL) {
                 return Err(bad("Levels and the model itself are not deleted here"));
             }
-            gone.push(id);
+            if super::built::was_brought(t) { back.push(id) } else { gone.push(id) }
             if let Ok(node) = thing.parse::<NodeRef>() {
                 for j in protos::connections_at(graph, node)? {
                     gone.push(ThingId::new(j.conn.to_string()));
@@ -1557,10 +1566,14 @@ impl DraftService {
         // Links to what went go too (a floor that bore on a deleted wall
         // now bears on nothing there; ADR 0110).
         for t in &mut model.things {
-            t.rels.retain(|r| !gone.contains(&r.to));
+            t.rels.retain(|r| !gone.contains(&r.to) && !back.contains(&r.to));
+            if back.contains(&t.id) {
+                super::built::take_out(t, saved.root.clone());
+            }
         }
         drawn::openings::note(&mut model);
         let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
+        self.leave_groups(&back)?;
         self.drawn_of(project, &done)
     }
 
@@ -1826,6 +1839,7 @@ impl DraftService {
         for (wall, (_, laid)) in self.corners_of(project, &sub, &solved)?.walls {
             crate::scene::add_corners(&mut scene, &wall, &laid);
         }
+        self.add_built(&mut scene, &saved.model, &sub);
         Ok(scene)
     }
 }

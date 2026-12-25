@@ -422,6 +422,20 @@ impl DraftService {
         })
     }
 
+    /// Out of every system and assembly.
+    pub(super) fn leave_groups(&self, things: &[ses_system::ThingId]) -> SesResult<()> {
+        let mut ops = Vec::new();
+        for n in things.iter().filter_map(|t| t.as_str().parse::<NodeRef>().ok()) {
+            for kind in [kinds::IN_SYSTEM, kinds::IN_ASSEMBLY] {
+                ops.extend(self.graph.edges_at(&n, Some(kind))?.into_iter().map(|e| Op::Unlink(e.id)));
+            }
+        }
+        if !ops.is_empty() {
+            self.graph.apply(ops)?;
+        }
+        Ok(())
+    }
+
     /// Delete drawn things, and assemblies with every drawn thing in them.
     /// Pulled pieces in one stay: they are deleted in their drawing.
     pub fn delete_drawn(&self, p: &Principal, project: NodeRef, body: DeleteDrawn) -> SesResult<DrawnDto> {

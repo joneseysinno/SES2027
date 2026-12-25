@@ -38,6 +38,9 @@ pub struct AssemblySummary {
     #[serde(default)]
     pub starter: Option<String>,
     pub updated_at: i64,
+    /// It is in the project's 3D model (ADR 0196).
+    #[serde(default)]
+    pub in_model: bool,
 }
 
 /// An assembly with its fields: the record of truth.
@@ -273,6 +276,9 @@ pub struct DesignSummary {
     pub parts: usize,
     pub revision: u32,
     pub updated_at: i64,
+    /// It is in the project's 3D model (ADR 0196).
+    #[serde(default)]
+    pub in_model: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -308,6 +314,9 @@ pub struct DrawingSummary {
     pub pieces: usize,
     pub revision: u32,
     pub updated_at: i64,
+    /// Its shapes are in the project's 3D model (ADR 0196).
+    #[serde(default)]
+    pub in_model: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -944,6 +953,37 @@ pub struct DrawnThingDto {
     /// What its shear wall check says of it, when it is a wood wall.
     #[serde(default)]
     pub check: Option<UpliftFromDto>,
+    /// The document that says what is in it, when it has its own (ADR 0196).
+    #[serde(default)]
+    pub built: Option<BuiltDto>,
+}
+
+/// A thing of the model with a document of its own.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct BuiltDto {
+    /// The design, or the field assembly when it was `measured`.
+    pub id: NodeRef,
+    pub parts: usize,
+    pub measured: bool,
+    /// Quarter turns where it stands.
+    #[serde(default)]
+    pub turn: u8,
+}
+
+/// Bring a design, a loose drawing or a field assembly into the 3D model.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Bring {
+    pub revision: u64,
+    pub id: NodeRef,
+}
+
+/// Start an assembly in the model that is built part by part. No name: it
+/// is given one.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NewBuilt {
+    pub revision: u64,
+    #[serde(default)]
+    pub name: String,
 }
 
 /// An engineer verified a drawn thing in the 3D window (ADR 0180).

@@ -50,6 +50,21 @@ Rules:
 | Two fingers | `hung::PINCH_JS` on the sheet and on the canvas; `win.pinch(x0, y0, x1, y1, apart)`, `Controls::pinch` |
 | Bring the model up to the check | `DraftService::propose_scan`: a find that was corrected is drawn again (edge attribute `as` says what it was drawn as), a verified one is left and named in the notes |
 
+## Assemblies built part by part (ADR 0196)
+
+What is made with Block, Rod, Sketch, Member, Hole, Relate and Place is an
+assembly in the model with a document of its own (`Design`). The commands are
+in `commands.rs`, their tools and panels in `built.rs`. Inside one the path is
+`design-{id}`: the same window and docks, over that document alone.
+
+| Do | Where |
+|---|---|
+| Start one in the model | `POST /projects/{id}/drawn/built` (`Service::new_built`) |
+| Bring in a design, loose drawing or field assembly | `POST /projects/{id}/drawn/bring` (`Service::bring`); command `BR` |
+| Draw it where its box stands | `Service::add_built`; its parts' keys are `<thing>/<mark>` |
+| Keep the box round it | `built::fit`, from every save of its document |
+| Whether a kind has its own document | `drawn::is_built` |
+
 ## Structural sheets from the model (ADR 0192)
 
 | Need | Use |

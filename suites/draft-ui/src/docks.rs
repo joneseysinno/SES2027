@@ -32,7 +32,8 @@ pub(crate) const DOCKS_CSS: &str = r#"
 .dk-top .name { font-weight: 600; font-size: 14px; text-shadow: 0 1px 3px #000; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .dk-top .crumb { background: rgba(240,181,69,.16); border: 1px solid rgba(240,181,69,.55); border-radius: 12px; padding: 0 4px 0 12px; height: 40px; display: flex; align-items: center; gap: 4px; color: #ffd98d; white-space: nowrap; min-width: 0; }
 .dk-top .crumb span { overflow: hidden; text-overflow: ellipsis; }
-.dk-top .crumb button { height: 32px; background: none; }
+.dk-top .crumb { min-width: 0; }
+.dk-top .crumb button { height: 32px; background: none; flex: none; }
 .dk-rail { position: absolute; top: 50%; transform: translateY(-50%); display: grid; gap: 8px; z-index: 5; }
 .dk-rail.l { left: 10px; } .dk-rail.r { right: 10px; }
 .dk-rail button { position: relative; width: 48px; height: 48px; padding: 0; border-radius: 14px; border: 1px solid transparent; background: rgba(24,28,35,.42); color: #e9eef5; display: grid; place-items: center; opacity: .82; cursor: pointer; transition: opacity .15s, background .15s; }
@@ -136,6 +137,11 @@ pub(crate) const DOCKS_CSS: &str = r#"
 .dk-find li button kbd { font: inherit; color: var(--soft); }
 .dk-find li button.on, .dk-find li button:hover { background: rgba(240,181,69,.2); }
 .dk-find li button:disabled { opacity: .45; }
+.dk-bring { padding: 4px 14px 14px; max-height: calc(100% - 150px); overflow: auto; }
+.dk-bring h3 { margin: 10px 0 2px; font-size: 16px; } .dk-bring p { margin: 2px 0 6px; color: var(--soft); line-height: 1.45; } .dk-bring h4 { margin: 12px 0 2px; font-size: 12px; font-weight: 500; color: var(--soft); }
+.dk-bring .bring { display: flex; gap: 6px; align-items: center; padding: 4px 0; }
+.dk-bring .bring span { flex: 1; min-width: 0; display: grid; } .dk-bring .bring b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dk-bring .bring i { font-style: normal; color: var(--soft); }
+.dk-bring .dw-chip { min-height: 34px; color: inherit; background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.18); } .dk-bring .dw-chip.on { background: var(--hot); border-color: var(--hot); color: #17191d; }
 @media (max-width: 839px) {
   .dk-dock { gap: 4px; width: calc(100% - 16px); max-width: none; }
   .dk-cmd { min-width: 0; flex: 1; font-size: 12px; padding: 0 1px; }
@@ -153,6 +159,7 @@ pub(crate) const DOCKS_CSS: &str = r#"
   .dk-box.l { width: auto; right: 8px; } .dk-box.r { width: auto; left: 8px; }
   .dk-sheet { left: 0; right: 0; bottom: 0; width: 100%; transform: none; border-radius: 18px 18px 0 0; max-height: 80%; }
   .dk-top .name { max-width: 110px; }
+  .dk-top .save-status.ok { display: none; }
 }
 @media (pointer: coarse) { .dk-rail .tip { display: none; } .dk-row { align-items: center; } .dk-row, .dk-grp > button { min-height: 42px; } .dk-box .dw-chip { min-height: 38px; } }
 "#;

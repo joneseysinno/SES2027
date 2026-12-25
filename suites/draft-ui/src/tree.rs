@@ -51,11 +51,12 @@ pub fn DraftTree(project: ReadSignal<String>, current: ReadSignal<String>) -> El
         // seismic sheets read it until they read the model.
         TreeLeaf { to: format!("{base}/parts"), label: "Building sizes, typed".to_string(), depth: 1, current: here.clone() }
 
+        // What is in the model is listed there (ADR 0196).
         match &*designs.read() {
-            Some(Ok(l)) if l.is_empty() => rsx! {},
+            Some(Ok(l)) if l.iter().all(|d| d.in_model) => rsx! {},
             Some(Ok(l)) => rsx! {
-                TreeGroup { label: "Designs (3D)" }
-                for d in l.iter() {
+                TreeGroup { label: "Designs not in the model" }
+                for d in l.iter().filter(|d| !d.in_model) {
                     TreeLeaf {
                         key: "{d.id}",
                         to: to(DraftView::Design(d.id)),
@@ -71,10 +72,10 @@ pub fn DraftTree(project: ReadSignal<String>, current: ReadSignal<String>) -> El
 
         // Drawings made before the model held them; each can be put in it.
         match &*drawings.read() {
-            Some(Ok(l)) if l.is_empty() => rsx! {},
+            Some(Ok(l)) if l.iter().all(|d| d.in_model) => rsx! {},
             Some(Ok(l)) => rsx! {
-                TreeGroup { label: "Loose drawings (3D)" }
-                for d in l.iter() {
+                TreeGroup { label: "Loose drawings" }
+                for d in l.iter().filter(|d| !d.in_model) {
                     TreeLeaf {
                         key: "{d.id}",
                         to: to(DraftView::Drawing(d.id)),

@@ -32,6 +32,15 @@ pub const MODEL: &str = "model";
 /// The kind of a level: a datum whose top face is at its elevation.
 pub const LEVEL: &str = "level";
 
+/// The kind of a thing that shows a field assembly in the model.
+pub const MEASURED: &str = "field-assembly";
+
+/// Whether things of `kind` have a document of their own that says what is
+/// in them (ADR 0196). The model holds each as one thing.
+pub fn is_built(kind: &str) -> bool {
+    matches!(kind, crate::design::things::KIND | MEASURED)
+}
+
 /// Whether a drawn thing can be in a bearing or lateral system (ADR 0144):
 /// an assembly or a member can. The connections between them, openings and
 /// what fills or covers them cannot.
@@ -108,18 +117,22 @@ pub fn elevation_of(t: &Thing) -> Length {
 }
 
 /// The model thing and everything inside it, on its own: the model is
-/// the one thing that sits where the system starts.
+/// the one thing that sits where the system starts. What has a document of
+/// its own ([`is_built`]) is in it as one thing, without its parts.
 pub fn sub_model(model: &Model, root: &ThingId) -> Model {
     let mut keep: Vec<ThingId> = vec![root.clone()];
     let mut i = 0;
     while i < keep.len() {
         let at = keep[i].clone();
+        i += 1;
+        if at != *root && model.get(&at).is_some_and(|t| is_built(t.kind.as_str())) {
+            continue;
+        }
         for t in &model.things {
             if t.parent.as_ref() == Some(&at) && !keep.contains(&t.id) {
                 keep.push(t.id.clone());
             }
         }
-        i += 1;
     }
     let mut things: Vec<Thing> = model
         .things

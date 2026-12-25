@@ -246,7 +246,7 @@ impl DraftService {
 
     /// The project, the design's thing and the project's system. A design
     /// node from before step 4 opens the thing it was moved to.
-    fn open_design(&self, p: &Principal, id: NodeRef) -> SesResult<(NodeRef, ThingId, Saved)> {
+    pub(super) fn open_design(&self, p: &Principal, id: NodeRef) -> SesResult<(NodeRef, ThingId, Saved)> {
         let (project, moved) = if id.space == spaces::DESIGN.id {
             (self.load_design(id)?.project, Some(id.to_string()))
         } else if id.space == spaces::SYSTEM_THING.id {
@@ -314,6 +314,7 @@ impl DraftService {
                     .count(),
                 revision: revision_of(t),
                 updated_at: stamp(t, UPDATED_AT),
+                in_model: t.place.is_some(),
             });
         }
         out.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
@@ -350,6 +351,7 @@ impl DraftService {
                 root = Some(ThingId::new("new:project"));
             }
             let root = root.expect("made above");
+            let mut was = None;
             let (me, keep, mut top_props) = match id {
                 Some(id) => {
                     let top = model
@@ -365,6 +367,7 @@ impl DraftService {
                     }
                     let keep = things::marks(id, &model);
                     let props = top.props.clone();
+                    was = Some(top.clone());
                     model
                         .things
                         .retain(|t| !(model_within(&saved.model, &t.id, id)));
@@ -376,10 +379,14 @@ impl DraftService {
             for (key, value) in stamps {
                 top_props.insert(key.to_string(), value.clone());
             }
-            for key in [MOVED_FROM, CREATED_AT, UPDATED_AT, REVISION] {
-                if let Some(v) = top_props.get(key) {
-                    fresh[0].props.insert(key.to_string(), v.clone());
-                }
+            // What the model says of it is not the design's to change.
+            for (key, v) in top_props.iter().filter(|(k, _)| *k != "units" && !k.starts_with("value.")) {
+                fresh[0].props.insert(key.clone(), v.clone());
+            }
+            if let Some(was) = was.filter(|t| t.place.is_some()) {
+                let top = &mut fresh[0];
+                (top.parent, top.place, top.rels, top.body) = (was.parent, was.place, was.rels, was.body);
+                super::built::fit(top, &design.scene(&design.solve()));
             }
             let at = model.things.len();
             model.things.extend(fresh);
@@ -462,17 +469,22 @@ impl DraftService {
             d.name = d.name.trim().to_string();
         }
         let next = body.revision + 1;
-        let (id, saved) = self.write_design(
-            p,
-            project,
-            Some(&thing),
-            Some(body.revision),
-            &d,
-            &[
-                (REVISION, next.to_string()),
-                (UPDATED_AT, now_ms().to_string()),
-            ],
-        )?;
+        let in_model = top.place.is_some();
+        let stamps = [(REVISION, next.to_string()), (UPDATED_AT, now_ms().to_string())];
+        let write = || self.write_design(p, project, Some(&thing), Some(body.revision), &d, &stamps);
+        let (id, saved) = if in_model {
+            // One of the model's edits, so it is undone in its turn.
+            let mut done = None;
+            self.journaled(p, project, || {
+                let w = write()?;
+                let model = self.drawn_of(project, &w.1);
+                done = Some(w);
+                model
+            })?;
+            done.ok_or_else(|| SesError::Internal("the design was not saved".into()))?
+        } else {
+            write()?
+        };
         self.design_dto(p, project, &id, &saved)
     }
 
@@ -487,6 +499,9 @@ impl DraftService {
                 return Ok(());
             };
             let name = top.name.clone();
+            if top.place.is_some() {
+                return Err(super::built::still_shown(&name));
+            }
             let mut model = saved.model.clone();
             model
                 .things
@@ -623,6 +638,14 @@ fn node_of(id: &ThingId) -> SesResult<NodeRef> {
     id.as_str()
         .parse()
         .map_err(|_| SesError::Internal(format!("{id} is not a node")))
+}
+
+/// What a design's thing starts with.
+pub(super) fn stamp_new(t: &mut Thing) {
+    let now = now_ms().to_string();
+    for (k, v) in [(REVISION, "1".to_string()), (CREATED_AT, now.clone()), (UPDATED_AT, now)] {
+        t.props.insert(k.into(), v);
+    }
 }
 
 fn revision_of(t: &Thing) -> u32 {

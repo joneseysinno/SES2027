@@ -124,6 +124,10 @@ design save reloads the system, replaces that design's things and saves.
 If another design saved at the same moment, the save is retried. It is
 refused only when this design moved.
 
+A design in the 3D model has a place and the model as its parent. The model
+holds it as one thing (`drawn::sub_model` stops there), with a box round its
+parts (ADR 0196). Saving it keeps its place, links, systems and assembly.
+
 On start, `DraftService::move_designs` copies each older design into its
 project's system. The old nodes stay, and the new design records
 `moved_from`. An old design id still opens the moved design, and a second

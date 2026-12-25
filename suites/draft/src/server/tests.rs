@@ -4615,3 +4615,190 @@ fn a_picture_is_read_as_a_plan_and_laid_over_a_set() {
     let over = w.draft.overlay_scan(&dft, set.summary.id, "arch.pdf", &cad, width(None)).unwrap();
     assert!(over.plans[0].mismatches.iter().any(|m| m.what.contains("6\" further west")), "{:?}", over.plans[0].mismatches);
 }
+
+/// ADR 0196: what has a document of its own comes into the model as one
+/// assembly, whole.
+mod built {
+    use super::*;
+    use crate::design::{Axis, Body, Design, Face, Part, Repeat, Value};
+    use ses_ports::SystemFunction;
+
+    /// A plate with a formula for its thickness, and a repeated lug on it
+    /// that hangs over its low side: its low corner is not its zero.
+    fn lug() -> Design {
+        let mut d = Design { name: "Lug".into(), ..Default::default() };
+        d.values.push(Value { name: "t".into(), formula: "3/4\"".into() });
+        let part = |id: &str, x: &str, y: &str, z: &str| Part {
+            id: id.into(),
+            name: id.into(),
+            role: String::new(),
+            material: String::new(),
+            group: None,
+            body: Body::Block { x: x.into(), y: y.into(), z: z.into() },
+            holes: vec![],
+            place: None,
+            repeat: None,
+            rels: vec![],
+        };
+        d.parts.push(part("P1", "24\"", "8\"", "t"));
+        let mut lug = part("P2", "2\"", "4\"", "t * 8");
+        lug.place = Some(crate::design::Place { on: "P1".into(), face: Face::Top, at: ["-3\"".into(), "1\"".into()], gap: String::new(), turn: 0, flip: false, locked: false, source: Default::default() });
+        lug.repeat = Some(Repeat { count: 3, spacing: "6\"".into(), along: Axis::X, skip: vec![] });
+        d.parts.push(lug);
+        d
+    }
+
+    /// The parts of `of` in the model, relative to its first one.
+    fn seen(s: &ses_view::Scene, of: &str) -> Vec<(String, [i64; 3])> {
+        let l: Vec<_> = s.nodes.iter().filter_map(|n| Some((n.key.strip_prefix(&format!("{of}/"))?.to_string(), n.frame.pos.q().to_array().map(|v| v.round() as i64)))).collect();
+        let zero = l.iter().find(|n| n.0.starts_with("P1")).unwrap().1;
+        l.into_iter().map(|(k, p)| (k, [0, 1, 2].map(|i| p[i] - zero[i]))).collect()
+    }
+
+    fn at(s: &ses_view::Scene, key: &str) -> [i64; 3] {
+        s.nodes.iter().find(|n| n.key == key).unwrap().frame.pos.q().to_array().map(|v| v.round() as i64)
+    }
+
+    fn kinds(w: &World) {
+        ses_system::import_seeds(&*w.graph).unwrap();
+        ses_system_store::protos::seed(&*w.graph).unwrap();
+    }
+
+    #[test]
+    fn a_design_comes_into_the_model_whole() {
+        let w = world();
+        kinds(&w);
+        let (eng, dft, project) = job(&w);
+        let made = w.draft.create_design(&dft, project, NewDesign { name: "Lug".into(), metric: false }).unwrap();
+        let made = w.draft.save_design(&dft, made.id, SaveDesign { revision: made.revision, design: lug() }).unwrap();
+        let alone = made.design.scene(&made.design.solve());
+        assert!(!w.draft.list_designs(&eng, project).unwrap()[0].in_model);
+
+        // Into a project with no model yet: it makes the model.
+        let d = w.draft.drawn_model(&dft, project).unwrap();
+        let d = w.draft.bring(&dft, project, Bring { revision: d.revision, id: made.id }).unwrap();
+        assert_eq!((d.levels.len(), d.things.len()), (1, 1), "one thing, not its parts");
+        let id = d.things[0].id.clone();
+        assert_eq!(d.things[0].built, Some(BuiltDto { id: made.id, parts: 2, measured: false, turn: 0 }));
+        assert!(d.things[0].can_join);
+        assert_eq!(d.things[0].handles.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(), ["move"]);
+        assert!(w.draft.list_designs(&eng, project).unwrap()[0].in_model);
+        assert!(w.draft.bring(&dft, project, Bring { revision: d.revision, id: made.id }).is_err(), "once");
+
+        // The same document, and the same picture where its box stands.
+        assert_eq!(w.draft.get_design(&eng, made.id).unwrap().design, made.design);
+        let s = w.draft.drawn_scene(&dft, project).unwrap();
+        let zero = alone.nodes.iter().find(|n| n.key.starts_with("P1")).unwrap().frame.pos.q();
+        let own: Vec<_> = alone.nodes.iter().map(|n| (n.key.clone(), (n.frame.pos.q() - zero).to_array().map(|v| v.round() as i64))).collect();
+        assert_eq!(seen(&s, &id), own);
+        assert!(s.nodes.iter().find(|n| n.key == id).unwrap().pieces.is_empty(), "the box is not drawn");
+
+        // It moves and joins like anything drawn.
+        let first = s.nodes.iter().find(|n| n.key.starts_with(&format!("{id}/P1"))).unwrap().key.clone();
+        let was = at(&s, &first);
+        let d = w.draft.place_thing(&dft, project, &id, PlaceRequest { revision: d.revision, at_in: Some([120.0, 60.0]), length_in: None, turn: Some(1) }).unwrap();
+        assert!(w.draft.place_thing(&dft, project, &id, PlaceRequest { revision: d.revision, at_in: None, length_in: Some(9.0), turn: None }).is_err());
+        let d = w.draft.set_system(&dft, project, SetSystemRequest { revision: d.revision, things: vec![id.clone()], function: SystemFunction::bearing(), on: true }).unwrap();
+        assert_eq!(d.things[0].systems, [SystemFunction::bearing()]);
+        let there = at(&w.draft.drawn_scene(&dft, project).unwrap(), &first);
+        assert_ne!(there, was);
+
+        // Changed inside, on its low side: its plate stays where it stood,
+        // it is still in its system, and undo takes the change back.
+        let now = w.draft.get_design(&dft, made.id).unwrap();
+        let mut more = now.design.clone();
+        more.parts[1].place.as_mut().unwrap().at = ["-9\"".into(), "-5\"".into()];
+        let saved = w.draft.save_design(&dft, made.id, SaveDesign { revision: now.revision, design: more.clone() }).unwrap();
+        assert_eq!(saved.design, more);
+        assert_eq!(at(&w.draft.drawn_scene(&dft, project).unwrap(), &first), there);
+        let d = w.draft.drawn_model(&dft, project).unwrap();
+        assert_eq!(d.things[0].systems, [SystemFunction::bearing()]);
+        let d = w.draft.undo(&dft, project).unwrap();
+        assert_eq!(w.draft.get_design(&eng, made.id).unwrap().design, now.design);
+        assert_eq!(at(&w.draft.drawn_scene(&dft, project).unwrap(), &first), there);
+
+        // Deleted from the model it is only out of it, as it was before.
+        let d = w.draft.delete_thing(&dft, project, &id, d.revision).unwrap();
+        assert!(d.things.is_empty());
+        assert_eq!(w.draft.get_design(&eng, made.id).unwrap().design, now.design);
+        assert!(!w.draft.list_designs(&eng, project).unwrap()[0].in_model);
+        let d = w.draft.undo(&dft, project).unwrap();
+        assert_eq!(d.things[0].systems, [SystemFunction::bearing()]);
+        let d = w.draft.redo(&dft, project).unwrap();
+        let d = w.draft.bring(&dft, project, Bring { revision: d.revision, id: made.id }).unwrap();
+        assert!(d.things[0].systems.is_empty(), "in nothing when it comes again");
+    }
+
+    #[test]
+    fn one_started_in_the_model_is_drawn_in_and_deleted_with_it() {
+        let w = world();
+        kinds(&w);
+        let (_, dft, project) = job(&w);
+        let d = w.draft.drawn_model(&dft, project).unwrap();
+        let d = w.draft.new_built(&dft, project, NewBuilt { revision: d.revision, name: String::new() }).unwrap();
+        assert_eq!(d.things[0].name, "Built assembly 1");
+        let b = d.things[0].built.unwrap();
+        assert_eq!(b.parts, 0);
+        w.draft.drawn_scene(&dft, project).unwrap();
+        let made = w.draft.get_design(&dft, b.id).unwrap();
+        w.draft.save_design(&dft, b.id, SaveDesign { revision: made.revision, design: Design { name: "Bracket".into(), ..lug() } }).unwrap();
+        let d = w.draft.drawn_model(&dft, project).unwrap();
+        assert_eq!((d.things[0].name.as_str(), d.things[0].built.unwrap().parts), ("Bracket", 2));
+        // The next stands clear of it.
+        let d = w.draft.new_built(&dft, project, NewBuilt { revision: d.revision, name: "Second".into() }).unwrap();
+        assert_eq!(d.things.len(), 2);
+        let d = w.draft.delete_thing(&dft, project, &b.id.to_string(), d.revision).unwrap();
+        assert_eq!(d.things.len(), 1);
+        assert_eq!(w.draft.list_designs(&dft, project).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_field_assembly_is_shown_in_the_model_and_follows_its_record() {
+        let w = world();
+        kinds(&w);
+        let (eng, dft, project) = job(&w);
+        let a = w.draft.create(&dft, project, NewAssembly { starter: Some(crate::starters::ALL[0].key.into()), assembly: None, name: Some("Bar".into()) }).unwrap();
+        let d = w.draft.drawn_model(&dft, project).unwrap();
+        let d = w.draft.bring(&dft, project, Bring { revision: d.revision, id: a.summary.id }).unwrap();
+        let t = d.things[0].clone();
+        assert_eq!((t.name.as_str(), t.built.unwrap().measured, t.built.unwrap().id), ("Bar", true, a.summary.id));
+        assert!(w.draft.list(&eng, project).unwrap()[0].in_model);
+        let s = w.draft.drawn_scene(&dft, project).unwrap();
+        let alone = crate::scene::from_assembly(&a.assembly);
+        assert_eq!(s.nodes.iter().filter(|n| n.key.starts_with(&format!("{}/", t.id))).count(), alone.nodes.len());
+        let mut more = a.assembly.clone();
+        more.name = "Long bar".into();
+        w.draft.save(&dft, a.summary.id, SaveAssembly { revision: a.summary.revision, assembly: more }).unwrap();
+        let d = w.draft.drawn_model(&dft, project).unwrap();
+        assert_eq!(d.things[0].name, "Long bar");
+        w.draft.delete_thing(&dft, project, &t.id, d.revision).unwrap();
+        let l = w.draft.list(&eng, project).unwrap();
+        assert!(l.len() == 1 && !l[0].in_model, "the record itself stays");
+    }
+
+    #[test]
+    fn a_loose_drawing_comes_in_as_an_assembly_of_its_shapes() {
+        use ses_draw::{Drawing, Piece, Shape};
+        use ses_units::Length;
+        let w = world();
+        kinds(&w);
+        let (_, dft, project) = job(&w);
+        let mut drawing = Drawing::default();
+        drawing.add(Piece { id: 0, on: None, over: None, at: [Length::ZERO; 2], kept: [None; 2], upto: None, pins: [false; 3], lay: None, shape: Shape::Named("W10x22".into()), pull: Length::feet(9) });
+        let loose = w.draft.create_drawing(&dft, project, NewDrawing { name: "Mock".into() }).unwrap();
+        let d = w.draft.drawn_model(&dft, project).unwrap();
+        assert!(w.draft.bring(&dft, project, Bring { revision: d.revision, id: loose.id }).is_err(), "nothing in it");
+        w.draft.save_drawing(&dft, loose.id, SaveDrawing { revision: loose.revision, name: loose.name.clone(), drawing: drawing.clone() }).unwrap();
+        let d = w.draft.bring(&dft, project, Bring { revision: d.revision, id: loose.id }).unwrap();
+        assert_eq!((d.pieces.len(), d.assemblies[0].name.as_str()), (1, "Mock"));
+        assert_eq!(d.pieces[0].part_of.as_deref(), Some(d.assemblies[0].id.as_str()));
+        let one = |w: &World| w.draft.list_drawings(&dft, project).unwrap().into_iter().find(|x| x.id == loose.id).unwrap();
+        assert!(one(&w).in_model);
+        assert!(w.draft.bring(&dft, project, Bring { revision: d.revision, id: loose.id }).is_err(), "once");
+        // Its shapes taken out of the model again, it can come back in.
+        let model = w.draft.model_drawing(&dft, project).unwrap();
+        w.draft.save_drawing(&dft, model.id, SaveDrawing { revision: model.revision, name: model.name, drawing: Drawing::default() }).unwrap();
+        assert!(!one(&w).in_model);
+        assert_eq!(w.draft.get_drawing(&dft, loose.id).unwrap().drawing.pieces.len(), 1);
+    }
+}
