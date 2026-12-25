@@ -48,7 +48,8 @@ impl DraftService {
         self.edit_access(p, project)?;
         let before = self.system().snapshot(p, project, &OWNED)?;
         let groups = self.keep_groups(project)?;
-        let mut out = self.sheets_follow(p, project, edit()?)?;
+        let done = self.take_alike(p, project, edit()?)?;
+        let mut out = self.sheets_follow(p, project, done)?;
         let after = self.system().load(p, project)?.revision;
         if after != before.revision {
             let mut all = self.journals.lock().expect("journal lock");
@@ -65,6 +66,23 @@ impl DraftService {
         }
         (out.undo, out.redo) = self.steps(p, project);
         Ok(out)
+    }
+
+    /// Run an edit of several steps: when one fails, what the others did is
+    /// put back.
+    pub(super) fn all_or_none(&self, p: &Principal, project: NodeRef, edit: impl FnOnce() -> SesResult<DrawnDto>) -> SesResult<DrawnDto> {
+        let _guard = self.graph.command();
+        let before = self.system().snapshot(p, project, &OWNED)?;
+        let groups = self.keep_groups(project)?;
+        let done = edit();
+        if done.is_err() {
+            let now = self.system().revision(project)?;
+            if now != before.revision {
+                self.restore_groups(project, &groups)?;
+                self.system().restore(p, project, now, &before, &OWNED)?;
+            }
+        }
+        done
     }
 
     /// Take back this person's last edit to the project.
