@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use ses_ui::{
     Button, Commands, EmptyState, EngineerInput, Page, Pod, Table, TextEntry, reload, show,
-    use_action, use_api, use_doc, use_get, use_principal,
+    use_action, use_api, use_doc, use_doc_store, use_get, use_principal,
 };
 
 use suite_library::client;
@@ -20,13 +20,25 @@ use crate::pick::{FilePicker, SetFiles, use_picked};
 pub fn LibraryPage() -> Element {
     let api = use_api();
     let action = use_action();
-    let docs = use_get::<Vec<DocDto>>(|| client::docs(""));
+    // Anyone's change to the library shows here.
+    let store = use_doc_store();
+    let heard = move || store.heard(keys::DOCS);
+    let docs = use_get::<Vec<DocDto>>({
+        let heard = heard.clone();
+        move || {
+            let _ = heard();
+            client::docs("")
+        }
+    });
     let mut title = use_signal(String::new);
     let mut tags = use_signal(String::new);
     let mut query = use_signal(String::new);
     let picked = use_picked();
     let mut edition = use_signal(String::new);
-    let offers = use_get::<Vec<OfferDto>>(client::offers);
+    let offers = use_get::<Vec<OfferDto>>(move || {
+        let _ = heard();
+        client::offers()
+    });
     let keeper = use_principal().keeps_library();
     let mut open = use_signal(|| None::<ses_ports::NodeRef>);
 

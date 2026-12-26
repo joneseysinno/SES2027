@@ -11,6 +11,7 @@
 pub mod dto;
 pub mod filetype;
 pub mod filter;
+pub mod folder;
 pub mod live;
 pub mod markup;
 mod meta;
@@ -46,6 +47,14 @@ pub mod keys {
         format!("library/symbol/{id}")
     }
 
+    /// The list of a project's files: which there are, and what it says of them.
+    pub fn files(project: impl Display) -> String {
+        format!("library/files/{project}")
+    }
+
+    /// The list of the office's documents.
+    pub const DOCS: &str = "library/docs";
+
     pub fn doc(id: impl Display) -> String {
         format!("library/doc/{id}")
     }
@@ -71,7 +80,8 @@ pub mod keys {
 
 /// Relationship kinds this suite writes. Other suites may read them.
 pub mod kinds {
-    /// Filing (tail) — project — document.
+    /// Filing (tail) — project — document. `folder` says where on the project
+    /// the file sits; absent, in none.
     pub const FILED: &str = "file.on";
     /// Filing (tail) — the edition of its document the project is fixed to.
     pub const FILED_AT: &str = "file.at";

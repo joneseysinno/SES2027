@@ -251,6 +251,15 @@ pub(super) fn clean_path(raw: &str) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
+/// A folder of a project, as [`clean_path`] writes it. Blank: none.
+pub(super) fn clean_folder(raw: &str) -> Result<String, String> {
+    let parts: Vec<&str> = raw.split(['/', '\\']).map(str::trim).filter(|part| !part.is_empty()).collect();
+    if parts.is_empty() {
+        return Ok(String::new());
+    }
+    clean_path(&parts.join("/")).map_err(|_| format!("\"{}\" cannot be a folder here", raw.trim()))
+}
+
 /// The places of a set's files, cleaned, the main file's first.
 pub(super) fn clean_paths<'a>(raw: impl Iterator<Item = &'a str>) -> Result<Vec<String>, String> {
     let mut seen = std::collections::BTreeSet::new();
