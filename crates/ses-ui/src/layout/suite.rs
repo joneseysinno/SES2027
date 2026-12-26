@@ -17,15 +17,13 @@ pub fn Suite(
     #[props(default)] docked: bool,
     children: Element,
 ) -> Element {
-    let mut menu = use_signal(|| false);
-    // Going to another page closes the tree that led there.
+    // The page the menu was opened on, so going to another one closes it at
+    // once, before that page is drawn.
+    let mut opened_on = use_signal(|| None::<String>);
     let path = use_route_path();
-    use_effect(use_reactive!(|path| {
-        let _ = path;
-        menu.set(false);
-    }));
+    let menu = rail && !docked && opened_on.read().as_deref() == Some(path.as_str());
     let mut class = String::from("suite");
-    for (on, name) in [(drawn, " drawn"), (rail, " rail"), (rail && !docked && menu(), " menu"), (rail && docked, " docked")] {
+    for (on, name) in [(drawn, " drawn"), (rail, " rail"), (menu, " menu"), (rail && docked, " docked")] {
         if on {
             class.push_str(name);
         }
@@ -41,7 +39,7 @@ pub fn Suite(
                             "aria-label": "Menu",
                             "aria-expanded": "{menu}",
                             title: "This project's other screens",
-                            onclick: move |_| menu.toggle(),
+                            onclick: move |_| opened_on.set((!menu).then(|| path.clone())),
                             Icon { name: "menu", size: 22 }
                         }
                     }
@@ -49,8 +47,8 @@ pub fn Suite(
                         {ribbon}
                     }
                 }
-                if menu() && !docked {
-                    button { r#type: "button", class: "rail-veil", "aria-label": "Close the menu", onclick: move |_| menu.set(false) }
+                if menu {
+                    button { r#type: "button", class: "rail-veil", "aria-label": "Close the menu", onclick: move |_| opened_on.set(None) }
                 }
             } else if let Some(ribbon) = ribbon {
                 {ribbon}
