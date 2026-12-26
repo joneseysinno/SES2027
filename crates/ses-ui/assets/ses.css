@@ -441,7 +441,7 @@ input, select, textarea {
   font: inherit; background: #fff; color: var(--text);
 }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--focus-ring); border-color: var(--accent); }
-input[type=checkbox] { width: auto; }
+input[type=checkbox], input[type=radio] { width: auto; }
 textarea { min-height: 70px; resize: vertical; }
 .inline-check { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .commands .inline-check { margin: 0; }
