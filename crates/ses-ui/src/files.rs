@@ -32,7 +32,6 @@ pub async fn read_piece(file: &dioxus::html::FileData, offset: u64, len: usize) 
     read_at(&file.path(), offset, len).map_err(|e| format!("Could not read {}: {e}", file.name()))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_at(path: &Path, offset: u64, len: usize) -> std::io::Result<Vec<u8>> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let mut from = std::fs::File::open(path)?;
@@ -40,6 +39,19 @@ fn read_at(path: &Path, offset: u64, len: usize) -> std::io::Result<Vec<u8>> {
     let mut out = Vec::with_capacity(len);
     from.take(len as u64).read_to_end(&mut out)?;
     Ok(out)
+}
+
+/// `len` bytes of a file on this computer, from `offset`.
+pub fn read_path(path: &Path, offset: u64, len: usize) -> Result<Vec<u8>, String> {
+    read_at(path, offset, len).map_err(|e| format!("Could not read {}: {e}", path.display()))
+}
+
+/// How large a file is and when it was last written, in Unix milliseconds.
+/// `None`: it is not there.
+pub fn look(path: &Path) -> Option<(u64, i64)> {
+    let about = std::fs::metadata(path).ok()?;
+    let at = about.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some((about.len(), at.as_millis() as i64))
 }
 
 /// The browser hands a file over whole.
@@ -154,9 +166,7 @@ pub fn save_and_open(folder: &str, name: &str, bytes: &[u8]) -> Result<PathBuf, 
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     let path = save_beside(&dir, &safe_name(name), bytes)?;
-    // Any kind of file can be in the library. One that would run is shown in
-    // its folder, for the person to decide.
-    open(if is_program(&path) { &dir } else { &path })?;
+    open_file(&path)?;
     Ok(path)
 }
 
@@ -165,12 +175,44 @@ pub fn save_and_open(folder: &str, name: &str, bytes: &[u8]) -> Result<PathBuf, 
 /// very files is used as it is; one where any was changed is left alone, and
 /// `name (2)` is made. Returns the path of the first.
 pub fn save_set_and_open(folder: &str, name: &str, files: &[(String, Vec<u8>)]) -> Result<PathBuf, String> {
-    let path = save_set(&documents(folder), &safe_name(name), files)?;
-    open(if is_program(&path) { path.parent().unwrap_or(&path) } else { &path })?;
+    let path = save_set(&documents(folder), &safe_name(name), files, true)?.1;
+    open_file(&path)?;
     Ok(path)
 }
 
-fn save_set(base: &Path, name: &str, files: &[(String, Vec<u8>)]) -> Result<PathBuf, String> {
+/// Open a file in its program. Any kind of file can be in the library: one
+/// that would run is shown in its folder, for the person to decide.
+pub fn open_file(path: &Path) -> Result<(), String> {
+    open(if is_program(path) { path.parent().unwrap_or(path) } else { path })
+}
+
+/// Write files that someone is about to change to a folder that only they are
+/// in, below `Documents/SES Files/Editing`. Returns the folder.
+pub fn place_to_edit(name: &str, files: &[(String, Vec<u8>)]) -> Result<PathBuf, String> {
+    let name = safe_name(name);
+    // Windows drops these at the end of a name.
+    let name = name.trim_end_matches(['.', ' ']);
+    let base = documents("SES Files").join("Editing");
+    Ok(save_set(&base, if name.is_empty() { "File" } else { name }, files, false)?.0)
+}
+
+/// Remove these files from `dir`, and the folders that are empty then. What
+/// else is in there stays, and so does a file that is open on Windows.
+pub fn clear_away<'a>(dir: &Path, places: impl Iterator<Item = &'a str>) {
+    for place in places.filter_map(place_in_set) {
+        let _ = std::fs::remove_file(dir.join(&place));
+        // The last of these is `dir` itself.
+        for up in place.ancestors().skip(1) {
+            if std::fs::remove_dir(dir.join(up)).is_err() {
+                break;
+            }
+        }
+    }
+}
+
+/// The folder and the first file. `again`: a folder that holds these very
+/// files is used as it is.
+fn save_set(base: &Path, name: &str, files: &[(String, Vec<u8>)], again: bool) -> Result<(PathBuf, PathBuf), String> {
     let mut places = Vec::with_capacity(files.len());
     for (path, bytes) in files {
         places.push((place_in_set(path).ok_or_else(|| format!("\"{path}\" is not a place for a file"))?, bytes));
@@ -187,7 +229,7 @@ fn save_set(base: &Path, name: &str, files: &[(String, Vec<u8>)]) -> Result<Path
                     std::fs::File::create_new(&to)?.write_all(bytes)
                 };
                 return match places.iter().try_for_each(write) {
-                    Ok(()) => Ok(dir.join(main)),
+                    Ok(()) => Ok((dir.clone(), dir.join(main))),
                     Err(e) => {
                         let _ = std::fs::remove_dir_all(&dir);
                         Err(format!("Could not save {}: {e}", dir.display()))
@@ -195,8 +237,8 @@ fn save_set(base: &Path, name: &str, files: &[(String, Vec<u8>)]) -> Result<Path
                 };
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                if places.iter().all(|(place, bytes)| std::fs::read(dir.join(place)).is_ok_and(|held| held == **bytes)) {
-                    return Ok(dir.join(main));
+                if again && places.iter().all(|(place, bytes)| std::fs::read(dir.join(place)).is_ok_and(|held| held == **bytes)) {
+                    return Ok((dir.clone(), dir.join(main)));
                 }
             }
             Err(e) => return Err(format!("Could not create {}: {e}", dir.display())),
@@ -346,7 +388,7 @@ mod tests {
     fn a_set_keeps_its_folders_and_a_changed_one_is_left_alone() {
         let base = std::env::temp_dir().join(format!("ses-set-{}", std::process::id()));
         let set = [("Plans/S-1.dwg".to_string(), b"main".to_vec()), ("Refs/Gitter \u{e4}.dwg".to_string(), b"grid".to_vec())];
-        let save = |set: &[(String, Vec<u8>)]| save_set(&base, "S-1 - A", set);
+        let save = |set: &[(String, Vec<u8>)]| save_set(&base, "S-1 - A", set, true).map(|(_, main)| main);
         assert_eq!(save(&set).unwrap(), base.join("S-1 - A/Plans/S-1.dwg"));
         assert_eq!(std::fs::read(base.join("S-1 - A/Refs/Gitter \u{e4}.dwg")).unwrap(), b"grid");
         assert_eq!(save(&set).unwrap(), base.join("S-1 - A/Plans/S-1.dwg"));
@@ -356,6 +398,16 @@ mod tests {
         for bad in ["../x.dwg", "/etc/x", "a//b", "C:/x", "a\\..\\b", ""] {
             assert!(save(&[(bad.to_string(), vec![1])]).is_err(), "{bad}");
         }
+        // To be edited, it is never a folder that was there.
+        let (mine, main) = save_set(&base, "S-1 - A", &set, false).unwrap();
+        assert_eq!(main, base.join("S-1 - A (3)/Plans/S-1.dwg"));
+        let places = || set.iter().map(|(path, _)| path.as_str());
+        std::fs::write(mine.join("Refs/plot.log"), b"x").unwrap();
+        clear_away(&mine, places());
+        assert!(!mine.join("Plans").exists() && mine.join("Refs/plot.log").exists());
+        std::fs::remove_file(mine.join("Refs/plot.log")).unwrap();
+        clear_away(&base.join("S-1 - A (2)"), places());
+        assert!(!base.join("S-1 - A (2)").exists() && base.join("S-1 - A").exists());
         std::fs::remove_dir_all(&base).unwrap();
     }
 

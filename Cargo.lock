@@ -6964,6 +6964,7 @@ dependencies = [
  "ses-units",
  "sha2",
  "suite-library",
+ "tokio",
 ]
 
 [[package]]
