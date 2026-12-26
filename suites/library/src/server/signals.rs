@@ -30,8 +30,8 @@ impl SignalSource for LibraryService {
             };
             let have: Vec<String> = d.tags.iter().chain(&f.tags).cloned().collect();
             if tags_match(&have, &need) {
-                // The filing's own version: a new filing is a new record, and
-                // a document's bytes never change.
+                // The filing's own version: it goes up when the project takes
+                // another edition, and an edition's bytes never change.
                 let version = self.graph.version(&filing)?;
                 proof.push(Proof { node: filing, version, title: d.title });
             }
@@ -55,8 +55,8 @@ impl SignalSource for LibraryService {
         Ok(self.graph.get_record::<DocNode>(&doc)?.map(|d| d.title))
     }
 
-    /// Every file on the project, drawing sets among them. A document's bytes
-    /// never change, so a new revision of a drawing is a new file here.
+    /// Every file on the project, drawing sets among them. A new edition
+    /// of one is a new version of its filing.
     fn pieces(&self, project: NodeRef) -> SesResult<Vec<Piece>> {
         let filed = self.read(project, FILED, "")?;
         let mut out = Vec::new();

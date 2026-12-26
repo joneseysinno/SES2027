@@ -31,15 +31,19 @@ pub enum Role {
     Accountant,
     #[n(4)]
     Billing,
+    /// Looks after the shared document library (ADR 0203).
+    #[n(5)]
+    Librarian,
 }
 
 impl Role {
-    pub const ALL: [Role; 5] = [
+    pub const ALL: [Role; 6] = [
         Role::Admin,
         Role::Engineer,
         Role::Drafter,
         Role::Accountant,
         Role::Billing,
+        Role::Librarian,
     ];
 
     pub fn label(self) -> &'static str {
@@ -49,6 +53,7 @@ impl Role {
             Role::Drafter => "Drafter",
             Role::Accountant => "Accountant",
             Role::Billing => "Billing",
+            Role::Librarian => "Library keeper",
         }
     }
 }
@@ -73,6 +78,11 @@ impl Principal {
 
     pub fn is_admin(&self) -> bool {
         self.has(Role::Admin)
+    }
+
+    /// Change the shared document library. Everyone else offers changes.
+    pub fn keeps_library(&self) -> bool {
+        self.has_any(&[Role::Admin, Role::Librarian])
     }
 
     /// Accountant and billing see every project's commercial data.

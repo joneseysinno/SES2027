@@ -23,8 +23,26 @@ const BATCH: usize = 200;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Item {
     filing: NodeRef,
+    /// The edition drawn on. Not in one kept by an older SES: the server
+    /// takes the one the project is at.
+    #[serde(default)]
+    edition: Option<NodeRef>,
     page: u32,
     change: Change,
+}
+
+impl Item {
+    fn on(&self, sheet: &Sheet) -> bool {
+        (self.filing, self.edition, self.page) == (sheet.filing, Some(sheet.edition), sheet.page)
+    }
+}
+
+/// One page of one edition of a filing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Sheet {
+    pub filing: NodeRef,
+    pub edition: NodeRef,
+    pub page: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -104,7 +122,7 @@ fn left_over(kept: Option<&Kept>) -> Vec<Sending> {
 fn next_batch(items: &[Sending]) -> Vec<Sending> {
     let mut waiting = items.iter().filter(|s| s.state == State::Waiting);
     let Some(first) = waiting.next() else { return vec![] };
-    let same = |s: &&Sending| (s.item.filing, s.item.page) == (first.item.filing, first.item.page);
+    let same = |s: &&Sending| (s.item.filing, s.item.edition, s.item.page) == (first.item.filing, first.item.edition, first.item.page);
     std::iter::once(first).chain(waiting.filter(same)).take(BATCH).cloned().collect()
 }
 
@@ -112,7 +130,7 @@ fn next_batch(items: &[Sending]) -> Vec<Sending> {
 async fn send_some(api: &ApiClient, items: &mut Signal<Vec<Sending>>, mut offline: Signal<bool>, kept: CopyValue<Option<Kept>>) -> bool {
     let batch = next_batch(&items.peek());
     let Some(first) = batch.first() else { return false };
-    let path = client::marks(first.item.filing, first.item.page);
+    let path = client::marks(first.item.filing, first.item.edition, first.item.page);
     let changes: Vec<&Change> = batch.iter().map(|s| &s.item.change).collect();
     let states: Vec<State> = match api.post::<_, Changed>(&path, &changes).await {
         Ok(done) => {
@@ -146,12 +164,12 @@ async fn send_some(api: &ApiClient, items: &mut Signal<Vec<Sending>>, mut offlin
 
 impl Outbox {
     /// Keep a change on this computer and send it.
-    pub fn send(&self, filing: NodeRef, page: u32, change: Change) {
+    pub fn send(&self, sheet: Sheet, change: Change) {
         // Names sort in the order the changes were made.
         let mut last = self.last;
         let at = (now_ms() * 1000).max(*last.peek() + 1);
         last.set(at);
-        let sending = Sending { name: format!("{at:020}-{:08x}", rand::random::<u32>()), item: Item { filing, page, change }, state: State::Waiting };
+        let sending = Sending { name: format!("{at:020}-{:08x}", rand::random::<u32>()), item: Item { filing: sheet.filing, edition: Some(sheet.edition), page: sheet.page, change }, state: State::Waiting };
         let written = match (self.kept.peek().as_ref(), serde_json::to_vec(&sending.item)) {
             (Some(k), Ok(bytes)) => k.put(&sending.name, &bytes).map_err(|e| e.to_string()),
             (None, _) => Err("there is no folder for it".into()),
@@ -168,18 +186,18 @@ impl Outbox {
     }
 
     /// The page as this person should see it now.
-    pub fn over(&self, filing: NodeRef, page: u32, stored: &[MarkDto], revision: u64) -> Vec<MarkDto> {
+    pub fn over(&self, sheet: Sheet, stored: &[MarkDto], revision: u64) -> Vec<MarkDto> {
         let items = self.items.read();
         let waiting = items
             .iter()
-            .filter(|s| (s.item.filing, s.item.page) == (filing, page) && !matches!(s.state, State::Landed(r) if r <= revision))
+            .filter(|s| s.item.on(&sheet) && !matches!(s.state, State::Landed(r) if r <= revision))
             .map(|s| &s.item.change);
         lay_over(stored, waiting, *self.me.peek(), now_ms())
     }
 
     /// The page was read at `revision`: forget what it already has.
-    pub fn settle(&self, filing: NodeRef, page: u32, revision: u64) {
-        let old = |s: &Sending| (s.item.filing, s.item.page) == (filing, page) && matches!(s.state, State::Landed(r) if r <= revision);
+    pub fn settle(&self, sheet: Sheet, revision: u64) {
+        let old = |s: &Sending| s.item.on(&sheet) && matches!(s.state, State::Landed(r) if r <= revision);
         if self.items.peek().iter().any(old) {
             let mut items = self.items;
             items.with_mut(|all| all.retain(|s| !old(s)));
@@ -237,7 +255,7 @@ mod tests {
     fn a_batch_is_one_page_in_the_order_drawn() {
         let s = |name: &str, page, state| Sending {
             name: name.into(),
-            item: Item { filing: NodeRef::new(57, 1), page, change: Change { mark: NodeRef::new(90, 1), what: What::Remove } },
+            item: Item { filing: NodeRef::new(57, 1), edition: None, page, change: Change { mark: NodeRef::new(90, 1), what: What::Remove } },
             state,
         };
         let items = [s("a", 1, State::Landed(3)), s("b", 2, State::Waiting), s("c", 1, State::Waiting), s("d", 2, State::Refused("no".into())), s("e", 2, State::Waiting)];
