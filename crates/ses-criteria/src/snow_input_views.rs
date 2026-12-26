@@ -232,12 +232,13 @@ fn roof(i: usize, r: &SnowRoof, b: &Block, pods: &[SheetPod]) -> Vec<View> {
         }
         items.push(dim("parapet-w", [span - w, low], [span, low], -step, format!("drift {} psf over {} ft", fmt(pd), fmt(w)), None));
     }
-    // What the choices come to: each word is its box's.
+    // What the choices come to: each word is its box's. They keep clear of
+    // the right end, where the screen puts its Open button.
     let under = low - step * 2.6;
     for (k, x, text, input) in [
         ("ce", 0.05, format!("Ce {}", fmt(ce)), if r.ce.is_some() { "ce" } else { "exposure" }),
-        ("ct", 0.5, format!("Ct {}", fmt(ct)), if r.ct.is_some() { "ct" } else { "thermal" }),
-        ("cs", 0.95, format!("Cs {}", fmt(cs)), "surface"),
+        ("ct", 0.38, format!("Ct {}", fmt(ct)), if r.ct.is_some() { "ct" } else { "thermal" }),
+        ("cs", 0.7, format!("Cs {}", fmt(cs)), "surface"),
     ] {
         items.push(label(k, [span * x, under], text, Some(&at(input))));
     }

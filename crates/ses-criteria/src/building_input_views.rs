@@ -142,6 +142,7 @@ fn deck(c: &DesignCriteria, id: &str, name: &str) -> View {
         items.push(Item::Arrow { id: format!("push-{k}"), at: [x, deep + 1.0], dir: [0.0, -5.0], text: if k == 0 { "load".into() } else { String::new() }, input: None });
         loads.insert(format!("push-{k}"), LoadKind::Seismic);
     }
+    items.push(label("share", [mid, -10.0], "what each wall takes", None));
     let title = match kind.as_str() {
         "flexible" => "sags between walls, so each wall takes the load beside it",
         "rigid" => "moves and turns as one piece, so the stiffest wall takes the most",

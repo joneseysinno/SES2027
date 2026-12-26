@@ -1116,7 +1116,7 @@ fn roof_card(save: ProjectCriteriaSave, generation: Signal<u64>, i: usize, roof:
             num1(b.run_ft())
         ))
     }));
-    let from = |v: Option<String>, fallback: &str| v.map(|s| format!("{s} (drawing)")).unwrap_or_else(|| fallback.to_string());
+    let from = |v: Option<String>, fallback: &str| v.map(|s| format!("{s} drawn")).unwrap_or_else(|| fallback.to_string());
     let shape = match (roof.shape, &drawn) {
         (Some(f), _) => shape_id(f).to_string(),
         (None, Some(_)) => "drawing".into(),
@@ -1216,9 +1216,9 @@ fn roof_card(save: ProjectCriteriaSave, generation: Signal<u64>, i: usize, roof:
                     }
                     At { path: at("r_value"), lit,
                         EngineerInput {
-                            label: "Roof R-value", unit: "ft² h °F/Btu", value: roof.r_value, optional: true,
+                            label: "Roof R-value", value: roof.r_value, optional: true,
                             placeholder: if r_needed { "enter".to_string() } else { "not needed".to_string() },
-                            summary: "Thermal resistance of the roof (insulation and assembly). ASCE 7-22 heated roofs: sets Ct (Table 7.3-3; more insulation, colder roof, more snow). ASCE 7-16 warm roofs: R of 30 or more (20 if ventilated) allows the slippery line and removes the ice dam load. Blank counts as poorly insulated for ice dams and as the most insulated row for 7-22 Ct, the safe side of each.",
+                            summary: "Thermal resistance of the roof (insulation and assembly), ft² h °F/Btu. ASCE 7-22 heated roofs: sets Ct (Table 7.3-3; more insulation, colder roof, more snow). ASCE 7-16 warm roofs: R of 30 or more (20 if ventilated) allows the slippery line and removes the ice dam load. Blank counts as poorly insulated for ice dams and as the most insulated row for 7-22 Ct, the safe side of each.",
                             refs: vec![Citation::new("ASCE 7", "7.4.1", "Warm roof slope factor")],
                             uses: save.uses(&at("r_value")),
                             on_value: move |v: Option<f64>| change(Box::new(move |r| r.r_value = v)),
@@ -1267,7 +1267,7 @@ fn roof_card(save: ProjectCriteriaSave, generation: Signal<u64>, i: usize, roof:
                     At { path: at("ct"), lit,
                         EngineerInput {
                             label: "Ct (typed)", value: roof.ct, optional: true,
-                            placeholder: "from thermal condition",
+                            placeholder: "from above",
                             summary: "Typed, it wins over the thermal condition.",
                             uses: save.uses(&at("ct")),
                             on_value: move |v: Option<f64>| change(Box::new(move |r| r.ct = v)),
@@ -1276,7 +1276,7 @@ fn roof_card(save: ProjectCriteriaSave, generation: Signal<u64>, i: usize, roof:
                     At { path: at("ce"), lit,
                         EngineerInput {
                             label: "Ce (typed)", value: roof.ce, optional: true,
-                            placeholder: "from exposure",
+                            placeholder: "from above",
                             summary: "Typed, it wins over the exposure.",
                             uses: save.uses(&at("ce")),
                             on_value: move |v: Option<f64>| change(Box::new(move |r| r.ce = v)),
