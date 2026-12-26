@@ -4,7 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ses_ports::{NodeRef, Principal, SesResult, SystemFunction, WallChecks};
+use ses_criteria::parts::drawn::DrawnShape;
+use ses_ports::{NodeRef, Principal, SesError, SesResult, SystemFunction, WallChecks};
 
 use super::{AnalysisService, walls};
 use crate::dto::{StartedChecksDto, SystemCheckDto, SystemDto, SystemThingDto};
@@ -23,6 +24,14 @@ fn about(method: &str) -> Option<SystemFunction> {
 }
 
 impl AnalysisService {
+    /// What is drawn in the 3D model that the building's sizes can be read
+    /// from (ADR 0218); empty when nothing is.
+    pub fn drawn_shape(&self, p: &Principal, project: NodeRef) -> SesResult<DrawnShape> {
+        self.check_project_access(p, project, false)?;
+        let Some(json) = self.shapes.shape(project)? else { return Ok(DrawnShape::default()) };
+        serde_json::from_value(json).map_err(|e| SesError::Internal(format!("the drawn shape could not be read: {e}")))
+    }
+
     pub fn systems(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<SystemDto>> {
         // Listing the runs also checks that this person may see the project.
         let mut checks: BTreeMap<NodeRef, (Option<SystemFunction>, SystemCheckDto)> = BTreeMap::new();

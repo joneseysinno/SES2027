@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::geometry::{Axis, Block, RoofForm, Side, shared_edge};
 
+pub mod drawn;
 pub mod edit;
 pub mod framing;
 pub mod plan_import;
