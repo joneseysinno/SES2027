@@ -21,6 +21,7 @@ ses-shapes = { workspace = true }
 ses-hardware = { workspace = true }
 ses-draw = { workspace = true }
 ses-view = { workspace = true }
+glam = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "router", "document"] }

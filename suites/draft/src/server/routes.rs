@@ -57,9 +57,13 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/assemblies/new", post(new_assembly))
         .route("/projects/{id}/drawn/assemblies/move", post(move_into_assembly))
         .route("/projects/{id}/drawn/named/{node}", post(change_named))
+        .route("/projects/{id}/drawn/named/{node}/takes", post(system_takes))
         .route("/projects/{id}/drawn/delete", post(delete_drawn))
+        .route("/projects/{id}/drawn/several", post(edit_several))
+        .route("/projects/{id}/drawn/several/shared", post(several))
         .route("/projects/{id}/drawn/bring", post(bring))
         .route("/projects/{id}/drawn/built", post(new_built))
+        .route("/projects/{id}/drawn/edit", post(edit_drawn))
         .route("/projects/{id}/drawn/follow", get(follow_system))
         .route("/projects/{id}/drawn/things/{thing}", get(thing_props))
         .route("/projects/{id}/drawn/things/{thing}/values", post(set_thing_values))
@@ -644,8 +648,25 @@ async fn change_named(
     blocking(s, move |svc| svc.change_named(&p, project, node, body)).await
 }
 
+async fn system_takes(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, node)): Path<(NodeRef, NodeRef)>,
+    Json(body): Json<crate::dto::SystemTakes>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.system_takes(&p, project, node, body)).await
+}
+
 async fn delete_drawn(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::DeleteDrawn>) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.delete_drawn(&p, project, body)).await
+}
+
+async fn several(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<Several>) -> Result<Json<SeveralDto>, SesError> {
+    blocking(s, move |svc| svc.several(&p, project, body)).await
+}
+
+async fn edit_several(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<EditSeveral>) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.edit_several(&p, project, body)).await
 }
 
 async fn bring(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::Bring>) -> Result<Json<DrawnDto>, SesError> {
@@ -654,6 +675,10 @@ async fn bring(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Jso
 
 async fn new_built(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::NewBuilt>) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.new_built(&p, project, body)).await
+}
+
+async fn edit_drawn(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>, Json(body): Json<crate::dto::EditRequest>) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.edit_drawn(&p, project, body)).await
 }
 
 #[derive(serde::Deserialize)]
