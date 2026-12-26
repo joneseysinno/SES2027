@@ -102,7 +102,7 @@ hand
   Rebuild the governing row from the printed case loads and factors.
 
 topic stability | Overturning, sliding and bearing
-steps Overturning about the toe; Sliding on the base; Base friction and passive resistance; Resultant location and bearing pressure; Soil bearing pressure
+steps Push back from the soil on the other side; While backfilling: one side ahead; Overturning about the toe; Sliding on the base; Base friction and passive resistance; Resultant location and bearing pressure; Soil bearing pressure
 views stability
 eq FS_OT = ΣM_R / ΣM_O ≥ 1.5
 eq FS_SL = (μ ΣV + Pₚ) / ΣP_h ≥ 1.5
@@ -114,12 +114,17 @@ cite mccormac @ Retaining walls chapter ? | Stability of cantilever walls.
 idea
   A cantilever wall must not tip over its toe, slide along its base, or press the soil harder than it can take. These are checked with service loads and safety factors, because the soil's resistance is uncertain.
 derivation
+  A stem wall under a slab on grade has soil on both faces. The soil on the other side, H_b high above the bottom of the footing, pushes back with P_b = ½ K γ H_b², so the net push is ½ K γ (H′² − H_b²). It is not the push of a wall as high as the difference: with 4 ft on one side and 3 ft on the other, the stem still feels 1 − (3/4)² = 44% of the one-sided push. The safety factors are resistance over the net push (IBC 1807.2.3).
+
   Overturning: moments about the toe of the weights (stem, footing, heel soil) against the moments of the soil thrust. Sliding: friction μ ΣV (μ = tan δ) plus any passive resistance against the horizontal push. Bearing: the resultant's position gives the eccentricity e; within the middle third (e ≤ B/6) the pressure is a trapezoid, beyond it a triangle over 3(B/2 − e).
 why
+  The push back is counted only when the engineer says the wall is filled on both sides, and at active pressure, the least that soil gives. For strength it takes 0.9 where it helps and 1.6 where it governs the other face (ASCE 7 and ACI 5.3.8). While one side is being filled the other is not there yet, so the sheet also reports the one-sided wall and how far one side may lead.
+
   Passive resistance in front of the toe is neglected unless asked for, because that soil may be dug out or eroded. Live load is left out of the resisting side.
 assumes
   - Rigid footing; linear soil pressure.
 limits
+  - The push back needs the soil on the other side to stay: an excavation, a crawl space or a later basement takes it away.
   - Global (deep-seated) stability is the geotechnical engineer's check.
 hand
   Sum the printed weights × arms and the thrust × arm; ratios against 1.5; e and q from the formulas.
@@ -225,7 +230,7 @@ cite aci-318-19 @ 24.4.3.2 | Shrinkage and temperature steel 0.0018 A_g.
 idea
   Walls crack from shrinkage and temperature even when the loads are small, so a minimum of steel each way controls the cracks; spacing limits keep cracks narrow; cover protects the bars from the wet soil.
 derivation
-  The ratios are fractions of the gross area per foot of wall: horizontal 0.0020 to 0.0025, vertical 0.0012 to 0.0015 depending on bar size and grade (Table 11.6.1).
+  The ratios are fractions of the gross area per foot of wall: horizontal 0.0020 to 0.0025, vertical 0.0012 to 0.0015 depending on bar size and grade (Table 11.6.1). A stem that retains soil is a one-way slab (13.3.7.1) and takes 0.0018; with the soil within 6 in. of level on both sides it retains nothing and takes the wall amount.
 why
   The designer tries bar sizes and spacings and keeps the lightest that meets every rule.
   A new house foundation wall starts at 8 in. It gives the sill, sheathing and anchor bolts room, and the wall is rarely what governs: a free wall with 4 ft of soil fails first by sliding or soil bearing, which a wider footing, a slab at its foot or a brace at its top cures and a thicker stem does not.

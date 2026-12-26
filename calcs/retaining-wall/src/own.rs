@@ -32,6 +32,7 @@ own_values! {
     asd_w: Any, "0.6W", "Service factor on wind", "";
     asd_e: Any, "0.7E", "Service factor on earthquake", "";
     asd_s: Any, "0.7S", "Service factor on snow", "";
+    asd_h: Any, "H,b", "Service factor on soil that pushes back", "";
     q_up: Any, "qa,t/qa", "Increase of bearing for wind or earthquake", "";
     // Load factors
     f_h: Any, "γH", "Factor on earth pressure that adds", "";
@@ -94,7 +95,7 @@ pub(crate) fn is_blank(o: &OwnValues) -> bool {
 
 /// Values that may be zero.
 const FROM_ZERO: &[&str] = &[
-    "k", "kq", "kp", "dk", "half", "asd_w", "asd_e", "asd_s", "f_h", "f_h_rev", "f_d_only", "f_d", "f_d_min", "f_l", "f_l_with", "f_lr",
+    "k", "kq", "kp", "dk", "half", "asd_h", "asd_w", "asd_e", "asd_s", "f_h", "f_h_rev", "f_d_only", "f_d", "f_d_min", "f_l", "f_l_with", "f_lr",
     "f_lr_with", "f_s", "f_s_l", "f_s_w", "f_s_e", "f_w", "f_w_with", "f_e", "bdns", "rho_v", "rho_h", "rho_f", "rho_long",
     "h_min", "b_min", "proj_min", "hf_min", "d_min", "cover_ground", "cover_face",
 ];
@@ -131,6 +132,7 @@ pub(crate) struct Vals {
     pub fs_seismic: f64,
     pub e_div: f64,
     pub e_div_t: f64,
+    pub asd_h: f64,
     pub asd_w: f64,
     pub asd_e: f64,
     pub q_up: f64,
@@ -186,6 +188,7 @@ impl Vals {
             fs_seismic: o.fs_seismic.unwrap_or(1.1),
             e_div: o.e_div.unwrap_or(6.0),
             e_div_t: o.e_div_t.unwrap_or(4.0),
+            asd_h: o.asd_h.unwrap_or(1.0),
             asd_w: o.asd_w.unwrap_or(0.6),
             asd_e: o.asd_e.unwrap_or(0.7),
             q_up: o.q_up.unwrap_or(1.0),
@@ -293,9 +296,10 @@ pub(crate) fn service_snow(i: &Inputs) -> f64 {
 pub(crate) fn rho_v(i: &Inputs) -> f64 {
     let w = &i.wall;
     i.own.rho_v.unwrap_or_else(|| match i.kind {
-        WallType::Cantilever => slab_rho_min(w.fy),
-        WallType::Propped if w.vert_inside.bar.number() <= 5 && w.vert_outside.bar.number() <= 5 && w.fy >= 60000.0 => 0.0012,
-        WallType::Propped => 0.0015,
+        // Equal soil on both sides: it retains nothing, so it is a wall.
+        WallType::Cantilever if !cantilever::balanced(i) => slab_rho_min(w.fy),
+        _ if w.vert_inside.bar.number() <= 5 && w.vert_outside.bar.number() <= 5 && w.fy >= 60000.0 => 0.0012,
+        _ => 0.0015,
     })
 }
 
@@ -434,6 +438,10 @@ pub fn assumed(i: &Inputs) -> Vec<Assumed> {
     if cant && i.cant.passive && !i.cant.slab {
         add("fs_passive", b.fs_passive, "practice: passive resistance needs more movement than friction");
     }
+    let back = cantilever::pushes_back(i);
+    if back {
+        add("asd_h", b.asd_h, "IBC 1807.2.3: retaining walls use 1.0 times the nominal loads (ASCE 7 2.4.1 has 0.6)");
+    }
     if quake {
         add("fs_seismic", b.fs_seismic, "IBC 1807.2.3 with earthquake loads");
         add("asd_e", b.asd_e, "ASCE 7 2.4.5");
@@ -451,7 +459,7 @@ pub fn assumed(i: &Inputs) -> Vec<Assumed> {
     let (lr, snow_on) = (roof(LoadKind::RoofLive), roof(LoadKind::Snow));
     let live = ld.has(LoadKind::Live);
     add("f_h", b.h, "ACI 318-19 5.3.8(a)");
-    if wind || (cant && i.cant.seismic_top > 0.0) {
+    if back || wind || (cant && i.cant.seismic_top > 0.0) {
         add("f_h_rev", b.h_rev, "ACI 318-19 5.3.8(b)");
     }
     add("f_d_only", b.d_only, "ACI 318-19 Eq. (5.3.1a)");
@@ -518,7 +526,7 @@ pub fn assumed(i: &Inputs) -> Vec<Assumed> {
     }
 
     // Minimums and detailing.
-    add("rho_v", rho_v(&bare), if cant { "ACI 318-19 7.6.1.1" } else { "ACI 318-19 Table 11.6.1" });
+    add("rho_v", rho_v(&bare), if cant && !cantilever::balanced(i) { "ACI 318-19 7.6.1.1" } else { "ACI 318-19 Table 11.6.1" });
     add("rho_h", rho_h(&bare, w.horiz.bar), "ACI 318-19 Table 11.6.1");
     add("rho_f", rho_f(&bare), "ACI 318-19 7.6.1.1");
     add("rho_long", b.rho_long, "ACI 318-19 24.4.3.2");
@@ -618,7 +626,10 @@ mod tests {
 
     fn walls() -> Vec<Inputs> {
         let plain = check_yours(&Inputs::cantilever_example().with_optimized_sizes()).inputs;
-        vec![yard(false), yard(true), basement(BaseFixity::Pinned), basement(BaseFixity::Fixed), plain]
+        let mut both = Inputs::both_sides_example();
+        both.cant.toe_soil = 1.5;
+        let both = both.with_optimized_sizes();
+        vec![yard(false), yard(true), basement(BaseFixity::Pinned), basement(BaseFixity::Fixed), plain, both]
     }
 
     /// The checks of a sheet, its own-values step aside: title, ratio, pass,

@@ -1582,7 +1582,7 @@ mod tests {
 // ------------------------------------------------------------------ cantilever wall
 
 /// Cantilever criteria the search cannot design from.
-fn validate_cantilever(inp: &Inputs) -> Result<Vec<f64>, String> {
+pub(crate) fn validate_cantilever(inp: &Inputs) -> Result<Vec<f64>, String> {
     let c = &inp.cant;
     let s = &inp.soil;
     if !(c.slope.is_finite() && c.slope >= 0.0) {
@@ -1596,7 +1596,15 @@ fn validate_cantilever(inp: &Inputs) -> Result<Vec<f64>, String> {
         ));
     }
     if !(c.toe_soil.is_finite() && c.toe_soil >= 0.0) {
-        return Err("Enter the soil depth over the toe as zero or more.".into());
+        return Err("Enter the soil height on the other side as zero or more.".into());
+    }
+    if cantilever::pushes_back(inp) {
+        if c.toe_soil > inp.wall.backfill.min(inp.wall.height) + 1e-9 {
+            return Err("The soil on the other side is higher than the backfill. Enter the higher side as the backfill.".into());
+        }
+        if c.passive {
+            return Err("With both sides filled, the soil on the other side already pushes back. Turn off passive resistance: it is the same soil.".into());
+        }
     }
     if let Some(mu) = c.friction
         && !(mu.is_finite() && mu > 0.0 && mu <= 1.0)
