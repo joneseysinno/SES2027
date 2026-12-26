@@ -76,7 +76,7 @@ pub fn use_project_asce7() -> Memo<String> {
     })
 }
 
-/// Puts the open project's wood on a sheet that follows it (ADR 0215), as
+/// Puts the open project's wood on a sheet that follows it (ADR 0218), as
 /// the server does when it runs the sheet. `with` answers the sheet with
 /// that wood on it.
 pub fn use_project_wood<I: Clone + PartialEq + 'static>(mut inp: Signal<I>, generation: Signal<u64>, with: fn(&I, &ses_wood::WoodStock) -> I) {

@@ -578,7 +578,7 @@ pub struct DesignCriteria {
     #[serde(default)]
     pub roofs: Vec<crate::roof_snow::SnowRoof>,
     /// What the office starts projects with, as it was when this one was
-    /// made (ADR 0215). Read with the criteria, never saved with them.
+    /// made (ADR 0218). Read with the criteria, never saved with them.
     #[serde(default)]
     pub office: crate::office::OfficeDefaults,
     /// Materials every calculator can link to.

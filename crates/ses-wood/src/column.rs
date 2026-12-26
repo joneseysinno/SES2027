@@ -239,7 +239,7 @@ pub struct WoodColumnInput {
     pub ply: Ply,
     pub fastening: Fastening,
     /// The species and grade are the project's, or this
-    /// sheet's own (ADR 0215).
+    /// sheet's own (ADR 0218).
     #[serde(default = "StockFrom::sheet")]
     pub wood_from: StockFrom,
     pub species: Species,

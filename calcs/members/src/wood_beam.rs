@@ -130,7 +130,7 @@ impl Method for WoodBeamCalc {
         // support (ADR 0148). A beam with no wind load checks to the same
         // numbers.
         // 7.1.0 (2026-12-26): the species, grade, glulam and LVL may follow
-        // the project's (ADR 0215). A sheet saved before keeps its own.
+        // the project's (ADR 0218). A sheet saved before keeps its own.
         MethodVersion::new(7, 1, 0)
     }
 
@@ -192,20 +192,18 @@ impl Method for WoodBeamCalc {
         serde_json::to_value(WoodBeamInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
+    /// The project's wood, on a sheet that follows it (ADR 0218).
+    fn from_project(&self, inputs: Inputs<'_>) -> Option<Value> {
+        crate::with_project_stock(&inputs, WoodBeamInput::with_stock)
+    }
+
     /// The lightest that works, as the page follows it.
     fn follow(&self, inputs: Inputs<'_>, tries: Option<&[Value]>) -> Option<Value> {
-        let input = with_project(&inputs).ok()?;
-        // Kept or not, wood that follows the project's is written back.
-        let rewooded = || (crate::restocked(&inputs, &input)).then(|| serde_json::to_value(&input).ok()).flatten();
-        if input.kept {
-            return rewooded();
-        }
+        let input = with_project(&inputs).ok().filter(|i| !i.kept)?;
         let tries = tries.map_or_else(|| input.usual_tries(), |t| t.iter().filter_map(|t| serde_json::from_value(t.clone()).ok()).collect());
         let options = size_options(&input, &tries);
-        match suggested(&options).filter(|o| !input.is_on_sheet(o)) {
-            Some(best) => serde_json::to_value(input.with_option(best)).ok(),
-            None => rewooded(),
-        }
+        let best = suggested(&options).filter(|o| !input.is_on_sheet(o))?;
+        serde_json::to_value(input.with_option(best)).ok()
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {

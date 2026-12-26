@@ -154,7 +154,7 @@ pub struct StudInput {
     pub spacing_in: f64,
     pub nominal: Nominal,
     /// The species and grade are the project's, or this
-    /// sheet's own (ADR 0215).
+    /// sheet's own (ADR 0218).
     #[serde(default = "StockFrom::sheet")]
     pub wood_from: StockFrom,
     pub species: Species,

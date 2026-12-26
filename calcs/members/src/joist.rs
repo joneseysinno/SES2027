@@ -91,7 +91,7 @@ impl Method for FloorJoistCalc {
         // checked. TJI values come from the code library: EI was 5 to 20%
         // too high here, and end reactions and shear deflection were left
         // out. Old sheets keep their span, loads and joist.
-        // 2.1.0 (2026-12-26): the lumber may follow the project's (ADR 0215).
+        // 2.1.0 (2026-12-26): the lumber may follow the project's (ADR 0218).
         MethodVersion::new(2, 1, 0)
     }
 
@@ -150,20 +150,18 @@ impl Method for FloorJoistCalc {
         serde_json::to_value(FloorJoistInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
+    /// The project's wood, on a sheet that follows it (ADR 0218).
+    fn from_project(&self, inputs: Inputs<'_>) -> Option<Value> {
+        crate::with_project_stock(&inputs, FloorJoistInput::with_stock)
+    }
+
     /// The first joist that works, as the page follows it.
     fn follow(&self, inputs: Inputs<'_>, tries: Option<&[Value]>) -> Option<Value> {
-        let input = with_project(&inputs).ok()?;
-        let rewooded = || (crate::restocked(&inputs, &input)).then(|| serde_json::to_value(&input).ok()).flatten();
-        if input.beam.kept {
-            return rewooded();
-        }
+        let input = with_project(&inputs).ok().filter(|i| !i.beam.kept)?;
         let tries = tries.map_or_else(|| input.usual_tries(), |t| t.iter().filter_map(|t| serde_json::from_value(t.clone()).ok()).collect());
         let options = joist_options(&input, &tries);
-        let choice = suggested(&options).map(|o| choice_of(&o.input));
-        match choice.filter(|c| choice_of(&input) != *c) {
-            Some(c) => Some(self.with_choice(&serde_json::to_value(&input).unwrap_or_default(), &c)),
-            None => rewooded(),
-        }
+        let choice = choice_of(&suggested(&options)?.input);
+        (choice_of(&input) != choice).then(|| self.with_choice(&serde_json::to_value(&input).unwrap_or_default(), &choice))
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {

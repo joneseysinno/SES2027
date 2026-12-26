@@ -56,7 +56,7 @@ impl Method for WallStudCalc {
         // gains the shear line (ADR 0154).
         // 4.0.0 (2026-12-24): a blank SDS is missing, not zero, and it
         // follows the project's (ADR 0169).
-        // 4.1.0 (2026-12-26): the lumber may follow the project's (ADR 0215).
+        // 4.1.0 (2026-12-26): the lumber may follow the project's (ADR 0218).
         MethodVersion::new(4, 1, 0)
     }
 
@@ -106,15 +106,16 @@ impl Method for WallStudCalc {
         ses_calc::schema::set(input, path, value)
     }
 
+    /// The project's wood, on a sheet that follows it (ADR 0218).
+    fn from_project(&self, inputs: Inputs<'_>) -> Option<Value> {
+        crate::with_project_stock(&inputs, StudInput::with_stock)
+    }
+
     /// A sheet that follows takes the lightest stud and spacing that work (ADR 0180).
     fn follow(&self, inputs: Inputs<'_>, _tries: Option<&[Value]>) -> Option<Value> {
-        let input = with_project(&inputs).ok()?;
-        let on = ses_wood::stud::StudPick { nominal: input.nominal, spacing_in: input.spacing_in };
-        let best = input.follow.then(|| ses_wood::stud::optimize(&input)).flatten().map(|o| o.pick).filter(|p| *p != on);
-        match best {
-            Some(p) => serde_json::to_value(input.with_pick(&p)).ok(),
-            None => crate::restocked(&inputs, &input).then(|| serde_json::to_value(&input).ok()).flatten(),
-        }
+        let input = with_project(&inputs).ok().filter(|i| i.follow)?;
+        let best = ses_wood::stud::optimize(&input)?.pick;
+        (best != ses_wood::stud::StudPick { nominal: input.nominal, spacing_in: input.spacing_in }).then(|| serde_json::to_value(input.with_pick(&best)).ok()).flatten()
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {

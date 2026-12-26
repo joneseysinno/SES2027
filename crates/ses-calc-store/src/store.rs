@@ -1729,6 +1729,8 @@ impl CalcStore {
             );
         }
         self.bind_diaphragm(method, project, input, &mut values, &mut bindings)?;
+        let taken = method.from_project(ses_calc::Inputs::new(input, &values));
+        let input = taken.as_ref().unwrap_or(input);
         let outcome = self
             .registry
             .evaluate(method.id(), input, &values)

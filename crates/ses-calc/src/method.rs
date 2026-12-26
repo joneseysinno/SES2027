@@ -186,6 +186,14 @@ pub trait Method: Send + Sync {
         v
     }
 
+    /// `inputs` with what the sheet takes from its project's criteria
+    /// written in it (its wood), when that is not what it holds already.
+    /// The store keeps the answer, so a stored input is always what was
+    /// checked. `None`: nothing to change.
+    fn from_project(&self, _inputs: Inputs<'_>) -> Option<Value> {
+        None
+    }
+
     /// `inputs` with the size the sheet picks for itself, when that is not
     /// the one on it: a beam follows its sizing table until an engineer
     /// keeps a section or types one. `tries` is what the sheet's table

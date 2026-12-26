@@ -2027,7 +2027,7 @@ fn the_missing_lateral_checks_start_once_for_wood_walls_only_and_say_they_have_n
     assert!(w.svc.start_lateral_checks(&eng, project).unwrap().sheets.is_empty(), "a second press starts nothing");
 }
 
-// --- the office's defaults (ADR 0215) ----------------------------------------
+// --- the office's defaults (ADR 0218) ----------------------------------------
 
 /// A project made the way the project suite makes one.
 fn started_project(w: &World, eng: &Principal) -> NodeRef {
@@ -2119,6 +2119,7 @@ fn sheets_follow_the_projects_wood_until_they_have_their_own() {
         w.svc.calcs.get(&eng, id).unwrap().input["species"].as_str().unwrap().to_string()
     };
     for (m, follows, own, old) in &sheets {
+        assert_eq!(w.svc.calcs.get(&eng, *follows).unwrap().input["species"], "HemFir", "{m} as it was made");
         assert_eq!(species(*follows), "HemFir", "{m}");
         assert_eq!(species(*own), "DougFirLarch", "{m}");
         assert_eq!(species(*old), "DougFirLarch", "{m} saved before the choice");
