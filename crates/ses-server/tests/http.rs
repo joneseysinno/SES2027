@@ -2291,7 +2291,7 @@ async fn a_file_is_sent_in_pieces_and_read_in_parts() {
 #[tokio::test]
 async fn a_built_sheet_runs_as_a_calculator_through_the_api() {
     let h = harness();
-    let token = login(&h, "admin@ses.test", "admin password 1").await["access_token"].as_str().unwrap().to_string();
+    let token = login(&h, "admin@ses.test", "admin password 1").await["tokens"]["access"].as_str().unwrap().to_string();
     let t = Some(token.as_str());
     let program = json!({
         "name": "Tie",
