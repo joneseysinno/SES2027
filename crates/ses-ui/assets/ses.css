@@ -1132,7 +1132,7 @@ select.eng-box.choice:disabled { cursor: not-allowed; }
 .review-sheet .link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent-dark); cursor: pointer; text-align: left; }
 .review-sheet .link:hover { text-decoration: underline; }
 
-/* --- the look of SES-Draw (ADR 0214) ---------------------------------------
+/* --- the look of SES-Draw (ADR 0216) ---------------------------------------
    `Suite { drawn: true }` gives a suite the colors of the 3D window: dark
    panels, soft white words, gold for what is picked. Colors only: every rule
    above reads them by name, so a screen needs nothing of its own. Pictures

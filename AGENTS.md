@@ -91,7 +91,7 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
       window, other suites are light, and both come from the names at the top
       of `ses.css` (`var(--card)`, `var(--field)`, `var(--ok)`). A picture is
       white paper and sets its own background. See
-      [ADR 0214](docs/decisions/0214-the-sheets-look-like-the-3d-window.md).
+      [ADR 0216](docs/decisions/0216-the-sheets-look-like-the-3d-window.md).
     See [ADR 0030](docs/decisions/0030-analysis-sheet-layout.md),
     [ADR 0055](docs/decisions/0055-stage-pages-side-by-side-or-a-right-tab.md) and
     [ADR 0062](docs/decisions/0062-dropdowns-used-by-tree-and-stage-order.md).

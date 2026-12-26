@@ -1,4 +1,4 @@
-# 0214 The sheets look like the 3D window
+# 0216 The sheets look like the 3D window
 
 Status: Proposed 2026-12-26 (aj, about the analysis sheets: "Can we change out up to match ses-draw", read as "our UI")
 
