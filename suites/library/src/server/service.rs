@@ -176,10 +176,11 @@ impl LibraryService {
         let named = Named::of(meta)?;
         store::tags_of(&meta.file_tags).map_err(invalid)?;
         store::clean_note(&meta.note).map_err(invalid)?;
+        let folder = store::clean_folder(&meta.folder).map_err(invalid)?;
         let stored = self.store_bytes(p, &named.label.filename, from)?;
         let _lock = self.graph.command();
         let edition = self.ensure_doc(p, project, named, stored)?;
-        let id = self.write_filing(project, &edition, &meta.file_tags, &meta.note, None)?;
+        let id = self.write_filing(project, &edition, &meta.file_tags, &meta.note, &folder, None)?;
         Ok((id, edition))
     }
 
@@ -209,6 +210,7 @@ impl LibraryService {
             note: store::clean_note(&body.note).map_err(invalid)?,
             filed_at: now_ms(),
         };
+        let folder = store::clean_folder(&body.folder).map_err(invalid)?;
         let _lock = self.graph.command();
         let (mut filings, mut ops) = (Vec::new(), Vec::new());
         for doc in &body.docs {
@@ -219,7 +221,7 @@ impl LibraryService {
             }
             filings.push(id);
             if self.graph.version(&id)? == 0 {
-                ops.extend(self.filing_ops(project, &self.latest(*doc)?, &node)?);
+                ops.extend(self.filing_ops(project, &self.latest(*doc)?, &node, &folder)?);
             }
         }
         if !ops.is_empty() {
@@ -246,7 +248,8 @@ impl LibraryService {
                 continue;
             };
             let hay = format!(
-                "{} {} {} {} {}",
+                "{} {} {} {} {} {}",
+                file.folder,
                 file.doc.title,
                 file.edition.names(),
                 file.note,
@@ -295,9 +298,51 @@ impl LibraryService {
         self.work_project(p, project)?;
         let _lock = self.graph.command();
         let edition = self.filed_edition(id)?;
-        self.write_filing(project, &edition, &draft.tags, &draft.note, Some(version))?;
+        self.write_filing(project, &edition, &draft.tags, &draft.note, "", Some(version))?;
         drop(_lock);
         self.file_dto(p, id)
+    }
+
+    /// Put files of a project in a folder, all or none. Which folder a file
+    /// is in is on its link to the project, so the filing stays at its
+    /// version: what was checked against it is still good.
+    pub fn move_files(&self, p: &Principal, project: NodeRef, body: &MoveFiles) -> SesResult<()> {
+        self.work_project(p, project)?;
+        let to = store::clean_folder(&body.to).map_err(invalid)?;
+        let _lock = self.graph.command();
+        let mut ops = Vec::new();
+        for filing in &body.files {
+            if self.filing_project(*filing)? != project {
+                return Err(SesError::NotFound("That file is not on this project".into()));
+            }
+            ops.extend(self.graph.edges_at(filing, Some(kinds::FILED))?.into_iter().map(|edge| Op::UpdateEdge(in_folder(edge, &to))));
+        }
+        if !ops.is_empty() {
+            self.graph.apply(ops)?;
+        }
+        Ok(())
+    }
+
+    /// Rename a folder of a project, or put it in another one.
+    pub fn move_folder(&self, p: &Principal, project: NodeRef, body: &MoveFolder) -> SesResult<()> {
+        self.work_project(p, project)?;
+        let from = store::clean_folder(&body.from).map_err(invalid)?;
+        let to = store::clean_folder(&body.to).map_err(invalid)?;
+        if from.is_empty() {
+            return Err(SesError::Invalid("Choose a folder".into()));
+        }
+        let _lock = self.graph.command();
+        let mut ops = Vec::new();
+        for edge in self.graph.edges_at(&project, Some(kinds::FILED))? {
+            let Some(below) = crate::folder::below(edge.attr(FOLDER).unwrap_or_default(), &from) else { continue };
+            let folder = store::clean_folder(&crate::folder::join(&to, below)).map_err(invalid)?;
+            ops.push(Op::UpdateEdge(in_folder(edge, &folder)));
+        }
+        if ops.is_empty() {
+            return Err(SesError::NotFound(format!("No file is in \"{from}\"")));
+        }
+        self.graph.apply(ops)?;
+        Ok(())
     }
 
     pub fn unfile(&self, p: &Principal, id: NodeRef, version: Option<u64>) -> SesResult<()> {
@@ -707,12 +752,12 @@ impl LibraryService {
 
     /// The steps that file an edition on a project that has none of its
     /// document.
-    fn filing_ops(&self, project: NodeRef, edition: &Edition, node: &FilingNode) -> SesResult<Vec<Op>> {
+    fn filing_ops(&self, project: NodeRef, edition: &Edition, node: &FilingNode, folder: &str) -> SesResult<Vec<Op>> {
         let id = store::filing_id(project, edition.doc);
         let mut ops = vec![
             Op::Expect { node: id, version: 0 },
             Op::put_record(id, node)?,
-            Op::LinkAs(store::edge(kinds::FILED, &[("filing", id), ("project", project), ("doc", edition.doc)])),
+            Op::LinkAs(in_folder(store::edge(kinds::FILED, &[("filing", id), ("project", project), ("doc", edition.doc)]), folder)),
         ];
         ops.extend(fix(self.graph.as_ref(), id, edition.id)?);
         Ok(ops)
@@ -721,12 +766,14 @@ impl LibraryService {
     /// Create the filing, or replace its tags and note. A blank replace of
     /// one that already exists leaves it (filing the same document again).
     /// The edition a filing is fixed to stays; [`Self::use_edition`] moves it.
+    /// So does its folder; [`Self::move_files`] does that.
     fn write_filing(
         &self,
         project: NodeRef,
         edition: &Edition,
         tags: &str,
         note: &str,
+        folder: &str,
         expect: Option<u64>,
     ) -> SesResult<NodeRef> {
         let tags = store::tags_of(tags).map_err(invalid)?;
@@ -736,7 +783,7 @@ impl LibraryService {
             if expect.is_some_and(|version| version != 0) {
                 return Err(SesError::NotFound("No such filing".into()));
             }
-            self.graph.apply(self.filing_ops(project, edition, &FilingNode { tags, note, filed_at: now_ms() })?)?;
+            self.graph.apply(self.filing_ops(project, edition, &FilingNode { tags, note, filed_at: now_ms() }, folder)?)?;
             return Ok(id);
         };
         if expect.is_none() && tags.is_empty() && note.is_empty() {
@@ -970,12 +1017,15 @@ impl LibraryService {
             .ok_or_else(|| SesError::NotFound("No such filing".into()))?;
         let edition = self.filed_edition(filing)?;
         let doc = self.doc_dto(p, edition.doc)?;
+        let on = self.graph.edges_at(&filing, Some(kinds::FILED))?;
+        let folder = on.first().and_then(|e| e.attr(FOLDER)).unwrap_or_default().to_string();
         let newer = doc.edition.number > edition.node.number;
         Ok(ProjectFile {
             filing,
             version: self.graph.version(&filing)?,
             tags: node.tags,
             note: node.note,
+            folder,
             newer: newer.then(|| doc.edition.clone()),
             edition: self.edition_dto(p, &edition)?,
             doc,
@@ -1162,6 +1212,18 @@ impl CatalogRead for LibraryService {
 
 pub(super) fn invalid(message: String) -> SesError {
     SesError::Invalid(message)
+}
+
+/// The attribute of [`kinds::FILED`].
+const FOLDER: &str = "folder";
+
+fn in_folder(mut edge: ses_ports::Edge, folder: &str) -> ses_ports::Edge {
+    if folder.is_empty() {
+        edge.attrs.remove(FOLDER);
+    } else {
+        edge.attrs.insert(FOLDER.into(), folder.into());
+    }
+    edge
 }
 
 fn keeper(p: &Principal) -> SesResult<()> {

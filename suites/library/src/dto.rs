@@ -177,6 +177,9 @@ pub struct ProjectFile {
     pub version: u64,
     pub tags: Vec<String>,
     pub note: String,
+    /// Where it sits on the project, with `/` between. Blank: in no folder.
+    #[serde(default)]
+    pub folder: String,
     pub doc: DocDto,
     /// The edition this project is fixed to.
     pub edition: EditionDto,
@@ -219,6 +222,26 @@ pub struct CopyTo {
     pub tags: String,
     #[serde(default)]
     pub note: String,
+    /// As in [`ProjectFile`].
+    #[serde(default)]
+    pub folder: String,
+}
+
+/// Put files of a project in a folder. A folder is there while a file is in
+/// it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveFiles {
+    pub files: Vec<NodeRef>,
+    /// Blank: out of any folder.
+    pub to: String,
+}
+
+/// Rename a folder of a project, or put it in another. All that is in it
+/// goes along.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveFolder {
+    pub from: String,
+    pub to: String,
 }
 
 /// Fix a project's file to another edition.
@@ -299,6 +322,8 @@ pub struct UploadMeta {
     /// Tags on this project's filing, comma-separated.
     pub file_tags: String,
     pub note: String,
+    /// As in [`ProjectFile`]. A file the project has already stays where it is.
+    pub folder: String,
     /// The first edition's name and issue date. May be blank.
     pub edition: String,
     pub issued: String,
