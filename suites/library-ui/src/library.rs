@@ -1,6 +1,5 @@
 //! The office catalog: documents any project can file.
 
-use dioxus::html::FileData;
 use dioxus::prelude::*;
 use ses_ui::{
     Button, Commands, EmptyState, EngineerInput, Page, Pod, Table, TextEntry, reload, show,
@@ -12,8 +11,9 @@ use suite_library::dto::*;
 
 use suite_library::keys;
 
-use crate::editions::{EditionForm, EditionList, SendTo, open_file};
-use crate::files::{DocFields, Products, doc_spec, matches_doc, media_of, send, size_of};
+use crate::editions::{EditionForm, EditionList, SendTo, open_files};
+use crate::files::{DocFields, Products, doc_spec, about, matches_doc, size_of};
+use crate::pick::{FilePicker, SetFiles, use_picked};
 
 #[component]
 pub fn LibraryPage() -> Element {
@@ -23,47 +23,42 @@ pub fn LibraryPage() -> Element {
     let mut title = use_signal(String::new);
     let mut tags = use_signal(String::new);
     let mut query = use_signal(String::new);
-    let mut picked = use_signal(|| None::<FileData>);
-    let sent = use_signal(|| None::<u64>);
+    let picked = use_picked();
     let mut edition = use_signal(String::new);
     let offers = use_get::<Vec<OfferDto>>(client::offers);
     let keeper = use_principal().keeps_library();
     let mut open = use_signal(|| None::<ses_ports::NodeRef>);
 
-    let mut read_files = move |list: Vec<FileData>| {
-        if let Some(file) = list.into_iter().next() {
-            picked.set(Some(file));
-        }
-    };
-
     let upload = {
         let api = api.clone();
         move |_| {
             let api = api.clone();
-            let Some(file) = picked.peek().clone() else {
+            let items = picked.items(false);
+            if items.is_empty() {
                 action.fail("Choose a file first.");
                 return;
-            };
-            let name = file.name();
+            }
             let meta = UploadMeta {
-                media: media_of(&name).to_string(),
-                filename: name,
-                title: title.peek().clone(),
+                // One title cannot be right for several documents.
+                title: if items.len() == 1 { title.peek().clone() } else { String::new() },
                 shared: true,
                 tags: tags.peek().clone(),
                 edition: edition.peek().clone(),
                 ..Default::default()
             };
             action.run(async move {
-                let transfer = send(&api, &file, sent).await?;
-                if keeper {
-                    client::upload_shared(&api, &meta, &transfer).await?;
-                } else {
-                    let UploadMeta { filename, title, media, tags, edition: name, .. } = meta;
-                    let offer = NewOffer { filename, title, media, tags, name, ..Default::default() };
-                    client::offer(&api, &offer, &transfer).await?;
+                for item in items {
+                    let sent = picked.send(&api, &item).await?;
+                    let meta = UploadMeta { filename: item.filename, ..meta.clone() };
+                    if keeper {
+                        client::upload_shared(&api, &meta, &sent).await?;
+                    } else {
+                        let UploadMeta { filename, title, tags, edition: name, .. } = meta;
+                        let offer = NewOffer { filename, title, tags, name, ..Default::default() };
+                        client::offer(&api, &offer, &sent).await?;
+                    }
                 }
-                picked.set(None);
+                picked.clear();
                 title.set(String::new());
                 tags.set(String::new());
                 edition.set(String::new());
@@ -93,7 +88,7 @@ pub fn LibraryPage() -> Element {
             })}
             Pod { title: if keeper { "Add a document" } else { "Offer a document" },
                 p { class: "muted",
-                    "Any kind of file, up to 1 GB. "
+                    "Any kind of file, up to 1 GB each, one or several. "
                     if keeper {
                         "Every project can copy it and size from its products."
                     } else {
@@ -108,15 +103,8 @@ pub fn LibraryPage() -> Element {
                     on_text: move |t| tags.set(t) }
                 TextEntry { label: "Edition", text: edition(), placeholder: "C-C-2024",
                     on_text: move |t| edition.set(t) }
+                FilePicker { picked }
                 Commands {
-                    input { r#type: "file",
-                        onchange: move |e| read_files(e.files()) }
-                    if let Some(file) = picked() {
-                        span { class: "muted", "{file.name()} · {size_of(file.size())}" }
-                    }
-                    if let Some(percent) = sent() {
-                        span { class: "muted", "Sending, {percent}%" }
-                    }
                     Button { primary: true, busy: action.busy(), onclick: upload,
                         if keeper { "Add to library" } else { "Offer to the library" }
                     }
@@ -135,7 +123,7 @@ pub fn LibraryPage() -> Element {
                     }
                     rsx! {
                         Table {
-                            head: rsx! { tr { th { "Document" } th { "Edition" } th { "Tags" } th { "Size" } th {} } },
+                            head: rsx! { tr { th { "Document" } th { "Edition" } th { "Tags" } th { "Type" } th {} } },
                             body: rsx! {
                                 for doc in shown {
                                     DocumentRow { key: "{doc.id}", doc: doc.clone(), selected: open() == Some(doc.id),
@@ -170,10 +158,10 @@ fn DocumentRow(doc: DocDto, selected: bool, on_select: EventHandler<()>) -> Elem
     let api = use_api();
     let action = use_action();
     let id = doc.edition.id;
-    let name = doc.edition.filename.clone();
+    let edition = doc.edition.clone();
     let open = move |_| {
-        let (api, name) = (api.clone(), name.clone());
-        action.run(async move { open_file(&name, &client::open_edition(&api, id).await?) });
+        let (api, e) = (api.clone(), edition.clone());
+        action.run(async move { open_files(&e.filename, &e.label(), &e.set, async |n| client::open_edition(&api, id, n).await).await });
     };
     rsx! {
         tr {
@@ -183,7 +171,7 @@ fn DocumentRow(doc: DocDto, selected: bool, on_select: EventHandler<()>) -> Elem
             }
             td { "{doc.edition.label()}" }
             td { "{doc.tags.join(\", \")}" }
-            td { "{size_of(doc.edition.byte_len)}" }
+            td { "{about(&doc.edition)}" }
             td {
                 Commands {
                     Button { small: true, busy: action.busy(), onclick: open, "Open" }
@@ -211,6 +199,7 @@ fn DocumentDetail(doc: DocDto, keeper: bool, on_changed: EventHandler<()>) -> El
     let mut adding = use_signal(|| false);
     rsx! {
         Pod { title: doc.title.clone(),
+            SetFiles { set: doc.edition.set.clone() }
             EditionList { path: client::doc_editions(id), in_use: None, changed: doc.version }
             if doc.can_edit || doc.shared {
                 Commands {
@@ -220,7 +209,7 @@ fn DocumentDetail(doc: DocDto, keeper: bool, on_changed: EventHandler<()>) -> El
                 }
             }
             if adding() {
-                EditionForm { to: if doc.can_edit { SendTo::Document(id) } else { SendTo::Offer(id) },
+                EditionForm { to: if doc.can_edit { SendTo::Document(id) } else { SendTo::Offer(id) }, before: doc.edition.set.len(),
                     on_sent: move |_| { adding.set(false); on_changed.call(()); } }
             }
             if doc.can_edit {
@@ -244,11 +233,11 @@ fn OfferCard(offer: OfferDto, keeper: bool, on_answered: EventHandler<()>) -> El
     let api = use_api();
     let action = use_action();
     let mut said = use_signal(String::new);
-    let (id, version, name) = (offer.id, offer.version, offer.filename.clone());
+    let (id, version, file) = (offer.id, offer.version, offer.clone());
     let api_for_open = api.clone();
     let open = move |_| {
-        let (api, name) = (api_for_open.clone(), name.clone());
-        action.run(async move { open_file(&name, &client::open_offer(&api, id).await?) });
+        let (api, o) = (api_for_open.clone(), file.clone());
+        action.run(async move { open_files(&o.filename, &o.name, &o.set, async |n| client::open_offer(&api, id, n).await).await });
     };
     let answer = use_callback(move |accept: bool| {
         let api = api.clone();
@@ -269,10 +258,11 @@ fn OfferCard(offer: OfferDto, keeper: bool, on_answered: EventHandler<()>) -> El
     rsx! {
         h3 { "{offer.title}" }
         p { class: "muted",
-            "{offer.by} offers {what}: {offer.filename}, {size_of(offer.byte_len)}"
+            "{offer.by} offers {what}: {offer.filename}, {size_of(whole_size(offer.byte_len, &offer.set))}"
             if !offer.name.is_empty() { " · {offer.name}" }
             if !offer.issued.is_empty() { " · {offer.issued}" }
         }
+        SetFiles { set: offer.set.clone() }
         if !offer.note.is_empty() { p { "{offer.note}" } }
         if !(waiting && keeper) {
             p { "{state}" if !offer.answer.is_empty() { ": {offer.answer}" } }

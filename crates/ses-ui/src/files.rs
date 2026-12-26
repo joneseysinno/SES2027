@@ -63,6 +63,92 @@ pub fn save_and_open(folder: &str, name: &str, bytes: &[u8]) -> Result<PathBuf, 
     Ok(path)
 }
 
+/// Write files that belong together to a new folder `Documents/<folder>/<name>`,
+/// each at its own place in it, and open the first. A folder that holds these
+/// very files is used as it is; one where any was changed is left alone, and
+/// `name (2)` is made. Returns the path of the first.
+pub fn save_set_and_open(folder: &str, name: &str, files: &[(String, Vec<u8>)]) -> Result<PathBuf, String> {
+    let path = save_set(&documents(folder), &safe_name(name), files)?;
+    open(if is_program(&path) { path.parent().unwrap_or(&path) } else { &path })?;
+    Ok(path)
+}
+
+fn save_set(base: &Path, name: &str, files: &[(String, Vec<u8>)]) -> Result<PathBuf, String> {
+    let mut places = Vec::with_capacity(files.len());
+    for (path, bytes) in files {
+        places.push((place_in_set(path).ok_or_else(|| format!("\"{path}\" is not a place for a file"))?, bytes));
+    }
+    let (main, _) = places.first().ok_or("There are no files to open")?;
+    std::fs::create_dir_all(base).map_err(|e| format!("Could not create {}: {e}", base.display()))?;
+    for n in 1..10_000 {
+        let dir = base.join(if n == 1 { name.to_string() } else { format!("{name} ({n})") });
+        match std::fs::create_dir(&dir) {
+            Ok(()) => {
+                let write = |(place, bytes): &(PathBuf, &Vec<u8>)| {
+                    let to = dir.join(place);
+                    std::fs::create_dir_all(to.parent().unwrap_or(&dir))?;
+                    std::fs::File::create_new(&to)?.write_all(bytes)
+                };
+                return match places.iter().try_for_each(write) {
+                    Ok(()) => Ok(dir.join(main)),
+                    Err(e) => {
+                        let _ = std::fs::remove_dir_all(&dir);
+                        Err(format!("Could not save {}: {e}", dir.display()))
+                    }
+                };
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if places.iter().all(|(place, bytes)| std::fs::read(dir.join(place)).is_ok_and(|held| held == **bytes)) {
+                    return Ok(dir.join(main));
+                }
+            }
+            Err(e) => return Err(format!("Could not create {}: {e}", dir.display())),
+        }
+    }
+    Err(format!("{} holds too many folders named {name}", base.display()))
+}
+
+/// A path from the server that can only lead down. Names stay as they are:
+/// a drawing finds its references by them.
+fn place_in_set(path: &str) -> Option<PathBuf> {
+    let fine = |part: &str| {
+        !part.is_empty()
+            && !part.ends_with(['.', ' '])
+            && !part.chars().any(|c| c.is_control() || matches!(c, '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+    };
+    path.split('/').all(fine).then(|| path.split('/').collect())
+}
+
+/// Where picked files sit seen from the folder that holds them all, with `/`
+/// between. Files with no folder in common keep their names alone.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn places_of(files: &[dioxus::html::FileData]) -> Vec<String> {
+    let paths: Vec<PathBuf> = files.iter().map(|f| f.path()).collect();
+    places(&paths)
+}
+
+/// The browser gives names alone.
+#[cfg(target_arch = "wasm32")]
+pub fn places_of(files: &[dioxus::html::FileData]) -> Vec<String> {
+    files.iter().map(|f| f.name()).collect()
+}
+
+fn places(paths: &[PathBuf]) -> Vec<String> {
+    let name = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let mut common = paths.first().and_then(|p| p.parent()).map(Path::to_path_buf);
+    for path in paths {
+        while let Some(dir) = common.clone().filter(|dir| !path.starts_with(dir)) {
+            common = dir.parent().map(Path::to_path_buf);
+        }
+    }
+    let Some(common) = common.filter(|dir| !dir.as_os_str().is_empty()) else { return paths.iter().map(name).collect() };
+    let below = |p: &PathBuf| {
+        let parts = p.strip_prefix(&common).ok()?.components();
+        Some(parts.map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/"))
+    };
+    paths.iter().map(|p| below(p).unwrap_or_else(|| name(p))).collect()
+}
+
 /// Opening this file would run it.
 fn is_program(path: &Path) -> bool {
     const PROGRAMS: &[&str] = &[
@@ -157,6 +243,32 @@ mod tests {
         assert!(save_beside(&dir, "notes", b"a").unwrap().ends_with("notes"));
         assert!(save_beside(&dir, "notes", b"b").unwrap().ends_with("notes (2)"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_set_keeps_its_folders_and_a_changed_one_is_left_alone() {
+        let base = std::env::temp_dir().join(format!("ses-set-{}", std::process::id()));
+        let set = [("Plans/S-1.dwg".to_string(), b"main".to_vec()), ("Refs/Gitter \u{e4}.dwg".to_string(), b"grid".to_vec())];
+        let save = |set: &[(String, Vec<u8>)]| save_set(&base, "S-1 - A", set);
+        assert_eq!(save(&set).unwrap(), base.join("S-1 - A/Plans/S-1.dwg"));
+        assert_eq!(std::fs::read(base.join("S-1 - A/Refs/Gitter \u{e4}.dwg")).unwrap(), b"grid");
+        assert_eq!(save(&set).unwrap(), base.join("S-1 - A/Plans/S-1.dwg"));
+        std::fs::write(base.join("S-1 - A/Plans/S-1.dwg"), b"my work").unwrap();
+        assert_eq!(save(&set).unwrap(), base.join("S-1 - A (2)/Plans/S-1.dwg"));
+        assert_eq!(std::fs::read(base.join("S-1 - A/Plans/S-1.dwg")).unwrap(), b"my work");
+        for bad in ["../x.dwg", "/etc/x", "a//b", "C:/x", "a\\..\\b", ""] {
+            assert!(save(&[(bad.to_string(), vec![1])]).is_err(), "{bad}");
+        }
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn picked_files_sit_as_they_did_on_the_disk() {
+        let at = |paths: &[&str]| places(&paths.iter().map(PathBuf::from).collect::<Vec<_>>());
+        assert_eq!(at(&["/job/Plans/S-1.dwg", "/job/Refs/a/grid.dwg"]), ["Plans/S-1.dwg", "Refs/a/grid.dwg"]);
+        assert_eq!(at(&["/job/S-1.dwg", "/job/grid.dwg"]), ["S-1.dwg", "grid.dwg"]);
+        assert_eq!(at(&["/job/S-1.dwg", "/job/Refs/grid.dwg"]), ["S-1.dwg", "Refs/grid.dwg"]);
+        assert_eq!(at(&["S-1.dwg", "/x/grid.dwg"]), ["S-1.dwg", "grid.dwg"]);
     }
 
     #[test]

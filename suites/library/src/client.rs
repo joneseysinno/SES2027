@@ -73,6 +73,20 @@ pub fn marks(filing: impl Display, edition: Option<NodeRef>, page: u32) -> Strin
     edition.map_or(path.clone(), |e| format!("{path}?edition={e}"))
 }
 
+/// Say what this window shows and does: `Seat`, answered with `Taken`.
+pub fn live(filing: impl Display, edition: impl Display) -> String {
+    format!("{BASE}/files/{filing}/live/{edition}")
+}
+
+/// Everyone else on the set: `Live`. Held until something moves.
+pub fn hear_live(filing: impl Display, edition: impl Display, seat: u32, after: u64) -> String {
+    format!("{BASE}/files/{filing}/live/{edition}?seat={seat}&after={after}")
+}
+
+pub fn leave_live(filing: impl Display, edition: impl Display, seat: u32) -> String {
+    format!("{BASE}/files/{filing}/live/{edition}/{seat}")
+}
+
 pub fn mark_history(filing: impl Display, page: u32, mark: impl Display) -> String {
     format!("{BASE}/files/{filing}/marks/{page}/{mark}/history")
 }
@@ -97,7 +111,7 @@ pub fn sizing(thing: impl Display) -> String {
 /// Send a file in pieces, so a large one is never all in memory and a lost
 /// connection costs one piece. `read` gives the bytes at an offset, `wait`
 /// sleeps between tries, `progress` hears how much is held. Answers the
-/// transfer to name in [`upload_to_project`] or [`upload_shared`].
+/// transfer to name in a [`Sent`].
 pub async fn send_file(
     api: &ApiClient,
     size: u64,
@@ -147,22 +161,33 @@ pub async fn upload_to_project(
     api: &ApiClient,
     project: NodeRef,
     meta: &UploadMeta,
-    transfer: &str,
+    sent: &Sent,
 ) -> Result<ProjectFile, ApiError> {
-    post_file(api, &upload_path(&format!("{BASE}/projects/{project}/uploads"), meta), transfer).await
+    post_file(api, &upload_path(&format!("{BASE}/projects/{project}/uploads"), meta), sent).await
 }
 
 pub async fn upload_shared(
     api: &ApiClient,
     meta: &UploadMeta,
-    transfer: &str,
+    sent: &Sent,
 ) -> Result<DocDto, ApiError> {
-    post_file(api, &upload_path(&format!("{BASE}/uploads"), meta), transfer).await
+    post_file(api, &upload_path(&format!("{BASE}/uploads"), meta), sent).await
 }
 
-/// The bytes of `transfer`, an upload sent before.
-async fn post_file<T: serde::de::DeserializeOwned>(api: &ApiClient, path: &str, transfer: &str) -> Result<T, ApiError> {
-    api.post_raw(&format!("{path}&transfer={transfer}"), "application/octet-stream", Vec::new()).await
+/// What was sent in pieces before, and is to become one item.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Sent {
+    /// One file: its transfer.
+    File(String),
+    /// Files that belong together, the main one first.
+    Set(Vec<SentFile>),
+}
+
+async fn post_file<T: serde::de::DeserializeOwned>(api: &ApiClient, path: &str, sent: &Sent) -> Result<T, ApiError> {
+    match sent {
+        Sent::File(transfer) => api.post_raw(&format!("{path}&transfer={transfer}"), "application/octet-stream", Vec::new()).await,
+        Sent::Set(files) => api.post(&format!("{path}&transfer=set"), files).await,
+    }
 }
 
 pub async fn copy_to_project(api: &ApiClient, project: NodeRef, body: &CopyTo) -> Result<Vec<ProjectFile>, ApiError> {
@@ -170,13 +195,13 @@ pub async fn copy_to_project(api: &ApiClient, project: NodeRef, body: &CopyTo) -
 }
 
 /// A new edition of a document.
-pub async fn add_edition(api: &ApiClient, doc: NodeRef, meta: &NewEdition, transfer: &str) -> Result<DocDto, ApiError> {
-    post_file(api, &edition_path(&doc_editions(doc), meta), transfer).await
+pub async fn add_edition(api: &ApiClient, doc: NodeRef, meta: &NewEdition, sent: &Sent) -> Result<DocDto, ApiError> {
+    post_file(api, &edition_path(&doc_editions(doc), meta), sent).await
 }
 
 /// Save a changed file on a project.
-pub async fn save_edition(api: &ApiClient, filing: NodeRef, meta: &NewEdition, transfer: &str) -> Result<ProjectFile, ApiError> {
-    post_file(api, &edition_path(&filing_editions(filing), meta), transfer).await
+pub async fn save_edition(api: &ApiClient, filing: NodeRef, meta: &NewEdition, sent: &Sent) -> Result<ProjectFile, ApiError> {
+    post_file(api, &edition_path(&filing_editions(filing), meta), sent).await
 }
 
 pub async fn use_edition(api: &ApiClient, id: NodeRef, version: u64, edition: NodeRef) -> Result<ProjectFile, ApiError> {
@@ -188,12 +213,11 @@ pub async fn update_edition(api: &ApiClient, id: NodeRef, version: u64, draft: &
 }
 
 /// Offer an uploaded file to the shared library.
-pub async fn offer(api: &ApiClient, offer: &NewOffer, transfer: &str) -> Result<OfferDto, ApiError> {
+pub async fn offer(api: &ApiClient, offer: &NewOffer, sent: &Sent) -> Result<OfferDto, ApiError> {
     let mut path = format!(
-        "{}?filename={}&media={}&title={}&tags={}&name={}&issued={}&note={}",
+        "{}?filename={}&title={}&tags={}&name={}&issued={}&note={}",
         offers(),
         escape(&offer.filename),
-        escape(&offer.media),
         escape(&offer.title),
         escape(&offer.tags),
         escape(&offer.name),
@@ -203,7 +227,7 @@ pub async fn offer(api: &ApiClient, offer: &NewOffer, transfer: &str) -> Result<
     if let Some(doc) = offer.doc {
         path.push_str(&format!("&doc={doc}"));
     }
-    post_file(api, &path, transfer).await
+    post_file(api, &path, sent).await
 }
 
 /// Offer a project's file to the shared library.
@@ -250,12 +274,14 @@ pub async fn open_doc(api: &ApiClient, id: NodeRef) -> Result<Vec<u8>, ApiError>
     api.get_bytes(&doc_file(id)).await
 }
 
-pub async fn open_edition(api: &ApiClient, id: NodeRef) -> Result<Vec<u8>, ApiError> {
-    api.get_bytes(&format!("{}/file", edition(id))).await
+/// File `part` of an edition, as [`EditionDto::set`] lists them. 0 is the
+/// main one.
+pub async fn open_edition(api: &ApiClient, id: NodeRef, part: usize) -> Result<Vec<u8>, ApiError> {
+    api.get_bytes(&format!("{}/file?part={part}", edition(id))).await
 }
 
-pub async fn open_offer(api: &ApiClient, id: NodeRef) -> Result<Vec<u8>, ApiError> {
-    api.get_bytes(&format!("{}/{id}/file", offers())).await
+pub async fn open_offer(api: &ApiClient, id: NodeRef, part: usize) -> Result<Vec<u8>, ApiError> {
+    api.get_bytes(&format!("{}/{id}/file?part={part}", offers())).await
 }
 
 pub async fn create_product(
@@ -276,9 +302,8 @@ pub async fn delete_product(api: &ApiClient, id: NodeRef, version: u64) -> Resul
 
 fn edition_path(path: &str, meta: &NewEdition) -> String {
     let mut path = format!(
-        "{path}?filename={}&media={}&name={}&issued={}&copy_products={}",
+        "{path}?filename={}&name={}&issued={}&copy_products={}",
         escape(&meta.filename),
-        escape(&meta.media),
         escape(&meta.name),
         escape(&meta.issued),
         meta.copy_products,
@@ -291,10 +316,9 @@ fn edition_path(path: &str, meta: &NewEdition) -> String {
 
 fn upload_path(path: &str, meta: &UploadMeta) -> String {
     format!(
-        "{path}?filename={}&title={}&media={}&shared={}&tags={}&file_tags={}&note={}&edition={}&issued={}",
+        "{path}?filename={}&title={}&shared={}&tags={}&file_tags={}&note={}&edition={}&issued={}",
         escape(&meta.filename),
         escape(&meta.title),
-        escape(&meta.media),
         meta.shared,
         escape(&meta.tags),
         escape(&meta.file_tags),

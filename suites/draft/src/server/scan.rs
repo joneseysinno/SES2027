@@ -883,7 +883,7 @@ impl DraftService {
             tags.push(s.code.trim().to_string());
         }
         let run = || -> SesResult<()> {
-            let kept = self.files.keep(p, project, file, "application/pdf", &tags, bytes.to_vec())?;
+            let kept = self.files.keep(p, project, file, &tags, bytes.to_vec())?;
             let mut from = edge(kinds::FROM, ("scan", scan), ("doc", kept.doc)).attr("order", format!("{order:02}")).attr("name", file.to_string());
             from.endpoints.push(Endpoint::new("edition", kept.edition));
             self.graph.apply(vec![Op::Link(from)])?;

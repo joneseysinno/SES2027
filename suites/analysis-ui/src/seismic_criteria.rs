@@ -5,6 +5,7 @@
 
 use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
+use ses_criteria::seismic_input_views::{input_pictures, paths};
 use ses_criteria::{SurfaceKind, WeightComponent, WeightFrom, evaluate_seismic_building};
 use ses_ui::{
     Banner, Button, Choice, Citation, Commands, EmptyState, EngineerInput, Inputs, Page, Pod, Tone, Wide,
@@ -13,6 +14,7 @@ use ses_ui::{
 use suite_analysis::dto::REVIEW_NOTICE;
 
 use super::criteria_save::use_project_criteria;
+use super::pictured::{At, Figures, Lit, Pictured};
 use super::seismic_stories::StoryTable;
 use super::design_criteria::{
     SHEET_CSS, SheetPodView, TypeBuilding, project_picker, status_commands, use_history_restore,
@@ -27,6 +29,9 @@ const WEIGHT_CSS: &str = r#"
 .weight-table tr.added td { background: var(--surface-2, #f7f7f5); }
 .weight-table input, .weight-table select { width: 100%; max-width: 140px; }
 .weight-table .name-in { max-width: 180px; }
+/* One picture alone, no wider than it needs: its boxes stay on the screen. */
+.seis-one { max-width: 460px; }
+.seis-level { max-width: 340px; }
 .weight-notes { margin: 6px 0 0; padding-left: 18px; color: var(--muted, #666); font-size: 12px; }
 "#;
 
@@ -53,6 +58,8 @@ pub fn SeismicBuildingWorkbench() -> Element {
         evaluate_seismic_building(&save.criteria())
     });
     let sheet = preview().ok();
+    let lit: Lit = use_signal(|| None);
+    let pics = use_sheet(generation, move || input_pictures(&save.criteria()))();
     let c = save.criteria();
     let frame = c.frame();
     let asce = frame.edition_id("ASCE 7");
@@ -131,102 +138,111 @@ pub fn SeismicBuildingWorkbench() -> Element {
             }
             Pod { collapsible: true, stack: true, title: "System and procedure",
                 p { class: "muted", "SDS, SD1 and the SDC are on Site criteria; the system (R, Ω0, Cd), diaphragms and stories on Building criteria; the building on Building sizes; dead loads on Building loads." }
-                Inputs {
-                    p { class: "muted",
-                        "Seismic force-resisting system: {system_label}. Choose it on Building criteria."
-                    }
-                    EngineerInput {
-                        label: "Structure type for the period",
-                        choice: Some(sb.period_structure.clone()),
-                        choices: structure_choices.clone(),
-                        summary: "Picks Ct and x for the approximate period Ta = Ct·hn^x.",
-                        refs: vec![Citation::new("ASCE 7", "Table 12.8-2", "Values of approximate period parameters Ct and x")],
-                        uses: save.uses_choice("/seismic_building/period_structure", &structure_choices),
-                        on_choice: move |v: String| {
-                            save.edit(|cr| cr.seismic_building.period_structure = v);
-                            bump_generation(generation);
-                        },
-                    }
-                    EngineerInput {
-                        label: "Redundancy factor ρ", value: sb.rho, optional: true, placeholder: "by SDC",
-                        summary: "Blank: 1.0 in SDC B and C, 1.3 in D to F unless 12.3.4.2 lets it be 1.0.",
-                        refs: vec![Citation::new("ASCE 7", "12.3.4", "Redundancy")],
-                        uses: save.uses("/seismic_building/rho"),
-                        on_value: move |v: Option<f64>| {
-                            save.edit(|cr| cr.seismic_building.rho = v);
-                            bump_generation(generation);
-                        },
-                    }
-                    EngineerInput {
-                        label: "Design procedure",
-                        choice: Some(if sb.use_simplified { "simplified" } else { "elf" }.to_string()),
-                        choices: vec![
-                            Choice::new("elf", "Equivalent lateral force (12.8)")
-                                .about("Base shear V = Cs·W from the period, distributed up the height by Cvx."),
-                            Choice::new("simplified", "Simplified alternative (12.14) where allowed")
-                                .about("V = F·SDS·W/R for simple bearing-wall and frame buildings of three stories or fewer (12.14.1.1); the sheet falls back to ELF where it is not allowed."),
-                        ],
-                        uses: save.uses_choice("/seismic_building/use_simplified", &[]),
-                        on_choice: move |v: String| {
-                            let v = v == "simplified";
-                            save.edit(|cr| cr.seismic_building.use_simplified = v);
-                            bump_generation(generation);
-                        },
+                Pictured { views: pics.system.clone(), lit,
+                    Inputs {
+                        p { class: "muted",
+                            "Seismic force-resisting system: {system_label}. Choose it on Building criteria."
+                        }
+                        At { path: paths::PERIOD, lit, EngineerInput {
+                            label: "Structure type for the period",
+                            choice: Some(sb.period_structure.clone()),
+                            choices: structure_choices.clone(),
+                            summary: "Picks Ct and x for the approximate period Ta = Ct·hn^x.",
+                            refs: vec![Citation::new("ASCE 7", "Table 12.8-2", "Values of approximate period parameters Ct and x")],
+                            uses: save.uses_choice("/seismic_building/period_structure", &structure_choices),
+                            on_choice: move |v: String| {
+                                save.edit(|cr| cr.seismic_building.period_structure = v);
+                                bump_generation(generation);
+                            },
+                        } }
+                        At { path: paths::RHO, lit, EngineerInput {
+                            label: "Redundancy factor ρ", value: sb.rho, optional: true, placeholder: "by SDC",
+                            summary: "Blank: 1.0 in SDC B and C, 1.3 in D to F unless 12.3.4.2 lets it be 1.0.",
+                            refs: vec![Citation::new("ASCE 7", "12.3.4", "Redundancy")],
+                            uses: save.uses("/seismic_building/rho"),
+                            on_value: move |v: Option<f64>| {
+                                save.edit(|cr| cr.seismic_building.rho = v);
+                                bump_generation(generation);
+                            },
+                        } }
+                        At { path: paths::PROCEDURE, lit, EngineerInput {
+                            label: "Design procedure",
+                            choice: Some(if sb.use_simplified { "simplified" } else { "elf" }.to_string()),
+                            choices: vec![
+                                Choice::new("elf", "Equivalent lateral force (12.8)")
+                                    .about("Base shear V = Cs·W from the period, distributed up the height by Cvx."),
+                                Choice::new("simplified", "Simplified alternative (12.14) where allowed")
+                                    .about("V = F·SDS·W/R for simple bearing-wall and frame buildings of three stories or fewer (12.14.1.1); the sheet falls back to ELF where it is not allowed."),
+                            ],
+                            uses: save.uses_choice("/seismic_building/use_simplified", &[]),
+                            on_choice: move |v: String| {
+                                let v = v == "simplified";
+                                save.edit(|cr| cr.seismic_building.use_simplified = v);
+                                bump_generation(generation);
+                            },
+                        } }
                     }
                 }
             }
+            if !pics.body.is_empty() {
+                Pod { collapsible: true, stack: true, title: "Free body: seismic forces on the building",
+                    div { class: "seis-one", Figures { views: pics.body.clone(), lit } }
+                }
+            }
             Pod { collapsible: true, stack: true, title: "Seismic weight",
-                Inputs {
-                    EngineerInput {
-                        label: "Seismic weight from",
-                        choice: Some(if from_stories { "stories" } else { "building" }.to_string()),
-                        choices: weight_choices.clone(),
-                        summary: "Where the effective seismic weight W and its split by level come from.",
-                        refs: vec![Citation::new("ASCE 7", "12.7.2", "Effective seismic weight")],
-                        uses: save.uses_choice("/seismic_building/weight_from", &weight_choices),
-                        on_choice: move |v: String| {
-                            save.edit(|cr| {
-                                cr.seismic_building.weight_from = if v == "stories" { WeightFrom::Stories } else { WeightFrom::Building };
-                            });
-                            bump_generation(generation);
-                            save.save_now();
-                        },
-                    }
-                    EngineerInput {
-                        label: "Partition load in floor design", unit: "psf", value: sb.partitions_psf, optional: true, placeholder: "none",
-                        summary: "Blank where floors are not designed for a partition load (homes, where the live load covers partitions). Entered: floors in W carry the larger of it and 10 psf.",
-                        refs: vec![Citation::new("ASCE 7", "12.7.2", "Effective seismic weight, item 2"), Citation::new("ASCE 7", "4.3.2", "Provision for partitions")],
-                        uses: save.uses("/seismic_building/partitions_psf"),
-                        on_value: move |v: Option<f64>| {
-                            save.edit(|cr| cr.seismic_building.partitions_psf = v);
-                            bump_generation(generation);
-                        },
-                    }
-                    if !from_stories {
-                    EngineerInput {
-                        label: "Floor dead load from",
-                        choice: Some(sb.floor_surface.clone().unwrap_or_default()),
-                        choices: floor_choices.clone(),
-                        summary: "The Building loads surface whose dead load is the floor weight in W.",
-                        on_choice: move |v: String| {
-                            save.edit(|cr| cr.seismic_building.floor_surface = (!v.is_empty()).then_some(v));
-                            bump_generation(generation);
-                        },
-                    }
-                    EngineerInput {
-                        label: "Wall dead load from",
-                        choice: Some(sb.wall_surface.clone().unwrap_or_default()),
-                        choices: wall_choices.clone(),
-                        summary: "The Building loads surface whose dead load is the wall weight in W (half a story above and below each level).",
-                        on_choice: move |v: String| {
-                            save.edit(|cr| cr.seismic_building.wall_surface = (!v.is_empty()).then_some(v));
-                            bump_generation(generation);
-                        },
-                    }
+                Pictured { views: pics.weight.clone(), lit,
+                    Inputs {
+                        At { path: paths::WEIGHT_FROM, lit, EngineerInput {
+                            label: "Seismic weight from",
+                            choice: Some(if from_stories { "stories" } else { "building" }.to_string()),
+                            choices: weight_choices.clone(),
+                            summary: "Where the effective seismic weight W and its split by level come from.",
+                            refs: vec![Citation::new("ASCE 7", "12.7.2", "Effective seismic weight")],
+                            uses: save.uses_choice("/seismic_building/weight_from", &weight_choices),
+                            on_choice: move |v: String| {
+                                save.edit(|cr| {
+                                    cr.seismic_building.weight_from = if v == "stories" { WeightFrom::Stories } else { WeightFrom::Building };
+                                });
+                                bump_generation(generation);
+                                save.save_now();
+                            },
+                        } }
+                        At { path: paths::PARTITIONS, lit, EngineerInput {
+                            label: "Partition load in floor design", unit: "psf", value: sb.partitions_psf, optional: true, placeholder: "none",
+                            summary: "Blank where floors are not designed for a partition load (homes, where the live load covers partitions). Entered: floors in W carry the larger of it and 10 psf.",
+                            refs: vec![Citation::new("ASCE 7", "12.7.2", "Effective seismic weight, item 2"), Citation::new("ASCE 7", "4.3.2", "Provision for partitions")],
+                            uses: save.uses("/seismic_building/partitions_psf"),
+                            on_value: move |v: Option<f64>| {
+                                save.edit(|cr| cr.seismic_building.partitions_psf = v);
+                                bump_generation(generation);
+                            },
+                        } }
+                        if !from_stories {
+                        At { path: paths::FLOOR, lit, EngineerInput {
+                            label: "Floor dead load from",
+                            choice: Some(sb.floor_surface.clone().unwrap_or_default()),
+                            choices: floor_choices.clone(),
+                            summary: "The Building loads surface whose dead load is the floor weight in W.",
+                            on_choice: move |v: String| {
+                                save.edit(|cr| cr.seismic_building.floor_surface = (!v.is_empty()).then_some(v));
+                                bump_generation(generation);
+                            },
+                        } }
+                        At { path: paths::WALL, lit, EngineerInput {
+                            label: "Wall dead load from",
+                            choice: Some(sb.wall_surface.clone().unwrap_or_default()),
+                            choices: wall_choices.clone(),
+                            summary: "The Building loads surface whose dead load is the wall weight in W (half a story above and below each level).",
+                            on_choice: move |v: String| {
+                                save.edit(|cr| cr.seismic_building.wall_surface = (!v.is_empty()).then_some(v));
+                                bump_generation(generation);
+                            },
+                        } }
+                        }
                     }
                 }
                 if from_stories {
-                    StoryTable { save, generation, rows: story_rows.clone(), snow_psf, partition_psf }
+                    StoryTable { save, generation, rows: story_rows.clone(), snow_psf, partition_psf, pictures: pics.levels.clone(), lit }
                 }
             }
         }
