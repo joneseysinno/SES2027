@@ -788,7 +788,7 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
         missing = true;
     }
     if !from_stories && c.building.blocks.is_empty() {
-        notes.push("Type the building on Building sizes to get seismic weights and forces.".into());
+        notes.push("Draw the building in Drafting (Building parts) to get seismic weights and forces.".into());
         missing = true;
     }
     let Some(sp) = sp.filter(|_| !missing) else {

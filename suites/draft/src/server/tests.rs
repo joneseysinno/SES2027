@@ -405,7 +405,9 @@ fn box_of(w: &World, p: &Principal, project: NodeRef, name: &str) -> ([f64; 3], 
     let root = DraftService::model_id(&saved).unwrap();
     let sub = crate::drawn::sub_model(&saved.model, &root);
     let solved = ses_system::solve(&sub, &w.draft.kind_library());
-    let i = sub.things.iter().position(|t| t.name == name).unwrap_or_else(|| panic!("no {name}: {:?}", sub.things.iter().map(|t| &t.name).collect::<Vec<_>>()));
+    // A level may have the same name as the floor on it.
+    let id = w.draft.drawn_model(p, project).unwrap().things.into_iter().find(|t| t.name == name).unwrap_or_else(|| panic!("no {name}")).id;
+    let i = sub.things.iter().position(|t| t.id.as_str() == id).unwrap();
     let (lo, hi) = crate::drawn::world_box(&solved.poses[i], [0.0; 3], solved.bodies[i].sizes().map(|v| v.quanta() as f64));
     let inch = |v: f64| (v / ses_units::length::Q_PER_IN as f64 * 16.0).round() / 16.0;
     (lo.map(inch), hi.map(inch))

@@ -20,6 +20,8 @@ Context: a building used to be typed as connected parts, framed in a node editor
 * Company templates made in the node editor have no screen. Their records are kept.
 * The project graph window (ADR 0038), also called a node editor, is another thing and stays.
 
+* A sheet's own results still say "Drafting" where a number came from the typed building. Those words are part of a saved result, and changing them would need a new major version of each sheet and put every saved one out of date. They come right when the model fills the sizes in.
+
 ## Not done
 
 * The model does not fill in the sizes for wind, snow and seismic yet.

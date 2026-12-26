@@ -32,7 +32,7 @@ pub const BUILDING_LOADS_ID: &str = "building_loads";
 pub const GEOMETRY_ID: &str = "building_geometry";
 /// Project-wide building criteria (ADR 0047): diaphragms, the seismic
 /// system, stories, occupancy, framing. Replaces Building geometry as the
-/// criteria sheet; geometry is typed on Building sizes.
+/// criteria sheet; geometry is drawn in Drafting.
 pub const BUILDING_CRITERIA_ID: &str = "building_criteria";
 /// Seismic forces on the building (ELF 12.8, simplified 12.14).
 pub const SEISMIC_BUILDING_ID: &str = "seismic_building";
@@ -896,7 +896,7 @@ pub fn evaluate_snow_in(input: &DesignCriteria, frame: &crate::frame::Frame) -> 
         "Design aid only. A licensed engineer must review before relying on these values.".into(),
         "Flat roof snow used for building surfaces is the larger of pf and pm (conservative for sloped roofs). Per roof, pm is a separate uniform case: drifts, sliding and unbalanced snow are added to the balanced load ps, not to pm.".into(),
         "Each roof has its own Ce, Ct and so its own pf; Cs from the curves of Fig. 7.4-1 for its Ct and surface (slippery only where unobstructed and the edition allows it).".into(),
-        "Roofs are typed on this sheet or on Building sizes; a typed roof that follows one of the building's parts reads the numbers it leaves blank from that part.".into(),
+        "Roofs are typed on this sheet or drawn in Drafting; a typed roof that follows a drawn part reads the numbers it leaves blank from the drawing.".into(),
         "Drifts on lower roofs and at parapets, unbalanced snow on hip and gable roofs, and sliding snow onto lower roofs follow the building geometry. Adjacent separate structures, roof projections other than parapets, and intersecting roofs are not covered.".into(),
     ];
     let rs = crate::roof_snow::roof_snow(input, frame);

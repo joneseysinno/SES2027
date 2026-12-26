@@ -6,7 +6,7 @@
 //! which case applies and draws the snow at its depth on a section.
 //!
 //! The roofs (ADR 0073) are the engineer's [`SnowRoof`]s, typed on the
-//! sheet, plus every roof on Building sizes that no typed roof follows. A
+//! sheet, plus every roof drawn in Drafting that no typed roof follows. A
 //! typed roof may follow a drawn building part: what it leaves blank
 //! (slope, shape, eave to ridge, overhang) is read from the drawing, so as
 //! the drawing gets better the typed numbers can be cleared one by one.
@@ -260,7 +260,7 @@ pub struct SnowRoof {
     /// Stable id (`r1`); the roof's values are `roof/{id}/...`.
     pub id: String,
     pub name: String,
-    /// The building part (a block id) this roof follows.
+    /// The building part (a block id) this roof follows in Drafting.
     #[serde(default)]
     pub part: Option<String>,
     #[serde(default)]
@@ -432,7 +432,7 @@ pub struct RoofPs {
     /// The roof's id; its values are `roof/{id}/...`.
     pub id: String,
     pub name: String,
-    /// `typed`, `Building sizes: Main`, or `typed, follows Main`.
+    /// `typed`, `Drafting: Main`, or `typed, follows Main`.
     pub from: String,
     pub shape: RoofForm,
     /// Rise in 12.
@@ -876,7 +876,7 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
     let mut notes = Vec::new();
     let roofs = roofs_of(c);
     if roofs.is_empty() {
-        notes.push("Add a roof (or type the building on Building sizes) to get the sloped roof snow ps.".into());
+        notes.push("Add a roof (or draw the building in Drafting) to get the sloped roof snow ps.".into());
         return RoofSnow { notes, ..Default::default() };
     }
     let f = crate::sheet::flat_roof(c, frame);
@@ -922,10 +922,10 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
         let from = match (c.roofs.iter().any(|t| t.id == r.id), drawn) {
             (true, Some(d)) => format!("typed, follows {}", d.name),
             (true, None) => "typed".to_string(),
-            (false, Some(d)) => format!("Building sizes: {}", d.name),
-            (false, None) => "Building sizes".to_string(),
+            (false, Some(d)) => format!("Drafting: {}", d.name),
+            (false, None) => "Drafting".to_string(),
         };
-        let from_part = |typed: bool| if typed { "typed" } else if drawn.is_some() { "Building sizes" } else { "default" };
+        let from_part = |typed: bool| if typed { "typed" } else if drawn.is_some() { "Drafting" } else { "default" };
         let k = |f: &str| format!("roof/{}/{f}", r.id);
         let mut lines: Vec<SheetLine> = gamma_line.take().into_iter().collect();
         lines.push(
@@ -1434,10 +1434,10 @@ mod tests {
     fn a_typed_roof_follows_its_drawn_part_where_left_blank() {
         let b = Block { length: 80.0, width: 60.0, eave_ft: 12.0, pitch: 3.0, ridge: Axis::X, roof: RoofForm::Gable, ..Block::new("b1", "Main") };
         let mut c = criteria(Adoption::Ibc2021, vec![b.clone()]);
-        // Drawn only: one roof, from Building sizes.
+        // Drawn only: one roof, from Drafting.
         let out = roof_snow(&c, &c.frame());
         assert_eq!(out.roofs.len(), 1);
-        assert_eq!(out.roofs[0].from, "Building sizes: Main");
+        assert_eq!(out.roofs[0].from, "Drafting: Main");
         assert_eq!(line(&out, "roof/b1/w"), Some(30.0));
         // A typed roof follows it with its own Ct; the slope stays drawn.
         c.roofs = vec![SnowRoof { thermal: Thermal::ColdVentilated, ..SnowRoof::following(&b) }];

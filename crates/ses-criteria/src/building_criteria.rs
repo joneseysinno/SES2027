@@ -5,7 +5,7 @@
 //! makes the sheet, including what the answers imply (R, Ω0, Cd and the
 //! height limit for the project's Seismic Design Category).
 //!
-//! Geometry is not entered here: it is typed on Building sizes and only read
+//! Geometry is not entered here: it is drawn in Drafting and only read
 //! back (structural height, stories counted from the parts).
 
 use std::collections::BTreeMap;
@@ -68,7 +68,7 @@ impl DesignCriteria {
             .unwrap_or_else(|| self.seismic_building.system.clone())
     }
 
-    /// Stories on Building sizes (the tallest block).
+    /// Stories drawn in Drafting (the tallest block).
     pub fn stories_drawn(&self) -> Option<u32> {
         self.building.blocks.iter().map(|b| b.stories).max()
     }
@@ -186,7 +186,7 @@ pub fn building_criteria(c: &DesignCriteria, frame: &Frame) -> BuildingCriteriaS
                     let (value, source) = match bc.number(&def.id) {
                         Some(v) => (Some(v), "entered".to_string()),
                         None if def.id == ids::STORIES => {
-                            (c.stories_drawn().map(f64::from), "counted on Building sizes".to_string())
+                            (c.stories_drawn().map(f64::from), "counted in Drafting".to_string())
                         }
                         None => (None, String::new()),
                     };
@@ -212,7 +212,7 @@ pub fn building_criteria(c: &DesignCriteria, frame: &Frame) -> BuildingCriteriaS
                 && n.round() as u32 != d
             {
                 notes.push(format!(
-                    "{} stories entered; Building sizes has {d}. The entered number is used.",
+                    "{} stories entered; the building drawn in Drafting has {d}. The entered number is used.",
                     fmt(n)
                 ));
             }
@@ -311,7 +311,7 @@ fn system_lines(
                     "building/height_check",
                     "Structural height within the limit",
                     if h <= limit + 1e-9 { format!("yes, hn {} ft ≤ {} ft", fmt(h), fmt(limit)) } else { format!("no, hn {} ft > {} ft", fmt(h), fmt(limit)) },
-                    "hn from Building sizes",
+                    "hn from Drafting",
                 ));
                 if h > limit + 1e-9 {
                     problems.push(format!("Structural height {} ft is over the {} ft limit for this system in SDC {sdc} ({TABLE}; 12.2.5.4 may allow more for some steel and concrete systems).", fmt(h), fmt(limit)));
@@ -324,7 +324,7 @@ fn system_lines(
     }
 }
 
-/// hn: the highest eave of the building on Building sizes.
+/// hn: the highest eave of the building drawn in Drafting.
 fn structural_height(c: &DesignCriteria) -> Option<f64> {
     c.building
         .blocks
@@ -337,14 +337,14 @@ fn geometry_pod(c: &DesignCriteria) -> SheetPod {
     let mut lines = Vec::new();
     let mut notes = Vec::new();
     if c.building.blocks.is_empty() {
-        notes.push("No building yet. Type it on Building sizes; the sheets read it from there.".into());
+        notes.push("No building drawn yet. Draw it in Drafting; the sheets read it from there.".into());
     } else {
-        lines.push(SheetLine::text("building/blocks", "Blocks", c.building.blocks.len().to_string(), "Building sizes"));
+        lines.push(SheetLine::text("building/blocks", "Blocks", c.building.blocks.len().to_string(), "Drafting"));
         if let Some(h) = structural_height(c) {
-            lines.push(SheetLine::num("building/hn", "hn", "Structural height (highest eave)", h, "ft", "Building sizes"));
+            lines.push(SheetLine::num("building/hn", "hn", "Structural height (highest eave)", h, "ft", "Drafting"));
         }
         if let Some(s) = c.stories_drawn() {
-            lines.push(SheetLine::text("building/stories_drawn", "Stories drawn", s.to_string(), "Building sizes"));
+            lines.push(SheetLine::text("building/stories_drawn", "Stories drawn", s.to_string(), "Drafting"));
         }
         let (x0, x1, y0, y1) = c.building.blocks.iter().fold(
             (f64::MAX, f64::MIN, f64::MAX, f64::MIN),
@@ -354,10 +354,10 @@ fn geometry_pod(c: &DesignCriteria) -> SheetPod {
             "building/footprint",
             "Plan extent",
             format!("{} ft × {} ft", fmt(x1 - x0), fmt(y1 - y0)),
-            "Building sizes",
+            "Drafting",
         ));
     }
-    SheetPod { id: "geometry".into(), title: "Geometry (from Building sizes)".into(), lines, notes }
+    SheetPod { id: "geometry".into(), title: "Geometry (from Drafting)".into(), lines, notes }
 }
 
 /// The sheet in the project's adopted frame over the shipped library.
@@ -444,7 +444,7 @@ mod tests {
         assert_eq!(c.stories(), 2);
         let s = evaluate_building_criteria(&c).unwrap();
         let l = line(&s, "building/stories").unwrap();
-        assert_eq!((l.value, l.source.as_str(), l.concept.as_deref()), (Some(2.0), "counted on Building sizes", Some("building.stories")));
+        assert_eq!((l.value, l.source.as_str(), l.concept.as_deref()), (Some(2.0), "counted in Drafting", Some("building.stories")));
         c.building_criteria.numbers.insert(ids::STORIES.into(), 3.0);
         assert_eq!(c.stories(), 3);
         // Two stories with flexible roof but rigid floors: footnote g is off.
