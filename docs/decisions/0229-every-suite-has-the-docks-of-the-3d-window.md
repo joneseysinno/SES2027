@@ -18,7 +18,7 @@ Context: [0187](0187-one-window-for-drafting.md) made Drafting one window with d
 
 * A new page gets the wheel, the search and the right edge by being a `Page` in the shell. It owes its commands an icon each.
 * `Suite { drawn }` is gone: there is no other look to choose.
-* A page's last line scrolls clear of the dock (`.page:has(> .page-dock)`).
+* A page's last line scrolls clear of the dock (`.page:has(.page-dock)`).
 * A suite whose items should be told on the right implements `GraphSource`.
 
 ## Not done

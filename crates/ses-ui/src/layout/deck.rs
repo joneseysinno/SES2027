@@ -51,7 +51,7 @@ const read = function (from, here) {
   return { el: from, name: words(from), icon: p ? p.getAttribute("d") : "", off: !!from.disabled, here: here };
 };
 const commands = function () {
-  return Array.from(document.querySelectorAll(".page-dock button, .page-dock a")).filter(seen).map(function (b) { return read(b, true); });
+  return Array.from(document.querySelectorAll(".page-dock button, .page-dock a, .page-dock label.btn")).filter(seen).map(function (b) { return read(b, true); });
 };
 const places = function () {
   const had = new Set(), out = [];
