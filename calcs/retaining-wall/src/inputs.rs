@@ -142,6 +142,10 @@ pub struct Cantilever {
     /// Depth of soil over the toe, above the top of footing, ft. Its weight is
     /// counted on the footing; it also gives passive resistance if `passive`.
     pub toe_soil: f64,
+    /// The wall is backfilled on both sides: the soil on the other side,
+    /// `toe_soil` high, pushes back at the same pressure as the backfill.
+    /// Off, it is weight on the toe only.
+    pub both_sides: bool,
     /// Count passive resistance of the soil in front of the footing for sliding.
     pub passive: bool,
     /// Base friction coefficient μ = tan δ. None uses tan(⅔φ).
@@ -173,6 +177,7 @@ impl Default for Cantilever {
         Cantilever {
             slope: 0.0,
             toe_soil: 2.0,
+            both_sides: false,
             passive: false,
             friction: None,
             fs_overturning: 1.5,
@@ -1210,6 +1215,17 @@ impl Inputs {
                 LoadLine::new("Floor", LoadKind::Live, LoadPlace::WallTop, 480.0),
             ],
         };
+        i
+    }
+
+    /// The same wall buried on both sides, as a stem wall under a slab on
+    /// grade: soil to 6 in. below the top on each side.
+    pub fn both_sides_example() -> Inputs {
+        let mut i = Inputs::foundation_example();
+        i.meta.project = "Foundation wall, soil on both sides".into();
+        i.wall.backfill = 3.5;
+        i.cant.toe_soil = 3.5;
+        i.cant.both_sides = true;
         i
     }
 

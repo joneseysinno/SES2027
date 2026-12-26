@@ -185,10 +185,15 @@ fn key(inp: &Inputs, r: &Results) -> Vec<(String, String)> {
         ("Footing".to_string(), format!("{} ft wide × {} in.", num(ft.width), num(ft.thickness))),
         ("Footing bars".to_string(), ft.bars.label()),
     ];
+    // Next to no net push: the safety factor is only a very large number.
+    let fs = |v: f64, needs: f64| format!("{}{} (needs {})", if v >= crate::cantilever::FS_MOST { "over " } else { "" }, num(v), num(needs));
     if let Some(c) = &r.cant {
-        k.push(("Overturning FS".into(), format!("{} (needs {})", num(c.fs_ot_min), num(c.fs_ot_req))));
+        k.push(("Overturning FS".into(), fs(c.fs_ot_min, c.fs_ot_req)));
         if !c.slab {
-            k.push(("Sliding FS".into(), format!("{} (needs {})", num(c.fs_sl_min), num(c.fs_sl_req))));
+            k.push(("Sliding FS".into(), fs(c.fs_sl_min, c.fs_sl_req)));
+        }
+        if c.pbh > 0.0 {
+            k.push(("Backfilling".into(), if c.fill_lead > 0.0 { format!("both sides together, within {} ft of each other", num(c.fill_lead)) } else { "both sides together, in thin even lifts".into() }));
         }
     } else {
         k.push(("Floor reaction at the top".into(), format!("{} lb per ft (service)", num(r.r_top))));
@@ -223,7 +228,8 @@ pub fn whole_body(inp: &Inputs, r: &Results) -> Option<FreeBody> {
         b.node("Ht", [xc, tf + hs]);
         b.member("soil", "Hb", "Ht", heel, Fill::Soil);
     }
-    let h_drive: f64 = f.forces.iter().filter(|x| x.dir == Dir::TowardToe).map(|x| x.value).sum();
+    let h_drive: f64 = f.forces.iter().filter(|x| x.dir == Dir::TowardToe).map(|x| x.value).sum::<f64>()
+        - f.forces.iter().filter(|x| x.sym == "P_b").map(|x| x.value).sum::<f64>();
     for (k, x) in f.forces.iter().enumerate() {
         // Passive resistance is a sliding check only (its small moment is
         // not in the bearing resultant); the base takes it with the friction.
@@ -334,7 +340,7 @@ impl CantStem {
         let st = cantilever::stem(inp, &m);
         let service = {
             let p = inp.service(LoadPlace::WallTop);
-            let mut b = stem_body(inp, &m, "stem-service", "Stem fixed in the footing (service)", Lat::soil(1.0), m.p_top_service(), p, 0.0);
+            let mut b = stem_body(inp, &m, "stem-service", "Stem fixed in the footing (service)", Lat::soil(&m), m.p_top_service(), p, 0.0);
             b.note("Service loads: the earth pressure and surcharge as the sheet's step 4 takes them.");
             b
         };
@@ -369,6 +375,9 @@ fn stem_body(inp: &Inputs, m: &Model, id: &str, title: &str, lat: Lat, p_side: f
     let left = [-1.0, 0.0];
     if b.line("m", 0.0, m.hs, lat.fh * m.kh_g * m.hs, 0.0, left, "Earth", Role::Applied) {
         b.tag("p");
+    }
+    if m.ho > 0.0 && b.line("m", 0.0, m.ho, lat.fb * m.kh_b * m.ho, 0.0, [1.0, 0.0], "Soil, other side", Role::Applied) {
+        b.tag("pb");
     }
     if b.line("m", 0.0, m.hs, lat.fq * m.kh_q * m.q, lat.fq * m.kh_q * m.q, left, "Surcharge", Role::Applied) {
         b.tag("q");

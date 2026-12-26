@@ -1,9 +1,10 @@
 {
   "method": "retaining_wall",
-  "version": "11.0.0",
+  "version": "11.1.0",
   "input": {
     "asce7": "",
     "cant": {
+      "both_sides": false,
       "friction": null,
       "fs_overturning": 1.5,
       "fs_sliding": 1.5,
@@ -208,6 +209,7 @@
             "delta_arm": 7.749999999999999,
             "delta_pah": 0.0,
             "e_top": 0.0,
+            "fill_lead": 0.0,
             "fs_ot_min": 5.529021683494106,
             "fs_ot_req": 1.5,
             "fs_overturning": 5.529021683494106,
@@ -224,6 +226,7 @@
             "p_virtual_q": 33.33333333333334,
             "pah": 3336.8055555555566,
             "pav": 0.0,
+            "pbh": 0.0,
             "pp": 0.0,
             "pqh": 430.55555555555566,
             "r_slab": 0.0,
@@ -1876,6 +1879,7 @@
         "wall": {
           "asce7": "asce-7-22",
           "cant": {
+            "both_sides": false,
             "friction": null,
             "fs_overturning": 1.5,
             "fs_sliding": 1.5,
@@ -1980,6 +1984,7 @@
           "delta_arm": 7.749999999999999,
           "delta_pah": 0.0,
           "e_top": 0.0,
+          "fill_lead": 0.0,
           "fs_ot_min": 5.529021683494106,
           "fs_ot_req": 1.5,
           "fs_overturning": 5.529021683494106,
@@ -1996,6 +2001,7 @@
           "p_virtual_q": 33.33333333333334,
           "pah": 3336.8055555555566,
           "pav": 0.0,
+          "pbh": 0.0,
           "pp": 0.0,
           "pqh": 430.55555555555566,
           "r_slab": 0.0,
@@ -3648,6 +3654,7 @@
       "wall": {
         "asce7": "asce-7-22",
         "cant": {
+          "both_sides": false,
           "friction": null,
           "fs_overturning": 1.5,
           "fs_sliding": 1.5,

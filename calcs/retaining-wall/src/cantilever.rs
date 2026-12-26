@@ -93,6 +93,12 @@ pub struct CantSummary {
     pub delta_pah: f64,
     #[serde(default)]
     pub delta_arm: f64,
+    /// Push from the soil on the other side of the wall, lb/ft, and how far
+    /// one side may be filled ahead of the other, ft. 0 when one side is open.
+    #[serde(default)]
+    pub pbh: f64,
+    #[serde(default)]
+    pub fill_lead: f64,
 }
 
 /// A vertical load on the footing.
@@ -150,6 +156,17 @@ pub(crate) struct Model {
     pub pah: f64,
     pub pav: f64,
     pub pqh: f64,
+    /// The soil on the other side, when it pushes back: its height on the
+    /// stem and above the bottom of the footing, ft, its pressure, psf per ft,
+    /// its service thrust, lb/ft, and the factors on it: service, against the
+    /// backfill, and toward it.
+    pub ho: f64,
+    pub hb: f64,
+    pub kh_b: f64,
+    pub pbh: f64,
+    pub fb: f64,
+    pub fb_less: f64,
+    pub fb_more: f64,
     /// Base friction coefficient and passive resistance.
     pub mu: f64,
     pub mu_default: bool,
@@ -203,6 +220,8 @@ pub(crate) struct Model {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Lat {
     pub fh: f64,
+    /// Factor on the soil of the other side, which pushes toward the backfill.
+    pub fb: f64,
     pub fq: f64,
     pub p: f64,
     /// Factored horizontal ΔP_AE.
@@ -214,11 +233,12 @@ pub(crate) struct Lat {
 }
 
 impl Lat {
-    /// Earth pressure and surcharge with the same factor, nothing at the top.
-    pub(crate) fn soil(fh: f64) -> Lat {
+    /// Service earth pressure and surcharge, nothing at the top.
+    pub(crate) fn soil(m: &Model) -> Lat {
         Lat {
-            fh,
-            fq: fh,
+            fh: 1.0,
+            fb: m.fb,
+            fq: 1.0,
             p: 0.0,
             pe: 0.0,
             pev: 0.0,
@@ -232,6 +252,7 @@ impl Lat {
         let share = m.ae_share(c.ae);
         Lat {
             fh: c.fh,
+            fb: if c.rev { m.fb_more } else { m.fb_less },
             fq: if c.rev { 0.0 } else { c.fh },
             p: c.fw * m.w_top + c.fe * m.e_top,
             pe: f_ae * share * m.delta_pah,
@@ -255,6 +276,20 @@ pub(crate) fn static_k(inp: &Inputs) -> f64 {
         LateralMode::EquivalentFluid | LateralMode::IbcTable if s.gamma > 0.0 => inp.fluid_pcf() / s.gamma,
         LateralMode::EquivalentFluid | LateralMode::IbcTable => 0.0,
     }
+}
+
+/// The most the two soil heights may differ for the stem to count as a wall
+/// that retains nothing, ft (minimum vertical steel).
+pub(crate) const BALANCED_FT: f64 = 0.5;
+
+/// The soil on the other side pushes back against the backfill.
+pub(crate) fn pushes_back(inp: &Inputs) -> bool {
+    inp.kind == WallType::Cantilever && inp.cant.both_sides && inp.cant.toe_soil > 0.0
+}
+
+/// Filled to about the same height on both sides.
+pub(crate) fn balanced(inp: &Inputs) -> bool {
+    pushes_back(inp) && (inp.wall.backfill.min(inp.wall.height) - inp.cant.toe_soil).abs() <= BALANCED_FT + 1e-9
 }
 
 /// Rankine passive coefficient, tan²(45° + φ/2).
@@ -325,6 +360,20 @@ impl Model {
         };
         let kp = inp.own.kp.unwrap_or_else(|| passive_k(inp));
         let dp = c.toe_soil.max(0.0) + tf;
+        // The other side is level and takes the same kind of pressure.
+        let ho = if pushes_back(inp) { c.toe_soil.min(l) } else { 0.0 };
+        let (hb, kh_b) = if ho > 0.0 {
+            let mut flat = inp.clone();
+            flat.cant.slope = 0.0;
+            let pcf = match s.lateral {
+                LateralMode::Active | LateralMode::AtRest => inp.own.k.unwrap_or(static_k(&flat)) * s.gamma,
+                LateralMode::EquivalentFluid | LateralMode::IbcTable => kh_g,
+            };
+            (ho + tf, pcf)
+        } else {
+            (0.0, 0.0)
+        };
+        let pbh = 0.5 * kh_b * hb * hb;
         let pp = if c.passive {
             0.5 * kp * s.gamma * dp * dp
         } else {
@@ -432,6 +481,13 @@ impl Model {
             pah,
             pav,
             pqh,
+            ho,
+            hb,
+            kh_b,
+            pbh,
+            fb: vl.asd_h,
+            fb_less: vl.h_rev,
+            fb_more: vl.h,
             mu,
             mu_default,
             kp,
@@ -456,7 +512,18 @@ impl Model {
     /// Net horizontal force on the wall, lb/ft (+ toward the toe). With a slab
     /// this is the slab reaction; without one, what base friction must resist.
     pub(crate) fn h_force(&self, l: Lat) -> f64 {
-        l.fh * self.pah + l.fq * self.pqh + l.p + l.pe + l.pi
+        l.fh * self.pah - l.fb * self.pbh + l.fq * self.pqh + l.p + l.pe + l.pi
+    }
+
+    /// The push back from the other side as the service checks take it, lb/ft.
+    pub(crate) fn pbh_s(&self) -> f64 {
+        self.fb * self.pbh
+    }
+
+    /// Service push of the soil and the surcharge, less the push back from
+    /// the other side, lb/ft.
+    pub(crate) fn h_net(&self) -> f64 {
+        self.pah - self.fb * self.pbh + self.pqh
     }
 
     /// Multiplier on ΔP_AE when a combination takes `ae` of the total seismic
@@ -487,7 +554,7 @@ impl Model {
     /// A slab reaction at the top of footing takes the net horizontal force
     /// back at height h_f, which removes R × h_f. ΔP_AE acts at 0.6 H.
     pub(crate) fn m_lat(&self, l: Lat) -> f64 {
-        let m = l.fh * self.pah * self.hh / 3.0
+        let m = l.fh * self.pah * self.hh / 3.0 - l.fb * self.pbh * self.hb / 3.0
             + l.fq * self.pqh * self.hh / 2.0
             + l.p * (self.l + self.tf)
             + l.pe * self.delta_arm
@@ -522,12 +589,21 @@ impl Model {
         }
     }
 
-    /// Stem shear and moment from earth pressure at height y, service, lb/ft and lb-ft/ft.
+    /// Stem shear and moment from earth pressure at height y, less the push
+    /// back from the other side, service, lb/ft and lb-ft/ft.
     pub(crate) fn stem_vm(&self, y: f64) -> (f64, f64) {
         let z = (self.hs - y).max(0.0);
         let v = 0.5 * self.kh_g * z * z + self.kh_q * self.q * z;
         let m = self.kh_g * z.powi(3) / 6.0 + self.kh_q * self.q * z * z / 2.0;
-        (v, m)
+        let (vb, mb) = self.stem_back(y);
+        (v - self.fb * vb, m - self.fb * mb)
+    }
+
+    /// Stem shear and moment at height y from the soil on the other side,
+    /// service, both toward the backfill.
+    pub(crate) fn stem_back(&self, y: f64) -> (f64, f64) {
+        let z = (self.ho - y).max(0.0);
+        (0.5 * self.kh_b * z * z, self.kh_b * z.powi(3) / 6.0)
     }
 
     /// Stem shear and moment at height y, split into earth pressure and
@@ -554,11 +630,12 @@ impl Model {
             0.0
         };
         let (ve, me) = self.stem_e(y);
+        let (vb, mb) = self.stem_back(y);
         // Stem inertia, with the combination's factor on P_IR.
         let fi = if self.pir > 0.0 { l.pi / self.pir } else { 0.0 };
         (
-            l.fh * vg + l.fq * vq + l.p + fe * ve + fi * self.se_w * arm,
-            l.fh * mg + l.fq * mq + l.p * arm + fe * me + fi * self.se_w * arm * arm / 2.0,
+            l.fh * vg - l.fb * vb + l.fq * vq + l.p + fe * ve + fi * self.se_w * arm,
+            l.fh * mg - l.fb * mb + l.fq * mq + l.p * arm + fe * me + fi * self.se_w * arm * arm / 2.0,
         )
     }
 
@@ -731,6 +808,19 @@ pub(crate) fn cant_combos(inp: &Inputs) -> Vec<Combo> {
                 e_cases[0].1,
             );
         }
+    }
+    if pushes_back(inp) {
+        v.push(Combo {
+            name: format!("{f9}D + {}H + {}H from the other side", fac(vl.h_rev), fac(vl.h)),
+            loc: "Eq. (5.3.1f), 5.3.8",
+            f: f(vl.d_min_f, 0.0, 0.0, 0.0),
+            fh: vl.h_rev,
+            fw: 0.0,
+            fe: 0.0,
+            rev: true,
+            ae: 0.0,
+            ir: 0.0,
+        });
     }
     v
 }
@@ -1007,7 +1097,7 @@ impl Stability {
 /// D + H + 0.6W, and D + H + 0.7E with the seismic earth pressure (both
 /// AASHTO 11.6.5.1 inertia cases when the wall inertia is on).
 pub(crate) fn service_lat_cases(m: &Model) -> Vec<(String, Lat, bool)> {
-    let soil = Lat::soil(1.0);
+    let soil = Lat::soil(m);
     let mut v = vec![];
     if m.w_top > 0.0 {
         v.push((
@@ -1040,8 +1130,11 @@ pub(crate) fn service_lat_cases(m: &Model) -> Vec<(String, Lat, bool)> {
     v
 }
 
+/// A safety factor this large says there is next to nothing to resist.
+pub(crate) const FS_MOST: f64 = 99.0;
+
 fn ratio(num: f64, den: f64) -> f64 {
-    if den > 0.0 { num / den } else { f64::INFINITY }
+    if den > 0.0 { (num / den).min(FS_MOST) } else { FS_MOST }
 }
 
 /// Service stability. Overturning and sliding use dead load only for the
@@ -1062,9 +1155,9 @@ pub(crate) fn stability(inp: &Inputs, m: &Model) -> Stability {
         n += it.force;
     }
     let f_r = m.mu * n + m.pp;
-    let m_o = m.m_lat(Lat::soil(1.0));
+    let m_o = m.m_lat(Lat::soil(m));
     let fs_ot = ratio(m_r, m_o);
-    let f_d = m.pah + m.pqh;
+    let f_d = m.h_net();
     let fs_sl = ratio(f_r, f_d);
     let fs_sl_req = if inp.cant.passive {
         inp.cant.fs_sliding.max(vl.fs_passive)
@@ -1089,14 +1182,14 @@ pub(crate) fn stability(inp: &Inputs, m: &Model) -> Stability {
         });
     }
     // Before the slab: soil only, no slab reaction.
-    let free_m_o = m.pah * m.hh / 3.0;
+    let free_m_o = m.pah * m.hh / 3.0 - m.fb * m.pbh * m.hb / 3.0;
     let free_fs_ot = ratio(m_r, free_m_o);
-    let free_fs_sl = ratio(f_r, m.pah);
+    let free_fs_sl = ratio(f_r, m.pah - m.fb * m.pbh);
 
     let ld = &inp.loads;
     let roof = ld.has(LoadKind::RoofLive) || ld.has(LoadKind::Snow);
     let snow = own::service_snow(inp);
-    let soil = Lat::soil(1.0);
+    let soil = Lat::soil(m);
     let mut options: Vec<(String, Factors, Lat)> = vec![("D + H".into(), dead, soil)];
     if ld.has(LoadKind::Live) || roof {
         if roof {
@@ -1263,6 +1356,11 @@ pub(crate) struct Stem {
 impl Stem {
     pub(crate) fn g(&self) -> &StemRes {
         &self.res[self.gov]
+    }
+    /// The exposed face is in tension under a load at the top, and not only
+    /// because the two soil sides take different load factors.
+    pub(crate) fn front_cracks(&self) -> bool {
+        self.combos.iter().zip(&self.res).any(|(c, r)| r.front && (!c.rev || c.fw != 0.0 || c.fe != 0.0))
     }
     pub(crate) fn flexure_ok(&self) -> bool {
         self.res.iter().all(|r| r.ratio <= 1.0000001)
@@ -1476,6 +1574,9 @@ pub(crate) fn stem(inp: &Inputs, m: &Model) -> Stem {
 /// A safety factor against the one needed. One that falls short by less than
 /// two decimals show gets a third, so 1.499 does not read as 1.50.
 fn fs_text(fs: f64, needed: f64) -> String {
+    if fs >= FS_MOST {
+        return format!("FS over {} ≥ {}: next to no net push", f0(FS_MOST), f2(needed));
+    }
     if fs < needed && f2(fs) == f2(needed) {
         format!("FS = {} ≥ {}", f3(fs), f3(needed))
     } else {
@@ -1522,9 +1623,12 @@ pub(crate) fn soil_crack_stress(inp: &Inputs) -> f64 {
 }
 
 /// Does some combination put the exposed face in tension?
+///
+/// Soil heights that differ only by their load factors do not count: crack
+/// control is for the unfactored moment (24.3.2.1).
 pub(crate) fn front_tension(inp: &Inputs) -> bool {
     (inp.cant.wind_top > 0.0 || inp.cant.seismic_top > 0.0 || inp.cant.top_ecc < 0.0)
-        && stem(inp, &Model::new(inp)).gov_front.is_some()
+        && stem(inp, &Model::new(inp)).front_cracks()
 }
 
 /// Largest spacing allowed for the exposed-face vertical bars, in.: crack
@@ -1956,7 +2060,7 @@ pub(crate) fn front_passes(inp: &Inputs) -> bool {
         .all(|r| r.ratio <= 1.0000001)
         && (single(inp)
             || inp.wall.vert_inside.spacing
-                <= front_spacing_max(inp, st.gov_front.is_some()) + 1e-9)
+                <= front_spacing_max(inp, st.front_cracks()) + 1e-9)
 }
 
 /// Stem checks only (flexure, shear, reinforcement limits). Independent of the footing.
@@ -2198,6 +2302,54 @@ pub(crate) fn add_seismic_earth_steps(
     }
 }
 
+/// The bare wall part-way through backfilling: soil `high` ft up one face and
+/// `low` ft up the other, nothing on top, no slab, no surcharge, level ground.
+/// `mirrored` puts the higher side on the toe side of the footing.
+fn while_filling(inp: &Inputs, high: f64, low: f64, mirrored: bool) -> Inputs {
+    let mut i = inp.clone();
+    i.loads.lines.clear();
+    i.soil.seismic = SeismicMethod::None;
+    i.wall.backfill = high;
+    i.cant = crate::inputs::Cantilever { slope: 0.0, toe_soil: low, both_sides: low > 0.0, passive: false, slab: false, wind_top: 0.0, seismic_top: 0.0, top_ecc: 0.0, ..i.cant };
+    if mirrored {
+        let w = &mut i.wall;
+        i.footing.heel = (i.footing.width * 12.0 - i.footing.heel - w.thickness).max(0.0);
+        match w.curtain {
+            Curtain::Double => {
+                std::mem::swap(&mut w.vert_inside, &mut w.vert_outside);
+                std::mem::swap(&mut w.cover_inside, &mut w.cover_outside);
+            }
+            Curtain::SoilFace => w.cover_outside = w.thickness - w.cover_outside - w.vert_outside.bar.dia(),
+            Curtain::Center => {}
+        }
+    }
+    i
+}
+
+/// Does the bare wall stand, bear and bend within its limits at that moment?
+fn stands_while_filling(i: &Inputs) -> bool {
+    let m = Model::new(i);
+    let stab = stability(i, &m);
+    let st = stem(i, &m);
+    stab.overturning_ok(i.cant.fs_overturning) && stab.sliding_ok() && stab.bearing_ok(i.soil.q_allow) && st.flexure_ok() && st.shear_ok()
+}
+
+/// How far one side may be filled ahead of the other, ft, whichever side leads
+/// and at whatever height, in steps of 6 in. up to the full fill.
+fn fill_lead(inp: &Inputs) -> f64 {
+    const STEP: f64 = 0.5;
+    let full = inp.wall.backfill.min(inp.wall.height);
+    let steps = (full / STEP + 1e-9).floor() as usize;
+    let ok = |d: f64| {
+        let n = ((full - d) / STEP - 1e-9).ceil().max(0.0) as usize;
+        (0..=n).all(|k| {
+            let low = (k as f64 * STEP).min(full - d);
+            [false, true].iter().all(|&mirrored| stands_while_filling(&while_filling(inp, low + d, low, mirrored)))
+        })
+    };
+    (1..=steps).map(|k| k as f64 * STEP).take_while(|&d| ok(d)).last().unwrap_or(0.0)
+}
+
 pub fn analyze_cantilever(inp: &Inputs) -> Results {
     analyze_cantilever_for(inp, None)
 }
@@ -2424,7 +2576,7 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             ],
             &if vl.w == vl.e { say("P_t = W or E at ℓ above the top of footing ;  strength: 1.0 P_t (0.5W with roof live or snow) ;  service: 0.6W, 0.7E ;  both directions", &[("1.0", vl.w), ("0.5", vl.w_with), ("0.6", vl.asd_w), ("0.7", vl.asd_e)]) } else { format!("P_t = W or E at ℓ above the top of footing ;  strength: {}W ({}W with roof live or snow), {}E ;  service: {}W, {}E ;  both directions", num(vl.w), num(vl.w_with), num(vl.e), num(vl.asd_w), num(vl.asd_e)) },
             format!("W = {} plf ;  E = {} plf ;  ℓ = {} ft", f0(m.w_top), f0(m.e_top), f2(m.l)),
-            format!("service P_t = {} plf (wind), {} plf (seismic) ;  strength {} combinations added", f0(m.asd_w * m.w_top), f0(m.asd_e * m.e_top), cant_combos(inp).len() - strength_combos(ld, &snow(inp), true, &vl).len()),
+            format!("service P_t = {} plf (wind), {} plf (seismic) ;  strength {} combinations added", f0(m.asd_w * m.w_top), f0(m.asd_e * m.e_top), cant_combos(inp).iter().filter(|c| c.fw != 0.0 || c.fe != 0.0).count()),
             None,
             &say("The out-of-plane reaction of the wall above, entered at strength level as ASCE 7 gives it, acts as a point load at the top of the stem. It reverses, so it is checked both ways. Toward the exposed face it adds to the soil; toward the backfill it works against the soil, which is then taken at 0.9H with no surcharge (5.3.8(b), (c)), and it can put the exposed face of the stem in tension.", &[("0.9", vl.h_rev)]),
         );
@@ -2475,15 +2627,40 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         list.push(format!("Pₐᵥ {} × {}", f0(m.pav), f2(m.b)));
     }
     let slab_term = if m.slab { " − R h_f" } else { "" };
+    if m.pbh > 0.0 {
+        b.add(
+            Group::Stability,
+            "Push back from the soil on the other side",
+            vec![bowles("Eq. (11-9)", "Lateral earth pressure σₕ = K γ z"), ibc("1807.2.3", "Safety factors are on the net lateral force")],
+            "P_b = ½ p_b H_b² ;  H_b = h_s + t_f ;  P_net = Pₐₕ + P_q − α_H P_b",
+            format!("P_b = ½ × {} × {}² ;  P_net = {} + {} − {} × {}", f2(m.kh_b), f3(m.hb), f0(m.pah), f0(m.pqh), num(m.fb), f0(m.pbh)),
+            format!("P_b = {} lb/ft at H_b/3 = {} ft ;  P_net = {} lb/ft", f0(m.pbh), f3(m.hb / 3.0), f0(m.h_net())),
+            if cp.toe_soil > w.backfill.min(w.height) + 1e-9 {
+                check_bool(false, "The soil on the other side is higher than the backfill: enter the higher side as the backfill".into())
+            } else if cp.passive {
+                check_bool(false, "Passive resistance is also on: it is the same soil, counted twice".into())
+            } else {
+                None
+            },
+            "The soil on the other side is level and pushes at the same pressure per foot of depth as the backfill, the least it can give: if the wall leans into it, it pushes harder. The net push is not the push of a wall as high as the difference, because the extra pressure of the higher side acts all the way down. This needs the soil on the other side to stay.",
+        );
+    }
+    // What the other side takes off, written into the steps that use it.
+    let back = m.pbh > 0.0;
+    let (less_m, less_m_n, less_h, less_h_n) = if back {
+        (" − P_b H_b/3", format!(" − {} × {}/3", f0(m.pbh_s()), f3(m.hb)), " − P_b", format!(" − {}", f0(m.pbh_s())))
+    } else {
+        ("", String::new(), "", String::new())
+    };
     b.add(
         Group::Stability,
         "Overturning about the toe",
         vec![bowles_confirm("§12-6", "Wall stability: overturning, FS = ΣM_R / ΣM_O ≥ 1.5 (granular) to 2.0 (cohesive)"), ibc("1807.2.3", "Safety factor 1.5 against overturning and sliding of retaining walls")],
-        &format!("ΣM_R = Σ W (B − x) + Pₐᵥ B ;  ΣM_O = Pₐₕ H′/3 + P_q H′/2{slab_term} ;  FS = ΣM_R / ΣM_O"),
+        &format!("ΣM_R = Σ W (B − x) + Pₐᵥ B ;  ΣM_O = Pₐₕ H′/3 + P_q H′/2{less_m}{slab_term} ;  FS = ΣM_R / ΣM_O"),
         if m.slab {
-            format!("ΣM_R = {} ;  ΣM_O = {} × {}/3 + {} × {}/2 − {} × {}", list.join(" + "), f0(m.pah), f3(m.hh), f0(m.pqh), f3(m.hh), f0(m.pah + m.pqh), f3(m.tf))
+            format!("ΣM_R = {} ;  ΣM_O = {} × {}/3 + {} × {}/2{less_m_n} − {} × {}", list.join(" + "), f0(m.pah), f3(m.hh), f0(m.pqh), f3(m.hh), f0(m.h_net()), f3(m.tf))
         } else {
-            format!("ΣM_R = {} ;  ΣM_O = {} × {}/3 + {} × {}/2", list.join(" + "), f0(m.pah), f3(m.hh), f0(m.pqh), f3(m.hh))
+            format!("ΣM_R = {} ;  ΣM_O = {} × {}/3 + {} × {}/2{less_m_n}", list.join(" + "), f0(m.pah), f3(m.hh), f0(m.pqh), f3(m.hh))
         },
         format!("ΣM_R = {} lb-ft/ft ;  ΣM_O = {} lb-ft/ft ;  FS = {}", f0(stab.m_r), f0(stab.m_o), f2(stab.fs_ot)),
         check_le(cp.fs_overturning, stab.fs_ot, fs_text(stab.fs_ot, cp.fs_overturning)),
@@ -2509,7 +2686,7 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
                 "E".to_string()
             });
         }
-        let m_o_soil = stab.m_o + if m.slab { (m.pah + m.pqh) * m.tf } else { 0.0 };
+        let m_o_soil = stab.m_o + if m.slab { m.h_net() * m.tf } else { 0.0 };
         let mut rows = vec![];
         let mut res = vec![];
         for (c, t) in stab.lat.iter().zip(&tags) {
@@ -2554,7 +2731,7 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
                 f2(c.fs_ot_req(cp.fs_overturning))
             ));
             if !m.slab {
-                let mut d = format!("{} + {} + {}", f0(m.pah), f0(m.pqh), f0(l.p));
+                let mut d = format!("{} + {}{less_h_n} + {}", f0(m.pah), f0(m.pqh), f0(l.p));
                 if l.pe > 0.0 {
                     d += &format!(" + {}", f0(l.pe));
                 }
@@ -2609,14 +2786,14 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
                 pull_name = c.name.clone();
             }
         }
-        let r_s = m.pah + m.pqh;
+        let r_s = m.h_net();
         let dowel = pull / (vl.phi_t * w.fy);
         b.add(
             Group::Stability,
             "Sliding held by the floor slab",
             vec![bowles_confirm("§12-6", "Wall stability: sliding resisted at the base"), aci("Table 5.3.1", "Factored horizontal force for the slab and its connection")],
-            "R = Pₐₕ + P_q (+ P_t) at the top of the footing ;  R_u = max over the strength combinations",
-            format!("R = {} + {} ;  R_u from {}", f0(m.pah), f0(m.pqh), if push_name.is_empty() { "no combination" } else { push_name.as_str() }),
+            &format!("R = Pₐₕ + P_q{less_h} (+ P_t) at the top of the footing ;  R_u = max over the strength combinations"),
+            format!("R = {} + {}{less_h_n} ;  R_u from {}", f0(m.pah), f0(m.pqh), if push_name.is_empty() { "no combination" } else { push_name.as_str() }),
             if pull > 0.0 {
                 format!("R = {} lb/ft (service) ;  R_u = {} lb/ft pushing on the slab ;  T_u = {} lb/ft pulling the slab ({}) ;  dowels A_s ≥ T_u/({} f_y) = {} in²/ft", f0(r_s), f0(push), f0(pull), pull_name, num(vl.phi_t), f3(dowel))
             } else {
@@ -2631,8 +2808,8 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             Group::Stability,
             "Before the slab is placed (construction stage)",
             vec![bowles_confirm("§12-6", "Wall stability: overturning and sliding")],
-            "FS_OT = ΣM_R / (Pₐₕ H′/3) ;  FS_SL = (μ ΣV + Pₚ) / Pₐₕ   (backfill only, no slab, surcharge or load at the top)",
-            format!("FS_OT = {} / ({} × {}/3) ;  FS_SL = {} / {}", f0(stab.m_r), f0(m.pah), f3(m.hh), f0(stab.f_r), f0(m.pah)),
+            &format!("FS_OT = ΣM_R / (Pₐₕ H′/3{less_m}) ;  FS_SL = (μ ΣV + Pₚ) / (Pₐₕ{less_h})   (backfill only, no slab, surcharge or load at the top)"),
+            format!("FS_OT = {} / ({} × {}/3{less_m_n}) ;  FS_SL = {} / ({}{less_h_n})", f0(stab.m_r), f0(m.pah), f3(m.hh), f0(stab.f_r), f0(m.pah)),
             format!("FS_OT = {} ;  FS_SL = {}", f2(stab.free_fs_ot), f2(stab.free_fs_sl)),
             None,
             if free_ok {
@@ -2652,8 +2829,8 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             Group::Stability,
             "Sliding on the base",
             vec![ibc("1807.2.3", "Safety factor against sliding"), bowles_confirm("§12-6", "Wall stability: sliding, FS = (ΣV tan δ + Pₚ) / ΣP_h ≥ 1.5")],
-            "FS = (μ ΣV + Pₚ) / (Pₐₕ + P_q)",
-            format!("FS = ({} × {} + {}) / ({} + {})", f3(m.mu), f0(stab.n), f0(m.pp), f0(m.pah), f0(m.pqh)),
+            &format!("FS = (μ ΣV + Pₚ) / (Pₐₕ + P_q{less_h})"),
+            format!("FS = ({} × {} + {}) / ({} + {}{less_h_n})", f3(m.mu), f0(stab.n), f0(m.pp), f0(m.pah), f0(m.pqh)),
             format!("Resisting = {} lb/ft ;  driving = {} lb/ft ;  FS = {}", f0(stab.f_r), f0(stab.f_d), f2(stab.fs_sl)),
             check_le(stab.fs_sl_req, stab.fs_sl, fs_text(stab.fs_sl, stab.fs_sl_req)),
             "ΣV is dead load plus Pₐᵥ. If sliding governs, a shear key below the footing, a wider heel or a rougher base (higher μ from the report) are the usual fixes; a key is not designed here. A basement floor slab cast against the stem can hold the base instead: turn on the slab option.",
@@ -2731,6 +2908,39 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         warnings.push("Sliding is not satisfied: widen the heel, count passive resistance if the toe soil is permanent, or add a shear key.".into());
     }
 
+    // ------------------------------------------------------------------ While backfilling
+    let lead = back.then(|| fill_lead(inp));
+    if let Some(lead) = lead {
+        let full = w.backfill.min(w.height);
+        let one = while_filling(inp, full, 0.0, false);
+        let om = Model::new(&one);
+        let os = stability(&one, &om);
+        b.add(
+            Group::Stability,
+            "While backfilling: one side ahead of the other",
+            vec![ibc("1807.2.3", "Safety factor 1.5 against overturning and sliding of retaining walls")],
+            "One side only, nothing on top, no slab:  FS_OT = ΣM_R / (Pₐₕ H′/3) ;  FS_SL = μ ΣV / Pₐₕ",
+            format!("FS_OT = {} / ({} × {}/3) ;  FS_SL = {} / {}", f0(os.m_r), f0(om.pah), f3(om.hh), f0(os.f_r), f0(om.pah)),
+            format!(
+                "Filled on one side only to {} ft: FS_OT = {}, FS_SL = {}, bearing {} ;  largest lead of one side over the other = {} ft",
+                f1(full),
+                f2(os.fs_ot),
+                f2(os.fs_sl),
+                if os.bearing_ok(s.q_allow) { "within q_a".to_string() } else { "over q_a".to_string() },
+                f1(lead)
+            ),
+            None,
+            "For information, not a design check. The other side is not there yet while the first side is being filled, so the wall has to stand the difference by itself. The lead was found by trying every 6 in. of difference at every height, with either side ahead, for overturning, sliding, bearing and the strength of the stem. Filling only one side is the same as this sheet with 'Filled on both sides' off.",
+        );
+        if lead + 1e-9 < full {
+            warnings.push(if lead > 0.0 {
+                format!("Backfill both sides together, neither side more than {} ft ahead of the other: note it on the drawings.", f1(lead))
+            } else {
+                "Backfill both sides together in thin, even lifts, or brace the wall: it cannot stand 6 in. of difference on its own. Note it on the drawings.".into()
+            });
+        }
+    }
+
     // ------------------------------------------------------------------ 4. Stem forces
     let (v_soil, m0) = m.stem_vm(0.0);
     let p_t = m.p_top_service();
@@ -2742,7 +2952,7 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             vec![bowles_confirm("§12-5", "Cantilever retaining walls: stem as a vertical cantilever"), aci("13.3.7.1", "Stem of a cantilever retaining wall designed as a one-way slab")],
             "V = ½ Kₕ γ Hₛ² + Kₕ q Hₛ + P_t ;  M_H = Kₕ γ Hₛ³/6 + Kₕ q Hₛ²/2 ;  M_e = P e ;  M_t = P_t ℓ",
             format!("V = ½ × {} × {}² + {} × {} × {} + {} ;  M_H = {} × {}³/6 + {} × {} × {}²/2 ;  M_e = {} × {}/12 ;  M_t = {} × {}", f2(m.kh_g), f2(m.hs), f4(m.kh_q), f0(m.q), f2(m.hs), f0(p_t), f2(m.kh_g), f2(m.hs), f4(m.kh_q), f0(m.q), f2(m.hs), f0(p_top_s), f2(cp.top_ecc), f0(p_t), f2(m.l)),
-            format!("V = {} lb/ft ;  M_H = {} lb-ft/ft ;  M_e = {} lb-ft/ft ;  M_t = {} lb-ft/ft  (tension on the soil face)", f0(v0), f0(m0), f0(p_top_s * m.ecc), f0(p_t * m.l)),
+            format!("V = {} lb/ft ;  M_H = {} lb-ft/ft ;  M_e = {} lb-ft/ft ;  M_t = {} lb-ft/ft  (tension on the soil face)", f0(v0 + m.fb * m.stem_back(0.0).0), f0(m0 + m.fb * m.stem_back(0.0).1), f0(p_top_s * m.ecc), f0(p_t * m.l)),
             None,
             &say("Kₕ = K cos β is the horizontal coefficient. The stem is loaded only over its retained height Hₛ (not H′). P_t is the larger service load at the top, 0.6W or 0.7E, toward the exposed face; the reverse direction is checked with the factored loads below.", &[("0.6", vl.asd_w), ("0.7", vl.asd_e)]),
         );
@@ -2753,9 +2963,22 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             vec![bowles_confirm("§12-5", "Cantilever retaining walls: stem as a vertical cantilever"), aci("13.3.7.1", "Stem of a cantilever retaining wall designed as a one-way slab")],
             "V = ½ Kₕ γ Hₛ² + Kₕ q Hₛ ;  M_H = Kₕ γ Hₛ³/6 + Kₕ q Hₛ²/2 ;  M_e = P e",
             format!("V = ½ × {} × {}² + {} × {} × {} ;  M_H = {} × {}³/6 + {} × {} × {}²/2 ;  M_e = {} × {}/12", f2(m.kh_g), f2(m.hs), f4(m.kh_q), f0(m.q), f2(m.hs), f2(m.kh_g), f2(m.hs), f4(m.kh_q), f0(m.q), f2(m.hs), f0(p_top_s), f2(cp.top_ecc)),
-            format!("V = {} lb/ft ;  M_H = {} lb-ft/ft ;  M_e = {} lb-ft/ft  (tension on the soil face)", f0(v0), f0(m0), f0(p_top_s * m.ecc)),
+            format!("V = {} lb/ft ;  M_H = {} lb-ft/ft ;  M_e = {} lb-ft/ft  (tension on the soil face)", f0(v0 + m.fb * m.stem_back(0.0).0), f0(m0 + m.fb * m.stem_back(0.0).1), f0(p_top_s * m.ecc)),
             None,
             "Kₕ = K cos β is the horizontal coefficient. The stem is loaded only over its retained height Hₛ (not H′).",
+        );
+    }
+    if back {
+        let (vb, mb) = m.stem_back(0.0);
+        b.add(
+            Group::Analysis,
+            "Stem: the push from the other side taken off (service)",
+            vec![bowles("Eq. (11-9)", "Lateral earth pressure σₕ = K γ z")],
+            "V_b = ½ p_b h_s² ;  M_b = p_b h_s³/6 ;  net V and M = backfill side − other side",
+            format!("V_b = ½ × {} × {}² ;  M_b = {} × {}³/6", f2(m.kh_b), f2(m.ho), f2(m.kh_b), f2(m.ho)),
+            format!("V_b = {} lb/ft ;  M_b = {} lb-ft/ft ;  net V = {} lb/ft, net M_H = {} lb-ft/ft (used from here on)", f0(vb), f0(mb), f0(v0), f0(m0)),
+            None,
+            "",
         );
     }
     let m_service = m0 + p_top_s * m.ecc + p_t * m.l;
@@ -2771,6 +2994,9 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             t.push(format!("{} × {}", lat.fh, f0(mg + mq)));
         } else {
             t.push(format!("{} × {}", lat.fh, f0(mg)));
+        }
+        if back {
+            t.push(format!("− {} × {}", lat.fb, f0(m.stem_back(0.0).1)));
         }
         if lat.p != 0.0 {
             let sign = if lat.p < 0.0 { "−" } else { "+" };
@@ -2830,9 +3056,9 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             aci("13.2.6.1", "Factored loads and induced reactions"),
         ],
         if lat_any {
-            "P_u = γ_D (P_D + stem weight) + Σ γ_i P_i ;  M_ua = γ_H M_H + γ_t P_t ℓ + Σ γ_i P_i e".to_string()
+            "P_u = γ_D (P_D + stem weight) + Σ γ_i P_i ;  M_ua = γ_H M_H + γ_t P_t ℓ + Σ γ_i P_i e".replace("γ_H M_H", if back { "γ_H M_H − γ_b M_b" } else { "γ_H M_H" })
         } else {
-            say("P_u = γ_D (P_D + stem weight) + Σ γ_i P_i ;  M_ua = 1.6 M_H + Σ γ_i P_i e", &[("1.6", vl.h)])
+            say("P_u = γ_D (P_D + stem weight) + Σ γ_i P_i ;  M_ua = 1.6 M_H + Σ γ_i P_i e", &[("1.6", vl.h)]).replace(" M_H +", if back { " M_H − γ_b M_b +" } else { " M_H +" })
         },
         format!("P_u = {} ;  M_ua = {}", pu_subst, mua_subst(cb)),
         format!(
@@ -2876,15 +3102,18 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         ),
     );
     if lat_any || st.reversed {
+        // Only the soil on the other side bends the stem back in this one.
+        let other = |c: &Combo| c.fw == 0.0 && c.fe == 0.0 && back;
+        const OTHER_FACE: &str = "Exposed-face flexure: the soil on the other side toward the backfill";
         match st.gov_front {
             Some(gi) => {
                 let r = &st.res[gi];
                 let c = &st.combos[gi];
                 b.add(
                     Group::WallFlexure,
-                    "Exposed-face flexure: load at the top toward the backfill",
+                    if other(c) { OTHER_FACE } else { "Exposed-face flexure: load at the top toward the backfill" },
                     vec![aci("Table 5.3.1", &format!("{}; H at 0.9 where it counteracts", c.loc)), aci("22.2.2.4.1", "Equivalent rectangular stress block"), aci("R11.8.3.1", "A_se = A_s + (P_u/f_y)(h/2)/d")],
-                    if single(inp) { say("M_ua = |0.9 M_γ − γ_t P_t ℓ| ;  d′ = depth of the single curtain from the soil face ;  A_se = A_s + (P_u/f_y)(h/2)/d′ ;  φM_n = φ A_se f_y (d′ − a/2) ≥ δ M_ua", &[("0.9", vl.h_rev)]) } else { say("M_ua = |0.9 M_γ − γ_t P_t ℓ| ;  d′ = h − cover − d_b/2 ;  A_se = A′_s + (P_u/f_y)(h/2)/d′ ;  φM_n = φ A_se f_y (d′ − a/2) ≥ δ M_ua", &[("0.9", vl.h_rev)]) },
+                    if other(c) { say("M_ua = |0.9 M_H − 1.6 M_b| ;  d′ = depth of these bars from the backfill face ;  A_se = A_s + (P_u/f_y)(h/2)/d′ ;  φM_n = φ A_se f_y (d′ − a/2) ≥ δ M_ua", &[("0.9", vl.h_rev), ("1.6", vl.h)]) } else if single(inp) { say("M_ua = |0.9 M_γ − γ_t P_t ℓ| ;  d′ = depth of the single curtain from the soil face ;  A_se = A_s + (P_u/f_y)(h/2)/d′ ;  φM_n = φ A_se f_y (d′ − a/2) ≥ δ M_ua", &[("0.9", vl.h_rev)]) } else { say("M_ua = |0.9 M_γ − γ_t P_t ℓ| ;  d′ = h − cover − d_b/2 ;  A_se = A′_s + (P_u/f_y)(h/2)/d′ ;  φM_n = φ A_se f_y (d′ − a/2) ≥ δ M_ua", &[("0.9", vl.h_rev)]) },
                     if single(inp) {
                         format!("M_ua = {} ;  d′ = {} in. (single curtain) ;  A_s = {} in²/ft ({}) ;  A_se = {} ;  a = {} in. ;  δ = {}", mua_subst(c), f2(st.d_front), f3(st.as_front), w.vert_outside.label(), f3(r.ase), f3(r.a), f3(r.delta))
                     } else {
@@ -2892,7 +3121,7 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
                     },
                     format!("M_u = {} kip-ft/ft (exposed face in tension) ;  φM_n = {} × {} = {} kip-ft/ft   [{}]", f2(r.mu / 12000.0), f2(r.phi), f2(r.mn / 12000.0), f2(r.phi * r.mn / 12000.0), c.name),
                     check_le(r.mu, r.phi * r.mn, format!("M_u = {} ≤ φM_n = {} kip-ft/ft", f2(r.mu / 12000.0), f2(r.phi * r.mn / 12000.0))),
-                    &say("Pushed toward the backfill, the stem bends the other way once the load at the top beats the soil, and the exposed-face vertical bars become the tension steel. The surcharge is left out (it may be absent) and the earth pressure is taken at 0.9H because it counteracts the load (5.3.8(b)). The passive resistance of the backfill to the stem moving into it is neglected. These bars must be developed into the footing like the soil-face bars.", &[("0.9", vl.h_rev)]),
+                    &if other(c) { say("The two sides push against each other. Neither can be counted on to be at its full pressure, so the stem is also checked the other way: the backfill at 0.9 and the soil on the other side at 1.6 (5.3.8). These bars must be developed into the footing like the soil-face bars.", &[("0.9", vl.h_rev), ("1.6", vl.h)]) } else { say("Pushed toward the backfill, the stem bends the other way once the load at the top beats the soil, and the exposed-face vertical bars become the tension steel. The surcharge is left out (it may be absent) and the earth pressure is taken at 0.9H because it counteracts the load (5.3.8(b)). The passive resistance of the backfill to the stem moving into it is neglected. These bars must be developed into the footing like the soil-face bars.", &[("0.9", vl.h_rev)]) },
                 );
             }
             None => {
@@ -2901,13 +3130,13 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
                     let c = &st.combos[gi];
                     b.add(
                         Group::WallFlexure,
-                        "Exposed-face flexure: load at the top toward the backfill",
+                        if other(c) { OTHER_FACE } else { "Exposed-face flexure: load at the top toward the backfill" },
                         vec![aci("Table 5.3.1", &format!("{}; H at 0.9 where it counteracts", c.loc))],
-                        &say("M_ua = 0.9 M_γ − γ_t P_t ℓ  (+ = soil face still in tension)", &[("0.9", vl.h_rev)]),
+                        &if other(c) { say("M_ua = 0.9 M_H − 1.6 M_b  (+ = soil face still in tension)", &[("0.9", vl.h_rev), ("1.6", vl.h)]) } else { say("M_ua = 0.9 M_γ − γ_t P_t ℓ  (+ = soil face still in tension)", &[("0.9", vl.h_rev)]) },
                         format!("M_ua = {}", mua_subst(c)),
                         format!("M_ua = {} kip-ft/ft: the soil face stays in tension  [{}]", f2(st.res[gi].mua / 12000.0), c.name),
                         check_bool(true, "the exposed face is not in tension".into()),
-                        &say("The soil holds the stem against the load at the top even with the earth pressure at 0.9H and no surcharge, so the exposed-face bars carry no calculated moment.", &[("0.9", vl.h_rev)]),
+                        &if other(c) { say("The backfill is enough higher that it still outweighs the other side, even at 0.9 against 1.6, so the exposed-face bars carry no calculated moment.", &[("0.9", vl.h_rev), ("1.6", vl.h)]) } else { say("The soil holds the stem against the load at the top even with the earth pressure at 0.9H and no surcharge, so the exposed-face bars carry no calculated moment.", &[("0.9", vl.h_rev)]) },
                     );
                 }
             }
@@ -2935,12 +3164,15 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         Group::WallShear,
         "Stem shear at d above the footing",
         vec![aci("7.4.3.2", "Critical section at d from the face of support"), aci("7.5.1.1", "φV_n ≥ V_u"), aci("Table 22.5.5.1(c)", "V_c for A_v < A_v,min"), aci("22.5.5.1.3", "Size effect factor λ_s"), aci("Table 21.2.1", "φ = 0.75 for shear")],
-        if lat_any { "V_u = γ_H V(y = d) + γ_t P_t ;  λ_s = √(2/(1 + d/10)) ≤ 1 ;  V_c = 8 λ_s ρ_w^(1/3) √f′c b d ≤ 5 √f′c b d" } else { &shear_eq },
+        if back { "V_u = γ_H V(y = d) − γ_b V_b(y = d) + γ_t P_t ;  λ_s = √(2/(1 + d/10)) ≤ 1 ;  V_c = 8 λ_s ρ_w^(1/3) √f′c b d ≤ 5 √f′c b d" } else if lat_any { "V_u = γ_H V(y = d) + γ_t P_t ;  λ_s = √(2/(1 + d/10)) ≤ 1 ;  V_c = 8 λ_s ρ_w^(1/3) √f′c b d ≤ 5 √f′c b d" } else { &shear_eq },
         format!("V_u = {} at y = {} ft  [{}] ;  λ_s = {} ;  ρ_w = {} ;  V_c = 8 × {} × {}^(1/3) × √{} × 12 × {}{}", {
             let c = &st.combos[st.vu_combo];
             let l = Lat::of(c, m);
             let (vg, vq, _, _) = m.stem_parts(yd);
             let mut t = if l.fq == l.fh { format!("{} × {}", l.fh, f0(vg + vq)) } else { format!("{} × {}", l.fh, f0(vg)) };
+            if back {
+                t.push_str(&format!(" − {} × {}", l.fb, f0(m.stem_back(yd).0)));
+            }
             if l.p != 0.0 {
                 t.push_str(&format!(" {} {}", if l.p < 0.0 { "−" } else { "+" }, f0(l.p.abs())));
             }
@@ -2953,14 +3185,16 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
 
     // ------------------------------------------------------------------ 7. Stem detailing
     let h = w.thickness;
+    let level = balanced(inp);
     b.add(
         Group::WallDetailing,
         "Minimum flexural reinforcement, soil face",
-        vec![
-            aci("13.3.7.1", "Stem designed as a one-way slab"),
-            aci("7.6.1.1", "A_s,min for one-way slabs (Table 7.6.1.1)"),
-        ],
-        if inp.own.rho_v.is_some() { "A_s,min = ρ_min × 12 h ;  ρ_min set by the engineer" } else { "A_s,min = ρ_min × 12 h ;  ρ_min = 0.0018 × 60,000/f_y ≥ 0.0014 (f_y ≥ 60 ksi)" },
+        if level {
+            vec![aci("11.6.1", "Minimum vertical reinforcement of walls (Table 11.6.1)")]
+        } else {
+            vec![aci("13.3.7.1", "Stem designed as a one-way slab"), aci("7.6.1.1", "A_s,min for one-way slabs (Table 7.6.1.1)")]
+        },
+        if inp.own.rho_v.is_some() { "A_s,min = ρ_min × 12 h ;  ρ_min set by the engineer" } else if level { "A_s,min = ρ_min × 12 h ;  ρ_min = 0.0012 for bars up to #5, 0.0015 for larger" } else { "A_s,min = ρ_min × 12 h ;  ρ_min = 0.0018 × 60,000/f_y ≥ 0.0014 (f_y ≥ 60 ksi)" },
         format!("A_s,min = {} × 12 × {}", f4(st.rho_min), f2(h)),
         format!(
             "A_s,min = {} in²/ft ;  A_s = {} in²/ft",
@@ -2972,7 +3206,7 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             st.as_t,
             format!("A_s = {} ≥ {} in²/ft", f3(st.as_t), f3(st.as_min)),
         ),
-        "",
+        if level { "With the soil within 6 in. of the same height on both sides the stem retains nothing, so it is a wall and Chapter 11 sets its least steel. A stem that retains soil on one side takes the higher one-way slab amount." } else { "" },
     );
     let rho_t_min = own::rho_h(inp, w.horiz.bar);
     let nl = horiz_layers(inp);
@@ -3001,14 +3235,14 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     let (cc_soil, cc_front) = clear_covers(inp);
     let s_cr = crack_spacing(f_s, cc_soil);
     if single(inp) {
-        let tens = st.gov_front.is_some();
+        let tens = st.front_cracks();
         let lim = soil_spacing_max(inp, tens);
         b.add(
             Group::WallDetailing,
             "Maximum bar spacing and crack control",
             vec![aci("7.7.2.3", "Flexural bar spacing ≤ lesser of 3h and 18 in."), aci("7.7.2.2", "Spacing closest to the tension face per 24.3"), aci("Table 24.3.2", "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ)"), aci("24.3.2.1", "fₛ from the unfactored moment, or ⅔f_y")],
             &if inp.own.s_wall.is_none() && inp.own.fs_share.is_none() { "s ≤ min(3h, 18 in.) ;  s ≤ min[15(40,000/fₛ) − 2.5c_c, 12(40,000/fₛ)] ;  fₛ = M_service / (A_s j d) ≤ ⅔f_y ;  c_c = clear cover from the tension face to the curtain".to_string() } else { format!("s ≤ s_max = {} in. ;  tension face also s ≤ 15(40,000/fₛ) − 2.5c_c, fₛ = {share}", f2(s_max)) },
-            format!("{s_max_t} = {} in. ;  {f_t} ;  soil face in tension: c_c = {} in., s = {} in.{} ;  curtain {} in., horizontal {} in.", f2(s_max), f2(cc_soil), f2(s_cr), if tens { format!(" ;  exposed face in tension: c_c = {} in., s = {} in.", f2(cc_front), f2(crack_spacing(f_front, cc_front))) } else { String::new() }, f2(w.vert_outside.spacing), f2(w.horiz.spacing)),
+            format!("{s_max_t} = {} in. ;  {f_t} ;  {}{} ;  curtain {} in., horizontal {} in.", f2(s_max), if back && s_cr > 1000.0 { "soil face not in tension under service loads".to_string() } else { format!("soil face in tension: c_c = {} in., s = {} in.", f2(cc_soil), f2(s_cr)) }, if tens { format!(" ;  exposed face in tension: c_c = {} in., s = {} in.", f2(cc_front), f2(crack_spacing(f_front, cc_front))) } else { String::new() }, f2(w.vert_outside.spacing), f2(w.horiz.spacing)),
             format!("curtain s_max = {} in. ;  horizontal s_max = {} in.", f2(lim), f2(s_max)),
             check_worst(&[(w.vert_outside.spacing, lim), (w.horiz.spacing, s_max)], format!("curtain {} ≤ {} in., horizontal {} ≤ {} in.", f2(w.vert_outside.spacing), f2(lim), f2(w.horiz.spacing), f2(s_max))),
             "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces. The soil-face bar stress is worked out from the service moment on the cracked section, without the relief from the load above; the code lets ⅔f_y stand in for it, and that is used for an exposed face in tension. The calculated stress lets a lightly loaded wall keep a normal spacing.",
@@ -3020,12 +3254,12 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         vec![aci("7.7.2.3", "Flexural bar spacing ≤ lesser of 3h and 18 in."), aci("7.7.2.2", "Spacing closest to the tension face per 24.3"), aci("Table 24.3.2", "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ)"), aci("24.3.2.1", "fₛ from the unfactored moment, or ⅔f_y")],
         &if inp.own.s_wall.is_none() && inp.own.fs_share.is_none() { "s ≤ min(3h, 18 in.) ;  soil face also s ≤ min[15(40,000/fₛ) − 2.5c_c, 12(40,000/fₛ)] ;  fₛ = M_service / (A_s j d) ≤ ⅔f_y".to_string() } else { format!("s ≤ s_max = {} in. ;  tension face also s ≤ 15(40,000/fₛ) − 2.5c_c, fₛ = {share}", f2(s_max)) },
         format!("{s_max_t} = {} in. ;  {f_t} ;  crack control: min(15 × 40,000/{} − 2.5 × {}, 12 × 40,000/{}) = {} in. ;  soil face {} in., front face {} in., horizontal {} in.", f2(s_max), f0(f_s), f2(w.cover_outside), f0(f_s), f2(s_cr), f2(w.vert_outside.spacing), f2(w.vert_inside.spacing), f2(w.horiz.spacing)),
-        if st.gov_front.is_some() {
+        if st.front_cracks() {
             format!("soil face s_max = {} in. ;  exposed face (also in tension) s_max = {} in. ;  horizontal s_max = {} in.", f2(s_max.min(s_cr)), f2(front_spacing_max(inp, true)), f2(s_max))
         } else {
             format!("soil face s_max = {} in. ;  other layers s_max = {} in.", f2(s_max.min(s_cr)), f2(s_max))
         },
-        check_worst(&[(w.vert_outside.spacing, s_max.min(s_cr)), (w.vert_inside.spacing, front_spacing_max(inp, st.gov_front.is_some())), (w.horiz.spacing, s_max)], format!("soil face {} ≤ {} in., exposed face {} ≤ {} in., horizontal ≤ {} in.", f2(w.vert_outside.spacing), f2(s_max.min(s_cr)), f2(w.vert_inside.spacing), f2(front_spacing_max(inp, st.gov_front.is_some())), f2(s_max))),
+        check_worst(&[(w.vert_outside.spacing, s_max.min(s_cr)), (w.vert_inside.spacing, front_spacing_max(inp, st.front_cracks())), (w.horiz.spacing, s_max)], format!("soil face {} ≤ {} in., exposed face {} ≤ {} in., horizontal ≤ {} in.", f2(w.vert_outside.spacing), f2(s_max.min(s_cr)), f2(w.vert_inside.spacing), f2(front_spacing_max(inp, st.front_cracks())), f2(s_max))),
         "Crack control applies to each face of the stem that is in tension. It is not applied to the buried footing here. The soil-face bar stress is worked out from the service moment on the cracked section, without the relief from the load above, and is not taken above the ⅔f_y that the code permits in its place; an exposed face in tension uses ⅔f_y.",
     );
     }
@@ -3307,7 +3541,7 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         p_top: p_t,
         w_top: m.w_top,
         e_top: m.e_top,
-        r_slab: if m.slab { m.pah + m.pqh } else { 0.0 },
+        r_slab: if m.slab { m.h_net() } else { 0.0 },
         fs_ot_min: stab.worst_ot(cp.fs_overturning).0,
         fs_ot_req: stab.worst_ot(cp.fs_overturning).1,
         fs_sl_min: stab.worst_sl().0,
@@ -3319,6 +3553,8 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         ldh_avail: hk.avail,
         delta_pah: m.delta_pah,
         delta_arm: m.delta_arm,
+        pbh: m.pbh,
+        fill_lead: lead.unwrap_or(0.0),
     };
     Results {
         steps: b.steps,
@@ -3360,6 +3596,61 @@ mod tests {
 
     fn close(a: f64, b: f64, tol: f64) -> bool {
         (a - b).abs() <= tol * b.abs().max(1.0)
+    }
+
+    /// Bailey's 4 ft wall, by hand: 45 pcf, 8 in. stem, 18 x 10 in. footing.
+    fn both(low: f64) -> Inputs {
+        let mut i = Inputs::both_sides_example();
+        i.wall.height = 4.0;
+        i.wall.backfill = 4.0;
+        i.cant.toe_soil = low;
+        i.soil.lateral = LateralMode::EquivalentFluid;
+        i.soil.efp = 45.0;
+        i.footing.width = 1.5;
+        i.footing.thickness = 10.0;
+        i.footing.heel = 5.0;
+        i.loads.lines.retain(|l| l.place == LoadPlace::WallTop);
+        i
+    }
+
+    #[test]
+    fn equal_soil_on_both_sides_leaves_no_net_push() {
+        let i = both(4.0);
+        let m = Model::new(&i);
+        assert!((m.pah - 525.6).abs() < 0.2, "½ × 45 × 4.833² = {}", m.pah);
+        assert!(m.h_net().abs() < 1e-9 && m.stem_vm(0.0).1.abs() < 1e-9);
+        let s = stability(&i, &m);
+        assert!(s.overturning_ok(1.5) && s.sliding_ok());
+        assert!(balanced(&i));
+        // The exposed face is checked with 1.6 against 0.9: 0.7 × 480 lb-ft.
+        let st = stem(&i, &m);
+        let worst = st.res.iter().filter(|r| r.front).map(|r| r.mua.abs() / 12.0).fold(0.0, f64::max);
+        assert!((worst - 0.7 * 45.0 * 64.0 / 6.0).abs() < 1.0, "{worst}");
+    }
+
+    #[test]
+    fn unequal_soil_pushes_by_the_trapezoid_not_the_difference() {
+        let m = Model::new(&both(3.0));
+        // 45 (4 × 1 − 1/2) = 157.5 lb/ft on the stem, 45 (4³ − 3³)/6 lb-ft/ft.
+        let (v, mm) = m.stem_vm(0.0);
+        assert!((v - 157.5).abs() < 1e-6 && (mm - 45.0 * 37.0 / 6.0).abs() < 1e-6, "{v} {mm}");
+        assert!(!balanced(&both(3.0)));
+        // Switched off, the same soil is weight only.
+        let mut off = both(3.0);
+        off.cant.both_sides = false;
+        assert_eq!(Model::new(&off).pbh, 0.0);
+    }
+
+    #[test]
+    fn both_sides_refuses_a_higher_other_side_and_counting_it_twice() {
+        assert!(crate::design::validate_cantilever(&both(4.5)).is_err());
+        let mut i = both(3.0);
+        i.cant.passive = true;
+        assert!(crate::design::validate_cantilever(&i).is_err());
+        // A sheet typed that way cannot pass either.
+        assert!(analyze(&i).steps.iter().any(|s| s.title.starts_with("Push back") && !s.check.as_ref().unwrap().ok));
+        i.cant.passive = false;
+        assert!(crate::design::validate_cantilever(&i).is_ok());
     }
 
     /// Rankine Kₐ: level 1/3 for φ = 30°; 0.3729 for β = 15° (textbook table value).
