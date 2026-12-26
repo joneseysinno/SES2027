@@ -2249,7 +2249,7 @@ async fn a_file_is_sent_in_pieces_and_read_in_parts() {
     assert_eq!(heard.last(), Some(&(bytes.len() as u64)));
     let meta = UploadMeta { filename: "tower & crane.dwg".into(), media: "image/vnd.dwg".into(), ..Default::default() };
     let doc = client::upload_shared(&api, &meta, &transfer).await.unwrap();
-    assert_eq!(doc.byte_len, bytes.len() as u64);
+    assert_eq!(doc.edition.byte_len, bytes.len() as u64);
     assert_eq!(client::open_doc(&api, doc.id).await.unwrap(), bytes);
 
     let get = |name: &'static str, value: String| {

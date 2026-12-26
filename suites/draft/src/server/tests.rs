@@ -1883,7 +1883,7 @@ impl ses_ports::ProjectFiles for MemFiles {
         let mut k = self.kept.lock().unwrap();
         let doc = NodeRef::new(spaces::PERSON.id, 90_000 + k.len() as u128);
         k.push((doc, filename.into(), tags.to_vec(), bytes));
-        Ok(ses_ports::KeptFile { doc, filing: doc })
+        Ok(ses_ports::KeptFile { doc, edition: doc, filing: doc })
     }
     fn bytes(&self, _: &Principal, _: NodeRef, doc: NodeRef) -> ses_ports::SesResult<Vec<u8>> {
         self.kept.lock().unwrap().iter().find(|k| k.0 == doc).map(|k| k.3.clone()).ok_or_else(|| SesError::NotFound("no such file".into()))
