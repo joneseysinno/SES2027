@@ -210,6 +210,7 @@ pub(super) fn for_sheets(graph: &dyn Graph, project: NodeRef, sub: &Model, solve
         bearing: super::systems::bearing(graph, project)?,
         lateral: super::systems::lateral(graph, project)?,
         slopes: roofs.into_iter().map(|(id, r)| (id, r.axis)).collect(),
+        joists: super::drawn::joists(graph, project, sub, solved)?,
     };
     Ok(crate::scan::model::for_sheets(sub, solved, &known))
 }
@@ -305,7 +306,7 @@ fn points(all: Vec<(Landing, Vec<TypedLoad>)>, surfaces: &[SurfaceLoads]) -> Vec
 }
 
 fn node(t: &ThingId) -> SesResult<NodeRef> {
-    // A header over an opening is that opening.
+    // A header over an opening is that opening, a floor's joists that floor.
     crate::scan::model::drawn_id(t.as_str()).0.parse().map_err(|_| SesError::Internal(format!("{t} is not a node")))
 }
 
