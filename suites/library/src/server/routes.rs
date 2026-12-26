@@ -57,6 +57,9 @@ pub fn router(service: Arc<LibraryService>) -> Router {
             axum::routing::put(update_product).delete(delete_product),
         )
         .route("/projects/{id}/files", get(project_files))
+        .route("/projects/{id}/cited", get(cited))
+        .route("/files/{id}/uses", get(filing_uses))
+        .route("/docs/{id}/uses", get(doc_uses))
         .route("/projects/{id}/copies", post(copy_to_project))
         .route("/projects/{id}/moves", post(move_files))
         .route("/projects/{id}/folders", post(move_folder))
@@ -465,6 +468,28 @@ async fn save_edition(
     let from = sent.incoming(body)?;
     let out = blocking_raw(s, move |svc| svc.save_edition(&p, id, &meta, from)).await?;
     Ok((StatusCode::CREATED, Json(out)))
+}
+
+#[derive(Deserialize)]
+struct CitedQuery {
+    code: String,
+    #[serde(default)]
+    page: String,
+    /// The calculation, when it is saved.
+    #[serde(default)]
+    sheet: String,
+}
+
+async fn cited(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(q): Query<CitedQuery>) -> Result<Json<CitedDto>, SesError> {
+    blocking(s, move |svc| svc.cited(&p, id, &q.code, &q.page, q.sheet.parse().ok())).await
+}
+
+async fn filing_uses(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<Vec<UseDto>>, SesError> {
+    blocking(s, move |svc| svc.uses_of_filing(&p, id)).await
+}
+
+async fn doc_uses(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<Vec<UseDto>>, SesError> {
+    blocking(s, move |svc| svc.uses_of_doc(&p, id)).await
 }
 
 async fn hold(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<ProjectFile>, SesError> {

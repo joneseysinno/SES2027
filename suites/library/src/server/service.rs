@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 
 use ses_plan_read::tiles as sheet_tiles;
+use ses_ports::cite::{Citations, NoCitations};
 use ses_ports::blobs::{BlobHash, BlobStore, StoredBlob, UploadId};
 use ses_ports::{
     CatalogProduct, CatalogQuantity, CatalogRead, Graph, GraphExt, NodeRef,
@@ -28,7 +29,8 @@ use crate::kinds;
 
 pub struct LibraryService {
     pub(super) graph: Arc<dyn Graph>,
-    work: Arc<dyn ProjectWork>,
+    pub(super) work: Arc<dyn ProjectWork>,
+    pub(super) citations: Arc<dyn Citations>,
     blobs: Arc<dyn BlobStore>,
     pub(super) tiles: TileCache,
     pub(super) rooms: Rooms,
@@ -70,7 +72,13 @@ enum Held {
 
 impl LibraryService {
     pub fn new(graph: Arc<dyn Graph>, work: Arc<dyn ProjectWork>, blobs: Arc<dyn BlobStore>) -> Self {
-        Self { graph, work, blobs, tiles: TileCache::default(), rooms: Rooms::default(), holds: Holds::default(), readings: OnceLock::new() }
+        Self { graph, work, citations: Arc::new(NoCitations), blobs, tiles: TileCache::default(), rooms: Rooms::default(), holds: Holds::default(), readings: OnceLock::new() }
+    }
+
+    /// Who names which documents.
+    pub fn with_citations(mut self, citations: Arc<dyn Citations>) -> Self {
+        self.citations = citations;
+        self
     }
 
     /// Begin to send a file in pieces.

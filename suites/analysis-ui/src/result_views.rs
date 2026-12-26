@@ -300,6 +300,9 @@ pub fn ResultsPage(
                         }
                     }
                 }
+                if open() == Open::Working {
+                    Cited { doc: doc.clone(), sheet: sheet.clone() }
+                }
                 match open() {
                     Open::Working => children,
                     Open::Audit => rsx! { super::textbook::SheetTextbook { doc: doc.clone() } },
@@ -311,6 +314,35 @@ pub fn ResultsPage(
                             SliceView { doc: doc.clone(), slice }
                         }
                     },
+                }
+            }
+        }
+    }
+}
+
+/// The makers' pages the numbers are from, each a way to that page of the
+/// PDF on this project (ADR 0226). Nothing outside a project.
+#[component]
+fn Cited(doc: SheetDoc, sheet: Option<String>) -> Element {
+    let Some(project) = use_project_scope() else { return rsx! {} };
+    let mut text = serde_json::to_string(&doc.work).unwrap_or_default().replace("\\n", " ");
+    for said in &doc.warnings {
+        text.push('\n');
+        text.push_str(said);
+    }
+    let cites = ses_ports::cite::cites(&text);
+    if cites.is_empty() {
+        return rsx! {};
+    }
+    let sheet = sheet.unwrap_or_default();
+    rsx! {
+        p { class: "muted",
+            "Numbers from "
+            for (n, cite) in cites.iter().enumerate() {
+                if n > 0 { ", " }
+                Link { to: ses_ui::project_path(&project(), &format!("files/cited?code={}&page={}&sheet={sheet}", cite.code, cite.page)),
+                    title: "Open this page of the maker's document",
+                    "{cite.label()}"
                 }
             }
         }

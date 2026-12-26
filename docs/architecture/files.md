@@ -202,6 +202,28 @@ See [ADR 0225](../decisions/0225-files-are-edited-in-their-own-program.md).
 | `DELETE /files/{id}/hold` | lets go. An admin can end anyone's |
 | `PUT /files/{id}/freeze`, `DELETE /files/{id}/freeze` | freezes, unfreezes |
 
+## Calculations and their sources
+
+See [ADR 0226](../decisions/0226-calculations-name-the-pages-they-use.md).
+
+* A calculation says where a maker's number is from in its own text, such as
+  `Simpson Strong-Tie C-C-2026 p. 77`. `ses_ports::cite` finds that, in results,
+  in edition names, in titles and in file names. A new table of a maker needs
+  no more than to write its source that way.
+* An edition is the document its name says, or else its title or file name. A
+  file such as `C-C-2026-p158-164.pdf` is those pages only.
+* `suites/library/src/server/cited.rs` finds the PDF page of a printed one: from
+  the pages in the file's name, or from the numbers printed page after page.
+  Of several pages it takes the one that names the connector.
+* The library asks for calculations through `ses_ports::cite::Citations`;
+  `ses_calc_store::SheetReader` answers.
+
+| Call under `/api/library` | Does |
+| --- | --- |
+| `GET /projects/{id}/cited?code=&page=&sheet=` | where that page is: the project's file, or what is missing |
+| `GET /files/{id}/uses` | the project's calculations that use a file's numbers |
+| `GET /docs/{id}/uses` | the same on every project the person may read |
+
 ## What is inside the files
 
 Pages, words and a small picture are read out of each file after it is stored

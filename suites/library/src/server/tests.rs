@@ -1429,3 +1429,51 @@ fn a_frozen_file_stays_at_its_edition() {
     assert!(w.library.unfreeze(&ann, file).unwrap().frozen.is_none());
     w.library.save_edition(&bob, file, &new_edition("3"), b"three".to_vec()).unwrap();
 }
+
+/// One calculation that names a page of a catalog.
+struct Sheet(&'static str);
+
+impl ses_ports::cite::Citations for Sheet {
+    fn citing(&self, _project: NodeRef) -> ses_ports::SesResult<Vec<ses_ports::cite::CitingSheet>> {
+        Ok(vec![ses_ports::cite::CitingSheet {
+            sheet: NodeRef::new(9, 1),
+            title: "Porch hanger".into(),
+            method: "wood.connection".into(),
+            issued: false,
+            model: "LUS28".into(),
+            cites: ses_ports::cite::cites(self.0),
+        }])
+    }
+}
+
+#[test]
+fn a_new_edition_names_the_calculations_it_affects() {
+    let mut w = world();
+    w.library = w.library.with_citations(Arc::new(Sheet("Simpson C-C-2026 p. 114-123 and ESR-2105")));
+    let admin = person(&w, "root", &[Role::Admin]);
+    let bob = Principal { roles: vec![Role::Engineer], ..person(&w, "bob", &[]) };
+    let job = project(&w, &bob, "25-001");
+    assert_eq!(w.library.cited(&bob, job, "C-C-2026", "114", None).unwrap(), CitedDto::default(), "nobody added it");
+
+    let meta = UploadMeta { filename: "C-C-2026.pdf".into(), title: "Wood connectors".into(), shared: true, ..Default::default() };
+    let doc = w.library.upload_shared(&admin, &meta, b"2026".to_vec()).unwrap();
+    assert_eq!(w.library.cited(&bob, job, "c-c-2026", "114", None).unwrap().library.unwrap().id, doc.id);
+    w.library.copy_to_project(&bob, job, &CopyTo { docs: vec![doc.id], ..Default::default() }).unwrap();
+    let at = w.library.cited(&bob, job, "C-C-2026", "114", None).unwrap();
+    let filing = at.file.unwrap().filing;
+    let uses = w.library.uses_of_filing(&bob, filing).unwrap();
+    assert_eq!((uses.len(), uses[0].cites.len(), uses[0].other), (1, 1, false));
+
+    let next = NewEdition { filename: "C-C-2028.pdf".into(), ..new_edition("C-C-2028") };
+    w.library.add_edition(&admin, doc.id, &next, b"2028".to_vec()).unwrap();
+    assert!(w.library.uses_of_doc(&admin, doc.id).unwrap()[0].other, "the library has moved on");
+    let file = w.library.filing(&bob, filing).unwrap();
+    assert!(!w.library.uses_of_filing(&bob, filing).unwrap()[0].other, "the project has not");
+    w.library.use_edition(&bob, filing, file.version, file.newer.unwrap().id).unwrap();
+    assert!(w.library.uses_of_filing(&bob, filing).unwrap()[0].other);
+    assert_eq!(w.library.cited(&bob, job, "C-C-2026", "114", None).unwrap().other.unwrap().filing, filing);
+
+    let ann = Principal { roles: vec![Role::Engineer], ..person(&w, "ann", &[]) };
+    assert!(w.library.uses_of_doc(&ann, doc.id).unwrap().is_empty(), "not on that project");
+    assert!(w.library.cited(&ann, job, "C-C-2026", "", None).is_err());
+}
