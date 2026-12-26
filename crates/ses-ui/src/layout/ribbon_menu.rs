@@ -101,7 +101,7 @@ pub fn RibbonMenu(
                 aria_expanded: "{open}",
                 onclick: toggle,
                 Icon { name: icon, size: 16 }
-                "{label}"
+                span { class: "ribbon-name", "{label}" }
                 span { class: "ribbon-chevron", aria_hidden: "true", "▾" }
             }
             if open {
@@ -110,6 +110,7 @@ pub fn RibbonMenu(
                     onclick: move |_| which.set(0),
                 }
                 div { class: panel_class, role: "menu",
+                    span { class: "ribbon-menu-title", "{label}" }
                     {children}
                 }
             }

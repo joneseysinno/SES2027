@@ -19,9 +19,9 @@ use ses_wood::section::Nominal;
 use super::criteria_save::ProjectCriteriaSave;
 
 pub const FRAMING_CSS: &str = r#"
-.ff-verify { color: #a60; font-size: 11px; }
-.ff-ok { color: #393; }
-.ff-bad { color: #b33; font-weight: 600; }
+.ff-verify { color: var(--warn); font-size: 11px; }
+.ff-ok { color: var(--ok); }
+.ff-bad { color: var(--bad); font-weight: 600; }
 .ff-evidence { font-size: 12px; color: var(--muted, #666); }
 "#;
 

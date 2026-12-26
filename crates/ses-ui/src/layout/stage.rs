@@ -173,7 +173,7 @@ pub fn Stage(
                                         "aria-selected": if on { "true" } else { "false" },
                                         title: if on { format!("{label} (open)") } else { format!("Open {label}") },
                                         onclick: move |_| chosen.set(Some(pick.clone())),
-                                        "{label}"
+                                        span { "{label}" }
                                     }
                                 }
                             }

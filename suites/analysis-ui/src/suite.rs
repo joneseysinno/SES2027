@@ -171,12 +171,12 @@ fn AnalysisSuite(selection: Selection) -> Element {
     };
 
     rsx! {
-        Suite {
+        Suite { drawn: true, rail: true, docked: selection == Selection::None,
             ribbon: rsx! {
                 Ribbon {
                     RibbonGroup { label: "Codes".to_string(),
-                        RibbonLink { to: "/analysis/codes".to_string(), label: "Code library".to_string(), active: false }
-                        RibbonLink { to: "/analysis/textbook".to_string(), label: "Audit textbook".to_string(), active: false }
+                        RibbonLink { to: "/analysis/codes".to_string(), label: "Code library".to_string(), icon: "codes", active: false }
+                        RibbonLink { to: "/analysis/textbook".to_string(), label: "Audit textbook".to_string(), icon: "book", active: false }
                     }
                     if me.can_run_analysis() {
                         {show(calculators, move |list| {
@@ -250,12 +250,12 @@ fn AnalysisSuite(selection: Selection) -> Element {
                     Selection::None => rsx! {
                         Page {
                             title: if scope.is_some() { "Engineering" } else { "Analysis" },
-                            subtitle: "Choose a sheet from the ribbon".to_string(),
+                            subtitle: "Choose a sheet from the icons or the project tree".to_string(),
                             notices: rsx! { Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() } },
                             if scope.is_none() {
                                 PodProjectPicker { picked }
                             }
-                            EmptyState { message: "Open a calculator from the ribbon, or pick a sheet in the project tree." }
+                            EmptyState { message: "Open a calculator from the icons on the left, or pick a sheet in the project tree." }
                         }
                     },
                     Selection::Calculator(id) if id == super::alternates::ID => rsx! {
@@ -280,7 +280,7 @@ fn AnalysisSuite(selection: Selection) -> Element {
                             if scope.is_none() {
                                 PodProjectPicker { picked }
                             }
-                            EmptyState { message: "Use the ribbon to open a new sheet. Existing sheets are in the project tree." }
+                            EmptyState { message: "Use the icons on the left to open a new sheet. Existing sheets are in the project tree, under the menu button." }
                         }
                     },
                     Selection::Run(_) => rsx! {
@@ -468,7 +468,7 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
                 notices: rsx! {
                     Banner { tone: Tone::Bad, message: format!("There is no screen for '{other}'.") }
                 },
-                EmptyState { message: "Pick another calculator from the ribbon." }
+                EmptyState { message: "Pick another calculator from the icons on the left." }
             }
             Page { title: "Result",
                 EmptyState { message: "Nothing to show." }

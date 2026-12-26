@@ -39,7 +39,7 @@ const CSS: &str = r#"
 .rw-view { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
 .rw-view .seg { display: inline-flex; border: 1px solid var(--line, #ccc); border-radius: 6px; overflow: hidden; }
 .rw-view .seg button { border: 0; background: transparent; padding: 3px 10px; cursor: pointer; font: inherit; color: inherit; }
-.rw-view .seg button.on { background: var(--accent, #2b6cb0); color: #fff; }
+.rw-view .seg button.on { background: var(--accent, #2b6cb0); color: var(--on-accent, #fff); }
 .rw .field input, .rw .field select { width: 100%; box-sizing: border-box; }
 .rw .loadline { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
 .rw .loadline .head { display: flex; gap: 6px; margin-bottom: 6px; }
@@ -47,7 +47,7 @@ const CSS: &str = r#"
 .rw .loadline .body { display: flex; flex-direction: column; gap: 6px; width: min(28rem, 100%); margin-inline: auto; margin-bottom: 6px; }
 .rw .addrow { display: flex; flex-wrap: wrap; gap: 6px; }
 /* Drawn 1000 units wide: at 680px their 15-unit labels read about 10px, like the other sheets. */
-.rw .svg svg { width: 100%; max-width: 680px; height: auto; display: block; margin: 0 auto; border: 1px solid var(--line); }
+.rw .svg svg { width: 100%; max-width: 680px; height: auto; display: block; margin: 0 auto; background: #fff; color: #1b1f24; border: 1px solid var(--line); }
 .rw .one-page { display: flex; flex-direction: column; gap: 12px; }
 .rw .fbd-wrap table, .rw .sched-wrap table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .rw .fbd-wrap td, .rw .fbd-wrap th, .rw .sched-wrap td, .rw .sched-wrap th { border-bottom: 1px solid var(--line-soft); padding: 3px 6px; text-align: left; vertical-align: top; }
