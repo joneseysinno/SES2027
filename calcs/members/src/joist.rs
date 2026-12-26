@@ -155,6 +155,14 @@ impl Method for FloorJoistCalc {
         crate::with_project_stock(&inputs, FloorJoistInput::with_stock)
     }
 
+    fn starts_in_project(&self, inputs: Inputs<'_>) -> Option<Value> {
+        crate::with_project_starts(&inputs, ses_wood::SheetStarts::joist)
+    }
+
+    fn start_fields(&self) -> &'static [&'static str] {
+        &["/dead_psf", "/beam/live_limit", "/beam/total_limit", "/beam/spacing_in"]
+    }
+
     /// The first joist that works, as the page follows it.
     fn follow(&self, inputs: Inputs<'_>, tries: Option<&[Value]>) -> Option<Value> {
         let input = with_project(&inputs).ok().filter(|i| !i.beam.kept)?;

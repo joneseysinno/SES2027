@@ -60,6 +60,8 @@ struct CriteriaRec {
     #[serde(default)]
     adoption: ses_criteria::Adoption,
     #[serde(default)]
+    sheet_starts: ses_wood::SheetStarts,
+    #[serde(default)]
     soil: ses_criteria::SoilCriteria,
     #[serde(default)]
     rain_ice: ses_criteria::RainIceCriteria,
@@ -198,6 +200,7 @@ fn criteria_from_rec(rec: CriteriaRec, surfaces: Vec<BuildingSurface>) -> Design
         roofs: Vec::new(),
         materials: rec.materials,
         adoption: rec.adoption.base(),
+        sheet_starts: rec.sheet_starts,
         soil: rec.soil,
         rain_ice: rec.rain_ice,
         building: Default::default(),
@@ -1142,7 +1145,7 @@ pub(crate) fn load_criteria(graph: &dyn Graph, project: NodeRef) -> SesResult<De
     let Some(node) = graph.follow(&project, kinds::CRITERIA, "criteria")? else {
         // Nothing saved: what the office started it with.
         let mut c = DesignCriteria::default();
-        office.put(&mut c);
+        office.start(&mut c);
         c.office = office;
         return Ok(c);
     };
@@ -1395,6 +1398,11 @@ impl ses_ports::BuildingSource for CriteriaSource {
     fn wood(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>> {
         let wood = load_criteria(self.graph.as_ref(), project)?.materials.wood;
         serde_json::to_value(wood).map(Some).map_err(|e| SesError::Internal(format!("the project's wood did not serialize: {e}")))
+    }
+
+    fn sheet_starts(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>> {
+        let starts = load_criteria(self.graph.as_ref(), project)?.sheet_starts.in_force();
+        serde_json::to_value(starts).map(Some).map_err(|e| SesError::Internal(format!("the project's starting values did not serialize: {e}")))
     }
 
     fn building(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>> {
@@ -1694,6 +1702,7 @@ impl AnalysisService {
                         snow: Some(body.criteria.snow.clone()),
                         materials: body.criteria.materials.clone(),
                         adoption: body.criteria.adoption,
+                        sheet_starts: body.criteria.sheet_starts.clone(),
                         soil: body.criteria.soil.clone(),
                         rain_ice: body.criteria.rain_ice.clone(),
                         seismic_building: body.criteria.seismic_building.clone(),
@@ -1741,6 +1750,7 @@ impl AnalysisService {
             snow: Some(body.criteria.snow.clone()),
             materials: body.criteria.materials.clone(),
             adoption: body.criteria.adoption,
+            sheet_starts: body.criteria.sheet_starts.clone(),
             soil: body.criteria.soil.clone(),
             rain_ice: body.criteria.rain_ice.clone(),
             seismic_building: body.criteria.seismic_building.clone(),

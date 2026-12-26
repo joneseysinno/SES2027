@@ -178,9 +178,10 @@ impl MemberChecks for AnalysisService {
     }
 
     fn start(&self, p: &Principal, project: NodeRef, members: &Marked) -> SesResult<NodeRef> {
+        let starts = self.load_criteria(project)?.sheet_starts.in_force();
         let (method, title, role, things, input, feeds): (_, _, _, _, Value, Vec<(&str, &str, &str)>) = match members {
             Marked::Beams { mark, things, clear, on_posts, fits_in } => {
-                let mut i = WoodBeamInput { max_width_in: fits_in.unwrap_or(0.0), ..WoodBeamInput::default() };
+                let mut i = WoodBeamInput { max_width_in: fits_in.unwrap_or(0.0), ..starts.beam(&WoodBeamInput::default()) };
                 // Any opening's clear width makes it a header's sheet; the
                 // span of a beam drawn post to post is then a little long,
                 // never short.
@@ -210,7 +211,7 @@ impl MemberChecks for AnalysisService {
                 // The sheathing is on top of the stud.
                 let nominal = if *thick_in < 5.25 { Nominal::N2x4 } else if *thick_in < 7.0 { Nominal::N2x6 } else { Nominal::N2x8 };
                 // The example's wind is nobody's.
-                let mut i = StudInput { nominal, follow: true, areas: Vec::new(), wind_psf: 0.0, ..StudInput::default() };
+                let mut i = StudInput { nominal, follow: true, areas: Vec::new(), wind_psf: 0.0, ..starts.stud(&StudInput::default()) };
                 if *outside && self.has_face_wind(project)? {
                     i.wind_block = WORST_BLOCK.into();
                 }

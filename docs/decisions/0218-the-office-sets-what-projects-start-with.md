@@ -15,4 +15,4 @@ Status: Proposed 2026-12-26 (aj, on default wood grades: "DF No. 2", then "Can w
 ## Left
 
 * Plates, and the stud or plate under a beam, keep the species picked on the sheet. LVL and LSL joists keep their joist product, and glulam and PSL posts theirs.
-* The other values an office repeats: deflection limits, stud spacing, dead loads, hold-downs, code edition.
+* The other values an office repeats: ADR 0219.

@@ -12,7 +12,7 @@
 //! Steel has no calculator yet: a steel system is left as drawn and says so.
 
 use ses_calc::loads::{CaseAmount, TypedLoad};
-use ses_wood::WoodStock;
+use ses_wood::{SheetStarts, WoodStock};
 use ses_wood::beam::{BearsOn, Support, SizeTry, WoodBeamInput};
 use ses_wood::column::WoodColumnInput;
 
@@ -70,7 +70,7 @@ fn end_support(e: End) -> Support {
 }
 
 /// A wood beam over its drawn span with the loads from its links.
-pub fn beam(l: &Loads, ends: [End; 2], wood: &WoodStock) -> Sizing {
+pub fn beam(l: &Loads, ends: [End; 2], wood: &WoodStock, starts: &SheetStarts) -> Sizing {
     let mut out = Sizing {
         method: "wood.beam".into(),
         ..Sizing::default()
@@ -110,7 +110,7 @@ pub fn beam(l: &Loads, ends: [End; 2], wood: &WoodStock) -> Sizing {
         self_weight: true,
         ..WoodBeamInput::simple(((l.span_in - seat) / 12.0).max(0.5), end_support(ends[0]), end_support(ends[1]))
     };
-    let input = input.with_stock(wood);
+    let input = starts.beam(&input).with_stock(wood);
     let tries = SizeTry::of(wood);
     let all = ses_wood::beam::size_options(&input, &tries);
     for t in 0..tries.len() {
@@ -224,8 +224,8 @@ mod tests {
             ],
             ..Loads::default()
         };
-        let light = beam(&l(160.0), [End::Wall, End::Wall], &WoodStock::default());
-        let heavy = beam(&l(640.0), [End::Wall, End::Wall], &WoodStock::default());
+        let light = beam(&l(160.0), [End::Wall, End::Wall], &WoodStock::default(), &SheetStarts::default());
+        let heavy = beam(&l(640.0), [End::Wall, End::Wall], &WoodStock::default(), &SheetStarts::default());
         assert!(light.offers.len() >= 2, "{light:?}");
         assert!(
             light

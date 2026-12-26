@@ -45,6 +45,18 @@ where
     (next != now).then(|| serde_json::to_value(next).ok()).flatten()
 }
 
+/// A blank new sheet with its project's starting values on it.
+fn with_project_starts<T>(inputs: &ses_calc::Inputs<'_>, with: fn(&ses_wood::SheetStarts, &T) -> T) -> Option<serde_json::Value>
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq,
+{
+    inputs.bound.get("criteria").filter(|c| !c.is_null())?;
+    let starts = inputs.port::<ses_criteria::DesignCriteria>("criteria").ok()?.sheet_starts.in_force();
+    let now: T = inputs.parse().ok()?;
+    let next = with(&starts, &now);
+    (next != now).then(|| serde_json::to_value(next).ok()).flatten()
+}
+
 /// Species, grade, glulam or LVL typed on a sheet that followed its
 /// project's is the sheet's own (ADR 0218).
 fn own_wood(input: &mut serde_json::Value, path: &str) {

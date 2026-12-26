@@ -40,6 +40,13 @@ pub trait BuildingSource: Send + Sync {
     fn wood(&self, _project: NodeRef) -> SesResult<Option<serde_json::Value>> {
         Ok(None)
     }
+
+    /// The deflection limits, spacings and dead loads its sheets start
+    /// with, as `ses_wood::SheetStarts` JSON (ADR 0219), or `None` for what
+    /// SES starts with.
+    fn sheet_starts(&self, _project: NodeRef) -> SesResult<Option<serde_json::Value>> {
+        Ok(None)
+    }
 }
 
 /// No building anywhere (tests, or a server without the analysis suite).

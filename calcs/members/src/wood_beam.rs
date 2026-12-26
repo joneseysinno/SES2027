@@ -197,6 +197,14 @@ impl Method for WoodBeamCalc {
         crate::with_project_stock(&inputs, WoodBeamInput::with_stock)
     }
 
+    fn starts_in_project(&self, inputs: Inputs<'_>) -> Option<Value> {
+        crate::with_project_starts(&inputs, ses_wood::SheetStarts::beam)
+    }
+
+    fn start_fields(&self) -> &'static [&'static str] {
+        &["/live_limit", "/total_limit"]
+    }
+
     /// The lightest that works, as the page follows it.
     fn follow(&self, inputs: Inputs<'_>, tries: Option<&[Value]>) -> Option<Value> {
         let input = with_project(&inputs).ok().filter(|i| !i.kept)?;

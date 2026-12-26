@@ -300,6 +300,21 @@ pub fn BuildingCriteriaWorkbench() -> Element {
                     }
                 }
             }
+            Pod { collapsible: true, stack: true, title: "What a new sheet starts with",
+                p { class: "muted", "From the office's defaults until it is changed here. Written once, when a sheet is made: changing it never moves a sheet that exists." }
+                if let Some(why) = c.sheet_starts.problem() {
+                    Banner { tone: Tone::Bad, message: format!("{why} Until then a new sheet starts with what SES ships with.") }
+                }
+                super::office::StartBoxes {
+                    starts: c.sheet_starts.clone(),
+                    on_change: move |s: ses_wood::SheetStarts| {
+                        save.edit(|cr| cr.sheet_starts = s);
+                        bump_generation(generation);
+                    },
+                    on_typed: move |s: ses_wood::SheetStarts| save.edit(|cr| cr.sheet_starts = s),
+                    on_done: move |_| save.save_now(),
+                }
+            }
             Pod { collapsible: true, stack: true, title: "Geometry",
                 p { class: "muted",
                     "These sheets read the building's heights, stories and roofs from Building sizes."

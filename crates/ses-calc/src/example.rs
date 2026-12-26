@@ -12,13 +12,14 @@ use crate::Method;
 pub const EXAMPLE_NOTE: &str = "These are the example values every new sheet opens with, not this job's. Type the real sizes and loads; the result is for the example until then.";
 
 /// Whether nobody has typed on this input yet. Left out of the comparison:
-/// what fills by itself (project links, the project's code edition and wood) and the
+/// what fills by itself (project links, the project's code edition, wood
+/// and starting values) and the
 /// pick a sizing table makes (`choice_fields`).
 pub fn untouched(method: &dyn Method, input: &Value) -> bool {
     let bare = |v: &Value| {
         let mut v = v.clone();
         let own = method.links().iter().map(|l| l.path);
-        for path in own.chain(method.choice_fields().iter().copied()).chain(["/asce7", "/wood_from", "/ridge_stock"]) {
+        for path in own.chain(method.choice_fields().iter().copied()).chain(method.start_fields().iter().copied()).chain(["/asce7", "/wood_from", "/ridge_stock"]) {
             drop_path(&mut v, path);
         }
         v

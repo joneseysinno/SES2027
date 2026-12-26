@@ -111,6 +111,14 @@ impl Method for WallStudCalc {
         crate::with_project_stock(&inputs, StudInput::with_stock)
     }
 
+    fn starts_in_project(&self, inputs: Inputs<'_>) -> Option<Value> {
+        crate::with_project_starts(&inputs, ses_wood::SheetStarts::stud)
+    }
+
+    fn start_fields(&self) -> &'static [&'static str] {
+        &["/defl_limit", "/spacing_in", "/wall_psf"]
+    }
+
     /// A sheet that follows takes the lightest stud and spacing that work (ADR 0180).
     fn follow(&self, inputs: Inputs<'_>, _tries: Option<&[Value]>) -> Option<Value> {
         let input = with_project(&inputs).ok().filter(|i| i.follow)?;

@@ -2,12 +2,13 @@
 //! (ADR 0218), and the wood boxes it shares with Building criteria.
 
 use dioxus::prelude::*;
-use ses_criteria::OfficeDefaults;
+use ses_criteria::{Adoption, OfficeDefaults};
 use ses_ui::{
     Banner, Button, Choice, Citation, Commands, Doc, DocSpec, EngineerInput, Inputs, Page, Pod, Ribbon, RibbonGroup, RibbonLink, Stage, Stored,
     Suite, Tone, bump_generation, use_doc, use_doc_form, use_page_generation, use_principal,
 };
-use ses_wood::WoodStock;
+use ses_wood::starts::SPACINGS;
+use ses_wood::{SheetStarts, WoodStock};
 use ses_wood::beam::products;
 use ses_wood::lumber::Species;
 use suite_analysis::client;
@@ -98,6 +99,163 @@ pub fn wood_boxes() -> Vec<WoodBox> {
     ]
 }
 
+/// A number a sheet starts with. `None`: left blank.
+pub struct StartBox {
+    pub field: &'static str,
+    pub label: &'static str,
+    pub unit: &'static str,
+    pub summary: &'static str,
+    pub cite: Option<Citation>,
+    /// Shown while it is blank; empty for a box that may not be.
+    pub blank: &'static str,
+    pub now: fn(&SheetStarts) -> Option<f64>,
+    pub put: fn(&mut SheetStarts, Option<f64>),
+}
+
+pub fn start_boxes() -> Vec<StartBox> {
+    let table = || Some(Citation::new("IBC", "Table 1604.3", "Deflection limits"));
+    macro_rules! limit {
+        ($field:ident, $label:expr, $summary:expr) => {
+            StartBox {
+                field: stringify!($field),
+                label: $label,
+                unit: "",
+                summary: $summary,
+                cite: table(),
+                blank: "",
+                now: |s| Some(s.$field),
+                put: |s, v| {
+                    if let Some(v) = v {
+                        s.$field = v;
+                    }
+                },
+            }
+        };
+    }
+    macro_rules! dead {
+        ($field:ident, $label:expr, $summary:expr) => {
+            StartBox { field: stringify!($field), label: $label, unit: "psf", summary: $summary, cite: None, blank: "type it on the job", now: |s| s.$field, put: |s, v| s.$field = v }
+        };
+    }
+    vec![
+        limit!(floor_live_limit, "Floors and beams, live load, L over", "Joists, beams and headers. 360 is the most deflection the code allows a floor; 480 makes a stiffer one."),
+        limit!(floor_total_limit, "Floors and beams, total load, L over", "Under dead and live load together. The code's limit for a floor is 240."),
+        limit!(roof_live_limit, "Rafters, live or snow load, L over", "The code asks for 360 over a plaster ceiling, 240 over any other and 180 with none."),
+        limit!(roof_total_limit, "Rafters, total load, L over", "The code asks for 240 over a plaster ceiling, 180 over any other and 120 with none."),
+        limit!(wall_limit, "Exterior walls, wind, h over", "The code asks for 360 behind plaster or stucco, 240 behind other brittle finishes and 120 behind flexible ones. Brick veneer usually wants more."),
+        dead!(roof_dead_psf, "Roof dead load", "Of the roof surface and new truss and rafter sheets."),
+        dead!(floor_dead_psf, "Floor dead load", "Of the floor surfaces and new joist sheets."),
+        dead!(deck_dead_psf, "Deck dead load", "Of the deck surface."),
+        dead!(wall_dead_psf, "Exterior wall dead load", "Per square foot of wall: the wall surface and new stud sheets."),
+    ]
+}
+
+/// A choice a sheet starts with.
+pub struct StartPick {
+    pub field: &'static str,
+    pub label: &'static str,
+    pub summary: &'static str,
+    pub options: Vec<Choice>,
+    pub now: fn(&SheetStarts) -> String,
+    pub put: fn(&mut SheetStarts, &str),
+}
+
+pub fn start_picks() -> Vec<StartPick> {
+    use ses_wood::shearwall::HoldownKind;
+    let spacings = || choices(SPACINGS.iter().map(|s| (s.to_string(), format!("{s} in. on centre"))));
+    macro_rules! spacing {
+        ($field:ident, $label:expr, $summary:expr) => {
+            StartPick {
+                field: stringify!($field),
+                label: $label,
+                summary: $summary,
+                options: spacings(),
+                now: |s| s.$field.to_string(),
+                put: |s, v| {
+                    if let Ok(v) = v.parse() {
+                        s.$field = v;
+                    }
+                },
+            }
+        };
+    }
+    vec![
+        spacing!(stud_spacing_in, "Stud spacing", "Exterior wall sheets. Each still checks its own studs."),
+        spacing!(joist_spacing_in, "Joist spacing", "Floor joist sheets."),
+        spacing!(roof_spacing_in, "Truss and rafter spacing", "Roof framing sheets."),
+        StartPick {
+            field: "holdown",
+            label: "Usual hold-down",
+            summary: "The kind a new shear wall sheet looks in. The sheet still picks the lightest model of it that holds.",
+            options: choices([("cast_strap", "Strap cast in the concrete"), ("rim_strap", "Cast-in strap past a rim joist"), ("screwed", "Bracket screwed to the post")]),
+            now: |s| {
+                match s.holdown {
+                    HoldownKind::CastStrap => "cast_strap",
+                    HoldownKind::RimStrap => "rim_strap",
+                    HoldownKind::Screwed => "screwed",
+                }
+                .into()
+            },
+            put: |s, v| {
+                s.holdown = match v {
+                    "rim_strap" => HoldownKind::RimStrap,
+                    "screwed" => HoldownKind::Screwed,
+                    _ => HoldownKind::CastStrap,
+                }
+            },
+        },
+    ]
+}
+
+/// The boxes of a [`SheetStarts`], for the office and for one project.
+/// `on_typed` hears each number as it is typed, `on_done` when it is left.
+#[component]
+pub fn StartBoxes(starts: SheetStarts, on_change: EventHandler<SheetStarts>, on_typed: EventHandler<SheetStarts>, on_done: EventHandler<()>) -> Element {
+    // Handlers write on what is typed so far, not on what was drawn last.
+    let mut live = use_signal(|| starts.clone());
+    if *live.peek() != starts {
+        live.set(starts.clone());
+    }
+    rsx! {
+        Inputs {
+            for b in start_boxes() {
+                EngineerInput {
+                    key: "{b.field}",
+                    label: b.label,
+                    unit: b.unit,
+                    value: (b.now)(&starts),
+                    optional: !b.blank.is_empty(),
+                    placeholder: b.blank.to_string(),
+                    summary: b.summary,
+                    refs: b.cite.clone().into_iter().collect::<Vec<_>>(),
+                    on_value: move |v: Option<f64>| {
+                        let mut s = live.peek().clone();
+                        (b.put)(&mut s, v);
+                        live.set(s.clone());
+                        on_typed.call(s);
+                    },
+                    on_commit: move |_| on_done.call(()),
+                }
+            }
+            for b in start_picks() {
+                EngineerInput {
+                    key: "{b.field}",
+                    label: b.label,
+                    choice: Some((b.now)(&starts)),
+                    choices: b.options.clone(),
+                    summary: b.summary,
+                    on_choice: move |v: String| {
+                        let mut s = live.peek().clone();
+                        (b.put)(&mut s, &v);
+                        live.set(s.clone());
+                        on_change.call(s);
+                    },
+                }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn OfficeDefaultsPage() -> Element {
     let me = use_principal();
@@ -185,6 +343,26 @@ fn Boxes(doc: Doc<OfficeDefaultsDto>, can_edit: bool) -> Element {
                         refs: vec![Citation::new("ACI 318", "Table 20.2.2.4(a)", "Nonprestressed deformed reinforcement")],
                         on_value: move |v: Option<f64>| if let Some(v) = v { value.with_mut(|d| d.defaults.rebar_fy_psi = v) },
                         on_commit: move |_| commit() }
+                }
+            }
+            Pod { title: "Code edition",
+                Inputs {
+                    EngineerInput {
+                        label: "Adopted code",
+                        choice: Some(now.defaults.adoption.id().to_string()),
+                        choices: super::design_criteria::adoption_choices(),
+                        summary: "The edition a new project opens on. A project under way changes its own on Site criteria. The place that adopts the code has the last word.",
+                        on_choice: move |v: String| change(&|d| d.adoption = Adoption::from_id(&v)),
+                    }
+                }
+            }
+            Pod { title: "What a new sheet starts with",
+                p { class: "muted", "Written once, when a sheet is made. It is the sheet's own from then on, so a change here or on the project never moves a sheet that exists." }
+                StartBoxes {
+                    starts: now.defaults.sheets.clone(),
+                    on_change: move |s: SheetStarts| change(&|d| d.sheets = s.clone()),
+                    on_typed: move |s: SheetStarts| value.with_mut(|d| d.defaults.sheets = s),
+                    on_done: move |_| commit(),
                 }
             }
         }

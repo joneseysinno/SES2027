@@ -2091,6 +2091,50 @@ fn only_an_engineer_sets_them_never_below_the_code_nor_over_another() {
     assert!(matches!(w.svc.save_office_defaults(&eng, Default::default(), stale), Err(SesError::Conflict(_))));
 }
 
+/// What a sheet starts with is written once, when it is made: the project
+/// can change it for the sheets still to come, and none that exist moves.
+#[test]
+fn new_sheets_start_with_the_projects_limits_spacings_and_dead_loads() {
+    use ses_wood::SheetStarts;
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let sheets = SheetStarts {
+        floor_live_limit: 480.0,
+        joist_spacing_in: 19.2,
+        stud_spacing_in: 24.0,
+        roof_dead_psf: Some(17.0),
+        holdown: ses_wood::shearwall::HoldownKind::Screwed,
+        ..SheetStarts::default()
+    };
+    save_office(&w, &eng, ses_criteria::OfficeDefaults { adoption: ses_criteria::Adoption::Ibc2021, sheets, ..Default::default() });
+    let project = started_project(&w, &eng);
+    let c = w.svc.load_criteria(project).unwrap();
+    assert_eq!(c.adoption, ses_criteria::Adoption::Ibc2021);
+
+    let make = |id: &str, input: Option<serde_json::Value>| w.svc.create_run(&eng, project, NewRun { calculator: id.into(), input, ..new_run(id) }).unwrap();
+    let beam = make("wood.beam", None);
+    assert_eq!((beam.input["live_limit"].as_f64(), beam.input["asce7"].as_str()), (Some(480.0), Some("asce-7-16")));
+    let joist = make("floor_joist", None);
+    assert_eq!((joist.input["beam"]["live_limit"].as_f64(), joist.input["beam"]["spacing_in"].as_f64()), (Some(480.0), Some(19.2)));
+    assert_eq!(make("wall_stud", None).input["spacing_in"], 24.0);
+    assert_eq!(make("wood.roof_framing", None).input["dead_psf"], 17.0);
+    assert_eq!(make("wood_shearwall", None).input["holdown_kind"], "screwed");
+
+    // A sheet made with its inputs keeps them.
+    let typed = serde_json::to_value(ses_wood::beam::WoodBeamInput::default()).unwrap();
+    assert_eq!(make("wood.beam", Some(typed)).input["live_limit"], 360.0);
+
+    // The project changes its mind: the next sheet starts so, this one stays.
+    save_with(&w, &eng, project, |c| c.sheet_starts.floor_live_limit = 600.0);
+    assert_eq!(w.svc.load_criteria(project).unwrap().sheet_starts.floor_live_limit, 600.0);
+    assert_eq!(w.svc.get_run(&eng, beam.id).unwrap().input["live_limit"], 480.0);
+    assert_eq!(make("wood.beam", None).input["live_limit"], 600.0);
+
+    // Looser than IBC Table 1604.3 never reaches a sheet.
+    save_with(&w, &eng, project, |c| c.sheet_starts.floor_live_limit = 120.0);
+    assert_eq!(make("wood.beam", None).input["live_limit"], 360.0);
+}
+
 /// New sheets take the project's wood, a change to it reaches them, and a
 /// sheet with its own wood or saved before there was a choice keeps it.
 #[test]

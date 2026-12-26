@@ -1316,6 +1316,7 @@ impl DraftService {
         let areas = self.areas_of(project)?;
         let l = drawn::loads::loads(&sub, &solved, &areas, &self.bearing_in(project)?, &sloped(self.graph.as_ref(), project, &sub, &solved)?.0, &t.id);
         let wood: ses_wood::WoodStock = self.building.wood(project)?.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+        let starts: ses_wood::SheetStarts = self.building.sheet_starts(project)?.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
         let steel = r.chain.iter().any(|c| c.as_str().contains("steel"));
         let mut s = if steel {
             size::Sizing { notes: vec!["Steel has no calculator yet: size it by hand and keep it here".into()], ..Default::default() }
@@ -1333,7 +1334,7 @@ impl DraftService {
             let ends: Vec<End> = l.supports.iter().map(end).collect();
             let a = ends.first().copied().unwrap_or(End::Hard);
             let b = ends.last().copied().unwrap_or(a);
-            size::beam(&l, [a, b], &wood)
+            size::beam(&l, [a, b], &wood, &starts)
         } else {
             size::column(&l, &wood)
         };

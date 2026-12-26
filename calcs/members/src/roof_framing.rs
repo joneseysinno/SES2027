@@ -113,6 +113,14 @@ impl Method for RoofFramingCalc {
         crate::with_project_stock(&inputs, RoofInput::with_stock)
     }
 
+    fn starts_in_project(&self, inputs: Inputs<'_>) -> Option<Value> {
+        crate::with_project_starts(&inputs, ses_wood::SheetStarts::roof)
+    }
+
+    fn start_fields(&self) -> &'static [&'static str] {
+        &["/live_limit", "/total_limit", "/spacing_in", "/stud_spacing_in", "/dead_psf"]
+    }
+
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
         let input = with_project(&inputs)?;
         let r = check(&resolved(&input)).map_err(CalcError::Invalid)?;
