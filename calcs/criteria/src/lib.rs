@@ -95,8 +95,8 @@ criteria_calc!(
 criteria_calc!(
     GeometryCriteriaCalc,
     GEOMETRY_ID,
-    "Building parts",
-    "Kept for older links; the building is drawn in Drafting. The building as plan blocks (size, eave height, roof form, parapet). Where a high roof meets a lower one the step is found from the blocks and drawn; roof snow, wind and seismic sheets read these numbers.",
+    "Building sizes",
+    "The building's sizes as connected parts or plan blocks (size, eave height, roof form, parapet). Where a high roof meets a lower one the step is found from the blocks and drawn; roof snow, wind and seismic sheets read these numbers.",
     evaluate_geometry
 );
 
@@ -104,7 +104,7 @@ criteria_calc!(
     BuildingCriteriaCalc,
     BUILDING_CRITERIA_ID,
     "Building criteria",
-    "Project-wide building criteria: stories, occupancy, construction type, roof and floor diaphragm flexibility, the seismic force-resisting system from Table 12.2-1 (R, Ω0, Cd and the height limit for the project's SDC), framing, and the concrete and reinforcement strengths every calculator links to. Geometry is drawn in Drafting and read back here.",
+    "Project-wide building criteria: stories, occupancy, construction type, roof and floor diaphragm flexibility, the seismic force-resisting system from Table 12.2-1 (R, Ω0, Cd and the height limit for the project's SDC), framing, and the concrete and reinforcement strengths every calculator links to. Geometry is typed on Building sizes and read back here.",
     evaluate_building_criteria
 );
 

@@ -104,7 +104,7 @@ pub fn SeismicBuildingWorkbench() -> Element {
         Choice::new("stories", "Story table (components × areas)")
             .about("List each level and, under it, the Building loads components that weigh on it with the area of each. The sheet adds the 12.7.2 shares (roof snow, partitions, storage) and sums wx per level."),
         Choice::new("building", "Drawn building (automatic)")
-            .about("Weights from the building drawn in Drafting: surface dead loads times plan areas, walls half a story up and down."),
+            .about("Weights from the building on Building sizes: surface dead loads times plan areas, walls half a story up and down."),
     ];
 
     let doc = super::report::SheetDoc::criteria(ses_criteria::SEISMIC_BUILDING_ID, &save.criteria(), &ses_ui::use_principal().name);
@@ -130,7 +130,7 @@ pub fn SeismicBuildingWorkbench() -> Element {
                 }
             }
             Pod { collapsible: true, stack: true, title: "System and procedure",
-                p { class: "muted", "SDS, SD1 and the SDC are on Site criteria; the system (R, Ω0, Cd), diaphragms and stories on Building criteria; the building in Drafting; dead loads on Building loads." }
+                p { class: "muted", "SDS, SD1 and the SDC are on Site criteria; the system (R, Ω0, Cd), diaphragms and stories on Building criteria; the building on Building sizes; dead loads on Building loads." }
                 Inputs {
                     p { class: "muted",
                         "Seismic force-resisting system: {system_label}. Choose it on Building criteria."

@@ -31,11 +31,6 @@ pub fn router(service: Arc<DraftService>) -> Router {
             axum::routing::patch(edit_part),
         )
         .route("/assemblies/{id}/parts/{mark}/move", post(move_part))
-        .route("/library", get(library).post(add_library_item))
-        .route(
-            "/library/{id}",
-            axum::routing::put(save_library_item).delete(delete_library_item),
-        )
         .route("/protos", get(list_protos))
         .route("/projects/{id}/protos", get(project_protos))
         .route("/projects/{id}/protos/variations", post(new_variation))
@@ -88,10 +83,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/sheet.svg", get(drawn_sheet_svg))
         .route("/projects/{id}/drawn/sheet.pdf", get(drawn_sheet_pdf))
         .route("/projects/{id}/drawn/scene", get(drawn_scene))
-        .route("/projects/{id}/tree", get(get_tree).put(save_tree))
-        .route("/projects/{id}/building", post(edit_building))
-        .route("/projects/{id}/building/scene", get(building_scene))
-        .route("/projects/{id}/sheets/{number}", get(sheet_svg))
+        .route("/projects/{id}/house", get(typed_building).post(bring_house))
         .route(
             "/projects/{id}/designs",
             get(list_designs).post(create_design),
@@ -904,14 +896,6 @@ async fn scene(
     blocking(s, move |svc| svc.scene(&p, id)).await
 }
 
-async fn building_scene(
-    State(s): S,
-    Extension(p): Who,
-    Path(project): Path<NodeRef>,
-) -> Result<Json<ses_view::Scene>, SesError> {
-    blocking(s, move |svc| svc.building_scene(&p, project)).await
-}
-
 async fn slice(
     State(s): S,
     Extension(p): Who,
@@ -948,74 +932,21 @@ async fn move_part(
     blocking(s, move |svc| svc.move_part(&p, id, &mark, body)).await
 }
 
-// --- building drafting ----------------------------------------------------
-
-async fn library(State(s): S, Extension(p): Who) -> Result<Json<Vec<LibraryEntry>>, SesError> {
-    blocking(s, move |svc| svc.library(&p)).await
-}
-
-async fn add_library_item(
-    State(s): S,
-    Extension(p): Who,
-    Json(body): Json<SaveLibraryItem>,
-) -> Result<(StatusCode, Json<LibraryEntry>), SesError> {
-    let out = blocking_raw(s, move |svc| svc.add_library_item(&p, body)).await?;
-    Ok((StatusCode::CREATED, Json(out)))
-}
-
-async fn save_library_item(
-    State(s): S,
-    Extension(p): Who,
-    Path(id): Path<NodeRef>,
-    Json(body): Json<SaveLibraryItem>,
-) -> Result<Json<LibraryEntry>, SesError> {
-    blocking(s, move |svc| svc.save_library_item(&p, id, body)).await
-}
-
-async fn delete_library_item(
-    State(s): S,
-    Extension(p): Who,
-    Path(id): Path<NodeRef>,
-) -> Result<StatusCode, SesError> {
-    blocking_raw(s, move |svc| svc.delete_library_item(&p, id)).await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn get_tree(
+async fn typed_building(
     State(s): S,
     Extension(p): Who,
     Path(project): Path<NodeRef>,
-) -> Result<Json<TreeDto>, SesError> {
-    blocking(s, move |svc| svc.get_tree(&p, project)).await
+) -> Result<Json<Option<HouseDto>>, SesError> {
+    blocking(s, move |svc| svc.typed_building(&p, project)).await
 }
 
-async fn edit_building(
+async fn bring_house(
     State(s): S,
     Extension(p): Who,
     Path(project): Path<NodeRef>,
-    Json(body): Json<BuildingEdit>,
-) -> Result<Json<TreeDto>, SesError> {
-    blocking(s, move |svc| svc.edit_building(&p, project, body)).await
-}
-
-async fn save_tree(
-    State(s): S,
-    Extension(p): Who,
-    Path(project): Path<NodeRef>,
-    Json(body): Json<SaveTree>,
-) -> Result<Json<TreeDto>, SesError> {
-    blocking(s, move |svc| svc.save_tree(&p, project, body)).await
-}
-
-/// One sheet of the project's set ("S-1") as an SVG document, for
-/// documents and printing.
-async fn sheet_svg(
-    State(s): S,
-    Extension(p): Who,
-    Path((project, number)): Path<(NodeRef, String)>,
-) -> Result<([(axum::http::header::HeaderName, &'static str); 1], String), SesError> {
-    let svg = blocking_raw(s, move |svc| svc.sheet_svg(&p, project, &number)).await?;
-    Ok(([(axum::http::header::CONTENT_TYPE, "image/svg+xml")], svg))
+    Json(body): Json<BringHouse>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.bring_house(&p, project, body)).await
 }
 
 async fn list_designs(

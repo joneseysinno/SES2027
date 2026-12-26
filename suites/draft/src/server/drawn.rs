@@ -1804,7 +1804,9 @@ impl DraftService {
     /// Save the project's `body.proto` to the office library, on purpose.
     pub fn proto_to_office(&self, p: &Principal, project: NodeRef, body: ProtoAction) -> SesResult<Vec<ProtoDto>> {
         self.edit_access(p, project)?;
-        Self::library_edit(p)?;
+        if !crate::drafts(p) {
+            return Err(SesError::Forbidden("Only admins, engineers and drafters change the company library".into()));
+        }
         let proto = ProtoRef::new(body.proto.trim());
         if !self.lib_of(project)?.owns(&proto) {
             return Err(bad(format!("This project has no copy of {proto}")));
