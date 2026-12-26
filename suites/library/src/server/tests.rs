@@ -875,7 +875,7 @@ mod markup {
     use ses_ports::{Documents, Scope};
 
     fn cloud(x: f64) -> Shape {
-        Shape { kind: MarkKind::Cloud, points: vec![[x, 10.0], [x + 90.0, 60.0]], text: String::new(), color: "#d32f2f".into(), width: 1.5 }
+        Shape { kind: MarkKind::Cloud, points: vec![[x, 10.0], [x + 90.0, 60.0]], text: String::new(), color: "#d32f2f".into(), width: 1.5, symbol: None }
     }
 
     fn add(id: u128, x: f64) -> Change {
@@ -933,7 +933,7 @@ mod markup {
         let past = w.library.mark_history(&ada, f, 1, mark).unwrap();
         let by: Vec<NodeRef> = past.iter().map(|v| v.by).collect();
         assert_eq!(by, [ada.person, bea.person, ada.person, bea.person]);
-        let did: Vec<String> = (0..4).map(|i| past[i].did(i.checked_sub(1).map(|b| &past[b]))).collect();
+        let did: Vec<String> = (0..4).map(|i| past[i].did(i.checked_sub(1).map(|b| &past[b]), &Default::default())).collect();
         assert_eq!(did, ["drew it", "moved it", "changed the color", "removed it"]);
         assert_eq!(past[0].shape, cloud(0.0), "the first version is still there");
 
@@ -970,6 +970,69 @@ mod markup {
         assert!(w.library.hear_live(&bea, f, second, 1, 0).await.here.is_empty());
         assert_eq!(w.library.hear_live(&bea, f, first, 1, 0).await.here.len(), 1);
         assert!(w.library.may_hear(&bea, f, mark).is_err(), "not an edition of this file");
+    }
+
+    #[test]
+    fn a_symbol_keeps_its_values_and_refuses_what_does_not_fit() {
+        let w = world();
+        let (ada, bea, f) = job(&w);
+        let mark = add(1, 0.0).mark;
+        let drift = crate::symbol::all().find(|s| s.id == "snow-drift").map(crate::symbol::Symbol::fresh);
+        let shape = Shape { kind: MarkKind::Symbol, symbol: drift, points: vec![[100.0, 100.0]], ..cloud(0.0) };
+        let set = |p: &Principal, k: &str, v: &str| {
+            let what = What::Edit(MarkEdit { values: [(k.to_string(), v.to_string())].into(), ..Default::default() });
+            w.library.change_marks(p, f, None, 1, &[Change { mark, what }]).unwrap().refused[0].clone()
+        };
+        w.library.change_marks(&ada, f, None, 1, &[Change { mark, what: What::Add(shape) }]).unwrap();
+        assert_eq!((set(&ada, "high", "60"), set(&bea, "width", "12")), (None, None));
+        assert_eq!(set(&bea, "width", "-3").as_deref(), Some("invalid: Drift width must be from 0.5 to 200 ft"));
+        let m = &w.library.marks(&ada, f, None, 1).unwrap().marks[0];
+        let v = &m.shape.symbol.as_ref().unwrap().values;
+        assert_eq!((v["high"].as_str(), v["low"].as_str(), v["width"].as_str()), ("60", "0", "12"));
+        assert_eq!(w.library.mark_history(&ada, f, 1, mark).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_made_symbol_goes_where_it_is_kept_and_placed_ones_keep_their_version() {
+        use crate::symbol::{Keep, SaveSymbol, all};
+        let w = world();
+        let (ada, bea, f) = job(&w);
+        let here = w.library.filing_project(f).unwrap();
+        let (other, eve) = (project(&w, &ada, "ADA2"), person(&w, "eve", &[Role::Engineer]));
+        let id = NodeRef::new(spaces::SHEET_SYMBOL.id, 7);
+        let footing = all().find(|s| s.id == "footing").unwrap().clone();
+        let body = |name: &str, keep| SaveSymbol { symbol: crate::symbol::Symbol { name: name.into(), ..footing.clone() }, keep, retired: false };
+        let names = |p: &Principal, project| w.library.symbols(p, project).unwrap().into_iter().map(|k| k.symbol.name).collect::<Vec<_>>();
+
+        let first = w.library.save_symbol(&ada, here, id, 0, body("Pad", Keep::Mine)).unwrap();
+        assert_eq!((names(&ada, here).len(), names(&bea, here).len()), (1, 0));
+        assert!(w.library.save_symbol(&bea, here, id, 1, body("Bea's", Keep::Project)).is_err(), "Bea cannot take Ada's");
+
+        // Placed, then changed: the one on the sheet stays as it was, for
+        // everyone who may read the sheet.
+        let mark = add(1, 0.0).mark;
+        let shape = Shape { kind: MarkKind::Symbol, symbol: Some(first.symbol.fresh()), points: vec![[9.0, 9.0]], ..cloud(0.0) };
+        w.library.change_marks(&ada, f, None, 1, &[Change { mark, what: What::Add(shape) }]).unwrap();
+        w.library.save_symbol(&ada, here, id, 1, body("Pad footing", Keep::Project)).unwrap();
+        assert!(matches!(w.library.save_symbol(&ada, here, id, 1, body("Old", Keep::Project)), Err(SesError::Conflict(_))));
+        assert_eq!((names(&bea, here), names(&ada, other).len()), (vec!["Pad footing".to_string()], 0));
+        let page = w.library.marks(&bea, f, None, 1).unwrap();
+        assert_eq!((page.symbols[0].name.as_str(), page.symbols[0].version), ("Pad", 1));
+
+        // Taking the newer one is a change to the mark, with its history.
+        let newer = Change { mark, what: What::Edit(MarkEdit { version: Some(2), ..Default::default() }) };
+        assert_eq!(w.library.change_marks(&bea, f, None, 1, &[newer.clone()]).unwrap().refused, [None]);
+        assert_eq!(w.library.marks(&ada, f, None, 1).unwrap().symbols[0].name, "Pad footing");
+        let missing = Change { mark, what: What::Edit(MarkEdit { version: Some(9), ..Default::default() }) };
+        assert!(w.library.change_marks(&bea, f, None, 1, &[missing]).unwrap().refused[0].is_some());
+
+        // The office's: engineers only.
+        assert!(w.library.save_symbol(&bea, here, id, 2, body("Pad", Keep::Office)).is_err(), "Bea is a drafter");
+        w.library.save_symbol(&ada, here, id, 2, body("Pad", Keep::Office)).unwrap();
+        assert_eq!(names(&ada, other), ["Pad"]);
+        assert!(w.library.symbols(&eve, here).is_err());
+        let past = w.library.symbol_history(&bea, here, id).unwrap();
+        assert_eq!(past.iter().map(|v| (v.symbol.version, v.symbol.name.as_str(), v.by)).collect::<Vec<_>>(), [(1, "Pad", ada.person), (2, "Pad footing", ada.person), (3, "Pad", ada.person)]);
     }
 
     #[test]

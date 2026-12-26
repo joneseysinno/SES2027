@@ -73,7 +73,7 @@ fn when(at: u64) -> String {
 fn CodesFrame(active: String, children: Element) -> Element {
     let lib = use_get::<LibrarySummary>(client::code_library);
     rsx! {
-        Suite {
+        Suite { drawn: true,
             ribbon: rsx! {
                 Ribbon {
                     RibbonGroup { label: "Code library",

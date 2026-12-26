@@ -176,7 +176,18 @@ fn cantilever_fbd(inp: &Inputs) -> Fbd {
             m_toe: Some(-m.pqh * m.hh / 2.0),
         });
     }
-    let h = m.pah + m.pqh;
+    if m.pbh_s() > 0.0 {
+        forces.push(Force {
+            sym: "P_b".into(),
+            what: "Push from the soil on the other side".into(),
+            value: m.pbh_s(),
+            dir: Dir::TowardSoil,
+            x: 0.0,
+            y: m.hb / 3.0,
+            m_toe: Some(m.pbh_s() * m.hb / 3.0),
+        });
+    }
+    let h = m.h_net();
     if m.slab {
         forces.push(Force {
             sym: "R_slab".into(),
@@ -230,8 +241,11 @@ fn cantilever_fbd(inp: &Inputs) -> Fbd {
             m_toe: None,
         });
     }
+    // The push from the other side comes off the driving moment: the safety
+    // factors are on the net push (IBC 1807.2.3).
     let mr: f64 = forces
         .iter()
+        .filter(|f| f.sym != "P_b")
         .filter_map(|f| f.m_toe)
         .filter(|v| *v > 0.0)
         .sum();
@@ -239,14 +253,15 @@ fn cantilever_fbd(inp: &Inputs) -> Fbd {
         .iter()
         .filter_map(|f| f.m_toe)
         .filter(|v| *v < 0.0)
-        .sum::<f64>();
+        .sum::<f64>()
+        - m.pbh_s() * m.hb / 3.0;
     let mut sums = vec![
         (
             "ΣV".to_string(),
             format!("{} lb/ft", commas(dead_v + m.pav, 0)),
         ),
         (
-            "ΣH (driving)".to_string(),
+            if m.pbh_s() > 0.0 { "ΣH (net push)" } else { "ΣH (driving)" }.to_string(),
             format!("{} lb/ft", commas(h, 0)),
         ),
         (

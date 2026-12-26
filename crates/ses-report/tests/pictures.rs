@@ -83,6 +83,14 @@ fn all_pictures() -> Vec<(String, View)> {
         {
             out.extend(ses_criteria::wind_input_views::input_pictures(&c, m.id(), "").all().into_iter().map(|v| (name.clone(), v)));
         }
+        // The seismic page's, and the ground motion's on Site criteria.
+        if ["seismic_building", "site_criteria"].contains(&m.id())
+            && let Ok(c) = serde_json::from_value::<ses_criteria::DesignCriteria>(g["input"].clone())
+        {
+            use ses_criteria::seismic_input_views::{ground_pictures, input_pictures};
+            let views = if m.id() == "site_criteria" { ground_pictures(&c) } else { input_pictures(&c).all() };
+            out.extend(views.into_iter().map(|v| (name.clone(), v)));
+        }
         // Roof snow's and building criteria's too.
         if [ses_criteria::SNOW_ID, ses_criteria::BUILDING_CRITERIA_ID].contains(&m.id())
             && let Ok(c) = serde_json::from_value::<ses_criteria::DesignCriteria>(g["input"].clone())

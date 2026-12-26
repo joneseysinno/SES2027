@@ -257,7 +257,7 @@ fn structure_of(c: &DesignCriteria) -> Structure {
     }
 }
 
-fn same_elev(a: f64, b: f64) -> bool {
+pub(crate) fn same_elev(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.01
 }
 

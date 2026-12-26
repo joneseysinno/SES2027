@@ -190,6 +190,7 @@ fn finite(r: &mut Results) {
             &mut c.pav,
             &mut c.pqh,
             &mut c.pp,
+            &mut c.pbh,
             &mut c.fs_overturning,
             &mut c.fs_sliding,
             &mut c.m_stem,
@@ -238,7 +239,10 @@ impl Method for RetainingWall {
         // propped wall may have one centered curtain; IBC Table 1610.1 soil
         // loads with the flexible diaphragm exception; comparison with
         // Utah's empirical wall table.
-        MethodVersion::new(11, 0, 0)
+        // 11.1.0 (2026-12-25): the soil on the other side of a free wall can
+        // push back, so a wall filled on both sides is designed for the net
+        // push (ADR 0211). Off by default: earlier results are unchanged.
+        MethodVersion::new(11, 1, 0)
     }
 
     fn ports(&self) -> &'static [Port] {

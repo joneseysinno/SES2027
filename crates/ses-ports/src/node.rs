@@ -478,7 +478,13 @@ pub mod spaces {
     // A copy of the office's defaults as they were when a project was made,
     // so a later change never reaches it (ADR 0222). `office.start` (start,
     // project). Allocated with the project, and never written again.
-    pub const OFFICE_START: SpaceDecl = SpaceDecl::new(94, "office_start");
+    pub const OFFICE_START: SpaceDecl = SpaceDecl::new(95, "office_start");
+
+    // An engineering symbol someone made (ADR 0220). The screen picks the
+    // random id. `symbol.by` and `symbol.last` (symbol, person), and `symbol.for` (symbol,
+    // project) when it is kept for one project. Never deleted: placed
+    // symbols name the version they were made from.
+    pub const SHEET_SYMBOL: SpaceDecl = SpaceDecl::new(94, "sheet_symbol");
 }
 
 #[cfg(test)]

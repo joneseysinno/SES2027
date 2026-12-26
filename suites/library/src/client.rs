@@ -73,6 +73,21 @@ pub fn marks(filing: impl Display, edition: Option<NodeRef>, page: u32) -> Strin
     edition.map_or(path.clone(), |e| format!("{path}?edition={e}"))
 }
 
+/// The symbols people made that may be placed on a project: `Vec<Kept>`.
+pub fn symbols(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/symbols")
+}
+
+/// Every version of a symbol, oldest first: `Vec<SymbolVersion>`.
+pub fn symbol_history(project: impl Display, symbol: impl Display) -> String {
+    format!("{BASE}/projects/{project}/symbols/{symbol}/history")
+}
+
+/// PUT a `SaveSymbol`, answered with `Kept`. `version` 0: a new one.
+pub fn save_symbol(project: impl Display, symbol: impl Display, version: u32) -> String {
+    format!("{BASE}/projects/{project}/symbols/{symbol}?version={version}")
+}
+
 /// Say what this window shows and does: `Seat`, answered with `Taken`.
 pub fn live(filing: impl Display, edition: impl Display) -> String {
     format!("{BASE}/files/{filing}/live/{edition}")

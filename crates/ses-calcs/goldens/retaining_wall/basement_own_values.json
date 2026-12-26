@@ -1,9 +1,10 @@
 {
   "method": "retaining_wall",
-  "version": "11.0.0",
+  "version": "11.1.0",
   "input": {
     "asce7": "",
     "cant": {
+      "both_sides": false,
       "friction": null,
       "fs_overturning": 1.5,
       "fs_sliding": 1.5,
@@ -1938,6 +1939,7 @@
         "wall": {
           "asce7": "asce-7-22",
           "cant": {
+            "both_sides": false,
             "friction": null,
             "fs_overturning": 1.5,
             "fs_sliding": 1.5,
@@ -3739,6 +3741,7 @@
       "wall": {
         "asce7": "asce-7-22",
         "cant": {
+          "both_sides": false,
           "friction": null,
           "fs_overturning": 1.5,
           "fs_sliding": 1.5,

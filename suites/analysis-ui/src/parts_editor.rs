@@ -16,7 +16,7 @@ use ses_ui::{
 use super::criteria_save::ProjectCriteriaSave;
 
 pub const PARTS_CSS: &str = r#"
-.pe-graph svg { width: 100%; height: auto; display: block; background: var(--panel, #fafafa); border: 1px solid var(--line, #ddd); border-radius: 6px; }
+.pe-graph svg { width: 100%; height: auto; display: block; background: #fafafa; border: 1px solid var(--line, #ddd); border-radius: 6px; }
 .pe-node rect { stroke: #888; stroke-width: 1; rx: 5; cursor: pointer; }
 .pe-node.sel rect { stroke: var(--accent, #36c); stroke-width: 3; }
 .pe-node text { pointer-events: none; }

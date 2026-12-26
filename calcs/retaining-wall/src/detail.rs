@@ -1396,6 +1396,20 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
                 s.arrow(x, y, x0 - 1.0, y, "parrow");
             }
         }
+        // The soil on the other side pushes back, at the same scale.
+        let m = crate::cantilever::Model::new(inp);
+        if m.ho > 0.0 {
+            let (p_b, y_b) = (m.kh_b * m.hb, y_ftg - m.ho * sc);
+            s.poly(&[(xf1, y_b), (xf1 + p_b * k, bot_y), (xf1, bot_y)], "press");
+            for i in 1..=6 {
+                let f = i as f64 / 6.0;
+                let y = y_b + f * (bot_y - y_b);
+                if f * p_b * k > 12.0 {
+                    s.arrow(xf1 + f * p_b * k, y, xf1 + 1.0, y, "parrow");
+                }
+            }
+            s.text(xf1 + 4.0, bot_y + 40.0, &format!("{} psf", commas(p_b, 0)), "tblue", "start");
+        }
         s.line(x0, y_vb - 10.0, x0, bot_y, "thin");
         s.vtext(x0 + 12.0, (y_vb + y_ftg) / 2.0, "VIRTUAL BACK", "ts");
         s.text(
@@ -1717,9 +1731,10 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
         bx,
         by + 56.0,
         &format!(
-            "Pₐₕ = {}, P_q = {} lb/ft{}",
+            "Pₐₕ = {}, P_q = {}{} lb/ft{}",
             commas(c.pah, 0),
             commas(c.pqh, 0),
+            if c.pbh > 0.0 { format!(", other side −{}", commas(c.pbh, 0)) } else { String::new() },
             if c.delta_pah > 0.0 {
                 format!("; ΔP_AE = {} at 0.6H′", commas(c.delta_pah, 0))
             } else {
@@ -2128,6 +2143,12 @@ pub fn loads_svg(inp: &Inputs, r: &Results) -> String {
             );
         }
         let x_base = xq - r.p_soil * k;
+        let m = crate::cantilever::Model::new(inp);
+        if cant && m.ho > 0.0 {
+            let p_b = m.kh_b * m.ho;
+            s.poly(&[(xi, y_ftg_top - m.ho * sc), (xi + p_b * k, y_ftg_top), (xi, y_ftg_top)], "press");
+            s.text(xi + p_b * k + 6.0, y_ftg_top - 6.0, &format!("other side K γ hₛ = {} psf", commas(p_b, 0)), "tblue", "start");
+        }
         s.poly(
             &[(xq, y_grade), (x_base, y_ftg_top), (xq, y_ftg_top)],
             "press",

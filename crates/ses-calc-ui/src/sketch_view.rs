@@ -19,7 +19,7 @@ use ses_figure::{Drawing, Page, Shape, baseline, layout, same_input, strokes_pat
 /// White like the printed page in either theme: the drawing's own colors are
 /// chosen for it.
 const CSS: &str = r#"
-.sk { position: relative; border: 1px solid var(--line, #ddd); border-radius: 6px; padding: 4px; background: #fff; color: #1b1f24; min-width: 0; }
+.sk { position: relative; border: 1px solid var(--line, #ddd); border-radius: 6px; padding: 4px; background: #fff; color: #1b1f24; color-scheme: light; min-width: 0; }
 .sk-fit { position: relative; width: 100%; overflow: hidden; }
 .sk-sheet { position: relative; margin: 0 auto; }
 .sk svg { display: block; font-family: "Segoe UI", Arial, sans-serif; }
@@ -31,7 +31,7 @@ const CSS: &str = r#"
 .sk:hover .sk-open, .sk-open:focus-visible { opacity: 1; }
 .sk .warn, .sk-large .warn { margin: 2px 0 0; font-size: 11.5px; color: #555; text-align: center; }
 .sk-over { position: fixed; inset: 0; z-index: 900; background: rgba(20,24,30,.55); padding: 24px; display: flex; }
-.sk-large { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #fff; color: #1b1f24; border-radius: 8px; padding: 10px; outline: none; }
+.sk-large { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #fff; color: #1b1f24; color-scheme: light; border-radius: 8px; padding: 10px; outline: none; }
 .sk-bar { display: flex; gap: 6px; align-items: center; font-size: 12px; color: #444; }
 .sk-bar .grow { flex: 1; }
 .sk-bar button { border: 1px solid #ccc; background: #fff; color: #1b1f24; border-radius: 4px; padding: 4px 9px; cursor: pointer; }
