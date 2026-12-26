@@ -162,6 +162,7 @@ fn section() -> Vec<InputSpec> {
             .example("6x12 is 5.5 × 11.5 in.")
             .code(nds("Table 1B", "Section properties of standard dressed lumber"))
             .when(is(&["timber"])),
+        crate::wood_from(g),
         choice("/species", "Species", g, &ses_wood::lumber::species_choices())
             .help("Picks the row of the NDS Supplement table.")
             .example("Douglas Fir-Larch for most headers in the West.")

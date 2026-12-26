@@ -26,6 +26,7 @@ pub mod wind_input_views;
 mod wind_views;
 pub use wind_figures::wind_sections;
 pub mod loads;
+pub mod office;
 pub mod sheet;
 pub mod site;
 pub mod site_data;
@@ -50,6 +51,7 @@ pub use site::{
     BUILDING_CRITERIA_ID, CRITERIA_SHEET_IDS, GEOMETRY_ID, SEISMIC_BUILDING_ID, SEISMIC_BUILDING_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID, WIND_BUILDING_ID, WIND_CC_ID, WIND_SITE_ID,
     ID as DESIGN_CRITERIA_ID, VERSION as DESIGN_CRITERIA_VERSION,
 };
+pub use office::OfficeDefaults;
 pub use loads::{LoadLine, LoadType, MaterialCriteria, SurfaceLoad, default_loads};
 pub use site::{ID, VERSION};
 pub use values::{CriteriaValue, criteria_values, criteria_values_in};

@@ -23,6 +23,7 @@ pub mod lens;
 pub mod members;
 pub mod migrate;
 pub mod node;
+pub mod office;
 pub mod readings;
 pub mod roles;
 pub mod shared;

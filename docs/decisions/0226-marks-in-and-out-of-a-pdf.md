@@ -1,4 +1,4 @@
-# 0225 Marks come in from a PDF and go out in a copy of it
+# 0226 Marks come in from a PDF and go out in a copy of it
 
 Status: Proposed 2026-12-26 (phase 4 of the markup plan: "import reads the
 annotations already on a PDF and turns them into marks people can edit";

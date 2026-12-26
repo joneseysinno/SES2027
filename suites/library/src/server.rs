@@ -2,6 +2,7 @@
 
 mod annots;
 mod editions;
+mod holds;
 mod in_pdf;
 mod live;
 mod markup;

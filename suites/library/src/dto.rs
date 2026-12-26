@@ -180,12 +180,37 @@ pub struct ProjectFile {
     /// Where it sits on the project, with `/` between. Blank: in no folder.
     #[serde(default)]
     pub folder: String,
+    /// Who is editing it now.
+    #[serde(default)]
+    pub held: Option<MarkedBy>,
+    /// Who froze it. It stays at its edition.
+    #[serde(default)]
+    pub frozen: Option<MarkedBy>,
     pub doc: DocDto,
     /// The edition this project is fixed to.
     pub edition: EditionDto,
     /// The latest edition, when it came after the project's. Nothing changes
     /// until someone on the project takes it.
     pub newer: Option<EditionDto>,
+}
+
+/// A mark someone put on a project's file, and when.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarkedBy {
+    pub person: NodeRef,
+    pub name: String,
+    /// Unix milliseconds.
+    pub at: i64,
+}
+
+/// What became of a changed file that was saved on a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saved {
+    /// The edition it is now. Not the one `file` is at when someone else
+    /// saved meanwhile, or is editing: then both are kept.
+    pub saved: EditionDto,
+    #[serde(flatten)]
+    pub file: ProjectFile,
 }
 
 /// A project's files, and whether the caller may change the list.

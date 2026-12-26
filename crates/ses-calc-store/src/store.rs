@@ -480,7 +480,10 @@ impl CalcStore {
         // A blank calc starts from the project's values; one created with
         // inputs (a copy, an import) keeps its numbers unless told to link.
         let blank = new.input.is_none();
-        let input = new.input.unwrap_or_else(|| method.blank());
+        let mut input = new.input.unwrap_or_else(|| method.blank());
+        if blank && let Some(started) = self.started(method.as_ref(), project, &input)? {
+            input = started;
+        }
         check_input(&input)?;
         let links = match &new.links {
             Some(choices) => self.checked_links(method.as_ref(), project, &[], choices)?,
@@ -599,6 +602,7 @@ impl CalcStore {
             self.snapshot(id, &rec, &mut ops)?;
         }
         rec.title = title;
+        rec.own |= ses_calc::example::start_changed(method.as_ref(), &rec.input, &ev.input);
         rec.input = ev.input.clone();
         rec.exprs = save.exprs;
         rec.starts = unlinked(starts, &links);
@@ -1578,6 +1582,17 @@ impl CalcStore {
     /// Run `method` on `input` as calc `id` (none: not saved yet), with every
     /// value it reads as it is now: linked inputs, things, expressions, ports.
     #[allow(clippy::too_many_arguments)]
+    /// A blank `input` with the project's starting values on it (ADR 0221).
+    fn started(&self, method: &dyn Method, project: NodeRef, input: &Value) -> SesResult<Option<Value>> {
+        let mut values = BTreeMap::new();
+        for port in method.ports().iter().filter(|p| p.name == "criteria") {
+            if let Some(s) = self.sources.iter().find(|s| s.kind() == port.kind) {
+                values.insert(port.name.to_string(), s.resolve(project)?.value);
+            }
+        }
+        Ok(method.starts_in_project(ses_calc::Inputs::new(input, &values)))
+    }
+
     fn evaluate(
         &self,
         method: &dyn Method,
@@ -1729,6 +1744,8 @@ impl CalcStore {
             );
         }
         self.bind_diaphragm(method, project, input, &mut values, &mut bindings)?;
+        let taken = method.from_project(ses_calc::Inputs::new(input, &values));
+        let input = taken.as_ref().unwrap_or(input);
         let outcome = self
             .registry
             .evaluate(method.id(), input, &values)

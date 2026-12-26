@@ -127,6 +127,7 @@ pub fn Shell() -> Element {
             }
             div { class: "main",
                 {action.error()}
+                suite_library_ui::EditingBar {}
                 Outlet::<Route> {}
             }
         }

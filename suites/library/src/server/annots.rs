@@ -1,4 +1,4 @@
-//! Marks inside a PDF (ADR 0225): those another program left there, read as
+//! Marks inside a PDF (ADR 0226): those another program left there, read as
 //! SES's own, and SES's written so that other programs can change them.
 //!
 //! The filed PDF is never changed. What is made here is a copy with a new

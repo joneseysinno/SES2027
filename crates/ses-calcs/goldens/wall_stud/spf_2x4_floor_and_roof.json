@@ -1,6 +1,6 @@
 {
   "method": "wall_stud",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "input": {
     "areas": [],
     "asce7": "asce-7-22",
@@ -47,7 +47,8 @@
     "wet": false,
     "wind_block": "",
     "wind_psf": 20.0,
-    "wind_zone": "corner"
+    "wind_zone": "corner",
+    "wood_from": "project"
   },
   "bound": {},
   "outcome": {

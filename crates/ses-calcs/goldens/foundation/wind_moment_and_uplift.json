@@ -112,7 +112,39 @@
       "materials": {
         "concrete_fc_psi": 2500.0,
         "rebar_fy_psi": 60000.0,
-        "soil_bearing_psf": 1500.0
+        "soil_bearing_psf": 1500.0,
+        "wood": {
+          "glulam": "24F-V4",
+          "grade": "No2",
+          "lvl": "wy-tj-9020-2024/Microllam-2.0E",
+          "species": "DougFirLarch"
+        }
+      },
+      "office": {
+        "adoption": "ibc2024",
+        "concrete_fc_psi": 2500.0,
+        "rebar_fy_psi": 60000.0,
+        "sheets": {
+          "deck_dead_psf": null,
+          "floor_dead_psf": null,
+          "floor_live_limit": 360.0,
+          "floor_total_limit": 240.0,
+          "holdown": "cast_strap",
+          "joist_spacing_in": 16.0,
+          "roof_dead_psf": null,
+          "roof_live_limit": 240.0,
+          "roof_spacing_in": 24.0,
+          "roof_total_limit": 180.0,
+          "stud_spacing_in": 16.0,
+          "wall_dead_psf": null,
+          "wall_limit": 240.0
+        },
+        "wood": {
+          "glulam": "24F-V4",
+          "grade": "No2",
+          "lvl": "wy-tj-9020-2024/Microllam-2.0E",
+          "species": "DougFirLarch"
+        }
       },
       "rain_ice": {
         "ice_thickness_in": null,
@@ -134,6 +166,21 @@
         "use_simplified": false,
         "wall_surface": null,
         "weight_from": "building"
+      },
+      "sheet_starts": {
+        "deck_dead_psf": null,
+        "floor_dead_psf": null,
+        "floor_live_limit": 360.0,
+        "floor_total_limit": 240.0,
+        "holdown": "cast_strap",
+        "joist_spacing_in": 16.0,
+        "roof_dead_psf": null,
+        "roof_live_limit": 240.0,
+        "roof_spacing_in": 24.0,
+        "roof_total_limit": 180.0,
+        "stud_spacing_in": 16.0,
+        "wall_dead_psf": null,
+        "wall_limit": 240.0
       },
       "site": {
         "address": "",

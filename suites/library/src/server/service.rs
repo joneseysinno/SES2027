@@ -17,6 +17,7 @@ use ses_ports::{
 };
 
 use super::editions::{Edition, Label, fix, load};
+use super::holds::Holds;
 use super::live::Rooms;
 use super::readings::Readings;
 use super::store::{self, BlobNode, DocNode, FilingNode, PartNode, ProductNode, Stored, UseNode, ValueNode};
@@ -35,6 +36,7 @@ pub struct LibraryService {
     pub(super) rooms: Rooms,
     pub(super) in_pdfs: InPdfs,
     pub(super) people: Option<Arc<dyn PersonDirectory>>,
+    pub(super) holds: Holds,
     /// What was read out of the files. Unset: nothing reads them here.
     pub(super) readings: OnceLock<Arc<Readings>>,
 }
@@ -72,7 +74,7 @@ enum Held {
 
 impl LibraryService {
     pub fn new(graph: Arc<dyn Graph>, work: Arc<dyn ProjectWork>, blobs: Arc<dyn BlobStore>) -> Self {
-        Self { graph, work, blobs, tiles: TileCache::default(), rooms: Rooms::default(), in_pdfs: InPdfs::default(), people: None, readings: OnceLock::new() }
+        Self { graph, work, blobs, tiles: TileCache::default(), rooms: Rooms::default(), holds: Holds::default(), in_pdfs: InPdfs::default(), people: None, readings: OnceLock::new() }
     }
 
     /// Who people are by name, for the marks in a PDF someone saves.
@@ -358,6 +360,9 @@ impl LibraryService {
         let project = self.filing_project(id)?;
         self.work_project(p, project)?;
         let _lock = self.graph.command();
+        if self.frozen_by(id)?.is_some() {
+            return Err(SesError::Conflict("This file is frozen. Unfreeze it first.".into()));
+        }
         if self.has_marks(id)? {
             return Err(SesError::Conflict("People have marked up this file. Remove the marks first.".into()));
         }
@@ -1036,6 +1041,8 @@ impl LibraryService {
             tags: node.tags,
             note: node.note,
             folder,
+            held: self.held_by(filing)?,
+            frozen: self.frozen_by(filing)?,
             newer: newer.then(|| doc.edition.clone()),
             edition: self.edition_dto(p, &edition)?,
             doc,

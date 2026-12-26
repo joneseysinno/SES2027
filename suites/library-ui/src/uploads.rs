@@ -29,6 +29,8 @@ struct Had {
     edition: NodeRef,
     sha256: String,
     size: u64,
+    /// It takes no new edition.
+    frozen: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,6 +47,9 @@ enum State {
     /// Percent.
     Sending(How, u64),
     Added,
+    /// Kept as an edition, but not the one the project is at: someone else
+    /// changed the file since, or is editing it.
+    Beside,
     /// The project had this very file.
     Here,
     /// A person says what it is.
@@ -68,7 +73,7 @@ impl Row {
         let had = list.files.iter().find(|f| {
             f.edition.set.is_empty() && folder::same(&f.folder, &folder) && f.edition.filename.to_lowercase() == file.name.to_lowercase()
         });
-        let had = had.map(|f| Had { filing: f.filing, edition: f.edition.id, sha256: f.edition.sha256.clone(), size: f.edition.byte_len });
+        let had = had.map(|f| Had { filing: f.filing, edition: f.edition.id, sha256: f.edition.sha256.clone(), size: f.edition.byte_len, frozen: f.frozen.is_some() });
         let state = match &had {
             None => State::Waiting(How::Add),
             Some(had) if had.size == file.size => State::Waiting(How::Look),
@@ -78,7 +83,7 @@ impl Row {
     }
 
     fn done(&self) -> bool {
-        matches!(self.state, State::Added | State::Here)
+        matches!(self.state, State::Added | State::Beside | State::Here)
     }
 }
 
@@ -212,8 +217,8 @@ impl Uploads {
         let filename = row.file.name.clone();
         if let (How::Edition, Some(had)) = (how, &row.had) {
             let meta = NewEdition { filename, from: Some(had.edition), copy_products: true, ..Default::default() };
-            client::save_edition(&api, had.filing, &meta, &sent).await?;
-            return Ok(State::Added);
+            let Saved { saved, file } = client::save_edition(&api, had.filing, &meta, &sent).await?;
+            return Ok(if saved.id == file.edition.id { State::Added } else { State::Beside });
         }
         let meta = UploadMeta { filename, folder: row.folder.clone(), ..Default::default() };
         let filed = client::upload_to_project(&api, row.project, &meta, &sent).await?;
@@ -259,7 +264,11 @@ pub(crate) fn UploadPanel(project: NodeRef) -> Element {
                     rsx! {
                         div { key: "{id}", class: "lib-ask",
                             span { "{shown_at(row)} is here already, and this one is different." }
-                            Button { small: true, primary: true, onclick: move |_| uploads.go(&[id], How::Edition), "Save as its new edition" }
+                            if row.had.as_ref().is_some_and(|had| had.frozen) {
+                                span { class: "muted", "That one is frozen." }
+                            } else {
+                                Button { small: true, primary: true, onclick: move |_| uploads.go(&[id], How::Edition), "Save as its new edition" }
+                            }
                             Button { small: true, onclick: move |_| uploads.go(&[id], How::Add), "Keep both" }
                             Button { small: true, onclick: move |_| uploads.drop_rows(&[id]), "Leave it out" }
                         }
@@ -312,6 +321,10 @@ fn summary(rows: &[Row]) -> String {
     if added > 0 {
         says.push(format!("{added} added"));
     }
+    let beside = count(|s| *s == State::Beside);
+    if beside > 0 {
+        says.push(format!("{beside} kept as an edition that is not used yet, because someone else changed or is editing the file"));
+    }
     if here > 0 {
         says.push(format!("{here} {} on this project already", if here == 1 { "was" } else { "were" }));
     }
@@ -336,7 +349,7 @@ mod tests {
             sha256: String::new(), set: vec![], added_at: 0, read: ReadDto::default(), own: false, can_edit: true,
         };
         let doc = DocDto { id: id(55), version: 1, title: String::new(), shared: false, tags: vec![], can_edit: true, edition: edition.clone() };
-        let file = ProjectFile { filing: id(57), version: 1, tags: vec![], note: String::new(), folder: folder.into(), doc, edition, newer: None };
+        let file = ProjectFile { filing: id(57), version: 1, tags: vec![], note: String::new(), folder: folder.into(), held: None, frozen: None, doc, edition, newer: None };
         FileList { can_work: true, can_keep: false, files: vec![file] }
     }
 

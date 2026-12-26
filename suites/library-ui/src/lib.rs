@@ -1,5 +1,6 @@
 //! Project files and the office document library.
 
+mod editing;
 mod editions;
 mod files;
 mod inside;
@@ -11,6 +12,7 @@ mod sheet;
 mod tree;
 mod uploads;
 
+pub use editing::{EditingBar, provide_editing};
 pub use files::ProjectFilesPage;
 pub use library::LibraryPage;
 pub use outbox::provide_outbox;

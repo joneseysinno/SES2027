@@ -1,5 +1,5 @@
 //! The marks inside a filed PDF: brought in as SES's own, and SES's put into
-//! a copy of it for other programs (ADR 0225).
+//! a copy of it for other programs (ADR 0226).
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -165,7 +165,7 @@ impl LibraryService {
 
     /// The PDF with the marks on it as annotations, for other programs. A
     /// page whose own marks were brought in gets them as they are now.
-    pub fn marked(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>) -> SesResult<Vec<u8>> {
+    pub fn with_marks(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>) -> SesResult<Vec<u8>> {
         let (sheet, _) = self.sheet(p, filing, edition, 1)?;
         let blob = self.blob_for(p, sheet.edition)?;
         let cell = self.read_pdf(blob)?;

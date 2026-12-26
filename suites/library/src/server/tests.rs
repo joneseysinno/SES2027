@@ -357,7 +357,7 @@ fn a_shared_file_changed_on_a_project_stays_there() {
     let mine = copy(&w, &a, pa, &[doc.id]).remove(0);
     let theirs = copy(&w, &b, pb, &[doc.id]).remove(0);
 
-    let saved = w.library.save_edition(&a, mine.filing, &new_edition("marked up"), b"one, marked".to_vec()).unwrap();
+    let saved = w.library.save_edition(&a, mine.filing, &new_edition("marked up"), b"one, marked".to_vec()).unwrap().file;
     assert!(saved.edition.own && saved.edition.can_edit && saved.newer.is_none());
     assert_eq!(whole(&w, &a, saved.edition.id), b"one, marked");
     assert_eq!(w.library.doc(&k, doc.id).unwrap().edition.id, doc.edition.id, "the library's file is as it was");
@@ -369,7 +369,7 @@ fn a_shared_file_changed_on_a_project_stays_there() {
 
     // Two saves from the same start: both are kept, the copy stays put.
     let late = NewEdition { from: Some(mine.edition.id), ..new_edition("late") };
-    let after = w.library.save_edition(&a, mine.filing, &late, b"one, other".to_vec()).unwrap();
+    let after = w.library.save_edition(&a, mine.filing, &late, b"one, other".to_vec()).unwrap().file;
     assert_eq!(after.edition.id, saved.edition.id);
     assert_eq!(w.library.editions_of_filing(&a, mine.filing).unwrap().len(), 3);
 
@@ -379,7 +379,7 @@ fn a_shared_file_changed_on_a_project_stays_there() {
 
     // A project's own document gets a plain next edition.
     let own = upload(&w, &a, pa, "calc.docx", b"v1", false, "", "");
-    let next = w.library.save_edition(&a, own.filing, &new_edition(""), b"v2".to_vec()).unwrap();
+    let next = w.library.save_edition(&a, own.filing, &new_edition(""), b"v2".to_vec()).unwrap().file;
     assert_eq!((next.edition.number, next.edition.own), (2, false));
 }
 
@@ -413,7 +413,7 @@ fn others_offer_and_a_keeper_decides() {
     // A project's change to it, offered back as the next edition.
     let mine = copy(&w, &a, job, &[doc.id]).remove(0);
     assert!(matches!(w.library.offer_filing(&a, mine.filing, &NewOffer::default()), Err(SesError::Conflict(_))));
-    w.library.save_edition(&a, mine.filing, &new_edition("fixed"), b"newer".to_vec()).unwrap();
+    w.library.save_edition(&a, mine.filing, &new_edition("fixed"), b"newer".to_vec()).unwrap().file;
     let offer = w.library.offer_filing(&a, mine.filing, &NewOffer::default()).unwrap();
     assert_eq!(offer.doc, Some(doc.id));
     w.library.answer_offer(&k, offer.id, offer.version, &yes).unwrap();
@@ -467,7 +467,7 @@ fn documents_from_before_editions_get_their_first_one() {
     assert!(matches!(w.library.create_product(&a, file.edition.id, &body), Err(SesError::Conflict(_))));
 
     // A drawing set linked to the document keeps the file it was read from.
-    w.library.save_edition(&a, file.filing, &new_edition("two"), b"new".to_vec()).unwrap();
+    w.library.save_edition(&a, file.filing, &new_edition("two"), b"new".to_vec()).unwrap().file;
     assert_eq!(w.library.bytes(&a, job, file.doc.id).unwrap(), b"old");
     assert_eq!(whole(&w, &a, file.doc.id), b"new");
 }
@@ -966,7 +966,7 @@ mod markup {
         assert_eq!(w.library.marks(&ada, f, None, 1).unwrap().revision, 0, "nothing is stored");
 
         // Someone at another edition looks at other sheets.
-        let second = w.library.save_edition(&ada, f, &new_edition("Rev B"), b"%PDF-1.5 rev b".to_vec()).unwrap().edition.id;
+        let second = w.library.save_edition(&ada, f, &new_edition("Rev B"), b"%PDF-1.5 rev b".to_vec()).unwrap().file.edition.id;
         assert!(w.library.hear_live(&bea, f, second, 1, 0).await.here.is_empty());
         assert_eq!(w.library.hear_live(&bea, f, first, 1, 0).await.here.len(), 1);
         assert!(w.library.may_hear(&bea, f, mark).is_err(), "not an edition of this file");
@@ -1121,7 +1121,7 @@ mod markup {
         w.library.change_marks(&ada, f, Some(first), 1, &[add(1, 0.0)]).unwrap();
         w.library.save_scales(&ada, f, Some(first), 1, 0, &plan_scale()).unwrap();
 
-        let now = w.library.save_edition(&ada, f, &new_edition("Rev B"), b"%PDF-1.5 rev b".to_vec()).unwrap();
+        let now = w.library.save_edition(&ada, f, &new_edition("Rev B"), b"%PDF-1.5 rev b".to_vec()).unwrap().file;
         let second = now.edition.id;
         assert_ne!(first, second);
         assert!(w.library.marks(&bea, f, None, 1).unwrap().marks.is_empty(), "the new sheet starts clean");
@@ -1318,7 +1318,7 @@ mod markup {
                 let made = w.library.change_marks(&ada, f, None, 1, &adds).unwrap();
                 assert!(made.refused.iter().all(Option::is_none), "{:?}", made.refused);
 
-                let out = w.library.marked(&ada, f, None).unwrap();
+                let out = w.library.with_marks(&ada, f, None).unwrap();
                 assert!(out.starts_with(&from), "the original comes first, whole");
                 let job = w.library.filing_project(f).unwrap();
                 let again = upload(&w, &ada, job, "S-3.pdf", &out, false, "", "").filing;
@@ -1354,7 +1354,7 @@ mod markup {
             tag.values.insert("size".into(), "W8".into());
             let shape = Shape { symbol: Some(tag.clone()), ..Shape::new(MarkKind::Symbol, vec![[100.0, 100.0], [140.0, 100.0]]) };
             w.library.change_marks(&ada, f, None, 1, &[Change { mark: NodeRef::new(spaces::SHEET_MARK.id, 1), what: What::Add(shape) }]).unwrap();
-            let out = w.library.marked(&ada, f, None).unwrap();
+            let out = w.library.with_marks(&ada, f, None).unwrap();
 
             let moved = changed(&out, |a| {
                 let r: Vec<f32> = a.get(b"Rect").unwrap().as_array().unwrap().iter().map(|o| o.as_float().unwrap()).collect();
@@ -1601,4 +1601,63 @@ fn a_list_hears_of_all_that_changes_it() {
     assert_eq!(heard(&|| w.library.move_files(&ann, job, &MoveFiles { files: vec![filing], to: "a".into() }).unwrap())[..2], [true, false], "moved");
     assert_eq!(heard(&|| drop(w.library.add_edition(&ann, shared.id, &new_edition("2"), b"two".to_vec()).unwrap())), [true, false, true], "a new edition");
     assert_eq!(heard(&|| w.library.unfile(&ann, filing, None).unwrap())[..2], [true, false], "taken off");
+}
+
+#[test]
+fn one_person_edits_a_file_at_a_time() {
+    let mut w = world();
+    let admin = person(&w, "root", &[Role::Admin]);
+    let ann = person(&w, "ann", &[Role::Admin]);
+    let bob = person(&w, "bob", &[Role::Admin]);
+    let bob = Principal { roles: vec![Role::Engineer], ..bob };
+    let job = project(&w, &bob, "25-001");
+    let file = in_folder(&w, &bob, job, "beam.docx", "").filing;
+
+    assert_eq!(w.library.hold(&ann, file).unwrap().held.unwrap().name, "ann");
+    let version = w.library.filing(&bob, file).unwrap().version;
+    w.library.hold(&ann, file).unwrap();
+    assert_eq!(w.library.filing(&bob, file).unwrap().version, version, "a hold is no new version");
+    assert!(matches!(w.library.hold(&bob, file), Err(SesError::Conflict(m)) if m.contains("ann")));
+    assert!(matches!(w.library.let_go(&bob, file), Err(SesError::Forbidden(_))));
+    assert!(matches!(w.library.freeze(&bob, file), Err(SesError::Conflict(_))));
+
+    // What bob saves meanwhile is kept, beside the one ann works on.
+    let first = w.library.filing(&bob, file).unwrap().edition.id;
+    let bobs = w.library.save_edition(&bob, file, &new_edition("bob's"), b"bob".to_vec()).unwrap();
+    assert_eq!((bobs.saved.name.as_str(), bobs.file.edition.id), ("bob's", first));
+    let from = |id| NewEdition { from: Some(id), ..new_edition("") };
+    let anns = w.library.save_edition(&ann, file, &from(first), b"ann".to_vec()).unwrap();
+    assert_eq!(anns.saved.id, anns.file.edition.id);
+
+    assert!(w.library.let_go(&admin, file).unwrap().held.is_none(), "an admin ends it");
+    w.library.hold(&bob, file).unwrap();
+    w.library.holds.run_out(file);
+    assert!(w.library.filing(&ann, file).unwrap().held.is_none());
+    assert_eq!(w.library.hold(&ann, file).unwrap().held.unwrap().person, ann.person, "it ran out");
+}
+
+#[test]
+fn a_frozen_file_stays_at_its_edition() {
+    let w = world();
+    let ann = person(&w, "ann", &[Role::Admin]);
+    let bob = Principal { roles: vec![Role::Engineer], ..person(&w, "bob", &[]) };
+    let job = project(&w, &bob, "25-001");
+    let filed = in_folder(&w, &bob, job, "S-101.pdf", "");
+    let (file, first) = (filed.filing, filed.edition.id);
+    let next = w.library.save_edition(&bob, file, &new_edition("2"), b"two".to_vec()).unwrap().file;
+    w.library.hold(&ann, file).unwrap();
+    let frozen = w.library.freeze(&ann, file).unwrap();
+    assert_eq!((frozen.frozen.unwrap().name.as_str(), frozen.held), ("ann", None));
+
+    assert!(matches!(w.library.save_edition(&bob, file, &new_edition("3"), b"three".to_vec()), Err(SesError::Conflict(_))));
+    assert!(matches!(w.library.use_edition(&bob, file, next.version, first), Err(SesError::Conflict(_))));
+    assert!(matches!(w.library.hold(&bob, file), Err(SesError::Conflict(_))));
+    assert!(matches!(w.library.unfile(&bob, file, None), Err(SesError::Conflict(_))));
+    assert!(matches!(w.library.unfreeze(&bob, file), Err(SesError::Forbidden(_))));
+    // Where it is and what it is tagged is not what was sealed.
+    w.library.move_files(&bob, job, &MoveFiles { files: vec![file], to: "Issued".into() }).unwrap();
+    assert!(w.library.filing(&bob, file).unwrap().frozen.is_some());
+
+    assert!(w.library.unfreeze(&ann, file).unwrap().frozen.is_none());
+    w.library.save_edition(&bob, file, &new_edition("3"), b"three".to_vec()).unwrap();
 }

@@ -107,6 +107,7 @@ fn member() -> Vec<InputSpec> {
             .example("Nails, with 10d at the spacing of NDS 15.3.3.")
             .code(nds("15.3.2", "Column stability factor for built-up columns"))
             .when(kind_is(&["built_up"])),
+        crate::wood_from(g).when(kind_is(&["sawn", "built_up"])),
         choice("/species", "Species", g, &ses_wood::lumber::species_choices())
             .help("Picks the row of the NDS Supplement table.")
             .example("Douglas Fir-Larch for most 6x6 posts in the West.")

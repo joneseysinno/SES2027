@@ -76,6 +76,7 @@ pub fn RoofFramingWorkbench(seed: Option<RunDto>) -> Element {
     }
 
     let asce7 = super::criteria_save::use_project_asce7();
+    super::criteria_save::use_project_wood(inp, generation, RoofInput::with_stock);
     // The size the sheet follows is worked out here, so every view below
     // shows the size that was checked.
     let used = move || resolved(&RoofInput { asce7: asce7(), ..inp() });

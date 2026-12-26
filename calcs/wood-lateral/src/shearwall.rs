@@ -379,6 +379,19 @@ impl Method for WoodShearwall {
         }
     }
 
+    /// The project's usual hold-down, on a new sheet (ADR 0221).
+    fn starts_in_project(&self, inputs: Inputs<'_>) -> Option<Value> {
+        inputs.bound.get("criteria").filter(|c| !c.is_null())?;
+        let starts = inputs.port::<ses_criteria::DesignCriteria>("criteria").ok()?.sheet_starts.in_force();
+        let now: WoodShearwallInput = inputs.parse().ok()?;
+        let next = starts.shearwall(&now);
+        (next != now).then(|| serde_json::to_value(next).ok()).flatten()
+    }
+
+    fn start_fields(&self) -> &'static [&'static str] {
+        &["/holdown_kind"]
+    }
+
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
         let mut parsed: WoodShearwallInput = inputs.parse()?;
         if let Some(loads) = parsed.loads.as_mut() {

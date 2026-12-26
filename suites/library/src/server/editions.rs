@@ -251,25 +251,28 @@ impl LibraryService {
 
     /// Save a changed file on a project. Of a shared document it makes an
     /// edition only this project has. The project's copy moves on to it,
-    /// unless it moved since `body.from`: then both are kept, and a person
-    /// chooses.
-    pub fn save_edition(&self, p: &Principal, filing: NodeRef, body: &NewEdition, from: impl Into<Incoming>) -> SesResult<ProjectFile> {
+    /// unless it moved since `body.from`, or someone else is editing it: then
+    /// both are kept, and a person chooses.
+    pub fn save_edition(&self, p: &Principal, filing: NodeRef, body: &NewEdition, from: impl Into<Incoming>) -> SesResult<Saved> {
         let (project, doc) = self.filing_ends(filing)?;
         self.work_project(p, project)?;
+        self.not_frozen(filing)?;
         let label = Label::of(&body.name, &body.issued, &body.filename)?;
         let stored = self.store_bytes(p, &label.filename, from.into())?;
         let lock = self.graph.command();
+        self.not_frozen(filing)?;
+        let others = self.held_by(filing)?.is_some_and(|by| by.person != p.person);
         let had = self.filed_edition(filing)?.id;
         let base = body.from.unwrap_or(had);
         let own = self.load_doc(doc)?.shared.then_some(project);
         let (id, mut ops) = self.edition_ops(p, doc, own, label, stored, Some(base), body.copy_products)?;
-        if base == had {
+        if base == had && !others {
             ops.extend(self.refile(filing)?);
             ops.extend(fix(self.graph.as_ref(), filing, id)?);
         }
         self.graph.apply(ops)?;
         drop(lock);
-        self.file_dto(p, filing)
+        Ok(Saved { saved: self.edition(p, id)?, file: self.file_dto(p, filing)? })
     }
 
     /// An edition this filing can be at.
@@ -287,6 +290,7 @@ impl LibraryService {
         self.work_project(p, self.filing_project(filing)?)?;
         self.edition_on(filing, edition)?;
         let _lock = self.graph.command();
+        self.not_frozen(filing)?;
         let mut ops = vec![Op::Expect { node: filing, version }];
         ops.extend(self.refile(filing)?);
         ops.extend(fix(self.graph.as_ref(), filing, edition)?);

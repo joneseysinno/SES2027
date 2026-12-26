@@ -557,6 +557,16 @@ pub fn use_page_save(
         doc.set(RunDraft { title: d.title, input, exprs: now });
     }));
 
+    // Typing over a limit, spacing or dead load the project started the
+    // sheet with makes its values the job's, as the server will say too.
+    let opened = seed.map(|r| r.input.clone());
+    use_effect(use_reactive!(|opened| {
+        let (Some(was), Some(now)) = (opened, live()) else { return };
+        if !*own.peek() && super::report::start_changed(calculator, &was, &now) {
+            own.set(true);
+        }
+    }));
+
     // Refresh the engineering tree after each save (the title may have changed).
     let mut last_state = use_signal(|| None::<SaveState>);
     use_effect(use_reactive!(|doc| {
