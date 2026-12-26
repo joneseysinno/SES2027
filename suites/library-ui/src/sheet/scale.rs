@@ -57,8 +57,8 @@ fn paper_in(a: &[f64; 2], b: &[f64; 2]) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1]) / 72.0
 }
 
-pub(super) fn scales_doc(filing: NodeRef, page: u32) -> DocSpec<SheetScales> {
-    let path = client::scales(filing, page);
+pub(super) fn scales_doc(filing: NodeRef, edition: NodeRef, page: u32) -> DocSpec<SheetScales> {
+    let path = client::scales(filing, edition, page);
     let save = path.clone();
     let stored = |s: ScalesDto| Stored { doc: s.scales, revision: s.version };
     DocSpec::new(
@@ -67,7 +67,7 @@ pub(super) fn scales_doc(filing: NodeRef, page: u32) -> DocSpec<SheetScales> {
             async move { api.get::<ScalesDto>(&path).await.map(stored) }
         },
         move |api, draft: SheetScales, version| {
-            let path = format!("{save}?version={version}");
+            let path = format!("{save}&version={version}");
             async move { api.put::<_, ScalesDto>(&path, &draft).await.map(stored) }
         },
     )
@@ -89,8 +89,8 @@ fn whole(size: [f64; 2], ft_per_in: f64) -> ScaleView {
 }
 
 #[component]
-pub(super) fn ScalePanel(doc: Doc<SheetScales>, filing: NodeRef, page: u32, size: [f64; 2], can_work: bool, tool: Signal<Tool>) -> Element {
-    let written = use_get::<Vec<f64>>(move || client::written_scales(filing, page));
+pub(super) fn ScalePanel(doc: Doc<SheetScales>, filing: NodeRef, edition: NodeRef, page: u32, size: [f64; 2], can_work: bool, tool: Signal<Tool>) -> Element {
+    let written = use_get::<Vec<f64>>(move || client::written_scales(filing, edition, page));
     let written = match &*written.read() {
         Some(Ok(w)) => w.clone(),
         _ => vec![],

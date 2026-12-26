@@ -7,6 +7,7 @@
 //! ([`BuildingSheets`]) are drawn from it, and it is edited in the node
 //! editor ([`NodeEditorWindow`]), which opens in its own window.
 
+mod alike;
 mod building;
 mod built;
 mod cad;
@@ -30,6 +31,7 @@ mod node_editor;
 mod graph_panel;
 mod scan;
 mod sections;
+mod several;
 mod systems_panel;
 mod verify_panel;
 mod thing_panel;

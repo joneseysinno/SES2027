@@ -22,18 +22,53 @@ use ses_units::Length;
 
 use super::DraftService;
 use super::drawing::PulledPiece;
+use super::takes::{BY, Rule};
 use crate::drawn;
 use crate::dto::*;
 use crate::kinds;
 
 #[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
-struct SystemRec {
+pub(super) struct SystemRec {
     /// The shipped system it is, or works as when a person named it.
     #[n(0)]
     function: String,
     /// What a person named it.
     #[n(1)]
     name: Option<String>,
+    /// What it takes in by itself (ADR 0207).
+    #[n(2)]
+    takes: Option<Vec<Rule>>,
+    /// Things a person took out, which its rules leave out.
+    #[n(3)]
+    left_out: Option<Vec<String>>,
+}
+
+impl SystemRec {
+    fn new(function: &str, name: Option<String>) -> Self {
+        Self { function: function.into(), name, takes: None, left_out: None }
+    }
+
+    pub(super) fn named(&self) -> bool {
+        self.name.is_some()
+    }
+
+    pub(super) fn name(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.function)
+    }
+
+    pub(super) fn takes(&self) -> &[Rule] {
+        self.takes.as_deref().unwrap_or_default()
+    }
+
+    pub(super) fn left_out(&self) -> &[String] {
+        self.left_out.as_deref().unwrap_or_default()
+    }
+
+    /// The same system with these rules.
+    pub(super) fn taking(&self, rules: Vec<Rule>, left_out: Vec<String>) -> Self {
+        let some = |l: Vec<String>| (!l.is_empty()).then_some(l);
+        Self { takes: (!rules.is_empty()).then_some(rules), left_out: some(left_out), ..self.clone() }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
@@ -79,7 +114,7 @@ fn known(graph: &dyn Graph, library: &SystemLibrary, project: NodeRef) -> SesRes
         .collect();
     let mut own = Vec::new();
     for node in graph.edges_at(&project, Some(kinds::SYSTEM_OF))?.iter().filter_map(|e| e.role("system")) {
-        let Some(SystemRec { function, name: Some(name) }) = graph.get_cbor(&node)? else { continue };
+        let Some(SystemRec { function, name: Some(name), .. }) = graph.get_cbor(&node)? else { continue };
         let about = library.get(&function).map_or_else(String::new, |s| format!("Works as {}. {}", s.name.to_lowercase(), s.about));
         own.push(Known { node, said: DrawnSystemDto { id: SystemFunction::new(node.to_string()), name, about, like: SystemFunction::new(function) } });
     }
@@ -116,8 +151,19 @@ fn works(graph: &dyn Graph, project: NodeRef, like: SystemFunction) -> SesResult
     Ok(out)
 }
 
-fn in_system(thing: NodeRef, system: NodeRef) -> Op {
-    Op::Link(NewEdge::new(kinds::IN_SYSTEM, vec![Endpoint::new("thing", thing), Endpoint::new("system", system)]))
+/// What is in the system `node`, each with the edge that says so.
+pub(super) fn held_edges(graph: &dyn Graph, node: NodeRef) -> SesResult<BTreeMap<NodeRef, Edge>> {
+    let edges = graph.edges_at(&node, Some(kinds::IN_SYSTEM))?;
+    Ok(edges.into_iter().filter(|e| e.role("system") == Some(node)).filter_map(|e| Some((e.role("thing")?, e))).collect())
+}
+
+/// `rule`: the key of the rule that puts it in; none when a person does.
+pub(super) fn in_system(thing: NodeRef, system: NodeRef, rule: Option<&str>) -> Op {
+    let e = NewEdge::new(kinds::IN_SYSTEM, vec![Endpoint::new("thing", thing), Endpoint::new("system", system)]);
+    Op::Link(match rule {
+        Some(key) => e.attr(BY, key),
+        None => e,
+    })
 }
 
 pub(super) fn in_assembly(thing: NodeRef, assembly: NodeRef) -> Op {
@@ -295,6 +341,7 @@ impl DraftService {
                     }
                 }
             }
+            ops.extend(self.by_hand(system.node, &wanted, body.on)?);
             let done = self.grouped(p, project, body.revision, ops)?;
             if !body.on {
                 return Ok(done);
@@ -305,7 +352,7 @@ impl DraftService {
             }
             self.drawn_of(project, &self.system().load(p, project)?)
         })?;
-        out.notes = notes;
+        out.notes.splice(0..0, notes);
         Ok(out)
     }
 
@@ -318,9 +365,9 @@ impl DraftService {
         let new: Vec<NodeRef> = things.difference(&have).copied().collect();
         let mut ops = Vec::new();
         if !new.is_empty() && graph.get(&system)?.is_none() {
-            ops.extend(self.system_ops(project, system, SystemRec { function: id.id().into(), name: None })?);
+            ops.extend(self.system_ops(project, system, SystemRec::new(id.id(), None))?);
         }
-        ops.extend(new.into_iter().map(|t| in_system(t, system)));
+        ops.extend(new.into_iter().map(|t| in_system(t, system, None)));
         Ok(ops)
     }
 
@@ -342,9 +389,14 @@ impl DraftService {
             }
             let things = self.opened(project, self.members_named(p, project, &body.things)?)?;
             let node = self.graph.alloc_node(spaces::BUILDING_SYSTEM)?;
-            let mut ops = self.system_ops(project, node, SystemRec { function: body.like.id().into(), name: Some(name) })?.to_vec();
-            ops.extend(things.into_iter().map(|t| in_system(t, node)));
-            self.grouped(p, project, body.revision, ops)
+            let mut ops = self.system_ops(project, node, SystemRec::new(body.like.id(), Some(name)))?.to_vec();
+            ops.extend(things.iter().map(|t| in_system(*t, node, None)));
+            if !body.takes_alike {
+                return self.grouped(p, project, body.revision, ops);
+            }
+            let rules = self.rules_for(p, project, &things, false)?;
+            self.system().commit(p, project, body.revision, ops)?;
+            self.set_rules(p, project, node, rules)
         })
     }
 
@@ -415,7 +467,10 @@ impl DraftService {
                 return Err(SesError::NotFound("That is not a named system or assembly of this project".into()));
             }
             let ops = match (&body.name, system) {
-                (Some(n), Some(s)) => vec![Op::put_cbor(node, &SystemRec { function: s.said.like.id().into(), name: Some(named(n)?) })?],
+                (Some(n), Some(s)) => {
+                    let was = graph.get_cbor::<SystemRec>(&node)?.unwrap_or_else(|| SystemRec::new(s.said.like.id(), None));
+                    vec![Op::put_cbor(node, &SystemRec { name: Some(named(n)?), ..was })?]
+                },
                 (Some(n), None) => vec![Op::put_cbor(node, &AssemblyRec { name: named(n)? })?],
                 (None, _) => {
                     let outer = around(graph, node)?.map(|a| a.0);
@@ -578,7 +633,7 @@ impl DraftService {
         // A piece that is gone since has its own undo.
         for x in to.pieces.difference(&now.pieces) {
             if let Some(m) = node(x) {
-                ops.push(if x.assembly { in_assembly(m, x.group) } else { in_system(m, x.group) });
+                ops.push(if x.assembly { in_assembly(m, x.group) } else { in_system(m, x.group, None) });
             }
         }
         if !ops.is_empty() {

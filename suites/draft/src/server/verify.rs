@@ -15,7 +15,8 @@ use ses_ports::{Edge, Endpoint, Marked, MemberCheck, NewEdge, NodeRef, Op, Princ
 use ses_system::{Model, Solved, Thing, ThingId};
 
 use super::DraftService;
-use crate::drawn::loads::{Area, Loads, Roofs, loads, over_opening, surely_bears};
+use crate::drawn::bearing::bearing_walls;
+use crate::drawn::loads::{Area, Loads, Roofs, loads, over_opening};
 use crate::drawn::{self, Sized, openings};
 use crate::dto::{DrawnDto, SizedDto, VerifiedDto, VerifyRequest};
 use crate::kinds;
@@ -284,41 +285,44 @@ impl DraftService {
         }
         let mut notes = Vec::new();
         let mut out = self.journaled(p, project, || {
-            let node: NodeRef = thing.parse().map_err(|_| bad(format!("{thing} is not a saved thing")))?;
-            let id = ThingId::new(thing);
-            let mut revision = body.revision;
-            let mut saved = self.system().load(p, project)?;
-            let mark = self.mark_of(node)?;
-            if !body.on {
-                let ops = mark.iter().map(|e| Op::Unlink(e.id)).collect();
-                self.system().commit(p, project, revision, ops)?;
-                notes.push("No longer verified. Its systems and its sheets are left as they are.".into());
-                return self.drawn_of(project, &self.system().load(p, project)?);
-            }
-            // Verifying a proposed thing says it was read right, too.
-            if saved.model.get(&id).and_then(|t| t.props.get(super::propose::PROPOSED)).is_some_and(|s| s == "unchecked") {
-                revision = self.check_proposed_now(p, project, thing, true, revision)?.revision;
-                saved = self.system().load(p, project)?;
-            }
-            let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
-            let sub = drawn::sub_model(&saved.model, &model);
-            let t = sub.get(&id).ok_or_else(|| SesError::NotFound(format!("{thing} is not drawn in this project")))?;
-            if !drawn::may_join_system(t.kind.as_str()) {
-                return Err(bad(format!("{} is not a member or an assembly. Verify the wall, floor, roof, beam, post or footing it belongs to.", t.name)));
-            }
-            let look = Look::new(self, project, &sub)?;
-            let mut ops = Vec::new();
-            for f in functions(&look, t) {
-                ops.extend(self.join_ops(project, &f, &[node].into())?);
-            }
-            ops.extend(mark.iter().map(|e| Op::Unlink(e.id)));
-            ops.push(verified_edge(node, p, &shape_text(t), &look.load_text(&id)));
-            self.system().commit(p, project, revision, ops)?;
-            notes.extend(self.size_up(p, project, &look, &id)?);
+            notes = self.verify_now(p, project, &ThingId::new(thing), body.on, body.revision)?;
             self.drawn_of(project, &self.system().load(p, project)?)
         })?;
-        out.notes = notes;
+        out.notes.splice(0..0, notes);
         Ok(out)
+    }
+
+    /// Verify one, or take that back, without journaling (the caller's edit
+    /// is). Answers what the engineer has to know.
+    pub(super) fn verify_now(&self, p: &Principal, project: NodeRef, id: &ThingId, on: bool, mut revision: u64) -> SesResult<Vec<String>> {
+        let node: NodeRef = id.as_str().parse().map_err(|_| bad(format!("{id} is not a saved thing")))?;
+        let mut saved = self.system().load(p, project)?;
+        let mark = self.mark_of(node)?;
+        if !on {
+            let ops = mark.iter().map(|e| Op::Unlink(e.id)).collect();
+            self.system().commit(p, project, revision, ops)?;
+            return Ok(vec!["No longer verified. Its systems and its sheets are left as they are.".into()]);
+        }
+        // Verifying a proposed thing says it was read right, too.
+        if saved.model.get(id).and_then(|t| t.props.get(super::propose::PROPOSED)).is_some_and(|s| s == "unchecked") {
+            revision = self.check_proposed_now(p, project, id.as_str(), true, revision)?.revision;
+            saved = self.system().load(p, project)?;
+        }
+        let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
+        let sub = drawn::sub_model(&saved.model, &model);
+        let t = sub.get(id).ok_or_else(|| SesError::NotFound(format!("{id} is not drawn in this project")))?;
+        if !drawn::may_join_system(t.kind.as_str()) {
+            return Err(bad(format!("{} is not a member or an assembly. Verify the wall, floor, roof, beam, post or footing it belongs to.", t.name)));
+        }
+        let look = Look::new(self, project, &sub)?;
+        let mut ops = Vec::new();
+        for f in functions(&look, t) {
+            ops.extend(self.join_ops(project, &f, &[node].into())?);
+        }
+        ops.extend(mark.iter().map(|e| Op::Unlink(e.id)));
+        ops.push(verified_edge(node, p, &shape_text(t), &look.load_text(id)));
+        self.system().commit(p, project, revision, ops)?;
+        self.size_up(p, project, &look, id)
     }
 
     /// Start or run again the sheets of verified `id`, and answer what the
@@ -384,7 +388,7 @@ impl DraftService {
         } else if is_wall(t) {
             let wood = !["concrete", "icf", "cmu", "masonry", "brick"].iter().any(|w| is(w));
             if systems.is_empty() {
-                said.push(format!("{name} may be a partition, so it is in no system and has no sheet: click Bearing or Lateral if it holds or braces something."));
+                said.push(format!("{name} is an inside wall that is not marked bearing, so it may be a partition: it is in no system and has no sheet. Click Bearing if it holds something up, or Lateral if it braces."));
             }
             if !wood && !systems.is_empty() {
                 said.push(format!("{name} is not wood framed: start its concrete sheet from Analysis."));
@@ -716,17 +720,16 @@ fn names<'a>(look: &Look<'_>, ids: impl Iterator<Item = &'a ThingId>) -> String 
     set.into_iter().collect::<Vec<_>>().join(", ")
 }
 
-/// The systems a thing is plainly part of. A wall that does not surely
-/// hold something up may be a partition or a shear wall, and one in the
-/// bearing system takes load off its neighbours (ADR 0182): that is the
-/// engineer's to say.
+/// The systems a thing is plainly part of. An inside wall may be a
+/// partition or a shear wall, and one in the bearing system takes load off
+/// its neighbours, so only an outside or a marked one goes there (ADR 0208).
 fn functions(look: &Look<'_>, t: &Thing) -> Vec<SystemFunction> {
     if !is_wall(t) {
         return vec![SystemFunction::bearing()];
     }
     let says = |k: &str| t.props.get(k).is_some_and(|v| v == "yes" || v == "true");
     let mut out = Vec::new();
-    if surely_bears(look.sub, &look.solved, &look.roofs, &t.id) || says("bearing") {
+    if bearing_walls(look.sub, &look.solved, &look.bearing).contains(&t.id) || says("bearing") {
         out.push(SystemFunction::bearing());
     }
     if says("shear") {
