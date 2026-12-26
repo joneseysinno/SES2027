@@ -116,7 +116,7 @@ fn face() -> Vec<InputSpec> {
     vec![
         block
             .help("The block of the building this wall is on. Its component and cladding wind is read at the area of a stud, and of each pack of kings. Blank: type the wind.")
-            .example("garage, for the walls under the garage roof.")
+            .example("garage, for the walls under the garage roof. A sheet started from the 3D window takes the part with the most wind.")
             .code(asce("30", "Wind loads: components and cladding")),
         choice("/wind_zone", "Part of the wall", g, &[("corner", "Near a corner (zone 5)"), ("field", "Away from corners (zone 4)")])
             .help("Suction is strongest near the corners of a building. Zone 5 is safe for the whole wall.")

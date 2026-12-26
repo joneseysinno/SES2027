@@ -1741,6 +1741,33 @@ async fn verifying_a_drawn_thing_sizes_it_on_the_drawings() {
     let (a, b) = (of_wall(&d, &wa), of_wall(&d, &wb));
     assert_eq!(studs(&a)["sheet"], studs(&b)["sheet"], "{a:?} {b:?}");
     assert!(studs(&a)["not_ready"].as_str().unwrap().contains("wind"), "{a:?}");
+    // Once the building has its sizes, verifying again puts the project's
+    // wind on it (ADR 0213): the most of its two parts, in zone 5.
+    let url = format!("/api/analysis/projects/{project}/criteria");
+    let mut c = send(Method::GET, url.clone(), None).await["criteria"].take();
+    let block = |id: &str, name: &str, eave: f64| json!({ "id": id, "name": name, "length": 40.0, "width": 30.0, "eave_ft": eave, "pitch": 6.0 });
+    c["building"] = json!({ "blocks": [block("low", "Garage", 10.0), block("high", "House", 28.0)] });
+    send(Method::PUT, url.clone(), Some(json!({ "expected_revision": c["revision"], "criteria": c }))).await;
+    let d = verify(&send(Method::GET, base.clone(), None).await, &wa).await;
+    let a = of_wall(&d, &wa);
+    assert!(studs(&a)["not_ready"].as_str().unwrap().contains("SDS"), "{a:?}");
+    c = send(Method::GET, url.clone(), None).await["criteria"].take();
+    c["seismic"] = json!({ "ss": 0.8, "s1": 0.26, "sds": 0.667, "sd1": 0.35, "sms": 1.0, "sm1": 0.52, "sdc": "D", "pgam": 0.4, "tl": 8.0, "ts": 0.5, "t0": 0.1, "request_url": "", "response_date": "" });
+    send(Method::PUT, url, Some(json!({ "expected_revision": c["revision"], "criteria": c }))).await;
+    let d = verify(&send(Method::GET, base.clone(), None).await, &wa).await;
+    let a = of_wall(&d, &wa);
+    assert_eq!((&studs(&a)["not_ready"], &studs(&a)["passes"]), (&Value::Null, &json!(true)), "{a:?}");
+    assert!(d["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("wind sheet") && n.as_str().unwrap().contains("House")), "{}", d["notes"]);
+    let stud_sheet = format!("/api/calc/nodes/{}", studs(&a)["sheet"].as_str().unwrap());
+    let c = send(Method::GET, stud_sheet.clone(), None).await;
+    assert_eq!((&c["input"]["wind_block"], &c["input"]["wind_zone"]), (&json!("worst"), &json!("corner")));
+    // A wind an engineer typed stays.
+    let mut typed = c["input"].clone();
+    (typed["wind_block"], typed["wind_psf"]) = (json!(""), json!(41.0));
+    send(Method::PUT, stud_sheet.clone(), Some(json!({ "title": c["title"], "input": typed }))).await;
+    let d = verify(&d, &wa).await;
+    let c = send(Method::GET, stud_sheet, None).await;
+    assert_eq!((&c["input"]["wind_block"], &c["input"]["wind_psf"]), (&json!(""), &json!(41.0)), "{}", d["notes"]);
     let headers: Vec<&Value> = a.iter().filter(|s| !s["opening"].is_null()).collect();
     assert_eq!((headers.len(), &headers[0]["passes"]), (2, &json!(true)), "{a:?}");
     let same_size = headers[0]["size"] == headers[1]["size"];
