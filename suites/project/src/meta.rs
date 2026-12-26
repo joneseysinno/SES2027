@@ -5,6 +5,9 @@ pub struct ProjectSuite;
 const SPACES: &[SpaceDecl] = &[
     spaces::CLIENT,
     spaces::PROJECT,
+    // Written with each new project; the analysis suite says what they hold.
+    spaces::OFFICE_DEFAULTS,
+    spaces::OFFICE_START,
     spaces::TASK,
     spaces::TIME_ENTRY,
     spaces::ACTIVITY,

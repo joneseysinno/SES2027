@@ -38,7 +38,7 @@ struct World {
 fn world() -> World {
     let dir = tempfile::tempdir().unwrap();
     let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
-    graph.declare(&[spaces::PERSON, spaces::PROJECT]).unwrap();
+    graph.declare(&[spaces::PERSON, spaces::PROJECT, spaces::OFFICE_DEFAULTS, spaces::OFFICE_START]).unwrap();
     graph.declare(AnalysisSuite.spaces()).unwrap();
     graph.declare(ses_calc_store::SPACES).unwrap();
     let feed = Arc::new(Feed::default());
@@ -660,7 +660,7 @@ fn a_run_saved_from_a_stale_copy_is_refused() {
 
 fn service_on(dir: &std::path::Path) -> World {
     let graph = Arc::new(GraphDb::open(dir).unwrap());
-    graph.declare(&[spaces::PERSON, spaces::PROJECT]).unwrap();
+    graph.declare(&[spaces::PERSON, spaces::PROJECT, spaces::OFFICE_DEFAULTS, spaces::OFFICE_START]).unwrap();
     graph.declare(AnalysisSuite.spaces()).unwrap();
     graph.declare(ses_calc_store::SPACES).unwrap();
     let feed = Arc::new(Feed::default());

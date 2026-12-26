@@ -17,9 +17,6 @@ const SPACES: &[SpaceDecl] = &[
     spaces::BOOK_MARK,
     spaces::AUDIT_RECORD,
     spaces::RESULT_VIEW,
-    spaces::OFFICE_DEFAULTS,
-    // The project suite writes one with each new project.
-    spaces::OFFICE_START,
     spaces::BUILDING_PART,
     // The building is things (system-core step 5); the system store writes these.
     spaces::SYSTEM_THING,
