@@ -114,74 +114,19 @@ pub async fn edit_part(
     api.patch(&part(id, mark), body).await
 }
 
-// --- building drafting ----------------------------------------------------
-
-pub fn library_path() -> String {
-    format!("{BASE}/library")
-}
-
-pub fn tree_path(project: impl Display) -> String {
-    format!("{BASE}/projects/{project}/tree")
-}
-
 /// The drafting window's scene for a field assembly.
 pub fn assembly_scene(id: impl Display) -> String {
     format!("{BASE}/assemblies/{id}/scene")
 }
 
-/// The drafting window's scene for a project's building.
-pub fn building_scene(project: impl Display) -> String {
-    format!("{BASE}/projects/{project}/building/scene")
+/// The building typed for this project, if it has one (ADR 0210).
+pub fn typed_building(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/house")
 }
 
-/// Where one sheet of a project's set is served as SVG.
-pub fn sheet_path(project: impl Display, number: &str) -> String {
-    format!("{BASE}/projects/{project}/sheets/{number}")
-}
-
-pub async fn get_tree(api: &ApiClient, project: NodeRef) -> Result<TreeDto, ApiError> {
-    api.get(&tree_path(project)).await
-}
-
-pub async fn save_tree(
-    api: &ApiClient,
-    project: NodeRef,
-    body: &SaveTree,
-) -> Result<TreeDto, ApiError> {
-    api.put(&tree_path(project), body).await
-}
-
-/// Change a number of the building from the drawing view.
-pub async fn edit_building(
-    api: &ApiClient,
-    project: NodeRef,
-    body: &BuildingEdit,
-) -> Result<TreeDto, ApiError> {
-    api.post(&format!("{BASE}/projects/{project}/building"), body)
-        .await
-}
-
-pub async fn library(api: &ApiClient) -> Result<Vec<LibraryEntry>, ApiError> {
-    api.get(&library_path()).await
-}
-
-pub async fn add_library_item(
-    api: &ApiClient,
-    body: &SaveLibraryItem,
-) -> Result<LibraryEntry, ApiError> {
-    api.post(&library_path(), body).await
-}
-
-pub async fn save_library_item(
-    api: &ApiClient,
-    id: NodeRef,
-    body: &SaveLibraryItem,
-) -> Result<LibraryEntry, ApiError> {
-    api.put(&format!("{}/{id}", library_path()), body).await
-}
-
-pub async fn delete_library_item(api: &ApiClient, id: NodeRef) -> Result<(), ApiError> {
-    api.delete(&format!("{}/{id}", library_path())).await
+/// Draw the typed building in the 3D model.
+pub async fn bring_house(api: &ApiClient, project: NodeRef, body: &BringHouse) -> Result<DrawnDto, ApiError> {
+    api.post(&typed_building(project), body).await
 }
 
 // --- designs (ADR 0027) -------------------------------------------------------

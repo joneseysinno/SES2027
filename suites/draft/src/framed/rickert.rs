@@ -24,7 +24,6 @@ pub struct BeamLine {
 #[allow(clippy::too_many_arguments)]
 pub fn frame_floor(
     t: &mut Tree,
-    s: &Structure,
     floor: &str,
     on: &[(&str, Face)],
     joist: &str,
@@ -41,7 +40,7 @@ pub fn frame_floor(
             },
         )
     };
-    let p = |t: &Tree, x: &str| t.next_id(&format!("{floor}.{x}"), s);
+    let p = |t: &Tree, x: &str| (1..).map(|k| format!("{floor}.{x}{k}")).find(|id| t.node(id).is_none()).unwrap_or_default();
     // Rims.
     let mut rim = std::collections::BTreeMap::new();
     for (side, f) in [
@@ -401,7 +400,6 @@ pub fn rickert() -> (Structure, Tree) {
     // further; the stair between them, 6'-2" to 17'-2" from the south.
     frame_floor(
         &mut t,
-        &s,
         &f1,
         &[(fdn.as_str(), Face::Top)],
         "11 7/8\" TJI 210",
@@ -423,7 +421,6 @@ pub fn rickert() -> (Structure, Tree) {
     let main_s = n("Main wall south");
     frame_floor(
         &mut t,
-        &s,
         &f2,
         &[(main_s.as_str(), Face::Top)],
         "11 7/8\" TJI 210",
