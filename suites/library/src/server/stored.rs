@@ -1,11 +1,12 @@
 //! What the ledger says the file store holds, for the server's `files`,
 //! `backup` and `restore` commands (ADR 0198).
 
+use std::collections::HashSet;
+
 use ses_ports::blobs::BlobHash;
 use ses_ports::{Graph, GraphExt, NodeRef, SesError, SesResult, cbor, spaces};
 
-use super::store::{BlobNode, DocNode};
-use crate::kinds;
+use super::store::{self, BlobNode, DocNode, EditionNode, OfferNode};
 
 /// One file the ledger names.
 pub struct StoredFile {
@@ -17,16 +18,28 @@ pub struct StoredFile {
     pub title: String,
 }
 
-/// Every file the ledger names. Reads one record at a time: an old one
+/// Every file the ledger names, once. Reads one record at a time: an old one
 /// holds a whole file.
 pub fn stored_files(graph: &dyn Graph) -> SesResult<Vec<StoredFile>> {
-    let mut out = Vec::new();
-    for (id, doc) in graph.list_records::<DocNode>(spaces::LIBRARY_DOC)? {
-        let Some(blob) = graph.follow(&id, kinds::STORES, "blob")? else {
-            continue;
-        };
-        let in_ledger = graph.get_record::<BlobNode>(&blob)?.is_some_and(|blob| blob.bytes.is_some());
-        out.push(StoredFile { hash: doc.sha256.parse()?, size: doc.byte_len, in_ledger, title: doc.title });
+    // A document names its first edition itself, so a ledger from before
+    // editions is read whole too.
+    let mut named = Vec::new();
+    for (_, doc) in graph.list_records::<DocNode>(spaces::LIBRARY_DOC)? {
+        named.push((doc.sha256, doc.byte_len, doc.title));
+    }
+    for (_, edition) in graph.list_records::<EditionNode>(spaces::LIBRARY_EDITION)? {
+        named.push((edition.sha256, edition.byte_len, edition.filename));
+    }
+    for (_, offer) in graph.list_records::<OfferNode>(spaces::LIBRARY_OFFER)? {
+        named.push((offer.sha256, offer.byte_len, offer.title));
+    }
+    let (mut out, mut seen) = (Vec::new(), HashSet::new());
+    for (sha256, size, title) in named {
+        let hash: BlobHash = sha256.parse()?;
+        if seen.insert(hash) {
+            let in_ledger = graph.get_record::<BlobNode>(&store::blob_id(&sha256))?.is_some_and(|blob| blob.bytes.is_some());
+            out.push(StoredFile { hash, size, in_ledger, title });
+        }
     }
     Ok(out)
 }

@@ -65,11 +65,14 @@ impl Room {
     }
 }
 
+/// A filing and the edition open: another edition has other sheets.
+type Set = (NodeRef, NodeRef);
+
 #[derive(Default)]
-pub(super) struct Rooms(Mutex<HashMap<NodeRef, Room>>);
+pub(super) struct Rooms(Mutex<HashMap<Set, Room>>);
 
 impl Rooms {
-    fn with<T>(&self, set: NodeRef, f: impl FnOnce(&mut Room) -> T) -> T {
+    fn with<T>(&self, set: Set, f: impl FnOnce(&mut Room) -> T) -> T {
         let mut rooms = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         rooms.retain(|id, r| {
             r.sweep();
@@ -79,7 +82,7 @@ impl Rooms {
         f(rooms.entry(set).or_insert_with(Room::new))
     }
 
-    fn say(&self, set: NodeRef, person: NodeRef, next: Seat) -> Taken {
+    fn say(&self, set: Set, person: NodeRef, next: Seat) -> Taken {
         self.with(set, |room| {
             let turn = room.turn + 1;
             let w = room.windows.entry((person, next.seat)).or_insert_with(|| Window { now: Seat::default(), grew: Vec::new(), heard: Instant::now() });
@@ -96,7 +99,7 @@ impl Rooms {
         })
     }
 
-    fn leave(&self, set: NodeRef, who: (NodeRef, u32)) {
+    fn leave(&self, set: Set, who: (NodeRef, u32)) {
         self.with(set, |room| {
             if room.windows.remove(&who).is_some() {
                 room.moved();
@@ -104,7 +107,7 @@ impl Rooms {
         });
     }
 
-    async fn wait(&self, set: NodeRef, me: (NodeRef, u32), after: u64) -> Live {
+    async fn wait(&self, set: Set, me: (NodeRef, u32), after: u64) -> Live {
         let deadline = Instant::now() + HOLD;
         let wake = self.with(set, |room| room.wake.clone());
         loop {
@@ -124,8 +127,9 @@ impl Rooms {
 
 impl LibraryService {
     /// What one window shows and does now.
-    pub fn say_live(&self, p: &Principal, filing: NodeRef, mut next: Seat) -> SesResult<Taken> {
+    pub fn say_live(&self, p: &Principal, filing: NodeRef, edition: NodeRef, mut next: Seat) -> SesResult<Taken> {
         let can_work = self.may_draw(p, filing, next.page)?;
+        self.edition_on(filing, edition)?;
         if !can_work {
             next.doing = None;
         }
@@ -142,22 +146,23 @@ impl LibraryService {
         if points.len() > MAX_POINTS || ![points, &edges, next.at.as_slice()].into_iter().all(on_sheet) {
             return Err(SesError::Invalid("That is off the sheet".into()));
         }
-        Ok(self.rooms.say(filing, p.person, next))
+        Ok(self.rooms.say((filing, edition), p.person, next))
     }
 
-    pub fn leave_live(&self, p: &Principal, filing: NodeRef, seat: u32) {
-        self.rooms.leave(filing, (p.person, seat));
+    pub fn leave_live(&self, p: &Principal, filing: NodeRef, edition: NodeRef, seat: u32) {
+        self.rooms.leave((filing, edition), (p.person, seat));
     }
 
     /// Whether `p` may hear who is on a set.
-    pub fn may_hear(&self, p: &Principal, filing: NodeRef) -> SesResult<()> {
-        self.may_draw(p, filing, 1).map(|_| ())
+    pub fn may_hear(&self, p: &Principal, filing: NodeRef, edition: NodeRef) -> SesResult<()> {
+        self.may_draw(p, filing, 1)?;
+        self.edition_on(filing, edition).map(|_| ())
     }
 
     /// Everyone else on the set, as soon as something moved after `after`.
     /// Check [`Self::may_hear`] first.
-    pub async fn hear_live(&self, p: &Principal, filing: NodeRef, seat: u32, after: u64) -> Live {
-        self.rooms.wait(filing, (p.person, seat), after).await
+    pub async fn hear_live(&self, p: &Principal, filing: NodeRef, edition: NodeRef, seat: u32, after: u64) -> Live {
+        self.rooms.wait((filing, edition), (p.person, seat), after).await
     }
 }
 
@@ -167,7 +172,7 @@ mod tests {
     use crate::live::Stroke;
     use crate::markup::MarkKind;
 
-    const SET: NodeRef = NodeRef::new(57, 1);
+    const SET: Set = (NodeRef::new(57, 1), NodeRef::new(89, 1));
     const ADA: NodeRef = NodeRef::new(1, 1);
     const BEA: NodeRef = NodeRef::new(1, 2);
 

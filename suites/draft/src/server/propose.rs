@@ -32,6 +32,9 @@ pub const UNDERLAY: &str = "underlay";
 /// On the edge from a find to its thing: what the find said as it was drawn.
 pub const AS: &str = "as";
 
+/// Before what a person typed of a wall, in its signature.
+const TYPED: &str = "|typed ";
+
 struct DrawnAs {
     /// `None` for what was drawn before this was kept.
     sign: Option<String>,
@@ -46,7 +49,11 @@ impl DrawnAs {
             return false;
         }
         match (&self.sign, now) {
-            (Some(was), Some(now)) => was != now,
+            // One drawn before typed values were kept says nothing of them.
+            (Some(was), Some(now)) => match was.contains(TYPED) {
+                true => was != now,
+                false => Some(was.as_str()) != now.split(TYPED).next(),
+            },
             // Not known: what a person did to it is what may not be drawn.
             (None, Some(_)) => kind != self.kind || pick.is_some_and(|p| p.moved.is_some() || p.value("pieces").is_some()),
             (_, None) => kind != self.kind,
@@ -70,7 +77,7 @@ struct Again {
 fn signatures(plan: &propose::Plan, placed: &[Placed]) -> BTreeMap<NodeRef, String> {
     let walls = plan.wanted.iter().map(|w| {
         let at: Vec<String> = w.points_ft.iter().map(|p| format!("{:.2},{:.2}", p[0], p[1])).collect();
-        (w.find, format!("{}|{:.1}|{}", w.kind, w.thick_in.unwrap_or(0.0), at.join(" ")))
+        (w.find, format!("{}|{:.1}|{}{TYPED}{}", w.kind, w.thick_in.unwrap_or(0.0), at.join(" "), w.values.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(" ")))
     });
     walls.chain(placed.iter().map(|x| (x.find, super::members3d::signature(x)))).collect()
 }
@@ -100,9 +107,12 @@ fn keep_shift(plan: &mut propose::Plan, model: &Model, scan: NodeRef) {
 fn boxes_on(placed: &[Placed]) -> BTreeMap<u32, [f64; 4]> {
     let mut out: BTreeMap<u32, [f64; 4]> = BTreeMap::new();
     for x in placed.iter().filter(|x| x.status != Status::Rejected) {
-        if let What::Box { at, .. } = x.what {
-            out.entry(x.storey).and_modify(|b| *b = [b[0].min(at[0]), b[1].min(at[1]), b[2].max(at[2]), b[3].max(at[3])]).or_insert(at);
-        }
+        let at = match &x.what {
+            What::Box { at, .. } => *at,
+            What::Filled(f) => f.at,
+            _ => continue,
+        };
+        out.entry(x.storey).and_modify(|b| *b = [b[0].min(at[0]), b[1].min(at[1]), b[2].max(at[2]), b[3].max(at[3])]).or_insert(at);
     }
     out
 }
@@ -307,6 +317,17 @@ impl DraftService {
                     Err(e) => return Err(e),
                 };
                 revision = rev;
+                // What its assembly works out for itself is not typed over.
+                let set: Vec<(String, Option<String>)> = if w.values.is_empty() {
+                    Vec::new()
+                } else {
+                    let r = protos::load_protos(graph)?.resolve(&proto).map_err(bad)?;
+                    let takes = |k: &str| r.param(k).is_some_and(|x| !x.item.text.trim_start().starts_with('='));
+                    w.values.iter().filter(|(k, _)| takes(k)).map(|(k, v)| (k.clone(), Some(v.clone()))).collect()
+                };
+                for t in made.iter().filter(|_| !set.is_empty()) {
+                    revision = protos::set_values_and_fit(&self.system(), graph, p, project, revision, t, &set)?;
+                }
                 for t in &made {
                     if let Some(r) = protos::play_own_role(&self.system(), graph, p, project, revision, t, &proto)? {
                         revision = r;
@@ -358,7 +379,7 @@ impl DraftService {
             out = self.drawn_of(project, &saved)?;
             notes.extend(joined);
         }
-        out.notes = notes;
+        out.notes.splice(0..0, notes);
         Ok(out)
     }
 

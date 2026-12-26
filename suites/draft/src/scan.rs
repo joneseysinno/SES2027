@@ -22,6 +22,7 @@
 //! each thing's id and the links other suites hold to it.
 
 pub mod add;
+pub mod assembly;
 pub mod chips;
 pub mod combine;
 pub mod fields;

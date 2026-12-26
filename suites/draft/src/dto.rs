@@ -461,6 +461,9 @@ pub struct DrawnDto {
     /// The assemblies people made, by name.
     #[serde(default)]
     pub assemblies: Vec<DrawnAssemblyDto>,
+    /// The named systems that take in what is alike by themselves.
+    #[serde(default)]
+    pub takes: Vec<SystemTakesDto>,
     /// What is pulled in the model, except what only stands for a thing.
     #[serde(default)]
     pub pieces: Vec<DrawnPieceDto>,
@@ -759,6 +762,62 @@ pub struct SetValuesRequest {
     pub set: Vec<(String, Option<String>)>,
 }
 
+/// Which drawn things are picked: things, or assemblies with all in them.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Several {
+    pub things: Vec<String>,
+}
+
+/// What several drawn things have in common (ADR 0205).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct SeveralDto {
+    pub revision: u64,
+    /// The things, with what is in each assembly.
+    pub things: Vec<String>,
+    /// How many of them are plain shapes, which have no values.
+    pub plain: usize,
+    /// What they are made from: the prototype, its name and how many.
+    pub made_from: Vec<(String, String, usize)>,
+    /// The values every one of them has.
+    pub values: Vec<SharedValueDto>,
+    /// Prototypes that every one of them could be made from.
+    pub alternatives: Vec<DetailOfferDto>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SharedValueDto {
+    pub name: String,
+    /// What they say, the most common first, and how many say it.
+    pub texts: Vec<(String, usize)>,
+    /// How many have it changed from their prototype's.
+    pub here: usize,
+    /// It is a length or a number in all of them, so it can go up or down
+    /// by an amount.
+    pub number: bool,
+}
+
+/// One change to several drawn things: all of them or, when one cannot, none.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct EditSeveral {
+    pub revision: u64,
+    pub things: Vec<String>,
+    pub change: SeveralChange,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum SeveralChange {
+    /// Set values. `None` takes each prototype's back, and a number that
+    /// starts with + or - goes up or down from what each has.
+    Values(Vec<(String, Option<String>)>),
+    /// Make them from another prototype.
+    Type(String),
+    /// Verify them, or take that back.
+    Verify(bool),
+    /// What was proposed from a PDF is right, or is not there.
+    Right(bool),
+}
+
 /// Make a drawn thing from another prototype.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ChangeProtoRequest {
@@ -943,6 +1002,12 @@ pub struct DrawnThingDto {
     /// What its library calls its kind.
     #[serde(default)]
     pub kind_name: String,
+    /// What its prototype is called, and its values that some other thing of
+    /// that prototype has different (ADR 0206): what says which are alike.
+    #[serde(default)]
+    pub type_name: String,
+    #[serde(default)]
+    pub differs: Vec<(String, String)>,
     /// Verified by an engineer (ADR 0180), with the sheets that size it.
     #[serde(default)]
     pub verified: Option<VerifiedDto>,
@@ -984,6 +1049,61 @@ pub struct NewBuilt {
     pub revision: u64,
     #[serde(default)]
     pub name: String,
+}
+
+/// Which side of what was clicked an edit goes by.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Stop {
+    Near,
+    Middle,
+    Far,
+}
+
+/// What a mirror stands on.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Across {
+    /// The middle of a thing.
+    Thing(String),
+    /// A line between two points, inches in the model's frame. It is taken
+    /// square to the model, the way it mostly runs.
+    Line([[f64; 2]; 2]),
+}
+
+/// Which way copies go, from the way the first of what is copied runs.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Way {
+    Along,
+    Across,
+    Up,
+}
+
+/// One of the usual CAD edits, on what is drawn in the model (ADR 0202).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "edit", rename_all = "snake_case")]
+pub enum Edit {
+    /// `keep`: the first stays, and the image is a copy.
+    Mirror { across: Across, keep: bool },
+    /// `copies` more, each `spacing_in` past the one before (below zero: the
+    /// other way).
+    Array { copies: u32, spacing_in: f64, way: Way },
+    /// Move it level until it lines up with `to`.
+    Align { to: String, by: Stop },
+    /// Cut a run back to `to`. No stop: past what it rests on, or else its
+    /// near face.
+    Trim { to: String, stop: Option<Stop>, shorter: bool },
+    /// Take a run's nearer end on to `to`.
+    Extend { to: String, stop: Option<Stop> },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct EditRequest {
+    pub revision: u64,
+    /// Things and assemblies.
+    pub things: Vec<String>,
+    pub edit: Edit,
 }
 
 /// An engineer verified a drawn thing in the 3D window (ADR 0180).
@@ -1129,6 +1249,25 @@ pub struct NewSystem {
     /// The shipped system it works as.
     pub like: SystemFunction,
     pub things: Vec<String>,
+    /// It takes in every other thing alike to these, now and later (ADR
+    /// 0207).
+    #[serde(default)]
+    pub takes_alike: bool,
+}
+
+/// Have a named system take in all that is alike to what is in it, now and
+/// later. `any_size`: the type is enough; none stops it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SystemTakes {
+    pub revision: u64,
+    pub any_size: Option<bool>,
+}
+
+/// What a named system takes in by itself: "Wall, 2x6 @ 16, height 10'".
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SystemTakesDto {
+    pub system: SystemFunction,
+    pub what: Vec<String>,
 }
 
 /// Make an assembly of things, pieces and assemblies. When they are all in

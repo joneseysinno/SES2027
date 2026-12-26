@@ -13,6 +13,7 @@ Decision:
 * **Nobody edits the PDF.** A mark is a record on a filing (project and
   document) and a page, so a shared catalog's marks stay on their project.
   Its place is in points from the page's top left (0195).
+  Since 0203 it also names the edition it was drawn on.
 * **One record a mark, one change at a time.** There is no version to agree
   on, so two people never conflict over a sheet. The parts of a change are
   separate: a new place and a new color sent apart both land. For the same

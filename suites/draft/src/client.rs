@@ -582,9 +582,24 @@ pub async fn change_named(api: &ApiClient, project: NodeRef, id: &str, body: &Ch
     api.post(&format!("{}/named/{id}", drawn(project)), body).await
 }
 
+/// Have a named system take in what is alike by itself, or stop that.
+pub async fn system_takes(api: &ApiClient, project: NodeRef, id: &str, body: &SystemTakes) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/named/{id}/takes", drawn(project)), body).await
+}
+
 /// Delete drawn things, and assemblies with what is in them.
 pub async fn delete_drawn(api: &ApiClient, project: NodeRef, body: &DeleteDrawn) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{}/delete", drawn(project)), body).await
+}
+
+/// What several drawn things have in common.
+pub async fn several(api: &ApiClient, project: NodeRef, body: &Several) -> Result<SeveralDto, ApiError> {
+    api.post(&format!("{}/several/shared", drawn(project)), body).await
+}
+
+/// One change to several drawn things.
+pub async fn edit_several(api: &ApiClient, project: NodeRef, body: &EditSeveral) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/several", drawn(project)), body).await
 }
 
 /// Bring a design, a loose drawing or a field assembly into the model.
@@ -595,6 +610,11 @@ pub async fn bring(api: &ApiClient, project: NodeRef, body: &Bring) -> Result<Dr
 /// Start an assembly in the model that is built part by part.
 pub async fn new_built(api: &ApiClient, project: NodeRef, body: &NewBuilt) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{}/built", drawn(project)), body).await
+}
+
+/// Mirror, array, align, trim or extend what is drawn.
+pub async fn edit_drawn(api: &ApiClient, project: NodeRef, body: &EditRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/edit", drawn(project)), body).await
 }
 
 /// A system in the order something passes through it.

@@ -92,7 +92,7 @@ async fn js_in_turn(call: &str, args: serde_json::Value) {
     let _ = document::eval(&format!("window.sesSheet && window.sesSheet.{call}({args});")).await;
 }
 
-pub(super) fn use_together(filing: NodeRef, page: Signal<u32>, ready: Signal<bool>) -> Together {
+pub(super) fn use_together(filing: NodeRef, edition: NodeRef, page: Signal<u32>, ready: Signal<bool>) -> Together {
     let api = use_api();
     let directory = use_directory();
     let me = Together {
@@ -109,7 +109,7 @@ pub(super) fn use_together(filing: NodeRef, page: Signal<u32>, ready: Signal<boo
     use_future(move || {
         let api = speak.clone();
         async move {
-            let path = client::live(filing);
+            let path = client::live(filing, edition);
             // What was last said, and the stroke the server has.
             let (mut said, mut at, mut has) = (None, 0, (0u32, 0usize));
             loop {
@@ -153,7 +153,7 @@ pub(super) fn use_together(filing: NodeRef, page: Signal<u32>, ready: Signal<boo
             }
             let mut after = 0;
             loop {
-                let live = api.get::<Live>(&client::hear_live(filing, me.seat, after)).await;
+                let live = api.get::<Live>(&client::hear_live(filing, edition, me.seat, after)).await;
                 let failed = live.is_err();
                 // Out of reach: nobody is shown rather than someone frozen.
                 let live = live.unwrap_or(Live { turn: 0, here: Vec::new() });
@@ -188,7 +188,7 @@ pub(super) fn use_together(filing: NodeRef, page: Signal<u32>, ready: Signal<boo
     use_drop(move || {
         let seat = me.seat;
         dioxus::core::spawn_forever(async move {
-            let _ = api.delete(&client::leave_live(filing, seat)).await;
+            let _ = api.delete(&client::leave_live(filing, edition, seat)).await;
         });
     });
     me
