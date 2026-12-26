@@ -86,6 +86,7 @@ const CSS: &str = r#"
 .sh-who-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font: inherit; cursor: pointer; }
 .sh-who-chip.on { border-color: var(--accent); background: var(--info-tint); }
 .sh-away { opacity: .15; }
+.sh-out { opacity: .15; }
 .sh-live, .sh-live * { pointer-events: none !important; }
 .sh-symbols { flex-direction: row; flex-wrap: wrap; }
 .sh-hint { padding: 4px 8px 8px; margin: 0; }
