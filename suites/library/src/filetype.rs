@@ -1,4 +1,4 @@
-//! What kind of file it is, read from the file itself (ADR 0213).
+//! What kind of file it is, read from the file itself (ADR 0214).
 //!
 //! A name can say anything, so the first bytes decide. The name only tells
 //! apart kinds that begin alike, such as an old Word and an old Excel file.

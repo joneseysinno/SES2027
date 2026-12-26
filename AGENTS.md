@@ -195,7 +195,7 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  ([ADR 0203](docs/decisions/0203-editions-and-project-copies.md)): name the
  edition, not the document, for anything that depends on what the file says.
  Files that only work together are one edition, a set
- ([ADR 0213](docs/decisions/0213-an-edition-can-be-a-set-of-files.md)).
+ ([ADR 0214](docs/decisions/0214-an-edition-can-be-a-set-of-files.md)).
  Tags on the filing and on the document filter a project's list. Sizing reads
  catalog values linked to the edition, and opens the original only when
  someone asks. See

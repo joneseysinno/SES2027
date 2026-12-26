@@ -1,4 +1,4 @@
-# 0213 An edition can be a set of files, and the file says its type
+# 0214 An edition can be a set of files, and the file says its type
 
 Status: Accepted 2026-12-25 (aj: "lets build this with the recommendations",
 step 4 of https://claude.ai/artifact/Xf8V5rr5S7978mNpsuafsf). Extends

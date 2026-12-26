@@ -79,7 +79,7 @@ space 55 are the first edition's; ask the editions which file a document is now.
   another (`PUT /files/{id}/edition`). `ProjectFile::newer` is the latest one
   when it came later.
 * **A set is one edition of several files** that only work together, such as a
-  DWG and its references ([ADR 0213](../decisions/0213-an-edition-can-be-a-set-of-files.md)).
+  DWG and its references ([ADR 0214](../decisions/0214-an-edition-can-be-a-set-of-files.md)).
   The first is the main one: the edition's name, type, size and sha256 are its,
   and `EditionDto::set` lists all. Everything done to an edition is done to the
   set: copying, offering, taking a newer one. At most 500 files.
