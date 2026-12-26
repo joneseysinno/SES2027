@@ -37,6 +37,8 @@ Edges, all written by this suite:
 | --- | --- | --- |
 | `file.on` | filing, project, doc | this project files this document |
 | `file.at` | filing, edition | the edition the project is fixed to |
+| `file.held` | filing, person (attrs `name`, `at`) | who is editing it. It counts only while the server hears of it |
+| `file.frozen` | filing, person (attrs `name`, `at`) | who froze it |
 | `edition.of` | edition, doc | whose edition it is |
 | `edition.stores` | edition, blob | where the bytes are. One for each file of a set |
 | `edition.by` | edition, person | who added it |
@@ -95,7 +97,8 @@ space 55 are the first edition's; ask the editions which file a document is now.
   from what the sender says. The name only tells apart kinds that begin alike.
 * A file saved on a project (`POST /files/{id}/editions?from=`) is the next
   edition of a private document, and the project's own edition of a shared one.
-  When the copy has moved on since `from`, both are kept and it stays put.
+  When the copy has moved on since `from`, or someone else holds the file, both
+  are kept and it stays put. `Saved` tells which edition was made.
 * A member of a project may file, retag, note, and remove a filing. Removing
   a filing leaves the document and its products. An accountant who can see
   every project can read the list and cannot change it.
@@ -173,6 +176,31 @@ See [ADR 0224](../decisions/0224-files-are-dropped-without-a-form-into-folders.m
 | --- | --- |
 | `POST /projects/{id}/moves` | puts files in a folder, all or none |
 | `POST /projects/{id}/folders` | renames a folder, or puts it in another |
+
+## Editing and saving back
+
+See [ADR 0225](../decisions/0225-files-are-edited-in-their-own-program.md).
+
+* **A hold** says who is editing a project's file. The screen says so again
+  every minute; after ten without a word it has run out
+  (`suites/library/src/server/holds.rs`). It locks nothing away: an edition
+  someone else saves meanwhile is kept beside the one in use.
+* **A frozen file** takes no new edition, stays at its own, and cannot be taken
+  off the project. Whoever froze it or an admin unfreezes it. It can still be
+  tagged, moved and marked up. Its document may get editions in the library;
+  the project is not moved on to them.
+* `suites/library-ui/src/editing.rs` is *Edit*: the file goes in a folder of its
+  own below `Documents/SES Files/Editing` and opens in its program. SES looks at
+  its size and time every two seconds, and at its contents once those rest.
+  The list is in `ses_ui::kept` (`%APPDATA%\SES\editing`), so it outlives SES.
+* *Done* removes that folder when the project has what is in it. A change that
+  was not saved to the project stays there.
+
+| Call under `/api/library` | Does |
+| --- | --- |
+| `PUT /files/{id}/hold` | takes the hold, or says that it goes on. 409 while someone else has it |
+| `DELETE /files/{id}/hold` | lets go. An admin can end anyone's |
+| `PUT /files/{id}/freeze`, `DELETE /files/{id}/freeze` | freezes, unfreezes |
 
 ## What is inside the files
 

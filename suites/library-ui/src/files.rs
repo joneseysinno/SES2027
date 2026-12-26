@@ -5,7 +5,7 @@ use ses_ports::{CatalogProduct, NodeRef};
 use ses_ui::{
     Badge, Banner, Button, Commands, ConfirmButton, Doc, DocSpec, EmptyState, EngineerInput, Page,
     Pod, Stored, Table, Tone, reload, show, use_action, use_api, use_doc, use_doc_form, use_doc_store,
-    use_get,
+    use_get, use_principal,
 };
 
 use suite_library::client;
@@ -13,6 +13,7 @@ use suite_library::dto::*;
 use suite_library::filter::query_matches;
 use suite_library::keys;
 
+use crate::editing::use_editing;
 use crate::editions::{EditionForm, EditionList, SendTo, open_files};
 use crate::inside::{SearchInside, Thumb};
 use crate::list::{DropZone, FilesPod};
@@ -200,6 +201,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                             FileDetail {
                                 key: "{file.filing}",
                                 file,
+                                project,
                                 can_work: list.can_work,
                                 can_keep: list.can_keep,
                                 on_changed: move |_| reload(files_of),
@@ -273,6 +275,20 @@ pub(crate) fn FileRow(
     on_check: EventHandler<bool>,
 ) -> Element {
     let project = ses_ui::use_project_scope().map(|p| p()).unwrap_or_default();
+    let here = project.parse::<NodeRef>().ok();
+    let me = use_principal().person;
+    let action = use_action();
+    let editing = use_editing();
+    // A frozen one, or one that someone else edits, is explained in its details.
+    let can_edit = checked.is_some() && file.frozen.is_none() && file.held.as_ref().is_none_or(|by| by.person == me);
+    let shown = file.clone();
+    let edit = move |_| {
+        let (project, file) = (here, shown.clone());
+        action.run(async move {
+            let project = project.ok_or(ses_ports::client::ApiError { status: 0, message: "That project address is not valid.".into() })?;
+            editing.start(project, &file).await
+        });
+    };
     rsx! {
         tr {
             td {
@@ -292,6 +308,12 @@ pub(crate) fn FileRow(
                 if file.newer.is_some() {
                     Badge { text: "Update available".to_string(), tone: Tone::Warn }
                 }
+                if file.frozen.is_some() {
+                    Badge { text: "Frozen".to_string(), tone: Tone::Info }
+                }
+                if let Some(by) = &file.held {
+                    Badge { text: if by.person == me { "You are editing".to_string() } else { format!("{} is editing", by.name) }, tone: Tone::Info }
+                }
             }
             td {
                 if file.doc.shared {
@@ -308,9 +330,14 @@ pub(crate) fn FileRow(
                     Link { class: "btn small primary", to: crate::sheet::path(&project, file.filing, 1), "Mark up" }
                     " "
                 }
+                if can_edit {
+                    Button { small: true, busy: action.busy(), onclick: edit, "Edit" }
+                    " "
+                }
                 Button { small: true, primary: selected, onclick: move |_| on_select.call(()),
                     "Details"
                 }
+                {action.error()}
             }
         }
     }
@@ -406,8 +433,15 @@ fn CatalogPick(
     }
 }
 
+#[derive(Clone, Copy)]
+enum Mark {
+    LetGo,
+    Freeze,
+    Unfreeze,
+}
+
 #[component]
-fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: EventHandler<()>) -> Element {
+fn FileDetail(file: ProjectFile, project: NodeRef, can_work: bool, can_keep: bool, on_changed: EventHandler<()>) -> Element {
     let filing = use_doc(Some(keys::filing(file.filing)), move || {
         filing_spec(file.filing)
     });
@@ -459,6 +493,36 @@ fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: Eve
             Ok(())
         });
     };
+    let me = use_principal();
+    let editing = use_editing();
+    let here = editing.has(filing_id);
+    let frozen = file.frozen.clone();
+    let other = file.held.clone().filter(|by| by.person != me.person);
+    // Left open on another computer, or by someone else.
+    let far = file.held.clone().filter(|by| !here && (by.person == me.person || me.is_admin()));
+    let may_unfreeze = frozen.as_ref().is_some_and(|by| by.person == me.person || me.is_admin());
+    let shown = file.clone();
+    let edit = move |_| {
+        let file = shown.clone();
+        action.run(async move {
+            let done = editing.start(project, &file).await;
+            on_changed.call(());
+            done
+        });
+    };
+    let api_for_marks = api.clone();
+    let mark = use_callback(move |what: Mark| {
+        let api = api_for_marks.clone();
+        action.run(async move {
+            match what {
+                Mark::LetGo => client::let_go(&api, filing_id).await?,
+                Mark::Freeze => client::freeze(&api, filing_id).await?,
+                Mark::Unfreeze => client::unfreeze(&api, filing_id).await?,
+            };
+            on_changed.call(());
+            Ok(())
+        });
+    });
     let mut adding = use_signal(|| false);
     // A keeper shares the project's own document with the box below.
     let can_offer = can_work && (file.edition.own || !(file.doc.shared || can_keep));
@@ -476,15 +540,30 @@ fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: Eve
         Pod { title: file.doc.title.clone(),
             Commands {
                 Button { small: true, busy: action.busy(), onclick: open, "Open" }
-                if can_work {
+                if can_work && (frozen.is_some() || other.is_none()) {
+                    Button { small: true, primary: true, busy: action.busy(), onclick: edit,
+                        if frozen.is_some() { "Edit a copy" } else if here { "Open what you are editing" } else { "Edit" }
+                    }
+                }
+                if can_work && frozen.is_none() {
                     Button { small: true, onclick: move |_| adding.toggle(), "Add an edition" }
+                    if other.is_none() && !here {
+                        ConfirmButton { label: "Freeze".to_string(), confirm_label: "Freeze".to_string(), small: true, busy: action.busy(),
+                            prompt: Some("Such as a sealed drawing. It stays at this edition, and nobody can replace or remove it.".to_string()),
+                            on_confirm: move |()| mark.call(Mark::Freeze) }
+                    }
+                }
+                if can_work && may_unfreeze {
+                    ConfirmButton { label: "Unfreeze".to_string(), confirm_label: "Unfreeze".to_string(), small: true, busy: action.busy(),
+                        prompt: Some("Then it can be replaced again.".to_string()),
+                        on_confirm: move |()| mark.call(Mark::Unfreeze) }
                 }
                 if offered() {
                     span { class: "muted", "Offered. The answer shows under Documents." }
                 } else if can_offer {
                     Button { small: true, busy: action.busy(), onclick: offer, "Offer to the library" }
                 }
-                if can_work {
+                if can_work && frozen.is_none() {
                     ConfirmButton { label: "Remove from project".to_string(),
                         confirm_label: "Remove".to_string(),
                         prompt: Some("The file is kept. This project stops listing it.".to_string()),
@@ -496,6 +575,21 @@ fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: Eve
             p { class: "muted", "{file.edition.label()} · {file.edition.filename} · {about(&file.edition)}"
                 if !file.folder.is_empty() { " · in {file.folder}" }
             }
+            if let Some(by) = &frozen {
+                Banner { tone: Tone::Info, message: format!("{} froze this file on {}. It stays at {}.", by.name, ses_ui::stamp(by.at).split(' ').next().unwrap_or_default(), file.edition.label()) }
+            }
+            if let Some(by) = &other {
+                Banner { tone: Tone::Info, message: format!("{} is editing this file. An edition you add is kept beside theirs.", by.name) }
+            } else if far.is_some() {
+                Banner { tone: Tone::Info, message: "You are editing this file on another computer.".to_string() }
+            }
+            if can_work && far.is_some() {
+                Commands {
+                    ConfirmButton { label: "End the editing".to_string(), confirm_label: "End it".to_string(), small: true, busy: action.busy(),
+                        prompt: Some("Others can edit the file then. A change saved on that computer later is not lost.".to_string()),
+                        on_confirm: move |()| mark.call(Mark::LetGo) }
+                }
+            }
             Thumb { edition: file.edition.clone(), large: true }
             if !file.edition.read.problem.is_empty() {
                 p { class: "muted", "Searching inside: {file.edition.read.problem}" }
@@ -503,14 +597,14 @@ fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: Eve
             SetFiles { set: file.edition.set.clone() }
             if let Some(newer) = file.newer.clone() {
                 Banner { tone: Tone::Warn, message: format!("{} is available. This project stays at {} until someone takes it. Members sized from this file keep their numbers until they are chosen again. Marks stay with the edition they were drawn on.", newer.label(), file.edition.label()) }
-                if can_work {
+                if can_work && frozen.is_none() {
                     Commands {
                         Button { small: true, primary: true, busy: action.busy(),
                             onclick: move |_| use_edition.call(newer.id), "Use {newer.label()}" }
                     }
                 }
             }
-            if adding() {
+            if adding() && frozen.is_none() {
                 if file.doc.shared {
                     p { class: "muted", "The new edition is for this project only. The library's file stays as it is." }
                 }
@@ -519,7 +613,7 @@ fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: Eve
             }
             h3 { "Editions" }
             EditionList { path: client::filing_editions(filing_id), in_use: Some(edition_id),
-                on_use: can_work.then_some(use_edition),
+                on_use: (can_work && frozen.is_none()).then_some(use_edition),
                 changed: file.version + file.doc.version }
             if can_work {
                 h3 { "On this project" }

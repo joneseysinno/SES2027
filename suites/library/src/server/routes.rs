@@ -73,6 +73,8 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         .route("/files/{id}/live/{edition}/{seat}", axum::routing::delete(leave_live))
         .route("/files/{id}/editions", get(filing_editions).post(save_edition))
         .route("/files/{id}/edition", axum::routing::put(use_edition))
+        .route("/files/{id}/hold", axum::routing::put(hold).delete(let_go))
+        .route("/files/{id}/freeze", axum::routing::put(freeze).delete(unfreeze))
         .route("/files/{id}/offer", post(offer_filing))
         .route("/files/{id}/marks", get(mark_counts))
         .route("/files/{id}/marks/{page}", get(marks).post(change_marks))
@@ -459,10 +461,26 @@ async fn save_edition(
     Query(meta): Query<NewEdition>,
     Query(sent): Query<Sent>,
     body: Bytes,
-) -> Result<(StatusCode, Json<ProjectFile>), SesError> {
+) -> Result<(StatusCode, Json<Saved>), SesError> {
     let from = sent.incoming(body)?;
     let out = blocking_raw(s, move |svc| svc.save_edition(&p, id, &meta, from)).await?;
     Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn hold(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<ProjectFile>, SesError> {
+    blocking(s, move |svc| svc.hold(&p, id)).await
+}
+
+async fn let_go(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<ProjectFile>, SesError> {
+    blocking(s, move |svc| svc.let_go(&p, id)).await
+}
+
+async fn freeze(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<ProjectFile>, SesError> {
+    blocking(s, move |svc| svc.freeze(&p, id)).await
+}
+
+async fn unfreeze(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<ProjectFile>, SesError> {
+    blocking(s, move |svc| svc.unfreeze(&p, id)).await
 }
 
 async fn use_edition(

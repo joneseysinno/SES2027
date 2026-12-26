@@ -85,6 +85,10 @@ pub mod kinds {
     pub const FILED: &str = "file.on";
     /// Filing (tail) — the edition of its document the project is fixed to.
     pub const FILED_AT: &str = "file.at";
+    /// Filing (tail) — the person editing it, with `name` and `at`.
+    pub const HELD_BY: &str = "file.held";
+    /// Filing (tail) — the person who froze it, with `name` and `at`.
+    pub const FROZEN_BY: &str = "file.frozen";
     /// Edition (tail) — document.
     pub const EDITION_OF: &str = "edition.of";
     /// Edition (tail) — blob.

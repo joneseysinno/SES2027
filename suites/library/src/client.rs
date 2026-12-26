@@ -234,8 +234,25 @@ pub async fn add_edition(api: &ApiClient, doc: NodeRef, meta: &NewEdition, sent:
 }
 
 /// Save a changed file on a project.
-pub async fn save_edition(api: &ApiClient, filing: NodeRef, meta: &NewEdition, sent: &Sent) -> Result<ProjectFile, ApiError> {
+pub async fn save_edition(api: &ApiClient, filing: NodeRef, meta: &NewEdition, sent: &Sent) -> Result<Saved, ApiError> {
     post_file(api, &edition_path(&filing_editions(filing), meta), sent).await
+}
+
+/// Say that this person edits a file, or still does.
+pub async fn hold(api: &ApiClient, id: NodeRef) -> Result<ProjectFile, ApiError> {
+    api.put(&format!("{}/hold", filing(id)), &()).await
+}
+
+pub async fn let_go(api: &ApiClient, id: NodeRef) -> Result<ProjectFile, ApiError> {
+    api.delete_json(&format!("{}/hold", filing(id))).await
+}
+
+pub async fn freeze(api: &ApiClient, id: NodeRef) -> Result<ProjectFile, ApiError> {
+    api.put(&format!("{}/freeze", filing(id)), &()).await
+}
+
+pub async fn unfreeze(api: &ApiClient, id: NodeRef) -> Result<ProjectFile, ApiError> {
+    api.delete_json(&format!("{}/freeze", filing(id))).await
 }
 
 pub async fn use_edition(api: &ApiClient, id: NodeRef, version: u64, edition: NodeRef) -> Result<ProjectFile, ApiError> {
