@@ -2165,7 +2165,7 @@ fn new_sheets_start_with_the_projects_limits_spacings_and_dead_loads() {
     let joist = make("floor_joist", None);
     assert!(!w.svc.get_run(&eng, joist.id).unwrap().own);
     let mut typed = joist.input.clone();
-    typed["dead_psf"] = 15.0.into();
+    typed["live_limit"] = 720.0.into();
     let save = SaveRun { title: joist.title.clone(), input: typed, exprs: Default::default() };
     assert!(w.svc.update_run(&eng, joist.id, save).unwrap().own);
 
