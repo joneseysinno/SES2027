@@ -23,7 +23,6 @@ Context: a wall or a beam could be drawn, dragged and typed over, but not mirror
 ## Not done
 
 * Lined up is where it is now, not a rule it keeps: move the other one and this one stays. Relationships that hold are their own work.
-* One thing or one assembly at a time from the window. The route takes a list.
 * Shapes that were pulled, the parts of a design mirrored, and field assemblies copied: each says so.
 * An outline (a floor, a roof) is not trimmed or extended to another.
 * Mirrored, the studs still start from the wall's own start.
