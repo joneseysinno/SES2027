@@ -19,13 +19,44 @@ pub struct EditionDto {
     pub media: String,
     pub byte_len: u64,
     pub sha256: String,
+    /// Every file of a set, the main one first: `filename`, `media`,
+    /// `byte_len` and `sha256` are its. Empty for a single file.
+    #[serde(default)]
+    pub set: Vec<PartDto>,
     pub added_at: i64,
     /// Made in one project and seen only there.
     pub own: bool,
     pub can_edit: bool,
 }
 
+/// One file of a set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartDto {
+    /// Folders and name, with `/` between.
+    pub path: String,
+    pub media: String,
+    pub byte_len: u64,
+}
+
+/// The files of an upload that belong together, sent in pieces before. The
+/// main one is first. This is the body of a request with `transfer=set`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SentFile {
+    pub path: String,
+    pub transfer: String,
+}
+
+/// The size of a file and all that belongs to it.
+pub fn whole_size(main: u64, set: &[PartDto]) -> u64 {
+    if set.is_empty() { main } else { set.iter().map(|p| p.byte_len).sum() }
+}
+
 impl EditionDto {
+    /// Every file name, to search in.
+    pub fn names(&self) -> String {
+        self.set.iter().skip(1).fold(self.filename.clone(), |all, p| format!("{all} {}", p.path))
+    }
+
     /// What a person calls it.
     pub fn label(&self) -> String {
         let name = if self.name.is_empty() { format!("Edition {}", self.number) } else { self.name.clone() };
@@ -44,7 +75,6 @@ pub struct EditionDraft {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewEdition {
     pub filename: String,
-    pub media: String,
     #[serde(default)]
     pub name: String,
     #[serde(default)]
@@ -152,8 +182,6 @@ pub struct NewOffer {
     pub tags: String,
     #[serde(default)]
     pub filename: String,
-    #[serde(default)]
-    pub media: String,
     /// The edition's name and issue date.
     #[serde(default)]
     pub name: String,
@@ -181,6 +209,9 @@ pub struct OfferDto {
     pub tags: Vec<String>,
     pub filename: String,
     pub byte_len: u64,
+    /// As in [`EditionDto`].
+    #[serde(default)]
+    pub set: Vec<PartDto>,
     pub name: String,
     pub issued: String,
     pub note: String,
@@ -205,7 +236,6 @@ pub struct OfferAnswer {
 pub struct UploadMeta {
     pub filename: String,
     pub title: String,
-    pub media: String,
     pub shared: bool,
     /// Library tags, comma-separated.
     pub tags: String,

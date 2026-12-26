@@ -4,7 +4,8 @@
 //! another node is an edge, written beside the record.
 
 use ses_ports::migrate::{content_id, link_id};
-use ses_ports::{Endpoint, NewEdge, NodeRef, Op, Record, Tag, spaces};
+use ses_ports::blobs::StoredBlob;
+use ses_ports::{Endpoint, NewEdge, NodeRef, Op, Record, SesResult, Tag, spaces};
 
 use crate::dto::QuantityInput;
 
@@ -15,6 +16,7 @@ const MAX_TAGS: usize = 24;
 const MAX_TITLE: usize = 200;
 const MAX_NOTE: usize = 2000;
 const MAX_NAME: usize = 80;
+const MAX_DEPTH: usize = 12;
 const MAX_PAGE: usize = 80;
 const MAX_KIND: usize = 120;
 const MAX_QUANTITIES: usize = 40;
@@ -26,24 +28,36 @@ pub(super) fn blob_id(sha_hex: &str) -> NodeRef {
     )
 }
 
+/// What names a file: its hash. A set is named by all its files and where
+/// they sit, so the same drawing with one other reference is another file.
+pub(super) fn key_of(sha256: &str, set: &[PartNode]) -> String {
+    let Some((main, beside)) = set.split_first() else {
+        return sha256.to_string();
+    };
+    let line = |p: &PartNode| format!("{}\n{}\n", p.sha256, p.path);
+    let mut beside: Vec<String> = beside.iter().map(line).collect();
+    beside.sort();
+    format!("set-{:032x}", content_id(&format!("library.set/v1\n{}{}", line(main), beside.concat())))
+}
+
 /// A document made by `place` (a project, or the office) from a first file.
 /// `n` tells apart office documents that began as the same file: one may have
 /// been taken back since.
-pub(super) fn doc_id(place: Option<NodeRef>, sha_hex: &str, n: u32) -> NodeRef {
+pub(super) fn doc_id(place: Option<NodeRef>, key: &str, n: u32) -> NodeRef {
     let place = place.map_or_else(|| "office".to_string(), |project| project.to_string());
     NodeRef::new(
         spaces::LIBRARY_DOC.id,
-        content_id(&format!("library.doc/v2/{place}/{n}/{sha_hex}")),
+        content_id(&format!("library.doc/v2/{place}/{n}/{key}")),
     )
 }
 
 /// `project` is the one it belongs to, when one does. The same file is one
-/// edition of a document, however often it is sent.
-pub(super) fn edition_id(doc: NodeRef, project: Option<NodeRef>, sha_hex: &str) -> NodeRef {
+/// edition of a document, however often it is sent. `key` is [`key_of`] it.
+pub(super) fn edition_id(doc: NodeRef, project: Option<NodeRef>, key: &str) -> NodeRef {
     let project = project.map_or_else(String::new, |project| project.to_string());
     NodeRef::new(
         spaces::LIBRARY_EDITION.id,
-        content_id(&format!("library.edition/v1/{doc}/{project}/{sha_hex}")),
+        content_id(&format!("library.edition/v1/{doc}/{project}/{key}")),
     )
 }
 
@@ -219,18 +233,40 @@ pub(super) fn clean_filename(name: &str) -> String {
     }
 }
 
-pub(super) fn clean_media(media: &str) -> String {
-    let media = media.trim().to_ascii_lowercase();
-    let ok = !media.is_empty()
-        && media.len() <= 120
-        && media
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '+' | '-' | '.'));
-    if ok {
-        media
-    } else {
-        "application/octet-stream".into()
+/// Where a file sits in its set. Every program that opens the set makes
+/// folders by this, so it can only lead down.
+pub(super) fn clean_path(raw: &str) -> Result<String, String> {
+    let mut parts = Vec::new();
+    for part in raw.split(['/', '\\']).filter(|part| !part.is_empty() && *part != ".") {
+        // Windows drops dots and spaces at the end of a name.
+        let part = clean_filename(part).trim_end_matches(['.', ' ']).to_string();
+        if part.is_empty() {
+            return Err(format!("\"{raw}\" is not a place for a file"));
+        }
+        parts.push(part);
     }
+    if parts.is_empty() || parts.len() > MAX_DEPTH {
+        return Err(format!("\"{raw}\" is not a place for a file"));
+    }
+    Ok(parts.join("/"))
+}
+
+/// The places of a set's files, cleaned, the main file's first.
+pub(super) fn clean_paths<'a>(raw: impl Iterator<Item = &'a str>) -> Result<Vec<String>, String> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for raw in raw {
+        let path = clean_path(raw)?;
+        // Two names that differ in capitals are one file on Windows.
+        if !seen.insert(path.to_lowercase()) {
+            return Err(format!("Two files are called {path}"));
+        }
+        out.push(path);
+        if out.len() > crate::MAX_SET_FILES {
+            return Err(format!("At most {} files can be kept together", crate::MAX_SET_FILES));
+        }
+    }
+    Ok(out)
 }
 
 pub(super) fn clean_note(note: &str) -> Result<String, String> {
@@ -408,9 +444,81 @@ pub(super) struct EditionNode {
     pub(super) sha256: String,
     #[n(7)]
     pub(super) added_at: i64,
+    /// Every file of a set, the main one first: the fields above are its.
+    /// `None` for a single file.
+    #[n(8)]
+    pub(super) set: Option<Vec<PartNode>>,
 }
 
 impl Record for EditionNode {}
+
+impl EditionNode {
+    pub(super) fn stored(&self) -> SesResult<Stored> {
+        Stored::of(&self.sha256, self.byte_len, &self.media, &self.set)
+    }
+
+    pub(super) fn key(&self) -> String {
+        key_of(&self.sha256, self.set.as_deref().unwrap_or_default())
+    }
+}
+
+/// One file of a set.
+#[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
+pub(super) struct PartNode {
+    /// Folders and name, with `/` between.
+    #[n(0)]
+    pub(super) path: String,
+    #[n(1)]
+    pub(super) media: String,
+    #[n(2)]
+    pub(super) byte_len: u64,
+    #[n(3)]
+    pub(super) sha256: String,
+}
+
+/// What was taken in: one file, or a set. The bytes are in the file store.
+#[derive(Clone, Debug)]
+pub(super) struct Stored {
+    pub(super) main: StoredBlob,
+    /// Read from the main file.
+    pub(super) media: String,
+    /// Every file of a set, the main one first. Empty for a single file.
+    pub(super) set: Vec<PartNode>,
+}
+
+impl Stored {
+    pub(super) fn of(sha256: &str, size: u64, media: &str, set: &Option<Vec<PartNode>>) -> SesResult<Self> {
+        Ok(Self {
+            main: StoredBlob { hash: sha256.parse()?, size },
+            media: media.to_string(),
+            set: set.clone().unwrap_or_default(),
+        })
+    }
+
+    pub(super) fn sha256(&self) -> String {
+        self.main.hash.to_string()
+    }
+
+    pub(super) fn key(&self) -> String {
+        key_of(&self.sha256(), &self.set)
+    }
+
+    /// As a record keeps it.
+    pub(super) fn set_node(&self) -> Option<Vec<PartNode>> {
+        (!self.set.is_empty()).then(|| self.set.clone())
+    }
+
+    /// Every file once: hash, media type, size.
+    pub(super) fn files(&self) -> Vec<(String, String, u64)> {
+        let mut out = vec![(self.sha256(), self.media.clone(), self.main.size)];
+        for part in &self.set {
+            if !out.iter().any(|(sha256, ..)| *sha256 == part.sha256) {
+                out.push((part.sha256.clone(), part.media.clone(), part.byte_len));
+            }
+        }
+        out
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
 pub(super) struct OfferNode {
@@ -442,6 +550,9 @@ pub(super) struct OfferNode {
     pub(super) answer: String,
     #[n(12)]
     pub(super) made_at: i64,
+    /// As in [`EditionNode`].
+    #[n(13)]
+    pub(super) set: Option<Vec<PartNode>>,
 }
 
 impl Record for OfferNode {}

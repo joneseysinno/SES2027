@@ -1,12 +1,10 @@
 //! A project's files: what it has filed, and the products those documents state.
 
-use dioxus::html::FileData;
 use dioxus::prelude::*;
-use ses_ports::client::ApiError;
 use ses_ports::{CatalogProduct, NodeRef};
 use ses_ui::{
     Badge, Banner, Button, Commands, ConfirmButton, Doc, DocSpec, EmptyState, EngineerInput, Page,
-    Pod, Stored, Table, Tone, files, reload, show, use_action, use_api, use_doc, use_doc_form,
+    Pod, Stored, Table, Tone, reload, show, use_action, use_api, use_doc, use_doc_form,
     use_get,
 };
 
@@ -15,50 +13,8 @@ use suite_library::dto::*;
 use suite_library::filter::query_matches;
 use suite_library::keys;
 
-use crate::editions::{EditionForm, EditionList, SendTo, open_file};
-
-/// Send a picked file and answer its transfer. `sent` shows the percentage.
-pub(crate) async fn send(api: &ses_ui::ApiClient, file: &FileData, mut sent: Signal<Option<u64>>) -> Result<String, ApiError> {
-    let size = file.size();
-    sent.set(Some(0));
-    let done = client::send_file(
-        api,
-        size,
-        async |offset, len| {
-            files::read_piece(file, offset, len).await.map_err(|message| ApiError { status: 0, message })
-        },
-        ses_ui::time::sleep,
-        |held| sent.set(Some(held * 100 / size.max(1))),
-    )
-    .await;
-    sent.set(None);
-    done
-}
-
-pub(crate) fn media_of(name: &str) -> &'static str {
-    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    match ext.as_str() {
-        "pdf" => "application/pdf",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        "txt" => "text/plain",
-        "csv" => "text/csv",
-        "tif" | "tiff" => "image/tiff",
-        "heic" => "image/heic",
-        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "doc" => "application/msword",
-        "xls" => "application/vnd.ms-excel",
-        "dwg" => "image/vnd.dwg",
-        "dxf" => "image/vnd.dxf",
-        "ifc" => "application/x-step",
-        "eml" => "message/rfc822",
-        "msg" => "application/vnd.ms-outlook",
-        "zip" => "application/zip",
-        _ => "application/octet-stream",
-    }
-}
+use crate::editions::{EditionForm, EditionList, SendTo, open_files};
+use crate::pick::{FilePicker, SetFiles, use_picked};
 
 pub(crate) fn size_of(bytes: u64) -> String {
     if bytes < 1024 {
@@ -70,8 +26,15 @@ pub(crate) fn size_of(bytes: u64) -> String {
     }
 }
 
+/// What an edition is and how large, such as `DWG drawing, 3 files · 2.1 MB`.
+pub(crate) fn about(edition: &EditionDto) -> String {
+    let says = suite_library::filetype::says(&edition.media);
+    let size = size_of(whole_size(edition.byte_len, &edition.set));
+    if edition.set.is_empty() { format!("{says} · {size}") } else { format!("{says}, {} files · {size}", edition.set.len()) }
+}
+
 pub(crate) fn matches_doc(doc: &DocDto, query: &str) -> bool {
-    let hay = format!("{} {} {}", doc.title, doc.edition.filename, doc.tags.join(" "));
+    let hay = format!("{} {} {}", doc.title, doc.edition.names(), doc.tags.join(" "));
     query_matches(&hay, query)
 }
 
@@ -79,7 +42,7 @@ fn matches_file(file: &ProjectFile, query: &str) -> bool {
     let hay = format!(
         "{} {} {} {} {}",
         file.doc.title,
-        file.edition.filename,
+        file.edition.names(),
         file.note,
         file.doc.tags.join(" "),
         file.tags.join(" ")
@@ -152,8 +115,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
     let mut file_tags = use_signal(String::new);
     let mut note = use_signal(String::new);
     let mut shared = use_signal(|| false);
-    let mut picked = use_signal(|| None::<FileData>);
-    let sent = use_signal(|| None::<u64>);
+    let picked = use_picked();
 
     let Ok(project) = id().parse::<NodeRef>() else {
         return rsx! {
@@ -161,25 +123,18 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
         };
     };
 
-    let mut read_files = move |list: Vec<FileData>| {
-        if let Some(file) = list.into_iter().next() {
-            picked.set(Some(file));
-        }
-    };
-
     let upload = {
         let api = api.clone();
         move |_| {
             let api = api.clone();
-            let Some(file) = picked.peek().clone() else {
+            let items = picked.items(false);
+            if items.is_empty() {
                 action.fail("Choose a file first.");
                 return;
-            };
-            let name = file.name();
+            }
             let meta = UploadMeta {
-                media: media_of(&name).to_string(),
-                filename: name,
-                title: title.peek().clone(),
+                // One title cannot be right for several documents.
+                title: if items.len() == 1 { title.peek().clone() } else { String::new() },
                 shared: shared(),
                 tags: library_tags.peek().clone(),
                 file_tags: file_tags.peek().clone(),
@@ -187,14 +142,17 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                 ..Default::default()
             };
             action.run(async move {
-                let transfer = send(&api, &file, sent).await?;
-                let filed = client::upload_to_project(&api, project, &meta, &transfer).await?;
-                picked.set(None);
+                for item in items {
+                    let sent = picked.send(&api, &item).await?;
+                    let meta = UploadMeta { filename: item.filename, ..meta.clone() };
+                    let filed = client::upload_to_project(&api, project, &meta, &sent).await?;
+                    selected.set(Some(filed.filing));
+                }
+                picked.clear();
                 title.set(String::new());
                 library_tags.set(String::new());
                 file_tags.set(String::new());
                 note.set(String::new());
-                selected.set(Some(filed.filing));
                 let next = *generation.peek() + 1;
                 generation.set(next);
                 reload(files_of);
@@ -214,7 +172,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                 let filed: Vec<NodeRef> = list.files.iter().map(|f| f.doc.id).collect();
                 rsx! {
                     Pod { title: "Add a file",
-                        p { class: "muted", "Any kind of file, up to 1 GB. It stays on this project unless it is shared." }
+                        p { class: "muted", "Any kind of file, up to 1 GB each, one or several. It stays on this project unless it is shared." }
                         if list.can_work {
                             EngineerInput { label: "Title", text: title(),
                                 placeholder: "Uses the file name if you leave this blank",
@@ -234,15 +192,8 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                                     " Put it in the shared library too"
                                 }
                             }
+                            FilePicker { picked }
                             Commands {
-                                input { r#type: "file",
-                                    onchange: move |e| read_files(e.files()) }
-                                if let Some(file) = picked() {
-                                    span { class: "muted", "{file.name()} · {size_of(file.size())}" }
-                                }
-                                if let Some(percent) = sent() {
-                                    span { class: "muted", "Sending, {percent}%" }
-                                }
                                 Button { primary: true, busy: action.busy(), onclick: upload, "Add to this project" }
                             }
                         } else {
@@ -258,7 +209,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                             EmptyState { message: "No files match.".to_string() }
                         } else {
                             Table {
-                                head: rsx! { tr { th { "Document" } th { "Edition" } th { "Tags" } th { "Size" } th {} } },
+                                head: rsx! { tr { th { "Document" } th { "Edition" } th { "Tags" } th { "Type" } th {} } },
                                 body: rsx! {
                                     for file in shown {
                                         FileRow {
@@ -327,9 +278,9 @@ fn FileRow(file: ProjectFile, selected: bool, on_select: EventHandler<()>) -> El
                 if !file.tags.is_empty() && !file.doc.tags.is_empty() { " · " }
                 span { class: "muted", "{file.doc.tags.join(\", \")}" }
             }
-            td { "{size_of(file.edition.byte_len)}" }
+            td { "{about(&file.edition)}" }
             td {
-                if file.edition.media == "application/pdf" {
+                if file.edition.media == suite_library::filetype::PDF {
                     Link { class: "btn small primary", to: crate::sheet::path(&project, file.filing), "Mark up" }
                     " "
                 }
@@ -394,7 +345,7 @@ fn CatalogPick(
                                         now.extend(&shown);
                                     }
                                 } } }
-                            th { "Document" } th { "Edition" } th { "Tags" } th { "Size" }
+                            th { "Document" } th { "Edition" } th { "Tags" } th { "Type" }
                         } },
                         body: rsx! {
                             for doc in available {
@@ -451,14 +402,14 @@ fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: Eve
     }));
     let api = use_api();
     let action = use_action();
-    let name = file.edition.filename.clone();
-    let edition_id = file.edition.id;
+    let edition = file.edition.clone();
+    let edition_id = edition.id;
     let api_for_open = api.clone();
     let open = move |_| {
         let api = api_for_open.clone();
-        let name = name.clone();
+        let edition = edition.clone();
         action.run(async move {
-            open_file(&name, &client::open_edition(&api, edition_id).await?)
+            open_files(&edition.filename, &edition.label(), &edition.set, async |n| client::open_edition(&api, edition.id, n).await).await
         });
     };
     let filing_id = file.filing;
@@ -516,7 +467,8 @@ fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: Eve
                 }
                 {action.error()}
             }
-            p { class: "muted", "{file.edition.label()} · {file.edition.filename} · {size_of(file.edition.byte_len)}" }
+            p { class: "muted", "{file.edition.label()} · {file.edition.filename} · {about(&file.edition)}" }
+            SetFiles { set: file.edition.set.clone() }
             if let Some(newer) = file.newer.clone() {
                 Banner { tone: Tone::Warn, message: format!("{} is available. This project stays at {} until someone takes it. Members sized from this file keep their numbers until they are chosen again. Marks stay with the edition they were drawn on.", newer.label(), file.edition.label()) }
                 if can_work {
@@ -530,7 +482,7 @@ fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: Eve
                 if file.doc.shared {
                     p { class: "muted", "The new edition is for this project only. The library's file stays as it is." }
                 }
-                EditionForm { to: SendTo::Project { filing: filing_id, from: edition_id },
+                EditionForm { to: SendTo::Project { filing: filing_id, from: edition_id }, before: file.edition.set.len(),
                     on_sent: move |_| { adding.set(false); on_changed.call(()); } }
             }
             h3 { "Editions" }

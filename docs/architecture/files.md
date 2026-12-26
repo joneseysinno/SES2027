@@ -24,7 +24,7 @@ The read port is `ses_ports::CatalogRead`.
 | 58 `catalog_product` | designation, page | content address of (edition, designation); of the document instead when it is from before editions |
 | 59 `catalog_value` | name, amount, unit | content address of (product, name) |
 | 60 `catalog_use` | the choice | content address of the thing |
-| 89 `library_edition` | number, name, issue date, file name, media type, size, sha256 | content address of (document, the project that made it if one did, sha256) |
+| 89 `library_edition` | number, name, issue date, file name, media type, size, sha256, and for a set every file with its place | content address of (document, the project that made it if one did, sha256, or for a set all its files and places) |
 | 90 `sheet_mark` | one mark: kind, points, words, color, width, removed | picked at random by the screen |
 | 91 `sheet_scales` | the scaled areas of one page | content address of (filing, edition, page) |
 | 92 `library_offer` | a file offered to the shared library, and the answer | allocated |
@@ -36,7 +36,7 @@ Edges, all written by this suite:
 | `file.on` | filing, project, doc | this project files this document |
 | `file.at` | filing, edition | the edition the project is fixed to |
 | `edition.of` | edition, doc | whose edition it is |
-| `edition.stores` | edition, blob | where the bytes are |
+| `edition.stores` | edition, blob | where the bytes are. One for each file of a set |
 | `edition.by` | edition, person | who added it |
 | `edition.after` | edition, before | the edition it was made from |
 | `edition.in` | edition, project | only this project has it. Absent on the document's own editions |
@@ -78,6 +78,16 @@ space 55 are the first edition's; ask the editions which file a document is now.
 * A project's copy stays at its edition until someone on the project takes
   another (`PUT /files/{id}/edition`). `ProjectFile::newer` is the latest one
   when it came later.
+* **A set is one edition of several files** that only work together, such as a
+  DWG and its references ([ADR 0214](../decisions/0214-an-edition-can-be-a-set-of-files.md)).
+  The first is the main one: the edition's name, type, size and sha256 are its,
+  and `EditionDto::set` lists all. Everything done to an edition is done to the
+  set: copying, offering, taking a newer one. At most 500 files.
+* A file's place in a set (`Refs/grid.dwg`) only leads down. Opening a set makes
+  `Documents/SES Files/<name> <edition>` with the same folders, and one where a
+  file was changed is left alone.
+* **The type is read from the file** (`suites/library/src/filetype.rs`), never
+  from what the sender says. The name only tells apart kinds that begin alike.
 * A file saved on a project (`POST /files/{id}/editions?from=`) is the next
   edition of a private document, and the project's own edition of a shared one.
   When the copy has moved on since `from`, both are kept and it stays put.
@@ -129,8 +139,9 @@ space 55 are the first edition's; ask the editions which file a document is now.
 | `DELETE /transfers/{id}` | drops it |
 | `POST /uploads?transfer={id}`, `POST /projects/{id}/uploads?transfer={id}` | makes the document from it. Without `transfer` the body is the file, up to 64 MB |
 | `POST /docs/{id}/editions`, `POST /files/{id}/editions`, `POST /offers`, each with `?transfer={id}` | makes an edition for everyone, one for a project, or an offer from it |
+| any of these with `?transfer=set` | makes a set. The body lists the files, main one first: `[{"path": "Plans/S-1.dwg", "transfer": "{id}"}, ..]` |
 | `POST /projects/{id}/copies` `{"docs": [..]}` | copies library documents to a project, all or none |
-| `GET /editions/{id}/file` | the file, or the part in a `Range` header. `ETag` is its sha256. Under `/docs/{id}` it is the latest edition |
+| `GET /editions/{id}/file` | the file, or the part in a `Range` header. `ETag` is its sha256. Under `/docs/{id}` it is the latest edition. `?part=n` is file `n` of a set, 0 the main one |
 
 A reader in the same process uses `ses_ports::ProjectFiles`: `about` for name,
 type and size, `part` for bytes from anywhere in the file. Both take the
@@ -182,6 +193,10 @@ The project's Files page is `/projects/{id}/files`. The office catalog is
   screen has open; without it, the one the project is at.
   `GET .../{mark}/history` is every
   version, with who and when.
+* `suites/library/src/live.rs`, `server/live.rs` and
+  `library-ui/src/sheet/live.rs`: who has a set open, their pointers, strokes
+  as they are drawn, and following someone. In memory only
+  ([0204](../decisions/0204-live-marks-over-held-requests.md)).
 * `suites/library-ui/src/outbox.rs`: keeps each change on disk
   (`ses_ui::kept`) and sends it until the server answers. Provided above the
   router.

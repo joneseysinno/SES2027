@@ -1,11 +1,10 @@
 //! Files offered to the shared library, for a keeper to accept (ADR 0203).
 
-use ses_ports::blobs::StoredBlob;
 use ses_ports::{GraphExt, NodeRef, Op, Principal, Role, SesError, SesResult, now_ms, spaces};
 
-use super::editions::Label;
+use super::editions::{Label, parts_shown};
 use super::service::{Incoming, LibraryService, invalid};
-use super::store::{self, OfferNode};
+use super::store::{self, OfferNode, Stored};
 use crate::dto::*;
 use crate::kinds;
 
@@ -20,7 +19,7 @@ impl LibraryService {
             return Err(SesError::Forbidden("Only an engineer, drafter, or admin can offer a document".into()));
         }
         let label = self.checked(p, body)?;
-        let stored = self.store_bytes(p, from.into())?;
+        let stored = self.store_bytes(p, &label.filename, from.into())?;
         self.write_offer(p, body, label, stored)
     }
 
@@ -40,14 +39,12 @@ impl LibraryService {
             title: or(&body.title, &node.title),
             tags: or(&body.tags, &node.tags.join(", ")),
             filename: edition.node.filename.clone(),
-            media: edition.node.media.clone(),
             name: or(&body.name, &edition.node.name),
             issued: or(&body.issued, &edition.node.issued),
             note: body.note.clone(),
         };
         let label = self.checked(p, &body)?;
-        let stored = StoredBlob { hash: edition.node.sha256.parse()?, size: edition.node.byte_len };
-        self.write_offer(p, &body, label, stored)
+        self.write_offer(p, &body, label, edition.node.stored()?)
     }
 
     /// All that can be refused before the bytes are taken in.
@@ -60,21 +57,20 @@ impl LibraryService {
         store::clean_title(&body.title, &body.filename).map_err(invalid)?;
         store::tags_of(&body.tags).map_err(invalid)?;
         store::clean_note(&body.note).map_err(invalid)?;
-        Label::of(&body.name, &body.issued, &body.filename, &body.media)
+        Label::of(&body.name, &body.issued, &body.filename)
     }
 
-    fn write_offer(&self, p: &Principal, body: &NewOffer, label: Label, stored: StoredBlob) -> SesResult<OfferDto> {
+    fn write_offer(&self, p: &Principal, body: &NewOffer, label: Label, stored: Stored) -> SesResult<OfferDto> {
         let title = match body.doc {
             Some(doc) => self.load_doc(doc)?.title,
             None => store::clean_title(&body.title, &label.filename).map_err(invalid)?,
         };
-        let sha256 = stored.hash.to_string();
         let id = self.graph.alloc_node(spaces::LIBRARY_OFFER)?;
         let link = |kind, role, to| Op::LinkAs(store::edge(kind, &[("offer", id), (role, to)]));
         let _lock = self.graph.command();
-        let mut ops: Vec<Op> = self.blob_op(&label.media, stored)?.into_iter().collect();
+        let mut ops: Vec<Op> = self.blob_ops(&stored)?;
         ops.push(link(kinds::OFFER_BY, "person", p.person));
-        ops.push(link(kinds::OFFER_STORES, "blob", store::blob_id(&sha256)));
+        ops.extend(stored.files().iter().map(|(sha256, ..)| link(kinds::OFFER_STORES, "blob", store::blob_id(sha256))));
         ops.extend(body.doc.map(|doc| link(kinds::OFFER_FOR, "doc", doc)));
         let node = OfferNode {
             title,
@@ -82,14 +78,15 @@ impl LibraryService {
             name: label.name,
             issued: label.issued,
             filename: label.filename,
-            media: label.media,
-            byte_len: stored.size,
-            sha256,
+            media: stored.media.clone(),
+            byte_len: stored.main.size,
+            sha256: stored.sha256(),
             note: store::clean_note(&body.note).map_err(invalid)?,
             by: p.name.clone(),
             accepted: None,
             answer: String::new(),
             made_at: now_ms(),
+            set: stored.set_node(),
         };
         // The record first: an edge needs its node.
         ops.insert(0, Op::put_record(id, &node)?);
@@ -135,15 +132,16 @@ impl LibraryService {
     /// The edition an offer becomes, and the steps that make it. The library
     /// may have got the same file since it was offered.
     fn accept(&self, p: &Principal, id: NodeRef, node: &OfferNode) -> SesResult<(NodeRef, Vec<Op>)> {
-        let stored = StoredBlob { hash: node.sha256.parse()?, size: node.byte_len };
-        let label = Label::of(&node.name, &node.issued, &node.filename, &node.media)?;
+        let stored = Stored::of(&node.sha256, node.byte_len, &node.media, &node.set)?;
+        let label = Label::of(&node.name, &node.issued, &node.filename)?;
         let Some(doc) = self.graph.follow(&id, kinds::OFFER_FOR, "doc")? else {
-            if let Some(there) = self.shared_edition(&node.sha256)? {
+            if let Some(there) = self.shared_edition(&stored)? {
                 return Ok((there.id, Vec::new()));
             }
             return self.office_doc(p, node.title.clone(), node.tags.clone(), label, stored);
         };
-        let same = self.all_editions(doc)?.into_iter().find(|e| e.project.is_none() && e.node.sha256 == node.sha256);
+        let key = stored.key();
+        let same = self.all_editions(doc)?.into_iter().find(|e| e.project.is_none() && e.node.key() == key);
         match same {
             Some(there) => Ok((there.id, Vec::new())),
             None => self.edition_ops(p, doc, None, label, stored, None, false),
@@ -170,6 +168,7 @@ impl LibraryService {
             tags: node.tags,
             filename: node.filename,
             byte_len: node.byte_len,
+            set: parts_shown(node.set),
             name: node.name,
             issued: node.issued,
             note: node.note,

@@ -15,6 +15,12 @@ pub fn icon_paths(name: &str) -> &'static str {
         "plan" => "M9 6h11 M9 12h11 M9 18h11 M4 5l1 1 2-2 M4 11l1 1 2-2 M4 17l1 1 2-2",
         // A folder with a tag: the project's files.
         "files" => "M3 6h7l2 2h9v11H3z M8 14h5 M14 12l2 2-2 2",
+        // Three lines: opens the project tree over the page.
+        "menu" => "M4 6h16 M4 12h16 M4 18h16",
+        // A section sign's page: the code library.
+        "codes" => "M6 3h12v18H6z M14 8.5c0-2-4-2-4 0 0 1.700 4 1.700 4 3.500s-4 1.800-4 3.500 4 2 4 0",
+        // An open book.
+        "book" => "M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2z M12 6v14",
         "home" => "M4 11l8-7 8 7 M6 10v10h12V10",
         "folder" => "M3 6h7l2 2h9v11H3z",
         "file" => "M6 3h8l4 4v14H6z M14 3v4h4",
@@ -60,7 +66,7 @@ mod tests {
 
     #[test]
     fn row_actions_have_their_own_icons() {
-        for n in ["link", "copy", "trash"] {
+        for n in ["link", "copy", "trash", "menu", "codes", "book"] {
             assert_ne!(icon_paths(n), icon_paths("nope"), "{n} falls back to the dot");
         }
     }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use ses_calc_store::CalcStore;
 use ses_calc::Registry;
 use ses_calc_store::dto::{CalcNodeDto, NewNode, SaveNode};
-use ses_ports::{ActivityLog, Graph, NoSystems, NodeRef, Principal, SesError, SesResult, SystemSource};
+use ses_ports::{ActivityLog, Graph, NoShape, NoSystems, NodeRef, Principal, SesError, SesResult, ShapeSource, SystemSource};
 
 use crate::dto::*;
 
@@ -35,6 +35,8 @@ pub struct AnalysisService {
     pub(crate) calcs: Arc<CalcStore>,
     /// The drawn model's bearing and lateral systems (ADR 0144).
     pub(crate) systems: Arc<dyn SystemSource>,
+    /// The roofs, walls and floors drawn in the 3D model (ADR 0218).
+    pub(crate) shapes: Arc<dyn ShapeSource>,
     /// Code library ids (quantities), seeded into the graph on first use.
     library: ses_codes::LibraryCache,
 }
@@ -51,6 +53,7 @@ impl AnalysisService {
             http: Arc::new(ReqwestGet),
             calcs,
             systems: Arc::new(NoSystems),
+            shapes: Arc::new(NoShape),
             library: ses_codes::LibraryCache::default(),
         }
     }
@@ -61,14 +64,20 @@ impl AnalysisService {
         Ok(self.library.get(self.graph.as_ref())?)
     }
 
-    /// Talk to the outside services (geocoder, USGS) through `http`.
-    /// Tests pass a stub.
     /// Read the project's systems from the suite that draws them.
     pub fn with_systems(mut self, systems: Arc<dyn SystemSource>) -> Self {
         self.systems = systems;
         self
     }
 
+    /// Read what is drawn from the suite that draws it.
+    pub fn with_shapes(mut self, shapes: Arc<dyn ShapeSource>) -> Self {
+        self.shapes = shapes;
+        self
+    }
+
+    /// Talk to the outside services (geocoder, USGS) through `http`.
+    /// Tests pass a stub.
     pub fn with_http(mut self, http: Arc<dyn HttpGet>) -> Self {
         self.http = http;
         self

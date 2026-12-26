@@ -7,6 +7,7 @@
 use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
 use ses_criteria::building_criteria::ids;
+use ses_criteria::building_input_views::{building_pictures, paths as p};
 use ses_criteria::definitions::{Answer, CriterionDef, OptionDef, library};
 use ses_criteria::{DesignCriteria, Frame, RiskCategory, evaluate_building_criteria, evaluate_geometry};
 use ses_ui::{
@@ -16,6 +17,7 @@ use ses_ui::{
 use suite_analysis::dto::REVIEW_NOTICE;
 
 use super::criteria_save::{ProjectCriteriaSave, use_project_criteria};
+use super::pictured::{At, Figures, Lit, Pictured};
 use super::design_criteria::{
     SHEET_CSS, SheetPodView, project_picker, risk_choices, status_commands, use_history_restore,
 };
@@ -204,6 +206,9 @@ pub fn BuildingCriteriaWorkbench() -> Element {
     let parts = project_path(&project, &format!("engineering/{}", ses_criteria::GEOMETRY_ID));
     let risk = c.site.risk_category;
 
+    let lit: Lit = use_signal(|| None);
+    let pictures = |group: &str| building_pictures(&c, group);
+
     let doc = super::report::SheetDoc::criteria(ses_criteria::BUILDING_CRITERIA_ID, &save.criteria(), &ses_ui::use_principal().name);
 
     rsx! {
@@ -222,46 +227,53 @@ pub fn BuildingCriteriaWorkbench() -> Element {
             {project_picker(save, scope)}
             for (group, title) in lib.groups.iter().cloned() {
                 Pod { key: "{group}", collapsible: true, stack: true, title: title.clone(),
-                    Inputs {
-                        if group == "building" {
-                            EngineerInput {
-                                label: "Risk Category",
-                                choice: Some(risk.id().to_string()),
-                                choices: risk_choices(),
-                                summary: "The same value as on Site criteria: changing it here changes it there.",
-                                refs: vec![Citation::new("IBC", "Table 1604.5", "Risk category of buildings")],
-                                uses: save.uses_choice("/site/risk_category", &risk_choices()),
-                                on_choice: move |v: String| {
-                                    save.edit(|cr| cr.site.risk_category = RiskCategory::from_id(&v));
-                                    bump_generation(generation);
-                                },
-                            }
-                        }
-                        for def in lib.in_group(&group).cloned() {
-                            match def.answer {
-                                Answer::Pick => {
-                                    let options = def.options_in(&frame);
-                                    rsx! { PickField { key: "{def.id}", save, generation, def: def.clone(), options } }
+                    Pictured { views: pictures(&group), lit,
+                        Inputs {
+                            if group == "building" {
+                                At { path: p::RISK, lit,
+                                    EngineerInput {
+                                        label: "Risk Category",
+                                        choice: Some(risk.id().to_string()),
+                                        choices: risk_choices(),
+                                        summary: "The same value as on Site criteria: changing it here changes it there.",
+                                        refs: vec![Citation::new("IBC", "Table 1604.5", "Risk category of buildings")],
+                                        uses: save.uses_choice("/site/risk_category", &risk_choices()),
+                                        on_choice: move |v: String| {
+                                            save.edit(|cr| cr.site.risk_category = RiskCategory::from_id(&v));
+                                            bump_generation(generation);
+                                        },
+                                    }
                                 }
-                                _ => rsx! { NumberField { key: "{def.id}", save, generation, def: def.clone() } },
+                            }
+                            for def in lib.in_group(&group).cloned() {
+                                match def.answer {
+                                    Answer::Pick => {
+                                        let options = def.options_in(&frame);
+                                        rsx! { At { key: "{def.id}", path: p::pick(&def.id), lit, PickField { save, generation, def: def.clone(), options } } }
+                                    }
+                                    _ => rsx! { At { key: "{def.id}", path: p::number(&def.id), lit, NumberField { save, generation, def: def.clone() } } },
+                                }
                             }
                         }
                     }
                 }
             }
             Pod { collapsible: true, stack: true, title: "Materials (shared with every calculator)",
-                Inputs {
-                    EngineerInput { label: "Concrete f′c", uses: save.uses("/materials/concrete_fc_psi"), unit: "psi", value: Some(c.materials.concrete_fc_psi),
-                        summary: "Office default 2500 psi for everything unless the project calls for more.",
-                        on_value: strength(|cr, v| cr.materials.concrete_fc_psi = v) }
-                    EngineerInput { label: "Reinforcement fy", uses: save.uses("/materials/rebar_fy_psi"), unit: "psi", value: Some(c.materials.rebar_fy_psi),
-                        on_value: strength(|cr, v| cr.materials.rebar_fy_psi = v) }
+                Pictured { views: pictures("materials"), lit,
+                    Inputs {
+                        At { path: p::FC, lit, EngineerInput { label: "Concrete f′c", uses: save.uses("/materials/concrete_fc_psi"), unit: "psi", value: Some(c.materials.concrete_fc_psi),
+                                summary: "Office default 2500 psi for everything unless the project calls for more.",
+                                on_value: strength(|cr, v| cr.materials.concrete_fc_psi = v) } }
+                        At { path: p::FY, lit, EngineerInput { label: "Reinforcement fy", uses: save.uses("/materials/rebar_fy_psi"), unit: "psi", value: Some(c.materials.rebar_fy_psi),
+                                on_value: strength(|cr, v| cr.materials.rebar_fy_psi = v) } }
+                    }
                 }
             }
             Pod { collapsible: true, stack: true, title: "Geometry",
                 p { class: "muted",
                     "These sheets read the building's heights, stories and roofs from Building sizes."
                 }
+                Figures { views: pictures("geometry"), lit }
                 Commands {
                     Button { onclick: move |_| { navigator().push(parts.clone()); }, "Open Building sizes" }
                 }

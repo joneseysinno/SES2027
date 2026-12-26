@@ -1,6 +1,5 @@
 //! The editions of a document: the list, and sending a new one.
 
-use dioxus::html::FileData;
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ports::client::ApiError;
@@ -12,11 +11,24 @@ use suite_library::client;
 use suite_library::dto::*;
 use suite_library::keys;
 
-use crate::files::{media_of, send, size_of};
+use crate::files::about;
+use crate::pick::{FilePicker, use_picked};
 
-/// Put a stored file in the person's folder and open it.
-pub(crate) fn open_file(name: &str, bytes: &[u8]) -> Result<(), ApiError> {
-    files::save_and_open("SES Files", name, bytes).map(|_| ()).map_err(|message| ApiError { status: 0, message })
+/// Put a stored file in the person's folder and open it. A set gets a folder
+/// of its own, so the main file finds the others. `get` reads file `n`.
+pub(crate) async fn open_files(filename: &str, label: &str, set: &[PartDto], get: impl AsyncFn(usize) -> Result<Vec<u8>, ApiError>) -> Result<(), ApiError> {
+    const FOLDER: &str = "SES Files";
+    let done = if set.is_empty() {
+        files::save_and_open(FOLDER, filename, &get(0).await?)
+    } else {
+        let mut all = Vec::with_capacity(set.len());
+        for (n, part) in set.iter().enumerate() {
+            all.push((part.path.clone(), get(n).await?));
+        }
+        let stem = filename.rsplit_once('.').map_or(filename, |(stem, _)| stem);
+        files::save_set_and_open(FOLDER, format!("{stem} {label}").trim_end(), &all)
+    };
+    done.map(|_| ()).map_err(|message| ApiError { status: 0, message })
 }
 
 fn edition_spec(id: NodeRef) -> DocSpec<EditionDraft> {
@@ -45,7 +57,7 @@ pub(crate) fn EditionList(
     rsx! {
         {show(list, move |list| rsx! {
             Table {
-                head: rsx! { tr { th { "Edition" } th { "Issued" } th { "File" } th { "Size" } th {} } },
+                head: rsx! { tr { th { "Edition" } th { "Issued" } th { "File" } th { "Type" } th {} } },
                 body: rsx! {
                     for edition in list.iter().cloned() {
                         EditionRow { key: "{edition.id}", edition: edition.clone(),
@@ -70,10 +82,10 @@ fn EditionRow(edition: EditionDto, in_use: bool, on_use: Option<EventHandler<Nod
     let api = use_api();
     let action = use_action();
     let id = edition.id;
-    let name = edition.filename.clone();
+    let shown = edition.clone();
     let open = move |_| {
-        let (api, name) = (api.clone(), name.clone());
-        action.run(async move { open_file(&name, &client::open_edition(&api, id).await?) });
+        let (api, e) = (api.clone(), shown.clone());
+        action.run(async move { open_files(&e.filename, &e.label(), &e.set, async |n| client::open_edition(&api, id, n).await).await });
     };
     rsx! {
         tr {
@@ -83,7 +95,7 @@ fn EditionRow(edition: EditionDto, in_use: bool, on_use: Option<EventHandler<Nod
             }
             td { "{edition.issued}" }
             td { "{edition.filename}" }
-            td { "{size_of(edition.byte_len)}" }
+            td { "{about(&edition)}" }
             td {
                 Commands {
                     Button { small: true, busy: action.busy(), onclick: open, "Open" }
@@ -131,26 +143,23 @@ pub(crate) enum SendTo {
 }
 
 #[component]
-pub(crate) fn EditionForm(to: SendTo, on_sent: EventHandler<()>) -> Element {
+pub(crate) fn EditionForm(to: SendTo, before: usize, on_sent: EventHandler<()>) -> Element {
     let api = use_api();
     let action = use_action();
     let mut name = use_signal(String::new);
     let mut issued = use_signal(String::new);
     let mut note = use_signal(String::new);
     let mut copy_products = use_signal(|| true);
-    let mut picked = use_signal(|| None::<FileData>);
-    let sent = use_signal(|| None::<u64>);
+    let picked = use_picked();
     let offer = matches!(to, SendTo::Offer(_));
     let send_it = move |_| {
         let api = api.clone();
-        let Some(file) = picked.peek().clone() else {
+        let Some(item) = picked.items(true).into_iter().next() else {
             action.fail("Choose a file first.");
             return;
         };
-        let filename = file.name();
         let mut meta = NewEdition {
-            media: media_of(&filename).to_string(),
-            filename,
+            filename: item.filename.clone(),
             name: name.peek().clone(),
             issued: issued.peek().clone(),
             from: None,
@@ -158,22 +167,22 @@ pub(crate) fn EditionForm(to: SendTo, on_sent: EventHandler<()>) -> Element {
         };
         let note_now = note.peek().clone();
         action.run(async move {
-            let transfer = send(&api, &file, sent).await?;
+            let sent = picked.send(&api, &item).await?;
             match to {
                 SendTo::Document(doc) => {
-                    client::add_edition(&api, doc, &meta, &transfer).await?;
+                    client::add_edition(&api, doc, &meta, &sent).await?;
                 }
                 SendTo::Project { filing, from } => {
                     meta.from = Some(from);
-                    client::save_edition(&api, filing, &meta, &transfer).await?;
+                    client::save_edition(&api, filing, &meta, &sent).await?;
                 }
                 SendTo::Offer(doc) => {
-                    let NewEdition { filename, media, name, issued, .. } = meta;
-                    let offer = NewOffer { doc: Some(doc), filename, media, name, issued, note: note_now, ..Default::default() };
-                    client::offer(&api, &offer, &transfer).await?;
+                    let NewEdition { filename, name, issued, .. } = meta;
+                    let offer = NewOffer { doc: Some(doc), filename, name, issued, note: note_now, ..Default::default() };
+                    client::offer(&api, &offer, &sent).await?;
                 }
             }
-            picked.set(None);
+            picked.clear();
             for mut text in [name, issued, note] {
                 text.set(String::new());
             }
@@ -193,14 +202,11 @@ pub(crate) fn EditionForm(to: SendTo, on_sent: EventHandler<()>) -> Element {
                 " Start with the products of the edition before. Check their numbers against the new file."
             }
         }
+        if before > 1 {
+            p { class: "muted", "The edition before is {before} files. Choose all of them again, also those that did not change." }
+        }
+        FilePicker { picked, one: true }
         Commands {
-            input { r#type: "file", onchange: move |e| picked.set(e.files().into_iter().next()) }
-            if let Some(file) = picked() {
-                span { class: "muted", "{file.name()} · {size_of(file.size())}" }
-            }
-            if let Some(percent) = sent() {
-                span { class: "muted", "Sending, {percent}%" }
-            }
             Button { small: true, primary: true, busy: action.busy(), onclick: send_it,
                 if offer { "Offer this edition" } else { "Add this edition" }
             }

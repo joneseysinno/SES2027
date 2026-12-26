@@ -3,9 +3,11 @@
 // stored, who may draw and what a length reads are Rust's (sheet.rs).
 window.sesSheet = (() => {
   const NS = 'http://www.w3.org/2000/svg', MAX_TILES = 320, ASK = 8, MAX_POINTS = 4000;
-  let host, world, svg, g, send = () => {}, sheet = null;
+  let host, world, svg, g, lg, send = () => {}, sheet = null;
   let z = 1, tx = 0, ty = 0, tool = 'select', color = '#d32f2f', picked = null;
   let marks = [], views = [], known = new Map(), primed = false, given = null, latest = {}, drag = null, draft = null, words = '', sentAt = 0;
+  // The others: what they last said, and what each let go of a moment ago.
+  let people = new Map(), ghosts = [], follow = null, mouse = null, strokes = 0, told = 0, telling = 0;
   let tiles = new Map(), asked = 0, seen = 0, raf = 0;
   const el = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; };
   const r2 = (v) => Math.round(v * 100) / 100;
@@ -61,8 +63,8 @@ window.sesSheet = (() => {
       raf = 0;
       if (!host) return;
       world.style.transform = `translate(${tx}px,${ty}px) scale(${z})`;
-      g.setAttribute('transform', `translate(${tx} ${ty}) scale(${z})`);
-      tileUp(); draw();
+      for (const n of [g, lg]) n.setAttribute('transform', `translate(${tx} ${ty}) scale(${z})`);
+      tileUp(); draw(); tell();
     });
   }
   function zoom(f, cx, cy) {
@@ -151,6 +153,78 @@ window.sesSheet = (() => {
       }
     }
     if (draft) paint(draft, g);
+    others();
+  }
+
+  // ---- the others ----
+  // What this window shows and does, at most every 35 ms. Rust sends it on.
+  function tell() {
+    if (telling || !sheet) return;
+    telling = setTimeout(() => {
+      telling = 0; told = Date.now();
+      if (!host.isConnected || !sheet) return;
+      const now = { seat: 0, page: sheet.page, at: mouse, view: [-tx / z, -ty / z, (host.clientWidth - tx) / z, (host.clientHeight - ty) / z].map(r2), doing: null };
+      if (drag && drag.m && drag.going) now.doing = drag.grip === undefined ? { move: { mark: drag.m.id, by: drag.by } } : { stretch: { mark: drag.m.id, points: drag.points } };
+      else if (draft && tool !== 'area' && tool !== 'line') {
+        const from = drag && drag.free ? drag.sent || 0 : 0;
+        now.doing = { draw: { n: strokes, kind: draft.kind, color: draft.color, width: draft.width, from, points: draft.points.slice(from) } };
+        if (drag && drag.free) drag.sent = draft.points.length;
+      }
+      send({ t: 'live', now });
+    }, Math.max(0, told + 35 - Date.now()));
+  }
+  const target = (d) => d.move || d.stretch;
+  function live(list) {
+    const now = Date.now(), before = people;
+    people = new Map();
+    for (const p of list) {
+      const old = before.get(p.key), d = p.now.doing;
+      if (d && d.draw && d.draw.from > 0) {
+        const o = old && old.now.doing && old.now.doing.draw;
+        if (o && o.n === d.draw.n && d.draw.from <= o.points.length) d.draw.points = o.points.slice(0, d.draw.from).concat(d.draw.points);
+        else p.now.doing = null;
+      }
+      people.set(p.key, p);
+    }
+    // Let go: show it until the finished mark arrives.
+    for (const [k, o] of before) {
+      const was = o.now.doing, is = people.has(k) ? people.get(k).now.doing : null;
+      if (was && !(is && (was.draw ? is.draw && is.draw.n === was.draw.n : target(is) && target(is).mark === target(was).mark))) { ghosts.push({ ...o, till: now + 1200 }); setTimeout(others, 1230); }
+    }
+    if (follow) look();
+    others();
+  }
+  // Go where the one followed looks.
+  function look() {
+    const p = people.get(follow), v = p && p.now.view;
+    if (!v || !sheet || p.now.page !== sheet.page || drag) return;
+    const n = Math.min(40, Math.max(0.05, Math.min(host.clientWidth / (v[2] - v[0]), host.clientHeight / (v[3] - v[1]))));
+    const x = host.clientWidth / 2 - (v[0] + v[2]) / 2 * n, y = host.clientHeight / 2 - (v[1] + v[3]) / 2 * n;
+    if (Math.abs(n / z - 1) < 1e-4 && Math.hypot(x - tx, y - ty) < 0.5) return;
+    z = n; tx = x; ty = y; move();
+  }
+  function steer() { if (follow) { follow = null; send({ t: 'steer' }); } }
+  function others() {
+    if (!lg || !sheet) return;
+    for (const n of g.querySelectorAll('.sh-away')) n.classList.remove('sh-away');
+    lg.replaceChildren();
+    const now = Date.now();
+    ghosts = ghosts.filter((o) => o.till > now);
+    for (const o of [...ghosts, ...people.values()]) {
+      const d = o.now.doing;
+      if (!d || o.now.page !== sheet.page) continue;
+      if (d.draw) { if (d.draw.points.length > 1) paint(d.draw, lg); continue; }
+      const t = target(d), m = marks.find((m) => m.id === t.mark), n = m && g.querySelector(`[data-mark="${m.id}"]`);
+      if (!m) continue;
+      if (n) n.classList.add('sh-away');
+      paint({ ...m, points: t.points || m.points.map((q) => [q[0] + t.by[0], q[1] + t.by[1]]) }, lg);
+    }
+    for (const o of people.values()) if (o.now.at && o.now.page === sheet.page) {
+      const n = el('g', { transform: `translate(${o.now.at[0]} ${o.now.at[1]}) scale(${1 / z})` }, lg);
+      el('path', { d: 'M0 0L0 15L4 11.5L10 11Z', fill: o.color, stroke: '#fff', 'stroke-width': 1.2 }, n);
+      const back = el('rect', { x: 10, y: 13, height: 16, rx: 4, fill: o.color }, n), t = el('text', { x: 15, y: 25, 'font-size': 11, fill: '#fff', 'font-family': 'Arial, sans-serif', 'font-weight': 600 }, n);
+      t.textContent = o.name; back.setAttribute('width', t.getComputedTextLength() + 10);
+    }
   }
 
   // ---- pointer ----
@@ -169,19 +243,22 @@ window.sesSheet = (() => {
       return start(e, m && m.can ? { m, from: p, points: m.points } : { pan: [e.clientX - tx, e.clientY - ty] });
     }
     const free = tool === 'pen' || tool === 'highlight';
+    strokes++;
     draft = { kind: { area: 'cloud', line: 'dimension' }[tool] || tool, points: free ? [p] : [p, p], text: '', color: tool === 'highlight' ? '#fdd835' : tool === 'area' || tool === 'line' ? '#2f6fed' : color, width: kindOf[tool] || 1.5 };
     start(e, { free, from: p });
   }
   function start(e, d) { drag = d; drag.pid = e.pointerId; e.preventDefault(); host.classList.toggle('panning', !!d.pan); }
   function moved(e) {
+    const over = host.contains(e.target) || (drag && !drag.pan) ? at(e) : null;
+    if (over || mouse) { mouse = over; tell(); }
     if (!drag || e.pointerId !== drag.pid) return;
     e.preventDefault();
-    if (drag.pan) { tx = e.clientX - drag.pan[0]; ty = e.clientY - drag.pan[1]; return move(); }
+    if (drag.pan) { steer(); tx = e.clientX - drag.pan[0]; ty = e.clientY - drag.pan[1]; return move(); }
     const p = at(e);
     if (drag.m) {
       const dx = p[0] - drag.from[0], dy = p[1] - drag.from[1];
       if (!drag.going && Math.hypot(dx, dy) * z < 3) return;
-      drag.going = true;
+      drag.going = true; drag.by = [r2(dx), r2(dy)];
       drag.points = drag.grip === undefined ? drag.m.points.map((q) => [r2(q[0] + dx), r2(q[1] + dy)]) : drag.m.points.map((q, i) => i === drag.grip ? p : q);
       return move();
     }
@@ -199,7 +276,7 @@ window.sesSheet = (() => {
   }
   function up(e) {
     if (!drag || e.pointerId !== drag.pid) return;
-    const d = drag; host.classList.remove('panning');
+    const d = drag; host.classList.remove('panning'); tell();
     if (d.pan) { drag = null; return; }
     if (e.type === 'pointercancel') { drag = null; draft = null; return draw(); }
     if (d.m) {
@@ -217,34 +294,36 @@ window.sesSheet = (() => {
   function key(e) {
     const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
     const say = ctrl && k === 'z' ? (e.shiftKey ? 'redo' : 'undo') : ctrl && k === 'y' ? 'redo' : k === 'delete' || k === 'backspace' ? 'remove' : k === 'escape' ? 'escape' : null;
-    if (say === 'escape') { drag = null; draft = null; draw(); }
+    if (say === 'escape') { drag = null; draft = null; draw(); tell(); }
     if (say) { e.preventDefault(); e.stopPropagation(); return send({ t: 'key', key: say }); }
-    if (!ctrl && k === 'f') fit();
+    if (!ctrl && k === 'f') { steer(); fit(); }
   }
 
   return {
     // Calls can arrive out of order: one that sets something is dropped
     // when a later one has already set it.
     take(call, turn, args) {
-      if (['page', 'marks', 'views', 'tool', 'pick'].includes(call)) { if (turn < (latest[call] || 0)) return; latest[call] = turn; }
+      if (['page', 'marks', 'views', 'tool', 'pick', 'follow'].includes(call)) { if (turn < (latest[call] || 0)) return; latest[call] = turn; }
       this[call](...args);
     },
     open(id, to) {
       send = to; host = document.getElementById(id); host.replaceChildren();
       tiles = new Map(); asked = 0; sheet = null; marks = []; known = new Map(); picked = null; draft = drag = null; given = null; latest = {};
+      people = new Map(); ghosts = []; follow = mouse = null; telling = told = 0;
       world = document.createElement('div'); world.className = 'sh-world'; host.appendChild(world);
-      svg = el('svg', { class: 'sh-over' }, host); g = el('g', {}, svg);
+      svg = el('svg', { class: 'sh-over' }, host); g = el('g', {}, svg); lg = el('g', { class: 'sh-live' }, svg);
       host.addEventListener('pointerdown', down);
       host.addEventListener('keydown', key);
       host.addEventListener('contextmenu', (e) => e.preventDefault());
-      host.addEventListener('wheel', (e) => { e.preventDefault(); const b = host.getBoundingClientRect(); zoom(Math.exp(-Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 40 : e.deltaY)) * 0.002), e.clientX - b.left, e.clientY - b.top); }, { passive: false });
+      host.addEventListener('wheel', (e) => { e.preventDefault(); steer(); const b = host.getBoundingClientRect(); zoom(Math.exp(-Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 40 : e.deltaY)) * 0.002), e.clientX - b.left, e.clientY - b.top); }, { passive: false });
       // On the window: the webview loses moves over an SVG's children.
       const here = host, on = (n, f) => { const h = (e) => { if (!here.isConnected) return window.removeEventListener(n, h, true); f(e); }; window.addEventListener(n, h, true); };
       on('pointermove', moved); on('pointerup', up); on('pointercancel', up);
       new ResizeObserver(() => move()).observe(host);
       send({ t: 'ready' });
     },
-    page(s) { sheet = s; world.replaceChildren(); world.style.width = s.w + 'px'; world.style.height = s.h + 'px'; tiles = new Map(); asked = 0; marks = []; known = new Map(); primed = false; draft = drag = null; if (given) this.marks(...given); fit(); },
+    page(s) { sheet = s; world.replaceChildren(); world.style.width = s.w + 'px'; world.style.height = s.h + 'px'; tiles = new Map(); asked = 0; marks = []; known = new Map(); primed = false; draft = drag = null; ghosts = []; mouse = null; if (given) this.marks(...given); fit(); look(); tell(); },
+    live, follow(key) { follow = key; look(); },
     // `loaded`: these are the page's marks, not just this person's own.
     marks(page, list, loaded) {
       given = [page, list, loaded];
@@ -252,6 +331,8 @@ window.sesSheet = (() => {
       const till = Date.now() + 4000, old = known;
       known = new Map(list.map((m) => { const k = m.id + ':' + m.rev; return [k, old.has(k) ? old.get(k) : primed && m.news ? till : 0]; }));
       primed = primed || loaded;
+      // The finished mark is here: its ghost has done its work.
+      ghosts = ghosts.filter((o) => { const d = o.now.doing, t = target(d); return !list.some((m) => !old.has(m.id + ':' + m.rev) && m.news === o.name && (t ? m.id === t.mark : m.kind === d.draw.kind)); });
       marks = list; draw();
     },
     views(v) { views = v; draw(); },
@@ -259,6 +340,7 @@ window.sesSheet = (() => {
     pick(id) { picked = id; draw(); },
     says(w) { words = w; if (draft && draft.kind === 'dimension') { draft.label = w; draw(); } },
     show(id) {
+      steer();
       const m = marks.find((m) => m.id === id); if (!m) return;
       const xs = m.points.map((p) => p[0]), ys = m.points.map((p) => p[1]);
       const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
@@ -266,6 +348,6 @@ window.sesSheet = (() => {
       tx = host.clientWidth / 2 - (Math.min(...xs) + w / 2) * z; ty = host.clientHeight / 2 - (Math.min(...ys) + h / 2) * z;
       picked = id; move();
     },
-    zoom(f) { zoom(f, host.clientWidth / 2, host.clientHeight / 2); }, fit, tile,
+    zoom(f) { steer(); zoom(f, host.clientWidth / 2, host.clientHeight / 2); }, fit() { steer(); fit(); }, tile,
   };
 })();

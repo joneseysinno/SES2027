@@ -87,6 +87,11 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
       tab on the right edge. Do not stack those pages. Write the input
       `Page` first: the stage keeps document order, so it is on the left.
       Do not add a third page beside them (a picker is a pod).
+    * Never write a color in a screen's CSS: the sheets are dark like the 3D
+      window, other suites are light, and both come from the names at the top
+      of `ses.css` (`var(--card)`, `var(--field)`, `var(--ok)`). A picture is
+      white paper and sets its own background. See
+      [ADR 0216](docs/decisions/0216-the-sheets-look-like-the-3d-window.md).
     See [ADR 0030](docs/decisions/0030-analysis-sheet-layout.md),
     [ADR 0055](docs/decisions/0055-stage-pages-side-by-side-or-a-right-tab.md) and
     [ADR 0062](docs/decisions/0062-dropdowns-used-by-tree-and-stage-order.md).
@@ -194,6 +199,8 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  A document has editions, and a project's copy (a filing) is fixed to one
  ([ADR 0203](docs/decisions/0203-editions-and-project-copies.md)): name the
  edition, not the document, for anything that depends on what the file says.
+ Files that only work together are one edition, a set
+ ([ADR 0214](docs/decisions/0214-an-edition-can-be-a-set-of-files.md)).
  Tags on the filing and on the document filter a project's list. Sizing reads
  catalog values linked to the edition, and opens the original only when
  someone asks. See

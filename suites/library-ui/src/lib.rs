@@ -2,6 +2,7 @@
 
 mod editions;
 mod files;
+mod pick;
 mod library;
 mod outbox;
 mod sheet;

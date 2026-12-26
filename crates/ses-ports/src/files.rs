@@ -26,8 +26,8 @@ pub struct KeptFile {
 pub trait ProjectFiles: Send + Sync {
     /// Keep `bytes` as `filename` on `project`, with `tags` on both the
     /// document and the project's filing. The same bytes kept twice are
-    /// one document.
-    fn keep(&self, p: &Principal, project: NodeRef, filename: &str, media: &str, tags: &[String], bytes: Vec<u8>) -> SesResult<KeptFile>;
+    /// one document. Its type is read from the bytes.
+    fn keep(&self, p: &Principal, project: NodeRef, filename: &str, tags: &[String], bytes: Vec<u8>) -> SesResult<KeptFile>;
 
     /// The bytes of a file kept on `project`. `file` is an edition here and
     /// below. A document is read as its first edition, which is the only one
@@ -57,7 +57,7 @@ pub struct FileAbout {
 pub struct NoFiles;
 
 impl ProjectFiles for NoFiles {
-    fn keep(&self, _: &Principal, _: NodeRef, _: &str, _: &str, _: &[String], _: Vec<u8>) -> SesResult<KeptFile> {
+    fn keep(&self, _: &Principal, _: NodeRef, _: &str, _: &[String], _: Vec<u8>) -> SesResult<KeptFile> {
         Err(SesError::NotFound("There is no file library on this server.".into()))
     }
     fn bytes(&self, _: &Principal, _: NodeRef, _: NodeRef) -> SesResult<Vec<u8>> {
