@@ -12,6 +12,7 @@ pub mod photo;
 pub mod picture;
 pub mod plan;
 pub mod raster;
+pub mod reissue;
 pub mod sample;
 mod sketch;
 pub mod structural;

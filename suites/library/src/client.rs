@@ -133,6 +133,12 @@ pub fn review(filing: impl Display, edition: impl Display) -> String {
     format!("{BASE}/files/{filing}/review?edition={edition}")
 }
 
+/// Marks on earlier issues that are not on this one: `Behind`; post a
+/// `Carry` to bring them.
+pub fn forward(filing: impl Display, edition: impl Display) -> String {
+    format!("{BASE}/files/{filing}/forward?edition={edition}")
+}
+
 /// How many marks each marked page of an edition has.
 pub fn mark_counts(filing: impl Display, edition: impl Display) -> String {
     format!("{BASE}/files/{filing}/marks?edition={edition}")

@@ -134,6 +134,9 @@ pub mod kinds {
     /// Mark (tail) — person who should deal with it, if anyone. Moved in the
     /// same commit as a version of the mark.
     pub const MARK_FOR: &str = "mark.for";
+    /// Mark (tail) — before: the mark on an earlier edition it was carried
+    /// forward from. That one stays as it was.
+    pub const MARK_FROM: &str = "mark.from";
     /// Reply (tail) — mark — filing — edition. Attribute `page`.
     pub const REPLY_ON: &str = "reply.on";
     /// Reply (tail) — person who wrote it.

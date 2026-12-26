@@ -4,6 +4,7 @@
 //! stroke becomes. Every finished mark goes into the [`outbox`](crate::outbox)
 //! at once. Other people's arrive by the change feed, as every document does.
 
+mod forward;
 mod history;
 mod in_pdf;
 mod live;
@@ -32,6 +33,7 @@ use suite_library::scale::{label, length};
 use suite_library::symbol::{Kept, Placed, Sketch, Symbols, make};
 
 use crate::outbox::{Outbox, Sheet, Standing, use_outbox};
+use forward::ForwardBar;
 use history::{History, Removed};
 use in_pdf::{InPdfBar, SaveMarked};
 use live::{OthersBar, use_together};
@@ -582,6 +584,7 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
                 Banner { tone: Tone::Bad, message }
             }
             InPdfBar { filing, edition, can_work, on_page: move |p| turn_to(p) }
+            ForwardBar { filing, edition, pages: sheets.pages.len() as u32, fresh: set.rows.is_empty(), can_work, filter, on_page: move |p| turn_to(p) }
             div { class: "sh-tools", style: if making.read().is_some() { "visibility: hidden" },
                 Button { small: true, primary: shown_with == Tool::Select, onclick: move |_| tool.set(Tool::Select), "Select" }
                 if can_work {
@@ -729,6 +732,15 @@ fn MarkPanel(mark: MarkDto, known: Symbols, problem: Option<String>, filing: Nod
                 p { class: "muted", "Drawn by {in_pdf::drew(came)} · {stamp(mark.made_ms)}. Brought in from the PDF by " PersonName { id: mark.author } "." }
             } else {
                 p { class: "muted", "Drawn by " PersonName { id: mark.author } " · {stamp(mark.made_ms)}" }
+            }
+            if let Some(from) = &mark.carried { p { class: "muted", "Carried forward from {from}." } }
+            if mark.fit != Fit::Fits {
+                div { class: "sh-fit",
+                    p { {mark.fit.says()} if can_change { " Move it if it belongs elsewhere." } }
+                    if can_change {
+                        Button { small: true, onclick: move |_| on_edit.call(MarkEdit { fit: Some(Fit::Fits), ..Default::default() }), "It still fits" }
+                    }
+                }
             }
             if can_change {
                 if let Some(placed) = mark.shape.symbol.clone() {
