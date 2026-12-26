@@ -257,7 +257,7 @@ pub struct WoodBeamInput {
     #[serde(default)]
     pub kept: bool,
     /// The species, grade, glulam and LVL are the project's, or this
-    /// sheet's own (ADR 0220).
+    /// sheet's own (ADR 0222).
     #[serde(default = "StockFrom::sheet")]
     pub wood_from: StockFrom,
     /// Plies (sawn and SCL).

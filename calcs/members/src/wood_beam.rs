@@ -130,7 +130,7 @@ impl Method for WoodBeamCalc {
         // support (ADR 0148). A beam with no wind load checks to the same
         // numbers.
         // 7.1.0 (2026-12-26): the species, grade, glulam and LVL may follow
-        // the project's (ADR 0220). A sheet saved before keeps its own.
+        // the project's (ADR 0222). A sheet saved before keeps its own.
         MethodVersion::new(7, 1, 0)
     }
 
@@ -192,7 +192,7 @@ impl Method for WoodBeamCalc {
         serde_json::to_value(WoodBeamInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
-    /// The project's wood, on a sheet that follows it (ADR 0220).
+    /// The project's wood, on a sheet that follows it (ADR 0222).
     fn from_project(&self, inputs: Inputs<'_>) -> Option<Value> {
         crate::with_project_stock(&inputs, WoodBeamInput::with_stock)
     }

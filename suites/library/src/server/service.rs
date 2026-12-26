@@ -17,9 +17,10 @@ use ses_ports::{
 
 use super::editions::{Edition, Label, fix, load};
 use super::live::Rooms;
-use super::store::{self, BlobNode, DocNode, EditionNode, FilingNode, ProductNode, UseNode, ValueNode};
+use super::store::{self, BlobNode, DocNode, FilingNode, PartNode, ProductNode, Stored, UseNode, ValueNode};
 use super::tiles::TileCache;
 use crate::dto::*;
+use crate::filetype;
 use crate::filter::{query_matches, tags_match};
 use crate::kinds;
 
@@ -36,6 +37,9 @@ pub enum Incoming {
     Bytes(Vec<u8>),
     /// Sent in pieces before, with [`LibraryService::append_transfer`].
     Transfer(UploadId),
+    /// Several files that only work together, sent in pieces before: where
+    /// each sits, and its upload. The main one is first.
+    Set(Vec<(String, UploadId)>),
 }
 
 impl From<Vec<u8>> for Incoming {
@@ -98,17 +102,48 @@ impl LibraryService {
     /// yet, so a stop here leaves a file nobody uses and loses nothing.
     /// Never call this with the graph's command lock held: a large file
     /// would hold up everybody's saves.
-    pub(super) fn store_bytes(&self, p: &Principal, from: Incoming) -> SesResult<StoredBlob> {
-        match from {
+    pub(super) fn store_bytes(&self, p: &Principal, filename: &str, from: Incoming) -> SesResult<Stored> {
+        let main = match from {
             Incoming::Bytes(bytes) => {
                 store::check_size(bytes.len() as u64).map_err(invalid)?;
-                self.blobs.put(&p.person.to_string(), &bytes)
+                self.blobs.put(&p.person.to_string(), &bytes)?
             }
-            Incoming::Transfer(id) => {
-                self.transfer(p, id)?;
-                self.blobs.finish(id)
+            Incoming::Transfer(id) => self.finish_transfer(p, id)?,
+            Incoming::Set(files) => return self.store_set(p, &files),
+        };
+        Ok(Stored { media: self.type_of(filename, &main)?, main, set: Vec::new() })
+    }
+
+    fn store_set(&self, p: &Principal, files: &[(String, UploadId)]) -> SesResult<Stored> {
+        let paths = store::clean_paths(files.iter().map(|(path, _)| path.as_str())).map_err(invalid)?;
+        // All that can be refused before any upload is used up.
+        for (path, (_, id)) in paths.iter().zip(files) {
+            let state = self.transfer(p, *id)?;
+            if state.held != state.size {
+                return Err(SesError::Conflict(format!("{path} has not arrived whole")));
             }
         }
+        let mut set = Vec::with_capacity(paths.len());
+        for (path, (_, id)) in paths.into_iter().zip(files) {
+            let blob = self.finish_transfer(p, *id)?;
+            set.push(PartNode { media: self.type_of(&path, &blob)?, path, byte_len: blob.size, sha256: blob.hash.to_string() });
+        }
+        let main = set.first().ok_or_else(|| invalid("Choose a file".into()))?;
+        let (sha256, size, media) = (main.sha256.clone(), main.byte_len, main.media.clone());
+        // A set of one is a file.
+        Stored::of(&sha256, size, &media, &(set.len() > 1).then_some(set))
+    }
+
+    fn finish_transfer(&self, p: &Principal, id: UploadId) -> SesResult<StoredBlob> {
+        self.transfer(p, id)?;
+        self.blobs.finish(id)
+    }
+
+    /// The media type, read from the stored file.
+    fn type_of(&self, filename: &str, blob: &StoredBlob) -> SesResult<String> {
+        let head = self.blobs.read(&blob.hash, 0, filetype::HEAD)?;
+        let tail = self.blobs.read(&blob.hash, blob.size.saturating_sub(filetype::TAIL), filetype::TAIL)?;
+        Ok(filetype::detect(filename, &head, &tail).to_string())
     }
 
     pub fn upload_to_project(
@@ -132,7 +167,7 @@ impl LibraryService {
         let named = Named::of(meta)?;
         store::tags_of(&meta.file_tags).map_err(invalid)?;
         store::clean_note(&meta.note).map_err(invalid)?;
-        let stored = self.store_bytes(p, from)?;
+        let stored = self.store_bytes(p, &named.label.filename, from)?;
         let _lock = self.graph.command();
         let edition = self.ensure_doc(p, project, named, stored)?;
         let id = self.write_filing(project, &edition, &meta.file_tags, &meta.note, None)?;
@@ -148,7 +183,7 @@ impl LibraryService {
     ) -> SesResult<DocDto> {
         keeper(p)?;
         let named = Named::of(meta)?;
-        let stored = self.store_bytes(p, from.into())?;
+        let stored = self.store_bytes(p, &named.label.filename, from.into())?;
         let _lock = self.graph.command();
         let edition = self.ensure_shared(p, named, stored)?;
         self.doc_dto(p, edition.doc)
@@ -204,7 +239,7 @@ impl LibraryService {
             let hay = format!(
                 "{} {} {} {} {}",
                 file.doc.title,
-                file.edition.filename,
+                file.edition.names(),
                 file.note,
                 file.doc.tags.join(" "),
                 file.tags.join(" ")
@@ -280,7 +315,7 @@ impl LibraryService {
                 continue;
             }
             let doc = self.doc_from(p, id, &node)?;
-            let hay = format!("{} {} {}", doc.title, doc.edition.filename, doc.tags.join(" "));
+            let hay = format!("{} {} {}", doc.title, doc.edition.names(), doc.tags.join(" "));
             if query_matches(&hay, query) {
                 out.push(doc);
             }
@@ -329,16 +364,25 @@ impl LibraryService {
     /// A stored file, to be read in parts with [`Self::read_part`]. `id` is
     /// an edition, a document (its latest edition), or an offer.
     pub fn open(&self, p: &Principal, id: NodeRef) -> SesResult<OpenFile> {
-        if id.space == spaces::LIBRARY_OFFER.id {
-            let offer = self.require_offer(p, id)?;
-            return self.opened(offer.filename, offer.media, offer.sha256, offer.byte_len);
-        }
-        self.open_edition(self.edition_for(p, id)?)
+        self.open_part(p, id, 0)
     }
 
-    fn open_edition(&self, edition: Edition) -> SesResult<OpenFile> {
-        let EditionNode { filename, media, sha256, byte_len, .. } = edition.node;
-        self.opened(filename, media, sha256, byte_len)
+    /// File `n` of a set, counted as [`EditionDto::set`] lists them. The
+    /// main file is 0, also of a single file.
+    pub fn open_part(&self, p: &Principal, id: NodeRef, n: usize) -> SesResult<OpenFile> {
+        let (filename, media, sha256, size, set) = if id.space == spaces::LIBRARY_OFFER.id {
+            let o = self.require_offer(p, id)?;
+            (o.filename, o.media, o.sha256, o.byte_len, o.set)
+        } else {
+            let e = self.edition_for(p, id)?.node;
+            (e.filename, e.media, e.sha256, e.byte_len, e.set)
+        };
+        if n == 0 {
+            return self.opened(filename, media, sha256, size);
+        }
+        let part = set.unwrap_or_default().into_iter().nth(n).ok_or_else(|| SesError::NotFound("No such file in this set".into()))?;
+        let name = part.path.rsplit('/').next().unwrap_or_default().to_string();
+        self.opened(name, part.media, part.sha256, part.byte_len)
     }
 
     fn opened(&self, filename: String, media: String, sha256: String, size: u64) -> SesResult<OpenFile> {
@@ -546,30 +590,37 @@ impl LibraryService {
         Ok(())
     }
 
-    /// The step that records a stored file, unless it is recorded.
-    pub(super) fn blob_op(&self, media: &str, stored: StoredBlob) -> SesResult<Option<Op>> {
-        let sha256 = stored.hash.to_string();
-        let id = store::blob_id(&sha256);
-        if self.graph.version(&id)? != 0 {
-            return Ok(None);
+    /// The steps that record stored files, for those not recorded.
+    pub(super) fn blob_ops(&self, stored: &Stored) -> SesResult<Vec<Op>> {
+        let mut ops = Vec::new();
+        for (sha256, media, size) in stored.files() {
+            let id = store::blob_id(&sha256);
+            if self.graph.version(&id)? == 0 {
+                ops.push(Op::put_record(id, &BlobNode { sha256, media, bytes: None, size: Some(size) })?);
+            }
         }
-        Ok(Some(Op::put_record(id, &BlobNode { sha256, media: media.into(), bytes: None, size: Some(stored.size) })?))
+        Ok(ops)
     }
 
-    /// The editions that are this very file.
-    fn editions_with(&self, sha256: &str) -> SesResult<Vec<Edition>> {
+    /// The editions that are this very file, or this very set. One that only
+    /// holds the file in a set is something else.
+    fn editions_with(&self, stored: &Stored) -> SesResult<Vec<Edition>> {
+        let key = stored.key();
         let mut out = Vec::new();
-        for edge in self.graph.edges_at(&store::blob_id(sha256), Some(kinds::EDITION_STORES))? {
+        for edge in self.graph.edges_at(&store::blob_id(&stored.sha256()), Some(kinds::EDITION_STORES))? {
             if let Some(id) = edge.role("edition") {
-                out.push(load(self.graph.as_ref(), id)?);
+                let edition = load(self.graph.as_ref(), id)?;
+                if edition.node.key() == key {
+                    out.push(edition);
+                }
             }
         }
         Ok(out)
     }
 
     /// The edition in the shared library that is this very file.
-    pub(super) fn shared_edition(&self, sha256: &str) -> SesResult<Option<Edition>> {
-        for edition in self.editions_with(sha256)? {
+    pub(super) fn shared_edition(&self, stored: &Stored) -> SesResult<Option<Edition>> {
+        for edition in self.editions_with(stored)? {
             if edition.project.is_none() && self.load_doc(edition.doc)?.shared {
                 return Ok(Some(edition));
             }
@@ -581,9 +632,9 @@ impl LibraryService {
     /// or a new document of the project. Another project that keeps the same
     /// file to itself is not heard of: that is its own document. Quick: the
     /// bytes are in the store already.
-    fn ensure_doc(&self, p: &Principal, project: NodeRef, named: Named, stored: StoredBlob) -> SesResult<Edition> {
-        let sha256 = stored.hash.to_string();
-        for edition in self.editions_with(&sha256)? {
+    fn ensure_doc(&self, p: &Principal, project: NodeRef, named: Named, stored: Stored) -> SesResult<Edition> {
+        let key = stored.key();
+        for edition in self.editions_with(&stored)? {
             let here = edition.project.is_none_or(|own| own == project);
             if here && self.graph.version(&store::filing_id(project, edition.doc))? != 0 {
                 if named.shared && !self.load_doc(edition.doc)?.shared {
@@ -595,20 +646,20 @@ impl LibraryService {
         if named.shared {
             return self.ensure_shared(p, named, stored);
         }
-        if let Some(shared) = self.shared_edition(&sha256)? {
+        if let Some(shared) = self.shared_edition(&stored)? {
             return Ok(shared);
         }
-        let id = store::doc_id(Some(project), &sha256, 0);
+        let id = store::doc_id(Some(project), &key, 0);
         if self.graph.version(&id)? != 0 {
             // Taken off the project before, and back now.
-            return load(self.graph.as_ref(), store::edition_id(id, None, &sha256));
+            return load(self.graph.as_ref(), store::edition_id(id, None, &key));
         }
         let Named { title, tags, label, .. } = named;
         self.create_doc(p, id, title, tags, false, label, stored)
     }
 
-    fn ensure_shared(&self, p: &Principal, named: Named, stored: StoredBlob) -> SesResult<Edition> {
-        if let Some(shared) = self.shared_edition(&stored.hash.to_string())? {
+    fn ensure_shared(&self, p: &Principal, named: Named, stored: Stored) -> SesResult<Edition> {
+        if let Some(shared) = self.shared_edition(&stored)? {
             return Ok(shared);
         }
         let (edition, ops) = self.office_doc(p, named.title, named.tags, named.label, stored)?;
@@ -617,19 +668,19 @@ impl LibraryService {
     }
 
     /// The steps that make a shared document, and its edition.
-    pub(super) fn office_doc(&self, p: &Principal, title: String, tags: Vec<String>, label: Label, stored: StoredBlob) -> SesResult<(NodeRef, Vec<Op>)> {
-        let sha256 = stored.hash.to_string();
+    pub(super) fn office_doc(&self, p: &Principal, title: String, tags: Vec<String>, label: Label, stored: Stored) -> SesResult<(NodeRef, Vec<Op>)> {
+        let key = stored.key();
         let mut n = 0;
-        while self.graph.version(&store::doc_id(None, &sha256, n))? != 0 {
+        while self.graph.version(&store::doc_id(None, &key, n))? != 0 {
             n += 1;
         }
-        let node = first_node(title, tags, true, &label, stored);
-        self.doc_ops(p, store::doc_id(None, &sha256, n), &node, label, stored)
+        let node = first_node(title, tags, true, &label, &stored);
+        self.doc_ops(p, store::doc_id(None, &key, n), &node, label, stored)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create_doc(&self, p: &Principal, id: NodeRef, title: String, tags: Vec<String>, shared: bool, label: Label, stored: StoredBlob) -> SesResult<Edition> {
-        let node = first_node(title, tags, shared, &label, stored);
+    fn create_doc(&self, p: &Principal, id: NodeRef, title: String, tags: Vec<String>, shared: bool, label: Label, stored: Stored) -> SesResult<Edition> {
+        let node = first_node(title, tags, shared, &label, &stored);
         let (edition, ops) = self.doc_ops(p, id, &node, label, stored)?;
         self.graph.apply(ops)?;
         load(self.graph.as_ref(), edition)
@@ -1101,13 +1152,13 @@ fn keeper(p: &Principal) -> SesResult<()> {
     Err(SesError::Forbidden("Only a library keeper can change the shared library. Offer the file instead.".into()))
 }
 
-fn first_node(title: String, tags: Vec<String>, shared: bool, label: &Label, stored: StoredBlob) -> DocNode {
+fn first_node(title: String, tags: Vec<String>, shared: bool, label: &Label, stored: &Stored) -> DocNode {
     DocNode {
         title,
         filename: label.filename.clone(),
-        media: label.media.clone(),
-        byte_len: stored.size,
-        sha256: stored.hash.to_string(),
+        media: stored.media.clone(),
+        byte_len: stored.main.size,
+        sha256: stored.sha256(),
         shared,
         tags,
         added_at: now_ms(),
@@ -1124,7 +1175,7 @@ struct Named {
 
 impl Named {
     fn of(meta: &UploadMeta) -> SesResult<Self> {
-        let label = Label::of(&meta.edition, &meta.issued, &meta.filename, &meta.media)?;
+        let label = Label::of(&meta.edition, &meta.issued, &meta.filename)?;
         Ok(Self {
             title: store::clean_title(&meta.title, &label.filename).map_err(invalid)?,
             tags: store::tags_of(&meta.tags).map_err(invalid)?,
@@ -1154,7 +1205,6 @@ impl ses_ports::ProjectFiles for LibraryService {
         p: &Principal,
         project: NodeRef,
         filename: &str,
-        media: &str,
         tags: &[String],
         bytes: Vec<u8>,
     ) -> SesResult<ses_ports::KeptFile> {
@@ -1162,7 +1212,6 @@ impl ses_ports::ProjectFiles for LibraryService {
         let meta = UploadMeta {
             filename: filename.to_string(),
             title: String::new(),
-            media: media.to_string(),
             shared: false,
             tags: tags.clone(),
             file_tags: tags,

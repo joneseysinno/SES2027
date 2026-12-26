@@ -1,5 +1,5 @@
 //! The office's defaults: one record everyone in the office shares, and the
-//! copy each project was started with (ADR 0220).
+//! copy each project was started with (ADR 0222).
 
 use ses_criteria::OfficeDefaults;
 use ses_ports::cbor::Keyed;

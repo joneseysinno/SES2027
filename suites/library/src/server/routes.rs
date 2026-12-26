@@ -93,8 +93,6 @@ struct UploadQuery {
     #[serde(default)]
     title: String,
     #[serde(default)]
-    media: String,
-    #[serde(default)]
     shared: bool,
     #[serde(default)]
     tags: String,
@@ -111,13 +109,19 @@ struct UploadQuery {
 /// How the bytes of a request come.
 #[derive(Deserialize)]
 struct Sent {
-    /// They came in pieces before; the body is empty.
+    /// They came in pieces before; the body is empty. `set`: several files
+    /// did, and the body lists them as [`SentFile`]s.
     transfer: Option<String>,
 }
 
 impl Sent {
     fn incoming(&self, body: Bytes) -> Result<Incoming, SesError> {
         match &self.transfer {
+            Some(set) if set == "set" => {
+                let files: Vec<SentFile> = serde_json::from_slice(&body).map_err(|e| SesError::Invalid(format!("The list of files cannot be read: {e}")))?;
+                let files = files.into_iter().map(|f| Ok((f.path, f.transfer.parse()?)));
+                Ok(Incoming::Set(files.collect::<Result<_, SesError>>()?))
+            }
             Some(id) => Ok(Incoming::Transfer(id.parse()?)),
             None => Ok(Incoming::Bytes(body.to_vec())),
         }
@@ -129,7 +133,6 @@ impl UploadQuery {
         UploadMeta {
             filename: self.filename.clone(),
             title: self.title.clone(),
-            media: self.media.clone(),
             shared: self.shared,
             tags: self.tags.clone(),
             file_tags: self.file_tags.clone(),
@@ -180,13 +183,21 @@ async fn update_doc(
     blocking(s, move |svc| svc.update_doc(&p, id, version, &body)).await
 }
 
+/// Which file of a set. Left out: the main one.
+#[derive(Deserialize)]
+struct WhichPart {
+    #[serde(default)]
+    part: usize,
+}
+
 async fn open_file(
     State(s): S,
     Extension(p): Who,
     Path(id): Path<NodeRef>,
+    Query(which): Query<WhichPart>,
     asked: HeaderMap,
 ) -> Result<Response, SesError> {
-    let file = blocking_raw(s.clone(), move |svc| svc.open(&p, id)).await?;
+    let file = blocking_raw(s.clone(), move |svc| svc.open_part(&p, id, which.part)).await?;
     // The bytes under one hash never change, so the hash is the tag.
     let tag = format!("\"{}\"", file.sha256);
     let (status, part) = match range::wanted(&asked, &tag, file.size) {
@@ -204,8 +215,7 @@ async fn open_file(
         .status(status)
         .header(header::CONTENT_TYPE, &file.media)
         .header(header::CONTENT_DISPOSITION, store::disposition(&file.filename))
-        // The type is what the uploader said. A browser must not guess
-        // another and run it.
+        // A browser must not guess another type and run it.
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::ETAG, tag)

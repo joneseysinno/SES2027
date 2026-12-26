@@ -1,4 +1,4 @@
-# 0220 The office sets what projects start with
+# 0222 The office sets what projects start with
 
 Status: Proposed 2026-12-26 (aj, on default wood grades: "DF No. 2", then "Can we build these grades and such in a preference that office sets", and on what else belongs there, "Everything that makes sense.")
 

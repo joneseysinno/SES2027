@@ -269,7 +269,7 @@ pub struct MaterialCriteria {
     /// presumptive value (clay and silt); use the geotech report when there is one.
     #[serde(default = "q_default")]
     pub soil_bearing_psf: f64,
-    /// Sawn lumber, glulam and LVL the member sheets take (ADR 0220).
+    /// Sawn lumber, glulam and LVL the member sheets take (ADR 0222).
     #[serde(default)]
     pub wood: ses_wood::WoodStock,
 }

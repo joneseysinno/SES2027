@@ -87,7 +87,7 @@ impl Method for WoodColumnCalc {
         // combination for its duration, not the heaviest; uplift adds the
         // wind's bending; the post base and the nailing are chosen
         // (ADR 0157).
-        // 4.1.0 (2026-12-26): the lumber may follow the project's (ADR 0220).
+        // 4.1.0 (2026-12-26): the lumber may follow the project's (ADR 0222).
         MethodVersion::new(4, 1, 0)
     }
 
@@ -121,7 +121,7 @@ impl Method for WoodColumnCalc {
         ses_calc::schema::set(input, path, value)
     }
 
-    /// The project's wood, on a sheet that follows it (ADR 0220).
+    /// The project's wood, on a sheet that follows it (ADR 0222).
     fn from_project(&self, inputs: Inputs<'_>) -> Option<Value> {
         crate::with_project_stock(&inputs, WoodColumnInput::with_stock)
     }

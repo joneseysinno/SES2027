@@ -56,7 +56,7 @@ impl Method for WallStudCalc {
         // gains the shear line (ADR 0154).
         // 4.0.0 (2026-12-24): a blank SDS is missing, not zero, and it
         // follows the project's (ADR 0169).
-        // 4.1.0 (2026-12-26): the lumber may follow the project's (ADR 0220).
+        // 4.1.0 (2026-12-26): the lumber may follow the project's (ADR 0222).
         MethodVersion::new(4, 1, 0)
     }
 
@@ -106,7 +106,7 @@ impl Method for WallStudCalc {
         ses_calc::schema::set(input, path, value)
     }
 
-    /// The project's wood, on a sheet that follows it (ADR 0220).
+    /// The project's wood, on a sheet that follows it (ADR 0222).
     fn from_project(&self, inputs: Inputs<'_>) -> Option<Value> {
         crate::with_project_stock(&inputs, StudInput::with_stock)
     }

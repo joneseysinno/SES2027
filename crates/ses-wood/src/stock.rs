@@ -1,4 +1,4 @@
-//! The wood a project is framed with (ADR 0220): the species and grade of
+//! The wood a project is framed with (ADR 0222): the species and grade of
 //! its sawn lumber, its glulam and its LVL. A sheet takes them from the
 //! project until the engineer picks another on the sheet.
 

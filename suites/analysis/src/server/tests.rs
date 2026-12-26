@@ -2061,7 +2061,7 @@ fn the_missing_lateral_checks_start_once_for_wood_walls_only_and_say_they_have_n
     assert!(w.svc.start_lateral_checks(&eng, project).unwrap().sheets.is_empty(), "a second press starts nothing");
 }
 
-// --- the office's defaults (ADR 0220) ----------------------------------------
+// --- the office's defaults (ADR 0222) ----------------------------------------
 
 /// A project made the way the project suite makes one.
 fn started_project(w: &World, eng: &Principal) -> NodeRef {

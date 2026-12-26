@@ -1,4 +1,4 @@
-//! The office's defaults, and the copy each new project keeps (ADR 0220).
+//! The office's defaults, and the copy each new project keeps (ADR 0222).
 //!
 //! The analysis suite owns what the record says. The project suite only
 //! copies its bytes when it makes a project, so a later change to the

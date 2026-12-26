@@ -1532,7 +1532,7 @@ struct MemFiles {
 }
 
 impl ses_ports::ProjectFiles for MemFiles {
-    fn keep(&self, _: &Principal, _: NodeRef, filename: &str, _: &str, tags: &[String], bytes: Vec<u8>) -> ses_ports::SesResult<ses_ports::KeptFile> {
+    fn keep(&self, _: &Principal, _: NodeRef, filename: &str, tags: &[String], bytes: Vec<u8>) -> ses_ports::SesResult<ses_ports::KeptFile> {
         let mut k = self.kept.lock().unwrap();
         let doc = NodeRef::new(spaces::PERSON.id, 90_000 + k.len() as u128);
         k.push((doc, filename.into(), tags.to_vec(), bytes));

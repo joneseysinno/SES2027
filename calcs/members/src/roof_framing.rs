@@ -53,7 +53,7 @@ impl Method for RoofFramingCalc {
     fn version(&self) -> MethodVersion {
         // 2.0.0 (2026-12-24): a blank leeward surcharge is missing, not zero,
         // and its width follows the project's too (ADR 0169).
-        // 2.1.0 (2026-12-26): the lumber may follow the project's (ADR 0220).
+        // 2.1.0 (2026-12-26): the lumber may follow the project's (ADR 0222).
         MethodVersion::new(2, 1, 0)
     }
 
@@ -108,7 +108,7 @@ impl Method for RoofFramingCalc {
         serde_json::to_value(RoofInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
-    /// The project's wood, on a sheet that follows it (ADR 0220).
+    /// The project's wood, on a sheet that follows it (ADR 0222).
     fn from_project(&self, inputs: Inputs<'_>) -> Option<Value> {
         crate::with_project_stock(&inputs, RoofInput::with_stock)
     }

@@ -45,7 +45,7 @@ impl SuiteMeta for AnalysisSuite {
         if !principal.can_run_analysis() {
             items[0] = NavItem::new("Engineering", "/analysis");
         }
-        // Everyone may read them; an engineer sets them (ADR 0220).
+        // Everyone may read them; an engineer sets them (ADR 0222).
         items.push(NavItem::new("Office defaults", "/analysis/office"));
         items
     }

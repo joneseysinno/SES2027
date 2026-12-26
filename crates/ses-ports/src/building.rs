@@ -36,7 +36,7 @@ pub trait BuildingSource: Send + Sync {
     }
 
     /// The wood the project is framed with, as `ses_wood::WoodStock` JSON
-    /// (ADR 0220), or `None` for what SES starts with.
+    /// (ADR 0222), or `None` for what SES starts with.
     fn wood(&self, _project: NodeRef) -> SesResult<Option<serde_json::Value>> {
         Ok(None)
     }
