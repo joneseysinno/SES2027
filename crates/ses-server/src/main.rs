@@ -4,8 +4,21 @@ use ses_graph::GraphDb;
 use ses_server::config::Config;
 use tracing_subscriber::EnvFilter;
 
+/// Counts memory, so that a file's reader can be held to a limit. The server
+/// itself has none.
+#[global_allocator]
+static HEAP: cap::Cap<std::alloc::System> = cap::Cap::new(std::alloc::System, usize::MAX);
+
+fn main() {
+    // Before anything is set up: a file's reader is only that (ADR 0223).
+    if ses_file_read::serve(&HEAP) {
+        return;
+    }
+    start();
+}
+
 #[tokio::main]
-async fn main() {
+async fn start() {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env()
@@ -87,6 +100,7 @@ async fn run() -> Result<(), String> {
             .await
             .map_err(|e| e.to_string())??
     };
+    let derived = ses_server::files::derived_for(&blobs, &config)?;
     let app = ses_server::build(
         graph,
         Arc::new(blobs),
@@ -112,6 +126,19 @@ async fn run() -> Result<(), String> {
             }
             None => println!("First run: created administrator {}", boot.email),
         }
+    }
+
+    // A server that cannot read inside files still serves them.
+    let library = app.library.clone();
+    let reading = tokio::task::spawn_blocking(move || {
+        let program = std::env::current_exe().map_err(|e| e.to_string())?;
+        let reader = ses_file_read::Apart { program, limits: Default::default() };
+        library.read_files(Box::new(reader), Box::new(derived)).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if let Err(e) = reading {
+        tracing::warn!("search inside files is off: {e}");
     }
 
     let listener = tokio::net::TcpListener::bind(config.addr)

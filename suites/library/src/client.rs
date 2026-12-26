@@ -44,6 +44,17 @@ pub fn offers() -> String {
     format!("{BASE}/offers")
 }
 
+/// A small picture of an edition. There is one when `ReadDto::picture`.
+pub fn picture(edition: impl Display) -> String {
+    format!("{BASE}/editions/{edition}/picture")
+}
+
+/// Search inside the files of a project, or of the library: `SearchDto`.
+pub fn search(project: Option<NodeRef>, words: &str) -> String {
+    let at = project.map(|p| format!("/projects/{p}")).unwrap_or_default();
+    format!("{BASE}{at}/search?q={}", escape(words))
+}
+
 /// The pages of a PDF, an edition: `SheetsDto`.
 pub fn sheets(edition: impl Display) -> String {
     format!("{BASE}/editions/{edition}/sheets")

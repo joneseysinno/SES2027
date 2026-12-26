@@ -1107,3 +1107,130 @@ mod markup {
         assert_eq!(again.version, saved.version + 1, "still the same record");
     }
 }
+
+/// The world with its files read, in this process.
+fn reading_world() -> (World, Arc<LibraryService>) {
+    let w = world();
+    let library = Arc::new(LibraryService::new(w.graph.clone(), w.projects.clone(), w.blobs.clone()));
+    let derived = ses_blobs::LocalDerived::open(w._dir.path(), None).unwrap();
+    library.read_files(Box::new(ses_file_read::InPlace), Box::new(derived)).unwrap();
+    (w, library)
+}
+
+fn all_read(library: &LibraryService) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while library.left_to_read() > 0 {
+        assert!(std::time::Instant::now() < end, "the files were not read in time");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn titles(found: &SearchDto) -> Vec<&str> {
+    found.found.iter().map(|f| f.title.as_str()).collect()
+}
+
+#[test]
+fn a_search_finds_words_inside_files_and_shows_the_place() {
+    let (w, library) = reading_world();
+    let keeper = person(&w, "keeper", KEEPER);
+    let project = project(&w, &keeper, "25-001");
+    let add = |name: &str, text: &str| {
+        let meta = UploadMeta { filename: name.into(), ..Default::default() };
+        library.upload_to_project(&keeper, project, &meta, text.as_bytes().to_vec()).unwrap()
+    };
+    let far = add("far.txt", "The uplift of this hanger is allowable");
+    add("near.txt", "Table 3: allowable uplift 1165 lb");
+    add("none.txt", "Nothing about it");
+    all_read(&library);
+
+    let found = library.search(&keeper, Some(project), "Allowable UPLIFT").unwrap();
+    assert_eq!(titles(&found), ["near", "far"], "words that stand together come first");
+    let place = &found.found[0].places[0];
+    assert_eq!((place.page, place.before.as_str(), place.hit.as_str(), place.after.as_str()), (0, "Table 3: ", "allowable uplift", " 1165 lb"));
+    assert_eq!(found.found[1].filing, Some(far.filing));
+    assert_eq!((found.waiting, found.more), (0, false));
+    assert!(library.search(&keeper, Some(project), " , ").is_err());
+}
+
+#[test]
+fn a_search_tells_nobody_of_a_file_they_may_not_read() {
+    let (w, library) = reading_world();
+    let ann = person(&w, "ann", &[Role::Engineer]);
+    let hers = project(&w, &ann, "25-001");
+    let meta = UploadMeta { filename: "secret.txt".into(), ..Default::default() };
+    library.upload_to_project(&ann, hers, &meta, b"cantilever moment".to_vec()).unwrap();
+    all_read(&library);
+    assert_eq!(titles(&library.search(&ann, None, "cantilever").unwrap()), ["secret"]);
+    let other = person(&w, "eve", &[]);
+    assert!(library.search(&other, None, "cantilever").unwrap().found.is_empty());
+    assert!(library.search(&other, Some(hers), "cantilever").is_err());
+}
+
+#[test]
+fn a_project_is_searched_at_the_edition_it_is_at() {
+    let (w, library) = reading_world();
+    let keeper = person(&w, "keeper", KEEPER);
+    let project = project(&w, &keeper, "25-001");
+    let meta = UploadMeta { filename: "cat.txt".into(), shared: true, ..Default::default() };
+    let doc = library.upload_shared(&keeper, &meta, b"old hanger LUS28".to_vec()).unwrap();
+    library.copy_to_project(&keeper, project, &CopyTo { docs: vec![doc.id], ..Default::default() }).unwrap();
+    let next = NewEdition { filename: "cat.txt".into(), name: "2026".into(), ..Default::default() };
+    library.add_edition(&keeper, doc.id, &next, b"new hanger LUS210".to_vec()).unwrap();
+    all_read(&library);
+    let says = |project, words| library.search(&keeper, project, words).unwrap().found.len();
+    assert_eq!((says(Some(project), "LUS28"), says(Some(project), "LUS210")), (1, 0));
+    assert_eq!((says(None, "LUS28"), says(None, "LUS210")), (0, 1));
+}
+
+#[test]
+fn a_reference_in_a_set_is_searched_too() {
+    let (w, library) = reading_world();
+    let ann = person(&w, "ann", &[Role::Engineer]);
+    let project = project(&w, &ann, "25-001");
+    let send = |bytes: &[u8]| {
+        let id: UploadId = library.begin_transfer(&ann, bytes.len() as u64).unwrap().id.parse().unwrap();
+        library.append_transfer(&ann, id, 0, bytes).unwrap();
+        id
+    };
+    let set = vec![("Plans/S-1.dwg".to_string(), send(b"AC1032 main")), ("Refs/notes.txt".to_string(), send(b"grout under plates"))];
+    let meta = UploadMeta { filename: "S-1.dwg".into(), ..Default::default() };
+    library.upload_to_project(&ann, project, &meta, Incoming::Set(set)).unwrap();
+    all_read(&library);
+    let found = library.search(&ann, Some(project), "grout").unwrap();
+    assert_eq!(found.found[0].places[0].file, "Refs/notes.txt");
+}
+
+#[test]
+fn what_was_read_is_shown_and_kept_for_the_next_start() {
+    let (w, library) = reading_world();
+    let ann = person(&w, "ann", &[Role::Engineer]);
+    let project = project(&w, &ann, "25-001");
+    let meta = UploadMeta { filename: "plan.pdf".into(), ..Default::default() };
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    let filed = library.upload_to_project(&ann, project, &meta, pdf).unwrap();
+    all_read(&library);
+    let read = library.edition(&ann, filed.edition.id).unwrap().read;
+    assert_eq!(read, ReadDto { pages: 1, picture: true, ..Default::default() });
+    let picture = library.picture(&ann, filed.edition.id).unwrap();
+    assert!(picture.starts_with(&[0x89, b'P', b'N', b'G']));
+    drop(library);
+
+    /// Would tell if a file were read a second time.
+    struct Never;
+    impl ses_ports::readings::FileReader for Never {
+        fn version(&self) -> u32 {
+            ses_file_read::VERSION
+        }
+        fn reads(&self, _: &str) -> bool {
+            true
+        }
+        fn read(&self, _: &str, _: u64, _: &mut ses_ports::readings::Bytes<'_>) -> ses_ports::SesResult<(ses_ports::readings::Reading, Vec<u8>)> {
+            panic!("it was read before");
+        }
+    }
+    let again = Arc::new(LibraryService::new(w.graph.clone(), w.projects.clone(), w.blobs.clone()));
+    let derived = ses_blobs::LocalDerived::open(w._dir.path(), None).unwrap();
+    again.read_files(Box::new(Never), Box::new(derived)).unwrap();
+    all_read(&again);
+    assert_eq!(again.edition(&ann, filed.edition.id).unwrap().read, read);
+}

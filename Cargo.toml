@@ -36,6 +36,7 @@ members = [
     "crates/ses-criteria",
     "crates/ses-framing",
     "crates/ses-plan-read",
+    "crates/ses-file-read",
     "crates/ses-learn",
     "crates/ses-bigraph",
     "crates/ses-concrete",
@@ -139,6 +140,7 @@ calc-concrete-lateral = { path = "calcs/concrete-lateral" }
 ses-criteria = { path = "crates/ses-criteria" }
 ses-framing = { path = "crates/ses-framing" }
 ses-plan-read = { path = "crates/ses-plan-read" }
+ses-file-read = { path = "crates/ses-file-read" }
 ses-learn = { path = "crates/ses-learn" }
 ses-bigraph = { path = "crates/ses-bigraph" }
 ses-concrete = { path = "crates/ses-concrete" }
@@ -220,3 +222,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 fax = "0.2"
 # The original sheet, drawn faintly behind what was read (ADR 0173).
 hayro = "0.10"
+# Words out of Office files (ses-file-read), and a limit on the memory a
+# broken file can take.
+calamine = "0.38"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = "0.42"
+unicode-normalization = "0.1"
+cap = "0.1"

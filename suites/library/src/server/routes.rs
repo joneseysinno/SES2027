@@ -42,6 +42,9 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         .route("/docs/{id}/products", get(products).post(create_product))
         .route("/editions/{id}", get(get_edition).patch(update_edition))
         .route("/editions/{id}/file", get(open_file))
+        .route("/editions/{id}/picture", get(picture))
+        .route("/search", get(search))
+        .route("/projects/{id}/search", get(search_project))
         .route("/editions/{id}/sheets", get(sheets))
         .route("/editions/{id}/sheets/{page}/{level}/{x}/{y}", get(tile))
         .route("/editions/{id}/products", get(products).post(create_product))
@@ -287,6 +290,26 @@ async fn cancel_transfer(
     let id: UploadId = id.parse()?;
     blocking_raw(s, move |svc| svc.cancel_transfer(&p, id)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// A small picture of an edition, PNG or JPEG.
+async fn picture(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Response, SesError> {
+    let picture = blocking_raw(s, move |svc| svc.picture(&p, id)).await?;
+    let media = if picture.starts_with(&[0xFF, 0xD8]) { "image/jpeg" } else { "image/png" };
+    Ok(([(header::CONTENT_TYPE, media)], picture).into_response())
+}
+
+async fn search(State(s): S, Extension(p): Who, Query(q): Query<SearchQuery>) -> Result<Json<SearchDto>, SesError> {
+    blocking(s, move |svc| svc.search(&p, None, &q.q)).await
+}
+
+async fn search_project(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(q): Query<SearchQuery>,
+) -> Result<Json<SearchDto>, SesError> {
+    blocking(s, move |svc| svc.search(&p, Some(id), &q.q)).await
 }
 
 async fn sheets(

@@ -1,0 +1,20 @@
+[package]
+name = "ses-file-read"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pages, words and a small picture out of outside files, read in a process apart from the server"
+
+[dependencies]
+ses-ports = { workspace = true }
+ses-plan-read = { workspace = true }
+minicbor = { workspace = true }
+image = { workspace = true, features = ["webp", "gif", "tiff"] }
+calamine = { workspace = true }
+zip = { workspace = true }
+quick-xml = { workspace = true }
+unicode-normalization = { workspace = true }
+cap = { workspace = true }
+tracing = { workspace = true }
