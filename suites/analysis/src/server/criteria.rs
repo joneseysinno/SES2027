@@ -1437,9 +1437,6 @@ impl ses_ports::BuildingSource for CriteriaSource {
     }
 }
 
-/// The drawing view changes the building through this (ADR 0020): the same
-/// save as the criteria screen, so the same rules (engineers only, a
-/// revision, the change feed).
 impl ses_ports::BuildingSource for AnalysisService {
     fn building(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>> {
         CriteriaSource::new(self.graph.clone()).building(project)
@@ -1447,28 +1444,6 @@ impl ses_ports::BuildingSource for AnalysisService {
 
     fn surface_loads(&self, project: NodeRef) -> SesResult<Vec<ses_ports::SurfaceLoads>> {
         CriteriaSource::new(self.graph.clone()).surface_loads(project)
-    }
-
-    fn set_building(
-        &self,
-        p: &Principal,
-        project: NodeRef,
-        parts: serde_json::Value,
-    ) -> SesResult<()> {
-        let parts: ses_criteria::parts::Structure = serde_json::from_value(parts)
-            .map_err(|e| SesError::Invalid(format!("not a building: {e}")))?;
-        let mut criteria = self.load_criteria(project)?;
-        let expected_revision = criteria.revision;
-        criteria.building.parts = parts;
-        self.save_criteria(
-            p,
-            project,
-            crate::dto::SaveCriteria {
-                expected_revision,
-                criteria,
-            },
-        )?;
-        Ok(())
     }
 }
 

@@ -20,7 +20,7 @@ pub fn converters() -> Vec<Converter> {
         Converter { space: ses_ports::spaces::DRAWING_ITEM, convert: ses_ports::migrate::keep_keyed },
     ];
     out.extend(super::service::legacy_converters());
-    out.extend(super::building::legacy_converters());
+    out.extend(super::house::legacy_converters());
     out.extend(super::design::legacy_converters());
     out
 }

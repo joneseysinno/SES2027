@@ -14,15 +14,10 @@ use ses_ports::NodeRef;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DraftView {
-    /// The building's sheets, from before the model was drawn in 3D. Kept,
-    /// and out of the project tree (ADR 0187).
-    Sheets,
     /// The structural sheets a drawing set makes, and the set flat.
     Read,
     /// Check a drawing set where its sheets hang in the model (ADR 0190).
     Check(NodeRef),
-    /// The building in the 3D window.
-    Building,
     /// The model: everything drawn, in one window (the drafting home).
     Model,
     /// What a read drawing set built, in the 3D window.
@@ -46,7 +41,7 @@ impl DraftView {
     pub fn in_window(self) -> bool {
         matches!(
             self,
-            Self::Building | Self::Model | Self::Check(_) | Self::Set(_) | Self::Design(_) | Self::Drawing(_) | Self::AssemblyIn3d(_)
+            Self::Model | Self::Check(_) | Self::Set(_) | Self::Design(_) | Self::Drawing(_) | Self::AssemblyIn3d(_)
         )
     }
 }
@@ -54,9 +49,7 @@ impl DraftView {
 impl fmt::Display for DraftView {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Sheets => write!(f, "sheets"),
             Self::Read => write!(f, "read"),
-            Self::Building => write!(f, "building"),
             Self::Model => write!(f, "model"),
             Self::Check(id) => write!(f, "check-{id}"),
             Self::Set(id) => write!(f, "set-{id}"),
@@ -75,10 +68,10 @@ impl FromStr for DraftView {
     fn from_str(s: &str) -> Result<Self, ()> {
         let node = |rest: &str| rest.parse::<NodeRef>().map_err(|_| ());
         Ok(match s {
-            "sheets" => Self::Sheets,
             "read" => Self::Read,
-            "building" => Self::Building,
-            "" | "model" => Self::Model,
+            // The last two were the old Building's sheets and 3D view, which
+            // the model stands in for (ADR 0210).
+            "" | "model" | "sheets" | "building" => Self::Model,
             "assemblies" => Self::Assemblies,
             _ => {
                 if let Some(r) = s.strip_prefix("check-") {
@@ -114,9 +107,7 @@ mod tests {
     fn views_read_back_from_their_paths() {
         let n: NodeRef = "20.31e47f0a4c8cb0dc49757e39c772e4d4".parse().unwrap();
         for v in [
-            DraftView::Sheets,
             DraftView::Read,
-            DraftView::Building,
             DraftView::Model,
             DraftView::Assemblies,
             DraftView::Set(n),
@@ -132,6 +123,9 @@ mod tests {
             view_path("p1", DraftView::Model),
             "/projects/p1/drafting/model"
         );
+        for old in ["sheets", "building"] {
+            assert_eq!(old.parse::<DraftView>(), Ok(DraftView::Model));
+        }
         assert!("assembly-nonsense".parse::<DraftView>().is_err());
         assert!("parts".parse::<DraftView>().is_err());
     }
