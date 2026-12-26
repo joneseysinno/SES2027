@@ -143,16 +143,7 @@ pub(super) fn Calibrate(doc: Doc<SheetScales>, line: [[f64; 2]; 2], size: [f64; 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn scales_read_as_they_are_written() {
-        assert_eq!(label(4.0), "1/4\" = 1'-0\"");
-        assert_eq!(label(1.0 / 0.09375), "3/32\" = 1'-0\"");
-        assert_eq!(label(20.0), "1\" = 20'");
-        assert_eq!(label(4.05), "1\" = 4.05'");
-        // A line drawn a hair short, and a sheet printed at an odd size.
-        assert_eq!((usual(4.02), usual(4.2)), (4.0, 4.2));
-    }
+    use suite_library::scale::length;
 
     #[test]
     fn one_line_on_paper_is_longer_on_a_plan_than_in_its_detail() {

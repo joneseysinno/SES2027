@@ -50,3 +50,18 @@ pub fn length(views: &[ScaleView], points: &[[f64; 2]]) -> String {
 pub fn paper_in(a: &[f64; 2], b: &[f64; 2]) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1]) / 72.0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scales_read_as_they_are_written() {
+        assert_eq!(label(4.0), "1/4\" = 1'-0\"");
+        assert_eq!(label(1.0 / 0.09375), "3/32\" = 1'-0\"");
+        assert_eq!(label(20.0), "1\" = 20'");
+        assert_eq!(label(4.05), "1\" = 4.05'");
+        // A line drawn a hair short, and a sheet printed at an odd size.
+        assert_eq!((usual(4.02), usual(4.2)), (4.0, 4.2));
+    }
+}

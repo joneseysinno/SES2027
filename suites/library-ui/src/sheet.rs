@@ -535,7 +535,7 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
             if let SaveState::Failed(message) = marks.status() {
                 Banner { tone: Tone::Bad, message }
             }
-            InPdfBar { filing, edition, can_work, brought, on_page: move |p| turn_to(p) }
+            InPdfBar { filing, edition, can_work, on_page: move |p| turn_to(p) }
             div { class: "sh-tools", style: if making.read().is_some() { "visibility: hidden" },
                 Button { small: true, primary: shown_with == Tool::Select, onclick: move |_| tool.set(Tool::Select), "Select" }
                 if can_work {

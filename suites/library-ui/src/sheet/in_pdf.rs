@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ports::client::ApiError;
-use ses_ui::{Button, use_action, use_api, use_get};
+use ses_ui::{Button, use_action, use_api, use_doc_store, use_get};
 use suite_library::client;
 use suite_library::markup::{Came, InPdf};
 
@@ -20,13 +20,26 @@ fn marks(n: usize) -> String {
 
 /// Offers the marks in the PDF until they are brought in.
 #[component]
-pub(super) fn InPdfBar(filing: NodeRef, edition: NodeRef, can_work: bool, brought: ReadSignal<bool>, on_page: EventHandler<u32>) -> Element {
+pub(super) fn InPdfBar(filing: NodeRef, edition: NodeRef, can_work: bool, on_page: EventHandler<u32>) -> Element {
     let api = use_api();
     let action = use_action();
-    // Asked again when someone else has brought them in.
+    let store = use_doc_store();
+    // Asked again after each save while there are some, as someone else may
+    // have brought them in.
+    let mut some = use_signal(|| true);
     let found = use_get::<InPdf>(move || {
-        let _ = brought();
+        if some() {
+            let _ = store.changes();
+        }
         client::in_pdf(filing, edition)
+    });
+    use_effect(move || {
+        if let Some(Ok(f)) = &*found.read() {
+            let now = f.total() > 0;
+            if *some.peek() != now {
+                some.set(now);
+            }
+        }
     });
     let mut done = use_signal(|| None::<(usize, InPdf)>);
     let mut told = use_signal(|| false);
