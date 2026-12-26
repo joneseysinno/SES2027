@@ -114,7 +114,7 @@ pub fn key_for(label: &str, taken: &[Value]) -> String {
 }
 
 /// Points on a cloud's edge, close enough to read as one.
-fn cloud(a: [f64; 2], b: [f64; 2]) -> Vec<[f64; 2]> {
+pub(crate) fn cloud(a: [f64; 2], b: [f64; 2]) -> Vec<[f64; 2]> {
     let (l, t, r, b) = (a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1]));
     let corners = [[l, t], [r, t], [r, b], [l, b], [l, t]];
     let mut out = Vec::new();
@@ -161,13 +161,11 @@ pub fn from_marks(shapes: &[Shape], known: &Symbols, ft_per_in: Option<f64>, len
                 inks.push(line(vec![a, b], false, false));
                 inks.push(says([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], format!("{} {}", length(p), s.text).trim()));
             }
-            (MarkKind::Text, (Some(a), b)) => {
+            (MarkKind::Text, (Some(a), _)) => {
                 // Stored by its corner, where a symbol's words have a middle.
                 let wide = s.text.lines().map(|l| l.chars().count()).max().unwrap_or(1) as f64 * 7.0;
                 let mid = [a[0] + wide / 2.0, a[1] + 8.0 * s.text.lines().count().max(1) as f64];
-                if let Some(b) = b {
-                    inks.push(line(vec![mid, b], false, true));
-                }
+                inks.extend(p[1..].iter().map(|tip| line(vec![mid, *tip], false, true)));
                 let mut w = says(mid, &s.text);
                 if let Ink::Words { boxed, .. } = &mut w {
                     *boxed = true;
@@ -368,7 +366,7 @@ mod tests {
 
     #[test]
     fn marks_on_a_sheet_become_a_symbol_of_the_same_size() {
-        let mark = |kind, points: Vec<[f64; 2]>, text: &str| Shape { kind, points, text: text.into(), color: "#d32f2f".into(), width: 1.5, symbol: None };
+        let mark = |kind, points: Vec<[f64; 2]>, text: &str| Shape { kind, points, text: text.into(), color: "#d32f2f".into(), width: 1.5, symbol: None, look: None };
         let shapes = [mark(MarkKind::Cloud, vec![[100.0, 100.0], [172.0, 136.0]], ""), mark(MarkKind::Arrow, vec![[118.0, 118.0], [154.0, 118.0]], "")];
         for ft_per_in in [Some(4.0), None] {
             let mut s = from_marks(&shapes, &Symbols::default(), ft_per_in, |_| String::new()).unwrap();

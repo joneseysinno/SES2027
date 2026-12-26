@@ -20,7 +20,7 @@ use suite_invoice_ui::{
     BillingFrame, BillingTree, InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage,
     ProjectRatePage, RatesPage,
 };
-use suite_library_ui::{FilesFrame, FilesTree, LibraryPage, ProjectFilesPage, SheetPage};
+use suite_library_ui::{CitedPage, FilesFrame, FilesTree, LibraryPage, ProjectFilesPage, SheetPage};
 use suite_plan_ui::{
     MyWorkPage, NewFromTemplatePage, NewPlannedProjectPage, PlanFrame, PlanTree, PlanningFrame,
     ProjectPlanPage, ReviewDeskPage, ReviewPage, TemplatePage, TemplatesPage,
@@ -84,6 +84,9 @@ pub enum Route {
                 #[layout(ProjectFilesLayout)]
                     #[route("/files")]
                     ProjectFilesPage { id: String },
+                    // The page of a catalog that a calculation names.
+                    #[route("/files/cited?:code&:page&:sheet")]
+                    CitedPage { id: String, code: String, page: String, sheet: String },
                     #[route("/files/:filing?:page")]
                     SheetPage { id: String, filing: String, page: u32 },
                 #[end_layout]

@@ -26,7 +26,7 @@ The read port is `ses_ports::CatalogRead`.
 | 59 `catalog_value` | name, amount, unit | content address of (product, name) |
 | 60 `catalog_use` | the choice | content address of the thing |
 | 89 `library_edition` | number, name, issue date, file name, media type, size, sha256, and for a set every file with its place | content address of (document, the project that made it if one did, sha256, or for a set all its files and places) |
-| 90 `sheet_mark` | one mark: kind, points, words, color, width, removed | picked at random by the screen |
+| 90 `sheet_mark` | one mark: kind, points, words, color, width, look, who drew it elsewhere, removed | picked at random by the screen |
 | 91 `sheet_scales` | the scaled areas of one page | content address of (filing, edition, page) |
 | 92 `library_offer` | a file offered to the shared library, and the answer | allocated |
 | 94 `sheet_symbol` | a symbol someone made: its definition, who it is for, retired | picked at random by the screen |
@@ -202,6 +202,28 @@ See [ADR 0225](../decisions/0225-files-are-edited-in-their-own-program.md).
 | `DELETE /files/{id}/hold` | lets go. An admin can end anyone's |
 | `PUT /files/{id}/freeze`, `DELETE /files/{id}/freeze` | freezes, unfreezes |
 
+## Calculations and their sources
+
+See [ADR 0227](../decisions/0227-calculations-name-the-pages-they-use.md).
+
+* A calculation says where a maker's number is from in its own text, such as
+  `Simpson Strong-Tie C-C-2026 p. 77`. `ses_ports::cite` finds that, in results,
+  in edition names, in titles and in file names. A new table of a maker needs
+  no more than to write its source that way.
+* An edition is the document its name says, or else its title or file name. A
+  file such as `C-C-2026-p158-164.pdf` is those pages only.
+* `suites/library/src/server/cited.rs` finds the PDF page of a printed one: from
+  the pages in the file's name, or from the numbers printed page after page.
+  Of several pages it takes the one that names the connector.
+* The library asks for calculations through `ses_ports::cite::Citations`;
+  `ses_calc_store::SheetReader` answers.
+
+| Call under `/api/library` | Does |
+| --- | --- |
+| `GET /projects/{id}/cited?code=&page=&sheet=` | where that page is: the project's file, or what is missing |
+| `GET /files/{id}/uses` | the project's calculations that use a file's numbers |
+| `GET /docs/{id}/uses` | the same on every project the person may read |
+
 ## What is inside the files
 
 Pages, words and a small picture are read out of each file after it is stored
@@ -278,6 +300,11 @@ The project's Files page is `/projects/{id}/files`. The office catalog is
   `library-ui/src/sheet/live.rs`: who has a set open, their pointers, strokes
   as they are drawn, and following someone. In memory only
   ([0204](../decisions/0204-live-marks-over-held-requests.md)).
+* `suites/library/src/server/in_pdf.rs`, `server/annots.rs`: marks that were in
+  the PDF, and SES's marks put into a copy of it
+  ([0226](../decisions/0226-marks-in-and-out-of-a-pdf.md)).
+  `GET|POST /api/library/files/{filing}/in-pdf` counts them and brings them in;
+  `GET .../marked` is the copy. A tile with `?bare=true` leaves them out.
 * `suites/library-ui/src/outbox.rs`: keeps each change on disk
   (`ses_ui::kept`) and sends it until the server answers. Provided above the
   router.

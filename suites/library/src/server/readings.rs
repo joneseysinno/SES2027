@@ -211,6 +211,11 @@ impl LibraryService {
         ReadDto { waiting: readings.reader.reads(media) && lock(&readings.queue.0).left.contains(&hash), ..Default::default() }
     }
 
+    /// What was read out of a file, if it was.
+    pub(super) fn reading_of(&self, sha256: &str) -> SesResult<Option<Reading>> {
+        self.readings.get().map_or(Ok(None), |r| r.reading(&sha256.parse()?))
+    }
+
     /// The small picture of an edition's main file.
     pub fn picture(&self, p: &Principal, id: NodeRef) -> SesResult<Vec<u8>> {
         let sha256 = self.edition_for(p, id)?.node.sha256;

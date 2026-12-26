@@ -13,6 +13,7 @@ use suite_library::dto::*;
 use suite_library::filter::query_matches;
 use suite_library::keys;
 
+use crate::cited::Uses;
 use crate::editing::use_editing;
 use crate::editions::{EditionForm, EditionList, SendTo, open_files};
 use crate::inside::{SearchInside, Thumb};
@@ -616,6 +617,7 @@ fn FileDetail(file: ProjectFile, project: NodeRef, can_work: bool, can_keep: boo
             EditionList { path: client::filing_editions(filing_id), in_use: Some(edition_id),
                 on_use: (can_work && frozen.is_none()).then_some(use_edition),
                 changed: file.version + file.doc.version }
+            Uses { path: client::filing_uses(filing_id), now: file.edition.label(), changed: file.version + file.doc.version }
             if can_work {
                 h3 { "On this project" }
                 {filing.status_bar()}

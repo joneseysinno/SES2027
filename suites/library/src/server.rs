@@ -1,7 +1,10 @@
 //! Server side of the library: rules, records, and routes.
 
+mod annots;
+mod cited;
 mod editions;
 mod holds;
+mod in_pdf;
 mod live;
 mod markup;
 mod offers;

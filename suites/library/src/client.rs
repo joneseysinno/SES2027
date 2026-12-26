@@ -61,8 +61,9 @@ pub fn sheets(edition: impl Display) -> String {
 }
 
 /// One tile of a page as a PNG. Pages count from 1, tiles from the top left.
-pub fn tile(edition: impl Display, page: u32, level: u32, x: u32, y: u32) -> String {
-    format!("{BASE}/editions/{edition}/sheets/{page}/{level}/{x}/{y}")
+/// `bare`: without the marks that were in the PDF.
+pub fn tile(edition: impl Display, page: u32, level: u32, x: u32, y: u32, bare: bool) -> String {
+    format!("{BASE}/editions/{edition}/sheets/{page}/{level}/{x}/{y}?bare={bare}")
 }
 
 pub fn project_files(project: impl Display) -> String {
@@ -117,6 +118,16 @@ pub fn mark_history(filing: impl Display, page: u32, mark: impl Display) -> Stri
     format!("{BASE}/files/{filing}/marks/{page}/{mark}/history")
 }
 
+/// The marks other programs left in the PDF; post to bring them in.
+pub fn in_pdf(filing: impl Display, edition: impl Display) -> String {
+    format!("{BASE}/files/{filing}/in-pdf?edition={edition}")
+}
+
+/// The PDF with everyone's marks in it.
+pub fn marked(filing: impl Display, edition: impl Display) -> String {
+    format!("{BASE}/files/{filing}/marked?edition={edition}")
+}
+
 /// How many marks each marked page of an edition has.
 pub fn mark_counts(filing: impl Display, edition: impl Display) -> String {
     format!("{BASE}/files/{filing}/marks?edition={edition}")
@@ -128,6 +139,21 @@ pub fn scales(filing: impl Display, edition: impl Display, page: u32) -> String 
 
 pub fn written_scales(filing: impl Display, edition: impl Display, page: u32) -> String {
     format!("{BASE}/files/{filing}/scales/{page}/written?edition={edition}")
+}
+
+/// Where a document that a calculation names is: `CitedDto`.
+pub fn cited(project: impl Display, code: &str, page: &str, sheet: &str) -> String {
+    format!("{BASE}/projects/{project}/cited?code={}&page={}&sheet={}", escape(code), escape(page), escape(sheet))
+}
+
+/// The calculations that take numbers from a project's file: `Vec<UseDto>`.
+pub fn filing_uses(id: impl Display) -> String {
+    format!("{BASE}/files/{id}/uses")
+}
+
+/// The same for a document, on every project.
+pub fn doc_uses(id: impl Display) -> String {
+    format!("{BASE}/docs/{id}/uses")
 }
 
 pub fn sizing(thing: impl Display) -> String {

@@ -20,7 +20,7 @@ use crate::MAX_DIRECT_BYTES;
 use crate::dto::*;
 use crate::live::{Live, Seat, Taken};
 use crate::symbol::{Kept, SaveSymbol, SymbolVersion};
-use crate::markup::{Change, Changed, MarkVersion, PageMarks, ScalesDto, SheetScales};
+use crate::markup::{Change, Changed, InPdf, MarkVersion, PageMarks, ScalesDto, SheetScales};
 
 type S = State<Arc<LibraryService>>;
 type Who = Extension<Principal>;
@@ -57,6 +57,9 @@ pub fn router(service: Arc<LibraryService>) -> Router {
             axum::routing::put(update_product).delete(delete_product),
         )
         .route("/projects/{id}/files", get(project_files))
+        .route("/projects/{id}/cited", get(cited))
+        .route("/files/{id}/uses", get(filing_uses))
+        .route("/docs/{id}/uses", get(doc_uses))
         .route("/projects/{id}/copies", post(copy_to_project))
         .route("/projects/{id}/moves", post(move_files))
         .route("/projects/{id}/folders", post(move_folder))
@@ -77,6 +80,8 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         .route("/files/{id}/freeze", axum::routing::put(freeze).delete(unfreeze))
         .route("/files/{id}/offer", post(offer_filing))
         .route("/files/{id}/marks", get(mark_counts))
+        .route("/files/{id}/in-pdf", get(in_pdf).post(bring_in))
+        .route("/files/{id}/marked", get(marked))
         .route("/files/{id}/marks/{page}", get(marks).post(change_marks))
         .route("/files/{id}/marks/{page}/{mark}/history", get(mark_history))
         .route("/files/{id}/scales/{page}", get(scales).put(save_scales))
@@ -331,12 +336,19 @@ async fn sheets(
     blocking(s, move |svc| svc.sheets(&p, id)).await
 }
 
+#[derive(Deserialize)]
+struct HowDrawn {
+    #[serde(default)]
+    bare: bool,
+}
+
 async fn tile(
     State(s): S,
     Extension(p): Who,
     Path((id, page, level, x, y)): Path<(NodeRef, u32, u32, u32, u32)>,
+    Query(how): Query<HowDrawn>,
 ) -> Result<Response, SesError> {
-    let png = blocking_raw(s, move |svc| svc.tile(&p, id, page, level, [x, y])).await?;
+    let png = blocking_raw(s, move |svc| svc.tile(&p, id, page, level, [x, y], how.bare)).await?;
     Ok(([(header::CONTENT_TYPE, "image/png")], png.as_ref().clone()).into_response())
 }
 
@@ -465,6 +477,28 @@ async fn save_edition(
     let from = sent.incoming(body)?;
     let out = blocking_raw(s, move |svc| svc.save_edition(&p, id, &meta, from)).await?;
     Ok((StatusCode::CREATED, Json(out)))
+}
+
+#[derive(Deserialize)]
+struct CitedQuery {
+    code: String,
+    #[serde(default)]
+    page: String,
+    /// The calculation, when it is saved.
+    #[serde(default)]
+    sheet: String,
+}
+
+async fn cited(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(q): Query<CitedQuery>) -> Result<Json<CitedDto>, SesError> {
+    blocking(s, move |svc| svc.cited(&p, id, &q.code, &q.page, q.sheet.parse().ok())).await
+}
+
+async fn filing_uses(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<Vec<UseDto>>, SesError> {
+    blocking(s, move |svc| svc.uses_of_filing(&p, id)).await
+}
+
+async fn doc_uses(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<Vec<UseDto>>, SesError> {
+    blocking(s, move |svc| svc.uses_of_doc(&p, id)).await
 }
 
 async fn hold(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<ProjectFile>, SesError> {
@@ -659,6 +693,19 @@ async fn say_live(
 async fn leave_live(State(s): S, Extension(p): Who, Path((id, edition, seat)): Path<(NodeRef, NodeRef, u32)>) -> StatusCode {
     s.leave_live(&p, id, edition, seat);
     StatusCode::NO_CONTENT
+}
+
+async fn in_pdf(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(at): Query<AtEdition>) -> Result<Json<InPdf>, SesError> {
+    blocking(s, move |svc| svc.in_pdf(&p, id, at.edition)).await
+}
+
+async fn bring_in(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(at): Query<AtEdition>) -> Result<Json<InPdf>, SesError> {
+    blocking(s, move |svc| svc.bring_in(&p, id, at.edition)).await
+}
+
+async fn marked(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(at): Query<AtEdition>) -> Result<Response, SesError> {
+    let pdf = blocking_raw(s, move |svc| svc.with_marks(&p, id, at.edition)).await?;
+    Ok(([(header::CONTENT_TYPE, "application/pdf"), (header::CACHE_CONTROL, "no-store")], pdf).into_response())
 }
 
 async fn mark_history(

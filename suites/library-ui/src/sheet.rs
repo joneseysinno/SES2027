@@ -5,6 +5,7 @@
 //! at once. Other people's arrive by the change feed, as every document does.
 
 mod history;
+mod in_pdf;
 mod live;
 mod maker;
 mod scale;
@@ -26,14 +27,16 @@ use suite_library::dto::{ProjectFile, SheetsDto};
 use suite_library::keys;
 use suite_library::live::Seat;
 use suite_library::markup::*;
+use suite_library::scale::{label, length};
 use suite_library::symbol::{Kept, Placed, Sketch, Symbols, make};
 
 use crate::outbox::{Outbox, Sheet, Standing, use_outbox};
 use history::{History, Removed};
+use in_pdf::{InPdfBar, SaveMarked};
 use live::{OthersBar, use_together};
 use maker::{Draft, Maker};
 use symbols::{Palette, Values};
-use scale::{Calibrate, ScalePanel, length, scales_doc};
+use scale::{Calibrate, ScalePanel, scales_doc};
 
 const JS: &str = include_str!("../assets/sheet.js");
 const HOST: &str = "ses-sheet";
@@ -59,6 +62,9 @@ const CSS: &str = r#"
 .sh-new { fill: #f59e0b; fill-opacity: .18; stroke: #f59e0b; pointer-events: none; }
 .sh-who { fill: #b45309; font-family: Arial, sans-serif; font-weight: 600; }
 .sh-grip { fill: #fff; stroke: #2f6fed; cursor: move; }
+.sh-in-pdf { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--info-tint); font-size: 13px; }
+.sh-in-pdf span { flex: 1; }
+.sh-in-pdf button { flex: none; white-space: nowrap; }
 .sh-tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
 .page-dock .sh-tools { margin: 0; padding: 6px 8px; background: var(--dock); border: 1px solid var(--edge); border-radius: 14px; box-shadow: 0 2px 10px rgba(0, 0, 0, .16); }
 .sh-tools .gap { width: 10px; }
@@ -132,7 +138,7 @@ impl Tool {
 #[serde(tag = "t", rename_all = "lowercase")]
 enum Heard {
     Ready,
-    Need { page: u32, level: u32, x: u32, y: u32 },
+    Need { page: u32, level: u32, x: u32, y: u32, bare: bool },
     Draw { page: u32, tool: String, points: Vec<[f64; 2]>, width: f64 },
     Move { page: u32, id: NodeRef, points: Vec<[f64; 2]> },
     Pick { id: Option<NodeRef> },
@@ -294,6 +300,7 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
     let known = Symbols(stored.iter().flat_map(|m| &m.symbols).chain(kept.iter().map(|k| &k.symbol)).cloned().collect());
     let can_work = stored.as_ref().is_some_and(|m| m.can_work);
     let revision = stored.as_ref().map_or(0, |m| m.revision);
+    let brought = stored.as_ref().is_some_and(PageMarks::brought);
     let all = outbox.over(sheet(n), stored.as_ref().map_or(&[][..], |m| &m.marks), revision);
     let (removed, shown): (Vec<MarkDto>, Vec<MarkDto>) = all.into_iter().partition(|m| m.removed);
     let views = scales.get().unwrap_or_default().views;
@@ -321,7 +328,7 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
             sketch,
             problem,
             shape,
-            by: person_name(&directory, &m.author),
+            by: m.came.as_ref().map_or_else(|| person_name(&directory, &m.author), in_pdf::drew),
             can: can_work,
             news: (m.changed_by != me.person).then(|| person_name(&directory, &m.changed_by)),
             rev: if m.changed_by == me.person { 0 } else { m.changed_ms },
@@ -362,12 +369,12 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
     let at_hand = known.clone();
     let hear = use_callback(move |heard: Heard| match heard {
         Heard::Ready => ready.set(true),
-        Heard::Need { page, level, x, y } => {
+        Heard::Need { page, level, x, y, bare } => {
             let api = api.clone();
             spawn(async move {
-                let png = api.get_bytes(&client::tile(edition, page, level, x, y)).await;
+                let png = api.get_bytes(&client::tile(edition, page, level, x, y, bare)).await;
                 let data = png.ok().map(|b| base64::engine::general_purpose::STANDARD.encode(b));
-                js("tile", &[page.into(), level.into(), x.into(), y.into(), data.into()]);
+                js("tile", &[page.into(), level.into(), x.into(), y.into(), bare.into(), data.into()]);
             });
         }
         Heard::Draw { page: on, tool: with, points, width } => {
@@ -379,7 +386,7 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
                 (Tool::Draw(kind), _) => {
                     let color = if kind == MarkKind::Highlight { "#fdd835".to_string() } else { color.peek().clone() };
                     let mark = NodeRef::new(spaces::SHEET_MARK.id, rand::random());
-                    act.call(Act::Change(on, Change { mark, what: What::Add(Shape { kind, points, text: String::new(), color, width, symbol: None }) }));
+                    act.call(Act::Change(on, Change { mark, what: What::Add(Shape { color, width, ..Shape::new(kind, points) }) }));
                     if kind == MarkKind::Text {
                         picked.set(Some(mark));
                         tool.set(Tool::Select);
@@ -395,7 +402,7 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
                             last.write().insert(id, placed.clone());
                             refused.set(None);
                             let mark = NodeRef::new(spaces::SHEET_MARK.id, rand::random());
-                            let shape = Shape { kind: MarkKind::Symbol, points, text: String::new(), color: color.peek().clone(), width, symbol: Some(placed) };
+                            let shape = Shape { color: color.peek().clone(), width, symbol: Some(placed), ..Shape::new(MarkKind::Symbol, points) };
                             act.call(Act::Change(on, Change { mark, what: What::Add(shape) }));
                             picked.set(Some(mark));
                             // Ready to type its first value over.
@@ -468,6 +475,12 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
             js("page", &[serde_json::json!({ "page": n, "w": size[0], "h": size[1], "tile": tile, "dpi": dpi })]);
         }
     }));
+    // Until its marks are here, a page is taken to be like the last one.
+    use_effect(use_reactive!(|on, n, brought, loaded| {
+        if on && loaded {
+            js("bare", &[n.into(), brought.into()]);
+        }
+    }));
     use_effect(use_reactive!(|on, n, drawn, loaded| {
         if on {
             js("marks", &[n.into(), serde_json::to_value(&drawn).unwrap_or_default(), loaded.into()]);
@@ -477,7 +490,7 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
         let _ = views;
         refused.set(None);
     }));
-    let named: Vec<_> = views.iter().map(|v| serde_json::json!({ "rect": v.rect, "says": format!("{}  {}", v.name, scale::label(v.ft_per_in)) })).collect();
+    let named: Vec<_> = views.iter().map(|v| serde_json::json!({ "rect": v.rect, "says": format!("{}  {}", v.name, label(v.ft_per_in)) })).collect();
     use_effect(use_reactive!(|on, n, named| {
         let _ = n;
         if on {
@@ -519,7 +532,7 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
 
     rsx! {
         style { {CSS} {maker::CSS} }
-        Page { title: format!("{}, {}", file.doc.title, file.edition.label()), status: rsx! { SavedChip {} },
+        Page { title: format!("{}, {}", file.doc.title, file.edition.label()), status: rsx! { SavedChip {} SaveMarked { filing, edition, filename: file.edition.filename.clone() } },
             commands: rsx! {
                 div { class: "commands sh-tools", style: if making.read().is_some() { "visibility: hidden" },
                     Button { small: true, primary: shown_with == Tool::Select, onclick: move |_| tool.set(Tool::Select), "Select" }
@@ -542,10 +555,11 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
                     Button { small: true, onclick: move |_| js("fit", &[]), "Fit" }
                     Button { small: true, onclick: move |_| js("zoom", &[1.4.into()]), "+" }
                 }
-                },
+            },
             if let SaveState::Failed(message) = marks.status() {
                 Banner { tone: Tone::Bad, message }
             }
+            InPdfBar { filing, edition, can_work, on_page: move |p| turn_to(p) }
             OthersBar { together }
             div { class: "sh-stage",
             div { class: "sh-grid",
@@ -671,7 +685,11 @@ fn MarkPanel(mark: MarkDto, known: Symbols, problem: Option<String>, filing: Nod
     rsx! {
         h4 { "{mark.shape.title(&known)}" }
         div { class: "sh-box",
-            p { class: "muted", "Drawn by " PersonName { id: mark.author } " · {stamp(mark.made_ms)}" }
+            if let Some(came) = &mark.came {
+                p { class: "muted", "Drawn by {in_pdf::drew(came)} · {stamp(mark.made_ms)}. Brought in from the PDF by " PersonName { id: mark.author } "." }
+            } else {
+                p { class: "muted", "Drawn by " PersonName { id: mark.author } " · {stamp(mark.made_ms)}" }
+            }
             if can_change {
                 if let Some(placed) = mark.shape.symbol.clone() {
                     Values { placed, known: known.clone(), problem, on_edit }
