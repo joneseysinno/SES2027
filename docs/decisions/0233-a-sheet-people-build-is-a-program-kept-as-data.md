@@ -1,4 +1,4 @@
-# 0232 A sheet people build is a program kept as data, and runs as a calculator
+# 0233 A sheet people build is a program kept as data, and runs as a calculator
 
 Status: Accepted 2026-12-26 (aj: build phase 1 of the visual programming plan)
 

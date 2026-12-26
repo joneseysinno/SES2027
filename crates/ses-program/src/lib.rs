@@ -1,4 +1,4 @@
-//! Sheets people build (ADR 0232, plan "SES visual programming").
+//! Sheets people build (ADR 0233, plan "SES visual programming").
 //!
 //! A **program** is a calculation written as data: the inputs an engineer
 //! types, and steps that each work out one value with one formula. The node

@@ -492,7 +492,7 @@ pub mod spaces {
     // taken off says so.
     pub const SHEET_REPLY: SpaceDecl = SpaceDecl::new(96, "sheet_reply");
 
-    // A sheet someone is building (ADR 0232), as it is now. `program.by` and
+    // A sheet someone is building (ADR 0233), as it is now. `program.by` and
     // `program.last` (program, person). Office wide. Allocated.
     pub const PROGRAM: SpaceDecl = SpaceDecl::new(97, "program");
 

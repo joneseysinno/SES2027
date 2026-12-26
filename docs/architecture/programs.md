@@ -3,7 +3,7 @@
 A **program** is a calculation written as data instead of Rust. It is the one
 record behind the visual programming language: the nodes in the 3D window, the
 blocks inside a node and the printed sheet will each show it, and none keeps a
-copy. Why: [ADR 0232](../decisions/0232-a-sheet-people-build-is-a-program-kept-as-data.md).
+copy. Why: [ADR 0233](../decisions/0233-a-sheet-people-build-is-a-program-kept-as-data.md).
 There is no screen yet; everything here is reached through `/api/programs`.
 
 Code: `crates/ses-program` (`program.rs` the record, `check.rs` what is wrong

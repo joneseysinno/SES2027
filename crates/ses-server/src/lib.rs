@@ -127,7 +127,7 @@ pub fn build(
     // Calculations live on the graph as calc nodes. Methods come from the
     // shared registry; each port kind is fed by the suite that owns that
     // data (analysis owns design criteria).
-    // Sheets people built are found beside them (ADR 0232).
+    // Sheets people built are found beside them (ADR 0233).
     let programs = Arc::new(ses_program::ProgramStore::new(graph.clone()));
     let calcs = Arc::new(
         ses_calc_store::CalcStore::new(
