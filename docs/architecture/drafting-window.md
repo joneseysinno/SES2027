@@ -67,6 +67,7 @@ in `commands.rs`, their tools and panels in `built.rs`. Inside one the path is
 | Start one in the model | `POST /projects/{id}/drawn/built` (`Service::new_built`) |
 | Bring in a design, loose drawing or field assembly | `POST /projects/{id}/drawn/bring` (`Service::bring`); command `BR` |
 | Draw the building typed for a project, once (ADR 0210) | `GET`/`POST /projects/{id}/house` (`server/house.rs`; what becomes what is `house::of`); in the `BR` list |
+| Say what is drawn, for the sizes wind, snow and seismic read (ADR 0218) | `server/shape.rs` (`DrawnShapes`, port `ShapeSource`); `ses_criteria::parts::drawn::propose` makes the building; taken on Building sizes |
 | Draw it where its box stands | `Service::add_built`; its parts' keys are `<thing>/<mark>` |
 | Keep the box round it | `built::fit`, from every save of its document |
 | Whether a kind has its own document | `drawn::is_built` |

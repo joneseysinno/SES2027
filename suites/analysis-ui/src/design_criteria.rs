@@ -277,17 +277,17 @@ pub fn SheetPodView(pod: SheetPod) -> Element {
 }
 
 /// The way out of a sheet that has no building to work on: the page where
-/// the building is typed as parts or simple boxes.
+/// the building's sizes come from the 3D model, or are typed.
 #[component]
 pub fn TypeBuilding(needs: String, #[props(default)] instead: String) -> Element {
     let scope = use_project_scope();
     let Some(project) = scope.map(|s| s()) else { return rsx! {} };
     rsx! {
-        Banner { tone: Tone::Info, message: format!("{needs} Type its sizes on Building sizes, or start there from a ready-made house and change the sizes. {instead}") }
+        Banner { tone: Tone::Info, message: format!("{needs} Building sizes fills it in from the 3D model, or you can type it there. {instead}") }
         div { style: "margin: 8px 0 12px;",
             Button {
                 onclick: move |_| { navigator().push(ses_ui::project_path(&project, &format!("engineering/{}", ses_criteria::GEOMETRY_ID))); },
-                "Type the building"
+                "Open Building sizes"
             }
         }
     }

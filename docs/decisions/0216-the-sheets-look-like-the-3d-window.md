@@ -10,6 +10,7 @@ Context: Drafting is one dark window with see-through icons at its edges ([0187]
 * **The ribbon is a rail.** `Suite { rail: true }` puts its buttons down the left edge as icons. Each shows its name when pointed at and opens its list beside it. A gold edge says the open sheet is in that list.
 * **The project tree slides over the page** from the menu button, as in Drafting, and closes when a sheet is chosen. The sheet has the 272 px. The Engineering home page keeps the tree beside it (`docked`).
 * **Paper stays white.** Pictures and the one-page, detailed and audit views are what gets printed, so they look like paper on the dark page, as a PDF sheet does in the 3D window. The dark colors are under `@media screen`: nothing printed changes.
+* **A narrow screen folds as in [0219](0219-pages-fit-a-phone.md)**: its strip and rows take the place of the rail, in these colors.
 * The code library and the audit textbook take the colors and keep their ribbon of words.
 
 ## Consequences

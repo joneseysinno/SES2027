@@ -1157,13 +1157,16 @@ select.eng-box.choice:disabled { cursor: not-allowed; }
   .suite.drawn .pod .pod { border-radius: 10px; }
   .suite.drawn .btn, .suite.drawn .view-tabs button, .suite.drawn .ratio-chip { border-radius: 10px; }
   .suite.drawn .eng, .suite.drawn .banner { border-radius: 9px; }
-  .suite.drawn .stage-tab { border-radius: 12px 0 0 12px; }
   .suite.drawn .btn:not(.primary):not(:disabled):hover { border-color: rgba(240,181,69,.55); }
   .suite.drawn .btn.primary { font-weight: 600; }
   .suite.drawn .badge.info { color: var(--info-text); }
-
-  /* `Suite { rail: true }`: the ribbon is see-through icons down the left
-     edge, as in the 3D window, and the project tree slides over the page. */
+}
+/* `Suite { rail: true }`: the ribbon is see-through icons down the left edge,
+   as in the 3D window, and the project tree slides over the page. Wide
+   screens only: a narrow one folds by the last rules here, in these colors. */
+.rail-menu, .rail-veil { display: none; }
+@media screen and (min-width: 840px) and (min-height: 561px), screen and (min-width: 840px) and (pointer: fine) {
+  .suite.drawn .stage-tab { border-radius: 12px 0 0 12px; }
   .app:has(.suite.rail:not(.docked)) { position: relative; }
   .app:has(.suite.rail:not(.docked)) > .sidebar {
     position: absolute; left: 0; top: 0; bottom: 0; z-index: 60; transform: translateX(-102%); visibility: hidden;
@@ -1176,7 +1179,7 @@ select.eng-box.choice:disabled { cursor: not-allowed; }
   .suite.rail > * { grid-column: 2; }
   .suite.rail > .stage-slot { grid-row: 2; }
   .suite.rail > .rail-side { grid-column: 1; grid-row: 1 / -1; display: flex; flex-direction: column; align-items: center; min-height: 0; }
-  .suite.rail > .rail-veil { position: fixed; inset: 0; z-index: 55; border: 0; padding: 0; background: rgba(0,0,0,.35); cursor: default; }
+  .suite.rail > .rail-veil { display: block; position: fixed; inset: 0; z-index: 55; border: 0; padding: 0; background: rgba(0,0,0,.35); cursor: default; }
   .suite.rail .ribbon {
     flex: 1; min-height: 0; flex-flow: column nowrap; align-items: center; justify-content: center; gap: 8px;
     padding: 0 0 48px; border: 0; overflow: visible; position: relative; z-index: 20;
@@ -1213,7 +1216,106 @@ select.eng-box.choice:disabled { cursor: not-allowed; }
   }
 }
 @media screen and (pointer: coarse) { .suite.rail .ribbon-name { display: none; } }
-@media screen and (max-width: 599px) {
-  .suite.rail { grid-template-columns: 54px minmax(0, 1fr); }
-  .main:has(.suite.rail) { padding-right: 6px; }
+
+/* --- Narrow screens (ADR 0219) -------------------------------------------
+   One set of screens for a desktop, a tablet and a phone. Under 840px the
+   side menu is tucked away behind a button in a strip at the top; under
+   600px a sheet's own parts fold too. The 3D window uses the same widths. A
+   phone on its side is wide, but under 560px high: it counts as narrow. */
+.menu-bar, .menu-veil, .history-close { display: none; }
+@media (max-width: 839px), (max-height: 560px) and (pointer: coarse) {
+  .app { position: relative; flex-direction: column; }
+  .menu-bar {
+    display: flex; align-items: center; gap: 4px; flex: none; height: 46px; padding: 0 12px 0 4px;
+    background: var(--navy); color: #fff; font-weight: 600; position: relative; z-index: 62;
+  }
+  .menu-bar button {
+    width: 44px; height: 44px; border: 0; padding: 0; background: transparent; color: inherit;
+    display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none;
+  }
+  .menu-bar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A screen that fills the window has its own menu button. */
+  .app:has(.dw3-full) > .menu-bar, .app:has(.dw3-full) > .menu-veil { display: none; }
+  .app:not(:has(.dw3-full)) > .sidebar {
+    position: absolute; left: 0; top: 46px; bottom: 0; z-index: 61; width: min(300px, 86vw);
+    transform: translateX(-102%); visibility: hidden; transition: transform .18s ease-out, visibility .18s;
+  }
+  .app.menu-open:not(:has(.dw3-full)) > .sidebar { transform: none; visibility: visible; box-shadow: 0 0 60px rgba(0, 0, 0, .55); }
+  .menu-veil { display: block; position: absolute; inset: 46px 0 0; z-index: 60; border: 0; padding: 0; background: rgba(16, 24, 40, .4); }
+  .history-tree {
+    position: absolute; right: 0; top: 46px; bottom: 0; height: auto; z-index: 63; width: min(300px, 86vw);
+    box-shadow: 0 0 60px rgba(0, 0, 0, .55); color: var(--side-text);
+  }
+  .history-tree-head { display: flex; align-items: center; justify-content: space-between; }
+  .history-close { display: block; width: 40px; height: 40px; border: 0; background: transparent; color: inherit; font-size: 20px; cursor: pointer; }
+  .main { padding: 14px 16px 0; width: 100%; }
+  /* A wide table or drawing moves inside its own box, not the page. */
+  .pod-wide, .it, .sheet-pod { overflow-x: auto; }
+  .page-body > table, .pod-body > table, .pod-stack > table, .le > table { display: block; overflow-x: auto; }
+  /* Buttons that do not fit beside a box go under it. */
+  .eng-tail { flex-wrap: wrap; padding: 2px 0; }
+}
+/* Where there is little height, a page's title, buttons and notices scroll
+   away with it: held in place they took two thirds of a phone. */
+@media (max-width: 599px), (max-height: 560px) and (pointer: coarse) {
+  .page { overflow: auto; }
+  .page-body { flex: none; min-height: 0; overflow: visible; }
+}
+/* A finger needs more room than a mouse, and a phone zooms the page in on a
+   box whose type is under 16px. */
+@media (max-width: 839px) and (pointer: coarse), (max-height: 560px) and (pointer: coarse) {
+  .tree-row, .nav a { padding-top: 10px; padding-bottom: 10px; }
+  .ribbon-menu-item { padding: 11px 10px; font-size: 15px; }
+  .stage input:not([type=checkbox]), .stage select, .stage textarea,
+  .stage.dense input:not([type=checkbox]), .stage.dense select, .stage.dense textarea { font-size: 16px; min-height: 36px; }
+  .btn, .stage.dense .btn { min-height: 38px; }
+  .btn.small, .stage.dense .btn.small { min-height: 32px; font-size: 13px; }
+  .stage .eng-info, .stage .eng-graph, .stage.dense .eng-info, .stage.dense .eng-graph { width: 30px; height: 30px; font-size: 14px; }
+  .it-table .eng-info { width: 22px; height: 22px; }
+  .it-btn { width: 34px; height: 34px; padding: 8px; }
+  .pod-toggle { min-height: 34px; }
+  .history-toggle { width: 40px; height: 40px; opacity: .8; }
+  .stage .eng select.eng-names, .stage.dense .eng select.eng-names { min-height: 30px; height: 30px; padding: 0; font-size: 13px; }
+}
+@media (max-width: 599px) {
+  .main { padding: 10px 10px 0; gap: 8px; }
+  .suite { gap: 10px; }
+  /* The categories in one row, an icon over each name, and the menu of one
+     across the whole width. */
+  .ribbon, .ribbon.ribbon-open { position: relative; gap: 6px 4px; padding-bottom: 8px; overflow: visible; }
+  .ribbon-group { flex: 1 1 100%; }
+  /* Links alone (the editions of the code library) are one row to swipe. */
+  .ribbon:not(:has(.ribbon-menu)) { flex-wrap: nowrap; overflow-x: auto; }
+  .ribbon:not(:has(.ribbon-menu)) .ribbon-group { flex: none; }
+  .ribbon:not(:has(.ribbon-menu)) .ribbon-links { flex-wrap: nowrap; }
+  .ribbon-label { display: none; }
+  .ribbon-link { padding: 5px 10px; }
+  .ribbon-menu { position: static; flex: 1 1 0; min-width: 0; }
+  .ribbon-menu > .ribbon-link { flex-direction: column; gap: 3px; width: 100%; height: 100%; justify-content: flex-start; padding: 7px 2px; border-radius: 10px; font-size: 11.5px; white-space: normal; text-align: center; }
+  .ribbon-menu .ribbon-chevron { display: none; }
+  .ribbon-menu-panel, .ribbon-menu-panel.end { left: 0; right: 0; max-width: none; max-height: 62vh; overflow-y: auto; }
+  /* The pages of a sheet are tabs over it, not down its side. */
+  .stage:has(> .stage-rail) > :not(.stage-rail) { margin-right: 0; }
+  .stage { gap: 8px; }
+  .stage-rail { position: static; order: -1; width: auto; flex-direction: row; gap: 4px; padding: 0; border-bottom: 2px solid var(--accent); }
+  .stage-tab > span { writing-mode: horizontal-tb; }
+  .stage-tab { flex: 1 1 0; min-width: 0; padding: 9px 8px; border: 1px solid var(--line); border-bottom: 0; border-radius: 8px 8px 0 0; box-shadow: none; }
+  .pod, .stage.dense .pod { padding: 10px; }
+  .pod-body, .pod-wide { min-width: 0; }
+  /* The label gives the box more room. */
+  .eng-head, .stage.dense .eng-head { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .eng-picks { margin-left: calc(40% + 5px); }
+  .page-header { margin-bottom: 8px; }
+  .page-header h1 { font-size: 18px; }
+  .page-meta { justify-content: flex-start; }
+  .page-header-title { max-width: none; }
+  .row, .fields { grid-template-columns: minmax(0, 1fr); }
+  .kv { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .kv > :nth-child(even) { margin-bottom: 8px; }
+}
+@media (min-width: 600px) and (max-height: 560px) and (pointer: coarse) {
+  .main { padding: 8px 14px 0; gap: 6px; }
+  .suite { gap: 8px; }
+  .ribbon { gap: 6px 10px; padding-bottom: 6px; }
+  .ribbon-label { display: none; }
 }
