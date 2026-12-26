@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use ses_ports::client::ApiClient;
 use ses_ports::{NavItem, Principal};
-use ses_ui::{Button, Pod, use_action};
+use ses_ui::{Button, MenuBar, Pod, use_action};
 
 use crate::departments::project_context;
 use crate::project_tree::ProjectTree;
@@ -19,6 +19,8 @@ pub fn Shell() -> Element {
     let mut auth = use_context::<Signal<AuthState>>();
     let action = use_action();
     let docs = ses_ui::use_doc_store();
+    // On a narrow screen the sidebar is behind a button (ADR 0219).
+    let menu = use_signal(|| false);
     let current = use_route::<Route>().to_string();
 
     let mut groups: Vec<(String, Vec<NavItem>)> = suites()
@@ -63,7 +65,8 @@ pub fn Shell() -> Element {
     };
 
     rsx! {
-        div { class: "app",
+        div { class: if menu() { "app menu-open" } else { "app" },
+            MenuBar { open: menu, path: current.clone(), title: "SES" }
             div { class: "{sidebar_class}",
                 Link { to: Route::Home {}, class: "brand",
                     "SES" small { "Structural Engineering Services" }
