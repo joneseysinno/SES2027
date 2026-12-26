@@ -626,6 +626,25 @@ async fn approved_time_becomes_an_invoice_with_payments_and_a_pdf() {
             .0,
         StatusCode::FORBIDDEN
     );
+
+    // Beside the project's pages (ADR 0229): what it is and what it is linked
+    // to, across the suites. Off the project, nothing; on it, no invoice.
+    let around = format!("/api/graph/projects/{pid}/around/{pid}");
+    let suites = |near: &Value| -> Vec<String> {
+        near["links"].as_array().unwrap().iter().map(|l| l["other"]["info"]["suite"].as_str().unwrap_or("").to_string()).collect()
+    };
+    let (status, near) = call(&h, Method::GET, &around, t, None).await;
+    assert_eq!(status, StatusCode::OK, "{near}");
+    assert_eq!(near["info"]["title"], "2027-020 Mezzanine");
+    assert!(suites(&near).contains(&"billing".to_string()), "{near}");
+    assert!(suites(&near).contains(&"contacts".to_string()), "{near}");
+    assert_ne!(call(&h, Method::GET, &around, Some(dee_token), None).await.0, StatusCode::OK);
+    let (status, _) = call(&h, Method::POST, &format!("/api/project/projects/{pid}/members"), t, Some(json!({ "person": dee["principal"]["person"], "manager": false }))).await;
+    assert!(status.is_success());
+    let (status, near) = call(&h, Method::GET, &around, Some(dee_token), None).await;
+    assert_eq!(status, StatusCode::OK, "{near}");
+    assert!(suites(&near).contains(&"contacts".to_string()), "{near}");
+    assert!(!near.to_string().contains("nvoice"), "a drafter is told of no invoice: {near}");
 }
 
 /// With the development bypass on, requests need no token and run as the admin.

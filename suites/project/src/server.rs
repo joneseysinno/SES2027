@@ -13,6 +13,7 @@ mod store;
 mod tasks;
 mod time;
 mod timer;
+mod view;
 mod work;
 
 pub use legacy::converters;

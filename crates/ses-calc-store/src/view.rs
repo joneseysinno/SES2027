@@ -72,6 +72,7 @@ impl GraphSource for CalcStore {
 
     fn link_kinds(&self) -> Vec<LinkDecl> {
         vec![
+            LinkDecl::new(kinds::ABOUT, SUITE, "For", "run", "project").reaching(&["projects"]),
             LinkDecl::new(kinds::INPUT, SUITE, "Reads", "source", "consumer"),
             LinkDecl::new(kinds::LINK, SUITE, "Is", "source", "consumer"),
             LinkDecl::new(kinds::CHECK_OF, SUITE, "Checks", "check", "thing"),
@@ -81,6 +82,11 @@ impl GraphSource for CalcStore {
             LinkDecl::new(kinds::PAGE_IS, SUITE, "Is", "compute", "provision"),
             LinkDecl::new(kinds::PAGE_KEYS, SUITE, "Looks up by", "compute", "key"),
         ]
+    }
+
+    fn on_project(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<ses_ports::Edge>> {
+        self.list(p, project)?;
+        Ok(self.graph().edges_at(&project, Some(kinds::ABOUT))?)
     }
 
     fn axes(&self) -> Vec<AxisDecl> {

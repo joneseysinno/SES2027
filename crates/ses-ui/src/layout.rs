@@ -8,6 +8,7 @@
 
 mod button;
 mod commands;
+mod deck;
 mod fields;
 mod live;
 mod menu_bar;
@@ -25,6 +26,7 @@ mod table;
 
 pub use button::{Button, button_class};
 pub use commands::Commands;
+pub use deck::Deck;
 pub use fields::Fields;
 pub use live::{bump_generation, use_page_generation, use_sheet};
 pub use menu_bar::MenuBar;

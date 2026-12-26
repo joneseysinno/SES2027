@@ -16,7 +16,7 @@ use suite_analysis::dto::REVIEW_NOTICE;
 
 use super::criteria_save::{ProjectCriteriaSave, use_project_criteria};
 use super::design_criteria::{
-    SHEET_CSS, SheetPodView, project_picker, status_commands, use_history_restore,
+    SHEET_CSS, SheetPodView, project_picker, use_history_restore,
 };
 use super::parts_editor::PartsEditor;
 
@@ -129,7 +129,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
         Page {
             title: "Building sizes",
             subtitle: Some("The building as connected parts, the roof steps they make, and drawings. Project-wide criteria are on Building criteria.".into()),
-            commands: status_commands(save),
+            status: save.status_bar(),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}

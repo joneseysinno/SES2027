@@ -24,7 +24,7 @@ pub fn ProjectsPage() -> Element {
             commands: rsx! {
                 if me.can_create_projects() {
                     Commands {
-                        Button { primary: true, onclick: move |_| show_form.toggle(),
+                        Button { primary: true, icon: if show_form() { "close" } else { "plus" }, onclick: move |_| show_form.toggle(),
                             if show_form() { "Cancel" } else { "New project" }
                         }
                     }

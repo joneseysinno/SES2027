@@ -95,10 +95,12 @@ pub fn SubmittalPage(id: ReadSignal<String>) -> Element {
                                 }
                             }
                         }
-                        Commands {
-                            Button { primary: true, busy: action.busy(), disabled: chosen == 0, onclick: move |_| open.call(()), "Save and open the PDF" }
-                            if found.can_work {
-                                Button { disabled: chosen == 0 || action.busy(), onclick: move |_| keep.call(()), "Add it to this project's files" }
+                        div { class: "page-dock",
+                            Commands {
+                                Button { icon: "print", primary: true, busy: action.busy(), disabled: chosen == 0, onclick: move |_| open.call(()), "Save and open the PDF" }
+                                if found.can_work {
+                                    Button { icon: "folder", disabled: chosen == 0 || action.busy(), onclick: move |_| keep.call(()), "Add it to this project's files" }
+                                }
                             }
                         }
                     }

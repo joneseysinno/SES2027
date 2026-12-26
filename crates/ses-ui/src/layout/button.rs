@@ -1,6 +1,12 @@
 use dioxus::prelude::*;
 
+use crate::Icon;
+
 /// A button with the shared styles. Prefer this over writing `class: "btn"`.
+///
+/// `icon` is shown in the dock along the bottom of a page and on the command
+/// wheel; anywhere else a button is its words. Give one to every command of a
+/// page.
 #[component]
 pub fn Button(
     #[props(default)] primary: bool,
@@ -9,6 +15,7 @@ pub fn Button(
     #[props(default)] ghost: bool,
     #[props(default)] busy: bool,
     #[props(default)] disabled: bool,
+    #[props(default)] icon: Option<String>,
     #[props(default)] r#type: Option<String>,
     #[props(default)] onclick: Option<EventHandler<MouseEvent>>,
     children: Element,
@@ -25,6 +32,9 @@ pub fn Button(
                     handler.call(e);
                 }
             },
+            if let Some(icon) = icon {
+                Icon { name: icon }
+            }
             {children}
         }
     }

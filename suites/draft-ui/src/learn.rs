@@ -15,7 +15,7 @@ pub(crate) const CSS: &str = r#"
 .sc-learn { border: 1px solid var(--line, #d0d5dc); border-radius: 6px; padding: 6px 8px; margin: 6px 0 8px; font-size: 12px; display: grid; gap: 6px; }
 .sc-learn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .sc-learn select { font-size: 12px; }
-.sc-learn .chip { border: 1px solid var(--line, #d0d5dc); border-radius: 10px; padding: 1px 8px; background: #fff; cursor: pointer; font-size: 12px; }
+.sc-learn .chip { border: 1px solid var(--line, #d0d5dc); border-radius: 10px; padding: 1px 8px; background: var(--panel); color: var(--text); cursor: pointer; font-size: 12px; }
 .sc-learn .chip:hover { background: var(--info-tint, #e8f1fb); }
 .sc-learnt { grid-column: 2 / -1; font-size: 12px; }
 .sc-learnt.differs { color: var(--warn, #9a5b00); }

@@ -19,7 +19,7 @@ mod widgets;
 mod workflow;
 
 pub use corner::{Corner, now_on};
-pub use frame::PlanningFrame;
+pub use frame::{PlanFrame, PlanningFrame};
 pub use my_work::MyWorkPage;
 pub use new_project::{NewFromTemplatePage, NewPlannedProjectPage};
 pub use plan::ProjectPlanPage;

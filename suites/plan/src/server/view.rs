@@ -204,7 +204,12 @@ impl GraphSource for PlanService {
             }
             .badge(badge, tone)
             .axis(axes::SCHEDULE, schedule(task))
-            .axis(axes::TASK_STATUS, status(task.stage));
+            .axis(axes::TASK_STATUS, status(task.stage))
+            .opens_at(format!("/projects/{project}/plan"));
+            let info = [("Start", &task.start), ("Due", &task.due)]
+                .into_iter()
+                .filter_map(|(label, date)| date.as_ref().map(|d| (label, d)))
+                .fold(info, |info, (label, date)| info.fact(label, date.clone()));
             part.nodes.insert(task.id, info);
             for on in &task.depends_on {
                 if ids.contains(on) {

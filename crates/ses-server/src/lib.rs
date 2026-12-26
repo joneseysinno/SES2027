@@ -284,7 +284,10 @@ pub fn build(
                 "drafting",
             )))
             .with(calcs.clone())
-            .with(plan.clone()),
+            .with(plan.clone())
+            .with_beside(project.clone())
+            .with_beside(library.clone())
+            .with_beside(invoice.clone()),
     );
 
     let protected = Router::new()

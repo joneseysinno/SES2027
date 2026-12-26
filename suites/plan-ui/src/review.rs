@@ -230,11 +230,11 @@ fn Review(review: ReviewDto, queue: Vec<NodeRef>, on_stale: EventHandler<()>) ->
         Page {
             title: format!("{} · {}", item.project.code, item.project.name),
             subtitle: [item.task.name.clone(), look, place_name].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "),
+            status: rsx! { if let Some(p) = place { span { class: "muted", "{p} that need you" } } },
             commands: rsx! {
                 Commands {
-                    if let Some(p) = place { span { class: "muted", "{p} that need you" } }
-                    Button { onclick: move |_| { nav.push(DESK); }, "All reviews" }
-                    Button { onclick: move |_| { nav.push(plan.clone()); }, "Open the plan" }
+                    Button { icon: "review", onclick: move |_| { nav.push(DESK); }, "All reviews" }
+                    Button { icon: "plan", onclick: move |_| { nav.push(plan.clone()); }, "Open the plan" }
                 }
             },
             notices: rsx! {

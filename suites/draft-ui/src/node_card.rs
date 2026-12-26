@@ -51,30 +51,30 @@ pub(crate) const CARD_CSS: &str = r#"
 .dw3-labels span.lv-System { color: #c9d6ff; font-weight: 600; }
 .dw3-labels span.lv-Assembly { color: #8fd6ff; }
 .dw3-labels span.lv-Element { color: #f6c86a; }
-.nc { position: absolute; z-index: 5; width: 340px; max-height: calc(100% - 16px); overflow: auto; background: rgba(18,20,25,0.97); color: #e3e8f0; border: 1px solid rgba(255,255,255,0.14); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); font-size: 12px; }
-.nc-head { position: sticky; top: 0; background: rgba(24,27,33,0.99); padding: 8px 10px 6px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.nc { position: absolute; z-index: 5; width: 340px; max-height: calc(100% - 16px); overflow: auto; background: var(--dock); color: var(--text); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); font-size: 12px; }
+.nc-head { position: sticky; top: 0; background: var(--panel); padding: 8px 10px 6px; border-bottom: 1px solid var(--line-soft); }
 .nc-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; font-weight: 600; }
-.nc-title button { background: none; border: none; color: #8a93a3; cursor: pointer; font-size: 14px; }
-.nc-sub { color: #8a93a3; margin-top: 2px; }
-.nc-crumbs { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-top: 6px; color: #8a93a3; }
-.nc-crumbs button { background: none; border: none; padding: 0; color: #9fc4ff; cursor: pointer; font-size: 11px; }
-.nc-crumbs button + button::before { content: "› "; color: #8a93a3; font-weight: 400; }
-.nc-crumbs button.on { color: #f0b545; font-weight: 600; }
-.nc-sec { padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,0.06); }
-.nc-sec h5 { margin: 2px 0 4px; font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: #8a93a3; }
+.nc-title button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; }
+.nc-sub { color: var(--muted); margin-top: 2px; }
+.nc-crumbs { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-top: 6px; color: var(--muted); }
+.nc-crumbs button { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font-size: 11px; }
+.nc-crumbs button + button::before { content: "› "; color: var(--muted); font-weight: 400; }
+.nc-crumbs button.on { color: var(--accent); font-weight: 600; }
+.nc-sec { padding: 6px 10px; border-bottom: 1px solid var(--line-soft); }
+.nc-sec h5 { margin: 2px 0 4px; font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .nc-facts { display: grid; grid-template-columns: 90px minmax(0,1fr); gap: 2px 8px; }
-.nc-facts span:nth-child(odd) { color: #8a93a3; }
+.nc-facts span:nth-child(odd) { color: var(--muted); }
 .nc-row { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; background: none; border: none; color: inherit; padding: 3px 4px; margin: 0 -4px; border-radius: 4px; cursor: pointer; font-size: 12px; }
-.nc-row:hover { background: rgba(255,255,255,0.07); }
+.nc-row:hover { background: var(--raise); }
 .nc-row:disabled { cursor: default; opacity: 0.75; }
 .nc-row:disabled:hover { background: none; }
-.nc-row .w { color: #f6c86a; }
-.nc-row .go { margin-left: auto; color: #8a93a3; font-size: 11px; }
-.nc-badge { font-size: 10px; padding: 1px 5px; border-radius: 8px; background: #3a4150; }
-.nc-badge.good { background: #2f6b3f; } .nc-badge.bad { background: #8a2f2a; } .nc-badge.warn { background: #8a6a1f; } .nc-badge.busy { background: #2f4f8a; }
-.nc-note { color: #8a93a3; padding: 6px 10px; }
+.nc-row .w { color: var(--accent); }
+.nc-row .go { margin-left: auto; color: var(--muted); font-size: 11px; }
+.nc-badge { font-size: 10px; padding: 1px 5px; border-radius: 8px; background: var(--neutral-bg); color: var(--neutral-text); }
+.nc-badge.good { background: var(--ok-bg); color: var(--ok); } .nc-badge.bad { background: var(--bad-bg); color: var(--bad); } .nc-badge.warn { background: var(--warn-bg); color: var(--warn); } .nc-badge.busy { background: var(--info-bg); color: var(--info-text); }
+.nc-note { color: var(--muted); padding: 6px 10px; }
 .nc-actions { display: flex; gap: 6px; padding: 8px 10px; }
-.nc-actions button { font-size: 12px; padding: 3px 9px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.16); background: rgba(40,44,52,0.9); color: #d7dce5; cursor: pointer; }
+.nc-actions button { font-size: 12px; padding: 3px 9px; border-radius: 5px; border: 1px solid var(--raise-line); background: var(--btn-hover); color: var(--text); cursor: pointer; }
 "#;
 
 fn tone_class(t: Tone) -> &'static str {

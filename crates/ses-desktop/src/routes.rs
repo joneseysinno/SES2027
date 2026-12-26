@@ -20,9 +20,11 @@ use suite_invoice_ui::{
     BillingFrame, BillingTree, InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage,
     ProjectRatePage, RatesPage,
 };
-use suite_library_ui::{CitedPage, FilesTree, LibraryPage, ProjectFilesPage, SheetPage, SubmittalPage};
+use suite_library_ui::{
+    CitedPage, FilesFrame, FilesTree, LibraryPage, ProjectFilesPage, SheetPage, SubmittalPage,
+};
 use suite_plan_ui::{
-    MyWorkPage, NewFromTemplatePage, NewPlannedProjectPage, PlanTree, PlanningFrame,
+    MyWorkPage, NewFromTemplatePage, NewPlannedProjectPage, PlanFrame, PlanTree, PlanningFrame,
     ProjectPlanPage, ReviewDeskPage, ReviewPage, TemplatePage, TemplatesPage,
 };
 use suite_project_ui::{
@@ -41,8 +43,10 @@ use crate::shell::{NotFound, Shell};
 #[rustfmt::skip]
 pub enum Route {
     #[layout(Shell)]
-        #[route("/")]
-        Home {},
+        #[layout(HomeLayout)]
+            #[route("/")]
+            Home {},
+        #[end_layout]
         // --- project suite ---
         #[layout(ProjectsLayout)]
             #[route("/projects")]
@@ -75,17 +79,21 @@ pub enum Route {
                     #[route("/activity")]
                     ProjectActivityPage { id: String },
                 #[end_layout]
-                #[route("/plan")]
-                ProjectPlanPage { id: String },
-                #[route("/files")]
-                ProjectFilesPage { id: String },
-                // The page of a catalog that a calculation names.
-                #[route("/files/cited?:code&:page&:sheet")]
-                CitedPage { id: String, code: String, page: String, sheet: String },
-                #[route("/files/submittal")]
-                SubmittalPage { id: String },
-                #[route("/files/:filing?:page")]
-                SheetPage { id: String, filing: String, page: u32 },
+                #[layout(ProjectPlanLayout)]
+                    #[route("/plan")]
+                    ProjectPlanPage { id: String },
+                #[end_layout]
+                #[layout(ProjectFilesLayout)]
+                    #[route("/files")]
+                    ProjectFilesPage { id: String },
+                    // The page of a catalog that a calculation names.
+                    #[route("/files/cited?:code&:page&:sheet")]
+                    CitedPage { id: String, code: String, page: String, sheet: String },
+                    #[route("/files/submittal")]
+                    SubmittalPage { id: String },
+                    #[route("/files/:filing?:page")]
+                    SheetPage { id: String, filing: String, page: u32 },
+                #[end_layout]
                 #[route("/engineering")]
                 ProjectEngineeringPage { id: String },
                 #[route("/engineering/runs/:run")]
@@ -101,8 +109,10 @@ pub enum Route {
                 // (`suite_draft_ui::DraftView`).
                 #[route("/drafting/:view")]
                 ProjectDraftingViewPage { id: String, view: String },
-                #[route("/accounting")]
-                AccountingPage { id: String },
+                #[layout(AccountingLayout)]
+                    #[route("/accounting")]
+                    AccountingPage { id: String },
+                #[end_layout]
                 #[layout(ProjectBillingLayout)]
                     #[route("/billing")]
                     ProjectInvoicesPage { id: String },
@@ -131,8 +141,10 @@ pub enum Route {
             TemplatePage { id: String },
         #[end_layout]
         // --- analysis suite ---
-        #[route("/library")]
-        LibraryPage {},
+        #[layout(LibraryLayout)]
+            #[route("/library")]
+            LibraryPage {},
+        #[end_layout]
         #[route("/analysis")]
         AnalysisPage {},
         // The code library's verify screen (fixed `codes` before `:calculator`).
@@ -187,6 +199,7 @@ pub enum Route {
 #[component]
 fn ProjectLayout(id: ReadSignal<String>) -> Element {
     ses_ui::provide_project_scope(id);
+    ses_ui::provide_pick();
     provide_analysis_tree_tick();
     provide_history_open();
     provide_history_restore();
@@ -202,7 +215,42 @@ fn ProjectLayout(id: ReadSignal<String>) -> Element {
 
 #[component]
 fn ProjectPages() -> Element {
-    rsx! { Outlet::<Route> {} }
+    let project = ses_ui::use_project_scope();
+    rsx! {
+        Outlet::<Route> {}
+        if let Some(project) = project {
+            ses_graph_ui::Beside { project }
+        }
+    }
+}
+
+/// Home keeps the navigation beside it: it is what a person came for.
+#[component]
+fn HomeLayout() -> Element {
+    rsx! { Suite { rail: true, docked: true, Stage { Outlet::<Route> {} } } }
+}
+
+#[component]
+fn ProjectPlanLayout(id: ReadSignal<String>) -> Element {
+    rsx! { PlanFrame { project: id, Outlet::<Route> {} } }
+}
+
+#[component]
+fn ProjectFilesLayout(id: ReadSignal<String>) -> Element {
+    let _ = id;
+    rsx! { FilesFrame { Outlet::<Route> {} } }
+}
+
+#[component]
+fn LibraryLayout() -> Element {
+    rsx! { FilesFrame { Outlet::<Route> {} } }
+}
+
+/// No suite of its own yet, so no icons but the menu.
+#[component]
+fn AccountingLayout(id: ReadSignal<String>) -> Element {
+    let _ = id;
+    rsx! { Suite { rail: true, Stage { Outlet::<Route> {} } } }
 }
 
 /// Ribbon for the project list and the person's own time.
@@ -242,27 +290,28 @@ fn AdminLayout() -> Element {
     let me = use_principal();
     let path = use_route_path();
 
-    let mut entries: Vec<(&'static str, &'static str)> = Vec::new();
+    let mut entries: Vec<(&'static str, &'static str, &'static str)> = Vec::new();
     if me.is_admin() {
-        entries.push(("/people", "People"));
+        entries.push(("/people", "People", "people"));
     }
-    entries.push(("/account", "Account"));
+    entries.push(("/account", "Account", "person"));
     if cfg!(debug_assertions) {
-        entries.push(("/dev/ui", "UI gallery"));
-        entries.push(("/dev/components", "Component lab"));
+        entries.push(("/dev/ui", "UI gallery", "parts"));
+        entries.push(("/dev/components", "Component lab", "engineering"));
     }
-    let all: Vec<String> = entries.iter().map(|(to, _)| to.to_string()).collect();
+    let all: Vec<String> = entries.iter().map(|(to, _, _)| to.to_string()).collect();
 
     rsx! {
-        Suite {
+        Suite { rail: true,
             ribbon: rsx! {
                 Ribbon {
                     RibbonGroup { label: "Administration",
-                        for (to, label) in entries.iter() {
+                        for (to, label, icon) in entries.iter() {
                             RibbonLink {
                                 key: "{to}",
                                 to: to.to_string(),
                                 label: label.to_string(),
+                                icon: *icon,
                                 active: is_active_path(&path, to, &all),
                             }
                         }

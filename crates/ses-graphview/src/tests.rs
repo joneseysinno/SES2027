@@ -342,6 +342,31 @@ mod hub {
         assert!(hub.scene(&who(), n(50), &only_broken).is_err());
     }
 
+    #[test]
+    fn a_source_beside_the_pages_is_told_of_and_not_drawn() {
+        let mut one = GraphPart::default();
+        one.nodes.insert(n(1), NodeInfo::new("One", "left"));
+        let mut files = GraphPart::default();
+        files.nodes.insert(n(2), NodeInfo::new("A file", "files"));
+        files.links.push(edge(5, "a.b", &[("from", n(2)), ("to", n(1))]));
+        let hub = GraphHub::new()
+            .with(Arc::new(Fake("left", Some(one))))
+            .with_beside(Arc::new(Fake("files", Some(files.clone()))))
+            // Refused to this person: left out, and no reason to fail.
+            .with_beside(Arc::new(Fake("billing", None)));
+        let near = hub.around(&who(), n(50), n(1)).unwrap();
+        assert_eq!(near.links.len(), 1);
+        assert_eq!(near.links[0].other.info.as_ref().unwrap().title, "A file");
+        let drawn = hub.scene(&who(), n(50), &SceneRequest::default()).unwrap();
+        assert_eq!(drawn.scene.cards.len(), 1);
+        assert!(drawn.missing.is_empty(), "{:?}", drawn.missing);
+
+        // It never opens a project the editor's own sources refuse.
+        let shut = GraphHub::new().with(Arc::new(Fake("left", None))).with_beside(Arc::new(Fake("files", Some(files))));
+        assert!(shut.around(&who(), n(50), n(1)).is_err());
+        assert!(shut.readable(&who(), n(50)).is_err());
+    }
+
     /// A source that has something inside card 1 (a calc's page).
     struct Deep;
 

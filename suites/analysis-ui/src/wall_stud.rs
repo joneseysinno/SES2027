@@ -201,10 +201,10 @@ pub fn WallStudWorkbench(seed: Option<RunDto>) -> Element {
         Page {
             leading: rsx! { AnalysisTitle { save: save.clone() } },
             center: rsx! { RatioChips { chips: ratio_chips.clone() } },
+            status: super::result_views::sheet_status(&save),
             commands: rsx! {
                 AnalysisCommands {
                     save: save.clone(),
-                    show_project_picker: save.needs_project(),
                     on_duplicate: {
                         let save = save.clone();
                         move |_| {

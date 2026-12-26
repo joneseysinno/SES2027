@@ -64,6 +64,8 @@ pub struct SceneReply {
 #[derive(Default, Clone)]
 pub struct GraphHub {
     sources: Vec<Arc<dyn GraphSource>>,
+    /// Asked only by [`Self::around`].
+    beside: Vec<Arc<dyn GraphSource>>,
 }
 
 impl GraphHub {
@@ -73,6 +75,14 @@ impl GraphHub {
 
     pub fn with(mut self, source: Arc<dyn GraphSource>) -> Self {
         self.sources.push(source);
+        self
+    }
+
+    /// A source that tells about its nodes beside a page ([`Self::around`])
+    /// and is not drawn in the editor: a project's files and invoices would
+    /// bury its building there (ADR 0229).
+    pub fn with_beside(mut self, source: Arc<dyn GraphSource>) -> Self {
+        self.beside.push(source);
         self
     }
 
@@ -219,8 +229,22 @@ impl GraphHub {
         project: NodeRef,
         node: NodeRef,
     ) -> SesResult<ses_ports::describe::Around> {
-        let parts = self.parts(p, project)?;
-        let (_, links) = self.declarations();
+        // Refused here when `p` may not read the project.
+        let mut parts = self.parts(p, project)?;
+        let (_, mut links) = self.declarations();
+        for s in &self.sources {
+            // The part itself answered, or its suite is not for `p`.
+            if let Ok(own) = s.on_project(p, project) {
+                parts.push(ses_ports::describe::GraphPart { links: own, ..Default::default() });
+            }
+        }
+        for s in &self.beside {
+            // A suite that is not for `p` (invoices) says nothing.
+            if let Ok(part) = s.part(p, project) {
+                links.extend(s.link_kinds());
+                parts.push(part);
+            }
+        }
         Ok(crate::around::around(&parts, &links, node))
     }
 

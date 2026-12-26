@@ -4,7 +4,7 @@
 use dioxus::html::{FileData, HasFileData as _};
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
-use ses_ui::{Button, Commands, EmptyState, EngineerInput, Pod, Table, TextEntry, use_action, use_api};
+use ses_ui::{Button, Commands, EmptyState, EngineerInput, Icon, Pod, Table, TextEntry, use_action, use_api};
 use suite_library::dto::*;
 use suite_library::{client, folder};
 
@@ -170,32 +170,35 @@ pub(crate) fn FilesPod(
         Pod { title: "This project",
             div { class: "lib-tools",
                 if can_work {
-                    Commands {
-                        for round in [round()] {
-                            span { key: "{round}", class: "lib-pick",
-                                label { class: "btn small primary", "Add files"
-                                    input { r#type: "file", multiple: true, onchange: move |e| take.call(e.files()) }
-                                }
-                                label { class: "btn small", "Add a folder"
-                                    input { r#type: "file", directory: true, onchange: move |e| take.call(e.files()) }
+                    // The page's dock: made here, where the open folder is.
+                    div { class: "page-dock",
+                        Commands {
+                            for round in [round()] {
+                                span { key: "{round}", class: "lib-pick",
+                                    label { class: "btn primary", Icon { name: "plus" } "Add files"
+                                        input { r#type: "file", multiple: true, onchange: move |e| take.call(e.files()) }
+                                    }
+                                    label { class: "btn", Icon { name: "import" } "Add a folder"
+                                        input { r#type: "file", directory: true, onchange: move |e| take.call(e.files()) }
+                                    }
                                 }
                             }
+                            Button { icon: "folder", onclick: move |_| {
+                                typed.set(String::new());
+                                typing.set(if *typing.peek() == Typing::NewFolder { Typing::None } else { Typing::NewFolder });
+                            }, "New folder" }
+                            if !at.is_empty() && is_there {
+                                Button { icon: "file", onclick: move |_| {
+                                    typed.set(open.peek().clone());
+                                    typing.set(if *typing.peek() == Typing::Rename { Typing::None } else { Typing::Rename });
+                                }, "Rename folder" }
+                            }
                         }
-                        Button { small: true, onclick: move |_| {
-                            typed.set(String::new());
-                            typing.set(if *typing.peek() == Typing::NewFolder { Typing::None } else { Typing::NewFolder });
-                        }, "New folder" }
-                        if !at.is_empty() && is_there {
-                            Button { small: true, onclick: move |_| {
-                                typed.set(open.peek().clone());
-                                typing.set(if *typing.peek() == Typing::Rename { Typing::None } else { Typing::Rename });
-                            }, "Rename folder" }
-                        }
-                        span { class: "muted",
-                            "Or drop files and whole folders here. They go in "
-                            if at.is_empty() { "this list" } else { "{at}" }
-                            "."
-                        }
+                    }
+                    span { class: "muted",
+                        "Drop files and whole folders here, or use Add files below. They go in "
+                        if at.is_empty() { "this list" } else { "{at}" }
+                        "."
                     }
                 }
                 {action.error()}

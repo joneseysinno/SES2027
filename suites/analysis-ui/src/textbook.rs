@@ -32,7 +32,7 @@ const BASE: &str = "/analysis/textbook";
 #[component]
 fn BookFrame(children: Element) -> Element {
     rsx! {
-        Suite { drawn: true,
+        Suite {
             ribbon: rsx! {
                 Ribbon {
                     RibbonGroup { label: "Textbook",

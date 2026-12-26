@@ -42,15 +42,17 @@ fn InvoicesView() -> Element {
         Page {
             title: "Invoices",
             subtitle: "Bills drawn from approved time, and what has been paid".to_string(),
+            status: rsx! {
+                select { value: "{filter}", onchange: move |e| filter.set(e.value()),
+                    option { value: "open", "Outstanding" }
+                    option { value: "draft", "Drafts" }
+                    option { value: "all", "All" }
+                }
+            },
             commands: rsx! {
                 Commands {
-                    select { value: "{filter}", onchange: move |e| filter.set(e.value()),
-                        option { value: "open", "Outstanding" }
-                        option { value: "draft", "Drafts" }
-                        option { value: "all", "All" }
-                    }
                     if me.can_manage_billing() {
-                        Button { primary: true, onclick: move |_| adding.toggle(),
+                        Button { primary: true, icon: if adding() { "close" } else { "plus" }, onclick: move |_| adding.toggle(),
                             if adding() { "Cancel" } else { "New invoice" }
                         }
                     }
