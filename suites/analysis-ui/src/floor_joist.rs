@@ -114,19 +114,21 @@ pub fn FloorJoistWorkbench(seed: Option<RunDto>) -> Element {
     // What the sizing table tries: graph edges once the sheet is saved
     // (ADR 0080), this page's own list before that.
     let tries_doc = use_tries((save.run_id)());
-    let usual = use_memo(move || inp().usual_tries());
     let mut local_tries = use_signal(|| None::<Vec<JoistTry>>);
-    let tries: Vec<JoistTry> = tries_doc
+    let ticked: Option<Vec<JoistTry>> = tries_doc
         .as_ref()
         .and_then(|d| d.get())
         .filter(|t| t.set)
         .map(|t| t.tries.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect())
-        .or_else(|| local_tries())
-        .unwrap_or_else(|| usual());
-    let mut tries_sig = use_signal(|| tries.clone());
-    if *tries_sig.peek() != tries {
-        tries_sig.set(tries.clone());
+        .or_else(|| local_tries());
+    let mut ticked_sig = use_signal(|| ticked.clone());
+    if *ticked_sig.peek() != ticked {
+        ticked_sig.set(ticked.clone());
     }
+    // Families nobody ticked are those of the wood on the sheet at that
+    // moment. Kept apart from it, they lag while the sheet loads, and it
+    // would take the old wood for a pick of the engineer's.
+    let tries: Vec<JoistTry> = ticked.unwrap_or_else(|| inp().usual_tries());
     let set_tries = {
         let tries_doc = tries_doc.clone();
         move |next: Vec<JoistTry>| match &tries_doc {
@@ -137,7 +139,11 @@ pub fn FloorJoistWorkbench(seed: Option<RunDto>) -> Element {
             _ => local_tries.set(Some(next)),
         }
     };
-    let options = use_memo(move || joist_options(&with_edition(inp(), &asce7()), &tries_sig()));
+    let options = use_memo(move || {
+        let i = with_edition(inp(), &asce7());
+        let tries = ticked_sig().unwrap_or_else(|| i.usual_tries());
+        joist_options(&i, &tries)
+    });
     let suggestion: Option<JoistOption> = suggested(&options()).cloned();
     // Until a joist is kept, the sheet follows Suggested.
     use_effect(move || {

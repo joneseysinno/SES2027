@@ -273,7 +273,7 @@ fn wood(c: &DesignCriteria) -> View {
     items.push(piece("beam", 32.0, 21.0, 47.0, 25.0));
     items.push(label("species", [14.0, 12.0], w.species.short().to_string(), Some(&p::wood("species"))));
     items.push(label("grade", [14.0, 8.0], w.grade.label().to_string(), Some(&p::wood("grade"))));
-    items.push(label("lvl", [14.0, 28.0], name(products::scl(&w.lvl), &w.lvl), Some(&p::wood("lvl"))));
+    items.push(label("lvl", [14.0, 28.0], name(products::scl(&w.lvl), &w.lvl).split(" (").next().unwrap_or_default().to_string(), Some(&p::wood("lvl"))));
     items.push(label("glulam", [40.0, 28.0], name(products::glulam(&w.glulam), &w.glulam), Some(&p::wood("glulam"))));
     view("in-wood", "The wood sheets start from: sawn studs, posts and headers, LVL and glulam beams", items)
 }
