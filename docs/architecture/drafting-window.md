@@ -74,12 +74,15 @@ in `commands.rs`, their tools and panels in `built.rs`. Inside one the path is
 ## Mirror, array, offset, align, trim and extend (ADR 0202)
 
 One route does them all: `POST /projects/{id}/drawn/edit` with an `Edit`
-(`Service::edit_drawn`, `draft/src/server/edits.rs`). Each is one undo step.
+(`Service::edit_drawn`, `draft/src/server/edits.rs`). Each is one undo step,
+for all that is picked (ADR 0212).
 
 | Need | Use |
 |---|---|
 | Where an edit leaves a thing | `drawn::edits`: a `Stand` (a box in the model's frame, and the way it runs); `seat` makes it a place on a face again |
 | What it then stands on | `Work::host`: what it stood on while it is still over it, or else a level |
+| What was picked, by pick | `Work::units`; `Work::picked` is each thing once |
+| Which side of several stays, or lines up | `drawn::edits::trim`, `line_up_each` |
 | Copy type and values too | `protos::save_copies` |
 | The bar, and what it sends | `draft-ui/src/cad.rs` (`Editing`, `EditBar`); the window holds one as `editing` |
 | A click that is for the edit | `for_edit` in `window.rs`, before anything is picked |

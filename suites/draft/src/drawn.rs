@@ -27,7 +27,7 @@ pub mod sheet;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ses_system::{Body, Level, Made, Model, Place, Resolved, Thing, ThingId, ValueOf};
+use ses_system::{Body, Level, Made, Model, Place, Pose, Resolved, Thing, ThingId, ValueOf};
 use ses_units::Length;
 
 /// The kind of the thing that holds a drawn model.
@@ -763,6 +763,23 @@ pub fn apply_splits(made: &mut [Made], splits: &BTreeMap<(String, usize), String
         *shape = size.clone();
     }
     flags
+}
+
+/// The row of joists floor `host` at `pose` is made of; `None` when it lays
+/// out fewer than two.
+pub fn floor_joists(r: &Resolved, values: &[ValueOf], host: &Body, pose: &Pose) -> Option<crate::scan::model::Joists> {
+    let made = members(r, values, host).0;
+    let row: Vec<&Made> = made.iter().filter(|m| m.kind.as_str() == "member/beam/joist").collect();
+    let (a, b) = (row.first()?, row.last()?);
+    let Body::Section { shape, .. } = &a.body else { return None };
+    // They run square to the way the row goes on.
+    let apart = |k: usize| (b.at[k].quanta() - a.at[k].quanta()).abs();
+    if apart(0) == apart(1) {
+        return None;
+    }
+    let own = usize::from(apart(0) > apart(1));
+    let spacing_in = values.iter().find(|v| v.name == "spacing")?.number().filter(|s| *s > 0.0)?;
+    Some(crate::scan::model::Joists { axis: usize::from(pose.rot[own][1] != 0), spacing_in, size: shape.clone() })
 }
 
 pub fn members(r: &Resolved, values: &[ValueOf], host: &Body) -> (Vec<Made>, Vec<String>) {

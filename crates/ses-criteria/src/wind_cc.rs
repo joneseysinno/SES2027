@@ -136,6 +136,17 @@ pub fn wall_line(c: &DesignCriteria, frame: &Frame, block: &str, corner: bool) -
     Some(WallLine { block: b.name.clone(), p10: at(10.0)?, p500: at(500.0)? })
 }
 
+/// The most wind on a wall's studs in any block that is not a porch, for a
+/// wall nobody has put on one: each end of the line is the most of them all.
+/// `Err` says what is missing, as when one block has no wall wind.
+pub fn worst_wall_line(c: &DesignCriteria, frame: &Frame, corner: bool) -> Result<WallLine, String> {
+    let of = |b: &Block| wall_line(c, frame, &b.id, corner).ok_or_else(|| format!("The wind sheet has no wall wind for {}. Pick this wall's block, or clear it to type the wind.", b.name));
+    let lines = c.building.blocks.iter().filter(|b| !b.porch).map(of).collect::<Result<Vec<_>, _>>()?;
+    let top = lines.iter().max_by(|a, b| a.p10.total_cmp(&b.p10)).ok_or("The wind sheet has no building yet. Enter the building's sizes, or type the wind.")?;
+    let block = if lines.len() > 1 { format!("{}, the most of {} parts of the building", top.block, lines.len()) } else { top.block.clone() };
+    Ok(WallLine { block, p10: top.p10, p500: lines.iter().map(|l| l.p500).fold(0.0, f64::max) })
+}
+
 /// A wall coefficient, cut 10% where the engineer takes the figure's note
 /// for roofs of 10° or less.
 pub(crate) fn wall_gcp(c: &DesignCriteria, frame: &Frame, b: &Block, sym: &str, ae: f64) -> Option<Cited> {
@@ -577,6 +588,25 @@ mod tests {
 
     fn get(s: &WindCcSheet, key: &str) -> f64 {
         line(s, key).unwrap_or_else(|| panic!("no {key}")).value.unwrap()
+    }
+
+    #[test]
+    fn a_wall_on_no_block_takes_the_most_wind_of_any() {
+        let mut c = box_building(Adoption::Ibc2024, 12.0);
+        let alone = worst_wall_line(&c, &c.frame(), true).unwrap();
+        assert_eq!(alone, wall_line(&c, &c.frame(), "b1", true).unwrap());
+        // Zone 5: GCp 1.4 at 10 ft² and 0.8 at 500 ft², GCpi 0.18.
+        assert!((alone.p10 / alone.p500 - 1.58 / 0.98).abs() < 1e-6, "{alone:?}");
+        let tall = Block { eave_ft: 40.0, ..Block { name: "Tower".into(), id: "b2".into(), ..c.building.blocks[0].clone() } };
+        let porch = Block { porch: true, eave_ft: 50.0, id: "p".into(), ..tall.clone() };
+        c.building.blocks.extend([tall, porch]);
+        let most = worst_wall_line(&c, &c.frame(), true).unwrap();
+        assert!(most.p10 > alone.p10 && most.block.starts_with("Tower, the most of 2"), "{most:?}");
+        // One the low-rise figures do not reach: nothing is guessed.
+        c.building.blocks[1].eave_ft = 70.0;
+        assert!(worst_wall_line(&c, &c.frame(), true).unwrap_err().contains("Tower"));
+        c.building.blocks.clear();
+        assert!(worst_wall_line(&c, &c.frame(), true).is_err());
     }
 
     #[test]
