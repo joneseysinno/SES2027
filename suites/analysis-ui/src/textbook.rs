@@ -32,7 +32,7 @@ const BASE: &str = "/analysis/textbook";
 #[component]
 fn BookFrame(children: Element) -> Element {
     rsx! {
-        Suite {
+        Suite { drawn: true,
             ribbon: rsx! {
                 Ribbon {
                     RibbonGroup { label: "Textbook",
@@ -434,7 +434,7 @@ const BOOK_PAGE_CSS: &str = r#"
 .bookp .deq{margin:4px 0 4px 18px}
 .bookp .deq .gap{display:inline-block;width:1.6em}
 .bookfig figure{margin:6px 0}
-.bookfig svg{max-width:100%;height:auto}
+.bookfig svg{max-width:100%;height:auto;background:#fff;color:#1b1f24;border-radius:6px}
 .bookfig figcaption{font-size:12px;color:var(--muted,#666)}
 .keyeq{border:1px solid var(--line,#ccc);padding:6px 10px;margin:4px 0;border-radius:4px}
 .keyeq div{margin:2px 0}
@@ -442,8 +442,8 @@ h4.bookh{margin:10px 0 2px;font-size:12px}
 .vrow{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-top:1px solid var(--line,#e3e3e3)}
 .vrow input{margin-top:3px}
 .vrow .vtext{flex:1}
-.vrow .vl{color:#9a6700;font-size:11px}
-.vrow .vstat{font-size:11px;color:#1d6b35}
-.vrow.stale .vstat{color:#9a6700}
-.vrow.bad .vstat{color:#a11818}
+.vrow .vl{color:var(--warn);font-size:11px}
+.vrow .vstat{font-size:11px;color:var(--ok)}
+.vrow.stale .vstat{color:var(--warn)}
+.vrow.bad .vstat{color:var(--bad)}
 "#;
