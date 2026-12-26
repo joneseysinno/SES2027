@@ -1266,6 +1266,7 @@ svg.ic { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: ro
   .app:has(.suite.rail.menu) > .history-tree { margin-left: 272px; z-index: 60; }
   .main:has(.suite.rail) { padding: 12px 14px 12px 0; }
   .main:has(.suite.rail):has(> .beside) { padding-right: 64px; }
+  .main:has(.suite.rail) > :not(.suite, .beside) { margin-left: 14px; }
   .suite.rail { display: grid; grid-template-columns: 64px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 0; }
   /* Home has the navigation beside it and no screens of its own. */
   .suite.rail.docked:not(:has(.ribbon)) { grid-template-columns: 24px minmax(0, 1fr); }
