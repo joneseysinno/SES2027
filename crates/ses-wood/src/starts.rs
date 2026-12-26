@@ -112,7 +112,7 @@ impl SheetStarts {
         ];
         for (what, n, least) in least {
             if !(least..=2000.0).contains(&n) {
-                return Some(format!("{what} is L over {least:.0} or more: IBC Table 1604.3 allows no larger deflection."));
+                return Some(format!("{what} must be limited to L/{least:.0} or less (type {least:.0} or more). That is the most IBC Table 1604.3 allows."));
             }
         }
         for (what, s) in [("Stud", self.stud_spacing_in), ("Joist", self.joist_spacing_in), ("Truss and rafter", self.roof_spacing_in)] {

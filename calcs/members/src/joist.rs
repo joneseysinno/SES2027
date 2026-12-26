@@ -160,7 +160,7 @@ impl Method for FloorJoistCalc {
     }
 
     fn start_fields(&self) -> &'static [&'static str] {
-        &["/dead_psf", "/beam/live_limit", "/beam/total_limit", "/beam/spacing_in"]
+        &["/dead_psf", "/live_limit", "/total_limit", "/spacing_in"]
     }
 
     /// The first joist that works, as the page follows it.

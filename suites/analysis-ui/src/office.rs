@@ -162,7 +162,7 @@ pub struct StartPick {
 
 pub fn start_picks() -> Vec<StartPick> {
     use ses_wood::shearwall::HoldownKind;
-    let spacings = || choices(SPACINGS.iter().map(|s| (s.to_string(), format!("{s} in. on centre"))));
+    let spacings = || choices(SPACINGS.iter().map(|s| (s.to_string(), format!("{s} in. o.c."))));
     macro_rules! spacing {
         ($field:ident, $label:expr, $summary:expr) => {
             StartPick {

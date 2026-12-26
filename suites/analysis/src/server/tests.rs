@@ -2109,16 +2109,23 @@ fn new_sheets_start_with_the_projects_limits_spacings_and_dead_loads() {
     save_office(&w, &eng, ses_criteria::OfficeDefaults { adoption: ses_criteria::Adoption::Ibc2021, sheets, ..Default::default() });
     let project = started_project(&w, &eng);
     let c = w.svc.load_criteria(project).unwrap();
-    assert_eq!(c.adoption, ses_criteria::Adoption::Ibc2021);
+    // Every calculator reads its load combinations from this.
+    assert_eq!((c.adoption, c.asce7_key().as_str()), (ses_criteria::Adoption::Ibc2021, "asce-7-16"));
 
     let make = |id: &str, input: Option<serde_json::Value>| w.svc.create_run(&eng, project, NewRun { calculator: id.into(), input, ..new_run(id) }).unwrap();
     let beam = make("wood.beam", None);
-    assert_eq!((beam.input["live_limit"].as_f64(), beam.input["asce7"].as_str()), (Some(480.0), Some("asce-7-16")));
+    assert_eq!(beam.input["live_limit"], 480.0);
     let joist = make("floor_joist", None);
-    assert_eq!((joist.input["beam"]["live_limit"].as_f64(), joist.input["beam"]["spacing_in"].as_f64()), (Some(480.0), Some(19.2)));
+    assert_eq!((joist.input["live_limit"].as_f64(), joist.input["spacing_in"].as_f64()), (Some(480.0), Some(19.2)));
     assert_eq!(make("wall_stud", None).input["spacing_in"], 24.0);
     assert_eq!(make("wood.roof_framing", None).input["dead_psf"], 17.0);
     assert_eq!(make("wood_shearwall", None).input["holdown_kind"], "screwed");
+
+    // Nobody has typed on any of them: each is still marked as the example.
+    for id in ["wood.beam", "floor_joist", "wall_stud", "wood.roof_framing", "wood_shearwall"] {
+        let method = w.svc.calcs.registry().get(id).unwrap();
+        assert!(ses_calc::example::untouched(method.as_ref(), &make(id, None).input), "{id}");
+    }
 
     // A sheet made with its inputs keeps them.
     let typed = serde_json::to_value(ses_wood::beam::WoodBeamInput::default()).unwrap();
