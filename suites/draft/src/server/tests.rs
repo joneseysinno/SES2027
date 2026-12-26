@@ -5146,15 +5146,15 @@ mod edits {
         let j = Job::new();
         let a = j.add(WALL, &[[0.0, 0.0], [240.0, 0.0]], 0.0);
         let b = j.add("generic/wall", &[[0.0, 7.0], [100.0, 7.0]], 0.0);
-        j.edit(&[&b], Edit::Align { to: a.clone(), by: Stop::Near }).unwrap();
+        j.edit(&[&b], Edit::Align { to: a.clone(), by: Stop::Near, each: false }).unwrap();
         let (wa, wb) = (j.at(&a), j.at(&b));
         assert!(wa.0[1] == wb.0[1] || wa.1[1] == wb.1[1], "{wa:?} {wb:?}");
         assert_eq!(wb.0[0], 0.0, "a wall only goes across itself");
-        j.edit(&[&b], Edit::Align { to: a.clone(), by: Stop::Middle }).unwrap();
+        j.edit(&[&b], Edit::Align { to: a.clone(), by: Stop::Middle, each: false }).unwrap();
         let (wa, wb) = (j.at(&a), j.at(&b));
         assert!((wa.0[1] + wa.1[1] - wb.0[1] - wb.1[1]).abs() < 0.05);
-        assert!(j.edit(&[&b], Edit::Align { to: a.clone(), by: Stop::Middle }).unwrap_err().contains("already"));
-        assert!(j.edit(&[&b], Edit::Align { to: b.clone(), by: Stop::Middle }).is_err());
+        assert!(j.edit(&[&b], Edit::Align { to: a.clone(), by: Stop::Middle, each: false }).unwrap_err().contains("already"));
+        assert!(j.edit(&[&b], Edit::Align { to: b.clone(), by: Stop::Middle, each: false }).is_err());
 
         // A beam on the wall, lined up with something away from it, is not
         // on the wall any more, and stays as high.
@@ -5163,7 +5163,7 @@ mod edits {
         assert!(on(&beam).contains(&a));
         let far = j.add("generic/wall", &[[0.0, 400.0], [100.0, 400.0]], 0.0);
         let z = j.at(&beam).0[2];
-        j.edit(&[&beam], Edit::Align { to: far.clone(), by: Stop::Middle }).unwrap();
+        j.edit(&[&beam], Edit::Align { to: far.clone(), by: Stop::Middle, each: false }).unwrap();
         assert_eq!(j.at(&beam).0[2], z);
         assert!(!on(&beam).contains(&a), "{:?}", on(&beam));
     }
@@ -5212,6 +5212,129 @@ mod edits {
         j.edit(&[&beam], Edit::Trim { to: short.clone(), stop: Some(Stop::Near), shorter: true }).unwrap();
         assert_eq!((j.at(&beam).0[0], j.at(&beam).1[0]), (0.0, j.at(&short).0[0]));
         assert!(j.now().things.iter().find(|t| t.id == beam).unwrap().links.iter().all(|l| l.to != post), "{:?}", j.at(&beam));
+    }
+
+    /// ADR 0212.
+    #[test]
+    fn several_beams_are_cut_and_taken_on_together() {
+        let j = Job::new();
+        let beam = |y: f64, x: [f64; 2]| j.add("generic/beam", &[[x[0], y], [x[1], y]], 0.0);
+        let l = [beam(0.0, [0.0, 200.0]), beam(48.0, [100.0, 260.0]), beam(96.0, [0.0, 120.0])];
+        let cross = j.add("generic/wall", &[[150.0, -50.0], [150.0, 150.0]], 0.0);
+        let (x0, x1) = (j.at(&cross).0[0], j.at(&cross).1[0]);
+        let ends = || l.iter().map(|b| [j.at(b).0[0], j.at(b).1[0]]).collect::<Vec<_>>();
+        let was = ends();
+        let undo = j.now().undo;
+        let (two, all) = ([l[0].as_str(), &l[1]], [l[0].as_str(), &l[1], &l[2]]);
+        let trim = |shorter| Edit::Trim { to: cross.clone(), stop: Some(Stop::Near), shorter };
+        let extend = |to: &str, stop| Edit::Extend { to: to.into(), stop: Some(stop) };
+
+        // One cannot: none is cut, and it is named.
+        let name = |id: &str| j.now().things.iter().find(|t| t.id == id).unwrap().name.clone();
+        let why = j.edit(&all, trim(false)).unwrap_err();
+        assert!(why.contains(&name(&l[2])) && why.contains("does not reach"), "{why}");
+        assert_eq!((ends(), j.now().undo), (was.clone(), undo));
+
+        // The second is longer past the wall, but all keep one side.
+        let d = j.edit(&two, trim(false)).unwrap();
+        assert_eq!(ends(), [[0.0, x0], [100.0, x0], was[2]]);
+        assert_eq!(d.undo, undo + 1, "one step");
+        // Two are there already, so only the third goes on.
+        let d = j.edit(&all, extend(&cross, Stop::Near)).unwrap();
+        assert_eq!(ends(), [[0.0, x0], [100.0, x0], [0.0, x0]]);
+        assert!(d.notes[0].starts_with("Extended 3") && d.notes[0].ends_with("2 of them were there already"), "{:?}", d.notes);
+        assert!(j.edit(&all, extend(&cross, Stop::Near)).unwrap_err().contains("already"));
+        j.edit(&all, extend(&cross, Stop::Far)).unwrap();
+        assert!(ends().iter().all(|e| e[1] == x1));
+        assert!(j.edit(&[&l[0], &cross], trim(false)).unwrap_err().contains("Click what to trim"));
+        for _ in 0..3 {
+            j.undo();
+        }
+        assert_eq!(ends(), was);
+        j.edit(&two, trim(true)).unwrap();
+        assert_eq!(ends()[..2], [[x1, 200.0], [x1, 260.0]]);
+    }
+
+    /// ADR 0212: a beam that stands on a wall is cut with it, and the wall's
+    /// door stays where it stands.
+    #[test]
+    fn a_wall_and_what_stands_on_it_are_cut_together() {
+        let j = Job::new();
+        let wall = j.add(WALL, &[[0.0, 0.0], [240.0, 0.0]], 0.0);
+        let door = j.door(&wall, 150.0);
+        let beam = j.add("generic/beam", &[[0.0, 2.0], [240.0, 2.0]], j.at(&wall).1[2]);
+        let cross = j.add("generic/wall", &[[60.0, -50.0], [60.0, 50.0]], 0.0);
+        let (x1, stands, up) = (j.at(&cross).1[0], j.at(&door), j.at(&beam).0[2]);
+        j.edit(&[&wall, &beam], Edit::Trim { to: cross.clone(), stop: Some(Stop::Near), shorter: false }).unwrap();
+        for id in [&wall, &beam] {
+            assert_eq!((j.at(id).0[0], j.at(id).1[0]), (x1, 240.0));
+        }
+        assert_eq!((j.at(&door), j.at(&beam).0[2]), (stands, up));
+        let d = j.now();
+        assert!(d.things.iter().find(|t| t.id == beam).unwrap().links.iter().any(|l| l.word == "Bears on" && l.to == wall));
+    }
+
+    /// ADR 0212.
+    #[test]
+    fn several_line_up_each_by_itself_or_all_as_one() {
+        let j = Job::new();
+        let l = [j.add("generic/wall", &[[0.0, 10.0], [100.0, 10.0]], 0.0), j.add("generic/wall", &[[150.0, 25.0], [250.0, 25.0]], 0.0)];
+        let to = j.add(WALL, &[[300.0, 0.0], [400.0, 0.0]], 0.0);
+        let y = |id: &str| (j.at(id).0[1], j.at(id).1[1]);
+        let mid = |id: &str| y(id).0 + y(id).1;
+        let apart = y(&l[1]).0 - y(&l[0]).0;
+        let undo = j.now().undo;
+        let both = [l[0].as_str(), &l[1]];
+        let align = |by, each| Edit::Align { to: to.clone(), by, each };
+        let d = j.edit(&both, align(Stop::Middle, true)).unwrap();
+        assert!(l.iter().all(|w| (mid(w) - mid(&to)).abs() < 0.05), "{:?}", l.iter().map(|w| y(w)).collect::<Vec<_>>());
+        assert_eq!(d.undo, undo + 1);
+        assert_eq!((j.at(&l[0]).0[0], j.at(&l[1]).0[0]), (0.0, 150.0), "only across themselves");
+        assert!(j.edit(&both, align(Stop::Middle, true)).unwrap_err().contains("are lined up"));
+        j.undo();
+        j.edit(&both, align(Stop::Near, false)).unwrap();
+        assert!((y(&l[1]).0 - y(&l[0]).0 - apart).abs() < 0.01, "as far apart as they were");
+        j.undo();
+
+        // Side by side they would land on each other.
+        let beside = j.add("generic/wall", &[[0.0, 60.0], [100.0, 60.0]], 0.0);
+        let e = j.edit(&[&l[0], &beside], align(Stop::Middle, true)).unwrap_err();
+        assert!(e.contains("same place") && e.contains("Together"), "{e}");
+        j.edit(&[&l[0], &beside], align(Stop::Middle, false)).unwrap();
+    }
+
+    /// ADR 0212.
+    #[test]
+    fn several_are_copied_in_one_step() {
+        let j = Job::new();
+        // Two short beams side by side in a long row still go by their own
+        // way, not by the row's.
+        let l = [j.add("generic/beam", &[[0.0, 0.0], [60.0, 0.0]], 0.0), j.add("generic/beam", &[[0.0, 200.0], [60.0, 200.0]], 0.0)];
+        let both = [l[0].as_str(), &l[1]];
+        let was = j.at(&l[0]);
+        let undo = j.now().undo;
+        let (d, new) = j.made(&both, Edit::Array { copies: 1, spacing_in: 24.0, way: Way::Across });
+        assert_eq!((new.len(), d.undo), (2, undo + 1));
+        assert!(new.iter().all(|id| j.at(id).0[0] == was.0[0] && [24.0, 224.0].iter().any(|y| (j.at(id).0[1] - was.0[1] - y).abs() < 0.02)));
+        assert_eq!(j.undo().things.len(), 2);
+
+        // Mirrored across the line one of them is on: that one is its own
+        // image.
+        let party = j.add(WALL, &[[100.0, -20.0], [100.0, 220.0]], 0.0);
+        let (d, new) = j.made(&[&l[0], &l[1], &party], Edit::Mirror { across: thing(&party), keep: true });
+        assert_eq!(new.len(), 2);
+        assert!(d.notes.iter().any(|n| n.contains("right on the mirror line")), "{:?}", d.notes);
+
+        // Doors in two walls, each along its own; and a door picked with its
+        // wall goes with it.
+        let other = j.add(WALL, &[[400.0, 0.0], [400.0, 240.0]], 0.0);
+        let (a, b) = (j.door(&party, 40.0), j.door(&other, 40.0));
+        let (x, y) = (j.doors(&party)[0], j.doors(&other)[0]);
+        j.edit(&[&a, &b], Edit::Array { copies: 1, spacing_in: 60.0, way: Way::Along }).unwrap();
+        assert_eq!((j.doors(&party), j.doors(&other)), (vec![x, x + 60.0], vec![y, y + 60.0]));
+        assert!(j.edit(&[&a, &l[0]], Edit::Array { copies: 1, spacing_in: 60.0, way: Way::Up }).unwrap_err().contains("belongs to its wall"));
+        let (_, new) = j.made(&[&other, &b], Edit::Array { copies: 1, spacing_in: 60.0, way: Way::Across });
+        assert_eq!(new.len(), 3, "the wall and its two doors, once");
     }
 
     #[test]
