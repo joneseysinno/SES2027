@@ -50,8 +50,9 @@ pub fn sheets(edition: impl Display) -> String {
 }
 
 /// One tile of a page as a PNG. Pages count from 1, tiles from the top left.
-pub fn tile(edition: impl Display, page: u32, level: u32, x: u32, y: u32) -> String {
-    format!("{BASE}/editions/{edition}/sheets/{page}/{level}/{x}/{y}")
+/// `bare`: without the marks that were in the PDF.
+pub fn tile(edition: impl Display, page: u32, level: u32, x: u32, y: u32, bare: bool) -> String {
+    format!("{BASE}/editions/{edition}/sheets/{page}/{level}/{x}/{y}?bare={bare}")
 }
 
 pub fn project_files(project: impl Display) -> String {
@@ -104,6 +105,16 @@ pub fn leave_live(filing: impl Display, edition: impl Display, seat: u32) -> Str
 
 pub fn mark_history(filing: impl Display, page: u32, mark: impl Display) -> String {
     format!("{BASE}/files/{filing}/marks/{page}/{mark}/history")
+}
+
+/// The marks other programs left in the PDF; post to bring them in.
+pub fn in_pdf(filing: impl Display, edition: impl Display) -> String {
+    format!("{BASE}/files/{filing}/in-pdf?edition={edition}")
+}
+
+/// The PDF with everyone's marks in it.
+pub fn marked(filing: impl Display, edition: impl Display) -> String {
+    format!("{BASE}/files/{filing}/marked?edition={edition}")
 }
 
 /// How many marks each marked page of an edition has.

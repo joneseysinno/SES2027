@@ -11,6 +11,7 @@ use std::sync::Arc;
 use ses_plan_read::tiles as sheet_tiles;
 use ses_ports::blobs::{BlobHash, BlobStore, StoredBlob, UploadId};
 use ses_ports::{
+    PersonDirectory,
     CatalogProduct, CatalogQuantity, CatalogRead, Graph, GraphExt, NodeRef,
     Op, Principal, ProjectAccess, ProjectWork, SesError, SesResult, now_ms, spaces,
 };
@@ -18,6 +19,7 @@ use ses_ports::{
 use super::editions::{Edition, Label, fix, load};
 use super::live::Rooms;
 use super::store::{self, BlobNode, DocNode, FilingNode, PartNode, ProductNode, Stored, UseNode, ValueNode};
+use super::in_pdf::InPdfs;
 use super::tiles::TileCache;
 use crate::dto::*;
 use crate::filetype;
@@ -30,6 +32,8 @@ pub struct LibraryService {
     blobs: Arc<dyn BlobStore>,
     pub(super) tiles: TileCache,
     pub(super) rooms: Rooms,
+    pub(super) in_pdfs: InPdfs,
+    pub(super) people: Option<Arc<dyn PersonDirectory>>,
 }
 
 /// Where the bytes of a new file come from.
@@ -65,7 +69,12 @@ enum Held {
 
 impl LibraryService {
     pub fn new(graph: Arc<dyn Graph>, work: Arc<dyn ProjectWork>, blobs: Arc<dyn BlobStore>) -> Self {
-        Self { graph, work, blobs, tiles: TileCache::default(), rooms: Rooms::default() }
+        Self { graph, work, blobs, tiles: TileCache::default(), rooms: Rooms::default(), in_pdfs: InPdfs::default(), people: None }
+    }
+
+    /// Who people are by name, for the marks in a PDF someone saves.
+    pub fn with_people(self, people: Arc<dyn PersonDirectory>) -> Self {
+        Self { people: Some(people), ..self }
     }
 
     /// Begin to send a file in pieces.
@@ -403,10 +412,11 @@ impl LibraryService {
     }
 
     /// One tile of a page as a PNG. Who may read is asked every time, also
-    /// for a tile already drawn.
-    pub fn tile(&self, p: &Principal, id: NodeRef, page: u32, level: u32, at: [u32; 2]) -> SesResult<Arc<Vec<u8>>> {
+    /// for a tile already drawn. `bare` leaves out the marks that were in the
+    /// PDF, for a screen that draws them itself.
+    pub fn tile(&self, p: &Principal, id: NodeRef, page: u32, level: u32, at: [u32; 2], bare: bool) -> SesResult<Arc<Vec<u8>>> {
         let blob = self.blob_for(p, id)?;
-        self.tiles.tile(blob, page, level, at, || self.blob_bytes(blob))
+        self.tiles.tile((blob, bare), page, level, at, || if bare { self.bare_bytes(blob) } else { self.blob_bytes(blob) })
     }
 
     pub(super) fn blob_for(&self, p: &Principal, id: NodeRef) -> SesResult<NodeRef> {

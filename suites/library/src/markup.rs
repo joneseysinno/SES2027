@@ -21,8 +21,8 @@ pub enum MarkKind {
     Cloud,
     /// From the first point to the head at the second.
     Arrow,
-    /// Words with their box's top left at the first point. A second point is
-    /// what the note points at.
+    /// Words with their box's top left at the first point. Any more points
+    /// are what the note points at.
     Text,
     /// The building's length between two points, by the scale there.
     Dimension,
@@ -57,9 +57,57 @@ pub struct Shape {
     /// Which symbol, for a mark that is one. Its first point is the anchor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol: Option<Placed>,
+    /// How it looked in the program it came from, where that is not how SES
+    /// draws one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
 }
 
+/// What a mark from another program keeps of how it was drawn there. A zero
+/// is SES's own way.
+#[derive(Debug, Clone, Default, PartialEq, minicbor::Encode, minicbor::Decode, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    /// Height of the words, points.
+    #[n(0)]
+    pub size: f64,
+    /// Words go on to a new line at this width, points.
+    #[n(1)]
+    pub wide: f64,
+    /// Words turned this far clockwise about their corner, degrees.
+    #[n(2)]
+    pub turn: f64,
+    /// How far a dimension's line stands off from what it measures, points.
+    /// Above it when it runs to the right.
+    #[n(3)]
+    pub lift: f64,
+    /// How much shows, up to 1.
+    #[n(4)]
+    pub faint: f64,
+    #[n(5)]
+    pub dashed: bool,
+    /// Words with no line round them.
+    #[n(6)]
+    pub bare: bool,
+    /// What a closed line is filled with, `#rrggbb`.
+    #[n(7)]
+    pub fill: Option<String>,
+    /// While the mark has the first color, its words have the second.
+    #[n(8)]
+    pub ink: Option<[String; 2]>,
+    /// The line round its words is a cloud.
+    #[n(9)]
+    pub clouded: bool,
+}
+
+/// Height of SES's own words on paper, points.
+pub const WORDS: f64 = 14.0;
+
 impl Shape {
+    pub fn new(kind: MarkKind, points: Vec<[f64; 2]>) -> Self {
+        Self { kind, points, text: String::new(), color: "#d32f2f".into(), width: 1.5, symbol: None, look: None }
+    }
+
     /// What to call it.
     pub fn title<'a>(&'a self, known: &'a Symbols) -> &'a str {
         self.symbol.as_ref().and_then(|s| s.symbol(known)).map_or(self.kind.label(), |s| &s.name)
@@ -90,6 +138,32 @@ pub struct MarkDto {
     /// Taken off the sheet; it can be put back.
     #[serde(default)]
     pub removed: bool,
+    /// It was in the PDF, drawn in another program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub came: Option<Came>,
+}
+
+/// Where a mark that was in the PDF came from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Came {
+    /// Who drew it, as the PDF says. May be empty.
+    pub author: String,
+}
+
+/// The marks other programs left in a PDF.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct InPdf {
+    /// Marks not brought in yet, on each page that has any.
+    pub waiting: Vec<(u32, usize)>,
+    /// What SES cannot draw, so it stays as it is in the PDF: a name for
+    /// each kind, and how many.
+    pub left: Vec<(String, usize)>,
+}
+
+impl InPdf {
+    pub fn total(&self) -> usize {
+        self.waiting.iter().map(|(_, n)| n).sum()
+    }
 }
 
 /// One stored version of a mark.
@@ -99,12 +173,14 @@ pub struct MarkVersion {
     pub removed: bool,
     pub by: NodeRef,
     pub at_ms: i64,
+    #[serde(default)]
+    pub came: bool,
 }
 
 impl MarkVersion {
     /// What this version did, to follow the name of who did it.
     pub fn did(&self, before: Option<&MarkVersion>, known: &Symbols) -> String {
-        let Some(was) = before else { return "drew it".into() };
+        let Some(was) = before else { return if self.came { "brought it in from the PDF" } else { "drew it" }.into() };
         let mut did = Vec::new();
         if self.removed != was.removed {
             did.push(if self.removed { "removed it" } else { "put it back" }.to_string());
@@ -147,6 +223,14 @@ pub struct PageMarks {
     /// How the symbols people made are drawn, for those on this page.
     #[serde(default)]
     pub symbols: Vec<Symbol>,
+}
+
+impl PageMarks {
+    /// The marks that were in the PDF are among these, so the sheet is drawn
+    /// without its own copy of them.
+    pub fn brought(&self) -> bool {
+        self.marks.iter().any(|m| m.came.is_some())
+    }
 }
 
 /// What to change about a mark. What is `None` stays as it is, so a new
@@ -251,7 +335,7 @@ pub fn lay_over<'a>(stored: &[MarkDto], waiting: impl IntoIterator<Item = &'a Ch
     for c in waiting {
         let have = out.iter_mut().find(|m| m.id == c.mark);
         match (&c.what, have) {
-            (What::Add(shape), None) => out.push(MarkDto { id: c.mark, shape: shape.clone(), author: me, made_ms: now_ms, changed_by: me, changed_ms: now_ms, removed: false }),
+            (What::Add(shape), None) => out.push(MarkDto { id: c.mark, shape: shape.clone(), author: me, made_ms: now_ms, changed_by: me, changed_ms: now_ms, removed: false, came: None }),
             (What::Add(_), Some(_)) | (_, None) => {}
             (what, Some(m)) => {
                 match what {
@@ -291,14 +375,14 @@ mod tests {
     use super::*;
 
     fn arrow(x: f64) -> Shape {
-        Shape { kind: MarkKind::Arrow, points: vec![[x, 0.0], [x, 9.0]], text: String::new(), color: "#d32f2f".into(), width: 1.5, symbol: None }
+        Shape { kind: MarkKind::Arrow, points: vec![[x, 0.0], [x, 9.0]], text: String::new(), color: "#d32f2f".into(), width: 1.5, symbol: None, look: None }
     }
 
     #[test]
     fn changes_on_their_way_show_at_once_and_undo_takes_them_back() {
         let me = NodeRef::new(1, 1);
         let id = NodeRef::new(90, 5);
-        let stored = vec![MarkDto { id, shape: arrow(1.0), author: me, made_ms: 0, changed_by: me, changed_ms: 1, removed: false }];
+        let stored = vec![MarkDto { id, shape: arrow(1.0), author: me, made_ms: 0, changed_by: me, changed_ms: 1, removed: false, came: None }];
         let moved = Change { mark: id, what: What::Edit(MarkEdit { points: Some(arrow(7.0).points), ..Default::default() }) };
         let red = Change { mark: id, what: What::Edit(MarkEdit { color: Some("#000000".into()), ..Default::default() }) };
         let added = Change { mark: NodeRef::new(90, 6), what: What::Add(arrow(3.0)) };
@@ -318,7 +402,7 @@ mod tests {
 
     #[test]
     fn a_version_says_what_it_did() {
-        let v = |shape: Shape, removed| MarkVersion { shape, removed, by: NodeRef::new(1, 1), at_ms: 0 };
+        let v = |shape: Shape, removed| MarkVersion { shape, removed, by: NodeRef::new(1, 1), at_ms: 0, came: false };
         let (one, two) = (v(arrow(1.0), false), v(Shape { text: "B2-3".into(), ..arrow(5.0) }, false));
         assert_eq!(one.did(None, &Symbols::default()), "drew it");
         assert_eq!(two.did(Some(&one), &Symbols::default()), "moved it, wrote \u{201c}B2-3\u{201d}");
@@ -330,11 +414,11 @@ mod tests {
         let me = NodeRef::new(1, 1);
         let id = NodeRef::new(90, 5);
         let symbol = crate::symbol::all().find(|s| s.id == "snow-drift").map(crate::symbol::Symbol::fresh);
-        let stored = vec![MarkDto { id, shape: Shape { kind: MarkKind::Symbol, symbol, ..arrow(1.0) }, author: me, made_ms: 0, changed_by: me, changed_ms: 1, removed: false }];
+        let stored = vec![MarkDto { id, shape: Shape { kind: MarkKind::Symbol, symbol, ..arrow(1.0) }, author: me, made_ms: 0, changed_by: me, changed_ms: 1, removed: false, came: None }];
         let set = |k: &str, v: &str| Change { mark: id, what: What::Edit(MarkEdit { values: [(k.to_string(), v.to_string())].into(), ..Default::default() }) };
         let (high, width) = (set("high", "60"), set("width", "12"));
         let now = lay_over(&stored, [&high, &width], me, 1);
-        let version = |m: &MarkDto| MarkVersion { shape: m.shape.clone(), removed: false, by: me, at_ms: 0 };
+        let version = |m: &MarkDto| MarkVersion { shape: m.shape.clone(), removed: false, by: me, at_ms: 0, came: false };
         assert_eq!(version(&now[0]).did(Some(&version(&stored[0])), &Symbols::default()), "changed high end from 48 to 60, changed drift width from 10 to 12");
         let back = undo_of(&high, &stored).unwrap();
         assert_eq!(lay_over(&stored, [&high, &back], me, 1), stored);

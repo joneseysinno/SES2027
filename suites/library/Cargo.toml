@@ -9,17 +9,19 @@ description = "Outside documents filed on projects, and the catalog rows project
 
 [features]
 default = []
-server = ["ses-ports/server", "dep:axum", "dep:tokio", "dep:futures-util", "dep:ses-plan-read"]
+server = ["ses-ports/server", "dep:axum", "dep:tokio", "dep:futures-util", "dep:ses-plan-read", "dep:lopdf"]
 client = ["ses-ports/client"]
 
 [dependencies]
 ses-ports = { workspace = true }
 ses-formula = { workspace = true }
+ses-units = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 minicbor = { workspace = true }
 futures-util = { workspace = true, optional = true }
 ses-plan-read = { workspace = true, optional = true }
+lopdf = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["time"], optional = true }
 

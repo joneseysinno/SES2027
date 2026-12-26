@@ -13,8 +13,9 @@ use ses_ports::{NodeRef, SesError, SesResult};
 /// The most drawn tiles kept, bytes.
 const KEEP: usize = 256 * 1024 * 1024;
 
-/// One block of tiles: the blob, the page, the level, and the block's place.
-type Key = (NodeRef, u32, u32, [u32; 2]);
+/// One block of tiles: the blob, without the marks in it or not, the page,
+/// the level, and the block's place.
+type Key = (NodeRef, bool, u32, u32, [u32; 2]);
 type Drawn = Result<Vec<([u32; 2], Arc<Vec<u8>>)>, String>;
 
 struct Entry {
@@ -51,8 +52,8 @@ impl TileCache {
 
     /// One tile as a PNG. `bytes` is read only when the block is not kept.
     /// People asking for the same block at once wait for one drawing of it.
-    pub fn tile(&self, blob: NodeRef, page: u32, level: u32, at: [u32; 2], bytes: impl FnOnce() -> SesResult<Vec<u8>>) -> SesResult<Arc<Vec<u8>>> {
-        let key = (blob, page, level, at.map(|t| t / BLOCK));
+    pub fn tile(&self, (blob, bare): (NodeRef, bool), page: u32, level: u32, at: [u32; 2], bytes: impl FnOnce() -> SesResult<Vec<u8>>) -> SesResult<Arc<Vec<u8>>> {
+        let key = (blob, bare, page, level, at.map(|t| t / BLOCK));
         let cell = {
             let mut kept = lock(&self.kept);
             kept.clock += 1;
@@ -81,7 +82,7 @@ impl TileCache {
         answer
     }
 
-    fn draw(&self, bytes: &[u8], (_, page, level, block): Key) -> Drawn {
+    fn draw(&self, bytes: &[u8], (_, _, page, level, block): Key) -> Drawn {
         {
             let mut free = lock(&self.free);
             while *free == 0 {
