@@ -11,6 +11,7 @@ use suite_library::dto::*;
 
 use suite_library::keys;
 
+use crate::cited::Uses;
 use crate::editions::{EditionForm, EditionList, SendTo, open_files};
 use crate::files::{DocFields, Products, doc_spec, about, matches_doc, size_of};
 use crate::inside::{SearchInside, Thumb};
@@ -217,6 +218,7 @@ fn DocumentDetail(doc: DocDto, keeper: bool, on_changed: EventHandler<()>) -> El
             Thumb { edition: doc.edition.clone(), large: true }
             SetFiles { set: doc.edition.set.clone() }
             EditionList { path: client::doc_editions(id), in_use: None, changed: doc.version }
+            Uses { path: client::doc_uses(id), now: doc.edition.label(), office: true, changed: doc.version }
             if doc.can_edit || doc.shared {
                 Commands {
                     Button { small: true, onclick: move |_| adding.toggle(),

@@ -141,6 +141,21 @@ pub fn written_scales(filing: impl Display, edition: impl Display, page: u32) ->
     format!("{BASE}/files/{filing}/scales/{page}/written?edition={edition}")
 }
 
+/// Where a document that a calculation names is: `CitedDto`.
+pub fn cited(project: impl Display, code: &str, page: &str, sheet: &str) -> String {
+    format!("{BASE}/projects/{project}/cited?code={}&page={}&sheet={}", escape(code), escape(page), escape(sheet))
+}
+
+/// The calculations that take numbers from a project's file: `Vec<UseDto>`.
+pub fn filing_uses(id: impl Display) -> String {
+    format!("{BASE}/files/{id}/uses")
+}
+
+/// The same for a document, on every project.
+pub fn doc_uses(id: impl Display) -> String {
+    format!("{BASE}/docs/{id}/uses")
+}
+
 pub fn sizing(thing: impl Display) -> String {
     format!("{BASE}/things/{thing}/sizing")
 }

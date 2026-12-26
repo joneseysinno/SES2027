@@ -11,6 +11,7 @@ pub mod building;
 pub mod catalog;
 pub mod cbor;
 pub mod changes;
+pub mod cite;
 pub mod describe;
 pub mod directory;
 pub mod error;

@@ -396,6 +396,35 @@ pub struct SizingDto {
     pub filename: String,
 }
 
+/// Where a document that a calculation names is. All blank: SES has no such
+/// file the person may read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CitedDto {
+    /// The project has it.
+    pub file: Option<ProjectFile>,
+    /// The page of the PDF, from 1. 0 when nothing tells.
+    pub page: u32,
+    /// The project has the document, but at another edition.
+    pub other: Option<ProjectFile>,
+    /// Only the library has it.
+    pub library: Option<DocDto>,
+}
+
+/// A calculation that takes numbers from a document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UseDto {
+    pub project: NodeRef,
+    /// Its code and name.
+    pub project_name: String,
+    pub sheet: NodeRef,
+    pub title: String,
+    pub method: String,
+    pub issued: bool,
+    pub cites: Vec<ses_ports::cite::Cite>,
+    /// It names another edition than the one in use.
+    pub other: bool,
+}
+
 /// Choose the product a thing is sized from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetSizing {
