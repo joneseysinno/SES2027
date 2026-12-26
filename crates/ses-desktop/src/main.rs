@@ -193,6 +193,8 @@ fn SignedIn(principal: Principal) -> Element {
     // Marks on their way to the server, kept on this computer until they
     // arrive (ADR 0199).
     suite_library_ui::provide_outbox();
+    // Dropped files go on being sent when the person leaves the page.
+    suite_library_ui::provide_uploads();
     corner::provide(principal);
     rsx! { Router::<Route> {} }
 }

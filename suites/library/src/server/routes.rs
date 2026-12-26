@@ -58,6 +58,8 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         )
         .route("/projects/{id}/files", get(project_files))
         .route("/projects/{id}/copies", post(copy_to_project))
+        .route("/projects/{id}/moves", post(move_files))
+        .route("/projects/{id}/folders", post(move_folder))
         .route("/projects/{id}/symbols", get(symbols))
         .route("/projects/{id}/symbols/{symbol}", axum::routing::put(save_symbol))
         .route("/projects/{id}/symbols/{symbol}/history", get(symbol_history))
@@ -108,6 +110,8 @@ struct UploadQuery {
     #[serde(default)]
     note: String,
     #[serde(default)]
+    folder: String,
+    #[serde(default)]
     edition: String,
     #[serde(default)]
     issued: String,
@@ -144,6 +148,7 @@ impl UploadQuery {
             tags: self.tags.clone(),
             file_tags: self.file_tags.clone(),
             note: self.note.clone(),
+            folder: self.folder.clone(),
             edition: self.edition.clone(),
             issued: self.issued.clone(),
         }
@@ -389,6 +394,26 @@ async fn copy_to_project(
 ) -> Result<(StatusCode, Json<Vec<ProjectFile>>), SesError> {
     let out = blocking_raw(s, move |svc| svc.copy_to_project(&p, id, &body)).await?;
     Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn move_files(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<MoveFiles>,
+) -> Result<StatusCode, SesError> {
+    blocking_raw(s, move |svc| svc.move_files(&p, id, &body)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn move_folder(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<MoveFolder>,
+) -> Result<StatusCode, SesError> {
+    blocking_raw(s, move |svc| svc.move_folder(&p, id, &body)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn doc_editions(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<Vec<EditionDto>>, SesError> {

@@ -1297,3 +1297,76 @@ fn what_was_read_is_shown_and_kept_for_the_next_start() {
     all_read(&again);
     assert_eq!(again.edition(&ann, filed.edition.id).unwrap().read, read);
 }
+
+fn in_folder(w: &World, p: &Principal, project: NodeRef, name: &str, folder: &str) -> ProjectFile {
+    let meta = UploadMeta { filename: name.into(), folder: folder.into(), ..Default::default() };
+    w.library.upload_to_project(p, project, &meta, name.as_bytes().to_vec()).unwrap()
+}
+
+fn folder_of(w: &World, p: &Principal, file: &ProjectFile) -> String {
+    w.library.filing(p, file.filing).unwrap().folder
+}
+
+#[test]
+fn files_sit_in_folders_and_move_together() {
+    let w = world();
+    let ann = person(&w, "ann", &[Role::Engineer]);
+    let job = project(&w, &ann, "25-001");
+    let a = in_folder(&w, &ann, job, "a.pdf", " Vendor\\Simpson/ ");
+    let b = in_folder(&w, &ann, job, "b.pdf", "vendor");
+    let c = in_folder(&w, &ann, job, "c.pdf", "");
+    assert_eq!((a.folder.as_str(), b.folder.as_str(), c.folder.as_str()), ("Vendor/Simpson", "vendor", ""));
+    assert_eq!(in_folder(&w, &ann, job, "a.pdf", "Elsewhere").folder, "Vendor/Simpson", "sent again, it stays");
+
+    // Its tags may be typed at the same moment: a move leaves the version.
+    w.library.move_files(&ann, job, &MoveFiles { files: vec![c.filing, b.filing], to: "Calcs".into() }).unwrap();
+    assert_eq!((folder_of(&w, &ann, &b), folder_of(&w, &ann, &c)), ("Calcs".into(), "Calcs".into()));
+    let draft = FilingDraft { tags: "roof".into(), note: String::new() };
+    assert_eq!(w.library.update_filing(&ann, c.filing, c.version, &draft).unwrap().folder, "Calcs");
+    assert_eq!(w.library.files_of(&ann, job, "simpson", "").unwrap().files.len(), 1, "found by its folder");
+
+    let rename = |from: &str, to: &str| w.library.move_folder(&ann, job, &MoveFolder { from: from.into(), to: to.into() });
+    rename("VENDOR", "Archive/Vendor").unwrap();
+    assert_eq!(folder_of(&w, &ann, &a), "Archive/Vendor/Simpson");
+    assert!(matches!(rename("Vendor", "x"), Err(SesError::NotFound(_))));
+    assert!(matches!(rename("", "x"), Err(SesError::Invalid(_))));
+    assert!(rename("Calcs", "../up").is_err());
+    w.library.move_files(&ann, job, &MoveFiles { files: vec![c.filing], to: " / ".into() }).unwrap();
+    assert_eq!(folder_of(&w, &ann, &c), "");
+}
+
+#[test]
+fn only_those_who_work_on_a_project_move_its_files() {
+    let w = world();
+    let ann = person(&w, "ann", &[Role::Engineer]);
+    let (job, other) = (project(&w, &ann, "25-001"), project(&w, &ann, "25-002"));
+    let file = in_folder(&w, &ann, job, "a.pdf", "Calcs");
+    let outsider = person(&w, "out", &[Role::Engineer]);
+    let to = MoveFiles { files: vec![file.filing], to: "x".into() };
+    assert!(matches!(w.library.move_files(&outsider, job, &to), Err(SesError::Forbidden(_))));
+    assert!(matches!(w.library.move_folder(&outsider, job, &MoveFolder { from: "Calcs".into(), to: "x".into() }), Err(SesError::Forbidden(_))));
+    assert!(matches!(w.library.move_files(&ann, other, &to), Err(SesError::NotFound(_))));
+    assert_eq!(folder_of(&w, &ann, &file), "Calcs");
+}
+
+#[test]
+fn a_list_hears_of_all_that_changes_it() {
+    let w = world();
+    let ann = person(&w, "ann", KEEPER);
+    let (job, other) = (project(&w, &ann, "25-001"), project(&w, &ann, "25-002"));
+    let docs = ses_ports::Documents::default();
+    super::register_documents(&docs);
+    let heard = |act: &dyn Fn()| {
+        let before = w.graph.commits_after(None).unwrap().cursor;
+        act();
+        let now = w.graph.commits_after(Some(&before)).unwrap();
+        let keys = docs.changes_of(w.graph.as_ref(), &now.touched, now.at_ms).into_iter().map(|d| d.key).collect::<Vec<_>>();
+        [crate::keys::files(job), crate::keys::files(other), crate::keys::DOCS.to_string()].map(|key| keys.contains(&key))
+    };
+    let shared = w.library.upload_shared(&ann, &UploadMeta { filename: "cat.pdf".into(), ..Default::default() }, b"one".to_vec()).unwrap();
+    assert_eq!(heard(&|| drop(copy(&w, &ann, job, &[shared.id])))[..2], [true, false], "copied");
+    let filing = w.library.files_of(&ann, job, "", "").unwrap().files[0].filing;
+    assert_eq!(heard(&|| w.library.move_files(&ann, job, &MoveFiles { files: vec![filing], to: "a".into() }).unwrap())[..2], [true, false], "moved");
+    assert_eq!(heard(&|| drop(w.library.add_edition(&ann, shared.id, &new_edition("2"), b"two".to_vec()).unwrap())), [true, false, true], "a new edition");
+    assert_eq!(heard(&|| w.library.unfile(&ann, filing, None).unwrap())[..2], [true, false], "taken off");
+}

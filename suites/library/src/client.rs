@@ -220,6 +220,14 @@ pub async fn copy_to_project(api: &ApiClient, project: NodeRef, body: &CopyTo) -
     api.post(&format!("{BASE}/projects/{project}/copies"), body).await
 }
 
+pub async fn move_files(api: &ApiClient, project: NodeRef, body: &MoveFiles) -> Result<(), ApiError> {
+    api.post_unit(&format!("{BASE}/projects/{project}/moves"), body).await
+}
+
+pub async fn move_folder(api: &ApiClient, project: NodeRef, body: &MoveFolder) -> Result<(), ApiError> {
+    api.post_unit(&format!("{BASE}/projects/{project}/folders"), body).await
+}
+
 /// A new edition of a document.
 pub async fn add_edition(api: &ApiClient, doc: NodeRef, meta: &NewEdition, sent: &Sent) -> Result<DocDto, ApiError> {
     post_file(api, &edition_path(&doc_editions(doc), meta), sent).await
@@ -342,13 +350,14 @@ fn edition_path(path: &str, meta: &NewEdition) -> String {
 
 fn upload_path(path: &str, meta: &UploadMeta) -> String {
     format!(
-        "{path}?filename={}&title={}&shared={}&tags={}&file_tags={}&note={}&edition={}&issued={}",
+        "{path}?filename={}&title={}&shared={}&tags={}&file_tags={}&note={}&folder={}&edition={}&issued={}",
         escape(&meta.filename),
         escape(&meta.title),
         meta.shared,
         escape(&meta.tags),
         escape(&meta.file_tags),
         escape(&meta.note),
+        escape(&meta.folder),
         escape(&meta.edition),
         escape(&meta.issued),
     )

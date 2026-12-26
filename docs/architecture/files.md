@@ -155,6 +155,25 @@ edition that `keep` answered. ses-pdf is meant to read this way.
 Drawing sets still read a whole PDF in memory, so they stop at 64 MB. When the
 project's files do not keep one, the set says so and the activity says why.
 
+## Folders, drops and live lists
+
+See [ADR 0224](../decisions/0224-files-are-dropped-without-a-form-into-folders.md).
+
+* A project's folders are the `folder` attribute of its `file.on` links.
+  `suite_library::folder` compares and joins them, for the server and the
+  screens. Never compare two by their text.
+* `suites/library-ui/src/uploads.rs` sends what was dropped, three files at a
+  time, above the router. `list.rs` is the list with its folders.
+* `ses_ui::files::found` turns what was dropped into files, folders opened.
+* The change feed names the lists that a change shows on: `keys::files(project)`
+  and `keys::DOCS`. A new kind of record that a list shows is registered with
+  `list_of` or `lists_with` in `suites/library/src/server.rs`.
+
+| Call under `/api/library` | Does |
+| --- | --- |
+| `POST /projects/{id}/moves` | puts files in a folder, all or none |
+| `POST /projects/{id}/folders` | renames a folder, or puts it in another |
+
 ## What is inside the files
 
 Pages, words and a small picture are read out of each file after it is stored

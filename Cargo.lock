@@ -6964,6 +6964,7 @@ dependencies = [
  "ses-ports",
  "ses-ui",
  "ses-units",
+ "sha2",
  "suite-library",
 ]
 

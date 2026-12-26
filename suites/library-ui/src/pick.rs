@@ -1,6 +1,6 @@
 //! Picking files to send: one, several, or several that belong together.
 
-use dioxus::html::FileData;
+use dioxus::html::{FileData, HasFileData as _};
 use dioxus::prelude::*;
 use ses_ports::client::ApiError;
 use ses_ui::{Button, Commands, files};
@@ -145,19 +145,24 @@ pub(crate) fn FilePicker(picked: Picked, #[props(default)] one: bool) -> Element
                 }
             }
         }
-        Commands {
-            for round in [round()] {
-                input { key: "{round}", r#type: "file", multiple: true, onchange: move |e| picked.add(e.files()) }
-            }
-            if let [file] = all.as_slice() {
-                span { class: "muted", "{file.name()} · {size_of(file.size())}" }
-            }
-            if !all.is_empty() {
-                Button { small: true, onclick: move |_| picked.clear(), "Clear" }
-            }
-            if let Some(percent) = sent() {
-                span { class: "muted", "Sending, {percent}%" }
-            }
+        div {
+            // Files dropped on this form are for it, not for the page around it.
+            ondragover: move |e| { e.prevent_default(); e.stop_propagation(); },
+            ondrop: move |e| { e.prevent_default(); e.stop_propagation(); picked.add(e.files()); },
+            Commands {
+                for round in [round()] {
+                    input { key: "{round}", r#type: "file", multiple: true, onchange: move |e| picked.add(e.files()) }
+                }
+                if let [file] = all.as_slice() {
+                    span { class: "muted", "{file.name()} · {size_of(file.size())}" }
+                }
+                if !all.is_empty() {
+                    Button { small: true, onclick: move |_| picked.clear(), "Clear" }
+                }
+                if let Some(percent) = sent() {
+                    span { class: "muted", "Sending, {percent}%" }
+                }
+        }
         }
     }
 }
