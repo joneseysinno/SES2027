@@ -2306,3 +2306,37 @@ async fn a_file_is_sent_in_pieces_and_read_in_parts() {
     let (status, _) = call(&h, Method::POST, "/api/library/transfers", None, Some(json!({"size": 5}))).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn a_built_sheet_runs_as_a_calculator_through_the_api() {
+    let h = harness();
+    let token = login(&h, "admin@ses.test", "admin password 1").await["tokens"]["access"].as_str().unwrap().to_string();
+    let t = Some(token.as_str());
+    let program = json!({
+        "name": "Tie",
+        "groups": [{ "id": "a", "title": "Tie" }],
+        "inputs": [
+            { "id": "P", "label": "Pull", "unit": "kip", "group": "a", "start": 12.0 },
+            { "id": "A", "label": "Area", "unit": "in²", "group": "a", "start": 3.0 },
+        ],
+        "steps": [
+            { "id": "ft", "label": "Stress", "unit": "psi", "group": "a", "formula": { "kind": "units", "text": "P/A" } },
+            { "id": "r", "label": "Tension", "group": "a", "role": "check", "formula": { "kind": "units", "text": "ft/(5 ksi)" } },
+        ],
+    });
+    assert_eq!(call(&h, Method::POST, "/api/programs", None, Some(program.clone())).await.0, StatusCode::UNAUTHORIZED);
+    let (status, tried) = call(&h, Method::POST, "/api/programs/try", t, Some(json!({ "program": program }))).await;
+    assert_eq!((status, &tried["problems"][0]["at"]), (StatusCode::OK, &json!("ft")), "{tried}");
+    assert!(tried["problems"][0]["text"].as_str().unwrap().contains("is a unit"), "{tried}");
+
+    let program: Value = serde_json::from_str(&program.to_string().replace("\"ft\"", "\"f\"").replace("ft/(", "f/(")).unwrap();
+    let (status, made) = call(&h, Method::POST, "/api/programs", t, Some(program)).await;
+    assert_eq!((status, &made["problems"]), (StatusCode::CREATED, &json!([])), "{made}");
+    let at = format!("/api/programs/{}/versions", made["id"].as_str().unwrap());
+    let (status, kept) = call(&h, Method::POST, &format!("{at}?version={}", made["revision"]), t, Some(json!({ "note": "" }))).await;
+    assert_eq!((status, &kept["kept"]), (StatusCode::OK, &json!(1)), "{kept}");
+    let method = kept["method"].as_str().unwrap();
+    let (status, schema) = call(&h, Method::GET, &format!("/api/calc/methods/{method}/schema"), t, None).await;
+    assert_eq!((status, &schema["inputs"][0]["label"]), (StatusCode::OK, &json!("Pull")), "{schema}");
+    assert_eq!(call(&h, Method::GET, &at, t, None).await.1[0]["number"], json!(1));
+}

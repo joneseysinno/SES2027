@@ -62,7 +62,7 @@ pub use fingerprint::{canonical, fingerprint};
 pub use method::{Inputs, Method, MethodInfo, pick_fields};
 pub use outcome::{Governing, Outcome, finite};
 pub use port::{LinkField, LinkFieldInfo, Pass, Port, PortInfo, PortKind};
-pub use registry::Registry;
+pub use registry::{MethodSource, Registry};
 pub use schema::Schema;
 pub use sketch::Sketch;
 pub use ses_check::CalcError;

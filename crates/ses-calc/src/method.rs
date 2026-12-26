@@ -57,10 +57,10 @@ pub fn pick_fields(input: &Value, paths: &[&str]) -> Value {
 /// their original spelling (`retaining_wall`); new ones are dotted by code
 /// family (`steel.beam`).
 pub trait Method: Send + Sync {
-    fn id(&self) -> &'static str;
+    fn id(&self) -> &str;
     fn version(&self) -> MethodVersion;
-    fn name(&self) -> &'static str;
-    fn description(&self) -> &'static str;
+    fn name(&self) -> &str;
+    fn description(&self) -> &str;
 
     /// Slots other graph nodes can feed. Most methods take the project's
     /// design criteria ([`Port::CRITERIA`]).
@@ -85,6 +85,12 @@ pub trait Method: Send + Sync {
     /// of typed in. See [`LinkField`].
     fn links(&self) -> &'static [LinkField] {
         &[]
+    }
+
+    /// Why a sheet of this method cannot be issued, in words for the
+    /// engineer. `None`: it can.
+    fn not_for_issue(&self) -> Option<String> {
+        None
     }
 
     /// Starting inputs for a new calculation.

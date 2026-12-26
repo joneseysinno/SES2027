@@ -11,6 +11,7 @@ crates/ses-calc        the contract (Method, MethodVersion, Port, Outcome, Gover
                        fingerprint, golden runner)
 crates/ses-calcs       registry() of every method + golden cases (goldens/<id>/<case>.json)
 crates/ses-calc-store  calc nodes on the graph, /api/calc, PortSource
+crates/ses-program     sheets people build, run as Methods; /api/programs (programs.md)
 crates/ses-figure      Sketch -> Drawing: scale, page-sized text, label spots, style, SVG for print
 crates/ses-calc-ui     CalcForm + SketchView: input screens generated from a description
 suites/<name>          feeds ports it owns (analysis: criteria), forwards its endpoints
@@ -49,7 +50,11 @@ impl Method for RetainingWall {
 * **Goldens**: add cases in `crates/ses-calcs/src/goldens.rs`, record with
   `SES_GOLDEN_UPDATE=1 cargo test -p ses-calcs`, commit the JSON. A golden
   diff in review means numbers changed: that must come with a major bump.
-* Register it in `crates/ses-calcs/src/lib.rs`.
+* Register it in `crates/ses-calcs/src/lib.rs`. A method that is not compiled
+  in, such as a sheet someone built, comes through a `MethodSource`
+  (`Registry::with_source`): `get` and `find` see it, the lists do not.
+* `Method::not_for_issue` says why its sheets cannot be issued; the store
+  refuses them.
 
 ## Calc nodes
 

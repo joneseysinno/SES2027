@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use ses_calc::page::{CodeRef, Page};
+use ses_calc::page::{CodeRef, FormulaUnits, Page};
 
 use crate::expr;
 use crate::outline::catalog;
@@ -55,20 +55,16 @@ fn run(
     allowed: Option<&[String]>,
     page: f64,
 ) -> Agreement {
-    let mut a = Agreement {
-        compute: compute.into(),
-        value: value.into(),
-        against,
-        page,
-        recomputed: None,
-        agrees: false,
-        note: String::new(),
-    };
     let e = match expr::parse(src) {
         Ok(e) => e,
         Err(err) => {
-            a.note = format!("formula does not parse: {err}");
-            return a;
+            return compare(
+                compute,
+                value,
+                against,
+                page,
+                Err(format!("formula does not parse: {err}")),
+            );
         }
     };
     if let Some(allowed) = allowed {
@@ -78,11 +74,31 @@ fn run(
             .filter(|v| !allowed.contains(v))
             .collect();
         if !stray.is_empty() {
-            a.note = format!("formula reads {} but the node does not", stray.join(", "));
-            return a;
+            let why = format!("formula reads {} but the node does not", stray.join(", "));
+            return compare(compute, value, against, page, Err(why));
         }
     }
-    match e.eval(vars) {
+    compare(compute, value, against, page, e.eval(vars))
+}
+
+/// `page` against what a formula gave.
+fn compare(
+    compute: &str,
+    value: &str,
+    against: Against,
+    page: f64,
+    got: Result<f64, String>,
+) -> Agreement {
+    let mut a = Agreement {
+        compute: compute.into(),
+        value: value.into(),
+        against,
+        page,
+        recomputed: None,
+        agrees: false,
+        note: String::new(),
+    };
+    match got {
         Ok(x) => {
             a.recomputed = Some(x);
             a.agrees = close(page, x);
@@ -108,17 +124,23 @@ pub fn check_page(page: &Page) -> Vec<Agreement> {
         let [made] = c.makes.as_slice() else { continue };
         let Some(v) = page.get(made) else { continue };
         if let Some(src) = &c.expr {
-            out.push(run(
-                &c.id,
-                made,
-                Against::Own {
-                    formula: format!("{made} = {src}"),
-                },
-                src,
-                &vars,
-                Some(&c.reads),
-                v.value,
-            ));
+            let against = Against::Own {
+                formula: format!("{made} = {src}"),
+            };
+            if c.units != FormulaUnits::Plain {
+                let got = page.work_out(c, &|n| vars.get(n).copied());
+                out.push(compare(&c.id, made, against, v.value, got));
+            } else {
+                out.push(run(
+                    &c.id,
+                    made,
+                    against,
+                    src,
+                    &vars,
+                    Some(&c.reads),
+                    v.value,
+                ));
+            }
         }
         if let Some(code) = &c.implements {
             let formula = catalog()

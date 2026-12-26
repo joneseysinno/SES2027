@@ -491,6 +491,17 @@ pub mod spaces {
     // (reply, person). The screen picks the random id. Never deleted: one
     // taken off says so.
     pub const SHEET_REPLY: SpaceDecl = SpaceDecl::new(96, "sheet_reply");
+
+    // A sheet someone is building (ADR 0233), as it is now. `program.by` and
+    // `program.last` (program, person). Office wide. Allocated.
+    pub const PROGRAM: SpaceDecl = SpaceDecl::new(97, "program");
+
+    // A version of a program somebody kept: the content address of the
+    // program and its number, so do not `alloc_node`. Never written again:
+    // sheets name it. `program.version_of` (version, program; attribute
+    // `number`), `program.kept_by` (version, person), `program.cites`
+    // (version, provision; attribute `step`).
+    pub const PROGRAM_VERSION: SpaceDecl = SpaceDecl::new(98, "program_version");
 }
 
 #[cfg(test)]

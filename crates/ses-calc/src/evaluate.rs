@@ -147,17 +147,18 @@ impl Page {
                 dead.extend(c.makes.iter().cloned());
             }
             let values = &run.values;
-            let results: Vec<(usize, Result<Vec<f64>, String>)> = if runnable.len() > 1 {
+            // A formula is quicker than the thread it would run on.
+            let results: Vec<(usize, Result<Vec<f64>, String>)> = if runnable.iter().filter(|c| c.expr.is_none()).count() > 1 {
                 std::thread::scope(|s| {
                     let hs: Vec<_> = runnable
                         .iter()
                         .enumerate()
-                        .map(|(k, c)| s.spawn(move || (k, one(c, kernels, values))))
+                        .map(|(k, c)| s.spawn(move || (k, one(self, c, kernels, values))))
                         .collect();
                     hs.into_iter().map(|h| h.join().expect("a kernel panicked")).collect()
                 })
             } else {
-                runnable.iter().enumerate().map(|(k, c)| (k, one(c, kernels, values))).collect()
+                runnable.iter().enumerate().map(|(k, c)| (k, one(self, c, kernels, values))).collect()
             };
             let mut wave = Vec::new();
             for (k, res) in results {
@@ -214,17 +215,13 @@ impl Page {
 }
 
 fn one(
+    page: &Page,
     c: &crate::page::Compute,
     kernels: &Kernels,
     values: &BTreeMap<String, f64>,
 ) -> Result<Vec<f64>, String> {
-    if let Some(src) = &c.expr {
-        let e = ses_formula::parse(src)?;
-        let reads = &c.reads;
-        let x = e.eval(&|n: &str| {
-            reads.iter().any(|r| r == n).then(|| values.get(n).copied()).flatten()
-        })?;
-        return Ok(vec![x]);
+    if c.expr.is_some() {
+        return Ok(vec![page.work_out(c, &|n| values.get(n).copied())?]);
     }
     let k = kernels
         .0

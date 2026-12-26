@@ -45,6 +45,7 @@ impl Dims {
     pub const WEIGHT_DENSITY: Dims = Dims { length: -2, mass: 1, time: -2, angle: 0 };
     pub const ACCEL: Dims = Dims { length: 1, mass: 0, time: -2, angle: 0 };
     pub const ANGLE: Dims = Dims { length: 0, mass: 0, time: 0, angle: 1 };
+    pub const MOMENT: Dims = Dims { length: 2, mass: 1, time: -2, angle: 0 };
 
     pub fn is_none(self) -> bool {
         self == Self::NONE
@@ -80,7 +81,11 @@ impl Dims {
             (Dims::ANGLE, "an angle"),
             (Dims { length: 2, ..Dims::NONE }, "an area"),
             (Dims { length: 3, ..Dims::NONE }, "a volume"),
-            (Dims { length: 2, mass: 1, time: -2, angle: 0 }, "a moment"),
+            (Dims::MOMENT, "a moment"),
+            (Dims { length: 4, ..Dims::NONE }, "a moment of inertia"),
+            (Dims { length: 3, mass: 1, time: -2, angle: 0 }, "a stiffness EI"),
+            (Dims { length: 1, mass: 0, time: -1, angle: 0 }, "a speed"),
+            (Dims { time: 1, ..Dims::NONE }, "a time"),
         ];
         if let Some((_, n)) = named.iter().find(|(d, _)| *d == self) {
             return (*n).to_string();
@@ -133,6 +138,78 @@ pub fn unit(word: &str) -> Option<Unit> {
         "g" => u("g", G0, Dims::ACCEL),
         "deg" => u("deg", std::f64::consts::PI / 180.0, Dims::ANGLE),
         "rad" => u("rad", 1.0, Dims::ANGLE),
+        _ => None,
+    }
+}
+
+/// Every unit SES prints on a page: [`unit`], and the ones made of other
+/// units (`in²`, `kip-ft`, `lb/in`), in any of the ways pages spell them
+/// (`in2`, `kip·ft`, `ft-lb`).
+///
+/// It is apart from [`unit`] because a number box whose unit [`unit`] does
+/// not know reads plain numbers ([`read`]), and expressions people have
+/// already saved in those boxes lean on that. A formula that must have its
+/// units right (a program's) asks here.
+pub fn measure(word: &str) -> Option<Unit> {
+    if let Some(u) = unit(word) {
+        return Some(u);
+    }
+    let plain: String = word
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '\u{b7}' | '\u{22c5}' => '-',
+            '²' => '2',
+            '³' => '3',
+            '⁴' => '4',
+            c => c.to_ascii_lowercase(),
+        })
+        .collect();
+    let u = |name, si, dims| Some(Unit { name, si, dims });
+    let len = |n: i8| Dims { length: n, ..Dims::NONE };
+    let speed = Dims { length: 1, time: -1, ..Dims::NONE };
+    let time = Dims { time: 1, ..Dims::NONE };
+    let ei = Dims { length: 3, mass: 1, time: -2, angle: 0 };
+    let kip = 1000.0 * LBF;
+    match plain.as_str() {
+        "in2" => u("in²", INCH.powi(2), len(2)),
+        "ft2" => u("ft²", FOOT.powi(2), len(2)),
+        "mm2" => u("mm²", 1e-6, len(2)),
+        "m2" => u("m²", 1.0, len(2)),
+        "in3" => u("in³", INCH.powi(3), len(3)),
+        "ft3" => u("ft³", FOOT.powi(3), len(3)),
+        "mm3" => u("mm³", 1e-9, len(3)),
+        "m3" => u("m³", 1.0, len(3)),
+        "in4" => u("in⁴", INCH.powi(4), len(4)),
+        "mm4" => u("mm⁴", 1e-12, len(4)),
+        "m4" => u("m⁴", 1.0, len(4)),
+        // An area per length, such as steel in a foot of wall, is a length;
+        // the pair of units still has a size of its own.
+        "in2/in" => u("in²/in", INCH, len(1)),
+        "in2/ft" => u("in²/ft", INCH.powi(2) / FOOT, len(1)),
+        "lb-in" | "in-lb" => u("lb-in", LBF * INCH, Dims::MOMENT),
+        "lb-ft" | "ft-lb" => u("lb-ft", LBF * FOOT, Dims::MOMENT),
+        "kip-in" | "in-kip" | "k-in" => u("kip-in", kip * INCH, Dims::MOMENT),
+        "kip-ft" | "ft-kip" | "k-ft" => u("kip-ft", kip * FOOT, Dims::MOMENT),
+        "lb-in2" => u("lb-in²", LBF * INCH.powi(2), ei),
+        "kip-in2" | "k-in2" => u("kip-in²", kip * INCH.powi(2), ei),
+        "lb/in" => u("lb/in", LBF / INCH, Dims::PER_LENGTH),
+        "lb/ft" => u("plf", LBF / FOOT, Dims::PER_LENGTH),
+        "kips/in" | "kip/in" | "k/in" => u("kips/in", kip / INCH, Dims::PER_LENGTH),
+        "kips/ft" | "kip/ft" | "k/ft" => u("klf", kip / FOOT, Dims::PER_LENGTH),
+        "kn" => u("kN", 1e3, Dims::FORCE),
+        "kn/m" => u("kN/m", 1e3, Dims::PER_LENGTH),
+        "kpa" => u("kPa", 1e3, Dims::PRESSURE),
+        "mpa" => u("MPa", 1e6, Dims::PRESSURE),
+        "kn/m3" => u("kN/m³", 1e3, Dims::WEIGHT_DENSITY),
+        "kn-m" => u("kN·m", 1e3, Dims::MOMENT),
+        "kn-m2" => u("kN·m²", 1e3, ei),
+        "mph" => u("mph", 0.447_04, speed),
+        "m/s" => u("m/s", 1.0, speed),
+        "in/h" => u("in/h", INCH / 3600.0, speed),
+        "mm/h" => u("mm/h", 0.001 / 3600.0, speed),
+        "s" => u("s", 1.0, time),
+        "h" => u("h", 3600.0, time),
         _ => None,
     }
 }
@@ -213,7 +290,7 @@ impl Expr {
     pub fn eval_qty<V: QtyValues + ?Sized>(&self, vars: &V) -> Result<Qty, String> {
         Ok(match self {
             Expr::Num(n) => Qty::plain(*n),
-            Expr::Qty(n, u) => Qty::of(*n, unit(u).ok_or_else(|| format!("unknown unit `{u}`"))?),
+            Expr::Qty(n, u) => Qty::of(*n, measure(u).ok_or_else(|| format!("unknown unit `{u}`"))?),
             Expr::Var(v) => match vars.qty(v) {
                 Some(q) => q,
                 None if v == "pi" => Qty::plain(std::f64::consts::PI),
@@ -307,6 +384,93 @@ impl Expr {
                 }
             }
         })
+    }
+}
+
+impl Expr {
+    /// What this formula gives, from what its names measure, without any
+    /// numbers. Every branch is looked at, so a wrong unit in the side of an
+    /// `if` that today's numbers never take is still found. A name `of` does
+    /// not know is an error naming it.
+    pub fn dims(&self, of: &dyn Fn(&str) -> Option<Dims>) -> Result<Dims, String> {
+        let same = |a: Dims, b: Dims, what: &str| {
+            if a == b { Ok(a) } else { Err(format!("cannot {what} {} and {}", a.label(), b.label())) }
+        };
+        let plain = |d: Dims, what: &str| {
+            if d.is_none() { Ok(d) } else { Err(format!("{what} needs a plain number, got {}", d.label())) }
+        };
+        match self {
+            Expr::Num(_) => Ok(Dims::NONE),
+            Expr::Qty(_, u) => Ok(measure(u).ok_or_else(|| format!("unknown unit `{u}`"))?.dims),
+            Expr::Var(v) => match of(v) {
+                Some(d) => Ok(d),
+                None if v == "pi" => Ok(Dims::NONE),
+                None => Err(format!("no value for `{v}`")),
+            },
+            Expr::Neg(e) => e.dims(of),
+            Expr::Bin(op, a, b) => {
+                let (da, db) = (a.dims(of)?, b.dims(of)?);
+                match op {
+                    Op::Add => same(da, db, "add"),
+                    Op::Sub => same(da, db, "subtract"),
+                    Op::Mul => da.combine(db, 1),
+                    Op::Div => da.combine(db, -1),
+                    Op::Pow => {
+                        plain(db, "a power")?;
+                        if da.is_none() {
+                            return Ok(da);
+                        }
+                        // The unit of `d^n` depends on n, so n must be written out.
+                        match b.eval_qty(&NoNames) {
+                            Ok(n) if n.si.fract() == 0.0 && n.si.abs() <= 16.0 => da.scale(n.si as i32),
+                            _ => Err("a quantity with units takes only a whole power, written as a number".into()),
+                        }
+                    }
+                    Op::Lt | Op::Le | Op::Gt | Op::Ge => same(da, db, "compare").map(|_| Dims::NONE),
+                }
+            }
+            Expr::Call(f, args) => {
+                let ds = args.iter().map(|a| a.dims(of)).collect::<Result<Vec<_>, _>>()?;
+                let one = || match ds.as_slice() {
+                    [d] => Ok(*d),
+                    _ => Err(format!("{} takes one value, got {}", f.name(), ds.len())),
+                };
+                match f {
+                    Func::If => match ds.as_slice() {
+                        [c, a, b] => {
+                            plain(*c, "if's condition")?;
+                            if a == b {
+                                Ok(*a)
+                            } else {
+                                Err(format!("the two sides of an if must match: {} and {}", a.label(), b.label()))
+                            }
+                        }
+                        _ => Err(format!("if takes 3 values, got {}", ds.len())),
+                    },
+                    Func::Min | Func::Max => {
+                        let first = *ds.first().ok_or_else(|| format!("{} needs a value", f.name()))?;
+                        ds[1..].iter().try_fold(first, |a, b| same(a, *b, f.name()))
+                    }
+                    Func::Abs => one(),
+                    Func::Sqrt => {
+                        let d = one()?;
+                        if [d.length, d.mass, d.time, d.angle].iter().any(|e| e % 2 != 0) {
+                            return Err(format!("cannot take the square root of {}", d.label()));
+                        }
+                        Ok(Dims { length: d.length / 2, mass: d.mass / 2, time: d.time / 2, angle: d.angle / 2 })
+                    }
+                    Func::Sin | Func::Cos | Func::Tan => {
+                        let d = one()?;
+                        if d.is_none() || d == Dims::ANGLE {
+                            Ok(Dims::NONE)
+                        } else {
+                            Err(format!("{} needs an angle, got {}", f.name(), d.label()))
+                        }
+                    }
+                    _ => plain(one()?, f.name()),
+                }
+            }
+        }
     }
 }
 
@@ -484,6 +648,66 @@ mod tests {
         assert!(close(read("if(plies >= 3, 1.15, 1.0)", "", &vars).unwrap(), 1.15));
         assert!(read("L + pg", "ft", &vars).is_err());
         assert!(read("Lspan/2", "ft", &vars).unwrap_err().contains("Lspan"));
+    }
+
+    #[test]
+    fn units_made_of_units() {
+        for (word, name, dims) in [
+            ("in2", "in²", "an area"),
+            ("in³", "in³", "a volume"),
+            ("in⁴", "in⁴", "a moment of inertia"),
+            ("kip·ft", "kip-ft", "a moment"),
+            ("ft-lb", "lb-ft", "a moment"),
+            ("lb/in", "lb/in", "a force per length"),
+            ("mph", "mph", "a speed"),
+            ("psi", "psi", "a pressure"),
+        ] {
+            let u = measure(word).unwrap_or_else(|| panic!("{word}"));
+            assert_eq!((u.name, u.dims.label().as_str()), (name, dims), "{word}");
+            assert_eq!(measure(u.name), Some(u), "{word}: its own name reads back");
+        }
+        assert!(measure("furlong").is_none());
+        // Typed in a formula, and printed back.
+        for s in ["12 in²", "3 kip-ft + 2 lb-in", "4 ft2/2", "5 kip·ft"] {
+            let e = parse_qty(s).unwrap_or_else(|e| panic!("{s}: {e}"));
+            assert_eq!(parse_qty(&e.to_string()).unwrap(), e, "{s} -> {e}");
+        }
+        let q = parse_qty("12 kip-ft / 2 ft").unwrap().eval_qty(&NoNames).unwrap();
+        assert!(close(q.in_unit("kip").unwrap(), 6.0));
+        // Feet less inches is still feet less inches.
+        assert!(close(r("8ft-6in", "ft"), 7.5));
+        // A box in a unit of units reads as it always has.
+        assert!(read("3", "in²", &NoNames).unwrap_err().starts_with("Unknown field unit"));
+    }
+
+    #[test]
+    fn what_a_formula_measures_is_known_without_numbers() {
+        let of = |n: &str| {
+            Some(match n {
+                "M" => Dims::MOMENT,
+                "S" => measure("in³").unwrap().dims,
+                "L" => Dims::LENGTH,
+                "fc" => Dims::PRESSURE,
+                "n" => Dims::NONE,
+                _ => return None,
+            })
+        };
+        let d = |s: &str| parse_qty(s).unwrap().dims(&of);
+        assert_eq!(d("M/S").unwrap(), Dims::PRESSURE);
+        assert_eq!(d("sqrt(L^2 + (3 ft)^2)").unwrap(), Dims::LENGTH);
+        assert_eq!(d("if(n > 2, M/S, 0 psi)").unwrap(), Dims::PRESSURE);
+        assert_eq!(d("sin(30 deg)*n").unwrap(), Dims::NONE);
+        for (src, why) in [
+            ("M + S", "cannot add a moment and a volume"),
+            ("if(n > 2, M/S, L)", "two sides of an if"),
+            ("7.5*sqrt(fc)", "square root of a pressure"),
+            ("L^n", "written as a number"),
+            ("max(0, L)", "cannot max"),
+            ("Q*2", "no value for `Q`"),
+        ] {
+            let e = d(src).unwrap_err();
+            assert!(e.contains(why), "{src}: {e}");
+        }
     }
 
     #[test]

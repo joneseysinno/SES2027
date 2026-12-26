@@ -89,11 +89,13 @@ fn every_calculator_has_three_result_levels() {
 
 #[test]
 fn the_not_yet_list_only_shrinks() {
-    let ids: Vec<_> = registry().iter().map(|m| m.id()).collect();
+    let reg = registry();
+    let ids: Vec<_> = reg.iter().map(|m| m.id()).collect();
     for id in NOT_YET {
         assert!(ids.contains(id), "{id} is on NOT_YET but not registered: take it off");
     }
-    let done: Vec<_> = registry()
+    let reg = registry();
+    let done: Vec<_> = reg
         .iter()
         .filter(|m| NOT_YET.contains(&m.id()) && gaps(m.as_ref()).is_empty())
         .map(|m| m.id())

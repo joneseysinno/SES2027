@@ -8,11 +8,18 @@ use crate::method::{Inputs, Method, MethodInfo};
 use crate::outcome::Outcome;
 use crate::version::MethodVersion;
 
+/// Methods that are not compiled into the program: the sheets people build
+/// (`ses-program`), found by id when a calculation names one.
+pub trait MethodSource: Send + Sync {
+    fn get(&self, id: &str) -> Option<Arc<dyn Method>>;
+}
+
 /// Every method the running program knows, built once by a composition root
 /// (server, desktop) and shared. Suites receive it; they never build it.
 #[derive(Clone, Default)]
 pub struct Registry {
     methods: Vec<Arc<dyn Method>>,
+    sources: Vec<Arc<dyn MethodSource>>,
 }
 
 impl Registry {
@@ -36,8 +43,17 @@ impl Registry {
         self.methods.push(method);
     }
 
+    /// Look in `source` too, for an id no method here has. What it holds can
+    /// change while the program runs, so [`Registry::iter`] and
+    /// [`Registry::infos`] list only the built-in methods.
+    pub fn with_source(mut self, source: Arc<dyn MethodSource>) -> Self {
+        self.sources.push(source);
+        self
+    }
+
     pub fn get(&self, id: &str) -> Option<Arc<dyn Method>> {
-        self.methods.iter().find(|m| m.id() == id).cloned()
+        let built_in = self.methods.iter().find(|m| m.id() == id).cloned();
+        built_in.or_else(|| self.sources.iter().find_map(|s| s.get(id)))
     }
 
     pub fn find(&self, id: &str) -> Result<Arc<dyn Method>, CalcError> {
@@ -140,6 +156,19 @@ mod tests {
             .unwrap();
         assert_eq!(up, json!({"x": 3.0}));
         assert!(r.find("nope").is_err());
+    }
+
+    #[test]
+    fn a_source_answers_for_what_is_not_built_in() {
+        struct Other;
+        impl MethodSource for Other {
+            fn get(&self, id: &str) -> Option<Arc<dyn Method>> {
+                (id == "other").then(|| Arc::new(Twice) as Arc<dyn Method>)
+            }
+        }
+        let r = Registry::new().with(Twice).with_source(Arc::new(Other));
+        assert!(r.get("other").is_some() && r.get("nope").is_none());
+        assert_eq!(r.infos().len(), 1);
     }
 
     #[test]

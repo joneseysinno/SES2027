@@ -30,6 +30,7 @@ ses-calcs = { workspace = true }
 ses-codes = { workspace = true }
 ses-book = { workspace = true }
 ses-calc-store = { workspace = true, features = ["server"] }
+ses-program = { workspace = true, features = ["server"] }
 suite-project = { workspace = true, features = ["server"] }
 suite-analysis = { workspace = true, features = ["server"] }
 suite-invoice = { workspace = true, features = ["server"] }

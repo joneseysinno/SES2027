@@ -110,14 +110,16 @@ fn every_page_is_a_bigraph_that_agrees_with_its_formulas() {
 
 #[test]
 fn the_not_yet_list_only_shrinks() {
-    let ids: Vec<_> = registry().iter().map(|m| m.id()).collect();
+    let reg = registry();
+    let ids: Vec<_> = reg.iter().map(|m| m.id()).collect();
     for id in NOT_YET {
         assert!(
             ids.contains(id),
             "{id} is on NOT_YET but not registered: take it off"
         );
     }
-    let done: Vec<_> = registry()
+    let reg = registry();
+    let done: Vec<_> = reg
         .iter()
         .filter(|m| NOT_YET.contains(&m.id()))
         .filter(|m| {
