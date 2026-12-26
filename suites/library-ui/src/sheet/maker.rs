@@ -12,7 +12,7 @@ use suite_library::client;
 use suite_library::symbol::make::{follow, follows, key_for, nudge, rename};
 use suite_library::symbol::{Keep, Kept, Number, Part, SaveSymbol, Second, Symbol, SymbolVersion, Value};
 
-use super::scale;
+use suite_library::scale::label;
 
 const JS: &str = include_str!("../../assets/maker.js");
 const BOARD: &str = "ses-maker";
@@ -437,7 +437,7 @@ pub(super) fn Maker(start: Draft, project: String, ink: String, on_done: EventHa
                     }
                     p { class: "muted sh-say",
                         if let Some(why) = &wrong { "To save it: {why}." }
-                        else if real() { "Real size is so many feet of building, and grows with the plan's scale. One square is a foot, drawn at {scale::label(d.ft_per_in)}." }
+                        else if real() { "Real size is so many feet of building, and grows with the plan's scale. One square is a foot, drawn at {label(d.ft_per_in)}." }
                         else { "Paper size is the same on every sheet, whatever its scale. The cross is where it is placed." }
                     }
                     if let Some(why) = problem() {
@@ -454,7 +454,7 @@ pub(super) fn Maker(start: Draft, project: String, ink: String, on_done: EventHa
                 div { id: BOARD, class: if tool() == With::Select { "sh-board" } else { "sh-board drawing" }, tabindex: 0 }
                 div { class: "sh-prints",
                     for (i, s) in [PLAN, DETAIL].into_iter().enumerate() {
-                        div { key: "{i}", class: "sh-print", span { "On a sheet at {scale::label(s)}" } div { id: "{BOARD}-{i}" } }
+                        div { key: "{i}", class: "sh-print", span { "On a sheet at {label(s)}" } div { id: "{BOARD}-{i}" } }
                     }
                 }
             }

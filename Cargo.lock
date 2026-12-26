@@ -6935,6 +6935,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "futures-util",
+ "lopdf",
  "minicbor",
  "serde",
  "serde_json",
@@ -6945,6 +6946,7 @@ dependencies = [
  "ses-plan-read",
  "ses-ports",
  "ses-system",
+ "ses-units",
  "suite-project",
  "tempfile",
  "tokio",

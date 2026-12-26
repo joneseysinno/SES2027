@@ -8,7 +8,7 @@ window.sesSheet = (() => {
   let marks = [], views = [], known = new Map(), primed = false, given = null, latest = {}, drag = null, draft = null, words = '', sentAt = 0;
   // The others: what they last said, and what each let go of a moment ago.
   let people = new Map(), ghosts = [], follow = null, mouse = null, strokes = 0, told = 0, telling = 0;
-  let tiles = new Map(), asked = 0, seen = 0, raf = 0;
+  let tiles = new Map(), bare = false, asked = 0, seen = 0, raf = 0;
   const el = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; };
   const r2 = (v) => Math.round(v * 100) / 100;
   const at = (e) => { const b = host.getBoundingClientRect(); return [r2((e.clientX - b.left - tx) / z), r2((e.clientY - b.top - ty) / z)]; };
@@ -35,7 +35,7 @@ window.sesSheet = (() => {
       if (asked >= ASK) continue;
       asked++;
       tiles.set(key, { used: ++seen });
-      send({ t: 'need', page: sheet.page, level: lv, x, y });
+      send({ t: 'need', page: sheet.page, level: lv, x, y, bare });
     }
     for (const [k, t] of tiles) if (t.img) t.img.style.visibility = k[0] === '0' || +k[0] <= l ? 'visible' : 'hidden';
     if (tiles.size > MAX_TILES) {
@@ -43,11 +43,11 @@ window.sesSheet = (() => {
       for (const [k, t] of old.slice(0, tiles.size - MAX_TILES)) { t.img.remove(); tiles.delete(k); }
     }
   }
-  function tile(page, l, x, y, data) {
+  function tile(page, l, x, y, was, data) {
     asked = Math.max(0, asked - 1);
     const key = l + '/' + x + '/' + y;
-    if (!sheet || page !== sheet.page) return;
-    if (!data) { setTimeout(() => { if (sheet && page === sheet.page) { tiles.delete(key); move(); } }, 2000); return; }
+    if (!sheet || page !== sheet.page || was !== bare) return move();
+    if (!data) { setTimeout(() => { if (sheet && page === sheet.page && was === bare) { tiles.delete(key); move(); } }, 2000); return; }
     const img = new Image(), dpi = sheet.dpi[l], k = 72 / dpi;
     img.draggable = false;
     img.style.cssText = `left:${x * sheet.tile * k}px;top:${y * sheet.tile * k}px;z-index:${l}`;
@@ -94,34 +94,56 @@ window.sesSheet = (() => {
     return `M${b[0]} ${b[1]}L${w(0.4)}L${w(-0.4)}Z`;
   }
   // On paper 14 points; larger when zoomed out, so words can still be read.
-  const type = () => Math.min(42, Math.max(14, 8 / z));
+  // One brought in from a PDF keeps the height it had there.
+  const type = (m) => (m && m.look && m.look.size) || Math.min(42, Math.max(14, 8 / z));
+  const ink = (m) => (m.look && m.look.ink && m.look.ink[0] === m.color ? m.look.ink[1] : m.color);
+  const ruler = document.createElement('canvas').getContext('2d');
+  function broken(text, size, wide) {
+    if (!wide) return text.split('\n').flatMap((r) => r.match(/.{1,48}(\s|$)|\S{48}/g) || ['']);
+    ruler.font = `600 ${size}px Arial, sans-serif`;
+    return text.split('\n').flatMap((r) => {
+      const rows = []; let row = '';
+      for (const word of r.match(/\S*\s?/g)) { if (row && ruler.measureText((row + word).trimEnd()).width > wide) { rows.push(row); row = ''; } row += word; }
+      return [...rows, row];
+    });
+  }
   function label(parent, text, x, y, m, anchor) {
-    const size = type(), n = el('g', {}, parent), back = el('rect', { fill: '#fff', 'fill-opacity': 0.9, rx: 2 }, n);
-    const rows = text.split('\n').flatMap((r) => r.match(/.{1,48}(\s|$)|\S{48}/g) || ['']);
-    rows.forEach((row, i) => { const t = el('text', { x, y: y + size * (1 + i * 1.25), 'font-size': size, fill: m.color, 'text-anchor': anchor, 'font-family': 'Arial, sans-serif', 'font-weight': 600 }, n); t.textContent = row; });
+    const size = type(m), n = el('g', {}, parent), back = el('rect', { fill: '#fff', 'fill-opacity': 0.9, rx: 2 }, n);
+    const rows = broken(text, size, m.look && m.look.wide);
+    rows.forEach((row, i) => { const t = el('text', { x, y: y + size * (1 + i * 1.25), 'font-size': size, fill: ink(m), 'text-anchor': anchor, 'font-family': 'Arial, sans-serif', 'font-weight': 600 }, n); t.textContent = row; });
     const wide = Math.max(8, ...[...n.querySelectorAll('text')].map((t) => t.getComputedTextLength())), tall = size * (rows.length * 1.25 + 0.15);
     const left = anchor === 'middle' ? x - wide / 2 : x;
     for (const [k, v] of Object.entries({ x: left - 3, y: y - 2, width: wide + 6, height: tall + 4 })) back.setAttribute(k, v);
     return { n, back, l: left - 3, t: y - 2, r: left + wide + 3, b: y + tall + 2 };
   }
   function paint(m, parent) {
-    const n = el('g', { 'data-mark': m.id || '', class: 'sh-mark' }, parent), p = m.points, c = m.color, w = Math.max(m.width, 1.6 / z);
-    const stroke = { fill: 'none', stroke: c, 'stroke-width': w, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
+    const k = m.look || {};
+    let n = el('g', { 'data-mark': m.id || '', class: 'sh-mark' }, parent);
+    const p = m.points, c = m.color, w = Math.max(m.width, (m.look ? 0.8 : 1.6) / z);
+    if (k.faint) n.setAttribute('opacity', k.faint);
+    const stroke = { ...(k.dashed ? { 'stroke-dasharray': `${w * 2.5} ${w * 2}` } : {}), fill: 'none', stroke: c, 'stroke-width': w, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
     let d = '';
-    if (m.kind === 'pen') el('path', { ...stroke, d: d = line(p) }, n);
+    if (m.kind === 'pen') el('path', { ...stroke, d: d = line(p), fill: k.fill || 'none' }, n);
     if (m.kind === 'highlight') el('path', { ...stroke, d: d = line(p), 'stroke-opacity': 0.38, 'stroke-linecap': 'butt' }, n);
     if (m.kind === 'cloud') { el('path', { ...stroke, d: d = cloud(p) }, n); if (m.text) label(n, m.text, box(p)[0], box(p)[3] + 9, m, 'start'); }
     if (m.kind === 'arrow') { d = line(p); el('path', { ...stroke, d }, n); el('path', { d: head(p[0], p[1], 6 + w * 2.5), fill: c }, n); if (m.text) label(n, m.text, p[0][0] + 5, p[0][1] + 5, m, 'start'); }
     if (m.kind === 'dimension') {
-      const u = Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]), k = 5, tick = (q) => `M${q[0] - k * Math.cos(u + 0.8)} ${q[1] - k * Math.sin(u + 0.8)}L${q[0] + k * Math.cos(u + 0.8)} ${q[1] + k * Math.sin(u + 0.8)}`;
-      d = line(p); el('path', { ...stroke, d: d + tick(p[0]) + tick(p[1]) }, n);
+      const u = Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]), s = 5, tick = (q) => `M${q[0] - s * Math.cos(u + 0.8)} ${q[1] - s * Math.sin(u + 0.8)}L${q[0] + s * Math.cos(u + 0.8)} ${q[1] + s * Math.sin(u + 0.8)}`;
+      // Its line may stand off from what it measures.
+      const up = k.lift || 0, off = (q, by) => [q[0] + by * Math.sin(u), q[1] - by * Math.cos(u)], at = p.map((q) => off(q, up));
+      d = line(at); el('path', { ...stroke, d: d + tick(at[0]) + tick(at[1]) + (up ? p.map((q) => line([q, off(q, up + 4 * Math.sign(up))])).join('') : '') }, n);
       const says = [m.label, m.text].filter(Boolean).join('  ');
-      if (says) label(n, says, (p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2 - type() / 2, m, 'middle');
+      if (says) label(n, says, (at[0][0] + at[1][0]) / 2, (at[0][1] + at[1][1]) / 2 - type(m) / 2, m, 'middle');
     }
     if (m.kind === 'text') {
+      // Turned about their corner; what they point at is found from there.
+      const t = k.turn || 0, u = -t * Math.PI / 180, o = p[0], top = n;
+      if (t) n = el('g', { transform: `rotate(${t} ${o[0]} ${o[1]})` }, top);
       const b = label(n, m.text || '…', p[0][0], p[0][1], m, 'start');
-      for (const [k, v] of Object.entries({ stroke: c, 'stroke-width': w * 0.6 })) b.back.setAttribute(k, v);
-      if (p[1]) { const q = p[1], from = [Math.max(b.l, Math.min(b.r, q[0])), Math.max(b.t, Math.min(b.b, q[1]))]; const a = el('g', {}, n); el('path', { ...stroke, d: line([from, q]) }, a); el('path', { d: head(from, q, 6 + w * 2), fill: c }, a); }
+      if (k.clouded) { b.back.remove(); const e = el('path', { ...stroke, 'stroke-width': w * 0.6, d: cloud([[b.l, b.t], [b.r, b.b]]), fill: '#fff', 'fill-opacity': 0.9 }); b.n.prepend(e); }
+      else if (!k.bare) for (const [key, v] of Object.entries({ stroke: c, 'stroke-width': w * 0.6 })) b.back.setAttribute(key, v);
+      for (const tip of p.slice(1)) { const x = tip[0] - o[0], y = tip[1] - o[1], q = [o[0] + x * Math.cos(u) - y * Math.sin(u), o[1] + x * Math.sin(u) + y * Math.cos(u)], from = [Math.max(b.l, Math.min(b.r, q[0])), Math.max(b.t, Math.min(b.b, q[1]))]; const a = el('g', {}, n); el('path', { ...stroke, d: line([from, q]) }, a); el('path', { d: head(from, q, 6 + w * 2), fill: c }, a); }
+      n = top;
     }
     if (m.kind === 'symbol') symbol(m, n, stroke);
     // Easy to catch with the pointer, at any zoom.
@@ -157,7 +179,7 @@ window.sesSheet = (() => {
       if (!w.rows.length) return;
       const t = el('g', { transform: `translate(${at[0]} ${at[1]}) rotate(${deg})` }, n), back = el('rect', { fill: '#fff', 'fill-opacity': w.boxed ? 1 : 0.85 }, t);
       let wide = w.size;
-      w.rows.forEach((r, i) => { const s = el('text', { x: 0, y: -tall / 2 + high * (i + 0.78), 'font-size': w.size, fill: c, 'text-anchor': 'middle', 'font-family': 'Arial, sans-serif', 'font-weight': 600 }, t); s.textContent = r; wide = Math.max(wide, s.getComputedTextLength()); });
+      w.rows.forEach((r, i) => { const s = el('text', { x: 0, y: -tall / 2 + high * (i + 0.78), 'font-size': w.size, fill: ink(m), 'text-anchor': 'middle', 'font-family': 'Arial, sans-serif', 'font-weight': 600 }, t); s.textContent = r; wide = Math.max(wide, s.getComputedTextLength()); });
       const pad = w.boxed ? w.size * 0.4 : 2, l = -wide / 2 - pad, h = tall + (w.boxed ? w.size * 0.3 : 0);
       for (const [key, v] of Object.entries({ x: l, y: -h / 2, width: wide + 2 * pad, height: h })) back.setAttribute(key, v);
       if (w.boxed) for (const [key, v] of Object.entries({ stroke: c, 'stroke-width': m.width })) back.setAttribute(key, v);
@@ -348,7 +370,7 @@ window.sesSheet = (() => {
     // Calls can arrive out of order: one that sets something is dropped
     // when a later one has already set it.
     take(call, turn, args) {
-      if (['page', 'marks', 'views', 'tool', 'pick', 'follow'].includes(call)) { if (turn < (latest[call] || 0)) return; latest[call] = turn; }
+      if (['page', 'marks', 'bare', 'views', 'tool', 'pick', 'follow'].includes(call)) { if (turn < (latest[call] || 0)) return; latest[call] = turn; }
       this[call](...args);
     },
     open(id, to) {
@@ -379,6 +401,15 @@ window.sesSheet = (() => {
       // The finished mark is here: its ghost has done its work.
       ghosts = ghosts.filter((o) => { const d = o.now.doing, t = target(d); return !list.some((m) => !old.has(m.id + ':' + m.rev) && m.news === o.name && (t ? m.id === t.mark : m.kind === d.draw.kind)); });
       marks = list; draw();
+    },
+    // Whether the sheet is drawn without the marks that are in the PDF.
+    bare(page, is) {
+      if (is === bare) return;
+      bare = is; asked = 0;
+      if (!sheet || page !== sheet.page) return;
+      const old = tiles; tiles = new Map();
+      for (const [k, t] of old) if (t.img) { if (k[0] === '0') setTimeout(() => t.img.remove(), 1500); else t.img.remove(); }
+      move();
     },
     views(v) { views = v; draw(); },
     tool(t, c) { tool = t; color = c; host.dataset.tool = t; draw(); },

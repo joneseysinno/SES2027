@@ -224,7 +224,7 @@ pub fn build(
         tracing::info!("library: gave {adopted} documents their first edition");
     }
     let library = Arc::new(
-        suite_library::server::LibraryService::new(graph.clone(), project.clone(), blobs),
+        suite_library::server::LibraryService::new(graph.clone(), project.clone(), blobs).with_people(auth.clone()),
     );
 
     // Planning drives projects and tasks through the project suite's rules
