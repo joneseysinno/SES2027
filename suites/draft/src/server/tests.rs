@@ -5581,3 +5581,59 @@ fn a_named_system_takes_in_what_is_alike_and_lets_go_of_what_is_not() {
     assert_eq!((count(), what().len()), (4, 0));
     assert!(matches!(takes(rev() - 1, Some(false)), Err(SesError::Conflict(_))));
 }
+
+/// A floor's own joists are on its framing plan, hide like any other piece,
+/// and bring its load to the walls under them (ADR 0209).
+#[test]
+fn a_floors_own_joists_are_on_its_framing_sheet() {
+    use crate::scan::{OnSheet, SheetPick, assembly, model::joists_id};
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let id = w.draft.create_scan(&dft, project, "Sample set", &ses_plan_read::sample::cad_plan_pdf()).unwrap().summary.id;
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    let d = w.draft.propose_scan(&dft, project, ProposeRequest { revision: d.revision, scan: id }).unwrap();
+    let sheets = || w.draft.scan_sheets(&dft, id, false).unwrap();
+    assert!(!sheets().iter().any(|s| s.title.contains("FLOOR FRAMING")), "a slab on the ground is not framed");
+
+    // A joist floor up on the plan's walls.
+    let walls: Vec<ses_system::ThingId> = d.things.iter().filter(|t| t.kind.starts_with("wall")).map(|t| ses_system::ThingId::new(t.id.clone())).collect();
+    let saved = w.draft.system().load(&dft, project).unwrap();
+    let solved = ses_system::solve(&saved.model, &ses_system::builtin().unwrap());
+    let boxes: Vec<_> = walls.iter().map(|t| saved.model.index(t).unwrap()).map(|i| crate::drawn::world_box(&solved.poses[i], [0.0; 3], solved.bodies[i].sizes().map(|l| l.quanta() as f64))).collect();
+    let q = ses_units::length::Q_PER_IN as f64;
+    let lo = [0, 1, 2].map(|k| boxes.iter().map(|b| b.0[k]).fold(f64::MAX, f64::min) / q);
+    let hi = [0, 1, 2].map(|k| boxes.iter().map(|b| b.1[k]).fold(f64::MIN, f64::max) / q);
+    let d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: "Upper floor".into(), elevation_in: hi[2] }).unwrap();
+    let on = d.levels.iter().find(|l| l.name == "Upper floor").unwrap().id.clone();
+    let points = vec![[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]];
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: assembly::JOISTS.into(), on, outline: true, points, plane: None }).unwrap();
+    let floor = d.things.iter().find(|t| t.proto.as_deref() == Some(assembly::JOISTS)).unwrap().id.clone();
+    let joists = joists_id(&ses_system::ThingId::new(floor.clone())).to_string();
+    let framing = || sheets().into_iter().find(|s| s.title.contains("FLOOR FRAMING")).expect("the floor has a framing sheet");
+    let s = framing();
+    let on = |s: &crate::scan::SheetSvg| s.pieces.iter().find(|p| p.id == joists).map(|p| p.on);
+    assert_eq!(on(&s), Some(OnSheet::Rule));
+    assert!(s.svg.contains("11 7/8&quot; TJI 210 JOISTS @ 16&quot; O.C."), "called by their size");
+    assert!(s.pieces.iter().any(|p| walls.iter().any(|w| w.as_str() == p.id) && p.why.contains("holds up Joists of")), "{:?}", s.pieces);
+
+    assert!(s.svg.contains("SPAN 19'-6 1/2"), "between the middles of the walls");
+
+    // What the wall under it carries is that floor, once.
+    let long = walls.iter().zip(&boxes).find(|(_, b)| b.1[0] - b.0[0] > 20.0 * 12.0 * q).unwrap().0;
+    let saved = w.draft.system().load(&dft, project).unwrap();
+    let sub = crate::drawn::sub_model(&saved.model, &super::DraftService::model_id(&saved).unwrap());
+    let at = ses_system::solve(&sub, &ses_system::builtin().unwrap());
+    let (model, solved) = super::takedown::for_sheets(w.graph.as_ref(), project, &sub, &at).unwrap();
+    let on_wall = crate::scan::takedown::Takedown::new(&model, &solved).framing(long, &mut Default::default());
+    assert_eq!(on_wall.len(), 1, "{on_wall:?}");
+    assert!(on_wall[0].surface == "floor" && (on_wall[0].width - 10.0).abs() < 0.3, "half of 19'-6 1/2 and its bearing: {on_wall:?}");
+
+    // Hidden and put back, and the floor itself stays what it was.
+    let pick = |show| w.draft.pick_on_sheet(&dft, id, &SheetPick { sheet: s.key.clone(), piece: joists.clone(), show }).unwrap();
+    pick(Some(false));
+    assert_eq!(on(&framing()), Some(OnSheet::Hidden));
+    pick(None);
+    assert_eq!(on(&framing()), Some(OnSheet::Rule));
+}

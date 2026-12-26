@@ -29,6 +29,11 @@ pub const SAID: &str = "scan.said";
 pub const HEADER: &str = "scan.header";
 /// What a header's id has after its opening's.
 const OVER: &str = "#header";
+/// What the id of a floor's joists has after the floor's.
+const UNDER: &str = "#joists";
+
+/// How much of a floor the set's own joists have to cover to be its joists.
+const THEIRS: f64 = 0.5;
 
 /// Framing whose bottom is this near its level stands on the walls below it.
 const ON_WALLS: f64 = 4.0;
@@ -58,9 +63,29 @@ pub fn header_id(opening: &ThingId) -> ThingId {
     ThingId::new(format!("{opening}{OVER}"))
 }
 
+/// The id on the sheets of the joists floor `floor` is made of (ADR 0209).
+pub fn joists_id(floor: &ThingId) -> ThingId {
+    ThingId::new(format!("{floor}{UNDER}"))
+}
+
 /// The drawn thing a sheet's piece is, and whether it is the header over it.
 pub fn drawn_id(piece: &str) -> (&str, bool) {
-    piece.strip_suffix(OVER).map_or((piece, false), |o| (o, true))
+    let (id, part) = part_of(piece);
+    (id, part == Some("header"))
+}
+
+/// The drawn thing a sheet's piece is, and which part of it that is.
+pub fn part_of(piece: &str) -> (&str, Option<&'static str>) {
+    [(OVER, "header"), (UNDER, "joists")].into_iter().find_map(|(end, part)| Some((piece.strip_suffix(end)?, Some(part)))).unwrap_or((piece, None))
+}
+
+/// The id on the sheets of `part` of a drawn thing, or of the thing itself.
+pub fn piece_id(drawn: ThingId, part: Option<&str>) -> ThingId {
+    match part {
+        Some("header") => header_id(&drawn),
+        Some("joists") => joists_id(&drawn),
+        _ => drawn,
+    }
 }
 
 /// What is not written on the things themselves.
@@ -71,6 +96,18 @@ pub struct Known {
     pub lateral: BTreeSet<ThingId>,
     /// The axis (0: x) each sloped roof's own members run along.
     pub slopes: BTreeMap<ThingId, usize>,
+    /// The joists each floor is made of.
+    pub joists: BTreeMap<ThingId, Joists>,
+}
+
+/// The joists a floor's assembly lays out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Joists {
+    /// The model's axis they run along (0: x).
+    pub axis: usize,
+    pub spacing_in: f64,
+    /// What one is called: `2x10 DF-L No. 2`.
+    pub size: String,
 }
 
 /// The model `sub` for the sheets: storeys stacked by their levels, and on
@@ -90,6 +127,11 @@ pub fn for_sheets(sub: &Model, solved: &Solved, known: &Known) -> (Model, Solved
     for i in 0..sub.things.len() {
         if let Some(k) = on[i] {
             w.stand(i, k);
+        }
+    }
+    for i in 0..sub.things.len() {
+        if let Some(k) = on[i].and_then(|k| k.checked_sub(1)) {
+            w.joists(i, k, &on);
         }
     }
     let (things, boxes): (Vec<Thing>, Vec<Box3>) = w.out.into_iter().unzip();
@@ -267,6 +309,33 @@ impl Words<'_> {
             let mid = (at.0[across] + at.1[across]) / 2.0;
             (at.0[across], at.1[across]) = (mid - w / 24.0, mid + w / 24.0);
         }
+        self.put(out, at);
+    }
+
+    /// The joists floor `i` is made of, up on the walls of storey `k`: the
+    /// floor is the diaphragm on them, and its framing plan shows both. Where
+    /// the set's own joists are drawn there, those are the ones.
+    fn joists(&mut self, i: usize, k: usize, on: &[Option<usize>]) {
+        let t = &self.sub.things[i];
+        let (Some(j), Some(at)) = (self.known.joists.get(&t.id), self.at[i]) else { return };
+        if !is_floor(t) || self.bay(t) {
+            return;
+        }
+        let lap = |b: &Box3| (0..2).map(|x| (at.1[x].min(b.1[x]) - at.0[x].max(b.0[x])).max(0.0)).product::<f64>();
+        let theirs: f64 = (0..on.len()).filter(|&o| on[o] == Some(k) && is_floor(&self.sub.things[o]) && self.bay(&self.sub.things[o])).filter_map(|o| self.at[o].as_ref().map(lap)).sum();
+        if theirs > THEIRS * lap(&at) {
+            return;
+        }
+        let storey = self.storeys[k].clone();
+        let mut out = Thing::new(joists_id(&t.id), "member/beam/joist", ses_system::Level::Element);
+        let said = Said::of(t, SAID);
+        let name = said.as_ref().map_or(&t.name, |s| &s.name);
+        // "Floor D1" is D1 on its plan.
+        let key = said.as_ref().and_then(|s| s.props.get("scan.key").map(String::as_str).or(s.name.rsplit(' ').next())).unwrap_or(name);
+        out.name = format!("Joists of {name}");
+        (out.parent, out.place) = (Some(storey.clone()), Some(at_corner(&storey)));
+        out.props = [("what", "joist"), ("plan", "floor"), ("scan.key", key), ("span", if j.axis == 0 { "x" } else { "y" }), ("joist", &j.size)].map(|(k, v)| (k.to_string(), v.to_string())).into();
+        out.props.insert("spacing_in".into(), format!("{}", (j.spacing_in * 1000.0).round() / 1000.0));
         self.put(out, at);
     }
 
