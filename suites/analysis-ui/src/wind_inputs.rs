@@ -3,7 +3,7 @@
 //! an answer typed on either sheet is the answer on both.
 //!
 //! The building is here too, as a table of its blocks: without one neither
-//! sheet has anything to show, and it is the same building Drafting draws.
+//! sheet has anything to show, and it is the building on Building sizes.
 
 use std::collections::BTreeMap;
 
@@ -180,7 +180,7 @@ fn block_columns() -> Vec<TableColumn> {
         TableColumn::new("ridge", "Ridge runs", CellKind::Choice(vec![Choice::new("x", "E-W"), Choice::new("y", "N-S")])).start("E-W").about("Which way the ridge runs; for a single slope, its high edge."),
         ft("parapet", "Parapet", "Height of the parapet above the roof edge. 0: none.").start("0"),
         TableColumn::new("stories", "Stories", CellKind::Number { optional: false, integer: true, plain: true }).start("1"),
-        ft("overhang", "Overhang", "Roof beyond the walls, the same on all four sides. Draw the parts in Drafting for sides that differ.").start("0"),
+        ft("overhang", "Overhang", "Roof beyond the walls, the same on all four sides. Use Building sizes for sides that differ.").start("0"),
         ft("x", "West edge x", "Where the part stands: its west edge.").start("0"),
         ft("y", "South edge y", "Where the part stands: its south edge.").start("0"),
         TableColumn::new("porch", "Open porch", CellKind::Toggle).about("A roof with no walls under it. It gets net uplift, top and underside together."),
@@ -239,7 +239,7 @@ fn set_block(b: &mut Block, col: &str, v: CellValue) {
     }
 }
 
-/// A row changed in the building table. The blocks are the ones Drafting
+/// A row changed in the building table. The blocks are the ones Building sizes
 /// and every other sheet read.
 fn edit_blocks(c: &mut DesignCriteria, edit: TableEdit) {
     match edit {
@@ -274,7 +274,7 @@ fn edit_blocks(c: &mut DesignCriteria, edit: TableEdit) {
 /// heights is a table of its parts.
 pub(super) fn building_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String, f64>, pics: &InputPictures) -> Element {
     let project = use_project_scope().map(|s| s()).unwrap_or_default();
-    let parts = project_path(&project, "drafting/parts");
+    let parts = project_path(&project, &format!("engineering/{}", ses_criteria::GEOMETRY_ID));
     // Heels and sides that differ live only in the parts; retyping blocks
     // would lose them (ADR 0013).
     let typed = c.building.block_editable();
@@ -294,7 +294,7 @@ pub(super) fn building_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String,
                 {parts_table(e, c, typed)}
             }
             if !typed {
-                p { class: "muted", "Drawn in Drafting with details only it holds, so its sizes are changed there." }
+                p { class: "muted", "Building sizes holds details this table can't show, so its sizes are changed there." }
             }
             Commands {
                 if simple && some {
@@ -310,7 +310,7 @@ pub(super) fn building_pod(e: Entry, c: &DesignCriteria, code: &BTreeMap<String,
                         "Add a part with its own roof"
                     }
                 }
-                Button { onclick: move |_| { navigator().push(parts.clone()); }, if typed { "Draw it instead" } else { "Change it in Drafting" } }
+                Button { onclick: move |_| { navigator().push(parts.clone()); }, if typed { "Type it part by part" } else { "Change it on Building sizes" } }
             }
         }
     }
@@ -891,7 +891,7 @@ mod tests {
         edit_blocks(&mut c, set(0, "length", CellValue::Number(Some(50.0))));
         edit_blocks(&mut c, set(0, "overhang", CellValue::Number(Some(2.0))));
         assert_eq!((c.building.blocks[0].name.as_str(), c.building.blocks[0].length), ("House", 50.0));
-        assert!(!c.building.parts.is_empty(), "Drafting has the building too");
+        assert!(!c.building.parts.is_empty(), "Building sizes has it too");
         assert!(!ses_criteria::evaluate_wind_building(&c).unwrap().pods.is_empty());
         assert!(!ses_criteria::evaluate_wind_cc(&c).unwrap().pods.is_empty());
         // What was typed is still typeable, so no column locks the table.
