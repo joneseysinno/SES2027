@@ -1089,10 +1089,17 @@ pub enum Edit {
     /// `copies` more, each `spacing_in` past the one before (below zero: the
     /// other way).
     Array { copies: u32, spacing_in: f64, way: Way },
-    /// Move it level until it lines up with `to`.
-    Align { to: String, by: Stop },
+    /// Move it level until it lines up with `to`. `each`: every pick by
+    /// itself, all to the same side (ADR 0212); or else all as one.
+    Align {
+        to: String,
+        by: Stop,
+        #[serde(default)]
+        each: bool,
+    },
     /// Cut a run back to `to`. No stop: past what it rests on, or else its
-    /// near face.
+    /// near face. Of several the same side stays: the longer in all, or the
+    /// shorter.
     Trim { to: String, stop: Option<Stop>, shorter: bool },
     /// Take a run's nearer end on to `to`.
     Extend { to: String, stop: Option<Stop> },

@@ -19,7 +19,7 @@ use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome, Por
 use ses_check::CalcError;
 use ses_wood::stud::own::assumed;
 pub use ses_wood::stud::{
-    Opening, OpeningCheck, StudCheck, StudCombo, StudInput, StudOption, StudPick, check_stud, optimize, size_options,
+    Opening, OpeningCheck, StudCheck, StudCombo, StudInput, StudOption, StudPick, WORST_BLOCK, check_stud, optimize, size_options,
 };
 pub use work::work_of;
 
@@ -209,14 +209,16 @@ pub(crate) fn run_of(input: &Value, outcome: &Outcome) -> Option<(StudInput, Stu
     Some((i, r))
 }
 
-/// Reads the wind of the wall's block from the project's criteria.
+/// Reads the wind of the wall's block from the project's criteria. For
+/// [`WORST_BLOCK`], the most of any block that is not a porch.
 pub fn follow_wind(i: &mut StudInput, c: &ses_criteria::DesignCriteria) -> Result<(), String> {
     if i.wind_block.is_empty() {
         i.wind_line = None;
         return Ok(());
     }
-    let w = ses_criteria::wall_line(c, &c.frame(), &i.wind_block, i.wind_zone == ses_wood::stud::WindZone::Corner)
-        .ok_or_else(|| format!("The wind sheet has no wall wind for the block \"{}\". Pick another block, or clear it to type the wind.", i.wind_block))?;
+    let (frame, corner) = (c.frame(), i.wind_zone == ses_wood::stud::WindZone::Corner);
+    let w = if i.wind_block == WORST_BLOCK { ses_criteria::worst_wall_line(c, &frame, corner)? } else { ses_criteria::wall_line(c, &frame, &i.wind_block, corner)
+        .ok_or_else(|| format!("The wind sheet has no wall wind for the block \"{}\". Pick another block, or clear it to type the wind.", i.wind_block))? };
     i.wind_line = Some(ses_wood::stud::WindLine { block: w.block, p10: w.p10, p500: w.p500 });
     Ok(())
 }

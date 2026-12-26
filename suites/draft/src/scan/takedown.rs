@@ -378,7 +378,7 @@ impl<'a> Takedown<'a> {
                     on: storey_of(model, t),
                     only: None,
                 });
-            } else if (is_wall(t) && prop(t, "bearing") == Some("true")) || is_beam(t) || (bay && what.contains("girder")) {
+            } else if (any_wall(t) && prop(t, "bearing") == Some("true")) || is_beam(t) || (bay && what.contains("girder")) {
                 lines.push(Line { id: t.id.clone(), at, axis: at.long(), on: storey_of(model, t) });
             }
         }
@@ -530,6 +530,23 @@ impl<'a> Takedown<'a> {
             out.extend(partitions);
         }
         out
+    }
+
+    /// The longest span of a bay's members, between the middles of what holds
+    /// them up, ft; `None` when more than a tenth of them lack a support at
+    /// either end.
+    pub(crate) fn span_ft(&self, id: &ThingId) -> Option<f64> {
+        let bay = self.bays.iter().find(|b| b.id == *id)?;
+        let a = 1 - bay.span;
+        let n = ((bay.at.hi[a] - bay.at.lo[a]) / STEP).ceil().max(1.0) as usize;
+        let spans: Vec<f64> = (0..n)
+            .filter_map(|k| {
+                let h = self.holds(bay, bay.at.lo[a] + (k as f64 + 0.5) * (bay.at.hi[a] - bay.at.lo[a]) / n as f64);
+                let ends = h.first()?.0 - bay.at.lo[bay.span] <= EAVE && bay.at.hi[bay.span] - h.last()?.0 <= EAVE;
+                h.windows(2).map(|w| w[1].0 - w[0].0).reduce(f64::max).filter(|_| ends)
+            })
+            .collect();
+        (spans.len() * 10 >= n * 9).then(|| spans.into_iter().reduce(f64::max)).flatten()
     }
 
     /// The lines that hold `bay` up at `t` across it, in order along its
@@ -986,9 +1003,21 @@ impl<'a> Takedown<'a> {
             if gaps.iter().any(|g| g.lo < t && t < g.hi) {
                 continue;
             }
-            let Some(w) = self.wall_at(axis, line, t) else { continue };
-            let mut from: BTreeSet<ThingId> = [id.clone(), w.id.clone()].into();
-            let strips = self.on_foot(w, t, &mut from);
+            let mut from: BTreeSet<ThingId> = [id.clone()].into();
+            let strips = match self.wall_at(axis, line, t) {
+                Some(w) => {
+                    from.insert(w.id.clone());
+                    self.on_foot(w, t, &mut from)
+                }
+                // No wall over it, only the floor on its foundation wall.
+                None => {
+                    let low = self.storey(id).filter(|f| self.is_foundation(f));
+                    self.floor_on(low, axis, line, t, &mut from)
+                }
+            };
+            if strips.is_empty() {
+                continue;
+            }
             let weight = weigh(&strips);
             if best.as_ref().is_none_or(|b| weight > b.0) {
                 best = Some((weight, Carried { span: 1.0, clear: false, strips, from }));
@@ -1003,7 +1032,22 @@ impl<'a> Takedown<'a> {
         let mut strips: Vec<Strip> = self.strips_at(w.on.as_ref(), w.axis, w.at.mid(1 - w.axis), t, from, 0).into_iter().map(strip).collect();
         let name = self.model.get(&w.id).map(|t| t.name.clone()).unwrap_or_default();
         strips.push(strip((name, WALL, w.at.hi[2] - w.at.lo[2])));
+        // The floor the wall stands on bears on the foundation wall under it.
+        let low = w.on.as_ref().and_then(|f| self.below(f)).filter(|f| self.is_foundation(f));
+        strips.extend(self.floor_on(low, w.axis, w.at.mid(1 - w.axis), t, from));
         strips
+    }
+
+    fn is_foundation(&self, floor: &ThingId) -> bool {
+        self.model.get(floor).is_some_and(|t| t.kind.as_str().split('/').next() == Some("foundation"))
+    }
+
+    /// What the joists on the foundation walls of `low` bring a line at `t`.
+    fn floor_on(&self, low: Option<&ThingId>, axis: usize, line: f64, t: f64, from: &mut BTreeSet<ThingId>) -> Vec<Strip> {
+        if low.is_none() {
+            return Vec::new();
+        }
+        self.strips_at(low, axis, line, t, from, NO_WALLS).into_iter().map(|(label, surface, width)| Strip { label, surface, width, from: 0.0, to: 1.0 }).collect()
     }
 
     /// What one end of a beam or header brings down: each strip's length by
@@ -1300,6 +1344,32 @@ mod tests {
             // The worst foot is not one over an opening, and holds no header.
             let c = t.under_wall(&id, &|s| s.iter().map(|s| psf(s.surface) * s.width).sum()).unwrap();
             assert!(c.strips.iter().all(|s| !s.label.contains("h1") && !s.label.contains("h2")));
+        });
+    }
+
+    /// A floor's joists on foundation walls find them, and come down on the
+    /// footing with the wall over it, once (ADR 0209).
+    #[test]
+    fn joists_on_foundation_walls_reach_the_footing() {
+        let mut m = founded();
+        let bears = [("bearing", "true")];
+        for (id, y) in [("stem front", 0.0), ("stem middle", 12.0), ("stem back", 24.0)] {
+            m.things.push(thing(id, "support/stem-wall", "ground", [0.0, y - 0.33, 20.0, y + 0.33], [-2.0, 0.0], &bears));
+        }
+        m.things.push(thing("middle strip", "support/footing", "ground", [0.0, 11.25, 20.0, 12.75], [-3.0, -2.0], &[]));
+        let heaviest = |t: &Takedown, id: &str| t.under_wall(&ThingId::new(id), &|s| s.iter().map(|s| s.width).sum()).map(|c| c.strips);
+        let floor = |s: &[Strip]| s.iter().filter(|s| s.surface == FLOOR).map(|s| s.width).collect::<Vec<_>>();
+        let before = with(&m, |t| heaviest(t, "strip")).unwrap();
+        assert!(floor(&before).is_empty());
+        assert_eq!(with(&m, |t| heaviest(t, "middle strip")), None, "nothing stands on it");
+        m.things.push(thing("f#joists", "member/beam/joist", "ground", [0.0, 0.0, 20.0, 24.0], [0.0, 1.0], &[("span", "y"), ("spacing_in", "16")]));
+        with(&m, |t| {
+            assert_eq!(t.under(&ThingId::new("f#joists")).len(), 3);
+            assert_eq!(t.span_ft(&ThingId::new("f#joists")), Some(12.0));
+            let strip = heaviest(t, "strip").unwrap();
+            assert_eq!(strip.len(), before.len() + 1);
+            assert_eq!(floor(&strip), [6.0], "half way to the middle wall");
+            assert_eq!(floor(&heaviest(t, "middle strip").unwrap()), [12.0]);
         });
     }
 
