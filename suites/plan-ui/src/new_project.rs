@@ -251,6 +251,18 @@ fn NewProjectForm(initial: Option<NodeRef>) -> Element {
         Page {
             title: "New planned project",
             subtitle: "Open the job, staff it, and lay out every task from a template".to_string(),
+            status: rsx! {
+                if let Some(t) = &chosen {
+                    Badge { text: format!("{} tasks will be created", t.body.tasks.len()), tone: Tone::Info }
+                }
+            },
+            commands: rsx! {
+                Commands {
+                    Button { primary: true, icon: "check", busy: action.busy(), onclick: submit,
+                        if chosen.is_some() { "Create project and plan" } else { "Create project" }
+                    }
+                }
+            },
             notices: rsx! { {action.error()} },
             Pod { title: "1. Template",
                 Fields {
@@ -350,16 +362,6 @@ fn NewProjectForm(initial: Option<NodeRef>) -> Element {
                                 }
                             }
                         }
-                    }
-                }
-            }
-            Pod {
-                Commands {
-                    Button { primary: true, busy: action.busy(), onclick: submit,
-                        if chosen.is_some() { "Create project and plan" } else { "Create project" }
-                    }
-                    if let Some(t) = chosen {
-                        Badge { text: format!("{} tasks will be created", t.body.tasks.len()), tone: Tone::Info }
                     }
                 }
             }

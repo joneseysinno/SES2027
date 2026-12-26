@@ -17,7 +17,7 @@ use ses_criteria::seismic_motion::TypedMotion;
 use ses_criteria::snow_input_views::{factors as snow_factors, paths as p, snow_pictures};
 use ses_ports::NodeRef;
 use ses_ui::{
-    Banner, Button, Choice, Citation, Commands, EmptyState, EngineerInput, Inputs, Page, Pod, ProjectSelect, Stat, Stats, Tone,
+    Banner, Button, Choice, Citation, Commands, ConfirmButton, EmptyState, EngineerInput, Inputs, Page, Pod, ProjectSelect, Stat, Stats, Tone,
     Wide, bump_generation, use_action, use_api, use_get_when, use_page_generation,
     use_project_scope, use_sheet,
 };
@@ -495,6 +495,12 @@ pub fn SiteCriteriaWorkbench() -> Element {
             title: "Site criteria",
             subtitle: Some(site_subtitle),
             status: save.status_bar(),
+            commands: rsx! {
+                Commands {
+                    Button { icon: "import", busy: action.busy(), onclick: do_fill, "Fill from coordinates" }
+                    Button { icon: "lateral", busy: action.busy(), onclick: do_lookup, "Look up seismic (USGS)" }
+                }
+            },
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}
@@ -574,9 +580,6 @@ pub fn SiteCriteriaWorkbench() -> Element {
             }
             Pod { collapsible: true, stack: true, title: "From the site coordinates",
                 p { class: "muted", "Ground elevation (USGS) and the topographic factor Kzt from the terrain around the site (USGS 3DEP), as proposals to accept. Uses latitude and longitude when entered, otherwise the address. Takes up to half a minute." }
-                Commands {
-                    Button { busy: action.busy(), onclick: do_fill, "Fill from coordinates" }
-                }
                 if let Some(d) = data_sheet.clone() {
                     super::site_data_view::SiteDataPanel { sheet: d, proposals: proposals.clone(), on_accept }
                 }
@@ -604,9 +607,6 @@ pub fn SiteCriteriaWorkbench() -> Element {
             {super::wind_inputs::site_wind_pod(wind_entry, &c, &ses_criteria::wind_inputs::code_values(&c), &wind_pictures(), false)}
             Pod { collapsible: true, stack: true, title: "Seismic",
                 p { class: "muted", "Look the values up for the address, Risk Category and site class above in the adopted edition, or type them. A lookup replaces what is typed. ASCE 7-16 works SDS and SD1 from SS and S1; ASCE 7-22 needs SDS and SD1 (or SMS and SM1) from the ASCE Hazard Tool." }
-                Commands {
-                    Button { busy: action.busy(), onclick: do_lookup, "Look up seismic (USGS)" }
-                }
                 Pictured { views: seismic_pictures(), lit: seismic_lit,
                     Inputs {
                         for (field, label, unit, summary, loc, path) in MOTION_FIELDS {
@@ -802,23 +802,10 @@ pub fn SnowCriteriaWorkbench() -> Element {
             title: "Roof snow",
             subtitle: Some(subtitle),
             status: save.status_bar(),
-            notices: rsx! {
-                Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
-                {action.error()}
-            },
-            on_commit,
-            generation,
-            {project_picker(save, scope)}
-            if c.building.blocks.is_empty() {
-                TypeBuilding { needs: "No building yet. Drift, sliding snow and the roof steps come from it." }
-            }
-            Pod { collapsible: true, stack: true, title: "Roofs",
-                p { class: "muted",
-                    "Type each roof. A roof that follows a part on Building sizes reads every number you leave blank from it. "
-                    "Drawn roofs nobody typed are loaded with the factors below. Ground snow pg and Risk Category are on Site criteria."
-                }
+            commands: rsx! {
                 Commands {
                     Button {
+                        icon: "plus",
                         onclick: move |_| {
                             save.edit(|cr| {
                                 let id = ses_criteria::SnowRoof::next_id(&cr.roofs);
@@ -832,7 +819,7 @@ pub fn SnowCriteriaWorkbench() -> Element {
                     }
                     for b in untyped.iter().cloned() {
                         Button {
-                            key: "{b.id}",
+                            key: "{b.id}", icon: "copy",
                             onclick: {
                                 let b = b.clone();
                                 move |_| {
@@ -848,6 +835,22 @@ pub fn SnowCriteriaWorkbench() -> Element {
                             "Type factors for {b.name}"
                         }
                     }
+                }
+            },
+            notices: rsx! {
+                Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
+                {action.error()}
+            },
+            on_commit,
+            generation,
+            {project_picker(save, scope)}
+            if c.building.blocks.is_empty() {
+                TypeBuilding { needs: "No building yet. Drift, sliding snow and the roof steps come from it." }
+            }
+            Pod { collapsible: true, stack: true, title: "Roofs",
+                p { class: "muted",
+                    "Type each roof. A roof that follows a part on Building sizes reads every number you leave blank from it. "
+                    "Drawn roofs nobody typed are loaded with the factors below. Ground snow pg and Risk Category are on Site criteria."
                 }
                 for (i, roof) in c.roofs.iter().cloned().enumerate() {
                     {roof_card(save, generation, i, roof, c.clone(), pics.roofs.get(i).cloned().unwrap_or_default(), lit)}
@@ -1311,29 +1314,23 @@ pub fn BuildingLoadsWorkbench() -> Element {
             title: "Building loads",
             subtitle: Some("Surfaces and Table 4.3-1 live loads".into()),
             status: save.status_bar(),
-            notices: rsx! {
-                Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
-                {action.error()}
-            },
-            on_commit,
-            generation,
-            {project_picker(save, scope)}
-            if !no_dead.is_empty() {
-                Banner { tone: Tone::Warn, message: format!("Dead load is 0 psf on {no_dead}. The totals leave it out until you type it.") }
-            }
-            Pod { collapsible: true, stack: true, title: "Building surfaces",
+            commands: rsx! {
                 Commands {
-                    Button {
-                        // Replaces the surfaces only. It used to replace the
-                        // whole criteria, which wiped site, seismic and snow.
-                        onclick: move |_| {
+                    // Replaces the surfaces only. It used to replace the whole
+                    // criteria, which wiped site, seismic and snow.
+                    ConfirmButton {
+                        label: "Residential surfaces",
+                        confirm_label: "Replace them",
+                        prompt: Some("Replace every surface on this sheet with the residential set?".to_string()),
+                        icon: "home",
+                        on_confirm: move |_| {
                             save.edit(|cr| cr.use_residential_surfaces());
                             bump_generation(generation);
                             save.save_now();
                         },
-                        "Residential surfaces"
                     }
                     Button {
+                        icon: "plus",
                         onclick: move |_| {
                             save.edit(|cr| {
                                 let n = cr.surfaces.len() + 1;
@@ -1353,6 +1350,21 @@ pub fn BuildingLoadsWorkbench() -> Element {
                         },
                         "Add surface"
                     }
+                }
+            },
+            notices: rsx! {
+                Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
+                {action.error()}
+            },
+            on_commit,
+            generation,
+            {project_picker(save, scope)}
+            if !no_dead.is_empty() {
+                Banner { tone: Tone::Warn, message: format!("Dead load is 0 psf on {no_dead}. The totals leave it out until you type it.") }
+            }
+            Pod { collapsible: true, stack: true, title: "Building surfaces",
+                if c.surfaces.is_empty() {
+                    EmptyState { message: "No surfaces yet. Add one, or start from the residential set, with the buttons below." }
                 }
                 for (i, s) in c.surfaces.iter().enumerate() {
                     div {

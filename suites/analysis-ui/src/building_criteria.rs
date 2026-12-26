@@ -219,6 +219,24 @@ pub fn BuildingCriteriaWorkbench() -> Element {
             title: "Building criteria",
             subtitle: Some(format!("Project-wide decisions in {asce}: stories, diaphragms, the seismic system, framing, materials")),
             status: save.status_bar(),
+            commands: rsx! {
+                Commands {
+                    if office.as_ref().is_some_and(|o| !o.are_in(&c)) {
+                        Button {
+                            icon: "import",
+                            onclick: move |_| {
+                                if let Some(o) = &office {
+                                    save.edit(|cr| o.put(cr));
+                                    bump_generation(generation);
+                                }
+                            },
+                            "Take the office's values"
+                        }
+                    }
+                    Button { icon: "book", onclick: move |_| { navigator().push(super::office::PATH); }, "Office defaults" }
+                    Button { icon: "drafting", onclick: move |_| { navigator().push(parts.clone()); }, "Building sizes" }
+                }
+            },
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}
@@ -260,20 +278,6 @@ pub fn BuildingCriteriaWorkbench() -> Element {
                 }
             }
             Pod { collapsible: true, stack: true, title: "Materials (shared with every calculator)",
-                Commands {
-                    if office.as_ref().is_some_and(|o| !o.are_in(&c)) {
-                        Button {
-                            onclick: move |_| {
-                                if let Some(o) = &office {
-                                    save.edit(|cr| o.put(cr));
-                                    bump_generation(generation);
-                                }
-                            },
-                            "Take the office's values"
-                        }
-                    }
-                    Button { onclick: move |_| { navigator().push(super::office::PATH); }, "Office defaults" }
-                }
                 Pictured { views: pictures("materials"), lit,
                     Inputs {
                         for b in super::office::wood_boxes() {
@@ -320,9 +324,6 @@ pub fn BuildingCriteriaWorkbench() -> Element {
                     "These sheets read the building's heights, stories and roofs from Building sizes."
                 }
                 Figures { views: pictures("geometry"), lit }
-                Commands {
-                    Button { onclick: move |_| { navigator().push(parts.clone()); }, "Open Building sizes" }
-                }
             }
         }
         super::result_views::ResultsPage {
