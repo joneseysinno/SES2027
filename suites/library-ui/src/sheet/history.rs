@@ -32,8 +32,9 @@ fn Versions(mark: MarkDto, known: Symbols, filing: NodeRef, page: u32, can_chang
             for (i, v) in all.iter().enumerate().rev() {
                 div { key: "{i}", class: "sh-was",
                     p { PersonName { id: v.by } " " {v.did(i.checked_sub(1).map(|b| &all[b]), &known, &|p| person_name(&directory, p))} }
-                    p { class: "muted", "{stamp(v.at_ms)}" }
-                    if can_change && !v.removed && v.shape != mark.shape {
+                    p { class: "muted", "{stamp(v.at_ms)}" if let Some(on) = &v.on { " · on {on}" } }
+                    // A place on an earlier issue may be another one here.
+                    if can_change && v.on.is_none() && !v.removed && v.shape != mark.shape {
                         Button { small: true,
                             onclick: { let s = v.shape.clone(); move |_| on_edit.call(s.as_edit()) },
                             "Go back to this" }

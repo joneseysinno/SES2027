@@ -1207,6 +1207,97 @@ mod markup {
         assert!(w.library.marks(&ada, f, Some(other), 1).is_err(), "not an edition of this file");
     }
 
+    /// Sheets of one size: a number in the corner, words and lines.
+    fn issue(sheets: &[(&str, &[(&str, i32, i32)], &[[i32; 4]])]) -> Vec<u8> {
+        use lopdf::{Document, Object, Stream, dictionary};
+        let mut doc = Document::with_version("1.5");
+        let root = doc.new_object_id();
+        let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
+        let kids: Vec<Object> = sheets.iter().map(|(number, words, lines)| {
+            let mut c = format!("BT /F 30 Tf 1100 20 Td ({number}) Tj ET\n");
+            words.iter().for_each(|(t, x, y)| c += &format!("BT /F 8 Tf {x} {y} Td ({t}) Tj ET\n"));
+            lines.iter().for_each(|[a, b, x, y]| c += &format!("{a} {b} m {x} {y} l S\n"));
+            let c = doc.add_object(Stream::new(Default::default(), c.into_bytes()));
+            doc.add_object(dictionary! { "Type" => "Page", "Parent" => root, "Contents" => c }).into()
+        }).collect();
+        doc.objects.insert(root, dictionary! {
+            "Type" => "Pages", "Count" => kids.len() as i64, "Kids" => kids, "Resources" => dictionary! { "Font" => dictionary! { "F" => font } },
+            "MediaBox" => vec![0.into(), 0.into(), 1200.into(), 800.into()]
+        }.into());
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => root });
+        doc.trailer.set("Root", catalog);
+        let mut out = Vec::new();
+        doc.save_to(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn open_marks_go_on_to_the_next_issue_where_their_drawing_is() {
+        let w = world();
+        let (ada, bea, f) = job(&w);
+        let plan = [("BEAM ONE", 100, 700), ("BEAM TWO", 200, 700), ("POST", 100, 600), ("HEADER", 200, 600), ("LEDGER", 700, 300), ("JOIST", 800, 300), ("HANGER", 700, 200), ("SCALE: 1/4\" = 1'-0\"", 500, 60)];
+        let moved = plan.map(|(t, x, y)| if x < 300 { (t, x + 50, y - 10) } else { (t, x, y) });
+        let a = issue(&[("S-1", &plan, &[[90, 650, 300, 650]]), ("S-7", &[("OLD ROOF", 5, 5)], &[])]);
+        // A sheet in front, the plan moved over, and one line of its detail new.
+        let b = issue(&[("S-0", &[("COVER", 9, 9)], &[]), ("S-1", &moved, &[[140, 640, 350, 640], [700, 250, 800, 250]])]);
+        let first = w.library.save_edition(&ada, f, &new_edition("Permit"), a).unwrap().file.edition.id;
+        let give = |id, person| Change { mark: NodeRef::new(spaces::SHEET_MARK.id, id), what: What::Edit(MarkEdit { assign: Some(Assign { person: Some(person) }), ..Default::default() }) };
+        let at = |id, points: [[f64; 2]; 2]| Change { mark: NodeRef::new(spaces::SHEET_MARK.id, id), what: What::Add(Shape { points: points.to_vec(), ..cloud(0.0) }) };
+        let ask = Change { mark: NodeRef::new(spaces::SHEET_MARK.id, 1), what: What::Reply { id: NodeRef::new(spaces::SHEET_REPLY.id, 101), text: "Is it an LVL?".into() } };
+        let done = Change { mark: NodeRef::new(spaces::SHEET_MARK.id, 4), what: What::Edit(MarkEdit { status: Some(Status::Resolved), ..Default::default() }) };
+        // On the moved plan, on the changed detail, a tag, and one resolved.
+        let on = [at(1, [[110.0, 110.0], [190.0, 190.0]]), at(2, [[710.0, 520.0], [790.0, 580.0]]), at(3, [[110.0, 110.0], [120.0, 120.0]]), at(4, [[1.0, 1.0], [9.0, 9.0]]), give(1, bea.person), give(2, bea.person), ask, done];
+        assert!(w.library.change_marks(&ada, f, None, 1, &on).unwrap().refused.iter().all(Option::is_none));
+        w.library.change_marks(&ada, f, None, 2, &[at(5, [[1.0, 1.0], [9.0, 9.0]]), give(5, bea.person)]).unwrap();
+        w.library.save_scales(&ada, f, None, 1, 0, &plan_scale()).unwrap();
+
+        w.library.save_edition(&ada, f, &new_edition("Rev A"), b).unwrap();
+        let behind = w.library.behind(&bea, f, None).unwrap();
+        assert_eq!((behind.count(true), behind.count(false)), ((2, 1), (1, 0)));
+        assert_eq!((behind.sheets[0].number.as_deref(), behind.sheets[0].to, behind.sheets[1].to), (Some("S-1"), Some(2), None));
+        assert!(w.library.behind(&person(&w, "cy", &[Role::Engineer]), f, None).is_err());
+
+        let did = w.library.carry(&bea, f, None, &Carry::default()).unwrap();
+        assert_eq!(did, CarriedMarks { marks: 2, look: 1, first: Some(2) });
+        let marks = w.library.marks(&ada, f, None, 2).unwrap().marks;
+        let (one, two) = (&marks[0], &marks[1]);
+        assert_eq!((one.shape.points[0], one.fit), ([160.0, 120.0], Fit::Fits), "it moved with the plan");
+        assert_eq!((two.shape.points[0], two.fit), ([710.0, 520.0], Fit::Changed));
+        assert_eq!((one.author, one.changed_by, one.assigned, one.status), (ada.person, bea.person, Some(bea.person), Status::Open));
+        assert_eq!((one.replies[0].text.as_str(), one.carried.as_deref()), ("Is it an LVL?", Some("Permit")));
+        assert_eq!(w.library.scales(&ada, f, None, 2).unwrap().scales.views[0].ft_per_in, 4.0);
+
+        // Both have looked: once is enough, and the first issue is as it was.
+        assert_eq!(w.library.carry(&ada, f, None, &Carry::default()).unwrap().marks, 0);
+        let was = w.library.marks(&ada, f, Some(first), 1).unwrap().marks;
+        assert_eq!((was.len(), was[0].status, was[0].replies.len()), (4, Status::Open, 1));
+        let looked = Change { mark: two.id, what: What::Edit(MarkEdit { fit: Some(Fit::Fits), ..Default::default() }) };
+        w.library.change_marks(&ada, f, None, 2, &[looked]).unwrap();
+        let history = w.library.mark_history(&ada, f, 2, two.id).unwrap();
+        let known = crate::symbol::Symbols::default();
+        let said: Vec<String> = (0..history.len()).map(|i| history[i].did(i.checked_sub(1).map(|b| &history[b]), &known, &|_| "Bea".into())).collect();
+        assert_eq!(said, ["drew it", "assigned it to Bea, made it open", "carried it forward to a new issue", "said it still fits"]);
+        assert_eq!((history[0].on.as_deref(), history[3].on.as_deref()), (Some("Permit"), None));
+
+        // The tag too, and the lost sheet where a person says.
+        let rest = Carry { plain: true, to: vec![(first, 2, 1)] };
+        assert!(w.library.carry(&ada, f, None, &Carry { plain: true, to: vec![(first, 2, 9)] }).is_err(), "no such sheet");
+        assert_eq!(w.library.carry(&ada, f, None, &rest).unwrap(), CarriedMarks { marks: 2, look: 1, first: Some(1) });
+        assert!(w.library.behind(&ada, f, None).unwrap().sheets.is_empty());
+
+        // On the issue after that, each is offered once, from where it is now.
+        w.library.save_edition(&ada, f, &new_edition("Rev B"), issue(&[("S-1", &moved, &[])])).unwrap();
+        let next = w.library.behind(&ada, f, None).unwrap();
+        assert!(next.sheets.iter().all(|s| s.issue == "Rev A"));
+        assert_eq!(next.count(true), (2, 1));
+
+        // Marked up from a PDF SES wrote: the marks are in it already.
+        let marked = w.library.with_marks(&ada, f, Some(next.sheets[0].edition)).unwrap();
+        w.library.save_edition(&ada, f, &new_edition("Rev C"), marked).unwrap();
+        let last = w.library.behind(&ada, f, None).unwrap();
+        assert_eq!((last.in_pdf, last.sheets.len()), (4, 0));
+    }
+
     #[test]
     fn marks_from_before_editions_move_to_the_first() {
         let w = world();
