@@ -1,4 +1,4 @@
-//! Symbols people make (ADR 0217). One record a symbol; the ledger keeps
+//! Symbols people make (ADR 0220). One record a symbol; the ledger keeps
 //! every version, and a placed symbol names the one it was made from.
 
 use std::collections::BTreeSet;

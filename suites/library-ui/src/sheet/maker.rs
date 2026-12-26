@@ -1,4 +1,4 @@
-//! Making a symbol (ADR 0217): draw it, name what changes, and see it at two
+//! Making a symbol (ADR 0220): draw it, name what changes, and see it at two
 //! scales. Saved only when asked, because each save is a version that placed
 //! symbols name.
 

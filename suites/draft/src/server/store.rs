@@ -1,7 +1,7 @@
 //! How drafting records are stored (ADR 0036).
 //!
 //! Drafting records are big serde shapes from the drafting model
-//! (assemblies, templates, tree nodes, regions, details, designs) that keep
+//! (assemblies, tree nodes, designs) that keep
 //! growing, so each is one keyed CBOR value ([`ses_ports::cbor::Keyed`]).
 //! What a record points at is never in that value: the reference fields of
 //! the record views (`project`, `tree`, `design`, `created_by`,
@@ -10,11 +10,10 @@
 //! | Record            | Field        | Edge (this record's role, other role)  |
 //! |-------------------|--------------|-----------------------------------------|
 //! | assembly          | project      | `draft.assembly_of` (assembly, project) |
-//! | assembly, library | created_by   | `draft.created_by` (node, person)       |
-//! | library, tree, design | updated_by | `draft.updated_by` (node, person)    |
+//! | assembly          | created_by   | `draft.created_by` (node, person)       |
+//! | tree, design      | updated_by   | `draft.updated_by` (node, person)    |
 //! | tree              | project      | `draft.tree_of` (tree, project)         |
 //! | tree node, function node | tree  | `draft.node_in` (node, tree)          |
-//! | region, detail, view | tree      | `draft.in_tree` (node, tree)            |
 //! | design            | project      | `draft.design_of` (design, project)     |
 //! | design part, group | design      | `draft.in_design` (node, design)        |
 //! | drawing           | project      | `draft.pulled_for` (drawing, project)   |
@@ -37,8 +36,6 @@ pub(super) mod refs {
     pub const CREATED_BY: &str = "draft.created_by";
     /// node (role `node`) - person who last saved it (role `person`).
     pub const UPDATED_BY: &str = "draft.updated_by";
-    /// region, detail or editor view (role `node`) - its tree (role `tree`).
-    pub const IN_TREE: &str = "draft.in_tree";
 }
 
 /// One reference field and the edge that holds it.

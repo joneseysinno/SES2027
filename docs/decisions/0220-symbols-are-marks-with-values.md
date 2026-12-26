@@ -1,4 +1,4 @@
-# 0217 A symbol is a mark with values, drawn from a definition
+# 0220 A symbol is a mark with values, drawn from a definition
 
 Status: Proposed 2026-12-25 (aj: "custom markup for engineering symbols", "i
 don't want these to be stamps", and markup that follows a scale). aj has not

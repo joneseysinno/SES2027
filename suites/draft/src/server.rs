@@ -1,13 +1,13 @@
 //! Server side of the drafting suite.
 
 mod bring_in;
-mod building;
 mod built;
 mod design;
 mod drawing;
 mod drawn;
 mod edits;
 mod hardware;
+mod house;
 mod learn;
 mod opening;
 mod members3d;
@@ -16,6 +16,7 @@ mod routes;
 mod scan;
 mod service;
 mod several;
+mod shape;
 mod store;
 mod systems;
 mod takes;
@@ -29,14 +30,14 @@ mod legacy;
 
 pub use routes::router;
 pub use service::DraftService;
+pub use shape::DrawnShapes;
 pub use systems::DrawnSystems;
 pub use takedown::DrawnLoads;
 
-/// Drafting's documents (ADR 0120): an assembly, a project's building tree, a
-/// design, a drawing made by pulling, a scanned set, and the office drafting library.
+/// Drafting's documents (ADR 0120): an assembly, a design, a
+/// drawing made by pulling and a scanned set.
 pub fn register_documents(docs: &ses_ports::Documents) {
     service::register_documents(docs);
-    building::register_documents(docs);
     design::register_documents(docs);
     drawing::register_documents(docs);
     // A scanned set is heard by those who may read its project (`scan.of`).

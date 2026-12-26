@@ -196,76 +196,21 @@ pub struct SimilarHit {
     pub score: f32,
 }
 
-// --- building tree (ADR 0018) ---------------------------------------------
-
-use crate::tree::{Template, Tree};
-
-/// One template of the library: built in (ships with SES) or the company's
-/// own. A template is a relational subtree an assembly calls out.
+/// The project's building as it was typed or framed before the model was
+/// drawn in 3D, for drawing it there (ADR 0210).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct LibraryEntry {
-    /// None for a built-in.
-    pub id: Option<NodeRef>,
-    pub builtin: bool,
-    pub template: Template,
-    pub revision: u32,
-    pub updated_at: i64,
-    pub can_edit: bool,
+pub struct HouseDto {
+    /// How many floors, walls, roofs, beams and posts it is drawn with.
+    pub things: usize,
+    /// Beams and joists were framed under them.
+    pub framed: bool,
+    pub in_model: bool,
 }
 
-impl LibraryEntry {
-    /// What a node made from it records as its source.
-    pub fn source(&self) -> String {
-        match self.id {
-            Some(id) => format!("library:{id}"),
-            None => format!("builtin:{}", self.template.key),
-        }
-    }
-}
-
+/// Draw the typed building in the 3D model.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct SaveLibraryItem {
-    /// 0 for a new template; otherwise the revision this edit is based on.
-    pub revision: u32,
-    pub template: Template,
-}
-
-/// A project's building: the assemblies (owned by the criteria, read
-/// only here) and the tree of elements hung under them.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct TreeDto {
-    pub project: NodeRef,
-    /// `ses_criteria::parts::Structure` JSON; null when the criteria have
-    /// no building yet.
-    pub building: Option<serde_json::Value>,
-    pub tree: Tree,
-    /// Where nodes were dragged on the node editor's canvas.
-    #[serde(default)]
-    pub view: crate::tree::canvas::EditorView,
-    /// 0 until the tree is first saved.
-    pub revision: u32,
-    pub updated_at: i64,
-    pub can_edit: bool,
-}
-
-/// A number of a building assembly changed from the drawing view (a
-/// foundation's length, a wall's height, a roof's pitch). Lengths in ft,
-/// pitch in rise per 12.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct BuildingEdit {
-    pub part: String,
-    pub key: String,
-    pub value: f64,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct SaveTree {
-    /// The revision this edit is based on (0 for the first save).
-    pub revision: u32,
-    pub tree: Tree,
-    /// The editor's view; `None` leaves it as stored.
-    #[serde(default)]
-    pub view: Option<crate::tree::canvas::EditorView>,
+pub struct BringHouse {
+    pub revision: u64,
 }
 
 /// A design in a project's list (ADR 0027).
@@ -1089,10 +1034,17 @@ pub enum Edit {
     /// `copies` more, each `spacing_in` past the one before (below zero: the
     /// other way).
     Array { copies: u32, spacing_in: f64, way: Way },
-    /// Move it level until it lines up with `to`.
-    Align { to: String, by: Stop },
+    /// Move it level until it lines up with `to`. `each`: every pick by
+    /// itself, all to the same side (ADR 0212); or else all as one.
+    Align {
+        to: String,
+        by: Stop,
+        #[serde(default)]
+        each: bool,
+    },
     /// Cut a run back to `to`. No stop: past what it rests on, or else its
-    /// near face.
+    /// near face. Of several the same side stays: the longer in all, or the
+    /// shorter.
     Trim { to: String, stop: Option<Stop>, shorter: bool },
     /// Take a run's nearer end on to `to`.
     Extend { to: String, stop: Option<Stop> },

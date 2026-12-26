@@ -16,7 +16,8 @@ pub fn is_edit(code: &str) -> bool {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Editing {
     pub code: &'static str,
-    pub id: String,
+    /// One, or several (ADR 0212).
+    pub ids: Vec<String>,
     pub name: String,
     /// Mirror: move it instead of making a copy.
     pub moves: bool,
@@ -28,14 +29,20 @@ pub struct Editing {
     /// Array and offset: toward the other side.
     pub other: bool,
     pub align: Stop,
+    /// Align several: each by itself, or all as one.
+    pub each: bool,
     pub stop: Option<Stop>,
     pub shorter: bool,
 }
 
 impl Editing {
-    pub fn new(code: &'static str, id: String, name: String) -> Self {
+    pub fn new(code: &'static str, ids: Vec<String>, name: String) -> Self {
         let apart = if code == "OF" { "1'" } else { "4'" };
-        Editing { code, id, name, moves: false, copies: "1".into(), apart: apart.into(), way: Way::Along, other: false, align: Stop::Near, stop: None, shorter: false }
+        Editing { code, ids, name, moves: false, copies: "1".into(), apart: apart.into(), way: Way::Along, other: false, align: Stop::Near, each: true, stop: None, shorter: false }
+    }
+
+    fn several(&self) -> bool {
+        self.ids.len() > 1
     }
 
     /// Whether it waits for a click on something else.
@@ -47,7 +54,7 @@ impl Editing {
     pub fn clicked(&self, to: String) -> Option<Edit> {
         Some(match self.code {
             "MI" => Edit::Mirror { across: Across::Thing(to), keep: !self.moves },
-            "AL" => Edit::Align { to, by: self.align },
+            "AL" => Edit::Align { to, by: self.align, each: self.each && self.several() },
             "TR" => Edit::Trim { to, stop: self.stop, shorter: self.shorter },
             "EX" => Edit::Extend { to, stop: self.stop },
             _ => return None,
@@ -87,6 +94,12 @@ impl Editing {
 
     fn ask(&self) -> &'static str {
         match self.code {
+            "MI" if self.several() => "Click what they are mirrored across, or draw the line",
+            "AL" if self.several() => "Click what to line them up with",
+            "TR" if self.several() => "Click what cuts them",
+            "EX" if self.several() => "Click what they go to",
+            "OF" if self.several() => "A copy of each beside it, all the same way",
+            "AR" if self.several() => "More of all of them, evenly apart",
             "MI" => "Click the wall or beam it is mirrored across, or draw the line",
             "AL" => "Click what to line it up with",
             "TR" => "Click what cuts it",
@@ -119,6 +132,9 @@ pub fn EditBar(edit: Editing, busy: bool, on_change: EventHandler<Editing>, on_m
         f(&mut e);
         on_change.call(e);
     };
+    let several = edit.several();
+    let ways = if several { [(Way::Along, "Along them"), (Way::Across, "Beside them"), (Way::Up, "Up")] } else { [(Way::Along, "Along it"), (Way::Across, "Beside it"), (Way::Up, "Up")] };
+    let pieces = if several { [(false, "The longer side"), (true, "The shorter side")] } else { [(false, "The longer piece"), (true, "The shorter piece")] };
     let stops = [(None, "Best fit"), (Some(Stop::Near), "Near face"), (Some(Stop::Middle), "Middle"), (Some(Stop::Far), "Far face")];
     rsx! {
         div { class: "dk-follow gather", role: "group", "aria-label": "{edit.title()}",
@@ -150,15 +166,18 @@ pub fn EditBar(edit: Editing, busy: bool, on_change: EventHandler<Editing>, on_m
                     div { class: "chips", button { class: "dw-chip", onclick: move |_| on_line.call(()), "Draw the line" } }
                 },
                 "AR" => rsx! {
-                    {chips("Goes", &[(Way::Along, "Along it"), (Way::Across, "Beside it"), (Way::Up, "Up")], edit.way, { let put = put.clone(); move |v| put(&|e| e.way = v) })}
+                    {chips("Goes", &ways, edit.way, { let put = put.clone(); move |v| put(&|e| e.way = v) })}
                     {chips("Toward", &[(false, "This way"), (true, "The other way")], edit.other, { let put = put.clone(); move |v| put(&|e| e.other = v) })}
                 },
                 "OF" => chips("Side", &[(false, "This side"), (true, "The other side")], edit.other, { let put = put.clone(); move |v| put(&|e| e.other = v) }),
                 "AL" => chips("Line up", &[(Stop::Near, "Nearest sides"), (Stop::Middle, "Middles"), (Stop::Far, "Other sides")], edit.align, { let put = put.clone(); move |v| put(&|e| e.align = v) }),
                 _ => chips("Stop at", &stops, edit.stop, { let put = put.clone(); move |v| put(&|e| e.stop = v) }),
             }
+            if edit.code == "AL" && several {
+                {chips("Go", &[(true, "Each by itself"), (false, "Together")], edit.each, { let put = put.clone(); move |v| put(&|e| e.each = v) })}
+            }
             if edit.code == "TR" {
-                {chips("Keep", &[(false, "The longer piece"), (true, "The shorter piece")], edit.shorter, { let put = put.clone(); move |v| put(&|e| e.shorter = v) })}
+                {chips("Keep", &pieces, edit.shorter, { let put = put.clone(); move |v| put(&|e| e.shorter = v) })}
             }
         }
     }
@@ -172,7 +191,7 @@ mod tests {
     #[test]
     fn a_bar_says_the_edit_it_is_for() {
         assert!(EDITS.iter().all(|c| cmd(c).is_some()));
-        let mut e = Editing::new("AR", "4:1".into(), "Wall".into());
+        let mut e = Editing::new("AR", vec!["4:1".into()], "Wall".into());
         (e.copies, e.apart, e.other) = ("3".into(), "2' 6\"".into(), true);
         assert_eq!(e.typed(), Ok(Edit::Array { copies: 3, spacing_in: -30.0, way: Way::Along }));
         e.copies = "none".into();
@@ -181,8 +200,14 @@ mod tests {
         assert_eq!(e.typed(), Ok(Edit::Array { copies: 1, spacing_in: -30.0, way: Way::Across }));
         e.apart = "0".into();
         assert!(e.typed().is_err() && e.clicked("4:2".into()).is_none());
-        let t = Editing::new("TR", "4:1".into(), "Wall".into());
+        let t = Editing::new("TR", vec!["4:1".into()], "Wall".into());
         assert_eq!(t.clicked("4:2".into()), Some(Edit::Trim { to: "4:2".into(), stop: None, shorter: false }));
+        // Each by itself is for several.
+        let mut a = Editing::new("AL", vec!["4:1".into()], "Wall".into());
+        let each = |a: &Editing| matches!(a.clicked("4:2".into()), Some(Edit::Align { each: true, .. }));
+        assert!(!each(&a));
+        a.ids.push("4:3".into());
+        assert!(each(&a));
     }
 
     #[test]
@@ -194,9 +219,9 @@ mod tests {
         let plane = DrawPlane { zero, u: [0.0, 1.0, 0.0], v: [-1.0, 0.0, 0.0] };
         let made = Made::Path { on: None, plane, pts: vec![[Length::ZERO; 2], [Length::inches(30), Length::inches(4)]] };
         let json = serde_json::to_string(&made).unwrap();
-        let e = Editing::new("MI", "4:1".into(), "Wall".into());
+        let e = Editing::new("MI", vec!["4:1".into()], "Wall".into());
         assert_eq!(e.drew(&json), Some(Edit::Mirror { across: Across::Line([[10.0, 20.0], [6.0, 50.0]]), keep: true }));
-        assert_eq!(Editing::new("TR", "4:1".into(), "Wall".into()).drew(&json), None);
+        assert_eq!(Editing::new("TR", vec!["4:1".into()], "Wall".into()).drew(&json), None);
 
         // Up the front of a wall that runs along x.
         let plane = DrawPlane { zero, u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0] };

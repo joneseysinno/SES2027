@@ -18,7 +18,7 @@ use ses_learn::{Case, GroupStyle, Rule, Suggestion};
 use ses_ports::NodeRef;
 
 use crate::scan::{FindDto, FindShape, ScanViewDto, Status, is_layout, storey_of};
-use crate::tree::sheet::Page;
+use crate::page::Page;
 
 /// The label a person's "Not there (reject)" teaches.
 pub const NONE: &str = "reject";
@@ -296,10 +296,10 @@ mod tests {
         assert!(css.contains(".ses-page .wall") && css.contains("0.0160"));
         assert!(pen_css(&GroupStyle::default()).is_empty());
         let mut page = Page::default();
-        let mut v = crate::tree::sheet::View::default();
-        let mut g = crate::tree::sheet::Group::default();
-        g.texts.push(crate::tree::sheet::Text { at: [0.0, 0.0], text: "x".into(), size: 0.09, rotate: 0.0, anchor: "start", class: "note".into() });
-        g.texts.push(crate::tree::sheet::Text { at: [0.0, 0.0], text: "T".into(), size: 0.5, rotate: 0.0, anchor: "start", class: "note".into() });
+        let mut v = crate::page::View::default();
+        let mut g = crate::page::Group::default();
+        g.texts.push(crate::page::Text { at: [0.0, 0.0], text: "x".into(), size: 0.09, rotate: 0.0, anchor: "start", class: "note".into() });
+        g.texts.push(crate::page::Text { at: [0.0, 0.0], text: "T".into(), size: 0.5, rotate: 0.0, anchor: "start", class: "note".into() });
         v.groups.push(g);
         page.views.push((v, [0.0; 4]));
         restyle(&mut page, &style);

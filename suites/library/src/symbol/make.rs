@@ -1,4 +1,4 @@
-//! What the screen that makes a symbol does to it (ADR 0217): no formula
+//! What the screen that makes a symbol does to it (ADR 0220): no formula
 //! has to be typed to draw at real size, or to let a value set a length.
 
 use std::collections::BTreeMap;

@@ -78,6 +78,10 @@ pub struct WindLine {
     pub p500: f64,
 }
 
+/// In place of a block's id: the block with the most wind, for a wall that
+/// nobody has put on one (ADR 0213).
+pub const WORST_BLOCK: &str = "worst";
+
 /// The least components and cladding wind, psf (ASCE 7 30.2.2).
 const LEAST_WIND_PSF: f64 = 16.0;
 
@@ -164,7 +168,7 @@ pub struct StudInput {
     /// strength level, psf. ASD uses 0.6 of it.
     pub wind_psf: f64,
     /// Block of the project's building whose wind sheet gives the wind, by
-    /// its id. Empty: `wind_psf` is used.
+    /// its id, or [`WORST_BLOCK`]. Empty: `wind_psf` is used.
     pub wind_block: String,
     pub wind_zone: WindZone,
     /// What the wind sheet gives for them; the method fills it in.

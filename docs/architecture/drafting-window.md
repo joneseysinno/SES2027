@@ -66,6 +66,8 @@ in `commands.rs`, their tools and panels in `built.rs`. Inside one the path is
 |---|---|
 | Start one in the model | `POST /projects/{id}/drawn/built` (`Service::new_built`) |
 | Bring in a design, loose drawing or field assembly | `POST /projects/{id}/drawn/bring` (`Service::bring`); command `BR` |
+| Draw the building typed for a project, once (ADR 0210) | `GET`/`POST /projects/{id}/house` (`server/house.rs`; what becomes what is `house::of`); in the `BR` list |
+| Say what is drawn, for the sizes wind, snow and seismic read (ADR 0218) | `server/shape.rs` (`DrawnShapes`, port `ShapeSource`); `ses_criteria::parts::drawn::propose` makes the building; taken on Building sizes |
 | Draw it where its box stands | `Service::add_built`; its parts' keys are `<thing>/<mark>` |
 | Keep the box round it | `built::fit`, from every save of its document |
 | Whether a kind has its own document | `drawn::is_built` |
@@ -73,12 +75,15 @@ in `commands.rs`, their tools and panels in `built.rs`. Inside one the path is
 ## Mirror, array, offset, align, trim and extend (ADR 0202)
 
 One route does them all: `POST /projects/{id}/drawn/edit` with an `Edit`
-(`Service::edit_drawn`, `draft/src/server/edits.rs`). Each is one undo step.
+(`Service::edit_drawn`, `draft/src/server/edits.rs`). Each is one undo step,
+for all that is picked (ADR 0212).
 
 | Need | Use |
 |---|---|
 | Where an edit leaves a thing | `drawn::edits`: a `Stand` (a box in the model's frame, and the way it runs); `seat` makes it a place on a face again |
 | What it then stands on | `Work::host`: what it stood on while it is still over it, or else a level |
+| What was picked, by pick | `Work::units`; `Work::picked` is each thing once |
+| Which side of several stays, or lines up | `drawn::edits::trim`, `line_up_each` |
 | Copy type and values too | `protos::save_copies` |
 | The bar, and what it sends | `draft-ui/src/cad.rs` (`Editing`, `EditBar`); the window holds one as `editing` |
 | A click that is for the edit | `for_edit` in `window.rs`, before anything is picked |
@@ -134,7 +139,7 @@ only their ends pull. Add a kind of pull in `session.rs`, not in the page.
 | Need | Use |
 | --- | --- |
 | What is drawn | `ses_view::Scene`: nodes (system > assembly > element > part), `Frame` + `Piece`s (box, cylinder, sphere, extrusion with holes; add/cut/round) |
-| Build one | `suite_draft::scene::from_assembly(&asm)`, `from_building(name, &tree, &solved)`; served at `/api/draft/assemblies/{id}/scene` and `/api/draft/projects/{id}/building/scene` |
+| Build one | `suite_draft::scene::from_assembly(&asm)`; served at `/api/draft/assemblies/{id}/scene` |
 | Semantic zoom | `Scene::visible(&cam)` (a node opens while a child is ≥ `FOLD_PX` thick on screen; a node in `Scene.open_px` also waits until its own thinnest side is that many px, so a wall stays whole until you are close, ADR 0058) |
 | Click a part | `Scene::pick`, `Scene::face_plane` (grid on the face, zero at the part's corner); `Controls` does both |
 | GPU | `ses_wgpu::ScenePack::new(&scene)` once, `pack.instances(..)` per frame, `Renderer::set_scene` / `set_instances` |

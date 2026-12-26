@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use ses_ports::MemberCheck;
 use ses_system::{Model, Thing, ThingId};
 
-use crate::tree::sheet::{Group, Path, Text};
+use crate::page::{Group, Path, Text};
 
-use super::frame::Proposal;
+use super::frame::{self, Proposal};
 use super::holds::{About, Sheet, Shown, Trace, Why, structural};
 use super::sheets::{Drawn, Member, NOTE, Pen, bay, beam, dims, edge, framing_words, footing, hold_down, stair, truss_words, upper};
 use super::takedown::{Plan, Takedown, any_wall, is_floor, is_header, is_member, is_post, prop};
@@ -219,7 +219,11 @@ impl<'a> Plans<'a> {
             if let Some(pitch) = prop(t, "pitch") {
                 lines.push(format!("{pitch}:12 PITCH"));
             } else if t.kind.as_str().contains("joist") {
-                lines.push(format!("SPAN {}", prop(t, "span_ft").unwrap_or("?")));
+                let drawn = || self.down.span_ft(&t.id).map(frame::ft);
+                lines.push(format!("SPAN {}", prop(t, "span_ft").map(str::to_string).or_else(drawn).unwrap_or("?".into())));
+            }
+            if prop(t, "joist").is_some() && self.down.span_ft(&t.id).is_none() {
+                lines.push("CHECK: NOTHING DRAWN HOLDS UP SOME OF THESE".into());
             }
             if prop(t, "supported") == Some("false") {
                 lines.push("CANTILEVER OR BEAM: BY ENGINEER".into());

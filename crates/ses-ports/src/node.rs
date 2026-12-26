@@ -165,6 +165,7 @@ pub mod spaces {
     // Building drafting: the company library of templates (relational
     // subtrees an assembly calls out; no project, the whole company uses
     // it). ADR 0017 stored it as coordinate items; ADR 0018 as templates.
+    // Nothing writes or shows it since ADR 0210; what was saved is kept.
     pub const DRAFT_LIBRARY: SpaceDecl = SpaceDecl::new(29, "draft_library");
     // Retired with ADR 0018 (round 1 drawings placed items by
     // coordinates). Kept declared so the ids are never reused.
@@ -174,7 +175,7 @@ pub mod spaces {
     // Building tree (ADR 0018): one tree per project (its assemblies'
     // numbers) and one node per element, layer or part under the building's
     // assemblies. Nodes hold no position: `draft.rel` edges between faces
-    // place them.
+    // place them. Read only since ADR 0210, to draw it in the 3D model.
     pub const BUILDING_TREE: SpaceDecl = SpaceDecl::new(32, "building_tree");
     pub const TREE_NODE: SpaceDecl = SpaceDecl::new(33, "tree_node");
     // Node editor (ADR 0019): higraph regions of a tree (members joined by
@@ -182,7 +183,7 @@ pub mod spaces {
     // editor's view (where nodes were dragged on the canvas; never on a
     // building node). Detail nodes (ADR 0020): a connection from the office
     // detail library, joined to its members by a `draft.detail_at`
-    // hyperedge.
+    // hyperedge. Kept as saved since ADR 0210; only values are read.
     pub const TREE_REGION: SpaceDecl = SpaceDecl::new(34, "tree_region");
     pub const TREE_VALUE: SpaceDecl = SpaceDecl::new(35, "tree_value");
     pub const EDITOR_VIEW: SpaceDecl = SpaceDecl::new(36, "editor_view");
@@ -469,7 +470,7 @@ pub mod spaces {
     // answered (ADR 0203). Allocated.
     pub const LIBRARY_OFFER: SpaceDecl = SpaceDecl::new(92, "library_offer");
 
-    // An engineering symbol someone made (ADR 0217). The screen picks the
+    // An engineering symbol someone made (ADR 0220). The screen picks the
     // random id. `symbol.by` and `symbol.last` (symbol, person), and `symbol.for` (symbol,
     // project) when it is kept for one project. Never deleted: placed
     // symbols name the version they were made from.

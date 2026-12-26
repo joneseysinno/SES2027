@@ -1,4 +1,4 @@
-//! Picking a symbol, and its values once it is on the sheet (ADR 0217).
+//! Picking a symbol, and its values once it is on the sheet (ADR 0220).
 
 use std::collections::BTreeMap;
 

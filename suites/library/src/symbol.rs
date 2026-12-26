@@ -1,4 +1,4 @@
-//! Engineering symbols (ADR 0217): marks with values, drawn from a
+//! Engineering symbols (ADR 0220): marks with values, drawn from a
 //! definition. Change a value and the drawing and its words both follow.
 //!
 //! Every place in a definition is a formula in points of paper, along and

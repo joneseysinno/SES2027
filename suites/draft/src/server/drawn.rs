@@ -72,13 +72,18 @@ fn bad(message: impl Into<String>) -> SesError {
     SesError::Invalid(message.into())
 }
 
+/// The kinds of things in the database, else the shipped ones.
+pub(super) fn kinds_in(graph: &dyn Graph) -> ses_system::Library {
+    ses_system::load(graph)
+        .ok()
+        .filter(|l| !l.kinds.is_empty())
+        .or_else(|| ses_system::builtin().ok())
+        .unwrap_or_else(|| ses_system::Library::new(Vec::new()))
+}
+
 impl DraftService {
     pub(super) fn kind_library(&self) -> ses_system::Library {
-        ses_system::load(self.graph.as_ref())
-            .ok()
-            .filter(|l| !l.kinds.is_empty())
-            .or_else(|| ses_system::builtin().ok())
-            .unwrap_or_else(|| ses_system::Library::new(Vec::new()))
+        kinds_in(self.graph.as_ref())
     }
 
     /// What project `project` sees of the prototypes (ADR 0101): its own
@@ -1804,7 +1809,9 @@ impl DraftService {
     /// Save the project's `body.proto` to the office library, on purpose.
     pub fn proto_to_office(&self, p: &Principal, project: NodeRef, body: ProtoAction) -> SesResult<Vec<ProtoDto>> {
         self.edit_access(p, project)?;
-        Self::library_edit(p)?;
+        if !crate::drafts(p) {
+            return Err(SesError::Forbidden("Only admins, engineers and drafters change the company library".into()));
+        }
         let proto = ProtoRef::new(body.proto.trim());
         if !self.lib_of(project)?.owns(&proto) {
             return Err(bad(format!("This project has no copy of {proto}")));
@@ -1897,6 +1904,28 @@ pub(super) fn sloped(graph: &dyn Graph, project: NodeRef, sub: &ses_system::Mode
             out.0.insert(t.id.clone(), runs);
         }
         out.1.insert(t.id.as_str().to_string(), made);
+    }
+    Ok(out)
+}
+
+/// The joists each floor of a drawn model is made of (ADR 0209), read from
+/// the members its assembly lays out.
+pub(super) fn joists(graph: &dyn Graph, project: NodeRef, sub: &ses_system::Model, solved: &ses_system::Solved) -> SesResult<BTreeMap<ThingId, crate::scan::model::Joists>> {
+    let mut out = BTreeMap::new();
+    let mut lib = None;
+    for (i, t) in sub.things.iter().enumerate().filter(|(_, t)| t.kind.as_str().starts_with("floor") && t.kind.as_str() != "floor/deck") {
+        let (Ok(node), Some(pose)) = (t.id.as_str().parse::<NodeRef>(), solved.poses.get(i)) else { continue };
+        let Some(from) = protos::made_from(graph, node)? else { continue };
+        let protos = &match &mut lib {
+            Some(l) => l,
+            none => none.insert(library::library(graph, project)?),
+        }
+        .protos;
+        let Ok(r) = protos.resolve(&library::base(&from.proto)) else { continue };
+        let values = ses_system::values_in(&r, &protos::overrides(graph, node)?, Some(t.body.sizes()));
+        if let Some(j) = drawn::floor_joists(&r, &values, &t.body, pose) {
+            out.insert(t.id.clone(), j);
+        }
     }
     Ok(out)
 }

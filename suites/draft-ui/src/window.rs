@@ -25,7 +25,7 @@ use suite_draft::beside::{self, Way};
 use suite_draft::client;
 use suite_draft::design::Design;
 use suite_draft::dto::{
-    AssemblySummary, DesignDto, DesignSummary, DrawRequest, DrawingDto, DrawingSummary, DrawnDto, DrawnThingDto,
+    AssemblySummary, DesignDto, DesignSummary, DrawRequest, DrawingDto, DrawingSummary, DrawnDto, HouseDto, DrawnThingDto,
     ProtoDto, SaveDesign, SaveDrawing,
 };
 
@@ -104,7 +104,8 @@ impl Source {
             DraftView::Design(id) => Source::Design(id),
             DraftView::Drawing(id) => Source::Drawing(id),
             DraftView::AssemblyIn3d(id) => Source::Assembly(id),
-            _ => Source::Building,
+            // The screens that are not this window never open it.
+            DraftView::Read | DraftView::Assemblies | DraftView::Assembly(_) => Source::Drawn,
         }
     }
 }
@@ -124,7 +125,6 @@ const EYE_KEYS: [(&str, &str); 2] = [("b", "Best angle (B)"), ("v", "Keep view (
 /// What the window shows.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Source {
-    Building,
     Assembly(NodeRef),
     Design(NodeRef),
     /// A drawing made by pulling (ADR 0128).
@@ -243,6 +243,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let mut then_tool = use_signal(|| None::<&'static str>);
     // What to pick once the model shows it, and whether to go to it.
     let mut go_to = use_signal(|| None::<(String, bool)>);
+    let mut fit_to = use_signal(|| None::<String>);
     let mut bringing = use_signal(|| false);
     let mut sent = use_signal(|| None::<Source>);
     let mut nodes_on = use_signal(|| false);
@@ -251,10 +252,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let assemblies = use_get::<Vec<AssemblySummary>>(move || client::assemblies(project()));
     let mut designs = use_get::<Vec<DesignSummary>>(move || client::designs(project()));
     let mut drawings = use_get::<Vec<DrawingSummary>>(move || client::drawings(project()));
-    let scene = use_get::<serde_json::Value>(move || match source() {
-        Source::Building | Source::Design(_) | Source::Drawing(_) | Source::Drawn => client::building_scene(project()),
-        Source::Assembly(id) => client::assembly_scene(id),
-        Source::Takeoff(id) => client::scan_scene(id),
+    let mut house = use_get::<Option<HouseDto>>(move || client::typed_building(project()));
+    // The scenes shown as they are; the others are made here or below.
+    let scene = ses_ui::use_get_when::<serde_json::Value>(move || match source() {
+        Source::Design(_) | Source::Drawing(_) | Source::Drawn => None,
+        Source::Assembly(id) => Some(client::assembly_scene(id)),
+        Source::Takeoff(id) => Some(client::scan_scene(id)),
     });
     // The project's model: its systems as a scene, and the one drawing
     // pulled in among them (ADR 0130). Asked for only while it is open, so
@@ -376,7 +379,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             Source::Takeoff(id) => has(&takeoffs.read(), |t| t.id == id),
             Source::Design(id) => has(&designs.read(), |d| d.id == id),
             Source::Drawing(id) => has(&drawings.read(), |d| d.id == id),
-            Source::Building | Source::Drawn => Some(true),
+            Source::Drawn => Some(true),
         }
     };
     let design_id = match source() {
@@ -422,7 +425,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         }
     }
 
-    // The building or an assembly: hand each scene to the window once it
+    // An assembly or a set: hand each scene to the window once it
     // is running.
     use_effect(move || {
         let running = status() == Status::Running;
@@ -440,7 +443,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             document::eval(&win_js(&format!("set_scene({lit})")));
             sent.set(None);
         }
-        if let (true, Some(Ok(v))) = (running, &*scene.read()) {
+        if let (true, Some(Ok(Some(v)))) = (running, &*scene.read()) {
             let text = serde_json::to_string(v).unwrap_or_default();
             let lit = serde_json::to_string(&text).unwrap_or_else(|_| "\"{}\"".into());
             document::eval(&win_js(&format!("set_scene({lit})")));
@@ -692,7 +695,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             Some(_) => Vec::new(),
             None => vec!["Loading…".into()],
         },
-        (_, Some(Ok(v))) => v["notes"]
+        (_, Some(Ok(Some(v)))) => v["notes"]
             .as_array()
             .map(|a| {
                 a.iter()
@@ -701,7 +704,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             })
             .unwrap_or_default(),
         (_, Some(Err(e))) => vec![e.to_string()],
-        (_, None) => vec!["Loading…".into()],
+        (_, None | Some(Ok(None))) => vec!["Loading…".into()],
     };
 
     use_drop(|| {
@@ -765,6 +768,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         model_scene.restart();
         underlay.restart();
         takeoffs.restart();
+        // Undo may have taken the typed building back out.
+        house.restart();
     });
     // Into an assembly built part by part, to change its parts.
     let open_built = use_callback(move |(id, t): (NodeRef, Option<&'static str>)| {
@@ -940,8 +945,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         changing.run(async move {
             saved(pulled).await?;
             let revision = match &*drawn.peek() { Some(Ok(d)) => d.revision, _ => 0 };
-            let d = client::edit_drawn(&api, pid, &suite_draft::dto::EditRequest { revision, things: vec![e.id], edit }).await?;
-            said.set(d.notes.first().cloned().unwrap_or_default());
+            let d = client::edit_drawn(&api, pid, &suite_draft::dto::EditRequest { revision, things: e.ids, edit }).await?;
+            said.set(d.notes.iter().take(2).map(|n| n.trim_end_matches('.')).collect::<Vec<_>>().join(". "));
             editing.set(None);
             refresh.call(());
             Ok(())
@@ -951,8 +956,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     // is being edited stays picked.
     let for_edit = use_callback(move |key: String| -> bool {
         let Some(e) = editing.peek().clone().filter(Editing::by_click) else { return false };
-        // The window says so too when it is picked again below.
-        if key == e.id {
+        // The window says so too when one is picked again below.
+        if e.ids.contains(&key) {
             return true;
         }
         // Clicks for the mirror line, or one more while it is being done,
@@ -963,12 +968,13 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             _ => None,
         });
         if !idle {
-        } else if let Some(edit) = to.filter(|to| *to != e.id).and_then(|to| e.clicked(to)) {
+        } else if let Some(edit) = to.filter(|to| !e.ids.contains(to)).and_then(|to| e.clicked(to)) {
             do_edit.call(edit);
         } else if !key.is_empty() {
             said.set("Click another wall, beam or thing that is drawn".into());
         }
-        let there = if no_node.call(e.id.clone()) { String::new() } else { e.id };
+        let last = e.ids.last().cloned().unwrap_or_default();
+        let there = if no_node.call(last.clone()) { String::new() } else { last };
         let lit = serde_json::to_string(&there).unwrap_or_default();
         document::eval(&win_js(&format!("pick({lit})")));
         true
@@ -982,6 +988,14 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         document::eval(&win_js(&format!("pick({lit})")));
         gathered.call(key.clone());
         picked.set(key);
+    });
+    // Much was drawn at once: show all of it once the window has it.
+    use_effect(move || {
+        let Some(key) = fit_to() else { return };
+        if sent() == Some(Source::Drawn) && shown_model.read().1.contains(&key) {
+            fit_to.set(None);
+            document::eval(&win_js("key('f')"));
+        }
     });
     let pick = use_callback(move |key: String| {
         if for_edit.call(key.clone()) {
@@ -1000,8 +1014,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             }
             return;
         }
-        // An edit is of one thing (ADR 0202): one more may be what it waits
-        // for, and several end it.
+        // An edit is of what was picked when it was asked for (ADR 0212): one
+        // more may be what it waits for, and other picks end it.
         if keys.len() > 1 {
             editing.set(None);
         } else if keys.first().is_some_and(|k| for_edit.call(k.clone())) {
@@ -1199,6 +1213,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let many_open: Vec<String> = several::opened(&model_now, &many);
     let many_things: Vec<_> = things.iter().filter(|t| many_open.contains(&t.id)).cloned().collect();
     let many_all = |f: &dyn Fn(&suite_draft::dto::DrawnThingDto) -> bool| !many_things.is_empty() && many_things.iter().filter(|t| t.can_join).all(f);
+    // The CAD edits go for all that is picked (ADR 0212).
+    let shapes_in = many.iter().any(|k| k.starts_with("piece-"));
+    let many_edit = !shapes_in && many_things.iter().any(|t| t.can_join);
+    let many_runs = many_edit && many_all(&|t| t.built.is_none());
     let many_verified = many_all(&|t| t.verified.is_some());
     // One that is built part by part takes the part tools.
     let parts_of = whole.as_ref().and_then(|t| t.built).filter(|b| !b.measured);
@@ -1240,12 +1258,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             ("LA", (joins.is_some() || !many_join.is_empty()) && model_now.systems.iter().any(|s| s.id == ses_ports::SystemFunction::lateral())),
             ("FO", !model_now.systems.is_empty()),
             ("DE", held != Held::Nothing),
-            ("MI", joins.is_some() && held != Held::Pulled),
-            ("AR", (t.is_some() || joins.is_some()) && held != Held::Pulled),
-            ("OF", joins.is_some() && held != Held::Pulled),
-            ("AL", joins.is_some() && held != Held::Pulled),
-            ("TR", t.is_some_and(|t| t.can_join && t.built.is_none())),
-            ("EX", t.is_some_and(|t| t.can_join && t.built.is_none())),
+            ("MI", joins.is_some() && held != Held::Pulled || many_edit),
+            ("AR", (t.is_some() || joins.is_some()) && held != Held::Pulled || !shapes_in && !many_things.is_empty()),
+            ("OF", joins.is_some() && held != Held::Pulled || many_edit),
+            ("AL", joins.is_some() && held != Held::Pulled || many_edit),
+            ("TR", t.is_some_and(|t| t.can_join && t.built.is_none()) || many_runs),
+            ("EX", t.is_some_and(|t| t.can_join && t.built.is_none()) || many_runs),
             ("YE", unchecked || many_things.iter().any(|t| t.proposed.as_deref() == Some("unchecked"))),
             ("NO", unchecked || many_things.iter().any(|t| t.proposed.as_deref() == Some("unchecked"))),
             ("HI", held != Held::Nothing || !only().is_empty()),
@@ -1323,6 +1341,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 ("HO" | "RE" | "PL", _) => format!("{} works on the parts of an assembly built with Block, Rod, Sketch or Member. Pick one first", c.name),
                 ("YE" | "NO", _) => format!("{} is for something proposed from a PDF", c.name),
                 ("OC" | "CS", Held::Thing | Held::Proposed) => format!("{} needs a calc sheet. Verify it first", c.name),
+                (code, Held::Many) if cad::is_edit(code) && shapes_in => format!("{} does not work on shapes you pulled. Take them out of what is picked", c.name),
                 ("NX", Held::Thing | Held::Proposed) => "Every one like it is verified".into(),
                 ("GO", _) => "All of the model is shown".into(),
                 (_, Held::Nothing) => format!("{}: pick something first", c.name),
@@ -1388,12 +1407,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         }
         match code {
             c if cad::is_edit(c) => {
-                let what = run_thing.as_ref().map(|t| (t.id.clone(), t.name.clone())).or(run_joins.as_ref().map(|s| (s.id.clone(), s.name.clone())));
-                let Some((id, name)) = what else { return };
+                let one = run_thing.as_ref().map(|t| (t.id.clone(), t.name.clone())).or(run_joins.as_ref().map(|s| (s.id.clone(), s.name.clone())));
+                let Some((ids, name)) = (if held == Held::Many { Some((run_many.clone(), run_many_name.clone())) } else { one.map(|(id, name)| (vec![id], name)) }) else { return };
                 walking.set(None);
                 gather.set(None);
                 changing.clear();
-                editing.set(Some(Editing::new(code, id, name)));
+                editing.set(Some(Editing::new(code, ids, name)));
             }
             "BR" => bringing.set(true),
             "DR" | "WN" => {
@@ -1954,7 +1973,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     // Drawn in this project, and not in its model.
     let outside = match &*designs.read() { Some(Ok(l)) => l.iter().filter(|d| !d.in_model).count(), _ => 0 }
         + match &*drawings.read() { Some(Ok(l)) => l.iter().filter(|d| !d.in_model && d.pieces > 0).count(), _ => 0 }
-        + match &*assemblies.read() { Some(Ok(l)) => l.iter().filter(|a| !a.in_model).count(), _ => 0 };
+        + match &*assemblies.read() { Some(Ok(l)) => l.iter().filter(|a| !a.in_model).count(), _ => 0 }
+        + usize::from(matches!(&*house.read(), Some(Ok(Some(h))) if !h.in_model));
     let pieces: Vec<(String, String)> = pulled
         .and_then(|d| d.get())
         .map(|d| d.drawing.pieces.iter().map(|p| (ses_draw::drawing::key(p.id), p.name())).collect())
@@ -2524,6 +2544,11 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                 go_to.set((!key.is_empty()).then_some((key, true)));
                                 designs.restart();
                                 drawings.restart();
+                                refresh.call(());
+                            },
+                            on_house: move |last: Option<String>| {
+                                said.set("Drew the typed building. Undo takes it back out".into());
+                                fit_to.set(last);
                                 refresh.call(());
                             },
                             on_close: move |_| bringing.set(false),
