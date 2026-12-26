@@ -23,6 +23,8 @@ ses-graphview = { workspace = true }
 ses-graph3d = { workspace = true }
 ses-graph = { workspace = true }
 ses-blobs = { workspace = true }
+ses-file-read = { workspace = true }
+cap = { workspace = true }
 time = { workspace = true }
 ses-calcs = { workspace = true }
 ses-codes = { workspace = true }

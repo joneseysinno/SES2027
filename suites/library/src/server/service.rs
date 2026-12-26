@@ -6,7 +6,7 @@
 //! office catalog: any project may copy it, and library keepers change it.
 
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use ses_plan_read::tiles as sheet_tiles;
 use ses_ports::blobs::{BlobHash, BlobStore, StoredBlob, UploadId};
@@ -17,6 +17,7 @@ use ses_ports::{
 
 use super::editions::{Edition, Label, fix, load};
 use super::live::Rooms;
+use super::readings::Readings;
 use super::store::{self, BlobNode, DocNode, FilingNode, PartNode, ProductNode, Stored, UseNode, ValueNode};
 use super::tiles::TileCache;
 use crate::dto::*;
@@ -30,6 +31,8 @@ pub struct LibraryService {
     blobs: Arc<dyn BlobStore>,
     pub(super) tiles: TileCache,
     pub(super) rooms: Rooms,
+    /// What was read out of the files. Unset: nothing reads them here.
+    pub(super) readings: OnceLock<Arc<Readings>>,
 }
 
 /// Where the bytes of a new file come from.
@@ -65,7 +68,7 @@ enum Held {
 
 impl LibraryService {
     pub fn new(graph: Arc<dyn Graph>, work: Arc<dyn ProjectWork>, blobs: Arc<dyn BlobStore>) -> Self {
-        Self { graph, work, blobs, tiles: TileCache::default(), rooms: Rooms::default() }
+        Self { graph, work, blobs, tiles: TileCache::default(), rooms: Rooms::default(), readings: OnceLock::new() }
     }
 
     /// Begin to send a file in pieces.
@@ -109,9 +112,15 @@ impl LibraryService {
                 self.blobs.put(&p.person.to_string(), &bytes)?
             }
             Incoming::Transfer(id) => self.finish_transfer(p, id)?,
-            Incoming::Set(files) => return self.store_set(p, &files),
+            Incoming::Set(files) => {
+                let stored = self.store_set(p, &files)?;
+                self.read_soon(&stored);
+                return Ok(stored);
+            }
         };
-        Ok(Stored { media: self.type_of(filename, &main)?, main, set: Vec::new() })
+        let stored = Stored { media: self.type_of(filename, &main)?, main, set: Vec::new() };
+        self.read_soon(&stored);
+        Ok(stored)
     }
 
     fn store_set(&self, p: &Principal, files: &[(String, UploadId)]) -> SesResult<Stored> {
@@ -388,6 +397,16 @@ impl LibraryService {
     fn opened(&self, filename: String, media: String, sha256: String, size: u64) -> SesResult<OpenFile> {
         let held = self.held(store::blob_id(&sha256))?;
         Ok(OpenFile { filename, media, sha256, size, held })
+    }
+
+    /// A stored file by its hash, for its reader. Its record may be about to
+    /// be written.
+    pub(super) fn open_stored(&self, hash: BlobHash, media: &str, size: u64) -> SesResult<OpenFile> {
+        let held = match self.blobs.size(&hash)? {
+            Some(_) => Held::Store(hash),
+            None => self.held(store::blob_id(&hash.to_string()))?,
+        };
+        Ok(OpenFile { filename: String::new(), media: media.to_string(), sha256: hash.to_string(), size, held })
     }
 
     /// The pages of a PDF, for a screen that draws them in tiles (ADR 0195).

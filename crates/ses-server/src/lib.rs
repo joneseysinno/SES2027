@@ -28,6 +28,8 @@ pub use suite_invoice::server::Company;
 pub struct App {
     pub router: Router,
     pub auth: Arc<Auth>,
+    /// To begin reading what is inside the files, once the server runs.
+    pub library: Arc<suite_library::server::LibraryService>,
 }
 
 /// Every suite the server hosts, for declaring spaces.
@@ -300,7 +302,7 @@ pub fn build(
         .nest("/invoice", suite_invoice::server::router(invoice))
         .nest("/plan", suite_plan::server::router(plan))
         .nest("/draft", suite_draft::server::router(draft))
-        .nest("/library", suite_library::server::router(library))
+        .nest("/library", suite_library::server::router(library.clone()))
         .nest(
             "/graph",
             graph_view::router(graph_hub.clone()).merge(graph_view::views_router(Arc::new(
@@ -325,7 +327,7 @@ pub fn build(
         .merge(assets::routes())
         .layer(TraceLayer::new_for_http());
 
-    Ok(App { router, auth })
+    Ok(App { router, auth, library })
 }
 
 /// Every suite's answer to "which open documents does this node belong to"

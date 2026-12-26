@@ -24,9 +24,66 @@ pub struct EditionDto {
     #[serde(default)]
     pub set: Vec<PartDto>,
     pub added_at: i64,
+    /// What was read out of the main file.
+    #[serde(default)]
+    pub read: ReadDto,
     /// Made in one project and seen only there.
     pub own: bool,
     pub can_edit: bool,
+}
+
+/// What SES read out of a file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReadDto {
+    /// It is still to be read. Ask again in a moment.
+    pub waiting: bool,
+    /// Pages of a PDF. 0 for a file that has none.
+    pub pages: u32,
+    /// Width and height of a photo, pixels.
+    pub pixels: Option<[u32; 2]>,
+    /// There is a small picture of it.
+    pub picture: bool,
+    /// Why it was not read to the end. Blank when it was.
+    pub problem: String,
+}
+
+/// What a search inside files found, the best first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchDto {
+    pub found: Vec<FoundDto>,
+    /// There are more files than are listed.
+    pub more: bool,
+    /// Files still to be read. A search now can miss what they say.
+    pub waiting: usize,
+}
+
+/// A file that says what was searched for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundDto {
+    pub doc: NodeRef,
+    /// The project's copy, in a search on one project.
+    pub filing: Option<NodeRef>,
+    pub title: String,
+    pub edition: EditionDto,
+    /// The first places.
+    pub places: Vec<PlaceDto>,
+    /// How many pages say it in all.
+    pub pages: usize,
+}
+
+/// A page that says what was searched for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceDto {
+    /// Which file of a set. Blank: the main one.
+    pub file: String,
+    /// Counts from 1. 0 for a file without pages.
+    pub page: u32,
+    /// What the page calls itself, such as a sheet of a workbook.
+    pub name: String,
+    pub before: String,
+    pub hit: String,
+    pub after: String,
 }
 
 /// One file of a set.

@@ -699,6 +699,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "cap"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6f125eb85b84a24c36b02ed1d22c9dd8632f53b3cde6e4d23512f94021030003"
+
+[[package]]
 name = "cc"
 version = "1.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6098,6 +6104,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-file-read"
+version = "0.1.0"
+dependencies = [
+ "calamine",
+ "cap",
+ "image",
+ "minicbor",
+ "quick-xml",
+ "ses-plan-read",
+ "ses-ports",
+ "tracing",
+ "unicode-normalization",
+ "zip",
+]
+
+[[package]]
 name = "ses-formula"
 version = "0.1.0"
 
@@ -6230,6 +6252,7 @@ dependencies = [
  "argon2",
  "axum",
  "base64 0.22.1",
+ "cap",
  "http-body-util",
  "minicbor",
  "parking_lot",
@@ -6242,6 +6265,7 @@ dependencies = [
  "ses-calc-store",
  "ses-calcs",
  "ses-codes",
+ "ses-file-read",
  "ses-graph",
  "ses-graph3d",
  "ses-graphview",
@@ -6915,6 +6939,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ses-blobs",
+ "ses-file-read",
  "ses-formula",
  "ses-graph",
  "ses-plan-read",
@@ -6923,6 +6948,7 @@ dependencies = [
  "suite-project",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

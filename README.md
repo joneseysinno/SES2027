@@ -20,7 +20,7 @@ Server settings (environment variables):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `SES_DATA_DIR` | `./data` | Where the ledger (`ledger/`) and outside files (`files/`) live. Back it up with `ses-server backup`: [files.md](docs/architecture/files.md). An old `graph.redb` there is ignored. |
+| `SES_DATA_DIR` | `./data` | Where the ledger (`ledger/`) and outside files (`files/`) live. `derived/` there is made again when deleted. Back it up with `ses-server backup`: [files.md](docs/architecture/files.md). An old `graph.redb` there is ignored. |
 | `SES_KEY_FILE` | unset | The key of an encrypted ledger, outside `SES_DATA_DIR`. See [encryption.md](docs/architecture/encryption.md). |
 | `SES_ADDR` | `127.0.0.1:8080` | Listen address |
 | `SES_ADMIN_EMAIL` | `admin@ses.local` | First administrator (created only when the directory is empty) |
@@ -47,6 +47,7 @@ crates/ses-wgpu       GPU side (wgpu) of the drafting window and the node editor
 crates/ses-wgpu-web   drafting window in a browser/webview (wasm, WebGPU); built pkg/ served by ses-server
 crates/ses-graph      the only crate that calls infinite-db: nodes and relationships as claims
 crates/ses-blobs      the bytes of outside files, in a folder beside the ledger, plain or sealed
+crates/ses-file-read  pages, words and a small picture out of outside files, in a process apart from the server
 crates/ses-check      shared calculation language (sheets, load cases, material traits)
 crates/ses-building   the one catalog of the building: systems, assemblies, elements, parts
 crates/ses-criteria   IBC / IRC / ASCE 7 design criteria and load combinations
