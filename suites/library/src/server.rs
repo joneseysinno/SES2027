@@ -4,6 +4,7 @@ mod annots;
 mod cited;
 mod editions;
 mod holds;
+mod forward;
 mod in_pdf;
 mod live;
 mod markup;

@@ -17,13 +17,13 @@ use crate::markup::*;
 const KEEP: usize = 2;
 
 /// One PDF, read for the marks in it.
-struct Pdf {
-    pages: Vec<OnPage>,
+pub(super) struct Pdf {
+    pub(super) pages: Vec<OnPage>,
     /// The file without them.
     bare: Vec<u8>,
 }
 
-type Cell = Arc<OnceLock<Result<Pdf, String>>>;
+pub(super) type Cell = Arc<OnceLock<Result<Pdf, String>>>;
 
 /// The PDFs looked at last, as reading one takes a while.
 #[derive(Default)]
@@ -42,7 +42,7 @@ impl InPdfs {
 
 /// The id a found mark gets: the same each time, so bringing the marks in
 /// twice makes each once.
-fn mark_id(sheet: Sheet, key: &str) -> NodeRef {
+pub(super) fn mark_id(sheet: Sheet, key: &str) -> NodeRef {
     let Sheet { filing, edition, page } = sheet;
     NodeRef::new(spaces::SHEET_MARK.id, content_id(&format!("library.mark/in-pdf/v1/{filing}/{edition}/{page}/{key}")))
 }
@@ -68,7 +68,7 @@ impl LibraryService {
         Ok(out)
     }
 
-    fn read_pdf(&self, blob: NodeRef) -> SesResult<Cell> {
+    pub(super) fn read_pdf(&self, blob: NodeRef) -> SesResult<Cell> {
         let cell = self.in_pdfs.cell(blob);
         if cell.get().is_none() {
             let bytes = self.blob_bytes(blob)?;

@@ -51,6 +51,7 @@ Edges, all written by this suite:
 | `product.is` | product, kind (attr `path`) | the kind, when it is one |
 | `value.of` | value, product | one published number |
 | `mark.on` | mark, filing, edition (attr `page`) | the page a mark is on |
+| `mark.from` | mark, before | the mark on an earlier edition it was carried from |
 | `mark.by` | mark, person | who drew it |
 | `mark.last` | mark, person | who stored its current version |
 | `scales.on` | scales, filing, edition (attr `page`) | the page the scales are for |
@@ -317,6 +318,12 @@ The project's Files page is `/projects/{id}/files`. The office catalog is
   changes like any other in `server/markup.rs`. `GET /api/library/files/{filing}/review`
   is every mark of an edition and the project's team; `library-ui/src/sheet/review.rs`
   is the talk about a mark and the filtered list.
+* `suites/library/src/server/forward.rs`: carries open marks to a new issue
+  ([0231](../decisions/0231-open-marks-go-on-to-the-next-issue.md)).
+  `GET|POST /api/library/files/{filing}/forward` counts what earlier issues
+  have and carries it. `crates/ses-plan-read/src/reissue.rs` matches the sheets
+  of two issues and compares the drawing round a place;
+  `library-ui/src/sheet/forward.rs` is the offer.
 * `suites/library-ui/src/outbox.rs`: keeps each change on disk
   (`ses_ui::kept`) and sends it until the server answers. Provided above the
   router.

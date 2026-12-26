@@ -20,7 +20,7 @@ use crate::MAX_DIRECT_BYTES;
 use crate::dto::*;
 use crate::live::{Live, Seat, Taken};
 use crate::symbol::{Kept, SaveSymbol, SymbolVersion};
-use crate::markup::{Change, Changed, InPdf, MarkVersion, PageMarks, Review, ScalesDto, SheetScales};
+use crate::markup::{Behind, CarriedMarks, Carry, Change, Changed, InPdf, MarkVersion, PageMarks, Review, ScalesDto, SheetScales};
 
 type S = State<Arc<LibraryService>>;
 type Who = Extension<Principal>;
@@ -85,6 +85,7 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         .route("/files/{id}/in-pdf", get(in_pdf).post(bring_in))
         .route("/files/{id}/marked", get(marked))
         .route("/files/{id}/review", get(review))
+        .route("/files/{id}/forward", get(behind).post(carry))
         .route("/files/{id}/marks/{page}", get(marks).post(change_marks))
         .route("/files/{id}/marks/{page}/{mark}/history", get(mark_history))
         .route("/files/{id}/scales/{page}", get(scales).put(save_scales))
@@ -726,6 +727,14 @@ async fn marked(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(a
 
 async fn review(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(at): Query<AtEdition>) -> Result<Json<Review>, SesError> {
     blocking(s, move |svc| svc.review(&p, id, at.edition)).await
+}
+
+async fn behind(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(at): Query<AtEdition>) -> Result<Json<Behind>, SesError> {
+    blocking(s, move |svc| svc.behind(&p, id, at.edition)).await
+}
+
+async fn carry(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(at): Query<AtEdition>, Json(body): Json<Carry>) -> Result<Json<CarriedMarks>, SesError> {
+    blocking(s, move |svc| svc.carry(&p, id, at.edition, &body)).await
 }
 
 async fn mark_history(

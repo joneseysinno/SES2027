@@ -18,6 +18,8 @@ pub(super) const CSS: &str = r#"
 .sh-state { display: inline-block; padding: 0 6px; margin-right: 4px; border-radius: 8px; font-size: 11px; font-weight: 600; background: var(--info-bg); color: var(--info-text); }
 .sh-state.open { background: #fdecd2; color: #8a4b00; }
 .sh-state.resolved { background: #dcf3e1; color: #1c6b34; }
+.sh-state.check { background: #fde2e2; color: #9b1c1c; }
+.sh-fit { border-left: 3px solid #d97706; padding: 4px 0 4px 8px; }
 .sh-filter { display: flex; flex-direction: column; gap: 4px; padding: 0 8px 8px; }
 "#;
 
@@ -44,6 +46,8 @@ enum Standing {
     /// Open or answered: someone still has a move to make.
     Unresolved,
     Is(Status),
+    /// Carried here, and the drawing may have changed under it.
+    Misfit,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -60,6 +64,7 @@ impl Filter {
             Standing::Any => true,
             Standing::Unresolved => matches!(m.status, Status::Open | Status::Answered),
             Standing::Is(s) => m.status == s,
+            Standing::Misfit => m.fit != Fit::Fits,
         };
         let goes_to = match self.goes_to {
             GoesTo::Any => true,
@@ -67,6 +72,11 @@ impl Filter {
             GoesTo::Person(p) => m.assigned == Some(p),
         };
         standing && goes_to && self.by.as_ref().is_none_or(|b| b == by)
+    }
+
+    /// The carried marks of the whole set whose place needs a look.
+    pub fn misfits() -> Self {
+        Self { whole: true, standing: Standing::Misfit, ..Self::default() }
     }
 
     /// Whether it leaves any mark out.
@@ -84,10 +94,12 @@ pub(super) fn Filters(filter: Signal<Filter>, team: Vec<NodeRef>, by: Vec<String
     let now = filter();
     let mut standings = vec![Choice::new("", "Any status"), Choice::new("unresolved", "Not resolved")];
     standings.extend(Status::ALL.map(|s| Choice::new(s.id(), s.label())));
+    standings.push(Choice::new("misfit", "Place to check"));
     let standing = match now.standing {
         Standing::Any => "",
         Standing::Unresolved => "unresolved",
         Standing::Is(s) => s.id(),
+        Standing::Misfit => "misfit",
     };
     let mut people = vec![Choice::new("", "Assigned to anyone or nobody"), Choice::new("me", "Assigned to me"), Choice::new("nobody", "Assigned to nobody")];
     people.extend(team.iter().filter(|p| **p != me).map(|p| Choice::new(p.to_string(), format!("Assigned to {}", person_name(&directory, p)))));
@@ -112,6 +124,7 @@ pub(super) fn Filters(filter: Signal<Filter>, team: Vec<NodeRef>, by: Vec<String
             ChoiceEntry { compact: true, choice: standing.to_string(), choices: standings,
                 on_choice: move |id: String| filter.write().standing = match id.as_str() {
                     "unresolved" => Standing::Unresolved,
+                    "misfit" => Standing::Misfit,
                     id => Status::of(id).map_or(Standing::Any, Standing::Is),
                 } }
             ChoiceEntry { compact: true, choice: goes_to, choices: people,
@@ -136,6 +149,7 @@ pub(super) fn Row(row: ReviewRow, by: String, on: bool, whole: bool, onclick: Ev
             i { style: "background:{m.shape.color}" }
             span { class: "t",
                 if m.status != Status::Plain { span { class: "sh-state {m.status.id()}", {m.status.label()} } }
+                if m.fit != Fit::Fits { span { class: "sh-state check", title: m.fit.says(), "Check place" } }
                 "{row.says}"
                 br {}
                 span { class: "w",

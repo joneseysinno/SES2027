@@ -39,6 +39,7 @@ pub struct LibraryService {
     pub(super) tiles: TileCache,
     pub(super) rooms: Rooms,
     pub(super) in_pdfs: InPdfs,
+    pub(super) pairs: super::forward::Pairs,
     pub(super) people: Option<Arc<dyn PersonDirectory>>,
     pub(super) holds: Holds,
     /// What was read out of the files. Unset: nothing reads them here.
@@ -78,7 +79,7 @@ enum Held {
 
 impl LibraryService {
     pub fn new(graph: Arc<dyn Graph>, work: Arc<dyn ProjectWork>, blobs: Arc<dyn BlobStore>) -> Self {
-        Self { graph, work, citations: Arc::new(NoCitations), firm: String::new(), blobs, tiles: TileCache::default(), rooms: Rooms::default(), holds: Holds::default(), in_pdfs: InPdfs::default(), people: None, readings: OnceLock::new() }
+        Self { graph, work, citations: Arc::new(NoCitations), firm: String::new(), blobs, tiles: TileCache::default(), rooms: Rooms::default(), holds: Holds::default(), in_pdfs: InPdfs::default(), pairs: Default::default(), people: None, readings: OnceLock::new() }
     }
 
     /// Who names which documents.

@@ -58,6 +58,9 @@ pub(super) struct MarkNode {
     /// Its place in `STATUSES`. None: the first.
     #[n(11)]
     status: Option<u8>,
+    /// Its place in `FITS`. None: the first.
+    #[n(12)]
+    fit: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
@@ -112,7 +115,28 @@ const KINDS: [MarkKind; 7] = [MarkKind::Pen, MarkKind::Highlight, MarkKind::Clou
 /// Stored numbers too.
 const STATUSES: [Status; 4] = [Status::Plain, Status::Open, Status::Answered, Status::Resolved];
 
+/// And these.
+const FITS: [Fit; 3] = [Fit::Fits, Fit::Changed, Fit::Unsure];
+
 impl MarkNode {
+    fn fit(&self) -> Fit {
+        self.fit.and_then(|n| FITS.get(usize::from(n)).copied()).unwrap_or_default()
+    }
+
+    fn set_fit(&mut self, f: Fit) {
+        self.fit = FITS.iter().position(|t| *t == f).filter(|n| *n > 0).map(|n| n as u8);
+    }
+
+    /// The same mark on a new issue, at the places it has there.
+    pub(super) fn carried(m: &MarkDto, points: Vec<[f64; 2]>, fit: Fit) -> Self {
+        let mut node = Self::of(&Shape { points, ..m.shape.clone() }, m.made_ms);
+        node.changed_ms = now_ms();
+        node.came = m.came.as_ref().map(|c| c.author.clone());
+        node.set_status(m.status);
+        node.set_fit(fit);
+        node
+    }
+
     fn status(&self) -> Status {
         self.status.and_then(|n| STATUSES.get(usize::from(n)).copied()).unwrap_or_default()
     }
@@ -122,7 +146,7 @@ impl MarkNode {
     }
 
     pub(super) fn of(shape: &Shape, made_ms: i64) -> Self {
-        let mut node = Self { kind: 0, points: vec![], text: String::new(), color: String::new(), width: 0.0, made_ms, removed: false, changed_ms: made_ms, symbol: None, look: None, came: None, status: None };
+        let mut node = Self { kind: 0, points: vec![], text: String::new(), color: String::new(), width: 0.0, made_ms, removed: false, changed_ms: made_ms, symbol: None, look: None, came: None, status: None, fit: None };
         node.set(shape);
         node
     }
@@ -220,7 +244,7 @@ pub(super) fn adopt(g: &dyn Graph, filing: NodeRef, edition: NodeRef) -> GraphRe
     Ok(ops)
 }
 
-fn placed(g: &dyn Graph, node: &NodeRef, kind: &str) -> GraphResult<Option<Sheet>> {
+pub(super) fn placed(g: &dyn Graph, node: &NodeRef, kind: &str) -> GraphResult<Option<Sheet>> {
     Ok(g.edges_at(node, Some(kind))?.iter().find_map(Sheet::of))
 }
 
@@ -353,6 +377,8 @@ impl LibraryService {
                 status: node.status(),
                 assigned: g.follow(id, kinds::MARK_FOR, "person")?,
                 replies: replies.remove(id).unwrap_or_default(),
+                carried: self.carried_from(g.as_ref(), id)?,
+                fit: node.fit(),
                 came: node.came.clone().map(|author| Came { author }),
                 ..MarkDto::new(*id, node.shape(), author, node.made_ms)
             });
@@ -420,6 +446,7 @@ impl LibraryService {
                 check(&shape, &self.symbols_of([&shape])?).map_err(SesError::Invalid)?;
                 node.set(&shape);
                 node.set_status(e.status_after(node.status()));
+                node.set_fit(e.fit_after(node.fit()));
                 if let Some(a) = e.assign {
                     let team = self.team(self.filing_project(sheet.filing)?)?;
                     if a.person.is_some_and(|who| assigned != a.person && !team.contains(&who)) {
@@ -474,6 +501,13 @@ impl LibraryService {
         Ok(())
     }
 
+    /// What the issue is called that a mark was carried from.
+    fn carried_from(&self, g: &dyn Graph, mark: &NodeRef) -> SesResult<Option<String>> {
+        let Some(before) = g.follow(mark, kinds::MARK_FROM, "before")? else { return Ok(None) };
+        let Some(sheet) = placed(g, &before, kinds::MARK_ON)? else { return Ok(None) };
+        Ok(Some(self.edition_shown(&super::editions::load(g, sheet.edition)?, false)?.label()))
+    }
+
     /// The mark a stored reply answers.
     fn reply_on(&self, id: NodeRef) -> SesResult<Option<NodeRef>> {
         if id.space != spaces::SHEET_REPLY.id {
@@ -504,7 +538,7 @@ impl LibraryService {
         Ok(Review { team: self.team(self.filing_project(filing)?)?, rows })
     }
 
-    /// Every version of a mark, oldest first.
+    /// Every version of a mark, oldest first, those on earlier issues too.
     pub fn mark_history(&self, p: &Principal, filing: NodeRef, page: u32, mark: NodeRef) -> SesResult<Vec<MarkVersion>> {
         self.may_draw(p, filing, page)?;
         let on = placed(self.graph.as_ref(), &mark, kinds::MARK_ON)?;
@@ -512,12 +546,21 @@ impl LibraryService {
             return Err(SesError::NotFound("That mark is not on this sheet".into()));
         }
         let mut out = Vec::new();
+        let before = self.graph.follow(&mark, kinds::MARK_FROM, "before")?;
+        if let Some(before) = before
+            && let Some(was) = placed(self.graph.as_ref(), &before, kinds::MARK_ON)?
+        {
+            let issue = self.carried_from(self.graph.as_ref(), &mark)?;
+            out = self.mark_history(p, filing, was.page, before)?;
+            out.iter_mut().filter(|v| v.on.is_none()).for_each(|v| v.on.clone_from(&issue));
+        }
+        let first = out.len();
         for copy in self.graph.history_claims(&mark)? {
             let node: MarkNode = ses_ports::cbor::decode(&copy.payload)?;
             let then = self.graph.as_of(&copy)?;
             let by = then.follow(&mark, kinds::MARK_LAST, "person")?;
             let by = by.ok_or_else(|| SesError::Internal(format!("{mark}: a version with no author")))?;
-            out.push(MarkVersion { shape: node.shape(), removed: node.removed, by, at_ms: node.changed_ms, came: node.came.is_some(), status: node.status(), assigned: then.follow(&mark, kinds::MARK_FOR, "person")? });
+            out.push(MarkVersion { shape: node.shape(), removed: node.removed, by, at_ms: node.changed_ms, came: node.came.is_some(), status: node.status(), assigned: then.follow(&mark, kinds::MARK_FOR, "person")?, on: None, carried: before.is_some() && out.len() == first, fit: node.fit() });
         }
         Ok(out)
     }
