@@ -1709,3 +1709,91 @@ fn a_new_edition_names_the_calculations_it_affects() {
     assert!(w.library.uses_of_doc(&ann, doc.id).unwrap().is_empty(), "not on that project");
     assert!(w.library.cited(&ann, job, "C-C-2026", "", None).is_err());
 }
+
+/// A PDF whose pages say these words, and that has a link and a layer.
+fn paged(words: &[&str]) -> Vec<u8> {
+    use lopdf::{Document, Object, Stream, dictionary};
+    let mut doc = Document::with_version("1.5");
+    let root = doc.new_object_id();
+    let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
+    let layer = doc.add_object(dictionary! { "Type" => "OCG", "Name" => Object::string_literal("Draft") });
+    let ids: Vec<_> = words.iter().map(|_| doc.new_object_id()).collect();
+    for (n, words) in words.iter().enumerate() {
+        let content = doc.add_object(Stream::new(Default::default(), format!("BT /F 12 Tf 50 700 Td ({words}) Tj ET").into_bytes()));
+        let link = dictionary! { "Subtype" => "Link", "Rect" => vec![0.into(), 0.into(), 9.into(), 9.into()], "Dest" => vec![ids[0].into(), "Fit".into()] };
+        let page = dictionary! { "Type" => "Page", "Parent" => root, "Contents" => content, "Annots" => vec![link.into()] };
+        doc.objects.insert(ids[n], page.into());
+    }
+    let resources = dictionary! { "Font" => dictionary! { "F" => font }, "Properties" => dictionary! { "L" => layer } };
+    let kids: Vec<Object> = ids.iter().map(|id| (*id).into()).collect();
+    doc.objects.insert(root, dictionary! {
+        "Type" => "Pages", "Count" => kids.len() as i64, "Kids" => kids, "Resources" => resources,
+        "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()], "Rotate" => 90
+    }.into());
+    let layers = dictionary! { "OCGs" => vec![layer.into()], "D" => dictionary! { "OFF" => vec![layer.into()] } };
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => root, "OCProperties" => layers });
+    doc.trailer.set("Root", catalog);
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
+    out
+}
+
+#[test]
+fn a_submittal_has_only_the_pages_with_the_products() {
+    let w = world();
+    let library = LibraryService::new(w.graph.clone(), w.projects.clone(), w.blobs.clone());
+    let library = Arc::new(library.with_citations(Arc::new(Sheet("Simpson C-C-2026 p. 114-116, ESR-2105 and TJ-9020"))).with_firm("Our office".into()));
+    let bob = Principal { roles: vec![Role::Engineer], ..person(&w, "bob", &[]) };
+    let job = project(&w, &bob, "25-001");
+    let ask = SubmittalAsk { date: "2026-12-26".into(), ..Default::default() };
+    assert!(matches!(library.submittal_pdf(&bob, job, &ask), Err(SesError::Invalid(_))), "no document is here yet");
+    let add = |name: &str, bytes: Vec<u8>| {
+        let meta = UploadMeta { filename: name.into(), ..Default::default() };
+        library.upload_to_project(&bob, job, &meta, bytes).unwrap()
+    };
+    let catalog = add("C-C-2026-p113-117.pdf", paged(&["LUS28 113", "HUC 114", "LUS28 115", "LUS28 116", "117"]));
+    add("ESR-2105.pdf", paged(&["Straps", "More"]));
+    let waiting = library.submittal(&bob, job, false).unwrap().rows;
+    assert!(waiting.iter().all(|r| r.filing.is_none()) && waiting[0].note.contains("could not read"), "{waiting:?}");
+
+    let derived = ses_blobs::LocalDerived::open(w._dir.path(), None).unwrap();
+    library.read_files(Box::new(ses_file_read::InPlace), Box::new(derived)).unwrap();
+    all_read(&library);
+    let rows = library.submittal(&bob, job, false).unwrap().rows;
+    let of = |code: &str| rows.iter().find(|r| r.cite.code == code).unwrap();
+    assert_eq!((of("C-C-2026").pages.clone(), of("C-C-2026").note.as_str()), (vec![3], ""), "the first of its pages that names it");
+    assert_eq!(of("ESR-2105").pages, [1, 2], "a short one goes in whole");
+    assert!(!of("ESR-2105").note.is_empty(), "as it does not name the product");
+    assert!(of("TJ-9020").filing.is_none() && of("TJ-9020").note.contains("have no TJ-9020"));
+    let every = library.submittal(&bob, job, true).unwrap().rows;
+    assert_eq!(every.iter().find(|r| r.cite.code == "C-C-2026").unwrap().pages, [2, 3, 4]);
+
+    let pdf = library.submittal_pdf(&bob, job, &ask).unwrap();
+    let doc = lopdf::Document::load_mem(&pdf).unwrap();
+    let pages = doc.get_pages();
+    assert_eq!(pages.len(), 4, "the cover, one page of the catalog, and the report");
+    let says = |n: u32| String::from_utf8_lossy(&doc.get_page_content(pages[&n]).unwrap()).into_owned();
+    assert!(says(2).contains("LUS28 115") && says(3).contains("Straps") && says(4).contains("More"));
+    let page = doc.get_dictionary(pages[&2]).unwrap();
+    assert_eq!(page.get(b"Rotate").unwrap().as_i64().unwrap(), 90, "as the pages above it said");
+    assert!(page.get(b"Annots").unwrap().as_array().unwrap().is_empty(), "a link has nowhere to lead");
+    assert!(!String::from_utf8_lossy(&pdf).contains("LUS28 116"), "nothing else came along");
+    let layers = doc.catalog().unwrap().get(b"OCProperties").unwrap().as_dict().unwrap();
+    assert_eq!(layers.get(b"D").unwrap().as_dict().unwrap().get(b"OFF").unwrap().as_array().unwrap().len(), 2);
+
+    let less = SubmittalAsk { leave: of("ESR-2105").key.clone(), ..ask.clone() };
+    let doc = lopdf::Document::load_mem(&library.submittal_pdf(&bob, job, &less).unwrap()).unwrap();
+    assert_eq!(doc.get_pages().len(), 2);
+
+    let first = library.keep_submittal(&bob, job, &ask).unwrap();
+    assert_eq!((first.folder.as_str(), first.edition.name.as_str()), ("Submittals", "2026-12-26"));
+    let next = library.keep_submittal(&bob, job, &SubmittalAsk { date: "2026-12-27".into(), ..less.clone() }).unwrap();
+    assert_eq!((next.filing, next.edition.name.as_str()), (first.filing, "2026-12-27"));
+    library.freeze(&bob, first.filing).unwrap();
+    let after = library.keep_submittal(&bob, job, &SubmittalAsk { all: true, ..ask.clone() }).unwrap();
+    assert_ne!(after.filing, first.filing, "what was sealed stays");
+
+    let ann = Principal { roles: vec![Role::Engineer], ..person(&w, "ann", &[]) };
+    assert!(library.submittal(&ann, job, false).is_err() && library.submittal_pdf(&ann, job, &ask).is_err());
+    assert!(library.filing(&bob, catalog.filing).is_ok());
+}

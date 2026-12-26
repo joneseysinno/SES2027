@@ -58,6 +58,8 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         )
         .route("/projects/{id}/files", get(project_files))
         .route("/projects/{id}/cited", get(cited))
+        .route("/projects/{id}/submittal", get(submittal).post(keep_submittal))
+        .route("/projects/{id}/submittal.pdf", get(submittal_pdf))
         .route("/files/{id}/uses", get(filing_uses))
         .route("/docs/{id}/uses", get(doc_uses))
         .route("/projects/{id}/copies", post(copy_to_project))
@@ -491,6 +493,19 @@ struct CitedQuery {
 
 async fn cited(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(q): Query<CitedQuery>) -> Result<Json<CitedDto>, SesError> {
     blocking(s, move |svc| svc.cited(&p, id, &q.code, &q.page, q.sheet.parse().ok())).await
+}
+
+async fn submittal(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(ask): Query<SubmittalAsk>) -> Result<Json<SubmittalDto>, SesError> {
+    blocking(s, move |svc| svc.submittal(&p, id, ask.all)).await
+}
+
+async fn submittal_pdf(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(ask): Query<SubmittalAsk>) -> Result<Response, SesError> {
+    let pdf = blocking_raw(s, move |svc| svc.submittal_pdf(&p, id, &ask)).await?;
+    Ok(([(header::CONTENT_TYPE, "application/pdf"), (header::CACHE_CONTROL, "no-store")], pdf).into_response())
+}
+
+async fn keep_submittal(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Json(ask): Json<SubmittalAsk>) -> Result<Json<ProjectFile>, SesError> {
+    blocking(s, move |svc| svc.keep_submittal(&p, id, &ask)).await
 }
 
 async fn filing_uses(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<Vec<UseDto>>, SesError> {

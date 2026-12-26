@@ -156,6 +156,21 @@ pub fn doc_uses(id: impl Display) -> String {
     format!("{BASE}/docs/{id}/uses")
 }
 
+/// What a submittal would hold: `SubmittalDto`.
+pub fn submittal(project: impl Display, all: bool) -> String {
+    format!("{BASE}/projects/{project}/submittal?all={all}")
+}
+
+/// The submittal as a PDF.
+pub fn submittal_pdf(project: impl Display, ask: &SubmittalAsk) -> String {
+    format!("{BASE}/projects/{project}/submittal.pdf?all={}&date={}&leave={}", ask.all, escape(&ask.date), escape(&ask.leave))
+}
+
+/// Make the submittal and put it in the project's files.
+pub async fn keep_submittal(api: &ApiClient, project: NodeRef, ask: &SubmittalAsk) -> Result<ProjectFile, ApiError> {
+    api.post(&format!("{BASE}/projects/{project}/submittal"), ask).await
+}
+
 pub fn sizing(thing: impl Display) -> String {
     format!("{BASE}/things/{thing}/sizing")
 }
