@@ -9,7 +9,7 @@ use ses_ports::{ExpectVersion, Marked, MemberCheck, MemberChecks, NodeRef, Princ
 use ses_wood::StockFrom;
 use ses_wood::Species;
 use ses_wood::section::Nominal;
-use ses_wood::stud::StudInput;
+use ses_wood::stud::{StudInput, WORST_BLOCK, WindZone};
 use ses_wood::beam::{BearsOn, PositionsTo, SizeOption, SizeTry, Support, WoodBeamInput, size_options};
 use ses_wood::column::{ColumnKind, ColumnPick, Post, WoodColumnInput, check_column};
 
@@ -41,8 +41,14 @@ fn not_ready(c: &CalcNodeDto) -> Option<String> {
         return Some("has no loads yet".into());
     }
     // An inside wall takes some too, so none at all means nobody typed it.
-    let calm = c.method == STUDS && !amount(&c.input, "wind_psf") && c.input["wind_block"].as_str().is_none_or(str::is_empty);
-    calm.then(|| "has no wind on the wall's face yet (an inside wall takes 5 psf)".to_string())
+    let sds = c.method == STUDS && c.result["missing"].is_string();
+    let why = calm(c).then(|| "has no wind on the wall's face yet. For an outside wall, enter the building's sizes and wind speed, then verify it again. For an inside wall, type 5 psf on the sheet".to_string());
+    why.or_else(|| sds.then(|| "has no SDS, so the earthquake on the wall is not checked: enter the project's seismic values".to_string()))
+}
+
+/// Studs with no wind on their face, typed or from the wind sheet.
+fn calm(c: &CalcNodeDto) -> bool {
+    c.method == STUDS && c.input["wind_psf"].as_f64().unwrap_or(0.0) == 0.0 && c.input["wind_block"].as_str().is_none_or(str::is_empty)
 }
 
 /// A member method keeps the section it settled on in its result as
@@ -102,6 +108,12 @@ struct Offer {
 }
 
 impl AnalysisService {
+    /// Whether the project's criteria give the wind on a wall's studs.
+    fn has_face_wind(&self, project: NodeRef) -> SesResult<bool> {
+        let c = self.load_criteria(project)?;
+        Ok(ses_criteria::worst_wall_line(&c, &c.frame(), true).is_ok())
+    }
+
     fn beam_options(&self, p: &Principal, c: &CalcNodeDto, i: &WoodBeamInput) -> SesResult<Vec<SizeOption>> {
         let mine = self.calcs.tries(p, c.id)?;
         let tries: Vec<SizeTry> = if mine.set { mine.tries.into_iter().filter_map(|t| serde_json::from_value(t).ok()).collect() } else { i.usual_tries() };
@@ -194,11 +206,14 @@ impl MemberChecks for AnalysisService {
                 }
                 (COLUMN, format!("Post {name}"), "post", things, v, vec![("/height_ft", "size.z", "ft"), (DRAWN_LOADS, "carried.post/areas", "")])
             }
-            Marked::Studs { name, things, thick_in } => {
+            Marked::Studs { name, things, thick_in, outside } => {
                 // The sheathing is on top of the stud.
                 let nominal = if *thick_in < 5.25 { Nominal::N2x4 } else if *thick_in < 7.0 { Nominal::N2x6 } else { Nominal::N2x8 };
-                // Wind is the engineer's: the example's is nobody's.
-                let i = StudInput { nominal, follow: true, areas: Vec::new(), wind_psf: 0.0, ..StudInput::default() };
+                // The example's wind is nobody's.
+                let mut i = StudInput { nominal, follow: true, areas: Vec::new(), wind_psf: 0.0, ..StudInput::default() };
+                if *outside && self.has_face_wind(project)? {
+                    i.wind_block = WORST_BLOCK.into();
+                }
                 (STUDS, format!("Studs of {name}"), "stud", things, json(&i)?, vec![("/height_ft", "size.z", "ft"), (DRAWN_LOADS, "carried.wall/top", "")])
             }
             Marked::Footings { mark, things, pad, width_in, depth_in, flows, bars: text } => {
@@ -290,6 +305,22 @@ impl MemberChecks for AnalysisService {
         };
         let (_, input) = offer.choices.into_iter().find(|(o, _)| o.size == size).ok_or_else(none)?;
         save(input).map(|_| ())
+    }
+
+    fn face_wind(&self, p: &Principal, sheet: NodeRef) -> SesResult<Option<String>> {
+        let mut c = self.calcs.get(p, sheet)?;
+        if calm(&c) && c.issued_at.is_none() && !c.needs_upgrade && self.has_face_wind(c.project)? {
+            c.input["wind_block"] = Value::from(WORST_BLOCK);
+            self.calcs.save(p, sheet, SaveNode { title: c.title.clone(), input: c.input.clone(), exprs: c.exprs.clone() }, ExpectVersion::default())?;
+            c = self.calcs.get(p, sheet)?;
+        }
+        if c.method != STUDS || c.input["wind_block"].as_str().is_none_or(str::is_empty) {
+            return Ok(None);
+        }
+        let mut i: StudInput = serde_json::from_value(c.input).map_err(|e| SesError::Internal(e.to_string()))?;
+        i.wind_line = serde_json::from_value(c.result["wind_line"].clone()).ok();
+        let zone = if i.wind_zone == WindZone::Corner { "zone 5, near a corner" } else { "zone 4" };
+        Ok(i.followed().map(|w| format!("{:.1} psf on a stud ({zone}; {})", i.stud_wind(), w.block)))
     }
 
     fn refresh(&self, p: &Principal, sheet: NodeRef) -> SesResult<()> {

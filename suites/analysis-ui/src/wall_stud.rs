@@ -300,7 +300,8 @@ fn with_blocks(mut schema: Schema, c: Option<&ses_criteria::DesignCriteria>, now
     if blocks.is_empty() {
         schema.inputs.retain(|s| s.path != "/wind_block" || !now.is_empty());
     } else if let Some(s) = schema.inputs.iter_mut().find(|s| s.path == "/wind_block") {
-        let all: Vec<(&str, &str)> = std::iter::once(("", "Typed below")).chain(blocks).collect();
+        let worst = (calc_members::stud::WORST_BLOCK, "The part with the most wind");
+        let all: Vec<(&str, &str)> = [("", "Typed below"), worst].into_iter().chain(blocks).collect();
         s.kind = ses_calc::schema::Kind::choice(&all);
     }
     schema

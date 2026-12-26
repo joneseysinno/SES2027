@@ -76,8 +76,9 @@ pub enum Marked {
     /// Posts; `size` as the drawing words it ("6x6 DF#2"), or `None` for the
     /// smallest that works; `name` is what the sheet is called.
     Posts { name: String, size: Option<String>, things: Vec<NodeRef> },
-    /// The studs of bearing walls, `thick_in` from face to face.
-    Studs { name: String, things: Vec<NodeRef>, thick_in: f64 },
+    /// The studs of bearing walls, `thick_in` from face to face. `outside`:
+    /// they take the project's wind on their face.
+    Studs { name: String, things: Vec<NodeRef>, thick_in: f64, outside: bool },
     /// Footings; pads under posts, or strips under walls. With no width the
     /// sheet picks the least that works. `flows`: what stands on a pad hands
     /// it its load by a force flow, not by the areas drawn.
@@ -129,6 +130,13 @@ pub trait MemberChecks: Send + Sync {
     /// the lightest that works. The sheet runs again on the drawing.
     fn resize(&self, _p: &Principal, _sheet: NodeRef, _size: Option<&str>) -> SesResult<()> {
         Err(SesError::Invalid("This server has no member checks.".into()))
+    }
+
+    /// The project's wind on the face of an outside wall's stud `sheet`, in
+    /// words. One that has no wind gets it; one an engineer typed stays, and
+    /// is `None`, as is a project whose wind is not known yet.
+    fn face_wind(&self, _p: &Principal, _sheet: NodeRef) -> SesResult<Option<String>> {
+        Ok(None)
     }
 
     /// Run a sheet again on the drawing as it is now.
