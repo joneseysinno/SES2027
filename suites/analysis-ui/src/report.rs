@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use serde::Serialize;
 use serde_json::Value;
-use ses_calc::example::untouched;
+use ses_calc::example::untouched_in_project;
 use ses_calc::schema::Schema;
 use ses_calc::sketch::View;
 use ses_calc::work::{Work, WorkStep};
@@ -22,7 +22,12 @@ static METHODS: LazyLock<ses_calc::Registry> = LazyLock::new(ses_calcs::registry
 /// Whether a saved calculator sheet is still the example it opened as. A
 /// criteria sheet never is: it starts empty.
 pub fn is_example(calculator: &str, input: &Value) -> bool {
-    !ses_criteria::is_criteria_sheet(calculator) && METHODS.get(calculator).is_some_and(|m| untouched(m.as_ref(), input))
+    !ses_criteria::is_criteria_sheet(calculator) && METHODS.get(calculator).is_some_and(|m| untouched_in_project(m.as_ref(), input))
+}
+
+/// Whether an engineer typed over a value the project started the sheet with.
+pub fn start_changed(calculator: &str, was: &Value, now: &Value) -> bool {
+    METHODS.get(calculator).is_some_and(|m| ses_calc::example::start_changed(m.as_ref(), was, now))
 }
 
 #[derive(Clone, PartialEq, Default)]
@@ -79,7 +84,7 @@ impl SheetDoc {
             .unwrap_or_default();
         let own = dioxus::prelude::try_consume_context::<super::page_save::OwnValues>().is_some_and(|o| (o.0)());
         SheetDoc {
-            example: !own && exprs.is_empty() && untouched(method, &input),
+            example: !own && exprs.is_empty() && untouched_in_project(method, &input),
             title: title.to_string(),
             method_name: method.name().to_string(),
             method: method.id().to_string(),

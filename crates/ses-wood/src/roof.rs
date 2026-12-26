@@ -29,6 +29,7 @@ use crate::combos::WoodCombo;
 use crate::lumber::{Grade, Grading, Species, Stock, lumber, size_factors, width_class};
 use crate::section::{Nominal, SawnSection};
 use crate::shear_transfer::{YieldModes, fe_small, nail, yield_modes};
+use crate::stock::{StockFrom, WoodStock};
 
 pub mod own;
 pub use own::{OwnValues, assumed};
@@ -168,6 +169,10 @@ pub struct RoofInput {
     pub by_maker: bool,
     pub kept: bool,
     pub nominal: Nominal,
+    /// The species and grade are the project's, or this
+    /// sheet's own (ADR 0222).
+    #[serde(default = "StockFrom::sheet")]
+    pub wood_from: StockFrom,
     pub species: Species,
     pub grade: Grade,
     /// Level cut of the birdsmouth.
@@ -179,6 +184,10 @@ pub struct RoofInput {
     pub ridge_both_sides: bool,
     /// `auto`, `sawn`, `scl`, `glulam`.
     pub ridge_family: String,
+    /// The project's glulam and LVL, for the ridge beam; the method fills
+    /// it in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ridge_stock: Option<WoodStock>,
     pub ridge_seat_in: f64,
     pub ridge_max_depth_in: f64,
 
@@ -243,6 +252,7 @@ impl Default for RoofInput {
             by_maker: false,
             kept: false,
             nominal: Nominal::N2x10,
+            wood_from: StockFrom::Project,
             species: Species::DougFirLarch,
             grade: Grade::No2,
             cut_in: 3.5,
@@ -251,6 +261,7 @@ impl Default for RoofInput {
             ridge_span_ft: 12.0,
             ridge_both_sides: true,
             ridge_family: "auto".into(),
+            ridge_stock: None,
             ridge_seat_in: 5.5,
             ridge_max_depth_in: 0.0,
             ledger_nail: "16d common".into(),
@@ -267,6 +278,19 @@ impl Default for RoofInput {
 impl RoofInput {
     pub fn cos(&self) -> f64 {
         12.0 / (144.0 + self.slope_in12 * self.slope_in12).sqrt()
+    }
+
+    /// The sheet with its project's lumber, unless the lumber is its own.
+    pub fn with_stock(&self, w: &WoodStock) -> Self {
+        let mut i = self.clone();
+        if i.wood_from.follows() {
+            i.species = w.species;
+            i.grade = w.grade;
+            i.ridge_stock = Some(w.clone());
+        } else {
+            i.ridge_stock = None;
+        }
+        i
     }
 
     pub fn stock(&self) -> Stock<'_> {
@@ -1139,7 +1163,7 @@ fn check_rafter(i: &RoofInput, o: &OwnValues, sets: &[LoadSet], combos: &[RoofCo
 }
 
 fn ridge_tries(i: &RoofInput) -> Vec<SizeTry> {
-    SizeTry::defaults()
+    i.ridge_stock.as_ref().map_or_else(SizeTry::defaults, SizeTry::of)
         .into_iter()
         .filter(|t| match i.ridge_family.as_str() {
             "sawn" => matches!(t, SizeTry::Sawn { .. }),

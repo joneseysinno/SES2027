@@ -88,6 +88,7 @@ pub fn WallStudWorkbench(seed: Option<RunDto>) -> Element {
     }
 
     let asce7 = super::criteria_save::use_project_asce7();
+    super::criteria_save::use_project_wood(inp, generation, StudInput::with_stock);
     let scope = ses_ui::use_project_scope().map(|s| s()).unwrap_or_default();
     let criteria = super::criteria_save::use_criteria_doc((!scope.is_empty()).then_some(scope));
     // The wind sheet's line is kept with the inputs, so a saved sheet says

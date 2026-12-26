@@ -96,6 +96,7 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
     }
 
     let asce7 = super::criteria_save::use_project_asce7();
+    super::criteria_save::use_project_wood(inp, generation, WoodBeamInput::with_stock);
     let preview = use_sheet(generation, move || check_beam(&WoodBeamInput { asce7: asce7(), ..inp() }));
     let i = inp();
     let live_result: Option<WoodBeamResult> = preview().ok();
@@ -106,17 +107,21 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
     // What the sizing table tries: graph edges once the sheet is saved
     // (ADR 0080), this page's own list before that.
     let tries_doc = use_tries((save.run_id)());
-    let mut local_tries = use_signal(SizeTry::defaults);
-    let tries: Vec<SizeTry> = tries_doc
+    let mut local_tries = use_signal(|| None::<Vec<SizeTry>>);
+    let ticked: Option<Vec<SizeTry>> = tries_doc
         .as_ref()
         .and_then(|d| d.get())
         .filter(|t| t.set)
         .map(|t| t.tries.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect())
-        .unwrap_or_else(|| local_tries());
-    let mut tries_sig = use_signal(|| tries.clone());
-    if *tries_sig.peek() != tries {
-        tries_sig.set(tries.clone());
+        .or_else(|| local_tries());
+    let mut ticked_sig = use_signal(|| ticked.clone());
+    if *ticked_sig.peek() != ticked {
+        ticked_sig.set(ticked.clone());
     }
+    // Families nobody ticked are those of the wood on the sheet at that
+    // moment. Kept apart from it, they lag while the sheet loads, and it
+    // would take the old wood for a pick of the engineer's.
+    let tries: Vec<SizeTry> = ticked.unwrap_or_else(|| inp().usual_tries());
     let set_tries = {
         let tries_doc = tries_doc.clone();
         move |next: Vec<SizeTry>| match &tries_doc {
@@ -124,10 +129,14 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 t.tries = next.iter().filter_map(|x| serde_json::to_value(x).ok()).collect();
                 t.set = true;
             }),
-            _ => local_tries.set(next),
+            _ => local_tries.set(Some(next)),
         }
     };
-    let options = use_memo(move || size_options(&WoodBeamInput { asce7: asce7(), ..inp() }, &tries_sig()));
+    let options = use_memo(move || {
+        let i = WoodBeamInput { asce7: asce7(), ..inp() };
+        let tries = ticked_sig().unwrap_or_else(|| i.usual_tries());
+        size_options(&i, &tries)
+    });
     let suggestion: Option<SizeOption> = suggested(&options()).cloned();
     // Until a section is kept, the sheet follows Suggested.
     use_effect(move || {

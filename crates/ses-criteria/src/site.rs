@@ -577,9 +577,16 @@ pub struct DesignCriteria {
     /// Roofs typed on the roof snow sheet (ADR 0073), each its own node.
     #[serde(default)]
     pub roofs: Vec<crate::roof_snow::SnowRoof>,
-    /// Office material defaults every calculator can link to.
+    /// What the office starts projects with, as it was when this one was
+    /// made (ADR 0222). Read with the criteria, never saved with them.
+    #[serde(default)]
+    pub office: crate::office::OfficeDefaults,
+    /// Materials every calculator can link to.
     #[serde(default)]
     pub materials: crate::loads::MaterialCriteria,
+    /// What a new sheet of the project starts with (ADR 0221).
+    #[serde(default)]
+    pub sheet_starts: ses_wood::SheetStarts,
     /// The code edition the project is designed under.
     #[serde(default)]
     pub adoption: crate::frame::Adoption,
@@ -611,7 +618,9 @@ impl Default for DesignCriteria {
             snow: SnowCriteria::default(),
             surfaces: Vec::new(),
             roofs: Vec::new(),
+            office: Default::default(),
             materials: crate::loads::MaterialCriteria::default(),
+            sheet_starts: Default::default(),
             adoption: crate::frame::Adoption::default(),
             soil: crate::soil::SoilCriteria::default(),
             rain_ice: crate::soil::RainIceCriteria::default(),
@@ -656,22 +665,24 @@ impl DesignCriteria {
     /// criteria with [`Self::residential_preset`], which wiped Site,
     /// Seismic and Snow; found in a real ledger on 2026-12-04.)
     pub fn use_residential_surfaces(&mut self) {
-        let surface = |id: &str, name: &str, kind, occupancy, serves: Option<&str>| BuildingSurface {
+        let d = self.sheet_starts.clone();
+        // 0 until it is typed, unless the office has said what is usual.
+        let surface = |id: &str, name: &str, kind, occupancy, serves: Option<&str>, dead: Option<f64>| BuildingSurface {
             id: id.into(),
             name: name.into(),
             kind,
-            dead_psf: 0.0,
+            dead_psf: dead.unwrap_or(0.0),
             occupancy,
             live_override_psf: None,
             serves: serves.map(str::to_string),
             loads: None,
         };
         self.surfaces = vec![
-            surface("roof", "Roof", SurfaceKind::Roof, LiveLoadOccupancy::OrdinaryRoof, None),
-            surface("main", "Main floor", SurfaceKind::Floor, LiveLoadOccupancy::DwellingOther, None),
-            surface("sleep", "Sleeping", SurfaceKind::Floor, LiveLoadOccupancy::Sleeping, None),
-            surface("deck", "Deck", SurfaceKind::Deck, LiveLoadOccupancy::Deck, Some("main")),
-            surface("wall", "Exterior wall", SurfaceKind::Wall, LiveLoadOccupancy::NoLive, None),
+            surface("roof", "Roof", SurfaceKind::Roof, LiveLoadOccupancy::OrdinaryRoof, None, d.roof_dead_psf),
+            surface("main", "Main floor", SurfaceKind::Floor, LiveLoadOccupancy::DwellingOther, None, d.floor_dead_psf),
+            surface("sleep", "Sleeping", SurfaceKind::Floor, LiveLoadOccupancy::Sleeping, None, d.floor_dead_psf),
+            surface("deck", "Deck", SurfaceKind::Deck, LiveLoadOccupancy::Deck, Some("main"), d.deck_dead_psf),
+            surface("wall", "Exterior wall", SurfaceKind::Wall, LiveLoadOccupancy::NoLive, None, d.wall_dead_psf),
         ];
     }
 }

@@ -60,7 +60,7 @@ impl SiteHead {
 }
 
 /// The adopted code editions, with what each brings.
-fn adoption_choices() -> Vec<Choice> {
+pub(crate) fn adoption_choices() -> Vec<Choice> {
     Adoption::ALL
         .iter()
         .map(|a| {

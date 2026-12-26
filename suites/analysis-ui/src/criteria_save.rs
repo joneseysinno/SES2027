@@ -76,6 +76,22 @@ pub fn use_project_asce7() -> Memo<String> {
     })
 }
 
+/// Puts the open project's wood on a sheet that follows it (ADR 0222), as
+/// the server does when it runs the sheet. `with` answers the sheet with
+/// that wood on it.
+pub fn use_project_wood<I: Clone + PartialEq + 'static>(mut inp: Signal<I>, generation: Signal<u64>, with: fn(&I, &ses_wood::WoodStock) -> I) {
+    let scope = use_project_scope();
+    let project = scope.map(|s| s()).unwrap_or_default();
+    let doc = use_criteria_doc((!project.is_empty()).then_some(project));
+    let wood = use_memo(move || doc.as_ref().and_then(|d| d.get()).map(|c| c.materials.wood));
+    use_effect(move || {
+        let now = inp();
+        let Some(next) = wood().map(|w| with(&now, &w)).filter(|n| *n != now) else { return };
+        inp.set(next);
+        ses_ui::bump_generation(generation);
+    });
+}
+
 /// What a criteria page holds: the shared document plus the project picker
 /// used outside a project.
 #[derive(Clone, Copy, PartialEq)]
