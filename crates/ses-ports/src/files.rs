@@ -14,8 +14,11 @@ use crate::roles::Principal;
 /// A file kept on a project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeptFile {
-    /// The document (the bytes, kept once).
+    /// The document.
     pub doc: NodeRef,
+    /// The edition of it that is these bytes. Read the file by this: the
+    /// document may get other editions later (ADR 0203).
+    pub edition: NodeRef,
     /// The project's filing of it.
     pub filing: NodeRef,
 }
@@ -26,15 +29,17 @@ pub trait ProjectFiles: Send + Sync {
     /// one document.
     fn keep(&self, p: &Principal, project: NodeRef, filename: &str, media: &str, tags: &[String], bytes: Vec<u8>) -> SesResult<KeptFile>;
 
-    /// The bytes of a document kept on `project`.
-    fn bytes(&self, p: &Principal, project: NodeRef, doc: NodeRef) -> SesResult<Vec<u8>>;
+    /// The bytes of a file kept on `project`. `file` is an edition here and
+    /// below. A document is read as its first edition, which is the only one
+    /// it had when callers still remembered documents.
+    fn bytes(&self, p: &Principal, project: NodeRef, file: NodeRef) -> SesResult<Vec<u8>>;
 
-    /// The name, type and size of a document kept on `project`.
-    fn about(&self, p: &Principal, project: NodeRef, doc: NodeRef) -> SesResult<FileAbout>;
+    /// The name, type and size of a file kept on `project`.
+    fn about(&self, p: &Principal, project: NodeRef, file: NodeRef) -> SesResult<FileAbout>;
 
     /// `len` bytes from `offset`, fewer at the end: for a reader that opens
     /// one page of a large file.
-    fn part(&self, p: &Principal, project: NodeRef, doc: NodeRef, offset: u64, len: u64) -> SesResult<Vec<u8>>;
+    fn part(&self, p: &Principal, project: NodeRef, file: NodeRef, offset: u64, len: u64) -> SesResult<Vec<u8>>;
 }
 
 /// What a reader needs to know before it asks for parts of a file.

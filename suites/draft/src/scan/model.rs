@@ -20,6 +20,7 @@ use ses_units::length::{Q_PER_FT, Q_PER_IN};
 
 use super::takedown::{is_floor, is_one_truss, prop};
 use super::{HEADER_BEARING, HEADER_DEPTH, PIECE_OF};
+use crate::drawn::bearing::bearing_walls;
 use crate::drawn::{LEVEL, world_box};
 
 /// A thing's prop: what the set says of it, a [`Said`].
@@ -28,6 +29,11 @@ pub const SAID: &str = "scan.said";
 pub const HEADER: &str = "scan.header";
 /// What a header's id has after its opening's.
 const OVER: &str = "#header";
+/// What the id of a floor's joists has after the floor's.
+const UNDER: &str = "#joists";
+
+/// How much of a floor the set's own joists have to cover to be its joists.
+const THEIRS: f64 = 0.5;
 
 /// Framing whose bottom is this near its level stands on the walls below it.
 const ON_WALLS: f64 = 4.0;
@@ -47,7 +53,7 @@ impl Said {
         serde_json::from_str(t.props.get(at)?).ok()
     }
 
-    fn is(&self, role: &str) -> bool {
+    pub fn is(&self, role: &str) -> bool {
         self.props.get(role).is_some_and(|v| v == "true")
     }
 }
@@ -57,9 +63,29 @@ pub fn header_id(opening: &ThingId) -> ThingId {
     ThingId::new(format!("{opening}{OVER}"))
 }
 
+/// The id on the sheets of the joists floor `floor` is made of (ADR 0209).
+pub fn joists_id(floor: &ThingId) -> ThingId {
+    ThingId::new(format!("{floor}{UNDER}"))
+}
+
 /// The drawn thing a sheet's piece is, and whether it is the header over it.
 pub fn drawn_id(piece: &str) -> (&str, bool) {
-    piece.strip_suffix(OVER).map_or((piece, false), |o| (o, true))
+    let (id, part) = part_of(piece);
+    (id, part == Some("header"))
+}
+
+/// The drawn thing a sheet's piece is, and which part of it that is.
+pub fn part_of(piece: &str) -> (&str, Option<&'static str>) {
+    [(OVER, "header"), (UNDER, "joists")].into_iter().find_map(|(end, part)| Some((piece.strip_suffix(end)?, Some(part)))).unwrap_or((piece, None))
+}
+
+/// The id on the sheets of `part` of a drawn thing, or of the thing itself.
+pub fn piece_id(drawn: ThingId, part: Option<&str>) -> ThingId {
+    match part {
+        Some("header") => header_id(&drawn),
+        Some("joists") => joists_id(&drawn),
+        _ => drawn,
+    }
 }
 
 /// What is not written on the things themselves.
@@ -70,12 +96,24 @@ pub struct Known {
     pub lateral: BTreeSet<ThingId>,
     /// The axis (0: x) each sloped roof's own members run along.
     pub slopes: BTreeMap<ThingId, usize>,
+    /// The joists each floor is made of.
+    pub joists: BTreeMap<ThingId, Joists>,
+}
+
+/// The joists a floor's assembly lays out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Joists {
+    /// The model's axis they run along (0: x).
+    pub axis: usize,
+    pub spacing_in: f64,
+    /// What one is called: `2x10 DF-L No. 2`.
+    pub size: String,
 }
 
 /// The model `sub` for the sheets: storeys stacked by their levels, and on
 /// each what stands there.
 pub fn for_sheets(sub: &Model, solved: &Solved, known: &Known) -> (Model, Solved) {
-    let mut w = Words { sub, at: boxes(sub, solved), known, levels: Vec::new(), storeys: Vec::new(), out: Vec::new() };
+    let mut w = Words { sub, at: boxes(sub, solved), known, bearing: bearing_walls(sub, solved, &known.bearing), levels: Vec::new(), storeys: Vec::new(), out: Vec::new() };
     let mut levels: Vec<usize> = (0..sub.things.len()).filter(|&i| sub.things[i].kind.as_str() == LEVEL && w.at[i].is_some()).collect();
     levels.sort_by(|&a, &b| w.low(a).total_cmp(&w.low(b)));
     w.levels = levels;
@@ -89,6 +127,11 @@ pub fn for_sheets(sub: &Model, solved: &Solved, known: &Known) -> (Model, Solved
     for i in 0..sub.things.len() {
         if let Some(k) = on[i] {
             w.stand(i, k);
+        }
+    }
+    for i in 0..sub.things.len() {
+        if let Some(k) = on[i].and_then(|k| k.checked_sub(1)) {
+            w.joists(i, k, &on);
         }
     }
     let (things, boxes): (Vec<Thing>, Vec<Box3>) = w.out.into_iter().unzip();
@@ -118,6 +161,8 @@ struct Words<'a> {
     sub: &'a Model,
     at: Vec<Option<Box3>>,
     known: &'a Known,
+    /// The walls that bear.
+    bearing: BTreeSet<ThingId>,
     levels: Vec<usize>,
     /// What each storey's floor is called by.
     storeys: Vec<ThingId>,
@@ -244,10 +289,8 @@ impl Words<'_> {
             out.props.insert(PIECE_OF.into(), storey.to_string());
             out.place = k.checked_sub(1).map(|j| at_corner(&self.storeys[j]));
         } else if first == "wall" || kind == "support/stem-wall" {
-            let holds = self.known.bearing.contains(&t.id) || self.sub.things.iter().any(|o| self.bay(o) && o.rels.iter().any(|r| r.meaning == Meaning::BearsOn && r.to == t.id));
-            // The set's word on a wall drawn from it: a truss bay is linked
-            // to every wall it touches.
-            let bears = said.as_ref().map_or(holds, |s| s.is("bearing") || self.known.bearing.contains(&t.id));
+            // A truss bay is linked to every wall it touches (ADR 0208).
+            let bears = self.bearing.contains(&t.id);
             out.props.insert("bearing".into(), bears.to_string());
             out.props.insert("shear".into(), (said.as_ref().is_some_and(|s| s.is("shear")) || self.known.lateral.contains(&t.id)).to_string());
             out.props.insert("run".into(), if at.1[0] - at.0[0] >= at.1[1] - at.0[1] { "x" } else { "y" }.into());
@@ -266,6 +309,33 @@ impl Words<'_> {
             let mid = (at.0[across] + at.1[across]) / 2.0;
             (at.0[across], at.1[across]) = (mid - w / 24.0, mid + w / 24.0);
         }
+        self.put(out, at);
+    }
+
+    /// The joists floor `i` is made of, up on the walls of storey `k`: the
+    /// floor is the diaphragm on them, and its framing plan shows both. Where
+    /// the set's own joists are drawn there, those are the ones.
+    fn joists(&mut self, i: usize, k: usize, on: &[Option<usize>]) {
+        let t = &self.sub.things[i];
+        let (Some(j), Some(at)) = (self.known.joists.get(&t.id), self.at[i]) else { return };
+        if !is_floor(t) || self.bay(t) {
+            return;
+        }
+        let lap = |b: &Box3| (0..2).map(|x| (at.1[x].min(b.1[x]) - at.0[x].max(b.0[x])).max(0.0)).product::<f64>();
+        let theirs: f64 = (0..on.len()).filter(|&o| on[o] == Some(k) && is_floor(&self.sub.things[o]) && self.bay(&self.sub.things[o])).filter_map(|o| self.at[o].as_ref().map(lap)).sum();
+        if theirs > THEIRS * lap(&at) {
+            return;
+        }
+        let storey = self.storeys[k].clone();
+        let mut out = Thing::new(joists_id(&t.id), "member/beam/joist", ses_system::Level::Element);
+        let said = Said::of(t, SAID);
+        let name = said.as_ref().map_or(&t.name, |s| &s.name);
+        // "Floor D1" is D1 on its plan.
+        let key = said.as_ref().and_then(|s| s.props.get("scan.key").map(String::as_str).or(s.name.rsplit(' ').next())).unwrap_or(name);
+        out.name = format!("Joists of {name}");
+        (out.parent, out.place) = (Some(storey.clone()), Some(at_corner(&storey)));
+        out.props = [("what", "joist"), ("plan", "floor"), ("scan.key", key), ("span", if j.axis == 0 { "x" } else { "y" }), ("joist", &j.size)].map(|(k, v)| (k.to_string(), v.to_string())).into();
+        out.props.insert("spacing_in".into(), format!("{}", (j.spacing_in * 1000.0).round() / 1000.0));
         self.put(out, at);
     }
 
@@ -295,7 +365,7 @@ impl Words<'_> {
     fn header(&mut self, i: usize, wall: &Thing, at: Box3, storey: &ThingId) {
         let t = &self.sub.things[i];
         let said = Said::of(t, HEADER);
-        let bears = self.known.bearing.contains(&wall.id) || Said::of(wall, SAID).is_some_and(|s| s.is("bearing"));
+        let bears = self.bearing.contains(&wall.id) || self.known.bearing.contains(&wall.id);
         if said.is_none() && (!bears || Said::of(t, SAID).is_some()) {
             return;
         }

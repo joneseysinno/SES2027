@@ -38,7 +38,8 @@ pub mod kinds {
     /// The takeoff thing (role `thing`) a set built (role `scan`).
     pub const BUILT: &str = "scan.built";
     /// A PDF the set (role `scan`) was read from, kept in the project's
-    /// files as a library document (role `doc`); attrs `order`, `name`.
+    /// files as a library document (role `doc`), as this very edition of it
+    /// (role `edition`, ADR 0203); attrs `order`, `name`.
     pub const FROM: &str = "scan.from";
     /// A note read as an assembly (role `note`) in a set (role `scan`),
     /// attr `order` (ADR 0082).
@@ -471,7 +472,7 @@ impl DraftService {
             return Err(bad(format!("This set already has a PDF named {file}. Rename the file to add it as well.")));
         }
         // The earlier PDFs, as far as the project's files still have them.
-        let docs = self.pdf_docs(id)?;
+        let docs = self.pdf_files(id)?;
         let mut earlier: Vec<(String, Vec<u8>)> = Vec::new();
         let mut before = 0u32;
         for (name, n) in &files {
@@ -883,13 +884,21 @@ impl DraftService {
         }
         let run = || -> SesResult<()> {
             let kept = self.files.keep(p, project, file, "application/pdf", &tags, bytes.to_vec())?;
-            self.graph.apply(vec![Op::Link(edge(kinds::FROM, ("scan", scan), ("doc", kept.doc)).attr("order", format!("{order:02}")).attr("name", file.to_string()))])?;
+            let mut from = edge(kinds::FROM, ("scan", scan), ("doc", kept.doc)).attr("order", format!("{order:02}")).attr("name", file.to_string());
+            from.endpoints.push(Endpoint::new("edition", kept.edition));
+            self.graph.apply(vec![Op::Link(from)])?;
             Ok(())
         };
         if let Err(e) = run() {
             tracing::warn!("drawing set PDF not kept in the project's files: {e}");
             self.note(project, p, &format!("{file} was read, but the project's files did not keep it: {}", e.message()));
         }
+    }
+
+    /// The very files a set was read from, by file name. A set linked before
+    /// documents had editions names the document, which was that one file.
+    fn pdf_files(&self, scan: NodeRef) -> SesResult<BTreeMap<String, NodeRef>> {
+        Ok(self.others(scan, kinds::FROM, "scan", "doc")?.into_iter().map(|(d, e)| (e.attr("name").unwrap_or("").to_string(), e.role("edition").unwrap_or(d))).collect())
     }
 
     /// The library documents a set's PDFs are kept as, by file name.
@@ -1860,7 +1869,7 @@ impl DraftService {
         if is_layout(&v.title) {
             return Ok(Vec::new());
         }
-        let docs = self.pdf_docs(id)?;
+        let docs = self.pdf_files(id)?;
         let known = format!("{view} {:?} {:?}", v.size, docs.values().collect::<Vec<_>>());
         if let Some((_, had)) = self.sheets.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == known) {
             return Ok(had.clone());
@@ -1988,7 +1997,7 @@ impl DraftService {
             }
             None => ("piece", self.built_piece(p, id, &pick.piece)?),
         };
-        let part = crate::scan::model::drawn_id(&pick.piece).1.then_some("header");
+        let part = crate::scan::model::part_of(&pick.piece).1;
         let mut ops: Vec<Op> = self
             .graph
             .edges_at(&id, Some(kinds::PICK))?
@@ -2085,7 +2094,7 @@ impl DraftService {
                 if model.get(&t).is_none() {
                     continue;
                 }
-                let t = if e.attr("part") == Some("header") { crate::scan::model::header_id(&t) } else { t };
+                let t = crate::scan::model::piece_id(t, e.attr("part"));
                 if e.attr("show") == Some("true") { p.show.insert(t) } else { p.hide.insert(t) };
             }
         }
@@ -2241,7 +2250,7 @@ impl DraftService {
     }
 
     pub(super) fn drawn_from_model(&self, p: &Principal, project: NodeRef, id: NodeRef, saved: &ses_system_store::Saved) -> SesResult<crate::scan::sheets::Drawn> {
-        use crate::scan::model::{HEADER, SAID, header_id};
+        use crate::scan::model::{HEADER, SAID, header_id, joists_id};
         use crate::scan::place::over_opening;
         let none = || SesError::NotFound(format!("\"{}\" is not drawn in the 3D model yet, and the structural sheets are drawn from that. Check its finds and press Done.", self.scan_rec(id).map(|r| r.name).unwrap_or_default()));
         let root = Self::model_id(saved).ok_or_else(none)?;
@@ -2250,7 +2259,7 @@ impl DraftService {
         let verified = self.verified_in(project, &sub)?;
         let (model, solved) = super::takedown::for_sheets(self.graph.as_ref(), project, &sub, &at)?;
         let mut out = crate::scan::sheets::Drawn { picks: self.picks(id, &saved.model)?, ..crate::scan::sheets::Drawn::of(model, solved) };
-        out.unchecked = sub.things.iter().filter(|t| t.props.get(super::propose::PROPOSED).is_some_and(|s| s == "unchecked") && !verified.contains_key(&t.id)).flat_map(|t| [t.id.clone(), header_id(&t.id)]).collect();
+        out.unchecked = sub.things.iter().filter(|t| t.props.get(super::propose::PROPOSED).is_some_and(|s| s == "unchecked") && !verified.contains_key(&t.id)).flat_map(|t| [t.id.clone(), header_id(&t.id), joists_id(&t.id)]).collect();
         let review = self.review_of(id)?.review;
         let gone: std::collections::BTreeSet<NodeRef> = review.finds.iter().filter(|f| f.status == Status::Rejected).map(|f| f.id).collect();
         let put = |out: &mut crate::scan::sheets::Drawn, key: NodeRef, tid: ThingId, node: NodeRef| -> SesResult<bool> {

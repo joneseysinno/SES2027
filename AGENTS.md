@@ -191,10 +191,12 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
 18. **Outside documents live once.** A file's bytes are one library blob, in the
     file store beside the ledger, never in a record: store them through
     `ses_ports::blobs::BlobStore` ([ADR 0198](docs/decisions/0198-file-bytes-live-beside-the-ledger.md)).
- A project files that document with an edge, so a manufacturer PDF is the
- same node on every project that uses it. Tags on the filing and on the
- document filter a project's list. Sizing reads catalog values linked to
- the document, and opens the original only when someone asks. See
+ A document has editions, and a project's copy (a filing) is fixed to one
+ ([ADR 0203](docs/decisions/0203-editions-and-project-copies.md)): name the
+ edition, not the document, for anything that depends on what the file says.
+ Tags on the filing and on the document filter a project's list. Sizing reads
+ catalog values linked to the edition, and opens the original only when
+ someone asks. See
  [docs/architecture/files.md](docs/architecture/files.md) and
  [ADR 0053](docs/decisions/0053-project-files-and-a-document-library.md).
 
