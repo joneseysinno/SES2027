@@ -8,7 +8,7 @@ use crate::{Icon, use_route_path};
 /// the left edge, and the sidebar slides over the page from the menu button.
 /// The left edge and the dock along the bottom of a page are the suite's own;
 /// the right edge is what the open item is and what it is connected to
-/// (`ses_graph_ui::Beside`, ADR 0228).
+/// (`ses_graph_ui::Beside`, ADR 0229).
 #[component]
 pub fn Suite(
     #[props(default)] ribbon: Option<Element>,

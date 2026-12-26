@@ -69,7 +69,7 @@ pub struct Prefs {
     /// visible until hidden.
     #[serde(default)]
     pub hidden_home_dashboards: Vec<String>,
-    /// Light, dark, or as the computer is set (ADR 0228).
+    /// Light, dark, or as the computer is set (ADR 0229).
     #[serde(default)]
     pub look: Look,
     /// The prefs node's graph version: 0 until the person first saves.

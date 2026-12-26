@@ -30,7 +30,7 @@ pub fn use_pick() -> Option<Pick> {
 }
 
 /// Says what is picked on this page now.
-pub fn use_picked(node: Option<NodeRef>) {
+pub fn use_beside(node: Option<NodeRef>) {
     let pick = use_pick();
     let path = use_route_path();
     use_effect(use_reactive!(|(node, path)| {

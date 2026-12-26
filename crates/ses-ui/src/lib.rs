@@ -60,7 +60,7 @@ pub use layout::{
     RibbonMenu, RibbonMenuItem, Row, Stage, Suite, Table, Wide, bump_generation, button_class,
     use_page_generation, use_sheet,
 };
-pub use pick::{Pick, provide_pick, use_pick, use_picked};
+pub use pick::{Pick, provide_pick, use_beside, use_pick};
 pub use scope::{
     is_active_path, project_path, provide_project_scope, scoped_path, use_project_scope,
     use_route_path,

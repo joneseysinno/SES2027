@@ -1,4 +1,4 @@
-//! A project's invoices, told beside the pages of the project (ADR 0228):
+//! A project's invoices, told beside the pages of the project (ADR 0229):
 //! what each one is, and the project it bills.
 
 use ses_ports::describe::{GraphPart, GraphSource, LinkDecl, NodeInfo, Tone};

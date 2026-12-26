@@ -1,4 +1,4 @@
-//! Light or dark (ADR 0228). The person's choice is part of their prefs on
+//! Light or dark (ADR 0229). The person's choice is part of their prefs on
 //! the server, so it is the same on every computer they sign in to. This
 //! puts it on the page as `data-look`; `ses.css` has the colors, and the 3D
 //! windows hear `ses-look`.

@@ -1,4 +1,4 @@
-//! The right edge of every page in a project (ADR 0228): what the open item
+//! The right edge of every page in a project (ADR 0229): what the open item
 //! is, and what it is connected to in the other suites. The left edge and the
 //! dock along the bottom belong to the suite; this belongs to the item, so it
 //! is the same on every suite.
@@ -41,12 +41,16 @@ impl Panel {
     }
 }
 
+/// Which panel is open. Kept for the whole window: a new page makes this
+/// again, and following a link should leave the panel open on the next item.
+static PANEL: GlobalSignal<Option<Panel>> = Signal::global(|| None);
+
 #[component]
 pub fn Beside(project: ReadSignal<String>) -> Element {
     let api = use_api();
     let store = use_doc_store();
     let path = use_route_path();
-    let mut panel = use_signal(|| None::<Panel>);
+    let panel = PANEL.signal();
     let item = ses_ui::use_pick()
         .and_then(|p| p.on(&path))
         .or_else(|| in_address(&path))
@@ -66,6 +70,7 @@ pub fn Beside(project: ReadSignal<String>) -> Element {
         }
     }));
 
+    let shut = || *PANEL.write() = None;
     let answer = around.read().clone().flatten();
     rsx! {
         div { class: "beside",
@@ -74,7 +79,7 @@ pub fn Beside(project: ReadSignal<String>) -> Element {
                     button { key: "{p.name()}", r#type: "button",
                         class: if panel() == Some(p) { "on" } else { "" },
                         "aria-label": p.name(), "aria-expanded": "{panel() == Some(p)}",
-                        onclick: move |_| panel.set((panel() != Some(p)).then_some(p)),
+                        onclick: move |_| *PANEL.write() = (panel() != Some(p)).then_some(p),
                         Icon { name: p.icon(), size: 28 }
                         span { class: "tip", {p.name()} }
                     }
@@ -82,18 +87,18 @@ pub fn Beside(project: ReadSignal<String>) -> Element {
             }
             if let Some(p) = panel() {
                 div { class: "beside-panel", role: "region", "aria-label": p.name(),
-                    onkeydown: move |e| if e.key() == Key::Escape { panel.set(None) },
+                    onkeydown: move |e| if e.key() == Key::Escape { shut() },
                     match answer {
-                        None => rsx! { Head { title: p.name(), subtitle: "Asking the graph…", on_close: move |_| panel.set(None) } },
+                        None => rsx! { Head { title: p.name(), subtitle: "Asking the graph…", on_close: move |_| shut() } },
                         Some(Err(why)) => rsx! {
-                            Head { title: p.name(), subtitle: "", on_close: move |_| panel.set(None) }
+                            Head { title: p.name(), subtitle: "", on_close: move |_| shut() }
                             p { class: "muted", "The graph did not answer: {why}" }
                         },
                         Some(Ok(a)) => rsx! {
                             Head {
                                 title: a.info.as_ref().map(|i| i.title.clone()).unwrap_or_else(|| p.name().to_string()),
                                 subtitle: a.info.as_ref().map(|i| i.subtitle.clone()).unwrap_or_default(),
-                                on_close: move |_| panel.set(None),
+                                on_close: move |_| shut(),
                             }
                             match p {
                                 Panel::Properties => rsx! { Properties { around: a } },

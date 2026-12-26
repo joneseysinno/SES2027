@@ -80,7 +80,7 @@ impl GraphHub {
 
     /// A source that tells about its nodes beside a page ([`Self::around`])
     /// and is not drawn in the editor: a project's files and invoices would
-    /// bury its building there (ADR 0228).
+    /// bury its building there (ADR 0229).
     pub fn with_beside(mut self, source: Arc<dyn GraphSource>) -> Self {
         self.beside.push(source);
         self

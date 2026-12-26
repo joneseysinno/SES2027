@@ -12,7 +12,7 @@ use super::stage::{PageSlot, StageTabs, page_is_open, register};
 /// right-hand `status`.
 ///
 /// `commands` are the page's own actions: a dock along its bottom, as under
-/// the 3D window, and the command wheel offers the same ones (ADR 0228).
+/// the 3D window, and the command wheel offers the same ones (ADR 0229).
 /// Give each button an `icon`. A choice of what the page shows (a filter)
 /// goes in `status`.
 ///

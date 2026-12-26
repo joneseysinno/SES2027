@@ -126,7 +126,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
     let folder = use_signal(String::new);
     let mut generation = use_signal(|| 0u64);
     let mut selected = use_signal(|| None::<NodeRef>);
-    ses_ui::use_picked(selected());
+    ses_ui::use_beside(selected());
     let mut title = use_signal(String::new);
     let mut library_tags = use_signal(String::new);
     let mut file_tags = use_signal(String::new);

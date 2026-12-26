@@ -3004,7 +3004,7 @@ if (w) {{
   w.on_context(function (json) {{ dioxus.send("ctx:" + json); }});
   w.on_drawing(function (json) {{ dioxus.send("drawing:" + json); }});
   w.set_labels("{LABELS}");
-  // Light or dark, now and whenever the person changes it (ADR 0228).
+  // Light or dark, now and whenever the person changes it (ADR 0229).
   const look = function () {{
     if (!window.sesWgpu || window.sesWgpu["{CANVAS}"] !== w) {{ window.removeEventListener("ses-look", look); return; }}
     w.set_theme(document.documentElement.dataset.look || "dark");

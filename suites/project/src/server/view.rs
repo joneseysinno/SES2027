@@ -1,4 +1,4 @@
-//! A project and its client, told beside the pages of the project (ADR 0228),
+//! A project and its client, told beside the pages of the project (ADR 0229),
 //! and its tasks' link to it. The tasks themselves are the plan's to describe.
 
 use ses_ports::describe::{GraphPart, GraphSource, LinkDecl, NodeInfo, Tone};

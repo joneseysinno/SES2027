@@ -313,6 +313,7 @@ fn prefs_are_a_cbor_node_linked_to_the_person_and_survive_a_restart() {
             .set_prefs(person, want.clone(), ExpectVersion { version: Some(1) })
             .unwrap();
         assert_eq!(saved.version, 2);
+        assert_eq!(auth.prefs(person).unwrap().look, ses_ports::auth::Look::Light);
         let nodes = graph.list(spaces::PERSON_PREFS).unwrap();
         assert_eq!(nodes.len(), 1);
         let (node, bytes) = &nodes[0];

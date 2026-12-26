@@ -348,7 +348,7 @@ pub trait GraphSource: Send + Sync {
     /// Its part of `project`'s graph, as `p` may see it.
     fn part(&self, p: &Principal, project: NodeRef) -> SesResult<GraphPart>;
     /// Its nodes' links to the project itself. The editor shows one project,
-    /// so it leaves them out; [`Around`] tells them (ADR 0228).
+    /// so it leaves them out; [`Around`] tells them (ADR 0229).
     fn on_project(&self, _p: &Principal, _project: NodeRef) -> SesResult<Vec<Edge>> {
         Ok(Vec::new())
     }

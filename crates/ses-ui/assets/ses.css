@@ -1,4 +1,4 @@
-/* The look (ADR 0228). Two sets of the same names: light, and dark as the 3D
+/* The look (ADR 0229). Two sets of the same names: light, and dark as the 3D
    window is. `Look` (ses-desktop) puts `data-look` on the page; nothing else
    says a color. Paper stays light in both: a picture, a sheet, a print. */
 :root, .paper {
@@ -1172,7 +1172,7 @@ select.eng-box.choice:disabled { cursor: not-allowed; }
 .review-sheet .link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent-dark); cursor: pointer; text-align: left; }
 .review-sheet .link:hover { text-decoration: underline; }
 
-/* --- docks, rails, the wheel and the search (ADR 0187, 0228) --------------
+/* --- docks, rails, the wheel and the search (ADR 0187, 0229) --------------
    The 3D window and every page draw theirs with these. */
 svg.ic { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
 .dk-veil { position: absolute; inset: 0; z-index: 55; border: 0; padding: 0; background: var(--veil); cursor: default; }
@@ -1210,6 +1210,7 @@ svg.ic { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: ro
 .dk-find li button.on, .dk-find li button:hover { background: var(--hot-tint); }
 .dk-find li button:disabled { opacity: .45; }
 .dk-find li.none { padding: 10px; color: var(--muted); }
+.dk-wheel button:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
 /* Over a page: the wheel and the search (`ses_ui::Deck`). */
 .deck { position: fixed; inset: 0; z-index: 70; }
 .deck .dk-veil { z-index: 1; } .deck .dk-veil.clear { background: transparent; }
@@ -1266,6 +1267,8 @@ svg.ic { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: ro
   .main:has(.suite.rail) { padding: 12px 14px 12px 0; }
   .main:has(.suite.rail):has(> .beside) { padding-right: 64px; }
   .suite.rail { display: grid; grid-template-columns: 64px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 0; }
+  /* Home has the navigation beside it and no screens of its own. */
+  .suite.rail.docked:not(:has(.ribbon)) { grid-template-columns: 24px minmax(0, 1fr); }
   .suite.rail > * { grid-column: 2; }
   .suite.rail > .stage-slot { grid-row: 2; }
   .suite.rail > .rail-side { grid-column: 1; grid-row: 1 / -1; display: flex; flex-direction: column; align-items: center; min-height: 0; }

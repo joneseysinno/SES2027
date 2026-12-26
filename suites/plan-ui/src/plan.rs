@@ -74,7 +74,7 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
     let directory = use_directory();
     let mut view = use_signal(|| View::Board);
     let mut selected = use_signal(|| None::<NodeRef>);
-    ses_ui::use_picked(selected());
+    ses_ui::use_beside(selected());
     let mut department = use_signal(String::new);
     let mut only_mine = use_signal(|| false);
     let mut adding = use_signal(|| false);

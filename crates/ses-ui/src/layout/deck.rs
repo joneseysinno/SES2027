@@ -1,4 +1,4 @@
-//! The command wheel and the search over every page (ADR 0228), as over the
+//! The command wheel and the search over every page (ADR 0229), as over the
 //! 3D window (ADR 0187).
 //!
 //! A page says its commands once, in `Page { commands }`, and they show in
@@ -55,10 +55,13 @@ const commands = function () {
 };
 const places = function () {
   const had = new Set(), out = [];
-  document.querySelectorAll(".rail-side .ribbon-link, .beside .dk-rail button, .ribbon .ribbon-link, .sidebar a[href]").forEach(function (b) {
-    const r = read(b, false), n = r.name || b.title;
-    if (!n || had.has(n)) return;
-    had.add(n); r.name = n; out.push(r);
+  // The suite's own screens before the rest of the app.
+  [".rail-side .ribbon-link, .beside .dk-rail button, .ribbon .ribbon-link", ".sidebar a[href]:not(.brand)"].forEach(function (q) {
+    document.querySelectorAll(q).forEach(function (b) {
+      const r = read(b, false), n = r.name || b.title;
+      if (!n || had.has(n)) return;
+      had.add(n); r.name = n; out.push(r);
+    });
   });
   return out;
 };
