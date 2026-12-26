@@ -1883,7 +1883,7 @@ impl ses_ports::ProjectFiles for MemFiles {
         let mut k = self.kept.lock().unwrap();
         let doc = NodeRef::new(spaces::PERSON.id, 90_000 + k.len() as u128);
         k.push((doc, filename.into(), tags.to_vec(), bytes));
-        Ok(ses_ports::KeptFile { doc, filing: doc })
+        Ok(ses_ports::KeptFile { doc, edition: doc, filing: doc })
     }
     fn bytes(&self, _: &Principal, _: NodeRef, doc: NodeRef) -> ses_ports::SesResult<Vec<u8>> {
         self.kept.lock().unwrap().iter().find(|k| k.0 == doc).map(|k| k.3.clone()).ok_or_else(|| SesError::NotFound("no such file".into()))
@@ -3457,8 +3457,8 @@ fn a_drafted_floor_loads_what_it_bears_on_by_tributary_width() {
     assert!(z.recheck, "{z:?}");
 }
 
-/// ADR 0182: a partition under a floor takes nothing off the walls and beams
-/// that hold it until someone says it bears, and then only where it stands.
+/// ADR 0182, 0208: a partition under a floor takes nothing off the walls and
+/// beams that hold it until someone says it bears, and then only where it stands.
 #[test]
 fn a_partition_takes_no_load_off_what_holds_the_floor() {
     use ses_view::lvec::LVec3;
@@ -3492,7 +3492,7 @@ fn a_partition_takes_no_load_off_what_holds_the_floor() {
     // Half way to the outer walls, not to the partitions; and it says so.
     let (b, notes) = live(&beam);
     near(b, 192.0);
-    assert!(notes.iter().any(|n| n.contains("nobody said is bearing")), "{notes:?}");
+    assert!(notes.iter().any(|n| n.contains("nobody marked bearing")), "{notes:?}");
     near(live(&a).0, 99.0);
     // Verifying says an outer wall bears, and does not say so of a partition.
     let ask = |id: &str| {
@@ -3510,12 +3510,40 @@ fn a_partition_takes_no_load_off_what_holds_the_floor() {
     // Said to bear, the long one halves that side. The short one stands
     // under a part of the beam's length only, and the rest governs.
     let rev = w.draft.drawn_model(&dft, project).unwrap().revision;
-    w.draft.set_system(&dft, project, SetSystemRequest { revision: rev, things: vec![long, short], function: ses_ports::SystemFunction::bearing(), on: true }).unwrap();
+    w.draft.set_system(&dft, project, SetSystemRequest { revision: rev, things: vec![long.clone(), short.clone()], function: ses_ports::SystemFunction::bearing(), on: true }).unwrap();
     let (b, notes) = live(&beam);
     near(b, 144.0);
-    assert!(!notes.iter().any(|n| n.contains("nobody said")), "{notes:?}");
+    assert!(!notes.iter().any(|n| n.contains("nobody marked")), "{notes:?}");
     near(live(&a).0, 51.0);
     assert!(again().unwrap().contains("What it carries changed"));
+    // Joists that say which way they span go by the same rule: not marked,
+    // the long one takes nothing off the beam, and still sees its own share.
+    let floor = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/floor")).unwrap().id.clone();
+    let saved = w.draft.system().load(&dft, project).unwrap();
+    let mut model = saved.model.clone();
+    model.things.iter_mut().find(|t| t.id.as_str() == floor).unwrap().props.insert("span".into(), "x".into());
+    // They stand on a level, as what comes from a set does.
+    let root = model.things.iter().find(|t| t.kind.as_str() == crate::drawn::MODEL).unwrap().clone();
+    let mut level = ses_system::Thing::new(ses_system::ThingId::new("new:level"), crate::drawn::LEVEL, ses_system::Level::System);
+    level.parent = Some(root.id.clone());
+    level.place = Some(ses_system::Place { on: root.id.clone(), face: "top".into(), at: [ses_units::Length::from_quanta(0); 2], gap: ses_units::Length::from_quanta(0), turn: 0, flip: false, locked: false });
+    for t in model.things.iter_mut().filter(|t| t.parent.as_ref() == Some(&root.id)) {
+        t.place.as_mut().unwrap().on = level.id.clone();
+    }
+    model.things.push(level);
+    w.draft.system().save(&dft, project, saved.revision, saved.root.as_ref(), &model, &saved.flows).unwrap();
+    let unmark = |id: &str| {
+        let revision = w.draft.drawn_model(&dft, project).unwrap().revision;
+        w.draft.set_system(&dft, project, SetSystemRequest { revision, things: vec![id.into()], function: ses_ports::SystemFunction::bearing(), on: false }).unwrap()
+    };
+    unmark(&short);
+    near(live(&beam).0, 144.0);
+    unmark(&long);
+    let (b, notes) = live(&beam);
+    near(b, 192.0);
+    assert!(notes.iter().any(|n| n.contains("nobody marked bearing")), "{notes:?}");
+    near(live(&a).0, 99.0);
+    near(live(&long).0, 96.0);
 }
 
 /// Building criteria with a roof (15 psf dead, 40 psf snow) and a floor.

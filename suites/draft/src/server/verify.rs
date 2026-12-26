@@ -15,7 +15,8 @@ use ses_ports::{Edge, Endpoint, Marked, MemberCheck, NewEdge, NodeRef, Op, Princ
 use ses_system::{Model, Solved, Thing, ThingId};
 
 use super::DraftService;
-use crate::drawn::loads::{Area, Loads, Roofs, loads, over_opening, surely_bears};
+use crate::drawn::bearing::bearing_walls;
+use crate::drawn::loads::{Area, Loads, Roofs, loads, over_opening};
 use crate::drawn::{self, Sized, openings};
 use crate::dto::{DrawnDto, SizedDto, VerifiedDto, VerifyRequest};
 use crate::kinds;
@@ -387,7 +388,7 @@ impl DraftService {
         } else if is_wall(t) {
             let wood = !["concrete", "icf", "cmu", "masonry", "brick"].iter().any(|w| is(w));
             if systems.is_empty() {
-                said.push(format!("{name} may be a partition, so it is in no system and has no sheet: click Bearing or Lateral if it holds or braces something."));
+                said.push(format!("{name} is an inside wall that is not marked bearing, so it may be a partition: it is in no system and has no sheet. Click Bearing if it holds something up, or Lateral if it braces."));
             }
             if !wood && !systems.is_empty() {
                 said.push(format!("{name} is not wood framed: start its concrete sheet from Analysis."));
@@ -719,17 +720,16 @@ fn names<'a>(look: &Look<'_>, ids: impl Iterator<Item = &'a ThingId>) -> String 
     set.into_iter().collect::<Vec<_>>().join(", ")
 }
 
-/// The systems a thing is plainly part of. A wall that does not surely
-/// hold something up may be a partition or a shear wall, and one in the
-/// bearing system takes load off its neighbours (ADR 0182): that is the
-/// engineer's to say.
+/// The systems a thing is plainly part of. An inside wall may be a
+/// partition or a shear wall, and one in the bearing system takes load off
+/// its neighbours, so only an outside or a marked one goes there (ADR 0208).
 fn functions(look: &Look<'_>, t: &Thing) -> Vec<SystemFunction> {
     if !is_wall(t) {
         return vec![SystemFunction::bearing()];
     }
     let says = |k: &str| t.props.get(k).is_some_and(|v| v == "yes" || v == "true");
     let mut out = Vec::new();
-    if surely_bears(look.sub, &look.solved, &look.roofs, &t.id) || says("bearing") {
+    if bearing_walls(look.sub, &look.solved, &look.bearing).contains(&t.id) || says("bearing") {
         out.push(SystemFunction::bearing());
     }
     if says("shear") {
