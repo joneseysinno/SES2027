@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
-use ses_ui::{Button, PersonName, show, stamp, use_get};
+use ses_ui::{Button, PersonName, person_name, show, stamp, use_directory, use_get};
 use suite_library::client;
 use suite_library::markup::{MarkDto, MarkEdit, MarkVersion};
 use suite_library::symbol::Symbols;
@@ -25,12 +25,13 @@ pub(super) fn History(mark: MarkDto, known: Symbols, filing: NodeRef, page: u32,
 #[component]
 fn Versions(mark: MarkDto, known: Symbols, filing: NodeRef, page: u32, can_change: bool, on_edit: EventHandler<MarkEdit>) -> Element {
     let id = mark.id;
+    let directory = use_directory();
     let versions = use_get::<Vec<MarkVersion>>(move || client::mark_history(filing, page, id));
     show(versions, |all| {
         rsx! {
             for (i, v) in all.iter().enumerate().rev() {
                 div { key: "{i}", class: "sh-was",
-                    p { PersonName { id: v.by } " " {v.did(i.checked_sub(1).map(|b| &all[b]), &known)} }
+                    p { PersonName { id: v.by } " " {v.did(i.checked_sub(1).map(|b| &all[b]), &known, &|p| person_name(&directory, p))} }
                     p { class: "muted", "{stamp(v.at_ms)}" }
                     if can_change && !v.removed && v.shape != mark.shape {
                         Button { small: true,
