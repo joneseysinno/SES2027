@@ -425,6 +425,50 @@ pub struct UseDto {
     pub other: bool,
 }
 
+/// What a submittal of a project would hold.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubmittalDto {
+    pub rows: Vec<SubmittalRow>,
+    /// The caller may put it in the project's files.
+    pub can_work: bool,
+}
+
+/// A product the calculations use, and the pages of its maker's document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubmittalRow {
+    /// Names the row in [`SubmittalAsk::leave`].
+    pub key: String,
+    /// Blank when the calculations name no model.
+    pub product: String,
+    /// The calculations, by their names.
+    pub used: Vec<String>,
+    /// One of them.
+    pub sheet: NodeRef,
+    pub cite: ses_ports::cite::Cite,
+    /// The project's file. `None` when the row cannot be in the submittal.
+    pub filing: Option<NodeRef>,
+    /// Its title and edition.
+    pub source: String,
+    /// The pages of the PDF, from 1.
+    pub pages: Vec<u32>,
+    /// Why it cannot be in, or what to look at.
+    pub note: String,
+}
+
+/// Which submittal to make.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubmittalAsk {
+    /// Keys of the rows to leave out, a line each.
+    #[serde(default)]
+    pub leave: String,
+    /// Every page a calculation names, not only the one with the product.
+    #[serde(default)]
+    pub all: bool,
+    /// Today, where the person is: `2026-12-26`.
+    #[serde(default)]
+    pub date: String,
+}
+
 /// Choose the product a thing is sized from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetSizing {

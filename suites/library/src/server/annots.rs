@@ -4,11 +4,13 @@
 //! The filed PDF is never changed. What is made here is a copy with a new
 //! end: every byte of the original comes first.
 
+mod bind;
 mod read;
 mod write;
 
 use lopdf::{Dictionary, Document, IncrementalDocument, Object, ObjectId};
 
+pub(super) use bind::{Binder, Cover, Entry};
 pub(super) use read::{OnPage, read};
 pub(super) use write::{Mark, group};
 
@@ -19,7 +21,7 @@ const OWN: &str = "SESMark";
 pub(super) fn open(bytes: &[u8]) -> Result<Document, String> {
     let doc = Document::load_mem(bytes).map_err(|_| "The PDF could not be opened.".to_string())?;
     if doc.is_encrypted() {
-        return Err("The PDF is locked, so the marks in it cannot be read.".into());
+        return Err("The PDF is locked, so SES cannot read what is in it.".into());
     }
     Ok(doc)
 }

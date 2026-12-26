@@ -14,7 +14,7 @@ use crate::filetype;
 
 /// The documents this edition is, or the parts of them. Its own name says it
 /// best: a title such as `ESR-1153` is every edition's.
-fn holds(title: &str, edition: &EditionDto) -> Vec<Cite> {
+pub(super) fn holds(title: &str, edition: &EditionDto) -> Vec<Cite> {
     let own = named(&edition.name);
     if own.is_empty() {
         return named(&format!("{title}\n{}", edition.filename));
@@ -44,22 +44,40 @@ fn ahead(reading: &Reading, part: Option<&Cite>) -> Option<i64> {
     (votes >= 3 && votes * 3 >= reading.words.len()).then_some(by)
 }
 
-/// The page of the PDF for a printed one. Of several, the first that names
-/// the model. 0 when nothing tells.
-fn pdf_page(reading: &Reading, part: Option<&Cite>, cite: &Cite, model: &str) -> u32 {
+/// Where a cited document is in one PDF.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Found {
+    /// The pages it names, first and last, as the PDF counts them.
+    pub span: Option<(u32, u32)>,
+    /// The first of them, or of the whole PDF, that names the model.
+    pub naming: Option<u32>,
+    /// The PDF tells its printed numbers. Else the span is as counted.
+    pub sure: bool,
+}
+
+impl Found {
+    /// The page to open. 0 when nothing tells.
+    fn page(&self) -> u32 {
+        self.naming.or(self.span.map(|(from, _)| from)).unwrap_or(0)
+    }
+}
+
+/// Find a printed page in a PDF, and there the model.
+pub(super) fn find(reading: &Reading, part: Option<&Cite>, cite: &Cite, model: &str) -> Found {
     // `IUS2.56/9.5` in full, or else what begins like it.
     let whole: Vec<String> = words::words(model).map(|(_, w)| w).collect();
     let begins = &whole[..whole.len().min(1)];
     let last = reading.pages.max(1) as i64;
     let names = |at: i64, asked: &[String]| reading.words.get(at as usize - 1).is_some_and(|p| words::find(&p.words, asked).is_some_and(|hit| hit.together));
-    let naming = |pages: RangeInclusive<i64>| pages.clone().find(|at| names(*at, &whole)).or_else(|| pages.clone().find(|at| names(*at, begins)));
-    let page = cite.pages().map(|(from, to)| {
-        let by = ahead(reading, part).unwrap_or(0);
-        let at = |n: i64| (n + by).clamp(1, last);
-        let first = at(from);
-        naming(first..=at(to)).unwrap_or(first)
-    });
-    page.or_else(|| naming(1..=last)).unwrap_or(0) as u32
+    let naming = |pages: RangeInclusive<i64>| pages.clone().find(|at| names(*at, &whole)).or_else(|| pages.clone().find(|at| names(*at, begins))).map(|at| at as u32);
+    let by = ahead(reading, part);
+    match cite.pages() {
+        Some((from, to)) => {
+            let at = |n: i64| (n + by.unwrap_or(0)).clamp(1, last);
+            Found { span: Some((at(from) as u32, at(to) as u32)), naming: naming(at(from)..=at(to)), sure: by.is_some() }
+        }
+        None => Found { span: None, naming: naming(1..=last), sure: true },
+    }
 }
 
 impl LibraryService {
@@ -79,7 +97,7 @@ impl LibraryService {
             let page = match self.reading_of(&file.edition.sha256)? {
                 Some(reading) if file.edition.media == filetype::PDF => {
                     let parts = holds(&file.doc.title, &file.edition);
-                    pdf_page(&reading, parts.iter().find(|c| c.meets(&cite)), &cite, &model)
+                    find(&reading, parts.iter().find(|c| c.meets(&cite)), &cite, &model).page()
                 }
                 _ => 0,
             };
@@ -165,7 +183,7 @@ mod tests {
         let catalog = catalog();
         assert_eq!(ahead(&catalog, None), Some(4));
         let of = |page: &str| Cite { code: "C-C-2026".into(), page: page.into() };
-        let pdf_page = |reading: &Reading, page: &str, model: &str| pdf_page(reading, None, &of(page), model);
+        let pdf_page = |reading: &Reading, page: &str, model: &str| find(reading, None, &of(page), model).page();
         assert_eq!(pdf_page(&catalog, "7", ""), 11);
         assert_eq!(pdf_page(&catalog, "20-25", "LUS28"), 27, "the one that names the model");
         assert_eq!(pdf_page(&catalog, "20-25", "LUS2.56/9.5"), 28, "not the one that has its numbers apart");
@@ -176,7 +194,7 @@ mod tests {
         let scan = Reading { pages: 9, words: vec![PageWords::default(); 9], ..Default::default() };
         assert_eq!(pdf_page(&scan, "7", "LUS28"), 7, "nothing to go by but the number");
         let part = Reading { pages: 5, words: vec![PageWords::default(); 5], ..Default::default() };
-        assert_eq!(super::pdf_page(&part, Some(&of("114-118")), &of("116"), ""), 3);
-        assert_eq!(super::pdf_page(&part, Some(&of("114-118")), &of("118-123"), ""), 5);
+        assert_eq!(find(&part, Some(&of("114-118")), &of("116"), "").page(), 3);
+        assert_eq!(find(&part, Some(&of("114-118")), &of("118-123"), "").page(), 5);
     }
 }
