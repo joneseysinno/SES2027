@@ -1,11 +1,9 @@
-//! Building parts: the building as connected parts (or simple plan
+//! Building sizes: the building as connected parts (or simple plan
 //! blocks), the roof steps found between them, and drawings (plan, two
 //! elevations, a section at each step) that follow the numbers.
 //!
-//! Since ADR 0047 this is a Drafting page (`/projects/:id/drafting/parts`):
-//! geometry is drawn there, and the engineering side's criteria page is
-//! Building criteria, which only reads it back. The old engineering id
-//! (`building_geometry`) still opens it.
+//! The 3D model fills them in when asked (ADR 0218); they can be typed too.
+//! Wind, snow and seismic read them (ADR 0210).
 
 use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
@@ -99,13 +97,6 @@ fn picked_block(path: &str) -> Option<usize> {
         .ok()
 }
 
-/// The parts editor as a Drafting page.
-#[component]
-pub fn BuildingPartsPage(id: ReadSignal<String>) -> Element {
-    let _ = id;
-    rsx! { GeometryCriteriaWorkbench {} }
-}
-
 #[component]
 pub fn GeometryCriteriaWorkbench() -> Element {
     let scope = use_project_scope();
@@ -136,7 +127,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
         style { {SHEET_CSS} }
         style { {GEOMETRY_CSS} }
         Page {
-            title: "Building parts",
+            title: "Building sizes",
             subtitle: Some("The building as connected parts, the roof steps they make, and drawings. Project-wide criteria are on Building criteria.".into()),
             commands: status_commands(save),
             notices: rsx! {
@@ -146,6 +137,9 @@ pub fn GeometryCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
+            if !save.project_id().is_empty() {
+                super::model_sizes::ModelSizes { key: "{save.project_id()}", project: save.project_id(), save, generation }
+            }
             PartsEditor { save, generation, problems: sheet.as_ref().map(|s| s.problems.clone()).unwrap_or_default() }
             if !outline.is_empty() {
                 details { class: "parts-list",
@@ -187,7 +181,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                         class: if picked_i == Some(i) { "block-card picked" } else { "block-card" },
                         Inputs {
                             EngineerInput {
-                                label: format!("Name ({})", b.id),
+                                label: "Name",
                                 text: b.name.clone(),
                                 on_text: move |v: String| edit_block(save, generation, i, |b| b.name = v),
                             }

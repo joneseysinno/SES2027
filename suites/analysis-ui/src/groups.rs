@@ -58,8 +58,7 @@ const PLACES: &[(&str, SheetGroup, bool)] = &[
         SheetGroup::DesignCriteria,
         true,
     ),
-    // Building parts are edited under Drafting now; the old id still opens them.
-    (ses_criteria::GEOMETRY_ID, SheetGroup::DesignCriteria, false),
+    (ses_criteria::GEOMETRY_ID, SheetGroup::DesignCriteria, true),
     (ses_criteria::SNOW_ID, SheetGroup::DesignCriteria, true),
     (
         ses_criteria::SEISMIC_BUILDING_ID,

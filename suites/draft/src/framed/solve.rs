@@ -74,14 +74,6 @@ impl Member {
             [a0, self.start, a1, self.end]
         }
     }
-    /// Plan envelope [x0, y0, x1, y1].
-    pub fn envelope(&self) -> [f64; 4] {
-        if self.run == 0 {
-            [self.start, self.lo(), self.end, self.hi()]
-        } else {
-            [self.lo(), self.start, self.hi(), self.end]
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -94,15 +86,15 @@ pub struct Flag {
 /// their framing) and every element.
 #[derive(Clone, Debug, Default)]
 pub struct Solved {
-    /// The building as placed, floor depths updated from their elements.
-    pub structure: Structure,
     pub parts: PartsResolved,
     pub members: BTreeMap<String, Member>,
     pub flags: Vec<Flag>,
     /// Floor depth derived from its elements, ft.
+    #[cfg(test)]
     pub depths: BTreeMap<String, f64>,
 }
 
+#[cfg(test)]
 impl Solved {
     pub fn flags_for(&self, node: &str) -> Vec<&Flag> {
         self.flags.iter().filter(|f| f.node == node).collect()
@@ -139,6 +131,7 @@ impl Tree {
         for _ in 0..(2 + s.parts.len()) {
             let parts = st.resolve();
             let (members, flags) = self.place_members(&st, &parts);
+            #[cfg(test)]
             let mut depths = BTreeMap::new();
             let mut changed = false;
             for p in &mut st.parts {
@@ -161,6 +154,7 @@ impl Tree {
                     continue;
                 }
                 let depth = round6(top - at.bottom);
+                #[cfg(test)]
                 depths.insert(p.id.clone(), depth);
                 if (depth - *thickness_ft).abs() > 1e-9 {
                     *thickness_ft = depth;
@@ -168,10 +162,10 @@ impl Tree {
                 }
             }
             last = Solved {
-                structure: st.clone(),
                 parts,
                 members,
                 flags,
+                #[cfg(test)]
                 depths,
             };
             if !changed {
@@ -720,7 +714,7 @@ impl Tree {
         }
     }
 
-    pub fn label_of<'a>(&'a self, id: &'a str, s: &'a Structure) -> &'a str {
+    fn label_of<'a>(&'a self, id: &'a str, s: &'a Structure) -> &'a str {
         if let Some(n) = self.node(id) {
             return n.label();
         }

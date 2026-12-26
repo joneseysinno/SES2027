@@ -946,6 +946,32 @@ mod markup {
         assert!(w.library.mark_history(&ada, f, 2, mark).is_err());
     }
 
+    #[tokio::test]
+    async fn only_people_on_the_project_see_who_is_there() {
+        use crate::live::{Doing, Seat};
+        let w = world();
+        let (ada, bea, f) = job(&w);
+        let first = w.library.filing(&ada, f).unwrap().edition.id;
+        let mark = add(1, 0.0).mark;
+        let now = Seat { seat: 7, page: 1, at: Some([5.0, 6.0]), doing: Some(Doing::Move { mark, by: [1.0, 0.0] }), ..Default::default() };
+        w.library.say_live(&ada, f, first, now.clone()).unwrap();
+        let seen = w.library.hear_live(&bea, f, first, 1, 0).await;
+        assert_eq!((seen.here[0].person, &seen.here[0].now), (ada.person, &now));
+
+        let eve = person(&w, "eve", &[Role::Engineer]);
+        assert!(w.library.may_hear(&eve, f, first).is_err());
+        assert!(w.library.say_live(&eve, f, first, now.clone()).is_err());
+        let far = Seat { at: Some([f64::NAN, 0.0]), ..now };
+        assert!(w.library.say_live(&ada, f, first, far).is_err());
+        assert_eq!(w.library.marks(&ada, f, None, 1).unwrap().revision, 0, "nothing is stored");
+
+        // Someone at another edition looks at other sheets.
+        let second = w.library.save_edition(&ada, f, &new_edition("Rev B"), b"%PDF-1.5 rev b".to_vec()).unwrap().edition.id;
+        assert!(w.library.hear_live(&bea, f, second, 1, 0).await.here.is_empty());
+        assert_eq!(w.library.hear_live(&bea, f, first, 1, 0).await.here.len(), 1);
+        assert!(w.library.may_hear(&bea, f, mark).is_err(), "not an edition of this file");
+    }
+
     #[test]
     fn one_refusal_does_not_stop_the_rest() {
         let w = world();
