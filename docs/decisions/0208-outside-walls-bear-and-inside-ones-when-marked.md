@@ -11,6 +11,7 @@ Replaces the bearing rule of 0182; its other parts stand.
 
 - **Every outside wall bears. An inside wall bears when it is marked:** it is in the bearing system (the Bearing button). For a wall drawn from a set, the Bearing tick on the PDF check decides, or the bearing system.
 - **An outside wall** has no other wall of its storey in front of one of its faces, for at least half its length (`drawn/bearing.rs`).
+- A foundation wall is never a partition: it bears when a floor or a roof is on it, or as its set says.
 - One list, `bearing_walls`, is used by the loads in the 3D window, by framing with a span there, by the structural sheets, and by Verify.
 - An inside wall nobody marked still gets its own share of load, but takes none off the others, and the loads say so. On a sheet it is not drawn as bearing. Framing with nothing bearing under it gets a CHECK note there.
 - Verify puts outside and marked walls in the bearing system. For another wall it says to click Bearing or Lateral.

@@ -1,21 +1,19 @@
 //! Which walls of the 3D window hold up what is on them (ADR 0208): every
 //! outside wall, and an inside wall when it is marked bearing. Any other
-//! inside wall may be a partition.
+//! inside wall may be a partition. A foundation wall never is one: it bears
+//! when a floor or a roof is on it.
 
 use std::collections::BTreeSet;
 
-use ses_system::{Model, Solved, Thing, ThingId};
+use ses_system::{Meaning, Model, Solved, Thing, ThingId};
 use ses_units::length::Q_PER_IN;
 
 use super::world_box;
 use crate::scan::model::{SAID, Said};
+use crate::scan::takedown::any_wall;
 
 /// How closely a wall's length is looked at, in.
 const STEP_IN: f64 = 12.0;
-
-fn is_wall(t: &Thing) -> bool {
-    t.kind.as_str().starts_with("wall")
-}
 
 /// The walls that bear. `marked`: what is in the bearing system. Of a wall
 /// drawn from a set, what was checked there says whether it bears, outside
@@ -28,10 +26,13 @@ pub fn bearing_walls(sub: &Model, solved: &Solved, marked: &BTreeSet<ThingId>) -
         .map(|(i, t)| {
             let (pose, body) = (solved.poses.get(i)?, solved.bodies.get(i)?);
             let (lo, hi) = world_box(pose, [0.0; 3], body.sizes().map(|l| l.quanta() as f64));
-            is_wall(t).then_some([lo, hi])
+            any_wall(t).then_some([lo, hi])
         })
         .collect();
-    let bears = |i: usize, t: &Thing| marked.contains(&t.id) || Said::of(t, SAID).map_or_else(|| outside(&boxes, i), |s| s.is("bearing"));
+    let area = |t: &Thing| t.kind.as_str().starts_with("floor") || t.kind.as_str().starts_with("roof");
+    let loaded: BTreeSet<&ThingId> = sub.things.iter().filter(|t| area(t)).flat_map(|t| &t.rels).filter(|r| r.meaning == Meaning::BearsOn).map(|r| &r.to).collect();
+    let drawn = |i: usize, t: &Thing| if t.kind.as_str().starts_with("wall") { outside(&boxes, i) } else { loaded.contains(&t.id) };
+    let bears = |i: usize, t: &Thing| marked.contains(&t.id) || Said::of(t, SAID).map_or_else(|| drawn(i, t), |s| s.is("bearing"));
     sub.things.iter().enumerate().filter(|(i, t)| boxes[*i].is_some() && bears(*i, t)).map(|(_, t)| t.id.clone()).collect()
 }
 
@@ -59,6 +60,32 @@ fn outside(boxes: &[Option<[[f64; 3]; 2]>], i: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ses_system::{Body, Constraint, Level, Pose};
+    use ses_units::Length;
+
+    /// A basement: concrete walls round it, a framed partition in it.
+    #[test]
+    fn foundation_walls_bear_and_shut_a_partition_in() {
+        let mut model = Model::default();
+        let mut poses = Vec::new();
+        let mut put = |id: &str, kind: &str, at: [f64; 4]| {
+            let mut t = Thing::new(id, kind, Level::Element);
+            t.body = Body::new_box(Length::from_ft_f64(at[2] - at[0]), Length::from_ft_f64(at[3] - at[1]), Length::from_ft_f64(9.0));
+            model.things.push(t);
+            poses.push(Pose { pos: [at[0], at[1], 0.0].map(|v| (v * 12.0) as i64 * Q_PER_IN), ..Pose::START });
+        };
+        put("north", "support/stem-wall", [0.0, 20.0, 30.0, 21.0]);
+        put("south", "support/stem-wall", [0.0, 0.0, 30.0, 1.0]);
+        put("partition", "wall", [0.0, 10.0, 30.0, 11.0]);
+        put("set", "support/stem-wall", [0.0, 1.0, 1.0, 20.0]);
+        put("floor", "floor", [0.0, 0.0, 30.0, 21.0]);
+        let on = |to: &str| Constraint { meaning: Meaning::BearsOn, own_face: "bottom".into(), to: ThingId::new(to), face: "top".into(), offset: Length::from_quanta(0), locked: false, said: Default::default() };
+        model.things[4].rels = vec![on("north"), on("partition")];
+        model.things[3].props.insert(SAID.into(), serde_json::to_string(&Said { kind: "support/stem-wall".into(), props: [("bearing".to_string(), "true".to_string())].into(), ..Said::default() }).unwrap());
+        let solved = Solved { bodies: model.things.iter().map(|t| t.body.clone()).collect(), poses, flags: Vec::new() };
+        let found: Vec<String> = bearing_walls(&model, &solved, &BTreeSet::new()).iter().map(|t| t.to_string()).collect();
+        assert_eq!(found, ["north", "set"]);
+    }
 
     /// A wall 9 ft high: x and y of its low and high corners, ft.
     fn wall(at: [f64; 4], z: f64) -> Option<[[f64; 3]; 2]> {
