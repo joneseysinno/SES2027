@@ -283,7 +283,7 @@ pub fn BuildingCriteriaWorkbench() -> Element {
                                     label: b.label,
                                     choice: Some((b.now)(&c.materials.wood)),
                                     choices: b.options.clone(),
-                                    summary: b.summary,
+                                    summary: "{b.summary} Changing it checks every sheet that follows the project's wood again.",
                                     refs: vec![b.cite.clone()],
                                     uses: save.uses_choice(&p::wood(b.field), &b.options),
                                     on_choice: move |v: String| {
