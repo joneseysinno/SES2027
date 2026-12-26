@@ -1,6 +1,8 @@
 //! Running a review over a set (ADR 0228): what is said about a mark, where
 //! it stands and whose it is, and the list of marks with its filters.
 
+use std::collections::BTreeMap;
+
 use dioxus::prelude::*;
 use ses_ports::{NodeRef, spaces};
 use ses_ui::{Button, Choice, ChoiceEntry, Directory, PersonName, TextEntry, person_name, stamp, use_directory, use_principal};
@@ -147,21 +149,27 @@ pub(super) fn Row(row: ReviewRow, by: String, on: bool, whole: bool, onclick: Ev
     }
 }
 
+/// Replies begun and not sent, by mark: looking at another mark in between
+/// loses nothing.
+pub(super) type Begun = Signal<BTreeMap<NodeRef, String>>;
+
 /// What is said about a mark, where it stands and who should deal with it.
 #[component]
-pub(super) fn Talk(mark: MarkDto, team: Vec<NodeRef>, can_change: bool, on_change: EventHandler<What>) -> Element {
+pub(super) fn Talk(mark: MarkDto, team: Vec<NodeRef>, can_change: bool, begun: Begun, on_change: EventHandler<What>) -> Element {
     let directory = use_directory();
-    let mut typed = use_signal(String::new);
+    let mut begun = begun;
+    let id = mark.id;
+    let typed = begun.read().get(&id).cloned().unwrap_or_default();
     let mut people = vec![Choice::new("", "Nobody")];
     // Someone who left the project stays named until it goes to another.
     let gone = mark.assigned.filter(|p| !team.contains(p));
     people.extend(team.iter().chain(&gone).map(|p| Choice::new(p.to_string(), person_name(&directory, p))));
     let edit = move |e: MarkEdit| on_change.call(What::Edit(e));
     let send = move |_| {
-        let text = typed.peek().trim().to_string();
+        let text = begun.peek().get(&id).map(|t| t.trim().to_string()).unwrap_or_default();
         if !text.is_empty() {
             on_change.call(What::Reply { id: NodeRef::new(spaces::SHEET_REPLY.id, rand::random()), text });
-            typed.set(String::new());
+            begun.write().remove(&id);
         }
     };
     rsx! {
@@ -193,8 +201,8 @@ pub(super) fn Talk(mark: MarkDto, team: Vec<NodeRef>, can_change: bool, on_chang
         }
         if can_change {
             div { class: "sh-answer",
-                TextEntry { text: typed(), placeholder: "Reply", multiline: true, on_text: move |t: String| typed.set(t) }
-                Button { small: true, disabled: typed.read().trim().is_empty(), onclick: send, "Reply" }
+                TextEntry { text: typed.clone(), placeholder: "Reply", multiline: true, on_text: move |t: String| { begun.write().insert(id, t); } }
+                Button { small: true, disabled: typed.trim().is_empty(), onclick: send, "Reply" }
             }
         }
     }

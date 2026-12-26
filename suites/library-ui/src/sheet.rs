@@ -36,7 +36,7 @@ use history::{History, Removed};
 use in_pdf::{InPdfBar, SaveMarked};
 use live::{OthersBar, use_together};
 use maker::{Draft, Maker};
-use review::{Filter, Filters, Row, Talk, drawn_by};
+use review::{Begun, Filter, Filters, Row, Talk, drawn_by};
 use symbols::{Palette, Values};
 use scale::{Calibrate, ScalePanel, scales_doc};
 
@@ -301,6 +301,7 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
     });
     let set: Review = set.read().as_ref().and_then(|r| r.as_ref().ok()).cloned().unwrap_or_default();
     let filter = use_signal(Filter::default);
+    let begun: Begun = use_signal(Default::default);
     // A mark on another sheet to go to, once that sheet has its marks.
     let mut go = use_signal(|| None::<NodeRef>);
     // The symbol being made, over the sheet.
@@ -540,6 +541,8 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
         let id = *go.peek();
         if on && there && let Some(id) = id {
             js("show", &[id.to_string().into()]);
+            // The list is far below what it opens.
+            document::eval("setTimeout(() => { const h = document.querySelector('.sh-side .sh-open'); if (h) h.scrollIntoView({ block: 'start' }); }, 60);");
             go.set(None);
         }
     }));
@@ -620,7 +623,7 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
                         Palette { tool, kept: kept.clone(), refused: refused(), on_make: move |d| making.set(Some(d)), on_pick: move |()| { picked.set(None); refused.set(None); } }
                     }
                     if let Some(m) = open {
-                        MarkPanel { key: "{m.id}", mark: m.clone(), known: known.clone(), problem: drawn.iter().find(|d| d.id == m.id.to_string()).and_then(|d| d.problem.clone()), filing, page: n, can_change: can_work, team: set.team.clone(),
+                        MarkPanel { key: "{m.id}", mark: m.clone(), known: known.clone(), problem: drawn.iter().find(|d| d.id == m.id.to_string()).and_then(|d| d.problem.clone()), filing, page: n, can_change: can_work, team: set.team.clone(), begun,
                             on_talk: move |what: What| act.call(Act::Change(n, Change { mark: m.id, what })),
                             on_edit: { let known = known.clone(); move |e: MarkEdit| {
                                 // The next one starts from what this one says.
@@ -706,7 +709,7 @@ fn SavedChip() -> Element {
 }
 
 #[component]
-fn MarkPanel(mark: MarkDto, known: Symbols, problem: Option<String>, filing: NodeRef, page: u32, can_change: bool, team: Vec<NodeRef>, on_edit: EventHandler<MarkEdit>, on_talk: EventHandler<What>, on_remove: EventHandler<()>) -> Element {
+fn MarkPanel(mark: MarkDto, known: Symbols, problem: Option<String>, filing: NodeRef, page: u32, can_change: bool, team: Vec<NodeRef>, begun: Begun, on_edit: EventHandler<MarkEdit>, on_talk: EventHandler<What>, on_remove: EventHandler<()>) -> Element {
     let mut typed = use_signal(|| None::<String>);
     let mut keys = use_signal(|| 0u32);
     // Hand over what was typed: after a pause, on leaving the box, and when
@@ -719,7 +722,7 @@ fn MarkPanel(mark: MarkDto, known: Symbols, problem: Option<String>, filing: Nod
     use_drop(move || hand_over.call(()));
     let says = typed().unwrap_or_else(|| mark.shape.text.clone());
     rsx! {
-        h4 { "{mark.shape.title(&known)}" }
+        h4 { class: "sh-open", "{mark.shape.title(&known)}" }
         div { class: "sh-box",
             if let Some(came) = &mark.came {
                 p { class: "muted", "Drawn by {in_pdf::drew(came)} · {stamp(mark.made_ms)}. Brought in from the PDF by " PersonName { id: mark.author } "." }
@@ -757,7 +760,7 @@ fn MarkPanel(mark: MarkDto, known: Symbols, problem: Option<String>, filing: Nod
             } else if !mark.shape.text.is_empty() {
                 p { "{mark.shape.text}" }
             }
-            Talk { mark: mark.clone(), team, can_change, on_change: on_talk }
+            Talk { mark: mark.clone(), team, can_change, begun, on_change: on_talk }
             History { mark: mark.clone(), known, filing, page, can_change, on_edit }
         }
     }
