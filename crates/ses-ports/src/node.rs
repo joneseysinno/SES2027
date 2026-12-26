@@ -469,6 +469,12 @@ pub mod spaces {
     // A file someone offers to the shared library, and what a keeper
     // answered (ADR 0203). Allocated.
     pub const LIBRARY_OFFER: SpaceDecl = SpaceDecl::new(92, "library_offer");
+
+    // An engineering symbol someone made (ADR 0220). The screen picks the
+    // random id. `symbol.by` and `symbol.last` (symbol, person), and `symbol.for` (symbol,
+    // project) when it is kept for one project. Never deleted: placed
+    // symbols name the version they were made from.
+    pub const SHEET_SYMBOL: SpaceDecl = SpaceDecl::new(94, "sheet_symbol");
 }
 
 #[cfg(test)]

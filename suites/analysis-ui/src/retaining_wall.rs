@@ -318,6 +318,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     note: "Each example starts with the designer's sizes, so it passes as entered.".to_string(),
                     Commands {
                         Button { onclick: move |_| { inp.set(Inputs::foundation_example().with_optimized_sizes()); bump_generation(generation); }, "Foundation wall, 4 ft" }
+                        Button { onclick: move |_| { inp.set(Inputs::both_sides_example().with_optimized_sizes()); bump_generation(generation); }, "Foundation wall, soil both sides" }
                         Button { onclick: move |_| { inp.set(Inputs::house_basement_example().with_optimized_sizes()); bump_generation(generation); }, "House basement wall, 8 ft" }
                         Button { onclick: move |_| { inp.set(Inputs::cantilever_example().with_optimized_sizes()); bump_generation(generation); }, "Retaining wall, 12 ft" }
                         Button { onclick: move |_| { inp.set(Inputs::basement_open_example().with_optimized_sizes()); bump_generation(generation); }, "Basement wall open above" }

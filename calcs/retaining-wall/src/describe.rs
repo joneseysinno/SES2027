@@ -214,7 +214,7 @@ pub fn schema() -> Schema {
         .drives(&[SHEAR, MOMENT, OVERTURNING]),
         InputSpec::new(
             "/cant/toe_soil",
-            "Soil over the toe",
+            "Soil height on the other side",
             "geometry",
             Kind::range(Dim::Length, "ft", Some(0.0), Some(10.0)),
         )
@@ -222,6 +222,10 @@ pub fn schema() -> Schema {
         .when(cantilever())
         .sketch("hs")
         .drives(&[SLIDING, BEARING]),
+        InputSpec::new("/cant/both_sides", "Filled on both sides", "geometry", Kind::Toggle)
+            .when(cantilever())
+            .help("The soil on the other side pushes back. Off: it is weight on the footing only, as while one side is being filled.")
+            .drives(ALL),
         InputSpec::new(
             "/cant/slope",
             "Backfill slope",
@@ -658,6 +662,9 @@ pub fn sketch(i: &Inputs) -> Sketch {
         s.warnings
             .push("The retained height is above the top of the stem.".into());
     }
+    if cant && i.cant.both_sides && i.cant.toe_soil > hb + 1e-9 {
+        s.warnings.push("The soil on the other side is higher than the backfill: enter the higher side as the backfill.".into());
+    }
     let (x0, x1) = (toe, toe + t); // exposed face, soil face
     let size = h.max(b);
     let off = size * 0.07;
@@ -893,12 +900,12 @@ pub fn views(i: &Inputs) -> Vec<View> {
         View { id: "loads".into(), title: "Loads on the wall and the backfill".into(), sketch: sketch(i).in_units(Unit::Feet).tinted("wind", Load::Wind).without(&["H", "t", "hb", "B", "heel", "tf", "hs", "beta"]) },
         View { id: "section".into(), title: "Section and loads".into(), sketch: sketch(i).in_units(Unit::Feet).tinted("wind", Load::Wind) },
         View { id: "supports".into(), title: "How the stem is held".into(), sketch: supports(i) },
-        View { id: "pressure".into(), title: "Static earth pressure on the retained height".into(), sketch: pressure(i).tinted("triangle", Load::Earth) },
+        View { id: "pressure".into(), title: "Static earth pressure on the retained height".into(), sketch: pressure(i).tinted("triangle", Load::Earth).tinted("back", Load::Earth) },
         View { id: "seismic".into(), title: "Seismic earth pressure added to the static".into(), sketch: seismic(i).tinted("triangle", Load::Earth).tinted("increment", Load::Seismic).tinted("kh", Load::Seismic) },
         View { id: "bars".into(), title: "Stem bars (plan of a 1 ft strip)".into(), sketch: stem_bars(&with_picked_bars(i)) },
     ];
     if i.kind == WallType::Cantilever {
-        v.push(View { id: "stability".into(), title: "Forces for overturning and sliding".into(), sketch: stability(i).tinted("pa", Load::Earth).tinted("passive", Load::Reaction).tinted("friction", Load::Reaction).tinted("wind", Load::Wind) });
+        v.push(View { id: "stability".into(), title: "Forces for overturning and sliding".into(), sketch: stability(i).tinted("pa", Load::Earth).tinted("pb", Load::Earth).tinted("passive", Load::Reaction).tinted("friction", Load::Reaction).tinted("wind", Load::Wind) });
     }
     v
 }
@@ -965,6 +972,23 @@ fn pressure(i: &Inputs) -> Sketch {
         Item::Dim { id: "hb".into(), a: [0.0, 0.0], b: [0.0, hb], offset: 0.12 * h, text: format!("retained {}", ft_in(hb)), input: Some("/wall/backfill".into()) },
         note("p", [w + 0.03 * h, 0.03 * h], format!("{} psf", p.round()), ts, Anchor::Start),
     ];
+    if crate::cantilever::pushes_back(i) {
+        let hs = i.cant.toe_soil.min(h);
+        let (x, wb) = (-0.06 * h, w * (hs / hb).min(1.0));
+        items.push(Item::Region { id: "back".into(), points: vec![[x, hs], [x, 0.0], [x - wb, 0.0]], fill: Fill::Diagram });
+        items.push(note("pb", [x - wb - 0.03 * h, 0.03 * h], format!("{} psf", (efp * hs).round()), ts, Anchor::End));
+        items.push(Item::Dim { id: "hs".into(), a: [x - wb - 0.2 * h, 0.0], b: [x - wb - 0.2 * h, hs], offset: 0.12 * h, text: format!("other side {}", ft_in(hs)), input: Some("/cant/toe_soil".into()) });
+        // Each height beside its own side, clear of the pressures.
+        for it in &mut items {
+            if let Item::Dim { id, a, b, offset, .. } = it
+                && id.as_str() == "hb"
+            {
+                // Dimension lines stand to the left of their direction.
+                (*a, *b) = ([w + 0.2 * h, hb], [w + 0.2 * h, 0.0]);
+                *offset = 0.12 * h;
+            }
+        }
+    }
     let lines = if k.is_finite() {
         vec![
             format!("{kname} = {k:.3}  (φ = {:.0}°)", i.soil.phi),
@@ -1026,8 +1050,12 @@ fn stability(i: &Inputs) -> Sketch {
     let ts = 0.035 * size;
     let tf = (i.footing.thickness / 12.0).max(0.25);
     s.items.push(Item::Arrow { id: "pa".into(), at: [b * 0.98, (h + tf) / 3.0 - tf], dir: [-0.18 * size, 0.0], text: "Pa at H/3".into(), input: None });
-    s.items.push(Item::Arrow { id: "friction".into(), at: [b / 2.0, -tf], dir: [0.18 * size, 0.0], text: "friction".into(), input: Some("/cant/friction".into()) });
+    s.items.push(Item::Arrow { id: "friction".into(), at: [b / 2.0, -tf - 0.05 * size], dir: [0.18 * size, 0.0], text: "friction".into(), input: Some("/cant/friction".into()) });
     s.items.push(note("fs", [b / 2.0, -tf - 0.22 * size], format!("FS overturning ≥ {:.2}, FS sliding ≥ {:.2}", i.cant.fs_overturning, i.cant.fs_sliding), ts, Anchor::Middle));
+    if crate::cantilever::pushes_back(i) {
+        let hs = i.cant.toe_soil;
+        s.items.push(Item::Arrow { id: "pb".into(), at: [0.0, (hs + tf) / 3.0 - tf], dir: [0.18 * size * ((hs + tf) / (i.wall.backfill.min(h) + tf)).min(1.0).powi(2).max(0.3), 0.0], text: "push back".into(), input: Some("/cant/toe_soil".into()) });
+    }
     if i.cant.passive {
         s.items.push(Item::Arrow { id: "passive".into(), at: [0.0, -tf / 2.0], dir: [0.12 * size, 0.0], text: "passive".into(), input: Some("/cant/passive".into()) });
     }

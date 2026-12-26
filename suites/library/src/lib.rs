@@ -14,6 +14,7 @@ pub mod filter;
 pub mod live;
 pub mod markup;
 mod meta;
+pub mod symbol;
 
 #[cfg(feature = "client")]
 pub mod client;
@@ -39,6 +40,10 @@ pub mod keys {
 
     pub fn filing(id: impl Display) -> String {
         format!("library/filing/{id}")
+    }
+
+    pub fn symbol(id: impl Display) -> String {
+        format!("library/symbol/{id}")
     }
 
     pub fn doc(id: impl Display) -> String {
@@ -111,6 +116,13 @@ pub mod kinds {
     /// Mark (tail) — person who stored its current version. Relinked with
     /// each one, so a past version read as of its commit names its own.
     pub const MARK_LAST: &str = "mark.last";
+    /// Symbol (tail) — person who made it.
+    pub const SYMBOL_BY: &str = "symbol.by";
+    /// Symbol (tail) — person who saved it last. Moved in the same commit
+    /// as the version, so the ledger says who saved each one.
+    pub const SYMBOL_LAST: &str = "symbol.last";
+    /// Symbol (tail) — the one project it is kept for.
+    pub const SYMBOL_FOR: &str = "symbol.for";
     /// A page's scales (tail) — filing — edition. Attribute `page`.
     pub const SCALES_ON: &str = "scales.on";
 

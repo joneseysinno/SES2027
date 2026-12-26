@@ -3,8 +3,12 @@
 //!
 //! A place is in points from the top left of the page as shown (ADR 0195).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use ses_ports::NodeRef;
+
+use crate::symbol::{FLIP, Placed, Symbol, Symbols};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,6 +26,8 @@ pub enum MarkKind {
     Text,
     /// The building's length between two points, by the scale there.
     Dimension,
+    /// An engineering symbol, drawn from its values.
+    Symbol,
 }
 
 impl MarkKind {
@@ -33,6 +39,7 @@ impl MarkKind {
             Self::Arrow => "Arrow",
             Self::Text => "Note",
             Self::Dimension => "Dimension",
+            Self::Symbol => "Symbol",
         }
     }
 }
@@ -47,6 +54,27 @@ pub struct Shape {
     pub color: String,
     /// Line width on paper, points.
     pub width: f64,
+    /// Which symbol, for a mark that is one. Its first point is the anchor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<Placed>,
+}
+
+impl Shape {
+    /// What to call it.
+    pub fn title<'a>(&'a self, known: &'a Symbols) -> &'a str {
+        self.symbol.as_ref().and_then(|s| s.symbol(known)).map_or(self.kind.label(), |s| &s.name)
+    }
+
+    /// Everything that can be changed, as it is here.
+    pub fn as_edit(&self) -> MarkEdit {
+        MarkEdit {
+            points: Some(self.points.clone()),
+            text: Some(self.text.clone()),
+            color: Some(self.color.clone()),
+            values: self.symbol.as_ref().map(|s| s.values.clone()).unwrap_or_default(),
+            version: self.symbol.as_ref().map(|s| s.version),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -75,7 +103,7 @@ pub struct MarkVersion {
 
 impl MarkVersion {
     /// What this version did, to follow the name of who did it.
-    pub fn did(&self, before: Option<&MarkVersion>) -> String {
+    pub fn did(&self, before: Option<&MarkVersion>, known: &Symbols) -> String {
         let Some(was) = before else { return "drew it".into() };
         let mut did = Vec::new();
         if self.removed != was.removed {
@@ -90,6 +118,19 @@ impl MarkVersion {
         if self.shape.color != was.shape.color {
             did.push("changed the color".into());
         }
+        if let (Some(now), Some(before)) = (&self.shape.symbol, &was.shape.symbol) {
+            for (key, v) in now.values.iter().filter(|(k, v)| before.values.get(*k) != Some(*v)) {
+                let value = now.symbol(known).and_then(|s| s.values.iter().find(|v| v.key == *key));
+                did.push(if key == FLIP {
+                    "turned it over".into()
+                } else {
+                    format!("changed {} from {} to {v}", value.map_or(key.clone(), |k| k.label.to_lowercase()), before.values.get(key).map_or("", String::as_str))
+                });
+            }
+            if now.version != before.version {
+                did.push(format!("changed it to version {} of the symbol", now.version));
+            }
+        }
         did.join(", ")
     }
 }
@@ -103,6 +144,9 @@ pub struct PageMarks {
     pub can_work: bool,
     /// Removed ones too, marked so.
     pub marks: Vec<MarkDto>,
+    /// How the symbols people made are drawn, for those on this page.
+    #[serde(default)]
+    pub symbols: Vec<Symbol>,
 }
 
 /// What to change about a mark. What is `None` stays as it is, so a new
@@ -115,6 +159,13 @@ pub struct MarkEdit {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// A symbol's values, each on its own: two people changing different
+    /// ones both get theirs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub values: BTreeMap<String, String>,
+    /// Draw the symbol as this version of it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
 }
 
 impl MarkEdit {
@@ -127,6 +178,10 @@ impl MarkEdit {
         }
         if let Some(c) = &self.color {
             shape.color.clone_from(c);
+        }
+        if let Some(s) = &mut shape.symbol {
+            s.values.extend(self.values.clone());
+            s.version = self.version.unwrap_or(s.version);
         }
     }
 }
@@ -222,6 +277,9 @@ pub fn undo_of(change: &Change, before: &[MarkDto]) -> Option<Change> {
                 points: e.points.as_ref().map(|_| was.points.clone()),
                 text: e.text.as_ref().map(|_| was.text.clone()),
                 color: e.color.as_ref().map(|_| was.color.clone()),
+                // One never set before, such as a flip, goes back to nothing.
+                values: e.values.keys().map(|k| (k.clone(), was.symbol.as_ref().and_then(|s| s.values.get(k)).cloned().unwrap_or_default())).collect(),
+                version: e.version.and(was.symbol.as_ref()).map(|s| s.version),
             })
         }
     };
@@ -233,7 +291,7 @@ mod tests {
     use super::*;
 
     fn arrow(x: f64) -> Shape {
-        Shape { kind: MarkKind::Arrow, points: vec![[x, 0.0], [x, 9.0]], text: String::new(), color: "#d32f2f".into(), width: 1.5 }
+        Shape { kind: MarkKind::Arrow, points: vec![[x, 0.0], [x, 9.0]], text: String::new(), color: "#d32f2f".into(), width: 1.5, symbol: None }
     }
 
     #[test]
@@ -262,9 +320,24 @@ mod tests {
     fn a_version_says_what_it_did() {
         let v = |shape: Shape, removed| MarkVersion { shape, removed, by: NodeRef::new(1, 1), at_ms: 0 };
         let (one, two) = (v(arrow(1.0), false), v(Shape { text: "B2-3".into(), ..arrow(5.0) }, false));
-        assert_eq!(one.did(None), "drew it");
-        assert_eq!(two.did(Some(&one)), "moved it, wrote \u{201c}B2-3\u{201d}");
-        assert_eq!(v(arrow(1.0), true).did(Some(&one)), "removed it");
+        assert_eq!(one.did(None, &Symbols::default()), "drew it");
+        assert_eq!(two.did(Some(&one), &Symbols::default()), "moved it, wrote \u{201c}B2-3\u{201d}");
+        assert_eq!(v(arrow(1.0), true).did(Some(&one), &Symbols::default()), "removed it");
+    }
+
+    #[test]
+    fn two_people_change_different_values_of_one_symbol() {
+        let me = NodeRef::new(1, 1);
+        let id = NodeRef::new(90, 5);
+        let symbol = crate::symbol::all().find(|s| s.id == "snow-drift").map(crate::symbol::Symbol::fresh);
+        let stored = vec![MarkDto { id, shape: Shape { kind: MarkKind::Symbol, symbol, ..arrow(1.0) }, author: me, made_ms: 0, changed_by: me, changed_ms: 1, removed: false }];
+        let set = |k: &str, v: &str| Change { mark: id, what: What::Edit(MarkEdit { values: [(k.to_string(), v.to_string())].into(), ..Default::default() }) };
+        let (high, width) = (set("high", "60"), set("width", "12"));
+        let now = lay_over(&stored, [&high, &width], me, 1);
+        let version = |m: &MarkDto| MarkVersion { shape: m.shape.clone(), removed: false, by: me, at_ms: 0 };
+        assert_eq!(version(&now[0]).did(Some(&version(&stored[0])), &Symbols::default()), "changed high end from 48 to 60, changed drift width from 10 to 12");
+        let back = undo_of(&high, &stored).unwrap();
+        assert_eq!(lay_over(&stored, [&high, &back], me, 1), stored);
     }
 
     #[test]

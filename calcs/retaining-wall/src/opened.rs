@@ -210,7 +210,7 @@ pub fn passes_on(inp: &Inputs, r: &Results) -> StepTable {
             row("E", "Out against the slab at the base", r.r_bot_e);
         }
         Some(c) if c.slab => row("H", "Out against the slab at the base", c.r_slab),
-        Some(c) => row("H", "Sliding on the soil under the footing", c.pah + c.pqh),
+        Some(c) => row("H", "Sliding on the soil under the footing", c.pah + c.pqh - c.pbh),
     }
     StepTable { steps: Vec::new(), title: "Loads to the soil, the floor and the slab, by case (unfactored)".into(), head: vec!["Case".into(), "Load".into(), "lb per ft".into()], rows }
 }
@@ -286,12 +286,12 @@ pub fn second(inp: &Inputs, r: &Results) -> Vec<SecondLook> {
     }
     let e = Eval::new(inp);
     let (m, st) = (&e.model, &e.stem);
-    let (v, mo) = strips(hs, |y| m.kh_g * (m.hs - y) + m.kh_q * m.q);
+    let (v, mo) = strips(hs, |y| m.kh_g * (m.hs - y) + m.kh_q * m.q - m.fb * m.kh_b * (m.ho - y).max(0.0));
     let (vs, ms) = m.stem_vm(0.0);
     const S: &str = "earth pressure summed in 4,000 strips";
     look("Shear at the base of the stem (earth, service)", S, vs, v, "lb/ft", 0.001);
     look("Moment at the base of the stem (earth, service)", S, ms, mo, "lb-ft/ft", 0.001);
-    let (_, turn) = strips(m.hh, |y| m.kh_g * (m.hh - y) + m.kh_q * m.q);
+    let (_, turn) = strips(m.hh, |y| m.kh_g * (m.hh - y) + m.kh_q * m.q - m.fb * m.kh_b * (m.hb - y).max(0.0));
     look("Overturning moment about the toe", S, e.stab.m_o, turn, "lb-ft/ft", 0.001);
     let g = &e.stab.cases[e.stab.gov];
     if !g.brg.off_footing() {

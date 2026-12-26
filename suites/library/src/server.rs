@@ -11,6 +11,7 @@ mod service;
 mod signals;
 mod store;
 mod stored;
+mod symbols;
 mod tiles;
 mod words;
 
@@ -41,6 +42,7 @@ pub fn register_documents(docs: &ses_ports::Documents) {
     });
     docs.register_node(ses_ports::spaces::LIBRARY_OFFER, |n| crate::keys::offer(n));
     markup::register_documents(docs);
+    symbols::register_documents(docs);
 }
 
 #[cfg(test)]

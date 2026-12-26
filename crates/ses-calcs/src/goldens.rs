@@ -164,6 +164,13 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             let mut eight = bailey(WallType::Propped, 4.0, 8.0, 18.0);
             eight.wall.backfill = 4.0;
             out.push(Case::new("bailey_4ft_held_8in", to(eight)).bind("criteria", to(ses_criteria::examples::bailey())));
+            // The same wall free, with soil to its top on both sides (aj,
+            // 2026-12-25: "Soil on both sides").
+            let mut both = bailey(WallType::Cantilever, 4.0, 8.0, 18.0);
+            both.wall.backfill = 4.0;
+            both.cant.toe_soil = 4.0;
+            both.cant.both_sides = true;
+            out.push(Case::new("bailey_4ft_both_sides", to(both)).bind("criteria", to(ses_criteria::examples::bailey())));
             out.push(Case::new("bailey_6ft_held", to(bailey(WallType::Propped, 6.0, 8.0, 18.0))).bind("criteria", to(ses_criteria::examples::bailey())));
         }
         "floor_joist" => {
