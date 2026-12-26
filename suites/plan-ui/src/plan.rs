@@ -74,6 +74,7 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
     let directory = use_directory();
     let mut view = use_signal(|| View::Board);
     let mut selected = use_signal(|| None::<NodeRef>);
+    ses_ui::use_beside(selected());
     let mut department = use_signal(String::new);
     let mut only_mine = use_signal(|| false);
     let mut adding = use_signal(|| false);
@@ -166,17 +167,17 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
             commands: rsx! {
                 Commands {
                     if work {
-                        Button { primary: true, onclick: move |_| adding.toggle(), if adding() { "Cancel" } else { "Add task" } }
+                        Button { primary: true, icon: if adding() { "close" } else { "plus" }, onclick: move |_| adding.toggle(), if adding() { "Cancel" } else { "Add task" } }
                     }
                     if manage {
-                        Button { onclick: move |_| applying.toggle(), if empty_plan { "Use a template" } else { "Add a template" } }
-                        Button { onclick: move |_| phases_open.toggle(), "Phases" }
-                        if !empty_plan { Button { onclick: move |_| leads_open.toggle(), "Leads" } }
-                        InputButton { label: "Reschedule", confirm_label: "Move plan", input_type: "date",
+                        Button { icon: "template", onclick: move |_| applying.toggle(), if empty_plan { "Use a template" } else { "Add a template" } }
+                        Button { icon: "calendar", onclick: move |_| phases_open.toggle(), "Phases" }
+                        if !empty_plan { Button { icon: "person", onclick: move |_| leads_open.toggle(), "Leads" } }
+                        InputButton { label: "Reschedule", icon: "clock", confirm_label: "Move plan", input_type: "date",
                             placeholder: "New start".to_string(), busy: action.busy(), on_submit: reschedule }
                     }
                     if me.can_create_projects() && !plan.tasks.is_empty() {
-                        InputButton { label: "Save as template", confirm_label: "Save",
+                        InputButton { label: "Save as template", icon: "copy", confirm_label: "Save",
                             placeholder: "Template name".to_string(), busy: action.busy(), on_submit: save_template }
                     }
                 }

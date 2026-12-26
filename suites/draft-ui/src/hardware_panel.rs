@@ -24,10 +24,10 @@ pub(crate) const HARDWARE_CSS: &str = r#"
 .hw-table small { display: block; color: var(--muted, #7a8494); font-size: 10px; }
 .hw-table button { border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left; }
 .hw-table button:disabled { cursor: default; }
-.hw-table tr.go:hover { background: rgba(240, 181, 69, 0.12); }
-.hw-table tr.on { background: rgba(240, 181, 69, 0.25); }
+.hw-table tr.go:hover { background: var(--accent-tint); }
+.hw-table tr.on { background: var(--hot-tint); }
 .hw-table tr.no { color: var(--muted, #8a93a0); }
-.hw-best { display: inline-block; background: #2f7d4f; color: #fff; border-radius: 3px; padding: 0 4px; font-size: 10px; margin-left: 4px; }
+.hw-best { display: inline-block; background: #2f7d4f; color: var(--text); border-radius: 3px; padding: 0 4px; font-size: 10px; margin-left: 4px; }
 "#;
 
 /// What a value is called beside its buttons.

@@ -6082,6 +6082,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ses-calc-ui",
+ "ses-graph-ui",
  "ses-ports",
  "ses-ui",
  "suite-analysis",

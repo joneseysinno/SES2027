@@ -19,6 +19,7 @@ mod stored;
 mod submittal;
 mod symbols;
 mod tiles;
+mod view;
 mod words;
 
 pub use editions::adopt_editions;

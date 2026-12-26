@@ -39,6 +39,7 @@ pub fn AccountPage() -> Element {
             title: "Account",
             subtitle: format!("{} · {}", me.name, me.email),
             notices: rsx! { {action.error()} },
+            crate::look::LookPod {}
             Pod { title: "Change password", style: "max-width:460px".to_string(),
                 if done() {
                     Banner { tone: Tone::Ok, message: "Password changed. Your other sign-ins were ended." }

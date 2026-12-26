@@ -133,7 +133,7 @@ pub fn Home() -> Element {
             commands: rsx! {
                 Commands {
                     Button {
-                        ghost: true,
+                        icon: if customizing() { "check" } else { "overview" },
                         onclick: move |_| customizing.toggle(),
                         if customizing() { "Done" } else { "Customize" }
                     }
@@ -186,7 +186,7 @@ pub fn Home() -> Element {
 /// out of the draft so it never looks like an edit. The first load for a
 /// person with no prefs node yet moves what an older version kept in
 /// `settings.json` on this machine onto the node, once.
-fn prefs_spec(server_url: String, person: NodeRef) -> DocSpec<Prefs> {
+pub(crate) fn prefs_spec(server_url: String, person: NodeRef) -> DocSpec<Prefs> {
     const PATH: &str = "/api/me/prefs";
     fn bare(mut p: Prefs) -> Stored<Prefs> {
         let revision = p.version;
@@ -203,7 +203,7 @@ fn prefs_spec(server_url: String, person: NodeRef) -> DocSpec<Prefs> {
                     {
                         let body = Prefs {
                             hidden_home_dashboards: hidden,
-                            version: 0,
+                            ..Prefs::default()
                         };
                         let path = format!("{PATH}?{}", ses_ports::ExpectVersion::query(0));
                         return Ok(bare(api.put(&path, &body).await?));

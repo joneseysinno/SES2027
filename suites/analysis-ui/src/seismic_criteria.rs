@@ -17,7 +17,7 @@ use super::criteria_save::use_project_criteria;
 use super::pictured::{At, Figures, Lit, Pictured};
 use super::seismic_stories::StoryTable;
 use super::design_criteria::{
-    SHEET_CSS, SheetPodView, TypeBuilding, project_picker, status_commands, use_history_restore,
+    SHEET_CSS, SheetPodView, TypeBuilding, project_picker, use_history_restore,
 };
 
 const WEIGHT_CSS: &str = r#"
@@ -122,7 +122,7 @@ pub fn SeismicBuildingWorkbench() -> Element {
         Page {
             title: "Seismic (building)",
             subtitle: Some(format!("{asce} Ch. 12: seismic weight, ELF and the simplified method")),
-            commands: status_commands(save),
+            status: save.status_bar(),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}

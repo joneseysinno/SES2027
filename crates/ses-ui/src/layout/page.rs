@@ -9,7 +9,12 @@ use super::stage::{PageSlot, StageTabs, page_is_open, register};
 ///
 /// Pass `title` for the usual heading, or `leading` when the left side needs
 /// an input or other control. Optional `center` sits between leading and the
-/// right-hand `status` / `commands`.
+/// right-hand `status`.
+///
+/// `commands` are the page's own actions: a dock along its bottom, as under
+/// the 3D window, and the command wheel offers the same ones (ADR 0229).
+/// Give each button an `icon`. A choice of what the page shows (a filter)
+/// goes in `status`.
 ///
 /// When `on_commit` is set, leaving the page (focus moves outside) runs it.
 /// Moving between fields inside the page does not. Pass `generation` so the
@@ -35,7 +40,6 @@ pub fn Page(
     generation: Option<Signal<u64>>,
     children: Element,
 ) -> Element {
-    let has_meta = status.is_some() || commands.is_some();
     let page_num = use_hook(uuid_ish);
     let page_id = format!("p{page_num}");
     let tabs = try_use_context::<StageTabs>();
@@ -145,21 +149,17 @@ pub fn Page(
                 if let Some(center) = center {
                     div { class: "page-center", {center} }
                 }
-                if has_meta {
-                    div { class: "page-meta",
-                        if let Some(status) = status {
-                            {status}
-                        }
-                        if let Some(commands) = commands {
-                            {commands}
-                        }
-                    }
+                if let Some(status) = status {
+                    div { class: "page-meta", {status} }
                 }
             }
             if let Some(notices) = notices {
                 div { class: "page-notices", {notices} }
             }
             div { class: "page-body", {children} }
+            if let Some(commands) = commands {
+                div { class: "page-dock", role: "toolbar", "aria-label": "Commands", {commands} }
+            }
         }
     }
 }

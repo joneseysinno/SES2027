@@ -8,6 +8,7 @@ mod service;
 mod signals;
 mod store;
 mod legacy;
+mod view;
 
 pub use legacy::converters;
 

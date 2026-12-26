@@ -32,10 +32,10 @@ const CSS: &str = r#"
 .cf-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
 .cf-bar .seg { display: inline-flex; border: 1px solid var(--line, #ccc); border-radius: 6px; overflow: hidden; }
 .cf-bar .seg button { border: 0; background: transparent; padding: 3px 10px; cursor: pointer; font: inherit; color: inherit; }
-.cf-bar .seg button.on { background: var(--accent, #2b6cb0); color: var(--on-accent, #fff); }
+.cf-bar .seg button.on { background: var(--hot); color: var(--on-hot); }
 .cf-chip { font-size: 11px; border: 1px solid var(--line, #ccc); border-radius: 10px; padding: 1px 7px; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background .12s; }
 .cf-chip.bad { color: var(--bad); border-color: var(--bad); }
-.cf-chip.lit { background: var(--accent, #2b6cb0); color: var(--on-accent, #fff); border-color: transparent; }
+.cf-chip.lit { background: var(--hot); color: var(--on-hot); border-color: transparent; }
 .cf-chip.yours { color: var(--accent, #2b6cb0); border-color: var(--accent, #2b6cb0); }
 .cf-instead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin: 0 0 4px; }
 .cf-instead.idle { color: var(--bad); }

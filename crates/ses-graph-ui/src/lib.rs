@@ -12,7 +12,10 @@
 //! Not a suite: it shows every suite's nodes and imports none of them.
 //! The flat 2D editor (ADR 0038) retired with stage 6 (ADR 0116).
 
+mod beside;
 pub mod editor3d;
+
+pub use beside::Beside;
 
 use dioxus::prelude::*;
 use ses_ports::NodeRef;

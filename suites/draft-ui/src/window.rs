@@ -56,20 +56,20 @@ const STATUS: &str = "ses-wgpu-status";
 
 pub(crate) const WINDOW_CSS: &str = r#"
 .dw3-wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-.dw3 { position: relative; height: calc(var(--view-h, 100vh) - 250px); min-height: 420px; border-radius: 8px; overflow: hidden; background: #17191d; }
+.dw3 { position: relative; height: calc(var(--view-h, 100vh) - 250px); min-height: 420px; border-radius: 8px; overflow: hidden; background: var(--board); }
 .dw3 canvas { width: 100%; height: 100%; display: block; outline: none; cursor: crosshair; }
 .dw3-chip { position: absolute; display: none; pointer-events: none; white-space: pre; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: #eef2f8; background: rgba(10, 12, 16, 0.82); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; padding: 4px 8px; }
-.dw3-status { position: absolute; left: 10px; bottom: 8px; font-size: 12px; color: #9aa3b2; pointer-events: none; }
-.dw3-keys { position: absolute; right: 10px; top: 8px; font-size: 11px; line-height: 1.5; color: #8a93a3; text-align: right; pointer-events: none; }
+.dw3-status { position: absolute; left: 10px; bottom: 8px; font-size: 12px; color: var(--muted); pointer-events: none; }
+.dw3-keys { position: absolute; right: 10px; top: 8px; font-size: 11px; line-height: 1.5; color: var(--muted); text-align: right; pointer-events: none; }
 .dw3-src { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; font-size: 12px; }
 .dw3-tools { position: absolute; left: 10px; top: 8px; display: flex; gap: 4px; flex-wrap: wrap; }
-.dw3-tools button { font-size: 12px; padding: 3px 9px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.16); background: rgba(20,22,27,0.85); color: #d7dce5; cursor: pointer; }
-.dw3-tools button.on { background: #f0b545; color: #17191d; border-color: #f0b545; }
-.dw3-shape { font-size: 12px; width: 120px; padding: 3px 6px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.25); background: rgba(20,22,27,0.9); color: #eef2f8; }
+.dw3-tools button { font-size: 12px; padding: 3px 9px; border-radius: 5px; border: 1px solid var(--raise-line); background: var(--dock); color: var(--text); cursor: pointer; }
+.dw3-tools button.on { background: var(--hot); color: var(--on-hot); border-color: var(--hot); }
+.dw3-shape { font-size: 12px; width: 120px; padding: 3px 6px; border-radius: 5px; border: 1px solid var(--raise-line); background: var(--field); color: var(--text); }
 .dw3-tools button kbd { opacity: 0.6; font-size: 10px; margin-left: 4px; }
 .dw3-note { color: var(--muted, #7a8494); font-size: 12px; }
-.dw3-said { position: absolute; left: 10px; bottom: 28px; font-size: 12px; color: #f0c675; pointer-events: none; }
-.dw3-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: #cfd6e2; font-size: 14px; text-align: center; }
+.dw3-said { position: absolute; left: 10px; bottom: 28px; font-size: 12px; color: var(--hot-text); pointer-events: none; }
+.dw3-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--text); font-size: 14px; text-align: center; }
 .dw3-dev { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted, #7a8494); }
 .dw3-side { width: 340px; max-height: calc(var(--view-h, 100vh) - 250px); overflow: auto; font-size: 12px; }
 .dw3-undo { display: flex; gap: 6px; margin-bottom: 6px; }
@@ -77,13 +77,13 @@ pub(crate) const WINDOW_CSS: &str = r#"
 .dw3-side h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #7a8494); }
 .dw3-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
 .dw3-part { border: 1px solid var(--line, #d9dde3); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; }
-.dw3-part.picked { border-color: #f0b545; box-shadow: 0 0 0 1px #f0b545; }
+.dw3-part.picked { border-color: var(--hot); box-shadow: 0 0 0 1px var(--hot); }
 .dw3-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 6px; align-items: center; margin: 2px 0; }
 .dw3-row input, .dw3-row select { width: 100%; font-size: 12px; padding: 2px 4px; }
 .dw3-dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .dw3-dims input { width: 100%; font-size: 12px; padding: 2px 4px; }
-.dw3-flag { color: #b5462f; margin: 2px 0; }
-.dw3-changed { color: #0b5394; font-weight: 600; }
+.dw3-flag { color: var(--bad); margin: 2px 0; }
+.dw3-changed { color: var(--info-text); font-weight: 600; }
 .dw3-section { margin: 6px 0; background: #fff; border: 1px solid #ccd; border-radius: 4px; }
 .dw3-section svg { width: 100%; height: auto; display: block; }
 .dw3-head { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
@@ -2397,7 +2397,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                             }
                                         }
                                         if held == Held::Many {
-                                            h4 { style: "color: #ffd98d; font-size: 15px; font-weight: 600", "{many_name}" }
+                                            h4 { style: "color: var(--hot-text); font-size: 15px; font-weight: 600", "{many_name}" }
                                             SeveralPanel { project: project(), drawn: model_now.clone(), picks: many.clone(), pulled, on_picks: pick_these, on_run: run,
                                                 on_changed: move |notes: Vec<String>| {
                                                     said.set(notes.iter().take(2).cloned().collect::<Vec<_>>().join(" "));
@@ -2405,7 +2405,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                                                 },
                                             }
                                         } else if let Some(n) = &picked_name {
-                                            h4 { style: "color: #ffd98d; font-size: 15px; font-weight: 600", "{n}" }
+                                            h4 { style: "color: var(--hot-text); font-size: 15px; font-weight: 600", "{n}" }
                                         } else {
                                             p { "Pick something in the model or in a list, and what it is shows here." }
                                         }
@@ -3004,6 +3004,13 @@ if (w) {{
   w.on_context(function (json) {{ dioxus.send("ctx:" + json); }});
   w.on_drawing(function (json) {{ dioxus.send("drawing:" + json); }});
   w.set_labels("{LABELS}");
+  // Light or dark, now and whenever the person changes it (ADR 0229).
+  const look = function () {{
+    if (!window.sesWgpu || window.sesWgpu["{CANVAS}"] !== w) {{ window.removeEventListener("ses-look", look); return; }}
+    w.set_theme(document.documentElement.dataset.look || "dark");
+  }};
+  window.addEventListener("ses-look", look);
+  look();
   let nodes = w.nodes_view();
   const c = document.getElementById("{CANVAS}");
   const out = function () {{ return w.draw_tool() || w.tool(); }};

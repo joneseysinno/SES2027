@@ -19,7 +19,7 @@ use suite_analysis::dto::REVIEW_NOTICE;
 
 use super::criteria_save::use_project_criteria;
 use super::design_criteria::{
-    SHEET_CSS, SheetPodView, project_picker, status_commands, use_history_restore,
+    SHEET_CSS, SheetPodView, project_picker, use_history_restore,
 };
 use super::result_views::ResultTable;
 use super::wind_inputs::{areas_pod, blocks_pod, body_pod, use_entry, building_pod, components_pod, building_wind_pod, method_inputs, site_wind_pod};
@@ -49,7 +49,7 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
         Page {
             title: "Wind (MWFRS)",
             subtitle: Some(format!("{asce} Ch. 26 to 28: main wind force resisting system for each block")),
-            commands: status_commands(save),
+            status: save.status_bar(),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}
@@ -149,7 +149,7 @@ pub fn WindCcCriteriaWorkbench() -> Element {
         Page {
             title: "Wind (C&C)",
             subtitle: Some(format!("{asce} Ch. 30: components and cladding for each block")),
-            commands: status_commands(save),
+            status: save.status_bar(),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}

@@ -13,6 +13,7 @@ pub fn InputButton(
     #[props(default)] danger: bool,
     #[props(default)] small: bool,
     #[props(default)] busy: bool,
+    #[props(default)] icon: Option<String>,
     on_submit: EventHandler<String>,
 ) -> Element {
     let mut open = use_signal(|| false);
@@ -37,7 +38,7 @@ pub fn InputButton(
         }
     } else {
         rsx! {
-            Button { danger, small, onclick: move |_| open.set(true), "{label}" }
+            Button { danger, small, icon, onclick: move |_| open.set(true), "{label}" }
         }
     }
 }

@@ -131,20 +131,21 @@ fn TemplateEditor(template: TemplateDto) -> Element {
             commands: rsx! {
                 Commands {
                     if can_edit {
-                        Button { primary: true, busy: action.busy(), disabled: !dirty || !wrong.is_empty(), onclick: save,
+                        Button { primary: true, icon: "check", busy: action.busy(), disabled: !dirty || !wrong.is_empty(), onclick: save,
                             if dirty { "Save changes" } else { "Saved" }
                         }
                         if dirty {
-                            Button { onclick: move |_| body.set(saved()), "Discard changes" }
+                            Button { icon: "history", onclick: move |_| body.set(saved()), "Discard changes" }
                         }
-                        Button { busy: action.busy(), onclick: duplicate, "Duplicate" }
+                        Button { icon: "copy", busy: action.busy(), onclick: duplicate, "Duplicate" }
                     }
                     if !template.archived {
-                        Button { onclick: move |_| { nav.push(format!("/planning/new/{id}")); }, "Start a project" }
+                        Button { icon: "folder", onclick: move |_| { nav.push(format!("/planning/new/{id}")); }, "Start a project" }
                     }
                     if can_edit && template.starter.is_none() {
                         ConfirmButton {
                             label: "Delete",
+                            icon: "trash",
                             confirm_label: "Delete template",
                             prompt: "Plans started from it keep their tasks.".to_string(),
                             danger: true,

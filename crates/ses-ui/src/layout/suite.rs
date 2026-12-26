@@ -4,13 +4,14 @@ use crate::{Icon, use_route_path};
 
 /// The outer frame for a suite: an optional ribbon and a stage.
 ///
-/// `drawn` gives it the colors of the 3D window, and `rail` its layout: the
-/// ribbon becomes icons down the left edge and the sidebar slides over the
-/// page from the menu button (`ses.css`, "the look of SES-Draw").
+/// `rail` gives it the layout of the 3D window: the ribbon becomes icons down
+/// the left edge, and the sidebar slides over the page from the menu button.
+/// The left edge and the dock along the bottom of a page are the suite's own;
+/// the right edge is what the open item is and what it is connected to
+/// (`ses_graph_ui::Beside`, ADR 0229).
 #[component]
 pub fn Suite(
     #[props(default)] ribbon: Option<Element>,
-    #[props(default)] drawn: bool,
     #[props(default)] rail: bool,
     /// With `rail`: leave the sidebar beside the page. For a home page, where
     /// the tree is what a person came for.
@@ -23,7 +24,7 @@ pub fn Suite(
     let path = use_route_path();
     let menu = rail && !docked && opened_on.read().as_deref() == Some(path.as_str());
     let mut class = String::from("suite");
-    for (on, name) in [(drawn, " drawn"), (rail, " rail"), (menu, " menu"), (rail && docked, " docked")] {
+    for (on, name) in [(rail, " rail"), (menu, " menu"), (rail && docked, " docked")] {
         if on {
             class.push_str(name);
         }

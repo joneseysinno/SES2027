@@ -69,10 +69,50 @@ pub struct Prefs {
     /// visible until hidden.
     #[serde(default)]
     pub hidden_home_dashboards: Vec<String>,
+    /// Light, dark, or as the computer is set (ADR 0229).
+    #[serde(default)]
+    pub look: Look,
     /// The prefs node's graph version: 0 until the person first saves.
     /// Send it back as `?version=` so a save on top of another is refused.
     #[serde(default)]
     pub version: u64,
+}
+
+/// The colors SES is shown in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    /// As the 3D window is.
+    #[default]
+    Dark,
+    Light,
+    /// Whichever the computer is set to, and with it when that changes.
+    System,
+}
+
+impl Look {
+    pub const ALL: [Look; 3] = [Look::Dark, Look::Light, Look::System];
+
+    /// How it is written in the graph and on the page.
+    pub fn id(self) -> &'static str {
+        match self {
+            Look::Dark => "dark",
+            Look::Light => "light",
+            Look::System => "system",
+        }
+    }
+
+    pub fn of(id: &str) -> Self {
+        Self::ALL.into_iter().find(|l| l.id() == id).unwrap_or_default()
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Look::Dark => "Dark",
+            Look::Light => "Light",
+            Look::System => "Same as this computer",
+        }
+    }
 }
 
 /// What the caller is paid an hour (`GET/PUT /api/me/pay-rate`), so their

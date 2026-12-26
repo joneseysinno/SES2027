@@ -87,14 +87,27 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
       tab on the right edge. Do not stack those pages. Write the input
       `Page` first: the stage keeps document order, so it is on the left.
       Do not add a third page beside them (a picker is a pod).
-    * Never write a color in a screen's CSS: the sheets are dark like the 3D
-      window, other suites are light, and both come from the names at the top
-      of `ses.css` (`var(--card)`, `var(--field)`, `var(--ok)`). A picture is
-      white paper and sets its own background. See
-      [ADR 0216](docs/decisions/0216-the-sheets-look-like-the-3d-window.md).
+    * A picture is white paper and sets its own background.
     See [ADR 0030](docs/decisions/0030-analysis-sheet-layout.md),
     [ADR 0055](docs/decisions/0055-stage-pages-side-by-side-or-a-right-tab.md) and
     [ADR 0062](docs/decisions/0062-dropdowns-used-by-tree-and-stage-order.md).
+
+    **Every screen of every suite** has the edges of the 3D window
+    ([ADR 0229](docs/decisions/0229-every-suite-has-the-docks-of-the-3d-window.md)):
+    * Left is the suite's own screens: `Suite { rail: true }`, and an `icon`
+      on each `RibbonLink`.
+    * Bottom is what the page can do: `Page { commands }`, and an `icon` on
+      each `Button`. The wheel (right click) and the search (Ctrl+K) read
+      those buttons, so never list a command twice. A filter and the save
+      status go in `status`.
+    * Right is the open item, never the suite: what it is and what it is
+      linked to, from the graph. A page that shows many things calls
+      `ses_ui::use_beside` with the one that is picked; a suite describes
+      its items with `GraphSource`.
+    * Never write a color in a screen's CSS. There is a light and a dark
+      set, and both are the names at the top of `ses.css` (`var(--card)`,
+      `var(--field)`, `var(--ok)`). A gold fill is `var(--hot)` with
+      `var(--on-hot)` on it; gold words and lines are `var(--accent)`.
 
 13. **Every typed entry is a `ses_ui::EngineerInput`**: numbers (`value` +
     `on_value`, with `unit`), text (`text` + `on_text`), multi-line notes

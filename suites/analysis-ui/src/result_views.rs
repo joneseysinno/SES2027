@@ -73,12 +73,22 @@ pub fn RatioChips(chips: Vec<RatioChip>) -> Element {
     }
 }
 
-/// New / Duplicate / Delete and save status for the analysis header.
+/// How a sheet is saved, for its header, and whose it is while no project
+/// says so.
+pub fn sheet_status(save: &PageSave) -> Element {
+    rsx! {
+        if save.needs_project() {
+            ProjectSelect { value: save.picked, active_only: true, style: "max-width:180px".to_string() }
+        }
+        {save.status_bar()}
+    }
+}
+
+/// New, Duplicate and Delete: a sheet's own commands.
 #[component]
 pub fn AnalysisCommands(
     save: PageSave,
     on_duplicate: EventHandler<()>,
-    #[props(default)] show_project_picker: bool,
 ) -> Element {
     let no_run = (save.run_id)().is_none();
     let busy = save.action().busy();
@@ -86,12 +96,9 @@ pub fn AnalysisCommands(
     let save_del = save.clone();
     rsx! {
         Commands {
-            if show_project_picker {
-                ProjectSelect { value: save.picked, active_only: true, style: "max-width:180px".to_string() }
-            }
-            Button { small: true, onclick: move |_| save_new.new_page(), "New" }
+            Button { icon: "plus", onclick: move |_| save_new.new_page(), "New" }
             Button {
-                small: true,
+                icon: "copy",
                 disabled: no_run,
                 onclick: move |_| on_duplicate.call(()),
                 "Duplicate"
@@ -101,11 +108,10 @@ pub fn AnalysisCommands(
                 confirm_label: "Delete page".to_string(),
                 prompt: Some("Delete this page?".to_string()),
                 danger: true,
-                small: true,
+                icon: "trash",
                 busy,
                 on_confirm: move |_| save_del.delete_page(),
             }
-            {save.status_bar()}
         }
     }
 }
@@ -256,7 +262,7 @@ pub fn ResultsPage(
             commands: stop.is_none().then(|| rsx! {
                 {commands}
                 Commands {
-                    Button { primary: true, small: true, busy: action.busy(), disabled: slice.is_none(), onclick: print, "{print_label}" }
+                    Button { primary: true, icon: "print", busy: action.busy(), disabled: slice.is_none(), onclick: print, "{print_label}" }
                 }
             }),
             notices: rsx! {

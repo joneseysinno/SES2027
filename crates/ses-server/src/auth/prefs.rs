@@ -7,7 +7,7 @@
 
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
-use ses_ports::auth::{PayRate, Prefs, prefs_key};
+use ses_ports::auth::{Look, PayRate, Prefs, prefs_key};
 use ses_ports::{
     Endpoint, ExpectVersion, GraphExt, NewEdge, NodeRef, Op, SesError, SesResult, spaces,
 };
@@ -24,6 +24,9 @@ struct PrefsRec {
     /// What the person is paid an hour, in cents (ADR 0142).
     #[n(1)]
     pay_cents: Option<i64>,
+    /// `Look::id`; none until the person chooses.
+    #[n(2)]
+    look: Option<String>,
 }
 
 /// Nobody is paid more than this an hour; a figure over it is a typing slip.
@@ -42,6 +45,7 @@ impl Auth {
         };
         let rec: PrefsRec = self.graph.get_cbor(&node)?.unwrap_or_default();
         Ok(Prefs {
+            look: Look::of(rec.look.as_deref().unwrap_or_default()),
             hidden_home_dashboards: rec.hidden_home_dashboards,
             version: self.graph.version(&node)?,
         })
@@ -67,11 +71,13 @@ impl Auth {
         }
         let rec = PrefsRec {
             hidden_home_dashboards: prefs.hidden_home_dashboards,
+            look: Some(prefs.look.id().into()),
             ..self.prefs_rec(existing)?
         };
         let node = self.put_prefs(person, existing, &rec)?;
         let version = self.graph.version(&node)?;
         Ok(Prefs {
+            look: prefs.look,
             hidden_home_dashboards: rec.hidden_home_dashboards,
             version,
         })

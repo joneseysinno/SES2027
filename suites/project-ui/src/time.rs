@@ -46,7 +46,7 @@ pub fn MyTimePage() -> Element {
             subtitle: "Log work, then submit it for approval".to_string(),
             commands: rsx! {
                 Commands {
-                    Button { busy: action.busy(), onclick: submit_drafts, "Submit all drafts" }
+                    Button { icon: "check", busy: action.busy(), onclick: submit_drafts, "Submit all drafts" }
                 }
             },
             notices: rsx! { {action.error()} },

@@ -143,3 +143,12 @@ layout from above: plates, cards, curves, hubs) and prints it landscape.
 A 5,000-node, 20,000-link model lays out in about 130 ms and views and
 packs in about 50 ms per frame in a debug build
 (`ses-wgpu` test `a_five_thousand_node_model_lays_out_views_and_packs`).
+
+## Beside a page (ADR 0229)
+
+The right edge of every page in a project (`ses_graph_ui::Beside`) asks
+`GET /api/graph/projects/{id}/around/{node}` for the open item. `around` reads
+the editor's sources, their links to the project itself
+(`GraphSource::on_project`), and the sources given with
+`GraphHub::with_beside` (projects, files, invoices), which the editor does not
+draw. A source that refuses the person is left out.
