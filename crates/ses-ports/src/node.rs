@@ -485,6 +485,12 @@ pub mod spaces {
     // project) when it is kept for one project. Never deleted: placed
     // symbols name the version they were made from.
     pub const SHEET_SYMBOL: SpaceDecl = SpaceDecl::new(94, "sheet_symbol");
+
+    // What someone answered to a mark (ADR 0228). `reply.on` (reply, mark,
+    // filing, edition; attribute `page`), `reply.by` and `reply.last`
+    // (reply, person). The screen picks the random id. Never deleted: one
+    // taken off says so.
+    pub const SHEET_REPLY: SpaceDecl = SpaceDecl::new(96, "sheet_reply");
 }
 
 #[cfg(test)]

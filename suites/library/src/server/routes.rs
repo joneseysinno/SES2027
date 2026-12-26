@@ -20,7 +20,7 @@ use crate::MAX_DIRECT_BYTES;
 use crate::dto::*;
 use crate::live::{Live, Seat, Taken};
 use crate::symbol::{Kept, SaveSymbol, SymbolVersion};
-use crate::markup::{Change, Changed, InPdf, MarkVersion, PageMarks, ScalesDto, SheetScales};
+use crate::markup::{Change, Changed, InPdf, MarkVersion, PageMarks, Review, ScalesDto, SheetScales};
 
 type S = State<Arc<LibraryService>>;
 type Who = Extension<Principal>;
@@ -79,6 +79,7 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         .route("/files/{id}/marks", get(mark_counts))
         .route("/files/{id}/in-pdf", get(in_pdf).post(bring_in))
         .route("/files/{id}/marked", get(marked))
+        .route("/files/{id}/review", get(review))
         .route("/files/{id}/marks/{page}", get(marks).post(change_marks))
         .route("/files/{id}/marks/{page}/{mark}/history", get(mark_history))
         .route("/files/{id}/scales/{page}", get(scales).put(save_scales))
@@ -681,6 +682,10 @@ async fn bring_in(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query
 async fn marked(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(at): Query<AtEdition>) -> Result<Response, SesError> {
     let pdf = blocking_raw(s, move |svc| svc.with_marks(&p, id, at.edition)).await?;
     Ok(([(header::CONTENT_TYPE, "application/pdf"), (header::CACHE_CONTROL, "no-store")], pdf).into_response())
+}
+
+async fn review(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(at): Query<AtEdition>) -> Result<Json<Review>, SesError> {
+    blocking(s, move |svc| svc.review(&p, id, at.edition)).await
 }
 
 async fn mark_history(

@@ -128,6 +128,11 @@ pub fn marked(filing: impl Display, edition: impl Display) -> String {
     format!("{BASE}/files/{filing}/marked?edition={edition}")
 }
 
+/// Every mark of an edition, and who one can be assigned to: `Review`.
+pub fn review(filing: impl Display, edition: impl Display) -> String {
+    format!("{BASE}/files/{filing}/review?edition={edition}")
+}
+
 /// How many marks each marked page of an edition has.
 pub fn mark_counts(filing: impl Display, edition: impl Display) -> String {
     format!("{BASE}/files/{filing}/marks?edition={edition}")

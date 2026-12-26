@@ -13,6 +13,7 @@ const SPACES: &[SpaceDecl] = &[
     spaces::CATALOG_USE,
     spaces::SHEET_MARK,
     spaces::SHEET_SCALES,
+    spaces::SHEET_REPLY,
     spaces::SHEET_SYMBOL,
 ];
 

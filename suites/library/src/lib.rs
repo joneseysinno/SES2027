@@ -131,6 +131,15 @@ pub mod kinds {
     /// Mark (tail) — person who stored its current version. Relinked with
     /// each one, so a past version read as of its commit names its own.
     pub const MARK_LAST: &str = "mark.last";
+    /// Mark (tail) — person who should deal with it, if anyone. Moved in the
+    /// same commit as a version of the mark.
+    pub const MARK_FOR: &str = "mark.for";
+    /// Reply (tail) — mark — filing — edition. Attribute `page`.
+    pub const REPLY_ON: &str = "reply.on";
+    /// Reply (tail) — person who wrote it.
+    pub const REPLY_BY: &str = "reply.by";
+    /// Reply (tail) — person who took it off or put it back last.
+    pub const REPLY_LAST: &str = "reply.last";
     /// Symbol (tail) — person who made it.
     pub const SYMBOL_BY: &str = "symbol.by";
     /// Symbol (tail) — person who saved it last. Moved in the same commit

@@ -6,7 +6,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId};
 
 use super::write::{Own, Was};
 use super::*;
-use crate::markup::{Look, MarkKind, Shape};
+use crate::markup::{Look, MarkKind, Shape, Status};
 use crate::scale::usual;
 use crate::symbol::all as symbols;
 
@@ -25,6 +25,19 @@ pub(crate) struct Found {
     pub made_ms: Option<i64>,
     /// The scale it was measured at, feet to an inch of paper.
     pub ft_per_in: Option<f64>,
+    /// Oldest first.
+    pub replies: Vec<Said>,
+    /// As someone set it there; else worked out from the replies.
+    pub status: Status,
+}
+
+/// A reply to a mark found in a PDF.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Said {
+    pub key: String,
+    pub text: String,
+    pub author: String,
+    pub made_ms: Option<i64>,
 }
 
 /// What a page holds.
@@ -191,10 +204,11 @@ fn on_page(doc: &Document, page: u32, id: ObjectId, frame: Frame, fits: &dyn Fn(
             under.entry(first).or_default().push(i);
         }
     }
+    let threads = threads(&notes);
     let mut keys: BTreeMap<String, usize> = BTreeMap::new();
     for (i, n) in notes.iter().enumerate() {
         let Some(n) = n else { continue };
-        if out.read.contains(&i) || is_quiet(n) {
+        if out.read.contains(&i) || is_quiet(n) || is_reply(n) {
             continue;
         }
         let rest: Vec<(usize, &Note)> = n.id.and_then(|id| under.get(&id)).into_iter().flatten().filter_map(|j| Some((*j, notes[*j].as_ref()?))).filter(|(j, _)| *j != i).collect();
@@ -216,14 +230,75 @@ fn on_page(doc: &Document, page: u32, id: ObjectId, frame: Frame, fits: &dyn Fn(
         let again = keys.entry(name.clone()).or_default();
         *again += 1;
         let made_ms = [n.text("CreationDate"), n.text("M")].iter().find_map(|d| date(d));
+        let thread = threads.get(&i).map_or(&[][..], Vec::as_slice);
+        out.read.extend(thread);
+        let (mut replies, mut status) = talk(&notes, thread);
         for (part, mut shape) in shapes.into_iter().enumerate() {
             // As fine as a hand on the screen places one.
             let of_look = shape.look.iter_mut().flat_map(|l| [&mut l.size, &mut l.wide, &mut l.turn, &mut l.lift, &mut l.faint]);
             shape.points.iter_mut().flatten().chain(of_look).chain([&mut shape.width]).for_each(|v| *v = (*v * 100.0).round() / 100.0);
-            out.found.push(Found { key: format!("{name}/{again}/{part}"), shape, author: n.text("T"), made_ms, ft_per_in: n.scale() });
+            out.found.push(Found { key: format!("{name}/{again}/{part}"), shape, author: n.text("T"), made_ms, ft_per_in: n.scale(), replies: std::mem::take(&mut replies), status: std::mem::take(&mut status) });
+        }
+    }
+    // Those to a mark that stays in the PDF stay with it.
+    let lone = notes.iter().enumerate().filter(|(i, n)| !out.read.contains(i) && n.as_ref().is_some_and(|n| is_reply(n) && n.text("State").is_empty())).count();
+    if lone > 0 {
+        out.left.insert("Reply".into(), lone);
+    }
+    out
+}
+
+/// An answer to another annotation, or a status set on it. The parts of a
+/// group point at their first the same way, and say that they do.
+fn is_reply(n: &Note) -> bool {
+    n.d.has(b"IRT") && n.name("RT") != "Group"
+}
+
+/// The replies under each mark, those to a reply too, by place in the list.
+fn threads(notes: &[Option<Note>]) -> BTreeMap<usize, Vec<usize>> {
+    let at: BTreeMap<ObjectId, usize> = notes.iter().enumerate().filter_map(|(i, n)| Some((n.as_ref()?.id?, i))).collect();
+    let up = |i: usize| notes[i].as_ref()?.d.get(b"IRT").ok()?.as_reference().ok().and_then(|id| at.get(&id).copied());
+    let mut out = BTreeMap::<usize, Vec<usize>>::new();
+    for (i, _) in notes.iter().enumerate().filter(|(_, n)| n.as_ref().is_some_and(is_reply)) {
+        // A broken file may go round in a ring.
+        let top = std::iter::successors(up(i), |j| up(*j)).take(notes.len() + 1).enumerate().last();
+        if let Some((steps, top)) = top
+            && steps < notes.len()
+        {
+            out.entry(top).or_default().push(i);
         }
     }
     out
+}
+
+/// What a thread says, and the status it leaves the mark at.
+fn talk(notes: &[Option<Note>], thread: &[usize]) -> (Vec<Said>, Status) {
+    let when = |n: &Note| [n.text("CreationDate"), n.text("M")].iter().find_map(|d| date(d));
+    let mut all: Vec<(usize, &Note, Option<i64>)> = thread.iter().filter_map(|i| notes[*i].as_ref().map(|n| (*i, n, when(n)))).collect();
+    // Those without a date keep the place the PDF gave them.
+    if all.iter().all(|(_, _, at)| at.is_some()) {
+        all.sort_by_key(|(_, _, at)| *at);
+    }
+    let (mut said, mut set) = (Vec::new(), None);
+    for (i, n, made_ms) in all {
+        let state = n.text("State").to_lowercase();
+        if state.is_empty() {
+            let (text, name) = (n.text("Contents"), n.text("NM"));
+            if !text.trim().is_empty() {
+                let key = if name.is_empty() { format!("#{i}") } else { name };
+                said.push(Said { key, text: text.trim().to_string(), author: n.text("T"), made_ms });
+            }
+        } else if n.text("StateModel") != "Marked" {
+            set = Some(match state.as_str() {
+                "accepted" | "rejected" | "cancelled" | "canceled" | "completed" => Status::Resolved,
+                "none" => Status::of(&n.text(OWN_STATUS)).unwrap_or_default(),
+                // An office can name its own in Bluebeam.
+                _ => Status::Open,
+            });
+        }
+    }
+    let status = set.unwrap_or(if said.is_empty() { Status::Plain } else { Status::Answered });
+    (said, status)
 }
 
 /// Not something a person drew, or not to be seen.
@@ -234,9 +309,6 @@ fn is_quiet(n: &Note) -> bool {
 }
 
 fn kind_name(n: &Note) -> String {
-    if n.d.has(b"IRT") && n.name("RT") != "Group" {
-        return "Reply".into();
-    }
     let (subject, kind) = (n.text("Subj"), n.name("Subtype"));
     if subject.is_empty() || subject.chars().count() > 40 { kind } else { subject }
 }
@@ -259,9 +331,6 @@ fn style(n: &Note) -> (f64, String, String) {
 }
 
 fn shapes(n: &Note, frame: Frame) -> Option<Vec<Shape>> {
-    if n.d.has(b"IRT") && n.name("RT") != "Group" {
-        return None;
-    }
     let shown = |p: Vec<[f64; 2]>| p.into_iter().map(|p| frame.shown(p)).collect::<Vec<_>>();
     let faint = n.get("CA").and_then(|o| number(n.doc, o)).filter(|a| *a < 0.995).unwrap_or(0.0).max(0.0);
     let look = Look { faint, dashed: n.dashed(), ..Default::default() };

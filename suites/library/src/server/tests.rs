@@ -933,7 +933,7 @@ mod markup {
         let past = w.library.mark_history(&ada, f, 1, mark).unwrap();
         let by: Vec<NodeRef> = past.iter().map(|v| v.by).collect();
         assert_eq!(by, [ada.person, bea.person, ada.person, bea.person]);
-        let did: Vec<String> = (0..4).map(|i| past[i].did(i.checked_sub(1).map(|b| &past[b]), &Default::default())).collect();
+        let did: Vec<String> = (0..4).map(|i| past[i].did(i.checked_sub(1).map(|b| &past[b]), &Default::default(), &|_| String::new())).collect();
         assert_eq!(did, ["drew it", "moved it", "changed the color", "removed it"]);
         assert_eq!(past[0].shape, cloud(0.0), "the first version is still there");
 
@@ -944,6 +944,67 @@ mod markup {
         let eve = person(&w, "eve", &[Role::Engineer]);
         assert!(w.library.mark_history(&eve, f, 1, mark).is_err());
         assert!(w.library.mark_history(&ada, f, 2, mark).is_err());
+    }
+
+    #[test]
+    fn replies_status_and_who_it_goes_to_are_kept_with_the_mark() {
+        let w = world();
+        let (ada, bea, f) = job(&w);
+        let mark = add(1, 0.0).mark;
+        let change = |p: &Principal, what| w.library.change_marks(p, f, None, 1, &[Change { mark, what }]).unwrap();
+        let seen = || w.library.marks(&ada, f, None, 1).unwrap();
+        // No two records share a number, of whatever kind.
+        let id = |n: u128| NodeRef::new(spaces::SHEET_REPLY.id, 100 + n);
+        let say = |n, text: &str| What::Reply { id: id(n), text: text.into() };
+        change(&ada, What::Add(cloud(0.0)));
+        assert_eq!(seen().marks[0].status, Status::Plain);
+
+        let give = |person| What::Edit(MarkEdit { assign: Some(Assign { person }), ..Default::default() });
+        change(&ada, give(Some(bea.person)));
+        assert_eq!((seen().marks[0].status, seen().marks[0].assigned), (Status::Open, Some(bea.person)));
+        let eve = person(&w, "eve", &[Role::Engineer]);
+        assert!(change(&ada, give(Some(eve.person))).refused[0].is_some(), "not on the project");
+
+        let before = seen().revision;
+        assert_eq!(change(&bea, say(1, " It is a W12. ")).refused, [None]);
+        // Sent again after a lost answer; someone else with that id.
+        let after = change(&bea, say(1, "It is a W12."));
+        assert_eq!((after.refused, after.revision, seen().revision), (vec![None], seen().revision, after.revision));
+        assert!(after.revision > before && change(&ada, say(1, "Mine")).refused[0].is_some());
+        assert!(change(&ada, say(2, "  ")).refused[0].is_some());
+        let m = seen().marks.remove(0);
+        assert_eq!((m.status, m.replies.len(), m.replies[0].text.as_str(), m.replies[0].by), (Status::Answered, 1, "It is a W12.", bea.person));
+
+        // Whoever asked is not satisfied, then is.
+        change(&ada, say(3, "Which one?"));
+        assert_eq!(seen().marks[0].status, Status::Open);
+        change(&ada, What::Edit(MarkEdit { status: Some(Status::Resolved), ..Default::default() }));
+        let known = seen().revision;
+        change(&bea, say(4, "Thanks"));
+        assert_eq!(seen().marks[0].status, Status::Resolved);
+        assert!(seen().revision > known, "open screens hear of a reply alone");
+
+        // Anyone here can take one off; it stays, and says who did.
+        change(&ada, What::ReplyOff { id: id(1), off: true });
+        let r = seen().marks[0].replies[0].clone();
+        assert!(r.removed && r.by == bea.person && r.last == ada.person);
+        change(&bea, What::ReplyOff { id: id(1), off: false });
+        assert!(!seen().marks[0].replies[0].removed);
+
+        let past = w.library.mark_history(&ada, f, 1, mark).unwrap();
+        let did: Vec<String> = (0..past.len()).map(|i| past[i].did(i.checked_sub(1).map(|b| &past[b]), &Default::default(), &|p| if *p == bea.person { "Bea" } else { "?" }.into())).collect();
+        assert_eq!(did, ["drew it", "assigned it to Bea, made it open", "made it answered", "made it open", "made it resolved"]);
+
+        let all = w.library.review(&bea, f, None).unwrap();
+        assert!(all.team.contains(&ada.person) && all.team.contains(&bea.person) && !all.team.contains(&eve.person));
+        assert_eq!((all.rows.len(), all.rows[0].page, all.rows[0].says.as_str(), all.rows[0].mark.replies.len()), (1, 1, "Cloud", 3));
+        assert!(w.library.review(&eve, f, None).is_err());
+        // Off the team, it is still theirs until someone gives it on.
+        let job = w.library.filing_project(f).unwrap();
+        w.projects.remove_member(&ada, job, bea.person).unwrap();
+        assert_eq!(change(&ada, What::Edit(MarkEdit { color: Some("#1565c0".into()), ..Default::default() })).refused, [None]);
+        change(&ada, give(None));
+        assert_eq!(seen().marks[0].assigned, None);
     }
 
     #[tokio::test]
@@ -1269,7 +1330,73 @@ mod markup {
             w.library.bring_in(&ada, f, None).unwrap();
             assert_eq!(w.library.marks(&ada, f, None, 1).unwrap(), before);
             let first = &w.library.mark_history(&ada, f, 1, note.id).unwrap()[0];
-            assert_eq!(first.did(None, &symbol::Symbols::default()), "brought it in from the PDF");
+            assert_eq!(first.did(None, &symbol::Symbols::default(), &|_| String::new()), "brought it in from the PDF");
+        }
+
+        /// As Acrobat and Bluebeam write a talk about a mark.
+        fn talked_about() -> Vec<Dictionary> {
+            let s = |v: &str| Object::string_literal(v);
+            let say = |name: &str, who: &str, day: u32, words: &str| {
+                dictionary! {
+                    "Subtype" => "Text", "RT" => "R", "F" => 30, "NM" => s(name), "T" => s(who), "Contents" => s(words), "Rect" => nums(&[0.0, 0.0, 20.0, 20.0]),
+                    "CreationDate" => s(&format!("D:202601{day:02}120000Z"))
+                }
+            };
+            let state = |day, state: &str| {
+                let mut d = say(state, "Aaron", day, "Status set by Aaron");
+                d.set("State", s(state));
+                d.set("StateModel", s("Review"));
+                d
+            };
+            let mut all = bluebeam();
+            // Listed out of order, and each answers the one before it.
+            all.splice(4..4, [say("R2", "Bo", 7, "No, 12"), say("R1", "Cy", 6, "Is it 10?"), state(9, "Completed"), state(8, "Rejected")]);
+            all
+        }
+
+        #[test]
+        fn a_talk_about_a_mark_comes_in_with_it_and_goes_out_again() {
+            let w = world();
+            let (ada, _, f) = filed(&w, &pdf(0, talked_about()));
+            let there = w.library.in_pdf(&ada, f, None).unwrap();
+            assert_eq!((there.total(), there.left.as_slice()), (3, &[("Approved".to_string(), 1)][..]));
+            w.library.bring_in(&ada, f, None).unwrap();
+            let talk = |f| {
+                let all = w.library.marks(&ada, f, None, 1).unwrap().marks;
+                let m = all.into_iter().find(|m| m.shape.kind == MarkKind::Dimension).unwrap();
+                let said: Vec<(String, String)> = m.replies.iter().map(|r| (r.came.as_ref().map_or("ada".into(), |c| c.author.clone()), r.text.clone())).collect();
+                (m.id, m.status, said)
+            };
+            let (mark, status, said) = talk(f);
+            assert_eq!(status, Status::Resolved);
+            assert_eq!(said, [("Cy".to_string(), "Is it 10?".to_string()), ("Bo".into(), "No, 12".into())]);
+            let before = w.library.marks(&ada, f, None, 1).unwrap();
+            w.library.bring_in(&ada, f, None).unwrap();
+            assert_eq!(w.library.marks(&ada, f, None, 1).unwrap(), before, "once is enough");
+
+            let open = MarkEdit { status: Some(Status::Open), ..Default::default() };
+            let reply = What::Reply { id: NodeRef::new(spaces::SHEET_REPLY.id, 107), text: "12 \u{d7} 2".into() };
+            w.library.change_marks(&ada, f, None, 1, &[Change { mark, what: What::Edit(open) }, Change { mark, what: reply }]).unwrap();
+            for want in [Status::Answered, Status::Resolved] {
+                w.library.change_marks(&ada, f, None, 1, &[Change { mark, what: What::Edit(MarkEdit { status: Some(want), ..Default::default() }) }]).unwrap();
+                let out = w.library.with_marks(&ada, f, None).unwrap();
+                let job = w.library.filing_project(f).unwrap();
+                let again = upload(&w, &ada, job, "S-3.pdf", &out, false, "", "").filing;
+                assert_eq!(w.library.in_pdf(&ada, again, None).unwrap().total(), 3, "a reply is not a mark");
+                w.library.bring_in(&ada, again, None).unwrap();
+                let (_, status, said) = talk(again);
+                assert_eq!((status, said.len(), said[2].1.as_str()), (want, 3, "12 \u{d7} 2"));
+            }
+        }
+
+        #[test]
+        fn a_reply_to_what_stays_in_the_pdf_stays_too() {
+            let s = Object::string_literal;
+            let mut all = bluebeam();
+            all.insert(5, dictionary! { "Subtype" => "Text", "RT" => "R", "Contents" => s("Why?"), "Rect" => nums(&[0.0, 0.0, 9.0, 9.0]) });
+            let w = world();
+            let (ada, _, f) = filed(&w, &pdf(0, all));
+            assert_eq!(w.library.in_pdf(&ada, f, None).unwrap().left, [("Approved".to_string(), 1), ("Reply".to_string(), 1)]);
         }
 
         #[test]

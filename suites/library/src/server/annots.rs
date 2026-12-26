@@ -9,12 +9,14 @@ mod write;
 
 use lopdf::{Dictionary, Document, IncrementalDocument, Object, ObjectId};
 
-pub(super) use read::{OnPage, read};
-pub(super) use write::{Mark, group};
+pub(super) use read::{Found, OnPage, Said, read};
+pub(super) use write::{Mark, Note, group};
 
 /// SES's own record of a mark it wrote, so that it can read the mark back
 /// with a symbol's values.
 const OWN: &str = "SESMark";
+/// What SES calls a status that PDFs have no name for.
+const OWN_STATUS: &str = "SESStatus";
 
 pub(super) fn open(bytes: &[u8]) -> Result<Document, String> {
     let doc = Document::load_mem(bytes).map_err(|_| "The PDF could not be opened.".to_string())?;
