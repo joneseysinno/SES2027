@@ -486,7 +486,7 @@ pub mod spaces {
     // symbols name the version they were made from.
     pub const SHEET_SYMBOL: SpaceDecl = SpaceDecl::new(94, "sheet_symbol");
 
-    // What someone answered to a mark (ADR 0229). `reply.on` (reply, mark,
+    // What someone answered to a mark (ADR 0230). `reply.on` (reply, mark,
     // filing, edition; attribute `page`), `reply.by` and `reply.last`
     // (reply, person). The screen picks the random id. Never deleted: one
     // taken off says so.

@@ -1,4 +1,4 @@
-//! Running a review over a set (ADR 0229): what is said about a mark, where
+//! Running a review over a set (ADR 0230): what is said about a mark, where
 //! it stands and whose it is, and the list of marks with its filters.
 
 use std::collections::BTreeMap;

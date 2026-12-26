@@ -313,7 +313,7 @@ The project's Files page is `/projects/{id}/files`. The office catalog is
   `GET|POST /api/library/files/{filing}/in-pdf` counts them and brings them in;
   `GET .../marked` is the copy. A tile with `?bare=true` leaves them out.
 * Replies, status and who a mark is for
-  ([0229](../decisions/0229-a-mark-can-be-talked-about-and-given-to-someone.md)):
+  ([0230](../decisions/0230-a-mark-can-be-talked-about-and-given-to-someone.md)):
   changes like any other in `server/markup.rs`. `GET /api/library/files/{filing}/review`
   is every mark of an edition and the project's team; `library-ui/src/sheet/review.rs`
   is the talk about a mark and the filtered list.
