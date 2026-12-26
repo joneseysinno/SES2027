@@ -51,7 +51,7 @@ fn plan(c: &DesignCriteria) -> View {
         }
     }
     v.id = "in-plan".into();
-    v.title = "Plan, north up, from Building sizes".into();
+    v.title = "Plan, north up, as on Building sizes".into();
     v
 }
 
