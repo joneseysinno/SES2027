@@ -1,4 +1,4 @@
-//! What a new sheet starts with in its project (ADR 0219): deflection
+//! What a new sheet starts with in its project (ADR 0221): deflection
 //! limits, spacings, dead loads and the usual hold-down. They are written
 //! once, on a sheet that begins blank. From then on they are the sheet's
 //! own: unlike the wood ([`crate::stock`]), nothing here follows.

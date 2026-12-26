@@ -357,7 +357,7 @@ pub struct ResultViewDto {
     pub slice: ses_report::Slice,
 }
 
-/// What the office starts new projects with, and who last set it (ADR 0218).
+/// What the office starts new projects with, and who last set it (ADR 0220).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OfficeDefaultsDto {
     pub defaults: ses_criteria::OfficeDefaults,

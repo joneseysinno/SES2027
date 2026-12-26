@@ -72,13 +72,18 @@ fn bad(message: impl Into<String>) -> SesError {
     SesError::Invalid(message.into())
 }
 
+/// The kinds of things in the database, else the shipped ones.
+pub(super) fn kinds_in(graph: &dyn Graph) -> ses_system::Library {
+    ses_system::load(graph)
+        .ok()
+        .filter(|l| !l.kinds.is_empty())
+        .or_else(|| ses_system::builtin().ok())
+        .unwrap_or_else(|| ses_system::Library::new(Vec::new()))
+}
+
 impl DraftService {
     pub(super) fn kind_library(&self) -> ses_system::Library {
-        ses_system::load(self.graph.as_ref())
-            .ok()
-            .filter(|l| !l.kinds.is_empty())
-            .or_else(|| ses_system::builtin().ok())
-            .unwrap_or_else(|| ses_system::Library::new(Vec::new()))
+        kinds_in(self.graph.as_ref())
     }
 
     /// What project `project` sees of the prototypes (ADR 0101): its own

@@ -1582,7 +1582,7 @@ impl CalcStore {
     /// Run `method` on `input` as calc `id` (none: not saved yet), with every
     /// value it reads as it is now: linked inputs, things, expressions, ports.
     #[allow(clippy::too_many_arguments)]
-    /// A blank `input` with the project's starting values on it (ADR 0219).
+    /// A blank `input` with the project's starting values on it (ADR 0221).
     fn started(&self, method: &dyn Method, project: NodeRef, input: &Value) -> SesResult<Option<Value>> {
         let mut values = BTreeMap::new();
         for port in method.ports().iter().filter(|p| p.name == "criteria") {

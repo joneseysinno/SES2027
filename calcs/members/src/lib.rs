@@ -58,7 +58,7 @@ where
 }
 
 /// Species, grade, glulam or LVL typed on a sheet that followed its
-/// project's is the sheet's own (ADR 0218).
+/// project's is the sheet's own (ADR 0220).
 fn own_wood(input: &mut serde_json::Value, path: &str) {
     if ses_wood::stock::STOCK_FIELDS.contains(&path) && input.get("wood_from").is_some() {
         input["wood_from"] = "sheet".into();

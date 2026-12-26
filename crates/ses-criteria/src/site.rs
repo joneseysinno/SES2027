@@ -578,13 +578,13 @@ pub struct DesignCriteria {
     #[serde(default)]
     pub roofs: Vec<crate::roof_snow::SnowRoof>,
     /// What the office starts projects with, as it was when this one was
-    /// made (ADR 0218). Read with the criteria, never saved with them.
+    /// made (ADR 0220). Read with the criteria, never saved with them.
     #[serde(default)]
     pub office: crate::office::OfficeDefaults,
     /// Materials every calculator can link to.
     #[serde(default)]
     pub materials: crate::loads::MaterialCriteria,
-    /// What a new sheet of the project starts with (ADR 0219).
+    /// What a new sheet of the project starts with (ADR 0221).
     #[serde(default)]
     pub sheet_starts: ses_wood::SheetStarts,
     /// The code edition the project is designed under.

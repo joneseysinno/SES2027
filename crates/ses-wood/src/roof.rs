@@ -170,7 +170,7 @@ pub struct RoofInput {
     pub kept: bool,
     pub nominal: Nominal,
     /// The species and grade are the project's, or this
-    /// sheet's own (ADR 0218).
+    /// sheet's own (ADR 0220).
     #[serde(default = "StockFrom::sheet")]
     pub wood_from: StockFrom,
     pub species: Species,

@@ -1,4 +1,4 @@
-//! What the office starts every new project with (ADR 0218).
+//! What the office starts every new project with (ADR 0220).
 //!
 //! Values that depend on the address (snow, wind, seismic, soil bearing,
 //! frost) are never here: one job's site must not slip into another. A
@@ -18,9 +18,9 @@ pub struct OfficeDefaults {
     pub concrete_fc_psi: f64,
     pub rebar_fy_psi: f64,
     pub wood: WoodStock,
-    /// The code edition projects are designed under (ADR 0219).
+    /// The code edition projects are designed under (ADR 0221).
     pub adoption: Adoption,
-    /// What the sheets of a project start with (ADR 0219).
+    /// What the sheets of a project start with (ADR 0221).
     pub sheets: SheetStarts,
 }
 

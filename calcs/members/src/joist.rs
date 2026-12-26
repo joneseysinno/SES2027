@@ -91,7 +91,7 @@ impl Method for FloorJoistCalc {
         // checked. TJI values come from the code library: EI was 5 to 20%
         // too high here, and end reactions and shear deflection were left
         // out. Old sheets keep their span, loads and joist.
-        // 2.1.0 (2026-12-26): the lumber may follow the project's (ADR 0218).
+        // 2.1.0 (2026-12-26): the lumber may follow the project's (ADR 0220).
         MethodVersion::new(2, 1, 0)
     }
 
@@ -150,7 +150,7 @@ impl Method for FloorJoistCalc {
         serde_json::to_value(FloorJoistInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
-    /// The project's wood, on a sheet that follows it (ADR 0218).
+    /// The project's wood, on a sheet that follows it (ADR 0220).
     fn from_project(&self, inputs: Inputs<'_>) -> Option<Value> {
         crate::with_project_stock(&inputs, FloorJoistInput::with_stock)
     }

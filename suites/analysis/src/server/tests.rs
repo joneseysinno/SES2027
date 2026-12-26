@@ -722,6 +722,40 @@ fn criteria_loads_and_materials_survive_a_restart() {
     assert_eq!(loads[1].psf, Some(3.0));
 }
 
+/// The model of a house with one gable roof, as drafting sends it.
+struct DrawnHouse;
+
+impl ses_ports::ShapeSource for DrawnHouse {
+    fn shape(&self, _: NodeRef) -> SesResult<Option<serde_json::Value>> {
+        let ring = [[10.0, 5.0, 50.0, 5.5], [10.0, 32.5, 50.0, 33.0], [10.0, 5.0, 10.5, 33.0], [49.5, 5.0, 50.0, 33.0]];
+        let walls: Vec<_> = ring.iter().map(|p| json!({ "plan": p, "bottom": 1.5, "top": 10.5 })).collect();
+        let slope = json!({ "form": "gable", "pitch": 6.0, "ridge": "x", "heel": 0.75, "eave": 2.0, "rake": 1.0 });
+        Ok(Some(json!({ "roofs": [{ "id": "44.ab", "name": "Main roof", "plan": [10.0, 5.0, 50.0, 33.0], "bottom": 10.5, "slope": slope }], "walls": walls })))
+    }
+}
+
+/// ADR 0218: the model's sizes are read by who may read the criteria, saved
+/// like typed ones, and are the same sizes the next time.
+#[test]
+fn the_models_sizes_are_saved_with_the_criteria() {
+    use ses_criteria::parts::drawn::{Said, differences, propose};
+    let mut w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    assert!(w.svc.drawn_shape(&eng, project).unwrap().roofs.is_empty(), "nothing is drawn");
+    w.svc = w.svc.with_shapes(Arc::new(DrawnHouse));
+    let outsider = person(&w, &[Role::Engineer]);
+    assert!(w.svc.drawn_shape(&outsider, project).is_err());
+    let shape = w.svc.drawn_shape(&eng, project).unwrap();
+    save_with(&w, &eng, project, |c| c.building = propose(&shape, &Said::default(), &c.building).building);
+    let kept = w.svc.get_criteria(&eng, project).unwrap().criteria.building;
+    let b = &kept.blocks[0];
+    assert_eq!((b.name.as_str(), b.length, b.width, b.eave_ft, b.overhang.south), ("Main roof", 40.0, 28.0, 11.25, 2.0));
+    let again = propose(&shape, &Said::default(), &kept);
+    assert_eq!(differences(&kept, &again.building), Vec::<String>::new());
+    assert_eq!(again.building, kept);
+}
+
 #[test]
 fn every_auto_save_can_be_restored_from_history() {
     let w = world();
@@ -2027,7 +2061,7 @@ fn the_missing_lateral_checks_start_once_for_wood_walls_only_and_say_they_have_n
     assert!(w.svc.start_lateral_checks(&eng, project).unwrap().sheets.is_empty(), "a second press starts nothing");
 }
 
-// --- the office's defaults (ADR 0218) ----------------------------------------
+// --- the office's defaults (ADR 0220) ----------------------------------------
 
 /// A project made the way the project suite makes one.
 fn started_project(w: &World, eng: &Principal) -> NodeRef {

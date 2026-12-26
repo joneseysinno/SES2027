@@ -21,7 +21,7 @@ as this page says, and add the same path to the kind file.
 
 A wall is an assembly. A header is an element of that wall. Criteria determines the force on the wall. The header is sized from that force. The header is stored once.
 
-The seismic force-resisting system is a building specific (a row of ASCE 7 Table 12.2-1). It is a pick on Building criteria (ADR 0047), with the diaphragms, stories, occupancy and framing. It is not the wall. Building criteria holds decisions, never geometry: the building's sizes are typed on Building sizes, beside the sheets that read them, and read back (ADR 0210).
+The seismic force-resisting system is a building specific (a row of ASCE 7 Table 12.2-1). It is a pick on Building criteria (ADR 0047), with the diaphragms, stories, occupancy and framing. It is not the wall. Building criteria holds decisions, never geometry: the building's sizes are on Building sizes, beside the sheets that read them (ADR 0210). They are filled in from the 3D model when an engineer says so (ADR 0218), or typed.
 
 A surface's `Wall` load is the exterior-wall dead and live load. It is not the wall itself.
 

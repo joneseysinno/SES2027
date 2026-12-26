@@ -1,4 +1,4 @@
-# 0218 The office sets what projects start with
+# 0220 The office sets what projects start with
 
 Status: Proposed 2026-12-26 (aj, on default wood grades: "DF No. 2", then "Can we build these grades and such in a preference that office sets", and on what else belongs there, "Everything that makes sense.")
 
@@ -15,4 +15,4 @@ Status: Proposed 2026-12-26 (aj, on default wood grades: "DF No. 2", then "Can w
 ## Left
 
 * Plates, and the stud or plate under a beam, keep the species picked on the sheet. LVL and LSL joists keep their joist product, and glulam and PSL posts theirs.
-* The other values an office repeats: ADR 0219.
+* The other values an office repeats: ADR 0221.

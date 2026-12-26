@@ -379,7 +379,7 @@ impl Method for WoodShearwall {
         }
     }
 
-    /// The project's usual hold-down, on a new sheet (ADR 0219).
+    /// The project's usual hold-down, on a new sheet (ADR 0221).
     fn starts_in_project(&self, inputs: Inputs<'_>) -> Option<Value> {
         inputs.bound.get("criteria").filter(|c| !c.is_null())?;
         let starts = inputs.port::<ses_criteria::DesignCriteria>("criteria").ok()?.sheet_starts.in_force();

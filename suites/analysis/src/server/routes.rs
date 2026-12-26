@@ -22,6 +22,7 @@ pub fn router(service: Arc<AnalysisService>) -> Router {
             get(get_criteria).put(save_criteria),
         )
         .route("/projects/{id}/systems", get(systems))
+        .route("/projects/{id}/drawn-shape", get(drawn_shape))
         .route("/projects/{id}/systems/lateral/start-checks", post(start_lateral_checks))
         .route("/projects/{id}/criteria/values", get(criteria_values))
         .route("/projects/{id}/criteria/used-by", get(criteria_used_by))
@@ -69,6 +70,14 @@ async fn systems(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<Vec<SystemDto>>, SesError> {
     blocking(s, move |svc| svc.systems(&p, id)).await
+}
+
+async fn drawn_shape(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<ses_criteria::parts::drawn::DrawnShape>, SesError> {
+    blocking(s, move |svc| svc.drawn_shape(&p, id)).await
 }
 
 async fn start_lateral_checks(

@@ -470,13 +470,13 @@ pub mod spaces {
     // answered (ADR 0203). Allocated.
     pub const LIBRARY_OFFER: SpaceDecl = SpaceDecl::new(92, "library_offer");
 
-    // What the office starts every new project with (ADR 0218): its usual
+    // What the office starts every new project with (ADR 0220): its usual
     // materials. Office wide, one node, id 1. Owned by the analysis suite.
     // Do not `alloc_node`.
     pub const OFFICE_DEFAULTS: SpaceDecl = SpaceDecl::new(93, "office_defaults");
 
     // A copy of the office's defaults as they were when a project was made,
-    // so a later change never reaches it (ADR 0218). `office.start` (start,
+    // so a later change never reaches it (ADR 0220). `office.start` (start,
     // project). Allocated with the project, and never written again.
     pub const OFFICE_START: SpaceDecl = SpaceDecl::new(94, "office_start");
 }

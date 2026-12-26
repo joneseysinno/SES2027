@@ -36,13 +36,13 @@ pub trait BuildingSource: Send + Sync {
     }
 
     /// The wood the project is framed with, as `ses_wood::WoodStock` JSON
-    /// (ADR 0218), or `None` for what SES starts with.
+    /// (ADR 0220), or `None` for what SES starts with.
     fn wood(&self, _project: NodeRef) -> SesResult<Option<serde_json::Value>> {
         Ok(None)
     }
 
     /// The deflection limits, spacings and dead loads its sheets start
-    /// with, as `ses_wood::SheetStarts` JSON (ADR 0219), or `None` for what
+    /// with, as `ses_wood::SheetStarts` JSON (ADR 0221), or `None` for what
     /// SES starts with.
     fn sheet_starts(&self, _project: NodeRef) -> SesResult<Option<serde_json::Value>> {
         Ok(None)

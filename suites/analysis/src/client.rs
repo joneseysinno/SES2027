@@ -33,6 +33,11 @@ pub fn project_systems(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/systems")
 }
 
+/// The roofs, walls and floors of the 3D model (ADR 0218).
+pub fn project_drawn_shape(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/drawn-shape")
+}
+
 /// Start a shear wall sheet for every wood wall in the lateral system that
 /// has no lateral check (ADR 0147).
 pub async fn start_lateral_checks(api: &ApiClient, project: impl Display) -> Result<StartedChecksDto, ApiError> {

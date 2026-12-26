@@ -38,7 +38,7 @@ pub mod keys {
     }
 
     /// An engineer's own view of results: one document each (ADR 0132).
-    /// What the office starts new projects with (ADR 0218).
+    /// What the office starts new projects with (ADR 0220).
     pub fn office_defaults() -> String {
         "analysis/office-defaults".into()
     }
@@ -116,7 +116,7 @@ pub mod kinds {
     /// saved result view (role `view`) - who made it (role `person`).
     pub const VIEW_MADE_BY: &str = "result_view.made_by";
     /// office defaults (role `defaults`) - person (role `person`): who last
-    /// set them (ADR 0218).
+    /// set them (ADR 0220).
     pub const OFFICE_SET_BY: &str = "office.set_by";
     /// Runs (calc nodes) and what they read: see `ses_calc_store::kinds`.
     pub use ses_calc_store::kinds::{ABOUT, HISTORY, INPUT, LEGACY_USED as USED};
