@@ -2220,9 +2220,22 @@ async fn a_file_is_sent_in_pieces_and_read_in_parts() {
     .unwrap();
     assert_eq!(pieces.load(Ordering::SeqCst), 3, "the piece that was stored is not sent again");
     assert_eq!(heard.last(), Some(&(bytes.len() as u64)));
-    let meta = UploadMeta { filename: "tower & crane.dwg".into(), media: "image/vnd.dwg".into(), ..Default::default() };
-    let doc = client::upload_shared(&api, &meta, &transfer).await.unwrap();
+    let meta = UploadMeta { filename: "tower & crane.dwg".into(), ..Default::default() };
+    let doc = client::upload_shared(&api, &meta, &client::Sent::File(transfer)).await.unwrap();
     assert_eq!(doc.edition.byte_len, bytes.len() as u64);
+
+    // A drawing and its reference, as one item.
+    let mut files = Vec::new();
+    for (path, bytes) in [("Plans/S-1.dwg", &b"AC1032 main"[..]), ("Refs/grid.dwg", b"AC1032 grid")] {
+        let transfer = client::send_file(&api, bytes.len() as u64, async |at, len| Ok(bytes[at as usize..at as usize + len].to_vec()), async |_| {}, |_| {}).await.unwrap();
+        files.push(suite_library::dto::SentFile { path: path.into(), transfer });
+    }
+    let meta = UploadMeta { filename: "S-1.dwg".into(), ..Default::default() };
+    let set = client::upload_shared(&api, &meta, &client::Sent::Set(files)).await.unwrap().edition;
+    assert_eq!((set.media.as_str(), set.set.len()), ("image/vnd.dwg", 2));
+    assert_eq!(client::open_edition(&api, set.id, 0).await.unwrap(), b"AC1032 main");
+    assert_eq!(client::open_edition(&api, set.id, 1).await.unwrap(), b"AC1032 grid");
+    assert!(client::open_edition(&api, set.id, 2).await.is_err());
     assert_eq!(client::open_doc(&api, doc.id).await.unwrap(), bytes);
 
     let get = |name: &'static str, value: String| {

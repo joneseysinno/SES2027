@@ -101,7 +101,6 @@ fn upload(
             &UploadMeta {
                 filename: name.into(),
                 title: String::new(),
-                media: "application/pdf".into(),
                 shared,
                 tags: tags.into(),
                 file_tags: file_tags.into(),
@@ -115,7 +114,7 @@ fn upload(
 const KEEPER: &[Role] = &[Role::Engineer, Role::Librarian];
 
 fn new_edition(name: &str) -> NewEdition {
-    NewEdition { filename: "cat.pdf".into(), media: "application/pdf".into(), name: name.into(), ..Default::default() }
+    NewEdition { filename: "cat.pdf".into(), name: name.into(), ..Default::default() }
 }
 
 fn copy(w: &World, p: &Principal, project: NodeRef, docs: &[NodeRef]) -> Vec<ProjectFile> {
@@ -679,8 +678,8 @@ fn another_suite_keeps_a_file_through_the_port() {
     let eng = person(&w, "Erin", &[Role::Engineer]);
     let job = project(&w, &eng, "AJ200");
     let tags = vec!["drawing set".to_string(), "AJ200".to_string()];
-    let a = w.library.keep(&eng, job, "plans.pdf", "application/pdf", &tags, b"%PDF-1.5 plans".to_vec()).unwrap();
-    let b = w.library.keep(&eng, job, "plans.pdf", "application/pdf", &tags, b"%PDF-1.5 plans".to_vec()).unwrap();
+    let a = w.library.keep(&eng, job, "plans.pdf", &tags, b"%PDF-1.5 plans".to_vec()).unwrap();
+    let b = w.library.keep(&eng, job, "plans.pdf", &tags, b"%PDF-1.5 plans".to_vec()).unwrap();
     assert_eq!(a, b);
     for file in [a.doc, a.edition] {
         assert_eq!(w.library.bytes(&eng, job, file).unwrap(), b"%PDF-1.5 plans".to_vec());
@@ -771,6 +770,103 @@ fn many_people_on_one_sheet_share_one_drawing_and_old_ones_go() {
         }
     });
     assert_eq!(reads.load(Ordering::SeqCst), 1);
+}
+
+/// Send files in pieces, to be kept together. The first is the main one.
+fn sent(w: &World, p: &Principal, files: &[(&str, &[u8])]) -> Incoming {
+    let one = |(path, bytes): &(&str, &[u8])| {
+        let id = w.library.begin_transfer(p, bytes.len() as u64).unwrap().id.parse().unwrap();
+        w.library.append_transfer(p, id, 0, bytes).unwrap();
+        (path.to_string(), id)
+    };
+    Incoming::Set(files.iter().map(one).collect())
+}
+
+fn dwg(name: &str) -> UploadMeta {
+    UploadMeta { filename: name.into(), ..Default::default() }
+}
+
+const S1: (&str, &[u8]) = ("Plans/S-1.dwg", b"AC1032 main");
+const GRID: (&str, &[u8]) = ("Refs/grid.dwg", b"AC1032 grid");
+const LOGO: (&str, &[u8]) = ("Refs/logo.png", b"\x89PNG logo");
+
+#[test]
+fn a_drawing_and_its_references_are_one_item_everywhere() {
+    let w = world();
+    let k = person(&w, "kay", KEEPER);
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let (job, other) = (project(&w, &a, "ADA1"), project(&w, &a, "ADA2"));
+    let mine = w.library.upload_to_project(&a, job, &dwg("S-1.dwg"), sent(&w, &a, &[S1, GRID, LOGO])).unwrap();
+    let e = &mine.edition;
+    assert_eq!((e.filename.as_str(), e.media.as_str(), e.byte_len), ("S-1.dwg", "image/vnd.dwg", 11));
+    assert_eq!(e.set.iter().map(|p| (p.path.as_str(), p.media.as_str())).collect::<Vec<_>>(), [(S1.0, "image/vnd.dwg"), (GRID.0, "image/vnd.dwg"), (LOGO.0, "image/png")]);
+    assert_eq!(w.library.files_of(&a, job, "grid", "").unwrap().files.len(), 1, "found by a reference");
+
+    // Offered, accepted, and copied to another project whole.
+    let offer = w.library.offer_filing(&a, mine.filing, &NewOffer::default()).unwrap();
+    assert_eq!(offer.set.len(), 3);
+    w.library.answer_offer(&k, offer.id, offer.version, &OfferAnswer { accept: true, answer: String::new() }).unwrap();
+    let doc = w.library.docs(&k, "").unwrap().into_iter().find(|d| d.shared).unwrap();
+    let copy = w.library.copy_to_project(&a, other, &CopyTo { docs: vec![doc.id], ..Default::default() }).unwrap().remove(0);
+    for (n, (_, bytes)) in [S1, GRID, LOGO].iter().enumerate() {
+        let file = w.library.open_part(&a, copy.edition.id, n).unwrap();
+        assert_eq!(w.library.read_part(&file, 0, file.size).unwrap(), *bytes);
+    }
+    assert!(w.library.open_part(&a, copy.edition.id, 3).is_err());
+    assert_eq!(super::stored_files(w.graph.as_ref()).unwrap().len(), 3, "a backup takes every file, once");
+
+    // One reference changed: a new edition, though the main file is the same.
+    let grid2 = (GRID.0, &b"AC1032 grid moved"[..]);
+    let next = w.library.add_edition(&k, doc.id, &new_edition("B"), sent(&w, &k, &[S1, grid2, LOGO])).unwrap();
+    assert_eq!(next.edition.number, 2);
+    assert_eq!(w.library.filing(&a, copy.filing).unwrap().newer.unwrap().id, next.edition.id);
+    assert_eq!(super::stored_files(w.graph.as_ref()).unwrap().len(), 4);
+    // The very same set again is refused, in whatever order it comes.
+    let again = w.library.add_edition(&k, doc.id, &new_edition("C"), sent(&w, &k, &[S1, LOGO, grid2]));
+    assert!(matches!(again, Err(SesError::Conflict(_))));
+}
+
+#[test]
+fn a_file_alone_is_not_the_set_that_holds_it() {
+    let w = world();
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let job = project(&w, &a, "ADA1");
+    let set = w.library.upload_to_project(&a, job, &dwg("S-1.dwg"), sent(&w, &a, &[S1, GRID])).unwrap();
+    let alone = w.library.upload_to_project(&a, job, &dwg("S-1.dwg"), S1.1.to_vec()).unwrap();
+    let grid = w.library.upload_to_project(&a, job, &dwg("grid.dwg"), GRID.1.to_vec()).unwrap();
+    assert!(set.doc.id != alone.doc.id && set.doc.id != grid.doc.id);
+    assert!(alone.edition.set.is_empty());
+    let again = w.library.upload_to_project(&a, job, &dwg("S-1.dwg"), sent(&w, &a, &[S1, GRID])).unwrap();
+    assert_eq!(again.filing, set.filing);
+    // A set of one is a file.
+    let one = w.library.upload_to_project(&a, job, &dwg("S-1.dwg"), sent(&w, &a, &[S1])).unwrap();
+    assert_eq!(one.filing, alone.filing);
+}
+
+#[test]
+fn a_set_cannot_reach_outside_its_folder() {
+    assert_eq!(store::clean_path(r"Refs\grid.dwg").unwrap(), "Refs/grid.dwg");
+    assert_eq!(store::clean_path("/C:/x/./a?.dwg").unwrap(), "C_/x/a_.dwg");
+    for bad in ["../a.dwg", "Refs/../../a.dwg", "Refs/.. /a.dwg", "", "/", "..."] {
+        assert!(store::clean_path(bad).is_err(), "{bad}");
+    }
+    let w = world();
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let b = person(&w, "bea", &[Role::Engineer]);
+    let job = project(&w, &a, "ADA1");
+    let twice = sent(&w, &a, &[S1, ("plans/s-1.DWG", b"x")]);
+    assert!(w.library.upload_to_project(&a, job, &dwg("S-1.dwg"), twice).is_err());
+    let hers = sent(&w, &b, &[S1, GRID]);
+    assert!(w.library.upload_to_project(&a, job, &dwg("S-1.dwg"), hers).is_err(), "another person's uploads");
+}
+
+#[test]
+fn the_type_is_read_from_the_file() {
+    let w = world();
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let job = project(&w, &a, "ADA1");
+    let file = w.library.upload_to_project(&a, job, &dwg("plan.pdf"), b"MZ\x90\0 not a plan".to_vec()).unwrap();
+    assert_eq!(crate::filetype::says(&file.edition.media), "Program");
 }
 
 mod markup {

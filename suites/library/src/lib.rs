@@ -9,6 +9,7 @@
 //! See `docs/architecture/files.md`.
 
 pub mod dto;
+pub mod filetype;
 pub mod filter;
 pub mod markup;
 mod meta;
@@ -22,6 +23,8 @@ pub use meta::LibrarySuite;
 
 /// The largest file the library will store.
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+/// The most files one set can hold.
+pub const MAX_SET_FILES: usize = 500;
 
 /// The largest file one request may carry. A larger one goes in pieces.
 pub const MAX_DIRECT_BYTES: usize = 64 * 1024 * 1024;

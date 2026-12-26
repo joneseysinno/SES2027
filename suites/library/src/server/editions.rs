@@ -4,11 +4,10 @@
 //! library's editions count up. A project may also change a shared file for
 //! itself: that edition belongs to the project and nobody else hears of it.
 
-use ses_ports::blobs::StoredBlob;
 use ses_ports::{Graph, GraphExt, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
 
 use super::service::{Incoming, LibraryService, invalid};
-use super::store::{self, DocNode, EditionNode, FilingNode};
+use super::store::{self, DocNode, EditionNode, FilingNode, Stored};
 use crate::dto::*;
 use crate::kinds;
 
@@ -27,16 +26,14 @@ pub(super) struct Label {
     pub(super) name: String,
     pub(super) issued: String,
     pub(super) filename: String,
-    pub(super) media: String,
 }
 
 impl Label {
-    pub(super) fn of(name: &str, issued: &str, filename: &str, media: &str) -> SesResult<Self> {
+    pub(super) fn of(name: &str, issued: &str, filename: &str) -> SesResult<Self> {
         Ok(Self {
             name: store::clean_label(name).map_err(invalid)?,
             issued: store::clean_label(issued).map_err(invalid)?,
             filename: store::clean_filename(filename),
-            media: store::clean_media(media),
         })
     }
 }
@@ -65,12 +62,17 @@ fn make(p: Option<NodeRef>, edition: &Edition, from: Option<NodeRef>) -> SesResu
         Op::Expect { node: id, version: 0 },
         Op::put_record(id, &edition.node)?,
         link(kinds::EDITION_OF, "doc", edition.doc),
-        link(kinds::EDITION_STORES, "blob", store::blob_id(&edition.node.sha256)),
     ];
+    ops.extend(edition.node.stored()?.files().iter().map(|(sha256, ..)| link(kinds::EDITION_STORES, "blob", store::blob_id(sha256))));
     ops.extend(p.map(|p| link(kinds::EDITION_BY, "person", p)));
     ops.extend(from.map(|from| link(kinds::EDITION_AFTER, "before", from)));
     ops.extend(edition.project.map(|project| link(kinds::EDITION_IN, "project", project)));
     Ok(ops)
+}
+
+pub(super) fn parts_shown(set: Option<Vec<store::PartNode>>) -> Vec<PartDto> {
+    let shown = |p: store::PartNode| PartDto { path: p.path, media: p.media, byte_len: p.byte_len };
+    set.unwrap_or_default().into_iter().map(shown).collect()
 }
 
 /// Fix a filing to an edition.
@@ -100,6 +102,7 @@ pub fn adopt_editions(graph: &dyn Graph) -> SesResult<usize> {
             byte_len: node.byte_len,
             sha256: node.sha256,
             added_at: node.added_at,
+            set: None,
         };
         // All in one command, so a stop leaves whole documents to go on with.
         let mut ops = make(by, &Edition { id, doc, project: None, node: first }, None)?;
@@ -191,6 +194,7 @@ impl LibraryService {
             media: node.media,
             byte_len: node.byte_len,
             sha256: node.sha256,
+            set: parts_shown(node.set),
             added_at: node.added_at,
             own: edition.project.is_some(),
             can_edit,
@@ -234,8 +238,8 @@ impl LibraryService {
         if !self.can_edit(p, doc, &node)? {
             return Err(SesError::Forbidden("Only a library keeper can add an edition of a shared document. Offer it instead.".into()));
         }
-        let label = Label::of(&body.name, &body.issued, &body.filename, &body.media)?;
-        let stored = self.store_bytes(p, from.into())?;
+        let label = Label::of(&body.name, &body.issued, &body.filename)?;
+        let stored = self.store_bytes(p, &label.filename, from.into())?;
         let lock = self.graph.command();
         let (_, ops) = self.edition_ops(p, doc, None, label, stored, body.from, body.copy_products)?;
         self.graph.apply(ops)?;
@@ -250,8 +254,8 @@ impl LibraryService {
     pub fn save_edition(&self, p: &Principal, filing: NodeRef, body: &NewEdition, from: impl Into<Incoming>) -> SesResult<ProjectFile> {
         let (project, doc) = self.filing_ends(filing)?;
         self.work_project(p, project)?;
-        let label = Label::of(&body.name, &body.issued, &body.filename, &body.media)?;
-        let stored = self.store_bytes(p, from.into())?;
+        let label = Label::of(&body.name, &body.issued, &body.filename)?;
+        let stored = self.store_bytes(p, &label.filename, from.into())?;
         let lock = self.graph.command();
         let had = self.filed_edition(filing)?.id;
         let base = body.from.unwrap_or(had);
@@ -303,14 +307,14 @@ impl LibraryService {
         doc: NodeRef,
         project: Option<NodeRef>,
         label: Label,
-        stored: StoredBlob,
+        stored: Stored,
         from: Option<NodeRef>,
         copy_products: bool,
     ) -> SesResult<(NodeRef, Vec<Op>)> {
-        let sha256 = stored.hash.to_string();
+        let key = stored.key();
         let mut all = self.all_editions(doc)?;
         all.retain(|e| e.project.is_none() || e.project == project);
-        if let Some(same) = all.iter().find(|e| e.node.sha256 == sha256) {
+        if let Some(same) = all.iter().find(|e| e.node.key() == key) {
             let label = self.edition_shown(same, false)?.label();
             return Err(SesError::Conflict(format!("This is the same file as \"{label}\", which is here already")));
         }
@@ -320,9 +324,9 @@ impl LibraryService {
             None => latest,
         };
         let number = if project.is_some() { base.node.number } else { latest.node.number + 1 };
-        let mut ops: Vec<Op> = self.blob_op(&label.media, stored)?.into_iter().collect();
+        let mut ops: Vec<Op> = self.blob_ops(&stored)?;
         let edition = Edition {
-            id: store::edition_id(doc, project, &sha256),
+            id: store::edition_id(doc, project, &key),
             doc,
             project,
             node: EditionNode {
@@ -330,10 +334,11 @@ impl LibraryService {
                 name: label.name,
                 issued: label.issued,
                 filename: label.filename,
-                media: label.media,
-                byte_len: stored.size,
-                sha256,
+                media: stored.media.clone(),
+                byte_len: stored.main.size,
+                sha256: stored.sha256(),
                 added_at: now_ms(),
+                set: stored.set_node(),
             },
         };
         ops.extend(make(Some(p.person), &edition, Some(base.id))?);
@@ -348,13 +353,13 @@ impl LibraryService {
     }
 
     /// The steps that make a document from a stored file, and its edition.
-    pub(super) fn doc_ops(&self, p: &Principal, id: NodeRef, node: &DocNode, label: Label, stored: StoredBlob) -> SesResult<(NodeRef, Vec<Op>)> {
-        let mut ops: Vec<Op> = self.blob_op(&label.media, stored)?.into_iter().collect();
+    pub(super) fn doc_ops(&self, p: &Principal, id: NodeRef, node: &DocNode, label: Label, stored: Stored) -> SesResult<(NodeRef, Vec<Op>)> {
+        let mut ops: Vec<Op> = self.blob_ops(&stored)?;
         ops.push(Op::Expect { node: id, version: 0 });
         ops.push(Op::put_record(id, node)?);
         ops.push(Op::LinkAs(store::edge(kinds::ADDED, &[("doc", id), ("person", p.person)])));
         let edition = Edition {
-            id: store::edition_id(id, None, &node.sha256),
+            id: store::edition_id(id, None, &stored.key()),
             doc: id,
             project: None,
             node: EditionNode {
@@ -362,10 +367,11 @@ impl LibraryService {
                 name: label.name,
                 issued: label.issued,
                 filename: label.filename,
-                media: label.media,
-                byte_len: stored.size,
-                sha256: node.sha256.clone(),
+                media: stored.media.clone(),
+                byte_len: stored.main.size,
+                sha256: stored.sha256(),
                 added_at: node.added_at,
+                set: stored.set_node(),
             },
         };
         ops.extend(make(Some(p.person), &edition, None)?);
