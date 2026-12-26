@@ -204,7 +204,7 @@ See [ADR 0225](../decisions/0225-files-are-edited-in-their-own-program.md).
 
 ## Calculations and their sources
 
-See [ADR 0226](../decisions/0226-calculations-name-the-pages-they-use.md).
+See [ADR 0227](../decisions/0227-calculations-name-the-pages-they-use.md).
 
 * A calculation says where a maker's number is from in its own text, such as
   `Simpson Strong-Tie C-C-2026 p. 77`. `ses_ports::cite` finds that, in results,

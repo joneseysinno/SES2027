@@ -1,4 +1,4 @@
-//! Calculations and the documents they take their numbers from (ADR 0226).
+//! Calculations and the documents they take their numbers from (ADR 0227).
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;

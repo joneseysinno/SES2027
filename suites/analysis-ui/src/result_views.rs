@@ -321,7 +321,7 @@ pub fn ResultsPage(
 }
 
 /// The makers' pages the numbers are from, each a way to that page of the
-/// PDF on this project (ADR 0226). Nothing outside a project.
+/// PDF on this project (ADR 0227). Nothing outside a project.
 #[component]
 fn Cited(doc: SheetDoc, sheet: Option<String>) -> Element {
     let Some(project) = use_project_scope() else { return rsx! {} };

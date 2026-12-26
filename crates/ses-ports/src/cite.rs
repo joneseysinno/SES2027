@@ -1,5 +1,5 @@
 //! Makers' documents that a calculation names, such as `C-C-2026 p. 77`
-//! (ADR 0226). A calculator writes them in its text; this finds them there,
+//! (ADR 0227). A calculator writes them in its text; this finds them there,
 //! so no calculator has to say it a second time.
 
 use serde::{Deserialize, Serialize};

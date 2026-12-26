@@ -1,5 +1,5 @@
 //! From a calculation to the page it takes its numbers from, and back
-//! (ADR 0226).
+//! (ADR 0227).
 
 use dioxus::prelude::*;
 use ses_ports::NodeRef;

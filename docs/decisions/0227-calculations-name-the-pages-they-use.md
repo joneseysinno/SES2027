@@ -1,4 +1,4 @@
-# 0226 Calculations are tied to makers' documents by the source they print
+# 0227 Calculations are tied to makers' documents by the source they print
 
 Status: Accepted 2026-12-26 (aj: "lets build this with the recommendations",
 step 7 of https://claude.ai/artifact/Xf8V5rr5S7978mNpsuafsf). Follows
