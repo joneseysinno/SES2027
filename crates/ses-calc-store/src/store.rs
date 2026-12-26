@@ -9,6 +9,7 @@ use ses_calc::{
     CalcError, Governing, Method, MethodInfo, MethodVersion, PortKind, Registry, fingerprint,
 };
 use ses_ports::shared::kinds as shared_kinds;
+use ses_ports::cite::{Citations, CitingSheet};
 use ses_ports::{
     ActivityLog, Endpoint, ExpectVersion, Graph, NewEdge, NodeRef, Op, Principal,
     SesError, SesResult, now_ms, spaces,
@@ -103,6 +104,49 @@ impl ses_ports::MemberSheets for SheetReader {
         }
         out.sort_by_key(|s| s.sheet);
         out.dedup_by_key(|s| s.sheet);
+        Ok(out)
+    }
+}
+
+impl SheetReader {
+    fn cites_of(&self, sheet: NodeRef) -> SesResult<Option<CitingSheet>> {
+        let rec: Option<Rec> = record::read(self.0.as_ref(), sheet, kinds::INPUT)?;
+        Ok(rec.map(|r| {
+            let mut text = String::new();
+            all_text(&r.result, &mut text);
+            CitingSheet {
+                sheet,
+                title: r.title,
+                method: r.calculator,
+                issued: r.issued_at.is_some(),
+                model: r.result.pointer("/hardware/model").and_then(Value::as_str).unwrap_or_default().to_string(),
+                cites: ses_ports::cite::cites(&text),
+            }
+        }))
+    }
+}
+
+/// Every text in a result, a line each.
+fn all_text(value: &Value, out: &mut String) {
+    match value {
+        Value::String(s) => {
+            out.push_str(s);
+            out.push('\n');
+        }
+        Value::Array(all) => all.iter().for_each(|v| all_text(v, out)),
+        Value::Object(all) => all.values().for_each(|v| all_text(v, out)),
+        _ => {}
+    }
+}
+
+impl Citations for SheetReader {
+    fn citing(&self, project: NodeRef) -> SesResult<Vec<CitingSheet>> {
+        let mut out = Vec::new();
+        for edge in self.0.edges_at(&project, Some(kinds::ABOUT))? {
+            if let Some(sheet) = edge.role("run") {
+                out.extend(self.cites_of(sheet)?.filter(|s| !s.cites.is_empty()));
+            }
+        }
         Ok(out)
     }
 }
