@@ -37,6 +37,7 @@ use ses_check::{CaseLoad, CaseLoads, Check, LoadCase, Step, awc};
 
 use crate::beam::products::{self, Product};
 use crate::own::{Temperature, own_note, own_step};
+use crate::stock::{StockFrom, WoodStock};
 use crate::lumber::{Grade, Grading, Species, Stock, TimberUse, lumber, size_factors, timber, timber_cm, values};
 
 pub use crate::joist::NDS;
@@ -237,6 +238,10 @@ pub struct WoodColumnInput {
     pub plies: f64,
     pub ply: Ply,
     pub fastening: Fastening,
+    /// The species and grade are the project's, or this
+    /// sheet's own (ADR 0215).
+    #[serde(default = "StockFrom::sheet")]
+    pub wood_from: StockFrom,
     pub species: Species,
     pub grade: Grade,
     /// Visually graded or machine stress rated (4x posts and 2x plies).
@@ -308,6 +313,7 @@ impl Default for WoodColumnInput {
             plies: 3.0,
             ply: Ply::P2x6,
             fastening: Fastening::Nailed,
+            wood_from: StockFrom::Project,
             species: Species::DougFirLarch,
             grade: Grade::No2,
             grading: Grading::Visual,
@@ -387,6 +393,17 @@ impl WoodColumnInput {
         }
     }
 
+    /// The sheet with its project's lumber, unless the lumber is its own.
+    pub fn with_stock(&self, w: &WoodStock) -> Self {
+        let mut i = self.clone();
+        if i.wood_from.follows() {
+            i.species = w.species;
+            i.grading = Grading::Visual;
+            i.grade = w.grade;
+        }
+        i
+    }
+
     pub fn with_pick(&self, p: &ColumnPick) -> Self {
         let mut i = self.clone();
         i.kind = p.kind;
@@ -403,6 +420,10 @@ impl WoodColumnInput {
         i.scl = p.scl.clone();
         i.width_in = p.width_in;
         i.depth_in = p.depth_in;
+        // Lumber the project does not use is this sheet's own.
+        if matches!(i.kind, ColumnKind::Sawn | ColumnKind::BuiltUp) && i.stock() != self.stock() {
+            i.wood_from = StockFrom::Sheet;
+        }
         i
     }
 

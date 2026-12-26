@@ -129,7 +129,9 @@ impl Method for WoodBeamCalc {
         // every ASD combination that has it, with the net uplift at each
         // support (ADR 0148). A beam with no wind load checks to the same
         // numbers.
-        MethodVersion::new(7, 0, 0)
+        // 7.1.0 (2026-12-26): the species, grade, glulam and LVL may follow
+        // the project's (ADR 0215). A sheet saved before keeps its own.
+        MethodVersion::new(7, 1, 0)
     }
 
     /// The largest reaction by case, unfactored, for the post, trimmer or
@@ -192,11 +194,18 @@ impl Method for WoodBeamCalc {
 
     /// The lightest that works, as the page follows it.
     fn follow(&self, inputs: Inputs<'_>, tries: Option<&[Value]>) -> Option<Value> {
-        let input = with_project(&inputs).ok().filter(|i| !i.kept)?;
-        let tries = tries.map_or_else(SizeTry::defaults, |t| t.iter().filter_map(|t| serde_json::from_value(t.clone()).ok()).collect());
+        let input = with_project(&inputs).ok()?;
+        // Kept or not, wood that follows the project's is written back.
+        let rewooded = || (crate::restocked(&inputs, &input)).then(|| serde_json::to_value(&input).ok()).flatten();
+        if input.kept {
+            return rewooded();
+        }
+        let tries = tries.map_or_else(|| input.usual_tries(), |t| t.iter().filter_map(|t| serde_json::from_value(t.clone()).ok()).collect());
         let options = size_options(&input, &tries);
-        let best = suggested(&options).filter(|o| !input.is_on_sheet(o))?;
-        serde_json::to_value(input.with_option(best)).ok()
+        match suggested(&options).filter(|o| !input.is_on_sheet(o)) {
+            Some(best) => serde_json::to_value(input.with_option(best)).ok(),
+            None => rewooded(),
+        }
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
@@ -221,6 +230,11 @@ impl Method for WoodBeamCalc {
 
     fn choice(&self, input: &Value) -> Value {
         ses_calc::pick_fields(input, &used(input))
+    }
+
+    /// An option in other wood than the project's keeps its wood.
+    fn with_choice(&self, input: &Value, choice: &Value) -> Value {
+        crate::hold_wood(input, crate::put_choice(CHOICE, input, choice), choice, ses_wood::stock::STOCK_FIELDS)
     }
 
     fn chosen_label(&self, _input: &Value, outcome: &Outcome) -> Option<String> {
@@ -259,6 +273,7 @@ impl Method for WoodBeamCalc {
     /// typed for.
     fn edit(&self, input: &mut Value, path: &str, value: Value) {
         ses_calc::schema::set(input, path, value.clone());
+        crate::own_wood(input, path);
         if path == "/scl"
             && let Some(key) = value.as_str()
         {
@@ -351,6 +366,9 @@ fn with_project(inputs: &Inputs<'_>) -> Result<WoodBeamInput, CalcError> {
     let mut input: WoodBeamInput = inputs.parse()?;
     if let Some(k) = ses_criteria::bound_asce7(inputs) {
         input.asce7 = k;
+    }
+    if let Some(w) = crate::project_stock(inputs) {
+        input = input.with_stock(&w);
     }
     refresh_beam_loads(&mut input, inputs);
     Ok(input)

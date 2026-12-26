@@ -185,6 +185,8 @@ fn criteria_from_rec(rec: CriteriaRec, surfaces: Vec<BuildingSurface>) -> Design
     let wind_site = rec.wind_site.unwrap_or_else(|| rec.site.legacy_wind());
     let snow = rec.snow.unwrap_or_else(|| rec.site.legacy_snow());
     DesignCriteria {
+        // `load_criteria` puts in what the office started the project with.
+        office: Default::default(),
         revision: rec.revision,
         code: rec.code,
         site,
@@ -1136,13 +1138,19 @@ pub fn move_buildings(graph: &dyn Graph) -> SesResult<usize> {
 
 /// The current criteria of a project, or the defaults when none were saved.
 pub(crate) fn load_criteria(graph: &dyn Graph, project: NodeRef) -> SesResult<DesignCriteria> {
+    let office = super::office::started_with(graph, project)?;
     let Some(node) = graph.follow(&project, kinds::CRITERIA, "criteria")? else {
-        return Ok(DesignCriteria::default());
+        // Nothing saved: what the office started it with.
+        let mut c = DesignCriteria::default();
+        office.put(&mut c);
+        c.office = office;
+        return Ok(c);
     };
     let rec: CriteriaRec = read_criteria(graph, node)?
         .ok_or_else(|| SesError::Internal("criteria node is empty".into()))?;
     let surfaces = load_surfaces(graph, &node)?;
     let mut criteria = criteria_from_rec(rec, surfaces);
+    criteria.office = office;
     criteria.building = load_blocks(graph, &node)?;
     criteria.roofs = load_roofs(graph, &node)?;
     let surface_id = |n: &NodeRef| -> Option<String> {
@@ -1384,6 +1392,11 @@ impl CriteriaSource {
 
 /// Drafting reads the building through this (ADR 0018).
 impl ses_ports::BuildingSource for CriteriaSource {
+    fn wood(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>> {
+        let wood = load_criteria(self.graph.as_ref(), project)?.materials.wood;
+        serde_json::to_value(wood).map(Some).map_err(|e| SesError::Internal(format!("the project's wood did not serialize: {e}")))
+    }
+
     fn building(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>> {
         if self
             .graph

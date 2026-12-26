@@ -56,7 +56,8 @@ impl Method for WallStudCalc {
         // gains the shear line (ADR 0154).
         // 4.0.0 (2026-12-24): a blank SDS is missing, not zero, and it
         // follows the project's (ADR 0169).
-        MethodVersion::new(4, 0, 0)
+        // 4.1.0 (2026-12-26): the lumber may follow the project's (ADR 0215).
+        MethodVersion::new(4, 1, 0)
     }
 
     fn links(&self) -> &'static [LinkField] {
@@ -107,9 +108,13 @@ impl Method for WallStudCalc {
 
     /// A sheet that follows takes the lightest stud and spacing that work (ADR 0180).
     fn follow(&self, inputs: Inputs<'_>, _tries: Option<&[Value]>) -> Option<Value> {
-        let input = with_project(&inputs).ok().filter(|i| i.follow)?;
-        let best = ses_wood::stud::optimize(&input)?.pick;
-        (best != ses_wood::stud::StudPick { nominal: input.nominal, spacing_in: input.spacing_in }).then(|| serde_json::to_value(input.with_pick(&best)).ok()).flatten()
+        let input = with_project(&inputs).ok()?;
+        let on = ses_wood::stud::StudPick { nominal: input.nominal, spacing_in: input.spacing_in };
+        let best = input.follow.then(|| ses_wood::stud::optimize(&input)).flatten().map(|o| o.pick).filter(|p| *p != on);
+        match best {
+            Some(p) => serde_json::to_value(input.with_pick(&p)).ok(),
+            None => crate::restocked(&inputs, &input).then(|| serde_json::to_value(&input).ok()).flatten(),
+        }
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
@@ -137,6 +142,11 @@ impl Method for WallStudCalc {
         let msr = input["grading"] == json!("msr");
         let used: Vec<&str> = CHOICE.iter().copied().filter(|p| *p != if msr { "/grade" } else { "/msr" }).collect();
         ses_calc::pick_fields(input, &used)
+    }
+
+    /// An option in other wood than the project's keeps its wood.
+    fn with_choice(&self, input: &Value, choice: &Value) -> Value {
+        crate::hold_wood(input, crate::put_choice(CHOICE, input, choice), choice, &["/species", "/grading", "/grade", "/msr"])
     }
 
     fn chosen_label(&self, _input: &Value, outcome: &Outcome) -> Option<String> {
@@ -175,6 +185,7 @@ impl Method for WallStudCalc {
     fn edit(&self, input: &mut Value, path: &str, value: Value) {
         ses_calc::schema::set(input, path, value);
         crate::keep_typed(input, path, CHOICE);
+        crate::own_wood(input, path);
         if let Some(field) = path.strip_prefix("/own/")
             && let Ok(mut i) = serde_json::from_value::<StudInput>(input.clone())
         {
@@ -193,6 +204,9 @@ fn with_project(inputs: &Inputs<'_>) -> Result<StudInput, CalcError> {
     }
     if !input.wind_block.is_empty() && inputs.bound.get("criteria").is_some_and(|c| !c.is_null()) {
         follow_wind(&mut input, &inputs.port::<ses_criteria::DesignCriteria>("criteria")?).map_err(CalcError::Invalid)?;
+    }
+    if let Some(w) = crate::project_stock(inputs) {
+        input = input.with_stock(&w);
     }
     crate::wood_column::refresh(&mut input.areas, inputs);
     crate::wood_column::refresh(&mut input.lines, inputs);

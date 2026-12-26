@@ -2,6 +2,7 @@ mod audit;
 mod book;
 mod codes;
 mod criteria;
+mod office;
 mod result_views;
 mod routes;
 mod seismic;
@@ -16,6 +17,7 @@ pub use criteria::{CriteriaSource, converters, move_buildings};
 /// A project's design criteria and its site data fill (ADR 0120).
 pub fn register_documents(docs: &ses_ports::Documents) {
     criteria::register_documents(docs);
+    docs.register_node(ses_ports::spaces::OFFICE_DEFAULTS, |_| crate::keys::office_defaults());
     docs.register_node(ses_ports::spaces::RESULT_VIEW, |n| crate::keys::result_view(n));
     docs.register_owned(
         ses_ports::spaces::SITE_SURVEY,

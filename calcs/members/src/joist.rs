@@ -62,6 +62,9 @@ fn with_project(inputs: &Inputs<'_>) -> Result<FloorJoistInput, CalcError> {
     if let Some(k) = ses_criteria::bound_asce7(inputs) {
         input.beam.asce7 = k;
     }
+    if let Some(w) = crate::project_stock(inputs) {
+        input = input.with_stock(&w);
+    }
     crate::wood_beam::refresh_beam_loads(&mut input.beam, inputs);
     Ok(input)
 }
@@ -88,7 +91,8 @@ impl Method for FloorJoistCalc {
         // checked. TJI values come from the code library: EI was 5 to 20%
         // too high here, and end reactions and shear deflection were left
         // out. Old sheets keep their span, loads and joist.
-        MethodVersion::new(2, 0, 0)
+        // 2.1.0 (2026-12-26): the lumber may follow the project's (ADR 0215).
+        MethodVersion::new(2, 1, 0)
     }
 
     fn passes(&self) -> &'static [ses_calc::Pass] {
@@ -148,11 +152,18 @@ impl Method for FloorJoistCalc {
 
     /// The first joist that works, as the page follows it.
     fn follow(&self, inputs: Inputs<'_>, tries: Option<&[Value]>) -> Option<Value> {
-        let input = with_project(&inputs).ok().filter(|i| !i.beam.kept)?;
-        let tries = tries.map_or_else(JoistTry::defaults, |t| t.iter().filter_map(|t| serde_json::from_value(t.clone()).ok()).collect());
+        let input = with_project(&inputs).ok()?;
+        let rewooded = || (crate::restocked(&inputs, &input)).then(|| serde_json::to_value(&input).ok()).flatten();
+        if input.beam.kept {
+            return rewooded();
+        }
+        let tries = tries.map_or_else(|| input.usual_tries(), |t| t.iter().filter_map(|t| serde_json::from_value(t.clone()).ok()).collect());
         let options = joist_options(&input, &tries);
-        let choice = choice_of(&suggested(&options)?.input);
-        (choice_of(&input) != choice).then(|| self.with_choice(&serde_json::to_value(&input).unwrap_or_default(), &choice))
+        let choice = suggested(&options).map(|o| choice_of(&o.input));
+        match choice.filter(|c| choice_of(&input) != *c) {
+            Some(c) => Some(self.with_choice(&serde_json::to_value(&input).unwrap_or_default(), &c)),
+            None => rewooded(),
+        }
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
@@ -176,6 +187,11 @@ impl Method for FloorJoistCalc {
 
     fn choice(&self, input: &Value) -> Value {
         ses_calc::pick_fields(input, &used(input))
+    }
+
+    /// An option in other wood than the project's keeps its wood.
+    fn with_choice(&self, input: &Value, choice: &Value) -> Value {
+        crate::hold_wood(input, crate::put_choice(CHOICE, input, choice), choice, &["/species", "/grading", "/grade", "/msr"])
     }
 
     fn chosen_label(&self, _input: &Value, outcome: &Outcome) -> Option<String> {

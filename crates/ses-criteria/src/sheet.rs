@@ -463,11 +463,24 @@ fn rain_ice_pod(c: &DesignCriteria, frame: &Frame) -> SheetPod {
 /// The strengths every calculator links to: a pod of the building sheet.
 pub(crate) fn materials_pod(c: &DesignCriteria) -> SheetPod {
     let m = &c.materials;
+    let o = &c.office;
+    let from = |same: bool| if same { "office default" } else { "entered" };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    let product = |p: Option<&ses_wood::beam::products::Product>, key: &str| p.map_or_else(|| key.to_string(), |p| p.label.clone());
+    use ses_wood::beam::products::{glulam, scl};
     let lines = vec![
-        SheetLine::num("material/fc", "f′c", "Concrete strength", m.concrete_fc_psi, "psi", if (m.concrete_fc_psi - 2500.0).abs() < 1e-9 { "office default" } else { "entered" })
+        SheetLine::num("material/fc", "f′c", "Concrete strength", m.concrete_fc_psi, "psi", from(near(m.concrete_fc_psi, o.concrete_fc_psi)))
             .value_of("concrete.fc"),
-        SheetLine::num("material/fy", "fy", "Reinforcement yield strength", m.rebar_fy_psi, "psi", if (m.rebar_fy_psi - 60000.0).abs() < 1e-9 { "office default (Grade 60)" } else { "entered" })
+        SheetLine::num("material/fy", "fy", "Reinforcement yield strength", m.rebar_fy_psi, "psi", from(near(m.rebar_fy_psi, o.rebar_fy_psi)))
             .value_of("rebar.fy"),
+        SheetLine::text(
+            "material/lumber",
+            "Sawn lumber and timber",
+            format!("{} {}", m.wood.species.label(), m.wood.grade.label()),
+            from((m.wood.species, m.wood.grade) == (o.wood.species, o.wood.grade)),
+        ),
+        SheetLine::text("material/glulam", "Glulam beams", product(glulam(&m.wood.glulam), &m.wood.glulam), from(m.wood.glulam == o.wood.glulam)),
+        SheetLine::text("material/lvl", "LVL beams", product(scl(&m.wood.lvl), &m.wood.lvl), from(m.wood.lvl == o.wood.lvl)),
     ];
     SheetPod { id: "materials".into(), title: "Materials".into(), lines, notes: vec![] }
 }

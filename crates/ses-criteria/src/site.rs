@@ -577,7 +577,11 @@ pub struct DesignCriteria {
     /// Roofs typed on the roof snow sheet (ADR 0073), each its own node.
     #[serde(default)]
     pub roofs: Vec<crate::roof_snow::SnowRoof>,
-    /// Office material defaults every calculator can link to.
+    /// What the office starts projects with, as it was when this one was
+    /// made (ADR 0215). Read with the criteria, never saved with them.
+    #[serde(default)]
+    pub office: crate::office::OfficeDefaults,
+    /// Materials every calculator can link to.
     #[serde(default)]
     pub materials: crate::loads::MaterialCriteria,
     /// The code edition the project is designed under.
@@ -611,6 +615,7 @@ impl Default for DesignCriteria {
             snow: SnowCriteria::default(),
             surfaces: Vec::new(),
             roofs: Vec::new(),
+            office: Default::default(),
             materials: crate::loads::MaterialCriteria::default(),
             adoption: crate::frame::Adoption::default(),
             soil: crate::soil::SoilCriteria::default(),

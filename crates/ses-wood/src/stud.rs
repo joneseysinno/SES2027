@@ -26,6 +26,7 @@ use crate::joist::NDS;
 use crate::lumber::{Grade, Grading, Species, Stock, lumber, size_factors, width_class};
 use crate::own::{Temperature, own_note, own_step};
 use crate::section::{Nominal, SawnSection};
+use crate::stock::{StockFrom, WoodStock};
 use own::OwnValues;
 
 /// Most kings or trimmers Auto tries on one side of an opening.
@@ -148,6 +149,10 @@ pub struct StudInput {
     pub height_ft: f64,
     pub spacing_in: f64,
     pub nominal: Nominal,
+    /// The species and grade are the project's, or this
+    /// sheet's own (ADR 0215).
+    #[serde(default = "StockFrom::sheet")]
+    pub wood_from: StockFrom,
     pub species: Species,
     pub grading: Grading,
     pub grade: Grade,
@@ -206,6 +211,7 @@ impl Default for StudInput {
             height_ft: 9.0,
             spacing_in: 16.0,
             nominal: Nominal::N2x6,
+            wood_from: StockFrom::Project,
             species: Species::DougFirLarch,
             grading: Grading::Visual,
             grade: Grade::No2,
@@ -264,6 +270,17 @@ impl StudInput {
 
     pub fn pick(&self) -> StudPick {
         StudPick { nominal: self.nominal, spacing_in: self.spacing_in }
+    }
+
+    /// The sheet with its project's lumber, unless the lumber is its own.
+    pub fn with_stock(&self, w: &WoodStock) -> Self {
+        let mut i = self.clone();
+        if i.wood_from.follows() {
+            i.species = w.species;
+            i.grading = Grading::Visual;
+            i.grade = w.grade;
+        }
+        i
     }
 
     pub fn with_pick(&self, p: &StudPick) -> Self {

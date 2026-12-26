@@ -12,6 +12,7 @@
 //! Steel has no calculator yet: a steel system is left as drawn and says so.
 
 use ses_calc::loads::{CaseAmount, TypedLoad};
+use ses_wood::WoodStock;
 use ses_wood::beam::{BearsOn, Support, SizeTry, WoodBeamInput};
 use ses_wood::column::WoodColumnInput;
 
@@ -69,7 +70,7 @@ fn end_support(e: End) -> Support {
 }
 
 /// A wood beam over its drawn span with the loads from its links.
-pub fn beam(l: &Loads, ends: [End; 2]) -> Sizing {
+pub fn beam(l: &Loads, ends: [End; 2], wood: &WoodStock) -> Sizing {
     let mut out = Sizing {
         method: "wood.beam".into(),
         ..Sizing::default()
@@ -109,7 +110,8 @@ pub fn beam(l: &Loads, ends: [End; 2]) -> Sizing {
         self_weight: true,
         ..WoodBeamInput::simple(((l.span_in - seat) / 12.0).max(0.5), end_support(ends[0]), end_support(ends[1]))
     };
-    let tries = SizeTry::defaults();
+    let input = input.with_stock(wood);
+    let tries = SizeTry::of(wood);
     let all = ses_wood::beam::size_options(&input, &tries);
     for t in 0..tries.len() {
         let Some(o) = all.iter().find(|o| o.try_index == t && o.passes) else {
@@ -140,7 +142,7 @@ pub fn beam(l: &Loads, ends: [End; 2]) -> Sizing {
 }
 
 /// A wood post `height_in` tall carrying the point loads at its top.
-pub fn column(l: &Loads) -> Sizing {
+pub fn column(l: &Loads, wood: &WoodStock) -> Sizing {
     let mut out = Sizing {
         method: "wood.column".into(),
         ..Sizing::default()
@@ -161,7 +163,8 @@ pub fn column(l: &Loads) -> Sizing {
         axial,
         self_weight: true,
         ..WoodColumnInput::default()
-    };
+    }
+    .with_stock(wood);
     let all = ses_wood::column::size_options(&input);
     let mut families: Vec<String> = Vec::new();
     for o in &all {
@@ -221,8 +224,8 @@ mod tests {
             ],
             ..Loads::default()
         };
-        let light = beam(&l(160.0), [End::Wall, End::Wall]);
-        let heavy = beam(&l(640.0), [End::Wall, End::Wall]);
+        let light = beam(&l(160.0), [End::Wall, End::Wall], &WoodStock::default());
+        let heavy = beam(&l(640.0), [End::Wall, End::Wall], &WoodStock::default());
         assert!(light.offers.len() >= 2, "{light:?}");
         assert!(
             light
@@ -264,7 +267,7 @@ mod tests {
             ],
             ..Loads::default()
         };
-        let s = column(&l);
+        let s = column(&l, &WoodStock::default());
         assert!(!s.offers.is_empty(), "{s:?}");
         assert!(
             s.offers.iter().all(|o| o.passes && o.width_in >= 3.0),

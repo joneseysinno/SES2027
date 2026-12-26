@@ -32,6 +32,7 @@ use ses_check::{CaseLoad, CaseLoads, LoadCase};
 
 use crate::lumber::{Grade, Grading, Species, Stock, TimberUse, lumber, size_factors, timber, timber_cm, timber_size_factor, values};
 use crate::section::{Nominal, SawnSection};
+use crate::stock::{StockFrom, WoodStock};
 pub use crate::own::Temperature;
 use crate::own::{own_note, own_step};
 use own::{OwnValues, is_blank};
@@ -198,14 +199,20 @@ impl SizeTry {
         }
     }
 
-    /// The families a new sheet tries: built-up DF-L No.2, the first
-    /// LVL in the maker library, and 24F-V4 glulam.
+    /// The families a new sheet tries in a project that keeps SES's own
+    /// wood: built-up DF-L No.2, the first LVL in the maker library, and
+    /// 24F-V4 glulam.
     pub fn defaults() -> Vec<SizeTry> {
-        let mut out = vec![SizeTry::Sawn { species: Species::DougFirLarch, grading: Grading::Visual, grade: Grade::No2, msr: default_msr(), max_plies: 3.0 }];
-        if let Some(p) = products::first_of("LVL") {
-            out.push(SizeTry::Scl { scl: p.key.clone() });
+        Self::of(&WoodStock::default())
+    }
+
+    /// The families a sheet tries with the wood of its project.
+    pub fn of(w: &WoodStock) -> Vec<SizeTry> {
+        let mut out = vec![SizeTry::Sawn { species: w.species, grading: Grading::Visual, grade: w.grade, msr: default_msr(), max_plies: 3.0 }];
+        if products::scl(&w.lvl).is_some() {
+            out.push(SizeTry::Scl { scl: w.lvl.clone() });
         }
-        out.push(SizeTry::Glulam { glulam: "24F-V4".into() });
+        out.push(SizeTry::Glulam { glulam: w.glulam.clone() });
         out
     }
 }
@@ -249,6 +256,10 @@ pub struct WoodBeamInput {
     /// Suggested.
     #[serde(default)]
     pub kept: bool,
+    /// The species, grade, glulam and LVL are the project's, or this
+    /// sheet's own (ADR 0215).
+    #[serde(default = "StockFrom::sheet")]
+    pub wood_from: StockFrom,
     /// Plies (sawn and SCL).
     pub plies: f64,
     pub nominal: Nominal,
@@ -392,6 +403,7 @@ impl Default for WoodBeamInput {
             span_rule: SpanRule::CenterOfBearing,
             member: MemberKind::Sawn,
             kept: false,
+            wood_from: StockFrom::Project,
             plies: 2.0,
             nominal: Nominal::N2x12,
             species: Species::DougFirLarch,
@@ -456,6 +468,27 @@ impl WoodBeamInput {
             depth_in: self.depth_in,
             timber: self.timber.clone(),
         }
+    }
+
+    /// The sheet with its project's wood, unless the wood is the sheet's own.
+    pub fn with_stock(&self, w: &WoodStock) -> Self {
+        let mut i = self.clone();
+        if i.wood_from.follows() {
+            i.species = w.species;
+            i.grading = Grading::Visual;
+            i.grade = w.grade;
+            i.glulam = w.glulam.clone();
+            i.scl = w.lvl.clone();
+        }
+        i
+    }
+
+    /// What its sizing table tries until the engineer ticks families.
+    pub fn usual_tries(&self) -> Vec<SizeTry> {
+        if !self.wood_from.follows() {
+            return SizeTry::defaults();
+        }
+        SizeTry::of(&WoodStock { species: self.species, grade: self.grade, glulam: self.glulam.clone(), lvl: self.scl.clone() })
     }
 
     pub fn with_pick(&self, p: &SectionPick) -> Self {
@@ -2662,6 +2695,15 @@ impl WoodBeamInput {
         i.grading = o.stock.grading;
         i.grade = o.stock.grade;
         i.msr = o.stock.msr.clone();
+        // Wood the project does not use is this sheet's own.
+        let same = match o.pick.member {
+            MemberKind::Sawn | MemberKind::Timber => i.stock() == self.stock(),
+            MemberKind::Glulam => i.glulam == self.glulam,
+            MemberKind::Scl => i.scl == self.scl,
+        };
+        if !same {
+            i.wood_from = StockFrom::Sheet;
+        }
         i
     }
 

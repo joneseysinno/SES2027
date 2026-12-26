@@ -75,6 +75,7 @@ fn stud() -> Vec<InputSpec> {
             .example("16 for most bearing walls. 12 for a tall one.")
             .code(nds("4.3.9", "Repetitive member factor"))
             .picks(&[("12", "12"), ("16", "16"), ("19.2", "19.2"), ("24", "24")]),
+        crate::wood_from(g),
         choice("/species", "Species", g, &ses_wood::lumber::species_choices())
             .help("Picks the row of the NDS Supplement table.")
             .example("Douglas Fir-Larch or SPF in Utah.")

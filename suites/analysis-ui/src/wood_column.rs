@@ -90,6 +90,7 @@ pub fn WoodColumnWorkbench(seed: Option<RunDto>) -> Element {
     }
 
     let asce7 = super::criteria_save::use_project_asce7();
+    super::criteria_save::use_project_wood(inp, generation, WoodColumnInput::with_stock);
     let preview = use_sheet(generation, move || check_and_optimize(&WoodColumnInput { asce7: asce7(), ..inp() }));
     // A sheet that follows takes the smallest that works (ADR 0180).
     {

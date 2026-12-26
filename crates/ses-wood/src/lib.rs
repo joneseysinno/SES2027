@@ -14,6 +14,7 @@ pub mod roof;
 pub mod section;
 pub mod shear_transfer;
 pub mod shearwall;
+pub mod stock;
 pub mod stud;
 
 use ses_check::{
@@ -23,6 +24,7 @@ use ses_check::{
 };
 
 pub use lumber::{Grade, Species, tension_size_factor, values};
+pub use stock::{StockFrom, WoodStock};
 pub use section::{Nominal, SawnSection};
 
 pub struct Wood;

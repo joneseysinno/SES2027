@@ -42,6 +42,7 @@ pub fn router(service: Arc<AnalysisService>) -> Router {
         .route("/books/{method}/proven", post(set_proven))
         .route("/books/{method}/sheets/{sheet}", get(sheet_audit).post(check_sheet))
         .route("/picked-sheets", get(picked_sheets))
+        .route("/office-defaults", get(office_defaults).put(save_office_defaults))
         .route("/result-views", get(result_views).post(create_result_view))
         .route(
             "/result-views/{id}",
@@ -266,6 +267,19 @@ async fn check_sheet(
 
 async fn picked_sheets(State(s): S, Extension(p): Extension<Principal>) -> Result<Json<Vec<PickedSheet>>, SesError> {
     blocking(s, move |svc| svc.picked_sheets(&p)).await
+}
+
+async fn office_defaults(State(s): S) -> Result<Json<OfficeDefaultsDto>, SesError> {
+    blocking(s, move |svc| svc.office_defaults()).await
+}
+
+async fn save_office_defaults(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Query(expect): Query<ses_ports::ExpectVersion>,
+    Json(body): Json<ses_criteria::OfficeDefaults>,
+) -> Result<Json<OfficeDefaultsDto>, SesError> {
+    blocking(s, move |svc| svc.save_office_defaults(&p, body, expect)).await
 }
 
 async fn result_views(State(s): S) -> Result<Json<Vec<ResultViewDto>>, SesError> {

@@ -97,6 +97,15 @@ pub fn picked_sheets() -> String {
 }
 
 /// Engineers' own views of results.
+pub fn office_defaults() -> String {
+    format!("{BASE}/office-defaults")
+}
+
+/// Refused (409) unless they are still at `version`.
+pub async fn save_office_defaults(api: &ApiClient, body: &ses_criteria::OfficeDefaults, version: u64) -> Result<OfficeDefaultsDto, ApiError> {
+    api.put(&format!("{}?{}", office_defaults(), ses_ports::ExpectVersion::query(version)), body).await
+}
+
 pub fn result_views() -> String {
     format!("{BASE}/result-views")
 }

@@ -356,3 +356,14 @@ pub struct ResultViewDto {
     pub by: String,
     pub slice: ses_report::Slice,
 }
+
+/// What the office starts new projects with, and who last set it (ADR 0215).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OfficeDefaultsDto {
+    pub defaults: ses_criteria::OfficeDefaults,
+    /// Empty, with `version` 0: the office has set nothing, and these are
+    /// what SES ships with.
+    pub by: String,
+    pub updated_at: i64,
+    pub version: u64,
+}

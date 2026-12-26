@@ -2026,3 +2026,109 @@ fn the_missing_lateral_checks_start_once_for_wood_walls_only_and_say_they_have_n
     assert!(of(&bearing).iter().all(|t| t.checks.is_empty()));
     assert!(w.svc.start_lateral_checks(&eng, project).unwrap().sheets.is_empty(), "a second press starts nothing");
 }
+
+// --- the office's defaults (ADR 0215) ----------------------------------------
+
+/// A project made the way the project suite makes one.
+fn started_project(w: &World, eng: &Principal) -> NodeRef {
+    let project = project_with(w, &[eng]);
+    w.graph.apply(ses_ports::office::start_ops(w.graph.as_ref(), project).unwrap()).unwrap();
+    project
+}
+
+fn hem_fir_office() -> ses_criteria::OfficeDefaults {
+    ses_criteria::OfficeDefaults {
+        concrete_fc_psi: 3000.0,
+        wood: ses_wood::WoodStock { species: ses_wood::Species::HemFir, ..Default::default() },
+        ..Default::default()
+    }
+}
+
+fn save_office(w: &World, p: &Principal, o: ses_criteria::OfficeDefaults) -> OfficeDefaultsDto {
+    w.svc.save_office_defaults(p, o, ses_ports::ExpectVersion::default()).unwrap()
+}
+
+#[test]
+fn the_office_sets_what_new_projects_start_with_and_no_other() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let before = started_project(&w, &eng);
+    let shipped = w.svc.office_defaults().unwrap();
+    assert_eq!((shipped.version, shipped.by.as_str()), (0, ""));
+    assert_eq!(shipped.defaults, Default::default());
+
+    let saved = save_office(&w, &eng, hem_fir_office());
+    assert_eq!((saved.defaults.concrete_fc_psi, saved.by.as_str()), (3000.0, "n"));
+    let one = started_project(&w, &eng);
+    let c = w.svc.load_criteria(one).unwrap();
+    assert_eq!((c.materials.concrete_fc_psi, c.materials.wood.species), (3000.0, ses_wood::Species::HemFir));
+    assert_eq!(w.svc.load_criteria(before).unwrap(), ses_criteria::DesignCriteria::default(), "made before the office set any");
+
+    // The next change reaches the next project, saved criteria or not.
+    save_office(&w, &eng, ses_criteria::OfficeDefaults { concrete_fc_psi: 4000.0, ..hem_fir_office() });
+    assert_eq!(w.svc.load_criteria(one).unwrap().materials.concrete_fc_psi, 3000.0);
+    assert_eq!(w.svc.load_criteria(started_project(&w, &eng)).unwrap().materials.concrete_fc_psi, 4000.0);
+
+    // The project's own value stands, and it still knows the office's.
+    let mut c = w.svc.load_criteria(one).unwrap();
+    c.materials.concrete_fc_psi = 3500.0;
+    w.svc.save_criteria(&eng, one, SaveCriteria { expected_revision: c.revision, criteria: c }).unwrap();
+    let c = w.svc.load_criteria(one).unwrap();
+    assert_eq!((c.materials.concrete_fc_psi, c.office.concrete_fc_psi), (3500.0, 3000.0));
+}
+
+#[test]
+fn only_an_engineer_sets_them_never_below_the_code_nor_over_another() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let drafter = person(&w, &[Role::Drafter]);
+    let any = ses_ports::ExpectVersion::default();
+    assert!(matches!(w.svc.save_office_defaults(&drafter, hem_fir_office(), any), Err(SesError::Forbidden(_))));
+    let weak = ses_criteria::OfficeDefaults { concrete_fc_psi: 2000.0, ..Default::default() };
+    assert!(matches!(w.svc.save_office_defaults(&eng, weak, any), Err(SesError::Invalid(_))));
+    save_office(&w, &eng, hem_fir_office());
+    let stale = ses_ports::ExpectVersion { version: Some(0) };
+    assert!(matches!(w.svc.save_office_defaults(&eng, Default::default(), stale), Err(SesError::Conflict(_))));
+}
+
+/// New sheets take the project's wood, a change to it reaches them, and a
+/// sheet with its own wood or saved before there was a choice keeps it.
+#[test]
+fn sheets_follow_the_projects_wood_until_they_have_their_own() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    save_office(&w, &eng, hem_fir_office());
+    let project = started_project(&w, &eng);
+    let make = |calculator: &str, title: &str, input: Option<serde_json::Value>| {
+        w.svc.create_run(&eng, project, NewRun { calculator: calculator.into(), title: title.into(), input, ..NewRun::default() }).unwrap()
+    };
+    let mut sheets = Vec::new();
+    for m in ["wood.beam", "wood.column", "wall_stud", "floor_joist", "wood.roof_framing"] {
+        let blank = w.svc.calcs.registry().find(m).unwrap().blank();
+        let follows = make(m, &format!("{m} follows"), Some(blank.clone()));
+        let mut own = blank.clone();
+        own["wood_from"] = json!("sheet");
+        let own = make(m, &format!("{m} own"), Some(own));
+        let mut old = blank;
+        old.as_object_mut().unwrap().remove("wood_from");
+        let old = make(m, &format!("{m} old"), Some(old));
+        sheets.push((m, follows.id, own.id, old.id));
+    }
+    let species = |id| {
+        w.svc.calcs.rerun(&eng, id).unwrap();
+        w.svc.calcs.get(&eng, id).unwrap().input["species"].as_str().unwrap().to_string()
+    };
+    for (m, follows, own, old) in &sheets {
+        assert_eq!(species(*follows), "HemFir", "{m}");
+        assert_eq!(species(*own), "DougFirLarch", "{m}");
+        assert_eq!(species(*old), "DougFirLarch", "{m} saved before the choice");
+    }
+    let mut c = w.svc.load_criteria(project).unwrap();
+    c.materials.wood.species = ses_wood::Species::SouthernPine;
+    w.svc.save_criteria(&eng, project, SaveCriteria { expected_revision: c.revision, criteria: c }).unwrap();
+    for (m, follows, own, old) in &sheets {
+        assert_eq!(species(*follows), "SouthernPine", "{m}");
+        assert_eq!(species(*own), "DougFirLarch", "{m}");
+        assert_eq!(species(*old), "DougFirLarch", "{m}");
+    }
+}

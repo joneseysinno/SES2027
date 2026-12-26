@@ -11,7 +11,7 @@ use ses_ui::{
 };
 use suite_analysis_ui::{
     AnalysisPage, BuildingPartsPage, CalculatorPage, CodeEditionPage, CodeItemPage,
-    CodeLibraryPage, EngineeringTree, TextbookListPage, TextbookPage, ProjectCalculatorPage, ProjectEngineeringPage,
+    CodeLibraryPage, EngineeringTree, OfficeDefaultsPage, TextbookListPage, TextbookPage, ProjectCalculatorPage, ProjectEngineeringPage,
     ProjectRunPage, RunPage, provide_analysis_tree_tick, provide_history_open,
     provide_history_restore,
 };
@@ -141,6 +141,9 @@ pub enum Route {
         TextbookListPage {},
         #[route("/analysis/textbook/:method")]
         TextbookPage { method: String },
+        // What new projects start with (fixed `office` before `:calculator`).
+        #[route("/analysis/office")]
+        OfficeDefaultsPage {},
         #[route("/analysis/runs/:id")]
         RunPage { id: String },
         #[route("/analysis/:calculator")]
@@ -318,6 +321,10 @@ mod tests {
         assert!(matches!(
             Route::from_str("/analysis/crane-pad"),
             Ok(Route::CalculatorPage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/analysis/office"),
+            Ok(Route::OfficeDefaultsPage {})
         ));
         assert!(matches!(
             Route::from_str("/analysis/textbook"),

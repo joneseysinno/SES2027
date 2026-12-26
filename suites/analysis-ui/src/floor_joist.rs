@@ -103,6 +103,7 @@ pub fn FloorJoistWorkbench(seed: Option<RunDto>) -> Element {
     }
 
     let asce7 = super::criteria_save::use_project_asce7();
+    super::criteria_save::use_project_wood(inp, generation, FloorJoistInput::with_stock);
     let preview = use_sheet(generation, move || check_floor_joist(&with_edition(inp(), &asce7())));
     let i = inp();
     let live_result: Option<FloorJoistResult> = preview().ok();
@@ -113,13 +114,15 @@ pub fn FloorJoistWorkbench(seed: Option<RunDto>) -> Element {
     // What the sizing table tries: graph edges once the sheet is saved
     // (ADR 0080), this page's own list before that.
     let tries_doc = use_tries((save.run_id)());
-    let mut local_tries = use_signal(JoistTry::defaults);
+    let usual = use_memo(move || inp().usual_tries());
+    let mut local_tries = use_signal(|| None::<Vec<JoistTry>>);
     let tries: Vec<JoistTry> = tries_doc
         .as_ref()
         .and_then(|d| d.get())
         .filter(|t| t.set)
         .map(|t| t.tries.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect())
-        .unwrap_or_else(|| local_tries());
+        .or_else(|| local_tries())
+        .unwrap_or_else(|| usual());
     let mut tries_sig = use_signal(|| tries.clone());
     if *tries_sig.peek() != tries {
         tries_sig.set(tries.clone());
@@ -131,7 +134,7 @@ pub fn FloorJoistWorkbench(seed: Option<RunDto>) -> Element {
                 t.tries = next.iter().filter_map(|x| serde_json::to_value(x).ok()).collect();
                 t.set = true;
             }),
-            _ => local_tries.set(next),
+            _ => local_tries.set(Some(next)),
         }
     };
     let options = use_memo(move || joist_options(&with_edition(inp(), &asce7()), &tries_sig()));

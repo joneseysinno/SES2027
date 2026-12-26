@@ -20,6 +20,7 @@ mod groups;
 mod history;
 mod load_entry;
 mod member_sheets;
+mod office;
 mod options;
 mod page_save;
 mod print;
@@ -46,6 +47,7 @@ mod wood_diaphragm;
 mod wood_shearwall;
 
 pub use codes::{CodeEditionPage, CodeItemPage, CodeLibraryPage};
+pub use office::OfficeDefaultsPage;
 pub use textbook::{TextbookListPage, TextbookPage};
 pub use geometry_criteria::BuildingPartsPage;
 pub use history::{

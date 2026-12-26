@@ -6,6 +6,7 @@ use ses_calc_store::dto::{CalcNodeDto, CheckOf, NewCheck, SaveNode, ThingInput};
 use ses_concrete::Bar;
 use ses_concrete::footing::{FootingInput, FootingKind};
 use ses_ports::{ExpectVersion, Marked, MemberCheck, MemberChecks, NodeRef, Principal, SesError, SesResult, SizeChoice, Sizes};
+use ses_wood::StockFrom;
 use ses_wood::Species;
 use ses_wood::section::Nominal;
 use ses_wood::stud::StudInput;
@@ -103,13 +104,14 @@ struct Offer {
 impl AnalysisService {
     fn beam_options(&self, p: &Principal, c: &CalcNodeDto, i: &WoodBeamInput) -> SesResult<Vec<SizeOption>> {
         let mine = self.calcs.tries(p, c.id)?;
-        let tries: Vec<SizeTry> = if mine.set { mine.tries.into_iter().filter_map(|t| serde_json::from_value(t).ok()).collect() } else { SizeTry::defaults() };
+        let tries: Vec<SizeTry> = if mine.set { mine.tries.into_iter().filter_map(|t| serde_json::from_value(t).ok()).collect() } else { i.usual_tries() };
         Ok(size_options(i, &tries))
     }
 
     /// The same sizes the sheet's own page lists.
     fn offer(&self, p: &Principal, c: &CalcNodeDto) -> SesResult<Option<Offer>> {
-        let asce7 = self.load_criteria(c.project)?.asce7_key();
+        let criteria = self.load_criteria(c.project)?;
+        let (asce7, wood) = (criteria.asce7_key(), criteria.materials.wood);
         let parse = |e: serde_json::Error| SesError::Internal(e.to_string());
         let input = c.input.clone();
         let follows = Some(c.input["follow"] == true);
@@ -117,12 +119,12 @@ impl AnalysisService {
         let now = read(c.clone()).size.unwrap_or_default();
         let mut offer = match c.method.as_str() {
             BEAM => {
-                let i = WoodBeamInput { asce7, ..serde_json::from_value(input).map_err(parse)? };
+                let i = WoodBeamInput { asce7, ..serde_json::from_value(input).map_err(parse)? }.with_stock(&wood);
                 let choices = self.beam_options(p, c, &i)?.iter().map(|o| Ok((choice(&o.label, o.ratio, &o.governs, o.passes), json(&WoodBeamInput { kept: true, ..i.with_option(o) })?))).collect::<SesResult<_>>()?;
                 Some(Offer { now, follows: Some(!i.kept), choices })
             }
             COLUMN => {
-                let i = WoodColumnInput { asce7, follow: false, ..serde_json::from_value(input).map_err(parse)? };
+                let i = WoodColumnInput { asce7, follow: false, ..serde_json::from_value(input).map_err(parse)? }.with_stock(&wood);
                 let mut choices = ses_wood::column::size_options(&i).iter().map(|o| Ok((choice(&o.label, o.ratio, &o.governs, o.passes), json(&i.with_pick(&o.pick))?))).collect::<SesResult<Vec<_>>>()?;
                 // Every sawn post, not only the smallest that work: a post is
                 // often picked to match its beam.
@@ -142,7 +144,7 @@ impl AnalysisService {
                 Some(Offer { now, follows, choices })
             }
             STUDS => {
-                let i = StudInput { asce7, follow: false, ..serde_json::from_value(input).map_err(parse)? };
+                let i = StudInput { asce7, follow: false, ..serde_json::from_value(input).map_err(parse)? }.with_stock(&wood);
                 let choices = ses_wood::stud::size_options(&i).iter().map(|o| Ok((choice(&o.label, o.ratio, &o.governs, o.passes), json(&i.with_pick(&o.pick))?))).collect::<SesResult<_>>()?;
                 Some(Offer { now, follows, choices })
             }
@@ -183,7 +185,9 @@ impl MemberChecks for AnalysisService {
                     Some(size) => sawn(size).ok_or_else(|| SesError::Invalid(format!("\"{size}\" is not a sawn post SES can check yet.")))?,
                     None => (Post::P4x4, Species::DougFirLarch),
                 };
-                let i = WoodColumnInput { kind: ColumnKind::Sawn, post, species, follow: size.is_none(), ..WoodColumnInput::default() };
+                // A post the plans name is of the wood they name.
+                let wood_from = if size.is_some() { StockFrom::Sheet } else { StockFrom::Project };
+                let i = WoodColumnInput { kind: ColumnKind::Sawn, post, species, wood_from, follow: size.is_none(), ..WoodColumnInput::default() };
                 let mut v = json(&i)?;
                 for list in ["areas", "axial"] {
                     v[list] = Value::Array(Vec::new());

@@ -42,6 +42,12 @@ pub trait BuildingSource: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// The wood the project is framed with, as `ses_wood::WoodStock` JSON
+    /// (ADR 0215), or `None` for what SES starts with.
+    fn wood(&self, _project: NodeRef) -> SesResult<Option<serde_json::Value>> {
+        Ok(None)
+    }
+
     /// Replace the building with `parts` (`Structure` JSON) for `p`. The
     /// owner checks who may. Read only unless the owner says otherwise.
     fn set_building(

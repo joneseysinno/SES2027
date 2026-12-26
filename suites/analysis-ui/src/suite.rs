@@ -178,6 +178,9 @@ fn AnalysisSuite(selection: Selection) -> Element {
                         RibbonLink { to: "/analysis/codes".to_string(), label: "Code library".to_string(), active: false }
                         RibbonLink { to: "/analysis/textbook".to_string(), label: "Audit textbook".to_string(), active: false }
                     }
+                    RibbonGroup { label: "Office".to_string(),
+                        RibbonLink { to: crate::office::PATH.to_string(), label: "Office defaults".to_string(), active: false }
+                    }
                     if me.can_run_analysis() {
                         {show(calculators, move |list| {
                             let nav = navigator();

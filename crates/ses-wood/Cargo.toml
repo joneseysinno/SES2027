@@ -13,3 +13,6 @@ ses-check = { workspace = true }
 ses-codes = { workspace = true }
 ses-hardware = { workspace = true }
 serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

@@ -26,6 +26,17 @@ pub const CHOICE: &[&str] = &["/nominal", "/spacing_in", "/species", "/grade", "
 
 pub struct RoofFramingCalc;
 
+fn with_project(inputs: &Inputs<'_>) -> Result<RoofInput, CalcError> {
+    let mut input: RoofInput = inputs.parse()?;
+    if let Some(k) = ses_criteria::bound_asce7(inputs) {
+        input.asce7 = k;
+    }
+    if let Some(w) = crate::project_stock(inputs) {
+        input = input.with_stock(&w);
+    }
+    Ok(input)
+}
+
 impl Method for RoofFramingCalc {
     fn id(&self) -> &'static str {
         ID
@@ -42,7 +53,8 @@ impl Method for RoofFramingCalc {
     fn version(&self) -> MethodVersion {
         // 2.0.0 (2026-12-24): a blank leeward surcharge is missing, not zero,
         // and its width follows the project's too (ADR 0169).
-        MethodVersion::new(2, 0, 0)
+        // 2.1.0 (2026-12-26): the lumber may follow the project's (ADR 0215).
+        MethodVersion::new(2, 1, 0)
     }
 
     fn migrate(&self, from: MethodVersion, input: Value) -> Result<Value, CalcError> {
@@ -96,11 +108,14 @@ impl Method for RoofFramingCalc {
         serde_json::to_value(RoofInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
+    /// A sheet that follows its project's lumber is written back with it.
+    fn follow(&self, inputs: Inputs<'_>, _tries: Option<&[Value]>) -> Option<Value> {
+        let input = with_project(&inputs).ok()?;
+        crate::restocked(&inputs, &input).then(|| serde_json::to_value(&input).ok()).flatten()
+    }
+
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let mut input: RoofInput = inputs.parse()?;
-        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
-            input.asce7 = k;
-        }
+        let input = with_project(&inputs)?;
         let r = check(&resolved(&input)).map_err(CalcError::Invalid)?;
         let gov = governing(&r);
         Ok(Outcome::of(&r)?.governing(gov).passes(r.passes))
@@ -131,6 +146,11 @@ impl Method for RoofFramingCalc {
     /// A rafter's size and spacing are a choice; a truss is its maker's.
     fn choice_fields(&self) -> &'static [&'static str] {
         CHOICE
+    }
+
+    /// An option in other wood than the project's keeps its wood.
+    fn with_choice(&self, input: &Value, choice: &Value) -> Value {
+        crate::hold_wood(input, crate::put_choice(CHOICE, input, choice), choice, &["/species", "/grade"])
     }
 
     fn chosen_label(&self, _input: &Value, outcome: &Outcome) -> Option<String> {
@@ -176,6 +196,7 @@ impl Method for RoofFramingCalc {
     /// it. A value of the engineer's goes with the member it was typed for.
     fn edit(&self, input: &mut Value, path: &str, value: Value) {
         ses_calc::schema::set(input, path, value.clone());
+        crate::own_wood(input, path);
         match path {
             "/nominal" => {
                 ses_calc::schema::set(input, "/kept", json!(true));

@@ -17,6 +17,11 @@ pub mod paths {
     pub const FC: &str = "/materials/concrete_fc_psi";
     pub const FY: &str = "/materials/rebar_fy_psi";
 
+    /// A field of the project's wood (`species`).
+    pub fn wood(field: &str) -> String {
+        format!("/materials/wood/{field}")
+    }
+
     pub fn pick(criterion: &str) -> String {
         format!("/building_criteria/picks/{criterion}")
     }
@@ -35,7 +40,7 @@ pub fn building_pictures(c: &DesignCriteria, group: &str) -> Vec<View> {
         "diaphragms" => diaphragms(c),
         "lateral" => vec![lateral(c, &building_criteria(c, &c.frame()))],
         "framing" => vec![framing(c)],
-        "materials" => vec![materials(c)],
+        "materials" => vec![wood(c), materials(c)],
         "geometry" if !c.building.blocks.is_empty() => vec![plan(c)],
         _ => vec![],
     }
@@ -251,6 +256,26 @@ fn framing(c: &DesignCriteria) -> View {
     let under = if foundation == "piers" { -12.0 } else { -7.5 };
     items.push(label("found-is", [wide / 2.0, under], words(c, "foundation").to_lowercase(), Some(&p::pick("foundation"))));
     view("in-framing", "A cut through the house (not to scale)", items)
+}
+
+/// A wall opening: the studs, the header over it and a post beside it, each
+/// with the wood it is of.
+fn wood(c: &DesignCriteria) -> View {
+    use ses_wood::beam::products;
+    let w = &c.materials.wood;
+    let name = |p: Option<&products::Product>, key: &str| p.map_or_else(|| key.to_string(), |p| p.label.clone());
+    let piece = |id: &str, x0: f64, y0: f64, x1: f64, y1: f64| Item::Region { id: id.into(), points: rect(x0, y0, x1, y1), fill: Fill::Structure };
+    let mut items = vec![line([-3.0, 0.0], [47.0, 0.0], Stroke::Ground), piece("plate", 0.0, 24.0, 28.0, 25.0), piece("header", 7.0, 18.0, 21.0, 21.0)];
+    for (k, x) in [0.0, 5.0, 22.0, 27.0].into_iter().enumerate() {
+        items.push(piece(&format!("stud{k}"), x, 0.0, x + 1.0, 24.0));
+    }
+    items.push(piece("post", 38.0, 0.0, 41.0, 21.0));
+    items.push(piece("beam", 32.0, 21.0, 47.0, 25.0));
+    items.push(label("species", [14.0, 12.0], w.species.short().to_string(), Some(&p::wood("species"))));
+    items.push(label("grade", [14.0, 8.0], w.grade.label().to_string(), Some(&p::wood("grade"))));
+    items.push(label("lvl", [14.0, 28.0], name(products::scl(&w.lvl), &w.lvl), Some(&p::wood("lvl"))));
+    items.push(label("glulam", [40.0, 28.0], name(products::glulam(&w.glulam), &w.glulam), Some(&p::wood("glulam"))));
+    view("in-wood", "The wood sheets start from: sawn studs, posts and headers, LVL and glulam beams", items)
 }
 
 /// Where the two strengths are used: the concrete, and the bars in it.
