@@ -48,7 +48,7 @@ pub mod paths {
 }
 use paths as p;
 
-type P2 = [f64; 2];
+pub(crate) type P2 = [f64; 2];
 
 /// The pictures of a wind page, by the group of inputs each stands with.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -75,19 +75,19 @@ impl InputPictures {
     }
 }
 
-fn label(id: &str, at: P2, text: impl Into<String>, input: Option<&str>) -> Item {
+pub(crate) fn label(id: &str, at: P2, text: impl Into<String>, input: Option<&str>) -> Item {
     Item::Label { id: id.into(), at, text: text.into(), input: input.map(Into::into) }
 }
 
-fn dim(id: &str, a: P2, b: P2, offset: f64, text: impl Into<String>, input: Option<&str>) -> Item {
+pub(crate) fn dim(id: &str, a: P2, b: P2, offset: f64, text: impl Into<String>, input: Option<&str>) -> Item {
     Item::Dim { id: id.into(), a, b, offset, text: text.into(), input: input.map(Into::into) }
 }
 
-fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P2> {
+pub(crate) fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P2> {
     vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
 }
 
-fn view(id: &str, title: impl Into<String>, items: Vec<Item>) -> View {
+pub(crate) fn view(id: &str, title: impl Into<String>, items: Vec<Item>) -> View {
     View { id: id.into(), title: title.into(), sketch: Sketch { items, ..Default::default() } }
 }
 
@@ -258,7 +258,7 @@ fn building(c: &DesignCriteria) -> Vec<View> {
     vec![plan, second]
 }
 
-fn parts_plan(blocks: &[Block]) -> View {
+pub(crate) fn parts_plan(blocks: &[Block]) -> View {
     let mut items: Vec<Item> = blocks
         .iter()
         .map(|b| Item::Region { id: format!("part-{}", b.id), points: rect(b.x, b.y, b.x1(), b.y1()), fill: if b.porch { Fill::Opening } else { Fill::Structure } })

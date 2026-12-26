@@ -1,4 +1,4 @@
-# 0210 Pictures beside the seismic inputs
+# 0215 Pictures beside the seismic inputs
 
 Status: Proposed 2026-12-25 (aj: "Yes", to the same live pictures on seismic, snow and building criteria as the wind pages have)
 

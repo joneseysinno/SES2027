@@ -1,4 +1,4 @@
-//! The pictures beside the seismic inputs (ADR 0210): what each box
+//! The pictures beside the seismic inputs (ADR 0215): what each box
 //! measures, and the free body the boxes make, for someone on one small
 //! screen where the results are behind a tab. The wind pages work the same
 //! way ([`crate::wind_input_views`]).
@@ -6,11 +6,12 @@
 //! An item that shows an input names its path ([`paths`]), so the page
 //! lights it while its box is in hand and a click on it goes to the box.
 
-use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Stroke, View};
+use ses_calc::sketch::{Fill, Item, LoadKind, Stroke, View};
 
 use crate::seismic_building::{SeismicBuildingSheet, WeightFrom, WeightPiece, line, same_elev};
 use crate::site::{DesignCriteria, SiteClass};
 use crate::wind_building::fmt;
+use crate::wind_input_views::{P2, label, rect, view};
 
 /// The input paths the pictures and the boxes share.
 pub mod paths {
@@ -46,8 +47,6 @@ pub mod paths {
 }
 use paths as p;
 
-type P2 = [f64; 2];
-
 /// The pictures of the seismic page, by the group of inputs each stands with.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct InputPictures {
@@ -69,20 +68,8 @@ impl InputPictures {
     }
 }
 
-fn label(id: &str, at: P2, text: impl Into<String>, input: Option<&str>) -> Item {
-    Item::Label { id: id.into(), at, text: text.into(), input: input.map(Into::into) }
-}
-
-fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P2> {
-    vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
-}
-
 fn region(id: impl Into<String>, points: Vec<P2>, fill: Fill) -> Item {
     Item::Region { id: id.into(), points, fill }
-}
-
-fn view(id: &str, title: impl Into<String>, items: Vec<Item>) -> View {
-    View { id: id.into(), title: title.into(), sketch: Sketch { items, ..Default::default() } }
 }
 
 /// The pictures of the Seismic (building) page.

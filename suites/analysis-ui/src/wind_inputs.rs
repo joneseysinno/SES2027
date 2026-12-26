@@ -28,7 +28,7 @@ pub(super) struct Entry {
     pub save: ProjectCriteriaSave,
     pub generation: Signal<u64>,
     /// The input in hand: its box and its place on the picture light up.
-    lit: Lit,
+    pub lit: Lit,
 }
 
 pub(super) fn use_entry(save: ProjectCriteriaSave, generation: Signal<u64>) -> Entry {
