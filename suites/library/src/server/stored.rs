@@ -28,9 +28,11 @@ pub fn stored_files(graph: &dyn Graph) -> SesResult<Vec<StoredFile>> {
         named.push((doc.sha256, doc.byte_len, doc.title));
     }
     for (_, edition) in graph.list_records::<EditionNode>(spaces::LIBRARY_EDITION)? {
+        named.extend(edition.set.into_iter().flatten().map(|part| (part.sha256, part.byte_len, part.path)));
         named.push((edition.sha256, edition.byte_len, edition.filename));
     }
     for (_, offer) in graph.list_records::<OfferNode>(spaces::LIBRARY_OFFER)? {
+        named.extend(offer.set.into_iter().flatten().map(|part| (part.sha256, part.byte_len, part.path)));
         named.push((offer.sha256, offer.byte_len, offer.title));
     }
     let (mut out, mut seen) = (Vec::new(), HashSet::new());
