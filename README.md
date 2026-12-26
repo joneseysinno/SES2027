@@ -60,6 +60,7 @@ crates/ses-calc       the calculator contract: Method trait, semver versions, po
 calcs/*               the methods themselves, one crate per family (criteria, crane-pad, members, retaining-wall, wood-lateral)
 crates/ses-calcs      builds the registry of every method SES ships; holds the golden test cases (goldens/)
 crates/ses-calc-store calc nodes on the graph: inputs as edges, pinned versions, staleness, upgrades, issue; /api/calc
+crates/ses-program    sheets people build: a program as data, what is wrong with it, kept versions run as calculators; /api/programs
 crates/ses-calc-ui    calculator input screens generated from a method's description: form, live ratios, sketch
 crates/ses-ui         shared Dioxus pieces: data hooks, actions, components, fields, project scope, tree
 crates/ses-server     composition root: auth, people, mounts each suite under /api/<suite>

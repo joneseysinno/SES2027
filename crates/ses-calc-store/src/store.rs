@@ -771,6 +771,10 @@ impl CalcStore {
             return Ok(current);
         }
         if body.issued {
+            let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
+            if let Some(why) = method.not_for_issue() {
+                return Err(SesError::Invalid(why));
+            }
             if current.needs_upgrade {
                 return Err(SesError::Invalid(
                     "Upgrade this calculation to the current method before issuing it.".into(),

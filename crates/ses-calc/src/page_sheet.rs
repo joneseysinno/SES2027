@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 use ses_formula::Expr;
 
-use crate::page::{Page, ValueRole};
+use crate::page::{Compute, FormulaUnits, Page, ValueRole, quantity, shown_in};
 use crate::work::{StepCheck, WorkStep};
 
 /// A number as a sheet prints it: four significant figures, thousands
@@ -81,6 +81,43 @@ fn placed(x: f64) -> Expr {
     if x < 0.0 { Expr::Neg(Box::new(Expr::Num(shown))) } else { Expr::Num(shown) }
 }
 
+/// The numbers of a formula that minds its units, as they go into it: with
+/// their units when it carries them, converted when it states them.
+fn numbers_in(page: &Page, c: &Compute, e: &Expr, symbol: &dyn Fn(&str) -> String) -> (String, String) {
+    let unit_of = |n: &str| page.get(n).map(|v| v.unit.as_str()).unwrap_or_default();
+    let number = |n: &str| page.get(n).map(|v| v.value);
+    let mut note = String::new();
+    let with_numbers = match &c.units {
+        FormulaUnits::Stated { reads, makes } => {
+            let stated = |n: &str| reads.get(n).map(String::as_str).unwrap_or_else(|| unit_of(n)).to_string();
+            let named: Vec<String> =
+                c.reads.iter().filter(|r| !stated(r).is_empty()).map(|r| format!("{} in {}", symbol(r), stated(r))).collect();
+            let made = c.makes.first().map(|m| symbol(m)).unwrap_or_default();
+            let gives = if makes.is_empty() { "a plain number".to_string() } else { makes.clone() };
+            if !named.is_empty() || !makes.is_empty() {
+                note = format!("Numbers in stated units: {}{made} in {gives}.", named.iter().map(|n| format!("{n}, ")).collect::<String>());
+            }
+            map_names(e, &|n| {
+                let x = number(n).and_then(|x| shown_in(quantity(x, unit_of(n)).ok()?, &stated(n)).ok());
+                x.map(placed).unwrap_or_else(|| Expr::Var(symbol(n)))
+            })
+        }
+        _ => map_names(e, &|n| {
+            let Some(x) = number(n) else { return Expr::Var(symbol(n)) };
+            let Some(u) = ses_formula::units::measure(unit_of(n)).filter(|u| u.name != "g") else { return placed(x) };
+            match placed(x) {
+                Expr::Neg(a) => match *a {
+                    Expr::Num(v) => Expr::Neg(Box::new(Expr::Qty(v, u.name))),
+                    other => Expr::Neg(Box::new(other)),
+                },
+                Expr::Num(v) => Expr::Qty(v, u.name),
+                other => other,
+            }
+        }),
+    };
+    (with_numbers.to_string().replace('*', " × "), note)
+}
+
 /// `e` as a sheet prints it: in symbols, and again with the numbers in. A
 /// name with no number stays a name.
 pub fn printed_formula(e: &Expr, symbol: &dyn Fn(&str) -> String, number: &dyn Fn(&str) -> Option<f64>) -> (String, String) {
@@ -117,12 +154,15 @@ impl Page {
                     refs: c.cites.iter().map(|r| r.label()).collect(),
                     ..Default::default()
                 };
-                let parsed = c.expr.as_deref().and_then(|src| ses_formula::parse(src).ok());
+                let parsed = c.parsed().and_then(Result::ok);
                 match (parsed, c.makes.as_slice()) {
                     (Some(e), [made]) => {
                         let lhs = sym.get(made.as_str()).copied().unwrap_or(made);
-                        let (symbolic, numbers) =
+                        let (symbolic, mut numbers) =
                             printed_formula(&e, &|n| sym.get(n).copied().unwrap_or(n).to_string(), &|n| num.get(n).copied());
+                        if c.units != FormulaUnits::Plain {
+                            (numbers, step.note) = numbers_in(self, c, &e, &|n| sym.get(n).copied().unwrap_or(n).to_string());
+                        }
                         step.formula = format!("{lhs} = {symbolic}");
                         step.subst = format!("{lhs} = {numbers}");
                         step.result = shown(made);
@@ -170,7 +210,6 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::page::Compute;
 
     #[test]
     fn numbers_print_as_a_sheet_prints_them() {
@@ -202,6 +241,40 @@ mod tests {
         assert_eq!(s[0].result, "fb = 1,950 psi");
         assert_eq!(s[1].formula, "fb/Fb′ = fb/Fb′");
         assert!(s[1].check.as_ref().is_some_and(|c| c.ok));
+        assert!(s[0].note.is_empty());
         assert_eq!(p.key_results(), [("Bending ratio".to_string(), "0.78".to_string())]);
+    }
+
+    #[test]
+    fn a_step_that_minds_its_units_prints_them() {
+        let mut p = Page::new("t");
+        p.pod("a", "A");
+        p.input("a", "M", "M", "Moment", 1800.0, "lb-ft")
+            .input("a", "S", "S", "Section modulus", 21.39, "in³")
+            .input("a", "fc", "f'c", "Strength", 4.0, "ksi")
+            .worked("a", "fb", "fb", "Stress", 1009.8, "psi")
+            .worked("a", "fr", "fr", "Rupture", 474.3, "psi");
+        p.compute(Compute::formula("fb", "Stress", "a", "fb", &["M", "S"], "M/S").in_units(FormulaUnits::Carried));
+        let psi = FormulaUnits::Stated { reads: [("fc".to_string(), "psi".to_string())].into(), makes: "psi".into() };
+        p.compute(Compute::formula("fr", "Rupture", "a", "fr", &["fc"], "7.5*sqrt(fc)").in_units(psi));
+        assert!(p.problems().is_empty(), "{:?}", p.problems());
+        let run = p.run(&crate::evaluate::Kernels::new(), &BTreeMap::new());
+        assert!(run.failed.is_empty() && p.differs(&run).is_empty(), "{run:?}");
+        let s = p.work_steps();
+        assert_eq!(s[0].subst, "fb = 1800 lb-ft/21.39 in³");
+        assert_eq!(s[0].result, "fb = 1,010 psi");
+        assert_eq!(s[1].subst, "fr = 7.5 × sqrt(4000)");
+        assert_eq!(s[1].note, "Numbers in stated units: f'c in psi, fr in psi.");
+        // The conversion left over from a plain formula is not silent: the
+        // units still agree, and the number is twelve times too high.
+        p.computes[0].expr = Some("M*12/S".into());
+        let run = p.run(&crate::evaluate::Kernels::new(), &BTreeMap::new());
+        assert_eq!(p.differs(&run).len(), 1);
+        // A result that is no stress, or no unit at all, is refused.
+        for (src, why) in [("M*S", "needs a pressure"), ("M/M + S/S", "needs a pressure, got a plain number")] {
+            p.computes[0].expr = Some(src.into());
+            let run = p.run(&crate::evaluate::Kernels::new(), &BTreeMap::new());
+            assert!(run.failed["fb"].contains(why), "{src}: {:?}", run.failed);
+        }
     }
 }

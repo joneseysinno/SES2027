@@ -24,6 +24,7 @@ members = [
     "crates/ses-book",
     "crates/ses-calcs",
     "crates/ses-calc-store",
+    "crates/ses-program",
     "crates/ses-calc-ui",
     "crates/ses-report",
     "crates/ses-graph-ui",
@@ -127,6 +128,7 @@ ses-codes = { path = "crates/ses-codes" }
 ses-formula = { path = "crates/ses-formula" }
 ses-book = { path = "crates/ses-book" }
 ses-calcs = { path = "crates/ses-calcs" }
+ses-program = { path = "crates/ses-program" }
 ses-calc-store = { path = "crates/ses-calc-store" }
 ses-calc-ui = { path = "crates/ses-calc-ui" }
 ses-report = { path = "crates/ses-report" }

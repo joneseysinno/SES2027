@@ -56,6 +56,7 @@ pub fn all_spaces() -> Vec<ses_ports::SpaceDecl> {
     // Calc nodes are not a suite's: they are shared by every suite that
     // shows calculations. Things are not a suite's either (ADR 0037).
     out.extend_from_slice(ses_calc_store::SPACES);
+    out.extend_from_slice(ses_program::SPACES);
     out.extend_from_slice(ses_system_store::SPACES);
     out.push(spaces::GRAPH_VIEW);
     for suite in suites() {
@@ -126,10 +127,12 @@ pub fn build(
     // Calculations live on the graph as calc nodes. Methods come from the
     // shared registry; each port kind is fed by the suite that owns that
     // data (analysis owns design criteria).
+    // Sheets people built are found beside them (ADR 0232).
+    let programs = Arc::new(ses_program::ProgramStore::new(graph.clone()));
     let calcs = Arc::new(
         ses_calc_store::CalcStore::new(
             graph.clone(),
-            Arc::new(ses_calcs::registry()),
+            Arc::new(ses_calcs::registry().with_source(programs.clone())),
             project.clone(),
         )
         // Drafting reads its own drawing: sizes, and what each member of a
@@ -302,6 +305,7 @@ pub fn build(
         ))))
         .nest("/project", suite_project::server::router(project))
         .nest("/calc", ses_calc_store::router(calcs))
+        .nest("/programs", ses_program::router(programs))
         .nest("/analysis", suite_analysis::server::router(analysis))
         .nest("/invoice", suite_invoice::server::router(invoice))
         .nest("/plan", suite_plan::server::router(plan))
@@ -345,6 +349,7 @@ fn register_documents(docs: &ses_ports::Documents) {
     suite_analysis::server::register_documents(docs);
     suite_draft::server::register_documents(docs);
     ses_calc_store::register_documents(docs);
+    ses_program::register_documents(docs);
     ses_system_store::register_documents(docs);
     ses_graphview::register_documents(docs);
 }

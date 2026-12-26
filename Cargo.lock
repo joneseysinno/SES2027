@@ -6248,6 +6248,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-program"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "calc-members",
+ "minicbor",
+ "serde",
+ "serde_json",
+ "ses-calc",
+ "ses-calc-store",
+ "ses-check",
+ "ses-codes",
+ "ses-formula",
+ "ses-graph",
+ "ses-ports",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "ses-report"
 version = "0.1.0"
 dependencies = [
@@ -6288,6 +6308,7 @@ dependencies = [
  "ses-graphview",
  "ses-plan-read",
  "ses-ports",
+ "ses-program",
  "ses-system",
  "ses-system-store",
  "sha2",

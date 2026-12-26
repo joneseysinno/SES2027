@@ -355,7 +355,8 @@ impl fmt::Display for Expr {
                 // Left: brackets if looser; for `^` (right associative)
                 // also if equal, and around a minus (`(-2)^2`).
                 let left_br = if *op == Op::Pow {
-                    a.rank() <= r || matches!(**a, Expr::Neg(_))
+                    // `(12 in)^2` is not twelve square inches.
+                    a.rank() <= r || matches!(**a, Expr::Neg(_) | Expr::Qty(..))
                 } else {
                     a.rank() < r
                 };
@@ -489,6 +490,17 @@ fn unit_at(b: &[char], i: usize) -> Option<(units::Unit, usize)> {
         Some('\'') | Some('\u{2019}') | Some('\u{2032}') => return units::unit("'").map(|u| (u, i + 1)),
         Some('"') | Some('\u{201d}') | Some('\u{2033}') => return units::unit("\"").map(|u| (u, i + 1)),
         _ => {}
+    }
+    // A unit made of units first, the longest that reads: `in²`, `kip-ft`.
+    let run = b[i..].iter().take_while(|c| c.is_ascii_alphabetic() || "234²³⁴-\u{b7}\u{22c5}".contains(**c)).count();
+    for end in (i + 1..=i + run).rev() {
+        let w: String = b[i..end].iter().collect();
+        let ends = !b.get(end).is_some_and(|c| c.is_alphanumeric() || *c == '_' || *c == '(' || *c == '.');
+        if ends && w.starts_with(|c: char| c.is_ascii_alphabetic()) && !w.chars().all(|c| c.is_ascii_alphabetic()) {
+            if let Some(u) = units::measure(&w) {
+                return Some((u, end));
+            }
+        }
     }
     let mut j = i;
     while b.get(j).is_some_and(|c| c.is_ascii_alphabetic()) {

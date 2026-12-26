@@ -27,6 +27,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use ses_formula::units::{Qty, measure};
 
 /// A citation of a code provision: edition id and canonical locator, the
 /// same pair the code library keys provisions by (`NDS 2024`, `Eq. 3.3-6`).
@@ -91,6 +92,49 @@ pub struct PageValue {
     pub note: String,
 }
 
+/// How a formula treats the units of what it reads.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum FormulaUnits {
+    /// It reads each value as the number the page shows, and any conversion
+    /// is written in it (`M*12/S`). The shipped calculators' formulas.
+    #[default]
+    Plain,
+    /// Units go through it: `M/S` with M in lb-ft and S in in³ is a
+    /// pressure, whatever unit the page shows it in. A result that is not
+    /// what the made value measures is refused, a bare number included.
+    Carried,
+    /// An equation that is only right in certain units (`7.5*sqrt(fc)` in
+    /// psi). Each value is converted to the unit named here, the equation
+    /// runs on plain numbers, and its result is in `makes`.
+    Stated { reads: BTreeMap<String, String>, makes: String },
+}
+
+impl FormulaUnits {
+    fn is_plain(&self) -> bool {
+        *self == FormulaUnits::Plain
+    }
+}
+
+/// `x` of a value shown in `unit`, as a quantity. SES keeps seismic
+/// accelerations as a fraction of gravity and uses them as plain numbers.
+pub(crate) fn quantity(x: f64, unit: &str) -> Result<Qty, String> {
+    match unit.trim() {
+        "" | "g" => Ok(Qty::plain(x)),
+        u => measure(u).map(|u| Qty::of(x, u)).ok_or_else(|| format!("SES does not know the unit {u}")),
+    }
+}
+
+/// The number `q` is in `unit`; unlike a number box, a plain number is not
+/// taken to be in it already.
+pub(crate) fn shown_in(q: Qty, unit: &str) -> Result<f64, String> {
+    let one = quantity(1.0, unit)?;
+    if q.dims != one.dims {
+        return Err(format!("needs {}, got {}", one.dims.label(), q.dims.label()));
+    }
+    Ok(q.si / one.si)
+}
+
 /// A functional hyperedge: reads values, makes values, holds the Rust.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Compute {
@@ -122,6 +166,9 @@ pub struct Compute {
     /// to the key nodes, so the node editor can open the material.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<(String, String)>,
+    /// How its formula treats units.
+    #[serde(default, skip_serializing_if = "FormulaUnits::is_plain")]
+    pub units: FormulaUnits,
 }
 
 impl Compute {
@@ -146,6 +193,7 @@ impl Compute {
             sealed: None,
             uses: Vec::new(),
             keys: Vec::new(),
+            units: FormulaUnits::Plain,
         }
     }
 
@@ -170,6 +218,7 @@ impl Compute {
             sealed: Some(why.into()),
             uses: Vec::new(),
             keys: Vec::new(),
+            units: FormulaUnits::Plain,
         }
     }
 
@@ -196,6 +245,20 @@ impl Compute {
             self.cites.push(code);
         }
         self
+    }
+
+    /// Its formula treats units this way.
+    pub fn in_units(mut self, units: FormulaUnits) -> Self {
+        self.units = units;
+        self
+    }
+
+    /// Its formula, read the way it treats units. `None`: it is sealed.
+    pub fn parsed(&self) -> Option<Result<ses_formula::Expr, String>> {
+        self.expr.as_deref().map(|src| match self.units {
+            FormulaUnits::Carried => ses_formula::units::parse_qty(src),
+            _ => ses_formula::parse(src),
+        })
     }
 
     /// `CL = (1 + FbE/Fbs)/1.9 - ...` when it is a formula.
@@ -428,8 +491,8 @@ impl Page {
             // A formula is the node's Rust: its feed edges are exactly the
             // names it reads, so the drawn graph cannot say one thing and
             // the formula do another.
-            if let Some(src) = &c.expr {
-                match ses_formula::parse(src) {
+            if let Some(parsed) = c.parsed() {
+                match parsed {
                     Err(e) => out.push(format!("{}: {e}", c.id)),
                     Ok(e) => {
                         let names = e.names();
@@ -485,6 +548,38 @@ impl Page {
             }
         }
         out
+    }
+
+    /// What the formula of `c` gives in the made value's unit, from the
+    /// numbers its reads show on the page. Reading anything else is an error.
+    pub fn work_out(&self, c: &Compute, number: &dyn Fn(&str) -> Option<f64>) -> Result<f64, String> {
+        let e = c.parsed().ok_or_else(|| format!("{} has no formula", c.id))??;
+        let read = |n: &str| c.reads.iter().any(|r| r == n).then(|| number(n)).flatten();
+        if c.units == FormulaUnits::Plain {
+            return e.eval(&read);
+        }
+        let unit_of = |id: &str| self.get(id).map(|v| v.unit.as_str()).unwrap_or_default();
+        let made = c.makes.first().map(|m| unit_of(m)).unwrap_or_default();
+        // Units that do not convert are found here, before the formula asks.
+        let mut read_as: BTreeMap<&str, Qty> = BTreeMap::new();
+        for r in &c.reads {
+            if let Some(x) = read(r) {
+                let q = quantity(x, unit_of(r)).map_err(|e| format!("{r}: {e}"))?;
+                read_as.insert(r, q);
+            }
+        }
+        match &c.units {
+            FormulaUnits::Stated { reads, makes } => {
+                let mut plain: BTreeMap<&str, f64> = BTreeMap::new();
+                for (r, q) in &read_as {
+                    let unit = reads.get(*r).map(String::as_str).unwrap_or_else(|| unit_of(r));
+                    plain.insert(r, shown_in(*q, unit).map_err(|e| format!("{r} {e}"))?);
+                }
+                let x = e.eval(&|n: &str| plain.get(n).copied())?;
+                shown_in(quantity(x, makes)?, made)
+            }
+            _ => shown_in(e.eval_qty(&|n: &str| read_as.get(n).copied())?, made),
+        }
     }
 
     /// Everything upstream of `value`: the values and compute nodes (as
