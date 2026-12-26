@@ -1260,7 +1260,8 @@ mod markup {
         let did = w.library.carry(&bea, f, None, &Carry::default()).unwrap();
         assert_eq!(did, CarriedMarks { marks: 2, look: 1, first: Some(2) });
         let marks = w.library.marks(&ada, f, None, 2).unwrap().marks;
-        let (one, two) = (&marks[0], &marks[1]);
+        let on_the = |left: bool| marks.iter().find(|m| (m.shape.points[0][0] < 400.0) == left).unwrap();
+        let (one, two) = (on_the(true), on_the(false));
         assert_eq!((one.shape.points[0], one.fit), ([160.0, 120.0], Fit::Fits), "it moved with the plan");
         assert_eq!((two.shape.points[0], two.fit), ([710.0, 520.0], Fit::Changed));
         assert_eq!((one.author, one.changed_by, one.assigned, one.status), (ada.person, bea.person, Some(bea.person), Status::Open));
@@ -1270,7 +1271,8 @@ mod markup {
         // Both have looked: once is enough, and the first issue is as it was.
         assert_eq!(w.library.carry(&ada, f, None, &Carry::default()).unwrap().marks, 0);
         let was = w.library.marks(&ada, f, Some(first), 1).unwrap().marks;
-        assert_eq!((was.len(), was[0].status, was[0].replies.len()), (4, Status::Open, 1));
+        let asked = was.iter().find(|m| m.id == add(1, 0.0).mark).unwrap();
+        assert_eq!((was.len(), asked.status, asked.replies.len()), (4, Status::Open, 1));
         let looked = Change { mark: two.id, what: What::Edit(MarkEdit { fit: Some(Fit::Fits), ..Default::default() }) };
         w.library.change_marks(&ada, f, None, 2, &[looked]).unwrap();
         let history = w.library.mark_history(&ada, f, 2, two.id).unwrap();
