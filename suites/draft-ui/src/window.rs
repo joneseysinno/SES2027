@@ -940,8 +940,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         changing.run(async move {
             saved(pulled).await?;
             let revision = match &*drawn.peek() { Some(Ok(d)) => d.revision, _ => 0 };
-            let d = client::edit_drawn(&api, pid, &suite_draft::dto::EditRequest { revision, things: vec![e.id], edit }).await?;
-            said.set(d.notes.first().cloned().unwrap_or_default());
+            let d = client::edit_drawn(&api, pid, &suite_draft::dto::EditRequest { revision, things: e.ids, edit }).await?;
+            said.set(d.notes.iter().take(2).map(|n| n.trim_end_matches('.')).collect::<Vec<_>>().join(". "));
             editing.set(None);
             refresh.call(());
             Ok(())
@@ -951,8 +951,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     // is being edited stays picked.
     let for_edit = use_callback(move |key: String| -> bool {
         let Some(e) = editing.peek().clone().filter(Editing::by_click) else { return false };
-        // The window says so too when it is picked again below.
-        if key == e.id {
+        // The window says so too when one is picked again below.
+        if e.ids.contains(&key) {
             return true;
         }
         // Clicks for the mirror line, or one more while it is being done,
@@ -963,12 +963,13 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             _ => None,
         });
         if !idle {
-        } else if let Some(edit) = to.filter(|to| *to != e.id).and_then(|to| e.clicked(to)) {
+        } else if let Some(edit) = to.filter(|to| !e.ids.contains(to)).and_then(|to| e.clicked(to)) {
             do_edit.call(edit);
         } else if !key.is_empty() {
             said.set("Click another wall, beam or thing that is drawn".into());
         }
-        let there = if no_node.call(e.id.clone()) { String::new() } else { e.id };
+        let last = e.ids.last().cloned().unwrap_or_default();
+        let there = if no_node.call(last.clone()) { String::new() } else { last };
         let lit = serde_json::to_string(&there).unwrap_or_default();
         document::eval(&win_js(&format!("pick({lit})")));
         true
@@ -1000,8 +1001,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             }
             return;
         }
-        // An edit is of one thing (ADR 0202): one more may be what it waits
-        // for, and several end it.
+        // An edit is of what was picked when it was asked for (ADR 0212): one
+        // more may be what it waits for, and other picks end it.
         if keys.len() > 1 {
             editing.set(None);
         } else if keys.first().is_some_and(|k| for_edit.call(k.clone())) {
@@ -1199,6 +1200,10 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let many_open: Vec<String> = several::opened(&model_now, &many);
     let many_things: Vec<_> = things.iter().filter(|t| many_open.contains(&t.id)).cloned().collect();
     let many_all = |f: &dyn Fn(&suite_draft::dto::DrawnThingDto) -> bool| !many_things.is_empty() && many_things.iter().filter(|t| t.can_join).all(f);
+    // The CAD edits go for all that is picked (ADR 0212).
+    let shapes_in = many.iter().any(|k| k.starts_with("piece-"));
+    let many_edit = !shapes_in && many_things.iter().any(|t| t.can_join);
+    let many_runs = many_edit && many_all(&|t| t.built.is_none());
     let many_verified = many_all(&|t| t.verified.is_some());
     // One that is built part by part takes the part tools.
     let parts_of = whole.as_ref().and_then(|t| t.built).filter(|b| !b.measured);
@@ -1240,12 +1245,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
             ("LA", (joins.is_some() || !many_join.is_empty()) && model_now.systems.iter().any(|s| s.id == ses_ports::SystemFunction::lateral())),
             ("FO", !model_now.systems.is_empty()),
             ("DE", held != Held::Nothing),
-            ("MI", joins.is_some() && held != Held::Pulled),
-            ("AR", (t.is_some() || joins.is_some()) && held != Held::Pulled),
-            ("OF", joins.is_some() && held != Held::Pulled),
-            ("AL", joins.is_some() && held != Held::Pulled),
-            ("TR", t.is_some_and(|t| t.can_join && t.built.is_none())),
-            ("EX", t.is_some_and(|t| t.can_join && t.built.is_none())),
+            ("MI", joins.is_some() && held != Held::Pulled || many_edit),
+            ("AR", (t.is_some() || joins.is_some()) && held != Held::Pulled || !shapes_in && !many_things.is_empty()),
+            ("OF", joins.is_some() && held != Held::Pulled || many_edit),
+            ("AL", joins.is_some() && held != Held::Pulled || many_edit),
+            ("TR", t.is_some_and(|t| t.can_join && t.built.is_none()) || many_runs),
+            ("EX", t.is_some_and(|t| t.can_join && t.built.is_none()) || many_runs),
             ("YE", unchecked || many_things.iter().any(|t| t.proposed.as_deref() == Some("unchecked"))),
             ("NO", unchecked || many_things.iter().any(|t| t.proposed.as_deref() == Some("unchecked"))),
             ("HI", held != Held::Nothing || !only().is_empty()),
@@ -1323,6 +1328,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 ("HO" | "RE" | "PL", _) => format!("{} works on the parts of an assembly built with Block, Rod, Sketch or Member. Pick one first", c.name),
                 ("YE" | "NO", _) => format!("{} is for something proposed from a PDF", c.name),
                 ("OC" | "CS", Held::Thing | Held::Proposed) => format!("{} needs a calc sheet. Verify it first", c.name),
+                (code, Held::Many) if cad::is_edit(code) && shapes_in => format!("{} does not work on shapes you pulled. Take them out of what is picked", c.name),
                 ("NX", Held::Thing | Held::Proposed) => "Every one like it is verified".into(),
                 ("GO", _) => "All of the model is shown".into(),
                 (_, Held::Nothing) => format!("{}: pick something first", c.name),
@@ -1388,12 +1394,12 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         }
         match code {
             c if cad::is_edit(c) => {
-                let what = run_thing.as_ref().map(|t| (t.id.clone(), t.name.clone())).or(run_joins.as_ref().map(|s| (s.id.clone(), s.name.clone())));
-                let Some((id, name)) = what else { return };
+                let one = run_thing.as_ref().map(|t| (t.id.clone(), t.name.clone())).or(run_joins.as_ref().map(|s| (s.id.clone(), s.name.clone())));
+                let Some((ids, name)) = (if held == Held::Many { Some((run_many.clone(), run_many_name.clone())) } else { one.map(|(id, name)| (vec![id], name)) }) else { return };
                 walking.set(None);
                 gather.set(None);
                 changing.clear();
-                editing.set(Some(Editing::new(code, id, name)));
+                editing.set(Some(Editing::new(code, ids, name)));
             }
             "BR" => bringing.set(true),
             "DR" | "WN" => {
