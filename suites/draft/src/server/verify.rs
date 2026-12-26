@@ -15,7 +15,7 @@ use ses_ports::{Edge, Endpoint, Marked, MemberCheck, NewEdge, NodeRef, Op, Princ
 use ses_system::{Model, Solved, Thing, ThingId};
 
 use super::DraftService;
-use crate::drawn::bearing::bearing_walls;
+use crate::drawn::bearing::{bearing_walls, outside_walls};
 use crate::drawn::loads::{Area, Loads, Roofs, loads, over_opening};
 use crate::drawn::{self, Sized, openings};
 use crate::dto::{DrawnDto, SizedDto, VerifiedDto, VerifyRequest};
@@ -395,9 +395,24 @@ impl DraftService {
             }
             if wood && systems.contains(&SystemFunction::bearing()) {
                 let [_, thick, high] = t.body.sizes().map(|l| l.to_in_f64());
-                let new = Marked::Studs { name: name.clone(), things: vec![node], thick_in: thick };
-                // One stud speaks for every wall like this one.
-                self.one_sheet(p, project, look, node, &format!("studs {made} {thick:.1} {high:.0}"), Shares::Repeats, &new, None, &mut said)?;
+                let outside = outside_walls(look.sub, &look.solved).contains(id);
+                if outside {
+                    for c in self.member_sheets(node)? {
+                        self.members.face_wind(p, c.sheet)?;
+                    }
+                }
+                let new = Marked::Studs { name: name.clone(), things: vec![node], thick_in: thick, outside };
+                // One stud speaks for every wall like this one. An outside
+                // wall's has wind on it, so an inside one's does not serve.
+                let side = if outside { " outside" } else { "" };
+                self.one_sheet(p, project, look, node, &format!("studs {made} {thick:.1} {high:.0}{side}"), Shares::Repeats, &new, None, &mut said)?;
+                if outside {
+                    for c in self.member_sheets(node)? {
+                        if let Some(wind) = self.members.face_wind(p, c.sheet)? {
+                            said.push(format!("Wind on {name} is from the project's wind sheet: {wind}."));
+                        }
+                    }
+                }
                 if !on.points.is_empty() {
                     said.push(format!("{} on {name} at one place: the studs' sheet does not have that load. Put a post under it.", names(look, on.points.iter().map(|q| &q.from))));
                 }

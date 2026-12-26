@@ -1,4 +1,4 @@
-# 0213 Pictures beside the snow and building criteria inputs
+# 0217 Pictures beside the snow and building criteria inputs
 
 Status: Proposed 2026-12-25 (aj, asked whether seismic, snow and building criteria should have the live pictures the wind sheets got: "Yes")
 
