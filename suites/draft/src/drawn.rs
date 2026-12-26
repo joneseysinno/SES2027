@@ -8,10 +8,13 @@
 //! never stored: [`members`] works them out from the thing's prototype and
 //! values each time the scene is drawn.
 
+pub mod bearing;
+pub mod edits;
 pub mod handles;
 pub mod corners;
 pub mod hardware;
 pub mod uplift;
+pub mod lift;
 pub mod loads;
 pub mod openings;
 pub mod roof;

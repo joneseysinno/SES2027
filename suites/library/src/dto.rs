@@ -3,21 +3,73 @@
 use serde::{Deserialize, Serialize};
 use ses_ports::{CatalogProduct, NodeRef};
 
-/// A document in the library, without its bytes.
+/// One edition of a document: which file it is, and what it is called.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditionDto {
+    pub id: NodeRef,
+    pub version: u64,
+    /// Counts up in the library. A project's own edition has the number of
+    /// the one it was made from.
+    pub number: u32,
+    /// As printed, such as `C-C-2024`. May be blank.
+    pub name: String,
+    /// When it was issued, as typed. May be blank.
+    pub issued: String,
+    pub filename: String,
+    pub media: String,
+    pub byte_len: u64,
+    pub sha256: String,
+    pub added_at: i64,
+    /// Made in one project and seen only there.
+    pub own: bool,
+    pub can_edit: bool,
+}
+
+impl EditionDto {
+    /// What a person calls it.
+    pub fn label(&self) -> String {
+        let name = if self.name.is_empty() { format!("Edition {}", self.number) } else { self.name.clone() };
+        if self.own { format!("{name}, changed on this project") } else { name }
+    }
+}
+
+/// An edition's label, as the form edits it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditionDraft {
+    pub name: String,
+    pub issued: String,
+}
+
+/// What a new edition is sent with, besides its bytes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewEdition {
+    pub filename: String,
+    pub media: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub issued: String,
+    /// The edition it was made from. Blank: the latest.
+    pub from: Option<NodeRef>,
+    /// Start with the products of that edition. Their numbers still have to
+    /// be checked against the new file.
+    #[serde(default)]
+    pub copy_products: bool,
+}
+
+/// A document in the library, with its latest edition and without its bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocDto {
     pub id: NodeRef,
     pub version: u64,
     pub title: String,
-    pub filename: String,
-    pub media: String,
-    pub byte_len: u64,
-    pub sha256: String,
     /// Any project may file this document.
     pub shared: bool,
     pub tags: Vec<String>,
-    /// The caller may rename it, retag it, and edit its products.
+    /// The caller may rename it, retag it, and add an edition.
     pub can_edit: bool,
+    /// The latest edition.
+    pub edition: EditionDto,
 }
 
 /// The pages of a PDF, and how to ask for them in tiles (ADR 0195).
@@ -39,12 +91,19 @@ pub struct ProjectFile {
     pub tags: Vec<String>,
     pub note: String,
     pub doc: DocDto,
+    /// The edition this project is fixed to.
+    pub edition: EditionDto,
+    /// The latest edition, when it came after the project's. Nothing changes
+    /// until someone on the project takes it.
+    pub newer: Option<EditionDto>,
 }
 
 /// A project's files, and whether the caller may change the list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileList {
     pub can_work: bool,
+    /// The caller may change the shared library.
+    pub can_keep: bool,
     pub files: Vec<ProjectFile>,
 }
 
@@ -63,12 +122,82 @@ pub struct DocDraft {
     pub shared: bool,
 }
 
-/// File an existing library document onto a project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FileOn {
-    pub doc: NodeRef,
+/// Copy library documents to a project, each at its latest edition. One the
+/// project has already stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyTo {
+    pub docs: Vec<NodeRef>,
+    /// Tags for every copy, comma-separated.
+    #[serde(default)]
     pub tags: String,
+    #[serde(default)]
     pub note: String,
+}
+
+/// Fix a project's file to another edition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UseEdition {
+    pub edition: NodeRef,
+}
+
+/// Offer a file to the shared library. The bytes come beside it, or are a
+/// project's file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewOffer {
+    /// The shared document it is a new edition of. Absent: a new document.
+    pub doc: Option<NodeRef>,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub tags: String,
+    #[serde(default)]
+    pub filename: String,
+    #[serde(default)]
+    pub media: String,
+    /// The edition's name and issue date.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub issued: String,
+    /// Why, for whoever decides.
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OfferState {
+    Open,
+    Accepted,
+    Declined,
+}
+
+/// A file offered to the shared library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfferDto {
+    pub id: NodeRef,
+    pub version: u64,
+    pub title: String,
+    pub tags: Vec<String>,
+    pub filename: String,
+    pub byte_len: u64,
+    pub name: String,
+    pub issued: String,
+    pub note: String,
+    /// Who offered it.
+    pub by: String,
+    /// The shared document it is a new edition of.
+    pub doc: Option<NodeRef>,
+    pub state: OfferState,
+    /// What the keeper said.
+    pub answer: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfferAnswer {
+    pub accept: bool,
+    #[serde(default)]
+    pub answer: String,
 }
 
 /// What the upload form sends besides the bytes.
@@ -83,6 +212,9 @@ pub struct UploadMeta {
     /// Tags on this project's filing, comma-separated.
     pub file_tags: String,
     pub note: String,
+    /// The first edition's name and issue date. May be blank.
+    pub edition: String,
+    pub issued: String,
 }
 
 /// Say how large a file will be, to send it in pieces.
@@ -122,6 +254,8 @@ pub struct SizingDto {
     pub version: u64,
     pub product: CatalogProduct,
     pub title: String,
+    /// The edition that states the product, and its file.
+    pub edition: String,
     pub filename: String,
 }
 

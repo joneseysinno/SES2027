@@ -34,9 +34,14 @@ Rules:
 | Follow a system | `draft-ui/src/follow.rs` over `GET /drawn/follow`; `win.light(json keys)` turns a step gold (`Controls::lit`) |
 | Make an assembly or a system from picks | `Gather` in `follow.rs`: pick, name, make |
 | Delete what is picked | command `DE` in `window.rs`; a pulled shape goes through the drawing session, the rest through `POST /drawn/delete` |
+| Pick several | `several` in `window.rs` (two or more ids, or none; `picked` is the last of them), set only by `pick_all`; `draft-ui/src/several.rs` says what a box or a range means |
+| Change several | `SeveralPanel` in `several.rs` over `POST /drawn/several` (`EditSeveral`: values, type, verify, right) and `/drawn/several/shared` (what they have in common); systems, assemblies and delete already take a list |
+| Say what is alike | `draft-ui/src/alike.rs`: `families` (type and sizes, from the server's `type_name` and `differs`), `gathered` puts a row over them in any list, `wider` is "all like it" one step wider. Worked out, never stored (ADR 0206) |
+| Let a named system take in what is alike | `suites/draft/src/server/takes.rs` over `POST /drawn/named/{node}/takes`; `take_alike` runs after every journaled edit (ADR 0207) |
+| Make a command go for several | `Held::Many` in `commands::at_hand`, its line in `off` and its arm of `run` in `window.rs` |
 | Pick without moving the camera | `win.pick(key)`; `win.focus(key)` also goes there |
 | Icons, lists, dock, wheel, search | `draft-ui/src/docks.rs`: these show and ask, the window does |
-| Keys and touch over it | `DOCK_JS` in `window.rs`: Alt+1 to 8, Ctrl+K, two letters, Enter again, hold for the wheel |
+| Keys and touch over it | `DOCK_JS` in `window.rs`: Alt+1 to 8, Ctrl+K, two letters, Enter again, hold for the wheel; Shift, Ctrl or "Pick several" makes a click `add:` and a drag `box:` |
 
 ## Checking a PDF set over it (ADR 0190)
 
@@ -64,6 +69,19 @@ in `commands.rs`, their tools and panels in `built.rs`. Inside one the path is
 | Draw it where its box stands | `Service::add_built`; its parts' keys are `<thing>/<mark>` |
 | Keep the box round it | `built::fit`, from every save of its document |
 | Whether a kind has its own document | `drawn::is_built` |
+
+## Mirror, array, offset, align, trim and extend (ADR 0202)
+
+One route does them all: `POST /projects/{id}/drawn/edit` with an `Edit`
+(`Service::edit_drawn`, `draft/src/server/edits.rs`). Each is one undo step.
+
+| Need | Use |
+|---|---|
+| Where an edit leaves a thing | `drawn::edits`: a `Stand` (a box in the model's frame, and the way it runs); `seat` makes it a place on a face again |
+| What it then stands on | `Work::host`: what it stood on while it is still over it, or else a level |
+| Copy type and values too | `protos::save_copies` |
+| The bar, and what it sends | `draft-ui/src/cad.rs` (`Editing`, `EditBar`); the window holds one as `editing` |
+| A click that is for the edit | `for_edit` in `window.rs`, before anything is picked |
 
 ## Structural sheets from the model (ADR 0192)
 

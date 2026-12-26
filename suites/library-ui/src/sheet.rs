@@ -23,7 +23,7 @@ use suite_library::dto::{ProjectFile, SheetsDto};
 use suite_library::keys;
 use suite_library::markup::*;
 
-use crate::outbox::{Outbox, Standing, use_outbox};
+use crate::outbox::{Outbox, Sheet, Standing, use_outbox};
 use history::{History, Removed};
 use scale::{Calibrate, ScalePanel, length, scales_doc};
 
@@ -140,10 +140,10 @@ pub(crate) fn path(project: &str, filing: NodeRef) -> String {
 }
 
 /// Read-only: marks are changed one at a time, through the outbox.
-fn marks_doc(filing: NodeRef, page: u32) -> DocSpec<PageMarks> {
+fn marks_doc(sheet: Sheet) -> DocSpec<PageMarks> {
     DocSpec::new(
         move |api| async move {
-            let m: PageMarks = api.get(&client::marks(filing, page)).await?;
+            let m: PageMarks = api.get(&client::marks(sheet.filing, Some(sheet.edition), sheet.page)).await?;
             Ok(Stored { revision: m.revision, doc: m })
         },
         |_, doc: PageMarks, revision| async move { Ok(Stored { doc, revision }) },
@@ -154,13 +154,13 @@ fn marks_doc(filing: NodeRef, page: u32) -> DocSpec<PageMarks> {
 pub fn SheetPage(id: ReadSignal<String>, filing: ReadSignal<String>) -> Element {
     let _ = id;
     let file = use_get::<ProjectFile>(move || client::filing(filing()));
-    show(file, |file| rsx! { SheetSet { key: "{file.filing}", file: file.clone() } })
+    show(file, |file| rsx! { SheetSet { key: "{file.edition.id}", file: file.clone() } })
 }
 
 #[component]
 fn SheetSet(file: ProjectFile) -> Element {
-    let doc = file.doc.id;
-    let sheets = use_get::<SheetsDto>(move || client::doc_sheets(doc));
+    let edition = file.edition.id;
+    let sheets = use_get::<SheetsDto>(move || client::sheets(edition));
     show(sheets, |sheets| {
         if sheets.pages.is_empty() {
             return rsx! { EmptyState { message: "This PDF has no pages.".to_string() } };
@@ -174,17 +174,22 @@ fn SheetSet(file: ProjectFile) -> Element {
 struct Hand {
     outbox: Outbox,
     filing: NodeRef,
+    edition: NodeRef,
     undo: Signal<Vec<(u32, Change)>>,
     redo: Signal<Vec<(u32, Change)>>,
 }
 
 impl Hand {
+    fn send(&self, page: u32, change: Change) {
+        self.outbox.send(Sheet { filing: self.filing, edition: self.edition, page }, change);
+    }
+
     fn make(&mut self, page: u32, change: Change, before: &[MarkDto]) {
         if let Some(back) = undo_of(&change, before) {
             self.undo.write().push((page, back));
         }
         self.redo.write().clear();
-        self.outbox.send(self.filing, page, change);
+        self.send(page, change);
     }
 
     /// Take the last change back (or make it again). Answers the page it
@@ -195,7 +200,7 @@ impl Hand {
         if let Some(other) = undo_of(&change, &marks(page)) {
             to.write().push((page, other));
         }
-        self.outbox.send(self.filing, page, change);
+        self.send(page, change);
         Some(page)
     }
 }
@@ -203,7 +208,9 @@ impl Hand {
 #[component]
 fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
     let filing = file.filing;
-    let doc_id = file.doc.id;
+    // The sheet stays at this edition also when the project takes another.
+    let edition = file.edition.id;
+    let sheet = move |page: u32| Sheet { filing, edition, page };
     let api = use_api();
     let me = use_principal();
     let directory = use_directory();
@@ -217,27 +224,27 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
     // A line drawn to find a scale from, waiting for its length.
     let mut known = use_signal(|| None::<[[f64; 2]; 2]>);
     let (undo, redo) = (use_signal(Vec::new), use_signal(Vec::new));
-    let mut hand = Hand { outbox, filing, undo, redo };
+    let mut hand = Hand { outbox, filing, edition, undo, redo };
 
     let counts = use_get::<Vec<(u32, usize)>>({
         let store = store.clone();
         move || {
             let _ = store.changes();
-            client::mark_counts(filing)
+            client::mark_counts(filing, edition)
         }
     });
 
     let n = page();
-    let Some(marks) = use_doc(Some(keys::marks(filing, n)), move || marks_doc(filing, n)) else { return rsx! {} };
-    let Some(scales) = use_doc(Some(keys::scales(filing, n)), move || scales_doc(filing, n)) else { return rsx! {} };
+    let Some(marks) = use_doc(Some(keys::marks(filing, edition, n)), move || marks_doc(sheet(n))) else { return rsx! {} };
+    let Some(scales) = use_doc(Some(keys::scales(filing, edition, n)), move || scales_doc(filing, edition, n)) else { return rsx! {} };
     let stored = marks.get();
     let loaded = stored.is_some();
     let can_work = stored.as_ref().is_some_and(|m| m.can_work);
     let revision = stored.as_ref().map_or(0, |m| m.revision);
-    let all = outbox.over(filing, n, stored.as_ref().map_or(&[][..], |m| &m.marks), revision);
+    let all = outbox.over(sheet(n), stored.as_ref().map_or(&[][..], |m| &m.marks), revision);
     let (removed, shown): (Vec<MarkDto>, Vec<MarkDto>) = all.into_iter().partition(|m| m.removed);
     let views = scales.get().unwrap_or_default().views;
-    use_effect(use_reactive!(|n, revision| outbox.settle(filing, n, revision)));
+    use_effect(use_reactive!(|n, revision| outbox.settle(sheet(n), revision)));
 
     let drawn: Vec<Drawn> = shown
         .iter()
@@ -256,9 +263,9 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
     let page_marks = {
         let store = store.clone();
         move |n: u32| {
-            let doc: Doc<PageMarks> = store.open(&keys::marks(filing, n), || marks_doc(filing, n));
+            let doc: Doc<PageMarks> = store.open(&keys::marks(filing, edition, n), || marks_doc(sheet(n)));
             let m = doc.peek();
-            outbox.over(filing, n, m.as_ref().map_or(&[][..], |m| &m.marks), m.as_ref().map_or(0, |m| m.revision))
+            outbox.over(sheet(n), m.as_ref().map_or(&[][..], |m| &m.marks), m.as_ref().map_or(0, |m| m.revision))
         }
     };
 
@@ -287,7 +294,7 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
         Heard::Need { page, level, x, y } => {
             let api = api.clone();
             spawn(async move {
-                let png = api.get_bytes(&client::doc_tile(doc_id, page, level, x, y)).await;
+                let png = api.get_bytes(&client::tile(edition, page, level, x, y)).await;
                 let data = png.ok().map(|b| base64::engine::general_purpose::STANDARD.encode(b));
                 js("tile", &[page.into(), level.into(), x.into(), y.into(), data.into()]);
             });
@@ -393,7 +400,7 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
 
     rsx! {
         style { {CSS} }
-        Page { title: file.doc.title.clone(), commands: rsx! { SavedChip {} },
+        Page { title: format!("{}, {}", file.doc.title, file.edition.label()), commands: rsx! { SavedChip {} },
             if let SaveState::Failed(message) = marks.status() {
                 Banner { tone: Tone::Bad, message }
             }
@@ -437,7 +444,7 @@ fn Viewer(file: ProjectFile, sheets: SheetsDto) -> Element {
                     if let Some(line) = known() {
                         Calibrate { doc: scales, line, size, on_done: move |_| { known.set(None); tool.set(Tool::Select); } }
                     }
-                    ScalePanel { key: "scale-{n}", doc: scales, filing, page: n, size, can_work, tool }
+                    ScalePanel { key: "scale-{n}", doc: scales, filing, edition, page: n, size, can_work, tool }
                     h4 { "Marks on this sheet ({shown.len()})" }
                     if shown.is_empty() {
                         p { class: "muted", style: "padding: 0 8px", if can_work { "Pick a tool above and draw. Each mark saves by itself." } else { "Nobody has marked this sheet." } }
