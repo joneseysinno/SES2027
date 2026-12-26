@@ -128,6 +128,11 @@ pub fn marked(filing: impl Display, edition: impl Display) -> String {
     format!("{BASE}/files/{filing}/marked?edition={edition}")
 }
 
+/// Every mark of an edition, and who one can be assigned to: `Review`.
+pub fn review(filing: impl Display, edition: impl Display) -> String {
+    format!("{BASE}/files/{filing}/review?edition={edition}")
+}
+
 /// How many marks each marked page of an edition has.
 pub fn mark_counts(filing: impl Display, edition: impl Display) -> String {
     format!("{BASE}/files/{filing}/marks?edition={edition}")
@@ -154,6 +159,21 @@ pub fn filing_uses(id: impl Display) -> String {
 /// The same for a document, on every project.
 pub fn doc_uses(id: impl Display) -> String {
     format!("{BASE}/docs/{id}/uses")
+}
+
+/// What a submittal would hold: `SubmittalDto`.
+pub fn submittal(project: impl Display, all: bool) -> String {
+    format!("{BASE}/projects/{project}/submittal?all={all}")
+}
+
+/// The submittal as a PDF.
+pub fn submittal_pdf(project: impl Display, ask: &SubmittalAsk) -> String {
+    format!("{BASE}/projects/{project}/submittal.pdf?all={}&date={}&leave={}", ask.all, escape(&ask.date), escape(&ask.leave))
+}
+
+/// Make the submittal and put it in the project's files.
+pub async fn keep_submittal(api: &ApiClient, project: NodeRef, ask: &SubmittalAsk) -> Result<ProjectFile, ApiError> {
+    api.post(&format!("{BASE}/projects/{project}/submittal"), ask).await
 }
 
 pub fn sizing(thing: impl Display) -> String {

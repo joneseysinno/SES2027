@@ -15,6 +15,7 @@ mod service;
 mod signals;
 mod store;
 mod stored;
+mod submittal;
 mod symbols;
 mod tiles;
 mod view;

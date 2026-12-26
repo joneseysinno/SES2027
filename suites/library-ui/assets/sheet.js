@@ -202,6 +202,7 @@ window.sesSheet = (() => {
       if (drag && drag.m && drag.m.id === m.id) m = { ...m, points: drag.points };
       const n = paint(m, g), title = el('title', {}, n);
       title.textContent = m.by;
+      if (m.away && m.id !== picked) n.classList.add('sh-out');
       const fresh = (known.get(m.id + ':' + m.rev) || 0) - now;
       const frame = (cls) => { const b = n.getBBox(), o = 4 / z; return el('rect', { x: b.x - o, y: b.y - o, width: b.width + 2 * o, height: b.height + 2 * o, class: cls, 'stroke-width': 1.5 / z, 'stroke-dasharray': cls === 'sh-picked' ? `${5 / z} ${3 / z}` : 'none' }, g); };
       if (fresh > 0) {

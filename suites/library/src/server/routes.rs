@@ -20,7 +20,7 @@ use crate::MAX_DIRECT_BYTES;
 use crate::dto::*;
 use crate::live::{Live, Seat, Taken};
 use crate::symbol::{Kept, SaveSymbol, SymbolVersion};
-use crate::markup::{Change, Changed, InPdf, MarkVersion, PageMarks, ScalesDto, SheetScales};
+use crate::markup::{Change, Changed, InPdf, MarkVersion, PageMarks, Review, ScalesDto, SheetScales};
 
 type S = State<Arc<LibraryService>>;
 type Who = Extension<Principal>;
@@ -58,6 +58,8 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         )
         .route("/projects/{id}/files", get(project_files))
         .route("/projects/{id}/cited", get(cited))
+        .route("/projects/{id}/submittal", get(submittal).post(keep_submittal))
+        .route("/projects/{id}/submittal.pdf", get(submittal_pdf))
         .route("/files/{id}/uses", get(filing_uses))
         .route("/docs/{id}/uses", get(doc_uses))
         .route("/projects/{id}/copies", post(copy_to_project))
@@ -82,6 +84,7 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         .route("/files/{id}/marks", get(mark_counts))
         .route("/files/{id}/in-pdf", get(in_pdf).post(bring_in))
         .route("/files/{id}/marked", get(marked))
+        .route("/files/{id}/review", get(review))
         .route("/files/{id}/marks/{page}", get(marks).post(change_marks))
         .route("/files/{id}/marks/{page}/{mark}/history", get(mark_history))
         .route("/files/{id}/scales/{page}", get(scales).put(save_scales))
@@ -493,6 +496,19 @@ async fn cited(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(q)
     blocking(s, move |svc| svc.cited(&p, id, &q.code, &q.page, q.sheet.parse().ok())).await
 }
 
+async fn submittal(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(ask): Query<SubmittalAsk>) -> Result<Json<SubmittalDto>, SesError> {
+    blocking(s, move |svc| svc.submittal(&p, id, ask.all)).await
+}
+
+async fn submittal_pdf(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(ask): Query<SubmittalAsk>) -> Result<Response, SesError> {
+    let pdf = blocking_raw(s, move |svc| svc.submittal_pdf(&p, id, &ask)).await?;
+    Ok(([(header::CONTENT_TYPE, "application/pdf"), (header::CACHE_CONTROL, "no-store")], pdf).into_response())
+}
+
+async fn keep_submittal(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Json(ask): Json<SubmittalAsk>) -> Result<Json<ProjectFile>, SesError> {
+    blocking(s, move |svc| svc.keep_submittal(&p, id, &ask)).await
+}
+
 async fn filing_uses(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<Vec<UseDto>>, SesError> {
     blocking(s, move |svc| svc.uses_of_filing(&p, id)).await
 }
@@ -706,6 +722,10 @@ async fn bring_in(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query
 async fn marked(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(at): Query<AtEdition>) -> Result<Response, SesError> {
     let pdf = blocking_raw(s, move |svc| svc.with_marks(&p, id, at.edition)).await?;
     Ok(([(header::CONTENT_TYPE, "application/pdf"), (header::CACHE_CONTROL, "no-store")], pdf).into_response())
+}
+
+async fn review(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>, Query(at): Query<AtEdition>) -> Result<Json<Review>, SesError> {
+    blocking(s, move |svc| svc.review(&p, id, at.edition)).await
 }
 
 async fn mark_history(

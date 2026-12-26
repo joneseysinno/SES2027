@@ -100,6 +100,74 @@ pub struct Look {
     pub clouded: bool,
 }
 
+/// Where a mark stands in a review.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    /// Nothing is asked: a beam tag, a dimension.
+    #[default]
+    Plain,
+    /// Someone has to look at it.
+    Open,
+    /// Someone answered; whoever asked has not agreed yet.
+    Answered,
+    /// Done.
+    Resolved,
+}
+
+impl Status {
+    pub const ALL: [Self; 4] = [Self::Plain, Self::Open, Self::Answered, Self::Resolved];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Open => "open",
+            Self::Answered => "answered",
+            Self::Resolved => "resolved",
+        }
+    }
+
+    pub fn of(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.id() == id)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Plain => "No status",
+            Self::Open => "Open",
+            Self::Answered => "Answered",
+            Self::Resolved => "Resolved",
+        }
+    }
+
+    /// After a reply the next move is the other side's. What is done stays
+    /// done until someone opens it again.
+    pub fn after_reply(self, by_asker: bool) -> Self {
+        match self {
+            Self::Resolved => Self::Resolved,
+            _ if by_asker => Self::Open,
+            _ => Self::Answered,
+        }
+    }
+}
+
+/// What someone answered to a mark. Written once: a second thought is a
+/// second reply.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reply {
+    pub id: NodeRef,
+    pub text: String,
+    pub by: NodeRef,
+    pub made_ms: i64,
+    /// Taken off; it can be put back.
+    #[serde(default)]
+    pub removed: bool,
+    /// Who took it off or put it back last; else who wrote it.
+    pub last: NodeRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub came: Option<Came>,
+}
+
 /// Height of SES's own words on paper, points.
 pub const WORDS: f64 = 14.0;
 
@@ -121,6 +189,7 @@ impl Shape {
             color: Some(self.color.clone()),
             values: self.symbol.as_ref().map(|s| s.values.clone()).unwrap_or_default(),
             version: self.symbol.as_ref().map(|s| s.version),
+            ..Default::default()
         }
     }
 }
@@ -141,6 +210,25 @@ pub struct MarkDto {
     /// It was in the PDF, drawn in another program.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub came: Option<Came>,
+    #[serde(default)]
+    pub status: Status,
+    /// Who should deal with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assigned: Option<NodeRef>,
+    /// Oldest first, removed ones too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replies: Vec<Reply>,
+}
+
+impl MarkDto {
+    pub fn new(id: NodeRef, shape: Shape, author: NodeRef, made_ms: i64) -> Self {
+        Self { id, shape, author, made_ms, changed_by: author, changed_ms: made_ms, removed: false, came: None, status: Status::Plain, assigned: None, replies: vec![] }
+    }
+
+    /// Whether `person` is who drew it. For one from a PDF nobody here is.
+    pub fn asked_by(&self, person: NodeRef) -> bool {
+        self.came.is_none() && self.author == person
+    }
 }
 
 /// Where a mark that was in the PDF came from.
@@ -175,11 +263,16 @@ pub struct MarkVersion {
     pub at_ms: i64,
     #[serde(default)]
     pub came: bool,
+    #[serde(default)]
+    pub status: Status,
+    #[serde(default)]
+    pub assigned: Option<NodeRef>,
 }
 
 impl MarkVersion {
-    /// What this version did, to follow the name of who did it.
-    pub fn did(&self, before: Option<&MarkVersion>, known: &Symbols) -> String {
+    /// What this version did, to follow the name of who did it. `name` says
+    /// what a person is called.
+    pub fn did(&self, before: Option<&MarkVersion>, known: &Symbols, name: &dyn Fn(&NodeRef) -> String) -> String {
         let Some(was) = before else { return if self.came { "brought it in from the PDF" } else { "drew it" }.into() };
         let mut did = Vec::new();
         if self.removed != was.removed {
@@ -207,6 +300,12 @@ impl MarkVersion {
                 did.push(format!("changed it to version {} of the symbol", now.version));
             }
         }
+        if self.assigned != was.assigned {
+            did.push(self.assigned.as_ref().map_or("assigned it to nobody".into(), |p| format!("assigned it to {}", name(p))));
+        }
+        if self.status != was.status {
+            did.push(if self.status == Status::Plain { "took its status off".into() } else { format!("made it {}", self.status.label().to_lowercase()) });
+        }
         did.join(", ")
     }
 }
@@ -233,6 +332,36 @@ impl PageMarks {
     }
 }
 
+/// Every mark of a set, for the list across its sheets.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Review {
+    /// Who a mark can be assigned to: the project's team.
+    pub team: Vec<NodeRef>,
+    pub rows: Vec<ReviewRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewRow {
+    pub page: u32,
+    pub mark: MarkDto,
+    pub says: String,
+}
+
+/// A mark in one line: what it is, what it measures or states, its note.
+pub fn in_words(title: &str, label: &str, text: &str) -> String {
+    if label.starts_with(title) {
+        return label.to_string();
+    }
+    let said: Vec<&str> = [label, text].into_iter().filter(|s| !s.is_empty()).collect();
+    if said.is_empty() { title.to_string() } else { format!("{title}: {}", said.join(" ")) }
+}
+
+/// Who a mark goes to. Nobody is an answer too.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Assign {
+    pub person: Option<NodeRef>,
+}
+
 /// What to change about a mark. What is `None` stays as it is, so a new
 /// place and a new color sent apart both land.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -250,9 +379,21 @@ pub struct MarkEdit {
     /// Draw the symbol as this version of it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assign: Option<Assign>,
 }
 
 impl MarkEdit {
+    /// The status after it. A mark given to someone asks something of them.
+    pub fn status_after(&self, was: Status) -> Status {
+        self.status.unwrap_or(match self.assign {
+            Some(Assign { person: Some(_) }) if was == Status::Plain => Status::Open,
+            _ => was,
+        })
+    }
+
     pub fn change(&self, shape: &mut Shape) {
         if let Some(p) = &self.points {
             shape.points.clone_from(p);
@@ -277,6 +418,10 @@ pub enum What {
     Edit(MarkEdit),
     Remove,
     Restore,
+    /// Answer it. The screen picks the reply's id, as it does a mark's.
+    Reply { id: NodeRef, text: String },
+    /// Take a reply off, or put it back.
+    ReplyOff { id: NodeRef, off: bool },
 }
 
 /// One change to one mark. The screen picks a new mark's id, so the same
@@ -335,11 +480,26 @@ pub fn lay_over<'a>(stored: &[MarkDto], waiting: impl IntoIterator<Item = &'a Ch
     for c in waiting {
         let have = out.iter_mut().find(|m| m.id == c.mark);
         match (&c.what, have) {
-            (What::Add(shape), None) => out.push(MarkDto { id: c.mark, shape: shape.clone(), author: me, made_ms: now_ms, changed_by: me, changed_ms: now_ms, removed: false, came: None }),
+            (What::Add(shape), None) => out.push(MarkDto::new(c.mark, shape.clone(), me, now_ms)),
             (What::Add(_), Some(_)) | (_, None) => {}
+            (What::Reply { id, text }, Some(m)) => {
+                if m.replies.iter().all(|r| r.id != *id) {
+                    m.status = m.status.after_reply(m.asked_by(me));
+                    m.replies.push(Reply { id: *id, text: text.clone(), by: me, made_ms: now_ms, removed: false, last: me, came: None });
+                }
+            }
+            (What::ReplyOff { id, off }, Some(m)) => {
+                if let Some(r) = m.replies.iter_mut().find(|r| r.id == *id) {
+                    (r.removed, r.last) = (*off, me);
+                }
+            }
             (what, Some(m)) => {
                 match what {
-                    What::Edit(e) => e.change(&mut m.shape),
+                    What::Edit(e) => {
+                        e.change(&mut m.shape);
+                        m.status = e.status_after(m.status);
+                        m.assigned = e.assign.map_or(m.assigned, |a| a.person);
+                    }
                     What::Remove => m.removed = true,
                     _ => m.removed = false,
                 }
@@ -350,13 +510,15 @@ pub fn lay_over<'a>(stored: &[MarkDto], waiting: impl IntoIterator<Item = &'a Ch
     out
 }
 
-/// The change that takes `change` back, given the marks before it.
+/// The change that takes `change` back, given the marks before it. A reply
+/// is not undone, as others may have read it: it can be taken off.
 pub fn undo_of(change: &Change, before: &[MarkDto]) -> Option<Change> {
     let what = match &change.what {
         What::Add(_) | What::Restore => What::Remove,
         What::Remove => What::Restore,
         What::Edit(e) => {
-            let was = &before.iter().find(|m| m.id == change.mark)?.shape;
+            let mark = before.iter().find(|m| m.id == change.mark)?;
+            let was = &mark.shape;
             What::Edit(MarkEdit {
                 points: e.points.as_ref().map(|_| was.points.clone()),
                 text: e.text.as_ref().map(|_| was.text.clone()),
@@ -364,8 +526,12 @@ pub fn undo_of(change: &Change, before: &[MarkDto]) -> Option<Change> {
                 // One never set before, such as a flip, goes back to nothing.
                 values: e.values.keys().map(|k| (k.clone(), was.symbol.as_ref().and_then(|s| s.values.get(k)).cloned().unwrap_or_default())).collect(),
                 version: e.version.and(was.symbol.as_ref()).map(|s| s.version),
+                // Assigning may have opened it.
+                status: (e.status.is_some() || e.assign.is_some()).then_some(mark.status),
+                assign: e.assign.map(|_| Assign { person: mark.assigned }),
             })
         }
+        What::Reply { .. } | What::ReplyOff { .. } => return None,
     };
     Some(Change { mark: change.mark, what })
 }
@@ -382,7 +548,7 @@ mod tests {
     fn changes_on_their_way_show_at_once_and_undo_takes_them_back() {
         let me = NodeRef::new(1, 1);
         let id = NodeRef::new(90, 5);
-        let stored = vec![MarkDto { id, shape: arrow(1.0), author: me, made_ms: 0, changed_by: me, changed_ms: 1, removed: false, came: None }];
+        let stored = vec![MarkDto { changed_ms: 1, ..MarkDto::new(id, arrow(1.0), me, 0) }];
         let moved = Change { mark: id, what: What::Edit(MarkEdit { points: Some(arrow(7.0).points), ..Default::default() }) };
         let red = Change { mark: id, what: What::Edit(MarkEdit { color: Some("#000000".into()), ..Default::default() }) };
         let added = Change { mark: NodeRef::new(90, 6), what: What::Add(arrow(3.0)) };
@@ -402,11 +568,37 @@ mod tests {
 
     #[test]
     fn a_version_says_what_it_did() {
-        let v = |shape: Shape, removed| MarkVersion { shape, removed, by: NodeRef::new(1, 1), at_ms: 0, came: false };
+        let v = |shape: Shape, removed| MarkVersion { shape, removed, by: NodeRef::new(1, 1), at_ms: 0, came: false, status: Status::Plain, assigned: None };
         let (one, two) = (v(arrow(1.0), false), v(Shape { text: "B2-3".into(), ..arrow(5.0) }, false));
-        assert_eq!(one.did(None, &Symbols::default()), "drew it");
-        assert_eq!(two.did(Some(&one), &Symbols::default()), "moved it, wrote \u{201c}B2-3\u{201d}");
-        assert_eq!(v(arrow(1.0), true).did(Some(&one), &Symbols::default()), "removed it");
+        assert_eq!(one.did(None, &Symbols::default(), &|_| "Bea".into()), "drew it");
+        assert_eq!(two.did(Some(&one), &Symbols::default(), &|_| "Bea".into()), "moved it, wrote \u{201c}B2-3\u{201d}");
+        assert_eq!(v(arrow(1.0), true).did(Some(&one), &Symbols::default(), &|_| "Bea".into()), "removed it");
+    }
+
+    #[test]
+    fn a_reply_passes_the_mark_to_the_other_side() {
+        let (ada, bea, id) = (NodeRef::new(1, 1), NodeRef::new(1, 2), NodeRef::new(90, 5));
+        let say = |n: u128| Change { mark: id, what: What::Reply { id: NodeRef::new(96, n), text: "yes".into() } };
+        let drawn = vec![MarkDto::new(id, arrow(1.0), ada, 0)];
+        let answered = lay_over(&drawn, [&say(1), &say(1)], bea, 1);
+        assert_eq!((answered[0].status, answered[0].replies.len()), (Status::Answered, 1), "sent twice, said once");
+        let asked = lay_over(&answered, [&say(2)], ada, 2);
+        assert_eq!(asked[0].status, Status::Open);
+        let done = Change { mark: id, what: What::Edit(MarkEdit { status: Some(Status::Resolved), ..Default::default() }) };
+        assert_eq!(lay_over(&asked, [&done, &say(3)], bea, 3)[0].status, Status::Resolved);
+        assert_eq!(undo_of(&say(4), &asked), None);
+    }
+
+    #[test]
+    fn a_mark_given_to_someone_is_open_and_undo_takes_both_back() {
+        let (ada, bea, id) = (NodeRef::new(1, 1), NodeRef::new(1, 2), NodeRef::new(90, 5));
+        let stored = vec![MarkDto::new(id, arrow(1.0), ada, 1)];
+        let give = Change { mark: id, what: What::Edit(MarkEdit { assign: Some(Assign { person: Some(bea) }), ..Default::default() }) };
+        let now = lay_over(&stored, [&give], ada, 1);
+        assert_eq!((now[0].status, now[0].assigned), (Status::Open, Some(bea)));
+        assert_eq!(lay_over(&now, [&undo_of(&give, &stored).unwrap()], ada, 1), stored);
+        let v = |m: &MarkDto| MarkVersion { shape: m.shape.clone(), removed: false, by: ada, at_ms: 0, came: false, status: m.status, assigned: m.assigned };
+        assert_eq!(v(&now[0]).did(Some(&v(&stored[0])), &Symbols::default(), &|_| "Bea".into()), "assigned it to Bea, made it open");
     }
 
     #[test]
@@ -414,12 +606,12 @@ mod tests {
         let me = NodeRef::new(1, 1);
         let id = NodeRef::new(90, 5);
         let symbol = crate::symbol::all().find(|s| s.id == "snow-drift").map(crate::symbol::Symbol::fresh);
-        let stored = vec![MarkDto { id, shape: Shape { kind: MarkKind::Symbol, symbol, ..arrow(1.0) }, author: me, made_ms: 0, changed_by: me, changed_ms: 1, removed: false, came: None }];
+        let stored = vec![MarkDto { changed_ms: 1, ..MarkDto::new(id, Shape { kind: MarkKind::Symbol, symbol, ..arrow(1.0) }, me, 0) }];
         let set = |k: &str, v: &str| Change { mark: id, what: What::Edit(MarkEdit { values: [(k.to_string(), v.to_string())].into(), ..Default::default() }) };
         let (high, width) = (set("high", "60"), set("width", "12"));
         let now = lay_over(&stored, [&high, &width], me, 1);
-        let version = |m: &MarkDto| MarkVersion { shape: m.shape.clone(), removed: false, by: me, at_ms: 0, came: false };
-        assert_eq!(version(&now[0]).did(Some(&version(&stored[0])), &Symbols::default()), "changed high end from 48 to 60, changed drift width from 10 to 12");
+        let version = |m: &MarkDto| MarkVersion { shape: m.shape.clone(), removed: false, by: me, at_ms: 0, came: false, status: Status::Plain, assigned: None };
+        assert_eq!(version(&now[0]).did(Some(&version(&stored[0])), &Symbols::default(), &|_| "Bea".into()), "changed high end from 48 to 60, changed drift width from 10 to 12");
         let back = undo_of(&high, &stored).unwrap();
         assert_eq!(lay_over(&stored, [&high, &back], me, 1), stored);
     }

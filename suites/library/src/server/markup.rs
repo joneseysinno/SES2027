@@ -12,12 +12,12 @@ use super::service::LibraryService;
 use super::store;
 use crate::kinds;
 use crate::markup::*;
-use crate::symbol::{Placed, Symbols};
+use crate::symbol::{Placed, Sketch, Symbols};
 
 pub(super) const MAX_POINTS: usize = 5000;
 /// The most places one note can point at.
 const MAX_TIPS: usize = 40;
-const MAX_WORDS: usize = 2000;
+pub(super) const MAX_WORDS: usize = 2000;
 const MAX_CHANGES: usize = 500;
 const MAX_VIEWS: usize = 60;
 const MAX_PAGES: u32 = 10_000;
@@ -55,6 +55,9 @@ pub(super) struct MarkNode {
     /// Who drew it in another program, for one that was in the PDF.
     #[n(10)]
     pub(super) came: Option<String>,
+    /// Its place in `STATUSES`. None: the first.
+    #[n(11)]
+    status: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
@@ -68,6 +71,22 @@ struct PlacedPart {
 }
 
 impl Record for MarkNode {}
+
+/// A reply to a mark. Its words never change.
+#[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
+pub(super) struct ReplyNode {
+    #[n(0)]
+    pub(super) text: String,
+    #[n(1)]
+    pub(super) made_ms: i64,
+    #[n(2)]
+    pub(super) removed: bool,
+    /// Who wrote it in another program, for one that was in the PDF.
+    #[n(3)]
+    pub(super) came: Option<String>,
+}
+
+impl Record for ReplyNode {}
 
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
 pub(super) struct ViewPart {
@@ -90,9 +109,20 @@ impl Record for ScalesNode {}
 /// Stored numbers: add at the end, never change one.
 const KINDS: [MarkKind; 7] = [MarkKind::Pen, MarkKind::Highlight, MarkKind::Cloud, MarkKind::Arrow, MarkKind::Text, MarkKind::Dimension, MarkKind::Symbol];
 
+/// Stored numbers too.
+const STATUSES: [Status; 4] = [Status::Plain, Status::Open, Status::Answered, Status::Resolved];
+
 impl MarkNode {
+    fn status(&self) -> Status {
+        self.status.and_then(|n| STATUSES.get(usize::from(n)).copied()).unwrap_or_default()
+    }
+
+    pub(super) fn set_status(&mut self, s: Status) {
+        self.status = STATUSES.iter().position(|t| *t == s).filter(|n| *n > 0).map(|n| n as u8);
+    }
+
     pub(super) fn of(shape: &Shape, made_ms: i64) -> Self {
-        let mut node = Self { kind: 0, points: vec![], text: String::new(), color: String::new(), width: 0.0, made_ms, removed: false, changed_ms: made_ms, symbol: None, look: None, came: None };
+        let mut node = Self { kind: 0, points: vec![], text: String::new(), color: String::new(), width: 0.0, made_ms, removed: false, changed_ms: made_ms, symbol: None, look: None, came: None, status: None };
         node.set(shape);
         node
     }
@@ -147,6 +177,29 @@ impl Sheet {
         self.nodes(g, kinds::MARK_ON, "mark")
     }
 
+    fn replies(&self, g: &dyn Graph) -> GraphResult<Vec<(NodeRef, NodeRef)>> {
+        let on = g.edges_at(&self.filing, Some(kinds::REPLY_ON))?;
+        Ok(on.iter().filter(|e| Self::of(e) == Some(*self)).filter_map(|e| Some((e.role("mark")?, e.role("reply")?))).collect())
+    }
+
+    /// Every store of a mark or a reply adds one to its version and none is
+    /// ever deleted, so the sum only goes up.
+    fn revision(&self, g: &dyn Graph) -> GraphResult<u64> {
+        let replies = self.replies(g)?.into_iter().map(|(_, r)| r);
+        self.marks(g)?.into_iter().chain(replies).map(|n| g.version(&n)).sum()
+    }
+
+    /// What stores a new reply to a mark on this sheet.
+    pub(super) fn answer(&self, mark: NodeRef, id: NodeRef, reply: &ReplyNode, person: NodeRef) -> GraphResult<Vec<Op>> {
+        let on = [("reply", id), ("mark", mark), ("filing", self.filing), ("edition", self.edition)];
+        Ok(vec![
+            Op::put_record(id, reply)?,
+            Op::LinkAs(store::edge_attr(kinds::REPLY_ON, &on, PAGE, &self.page.to_string())),
+            Op::LinkAs(store::edge(kinds::REPLY_BY, &[("reply", id), ("person", person)])),
+            Op::LinkAs(store::edge(kinds::REPLY_LAST, &[("reply", id), ("person", person)])),
+        ])
+    }
+
     /// Scales from before editions keep the id they had.
     pub(super) fn scales(&self, g: &dyn Graph) -> GraphResult<NodeRef> {
         let Self { filing, edition, page } = self;
@@ -167,23 +220,18 @@ pub(super) fn adopt(g: &dyn Graph, filing: NodeRef, edition: NodeRef) -> GraphRe
     Ok(ops)
 }
 
-/// Every store of a mark adds one to its version and none is ever deleted,
-/// so the sum only goes up.
-fn page_revision(g: &dyn Graph, marks: &[NodeRef]) -> GraphResult<u64> {
-    marks.iter().map(|m| g.version(m)).sum()
-}
-
 fn placed(g: &dyn Graph, node: &NodeRef, kind: &str) -> GraphResult<Option<Sheet>> {
     Ok(g.edges_at(node, Some(kind))?.iter().find_map(Sheet::of))
 }
 
 pub(super) fn register_documents(docs: &ses_ports::Documents) {
-    docs.register(spaces::SHEET_MARK, |g, mark, _| {
-        let Some(sheet) = placed(g, mark, kinds::MARK_ON)? else { return Ok(vec![]) };
-        let Some(project) = g.follow(&sheet.filing, kinds::FILED, "project")? else { return Ok(vec![]) };
-        let revision = page_revision(g, &sheet.marks(g)?)?;
-        Ok(vec![ses_ports::Doc::project(project, crate::keys::marks(sheet.filing, sheet.edition, sheet.page), revision)])
-    });
+    for (space, kind) in [(spaces::SHEET_MARK, kinds::MARK_ON), (spaces::SHEET_REPLY, kinds::REPLY_ON)] {
+        docs.register(space, move |g, node, _| {
+            let Some(sheet) = placed(g, node, kind)? else { return Ok(vec![]) };
+            let Some(project) = g.follow(&sheet.filing, kinds::FILED, "project")? else { return Ok(vec![]) };
+            Ok(vec![ses_ports::Doc::project(project, crate::keys::marks(sheet.filing, sheet.edition, sheet.page), sheet.revision(g)?)])
+        });
+    }
     docs.register(spaces::SHEET_SCALES, |g, node, _| {
         let Some(sheet) = placed(g, node, kinds::SCALES_ON)? else { return Ok(vec![]) };
         let Some(project) = g.follow(&sheet.filing, kinds::FILED, "project")? else { return Ok(vec![]) };
@@ -235,6 +283,19 @@ pub(super) fn check(s: &Shape, known: &Symbols) -> Result<(), String> {
     Ok(())
 }
 
+/// A symbol worked out at the scale where it stands, and what it or a
+/// dimension says.
+pub(super) fn worked(shape: &Shape, views: &[ScaleView], known: &Symbols) -> (Option<Sketch>, String) {
+    let at = shape.points.first().copied().unwrap_or_default();
+    let sketch = shape.symbol.as_ref().and_then(|s| s.sketch(known, scale_at(views, at)).ok());
+    let label = match &sketch {
+        Some(s) => s.says(),
+        None if shape.kind == MarkKind::Dimension => crate::scale::length(views, &shape.points),
+        None => String::new(),
+    };
+    (sketch, label)
+}
+
 impl LibraryService {
     /// Whether the caller may draw on this filing; an error when they may
     /// not even see it.
@@ -270,17 +331,35 @@ impl LibraryService {
         let (sheet, can_work) = self.sheet(p, filing, edition, page)?;
         let g = self.graph.pinned()?;
         let ids = sheet.marks(g.as_ref())?;
+        let mut replies = BTreeMap::<NodeRef, Vec<Reply>>::new();
+        for (mark, id) in sheet.replies(g.as_ref())? {
+            let Some(node) = g.get_record::<ReplyNode>(&id)? else { continue };
+            let by = g.follow(&id, kinds::REPLY_BY, "person")?.unwrap_or(p.person);
+            let last = g.follow(&id, kinds::REPLY_LAST, "person")?.unwrap_or(by);
+            let came = node.came.map(|author| Came { author });
+            replies.entry(mark).or_default().push(Reply { id, text: node.text, by, made_ms: node.made_ms, removed: node.removed, last, came });
+        }
+        replies.values_mut().for_each(|all| all.sort_by_key(|r| (r.made_ms, r.id)));
         let mut marks = Vec::new();
         for (id, bytes) in ids.iter().zip(g.get_many(&ids)?) {
             let Some(bytes) = bytes else { continue };
             let node: MarkNode = ses_ports::cbor::decode(&bytes)?;
             let author = g.follow(id, kinds::MARK_BY, "person")?.unwrap_or(p.person);
             let changed_by = g.follow(id, kinds::MARK_LAST, "person")?.unwrap_or(author);
-            marks.push(MarkDto { id: *id, shape: node.shape(), author, made_ms: node.made_ms, changed_by, changed_ms: node.changed_ms, removed: node.removed, came: node.came.map(|author| Came { author }) });
+            marks.push(MarkDto {
+                changed_by,
+                changed_ms: node.changed_ms,
+                removed: node.removed,
+                status: node.status(),
+                assigned: g.follow(id, kinds::MARK_FOR, "person")?,
+                replies: replies.remove(id).unwrap_or_default(),
+                came: node.came.clone().map(|author| Came { author }),
+                ..MarkDto::new(*id, node.shape(), author, node.made_ms)
+            });
         }
         marks.sort_by_key(|m| (m.made_ms, m.id));
         let symbols = self.symbols_of(marks.iter().map(|m: &MarkDto| &m.shape))?.0;
-        Ok(PageMarks { revision: page_revision(g.as_ref(), &ids)?, can_work, marks, symbols })
+        Ok(PageMarks { revision: sheet.revision(g.as_ref())?, can_work, marks, symbols })
     }
 
     /// Take a list of changes, in order. One that is refused does not hold
@@ -302,8 +381,7 @@ impl LibraryService {
                 Err(e) => Some(e.to_string()),
             });
         }
-        let ids = sheet.marks(self.graph.as_ref())?;
-        Ok(Changed { revision: page_revision(self.graph.as_ref(), &ids)?, refused })
+        Ok(Changed { revision: sheet.revision(self.graph.as_ref())?, refused })
     }
 
     fn change_mark(&self, p: &Principal, sheet: Sheet, c: &Change) -> SesResult<()> {
@@ -331,25 +409,99 @@ impl LibraryService {
             return Err(SesError::NotFound("That mark is not on this sheet".into()));
         };
         let before = node.clone();
+        let assigned = self.graph.follow(&c.mark, kinds::MARK_FOR, "person")?;
+        let mut goes_to = assigned;
+        // A reply's own records, stored with what it does to the mark.
+        let mut ops = Vec::new();
         match &c.what {
             What::Edit(e) => {
                 let mut shape = node.shape();
                 e.change(&mut shape);
                 check(&shape, &self.symbols_of([&shape])?).map_err(SesError::Invalid)?;
                 node.set(&shape);
+                node.set_status(e.status_after(node.status()));
+                if let Some(a) = e.assign {
+                    let team = self.team(self.filing_project(sheet.filing)?)?;
+                    if a.person.is_some_and(|who| assigned != a.person && !team.contains(&who)) {
+                        return Err(SesError::Invalid("A mark can go to someone on the project's team".into()));
+                    }
+                    goes_to = a.person;
+                }
+            }
+            What::Reply { id, text } => {
+                if let Some(on) = self.reply_on(*id)? {
+                    let by = self.graph.follow(id, kinds::REPLY_BY, "person")?;
+                    // Sent again after a lost answer.
+                    return if on == c.mark && by == Some(p.person) { Ok(()) } else { Err(SesError::Conflict("Another reply has that id".into())) };
+                }
+                let text = text.trim();
+                if text.is_empty() || text.chars().count() > MAX_WORDS {
+                    return Err(SesError::Invalid(format!("A reply has 1 to {MAX_WORDS} characters")));
+                }
+                let asker = node.came.is_none() && self.graph.follow(&c.mark, kinds::MARK_BY, "person")? == Some(p.person);
+                node.set_status(node.status().after_reply(asker));
+                ops = sheet.answer(c.mark, *id, &ReplyNode { text: text.into(), made_ms: now_ms(), removed: false, came: None }, p.person)?;
+            }
+            What::ReplyOff { id, off } => {
+                let reply = self.graph.get_record::<ReplyNode>(id)?;
+                let Some(mut reply) = reply.filter(|_| self.reply_on(*id).is_ok_and(|on| on == Some(c.mark))) else {
+                    return Err(SesError::NotFound("That reply is not on this mark".into()));
+                };
+                if reply.removed != *off {
+                    reply.removed = *off;
+                    let last = store::edge(kinds::REPLY_LAST, &[("reply", *id), ("person", p.person)]);
+                    ops.push(Op::put_record(*id, &reply)?);
+                    ops.extend(store::relink(&self.graph.edges_at(id, Some(kinds::REPLY_LAST))?, last));
+                }
             }
             What::Remove => node.removed = true,
             What::Restore => node.removed = false,
             What::Add(_) => {}
         }
-        if node != before {
+        if node != before || goes_to != assigned {
             node.changed_ms = now_ms();
-            let mut ops = vec![Op::put_record(c.mark, &node)?];
+            ops.push(Op::put_record(c.mark, &node)?);
+            if goes_to != assigned {
+                ops.extend(store::unlink_all(&self.graph.edges_at(&c.mark, Some(kinds::MARK_FOR))?));
+                ops.extend(goes_to.map(|who| Op::LinkAs(store::edge(kinds::MARK_FOR, &[("mark", c.mark), ("person", who)]))));
+            }
             let last = store::edge(kinds::MARK_LAST, &[("mark", c.mark), ("person", p.person)]);
             ops.extend(store::relink(&self.graph.edges_at(&c.mark, Some(kinds::MARK_LAST))?, last));
+        }
+        if !ops.is_empty() {
             self.graph.apply(ops)?;
         }
         Ok(())
+    }
+
+    /// The mark a stored reply answers.
+    fn reply_on(&self, id: NodeRef) -> SesResult<Option<NodeRef>> {
+        if id.space != spaces::SHEET_REPLY.id {
+            return Err(SesError::Invalid("That is not a reply".into()));
+        }
+        Ok(self.graph.follow(&id, kinds::REPLY_ON, "mark")?)
+    }
+
+    fn team(&self, project: NodeRef) -> SesResult<Vec<NodeRef>> {
+        let on = self.graph.edges_at(&project, Some(ses_ports::shared::kinds::MEMBER))?;
+        Ok(on.iter().filter_map(|e| e.role("person")).collect())
+    }
+
+    /// Every mark of an edition that is on its sheets, page by page.
+    pub fn review(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>) -> SesResult<Review> {
+        let (sheet, _) = self.sheet(p, filing, edition, 1)?;
+        let mut rows = Vec::new();
+        for page in self.marked_pages(filing, sheet.edition)? {
+            let on = self.marks(p, filing, Some(sheet.edition), page)?;
+            let views = self.scales(p, filing, Some(sheet.edition), page)?.scales.views;
+            let known = Symbols(on.symbols);
+            for mark in on.marks.into_iter().filter(|m| !m.removed) {
+                let (_, label) = worked(&mark.shape, &views, &known);
+                let says = in_words(mark.shape.title(&known), &label, &mark.shape.text);
+                rows.push(ReviewRow { page, says, mark });
+            }
+        }
+        Ok(Review { team: self.team(self.filing_project(filing)?)?, rows })
     }
 
     /// Every version of a mark, oldest first.
@@ -362,9 +514,10 @@ impl LibraryService {
         let mut out = Vec::new();
         for copy in self.graph.history_claims(&mark)? {
             let node: MarkNode = ses_ports::cbor::decode(&copy.payload)?;
-            let by = self.graph.as_of(&copy)?.follow(&mark, kinds::MARK_LAST, "person")?;
+            let then = self.graph.as_of(&copy)?;
+            let by = then.follow(&mark, kinds::MARK_LAST, "person")?;
             let by = by.ok_or_else(|| SesError::Internal(format!("{mark}: a version with no author")))?;
-            out.push(MarkVersion { shape: node.shape(), removed: node.removed, by, at_ms: node.changed_ms, came: node.came.is_some() });
+            out.push(MarkVersion { shape: node.shape(), removed: node.removed, by, at_ms: node.changed_ms, came: node.came.is_some(), status: node.status(), assigned: then.follow(&mark, kinds::MARK_FOR, "person")? });
         }
         Ok(out)
     }

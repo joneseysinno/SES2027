@@ -6,13 +6,12 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use ses_ports::migrate::content_id;
 use ses_ports::{NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
 
-use super::annots::{self, Frame, Mark, OnPage};
-use super::markup::{MarkNode, ScalesNode, Sheet, ViewPart, check};
+use super::annots::{self, Found, Frame, Mark, Note, OnPage};
+use super::markup::{MAX_WORDS, MarkNode, ReplyNode, ScalesNode, Sheet, ViewPart, check, worked};
 use super::service::{LibraryService, invalid};
 use super::store;
 use crate::kinds;
 use crate::markup::*;
-use crate::scale::length;
 
 /// PDFs kept as read. Each holds a copy of its file.
 const KEEP: usize = 2;
@@ -48,7 +47,27 @@ fn mark_id(sheet: Sheet, key: &str) -> NodeRef {
     NodeRef::new(spaces::SHEET_MARK.id, content_id(&format!("library.mark/in-pdf/v1/{filing}/{edition}/{page}/{key}")))
 }
 
+/// The ids its replies get, the same each time too.
+fn reply_ids(mark: NodeRef, found: &Found) -> Vec<NodeRef> {
+    // Some programs copy a reply with its name.
+    let id = |(n, r): (usize, &annots::Said)| NodeRef::new(spaces::SHEET_REPLY.id, content_id(&format!("library.reply/in-pdf/v1/{mark}/{n}/{}", r.key)));
+    found.replies.iter().enumerate().map(id).collect()
+}
+
 impl LibraryService {
+    /// Which of the marks found on a page are here, and which of their
+    /// replies.
+    fn here(&self, sheet: Sheet, on: &OnPage) -> SesResult<Vec<(NodeRef, bool, Vec<(NodeRef, bool)>)>> {
+        let ids: Vec<NodeRef> = on.found.iter().map(|f| mark_id(sheet, &f.key)).collect();
+        let mut out = Vec::new();
+        for ((id, have), found) in ids.iter().zip(self.graph.get_many(&ids)?).zip(&on.found) {
+            let said = reply_ids(*id, found);
+            let there = self.graph.get_many(&said)?;
+            out.push((*id, have.is_some(), said.into_iter().zip(there.iter().map(Option::is_some)).collect()));
+        }
+        Ok(out)
+    }
+
     fn read_pdf(&self, blob: NodeRef) -> SesResult<Cell> {
         let cell = self.in_pdfs.cell(blob);
         if cell.get().is_none() {
@@ -86,8 +105,8 @@ impl LibraryService {
         let mut out = InPdf::default();
         let mut left = std::collections::BTreeMap::<String, usize>::new();
         for on in &pdf.pages {
-            let ids: Vec<NodeRef> = on.found.iter().map(|f| mark_id(Sheet { page: on.page, ..sheet }, &f.key)).collect();
-            let waiting = self.graph.get_many(&ids)?.iter().filter(|m| m.is_none()).count();
+            let here = self.here(Sheet { page: on.page, ..sheet }, on)?;
+            let waiting = here.iter().filter(|(_, mark, replies)| !mark || replies.iter().any(|(_, there)| !there)).count();
             if waiting > 0 {
                 out.waiting.push((on.page, waiting));
             }
@@ -113,9 +132,19 @@ impl LibraryService {
         let mut ops = Vec::new();
         for on in &pdf.pages {
             let sheet = Sheet { page: on.page, ..sheet };
-            let ids: Vec<NodeRef> = on.found.iter().map(|f| mark_id(sheet, &f.key)).collect();
-            let have = self.graph.get_many(&ids)?;
-            if have.iter().all(Option::is_some) {
+            let here = self.here(sheet, on)?;
+            for ((id, _, replies), found) in here.iter().zip(&on.found) {
+                for ((reply, _), said) in replies.iter().zip(&found.replies).filter(|((_, there), _)| !there) {
+                    let node = ReplyNode {
+                        text: said.text.chars().take(MAX_WORDS).collect(),
+                        made_ms: said.made_ms.or(found.made_ms).unwrap_or_else(now_ms),
+                        removed: false,
+                        came: Some(said.author.chars().take(120).collect()),
+                    };
+                    ops.extend(sheet.answer(*id, *reply, &node, p.person)?);
+                }
+            }
+            if here.iter().all(|(_, have, _)| *have) {
                 continue;
             }
             let mut views = self.scales(p, filing, Some(sheet.edition), on.page)?;
@@ -131,8 +160,8 @@ impl LibraryService {
                 views.scales.views.push(ScaleView { name: part.name.clone(), rect, ft_per_in: s });
                 ops.extend([Op::Expect { node, version: 0 }, Op::put_record(node, &ScalesNode { views: vec![part] })?, Op::LinkAs(sheet.edge(kinds::SCALES_ON, "scales", node))]);
             }
-            for ((found, id), have) in on.found.iter().zip(ids).zip(have) {
-                if have.is_some() {
+            for (found, (id, have, _)) in on.found.iter().zip(here) {
+                if have {
                     continue;
                 }
                 let mut shape = found.shape.clone();
@@ -147,6 +176,7 @@ impl LibraryService {
                 }
                 let mut node = MarkNode::of(&shape, found.made_ms.unwrap_or_else(now_ms));
                 node.changed_ms = now_ms();
+                node.set_status(found.status);
                 node.came = Some(found.author.chars().take(120).collect());
                 ops.extend([
                     Op::put_record(id, &node)?,
@@ -161,6 +191,13 @@ impl LibraryService {
         }
         drop(lock);
         self.in_pdf(p, filing, Some(sheet.edition))
+    }
+
+    /// Who gave a mark the status it has, and when.
+    fn status_set(&self, p: &Principal, filing: NodeRef, page: u32, mark: NodeRef) -> SesResult<Option<(NodeRef, i64)>> {
+        let all = self.mark_history(p, filing, page, mark)?;
+        let since = all.iter().rposition(|v| Some(v.status) != all.last().map(|l| l.status)).map_or(0, |i| i + 1);
+        Ok(all.get(since).map(|v| (v.by, v.at_ms)))
     }
 
     /// The PDF with the marks on it as annotations, for other programs. A
@@ -186,28 +223,40 @@ impl LibraryService {
             }
             let views = self.scales(p, filing, Some(sheet.edition), page)?.scales.views;
             let known = crate::symbol::Symbols(on.symbols);
-            let groups = on.marks.into_iter().filter(|m| !m.removed).map(|m| {
+            let named = |came: &Option<Came>, person: &NodeRef| {
+                let there = came.as_ref().map(|c| c.author.clone()).filter(|a| !a.is_empty());
+                there.or_else(|| self.people.as_ref()?.display_name(person)).unwrap_or_default()
+            };
+            let mut groups = Vec::new();
+            for m in on.marks.into_iter().filter(|m| !m.removed) {
+                let status = match m.status {
+                    Status::Plain => None,
+                    s => self.status_set(p, filing, page, m.id)?.map(|(by, ms)| (s, named(&None, &by), ms)),
+                };
                 let dimension = m.shape.kind == MarkKind::Dimension;
                 let at = m.shape.points.first().copied().unwrap_or_default();
                 let mid = m.shape.points.get(1).map_or(at, |b| [(at[0] + b[0]) / 2.0, (at[1] + b[1]) / 2.0]);
                 let here = scale_at(&views, if dimension { mid } else { at });
-                let author = m.came.as_ref().map(|c| c.author.clone()).filter(|a| !a.is_empty());
-                let author = author.or_else(|| self.people.as_ref()?.display_name(&m.author)).unwrap_or_default();
-                annots::group(
+                let (sketch, label) = worked(&m.shape, &views, &known);
+                let replies = m.replies.iter().filter(|r| !r.removed);
+                let replies = replies.map(|r| Note { name: r.id.to_string(), text: r.text.clone(), author: named(&r.came, &r.by), made_ms: r.made_ms }).collect();
+                groups.push(annots::group(
                     &Mark {
                         name: m.id.to_string(),
-                        sketch: m.shape.symbol.as_ref().and_then(|s| s.sketch(&known, here).ok()),
-                        label: if dimension && here.is_some() { length(&views, &m.shape.points) } else { String::new() },
+                        sketch,
+                        label: if dimension && here.is_some() { label } else { String::new() },
                         ft_per_in: here.filter(|_| dimension),
                         shape: m.shape,
-                        author,
+                        author: named(&m.came, &m.author),
+                        replies,
+                        status,
                         made_ms: m.made_ms,
                         changed_ms: m.changed_ms,
                     },
                     frame,
-                )
-            });
-            more.push((page, groups.collect()));
+                ));
+            }
+            more.push((page, groups));
         }
         annots::rewrite(bytes, doc, &pdf.pages, |page| brought.contains(&page), more).map_err(SesError::Internal)
     }

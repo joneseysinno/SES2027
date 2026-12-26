@@ -15,7 +15,8 @@ pub fn FilesFrame(children: Element) -> Element {
                 Ribbon {
                     RibbonGroup { label: "Files",
                         if let Some(id) = scope {
-                            RibbonLink { to: project_path(&id(), "files"), label: "This project's files", icon: "files", active: true }
+                            RibbonLink { to: project_path(&id(), "files"), label: "This project's files", icon: "files", active: !path.ends_with("/submittal") }
+                            RibbonLink { to: project_path(&id(), "files/submittal"), label: "Submittal", icon: "print", active: path.ends_with("/submittal") }
                         }
                         RibbonLink { to: "/library", label: "Office library", icon: "book", active: path.starts_with("/library") }
                     }

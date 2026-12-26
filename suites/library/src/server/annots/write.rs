@@ -7,7 +7,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId, Stream, StringFormat, dictio
 use serde::{Deserialize, Serialize};
 
 use super::*;
-use crate::markup::{Look, MarkKind, Shape, WORDS};
+use crate::markup::{Look, MarkKind, Shape, Status, WORDS};
 use crate::symbol::{Ink, Sketch};
 
 /// A mark to write.
@@ -22,6 +22,17 @@ pub(crate) struct Mark {
     /// What a dimension reads, and its scale in feet to an inch.
     pub label: String,
     pub ft_per_in: Option<f64>,
+    pub replies: Vec<Note>,
+    /// Who set it, and when.
+    pub status: Option<(Status, String, i64)>,
+}
+
+/// A reply to write.
+pub(crate) struct Note {
+    pub name: String,
+    pub text: String,
+    pub author: String,
+    pub made_ms: i64,
 }
 
 /// SES's record of a mark, kept in the PDF beside it.
@@ -67,7 +78,9 @@ pub(crate) fn add(doc: &mut Document, page: ObjectId, group: &Group, fonts: Font
         d.set("P", page);
         if let Some(first) = first {
             d.set("IRT", Object::Reference(first));
-            d.set("RT", "Group");
+            if !d.has(b"RT") {
+                d.set("RT", "Group");
+            }
         }
         let id = doc.add_object(d);
         first.get_or_insert(id);
@@ -109,6 +122,23 @@ pub(crate) fn group(mark: &Mark, frame: Frame) -> Group {
             first.set("GroupNesting", vec![Object::string_literal("Group")]);
         }
     }
+    let Some(rect) = group.first().and_then(|d| d.get(b"Rect").ok()).cloned() else { return group };
+    // Shown in a program's list of comments and not on the page.
+    let answer = |name: String, says: &str, author: &str, ms: i64, flags: i64| {
+        dictionary! {
+            "Type" => "Annot", "Subtype" => "Text", "Rect" => rect.clone(), "RT" => "R", "F" => flags, "Name" => "Comment",
+            "NM" => text(&name), "Contents" => text(says), "T" => text(author), "CreationDate" => date(ms), "M" => date(ms)
+        }
+    };
+    group.extend(mark.replies.iter().map(|r| answer(r.name.clone(), &r.text, &r.author, r.made_ms, 28)));
+    if let Some((status, who, ms)) = &mark.status {
+        let state = if *status == Status::Resolved { "Completed" } else { "None" };
+        let mut d = answer(format!("{}-status", mark.name), &format!("{} set by {who}", status.label()), who, *ms, 30);
+        d.set("State", text(state));
+        d.set("StateModel", text("Review"));
+        d.set(OWN_STATUS, text(status.id()));
+        group.push(d);
+    }
     group
 }
 
@@ -128,7 +158,7 @@ fn stamp(ms: i64) -> String {
 }
 
 /// A text string: plain where it can be, else UTF-16.
-fn text(s: &str) -> Object {
+pub(super) fn text(s: &str) -> Object {
     let bytes = if s.is_ascii() { s.as_bytes().to_vec() } else { [0xFE, 0xFF].into_iter().chain(s.encode_utf16().flat_map(u16::to_be_bytes)).collect() };
     Object::String(bytes, StringFormat::Hexadecimal)
 }
@@ -151,7 +181,7 @@ fn op(c: [f64; 3], op: &str) -> String {
 }
 
 /// A row as the font writes it, in hex.
-fn glyphs(row: &str) -> String {
+pub(super) fn glyphs(row: &str) -> String {
     row.chars().fold(String::new(), |mut out, c| {
         let b = match c {
             ' '..='~' | '\u{a0}'..='\u{ff}' => c as u32 as u8,

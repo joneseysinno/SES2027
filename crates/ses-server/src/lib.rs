@@ -89,6 +89,7 @@ pub fn build(
     auth_disabled: bool,
 ) -> SesResult<App> {
     graph.declare(&all_spaces())?;
+    let firm = company.name.clone();
     let moved: Vec<_> = converters().iter().map(|c| c.space).collect();
     let left = ses_graph::migrate::json_left(graph.as_ref(), &moved)?;
     if !left.is_empty() {
@@ -226,6 +227,7 @@ pub fn build(
     let library = Arc::new(
         suite_library::server::LibraryService::new(graph.clone(), project.clone(), blobs)
             .with_people(auth.clone())
+            .with_firm(firm)
             .with_citations(Arc::new(ses_calc_store::SheetReader(graph.clone()))),
     );
 
