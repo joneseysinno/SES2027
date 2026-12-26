@@ -6921,6 +6921,7 @@ dependencies = [
  "ses-system",
  "suite-project",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
