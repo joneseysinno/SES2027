@@ -7,6 +7,7 @@ use dioxus::prelude::*;
 use serde::Deserialize;
 use ses_calc::sketch::View;
 use ses_calc_ui::SketchView;
+use ses_criteria::seismic_input_views::paths as gp;
 use ses_criteria::{
     Adoption, BuildingSurface, SeismicSnapshot, DesignCriteria, LiveLoadOccupancy, LoadType, RiskCategory, SheetPod,
     SiteClass, SoilSource, SurfaceKind, SurfaceLoad, apply_presumptive_soil,
@@ -118,17 +119,17 @@ fn occupancy_serde_choices() -> Vec<Choice> {
 
 /// ASCE 7-22 Table 20.2-1 site classes.
 /// One typed ground motion value: where it is kept, its label, unit, what
-/// it is, and its provision.
-type MotionField = (fn(&mut TypedMotion) -> &mut Option<f64>, &'static str, &'static str, &'static str, &'static str);
+/// it is, its provision, and its path on the pictures.
+type MotionField = (fn(&mut TypedMotion) -> &mut Option<f64>, &'static str, &'static str, &'static str, &'static str, &'static str);
 
 const MOTION_FIELDS: [MotionField; 7] = [
-    (|t| &mut t.ss, "Mapped SS", "g", "Short-period acceleration from the map. In ASCE 7-16 it gives SDS with Fa; in 7-22 it is for reference.", "11.4.2"),
-    (|t| &mut t.s1, "Mapped S1", "g", "1-second acceleration from the map. At 0.75 g the design category is E; at 0.6 g Cs has a higher lower limit.", "11.4.2"),
-    (|t| &mut t.sms, "SMS", "g", "Short-period acceleration with the soil in it. Blank: worked from SS where the edition has Fa.", "11.4.4"),
-    (|t| &mut t.sm1, "SM1", "g", "1-second acceleration with the soil in it. Blank: worked from S1 where the edition has Fv.", "11.4.4"),
-    (|t| &mut t.sds, "SDS", "g", "Design short-period acceleration. Typed here, it is used as it is. Blank: 2/3 of SMS.", "11.4.5"),
-    (|t| &mut t.sd1, "SD1", "g", "Design 1-second acceleration. Typed here, it is used as it is. Blank: 2/3 of SM1.", "11.4.5"),
-    (|t| &mut t.tl, "TL", "s", "Long-period transition period. Blank: 8 s. It never governs a house.", "11.4.6"),
+    (|t| &mut t.ss, "Mapped SS", "g", "Short-period acceleration from the map. In ASCE 7-16 it gives SDS with Fa; in 7-22 it is for reference.", "11.4.2", gp::SS),
+    (|t| &mut t.s1, "Mapped S1", "g", "1-second acceleration from the map. At 0.75 g the design category is E; at 0.6 g Cs has a higher lower limit.", "11.4.2", gp::S1),
+    (|t| &mut t.sms, "SMS", "g", "Short-period acceleration with the soil in it. Blank: worked from SS where the edition has Fa.", "11.4.4", gp::SMS),
+    (|t| &mut t.sm1, "SM1", "g", "1-second acceleration with the soil in it. Blank: worked from S1 where the edition has Fv.", "11.4.4", gp::SM1),
+    (|t| &mut t.sds, "SDS", "g", "Design short-period acceleration. Typed here, it is used as it is. Blank: 2/3 of SMS.", "11.4.5", gp::SDS),
+    (|t| &mut t.sd1, "SD1", "g", "Design 1-second acceleration. Typed here, it is used as it is. Blank: 2/3 of SM1.", "11.4.5", gp::SD1),
+    (|t| &mut t.tl, "TL", "s", "Long-period transition period. Blank: 8 s. It never governs a house.", "11.4.6", gp::TL),
 ];
 
 fn site_class_choices() -> Vec<Choice> {
@@ -358,6 +359,8 @@ pub fn SiteCriteriaWorkbench() -> Element {
     let preview = use_sheet(generation, move || evaluate_site_sheet(&save.criteria()));
     let wind_entry = super::wind_inputs::use_entry(save, generation);
     let wind_pictures = use_sheet(generation, move || ses_criteria::wind_input_views::input_pictures(&save.criteria(), ses_criteria::WIND_BUILDING_ID, ""));
+    let seismic_lit: Lit = use_signal(|| None);
+    let seismic_pictures = use_sheet(generation, move || ses_criteria::seismic_input_views::ground_pictures(&save.criteria()));
     let c_now = save.criteria();
     let proposals = data_sheet
         .as_ref()
@@ -559,7 +562,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                             bump_generation(generation);
                         },
                     }
-                    EngineerInput {
+                    At { path: gp::SITE_CLASS, lit: seismic_lit, EngineerInput {
                         label: "Site class",
                         choice: Some(c.site.site_class.id().to_string()),
                         choices: site_class_choices(),
@@ -570,7 +573,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                             save.edit(|cr| cr.site.site_class = SiteClass::from_id(&v));
                             bump_generation(generation);
                         },
-                    }
+                    } }
                 }
             }
             Pod { collapsible: true, stack: true, title: "From the site coordinates",
@@ -608,26 +611,27 @@ pub fn SiteCriteriaWorkbench() -> Element {
                 Commands {
                     Button { busy: action.busy(), onclick: do_lookup, "Look up seismic (USGS)" }
                 }
-                Inputs {
-                    for (field, label, unit, summary, loc) in MOTION_FIELDS {
-                        EngineerInput {
-                            key: "{label}",
-                            label,
-                            unit,
-                            value: c.seismic.as_ref().and_then(|s| s.typed).and_then(|mut t| *field(&mut t)),
-                            optional: true,
-                            placeholder: "not typed",
-                            summary,
-                            refs: vec![Citation::new("ASCE 7", loc, "Seismic ground motion values")],
-                            on_value: move |v: Option<f64>| {
-                                save.edit(|cr| {
-                                    // A frozen 7-22 lookup is replaced: its values were not typed.
-                                    let mut t = cr.seismic.as_ref().and_then(|s| s.typed).unwrap_or_default();
-                                    *field(&mut t) = v;
-                                    cr.seismic = (!t.is_empty()).then(|| SeismicSnapshot::typed(t));
-                                });
-                                bump_generation(generation);
-                            },
+                Pictured { views: seismic_pictures(), lit: seismic_lit,
+                    Inputs {
+                        for (field, label, unit, summary, loc, path) in MOTION_FIELDS {
+                            At { key: "{label}", path, lit: seismic_lit, EngineerInput {
+                                label,
+                                unit,
+                                value: c.seismic.as_ref().and_then(|s| s.typed).and_then(|mut t| *field(&mut t)),
+                                optional: true,
+                                placeholder: "not typed",
+                                summary,
+                                refs: vec![Citation::new("ASCE 7", loc, "Seismic ground motion values")],
+                                on_value: move |v: Option<f64>| {
+                                    save.edit(|cr| {
+                                        // A frozen 7-22 lookup is replaced: its values were not typed.
+                                        let mut t = cr.seismic.as_ref().and_then(|s| s.typed).unwrap_or_default();
+                                        *field(&mut t) = v;
+                                        cr.seismic = (!t.is_empty()).then(|| SeismicSnapshot::typed(t));
+                                    });
+                                    bump_generation(generation);
+                                },
+                            } }
                         }
                     }
                 }
