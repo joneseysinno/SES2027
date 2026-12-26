@@ -19,6 +19,7 @@ mod wind_audit;
 mod wind_components;
 pub mod wind_inputs;
 mod wind_figures;
+pub mod seismic_input_views;
 pub mod wind_input_views;
 mod wind_views;
 pub use wind_figures::wind_sections;

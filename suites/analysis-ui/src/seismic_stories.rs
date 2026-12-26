@@ -6,10 +6,13 @@
 //! and level is a graph node on the server; the component is a link.
 
 use dioxus::prelude::*;
+use ses_calc::sketch::View;
+use ses_criteria::seismic_input_views::paths;
 use ses_criteria::{ItemWeight, StoryItem, StoryLevel, SurfaceKind};
 use ses_ui::{Button, Choice, Citation, Commands, EngineerInput, Wide, bump_generation};
 
 use super::criteria_save::ProjectCriteriaSave;
+use super::pictured::{At, Figures, Lit};
 
 pub const STORY_CSS: &str = r#"
 .story-level { margin: 10px 0 4px; display: flex; align-items: baseline; gap: 8px; }
@@ -72,7 +75,7 @@ fn component_choices(c: &ses_criteria::DesignCriteria, snow_psf: f64, partition_
 }
 
 #[component]
-pub fn StoryTable(save: ProjectCriteriaSave, generation: Signal<u64>, rows: Vec<ItemWeight>, snow_psf: f64, partition_psf: f64) -> Element {
+pub fn StoryTable(save: ProjectCriteriaSave, generation: Signal<u64>, rows: Vec<ItemWeight>, snow_psf: f64, partition_psf: f64, pictures: Vec<(String, View)>, lit: Lit) -> Element {
     let c = save.criteria();
     let sb = c.seismic_building.clone();
     let choices = component_choices(&c, snow_psf, partition_psf);
@@ -106,11 +109,16 @@ pub fn StoryTable(save: ProjectCriteriaSave, generation: Signal<u64>, rows: Vec<
                 {
                     let level_id = level.id.clone();
                     let total: f64 = rows.iter().filter(|r| r.level == level.id && r.in_w).map(|r| r.weight_kips()).sum();
+                    let picture: Vec<View> = pictures.iter().filter(|(id, _)| *id == level.id).map(|(_, v)| v.clone()).collect();
                     let title = if level.name.is_empty() { format!("Level {}", li + 1) } else { level.name.clone() };
                     rsx! {
                         div { class: "story-level",
                             h4 { "{title}" }
                             span { class: "muted", "wx = {fmt_num(total)} kips" }
+                        }
+                        // What weighs here, right over the rows it is typed in.
+                        if !picture.is_empty() {
+                            div { class: "seis-level", Figures { views: picture, lit } }
                         }
                         Wide {
                             table { class: "weight-table story-table",
@@ -124,7 +132,7 @@ pub fn StoryTable(save: ProjectCriteriaSave, generation: Signal<u64>, rows: Vec<
                                 tbody {
                                     tr {
                                         td {
-                                            EngineerInput {
+                                            At { path: paths::level(li), lit, EngineerInput {
                                                 compact: true,
                                                 live: false,
                                                 text: level.name.clone(),
@@ -137,10 +145,10 @@ pub fn StoryTable(save: ProjectCriteriaSave, generation: Signal<u64>, rows: Vec<
                                                     }));
                                                     save.save_now();
                                                 },
-                                            }
+                                            } }
                                         }
                                         td { class: "num",
-                                            EngineerInput {
+                                            At { path: paths::height(li), lit, EngineerInput {
                                                 compact: true,
                                                 optional: true,
                                                 unit: "ft",
@@ -155,7 +163,7 @@ pub fn StoryTable(save: ProjectCriteriaSave, generation: Signal<u64>, rows: Vec<
                                                         }
                                                     }));
                                                 },
-                                            }
+                                            } }
                                         }
                                         td {
                                             Button {
@@ -201,7 +209,7 @@ pub fn StoryTable(save: ProjectCriteriaSave, generation: Signal<u64>, rows: Vec<
                                             rsx! {
                                                 tr { key: "{item.id}", class: if row.as_ref().is_some_and(|r| r.in_w) { "" } else { "out" },
                                                     td {
-                                                        EngineerInput {
+                                                        At { path: format!("{}/surface", paths::item(i)), lit, EngineerInput {
                                                             compact: true,
                                                             choice: Some(item.surface.clone().unwrap_or_default()),
                                                             choices: choices.clone(),
@@ -216,10 +224,10 @@ pub fn StoryTable(save: ProjectCriteriaSave, generation: Signal<u64>, rows: Vec<
                                                                 }));
                                                                 save.save_now();
                                                             },
-                                                        }
+                                                        } }
                                                     }
                                                     td {
-                                                        EngineerInput {
+                                                        At { path: format!("{}/name", paths::item(i)), lit, EngineerInput {
                                                             compact: true,
                                                             live: false,
                                                             text: item.name.clone(),
@@ -232,10 +240,10 @@ pub fn StoryTable(save: ProjectCriteriaSave, generation: Signal<u64>, rows: Vec<
                                                                 }));
                                                                 save.save_now();
                                                             },
-                                                        }
+                                                        } }
                                                     }
                                                     td { class: "num",
-                                                        EngineerInput {
+                                                        At { path: paths::item(i), lit, EngineerInput {
                                                             compact: true,
                                                             optional: true,
                                                             unit: "ft²",
@@ -249,11 +257,11 @@ pub fn StoryTable(save: ProjectCriteriaSave, generation: Signal<u64>, rows: Vec<
                                                                     }
                                                                 }));
                                                             },
-                                                        }
+                                                        } }
                                                     }
                                                     td { class: "num",
                                                         if typed {
-                                                            EngineerInput {
+                                                            At { path: format!("{}/psf", paths::item(i)), lit, EngineerInput {
                                                                 compact: true,
                                                                 optional: true,
                                                                 unit: "psf",
@@ -267,7 +275,7 @@ pub fn StoryTable(save: ProjectCriteriaSave, generation: Signal<u64>, rows: Vec<
                                                                         }
                                                                     }));
                                                                 },
-                                                            }
+                                                            } }
                                                         } else {
                                                             span { class: "muted", "—" }
                                                         }
