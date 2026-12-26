@@ -2,7 +2,7 @@
 //! the whole project. Which decisions there are, and their options, is
 //! data (`ses_criteria::definitions`); this screen draws a control for
 //! each and shows what they imply. Geometry is not entered here: it is
-//! drawn in Drafting, and this sheet only reads it back.
+//! typed on Building sizes, and this sheet only reads it back.
 
 use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
@@ -147,7 +147,7 @@ fn NumberField(save: ProjectCriteriaSave, generation: Signal<u64>, def: Criterio
         _ => String::new(),
     };
     let drawn = if def.id == ids::STORIES { c.stories_drawn() } else { None };
-    let placeholder = drawn.map(|d| format!("{d} (from Drafting)")).unwrap_or_default();
+    let placeholder = drawn.map(|d| format!("{d} (from Building sizes)")).unwrap_or_default();
     let id = def.id.clone();
     let integer = def.answer == Answer::Count;
     rsx! {
@@ -203,8 +203,7 @@ pub fn BuildingCriteriaWorkbench() -> Element {
     };
     let on_commit = move |_| save.save_now();
     let project = scope.map(|s| s()).unwrap_or_default();
-    let drafting = project_path(&project, "drafting/sheets");
-    let parts = project_path(&project, "drafting/parts");
+    let parts = project_path(&project, &format!("engineering/{}", ses_criteria::GEOMETRY_ID));
     let risk = c.site.risk_category;
 
     let lit: Lit = use_signal(|| None);
@@ -272,12 +271,11 @@ pub fn BuildingCriteriaWorkbench() -> Element {
             }
             Pod { collapsible: true, stack: true, title: "Geometry",
                 p { class: "muted",
-                    "The building is drawn in Drafting. These sheets read its heights, stories and roofs from there; to type its sizes instead, use Building parts."
+                    "These sheets read the building's heights, stories and roofs from Building sizes."
                 }
                 Figures { views: pictures("geometry"), lit }
                 Commands {
-                    Button { onclick: move |_| { navigator().push(drafting.clone()); }, "Open the building in Drafting" }
-                    Button { onclick: move |_| { navigator().push(parts.clone()); }, "Type the building" }
+                    Button { onclick: move |_| { navigator().push(parts.clone()); }, "Open Building sizes" }
                 }
             }
         }
@@ -296,7 +294,7 @@ pub fn BuildingCriteriaWorkbench() -> Element {
                 }
             }
             if !views.is_empty() {
-                Pod { collapsible: true, stack: true, title: "Drawings (from Drafting)",
+                Pod { collapsible: true, stack: true, title: "Drawings (from Building sizes)",
                     Wide {
                         div { class: "views",
                             for v in views.iter() {

@@ -287,10 +287,10 @@ pub fn TypeBuilding(needs: String, #[props(default)] instead: String) -> Element
     let scope = use_project_scope();
     let Some(project) = scope.map(|s| s()) else { return rsx! {} };
     rsx! {
-        Banner { tone: Tone::Info, message: format!("{needs} Type its sizes on Building parts, or start there from a ready-made house and change the sizes. {instead}") }
+        Banner { tone: Tone::Info, message: format!("{needs} Type its sizes on Building sizes, or start there from a ready-made house and change the sizes. {instead}") }
         div { style: "margin: 8px 0 12px;",
             Button {
-                onclick: move |_| { navigator().push(ses_ui::project_path(&project, "drafting/parts")); },
+                onclick: move |_| { navigator().push(ses_ui::project_path(&project, &format!("engineering/{}", ses_criteria::GEOMETRY_ID))); },
                 "Type the building"
             }
         }
@@ -758,7 +758,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
 }
 
 /// Roof snow (a building sheet, ADR 0073). Left: the roofs, each typed or
-/// following a part drawn in Drafting, then the factors every roof starts
+/// following a part on Building sizes, then the factors every roof starts
 /// from. Right: ps of every roof first, then how each was found, the
 /// unbalanced, drift and sliding cases, and sections.
 #[component]
@@ -818,7 +818,7 @@ pub fn SnowCriteriaWorkbench() -> Element {
             }
             Pod { collapsible: true, stack: true, title: "Roofs",
                 p { class: "muted",
-                    "Type each roof. A roof that follows a part drawn in Drafting reads every number you leave blank from the drawing. "
+                    "Type each roof. A roof that follows a part on Building sizes reads every number you leave blank from it. "
                     "Drawn roofs nobody typed are loaded with the factors below. Ground snow pg and Risk Category are on Site criteria."
                 }
                 Commands {
@@ -939,7 +939,7 @@ pub fn SnowCriteriaWorkbench() -> Element {
                 Some(s) => rsx! {
                     Pod { stack: true, title: "Sloped roof snow ps",
                         if s.roofs.is_empty() {
-                            EmptyState { message: "Add a roof (or draw the building in Drafting) to get ps." }
+                            EmptyState { message: "Add a roof (or type the building on Building sizes) to get ps." }
                         } else {
                             Stats {
                                 for r in s.roofs.iter() {
@@ -1048,7 +1048,7 @@ fn shape_choices(drawn: bool) -> Vec<Choice> {
     use ses_criteria::RoofForm;
     let mut out = Vec::new();
     if drawn {
-        out.push(Choice::new("drawing", "As drawn").about("Read the roof shape from the part in Drafting."));
+        out.push(Choice::new("drawing", "As drawn").about("Read the roof shape from the part on Building sizes."));
     }
     for (f, label, about) in [
         (RoofForm::Gable, "Gable", "Two slopes meeting at a ridge, gable ends. Unbalanced snow applies from 1/2 on 12 to 7 on 12 (7.6.1)."),
@@ -1115,7 +1115,7 @@ fn roof_card(save: ProjectCriteriaSave, generation: Signal<u64>, i: usize, roof:
     let mut parts = vec![Choice::new("none", "Nothing drawn yet").about("Every number of this roof is typed here.")];
     parts.extend(c.building.blocks.iter().map(|b| {
         Choice::new(b.id.clone(), b.name.clone()).about(format!(
-            "Drawn in Drafting: {} on 12, {} ft eave to ridge. Blank numbers here are read from it, so they follow the drawing as it changes.",
+            "From Building sizes: {} on 12, {} ft eave to ridge. Blank numbers here are read from it, so they follow it as it changes.",
             num2(b.pitch),
             num1(b.run_ft())
         ))
@@ -1155,7 +1155,7 @@ fn roof_card(save: ProjectCriteriaSave, generation: Signal<u64>, i: usize, roof:
                         label: "Follows drawn part",
                         choice: Some(roof.part.clone().unwrap_or_else(|| "none".into())),
                         choices: parts.clone(),
-                        summary: "Link this roof to a roof drawn in Drafting. What you leave blank below (slope, shape, eave to ridge, overhang) is then read from the drawing.",
+                        summary: "Link this roof to a roof on Building sizes. What you leave blank below (slope, shape, eave to ridge, overhang) is then read from it.",
                         on_choice: move |v: String| {
                             save.edit(|cr| {
                                 let blocks = &cr.building.blocks;

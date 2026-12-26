@@ -10,7 +10,7 @@ use ses_ui::{
     use_route_path,
 };
 use suite_analysis_ui::{
-    AnalysisPage, BuildingPartsPage, CalculatorPage, CodeEditionPage, CodeItemPage,
+    AnalysisPage, CalculatorPage, CodeEditionPage, CodeItemPage,
     CodeLibraryPage, EngineeringTree, TextbookListPage, TextbookPage, ProjectCalculatorPage, ProjectEngineeringPage,
     ProjectRunPage, RunPage, provide_analysis_tree_tick, provide_history_open,
     provide_history_restore,
@@ -89,10 +89,11 @@ pub enum Route {
                 ProjectCalculatorPage { id: String, calculator: String },
                 #[route("/drafting")]
                 ProjectDraftingPage { id: String },
-                #[route("/drafting/parts")]
-                BuildingPartsPage { id: String },
+                // The building's sizes moved beside the sheets that read them
+                // (ADR 0210).
+                #[redirect("/drafting/parts", |id: String| Route::ProjectCalculatorPage { id, calculator: "building_geometry".into() })]
                 // Every other drafting screen, opened from the project tree
-                // (`suite_draft_ui::DraftView`). After the fixed `parts`.
+                // (`suite_draft_ui::DraftView`).
                 #[route("/drafting/:view")]
                 ProjectDraftingViewPage { id: String, view: String },
                 #[route("/accounting")]
@@ -357,7 +358,7 @@ mod tests {
         ));
         assert!(matches!(
             Route::from_str("/projects/p1/drafting/parts"),
-            Ok(Route::BuildingPartsPage { .. })
+            Ok(Route::ProjectCalculatorPage { calculator, .. }) if calculator == "building_geometry"
         ));
         assert!(matches!(
             Route::from_str("/projects/p1/drafting/model"),

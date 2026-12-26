@@ -21,7 +21,7 @@ as this page says, and add the same path to the kind file.
 
 A wall is an assembly. A header is an element of that wall. Criteria determines the force on the wall. The header is sized from that force. The header is stored once.
 
-The seismic force-resisting system is a building specific (a row of ASCE 7 Table 12.2-1). It is a pick on Building criteria (ADR 0047), with the diaphragms, stories, occupancy and framing. It is not the wall. Building criteria holds decisions, never geometry: the building's shape is drawn in Drafting (Building parts) and read back.
+The seismic force-resisting system is a building specific (a row of ASCE 7 Table 12.2-1). It is a pick on Building criteria (ADR 0047), with the diaphragms, stories, occupancy and framing. It is not the wall. Building criteria holds decisions, never geometry: the building's sizes are typed on Building sizes, beside the sheets that read them, and read back (ADR 0210).
 
 A surface's `Wall` load is the exterior-wall dead and live load. It is not the wall itself.
 
@@ -32,7 +32,6 @@ The catalog is the name. Older stores still use their own enums, and each one ma
 | Store | Rust type | What a new kind must do |
 | --- | --- | --- |
 | Systems saved with criteria | `ses_criteria::parts::PartKind` | `PartKind::thing` |
-| Drafting tree | `suite_draft::tree::Kind` | `Kind::thing` |
 | Drafting groups | `suite_draft::design::GroupLevel` | `GroupLevel::rank` |
 | Derived framing | `ses_framing::MemberKind`, `LayerKind` | `thing` |
 | Scene place tree | `ses_view::scene::Level` | `Level::rank` |

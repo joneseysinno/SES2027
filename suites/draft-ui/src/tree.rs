@@ -47,10 +47,6 @@ pub fn DraftTree(project: ReadSignal<String>, current: ReadSignal<String>) -> El
         // Everything drawn: its systems, assemblies, members and drawing set
         // are listed in the window itself (ADR 0187).
         TreeLeaf { to: to(DraftView::Model), label: "3D model".to_string(), depth: 1, current: here_model.clone() }
-        // Where a building's shape can be typed (ADR 0047): the wind, snow and
-        // seismic sheets read it until they read the model.
-        TreeLeaf { to: format!("{base}/parts"), label: "Building sizes, typed".to_string(), depth: 1, current: here.clone() }
-
         // What is in the model is listed there (ADR 0196).
         match &*designs.read() {
             Some(Ok(l)) if l.iter().all(|d| d.in_model) => rsx! {},
