@@ -47,7 +47,6 @@ mod wood_shearwall;
 
 pub use codes::{CodeEditionPage, CodeItemPage, CodeLibraryPage};
 pub use textbook::{TextbookListPage, TextbookPage};
-pub use geometry_criteria::BuildingPartsPage;
 pub use history::{
     HistoryRestore, HistoryToggle, HistoryTree, provide_history_open, provide_history_restore,
 };

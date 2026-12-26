@@ -356,8 +356,8 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
         | ses_criteria::WIND_SITE_ID => {
             rsx! { SiteCriteriaWorkbench {} }
         }
-        // Older links to Building geometry open the parts editor, which now
-        // lives under Drafting (ADR 0047).
+        // The building's sizes, typed: wind, snow and seismic read them
+        // (ADR 0210).
         ses_criteria::GEOMETRY_ID => {
             rsx! { GeometryCriteriaWorkbench {} }
         }

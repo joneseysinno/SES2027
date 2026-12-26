@@ -374,7 +374,7 @@ fn similar_joints_are_found_across_assemblies() {
     ));
 }
 
-// --- building tree (ADR 0018) ---------------------------------------------
+// --- the typed building (ADR 0210) ---------------------------------------------
 
 /// The criteria's building, as the analysis suite would hand it over.
 struct Rickert;
@@ -382,420 +382,94 @@ struct Rickert;
 impl ses_ports::BuildingSource for Rickert {
     fn building(&self, _: NodeRef) -> ses_ports::SesResult<Option<serde_json::Value>> {
         Ok(Some(
-            serde_json::to_value(crate::tree::rickert::rickert().0).unwrap(),
+            serde_json::to_value(crate::framed::rickert::rickert().0).unwrap(),
         ))
     }
 }
 
-#[test]
-fn the_building_tree_is_nodes_and_relationship_edges_and_reads_back_the_same() {
-    let mut w = world();
-    let (eng, dft, project) = job(&w);
-    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone())
-        .with_building(Arc::new(Rickert));
-    let empty = w.draft.get_tree(&dft, project).unwrap();
-    assert_eq!(empty.revision, 0);
-    assert!(empty.tree.nodes.is_empty() && empty.building.is_some() && empty.can_edit);
-    let (_, tree) = crate::tree::rickert::rickert();
-    let saved = w
-        .draft
-        .save_tree(
-            &dft,
-            project,
-            SaveTree {
-                revision: 0,
-                tree: tree.clone(),
-                view: None,
-            },
-        )
-        .unwrap();
-    assert_eq!(saved.revision, 1);
-    assert_eq!(
-        saved.tree, tree,
-        "every node, relationship and number reads back"
-    );
-    // One node per element; relationships are edges, not fields.
-    let tree_nodes = stored(&w, spaces::TREE_NODE);
-    assert_eq!(tree_nodes.len(), tree.nodes.len());
-    for (_, v) in &tree_nodes {
-        for k in ["x", "y", "z", "at", "links", "rels"] {
-            assert!(v.get(k).is_none(), "{k} stored on a node: {v}");
-        }
-    }
-    let (n, _) = &tree_nodes[0];
-    assert!(
-        !w.graph
-            .edges_at(n, Some(crate::kinds::REL))
-            .unwrap()
-            .is_empty()
-            || !w
-                .graph
-                .edges_at(n, Some(crate::kinds::NODE_IN))
-                .unwrap()
-                .is_empty()
-    );
-    // A stale save is refused; a fresh one replaces nodes it dropped.
-    let e = w
-        .draft
-        .save_tree(
-            &dft,
-            project,
-            SaveTree {
-                revision: 0,
-                tree: tree.clone(),
-                view: None,
-            },
-        )
-        .unwrap_err();
-    assert!(matches!(e, SesError::Conflict(_)));
-    let mut smaller = tree.clone();
-    let gone = smaller
-        .nodes
-        .iter()
-        .find(|n| n.id.ends_with(".joists2"))
-        .unwrap()
-        .id
-        .clone();
-    smaller.remove(&gone);
-    let again = w
-        .draft
-        .save_tree(
-            &dft,
-            project,
-            SaveTree {
-                revision: 1,
-                tree: smaller.clone(),
-                view: None,
-            },
-        )
-        .unwrap();
-    assert_eq!(again.tree, smaller);
-    assert_eq!(
-        stored(&w, spaces::TREE_NODE)
-            .len(),
-        smaller.nodes.len()
-    );
-    // Sheets come from it.
-    let svg = w.draft.sheet_svg(&eng, project, "S-1").unwrap();
-    assert!(svg.contains("FRAMING PLAN") && svg.contains("data-node"));
-    // So does the drafting window's scene.
-    let scene = w.draft.building_scene(&eng, project).unwrap();
-    assert!(scene.nodes.iter().any(|n| n.level == ses_view::Level::Assembly));
-    // Each element says which graph node it is, so a right click in the
-    // window can ask the graph about it.
-    let el = scene
-        .nodes
-        .iter()
-        .find(|n| n.level == ses_view::Level::Element)
-        .expect("an element");
-    let about = scene.about.iter().find(|a| a.key == el.key).unwrap();
-    let node: NodeRef = about.node.as_ref().expect("a graph node").parse().unwrap();
-    assert_eq!(node.space, spaces::TREE_NODE.id);
-    assert_eq!(scene.find(&node.to_string()).map(|i| &scene.nodes[i].key), Some(&el.key));
-    // Someone who does not draft cannot change it.
-    let outsider = person(&w, "Olive", &[Role::Accountant]);
-    assert!(
-        w.draft
-            .save_tree(
-                &outsider,
-                project,
-                SaveTree {
-                    revision: 2,
-                    tree,
-                    view: None
-                }
-            )
-            .is_err()
-    );
-}
-
-#[test]
-fn the_company_library_is_shared_and_guarded() {
-    let w = world();
-    let (eng, _dft, _project) = job(&w);
-    let outsider = person(&w, "Olive", &[Role::Accountant]);
-    let lib = w.draft.library(&outsider).unwrap();
-    assert!(lib.iter().all(|e| e.builtin) && lib.len() >= 6);
-    let mut t = crate::tree::library::builtin("floor-2x10-16").unwrap();
-    t.key = "floor-2x12-16".into();
-    t.name = "Floor: 2x12 @ 16\"".into();
-    t.numbers.insert("joist_d".into(), "11.25".into());
-    let e = w
-        .draft
-        .add_library_item(
-            &outsider,
-            SaveLibraryItem {
-                revision: 0,
-                template: t.clone(),
-            },
-        )
-        .unwrap_err();
-    assert!(matches!(e, SesError::Forbidden(_)));
-    let added = w
-        .draft
-        .add_library_item(
-            &eng,
-            SaveLibraryItem {
-                revision: 0,
-                template: t.clone(),
-            },
-        )
-        .unwrap();
-    // A second copy of a key, or a built-in key, is refused.
-    let e = w
-        .draft
-        .add_library_item(
-            &eng,
-            SaveLibraryItem {
-                revision: 0,
-                template: t.clone(),
-            },
-        )
-        .unwrap_err();
-    assert!(matches!(e, SesError::Conflict(_)));
-    let e = w
-        .draft
-        .add_library_item(
-            &eng,
-            SaveLibraryItem {
-                revision: 0,
-                template: crate::tree::library::builtin("floor-2x10-16").unwrap(),
-            },
-        )
-        .unwrap_err();
-    assert!(matches!(e, SesError::Invalid(_)));
-    // Everyone sees it.
-    assert!(
-        w.draft
-            .library(&outsider)
-            .unwrap()
-            .iter()
-            .any(|e| e.template.key == "floor-2x12-16")
-    );
-    let id = added.id.unwrap();
-    let mut changed = t.clone();
-    changed.name = "Floor: 2x12 DF #2 @ 16\"".into();
-    let up = w
-        .draft
-        .save_library_item(
-            &eng,
-            id,
-            SaveLibraryItem {
-                revision: 1,
-                template: changed.clone(),
-            },
-        )
-        .unwrap();
-    assert_eq!(up.revision, 2);
-    let e = w
-        .draft
-        .save_library_item(
-            &eng,
-            id,
-            SaveLibraryItem {
-                revision: 1,
-                template: changed,
-            },
-        )
-        .unwrap_err();
-    assert!(matches!(e, SesError::Conflict(_)));
-    w.draft.delete_library_item(&eng, id).unwrap();
-    assert!(w.draft.library(&eng).unwrap().iter().all(|e| e.builtin));
-}
-
-#[test]
-fn regions_function_nodes_value_links_and_the_view_are_graph_records() {
-    use crate::tree::canvas::EditorView;
-    use crate::tree::{Region, RegionKind, ValueNode};
+/// A framed house and its shape, kept in the graph as they were before the
+/// model was drawn in 3D.
+fn framed_job() -> (World, Principal, NodeRef) {
     let mut w = world();
     let (_eng, dft, project) = job(&w);
-    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone())
-        .with_building(Arc::new(Rickert));
-    let (_, mut tree) = crate::tree::rickert::rickert();
-    tree.regions.push(Region {
-        id: "d1".into(),
-        name: "Diaphragm D1".into(),
-        kind: RegionKind::Diaphragm,
-        members: vec![
-            "floor1.sheathing".into(),
-            "floor1.rimS".into(),
-            "floor1".into(),
-        ],
-        parent: String::new(),
-    });
-    tree.values.push(ValueNode {
-        id: "floor1.depth_fn".into(),
-        name: "F1 depth".into(),
-        parent: "floor1".into(),
-        formula: "floor1.joists1.d + floor1.sheathing.d".into(),
-    });
-    tree.set_field("floor1.headerS", "d", "floor1.beam1.d");
-    let mut view = EditorView::default();
-    view.pin("floor1", "floor1.sheathing", [900.0, 40.0]);
-    let saved = w
-        .draft
-        .save_tree(
-            &dft,
-            project,
-            SaveTree {
-                revision: 0,
-                tree: tree.clone(),
-                view: Some(view.clone()),
-            },
-        )
-        .unwrap();
-    assert_eq!(saved.tree, tree);
-    assert_eq!(saved.view, view);
-    // The region is one hyperedge from the region to its tree-node members.
-    let regions = stored(&w, spaces::TREE_REGION);
-    assert_eq!(regions.len(), 1);
-    let edges = w
-        .graph
-        .edges_at(&regions[0].0, Some(crate::kinds::REGION))
-        .unwrap();
-    assert_eq!(edges.len(), 1);
-    assert_eq!(
-        edges[0].attr("members"),
-        Some("floor1.sheathing floor1.rimS floor1")
-    );
-    // Value links are edges: the header reads beam1, the function reads two nodes.
-    let values = stored(&w, spaces::TREE_VALUE);
-    assert_eq!(values.len(), 1);
-    let reads = w
-        .graph
-        .edges_at(&values[0].0, Some(crate::kinds::READS))
-        .unwrap();
-    assert_eq!(reads.len(), 2);
-    // Pins live on the view, not on any tree node.
-    for (_, v) in stored(&w, spaces::TREE_NODE)
-    {
-        assert!(!v.to_string().contains("900"), "{v}");
-    }
-    // Saving without a view keeps it; removing the region deletes it.
-    let mut t2 = saved.tree.clone();
-    t2.regions.clear();
-    let again = w
-        .draft
-        .save_tree(
-            &dft,
-            project,
-            SaveTree {
-                revision: saved.revision,
-                tree: t2,
-                view: None,
-            },
-        )
-        .unwrap();
-    assert_eq!(again.view, view);
-    assert!(again.tree.regions.is_empty());
-    assert!(
-        stored(&w, spaces::TREE_REGION)
-            .is_empty()
-    );
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone()).with_building(Arc::new(Rickert));
+    w.draft.keep_framed(project, &crate::framed::rickert::rickert().1).unwrap();
+    (w, dft, project)
 }
 
-/// A building the drawing view may change (the analysis suite's rules are
-/// tested there).
-struct Editable(std::sync::Mutex<serde_json::Value>);
+/// Where a drawn thing is, inches.
+fn box_of(w: &World, p: &Principal, project: NodeRef, name: &str) -> ([f64; 3], [f64; 3]) {
+    let saved = w.draft.system().load(p, project).unwrap();
+    let root = DraftService::model_id(&saved).unwrap();
+    let sub = crate::drawn::sub_model(&saved.model, &root);
+    let solved = ses_system::solve(&sub, &w.draft.kind_library());
+    // A level may have the same name as the floor on it.
+    let id = w.draft.drawn_model(p, project).unwrap().things.into_iter().find(|t| t.name == name).unwrap_or_else(|| panic!("no {name}")).id;
+    let i = sub.things.iter().position(|t| t.id.as_str() == id).unwrap();
+    let (lo, hi) = crate::drawn::world_box(&solved.poses[i], [0.0; 3], solved.bodies[i].sizes().map(|v| v.quanta() as f64));
+    let inch = |v: f64| (v / ses_units::length::Q_PER_IN as f64 * 16.0).round() / 16.0;
+    (lo.map(inch), hi.map(inch))
+}
 
-impl ses_ports::BuildingSource for Editable {
-    fn building(&self, _: NodeRef) -> ses_ports::SesResult<Option<serde_json::Value>> {
-        Ok(Some(self.0.lock().unwrap().clone()))
-    }
-    fn set_building(
-        &self,
-        _: &Principal,
-        _: NodeRef,
-        parts: serde_json::Value,
-    ) -> ses_ports::SesResult<()> {
-        *self.0.lock().unwrap() = parts;
-        Ok(())
-    }
+/// ADR 0210: what was framed in the old Building window is drawn in the 3D
+/// model once, when a person asks, and its records stay.
+#[test]
+fn an_old_building_is_drawn_in_the_model_once() {
+    let (w, dft, project) = framed_job();
+    let records = stored(&w, spaces::TREE_NODE).len();
+    let offer = w.draft.typed_building(&dft, project).unwrap().unwrap();
+    assert!(offer.framed && !offer.in_model && offer.things > 30, "{offer:?}");
+    let before = w.draft.drawn_model(&dft, project).unwrap();
+    let d = w.draft.bring_house(&dft, project, BringHouse { revision: before.revision }).unwrap();
+    assert!(!d.notes.iter().any(|n| n.contains("not drawn: ")), "{:?}", d.notes);
+    assert_eq!(d.things.len(), offer.things);
+    assert_eq!(d.levels.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Main floor", "Second floor"]);
+
+    // Walls stand on the outside edges and carry the floor over them.
+    let (s, n) = (box_of(&w, &dft, project, "Main wall south"), box_of(&w, &dft, project, "Main wall north"));
+    assert_eq!((s.1[0] - s.0[0], n.1[1] - s.0[1], s.1[2] - s.0[2]), (456.0, 336.0, 108.0));
+    let west = box_of(&w, &dft, project, "Main wall west");
+    assert_eq!((west.0[0], west.0[1], west.1[1]), (s.0[0], s.1[1], n.0[1]), "between them, on the edge");
+    let floor = box_of(&w, &dft, project, "Second floor");
+    assert_eq!((floor.0[0], floor.0[1], floor.1[0], floor.1[1]), (s.0[0], s.0[1], s.1[0], n.1[1]));
+    assert!((floor.0[2] - s.1[2]).abs() < 0.1, "{floor:?} on {s:?}");
+    let base = box_of(&w, &dft, project, "Basement wall south");
+    assert!((box_of(&w, &dft, project, "Main floor").0[2] - base.1[2]).abs() < 0.1);
+    // A porch: posts up to the beam, the beam under the low side of a roof
+    // that falls away from the house.
+    let (post, beam) = (box_of(&w, &dft, project, "Back deck posts 1"), box_of(&w, &dft, project, "Back deck beam"));
+    assert!((post.1[2] - beam.0[2]).abs() < 0.1, "{post:?} {beam:?}");
+    let porch = box_of(&w, &dft, project, "Back deck roof");
+    assert!((porch.0[2] - beam.1[2]).abs() < 0.1 && (porch.1[1] - (beam.0[1] + beam.1[1]) / 2.0).abs() < 0.1, "{porch:?} {beam:?}");
+    let thing = |name: &str| d.things.iter().find(|t| t.name == name).unwrap();
+    let rests = |name: &str, on: &str| thing(name).links.iter().any(|l| l.word == "Bears on" && l.to == thing(on).id);
+    assert!(rests("Second floor", "Main wall south") && rests("Main roof", "Knee wall south") && rests("Back deck beam", "Back deck posts 1"));
+    assert!(thing("Main roof").members > 19 * 3, "trusses: {}", thing("Main roof").members);
+
+    // Once only, and undo takes all of it back out.
+    let again = w.draft.bring_house(&dft, project, BringHouse { revision: d.revision });
+    assert!(matches!(again, Err(SesError::Invalid(ref m)) if m.contains("already")), "{again:?}");
+    assert!(w.draft.typed_building(&dft, project).unwrap().unwrap().in_model);
+    let back = w.draft.undo(&dft, project).unwrap();
+    assert!(back.things.is_empty());
+    assert!(!w.draft.typed_building(&dft, project).unwrap().unwrap().in_model);
+    assert_eq!(stored(&w, spaces::TREE_NODE).len(), records, "its records stay");
+    let outsider = person(&w, "Olive", &[Role::Accountant]);
+    assert!(w.draft.bring_house(&outsider, project, BringHouse { revision: back.revision }).is_err());
 }
 
 #[test]
-fn details_are_graph_records_and_the_drawing_view_changes_the_building() {
-    use crate::tree::DetailNode;
-    let mut w = world();
-    let (_eng, dft, project) = job(&w);
-    let (s, mut tree) = crate::tree::rickert::rickert();
-    let source = Arc::new(Editable(std::sync::Mutex::new(
-        serde_json::to_value(&s).unwrap(),
-    )));
-    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone())
-        .with_building(source.clone());
-    tree.details.push(DetailNode {
-        id: "floor1.hanger1".into(),
-        name: String::new(),
-        parent: "floor1".into(),
-        key: "hanger-face-mount".into(),
-        at: vec!["floor1.joists1".into(), "floor1.beam1".into()],
-        fastener: String::new(),
-    });
-    let saved = w
-        .draft
-        .save_tree(
-            &dft,
-            project,
-            SaveTree {
-                revision: 0,
-                tree: tree.clone(),
-                view: None,
-            },
-        )
-        .unwrap();
-    assert_eq!(saved.tree.details, tree.details);
-    // One record, one hyperedge to the members it joins.
-    let details = stored(&w, spaces::TREE_DETAIL);
-    assert_eq!(details.len(), 1);
-    let edges = w
-        .graph
-        .edges_at(&details[0].0, Some(crate::kinds::DETAIL_AT))
-        .unwrap();
-    assert_eq!(edges.len(), 1);
-    assert_eq!(edges[0].attr("at"), Some("floor1.joists1 floor1.beam1"));
-    // The drawing view makes the foundation longer; the tree's revision
-    // moves so the windows redraw; the building is the owner's to keep.
-    let fdn = s
-        .parts
-        .iter()
-        .find(|p| matches!(p.kind, ses_criteria::parts::PartKind::Foundation { .. }))
-        .unwrap()
-        .id
-        .clone();
-    let after = w
-        .draft
-        .edit_building(
-            &dft,
-            project,
-            BuildingEdit {
-                part: fdn.clone(),
-                key: "length".into(),
-                value: 40.0,
-            },
-        )
-        .unwrap();
-    assert_eq!(after.revision, saved.revision + 1);
-    let b: ses_criteria::parts::Structure =
-        serde_json::from_value(after.building.unwrap()).unwrap();
-    assert!(matches!(
-        b.part(&fdn).unwrap().kind,
-        ses_criteria::parts::PartKind::Foundation { length, .. } if length == 40.0
-    ));
-    // A bad number is refused, and the read-only source refuses outright.
-    assert!(
-        w.draft
-            .edit_building(
-                &dft,
-                project,
-                BuildingEdit {
-                    part: fdn.clone(),
-                    key: "length".into(),
-                    value: -1.0,
-                },
-            )
-            .is_err()
-    );
+fn a_typed_building_stands_clear_of_what_is_drawn() {
+    let (w, dft, project) = framed_job();
+    let d = w.draft.add_level(&dft, project, NewLevel { revision: 0, name: "First".into(), elevation_in: 24.625 }).unwrap();
+    let wall = DrawRequest { revision: d.revision, proto: "generic/wall".into(), on: d.levels[0].id.clone(), outline: false, points: vec![[0.0, 0.0], [240.0, 0.0]], plane: None };
+    let d = w.draft.draw(&dft, project, wall).unwrap();
+    let d = w.draft.bring_house(&dft, project, BringHouse { revision: d.revision }).unwrap();
+    assert_eq!(d.levels.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["First", "Second floor"], "a level that is there is used");
+    let west = d.things.iter().filter(|t| t.name != "Wall").map(|t| box_of(&w, &dft, project, &t.name).0[0]).fold(f64::MAX, f64::min);
+    assert!(west >= 240.0 + 118.0, "{west}");
 }
 
 #[test]
@@ -1174,104 +848,32 @@ fn a_joist_floor_reopens_identical() {
     assert_eq!(joist.body.sizes()[2], ses_units::Length::inch_fraction(37, 4));
 }
 
-/// System-core step 5: the building is things in the system store. The
-/// drafting window reads it from there (no port), a tree node whose
-/// parent is a building part is linked to that part's node, and Rickert
-/// draws the same as from the port.
+/// System-core step 5: the building is things in the system store. It is
+/// read from there (no port), and an element whose parent is a building part
+/// is linked to that part's node.
 #[test]
-fn the_tree_hangs_off_the_building_things_and_rickert_draws_the_same() {
+fn an_old_building_is_read_from_the_system_store() {
     use ses_criteria::parts::things;
-    let mut w = world();
+    let w = world();
     let (eng, dft, project) = job(&w);
-    // The sheets as drawn from the port, before the building is things.
-    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone())
-        .with_building(Arc::new(Rickert));
-    let (building, tree) = crate::tree::rickert::rickert();
-    w.draft
-        .save_tree(
-            &dft,
-            project,
-            SaveTree {
-                revision: 0,
-                tree: tree.clone(),
-                view: None,
-            },
-        )
-        .unwrap();
-    let before = w.draft.sheet_svg(&eng, project, "S-1").unwrap();
-
-    // The criteria put the building in the system store.
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let (building, tree) = crate::framed::rickert::rickert();
+    assert_eq!(w.draft.typed_building(&dft, project).unwrap(), None);
     let store = ses_system_store::Store::trusted(w.graph.as_ref());
     let root = ses_system::ThingId::new("new:project");
-    let mut model = ses_system::Model {
-        things: vec![ses_system::Thing::new(
-            root.clone(),
-            "project",
-            ses_system::Level::System,
-        )],
-    };
-    let b = ses_system::ThingId::new("new:building");
-    model.things.extend(things::to_things(
-        &building,
-        &b,
-        Some(&root),
-        &Default::default(),
-    ));
-    store
-        .save(&eng, project, 0, Some(&root), &model, &[])
-        .unwrap();
-    // No port now: the window reads the things.
-    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone());
-    let got = w.draft.get_tree(&dft, project).unwrap();
-    let read: ses_criteria::parts::Structure =
-        serde_json::from_value(got.building.unwrap()).unwrap();
-    // Framing systems stay the criteria's nodes; drafting does not read
-    // them.
-    let mut bare = building.clone();
-    bare.systems.clear();
-    assert_eq!(read, bare);
-    assert_eq!(got.tree, tree);
-    assert_eq!(w.draft.sheet_svg(&eng, project, "S-1").unwrap(), before);
-
-    // Saving the tree links its nodes to the building parts by node.
-    w.draft
-        .save_tree(
-            &dft,
-            project,
-            SaveTree {
-                revision: got.revision,
-                tree: tree.clone(),
-                view: None,
-            },
-        )
-        .unwrap();
+    let mut model = ses_system::Model { things: vec![ses_system::Thing::new(root.clone(), "project", ses_system::Level::System)] };
+    model.things.extend(things::to_things(&building, &ses_system::ThingId::new("new:building"), Some(&root), &Default::default()));
+    store.save(&eng, project, 0, Some(&root), &model, &[]).unwrap();
+    assert!(!w.draft.typed_building(&dft, project).unwrap().unwrap().framed);
+    w.draft.keep_framed(project, &tree).unwrap();
+    assert!(w.draft.typed_building(&dft, project).unwrap().unwrap().framed);
+    let revision = w.draft.drawn_model(&dft, project).unwrap().revision;
+    let d = w.draft.bring_house(&dft, project, BringHouse { revision }).unwrap();
+    assert_eq!(d.things.iter().filter(|t| t.name.starts_with("B2-1")).count(), 2, "{:?}", d.notes);
+    // The typed one is still there for wind, snow and seismic.
     let saved = store.load(&eng, project).unwrap();
-    let bid = saved
-        .model
-        .things
-        .iter()
-        .find(|t| t.kind.as_str() == things::KIND)
-        .unwrap()
-        .id
-        .clone();
-    let parts = things::marks(&bid, &saved.model);
-    let on_part = tree
-        .nodes
-        .iter()
-        .find(|n| parts.contains_key(&n.parent))
-        .expect("a tree node hangs off a building part");
-    let part: NodeRef = parts[&on_part.parent].as_str().parse().unwrap();
-    let children = w
-        .graph
-        .edges_at(&part, Some(crate::kinds::CHILD_OF))
-        .unwrap();
-    assert!(
-        children.iter().any(|e| e.role("parent") == Some(part)),
-        "{} is linked to {}",
-        on_part.id,
-        on_part.parent
-    );
-    assert_eq!(w.draft.get_tree(&dft, project).unwrap().tree, tree);
+    assert!(saved.model.things.iter().any(|t| t.kind.as_str() == things::KIND));
 }
 
 /// ADR 0051: a drafter reads a plan PDF, checks some finds, changes one

@@ -52,11 +52,10 @@ fn DraftingScreen(project: String, view: String) -> Element {
     // nothing one project showed (an open assembly, the 3D window's scene)
     // is carried into another.
     rsx! {
-        style { {crate::BUILDING_CSS} }
+        style { {crate::CHIP_CSS} }
         for p in std::iter::once(project) {
             div { key: "{p}", class: "dw-screen",
                 match view {
-                    DraftView::Sheets => rsx! { crate::building::BuildingSheets { project: p.clone() } },
                     DraftView::Read => rsx! { crate::scan::ScanDrawings { project: p.clone() } },
                     DraftView::Assemblies => rsx! { FieldAssemblies { id: p.clone(), open: None } },
                     DraftView::Assembly(a) => rsx! { FieldAssemblies { id: p.clone(), open: Some(a) } },

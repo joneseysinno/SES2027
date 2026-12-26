@@ -66,6 +66,7 @@ in `commands.rs`, their tools and panels in `built.rs`. Inside one the path is
 |---|---|
 | Start one in the model | `POST /projects/{id}/drawn/built` (`Service::new_built`) |
 | Bring in a design, loose drawing or field assembly | `POST /projects/{id}/drawn/bring` (`Service::bring`); command `BR` |
+| Draw the building typed for a project, once (ADR 0210) | `GET`/`POST /projects/{id}/house` (`server/house.rs`; what becomes what is `house::of`); in the `BR` list |
 | Draw it where its box stands | `Service::add_built`; its parts' keys are `<thing>/<mark>` |
 | Keep the box round it | `built::fit`, from every save of its document |
 | Whether a kind has its own document | `drawn::is_built` |
@@ -137,7 +138,7 @@ only their ends pull. Add a kind of pull in `session.rs`, not in the page.
 | Need | Use |
 | --- | --- |
 | What is drawn | `ses_view::Scene`: nodes (system > assembly > element > part), `Frame` + `Piece`s (box, cylinder, sphere, extrusion with holes; add/cut/round) |
-| Build one | `suite_draft::scene::from_assembly(&asm)`, `from_building(name, &tree, &solved)`; served at `/api/draft/assemblies/{id}/scene` and `/api/draft/projects/{id}/building/scene` |
+| Build one | `suite_draft::scene::from_assembly(&asm)`; served at `/api/draft/assemblies/{id}/scene` |
 | Semantic zoom | `Scene::visible(&cam)` (a node opens while a child is ≥ `FOLD_PX` thick on screen; a node in `Scene.open_px` also waits until its own thinnest side is that many px, so a wall stays whole until you are close, ADR 0058) |
 | Click a part | `Scene::pick`, `Scene::face_plane` (grid on the face, zero at the part's corner); `Controls` does both |
 | GPU | `ses_wgpu::ScenePack::new(&scene)` once, `pack.instances(..)` per frame, `Renderer::set_scene` / `set_instances` |
