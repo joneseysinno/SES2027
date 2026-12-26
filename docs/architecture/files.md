@@ -11,6 +11,7 @@ The bytes are not in the ledger. They are in a file store beside it:
 
 Code: `suites/library` (records, rules, `/api/library`),
 `crates/ses-blobs` (the file store, behind `ses_ports::blobs::BlobStore`),
+`crates/ses-file-read` (what is inside a file),
 `suites/library-ui` (the project's Files page and the Library page).
 The read port is `ses_ports::CatalogRead`.
 
@@ -153,6 +154,45 @@ edition that `keep` answered. ses-pdf is meant to read this way.
 
 Drawing sets still read a whole PDF in memory, so they stop at 64 MB. When the
 project's files do not keep one, the set says so and the activity says why.
+
+## Folders, drops and live lists
+
+See [ADR 0224](../decisions/0224-files-are-dropped-without-a-form-into-folders.md).
+
+* A project's folders are the `folder` attribute of its `file.on` links.
+  `suite_library::folder` compares and joins them, for the server and the
+  screens. Never compare two by their text.
+* `suites/library-ui/src/uploads.rs` sends what was dropped, three files at a
+  time, above the router. `list.rs` is the list with its folders.
+* `ses_ui::files::found` turns what was dropped into files, folders opened.
+* The change feed names the lists that a change shows on: `keys::files(project)`
+  and `keys::DOCS`. A new kind of record that a list shows is registered with
+  `list_of` or `lists_with` in `suites/library/src/server.rs`.
+
+| Call under `/api/library` | Does |
+| --- | --- |
+| `POST /projects/{id}/moves` | puts files in a folder, all or none |
+| `POST /projects/{id}/folders` | renames a folder, or puts it in another |
+
+## What is inside the files
+
+Pages, words and a small picture are read out of each file after it is stored
+([ADR 0223](../decisions/0223-files-are-read-by-a-process-of-their-own.md)).
+
+* `crates/ses-file-read` reads them, in a process of its own with limits on
+  time and memory (`Limits`). A new type is a new arm in `read.rs`; raise
+  `VERSION` and every file is read again.
+* `suites/library/src/server/readings.rs` has the queue and the search,
+  `words.rs` the index. The ports are in `ses_ports::readings`.
+* `<SES_DATA_DIR>/derived` keeps the readings, by hash. Delete it at any time.
+  `ses-server files clean` drops what belongs to files that are gone.
+* `EditionDto::read` says what was read, or that the file still waits.
+
+| Call under `/api/library` | Does |
+| --- | --- |
+| `GET /search?q=` | searches inside the latest edition of every document the person may read |
+| `GET /projects/{id}/search?q=` | searches a project's files, at the editions it is at |
+| `GET /editions/{id}/picture` | the small picture, PNG or JPEG |
 
 ## Looking after the files
 

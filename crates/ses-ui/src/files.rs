@@ -29,15 +29,17 @@ pub fn safe_name(name: &str) -> String {
 /// `len` bytes of a picked file from `offset`, without reading the rest.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn read_piece(file: &dioxus::html::FileData, offset: u64, len: usize) -> Result<Vec<u8>, String> {
+    read_at(&file.path(), offset, len).map_err(|e| format!("Could not read {}: {e}", file.name()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_at(path: &Path, offset: u64, len: usize) -> std::io::Result<Vec<u8>> {
     use std::io::{Read as _, Seek as _, SeekFrom};
-    let read = || {
-        let mut from = std::fs::File::open(file.path())?;
-        from.seek(SeekFrom::Start(offset))?;
-        let mut out = Vec::with_capacity(len);
-        from.take(len as u64).read_to_end(&mut out)?;
-        std::io::Result::Ok(out)
-    };
-    read().map_err(|e| format!("Could not read {}: {e}", file.name()))
+    let mut from = std::fs::File::open(path)?;
+    from.seek(SeekFrom::Start(offset))?;
+    let mut out = Vec::with_capacity(len);
+    from.take(len as u64).read_to_end(&mut out)?;
+    Ok(out)
 }
 
 /// The browser hands a file over whole.
@@ -46,6 +48,101 @@ pub async fn read_piece(file: &dioxus::html::FileData, offset: u64, len: usize) 
     let all = file.read_bytes().await.map_err(|e| format!("Could not read {}: {e}", file.name()))?;
     let from = (offset as usize).min(all.len());
     Ok(all[from..(from + len).min(all.len())].to_vec())
+}
+
+/// A file a person dropped or picked, also one deep in a folder they dropped.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub name: String,
+    pub size: u64,
+    /// The dropped folder it was in and those below, with `/` between. Blank:
+    /// the file itself was dropped.
+    pub folder: String,
+    #[cfg(not(target_arch = "wasm32"))]
+    path: PathBuf,
+    #[cfg(target_arch = "wasm32")]
+    file: dioxus::html::FileData,
+}
+
+/// The most files taken from one drop. More is a whole drive, let go by mistake.
+const MOST_FOUND: usize = 5_000;
+
+impl Found {
+    /// `len` bytes from `offset`, without reading the rest.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn read(&self, offset: u64, len: usize) -> Result<Vec<u8>, String> {
+        read_at(&self.path, offset, len).map_err(|e| format!("Could not read it: {e}"))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub async fn read(&self, offset: u64, len: usize) -> Result<Vec<u8>, String> {
+        read_piece(&self.file, offset, len).await
+    }
+}
+
+/// Every file among `dropped`, with those in folders. Leaves out what Windows,
+/// macOS and Office keep for themselves. The second answer says what could not
+/// be looked into.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn found(dropped: &[dioxus::html::FileData]) -> Result<(Vec<Found>, Vec<String>), String> {
+    let paths: Vec<PathBuf> = dropped.iter().map(|f| f.path()).collect();
+    found_at(&paths)
+}
+
+/// One file by where it is.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn found_in(path: &Path) -> Option<Found> {
+    found_at(&[path.to_path_buf()]).ok()?.0.pop()
+}
+
+/// The browser hands over files alone.
+#[cfg(target_arch = "wasm32")]
+pub fn found(dropped: &[dioxus::html::FileData]) -> Result<(Vec<Found>, Vec<String>), String> {
+    let one = |f: &dioxus::html::FileData| Found { name: f.name(), size: f.size(), folder: String::new(), file: f.clone() };
+    Ok((dropped.iter().map(one).collect(), Vec::new()))
+}
+
+fn found_at(paths: &[PathBuf]) -> Result<(Vec<Found>, Vec<String>), String> {
+    let (mut out, mut missed) = (Vec::new(), Vec::new());
+    let mut left: Vec<(PathBuf, String)> = paths.iter().rev().map(|p| (p.clone(), String::new())).collect();
+    while let Some((path, folder)) = left.pop() {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        // A link among the dropped things is followed. One inside a folder
+        // could lead round in a circle, and is left out below.
+        let about = match std::fs::metadata(&path) {
+            Ok(about) => about,
+            Err(e) => {
+                missed.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
+        if !about.is_dir() {
+            out.push(Found { name, size: about.len(), folder, path });
+            if out.len() > MOST_FOUND {
+                return Err(format!("That is more than {MOST_FOUND} files. Drop a smaller folder."));
+            }
+            continue;
+        }
+        let folder = if folder.is_empty() { name } else { format!("{folder}/{name}") };
+        let entries = std::fs::read_dir(&path).and_then(|all| all.collect::<Result<Vec<_>, _>>());
+        let mut inside = match entries {
+            Ok(entries) => entries,
+            Err(e) => {
+                missed.push(format!("{folder}: {e}"));
+                continue;
+            }
+        };
+        inside.retain(|e| !left_alone(&e.file_name().to_string_lossy()) && !e.file_type().is_ok_and(|t| t.is_symlink()));
+        inside.sort_by_key(|e| std::cmp::Reverse(e.file_name()));
+        left.extend(inside.into_iter().map(|e| (e.path(), folder.clone())));
+    }
+    Ok((out, missed))
+}
+
+/// A file in a folder that nobody put there on purpose.
+fn left_alone(name: &str) -> bool {
+    let name = name.to_lowercase();
+    name.starts_with('.') || name.starts_with("~$") || matches!(name.as_str(), "thumbs.db" | "desktop.ini")
 }
 
 /// Write `bytes` to `Documents/<folder>/<name>` and open it with the default
@@ -260,6 +357,23 @@ mod tests {
             assert!(save(&[(bad.to_string(), vec![1])]).is_err(), "{bad}");
         }
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_dropped_folder_gives_its_files_and_where_they_were() {
+        let dir = std::env::temp_dir().join(format!("ses-found-{}", std::process::id()));
+        let job = dir.join("Job");
+        std::fs::create_dir_all(job.join("Vendor/Simpson")).unwrap();
+        std::fs::create_dir_all(job.join("Empty")).unwrap();
+        for file in ["plan.pdf", "Vendor/Simpson/cat.pdf", "Vendor/~$list.xlsx", "Vendor/Thumbs.db", ".DS_Store"] {
+            std::fs::write(job.join(file), b"1234").unwrap();
+        }
+        std::fs::write(dir.join("alone.txt"), b"12").unwrap();
+        let (all, missed) = found_at(&[job, dir.join("alone.txt"), dir.join("gone.txt")]).unwrap();
+        let got: Vec<_> = all.iter().map(|f| (f.folder.as_str(), f.name.as_str(), f.size)).collect();
+        assert_eq!(got, [("Job/Vendor/Simpson", "cat.pdf", 4), ("Job", "plan.pdf", 4), ("", "alone.txt", 2)]);
+        assert_eq!(missed.len(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

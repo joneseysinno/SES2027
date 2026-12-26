@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use ses_ui::{
     Button, Commands, EmptyState, EngineerInput, Page, Pod, Table, TextEntry, reload, show,
-    use_action, use_api, use_doc, use_get, use_principal,
+    use_action, use_api, use_doc, use_doc_store, use_get, use_principal,
 };
 
 use suite_library::client;
@@ -13,19 +13,32 @@ use suite_library::keys;
 
 use crate::editions::{EditionForm, EditionList, SendTo, open_files};
 use crate::files::{DocFields, Products, doc_spec, about, matches_doc, size_of};
+use crate::inside::{SearchInside, Thumb};
 use crate::pick::{FilePicker, SetFiles, use_picked};
 
 #[component]
 pub fn LibraryPage() -> Element {
     let api = use_api();
     let action = use_action();
-    let docs = use_get::<Vec<DocDto>>(|| client::docs(""));
+    // Anyone's change to the library shows here.
+    let store = use_doc_store();
+    let heard = move || store.heard(keys::DOCS);
+    let docs = use_get::<Vec<DocDto>>({
+        let heard = heard.clone();
+        move || {
+            let _ = heard();
+            client::docs("")
+        }
+    });
     let mut title = use_signal(String::new);
     let mut tags = use_signal(String::new);
     let mut query = use_signal(String::new);
     let picked = use_picked();
     let mut edition = use_signal(String::new);
-    let offers = use_get::<Vec<OfferDto>>(client::offers);
+    let offers = use_get::<Vec<OfferDto>>(move || {
+        let _ = heard();
+        client::offers()
+    });
     let keeper = use_principal().keeps_library();
     let mut open = use_signal(|| None::<ses_ports::NodeRef>);
 
@@ -110,6 +123,7 @@ pub fn LibraryPage() -> Element {
                     }
                 }
             }
+            SearchInside { project: None }
             Pod { title: "Library",
                 EngineerInput { label: "Filter", kind: "search", compact: true, class: "search",
                     text: query(),
@@ -123,7 +137,7 @@ pub fn LibraryPage() -> Element {
                     }
                     rsx! {
                         Table {
-                            head: rsx! { tr { th { "Document" } th { "Edition" } th { "Tags" } th { "Type" } th {} } },
+                            head: rsx! { tr { th {} th { "Document" } th { "Edition" } th { "Tags" } th { "Type" } th {} } },
                             body: rsx! {
                                 for doc in shown {
                                     DocumentRow { key: "{doc.id}", doc: doc.clone(), selected: open() == Some(doc.id),
@@ -165,6 +179,7 @@ fn DocumentRow(doc: DocDto, selected: bool, on_select: EventHandler<()>) -> Elem
     };
     rsx! {
         tr {
+            td { Thumb { edition: doc.edition.clone() } }
             td {
                 "{doc.title}"
                 if !doc.shared { span { class: "muted", " · not shared" } }
@@ -199,6 +214,7 @@ fn DocumentDetail(doc: DocDto, keeper: bool, on_changed: EventHandler<()>) -> El
     let mut adding = use_signal(|| false);
     rsx! {
         Pod { title: doc.title.clone(),
+            Thumb { edition: doc.edition.clone(), large: true }
             SetFiles { set: doc.edition.set.clone() }
             EditionList { path: client::doc_editions(id), in_use: None, changed: doc.version }
             if doc.can_edit || doc.shared {

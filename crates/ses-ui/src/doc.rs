@@ -28,7 +28,7 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -47,6 +47,8 @@ use crate::use_api;
 
 /// How long the draft must stay unchanged before it is sent.
 pub const QUIET: Duration = Duration::from_millis(600);
+/// How long [`DocStore::heard`] gathers changes before it counts them.
+const HEARD_PAUSE: Duration = Duration::from_millis(200);
 /// Wait before retrying after the server could not be reached.
 const OFFLINE_RETRY: Duration = Duration::from_secs(5);
 /// A command that cannot reach the server is tried this many times.
@@ -301,6 +303,10 @@ pub struct DocStore {
     /// anyone, this window included). Lists that show saved things (the
     /// project tree's sheet titles) read it to refetch after a save.
     changed: Signal<u64>,
+    /// As `changed`, for one key: see [`DocStore::heard`].
+    heard: Rc<RefCell<HashMap<String, Signal<u64>>>>,
+    /// Those to count up in a moment.
+    named: Rc<RefCell<HashSet<String>>>,
     docs: Rc<RefCell<HashMap<String, Entry>>>,
     tasks: Rc<RefCell<Vec<Task>>>,
 }
@@ -324,6 +330,8 @@ pub fn provide_doc_store() -> DocStore {
             scope,
             api,
             changed: Signal::new_in_scope(0, scope),
+            heard: Rc::new(RefCell::new(HashMap::new())),
+            named: Rc::new(RefCell::new(HashSet::new())),
             docs: Rc::new(RefCell::new(HashMap::new())),
             tasks: Rc::new(RefCell::new(Vec::new())),
         };
@@ -419,6 +427,41 @@ impl DocStore {
         (self.changed)()
     }
 
+    /// How many times the change feed has named `key`. Read it in a fetch
+    /// closure to refetch a list when that list changed, and not on every
+    /// save in the office. Many at once count as one a moment, so a list
+    /// still loads while a hundred files come in.
+    pub fn heard(&self, key: &str) -> u64 {
+        let known = self.heard.borrow().get(key).copied();
+        let count = known.unwrap_or_else(|| {
+            let new = Signal::new_in_scope(0, self.scope);
+            self.heard.borrow_mut().insert(key.to_string(), new);
+            new
+        });
+        count()
+    }
+
+    /// `None`: any of them may have changed.
+    fn hear(&self, keys: Option<&[ses_ports::Change]>) {
+        let hit = |key: &&String| keys.is_none_or(|keys| keys.iter().any(|c| c.key == **key));
+        let now: Vec<String> = self.heard.borrow().keys().filter(hit).cloned().collect();
+        let waiting = !self.named.borrow().is_empty();
+        self.named.borrow_mut().extend(now);
+        if waiting || self.named.borrow().is_empty() {
+            return;
+        }
+        let store = self.clone();
+        Runtime::current().spawn(self.scope, async move {
+            sleep(HEARD_PAUSE).await;
+            let named = std::mem::take(&mut *store.named.borrow_mut());
+            let counts: Vec<_> = named.iter().filter_map(|key| store.heard.borrow().get(key).copied()).collect();
+            for mut count in counts {
+                let next = count.peek().wrapping_add(1);
+                count.set(next);
+            }
+        });
+    }
+
     fn bump_changed(&self) {
         let mut c = self.changed;
         let next = c.peek().wrapping_add(1);
@@ -472,12 +515,14 @@ async fn watch_changes(store: DocStore) {
             Ok(feed) => {
                 if feed.reset && after.is_some() {
                     store.remote_all();
+                    store.hear(None);
                     store.bump_changed();
                 } else {
                     for change in &feed.changes {
                         store.remote(&change.key, change.revision);
                     }
                     if !feed.changes.is_empty() {
+                        store.hear(Some(&feed.changes));
                         store.bump_changed();
                     }
                 }

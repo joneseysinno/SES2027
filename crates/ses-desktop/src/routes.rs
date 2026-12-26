@@ -79,8 +79,8 @@ pub enum Route {
                 ProjectPlanPage { id: String },
                 #[route("/files")]
                 ProjectFilesPage { id: String },
-                #[route("/files/:filing")]
-                SheetPage { id: String, filing: String },
+                #[route("/files/:filing?:page")]
+                SheetPage { id: String, filing: String, page: u32 },
                 #[route("/engineering")]
                 ProjectEngineeringPage { id: String },
                 #[route("/engineering/runs/:run")]

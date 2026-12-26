@@ -1402,3 +1402,203 @@ mod markup {
         }
     }
 }
+
+/// The world with its files read, in this process.
+fn reading_world() -> (World, Arc<LibraryService>) {
+    let w = world();
+    let library = Arc::new(LibraryService::new(w.graph.clone(), w.projects.clone(), w.blobs.clone()));
+    let derived = ses_blobs::LocalDerived::open(w._dir.path(), None).unwrap();
+    library.read_files(Box::new(ses_file_read::InPlace), Box::new(derived)).unwrap();
+    (w, library)
+}
+
+fn all_read(library: &LibraryService) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while library.left_to_read() > 0 {
+        assert!(std::time::Instant::now() < end, "the files were not read in time");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn titles(found: &SearchDto) -> Vec<&str> {
+    found.found.iter().map(|f| f.title.as_str()).collect()
+}
+
+#[test]
+fn a_search_finds_words_inside_files_and_shows_the_place() {
+    let (w, library) = reading_world();
+    let keeper = person(&w, "keeper", KEEPER);
+    let project = project(&w, &keeper, "25-001");
+    let add = |name: &str, text: &str| {
+        let meta = UploadMeta { filename: name.into(), ..Default::default() };
+        library.upload_to_project(&keeper, project, &meta, text.as_bytes().to_vec()).unwrap()
+    };
+    let far = add("far.txt", "The uplift of this hanger is allowable");
+    add("near.txt", "Table 3: allowable uplift 1165 lb");
+    add("none.txt", "Nothing about it");
+    all_read(&library);
+
+    let found = library.search(&keeper, Some(project), "Allowable UPLIFT").unwrap();
+    assert_eq!(titles(&found), ["near", "far"], "words that stand together come first");
+    let place = &found.found[0].places[0];
+    assert_eq!((place.page, place.before.as_str(), place.hit.as_str(), place.after.as_str()), (0, "Table 3: ", "allowable uplift", " 1165 lb"));
+    assert_eq!(found.found[1].filing, Some(far.filing));
+    assert_eq!((found.waiting, found.more), (0, false));
+    assert!(library.search(&keeper, Some(project), " , ").is_err());
+}
+
+#[test]
+fn a_search_tells_nobody_of_a_file_they_may_not_read() {
+    let (w, library) = reading_world();
+    let ann = person(&w, "ann", &[Role::Engineer]);
+    let hers = project(&w, &ann, "25-001");
+    let meta = UploadMeta { filename: "secret.txt".into(), ..Default::default() };
+    library.upload_to_project(&ann, hers, &meta, b"cantilever moment".to_vec()).unwrap();
+    all_read(&library);
+    assert_eq!(titles(&library.search(&ann, None, "cantilever").unwrap()), ["secret"]);
+    let other = person(&w, "eve", &[]);
+    assert!(library.search(&other, None, "cantilever").unwrap().found.is_empty());
+    assert!(library.search(&other, Some(hers), "cantilever").is_err());
+}
+
+#[test]
+fn a_project_is_searched_at_the_edition_it_is_at() {
+    let (w, library) = reading_world();
+    let keeper = person(&w, "keeper", KEEPER);
+    let project = project(&w, &keeper, "25-001");
+    let meta = UploadMeta { filename: "cat.txt".into(), shared: true, ..Default::default() };
+    let doc = library.upload_shared(&keeper, &meta, b"old hanger LUS28".to_vec()).unwrap();
+    library.copy_to_project(&keeper, project, &CopyTo { docs: vec![doc.id], ..Default::default() }).unwrap();
+    let next = NewEdition { filename: "cat.txt".into(), name: "2026".into(), ..Default::default() };
+    library.add_edition(&keeper, doc.id, &next, b"new hanger LUS210".to_vec()).unwrap();
+    all_read(&library);
+    let says = |project, words| library.search(&keeper, project, words).unwrap().found.len();
+    assert_eq!((says(Some(project), "LUS28"), says(Some(project), "LUS210")), (1, 0));
+    assert_eq!((says(None, "LUS28"), says(None, "LUS210")), (0, 1));
+}
+
+#[test]
+fn a_reference_in_a_set_is_searched_too() {
+    let (w, library) = reading_world();
+    let ann = person(&w, "ann", &[Role::Engineer]);
+    let project = project(&w, &ann, "25-001");
+    let send = |bytes: &[u8]| {
+        let id: UploadId = library.begin_transfer(&ann, bytes.len() as u64).unwrap().id.parse().unwrap();
+        library.append_transfer(&ann, id, 0, bytes).unwrap();
+        id
+    };
+    let set = vec![("Plans/S-1.dwg".to_string(), send(b"AC1032 main")), ("Refs/notes.txt".to_string(), send(b"grout under plates"))];
+    let meta = UploadMeta { filename: "S-1.dwg".into(), ..Default::default() };
+    library.upload_to_project(&ann, project, &meta, Incoming::Set(set)).unwrap();
+    all_read(&library);
+    let found = library.search(&ann, Some(project), "grout").unwrap();
+    assert_eq!(found.found[0].places[0].file, "Refs/notes.txt");
+}
+
+#[test]
+fn what_was_read_is_shown_and_kept_for_the_next_start() {
+    let (w, library) = reading_world();
+    let ann = person(&w, "ann", &[Role::Engineer]);
+    let project = project(&w, &ann, "25-001");
+    let meta = UploadMeta { filename: "plan.pdf".into(), ..Default::default() };
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    let filed = library.upload_to_project(&ann, project, &meta, pdf).unwrap();
+    all_read(&library);
+    let read = library.edition(&ann, filed.edition.id).unwrap().read;
+    assert_eq!(read, ReadDto { pages: 1, picture: true, ..Default::default() });
+    let picture = library.picture(&ann, filed.edition.id).unwrap();
+    assert!(picture.starts_with(&[0x89, b'P', b'N', b'G']));
+    drop(library);
+
+    /// Would tell if a file were read a second time.
+    struct Never;
+    impl ses_ports::readings::FileReader for Never {
+        fn version(&self) -> u32 {
+            ses_file_read::VERSION
+        }
+        fn reads(&self, _: &str) -> bool {
+            true
+        }
+        fn read(&self, _: &str, _: u64, _: &mut ses_ports::readings::Bytes<'_>) -> ses_ports::SesResult<(ses_ports::readings::Reading, Vec<u8>)> {
+            panic!("it was read before");
+        }
+    }
+    let again = Arc::new(LibraryService::new(w.graph.clone(), w.projects.clone(), w.blobs.clone()));
+    let derived = ses_blobs::LocalDerived::open(w._dir.path(), None).unwrap();
+    again.read_files(Box::new(Never), Box::new(derived)).unwrap();
+    all_read(&again);
+    assert_eq!(again.edition(&ann, filed.edition.id).unwrap().read, read);
+}
+
+fn in_folder(w: &World, p: &Principal, project: NodeRef, name: &str, folder: &str) -> ProjectFile {
+    let meta = UploadMeta { filename: name.into(), folder: folder.into(), ..Default::default() };
+    w.library.upload_to_project(p, project, &meta, name.as_bytes().to_vec()).unwrap()
+}
+
+fn folder_of(w: &World, p: &Principal, file: &ProjectFile) -> String {
+    w.library.filing(p, file.filing).unwrap().folder
+}
+
+#[test]
+fn files_sit_in_folders_and_move_together() {
+    let w = world();
+    let ann = person(&w, "ann", &[Role::Engineer]);
+    let job = project(&w, &ann, "25-001");
+    let a = in_folder(&w, &ann, job, "a.pdf", " Vendor\\Simpson/ ");
+    let b = in_folder(&w, &ann, job, "b.pdf", "vendor");
+    let c = in_folder(&w, &ann, job, "c.pdf", "");
+    assert_eq!((a.folder.as_str(), b.folder.as_str(), c.folder.as_str()), ("Vendor/Simpson", "vendor", ""));
+    assert_eq!(in_folder(&w, &ann, job, "a.pdf", "Elsewhere").folder, "Vendor/Simpson", "sent again, it stays");
+
+    // Its tags may be typed at the same moment: a move leaves the version.
+    w.library.move_files(&ann, job, &MoveFiles { files: vec![c.filing, b.filing], to: "Calcs".into() }).unwrap();
+    assert_eq!((folder_of(&w, &ann, &b), folder_of(&w, &ann, &c)), ("Calcs".into(), "Calcs".into()));
+    let draft = FilingDraft { tags: "roof".into(), note: String::new() };
+    assert_eq!(w.library.update_filing(&ann, c.filing, c.version, &draft).unwrap().folder, "Calcs");
+    assert_eq!(w.library.files_of(&ann, job, "simpson", "").unwrap().files.len(), 1, "found by its folder");
+
+    let rename = |from: &str, to: &str| w.library.move_folder(&ann, job, &MoveFolder { from: from.into(), to: to.into() });
+    rename("VENDOR", "Archive/Vendor").unwrap();
+    assert_eq!(folder_of(&w, &ann, &a), "Archive/Vendor/Simpson");
+    assert!(matches!(rename("Vendor", "x"), Err(SesError::NotFound(_))));
+    assert!(matches!(rename("", "x"), Err(SesError::Invalid(_))));
+    assert!(rename("Calcs", "../up").is_err());
+    w.library.move_files(&ann, job, &MoveFiles { files: vec![c.filing], to: " / ".into() }).unwrap();
+    assert_eq!(folder_of(&w, &ann, &c), "");
+}
+
+#[test]
+fn only_those_who_work_on_a_project_move_its_files() {
+    let w = world();
+    let ann = person(&w, "ann", &[Role::Engineer]);
+    let (job, other) = (project(&w, &ann, "25-001"), project(&w, &ann, "25-002"));
+    let file = in_folder(&w, &ann, job, "a.pdf", "Calcs");
+    let outsider = person(&w, "out", &[Role::Engineer]);
+    let to = MoveFiles { files: vec![file.filing], to: "x".into() };
+    assert!(matches!(w.library.move_files(&outsider, job, &to), Err(SesError::Forbidden(_))));
+    assert!(matches!(w.library.move_folder(&outsider, job, &MoveFolder { from: "Calcs".into(), to: "x".into() }), Err(SesError::Forbidden(_))));
+    assert!(matches!(w.library.move_files(&ann, other, &to), Err(SesError::NotFound(_))));
+    assert_eq!(folder_of(&w, &ann, &file), "Calcs");
+}
+
+#[test]
+fn a_list_hears_of_all_that_changes_it() {
+    let w = world();
+    let ann = person(&w, "ann", KEEPER);
+    let (job, other) = (project(&w, &ann, "25-001"), project(&w, &ann, "25-002"));
+    let docs = ses_ports::Documents::default();
+    super::register_documents(&docs);
+    let heard = |act: &dyn Fn()| {
+        let before = w.graph.commits_after(None).unwrap().cursor;
+        act();
+        let now = w.graph.commits_after(Some(&before)).unwrap();
+        let keys = docs.changes_of(w.graph.as_ref(), &now.touched, now.at_ms).into_iter().map(|d| d.key).collect::<Vec<_>>();
+        [crate::keys::files(job), crate::keys::files(other), crate::keys::DOCS.to_string()].map(|key| keys.contains(&key))
+    };
+    let shared = w.library.upload_shared(&ann, &UploadMeta { filename: "cat.pdf".into(), ..Default::default() }, b"one".to_vec()).unwrap();
+    assert_eq!(heard(&|| drop(copy(&w, &ann, job, &[shared.id])))[..2], [true, false], "copied");
+    let filing = w.library.files_of(&ann, job, "", "").unwrap().files[0].filing;
+    assert_eq!(heard(&|| w.library.move_files(&ann, job, &MoveFiles { files: vec![filing], to: "a".into() }).unwrap())[..2], [true, false], "moved");
+    assert_eq!(heard(&|| drop(w.library.add_edition(&ann, shared.id, &new_edition("2"), b"two".to_vec()).unwrap())), [true, false, true], "a new edition");
+    assert_eq!(heard(&|| w.library.unfile(&ann, filing, None).unwrap())[..2], [true, false], "taken off");
+}

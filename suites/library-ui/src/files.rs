@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 use ses_ports::{CatalogProduct, NodeRef};
 use ses_ui::{
     Badge, Banner, Button, Commands, ConfirmButton, Doc, DocSpec, EmptyState, EngineerInput, Page,
-    Pod, Stored, Table, Tone, reload, show, use_action, use_api, use_doc, use_doc_form,
+    Pod, Stored, Table, Tone, reload, show, use_action, use_api, use_doc, use_doc_form, use_doc_store,
     use_get,
 };
 
@@ -14,6 +14,8 @@ use suite_library::filter::query_matches;
 use suite_library::keys;
 
 use crate::editions::{EditionForm, EditionList, SendTo, open_files};
+use crate::inside::{SearchInside, Thumb};
+use crate::list::{DropZone, FilesPod};
 use crate::pick::{FilePicker, SetFiles, use_picked};
 
 pub(crate) fn size_of(bytes: u64) -> String {
@@ -29,7 +31,13 @@ pub(crate) fn size_of(bytes: u64) -> String {
 /// What an edition is and how large, such as `DWG drawing, 3 files · 2.1 MB`.
 pub(crate) fn about(edition: &EditionDto) -> String {
     let says = suite_library::filetype::says(&edition.media);
-    let size = size_of(whole_size(edition.byte_len, &edition.set));
+    let mut size = size_of(whole_size(edition.byte_len, &edition.set));
+    match (edition.read.pages, edition.read.pixels) {
+        (1, _) => size = format!("1 page · {size}"),
+        (2.., _) => size = format!("{} pages · {size}", edition.read.pages),
+        (_, Some([w, h])) => size = format!("{w} × {h} · {size}"),
+        _ => {}
+    }
     if edition.set.is_empty() { format!("{says} · {size}") } else { format!("{says}, {} files · {size}", edition.set.len()) }
 }
 
@@ -38,9 +46,10 @@ pub(crate) fn matches_doc(doc: &DocDto, query: &str) -> bool {
     query_matches(&hay, query)
 }
 
-fn matches_file(file: &ProjectFile, query: &str) -> bool {
+pub(crate) fn matches_file(file: &ProjectFile, query: &str) -> bool {
     let hay = format!(
-        "{} {} {} {} {}",
+        "{} {} {} {} {} {}",
+        file.folder,
         file.doc.title,
         file.edition.names(),
         file.note,
@@ -106,8 +115,13 @@ pub(crate) fn doc_spec(id: NodeRef) -> DocSpec<DocDraft> {
 pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
     let api = use_api();
     let action = use_action();
-    let files_of = use_get::<FileList>(move || client::project_files(id()));
-    let mut query = use_signal(String::new);
+    // Anyone's change to the list shows here.
+    let store = use_doc_store();
+    let files_of = use_get::<FileList>(move || {
+        let _ = store.heard(&keys::files(id()));
+        client::project_files(id())
+    });
+    let folder = use_signal(String::new);
     let mut generation = use_signal(|| 0u64);
     let mut selected = use_signal(|| None::<NodeRef>);
     let mut title = use_signal(String::new);
@@ -139,6 +153,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                 tags: library_tags.peek().clone(),
                 file_tags: file_tags.peek().clone(),
                 note: note.peek().clone(),
+                folder: folder.peek().clone(),
                 ..Default::default()
             };
             action.run(async move {
@@ -163,85 +178,75 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
 
     rsx! {
         Page { title: "Files",
-            subtitle: "This project's own copies. Each one stays at its edition until someone here takes a newer one. Tags narrow the list.".to_string(),
+            subtitle: "This project's own copies. Each one stays at its edition until someone here takes a newer one.".to_string(),
             {action.error()}
             {show(files_of, move |list| {
-                let q = query();
-                let shown: Vec<ProjectFile> = list.files.iter().filter(|f| matches_file(f, &q)).cloned().collect();
                 let open = selected().and_then(|id| list.files.iter().find(|f| f.filing == id).cloned());
                 let filed: Vec<NodeRef> = list.files.iter().map(|f| f.doc.id).collect();
                 rsx! {
-                    Pod { title: "Add a file",
-                        p { class: "muted", "Any kind of file, up to 1 GB each, one or several. It stays on this project unless it is shared." }
-                        if list.can_work {
-                            EngineerInput { label: "Title", text: title(),
-                                placeholder: "Uses the file name if you leave this blank",
-                                on_text: move |t| title.set(t) }
-                            EngineerInput { label: "Library tags", text: library_tags(),
-                                placeholder: "Simpson, hanger",
-                                on_text: move |t| library_tags.set(t) }
-                            EngineerInput { label: "Project tags", text: file_tags(),
-                                placeholder: "roof, bid set",
-                                on_text: move |t| file_tags.set(t) }
-                            EngineerInput { label: "Note", text: note(),
-                                on_text: move |t| note.set(t) }
-                            if list.can_keep {
-                                label { class: "field",
-                                    input { r#type: "checkbox", checked: shared(),
-                                        onchange: move |e| shared.set(e.checked()) }
-                                    " Put it in the shared library too"
-                                }
-                            }
-                            FilePicker { picked }
-                            Commands {
-                                Button { primary: true, busy: action.busy(), onclick: upload, "Add to this project" }
-                            }
-                        } else {
-                            p { class: "muted", "You can read this project's files." }
-                        }
-                    }
-                    Pod { title: "This project",
-                        EngineerInput { label: "Filter", kind: "search", compact: true, class: "search",
-                            text: query(),
-                            placeholder: "Tag, manufacturer, or file name",
-                            on_text: move |t| query.set(t) }
-                        if shown.is_empty() {
-                            EmptyState { message: "No files match.".to_string() }
-                        } else {
-                            Table {
-                                head: rsx! { tr { th { "Document" } th { "Edition" } th { "Tags" } th { "Type" } th {} } },
-                                body: rsx! {
-                                    for file in shown {
-                                        FileRow {
-                                            key: "{file.filing}",
-                                            file: file.clone(),
-                                            selected: selected() == Some(file.filing),
-                                            on_select: move |_| selected.set(Some(file.filing)),
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if let Some(file) = open {
-                        FileDetail {
-                            key: "{file.filing}",
-                            file,
-                            can_work: list.can_work,
-                            can_keep: list.can_keep,
+                    DropZone { project, list: list.clone(), open: folder,
+                        FilesPod {
+                            project,
+                            list: list.clone(),
+                            open: folder,
+                            selected: selected(),
+                            on_select: move |id| {
+                                let shown = *selected.peek() == Some(id);
+                                selected.set((!shown).then_some(id));
+                            },
                             on_changed: move |_| reload(files_of),
                         }
-                    }
-                    if list.can_work {
-                        CatalogPick {
-                            generation,
-                            filed,
-                            project,
-                            on_filed: move |_| {
-                                let next = *generation.peek() + 1;
-                                generation.set(next);
-                                reload(files_of);
-                            },
+                        if let Some(file) = open {
+                            FileDetail {
+                                key: "{file.filing}",
+                                file,
+                                can_work: list.can_work,
+                                can_keep: list.can_keep,
+                                on_changed: move |_| reload(files_of),
+                            }
+                        }
+                        SearchInside { project: Some(project) }
+                        Pod { title: "Add files with a title or tags", collapsible: true, closed: true,
+                            p { class: "muted", "Also for a drawing and its references, kept together as one item. Any kind of file, up to 1 GB each. It stays on this project unless it is shared." }
+                            if list.can_work {
+                                EngineerInput { label: "Title", text: title(),
+                                    placeholder: "Uses the file name if you leave this blank",
+                                    on_text: move |t| title.set(t) }
+                                EngineerInput { label: "Library tags", text: library_tags(),
+                                    placeholder: "Simpson, hanger",
+                                    on_text: move |t| library_tags.set(t) }
+                                EngineerInput { label: "Project tags", text: file_tags(),
+                                    placeholder: "roof, bid set",
+                                    on_text: move |t| file_tags.set(t) }
+                                EngineerInput { label: "Note", text: note(),
+                                    on_text: move |t| note.set(t) }
+                                if list.can_keep {
+                                    label { class: "field",
+                                        input { r#type: "checkbox", checked: shared(),
+                                            onchange: move |e| shared.set(e.checked()) }
+                                        " Put it in the shared library too"
+                                    }
+                                }
+                                FilePicker { picked }
+                                Commands {
+                                    Button { primary: true, busy: action.busy(), onclick: upload, "Add to this project" }
+                                }
+                            } else {
+                                p { class: "muted", "You can read this project's files." }
+                            }
+                        }
+                        if list.can_work {
+                            CatalogPick {
+                                folder,
+                                generation,
+                                filed,
+                                project,
+                                on_filed: move |_| {
+                                    let next = *generation.peek() + 1;
+                                    generation.set(next);
+                                    reload(files_of);
+                                },
+                            }
                         }
                     }
                 }
@@ -257,12 +262,31 @@ fn BannerMissing() -> Element {
     } }
 }
 
+/// `checked` is `None` for someone who can only read the list.
 #[component]
-fn FileRow(file: ProjectFile, selected: bool, on_select: EventHandler<()>) -> Element {
+pub(crate) fn FileRow(
+    file: ProjectFile,
+    selected: bool,
+    on_select: EventHandler<()>,
+    show_folder: bool,
+    checked: Option<bool>,
+    on_check: EventHandler<bool>,
+) -> Element {
     let project = ses_ui::use_project_scope().map(|p| p()).unwrap_or_default();
     rsx! {
         tr {
-            td { "{file.doc.title}" }
+            td {
+                if let Some(checked) = checked {
+                    input { r#type: "checkbox", checked, onchange: move |e| on_check.call(e.checked()) }
+                }
+            }
+            td { Thumb { edition: file.edition.clone() } }
+            td {
+                "{file.doc.title}"
+                if show_folder && !file.folder.is_empty() {
+                    div { class: "muted", "in {file.folder}" }
+                }
+            }
             td {
                 "{file.edition.label()} "
                 if file.newer.is_some() {
@@ -281,7 +305,7 @@ fn FileRow(file: ProjectFile, selected: bool, on_select: EventHandler<()>) -> El
             td { "{about(&file.edition)}" }
             td {
                 if file.edition.media == suite_library::filetype::PDF {
-                    Link { class: "btn small primary", to: crate::sheet::path(&project, file.filing), "Mark up" }
+                    Link { class: "btn small primary", to: crate::sheet::path(&project, file.filing, 1), "Mark up" }
                     " "
                 }
                 Button { small: true, primary: selected, onclick: move |_| on_select.call(()),
@@ -295,6 +319,8 @@ fn FileRow(file: ProjectFile, selected: bool, on_select: EventHandler<()>) -> El
 #[component]
 fn CatalogPick(
     generation: Signal<u64>,
+    /// Copies go in the open folder.
+    folder: Signal<String>,
     filed: Vec<NodeRef>,
     project: NodeRef,
     on_filed: EventHandler<()>,
@@ -310,7 +336,7 @@ fn CatalogPick(
     });
     let copy = move |_| {
         let api = api.clone();
-        let body = CopyTo { docs: chosen.peek().clone(), tags: tags.peek().clone(), note: String::new() };
+        let body = CopyTo { docs: chosen.peek().clone(), tags: tags.peek().clone(), note: String::new(), folder: folder.peek().clone() };
         action.run(async move {
             client::copy_to_project(&api, project, &body).await?;
             chosen.set(Vec::new());
@@ -467,7 +493,13 @@ fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: Eve
                 }
                 {action.error()}
             }
-            p { class: "muted", "{file.edition.label()} · {file.edition.filename} · {about(&file.edition)}" }
+            p { class: "muted", "{file.edition.label()} · {file.edition.filename} · {about(&file.edition)}"
+                if !file.folder.is_empty() { " · in {file.folder}" }
+            }
+            Thumb { edition: file.edition.clone(), large: true }
+            if !file.edition.read.problem.is_empty() {
+                p { class: "muted", "Searching inside: {file.edition.read.problem}" }
+            }
             SetFiles { set: file.edition.set.clone() }
             if let Some(newer) = file.newer.clone() {
                 Banner { tone: Tone::Warn, message: format!("{} is available. This project stays at {} until someone takes it. Members sized from this file keep their numbers until they are chosen again. Marks stay with the edition they were drawn on.", newer.label(), file.edition.label()) }

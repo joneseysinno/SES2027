@@ -184,6 +184,7 @@ impl LibraryService {
 
     pub(super) fn edition_shown(&self, edition: &Edition, can_edit: bool) -> SesResult<EditionDto> {
         let node = edition.node.clone();
+        let read = self.read_of(&node.media, &node.sha256);
         Ok(EditionDto {
             id: edition.id,
             version: self.graph.version(&edition.id)?,
@@ -196,6 +197,7 @@ impl LibraryService {
             sha256: node.sha256,
             set: parts_shown(node.set),
             added_at: node.added_at,
+            read,
             own: edition.project.is_some(),
             can_edit,
         })

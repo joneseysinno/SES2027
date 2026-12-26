@@ -43,6 +43,9 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         .route("/docs/{id}/products", get(products).post(create_product))
         .route("/editions/{id}", get(get_edition).patch(update_edition))
         .route("/editions/{id}/file", get(open_file))
+        .route("/editions/{id}/picture", get(picture))
+        .route("/search", get(search))
+        .route("/projects/{id}/search", get(search_project))
         .route("/editions/{id}/sheets", get(sheets))
         .route("/editions/{id}/sheets/{page}/{level}/{x}/{y}", get(tile))
         .route("/editions/{id}/products", get(products).post(create_product))
@@ -55,6 +58,8 @@ pub fn router(service: Arc<LibraryService>) -> Router {
         )
         .route("/projects/{id}/files", get(project_files))
         .route("/projects/{id}/copies", post(copy_to_project))
+        .route("/projects/{id}/moves", post(move_files))
+        .route("/projects/{id}/folders", post(move_folder))
         .route("/projects/{id}/symbols", get(symbols))
         .route("/projects/{id}/symbols/{symbol}", axum::routing::put(save_symbol))
         .route("/projects/{id}/symbols/{symbol}/history", get(symbol_history))
@@ -107,6 +112,8 @@ struct UploadQuery {
     #[serde(default)]
     note: String,
     #[serde(default)]
+    folder: String,
+    #[serde(default)]
     edition: String,
     #[serde(default)]
     issued: String,
@@ -143,6 +150,7 @@ impl UploadQuery {
             tags: self.tags.clone(),
             file_tags: self.file_tags.clone(),
             note: self.note.clone(),
+            folder: self.folder.clone(),
             edition: self.edition.clone(),
             issued: self.issued.clone(),
         }
@@ -295,6 +303,26 @@ async fn cancel_transfer(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A small picture of an edition, PNG or JPEG.
+async fn picture(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Response, SesError> {
+    let picture = blocking_raw(s, move |svc| svc.picture(&p, id)).await?;
+    let media = if picture.starts_with(&[0xFF, 0xD8]) { "image/jpeg" } else { "image/png" };
+    Ok(([(header::CONTENT_TYPE, media)], picture).into_response())
+}
+
+async fn search(State(s): S, Extension(p): Who, Query(q): Query<SearchQuery>) -> Result<Json<SearchDto>, SesError> {
+    blocking(s, move |svc| svc.search(&p, None, &q.q)).await
+}
+
+async fn search_project(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(q): Query<SearchQuery>,
+) -> Result<Json<SearchDto>, SesError> {
+    blocking(s, move |svc| svc.search(&p, Some(id), &q.q)).await
+}
+
 async fn sheets(
     State(s): S,
     Extension(p): Who,
@@ -375,6 +403,26 @@ async fn copy_to_project(
 ) -> Result<(StatusCode, Json<Vec<ProjectFile>>), SesError> {
     let out = blocking_raw(s, move |svc| svc.copy_to_project(&p, id, &body)).await?;
     Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn move_files(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<MoveFiles>,
+) -> Result<StatusCode, SesError> {
+    blocking_raw(s, move |svc| svc.move_files(&p, id, &body)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn move_folder(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<MoveFolder>,
+) -> Result<StatusCode, SesError> {
+    blocking_raw(s, move |svc| svc.move_folder(&p, id, &body)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn doc_editions(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<Vec<EditionDto>>, SesError> {

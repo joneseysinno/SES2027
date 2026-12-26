@@ -9,7 +9,7 @@ description = "Outside documents filed on projects, and the catalog rows project
 
 [features]
 default = []
-server = ["ses-ports/server", "dep:axum", "dep:tokio", "dep:futures-util", "dep:ses-plan-read", "dep:lopdf"]
+server = ["ses-ports/server", "dep:axum", "dep:tokio", "dep:futures-util", "dep:ses-plan-read", "dep:lopdf", "dep:tracing"]
 client = ["ses-ports/client"]
 
 [dependencies]
@@ -24,8 +24,10 @@ ses-plan-read = { workspace = true, optional = true }
 lopdf = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["time"], optional = true }
+tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
+ses-file-read = { workspace = true }
 tokio = { workspace = true, features = ["test-util", "time"] }
 ses-blobs = { workspace = true }
 ses-graph = { workspace = true }
