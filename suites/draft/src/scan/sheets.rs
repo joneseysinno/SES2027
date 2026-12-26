@@ -659,6 +659,7 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
 
     // A plan for each floor and the roof: what holds it up (ADR 0171).
     let plans = Plans::new(drawn, views);
+    let down = super::takedown::Takedown::new(&drawn.model, &drawn.solved);
     let mut sheet_no = 1;
     for sheet in holds::sheets(&drawn.model, &drawn.solved, &drawn.picks) {
         let key = sheet.about.key();
@@ -692,6 +693,12 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         let loose = named(|w| *w == holds::Why::Loose);
         if !loose.is_empty() {
             notes.push(format!("CHECK: NOTHING DRAWN BEARS ON {loose}."));
+        }
+        // Framing over inside walls nobody marked bearing (ADR 0208).
+        let floats = |s: &&holds::Shown| s.why == holds::Why::Frames && drawn.model.get(&s.id).is_some_and(|t| t.props.contains_key("span")) && down.under(&s.id).is_empty();
+        let floating = sheet.shown.iter().filter(floats).filter_map(|s| drawn.model.get(&s.id)).map(|t| upper(&t.name)).collect::<Vec<_>>().join(", ");
+        if !floating.is_empty() {
+            notes.push(format!("CHECK: NO WALL OR BEAM IS MARKED BEARING UNDER {floating}."));
         }
         plans.notes(&mut g, &notes);
         let mut p = page(&format!("S-{sheet_no}"), title, project, vec![View { title: head, scale: "1/4\" = 1'-0\"".into(), groups: g }], (1, 1));

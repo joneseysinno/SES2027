@@ -20,6 +20,7 @@ use ses_units::length::{Q_PER_FT, Q_PER_IN};
 
 use super::takedown::{is_floor, is_one_truss, prop};
 use super::{HEADER_BEARING, HEADER_DEPTH, PIECE_OF};
+use crate::drawn::bearing::bearing_walls;
 use crate::drawn::{LEVEL, world_box};
 
 /// A thing's prop: what the set says of it, a [`Said`].
@@ -52,7 +53,7 @@ impl Said {
         serde_json::from_str(t.props.get(at)?).ok()
     }
 
-    fn is(&self, role: &str) -> bool {
+    pub fn is(&self, role: &str) -> bool {
         self.props.get(role).is_some_and(|v| v == "true")
     }
 }
@@ -112,7 +113,7 @@ pub struct Joists {
 /// The model `sub` for the sheets: storeys stacked by their levels, and on
 /// each what stands there.
 pub fn for_sheets(sub: &Model, solved: &Solved, known: &Known) -> (Model, Solved) {
-    let mut w = Words { sub, at: boxes(sub, solved), known, levels: Vec::new(), storeys: Vec::new(), out: Vec::new() };
+    let mut w = Words { sub, at: boxes(sub, solved), known, bearing: bearing_walls(sub, solved, &known.bearing), levels: Vec::new(), storeys: Vec::new(), out: Vec::new() };
     let mut levels: Vec<usize> = (0..sub.things.len()).filter(|&i| sub.things[i].kind.as_str() == LEVEL && w.at[i].is_some()).collect();
     levels.sort_by(|&a, &b| w.low(a).total_cmp(&w.low(b)));
     w.levels = levels;
@@ -160,6 +161,8 @@ struct Words<'a> {
     sub: &'a Model,
     at: Vec<Option<Box3>>,
     known: &'a Known,
+    /// The walls that bear.
+    bearing: BTreeSet<ThingId>,
     levels: Vec<usize>,
     /// What each storey's floor is called by.
     storeys: Vec<ThingId>,
@@ -286,10 +289,8 @@ impl Words<'_> {
             out.props.insert(PIECE_OF.into(), storey.to_string());
             out.place = k.checked_sub(1).map(|j| at_corner(&self.storeys[j]));
         } else if first == "wall" || kind == "support/stem-wall" {
-            let holds = self.known.bearing.contains(&t.id) || self.sub.things.iter().any(|o| (self.bay(o) || self.known.joists.contains_key(&o.id)) && o.rels.iter().any(|r| r.meaning == Meaning::BearsOn && r.to == t.id));
-            // The set's word on a wall drawn from it: a truss bay is linked
-            // to every wall it touches.
-            let bears = said.as_ref().map_or(holds, |s| s.is("bearing") || self.known.bearing.contains(&t.id));
+            // A truss bay is linked to every wall it touches (ADR 0208).
+            let bears = self.bearing.contains(&t.id);
             out.props.insert("bearing".into(), bears.to_string());
             out.props.insert("shear".into(), (said.as_ref().is_some_and(|s| s.is("shear")) || self.known.lateral.contains(&t.id)).to_string());
             out.props.insert("run".into(), if at.1[0] - at.0[0] >= at.1[1] - at.0[1] { "x" } else { "y" }.into());
@@ -364,7 +365,7 @@ impl Words<'_> {
     fn header(&mut self, i: usize, wall: &Thing, at: Box3, storey: &ThingId) {
         let t = &self.sub.things[i];
         let said = Said::of(t, HEADER);
-        let bears = self.known.bearing.contains(&wall.id) || Said::of(wall, SAID).is_some_and(|s| s.is("bearing"));
+        let bears = self.bearing.contains(&wall.id) || self.known.bearing.contains(&wall.id);
         if said.is_none() && (!bears || Said::of(t, SAID).is_some()) {
             return;
         }

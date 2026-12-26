@@ -286,8 +286,8 @@ pub(crate) fn is_post(t: &Thing) -> bool {
 /// The 3D window's model `sub` in the words of a built set, so its framing is
 /// taken down by the same rules; `None` when no framing in it says which way
 /// it spans. Things keep their places in the list, and are named by their id.
-/// A wall is a bearing wall when framing bears on it.
-pub fn window(sub: &Model, solved: &Solved) -> Option<Model> {
+/// `bearing`: its bearing walls (ADR 0208). Framing touches others too.
+pub fn window(sub: &Model, solved: &Solved, bearing: &BTreeSet<ThingId>) -> Option<Model> {
     let area = |t: &Thing| t.kind.as_str().starts_with("roof") || t.kind.as_str().starts_with("floor");
     let framing = |t: &Thing| area(t) && (prop(t, "span").is_some() || is_one_truss(t));
     if !sub.things.iter().any(|t| area(t) && prop(t, "span").is_some()) {
@@ -306,7 +306,6 @@ pub fn window(sub: &Model, solved: &Solved) -> Option<Model> {
             sub.things[slab.unwrap_or(l)].id.clone()
         })
         .collect();
-    let bearing: BTreeSet<&ThingId> = sub.things.iter().filter(|t| framing(t)).flat_map(|t| &t.rels).filter(|r| r.meaning == Meaning::BearsOn).map(|r| &r.to).collect();
     let things = sub
         .things
         .iter()
