@@ -16,7 +16,7 @@ use ses_units::Length;
 use super::systems::{around, held_by, in_assembly, new_assembly_ops};
 use super::{DraftService, built, propose};
 use crate::design::things;
-use crate::drawn::edits::{I3, Stand, extend, line_up, line_up_axis, seat, trim};
+use crate::drawn::edits::{Cut, I3, NoCut, Stand, extend, line_up_axis, line_up_each, seat, trim};
 use crate::drawn::{self, LEVEL, MODEL, is_built, openings};
 use crate::dto::{Across, DrawnDto, Edit, EditRequest, Stop, Way};
 use crate::kinds;
@@ -50,6 +50,8 @@ struct Work {
     solved: Solved,
     /// Where each stands in `sub`, in its order.
     picked: Vec<usize>,
+    /// The same, by pick: an assembly's are together.
+    units: Vec<Vec<usize>>,
     /// The assemblies picked, and those in them.
     groups: BTreeSet<NodeRef>,
     /// There are pulled shapes in them.
@@ -88,11 +90,28 @@ impl Work {
         }
     }
 
+    /// The way all the runs picked go, when it is the same for all.
+    fn run_of_all(&self) -> Option<usize> {
+        let mut l = self.picked.iter().filter_map(|i| self.run(*i));
+        let first = l.next()?;
+        l.all(|k| k == first).then_some(first)
+    }
+
     /// What one of the picked is called.
     fn name(&self) -> String {
         match self.picked.as_slice() {
             [one] => self.sub.things[*one].name.clone(),
-            _ => "It".into(),
+            _ if self.units.len() == 1 => "It".into(),
+            _ => format!("{} things", self.units.len()),
+        }
+    }
+
+    /// Say why what is picked cannot be edited so when a door or window is:
+    /// it is its wall's.
+    fn no_openings(&self, instead: &str) -> SesResult<()> {
+        match self.picked.iter().find(|i| openings::rough(&self.sub.things[**i]).is_some()) {
+            Some(i) => Err(bad(format!("{} {instead}", self.sub.things[*i].name))),
+            None => Ok(()),
         }
     }
 
@@ -181,7 +200,7 @@ impl DraftService {
             match &body.edit {
                 Edit::Mirror { across, keep } => self.mirror(p, project, &w, across, *keep, &mut notes),
                 Edit::Array { copies, spacing_in, way } => self.array(p, project, &w, *copies, *spacing_in, *way, &mut notes),
-                Edit::Align { to, by } => self.align(p, project, &w, to, *by, &mut notes),
+                Edit::Align { to, by, each } => self.align(p, project, &w, to, *by, *each, &mut notes),
                 Edit::Trim { to, stop, shorter } => self.cut(p, project, &w, to, *stop, Some(*shorter), &mut notes),
                 Edit::Extend { to, stop } => self.cut(p, project, &w, to, *stop, None, &mut notes),
             }
@@ -198,25 +217,41 @@ impl DraftService {
         let holder = Self::model_id(&saved).ok_or_else(|| bad("Nothing is drawn yet"))?;
         let sub = drawn::sub_model(&saved.model, &holder);
         let solved = ses_system::solve(&sub, &self.kind_library());
-        let mut w = Work { saved, sub, solved, picked: Vec::new(), groups: BTreeSet::new(), shapes: false };
+        let mut w = Work { saved, sub, solved, picked: Vec::new(), units: Vec::new(), groups: BTreeSet::new(), shapes: false };
         let mut picked = BTreeSet::new();
         // An opening is a wall's own, so it is not one of the members.
         let (own, rest): (Vec<&String>, Vec<&String>) = body.things.iter().partition(|id| w.sub.get(&ThingId::new(id.as_str())).and_then(openings::rough).is_some());
         picked.extend(own.iter().filter_map(|id| w.sub.index(&ThingId::new(id.as_str()))));
         let assemblies = self.assembly_nodes(project)?;
         let rest: Vec<String> = rest.into_iter().cloned().collect();
-        let mut next: Vec<NodeRef> = self.members_named(p, project, &rest)?.into_iter().collect();
-        while let Some(n) = next.pop() {
-            if assemblies.contains(&n) {
-                if w.groups.insert(n) {
-                    next.extend(held_by(self.graph.as_ref(), n, kinds::IN_ASSEMBLY)?);
+        for one in self.members_named(p, project, &rest)? {
+            let mut unit = Vec::new();
+            let mut next = vec![one];
+            while let Some(n) = next.pop() {
+                if assemblies.contains(&n) {
+                    if w.groups.insert(n) {
+                        next.extend(held_by(self.graph.as_ref(), n, kinds::IN_ASSEMBLY)?);
+                    }
+                } else if let Some(i) = w.sub.index(&ThingId::new(n.to_string())) {
+                    unit.push(i);
+                } else {
+                    w.shapes = true;
                 }
-            } else if let Some(i) = w.sub.index(&ThingId::new(n.to_string())) {
-                picked.insert(i);
-            } else {
-                w.shapes = true;
             }
+            w.units.push(unit);
         }
+        // A door goes with its wall when both are picked.
+        let walls: BTreeSet<&ThingId> = w.units.iter().flatten().map(|i| &w.sub.things[*i].id).collect();
+        picked.retain(|i| w.sub.things[*i].parent.as_ref().is_none_or(|h| !walls.contains(h)));
+        w.units.extend(picked.iter().map(|i| vec![*i]));
+        // Each once, also when its assembly is picked too: the larger pick
+        // has it.
+        picked.clear();
+        w.units.sort_by_key(|u| std::cmp::Reverse(u.len()));
+        for u in &mut w.units {
+            u.retain(|i| picked.insert(*i));
+        }
+        w.units.retain(|u| !u.is_empty());
         if picked.is_empty() {
             return Err(bad(if w.shapes { "A pulled shape is moved and copied by pulling it. These edits are for walls, beams and the rest of what is drawn" } else { "Pick what to edit first" }));
         }
@@ -238,11 +273,9 @@ impl DraftService {
 
     #[allow(clippy::too_many_arguments)]
     fn mirror(&self, p: &Principal, project: NodeRef, w: &Work, across: &Across, keep: bool, notes: &mut Vec<String>) -> SesResult<DrawnDto> {
+        w.no_openings("belongs to its wall. Mirror the wall, or drag it along")?;
         for i in &w.picked {
             let t = &w.sub.things[*i];
-            if openings::rough(t).is_some() {
-                return Err(bad(format!("{} belongs to its wall. Mirror the wall, or drag it along", t.name)));
-            }
             if is_built(t.kind.as_str()) {
                 return Err(bad(format!("{} is built part by part, and its parts cannot be mirrored yet", t.name)));
             }
@@ -274,9 +307,22 @@ impl DraftService {
             return Err(bad("The copy would land on what it is a copy of. Choose Move it, or another line"));
         }
         let slopes = super::drawn::sloped(self.graph.as_ref(), project, &w.sub, &w.solved)?.0;
-        let to = w.picked.iter().map(|i| Ok((*i, w.stand(*i)?.mirrored(k, twice, slopes.get(&w.sub.things[*i].id).map(|r| r.axis))))).collect::<SesResult<Vec<_>>>()?;
+        // What stands right on the mirror, as a wall between two halves of a
+        // house does, is its own image.
+        let on_it = |i: &usize| w.around(&[*i]).is_some_and(|(lo, hi)| lo[k] + hi[k] == twice);
+        let (stays, goes): (Vec<usize>, Vec<usize>) = w.picked.iter().partition(|i| keep && on_it(i));
+        let to = goes.iter().map(|i| Ok((*i, w.stand(*i)?.mirrored(k, twice, slopes.get(&w.sub.things[*i].id).map(|r| r.axis))))).collect::<SesResult<Vec<_>>>()?;
         if keep {
-            return self.copy(p, project, w, &[to], true, notes);
+            if to.is_empty() {
+                return Err(bad("The copies would land on what they are copies of. Choose another line"));
+            }
+            let made = self.copy(p, project, w, &[to], true, notes)?;
+            match stays.as_slice() {
+                [] => {}
+                [one] => notes.push(format!("{} is right on the mirror line, so it was not copied", w.sub.things[*one].name)),
+                l => notes.push(format!("{} are right on the mirror line, so they were not copied", l.len())),
+            }
+            return Ok(made);
         }
         self.no_shapes(w)?;
         // What reached to where it was stays as it is.
@@ -305,13 +351,17 @@ impl DraftService {
         if by.abs() < touch() {
             return Err(bad("Say how far apart they go"));
         }
-        if w.picked.iter().any(|i| openings::rough(&w.sub.things[*i]).is_some()) {
+        if w.picked.iter().all(|i| openings::rough(&w.sub.things[*i]).is_some()) {
             return self.array_in_wall(p, project, w, copies, by, way, notes);
         }
-        // One runs its own way; several, the longer way of the box round them.
-        let along = match w.picked.as_slice() {
-            [one] => w.stand(*one)?.way,
-            l => {
+        w.no_openings("belongs to its wall. Pick doors and windows by themselves, or the walls")?;
+        // One runs its own way, and several that run the same way go by
+        // that; others by the longer way of the box round them.
+        let along = match (w.picked.as_slice(), w.run_of_all()) {
+            ([one], _) => w.stand(*one)?.way,
+            (_, Some(0)) => [1, 0, 0],
+            (_, Some(_)) => [0, 1, 0],
+            (l, None) => {
                 let (lo, hi) = w.around(l).ok_or_else(|| bad("Pick what to edit first"))?;
                 if hi[0] - lo[0] >= hi[1] - lo[1] { [1, 0, 0] } else { [0, 1, 0] }
             }
@@ -328,41 +378,44 @@ impl DraftService {
         self.copy(p, project, w, &sets, false, notes)
     }
 
-    /// More of a door or window along its wall.
+    /// More of each door or window along its wall.
     #[allow(clippy::too_many_arguments)]
     fn array_in_wall(&self, p: &Principal, project: NodeRef, w: &Work, copies: u32, by: i64, way: Way, notes: &mut Vec<String>) -> SesResult<DrawnDto> {
-        let [one] = w.picked.as_slice() else { return Err(bad("Pick one door or window at a time, or the walls themselves")) };
-        let t = &w.sub.things[*one];
         if way != Way::Along {
-            return Err(bad(format!("{} stays in its wall, so its copies go along it", t.name)));
+            return w.no_openings("stays in its wall, so its copies go along it").and(Err(bad("Pick what to edit first")));
         }
-        let wall = t.parent.clone().ok_or_else(|| bad(format!("{} is not in a wall", t.name)))?;
-        let long = w.sub.index(&wall).map(|i| w.solved.bodies[i].sizes()[0]).unwrap_or(Length::ZERO);
+        if w.picked.len() * copies as usize > THINGS {
+            return Err(too_many());
+        }
         let mut model = w.saved.model.clone();
         let mut new = Vec::new();
-        for n in 1..=i64::from(copies) {
-            let mut c = fresh(t, format!("new:copy:{n}"));
-            if let Some(pl) = c.place.as_mut() {
-                pl.at[0] += Length::from_quanta(by * n);
+        for i in &w.picked {
+            let t = &w.sub.things[*i];
+            let wall = t.parent.clone().ok_or_else(|| bad(format!("{} is not in a wall", t.name)))?;
+            let long = w.sub.index(&wall).map(|i| w.solved.bodies[i].sizes()[0]).unwrap_or(Length::ZERO);
+            for n in 1..=i64::from(copies) {
+                let mut c = fresh(t, format!("new:copy:{}", new.len()));
+                if let Some(pl) = c.place.as_mut() {
+                    pl.at[0] += Length::from_quanta(by * n);
+                }
+                let x = openings::rough(&c).ok_or_else(|| bad(format!("{} is not in a wall", t.name)))?.x;
+                if let Some(why) = openings::clash(x, long, &openings::in_wall(&model, &wall)) {
+                    return Err(bad(if w.picked.len() == 1 { format!("Copy {n} does not fit. {why}") } else { format!("Copy {n} of {} does not fit. {why}", t.name) }));
+                }
+                new.push((c.id.clone(), node(t)?));
+                model.things.push(c);
             }
-            let x = openings::rough(&c).ok_or_else(|| bad(format!("{} is not in a wall", t.name)))?.x;
-            if let Some(why) = openings::clash(x, long, &openings::in_wall(&model, &wall)) {
-                return Err(bad(format!("Copy {n} does not fit. {why}")));
-            }
-            new.push((c.id.clone(), node(t)?));
-            model.things.push(c);
         }
         openings::note(&mut model);
         let (done, _) = protos::save_copies(&self.system(), self.graph.as_ref(), p, project, &w.saved, &model, &new)?;
-        notes.push(made(copies as usize, false));
+        notes.push(made(new.len(), false));
         self.drawn_of(project, &done)
     }
 
-    fn align(&self, p: &Principal, project: NodeRef, w: &Work, to: &str, by: Stop, notes: &mut Vec<String>) -> SesResult<DrawnDto> {
+    #[allow(clippy::too_many_arguments)]
+    fn align(&self, p: &Principal, project: NodeRef, w: &Work, to: &str, by: Stop, each: bool, notes: &mut Vec<String>) -> SesResult<DrawnDto> {
         self.no_shapes(w)?;
-        if let Some(i) = w.picked.iter().find(|i| openings::rough(&w.sub.things[**i]).is_some()) {
-            return Err(bad(format!("{} stays in its wall. Drag it along, or type where it is", w.sub.things[*i].name)));
-        }
+        w.no_openings("stays in its wall. Drag it along, or type where it is")?;
         let target = self.named_in(project, w, to)?;
         if target.iter().any(|i| w.picked.contains(i)) {
             return Err(bad("Click something else to line it up with"));
@@ -370,76 +423,146 @@ impl DraftService {
         let (a, b) = (w.around(&w.picked), w.around(&target));
         let (Some(a), Some(b)) = (a, b) else { return Err(bad("Pick what to edit first")) };
         let flat = |(lo, hi): (I3, I3)| ([lo[0], lo[1]], [hi[0], hi[1]]);
-        let run = if let [one] = w.picked.as_slice() { w.run(*one) } else { None };
-        let k = line_up_axis(run, flat(a), flat(b), by);
-        let d = line_up([a.0[k], a.1[k]], [b.0[k], b.1[k]], by);
-        if d == 0 {
-            return Err(bad(format!("{} is lined up with that already", w.name())));
+        let k = line_up_axis(w.run_of_all(), flat(a), flat(b), by);
+        // All as one, or each pick by itself.
+        let units: Vec<&[usize]> = if each { w.units.iter().map(Vec::as_slice).collect() } else { vec![&w.picked] };
+        let boxes: Vec<(I3, I3)> = units.iter().filter_map(|u| w.around(u)).collect();
+        let spans: Vec<[i64; 2]> = boxes.iter().map(|(lo, hi)| [lo[k], hi[k]]).collect();
+        let far = line_up_each(&spans, [b.0[k], b.1[k]], by);
+        let moves = far.iter().filter(|d| **d != 0).count();
+        if moves == 0 {
+            return Err(bad(format!("{} {} lined up with that already", w.name(), if w.units.len() > 1 { "are" } else { "is" })));
         }
-        let mut go = [0; 3];
-        go[k] = d;
-        let to = w.picked.iter().map(|i| Ok((*i, w.stand(*i)?.moved(go)))).collect::<SesResult<Vec<_>>>()?;
-        notes.push(format!("Moved {} to line up", say(d.abs())));
+        // Two side by side would end up in one place.
+        let meet = |a: &(I3, I3), b: &(I3, I3)| (0..3).all(|n| a.1[n].min(b.1[n]) - a.0[n].max(b.0[n]) > touch());
+        let there: Vec<(I3, I3)> = boxes
+            .iter()
+            .zip(&far)
+            .map(|((lo, hi), d)| {
+                let go = |mut c: I3| {
+                    c[k] += d;
+                    c
+                };
+                (go(*lo), go(*hi))
+            })
+            .collect();
+        let clash = (0..units.len()).flat_map(|i| (0..i).map(move |j| (j, i))).find(|(j, i)| meet(&there[*j], &there[*i]) && !meet(&boxes[*j], &boxes[*i]));
+        if let Some((j, i)) = clash {
+            let name = |u: usize| &w.sub.things[units[u][0]].name;
+            return Err(bad(format!("{} and {} would end up in the same place. Choose Together to keep them as far apart as they are", name(j), name(i))));
+        }
+        let mut to = Vec::new();
+        for (u, d) in units.iter().zip(&far).filter(|(_, d)| **d != 0) {
+            let mut go = [0; 3];
+            go[k] = *d;
+            for i in *u {
+                to.push((*i, w.stand(*i)?.moved(go)));
+            }
+        }
+        notes.push(match (units.len(), far.as_slice()) {
+            (1, [d]) => format!("Moved {} to line up", say(d.abs())),
+            (n, _) => format!("Lined up {n} things{}", already(n - moves)),
+        });
         self.finish(p, project, w, w.saved.model.clone(), to)
     }
 
-    /// Trim (`shorter`: which piece stays) or, with none, extend.
+    /// Trim (`shorter`: which piece stays) or, with none, extend. Each of
+    /// what is picked by itself, and all or none.
     #[allow(clippy::too_many_arguments)]
     fn cut(&self, p: &Principal, project: NodeRef, w: &Work, to: &str, stop: Option<Stop>, shorter: Option<bool>, notes: &mut Vec<String>) -> SesResult<DrawnDto> {
         let word = if shorter.is_some() { "Trim" } else { "Extend" };
-        let [i] = *w.picked.as_slice() else { return Err(bad(format!("{word} works on one wall or beam at a time"))) };
-        let t = &w.sub.things[i];
-        let k = w.run(i).ok_or_else(|| bad(format!("{} has no length to change. {word} works on what is drawn from one point to another, like a wall or a beam", t.name)))?;
+        self.no_shapes(w)?;
         let target = self.named_in(project, w, to)?;
-        if target.contains(&i) {
-            return Err(bad(format!("Click what to {} it to", word.to_lowercase())));
-        }
-        let s = w.stand(i)?;
         let (b_lo, b_hi) = w.around(&target).ok_or_else(|| bad("Click what it goes to"))?;
         let there = match target.as_slice() {
             [one] => w.sub.things[*one].name.clone(),
             _ => "that".into(),
         };
-        // What lands on something goes on over it, to bear.
-        let stop = stop.unwrap_or(if (s.lo[2] - b_hi[2]).abs() <= touch() { Stop::Far } else { Stop::Near });
-        let (run, at) = ([s.lo[k], s.hi()[k]], [b_lo[k], b_hi[k]]);
-        let new = match shorter {
-            Some(shorter) => trim(run, at, stop, shorter).ok_or_else(|| {
-                bad(if at[0] >= run[1] || at[1] <= run[0] { format!("{} does not reach {there}. Extend takes it there", t.name) } else { format!("Nothing of {} would be left on that side of {there}", t.name) })
-            })?,
-            None => extend(run, at, stop).ok_or_else(|| bad(format!("{} reaches {there} already. Trim cuts it back", t.name)))?,
-        };
-        let own = match s.body {
-            Body::Section { along, .. } => usize::from(along),
-            _ => 0,
-        };
-        let long = Length::from_quanta(new[1] - new[0]);
-        if long < Length::inches(1) {
-            return Err(bad("That would leave less than an inch"));
+        // Each, the model's axis it runs along, and what it is cut at.
+        let mut runs: Vec<(usize, usize, Cut)> = Vec::new();
+        for i in &w.picked {
+            let t = &w.sub.things[*i];
+            let k = w.run(*i).ok_or_else(|| bad(format!("{} has no length to change. {word} works on what is drawn from one point to another, like a wall or a beam", t.name)))?;
+            if target.contains(i) {
+                return Err(bad(format!("Click what to {} it to", word.to_lowercase())));
+            }
+            let s = w.stand(*i)?;
+            // What lands on something goes on over it, to bear.
+            let stop = stop.unwrap_or(if (s.lo[2] - b_hi[2]).abs() <= touch() { Stop::Far } else { Stop::Near });
+            runs.push((*i, k, ([s.lo[k], s.hi()[k]], [b_lo[k], b_hi[k]], stop)));
         }
-        let mut moved = Stand { body: s.body.resized(own, long).map_err(bad)?, ..s.clone() };
-        moved.lo[k] = new[0];
-        // How far its own start went in.
-        let start = if s.way[k] < 0 { run[1] - new[1] } else { new[0] - run[0] };
-
-        let mut model = w.saved.model.clone();
-        // What is on its sides goes by its start, and stays where it is.
-        for o in model.things.iter_mut() {
-            if let Some(pl) = o.place.as_mut().filter(|pl| pl.on == t.id && matches!(pl.face.as_str(), "front" | "back")) {
-                pl.at[0] -= Length::from_quanta(start);
+        let mut new: Vec<(usize, usize, [i64; 2], [i64; 2])> = Vec::new();
+        if let Some(shorter) = shorter {
+            for k in 0..2 {
+                let l: Vec<_> = runs.iter().filter(|r| r.1 == k).collect();
+                let cuts: Vec<Cut> = l.iter().map(|r| r.2).collect();
+                if cuts.is_empty() {
+                    continue;
+                }
+                let done = trim(&cuts, shorter).map_err(|e| match e {
+                    NoCut::One(n) => {
+                        let (i, _, (run, at, _)) = *l[n];
+                        let name = &w.sub.things[i].name;
+                        bad(if at[0] >= run[1] || at[1] <= run[0] { format!("{name} does not reach {there}. Extend takes it there") } else { format!("Nothing of {name} would be left on that side of {there}") })
+                    }
+                    NoCut::Sides => bad(format!("Some of these are on one side of {there} and some on the other. Trim one side at a time")),
+                })?;
+                new.extend(l.iter().zip(done).map(|(r, to)| (r.0, k, r.2.0, to)));
+            }
+        } else {
+            for (i, k, (run, at, stop)) in &runs {
+                let to = extend(*run, *at, *stop).ok_or_else(|| bad(format!("{} goes past {there} already. Trim cuts it back", w.sub.things[*i].name)))?;
+                new.push((*i, *k, *run, to));
             }
         }
-        if let Some(o) = openings::in_wall(&model, &t.id).iter().find(|o| o.x[0] < Length::ZERO || o.x[1] > long) {
-            return Err(bad(format!("{} would be cut off. Move or delete it first", o.name)));
+        let all = new.len();
+        new.retain(|(_, _, was, to)| was != to);
+        if new.is_empty() {
+            return Err(bad(format!("{} {} {there} already", w.name(), if all > 1 { "reach" } else { "reaches" })));
         }
-        let mut to = vec![(i, moved)];
-        // So does what stands on it.
+
+        let mut model = w.saved.model.clone();
+        let mut to = Vec::new();
+        for (i, k, run, new) in &new {
+            let t = &w.sub.things[*i];
+            let s = w.stand(*i)?;
+            let own = match s.body {
+                Body::Section { along, .. } => usize::from(along),
+                _ => 0,
+            };
+            let long = Length::from_quanta(new[1] - new[0]);
+            if long < Length::inches(1) {
+                return Err(bad(if all == 1 { "That would leave less than an inch".into() } else { format!("That would leave less than an inch of {}", t.name) }));
+            }
+            let mut moved = Stand { body: s.body.resized(own, long).map_err(bad)?, ..s.clone() };
+            moved.lo[*k] = new[0];
+            // How far its own start went in.
+            let start = if s.way[*k] < 0 { run[1] - new[1] } else { new[0] - run[0] };
+            // What is on its sides goes by its start, and stays where it is.
+            for o in model.things.iter_mut() {
+                if let Some(pl) = o.place.as_mut().filter(|pl| pl.on == t.id && matches!(pl.face.as_str(), "front" | "back")) {
+                    pl.at[0] -= Length::from_quanta(start);
+                }
+            }
+            if let Some(o) = openings::in_wall(&model, &t.id).iter().find(|o| o.x[0] < Length::ZERO || o.x[1] > long) {
+                return Err(bad(format!("{} would be cut off. Move or delete it first", o.name)));
+            }
+            to.push((*i, moved));
+            if all == 1 {
+                notes.push(format!("{} is {} long now", t.name, say(long.quanta())));
+            }
+        }
+        if all > 1 {
+            notes.push(format!("{} {all} to {there}{}", if shorter.is_some() { "Trimmed" } else { "Extended" }, already(all - new.len())));
+        }
+        // So does what stands on them, when it is not one of them.
+        let cut: BTreeSet<usize> = new.iter().map(|n| n.0).collect();
+        let ids: BTreeSet<&ThingId> = cut.iter().map(|i| &w.sub.things[*i].id).collect();
         for (j, o) in w.sub.things.iter().enumerate() {
-            if o.place.as_ref().is_some_and(|pl| pl.on == t.id && pl.face == "top") && let Some(s) = Stand::of(&w.solved.poses[j], &w.solved.bodies[j]) {
+            if !cut.contains(&j) && o.place.as_ref().is_some_and(|pl| ids.contains(&pl.on) && pl.face == "top") && let Some(s) = Stand::of(&w.solved.poses[j], &w.solved.bodies[j]) {
                 to.push((j, s));
             }
         }
-        notes.push(format!("{} is {} long now", t.name, say(long.quanta())));
         self.finish(p, project, w, model, to)
     }
 
@@ -480,7 +603,7 @@ impl DraftService {
             return Err(bad(format!("{} was measured in the field, so there is only one", w.sub.things[*i].name)));
         }
         if sets.iter().map(Vec::len).sum::<usize>() > THINGS {
-            return Err(bad(format!("That is more than {THINGS} things at once. Make fewer copies")));
+            return Err(too_many());
         }
         let mut model = w.saved.model.clone();
         let mut names: BTreeSet<String> = model.things.iter().map(|t| t.name.clone()).collect();
@@ -553,6 +676,15 @@ impl DraftService {
         }
         if ops.is_empty() { self.drawn_of(project, &done) } else { self.grouped(p, project, done.revision, ops) }
     }
+}
+
+fn too_many() -> SesError {
+    bad(format!("That is more than {THINGS} things at once. Make fewer copies"))
+}
+
+/// The end of a note on several, when `n` of them needed nothing.
+fn already(n: usize) -> String {
+    if n == 0 { String::new() } else { format!(". {n} of them {} there already", if n == 1 { "was" } else { "were" }) }
 }
 
 fn made(n: usize, mirrored: bool) -> String {
