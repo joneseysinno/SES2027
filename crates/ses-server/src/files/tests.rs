@@ -93,7 +93,7 @@ impl Open {
     /// Store `bytes` as a server from before the file store did.
     fn add_old(&self, name: &str, bytes: &[u8]) -> NodeRef {
         let doc = self.add(name, bytes);
-        let blob = self.graph.follow(&doc, "doc.stores", "blob").unwrap().unwrap();
+        let blob = self.graph.follow(&self.library.doc(&self.who, doc).unwrap().edition.id, "edition.stores", "blob").unwrap().unwrap();
         let old = OldBlob {
             sha256: ses_blobs::hash_bytes(bytes).to_string(),
             media: "application/pdf".into(),

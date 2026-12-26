@@ -213,8 +213,13 @@ pub fn build(
         Err(e) => tracing::warn!("prototypes not seeded: {e}"),
     }
 
-    // Outside documents live once. A project files a document; it does not
-    // keep a second copy of the bytes.
+    // Outside documents live once. A project's copy of one is fixed to an
+    // edition; it does not keep the bytes again. Documents from before
+    // editions get their first one here, once.
+    let adopted = suite_library::server::adopt_editions(graph.as_ref())?;
+    if adopted > 0 {
+        tracing::info!("library: gave {adopted} documents their first edition");
+    }
     let library = Arc::new(
         suite_library::server::LibraryService::new(graph.clone(), project.clone(), blobs),
     );

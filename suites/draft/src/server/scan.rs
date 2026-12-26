@@ -38,7 +38,8 @@ pub mod kinds {
     /// The takeoff thing (role `thing`) a set built (role `scan`).
     pub const BUILT: &str = "scan.built";
     /// A PDF the set (role `scan`) was read from, kept in the project's
-    /// files as a library document (role `doc`); attrs `order`, `name`.
+    /// files as a library document (role `doc`), as this very edition of it
+    /// (role `edition`, ADR 0203); attrs `order`, `name`.
     pub const FROM: &str = "scan.from";
     /// A note read as an assembly (role `note`) in a set (role `scan`),
     /// attr `order` (ADR 0082).
@@ -471,7 +472,7 @@ impl DraftService {
             return Err(bad(format!("This set already has a PDF named {file}. Rename the file to add it as well.")));
         }
         // The earlier PDFs, as far as the project's files still have them.
-        let docs = self.pdf_docs(id)?;
+        let docs = self.pdf_files(id)?;
         let mut earlier: Vec<(String, Vec<u8>)> = Vec::new();
         let mut before = 0u32;
         for (name, n) in &files {
@@ -883,13 +884,21 @@ impl DraftService {
         }
         let run = || -> SesResult<()> {
             let kept = self.files.keep(p, project, file, "application/pdf", &tags, bytes.to_vec())?;
-            self.graph.apply(vec![Op::Link(edge(kinds::FROM, ("scan", scan), ("doc", kept.doc)).attr("order", format!("{order:02}")).attr("name", file.to_string()))])?;
+            let mut from = edge(kinds::FROM, ("scan", scan), ("doc", kept.doc)).attr("order", format!("{order:02}")).attr("name", file.to_string());
+            from.endpoints.push(Endpoint::new("edition", kept.edition));
+            self.graph.apply(vec![Op::Link(from)])?;
             Ok(())
         };
         if let Err(e) = run() {
             tracing::warn!("drawing set PDF not kept in the project's files: {e}");
             self.note(project, p, &format!("{file} was read, but the project's files did not keep it: {}", e.message()));
         }
+    }
+
+    /// The very files a set was read from, by file name. A set linked before
+    /// documents had editions names the document, which was that one file.
+    fn pdf_files(&self, scan: NodeRef) -> SesResult<BTreeMap<String, NodeRef>> {
+        Ok(self.others(scan, kinds::FROM, "scan", "doc")?.into_iter().map(|(d, e)| (e.attr("name").unwrap_or("").to_string(), e.role("edition").unwrap_or(d))).collect())
     }
 
     /// The library documents a set's PDFs are kept as, by file name.
@@ -1860,7 +1869,7 @@ impl DraftService {
         if is_layout(&v.title) {
             return Ok(Vec::new());
         }
-        let docs = self.pdf_docs(id)?;
+        let docs = self.pdf_files(id)?;
         let known = format!("{view} {:?} {:?}", v.size, docs.values().collect::<Vec<_>>());
         if let Some((_, had)) = self.sheets.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == known) {
             return Ok(had.clone());
