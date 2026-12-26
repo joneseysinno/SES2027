@@ -12,6 +12,7 @@ use super::service::LibraryService;
 use super::store;
 use crate::kinds;
 use crate::markup::*;
+use crate::symbol::{Placed, Symbols};
 
 pub(super) const MAX_POINTS: usize = 5000;
 const MAX_WORDS: usize = 2000;
@@ -45,6 +46,18 @@ struct MarkNode {
     /// When this version was stored.
     #[n(7)]
     changed_ms: i64,
+    #[n(8)]
+    symbol: Option<PlacedPart>,
+}
+
+#[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
+struct PlacedPart {
+    #[n(0)]
+    id: String,
+    #[n(1)]
+    version: u32,
+    #[n(2)]
+    values: BTreeMap<String, String>,
 }
 
 impl Record for MarkNode {}
@@ -68,11 +81,11 @@ struct ScalesNode {
 impl Record for ScalesNode {}
 
 /// Stored numbers: add at the end, never change one.
-const KINDS: [MarkKind; 6] = [MarkKind::Pen, MarkKind::Highlight, MarkKind::Cloud, MarkKind::Arrow, MarkKind::Text, MarkKind::Dimension];
+const KINDS: [MarkKind; 7] = [MarkKind::Pen, MarkKind::Highlight, MarkKind::Cloud, MarkKind::Arrow, MarkKind::Text, MarkKind::Dimension, MarkKind::Symbol];
 
 impl MarkNode {
     fn of(shape: &Shape, made_ms: i64) -> Self {
-        let mut node = Self { kind: 0, points: vec![], text: String::new(), color: String::new(), width: 0.0, made_ms, removed: false, changed_ms: made_ms };
+        let mut node = Self { kind: 0, points: vec![], text: String::new(), color: String::new(), width: 0.0, made_ms, removed: false, changed_ms: made_ms, symbol: None };
         node.set(shape);
         node
     }
@@ -83,6 +96,7 @@ impl MarkNode {
         self.text.clone_from(&s.text);
         self.color.clone_from(&s.color);
         self.width = s.width;
+        self.symbol = s.symbol.as_ref().map(|p| PlacedPart { id: p.id.clone(), version: p.version, values: p.values.clone() });
     }
 
     fn shape(&self) -> Shape {
@@ -92,6 +106,7 @@ impl MarkNode {
             text: self.text.clone(),
             color: self.color.clone(),
             width: self.width,
+            symbol: self.symbol.as_ref().map(|p| Placed { id: p.id.clone(), version: p.version, values: p.values.clone() }),
         }
     }
 }
@@ -175,13 +190,18 @@ pub(super) fn is_color(s: &str) -> bool {
     s.strip_prefix('#').is_some_and(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-fn check(s: &Shape) -> Result<(), String> {
+fn check(s: &Shape, known: &Symbols) -> Result<(), String> {
     let n = s.points.len();
     let fits = match s.kind {
         MarkKind::Pen | MarkKind::Highlight => (2..=MAX_POINTS).contains(&n),
         MarkKind::Cloud | MarkKind::Arrow | MarkKind::Dimension => n == 2,
-        MarkKind::Text => n == 1 || n == 2,
+        MarkKind::Text | MarkKind::Symbol => n == 1 || n == 2,
     };
+    match &s.symbol {
+        Some(p) if s.kind == MarkKind::Symbol => p.check(known)?,
+        None if s.kind != MarkKind::Symbol => {}
+        _ => return Err("A symbol says which one it is".into()),
+    }
     if !fits {
         return Err(format!("A {} cannot have {n} points", s.kind.label().to_lowercase()));
     }
@@ -244,7 +264,8 @@ impl LibraryService {
             marks.push(MarkDto { id: *id, shape: node.shape(), author, made_ms: node.made_ms, changed_by, changed_ms: node.changed_ms, removed: node.removed });
         }
         marks.sort_by_key(|m| (m.made_ms, m.id));
-        Ok(PageMarks { revision: page_revision(g.as_ref(), &ids)?, can_work, marks })
+        let symbols = self.symbols_of(marks.iter().map(|m: &MarkDto| &m.shape))?.0;
+        Ok(PageMarks { revision: page_revision(g.as_ref(), &ids)?, can_work, marks, symbols })
     }
 
     /// Take a list of changes, in order. One that is refused does not hold
@@ -282,7 +303,7 @@ impl LibraryService {
                 Some(_) if here && author == Some(p.person) => Ok(()),
                 Some(_) => Err(SesError::Conflict("Another mark has that id".into())),
                 None => {
-                    check(shape).map_err(SesError::Invalid)?;
+                    check(shape, &self.symbols_of([shape])?).map_err(SesError::Invalid)?;
                     let on = sheet.edge(kinds::MARK_ON, "mark", c.mark);
                     let by = store::edge(kinds::MARK_BY, &[("mark", c.mark), ("person", p.person)]);
                     let last = store::edge(kinds::MARK_LAST, &[("mark", c.mark), ("person", p.person)]);
@@ -299,7 +320,7 @@ impl LibraryService {
             What::Edit(e) => {
                 let mut shape = node.shape();
                 e.change(&mut shape);
-                check(&shape).map_err(SesError::Invalid)?;
+                check(&shape, &self.symbols_of([&shape])?).map_err(SesError::Invalid)?;
                 node.set(&shape);
             }
             What::Remove => node.removed = true,
