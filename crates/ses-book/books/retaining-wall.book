@@ -150,7 +150,7 @@ hand
   Rebuild the reactions and M_max from the printed pressures.
 
 topic stem | Stem flexure
-steps Stem shear and moment at the top of footing; Effective depth and steel; Design flexural strength; Material and section properties
+steps Stem shear and moment at the top of footing; Stem: the push from the other side; Exposed-face flexure: the soil on the other side; Effective depth and steel; Design flexural strength; Material and section properties
 views bars
 eq a = A_s f_y / (0.85 f′c b);  φM_n = φ A_s f_y (d − a/2)
 eq A_se = A_s + (P_u / f_y)(h/2)/d   (axial load as extra steel)

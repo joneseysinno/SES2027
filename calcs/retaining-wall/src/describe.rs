@@ -1050,7 +1050,7 @@ fn stability(i: &Inputs) -> Sketch {
     let ts = 0.035 * size;
     let tf = (i.footing.thickness / 12.0).max(0.25);
     s.items.push(Item::Arrow { id: "pa".into(), at: [b * 0.98, (h + tf) / 3.0 - tf], dir: [-0.18 * size, 0.0], text: "Pa at H/3".into(), input: None });
-    s.items.push(Item::Arrow { id: "friction".into(), at: [b / 2.0, -tf], dir: [0.18 * size, 0.0], text: "friction".into(), input: Some("/cant/friction".into()) });
+    s.items.push(Item::Arrow { id: "friction".into(), at: [b / 2.0, -tf - 0.05 * size], dir: [0.18 * size, 0.0], text: "friction".into(), input: Some("/cant/friction".into()) });
     s.items.push(note("fs", [b / 2.0, -tf - 0.22 * size], format!("FS overturning ≥ {:.2}, FS sliding ≥ {:.2}", i.cant.fs_overturning, i.cant.fs_sliding), ts, Anchor::Middle));
     if crate::cantilever::pushes_back(i) {
         let hs = i.cant.toe_soil;
