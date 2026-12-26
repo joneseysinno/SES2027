@@ -33,6 +33,8 @@ pub struct LibraryService {
     pub(super) graph: Arc<dyn Graph>,
     pub(super) work: Arc<dyn ProjectWork>,
     pub(super) citations: Arc<dyn Citations>,
+    /// Who a submittal is from. May be blank.
+    pub(super) firm: String,
     blobs: Arc<dyn BlobStore>,
     pub(super) tiles: TileCache,
     pub(super) rooms: Rooms,
@@ -76,12 +78,17 @@ enum Held {
 
 impl LibraryService {
     pub fn new(graph: Arc<dyn Graph>, work: Arc<dyn ProjectWork>, blobs: Arc<dyn BlobStore>) -> Self {
-        Self { graph, work, citations: Arc::new(NoCitations), blobs, tiles: TileCache::default(), rooms: Rooms::default(), holds: Holds::default(), in_pdfs: InPdfs::default(), people: None, readings: OnceLock::new() }
+        Self { graph, work, citations: Arc::new(NoCitations), firm: String::new(), blobs, tiles: TileCache::default(), rooms: Rooms::default(), holds: Holds::default(), in_pdfs: InPdfs::default(), people: None, readings: OnceLock::new() }
     }
 
     /// Who names which documents.
     pub fn with_citations(self, citations: Arc<dyn Citations>) -> Self {
         Self { citations, ..self }
+    }
+
+    /// The office's name, for what it gives out.
+    pub fn with_firm(self, firm: String) -> Self {
+        Self { firm, ..self }
     }
 
     /// Who people are by name, for the marks in a PDF someone saves.

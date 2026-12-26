@@ -158,7 +158,7 @@ fn stamp(ms: i64) -> String {
 }
 
 /// A text string: plain where it can be, else UTF-16.
-fn text(s: &str) -> Object {
+pub(super) fn text(s: &str) -> Object {
     let bytes = if s.is_ascii() { s.as_bytes().to_vec() } else { [0xFE, 0xFF].into_iter().chain(s.encode_utf16().flat_map(u16::to_be_bytes)).collect() };
     Object::String(bytes, StringFormat::Hexadecimal)
 }
@@ -181,7 +181,7 @@ fn op(c: [f64; 3], op: &str) -> String {
 }
 
 /// A row as the font writes it, in hex.
-fn glyphs(row: &str) -> String {
+pub(super) fn glyphs(row: &str) -> String {
     row.chars().fold(String::new(), |mut out, c| {
         let b = match c {
             ' '..='~' | '\u{a0}'..='\u{ff}' => c as u32 as u8,

@@ -1,4 +1,4 @@
-# 0228 A mark can be talked about and given to someone
+# 0229 A mark can be talked about and given to someone
 
 Status: Proposed 2026-12-26 (phase 4 of the markup plan: "replies, status,
 assigning a mark, filters"). Extends 0199 and 0226.

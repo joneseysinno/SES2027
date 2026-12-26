@@ -209,6 +209,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                             }
                         }
                         SearchInside { project: Some(project) }
+                        p { Link { to: ses_ui::project_path(&id(), "files/submittal"), "Make a submittal" } " of the makers' pages the calculations use." }
                         Pod { title: "Add files with a title or tags", collapsible: true, closed: true,
                             p { class: "muted", "Also for a drawing and its references, kept together as one item. Any kind of file, up to 1 GB each. It stays on this project unless it is shared." }
                             if list.can_work {

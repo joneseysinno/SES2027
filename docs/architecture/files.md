@@ -223,6 +223,13 @@ See [ADR 0227](../decisions/0227-calculations-name-the-pages-they-use.md).
 | `GET /projects/{id}/cited?code=&page=&sheet=` | where that page is: the project's file, or what is missing |
 | `GET /files/{id}/uses` | the project's calculations that use a file's numbers |
 | `GET /docs/{id}/uses` | the same on every project the person may read |
+| `GET /projects/{id}/submittal?all=` | the products, their pages, and what is missing |
+| `GET /projects/{id}/submittal.pdf?all=&date=&leave=` | those pages in one PDF, behind a list |
+| `POST /projects/{id}/submittal` | the same, put in the project's files |
+
+A submittal ([ADR 0228](../decisions/0228-a-submittal-is-made-from-the-calculations.md))
+is put together in `suites/library/src/server/submittal.rs`, and its PDF in
+`annots/bind.rs`.
 
 ## What is inside the files
 
@@ -306,7 +313,7 @@ The project's Files page is `/projects/{id}/files`. The office catalog is
   `GET|POST /api/library/files/{filing}/in-pdf` counts them and brings them in;
   `GET .../marked` is the copy. A tile with `?bare=true` leaves them out.
 * Replies, status and who a mark is for
-  ([0228](../decisions/0228-a-mark-can-be-talked-about-and-given-to-someone.md)):
+  ([0229](../decisions/0229-a-mark-can-be-talked-about-and-given-to-someone.md)):
   changes like any other in `server/markup.rs`. `GET /api/library/files/{filing}/review`
   is every mark of an edition and the project's team; `library-ui/src/sheet/review.rs`
   is the talk about a mark and the filtered list.
