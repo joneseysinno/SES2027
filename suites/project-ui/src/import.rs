@@ -232,7 +232,7 @@ pub fn ImportContactsPage() -> Element {
             subtitle: "From an Excel workbook, a CSV file, or rows copied out of a spreadsheet".to_string(),
             commands: rsx! {
                 Commands {
-                    Button { ghost: true,
+                    Button { icon: "template",
                         onclick: move |_| {
                             let template = sheet::contacts_csv(std::iter::empty());
                             if let Err(e) = files::save_and_open("SES Contacts", "contacts-template.csv", template.as_bytes()) {
@@ -241,7 +241,7 @@ pub fn ImportContactsPage() -> Element {
                         },
                         "Blank template"
                     }
-                    Button { ghost: true, onclick: move |_| { nav.push("/contacts"); }, "Back to contacts" }
+                    Button { icon: "back", onclick: move |_| { nav.push("/contacts"); }, "Back to contacts" }
                 }
             },
             notices: rsx! { {action.error()} },

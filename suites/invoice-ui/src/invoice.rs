@@ -97,10 +97,11 @@ fn InvoiceView(id: ReadSignal<String>) -> Element {
                     },
                     commands: rsx! {
                         Commands {
-                            Button { busy: action.busy(), onclick: download, "PDF" }
+                            Button { icon: "file", busy: action.busy(), onclick: download, "PDF" }
                             if can_discard {
                                 ConfirmButton {
                                     label: "Discard draft",
+                                    icon: "trash",
                                     prompt: "Discard this draft and free its hours?",
                                     confirm_label: "Yes, discard",
                                     cancel_label: "Keep",
@@ -112,6 +113,7 @@ fn InvoiceView(id: ReadSignal<String>) -> Element {
                             if can_void {
                                 InputButton {
                                     label: "Void invoice…",
+                                    icon: "close",
                                     confirm_label: "Void invoice",
                                     placeholder: "Why is it being voided?",
                                     danger: true,

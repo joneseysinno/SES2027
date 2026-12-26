@@ -64,7 +64,7 @@ pub(crate) const CSS: &str = r#"
 /// The buttons the drafting screens share.
 pub(crate) const CHIP_CSS: &str = r#"
 .dw-mode { display: flex; gap: 6px; margin-bottom: 10px; }
-.dw-chip { border: 1px solid var(--line, #d0d5dc); background: var(--panel, #fff); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
-.dw-chip.on { background: #2b6cb0; border-color: #2b6cb0; color: #fff; }
+.dw-chip { border: 1px solid var(--line, #d0d5dc); background: var(--panel, #fff); color: var(--text); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.dw-chip.on { background: var(--hot); border-color: var(--hot); color: var(--on-hot); }
 .bd-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 "#;

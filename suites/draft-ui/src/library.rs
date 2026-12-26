@@ -19,14 +19,14 @@ use crate::hardware_panel::{HardwarePicker, lb, table_of};
 pub(crate) const LIBRARY_CSS: &str = r#"
 .lib-tabs { display: flex; gap: 2px; margin-bottom: 8px; border-bottom: 1px solid var(--line, #d9dde3); position: sticky; top: 0; background: var(--panel, #fff); z-index: 1; }
 .lib-tabs button { flex: 1; border: none; background: none; padding: 6px 4px; font-size: 12px; cursor: pointer; color: var(--muted, #5a6672); border-bottom: 2px solid transparent; }
-.lib-tabs button.on { color: inherit; font-weight: 600; border-bottom-color: #f0b545; }
+.lib-tabs button.on { color: inherit; font-weight: 600; border-bottom-color: var(--hot); }
 .lib-fams { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
 .lib-fams .dw-chip { padding: 2px 8px; }
 .lib-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
 .lib-card { border: 1px solid var(--line, #d9dde3); border-radius: 6px; background: var(--panel, #fff); padding: 6px 4px; cursor: pointer; text-align: center; font-size: 11px; line-height: 1.3; color: inherit; min-width: 0; overflow-wrap: anywhere; }
-.lib-card:hover { border-color: #f0b545; }
+.lib-card:hover { border-color: var(--hot); }
 .lib-card:disabled { opacity: 0.5; cursor: default; }
-.lib-card.on { border-color: #f0b545; box-shadow: 0 0 0 1px #f0b545; }
+.lib-card.on { border-color: var(--hot); box-shadow: 0 0 0 1px var(--hot); }
 .lib-card svg { display: block; width: 100%; height: 52px; margin-bottom: 4px; }
 .lib-card .steel { fill: #6f86a3; }
 .lib-card .wood { fill: #c69a63; }
@@ -36,7 +36,7 @@ pub(crate) const LIBRARY_CSS: &str = r#"
 .lib-card small { display: block; color: var(--muted, #7a8494); font-size: 10px; }
 .lib-detail { display: flex; gap: 8px; align-items: center; }
 .lib-detail > div { flex: 1; min-width: 0; }
-.lib-wrong { color: #b3541e; font-size: 12px; }
+.lib-wrong { color: var(--bad); font-size: 12px; }
 .lib-fit { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
 "#;
 

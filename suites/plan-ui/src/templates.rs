@@ -41,15 +41,17 @@ pub fn TemplatesPage() -> Element {
         Page {
             title: "Templates",
             subtitle: "Reusable job layouts: phases, tasks by department, timing and checklists".to_string(),
+            status: rsx! {
+                label { class: "inline-check",
+                    input { r#type: "checkbox", checked: archived(), onchange: move |e| archived.set(e.checked()) }
+                    "Show archived"
+                }
+            },
             commands: rsx! {
                 Commands {
-                    label { class: "inline-check",
-                        input { r#type: "checkbox", checked: archived(), onchange: move |e| archived.set(e.checked()) }
-                        "Show archived"
-                    }
                     if me.can_create_projects() {
-                        Button { busy: action.busy(), onclick: new_blank, "New blank template" }
-                        Button { onclick: move |_| importing.toggle(), "Bring in a file" }
+                        Button { icon: "plus", busy: action.busy(), onclick: new_blank, "New blank template" }
+                        Button { icon: "import", onclick: move |_| importing.toggle(), "Bring in a file" }
                     }
                 }
             },

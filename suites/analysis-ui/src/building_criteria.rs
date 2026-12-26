@@ -19,7 +19,7 @@ use suite_analysis::dto::REVIEW_NOTICE;
 use super::criteria_save::{ProjectCriteriaSave, use_project_criteria};
 use super::pictured::{At, Figures, Lit, Pictured};
 use super::design_criteria::{
-    SHEET_CSS, SheetPodView, project_picker, risk_choices, status_commands, use_history_restore,
+    SHEET_CSS, SheetPodView, project_picker, risk_choices, use_history_restore,
 };
 
 const CSS: &str = r#"
@@ -218,7 +218,7 @@ pub fn BuildingCriteriaWorkbench() -> Element {
         Page {
             title: "Building criteria",
             subtitle: Some(format!("Project-wide decisions in {asce}: stories, diaphragms, the seismic system, framing, materials")),
-            commands: status_commands(save),
+            status: save.status_bar(),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}

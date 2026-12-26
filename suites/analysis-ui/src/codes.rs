@@ -73,7 +73,7 @@ fn when(at: u64) -> String {
 fn CodesFrame(active: String, children: Element) -> Element {
     let lib = use_get::<LibrarySummary>(client::code_library);
     rsx! {
-        Suite { drawn: true,
+        Suite {
             ribbon: rsx! {
                 Ribbon {
                     RibbonGroup { label: "Code library",
@@ -190,7 +190,7 @@ fn CodeEditionScreen(edition: ReadSignal<String>, item: Option<String>) -> Eleme
             Page {
                 title: "Contents",
                 subtitle: "? = still to check against the printed standard".to_string(),
-                commands: rsx! { Checkbox { label: "Only items to check", checked: only_flagged } },
+                status: rsx! { Checkbox { label: "Only items to check", checked: only_flagged } },
                 {show(outline, move |rows| {
                     let shown: Vec<&OutlineRow> = rows.iter().filter(|r| !only_flagged() || r.flagged).collect();
                     let left = rows.iter().filter(|r| r.flagged).count();

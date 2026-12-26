@@ -147,10 +147,6 @@ fn site_class_choices() -> Vec<Choice> {
     ]
 }
 
-pub(super) fn status_commands(save: ProjectCriteriaSave) -> Element {
-    save.status_bar()
-}
-
 pub(super) fn project_picker(
     save: ProjectCriteriaSave,
     scope: Option<ReadSignal<String>>,
@@ -498,7 +494,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
         Page {
             title: "Site criteria",
             subtitle: Some(site_subtitle),
-            commands: status_commands(save),
+            status: save.status_bar(),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}
@@ -805,7 +801,7 @@ pub fn SnowCriteriaWorkbench() -> Element {
         Page {
             title: "Roof snow",
             subtitle: Some(subtitle),
-            commands: status_commands(save),
+            status: save.status_bar(),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}
@@ -1314,7 +1310,7 @@ pub fn BuildingLoadsWorkbench() -> Element {
         Page {
             title: "Building loads",
             subtitle: Some("Surfaces and Table 4.3-1 live loads".into()),
-            commands: status_commands(save),
+            status: save.status_bar(),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}

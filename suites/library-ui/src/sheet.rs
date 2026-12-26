@@ -60,6 +60,7 @@ const CSS: &str = r#"
 .sh-who { fill: #b45309; font-family: Arial, sans-serif; font-weight: 600; }
 .sh-grip { fill: #fff; stroke: #2f6fed; cursor: move; }
 .sh-tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
+.page-dock .sh-tools { margin: 0; padding: 6px 8px; background: var(--dock); border: 1px solid var(--edge); border-radius: 14px; box-shadow: 0 2px 10px rgba(0, 0, 0, .16); }
 .sh-tools .gap { width: 10px; }
 .sh-tools .grow { flex: 1; }
 .sh-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--input-line); cursor: pointer; padding: 0; }
@@ -518,30 +519,32 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> 
 
     rsx! {
         style { {CSS} {maker::CSS} }
-        Page { title: format!("{}, {}", file.doc.title, file.edition.label()), commands: rsx! { SavedChip {} },
+        Page { title: format!("{}, {}", file.doc.title, file.edition.label()), status: rsx! { SavedChip {} },
+            commands: rsx! {
+                div { class: "commands sh-tools", style: if making.read().is_some() { "visibility: hidden" },
+                    Button { small: true, primary: shown_with == Tool::Select, onclick: move |_| tool.set(Tool::Select), "Select" }
+                    if can_work {
+                        for kind in Tool::DRAWING {
+                            Button { key: "{kind:?}", small: true, primary: shown_with == Tool::Draw(kind),
+                                onclick: move |_| { picked.set(None); tool.set(Tool::Draw(kind)); }, {kind.label()} }
+                        }
+                        span { class: "gap" }
+                        for (hex, name) in COLORS {
+                            button { key: "{hex}", r#type: "button", class: if color() == hex { "sh-dot on" } else { "sh-dot" }, style: "background:{hex}", title: name, "aria-label": name,
+                                onclick: move |_| color.set(hex.to_string()) }
+                        }
+                        span { class: "gap" }
+                        Button { small: true, disabled: undo.read().is_empty(), onclick: move |_| act.call(Act::Step(true)), "Undo" }
+                        Button { small: true, disabled: redo.read().is_empty(), onclick: move |_| act.call(Act::Step(false)), "Redo" }
+                    }
+                    span { class: "gap" }
+                    Button { small: true, onclick: move |_| js("zoom", &[(1.0 / 1.4).into()]), "−" }
+                    Button { small: true, onclick: move |_| js("fit", &[]), "Fit" }
+                    Button { small: true, onclick: move |_| js("zoom", &[1.4.into()]), "+" }
+                }
+                },
             if let SaveState::Failed(message) = marks.status() {
                 Banner { tone: Tone::Bad, message }
-            }
-            div { class: "sh-tools", style: if making.read().is_some() { "visibility: hidden" },
-                Button { small: true, primary: shown_with == Tool::Select, onclick: move |_| tool.set(Tool::Select), "Select" }
-                if can_work {
-                    for kind in Tool::DRAWING {
-                        Button { key: "{kind:?}", small: true, primary: shown_with == Tool::Draw(kind),
-                            onclick: move |_| { picked.set(None); tool.set(Tool::Draw(kind)); }, {kind.label()} }
-                    }
-                    span { class: "gap" }
-                    for (hex, name) in COLORS {
-                        button { key: "{hex}", r#type: "button", class: if color() == hex { "sh-dot on" } else { "sh-dot" }, style: "background:{hex}", title: name, "aria-label": name,
-                            onclick: move |_| color.set(hex.to_string()) }
-                    }
-                    span { class: "gap" }
-                    Button { small: true, disabled: undo.read().is_empty(), onclick: move |_| act.call(Act::Step(true)), "Undo" }
-                    Button { small: true, disabled: redo.read().is_empty(), onclick: move |_| act.call(Act::Step(false)), "Redo" }
-                }
-                span { class: "grow" }
-                Button { small: true, onclick: move |_| js("zoom", &[(1.0 / 1.4).into()]), "−" }
-                Button { small: true, onclick: move |_| js("fit", &[]), "Fit" }
-                Button { small: true, onclick: move |_| js("zoom", &[1.4.into()]), "+" }
             }
             OthersBar { together }
             div { class: "sh-stage",

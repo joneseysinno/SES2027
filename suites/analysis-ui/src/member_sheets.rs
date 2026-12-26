@@ -164,7 +164,7 @@ fn MemberSheets(project: String) -> Element {
                     Pod { title: "Sheets", collapsible: true, stack: true,
                         note: summary,
                         commands: rsx! {
-                            Button { primary: true, disabled: settled || action.busy(), busy: action.busy(),
+                            Button { primary: true, icon: "check", disabled: settled || action.busy(), busy: action.busy(),
                                 onclick: make,
                                 if settled { "Sheets are up to date" } else { "Make sheets" }
                             }

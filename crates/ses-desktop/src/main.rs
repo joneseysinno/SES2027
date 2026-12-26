@@ -3,6 +3,7 @@ mod corner;
 mod departments;
 mod home;
 mod login;
+mod look;
 mod people;
 mod project_tree;
 mod routes;
@@ -86,6 +87,7 @@ fn App() -> Element {
     });
     let mut auth = use_context_provider(|| Signal::new(AuthState::Starting));
     title_bar::provide();
+    look::as_last_time();
 
     // On launch: debug builds auto-sign in (no login UI). Release uses vault / login.
     use_future({
@@ -198,7 +200,10 @@ fn SignedIn(principal: Principal) -> Element {
     // Files open in Word or CAD are watched on every page (ADR 0225).
     suite_library_ui::provide_editing();
     corner::provide(principal);
-    rsx! { Router::<Route> {} }
+    rsx! {
+        look::FollowLook {}
+        Router::<Route> {}
+    }
 }
 
 /// Closing the window must not lose an edit made in the last half second.

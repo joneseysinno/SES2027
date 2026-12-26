@@ -78,6 +78,7 @@ pub(crate) fn WindowRoot(p: WindowRootProps) -> Element {
     use_context_provider(|| p.api.clone());
     use_context_provider(|| p.principal.clone());
     ses_ui::provide_directory();
+    crate::look::as_last_time();
     let docs = ses_ui::provide_doc_store();
     crate::save_before_closing(docs.clone(), None);
     // Close with the main window (or on sign-out), after sending the edits.
@@ -99,6 +100,7 @@ pub(crate) fn WindowRoot(p: WindowRootProps) -> Element {
     let body = p.req.body.clone();
     rsx! {
         style { "{ses_ui::CSS}" }
+        crate::look::FollowLook {}
         {body()}
     }
 }

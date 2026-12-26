@@ -347,6 +347,11 @@ pub trait GraphSource: Send + Sync {
     }
     /// Its part of `project`'s graph, as `p` may see it.
     fn part(&self, p: &Principal, project: NodeRef) -> SesResult<GraphPart>;
+    /// Its nodes' links to the project itself. The editor shows one project,
+    /// so it leaves them out; [`Around`] tells them (ADR 0228).
+    fn on_project(&self, _p: &Principal, _project: NodeRef) -> SesResult<Vec<Edge>> {
+        Ok(Vec::new())
+    }
     /// What is inside `node` when a person looks into it or opens it (a
     /// calculation's page: pods, values, compute nodes; ADR 0100). Only
     /// asked for the card being looked into and the open cards, so a

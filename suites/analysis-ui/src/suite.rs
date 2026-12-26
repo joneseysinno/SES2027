@@ -171,7 +171,7 @@ fn AnalysisSuite(selection: Selection) -> Element {
     };
 
     rsx! {
-        Suite { drawn: true, rail: true, docked: selection == Selection::None,
+        Suite { rail: true, docked: selection == Selection::None,
             ribbon: rsx! {
                 Ribbon {
                     RibbonGroup { label: "Codes".to_string(),

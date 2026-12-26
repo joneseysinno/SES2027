@@ -88,7 +88,7 @@ fn ProjectView(id: ReadSignal<String>, part: Part) -> Element {
                     commands: rsx! {
                         if can_manage {
                             Commands {
-                                Button { busy: action.busy(),
+                                Button { icon: if closed { "history" } else { "archive" }, busy: action.busy(),
                                     onclick: {
                                         let api = api.clone();
                                         let pid = project.id;

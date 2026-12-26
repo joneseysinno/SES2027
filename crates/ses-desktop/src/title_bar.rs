@@ -23,13 +23,16 @@ pub struct Bar {
     pub open: Signal<Option<Open>>,
     /// Closing that sends unsaved edits first, while someone is signed in.
     pub close: Signal<Option<Callback<()>>>,
+    /// Changing between light and dark, while someone is signed in.
+    pub flip: Signal<Option<Callback<()>>>,
 }
 
 /// Called once by the app's root, above sign-in.
 pub fn provide() -> Bar {
     let open = use_signal(|| None);
     let close = use_signal(|| None);
-    use_context_provider(|| Bar { open, close })
+    let flip = use_signal(|| None);
+    use_context_provider(|| Bar { open, close, flip })
 }
 
 #[component]
@@ -94,6 +97,14 @@ pub fn TitleBar() -> Element {
             div { class: "title-buttons",
                 onmousedown: move |e| e.stop_propagation(),
                 ondoubleclick: move |e| e.stop_propagation(),
+                if let Some(flip) = (bar.flip)() {
+                    // `ses.css` shows the one of the two there is to go to.
+                    button { class: "title-look", title: "Light or dark", aria_label: "Light or dark",
+                        onclick: move |_| flip.call(()),
+                        span { class: "to-light", ses_ui::Icon { name: "sun", size: 16 } }
+                        span { class: "to-dark", ses_ui::Icon { name: "moon", size: 16 } }
+                    }
+                }
                 button { title: "Minimize", aria_label: "Minimize",
                     onclick: { let w = window.clone(); move |_| w.set_minimized(true) },
                     Mark { d: "M0 5.5h10" }

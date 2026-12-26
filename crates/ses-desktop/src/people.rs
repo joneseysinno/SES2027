@@ -36,7 +36,7 @@ fn PeopleList() -> Element {
             subtitle: "Who can sign in, and what they can do".to_string(),
             commands: rsx! {
                 Commands {
-                    Button { primary: true, onclick: move |_| adding.toggle(),
+                    Button { primary: true, icon: if adding() { "close" } else { "plus" }, onclick: move |_| adding.toggle(),
                         if adding() { "Cancel" } else { "Add person" }
                     }
                 }

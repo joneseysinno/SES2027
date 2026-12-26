@@ -296,6 +296,7 @@ fn prefs_are_a_cbor_node_linked_to_the_person_and_survive_a_restart() {
         assert_eq!(auth.prefs(person).unwrap(), Prefs::default(), "nothing saved yet");
         let want = Prefs {
             hidden_home_dashboards: vec!["invoices".into()],
+            look: ses_ports::auth::Look::Light,
             version: 0,
         };
         let saved = auth
@@ -354,7 +355,7 @@ fn a_pay_rate_is_its_owners_alone_and_keeps_their_other_prefs() {
     let pay = |cents| PayRate { hourly: Some(Decimal::new(cents, 2)) };
 
     assert_eq!(auth.pay_rate(sam).unwrap(), PayRate::default());
-    let prefs = Prefs { hidden_home_dashboards: vec!["invoices".into()], version: 0 };
+    let prefs = Prefs { hidden_home_dashboards: vec!["invoices".into()], ..Prefs::default() };
     auth.set_prefs(sam, prefs, ExpectVersion { version: Some(0) }).unwrap();
     assert_eq!(auth.set_pay_rate(sam, pay(8550)).unwrap(), pay(8550));
 

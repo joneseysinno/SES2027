@@ -277,26 +277,26 @@ pub fn short(v: &ScanViewDto) -> String {
 }
 
 pub const CSS: &str = r#"
-.ck-save { position: absolute; right: 62px; top: 10px; height: 40px; z-index: 6; display: flex; align-items: center; color: #e9eef5; font-size: 13px; }
+.ck-save { position: absolute; right: 62px; top: 10px; height: 40px; z-index: 6; display: flex; align-items: center; color: var(--text); font-size: 13px; }
 #ck-paper { position: absolute; inset: 0; z-index: 2; visibility: hidden; }
 #ck-paper .sc-draw { position: absolute; inset: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 #ck-paper .sc-left-count { display: none; }
-.ck-save button { min-height: 32px; border-radius: 9px; border: 1px solid rgba(255,255,255,.16); background: rgba(24,28,35,.8); color: inherit; box-shadow: none; }
-.dw3:has(#ck-paper) :is(.dk-dock .dk-cmd, .dk-rail button, .dk-who):not(.on) { background: rgba(24,28,35,.86); }
-.dk-box .btn:not(.primary), .dk-box .eng-info, .sc-doing .btn:not(.primary) { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.18); color: inherit; }
-.dk-box .btn:not(.primary):hover { background: rgba(255,255,255,.16); }
-.dw3:has(#ck-paper) :is(.dk-top button, .dk-top .name) { background: rgba(24,28,35,.86); opacity: 1; }
+.ck-save button { min-height: 32px; border-radius: 9px; border: 1px solid var(--raise-more); background: var(--dock); color: inherit; box-shadow: none; }
+.dw3:has(#ck-paper) :is(.dk-dock .dk-cmd, .dk-rail button, .dk-who):not(.on) { background: var(--dock); }
+.dk-box .btn:not(.primary), .dk-box .eng-info, .sc-doing .btn:not(.primary) { background: var(--raise); border-color: var(--raise-line); color: inherit; }
+.dk-box .btn:not(.primary):hover { background: var(--raise-more); }
+.dw3:has(#ck-paper) :is(.dk-top button, .dk-top .name) { background: var(--dock); opacity: 1; }
 .dw3:has(#ck-paper) .dk-top .name { padding: 9px 12px; border-radius: 12px; }
 .dw3:has([data-check]) .dw3-status, .dw3:has([data-check]) .dw3-chip, .ck-save .save-status.ok { display: none; }
 .dk-sheet.ck-add { z-index: 7; }
 #ck-paper svg { touch-action: none; }
-.dk-follow.ck-bar { border-color: rgba(240,181,69,.55); }
+.dk-follow.ck-bar { border-color: var(--hot-line); }
 .dk-follow.ck-bar .what { flex-basis: 250px; }
-.dk-follow > button.done { background: var(--hot); color: #17191d; font-weight: 600; padding: 0 16px; }
-.dk-follow > button.done:not(:disabled):hover { background: #ffc964; }
-.dw3-full .sc-doing { position: absolute; left: 50%; top: 122px; transform: translateX(-50%); z-index: 5; margin: 0; width: max-content; max-width: min(620px, calc(100% - 24px)); padding: 8px 12px; border-radius: 12px; background: rgba(24,28,35,.93); border: 1px solid var(--edge); font-size: 13px; }
-.dw3-full .sc-doing input { background: #12151a; color: #e9eef5; border: 1px solid rgba(255,255,255,.2); border-radius: 6px; }
-.dw3-full .sc-shape, .dw3-full .sc-learnt.differs { color: #ffcf8a; }
+.dk-follow > button.done { background: var(--hot); color: var(--on-hot); font-weight: 600; padding: 0 16px; }
+.dk-follow > button.done:not(:disabled):hover { background: var(--hot-hover); }
+.dw3-full .sc-doing { position: absolute; left: 50%; top: 122px; transform: translateX(-50%); z-index: 5; margin: 0; width: max-content; max-width: min(620px, calc(100% - 24px)); padding: 8px 12px; border-radius: 12px; background: var(--dock); border: 1px solid var(--edge); font-size: 13px; }
+.dw3-full .sc-doing input { background: var(--field); color: var(--text); border: 1px solid var(--input-line); border-radius: 6px; }
+.dw3-full .sc-shape, .dw3-full .sc-learnt.differs { color: var(--warn); }
 .dk-box .sc-learn { border: 0; padding: 0; margin: 4px 0; } .dk-box .sc-learn .chip { background: none; color: inherit; }
 .dk-box .sc-left-list, .dk-box .sc-props, .dk-box .sc-tools { font-size: 13px; padding-left: 0; padding-right: 0; }
 .dk-box .sc-prop { grid-template-columns: minmax(0, 1fr); gap: 1px; } .dk-box .sc-src { justify-self: end; padding: 1px 8px; }
@@ -304,17 +304,17 @@ pub const CSS: &str = r#"
 .dk-box .sc-mini { grid-template-columns: 56px minmax(0, 1fr) 40px; padding: 6px 0; }
 .dk-box .sc-learn-row select { max-width: 100%; }
 .ck-acts { display: grid; gap: 6px; }
-.ck-acts > * { width: 100%; box-sizing: border-box; min-height: 36px; display: flex; align-items: center; justify-content: flex-start; text-align: left; gap: 6px; padding: 6px 12px; border-radius: 9px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.06); color: inherit; font: inherit; cursor: pointer; }
-.ck-acts > *:hover { background: rgba(255,255,255,.13); }
+.ck-acts > * { width: 100%; box-sizing: border-box; min-height: 36px; display: flex; align-items: center; justify-content: flex-start; text-align: left; gap: 6px; padding: 6px 12px; border-radius: 9px; border: 1px solid var(--raise-more); background: rgba(255,255,255,.06); color: inherit; font: inherit; cursor: pointer; }
+.ck-acts > *:hover { background: var(--raise-more); }
 .ck-acts > :disabled { opacity: .4; cursor: default; }
-.ck-flat { position: absolute; inset: 58px 12px 12px; z-index: 20; overflow: auto; padding: 12px; border-radius: 14px; background: #fff; color: #1d2530; --view-h: calc(100vh - 60px); }
+.ck-flat { position: absolute; inset: 58px 12px 12px; z-index: 20; overflow: auto; padding: 12px; border-radius: 14px; background: var(--bg); color: var(--text); --view-h: calc(100vh - 60px); }
 .dk-sheet .sc-palette { display: block; padding: 0 14px 12px; }
 .dk-sheet .sc-palette > b { display: none; }
 .dk-sheet .sc-palette .grp { display: flex; gap: 6px; margin-top: 10px; }
 .dk-sheet .sc-palette .grp > .muted { flex: 0 0 86px; font-size: 13px; color: var(--soft); }
-.dk-sheet .dw-chip { font-size: 13px; padding: 7px 12px; border-radius: 9px; color: #e9eef5; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.16); }
-.dk-sheet .dw-chip:hover { background: rgba(255,255,255,.16); }
-.dk-sheet .dw-chip.on { background: var(--hot); border-color: var(--hot); color: #17191d; }
+.dk-sheet .dw-chip { font-size: 13px; padding: 7px 12px; border-radius: 9px; color: var(--text); background: var(--raise); border-color: var(--raise-more); }
+.dk-sheet .dw-chip:hover { background: var(--raise-more); }
+.dk-sheet .dw-chip.on { background: var(--hot); border-color: var(--hot); color: var(--on-hot); }
 @media (max-width: 839px) { .dk-follow.ck-bar .what > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .dw3-full .sc-doing { width: calc(100% - 16px); max-width: none; box-sizing: border-box; } .dk-follow > button.done { padding: 0 10px; } }
 @media (max-width: 599px) { .dk-sheet .sc-palette .grp > .muted { flex-basis: 100%; } .ck-flat { inset: 56px 0 0; border-radius: 14px 14px 0 0; } }
 "#;

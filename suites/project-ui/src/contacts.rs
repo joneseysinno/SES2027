@@ -95,14 +95,14 @@ pub fn ContactsPage() -> Element {
             commands: rsx! {
                 Commands {
                     if editable {
-                        Button { primary: true, onclick: move |_| adding.toggle(),
+                        Button { primary: true, icon: if adding() { "close" } else { "plus" }, onclick: move |_| adding.toggle(),
                             if adding() { "Cancel" } else { "New contact" }
                         }
-                        Button { onclick: move |_| { nav.push("/contacts/import"); },
+                        Button { icon: "import", onclick: move |_| { nav.push("/contacts/import"); },
                             "Import from Excel"
                         }
                     }
-                    Button { ghost: true, busy: export.busy(),
+                    Button { icon: "export", busy: export.busy(),
                         onclick: move |_| {
                             if let Some(Ok(all)) = &*list.read() {
                                 let csv = sheet::contacts_csv(all.iter().map(|c| &c.info));
@@ -252,11 +252,11 @@ pub fn ContactPage(id: ReadSignal<String>) -> Element {
                     commands: rsx! {
                         Commands {
                             if me.can_create_projects() {
-                                Button { primary: true, onclick: move |_| starting.toggle(),
+                                Button { primary: true, icon: if starting() { "close" } else { "folder" }, onclick: move |_| starting.toggle(),
                                     if starting() { "Cancel" } else { "Start a project" }
                                 }
                             }
-                            Button { ghost: true, onclick: move |_| { nav.push("/contacts"); }, "All contacts" }
+                            Button { icon: "people", onclick: move |_| { nav.push("/contacts"); }, "All contacts" }
                         }
                     },
                     notices: rsx! { {action.error()} },

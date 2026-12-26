@@ -130,6 +130,7 @@ pub fn Shell() -> Element {
                 suite_library_ui::EditingBar {}
                 Outlet::<Route> {}
             }
+            ses_ui::Deck {}
         }
     }
 }

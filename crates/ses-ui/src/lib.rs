@@ -25,6 +25,7 @@ mod gallery;
 mod icons;
 pub mod kept;
 mod layout;
+mod pick;
 mod scope;
 pub mod time;
 mod tree;
@@ -55,10 +56,11 @@ pub use fields::{
 pub use gallery::UiGallery;
 pub use icons::Icon;
 pub use layout::{
-    Button, Commands, Fields, Inputs, MenuBar, Page, Pod, Ribbon, RibbonButton, RibbonGroup, RibbonLink,
+    Button, Commands, Deck, Fields, Inputs, MenuBar, Page, Pod, Ribbon, RibbonButton, RibbonGroup, RibbonLink,
     RibbonMenu, RibbonMenuItem, Row, Stage, Suite, Table, Wide, bump_generation, button_class,
     use_page_generation, use_sheet,
 };
+pub use pick::{Pick, provide_pick, use_pick, use_picked};
 pub use scope::{
     is_active_path, project_path, provide_project_scope, scoped_path, use_project_scope,
     use_route_path,

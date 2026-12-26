@@ -3,6 +3,7 @@
 mod editing;
 mod editions;
 mod files;
+mod frame;
 mod inside;
 mod pick;
 mod library;
@@ -14,6 +15,7 @@ mod uploads;
 
 pub use editing::{EditingBar, provide_editing};
 pub use files::ProjectFilesPage;
+pub use frame::FilesFrame;
 pub use library::LibraryPage;
 pub use outbox::provide_outbox;
 pub use sheet::SheetPage;
