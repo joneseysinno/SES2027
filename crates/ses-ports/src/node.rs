@@ -443,7 +443,7 @@ pub mod spaces {
     // An assembly a person made of drawn things, pulled pieces and other
     // assemblies, to any depth (ADR 0188). `draft.drawn_assembly_of`
     // (assembly, project); `draft.in_assembly` (thing, assembly), at most one for each
-    // thing. Allocated. Next free id: 93.
+    // thing. Allocated. Next free id: 95.
     pub const DRAWN_ASSEMBLY: SpaceDecl = SpaceDecl::new(87, "drawn_assembly");
 
     // The key the file store seals files with, in an encrypted ledger
@@ -469,6 +469,16 @@ pub mod spaces {
     // A file someone offers to the shared library, and what a keeper
     // answered (ADR 0203). Allocated.
     pub const LIBRARY_OFFER: SpaceDecl = SpaceDecl::new(92, "library_offer");
+
+    // What the office starts every new project with (ADR 0222): its usual
+    // materials. Office wide, one node, id 1. Owned by the analysis suite.
+    // Do not `alloc_node`.
+    pub const OFFICE_DEFAULTS: SpaceDecl = SpaceDecl::new(93, "office_defaults");
+
+    // A copy of the office's defaults as they were when a project was made,
+    // so a later change never reaches it (ADR 0222). `office.start` (start,
+    // project). Allocated with the project, and never written again.
+    pub const OFFICE_START: SpaceDecl = SpaceDecl::new(95, "office_start");
 
     // An engineering symbol someone made (ADR 0220). The screen picks the
     // random id. `symbol.by` and `symbol.last` (symbol, person), and `symbol.for` (symbol,

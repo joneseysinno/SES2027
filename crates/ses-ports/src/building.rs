@@ -34,6 +34,19 @@ pub trait BuildingSource: Send + Sync {
     fn surface_loads(&self, _project: NodeRef) -> SesResult<Vec<SurfaceLoads>> {
         Ok(Vec::new())
     }
+
+    /// The wood the project is framed with, as `ses_wood::WoodStock` JSON
+    /// (ADR 0222), or `None` for what SES starts with.
+    fn wood(&self, _project: NodeRef) -> SesResult<Option<serde_json::Value>> {
+        Ok(None)
+    }
+
+    /// The deflection limits, spacings and dead loads its sheets start
+    /// with, as `ses_wood::SheetStarts` JSON (ADR 0221), or `None` for what
+    /// SES starts with.
+    fn sheet_starts(&self, _project: NodeRef) -> SesResult<Option<serde_json::Value>> {
+        Ok(None)
+    }
 }
 
 /// No building anywhere (tests, or a server without the analysis suite).

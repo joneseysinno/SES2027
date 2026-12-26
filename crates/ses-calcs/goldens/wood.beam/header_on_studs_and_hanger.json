@@ -1,6 +1,6 @@
 {
   "method": "wood.beam",
-  "version": "7.0.0",
+  "version": "7.1.0",
   "input": {
     "asce7": "asce-7-22",
     "bottom_unbraced_ft": null,
@@ -130,7 +130,8 @@
     "total_limit": 240.0,
     "unbraced_ft": 0.0,
     "wet": false,
-    "width_in": 3.5
+    "width_in": 3.5,
+    "wood_from": "project"
   },
   "bound": {},
   "outcome": {

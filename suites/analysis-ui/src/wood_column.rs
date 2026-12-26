@@ -90,6 +90,7 @@ pub fn WoodColumnWorkbench(seed: Option<RunDto>) -> Element {
     }
 
     let asce7 = super::criteria_save::use_project_asce7();
+    super::criteria_save::use_project_wood(inp, generation, WoodColumnInput::with_stock);
     let preview = use_sheet(generation, move || check_and_optimize(&WoodColumnInput { asce7: asce7(), ..inp() }));
     // A sheet that follows takes the smallest that works (ADR 0180).
     {
@@ -97,7 +98,10 @@ pub fn WoodColumnWorkbench(seed: Option<RunDto>) -> Element {
         use_effect(move || {
             let Some(o) = preview().ok().and_then(|r| r.optimized) else { return };
             let now = inp.peek().clone();
-            if now.follow && save.locked().is_empty() && now.pick() != o.pick {
+            // Worked out before the project's wood reached the sheet: wait
+            // for the next answer.
+            let same_wood = (o.pick.species, o.pick.grade) == (now.species, now.grade);
+            if now.follow && same_wood && save.locked().is_empty() && now.pick() != o.pick {
                 inp.set(now.with_pick(&o.pick));
             }
         });

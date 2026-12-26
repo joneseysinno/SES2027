@@ -207,6 +207,7 @@ pub fn BuildingCriteriaWorkbench() -> Element {
     let risk = c.site.risk_category;
 
     let lit: Lit = use_signal(|| None);
+    let office = super::office::use_office_defaults().and_then(|d| d.get()).map(|d| d.defaults);
     let pictures = |group: &str| building_pictures(&c, group);
 
     let doc = super::report::SheetDoc::criteria(ses_criteria::BUILDING_CRITERIA_ID, &save.criteria(), &ses_ui::use_principal().name);
@@ -259,14 +260,59 @@ pub fn BuildingCriteriaWorkbench() -> Element {
                 }
             }
             Pod { collapsible: true, stack: true, title: "Materials (shared with every calculator)",
+                Commands {
+                    if office.as_ref().is_some_and(|o| !o.are_in(&c)) {
+                        Button {
+                            onclick: move |_| {
+                                if let Some(o) = &office {
+                                    save.edit(|cr| o.put(cr));
+                                    bump_generation(generation);
+                                }
+                            },
+                            "Take the office's values"
+                        }
+                    }
+                    Button { onclick: move |_| { navigator().push(super::office::PATH); }, "Office defaults" }
+                }
                 Pictured { views: pictures("materials"), lit,
                     Inputs {
+                        for b in super::office::wood_boxes() {
+                            At { key: "{b.field}", path: p::wood(b.field), lit,
+                                EngineerInput {
+                                    label: b.label,
+                                    choice: Some((b.now)(&c.materials.wood)),
+                                    choices: b.options.clone(),
+                                    summary: "{b.summary} Changing it checks every sheet that follows the project's wood again.",
+                                    refs: vec![b.cite.clone()],
+                                    uses: save.uses_choice(&p::wood(b.field), &b.options),
+                                    on_choice: move |v: String| {
+                                        save.edit(|cr| (b.put)(&mut cr.materials.wood, &v));
+                                        bump_generation(generation);
+                                    },
+                                }
+                            }
+                        }
                         At { path: p::FC, lit, EngineerInput { label: "Concrete f′c", uses: save.uses("/materials/concrete_fc_psi"), unit: "psi", value: Some(c.materials.concrete_fc_psi),
-                                summary: "Office default 2500 psi for everything unless the project calls for more.",
+                                summary: "The project's own, from the office's default until it is changed here.",
                                 on_value: strength(|cr, v| cr.materials.concrete_fc_psi = v) } }
                         At { path: p::FY, lit, EngineerInput { label: "Reinforcement fy", uses: save.uses("/materials/rebar_fy_psi"), unit: "psi", value: Some(c.materials.rebar_fy_psi),
                                 on_value: strength(|cr, v| cr.materials.rebar_fy_psi = v) } }
                     }
+                }
+            }
+            Pod { collapsible: true, stack: true, title: "What a new sheet starts with",
+                p { class: "muted", "From the office's defaults until it is changed here. Written once, when a sheet is made: changing it never moves a sheet that exists." }
+                if let Some(why) = c.sheet_starts.problem() {
+                    Banner { tone: Tone::Bad, message: format!("{why} Until then a new sheet starts with what SES ships with.") }
+                }
+                super::office::StartBoxes {
+                    starts: c.sheet_starts.clone(),
+                    on_change: move |s: ses_wood::SheetStarts| {
+                        save.edit(|cr| cr.sheet_starts = s);
+                        bump_generation(generation);
+                    },
+                    on_typed: move |s: ses_wood::SheetStarts| save.edit(|cr| cr.sheet_starts = s),
+                    on_done: move |_| save.save_now(),
                 }
             }
             Pod { collapsible: true, stack: true, title: "Geometry",

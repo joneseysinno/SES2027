@@ -337,6 +337,7 @@ fn member() -> Vec<InputSpec> {
             .example("2x10 for a 14 ft rafter in snow country.")
             .code(nds("Table 1B", "Section properties of standard dressed lumber"))
             .when(sized().and(When::is("/kept", &[json!(true)]))),
+        crate::wood_from(g).when(kind_is(&["rafter", "jack"])),
         choice("/species", "Species", g, &ses_wood::lumber::species_choices())
             .help("Picks the row of the NDS Supplement table.")
             .example("Douglas Fir-Larch for most rafters in the West.")

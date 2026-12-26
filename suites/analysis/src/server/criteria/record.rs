@@ -47,6 +47,8 @@ pub(super) struct Sheet {
     #[serde(default)]
     adoption: ses_criteria::Adoption,
     #[serde(default)]
+    sheet_starts: ses_wood::SheetStarts,
+    #[serde(default)]
     soil: ses_criteria::SoilCriteria,
     #[serde(default)]
     rain_ice: ses_criteria::RainIceCriteria,
@@ -82,6 +84,7 @@ impl CriteriaBody {
                 snow: r.snow.clone(),
                 materials: r.materials.clone(),
                 adoption: r.adoption,
+                sheet_starts: r.sheet_starts.clone(),
                 soil: r.soil.clone(),
                 rain_ice: r.rain_ice.clone(),
                 // The story table is graph nodes (`stories`), not record fields.
@@ -108,6 +111,7 @@ impl CriteriaBody {
             snow: s.snow,
             materials: s.materials,
             adoption: s.adoption,
+            sheet_starts: s.sheet_starts,
             soil: s.soil,
             rain_ice: s.rain_ice,
             seismic_building: s.seismic_building,

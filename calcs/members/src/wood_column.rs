@@ -87,7 +87,8 @@ impl Method for WoodColumnCalc {
         // combination for its duration, not the heaviest; uplift adds the
         // wind's bending; the post base and the nailing are chosen
         // (ADR 0157).
-        MethodVersion::new(4, 0, 0)
+        // 4.1.0 (2026-12-26): the lumber may follow the project's (ADR 0222).
+        MethodVersion::new(4, 1, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -118,6 +119,11 @@ impl Method for WoodColumnCalc {
             return ses_calc::loads::put_drawn(input, "/areas", value);
         }
         ses_calc::schema::set(input, path, value)
+    }
+
+    /// The project's wood, on a sheet that follows it (ADR 0222).
+    fn from_project(&self, inputs: Inputs<'_>) -> Option<Value> {
+        crate::with_project_stock(&inputs, WoodColumnInput::with_stock)
     }
 
     /// A sheet that follows takes the smallest post that works (ADR 0180).
@@ -161,6 +167,11 @@ impl Method for WoodColumnCalc {
         ses_calc::pick_fields(input, &used(input))
     }
 
+    /// An option in other wood than the project's keeps its wood.
+    fn with_choice(&self, input: &Value, choice: &Value) -> Value {
+        crate::hold_wood(input, crate::put_choice(CHOICE, input, choice), choice, &["/species", "/grading", "/grade", "/msr"])
+    }
+
     fn chosen_label(&self, _input: &Value, outcome: &Outcome) -> Option<String> {
         outcome.result.pointer("/section/label").and_then(Value::as_str).map(str::to_string)
     }
@@ -184,6 +195,7 @@ impl Method for WoodColumnCalc {
     fn edit(&self, input: &mut Value, path: &str, value: Value) {
         ses_calc::schema::set(input, path, value.clone());
         crate::keep_typed(input, path, CHOICE);
+        crate::own_wood(input, path);
         if path == "/kind" {
             match value.as_str() {
                 Some("glulam") => {
@@ -247,6 +259,9 @@ fn with_project(inputs: &Inputs<'_>) -> Result<WoodColumnInput, CalcError> {
     let mut input: WoodColumnInput = inputs.parse()?;
     if let Some(k) = ses_criteria::bound_asce7(inputs) {
         input.asce7 = k;
+    }
+    if let Some(w) = crate::project_stock(inputs) {
+        input = input.with_stock(&w);
     }
     refresh(&mut input.areas, inputs);
     refresh(&mut input.axial, inputs);

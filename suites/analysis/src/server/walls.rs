@@ -103,7 +103,7 @@ impl WallChecks for AnalysisService {
     }
 
     fn start(&self, p: &Principal, project: NodeRef, wall: NodeRef, name: &str) -> SesResult<NodeRef> {
-        let blank = WoodShearwallInput { wind_lb: 0.0, seismic_lb: 0.0, dead_plf: 0.0, ..WoodShearwallInput::default() };
+        let blank = WoodShearwallInput { wind_lb: 0.0, seismic_lb: 0.0, dead_plf: 0.0, ..self.load_criteria(project)?.sheet_starts.in_force().shearwall(&WoodShearwallInput::default()) };
         let input = serde_json::to_value(blank).map_err(|e| SesError::Internal(e.to_string()))?;
         // Walls mostly share a name; their sheets must not.
         let name: String = format!("Shear wall: {name}").chars().take(110).collect();

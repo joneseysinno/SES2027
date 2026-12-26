@@ -20,6 +20,7 @@ use crate::beam::{
 use crate::joist::{IJoist, ijoist, ijoists};
 use crate::lumber::{Grade, Grading, Species};
 use crate::section::Nominal;
+use crate::stock::WoodStock;
 
 /// The spacings floor panels are made for, in.
 pub const SPACINGS: [f64; 4] = [12.0, 16.0, 19.2, 24.0];
@@ -106,6 +107,23 @@ impl Default for FloorJoistInput {
 }
 
 impl FloorJoistInput {
+    /// The sheet with its project's lumber, unless the lumber is its own.
+    /// An LVL or LSL joist is a joist product, not the project's beam LVL.
+    pub fn with_stock(&self, w: &WoodStock) -> Self {
+        let mut i = self.clone();
+        if i.beam.wood_from.follows() {
+            i.beam.species = w.species;
+            i.beam.grading = Grading::Visual;
+            i.beam.grade = w.grade;
+        }
+        i
+    }
+
+    /// What its sizing table tries until the engineer ticks families.
+    pub fn usual_tries(&self) -> Vec<JoistTry> {
+        if self.beam.wood_from.follows() { JoistTry::of(self.beam.species, self.beam.grade) } else { JoistTry::defaults() }
+    }
+
     pub fn spacing(&self) -> f64 {
         self.beam.spacing_in.unwrap_or(0.0)
     }
@@ -493,7 +511,12 @@ impl JoistTry {
 
     /// What a new sheet sizes: yard lumber first, then the engineered ones.
     pub fn defaults() -> Vec<Self> {
-        let mut out = vec![Self::sawn(Species::DougFirLarch, Grade::No2), Self::IJoist];
+        Self::of(Species::DougFirLarch, Grade::No2)
+    }
+
+    /// The same with a project's lumber.
+    pub fn of(species: Species, grade: Grade) -> Vec<Self> {
+        let mut out = vec![Self::sawn(species, grade), Self::IJoist];
         out.extend(products::first_of("LSL").map(|p| Self::Scl { scl: p.key.clone() }));
         out
     }

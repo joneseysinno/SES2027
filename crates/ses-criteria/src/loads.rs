@@ -269,6 +269,9 @@ pub struct MaterialCriteria {
     /// presumptive value (clay and silt); use the geotech report when there is one.
     #[serde(default = "q_default")]
     pub soil_bearing_psf: f64,
+    /// Sawn lumber, glulam and LVL the member sheets take (ADR 0222).
+    #[serde(default)]
+    pub wood: ses_wood::WoodStock,
 }
 
 fn fc_default() -> f64 {
@@ -287,6 +290,7 @@ impl Default for MaterialCriteria {
             concrete_fc_psi: fc_default(),
             rebar_fy_psi: fy_default(),
             soil_bearing_psf: q_default(),
+            wood: Default::default(),
         }
     }
 }

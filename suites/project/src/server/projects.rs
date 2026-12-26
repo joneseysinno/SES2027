@@ -117,6 +117,7 @@ impl ProjectService {
             link(refs::CREATED_BY, "project", id, "person", p.person),
         ];
         ops.extend(remember);
+        ops.extend(ses_ports::office::start_ops(self.graph.as_ref(), id)?);
         self.graph.apply(ops)?;
         self.note(
             id,

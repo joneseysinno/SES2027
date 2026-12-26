@@ -1,6 +1,6 @@
 {
   "method": "wood.roof_framing",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "input": {
     "asce7": "asce-7-22",
     "attic_dead_psf": 0.0,
@@ -63,7 +63,8 @@
     "wind_down_psf": null,
     "wind_up_overhang_psf": null,
     "wind_up_psf": 30.0,
-    "windward_psf": null
+    "windward_psf": null,
+    "wood_from": "project"
   },
   "bound": {},
   "outcome": {

@@ -1,6 +1,6 @@
 {
   "method": "wood.column",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "input": {
     "areas": [
       {
@@ -61,7 +61,8 @@
     "wet": false,
     "width_in": 5.25,
     "wind_psf": 0.0,
-    "wind_width_ft": 0.0
+    "wind_width_ft": 0.0,
+    "wood_from": "project"
   },
   "bound": {},
   "outcome": {
