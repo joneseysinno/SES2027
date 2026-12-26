@@ -19,7 +19,17 @@ const STEP_IN: f64 = 12.0;
 /// drawn from a set, what was checked there says whether it bears, outside
 /// or not.
 pub fn bearing_walls(sub: &Model, solved: &Solved, marked: &BTreeSet<ThingId>) -> BTreeSet<ThingId> {
-    let boxes: Vec<Option<[[f64; 3]; 2]>> = sub
+    let boxes = boxes(sub, solved);
+    let area = |t: &Thing| t.kind.as_str().starts_with("floor") || t.kind.as_str().starts_with("roof");
+    let loaded: BTreeSet<&ThingId> = sub.things.iter().filter(|t| area(t)).flat_map(|t| &t.rels).filter(|r| r.meaning == Meaning::BearsOn).map(|r| &r.to).collect();
+    let drawn = |i: usize, t: &Thing| if t.kind.as_str().starts_with("wall") { outside(&boxes, i) } else { loaded.contains(&t.id) };
+    let bears = |i: usize, t: &Thing| marked.contains(&t.id) || Said::of(t, SAID).map_or_else(|| drawn(i, t), |s| s.is("bearing"));
+    sub.things.iter().enumerate().filter(|(i, t)| boxes[*i].is_some() && bears(*i, t)).map(|(_, t)| t.id.clone()).collect()
+}
+
+/// Low and high corner of every wall, and `None` for the rest.
+fn boxes(sub: &Model, solved: &Solved) -> Vec<Option<[[f64; 3]; 2]>> {
+    sub
         .things
         .iter()
         .enumerate()
@@ -28,12 +38,13 @@ pub fn bearing_walls(sub: &Model, solved: &Solved, marked: &BTreeSet<ThingId>) -
             let (lo, hi) = world_box(pose, [0.0; 3], body.sizes().map(|l| l.quanta() as f64));
             any_wall(t).then_some([lo, hi])
         })
-        .collect();
-    let area = |t: &Thing| t.kind.as_str().starts_with("floor") || t.kind.as_str().starts_with("roof");
-    let loaded: BTreeSet<&ThingId> = sub.things.iter().filter(|t| area(t)).flat_map(|t| &t.rels).filter(|r| r.meaning == Meaning::BearsOn).map(|r| &r.to).collect();
-    let drawn = |i: usize, t: &Thing| if t.kind.as_str().starts_with("wall") { outside(&boxes, i) } else { loaded.contains(&t.id) };
-    let bears = |i: usize, t: &Thing| marked.contains(&t.id) || Said::of(t, SAID).map_or_else(|| drawn(i, t), |s| s.is("bearing"));
-    sub.things.iter().enumerate().filter(|(i, t)| boxes[*i].is_some() && bears(*i, t)).map(|(_, t)| t.id.clone()).collect()
+        .collect()
+}
+
+/// The framed walls that have the weather on one face.
+pub fn outside_walls(sub: &Model, solved: &Solved) -> BTreeSet<ThingId> {
+    let boxes = boxes(sub, solved);
+    sub.things.iter().enumerate().filter(|(i, t)| t.kind.as_str().starts_with("wall") && outside(&boxes, *i)).map(|(_, t)| t.id.clone()).collect()
 }
 
 /// Whether, off one face of wall `i`, at least half its length has no other
