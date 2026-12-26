@@ -16,6 +16,7 @@ mod routes;
 mod scan;
 mod service;
 mod several;
+mod shape;
 mod store;
 mod systems;
 mod takes;
@@ -29,6 +30,7 @@ mod legacy;
 
 pub use routes::router;
 pub use service::DraftService;
+pub use shape::DrawnShapes;
 pub use systems::DrawnSystems;
 pub use takedown::DrawnLoads;
 

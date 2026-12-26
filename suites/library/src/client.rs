@@ -73,6 +73,20 @@ pub fn marks(filing: impl Display, edition: Option<NodeRef>, page: u32) -> Strin
     edition.map_or(path.clone(), |e| format!("{path}?edition={e}"))
 }
 
+/// Say what this window shows and does: `Seat`, answered with `Taken`.
+pub fn live(filing: impl Display, edition: impl Display) -> String {
+    format!("{BASE}/files/{filing}/live/{edition}")
+}
+
+/// Everyone else on the set: `Live`. Held until something moves.
+pub fn hear_live(filing: impl Display, edition: impl Display, seat: u32, after: u64) -> String {
+    format!("{BASE}/files/{filing}/live/{edition}?seat={seat}&after={after}")
+}
+
+pub fn leave_live(filing: impl Display, edition: impl Display, seat: u32) -> String {
+    format!("{BASE}/files/{filing}/live/{edition}/{seat}")
+}
+
 pub fn mark_history(filing: impl Display, page: u32, mark: impl Display) -> String {
     format!("{BASE}/files/{filing}/marks/{page}/{mark}/history")
 }

@@ -20,6 +20,7 @@ mod groups;
 mod history;
 mod load_entry;
 mod member_sheets;
+mod model_sizes;
 mod options;
 mod page_save;
 mod print;

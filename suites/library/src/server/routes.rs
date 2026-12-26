@@ -18,6 +18,7 @@ use super::{Incoming, LibraryService};
 use super::store;
 use crate::MAX_DIRECT_BYTES;
 use crate::dto::*;
+use crate::live::{Live, Seat, Taken};
 use crate::markup::{Change, Changed, MarkVersion, PageMarks, ScalesDto, SheetScales};
 
 type S = State<Arc<LibraryService>>;
@@ -59,6 +60,8 @@ pub fn router(service: Arc<LibraryService>) -> Router {
             "/files/{id}",
             get(get_filing).patch(update_filing).delete(unfile),
         )
+        .route("/files/{id}/live/{edition}", get(hear_live).post(say_live))
+        .route("/files/{id}/live/{edition}/{seat}", axum::routing::delete(leave_live))
         .route("/files/{id}/editions", get(filing_editions).post(save_edition))
         .route("/files/{id}/edition", axum::routing::put(use_edition))
         .route("/files/{id}/offer", post(offer_filing))
@@ -521,6 +524,39 @@ async fn marks(
     Query(at): Query<AtEdition>,
 ) -> Result<Json<PageMarks>, SesError> {
     blocking(s, move |svc| svc.marks(&p, id, at.edition, page)).await
+}
+
+#[derive(Deserialize)]
+struct HearQuery {
+    seat: u32,
+    #[serde(default)]
+    after: u64,
+}
+
+/// Held until someone else on the set moves (ADR 0204).
+async fn hear_live(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, edition)): Path<(NodeRef, NodeRef)>,
+    Query(q): Query<HearQuery>,
+) -> Result<Json<Live>, SesError> {
+    let who = p.clone();
+    blocking_raw(s.clone(), move |svc| svc.may_hear(&who, id, edition)).await?;
+    Ok(Json(s.hear_live(&p, id, edition, q.seat, q.after).await))
+}
+
+async fn say_live(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, edition)): Path<(NodeRef, NodeRef)>,
+    Json(body): Json<Seat>,
+) -> Result<Json<Taken>, SesError> {
+    blocking(s, move |svc| svc.say_live(&p, id, edition, body)).await
+}
+
+async fn leave_live(State(s): S, Extension(p): Who, Path((id, edition, seat)): Path<(NodeRef, NodeRef, u32)>) -> StatusCode {
+    s.leave_live(&p, id, edition, seat);
+    StatusCode::NO_CONTENT
 }
 
 async fn mark_history(

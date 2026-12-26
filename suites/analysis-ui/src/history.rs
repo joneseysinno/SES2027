@@ -60,7 +60,7 @@ pub fn HistoryTree() -> Element {
     let open = try_use_context::<HistoryOpen>();
     let restore = try_use_context::<HistoryRestore>();
     let path = use_route_path();
-    let Some(HistoryOpen(open)) = open else {
+    let Some(HistoryOpen(mut open)) = open else {
         return rsx! {};
     };
     if !open() {
@@ -126,7 +126,11 @@ pub fn HistoryTree() -> Element {
 
     rsx! {
         div { class: "history-tree",
-            div { class: "history-tree-head", "History" }
+            div { class: "history-tree-head",
+                "History"
+                // The narrow layout lays this over the page (ADR 0219).
+                button { class: "history-close", r#type: "button", "aria-label": "Close history", onclick: move |_| open.set(false), "×" }
+            }
             TreeGroup { label: "Saves".to_string() }
             if !has_sheet {
                 TreeEmpty { message: "Open a sheet to see its saves" }

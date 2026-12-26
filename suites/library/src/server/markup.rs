@@ -13,7 +13,7 @@ use super::store;
 use crate::kinds;
 use crate::markup::*;
 
-const MAX_POINTS: usize = 5000;
+pub(super) const MAX_POINTS: usize = 5000;
 const MAX_WORDS: usize = 2000;
 const MAX_CHANGES: usize = 500;
 const MAX_VIEWS: usize = 60;
@@ -167,6 +167,14 @@ pub(super) fn register_documents(docs: &ses_ports::Documents) {
     });
 }
 
+pub(super) fn on_sheet(points: &[[f64; 2]]) -> bool {
+    points.iter().flatten().all(|v| v.is_finite() && v.abs() <= FAR)
+}
+
+pub(super) fn is_color(s: &str) -> bool {
+    s.strip_prefix('#').is_some_and(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 fn check(s: &Shape) -> Result<(), String> {
     let n = s.points.len();
     let fits = match s.kind {
@@ -177,14 +185,13 @@ fn check(s: &Shape) -> Result<(), String> {
     if !fits {
         return Err(format!("A {} cannot have {n} points", s.kind.label().to_lowercase()));
     }
-    if s.points.iter().flatten().any(|v| !v.is_finite() || v.abs() > FAR) {
+    if !on_sheet(&s.points) {
         return Err("The mark is off the sheet".into());
     }
     if s.text.chars().count() > MAX_WORDS {
         return Err(format!("A note can be at most {MAX_WORDS} characters"));
     }
-    let hex = s.color.strip_prefix('#').is_some_and(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()));
-    if !hex {
+    if !is_color(&s.color) {
         return Err("That is not a color".into());
     }
     if !(0.1..=100.0).contains(&s.width) {
@@ -196,7 +203,7 @@ fn check(s: &Shape) -> Result<(), String> {
 impl LibraryService {
     /// Whether the caller may draw on this filing; an error when they may
     /// not even see it.
-    fn may_draw(&self, p: &Principal, filing: NodeRef, page: u32) -> SesResult<bool> {
+    pub(super) fn may_draw(&self, p: &Principal, filing: NodeRef, page: u32) -> SesResult<bool> {
         if !(1..=MAX_PAGES).contains(&page) {
             return Err(SesError::NotFound("No such page".into()));
         }

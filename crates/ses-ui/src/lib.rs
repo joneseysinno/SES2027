@@ -55,7 +55,7 @@ pub use fields::{
 pub use gallery::UiGallery;
 pub use icons::Icon;
 pub use layout::{
-    Button, Commands, Fields, Inputs, Page, Pod, Ribbon, RibbonButton, RibbonGroup, RibbonLink,
+    Button, Commands, Fields, Inputs, MenuBar, Page, Pod, Ribbon, RibbonButton, RibbonGroup, RibbonLink,
     RibbonMenu, RibbonMenuItem, Row, Stage, Suite, Table, Wide, bump_generation, button_class,
     use_page_generation, use_sheet,
 };
