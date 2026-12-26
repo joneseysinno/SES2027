@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 use rust_decimal::Decimal;
 use ses_ports::{NodeRef, ProjectSummary};
 use ses_ui::{
-    Action, Badge, Button, Commands, Doc, DocForm, DocSpec, EngineerInput, Page, Pod, ProjectLabel,
+    Action, Badge, Button, Commands, Doc, DocForm, DocSpec, EngineerInput, InputButton, Page, Pod, ProjectLabel,
     RequireRole, Stored, Table, Tone, fmt_money, parse_money, reload, show, use_action, use_api,
     use_doc, use_doc_form, use_get, use_principal, use_projects,
 };
@@ -164,7 +164,6 @@ pub(crate) fn RateSchedulePod() -> Element {
 fn RateScheduleRows(schedule: Doc<RateSchedule>) -> Element {
     let form = use_doc_form(schedule);
     let mut value = form.value;
-    let mut new_name = use_signal(String::new);
     let count = value.read().classes.len();
     rsx! {
         table { class: "compact",
@@ -175,17 +174,17 @@ fn RateScheduleRows(schedule: Doc<RateSchedule>) -> Element {
                 }
             }
         }
-        Commands {
-            EngineerInput { compact: true, text: new_name(), placeholder: "New type of work", on_text: move |t: String| new_name.set(t) }
-            Button {
-                disabled: new_name().trim().is_empty(),
-                onclick: move |_| {
-                    let name = new_name().trim().to_string();
-                    value.with_mut(|s| s.classes.push(RateClass { name, hourly_rate: None }));
-                    new_name.set(String::new());
-                    form.commit();
-                },
-                "Add a type of work"
+        div { class: "page-dock",
+            Commands {
+                InputButton { label: "Add a type of work", icon: "plus", confirm_label: "Add", placeholder: "Name of the work",
+                    on_submit: move |typed: String| {
+                        let name = typed.trim().to_string();
+                        if name.is_empty() {
+                            return;
+                        }
+                        value.with_mut(|s| s.classes.push(RateClass { name, hourly_rate: None }));
+                        form.commit();
+                    } }
             }
         }
     }

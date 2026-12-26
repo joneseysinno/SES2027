@@ -306,6 +306,11 @@ h3 { margin: 0 0 8px; font-size: 14px; }
   .stage[data-pages="2"] > .page.is-inactive { display: flex; }
   .stage[data-pages="2"] > .stage-rail { display: none; }
   .stage[data-pages="2"]:has(> .stage-rail) > :not(.stage-rail) { margin-right: 0; }
+  /* Inputs and results are one sheet, so they have one dock, in the middle of
+     the stage: the first page's commands end where the second's begin. */
+  .stage[data-pages="2"] > .page { position: static; }
+  .stage[data-pages="2"]:has(> .page ~ .page .page-dock) > .page:not(.page ~ .page) .page-dock { left: auto; right: calc(50% + 3px); transform: none; max-width: calc(50% - 11px); }
+  .stage[data-pages="2"]:has(> .page:not(.page ~ .page) .page-dock) > .page ~ .page .page-dock { left: calc(50% + 3px); transform: none; max-width: calc(50% - 11px); }
 }
 @container stage (min-width: 1592px) {
   .stage[data-pages="3"] {
@@ -340,7 +345,7 @@ h3 { margin: 0 0 8px; font-size: 14px; }
   .stage[data-pages="4"]:has(> .stage-rail) > :not(.stage-rail) { margin-right: 0; }
 }
 @media print {
-  .page-dock, .deck, .beside { display: none; }
+  .page-dock, .page:has(.page-dock)::after, .deck, .beside { display: none; }
   .stage-rail { display: none; }
   .stage > .page,
   .stage > .page.is-inactive,
@@ -365,26 +370,41 @@ h3 { margin: 0 0 8px; font-size: 14px; }
   flex: 1 1 auto; min-width: 0;
 }
 /* A page's commands: the dock along the bottom of the 3D window, over what the
-   page shows. The page scrolls far enough to bring its last line above it. */
-.page { position: relative; }
-.page:has(.page-dock) > .page-body { padding-bottom: 104px; }
+   page shows, and see-through like it: icons and words with no box. The page scrolls far enough to bring
+   its last line above it. Its size follows the window: --cmd-* here, and the
+   two queries under it. */
+.page { position: relative; --cmd-h: 46px; --cmd-w: 58px; --cmd-icon: 19px; --cmd-type: 11px; }
+@media (min-width: 1700px) and (min-height: 950px) {
+  .page { --cmd-h: 54px; --cmd-w: 68px; --cmd-icon: 23px; --cmd-type: 12px; }
+}
+@media (max-width: 1100px), (max-height: 700px) {
+  .page { --cmd-h: 38px; --cmd-w: 46px; --cmd-icon: 16px; --cmd-type: 10.5px; }
+}
+.page:has(.page-dock) > .page-body { padding-bottom: calc(var(--cmd-h) + 32px); }
 .page-dock {
-  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 12; max-width: calc(100% - 16px);
-  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; pointer-events: none;
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 12; width: max-content; max-width: calc(100% - 16px);
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 6px; pointer-events: none;
 }
 .page-dock:empty { display: none; }
-.page-dock > .commands { justify-content: center; }
-.page-dock .commands > *, .page-dock > :not(.commands) { pointer-events: auto; }
-.page-dock .btn:not(.small) {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  min-width: 74px; max-width: 104px; min-height: 64px; padding: 4px 8px; border: 1px solid var(--edge); border-radius: 14px;
-  background: var(--dock); color: var(--text); font-size: 12px; line-height: 1.15; white-space: normal; text-align: center;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, .16);
+/* What the page shows fades out behind the dock, so bare icons and words can
+   be read over a table or a picture. Not a mask on the page: that would also
+   cut the panels that open over it. */
+.page:has(.page-dock)::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--cmd-h) + 30px); z-index: 11; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--bg) 88%, transparent) 45%, var(--bg));
 }
-.page-dock .btn:not(.small) .icon { width: 26px; height: 26px; stroke-width: 1.5; }
-.page-dock .btn:not(.small):hover:not(:disabled) { background: var(--glass-hover); }
-.page-dock .btn.primary:not(.small) { border-color: var(--hot-line); color: var(--hot-text); }
-.page-dock .btn.danger:not(.small) { color: var(--bad); }
+.page-dock > .commands { justify-content: center; gap: 6px; }
+.page-dock .commands > *, .page-dock > :not(.commands) { pointer-events: auto; }
+.page .page-dock .btn:not(.small) {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: var(--cmd-w); max-width: calc(var(--cmd-w) * 1.75); min-height: var(--cmd-h); padding: 3px 7px; border: 1px solid transparent; border-radius: 11px;
+  background: transparent; color: var(--text); box-shadow: none;
+  font-size: var(--cmd-type); line-height: 1.1; white-space: normal; text-align: center; text-shadow: var(--halo);
+}
+.page-dock .btn:not(.small) .icon { width: var(--cmd-icon); height: var(--cmd-icon); stroke-width: 1.5; filter: var(--lift); }
+.page .page-dock .btn:not(.small):hover:not(:disabled), .page .page-dock .btn:not(.small):focus-visible { background: var(--glass-hover); }
+.page .page-dock .btn.primary:not(.small) { border-color: var(--hot-line); color: var(--hot-text); }
+.page .page-dock .btn.danger:not(.small) { color: var(--bad); }
 /* A question a command asks before it acts is a panel over its own button. */
 .page-dock .commands .commands {
   background: var(--dock); border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--shade); padding: 10px 12px;
@@ -1353,7 +1373,9 @@ svg.ic { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: ro
    away with it: held in place they took two thirds of a phone. */
 @media (max-width: 599px), (max-height: 560px) and (pointer: coarse) {
   .page { overflow: auto; }
-  .page-dock { position: sticky; left: 0; bottom: 8px; transform: none; max-width: none; }
+  .page-dock { position: sticky; left: 0; bottom: 8px; transform: none; width: auto; max-width: none; }
+  .page:has(.page-dock)::after { display: none; }
+  .page .page-dock .btn:not(.small) { background: var(--dock); border-color: var(--edge); }
   .page:has(.page-dock) > .page-body { padding-bottom: 24px; }
   .page-body { flex: none; min-height: 0; overflow: visible; }
 }

@@ -161,14 +161,16 @@ fn MemberSheets(project: String) -> Element {
                 let settled = plan.settled();
                 let make = make.clone();
                 rsx! {
-                    Pod { title: "Sheets", collapsible: true, stack: true,
-                        note: summary,
-                        commands: rsx! {
+                    div { class: "page-dock",
+                        Commands {
                             Button { primary: true, icon: "check", disabled: settled || action.busy(), busy: action.busy(),
                                 onclick: make,
                                 if settled { "Sheets are up to date" } else { "Make sheets" }
                             }
-                        },
+                        }
+                    }
+                    Pod { title: "Sheets", collapsible: true, stack: true,
+                        note: summary,
                         if let Some(run) = last() {
                             Banner { tone: if run.failed.is_empty() { Tone::Ok } else { Tone::Warn },
                                 message: format!(

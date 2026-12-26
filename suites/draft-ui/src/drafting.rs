@@ -292,8 +292,8 @@ fn Workspace(asm: AssemblyDto, doc: Doc<AssemblyDto>) -> Element {
         Page {
             title: s.name.clone(),
             subtitle: format!("{} parts · {} welds · {} zones · {} · revision {}", s.parts, s.beads, s.zones, s.units, s.revision),
-            commands: rsx! { {doc.status_bar()} },
             status: rsx! {
+                {doc.status_bar()}
                 if let Some((_, _, problems, warnings)) = stats {
                     if problems > 0 {
                         Badge { tone: Tone::Bad, text: format!("{problems} problem{}", if problems == 1 { "" } else { "s" }) }

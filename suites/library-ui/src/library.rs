@@ -31,6 +31,7 @@ pub fn LibraryPage() -> Element {
             client::docs("")
         }
     });
+    let mut adding = use_signal(|| false);
     let mut title = use_signal(String::new);
     let mut tags = use_signal(String::new);
     let mut query = use_signal(String::new);
@@ -73,6 +74,7 @@ pub fn LibraryPage() -> Element {
                     }
                 }
                 picked.clear();
+                adding.set(false);
                 title.set(String::new());
                 tags.set(String::new());
                 edition.set(String::new());
@@ -86,6 +88,13 @@ pub fn LibraryPage() -> Element {
     rsx! {
         Page { title: "Documents",
             subtitle: "Manufacturer catalogs and other files for every project. A project copies a document and stays at that edition until it takes a newer one.".to_string(),
+            commands: rsx! {
+                Commands {
+                    Button { primary: true, icon: if adding() { "close" } else { "plus" }, onclick: move |_| adding.toggle(),
+                        if adding() { "Cancel" } else if keeper { "Add a document" } else { "Offer a document" }
+                    }
+                }
+            },
             {action.error()}
             {show(offers, move |list| {
                 if list.is_empty() {
@@ -100,27 +109,29 @@ pub fn LibraryPage() -> Element {
                     }
                 }
             })}
-            Pod { title: if keeper { "Add a document" } else { "Offer a document" },
-                p { class: "muted",
-                    "Any kind of file, up to 1 GB each, one or several. "
-                    if keeper {
-                        "Every project can copy it and size from its products."
-                    } else {
-                        "A library keeper looks at it first. An admin names keepers under People."
+            if adding() {
+                Pod { title: if keeper { "Add a document" } else { "Offer a document" },
+                    p { class: "muted",
+                        "Any kind of file, up to 1 GB each, one or several. "
+                        if keeper {
+                            "Every project can copy it and size from its products."
+                        } else {
+                            "A library keeper looks at it first. An admin names keepers under People."
+                        }
                     }
-                }
-                EngineerInput { label: "Title", text: title(),
-                    placeholder: "Uses the file name if you leave this blank",
-                    on_text: move |t| title.set(t) }
-                EngineerInput { label: "Tags", text: tags(),
-                    placeholder: "Simpson, hanger",
-                    on_text: move |t| tags.set(t) }
-                TextEntry { label: "Edition", text: edition(), placeholder: "C-C-2024",
-                    on_text: move |t| edition.set(t) }
-                FilePicker { picked }
-                Commands {
-                    Button { primary: true, busy: action.busy(), onclick: upload,
-                        if keeper { "Add to library" } else { "Offer to the library" }
+                    EngineerInput { label: "Title", text: title(),
+                        placeholder: "Uses the file name if you leave this blank",
+                        on_text: move |t| title.set(t) }
+                    EngineerInput { label: "Tags", text: tags(),
+                        placeholder: "Simpson, hanger",
+                        on_text: move |t| tags.set(t) }
+                    TextEntry { label: "Edition", text: edition(), placeholder: "C-C-2024",
+                        on_text: move |t| edition.set(t) }
+                    FilePicker { picked }
+                    Commands {
+                        Button { primary: true, busy: action.busy(), onclick: upload,
+                            if keeper { "Add to library" } else { "Offer to the library" }
+                        }
                     }
                 }
             }

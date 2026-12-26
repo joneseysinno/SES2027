@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use ses_ui::{
-    Action, Button, Commands, EmptyState, EngineerInput, Page, Pod, Stat, fmt_money, parse_money,
+    Action, Button, Commands, EmptyState, EngineerInput, InputButton, Page, Pod, Stat, fmt_money, parse_money,
     reload, show, use_action, use_api, use_get, use_principal,
 };
 
@@ -14,15 +14,14 @@ pub fn ProjectRatePage(id: ReadSignal<String>) -> Element {
     let api = use_api();
     let me = use_principal();
     let action = use_action();
-    let mut text = use_signal(String::new);
     let rate = use_get::<Option<RateDto>>(move || client::project_rate(id()));
 
     let save = {
         let api = api.clone();
-        move |_| {
+        move |typed: String| {
             let api = api.clone();
             let id = id();
-            let Some(value) = parse_money(&text()) else {
+            let Some(value) = parse_money(&typed) else {
                 return action.fail("Enter the rate as a number such as 125 or 125.50.");
             };
             action.run(async move {
@@ -35,7 +34,6 @@ pub fn ProjectRatePage(id: ReadSignal<String>) -> Element {
                     },
                 )
                 .await?;
-                text.set(String::new());
                 reload(rate);
                 Ok(())
             });
@@ -46,18 +44,19 @@ pub fn ProjectRatePage(id: ReadSignal<String>) -> Element {
         Page {
             title: "Rates",
             subtitle: "How this project's time is priced on new invoices".to_string(),
+            commands: rsx! {
+                if me.can_manage_billing() {
+                    Commands {
+                        InputButton { label: "Set default rate", icon: "rate", confirm_label: "Set rate", placeholder: "$ per hour, such as 125", busy: action.busy(), on_submit: save }
+                    }
+                }
+            },
             notices: rsx! { {action.error()} },
             Pod {
                 {show(rate, |current| match current {
                     Some(r) => rsx! { Stat { label: "Default rate", value: format!("{} / h", fmt_money(r.hourly_rate)) } },
                     None => rsx! { EmptyState { message: "No rate set yet." } },
                 })}
-                if me.can_manage_billing() {
-                    Commands {
-                        EngineerInput { compact: true, style: "width:140px", text: text(), placeholder: "0.00", on_text: move |t: String| text.set(t) }
-                        Button { primary: true, busy: action.busy(), onclick: save, "Set default rate" }
-                    }
-                }
             }
             ClassRates { id: id(), action, on_change: move |_| reload(rate) }
         }

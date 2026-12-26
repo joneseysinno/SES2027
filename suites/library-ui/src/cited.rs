@@ -45,8 +45,10 @@ pub fn CitedPage(id: ReadSignal<String>, code: ReadSignal<String>, page: ReadSig
                     Banner { tone: Tone::Warn, message: format!("The calculation takes its numbers from {}. This project is at {} of {}. Open the earlier edition from its details under Files, and check the numbers against the new one.", code(), file.edition.label(), file.doc.title) }
                 } else if let Some(doc) = at.library.clone() {
                     Banner { tone: Tone::Info, message: format!("The library has it as {}. Copy it to this project to open the page.", doc.title) }
-                    Commands {
-                        Button { primary: true, busy: action.busy(), onclick: move |_| copy.call(doc.id), "Copy to this project" }
+                    div { class: "page-dock",
+                        Commands {
+                            Button { primary: true, icon: "copy", busy: action.busy(), onclick: move |_| copy.call(doc.id), "Copy to this project" }
+                        }
                     }
                 } else {
                     Banner { tone: Tone::Info, message: format!("SES does not have {} yet. Add the PDF to this project's files, or to the library. SES knows it by the edition name, the title or the file name.", code()) }

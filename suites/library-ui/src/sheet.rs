@@ -70,7 +70,7 @@ const CSS: &str = r#"
 .sh-in-pdf span { flex: 1; }
 .sh-in-pdf button { flex: none; white-space: nowrap; }
 .sh-tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
-.page-dock .sh-tools { margin: 0; padding: 6px 8px; background: var(--dock); border: 1px solid var(--edge); border-radius: 14px; box-shadow: 0 2px 10px rgba(0, 0, 0, .16); }
+.page-dock .sh-tools { margin: 0; }
 .sh-tools .gap { width: 10px; }
 .sh-tools .grow { flex: 1; }
 .sh-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--input-line); cursor: pointer; padding: 0; }
