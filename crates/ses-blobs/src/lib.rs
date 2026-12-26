@@ -12,6 +12,7 @@
 //! and hashed, and only then moved to its name, so a crash leaves either the
 //! whole file or an upload that can go on.
 
+mod derived;
 mod form;
 
 use std::collections::{HashMap, HashSet};
@@ -26,6 +27,7 @@ use ses_ports::blobs::{BlobHash, BlobStore, PIECE_UNIT, StoredBlob, UploadId, Up
 use ses_ports::{SesError, SesResult};
 use sha2::{Digest, Sha256};
 
+pub use derived::{DERIVED_DIR, LocalDerived};
 pub use form::FilesKey;
 use form::{Body, UNIT};
 

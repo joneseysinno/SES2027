@@ -75,6 +75,16 @@ pub fn block(bytes: &[u8], page: u32, level: u32, block: [u32; 2]) -> Result<Vec
     })
 }
 
+/// A page as one small PNG, its longer side `side` pixels.
+pub fn small(bytes: &[u8], page: u32, side: u32) -> Result<Vec<u8>, String> {
+    let pdf = open(bytes)?;
+    let page = (page as usize).checked_sub(1).and_then(|i| pdf.pages().get(i)).ok_or("The PDF has no such page.")?;
+    let [w, h] = size(page);
+    let k = f64::from(side) / w.max(h).max(1.0);
+    let px = [w, h].map(|s| ((s * k).round() as u32).clamp(1, side));
+    draw(page, k, [0.0, 0.0], px).into_png().map_err(|e| format!("The page could not be drawn: {e}"))
+}
+
 fn open(bytes: &[u8]) -> Result<Pdf, String> {
     Pdf::new(bytes.to_vec()).map_err(|_| "The PDF could not be opened.".to_string())
 }

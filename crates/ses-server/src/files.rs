@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use ses_blobs::{FilesKey, Found, LocalBlobs, UPLOAD_KEPT};
+use ses_blobs::{FilesKey, Found, LocalBlobs, LocalDerived, UPLOAD_KEPT};
 use ses_graph::keys::LedgerKey;
 use ses_graph::rewrite::{Outcome, rewrite};
 use ses_graph::{GraphDb, LEDGER_DIR, backup as ledger_copy};
@@ -99,10 +99,17 @@ pub fn for_start(graph: &GraphDb, config: &Config) -> Result<LocalBlobs, String>
     Ok(store)
 }
 
+/// Where what is read out of the files is kept, sealed when they are.
+pub fn derived_for(store: &LocalBlobs, config: &Config) -> Result<LocalDerived, String> {
+    LocalDerived::open(&config.data_dir, store.key().filter(|_| store.seals()).cloned()).map_err(text)
+}
+
 /// Encrypt the files after the ledger. Goes on where a stopped run left off.
 pub(crate) fn seal(data_dir: &Path, key: &LedgerKey) -> Result<String, String> {
     let graph = GraphDb::open_with(data_dir, Some(key)).map_err(text)?;
     let store = open_store(&graph, data_dir, true).map_err(text)?;
+    // It holds words of the files. The next start reads them again.
+    LocalDerived::forget(data_dir).map_err(text)?;
     let keep = data_dir.join(format!("files.plain-{}", stamp()));
     match store.change_form(&keep).map_err(text)? {
         0 => Ok(String::new()),
@@ -121,6 +128,7 @@ pub(crate) fn unseal(data_dir: &Path, key: &LedgerKey) -> Result<String, String>
         return Ok(String::new());
     };
     let store = LocalBlobs::open_to_unseal(data_dir, files_key).map_err(text)?;
+    LocalDerived::forget(data_dir).map_err(text)?;
     let keep = data_dir.join(format!("files.encrypted-{}", stamp()));
     let n = store.change_form(&keep).map_err(text)?;
     graph.apply(vec![Op::Delete { node: KEY_NODE }]).map_err(text)?;
@@ -276,6 +284,9 @@ fn clean(config: &Config, dry_run: bool) -> Result<String, String> {
         for found in &unused {
             store.delete(found).map_err(text)?;
         }
+        // What was read out of a file goes with it.
+        let whats = suite_library::server::kept(ses_file_read::VERSION);
+        derived_for(&store, config)?.keep_only(&wanted(&files), &whats).map_err(text)?;
     }
     let size = size_of(unused.iter().map(|found| found.len).sum());
     let verb = if dry_run { "would be deleted" } else { "deleted" };

@@ -14,6 +14,7 @@ use suite_library::filter::query_matches;
 use suite_library::keys;
 
 use crate::editions::{EditionForm, EditionList, SendTo, open_files};
+use crate::inside::{SearchInside, Thumb};
 use crate::pick::{FilePicker, SetFiles, use_picked};
 
 pub(crate) fn size_of(bytes: u64) -> String {
@@ -29,7 +30,13 @@ pub(crate) fn size_of(bytes: u64) -> String {
 /// What an edition is and how large, such as `DWG drawing, 3 files · 2.1 MB`.
 pub(crate) fn about(edition: &EditionDto) -> String {
     let says = suite_library::filetype::says(&edition.media);
-    let size = size_of(whole_size(edition.byte_len, &edition.set));
+    let mut size = size_of(whole_size(edition.byte_len, &edition.set));
+    match (edition.read.pages, edition.read.pixels) {
+        (1, _) => size = format!("1 page · {size}"),
+        (2.., _) => size = format!("{} pages · {size}", edition.read.pages),
+        (_, Some([w, h])) => size = format!("{w} × {h} · {size}"),
+        _ => {}
+    }
     if edition.set.is_empty() { format!("{says} · {size}") } else { format!("{says}, {} files · {size}", edition.set.len()) }
 }
 
@@ -200,6 +207,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                             p { class: "muted", "You can read this project's files." }
                         }
                     }
+                    SearchInside { project: Some(project) }
                     Pod { title: "This project",
                         EngineerInput { label: "Filter", kind: "search", compact: true, class: "search",
                             text: query(),
@@ -209,7 +217,7 @@ pub fn ProjectFilesPage(id: ReadSignal<String>) -> Element {
                             EmptyState { message: "No files match.".to_string() }
                         } else {
                             Table {
-                                head: rsx! { tr { th { "Document" } th { "Edition" } th { "Tags" } th { "Type" } th {} } },
+                                head: rsx! { tr { th {} th { "Document" } th { "Edition" } th { "Tags" } th { "Type" } th {} } },
                                 body: rsx! {
                                     for file in shown {
                                         FileRow {
@@ -262,6 +270,7 @@ fn FileRow(file: ProjectFile, selected: bool, on_select: EventHandler<()>) -> El
     let project = ses_ui::use_project_scope().map(|p| p()).unwrap_or_default();
     rsx! {
         tr {
+            td { Thumb { edition: file.edition.clone() } }
             td { "{file.doc.title}" }
             td {
                 "{file.edition.label()} "
@@ -281,7 +290,7 @@ fn FileRow(file: ProjectFile, selected: bool, on_select: EventHandler<()>) -> El
             td { "{about(&file.edition)}" }
             td {
                 if file.edition.media == suite_library::filetype::PDF {
-                    Link { class: "btn small primary", to: crate::sheet::path(&project, file.filing), "Mark up" }
+                    Link { class: "btn small primary", to: crate::sheet::path(&project, file.filing, 1), "Mark up" }
                     " "
                 }
                 Button { small: true, primary: selected, onclick: move |_| on_select.call(()),
@@ -468,6 +477,10 @@ fn FileDetail(file: ProjectFile, can_work: bool, can_keep: bool, on_changed: Eve
                 {action.error()}
             }
             p { class: "muted", "{file.edition.label()} · {file.edition.filename} · {about(&file.edition)}" }
+            Thumb { edition: file.edition.clone(), large: true }
+            if !file.edition.read.problem.is_empty() {
+                p { class: "muted", "Searching inside: {file.edition.read.problem}" }
+            }
             SetFiles { set: file.edition.set.clone() }
             if let Some(newer) = file.newer.clone() {
                 Banner { tone: Tone::Warn, message: format!("{} is available. This project stays at {} until someone takes it. Members sized from this file keep their numbers until they are chosen again. Marks stay with the edition they were drawn on.", newer.label(), file.edition.label()) }

@@ -5,6 +5,7 @@ mod live;
 mod markup;
 mod offers;
 mod range;
+mod readings;
 mod routes;
 mod service;
 mod signals;
@@ -12,8 +13,10 @@ mod store;
 mod stored;
 mod symbols;
 mod tiles;
+mod words;
 
 pub use editions::adopt_editions;
+pub use readings::kept;
 pub use routes::router;
 pub use service::{Incoming, LibraryService, OpenFile};
 pub use stored::{StoredFile, TakenOut, stored_files, take_out};

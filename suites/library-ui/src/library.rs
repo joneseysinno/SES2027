@@ -13,6 +13,7 @@ use suite_library::keys;
 
 use crate::editions::{EditionForm, EditionList, SendTo, open_files};
 use crate::files::{DocFields, Products, doc_spec, about, matches_doc, size_of};
+use crate::inside::{SearchInside, Thumb};
 use crate::pick::{FilePicker, SetFiles, use_picked};
 
 #[component]
@@ -110,6 +111,7 @@ pub fn LibraryPage() -> Element {
                     }
                 }
             }
+            SearchInside { project: None }
             Pod { title: "Library",
                 EngineerInput { label: "Filter", kind: "search", compact: true, class: "search",
                     text: query(),
@@ -123,7 +125,7 @@ pub fn LibraryPage() -> Element {
                     }
                     rsx! {
                         Table {
-                            head: rsx! { tr { th { "Document" } th { "Edition" } th { "Tags" } th { "Type" } th {} } },
+                            head: rsx! { tr { th {} th { "Document" } th { "Edition" } th { "Tags" } th { "Type" } th {} } },
                             body: rsx! {
                                 for doc in shown {
                                     DocumentRow { key: "{doc.id}", doc: doc.clone(), selected: open() == Some(doc.id),
@@ -165,6 +167,7 @@ fn DocumentRow(doc: DocDto, selected: bool, on_select: EventHandler<()>) -> Elem
     };
     rsx! {
         tr {
+            td { Thumb { edition: doc.edition.clone() } }
             td {
                 "{doc.title}"
                 if !doc.shared { span { class: "muted", " · not shared" } }
@@ -199,6 +202,7 @@ fn DocumentDetail(doc: DocDto, keeper: bool, on_changed: EventHandler<()>) -> El
     let mut adding = use_signal(|| false);
     rsx! {
         Pod { title: doc.title.clone(),
+            Thumb { edition: doc.edition.clone(), large: true }
             SetFiles { set: doc.edition.set.clone() }
             EditionList { path: client::doc_editions(id), in_use: None, changed: doc.version }
             if doc.can_edit || doc.shared {

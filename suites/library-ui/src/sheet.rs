@@ -169,8 +169,9 @@ fn js(call: &str, args: &[serde_json::Value]) {
     document::eval(&format!("window.sesSheet && window.sesSheet.take('{call}', {turn}, [{}]);", args.join(",")));
 }
 
-pub(crate) fn path(project: &str, filing: NodeRef) -> String {
-    project_path(project, &format!("files/{filing}"))
+/// The sheet screen of a filed PDF, at a page.
+pub(crate) fn path(project: &str, filing: NodeRef, page: u32) -> String {
+    project_path(project, &format!("files/{filing}?page={page}"))
 }
 
 /// Read-only: marks are changed one at a time, through the outbox.
@@ -185,20 +186,20 @@ fn marks_doc(sheet: Sheet) -> DocSpec<PageMarks> {
 }
 
 #[component]
-pub fn SheetPage(id: ReadSignal<String>, filing: ReadSignal<String>) -> Element {
+pub fn SheetPage(id: ReadSignal<String>, filing: ReadSignal<String>, page: ReadSignal<u32>) -> Element {
     let file = use_get::<ProjectFile>(move || client::filing(filing()));
-    show(file, |file| rsx! { SheetSet { key: "{file.edition.id}", project: id(), file: file.clone() } })
+    show(file, |file| rsx! { SheetSet { key: "{file.edition.id} {page}", project: id(), file: file.clone(), first: page() } })
 }
 
 #[component]
-fn SheetSet(project: String, file: ProjectFile) -> Element {
+fn SheetSet(project: String, file: ProjectFile, first: u32) -> Element {
     let edition = file.edition.id;
     let sheets = use_get::<SheetsDto>(move || client::sheets(edition));
     show(sheets, |sheets| {
         if sheets.pages.is_empty() {
             return rsx! { EmptyState { message: "This PDF has no pages.".to_string() } };
         }
-        rsx! { Viewer { project: project.clone(), file: file.clone(), sheets: sheets.clone() } }
+        rsx! { Viewer { project: project.clone(), file: file.clone(), sheets: sheets.clone(), first } }
     })
 }
 
@@ -239,7 +240,7 @@ impl Hand {
 }
 
 #[component]
-fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto) -> Element {
+fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto, first: u32) -> Element {
     let filing = file.filing;
     // The sheet stays at this edition also when the project takes another.
     let edition = file.edition.id;
@@ -249,7 +250,7 @@ fn Viewer(project: String, file: ProjectFile, sheets: SheetsDto) -> Element {
     let directory = use_directory();
     let store = use_doc_store();
     let outbox = use_outbox();
-    let mut page = use_signal(|| 1u32);
+    let mut page = use_signal(|| first.clamp(1, sheets.pages.len() as u32));
     let mut tool = use_signal(|| Tool::Select);
     let mut color = use_signal(|| COLORS[0].0.to_string());
     let mut picked = use_signal(|| None::<NodeRef>);
