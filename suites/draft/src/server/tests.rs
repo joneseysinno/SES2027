@@ -460,6 +460,57 @@ fn an_old_building_is_drawn_in_the_model_once() {
     assert!(w.draft.bring_house(&outsider, project, BringHouse { revision: back.revision }).is_err());
 }
 
+/// A building typed as sizes.
+struct Boxes(ses_criteria::parts::Structure);
+
+impl ses_ports::BuildingSource for Boxes {
+    fn building(&self, _: NodeRef) -> ses_ports::SesResult<Option<serde_json::Value>> {
+        Ok(Some(serde_json::to_value(&self.0).unwrap()))
+    }
+}
+
+/// ADR 0218: sizes typed once, drawn in the model and read back from it are
+/// the same sizes, for every shape of roof the library draws.
+#[test]
+fn the_models_sizes_are_the_ones_it_was_drawn_from() {
+    use ses_criteria::parts::drawn::{Said, propose};
+    use ses_criteria::parts::{Overhangs, PartKind};
+    use ses_criteria::{Axis, Block, BuildingGeometry, RoofForm};
+    let mut w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    // Apart, so each stands on walls of its own.
+    let shapes = [(RoofForm::Gable, Axis::X, false), (RoofForm::Gable, Axis::Y, false), (RoofForm::Hip, Axis::X, false), (RoofForm::Mono, Axis::X, false), (RoofForm::Mono, Axis::X, true), (RoofForm::Mono, Axis::Y, false), (RoofForm::Mono, Axis::Y, true)];
+    let blocks: Vec<Block> = shapes
+        .iter()
+        .enumerate()
+        .map(|(i, (roof, ridge, reversed))| Block { x: i as f64 * 60.0, length: 36.0, width: 24.0, eave_ft: 10.0, roof: *roof, ridge: *ridge, reversed: *reversed, pitch: 5.0, ..Block::new(&format!("b{i}"), &format!("Part {i}")) })
+        .collect();
+    let mut typed = ses_criteria::parts::Structure::from_blocks(&blocks);
+    for p in &mut typed.parts {
+        if let PartKind::Roof { heel_ft, overhang, ridge, .. } = &mut p.kind {
+            (*heel_ft, *overhang) = (0.75, Overhangs::eave_rake(*ridge, 1.5, 1.5));
+        }
+    }
+    let blocks = BuildingGeometry::from_parts(typed.clone()).blocks;
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone()).with_building(Arc::new(Boxes(typed)));
+    let shapes_of = super::DrawnShapes::new(w.graph.clone());
+    assert_eq!(shapes_of.read(project).unwrap(), None, "nothing is drawn");
+    let revision = w.draft.drawn_model(&dft, project).unwrap().revision;
+    w.draft.bring_house(&dft, project, BringHouse { revision }).unwrap();
+    let shape = shapes_of.read(project).unwrap().unwrap();
+    assert!(shape.roofs.len() == 7 && shape.walls.len() == 28 && shape.unchecked == 0, "{shape:?}");
+    let got = propose(&shape, &Said::default(), &BuildingGeometry::default());
+    assert!(got.asks.is_empty(), "{:?}", got.asks);
+    for (was, now) in blocks.iter().map(|b| (b, got.building.blocks.iter().find(|n| (n.x - b.x).abs() < 0.1).unwrap_or_else(|| panic!("{} is missing", b.name)))) {
+        assert_eq!((now.roof, now.ridge, now.reversed, now.stories, now.porch), (was.roof, was.ridge, was.reversed, 1, false), "{}", was.name);
+        for (a, b) in [(now.length, was.length), (now.width, was.width), (now.pitch, was.pitch), (now.eave_ft, was.eave_ft), (now.overhang.south, 1.5), (now.overhang.east, 1.5)] {
+            assert!((a - b).abs() < 0.05, "{}: {a} was {b}, {now:?}", was.name);
+        }
+    }
+}
+
 #[test]
 fn a_typed_building_stands_clear_of_what_is_drawn() {
     let (w, dft, project) = framed_job();

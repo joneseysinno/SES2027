@@ -149,7 +149,8 @@ pub fn build(
 
     let analysis = Arc::new(
         suite_analysis::server::AnalysisService::new(graph.clone(), project.clone(), calcs.clone())
-            .with_systems(Arc::new(suite_draft::server::DrawnSystems::new(graph.clone()))),
+            .with_systems(Arc::new(suite_draft::server::DrawnSystems::new(graph.clone())))
+            .with_shapes(Arc::new(suite_draft::server::DrawnShapes::new(graph.clone()))),
     );
 
     let invoice = Arc::new(
